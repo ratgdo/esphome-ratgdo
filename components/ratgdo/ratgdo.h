@@ -43,7 +43,8 @@
 
 // Each protocol class provides setup, loop, dump_config, on_shutdown, sync, the light, lock and door
 // actions, call, the dry contact setters (set_*_limit, set_discrete_*_pin, set_toggle_behavior,
-// set_obstruction_behavior), empty where unused, and toggle_configured, false where unused.
+// set_obstruction_behavior), empty where unused, toggle_configured, false where unused, and
+// can_move_to_position, true where unused.
 #if defined(PROTOCOL_SECPLUSV2)
 #include "secplus2.h"
 namespace esphome::ratgdo {
@@ -192,6 +193,7 @@ public:
     unsigned long door_start_moving { 0 };
     float door_start_position { DOOR_POSITION_UNKNOWN };
     float door_move_delta { DOOR_DELTA_UNKNOWN };
+    float door_move_target { DOOR_POSITION_UNKNOWN }; // move to position waiting for the door to start moving
     uint16_t position_sync_remaining_ { 0 };
 
     single_observable<LightState> light_state { LightState::UNKNOWN };

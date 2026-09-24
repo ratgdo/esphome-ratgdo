@@ -360,6 +360,17 @@ void RATGDOComponent::set_resolved_door_state(const DoorState door_state)
 #endif
     }
 
+    if (this->door_move_target != DOOR_POSITION_UNKNOWN) {
+        // the first state change after a move press starts the move timer, or ends the move
+        const float delta = this->door_move_target - this->door_start_position;
+        this->door_move_target = DOOR_POSITION_UNKNOWN;
+        if ((door_state == DoorState::OPENING && delta > 0) || (door_state == DoorState::CLOSING && delta < 0)) {
+            const float duration = delta > 0 ? *this->opening_duration : -*this->closing_duration;
+            this->set_timeout(TIMEOUT_MOVE_TO_POSITION, 1000 * duration * delta,
+                [this] { this->door_action(DoorAction::STOP); });
+        }
+    }
+
     if (door_state == DoorState::OPEN || door_state == DoorState::CLOSED || door_state == DoorState::STOPPED) {
         this->motor_state = MotorState::OFF;
     }
@@ -910,6 +921,7 @@ void RATGDOComponent::door_toggle() { this->door_action(DoorAction::TOGGLE); }
 
 void RATGDOComponent::door_action(DoorAction action)
 {
+    this->door_move_target = DOOR_POSITION_UNKNOWN; // a new command ends a move waiting to start
 #ifdef RATGDO_USE_CLOSING_DELAY
     // with toggle behavior set, the protocol delays only the press that starts the door closing
     if (*this->closing_delay > 0
@@ -930,6 +942,9 @@ void RATGDOComponent::door_action(DoorAction action)
 
 void RATGDOComponent::door_move_to_position(float position)
 {
+    if (!this->protocol_.can_move_to_position(position)) {
+        return;
+    }
     if (*this->door_state == DoorState::OPENING || *this->door_state == DoorState::CLOSING) {
         this->door_action(DoorAction::STOP);
         this->on_door_state([this, position](DoorState s) {
@@ -964,6 +979,11 @@ void RATGDOComponent::door_move_to_position(float position)
     enc_intended_dir_ = (delta > 0) ? 1 : -1;
 #endif
     this->door_action(delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE);
+    if (this->protocol_.toggle_configured()) {
+        // timed from when the door starts moving, in set_resolved_door_state()
+        this->door_move_target = position;
+        return;
+    }
     this->set_timeout(TIMEOUT_MOVE_TO_POSITION, operation_time,
         [this] {
 #ifdef RATGDO_USE_ENCODER

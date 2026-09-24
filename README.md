@@ -85,6 +85,12 @@ With settings configured:
 - Obstruction while closing: status set to opening, or stopped with `obstruction_while_closing: stop`. Next command computed from that status.
 - Wall button pressed while the door moves: estimated status can be wrong.
 
+Move to position with settings configured:
+
+- Starts only from fully open or fully closed. 1st press starts the door; 2nd press stops the door at the target position.
+- Timed from when the door starts moving; a closing delay does not shorten the move.
+- Ignored when the door is not fully open or closed, or when the opener does not stop on a press in that direction.
+
 Not available with an encoder.
 
 ## Troubleshooting
