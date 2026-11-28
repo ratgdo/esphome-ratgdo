@@ -49,6 +49,7 @@ void RATGDODistanceSensor::loop()
 
         for (int i = 0; i < distanceData.NumberOfObjectsFound; i++) {
             VL53L4CX_TargetRangeData_t* d = &pDistanceData->RangeData[i];
+            ESP_LOG_DISTANCE(TAG, "VL53L4CX obj %d/%d: status=%d range=%dmm", i + 1, objCount, d->RangeStatus, d->RangeMilliMeter);
             if (d->RangeStatus == 0) {
                 maxDistance = std::max(maxDistance, d->RangeMilliMeter);
                 maxDistance = maxDistance <= MIN_DISTANCE ? -1 : maxDistance;
@@ -67,7 +68,7 @@ void RATGDODistanceSensor::loop()
          */
         this->parent_->set_distance_measurement(maxDistance);
 
-        // ESP_LOGD(TAG,"# obj found %d; distance %d",objCount, maxDistance);
+        ESP_LOG_DISTANCE(TAG, "Distance measurement: %dmm (objs=%d)", maxDistance, objCount);
 
         if (status == 0) {
             status = this->distance_sensor_.VL53L4CX_ClearInterruptAndStartMeasurement();

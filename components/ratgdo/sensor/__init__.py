@@ -7,6 +7,7 @@ from esphome.types import ConfigType
 from .. import (
     OBSERVED_BY_TYPE,
     RATGDO_CLIENT_SCHMEA,
+    enable_distance,
     observe,
     ratgdo_ns,
     register_ratgdo_child,
@@ -48,6 +49,7 @@ def _select_sensor_class(config: ConfigType) -> ConfigType:
     """Override the ID type for the distance sensor, which needs its own class/storage."""
     if config[CONF_TYPE] == CONF_DISTANCE:
         config[CONF_ID].type = RATGDODistanceSensor
+        enable_distance()
     return config
 
 
