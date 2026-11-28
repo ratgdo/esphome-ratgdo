@@ -74,8 +74,7 @@ select:
   - platform: ratgdo
     id: ${id_prefix}_log_level
     type: log_level
-    name: "Log level"
-    entity_category: diagnostic
+    name: "Log level" # resets to Normal on reboot
 
 switch:
   - platform: gpio

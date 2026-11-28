@@ -3,6 +3,7 @@
 from collections.abc import Generator
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,9 +11,10 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 import esphome.config_validation as cv  # noqa: E402
-from esphome.const import CONF_PLATFORM, CONF_SENSOR  # noqa: E402
+from esphome.const import CONF_ID  # noqa: E402
 from esphome.core import CORE  # noqa: E402
 
+from components.ratgdo import enable_distance, is_distance_enabled  # noqa: E402
 from components.ratgdo.select import (  # noqa: E402
     CONF_TYPE,
     LOG_LEVEL_OPTIONS_BASE,
@@ -20,6 +22,7 @@ from components.ratgdo.select import (  # noqa: E402
     get_log_level_options,
     validate_unique_type,
 )
+from components.ratgdo.sensor import RATGDODistanceSensor, _select_sensor_class  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -31,28 +34,28 @@ def reset_core() -> Generator[None, None, None]:
 
 
 def test_log_level_options_without_distance_sensor() -> None:
-    CORE.config = {
-        CONF_SENSOR: [
-            {CONF_PLATFORM: "ratgdo", CONF_TYPE: "openings"},
-            {CONF_PLATFORM: "wifi_signal"},
-        ]
-    }
-    assert get_log_level_options() == LOG_LEVEL_OPTIONS_BASE
-
-
-def test_log_level_options_with_no_sensors() -> None:
-    CORE.config = {}
+    assert not is_distance_enabled()
     assert get_log_level_options() == LOG_LEVEL_OPTIONS_BASE
 
 
 def test_log_level_options_with_distance_sensor() -> None:
-    CORE.config = {
-        CONF_SENSOR: [
-            {CONF_PLATFORM: "wifi_signal"},
-            {CONF_PLATFORM: "ratgdo", CONF_TYPE: "distance"},
-        ]
-    }
+    enable_distance()
+    assert is_distance_enabled()
     assert get_log_level_options() == LOG_LEVEL_OPTIONS_DISTANCE
+
+
+def test_distance_sensor_validator_marks_core_data() -> None:
+    fake_id = SimpleNamespace(type=None)
+    _select_sensor_class({CONF_TYPE: "distance", CONF_ID: fake_id})
+    assert fake_id.type is RATGDODistanceSensor
+    assert get_log_level_options() == LOG_LEVEL_OPTIONS_DISTANCE
+
+
+def test_distance_flag_does_not_leak_across_runs() -> None:
+    enable_distance()
+    CORE.reset()
+    assert not is_distance_enabled()
+    assert get_log_level_options() == LOG_LEVEL_OPTIONS_BASE
 
 
 def test_duplicate_log_level_select_raises() -> None:
