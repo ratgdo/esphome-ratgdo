@@ -59,6 +59,13 @@ lock:
     id: ${id_prefix}_lock_remotes
     name: "Lock remotes"
 
+select:
+  - platform: ratgdo
+    id: ${id_prefix}_log_level
+    type: log_level
+    name: "Log level"
+    entity_category: diagnostic
+
 switch:
   - platform: gpio
     id: "${id_prefix}_status_door"

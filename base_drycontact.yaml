@@ -91,6 +91,13 @@ cover:
     device_class: garage
     name: "Door"
 
+select:
+  - platform: ratgdo
+    id: ${id_prefix}_log_level
+    type: log_level
+    name: "Log level"
+    entity_category: diagnostic
+
 button:
   - platform: restart
     id: ${id_prefix}_restart
