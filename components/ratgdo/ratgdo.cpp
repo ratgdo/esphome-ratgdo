@@ -80,8 +80,10 @@ static constexpr int8_t ENC_DIRECTION_CHANGE_THRESHOLD = 3; // Number of consecu
 
 void RATGDOComponent::setup()
 {
+#if !defined(USE_ESP32) || !defined(PROTOCOL_SECPLUSV1)
     this->output_gdo_pin_->setup();
     this->output_gdo_pin_->pin_mode(gpio::FLAG_OUTPUT);
+#endif
 
     this->input_gdo_pin_->setup();
     this->input_gdo_pin_->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
