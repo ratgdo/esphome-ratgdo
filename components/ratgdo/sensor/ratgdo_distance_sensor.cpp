@@ -13,9 +13,15 @@ static constexpr int16_t MAX_DISTANCE = 4500; // reported when no target is in r
 
 void RATGDODistanceSensor::setup()
 {
-    // NaN: no target past min_distance, or the sensor stopped answering
     this->source_->add_on_state_callback([this](float meters) {
-        this->parent_->set_distance_measurement(std::isnan(meters) ? MAX_DISTANCE : static_cast<int16_t>(lroundf(meters * 1000.0f)));
+        if (std::isnan(meters)) {
+            // A sensor that stopped answering also reads NaN; keep the last distance then, as the old driver did
+            if (this->source_->status_has_warning())
+                return;
+            this->parent_->set_distance_measurement(MAX_DISTANCE);
+            return;
+        }
+        this->parent_->set_distance_measurement(static_cast<int16_t>(lroundf(meters * 1000.0f)));
     });
     this->parent_->subscribe_distance_measurement([this](int16_t value) {
         this->publish_state(value);
