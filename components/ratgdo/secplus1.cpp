@@ -555,7 +555,8 @@ namespace secplus1 {
 #ifdef USE_ESP8266
     bool Secplus1::is_echo_(uint8_t ser_byte)
     {
-        if (ser_byte != this->echo_byte_ || millis() - this->last_tx_ > ECHO_WINDOW_MS)
+        // A received 0x00 is a real reply (obstruction clear), never the no-echo marker
+        if (this->echo_byte_ == 0 || ser_byte != this->echo_byte_ || millis() - this->last_tx_ > ECHO_WINDOW_MS)
             return false;
         this->echo_byte_ = 0;
         return true;
