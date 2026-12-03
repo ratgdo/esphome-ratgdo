@@ -17,9 +17,6 @@ namespace secplus1 {
     using namespace scheduler_ids;
     ESPHOME_LOG_TAG(TAG, "ratgdo_secplus1");
     static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
-#ifdef USE_ESP8266
-    static constexpr uint32_t ECHO_WINDOW_MS = 50; // the echo is read within a loop or two of the send
-#endif
 
     void Secplus1::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
     {
@@ -555,11 +552,13 @@ namespace secplus1 {
 #ifdef USE_ESP8266
     bool Secplus1::is_echo_(uint8_t ser_byte)
     {
-        // A received 0x00 is a real reply (obstruction clear), never the no-echo marker
-        if (this->echo_byte_ == 0 || ser_byte != this->echo_byte_ || millis() - this->last_tx_ > ECHO_WINDOW_MS)
+        // The write blocks until sent, so on this half-duplex line the echo is the first byte read after it, however late
+        // the loop reads it. 0 marks no pending echo; a received 0x00 is a real reply (obstruction clear).
+        if (this->echo_byte_ == 0)
             return false;
+        bool echo = ser_byte == this->echo_byte_;
         this->echo_byte_ = 0;
-        return true;
+        return echo;
     }
 #endif
 
