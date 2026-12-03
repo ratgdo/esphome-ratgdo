@@ -15,6 +15,7 @@ from .. import (
 )
 
 CONF_DISTANCE = "distance"
+CONF_DISTANCE_SENSOR_ID = "distance_sensor_id"
 
 DEPENDENCIES = ["ratgdo"]
 
@@ -47,7 +48,19 @@ def validate_unique_type(config: ConfigType) -> ConfigType:
 def _select_sensor_class(config: ConfigType) -> ConfigType:
     """Override the ID type for the distance sensor, which needs its own class/storage."""
     if config[CONF_TYPE] == CONF_DISTANCE:
+        if CONF_DISTANCE_SENSOR_ID not in config:
+            raise cv.Invalid(
+                f"The distance sensor now reads a vl53l4cx sensor given by "
+                f"{CONF_DISTANCE_SENSOR_ID}; re-import the v3.2 Disco yaml from "
+                "https://ratgdo.github.io/esphome-ratgdo/",
+                path=[CONF_DISTANCE_SENSOR_ID],
+            )
         config[CONF_ID].type = RATGDODistanceSensor
+    elif CONF_DISTANCE_SENSOR_ID in config:
+        raise cv.Invalid(
+            f"{CONF_DISTANCE_SENSOR_ID} is only for type: {CONF_DISTANCE}",
+            path=[CONF_DISTANCE_SENSOR_ID],
+        )
     return config
 
 
@@ -56,6 +69,7 @@ CONFIG_SCHEMA = cv.All(
     .extend(
         {
             cv.Required(CONF_TYPE): cv.enum(TYPES, lower=True),
+            cv.Optional(CONF_DISTANCE_SENSOR_ID): cv.use_id(sensor.Sensor),
         }
     )
     .extend(RATGDO_CLIENT_SCHMEA),
@@ -71,13 +85,9 @@ async def to_code(config):
     cg.add(var.set_ratgdo_sensor_type(config[CONF_TYPE]))
     await register_ratgdo_child(var, config)
 
-    if config[CONF_TYPE] == "distance":
-        cg.add_library(name="Wire", version=None)
-        cg.add_library(
-            name="vl53l4cx",
-            repository="https://github.com/stm32duino/VL53L4CX",
-            version=None,
-        )
+    if config[CONF_TYPE] == CONF_DISTANCE:
+        source = await cg.get_variable(config[CONF_DISTANCE_SENSOR_ID])
+        cg.add(var.set_source(source))
         cg.add_define("RATGDO_USE_DISTANCE_SENSOR")
         subscribe_distance()
     if (observed := OBSERVED_BY_TYPE.get(config[CONF_TYPE])) is not None:
