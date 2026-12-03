@@ -4,9 +4,19 @@ from esphome import automation, pins
 import esphome.codegen as cg
 from esphome.components import binary_sensor, sensor, uart
 import esphome.config_validation as cv
-from esphome.const import CONF_ALLOW_OTHER_USES, CONF_ID, CONF_TRIGGER_ID, CONF_UART_ID
+from esphome.const import (
+    CONF_ALLOW_OTHER_USES,
+    CONF_ID,
+    CONF_INVERTED,
+    CONF_NUMBER,
+    CONF_RX_PIN,
+    CONF_TRIGGER_ID,
+    CONF_TX_PIN,
+    CONF_UART_ID,
+)
 from esphome.core import CORE
 from esphome.coroutine import CoroPriority, coroutine_with_priority
+import esphome.final_validate as fv
 import voluptuous as vol
 
 DEPENDENCIES = ["preferences"]
@@ -248,8 +258,27 @@ def _final_validate(config):
         return
     baud_rate, parity = _UART_SETTINGS[config[CONF_PROTOCOL]]
     uart.final_validate_device_schema(
-        DOMAIN, uart_bus=CONF_UART_ID, baud_rate=baud_rate, parity=parity
+        DOMAIN,
+        uart_bus=CONF_UART_ID,
+        baud_rate=baud_rate,
+        require_tx=True,
+        require_rx=True,
+        data_bits=8,
+        parity=parity,
+        stop_bits=1,
     )(config)
+    # Collision detection and shutdown use ratgdo's own GDO pins, so the UART must sit on them
+    uart_config = fv.get_declaring_config(config[CONF_UART_ID])
+    for uart_key, gdo_key in (
+        (CONF_TX_PIN, CONF_OUTPUT_GDO),
+        (CONF_RX_PIN, CONF_INPUT_GDO),
+    ):
+        pin = uart_config[uart_key]
+        if pin[CONF_NUMBER] != config[gdo_key][CONF_NUMBER] or not pin[CONF_INVERTED]:
+            raise cv.Invalid(
+                f"The uart {uart_key} must use the {gdo_key} with inverted: true",
+                path=[CONF_UART_ID],
+            )
 
 
 FINAL_VALIDATE_SCHEMA = _final_validate

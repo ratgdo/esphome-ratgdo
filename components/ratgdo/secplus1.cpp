@@ -17,6 +17,9 @@ namespace secplus1 {
     using namespace scheduler_ids;
     ESPHOME_LOG_TAG(TAG, "ratgdo_secplus1");
     static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
+#ifdef USE_ESP8266
+    static constexpr uint32_t ECHO_WINDOW_MS = 50; // the echo is read within a loop or two of the send
+#endif
 
     void Secplus1::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
     {
@@ -264,6 +267,10 @@ namespace secplus1 {
             while (this->uart_.available()) {
                 uint8_t ser_byte = this->uart_.read();
                 this->last_rx_ = millis();
+#ifdef USE_ESP8266
+                if (this->is_echo_(ser_byte))
+                    continue;
+#endif
 
                 if (ser_byte < 0x30 || ser_byte > 0x3A) {
                     char hex[format_hex_pretty_size(1)];
@@ -296,6 +303,10 @@ namespace secplus1 {
             while (this->uart_.available()) {
                 uint8_t ser_byte = this->uart_.read();
                 this->last_rx_ = millis();
+#ifdef USE_ESP8266
+                if (this->is_echo_(ser_byte))
+                    continue;
+#endif
                 {
                     char hex[format_hex_pretty_size(1)];
                     ESP_LOG2(TAG, "[%d] Received byte: [%s]", millis(), format_hex_pretty_to(hex, &ser_byte, 1));
@@ -530,10 +541,26 @@ namespace secplus1 {
     {
         this->uart_.write(value);
         this->last_tx_ = millis();
+#ifdef USE_ESP8266
+        // The line echoes what we send. EspSoftwareSerial kept receive off while sending all but the query bytes, so
+        // their echo was never read; drop it here the same way.
+        bool query = (value == 0x38) || (value == 0x39) || (value == 0x3A);
+        this->echo_byte_ = query ? 0 : static_cast<uint8_t>(value);
+#endif
         uint8_t byte_val = static_cast<uint8_t>(value);
         char hex[format_hex_pretty_size(1)];
         ESP_LOGD(TAG, "[%d] Sent byte: [%s]", millis(), format_hex_pretty_to(hex, &byte_val, 1));
     }
+
+#ifdef USE_ESP8266
+    bool Secplus1::is_echo_(uint8_t ser_byte)
+    {
+        if (ser_byte != this->echo_byte_ || millis() - this->last_tx_ > ECHO_WINDOW_MS)
+            return false;
+        this->echo_byte_ = 0;
+        return true;
+    }
+#endif
 
 } // namespace secplus1
 } // namespace esphome::ratgdo
