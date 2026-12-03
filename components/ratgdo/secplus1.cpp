@@ -274,7 +274,7 @@ namespace secplus1 {
 
                 if (ser_byte < 0x30 || ser_byte > 0x3A) {
                     char hex[format_hex_pretty_size(1)];
-                    ESP_LOG2(TAG, "[%d] Ignoring byte [%s], baud: %d", millis(), format_hex_pretty_to(hex, &ser_byte, 1), this->uart_.baudRate());
+                    ESP_LOG2(TAG, "[%d] Ignoring byte [%s]", millis(), format_hex_pretty_to(hex, &ser_byte, 1));
                     this->rx_byte_count_ = 0;
                     continue;
                 }

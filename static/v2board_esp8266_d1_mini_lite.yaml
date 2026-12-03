@@ -33,6 +33,9 @@ uart:
   rx_pin:
     number: ${uart_rx_pin}
     inverted: true
+    mode:
+      input: true
+      pullup: true
     allow_other_uses: true
   baud_rate: 9600
   # Security+ 2.0 packets start with 0x55, so the receiver times it to match the opener's baud rate

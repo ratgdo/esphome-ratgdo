@@ -34,6 +34,9 @@ uart:
   rx_pin:
     number: ${uart_rx_pin}
     inverted: true
+    mode:
+      input: true
+      pullup: true
     allow_other_uses: true
   baud_rate: 1200
   parity: EVEN

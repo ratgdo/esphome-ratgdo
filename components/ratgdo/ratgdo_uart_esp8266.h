@@ -28,7 +28,6 @@ public:
 
     using uart::UARTDevice::write;
     void write(const uint8_t* data, size_t len) { this->write_array(data, len); }
-    int baudRate() { return static_cast<int>(this->parent_->get_baud_rate()); }
 
     void on_shutdown()
     {
