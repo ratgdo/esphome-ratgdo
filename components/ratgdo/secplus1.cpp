@@ -25,7 +25,11 @@ namespace secplus1 {
         this->tx_pin_ = tx_pin;
         this->rx_pin_ = rx_pin;
 
+#ifdef USE_ESP8266
+        this->uart_.begin(ratgdo->get_uart(), rx_pin, tx_pin);
+#else
         this->uart_.begin(1200, RATGDO_UART_8E1, rx_pin->get_pin(), tx_pin->get_pin(), true);
+#endif
 
         this->traits_.set_features(HAS_DOOR_STATUS | HAS_LIGHT_TOGGLE | HAS_LOCK_TOGGLE);
     }
@@ -524,20 +528,11 @@ namespace secplus1 {
 
     void Secplus1::transmit_byte(uint32_t value)
     {
-        bool enable_rx = (value == 0x38) || (value == 0x39) || (value == 0x3A);
-        if (!enable_rx) {
-            this->uart_.enableIntTx(false);
-        }
         this->uart_.write(value);
         this->last_tx_ = millis();
-        if (!enable_rx) {
-            this->uart_.enableIntTx(true);
-        }
-        {
-            uint8_t byte_val = static_cast<uint8_t>(value);
-            char hex[format_hex_pretty_size(1)];
-            ESP_LOGD(TAG, "[%d] Sent byte: [%s]", millis(), format_hex_pretty_to(hex, &byte_val, 1));
-        }
+        uint8_t byte_val = static_cast<uint8_t>(value);
+        char hex[format_hex_pretty_size(1)];
+        ESP_LOGD(TAG, "[%d] Sent byte: [%s]", millis(), format_hex_pretty_to(hex, &byte_val, 1));
     }
 
 } // namespace secplus1

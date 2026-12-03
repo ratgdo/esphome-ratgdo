@@ -29,8 +29,6 @@ public:
     void write(uint8_t data);
     int available();
     int read();
-    void enableIntTx(bool enable) { }
-    void enableAutoBaud(bool enable) { }
     int baudRate() { return this->baud_; }
 
     // Sends the SecPlus 2.0 preamble using RMT

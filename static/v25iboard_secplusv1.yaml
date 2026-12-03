@@ -26,6 +26,18 @@ esp8266:
   board: d1_mini
   restore_from_flash: true
 
+uart:
+  tx_pin:
+    number: ${uart_tx_pin}
+    inverted: true
+    allow_other_uses: true
+  rx_pin:
+    number: ${uart_rx_pin}
+    inverted: true
+    allow_other_uses: true
+  baud_rate: 1200
+  parity: EVEN
+
 dashboard_import:
   package_import_url: github://ratgdo/esphome-ratgdo/v25iboard_secplusv1.yaml@main
 

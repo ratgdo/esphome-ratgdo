@@ -74,7 +74,7 @@ Useful entry points:
 | `components/ratgdo/secplus2.{h,cpp}`            | Security+ 2.0 protocol state machine                                                |
 | `components/ratgdo/dry_contact.{h,cpp}`         | dry-contact (non-Sec+) implementation                                               |
 | `components/ratgdo/ratgdo_uart_esp32.{h,cpp}`   | ESP-IDF UART + RMT driver (replaces Arduino SoftwareSerial on ESP32)                |
-| `components/ratgdo/ratgdo_uart_esp8266.h`       | ESP8266 SoftwareSerial path                                                         |
+| `components/ratgdo/ratgdo_uart_esp8266.h`       | ESP8266 wrapper over ESPHome's software UART (`uart:` block in the board YAML)      |
 | `components/ratgdo/observable.{h,cpp}`          | minimal observer template used for sensor fan-out; sized at compile time            |
 | `components/ratgdo/{binary_sensor,cover,light,lock,number,output,sensor,switch}/` | per-platform Python + C++ glue           |
 | `base.yaml`, `base_secplusv1.yaml`, `base_drycontact.yaml` | shared YAML fragments included by board configs                          |
@@ -97,7 +97,9 @@ Exceptions:
 - The **v32 Disco** board uses Arduino because its VL53L4CX
   distance sensor library and `Wire` I2C library require it.
 - All **ESP8266** boards use Arduino — ESPHome requires it on
-  that platform.
+  that platform. Security+ runs on ESPHome's software UART from
+  the board YAML's `uart:` block (inverted pins; Security+ 2.0
+  sets `auto_baud_sync_byte: 0x55`), passed in as `uart_id`.
 
 If you are touching the UART, RMT, or interrupt paths, make
 sure your change compiles cleanly on both `esp32` (IDF) and

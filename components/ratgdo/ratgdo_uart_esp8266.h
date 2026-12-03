@@ -2,64 +2,51 @@
 
 #include "esphome/core/defines.h"
 
-#ifdef USE_ESP8266
+// esphome.h includes every header; dry contact builds have no uart: block
+#if defined(USE_ESP8266) && !defined(PROTOCOL_DRYCONTACT)
 
-#include "SoftwareSerial.h"
-
-#include "esphome/core/application.h"
+#include "esphome/components/uart/uart.h"
+#include "esphome/core/gpio.h"
 #include "esphome/core/hal.h"
 
 namespace esphome::ratgdo {
-
-// Placed in IRAM because plerup's rxBitISR may fire during flash writes.
-inline void IRAM_ATTR ratgdo_wake_main_loop_from_isr() { App.wake_loop_threadsafe(); }
 
 // Security+ 2.0 preamble timing (microseconds)
 static constexpr uint16_t PREAMBLE_DURATION_US = 1300;
 static constexpr uint16_t PREAMBLE_MARK_US = 130;
 
-enum RatgdoUARTConfig {
-    RATGDO_UART_8N1 = SWSERIAL_8N1,
-    RATGDO_UART_8E1 = SWSERIAL_8E1,
-};
-
-// On ESP8266, simply fall back to SoftwareSerial
-class RatgdoUART : public SoftwareSerial {
+// ESPHome's software UART from the board yaml's uart: block, which sets the baud rate, parity, inversion and auto
+// baud, and wakes the main loop on received bytes.
+class RatgdoUART : public uart::UARTDevice {
 public:
-    void begin(uint32_t baud, RatgdoUARTConfig config, int8_t rxPin, int8_t txPin,
-        bool invert)
+    void begin(uart::UARTComponent* uart, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
     {
-        this->rx_pin_ = rxPin;
-        this->tx_pin_ = txPin;
-        SoftwareSerial::begin(baud, static_cast<Config>(config), rxPin, txPin, invert);
-        // Wake the main loop on incoming bytes instead of polling each tick.
-        this->onReceive(ratgdo_wake_main_loop_from_isr);
+        this->set_uart_parent(uart);
+        this->rx_pin_ = rx_pin;
+        this->tx_pin_ = tx_pin;
     }
+
+    using uart::UARTDevice::write;
+    void write(const uint8_t* data, size_t len) { this->write_array(data, len); }
+    int baudRate() { return static_cast<int>(this->parent_->get_baud_rate()); }
 
     void on_shutdown()
     {
-        if (this->tx_pin_ >= 0) {
-            ::pinMode(this->tx_pin_, INPUT);
-        }
-        if (this->rx_pin_ >= 0) {
-            ::pinMode(this->rx_pin_, INPUT);
-        }
+        this->tx_pin_->pin_mode(gpio::FLAG_INPUT);
+        this->rx_pin_->pin_mode(gpio::FLAG_INPUT);
     }
 
-    // Fallback for SECPLUS2 preamble on ESP8266
     void transmit_secplus2_preamble()
     {
-        if (this->tx_pin_ < 0)
-            return;
-        ::digitalWrite(this->tx_pin_, HIGH);
-        ::delayMicroseconds(PREAMBLE_DURATION_US);
-        ::digitalWrite(this->tx_pin_, LOW);
-        ::delayMicroseconds(PREAMBLE_MARK_US);
+        this->parent_->set_tx_break(true);
+        delayMicroseconds(PREAMBLE_DURATION_US);
+        this->parent_->set_tx_break(false);
+        delayMicroseconds(PREAMBLE_MARK_US);
     }
 
 private:
-    int8_t rx_pin_ { -1 };
-    int8_t tx_pin_ { -1 };
+    InternalGPIOPin* rx_pin_ { nullptr };
+    InternalGPIOPin* tx_pin_ { nullptr };
 };
 
 } // namespace esphome::ratgdo
