@@ -15,7 +15,8 @@ void RATGDODistanceSensor::setup()
 {
     this->source_->add_on_state_callback([this](float meters) {
         if (std::isnan(meters)) {
-            // A sensor that stopped answering also reads NaN; keep the last distance then, as the old driver did
+            // A sensor that stopped answering also reads NaN; keep the last distance then, as the old driver did.
+            // vl53l4cx sets its warning before that NaN and clears it before publishing each good frame.
             if (this->source_->status_has_warning())
                 return;
             this->parent_->set_distance_measurement(MAX_DISTANCE);
