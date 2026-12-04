@@ -178,6 +178,7 @@ namespace secplus1 {
         LockState lock_state { LockState::UNKNOWN };
 #ifdef USE_ESP8266
         uint8_t echo_byte_ { 0 }; // last sent byte whose echo is dropped, 0 for none
+        uint8_t echo_after_ { 0 }; // unread bytes received before that send, read before the echo
 #endif
         DoorState door_state { DoorState::UNKNOWN };
         LightState maybe_light_state { LightState::UNKNOWN };

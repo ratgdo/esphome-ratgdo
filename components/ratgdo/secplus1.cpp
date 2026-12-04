@@ -536,6 +536,11 @@ namespace secplus1 {
 
     void Secplus1::transmit_byte(uint32_t value)
     {
+#ifdef USE_ESP8266
+        // Bytes already waiting are read before the echo
+        int waiting = this->uart_.available();
+        this->echo_after_ = waiting > UINT8_MAX ? UINT8_MAX : waiting;
+#endif
         this->uart_.write(value);
         this->last_tx_ = millis();
 #ifdef USE_ESP8266
@@ -552,10 +557,14 @@ namespace secplus1 {
 #ifdef USE_ESP8266
     bool Secplus1::is_echo_(uint8_t ser_byte)
     {
-        // The write blocks until sent, so on this half-duplex line the echo is the first byte read after it, however late
-        // the loop reads it. 0 marks no pending echo; a received 0x00 is a real reply (obstruction clear).
+        // The write blocks until sent, so on this half-duplex line the echo is the first byte read after those already
+        // waiting, however late the loop reads it. 0 marks no pending echo; a received 0x00 is a real reply.
         if (this->echo_byte_ == 0)
             return false;
+        if (this->echo_after_ > 0) {
+            this->echo_after_--;
+            return false;
+        }
         bool echo = ser_byte == this->echo_byte_;
         this->echo_byte_ = 0;
         return echo;
