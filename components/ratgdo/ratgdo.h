@@ -74,6 +74,10 @@
 #error "RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS must be defined by codegen"
 #endif
 
+namespace esphome::uart {
+class UARTComponent;
+}
+
 namespace esphome::ratgdo {
 
 class RATGDOComponent;
@@ -190,6 +194,10 @@ public:
 
     void set_output_gdo_pin(InternalGPIOPin* pin) { this->output_gdo_pin_ = pin; }
     void set_input_gdo_pin(InternalGPIOPin* pin) { this->input_gdo_pin_ = pin; }
+#ifdef USE_ESP8266
+    void set_uart(uart::UARTComponent* uart) { this->uart_ = uart; }
+    uart::UARTComponent* get_uart() const { return this->uart_; }
+#endif
     void set_input_obst_pin(InternalGPIOPin* pin) { this->input_obst_pin_ = pin; }
     void set_obst_sleep_low(bool low) { this->flags_.obst_sleep_low = low; }
 
@@ -417,6 +425,9 @@ protected:
     protocol::Protocol* protocol_;
     InternalGPIOPin* output_gdo_pin_;
     InternalGPIOPin* input_gdo_pin_;
+#ifdef USE_ESP8266
+    uart::UARTComponent* uart_ { nullptr };
+#endif
     InternalGPIOPin* input_obst_pin_;
     esphome::binary_sensor::BinarySensor* dry_contact_open_sensor_;
     esphome::binary_sensor::BinarySensor* dry_contact_close_sensor_;

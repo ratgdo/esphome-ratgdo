@@ -2,11 +2,21 @@ from dataclasses import dataclass, field
 
 from esphome import automation, pins
 import esphome.codegen as cg
-from esphome.components import binary_sensor, sensor
+from esphome.components import binary_sensor, sensor, uart
 import esphome.config_validation as cv
-from esphome.const import CONF_ID, CONF_TRIGGER_ID
+from esphome.const import (
+    CONF_ALLOW_OTHER_USES,
+    CONF_ID,
+    CONF_INVERTED,
+    CONF_NUMBER,
+    CONF_RX_PIN,
+    CONF_TRIGGER_ID,
+    CONF_TX_PIN,
+    CONF_UART_ID,
+)
 from esphome.core import CORE
 from esphome.coroutine import CoroPriority, coroutine_with_priority
+import esphome.final_validate as fv
 import voluptuous as vol
 
 DEPENDENCIES = ["preferences"]
@@ -215,7 +225,67 @@ def validate_protocol(config):
     return config
 
 
+# Baud rate and parity of each serial protocol
+_UART_SETTINGS = {
+    PROTOCOL_SECPLUSV1: (1200, "EVEN"),
+    PROTOCOL_SECPLUSV2: (9600, "NONE"),
+}
+
+
+def validate_uart(config):
+    """On ESP8266 the serial protocols run on ESPHome's software UART from a uart: block."""
+    if not CORE.is_esp8266 or config[CONF_PROTOCOL] not in _UART_SETTINGS:
+        if CONF_UART_ID in config:
+            raise cv.Invalid(
+                "uart_id is only used by Security+ on ESP8266", path=[CONF_UART_ID]
+            )
+        return config
+    if uart.DOMAIN not in CORE.loaded_integrations:
+        raise cv.Invalid(
+            "ESP8266 boards need a uart: block for the garage door opener since ESPHome 2026.12.0; "
+            "re-import the board yaml from https://ratgdo.github.io/esphome-ratgdo/"
+        )
+    if CONF_UART_ID not in config:
+        config[CONF_UART_ID] = cv.use_id(uart.UARTComponent)(None)
+    # The uart: block holds the same pins; ratgdo keeps them for the preamble and shutdown
+    for key in (CONF_INPUT_GDO, CONF_OUTPUT_GDO):
+        config[key][CONF_ALLOW_OTHER_USES] = True
+    return config
+
+
+def _final_validate(config):
+    if CONF_UART_ID not in config:
+        return
+    baud_rate, parity = _UART_SETTINGS[config[CONF_PROTOCOL]]
+    uart.final_validate_device_schema(
+        DOMAIN,
+        uart_bus=CONF_UART_ID,
+        baud_rate=baud_rate,
+        require_tx=True,
+        require_rx=True,
+        data_bits=8,
+        parity=parity,
+        stop_bits=1,
+    )(config)
+    # Collision detection and shutdown use ratgdo's own GDO pins, so the UART must sit on them
+    uart_config = fv.get_declaring_config(config[CONF_UART_ID])
+    for uart_key, gdo_key in (
+        (CONF_TX_PIN, CONF_OUTPUT_GDO),
+        (CONF_RX_PIN, CONF_INPUT_GDO),
+    ):
+        pin = uart_config[uart_key]
+        if pin[CONF_NUMBER] != config[gdo_key][CONF_NUMBER] or not pin[CONF_INVERTED]:
+            raise cv.Invalid(
+                f"The uart {uart_key} must use the {gdo_key} with inverted: true",
+                path=[CONF_UART_ID],
+            )
+
+
+FINAL_VALIDATE_SCHEMA = _final_validate
+
+
 CONFIG_SCHEMA = cv.All(
+    cv.require_esphome_version(2026, 12, 0),
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(RATGDO),
@@ -250,9 +320,11 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ENCODER_PIN_A): pins.internal_gpio_input_pin_schema,
             cv.Optional(CONF_ENCODER_PIN_B): pins.internal_gpio_input_pin_schema,
             cv.Optional(CONF_ENCODER_SENSOR): cv.use_id(sensor.Sensor),
+            cv.Optional(CONF_UART_ID): cv.use_id(uart.UARTComponent),
         }
     ).extend(cv.COMPONENT_SCHEMA),
     validate_protocol,
+    validate_uart,
 )
 
 RATGDO_CLIENT_SCHMEA = cv.Schema(
@@ -322,12 +394,10 @@ async def to_code(config):
             repository="https://github.com/ratgdo/secplus#f98c3220356c27717a25102c0b35815ebbd26ccc",
             version=None,
         )
-    if CORE.is_esp8266:
-        cg.add_library(
-            name="espsoftwareserial",
-            repository="https://github.com/ratgdo/espsoftwareserial#autobaud",
-            version=None,
-        )
+    if (uart_id := config.get(CONF_UART_ID)) is not None:
+        cg.add(var.set_uart(await cg.get_variable(uart_id)))
+        # The Security+ 2.0 preamble holds TX at the break level
+        uart.request_tx_break()
 
     if config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV1:
         cg.add_build_flag("-DPROTOCOL_SECPLUSV1")

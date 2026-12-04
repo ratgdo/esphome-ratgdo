@@ -25,7 +25,11 @@ namespace secplus1 {
         this->tx_pin_ = tx_pin;
         this->rx_pin_ = rx_pin;
 
+#ifdef USE_ESP8266
+        this->uart_.begin(ratgdo->get_uart(), rx_pin, tx_pin);
+#else
         this->uart_.begin(1200, RATGDO_UART_8E1, rx_pin->get_pin(), tx_pin->get_pin(), true);
+#endif
 
         this->traits_.set_features(HAS_DOOR_STATUS | HAS_LIGHT_TOGGLE | HAS_LOCK_TOGGLE);
     }
@@ -260,10 +264,14 @@ namespace secplus1 {
             while (this->uart_.available()) {
                 uint8_t ser_byte = this->uart_.read();
                 this->last_rx_ = millis();
+#ifdef USE_ESP8266
+                if (this->is_echo_(ser_byte))
+                    continue;
+#endif
 
                 if (ser_byte < 0x30 || ser_byte > 0x3A) {
                     char hex[format_hex_pretty_size(1)];
-                    ESP_LOG2(TAG, "[%d] Ignoring byte [%s], baud: %d", millis(), format_hex_pretty_to(hex, &ser_byte, 1), this->uart_.baudRate());
+                    ESP_LOG2(TAG, "[%d] Ignoring byte [%s]", millis(), format_hex_pretty_to(hex, &ser_byte, 1));
                     this->rx_byte_count_ = 0;
                     continue;
                 }
@@ -292,6 +300,10 @@ namespace secplus1 {
             while (this->uart_.available()) {
                 uint8_t ser_byte = this->uart_.read();
                 this->last_rx_ = millis();
+#ifdef USE_ESP8266
+                if (this->is_echo_(ser_byte))
+                    continue;
+#endif
                 {
                     char hex[format_hex_pretty_size(1)];
                     ESP_LOG2(TAG, "[%d] Received byte: [%s]", millis(), format_hex_pretty_to(hex, &ser_byte, 1));
@@ -524,21 +536,40 @@ namespace secplus1 {
 
     void Secplus1::transmit_byte(uint32_t value)
     {
-        bool enable_rx = (value == 0x38) || (value == 0x39) || (value == 0x3A);
-        if (!enable_rx) {
-            this->uart_.enableIntTx(false);
-        }
+#ifdef USE_ESP8266
+        // Bytes already waiting are read before the echo
+        int waiting = this->uart_.available();
+        this->echo_after_ = waiting > UINT8_MAX ? UINT8_MAX : waiting;
+#endif
         this->uart_.write(value);
         this->last_tx_ = millis();
-        if (!enable_rx) {
-            this->uart_.enableIntTx(true);
-        }
-        {
-            uint8_t byte_val = static_cast<uint8_t>(value);
-            char hex[format_hex_pretty_size(1)];
-            ESP_LOGD(TAG, "[%d] Sent byte: [%s]", millis(), format_hex_pretty_to(hex, &byte_val, 1));
-        }
+#ifdef USE_ESP8266
+        // The line echoes what we send. EspSoftwareSerial kept receive off while sending all but the query bytes, so
+        // their echo was never read; drop it here the same way.
+        bool query = (value == 0x38) || (value == 0x39) || (value == 0x3A);
+        this->echo_byte_ = query ? 0 : static_cast<uint8_t>(value);
+#endif
+        uint8_t byte_val = static_cast<uint8_t>(value);
+        char hex[format_hex_pretty_size(1)];
+        ESP_LOGD(TAG, "[%d] Sent byte: [%s]", millis(), format_hex_pretty_to(hex, &byte_val, 1));
     }
+
+#ifdef USE_ESP8266
+    bool Secplus1::is_echo_(uint8_t ser_byte)
+    {
+        // The write blocks until sent, so on this half-duplex line the echo is the first byte read after those already
+        // waiting, however late the loop reads it. 0 marks no pending echo; a received 0x00 is a real reply.
+        if (this->echo_byte_ == 0)
+            return false;
+        if (this->echo_after_ > 0) {
+            this->echo_after_--;
+            return false;
+        }
+        bool echo = ser_byte == this->echo_byte_;
+        this->echo_byte_ = 0;
+        return echo;
+    }
+#endif
 
 } // namespace secplus1
 } // namespace esphome::ratgdo

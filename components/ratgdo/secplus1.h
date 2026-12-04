@@ -142,6 +142,9 @@ namespace secplus1 {
         bool do_transmit_if_pending();
         void enqueue_command_pair(CommandType cmd);
         void transmit_byte(uint32_t value);
+#ifdef USE_ESP8266
+        bool is_echo_(uint8_t ser_byte);
+#endif
 
         void toggle_light();
         void toggle_lock();
@@ -173,6 +176,10 @@ namespace secplus1 {
         // Group all 1-byte members at the end to minimize padding
         LightState light_state { LightState::UNKNOWN };
         LockState lock_state { LockState::UNKNOWN };
+#ifdef USE_ESP8266
+        uint8_t echo_byte_ { 0 }; // last sent byte whose echo is dropped, 0 for none
+        uint8_t echo_after_ { 0 }; // unread bytes received before that send, read before the echo
+#endif
         DoorState door_state { DoorState::UNKNOWN };
         LightState maybe_light_state { LightState::UNKNOWN };
         LockState maybe_lock_state { LockState::UNKNOWN };
