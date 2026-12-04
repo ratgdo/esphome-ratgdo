@@ -15,6 +15,7 @@ from .. import (
 )
 
 CONF_DISTANCE = "distance"
+CONF_DISTANCE_SENSOR_ID = "distance_sensor_id"
 
 DEPENDENCIES = ["ratgdo"]
 
@@ -44,40 +45,42 @@ def validate_unique_type(config: ConfigType) -> ConfigType:
     return config
 
 
-def _select_sensor_class(config: ConfigType) -> ConfigType:
-    """Override the ID type for the distance sensor, which needs its own class/storage."""
-    if config[CONF_TYPE] == CONF_DISTANCE:
-        config[CONF_ID].type = RATGDODistanceSensor
-    return config
+VL53L4CXSensor = cg.esphome_ns.namespace("vl53l4cx").class_("VL53L4CXSensor")
 
-
-CONFIG_SCHEMA = cv.All(
-    sensor.sensor_schema(RATGDOSensor)
+_BASE_SCHEMA = sensor.sensor_schema(RATGDOSensor).extend(RATGDO_CLIENT_SCHMEA)
+_SCHEMAS = {sensor_type: _BASE_SCHEMA for sensor_type in TYPES}
+_SCHEMAS[CONF_DISTANCE] = (
+    sensor.sensor_schema(RATGDODistanceSensor)
     .extend(
         {
-            cv.Required(CONF_TYPE): cv.enum(TYPES, lower=True),
+            cv.Required(
+                CONF_DISTANCE_SENSOR_ID,
+                msg=f"The distance sensor now reads a vl53l4cx sensor given by {CONF_DISTANCE_SENSOR_ID}; "
+                "re-import the v3.2 Disco yaml from https://ratgdo.github.io/esphome-ratgdo/",
+            ): cv.use_id(VL53L4CXSensor),
         }
     )
-    .extend(RATGDO_CLIENT_SCHMEA),
+    .extend(RATGDO_CLIENT_SCHMEA)
+)
+
+CONFIG_SCHEMA = cv.All(
+    cv.typed_schema(_SCHEMAS, key=CONF_TYPE, enum=TYPES, lower=True),
     validate_unique_type,
-    _select_sensor_class,
 )
 
 
 async def to_code(config):
-    var = cg.new_Pvariable(config[CONF_ID])
+    if config[CONF_TYPE] == CONF_DISTANCE:
+        source = await cg.get_variable(config[CONF_DISTANCE_SENSOR_ID])
+        var = cg.new_Pvariable(config[CONF_ID], source)
+    else:
+        var = cg.new_Pvariable(config[CONF_ID])
     await sensor.register_sensor(var, config)
     await cg.register_component(var, config)
     cg.add(var.set_ratgdo_sensor_type(config[CONF_TYPE]))
     await register_ratgdo_child(var, config)
 
-    if config[CONF_TYPE] == "distance":
-        cg.add_library(name="Wire", version=None)
-        cg.add_library(
-            name="vl53l4cx",
-            repository="https://github.com/stm32duino/VL53L4CX",
-            version=None,
-        )
+    if config[CONF_TYPE] == CONF_DISTANCE:
         cg.add_define("RATGDO_USE_DISTANCE_SENSOR")
         subscribe_distance()
     if (observed := OBSERVED_BY_TYPE.get(config[CONF_TYPE])) is not None:

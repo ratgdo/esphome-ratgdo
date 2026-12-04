@@ -19,7 +19,7 @@ esphome:
   name: ${id_prefix}
   friendly_name: ${friendly_name}
   name_add_mac_suffix: true
-  min_version: 2026.10.0
+  min_version: 2026.12.0
   project:
     name: ratgdo.v32disco_enc
     version: "32disco"
@@ -27,7 +27,7 @@ esphome:
 esp32:
   board: esp32dev
   framework:
-    type: arduino
+    type: esp-idf
 
 dashboard_import:
   package_import_url: github://ratgdo/esphome-ratgdo/v32disco_enc.yaml@main
@@ -127,13 +127,26 @@ switch:
     name: "LASER"
     entity_category: config
 
+i2c:
+  sda: GPIO19
+  scl: GPIO18
+  frequency: 400kHz
+
 sensor:
   - platform: wifi_signal
     name: "WiFi Signal"
     update_interval: 120s
+  - platform: vl53l4cx
+    id: ${id_prefix}_vl53l4cx
+    internal: true
+    enable_pin: GPIO32
+    target: farthest
+    min_distance: 100mm # ignore bugs and the dust film on the cover
+    update_interval: never # measure continuously
   - platform: ratgdo
     id: ${id_prefix}_vehicle_distance_actual
     type: distance
+    distance_sensor_id: ${id_prefix}_vl53l4cx
     name: "Vehicle distance actual"
     unit_of_measurement: "mm"
     internal: true

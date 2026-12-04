@@ -86,18 +86,19 @@ Useful entry points:
 
 ## Framework: ESP-IDF vs Arduino
 
-Most ESP32 boards in this repo use the **ESP-IDF** framework.
+All ESP32 boards in this repo use the **ESP-IDF** framework.
 The project previously depended on Arduino (for SoftwareSerial),
 but [PR #577](https://github.com/ratgdo/esphome-ratgdo/pull/577)
 replaced that with hardware UART + RMT and dropped the Arduino
 layer. Do not reintroduce Arduino-only APIs on ESP32 paths.
 
-Exceptions:
+The v32 Disco reads its VL53L4CX through ESPHome's built-in
+`vl53l4cx` sensor platform (2026.12.0 or later); the `ratgdo`
+distance sensor only converts its readings
+(`distance_sensor_id`).
 
-- The **v32 Disco** board uses Arduino because its VL53L4CX
-  distance sensor library and `Wire` I2C library require it.
-- All **ESP8266** boards use Arduino — ESPHome requires it on
-  that platform.
+Exception: all **ESP8266** boards use Arduino — ESPHome requires
+it on that platform.
 
 If you are touching the UART, RMT, or interrupt paths, make
 sure your change compiles cleanly on both `esp32` (IDF) and
@@ -304,8 +305,8 @@ update the `static/` mirror and the matrix in
   changes, "proven" usually means flashed to a real board; if
   you cannot do that, say so honestly in the PR body.
 - Do not reintroduce Arduino-only APIs on ESP32 paths that
-  have been moved to ESP-IDF. The v3.2 Disco and ESP8266
-  builds are the only places Arduino still belongs.
+  have been moved to ESP-IDF. The ESP8266 builds are the
+  only place Arduino still belongs.
 - Do not add a new observable subscription from a platform
   without bumping the corresponding `RATGDOData` counter in
   `components/ratgdo/__init__.py`; the C++ side relies on it
