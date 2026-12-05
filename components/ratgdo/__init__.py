@@ -70,7 +70,7 @@ def subscribe_vehicle_leaving() -> None:
 
 def subscribe_obstruction_state() -> None:
     _get_data().obstruction_state += 1
-    
+
 
 # Sensor types that subscribe to an optional single_observable in RATGDOComponent
 OBSERVED_BY_TYPE = {
