@@ -4,6 +4,7 @@
 #include "secplus2.h"
 #include "ratgdo.h"
 
+#include "common.h"
 #include "esphome/core/application.h"
 #include "esphome/core/gpio.h"
 #include "esphome/core/helpers.h"
@@ -29,7 +30,7 @@ namespace secplus2 {
     // expects.
     static const uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
 
-    static const char* const TAG = "ratgdo_secplus2";
+    ESPHOME_LOG_TAG(TAG, "ratgdo_secplus2");
 
     void Secplus2::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
     {
@@ -75,7 +76,7 @@ namespace secplus2 {
         this->uart_.on_shutdown();
     }
 
-    void Secplus2::sync_helper(uint32_t start, uint32_t delay, uint8_t tries)
+    void Secplus2::sync_helper()
     {
         bool synced = true;
         if (*this->ratgdo_->door_state == DoorState::UNKNOWN) {
@@ -111,29 +112,32 @@ namespace secplus2 {
             return;
         }
 
-        if (tries == 2) { // made a few attempts and no progress
+        if (this->sync_tries_ == 2) { // made a few attempts and no progress
             // increment rolling code counter by some amount in case we crashed without writing to flash the latest value
             this->increment_rolling_code_counter(MAX_CODES_WITHOUT_FLASH_WRITE);
         }
 
         // not sync-ed after 30s, notify failure
-        if (millis() - start > 30000) {
+        if (millis() - this->sync_start_ > 30000) {
             ESP_LOGW(TAG, "Triggering sync failed actions.");
             this->ratgdo_->sync_failed = true;
         } else {
-            if (tries % 3 == 0) {
-                delay *= 1.5;
+            if (this->sync_tries_ % 3 == 0) {
+                this->sync_delay_ += this->sync_delay_ / 2;
             }
-            this->scheduler_->set_timeout(this->ratgdo_, TIMEOUT_SYNC, delay, [this, start, delay, tries]() {
-                this->sync_helper(start, delay, tries + 1);
-            });
+            this->sync_tries_++;
+            // Capture only this so the callback stays within the scheduler's inline storage
+            this->scheduler_->set_timeout(this->ratgdo_, TIMEOUT_SYNC, this->sync_delay_, [this]() { this->sync_helper(); });
         };
     }
 
     void Secplus2::sync()
     {
         this->scheduler_->cancel_timeout(this->ratgdo_, TIMEOUT_SYNC);
-        this->sync_helper(millis(), 500, 0);
+        this->sync_start_ = millis();
+        this->sync_delay_ = 500;
+        this->sync_tries_ = 0;
+        this->sync_helper();
     }
 
     void Secplus2::start_status_watchdog()
@@ -221,16 +225,15 @@ namespace secplus2 {
 
     void Secplus2::query_paired_devices()
     {
-        const auto kinds = {
-            PairedDevice::ALL,
-            PairedDevice::REMOTE,
-            PairedDevice::KEYPAD,
-            PairedDevice::WALL_CONTROL,
-            PairedDevice::ACCESSORY
-        };
+        // A counted loop keeps an initializer list out of RAM on ESP8266
+        static_assert(static_cast<uint8_t>(PairedDevice::ALL) == 0 && static_cast<uint8_t>(PairedDevice::REMOTE) == 1
+                && static_cast<uint8_t>(PairedDevice::KEYPAD) == 2 && static_cast<uint8_t>(PairedDevice::WALL_CONTROL) == 3
+                && static_cast<uint8_t>(PairedDevice::ACCESSORY) == 4,
+            "the loop below queries ALL through ACCESSORY as 0 to 4");
         uint32_t timeout = 0;
-        for (auto kind : kinds) {
+        for (uint8_t i = static_cast<uint8_t>(PairedDevice::ALL); i <= static_cast<uint8_t>(PairedDevice::ACCESSORY); i++) {
             timeout += 200;
+            auto kind = static_cast<PairedDevice>(i);
             this->ratgdo_->set_timeout(timeout, [this, kind] { this->query_paired_devices(kind); });
         }
     }

@@ -52,6 +52,18 @@
 #ifndef RATGDO_MAX_DISTANCE_SUBSCRIBERS
 #error "RATGDO_MAX_DISTANCE_SUBSCRIBERS must be defined by codegen"
 #endif
+#ifndef RATGDO_PAIRED_REMOTES_OBSERVED
+#error "RATGDO_PAIRED_REMOTES_OBSERVED must be defined by codegen"
+#endif
+#ifndef RATGDO_PAIRED_KEYPADS_OBSERVED
+#error "RATGDO_PAIRED_KEYPADS_OBSERVED must be defined by codegen"
+#endif
+#ifndef RATGDO_PAIRED_WALL_CONTROLS_OBSERVED
+#error "RATGDO_PAIRED_WALL_CONTROLS_OBSERVED must be defined by codegen"
+#endif
+#ifndef RATGDO_PAIRED_ACCESSORIES_OBSERVED
+#error "RATGDO_PAIRED_ACCESSORIES_OBSERVED must be defined by codegen"
+#endif
 #ifndef RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS
 #error "RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS must be defined by codegen"
 #endif
@@ -64,10 +76,6 @@
 #ifndef RATGDO_MAX_OBSTRUCTION_STATE_SUBSCRIBERS
 #error "RATGDO_MAX_OBSTRUCTION_STATE_SUBSCRIBERS must be defined by codegen"
 #endif
-
-namespace esphome {
-class InternalGPIOPin;
-} // namespace esphome
 
 namespace esphome::ratgdo {
 
@@ -148,10 +156,11 @@ public:
 
     single_observable<uint16_t> openings { 0 }; // number of times the door has been opened
     single_observable<uint8_t> paired_total { PAIRED_DEVICES_UNKNOWN };
-    single_observable<uint8_t> paired_remotes { PAIRED_DEVICES_UNKNOWN };
-    single_observable<uint8_t> paired_keypads { PAIRED_DEVICES_UNKNOWN };
-    single_observable<uint8_t> paired_wall_controls { PAIRED_DEVICES_UNKNOWN };
-    single_observable<uint8_t> paired_accessories { PAIRED_DEVICES_UNKNOWN };
+    // Observed only when codegen saw a sensor of that kind; otherwise just the value
+    single_observable<uint8_t, RATGDO_PAIRED_REMOTES_OBSERVED> paired_remotes { PAIRED_DEVICES_UNKNOWN };
+    single_observable<uint8_t, RATGDO_PAIRED_KEYPADS_OBSERVED> paired_keypads { PAIRED_DEVICES_UNKNOWN };
+    single_observable<uint8_t, RATGDO_PAIRED_WALL_CONTROLS_OBSERVED> paired_wall_controls { PAIRED_DEVICES_UNKNOWN };
+    single_observable<uint8_t, RATGDO_PAIRED_ACCESSORIES_OBSERVED> paired_accessories { PAIRED_DEVICES_UNKNOWN };
 
     observable<DoorState, RATGDO_MAX_DOOR_STATE_SUBSCRIBERS> door_state { DoorState::UNKNOWN };
     observable<float, RATGDO_MAX_DOOR_STATE_SUBSCRIBERS> door_position { DOOR_POSITION_UNKNOWN };
@@ -677,12 +686,12 @@ void RATGDOComponent::subscribe_door_state(F&& f)
 {
     uint32_t id = get_scheduler_id(scheduler_ids::DEFER_DOOR_STATE_BASE, scheduler_ids::DEFER_DOOR_STATE_COUNT,
         this->door_state_sub_num_, LOG_STR("door_state"));
-    this->door_state.subscribe([this, f, id](DoorState state) {
-        defer(id, [this, f, state] { f(state, *this->door_position); });
-    });
-    this->door_position.subscribe([this, f, id](float position) {
-        defer(id, [this, f, position] { f(*this->door_state, position); });
-    });
+    // Read both values when the defer runs: an 8 byte capture fits std::function without a heap allocation
+    auto notify = [this, f, id](auto) {
+        defer(id, [this, f] { f(*this->door_state, *this->door_position); });
+    };
+    this->door_state.subscribe(notify);
+    this->door_position.subscribe(notify);
 }
 
 template <typename F>
