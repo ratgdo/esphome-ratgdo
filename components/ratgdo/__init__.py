@@ -30,6 +30,7 @@ class RATGDOData:
     vehicle_arriving: int = 0
     vehicle_leaving: int = 0
     obstruction_state: int = 0
+    observed: set[str] = field(default_factory=set)
     used_types: dict[str, set[str]] = field(default_factory=dict)
 
 
@@ -69,6 +70,20 @@ def subscribe_vehicle_leaving() -> None:
 
 def subscribe_obstruction_state() -> None:
     _get_data().obstruction_state += 1
+    
+
+# Sensor types that subscribe to an optional single_observable in RATGDOComponent
+OBSERVED_BY_TYPE = {
+    "paired_devices_remotes": "paired_remotes",
+    "paired_devices_keypads": "paired_keypads",
+    "paired_devices_wall_controls": "paired_wall_controls",
+    "paired_devices_accessories": "paired_accessories",
+}
+
+
+def observe(name: str) -> None:
+    """Mark an optional single_observable as subscribed."""
+    _get_data().observed.add(name)
 
 
 def validate_unique(kind: str, value: str, message: str) -> None:
@@ -98,6 +113,8 @@ async def _emit_subscriber_defines():
     cg.add_define("RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS", data.vehicle_arriving)
     cg.add_define("RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS", data.vehicle_leaving)
     cg.add_define("RATGDO_MAX_OBSTRUCTION_STATE_SUBSCRIBERS", data.obstruction_state)
+    for name in OBSERVED_BY_TYPE.values():
+        cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", int(name in data.observed))
 
 
 SyncFailed = ratgdo_ns.class_("SyncFailed", automation.Trigger.template())
@@ -137,13 +154,16 @@ _PROTOCOL_SOURCE_FILES = {
 
 
 def FILTER_SOURCE_FILES() -> list[str]:
-    """Exclude protocol implementations that are not selected in YAML."""
+    """Exclude protocol and platform sources not used by this build."""
     selected = CORE.config.get(DOMAIN, {}).get(CONF_PROTOCOL, PROTOCOL_SECPLUSV2)
-    return [
+    excluded = [
         source
         for protocol, source in _PROTOCOL_SOURCE_FILES.items()
         if protocol != selected
     ]
+    if not CORE.is_esp32:
+        excluded.append("ratgdo_uart_esp32.cpp")
+    return excluded
 
 
 CONF_DRY_CONTACT_OPEN_SENSOR = "dry_contact_open_sensor"
