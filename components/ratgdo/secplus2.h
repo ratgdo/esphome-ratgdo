@@ -90,12 +90,12 @@ namespace secplus2 {
         }
     };
 
-    class Secplus2 : public Protocol {
+    class Secplus2 final {
     public:
         void setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
         void loop();
         void dump_config();
-        void on_shutdown() override;
+        void on_shutdown();
 
         void sync();
 

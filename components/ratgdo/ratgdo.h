@@ -41,6 +41,25 @@
 #include "protocol.h"
 #include "ratgdo_state.h"
 
+#if defined(PROTOCOL_SECPLUSV2)
+#include "secplus2.h"
+namespace esphome::ratgdo {
+using ProtocolImpl = secplus2::Secplus2;
+}
+#elif defined(PROTOCOL_SECPLUSV1)
+#include "secplus1.h"
+namespace esphome::ratgdo {
+using ProtocolImpl = secplus1::Secplus1;
+}
+#elif defined(PROTOCOL_DRYCONTACT)
+#include "dry_contact.h"
+namespace esphome::ratgdo {
+using ProtocolImpl = dry_contact::DryContact;
+}
+#else
+#error "No ratgdo protocol selected"
+#endif
+
 // Observable subscriber counts — set by Python codegen via cg.add_define().
 // Missing defines are a build error to catch codegen issues early.
 #ifndef RATGDO_MAX_DOOR_STATE_SUBSCRIBERS
@@ -133,8 +152,6 @@ public:
     void dump_config() override;
     void on_shutdown() override;
 
-    void init_protocol();
-
     void obstruction_loop();
 
     float start_opening { -1 };
@@ -196,8 +213,8 @@ public:
     // dry contact methods
     void set_dry_contact_open_sensor(esphome::binary_sensor::BinarySensor* dry_contact_open_sensor_);
     void set_dry_contact_close_sensor(esphome::binary_sensor::BinarySensor* dry_contact_close_sensor_);
-    void set_discrete_open_pin(InternalGPIOPin* pin) { this->protocol_->set_discrete_open_pin(pin); }
-    void set_discrete_close_pin(InternalGPIOPin* pin) { this->protocol_->set_discrete_close_pin(pin); }
+    void set_discrete_open_pin(InternalGPIOPin* pin) { this->protocol_.set_discrete_open_pin(pin); }
+    void set_discrete_close_pin(InternalGPIOPin* pin) { this->protocol_.set_discrete_close_pin(pin); }
 
 #ifdef RATGDO_USE_ENCODER
     // encoder methods
@@ -413,8 +430,10 @@ public:
 #endif
 
 protected:
+    // The protocol the build selected
+    ProtocolImpl protocol_;
+
     // Pointers first (4-byte aligned)
-    protocol::Protocol* protocol_;
     InternalGPIOPin* output_gdo_pin_;
     InternalGPIOPin* input_gdo_pin_;
     InternalGPIOPin* input_obst_pin_;
@@ -580,7 +599,7 @@ void RATGDOComponent::subscribe_rolling_code_counter(F&& f)
 {
     // change update to children is defered until after component loop
     // if multiple changes occur during component loop, only the last one is notified
-    auto counter = this->protocol_->call(protocol::GetRollingCodeCounter { });
+    auto counter = this->protocol_.call(protocol::GetRollingCodeCounter { });
     if (counter.tag == protocol::Result::Tag::rolling_code_counter) {
         counter.value.rolling_code_counter.value->subscribe([this, f](uint32_t state) {
             defer(scheduler_ids::DEFER_ROLLING_CODE, [f, state] { f(state); });
