@@ -22,6 +22,17 @@ TYPES = {
 }
 
 
+# Bounds of each type as (min, max, step)
+RANGES = {
+    "client_id": (0x539, 0x7FF539, 0x1000),
+    "rolling_code_counter": (0, 0xFFFFFFF, 1),
+    "opening_duration": (0.0, 180.0, 0.1),
+    "closing_duration": (0.0, 180.0, 0.1),
+    "closing_delay": (0.0, 60.0, 1),
+    "target_distance_measurement": (5, 3500, 1),
+}
+
+
 def validate_unique_type(config: ConfigType) -> ConfigType:
     """Validate that each number type is only used once."""
     number_type = config[CONF_TYPE]
@@ -45,7 +56,10 @@ CONFIG_SCHEMA = cv.All(
 
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
-    await number.register_number(var, config, step=1, min_value=0, max_value=4294967295)
+    min_value, max_value, step = RANGES[config[CONF_TYPE]]
+    await number.register_number(
+        var, config, min_value=min_value, max_value=max_value, step=step
+    )
     await cg.register_component(var, config)
     cg.add(var.set_number_type(config[CONF_TYPE]))
     await register_ratgdo_child(var, config)

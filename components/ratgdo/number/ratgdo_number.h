@@ -25,7 +25,7 @@ class RATGDONumber : public number::Number, public RATGDOClient, public Componen
 public:
     void dump_config() override;
     void setup() override;
-    void set_number_type(NumberType number_type);
+    void set_number_type(NumberType number_type) { this->number_type_ = number_type; }
     // other esphome components that persist state in the flash have HARDWARE priority
     // ensure we get initialized before them, so that the state doesn't get invalidated
     // by components that might be added in the future
