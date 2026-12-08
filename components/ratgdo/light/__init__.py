@@ -20,9 +20,10 @@ def validate_single_light(config: ConfigType) -> ConfigType:
 
 
 CONFIG_SCHEMA = cv.All(
-    light.LIGHT_SCHEMA.extend(
-        {cv.GenerateID(CONF_OUTPUT_ID): cv.declare_id(RATGDOLightOutput)}
-    ).extend(RATGDO_CLIENT_SCHMEA),
+    # On/off only, so ESPHome can leave out the color mode and transition code
+    light.light_schema(RATGDOLightOutput, light.LightType.BINARY).extend(
+        RATGDO_CLIENT_SCHMEA
+    ),
     validate_single_light,
 )
 
