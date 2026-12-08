@@ -622,11 +622,6 @@ void RATGDOComponent::presence_change(bool sensor_value)
 }
 #endif
 
-Result RATGDOComponent::call_protocol(Args args)
-{
-    return this->protocol_.call(args);
-}
-
 /*************************** OBSTRUCTION DETECTION ***************************/
 
 void RATGDOComponent::obstruction_loop()

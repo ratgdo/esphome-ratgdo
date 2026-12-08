@@ -41,6 +41,8 @@
 #include "protocol.h"
 #include "ratgdo_state.h"
 
+// Each protocol class provides setup, loop, dump_config, on_shutdown, sync, the light, lock and door
+// actions, call, and the dry contact setters (set_*_limit, set_discrete_*_pin), empty where unused.
 #if defined(PROTOCOL_SECPLUSV2)
 #include "secplus2.h"
 namespace esphome::ratgdo {
@@ -229,7 +231,7 @@ public:
     void set_encoder_pin_b(InternalGPIOPin* pin) { enc_pin_b_ = pin; }
 #endif
 
-    Result call_protocol(Args args);
+    Result call_protocol(Args args) { return this->protocol_.call(args); }
 
     void set_resolved_door_state(const DoorState door_state);
     void received(const DoorState door_state);
@@ -430,10 +432,8 @@ public:
 #endif
 
 protected:
-    // The protocol the build selected
+    // The protocol the build selected, then pointers (4-byte aligned)
     ProtocolImpl protocol_;
-
-    // Pointers first (4-byte aligned)
     InternalGPIOPin* output_gdo_pin_;
     InternalGPIOPin* input_gdo_pin_;
     InternalGPIOPin* input_obst_pin_;
