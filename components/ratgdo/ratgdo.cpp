@@ -15,16 +15,6 @@
 #include "common.h"
 #include "ratgdo_state.h"
 
-#ifdef PROTOCOL_DRYCONTACT
-#include "dry_contact.h"
-#endif
-#ifdef PROTOCOL_SECPLUSV1
-#include "secplus1.h"
-#endif
-#ifdef PROTOCOL_SECPLUSV2
-#include "secplus2.h"
-#endif
-
 #include "esphome/core/application.h"
 #include "esphome/core/gpio.h"
 #include "esphome/core/helpers.h"
@@ -96,7 +86,7 @@ void RATGDOComponent::setup()
         &this->isr_store_,
         gpio::INTERRUPT_FALLING_EDGE);
 
-    this->protocol_->setup(this, &App.scheduler, this->input_gdo_pin_,
+    this->protocol_.setup(this, &App.scheduler, this->input_gdo_pin_,
         this->output_gdo_pin_);
 
 #ifdef RATGDO_USE_ENCODER
@@ -147,29 +137,14 @@ void RATGDOComponent::setup()
     });
 }
 
-// initializing protocol, this gets called before setup() because
-// its children components might require that
-void RATGDOComponent::init_protocol()
-{
-#ifdef PROTOCOL_SECPLUSV2
-    this->protocol_ = new secplus2::Secplus2();
-#endif
-#ifdef PROTOCOL_SECPLUSV1
-    this->protocol_ = new secplus1::Secplus1();
-#endif
-#ifdef PROTOCOL_DRYCONTACT
-    this->protocol_ = new dry_contact::DryContact();
-#endif
-}
-
 void RATGDOComponent::loop()
 {
-    // obstruction_loop() must run before protocol_->loop() because it uses
-    // App.get_loop_component_start_time() and protocol_->loop() may block
+    // obstruction_loop() must run before protocol_.loop() because it uses
+    // App.get_loop_component_start_time() and protocol_.loop() may block
     // for up to 1.3ms (secplus2 transmit collision wait), which would make
     // the cached timestamp stale.
     this->obstruction_loop();
-    this->protocol_->loop();
+    this->protocol_.loop();
 
 #ifdef RATGDO_USE_ENCODER
     if (encoder_sensor_ != nullptr) {
@@ -197,14 +172,12 @@ void RATGDOComponent::dump_config()
     LOG_PIN("  Output GDO Pin: ", this->output_gdo_pin_);
     LOG_PIN("  Input GDO Pin: ", this->input_gdo_pin_);
     LOG_PIN("  Input Obstruction Pin: ", this->input_obst_pin_);
-    this->protocol_->dump_config();
+    this->protocol_.dump_config();
 }
 
 void RATGDOComponent::on_shutdown()
 {
-    if (this->protocol_ != nullptr) {
-        this->protocol_->on_shutdown();
-    }
+    this->protocol_.on_shutdown();
 }
 
 void RATGDOComponent::received(const DoorState door_state)
@@ -277,7 +250,7 @@ void RATGDOComponent::set_resolved_door_state(const DoorState door_state)
 #ifdef RATGDO_USE_ENCODER
     // Auto-calibration logic
 #ifndef PROTOCOL_DRYCONTACT
-    if (this->protocol_ != nullptr && encoder_sensor_ != nullptr) {
+    if (encoder_sensor_ != nullptr) {
         if (door_state == DoorState::OPENING || door_state == DoorState::CLOSING) {
             if (enc_travel_dir_ != 0) {
                 bool enc_is_opening = (enc_travel_dir_ > 0) ? !flags_.reverse_encoder : flags_.reverse_encoder;
@@ -649,17 +622,12 @@ void RATGDOComponent::presence_change(bool sensor_value)
 }
 #endif
 
-Result RATGDOComponent::call_protocol(Args args)
-{
-    return this->protocol_->call(args);
-}
-
 /*************************** OBSTRUCTION DETECTION ***************************/
 
 void RATGDOComponent::obstruction_loop()
 {
     // Safe to use cached loop timestamp here because obstruction_loop()
-    // runs before protocol_->loop() which contains the 1.3ms blocking
+    // runs before protocol_.loop() which contains the 1.3ms blocking
     // transmit in secplus2. The 50ms CHECK_PERIOD has ample margin.
     const uint32_t current_millis = App.get_loop_component_start_time();
     static uint32_t last_millis = 0;
@@ -705,31 +673,31 @@ void RATGDOComponent::obstruction_loop()
     }
 }
 
-void RATGDOComponent::query_status() { this->protocol_->call(QueryStatus { }); }
+void RATGDOComponent::query_status() { this->protocol_.call(QueryStatus { }); }
 
 void RATGDOComponent::query_openings()
 {
-    this->protocol_->call(QueryOpenings { });
+    this->protocol_.call(QueryOpenings { });
 }
 
 void RATGDOComponent::query_paired_devices()
 {
-    this->protocol_->call(QueryPairedDevicesAll { });
+    this->protocol_.call(QueryPairedDevicesAll { });
 }
 
 void RATGDOComponent::query_paired_devices(PairedDevice kind)
 {
-    this->protocol_->call(QueryPairedDevices { kind });
+    this->protocol_.call(QueryPairedDevices { kind });
 }
 
 void RATGDOComponent::clear_paired_devices(PairedDevice kind)
 {
-    this->protocol_->call(ClearPairedDevices { kind });
+    this->protocol_.call(ClearPairedDevices { kind });
 }
 
 void RATGDOComponent::sync()
 {
-    this->protocol_->sync();
+    this->protocol_.sync();
 
     // dry contact protocol:
     // needed to trigger the initial state of the limit switch sensors
@@ -786,10 +754,10 @@ void RATGDOComponent::sync()
     }
 #endif
     if (this->dry_contact_open_sensor_ != nullptr) {
-        this->protocol_->set_open_limit(this->dry_contact_open_sensor_->state);
+        this->protocol_.set_open_limit(this->dry_contact_open_sensor_->state);
     }
     if (this->dry_contact_close_sensor_ != nullptr) {
-        this->protocol_->set_close_limit(this->dry_contact_close_sensor_->state);
+        this->protocol_.set_close_limit(this->dry_contact_close_sensor_->state);
     }
 #endif
 }
@@ -923,13 +891,13 @@ void RATGDOComponent::door_action(DoorAction action)
         this->door_action_delayed = DoorActionDelayed::YES;
         this->set_timeout(TIMEOUT_DOOR_ACTION, *this->closing_delay * 1000, [this, action] {
             this->door_action_delayed = DoorActionDelayed::NO;
-            this->protocol_->door_action(action);
+            this->protocol_.door_action(action);
         });
     } else {
-        this->protocol_->door_action(action);
+        this->protocol_.door_action(action);
     }
 #else
-    this->protocol_->door_action(action);
+    this->protocol_.door_action(action);
 #endif
 }
 
@@ -999,19 +967,19 @@ void RATGDOComponent::cancel_position_sync_callbacks()
 void RATGDOComponent::light_on()
 {
     this->light_state = LightState::ON;
-    this->protocol_->light_action(LightAction::ON);
+    this->protocol_.light_action(LightAction::ON);
 }
 
 void RATGDOComponent::light_off()
 {
     this->light_state = LightState::OFF;
-    this->protocol_->light_action(LightAction::OFF);
+    this->protocol_.light_action(LightAction::OFF);
 }
 
 void RATGDOComponent::light_toggle()
 {
     this->light_state = light_state_toggle(*this->light_state);
-    this->protocol_->light_action(LightAction::TOGGLE);
+    this->protocol_.light_action(LightAction::TOGGLE);
 }
 
 LightState RATGDOComponent::get_light_state() const
@@ -1023,30 +991,30 @@ LightState RATGDOComponent::get_light_state() const
 void RATGDOComponent::lock()
 {
     this->lock_state = LockState::LOCKED;
-    this->protocol_->lock_action(LockAction::LOCK);
+    this->protocol_.lock_action(LockAction::LOCK);
 }
 
 void RATGDOComponent::unlock()
 {
     this->lock_state = LockState::UNLOCKED;
-    this->protocol_->lock_action(LockAction::UNLOCK);
+    this->protocol_.lock_action(LockAction::UNLOCK);
 }
 
 void RATGDOComponent::lock_toggle()
 {
     this->lock_state = lock_state_toggle(*this->lock_state);
-    this->protocol_->lock_action(LockAction::TOGGLE);
+    this->protocol_.lock_action(LockAction::TOGGLE);
 }
 
 // Learn functions
 void RATGDOComponent::activate_learn()
 {
-    this->protocol_->call(ActivateLearn { });
+    this->protocol_.call(ActivateLearn { });
 }
 
 void RATGDOComponent::inactivate_learn()
 {
-    this->protocol_->call(InactivateLearn { });
+    this->protocol_.call(InactivateLearn { });
 }
 
 // Subscribe implementations are now templates in ratgdo.h
@@ -1057,7 +1025,7 @@ void RATGDOComponent::set_dry_contact_open_sensor(
 {
     dry_contact_open_sensor_ = dry_contact_open_sensor;
     dry_contact_open_sensor_->add_on_state_callback([this](bool sensor_value) {
-        this->protocol_->set_open_limit(sensor_value);
+        this->protocol_.set_open_limit(sensor_value);
         this->door_position = 1.0;
     });
 }
@@ -1067,7 +1035,7 @@ void RATGDOComponent::set_dry_contact_close_sensor(
 {
     dry_contact_close_sensor_ = dry_contact_close_sensor;
     dry_contact_close_sensor_->add_on_state_callback([this](bool sensor_value) {
-        this->protocol_->set_close_limit(sensor_value);
+        this->protocol_.set_close_limit(sensor_value);
         this->door_position = 0.0;
     });
 }

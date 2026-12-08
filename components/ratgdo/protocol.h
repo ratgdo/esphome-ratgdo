@@ -98,30 +98,5 @@ namespace protocol {
     SUM_TYPE(Result,
         (RollingCodeCounter, rolling_code_counter), )
 
-    class Protocol {
-    public:
-        virtual void setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
-        virtual void loop();
-        virtual void dump_config();
-
-        virtual void on_shutdown() { }
-
-        virtual void sync();
-
-        // dry contact methods
-        virtual void set_open_limit(bool);
-        virtual void set_close_limit(bool);
-        virtual void set_discrete_open_pin(InternalGPIOPin* pin);
-        virtual void set_discrete_close_pin(InternalGPIOPin* pin);
-
-        virtual const Traits& traits() const;
-
-        virtual void light_action(LightAction action);
-        virtual void lock_action(LockAction action);
-        virtual void door_action(DoorAction action);
-
-        virtual protocol::Result call(protocol::Args args);
-    };
-
 }
 } // namespace esphome::ratgdo

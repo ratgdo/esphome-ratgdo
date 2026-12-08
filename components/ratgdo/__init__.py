@@ -335,7 +335,6 @@ async def to_code(config):
         cg.add_build_flag("-DPROTOCOL_SECPLUSV2")
     elif config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
         cg.add_build_flag("-DPROTOCOL_DRYCONTACT")
-    cg.add(var.init_protocol())
 
     # RATGDOComponent::setup() subscribes to door_state
     subscribe_door_state()
