@@ -12,14 +12,21 @@ RATGDONumber = ratgdo_ns.class_("RATGDONumber", number.Number, cg.Component)
 NumberType = ratgdo_ns.enum("NumberType")
 
 CONF_TYPE = "type"
-TYPES = {
-    "client_id": NumberType.RATGDO_CLIENT_ID,
-    "rolling_code_counter": NumberType.RATGDO_ROLLING_CODE_COUNTER,
-    "opening_duration": NumberType.RATGDO_OPENING_DURATION,
-    "closing_duration": NumberType.RATGDO_CLOSING_DURATION,
-    "closing_delay": NumberType.RATGDO_CLOSING_DELAY,
-    "target_distance_measurement": NumberType.RATGDO_TARGET_DISTANCE_MEASUREMENT,
+# Each type's enum value and range as (min, max, step)
+NUMBER_TYPES = {
+    "client_id": (NumberType.RATGDO_CLIENT_ID, 0x539, 0x7FF539, 0x1000),
+    "rolling_code_counter": (NumberType.RATGDO_ROLLING_CODE_COUNTER, 0, 0xFFFFFFF, 1),
+    "opening_duration": (NumberType.RATGDO_OPENING_DURATION, 0.0, 180.0, 0.1),
+    "closing_duration": (NumberType.RATGDO_CLOSING_DURATION, 0.0, 180.0, 0.1),
+    "closing_delay": (NumberType.RATGDO_CLOSING_DELAY, 0.0, 60.0, 1),
+    "target_distance_measurement": (
+        NumberType.RATGDO_TARGET_DISTANCE_MEASUREMENT,
+        5,
+        3500,
+        1,
+    ),
 }
+TYPES = {name: entry[0] for name, entry in NUMBER_TYPES.items()}
 
 
 def validate_unique_type(config: ConfigType) -> ConfigType:
@@ -45,7 +52,10 @@ CONFIG_SCHEMA = cv.All(
 
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
-    await number.register_number(var, config, step=1, min_value=0, max_value=4294967295)
+    _, min_value, max_value, step = NUMBER_TYPES[config[CONF_TYPE]]
+    await number.register_number(
+        var, config, min_value=min_value, max_value=max_value, step=step
+    )
     await cg.register_component(var, config)
     cg.add(var.set_number_type(config[CONF_TYPE]))
     await register_ratgdo_child(var, config)
