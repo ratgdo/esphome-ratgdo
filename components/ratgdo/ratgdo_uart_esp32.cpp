@@ -65,6 +65,12 @@ void RatgdoUART::begin(int baud, RatgdoUARTConfig config, int rx_pin,
 
     this->uart_num_ = UART_PORT;
 
+    if (config == RATGDO_UART_8E1) {
+        // Keep the bus pull-down transistor off until inverted UART TX takes over.
+        ESP_ERROR_CHECK(gpio_set_level(static_cast<gpio_num_t>(tx_pin), 0));
+        ESP_ERROR_CHECK(gpio_set_direction(static_cast<gpio_num_t>(tx_pin), GPIO_MODE_OUTPUT));
+    }
+
     uart_config_t uart_config = { };
     uart_config.baud_rate = baud;
     uart_config.data_bits = UART_DATA_8_BITS;
@@ -90,42 +96,44 @@ void RatgdoUART::begin(int baud, RatgdoUARTConfig config, int rx_pin,
     uart_set_select_notif_callback((uart_port_t)this->uart_num_,
         &RatgdoUART::uart_rx_isr_callback);
 
-    rmt_tx_channel_config_t tx_chan_config = { };
-    tx_chan_config.gpio_num = (gpio_num_t)tx_pin;
-    tx_chan_config.clk_src = RMT_CLK_SRC_DEFAULT;
-    tx_chan_config.resolution_hz = RMT_RESOLUTION_HZ;
-    tx_chan_config.mem_block_symbols = RMT_MEM_BLOCK_SYMBOLS;
-    tx_chan_config.trans_queue_depth = RMT_TRANS_QUEUE_DEPTH;
-    tx_chan_config.flags.invert_out = 0;
-    ESP_ERROR_CHECK(rmt_new_tx_channel(&tx_chan_config, &this->rmt_chan_handle_));
+    if (config != RATGDO_UART_8E1) {
+        rmt_tx_channel_config_t tx_chan_config = { };
+        tx_chan_config.gpio_num = (gpio_num_t)tx_pin;
+        tx_chan_config.clk_src = RMT_CLK_SRC_DEFAULT;
+        tx_chan_config.resolution_hz = RMT_RESOLUTION_HZ;
+        tx_chan_config.mem_block_symbols = RMT_MEM_BLOCK_SYMBOLS;
+        tx_chan_config.trans_queue_depth = RMT_TRANS_QUEUE_DEPTH;
+        tx_chan_config.flags.invert_out = 0;
+        ESP_ERROR_CHECK(rmt_new_tx_channel(&tx_chan_config, &this->rmt_chan_handle_));
 
-    rmt_copy_encoder_config_t copy_encoder_config = { };
-    ESP_ERROR_CHECK(
-        rmt_new_copy_encoder(&copy_encoder_config, &this->rmt_copy_encoder_));
+        rmt_copy_encoder_config_t copy_encoder_config = { };
+        ESP_ERROR_CHECK(
+            rmt_new_copy_encoder(&copy_encoder_config, &this->rmt_copy_encoder_));
 
-    ESP_ERROR_CHECK(rmt_enable(this->rmt_chan_handle_));
+        ESP_ERROR_CHECK(rmt_enable(this->rmt_chan_handle_));
 
-    // Cache the channel ID for GPIO matrix switching during preamble.
-    // The RMT driver allocates channels dynamically, so we query it once
-    // here rather than relying on the private esp_private/rmt.h API at runtime.
-    ESP_ERROR_CHECK(rmt_get_channel_id(this->rmt_chan_handle_, &this->rmt_channel_id_));
+        // Cache the channel ID for GPIO matrix switching during preamble.
+        // The RMT driver allocates channels dynamically, so we query it once
+        // here rather than relying on the private esp_private/rmt.h API at runtime.
+        ESP_ERROR_CHECK(rmt_get_channel_id(this->rmt_chan_handle_, &this->rmt_channel_id_));
+    }
+
+    if (invert) {
+        ESP_ERROR_CHECK(uart_set_line_inverse((uart_port_t)this->uart_num_,
+            UART_SIGNAL_TXD_INV | UART_SIGNAL_RXD_INV));
+    }
 
     ESP_ERROR_CHECK(uart_set_pin((uart_port_t)this->uart_num_, tx_pin, rx_pin,
         UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
 
-    if (invert) {
-        uart_set_line_inverse((uart_port_t)this->uart_num_,
-            UART_SIGNAL_TXD_INV | UART_SIGNAL_RXD_INV);
-    }
-
     this->is_initialized_ = true;
-    ESP_LOGD(TAG, "Hardware UART and RMT initialized on TX=%d RX=%d", tx_pin,
+    ESP_LOGD(TAG, "Hardware UART initialized on TX=%d RX=%d", tx_pin,
         rx_pin);
 }
 
 void RatgdoUART::transmit_secplus2_preamble()
 {
-    if (!this->is_initialized_)
+    if (!this->is_initialized_ || this->rmt_chan_handle_ == nullptr)
         return;
 
     // Switch GPIO matrix from UART TX to RMT output
