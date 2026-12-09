@@ -75,7 +75,7 @@ async def to_code(config):
         cg.add_library(name="Wire", version=None)
         cg.add_library(
             name="vl53l4cx",
-            repository="https://github.com/stm32duino/VL53L4CX#8ef5e558f4617ac52f559563e9ffe285a8b345f8",
+            repository="https://github.com/stm32duino/VL53L4CX",
             version=None,
         )
         cg.add_define("RATGDO_USE_DISTANCE_SENSOR")
