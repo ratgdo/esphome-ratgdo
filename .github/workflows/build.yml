@@ -13,23 +13,28 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Run tests
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
           cache: 'pip'
           cache-dependency-path: '**/requirements*.txt'
 
       - name: Cache pip packages
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pip
           key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements*.txt') }}
@@ -136,7 +141,9 @@ jobs:
       fail-fast: false
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Update external_components ref to current branch
         if: github.ref != 'refs/heads/main'
         run: |
@@ -158,14 +165,14 @@ jobs:
       - name: Cache ccache objects
         # Rolling key: restored from the newest prior entry for this
         # firmware on every run, saved fresh each run.
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/esphome-ccache
           key: ccache-${{ matrix.firmware.file }}-${{ github.run_id }}
           restore-keys: |
             ccache-${{ matrix.firmware.file }}-
       - name: Build firmware
-        uses: ratgdo/esphome-build-action@main
+        uses: ratgdo/esphome-build-action@b70e33b39172b002d9ca420692da18feb7bbe034 # main
         id: esphome-build
         with:
           yaml-file: ${{ matrix.firmware.file }}
@@ -177,13 +184,22 @@ jobs:
           du -sh "$HOME/.cache/esphome-ccache" 2>/dev/null || echo "ccache dir empty (esphome version predates ccache support)"
           find "$HOME/.cache/esphome-ccache" -type f 2>/dev/null | wc -l
       - name: Copy firmware and manifest
+        env:
+          BUILD_NAME: ${{ steps.esphome-build.outputs.name }}
+          FIRMWARE_NAME: ${{ matrix.firmware.name }}
+          ESPHOME_VERSION: ${{ steps.esphome-build.outputs.esphome-version }}
+          MANIFEST_FILENAME: ${{ matrix.firmware.manifest_filename }}
         run: |
           mkdir output
-          mv ${{ steps.esphome-build.outputs.name }} output/
-          jq -s '{"name": "${{ matrix.firmware.name }}", "new_install_improv_wait_time": 15, "new_install_prompt_erase": true, "version": "${{ steps.esphome-build.outputs.esphome-version }}", "home_assistant_domain": "esphome", "new_install_skip_erase": false, "builds":.}' output/${{ steps.esphome-build.outputs.name }}/manifest.json > output/${{ matrix.firmware.manifest_filename }}
+          mv -- "$BUILD_NAME" output/
+          jq -s \
+            --arg name "$FIRMWARE_NAME" \
+            --arg version "$ESPHOME_VERSION" \
+            '{"name": $name, "new_install_improv_wait_time": 15, "new_install_prompt_erase": true, "version": $version, "home_assistant_domain": "esphome", "new_install_skip_erase": false, "builds": .}' \
+            "output/${BUILD_NAME}/manifest.json" > "output/${MANIFEST_FILENAME}"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.firmware.name }}
           path: output
@@ -194,9 +210,11 @@ jobs:
     needs: build
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Download built firmwares
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: firmwares
       - name: Copy files
@@ -206,7 +224,7 @@ jobs:
           cp -R firmwares/*/* output/
           mv output/*/*.bin output/
       - name: Upload GitHub Pages artifact
-        uses: actions/upload-pages-artifact@v5.0.0
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: output
 
@@ -223,10 +241,10 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Setup Pages
-        uses: actions/configure-pages@v6
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v5.0.1
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   release:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -237,10 +255,12 @@ jobs:
       contents: write
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Download built firmwares
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: firmwares
 
@@ -250,7 +270,7 @@ jobs:
           find firmwares -name '*ota.bin' -exec cp {} release_assets/ \;
 
       - name: Create Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: release_assets/**/*
           tag_name: v${{ github.run_number }}
