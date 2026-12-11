@@ -253,6 +253,7 @@ CONFIG_SCHEMA = cv.All(
         }
     ).extend(cv.COMPONENT_SCHEMA),
     validate_protocol,
+    cv.require_esphome_version(2026, 12, 0),
 )
 
 RATGDO_CLIENT_SCHMEA = cv.Schema(
