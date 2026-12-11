@@ -29,9 +29,6 @@ public:
     void write(uint8_t data);
     int available();
     int read();
-    void enableIntTx(bool enable) { }
-    void enableAutoBaud(bool enable) { }
-    int baudRate() { return this->baud_; }
 
     // Sends the SecPlus 2.0 preamble using RMT
     void transmit_secplus2_preamble();
@@ -49,7 +46,6 @@ private:
     // 4-byte members
     int tx_pin_ { -1 };
     int rx_pin_ { -1 };
-    int baud_ { 9600 };
     int uart_num_ { -1 };
     int rmt_channel_id_ { 0 };
 
