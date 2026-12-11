@@ -26,6 +26,7 @@ class RATGDOData:
     door_action_delayed: int = 0
     manually_operated: int = 0
     distance: int = 0
+    distance_enabled: bool = False
     vehicle_detected: int = 0
     vehicle_arriving: int = 0
     vehicle_leaving: int = 0
@@ -53,6 +54,14 @@ def subscribe_manually_operated() -> None:
 
 def subscribe_distance() -> None:
     _get_data().distance += 1
+
+
+def enable_distance() -> None:
+    _get_data().distance_enabled = True
+
+
+def is_distance_enabled() -> bool:
+    return _get_data().distance_enabled
 
 
 def subscribe_vehicle_detected() -> None:

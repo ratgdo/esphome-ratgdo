@@ -21,7 +21,11 @@
 #include "esphome/core/log.h"
 #include "esphome/core/preferences.h"
 
+#include <cinttypes>
+
 namespace esphome::ratgdo {
+
+uint8_t log_level = LOG_LEVEL_NORMAL;
 
 using namespace protocol;
 
@@ -499,7 +503,7 @@ void RATGDOComponent::schedule_door_position_sync(float update_period)
 {
     ESP_LOG1(
         TAG,
-        "Schedule position sync: delta %f, start position: %f, start moving: %d",
+        "Schedule position sync: delta %f, start position: %f, start moving: %lu",
         this->door_move_delta, this->door_start_position,
         this->door_start_moving);
     auto duration = this->door_move_delta > 0 ? *this->opening_duration
@@ -530,7 +534,7 @@ void RATGDOComponent::door_position_update()
         return;
     }
     auto position = this->door_start_position + (now - this->door_start_moving) / (1000 * duration);
-    ESP_LOG2(TAG, "[%d] Position update: %f", now, position);
+    ESP_LOG2(TAG, "[%" PRIu32 "] Position update: %f", now, position);
     this->door_position = clamp(position, 0.0f, 1.0f);
 }
 
@@ -574,7 +578,7 @@ void RATGDOComponent::calculate_presence()
 
     if (percent == 0 && *this->vehicle_detected_state == VehicleDetectedState::YES) {
         this->presence_off_counter_++;
-        ESP_LOGD(TAG, "Off counter: %d", this->presence_off_counter_);
+        ESP_LOG_DISTANCE(TAG, "Off counter: %d", this->presence_off_counter_);
 
         if (this->presence_off_counter_ / this->in_range.size() >= PRESENCE_DETECTION_OFF_DEBOUNCE) {
             this->presence_off_counter_ = 0;
@@ -583,17 +587,17 @@ void RATGDOComponent::calculate_presence()
     }
 
     if (percent != this->last_presence_percent_) {
-        ESP_LOGD(TAG, "pct_in_range: %d", percent);
+        ESP_LOG_DISTANCE(TAG, "pct_in_range: %d (%zu/%zu)", percent, this->in_range.count(), this->in_range.size());
         this->last_presence_percent_ = percent;
         this->presence_off_counter_ = 0;
     }
-    // ESP_LOGD(TAG, "in_range: %s", this->in_range.to_string().c_str());
 }
 #endif
 
 #ifdef RATGDO_USE_VEHICLE_SENSORS
 void RATGDOComponent::presence_change(bool sensor_value)
 {
+    ESP_LOG1(TAG, "Presence change: detected=%d window_active=%d", sensor_value, this->flags_.presence_detect_window_active);
     if (this->flags_.presence_detect_window_active) {
         // Arriving and leaving are mutually exclusive — each branch clears the
         // other state. Sharing TIMEOUT_CLEAR_PRESENCE ensures that switching from
