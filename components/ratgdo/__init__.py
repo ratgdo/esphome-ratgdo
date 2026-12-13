@@ -167,6 +167,19 @@ CONF_ENCODER_PIN_A = "encoder_pin_a"
 CONF_ENCODER_PIN_B = "encoder_pin_b"
 CONF_ENCODER_SENSOR = "encoder_sensor"
 
+CONF_TOGGLE_WHILE_CLOSING = "toggle_while_closing"
+CONF_TOGGLE_WHILE_OPENING = "toggle_while_opening"
+DryContactBehavior = ratgdo_ns.enum("DryContactBehavior", is_class=True)
+DRY_CONTACT_TOGGLE_BEHAVIORS = {
+    "stop": DryContactBehavior.STOP,
+    "reverse": DryContactBehavior.REVERSE,
+}
+# toggle_while_closing turns the behavior settings on; the others require it
+DRY_CONTACT_BEHAVIOR_KEYS = (
+    CONF_TOGGLE_WHILE_CLOSING,
+    CONF_TOGGLE_WHILE_OPENING,
+)
+
 
 def validate_protocol(config):
     is_dry = config.get(CONF_PROTOCOL, None) == PROTOCOL_DRYCONTACT
@@ -195,6 +208,21 @@ def validate_protocol(config):
         raise cv.Invalid(
             "dry_contact_open_sensor and dry_contact_close_sensor are only valid "
             "when using protocol drycontact"
+        )
+
+    if (not is_dry or has_encoder) and any(
+        key in config for key in DRY_CONTACT_BEHAVIOR_KEYS
+    ):
+        raise cv.Invalid(
+            f"{', '.join(DRY_CONTACT_BEHAVIOR_KEYS)} require protocol drycontact "
+            "without encoder_sensor"
+        )
+    if CONF_TOGGLE_WHILE_CLOSING not in config and any(
+        key in config for key in DRY_CONTACT_BEHAVIOR_KEYS[1:]
+    ):
+        raise cv.Invalid(
+            f"{', '.join(DRY_CONTACT_BEHAVIOR_KEYS[1:])} require "
+            f"{CONF_TOGGLE_WHILE_CLOSING}"
         )
 
     if has_encoder:
@@ -250,6 +278,12 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ENCODER_PIN_A): pins.internal_gpio_input_pin_schema,
             cv.Optional(CONF_ENCODER_PIN_B): pins.internal_gpio_input_pin_schema,
             cv.Optional(CONF_ENCODER_SENSOR): cv.use_id(sensor.Sensor),
+            cv.Optional(CONF_TOGGLE_WHILE_CLOSING): cv.enum(
+                DRY_CONTACT_TOGGLE_BEHAVIORS, lower=True
+            ),
+            cv.Optional(CONF_TOGGLE_WHILE_OPENING): cv.enum(
+                DRY_CONTACT_TOGGLE_BEHAVIORS, lower=True
+            ),
         }
     ).extend(cv.COMPONENT_SCHEMA),
     validate_protocol,
@@ -348,3 +382,11 @@ async def to_code(config):
     if config.get(CONF_DISCRETE_CLOSE_PIN):
         pin = await cg.gpio_pin_expression(config[CONF_DISCRETE_CLOSE_PIN])
         cg.add(var.set_discrete_close_pin(pin))
+
+    if CONF_TOGGLE_WHILE_CLOSING in config:
+        cg.add(
+            var.set_dry_contact_toggle_behavior(
+                config.get(CONF_TOGGLE_WHILE_OPENING, DryContactBehavior.STOP),
+                config[CONF_TOGGLE_WHILE_CLOSING],
+            )
+        )

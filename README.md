@@ -49,6 +49,40 @@ The **v3.2 Disco** board uses the Arduino framework because its VL53L4CX distanc
 
 ESP8266 boards continue to use the Arduino framework as ESPHome requires it on that platform.
 
+## Dry contact toggle behavior
+
+A dry contact opener or gate on the single button input only understands toggle. One press while the door moves stops it or reverses it, depending on the opener. These settings describe the opener, so Open, Close and Stop commands reach the requested door state. Without them, behavior is unchanged.
+
+```yaml
+ratgdo:
+  id: ratgdov25i
+  toggle_while_closing: stop  # stop or reverse; turns the settings on
+  toggle_while_opening: stop  # stop (default) or reverse
+```
+
+| `toggle_while_opening` | `toggle_while_closing` | Example |
+| --- | --- | --- |
+| `stop` | `stop` | Genie; gate in open-stop-close mode |
+| `stop` | `reverse` | Chamberlain |
+| `reverse` | `reverse` | Gate in open/close mode |
+
+- `stop`: door stops.
+- `reverse`: door moves opposite to its current direction.
+- Stopped door: press moves the door opposite to its last direction.
+- At the open or closed limit: press moves the door away from the limit.
+
+With settings configured:
+
+- Each command is sent as the number of sequential presses required, 600 ms apart. Example: Close while opening with `toggle_while_opening: stop` sends two presses; 1st press stops, 2nd press closes.
+- After each press, status is set to the estimated resultant door state.
+- Command not reachable by presses while the door moves: waits for the limit switch, then one press. Example: Stop with `reverse` while opening and while closing.
+- Stop command: press sent immediately. Stop mid-sequence: no further presses.
+- New command mid-sequence: replaces the sequence.
+- Only a press that starts the door closing waits for the closing delay.
+- Wall button pressed while the door moves: estimated status can be wrong.
+
+Not available with an encoder.
+
 ## Troubleshooting
 
 ### False obstruction events on ESP32 v2.5 boards

@@ -42,7 +42,8 @@
 #include "ratgdo_state.h"
 
 // Each protocol class provides setup, loop, dump_config, on_shutdown, sync, the light, lock and door
-// actions, call, and the dry contact setters (set_*_limit, set_discrete_*_pin), empty where unused.
+// actions, call, the dry contact setters (set_*_limit, set_discrete_*_pin, set_toggle_behavior), empty
+// where unused, and toggle_configured, false where unused.
 #if defined(PROTOCOL_SECPLUSV2)
 #include "secplus2.h"
 namespace esphome::ratgdo {
@@ -217,6 +218,10 @@ public:
     void set_dry_contact_close_sensor(esphome::binary_sensor::BinarySensor* dry_contact_close_sensor_);
     void set_discrete_open_pin(InternalGPIOPin* pin) { this->protocol_.set_discrete_open_pin(pin); }
     void set_discrete_close_pin(InternalGPIOPin* pin) { this->protocol_.set_discrete_close_pin(pin); }
+    void set_dry_contact_toggle_behavior(DryContactBehavior while_opening, DryContactBehavior while_closing)
+    {
+        this->protocol_.set_toggle_behavior(while_opening, while_closing);
+    }
 
 #ifdef RATGDO_USE_ENCODER
     // encoder methods
@@ -328,6 +333,7 @@ public:
     void sync();
 
     using Component::cancel_interval;
+    using Component::cancel_timeout;
     using Component::set_interval;
     using Component::set_timeout;
 
@@ -588,6 +594,7 @@ namespace scheduler_ids {
         TIMEOUT_SYNC,
         INTERVAL_STATUS_WATCHDOG,
         TIMEOUT_ENCODER_STOPPED,
+        TIMEOUT_DRY_CONTACT_STEP,
     };
 } // namespace scheduler_ids
 

@@ -26,6 +26,11 @@ ENUM(DoorState, uint8_t,
     (OPENING, 4),
     (CLOSING, 5))
 
+ENUM(DryContactBehavior, uint8_t,
+    (UNSET, 0),
+    (STOP, 1),
+    (REVERSE, 2))
+
 ENUM(DoorActionDelayed, uint8_t,
     (NO, 0),
     (YES, 1))
