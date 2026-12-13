@@ -56,8 +56,9 @@ A dry contact opener or gate on the single button input only understands toggle.
 ```yaml
 ratgdo:
   id: ratgdov25i
-  toggle_while_closing: stop  # stop or reverse; turns the settings on
-  toggle_while_opening: stop  # stop (default) or reverse
+  toggle_while_closing: stop          # stop or reverse; turns the settings on
+  toggle_while_opening: stop          # stop (default) or reverse
+  obstruction_while_closing: reverse  # reverse (default) or stop
 ```
 
 | `toggle_while_opening` | `toggle_while_closing` | Example |
@@ -71,6 +72,8 @@ ratgdo:
 - Stopped door: press moves the door opposite to its last direction.
 - At the open or closed limit: press moves the door away from the limit.
 
+`obstruction_while_closing` is what the opener does by itself when the obstruction sensor trips while closing. The obstruction sensor is ignored while opening.
+
 With settings configured:
 
 - Each command is sent as the number of sequential presses required, 600 ms apart. Example: Close while opening with `toggle_while_opening: stop` sends two presses; 1st press stops, 2nd press closes.
@@ -79,6 +82,7 @@ With settings configured:
 - Stop command: press sent immediately. Stop mid-sequence: no further presses.
 - New command mid-sequence: replaces the sequence.
 - Only a press that starts the door closing waits for the closing delay.
+- Obstruction while closing: status set to opening, or stopped with `obstruction_while_closing: stop`. Next command computed from that status.
 - Wall button pressed while the door moves: estimated status can be wrong.
 
 Not available with an encoder.

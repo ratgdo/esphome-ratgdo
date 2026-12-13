@@ -58,6 +58,7 @@ namespace dry_contact {
         Result call(Args args);
 
         void set_toggle_behavior(DryContactBehavior while_opening, DryContactBehavior while_closing);
+        void set_obstruction_behavior(DryContactBehavior while_closing);
         bool toggle_configured() const;
 
         const Traits& traits() const { return this->traits_; }
@@ -80,6 +81,7 @@ namespace dry_contact {
         uint32_t next_toggle_ms_ { 0 };
         DryContactBehavior toggle_while_opening_ { DryContactBehavior::UNSET }; // STOP or REVERSE
         DryContactBehavior toggle_while_closing_ { DryContactBehavior::UNSET }; // STOP or REVERSE
+        DryContactBehavior obstruction_while_closing_ { DryContactBehavior::REVERSE }; // REVERSE or STOP
         DoorAction request_ { DoorAction::UNKNOWN }; // UNKNOWN when idle
         DoorState expected_state_ { DoorState::UNKNOWN };
         DoorState last_direction_ { DoorState::UNKNOWN };
@@ -98,6 +100,7 @@ namespace dry_contact {
         void cancel_request();
         void cancel_step();
         void on_resolved(DoorState state);
+        void obstructed();
 
         // Small members grouped at the end
         DoorState door_state_;

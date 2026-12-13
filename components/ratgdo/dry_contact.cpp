@@ -26,6 +26,15 @@ namespace dry_contact {
         this->limits_.close_limit_reached = 0;
         this->limits_.last_close_limit = 0;
         this->door_state_ = DoorState::UNKNOWN;
+
+        if (this->toggle_configured()) {
+            // not deferred: a brief OBSTRUCTED is followed by CLEAR one check later
+            this->ratgdo_->obstruction_state.subscribe([this](ObstructionState state) {
+                if (state == ObstructionState::OBSTRUCTED) {
+                    this->obstructed();
+                }
+            });
+        }
     }
 
     void DryContact::loop()
@@ -36,9 +45,10 @@ namespace dry_contact {
     {
         ESP_LOGCONFIG(TAG, "  Protocol: dry contact");
         if (this->toggle_configured()) {
-            ESP_LOGCONFIG(TAG, "  Toggle while opening: %s, closing: %s",
+            ESP_LOGCONFIG(TAG, "  Toggle while opening: %s, closing: %s; obstruction while closing: %s",
                 LOG_STR_ARG(DryContactBehavior_to_string(this->toggle_while_opening_)),
-                LOG_STR_ARG(DryContactBehavior_to_string(this->toggle_while_closing_)));
+                LOG_STR_ARG(DryContactBehavior_to_string(this->toggle_while_closing_)),
+                LOG_STR_ARG(DryContactBehavior_to_string(this->obstruction_while_closing_)));
         }
     }
 
@@ -171,6 +181,11 @@ namespace dry_contact {
     {
         this->toggle_while_opening_ = while_opening;
         this->toggle_while_closing_ = while_closing;
+    }
+
+    void DryContact::set_obstruction_behavior(DryContactBehavior while_closing)
+    {
+        this->obstruction_while_closing_ = while_closing;
     }
 
     bool DryContact::toggle_configured() const
@@ -393,6 +408,24 @@ namespace dry_contact {
             }
         }
         this->step();
+    }
+
+    // The opener reverses or stops a closing door by itself when the obstruction sensor trips, and
+    // ignores the sensor while opening.
+    void DryContact::obstructed()
+    {
+        if (*this->ratgdo_->door_state != DoorState::CLOSING) {
+            return;
+        }
+        if (this->request_ != DoorAction::UNKNOWN) {
+            ESP_LOGD(TAG, "Obstruction, dropping %s", LOG_STR_ARG(DoorAction_to_string(this->request_)));
+            this->cancel_request();
+        }
+        // opener reacts by itself; endpoint timer would report the old endpoint
+        this->ratgdo_->cancel_timeout(scheduler_ids::TIMEOUT_DOOR_QUERY_STATE);
+        const DoorState state = this->obstruction_while_closing_ == DryContactBehavior::STOP ? DoorState::STOPPED : DoorState::OPENING;
+        ESP_LOGD(TAG, "Obstruction while closing, door %s", LOG_STR_ARG(DoorState_to_string(state)));
+        this->report(state);
     }
 
 } // namespace dry_contact

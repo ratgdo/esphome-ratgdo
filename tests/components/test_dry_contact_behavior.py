@@ -16,6 +16,7 @@ from components.ratgdo import (  # noqa: E402
     CONF_ENCODER_PIN_A,
     CONF_ENCODER_PIN_B,
     CONF_ENCODER_SENSOR,
+    CONF_OBSTRUCTION_WHILE_CLOSING,
     CONF_PROTOCOL,
     CONF_TOGGLE_WHILE_CLOSING,
     CONF_TOGGLE_WHILE_OPENING,
@@ -68,7 +69,21 @@ def test_toggle_while_closing_alone_accepted() -> None:
     assert validate_protocol(config) is config
 
 
-def test_toggle_while_opening_requires_toggle_while_closing() -> None:
-    config = dry_contact_config(**{CONF_TOGGLE_WHILE_OPENING: "reverse"})
+@pytest.mark.parametrize(
+    "key", [CONF_TOGGLE_WHILE_OPENING, CONF_OBSTRUCTION_WHILE_CLOSING]
+)
+def test_other_keys_require_toggle_while_closing(key) -> None:
+    config = dry_contact_config(**{key: "stop"})
     with pytest.raises(cv.Invalid, match="require toggle_while_closing"):
+        validate_protocol(config)
+
+
+def test_obstruction_key_accepted_with_toggle_keys() -> None:
+    config = dry_contact_config(**TOGGLE, **{CONF_OBSTRUCTION_WHILE_CLOSING: "stop"})
+    assert validate_protocol(config) is config
+
+
+def test_obstruction_key_rejected_for_other_protocols() -> None:
+    config = {CONF_PROTOCOL: PROTOCOL_SECPLUSV2, CONF_OBSTRUCTION_WHILE_CLOSING: "stop"}
+    with pytest.raises(cv.Invalid, match="require protocol drycontact"):
         validate_protocol(config)

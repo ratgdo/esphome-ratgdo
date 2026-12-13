@@ -29,6 +29,7 @@ class RATGDOData:
     vehicle_detected: int = 0
     vehicle_arriving: int = 0
     vehicle_leaving: int = 0
+    obstruction_state: int = 0
     observed: set[str] = field(default_factory=set)
     used_types: dict[str, set[str]] = field(default_factory=dict)
 
@@ -65,6 +66,10 @@ def subscribe_vehicle_arriving() -> None:
 
 def subscribe_vehicle_leaving() -> None:
     _get_data().vehicle_leaving += 1
+
+
+def subscribe_obstruction_state() -> None:
+    _get_data().obstruction_state += 1
 
 
 # Sensor types that subscribe to an optional single_observable in RATGDOComponent
@@ -107,6 +112,7 @@ async def _emit_subscriber_defines():
     cg.add_define("RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS", data.vehicle_detected)
     cg.add_define("RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS", data.vehicle_arriving)
     cg.add_define("RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS", data.vehicle_leaving)
+    cg.add_define("RATGDO_MAX_OBSTRUCTION_STATE_SUBSCRIBERS", data.obstruction_state)
     for name in OBSERVED_BY_TYPE.values():
         cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", int(name in data.observed))
 
@@ -169,15 +175,21 @@ CONF_ENCODER_SENSOR = "encoder_sensor"
 
 CONF_TOGGLE_WHILE_CLOSING = "toggle_while_closing"
 CONF_TOGGLE_WHILE_OPENING = "toggle_while_opening"
+CONF_OBSTRUCTION_WHILE_CLOSING = "obstruction_while_closing"
 DryContactBehavior = ratgdo_ns.enum("DryContactBehavior", is_class=True)
 DRY_CONTACT_TOGGLE_BEHAVIORS = {
     "stop": DryContactBehavior.STOP,
     "reverse": DryContactBehavior.REVERSE,
 }
+DRY_CONTACT_OBSTRUCTION_BEHAVIORS = {
+    "reverse": DryContactBehavior.REVERSE,
+    "stop": DryContactBehavior.STOP,
+}
 # toggle_while_closing turns the behavior settings on; the others require it
 DRY_CONTACT_BEHAVIOR_KEYS = (
     CONF_TOGGLE_WHILE_CLOSING,
     CONF_TOGGLE_WHILE_OPENING,
+    CONF_OBSTRUCTION_WHILE_CLOSING,
 )
 
 
@@ -283,6 +295,9 @@ CONFIG_SCHEMA = cv.All(
             ),
             cv.Optional(CONF_TOGGLE_WHILE_OPENING): cv.enum(
                 DRY_CONTACT_TOGGLE_BEHAVIORS, lower=True
+            ),
+            cv.Optional(CONF_OBSTRUCTION_WHILE_CLOSING): cv.enum(
+                DRY_CONTACT_OBSTRUCTION_BEHAVIORS, lower=True
             ),
         }
     ).extend(cv.COMPONENT_SCHEMA),
@@ -390,3 +405,11 @@ async def to_code(config):
                 config[CONF_TOGGLE_WHILE_CLOSING],
             )
         )
+        # DryContact::setup() subscribes to obstruction_state
+        subscribe_obstruction_state()
+        if CONF_OBSTRUCTION_WHILE_CLOSING in config:
+            cg.add(
+                var.set_dry_contact_obstruction_behavior(
+                    config[CONF_OBSTRUCTION_WHILE_CLOSING]
+                )
+            )

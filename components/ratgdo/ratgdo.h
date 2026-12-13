@@ -42,8 +42,8 @@
 #include "ratgdo_state.h"
 
 // Each protocol class provides setup, loop, dump_config, on_shutdown, sync, the light, lock and door
-// actions, call, the dry contact setters (set_*_limit, set_discrete_*_pin, set_toggle_behavior), empty
-// where unused, and toggle_configured, false where unused.
+// actions, call, the dry contact setters (set_*_limit, set_discrete_*_pin, set_toggle_behavior,
+// set_obstruction_behavior), empty where unused, and toggle_configured, false where unused.
 #if defined(PROTOCOL_SECPLUSV2)
 #include "secplus2.h"
 namespace esphome::ratgdo {
@@ -94,6 +94,9 @@ using ProtocolImpl = dry_contact::DryContact;
 #endif
 #ifndef RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS
 #error "RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS must be defined by codegen"
+#endif
+#ifndef RATGDO_MAX_OBSTRUCTION_STATE_SUBSCRIBERS
+#error "RATGDO_MAX_OBSTRUCTION_STATE_SUBSCRIBERS must be defined by codegen"
 #endif
 
 namespace esphome::ratgdo {
@@ -193,7 +196,7 @@ public:
 
     single_observable<LightState> light_state { LightState::UNKNOWN };
     single_observable<LockState> lock_state { LockState::UNKNOWN };
-    single_observable<ObstructionState> obstruction_state { ObstructionState::UNKNOWN };
+    observable<ObstructionState, RATGDO_MAX_OBSTRUCTION_STATE_SUBSCRIBERS> obstruction_state { ObstructionState::UNKNOWN };
     single_observable<MotorState> motor_state { MotorState::UNKNOWN };
     single_observable<ButtonState> button_state { ButtonState::UNKNOWN };
     single_observable<MotionState> motion_state { MotionState::UNKNOWN };
@@ -221,6 +224,10 @@ public:
     void set_dry_contact_toggle_behavior(DryContactBehavior while_opening, DryContactBehavior while_closing)
     {
         this->protocol_.set_toggle_behavior(while_opening, while_closing);
+    }
+    void set_dry_contact_obstruction_behavior(DryContactBehavior while_closing)
+    {
+        this->protocol_.set_obstruction_behavior(while_closing);
     }
 
 #ifdef RATGDO_USE_ENCODER
@@ -490,6 +497,7 @@ protected:
     // Subscriber counters for defer name allocation
     uint8_t door_state_sub_num_ { 0 };
     uint8_t door_action_delayed_sub_num_ { 0 };
+    uint8_t obstruction_state_sub_num_ { 0 };
 #ifdef RATGDO_USE_ENCODER
     uint8_t manually_operated_sub_num_ { 0 };
 #endif
@@ -533,12 +541,15 @@ namespace scheduler_ids {
     inline constexpr uint32_t DEFER_DOOR_ACTION_DELAYED_COUNT = RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS;
     inline constexpr uint32_t DEFER_DOOR_ACTION_DELAYED_BASE = DEFER_DOOR_STATE_BASE + DEFER_DOOR_STATE_COUNT;
 
+    inline constexpr uint32_t DEFER_OBSTRUCTION_STATE_COUNT = RATGDO_MAX_OBSTRUCTION_STATE_SUBSCRIBERS;
+    inline constexpr uint32_t DEFER_OBSTRUCTION_STATE_BASE = DEFER_DOOR_ACTION_DELAYED_BASE + DEFER_DOOR_ACTION_DELAYED_COUNT;
+
 #ifdef RATGDO_USE_DISTANCE_SENSOR
     inline constexpr uint32_t DEFER_DISTANCE_COUNT = RATGDO_MAX_DISTANCE_SUBSCRIBERS;
-    inline constexpr uint32_t DEFER_DISTANCE_BASE = DEFER_DOOR_ACTION_DELAYED_BASE + DEFER_DOOR_ACTION_DELAYED_COUNT;
+    inline constexpr uint32_t DEFER_DISTANCE_BASE = DEFER_OBSTRUCTION_STATE_BASE + DEFER_OBSTRUCTION_STATE_COUNT;
     inline constexpr uint32_t DEFER_DISTANCE_END = DEFER_DISTANCE_BASE + DEFER_DISTANCE_COUNT;
 #else
-    inline constexpr uint32_t DEFER_DISTANCE_END = DEFER_DOOR_ACTION_DELAYED_BASE + DEFER_DOOR_ACTION_DELAYED_COUNT;
+    inline constexpr uint32_t DEFER_DISTANCE_END = DEFER_OBSTRUCTION_STATE_BASE + DEFER_OBSTRUCTION_STATE_COUNT;
 #endif
 
 #ifdef RATGDO_USE_VEHICLE_SENSORS
@@ -573,7 +584,6 @@ namespace scheduler_ids {
         DEFER_PAIRED_ACCESSORIES,
         DEFER_LIGHT_STATE,
         DEFER_LOCK_STATE,
-        DEFER_OBSTRUCTION_STATE,
         DEFER_MOTOR_STATE,
         DEFER_BUTTON_STATE,
         DEFER_MOTION_STATE,
@@ -722,8 +732,10 @@ void RATGDOComponent::subscribe_lock_state(F&& f)
 template <typename F>
 void RATGDOComponent::subscribe_obstruction_state(F&& f)
 {
-    this->obstruction_state.subscribe([this, f](ObstructionState state) {
-        defer(scheduler_ids::DEFER_OBSTRUCTION_STATE, [f, state] { f(state); });
+    uint32_t id = get_scheduler_id(scheduler_ids::DEFER_OBSTRUCTION_STATE_BASE, scheduler_ids::DEFER_OBSTRUCTION_STATE_COUNT,
+        this->obstruction_state_sub_num_, LOG_STR("obstruction_state"));
+    this->obstruction_state.subscribe([this, f, id](ObstructionState state) {
+        defer(id, [f, state] { f(state); });
     });
 }
 
