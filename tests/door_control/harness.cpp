@@ -2,12 +2,14 @@
 // through ctypes. The fake host mirrors the members of RATGDOComponent that DoorControl uses. A few
 // things are copies, because their originals live in files that need ESPHome; keep them in step:
 //   DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN, RATGDOEncoderSettings   ratgdo.h
-//   DOOR_STATE_CALLBACK_TIMEOUT, door_position_update,
+//   DOOR_STATE_CALLBACK_TIMEOUT (also secplus1.cpp), door_position_update,
 //   schedule_door_position_sync, cancel_position_sync_callbacks,
 //   the duration setters, set/cancel_door_state_expiry                 ratgdo.cpp
 //   on_door_state                                                      ratgdo.h
 //   the encoder no-op rule in FakeProtocol::door_action                DryContact::door_action()
-// The protocol is otherwise a recorder: every door action DoorControl sends is an event.
+// The protocol is otherwise a recorder: every door action DoorControl sends is an event. On
+// Security+ 1.0 builds it is the real Secplus1Door (secplus1_door*.h) instead, and every byte it
+// would send to the opener is an event.
 // Time only moves when the test calls dc_advance().
 
 #include <algorithm>
@@ -28,6 +30,9 @@
 #include "door_control.h"
 #include "observable.h"
 #include "ratgdo_state.h"
+#ifdef PROTOCOL_SECPLUSV1
+#include "secplus1_door.h"
+#endif
 
 namespace esphome {
 
@@ -121,10 +126,46 @@ namespace ratgdo {
 
     class FakeHost;
 
+#ifdef PROTOCOL_SECPLUSV1
+    // Stands in for ESPHome's Scheduler: Secplus1 schedules on the RATGDOComponent, so the timers go
+    // to the host's scheduler and share its timeout IDs, as on the device
+    struct FakeScheduler {
+        void set_timeout(FakeHost* host, uint32_t id, uint32_t ms, std::function<void()>&& fn);
+        void cancel_timeout(FakeHost* host, uint32_t id);
+    };
+
+    // Secplus1 with the members its door sequencing uses; the UART is a recorder
+    struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol> {
+        friend class secplus1::Secplus1Door<FakeProtocol>;
+        using secplus1::Secplus1Door<FakeProtocol>::door_status_received;
+
+        FakeHost* host { nullptr };
+        FakeHost* ratgdo_ { nullptr };
+        FakeScheduler scheduler { };
+        FakeScheduler* scheduler_ { &scheduler };
+        OnceCallbacks<void(DoorState)> on_door_state_;
+        DoorState door_state { DoorState::UNKNOWN };
+        DoorState maybe_door_state { DoorState::UNKNOWN };
+        struct {
+            uint8_t door_moving : 1;
+            uint8_t is_0x37_panel : 1;
+        } flags_ { };
+
+        void enqueue_transmit(secplus1::CommandType cmd, uint32_t time = 0)
+        {
+            if (time != 0) {
+                event("tx %s in %u", secplus1::CommandType_to_string(cmd), time - g_now);
+            } else {
+                event("tx %s", secplus1::CommandType_to_string(cmd));
+            }
+        }
+    };
+#else
     struct FakeProtocol {
         FakeHost* host;
         void door_action(DoorAction action);
     };
+#endif
 
     struct FakeSensor {
         void publish_state(float) { }
@@ -154,6 +195,9 @@ namespace ratgdo {
         FakeHost()
         {
             this->protocol_.host = this;
+#ifdef PROTOCOL_SECPLUSV1
+            this->protocol_.ratgdo_ = this;
+#endif
             this->door_state.subscribe([](DoorState s) { event("state %s", DoorState_to_string(s)); });
 #ifdef RATGDO_USE_ENCODER
             this->encoder_sensor_ = &this->sensor_;
@@ -359,6 +403,13 @@ namespace ratgdo {
         uint64_t seq_ { 0 };
     };
 
+#ifdef PROTOCOL_SECPLUSV1
+    void FakeScheduler::set_timeout(FakeHost* host, uint32_t id, uint32_t ms, std::function<void()>&& fn)
+    {
+        host->set_timeout(id, ms, std::move(fn));
+    }
+    void FakeScheduler::cancel_timeout(FakeHost* host, uint32_t id) { host->cancel_timeout(id); }
+#else
     void FakeProtocol::door_action(DoorAction action)
     {
 #if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
@@ -372,6 +423,7 @@ namespace ratgdo {
 #endif
         event("action %s", DoorAction_to_string(action));
     }
+#endif
 
 } // namespace ratgdo
 } // namespace esphome
@@ -385,6 +437,15 @@ using namespace scheduler_ids;
 namespace esphome::ratgdo {
 template class DoorControl<FakeHost>;
 }
+
+#ifdef PROTOCOL_SECPLUSV1
+#define RATGDO_SECPLUS1_DOOR_IMPL
+#include "secplus1_door_impl.h"
+
+namespace esphome::ratgdo::secplus1 {
+template class Secplus1Door<FakeProtocol>;
+}
+#endif
 
 using esphome::ratgdo::DoorState;
 using esphome::ratgdo::FakeHost;
@@ -436,6 +497,12 @@ void dc_move_to_position(FakeHost* h, float position) { h->door_move_to_position
 
 // A door state the protocol reports
 void dc_received(FakeHost* h, int state) { h->received(static_cast<DoorState>(state)); }
+
+#ifdef PROTOCOL_SECPLUSV1
+// A QUERY_DOOR_STATUS response from a Security+ 1.0 opener
+void dc_sp1_status(FakeHost* h, int resp) { h->protocol_.door_status_received(static_cast<uint8_t>(resp)); }
+void dc_sp1_set_0x37_panel(FakeHost* h, int on) { h->protocol_.flags_.is_0x37_panel = on; }
+#endif
 
 #ifdef RATGDO_USE_ENCODER
 // Calibration as set_encoder_sensor() loads it from flash

@@ -18,6 +18,17 @@ namespace secplus1 {
     ESPHOME_LOG_TAG(TAG, "ratgdo_secplus1");
     static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
 
+} // namespace secplus1
+} // namespace esphome::ratgdo
+
+#define RATGDO_SECPLUS1_DOOR_IMPL
+#include "secplus1_door_impl.h"
+
+namespace esphome::ratgdo {
+namespace secplus1 {
+
+    template class Secplus1Door<Secplus1>;
+
     void Secplus1::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
     {
         this->ratgdo_ = ratgdo;
@@ -159,79 +170,6 @@ namespace secplus1 {
         }
     }
 
-    void Secplus1::set_door_state_expiry()
-    {
-        this->scheduler_->set_timeout(this->ratgdo_, TIMEOUT_DOOR_STATE_EXPIRY, DOOR_STATE_CALLBACK_TIMEOUT, [this]() {
-            ESP_LOGW(TAG, "Door state callback expired, clearing");
-            this->on_door_state_.clear();
-        });
-    }
-
-    void Secplus1::cancel_door_state_expiry()
-    {
-        this->scheduler_->cancel_timeout(this->ratgdo_, TIMEOUT_DOOR_STATE_EXPIRY);
-    }
-
-    void Secplus1::door_action(DoorAction action)
-    {
-        ESP_LOG1(TAG, "Door action: %s, door state: %s", LOG_STR_ARG(DoorAction_to_string(action)), LOG_STR_ARG(DoorState_to_string(this->door_state)));
-        if (action == DoorAction::UNKNOWN) {
-            return;
-        }
-
-        const uint32_t double_toggle_delay = 1000;
-        if (action == DoorAction::TOGGLE) {
-            this->toggle_door();
-        } else if (action == DoorAction::OPEN) {
-            if (this->door_state == DoorState::CLOSED || this->door_state == DoorState::CLOSING) {
-                this->toggle_door();
-            } else if (this->door_state == DoorState::STOPPED) {
-                this->toggle_door(); // this starts closing door
-                // When the outer callback fires and registers an inner callback,
-                // on_door_state() replaces the outer's expiry with a new one for
-                // the inner callback (same timeout ID = replace, not add).
-                this->on_door_state([this](DoorState s) {
-                    if (s == DoorState::CLOSING) {
-                        // this changes direction of the door on some openers, on others it stops it
-                        this->toggle_door();
-                        this->on_door_state([this](DoorState s) {
-                            if (s == DoorState::STOPPED) {
-                                this->toggle_door();
-                            }
-                        });
-                    }
-                });
-            }
-        } else if (action == DoorAction::CLOSE) {
-            if (this->door_state == DoorState::OPEN) {
-                this->toggle_door();
-            } else if (this->door_state == DoorState::OPENING) {
-                this->toggle_door(); // this switches to stopped
-                // another toggle needed to close
-                this->on_door_state([this](DoorState s) {
-                    if (s == DoorState::STOPPED) {
-                        this->toggle_door();
-                    }
-                });
-            } else if (this->door_state == DoorState::STOPPED) {
-                this->toggle_door();
-            }
-        } else if (action == DoorAction::STOP) {
-            if (this->door_state == DoorState::OPENING) {
-                this->toggle_door();
-            } else if (this->door_state == DoorState::CLOSING) {
-                this->toggle_door(); // this switches to opening
-
-                // another toggle needed to stop
-                this->on_door_state([this](DoorState s) {
-                    if (s == DoorState::OPENING) {
-                        this->toggle_door();
-                    }
-                });
-            }
-        }
-    }
-
     void Secplus1::toggle_light()
     {
         this->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS);
@@ -240,17 +178,6 @@ namespace secplus1 {
     void Secplus1::toggle_lock()
     {
         this->enqueue_transmit(CommandType::TOGGLE_LOCK_PRESS);
-    }
-
-    void Secplus1::toggle_door()
-    {
-        this->enqueue_transmit(CommandType::TOGGLE_DOOR_PRESS);
-        if (!this->flags_.is_0x37_panel) {
-            this->enqueue_transmit(CommandType::QUERY_DOOR_STATUS, millis() + 600);
-        }
-        if (this->door_state == DoorState::STOPPED || this->door_state == DoorState::OPEN || this->door_state == DoorState::CLOSED) {
-            this->flags_.door_moving = true;
-        }
     }
 
     Result Secplus1::call(Args args)
@@ -380,51 +307,7 @@ namespace secplus1 {
             }
             return;
         } else if (cmd.req == CommandType::QUERY_DOOR_STATUS) {
-            DoorState door_state;
-            auto val = cmd.resp & 0x7;
-            // 000 0x0 stopped
-            // 001 0x1 opening, e.g. 0x01 / 0x11 (0x51 is closed at rest on some openers, #582)
-            // 010 0x2 open
-            // 100 0x4 closing
-            // 101 0x5 closed
-            // 110 0x6 stopped
-
-            if (val == 0x2) {
-                door_state = DoorState::OPEN;
-            } else if (val == 0x5) {
-                door_state = DoorState::CLOSED;
-            } else if (val == 0x0 || val == 0x6) {
-                door_state = DoorState::STOPPED;
-            } else if (val == 0x1) {
-                door_state = (cmd.resp == 0x51) ? DoorState::CLOSED : DoorState::OPENING;
-            } else if (val == 0x4) {
-                door_state = DoorState::CLOSING;
-            } else {
-                door_state = DoorState::UNKNOWN;
-            }
-
-            if ((cmd.resp >= 0x30 && cmd.resp <= 0x3A) || door_state == DoorState::UNKNOWN) {
-                ESP_LOG1(TAG, "Invalid door status: %02X", cmd.resp);
-                return;
-            }
-
-            if (this->maybe_door_state != door_state) {
-                this->on_door_state_.trigger(door_state);
-            }
-
-            if (!this->flags_.is_0x37_panel && door_state != this->maybe_door_state) {
-                this->maybe_door_state = door_state;
-                ESP_LOG1(TAG, "Door maybe %s, awaiting confirm", LOG_STR_ARG(DoorState_to_string(door_state)));
-            } else {
-                this->maybe_door_state = door_state;
-                this->door_state = door_state;
-                if (this->door_state == DoorState::STOPPED || this->door_state == DoorState::OPEN || this->door_state == DoorState::CLOSED) {
-                    this->flags_.door_moving = false;
-                } else if (this->door_state == DoorState::OPENING || this->door_state == DoorState::CLOSING) {
-                    this->flags_.door_moving = true;
-                }
-                this->ratgdo_->received(door_state);
-            }
+            this->door_status_received(cmd.resp);
         } else if (cmd.req == CommandType::QUERY_DOOR_STATUS_0x37) {
             this->flags_.is_0x37_panel = true;
             auto cmd = this->pending_tx();

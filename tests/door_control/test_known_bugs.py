@@ -102,3 +102,27 @@ def test_learned_duration_is_the_travel_time(dc: Door) -> None:
     # The door moves from the first step (1000) to the last (10900). Main only reports OPENING at
     # 1600, after half a second of motion, so a fix may time from either point.
     assert 9.3 <= round(dc.duration(), 1) <= 9.9
+
+
+@known_bug("Security+ 1.0: a later command does not cancel a running toggle sequence")
+def test_secplus1_close_cancels_the_open_sequence(sp1: Door) -> None:
+    sp1.opener("STOPPED")
+    m = sp1.mark()
+    # Open from STOPPED toggles at CLOSING and again at STOPPED; Close comes in between
+    sp1.open().wait(600).opener("CLOSING").close()
+    sp1.wait(600).opener("STOPPED").wait(600).opener("OPENING").wait(3000)
+    assert sp1.toggles(m) == 2, sp1.trace(m)
+    assert sp1.state == "CLOSING"
+
+
+@known_bug(
+    "Security+ 1.0: a position move while closing waits for STOPPED, but the stop reverses"
+)
+def test_secplus1_position_while_closing_resumes(sp1: Door) -> None:
+    sp1.durations(10, 10).opener("OPEN").close().wait(600).opener("CLOSING")
+    sp1.wait(3000)
+    m = sp1.mark()
+    # STOP from CLOSING toggles to OPENING and again to STOPPED; DoorControl's callback only
+    # waits for the next state, which is OPENING, so the move to 0.9 is never sent
+    sp1.position(0.9).wait(600).opener("OPENING").wait(600).opener("STOPPED").wait(600)
+    assert sp1.logs("Moving to position 0.90", m), sp1.trace(m)

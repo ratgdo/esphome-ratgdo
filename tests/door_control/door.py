@@ -19,10 +19,21 @@ VARIANTS = {
     "drycontact_enc_delay": [*DRYCONTACT_ENC, "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus2_enc": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_ENCODER"],
     "secplus2": ["-DPROTOCOL_SECPLUSV2"],
+    "secplus1": ["-DPROTOCOL_SECPLUSV1"],
+}
+
+# QUERY_DOOR_STATUS responses from a Security+ 1.0 opener (Secplus1Door::door_status_received)
+SECPLUS1_STATUS = {
+    "STOPPED": 0x00,
+    "OPENING": 0x01,
+    "OPEN": 0x02,
+    "CLOSING": 0x04,
+    "CLOSED": 0x05,
 }
 
 # Only present in builds with the matching switch
 CLOSING_DELAY_ONLY = {"dc_set_closing_delay"}
+SECPLUS1_ONLY = {"dc_sp1_status", "dc_sp1_set_0x37_panel"}
 ENCODER_ONLY = {
     "dc_load_calibration",
     "dc_set_reverse",
@@ -99,6 +110,8 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_toggle": ([h], None),
         "dc_move_to_position": ([h, ctypes.c_float], None),
         "dc_received": ([h, ctypes.c_int], None),
+        "dc_sp1_status": ([h, ctypes.c_int], None),
+        "dc_sp1_set_0x37_panel": ([h, ctypes.c_int], None),
         "dc_load_calibration": ([h] + [ctypes.c_int] * 5, None),
         "dc_set_reverse": ([h, ctypes.c_int], None),
         "dc_reverse": ([h], ctypes.c_int),
@@ -118,6 +131,8 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         absent |= ENCODER_ONLY
     if "-DRATGDO_USE_CLOSING_DELAY" not in flags:
         absent |= CLOSING_DELAY_ONLY
+    if "-DPROTOCOL_SECPLUSV1" not in flags:
+        absent |= SECPLUS1_ONLY
     for name, (args, res) in sigs.items():
         if name in absent:
             continue
@@ -236,6 +251,19 @@ class Door:
     def received(self, state: str) -> Door:
         return self._call(self.lib.dc_received, self.state_names.index(state))
 
+    def status(self, resp: int) -> Door:
+        """One QUERY_DOOR_STATUS response from a Security+ 1.0 opener."""
+        return self._call(self.lib.dc_sp1_status, resp)
+
+    def opener(self, state: str) -> Door:
+        """A Security+ 1.0 opener reporting `state` on two polls in a row, which confirms it."""
+        return self.status(SECPLUS1_STATUS[state]).status(SECPLUS1_STATUS[state])
+
+    def panel_0x37(self) -> Door:
+        """A wall panel that polls with 0x37, whose single status reports are not confirmed."""
+        self.lib.dc_sp1_set_0x37_panel(self.h, 1)
+        return self
+
     def recalculate(self) -> Door:
         return self._call(self.lib.dc_recalculate)
 
@@ -291,6 +319,13 @@ class Door:
 
     def actions(self, mark: int = 0) -> list[str]:
         return [e.text for e in self.since(mark, "action")]
+
+    def transmits(self, mark: int = 0) -> list[str]:
+        """What Security+ 1.0 sent to the opener, e.g. TOGGLE_DOOR_PRESS."""
+        return [e.text for e in self.since(mark, "tx")]
+
+    def toggles(self, mark: int = 0) -> int:
+        return self.transmits(mark).count("TOGGLE_DOOR_PRESS")
 
     def states(self, mark: int = 0) -> list[str]:
         return [e.text for e in self.since(mark, "state")]
