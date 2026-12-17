@@ -17,12 +17,14 @@ import time
 from aioesphomeapi import APIClient, LogLevel
 
 
-async def connect(host: str, key: str | None, tries: int = 60) -> APIClient:
+async def connect(
+    host: str, key: str | None, tries: int = 60, on_stop=None
+) -> APIClient:
     error: Exception | None = None
     for _ in range(tries):
         try:
             client = APIClient(host, 6053, None, noise_psk=key)
-            await client.connect(login=True)
+            await client.connect(login=True, on_stop=on_stop)
             return client
         except Exception as err:  # noqa: BLE001 - the device may still be booting
             error = err
@@ -41,22 +43,25 @@ async def run(args: argparse.Namespace) -> None:
 
         client = await connect(args.host, args.key)
         if args.restart:
-            ents, _ = await client.list_entities_services()
-            client.button_command(next(e.key for e in ents if e.object_id == "restart"))
-            await asyncio.sleep(1)
+            # The press is only proven when the connection it was sent on drops; a reboot fast enough
+            # to finish between two probes is still seen this way
+            dropped = asyncio.Event()
+
+            async def on_stop(_expected: bool) -> None:
+                dropped.set()
+
             with contextlib.suppress(Exception):
                 await client.disconnect()
-            # The device must drop off before it counts as rebooted
-            for _ in range(30):
-                try:
-                    probe = APIClient(args.host, 6053, None, noise_psk=args.key)
-                    await asyncio.wait_for(probe.connect(login=True), 2)
-                    await probe.disconnect()
-                    await asyncio.sleep(1)
-                except Exception:  # noqa: BLE001 - unreachable means it is rebooting
-                    break
-            else:
-                raise SystemExit("the device never went away after the restart press")
+            client = await connect(args.host, args.key, on_stop=on_stop)
+            ents, _ = await client.list_entities_services()
+            client.button_command(next(e.key for e in ents if e.object_id == "restart"))
+            try:
+                await asyncio.wait_for(dropped.wait(), 30)
+            except TimeoutError:
+                raise SystemExit(
+                    "the device never dropped the connection after the restart press"
+                ) from None
+            await asyncio.sleep(2)
             client = await connect(args.host, args.key)
             ev("reconnected after restart")
         info = await client.device_info()
