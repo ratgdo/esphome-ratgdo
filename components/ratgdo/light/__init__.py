@@ -1,15 +1,25 @@
+from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import light
 import esphome.config_validation as cv
 from esphome.const import CONF_EFFECTS, CONF_OUTPUT_ID  # New in 2023.5
 from esphome.types import ConfigType
 
-from .. import RATGDO_CLIENT_SCHMEA, ratgdo_ns, register_ratgdo_child, validate_unique
+from .. import (
+    CONF_RATGDO_ID,
+    ENTITY_DUMP,
+    RATGDO_CLIENT_SCHMEA,
+    ratgdo_ns,
+    validate_unique,
+)
 
 DEPENDENCIES = ["ratgdo"]
 
-RATGDOLightOutput = ratgdo_ns.class_(
-    "RATGDOLightOutput", light.LightOutput, cg.Component
+RATGDOLightOutput = ratgdo_ns.class_("RATGDOLightOutput", light.LightOutput)
+
+# Passed to the hub's set_light_publisher(), which subscribes it to the light state
+LIGHT_PUBLISHER = cg.HubFunction(
+    "light", cg.void, [(ratgdo_ns.enum("LightState", is_class=True), "state")]
 )
 
 
@@ -37,6 +47,10 @@ CONFIG_SCHEMA = cv.All(
 
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_OUTPUT_ID])
-    await cg.register_component(var, config)
     await light.register_light(var, config)
-    await register_ratgdo_child(var, config)
+    hub = await cg.get_variable(config[CONF_RATGDO_ID])
+    cg.add(var.set_parent(hub))
+    LIGHT_PUBLISHER.add(
+        hub, parent_ref(var).on_light_state(LIGHT_PUBLISHER.param("state"))
+    )
+    ENTITY_DUMP.add(hub, parent_ref(var).dump_child_config())
