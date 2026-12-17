@@ -234,6 +234,15 @@ public:
     void reset_encoder_calibration();
     void on_encoder_update(int16_t raw);
     void check_encoder_stopped();
+    // Widen a calibrated limit to take in the current count, so a saved count stays within the
+    // calibrated range (sync() clears the calibration otherwise); an uncalibrated one is not learned.
+    void widen_encoder_limits()
+    {
+        if (flags_.enc_min_cal && enc_last_ < enc_min_)
+            enc_min_ = enc_last_;
+        if (flags_.enc_max_cal && enc_last_ > enc_max_)
+            enc_max_ = enc_last_;
+    }
     void recalculate_encoder_state();
     void encoder_apply_state(int16_t raw);
     void set_encoder_pin_a(InternalGPIOPin* pin) { enc_pin_a_ = pin; }

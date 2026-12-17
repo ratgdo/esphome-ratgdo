@@ -1254,14 +1254,8 @@ void RATGDOComponent::check_encoder_stopped()
     // it only widens a calibrated one the door stopped past.
     if (flags_.enc_position_stop_pending) {
         flags_.enc_position_stop_pending = false;
-        // Keep the count, so a reboot resumes from here; a calibrated limit the door stopped past
-        // widens, so sync() does not reject the saved count, but an uncalibrated one is not learned.
-        if (flags_.enc_min_cal && enc_last_ < enc_min_) {
-            enc_min_ = enc_last_;
-        }
-        if (flags_.enc_max_cal && enc_last_ > enc_max_) {
-            enc_max_ = enc_last_;
-        }
+        // Keep the count, so a reboot resumes from here
+        this->widen_encoder_limits();
         update_pref = true;
         this->encoder_received(DoorState::STOPPED);
     } else if ((!flags_.enc_min_cal && decreasing) || (!flags_.enc_max_cal && !decreasing)) {
@@ -1342,21 +1336,14 @@ void RATGDOComponent::check_encoder_stopped()
             update_pref = true;
             ESP_LOGI(TAG, "Encoder: CLOSED boundary extended to %d (min=%d max=%d)", enc_last_, enc_min_, enc_max_);
             this->encoder_received(DoorState::CLOSED);
-        } else if (dist_closed <= 1 && dist_closed <= dist_open) {
-            // Within a step of the CLOSED (or, below, OPEN) boundary after a wobble away from it
-            // (the move was latched in the away direction): still at that end, with the same
-            // one-step tolerance as sync(). The boundary only moves if the wobble ended past it,
-            // so the saved count stays within the calibrated range (sync() clears the calibration
-            // otherwise). Save the position so a reboot restores this end.
-            enc_min_ = std::min(enc_min_, enc_last_);
-            enc_max_ = std::max(enc_max_, enc_last_);
+        } else if (std::min(dist_closed, dist_open) <= 1) {
+            // Within a step of a boundary after a wobble away from it (the move was latched in the
+            // away direction): still at that end, with the same one-step tolerance and tie-break as
+            // sync(). The boundary only moves if the wobble ended past it. Save the position so a
+            // reboot restores this end.
+            this->widen_encoder_limits();
             update_pref = true;
-            this->encoder_received(DoorState::CLOSED);
-        } else if (dist_open <= 1 && dist_open < dist_closed) {
-            enc_min_ = std::min(enc_min_, enc_last_);
-            enc_max_ = std::max(enc_max_, enc_last_);
-            update_pref = true;
-            this->encoder_received(DoorState::OPEN);
+            this->encoder_received(dist_closed <= dist_open ? DoorState::CLOSED : DoorState::OPEN);
         } else {
             this->encoder_received(DoorState::STOPPED);
         }
