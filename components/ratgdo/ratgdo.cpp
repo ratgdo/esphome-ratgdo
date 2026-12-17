@@ -1320,9 +1320,12 @@ void RATGDOComponent::check_encoder_stopped()
             this->encoder_received(DoorState::CLOSED);
         } else if (dist_closed == 0) {
             // Back exactly on the CLOSED boundary after a wobble away from it (the move was latched
-            // in the away direction): still closed, the boundary itself is unchanged
+            // in the away direction): still closed, the boundary itself is unchanged. Save the
+            // position so a reboot restores this end.
+            update_pref = true;
             this->encoder_received(DoorState::CLOSED);
         } else if (dist_open == 0) {
+            update_pref = true;
             this->encoder_received(DoorState::OPEN);
         } else {
             this->encoder_received(DoorState::STOPPED);
