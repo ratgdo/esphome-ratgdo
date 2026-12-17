@@ -234,6 +234,15 @@ public:
     void reset_encoder_calibration();
     void on_encoder_update(int16_t raw);
     void check_encoder_stopped();
+    // The end of travel a count is at: within one step of a boundary, the nearer one (CLOSED on a tie)
+    static DoorState encoder_end_state(int16_t dist_closed, int16_t dist_open)
+    {
+        if (dist_closed <= 1 && dist_closed <= dist_open)
+            return DoorState::CLOSED;
+        if (dist_open <= 1 && dist_open < dist_closed)
+            return DoorState::OPEN;
+        return DoorState::STOPPED;
+    }
     // Widen a calibrated limit to take in the current count, so a saved count stays within the
     // calibrated range (sync() clears the calibration otherwise); an uncalibrated one is not learned.
     void widen_encoder_limits()
