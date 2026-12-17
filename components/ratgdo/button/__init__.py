@@ -3,7 +3,7 @@ import esphome.config_validation as cv
 from esphome.const import CONF_TYPE
 from esphome.types import ConfigType
 
-from .. import CONF_RATGDO_ID, RATGDO_CLIENT_SCHMEA
+from .. import CONF_RATGDO_ID, RATGDO_CLIENT_SCHMEA, validate_hub_has_encoder
 
 DEPENDENCIES = ["ratgdo"]
 
@@ -21,6 +21,15 @@ CONFIG_SCHEMA = (
     .extend({cv.Required(CONF_TYPE): cv.one_of(*TYPES, lower=True)})
     .extend(RATGDO_CLIENT_SCHMEA)
 )
+
+
+def final_validate(config: ConfigType) -> ConfigType:
+    if config[CONF_TYPE] == "reset_encoder_calibration":
+        validate_hub_has_encoder(config, "reset_encoder_calibration button")
+    return config
+
+
+FINAL_VALIDATE_SCHEMA = final_validate
 
 
 async def to_code(config: ConfigType) -> None:
