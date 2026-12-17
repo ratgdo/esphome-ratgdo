@@ -295,7 +295,7 @@ namespace secplus2 {
                 if (ser_byte != 0x55 && ser_byte != 0x01 && ser_byte != 0x00) {
                     {
                         char hex[format_hex_pretty_size(1)];
-                        ESP_LOG2(TAG, "Ignoring byte (%d): %s", this->rx_byte_count_, format_hex_pretty_to(hex, &ser_byte, 1));
+                        ESP_LOG1(TAG, "Ignoring byte (%d): %s", this->rx_byte_count_, format_hex_pretty_to(hex, &ser_byte, 1));
                     }
                     this->rx_byte_count_ = 0;
                     continue;
@@ -332,7 +332,7 @@ namespace secplus2 {
                     continue;
                 }
 
-                // ESP_LOG2(TAG, "Received byte (%d): %02X", this->rx_byte_count_, ser_byte);
+                // ESP_LOG1(TAG, "Received byte (%d): %02X", this->rx_byte_count_, ser_byte);
 
                 if (this->rx_byte_count_ == PACKET_LENGTH) {
                     this->flags_.rx_reading_msg = false;
@@ -471,7 +471,7 @@ namespace secplus2 {
         uint64_t fixed = ((cmd & ~0xff) << 24) | this->client_id_;
         uint32_t data = (static_cast<uint64_t>(command.byte2) << 24) | (static_cast<uint64_t>(command.byte1) << 16) | (static_cast<uint64_t>(command.nibble) << 8) | (cmd & 0xff);
 
-        ESP_LOG2(TAG, "Encode rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, *this->rolling_code_counter_, fixed, data);
+        ESP_LOG1(TAG, "Encode rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, *this->rolling_code_counter_, fixed, data);
         encode_wireline(*this->rolling_code_counter_, fixed, data, packet);
     }
 

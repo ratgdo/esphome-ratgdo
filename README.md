@@ -70,7 +70,9 @@ The `id` must match the `id` of the existing `ratgdo` component in your config (
 Each device exposes a **Log level** diagnostic selector in the Web UI and Home Assistant:
 
 - `Normal`: Default runtime logging.
-- `Verbose`: Enables protocol packet/command decoding and door position sync traces (`ESP_LOG1` / `ESP_LOG2`).
-- `Verbose with distance` *(v3.2 Disco only)*: Also enables rapid VL53L4CX range measurements and vehicle presence calculations (`pct_in_range` and `Off counter`, which are omitted at `Normal` and `Verbose`).
+- `Verbose`: Adds protocol packet decoding and door position traces.
+- `Verbose with distance` (only with a distance sensor, such as the v3.2 Disco): Also logs each distance reading and the vehicle presence calculation (`pct_in_range` and `Off counter`).
+
+These levels apply to the default `DEBUG` logger level. A build with the logger set to `VERBOSE` or above logs all of these lines whatever the selection.
 
 The selected log level is not saved to flash and resets to `Normal` on reboot.

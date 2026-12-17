@@ -27,7 +27,6 @@ extern LogLevel log_level;
     } while (0)
 
 #define ESP_LOG1(tag, ...) RATGDO_LOG_AT(::esphome::ratgdo::LOG_LEVEL_VERBOSE, tag, __VA_ARGS__)
-#define ESP_LOG2 ESP_LOG1
 #define ESP_LOG_DISTANCE(tag, ...) RATGDO_LOG_AT(::esphome::ratgdo::LOG_LEVEL_VERBOSE_DISTANCE, tag, __VA_ARGS__)
 
 // ESPHome 2026.10 and later keep log tags in flash on ESP8266; older releases lack the macro

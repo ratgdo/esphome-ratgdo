@@ -99,9 +99,9 @@ namespace secplus1 {
             return;
         } else if (this->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
 #ifdef USE_ESP8266
-            // ESP_LOG2(TAG, "[Wall panel emulation] Sending byte: [%02X]", progmem_read_byte(&secplus1_states[index]));
+            // ESP_LOG1(TAG, "[Wall panel emulation] Sending byte: [%02X]", progmem_read_byte(&secplus1_states[index]));
 #else
-            // ESP_LOG2(TAG, "[Wall panel emulation] Sending byte: [%02X]", secplus1_states[index]);
+            // ESP_LOG1(TAG, "[Wall panel emulation] Sending byte: [%02X]", secplus1_states[index]);
 #endif
 
             if (index < 15 || !this->do_transmit_if_pending()) {
@@ -271,7 +271,7 @@ namespace secplus1 {
 
                 if (ser_byte < 0x30 || ser_byte > 0x3A) {
                     char hex[format_hex_pretty_size(1)];
-                    ESP_LOG2(TAG, "Ignoring byte [%s]", format_hex_pretty_to(hex, &ser_byte, 1));
+                    ESP_LOG1(TAG, "Ignoring byte [%s]", format_hex_pretty_to(hex, &ser_byte, 1));
                     this->rx_byte_count_ = 0;
                     continue;
                 }
@@ -345,14 +345,14 @@ namespace secplus1 {
     {
         constexpr size_t hex_size = format_hex_pretty_size(RX_LENGTH);
         char hex[hex_size];
-        ESP_LOG2(TAG, "Received packet: [%s]", format_hex_pretty_to(hex, packet, RX_LENGTH));
+        ESP_LOG1(TAG, "Received packet: [%s]", format_hex_pretty_to(hex, packet, RX_LENGTH));
     }
 
     void Secplus1::print_tx_packet(const TxPacket& packet) const
     {
         constexpr size_t hex_size = format_hex_pretty_size(TX_LENGTH);
         char hex[hex_size];
-        ESP_LOG2(TAG, "Sending packet: [%s]", format_hex_pretty_to(hex, packet, TX_LENGTH));
+        ESP_LOG1(TAG, "Sending packet: [%s]", format_hex_pretty_to(hex, packet, TX_LENGTH));
     }
 
     optional<RxCommand> Secplus1::decode_packet(const RxPacket& packet) const
