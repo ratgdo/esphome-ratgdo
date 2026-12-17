@@ -17,6 +17,7 @@ from esphome.const import (
 from esphome.core import CORE
 from esphome.coroutine import CoroPriority, coroutine_with_priority
 import esphome.final_validate as fv
+from esphome.types import ConfigType
 import voluptuous as vol
 
 DEPENDENCIES = ["preferences"]
@@ -36,6 +37,7 @@ class RATGDOData:
     door_action_delayed: int = 0
     manually_operated: int = 0
     distance: int = 0
+    distance_enabled: bool = False
     vehicle_detected: int = 0
     vehicle_arriving: int = 0
     vehicle_leaving: int = 0
@@ -63,6 +65,14 @@ def subscribe_manually_operated() -> None:
 
 def subscribe_distance() -> None:
     _get_data().distance += 1
+
+
+def enable_distance() -> None:
+    _get_data().distance_enabled = True
+
+
+def is_distance_enabled() -> bool:
+    return _get_data().distance_enabled
 
 
 def subscribe_vehicle_detected() -> None:
@@ -326,6 +336,32 @@ CONFIG_SCHEMA = cv.All(
     validate_protocol,
     validate_uart,
 )
+
+
+def validate_hub_has_encoder(config: ConfigType, entity: str) -> None:
+    """Raise cv.Invalid unless the ratgdo hub ``config`` points at has an encoder.
+
+    For final validation of a child entity that needs the encoder code compiled in.
+    """
+    ratgdo_id = config.get(CONF_RATGDO_ID)
+    try:
+        ratgdo_configs = fv.full_config.get().get(DOMAIN, [])
+    except LookupError as err:
+        raise cv.Invalid(
+            "Internal error: full_config contextvar is unavailable. "
+            f"Cannot validate the {entity} without access to the full configuration."
+        ) from err
+    if isinstance(ratgdo_configs, dict):
+        ratgdo_configs = [ratgdo_configs]
+    for cfg in ratgdo_configs:
+        if cfg.get(CONF_ID) == ratgdo_id:
+            if CONF_ENCODER_SENSOR in cfg or CONF_ENCODER_PIN_A in cfg:
+                return
+            raise cv.Invalid(
+                f"The {entity} requires an encoder to be configured on the main ratgdo component."
+            )
+    raise cv.Invalid(f"ratgdo component '{ratgdo_id}' not found in configuration.")
+
 
 # Child entities without a class of their own publish their first state from the hub's setup()
 # and log their config from its dump_config(). Both hooks sit under ENTITY_DUMP's define, so every

@@ -64,3 +64,15 @@ ratgdo:
 ```
 
 The `id` must match the `id` of the existing `ratgdo` component in your config (e.g. `ratgdov25` for v2.5 boards). This setting tells the obstruction sensor to treat LOW as the "asleep" state instead of the ESP32 default of HIGH.
+
+### Diagnostic log level
+
+Each device exposes a **Log level** diagnostic selector in the Web UI and Home Assistant:
+
+- `Normal`: Default runtime logging.
+- `Verbose`: Adds protocol packet decoding and door position traces.
+- `Verbose with distance` (only with a distance sensor, such as the v3.2 Disco): Also logs each distance reading and the vehicle presence calculation (`pct_in_range` and `Off counter`).
+
+These levels apply to the default `DEBUG` logger level. A build with the logger set to `VERBOSE` or above logs all of these lines whatever the selection.
+
+The selected log level is not saved to flash and resets to `Normal` on reboot.
