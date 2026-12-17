@@ -39,9 +39,11 @@ namespace secplus2 {
         this->tx_pin_ = tx_pin;
         this->rx_pin_ = rx_pin;
 
+#ifdef USE_ESP8266
+        this->uart_.begin(ratgdo->get_uart(), rx_pin, tx_pin);
+#else
         this->uart_.begin(9600, RATGDO_UART_8N1, rx_pin->get_pin(), tx_pin->get_pin(), true);
-        this->uart_.enableIntTx(false);
-        this->uart_.enableAutoBaud(true);
+#endif
 
         this->traits_.set_features(Traits::all());
         this->last_status_ms_ = App.get_loop_component_start_time();
@@ -293,7 +295,7 @@ namespace secplus2 {
                 if (ser_byte != 0x55 && ser_byte != 0x01 && ser_byte != 0x00) {
                     {
                         char hex[format_hex_pretty_size(1)];
-                        ESP_LOG2(TAG, "Ignoring byte (%d): %s, baud: %d", this->rx_byte_count_, format_hex_pretty_to(hex, &ser_byte, 1), this->uart_.baudRate());
+                        ESP_LOG2(TAG, "Ignoring byte (%d): %s", this->rx_byte_count_, format_hex_pretty_to(hex, &ser_byte, 1));
                     }
                     this->rx_byte_count_ = 0;
                     continue;
@@ -303,7 +305,6 @@ namespace secplus2 {
 
                 // if we are at the start of a message, capture the next 16 bytes
                 if (this->rx_msg_start_ == 0x550100) {
-                    ESP_LOG1(TAG, "Baud: %d", this->uart_.baudRate());
                     this->rx_packet_[0] = 0x55;
                     this->rx_packet_[1] = 0x01;
                     this->rx_packet_[2] = 0x00;
@@ -331,7 +332,7 @@ namespace secplus2 {
                     continue;
                 }
 
-                // ESP_LOG2(TAG, "Received byte (%d): %02X, baud: %d", this->rx_byte_count_, ser_byte, this->uart_.baudRate());
+                // ESP_LOG2(TAG, "Received byte (%d): %02X", this->rx_byte_count_, ser_byte);
 
                 if (this->rx_byte_count_ == PACKET_LENGTH) {
                     this->flags_.rx_reading_msg = false;
