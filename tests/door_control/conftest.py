@@ -39,6 +39,12 @@ def dc(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
 
 
 @pytest.fixture
+def dry(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
+    """Dry contact with limit switches and no encoder (v25iboard_drycontact)."""
+    yield from _door(door_lib, "drycontact")
+
+
+@pytest.fixture
 def dc_delay(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
     """Dry contact with an encoder and a closing delay."""
     yield from _door(door_lib, "drycontact_enc_delay")

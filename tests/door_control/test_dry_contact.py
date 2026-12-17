@@ -1,0 +1,98 @@
+"""Dry contact without an encoder: the door state comes from the open and close limit switches,
+and every command is a 500 ms pulse on the single button output (tx), plus the discrete open or
+close output when one is fitted. Records main's behaviour with the real DryContactDoor."""
+
+from __future__ import annotations
+
+from .door import Door
+
+
+def pulses(d: Door, mark: int = 0) -> list[str]:
+    return [f"{e.t} {e.text}" for e in d.pins(mark)]
+
+
+def test_limit_switches_set_the_end_states(dry: Door) -> None:
+    dry.close_limit(True)
+    assert dry.state == "CLOSED"
+    m = dry.mark()
+    dry.close_limit(False).wait(10000).open_limit(True)
+    assert dry.states(m) == ["OPENING", "OPEN"]
+    dry.open_limit(False)
+    assert dry.state == "CLOSING"
+
+
+def test_leaving_an_end_sets_the_direction(dry: Door) -> None:
+    dry.open_limit(True)
+    m = dry.mark()
+    dry.open_limit(False)
+    assert dry.states(m) == ["CLOSING"]
+
+
+def test_open_is_a_500ms_button_pulse(dry: Door) -> None:
+    dry.close_limit(True)
+    m = dry.mark()
+    dry.open().wait(1000)
+    assert pulses(dry, m) == ["1000 tx 1", "1500 tx 0"]
+    assert dry.actions(m) == ["OPEN"]
+
+
+def test_open_at_the_open_limit_is_skipped(dry: Door) -> None:
+    dry.open_limit(True)
+    m = dry.mark()
+    dry.open().wait(1000)
+    assert pulses(dry, m) == []
+    assert dry.logs("The door is already fully open", m)
+
+
+def test_close_without_obstruction_sensor_pulses_as_toggle(dry: Door) -> None:
+    dry.open_limit(True)
+    m = dry.mark()
+    dry.close().wait(1000)
+    assert dry.actions(m) == ["TOGGLE"]
+    assert pulses(dry, m) == ["1000 tx 1", "1500 tx 0"]
+
+
+def test_close_at_the_close_limit_is_skipped(dry: Door) -> None:
+    dry.obstruction_sensor().close_limit(True)
+    m = dry.mark()
+    dry.close().wait(1000)
+    assert pulses(dry, m) == []
+    assert dry.logs("The door is already fully closed", m)
+
+
+def test_stop_mid_travel_pulses_but_leaves_the_direction(dry: Door) -> None:
+    """Without an encoder nothing reports the door stopping between the limits."""
+    dry.close_limit(True).open().wait(1000).close_limit(False).wait(2000)
+    m = dry.mark()
+    dry.stop().wait(1000)
+    assert pulses(dry, m) == [f"{4000} tx 1", f"{4500} tx 0"]
+    assert dry.state == "OPENING"
+
+
+def test_discrete_outputs_pulse_with_the_button(dry: Door) -> None:
+    dry.discrete_pins().close_limit(True)
+    m = dry.mark()
+    dry.open().wait(1000)
+    assert pulses(dry, m) == ["1000 open 1", "1000 tx 1", "1500 open 0", "1500 tx 0"]
+    m = dry.mark()
+    dry.close_limit(False).wait(10000).open_limit(
+        True
+    ).obstruction_sensor().close().wait(1000)
+    assert [p.split(" ", 1)[1] for p in pulses(dry, m)] == [
+        "close 1",
+        "tx 1",
+        "close 0",
+        "tx 0",
+    ]
+
+
+def test_encoder_build_skips_by_the_reported_state(dc: Door) -> None:
+    """Encoder builds have no limit switches, so the skip uses the encoder's door state."""
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.open().wait(1000)
+    assert pulses(dc, m) == []
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.open().wait(1000)
+    assert [p.split(" ", 1)[1] for p in pulses(dc, m)] == ["tx 1", "tx 0"]

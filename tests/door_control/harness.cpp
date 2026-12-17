@@ -6,10 +6,10 @@
 //   schedule_door_position_sync, cancel_position_sync_callbacks,
 //   the duration setters, set/cancel_door_state_expiry                 ratgdo.cpp
 //   on_door_state                                                      ratgdo.h
-//   the encoder no-op rule in FakeProtocol::door_action                DryContact::door_action()
-// The protocol is otherwise a recorder: every door action DoorControl sends is an event. On
-// Security+ 1.0 builds it is the real Secplus1Door (secplus1_door*.h) instead, and every byte it
-// would send to the opener is an event.
+// The protocol is the real Secplus1Door (secplus1_door*.h) on Security+ 1.0 builds, where every byte
+// it would send to the opener is an event, and the real DryContactDoor (dry_contact_door*.h) on dry
+// contact builds, where every pin it drives is an event. On Security+ 2.0 builds it is a recorder:
+// every door action DoorControl sends is an event.
 // Time only moves when the test calls dc_advance().
 
 #include <algorithm>
@@ -32,6 +32,9 @@
 #include "ratgdo_state.h"
 #ifdef PROTOCOL_SECPLUSV1
 #include "secplus1_door.h"
+#endif
+#ifdef PROTOCOL_DRYCONTACT
+#include "dry_contact_door.h"
 #endif
 
 namespace esphome {
@@ -160,6 +163,36 @@ namespace ratgdo {
             }
         }
     };
+#elif defined(PROTOCOL_DRYCONTACT)
+    // An output pin; every write is an event
+    struct FakePin {
+        const char* name;
+        void digital_write(bool value) { event("pin %s %d", this->name, value); }
+    };
+
+    // DryContact with the members its door handling uses
+    struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
+        friend class dry_contact::DryContactDoor<FakeProtocol>;
+
+        // An "action" event as well, when the action reached the opener (pulsed the button)
+        void door_action(DoorAction action);
+
+        FakeHost* host { nullptr };
+        FakeHost* ratgdo_ { nullptr };
+        FakePin tx { "tx" };
+        FakePin open_pin { "open" };
+        FakePin close_pin { "close" };
+        FakePin* tx_pin_ { &tx };
+        FakePin* discrete_open_pin_ { nullptr };
+        FakePin* discrete_close_pin_ { nullptr };
+        DoorState door_state_ { DoorState::UNKNOWN };
+        struct {
+            uint8_t open_limit_reached : 1;
+            uint8_t last_open_limit : 1;
+            uint8_t close_limit_reached : 1;
+            uint8_t last_close_limit : 1;
+        } limits_ { };
+    };
 #else
     struct FakeProtocol {
         FakeHost* host;
@@ -195,7 +228,7 @@ namespace ratgdo {
         FakeHost()
         {
             this->protocol_.host = this;
-#ifdef PROTOCOL_SECPLUSV1
+#if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_DRYCONTACT)
             this->protocol_.ratgdo_ = this;
 #endif
             this->door_state.subscribe([](DoorState s) { event("state %s", DoorState_to_string(s)); });
@@ -409,20 +442,17 @@ namespace ratgdo {
         host->set_timeout(id, ms, std::move(fn));
     }
     void FakeScheduler::cancel_timeout(FakeHost* host, uint32_t id) { host->cancel_timeout(id); }
-#else
+#elif defined(PROTOCOL_DRYCONTACT)
     void FakeProtocol::door_action(DoorAction action)
     {
-#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
-        // DryContact::door_action() on encoder builds: no pulse for an Open at OPEN or a Close at CLOSED
-        auto current_state = *this->host->door_state;
-        if ((action == DoorAction::OPEN && current_state == DoorState::OPEN) || (action == DoorAction::CLOSE && current_state == DoorState::CLOSED)) {
-            ESP_LOGW(TAG, "The door is already fully %s. Ignoring door action: %s",
-                action == DoorAction::OPEN ? "open" : "closed", DoorAction_to_string(action));
-            return;
+        const size_t before = g_events.size();
+        dry_contact::DryContactDoor<FakeProtocol>::door_action(action);
+        if (g_events.find(" pin tx 1\n", before) != std::string::npos) {
+            event("action %s", DoorAction_to_string(action));
         }
-#endif
-        event("action %s", DoorAction_to_string(action));
     }
+#else
+    void FakeProtocol::door_action(DoorAction action) { event("action %s", DoorAction_to_string(action)); }
 #endif
 
 } // namespace ratgdo
@@ -437,6 +467,15 @@ using namespace scheduler_ids;
 namespace esphome::ratgdo {
 template class DoorControl<FakeHost>;
 }
+
+#ifdef PROTOCOL_DRYCONTACT
+#define RATGDO_DRY_CONTACT_DOOR_IMPL
+#include "dry_contact_door_impl.h"
+
+namespace esphome::ratgdo::dry_contact {
+template class DryContactDoor<FakeProtocol>;
+}
+#endif
 
 #ifdef PROTOCOL_SECPLUSV1
 #define RATGDO_SECPLUS1_DOOR_IMPL
@@ -502,6 +541,18 @@ void dc_received(FakeHost* h, int state) { h->received(static_cast<DoorState>(st
 // A QUERY_DOOR_STATUS response from a Security+ 1.0 opener
 void dc_sp1_status(FakeHost* h, int resp) { h->protocol_.door_status_received(static_cast<uint8_t>(resp)); }
 void dc_sp1_set_0x37_panel(FakeHost* h, int on) { h->protocol_.flags_.is_0x37_panel = on; }
+#endif
+
+#ifdef PROTOCOL_DRYCONTACT
+// The limit switch inputs, as RATGDOComponent passes them on
+void dc_dry_open_limit(FakeHost* h, int state) { h->protocol_.set_open_limit(state); }
+void dc_dry_close_limit(FakeHost* h, int state) { h->protocol_.set_close_limit(state); }
+// The optional discrete open and close outputs
+void dc_dry_discrete_pins(FakeHost* h)
+{
+    h->protocol_.discrete_open_pin_ = &h->protocol_.open_pin;
+    h->protocol_.discrete_close_pin_ = &h->protocol_.close_pin;
+}
 #endif
 
 #ifdef RATGDO_USE_ENCODER
