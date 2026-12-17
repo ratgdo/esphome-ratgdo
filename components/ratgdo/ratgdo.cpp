@@ -721,20 +721,12 @@ void RATGDOComponent::sync()
     if (this->encoder_sensor_ != nullptr) {
         // Power-loss detection: if the saved position is outside calibrated bounds,
         // the door was moved while powered off. Clear calibration and re-learn.
+        // enc_min_ and enc_max_ are the lowest and highest step counts whatever reverse_encoder
+        // says; reverse only picks which of them is the closed end.
         if (flags_.enc_first_update) {
             flags_.enc_first_update = false;
-            bool contradiction = false;
-            if (!flags_.reverse_encoder) {
-                if (flags_.enc_min_cal && enc_last_ < enc_min_)
-                    contradiction = true;
-                if (flags_.enc_max_cal && enc_last_ > enc_max_)
-                    contradiction = true;
-            } else {
-                if (flags_.enc_min_cal && enc_last_ > enc_min_)
-                    contradiction = true;
-                if (flags_.enc_max_cal && enc_last_ < enc_max_)
-                    contradiction = true;
-            }
+            const bool contradiction = (flags_.enc_min_cal && enc_last_ < enc_min_)
+                || (flags_.enc_max_cal && enc_last_ > enc_max_);
             if (contradiction) {
                 ESP_LOGW(TAG, "Encoder moved while powered off; clearing calibration");
                 reset_encoder_calibration();
