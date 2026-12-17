@@ -70,6 +70,7 @@ Useful entry points:
 | ----------------------------------------------- | ----------------------------------------------------------------------------------- |
 | `components/ratgdo/__init__.py`                 | top-level Python codegen, schema, observable subscriber counts                      |
 | `components/ratgdo/ratgdo.{h,cpp}`              | `RATGDOComponent` — the main runtime class                                          |
+| `components/ratgdo/door_control{,_impl}.h`      | door commands and encoder handling, split from `RATGDOComponent` for unit tests      |
 | `components/ratgdo/secplus1.{h,cpp}`            | Security+ 1.0 protocol state machine                                                |
 | `components/ratgdo/secplus2.{h,cpp}`            | Security+ 2.0 protocol state machine                                                |
 | `components/ratgdo/dry_contact.{h,cpp}`         | dry-contact (non-Sec+) implementation                                               |

@@ -13,14 +13,6 @@
 
 #pragma once
 
-#ifndef ENC_DIRECTION_CORRECTION_ENABLED
-#if defined(PROTOCOL_DRYCONTACT)
-#define ENC_DIRECTION_CORRECTION_ENABLED 1 // Set to 0 to disable the wrong-direction stop-and-retry logic
-#else
-#define ENC_DIRECTION_CORRECTION_ENABLED 0
-#endif
-#endif
-
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #ifdef RATGDO_USE_ENCODER
 #include "esphome/components/sensor/sensor.h"
@@ -36,6 +28,7 @@
 #include <utility>
 
 #include "callbacks.h"
+#include "door_control.h"
 #include "macros.h"
 #include "observable.h"
 #include "protocol.h"
@@ -147,7 +140,9 @@ struct __attribute__((packed)) RATGDOEncoderSettings {
 using protocol::Args;
 using protocol::Result;
 
-class RATGDOComponent : public Component {
+class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
+    friend class DoorControl<RATGDOComponent>;
+
 public:
     RATGDOComponent()
     {
@@ -231,22 +226,14 @@ public:
     // encoder methods
     void set_encoder_sensor(esphome::sensor::Sensor* s);
     void set_reverse_encoder(bool r) { this->flags_.reverse_encoder = r; }
-    void reset_encoder_calibration();
-    void on_encoder_update(int16_t raw);
-    void check_encoder_stopped();
-    void recalculate_encoder_state();
-    void encoder_apply_state(int16_t raw);
     void set_encoder_pin_a(InternalGPIOPin* pin) { enc_pin_a_ = pin; }
     void set_encoder_pin_b(InternalGPIOPin* pin) { enc_pin_b_ = pin; }
 #endif
 
     Result call_protocol(Args args) { return this->protocol_.call(args); }
 
-    void set_resolved_door_state(const DoorState door_state);
-    void received(const DoorState door_state);
-#ifdef RATGDO_USE_ENCODER
-    void encoder_received(const DoorState door_state);
-#endif
+    // received(DoorState), the door commands and the encoder handling are in DoorControl
+    using DoorControl<RATGDOComponent>::received;
     void received(const LightState light_state);
     void received(const LockState lock_state);
     void received(const ObstructionState obstruction_state);
@@ -261,14 +248,7 @@ public:
     void received(const BatteryState pdc);
 
     // door
-    void door_toggle();
-    void door_open();
-    void door_close();
-    void door_stop();
-
-    void door_action(DoorAction action);
     void ensure_door_action(DoorAction action, uint32_t delay = 1500);
-    void door_move_to_position(float position);
     void set_door_position(float door_position) { this->door_position = door_position; }
     void set_opening_duration(float duration);
     void set_closing_duration(float duration);
