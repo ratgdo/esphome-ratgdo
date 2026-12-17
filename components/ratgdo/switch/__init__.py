@@ -9,6 +9,7 @@ from .. import (
     CONF_RATGDO_ID,
     RATGDO_CLIENT_SCHMEA,
     add_entity_dump,
+    observe,
     ratgdo_ns,
     register_ratgdo_child,
     subscribe_vehicle_arriving,
@@ -62,6 +63,7 @@ async def to_code(config):
             ),
         )
         add_entity_dump(hub, switch.switch_ns.log_switch, "Learn", var)
+        observe("learn_state")
         return
 
     var = cg.new_Pvariable(config[CONF_ID])

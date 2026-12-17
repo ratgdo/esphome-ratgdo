@@ -9,6 +9,7 @@ from .. import (
     ENTITY_SETUP,
     RATGDO_CLIENT_SCHMEA,
     add_entity_dump,
+    observe,
     ratgdo_ns,
     subscribe_manually_operated,
     subscribe_vehicle_arriving,
@@ -44,6 +45,13 @@ PUBLISHERS = {
     for key, state in _STATES.items()
 }
 
+# Types whose hub state is an optional single_observable (see OPTIONAL_OBSERVABLES)
+_OBSERVED = {
+    "motion": "motion_state",
+    "obstruction": "obstruction_state",
+    "motor": "motor_state",
+    "button": "button_state",
+}
 # Types whose hub observable is sized by its subscriber count
 _SUBSCRIBE = {
     "manually_operated": subscribe_manually_operated,
@@ -113,3 +121,5 @@ async def to_code(config):
         cg.add_define("RATGDO_USE_VEHICLE_SENSORS")
     if (subscribe := _SUBSCRIBE.get(sensor_type)) is not None:
         subscribe()
+    if (observed := _OBSERVED.get(sensor_type)) is not None:
+        observe(observed)
