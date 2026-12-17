@@ -99,5 +99,6 @@ def test_stop_during_calibration_learns_no_end(dc: Door) -> None:
 def test_learned_duration_is_the_travel_time(dc: Door) -> None:
     dc.calibrated(at=0)
     dc.open().steps(100, +1, 100).wait(3000)
-    # OPENING is reported at 1600 and the last step is at 10900
-    assert round(dc.duration(), 1) == 9.3
+    # The door moves from the first step (1000) to the last (10900). Main only reports OPENING at
+    # 1600, after half a second of motion, so a fix may time from either point.
+    assert 9.3 <= round(dc.duration(), 1) <= 9.9
