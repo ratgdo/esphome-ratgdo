@@ -514,7 +514,8 @@ protected:
     DoorState encoder_door_state_ { DoorState::UNKNOWN };
     // Low 16 bits of the time of the last encoder step, and the gap between the last two steps of
     // a move (at most the 10 s watchdog cap, so 16 bits wrap safely). The gap is kept across moves
-    // so the first step of the next move already gets a long enough stopped watchdog.
+    // so the first step of the next move already gets a long enough stopped watchdog; 0 until the
+    // first gap after boot has been measured.
     uint16_t enc_last_step_ms_ { 0 };
     uint16_t enc_step_interval_ms_ { 0 };
     uint32_t encoder_motion_onset_ms_ { 0 };

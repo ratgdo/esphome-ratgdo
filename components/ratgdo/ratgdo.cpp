@@ -1199,8 +1199,12 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
     }
 
     // Re-arm the stopped watchdog after the last pulse, long enough that a slow door is not declared
-    // stopped between two steps
-    const uint32_t watchdog_ms = clamp(2 * static_cast<uint32_t>(enc_step_interval_ms_), ENC_STOPPED_WATCHDOG_MIN_MS, ENC_STOPPED_WATCHDOG_MAX_MS);
+    // stopped between two steps. Until a gap has been measured (first move after boot) wait the
+    // full cap: a shorter wait could end the move before its second step, and the gap would never
+    // be learned on a door slower than ENC_STOPPED_WATCHDOG_MIN_MS.
+    const uint32_t watchdog_ms = enc_step_interval_ms_ == 0
+        ? ENC_STOPPED_WATCHDOG_MAX_MS
+        : clamp(2 * static_cast<uint32_t>(enc_step_interval_ms_), ENC_STOPPED_WATCHDOG_MIN_MS, ENC_STOPPED_WATCHDOG_MAX_MS);
     set_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED, watchdog_ms,
         [this] { this->check_encoder_stopped(); });
 }
