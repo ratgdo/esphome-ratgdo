@@ -224,6 +224,15 @@ void RATGDOComponent::encoder_received(const DoorState door_state)
 {
     this->encoder_door_state_ = door_state;
 
+#ifdef PROTOCOL_DRYCONTACT
+    // Dry contact encoder builds have no limit switches, so the encoder is the only source of door
+    // state; the protocol state is only what sync() derived from it at boot. Arbitrating against it
+    // dropped a CLOSED or OPEN when no move had latched manual operation yet (short moves, or the
+    // moves after a calibration reset), leaving the door shown OPEN at its closed end.
+    this->set_resolved_door_state(door_state);
+    return;
+#endif
+
     auto proto_state = this->protocol_door_state_;
 
     if (proto_state == DoorState::UNKNOWN) {
