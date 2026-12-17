@@ -841,18 +841,15 @@ void RATGDOComponent::door_close()
         return;
     }
 
-#ifdef RATGDO_USE_ENCODER
-    // Record intended direction so on_encoder_update can detect a wrong-way GDO response, but
-    // only when a command goes out below: a close that is dropped (door already closed) or never
-    // sent would leave a stale intent that reverses the next manual open.
-    const bool sends_close = this->flags_.obstruction_sensor_detected
-        ? *this->door_state != DoorState::CLOSED
-        : (*this->door_state == DoorState::OPEN || *this->door_state == DoorState::STOPPED);
-    if (sends_close) {
-        enc_intended_dir_ = -1;
-    }
-#endif
+    // With an encoder, record the intended direction so on_encoder_update can detect a wrong-way
+    // GDO response, but only where a close goes out: a close that is dropped (door already closed)
+    // or never sent would leave a stale intent that reverses the next manual open.
     if (this->flags_.obstruction_sensor_detected) {
+#ifdef RATGDO_USE_ENCODER
+        if (*this->door_state != DoorState::CLOSED) {
+            enc_intended_dir_ = -1;
+        }
+#endif
         this->door_action(DoorAction::CLOSE);
     } else if (*this->door_state == DoorState::OPEN || *this->door_state == DoorState::STOPPED) {
         // ROW openers without obstruction sensors ignore explicit CLOSE commands.
@@ -860,6 +857,9 @@ void RATGDOComponent::door_close()
         // reverse its last direction, so we cannot guarantee it will actually
         // close instead of opening, but it is better than silently failing.
         ESP_LOGD(TAG, "No obstruction sensors detected. Close using TOGGLE.");
+#ifdef RATGDO_USE_ENCODER
+        enc_intended_dir_ = -1;
+#endif
         this->door_action(DoorAction::TOGGLE);
     }
 
