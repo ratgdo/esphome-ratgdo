@@ -752,6 +752,12 @@ void RATGDOComponent::sync()
             // Publish the NVS-restored position
             encoder_sensor_->publish_state(static_cast<float>(enc_last_));
         }
+        // A sync while the encoder sees the door moving (e.g. a sync button press) leaves the state
+        // to the encoder: deriving one here would report STOPPED mid-move and cancel a position stop.
+        if (this->enc_travel_dir_ != 0) {
+            ESP_LOGD(TAG, "Door moving; encoder keeps the door state");
+            return;
+        }
         // Encoder mode: derive door state from saved calibration, no limit switches.
         if (this->flags_.enc_min_cal && this->flags_.enc_max_cal && this->enc_max_ != this->enc_min_) {
             int16_t range = static_cast<int16_t>(std::abs(this->enc_max_ - this->enc_min_));
