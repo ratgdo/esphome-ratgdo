@@ -806,6 +806,15 @@ void RATGDOComponent::cancel_door_state_expiry()
 void RATGDOComponent::door_open()
 {
     if (*this->door_state == DoorState::OPENING) {
+        if (this->on_door_state_.count()) {
+            // A close or move is queued behind a STOP already sent; open is now the latest request
+            this->on_door_state_.clear();
+            this->on_door_state([this](DoorState s) {
+                if (s == DoorState::STOPPED) {
+                    this->door_open();
+                }
+            });
+        }
         return; // gets ignored by opener
     }
 
@@ -836,6 +845,7 @@ void RATGDOComponent::door_close()
         // stop it before it reaches fully closed).
 #ifdef RATGDO_USE_ENCODER
         enc_intended_dir_ = -1;
+        this->on_door_state_.clear(); // the latest request replaces an earlier one still waiting
         this->on_door_state([this](DoorState s) {
             if (s == DoorState::STOPPED) {
                 this->door_close();
@@ -1279,8 +1289,9 @@ bool RATGDOComponent::encoder_stop_outstanding() const
     // A STOP was sent and the door has not reported a new state yet. Bounded by the time a stopped
     // door takes to be reported (the stopped watchdog plus coasting), so a door restarted from the
     // wall in the meantime can be stopped again.
+    // The stamp has its low bit forced on, so drop it before measuring the time since
     return this->enc_stop_sent_ms_ != 0
-        && millis() - this->enc_stop_sent_ms_ < this->encoder_stopped_watchdog_ms() + DOOR_STATE_CALLBACK_TIMEOUT;
+        && millis() - (this->enc_stop_sent_ms_ & ~1u) < this->encoder_stopped_watchdog_ms() + DOOR_STATE_CALLBACK_TIMEOUT;
 }
 #endif
 
