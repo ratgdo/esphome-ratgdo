@@ -848,6 +848,15 @@ void RATGDOComponent::door_open()
         if (this->on_door_state_.count()) {
             // A close or move is queued behind a STOP already sent; open is now the latest request
             this->open_after_stop();
+        } else {
+            // Already opening: this open replaces a position stop or a wrong-direction retry
+            // still pending, which would otherwise stop or reverse the door
+            this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
+            this->cancel_timeout(TIMEOUT_DIRECTION_CORRECTION);
+            this->enc_dir_correction_pending_ = false;
+            this->enc_intended_dir_ = 1;
+#endif
         }
         return; // gets ignored by opener
     }
@@ -857,8 +866,13 @@ void RATGDOComponent::door_open()
         this->on_door_state_.clear();
         this->cancel_door_state_expiry();
     }
-    // A pending position stop would pulse or stop the door again after this open
+    // A pending position stop or wrong-direction retry would pulse or stop the door again after
+    // this open
     this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
+    this->cancel_timeout(TIMEOUT_DIRECTION_CORRECTION);
+    this->enc_dir_correction_pending_ = false;
+#endif
 #ifdef RATGDO_USE_ENCODER
     // Record intended direction so on_encoder_update can detect a wrong-way GDO response.
     enc_intended_dir_ = 1;
@@ -951,14 +965,14 @@ void RATGDOComponent::door_stop()
         return;
     }
     // An explicit stop supersedes anything queued to run when the door stops: a close or move
-    // waiting for STOPPED, the position timer's own stop, and a wrong-direction retry. The expiry
-    // timeout ID is shared with Security+ 1.0, so only cancel it when there is something to clear.
+    // waiting for STOPPED, the position timer's own stop, and a wrong-direction retry.
     if (this->on_door_state_.count()) {
         this->on_door_state_.clear();
         this->cancel_door_state_expiry();
     }
     this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
 #if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
+    this->cancel_timeout(TIMEOUT_DIRECTION_CORRECTION);
     this->enc_dir_correction_pending_ = false;
     this->enc_intended_dir_ = 0;
 #endif
@@ -1255,6 +1269,11 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
             enc_travel_dir_ = enc_last_dir_; // confirmed real reversal
             enc_reverse_count_ = 0;
             flags_.enc_commanded_stop_pending = false; // the move a STOP ended is over
+#ifdef PROTOCOL_DRYCONTACT
+            // The door is moving again (a STOP pulse that reversed it, or the wall control), so a
+            // new STOP must not be dropped as already sent
+            this->enc_stop_sent_ms_ = 0;
+#endif
         }
     } else {
         enc_reverse_count_ = 0; // step agrees with dominant direction; reset counter
@@ -1264,7 +1283,9 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
     // steps. Only gaps inside one move that continue the direction of travel count (not hover or
     // oscillation at a limit); a gap inside a move is under the 10 s watchdog cap, so it fits.
     if (continuing && enc_last_dir_ == prev_dir && enc_last_dir_ == enc_travel_dir_) {
-        enc_move_gap_ms_ = std::max(enc_move_gap_ms_, static_cast<uint16_t>(step_gap_ms));
+        // Clamped: a loop stalled for over a minute must not wrap the gap to a small value
+        enc_move_gap_ms_ = std::max(enc_move_gap_ms_,
+            static_cast<uint16_t>(std::min<uint32_t>(step_gap_ms, ENC_STOPPED_WATCHDOG_MAX_MS)));
     }
     // A step that carries on in the same direction soon after a stop may mean the stop came too
     // early on a slow door. Its gap may also be a real pause, so it is not learned; instead the
@@ -1314,7 +1335,7 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
                 ESP_LOGD(TAG, "Wrong direction detected (wanted %s, got %s); stopping to correct",
                     intended > 0 ? "open" : "close",
                     in_motion == DoorState::OPENING ? "opening" : "closing");
-                this->set_timeout(500, [this] {
+                this->set_timeout(TIMEOUT_DIRECTION_CORRECTION, 500, [this] {
                     this->door_action(DoorAction::STOP);
                 });
                 // Cancel the door_open/door_close query-state safety timer so it
