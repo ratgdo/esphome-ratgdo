@@ -12,7 +12,8 @@ loaded sections is replaced by what it points at:
   - otherwise its section and offset, as `&section:.rodata+0x1a4`, so two unnamed targets never
     compare equal (a layout shift then shows up as a difference, which is the safe side).
 Every other constant (0x3e8, a float's bit pattern) is compared as it is. The build information
-ESPHome embeds (build time string, build time, config hash) is blanked. Log calls carry their source
+ESPHome embeds (the ESPHOME_BUILD_TIME*, ESPHOME_CONFIG_*HASH and ESPHOME_COMMENT* symbols) is
+blanked; a timestamp anywhere else is compared. Each data section's byte length is compared too. Log calls carry their source
 line numbers, so an edit that adds or removes lines (even comments) changes some immediates; the report
 says when that is all that changed.
 
@@ -37,7 +38,6 @@ BUILD_INFO = re.compile(
     r"ESPHOME_(CONFIG_HASH|CONFIG_VERSION_HASH|BUILD_TIME|BUILD_TIME_STR|COMMENT_STR|COMMENT_SIZE)"
 )
 MOVI = re.compile(r"^\s*movi(?:\.n)?\s+a\d+, (?:0x)?[0-9a-f]+\s*$")
-BUILD_TIME = re.compile(rb"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?: [-+]\d{4})?")
 SECTION = "&section:"
 
 
@@ -100,6 +100,12 @@ class Image:
 
 def find_elf(build: Path) -> Path:
     elfs = sorted(build.rglob("firmware.elf"))
+    if not elfs:  # ESP-IDF builds name the ELF after the device: build/<name>.elf
+        elfs = sorted(
+            e
+            for e in build.rglob("build/*.elf")
+            if not e.name.startswith(("bootloader", "partition"))
+        )
     if not elfs:
         fail(f"no firmware.elf under {build}")
     if len(elfs) > 1:
@@ -204,12 +210,16 @@ def data_words(section: Section, *, image: Image) -> list[str]:
         lo, hi = max(lo - section.address, 0), min(hi - section.address, len(raw))
         if lo < hi:
             raw[lo:hi] = b"\0" * (hi - lo)
-    for match in BUILD_TIME.finditer(raw):
-        raw[match.start() : match.end()] = b"\0" * (match.end() - match.start())
-    words = []
+    words = [
+        f"size {len(raw)}"
+    ]  # a section that gains or loses trailing zero bytes differs
     for i in range(0, len(raw), 4):
-        value = int.from_bytes(raw[i : i + 4], "little")
-        words.append(image.name(value) or f"{value:x}")
+        chunk = raw[i : i + 4]
+        value = int.from_bytes(chunk, "little")
+        if len(chunk) < 4:
+            words.append(f"{chunk.hex()}/{len(chunk)}")
+        else:
+            words.append(image.name(value) or f"{value:x}")
     return words
 
 
@@ -285,6 +295,34 @@ def self_test() -> None:
             "a float outside the image (1.0f) is compared as a value",
         ),
     ]
+    meta = Section(".rodata", 0x3FFF0000, b"2026-01-01 00:00:00\0")
+    meta2 = Section(".rodata", 0x3FFF0000, b"2026-12-17 22:14:36\0")
+    checks.append(
+        (
+            data_words(meta, image=Image([meta], [], []))
+            != data_words(meta2, image=Image([meta2], [], [])),
+            "a timestamp outside the build-info symbols compares different",
+        )
+    )
+    blanked = Image([meta], [], [(0x3FFF0000, 0x3FFF0014)])
+    blanked2 = Image([meta2], [], [(0x3FFF0000, 0x3FFF0014)])
+    checks.append(
+        (
+            data_words(meta, image=blanked) == data_words(meta2, image=blanked2),
+            "a timestamp inside a build-info symbol is ignored",
+        )
+    )
+    short, longer = (
+        Section(".data", 0x3FFE8000, b"ABC"),
+        Section(".data", 0x3FFE8000, b"ABC\0"),
+    )
+    checks.append(
+        (
+            data_words(short, image=Image([short], [], []))
+            != data_words(longer, image=Image([longer], [], [])),
+            "a section that gained a trailing zero byte compares different",
+        )
+    )
     sym_image = Image([rodata], [(0x3FFE0000, 5, "kOpen")], [])
     checks.append(
         (
