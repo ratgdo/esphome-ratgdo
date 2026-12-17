@@ -1237,6 +1237,15 @@ void RATGDOComponent::check_encoder_stopped()
         ? (flags_.reverse_encoder ? DoorState::OPEN : DoorState::CLOSED)
         : (flags_.reverse_encoder ? DoorState::CLOSED : DoorState::OPEN);
 
+    // A stop sent by TIMEOUT_MOVE_TO_POSITION (a mid-travel position command) is never a limit: the
+    // door may have landed near a boundary by coincidence, or a boundary may still be uncalibrated
+    // after a calibration reset. Report STOPPED without touching the calibration.
+    if (flags_.enc_position_stop_pending) {
+        flags_.enc_position_stop_pending = false;
+        this->encoder_received(DoorState::STOPPED);
+        return;
+    }
+
     if ((!flags_.enc_min_cal && decreasing) || (!flags_.enc_max_cal && !decreasing)) {
         // First time seeing this boundary direction — calibrate it.
         if (decreasing) {
@@ -1264,15 +1273,6 @@ void RATGDOComponent::check_encoder_stopped()
         ESP_LOGD(TAG, "Encoder: re-set %s boundary to %d",
             decreasing ? "lower(min)" : "upper(max)", enc_last_);
     } else {
-        // Both boundaries calibrated. If this stop was triggered by TIMEOUT_MOVE_TO_POSITION
-        // (a mid-travel position command) the door may have landed within 1 step of a
-        // boundary purely by coincidence. Skip snap/extension so we don't corrupt calibration.
-        if (flags_.enc_position_stop_pending) {
-            flags_.enc_position_stop_pending = false;
-            this->encoder_received(DoorState::STOPPED);
-            return;
-        }
-
         // Check if we stopped within 1 pulse of a limit.
         int16_t target_closed = flags_.reverse_encoder ? enc_max_ : enc_min_;
         int16_t target_open = flags_.reverse_encoder ? enc_min_ : enc_max_;
@@ -1324,13 +1324,14 @@ void RATGDOComponent::check_encoder_stopped()
             update_pref = true;
             ESP_LOGI(TAG, "Encoder: CLOSED boundary extended to %d (min=%d max=%d)", enc_last_, enc_min_, enc_max_);
             this->encoder_received(DoorState::CLOSED);
-        } else if (dist_closed == 0) {
-            // Back exactly on the CLOSED boundary after a wobble away from it (the move was latched
-            // in the away direction): still closed, the boundary itself is unchanged. Save the
-            // position so a reboot restores this end.
+        } else if (dist_closed <= 1 && dist_closed <= dist_open) {
+            // Within a step of the CLOSED boundary after a wobble away from it (the move was
+            // latched in the away direction): still closed, with the same one-step tolerance as
+            // sync(); the boundary itself is unchanged. Save the position so a reboot restores
+            // this end.
             update_pref = true;
             this->encoder_received(DoorState::CLOSED);
-        } else if (dist_open == 0) {
+        } else if (dist_open <= 1 && dist_open < dist_closed) {
             update_pref = true;
             this->encoder_received(DoorState::OPEN);
         } else {
