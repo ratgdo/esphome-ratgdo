@@ -511,9 +511,13 @@ protected:
     int8_t enc_last_dir_ { 0 }; // sign of last delta: +1 increasing, -1 decreasing
     int8_t enc_travel_dir_ { 0 }; // direction of current/last move, latched from first tick; immune to end-of-travel oscillation
     int8_t enc_reverse_count_ { 0 }; // consecutive steps opposite to enc_travel_dir_; used to confirm real reversals
-    DoorState protocol_door_state_ { DoorState::UNKNOWN };
     DoorState encoder_door_state_ { DoorState::UNKNOWN };
+#ifndef PROTOCOL_DRYCONTACT
+    // Security+ only: the protocol state the encoder is arbitrated against (dry contact encoder
+    // builds have no other source of door state)
+    DoorState protocol_door_state_ { DoorState::UNKNOWN };
     uint32_t encoder_motion_onset_ms_ { 0 };
+#endif
 
     int8_t enc_intended_dir_ { 0 }; // intended motion: +1=open, -1=close, 0=none
     bool enc_dir_correction_pending_ { false }; // set when wrong direction detected and correction is pending

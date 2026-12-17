@@ -196,7 +196,7 @@ void RATGDOComponent::on_shutdown()
 
 void RATGDOComponent::received(const DoorState door_state)
 {
-#ifdef RATGDO_USE_ENCODER
+#if defined(RATGDO_USE_ENCODER) && !defined(PROTOCOL_DRYCONTACT)
     bool protocol_state_changed = false;
     if (this->protocol_door_state_ != door_state) {
         protocol_state_changed = true;
@@ -230,9 +230,7 @@ void RATGDOComponent::encoder_received(const DoorState door_state)
     // dropped a CLOSED or OPEN when no move had latched manual operation yet (short moves, or the
     // moves after a calibration reset), leaving the door shown OPEN at its closed end.
     this->set_resolved_door_state(door_state);
-    return;
-#endif
-
+#else
     auto proto_state = this->protocol_door_state_;
 
     if (proto_state == DoorState::UNKNOWN) {
@@ -257,6 +255,7 @@ void RATGDOComponent::encoder_received(const DoorState door_state)
             }
         }
     }
+#endif
 }
 #endif
 
