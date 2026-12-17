@@ -66,6 +66,8 @@ static constexpr int PRESENCE_DETECTION_OFF_DEBOUNCE = 2; // The number of conse
 // within these bounds
 static constexpr uint32_t ENC_STOPPED_WATCHDOG_MIN_MS = 2000;
 static constexpr uint32_t ENC_STOPPED_WATCHDOG_MAX_MS = 10000;
+// Step gaps inside a move are below the cap and are stored as uint16_t
+static_assert(ENC_STOPPED_WATCHDOG_MAX_MS <= UINT16_MAX, "encoder step gaps must fit in uint16_t");
 
 static constexpr int8_t ENC_DIRECTION_CHANGE_THRESHOLD = 3; // Number of consecutive ISR pulses in the opposite direction
                                                             // required to confirm a real direction reversal mid-travel.
