@@ -282,11 +282,7 @@ void RATGDOComponent::set_resolved_door_state(const DoorState door_state)
 
     ESP_LOGD(TAG, "Door state=%s", LOG_STR_ARG(DoorState_to_string(door_state)));
 #if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
-    // The STOP is answered once the door reports it is no longer moving; a direction change from a
-    // coasting step is not an answer
-    if (door_state != DoorState::OPENING && door_state != DoorState::CLOSING) {
-        this->enc_stop_sent_ms_ = 0;
-    }
+    this->enc_stop_sent_ms_ = 0; // any new state answers an outstanding STOP
 #endif
 
 #ifdef RATGDO_USE_ENCODER
@@ -819,6 +815,21 @@ void RATGDOComponent::cancel_door_state_expiry()
     this->cancel_timeout(TIMEOUT_DOOR_STATE_EXPIRY);
 }
 
+void RATGDOComponent::cancel_pending_requests()
+{
+    // A new request supersedes work an earlier one left behind: a request waiting for STOPPED,
+    // the position timer's stop, and a wrong-direction retry
+    if (this->on_door_state_.count()) {
+        this->on_door_state_.clear();
+        this->cancel_door_state_expiry();
+    }
+    this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
+    this->cancel_timeout(TIMEOUT_DIRECTION_CORRECTION);
+    this->enc_dir_correction_pending_ = false;
+#endif
+}
+
 void RATGDOComponent::open_after_stop()
 {
     this->on_door_state([this](DoorState s) {
@@ -849,30 +860,17 @@ void RATGDOComponent::door_open()
             // A close or move is queued behind a STOP already sent; open is now the latest request
             this->open_after_stop();
         } else {
-            // Already opening: this open replaces a position stop or a wrong-direction retry
-            // still pending, which would otherwise stop or reverse the door
-            this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+            // Already opening: a pending position stop or wrong-direction retry would stop or
+            // reverse the door
+            this->cancel_pending_requests();
 #if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
-            this->cancel_timeout(TIMEOUT_DIRECTION_CORRECTION);
-            this->enc_dir_correction_pending_ = false;
             this->enc_intended_dir_ = 1;
 #endif
         }
         return; // gets ignored by opener
     }
 
-    if (this->on_door_state_.count()) {
-        // A close retry or position move still waiting for STOPPED is replaced by this open
-        this->on_door_state_.clear();
-        this->cancel_door_state_expiry();
-    }
-    // A pending position stop or wrong-direction retry would pulse or stop the door again after
-    // this open
-    this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
-#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
-    this->cancel_timeout(TIMEOUT_DIRECTION_CORRECTION);
-    this->enc_dir_correction_pending_ = false;
-#endif
+    this->cancel_pending_requests();
 #ifdef RATGDO_USE_ENCODER
     // Record intended direction so on_encoder_update can detect a wrong-way GDO response.
     enc_intended_dir_ = 1;
@@ -911,8 +909,8 @@ void RATGDOComponent::door_close()
 
     if (*this->door_state == DoorState::OPENING) {
         // have to stop door first, otherwise close command is ignored; a pending position stop
-        // must not send a second pulse while waiting for STOPPED
-        this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+        // or direction retry must not send a second pulse while waiting for STOPPED
+        this->cancel_pending_requests();
         this->door_action(DoorAction::STOP);
         this->on_door_state([this](DoorState s) {
             if (s == DoorState::STOPPED) {
@@ -964,16 +962,8 @@ void RATGDOComponent::door_stop()
         ESP_LOGW(TAG, "The door is not moving.");
         return;
     }
-    // An explicit stop supersedes anything queued to run when the door stops: a close or move
-    // waiting for STOPPED, the position timer's own stop, and a wrong-direction retry.
-    if (this->on_door_state_.count()) {
-        this->on_door_state_.clear();
-        this->cancel_door_state_expiry();
-    }
-    this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+    this->cancel_pending_requests();
 #if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
-    this->cancel_timeout(TIMEOUT_DIRECTION_CORRECTION);
-    this->enc_dir_correction_pending_ = false;
     this->enc_intended_dir_ = 0;
 #endif
     this->door_action(DoorAction::STOP);
@@ -1029,7 +1019,7 @@ void RATGDOComponent::door_action(DoorAction action)
 void RATGDOComponent::door_move_to_position(float position)
 {
     if (*this->door_state == DoorState::OPENING || *this->door_state == DoorState::CLOSING) {
-        this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+        this->cancel_pending_requests();
         this->door_action(DoorAction::STOP);
         this->on_door_state([this, position](DoorState s) {
             if (s == DoorState::STOPPED) {
@@ -1269,11 +1259,6 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
             enc_travel_dir_ = enc_last_dir_; // confirmed real reversal
             enc_reverse_count_ = 0;
             flags_.enc_commanded_stop_pending = false; // the move a STOP ended is over
-#ifdef PROTOCOL_DRYCONTACT
-            // The door is moving again (a STOP pulse that reversed it, or the wall control), so a
-            // new STOP must not be dropped as already sent
-            this->enc_stop_sent_ms_ = 0;
-#endif
         }
     } else {
         enc_reverse_count_ = 0; // step agrees with dominant direction; reset counter

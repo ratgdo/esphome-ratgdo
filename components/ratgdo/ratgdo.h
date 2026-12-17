@@ -503,6 +503,7 @@ public:
 protected:
     // Queue door_open() for when the door reports it has stopped
     void open_after_stop();
+    void cancel_pending_requests();
     // Sends the action now (door_action() applies the closing delay first)
     void send_door_action(DoorAction action);
     // The protocol the build selected, then pointers (4-byte aligned)
