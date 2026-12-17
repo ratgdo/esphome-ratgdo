@@ -1,0 +1,154 @@
+"""Tests for the hardware-test skill's compare_code.py, with mocked toolchain output."""
+
+from pathlib import Path
+import sys
+
+import pytest
+
+sys.path.insert(
+    0,
+    str(
+        Path(__file__).parent.parent.parent
+        / ".agents"
+        / "skills"
+        / "hardware-test"
+        / "scripts"
+    ),
+)
+
+import compare_code as cc  # noqa: E402
+
+TEXT = 0x40200000
+RODATA = 0x3FFE0000
+
+
+def image(
+    code_target: str = "door_open", rodata: bytes = b"open\0close\0\x01\x02\x03\x04"
+) -> cc.Image:
+    """A small firmware image: two functions in .text, strings and a pointer table in .rodata."""
+    text = cc.Section(".text", TEXT, b"\0" * 64)
+    ro = cc.Section(".rodata", RODATA, rodata)
+    symbols = cc.number_duplicates(
+        [
+            (TEXT, 16, "door_open"),
+            (TEXT + 16, 16, "door_close"),
+            (RODATA + 11, 4, "kTable"),
+        ]
+    )
+    return cc.Image([text, ro], symbols, [])
+
+
+def fake_compare(monkeypatch, image_a, image_b, lines_a, lines_b):
+    """Run compare() with load_image and code_lines replaced by fixed results."""
+    images = {"a": image_a, "b": image_b}
+    lines = {"a": lines_a, "b": lines_b}
+    monkeypatch.setattr(
+        cc,
+        "load_image",
+        lambda objdump, elf, tmp: (images[str(elf)], [".text"], [".rodata"]),
+    )
+    monkeypatch.setattr(
+        cc, "code_lines", lambda objdump, elf, names, *, image: lines[str(elf)]
+    )
+    return cc.compare("objdump", Path("a"), Path("b"))
+
+
+def test_identical_builds(monkeypatch):
+    lines = ["call0\t&door_open+0", "movi\ta2, 0x3e8"]
+    assert fake_compare(monkeypatch, image(), image(), lines, list(lines)) == []
+
+
+def test_changed_instruction(monkeypatch):
+    diff = fake_compare(
+        monkeypatch, image(), image(), ["movi\ta2, 0x3e8"], ["movi\ta2, 0x7d0"]
+    )
+    assert diff and diff[0].startswith("code:")
+
+
+def test_retargeted_call_differs():
+    a = image()
+    assert a.name(TEXT) != a.name(TEXT + 16)
+    assert a.name(TEXT) == "&door_open+0"
+
+
+def test_changed_data_differs(monkeypatch):
+    a = image(rodata=b"open\0close\0\x01\x02\x03\x04")
+    b = image(rodata=b"open\0close\0\x01\x02\x03\x05")
+    diff = fake_compare(monkeypatch, a, b, [], [])
+    assert any(d.startswith("data .rodata") for d in diff)
+
+
+def test_trailing_zero_byte_differs():
+    a = cc.Section(".data", RODATA, b"ABC")
+    b = cc.Section(".data", RODATA, b"ABC\0")
+    assert cc.data_words(a, image=cc.Image([a], [], [])) != cc.data_words(
+        b, image=cc.Image([b], [], [])
+    )
+
+
+def test_unnamed_targets_stay_distinct():
+    a = image()
+    assert a.name(RODATA) == "&'open'"
+    assert a.name(RODATA) != a.name(RODATA + 5)
+
+
+def test_same_named_statics_are_numbered():
+    syms = cc.number_duplicates([(TEXT, 4, "TAG"), (TEXT + 4, 4, "TAG")])
+    assert [s[2] for s in syms] == ["TAG#1", "TAG#2"]
+
+
+def test_value_outside_image_is_kept():
+    assert image().name(0x3F800000) is None  # 1.0f
+
+
+def test_build_info_blanked_only_inside_symbols():
+    stamp_a = cc.Section(".rodata", RODATA, b"2026-01-01 00:00:00\0")
+    stamp_b = cc.Section(".rodata", RODATA, b"2026-12-17 22:14:36\0")
+    plain = (cc.Image([stamp_a], [], []), cc.Image([stamp_b], [], []))
+    assert cc.data_words(stamp_a, image=plain[0]) != cc.data_words(
+        stamp_b, image=plain[1]
+    )
+    blank = [(RODATA, RODATA + 20)]
+    meta = (cc.Image([stamp_a], [], blank), cc.Image([stamp_b], [], blank))
+    assert cc.data_words(stamp_a, image=meta[0]) == cc.data_words(
+        stamp_b, image=meta[1]
+    )
+
+
+def test_tool_that_cannot_run_exits_2():
+    with pytest.raises(SystemExit) as exit_:
+        cc.run(["/nonexistent/objdump", "-h"])
+    assert exit_.value.code == 2
+
+
+def test_tool_with_no_output_exits_2(monkeypatch):
+    class Result:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    monkeypatch.setattr(cc.subprocess, "run", lambda *a, **k: Result())
+    with pytest.raises(SystemExit) as exit_:
+        cc.run(["objdump", "-h"])
+    assert exit_.value.code == 2
+
+
+def test_find_elf(tmp_path):
+    (tmp_path / "one" / ".pioenvs" / "x").mkdir(parents=True)
+    elf = tmp_path / "one" / ".pioenvs" / "x" / "firmware.elf"
+    elf.write_bytes(b"")
+    assert cc.find_elf(tmp_path / "one") == elf
+    (tmp_path / "idf" / "build").mkdir(parents=True)
+    (tmp_path / "idf" / "build" / "bootloader.elf").write_bytes(b"")
+    app = tmp_path / "idf" / "build" / "device.elf"
+    app.write_bytes(b"")
+    assert cc.find_elf(tmp_path / "idf") == app
+    (tmp_path / "two" / "a").mkdir(parents=True)
+    (tmp_path / "two" / "b").mkdir(parents=True)
+    (tmp_path / "two" / "a" / "firmware.elf").write_bytes(b"")
+    (tmp_path / "two" / "b" / "firmware.elf").write_bytes(b"")
+    with pytest.raises(SystemExit) as exit_:
+        cc.find_elf(tmp_path / "two")
+    assert exit_.value.code == 2
+    with pytest.raises(SystemExit):
+        cc.find_elf(tmp_path / "missing")

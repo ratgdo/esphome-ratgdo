@@ -56,12 +56,23 @@ async def main():
             f"unknown scenario {SCENARIO!r}; one of {', '.join(SCENARIOS)}"
         )
     start, closing_model, reply, commands = SCENARIOS[SCENARIO]
+    problems = []  # anything that makes the run incomplete; checked before END
+
+    def lost(which):
+        async def on_stop(_expected: bool) -> None:
+            if not finished:
+                problems.append(f"{which} connection dropped")
+                ev(f"DISCONNECTED {which}")
+
+        return on_stop
+
+    finished = False
     fake = APIClient(FAKE, 6053, None)
-    await fake.connect(login=True)
+    await fake.connect(login=True, on_stop=lost("fake opener"))
     _, svcs = await fake.list_entities_services()
     set_status = next(s for s in svcs if s.name == "set_status")
     gdo = APIClient(RATGDO, 6053, None)
-    await gdo.connect(login=True)
+    await gdo.connect(login=True, on_stop=lost("ratgdo"))
     ents, _ = await gdo.list_entities_services()
     key = {e.object_id: e.key for e in ents}
     door = {
@@ -71,11 +82,26 @@ async def main():
     }
 
     async def put(state):
-        door["state"] = state
+        # The model only changes once the fake has taken the new status
         result = fake.execute_service(set_status, {"door": CODES[state]})
         if inspect.isawaitable(result):  # a coroutine in newer aioesphomeapi releases
             await result
+        door["state"] = state
         ev(f"FAKE door={state}")
+
+    tasks = []
+
+    def background(coro):
+        task = asyncio.ensure_future(coro)
+
+        def done(t):
+            if not t.cancelled() and t.exception() is not None:
+                problems.append(f"background step failed: {t.exception()!r}")
+                ev(f"FAILED {t.exception()!r}")
+
+        task.add_done_callback(done)
+        tasks.append(task)
+        return task
 
     def finish_travel(target, moving):
         async def run():
@@ -85,7 +111,7 @@ async def main():
 
         if door["timer"]:
             door["timer"].cancel()
-        door["timer"] = asyncio.ensure_future(run())
+        door["timer"] = background(run())
 
     async def on_toggle():
         s = door["state"]
@@ -111,7 +137,7 @@ async def main():
         t = re.sub(r"\x1b\[[0-9;]*m", "", m.message.decode(errors="replace"))
         if "rx 0x30" in t:
             ev("LINE toggle press (0x30)")
-            asyncio.ensure_future(on_toggle())
+            background(on_toggle())
         elif re.search(r"rx 0x3[1-7]", t):
             ev("LINE " + t.split("]: ", 1)[-1])
 
@@ -148,6 +174,13 @@ async def main():
             gdo.cover_command(key["door"], stop=True)
         ev(f"HA {cmd}")
     await asyncio.sleep(TRAVEL + 6)
+    for task in tasks:
+        if not task.done():
+            task.cancel()
+    finished = True
+    if problems:
+        ev(f"END incomplete: {'; '.join(problems)}")
+        raise SystemExit(1)
     ev(f"END fake door={door['state']}")
     if "log_level" in key:
         gdo.select_command(key["log_level"], "Normal")

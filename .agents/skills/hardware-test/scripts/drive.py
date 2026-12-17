@@ -100,19 +100,28 @@ async def run(args: argparse.Namespace) -> None:
     key = {e.object_id: e.key for e in ents}
     name = {e.key: e.object_id for e in ents}
     svc = {s.name: s for s in svcs}
-    verbs = {
-        t.partition("@")[0].partition("=")[0].partition("*")[0]
-        for t in args.plan.split(",")
-        if t
-    }
-    required = ["door"]
+    # Every entity, button and action the plan names must exist before anything is sent, so a typo
+    # cannot stop the run halfway with a door left moving
+    tokens = [t.partition("@")[0] for t in args.plan.split(",") if t]
+    verbs = {t.partition("=")[0].partition("*")[0] for t in tokens}
+    required = {"door"}
     if verbs & {"dn", "up", "fwd", "back", "fwdh", "backh", "rev", "reset"}:
-        required.append("encoder")
-    missing = [obj for obj in required if obj not in key]
+        required.add("encoder")
+    needs = {
+        "rev": "encoder_reverse",
+        "odur": "opening_duration",
+        "cdur": "closing_duration",
+        "loglevel": "log_level",
+    }
+    required |= {needs[v] for v in verbs if v in needs}
+    required |= {BUTTONS[v] for v in verbs if v in BUTTONS}
+    required |= {BURSTS[v] for v in verbs if v in BURSTS}
+    required |= {t.partition("=")[2] for t in tokens if t.startswith("press=")}
+    missing = sorted(obj for obj in required if obj not in key)
     if verbs & {"dn", "up"} and "steps" not in svc:
         missing.append("steps action (templates/fake_encoder.yaml)")
     if missing:
-        raise SystemExit(f"the device has no {', '.join(missing)}")
+        raise SystemExit(f"the device has no {', '.join(missing)}; nothing was sent")
     state: dict[str, object] = {}
     pattern = re.compile(args.filter)
 
@@ -136,9 +145,11 @@ async def run(args: argparse.Namespace) -> None:
     await asyncio.sleep(1.5)
 
     async def steps(n: int, period: int, direction: int) -> None:
-        result = client.execute_service(
-            svc["steps"], {"n": n, "period_ms": period, "dir": direction}
-        )
+        values = {"n": n, "period_ms": period, "dir": direction}
+        # A kit whose steps action takes extra arguments gets their zero value
+        for arg in svc["steps"].args:
+            values.setdefault(arg.name, 0)
+        result = client.execute_service(svc["steps"], values)
         if inspect.isawaitable(result):  # a coroutine in newer aioesphomeapi releases
             await result
 
@@ -204,7 +215,9 @@ async def run(args: argparse.Namespace) -> None:
         ev("END connection lost; no current state")
         raise SystemExit(1)
     ev(f"END door={state.get('door')} enc={state.get('encoder')}")
-    if silent := [obj for obj in required if obj not in state]:
+    if silent := [
+        obj for obj in ("door", "encoder") if obj in required and obj not in state
+    ]:
         ev(f"END incomplete: no state ever arrived for {', '.join(silent)}")
         raise SystemExit(1)
     closing = True
