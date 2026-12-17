@@ -1250,7 +1250,8 @@ void RATGDOComponent::check_encoder_stopped()
 
     // A stop sent by TIMEOUT_MOVE_TO_POSITION (a mid-travel position command) is never a limit: the
     // door may have landed near a boundary by coincidence, or a boundary may still be uncalibrated
-    // after a calibration reset. Report STOPPED without touching the calibration.
+    // after a calibration reset. Report STOPPED; a position stop never learns or snaps a boundary,
+    // it only widens a calibrated one the door stopped past.
     if (flags_.enc_position_stop_pending) {
         flags_.enc_position_stop_pending = false;
         // Keep the count, so a reboot resumes from here; a calibrated limit the door stopped past
@@ -1342,11 +1343,11 @@ void RATGDOComponent::check_encoder_stopped()
             ESP_LOGI(TAG, "Encoder: CLOSED boundary extended to %d (min=%d max=%d)", enc_last_, enc_min_, enc_max_);
             this->encoder_received(DoorState::CLOSED);
         } else if (dist_closed <= 1 && dist_closed <= dist_open) {
-            // Within a step of the CLOSED boundary after a wobble away from it (the move was
-            // latched in the away direction): still closed, with the same one-step tolerance as
-            // sync(); the boundary itself is unchanged. Save the position so a reboot restores
-            // this end. A wobble past the boundary widens it, so the saved count stays within the
-            // calibrated range (sync() clears the calibration otherwise).
+            // Within a step of the CLOSED (or, below, OPEN) boundary after a wobble away from it
+            // (the move was latched in the away direction): still at that end, with the same
+            // one-step tolerance as sync(). The boundary only moves if the wobble ended past it,
+            // so the saved count stays within the calibrated range (sync() clears the calibration
+            // otherwise). Save the position so a reboot restores this end.
             enc_min_ = std::min(enc_min_, enc_last_);
             enc_max_ = std::max(enc_max_, enc_last_);
             update_pref = true;
