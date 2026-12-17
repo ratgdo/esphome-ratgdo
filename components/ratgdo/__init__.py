@@ -328,7 +328,8 @@ CONFIG_SCHEMA = cv.All(
 )
 
 # Child entities without a class of their own publish their first state from the hub's setup()
-# and log their config from its dump_config(); every such child adds an ENTITY_DUMP item.
+# and log their config from its dump_config(). Both hooks sit under ENTITY_DUMP's define, so every
+# such child adds an ENTITY_DUMP item, including one that also adds to ENTITY_SETUP.
 ENTITY_SETUP = cg.HubFunction("entity_setup", cg.void, [])
 ENTITY_DUMP = cg.HubFunction(
     "entity_dump",
