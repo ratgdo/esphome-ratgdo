@@ -417,9 +417,12 @@ public:
     // ID = replace, not add). We only cancel expiry when count()==0,
     // meaning no new callback was queued — otherwise we'd cancel
     // expiry B here and leave the inner callback without protection.
+    // The latest request replaces an earlier one still waiting (during trigger() the queue is
+    // already empty, so a nested re-registration is unaffected).
     template <typename F>
     void on_door_state(F&& callback)
     {
+        this->on_door_state_.clear();
         using Cb = std::decay_t<F>;
         this->on_door_state_([this, cb = Cb(std::forward<F>(callback))](DoorState s) {
             cb(s);
@@ -534,6 +537,9 @@ protected:
     int8_t enc_last_dir_ { 0 }; // sign of last delta: +1 increasing, -1 decreasing
     int8_t enc_travel_dir_ { 0 }; // direction of current/last move, latched from first tick; immune to end-of-travel oscillation
     int8_t enc_reverse_count_ { 0 }; // consecutive steps opposite to enc_travel_dir_; used to confirm real reversals
+    int8_t enc_intended_dir_ { 0 }; // intended motion: +1=open, -1=close, 0=none
+    bool enc_dir_correction_pending_ { false }; // set when wrong direction detected and correction is pending
+    int8_t enc_dir_correction_intended_ { 0 }; // direction to retry: +1=open, -1=close
 #ifndef PROTOCOL_DRYCONTACT
     // Security+ only: the protocol and encoder states arbitrated against each other (dry contact
     // encoder builds have no other source of door state)
@@ -550,9 +556,6 @@ protected:
     uint32_t enc_stop_sent_ms_ { 0 }; // millis() | 1 when a STOP pulse was sent, 0 once the door reports a new state
 #endif
 
-    int8_t enc_intended_dir_ { 0 }; // intended motion: +1=open, -1=close, 0=none
-    bool enc_dir_correction_pending_ { false }; // set when wrong direction detected and correction is pending
-    int8_t enc_dir_correction_intended_ { 0 }; // direction to retry: +1=open, -1=close
     InternalGPIOPin* enc_pin_a_ { nullptr };
     InternalGPIOPin* enc_pin_b_ { nullptr };
 #endif

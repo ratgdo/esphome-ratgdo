@@ -817,7 +817,6 @@ void RATGDOComponent::door_open()
     if (*this->door_state == DoorState::OPENING) {
         if (this->on_door_state_.count()) {
             // A close or move is queued behind a STOP already sent; open is now the latest request
-            this->on_door_state_.clear();
             this->on_door_state([this](DoorState s) {
                 if (s == DoorState::STOPPED) {
                     this->door_open();
@@ -854,7 +853,6 @@ void RATGDOComponent::door_close()
         // stop it before it reaches fully closed).
 #ifdef RATGDO_USE_ENCODER
         enc_intended_dir_ = -1;
-        this->on_door_state_.clear(); // the latest request replaces an earlier one still waiting
         this->on_door_state([this](DoorState s) {
             if (s == DoorState::STOPPED) {
                 this->door_close();
@@ -869,7 +867,6 @@ void RATGDOComponent::door_close()
         // must not send a second pulse while waiting for STOPPED
         this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
         this->door_action(DoorAction::STOP);
-        this->on_door_state_.clear(); // the latest request replaces an earlier one still waiting
         this->on_door_state([this](DoorState s) {
             if (s == DoorState::STOPPED) {
                 this->door_action(DoorAction::CLOSE);
@@ -979,7 +976,6 @@ void RATGDOComponent::door_move_to_position(float position)
     if (*this->door_state == DoorState::OPENING || *this->door_state == DoorState::CLOSING) {
         this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
         this->door_action(DoorAction::STOP);
-        this->on_door_state_.clear(); // the latest request replaces an earlier one still waiting
         this->on_door_state([this, position](DoorState s) {
             if (s == DoorState::STOPPED) {
                 this->door_move_to_position(position);
