@@ -116,6 +116,5 @@ async def to_code(config):
     hub = await cg.get_variable(config[CONF_RATGDO_ID])
     publisher = PUBLISHERS[sensor_type]
     publisher.add(hub, parent_ref(var).publish_state(publisher.param("value")))
-    if (observed := OBSERVED_BY_TYPE.get(sensor_type)) is not None:
-        observe(observed)
+    observe(OBSERVED_BY_TYPE[sensor_type])
     add_entity_dump(hub, sensor.sensor_ns.log_sensor, TYPES[sensor_type][0], var)

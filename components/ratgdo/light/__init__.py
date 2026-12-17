@@ -8,6 +8,7 @@ from esphome.types import ConfigType
 from .. import (
     ENTITY_DUMP,
     RATGDO_CLIENT_SCHMEA,
+    observe,
     ratgdo_ns,
     register_ratgdo_child,
     validate_unique,
@@ -53,3 +54,4 @@ async def to_code(config):
         hub, parent_ref(var).on_light_state(LIGHT_PUBLISHER.param("state"))
     )
     ENTITY_DUMP.add(hub, parent_ref(var).dump_child_config())
+    observe("light_state")

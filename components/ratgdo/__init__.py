@@ -87,8 +87,28 @@ def subscribe_vehicle_leaving() -> None:
     _get_data().vehicle_leaving += 1
 
 
+# Hub single_observables that only reserve a subscriber slot when an entity subscribes; each
+# gets a RATGDO_<NAME>_OBSERVED define, set by observe() from the platform that subscribes
+OPTIONAL_OBSERVABLES = (
+    "openings",
+    "paired_total",
+    "paired_remotes",
+    "paired_keypads",
+    "paired_wall_controls",
+    "paired_accessories",
+    "light_state",
+    "lock_state",
+    "obstruction_state",
+    "motor_state",
+    "button_state",
+    "motion_state",
+    "learn_state",
+)
+
 # Sensor types that subscribe to an optional single_observable in RATGDOComponent
 OBSERVED_BY_TYPE = {
+    "openings": "openings",
+    "paired_devices_total": "paired_total",
     "paired_devices_remotes": "paired_remotes",
     "paired_devices_keypads": "paired_keypads",
     "paired_devices_wall_controls": "paired_wall_controls",
@@ -98,6 +118,7 @@ OBSERVED_BY_TYPE = {
 
 def observe(name: str) -> None:
     """Mark an optional single_observable as subscribed."""
+    assert name in OPTIONAL_OBSERVABLES, name
     _get_data().observed.add(name)
 
 
@@ -127,7 +148,7 @@ async def _emit_subscriber_defines():
     cg.add_define("RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS", data.vehicle_detected)
     cg.add_define("RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS", data.vehicle_arriving)
     cg.add_define("RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS", data.vehicle_leaving)
-    for name in OBSERVED_BY_TYPE.values():
+    for name in OPTIONAL_OBSERVABLES:
         cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", int(name in data.observed))
 
 
