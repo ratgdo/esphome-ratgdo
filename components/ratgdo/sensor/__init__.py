@@ -28,30 +28,24 @@ RATGDODistanceSensor = ratgdo_ns.class_(
 )
 
 CONF_TYPE = "type"
-# Sensor type -> dump_config name
+# Sensor type -> (dump_config name, the hub value's C++ type; None when it is not published
+# through a generated hub function)
 TYPES = {
-    "openings": "Openings",
-    "paired_devices_total": "Paired Devices",
-    "paired_devices_remotes": "Paired Remotes",
-    "paired_devices_keypads": "Paired Keypads",
-    "paired_devices_wall_controls": "Paired Wall Controls",
-    "paired_devices_accessories": "Paired Accessories",
-    "distance": "Distance",
-    "encoder": "Encoder",
+    "openings": ("Openings", cg.uint16),
+    "paired_devices_total": ("Paired Devices", cg.uint8),
+    "paired_devices_remotes": ("Paired Remotes", cg.uint8),
+    "paired_devices_keypads": ("Paired Keypads", cg.uint8),
+    "paired_devices_wall_controls": ("Paired Wall Controls", cg.uint8),
+    "paired_devices_accessories": ("Paired Accessories", cg.uint8),
+    "distance": ("Distance", None),
+    "encoder": ("Encoder", None),
 }
 
-# Hub values the sensors publish; one generated function per type, subscribed through the
-# hub's set_<type>_publisher()
+# One generated function per published type, subscribed through the hub's set_<type>_publisher()
 PUBLISHERS = {
     key: cg.HubFunction(key, cg.void, [(value_type, "value")])
-    for key, value_type in {
-        "openings": cg.uint16,
-        "paired_devices_total": cg.uint8,
-        "paired_devices_remotes": cg.uint8,
-        "paired_devices_keypads": cg.uint8,
-        "paired_devices_wall_controls": cg.uint8,
-        "paired_devices_accessories": cg.uint8,
-    }.items()
+    for key, (_, value_type) in TYPES.items()
+    if value_type is not None
 }
 
 
@@ -103,8 +97,8 @@ async def to_code(config):
     var = await sensor.new_sensor(config)
     hub = await cg.get_variable(config[CONF_RATGDO_ID])
     if sensor_type == "encoder":
+        # The hub's encoder_sensor option hands this sensor to the hub
         cg.add_define("RATGDO_USE_ENCODER")
-        cg.add(hub.set_encoder_sensor(var))
     else:
         publisher = PUBLISHERS[sensor_type]
         publisher.add(hub, parent_ref(var).publish_state(publisher.param("value")))
@@ -114,8 +108,8 @@ async def to_code(config):
         hub,
         sensor.sensor_ns.log_sensor(
             DUMP_TAG,
-            "",
-            cg.RawExpression(f'LOG_STR_LITERAL("RATGDO {TYPES[sensor_type]}")'),
+            "  ",
+            cg.RawExpression(f'LOG_STR_LITERAL("RATGDO {TYPES[sensor_type][0]}")'),
             parent_ref(var),
         ),
     )
