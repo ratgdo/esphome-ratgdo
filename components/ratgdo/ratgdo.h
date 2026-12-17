@@ -174,9 +174,10 @@ public:
     observable<int16_t, RATGDO_MAX_DISTANCE_SUBSCRIBERS> last_distance_measurement { 0 };
 #endif
 
+    // These and the entity states below are observed only when codegen saw an entity for them
+    // (OPTIONAL_OBSERVABLES in __init__.py); otherwise they hold just the value
     single_observable<uint16_t, RATGDO_OPENINGS_OBSERVED> openings { 0 }; // number of times the door has been opened
     single_observable<uint8_t, RATGDO_PAIRED_TOTAL_OBSERVED> paired_total { PAIRED_DEVICES_UNKNOWN };
-    // Observed only when codegen saw a sensor of that kind; otherwise just the value
     single_observable<uint8_t, RATGDO_PAIRED_REMOTES_OBSERVED> paired_remotes { PAIRED_DEVICES_UNKNOWN };
     single_observable<uint8_t, RATGDO_PAIRED_KEYPADS_OBSERVED> paired_keypads { PAIRED_DEVICES_UNKNOWN };
     single_observable<uint8_t, RATGDO_PAIRED_WALL_CONTROLS_OBSERVED> paired_wall_controls { PAIRED_DEVICES_UNKNOWN };

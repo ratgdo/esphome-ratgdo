@@ -87,25 +87,7 @@ def subscribe_vehicle_leaving() -> None:
     _get_data().vehicle_leaving += 1
 
 
-# Hub single_observables that only reserve a subscriber slot when an entity subscribes; each
-# gets a RATGDO_<NAME>_OBSERVED define, set by observe() from the platform that subscribes
-OPTIONAL_OBSERVABLES = (
-    "openings",
-    "paired_total",
-    "paired_remotes",
-    "paired_keypads",
-    "paired_wall_controls",
-    "paired_accessories",
-    "light_state",
-    "lock_state",
-    "obstruction_state",
-    "motor_state",
-    "button_state",
-    "motion_state",
-    "learn_state",
-)
-
-# Sensor types that subscribe to an optional single_observable in RATGDOComponent
+# The hub state each published sensor type subscribes to
 OBSERVED_BY_TYPE = {
     "openings": "openings",
     "paired_devices_total": "paired_total",
@@ -114,6 +96,19 @@ OBSERVED_BY_TYPE = {
     "paired_devices_wall_controls": "paired_wall_controls",
     "paired_devices_accessories": "paired_accessories",
 }
+
+# Hub single_observables that only reserve a subscriber slot when an entity subscribes; each
+# gets a RATGDO_<NAME>_OBSERVED define, set by observe() from the platform that subscribes
+OPTIONAL_OBSERVABLES = (
+    *OBSERVED_BY_TYPE.values(),
+    "light_state",
+    "lock_state",
+    "obstruction_state",
+    "motor_state",
+    "button_state",
+    "motion_state",
+    "learn_state",
+)
 
 
 def observe(name: str) -> None:
