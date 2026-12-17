@@ -11,6 +11,7 @@ from .. import (
     ENTITY_DUMP,
     OBSERVED_BY_TYPE,
     RATGDO_CLIENT_SCHMEA,
+    enable_distance,
     observe,
     ratgdo_ns,
     register_ratgdo_child,
@@ -82,9 +83,18 @@ _SCHEMAS[CONF_DISTANCE] = (
     .extend(RATGDO_CLIENT_SCHMEA)
 )
 
+
+def _mark_distance(config: ConfigType) -> ConfigType:
+    """Let the log level select offer the distance option when a distance sensor is configured."""
+    if config[CONF_TYPE] == CONF_DISTANCE:
+        enable_distance()
+    return config
+
+
 CONFIG_SCHEMA = cv.All(
     cv.typed_schema(_SCHEMAS, key=CONF_TYPE, lower=True),
     validate_unique_type,
+    _mark_distance,
 )
 
 

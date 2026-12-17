@@ -99,9 +99,9 @@ namespace secplus1 {
             return;
         } else if (this->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
 #ifdef USE_ESP8266
-            // ESP_LOG2(TAG, "[Wall panel emulation] Sending byte: [%02X]", progmem_read_byte(&secplus1_states[index]));
+            // ESP_LOG1(TAG, "[Wall panel emulation] Sending byte: [%02X]", progmem_read_byte(&secplus1_states[index]));
 #else
-            // ESP_LOG2(TAG, "[Wall panel emulation] Sending byte: [%02X]", secplus1_states[index]);
+            // ESP_LOG1(TAG, "[Wall panel emulation] Sending byte: [%02X]", secplus1_states[index]);
 #endif
 
             if (index < 15 || !this->do_transmit_if_pending()) {
@@ -271,25 +271,18 @@ namespace secplus1 {
 
                 if (ser_byte < 0x30 || ser_byte > 0x3A) {
                     char hex[format_hex_pretty_size(1)];
-                    ESP_LOG2(TAG, "[%d] Ignoring byte [%s]", millis(), format_hex_pretty_to(hex, &ser_byte, 1));
+                    ESP_LOG1(TAG, "Ignoring byte [%s]", format_hex_pretty_to(hex, &ser_byte, 1));
                     this->rx_byte_count_ = 0;
                     continue;
                 }
                 this->rx_packet_[this->rx_byte_count_++] = ser_byte;
-                {
-                    char hex[format_hex_pretty_size(1)];
-                    ESP_LOG2(TAG, "[%d] Received byte: [%s]", millis(), format_hex_pretty_to(hex, &ser_byte, 1));
-                }
                 this->flags_.rx_reading_msg = true;
 
                 if (ser_byte == 0x37 || (ser_byte >= 0x30 && ser_byte <= 0x35)) {
                     this->rx_packet_[this->rx_byte_count_++] = 0;
                     this->flags_.rx_reading_msg = false;
                     this->rx_byte_count_ = 0;
-                    {
-                        char hex[format_hex_pretty_size(1)];
-                        ESP_LOG2(TAG, "[%d] Received command: [%s]", millis(), format_hex_pretty_to(hex, &this->rx_packet_[0], 1));
-                    }
+                    this->print_rx_packet(this->rx_packet_);
                     return this->decode_packet(this->rx_packet_);
                 }
 
@@ -304,15 +297,11 @@ namespace secplus1 {
                 if (this->is_echo_(ser_byte))
                     continue;
 #endif
-                {
-                    char hex[format_hex_pretty_size(1)];
-                    ESP_LOG2(TAG, "[%d] Received byte: [%s]", millis(), format_hex_pretty_to(hex, &ser_byte, 1));
-                }
 
                 if (ser_byte >= 0x30 && ser_byte <= 0x3A) {
                     {
                         char hex[format_hex_pretty_size(1)];
-                        ESP_LOG1(TAG, "[%d] Discard incomplete packet: [%s ...]", millis(), format_hex_pretty_to(hex, &this->rx_packet_[0], 1));
+                        ESP_LOG1(TAG, "Discard incomplete packet: [%s ...]", format_hex_pretty_to(hex, &this->rx_packet_[0], 1));
                     }
                     this->rx_packet_[0] = ser_byte;
                     this->rx_byte_count_ = 1;
@@ -320,10 +309,7 @@ namespace secplus1 {
                         this->rx_packet_[this->rx_byte_count_++] = 0;
                         this->flags_.rx_reading_msg = false;
                         this->rx_byte_count_ = 0;
-                        {
-                            char hex[format_hex_pretty_size(1)];
-                            ESP_LOG2(TAG, "[%d] Received command: [%s]", millis(), format_hex_pretty_to(hex, &this->rx_packet_[0], 1));
-                        }
+                        this->print_rx_packet(this->rx_packet_);
                         return this->decode_packet(this->rx_packet_);
                     }
                     continue;
@@ -345,7 +331,7 @@ namespace secplus1 {
                 // discard it so we can read the following packet correctly
                 {
                     char hex[format_hex_pretty_size(1)];
-                    ESP_LOGW(TAG, "[%d] Discard incomplete packet: [%s ...]", millis(), format_hex_pretty_to(hex, &this->rx_packet_[0], 1));
+                    ESP_LOGW(TAG, "Discard incomplete packet: [%s ...]", format_hex_pretty_to(hex, &this->rx_packet_[0], 1));
                 }
                 this->flags_.rx_reading_msg = false;
                 this->rx_byte_count_ = 0;
@@ -359,14 +345,14 @@ namespace secplus1 {
     {
         constexpr size_t hex_size = format_hex_pretty_size(RX_LENGTH);
         char hex[hex_size];
-        ESP_LOG2(TAG, "[%d] Received packet: [%s]", millis(), format_hex_pretty_to(hex, packet, RX_LENGTH));
+        ESP_LOG1(TAG, "Received packet: [%s]", format_hex_pretty_to(hex, packet, RX_LENGTH));
     }
 
     void Secplus1::print_tx_packet(const TxPacket& packet) const
     {
         constexpr size_t hex_size = format_hex_pretty_size(TX_LENGTH);
         char hex[hex_size];
-        ESP_LOG2(TAG, "[%d] Sending packet: [%s]", millis(), format_hex_pretty_to(hex, packet, TX_LENGTH));
+        ESP_LOG1(TAG, "Sending packet: [%s]", format_hex_pretty_to(hex, packet, TX_LENGTH));
     }
 
     optional<RxCommand> Secplus1::decode_packet(const RxPacket& packet) const
@@ -418,7 +404,7 @@ namespace secplus1 {
             }
 
             if ((cmd.resp >= 0x30 && cmd.resp <= 0x3A) || door_state == DoorState::UNKNOWN) {
-                ESP_LOG1(TAG, "Ignoring invalid door status response: %02X", cmd.resp);
+                ESP_LOG1(TAG, "Invalid door status: %02X", cmd.resp);
                 return;
             }
 
@@ -428,7 +414,7 @@ namespace secplus1 {
 
             if (!this->flags_.is_0x37_panel && door_state != this->maybe_door_state) {
                 this->maybe_door_state = door_state;
-                ESP_LOG1(TAG, "Door maybe %s, waiting for 2nd status message to confirm", LOG_STR_ARG(DoorState_to_string(door_state)));
+                ESP_LOG1(TAG, "Door maybe %s, awaiting confirm", LOG_STR_ARG(DoorState_to_string(door_state)));
             } else {
                 this->maybe_door_state = door_state;
                 this->door_state = door_state;
@@ -551,7 +537,7 @@ namespace secplus1 {
 #endif
         uint8_t byte_val = static_cast<uint8_t>(value);
         char hex[format_hex_pretty_size(1)];
-        ESP_LOGD(TAG, "[%d] Sent byte: [%s]", millis(), format_hex_pretty_to(hex, &byte_val, 1));
+        ESP_LOGD(TAG, "Sent byte: [%s]", format_hex_pretty_to(hex, &byte_val, 1));
     }
 
 #ifdef USE_ESP8266
