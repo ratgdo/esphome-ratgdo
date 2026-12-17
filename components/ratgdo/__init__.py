@@ -327,6 +327,18 @@ CONFIG_SCHEMA = cv.All(
     validate_uart,
 )
 
+# Child entities without a class of their own publish their first state from the hub's setup()
+# and log their config from its dump_config(); every such child adds an ENTITY_DUMP item.
+ENTITY_SETUP = cg.HubFunction("entity_setup", cg.void, [])
+ENTITY_DUMP = cg.HubFunction(
+    "entity_dump",
+    cg.void,
+    [(cg.const_char_ptr, "log_tag")],
+    define="RATGDO_USE_ENTITY_PUBLISHERS",
+)
+DUMP_TAG = ENTITY_DUMP.param("log_tag")
+
+
 RATGDO_CLIENT_SCHMEA = cv.Schema(
     {
         cv.GenerateID(CONF_RATGDO_ID): cv.use_id(RATGDO),

@@ -138,6 +138,11 @@ void RATGDOComponent::setup()
         this->last_door_state_for_presence_ = state;
 #endif
     });
+
+#ifdef RATGDO_USE_ENTITY_PUBLISHERS
+    if (this->entity_setup_publisher_ != nullptr)
+        this->entity_setup_publisher_();
+#endif
 }
 
 void RATGDOComponent::loop()
@@ -176,6 +181,10 @@ void RATGDOComponent::dump_config()
     LOG_PIN("  Input GDO Pin: ", this->input_gdo_pin_);
     LOG_PIN("  Input Obstruction Pin: ", this->input_obst_pin_);
     this->protocol_.dump_config();
+#ifdef RATGDO_USE_ENTITY_PUBLISHERS
+    if (this->entity_dump_publisher_ != nullptr)
+        this->entity_dump_publisher_(TAG);
+#endif
 }
 
 void RATGDOComponent::on_shutdown()

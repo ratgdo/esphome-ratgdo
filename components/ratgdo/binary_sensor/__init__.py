@@ -1,3 +1,6 @@
+from dataclasses import dataclass
+
+from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import binary_sensor
 import esphome.config_validation as cv
@@ -9,9 +12,11 @@ from .. import (
     CONF_ENCODER_PIN_A,
     CONF_ENCODER_SENSOR,
     CONF_RATGDO_ID,
+    DUMP_TAG,
+    ENTITY_DUMP,
+    ENTITY_SETUP,
     RATGDO_CLIENT_SCHMEA,
     ratgdo_ns,
-    register_ratgdo_child,
     subscribe_manually_operated,
     subscribe_vehicle_arriving,
     subscribe_vehicle_detected,
@@ -21,21 +26,33 @@ from .. import (
 
 DEPENDENCIES = ["ratgdo"]
 
-RATGDOBinarySensor = ratgdo_ns.class_(
-    "RATGDOBinarySensor", binary_sensor.BinarySensor, cg.Component
-)
-SensorType = ratgdo_ns.enum("SensorType")
-
 CONF_TYPE = "type"
+
+
+@dataclass(frozen=True)
+class _Type:
+    state: str  # the hub's state enum
+    on: str  # the enum value that reads as on
+    label: str  # dump_config name
+
+
 TYPES = {
-    "motion": SensorType.RATGDO_SENSOR_MOTION,
-    "obstruction": SensorType.RATGDO_SENSOR_OBSTRUCTION,
-    "motor": SensorType.RATGDO_SENSOR_MOTOR,
-    "button": SensorType.RATGDO_SENSOR_BUTTON,
-    "manually_operated": SensorType.RATGDO_SENSOR_MANUALLY_OPERATED,
-    "vehicle_detected": SensorType.RATGDO_SENSOR_VEHICLE_DETECTED,
-    "vehicle_arriving": SensorType.RATGDO_SENSOR_VEHICLE_ARRIVING,
-    "vehicle_leaving": SensorType.RATGDO_SENSOR_VEHICLE_LEAVING,
+    "motion": _Type("MotionState", "DETECTED", "Motion"),
+    "obstruction": _Type("ObstructionState", "OBSTRUCTED", "Obstruction"),
+    "motor": _Type("MotorState", "ON", "Motor"),
+    "button": _Type("ButtonState", "PRESSED", "Button"),
+    "manually_operated": _Type("ManuallyOperatedState", "YES", "Manually Operated"),
+    "vehicle_detected": _Type("VehicleDetectedState", "YES", "Vehicle Detected"),
+    "vehicle_arriving": _Type("VehicleArrivingState", "YES", "Vehicle Arriving"),
+    "vehicle_leaving": _Type("VehicleLeavingState", "YES", "Vehicle Leaving"),
+}
+
+# One generated function per type, subscribed through the hub's set_<type>_publisher()
+PUBLISHERS = {
+    key: cg.HubFunction(
+        key, cg.void, [(ratgdo_ns.enum(type_.state, is_class=True), "state")]
+    )
+    for key, type_ in TYPES.items()
 }
 
 # Sensor types that require vehicle sensor support
@@ -54,10 +71,10 @@ def validate_unique_type(config: ConfigType) -> ConfigType:
 
 
 CONFIG_SCHEMA = cv.All(
-    binary_sensor.binary_sensor_schema(RATGDOBinarySensor)
+    binary_sensor.binary_sensor_schema()
     .extend(
         {
-            cv.Required(CONF_TYPE): cv.enum(TYPES, lower=True),
+            cv.Required(CONF_TYPE): cv.one_of(*TYPES, lower=True),
         }
     )
     .extend(RATGDO_CLIENT_SCHMEA),
@@ -104,11 +121,28 @@ FINAL_VALIDATE_SCHEMA = cv.All(final_validate)
 
 
 async def to_code(config):
-    var = cg.new_Pvariable(config[CONF_ID])
-    await binary_sensor.register_binary_sensor(var, config)
-    await cg.register_component(var, config)
-    cg.add(var.set_binary_sensor_type(config[CONF_TYPE]))
-    await register_ratgdo_child(var, config)
+    var = await binary_sensor.new_binary_sensor(config)
+    hub = await cg.get_variable(config[CONF_RATGDO_ID])
+    type_ = TYPES[config[CONF_TYPE]]
+    publisher = PUBLISHERS[config[CONF_TYPE]]
+    is_on = cg.RawExpression(
+        f"{publisher.param('state')} == esphome::ratgdo::{type_.state}::{type_.on}"
+    )
+    publisher.add(hub, parent_ref(var).publish_state(is_on))
+    if config[CONF_TYPE] == "vehicle_detected":
+        publisher.add(hub, parent_ref(hub).presence_change(is_on))
+    # The motor sensor stays unknown until the opener reports it
+    if config[CONF_TYPE] != "motor":
+        ENTITY_SETUP.add(hub, parent_ref(var).publish_initial_state(False))
+    ENTITY_DUMP.add(
+        hub,
+        binary_sensor.binary_sensor_ns.log_binary_sensor(
+            DUMP_TAG,
+            "",
+            cg.RawExpression(f'LOG_STR_LITERAL("RATGDO {type_.label}")'),
+            parent_ref(var),
+        ),
+    )
 
     # Add defines for enabled features and register observable subscriptions
     sensor_type = config[CONF_TYPE]
