@@ -512,13 +512,12 @@ protected:
     int8_t enc_reverse_count_ { 0 }; // consecutive steps opposite to enc_travel_dir_; used to confirm real reversals
     DoorState protocol_door_state_ { DoorState::UNKNOWN };
     DoorState encoder_door_state_ { DoorState::UNKNOWN };
-    // Low 16 bits of the time of the last encoder step, and the gap between the last two steps of
-    // a move (at most the 10 s watchdog cap, so 16 bits wrap safely). The gap is kept across moves
-    // so the first step of the next move already gets a long enough stopped watchdog; 0 until the
-    // first gap after boot has been measured.
-    uint16_t enc_last_step_ms_ { 0 };
-    uint16_t enc_step_interval_ms_ { 0 };
+    // Largest gap between encoder steps of the last completed move and of the current move (under
+    // the 10 s watchdog cap); they size the stopped watchdog. 0 until measured.
+    uint16_t enc_step_gap_ms_ { 0 };
+    uint16_t enc_move_gap_ms_ { 0 };
     uint32_t encoder_motion_onset_ms_ { 0 };
+    uint32_t enc_last_step_ms_ { 0 }; // millis() of the last encoder step, 0 before the first
 
     int8_t enc_intended_dir_ { 0 }; // intended motion: +1=open, -1=close, 0=none
     bool enc_dir_correction_pending_ { false }; // set when wrong direction detected and correction is pending

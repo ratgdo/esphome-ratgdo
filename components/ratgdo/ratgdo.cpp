@@ -1116,15 +1116,11 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
     encoder_sensor_->publish_state(static_cast<float>(raw));
 
     // Track direction so check_encoder_stopped knows which boundary we hit.
+    const int8_t prev_dir = enc_last_dir_;
     enc_last_dir_ = (delta > 0) ? 1 : -1;
-
-    // Measure the gap between steps of one move (a move is still latched in enc_travel_dir_),
-    // so the stopped watchdog below can wait longer on openers that step slowly
-    const auto now16 = static_cast<uint16_t>(now_ms);
-    if (enc_travel_dir_ != 0) {
-        enc_step_interval_ms_ = static_cast<uint16_t>(now16 - enc_last_step_ms_);
-    }
-    enc_last_step_ms_ = now16;
+    const uint32_t step_gap_ms = now_ms - enc_last_step_ms_;
+    const bool have_prev_step = enc_last_step_ms_ != 0;
+    enc_last_step_ms_ = now_ms;
 
     // Latch the travel direction from the first step of each move.
     // Subsequent steps opposite to the dominant direction are counted; only after
@@ -1140,6 +1136,15 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
         }
     } else {
         enc_reverse_count_ = 0; // step agrees with dominant direction; reset counter
+    }
+
+    // Learn how slowly this door steps, so the stopped watchdog below does not fire between two
+    // steps. Only steps that continue the direction of travel count (not hover or oscillation at a
+    // limit). The previous step may belong to a move the watchdog already ended: if that stop came
+    // too early, this gap is learned on the very next step and corrects it.
+    if (have_prev_step && step_gap_ms < ENC_STOPPED_WATCHDOG_MAX_MS && enc_last_dir_ == prev_dir
+        && enc_last_dir_ == enc_travel_dir_) {
+        enc_move_gap_ms_ = std::max(enc_move_gap_ms_, static_cast<uint16_t>(step_gap_ms));
     }
 
     ESP_LOGD(TAG, "Encoder: step=%d min=%d max=%d", raw, enc_min_, enc_max_);
@@ -1198,13 +1203,13 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
         this->encoder_received(in_motion);
     }
 
-    // Re-arm the stopped watchdog after the last pulse, long enough that a slow door is not declared
-    // stopped between two steps. Until a gap has been measured (first move after boot) wait the
-    // full cap: a shorter wait could end the move before its second step, and the gap would never
-    // be learned on a door slower than ENC_STOPPED_WATCHDOG_MIN_MS.
-    const uint32_t watchdog_ms = enc_step_interval_ms_ == 0
+    // Re-arm the stopped watchdog after the last pulse: twice the largest step gap seen, from the
+    // last completed move or this one. Until a gap has been measured (first move after boot) wait
+    // the full cap, so a slow door is not cut off before its second step.
+    const uint32_t gap_ms = std::max(enc_step_gap_ms_, enc_move_gap_ms_);
+    const uint32_t watchdog_ms = gap_ms == 0
         ? ENC_STOPPED_WATCHDOG_MAX_MS
-        : clamp(2 * static_cast<uint32_t>(enc_step_interval_ms_), ENC_STOPPED_WATCHDOG_MIN_MS, ENC_STOPPED_WATCHDOG_MAX_MS);
+        : clamp(2 * gap_ms, ENC_STOPPED_WATCHDOG_MIN_MS, ENC_STOPPED_WATCHDOG_MAX_MS);
     set_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED, watchdog_ms,
         [this] { this->check_encoder_stopped(); });
 }
@@ -1221,6 +1226,12 @@ void RATGDOComponent::check_encoder_stopped()
     // Clear enc_travel_dir_ now so the next move starts with a fresh latch.
     enc_travel_dir_ = 0;
     enc_reverse_count_ = 0;
+    // The largest step gap of this move sizes the watchdog of the next one; a move with no
+    // measured gap (a single step) keeps the previous value
+    if (enc_move_gap_ms_ != 0) {
+        enc_step_gap_ms_ = enc_move_gap_ms_;
+        enc_move_gap_ms_ = 0;
+    }
     // Clear enc_intended_dir_ so a stale intent from a previous ratgdo command
     // cannot trigger the wrong-direction correction on a subsequent wall-control command
     enc_intended_dir_ = 0;
