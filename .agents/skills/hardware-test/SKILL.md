@@ -30,9 +30,9 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
 3. **Prove the changed path ran.** "Flashed and it works" says nothing. Name the log line or state change
    that only the changed code produces, and show it in the PR build and its absence (or the old
    behaviour) in the `main` build, on the same board, in the same session.
-4. **No flash for an identical build.** For a refactor, compare the machine code first
-   (`scripts/compare_code.sh`). Identical code per build variant needs no board test; say so in the
-   results with the variants checked.
+4. **Machine code is evidence, not a waiver.** For a refactor, compare the machine code
+   (`scripts/compare_code.sh`) and report the variants checked. Identical code supports a smaller test
+   plan, but the PR still gets the board test AGENTS.md requires before it leaves draft.
 5. **One serial capture per port, bounded.** The ESPHome skill's `serial_capture.py PORT SECONDS OUT` in
    the background; stop it before flashing over that port. Never an open-ended `esphome logs`.
 6. **Test boards only for the fakes.** `templates/fake_encoder.yaml` and `templates/obstruction_fake.yaml`
