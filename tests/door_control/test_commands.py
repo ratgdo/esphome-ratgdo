@@ -6,6 +6,8 @@ main's behaviour as of the DoorControl split (#749).
 
 from __future__ import annotations
 
+import pytest
+
 from .door import Door
 
 
@@ -166,3 +168,8 @@ def test_learns_durations_from_a_full_move(dc: Door) -> None:
     # Timed from the OPENING report (1600) to OPEN, which the stopped watchdog reports 2 s after
     # the last step (10900); test_known_bugs.py has the travel time this should be
     assert round(dc.duration(), 1) == 11.3
+
+
+def test_unknown_timer_name_is_an_error(dc: Door) -> None:
+    with pytest.raises(ValueError, match="encoder_stoped"):
+        dc.timer_pending("encoder_stoped")

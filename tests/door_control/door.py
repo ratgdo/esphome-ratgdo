@@ -22,7 +22,7 @@ VARIANTS = {
 }
 
 # Only present in builds with the matching switch
-OPTIONAL = {"dc_set_closing_delay"}
+CLOSING_DELAY_ONLY = {"dc_set_closing_delay"}
 ENCODER_ONLY = {
     "dc_load_calibration",
     "dc_set_reverse",
@@ -75,8 +75,8 @@ def build(variant: str, out_dir: Path) -> Path:
     return lib
 
 
-def load(lib_path: Path) -> ctypes.CDLL:
-    """Load a built harness and declare its C API."""
+def load(lib_path: Path, variant: str) -> ctypes.CDLL:
+    """Load a built harness and declare its C API; every symbol its switches enable must exist."""
     lib = ctypes.CDLL(str(lib_path))
     h = ctypes.c_void_p
     sigs = {
@@ -112,14 +112,16 @@ def load(lib_path: Path) -> ctypes.CDLL:
         "dc_enc_max_cal": ([h], ctypes.c_int),
         "dc_manually_operated": ([h], ctypes.c_int),
     }
-    encoder = hasattr(lib, "dc_step")
+    flags = VARIANTS[variant]
+    absent = set()
+    if "-DRATGDO_USE_ENCODER" not in flags:
+        absent |= ENCODER_ONLY
+    if "-DRATGDO_USE_CLOSING_DELAY" not in flags:
+        absent |= CLOSING_DELAY_ONLY
     for name, (args, res) in sigs.items():
-        fn = getattr(lib, name, None)
-        if fn is None:
-            # A missing symbol is only expected when its build switch is off
-            if name in OPTIONAL or (name in ENCODER_ONLY and not encoder):
-                continue
-            raise AttributeError(f"{lib_path.name} has no {name}")
+        if name in absent:
+            continue
+        fn = getattr(lib, name)
         fn.argtypes = args
         fn.restype = res
     return lib
@@ -257,7 +259,10 @@ class Door:
         return self.lib.dc_duration(self.h, int(closing))
 
     def timer_pending(self, name: str) -> bool:
-        return bool(self.lib.dc_timer_pending(self.h, name.encode()))
+        pending = self.lib.dc_timer_pending(self.h, name.encode())
+        if pending < 0:
+            raise ValueError(f"no timer is named {name!r}")
+        return bool(pending)
 
     @property
     def door_position(self) -> float:

@@ -36,14 +36,16 @@ static std::string g_events;
 
 uint32_t millis() { return g_now; }
 
-// Appends "<ms> <prefix><message>" to the event list
+// Appends "<ms> <prefix><message>" to the event list, however long the message is
 static void vevent(const char* prefix, const char* format, va_list args)
 {
-    char buf[600];
-    int n = snprintf(buf, sizeof(buf), "%u %s", g_now, prefix);
-    vsnprintf(buf + n, sizeof(buf) - n, format, args);
-    g_events += buf;
-    g_events += '\n';
+    va_list copy;
+    va_copy(copy, args);
+    const int len = vsnprintf(nullptr, 0, format, copy);
+    va_end(copy);
+    std::string message(len > 0 ? len : 0, '\0');
+    vsnprintf(message.data(), message.size() + 1, format, args);
+    g_events += std::to_string(g_now) + " " + prefix + message + "\n";
 }
 
 static void event(const char* format, ...) __attribute__((format(printf, 1, 2)));
@@ -237,10 +239,19 @@ namespace ratgdo {
             }
             return false;
         }
-        bool timer_pending(const char* name) const
+        // -1 for a name no timer has, so a misspelled name cannot pass as "not pending"
+        int timer_pending(const char* name) const
         {
+            const std::string wanted(name);
+            bool known = false;
+            for (uint32_t id = TIMEOUT_DOOR_QUERY_STATE; id <= INTERVAL_POSITION_SYNC; id++) {
+                known = known || wanted == timer_name(id);
+            }
+            if (!known) {
+                return -1;
+            }
             return std::any_of(this->timers_.begin(), this->timers_.end(),
-                [name](const Timer& t) { return std::string(timer_name(t.id)) == name; });
+                [&wanted](const Timer& t) { return wanted == timer_name(t.id); });
         }
 
         void advance(uint32_t ms)

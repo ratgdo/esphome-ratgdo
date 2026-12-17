@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 import ctypes
 import functools
+import os
 
 import pytest
 
@@ -17,9 +18,12 @@ def door_lib(
 ) -> Callable[[str], ctypes.CDLL]:
     """Build each variant once per session, on first use."""
     if compiler() is None:
+        # In CI a lost toolchain must fail, not quietly skip the door coverage
+        if os.environ.get("CI"):
+            pytest.fail("no C++ compiler in CI")
         pytest.skip("no C++ compiler")
     out = tmp_path_factory.mktemp("door_control")
-    return functools.cache(lambda variant: load(build(variant, out)))
+    return functools.cache(lambda variant: load(build(variant, out), variant))
 
 
 def _door(door_lib: Callable[[str], ctypes.CDLL], variant: str) -> Iterator[Door]:
