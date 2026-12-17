@@ -26,10 +26,13 @@ DEPENDENCIES = ["ratgdo"]
 RATGDODistanceSensor = ratgdo_ns.class_(
     "RATGDODistanceSensor", sensor.Sensor, cg.Component
 )
+RATGDOEncoderSensor = ratgdo_ns.class_(
+    "RATGDOEncoderSensor", sensor.Sensor, cg.Component
+)
 
 CONF_TYPE = "type"
-# Sensor type -> (dump_config name, the hub value's C++ type; None when it is not published
-# through a generated hub function)
+# Sensor type -> (dump_config name, the hub value's C++ type; None for the types that keep a
+# component of their own)
 TYPES = {
     "openings": ("Openings", cg.uint16),
     "paired_devices_total": ("Paired Devices", cg.uint8),
@@ -62,6 +65,9 @@ VL53L4CXSensor = cg.esphome_ns.namespace("vl53l4cx").class_("VL53L4CXSensor")
 
 _BASE_SCHEMA = sensor.sensor_schema().extend(RATGDO_CLIENT_SCHMEA)
 _SCHEMAS = {sensor_type: _BASE_SCHEMA for sensor_type in TYPES}
+_SCHEMAS["encoder"] = sensor.sensor_schema(RATGDOEncoderSensor).extend(
+    RATGDO_CLIENT_SCHMEA
+)
 _SCHEMAS[CONF_DISTANCE] = (
     sensor.sensor_schema(RATGDODistanceSensor)
     .extend(
@@ -94,14 +100,19 @@ async def to_code(config):
         subscribe_distance()
         return
 
+    if sensor_type == "encoder":
+        # Keeps its component: see ratgdo_encoder_sensor.h
+        var = cg.new_Pvariable(config[CONF_ID])
+        await sensor.register_sensor(var, config)
+        await cg.register_component(var, config)
+        await register_ratgdo_child(var, config)
+        cg.add_define("RATGDO_USE_ENCODER")
+        return
+
     var = await sensor.new_sensor(config)
     hub = await cg.get_variable(config[CONF_RATGDO_ID])
-    if sensor_type == "encoder":
-        # The hub's encoder_sensor option hands this sensor to the hub
-        cg.add_define("RATGDO_USE_ENCODER")
-    else:
-        publisher = PUBLISHERS[sensor_type]
-        publisher.add(hub, parent_ref(var).publish_state(publisher.param("value")))
+    publisher = PUBLISHERS[sensor_type]
+    publisher.add(hub, parent_ref(var).publish_state(publisher.param("value")))
     if (observed := OBSERVED_BY_TYPE.get(sensor_type)) is not None:
         observe(observed)
     ENTITY_DUMP.add(
