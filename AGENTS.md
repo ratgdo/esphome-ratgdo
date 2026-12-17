@@ -264,6 +264,17 @@ The pytest suite currently covers the helper scripts under
 under `tests/` and wire them in — CI runs `pytest tests/ -v`
 and the firmware build matrix is gated on it passing.
 
+`tests/door_control/` builds the door command and encoder code
+(`components/ratgdo/door_control*.h`) on the host against a fake
+`RATGDOComponent` (`harness.cpp`, with stand-ins for the few
+ESPHome headers it needs) and drives it from pytest through
+ctypes, with simulated time and encoder steps. It needs a C++
+compiler (`c++`, `g++` or `clang++`) and skips without one. A
+behaviour change to that code needs a test there:
+`test_known_bugs.py` holds the cases main gets wrong as strict
+expected failures, so a fix must remove the marker of the test
+it makes pass.
+
 For ESPHome config validation, run:
 
 ```bash
