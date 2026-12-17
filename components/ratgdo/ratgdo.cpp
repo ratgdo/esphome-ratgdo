@@ -1262,6 +1262,11 @@ void RATGDOComponent::check_encoder_stopped()
         // Keep the count, so a reboot resumes from here
         this->widen_encoder_limits();
         update_pref = true;
+        if (!flags_.enc_min_cal || !flags_.enc_max_cal) {
+            // No calibrated range to place the door in (a stop during a calibration move): use the
+            // same best guess a stop without a known position gets, not the end it left
+            this->door_position = 0.5;
+        }
         this->encoder_received(DoorState::STOPPED);
     } else if (!flags_.enc_min_cal || !flags_.enc_max_cal) {
         // Calibrating: set this end, the first time it is seen or again when the same direction
