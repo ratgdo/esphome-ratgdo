@@ -18,17 +18,6 @@ namespace secplus1 {
     ESPHOME_LOG_TAG(TAG, "ratgdo_secplus1");
     static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
 
-} // namespace secplus1
-} // namespace esphome::ratgdo
-
-#define RATGDO_SECPLUS1_DOOR_IMPL
-#include "secplus1_door_impl.h"
-
-namespace esphome::ratgdo {
-namespace secplus1 {
-
-    template class Secplus1Door<Secplus1>;
-
     void Secplus1::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
     {
         this->ratgdo_ = ratgdo;
@@ -442,5 +431,13 @@ namespace secplus1 {
 
 } // namespace secplus1
 } // namespace esphome::ratgdo
+
+// Secplus1's door sequencing (secplus1_door.h); it uses TAG and the constants above
+#define RATGDO_SECPLUS1_DOOR_IMPL
+#include "secplus1_door_impl.h"
+
+namespace esphome::ratgdo::secplus1 {
+template class Secplus1Door<Secplus1>;
+} // namespace esphome::ratgdo::secplus1
 
 #endif // PROTOCOL_SECPLUSV1
