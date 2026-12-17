@@ -31,7 +31,7 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
    that only the changed code produces, and show it in the PR build and its absence (or the old
    behaviour) in the `main` build, on the same board, in the same session.
 4. **Machine code is evidence, not a waiver.** For a refactor, compare the machine code
-   (`scripts/compare_code.sh`) and report the variants checked. Identical code supports a smaller test
+   (`scripts/compare_code.py`) and report the variants checked. Identical code supports a smaller test
    plan, but the PR still gets the board test AGENTS.md requires before it leaves draft.
 5. **One serial capture per port, bounded.** The ESPHome skill's `serial_capture.py PORT SECONDS OUT` in
    the background; stop it before flashing over that port. Never an open-ended `esphome logs`.
@@ -129,7 +129,7 @@ on `main` is marked as such and is not a caveat), and the setup and exact plans 
   waits, and prints state changes and matching device log lines with host timestamps.
 - `scripts/snapshot.py HOST OUT [--restart]`: entities, states and config dump, for an A/B diff of what
   Home Assistant would see, and for "settings survive a reboot".
-- `scripts/compare_code.sh BUILD_A BUILD_B`: are two builds the same machine code.
+- `scripts/compare_code.py BUILD_A BUILD_B`: are two builds the same machine code and constant data, with addresses and the embedded build information masked. After an edit that adds or removes lines, log calls carry new line numbers; the report points those out.
 - `templates/fake_encoder.yaml` + `fake_encoder.h`: fake door encoder (bursts and timed steps).
 - `templates/obstruction_fake.yaml` + `obstfake.h`: fake obstruction beam (clear / blocked).
 - `templates/bench_drycontact_enc.yaml`: a D1 mini bench build that pulls them in.

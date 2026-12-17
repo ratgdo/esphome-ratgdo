@@ -26,6 +26,7 @@ packages:
   # switched to `type: local` / `path: <checkout>/components` (see SKILL.md, "Build the right code")
   remote_package: !include CHECKOUT/base_drycontact_enc.yaml
   fake_encoder: !include fake_encoder.yaml
+  obstruction_fake: !include obstruction_fake.yaml
 
 button:
   - platform: ratgdo
