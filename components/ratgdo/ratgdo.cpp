@@ -1056,7 +1056,7 @@ void RATGDOComponent::door_move_to_position(float position)
 #if defined(RATGDO_USE_ENCODER) && !defined(PROTOCOL_DRYCONTACT)
             // Only a stop sent while the encoder sees the door moving marks the end of this move;
             // a flag left behind by a move that never stepped would misclassify a later one.
-            // Dry contact marks every such STOP in door_action().
+            // Dry contact marks every mid-move pulse in send_door_action().
             if (enc_travel_dir_ != 0) {
                 flags_.enc_commanded_stop_pending = true;
             }
@@ -1417,8 +1417,8 @@ void RATGDOComponent::check_encoder_stopped()
         ? (flags_.reverse_encoder ? DoorState::OPEN : DoorState::CLOSED)
         : (flags_.reverse_encoder ? DoorState::CLOSED : DoorState::OPEN);
 
-    // A stop ratgdo sent mid-move (TIMEOUT_MOVE_TO_POSITION, or on dry contact any STOP, see
-    // door_action()) is never a limit: the door may have landed near a boundary by coincidence,
+    // A stop ratgdo sent mid-move (TIMEOUT_MOVE_TO_POSITION, or on dry contact any pulse, see
+    // send_door_action()) is never a limit: the door may have landed near a boundary by coincidence,
     // or a boundary may still be uncalibrated after a calibration reset. Report STOPPED; such a
     // stop never learns or snaps a boundary, it only widens a calibrated one the door stopped past.
     if (flags_.enc_commanded_stop_pending) {
