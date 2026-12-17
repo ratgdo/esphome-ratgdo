@@ -74,6 +74,7 @@ Useful entry points:
 | `components/ratgdo/secplus1.{h,cpp}`            | Security+ 1.0 protocol state machine                                                |
 | `components/ratgdo/secplus1_door{,_impl}.h`     | Security+ 1.0 toggle sequences and door status, split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus2.{h,cpp}`            | Security+ 2.0 protocol state machine                                                |
+| `components/ratgdo/secplus2_door{,_impl}.h`     | Security+ 2.0 door packets and status decoding, split from `Secplus2` for unit tests |
 | `components/ratgdo/dry_contact.{h,cpp}`         | dry-contact (non-Sec+) implementation                                               |
 | `components/ratgdo/dry_contact_door{,_impl}.h`  | dry contact limit switches and button pulses, split from `DryContact` for unit tests |
 | `components/ratgdo/ratgdo_uart_esp32.{h,cpp}`   | ESP-IDF UART + RMT driver (replaces Arduino SoftwareSerial on ESP32)                |
@@ -267,8 +268,9 @@ under `tests/` and wire them in — CI runs `pytest tests/ -v`
 and the firmware build matrix is gated on it passing.
 
 `tests/door_control/` builds the door command and encoder code
-(`components/ratgdo/door_control*.h`, plus `secplus1_door*.h`
-and `dry_contact_door*.h` for those protocols) on the host against a fake
+(`components/ratgdo/door_control*.h`, plus the protocol's
+`secplus1_door*.h`, `secplus2_door*.h` or `dry_contact_door*.h`)
+on the host against a fake
 `RATGDOComponent` (`harness.cpp`, with stand-ins for the few
 ESPHome headers it needs) and drives it from pytest through
 ctypes, with simulated time and encoder steps. It needs a C++

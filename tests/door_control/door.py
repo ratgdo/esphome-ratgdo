@@ -35,6 +35,7 @@ SECPLUS1_STATUS = {
 # Only present in builds with the matching switch
 CLOSING_DELAY_ONLY = {"dc_set_closing_delay"}
 SECPLUS1_ONLY = {"dc_sp1_status", "dc_sp1_set_0x37_panel"}
+SECPLUS2_ONLY = {"dc_sp2_status", "dc_sp2_line_busy", "dc_sp2_transmit"}
 DRYCONTACT_ONLY = {"dc_dry_open_limit", "dc_dry_close_limit", "dc_dry_discrete_pins"}
 ENCODER_ONLY = {
     "dc_load_calibration",
@@ -114,6 +115,9 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_received": ([h, ctypes.c_int], None),
         "dc_sp1_status": ([h, ctypes.c_int], None),
         "dc_sp1_set_0x37_panel": ([h, ctypes.c_int], None),
+        "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
+        "dc_sp2_line_busy": ([h, ctypes.c_int], None),
+        "dc_sp2_transmit": ([h], None),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h], None),
@@ -140,6 +144,8 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         absent |= SECPLUS1_ONLY
     if "-DPROTOCOL_DRYCONTACT" not in flags:
         absent |= DRYCONTACT_ONLY
+    if "-DPROTOCOL_SECPLUSV2" not in flags:
+        absent |= SECPLUS2_ONLY
     for name, (args, res) in sigs.items():
         if name in absent:
             continue
@@ -270,6 +276,34 @@ class Door:
         """A wall panel that polls with 0x37, whose single status reports are not confirmed."""
         self.lib.dc_sp1_set_0x37_panel(self.h, 1)
         return self
+
+    def sp2_status(  # noqa: PLR0913
+        self,
+        state: str,
+        *,
+        light: bool = False,
+        lock: bool = False,
+        obstructed: bool = False,
+        learn: bool = False,
+    ) -> Door:
+        """A Security+ 2.0 STATUS packet: door state in the nibble, the rest in byte1 and byte2.
+
+        Byte1 bit 6 is 1 when the beam is clear (to_ObstructionState maps 0 to OBSTRUCTED).
+        """
+        byte1 = int(not obstructed) << 6
+        byte2 = int(learn) << 5 | int(light) << 1 | int(lock)
+        return self._call(
+            self.lib.dc_sp2_status, self.state_names.index(state), byte1, byte2
+        )
+
+    def line_busy(self, busy: bool = True) -> Door:
+        """Security+ 2.0: packets wait while the line is busy (a collision, or no opener)."""
+        self.lib.dc_sp2_line_busy(self.h, int(busy))
+        return self
+
+    def transmit(self) -> Door:
+        """Security+ 2.0: retry a pending packet, as the main loop does."""
+        return self._call(self.lib.dc_sp2_transmit)
 
     def open_limit(self, reached: bool) -> Door:
         """The dry contact open limit switch input."""
