@@ -6,10 +6,10 @@ from esphome.const import CONF_EFFECTS, CONF_OUTPUT_ID  # New in 2023.5
 from esphome.types import ConfigType
 
 from .. import (
-    CONF_RATGDO_ID,
     ENTITY_DUMP,
     RATGDO_CLIENT_SCHMEA,
     ratgdo_ns,
+    register_ratgdo_child,
     validate_unique,
 )
 
@@ -48,8 +48,7 @@ CONFIG_SCHEMA = cv.All(
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_OUTPUT_ID])
     await light.register_light(var, config)
-    hub = await cg.get_variable(config[CONF_RATGDO_ID])
-    cg.add(var.set_parent(hub))
+    hub = await register_ratgdo_child(var, config)
     LIGHT_PUBLISHER.add(
         hub, parent_ref(var).on_light_state(LIGHT_PUBLISHER.param("state"))
     )

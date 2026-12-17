@@ -6,10 +6,10 @@ from esphome.const import CONF_ID
 from esphome.types import ConfigType
 
 from .. import (
-    CONF_RATGDO_ID,
     ENTITY_DUMP,
     RATGDO_CLIENT_SCHMEA,
     ratgdo_ns,
+    register_ratgdo_child,
     validate_unique,
 )
 
@@ -44,8 +44,7 @@ CONFIG_SCHEMA = cv.All(
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await lock.register_lock(var, config)
-    hub = await cg.get_variable(config[CONF_RATGDO_ID])
-    cg.add(var.set_parent(hub))
+    hub = await register_ratgdo_child(var, config)
     LOCK_PUBLISHER.add(
         hub, parent_ref(var).on_lock_state(LOCK_PUBLISHER.param("state"))
     )

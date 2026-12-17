@@ -7,9 +7,8 @@ from esphome.const import CONF_ID, CONF_PIN
 
 from .. import (
     CONF_RATGDO_ID,
-    DUMP_TAG,
-    ENTITY_DUMP,
     RATGDO_CLIENT_SCHMEA,
+    add_entity_dump,
     ratgdo_ns,
     register_ratgdo_child,
     subscribe_vehicle_arriving,
@@ -29,9 +28,8 @@ CONF_LEARN = "learn"
 
 # The learn switch is a plain entity: ApplySwitch turns learn on or off through the hub, and this
 # generated function, passed to the hub's set_learn_publisher(), publishes the opener's learn state
-LEARN_PUBLISHER = cg.HubFunction(
-    "learn", cg.void, [(ratgdo_ns.enum("LearnState", is_class=True), "state")]
-)
+LearnState = ratgdo_ns.enum("LearnState", is_class=True)
+LEARN_PUBLISHER = cg.HubFunction("learn", cg.void, [(LearnState, "state")])
 
 _RATGDO_SWITCH_SCHEMA = (
     switch.switch_schema(RATGDOSwitch)
@@ -60,19 +58,10 @@ async def to_code(config):
         LEARN_PUBLISHER.add(
             hub,
             parent_ref(var).publish_state(
-                LEARN_PUBLISHER.param("state")
-                == ratgdo_ns.enum("LearnState", is_class=True).ACTIVE
+                LEARN_PUBLISHER.param("state") == LearnState.ACTIVE
             ),
         )
-        ENTITY_DUMP.add(
-            hub,
-            switch.switch_ns.log_switch(
-                DUMP_TAG,
-                "  ",
-                cg.RawExpression('LOG_STR_LITERAL("RATGDO Learn")'),
-                parent_ref(var),
-            ),
-        )
+        add_entity_dump(hub, switch.switch_ns.log_switch, "Learn", var)
         return
 
     var = cg.new_Pvariable(config[CONF_ID])
