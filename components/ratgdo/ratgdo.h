@@ -423,6 +423,10 @@ public:
     void on_door_state(F&& callback)
     {
         this->on_door_state_.clear();
+#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
+        // A wrong-direction retry still pending is an older request too
+        this->enc_dir_correction_pending_ = false;
+#endif
         using Cb = std::decay_t<F>;
         this->on_door_state_([this, cb = Cb(std::forward<F>(callback))](DoorState s) {
             cb(s);
@@ -661,10 +665,10 @@ namespace scheduler_ids {
         TIMEOUT_DOOR_ACTION,
         TIMEOUT_MOVE_TO_POSITION,
         TIMEOUT_CLEAR_MOTION,
-        // Shared by RATGDOComponent and Secplus1 — safe because only one
-        // protocol is compiled at a time (#ifdef PROTOCOL_SECPLUSV1) and
-        // both use ratgdo_ as the scheduler owner.
+        // RATGDOComponent's door state callback queue; Secplus1 keeps its own queue with its own
+        // expiry (both use ratgdo_ as the scheduler owner)
         TIMEOUT_DOOR_STATE_EXPIRY,
+        TIMEOUT_PROTOCOL_DOOR_STATE_EXPIRY,
         TIMEOUT_PRESENCE_DETECT_WINDOW,
         TIMEOUT_CLEAR_PRESENCE,
         TIMEOUT_WALL_PANEL_EMULATION,

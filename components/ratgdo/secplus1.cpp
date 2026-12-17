@@ -161,7 +161,7 @@ namespace secplus1 {
 
     void Secplus1::set_door_state_expiry()
     {
-        this->scheduler_->set_timeout(this->ratgdo_, TIMEOUT_DOOR_STATE_EXPIRY, DOOR_STATE_CALLBACK_TIMEOUT, [this]() {
+        this->scheduler_->set_timeout(this->ratgdo_, TIMEOUT_PROTOCOL_DOOR_STATE_EXPIRY, DOOR_STATE_CALLBACK_TIMEOUT, [this]() {
             ESP_LOGW(TAG, "Door state callback expired, clearing");
             this->on_door_state_.clear();
         });
@@ -169,7 +169,7 @@ namespace secplus1 {
 
     void Secplus1::cancel_door_state_expiry()
     {
-        this->scheduler_->cancel_timeout(this->ratgdo_, TIMEOUT_DOOR_STATE_EXPIRY);
+        this->scheduler_->cancel_timeout(this->ratgdo_, TIMEOUT_PROTOCOL_DOOR_STATE_EXPIRY);
     }
 
     void Secplus1::door_action(DoorAction action)

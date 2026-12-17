@@ -825,6 +825,9 @@ void RATGDOComponent::open_after_stop()
         // A stop near the closed end is reported CLOSED rather than STOPPED; open from there too
         if (s == DoorState::STOPPED || s == DoorState::CLOSED) {
             this->door_open();
+        } else if (s == DoorState::OPENING || s == DoorState::CLOSING) {
+            // Motion reported while the stop lands (a coasting step); keep waiting
+            this->open_after_stop();
         } else if (s != DoorState::OPEN) {
             ESP_LOGW(TAG, "Door did not stop, ignoring open command");
         }
@@ -1356,8 +1359,11 @@ bool RATGDOComponent::encoder_stop_outstanding() const
     // A STOP was sent and the door has not reported a new state yet. Bounded by the time a stopped
     // door takes to be reported (the stopped watchdog plus coasting), so a door restarted from the
     // wall in the meantime can be stopped again.
+    // A door still shown stopped (a timed move stopped before motion was reported) has no stop
+    // report coming, so nothing is outstanding then.
     // The stamp has its low bit forced on, so drop it before measuring the time since
     return this->enc_stop_sent_ms_ != 0
+        && (*this->door_state == DoorState::OPENING || *this->door_state == DoorState::CLOSING)
         && millis() - (this->enc_stop_sent_ms_ & ~1u) < this->encoder_stopped_watchdog_ms() + DOOR_STATE_CALLBACK_TIMEOUT;
 }
 #endif
