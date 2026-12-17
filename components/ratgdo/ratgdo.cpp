@@ -199,7 +199,7 @@ void RATGDOComponent::on_shutdown()
 
 void RATGDOComponent::received(const DoorState door_state)
 {
-#ifdef RATGDO_USE_ENCODER
+#if defined(RATGDO_USE_ENCODER) && !defined(PROTOCOL_DRYCONTACT)
     bool protocol_state_changed = false;
     if (this->protocol_door_state_ != door_state) {
         protocol_state_changed = true;
@@ -225,6 +225,23 @@ void RATGDOComponent::received(const DoorState door_state)
 #ifdef RATGDO_USE_ENCODER
 void RATGDOComponent::encoder_received(const DoorState door_state)
 {
+#ifdef PROTOCOL_DRYCONTACT
+    // Dry contact encoder builds have no limit switches, so the encoder is the only source of door
+    // state; the protocol state is only what sync() derived from it at boot. Arbitrating against it
+    // dropped a CLOSED or OPEN when no move had latched manual operation yet (short moves, or the
+    // moves after a calibration reset), leaving the door shown OPEN at its closed end. Motion is
+    // still only reported after PROTOCOL_STALE_MS, so a one-step wobble at a limit is not OPENING.
+    if (door_state == DoorState::OPENING || door_state == DoorState::CLOSING) {
+        if (this->encoder_motion_onset_ms_ == 0) {
+            this->encoder_motion_onset_ms_ = millis();
+        } else if (millis() - this->encoder_motion_onset_ms_ > PROTOCOL_STALE_MS) {
+            this->set_resolved_door_state(door_state);
+        }
+        return;
+    }
+    this->encoder_motion_onset_ms_ = 0;
+    this->set_resolved_door_state(door_state);
+#else
     this->encoder_door_state_ = door_state;
 
     auto proto_state = this->protocol_door_state_;
@@ -251,6 +268,7 @@ void RATGDOComponent::encoder_received(const DoorState door_state)
             }
         }
     }
+#endif
 }
 #endif
 
@@ -751,25 +769,15 @@ void RATGDOComponent::sync()
             // Publish the NVS-restored position
             encoder_sensor_->publish_state(static_cast<float>(enc_last_));
         }
+        // A sync while the encoder sees the door moving (e.g. a sync button press) leaves the state
+        // to the encoder: deriving one here would report STOPPED mid-move and cancel a position stop.
+        if (this->enc_travel_dir_ != 0) {
+            ESP_LOGD(TAG, "Door moving; encoder keeps the door state");
+            return;
+        }
         // Encoder mode: derive door state from saved calibration, no limit switches.
         if (this->flags_.enc_min_cal && this->flags_.enc_max_cal && this->enc_max_ != this->enc_min_) {
-            int16_t range = static_cast<int16_t>(std::abs(this->enc_max_ - this->enc_min_));
-            int16_t target_closed = this->flags_.reverse_encoder ? this->enc_max_ : this->enc_min_;
-            int16_t target_open = this->flags_.reverse_encoder ? this->enc_min_ : this->enc_max_;
-            int16_t dist_closed = static_cast<int16_t>(std::abs(this->enc_last_ - target_closed));
-            int16_t dist_open = static_cast<int16_t>(std::abs(this->enc_last_ - target_open));
-            (void)range;
-            float pos = (float)(this->enc_last_ - this->enc_min_) / (float)(this->enc_max_ - this->enc_min_);
-            if (this->flags_.reverse_encoder)
-                pos = 1.0f - pos;
-            this->door_position = clamp(pos, 0.0f, 1.0f);
-            if (dist_closed <= 1 && dist_closed <= dist_open) {
-                this->received(DoorState::CLOSED);
-            } else if (dist_open <= 1 && dist_open < dist_closed) {
-                this->received(DoorState::OPEN);
-            } else {
-                this->received(DoorState::STOPPED);
-            }
+            this->encoder_apply_state(this->enc_last_);
         } else {
             ESP_LOGD(TAG, "Encoder not yet calibrated; door state unknown");
         }
@@ -940,6 +948,13 @@ void RATGDOComponent::door_action(DoorAction action)
             return;
         }
         this->enc_stop_sent_ms_ = millis() | 1; // 0 means none
+        // A STOP sent while the encoder sees the door moving (Home Assistant Stop, a stop before a
+        // close or position move, a wrong-direction correction) ends the move mid-travel, so it is
+        // handled like a position stop: STOPPED, nothing learned. During a calibration move it
+        // would otherwise be saved as a boundary.
+        if (enc_travel_dir_ != 0) {
+            flags_.enc_commanded_stop_pending = true;
+        }
     } else {
         this->enc_stop_sent_ms_ = 0;
     }
@@ -999,8 +1014,13 @@ void RATGDOComponent::door_move_to_position(float position)
     this->door_action(delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE);
     this->set_timeout(TIMEOUT_MOVE_TO_POSITION, operation_time,
         [this] {
-#ifdef RATGDO_USE_ENCODER
-            flags_.enc_position_stop_pending = true;
+#if defined(RATGDO_USE_ENCODER) && !defined(PROTOCOL_DRYCONTACT)
+            // Only a stop sent while the encoder sees the door moving marks the end of this move;
+            // a flag left behind by a move that never stepped would misclassify a later one.
+            // Dry contact marks every such STOP in door_action().
+            if (enc_travel_dir_ != 0) {
+                flags_.enc_commanded_stop_pending = true;
+            }
 #endif
             this->door_action(DoorAction::STOP);
         });
@@ -1192,10 +1212,12 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
     if (enc_travel_dir_ == 0) {
         enc_travel_dir_ = enc_last_dir_; // first step of a new move
         enc_reverse_count_ = 0;
+        flags_.enc_commanded_stop_pending = false; // belongs to an earlier move
     } else if (enc_last_dir_ != enc_travel_dir_) {
         if (++enc_reverse_count_ >= ENC_DIRECTION_CHANGE_THRESHOLD) {
             enc_travel_dir_ = enc_last_dir_; // confirmed real reversal
             enc_reverse_count_ = 0;
+            flags_.enc_commanded_stop_pending = false; // the move a STOP ended is over
         }
     } else {
         enc_reverse_count_ = 0; // step agrees with dominant direction; reset counter
@@ -1216,7 +1238,18 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
 
     ESP_LOGD(TAG, "Encoder: step=%d min=%d max=%d", raw, enc_min_, enc_max_);
 
-    if (flags_.enc_min_cal && flags_.enc_max_cal && enc_max_ != enc_min_) {
+    // Derive in_motion from enc_travel_dir_ (the confirmed dominant direction)
+    // rather than enc_last_dir_ so that oscillation noise does not flip the
+    // reported door state or cancel the move-to-position timer.
+    // enc_travel_dir_ only changes after ENC_DIRECTION_CHANGE_THRESHOLD
+    // consecutive opposite steps.
+    int8_t effective_dir = (enc_travel_dir_ != 0) ? enc_travel_dir_ : enc_last_dir_;
+    DoorState in_motion = (effective_dir > 0)
+        ? (flags_.reverse_encoder ? DoorState::CLOSING : DoorState::OPENING)
+        : (flags_.reverse_encoder ? DoorState::OPENING : DoorState::CLOSING);
+
+    const bool calibrated = flags_.enc_min_cal && flags_.enc_max_cal && enc_max_ != enc_min_;
+    if (calibrated) {
         int16_t dist_closed = static_cast<int16_t>(std::abs(raw - enc_min_));
         int16_t dist_open = static_cast<int16_t>(std::abs(raw - enc_max_));
         float pos;
@@ -1230,16 +1263,6 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
                 pos = 1.0f - pos;
         }
         this->door_position = clamp(pos, 0.0f, 1.0f);
-
-        // Derive in_motion from enc_travel_dir_ (the confirmed dominant direction)
-        // rather than enc_last_dir_ so that oscillation noise does not flip the
-        // reported door state or cancel the move-to-position timer.
-        // enc_travel_dir_ only changes after ENC_DIRECTION_CHANGE_THRESHOLD
-        // consecutive opposite steps.
-        int8_t effective_dir = (enc_travel_dir_ != 0) ? enc_travel_dir_ : enc_last_dir_;
-        DoorState in_motion = (effective_dir > 0)
-            ? (flags_.reverse_encoder ? DoorState::CLOSING : DoorState::OPENING)
-            : (flags_.reverse_encoder ? DoorState::OPENING : DoorState::CLOSING);
 
         // Check if the door moved in the opposite direction from what was commanded.
 #if ENC_DIRECTION_CORRECTION_ENABLED
@@ -1270,8 +1293,17 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
             // the correction. check_encoder_stopped() clears it when the move ends.
         }
 #endif // ENC_DIRECTION_CORRECTION_ENABLED
-        this->encoder_received(in_motion);
     }
+#ifdef PROTOCOL_DRYCONTACT
+    // No limit switches: the encoder is the only source of motion, so report it during the
+    // calibration moves too, or the door shows its last end state and a Stop is refused.
+    constexpr bool report_motion = true;
+#else
+    // Security+ reports motion from the protocol; the encoder adds it once both ends are known.
+    const bool report_motion = calibrated;
+#endif
+    if (report_motion)
+        this->encoder_received(in_motion);
 
     set_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED, this->encoder_stopped_watchdog_ms(),
         [this] { this->check_encoder_stopped(); });
@@ -1331,25 +1363,35 @@ void RATGDOComponent::check_encoder_stopped()
     // Clear enc_intended_dir_ so a stale intent from a previous ratgdo command
     // cannot trigger the wrong-direction correction on a subsequent wall-control command
     enc_intended_dir_ = 0;
+#ifdef PROTOCOL_DRYCONTACT
+    // The door has stopped. A position timer still pending would send its STOP pulse to a
+    // stationary door, which starts a single-button opener; this matters when the reported state
+    // does not change (a move that ends where it started), since only a change cancels the timer.
+    this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+#endif
     const DoorState boundary_state = decreasing
         ? (flags_.reverse_encoder ? DoorState::OPEN : DoorState::CLOSED)
         : (flags_.reverse_encoder ? DoorState::CLOSED : DoorState::OPEN);
 
-    if ((!flags_.enc_min_cal && decreasing) || (!flags_.enc_max_cal && !decreasing)) {
-        // First time seeing this boundary direction — calibrate it.
-        if (decreasing) {
-            enc_min_ = enc_last_;
-            flags_.enc_min_cal = true;
-        } else {
-            enc_max_ = enc_last_;
-            flags_.enc_max_cal = true;
-        }
+    // A stop ratgdo sent mid-move (TIMEOUT_MOVE_TO_POSITION, or on dry contact any STOP, see
+    // door_action()) is never a limit: the door may have landed near a boundary by coincidence,
+    // or a boundary may still be uncalibrated after a calibration reset. Report STOPPED; such a
+    // stop never learns or snaps a boundary, it only widens a calibrated one the door stopped past.
+    if (flags_.enc_commanded_stop_pending) {
+        flags_.enc_commanded_stop_pending = false;
+        // Keep the count, so a reboot resumes from here
+        this->widen_encoder_limits();
         update_pref = true;
-        this->encoder_received(boundary_state);
-        ESP_LOGD(TAG, "Encoder: initial %s boundary set to %d",
-            decreasing ? "lower(min)" : "upper(max)", enc_last_);
+        if (!flags_.enc_min_cal || !flags_.enc_max_cal) {
+            // No calibrated range to place the door in (a stop during a calibration move): use the
+            // same best guess a stop without a known position gets, not the end it left
+            this->door_position = 0.5;
+        }
+        this->encoder_received(DoorState::STOPPED);
     } else if (!flags_.enc_min_cal || !flags_.enc_max_cal) {
-        // Hit the same direction twice before the other end was seen — update this end.
+        // Calibrating: set this end, the first time it is seen or again when the same direction
+        // is hit twice before the other end was seen.
+        const bool initial = decreasing ? !flags_.enc_min_cal : !flags_.enc_max_cal;
         if (decreasing) {
             enc_min_ = enc_last_;
             flags_.enc_min_cal = true;
@@ -1359,18 +1401,12 @@ void RATGDOComponent::check_encoder_stopped()
         }
         update_pref = true;
         this->encoder_received(boundary_state);
-        ESP_LOGD(TAG, "Encoder: re-set %s boundary to %d",
-            decreasing ? "lower(min)" : "upper(max)", enc_last_);
-    } else {
-        // Both boundaries calibrated. If this stop was triggered by TIMEOUT_MOVE_TO_POSITION
-        // (a mid-travel position command) the door may have landed within 1 step of a
-        // boundary purely by coincidence. Skip snap/extension so we don't corrupt calibration.
-        if (flags_.enc_position_stop_pending) {
-            flags_.enc_position_stop_pending = false;
-            this->encoder_received(DoorState::STOPPED);
-            return;
+        if (initial) {
+            ESP_LOGD(TAG, "Encoder: initial %s boundary set to %d", decreasing ? "lower(min)" : "upper(max)", enc_last_);
+        } else {
+            ESP_LOGD(TAG, "Encoder: re-set %s boundary to %d", decreasing ? "lower(min)" : "upper(max)", enc_last_);
         }
-
+    } else {
         // Check if we stopped within 1 pulse of a limit.
         int16_t target_closed = flags_.reverse_encoder ? enc_max_ : enc_min_;
         int16_t target_open = flags_.reverse_encoder ? enc_min_ : enc_max_;
@@ -1423,7 +1459,16 @@ void RATGDOComponent::check_encoder_stopped()
             ESP_LOGI(TAG, "Encoder: CLOSED boundary extended to %d (min=%d max=%d)", enc_last_, enc_min_, enc_max_);
             this->encoder_received(DoorState::CLOSED);
         } else {
-            this->encoder_received(DoorState::STOPPED);
+            // Within a step of a boundary after a wobble away from it (the move was latched in the
+            // away direction), the door is still at that end, as sync() would report it. The
+            // boundary only moves if the wobble ended past it. Save the position so a reboot
+            // restores this end.
+            const DoorState end_state = encoder_end_state(dist_closed, dist_open);
+            if (end_state != DoorState::STOPPED) {
+                this->widen_encoder_limits();
+                update_pref = true;
+            }
+            this->encoder_received(end_state);
         }
     }
 
@@ -1487,13 +1532,7 @@ void RATGDOComponent::encoder_apply_state(int16_t raw)
     ESP_LOGI(TAG, "Encoder: step=%d min=%d max=%d dist_closed=%d dist_open=%d reversed=%d",
         raw, enc_min_, enc_max_, dist_closed, dist_open, flags_.reverse_encoder);
 
-    if (dist_closed <= 1 && dist_closed <= dist_open) {
-        this->received(DoorState::CLOSED);
-    } else if (dist_open <= 1 && dist_open < dist_closed) {
-        this->received(DoorState::OPEN);
-    } else {
-        this->received(DoorState::STOPPED);
-    }
+    this->received(encoder_end_state(dist_closed, dist_open));
 }
 
 void RATGDOComponent::recalculate_encoder_state()
