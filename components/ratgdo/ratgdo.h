@@ -516,7 +516,7 @@ protected:
         uint8_t enc_min_cal : 1;
         uint8_t enc_max_cal : 1;
         uint8_t enc_first_update : 1; // set in set_encoder_sensor(); flags_ zero-inits to 0
-        uint8_t enc_position_stop_pending : 1;
+        uint8_t enc_commanded_stop_pending : 1;
 #endif
     } flags_ { 0 };
 

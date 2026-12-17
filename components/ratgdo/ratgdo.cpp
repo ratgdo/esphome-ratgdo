@@ -898,7 +898,7 @@ void RATGDOComponent::door_action(DoorAction action)
     // it is handled like a position stop: STOPPED, nothing learned. During a calibration move it
     // would otherwise be saved as a boundary.
     if (action == DoorAction::STOP && enc_travel_dir_ != 0) {
-        flags_.enc_position_stop_pending = true;
+        flags_.enc_commanded_stop_pending = true;
     }
 #endif
 #ifdef RATGDO_USE_CLOSING_DELAY
@@ -954,11 +954,12 @@ void RATGDOComponent::door_move_to_position(float position)
     this->door_action(delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE);
     this->set_timeout(TIMEOUT_MOVE_TO_POSITION, operation_time,
         [this] {
-#ifdef RATGDO_USE_ENCODER
+#if defined(RATGDO_USE_ENCODER) && !defined(PROTOCOL_DRYCONTACT)
             // Only a stop sent while the encoder sees the door moving marks the end of this move;
-            // a flag left behind by a move that never stepped would misclassify a later one
+            // a flag left behind by a move that never stepped would misclassify a later one.
+            // Dry contact marks every such STOP in door_action().
             if (enc_travel_dir_ != 0) {
-                flags_.enc_position_stop_pending = true;
+                flags_.enc_commanded_stop_pending = true;
             }
 #endif
             this->door_action(DoorAction::STOP);
@@ -1145,7 +1146,7 @@ void RATGDOComponent::on_encoder_update(int16_t raw)
     if (enc_travel_dir_ == 0) {
         enc_travel_dir_ = enc_last_dir_; // first step of a new move
         enc_reverse_count_ = 0;
-        flags_.enc_position_stop_pending = false; // belongs to an earlier move
+        flags_.enc_commanded_stop_pending = false; // belongs to an earlier move
     } else if (enc_last_dir_ != enc_travel_dir_) {
         if (++enc_reverse_count_ >= ENC_DIRECTION_CHANGE_THRESHOLD) {
             enc_travel_dir_ = enc_last_dir_; // confirmed real reversal
@@ -1252,30 +1253,19 @@ void RATGDOComponent::check_encoder_stopped()
         : (flags_.reverse_encoder ? DoorState::CLOSED : DoorState::OPEN);
 
     // A stop ratgdo sent mid-move (TIMEOUT_MOVE_TO_POSITION, or on dry contact any STOP, see
-    // door_action()) is never a limit: the door may have landed near a boundary by coincidence, or
-    // a boundary may still be uncalibrated after a calibration reset. Report STOPPED; a position stop never learns or snaps a boundary,
-    // it only widens a calibrated one the door stopped past.
-    if (flags_.enc_position_stop_pending) {
-        flags_.enc_position_stop_pending = false;
+    // door_action()) is never a limit: the door may have landed near a boundary by coincidence,
+    // or a boundary may still be uncalibrated after a calibration reset. Report STOPPED; such a
+    // stop never learns or snaps a boundary, it only widens a calibrated one the door stopped past.
+    if (flags_.enc_commanded_stop_pending) {
+        flags_.enc_commanded_stop_pending = false;
         // Keep the count, so a reboot resumes from here
         this->widen_encoder_limits();
         update_pref = true;
         this->encoder_received(DoorState::STOPPED);
-    } else if ((!flags_.enc_min_cal && decreasing) || (!flags_.enc_max_cal && !decreasing)) {
-        // First time seeing this boundary direction — calibrate it.
-        if (decreasing) {
-            enc_min_ = enc_last_;
-            flags_.enc_min_cal = true;
-        } else {
-            enc_max_ = enc_last_;
-            flags_.enc_max_cal = true;
-        }
-        update_pref = true;
-        this->encoder_received(boundary_state);
-        ESP_LOGD(TAG, "Encoder: initial %s boundary set to %d",
-            decreasing ? "lower(min)" : "upper(max)", enc_last_);
     } else if (!flags_.enc_min_cal || !flags_.enc_max_cal) {
-        // Hit the same direction twice before the other end was seen — update this end.
+        // Calibrating: set this end, the first time it is seen or again when the same direction
+        // is hit twice before the other end was seen.
+        const bool initial = decreasing ? !flags_.enc_min_cal : !flags_.enc_max_cal;
         if (decreasing) {
             enc_min_ = enc_last_;
             flags_.enc_min_cal = true;
@@ -1285,8 +1275,11 @@ void RATGDOComponent::check_encoder_stopped()
         }
         update_pref = true;
         this->encoder_received(boundary_state);
-        ESP_LOGD(TAG, "Encoder: re-set %s boundary to %d",
-            decreasing ? "lower(min)" : "upper(max)", enc_last_);
+        if (initial) {
+            ESP_LOGD(TAG, "Encoder: initial %s boundary set to %d", decreasing ? "lower(min)" : "upper(max)", enc_last_);
+        } else {
+            ESP_LOGD(TAG, "Encoder: re-set %s boundary to %d", decreasing ? "lower(min)" : "upper(max)", enc_last_);
+        }
     } else {
         // Check if we stopped within 1 pulse of a limit.
         int16_t target_closed = flags_.reverse_encoder ? enc_max_ : enc_min_;
