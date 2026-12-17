@@ -928,6 +928,7 @@ void RATGDOComponent::door_close()
         return;
     }
 
+    this->cancel_pending_requests();
 #ifdef RATGDO_USE_ENCODER
     // Record intended direction so on_encoder_update can detect a wrong-way GDO response.
     // Set unconditionally here — mirrors door_open() — so the intent is captured regardless
@@ -965,6 +966,11 @@ void RATGDOComponent::door_close()
 void RATGDOComponent::door_stop()
 {
     if (*this->door_state != DoorState::OPENING && *this->door_state != DoorState::CLOSING) {
+#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
+        // A wrong-way step can schedule a retry before motion is reported; stop means no retry
+        this->cancel_timeout(TIMEOUT_DIRECTION_CORRECTION);
+        this->enc_dir_correction_pending_ = false;
+#endif
         ESP_LOGW(TAG, "The door is not moving.");
         return;
     }
@@ -988,6 +994,7 @@ void RATGDOComponent::send_door_action(DoorAction action)
             return;
         }
         this->enc_stop_sent_ms_ = millis() | 1; // 0 means none
+        flags_.enc_reversal_after_stop = false; // a reversal already counting began before this STOP
     } else {
         this->enc_stop_sent_ms_ = 0;
     }
@@ -1044,6 +1051,7 @@ void RATGDOComponent::door_move_to_position(float position)
         return;
     }
 
+    this->cancel_pending_requests();
     auto operation_time = 1000 * duration * delta;
     this->door_move_delta = delta;
     ESP_LOGD(TAG, "Moving to position %.2f in %.1fs", position,
@@ -1267,15 +1275,18 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
         if (++enc_reverse_count_ >= ENC_DIRECTION_CHANGE_THRESHOLD) {
             enc_travel_dir_ = enc_last_dir_; // confirmed real reversal
             enc_reverse_count_ = 0;
-            flags_.enc_commanded_stop_pending = false; // the move a STOP ended is over
             flags_.enc_moving = true;
 #ifdef PROTOCOL_DRYCONTACT
             // Every step of this reversal came after the STOP (the pulse reversed the door), so the
             // door is moving again and a new STOP must be sent. A reversal that began before the
-            // STOP and is only confirmed by a coasting step keeps the STOP outstanding.
-            if (flags_.enc_reversal_after_stop) {
+            // STOP and is only confirmed by a coasting step keeps the STOP outstanding, and the
+            // move still ends as a commanded stop.
+            if (flags_.enc_reversal_after_stop || this->enc_stop_sent_ms_ == 0) {
                 this->enc_stop_sent_ms_ = 0;
+                flags_.enc_commanded_stop_pending = false; // the move a STOP ended is over
             }
+#else
+            flags_.enc_commanded_stop_pending = false; // the move a STOP ended is over
 #endif
         }
     } else {
