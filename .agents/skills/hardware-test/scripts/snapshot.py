@@ -47,6 +47,7 @@ async def run(args: argparse.Namespace) -> None:
             # to finish between two probes is still seen this way
             dropped = asyncio.Event()
 
+            # A reboot closes the connection with expected=True too, so any drop counts here
             async def on_stop(_expected: bool) -> None:
                 dropped.set()
 
@@ -61,17 +62,19 @@ async def run(args: argparse.Namespace) -> None:
                 raise SystemExit(
                     "the device never dropped the connection after the restart press"
                 ) from None
+            ev("connection dropped after restart")
             await asyncio.sleep(2)
-            ev("reconnected after restart")
         # The capture below counts only if this connection stays up for all of it
         lost = asyncio.Event()
 
         async def on_capture_stop(_expected: bool) -> None:
-            lost.set()
+            lost.set()  # the capture ends before this script disconnects, so any drop is early
 
         with contextlib.suppress(Exception):
             await client.disconnect()
         client = await connect(args.host, args.key, on_stop=on_capture_stop)
+        if args.restart:
+            ev("reconnected after restart")
         info = await client.device_info()
         ev(f"DEVICE {info.esphome_version} {info.compilation_time}")
         ents, _ = await client.list_entities_services()

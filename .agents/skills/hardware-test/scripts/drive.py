@@ -86,7 +86,11 @@ async def run(args: argparse.Namespace) -> None:
     dropped = asyncio.Event()
     restarting = False
 
+    closing = False  # set before this script's own disconnect; a device reboot also reports expected=True
+
     async def on_stop(_expected: bool) -> None:
+        if closing:
+            return
         dropped.set()
         if not restarting:
             ev("DISCONNECTED (unexpected)")
@@ -96,6 +100,19 @@ async def run(args: argparse.Namespace) -> None:
     key = {e.object_id: e.key for e in ents}
     name = {e.key: e.object_id for e in ents}
     svc = {s.name: s for s in svcs}
+    verbs = {
+        t.partition("@")[0].partition("=")[0].partition("*")[0]
+        for t in args.plan.split(",")
+        if t
+    }
+    required = ["door"]
+    if verbs & {"dn", "up", "fwd", "back", "fwdh", "backh", "rev", "reset"}:
+        required.append("encoder")
+    missing = [obj for obj in required if obj not in key]
+    if verbs & {"dn", "up"} and "steps" not in svc:
+        missing.append("steps action (templates/fake_encoder.yaml)")
+    if missing:
+        raise SystemExit(f"the device has no {', '.join(missing)}")
     state: dict[str, object] = {}
     pattern = re.compile(args.filter)
 
@@ -187,6 +204,10 @@ async def run(args: argparse.Namespace) -> None:
         ev("END connection lost; no current state")
         raise SystemExit(1)
     ev(f"END door={state.get('door')} enc={state.get('encoder')}")
+    if silent := [obj for obj in required if obj not in state]:
+        ev(f"END incomplete: no state ever arrived for {', '.join(silent)}")
+        raise SystemExit(1)
+    closing = True
     with contextlib.suppress(Exception):
         await client.disconnect()
 

@@ -153,9 +153,11 @@ def load_image(
         )
         if result.returncode != 0:
             fail(f"objcopy {name} failed: {result.stderr.decode()[:300]}")
-        sections.append(
-            Section(name, vma, target.read_bytes() if target.exists() else b"")
-        )
+        size = int(parts[2], 16)
+        content = target.read_bytes() if target.exists() else b""
+        if size and len(content) != size:
+            fail(f"objcopy wrote {len(content)} bytes for {name}, objdump says {size}")
+        sections.append(Section(name, vma, content))
         (code if re.search(r"text\d*$", name) else data).append(name)
     if not code:
         fail(f"no code sections in {elf}")
