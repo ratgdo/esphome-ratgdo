@@ -9,16 +9,9 @@ using namespace esphome::light;
 
 ESPHOME_LOG_TAG(TAG, "ratgdo.light");
 
-void RATGDOLightOutput::dump_config()
+void RATGDOLightOutput::dump_child_config()
 {
-    ESP_LOGCONFIG(TAG, "RATGDO Light");
-}
-
-void RATGDOLightOutput::setup()
-{
-    this->parent_->subscribe_light_state([this](LightState state) {
-        this->on_light_state(state);
-    });
+    ESP_LOGCONFIG(TAG, "  RATGDO Light");
 }
 
 void RATGDOLightOutput::on_light_state(esphome::ratgdo::LightState state)

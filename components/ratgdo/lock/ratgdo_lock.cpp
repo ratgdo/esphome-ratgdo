@@ -7,17 +7,9 @@ namespace esphome::ratgdo {
 
 ESPHOME_LOG_TAG(TAG, "ratgdo.lock");
 
-void RATGDOLock::dump_config()
+void RATGDOLock::dump_child_config()
 {
-    LOG_LOCK("", "RATGDO Lock", this);
-    ESP_LOGCONFIG(TAG, "  Type: Lock");
-}
-
-void RATGDOLock::setup()
-{
-    this->parent_->subscribe_lock_state([this](LockState state) {
-        this->on_lock_state(state);
-    });
+    LOG_LOCK("  ", "RATGDO Lock", this);
 }
 
 void RATGDOLock::on_lock_state(LockState state)
