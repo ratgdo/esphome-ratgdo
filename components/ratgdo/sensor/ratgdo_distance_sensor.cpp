@@ -31,8 +31,7 @@ void RATGDODistanceSensor::setup()
 
 void RATGDODistanceSensor::dump_config()
 {
-    RATGDOSensor::dump_config();
-    ESP_LOGCONFIG(TAG, "  Type: Distance");
+    LOG_SENSOR("", "RATGDO Distance", this);
 }
 
 } // namespace esphome::ratgdo
