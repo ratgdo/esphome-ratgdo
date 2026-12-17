@@ -1247,7 +1247,15 @@ void RATGDOComponent::check_encoder_stopped()
     // after a calibration reset. Report STOPPED without touching the calibration.
     if (flags_.enc_position_stop_pending) {
         flags_.enc_position_stop_pending = false;
-        update_pref = true; // keep the count, so a reboot resumes from here
+        // Keep the count, so a reboot resumes from here; a calibrated limit the door stopped past
+        // widens, so sync() does not reject the saved count, but an uncalibrated one is not learned.
+        if (flags_.enc_min_cal && enc_last_ < enc_min_) {
+            enc_min_ = enc_last_;
+        }
+        if (flags_.enc_max_cal && enc_last_ > enc_max_) {
+            enc_max_ = enc_last_;
+        }
+        update_pref = true;
         this->encoder_received(DoorState::STOPPED);
     } else if ((!flags_.enc_min_cal && decreasing) || (!flags_.enc_max_cal && !decreasing)) {
         // First time seeing this boundary direction — calibrate it.
