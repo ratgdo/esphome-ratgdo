@@ -1,0 +1,82 @@
+# Proven test cases
+
+Plans use `scripts/drive.py` tokens. On the bench build the count goes down when closing with Encoder
+Reverse off: `dn` is a closing step, `up` an opening step. A full travel of the fake door is the 120-cycle
+burst (`fwd` closes, `back` opens), so a calibrated range is about 120 steps.
+
+## Calibrating the fake door
+
+| Goal | Plan |
+|---|---|
+| Fully calibrated, door at CLOSED | `rev=0,reset,wait=2,fwd,wait=5,back,wait=5,fwd,wait=5,back,wait=5,fwd,wait=5` |
+| Only the closed end learned | `rev=0,reset,wait=2,fwd,wait=5` (a `back` after it learns the open end too) |
+| Uncalibrated | `reset,wait=3` |
+| Mid travel | `backh,wait=4` from CLOSED |
+
+A burst is always a full travel. From mid travel it overshoots the end and extends that boundary, which
+changes the range for every later case; go back to an end with timed steps, or recalibrate.
+
+Each burst ends with `Encoder stopped: step=... min=... max=...` and, while learning,
+`Encoder: initial lower(min) boundary set to N` / `upper(max)`, or `re-set ... boundary` when the same end
+is reached twice before the other one. Later full moves log `CLOSED boundary snapped to N` within a step of
+the learned end, or `boundary extended` past it.
+
+## Door state from the encoder
+
+- **Single step off an end (Y)**: at CLOSED `up,wait=6`; at OPEN `dn,wait=6`. The door stays CLOSED / OPEN.
+- **Wobble back to the end (K)**: at CLOSED `up,dn@300,wait=6`. Stays CLOSED, no OPENING published.
+- **Wobble past the limit, then reboot (AA)**: at CLOSED `up,dn@300,dn@300,wait=7,restart`. After the boot,
+  `loaded cal min=<new> last=<new>` and CLOSED, not "Encoder moved while powered off; clearing calibration".
+- **Motion while calibrating (AG)**: from uncalibrated, `up,up@300,...` (8 steps 300 ms apart) then 8 `dn`.
+  The first moves report OPENING / CLOSING, and the stops still learn OPEN / CLOSED.
+- **Encoder-only moves from the boot state**: steps with no command must still reach CLOSED / OPEN at the
+  ends; check the published state, not only the count.
+
+## Commands during a move
+
+- **Position move, timer stop (Z)**: `odur=10,cdur=10,pos=50@500,up@300,...` with steps 300 ms apart
+  for longer than the 5 s timer. Expect `Moving to position 0.50 in 5.0s`, `Door action: STOP` about 5 s
+  later and STOPPED. Make the steps outlast the timer, or the encoder stop ends the move first.
+- **Position stop past a limit, then reboot (AC)**: 4 steps above CLOSED, `cdur=180,pos=1@1000`, then 5
+  closing steps 700 to 800 ms apart (the last one past the limit), `restart`. The calibration must survive.
+- **Sync during a move (AD)**: as Z with `sync` after 6 steps. Expect "Door moving; encoder keeps the door
+  state", OPENING kept, the timer STOP still sent. Sync while idle (AE) changes nothing.
+- **Stop during calibration (AF, AH)**: closed end only learned, then `open,up@300,...` (6 steps),
+  `stop@100,wait=6`. Expect OPENING within the first steps, a STOP pulse, STOPPED, and no boundary learned
+  from the stop; after `restart` the open end is still uncalibrated and the count resumes from the stop.
+- **Close while opening (AI)**: calibrated, `open`, 6 `up` 300 ms apart, `close@100`, then 6 `dn` starting
+  2 s later. Expect STOP, STOPPED, then CLOSE and CLOSED.
+- **Stop at the end, then a full run (AJ)**: 6 above CLOSED, `close`, 6 `dn` 300 ms apart, `stop@200`
+  before CLOSED is published, then `up*119@1000`. Expect OPEN at the end, not STOPPED.
+- **HA Stop too early**: a Stop before OPENING / CLOSING is published logs "The door is not moving." and
+  sends nothing; that is a test mistake unless the case is about it.
+
+## Saved settings and reboots
+
+- **Reboot at CLOSED / mid travel**: `restart`, then read the boot lines: `loaded cal min max last`, the
+  `Encoder: step=... dist_closed=... dist_open=...` line from the boot sync, and the published state.
+- Only some stops save the count (end stops, and stops ratgdo commanded). A stop with no ratgdo command
+  mid travel may not save it, so a reboot restores the last saved count; record which kind of stop the
+  case used.
+- **Calibration preferences across an upgrade**: calibrate on `main`, flash the PR without erasing, check
+  `loaded cal` matches. Repeat with the reverse switch on.
+- **Moved while powered off**: a saved count outside the calibrated range at boot clears the calibration
+  ("Encoder moved while powered off; clearing calibration"). A case that ends past a limit must widen the
+  limit before saving, or the next boot clears it.
+
+## Obstruction
+
+`templates/obstruction_fake.yaml` (`press=beam_clear`, `press=beam_blocked`): the obstruction sensor goes
+off or on within about 100 ms. ratgdo counts LOW pulses per 50 ms: more than 3 is clear; none with the
+line high is blocked, once the line has been awake (not held low) for 700 ms. Check "No obstruction sensors detected" is not logged while
+the fake pulses, and that a build without the fake reports the input as absent.
+
+## Real opener cases (Security+ 2.0)
+
+- **Door timers (closing delay, query status)**: open and close from Home Assistant and read CLOSED /
+  OPEN timing from the cover state; with the operator, a wall button reversal mid close.
+- **Entities and buttons**: `snapshot.py` before and after, diff the files; press each new button and
+  read the state it changes (light, lock, toggle door). Learn mode only with the operator's yes.
+- **Log level select**: traces appear only at Verbose, the select comes back as Normal after a reboot.
+- **Flash and RAM**: the size lines of both compiles, plus free heap from the debug sensors over the same
+  idle minutes; skip the heap part for changes that cannot allocate.

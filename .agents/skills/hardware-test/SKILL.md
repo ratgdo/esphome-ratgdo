@@ -1,0 +1,133 @@
+---
+name: hardware-test
+description: Test an esphome-ratgdo change on real boards - a spare ESP8266 with a fake door encoder and obstruction sensor, or a ratgdo on a real opener. Use before a pull request that changes what the firmware does (door state, timers, encoder calibration, obstruction, Security+ protocol, entities, saved settings), when asked to test, verify, A/B, retest or reproduce a ratgdo PR on hardware, and when posting hardware results on a PR.
+---
+
+# Hardware testing esphome-ratgdo
+
+`AGENTS.md` asks for every behaviour change to run on a real board before the PR leaves draft. This skill
+is how to do that so the result means something: build the right code, drive the changed path on purpose,
+read the result from the device, and compare against `main` on the same board.
+
+Paths below are relative to this directory (`.agents/skills/hardware-test`).
+
+**This skill only adds what is specific to ratgdo.** The general bench practice (finding the port,
+flashing each chip, the bounded serial capture script, decoding a crash, the report format in full) is
+the ESPHome hardware test skill: read [its SKILL.md](https://github.com/esphome/esphome/blob/dev/.agents/skills/hardware-test/SKILL.md) first, from an ESPHome checkout if you
+have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.py` and
+`scripts/ports.py`. Where the two disagree for a ratgdo board, this one wins.
+
+## Ground rules
+
+1. **A door on a real opener moves only with the operator's yes, given for that test.** Ask once per PR
+   and say what will move: "open and close the garage door twice". A board on a real opener is someone's
+   garage; never flash it for a test it was not offered for.
+2. **Read the result from the device, not from a person.** Cover state, position and the encoder count
+   come over the native API (`scripts/drive.py`); the log comes over serial or the API. A person at the
+   door is needed only for what the firmware cannot sense or do itself: a wall button press, a beam
+   broken by a body, motion, the light seen by eye. Ask for them only for those steps, tell them in
+   advance, and keep the time they spend in the garage short.
+3. **Prove the changed path ran.** "Flashed and it works" says nothing. Name the log line or state change
+   that only the changed code produces, and show it in the PR build and its absence (or the old
+   behaviour) in the `main` build, on the same board, in the same session.
+4. **No flash for an identical build.** For a refactor, compare the machine code first
+   (`scripts/compare_code.sh`). Identical code per build variant needs no board test; say so in the
+   results with the variants checked.
+5. **One serial capture per port, bounded.** The ESPHome skill's `serial_capture.py PORT SECONDS OUT` in
+   the background; stop it before flashing over that port. Never an open-ended `esphome logs`.
+6. **Test boards only for the fakes.** `templates/fake_encoder.yaml` and `templates/obstruction_fake.yaml`
+   drive the board's own input pins as outputs. Never put them in a build for a board wired to an opener.
+7. **Skip measurements the change cannot move.** A heap soak for a change that allocates nothing is time
+   wasted; spend it on the state machine cases instead.
+8. **Nothing private in a post.** No IP addresses, MACs, network names, host names, serial numbers, keys,
+   or personal paths in PR comments or committed files.
+
+## Build the right code
+
+- Every board YAML pulls the component from GitHub (`external_components: type: git, ref: main`). For a
+  test build, use a copy of the board YAML whose `packages:` includes the checkout's `base_*.yaml`, and
+  switch that base file's source to the checkout under test:
+  ```yaml
+  external_components:
+    - source:
+        type: local
+        path: /path/to/checkout/components
+  ```
+  Use one git worktree per head (`git worktree add ../wt-<sha> <sha>`), so the A and B builds never share
+  a tree. Grep the generated `src/` for a line the PR changed before flashing.
+- Give the A and B builds different `build_path:` values, or one upload flashes the other's binary.
+- Build A and B with the same ESPHome version; note it in the results.
+- Test-only packages (fake encoder, fake beam, a `type: sync` button, a `restart` button) go in both builds
+  identically and save no preferences, so the only difference between A and B is the PR.
+- On ESP8266, saved settings are matched by the order preferences are created
+  ([esphome#22693](https://github.com/esphome/esphome/pull/22693)). A PR that adds, removes or reorders
+  a preference must be checked by upgrading a board that has settings saved by `main`, without erasing
+  flash, and reading the settings back.
+
+## The bench boards
+
+| Board | What it tests | How |
+|---|---|---|
+| Bare ESP8266 D1 mini (any USB serial adapter) | dry contact and dry contact + encoder logic, obstruction input, saved settings, entities, A/B flash and RAM | `templates/bench_drycontact_enc.yaml` with the fake encoder; flash over USB once, then OTA |
+| ratgdo v2.5 / v2.5i / v32 / disco on a real opener | Security+ 1.0 / 2.0 protocol, real door travel, wall button, light, lock, motion, learn | OTA only; the operator's yes per PR (rule 1) |
+
+The dry contact encoder logic does not need an opener: on a `*_drycontact_enc` build the encoder pins are
+the dry contact pins (D5 and D6 on the D1 mini), and the board can drive them itself. Security+ timing
+and anything the opener reports must be tested on a real opener.
+
+## Workflow
+
+1. **Record the heads** (`git ls-remote origin refs/pull/<n>/head`) and the `main` commit used as the
+   control. Re-check just before posting; if the head moved, compare the new diff and rerun what it touches.
+2. **Write the cases first**: each with the stimulus, the expected result on the PR, and the result on
+   `main` (what the PR fixes). `reference/recipes.md` has the cases used so far; reuse their letters.
+3. **Build both**, flash the control, run every case, flash the PR, run the same cases. Keep a serial
+   capture running across the whole run so boot lines and reboots are recorded.
+4. **Wait for the board to settle after a flash**: about 65 s until Wi-Fi, the API and the boot sync are
+   done. A calibration started earlier can learn a range of a step or two and spoil every later case.
+5. **Check each run was valid before reading it** (see "Invalid runs"). Discard and redo invalid ones;
+   mention them only if they taught something.
+6. **Report** on the PR (below), then tell whoever asked, with the comment link.
+
+## Invalid runs (seen on this bench)
+
+- The fake door hit the end of its range before the event under test (the encoder stop came before the
+  position timer, or the move ended at a limit), so a different code path ran.
+- A Home Assistant Stop sent before the device reported OPENING or CLOSING: the firmware answers
+  "The door is not moving." and sends nothing. Send the next command after the state change is logged.
+- A calibration range collapsed to a few steps because it started right after a flash.
+- A plan runner that never ran its steps (an `execute_service` that was not awaited in newer
+  aioesphomeapi releases, a quadrature sequence that started at 00 from the idle 11). Check that the
+  device counted every step (`Encoder: step=` at the expected values) before reading the verdict.
+- A log filter that hid the line that mattered. Read the raw capture when a line is missing.
+
+## Reporting
+
+Start every result comment with the two-line alert, then one sentence on what was tested (heads, board,
+what was driven), then the verdict line:
+
+```
+> [!NOTE]
+> Automated testing results
+
+Tested <PR head> against <main sha> on <board, build variant>, driving <what>.
+**Test result: PASS** — <one sentence with the key numbers or log lines>.
+```
+
+The verdict is one of PASS, FAIL (a regression or a fix that does not work), PASS WITH CAVEATS (it works
+but the change itself needs a look; name it) or UNCLEAR (the run could not decide; say what is missing).
+Then a table with one row per case and a column per build, short bullets for findings (anything already
+on `main` is marked as such and is not a caveat), and the setup and exact plans in a collapsed
+`<details>` block. Name every head the results cover, and which cases were not rerun on a later head.
+
+## Scripts and templates
+
+- `scripts/drive.py HOST PLAN`: runs a plan of cover commands, button presses, fake encoder steps and
+  waits, and prints state changes and matching device log lines with host timestamps.
+- `scripts/snapshot.py HOST OUT [--restart]`: entities, states and config dump, for an A/B diff of what
+  Home Assistant would see, and for "settings survive a reboot".
+- `scripts/compare_code.sh BUILD_A BUILD_B`: are two builds the same machine code.
+- `templates/fake_encoder.yaml` + `fake_encoder.h`: fake door encoder (bursts and timed steps).
+- `templates/obstruction_fake.yaml` + `obstfake.h`: fake obstruction beam (clear / blocked).
+- `templates/bench_drycontact_enc.yaml`: a D1 mini bench build that pulls them in.
+- `reference/recipes.md`: the proven cases, with plans and what each result looks like.

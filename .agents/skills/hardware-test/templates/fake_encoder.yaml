@@ -1,0 +1,61 @@
+# Test-only fake door encoder for a dry contact + encoder build (v25iboard_drycontact_enc and friends).
+# Drives quadrature on the encoder pins (D5 = GPIO14, D6 = GPIO12 on the D1 mini boards) from the
+# board itself, so no second board or wiring is needed. It writes no preference: an A/B pair stays
+# comparable. Never add this to a build for a board on a real opener.
+#
+# "Enc fwd" / "Enc back": 120 fast cycles (a whole door travel in about 0.2 s), the count going down /
+# up; "half" variants do 60. The steps action gives timed single steps for state-machine cases.
+# Every sequence starts and ends with both pins high (idle with pull-ups): a sequence that starts at
+# 00 from an idle 11 is an invalid quadrature transition and no step is counted.
+button:
+  - platform: template
+    name: "Enc fwd"
+    on_press:
+      - lambda: fake_encoder_burst(true, 120);
+  - platform: template
+    name: "Enc back"
+    on_press:
+      - lambda: fake_encoder_burst(false, 120);
+  - platform: template
+    name: "Enc fwd half"
+    on_press:
+      - lambda: fake_encoder_burst(true, 60);
+  - platform: template
+    name: "Enc back half"
+    on_press:
+      - lambda: fake_encoder_burst(false, 60);
+
+esphome:
+  includes:
+    - fake_encoder.h
+
+script:
+  - id: enc_stepper
+    mode: restart
+    parameters:
+      n: int
+      period_ms: int
+      dir: int
+    then:
+      - repeat:
+          count: !lambda return n;
+          then:
+            - lambda: |-
+                fake_encoder_step(dir > 0);
+                ESP_LOGI("stepper", "fake step dir=%d", dir);
+            - delay: !lambda return period_ms;
+
+api:
+  actions:
+    # dir > 0: count goes down (closing with Encoder Reverse off); dir < 0: count goes up
+    - action: steps
+      variables:
+        n: int
+        period_ms: int
+        dir: int
+      then:
+        - script.execute:
+            id: enc_stepper
+            n: !lambda return n;
+            period_ms: !lambda return period_ms;
+            dir: !lambda return dir;

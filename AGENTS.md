@@ -11,8 +11,14 @@ extended where one is possible, and any user-visible path you
 touched has been executed end-to-end.
 
 This is a firmware project that ships to real hardware
-controlling real garage doors. The bar for "it works" is
-correspondingly high:
+controlling real garage doors. **Before testing on a board, load
+the `hardware-test` skill in
+[`.agents/skills/hardware-test`](.agents/skills/hardware-test/SKILL.md)**:
+it covers building the PR's code, a spare ESP8266 with a fake door
+encoder and obstruction beam, driving a real door safely, the
+proven test cases and how to report results on the PR.
+
+The bar for "it works" is correspondingly high:
 
 - **Every LLM-authored PR must be tested on a real ratgdo
   board by the human operator before it leaves draft.** No

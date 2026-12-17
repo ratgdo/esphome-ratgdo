@@ -1,0 +1,184 @@
+"""Drive a ratgdo build over the native API and log what it reports, with host timestamps.
+
+  drive.py HOST PLAN [--key NOISE_KEY] [--log OUT] [--verbose] [--filter REGEX]
+
+PLAN is a comma separated list of tokens, run in order. "TOKEN@MS" sleeps MS milliseconds first.
+
+  open | close | stop        Home Assistant cover open / close / stop
+  pos=NN                     cover position NN percent
+  toggle | sync | restart    press the Toggle door / Sync / Restart button (Sync needs one in the build)
+  reset                      press Encoder Calibration Reset
+  rev=0 | rev=1              Encoder Reverse switch
+  odur=S | cdur=S            Opening / Closing duration numbers
+  loglevel=NAME              Log level select (Verbose shows the traces)
+  dn | up                    one fake encoder step, count down / up (templates/fake_encoder.yaml)
+  dn*N | up*N                N steps 30 ms apart in one action call
+  fwd | back | fwdh | backh  fake encoder bursts (120 or 60 cycles, count down / up)
+  press=OBJECT_ID            press any button by object id
+  wait=S                     sleep S seconds
+
+The device log is subscribed at DEBUG and lines matching --filter are printed, and every entity state
+change is printed. Dry contact builds log "Door action:" only when the Log level select is Verbose, so
+start a plan with loglevel=Verbose when the pulses matter. The last line is "END door=(position, operation) enc=N".
+Keep a raw serial capture as well: a filter that misses a line hides it here.
+"""
+
+import argparse
+import asyncio
+import contextlib
+import inspect
+import re
+import time
+
+from aioesphomeapi import APIClient, LogLevel
+
+DEFAULT_FILTER = (
+    r"Door state|Door action|Encoder|boundary|not moving|already sent|Moving to|"
+    r"encoder keeps|obstruction|Obstruction|obstfake|calibration|[Ss]ync|\[[WE]\]"
+)
+BURSTS = {
+    "fwd": "enc_fwd",
+    "back": "enc_back",
+    "fwdh": "enc_fwd_half",
+    "backh": "enc_back_half",
+}
+BUTTONS = {
+    "toggle": "toggle_door",
+    "sync": "sync",
+    "restart": "restart",
+    "reset": "encoder_calibration_reset",
+}
+
+
+def stamp() -> str:
+    now = time.time()
+    return (
+        time.strftime("%H:%M:%S", time.localtime(now))
+        + f".{int(now * 1000) % 1000:03d}"
+    )
+
+
+async def connect(host: str, key: str | None) -> APIClient:
+    for _ in range(60):
+        try:
+            client = APIClient(host, 6053, None, noise_psk=key)
+            await client.connect(login=True)
+            return client
+        except Exception:  # noqa: BLE001 - the device may still be booting
+            await asyncio.sleep(1)
+    raise SystemExit(f"could not connect to {host}")
+
+
+async def run(args: argparse.Namespace) -> None:
+    out = open(args.log, "a") if args.log else None  # noqa: SIM115
+
+    def ev(msg: str) -> None:
+        line = f"{stamp()} {msg}"
+        print(line, flush=True)
+        if out:
+            out.write(line + "\n")
+            out.flush()
+
+    client = await connect(args.host, args.key)
+    ents, svcs = await client.list_entities_services()
+    key = {e.object_id: e.key for e in ents}
+    name = {e.key: e.object_id for e in ents}
+    svc = {s.name: s for s in svcs}
+    state: dict[str, object] = {}
+    pattern = re.compile(args.filter)
+
+    def on_state(s) -> None:
+        obj = name.get(s.key)
+        if obj == "door":
+            value = (round(s.position, 2), s.current_operation.name)
+        else:
+            value = getattr(s, "state", None)
+        if state.get(obj) != value:
+            state[obj] = value
+            ev(f"STATE {obj}={value}")
+
+    def on_log(msg) -> None:
+        text = re.sub(r"\x1b\[[0-9;]*m", "", msg.message.decode(errors="replace"))
+        if pattern.search(text):
+            ev("LOG " + text[:160])
+
+    client.subscribe_states(on_state)
+    client.subscribe_logs(on_log, log_level=LogLevel.LOG_LEVEL_DEBUG)
+    await asyncio.sleep(1.5)
+
+    async def steps(n: int, period: int, direction: int) -> None:
+        result = client.execute_service(
+            svc["steps"], {"n": n, "period_ms": period, "dir": direction}
+        )
+        if inspect.isawaitable(result):  # a coroutine in newer aioesphomeapi releases
+            await result
+
+    for token in filter(None, args.plan.split(",")):
+        action, _, gap = token.partition("@")
+        if gap:
+            await asyncio.sleep(int(gap) / 1000)
+        verb, _, value = action.partition("=")
+        count = 1
+        if "*" in verb:
+            verb, n = verb.split("*")
+            count = int(n)
+        if verb == "open":
+            client.cover_command(key["door"], position=1.0)
+        elif verb == "close":
+            client.cover_command(key["door"], position=0.0)
+        elif verb == "stop":
+            client.cover_command(key["door"], stop=True)
+        elif verb == "pos":
+            client.cover_command(key["door"], position=int(value) / 100)
+        elif verb in BUTTONS:
+            client.button_command(key[BUTTONS[verb]])
+            if verb == "restart":
+                ev("SENT restart")
+                await asyncio.sleep(1)
+                break
+        elif verb == "press":
+            client.button_command(key[value])
+        elif verb == "rev":
+            client.switch_command(key["encoder_reverse"], value == "1")
+        elif verb in ("odur", "cdur"):
+            client.number_command(
+                key["opening_duration" if verb == "odur" else "closing_duration"],
+                float(value),
+            )
+        elif verb == "loglevel":
+            client.select_command(key["log_level"], value)
+        elif verb in ("dn", "up"):
+            await steps(count, 30, 1 if verb == "dn" else -1)
+        elif verb in BURSTS:
+            client.button_command(key[BURSTS[verb]])
+        elif verb == "wait":
+            await asyncio.sleep(float(value))
+            continue
+        else:
+            raise SystemExit(f"unknown token {token!r}")
+        ev(f"SENT {action}")
+    await asyncio.sleep(args.settle)
+    ev(f"END door={state.get('door')} enc={state.get('encoder')}")
+    with contextlib.suppress(Exception):
+        await client.disconnect()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("host")
+    parser.add_argument("plan")
+    parser.add_argument("--key", help="API encryption key, if the build sets one")
+    parser.add_argument("--log", help="append the timeline to this file")
+    parser.add_argument(
+        "--filter", default=DEFAULT_FILTER, help="regex for device log lines to print"
+    )
+    parser.add_argument(
+        "--settle", type=float, default=3.0, help="seconds to wait after the last token"
+    )
+    asyncio.run(run(parser.parse_args()))
+
+
+if __name__ == "__main__":
+    main()
