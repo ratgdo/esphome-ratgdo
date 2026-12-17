@@ -1227,6 +1227,12 @@ void RATGDOComponent::check_encoder_stopped()
     // Clear enc_intended_dir_ so a stale intent from a previous ratgdo command
     // cannot trigger the wrong-direction correction on a subsequent wall-control command
     enc_intended_dir_ = 0;
+#ifdef PROTOCOL_DRYCONTACT
+    // The door has stopped. A position timer still pending would send its STOP pulse to a
+    // stationary door, which starts a single-button opener; this matters when the reported state
+    // does not change (a move that ends where it started), since only a change cancels the timer.
+    this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+#endif
     const DoorState boundary_state = decreasing
         ? (flags_.reverse_encoder ? DoorState::OPEN : DoorState::CLOSED)
         : (flags_.reverse_encoder ? DoorState::CLOSED : DoorState::OPEN);
