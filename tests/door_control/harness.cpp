@@ -1,13 +1,20 @@
 // Builds DoorControl (components/ratgdo/door_control*.h) against a fake host so pytest can drive it
-// through ctypes. The fake host mirrors the members of RATGDOComponent that DoorControl uses; its
-// helpers (door_position_update, the duration setters, on_door_state) are copies of the
-// RATGDOComponent ones. The protocol is a recorder: every door action DoorControl sends is an event.
+// through ctypes. The fake host mirrors the members of RATGDOComponent that DoorControl uses. A few
+// things are copies, because their originals live in files that need ESPHome; keep them in step:
+//   DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN, RATGDOEncoderSettings   ratgdo.h
+//   DOOR_STATE_CALLBACK_TIMEOUT, door_position_update, the duration
+//   setters, set/cancel_door_state_expiry                              ratgdo.cpp
+//   on_door_state                                                      ratgdo.h
+//   the encoder no-op rule in FakeProtocol::door_action                DryContact::door_action()
+// The protocol is otherwise a recorder: every door action DoorControl sends is an event.
 // Time only moves when the test calls dc_advance().
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <functional>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -28,28 +35,33 @@ static std::string g_events;
 
 uint32_t millis() { return g_now; }
 
+// Appends "<ms> <prefix><message>" to the event list
+static void vevent(const char* prefix, const char* format, va_list args)
+{
+    char buf[600];
+    int n = snprintf(buf, sizeof(buf), "%u %s", g_now, prefix);
+    vsnprintf(buf + n, sizeof(buf) - n, format, args);
+    g_events += buf;
+    g_events += '\n';
+}
+
 static void event(const char* format, ...) __attribute__((format(printf, 1, 2)));
 static void event(const char* format, ...)
 {
-    char buf[512];
     va_list args;
     va_start(args, format);
-    vsnprintf(buf, sizeof(buf), format, args);
+    vevent("", format, args);
     va_end(args);
-    char line[600];
-    snprintf(line, sizeof(line), "%u %s\n", g_now, buf);
-    g_events += line;
 }
 
 void test_log(char level, const char* tag, const char* format, ...)
 {
     (void)tag;
-    char buf[512];
+    const char prefix[] = { 'l', 'o', 'g', ' ', level, ' ', '\0' };
     va_list args;
     va_start(args, format);
-    vsnprintf(buf, sizeof(buf), format, args);
+    vevent(prefix, format, args);
     va_end(args);
-    event("log %c %s", level, buf);
 }
 
 namespace ratgdo {
@@ -213,35 +225,24 @@ namespace ratgdo {
             }
             return false;
         }
-        bool timer_pending(uint32_t id) const
+        bool timer_pending(const char* name) const
         {
-            for (const auto& t : this->timers_) {
-                if (t.id == id) {
-                    return true;
-                }
-            }
-            return false;
+            return std::any_of(this->timers_.begin(), this->timers_.end(),
+                [name](const Timer& t) { return std::string(timer_name(t.id)) == name; });
         }
 
         void advance(uint32_t ms)
         {
             const uint32_t target = g_now + ms;
             for (;;) {
-                size_t next = this->timers_.size();
-                for (size_t i = 0; i < this->timers_.size(); i++) {
-                    const auto& t = this->timers_[i];
-                    if (t.due <= target && (next == this->timers_.size() || t.due < this->timers_[next].due || (t.due == this->timers_[next].due && t.seq < this->timers_[next].seq))) {
-                        next = i;
-                    }
-                }
-                if (next == this->timers_.size()) {
+                auto next = std::min_element(this->timers_.begin(), this->timers_.end(),
+                    [](const Timer& a, const Timer& b) { return std::tie(a.due, a.seq) < std::tie(b.due, b.seq); });
+                if (next == this->timers_.end() || next->due > target) {
                     break;
                 }
-                Timer t = std::move(this->timers_[next]);
-                this->timers_.erase(this->timers_.begin() + next);
-                if (t.due > g_now) {
-                    g_now = t.due;
-                }
+                Timer t = std::move(*next);
+                this->timers_.erase(next);
+                g_now = t.due;
                 event("timer %s", timer_name(t.id));
                 t.fn();
             }
@@ -353,30 +354,20 @@ const char* dc_events()
 
 uint32_t dc_now() { return esphome::g_now; }
 void dc_advance(FakeHost* h, uint32_t ms) { h->advance(ms); }
-int dc_timer_pending(FakeHost* h, uint32_t id) { return h->timer_pending(id); }
+int dc_timer_pending(FakeHost* h, const char* name) { return h->timer_pending(name); }
 
+// DoorState names by value, so Python does not copy the enum order
+const char* dc_state_name(int state) { return DoorState_to_string(static_cast<DoorState>(state)); }
 int dc_state(FakeHost* h) { return static_cast<int>(*h->door_state); }
 float dc_position(FakeHost* h) { return *h->door_position; }
-void dc_set_state(FakeHost* h, int state)
-{
-    h->door_state = static_cast<DoorState>(state);
-    esphome::g_events.clear();
-}
-void dc_set_position(FakeHost* h, float position) { h->door_position = position; }
 void dc_set_durations(FakeHost* h, float opening, float closing)
 {
     h->opening_duration = opening;
     h->closing_duration = closing;
 }
-void dc_set_closing_delay(FakeHost* h, uint32_t seconds)
-{
 #ifdef RATGDO_USE_CLOSING_DELAY
-    h->closing_delay = seconds;
-#else
-    (void)h;
-    (void)seconds;
+void dc_set_closing_delay(FakeHost* h, uint32_t seconds) { h->closing_delay = seconds; }
 #endif
-}
 void dc_set_obstruction_detected(FakeHost* h, int detected) { h->flags_.obstruction_sensor_detected = detected; }
 float dc_duration(FakeHost* h, int closing) { return closing ? *h->closing_duration : *h->opening_duration; }
 

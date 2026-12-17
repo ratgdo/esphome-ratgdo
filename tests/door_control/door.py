@@ -12,22 +12,31 @@ ROOT = Path(__file__).resolve().parents[2]
 COMPONENT = ROOT / "components" / "ratgdo"
 HERE = Path(__file__).resolve().parent
 
-STATES = ["UNKNOWN", "OPEN", "CLOSED", "STOPPED", "OPENING", "CLOSING"]
-STATE = {name: i for i, name in enumerate(STATES)}
-
 # Build variants: the switches a board YAML selects
+DRYCONTACT_ENC = ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_ENCODER"]
 VARIANTS = {
-    "drycontact_enc": ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_ENCODER"],
-    "drycontact_enc_delay": [
-        "-DPROTOCOL_DRYCONTACT",
-        "-DRATGDO_USE_ENCODER",
-        "-DRATGDO_USE_CLOSING_DELAY",
-    ],
+    "drycontact_enc": DRYCONTACT_ENC,
+    "drycontact_enc_delay": [*DRYCONTACT_ENC, "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus2_enc": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_ENCODER"],
     "secplus2": ["-DPROTOCOL_SECPLUSV2"],
 }
 
-ENCODER_STOPPED = 104  # TIMEOUT_ENCODER_STOPPED in harness.cpp
+# Only present in builds with the matching switch
+OPTIONAL = {"dc_set_closing_delay"}
+ENCODER_ONLY = {
+    "dc_load_calibration",
+    "dc_set_reverse",
+    "dc_reverse",
+    "dc_step",
+    "dc_recalculate",
+    "dc_reset_calibration",
+    "dc_enc_min",
+    "dc_enc_max",
+    "dc_enc_last",
+    "dc_enc_min_cal",
+    "dc_enc_max_cal",
+    "dc_manually_operated",
+}
 
 
 def compiler() -> str | None:
@@ -48,7 +57,6 @@ def build(variant: str, out_dir: Path) -> Path:
         cxx,
         "-std=gnu++20",
         "-O1",
-        "-g",
         "-Wall",
         "-Werror",
         "-shared",
@@ -75,11 +83,10 @@ def load(lib_path: Path) -> ctypes.CDLL:
         "dc_events": ([], ctypes.c_char_p),
         "dc_now": ([], ctypes.c_uint32),
         "dc_advance": ([h, ctypes.c_uint32], None),
-        "dc_timer_pending": ([h, ctypes.c_uint32], ctypes.c_int),
+        "dc_timer_pending": ([h, ctypes.c_char_p], ctypes.c_int),
+        "dc_state_name": ([ctypes.c_int], ctypes.c_char_p),
         "dc_state": ([h], ctypes.c_int),
         "dc_position": ([h], ctypes.c_float),
-        "dc_set_state": ([h, ctypes.c_int], None),
-        "dc_set_position": ([h, ctypes.c_float], None),
         "dc_set_durations": ([h, ctypes.c_float, ctypes.c_float], None),
         "dc_set_closing_delay": ([h, ctypes.c_uint32], None),
         "dc_set_obstruction_detected": ([h, ctypes.c_int], None),
@@ -90,8 +97,6 @@ def load(lib_path: Path) -> ctypes.CDLL:
         "dc_toggle": ([h], None),
         "dc_move_to_position": ([h, ctypes.c_float], None),
         "dc_received": ([h, ctypes.c_int], None),
-    }
-    encoder = {
         "dc_load_calibration": ([h] + [ctypes.c_int] * 5, None),
         "dc_set_reverse": ([h, ctypes.c_int], None),
         "dc_reverse": ([h], ctypes.c_int),
@@ -105,14 +110,25 @@ def load(lib_path: Path) -> ctypes.CDLL:
         "dc_enc_max_cal": ([h], ctypes.c_int),
         "dc_manually_operated": ([h], ctypes.c_int),
     }
-    for table in (sigs, encoder):
-        for name, (args, res) in table.items():
-            fn = getattr(lib, name, None)
-            if fn is None:
+    encoder = hasattr(lib, "dc_step")
+    for name, (args, res) in sigs.items():
+        fn = getattr(lib, name, None)
+        if fn is None:
+            # A missing symbol is only expected when its build switch is off
+            if name in OPTIONAL or (name in ENCODER_ONLY and not encoder):
                 continue
-            fn.argtypes = args
-            fn.restype = res
+            raise AttributeError(f"{lib_path.name} has no {name}")
+        fn.argtypes = args
+        fn.restype = res
     return lib
+
+
+def state_names(lib: ctypes.CDLL) -> list[str]:
+    """DoorState names by value, read from the build so the enum order is not copied here."""
+    names = ["UNKNOWN"]
+    while (name := lib.dc_state_name(len(names)).decode()) != "UNKNOWN":
+        names.append(name)
+    return names
 
 
 @dataclass
@@ -138,6 +154,7 @@ class Door:
         self.lib = lib
         self.h = lib.dc_new()
         self.events: list[Event] = []
+        self.state_names = state_names(lib)
 
     def close_handle(self) -> None:
         self.lib.dc_free(self.h)
@@ -147,82 +164,98 @@ class Door:
             t, kind, text = (line.split(" ", 2) + [""])[:3]
             self.events.append(Event(int(t), kind, text))
 
-    # setup
-    def calibrated(self, closed: int = 0, opened: int = 100, at: int = 0) -> Door:
-        """Boot with a full saved calibration and the count at `at`, as sync() restores it."""
-        self.lib.dc_load_calibration(self.h, closed, opened, at, 1, 1)
-        self.lib.dc_recalculate(self.h)
+    def _call(self, fn: ctypes._CFuncPtr, *args: object) -> Door:
+        """Call a harness function on this door and record what it did."""
+        fn(self.h, *args)
         self._collect()
-        self.events.clear()
         return self
 
+    # setup
     def load(
         self, minimum: int, maximum: int, last: int, min_cal: bool, max_cal: bool
     ) -> Door:
+        """Boot with this saved calibration, as set_encoder_sensor() and sync() restore it."""
         self.lib.dc_load_calibration(
             self.h, minimum, maximum, last, int(min_cal), int(max_cal)
         )
-        return self
+        return self.recalculate()
 
-    def set_state(self, state: str) -> Door:
-        self.lib.dc_set_state(self.h, STATE[state])
+    def calibrated(self, closed: int = 0, opened: int = 100, at: int = 0) -> Door:
+        """Boot with a full saved calibration and the count at `at`; the boot events are dropped."""
+        self.load(closed, opened, at, True, True)
+        self.events.clear()
         return self
 
     def durations(self, opening: float, closing: float) -> Door:
         self.lib.dc_set_durations(self.h, opening, closing)
-        self._collect()
-        self.events.clear()
+        return self
+
+    def closing_delay(self, seconds: int) -> Door:
+        self.lib.dc_set_closing_delay(self.h, seconds)
+        return self
+
+    def obstruction_sensor(self) -> Door:
+        self.lib.dc_set_obstruction_detected(self.h, 1)
+        return self
+
+    def reverse(self, on: bool = True) -> Door:
+        self.lib.dc_set_reverse(self.h, int(on))
         return self
 
     # inputs
     def wait(self, ms: int) -> Door:
-        self.lib.dc_advance(self.h, ms)
-        self._collect()
-        return self
+        return self._call(self.lib.dc_advance, ms)
 
     def steps(self, n: int, direction: int, gap: int = 300) -> Door:
         """n encoder steps (+1 open, -1 close), `gap` ms apart, starting now."""
         for i in range(n):
             if i:
                 self.wait(gap)
-            self.lib.dc_step(self.h, direction)
-            self._collect()
+            self._call(self.lib.dc_step, direction)
         return self
 
     def open(self) -> Door:
-        self.lib.dc_open(self.h)
-        self._collect()
-        return self
+        return self._call(self.lib.dc_open)
 
     def close(self) -> Door:
-        self.lib.dc_close(self.h)
-        self._collect()
-        return self
+        return self._call(self.lib.dc_close)
 
     def stop(self) -> Door:
-        self.lib.dc_stop(self.h)
-        self._collect()
-        return self
+        return self._call(self.lib.dc_stop)
 
     def toggle(self) -> Door:
-        self.lib.dc_toggle(self.h)
-        self._collect()
-        return self
+        return self._call(self.lib.dc_toggle)
 
     def position(self, value: float) -> Door:
-        self.lib.dc_move_to_position(self.h, value)
-        self._collect()
-        return self
+        return self._call(self.lib.dc_move_to_position, value)
 
     def received(self, state: str) -> Door:
-        self.lib.dc_received(self.h, STATE[state])
-        self._collect()
-        return self
+        return self._call(self.lib.dc_received, self.state_names.index(state))
+
+    def recalculate(self) -> Door:
+        return self._call(self.lib.dc_recalculate)
+
+    def reset_calibration(self) -> Door:
+        return self._call(self.lib.dc_reset_calibration)
 
     # outputs
     @property
     def state(self) -> str:
-        return STATES[self.lib.dc_state(self.h)]
+        return self.state_names[self.lib.dc_state(self.h)]
+
+    @property
+    def reversed(self) -> bool:
+        return bool(self.lib.dc_reverse(self.h))
+
+    @property
+    def manually_operated(self) -> bool:
+        return bool(self.lib.dc_manually_operated(self.h))
+
+    def duration(self, closing: bool = False) -> float:
+        return self.lib.dc_duration(self.h, int(closing))
+
+    def timer_pending(self, name: str) -> bool:
+        return bool(self.lib.dc_timer_pending(self.h, name.encode()))
 
     @property
     def door_position(self) -> float:

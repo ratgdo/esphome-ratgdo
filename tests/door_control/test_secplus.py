@@ -21,7 +21,7 @@ def test_close_from_open_toggles_without_obstruction_sensor(sp2: Door) -> None:
 
 
 def test_close_from_open_with_obstruction_sensor(sp2: Door) -> None:
-    sp2.lib.dc_set_obstruction_detected(sp2.h, 1)
+    sp2.obstruction_sensor()
     sp2.received("OPEN")
     sp2.close()
     assert sp2.actions() == ["CLOSE"]
@@ -63,18 +63,18 @@ def test_position_move_from_durations(sp2: Door) -> None:
 
 def test_learns_opening_duration(sp2: Door) -> None:
     sp2.received("CLOSED").received("OPENING").wait(12000).received("OPEN")
-    assert sp2.lib.dc_duration(sp2.h, 0) == 12.0
+    assert sp2.duration() == 12.0
 
 
 def test_encoder_direction_follows_the_protocol(sp2_enc: Door) -> None:
     """Security+ boards learn Encoder Reverse from the first move the opener reports."""
     d = sp2_enc.calibrated(at=100)
     d.received("OPEN")
-    assert d.lib.dc_reverse(d.h) == 0
+    assert not d.reversed
     d.close().steps(1, +1)
     m = d.mark()
     d.received("CLOSING")
-    assert d.lib.dc_reverse(d.h) == 1
+    assert d.reversed
     assert d.logs("Auto-calibrated encoder direction: reverse_encoder=1", m)
 
 
@@ -84,7 +84,7 @@ def test_manual_move_seen_only_by_the_encoder(sp2_enc: Door) -> None:
     m = d.mark()
     d.steps(4, +1, 300)
     assert d.states(m) == ["OPENING"]
-    assert d.lib.dc_manually_operated(d.h) == 1
+    assert d.manually_operated
     # While latched, a protocol state that disagrees with the encoder is dropped
     d.received("CLOSED")
     assert d.state == "OPENING"

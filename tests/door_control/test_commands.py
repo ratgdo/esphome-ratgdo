@@ -6,7 +6,7 @@ main's behaviour as of the DoorControl split (#749).
 
 from __future__ import annotations
 
-from .door import ENCODER_STOPPED, Door
+from .door import Door
 
 
 def test_open_from_closed_sends_open(dc: Door) -> None:
@@ -39,7 +39,7 @@ def test_close_without_obstruction_sensor_toggles(dc: Door) -> None:
 
 
 def test_close_with_obstruction_sensor_sends_close(dc: Door) -> None:
-    dc.lib.dc_set_obstruction_detected(dc.h, 1)
+    dc.obstruction_sensor()
     dc.calibrated(at=100)
     dc.close()
     assert dc.actions() == ["CLOSE"]
@@ -137,14 +137,14 @@ def test_correct_direction_is_left_alone(dc: Door) -> None:
 def test_stopped_watchdog_is_rearmed_by_every_step(dc: Door) -> None:
     dc.calibrated(at=50)
     dc.steps(1, +1)
-    assert dc.lib.dc_timer_pending(dc.h, ENCODER_STOPPED)
+    assert dc.timer_pending("encoder_stopped")
     dc.wait(3000)
-    assert not dc.lib.dc_timer_pending(dc.h, ENCODER_STOPPED)
+    assert not dc.timer_pending("encoder_stopped")
 
 
 def test_closing_delay_holds_the_close_back(dc_delay: Door) -> None:
     d = dc_delay.calibrated(at=100)
-    d.lib.dc_set_closing_delay(d.h, 5)
+    d.closing_delay(5)
     d.close()
     assert d.actions() == []
     d.wait(4999)
@@ -155,7 +155,7 @@ def test_closing_delay_holds_the_close_back(dc_delay: Door) -> None:
 
 def test_closing_delay_does_not_hold_back_open(dc_delay: Door) -> None:
     d = dc_delay.calibrated(at=0)
-    d.lib.dc_set_closing_delay(d.h, 5)
+    d.closing_delay(5)
     d.open()
     assert d.actions() == ["OPEN"]
 
@@ -163,4 +163,4 @@ def test_closing_delay_does_not_hold_back_open(dc_delay: Door) -> None:
 def test_learns_durations_from_a_full_move(dc: Door) -> None:
     dc.calibrated(at=0)
     dc.open().steps(100, +1, 100).wait(3000)
-    assert dc.lib.dc_duration(dc.h, 0) > 0
+    assert dc.duration() > 0

@@ -11,9 +11,11 @@ import pytest
 from .door import Door
 
 
-@pytest.mark.xfail(
-    strict=True, reason="#732: the 2 s stopped watchdog splits a slow move"
-)
+def known_bug(reason: str) -> pytest.MarkDecorator:
+    return pytest.mark.xfail(strict=True, reason=reason)
+
+
+@known_bug("#732: the 2 s stopped watchdog splits a slow move")
 def test_slow_opener_is_one_move(dc: Door) -> None:
     """A slow jackshaft opener steps every 2.5 s; the door is moving the whole time."""
     dc.calibrated(at=0)
@@ -25,20 +27,17 @@ def test_slow_opener_is_one_move(dc: Door) -> None:
     assert dc.state == "STOPPED"
 
 
-@pytest.mark.xfail(
-    strict=True, reason="#744: the end state is dropped after a recalibration"
-)
+@known_bug("#744: the end state is dropped after a recalibration")
 def test_recalibration_reports_the_closed_end(dc: Door) -> None:
     dc.calibrated(at=100)
-    dc.lib.dc_reset_calibration(dc.h)
-    dc.wait(0)
+    dc.reset_calibration()
     m = dc.mark()
     dc.steps(8, -1, 300).wait(3000)
     assert dc.logs("initial lower(min) boundary", m)
     assert dc.state == "CLOSED", dc.trace(m)
 
 
-@pytest.mark.xfail(strict=True, reason="#744: a short move to an end is not reported")
+@known_bug("#744: a short move to an end is not reported")
 def test_short_move_to_the_closed_end_reports_closed(dc: Door) -> None:
     dc.calibrated(at=8, closed=0, opened=8)
     dc.received("OPEN")  # the state boot or a missed report left behind
@@ -47,9 +46,7 @@ def test_short_move_to_the_closed_end_reports_closed(dc: Door) -> None:
     assert dc.state == "CLOSED", dc.trace(m)
 
 
-@pytest.mark.xfail(
-    strict=True, reason="#729: an ignored Close leaves a stale close intent"
-)
+@known_bug("#729: an ignored Close leaves a stale close intent")
 def test_ignored_close_does_not_fight_a_wall_button_open(dc: Door) -> None:
     dc.calibrated(at=0)
     m = dc.mark()
@@ -59,9 +56,7 @@ def test_ignored_close_does_not_fight_a_wall_button_open(dc: Door) -> None:
     assert dc.actions(m) == [], dc.trace(m)
 
 
-@pytest.mark.xfail(
-    strict=True, reason="a second STOP pulse restarts a single-button opener"
-)
+@known_bug("a second STOP pulse restarts a single-button opener")
 def test_second_stop_is_not_sent_while_the_first_lands(dc: Door) -> None:
     dc.calibrated(at=50)
     dc.close().steps(4, -1, 300)
@@ -71,9 +66,7 @@ def test_second_stop_is_not_sent_while_the_first_lands(dc: Door) -> None:
     assert dc.state == "STOPPED"
 
 
-@pytest.mark.xfail(
-    strict=True, reason="the queued close expires while a coasting door stops"
-)
+@known_bug("the queued close expires while a coasting door stops")
 def test_close_while_opening_survives_a_coasting_stop(dc: Door) -> None:
     dc.calibrated(at=20)
     dc.open().steps(6, +1, 300)
@@ -83,24 +76,18 @@ def test_close_while_opening_survives_a_coasting_stop(dc: Door) -> None:
     assert not dc.logs("Door state callback expired", m)
 
 
-@pytest.mark.xfail(
-    strict=True, reason="a Toggle mid-calibration is learned as the open end"
-)
+@known_bug("a Toggle mid-calibration is learned as the open end")
 def test_toggle_during_calibration_learns_no_end(dc: Door) -> None:
     dc.load(0, 0, 0, True, False)
-    dc.lib.dc_recalculate(dc.h)
     m = dc.mark()
     dc.steps(6, +1, 300).toggle().steps(2, +1, 300).wait(3000)
     assert dc.calibration[4] is False, dc.trace(m)
     assert dc.state == "STOPPED"
 
 
-@pytest.mark.xfail(
-    strict=True, reason="a Stop mid-calibration is learned as the open end"
-)
+@known_bug("a Stop mid-calibration is learned as the open end")
 def test_stop_during_calibration_learns_no_end(dc: Door) -> None:
     dc.load(0, 0, 0, True, False)
-    dc.lib.dc_recalculate(dc.h)
     m = dc.mark()
     dc.open().steps(6, +1, 300).stop().wait(3000)
     assert dc.calibration[4] is False, dc.trace(m)

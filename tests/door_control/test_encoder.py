@@ -38,9 +38,8 @@ def test_full_open_and_close(dc: Door) -> None:
     assert dc.states(m) == ["OPENING", "OPEN"], dc.trace(m)
     m = dc.mark()
     dc.close().steps(100, -1, 30).wait(3000)
-    assert dc.actions(m) == [
-        "TOGGLE"
-    ]  # no obstruction sensor: Close goes out as a toggle
+    # no obstruction sensor: Close goes out as a toggle
+    assert dc.actions(m) == ["TOGGLE"]
     assert dc.states(m) == ["CLOSING", "CLOSED"], dc.trace(m)
 
 
@@ -64,7 +63,7 @@ def test_motion_is_reported_once_it_has_lasted_half_a_second(dc: Door) -> None:
     assert dc.state == "CLOSED"
     dc.wait(300).steps(1, +1)
     assert dc.states(m) == ["OPENING"]
-    assert dc.lib.dc_manually_operated(dc.h) == 1
+    assert dc.manually_operated
 
 
 def test_closed_end_snaps_within_one_step(dc: Door) -> None:
@@ -108,7 +107,7 @@ def test_one_step_away_from_closed_stays_closed(dc: Door) -> None:
 
 
 def test_reverse_encoder_swaps_the_ends(dc: Door) -> None:
-    dc.lib.dc_set_reverse(dc.h, 1)
+    dc.reverse()
     dc.calibrated(at=0)
     assert dc.state == "OPEN"
     m = dc.mark()
@@ -130,7 +129,6 @@ def test_calibration_learns_the_first_end_seen(dc: Door) -> None:
 def test_calibration_reset_clears_and_saves(dc: Door) -> None:
     dc.calibrated(at=40)
     m = dc.mark()
-    dc.lib.dc_reset_calibration(dc.h)
-    dc.wait(0)
+    dc.reset_calibration()
     assert dc.calibration == (0, 0, 0, False, False)
     assert dc.since(m, "save")[-1].text == "min=0 max=0 last=0 min_cal=0 max_cal=0"

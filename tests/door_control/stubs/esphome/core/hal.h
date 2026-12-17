@@ -3,8 +3,6 @@
 #include <cstdint>
 
 #define PROGMEM
-#define IRAM_ATTR
-#define HOT
 
 namespace esphome {
 uint32_t millis();
