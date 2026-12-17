@@ -306,7 +306,8 @@ public:
     void set_paired_devices_keypads_publisher(void (*fn)(uint8_t)) { this->subscribe_paired_keypads(fn); }
     void set_paired_devices_wall_controls_publisher(void (*fn)(uint8_t)) { this->subscribe_paired_wall_controls(fn); }
     void set_paired_devices_accessories_publisher(void (*fn)(uint8_t)) { this->subscribe_paired_accessories(fn); }
-    // Lock, light and learn switch platforms, the same way
+    // Lock, light and learn switch platforms, the same way. Like every subscribe_*(), these deliver from
+    // the main loop (deferred), so they can be set from generated code before setup() runs.
     void set_lock_publisher(void (*fn)(LockState)) { this->subscribe_lock_state(fn); }
     void set_light_publisher(void (*fn)(LightState)) { this->subscribe_light_state(fn); }
     void set_learn_publisher(void (*fn)(LearnState)) { this->subscribe_learn_state(fn); }
