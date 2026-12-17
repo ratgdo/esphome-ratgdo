@@ -912,6 +912,13 @@ void RATGDOComponent::door_open()
 
 void RATGDOComponent::door_close()
 {
+#if defined(RATGDO_USE_ENCODER) && defined(PROTOCOL_DRYCONTACT)
+    if (this->encoder_stop_outstanding()) {
+        // As in door_open(): another pulse now would start the stopping door again
+        this->run_after_stop(AFTER_STOP_CLOSE);
+        return;
+    }
+#endif
     if (*this->door_state == DoorState::CLOSING) {
         // Door is already heading in the right direction. If the user explicitly
         // requested CLOSE (e.g., after a partial move_to_position), remember the intent
@@ -978,8 +985,9 @@ void RATGDOComponent::door_stop()
 {
     if (*this->door_state != DoorState::OPENING && *this->door_state != DoorState::CLOSING) {
 #if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
-        // A wrong-way step can schedule a retry before motion is reported; stop means no retry
-        this->cancel_direction_correction();
+        // A wrong-way step can schedule a correction before motion is reported. Its STOP still
+        // goes out (the door is moving), but stop means no retry afterwards.
+        this->enc_dir_correction_pending_ = false;
 #endif
         ESP_LOGW(TAG, "The door is not moving.");
         return;
@@ -991,7 +999,12 @@ void RATGDOComponent::door_stop()
     this->door_action(DoorAction::STOP);
 }
 
-void RATGDOComponent::door_toggle() { this->door_action(DoorAction::TOGGLE); }
+void RATGDOComponent::door_toggle()
+{
+    // A toggle is the latest request; earlier queued or timed work would pulse the door again
+    this->cancel_pending_requests();
+    this->door_action(DoorAction::TOGGLE);
+}
 
 void RATGDOComponent::send_door_action(DoorAction action)
 {
@@ -1447,6 +1460,10 @@ void RATGDOComponent::check_encoder_stopped()
     enc_travel_dir_ = 0;
     enc_reverse_count_ = 0;
     flags_.enc_resumed = false;
+#ifdef PROTOCOL_DRYCONTACT
+    // The door stopped, which answers any STOP sent, even if the state it resolves to is unchanged
+    this->enc_stop_sent_ms_ = 0;
+#endif
     // The largest step gap of this move sizes the watchdog of the next one; a move with no
     // measured gap (a single step) keeps the previous value
     if (enc_move_gap_ms_ != 0) {
