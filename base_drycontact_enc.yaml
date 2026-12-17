@@ -92,6 +92,11 @@ switch:
     name: "Encoder Reverse"
     entity_category: config
 
+select:
+  - platform: ratgdo
+    id: ${id_prefix}_log_level
+    name: "Log level"
+
 button:
   - platform: restart
     id: ${id_prefix}_restart
