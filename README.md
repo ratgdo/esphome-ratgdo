@@ -47,7 +47,7 @@ Most ESP32 boards use the **ESP-IDF** framework. The project originally depended
 
 The **v3.2 Disco** board uses the Arduino framework because its VL53L4CX distance sensor library and Wire I2C library require it.
 
-ESP8266 boards continue to use the Arduino framework as ESPHome requires it on that platform.
+ESP8266 boards continue to use the Arduino framework as ESPHome requires it on that platform. Since ESPHome 2026.12.0 they talk to the opener through ESPHome's own software UART, set up by the `uart:` block in each ESP8266 board yaml. A board yaml saved before then needs that block; re-import it from the [web installer](https://ratgdo.github.io/esphome-ratgdo/).
 
 ## Troubleshooting
 
