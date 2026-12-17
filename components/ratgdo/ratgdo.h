@@ -231,7 +231,7 @@ public:
     void set_encoder_sensor(esphome::sensor::Sensor* s);
     void set_reverse_encoder(bool r) { this->flags_.reverse_encoder = r; }
     void reset_encoder_calibration();
-    void on_encoder_update(int16_t raw);
+    void on_encoder_update(int16_t raw, uint32_t now_ms);
     void check_encoder_stopped();
     void recalculate_encoder_state();
     void encoder_apply_state(int16_t raw);
@@ -510,10 +510,13 @@ protected:
     int8_t enc_last_dir_ { 0 }; // sign of last delta: +1 increasing, -1 decreasing
     int8_t enc_travel_dir_ { 0 }; // direction of current/last move, latched from first tick; immune to end-of-travel oscillation
     int8_t enc_reverse_count_ { 0 }; // consecutive steps opposite to enc_travel_dir_; used to confirm real reversals
-    uint32_t enc_last_step_ms_ { 0 }; // when the last encoder step arrived
-    uint32_t enc_step_interval_ms_ { 0 }; // gap between the last two steps of one move; sizes the stopped watchdog
     DoorState protocol_door_state_ { DoorState::UNKNOWN };
     DoorState encoder_door_state_ { DoorState::UNKNOWN };
+    // Low 16 bits of the time of the last encoder step, and the gap between the last two steps of
+    // a move (at most the 10 s watchdog cap, so 16 bits wrap safely). The gap is kept across moves
+    // so the first step of the next move already gets a long enough stopped watchdog.
+    uint16_t enc_last_step_ms_ { 0 };
+    uint16_t enc_step_interval_ms_ { 0 };
     uint32_t encoder_motion_onset_ms_ { 0 };
 
     int8_t enc_intended_dir_ { 0 }; // intended motion: +1=open, -1=close, 0=none
