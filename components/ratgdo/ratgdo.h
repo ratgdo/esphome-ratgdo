@@ -501,8 +501,12 @@ public:
 #endif
 
 protected:
-    // Queue door_open() for when the door reports it has stopped
-    void open_after_stop();
+    // Run a request once the door reports it has stopped, waiting through motion reports from
+    // coasting steps. The request is a target position or one of these (the callback storage
+    // only fits this and one more word).
+    static constexpr float AFTER_STOP_OPEN = -1.0f;
+    static constexpr float AFTER_STOP_CLOSE = -2.0f;
+    void run_after_stop(float request);
     void cancel_pending_requests();
     // Sends the action now (door_action() applies the closing delay first)
     void send_door_action(DoorAction action);

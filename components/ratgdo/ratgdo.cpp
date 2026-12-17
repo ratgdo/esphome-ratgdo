@@ -830,17 +830,23 @@ void RATGDOComponent::cancel_pending_requests()
 #endif
 }
 
-void RATGDOComponent::open_after_stop()
+void RATGDOComponent::run_after_stop(float request)
 {
-    this->on_door_state([this](DoorState s) {
-        // A stop near the closed end is reported CLOSED rather than STOPPED; open from there too
-        if (s == DoorState::STOPPED || s == DoorState::CLOSED) {
-            this->door_open();
-        } else if (s == DoorState::OPENING || s == DoorState::CLOSING) {
+    this->on_door_state([this, request](DoorState s) {
+        if (s == DoorState::OPENING || s == DoorState::CLOSING) {
             // Motion reported while the stop lands (a coasting step); keep waiting
-            this->open_after_stop();
-        } else if (s != DoorState::OPEN) {
-            ESP_LOGW(TAG, "Door did not stop, ignoring open command");
+            this->run_after_stop(request);
+        } else if (request == AFTER_STOP_OPEN && (s == DoorState::STOPPED || s == DoorState::CLOSED)) {
+            // A stop near the closed end is reported CLOSED rather than STOPPED; open from there too
+            this->door_open();
+        } else if (request == AFTER_STOP_OPEN && s == DoorState::OPEN) {
+            // Already where the open was going
+        } else if (s != DoorState::STOPPED) {
+            ESP_LOGW(TAG, "Door did not stop, ignoring the queued request");
+        } else if (request == AFTER_STOP_CLOSE) {
+            this->door_action(DoorAction::CLOSE);
+        } else {
+            this->door_move_to_position(request);
         }
     });
 }
@@ -851,14 +857,14 @@ void RATGDOComponent::door_open()
     if (this->encoder_stop_outstanding()) {
         // A STOP was sent and the door still shows moving; another pulse now would start it again.
         // Open is now the latest request.
-        this->open_after_stop();
+        this->run_after_stop(AFTER_STOP_OPEN);
         return;
     }
 #endif
     if (*this->door_state == DoorState::OPENING) {
         if (this->on_door_state_.count()) {
             // A close or move is queued behind a STOP already sent; open is now the latest request
-            this->open_after_stop();
+            this->run_after_stop(AFTER_STOP_OPEN);
         } else {
             // Already opening: a pending position stop or wrong-direction retry would stop or
             // reverse the door
@@ -895,7 +901,9 @@ void RATGDOComponent::door_close()
         // Door is already heading in the right direction. If the user explicitly
         // requested CLOSE (e.g., after a partial move_to_position), remember the intent
         // so we retry once the door comes to rest (the move_to_position timer may
-        // stop it before it reaches fully closed).
+        // stop it before it reaches fully closed). This close also supersedes a position stop or
+        // wrong-direction retry still pending.
+        this->cancel_pending_requests();
 #ifdef RATGDO_USE_ENCODER
         enc_intended_dir_ = -1;
         this->on_door_state([this](DoorState s) {
@@ -912,13 +920,7 @@ void RATGDOComponent::door_close()
         // or direction retry must not send a second pulse while waiting for STOPPED
         this->cancel_pending_requests();
         this->door_action(DoorAction::STOP);
-        this->on_door_state([this](DoorState s) {
-            if (s == DoorState::STOPPED) {
-                this->door_action(DoorAction::CLOSE);
-            } else {
-                ESP_LOGW(TAG, "Door did not stop, ignoring close command");
-            }
-        });
+        this->run_after_stop(AFTER_STOP_CLOSE);
         return;
     }
 
@@ -1021,11 +1023,7 @@ void RATGDOComponent::door_move_to_position(float position)
     if (*this->door_state == DoorState::OPENING || *this->door_state == DoorState::CLOSING) {
         this->cancel_pending_requests();
         this->door_action(DoorAction::STOP);
-        this->on_door_state([this, position](DoorState s) {
-            if (s == DoorState::STOPPED) {
-                this->door_move_to_position(position);
-            }
-        });
+        this->run_after_stop(position);
         return;
     }
 
