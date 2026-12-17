@@ -17,13 +17,13 @@ extern uint8_t log_level;
 
 } // namespace esphome::ratgdo
 
-#define RATGDO_LOG_AT(min_level, tag, ...)                 \
-    do {                                                   \
-        if (::esphome::ratgdo::log_level >= (min_level)) { \
-            ESP_LOGD(tag, __VA_ARGS__);                    \
-        } else {                                           \
-            ESP_LOGV(tag, __VA_ARGS__);                    \
-        }                                                  \
+// One call per line: a build with the logger at VERBOSE or above always logs these, and other builds log them when the
+// runtime level reaches min_level; the ESPHOME_LOG_LEVEL check folds away at compile time.
+#define RATGDO_LOG_AT(min_level, tag, ...)                                                                   \
+    do {                                                                                                     \
+        if (ESPHOME_LOG_LEVEL >= ESPHOME_LOG_LEVEL_VERBOSE || ::esphome::ratgdo::log_level >= (min_level)) { \
+            ESP_LOGD(tag, __VA_ARGS__);                                                                      \
+        }                                                                                                    \
     } while (0)
 
 #define ESP_LOG1(tag, ...) RATGDO_LOG_AT(::esphome::ratgdo::LOG_LEVEL_VERBOSE, tag, __VA_ARGS__)
