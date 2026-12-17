@@ -1,0 +1,416 @@
+// Builds DoorControl (components/ratgdo/door_control*.h) against a fake host so pytest can drive it
+// through ctypes. The fake host mirrors the members of RATGDOComponent that DoorControl uses; its
+// helpers (door_position_update, the duration setters, on_door_state) are copies of the
+// RATGDOComponent ones. The protocol is a recorder: every door action DoorControl sends is an event.
+// Time only moves when the test calls dc_advance().
+
+#include <cstdarg>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "esphome/core/hal.h"
+#include "esphome/core/helpers.h"
+#include "esphome/core/log.h"
+
+#include "callbacks.h"
+#include "door_control.h"
+#include "observable.h"
+#include "ratgdo_state.h"
+
+namespace esphome {
+
+static uint32_t g_now = 0;
+static std::string g_events;
+
+uint32_t millis() { return g_now; }
+
+static void event(const char* format, ...) __attribute__((format(printf, 1, 2)));
+static void event(const char* format, ...)
+{
+    char buf[512];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(buf, sizeof(buf), format, args);
+    va_end(args);
+    char line[600];
+    snprintf(line, sizeof(line), "%u %s\n", g_now, buf);
+    g_events += line;
+}
+
+void test_log(char level, const char* tag, const char* format, ...)
+{
+    (void)tag;
+    char buf[512];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(buf, sizeof(buf), format, args);
+    va_end(args);
+    event("log %c %s", level, buf);
+}
+
+namespace ratgdo {
+
+    void log_observer_overflow() { event("log E observer overflow"); }
+    void log_once_callbacks_overflow(uint8_t max) { event("log E once callbacks overflow (max %u)", max); }
+
+    ESPHOME_LOG_TAG(TAG, "ratgdo");
+
+    const float DOOR_POSITION_UNKNOWN = -1.0;
+    const float DOOR_DELTA_UNKNOWN = -2.0;
+
+    static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
+
+    struct __attribute__((packed)) RATGDOEncoderSettings {
+        int16_t min;
+        int16_t max;
+        int16_t last;
+        uint8_t min_calibrated;
+        uint8_t max_calibrated;
+    };
+
+    namespace scheduler_ids {
+        enum : uint32_t {
+            TIMEOUT_DOOR_QUERY_STATE = 100,
+            TIMEOUT_DOOR_ACTION,
+            TIMEOUT_MOVE_TO_POSITION,
+            TIMEOUT_DOOR_STATE_EXPIRY,
+            TIMEOUT_ENCODER_STOPPED,
+        };
+    } // namespace scheduler_ids
+    using namespace scheduler_ids;
+
+    static const char* timer_name(uint32_t id)
+    {
+        switch (id) {
+        case TIMEOUT_DOOR_QUERY_STATE:
+            return "query_state";
+        case TIMEOUT_DOOR_ACTION:
+            return "door_action";
+        case TIMEOUT_MOVE_TO_POSITION:
+            return "move_to_position";
+        case TIMEOUT_DOOR_STATE_EXPIRY:
+            return "door_state_expiry";
+        case TIMEOUT_ENCODER_STOPPED:
+            return "encoder_stopped";
+        default:
+            return "anonymous";
+        }
+    }
+
+    class FakeHost;
+
+    struct FakeProtocol {
+        FakeHost* host;
+        void door_action(DoorAction action);
+    };
+
+    struct FakeSensor {
+        void publish_state(float) { }
+    };
+
+    struct FakePreference {
+        void save(const RATGDOEncoderSettings* s)
+        {
+            event("save min=%d max=%d last=%d min_cal=%d max_cal=%d", s->min, s->max, s->last, s->min_calibrated,
+                s->max_calibrated);
+        }
+    };
+
+    struct Timer {
+        static constexpr uint32_t ANONYMOUS = 0;
+        uint32_t id;
+        uint32_t due;
+        uint64_t seq;
+        std::function<void()> fn;
+    };
+
+    class FakeHost : public DoorControl<FakeHost> {
+        friend class DoorControl<FakeHost>;
+
+    public:
+        FakeHost()
+        {
+            this->protocol_.host = this;
+            this->door_state.subscribe([](DoorState s) { event("state %s", DoorState_to_string(s)); });
+#ifdef RATGDO_USE_ENCODER
+            this->encoder_sensor_ = &this->sensor_;
+            this->flags_.enc_first_update = 1;
+#endif
+        }
+
+        // Members DoorControl reaches through host_(), as in RATGDOComponent
+        float start_opening { -1 };
+        single_observable<float> opening_duration { 0 };
+        float start_closing { -1 };
+        single_observable<float> closing_duration { 0 };
+#ifdef RATGDO_USE_CLOSING_DELAY
+        single_observable<uint32_t> closing_delay { 0 };
+#endif
+        observable<DoorState, 1> door_state { DoorState::UNKNOWN };
+        observable<float, 0> door_position { DOOR_POSITION_UNKNOWN };
+        observable<DoorActionDelayed, 0> door_action_delayed { DoorActionDelayed::NO };
+#ifdef RATGDO_USE_ENCODER
+        observable<ManuallyOperatedState, 0> manually_operated_state { ManuallyOperatedState::NO };
+#endif
+        unsigned long door_start_moving { 0 };
+        float door_start_position { DOOR_POSITION_UNKNOWN };
+        float door_move_delta { DOOR_DELTA_UNKNOWN };
+        single_observable<MotorState> motor_state { MotorState::UNKNOWN };
+        OnceCallbacks<void(DoorState)> on_door_state_;
+
+        FakeProtocol protocol_ { };
+
+        struct {
+            uint8_t obstruction_sensor_detected : 1;
+#ifdef RATGDO_USE_ENCODER
+            uint8_t reverse_encoder : 1;
+            uint8_t enc_min_cal : 1;
+            uint8_t enc_max_cal : 1;
+            uint8_t enc_first_update : 1;
+            uint8_t enc_position_stop_pending : 1;
+#endif
+        } flags_ { 0 };
+
+#ifdef RATGDO_USE_ENCODER
+        FakeSensor sensor_ { };
+        FakeSensor* encoder_sensor_ { nullptr };
+        FakePreference encoder_pref_ { };
+        int16_t enc_min_ { 0 };
+        int16_t enc_max_ { 0 };
+        int16_t enc_last_ { 0 };
+        int8_t enc_last_dir_ { 0 };
+        int8_t enc_travel_dir_ { 0 };
+        int8_t enc_reverse_count_ { 0 };
+        DoorState protocol_door_state_ { DoorState::UNKNOWN };
+        DoorState encoder_door_state_ { DoorState::UNKNOWN };
+        uint32_t encoder_motion_onset_ms_ { 0 };
+        int8_t enc_intended_dir_ { 0 };
+        bool enc_dir_correction_pending_ { false };
+        int8_t enc_dir_correction_intended_ { 0 };
+#endif
+
+        // Scheduler: a timeout with an ID replaces the earlier one with that ID
+        void set_timeout(uint32_t id, uint32_t ms, std::function<void()>&& fn)
+        {
+            this->cancel_timeout(id);
+            this->timers_.push_back(Timer { id, g_now + ms, this->seq_++, std::move(fn) });
+        }
+        void set_timeout(uint32_t ms, std::function<void()>&& fn)
+        {
+            this->timers_.push_back(Timer { Timer::ANONYMOUS, g_now + ms, this->seq_++, std::move(fn) });
+        }
+        bool cancel_timeout(uint32_t id)
+        {
+            for (auto it = this->timers_.begin(); it != this->timers_.end(); ++it) {
+                if (it->id == id) {
+                    this->timers_.erase(it);
+                    return true;
+                }
+            }
+            return false;
+        }
+        bool timer_pending(uint32_t id) const
+        {
+            for (const auto& t : this->timers_) {
+                if (t.id == id) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        void advance(uint32_t ms)
+        {
+            const uint32_t target = g_now + ms;
+            for (;;) {
+                size_t next = this->timers_.size();
+                for (size_t i = 0; i < this->timers_.size(); i++) {
+                    const auto& t = this->timers_[i];
+                    if (t.due <= target && (next == this->timers_.size() || t.due < this->timers_[next].due || (t.due == this->timers_[next].due && t.seq < this->timers_[next].seq))) {
+                        next = i;
+                    }
+                }
+                if (next == this->timers_.size()) {
+                    break;
+                }
+                Timer t = std::move(this->timers_[next]);
+                this->timers_.erase(this->timers_.begin() + next);
+                if (t.due > g_now) {
+                    g_now = t.due;
+                }
+                event("timer %s", timer_name(t.id));
+                t.fn();
+            }
+            g_now = target;
+        }
+
+        // RATGDOComponent helpers DoorControl calls
+        void query_status() { event("query_status"); }
+        void query_openings() { }
+        void schedule_door_position_sync(float update_period = 500) { (void)update_period; }
+        void cancel_position_sync_callbacks() { }
+        void door_position_update()
+        {
+            if (this->door_start_moving == 0 || this->door_start_position == DOOR_POSITION_UNKNOWN || this->door_move_delta == DOOR_DELTA_UNKNOWN) {
+                return;
+            }
+            auto now = millis();
+            auto duration = this->door_move_delta > 0 ? *this->opening_duration : -*this->closing_duration;
+            if (duration == 0) {
+                return;
+            }
+            auto position = this->door_start_position + (now - this->door_start_moving) / (1000 * duration);
+            this->door_position = clamp(position, 0.0f, 1.0f);
+        }
+        void set_opening_duration(float duration)
+        {
+            ESP_LOGD(TAG, "Set opening duration: %.1fs", duration);
+            this->opening_duration = duration;
+        }
+        void set_closing_duration(float duration)
+        {
+            ESP_LOGD(TAG, "Set closing duration: %.1fs", duration);
+            this->closing_duration = duration;
+        }
+        void set_door_state_expiry()
+        {
+            this->set_timeout(TIMEOUT_DOOR_STATE_EXPIRY, DOOR_STATE_CALLBACK_TIMEOUT, [this]() {
+                ESP_LOGW(TAG, "Door state callback expired, clearing");
+                this->on_door_state_.clear();
+            });
+        }
+        void cancel_door_state_expiry() { this->cancel_timeout(TIMEOUT_DOOR_STATE_EXPIRY); }
+        template <typename F>
+        void on_door_state(F&& callback)
+        {
+            using Cb = std::decay_t<F>;
+            this->on_door_state_([this, cb = Cb(std::forward<F>(callback))](DoorState s) {
+                cb(s);
+                if (!this->on_door_state_.count()) {
+                    this->cancel_door_state_expiry();
+                }
+            });
+            this->set_door_state_expiry();
+        }
+
+    private:
+        std::vector<Timer> timers_;
+        uint64_t seq_ { 0 };
+    };
+
+    void FakeProtocol::door_action(DoorAction action)
+    {
+#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
+        // DryContact::door_action() on encoder builds: no pulse for an Open at OPEN or a Close at CLOSED
+        auto current_state = *this->host->door_state;
+        if ((action == DoorAction::OPEN && current_state == DoorState::OPEN) || (action == DoorAction::CLOSE && current_state == DoorState::CLOSED)) {
+            ESP_LOGW(TAG, "The door is already fully %s. Ignoring door action: %s",
+                action == DoorAction::OPEN ? "open" : "closed", DoorAction_to_string(action));
+            return;
+        }
+#endif
+        event("action %s", DoorAction_to_string(action));
+    }
+
+} // namespace ratgdo
+} // namespace esphome
+
+#define RATGDO_DOOR_CONTROL_IMPL
+namespace esphome::ratgdo {
+using namespace scheduler_ids;
+}
+#include "door_control_impl.h"
+
+namespace esphome::ratgdo {
+template class DoorControl<FakeHost>;
+}
+
+using esphome::ratgdo::DoorState;
+using esphome::ratgdo::FakeHost;
+
+extern "C" {
+
+FakeHost* dc_new()
+{
+    esphome::g_now = 1000;
+    esphome::g_events.clear();
+    return new FakeHost();
+}
+
+void dc_free(FakeHost* h) { delete h; }
+
+const char* dc_events()
+{
+    static std::string out;
+    out = esphome::g_events;
+    esphome::g_events.clear();
+    return out.c_str();
+}
+
+uint32_t dc_now() { return esphome::g_now; }
+void dc_advance(FakeHost* h, uint32_t ms) { h->advance(ms); }
+int dc_timer_pending(FakeHost* h, uint32_t id) { return h->timer_pending(id); }
+
+int dc_state(FakeHost* h) { return static_cast<int>(*h->door_state); }
+float dc_position(FakeHost* h) { return *h->door_position; }
+void dc_set_state(FakeHost* h, int state)
+{
+    h->door_state = static_cast<DoorState>(state);
+    esphome::g_events.clear();
+}
+void dc_set_position(FakeHost* h, float position) { h->door_position = position; }
+void dc_set_durations(FakeHost* h, float opening, float closing)
+{
+    h->opening_duration = opening;
+    h->closing_duration = closing;
+}
+void dc_set_closing_delay(FakeHost* h, uint32_t seconds)
+{
+#ifdef RATGDO_USE_CLOSING_DELAY
+    h->closing_delay = seconds;
+#else
+    (void)h;
+    (void)seconds;
+#endif
+}
+void dc_set_obstruction_detected(FakeHost* h, int detected) { h->flags_.obstruction_sensor_detected = detected; }
+float dc_duration(FakeHost* h, int closing) { return closing ? *h->closing_duration : *h->opening_duration; }
+
+// Commands, as the cover and button entities call them
+void dc_open(FakeHost* h) { h->door_open(); }
+void dc_close(FakeHost* h) { h->door_close(); }
+void dc_stop(FakeHost* h) { h->door_stop(); }
+void dc_toggle(FakeHost* h) { h->door_toggle(); }
+void dc_move_to_position(FakeHost* h, float position) { h->door_move_to_position(position); }
+
+// A door state the protocol reports
+void dc_received(FakeHost* h, int state) { h->received(static_cast<DoorState>(state)); }
+
+#ifdef RATGDO_USE_ENCODER
+// Calibration as set_encoder_sensor() loads it from flash
+void dc_load_calibration(FakeHost* h, int min, int max, int last, int min_cal, int max_cal)
+{
+    h->enc_min_ = min;
+    h->enc_max_ = max;
+    h->enc_last_ = last;
+    h->flags_.enc_min_cal = min_cal;
+    h->flags_.enc_max_cal = max_cal;
+}
+void dc_set_reverse(FakeHost* h, int reverse) { h->flags_.reverse_encoder = reverse; }
+int dc_reverse(FakeHost* h) { return h->flags_.reverse_encoder; }
+// What RATGDOComponent::loop() does with the counts the encoder interrupt collected
+void dc_step(FakeHost* h, int delta) { h->on_encoder_update(h->enc_last_ + delta); }
+void dc_recalculate(FakeHost* h) { h->recalculate_encoder_state(); }
+void dc_reset_calibration(FakeHost* h) { h->reset_encoder_calibration(); }
+int dc_enc_min(FakeHost* h) { return h->enc_min_; }
+int dc_enc_max(FakeHost* h) { return h->enc_max_; }
+int dc_enc_last(FakeHost* h) { return h->enc_last_; }
+int dc_enc_min_cal(FakeHost* h) { return h->flags_.enc_min_cal; }
+int dc_enc_max_cal(FakeHost* h) { return h->flags_.enc_max_cal; }
+int dc_manually_operated(FakeHost* h) { return static_cast<int>(*h->manually_operated_state); }
+#endif
+}

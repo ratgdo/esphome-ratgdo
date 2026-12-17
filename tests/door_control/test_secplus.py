@@ -1,0 +1,103 @@
+"""Security+ 2.0 boards, where the opener reports the door state and the encoder, if fitted,
+adds position and manual-operation detection. Records main's behaviour as of #749."""
+
+from __future__ import annotations
+
+from .door import Door
+
+
+def test_protocol_states_are_published(sp2: Door) -> None:
+    sp2.received("CLOSED")
+    m = sp2.mark()
+    sp2.received("OPENING").received("OPEN")
+    assert sp2.states(m) == ["OPENING", "OPEN"]
+    assert sp2.door_position == 1.0
+
+
+def test_close_from_open_toggles_without_obstruction_sensor(sp2: Door) -> None:
+    sp2.received("OPEN")
+    sp2.close()
+    assert sp2.actions() == ["TOGGLE"]
+
+
+def test_close_from_open_with_obstruction_sensor(sp2: Door) -> None:
+    sp2.lib.dc_set_obstruction_detected(sp2.h, 1)
+    sp2.received("OPEN")
+    sp2.close()
+    assert sp2.actions() == ["CLOSE"]
+
+
+def test_close_while_opening_waits_for_stopped(sp2: Door) -> None:
+    sp2.received("CLOSED").open().received("OPENING")
+    m = sp2.mark()
+    sp2.close()
+    assert sp2.actions(m) == ["STOP"]
+    sp2.wait(500).received("STOPPED")
+    assert sp2.actions(m) == ["STOP", "CLOSE"]
+
+
+def test_close_while_opening_is_dropped_if_the_door_does_not_stop(sp2: Door) -> None:
+    sp2.received("CLOSED").open().received("OPENING")
+    m = sp2.mark()
+    sp2.close().wait(500).received("OPEN")
+    assert sp2.actions(m) == ["STOP"]
+    assert sp2.logs("Door did not stop, ignoring close command", m)
+
+
+def test_queued_close_expires_after_two_seconds(sp2: Door) -> None:
+    sp2.received("CLOSED").open().received("OPENING")
+    m = sp2.mark()
+    sp2.close().wait(2500).received("STOPPED")
+    assert sp2.actions(m) == ["STOP"]
+    assert sp2.logs("Door state callback expired", m)
+
+
+def test_position_move_from_durations(sp2: Door) -> None:
+    sp2.durations(10, 10).received("CLOSED")
+    m = sp2.mark()
+    sp2.position(0.3)
+    assert sp2.logs("Moving to position 0.30 in 3.0s", m)
+    sp2.received("OPENING").wait(3000)
+    assert sp2.actions(m) == ["OPEN", "STOP"]
+
+
+def test_learns_opening_duration(sp2: Door) -> None:
+    sp2.received("CLOSED").received("OPENING").wait(12000).received("OPEN")
+    assert sp2.lib.dc_duration(sp2.h, 0) == 12.0
+
+
+def test_encoder_direction_follows_the_protocol(sp2_enc: Door) -> None:
+    """Security+ boards learn Encoder Reverse from the first move the opener reports."""
+    d = sp2_enc.calibrated(at=100)
+    d.received("OPEN")
+    assert d.lib.dc_reverse(d.h) == 0
+    d.close().steps(1, +1)
+    m = d.mark()
+    d.received("CLOSING")
+    assert d.lib.dc_reverse(d.h) == 1
+    assert d.logs("Auto-calibrated encoder direction: reverse_encoder=1", m)
+
+
+def test_manual_move_seen_only_by_the_encoder(sp2_enc: Door) -> None:
+    d = sp2_enc.calibrated(at=0)
+    d.received("CLOSED")
+    m = d.mark()
+    d.steps(4, +1, 300)
+    assert d.states(m) == ["OPENING"]
+    assert d.lib.dc_manually_operated(d.h) == 1
+    # While latched, a protocol state that disagrees with the encoder is dropped
+    d.received("CLOSED")
+    assert d.state == "OPENING"
+    assert d.logs("Dropping protocol state CLOSED due to latched manual operation", m)
+
+
+def test_position_timer_stop_with_encoder_is_stopped(sp2_enc: Door) -> None:
+    d = sp2_enc.calibrated(at=0).durations(10, 10)
+    d.received("CLOSED")
+    m = d.mark()
+    d.position(0.5)
+    d.received("OPENING").steps(50, +1, 100).wait(200)
+    assert d.actions(m) == ["OPEN", "STOP"]
+    d.received("STOPPED").wait(3000)
+    assert d.state == "STOPPED"
+    assert d.calibration[:2] == (0, 100)

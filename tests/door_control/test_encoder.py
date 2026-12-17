@@ -1,0 +1,136 @@
+"""Encoder handling on dry contact boards: calibration, end detection and wobble.
+
+The calibrated range in these tests is 0 (CLOSED) to 100 (OPEN), Encoder Reverse off, so an open
+step is +1. The stopped watchdog is 2 s after the last step. These record main's behaviour as of
+the DoorControl split (#749); test_known_bugs.py holds the cases main gets wrong.
+"""
+
+from __future__ import annotations
+
+from .door import Door
+
+
+def test_boot_restores_state_from_calibration(dc: Door) -> None:
+    assert dc.calibrated(at=0).state == "CLOSED"
+
+
+def test_boot_at_open_end(dc: Door) -> None:
+    dc.calibrated(at=100)
+    assert dc.state == "OPEN"
+    assert dc.door_position == 1.0
+
+
+def test_boot_mid_travel_is_stopped(dc: Door) -> None:
+    dc.calibrated(at=40)
+    assert dc.state == "STOPPED"
+    assert dc.door_position == 0.4
+
+
+def test_boot_within_one_step_of_an_end_is_that_end(dc: Door) -> None:
+    assert dc.calibrated(at=1).state == "CLOSED"
+
+
+def test_full_open_and_close(dc: Door) -> None:
+    dc.calibrated(at=0)
+    m = dc.mark()
+    dc.open().steps(100, +1, 30).wait(3000)
+    assert dc.actions(m) == ["OPEN"]
+    assert dc.states(m) == ["OPENING", "OPEN"], dc.trace(m)
+    m = dc.mark()
+    dc.close().steps(100, -1, 30).wait(3000)
+    assert dc.actions(m) == [
+        "TOGGLE"
+    ]  # no obstruction sensor: Close goes out as a toggle
+    assert dc.states(m) == ["CLOSING", "CLOSED"], dc.trace(m)
+
+
+def test_stop_reported_two_seconds_after_the_last_step(dc: Door) -> None:
+    dc.calibrated(at=0)
+    dc.open().steps(10, +1, 300)
+    last = dc.now
+    dc.wait(1999)
+    assert dc.state == "OPENING"
+    dc.wait(1)
+    assert dc.state == "STOPPED"
+    assert dc.since(kind="state")[-1].t == last + 2000
+    assert dc.door_position == 0.1
+
+
+def test_motion_is_reported_once_it_has_lasted_half_a_second(dc: Door) -> None:
+    """The protocol state on dry contact is what boot derived, so encoder motion needs 500 ms."""
+    dc.calibrated(at=0)
+    m = dc.mark()
+    dc.steps(2, +1, 300)
+    assert dc.state == "CLOSED"
+    dc.wait(300).steps(1, +1)
+    assert dc.states(m) == ["OPENING"]
+    assert dc.lib.dc_manually_operated(dc.h) == 1
+
+
+def test_closed_end_snaps_within_one_step(dc: Door) -> None:
+    dc.calibrated(at=10)
+    m = dc.mark()
+    dc.steps(9, -1, 300).wait(3000)
+    assert dc.state == "CLOSED"
+    assert dc.calibration[:3] == (1, 100, 1)
+    assert dc.logs("CLOSED boundary snapped to 1", m)
+
+
+def test_stop_past_the_closed_end_widens_it(dc: Door) -> None:
+    dc.calibrated(at=10)
+    m = dc.mark()
+    dc.steps(12, -1, 300).wait(3000)
+    assert dc.state == "CLOSED"
+    assert dc.calibration[:3] == (-2, 100, -2)
+    assert dc.logs("CLOSED boundary extended to -2", m)
+    assert dc.since(m, "save")[-1].text.startswith("min=-2 max=100 last=-2")
+
+
+def test_open_end_snaps_and_extends(dc: Door) -> None:
+    dc.calibrated(at=90)
+    dc.steps(13, +1, 300).wait(3000)
+    assert dc.state == "OPEN"
+    assert dc.calibration[:3] == (0, 103, 103)
+
+
+def test_one_step_wobble_at_closed_stays_closed(dc: Door) -> None:
+    dc.calibrated(at=0)
+    m = dc.mark()
+    dc.steps(1, +1).wait(300).steps(1, -1).wait(3000)
+    assert dc.state == "CLOSED"
+    assert dc.states(m) == []
+
+
+def test_one_step_away_from_closed_stays_closed(dc: Door) -> None:
+    dc.calibrated(at=0)
+    dc.steps(1, +1).wait(3000)
+    assert dc.state == "CLOSED"
+
+
+def test_reverse_encoder_swaps_the_ends(dc: Door) -> None:
+    dc.lib.dc_set_reverse(dc.h, 1)
+    dc.calibrated(at=0)
+    assert dc.state == "OPEN"
+    m = dc.mark()
+    dc.close().steps(100, +1, 30).wait(3000)
+    assert dc.states(m) == ["CLOSING", "CLOSED"], dc.trace(m)
+
+
+def test_calibration_learns_the_first_end_seen(dc: Door) -> None:
+    dc.load(0, 0, 0, False, False)
+    m = dc.mark()
+    dc.steps(8, -1, 300).wait(3000)
+    assert dc.calibration == (-8, 0, -8, True, False)
+    assert dc.logs("initial lower(min) boundary set to -8", m)
+    dc.steps(8, +1, 300).wait(3000)
+    assert dc.calibration == (-8, 0, 0, True, True)
+    assert dc.logs("initial upper(max) boundary set to 0", m)
+
+
+def test_calibration_reset_clears_and_saves(dc: Door) -> None:
+    dc.calibrated(at=40)
+    m = dc.mark()
+    dc.lib.dc_reset_calibration(dc.h)
+    dc.wait(0)
+    assert dc.calibration == (0, 0, 0, False, False)
+    assert dc.since(m, "save")[-1].text == "min=0 max=0 last=0 min_cal=0 max_cal=0"

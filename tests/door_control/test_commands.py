@@ -1,0 +1,166 @@
+"""Door commands (cover open, close, stop, position and the toggle button) on dry contact boards.
+
+Calibrated range 0 (CLOSED) to 100 (OPEN); durations, where set, are 10 s each way. These record
+main's behaviour as of the DoorControl split (#749).
+"""
+
+from __future__ import annotations
+
+from .door import ENCODER_STOPPED, Door
+
+
+def test_open_from_closed_sends_open(dc: Door) -> None:
+    dc.calibrated(at=0)
+    dc.open()
+    assert dc.actions() == ["OPEN"]
+
+
+def test_open_while_opening_sends_nothing(dc: Door) -> None:
+    dc.calibrated(at=0)
+    dc.open().steps(4, +1, 300)
+    assert dc.state == "OPENING"
+    m = dc.mark()
+    dc.open()
+    assert dc.actions(m) == []
+
+
+def test_open_at_open_is_ignored_by_the_protocol(dc: Door) -> None:
+    dc.calibrated(at=100)
+    dc.open()
+    assert dc.actions() == []
+    assert dc.logs("already fully open")
+
+
+def test_close_without_obstruction_sensor_toggles(dc: Door) -> None:
+    dc.calibrated(at=100)
+    dc.close()
+    assert dc.actions() == ["TOGGLE"]
+    assert dc.logs("Close using TOGGLE")
+
+
+def test_close_with_obstruction_sensor_sends_close(dc: Door) -> None:
+    dc.lib.dc_set_obstruction_detected(dc.h, 1)
+    dc.calibrated(at=100)
+    dc.close()
+    assert dc.actions() == ["CLOSE"]
+
+
+def test_stop_when_not_moving_sends_nothing(dc: Door) -> None:
+    dc.calibrated(at=40)
+    dc.stop()
+    assert dc.actions() == []
+    assert dc.logs("The door is not moving.")
+
+
+def test_stop_while_moving(dc: Door) -> None:
+    dc.calibrated(at=50)
+    dc.close().steps(4, -1, 300)
+    m = dc.mark()
+    dc.stop().wait(3000)
+    assert dc.actions(m) == ["STOP"]
+    assert dc.state == "STOPPED"
+
+
+def test_toggle_always_sends_toggle(dc: Door) -> None:
+    dc.calibrated(at=0)
+    dc.toggle()
+    assert dc.actions() == ["TOGGLE"]
+
+
+def test_close_while_opening_stops_first_then_closes(dc: Door) -> None:
+    """The close is queued behind the STOP and sent when STOPPED arrives within 2 s."""
+    dc.calibrated(at=20)
+    dc.open().steps(6, +1, 300)
+    m = dc.mark()
+    dc.close().wait(2000)
+    assert dc.actions(m) == ["STOP", "CLOSE"], dc.trace(m)
+
+
+def test_position_move_stops_on_the_timer(dc: Door) -> None:
+    dc.calibrated(at=0).durations(10, 10)
+    m = dc.mark()
+    dc.position(0.5)
+    assert dc.logs("Moving to position 0.50 in 5.0s", m)
+    dc.steps(17, +1, 300).wait(200)
+    assert dc.actions(m) == ["OPEN", "STOP"]
+    assert dc.since(m, "action")[-1].t == 1000 + 5000
+    dc.wait(3000)
+    assert dc.state == "STOPPED"
+
+
+def test_position_stop_near_an_end_is_not_snapped(dc: Door) -> None:
+    """A position timer stop is mid-travel by design, even within a step of an end."""
+    dc.calibrated(at=100).durations(10, 10)
+    m = dc.mark()
+    dc.position(0.02)
+    dc.steps(99, -1, 98).wait(3000)
+    # A position move sends CLOSE itself, not through door_close(), so no toggle fallback
+    assert dc.actions(m) == ["CLOSE", "STOP"]
+    assert dc.state == "STOPPED"
+    assert dc.calibration[:2] == (0, 100)
+
+
+def test_position_without_durations_is_ignored(dc: Door) -> None:
+    dc.calibrated(at=0)
+    dc.position(0.5)
+    assert dc.actions() == []
+    assert dc.logs("I don't know duration")
+
+
+def test_position_while_moving_stops_then_moves(dc: Door) -> None:
+    dc.calibrated(at=0).durations(10, 10)
+    dc.open().steps(30, +1, 100)
+    m = dc.mark()
+    dc.position(0.1).wait(2000)
+    assert dc.actions(m)[0] == "STOP"
+    assert dc.logs("Moving to position 0.10", m), dc.trace(m)
+
+
+def test_wrong_direction_is_stopped_and_retried(dc: Door) -> None:
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(4, +1, 300)
+    assert dc.logs("Wrong direction detected (wanted close, got opening)", m)
+    dc.wait(3000)
+    assert dc.actions(m) == ["TOGGLE", "STOP", "CLOSE"], dc.trace(m)
+    assert dc.logs("Direction correction retry: door stopped, sending CLOSE", m)
+
+
+def test_correct_direction_is_left_alone(dc: Door) -> None:
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(4, -1, 300).wait(3000)
+    assert dc.actions(m) == ["TOGGLE"]
+    assert not dc.logs("Wrong direction", m)
+
+
+def test_stopped_watchdog_is_rearmed_by_every_step(dc: Door) -> None:
+    dc.calibrated(at=50)
+    dc.steps(1, +1)
+    assert dc.lib.dc_timer_pending(dc.h, ENCODER_STOPPED)
+    dc.wait(3000)
+    assert not dc.lib.dc_timer_pending(dc.h, ENCODER_STOPPED)
+
+
+def test_closing_delay_holds_the_close_back(dc_delay: Door) -> None:
+    d = dc_delay.calibrated(at=100)
+    d.lib.dc_set_closing_delay(d.h, 5)
+    d.close()
+    assert d.actions() == []
+    d.wait(4999)
+    assert d.actions() == []
+    d.wait(1)
+    assert d.actions() == ["TOGGLE"]
+
+
+def test_closing_delay_does_not_hold_back_open(dc_delay: Door) -> None:
+    d = dc_delay.calibrated(at=0)
+    d.lib.dc_set_closing_delay(d.h, 5)
+    d.open()
+    assert d.actions() == ["OPEN"]
+
+
+def test_learns_durations_from_a_full_move(dc: Door) -> None:
+    dc.calibrated(at=0)
+    dc.open().steps(100, +1, 100).wait(3000)
+    assert dc.lib.dc_duration(dc.h, 0) > 0
