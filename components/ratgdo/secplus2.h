@@ -63,6 +63,8 @@ namespace secplus2 {
         void handle_command(const Command& cmd);
 
         void send_command(Command cmd, IncrementRollingCode increment = IncrementRollingCode::YES);
+        // Keep Secplus2Door's overload that takes a sent callback visible here
+        using Secplus2Door<Secplus2>::send_command;
         void encode_packet(Command cmd, WirePacket& packet);
         bool transmit_packet();
 
