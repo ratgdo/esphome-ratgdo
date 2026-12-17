@@ -1151,6 +1151,7 @@ void RATGDOComponent::on_encoder_update(int16_t raw)
         if (++enc_reverse_count_ >= ENC_DIRECTION_CHANGE_THRESHOLD) {
             enc_travel_dir_ = enc_last_dir_; // confirmed real reversal
             enc_reverse_count_ = 0;
+            flags_.enc_commanded_stop_pending = false; // the move a STOP ended is over
         }
     } else {
         enc_reverse_count_ = 0; // step agrees with dominant direction; reset counter
