@@ -118,3 +118,19 @@ def test_early_stop_cancels_the_position_timer(sp2: Door) -> None:
     sp2.received("OPENING").wait(2000).received("STOPPED").wait(6000)
     assert sp2.actions(m) == ["OPEN"], sp2.trace(m)
     assert sp2.door_position == 0.2
+
+
+def test_reaching_open_cancels_the_position_timer(sp2: Door) -> None:
+    sp2.durations(10, 10).received("CLOSED")
+    m = sp2.mark()
+    sp2.position(0.8)
+    sp2.received("OPENING").wait(3000).received("OPEN").wait(6000)
+    assert sp2.actions(m) == ["OPEN"], sp2.trace(m)
+
+
+def test_next_move_does_not_reuse_the_last_direction(sp2: Door) -> None:
+    sp2.durations(10, 10).received("CLOSED").received("OPENING").wait(4000)
+    sp2.received("STOPPED")
+    assert sp2.door_position == 0.4
+    sp2.received("CLOSING").wait(2000)
+    assert sp2.door_position == 0.2
