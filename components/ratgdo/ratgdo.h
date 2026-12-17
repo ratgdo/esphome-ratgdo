@@ -500,6 +500,7 @@ protected:
         uint8_t enc_first_update : 1; // set in set_encoder_sensor(); flags_ zero-inits to 0
         uint8_t enc_position_stop_pending : 1;
         uint8_t enc_resumed : 1; // this move carried on soon after a stop; see on_encoder_update()
+        uint8_t enc_stop_sent : 1; // dry contact: a STOP pulse was sent and the door has not reported a new state yet
 #endif
     } flags_ { 0 };
 

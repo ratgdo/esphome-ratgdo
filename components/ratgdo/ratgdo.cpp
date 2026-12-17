@@ -263,6 +263,9 @@ void RATGDOComponent::set_resolved_door_state(const DoorState door_state)
     }
 
     ESP_LOGD(TAG, "Door state=%s", LOG_STR_ARG(DoorState_to_string(door_state)));
+#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
+    this->flags_.enc_stop_sent = false;
+#endif
 
 #ifdef RATGDO_USE_ENCODER
     // Auto-calibration logic
@@ -916,6 +919,19 @@ void RATGDOComponent::door_toggle() { this->door_action(DoorAction::TOGGLE); }
 
 void RATGDOComponent::door_action(DoorAction action)
 {
+#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
+    // STOP is a toggle pulse here, and the door still shows moving until the encoder stopped
+    // watchdog fires; a second STOP in that time would start the door again
+    if (action == DoorAction::STOP) {
+        if (this->flags_.enc_stop_sent) {
+            ESP_LOGD(TAG, "Stop already sent, waiting for the door to report stopped");
+            return;
+        }
+        this->flags_.enc_stop_sent = true;
+    } else {
+        this->flags_.enc_stop_sent = false;
+    }
+#endif
 #ifdef RATGDO_USE_CLOSING_DELAY
     if (*this->closing_delay > 0 && (action == DoorAction::CLOSE || (action == DoorAction::TOGGLE && *this->door_state != DoorState::CLOSED))) {
         this->door_action_delayed = DoorActionDelayed::YES;
@@ -1214,7 +1230,10 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
 
         // Check if the door moved in the opposite direction from what was commanded.
 #if ENC_DIRECTION_CORRECTION_ENABLED
-        if (enc_intended_dir_ != 0) {
+        // Only judge a direction the encoder has confirmed: right after a move ends, the old
+        // direction stays latched until the stopped watchdog fires, and the first step of a new
+        // move in the commanded direction would otherwise look wrong
+        if (enc_intended_dir_ != 0 && enc_last_dir_ == enc_travel_dir_) {
             bool correct = (in_motion == DoorState::OPENING) == (enc_intended_dir_ > 0);
             if (!correct) {
                 int8_t intended = enc_intended_dir_;
