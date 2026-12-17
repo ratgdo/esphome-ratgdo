@@ -1,6 +1,6 @@
 """Drive a ratgdo build over the native API and log what it reports, with host timestamps.
 
-  drive.py HOST PLAN [--key NOISE_KEY] [--log OUT] [--verbose] [--filter REGEX]
+  drive.py HOST PLAN [--key NOISE_KEY] [--log OUT] [--filter REGEX] [--settle S]
 
 PLAN is a comma separated list of tokens, run in order. "TOKEN@MS" sleeps MS milliseconds first.
 

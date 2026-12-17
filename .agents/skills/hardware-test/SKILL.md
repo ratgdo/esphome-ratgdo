@@ -1,6 +1,6 @@
 ---
 name: hardware-test
-description: Test an esphome-ratgdo change on real boards - a spare ESP8266 with a fake door encoder and obstruction sensor, or a ratgdo on a real opener. Use before a pull request that changes what the firmware does (door state, timers, encoder calibration, obstruction, Security+ protocol, entities, saved settings), when asked to test, verify, A/B, retest or reproduce a ratgdo PR on hardware, and when posting hardware results on a PR.
+description: Test an esphome-ratgdo change on real boards: a spare ESP8266 with a fake door encoder and obstruction sensor, or a ratgdo on a real opener. Use before a pull request that changes what the firmware does (door state, timers, encoder calibration, obstruction, Security+ protocol, entities, saved settings), when asked to test, verify, A/B, retest or reproduce a ratgdo PR on hardware, and when posting hardware results on a PR.
 ---
 
 # Hardware testing esphome-ratgdo
@@ -114,7 +114,7 @@ what was driven), then the verdict line:
 > Automated testing results
 
 Tested <PR head> against <main sha> on <board, build variant>, driving <what>.
-**Test result: PASS** — <one sentence with the key numbers or log lines>.
+**Test result: PASS**: <one sentence with the key numbers or log lines>.
 ```
 
 The verdict is one of PASS, FAIL (a regression or a fix that does not work), PASS WITH CAVEATS (it works

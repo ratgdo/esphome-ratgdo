@@ -199,8 +199,8 @@ def main() -> None:
             MOVI.match(a) and MOVI.match(b) for a, b in pairs
         ):
             note = (
-                " (only movi immediates differ: this is what the line numbers in log calls look like after"
-                " lines were added or removed above them; check each one)"
+                " (only movi immediates differ: log line numbers moving after an edit look like this,"
+                " but so does a changed constant; check each value against the source)"
             )
         differences.append(
             f"code: {changed} changed lines{note}\n" + "\n".join(diff[:40])
