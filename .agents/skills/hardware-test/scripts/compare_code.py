@@ -47,7 +47,10 @@ def fail(msg: str) -> None:
 
 
 def run(cmd: list[str]) -> str:
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    except OSError as err:  # the tool is missing or cannot run
+        fail(f"{cmd[0]} could not run: {err}")
     if result.returncode != 0 or not result.stdout.strip():
         fail(f"{' '.join(cmd)} failed: {result.stderr.strip()[:300]}")
     return result.stdout
@@ -152,11 +155,14 @@ def load_image(
         ):
             continue
         target = tmp / f"{name.strip('.').replace('/', '_')}.bin"
-        result = subprocess.run(
-            [objcopy, "-O", "binary", "-j", name, str(elf), str(target)],
-            capture_output=True,
-            check=False,
-        )
+        try:
+            result = subprocess.run(
+                [objcopy, "-O", "binary", "-j", name, str(elf), str(target)],
+                capture_output=True,
+                check=False,
+            )
+        except OSError as err:
+            fail(f"{objcopy} could not run: {err}")
         if result.returncode != 0:
             fail(f"objcopy {name} failed: {result.stderr.decode()[:300]}")
         size = int(parts[2], 16)
@@ -179,7 +185,29 @@ def load_image(
             symbols.append((addr, size, parts[3]))
             if BUILD_INFO.search(parts[3]):
                 blank.append((addr, addr + size))
-    return Image(sections, sorted(symbols), blank), code, data
+    return Image(sections, number_duplicates(symbols), blank), code, data
+
+
+def number_duplicates(
+    symbols: list[tuple[int, int, str]],
+) -> list[tuple[int, int, str]]:
+    """Sorted symbols; a name used more than once (static TAG, local lambdas) gets #1, #2... by address.
+
+    Without this, a pointer to one file's static and a pointer to another file's static of the same
+    name would read the same.
+    """
+    symbols = sorted(symbols)
+    counts: dict[str, int] = {}
+    for _, _, name in symbols:
+        counts[name] = counts.get(name, 0) + 1
+    seen: dict[str, int] = {}
+    out = []
+    for addr, size, name in symbols:
+        if counts[name] > 1:
+            seen[name] = seen.get(name, 0) + 1
+            name = f"{name}#{seen[name]}"
+        out.append((addr, size, name))
+    return out
 
 
 def code_lines(objdump: str, elf: Path, names: list[str], *, image: Image) -> list[str]:
@@ -323,6 +351,20 @@ def self_test() -> None:
             "a section that gained a trailing zero byte compares different",
         )
     )
+    dup = number_duplicates([(0x3FFE0000, 5, "TAG"), (0x3FFE0005, 6, "TAG")])
+    dup_image = Image([rodata], dup, [])
+    checks.append(
+        (
+            dup_image.name(0x3FFE0000) != dup_image.name(0x3FFE0005),
+            "two statics with the same name compare as different targets",
+        )
+    )
+    try:
+        run(["/nonexistent/objdump", "-h"])
+        launched = True
+    except SystemExit as exit_:
+        launched = exit_.code != 2
+    checks.append((not launched, "a tool that cannot run exits 2"))
     sym_image = Image([rodata], [(0x3FFE0000, 5, "kOpen")], [])
     checks.append(
         (
