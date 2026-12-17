@@ -1485,8 +1485,9 @@ void RATGDOComponent::check_encoder_stopped()
 
     // A stop ratgdo sent mid-move (TIMEOUT_MOVE_TO_POSITION, or on dry contact any pulse, see
     // send_door_action()) is never a limit: the door may have landed near a boundary by coincidence,
-    // or a boundary may still be uncalibrated after a calibration reset. Report STOPPED; such a
-    // stop never learns or snaps a boundary, it only widens a calibrated one the door stopped past.
+    // or a boundary may still be uncalibrated after a calibration reset. Report STOPPED, or the
+    // calibrated end if the door ran on to it; such a stop never learns or snaps a boundary, it only
+    // widens a calibrated one the door stopped past.
     if (flags_.enc_commanded_stop_pending) {
         flags_.enc_commanded_stop_pending = false;
         // Keep the count, so a reboot resumes from here
@@ -1496,8 +1497,15 @@ void RATGDOComponent::check_encoder_stopped()
             // No calibrated range to place the door in (a stop during a calibration move): use the
             // same best guess a stop without a known position gets, not the end it left
             this->door_position = 0.5;
+            this->encoder_received(DoorState::STOPPED);
+        } else if (decreasing ? enc_last_ <= enc_min_ : enc_last_ >= enc_max_) {
+            // The door ran on to (or past) the calibrated end it was heading for: the pulse did not
+            // stop it, so report that end. A later request queued behind the stop then sees where
+            // the door really is (a Close queued behind it must not pulse a closed door).
+            this->encoder_received(boundary_state);
+        } else {
+            this->encoder_received(DoorState::STOPPED);
         }
-        this->encoder_received(DoorState::STOPPED);
     } else if (decreasing ? (flags_.enc_max_cal && !flags_.enc_min_cal && std::abs(enc_last_ - enc_max_) <= 1)
                           : (flags_.enc_min_cal && !flags_.enc_max_cal && std::abs(enc_last_ - enc_min_) <= 1)) {
         // Calibrating, back within a step of the one calibrated end after a wobble away from it:
