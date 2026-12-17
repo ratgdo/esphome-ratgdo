@@ -1,5 +1,13 @@
 #pragma once
 
+#ifndef ENC_DIRECTION_CORRECTION_ENABLED
+#if defined(PROTOCOL_DRYCONTACT)
+#define ENC_DIRECTION_CORRECTION_ENABLED 1 // Set to 0 to disable the wrong-direction stop-and-retry logic
+#else
+#define ENC_DIRECTION_CORRECTION_ENABLED 0
+#endif
+#endif
+
 #include "ratgdo_state.h"
 
 #include <cstdint>

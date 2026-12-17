@@ -9,6 +9,11 @@
 // round(), DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN and RATGDOEncoderSettings. Through Host it
 // also calls ESPHome-shaped members: encoder_sensor_->publish_state(), encoder_pref_.save(),
 // set_timeout() and cancel_timeout().
+//
+// The build switches select the code as on the device: one of PROTOCOL_SECPLUSV2,
+// PROTOCOL_SECPLUSV1 or PROTOCOL_DRYCONTACT, plus RATGDO_USE_ENCODER and RATGDO_USE_CLOSING_DELAY
+// where used. ENC_DIRECTION_CORRECTION_ENABLED defaults from the protocol in door_control.h (on
+// for dry contact), so define the protocol before including it.
 #ifdef RATGDO_DOOR_CONTROL_IMPL
 
 #include "door_control.h"
