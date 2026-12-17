@@ -829,10 +829,19 @@ void RATGDOComponent::cancel_pending_requests()
     }
     this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
 #if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
-    this->cancel_timeout(TIMEOUT_DIRECTION_CORRECTION);
-    this->enc_dir_correction_pending_ = false;
+    this->cancel_direction_correction();
 #endif
 }
+
+#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
+void RATGDOComponent::cancel_direction_correction()
+{
+    // The correction's STOP and its retry go together; one without the other would stop the
+    // door and never retry, or retry a move nothing stopped
+    this->cancel_timeout(TIMEOUT_DIRECTION_CORRECTION);
+    this->enc_dir_correction_pending_ = false;
+}
+#endif
 
 void RATGDOComponent::run_after_stop(float request)
 {
@@ -840,17 +849,19 @@ void RATGDOComponent::run_after_stop(float request)
         if (s == DoorState::OPENING || s == DoorState::CLOSING) {
             // Motion reported while the stop lands (a coasting step); keep waiting
             this->run_after_stop(request);
-        } else if (request == AFTER_STOP_OPEN && (s == DoorState::STOPPED || s == DoorState::CLOSED)) {
-            // A stop near the closed end is reported CLOSED rather than STOPPED; open from there too
-            this->door_open();
-        } else if (request == AFTER_STOP_OPEN && s == DoorState::OPEN) {
-            // Already where the open was going
-        } else if (s != DoorState::STOPPED) {
+        } else if (s != DoorState::STOPPED && s != DoorState::OPEN && s != DoorState::CLOSED) {
             ESP_LOGW(TAG, "Door did not stop, ignoring the queued request");
+        } else if (request == AFTER_STOP_OPEN) {
+            // A stop near an end is reported OPEN or CLOSED rather than STOPPED
+            if (s != DoorState::OPEN) {
+                this->door_open();
+            }
         } else if (request == AFTER_STOP_CLOSE) {
-            this->door_action(DoorAction::CLOSE);
+            if (s != DoorState::CLOSED) {
+                this->door_action(DoorAction::CLOSE);
+            }
         } else {
-            this->door_move_to_position(request);
+            this->door_move_to_position(request); // returns early if already there
         }
     });
 }
@@ -968,8 +979,7 @@ void RATGDOComponent::door_stop()
     if (*this->door_state != DoorState::OPENING && *this->door_state != DoorState::CLOSING) {
 #if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
         // A wrong-way step can schedule a retry before motion is reported; stop means no retry
-        this->cancel_timeout(TIMEOUT_DIRECTION_CORRECTION);
-        this->enc_dir_correction_pending_ = false;
+        this->cancel_direction_correction();
 #endif
         ESP_LOGW(TAG, "The door is not moving.");
         return;

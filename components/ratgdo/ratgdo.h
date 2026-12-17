@@ -425,7 +425,7 @@ public:
         this->on_door_state_.clear();
 #if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
         // A wrong-direction retry still pending is an older request too
-        this->enc_dir_correction_pending_ = false;
+        this->cancel_direction_correction();
 #endif
         using Cb = std::decay_t<F>;
         this->on_door_state_([this, cb = Cb(std::forward<F>(callback))](DoorState s) {
@@ -508,6 +508,9 @@ protected:
     static constexpr float AFTER_STOP_CLOSE = -2.0f;
     void run_after_stop(float request);
     void cancel_pending_requests();
+#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
+    void cancel_direction_correction();
+#endif
     // Sends the action now (door_action() applies the closing delay first)
     void send_door_action(DoorAction action);
     // The protocol the build selected, then pointers (4-byte aligned)
@@ -570,7 +573,7 @@ protected:
     uint32_t encoder_motion_onset_ms_ { 0 };
     uint32_t enc_last_step_ms_ { 0 }; // millis() of the last encoder step, 0 before the first
 #ifdef PROTOCOL_DRYCONTACT
-    uint32_t enc_stop_sent_ms_ { 0 }; // millis() | 1 when a STOP pulse was sent, 0 once the door reports a new state
+    uint32_t enc_stop_sent_ms_ { 0 }; // millis() | 1 when a STOP pulse was sent; 0 once the door reports STOPPED, OPEN or CLOSED, a reversal the STOP caused is confirmed, or another action is sent
 #endif
 
     InternalGPIOPin* enc_pin_a_ { nullptr };
