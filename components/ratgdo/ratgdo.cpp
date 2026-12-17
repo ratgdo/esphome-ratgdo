@@ -62,9 +62,10 @@ static constexpr int PRESENCE_DETECTION_OFF_DEBOUNCE = 2; // The number of conse
 
 #ifdef RATGDO_USE_ENCODER
 
-static constexpr uint32_t ENC_STOPPED_WATCHDOG_MS = 2000; // Maximum expected gap between encoder pulses during door travel,
-                                                          // plus a safety margin. If no pulse arrives within this window the
-                                                          // door is declared stopped.
+static constexpr uint32_t ENC_STOPPED_WATCHDOG_MS = 2000; // Shortest wait after the last encoder step before the door is
+                                                          // declared stopped. Slow openers get twice their measured step
+                                                          // gap instead, up to ENC_STOPPED_WATCHDOG_MAX_MS.
+static constexpr uint32_t ENC_STOPPED_WATCHDOG_MAX_MS = 10000;
 
 static constexpr int8_t ENC_DIRECTION_CHANGE_THRESHOLD = 3; // Number of consecutive ISR pulses in the opposite direction
                                                             // required to confirm a real direction reversal mid-travel.
@@ -1117,6 +1118,14 @@ void RATGDOComponent::on_encoder_update(int16_t raw)
     // Track direction so check_encoder_stopped knows which boundary we hit.
     enc_last_dir_ = (delta > 0) ? 1 : -1;
 
+    // Measure the gap between steps of one move (a move is still latched in enc_travel_dir_),
+    // so the stopped watchdog below can wait longer on openers that step slowly
+    const uint32_t now = millis();
+    if (enc_travel_dir_ != 0) {
+        enc_step_interval_ms_ = now - enc_last_step_ms_;
+    }
+    enc_last_step_ms_ = now;
+
     // Latch the travel direction from the first step of each move.
     // Subsequent steps opposite to the dominant direction are counted; only after
     // ENC_DIRECTION_CHANGE_THRESHOLD consecutive opposite steps is enc_travel_dir_
@@ -1189,8 +1198,11 @@ void RATGDOComponent::on_encoder_update(int16_t raw)
         this->encoder_received(in_motion);
     }
 
-    // Re-arm the stopped watchdog after the last pulse
-    set_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED, ENC_STOPPED_WATCHDOG_MS,
+    // Re-arm the stopped watchdog after the last pulse: at least ENC_STOPPED_WATCHDOG_MS, or twice
+    // the last step gap for an opener slower than that, so a slow door is not declared stopped
+    // between two steps
+    const uint32_t watchdog_ms = std::min(std::max(ENC_STOPPED_WATCHDOG_MS, 2 * enc_step_interval_ms_), ENC_STOPPED_WATCHDOG_MAX_MS);
+    set_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED, watchdog_ms,
         [this] { this->check_encoder_stopped(); });
 }
 
