@@ -51,8 +51,7 @@ lock:
 select:
   - platform: ratgdo
     id: ${id_prefix}_log_level
-    type: log_level
-    name: "Log level" # resets to Normal on reboot
+    name: "Log level"
 
 switch:
   - platform: gpio

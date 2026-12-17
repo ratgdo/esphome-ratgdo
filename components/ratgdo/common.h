@@ -13,7 +13,7 @@ enum LogLevel : uint8_t {
 };
 
 // Runtime diagnostic log level; intentionally not persisted so devices reset to Normal on reboot.
-extern uint8_t log_level;
+extern LogLevel log_level;
 
 } // namespace esphome::ratgdo
 

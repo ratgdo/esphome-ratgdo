@@ -25,7 +25,7 @@
 
 namespace esphome::ratgdo {
 
-uint8_t log_level = LOG_LEVEL_NORMAL;
+LogLevel log_level = LOG_LEVEL_NORMAL;
 
 using namespace protocol;
 

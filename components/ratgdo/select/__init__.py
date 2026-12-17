@@ -1,67 +1,45 @@
 import esphome.codegen as cg
 from esphome.components import select
 import esphome.config_validation as cv
-from esphome.const import CONF_ID, ENTITY_CATEGORY_DIAGNOSTIC, ICON_BUG
+from esphome.const import ENTITY_CATEGORY_DIAGNOSTIC, ICON_BUG
 from esphome.types import ConfigType
 
-from .. import (
-    RATGDO_CLIENT_SCHMEA,
-    is_distance_enabled,
-    ratgdo_ns,
-    register_ratgdo_child,
-    validate_unique,
-)
+from .. import is_distance_enabled, validate_unique
 
 DEPENDENCIES = ["ratgdo"]
 
-RATGDOSelect = ratgdo_ns.class_("RATGDOSelect", select.Select, cg.Component)
-SelectType = ratgdo_ns.enum("SelectType")
-
-CONF_TYPE = "type"
-TYPES = {
-    "log_level": SelectType.RATGDO_LOG_LEVEL,
-}
-
-LOG_LEVEL_OPTIONS_BASE = ["Normal", "Verbose"]
-LOG_LEVEL_OPTIONS_DISTANCE = ["Normal", "Verbose", "Verbose with distance"]
+LOG_LEVEL_OPTIONS = ["Normal", "Verbose", "Verbose with distance"]
 
 
 def get_log_level_options() -> list[str]:
-    """Return log level options, adding the distance tier when a ratgdo distance sensor is enabled."""
-    return list(
-        LOG_LEVEL_OPTIONS_DISTANCE if is_distance_enabled() else LOG_LEVEL_OPTIONS_BASE
-    )
+    """Return log level options; the distance tier only when a ratgdo distance sensor is configured."""
+    return LOG_LEVEL_OPTIONS if is_distance_enabled() else LOG_LEVEL_OPTIONS[:2]
 
 
-def validate_unique_type(config: ConfigType) -> ConfigType:
-    """Validate that each select type is only used once."""
-    select_type = config[CONF_TYPE]
+def validate_unique_select(config: ConfigType) -> ConfigType:
     validate_unique(
-        "select", select_type, f"Only one select of type '{select_type}' is allowed"
+        "select", "log_level", "Only one ratgdo log level select is allowed"
     )
     return config
 
 
 CONFIG_SCHEMA = cv.All(
     select.select_schema(
-        RATGDOSelect,
+        select.ApplySelect,
         entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
         icon=ICON_BUG,
-    )
-    .extend(
-        {
-            cv.Required(CONF_TYPE): cv.enum(TYPES, lower=True),
-        }
-    )
-    .extend(RATGDO_CLIENT_SCHMEA),
-    validate_unique_type,
+    ),
+    validate_unique_select,
 )
 
 
 async def to_code(config: ConfigType) -> None:
-    options = get_log_level_options()
-    var = cg.new_Pvariable(config[CONF_ID])
-    await select.register_select(var, config, options=options)
-    await cg.register_component(var, config)
-    cg.add(var.set_select_type(config[CONF_TYPE]))
-    await register_ratgdo_child(var, config)
+    var = await select.sub_selects(config).create(
+        config,
+        None,
+        options=get_log_level_options(),
+        apply="esphome::ratgdo::log_level = static_cast<esphome::ratgdo::LogLevel>(index)",
+        publish="after",
+    )
+    # The level is not persisted, so every boot starts at Normal
+    cg.add(var.publish_state(cg.RawExpression("size_t{0}")))
