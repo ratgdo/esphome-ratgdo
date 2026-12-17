@@ -130,7 +130,11 @@ on `main` is marked as such and is not a caveat), and the setup and exact plans 
   waits, and prints state changes and matching device log lines with host timestamps.
 - `scripts/snapshot.py HOST OUT [--restart]`: entities, states and config dump, for an A/B diff of what
   Home Assistant would see, and for "settings survive a reboot".
-- `scripts/compare_code.py BUILD_A BUILD_B`: are two builds the same machine code and constant data, with addresses and the embedded build information masked. After an edit that adds or removes lines, log calls carry new line numbers; the report points those out.
+- `scripts/compare_code.py BUILD_A BUILD_B`: are two builds the same machine code and constant data. Every
+  loaded section is compared; a value that points into the firmware is compared by the symbol, string or
+  section offset it points at, and the embedded build information is blanked. After an edit that adds or
+  removes lines, log calls carry new line numbers; the report points those out. Exit 0 identical, 1
+  different, 2 a build or tool could not be read. `--self-test` checks its pointer naming rules.
 - `templates/fake_encoder.yaml` + `fake_encoder.h`: fake door encoder (bursts and timed steps).
 - `templates/obstruction_fake.yaml` + `obstfake.h`: fake obstruction beam (clear / blocked).
 - `templates/bench_drycontact_enc.yaml`: a D1 mini bench build that pulls them in.

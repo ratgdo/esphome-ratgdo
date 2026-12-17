@@ -1,17 +1,20 @@
 """Compare two ratgdo builds: same machine code and same constant data, apart from addresses.
 
   compare_code.py BUILD_DIR_A BUILD_DIR_B [--objdump PATH]
+  compare_code.py --self-test
 
-Code sections are disassembled; a value that points into the firmware's own loaded sections is
-replaced by the symbol and offset it lands in (from nm), so a call or load of a different target
-differs, and every other constant (0x3e8, a float's bit pattern) is compared as it is. A float whose
-bit pattern happens to fall inside a loaded section is compared by that symbol name too, so the two
-builds still differ if it changes. Data sections
-(.rodata, .data, ...) are compared word by word; a 32-bit word that points into a loaded section is
-compared by the symbol it lands in (`&name+offset`), so a function pointer or vtable entry that now
-points elsewhere differs. The build information ESPHome embeds (build time string, build time,
-config hash) is blanked. Log calls carry their source line numbers, so an edit that adds or removes
-lines (even comments) changes some immediates; the report says when that is all that changed.
+Every loaded section with contents is compared. Code sections (names ending in "text") are
+disassembled; all others are compared as 32-bit words. A value that points into the firmware's own
+loaded sections is replaced by what it points at:
+  - the sized symbol (from nm) it lands in, as `&name+offset`;
+  - otherwise, when it lands on a NUL-terminated printable string (merged literals in .rodata.str*),
+    that string, as `&'text'`;
+  - otherwise its section and offset, as `&section:.rodata+0x1a4`, so two unnamed targets never
+    compare equal (a layout shift then shows up as a difference, which is the safe side).
+Every other constant (0x3e8, a float's bit pattern) is compared as it is. The build information
+ESPHome embeds (build time string, build time, config hash) is blanked. Log calls carry their source
+line numbers, so an edit that adds or removes lines (even comments) changes some immediates; the report
+says when that is all that changed.
 
 Exit 0 and "identical" when both match, 1 with a summary when they differ, 2 when a build or the
 toolchain cannot be read. Run it per build variant (Sec+2, Sec+1, dry contact, encoder). Identical code
@@ -20,6 +23,7 @@ narrows what a refactor needs on a board; it does not replace the board test.
 
 import argparse
 import bisect
+from dataclasses import dataclass, field
 import difflib
 from pathlib import Path
 import re
@@ -30,10 +34,11 @@ import tempfile
 
 HEX = re.compile(r"(?<![0-9A-Za-z_])(?:0x)?([0-9a-fA-F]{4,})(?![0-9A-Za-z_])")
 BUILD_INFO = re.compile(
-    r"ESPHOME_(CONFIG_HASH|CONFIG_VERSION_HASH|BUILD_TIME|BUILD_TIME_STR|COMMENT_STR|COMMENT_SIZE)E?$"
+    r"ESPHOME_(CONFIG_HASH|CONFIG_VERSION_HASH|BUILD_TIME|BUILD_TIME_STR|COMMENT_STR|COMMENT_SIZE)"
 )
 MOVI = re.compile(r"^\s*movi(?:\.n)?\s+a\d+, (?:0x)?[0-9a-f]+\s*$")
 BUILD_TIME = re.compile(rb"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?: [-+]\d{4})?")
+SECTION = "&section:"
 
 
 def fail(msg: str) -> None:
@@ -41,27 +46,56 @@ def fail(msg: str) -> None:
     sys.exit(2)
 
 
-Ranges = list[tuple[int, int]]
+def run(cmd: list[str]) -> str:
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if result.returncode != 0 or not result.stdout.strip():
+        fail(f"{' '.join(cmd)} failed: {result.stderr.strip()[:300]}")
+    return result.stdout
 
 
-def is_address(value: int, ranges: Ranges) -> bool:
-    """A value that points into one of the ELF's loaded sections; other words (floats, counts) are kept."""
-    return any(lo <= value < hi for lo, hi in ranges)
+@dataclass
+class Section:
+    name: str
+    address: int
+    data: bytes
 
 
-def loaded_ranges(objdump: str, elf: Path) -> Ranges:
-    ranges = []
-    for line in run([objdump, "-h", str(elf)]).splitlines():
-        parts = line.split()
-        if (
-            len(parts) >= 7
-            and parts[0].isdigit()
-            and not parts[1].startswith((".xt", ".debug", ".comment"))
-        ):
-            vma, size = int(parts[3], 16), int(parts[2], 16)
-            if vma and size:
-                ranges.append((vma, vma + size))
-    return ranges
+@dataclass
+class Image:
+    """What the comparison needs from one ELF: its loaded sections, sized symbols and blanked ranges."""
+
+    sections: list[Section]
+    symbols: list[tuple[int, int, str]]
+    blank: list[tuple[int, int]]
+    counts: dict[str, int] = field(
+        default_factory=lambda: {"symbol": 0, "string": 0, "section": 0}
+    )
+
+    def section_at(self, value: int) -> Section | None:
+        for section in self.sections:
+            if section.address <= value < section.address + max(len(section.data), 1):
+                return section
+        return None
+
+    def name(self, value: int) -> str | None:
+        """What a value points at, or None when it does not point into this firmware."""
+        section = self.section_at(value)
+        if section is None:
+            return None
+        i = bisect.bisect_right(self.symbols, (value, float("inf"), "")) - 1
+        if i >= 0:
+            addr, size, sym = self.symbols[i]
+            if addr <= value < addr + max(size, 1):
+                self.counts["symbol"] += 1
+                return f"&{sym}+{value - addr}"
+        offset = value - section.address
+        end = section.data.find(b"\0", offset)
+        text = section.data[offset:end] if end > offset else b""
+        if text and all(32 <= c < 127 or c in (9, 10, 13) for c in text):
+            self.counts["string"] += 1
+            return "&" + repr(text.decode())
+        self.counts["section"] += 1
+        return f"{SECTION}{section.name}+{offset:#x}"
 
 
 def find_elf(build: Path) -> Path:
@@ -89,98 +123,43 @@ def find_objdump(build: Path, override: str | None) -> str:
     return ""
 
 
-def run(cmd: list[str]) -> str:
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if result.returncode != 0 or not result.stdout.strip():
-        fail(f"{' '.join(cmd)} failed: {result.stderr.strip()[:300]}")
-    return result.stdout
-
-
-def sections(objdump: str, elf: Path) -> tuple[list[str], list[str], list[str]]:
-    """Code sections, data sections, and loaded sections with contents that fit neither (not compared)."""
-    code, data, other = [], [], []
+def load_image(
+    objdump: str, elf: Path, tmp: Path
+) -> tuple[Image, list[str], list[str]]:
+    """The ELF's loaded sections with contents, its sized symbols, and which sections are code."""
+    objcopy = re.sub(r"objdump$", "objcopy", objdump)
+    nm = re.sub(r"objdump$", "nm", objdump)
+    tmp.mkdir(parents=True, exist_ok=True)
     lines = run([objdump, "-h", str(elf)]).splitlines()
+    sections, code, data = [], [], []
     for i, line in enumerate(lines):
         parts = line.split()
         if len(parts) < 7 or not parts[0].isdigit():
             continue
-        name, flags = parts[1], lines[i + 1] if i + 1 < len(lines) else ""
-        if re.search(r"text\d*$", name):
-            code.append(name)
-        elif not name.startswith(".xt") and re.search(r"(^|\.)(ro)?data($|\.)", name):
-            data.append(name)
-        elif "CONTENTS" in flags and "LOAD" in flags:
-            other.append(name)
+        name, vma = parts[1], int(parts[3], 16)
+        flags = lines[i + 1] if i + 1 < len(lines) else ""
+        if (
+            not vma
+            or "LOAD" not in flags
+            or "CONTENTS" not in flags
+            or name.startswith((".xt", ".debug", ".comment"))
+        ):
+            continue
+        target = tmp / f"{name.strip('.').replace('/', '_')}.bin"
+        result = subprocess.run(
+            [objcopy, "-O", "binary", "-j", name, str(elf), str(target)],
+            capture_output=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            fail(f"objcopy {name} failed: {result.stderr.decode()[:300]}")
+        sections.append(
+            Section(name, vma, target.read_bytes() if target.exists() else b"")
+        )
+        (code if re.search(r"text\d*$", name) else data).append(name)
     if not code:
         fail(f"no code sections in {elf}")
-    return code, data, other
-
-
-def code_lines(
-    objdump: str,
-    elf: Path,
-    names: list[str],
-    *,
-    skip: Ranges,
-    loaded: Ranges,
-    syms,
-    counter: list[int],
-) -> list[str]:
-    cmd = [objdump, "-d", "--no-show-raw-insn"]
-    for name in names:
-        cmd += ["-j", name]
-    out = []
-    for line in run([*cmd, str(elf)]).splitlines():
-        if "file format" in line or not line.strip():
-            continue
-        if addr := re.match(r"^\s*([0-9a-f]+):", line):
-            value = int(addr.group(1), 16)
-            if any(lo <= value < hi for lo, hi in skip):
-                continue
-        line = re.sub(r"^\s*[0-9a-f]+:", "", line)  # instruction address
-
-        # A value that points into the firmware is compared by the symbol it lands in, not its address
-        def name_it(m: re.Match) -> str:
-            value = int(m.group(1), 16)
-            if not is_address(value, loaded):
-                return m.group(0)
-            counter[0] += 1
-            return pointer_name(value, syms)
-
-        out.append(
-            HEX.sub(
-                name_it,
-                line,
-            )
-        )
-    return out
-
-
-def build_info_ranges(objdump: str, elf: Path) -> list[tuple[int, int]]:
-    """Address ranges of the per-build values ESPHome embeds (ESPHOME_CONFIG_HASH, ESPHOME_BUILD_TIME, ...)."""
-    nm = re.sub(r"objdump$", "nm", objdump)
-    ranges = []
-    for line in run([nm, "-S", str(elf)]).splitlines():
-        parts = line.split()
-        if len(parts) == 4 and BUILD_INFO.search(parts[3]):
-            start = int(parts[0], 16)
-            ranges.append((start, start + int(parts[1], 16)))
-    return ranges
-
-
-def section_addresses(objdump: str, elf: Path) -> dict[str, int]:
-    out = {}
-    for line in run([objdump, "-h", str(elf)]).splitlines():
-        parts = line.split()
-        if len(parts) >= 7 and parts[0].isdigit():
-            out[parts[1]] = int(parts[3], 16)
-    return out
-
-
-def symbols(objdump: str, elf: Path) -> list[tuple[int, int, str]]:
-    """(address, size, name) of every sized symbol, sorted, to name what a pointer points at."""
-    nm = re.sub(r"objdump$", "nm", objdump)
-    out = []
+    symbols, blank = [], []
     for line in run([nm, "-S", "-C", str(elf)]).splitlines():
         parts = line.split(maxsplit=3)
         if (
@@ -188,45 +167,39 @@ def symbols(objdump: str, elf: Path) -> list[tuple[int, int, str]]:
             and re.fullmatch(r"[0-9a-f]+", parts[0])
             and re.fullmatch(r"[0-9a-f]+", parts[1])
         ):
-            out.append((int(parts[0], 16), int(parts[1], 16), parts[3]))
-    return sorted(out)
+            addr, size = int(parts[0], 16), int(parts[1], 16)
+            symbols.append((addr, size, parts[3]))
+            if BUILD_INFO.search(parts[3]):
+                blank.append((addr, addr + size))
+    return Image(sections, sorted(symbols), blank), code, data
 
 
-def pointer_name(value: int, syms: list[tuple[int, int, str]]) -> str:
-    """The symbol (plus offset) a pointer lands in, or a plain marker when no sized symbol holds it."""
-    i = bisect.bisect_right(syms, (value, float("inf"), "")) - 1
-    if i >= 0:
-        addr, size, name = syms[i]
-        if addr <= value < addr + max(size, 1):
-            return f"&{name}+{value - addr}"
-    return "&?"
+def code_lines(objdump: str, elf: Path, names: list[str], *, image: Image) -> list[str]:
+    cmd = [objdump, "-d", "--no-show-raw-insn"]
+    for name in names:
+        cmd += ["-j", name]
+
+    def name_it(m: re.Match) -> str:
+        return image.name(int(m.group(1), 16)) or m.group(0)
+
+    out = []
+    for line in run([*cmd, str(elf)]).splitlines():
+        if "file format" in line or not line.strip():
+            continue
+        if addr := re.match(r"^\s*([0-9a-f]+):", line):
+            value = int(addr.group(1), 16)
+            if any(lo <= value < hi for lo, hi in image.blank):
+                continue
+        line = re.sub(r"^\s*[0-9a-f]+:", "", line)  # instruction address
+        out.append(HEX.sub(name_it, line))
+    return out
 
 
-def data_words(
-    objdump: str,
-    elf: Path,
-    name: str,
-    tmp: Path,
-    *,
-    blank: Ranges,
-    loaded: Ranges,
-    syms,
-) -> list[str]:
+def data_words(section: Section, *, image: Image) -> list[str]:
     """The section as 32-bit words; a word that points into the firmware is replaced by what it points at."""
-    objcopy = re.sub(r"objdump$", "objcopy", objdump)
-    tmp.mkdir(parents=True, exist_ok=True)
-    target = tmp / f"{name.strip('.')}.bin"
-    result = subprocess.run(
-        [objcopy, "-O", "binary", "-j", name, str(elf), str(target)],
-        capture_output=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        fail(f"objcopy {name} failed: {result.stderr.decode()[:300]}")
-    raw = bytearray(target.read_bytes())
-    base = section_addresses(objdump, elf)[name]
-    for lo, hi in blank:
-        lo, hi = max(lo - base, 0), min(hi - base, len(raw))
+    raw = bytearray(section.data)
+    for lo, hi in image.blank:
+        lo, hi = max(lo - section.address, 0), min(hi - section.address, len(raw))
         if lo < hi:
             raw[lo:hi] = b"\0" * (hi - lo)
     for match in BUILD_TIME.finditer(raw):
@@ -234,64 +207,21 @@ def data_words(
     words = []
     for i in range(0, len(raw), 4):
         value = int.from_bytes(raw[i : i + 4], "little")
-        words.append(
-            pointer_name(value, syms) if is_address(value, loaded) else f"{value:x}"
-        )
+        words.append(image.name(value) or f"{value:x}")
     return words
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    parser.add_argument("build_a", type=Path)
-    parser.add_argument("build_b", type=Path)
-    parser.add_argument("--objdump")
-    args = parser.parse_args()
-    elf_a, elf_b = find_elf(args.build_a), find_elf(args.build_b)
-    objdump = find_objdump(args.build_a, args.objdump)
-    if not shutil.which(objdump) and not Path(objdump).exists():
-        fail(f"{objdump} not found")
-    print(f"A: {elf_a}\nB: {elf_b}")
-    code_a, data_a, other_a = sections(objdump, elf_a)
-    code_b, data_b, other_b = sections(objdump, elf_b)
+def compare(objdump: str, elf_a: Path, elf_b: Path) -> list[str]:
+    with tempfile.TemporaryDirectory() as tmp:
+        image_a, code_a, data_a = load_image(objdump, elf_a, Path(tmp) / "a")
+        image_b, code_b, data_b = load_image(objdump, elf_b, Path(tmp) / "b")
     differences = []
     if code_a != code_b or data_a != data_b:
         differences.append(
             f"section lists differ: {code_a + data_a} vs {code_b + data_b}"
         )
-    if other_a or other_b:
-        print(
-            f"not compared (loaded, neither code nor data): {sorted(set(other_a) | set(other_b))}"
-        )
-    blank_a, blank_b = (
-        build_info_ranges(objdump, elf_a),
-        build_info_ranges(objdump, elf_b),
-    )
-    loaded_a, loaded_b = loaded_ranges(objdump, elf_a), loaded_ranges(objdump, elf_b)
-    syms_a, syms_b = symbols(objdump, elf_a), symbols(objdump, elf_b)
-    named_a, named_b = [0], [0]
-    lines_a = code_lines(
-        objdump,
-        elf_a,
-        code_a,
-        skip=blank_a,
-        loaded=loaded_a,
-        syms=syms_a,
-        counter=named_a,
-    )
-    lines_b = code_lines(
-        objdump,
-        elf_b,
-        code_b,
-        skip=blank_b,
-        loaded=loaded_b,
-        syms=syms_b,
-        counter=named_b,
-    )
-    print(
-        f"code: {named_a[0]} / {named_b[0]} address values compared by the symbol they point into"
-    )
+    lines_a = code_lines(objdump, elf_a, code_a, image=image_a)
+    lines_b = code_lines(objdump, elf_b, code_b, image=image_b)
     if lines_a != lines_b:
         diff = list(difflib.unified_diff(lines_a, lines_b, lineterm="", n=1))
         changed = sum(
@@ -309,45 +239,90 @@ def main() -> None:
         differences.append(
             f"code: {changed} changed lines{note}\n" + "\n".join(diff[:40])
         )
-    with tempfile.TemporaryDirectory() as tmp:
-        for name in sorted(set(data_a) & set(data_b)):
-            a = data_words(
-                objdump,
-                elf_a,
-                name,
-                Path(tmp) / "a",
-                blank=blank_a,
-                loaded=loaded_a,
-                syms=syms_a,
+    by_name_b = {s.name: s for s in image_b.sections}
+    for section in image_a.sections:
+        if section.name in code_a or section.name not in by_name_b:
+            continue
+        a = data_words(section, image=image_a)
+        b = data_words(by_name_b[section.name], image=image_b)
+        if a != b:
+            changed = [
+                (i, x, y) for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y
+            ]
+            detail = "; ".join(f"word {i}: {x} -> {y}" for i, x, y in changed[:5])
+            differences.append(
+                f"data {section.name}: {len(a)} vs {len(b)} words, {len(changed)} differ ({detail})"
             )
-            b = data_words(
-                objdump,
-                elf_b,
-                name,
-                Path(tmp) / "b",
-                blank=blank_b,
-                loaded=loaded_b,
-                syms=syms_b,
-            )
-            pointers = sum(1 for word in a if word.startswith("&"))
-            print(
-                f"data {name}: {len(a)} words, {pointers} compared by the symbol they point into"
-            )
-            if a != b:
-                changed = [
-                    (i, x, y)
-                    for i, (x, y) in enumerate(zip(a, b, strict=False))
-                    if x != y
-                ]
-                detail = "; ".join(f"word {i}: {x} -> {y}" for i, x, y in changed[:5])
-                differences.append(
-                    f"data {name}: {len(a)} vs {len(b)} words, {len(changed)} differ ({detail})"
-                )
+    for side, image in (("A", image_a), ("B", image_b)):
+        c = image.counts
+        print(
+            f"{side}: pointers named by symbol {c['symbol']}, by string {c['string']},"
+            f" by section and offset only {c['section']}"
+        )
+    print(f"compared: code {', '.join(code_a)}; data {', '.join(data_a)}")
+    return differences
+
+
+def self_test() -> None:
+    """Two images that differ only in which unnamed literal a pointer targets must not compare equal."""
+    rodata = Section(".rodata.str1.1", 0x3FFE0000, b"open\0close\0\xff\xfe\xfd\xfc")
+    image = Image([rodata], [], [])
+    open_ptr, close_ptr, raw_a, raw_b = 0x3FFE0000, 0x3FFE0005, 0x3FFE000B, 0x3FFE000C
+    checks = [
+        (
+            image.name(open_ptr) != image.name(close_ptr),
+            "two string literals compare different",
+        ),
+        (image.name(open_ptr) == "&'open'", "a string literal is named by its text"),
+        (
+            image.name(raw_a) != image.name(raw_b),
+            "two unnamed non-string targets compare different",
+        ),
+        (
+            image.name(0x3F800000) is None,
+            "a float outside the image (1.0f) is compared as a value",
+        ),
+    ]
+    sym_image = Image([rodata], [(0x3FFE0000, 5, "kOpen")], [])
+    checks.append(
+        (
+            sym_image.name(open_ptr + 1) == "&kOpen+1",
+            "a symbol target is named symbol+offset",
+        )
+    )
+    for ok, msg in checks:
+        print(("ok   " if ok else "FAIL ") + msg)
+    sys.exit(0 if all(ok for ok, _ in checks) else 1)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("build_a", type=Path, nargs="?")
+    parser.add_argument("build_b", type=Path, nargs="?")
+    parser.add_argument("--objdump")
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="check the pointer naming rules and exit",
+    )
+    args = parser.parse_args()
+    if args.self_test:
+        self_test()
+    if not (args.build_a and args.build_b):
+        parser.error("two build directories are required")
+    elf_a, elf_b = find_elf(args.build_a), find_elf(args.build_b)
+    print(f"A: {elf_a}\nB: {elf_b}")
+    objdump = find_objdump(args.build_a, args.objdump)
+    if not shutil.which(objdump) and not Path(objdump).exists():
+        fail(f"{objdump} not found")
+    differences = compare(objdump, elf_a, elf_b)
     if differences:
         print("different")
         print("\n".join(differences))
         sys.exit(1)
-    print(f"identical (code: {', '.join(code_a)}; data: {', '.join(data_a)})")
+    print("identical")
 
 
 if __name__ == "__main__":

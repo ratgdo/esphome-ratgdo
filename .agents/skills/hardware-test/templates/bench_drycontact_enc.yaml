@@ -1,5 +1,5 @@
 # Bench build of v25iboard_drycontact_enc for a bare ESP8266 D1 mini with the fake encoder.
-# Copy next to a secrets.yaml, set COMPONENTS to the checkout under test, and give the A and B builds
+# Copy next to a secrets.yaml, replace CHECKOUT with the checkout under test, and give the A and B builds
 # different build_path values so one upload never flashes the other build's binary.
 substitutions:
   id_prefix: ratgdobench

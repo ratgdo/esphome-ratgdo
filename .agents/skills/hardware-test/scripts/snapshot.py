@@ -62,8 +62,16 @@ async def run(args: argparse.Namespace) -> None:
                     "the device never dropped the connection after the restart press"
                 ) from None
             await asyncio.sleep(2)
-            client = await connect(args.host, args.key)
             ev("reconnected after restart")
+        # The capture below counts only if this connection stays up for all of it
+        lost = asyncio.Event()
+
+        async def on_capture_stop(_expected: bool) -> None:
+            lost.set()
+
+        with contextlib.suppress(Exception):
+            await client.disconnect()
+        client = await connect(args.host, args.key, on_stop=on_capture_stop)
         info = await client.device_info()
         ev(f"DEVICE {info.esphome_version} {info.compilation_time}")
         ents, _ = await client.list_entities_services()
@@ -92,7 +100,11 @@ async def run(args: argparse.Namespace) -> None:
         client.subscribe_logs(
             on_log, log_level=LogLevel.LOG_LEVEL_DEBUG, dump_config=True
         )
-        await asyncio.sleep(15)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(lost.wait(), 15)
+        if lost.is_set():
+            ev("DISCONNECTED before the 15 s capture ended; the snapshot is incomplete")
+            raise SystemExit(1)
         await client.disconnect()
 
 
