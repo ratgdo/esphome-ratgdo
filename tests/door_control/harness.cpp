@@ -199,7 +199,8 @@ namespace ratgdo {
 #elif defined(PROTOCOL_SECPLUSV2)
     // Secplus2 with the members its door commands use. send_command() and transmit() stand in for
     // Secplus2::send_command() and transmit_packet(): a packet waits while the line is busy (a
-    // collision, or no opener), and a command sent meanwhile is dropped.
+    // collision, or no opener), and a command sent meanwhile is dropped. As in send_command(), a
+    // packet is encoded with the current rolling code, which then advances if increment is YES.
     struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol> {
         friend class secplus2::Secplus2Door<FakeProtocol>;
         using secplus2::Secplus2Door<FakeProtocol>::status_received;
@@ -209,9 +210,12 @@ namespace ratgdo {
 
         void send_command(secplus2::Command cmd, secplus2::IncrementRollingCode increment = secplus2::IncrementRollingCode::YES)
         {
-            (void)increment;
             if (!this->flags_.transmit_pending) {
                 this->tx_packet_ = cmd;
+                this->tx_code_ = this->rolling_code_;
+                if (increment == secplus2::IncrementRollingCode::YES) {
+                    this->rolling_code_++;
+                }
             } else {
                 ESP_LOGW(TAG, "Have untransmitted packet, ignoring command: %s", secplus2::CommandType_to_string(cmd.type));
             }
@@ -224,7 +228,8 @@ namespace ratgdo {
                 return false;
             }
             const auto& p = this->tx_packet_;
-            event("tx %s nibble=%u byte1=%u byte2=%u", secplus2::CommandType_to_string(p.type), p.nibble, p.byte1, p.byte2);
+            event("tx %s nibble=%u byte1=%u byte2=%u code=%u", secplus2::CommandType_to_string(p.type), p.nibble, p.byte1, p.byte2,
+                static_cast<unsigned>(this->tx_code_));
             this->flags_.transmit_pending = false;
             this->on_command_sent_.trigger();
             return true;
@@ -234,6 +239,8 @@ namespace ratgdo {
         FakeHost* ratgdo_ { nullptr };
         bool line_busy { false };
         secplus2::Command tx_packet_ { };
+        uint32_t tx_code_ { 0 };
+        uint32_t rolling_code_ { 0 };
         OnceCallbacks<void()> on_command_sent_;
         struct {
             uint8_t transmit_pending : 1;

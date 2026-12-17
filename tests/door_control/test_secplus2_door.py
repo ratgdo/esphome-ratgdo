@@ -30,8 +30,8 @@ def test_door_command_is_press_then_release(sp2: Door) -> None:
     m = sp2.mark()
     sp2.open().wait(1000)
     assert [f"{e.t} {e.text}" for e in sp2.since(m, "tx")] == [
-        "1000 DOOR_ACTION nibble=1 byte1=1 byte2=1",
-        "1150 DOOR_ACTION nibble=1 byte1=0 byte2=1",
+        "1000 DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
+        "1150 DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
     ]
 
 
@@ -43,8 +43,8 @@ def test_release_follows_the_press_once_it_is_sent(sp2: Door) -> None:
     assert sp2.transmits(m) == []
     sp2.line_busy(False).transmit().wait(1000)
     assert [f"{e.t} {e.text}" for e in sp2.since(m, "tx")] == [
-        "1500 DOOR_ACTION nibble=2 byte1=1 byte2=1",
-        "1650 DOOR_ACTION nibble=2 byte1=0 byte2=1",
+        "1500 DOOR_ACTION nibble=2 byte1=1 byte2=1 code=0",
+        "1650 DOOR_ACTION nibble=2 byte1=0 byte2=1 code=0",
     ]
 
 
@@ -56,8 +56,28 @@ def test_command_while_a_packet_waits_is_dropped(sp2: Door) -> None:
     sp2.line_busy(False).transmit().wait(1000)
     assert sp2.actions(m) == ["STOP", "TOGGLE"]
     assert sp2.transmits(m) == [
-        "DOOR_ACTION nibble=3 byte1=1 byte2=1",
-        "DOOR_ACTION nibble=3 byte1=0 byte2=1",
+        "DOOR_ACTION nibble=3 byte1=1 byte2=1 code=0",
+        "DOOR_ACTION nibble=3 byte1=0 byte2=1 code=0",
+    ]
+    # The dropped TOGGLE used no rolling code: the next command gets the following one
+    m = sp2.mark()
+    sp2.sp2_status("STOPPED").open().wait(1000)
+    assert [t.split(" ")[-1] for t in sp2.transmits(m)] == ["code=1", "code=1"]
+
+
+def test_press_and_release_share_a_rolling_code(sp2: Door) -> None:
+    """The press does not advance the rolling code; the release does, for the next command."""
+    m = sp2.mark()
+    sp2.sp2_status("CLOSED").open().wait(1000)
+    sp2.sp2_status("OPEN").obstruction_sensor().close().wait(1000)
+    sp2.sp2_status("CLOSING").stop().wait(1000)
+    assert [t.split(" ")[-1] for t in sp2.transmits(m)] == [
+        "code=0",
+        "code=0",
+        "code=1",
+        "code=1",
+        "code=2",
+        "code=2",
     ]
 
 
