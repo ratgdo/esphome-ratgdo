@@ -936,7 +936,7 @@ void RATGDOComponent::door_toggle() { this->door_action(DoorAction::TOGGLE); }
 
 void RATGDOComponent::send_door_action(DoorAction action)
 {
-#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
+#if defined(RATGDO_USE_ENCODER) && defined(PROTOCOL_DRYCONTACT)
     // STOP is a toggle pulse here, and the door still shows moving until the encoder stopped
     // watchdog fires; a second STOP in that time would start the door again
     if (action == DoorAction::STOP) {
@@ -948,12 +948,14 @@ void RATGDOComponent::send_door_action(DoorAction action)
     } else {
         this->enc_stop_sent_ms_ = 0;
     }
-    // A STOP or TOGGLE pulse ratgdo sends while the encoder sees the door moving (Home Assistant
-    // Stop or Toggle, a stop before a close or position move, a wrong-direction correction) ends
-    // the move mid-travel, so it is handled like a position stop: STOPPED, nothing learned. During
-    // a calibration move it would otherwise be saved as a boundary. A pulse that reverses the door
-    // instead is unmarked by the reversal.
-    if ((action == DoorAction::STOP || action == DoorAction::TOGGLE) && enc_travel_dir_ != 0) {
+    // Every action is a pulse here. One ratgdo sends while the door moves (Home Assistant Stop,
+    // Toggle or an Open while closing, a stop before a close or position move, a wrong-direction
+    // correction) usually ends the move mid-travel, so it is handled like a position stop:
+    // STOPPED, nothing learned. During a calibration move it would otherwise be saved as a
+    // boundary. A pulse that reverses the door instead is unmarked by the reversal. Only a STOP
+    // is marked before motion is reported, so a pulse during a wobble at a limit is not.
+    if (enc_travel_dir_ != 0
+        && (action == DoorAction::STOP || *this->door_state == DoorState::OPENING || *this->door_state == DoorState::CLOSING)) {
         flags_.enc_commanded_stop_pending = true;
     }
 #endif
