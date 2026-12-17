@@ -1,5 +1,3 @@
-from dataclasses import dataclass
-
 from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import binary_sensor
@@ -29,30 +27,33 @@ DEPENDENCIES = ["ratgdo"]
 CONF_TYPE = "type"
 
 
-@dataclass(frozen=True)
-class _Type:
-    state: str  # the hub's state enum
-    on: str  # the enum value that reads as on
-    label: str  # dump_config name
-
-
+# Binary sensor type -> (the hub's state enum, the value that reads as on)
 TYPES = {
-    "motion": _Type("MotionState", "DETECTED", "Motion"),
-    "obstruction": _Type("ObstructionState", "OBSTRUCTED", "Obstruction"),
-    "motor": _Type("MotorState", "ON", "Motor"),
-    "button": _Type("ButtonState", "PRESSED", "Button"),
-    "manually_operated": _Type("ManuallyOperatedState", "YES", "Manually Operated"),
-    "vehicle_detected": _Type("VehicleDetectedState", "YES", "Vehicle Detected"),
-    "vehicle_arriving": _Type("VehicleArrivingState", "YES", "Vehicle Arriving"),
-    "vehicle_leaving": _Type("VehicleLeavingState", "YES", "Vehicle Leaving"),
+    "motion": ("MotionState", "DETECTED"),
+    "obstruction": ("ObstructionState", "OBSTRUCTED"),
+    "motor": ("MotorState", "ON"),
+    "button": ("ButtonState", "PRESSED"),
+    "manually_operated": ("ManuallyOperatedState", "YES"),
+    "vehicle_detected": ("VehicleDetectedState", "YES"),
+    "vehicle_arriving": ("VehicleArrivingState", "YES"),
+    "vehicle_leaving": ("VehicleLeavingState", "YES"),
+}
+_STATES = {
+    key: ratgdo_ns.enum(state, is_class=True) for key, (state, _) in TYPES.items()
 }
 
 # One generated function per type, subscribed through the hub's set_<type>_publisher()
 PUBLISHERS = {
-    key: cg.HubFunction(
-        key, cg.void, [(ratgdo_ns.enum(type_.state, is_class=True), "state")]
-    )
-    for key, type_ in TYPES.items()
+    key: cg.HubFunction(key, cg.void, [(state, "state")])
+    for key, state in _STATES.items()
+}
+
+# Types whose hub observable is sized by its subscriber count
+_SUBSCRIBE = {
+    "manually_operated": subscribe_manually_operated,
+    "vehicle_detected": subscribe_vehicle_detected,
+    "vehicle_arriving": subscribe_vehicle_arriving,
+    "vehicle_leaving": subscribe_vehicle_leaving,
 }
 
 # Sensor types that require vehicle sensor support
@@ -121,38 +122,31 @@ FINAL_VALIDATE_SCHEMA = cv.All(final_validate)
 
 
 async def to_code(config):
+    sensor_type = config[CONF_TYPE]
     var = await binary_sensor.new_binary_sensor(config)
     hub = await cg.get_variable(config[CONF_RATGDO_ID])
-    type_ = TYPES[config[CONF_TYPE]]
-    publisher = PUBLISHERS[config[CONF_TYPE]]
-    is_on = cg.RawExpression(
-        f"{publisher.param('state')} == esphome::ratgdo::{type_.state}::{type_.on}"
+    publisher = PUBLISHERS[sensor_type]
+    is_on = publisher.param("state") == getattr(
+        _STATES[sensor_type], TYPES[sensor_type][1]
     )
     publisher.add(hub, parent_ref(var).publish_state(is_on))
-    if config[CONF_TYPE] == "vehicle_detected":
+    if sensor_type == "vehicle_detected":
         publisher.add(hub, parent_ref(hub).presence_change(is_on))
     # The motor sensor stays unknown until the opener reports it
-    if config[CONF_TYPE] != "motor":
+    if sensor_type != "motor":
         ENTITY_SETUP.add(hub, parent_ref(var).publish_initial_state(False))
+    label = sensor_type.replace("_", " ").title()
     ENTITY_DUMP.add(
         hub,
         binary_sensor.binary_sensor_ns.log_binary_sensor(
             DUMP_TAG,
-            "",
-            cg.RawExpression(f'LOG_STR_LITERAL("RATGDO {type_.label}")'),
+            "  ",
+            cg.RawExpression(f'LOG_STR_LITERAL("RATGDO {label}")'),
             parent_ref(var),
         ),
     )
 
-    # Add defines for enabled features and register observable subscriptions
-    sensor_type = config[CONF_TYPE]
     if sensor_type in VEHICLE_SENSOR_TYPES:
         cg.add_define("RATGDO_USE_VEHICLE_SENSORS")
-    if sensor_type == "vehicle_detected":
-        subscribe_vehicle_detected()
-    elif sensor_type == "vehicle_arriving":
-        subscribe_vehicle_arriving()
-    elif sensor_type == "vehicle_leaving":
-        subscribe_vehicle_leaving()
-    elif sensor_type == "manually_operated":
-        subscribe_manually_operated()
+    if (subscribe := _SUBSCRIBE.get(sensor_type)) is not None:
+        subscribe()
