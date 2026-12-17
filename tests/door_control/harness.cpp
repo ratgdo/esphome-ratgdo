@@ -2,8 +2,9 @@
 // through ctypes. The fake host mirrors the members of RATGDOComponent that DoorControl uses. A few
 // things are copies, because their originals live in files that need ESPHome; keep them in step:
 //   DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN, RATGDOEncoderSettings   ratgdo.h
-//   DOOR_STATE_CALLBACK_TIMEOUT, door_position_update, the duration
-//   setters, set/cancel_door_state_expiry                              ratgdo.cpp
+//   DOOR_STATE_CALLBACK_TIMEOUT, door_position_update,
+//   schedule_door_position_sync, cancel_position_sync_callbacks,
+//   the duration setters, set/cancel_door_state_expiry                 ratgdo.cpp
 //   on_door_state                                                      ratgdo.h
 //   the encoder no-op rule in FakeProtocol::door_action                DryContact::door_action()
 // The protocol is otherwise a recorder: every door action DoorControl sends is an event.
@@ -91,6 +92,7 @@ namespace ratgdo {
             TIMEOUT_MOVE_TO_POSITION,
             TIMEOUT_DOOR_STATE_EXPIRY,
             TIMEOUT_ENCODER_STOPPED,
+            INTERVAL_POSITION_SYNC,
         };
     } // namespace scheduler_ids
     using namespace scheduler_ids;
@@ -108,6 +110,8 @@ namespace ratgdo {
             return "door_state_expiry";
         case TIMEOUT_ENCODER_STOPPED:
             return "encoder_stopped";
+        case INTERVAL_POSITION_SYNC:
+            return "position_sync";
         default:
             return "anonymous";
         }
@@ -136,6 +140,7 @@ namespace ratgdo {
         static constexpr uint32_t ANONYMOUS = 0;
         uint32_t id;
         uint32_t due;
+        uint32_t period; // 0 for a timeout
         uint64_t seq;
         std::function<void()> fn;
     };
@@ -173,6 +178,7 @@ namespace ratgdo {
         float door_move_delta { DOOR_DELTA_UNKNOWN };
         single_observable<MotorState> motor_state { MotorState::UNKNOWN };
         OnceCallbacks<void(DoorState)> on_door_state_;
+        uint16_t position_sync_remaining_ { 0 };
 
         FakeProtocol protocol_ { };
 
@@ -205,16 +211,22 @@ namespace ratgdo {
         int8_t enc_dir_correction_intended_ { 0 };
 #endif
 
-        // Scheduler: a timeout with an ID replaces the earlier one with that ID
+        // Scheduler: a timeout or interval with an ID replaces the earlier one with that ID
         void set_timeout(uint32_t id, uint32_t ms, std::function<void()>&& fn)
         {
             this->cancel_timeout(id);
-            this->timers_.push_back(Timer { id, g_now + ms, this->seq_++, std::move(fn) });
+            this->timers_.push_back(Timer { id, g_now + ms, 0, this->seq_++, std::move(fn) });
         }
         void set_timeout(uint32_t ms, std::function<void()>&& fn)
         {
-            this->timers_.push_back(Timer { Timer::ANONYMOUS, g_now + ms, this->seq_++, std::move(fn) });
+            this->timers_.push_back(Timer { Timer::ANONYMOUS, g_now + ms, 0, this->seq_++, std::move(fn) });
         }
+        void set_interval(uint32_t id, uint32_t ms, std::function<void()>&& fn)
+        {
+            this->cancel_timeout(id);
+            this->timers_.push_back(Timer { id, g_now + ms, ms, this->seq_++, std::move(fn) });
+        }
+        bool cancel_interval(uint32_t id) { return this->cancel_timeout(id); }
         bool cancel_timeout(uint32_t id)
         {
             for (auto it = this->timers_.begin(); it != this->timers_.end(); ++it) {
@@ -240,9 +252,18 @@ namespace ratgdo {
                 if (next == this->timers_.end() || next->due > target) {
                     break;
                 }
+                g_now = next->due;
+                if (next->period != 0) {
+                    // An interval stays queued; its callback may cancel it, so run a copy.
+                    // Interval ticks are not events: they would bury the trace.
+                    next->due += next->period;
+                    next->seq = this->seq_++;
+                    auto fn = next->fn;
+                    fn();
+                    continue;
+                }
                 Timer t = std::move(*next);
                 this->timers_.erase(next);
-                g_now = t.due;
                 event("timer %s", timer_name(t.id));
                 t.fn();
             }
@@ -252,8 +273,32 @@ namespace ratgdo {
         // RATGDOComponent helpers DoorControl calls
         void query_status() { event("query_status"); }
         void query_openings() { }
-        void schedule_door_position_sync(float update_period = 500) { (void)update_period; }
-        void cancel_position_sync_callbacks() { }
+        void schedule_door_position_sync(float update_period = 500)
+        {
+            auto duration = this->door_move_delta > 0 ? *this->opening_duration : *this->closing_duration;
+            if (duration == 0) {
+                return;
+            }
+            this->position_sync_remaining_ = std::max(static_cast<uint16_t>(1000 * duration / update_period),
+                static_cast<uint16_t>(1));
+            this->set_interval(INTERVAL_POSITION_SYNC, static_cast<uint32_t>(update_period), [this]() {
+                this->door_position_update();
+                if (--this->position_sync_remaining_ == 0) {
+                    this->cancel_interval(INTERVAL_POSITION_SYNC);
+                }
+            });
+        }
+        void cancel_position_sync_callbacks()
+        {
+            if (this->door_start_moving != 0) {
+                ESP_LOGD(TAG, "Cancelling position callbacks");
+                this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+                this->cancel_interval(INTERVAL_POSITION_SYNC);
+                this->door_start_moving = 0;
+                this->door_start_position = DOOR_POSITION_UNKNOWN;
+                this->door_move_delta = DOOR_DELTA_UNKNOWN;
+            }
+        }
         void door_position_update()
         {
             if (this->door_start_moving == 0 || this->door_start_position == DOOR_POSITION_UNKNOWN || this->door_move_delta == DOOR_DELTA_UNKNOWN) {

@@ -69,7 +69,9 @@ def build(variant: str, out_dir: Path) -> Path:
         "-o",
         str(lib),
     ]
-    subprocess.run(cmd, check=True, capture_output=True, text=True)
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise RuntimeError(f"building {variant} failed:\n{result.stderr}")
     return lib
 
 

@@ -101,3 +101,20 @@ def test_position_timer_stop_with_encoder_is_stopped(sp2_enc: Door) -> None:
     d.received("STOPPED").wait(3000)
     assert d.state == "STOPPED"
     assert d.calibration[:2] == (0, 100)
+
+
+def test_position_is_estimated_during_a_move(sp2: Door) -> None:
+    sp2.durations(10, 10).received("CLOSED").received("OPENING")
+    sp2.wait(2000)
+    assert sp2.door_position == 0.2
+    sp2.wait(3000)
+    assert sp2.door_position == 0.5
+
+
+def test_early_stop_cancels_the_position_timer(sp2: Door) -> None:
+    sp2.durations(10, 10).received("CLOSED")
+    m = sp2.mark()
+    sp2.position(0.5)
+    sp2.received("OPENING").wait(2000).received("STOPPED").wait(6000)
+    assert sp2.actions(m) == ["OPEN"], sp2.trace(m)
+    assert sp2.door_position == 0.2

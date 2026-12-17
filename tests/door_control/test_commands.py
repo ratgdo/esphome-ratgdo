@@ -163,4 +163,6 @@ def test_closing_delay_does_not_hold_back_open(dc_delay: Door) -> None:
 def test_learns_durations_from_a_full_move(dc: Door) -> None:
     dc.calibrated(at=0)
     dc.open().steps(100, +1, 100).wait(3000)
-    assert dc.duration() > 0
+    # Timed from the OPENING report (1600) to OPEN, which the stopped watchdog reports 2 s after
+    # the last step (10900); test_known_bugs.py has the travel time this should be
+    assert round(dc.duration(), 1) == 11.3

@@ -12,7 +12,8 @@ from .door import Door
 
 
 def known_bug(reason: str) -> pytest.MarkDecorator:
-    return pytest.mark.xfail(strict=True, reason=reason)
+    # raises: a harness error (a missing symbol, a renamed state) must not count as the bug
+    return pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)
 
 
 @known_bug("#732: the 2 s stopped watchdog splits a slow move")
@@ -92,3 +93,11 @@ def test_stop_during_calibration_learns_no_end(dc: Door) -> None:
     dc.open().steps(6, +1, 300).stop().wait(3000)
     assert dc.calibration[4] is False, dc.trace(m)
     assert dc.state == "STOPPED"
+
+
+@known_bug("the learned duration includes the 2 s the stopped watchdog waits")
+def test_learned_duration_is_the_travel_time(dc: Door) -> None:
+    dc.calibrated(at=0)
+    dc.open().steps(100, +1, 100).wait(3000)
+    # OPENING is reported at 1600 and the last step is at 10900
+    assert round(dc.duration(), 1) == 9.3
