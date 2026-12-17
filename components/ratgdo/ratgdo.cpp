@@ -64,10 +64,6 @@ static constexpr int PRESENCE_DETECTION_OFF_DEBOUNCE = 2; // The number of conse
                                                           // before clearing vehicle detected state
 #endif
 
-#ifdef RATGDO_USE_ENCODER
-
-#endif
-
 void RATGDOComponent::setup()
 {
 #if !defined(USE_ESP8266) || defined(PROTOCOL_DRYCONTACT)

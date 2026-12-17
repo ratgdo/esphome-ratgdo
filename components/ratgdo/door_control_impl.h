@@ -1,8 +1,14 @@
 #pragma once
 // Definitions of DoorControl (door_control.h). Compiled once, by ratgdo.cpp, which defines
-// RATGDO_DOOR_CONTROL_IMPL and has TAG, the scheduler IDs and the logging macros in scope; a unit
-// test host provides the same names. ESPHome includes every component header in main.cpp, where
-// none of these exist, so without the define this file is empty.
+// RATGDO_DOOR_CONTROL_IMPL and has TAG, the scheduler IDs and the logging macros in scope.
+// ESPHome includes every component header in main.cpp, where none of these exist, so without the
+// define this file is empty.
+//
+// Besides Host, the code uses these names from outside it, which a unit test has to supply:
+// TAG, the scheduler_ids timeouts, ESP_LOG*, LOG_STR_ARG, DoorState_to_string, millis(), clamp(),
+// round(), DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN and RATGDOEncoderSettings. Through Host it
+// also calls ESPHome-shaped members: encoder_sensor_->publish_state(), encoder_pref_.save(),
+// set_timeout() and cancel_timeout().
 #ifdef RATGDO_DOOR_CONTROL_IMPL
 
 #include "door_control.h"
