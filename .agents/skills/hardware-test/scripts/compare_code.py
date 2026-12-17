@@ -2,10 +2,11 @@
 
   compare_code.py BUILD_DIR_A BUILD_DIR_B [--objdump PATH]
 
-Code sections are disassembled and compared with absolute addresses masked (branch and call targets,
-literal and data addresses in the chip's memory map); small constants such as 0x3e8 are kept, so a
-changed timeout shows up. Data sections (.rodata, .data, ...) are compared byte for byte, with 32-bit
-words that look like addresses masked and the build information ESPHome embeds (build time string, build
+Code sections are disassembled and compared with values that point into the firmware's own loaded
+sections masked; the <symbol+offset> objdump prints next to a target is kept, so a call to a different
+function shows up, and other constants (0x3e8, a float's bit pattern) are kept too. Data sections
+(.rodata, .data, ...) are compared byte for byte, with 32-bit words that point into a loaded section
+masked and the build information ESPHome embeds (build time string, build
 time, config hash) blanked. Log calls carry their source line numbers, so an edit that adds or removes
 lines (even comments) changes some immediates; the report says when that is all that changed.
 
@@ -23,12 +24,6 @@ import subprocess
 import sys
 import tempfile
 
-# Instruction, data and flash mapped addresses on ESP8266 and ESP32 chips
-ADDRESS_RANGES = (
-    (0x3F000000, 0x3FFFFFFF),
-    (0x40000000, 0x4FFFFFFF),
-    (0x50000000, 0x60FFFFFF),
-)
 HEX = re.compile(r"(?<![0-9A-Za-z_])(?:0x)?([0-9a-fA-F]{4,})(?![0-9A-Za-z_])")
 BUILD_INFO = re.compile(
     r"ESPHOME_(CONFIG_HASH|CONFIG_VERSION_HASH|BUILD_TIME|BUILD_TIME_STR|COMMENT_STR|COMMENT_SIZE)E?$"
@@ -42,8 +37,27 @@ def fail(msg: str) -> None:
     sys.exit(2)
 
 
-def is_address(value: int) -> bool:
-    return any(lo <= value <= hi for lo, hi in ADDRESS_RANGES)
+Ranges = list[tuple[int, int]]
+
+
+def is_address(value: int, ranges: Ranges) -> bool:
+    """A value that points into one of the ELF's loaded sections; other words (floats, counts) are kept."""
+    return any(lo <= value < hi for lo, hi in ranges)
+
+
+def loaded_ranges(objdump: str, elf: Path) -> Ranges:
+    ranges = []
+    for line in run([objdump, "-h", str(elf)]).splitlines():
+        parts = line.split()
+        if (
+            len(parts) >= 7
+            and parts[0].isdigit()
+            and not parts[1].startswith((".xt", ".debug", ".comment"))
+        ):
+            vma, size = int(parts[3], 16), int(parts[2], 16)
+            if vma and size:
+                ranges.append((vma, vma + size))
+    return ranges
 
 
 def find_elf(build: Path) -> Path:
@@ -89,12 +103,8 @@ def sections(objdump: str, elf: Path) -> tuple[list[str], list[str]]:
     return code, data
 
 
-def mask_hex(match: re.Match) -> str:
-    return "ADDR" if is_address(int(match.group(1), 16)) else match.group(0)
-
-
 def code_lines(
-    objdump: str, elf: Path, names: list[str], skip: list[tuple[int, int]]
+    objdump: str, elf: Path, names: list[str], skip: Ranges, loaded: Ranges
 ) -> list[str]:
     cmd = [objdump, "-d", "--no-show-raw-insn"]
     for name in names:
@@ -108,14 +118,21 @@ def code_lines(
             if any(lo <= value < hi for lo, hi in skip):
                 continue
         line = re.sub(r"^\s*[0-9a-f]+:", "", line)  # instruction address
-        line = re.sub(r"<[^>]*>", "", line)  # symbol+offset annotations
-        out.append(HEX.sub(mask_hex, line))
+        # Mask addresses but keep the <symbol+offset> objdump prints, so a call to another function differs
+        out.append(
+            HEX.sub(
+                lambda m: (
+                    "ADDR" if is_address(int(m.group(1), 16), loaded) else m.group(0)
+                ),
+                line,
+            )
+        )
     return out
 
 
 def build_info_ranges(objdump: str, elf: Path) -> list[tuple[int, int]]:
     """Address ranges of the per-build values ESPHome embeds (ESPHOME_CONFIG_HASH, ESPHOME_BUILD_TIME, ...)."""
-    nm = objdump.replace("objdump", "nm")
+    nm = re.sub(r"objdump$", "nm", objdump)
     ranges = []
     for line in run([nm, "-S", str(elf)]).splitlines():
         parts = line.split()
@@ -135,9 +152,9 @@ def section_addresses(objdump: str, elf: Path) -> dict[str, int]:
 
 
 def data_bytes(
-    objdump: str, elf: Path, name: str, tmp: Path, blank: list[tuple[int, int]]
+    objdump: str, elf: Path, name: str, tmp: Path, blank: Ranges, loaded: Ranges
 ) -> bytes:
-    objcopy = objdump.replace("objdump", "objcopy")
+    objcopy = re.sub(r"objdump$", "objcopy", objdump)
     tmp.mkdir(parents=True, exist_ok=True)
     target = tmp / f"{name.strip('.')}.bin"
     result = subprocess.run(
@@ -156,7 +173,7 @@ def data_bytes(
     for match in BUILD_TIME.finditer(raw):
         raw[match.start() : match.end()] = b"\0" * (match.end() - match.start())
     for i in range(0, len(raw) - 3, 4):
-        if is_address(int.from_bytes(raw[i : i + 4], "little")):
+        if is_address(int.from_bytes(raw[i : i + 4], "little"), loaded):
             raw[i : i + 4] = b"\0\0\0\0"
     return bytes(raw)
 
@@ -184,9 +201,10 @@ def main() -> None:
         build_info_ranges(objdump, elf_a),
         build_info_ranges(objdump, elf_b),
     )
+    loaded_a, loaded_b = loaded_ranges(objdump, elf_a), loaded_ranges(objdump, elf_b)
     lines_a, lines_b = (
-        code_lines(objdump, elf_a, code_a, blank_a),
-        code_lines(objdump, elf_b, code_b, blank_b),
+        code_lines(objdump, elf_a, code_a, blank_a, loaded_a),
+        code_lines(objdump, elf_b, code_b, blank_b, loaded_b),
     )
     if lines_a != lines_b:
         diff = list(difflib.unified_diff(lines_a, lines_b, lineterm="", n=1))
@@ -207,8 +225,8 @@ def main() -> None:
         )
     with tempfile.TemporaryDirectory() as tmp:
         for name in sorted(set(data_a) & set(data_b)):
-            a = data_bytes(objdump, elf_a, name, Path(tmp) / "a", blank_a)
-            b = data_bytes(objdump, elf_b, name, Path(tmp) / "b", blank_b)
+            a = data_bytes(objdump, elf_a, name, Path(tmp) / "a", blank_a, loaded_a)
+            b = data_bytes(objdump, elf_b, name, Path(tmp) / "b", blank_b, loaded_b)
             if a != b:
                 differences.append(f"data {name}: {len(a)} vs {len(b)} bytes differ")
     if differences:

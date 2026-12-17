@@ -17,15 +17,17 @@ import time
 from aioesphomeapi import APIClient, LogLevel
 
 
-async def connect(host: str, key: str | None) -> APIClient:
-    for _ in range(60):
+async def connect(host: str, key: str | None, tries: int = 60) -> APIClient:
+    error: Exception | None = None
+    for _ in range(tries):
         try:
             client = APIClient(host, 6053, None, noise_psk=key)
             await client.connect(login=True)
             return client
-        except Exception:  # noqa: BLE001 - the device may still be booting
+        except Exception as err:  # noqa: BLE001 - the device may still be booting
+            error = err
             await asyncio.sleep(1)
-    raise SystemExit(f"could not connect to {host}")
+    raise SystemExit(f"could not connect to {host}: {error!r}")
 
 
 async def run(args: argparse.Namespace) -> None:
@@ -44,7 +46,17 @@ async def run(args: argparse.Namespace) -> None:
             await asyncio.sleep(1)
             with contextlib.suppress(Exception):
                 await client.disconnect()
-            await asyncio.sleep(4)
+            # The device must drop off before it counts as rebooted
+            for _ in range(30):
+                try:
+                    probe = APIClient(args.host, 6053, None, noise_psk=args.key)
+                    await asyncio.wait_for(probe.connect(login=True), 2)
+                    await probe.disconnect()
+                    await asyncio.sleep(1)
+                except Exception:  # noqa: BLE001 - unreachable means it is rebooting
+                    break
+            else:
+                raise SystemExit("the device never went away after the restart press")
             client = await connect(args.host, args.key)
             ev("reconnected after restart")
         info = await client.device_info()

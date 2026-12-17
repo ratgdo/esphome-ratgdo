@@ -58,15 +58,17 @@ def stamp() -> str:
     )
 
 
-async def connect(host: str, key: str | None) -> APIClient:
-    for _ in range(60):
+async def connect(host: str, key: str | None, tries: int = 60) -> APIClient:
+    error: Exception | None = None
+    for _ in range(tries):
         try:
             client = APIClient(host, 6053, None, noise_psk=key)
             await client.connect(login=True)
             return client
-        except Exception:  # noqa: BLE001 - the device may still be booting
+        except Exception as err:  # noqa: BLE001 - the device may still be booting
+            error = err
             await asyncio.sleep(1)
-    raise SystemExit(f"could not connect to {host}")
+    raise SystemExit(f"could not connect to {host}: {error!r}")
 
 
 async def run(args: argparse.Namespace) -> None:
@@ -177,7 +179,11 @@ def main() -> None:
     parser.add_argument(
         "--settle", type=float, default=3.0, help="seconds to wait after the last token"
     )
-    asyncio.run(run(parser.parse_args()))
+    args = parser.parse_args()
+    tokens = [t for t in args.plan.split(",") if t]
+    if any(t.partition("@")[0] == "restart" for t in tokens[:-1]):
+        parser.error("restart must be the last token: the connection ends with it")
+    asyncio.run(run(args))
 
 
 if __name__ == "__main__":
