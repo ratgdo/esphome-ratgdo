@@ -843,7 +843,9 @@ void RATGDOComponent::door_close()
     }
 
     if (*this->door_state == DoorState::OPENING) {
-        // have to stop door first, otherwise close command is ignored
+        // have to stop door first, otherwise close command is ignored; a pending position stop
+        // must not send a second pulse while waiting for STOPPED
+        this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
         this->door_action(DoorAction::STOP);
         this->on_door_state([this](DoorState s) {
             if (s == DoorState::STOPPED) {
@@ -895,9 +897,18 @@ void RATGDOComponent::door_stop()
         ESP_LOGW(TAG, "The door is not moving.");
         return;
     }
-    // An explicit stop supersedes a queued close or move that was waiting for STOPPED
-    this->on_door_state_.clear();
-    this->cancel_door_state_expiry();
+    // An explicit stop supersedes anything queued to run when the door stops: a close or move
+    // waiting for STOPPED, the position timer's own stop, and a wrong-direction retry. The expiry
+    // timeout ID is shared with Security+ 1.0, so only cancel it when there is something to clear.
+    if (this->on_door_state_.count()) {
+        this->on_door_state_.clear();
+        this->cancel_door_state_expiry();
+    }
+    this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
+    this->enc_dir_correction_pending_ = false;
+    this->enc_intended_dir_ = 0;
+#endif
     this->door_action(DoorAction::STOP);
 }
 
@@ -923,6 +934,7 @@ void RATGDOComponent::door_action(DoorAction action)
 void RATGDOComponent::door_move_to_position(float position)
 {
     if (*this->door_state == DoorState::OPENING || *this->door_state == DoorState::CLOSING) {
+        this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
         this->door_action(DoorAction::STOP);
         this->on_door_state([this, position](DoorState s) {
             if (s == DoorState::STOPPED) {
