@@ -205,28 +205,19 @@ button:
     name: "Safe mode boot"
     entity_category: diagnostic
 
-  - platform: template
+  - platform: ratgdo
     id: ${id_prefix}_query_status
+    type: query_status
     entity_category: diagnostic
     name: "Query status"
-    on_press:
-      then:
-        lambda: !lambda |-
-          id($id_prefix).query_status();
 
-  - platform: template
+  - platform: ratgdo
     id: ${id_prefix}_sync
+    type: sync
     name: "Sync"
     entity_category: diagnostic
-    on_press:
-      then:
-        lambda: !lambda |-
-          id($id_prefix).sync();
 
-  - platform: template
+  - platform: ratgdo
     id: ${id_prefix}_toggle_door
+    type: toggle_door
     name: "Toggle door"
-    on_press:
-      then:
-        lambda: !lambda |-
-          id($id_prefix).door_toggle();
