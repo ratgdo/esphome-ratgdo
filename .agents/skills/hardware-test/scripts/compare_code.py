@@ -211,7 +211,8 @@ def number_duplicates(
 
 
 def code_lines(objdump: str, elf: Path, names: list[str], *, image: Image) -> list[str]:
-    cmd = [objdump, "-d", "--no-show-raw-insn"]
+    # -z: objdump otherwise folds runs of zero bytes into "...", hiding a zero tail of another length
+    cmd = [objdump, "-d", "-z", "--no-show-raw-insn"]
     for name in names:
         cmd += ["-j", name]
 
@@ -280,6 +281,12 @@ def compare(objdump: str, elf_a: Path, elf_b: Path) -> list[str]:
             f"code: {changed} changed lines{note}\n" + "\n".join(diff[:40])
         )
     by_name_b = {s.name: s for s in image_b.sections}
+    for section in image_a.sections:
+        other = by_name_b.get(section.name)
+        if other is not None and len(section.data) != len(other.data):
+            differences.append(
+                f"size {section.name}: {len(section.data)} vs {len(other.data)} bytes"
+            )
     for section in image_a.sections:
         if section.name in code_a or section.name not in by_name_b:
             continue

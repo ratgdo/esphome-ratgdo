@@ -65,6 +65,15 @@ def test_changed_instruction(monkeypatch):
     assert diff and diff[0].startswith("code:")
 
 
+def test_code_section_size_differs(monkeypatch):
+    """A .text tail of zeros of another length disassembles the same; the section size must catch it."""
+    a = cc.Image([cc.Section(".text", TEXT, b"\x01" * 16 + b"\0" * 16)], [], [])
+    b = cc.Image([cc.Section(".text", TEXT, b"\x01" * 16 + b"\0" * 32)], [], [])
+    lines = ["movi\ta2, 1", "..."]
+    diff = fake_compare(monkeypatch, a, b, lines, list(lines))
+    assert any(d.startswith("size .text") for d in diff)
+
+
 def test_retargeted_call_differs():
     a = image()
     assert a.name(TEXT) != a.name(TEXT + 16)

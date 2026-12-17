@@ -26,6 +26,7 @@ Keep a raw serial capture as well: a filter that misses a line hides it here.
 import argparse
 import asyncio
 import contextlib
+from dataclasses import dataclass
 import inspect
 import re
 import time
@@ -48,6 +49,58 @@ BUTTONS = {
     "restart": "restart",
     "reset": "encoder_calibration_reset",
 }
+
+
+@dataclass
+class Step:
+    gap_ms: int
+    verb: str
+    value: str
+    count: int
+    text: str
+
+
+def parse_plan(plan: str) -> list[Step]:
+    """Every token checked before anything is sent; a bad one raises SystemExit naming it."""
+    steps = []
+    tokens = [t for t in plan.split(",") if t]
+    for i, token in enumerate(tokens):
+        action, _, gap = token.partition("@")
+        verb, _, value = action.partition("=")
+        count = 1
+        if "*" in verb:
+            verb, n = verb.split("*", 1)
+            if verb not in ("dn", "up") or not n.isdigit() or int(n) < 1:
+                raise SystemExit(
+                    f"bad token {token!r}: only dn and up take *N (N >= 1)"
+                )
+            count = int(n)
+        ok = True
+        if gap and not gap.isdigit():
+            ok = False
+        elif verb in ("open", "close", "stop", "dn", "up", *BUTTONS, *BURSTS):
+            ok = value == ""
+        elif verb == "pos":
+            ok = value.isdigit() and 0 <= int(value) <= 100
+        elif verb == "rev":
+            ok = value in ("0", "1")
+        elif verb in ("odur", "cdur", "wait"):
+            try:
+                ok = float(value) >= 0
+            except ValueError:
+                ok = False
+        elif verb in ("loglevel", "press"):
+            ok = value != ""
+        else:
+            raise SystemExit(f"unknown token {token!r}")
+        if not ok:
+            raise SystemExit(f"bad token {token!r}")
+        if verb == "restart" and i != len(tokens) - 1:
+            raise SystemExit(
+                "restart must be the last token: the connection ends with it"
+            )
+        steps.append(Step(int(gap) if gap else 0, verb, value, count, action))
+    return steps
 
 
 def stamp() -> str:
@@ -102,8 +155,7 @@ async def run(args: argparse.Namespace) -> None:
     svc = {s.name: s for s in svcs}
     # Every entity, button and action the plan names must exist before anything is sent, so a typo
     # cannot stop the run halfway with a door left moving
-    tokens = [t.partition("@")[0] for t in args.plan.split(",") if t]
-    verbs = {t.partition("=")[0].partition("*")[0] for t in tokens}
+    verbs = {step.verb for step in args.steps}
     required = {"door"}
     if verbs & {"dn", "up", "fwd", "back", "fwdh", "backh", "rev", "reset"}:
         required.add("encoder")
@@ -116,7 +168,7 @@ async def run(args: argparse.Namespace) -> None:
     required |= {needs[v] for v in verbs if v in needs}
     required |= {BUTTONS[v] for v in verbs if v in BUTTONS}
     required |= {BURSTS[v] for v in verbs if v in BURSTS}
-    required |= {t.partition("=")[2] for t in tokens if t.startswith("press=")}
+    required |= {step.value for step in args.steps if step.verb == "press"}
     missing = sorted(obj for obj in required if obj not in key)
     if verbs & {"dn", "up"} and "steps" not in svc:
         missing.append("steps action (templates/fake_encoder.yaml)")
@@ -153,63 +205,63 @@ async def run(args: argparse.Namespace) -> None:
         if inspect.isawaitable(result):  # a coroutine in newer aioesphomeapi releases
             await result
 
-    for token in filter(None, args.plan.split(",")):
-        action, _, gap = token.partition("@")
-        if gap:
-            await asyncio.sleep(int(gap) / 1000)
-        verb, _, value = action.partition("=")
-        if dropped.is_set():
-            raise SystemExit(f"connection lost before {token!r}")
-        count = 1
-        if "*" in verb:
-            verb, n = verb.split("*")
-            if verb not in ("dn", "up") or not n.isdigit():
-                raise SystemExit(f"unknown token {token!r}: only dn and up take *N")
-            count = int(n)
-        if verb == "open":
-            client.cover_command(key["door"], position=1.0)
-        elif verb == "close":
-            client.cover_command(key["door"], position=0.0)
-        elif verb == "stop":
+    moved = (
+        False  # a door command went out; a failure after it sends Stop before giving up
+    )
+    try:
+        for step in args.steps:
+            if step.gap_ms:
+                await asyncio.sleep(step.gap_ms / 1000)
+            if dropped.is_set():
+                raise SystemExit(f"connection lost before {step.text!r}")
+            verb, value = step.verb, step.value
+            if verb == "open":
+                client.cover_command(key["door"], position=1.0)
+            elif verb == "close":
+                client.cover_command(key["door"], position=0.0)
+            elif verb == "stop":
+                client.cover_command(key["door"], stop=True)
+            elif verb == "pos":
+                client.cover_command(key["door"], position=int(value) / 100)
+            elif verb in BUTTONS:
+                client.button_command(key[BUTTONS[verb]])
+                if verb == "restart":
+                    restarting = True
+                    ev("SENT restart")
+                    try:
+                        await asyncio.wait_for(dropped.wait(), 30)
+                    except TimeoutError:
+                        raise SystemExit(
+                            "the device never dropped the connection after restart"
+                        ) from None
+                    ev("END restarted (connection dropped)")
+                    return
+            elif verb == "press":
+                client.button_command(key[value])
+            elif verb == "rev":
+                client.switch_command(key["encoder_reverse"], value == "1")
+            elif verb in ("odur", "cdur"):
+                client.number_command(
+                    key["opening_duration" if verb == "odur" else "closing_duration"],
+                    float(value),
+                )
+            elif verb == "loglevel":
+                client.select_command(key["log_level"], value)
+            elif verb in ("dn", "up"):
+                await steps(step.count, 30, 1 if verb == "dn" else -1)
+            elif verb in BURSTS:
+                client.button_command(key[BURSTS[verb]])
+            elif verb == "wait":
+                await asyncio.sleep(float(value))
+                continue
+            moved = moved or verb in ("open", "close", "pos", "toggle")
+            ev(f"SENT {step.text}")
+    except BaseException:
+        if moved and not dropped.is_set():
             client.cover_command(key["door"], stop=True)
-        elif verb == "pos":
-            client.cover_command(key["door"], position=int(value) / 100)
-        elif verb in BUTTONS:
-            client.button_command(key[BUTTONS[verb]])
-            if verb == "restart":
-                restarting = True
-                ev("SENT restart")
-                try:
-                    await asyncio.wait_for(dropped.wait(), 30)
-                except TimeoutError:
-                    raise SystemExit(
-                        "the device never dropped the connection after restart"
-                    ) from None
-                ev("END restarted (connection dropped)")
-                return
-        elif verb == "press":
-            client.button_command(key[value])
-        elif verb == "rev":
-            if value not in ("0", "1"):
-                raise SystemExit(f"unknown token {token!r}: rev takes 0 or 1")
-            client.switch_command(key["encoder_reverse"], value == "1")
-        elif verb in ("odur", "cdur"):
-            client.number_command(
-                key["opening_duration" if verb == "odur" else "closing_duration"],
-                float(value),
-            )
-        elif verb == "loglevel":
-            client.select_command(key["log_level"], value)
-        elif verb in ("dn", "up"):
-            await steps(count, 30, 1 if verb == "dn" else -1)
-        elif verb in BURSTS:
-            client.button_command(key[BURSTS[verb]])
-        elif verb == "wait":
-            await asyncio.sleep(float(value))
-            continue
-        else:
-            raise SystemExit(f"unknown token {token!r}")
-        ev(f"SENT {action}")
+            ev("SENT stop (the plan failed after a door command)")
+            await asyncio.sleep(0.5)
+        raise
     await asyncio.sleep(args.settle)
     if dropped.is_set():
         ev("END connection lost; no current state")
@@ -240,9 +292,7 @@ def main() -> None:
         "--settle", type=float, default=3.0, help="seconds to wait after the last token"
     )
     args = parser.parse_args()
-    tokens = [t for t in args.plan.split(",") if t]
-    if any(t.partition("@")[0] == "restart" for t in tokens[:-1]):
-        parser.error("restart must be the last token: the connection ends with it")
+    args.steps = parse_plan(args.plan)
     asyncio.run(run(args))
 
 
