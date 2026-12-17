@@ -790,7 +790,11 @@ void RATGDOComponent::door_open()
 
 #ifdef RATGDO_USE_ENCODER
     // Record intended direction so on_encoder_update can detect a wrong-way GDO response.
-    enc_intended_dir_ = 1;
+    // Not when already open: the command is dropped, nothing would clear the intent, and the
+    // next manual close would be stopped and reversed as if it were a wrong-way response.
+    if (*this->door_state != DoorState::OPEN) {
+        enc_intended_dir_ = 1;
+    }
 #endif
     this->door_action(DoorAction::OPEN);
 
@@ -838,10 +842,15 @@ void RATGDOComponent::door_close()
     }
 
 #ifdef RATGDO_USE_ENCODER
-    // Record intended direction so on_encoder_update can detect a wrong-way GDO response.
-    // Set unconditionally here — mirrors door_open() — so the intent is captured regardless
-    // of whether an obstruction sensor is present.
-    enc_intended_dir_ = -1;
+    // Record intended direction so on_encoder_update can detect a wrong-way GDO response, but
+    // only when a command goes out below: a close that is dropped (door already closed) or never
+    // sent would leave a stale intent that reverses the next manual open.
+    const bool sends_close = this->flags_.obstruction_sensor_detected
+        ? *this->door_state != DoorState::CLOSED
+        : (*this->door_state == DoorState::OPEN || *this->door_state == DoorState::STOPPED);
+    if (sends_close) {
+        enc_intended_dir_ = -1;
+    }
 #endif
     if (this->flags_.obstruction_sensor_detected) {
         this->door_action(DoorAction::CLOSE);
