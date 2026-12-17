@@ -152,7 +152,7 @@ def section_addresses(objdump: str, elf: Path) -> dict[str, int]:
 
 
 def data_bytes(
-    objdump: str, elf: Path, name: str, tmp: Path, blank: Ranges, loaded: Ranges
+    objdump: str, elf: Path, name: str, tmp: Path, *, blank: Ranges, loaded: Ranges
 ) -> bytes:
     objcopy = re.sub(r"objdump$", "objcopy", objdump)
     tmp.mkdir(parents=True, exist_ok=True)
@@ -225,8 +225,12 @@ def main() -> None:
         )
     with tempfile.TemporaryDirectory() as tmp:
         for name in sorted(set(data_a) & set(data_b)):
-            a = data_bytes(objdump, elf_a, name, Path(tmp) / "a", blank_a, loaded_a)
-            b = data_bytes(objdump, elf_b, name, Path(tmp) / "b", blank_b, loaded_b)
+            a = data_bytes(
+                objdump, elf_a, name, Path(tmp) / "a", blank=blank_a, loaded=loaded_a
+            )
+            b = data_bytes(
+                objdump, elf_b, name, Path(tmp) / "b", blank=blank_b, loaded=loaded_b
+            )
             if a != b:
                 differences.append(f"data {name}: {len(a)} vs {len(b)} bytes differ")
     if differences:
