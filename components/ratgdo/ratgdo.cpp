@@ -815,28 +815,32 @@ void RATGDOComponent::cancel_door_state_expiry()
     this->cancel_timeout(TIMEOUT_DOOR_STATE_EXPIRY);
 }
 
+void RATGDOComponent::open_after_stop()
+{
+    this->on_door_state([this](DoorState s) {
+        // A stop near the closed end is reported CLOSED rather than STOPPED; open from there too
+        if (s == DoorState::STOPPED || s == DoorState::CLOSED) {
+            this->door_open();
+        } else if (s != DoorState::OPEN) {
+            ESP_LOGW(TAG, "Door did not stop, ignoring open command");
+        }
+    });
+}
+
 void RATGDOComponent::door_open()
 {
 #if defined(RATGDO_USE_ENCODER) && defined(PROTOCOL_DRYCONTACT)
     if (this->encoder_stop_outstanding()) {
         // A STOP was sent and the door still shows moving; another pulse now would start it again.
         // Open is now the latest request.
-        this->on_door_state([this](DoorState s) {
-            if (s == DoorState::STOPPED) {
-                this->door_open();
-            }
-        });
+        this->open_after_stop();
         return;
     }
 #endif
     if (*this->door_state == DoorState::OPENING) {
         if (this->on_door_state_.count()) {
             // A close or move is queued behind a STOP already sent; open is now the latest request
-            this->on_door_state([this](DoorState s) {
-                if (s == DoorState::STOPPED) {
-                    this->door_open();
-                }
-            });
+            this->open_after_stop();
         }
         return; // gets ignored by opener
     }
@@ -846,6 +850,8 @@ void RATGDOComponent::door_open()
         this->on_door_state_.clear();
         this->cancel_door_state_expiry();
     }
+    // A pending position stop would pulse or stop the door again after this open
+    this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
 #ifdef RATGDO_USE_ENCODER
     // Record intended direction so on_encoder_update can detect a wrong-way GDO response.
     enc_intended_dir_ = 1;
@@ -961,7 +967,7 @@ void RATGDOComponent::send_door_action(DoorAction action)
     // watchdog fires; a second STOP in that time would start the door again
     if (action == DoorAction::STOP) {
         if (this->encoder_stop_outstanding()) {
-            ESP_LOGD(TAG, "Stop already sent, waiting for the door to report stopped");
+            ESP_LOGW(TAG, "Stop already sent, waiting for the door to report stopped");
             return;
         }
         this->enc_stop_sent_ms_ = millis() | 1; // 0 means none
