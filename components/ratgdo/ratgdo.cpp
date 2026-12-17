@@ -1013,9 +1013,13 @@ void RATGDOComponent::send_door_action(DoorAction action)
     // correction) usually ends the move mid-travel, so it is handled like a position stop:
     // STOPPED, nothing learned. During a calibration move it would otherwise be saved as a
     // boundary. A pulse that reverses the door instead is unmarked by the reversal. Other than a
-    // STOP, only a pulse once the door has stepped twice the same way (or shows moving) is
+    // STOP, only a pulse once the door has stepped twice in a row the same way (or shows moving) is
     // marked, so a pulse during a one-step wobble at a limit is not.
-    if (enc_travel_dir_ != 0
+    // An Open at OPEN or a Close at CLOSED sends no pulse (DryContact::door_action()), so it
+    // marks nothing either.
+    const bool no_pulse = (action == DoorAction::OPEN && *this->door_state == DoorState::OPEN)
+        || (action == DoorAction::CLOSE && *this->door_state == DoorState::CLOSED);
+    if (enc_travel_dir_ != 0 && !no_pulse
         && (action == DoorAction::STOP || flags_.enc_moving || *this->door_state == DoorState::OPENING || *this->door_state == DoorState::CLOSING)) {
         flags_.enc_commanded_stop_pending = true;
     }
@@ -1300,8 +1304,11 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
 #endif
         }
     } else {
+        // Two agreeing steps in a row are motion; a step back after a reverse one is a wobble
+        if (enc_reverse_count_ == 0) {
+            flags_.enc_moving = true;
+        }
         enc_reverse_count_ = 0; // step agrees with dominant direction; reset counter
-        flags_.enc_moving = true;
     }
 
     // Learn how slowly this door steps, so the stopped watchdog below does not fire between two
