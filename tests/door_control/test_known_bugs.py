@@ -108,11 +108,12 @@ def test_learned_duration_is_the_travel_time(dc: Door) -> None:
 def test_secplus1_close_cancels_the_open_sequence(sp1: Door) -> None:
     sp1.opener("STOPPED")
     m = sp1.mark()
-    # Open from STOPPED toggles at CLOSING and again at STOPPED; Close comes in between
+    # Open from STOPPED toggles at CLOSING and again at STOPPED. A Close at CLOSING sends nothing
+    # (the door is already closing), so the toggle the Open still had queued for STOPPED is stale
     sp1.open().wait(600).opener("CLOSING").close()
-    sp1.wait(600).opener("STOPPED").wait(600).opener("OPENING").wait(3000)
+    assert sp1.toggles(m) == 2
+    sp1.wait(600).opener("STOPPED").wait(3000)
     assert sp1.toggles(m) == 2, sp1.trace(m)
-    assert sp1.state == "CLOSING"
 
 
 @known_bug(
