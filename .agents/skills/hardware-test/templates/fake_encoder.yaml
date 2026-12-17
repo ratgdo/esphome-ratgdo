@@ -33,6 +33,7 @@ script:
   - id: enc_stepper
     # queued: a steps call made while one runs waits its turn instead of cutting it short
     mode: queued
+    max_runs: 50
     parameters:
       n: int
       period_ms: int

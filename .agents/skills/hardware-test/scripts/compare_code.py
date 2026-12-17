@@ -2,9 +2,11 @@
 
   compare_code.py BUILD_DIR_A BUILD_DIR_B [--objdump PATH]
 
-Code sections are disassembled and compared with values that point into the firmware's own loaded
-sections masked; the <symbol+offset> objdump prints next to a target is kept, so a call to a different
-function shows up, and other constants (0x3e8, a float's bit pattern) are kept too. Data sections
+Code sections are disassembled; a value that points into the firmware's own loaded sections is
+replaced by the symbol and offset it lands in (from nm), so a call or load of a different target
+differs, and every other constant (0x3e8, a float's bit pattern) is compared as it is. A float whose
+bit pattern happens to fall inside a loaded section is compared by that symbol name too, so the two
+builds still differ if it changes. Data sections
 (.rodata, .data, ...) are compared word by word; a 32-bit word that points into a loaded section is
 compared by the symbol it lands in (`&name+offset`), so a function pointer or vtable entry that now
 points elsewhere differs. The build information ESPHome embeds (build time string, build time,
@@ -66,6 +68,11 @@ def find_elf(build: Path) -> Path:
     elfs = sorted(build.rglob("firmware.elf"))
     if not elfs:
         fail(f"no firmware.elf under {build}")
+    if len(elfs) > 1:
+        fail(
+            f"more than one firmware.elf under {build}; pass the build directory of one: "
+            + ", ".join(map(str, elfs))
+        )
     return elfs[0]
 
 
@@ -89,24 +96,34 @@ def run(cmd: list[str]) -> str:
     return result.stdout
 
 
-def sections(objdump: str, elf: Path) -> tuple[list[str], list[str]]:
-    code, data = [], []
-    for line in run([objdump, "-h", str(elf)]).splitlines():
+def sections(objdump: str, elf: Path) -> tuple[list[str], list[str], list[str]]:
+    """Code sections, data sections, and loaded sections with contents that fit neither (not compared)."""
+    code, data, other = [], [], []
+    lines = run([objdump, "-h", str(elf)]).splitlines()
+    for i, line in enumerate(lines):
         parts = line.split()
         if len(parts) < 7 or not parts[0].isdigit():
             continue
-        name = parts[1]
-        if name.endswith("text"):
+        name, flags = parts[1], lines[i + 1] if i + 1 < len(lines) else ""
+        if re.search(r"text\d*$", name):
             code.append(name)
         elif not name.startswith(".xt") and re.search(r"(^|\.)(ro)?data($|\.)", name):
             data.append(name)
+        elif "CONTENTS" in flags and "LOAD" in flags:
+            other.append(name)
     if not code:
         fail(f"no code sections in {elf}")
-    return code, data
+    return code, data, other
 
 
 def code_lines(
-    objdump: str, elf: Path, names: list[str], skip: Ranges, loaded: Ranges
+    objdump: str,
+    elf: Path,
+    names: list[str],
+    skip: Ranges,
+    loaded: Ranges,
+    syms,
+    counter: list[int],
 ) -> list[str]:
     cmd = [objdump, "-d", "--no-show-raw-insn"]
     for name in names:
@@ -120,12 +137,18 @@ def code_lines(
             if any(lo <= value < hi for lo, hi in skip):
                 continue
         line = re.sub(r"^\s*[0-9a-f]+:", "", line)  # instruction address
-        # Mask addresses but keep the <symbol+offset> objdump prints, so a call to another function differs
+
+        # A value that points into the firmware is compared by the symbol it lands in, not its address
+        def name_it(m: re.Match) -> str:
+            value = int(m.group(1), 16)
+            if not is_address(value, loaded):
+                return m.group(0)
+            counter[0] += 1
+            return pointer_name(value, syms)
+
         out.append(
             HEX.sub(
-                lambda m: (
-                    "ADDR" if is_address(int(m.group(1), 16), loaded) else m.group(0)
-                ),
+                name_it,
                 line,
             )
         )
@@ -228,21 +251,29 @@ def main() -> None:
     objdump = find_objdump(args.build_a, args.objdump)
     if not shutil.which(objdump) and not Path(objdump).exists():
         fail(f"{objdump} not found")
-    code_a, data_a = sections(objdump, elf_a)
-    code_b, data_b = sections(objdump, elf_b)
+    print(f"A: {elf_a}\nB: {elf_b}")
+    code_a, data_a, other_a = sections(objdump, elf_a)
+    code_b, data_b, other_b = sections(objdump, elf_b)
     differences = []
     if code_a != code_b or data_a != data_b:
         differences.append(
             f"section lists differ: {code_a + data_a} vs {code_b + data_b}"
+        )
+    if other_a or other_b:
+        print(
+            f"not compared (loaded, neither code nor data): {sorted(set(other_a) | set(other_b))}"
         )
     blank_a, blank_b = (
         build_info_ranges(objdump, elf_a),
         build_info_ranges(objdump, elf_b),
     )
     loaded_a, loaded_b = loaded_ranges(objdump, elf_a), loaded_ranges(objdump, elf_b)
-    lines_a, lines_b = (
-        code_lines(objdump, elf_a, code_a, blank_a, loaded_a),
-        code_lines(objdump, elf_b, code_b, blank_b, loaded_b),
+    syms_a, syms_b = symbols(objdump, elf_a), symbols(objdump, elf_b)
+    named_a, named_b = [0], [0]
+    lines_a = code_lines(objdump, elf_a, code_a, blank_a, loaded_a, syms_a, named_a)
+    lines_b = code_lines(objdump, elf_b, code_b, blank_b, loaded_b, syms_b, named_b)
+    print(
+        f"code: {named_a[0]} / {named_b[0]} address values compared by the symbol they point into"
     )
     if lines_a != lines_b:
         diff = list(difflib.unified_diff(lines_a, lines_b, lineterm="", n=1))
@@ -261,7 +292,6 @@ def main() -> None:
         differences.append(
             f"code: {changed} changed lines{note}\n" + "\n".join(diff[:40])
         )
-    syms_a, syms_b = symbols(objdump, elf_a), symbols(objdump, elf_b)
     with tempfile.TemporaryDirectory() as tmp:
         for name in sorted(set(data_a) & set(data_b)):
             a = data_words(
@@ -281,6 +311,10 @@ def main() -> None:
                 blank=blank_b,
                 loaded=loaded_b,
                 syms=syms_b,
+            )
+            pointers = sum(1 for word in a if word.startswith("&"))
+            print(
+                f"data {name}: {len(a)} words, {pointers} compared by the symbol they point into"
             )
             if a != b:
                 changed = [

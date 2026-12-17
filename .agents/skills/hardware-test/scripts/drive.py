@@ -58,12 +58,14 @@ def stamp() -> str:
     )
 
 
-async def connect(host: str, key: str | None, tries: int = 60) -> APIClient:
+async def connect(
+    host: str, key: str | None, tries: int = 60, on_stop=None
+) -> APIClient:
     error: Exception | None = None
     for _ in range(tries):
         try:
             client = APIClient(host, 6053, None, noise_psk=key)
-            await client.connect(login=True)
+            await client.connect(login=True, on_stop=on_stop)
             return client
         except Exception as err:  # noqa: BLE001 - the device may still be booting
             error = err
@@ -81,7 +83,15 @@ async def run(args: argparse.Namespace) -> None:
             out.write(line + "\n")
             out.flush()
 
-    client = await connect(args.host, args.key)
+    dropped = asyncio.Event()
+    restarting = False
+
+    async def on_stop(_expected: bool) -> None:
+        dropped.set()
+        if not restarting:
+            ev("DISCONNECTED (unexpected)")
+
+    client = await connect(args.host, args.key, on_stop=on_stop)
     ents, svcs = await client.list_entities_services()
     key = {e.object_id: e.key for e in ents}
     name = {e.key: e.object_id for e in ents}
@@ -120,9 +130,13 @@ async def run(args: argparse.Namespace) -> None:
         if gap:
             await asyncio.sleep(int(gap) / 1000)
         verb, _, value = action.partition("=")
+        if dropped.is_set():
+            raise SystemExit(f"connection lost before {token!r}")
         count = 1
         if "*" in verb:
             verb, n = verb.split("*")
+            if verb not in ("dn", "up") or not n.isdigit():
+                raise SystemExit(f"unknown token {token!r}: only dn and up take *N")
             count = int(n)
         if verb == "open":
             client.cover_command(key["door"], position=1.0)
@@ -135,12 +149,21 @@ async def run(args: argparse.Namespace) -> None:
         elif verb in BUTTONS:
             client.button_command(key[BUTTONS[verb]])
             if verb == "restart":
+                restarting = True
                 ev("SENT restart")
-                await asyncio.sleep(1)
-                break
+                try:
+                    await asyncio.wait_for(dropped.wait(), 30)
+                except TimeoutError:
+                    raise SystemExit(
+                        "the device never dropped the connection after restart"
+                    ) from None
+                ev("END restarted (connection dropped)")
+                return
         elif verb == "press":
             client.button_command(key[value])
         elif verb == "rev":
+            if value not in ("0", "1"):
+                raise SystemExit(f"unknown token {token!r}: rev takes 0 or 1")
             client.switch_command(key["encoder_reverse"], value == "1")
         elif verb in ("odur", "cdur"):
             client.number_command(
@@ -160,6 +183,9 @@ async def run(args: argparse.Namespace) -> None:
             raise SystemExit(f"unknown token {token!r}")
         ev(f"SENT {action}")
     await asyncio.sleep(args.settle)
+    if dropped.is_set():
+        ev("END connection lost; no current state")
+        raise SystemExit(1)
     ev(f"END door={state.get('door')} enc={state.get('encoder')}")
     with contextlib.suppress(Exception):
         await client.disconnect()
