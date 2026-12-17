@@ -233,6 +233,7 @@ public:
     void reset_encoder_calibration();
     void on_encoder_update(int16_t raw, uint32_t now_ms);
     void check_encoder_stopped();
+    uint32_t encoder_stopped_watchdog_ms() const;
     void recalculate_encoder_state();
     void encoder_apply_state(int16_t raw);
     void set_encoder_pin_a(InternalGPIOPin* pin) { enc_pin_a_ = pin; }
@@ -498,6 +499,7 @@ protected:
         uint8_t enc_max_cal : 1;
         uint8_t enc_first_update : 1; // set in set_encoder_sensor(); flags_ zero-inits to 0
         uint8_t enc_position_stop_pending : 1;
+        uint8_t enc_resumed : 1; // this move carried on soon after a stop; see on_encoder_update()
 #endif
     } flags_ { 0 };
 

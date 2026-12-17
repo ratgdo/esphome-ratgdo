@@ -285,13 +285,20 @@ void RATGDOComponent::set_resolved_door_state(const DoorState door_state)
 #endif // PROTOCOL_DRYCONTACT
 #endif
 
+#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
+    // Without limit switches OPEN and CLOSED are reported when the encoder stopped watchdog fires,
+    // seconds after the door arrived; time the travel to the last encoder step instead
+    const uint32_t arrived_ms = this->enc_last_step_ms_ != 0 ? this->enc_last_step_ms_ : millis();
+#else
+    const uint32_t arrived_ms = millis();
+#endif
     // opening duration calibration
     if (*this->opening_duration == 0) {
         if (door_state == DoorState::OPENING && prev_door_state == DoorState::CLOSED) {
             this->start_opening = millis();
         }
         if (door_state == DoorState::OPEN && prev_door_state == DoorState::OPENING && this->start_opening > 0) {
-            auto duration = (millis() - this->start_opening) / 1000;
+            auto duration = (arrived_ms - this->start_opening) / 1000;
             this->set_opening_duration(round(duration * 10) / 10);
         }
         if (door_state == DoorState::STOPPED) {
@@ -304,7 +311,7 @@ void RATGDOComponent::set_resolved_door_state(const DoorState door_state)
             this->start_closing = millis();
         }
         if (door_state == DoorState::CLOSED && prev_door_state == DoorState::CLOSING && this->start_closing > 0) {
-            auto duration = (millis() - this->start_closing) / 1000;
+            auto duration = (arrived_ms - this->start_closing) / 1000;
             this->set_closing_duration(round(duration * 10) / 10);
         }
         if (door_state == DoorState::STOPPED) {
@@ -771,7 +778,12 @@ void RATGDOComponent::sync()
 
 void RATGDOComponent::set_door_state_expiry()
 {
-    this->set_timeout(TIMEOUT_DOOR_STATE_EXPIRY, DOOR_STATE_CALLBACK_TIMEOUT,
+    uint32_t timeout_ms = DOOR_STATE_CALLBACK_TIMEOUT;
+#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
+    // Without limit switches STOPPED, OPEN and CLOSED come from the encoder stopped watchdog
+    timeout_ms += this->encoder_stopped_watchdog_ms();
+#endif
+    this->set_timeout(TIMEOUT_DOOR_STATE_EXPIRY, timeout_ms,
         [this]() {
             ESP_LOGW(TAG, "Door state callback expired, clearing");
             this->on_door_state_.clear();
@@ -1119,7 +1131,9 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
     const int8_t prev_dir = enc_last_dir_;
     enc_last_dir_ = (delta > 0) ? 1 : -1;
     const uint32_t step_gap_ms = now_ms - enc_last_step_ms_;
-    const bool have_prev_step = enc_last_step_ms_ != 0;
+    const bool resumed = enc_travel_dir_ == 0 && enc_last_step_ms_ != 0
+        && step_gap_ms < ENC_STOPPED_WATCHDOG_MAX_MS && enc_last_dir_ == prev_dir;
+    const bool continuing = enc_travel_dir_ != 0;
     enc_last_step_ms_ = now_ms;
 
     // Latch the travel direction from the first step of each move.
@@ -1139,12 +1153,16 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
     }
 
     // Learn how slowly this door steps, so the stopped watchdog below does not fire between two
-    // steps. Only steps that continue the direction of travel count (not hover or oscillation at a
-    // limit). The previous step may belong to a move the watchdog already ended: if that stop came
-    // too early, this gap is learned on the very next step and corrects it.
-    if (have_prev_step && step_gap_ms < ENC_STOPPED_WATCHDOG_MAX_MS && enc_last_dir_ == prev_dir
-        && enc_last_dir_ == enc_travel_dir_) {
+    // steps. Only gaps inside one move that continue the direction of travel count (not hover or
+    // oscillation at a limit); a gap inside a move is under the 10 s watchdog cap, so it fits.
+    if (continuing && enc_last_dir_ == prev_dir && enc_last_dir_ == enc_travel_dir_) {
         enc_move_gap_ms_ = std::max(enc_move_gap_ms_, static_cast<uint16_t>(step_gap_ms));
+    }
+    // A step that carries on in the same direction soon after a stop may mean the stop came too
+    // early on a slow door. Its gap may also be a real pause, so it is not learned; instead the
+    // watchdog waits the full cap until a gap inside this move has been measured.
+    if (resumed) {
+        flags_.enc_resumed = true;
     }
 
     ESP_LOGD(TAG, "Encoder: step=%d min=%d max=%d", raw, enc_min_, enc_max_);
@@ -1203,15 +1221,21 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
         this->encoder_received(in_motion);
     }
 
-    // Re-arm the stopped watchdog after the last pulse: twice the largest step gap seen, from the
-    // last completed move or this one. Until a gap has been measured (first move after boot) wait
-    // the full cap, so a slow door is not cut off before its second step.
-    const uint32_t gap_ms = std::max(enc_step_gap_ms_, enc_move_gap_ms_);
-    const uint32_t watchdog_ms = gap_ms == 0
-        ? ENC_STOPPED_WATCHDOG_MAX_MS
-        : clamp(2 * gap_ms, ENC_STOPPED_WATCHDOG_MIN_MS, ENC_STOPPED_WATCHDOG_MAX_MS);
-    set_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED, watchdog_ms,
+    set_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED, this->encoder_stopped_watchdog_ms(),
         [this] { this->check_encoder_stopped(); });
+}
+
+uint32_t RATGDOComponent::encoder_stopped_watchdog_ms() const
+{
+    // Twice the largest step gap seen, from the last completed move or this one. Until a gap has
+    // been measured (first move after boot, or a move resumed right after a stop) wait the full
+    // cap, so a slow door is not cut off before its next step.
+    if (flags_.enc_resumed && enc_move_gap_ms_ == 0) {
+        return ENC_STOPPED_WATCHDOG_MAX_MS;
+    }
+    const uint32_t gap_ms = std::max(enc_step_gap_ms_, enc_move_gap_ms_);
+    return gap_ms == 0 ? ENC_STOPPED_WATCHDOG_MAX_MS
+                       : clamp(2 * gap_ms, ENC_STOPPED_WATCHDOG_MIN_MS, ENC_STOPPED_WATCHDOG_MAX_MS);
 }
 
 void RATGDOComponent::check_encoder_stopped()
@@ -1226,6 +1250,7 @@ void RATGDOComponent::check_encoder_stopped()
     // Clear enc_travel_dir_ now so the next move starts with a fresh latch.
     enc_travel_dir_ = 0;
     enc_reverse_count_ = 0;
+    flags_.enc_resumed = false;
     // The largest step gap of this move sizes the watchdog of the next one; a move with no
     // measured gap (a single step) keeps the previous value
     if (enc_move_gap_ms_ != 0) {
