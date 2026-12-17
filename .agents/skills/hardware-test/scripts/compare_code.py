@@ -120,6 +120,7 @@ def code_lines(
     objdump: str,
     elf: Path,
     names: list[str],
+    *,
     skip: Ranges,
     loaded: Ranges,
     syms,
@@ -270,8 +271,24 @@ def main() -> None:
     loaded_a, loaded_b = loaded_ranges(objdump, elf_a), loaded_ranges(objdump, elf_b)
     syms_a, syms_b = symbols(objdump, elf_a), symbols(objdump, elf_b)
     named_a, named_b = [0], [0]
-    lines_a = code_lines(objdump, elf_a, code_a, blank_a, loaded_a, syms_a, named_a)
-    lines_b = code_lines(objdump, elf_b, code_b, blank_b, loaded_b, syms_b, named_b)
+    lines_a = code_lines(
+        objdump,
+        elf_a,
+        code_a,
+        skip=blank_a,
+        loaded=loaded_a,
+        syms=syms_a,
+        counter=named_a,
+    )
+    lines_b = code_lines(
+        objdump,
+        elf_b,
+        code_b,
+        skip=blank_b,
+        loaded=loaded_b,
+        syms=syms_b,
+        counter=named_b,
+    )
     print(
         f"code: {named_a[0]} / {named_b[0]} address values compared by the symbol they point into"
     )
