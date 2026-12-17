@@ -315,7 +315,7 @@ async def to_code(config):
         esp32.add_idf_component(
             name="secplus",
             repo="https://github.com/ratgdo/secplus.git",
-            ref="add-esp-idf-support",
+            ref="a4036e02b5d4c834961eced034773088074efb00",  # add-esp-idf-support
         )
     else:
         cg.add_library(
@@ -326,7 +326,7 @@ async def to_code(config):
     if CORE.is_esp8266:
         cg.add_library(
             name="espsoftwareserial",
-            repository="https://github.com/ratgdo/espsoftwareserial#autobaud",
+            repository="https://github.com/ratgdo/espsoftwareserial#57f1aa7f5d25be1389bcc6611035588e57ab17c8",  # autobaud
             version=None,
         )
 
@@ -336,7 +336,6 @@ async def to_code(config):
         cg.add_build_flag("-DPROTOCOL_SECPLUSV2")
     elif config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
         cg.add_build_flag("-DPROTOCOL_DRYCONTACT")
-    cg.add(var.init_protocol())
 
     # RATGDOComponent::setup() subscribes to door_state
     subscribe_door_state()
