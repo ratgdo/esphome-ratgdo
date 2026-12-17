@@ -226,7 +226,17 @@ void RATGDOComponent::encoder_received(const DoorState door_state)
     // Dry contact encoder builds have no limit switches, so the encoder is the only source of door
     // state; the protocol state is only what sync() derived from it at boot. Arbitrating against it
     // dropped a CLOSED or OPEN when no move had latched manual operation yet (short moves, or the
-    // moves after a calibration reset), leaving the door shown OPEN at its closed end.
+    // moves after a calibration reset), leaving the door shown OPEN at its closed end. Motion is
+    // still only reported after PROTOCOL_STALE_MS, so a one-step wobble at a limit is not OPENING.
+    if (door_state == DoorState::OPENING || door_state == DoorState::CLOSING) {
+        if (this->encoder_motion_onset_ms_ == 0) {
+            this->encoder_motion_onset_ms_ = millis();
+        } else if (millis() - this->encoder_motion_onset_ms_ > PROTOCOL_STALE_MS) {
+            this->set_resolved_door_state(door_state);
+        }
+        return;
+    }
+    this->encoder_motion_onset_ms_ = 0;
     this->set_resolved_door_state(door_state);
 #else
     this->encoder_door_state_ = door_state;
@@ -1308,6 +1318,12 @@ void RATGDOComponent::check_encoder_stopped()
             update_pref = true;
             ESP_LOGI(TAG, "Encoder: CLOSED boundary extended to %d (min=%d max=%d)", enc_last_, enc_min_, enc_max_);
             this->encoder_received(DoorState::CLOSED);
+        } else if (dist_closed == 0) {
+            // Back exactly on the CLOSED boundary after a wobble away from it (the move was latched
+            // in the away direction): still closed, the boundary itself is unchanged
+            this->encoder_received(DoorState::CLOSED);
+        } else if (dist_open == 0) {
+            this->encoder_received(DoorState::OPEN);
         } else {
             this->encoder_received(DoorState::STOPPED);
         }
