@@ -2,15 +2,13 @@ from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import sensor
 import esphome.config_validation as cv
-from esphome.const import CONF_ID
 from esphome.types import ConfigType
 
 from .. import (
     CONF_RATGDO_ID,
-    DUMP_TAG,
-    ENTITY_DUMP,
     OBSERVED_BY_TYPE,
     RATGDO_CLIENT_SCHMEA,
+    add_entity_dump,
     enable_distance,
     observe,
     ratgdo_ns,
@@ -20,6 +18,7 @@ from .. import (
 )
 
 CONF_DISTANCE = "distance"
+CONF_ENCODER = "encoder"
 CONF_DISTANCE_SENSOR_ID = "distance_sensor_id"
 
 DEPENDENCIES = ["ratgdo"]
@@ -41,15 +40,12 @@ TYPES = {
     "paired_devices_keypads": ("Paired Keypads", cg.uint8),
     "paired_devices_wall_controls": ("Paired Wall Controls", cg.uint8),
     "paired_devices_accessories": ("Paired Accessories", cg.uint8),
-    "distance": ("Distance", None),
-    "encoder": ("Encoder", None),
 }
 
 # One generated function per published type, subscribed through the hub's set_<type>_publisher()
 PUBLISHERS = {
     key: cg.HubFunction(key, cg.void, [(value_type, "value")])
     for key, (_, value_type) in TYPES.items()
-    if value_type is not None
 }
 
 
@@ -66,7 +62,8 @@ VL53L4CXSensor = cg.esphome_ns.namespace("vl53l4cx").class_("VL53L4CXSensor")
 
 _BASE_SCHEMA = sensor.sensor_schema().extend(RATGDO_CLIENT_SCHMEA)
 _SCHEMAS = {sensor_type: _BASE_SCHEMA for sensor_type in TYPES}
-_SCHEMAS["encoder"] = sensor.sensor_schema(RATGDOEncoderSensor).extend(
+# Distance and encoder have classes of their own
+_SCHEMAS[CONF_ENCODER] = sensor.sensor_schema(RATGDOEncoderSensor).extend(
     RATGDO_CLIENT_SCHMEA
 )
 _SCHEMAS[CONF_DISTANCE] = (
@@ -100,23 +97,19 @@ CONFIG_SCHEMA = cv.All(
 
 async def to_code(config):
     sensor_type = config[CONF_TYPE]
-    if sensor_type == CONF_DISTANCE:
-        source = await cg.get_variable(config[CONF_DISTANCE_SENSOR_ID])
-        var = cg.new_Pvariable(config[CONF_ID], source)
-        await sensor.register_sensor(var, config)
+    if sensor_type not in TYPES:
+        # Distance and encoder stay components (the encoder for its place in the setup order,
+        # see ratgdo_encoder_sensor.h)
+        args = []
+        if sensor_type == CONF_DISTANCE:
+            args.append(await cg.get_variable(config[CONF_DISTANCE_SENSOR_ID]))
+            cg.add_define("RATGDO_USE_DISTANCE_SENSOR")
+            subscribe_distance()
+        else:
+            cg.add_define("RATGDO_USE_ENCODER")
+        var = await sensor.new_sensor(config, *args)
         await cg.register_component(var, config)
         await register_ratgdo_child(var, config)
-        cg.add_define("RATGDO_USE_DISTANCE_SENSOR")
-        subscribe_distance()
-        return
-
-    if sensor_type == "encoder":
-        # Keeps its component: see ratgdo_encoder_sensor.h
-        var = cg.new_Pvariable(config[CONF_ID])
-        await sensor.register_sensor(var, config)
-        await cg.register_component(var, config)
-        await register_ratgdo_child(var, config)
-        cg.add_define("RATGDO_USE_ENCODER")
         return
 
     var = await sensor.new_sensor(config)
@@ -125,12 +118,4 @@ async def to_code(config):
     publisher.add(hub, parent_ref(var).publish_state(publisher.param("value")))
     if (observed := OBSERVED_BY_TYPE.get(sensor_type)) is not None:
         observe(observed)
-    ENTITY_DUMP.add(
-        hub,
-        sensor.sensor_ns.log_sensor(
-            DUMP_TAG,
-            "  ",
-            cg.RawExpression(f'LOG_STR_LITERAL("RATGDO {TYPES[sensor_type][0]}")'),
-            parent_ref(var),
-        ),
-    )
+    add_entity_dump(hub, sensor.sensor_ns.log_sensor, TYPES[sensor_type][0], var)

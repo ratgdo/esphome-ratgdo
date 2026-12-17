@@ -6,10 +6,9 @@ from esphome.types import ConfigType
 
 from .. import (
     CONF_RATGDO_ID,
-    DUMP_TAG,
-    ENTITY_DUMP,
     ENTITY_SETUP,
     RATGDO_CLIENT_SCHMEA,
+    add_entity_dump,
     ratgdo_ns,
     subscribe_manually_operated,
     subscribe_vehicle_arriving,
@@ -103,15 +102,11 @@ async def to_code(config):
     # The motor sensor stays unknown until the opener reports it
     if sensor_type != "motor":
         ENTITY_SETUP.add(hub, parent_ref(var).publish_initial_state(False))
-    label = sensor_type.replace("_", " ").title()
-    ENTITY_DUMP.add(
+    add_entity_dump(
         hub,
-        binary_sensor.binary_sensor_ns.log_binary_sensor(
-            DUMP_TAG,
-            "  ",
-            cg.RawExpression(f'LOG_STR_LITERAL("RATGDO {label}")'),
-            parent_ref(var),
-        ),
+        binary_sensor.binary_sensor_ns.log_binary_sensor,
+        sensor_type.replace("_", " ").title(),
+        var,
     )
 
     if sensor_type in VEHICLE_SENSOR_TYPES:
