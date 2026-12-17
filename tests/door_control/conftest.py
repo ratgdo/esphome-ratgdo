@@ -54,3 +54,9 @@ def sp2_enc(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
 def sp2(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
     """Security+ 2.0 without an encoder."""
     yield from _door(door_lib, "secplus2")
+
+
+@pytest.fixture
+def sp1(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
+    """Security+ 1.0 (v25iboard_secplusv1), with the real Secplus1 door sequencing."""
+    yield from _door(door_lib, "secplus1")

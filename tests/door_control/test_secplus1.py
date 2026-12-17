@@ -1,0 +1,133 @@
+"""Security+ 1.0, where the door has one toggle button: Secplus1Door turns open, close and stop into
+toggle sequences and follows the door status the opener reports when polled. The opener here
+reports each state twice in a row, which is how a status is confirmed without a 0x37 wall panel.
+These record main's behaviour; test_known_bugs.py holds the cases main gets wrong.
+"""
+
+from __future__ import annotations
+
+from .door import Door
+
+
+def test_status_is_published_once_confirmed(sp1: Door) -> None:
+    sp1.opener("CLOSED")
+    m = sp1.mark()
+    sp1.status(0x01)
+    assert sp1.states(m) == []
+    assert sp1.state == "CLOSED"
+    sp1.status(0x01)
+    assert sp1.states(m) == ["OPENING"]
+
+
+def test_0x37_panel_status_needs_no_confirmation(sp1: Door) -> None:
+    sp1.panel_0x37().status(0x05)
+    assert sp1.state == "CLOSED"
+    m = sp1.mark()
+    sp1.open()
+    # A 0x37 panel polls the opener itself, so no status query is queued after the toggle
+    assert sp1.transmits(m) == ["TOGGLE_DOOR_PRESS"]
+    sp1.wait(600).status(0x01)
+    assert sp1.states(m) == ["OPENING"]
+
+
+def test_closed_at_rest_0x51(sp1: Door) -> None:
+    """Some openers report 0x51 for closed at rest (#582)."""
+    sp1.status(0x51).status(0x51)
+    assert sp1.state == "CLOSED"
+
+
+def test_command_bytes_are_not_a_status(sp1: Door) -> None:
+    sp1.opener("CLOSED")
+    m = sp1.mark()
+    sp1.status(0x32).status(0x32)
+    assert sp1.states(m) == []
+
+
+def test_open_from_closed_is_one_toggle(sp1: Door) -> None:
+    sp1.opener("CLOSED")
+    m = sp1.mark()
+    sp1.open()
+    assert sp1.transmits(m) == ["TOGGLE_DOOR_PRESS", "QUERY_DOOR_STATUS in 600"]
+    sp1.wait(600).opener("OPENING").wait(10000).opener("OPEN")
+    assert sp1.toggles(m) == 1
+    assert sp1.states(m) == ["OPENING", "OPEN"]
+
+
+def test_close_from_open_is_one_toggle(sp1: Door) -> None:
+    sp1.opener("OPEN")
+    m = sp1.mark()
+    sp1.close().wait(600).opener("CLOSING")
+    assert sp1.toggles(m) == 1
+    assert sp1.state == "CLOSING"
+
+
+def test_stop_while_opening_is_one_toggle(sp1: Door) -> None:
+    sp1.opener("CLOSED").open().wait(600).opener("OPENING")
+    m = sp1.mark()
+    sp1.stop().wait(600).opener("STOPPED").wait(3000)
+    assert sp1.toggles(m) == 1
+    assert sp1.state == "STOPPED"
+
+
+def test_stop_while_closing_toggles_again_once_it_reverses(sp1: Door) -> None:
+    """A toggle while closing reverses the door; the second toggle stops it."""
+    sp1.opener("OPEN").close().wait(600).opener("CLOSING")
+    m = sp1.mark()
+    sp1.stop()
+    assert sp1.toggles(m) == 1
+    sp1.wait(600).opener("OPENING")
+    assert sp1.toggles(m) == 2
+    sp1.wait(600).opener("STOPPED").wait(3000)
+    assert sp1.toggles(m) == 2
+    assert sp1.states(m) == ["OPENING", "STOPPED"]
+
+
+def test_open_from_stopped_takes_three_toggles(sp1: Door) -> None:
+    """From STOPPED a toggle closes; toggling at CLOSING and again at STOPPED makes it open."""
+    sp1.opener("STOPPED")
+    m = sp1.mark()
+    sp1.open()
+    assert sp1.toggles(m) == 1
+    sp1.wait(600).opener("CLOSING")
+    assert sp1.toggles(m) == 2
+    sp1.wait(600).opener("STOPPED")
+    assert sp1.toggles(m) == 3
+    sp1.wait(600).opener("OPENING").wait(3000)
+    assert sp1.toggles(m) == 3
+    assert sp1.states(m) == ["CLOSING", "STOPPED", "OPENING"]
+
+
+def test_sequence_follows_the_first_unconfirmed_report(sp1: Door) -> None:
+    sp1.opener("STOPPED")
+    m = sp1.mark()
+    sp1.open().wait(600).status(0x04)
+    assert sp1.toggles(m) == 2
+    assert sp1.state == "STOPPED"
+
+
+def test_sequence_expires_after_two_seconds(sp1: Door) -> None:
+    sp1.opener("STOPPED")
+    m = sp1.mark()
+    sp1.open().wait(2000)
+    assert sp1.logs("Door state callback expired", m)
+    sp1.wait(500).opener("CLOSING").wait(3000)
+    assert sp1.toggles(m) == 1
+    assert sp1.state == "CLOSING"
+
+
+def test_close_while_opening_stops_then_closes(sp1: Door) -> None:
+    sp1.opener("CLOSED").open().wait(600).opener("OPENING")
+    m = sp1.mark()
+    sp1.close()
+    assert sp1.toggles(m) == 1
+    sp1.wait(1500).opener("STOPPED")
+    assert sp1.toggles(m) == 2
+    sp1.wait(600).opener("CLOSING")
+    assert sp1.states(m) == ["STOPPED", "CLOSING"]
+
+
+def test_toggle_is_one_toggle_in_any_state(sp1: Door) -> None:
+    sp1.opener("STOPPED")
+    m = sp1.mark()
+    sp1.toggle().wait(3000)
+    assert sp1.toggles(m) == 1

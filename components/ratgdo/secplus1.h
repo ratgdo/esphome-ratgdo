@@ -14,6 +14,7 @@
 #include "observable.h"
 #include "protocol.h"
 #include "ratgdo_state.h"
+#include "secplus1_door.h"
 
 namespace esphome {
 
@@ -37,19 +38,6 @@ namespace secplus1 {
     static const TxPacket toggle_lock = { 0x34, 0x35 };
 
     static const uint8_t secplus1_states[] PROGMEM = { 0x35, 0x35, 0x35, 0x35, 0x33, 0x33, 0x53, 0x53, 0x38, 0x3A, 0x3A, 0x3A, 0x39, 0x38, 0x3A, 0x38, 0x3A, 0x39, 0x3A };
-
-    ENUM_SPARSE(CommandType, uint8_t,
-        (TOGGLE_DOOR_PRESS, 0x30),
-        (TOGGLE_DOOR_RELEASE, 0x31),
-        (TOGGLE_LIGHT_PRESS, 0x32),
-        (TOGGLE_LIGHT_RELEASE, 0x33),
-        (TOGGLE_LOCK_PRESS, 0x34),
-        (TOGGLE_LOCK_RELEASE, 0x35),
-        (QUERY_DOOR_STATUS_0x37, 0x37),
-        (QUERY_DOOR_STATUS, 0x38),
-        (OBSTRUCTION, 0x39),
-        (QUERY_OTHER_STATUS, 0x3A),
-        (UNKNOWN, 0xFF), )
 
     struct RxCommand {
         CommandType req;
@@ -86,7 +74,9 @@ namespace secplus1 {
         RUNNING,
     };
 
-    class Secplus1 final {
+    class Secplus1 final : public Secplus1Door<Secplus1> {
+        friend class Secplus1Door<Secplus1>;
+
     public:
         void setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
         void loop();
@@ -97,24 +87,6 @@ namespace secplus1 {
 
         void light_action(LightAction action);
         void lock_action(LockAction action);
-        void door_action(DoorAction action);
-        void set_door_state_expiry();
-        void cancel_door_state_expiry();
-
-        // See RATGDOComponent::on_door_state() in ratgdo.h for detailed
-        // explanation of why the callback runs before the expiry check.
-        template <typename F>
-        void on_door_state(F&& callback)
-        {
-            using Cb = std::decay_t<F>;
-            this->on_door_state_([this, cb = Cb(std::forward<F>(callback))](DoorState s) {
-                cb(s);
-                if (!this->on_door_state_.count()) {
-                    this->cancel_door_state_expiry();
-                }
-            });
-            this->set_door_state_expiry();
-        }
 
         Result call(Args args);
 
@@ -148,7 +120,6 @@ namespace secplus1 {
 
         void toggle_light();
         void toggle_lock();
-        void toggle_door();
         void query_status();
 
         // Pointers first (4-byte aligned)
