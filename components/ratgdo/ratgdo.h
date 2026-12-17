@@ -538,6 +538,7 @@ protected:
         uint8_t enc_first_update : 1; // set in set_encoder_sensor(); flags_ zero-inits to 0
         uint8_t enc_commanded_stop_pending : 1;
         uint8_t enc_resumed : 1; // this move carried on soon after a stop; see on_encoder_update()
+        uint8_t enc_moving : 1; // this move has stepped twice the same way (not a one-step wobble)
 #ifdef PROTOCOL_DRYCONTACT
         uint8_t enc_reversal_after_stop : 1; // the reversal being counted began after a STOP was sent
 #endif
