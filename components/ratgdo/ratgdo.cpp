@@ -892,6 +892,15 @@ void RATGDOComponent::door_toggle() { this->door_action(DoorAction::TOGGLE); }
 
 void RATGDOComponent::door_action(DoorAction action)
 {
+#if defined(RATGDO_USE_ENCODER) && defined(PROTOCOL_DRYCONTACT)
+    // A STOP ratgdo sends while the encoder sees the door moving (Home Assistant Stop, a stop
+    // before a close or position move, a wrong-direction correction) ends the move mid-travel, so
+    // it is handled like a position stop: STOPPED, nothing learned. During a calibration move it
+    // would otherwise be saved as a boundary.
+    if (action == DoorAction::STOP && enc_travel_dir_ != 0) {
+        flags_.enc_position_stop_pending = true;
+    }
+#endif
 #ifdef RATGDO_USE_CLOSING_DELAY
     if (*this->closing_delay > 0 && (action == DoorAction::CLOSE || (action == DoorAction::TOGGLE && *this->door_state != DoorState::CLOSED))) {
         this->door_action_delayed = DoorActionDelayed::YES;
@@ -1242,9 +1251,9 @@ void RATGDOComponent::check_encoder_stopped()
         ? (flags_.reverse_encoder ? DoorState::OPEN : DoorState::CLOSED)
         : (flags_.reverse_encoder ? DoorState::CLOSED : DoorState::OPEN);
 
-    // A stop sent by TIMEOUT_MOVE_TO_POSITION (a mid-travel position command) is never a limit: the
-    // door may have landed near a boundary by coincidence, or a boundary may still be uncalibrated
-    // after a calibration reset. Report STOPPED; a position stop never learns or snaps a boundary,
+    // A stop ratgdo sent mid-move (TIMEOUT_MOVE_TO_POSITION, or on dry contact any STOP, see
+    // door_action()) is never a limit: the door may have landed near a boundary by coincidence, or
+    // a boundary may still be uncalibrated after a calibration reset. Report STOPPED; a position stop never learns or snaps a boundary,
     // it only widens a calibrated one the door stopped past.
     if (flags_.enc_position_stop_pending) {
         flags_.enc_position_stop_pending = false;
