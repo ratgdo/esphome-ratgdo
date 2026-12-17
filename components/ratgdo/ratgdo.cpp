@@ -314,15 +314,18 @@ void RATGDOComponent::set_resolved_door_state(const DoorState door_state)
 
 #if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
     // Without limit switches OPEN and CLOSED are reported when the encoder stopped watchdog fires,
-    // seconds after the door arrived; time the travel to the last encoder step instead
+    // seconds after the door arrived, and OPENING and CLOSING after the motion debounce; time the
+    // travel from the first encoder step of the move to the last instead
+    const uint32_t started_ms = this->encoder_motion_onset_ms_ != 0 ? this->encoder_motion_onset_ms_ : millis();
     const uint32_t arrived_ms = this->enc_last_step_ms_ != 0 ? this->enc_last_step_ms_ : millis();
 #else
-    const uint32_t arrived_ms = millis();
+    const uint32_t started_ms = millis();
+    const uint32_t arrived_ms = started_ms;
 #endif
     // opening duration calibration
     if (*this->opening_duration == 0) {
         if (door_state == DoorState::OPENING && prev_door_state == DoorState::CLOSED) {
-            this->start_opening = millis();
+            this->start_opening = started_ms;
         }
         if (door_state == DoorState::OPEN && prev_door_state == DoorState::OPENING && this->start_opening > 0) {
             auto duration = (arrived_ms - this->start_opening) / 1000;
@@ -335,7 +338,7 @@ void RATGDOComponent::set_resolved_door_state(const DoorState door_state)
     // closing duration calibration
     if (*this->closing_duration == 0) {
         if (door_state == DoorState::CLOSING && prev_door_state == DoorState::OPEN) {
-            this->start_closing = millis();
+            this->start_closing = started_ms;
         }
         if (door_state == DoorState::CLOSED && prev_door_state == DoorState::CLOSING && this->start_closing > 0) {
             auto duration = (arrived_ms - this->start_closing) / 1000;
@@ -814,6 +817,18 @@ void RATGDOComponent::cancel_door_state_expiry()
 
 void RATGDOComponent::door_open()
 {
+#if defined(RATGDO_USE_ENCODER) && defined(PROTOCOL_DRYCONTACT)
+    if (this->encoder_stop_outstanding()) {
+        // A STOP was sent and the door still shows moving; another pulse now would start it again.
+        // Open is now the latest request.
+        this->on_door_state([this](DoorState s) {
+            if (s == DoorState::STOPPED) {
+                this->door_open();
+            }
+        });
+        return;
+    }
+#endif
     if (*this->door_state == DoorState::OPENING) {
         if (this->on_door_state_.count()) {
             // A close or move is queued behind a STOP already sent; open is now the latest request
@@ -826,6 +841,11 @@ void RATGDOComponent::door_open()
         return; // gets ignored by opener
     }
 
+    if (this->on_door_state_.count()) {
+        // A close retry or position move still waiting for STOPPED is replaced by this open
+        this->on_door_state_.clear();
+        this->cancel_door_state_expiry();
+    }
 #ifdef RATGDO_USE_ENCODER
     // Record intended direction so on_encoder_update can detect a wrong-way GDO response.
     enc_intended_dir_ = 1;
