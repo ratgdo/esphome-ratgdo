@@ -286,6 +286,24 @@ public:
     void presence_change(bool sensor_value);
 #endif
 
+    // Binary sensor platform: each configured type's generated function (cg.HubFunction) subscribes here
+    void set_motion_publisher(void (*fn)(MotionState)) { this->subscribe_motion_state(fn); }
+    void set_obstruction_publisher(void (*fn)(ObstructionState)) { this->subscribe_obstruction_state(fn); }
+    void set_motor_publisher(void (*fn)(MotorState)) { this->subscribe_motor_state(fn); }
+    void set_button_publisher(void (*fn)(ButtonState)) { this->subscribe_button_state(fn); }
+#ifdef RATGDO_USE_ENCODER
+    void set_manually_operated_publisher(void (*fn)(ManuallyOperatedState)) { this->subscribe_manually_operated_state(fn); }
+#endif
+#ifdef RATGDO_USE_VEHICLE_SENSORS
+    void set_vehicle_detected_publisher(void (*fn)(VehicleDetectedState)) { this->subscribe_vehicle_detected_state(fn); }
+    void set_vehicle_arriving_publisher(void (*fn)(VehicleArrivingState)) { this->subscribe_vehicle_arriving_state(fn); }
+    void set_vehicle_leaving_publisher(void (*fn)(VehicleLeavingState)) { this->subscribe_vehicle_leaving_state(fn); }
+#endif
+#ifdef RATGDO_USE_ENTITY_PUBLISHERS
+    HUB_PUBLISHER(entity_setup)
+    HUB_PUBLISHER(entity_dump, const char*)
+#endif
+
     // light
     void light_toggle();
     void light_on();
