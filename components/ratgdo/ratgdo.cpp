@@ -1225,6 +1225,13 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
 
     set_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED, this->encoder_stopped_watchdog_ms(),
         [this] { this->check_encoder_stopped(); });
+#ifdef PROTOCOL_DRYCONTACT
+    // The stop report moved later, so a callback waiting for it (close or move after a stop) must
+    // not expire first
+    if (this->on_door_state_.count()) {
+        this->set_door_state_expiry();
+    }
+#endif
 }
 
 uint32_t RATGDOComponent::encoder_stopped_watchdog_ms() const
