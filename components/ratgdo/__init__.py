@@ -364,9 +364,10 @@ def validate_hub_has_encoder(config: ConfigType, entity: str) -> None:
 
 
 # Child entities without a class of their own publish their first state from the hub's setup()
-# and log their config from its dump_config(). Both hooks sit under ENTITY_DUMP's define, so every
-# such child adds an ENTITY_DUMP item, including one that also adds to ENTITY_SETUP.
-ENTITY_SETUP = cg.HubFunction("entity_setup", cg.void, [])
+# and log their config from its dump_config(); both hooks are declared under one define.
+ENTITY_SETUP = cg.HubFunction(
+    "entity_setup", cg.void, [], define="RATGDO_USE_ENTITY_PUBLISHERS"
+)
 ENTITY_DUMP = cg.HubFunction(
     "entity_dump",
     cg.void,
