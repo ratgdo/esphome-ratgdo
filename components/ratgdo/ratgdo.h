@@ -299,6 +299,13 @@ public:
     void set_vehicle_arriving_publisher(void (*fn)(VehicleArrivingState)) { this->subscribe_vehicle_arriving_state(fn); }
     void set_vehicle_leaving_publisher(void (*fn)(VehicleLeavingState)) { this->subscribe_vehicle_leaving_state(fn); }
 #endif
+    // Sensor platform, the same way
+    void set_openings_publisher(void (*fn)(uint16_t)) { this->subscribe_openings(fn); }
+    void set_paired_devices_total_publisher(void (*fn)(uint8_t)) { this->subscribe_paired_devices_total(fn); }
+    void set_paired_devices_remotes_publisher(void (*fn)(uint8_t)) { this->subscribe_paired_remotes(fn); }
+    void set_paired_devices_keypads_publisher(void (*fn)(uint8_t)) { this->subscribe_paired_keypads(fn); }
+    void set_paired_devices_wall_controls_publisher(void (*fn)(uint8_t)) { this->subscribe_paired_wall_controls(fn); }
+    void set_paired_devices_accessories_publisher(void (*fn)(uint8_t)) { this->subscribe_paired_accessories(fn); }
 #ifdef RATGDO_USE_ENTITY_PUBLISHERS
     HUB_PUBLISHER(entity_setup)
     HUB_PUBLISHER(entity_dump, const char*)
