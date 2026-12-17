@@ -83,8 +83,10 @@ and anything the opener reports must be tested on a real opener.
    `main` (what the PR fixes). `reference/recipes.md` has the cases used so far; reuse their letters.
 3. **Build both**, flash the control, run every case, flash the PR, run the same cases. Keep a serial
    capture running across the whole run so boot lines and reboots are recorded.
-4. **Wait for the board to settle after a flash**: about 65 s until Wi-Fi, the API and the boot sync are
-   done. A calibration started earlier can learn a range of a step or two and spoil every later case.
+4. **Wait for the board to settle after a flash or reboot**: wait for the `Boot seems successful` log line
+   (safe_mode, about 60 s after boot), then a few seconds more, before calibrating. Encoder bursts sent
+   during the preference save that follows lose steps, so the calibration learns a range of a few steps
+   and spoils every later case.
 5. **Check each run was valid before reading it** (see "Invalid runs"). Discard and redo invalid ones;
    mention them only if they taught something.
 6. **Report** on the PR (below), then tell whoever asked, with the comment link.
@@ -95,7 +97,8 @@ and anything the opener reports must be tested on a real opener.
   position timer, or the move ended at a limit), so a different code path ran.
 - A Home Assistant Stop sent before the device reported OPENING or CLOSING: the firmware answers
   "The door is not moving." and sends nothing. Send the next command after the state change is logged.
-- A calibration range collapsed to a few steps because it started right after a flash.
+- A calibration range collapsed to a few steps because it ran before `Boot seems successful` (steps lost
+  during the preference save that follows it).
 - A plan runner that never ran its steps (an `execute_service` that was not awaited in newer
   aioesphomeapi releases, a quadrature sequence that started at 00 from the idle 11). Check that the
   device counted every step (`Encoder: step=` at the expected values) before reading the verdict.
