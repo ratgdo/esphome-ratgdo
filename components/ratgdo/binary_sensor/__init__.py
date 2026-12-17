@@ -45,7 +45,6 @@ PUBLISHERS = {
     for key, state in _STATES.items()
 }
 
-# Types whose hub observable is sized by its subscriber count
 # Types whose hub state is an optional single_observable (see OPTIONAL_OBSERVABLES)
 _OBSERVED = {
     "motion": "motion_state",
@@ -53,6 +52,7 @@ _OBSERVED = {
     "motor": "motor_state",
     "button": "button_state",
 }
+# Types whose hub observable is sized by its subscriber count
 _SUBSCRIBE = {
     "manually_operated": subscribe_manually_operated,
     "vehicle_detected": subscribe_vehicle_detected,
