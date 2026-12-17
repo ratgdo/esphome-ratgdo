@@ -897,10 +897,11 @@ void RATGDOComponent::send_door_action(DoorAction action)
     // Toggle or an Open while closing, a stop before a close or position move, a wrong-direction
     // correction) usually ends the move mid-travel, so it is handled like a position stop:
     // STOPPED, nothing learned. During a calibration move it would otherwise be saved as a
-    // boundary. A pulse that reverses the door instead is unmarked by the reversal. Only a STOP
-    // is marked before motion is reported, so a pulse during a wobble at a limit is not.
+    // boundary. A pulse that reverses the door instead is unmarked by the reversal. Other than a
+    // STOP, only a pulse once the door has stepped twice the same way (or shows moving) is
+    // marked, so a pulse during a one-step wobble at a limit is not.
     if (enc_travel_dir_ != 0
-        && (action == DoorAction::STOP || *this->door_state == DoorState::OPENING || *this->door_state == DoorState::CLOSING)) {
+        && (action == DoorAction::STOP || flags_.enc_moving || *this->door_state == DoorState::OPENING || *this->door_state == DoorState::CLOSING)) {
         flags_.enc_commanded_stop_pending = true;
     }
 #endif
@@ -1155,14 +1156,17 @@ void RATGDOComponent::on_encoder_update(int16_t raw)
         enc_travel_dir_ = enc_last_dir_; // first step of a new move
         enc_reverse_count_ = 0;
         flags_.enc_commanded_stop_pending = false; // belongs to an earlier move
+        flags_.enc_moving = false;
     } else if (enc_last_dir_ != enc_travel_dir_) {
         if (++enc_reverse_count_ >= ENC_DIRECTION_CHANGE_THRESHOLD) {
             enc_travel_dir_ = enc_last_dir_; // confirmed real reversal
             enc_reverse_count_ = 0;
             flags_.enc_commanded_stop_pending = false; // the move a STOP ended is over
+            flags_.enc_moving = true;
         }
     } else {
         enc_reverse_count_ = 0; // step agrees with dominant direction; reset counter
+        flags_.enc_moving = true;
     }
 
     ESP_LOGD(TAG, "Encoder: step=%d min=%d max=%d", raw, enc_min_, enc_max_);
