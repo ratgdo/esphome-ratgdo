@@ -264,7 +264,7 @@ void RATGDOComponent::set_resolved_door_state(const DoorState door_state)
 
     ESP_LOGD(TAG, "Door state=%s", LOG_STR_ARG(DoorState_to_string(door_state)));
 #if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
-    this->flags_.enc_stop_sent = false;
+    this->enc_stop_sent_ms_ = 0;
 #endif
 
 #ifdef RATGDO_USE_ENCODER
@@ -850,6 +850,7 @@ void RATGDOComponent::door_close()
         // must not send a second pulse while waiting for STOPPED
         this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
         this->door_action(DoorAction::STOP);
+        this->on_door_state_.clear(); // the latest request replaces an earlier one still waiting
         this->on_door_state([this](DoorState s) {
             if (s == DoorState::STOPPED) {
                 this->door_action(DoorAction::CLOSE);
@@ -923,13 +924,13 @@ void RATGDOComponent::door_action(DoorAction action)
     // STOP is a toggle pulse here, and the door still shows moving until the encoder stopped
     // watchdog fires; a second STOP in that time would start the door again
     if (action == DoorAction::STOP) {
-        if (this->flags_.enc_stop_sent) {
+        if (this->encoder_stop_outstanding()) {
             ESP_LOGD(TAG, "Stop already sent, waiting for the door to report stopped");
             return;
         }
-        this->flags_.enc_stop_sent = true;
+        this->enc_stop_sent_ms_ = millis() | 1; // 0 means none
     } else {
-        this->flags_.enc_stop_sent = false;
+        this->enc_stop_sent_ms_ = 0;
     }
 #endif
 #ifdef RATGDO_USE_CLOSING_DELAY
@@ -952,6 +953,7 @@ void RATGDOComponent::door_move_to_position(float position)
     if (*this->door_state == DoorState::OPENING || *this->door_state == DoorState::CLOSING) {
         this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
         this->door_action(DoorAction::STOP);
+        this->on_door_state_.clear(); // the latest request replaces an earlier one still waiting
         this->on_door_state([this, position](DoorState s) {
             if (s == DoorState::STOPPED) {
                 this->door_move_to_position(position);
@@ -1263,13 +1265,24 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
     set_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED, this->encoder_stopped_watchdog_ms(),
         [this] { this->check_encoder_stopped(); });
 #ifdef PROTOCOL_DRYCONTACT
-    // The stop report moved later, so a callback waiting for it (close or move after a stop) must
-    // not expire first
-    if (this->on_door_state_.count()) {
+    // The stop report moved later, so a callback waiting for a STOP we sent (close or move after a
+    // stop) must not expire first; other callbacks keep their normal expiry
+    if (this->on_door_state_.count() && this->encoder_stop_outstanding()) {
         this->set_door_state_expiry();
     }
 #endif
 }
+
+#ifdef PROTOCOL_DRYCONTACT
+bool RATGDOComponent::encoder_stop_outstanding() const
+{
+    // A STOP was sent and the door has not reported a new state yet. Bounded by the time a stopped
+    // door takes to be reported (the stopped watchdog plus coasting), so a door restarted from the
+    // wall in the meantime can be stopped again.
+    return this->enc_stop_sent_ms_ != 0
+        && millis() - this->enc_stop_sent_ms_ < this->encoder_stopped_watchdog_ms() + DOOR_STATE_CALLBACK_TIMEOUT;
+}
+#endif
 
 uint32_t RATGDOComponent::encoder_stopped_watchdog_ms() const
 {

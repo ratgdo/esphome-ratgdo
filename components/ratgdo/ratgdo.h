@@ -234,6 +234,9 @@ public:
     void on_encoder_update(int16_t raw, uint32_t now_ms);
     void check_encoder_stopped();
     uint32_t encoder_stopped_watchdog_ms() const;
+#ifdef PROTOCOL_DRYCONTACT
+    bool encoder_stop_outstanding() const;
+#endif
     void recalculate_encoder_state();
     void encoder_apply_state(int16_t raw);
     void set_encoder_pin_a(InternalGPIOPin* pin) { enc_pin_a_ = pin; }
@@ -500,7 +503,6 @@ protected:
         uint8_t enc_first_update : 1; // set in set_encoder_sensor(); flags_ zero-inits to 0
         uint8_t enc_position_stop_pending : 1;
         uint8_t enc_resumed : 1; // this move carried on soon after a stop; see on_encoder_update()
-        uint8_t enc_stop_sent : 1; // dry contact: a STOP pulse was sent and the door has not reported a new state yet
 #endif
     } flags_ { 0 };
 
@@ -521,6 +523,9 @@ protected:
     uint16_t enc_move_gap_ms_ { 0 };
     uint32_t encoder_motion_onset_ms_ { 0 };
     uint32_t enc_last_step_ms_ { 0 }; // millis() of the last encoder step, 0 before the first
+#ifdef PROTOCOL_DRYCONTACT
+    uint32_t enc_stop_sent_ms_ { 0 }; // millis() | 1 when a STOP pulse was sent, 0 once the door reports a new state
+#endif
 
     int8_t enc_intended_dir_ { 0 }; // intended motion: +1=open, -1=close, 0=none
     bool enc_dir_correction_pending_ { false }; // set when wrong direction detected and correction is pending
