@@ -273,9 +273,10 @@ void RATGDOComponent::set_resolved_door_state(const DoorState door_state)
     if (encoder_sensor_ != nullptr) {
         if (door_state == DoorState::OPENING || door_state == DoorState::CLOSING) {
             // The latched direction outlives a move by up to the stopped watchdog; only trust it
-            // when the encoder stepped within the 2 s it used to be, so a new move reported soon
-            // after an old one ended is not compared with the old move's direction
-            if (enc_travel_dir_ != 0 && millis() - enc_last_step_ms_ < ENC_STOPPED_WATCHDOG_MIN_MS) {
+            // when the encoder stepped within the 2 s it used to be and the latest step agrees with
+            // it, so a new move or a reversal in progress is not compared with the old direction
+            if (enc_travel_dir_ != 0 && enc_last_dir_ == enc_travel_dir_
+                && millis() - enc_last_step_ms_ < ENC_STOPPED_WATCHDOG_MIN_MS) {
                 bool enc_is_opening = (enc_travel_dir_ > 0) ? !flags_.reverse_encoder : flags_.reverse_encoder;
                 bool proto_is_opening = (door_state == DoorState::OPENING);
                 if (enc_is_opening != proto_is_opening) {
