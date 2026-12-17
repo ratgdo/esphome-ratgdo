@@ -1164,6 +1164,16 @@ void RATGDOComponent::on_encoder_update(int16_t raw)
 
     ESP_LOGD(TAG, "Encoder: step=%d min=%d max=%d", raw, enc_min_, enc_max_);
 
+    // Derive in_motion from enc_travel_dir_ (the confirmed dominant direction)
+    // rather than enc_last_dir_ so that oscillation noise does not flip the
+    // reported door state or cancel the move-to-position timer.
+    // enc_travel_dir_ only changes after ENC_DIRECTION_CHANGE_THRESHOLD
+    // consecutive opposite steps.
+    int8_t effective_dir = (enc_travel_dir_ != 0) ? enc_travel_dir_ : enc_last_dir_;
+    DoorState in_motion = (effective_dir > 0)
+        ? (flags_.reverse_encoder ? DoorState::CLOSING : DoorState::OPENING)
+        : (flags_.reverse_encoder ? DoorState::OPENING : DoorState::CLOSING);
+
     if (flags_.enc_min_cal && flags_.enc_max_cal && enc_max_ != enc_min_) {
         int16_t dist_closed = static_cast<int16_t>(std::abs(raw - enc_min_));
         int16_t dist_open = static_cast<int16_t>(std::abs(raw - enc_max_));
@@ -1178,16 +1188,6 @@ void RATGDOComponent::on_encoder_update(int16_t raw)
                 pos = 1.0f - pos;
         }
         this->door_position = clamp(pos, 0.0f, 1.0f);
-
-        // Derive in_motion from enc_travel_dir_ (the confirmed dominant direction)
-        // rather than enc_last_dir_ so that oscillation noise does not flip the
-        // reported door state or cancel the move-to-position timer.
-        // enc_travel_dir_ only changes after ENC_DIRECTION_CHANGE_THRESHOLD
-        // consecutive opposite steps.
-        int8_t effective_dir = (enc_travel_dir_ != 0) ? enc_travel_dir_ : enc_last_dir_;
-        DoorState in_motion = (effective_dir > 0)
-            ? (flags_.reverse_encoder ? DoorState::CLOSING : DoorState::OPENING)
-            : (flags_.reverse_encoder ? DoorState::OPENING : DoorState::CLOSING);
 
         // Check if the door moved in the opposite direction from what was commanded.
 #if ENC_DIRECTION_CORRECTION_ENABLED
@@ -1217,6 +1217,13 @@ void RATGDOComponent::on_encoder_update(int16_t raw)
 #endif // ENC_DIRECTION_CORRECTION_ENABLED
         this->encoder_received(in_motion);
     }
+#ifdef PROTOCOL_DRYCONTACT
+    else {
+        // No limit switches: the encoder is the only source of motion, so report it during the
+        // calibration moves too, or the door shows its last end state and a Stop is refused.
+        this->encoder_received(in_motion);
+    }
+#endif
 
     // Re-arm the stopped watchdog after the last pulse
     set_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED, ENC_STOPPED_WATCHDOG_MS,
