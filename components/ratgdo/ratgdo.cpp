@@ -282,7 +282,11 @@ void RATGDOComponent::set_resolved_door_state(const DoorState door_state)
 
     ESP_LOGD(TAG, "Door state=%s", LOG_STR_ARG(DoorState_to_string(door_state)));
 #if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
-    this->enc_stop_sent_ms_ = 0; // any new state answers an outstanding STOP
+    // A stopped or end state answers an outstanding STOP. A change of direction does not: a
+    // coasting step can confirm a reversal that began before the STOP (see on_encoder_update())
+    if (door_state != DoorState::OPENING && door_state != DoorState::CLOSING) {
+        this->enc_stop_sent_ms_ = 0;
+    }
 #endif
 
 #ifdef RATGDO_USE_ENCODER
@@ -1253,10 +1257,23 @@ void RATGDOComponent::on_encoder_update(int16_t raw, uint32_t now_ms)
         enc_reverse_count_ = 0;
         flags_.enc_commanded_stop_pending = false; // belongs to an earlier move
     } else if (enc_last_dir_ != enc_travel_dir_) {
+#ifdef PROTOCOL_DRYCONTACT
+        if (enc_reverse_count_ == 0) {
+            flags_.enc_reversal_after_stop = this->enc_stop_sent_ms_ != 0;
+        }
+#endif
         if (++enc_reverse_count_ >= ENC_DIRECTION_CHANGE_THRESHOLD) {
             enc_travel_dir_ = enc_last_dir_; // confirmed real reversal
             enc_reverse_count_ = 0;
             flags_.enc_commanded_stop_pending = false; // the move a STOP ended is over
+#ifdef PROTOCOL_DRYCONTACT
+            // Every step of this reversal came after the STOP (the pulse reversed the door), so the
+            // door is moving again and a new STOP must be sent. A reversal that began before the
+            // STOP and is only confirmed by a coasting step keeps the STOP outstanding.
+            if (flags_.enc_reversal_after_stop) {
+                this->enc_stop_sent_ms_ = 0;
+            }
+#endif
         }
     } else {
         enc_reverse_count_ = 0; // step agrees with dominant direction; reset counter
