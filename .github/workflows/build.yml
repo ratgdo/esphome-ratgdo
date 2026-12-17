@@ -169,7 +169,7 @@ jobs:
         id: esphome-build
         with:
           yaml-file: ${{ matrix.firmware.file }}
-          version: beta
+          version: latest
       - name: Show ccache usage
         # The host runner has no ccache binary; size + object count is
         # the cheap stand-in for ccache -s.
