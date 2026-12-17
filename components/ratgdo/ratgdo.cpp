@@ -282,7 +282,11 @@ void RATGDOComponent::set_resolved_door_state(const DoorState door_state)
 
     ESP_LOGD(TAG, "Door state=%s", LOG_STR_ARG(DoorState_to_string(door_state)));
 #if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
-    this->enc_stop_sent_ms_ = 0;
+    // The STOP is answered once the door reports it is no longer moving; a direction change from a
+    // coasting step is not an answer
+    if (door_state != DoorState::OPENING && door_state != DoorState::CLOSING) {
+        this->enc_stop_sent_ms_ = 0;
+    }
 #endif
 
 #ifdef RATGDO_USE_ENCODER
