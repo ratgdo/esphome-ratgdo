@@ -397,7 +397,7 @@ namespace secplus1 {
             DoorState door_state;
             auto val = cmd.resp & 0x7;
             // 000 0x0 stopped
-            // 001 0x1 opening (or closed at rest when bit 4 is set, e.g. 0x51 / 0xB1)
+            // 001 0x1 opening, e.g. 0x01 / 0x11 (0x51 is closed at rest on some openers, #582)
             // 010 0x2 open
             // 100 0x4 closing
             // 101 0x5 closed
@@ -410,7 +410,7 @@ namespace secplus1 {
             } else if (val == 0x0 || val == 0x6) {
                 door_state = DoorState::STOPPED;
             } else if (val == 0x1) {
-                door_state = (cmd.resp & 0x10) ? DoorState::CLOSED : DoorState::OPENING;
+                door_state = (cmd.resp == 0x51) ? DoorState::CLOSED : DoorState::OPENING;
             } else if (val == 0x4) {
                 door_state = DoorState::CLOSING;
             } else {

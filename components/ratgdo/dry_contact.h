@@ -24,12 +24,13 @@ namespace dry_contact {
     using namespace esphome::ratgdo::protocol;
     using namespace esphome::gpio;
 
-    class DryContact : public Protocol {
+    class DryContact final {
     public:
         void setup(RATGDOComponent* ratgdo, Scheduler* scheduler,
             InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
         void loop();
         void dump_config();
+        void on_shutdown() { }
 
         void sync();
 
