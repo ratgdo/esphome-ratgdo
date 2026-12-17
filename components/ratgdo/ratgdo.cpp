@@ -956,7 +956,11 @@ void RATGDOComponent::door_move_to_position(float position)
     this->set_timeout(TIMEOUT_MOVE_TO_POSITION, operation_time,
         [this] {
 #ifdef RATGDO_USE_ENCODER
-            flags_.enc_position_stop_pending = true;
+            // Only a stop sent while the encoder sees the door moving marks the end of this move;
+            // a flag left behind by a move that never stepped would misclassify a later one
+            if (enc_travel_dir_ != 0) {
+                flags_.enc_position_stop_pending = true;
+            }
 #endif
             this->door_action(DoorAction::STOP);
         });
@@ -1142,6 +1146,7 @@ void RATGDOComponent::on_encoder_update(int16_t raw)
     if (enc_travel_dir_ == 0) {
         enc_travel_dir_ = enc_last_dir_; // first step of a new move
         enc_reverse_count_ = 0;
+        flags_.enc_position_stop_pending = false; // belongs to an earlier move
     } else if (enc_last_dir_ != enc_travel_dir_) {
         if (++enc_reverse_count_ >= ENC_DIRECTION_CHANGE_THRESHOLD) {
             enc_travel_dir_ = enc_last_dir_; // confirmed real reversal
@@ -1242,11 +1247,9 @@ void RATGDOComponent::check_encoder_stopped()
     // after a calibration reset. Report STOPPED without touching the calibration.
     if (flags_.enc_position_stop_pending) {
         flags_.enc_position_stop_pending = false;
+        update_pref = true; // keep the count, so a reboot resumes from here
         this->encoder_received(DoorState::STOPPED);
-        return;
-    }
-
-    if ((!flags_.enc_min_cal && decreasing) || (!flags_.enc_max_cal && !decreasing)) {
+    } else if ((!flags_.enc_min_cal && decreasing) || (!flags_.enc_max_cal && !decreasing)) {
         // First time seeing this boundary direction — calibrate it.
         if (decreasing) {
             enc_min_ = enc_last_;
@@ -1328,10 +1331,15 @@ void RATGDOComponent::check_encoder_stopped()
             // Within a step of the CLOSED boundary after a wobble away from it (the move was
             // latched in the away direction): still closed, with the same one-step tolerance as
             // sync(); the boundary itself is unchanged. Save the position so a reboot restores
-            // this end.
+            // this end. A wobble past the boundary widens it, so the saved count stays within the
+            // calibrated range (sync() clears the calibration otherwise).
+            enc_min_ = std::min(enc_min_, enc_last_);
+            enc_max_ = std::max(enc_max_, enc_last_);
             update_pref = true;
             this->encoder_received(DoorState::CLOSED);
         } else if (dist_open <= 1 && dist_open < dist_closed) {
+            enc_min_ = std::min(enc_min_, enc_last_);
+            enc_max_ = std::max(enc_max_, enc_last_);
             update_pref = true;
             this->encoder_received(DoorState::OPEN);
         } else {
