@@ -17,6 +17,7 @@ DRYCONTACT_ENC = ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_ENCODER"]
 VARIANTS = {
     "drycontact_enc": DRYCONTACT_ENC,
     "drycontact_enc_delay": [*DRYCONTACT_ENC, "-DRATGDO_USE_CLOSING_DELAY"],
+    "drycontact": ["-DPROTOCOL_DRYCONTACT"],
     "secplus2_enc": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_ENCODER"],
     "secplus2": ["-DPROTOCOL_SECPLUSV2"],
     "secplus1": ["-DPROTOCOL_SECPLUSV1"],
@@ -34,6 +35,7 @@ SECPLUS1_STATUS = {
 # Only present in builds with the matching switch
 CLOSING_DELAY_ONLY = {"dc_set_closing_delay"}
 SECPLUS1_ONLY = {"dc_sp1_status", "dc_sp1_set_0x37_panel"}
+DRYCONTACT_ONLY = {"dc_dry_open_limit", "dc_dry_close_limit", "dc_dry_discrete_pins"}
 ENCODER_ONLY = {
     "dc_load_calibration",
     "dc_set_reverse",
@@ -112,6 +114,9 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_received": ([h, ctypes.c_int], None),
         "dc_sp1_status": ([h, ctypes.c_int], None),
         "dc_sp1_set_0x37_panel": ([h, ctypes.c_int], None),
+        "dc_dry_open_limit": ([h, ctypes.c_int], None),
+        "dc_dry_close_limit": ([h, ctypes.c_int], None),
+        "dc_dry_discrete_pins": ([h], None),
         "dc_load_calibration": ([h] + [ctypes.c_int] * 5, None),
         "dc_set_reverse": ([h, ctypes.c_int], None),
         "dc_reverse": ([h], ctypes.c_int),
@@ -133,6 +138,8 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         absent |= CLOSING_DELAY_ONLY
     if "-DPROTOCOL_SECPLUSV1" not in flags:
         absent |= SECPLUS1_ONLY
+    if "-DPROTOCOL_DRYCONTACT" not in flags:
+        absent |= DRYCONTACT_ONLY
     for name, (args, res) in sigs.items():
         if name in absent:
             continue
@@ -264,6 +271,19 @@ class Door:
         self.lib.dc_sp1_set_0x37_panel(self.h, 1)
         return self
 
+    def open_limit(self, reached: bool) -> Door:
+        """The dry contact open limit switch input."""
+        return self._call(self.lib.dc_dry_open_limit, int(reached))
+
+    def close_limit(self, reached: bool) -> Door:
+        """The dry contact close limit switch input."""
+        return self._call(self.lib.dc_dry_close_limit, int(reached))
+
+    def discrete_pins(self) -> Door:
+        """Fit the optional discrete open and close outputs."""
+        self.lib.dc_dry_discrete_pins(self.h)
+        return self
+
     def recalculate(self) -> Door:
         return self._call(self.lib.dc_recalculate)
 
@@ -319,6 +339,10 @@ class Door:
 
     def actions(self, mark: int = 0) -> list[str]:
         return [e.text for e in self.since(mark, "action")]
+
+    def pins(self, mark: int = 0) -> list[Event]:
+        """Dry contact output writes, e.g. Event(t, "pin", "tx 1")."""
+        return self.since(mark, "pin")
 
     def transmits(self, mark: int = 0) -> list[str]:
         """What Security+ 1.0 sent to the opener, e.g. TOGGLE_DOOR_PRESS."""

@@ -8,6 +8,7 @@
 #include "esphome/core/optional.h"
 
 #include "callbacks.h"
+#include "dry_contact_door.h"
 #include "observable.h"
 #include "protocol.h"
 #include "ratgdo_state.h"
@@ -24,7 +25,9 @@ namespace dry_contact {
     using namespace esphome::ratgdo::protocol;
     using namespace esphome::gpio;
 
-    class DryContact final {
+    class DryContact final : public DryContactDoor<DryContact> {
+        friend class DryContactDoor<DryContact>;
+
     public:
         void setup(RATGDOComponent* ratgdo, Scheduler* scheduler,
             InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
@@ -36,10 +39,6 @@ namespace dry_contact {
 
         void light_action(LightAction action);
         void lock_action(LockAction action);
-        void door_action(DoorAction action);
-        void set_open_limit(bool state);
-        void set_close_limit(bool state);
-        void send_door_state();
 
         void set_discrete_open_pin(InternalGPIOPin* pin)
         {
