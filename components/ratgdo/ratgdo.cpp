@@ -934,7 +934,7 @@ void RATGDOComponent::door_stop()
 
 void RATGDOComponent::door_toggle() { this->door_action(DoorAction::TOGGLE); }
 
-void RATGDOComponent::door_action(DoorAction action)
+void RATGDOComponent::send_door_action(DoorAction action)
 {
 #if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
     // STOP is a toggle pulse here, and the door still shows moving until the encoder stopped
@@ -945,29 +945,35 @@ void RATGDOComponent::door_action(DoorAction action)
             return;
         }
         this->enc_stop_sent_ms_ = millis() | 1; // 0 means none
-        // A STOP sent while the encoder sees the door moving (Home Assistant Stop, a stop before a
-        // close or position move, a wrong-direction correction) ends the move mid-travel, so it is
-        // handled like a position stop: STOPPED, nothing learned. During a calibration move it
-        // would otherwise be saved as a boundary.
-        if (enc_travel_dir_ != 0) {
-            flags_.enc_commanded_stop_pending = true;
-        }
     } else {
         this->enc_stop_sent_ms_ = 0;
     }
+    // A STOP or TOGGLE pulse ratgdo sends while the encoder sees the door moving (Home Assistant
+    // Stop or Toggle, a stop before a close or position move, a wrong-direction correction) ends
+    // the move mid-travel, so it is handled like a position stop: STOPPED, nothing learned. During
+    // a calibration move it would otherwise be saved as a boundary. A pulse that reverses the door
+    // instead is unmarked by the reversal.
+    if ((action == DoorAction::STOP || action == DoorAction::TOGGLE) && enc_travel_dir_ != 0) {
+        flags_.enc_commanded_stop_pending = true;
+    }
 #endif
+    this->protocol_.door_action(action);
+}
+
+void RATGDOComponent::door_action(DoorAction action)
+{
 #ifdef RATGDO_USE_CLOSING_DELAY
     if (*this->closing_delay > 0 && (action == DoorAction::CLOSE || (action == DoorAction::TOGGLE && *this->door_state != DoorState::CLOSED))) {
         this->door_action_delayed = DoorActionDelayed::YES;
         this->set_timeout(TIMEOUT_DOOR_ACTION, *this->closing_delay * 1000, [this, action] {
             this->door_action_delayed = DoorActionDelayed::NO;
-            this->protocol_.door_action(action);
+            this->send_door_action(action);
         });
     } else {
-        this->protocol_.door_action(action);
+        this->send_door_action(action);
     }
 #else
-    this->protocol_.door_action(action);
+    this->send_door_action(action);
 #endif
 }
 
@@ -1384,6 +1390,13 @@ void RATGDOComponent::check_encoder_stopped()
             this->door_position = 0.5;
         }
         this->encoder_received(DoorState::STOPPED);
+    } else if (decreasing ? (flags_.enc_max_cal && !flags_.enc_min_cal && std::abs(enc_last_ - enc_max_) <= 1)
+                          : (flags_.enc_min_cal && !flags_.enc_max_cal && std::abs(enc_last_ - enc_min_) <= 1)) {
+        // Calibrating, back within a step of the one calibrated end after a wobble away from it:
+        // the door is still at that end, which is not the end it was heading for
+        this->widen_encoder_limits();
+        update_pref = true;
+        this->encoder_received(boundary_state == DoorState::CLOSED ? DoorState::OPEN : DoorState::CLOSED);
     } else if (!flags_.enc_min_cal || !flags_.enc_max_cal) {
         // Calibrating: set this end, the first time it is seen or again when the same direction
         // is hit twice before the other end was seen.

@@ -497,6 +497,8 @@ public:
 #endif
 
 protected:
+    // Sends the action now (door_action() applies the closing delay first)
+    void send_door_action(DoorAction action);
     // The protocol the build selected, then pointers (4-byte aligned)
     ProtocolImpl protocol_;
     InternalGPIOPin* output_gdo_pin_;
