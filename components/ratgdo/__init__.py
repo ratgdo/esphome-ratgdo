@@ -377,6 +377,19 @@ ENTITY_DUMP = cg.HubFunction(
 DUMP_TAG = ENTITY_DUMP.param("log_tag")
 
 
+def add_entity_dump(hub, log_fn, label: str, var) -> None:
+    """Print an entity's config from the hub's dump_config() with ESPHome's log_<platform>() helper."""
+    ENTITY_DUMP.add(
+        hub,
+        log_fn(
+            DUMP_TAG,
+            "  ",
+            cg.RawExpression(f'LOG_STR_LITERAL("RATGDO {label}")'),
+            automation.parent_ref(var),
+        ),
+    )
+
+
 RATGDO_CLIENT_SCHMEA = cv.Schema(
     {
         cv.GenerateID(CONF_RATGDO_ID): cv.use_id(RATGDO),
@@ -385,8 +398,8 @@ RATGDO_CLIENT_SCHMEA = cv.Schema(
 
 
 async def register_ratgdo_child(var, config):
-    parent = await cg.get_variable(config[CONF_RATGDO_ID])
-    cg.add(var.set_parent(parent))
+    """Point a child at its hub and return the hub."""
+    return await cg.add_variable(var.set_parent, config[CONF_RATGDO_ID])
 
 
 async def to_code(config):
