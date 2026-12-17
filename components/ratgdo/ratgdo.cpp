@@ -21,8 +21,6 @@
 #include "esphome/core/log.h"
 #include "esphome/core/preferences.h"
 
-#include <cinttypes>
-
 namespace esphome::ratgdo {
 
 LogLevel log_level = LOG_LEVEL_NORMAL;
@@ -506,7 +504,7 @@ void RATGDOComponent::schedule_door_position_sync(float update_period)
 {
     ESP_LOG1(
         TAG,
-        "Schedule position sync: delta %f, start position: %f, start moving: %lu",
+        "Position sync: delta %f, start %f at %lu",
         this->door_move_delta, this->door_start_position,
         this->door_start_moving);
     auto duration = this->door_move_delta > 0 ? *this->opening_duration
@@ -537,7 +535,7 @@ void RATGDOComponent::door_position_update()
         return;
     }
     auto position = this->door_start_position + (now - this->door_start_moving) / (1000 * duration);
-    ESP_LOG2(TAG, "[%" PRIu32 "] Position update: %f", now, position);
+    ESP_LOG2(TAG, "Position update: %f", position);
     this->door_position = clamp(position, 0.0f, 1.0f);
 }
 

@@ -80,13 +80,13 @@ namespace dry_contact {
 
     void DryContact::light_action(LightAction action)
     {
-        ESP_LOG1(TAG, "Ignoring light action: %s", LOG_STR_ARG(LightAction_to_string(action)));
+        ESP_LOG1(TAG, "Ignoring light action");
         return;
     }
 
     void DryContact::lock_action(LockAction action)
     {
-        ESP_LOG1(TAG, "Ignoring lock action: %s", LOG_STR_ARG(LockAction_to_string(action)));
+        ESP_LOG1(TAG, "Ignoring lock action");
         return;
     }
 
