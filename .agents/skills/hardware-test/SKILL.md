@@ -70,11 +70,13 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
 | Board | What it tests | How |
 |---|---|---|
 | Bare ESP8266 D1 mini (any USB serial adapter) | dry contact and dry contact + encoder logic, obstruction input, saved settings, entities, A/B flash and RAM | `templates/bench_drycontact_enc.yaml` with the fake encoder; flash over USB once, then OTA |
+| D1 mini + a spare ESP32 as a fake Security+ 1.0 opener | Security+ 1.0 door commands, toggle sequences, status decoding, callback expiry, A/B against main | `templates/secplus1_fake_opener.yaml` on the ESP32, three jumpers to the D1 mini, `scripts/secplus1_door.py` plays the door |
 | ratgdo v2.5 / v2.5i / v32 / disco on a real opener | Security+ 1.0 / 2.0 protocol, real door travel, wall button, light, lock, motion, learn | OTA only; the operator's yes per PR (rule 1) |
 
 The dry contact encoder logic does not need an opener: on a `*_drycontact_enc` build the encoder pins are
-the dry contact pins (D5 and D6 on the D1 mini), and the board can drive them itself. Security+ timing
-and anything the opener reports must be tested on a real opener.
+the dry contact pins (D5 and D6 on the D1 mini), and the board can drive them itself. Security+ 1.0 door
+logic can run against a fake opener on a second board. Security+ 2.0, real travel timing and anything
+only a real opener reports must be tested on a real opener.
 
 ## Workflow
 
@@ -137,5 +139,7 @@ on `main` is marked as such and is not a caveat), and the setup and exact plans 
   different, 2 a build or tool could not be read. `--self-test` checks its pointer naming rules.
 - `templates/fake_encoder.yaml` + `fake_encoder.h`: fake door encoder (bursts and timed steps).
 - `templates/obstruction_fake.yaml` + `obstfake.h`: fake obstruction beam (clear / blocked).
+- `templates/secplus1_fake_opener.yaml` + `scripts/secplus1_door.py`: a fake Security+ 1.0 opener on a
+  spare ESP32 and the host-side door it plays (recipes.md, "Security+ 1.0 with a fake opener").
 - `templates/bench_drycontact_enc.yaml`: a D1 mini bench build that pulls them in.
 - `reference/recipes.md`: the proven cases, with plans and what each result looks like.

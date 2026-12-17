@@ -80,6 +80,33 @@ off or on within about 100 ms. ratgdo counts LOW pulses per 50 ms: more than 3 i
 line high is blocked, once the line has been awake (not held low) for 700 ms. Check "No obstruction sensors detected" is not logged while
 the fake pulses, and that a build without the fake reports the input as absent.
 
+## Security+ 1.0 with a fake opener
+
+A spare ESP32 plays the opener on the real 1200 baud 8E1 line, so the Security+ 1.0 door logic runs
+without an opener. Build the ratgdo side from a stock `*_secplusv1` board config (add Wi-Fi credentials;
+ratgdo's own line inversion stays as it is).
+
+- Wiring (3.3 V on both sides): fake TX to the board's `input_gdo_pin` (D2 on the D1 mini builds), fake RX
+  to `output_gdo_pin` (D1), grounds together. Flash `templates/secplus1_fake_opener.yaml` (set `variant`
+  and the two pins) to the spare ESP32.
+- With no wall panel on the line, ratgdo switches to wall panel emulation about 35 s after boot and
+  sends the status queries itself. The fake's log shows `rx 0x38 -> door 0x05` about once a second when
+  the line works.
+- `scripts/secplus1_door.py RATGDO FAKE SCENARIO OUT` runs one case and appends the timeline. Every
+  status passes through `Door maybe <state>, awaiting confirm` before `Door state=<state>`.
+
+| Scenario | Expected on main (2026-12) |
+|---|---|
+| `open_close_from_ends` | one toggle each way; OPENING, OPEN, then CLOSING, CLOSED |
+| `open_from_stopped` (a toggle stops a closing door) | three toggles: start (door closes), at CLOSING (stops), at STOPPED (opens); then OPEN |
+| `stop_while_closing` (a toggle reverses a closing door) | `Door action: STOP, door state: CLOSING`, a toggle (reverses), a toggle at OPENING; STOPPED |
+| `close_while_opening` | a toggle (STOPPED), a toggle at STOPPED; CLOSING, CLOSED |
+| `open_from_stopped_no_reply` | one toggle, then `Door state callback expired, clearing` about 2 s later, no second toggle |
+
+Compare main and the PR by the toggles (`Sent byte: [30]`), the `Door action` and `Door state` lines;
+lines from the two devices can arrive in a different order, and position estimates depend on the
+durations the board has learned.
+
 ## Real opener cases (Security+ 2.0)
 
 - **Door timers (closing delay, query status)**: open and close from Home Assistant and read CLOSED /
