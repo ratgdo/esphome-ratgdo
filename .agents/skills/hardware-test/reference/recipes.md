@@ -25,8 +25,9 @@ the learned end, or `boundary extended` past it.
 
 - **Single step off an end (Y)**: at CLOSED `up,wait=6`; at OPEN `dn,wait=6`. The door stays CLOSED / OPEN.
 - **Wobble back to the end (K)**: at CLOSED `up,dn@300,wait=6`. Stays CLOSED, no OPENING published.
-- **Wobble past the limit, then reboot (AA)**: at CLOSED `up,dn@300,dn@300,wait=7,restart`. After the boot,
-  `loaded cal min=<new> last=<new>` and CLOSED, not "Encoder moved while powered off; clearing calibration".
+- **Wobble past the limit, then reboot (AA)**: at CLOSED `up,dn@300,dn@300,wait=7,restart`, then read the
+  boot (below). Expect `loaded cal min=<new> last=<new>` and CLOSED, not "Encoder moved while powered off;
+  clearing calibration".
 - **Motion while calibrating (AG)**: from uncalibrated, `up,up@300,...` (8 steps 300 ms apart) then 8 `dn`.
   The first moves report OPENING / CLOSING, and the stops still learn OPEN / CLOSED.
 - **Encoder-only moves from the boot state**: steps with no command must still reach CLOSED / OPEN at the
@@ -38,22 +39,30 @@ the learned end, or `boundary extended` past it.
   for longer than the 5 s timer. Expect `Moving to position 0.50 in 5.0s`, `Door action: STOP` about 5 s
   later and STOPPED. Make the steps outlast the timer, or the encoder stop ends the move first.
 - **Position stop past a limit, then reboot (AC)**: 4 steps above CLOSED, `cdur=180,pos=1@1000`, then 5
-  closing steps 700 to 800 ms apart (the last one past the limit), `restart`. The calibration must survive.
+  closing steps 700 to 800 ms apart (the last one past the limit), `wait=6,restart`, then read the boot
+  (below). The calibration must survive: `loaded cal min=<the stop count>` and CLOSED.
 - **Sync during a move (AD)**: as Z with `sync` after 6 steps. Expect "Door moving; encoder keeps the door
   state", OPENING kept, the timer STOP still sent. Sync while idle (AE) changes nothing.
 - **Stop during calibration (AF, AH)**: closed end only learned, then `open,up@300,...` (6 steps),
   `stop@100,wait=6`. Expect OPENING within the first steps, a STOP pulse, STOPPED, and no boundary learned
-  from the stop; after `restart` the open end is still uncalibrated and the count resumes from the stop.
+  from the stop; after `restart` and reading the boot (below), the open end is still uncalibrated
+  (`max_cal=0`) and `last=` is the count at the stop.
 - **Close while opening (AI)**: calibrated, `open`, 6 `up` 300 ms apart, `close@100`, then 6 `dn` starting
   2 s later. Expect STOP, STOPPED, then CLOSE and CLOSED.
 - **Stop at the end, then a full run (AJ)**: 6 above CLOSED, `close`, 6 `dn` 300 ms apart, `stop@200`
-  before CLOSED is published, then `up*119@1000`. Expect OPEN at the end, not STOPPED.
+  before CLOSED is published, then `up*119@1000,wait=8` (the steps take about 4 s and the stop watchdog
+  2 s more). Expect OPEN at the end, not STOPPED.
 - **HA Stop too early**: a Stop before OPENING / CLOSING is published logs "The door is not moving." and
   sends nothing; that is a test mistake unless the case is about it.
 
 ## Saved settings and reboots
 
-- **Reboot at CLOSED / mid travel**: `restart`, then read the boot lines: `loaded cal min max last`, the
+- **Reading a reboot**: `restart` is the last token of a plan, because the connection ends with it. The boot
+  lines (`loaded cal min max last`, `Encoder moved while powered off`) are logged before the API is
+  back, so read them from the serial capture that runs across the reboot. Then run
+  `drive.py HOST wait=3` once the device answers: its first STATE lines are the door state and the count
+  after the boot sync.
+- **Reboot at CLOSED / mid travel**: `restart` and read the boot as above: `loaded cal min max last`, the
   `Encoder: step=... dist_closed=... dist_open=...` line from the boot sync, and the published state.
 - Only some stops save the count (end stops, and stops ratgdo commanded). A stop with no ratgdo command
   mid travel may not save it, so a reboot restores the last saved count; record which kind of stop the

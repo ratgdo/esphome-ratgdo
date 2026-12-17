@@ -5,9 +5,10 @@
 Code sections are disassembled and compared with values that point into the firmware's own loaded
 sections masked; the <symbol+offset> objdump prints next to a target is kept, so a call to a different
 function shows up, and other constants (0x3e8, a float's bit pattern) are kept too. Data sections
-(.rodata, .data, ...) are compared byte for byte, with 32-bit words that point into a loaded section
-masked and the build information ESPHome embeds (build time string, build
-time, config hash) blanked. Log calls carry their source line numbers, so an edit that adds or removes
+(.rodata, .data, ...) are compared word by word; a 32-bit word that points into a loaded section is
+compared by the symbol it lands in (`&name+offset`), so a function pointer or vtable entry that now
+points elsewhere differs. The build information ESPHome embeds (build time string, build time,
+config hash) is blanked. Log calls carry their source line numbers, so an edit that adds or removes
 lines (even comments) changes some immediates; the report says when that is all that changed.
 
 Exit 0 and "identical" when both match, 1 with a summary when they differ, 2 when a build or the
@@ -16,6 +17,7 @@ narrows what a refactor needs on a board; it does not replace the board test.
 """
 
 import argparse
+import bisect
 import difflib
 from pathlib import Path
 import re
@@ -151,9 +153,42 @@ def section_addresses(objdump: str, elf: Path) -> dict[str, int]:
     return out
 
 
-def data_bytes(
-    objdump: str, elf: Path, name: str, tmp: Path, *, blank: Ranges, loaded: Ranges
-) -> bytes:
+def symbols(objdump: str, elf: Path) -> list[tuple[int, int, str]]:
+    """(address, size, name) of every sized symbol, sorted, to name what a pointer points at."""
+    nm = re.sub(r"objdump$", "nm", objdump)
+    out = []
+    for line in run([nm, "-S", "-C", str(elf)]).splitlines():
+        parts = line.split(maxsplit=3)
+        if (
+            len(parts) == 4
+            and re.fullmatch(r"[0-9a-f]+", parts[0])
+            and re.fullmatch(r"[0-9a-f]+", parts[1])
+        ):
+            out.append((int(parts[0], 16), int(parts[1], 16), parts[3]))
+    return sorted(out)
+
+
+def pointer_name(value: int, syms: list[tuple[int, int, str]]) -> str:
+    """The symbol (plus offset) a pointer lands in, or a plain marker when no sized symbol holds it."""
+    i = bisect.bisect_right(syms, (value, float("inf"), "")) - 1
+    if i >= 0:
+        addr, size, name = syms[i]
+        if addr <= value < addr + max(size, 1):
+            return f"&{name}+{value - addr}"
+    return "&?"
+
+
+def data_words(
+    objdump: str,
+    elf: Path,
+    name: str,
+    tmp: Path,
+    *,
+    blank: Ranges,
+    loaded: Ranges,
+    syms,
+) -> list[str]:
+    """The section as 32-bit words; a word that points into the firmware is replaced by what it points at."""
     objcopy = re.sub(r"objdump$", "objcopy", objdump)
     tmp.mkdir(parents=True, exist_ok=True)
     target = tmp / f"{name.strip('.')}.bin"
@@ -172,10 +207,13 @@ def data_bytes(
             raw[lo:hi] = b"\0" * (hi - lo)
     for match in BUILD_TIME.finditer(raw):
         raw[match.start() : match.end()] = b"\0" * (match.end() - match.start())
-    for i in range(0, len(raw) - 3, 4):
-        if is_address(int.from_bytes(raw[i : i + 4], "little"), loaded):
-            raw[i : i + 4] = b"\0\0\0\0"
-    return bytes(raw)
+    words = []
+    for i in range(0, len(raw), 4):
+        value = int.from_bytes(raw[i : i + 4], "little")
+        words.append(
+            pointer_name(value, syms) if is_address(value, loaded) else f"{value:x}"
+        )
+    return words
 
 
 def main() -> None:
@@ -223,16 +261,37 @@ def main() -> None:
         differences.append(
             f"code: {changed} changed lines{note}\n" + "\n".join(diff[:40])
         )
+    syms_a, syms_b = symbols(objdump, elf_a), symbols(objdump, elf_b)
     with tempfile.TemporaryDirectory() as tmp:
         for name in sorted(set(data_a) & set(data_b)):
-            a = data_bytes(
-                objdump, elf_a, name, Path(tmp) / "a", blank=blank_a, loaded=loaded_a
+            a = data_words(
+                objdump,
+                elf_a,
+                name,
+                Path(tmp) / "a",
+                blank=blank_a,
+                loaded=loaded_a,
+                syms=syms_a,
             )
-            b = data_bytes(
-                objdump, elf_b, name, Path(tmp) / "b", blank=blank_b, loaded=loaded_b
+            b = data_words(
+                objdump,
+                elf_b,
+                name,
+                Path(tmp) / "b",
+                blank=blank_b,
+                loaded=loaded_b,
+                syms=syms_b,
             )
             if a != b:
-                differences.append(f"data {name}: {len(a)} vs {len(b)} bytes differ")
+                changed = [
+                    (i, x, y)
+                    for i, (x, y) in enumerate(zip(a, b, strict=False))
+                    if x != y
+                ]
+                detail = "; ".join(f"word {i}: {x} -> {y}" for i, x, y in changed[:5])
+                differences.append(
+                    f"data {name}: {len(a)} vs {len(b)} words, {len(changed)} differ ({detail})"
+                )
     if differences:
         print("different")
         print("\n".join(differences))
