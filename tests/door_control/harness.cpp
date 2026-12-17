@@ -8,8 +8,8 @@
 //   on_door_state                                                      ratgdo.h
 // The protocol is the real Secplus1Door (secplus1_door*.h) on Security+ 1.0 builds, where every byte
 // it would send to the opener is an event, and the real DryContactDoor (dry_contact_door*.h) on dry
-// contact builds, where every pin it drives is an event. On Security+ 2.0 builds it is a recorder:
-// every door action DoorControl sends is an event.
+// contact builds, where every pin it drives is an event, and the real Secplus2Door
+// (secplus2_door*.h) on Security+ 2.0 builds, where every packet it sends is an event.
 // Time only moves when the test calls dc_advance().
 
 #include <algorithm>
@@ -35,6 +35,9 @@
 #endif
 #ifdef PROTOCOL_DRYCONTACT
 #include "dry_contact_door.h"
+#endif
+#ifdef PROTOCOL_SECPLUSV2
+#include "secplus2_door.h"
 #endif
 
 namespace esphome {
@@ -193,11 +196,51 @@ namespace ratgdo {
             uint8_t last_close_limit : 1;
         } limits_ { };
     };
-#else
-    struct FakeProtocol {
-        FakeHost* host;
+#elif defined(PROTOCOL_SECPLUSV2)
+    // Secplus2 with the members its door commands use. send_command() and transmit() stand in for
+    // Secplus2::send_command() and transmit_packet(): a packet waits while the line is busy (a
+    // collision, or no opener), and a command sent meanwhile is dropped.
+    struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol> {
+        friend class secplus2::Secplus2Door<FakeProtocol>;
+        using secplus2::Secplus2Door<FakeProtocol>::status_received;
+
+        // An "action" event as well, before the packets
         void door_action(DoorAction action);
+
+        void send_command(secplus2::Command cmd, secplus2::IncrementRollingCode increment = secplus2::IncrementRollingCode::YES)
+        {
+            (void)increment;
+            if (!this->flags_.transmit_pending) {
+                this->tx_packet_ = cmd;
+            } else {
+                ESP_LOGW(TAG, "Have untransmitted packet, ignoring command: %s", secplus2::CommandType_to_string(cmd.type));
+            }
+            this->transmit();
+        }
+        bool transmit()
+        {
+            if (this->line_busy) {
+                this->flags_.transmit_pending = true;
+                return false;
+            }
+            const auto& p = this->tx_packet_;
+            event("tx %s nibble=%u byte1=%u byte2=%u", secplus2::CommandType_to_string(p.type), p.nibble, p.byte1, p.byte2);
+            this->flags_.transmit_pending = false;
+            this->on_command_sent_.trigger();
+            return true;
+        }
+
+        FakeHost* host { nullptr };
+        FakeHost* ratgdo_ { nullptr };
+        bool line_busy { false };
+        secplus2::Command tx_packet_ { };
+        OnceCallbacks<void()> on_command_sent_;
+        struct {
+            uint8_t transmit_pending : 1;
+        } flags_ { };
     };
+#else
+#error "no protocol selected"
 #endif
 
     struct FakeSensor {
@@ -228,9 +271,7 @@ namespace ratgdo {
         FakeHost()
         {
             this->protocol_.host = this;
-#if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_DRYCONTACT)
             this->protocol_.ratgdo_ = this;
-#endif
             this->door_state.subscribe([](DoorState s) { event("state %s", DoorState_to_string(s)); });
 #ifdef RATGDO_USE_ENCODER
             this->encoder_sensor_ = &this->sensor_;
@@ -358,6 +399,13 @@ namespace ratgdo {
             g_now = target;
         }
 
+        // The other states a Security+ 2.0 STATUS packet carries
+        using DoorControl<FakeHost>::received;
+        void received(LightState s) { event("received light %s", LightState_to_string(s)); }
+        void received(LockState s) { event("received lock %s", LockState_to_string(s)); }
+        void received(ObstructionState s) { event("received obstruction %s", ObstructionState_to_string(s)); }
+        void received(LearnState s) { event("received learn %s", LearnState_to_string(s)); }
+
         // RATGDOComponent helpers DoorControl calls
         void query_status() { event("query_status"); }
         void query_openings() { }
@@ -451,8 +499,12 @@ namespace ratgdo {
             event("action %s", DoorAction_to_string(action));
         }
     }
-#else
-    void FakeProtocol::door_action(DoorAction action) { event("action %s", DoorAction_to_string(action)); }
+#elif defined(PROTOCOL_SECPLUSV2)
+    void FakeProtocol::door_action(DoorAction action)
+    {
+        event("action %s", DoorAction_to_string(action));
+        secplus2::Secplus2Door<FakeProtocol>::door_action(action);
+    }
 #endif
 
 } // namespace ratgdo
@@ -474,6 +526,15 @@ template class DoorControl<FakeHost>;
 
 namespace esphome::ratgdo::dry_contact {
 template class DryContactDoor<FakeProtocol>;
+}
+#endif
+
+#ifdef PROTOCOL_SECPLUSV2
+#define RATGDO_SECPLUS2_DOOR_IMPL
+#include "secplus2_door_impl.h"
+
+namespace esphome::ratgdo::secplus2 {
+template class Secplus2Door<FakeProtocol>;
 }
 #endif
 
@@ -541,6 +602,24 @@ void dc_received(FakeHost* h, int state) { h->received(static_cast<DoorState>(st
 // A QUERY_DOOR_STATUS response from a Security+ 1.0 opener
 void dc_sp1_status(FakeHost* h, int resp) { h->protocol_.door_status_received(static_cast<uint8_t>(resp)); }
 void dc_sp1_set_0x37_panel(FakeHost* h, int on) { h->protocol_.flags_.is_0x37_panel = on; }
+#endif
+
+#ifdef PROTOCOL_SECPLUSV2
+// A STATUS packet from the opener
+void dc_sp2_status(FakeHost* h, int nibble, int byte1, int byte2)
+{
+    h->protocol_.status_received(esphome::ratgdo::secplus2::Command(esphome::ratgdo::secplus2::CommandType::STATUS,
+        static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1), static_cast<uint8_t>(byte2)));
+}
+// The line is busy: packets wait until dc_sp2_transmit()
+void dc_sp2_line_busy(FakeHost* h, int busy) { h->protocol_.line_busy = busy; }
+// What Secplus2::loop() does while a packet is pending
+void dc_sp2_transmit(FakeHost* h)
+{
+    if (h->protocol_.flags_.transmit_pending) {
+        h->protocol_.transmit();
+    }
+}
 #endif
 
 #ifdef PROTOCOL_DRYCONTACT
