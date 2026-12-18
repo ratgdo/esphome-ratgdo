@@ -5,9 +5,9 @@
 // define this file is empty.
 //
 // Besides Host, the code uses these names from outside it, which a unit test has to supply:
-// TAG, the scheduler_ids timeouts, ESP_LOG*, LOG_STR_ARG, DoorState_to_string, millis(), clamp(),
-// round(), DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN, DOOR_STATE_CALLBACK_TIMEOUT and
-// RATGDOEncoderSettings. Through Host it also calls ESPHome-shaped members:
+// TAG, the scheduler_ids timeouts, ESP_LOG*, LOG_STR_ARG, DoorState_to_string, DoorAction_to_string,
+// millis(), clamp(), round(), DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN, DOOR_STATE_CALLBACK_TIMEOUT
+// and RATGDOEncoderSettings. Through Host it also calls ESPHome-shaped members:
 // encoder_sensor_->publish_state(), encoder_pref_.save(), set_timeout() and cancel_timeout().
 //
 // The build switches select the code as on the device: one of PROTOCOL_SECPLUSV2,
