@@ -226,3 +226,32 @@ def test_open_while_a_queued_close_runs_without_an_encoder_is_sent(dry: Door) ->
     m = dry.mark()
     dry.stop().wait(600).close().wait(5000).open().wait(3000)
     assert dry.actions(m) == ["STOP", "TOGGLE", "OPEN"], dry.trace(m)
+
+
+@known_bug(
+    "A press while the door moves leaves it reading its old direction on boards without an encoder"
+)
+def test_open_while_closing_without_an_encoder_settles_to_stopped(dry: Door) -> None:
+    """The Open is one press, which stops some openers and reverses others; nothing reports
+    which. Like a Stop, the door reads STOPPED once it has settled, where the press caught it.
+    """
+    dry.durations(10, 10).open_limit(True).open_limit(False).wait(
+        3000
+    )  # closing, near 70 %
+    m = dry.mark()
+    dry.open().wait(3000)
+    assert dry.actions(m) == ["OPEN"], dry.trace(m)
+    assert dry.state == "STOPPED", dry.trace(m)
+    assert abs(dry.door_position - 0.7) < 0.05, dry.trace(m)
+
+
+@known_bug(
+    "A press while the door moves leaves it reading its old direction on boards without an encoder"
+)
+def test_toggle_while_opening_without_an_encoder_settles_to_stopped(dry: Door) -> None:
+    """A Toggle mid-travel is the same single press as a Stop, and settles the same way."""
+    dry.close_limit(True).close_limit(False).wait(3000)  # opening
+    m = dry.mark()
+    dry.toggle().wait(3000)
+    assert dry.actions(m) == ["TOGGLE"], dry.trace(m)
+    assert dry.state == "STOPPED", dry.trace(m)
