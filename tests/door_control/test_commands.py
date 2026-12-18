@@ -394,3 +394,20 @@ def test_slow_close_stopped_from_the_wall_then_open_is_not_corrected(dc: Door) -
     dc.open().wait(600).steps(4, +1, 2600)
     assert dc.actions(m) == ["OPEN"], dc.trace(m)
     assert not dc.logs("Wrong direction detected", m), dc.trace(m)
+
+
+def test_close_after_a_stop_mid_open_sends_one_stop(dc: Door) -> None:
+    """The door is still coasting from the Stop: a second STOP pulse would start it again."""
+    dc.calibrated(at=0).steps(5, 1, 300).wait(300)
+    m = dc.mark()
+    dc.stop().wait(600).close().wait(25000)
+    assert dc.actions(m) == ["STOP", "CLOSE"], dc.trace(m)
+
+
+def test_position_after_a_stop_sends_one_stop(dc: Door) -> None:
+    """The door is still coasting from the Stop: the move waits for it, without a second STOP."""
+    dc.durations(10, 10)
+    dc.calibrated(at=0).steps(5, 1, 300).wait(300)
+    m = dc.mark()
+    dc.stop().wait(600).position(0.25).wait(25000)
+    assert dc.actions(m) == ["STOP", "OPEN", "STOP"], dc.trace(m)
