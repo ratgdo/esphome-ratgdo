@@ -341,3 +341,16 @@ def test_toggle_clears_the_intended_direction(dc: Door) -> None:
     dc.toggle().wait(300).steps(4, +1, 300).wait(3000)
     assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
     assert not dc.logs("Wrong direction detected", m), dc.trace(m)
+
+
+def test_repeated_stop_does_not_hold_off_the_expiry(dc: Door) -> None:
+    """The wall button restarts the door behind an unanswered STOP: pressing Stop every 3 s must
+    not keep pushing the expiry back, so a later Stop goes out.
+    """
+    dc.calibrated(at=80)
+    dc.close().steps(5, -1, 300)
+    m = dc.mark()
+    dc.stop()
+    for _ in range(4):
+        dc.steps(10, -1, 300).stop()
+    assert dc.actions(m).count("STOP") >= 2, dc.trace(m)

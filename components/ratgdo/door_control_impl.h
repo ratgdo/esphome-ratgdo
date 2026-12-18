@@ -122,8 +122,10 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
     if (this->host_()->encoder_sensor_ != nullptr) {
         if (door_state == DoorState::OPENING || door_state == DoorState::CLOSING) {
             // Only a direction from this move counts: the stopped watchdog can wait longer than the
-            // pause before the next move, so the last move's direction may still be latched
-            if (this->host_()->enc_travel_dir_ != 0 && millis() - this->host_()->enc_last_step_ms_ <= ENC_STOPPED_WATCHDOG_MS) {
+            // pause before the next move, so the last move's direction may still be latched, and the
+            // first steps of a reversal do not flip the latch yet
+            if (this->host_()->enc_travel_dir_ != 0 && this->host_()->enc_last_dir_ == this->host_()->enc_travel_dir_
+                && millis() - this->host_()->enc_last_step_ms_ <= ENC_STOPPED_WATCHDOG_MS) {
                 bool enc_is_opening = (this->host_()->enc_travel_dir_ > 0) ? !this->host_()->flags_.reverse_encoder : this->host_()->flags_.reverse_encoder;
                 bool proto_is_opening = (door_state == DoorState::OPENING);
                 if (enc_is_opening != proto_is_opening) {
@@ -261,6 +263,9 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
 template <typename Host>
 void DoorControl<Host>::set_pending_(DoorPending pending)
 {
+    if (pending == DoorPending::STOP && this->host_()->door_pending_ == DoorPending::STOP) {
+        return; // a repeated Stop keeps the first one's expiry, so a door restarted from the wall can be stopped again
+    }
     this->host_()->door_pending_ = pending;
     if (pending != DoorPending::STOP) {
         // A queued command replaces a move to a position: its timer would stop the door again
@@ -492,28 +497,33 @@ void DoorControl<Host>::door_toggle()
 template <typename Host>
 void DoorControl<Host>::door_action(DoorAction action)
 {
+#ifdef RATGDO_USE_CLOSING_DELAY
+    if (*this->host_()->closing_delay > 0 && (action == DoorAction::CLOSE || (action == DoorAction::TOGGLE && *this->host_()->door_state != DoorState::CLOSED))) {
+        this->host_()->door_action_delayed = DoorActionDelayed::YES;
+        this->host_()->set_timeout(TIMEOUT_DOOR_ACTION, *this->host_()->closing_delay * 1000, [this, action] {
+            this->host_()->door_action_delayed = DoorActionDelayed::NO;
+            this->send_action_(action);
+        });
+        return;
+    }
+#endif
+    this->send_action_(action);
+}
+
+template <typename Host>
+void DoorControl<Host>::send_action_(DoorAction action)
+{
 #ifdef RATGDO_USE_ENCODER
     // A STOP, or any pulse while the door moves (also in the half second before its motion is
-    // reported), can stop it mid-travel: the encoder must not learn where it stops as an end
+    // reported), can stop it mid-travel: the encoder must not learn where it stops as an end.
+    // Marked when the pulse goes out, which a closing delay holds back
     const bool moving = *this->host_()->door_state == DoorState::OPENING || *this->host_()->door_state == DoorState::CLOSING
         || (this->host_()->enc_travel_dir_ != 0 && millis() - this->host_()->enc_last_step_ms_ < ENC_STOPPED_WATCHDOG_MS);
     if (action == DoorAction::STOP || moving) {
         this->host_()->enc_stop_commanded_ms_ = std::max<uint32_t>(millis(), 1);
     }
 #endif
-#ifdef RATGDO_USE_CLOSING_DELAY
-    if (*this->host_()->closing_delay > 0 && (action == DoorAction::CLOSE || (action == DoorAction::TOGGLE && *this->host_()->door_state != DoorState::CLOSED))) {
-        this->host_()->door_action_delayed = DoorActionDelayed::YES;
-        this->host_()->set_timeout(TIMEOUT_DOOR_ACTION, *this->host_()->closing_delay * 1000, [this, action] {
-            this->host_()->door_action_delayed = DoorActionDelayed::NO;
-            this->host_()->protocol_.door_action(action);
-        });
-    } else {
-        this->host_()->protocol_.door_action(action);
-    }
-#else
     this->host_()->protocol_.door_action(action);
-#endif
 }
 
 template <typename Host>

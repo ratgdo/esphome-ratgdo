@@ -173,3 +173,16 @@ def test_close_queued_behind_a_stop_uses_the_toggle_fallback(sp2_enc: Door) -> N
     d.stop().wait(100).close().steps(2, -1, 100)
     d.received("STOPPED").wait(100)
     assert d.actions(m) == ["STOP", "TOGGLE"], d.trace(m)
+
+
+def test_encoder_direction_waits_for_the_new_move_to_latch(sp2_enc: Door) -> None:
+    """The first closing step after an opening move does not flip the travel latch yet: a CLOSING
+    report then must not compare against the opening direction it still holds.
+    """
+    d = sp2_enc.calibrated(at=50)
+    d.received("STOPPED").received("OPENING").steps(5, +1, 300).received("STOPPED")
+    d.wait(1000)
+    m = d.mark()
+    d.steps(1, -1).received("CLOSING")
+    assert not d.reversed, d.trace(m)
+    assert not d.logs("Auto-calibrated encoder direction", m), d.trace(m)

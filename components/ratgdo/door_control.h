@@ -70,6 +70,7 @@ protected:
     void door_at_rest_(DoorState door_state);
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
+    void send_action_(DoorAction action);
 #ifdef RATGDO_USE_ENCODER
     uint32_t encoder_stopped_ms_();
 #endif

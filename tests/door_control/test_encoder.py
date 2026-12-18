@@ -297,3 +297,15 @@ def test_calibration_move_reports_motion(dc: Door) -> None:
     m = dc.mark()
     dc.steps(8, -1, 300).wait(3000)
     assert dc.states(m) == ["CLOSING", "CLOSED"], dc.trace(m)
+
+
+def test_delayed_toggle_during_calibration_learns_no_end(dc_delay: Door) -> None:
+    """With a closing delay the pulse goes out 5 s after the Toggle; the door stopping on it is a
+    commanded stop, not an end.
+    """
+    d = dc_delay.load(0, 0, 0, True, False)
+    d.closing_delay(5)
+    m = d.mark()
+    d.steps(6, +1, 300).toggle().steps(16, +1, 300).wait(500).wait(3000)
+    assert d.actions(m) == ["TOGGLE"], d.trace(m)
+    assert d.calibration[4] is False, d.trace(m)
