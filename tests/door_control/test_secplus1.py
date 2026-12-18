@@ -131,3 +131,14 @@ def test_toggle_is_one_toggle_in_any_state(sp1: Door) -> None:
     m = sp1.mark()
     sp1.toggle().wait(3000)
     assert sp1.toggles(m) == 1
+
+
+def test_position_while_closing_keeps_both_expiries(sp1: Door) -> None:
+    """DoorControl's wait for STOPPED and Secplus1's toggle sequence time out separately.
+
+    Both used to arm the same timeout on the same component, so either replaced the other's.
+    """
+    sp1.durations(10, 10).opener("OPEN").close().wait(600).opener("CLOSING").wait(3000)
+    sp1.position(0.9)
+    assert sp1.timer_pending("door_control_expiry")
+    assert sp1.timer_pending("door_state_expiry")
