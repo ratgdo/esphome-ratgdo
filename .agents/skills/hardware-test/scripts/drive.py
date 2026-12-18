@@ -247,11 +247,15 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
         text = log_text(msg)
         if m := re.search(r"Door state=([A-Z]+)", text):
             decoded_state[0] = m.group(1)
-        # "already fully open/closed. Ignoring door action" is the firmware answering the command too
+        # "already fully open/closed. Ignoring door action: X" is the firmware refusing the command: it
+        # takes the command's place in the order but never answers it
         if "door action" in text.lower():
             door_actions[0] += 1
-            m = re.search(r"door action: ([A-Z_]+)", text, re.IGNORECASE)
-            action_verbs.append(m.group(1).upper() if m else "")
+            if "Ignoring door action" in text:
+                action_verbs.append("IGNORED")
+            else:
+                m = re.search(r"Door action: ([A-Z_]+)", text)
+                action_verbs.append(m.group(1) if m else "")
         # The firmware's own STOP (a position timer, a correction) also stopped the door: until the
         # cover rests and moves again, a cleanup pulse could restart a single-button opener. Only the
         # Verbose log shows it.
@@ -432,7 +436,17 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
                 raise SystemExit(1)
         # Each door command must be answered by a change of the cover before the next cover command,
         # Stop included (a Stop sent before the door reports motion is rejected), or before the end
-        if ignored := [m["text"] for m in sent_moves if not reacted(m)]:
+        if ignored := [
+            m["text"]
+            + (
+                " (the firmware logged that it ignored it)"
+                if m["acts"] < len(action_verbs)
+                and action_verbs[m["acts"]] == "IGNORED"
+                else ""
+            )
+            for m in sent_moves
+            if not reacted(m)
+        ]:
             hint = (
                 " (a plan that injects encoder steps needs loglevel=Verbose, so the firmware's Door action line shows)"
                 if any(m["step_ops"] is not None for m in sent_moves if not reacted(m))

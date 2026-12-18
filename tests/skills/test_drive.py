@@ -605,3 +605,26 @@ def test_pos_at_the_current_position_is_noted(monkeypatch, capsys):
     client = FakeClient(start=0.5)
     asyncio.run(run_plan(monkeypatch, client, "pos=50"))
     assert "pos=50 not checked" in capsys.readouterr().out
+
+
+def test_a_refused_command_is_not_answered(monkeypatch, capsys):
+    """The firmware's "Ignoring door action: OPEN" is a refusal, not the answer to the Open."""
+    client = FakeClient(moves=False, start=0.5)
+    client.logs_actions = True
+    client.action_verb = "OPEN"
+    original = client.cover_command
+
+    def refusing(key, position=None, stop=False):
+        client.logs_actions = False
+        original(key, position=position, stop=stop)
+        client.log_cb(
+            SimpleNamespace(
+                message=b"[W][ratgdo_dry_contact:064]: The door is already fully open."
+                b" Ignoring door action: OPEN"
+            )
+        )
+
+    client.cover_command = refusing
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "open,up*3"))
+    assert "ignored it" in capsys.readouterr().out
