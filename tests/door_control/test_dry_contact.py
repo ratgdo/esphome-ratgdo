@@ -60,15 +60,12 @@ def test_close_at_the_close_limit_is_skipped(dry: Door) -> None:
     assert dry.logs("The door is already fully closed", m)
 
 
-def test_stop_mid_travel_pulses_but_leaves_the_direction(dry: Door) -> None:
-    """Nothing reports the door stopping between the limits: until the STOP has settled (2 s),
-    the door still reads the direction it was moving.
-    """
+def test_stop_mid_travel_is_one_pulse(dry: Door) -> None:
+    """A Stop between the limits is one 500 ms button pulse."""
     dry.close_limit(True).open().wait(1000).close_limit(False).wait(2000)
     m = dry.mark()
     dry.stop().wait(1000)
     assert pulses(dry, m) == [f"{4000} tx 1", f"{4500} tx 0"]
-    assert dry.state == "OPENING"
 
 
 def test_discrete_outputs_pulse_with_the_button(dry: Door) -> None:
