@@ -86,6 +86,9 @@ def test_encoder_direction_is_not_learned_from_the_last_move(sp2_enc: Door) -> N
     )
     d.received("CLOSING")
     assert not d.reversed
+    # The first closing step agrees with the report, so the direction stays as it was
+    d.steps(1, -1)
+    assert not d.reversed
     assert not d.logs("Auto-calibrated encoder direction")
 
 
