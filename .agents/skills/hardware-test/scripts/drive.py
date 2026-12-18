@@ -21,6 +21,11 @@ The device log is subscribed at DEBUG and lines matching --filter are printed, a
 change is printed. Dry contact builds log "Door action:" only when the Log level select is Verbose, so
 start a plan with loglevel=Verbose when the pulses matter. The last line is "END door=(position, operation) enc=N".
 Keep a raw serial capture as well: a filter that misses a line hides it here.
+
+The run starts only once the door's state has arrived (printed as START). Every open, close, pos or
+toggle that should move the door must be answered by a change of the cover before the next one, or
+the run ends incomplete with exit 1; an Open at OPEN or a Close at CLOSED is not expected to move it.
+--no-motion-check turns that off for plans that expect the door to ignore a command.
 """
 
 import argparse
@@ -174,6 +179,10 @@ async def run(args: argparse.Namespace) -> None:
             if s.verb in STEP_VERBS
         )
     state: dict[str, object] = {}
+    door_changes = [0]  # every change of the cover's (position, operation)
+    sent_moves: list[
+        tuple[str, int]
+    ] = []  # door commands that should move the door, and the count then
     pattern = re.compile(args.filter)
 
     def on_state(s) -> None:
@@ -181,6 +190,8 @@ async def run(args: argparse.Namespace) -> None:
         value = door_state(s) if obj == "door" else getattr(s, "state", None)
         if state.get(obj) != value:
             state[obj] = value
+            if obj == "door":
+                door_changes[0] += 1
             if obj == "encoder" and "encoder_start" not in state:
                 state["encoder_start"] = value
             ev(f"STATE {obj}={value}")
@@ -193,6 +204,20 @@ async def run(args: argparse.Namespace) -> None:
     client.subscribe_states(on_state)
     client.subscribe_logs(on_log, log_level=LogLevel.LOG_LEVEL_DEBUG)
     await asyncio.sleep(1.5)
+    if "door" not in state:
+        raise SystemExit("the door's starting state never arrived; nothing was sent")
+    ev(f"START door={state['door']}")
+
+    def expects_motion(verb: str, value: str) -> bool:
+        """A door command the door should visibly answer; an Open at OPEN or a Close at CLOSED is skipped by design."""
+        position = state["door"][0]
+        if verb == "open":
+            return position < 1.0
+        if verb == "close":
+            return position > 0.0
+        if verb == "pos":
+            return abs(position - int(value) / 100) > 0.02
+        return verb == "toggle"
 
     async def steps(n: int, period: int, direction: int) -> None:
         values = {"n": n, "period_ms": period, "dir": direction}
@@ -226,6 +251,11 @@ async def run(args: argparse.Namespace) -> None:
             if dropped.is_set():
                 raise SystemExit(f"connection lost before {step.text!r}")
             verb, value = step.verb, step.value
+            checked = (
+                verb in ("open", "close", "pos", "toggle") and not args.no_motion_check
+            )
+            if checked and expects_motion(verb, value):
+                sent_moves.append((step.text, door_changes[0]))
             if verb in ("open", "close", "stop"):
                 door_command(client, key["door"], verb)
             elif verb == "pos":
@@ -273,6 +303,17 @@ async def run(args: argparse.Namespace) -> None:
                     f"END incomplete: the encoder moved {moved_by}, the plan stepped {expected_steps}"
                 )
                 raise SystemExit(1)
+        # Each door command must be answered by a change of the cover before the next one (or the end)
+        marks = [count for _, count in sent_moves[1:]] + [door_changes[0]] * bool(
+            sent_moves
+        )
+        if ignored := [
+            text
+            for (text, before), after in zip(sent_moves, marks, strict=True)
+            if after <= before
+        ]:
+            ev(f"END incomplete: the door did not react to {', '.join(ignored)}")
+            raise SystemExit(1)
         if silent := [
             obj for obj in ("door", "encoder") if obj in required and obj not in state
         ]:
@@ -305,6 +346,11 @@ def main() -> None:
     )
     parser.add_argument(
         "--settle", type=float, default=3.0, help="seconds to wait after the last token"
+    )
+    parser.add_argument(
+        "--no-motion-check",
+        action="store_true",
+        help="do not fail when the door shows no change after a door command (plans that expect it to ignore one)",
     )
     args = parser.parse_args()
     args.steps = parse_plan(args.plan)

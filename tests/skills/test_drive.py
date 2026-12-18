@@ -15,7 +15,14 @@ ENTITIES = ["door", "encoder", "toggle_door", "restart", "log_level", "encoder_r
 class FakeClient:
     """Records every command; the steps action can be told to fail."""
 
-    def __init__(self, entities=ENTITIES, steps_fail=False, steps_counted=1.0):
+    def __init__(
+        self,
+        entities=ENTITIES,
+        steps_fail=False,
+        steps_counted=1.0,
+        moves=True,
+        start=0.0,
+    ):
         self.entities = [
             SimpleNamespace(
                 object_id=name,
@@ -33,6 +40,10 @@ class FakeClient:
         self.on_state = None
         self.sent = []
         self.after_stop = []  # door operation to report after each Stop, in order (default IDLE)
+        self.moves = moves  # the door answers open/close/position commands
+        self.start = (
+            start  # door position reported at subscribe; None reports no door state
+        )
 
     async def list_entities_services(self):
         return self.entities, self.services
@@ -40,7 +51,8 @@ class FakeClient:
     def subscribe_states(self, cb):
         self.on_state = cb
         idle = SimpleNamespace(name="IDLE")
-        cb(SimpleNamespace(key=0, position=0.0, current_operation=idle))
+        if self.start is not None:
+            cb(SimpleNamespace(key=0, position=self.start, current_operation=idle))
         cb(SimpleNamespace(key=1, state=self.encoder))
 
     def subscribe_logs(self, cb, log_level=None):
@@ -48,8 +60,19 @@ class FakeClient:
 
     def cover_command(self, key, position=None, stop=False):
         self.sent.append("stop" if stop else f"position {position}")
-        if stop and self.after_stop:
-            operation = SimpleNamespace(name=self.after_stop.pop(0))
+        if not stop and self.moves:
+            name = "IS_OPENING" if position > self.start else "IS_CLOSING"
+            self.on_state(
+                SimpleNamespace(
+                    key=0,
+                    position=self.start,
+                    current_operation=SimpleNamespace(name=name),
+                )
+            )
+        if stop:
+            operation = SimpleNamespace(
+                name=self.after_stop.pop(0) if self.after_stop else "IDLE"
+            )
             self.on_state(
                 SimpleNamespace(key=0, position=0.3, current_operation=operation)
             )
@@ -96,7 +119,7 @@ def no_waits(monkeypatch):
     monkeypatch.setattr(drive.asyncio, "sleep", fast_sleep)
 
 
-def run_plan(monkeypatch, client, plan, settle=0.0):
+def run_plan(monkeypatch, client, plan, settle=0.0, no_motion_check=False):
     async def fake_connect(host, key, tries=60, on_stop=None):
         return client
 
@@ -107,6 +130,7 @@ def run_plan(monkeypatch, client, plan, settle=0.0):
         log=None,
         filter=".",
         settle=settle,
+        no_motion_check=no_motion_check,
         steps=drive.parse_plan(plan),
     )
     return drive.run(args)
@@ -222,3 +246,27 @@ def test_cleanup_warns_when_the_door_never_stops(monkeypatch, capsys):
     asyncio.run(cancel_when_parked(run_plan(monkeypatch, client, "open", settle=30)))
     assert client.sent == ["position 1.0", "stop", "stop"]
     assert "door may still be moving; check it" in capsys.readouterr().out
+
+
+def test_no_starting_state_sends_nothing(monkeypatch):
+    client = FakeClient(start=None)
+    with pytest.raises(SystemExit, match="starting state"):
+        asyncio.run(run_plan(monkeypatch, client, "open"))
+    assert client.sent == []
+
+
+def test_ignored_door_command_is_incomplete(monkeypatch):
+    client = FakeClient(moves=False)
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "open"))
+    assert client.sent[0] == "position 1.0"
+
+
+def test_ignored_door_command_allowed_with_no_motion_check(monkeypatch):
+    client = FakeClient(moves=False)
+    asyncio.run(run_plan(monkeypatch, client, "open", no_motion_check=True))
+
+
+def test_open_at_open_needs_no_motion(monkeypatch):
+    client = FakeClient(moves=False, start=1.0)
+    asyncio.run(run_plan(monkeypatch, client, "open"))
