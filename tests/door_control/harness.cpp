@@ -193,6 +193,7 @@ namespace ratgdo {
         FakePin* tx_pin_ { &tx };
         FakePin* discrete_open_pin_ { nullptr };
         FakePin* discrete_close_pin_ { nullptr };
+        bool discrete_controls_ { false };
         DoorState door_state_ { DoorState::UNKNOWN };
         struct {
             uint8_t open_limit_reached : 1;
@@ -628,6 +629,7 @@ void dc_dry_discrete_pins(FakeHost* h)
 {
     h->protocol_.discrete_open_pin_ = &h->protocol_.open_pin;
     h->protocol_.discrete_close_pin_ = &h->protocol_.close_pin;
+    h->protocol_.discrete_controls_ = true; // wired to the opener's Open and Close terminals
 }
 #endif
 

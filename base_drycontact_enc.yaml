@@ -1,4 +1,9 @@
 ---
+substitutions:
+  # "true" when the opener has separate Open and Close terminals wired to the discrete outputs
+  # (three-button control); single-button openers keep "false"
+  discrete_controls: "false"
+
 esphome:
   min_version: 2026.12.0
 
@@ -40,6 +45,7 @@ ratgdo:
   encoder_sensor: ${id_prefix}_encoder
   discrete_open_pin: ${discrete_open_pin}
   discrete_close_pin: ${discrete_close_pin}
+  discrete_controls: ${discrete_controls}
   protocol: drycontact
 
 ota:

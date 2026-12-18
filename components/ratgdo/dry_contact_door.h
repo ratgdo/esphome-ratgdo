@@ -17,12 +17,14 @@ public:
     void set_open_limit(bool state);
     void set_close_limit(bool state);
     void send_door_state();
-    // Whether OPEN or CLOSE drives an output of its own; without one it is a press of the single
-    // button, which a stopped opener answers by reversing its last move
+    // Whether OPEN or CLOSE drives an opener input of its own (discrete_controls); otherwise it is
+    // a press of the single button, which a stopped opener answers by reversing its last move.
+    // The board's discrete outputs are configured either way, so a pin alone does not say
     bool has_output_for(DoorAction action)
     {
-        return (action == DoorAction::OPEN && this->host_()->discrete_open_pin_ != nullptr)
-            || (action == DoorAction::CLOSE && this->host_()->discrete_close_pin_ != nullptr);
+        return this->host_()->discrete_controls_
+            && ((action == DoorAction::OPEN && this->host_()->discrete_open_pin_ != nullptr)
+                || (action == DoorAction::CLOSE && this->host_()->discrete_close_pin_ != nullptr));
     }
 
 protected:

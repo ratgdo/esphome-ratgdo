@@ -54,6 +54,9 @@ namespace dry_contact {
             this->discrete_close_pin_->pin_mode(gpio::FLAG_OUTPUT);
         }
 
+        // The opener has separate Open and Close terminals wired to the discrete outputs
+        void set_discrete_controls(bool discrete) { this->discrete_controls_ = discrete; }
+
         Result call(Args args);
 
         const Traits& traits() const { return this->traits_; }
@@ -79,6 +82,7 @@ namespace dry_contact {
             uint8_t last_close_limit : 1;
             uint8_t reserved : 4; // Reserved for future use
         } limits_;
+        bool discrete_controls_ { false };
     };
 
 } // namespace dry_contact

@@ -217,6 +217,7 @@ public:
     void set_dry_contact_close_sensor(esphome::binary_sensor::BinarySensor* dry_contact_close_sensor_);
     void set_discrete_open_pin(InternalGPIOPin* pin) { this->protocol_.set_discrete_open_pin(pin); }
     void set_discrete_close_pin(InternalGPIOPin* pin) { this->protocol_.set_discrete_close_pin(pin); }
+    void set_discrete_controls(bool discrete) { this->protocol_.set_discrete_controls(discrete); }
 
 #ifdef RATGDO_USE_ENCODER
     // encoder methods
