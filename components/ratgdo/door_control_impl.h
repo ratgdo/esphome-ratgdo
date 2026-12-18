@@ -390,10 +390,12 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
 #ifdef RATGDO_USE_ENCODER
             this->host_()->enc_intended_dir_ = -1;
 #endif
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-            this->door_action(this->close_action_()); // the one button, unless a close output is fitted
+#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
+            this->door_action(DoorAction::CLOSE); // the same button pulse as a toggle
 #else
-            this->door_action(DoorAction::CLOSE);
+            // As a Close from STOPPED: openers without obstruction sensors ignore CLOSE, so TOGGLE,
+            // and on limit-switch boards the one button unless a close output is fitted
+            this->door_action(this->close_action_());
 #endif
         }
         break;
