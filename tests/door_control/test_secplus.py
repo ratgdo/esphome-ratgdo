@@ -78,6 +78,17 @@ def test_encoder_direction_follows_the_protocol(sp2_enc: Door) -> None:
     assert d.logs("Auto-calibrated encoder direction: reverse_encoder=1", m)
 
 
+def test_encoder_direction_is_not_learned_from_the_last_move(sp2_enc: Door) -> None:
+    """A CLOSING report before the first closing step must not compare against the opening steps."""
+    d = sp2_enc.calibrated(at=50)
+    d.received("STOPPED").received("OPENING").steps(1, +1).received("STOPPED").wait(
+        3000
+    )
+    d.received("CLOSING")
+    assert not d.reversed
+    assert not d.logs("Auto-calibrated encoder direction")
+
+
 def test_manual_move_seen_only_by_the_encoder(sp2_enc: Door) -> None:
     d = sp2_enc.calibrated(at=0)
     d.received("CLOSED")
