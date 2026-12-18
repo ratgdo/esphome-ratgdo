@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door
+from .door import Door, known_bug
 
 
 def test_protocol_states_are_published(sp2: Door) -> None:
@@ -517,3 +517,19 @@ def test_close_while_closing_sends_nothing(sp2: Door) -> None:
     sp2.received("OPEN").received("CLOSING")
     sp2.close().wait(3000)
     assert sp2.actions() == [], sp2.trace()
+
+
+@known_bug(
+    "#699: a move started from the wall arms no status query, so a lost final report sticks"
+)
+def test_wall_started_move_queries_the_status_if_the_end_is_not_reported(
+    sp2: Door,
+) -> None:
+    """#699: a close started from the wall button, whose CLOSED report is lost, must be queried
+    once the move should be over, as an Open or Close from ratgdo is; otherwise the door reads
+    CLOSING until the next state change.
+    """
+    sp2.received("OPEN").durations(10, 10)
+    m = sp2.mark()
+    sp2.received("CLOSING").wait(60_000)
+    assert sp2.since(m, "query_status"), sp2.trace(m)

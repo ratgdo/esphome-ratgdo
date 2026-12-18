@@ -601,6 +601,7 @@ void dc_received(FakeHost* h, int state) { h->received(static_cast<DoorState>(st
 // A QUERY_DOOR_STATUS response from a Security+ 1.0 opener
 void dc_sp1_status(FakeHost* h, int resp) { h->protocol_.door_status_received(static_cast<uint8_t>(resp)); }
 void dc_sp1_set_0x37_panel(FakeHost* h, int on) { h->protocol_.flags_.is_0x37_panel = on; }
+int dc_sp1_door_moving(FakeHost* h) { return h->protocol_.flags_.door_moving; }
 #endif
 
 #ifdef PROTOCOL_SECPLUSV2
