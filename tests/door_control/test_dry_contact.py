@@ -121,7 +121,8 @@ def test_position_after_a_stop_without_an_encoder_moves_once(dry: Door) -> None:
     """The state still reads CLOSING after a Stop: the queued move must not stop the door again
     and again, only move once and stop at the position.
     """
-    dry.durations(10, 10)
+    # open and close outputs: a single button would reverse the door after the Stop
+    dry.discrete_pins().durations(10, 10)
     dry.open_limit(True)
     dry.open_limit(False).wait(3000)  # closing
     m = dry.mark()
@@ -164,7 +165,8 @@ def test_second_stop_without_an_encoder_is_not_sent(dry: Door) -> None:
 
 def test_position_while_moving_without_an_encoder_moves(dry: Door) -> None:
     """A position request while the door moves stops it, then moves to the position."""
-    dry.durations(10, 10)
+    # open and close outputs: a single button would reverse the door after the Stop
+    dry.discrete_pins().durations(10, 10)
     dry.open_limit(True).open_limit(False).wait(300)  # closing
     m = dry.mark()
     dry.position(0.25).wait(25000)
@@ -177,7 +179,8 @@ def test_position_after_a_stop_without_an_encoder_runs_from_where_it_stopped(
     """The estimate stops with the door: a move queued behind the Stop is timed from where the
     door stopped, not from where the estimate drifted while the STOP settled.
     """
-    dry.durations(10, 10)
+    # open and close outputs: a single button would reverse the door after the Stop
+    dry.discrete_pins().durations(10, 10)
     dry.open_limit(True).open_limit(False).wait(3000)  # closing from open, about 70 %
     m = dry.mark()
     dry.stop().wait(600).position(0.2).wait(10000)
@@ -276,3 +279,67 @@ def test_toggle_while_opening_without_an_encoder_settles_to_stopped(dry: Door) -
     dry.toggle().wait(3000)
     assert dry.actions(m) == ["TOGGLE"], dry.trace(m)
     assert dry.state == "STOPPED", dry.trace(m)
+
+
+def test_open_after_a_settled_stop_mid_open_with_one_button_reads_closing(
+    dry: Door,
+) -> None:
+    """With one button, the Open is a press, and a stopped opener reverses its last move."""
+    dry.close_limit(True).close_limit(False).wait(3000)  # opening
+    m = dry.mark()
+    dry.stop().wait(3000).open().wait(1000)
+    assert dry.actions(m) == ["STOP", "OPEN"], dry.trace(m)
+    assert dry.state == "CLOSING", dry.trace(m)
+
+
+def test_open_after_a_settled_stop_mid_open_with_an_open_output_reads_opening(
+    dry: Door,
+) -> None:
+    """A fitted open output drives the door open, whatever the last move was."""
+    dry.discrete_pins().close_limit(True).close_limit(False).wait(3000)  # opening
+    m = dry.mark()
+    dry.stop().wait(3000).open().wait(1000)
+    assert dry.actions(m) == ["STOP", "OPEN"], dry.trace(m)
+    assert dry.state == "OPENING", dry.trace(m)
+
+
+def test_toggle_while_a_stop_settles_without_an_encoder_reads_the_reverse(
+    dry: Door,
+) -> None:
+    """The STOP pulse has gone out, so the Toggle is a press on a stopped door: it reverses."""
+    dry.close_limit(True).close_limit(False).wait(3000)  # opening
+    m = dry.mark()
+    dry.stop().wait(600).toggle().wait(3000)
+    assert dry.actions(m) == ["STOP", "TOGGLE"], dry.trace(m)
+    assert dry.state == "CLOSING", dry.trace(m)
+
+
+def test_close_queued_behind_a_stop_pulses_the_close_output(dry: Door) -> None:
+    """A fitted close output gets its pulse when the Close waits behind a STOP."""
+    dry.discrete_pins().close_limit(True).close_limit(False).wait(3000)  # opening
+    m = dry.mark()
+    dry.close().wait(3000)
+    assert "close 1" in [p.split(" ", 1)[1] for p in pulses(dry, m)], dry.trace(m)
+
+
+def test_position_the_press_would_move_away_from_is_not_sent(dry: Door) -> None:
+    """After a Stop mid-open, one press closes the door: a move up cannot be timed, so it is
+    not sent.
+    """
+    dry.durations(10, 10).close_limit(True).close_limit(False).wait(
+        3000
+    )  # opening, near 30 %
+    m = dry.mark()
+    dry.stop().wait(3000).position(0.8).wait(10000)
+    assert dry.actions(m) == ["STOP"], dry.trace(m)
+    assert dry.state == "STOPPED", dry.trace(m)
+
+
+def test_position_after_a_stop_with_an_open_output_is_sent(dry: Door) -> None:
+    """With a fitted open output the move up goes out as OPEN and is timed."""
+    dry.discrete_pins().durations(10, 10).close_limit(True).close_limit(False).wait(
+        3000
+    )
+    m = dry.mark()
+    dry.stop().wait(3000).position(0.8).wait(10000)
+    assert dry.actions(m) == ["STOP", "OPEN", "STOP"], dry.trace(m)

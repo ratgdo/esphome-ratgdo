@@ -72,6 +72,9 @@ protected:
     void keep_moving_(DoorPending next);
     void send_action_(DoorAction action);
     DoorAction close_action_();
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+    DoorState state_after_press_(DoorAction action);
+#endif
 #ifdef RATGDO_USE_ENCODER
     uint32_t encoder_stopped_ms_();
 #endif

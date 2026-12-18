@@ -424,6 +424,8 @@ void DoorControl<Host>::door_open()
         this->host_()->enc_intended_dir_ = 1;
     }
 #endif
+    // The Open replaces a move to a position: its timer would send a STOP into the new move
+    this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
     this->door_action(DoorAction::OPEN);
 
     if (*this->host_()->opening_duration > 0) {
@@ -438,6 +440,19 @@ void DoorControl<Host>::door_open()
     }
 }
 
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+// Where a pulse sends a door stopped mid-travel: OPEN or CLOSE with an output of its own goes that
+// way; otherwise it is a press of the single button, and the opener reverses its last move
+template <typename Host>
+DoorState DoorControl<Host>::state_after_press_(DoorAction action)
+{
+    if (this->host_()->protocol_.has_output_for(action)) {
+        return action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING;
+    }
+    return this->host_()->stopped_from_ == DoorState::OPENING ? DoorState::CLOSING : DoorState::OPENING;
+}
+#endif
+
 template <typename Host>
 DoorAction DoorControl<Host>::close_action_()
 {
@@ -445,6 +460,12 @@ DoorAction DoorControl<Host>::close_action_()
     // As a compromise, when STOPPED we fallback to TOGGLE. The GDO will typically
     // reverse its last direction, so we cannot guarantee it will actually
     // close instead of opening, but it is better than silently failing.
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+    // A fitted close output closes the door whatever it did last
+    if (this->host_()->protocol_.has_output_for(DoorAction::CLOSE)) {
+        return DoorAction::CLOSE;
+    }
+#endif
     return this->host_()->flags_.obstruction_sensor_detected ? DoorAction::CLOSE : DoorAction::TOGGLE;
 }
 
@@ -504,7 +525,9 @@ template <typename Host>
 void DoorControl<Host>::door_stop()
 {
     // A STOP on its way means the door moves, even while its state still reads at rest (a
-    // correction caught early): the Stop then replaces what waited behind it
+    // correction caught early): the Stop then replaces what waited behind it. On a limit-switch
+    // board a door that settled to STOPPED gets no second pulse, which would restart it; a door
+    // restarted from the wall is not seen, and a Toggle stops it
     if (*this->host_()->door_state != DoorState::OPENING && *this->host_()->door_state != DoorState::CLOSING
         && this->host_()->door_pending_ == DoorPending::NONE) {
         ESP_LOGW(TAG, "The door is not moving.");
@@ -521,7 +544,20 @@ void DoorControl<Host>::door_stop()
 template <typename Host>
 void DoorControl<Host>::door_toggle()
 {
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+    // A STOP pulse has gone out and the door is stopping: the toggle is a press on a stopped
+    // door, which reverses its last move
+    const DoorState moving = *this->host_()->door_state;
+    const bool settling = this->host_()->door_pending_ != DoorPending::NONE
+        && (moving == DoorState::OPENING || moving == DoorState::CLOSING);
     this->clear_pending_();
+    if (settling) {
+        this->host_()->stopped_from_ = moving;
+        this->set_resolved_door_state(DoorState::STOPPED);
+    }
+#else
+    this->clear_pending_();
+#endif
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
 #ifdef RATGDO_USE_ENCODER
     this->host_()->enc_intended_dir_ = 0; // the opener picks the direction of a toggle
@@ -559,15 +595,10 @@ void DoorControl<Host>::send_action_(DoorAction action)
     }
 #endif
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-    // A pulse from a stop mid-travel starts the door again, and nothing reports it: take OPEN or
-    // CLOSE as sent, and a toggle as the reverse of the last move, as a single-button opener does.
-    // That also starts the position estimate, after any closing delay
+    // A pulse from a stop mid-travel starts the door again, and nothing reports it: record where
+    // it goes. That also starts the position estimate, after any closing delay
     if (action != DoorAction::STOP && *this->host_()->door_state == DoorState::STOPPED) {
-        const DoorState next = action == DoorAction::OPEN        ? DoorState::OPENING
-            : action == DoorAction::CLOSE                        ? DoorState::CLOSING
-            : this->host_()->stopped_from_ == DoorState::OPENING ? DoorState::CLOSING
-                                                                 : DoorState::OPENING;
-        this->set_resolved_door_state(next);
+        this->set_resolved_door_state(this->state_after_press_(action));
     } else if (action != DoorAction::STOP && this->host_()->door_pending_ == DoorPending::NONE
         && (*this->host_()->door_state == DoorState::OPENING || *this->host_()->door_state == DoorState::CLOSING)) {
         // Any pulse while the door moves is a press that stops it (or reverses it, on some
@@ -601,6 +632,15 @@ void DoorControl<Host>::door_move_to_position(float position)
         ESP_LOGW(TAG, "I don't know duration, ignoring move to position");
         return;
     }
+
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+    const DoorAction action = delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE;
+    if (*this->host_()->door_state == DoorState::STOPPED
+        && this->state_after_press_(action) != (delta > 0 ? DoorState::OPENING : DoorState::CLOSING)) {
+        ESP_LOGW(TAG, "A press would move the door the other way; not moving to position %.2f", position);
+        return;
+    }
+#endif
 
     auto operation_time = 1000 * duration * delta;
     this->host_()->door_move_delta = delta;

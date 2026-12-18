@@ -510,3 +510,16 @@ def test_secplus2_short_position_close_with_a_longer_closing_delay_stops_after_t
     acts = sp2_delay.since(m, "action")
     assert [e.text for e in acts] == ["CLOSE", "STOP"], sp2_delay.trace(m)
     assert 1500 <= acts[1].t - acts[0].t <= 2100, sp2_delay.trace(m)
+
+
+def test_open_during_a_position_close_cancels_its_timer(dc: Door) -> None:
+    """The Open replaces the move, and on a single-button opener it stops the door: the move's
+    timer must not send a STOP that restarts it.
+    """
+    dc.durations(10, 10).calibrated(at=100)
+    m = dc.mark()
+    dc.position(0.2).steps(
+        3, -1, 2500
+    )  # a slow door, 2.5 s a step; the move ends at 9 s
+    dc.open().wait(12000)  # 500 ms before the timer; the press stops the door
+    assert dc.actions(m) == ["CLOSE", "OPEN"], dc.trace(m)

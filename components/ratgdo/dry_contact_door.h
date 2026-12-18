@@ -17,6 +17,13 @@ public:
     void set_open_limit(bool state);
     void set_close_limit(bool state);
     void send_door_state();
+    // Whether OPEN or CLOSE drives an output of its own; without one it is a press of the single
+    // button, which a stopped opener answers by reversing its last move
+    bool has_output_for(DoorAction action)
+    {
+        return (action == DoorAction::OPEN && this->host_()->discrete_open_pin_ != nullptr)
+            || (action == DoorAction::CLOSE && this->host_()->discrete_close_pin_ != nullptr);
+    }
 
 protected:
     Host* host_() { return static_cast<Host*>(this); }
