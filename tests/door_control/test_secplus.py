@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import Door
 
 
 def test_protocol_states_are_published(sp2: Door) -> None:
@@ -519,9 +519,6 @@ def test_close_while_closing_sends_nothing(sp2: Door) -> None:
     assert sp2.actions() == [], sp2.trace()
 
 
-@known_bug(
-    "#699: a move started from the wall arms no status query, so a lost final report sticks"
-)
 def test_wall_started_move_queries_the_status_if_the_end_is_not_reported(
     sp2: Door,
 ) -> None:
@@ -535,9 +532,6 @@ def test_wall_started_move_queries_the_status_if_the_end_is_not_reported(
     assert sp2.since(m, "query_status"), sp2.trace(m)
 
 
-@known_bug(
-    "#699: a move started from the wall arms no status query, so a lost final report sticks"
-)
 def test_wall_started_open_queries_the_status_if_the_end_is_not_reported(
     sp2: Door,
 ) -> None:
