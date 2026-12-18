@@ -64,6 +64,9 @@ class FakeRatgdo:
             cb(log(line))
 
     def subscribe_states(self, cb):
+        self.state_cb = cb
+        if "log_level" in self.entities:
+            cb(SimpleNamespace(key=1, state=getattr(self, "level", "Normal")))
         if self.door is not None:
             position, operation = self.door
             cb(
@@ -76,6 +79,8 @@ class FakeRatgdo:
 
     def select_command(self, key, value):
         self.sent.append(f"select {value}")
+        if not getattr(self, "ignores_select", False):
+            self.state_cb(SimpleNamespace(key=1, state=value))
 
     def cover_command(self, key, position=None, stop=False):
         verb = "stop" if stop else ("open" if position else "close")
@@ -408,9 +413,7 @@ def test_unanswered_status_queries_make_the_run_incomplete(monkeypatch):
 class FakeRatgdoAtDebug(FakeRatgdo):
     """A board the operator left at Debug."""
 
-    def subscribe_states(self, cb):
-        cb(SimpleNamespace(key=1, state="Debug"))
-        super().subscribe_states(cb)
+    level = "Debug"
 
 
 def test_the_log_level_is_set_back_to_what_it_was(monkeypatch):
@@ -418,3 +421,55 @@ def test_the_log_level_is_set_back_to_what_it_was(monkeypatch):
     run(monkeypatch, "open_from_stopped", FakeOpener(), ratgdo)
     assert ratgdo.sent[0] == "select Verbose"
     assert ratgdo.sent[-1] == "select Debug"
+
+
+class FakeRatgdoNoLevelState(FakeRatgdo):
+    """A build whose Log level select never reports its state."""
+
+    def subscribe_states(self, cb):
+        self.state_cb = cb
+        if self.door is not None:
+            position, operation = self.door
+            cb(
+                SimpleNamespace(
+                    key=0,
+                    position=position,
+                    current_operation=SimpleNamespace(name=operation),
+                )
+            )
+
+
+def test_no_log_level_state_stops_before_changing_anything(monkeypatch):
+    monkeypatch.setattr(door, "LEVEL_WAIT", 0.05)
+    ratgdo = FakeRatgdoNoLevelState(door=(0.0, "IDLE"))
+    with pytest.raises(SystemExit, match="never arrived"):
+        run(monkeypatch, "open_from_stopped", FakeOpener(), ratgdo)
+    assert ratgdo.sent == []
+
+
+def test_a_restore_that_does_not_take_is_named(monkeypatch, capsys):
+    """The board keeps Verbose after the restore: the warning names the level it should have had."""
+    monkeypatch.setattr(door, "LEVEL_WAIT", 0.05)
+    ratgdo = FakeRatgdoAtDebug(door=(0.0, "IDLE"))
+    original = ratgdo.select_command
+
+    def select(key, value):
+        ratgdo.ignores_select = value != "Verbose"
+        original(key, value)
+
+    ratgdo.select_command = select
+    lines = []
+
+    async def fake_connect(host, key, tries=60, on_stop=None):
+        return FakeOpener() if host == "fake" else ratgdo
+
+    monkeypatch.setattr(door, "connect", fake_connect)
+    args = argparse.Namespace(
+        ratgdo="ratgdo",
+        fake="fake",
+        scenario="open_from_stopped",
+        key=None,
+        fake_key=None,
+    )
+    asyncio.run(door.run(args, lines.append))
+    assert any("not Debug as before the run" in line for line in lines)

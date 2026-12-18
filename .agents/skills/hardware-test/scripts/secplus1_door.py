@@ -63,6 +63,9 @@ SCENARIOS = {
     ),
 }
 LAG = 0.5
+LEVEL_WAIT = (
+    5.0  # seconds for the Log level select's state, at the start and after the restore
+)
 # The Door action the first line after a command must name. A Close goes out as a TOGGLE when there
 # are no obstruction sensors, and an Open or Close against the motion stops the door first (STOP).
 ANSWERS = {"open": {"OPEN"}, "close": {"CLOSE", "TOGGLE"}, "stop": {"STOP"}}
@@ -218,23 +221,42 @@ async def run(args: argparse.Namespace, ev) -> None:
             ev("GDO " + t[:150])
 
     def gdo_state(s):
-        if (
-            getattr(s, "key", None) == key.get("log_level")
-            and "log_level" not in before
-        ):
-            before["log_level"] = s.state
+        if getattr(s, "key", None) == key.get("log_level"):
+            level["now"] = s.state
+            before.setdefault("log_level", s.state)
+            level_changed.set()
         if getattr(s, "key", None) == key.get("door"):
             ha["door"] = door_state(s)
             ev(f"HA door={ha['door']}")
 
     fake.subscribe_logs(fake_log, log_level=LogLevel.LOG_LEVEL_DEBUG)
     gdo.subscribe_logs(gdo_log, log_level=LogLevel.LOG_LEVEL_VERBOSE)
-    # The log level the board had, set back at the end: the device sends the select's state when the
-    # subscription starts, before the Verbose below comes back
+    # The log level the board had, set back at the end. The device sends the select's state when the
+    # subscription starts; the run waits for it, so Verbose is never taken for the board's own level.
     before = {}
+    level = {"now": None}
+    level_changed = asyncio.Event()
+
+    async def wait_level(want=None) -> bool:
+        """Wait for a log level state (or the one named); False when it did not arrive in time."""
+        try:
+            async with asyncio.timeout(LEVEL_WAIT):
+                while level["now"] is None or (want and level["now"] != want):
+                    level_changed.clear()
+                    await level_changed.wait()
+        except TimeoutError:
+            return False
+        return True
+
     gdo.subscribe_states(gdo_state)
+    set_verbose = False
     if "log_level" in key:
+        if level["now"] is None and not await wait_level():
+            raise SystemExit(
+                "the Log level select's state never arrived; nothing was changed or sent"
+            )
         gdo.select_command(key["log_level"], "Verbose")
+        set_verbose = True
     else:
         problems.append(
             "this build has no Log level select; the Door action and toggle lines need Verbose"
@@ -340,14 +362,17 @@ async def run(args: argparse.Namespace, ev) -> None:
         for task in tasks:
             if not task.done():
                 task.cancel()
-        if "log_level" in key:
+        if set_verbose:
+            target = before["log_level"]
             try:
-                gdo.select_command(
-                    key["log_level"], before.get("log_level") or "Normal"
-                )
-                await asyncio.sleep(0.5)
+                gdo.select_command(key["log_level"], target)
+                if not await wait_level(target):
+                    ev(
+                        f"WARNING: the log level shows {level['now']}, not {target} as before the run;"
+                        " set it back"
+                    )
             except Exception as err:  # noqa: BLE001 - report, then go on closing
-                ev(f"WARNING: the log level was not set back to Normal: {err!r}")
+                ev(f"WARNING: the log level was not set back to {target}: {err!r}")
         with contextlib.suppress(Exception):
             await gdo.disconnect()
         with contextlib.suppress(Exception):
