@@ -411,24 +411,24 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
     }
 }
 
-// A Stop, Open or Toggle during the closing delay calls the held-back close off: the door has not
-// moved yet, so nothing is sent
+// A Stop, Open, Toggle or position move during the closing delay calls off the close (or toggle)
+// the delay holds back; true when there was one
 #ifdef RATGDO_USE_CLOSING_DELAY
 template <typename Host>
 bool DoorControl<Host>::cancel_delayed_close_()
 {
-    if (*this->host_()->door_action_delayed == DoorActionDelayed::YES) {
-        ESP_LOGD(TAG, "Close cancelled during the closing delay");
-        this->host_()->cancel_timeout(TIMEOUT_DOOR_ACTION);
-        this->host_()->door_action_delayed = DoorActionDelayed::NO;
-        this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
-        this->clear_pending_();
-#ifdef RATGDO_USE_ENCODER
-        this->host_()->enc_intended_dir_ = 0;
-#endif
-        return true;
+    if (*this->host_()->door_action_delayed != DoorActionDelayed::YES) {
+        return false;
     }
-    return false;
+    ESP_LOGD(TAG, "Close cancelled during the closing delay");
+    this->host_()->cancel_timeout(TIMEOUT_DOOR_ACTION);
+    this->host_()->door_action_delayed = DoorActionDelayed::NO;
+    this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION); // a position close's STOP would fire later
+    this->clear_pending_();
+#ifdef RATGDO_USE_ENCODER
+    this->host_()->enc_intended_dir_ = 0;
+#endif
+    return true;
 }
 #endif
 
@@ -576,8 +576,8 @@ void DoorControl<Host>::door_close()
 template <typename Host>
 void DoorControl<Host>::door_stop()
 {
-    if (this->cancel_delayed_close_()) {
-        return;
+    if (this->cancel_delayed_close_() && !this->moving_(*this->host_()->door_state)) {
+        return; // the door has not moved: calling the close off is the whole Stop
     }
     // A STOP on its way means the door moves, even while its state still reads at rest (a
     // correction caught early): the Stop then replaces what waited behind it. On a limit-switch
@@ -709,6 +709,8 @@ void DoorControl<Host>::door_move_to_position(float position)
         this->stop_then_(DoorPending::POSITION);
         return;
     }
+    // The move replaces what the closing delay holds back; a position close is held back again
+    this->cancel_delayed_close_();
 
     auto delta = position - *this->host_()->door_position;
     if (delta == 0) {
