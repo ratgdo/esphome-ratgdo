@@ -568,6 +568,13 @@ void DoorControl<Host>::send_action_(DoorAction action)
             : this->host_()->stopped_from_ == DoorState::OPENING ? DoorState::CLOSING
                                                                  : DoorState::OPENING;
         this->set_resolved_door_state(next);
+    } else if (action != DoorAction::STOP && this->host_()->door_pending_ == DoorPending::NONE
+        && (*this->host_()->door_state == DoorState::OPENING || *this->host_()->door_state == DoorState::CLOSING)) {
+        // Any pulse while the door moves is a press that stops it (or reverses it, on some
+        // openers): settle it as a STOP would, from where the press caught it
+        this->host_()->door_position_update();
+        this->host_()->cancel_position_sync_callbacks();
+        this->set_pending_(DoorPending::STOP);
     }
 #endif
     this->host_()->protocol_.door_action(action);
