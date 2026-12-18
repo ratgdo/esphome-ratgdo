@@ -170,3 +170,19 @@ def test_position_while_moving_without_an_encoder_moves(dry: Door) -> None:
     m = dry.mark()
     dry.position(0.25).wait(25000)
     assert dry.actions(m) == ["STOP", "CLOSE", "STOP"], dry.trace(m)
+
+
+def test_position_after_a_stop_without_an_encoder_runs_from_where_it_stopped(
+    dry: Door,
+) -> None:
+    """The estimate stops with the door: a move queued behind the Stop is timed from where the
+    door stopped, not from where the estimate drifted while the STOP settled.
+    """
+    dry.durations(10, 10)
+    dry.open_limit(True).open_limit(False).wait(3000)  # closing from open, about 70 %
+    m = dry.mark()
+    dry.stop().wait(600).position(0.2).wait(10000)
+    acts = dry.since(m, "action")
+    assert [e.text for e in acts] == ["STOP", "CLOSE", "STOP"], dry.trace(m)
+    assert 4800 <= acts[2].t - acts[1].t <= 5200, dry.trace(m)  # 50 % of 10 s
+    assert abs(dry.door_position - 0.2) < 0.03, dry.trace(m)

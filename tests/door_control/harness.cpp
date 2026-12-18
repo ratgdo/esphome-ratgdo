@@ -105,6 +105,7 @@ namespace ratgdo {
             TIMEOUT_DOOR_STATE_EXPIRY,
             TIMEOUT_ENCODER_STOPPED,
             TIMEOUT_DOOR_PENDING_EXPIRY,
+            TIMEOUT_DIR_CORRECTION,
             INTERVAL_POSITION_SYNC,
         };
     } // namespace scheduler_ids
@@ -125,6 +126,8 @@ namespace ratgdo {
             return "encoder_stopped";
         case TIMEOUT_DOOR_PENDING_EXPIRY:
             return "door_pending_expiry";
+        case TIMEOUT_DIR_CORRECTION:
+            return "dir_correction";
         case INTERVAL_POSITION_SYNC:
             return "position_sync";
         default:

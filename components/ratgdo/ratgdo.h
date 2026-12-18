@@ -26,7 +26,6 @@
 #include <bitset>
 #include <utility>
 
-#include "callbacks.h"
 #include "door_control.h"
 #include "macros.h"
 #include "observable.h"
@@ -442,6 +441,9 @@ protected:
 
     // What DoorControl waits for after it sent a STOP (door_control.h)
     DoorPending door_pending_ { DoorPending::NONE };
+#ifdef RATGDO_USE_ENCODER
+    uint8_t enc_move_gaps_ { 0 }; // gaps measured in the current move (here to fill padding)
+#endif
     float door_pending_position_ { 0 };
 
 #ifdef RATGDO_USE_ENCODER
@@ -462,7 +464,6 @@ protected:
     uint32_t enc_stop_commanded_ms_ { 0 }; // when ratgdo sent a pulse that can stop the door mid-travel; 0 if none
     uint16_t enc_move_gap_ms_ { 0 }; // largest gap between steps of the current move
     uint16_t enc_last_move_gap_ms_ { 0 }; // largest gap of the last move with ENC_MIN_MOVE_GAPS gaps
-    uint8_t enc_move_gaps_ { 0 }; // gaps measured in the current move
     InternalGPIOPin* enc_pin_a_ { nullptr };
     InternalGPIOPin* enc_pin_b_ { nullptr };
 #endif
@@ -573,6 +574,7 @@ namespace scheduler_ids {
         INTERVAL_STATUS_WATCHDOG,
         TIMEOUT_ENCODER_STOPPED,
         TIMEOUT_DOOR_PENDING_EXPIRY, // DoorControl; Secplus1 has TIMEOUT_DOOR_STATE_EXPIRY
+        TIMEOUT_DIR_CORRECTION, // the wrong-direction correction's STOP
     };
 } // namespace scheduler_ids
 

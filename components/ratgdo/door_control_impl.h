@@ -290,10 +290,10 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
         // has settled. The state still reads the old direction, so send what waited behind the
         // STOP as to a stopped door, without checking that state again
         this->settled_without_stop_report_();
-        return;
-#endif
+#else
         ESP_LOGW(TAG, "The door did not answer the STOP, dropping the pending command");
         this->host_()->door_pending_ = DoorPending::NONE;
+#endif
     });
 }
 
@@ -303,22 +303,35 @@ void DoorControl<Host>::settled_without_stop_report_()
 {
     const DoorPending pending = this->host_()->door_pending_;
     this->host_()->door_pending_ = DoorPending::NONE;
+    const float position = *this->host_()->door_position;
+    float delta = DOOR_DELTA_UNKNOWN;
     switch (pending) {
     case DoorPending::OPEN:
         ESP_LOGD(TAG, "Door stopped, sending OPEN");
         this->door_action(DoorAction::OPEN);
+        delta = 1.0f - position;
         break;
     case DoorPending::CLOSE:
     case DoorPending::CLOSE_AFTER_STOP:
         ESP_LOGD(TAG, "Door stopped, sending CLOSE");
         this->door_action(this->close_action_()); // as door_close() from STOPPED
+        delta = -position;
         break;
     case DoorPending::POSITION:
         this->start_move_to_position_(this->host_()->door_pending_position_);
+        delta = this->host_()->door_move_delta; // DOOR_DELTA_UNKNOWN unless it moves
         break;
-    default: // STOP: nothing waited behind it
+    default: // STOP: nothing waited behind it (no retries without an encoder)
         ESP_LOGD(TAG, "No stop report on this board; the STOP has settled");
         break;
+    }
+    // No state change starts the estimate for this move (the limits still read the old
+    // direction), so start it here
+    if (delta != DOOR_DELTA_UNKNOWN && position != DOOR_POSITION_UNKNOWN) {
+        this->host_()->door_start_moving = millis();
+        this->host_()->door_start_position = position;
+        this->host_()->door_move_delta = delta;
+        this->host_()->schedule_door_position_sync();
     }
 }
 #endif
@@ -329,6 +342,9 @@ void DoorControl<Host>::clear_pending_()
     if (this->host_()->door_pending_ != DoorPending::NONE) {
         this->host_()->door_pending_ = DoorPending::NONE;
         this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
+#ifdef RATGDO_USE_ENCODER
+        this->host_()->cancel_timeout(TIMEOUT_DIR_CORRECTION);
+#endif
     }
 }
 
@@ -343,6 +359,12 @@ void DoorControl<Host>::stop_then_(DoorPending next)
 #endif
     if (this->host_()->door_pending_ == DoorPending::NONE) {
         this->door_action(DoorAction::STOP);
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+        // Nothing reports this stop: freeze the estimate where the door stops, so a move queued
+        // behind it is timed from there
+        this->host_()->door_position_update();
+        this->host_()->cancel_position_sync_callbacks();
+#endif
     }
     this->set_pending_(next);
 }
@@ -352,10 +374,9 @@ void DoorControl<Host>::stop_then_(DoorPending next)
 template <typename Host>
 void DoorControl<Host>::keep_moving_(DoorPending next)
 {
+    this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
     if (this->host_()->door_pending_ != DoorPending::NONE) {
         this->set_pending_(next);
-    } else {
-        this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
     }
 }
 
@@ -367,15 +388,25 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
     this->clear_pending_();
     switch (pending) {
     case DoorPending::OPEN:
+    case DoorPending::RETRY_OPEN:
         if (door_state != DoorState::OPEN) {
             ESP_LOGD(TAG, "Door stopped, sending OPEN");
-            this->door_open();
+            if (pending == DoorPending::OPEN) {
+                this->door_open();
+            } else {
+                this->door_action(DoorAction::OPEN); // the retry is sent once, with no intent to correct
+            }
         }
         break;
     case DoorPending::CLOSE:
+    case DoorPending::RETRY_CLOSE:
         if (door_state != DoorState::CLOSED) {
             ESP_LOGD(TAG, "Door stopped, sending CLOSE");
-            this->door_close(); // with its TOGGLE fallback and direction tracking
+            if (pending == DoorPending::CLOSE) {
+                this->door_close(); // with its TOGGLE fallback and direction tracking
+            } else {
+                this->door_action(DoorAction::CLOSE);
+            }
         }
         break;
     case DoorPending::CLOSE_AFTER_STOP:
@@ -387,18 +418,6 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
 #ifdef RATGDO_USE_ENCODER
             this->host_()->enc_intended_dir_ = -1;
 #endif
-            this->door_action(DoorAction::CLOSE);
-        }
-        break;
-    case DoorPending::RETRY_OPEN:
-        if (door_state != DoorState::OPEN) {
-            ESP_LOGD(TAG, "Door stopped, sending OPEN");
-            this->door_action(DoorAction::OPEN);
-        }
-        break;
-    case DoorPending::RETRY_CLOSE:
-        if (door_state != DoorState::CLOSED) {
-            ESP_LOGD(TAG, "Door stopped, sending CLOSE");
             this->door_action(DoorAction::CLOSE);
         }
         break;
@@ -718,13 +737,10 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
                 ESP_LOGD(TAG, "Wrong direction detected (wanted %s, got %s); stopping to correct",
                     intended > 0 ? "open" : "close",
                     in_motion == DoorState::OPENING ? "opening" : "closing");
-                this->host_()->set_timeout(500, [this] {
-                    // Not when a Toggle cleared what waits behind this STOP in the meantime: it
-                    // would restart the door the Toggle stopped. A Stop, Open or Close keeps a
-                    // pending command and counts on this STOP
-                    if (this->host_()->door_pending_ != DoorPending::NONE) {
-                        this->door_action(DoorAction::STOP);
-                    }
+                // Cancelled with the pending command (a Toggle): it would restart the door the
+                // Toggle stopped. A Stop, Open or Close replaces the retry and counts on this STOP
+                this->host_()->set_timeout(TIMEOUT_DIR_CORRECTION, 500, [this] {
+                    this->door_action(DoorAction::STOP);
                 });
                 // Cancel the door_open/door_close query-state safety timer so it
                 // doesn't fire a spurious OPEN/CLOSED state after the correction cycle.

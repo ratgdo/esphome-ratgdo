@@ -29,10 +29,9 @@ using namespace protocol;
 
 ESPHOME_LOG_TAG(TAG, "ratgdo");
 static constexpr int SYNC_DELAY = 1000;
-// Door state updates arrive over UART every ~200-400ms during movement.
-// 2 seconds gives ample margin for slow openers while still expiring
-// stale callbacks before a user could reasonably trigger an unrelated
-// door state change.
+// How long a command queued behind a STOP waits for the door to report it stopped
+// (Security+ 1.0 has its own). Status updates arrive every
+// ~200-400 ms during movement, so 2 seconds gives ample margin.
 static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
 
 using namespace scheduler_ids;
