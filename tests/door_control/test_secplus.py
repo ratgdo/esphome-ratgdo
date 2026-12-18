@@ -31,12 +31,28 @@ def test_close_from_open_with_obstruction_sensor(sp2: Door) -> None:
 
 
 def test_close_while_opening_waits_for_stopped(sp2: Door) -> None:
+    sp2.obstruction_sensor()  # an opener with sensors takes CLOSE
     sp2.received("CLOSED").open().received("OPENING")
     m = sp2.mark()
     sp2.close()
     assert sp2.actions(m) == ["STOP"]
     sp2.wait(500).received("STOPPED")
     assert sp2.actions(m) == ["STOP", "CLOSE"]
+
+
+@known_bug(
+    "A Close queued while opening goes out as CLOSE, which an opener without obstruction sensors ignores"
+)
+def test_close_while_opening_without_obstruction_sensor_toggles_once_stopped(
+    sp2: Door,
+) -> None:
+    """#598: openers without obstruction sensors ignore CLOSE, so the Close that waited for the
+    stop goes out as TOGGLE, as a Close from STOPPED does.
+    """
+    sp2.received("CLOSED").open().received("OPENING")
+    m = sp2.mark()
+    sp2.close().wait(500).received("STOPPED")
+    assert sp2.actions(m) == ["STOP", "TOGGLE"], sp2.trace(m)
 
 
 def test_queued_close_expires_after_two_seconds(sp2: Door) -> None:
