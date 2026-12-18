@@ -287,9 +287,15 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
     this->host_()->set_timeout(TIMEOUT_DOOR_PENDING_EXPIRY, expiry_ms, [this]() {
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
         // Limit switches report no stop mid-travel, so the wait always ends here: the STOP pulse
-        // has settled. The state still reads the old direction, so send what waited behind the
-        // STOP as to a stopped door, without checking that state again
-        this->settled_without_stop_report_();
+        // has settled, and the door is at rest. That runs what waited behind the STOP
+        const DoorState moving = *this->host_()->door_state;
+        if (moving == DoorState::OPENING || moving == DoorState::CLOSING) {
+            ESP_LOGD(TAG, "No stop report on this board; the door stopped");
+            this->host_()->stopped_from_ = moving;
+            this->set_resolved_door_state(DoorState::STOPPED);
+        } else {
+            this->door_at_rest_(moving);
+        }
 #else
         if (this->host_()->door_pending_ == DoorPending::STOP) {
             ESP_LOGD(TAG, "No stop report yet; nothing waits behind the STOP"); // a slow coast, or a missed report
@@ -300,46 +306,6 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
 #endif
     });
 }
-
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-template <typename Host>
-void DoorControl<Host>::settled_without_stop_report_()
-{
-    const DoorPending pending = this->host_()->door_pending_;
-    this->host_()->door_pending_ = DoorPending::NONE;
-    // No state change starts the estimate for this move (the limits still read the old
-    // direction): send_action_() starts it from here when the pulse goes out
-    const float position = *this->host_()->door_position;
-    this->host_()->door_start_moving = 0;
-    this->host_()->door_start_position = position;
-    switch (pending) {
-    case DoorPending::OPEN:
-        ESP_LOGD(TAG, "Door stopped, sending OPEN");
-        this->host_()->door_move_delta = 1.0f - position;
-        this->door_action(DoorAction::OPEN);
-        break;
-    case DoorPending::CLOSE:
-    case DoorPending::CLOSE_AFTER_STOP:
-        ESP_LOGD(TAG, "Door stopped, sending CLOSE");
-        this->host_()->door_move_delta = -position;
-        this->door_action(this->close_action_()); // as door_close() from STOPPED
-        break;
-    case DoorPending::POSITION:
-        this->start_move_to_position_(this->host_()->door_pending_position_); // sets the delta
-        break;
-    default: // STOP: nothing waited behind it (no retries without an encoder)
-        ESP_LOGD(TAG, "No stop report on this board; the STOP has settled");
-        break;
-    }
-    bool held_back = false; // by a closing delay
-#ifdef RATGDO_USE_CLOSING_DELAY
-    held_back = *this->host_()->door_action_delayed == DoorActionDelayed::YES;
-#endif
-    if (this->host_()->door_start_moving == 0 && !held_back) {
-        this->host_()->door_start_position = DOOR_POSITION_UNKNOWN; // nothing went out
-    }
-}
-#endif
 
 template <typename Host>
 void DoorControl<Host>::clear_pending_()
@@ -423,7 +389,11 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
 #ifdef RATGDO_USE_ENCODER
             this->host_()->enc_intended_dir_ = -1;
 #endif
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+            this->door_action(this->close_action_()); // the one button, unless a close output is fitted
+#else
             this->door_action(DoorAction::CLOSE);
+#endif
         }
         break;
     case DoorPending::POSITION:
@@ -589,12 +559,15 @@ void DoorControl<Host>::send_action_(DoorAction action)
     }
 #endif
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-    // A move queued behind a STOP starts its estimate when its pulse goes out (after a closing
-    // delay): see settled_without_stop_report_()
-    if (action != DoorAction::STOP && this->host_()->door_start_moving == 0
-        && this->host_()->door_start_position != DOOR_POSITION_UNKNOWN && this->host_()->door_move_delta != DOOR_DELTA_UNKNOWN) {
-        this->host_()->door_start_moving = std::max<uint32_t>(millis(), 1);
-        this->host_()->schedule_door_position_sync();
+    // A pulse from a stop mid-travel starts the door again, and nothing reports it: take OPEN or
+    // CLOSE as sent, and a toggle as the reverse of the last move, as a single-button opener does.
+    // That also starts the position estimate, after any closing delay
+    if (action != DoorAction::STOP && *this->host_()->door_state == DoorState::STOPPED) {
+        const DoorState next = action == DoorAction::OPEN        ? DoorState::OPENING
+            : action == DoorAction::CLOSE                        ? DoorState::CLOSING
+            : this->host_()->stopped_from_ == DoorState::OPENING ? DoorState::CLOSING
+                                                                 : DoorState::OPENING;
+        this->set_resolved_door_state(next);
     }
 #endif
     this->host_()->protocol_.door_action(action);
@@ -609,12 +582,7 @@ void DoorControl<Host>::door_move_to_position(float position)
         this->stop_then_(DoorPending::POSITION);
         return;
     }
-    this->start_move_to_position_(position);
-}
 
-template <typename Host>
-void DoorControl<Host>::start_move_to_position_(float position)
-{
     auto delta = position - *this->host_()->door_position;
     if (delta == 0) {
         ESP_LOGD(TAG, "Door is already at position %.2f", position);

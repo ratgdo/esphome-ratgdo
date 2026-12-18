@@ -209,3 +209,50 @@ def test_close_after_a_stop_with_a_closing_delay_tracks_from_the_pulse(
     )  # not moved while the close waited
     dry_delay.wait(2000)
     assert abs(stopped_at - dry_delay.door_position - 0.2) < 0.03, dry_delay.trace(m)
+
+
+def test_stop_mid_travel_without_an_encoder_settles_to_stopped(dry: Door) -> None:
+    """Nothing reports the stop, so the door reads STOPPED once the STOP has settled."""
+    dry.durations(10, 10)
+    dry.close_limit(True).close_limit(False).wait(3000)  # opening
+    m = dry.mark()
+    dry.stop().wait(3000)
+    assert dry.state == "STOPPED", dry.trace(m)
+
+
+def test_open_after_a_settled_stop_mid_open_without_an_encoder_is_sent(
+    dry: Door,
+) -> None:
+    """Long after a Stop mid-open the door no longer reads OPENING: an Open goes out."""
+    dry.close_limit(True).close_limit(False).wait(3000)  # opening
+    m = dry.mark()
+    dry.stop().wait(5000).open().wait(3000)
+    assert dry.actions(m) == ["STOP", "OPEN"], dry.trace(m)
+
+
+def test_second_stop_after_a_settled_stop_without_an_encoder_is_not_sent(
+    dry: Door,
+) -> None:
+    """A second Stop pulse on a single-button opener starts the stopped door again."""
+    dry.close_limit(True).close_limit(False).wait(3000)  # opening
+    m = dry.mark()
+    dry.stop().wait(5000).stop().wait(3000)
+    assert dry.actions(m) == ["STOP"], dry.trace(m)
+
+
+def test_close_queued_behind_a_stop_without_an_encoder_can_be_stopped(
+    dry: Door,
+) -> None:
+    """The queued Close starts the door moving again, so a Stop then is sent."""
+    dry.close_limit(True).close_limit(False).wait(3000)  # opening
+    m = dry.mark()
+    dry.stop().wait(600).close().wait(5000).stop().wait(3000)
+    assert dry.actions(m) == ["STOP", "TOGGLE", "STOP"], dry.trace(m)
+
+
+def test_open_while_a_queued_close_runs_without_an_encoder_is_sent(dry: Door) -> None:
+    """The queued Close reverses the door, which now reads CLOSING: an Open then goes out."""
+    dry.close_limit(True).close_limit(False).wait(3000)  # opening
+    m = dry.mark()
+    dry.stop().wait(600).close().wait(5000).open().wait(3000)
+    assert dry.actions(m) == ["STOP", "TOGGLE", "OPEN"], dry.trace(m)

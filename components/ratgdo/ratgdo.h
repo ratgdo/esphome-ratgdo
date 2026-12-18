@@ -441,6 +441,9 @@ protected:
 
     // What DoorControl waits for after it sent a STOP (door_control.h)
     DoorPending door_pending_ { DoorPending::NONE };
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+    DoorState stopped_from_ { DoorState::UNKNOWN }; // limit-switch boards: the direction a STOP ended
+#endif
 #ifdef RATGDO_USE_ENCODER
     uint8_t enc_move_gaps_ { 0 }; // gaps measured in the current move (here to fill padding)
 #endif
