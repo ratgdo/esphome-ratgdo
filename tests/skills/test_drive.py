@@ -426,6 +426,41 @@ def test_reversal_counts_as_moving_once_the_new_move_starts(monkeypatch):
     assert client.sent == ["position 1.0", "position 0.0", "stop"]
 
 
+def test_direct_reversal_counts_as_moving_once_the_asked_direction_shows(monkeypatch):
+    """A Security+ 2.0 opener can go from OPENING straight to CLOSING; that is the new move."""
+    client = FakeClient()
+    plan = run_plan(monkeypatch, client, "open,wait=2,close,wait=30")
+
+    async def go():
+        task = asyncio.ensure_future(plan)
+        parked = asyncio.Event()
+        PARKED.append(parked)
+        await asyncio.wait_for(parked.wait(), 10)  # parked in wait=30, after the close
+        opening, closing = (
+            SimpleNamespace(name="IS_OPENING"),
+            SimpleNamespace(name="IS_CLOSING"),
+        )
+        client.on_state(SimpleNamespace(key=0, position=0.6, current_operation=opening))
+        client.on_state(
+            SimpleNamespace(key=0, position=0.58, current_operation=closing)
+        )
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(go())
+    assert client.sent == ["position 1.0", "position 0.0", "stop"]
+
+
+def test_cancel_after_pos_100_while_opening_sends_stop(monkeypatch):
+    """pos=100 is an Open to the cover, so while opening it does not stop the door first."""
+    client = FakeClient()
+    asyncio.run(
+        cancel_when_parked(run_plan(monkeypatch, client, "open,wait=2,pos=100,wait=30"))
+    )
+    assert client.sent == ["position 1.0", "position 1.0", "stop"]
+
+
 def test_cancel_after_a_position_during_motion_sends_no_stop(monkeypatch, capsys):
     """pos= while the door moves is STOP then the move, even toward the same side."""
     client = FakeClient()

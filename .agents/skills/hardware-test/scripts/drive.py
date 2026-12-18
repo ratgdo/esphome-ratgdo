@@ -217,6 +217,7 @@ async def run(args: argparse.Namespace) -> None:
         "stop": None,
         "reversal": False,
         "rested": False,
+        "want": None,  # the direction an Open or Close against the motion asked for
     }
 
     def on_state(s) -> None:
@@ -228,10 +229,10 @@ async def run(args: argparse.Namespace) -> None:
                 if track["reversal"]:
                     if value[1] == "IDLE":
                         track["rested"] = True
-                    elif track[
-                        "rested"
-                    ]:  # the reversal's own move has started: a Stop is safe again
-                        track.update(moved=True, stop=None, reversal=False)
+                    elif track["rested"] or value[1] == track["want"]:
+                        # The reversal's own move has started, after a rest or (a Security+ 2.0
+                        # opener) straight from the old direction: a Stop is safe again
+                        track.update(moved=True, stop=None, reversal=False, want=None)
             state[obj] = value
             if obj == "encoder" and "encoder_start" not in state:
                 state["encoder_start"] = value
@@ -251,7 +252,11 @@ async def run(args: argparse.Namespace) -> None:
         # Verbose log shows it.
         if "Door action: STOP" in text and track["moved"]:
             track.update(
-                moved=False, stop="the firmware's own STOP", reversal=True, rested=False
+                moved=False,
+                stop="the firmware's own STOP",
+                reversal=True,
+                rested=False,
+                want=None,
             )
         if pattern.search(text):
             ev("LOG " + text[:160])
@@ -400,11 +405,16 @@ async def run(args: argparse.Namespace) -> None:
             verb, value = step.verb, step.value
             operation = state.get("door", (0, "IDLE"))[1]
             door_was_moving = operation != "IDLE"
-            # A position move during motion is always STOP then the move, and an Open or Close
-            # against the motion is too; both leave a stop phase before the door moves again
-            going = {"open": "IS_OPENING", "close": "IS_CLOSING"}.get(verb)
+            # A position move between the ends during motion is always STOP then the move, and an
+            # Open or Close against the motion is too; both leave a stop phase before the door moves
+            # again. The cover sends pos=100 and pos=0 as an Open and a Close.
+            if verb == "pos" and value in ("0", "100"):
+                going = "IS_OPENING" if value == "100" else "IS_CLOSING"
+            else:
+                going = {"open": "IS_OPENING", "close": "IS_CLOSING"}.get(verb)
             against = door_was_moving and (
-                verb == "pos" or (going is not None and going != operation)
+                (verb == "pos" and going is None)
+                or (going is not None and going != operation)
             )
             door_pulse = verb == "toggle" or (verb == "press" and value in DOOR_BUTTONS)
             checked = (
@@ -476,7 +486,11 @@ async def run(args: argparse.Namespace) -> None:
             # A command against the motion under way stops the door first (see track above).
             if verb == "stop" or (door_pulse and door_was_moving) or against:
                 track.update(
-                    moved=False, stop=step.text, reversal=against, rested=False
+                    moved=False,
+                    stop=step.text,
+                    reversal=against,
+                    rested=False,
+                    want=going if against else None,
                 )
             elif verb in DOOR_VERBS or door_pulse:
                 track.update(moved=True, stop=None, reversal=False)
