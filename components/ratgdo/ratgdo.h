@@ -571,7 +571,6 @@ namespace scheduler_ids {
         TIMEOUT_CLEAR_MOTION,
         // Secplus1's door state callbacks (scheduler owner ratgdo_)
         TIMEOUT_DOOR_STATE_EXPIRY,
-        TIMEOUT_DOOR_MOVING_EXPIRY, // Secplus1's door_moving (#723)
         TIMEOUT_PRESENCE_DETECT_WINDOW,
         TIMEOUT_CLEAR_PRESENCE,
         TIMEOUT_WALL_PANEL_EMULATION,
@@ -580,6 +579,7 @@ namespace scheduler_ids {
         TIMEOUT_ENCODER_STOPPED,
         TIMEOUT_DOOR_PENDING_EXPIRY, // DoorControl; Secplus1 has TIMEOUT_DOOR_STATE_EXPIRY
         TIMEOUT_DIR_CORRECTION, // the wrong-direction correction's STOP
+        TIMEOUT_DOOR_MOVING_EXPIRY, // Secplus1's door_moving (#723)
     };
 } // namespace scheduler_ids
 

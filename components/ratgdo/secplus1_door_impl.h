@@ -6,7 +6,7 @@
 // DoorControl (TAG, scheduler_ids, the ESP_LOG macros, millis()) plus DOOR_STATE_CALLBACK_TIMEOUT.
 // Host supplies door_state, maybe_door_state, flags_.door_moving, flags_.is_0x37_panel,
 // on_door_state_, enqueue_transmit(), ratgdo_->received(DoorState) and scheduler_->set_timeout() /
-// cancel_timeout() taking ratgdo_ as the component, and DOOR_MOVING_TIMEOUT.
+// cancel_timeout() taking ratgdo_ as the component.
 
 #ifdef RATGDO_SECPLUS1_DOOR_IMPL
 
@@ -32,7 +32,7 @@ void Secplus1Door<Host>::set_door_moving(bool moving)
     this->host_()->flags_.door_moving = moving;
     if (moving) {
         this->host_()->scheduler_->set_timeout(this->host_()->ratgdo_, TIMEOUT_DOOR_MOVING_EXPIRY, DOOR_MOVING_TIMEOUT, [this]() {
-            ESP_LOGD(TAG, "No door status since the move started; polling at the idle rate");
+            ESP_LOGD(TAG, "No door-at-rest status after the move; polling at the idle rate");
             this->host_()->flags_.door_moving = false;
         });
     } else {
