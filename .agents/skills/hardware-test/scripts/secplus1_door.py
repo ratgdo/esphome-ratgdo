@@ -72,10 +72,16 @@ async def run(args: argparse.Namespace, ev) -> None:
 
     fake = await connect(args.fake, args.fake_key, on_stop=lost("fake opener"))
     _, svcs = await fake.list_entities_services()
-    set_status = next(s for s in svcs if s.name == "set_status")
+    set_status = next((s for s in svcs if s.name == "set_status"), None)
+    if set_status is None:
+        raise SystemExit(
+            "the fake opener has no set_status action; flash templates/secplus1_fake_opener.yaml"
+        )
     gdo = await connect(args.ratgdo, args.key, on_stop=lost("ratgdo"))
     ents, _ = await gdo.list_entities_services()
     key = {e.object_id: e.key for e in ents}
+    if "door" not in key:
+        raise SystemExit("the ratgdo build has no door cover entity")
     door = {"state": start, "last_dir": "OPENING", "timer": None}
     tasks = []
     queries = [0]  # status queries the fake answered; none means the line is dead
@@ -169,13 +175,24 @@ async def run(args: argparse.Namespace, ev) -> None:
             problems.append(
                 "the fake opener answered no status query: check the wiring and the line inversion"
             )
-        if commands and not actions[0]:
+        # Every HA command logs one Door action line (Verbose), and a scenario that sends commands
+        # must put at least one toggle on the line
+        if actions[0] < len(commands):
             problems.append(
-                "ratgdo logged no Door action line for the HA commands (is the log level Verbose?)"
+                f"ratgdo logged {actions[0]} Door action lines for {len(commands)} HA commands (is the log level Verbose?)"
             )
+        if commands and not toggles[0]:
+            problems.append("the fake opener heard no toggle press")
         # The fake-to-ratgdo direction: at rest, ratgdo must publish the end the fake reports
         want = {"OPEN": 1.0, "CLOSED": 0.0}.get(door["state"])
-        if want is not None and ha["door"] != (want, "IDLE"):
+        stopped_ok = (
+            ha["door"] is not None
+            and ha["door"][1] == "IDLE"
+            and 0.0 < ha["door"][0] < 1.0
+        )
+        if (want is not None and ha["door"] != (want, "IDLE")) or (
+            door["state"] == "STOPPED" and not stopped_ok
+        ):
             problems.append(
                 f"ratgdo shows {ha['door']} while the fake reports {door['state']}: check the fake-to-ratgdo wire"
             )

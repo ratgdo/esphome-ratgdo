@@ -45,6 +45,9 @@ esphome:
 
 script:
   - id: enc_full
+    # queued: a travel pressed during another one's soft stop waits its turn instead of being dropped
+    mode: queued
+    max_runs: 5
     parameters:
       down: bool
     then:

@@ -17,8 +17,9 @@ def log(text: str) -> SimpleNamespace:
 class FakeOpener:
     """The fake opener's API: a set_status action, and log lines for what it hears on the line."""
 
-    def __init__(self, hears_queries=True):
+    def __init__(self, hears_queries=True, hears_toggle=True):
         self.hears_queries = hears_queries
+        self.hears_toggle = hears_toggle  # one toggle press arrives on the line
         self.statuses = []
 
     async def list_entities_services(self):
@@ -30,6 +31,8 @@ class FakeOpener:
     def subscribe_logs(self, cb, log_level=None):
         if self.hears_queries:
             cb(log("[I][fake:064]: rx 0x38 -> door 0x05"))
+        if self.hears_toggle:
+            cb(log("[I][fake:070]: rx 0x30"))
 
     async def disconnect(self):
         pass
@@ -172,7 +175,30 @@ def test_ratgdo_showing_the_fakes_end_passes(monkeypatch):
     lines = run(
         monkeypatch,
         "open_close_from_ends",
-        FakeOpener(),
-        FakeRatgdo(door=(0.0, "IDLE")),
+        FakeOpener(),  # its one toggle opens the fake door from CLOSED
+        FakeRatgdo(door=(1.0, "IDLE")),
     )
-    assert lines[-1].startswith("END fake door=CLOSED")
+    assert lines[-1].startswith("END fake door=OPEN")
+
+
+@pytest.mark.parametrize(
+    ("opener", "ratgdo"),
+    [
+        (FakeOpener(hears_toggle=False), FakeRatgdo()),  # no toggle reached the fake
+        (
+            FakeOpener(hears_toggle=False),
+            FakeRatgdo(door=(1.0, "IDLE")),
+        ),  # fake STOPPED, ratgdo OPEN
+    ],
+)
+def test_no_toggle_or_wrong_stopped_state_is_incomplete(monkeypatch, opener, ratgdo):
+    with pytest.raises(SystemExit) as exit_:
+        run(monkeypatch, "open_from_stopped", opener, ratgdo)
+    assert exit_.value.code == 1
+
+
+def test_fewer_action_lines_than_commands_is_incomplete(monkeypatch):
+    ratgdo = FakeRatgdo(door=(1.0, "IDLE"))
+    ratgdo.actions = False
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "open_close_from_ends", FakeOpener(), ratgdo)

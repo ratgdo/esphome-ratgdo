@@ -41,7 +41,10 @@ async def run(args: argparse.Namespace) -> None:
             # The press is only proven when the connection it was sent on drops; a reboot fast enough
             # to finish between two probes is still seen this way
             ents, _ = await client.list_entities_services()
-            client.button_command(next(e.key for e in ents if e.object_id == "restart"))
+            restart = next((e.key for e in ents if e.object_id == "restart"), None)
+            if restart is None:
+                raise SystemExit("the build has no Restart button; --restart needs one")
+            client.button_command(restart)
             try:
                 await asyncio.wait_for(dropped.wait(), 30)
             except TimeoutError:
