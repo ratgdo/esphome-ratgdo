@@ -88,6 +88,7 @@ namespace ratgdo {
     const float DOOR_DELTA_UNKNOWN = -2.0;
 
     static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
+    static constexpr float MIN_POSITION_MOVE_MS = 1000;
 
     struct __attribute__((packed)) RATGDOEncoderSettings {
         int16_t min;
