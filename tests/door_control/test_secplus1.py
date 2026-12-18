@@ -148,3 +148,18 @@ def test_unanswered_stop_while_closing_leaves_no_stale_toggle(sp1: Door) -> None
     m = sp1.mark()
     sp1.opener("OPENING").wait(3000)
     assert sp1.toggles(m) == 0, sp1.trace(m)
+
+
+def test_secplus1_cancel_keeps_door_controls_expiry(sp1: Door) -> None:
+    """Secplus1's callbacks run on the first, unconfirmed status, DoorControl's only once it is confirmed.
+
+    An unconfirmed OPENING ends Secplus1's stop sequence, which cancels its own expiry. With a shared
+    timeout that also cancelled DoorControl's, so its wait for STOPPED never expired.
+    """
+    sp1.durations(10, 10).opener("OPEN").close().wait(600).opener("CLOSING").wait(3000)
+    sp1.position(0.9).wait(600)
+    sp1.status(0x01)
+    assert sp1.timer_pending("door_control_expiry")
+    m = sp1.mark()
+    sp1.wait(3000)
+    assert sp1.logs("Door state callback expired", m), sp1.trace(m)
