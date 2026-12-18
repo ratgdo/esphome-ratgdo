@@ -213,7 +213,8 @@ def test_close_while_opening_survives_a_coasting_stop(dc: Door) -> None:
     m = dc.mark()
     dc.close().steps(3, +1, 300).wait(4000)
     assert dc.actions(m) == ["STOP", "CLOSE"], dc.trace(m)
-    assert not dc.logs("Door state callback expired", m)
+    # No expiry or other warning: the close waits for the door to stop, however long it coasts
+    assert not [e for e in dc.since(m, "log") if e.text.startswith("W ")], dc.trace(m)
 
 
 @known_bug(

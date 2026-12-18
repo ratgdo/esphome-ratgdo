@@ -176,8 +176,8 @@ def test_secplus1_position_while_closing_resumes(sp1: Door) -> None:
     sp1.durations(10, 10).opener("OPEN").close().wait(600).opener("CLOSING")
     sp1.wait(3000)
     m = sp1.mark()
-    # STOP from CLOSING toggles to OPENING and again to STOPPED; DoorControl's callback only
-    # waits for the next state, which is OPENING, so the move to 0.9 is never sent
+    # STOP from CLOSING toggles to OPENING and again to STOPPED; the move must wait through
+    # OPENING and go out at STOPPED
     sp1.position(0.9).wait(600).opener("OPENING").wait(600).opener("STOPPED").wait(600)
     assert sp1.logs("Moving to position 0.90", m), sp1.trace(m)
 
@@ -189,7 +189,7 @@ def test_secplus1_second_stop_while_the_first_reverses(sp1: Door) -> None:
     sp1.opener("OPEN").close().wait(600).opener("CLOSING").wait(2000)
     m = sp1.mark()
     # STOP from CLOSING toggles to OPENING, then toggles again to stop; a Stop pressed at OPENING
-    # sends a third toggle on top of the sequence's second
+    # is the same STOP, so it must not add a third toggle that restarts the door
     sp1.stop().wait(600).opener("OPENING").stop().wait(600).opener("STOPPED").wait(3000)
     assert sp1.toggles(m) == 2, sp1.trace(m)
 
