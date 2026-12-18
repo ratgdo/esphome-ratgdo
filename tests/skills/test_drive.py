@@ -599,3 +599,9 @@ def test_steps_must_count_the_right_way(monkeypatch, plan, counts, passes):
 def test_step_direction_unknown_is_noted(monkeypatch, capsys):
     asyncio.run(run_plan(monkeypatch, FakeClient(), "dn*3"))
     assert "step direction not checked" in capsys.readouterr().out
+
+
+def test_pos_at_the_current_position_is_noted(monkeypatch, capsys):
+    client = FakeClient(start=0.5)
+    asyncio.run(run_plan(monkeypatch, client, "pos=50"))
+    assert "pos=50 not checked" in capsys.readouterr().out

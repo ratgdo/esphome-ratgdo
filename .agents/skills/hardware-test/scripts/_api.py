@@ -5,9 +5,25 @@ import inspect
 import re
 import time
 
-from aioesphomeapi import APIClient
+from aioesphomeapi import (
+    APIClient,
+    BadNameAPIError,
+    EncryptionPlaintextAPIError,
+    InvalidAuthAPIError,
+    InvalidEncryptionKeyAPIError,
+    RequiresEncryptionAPIError,
+)
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# Errors a retry cannot clear: the key, the encryption setting or the device name is wrong. A name
+# that does not resolve is retried, since a .local name is gone while the device reboots.
+PERMANENT = (
+    BadNameAPIError,
+    EncryptionPlaintextAPIError,
+    InvalidAuthAPIError,
+    InvalidEncryptionKeyAPIError,
+    RequiresEncryptionAPIError,
+)
 # Home Assistant cover commands by verb
 COVER = {"open": {"position": 1.0}, "close": {"position": 0.0}, "stop": {"stop": True}}
 
@@ -22,6 +38,8 @@ async def connect(
             client = APIClient(host, 6053, None, noise_psk=key)
             await client.connect(login=True, on_stop=on_stop)
             return client
+        except PERMANENT as err:
+            raise SystemExit(f"could not connect to {host}: {err!r}") from None
         except Exception as err:  # noqa: BLE001 - the device may still be booting
             error = err
             await asyncio.sleep(1)

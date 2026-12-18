@@ -306,7 +306,10 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
                 return False
             return not (at_end and decoded_state[0] == end[1])
         if verb == "pos":
-            return abs(position - int(value) / 100) > 0.02
+            if abs(position - int(value) / 100) > 0.02:
+                return True
+            ev(f"NOTE pos={value} not checked: the door is already within 2 % of it")
+            return False
         return verb in ("toggle", "press")
 
     reverse = [
