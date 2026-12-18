@@ -305,16 +305,13 @@ void DoorControl<Host>::settled_without_stop_report_()
     this->host_()->door_pending_ = DoorPending::NONE;
     switch (pending) {
     case DoorPending::OPEN:
-    case DoorPending::RETRY_OPEN:
         ESP_LOGD(TAG, "Door stopped, sending OPEN");
         this->door_action(DoorAction::OPEN);
         break;
     case DoorPending::CLOSE:
     case DoorPending::CLOSE_AFTER_STOP:
-    case DoorPending::RETRY_CLOSE:
-        // As door_close() from STOPPED: a TOGGLE when no obstruction sensor was detected
         ESP_LOGD(TAG, "Door stopped, sending CLOSE");
-        this->door_action(this->host_()->flags_.obstruction_sensor_detected ? DoorAction::CLOSE : DoorAction::TOGGLE);
+        this->door_action(this->close_action_()); // as door_close() from STOPPED
         break;
     case DoorPending::POSITION:
         this->start_move_to_position_(this->host_()->door_pending_position_);
@@ -448,6 +445,16 @@ void DoorControl<Host>::door_open()
 }
 
 template <typename Host>
+DoorAction DoorControl<Host>::close_action_()
+{
+    // ROW openers without obstruction sensors ignore explicit CLOSE commands.
+    // As a compromise, when STOPPED we fallback to TOGGLE. The GDO will typically
+    // reverse its last direction, so we cannot guarantee it will actually
+    // close instead of opening, but it is better than silently failing.
+    return this->host_()->flags_.obstruction_sensor_detected ? DoorAction::CLOSE : DoorAction::TOGGLE;
+}
+
+template <typename Host>
 void DoorControl<Host>::door_close()
 {
     if (*this->host_()->door_state == DoorState::CLOSING) {
@@ -466,11 +473,8 @@ void DoorControl<Host>::door_close()
         return;
     }
 
-    // ROW openers without obstruction sensors ignore explicit CLOSE commands.
-    // As a compromise, when STOPPED we fallback to TOGGLE. The GDO will typically
-    // reverse its last direction, so we cannot guarantee it will actually
-    // close instead of opening, but it is better than silently failing.
-    const bool use_toggle = !this->host_()->flags_.obstruction_sensor_detected;
+    const DoorAction close_action = this->close_action_();
+    const bool use_toggle = close_action == DoorAction::TOGGLE;
     if (!use_toggle || *this->host_()->door_state == DoorState::OPEN || *this->host_()->door_state == DoorState::STOPPED) {
         if (use_toggle) {
             ESP_LOGD(TAG, "No obstruction sensors detected. Close using TOGGLE.");
@@ -482,7 +486,7 @@ void DoorControl<Host>::door_close()
             this->host_()->enc_intended_dir_ = -1;
         }
 #endif
-        this->door_action(use_toggle ? DoorAction::TOGGLE : DoorAction::CLOSE);
+        this->door_action(close_action);
     }
 
     if (*this->host_()->closing_duration > 0) {
