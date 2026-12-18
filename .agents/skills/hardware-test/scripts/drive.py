@@ -341,9 +341,10 @@ async def run(args: argparse.Namespace) -> None:
                 last = sent_moves[-1]
                 if verb in DOOR_VERBS or door_pulse or verb == "stop":
                     last["end_ops"], last["end_acts"] = door_changes[0], door_actions[0]
-                elif verb in STEP_VERBS or verb in ENCODER_VERBS:
-                    if last["step_ops"] is None:
-                        last["step_ops"] = door_changes[0]
+                elif (verb in STEP_VERBS or verb in ENCODER_VERBS) and last[
+                    "step_ops"
+                ] is None:
+                    last["step_ops"] = door_changes[0]
             if checked and expects_motion(verb, value):
                 sent_moves.append(
                     {
