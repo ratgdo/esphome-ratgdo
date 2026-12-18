@@ -441,3 +441,19 @@ def test_delayed_toggle_during_calibration_learns_no_end(dc_delay: Door) -> None
     d.steps(6, +1, 300).toggle().steps(16, +1, 300).wait(500).wait(3000)
     assert d.actions(m) == ["TOGGLE"], d.trace(m)
     assert d.calibration[4] is False, d.trace(m)
+
+
+@known_bug(
+    "A soft stop's last slow step outlasts the fixed 2 s watchdog: the door stops early and learns the wrong end"
+)
+def test_soft_stop_slowing_near_the_end_is_one_move(dc: Door) -> None:
+    """Openers slow down near the limit to close quietly: the growing step gaps stay one move."""
+    dc.calibrated(at=66)
+    m = dc.mark()
+    dc.close().steps(60, -1, 150)
+    for gap in (300, 500, 800, 1300, 2000, 2600):
+        dc.wait(gap - 1).steps(1, -1)
+    dc.wait(6000)
+    assert len(dc.logs("Encoder stopped", m)) == 1, dc.trace(m)
+    assert dc.calibration[0] == 0, dc.trace(m)
+    assert dc.states(m) == ["CLOSING", "CLOSED"], dc.trace(m)
