@@ -38,7 +38,7 @@ SECPLUS1_STATUS = {
 
 # Only present in builds with the matching switch
 CLOSING_DELAY_ONLY = {"dc_set_closing_delay"}
-SECPLUS1_ONLY = {"dc_sp1_status", "dc_sp1_set_0x37_panel"}
+SECPLUS1_ONLY = {"dc_sp1_status", "dc_sp1_set_0x37_panel", "dc_sp1_door_moving"}
 SECPLUS2_ONLY = {"dc_sp2_status", "dc_sp2_line_busy", "dc_sp2_transmit"}
 DRYCONTACT_ONLY = {"dc_dry_open_limit", "dc_dry_close_limit", "dc_dry_discrete_pins"}
 ENCODER_ONLY = {
@@ -119,6 +119,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_received": ([h, ctypes.c_int], None),
         "dc_sp1_status": ([h, ctypes.c_int], None),
         "dc_sp1_set_0x37_panel": ([h, ctypes.c_int], None),
+        "dc_sp1_door_moving": ([h], ctypes.c_int),
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
         "dc_sp2_line_busy": ([h, ctypes.c_int], None),
         "dc_sp2_transmit": ([h], None),
@@ -335,6 +336,11 @@ class Door:
     @property
     def state(self) -> str:
         return self.state_names[self.lib.dc_state(self.h)]
+
+    @property
+    def door_moving(self) -> bool:
+        """Security+ 1.0: whether ratgdo still polls the door status as if it were moving."""
+        return bool(self.lib.dc_sp1_door_moving(self.h))
 
     @property
     def reversed(self) -> bool:
