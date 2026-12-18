@@ -336,7 +336,7 @@ namespace secplus1 {
                 this->ratgdo_->received(MotionState::DETECTED);
             }
         } else if (cmd.req == CommandType::TOGGLE_DOOR_PRESS) {
-            this->flags_.door_moving = true;
+            this->set_door_moving(true);
             this->ratgdo_->received(ButtonState::PRESSED);
         }
     }

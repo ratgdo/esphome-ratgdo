@@ -23,6 +23,23 @@ void Secplus1Door<Host>::set_door_state_expiry()
     });
 }
 
+// door_moving makes ratgdo query the door status after every wall panel poll. The opener reports
+// the door at rest, which clears it; behind a 0x37 wall panel it never answers (#723), so the
+// flag also expires once any move would be over
+template <typename Host>
+void Secplus1Door<Host>::set_door_moving(bool moving)
+{
+    this->host_()->flags_.door_moving = moving;
+    if (moving) {
+        this->host_()->scheduler_->set_timeout(this->host_()->ratgdo_, TIMEOUT_DOOR_MOVING_EXPIRY, DOOR_MOVING_TIMEOUT, [this]() {
+            ESP_LOGD(TAG, "No door-at-rest status after the move; polling at the idle rate");
+            this->host_()->flags_.door_moving = false;
+        });
+    } else {
+        this->host_()->scheduler_->cancel_timeout(this->host_()->ratgdo_, TIMEOUT_DOOR_MOVING_EXPIRY);
+    }
+}
+
 template <typename Host>
 void Secplus1Door<Host>::cancel_door_state_expiry()
 {
@@ -109,7 +126,7 @@ void Secplus1Door<Host>::toggle_door()
         this->host_()->enqueue_transmit(CommandType::QUERY_DOOR_STATUS, millis() + 600);
     }
     if (this->host_()->door_state == DoorState::STOPPED || this->host_()->door_state == DoorState::OPEN || this->host_()->door_state == DoorState::CLOSED) {
-        this->host_()->flags_.door_moving = true;
+        this->set_door_moving(true);
     }
 }
 
@@ -155,9 +172,9 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
         this->host_()->maybe_door_state = door_state;
         this->host_()->door_state = door_state;
         if (this->host_()->door_state == DoorState::STOPPED || this->host_()->door_state == DoorState::OPEN || this->host_()->door_state == DoorState::CLOSED) {
-            this->host_()->flags_.door_moving = false;
+            this->set_door_moving(false);
         } else if (this->host_()->door_state == DoorState::OPENING || this->host_()->door_state == DoorState::CLOSING) {
-            this->host_()->flags_.door_moving = true;
+            this->set_door_moving(true);
         }
         this->host_()->ratgdo_->received(door_state);
     }

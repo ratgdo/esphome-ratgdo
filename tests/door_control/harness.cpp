@@ -104,6 +104,7 @@ namespace ratgdo {
             TIMEOUT_DOOR_ACTION,
             TIMEOUT_MOVE_TO_POSITION,
             TIMEOUT_DOOR_STATE_EXPIRY,
+            TIMEOUT_DOOR_MOVING_EXPIRY,
             TIMEOUT_ENCODER_STOPPED,
             TIMEOUT_DOOR_PENDING_EXPIRY,
             TIMEOUT_DIR_CORRECTION,
@@ -123,6 +124,8 @@ namespace ratgdo {
             return "move_to_position";
         case TIMEOUT_DOOR_STATE_EXPIRY:
             return "door_state_expiry";
+        case TIMEOUT_DOOR_MOVING_EXPIRY:
+            return "door_moving_expiry";
         case TIMEOUT_ENCODER_STOPPED:
             return "encoder_stopped";
         case TIMEOUT_DOOR_PENDING_EXPIRY:

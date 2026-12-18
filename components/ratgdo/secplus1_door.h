@@ -23,6 +23,10 @@ ENUM_SPARSE(CommandType, uint8_t,
     (QUERY_OTHER_STATUS, 0x3A),
     (UNKNOWN, 0xFF), )
 
+// Longer than the slowest doors take to travel (about 90 s): door_moving expires after it
+// without a status showing the door at rest (#723)
+static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
+
 // The door command sequencing and door status handling of Secplus1, split out so unit tests can
 // build it against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host
 // is the class that derives from this one (CRTP): Secplus1 on the device. The state still lives
@@ -32,6 +36,7 @@ class Secplus1Door {
 public:
     void door_action(DoorAction action);
     void drop_sequence();
+    void set_door_moving(bool moving);
     void set_door_state_expiry();
     void cancel_door_state_expiry();
 
