@@ -254,7 +254,8 @@ async def run(args: argparse.Namespace) -> None:
             elif verb == "wait":
                 await asyncio.sleep(float(value))
                 continue
-            moved = moved or verb in ("open", "close", "pos", "toggle")
+            # Any button press counts: press=toggle_door (or another door button) moves the door too
+            moved = moved or verb in ("open", "close", "pos", "toggle", "press")
             ev(f"SENT {step.text}")
         # The settle and the final check stay inside the guard: Ctrl-C or a failed check here
         # still stops a door the plan set moving
