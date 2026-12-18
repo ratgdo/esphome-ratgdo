@@ -572,7 +572,7 @@ void RATGDOComponent::sync()
 
 void RATGDOComponent::set_door_state_expiry()
 {
-    this->set_timeout(TIMEOUT_DOOR_STATE_EXPIRY, DOOR_STATE_CALLBACK_TIMEOUT,
+    this->set_timeout(TIMEOUT_DOOR_CONTROL_EXPIRY, DOOR_STATE_CALLBACK_TIMEOUT,
         [this]() {
             ESP_LOGW(TAG, "Door state callback expired, clearing");
             this->on_door_state_.clear();
@@ -581,7 +581,7 @@ void RATGDOComponent::set_door_state_expiry()
 
 void RATGDOComponent::cancel_door_state_expiry()
 {
-    this->cancel_timeout(TIMEOUT_DOOR_STATE_EXPIRY);
+    this->cancel_timeout(TIMEOUT_DOOR_CONTROL_EXPIRY);
 }
 
 void RATGDOComponent::cancel_position_sync_callbacks()

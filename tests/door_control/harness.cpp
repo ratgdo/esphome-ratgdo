@@ -105,6 +105,7 @@ namespace ratgdo {
             TIMEOUT_MOVE_TO_POSITION,
             TIMEOUT_DOOR_STATE_EXPIRY,
             TIMEOUT_ENCODER_STOPPED,
+            TIMEOUT_DOOR_CONTROL_EXPIRY,
             INTERVAL_POSITION_SYNC,
         };
     } // namespace scheduler_ids
@@ -123,6 +124,8 @@ namespace ratgdo {
             return "door_state_expiry";
         case TIMEOUT_ENCODER_STOPPED:
             return "encoder_stopped";
+        case TIMEOUT_DOOR_CONTROL_EXPIRY:
+            return "door_control_expiry";
         case INTERVAL_POSITION_SYNC:
             return "position_sync";
         default:
@@ -467,12 +470,12 @@ namespace ratgdo {
         }
         void set_door_state_expiry()
         {
-            this->set_timeout(TIMEOUT_DOOR_STATE_EXPIRY, DOOR_STATE_CALLBACK_TIMEOUT, [this]() {
+            this->set_timeout(TIMEOUT_DOOR_CONTROL_EXPIRY, DOOR_STATE_CALLBACK_TIMEOUT, [this]() {
                 ESP_LOGW(TAG, "Door state callback expired, clearing");
                 this->on_door_state_.clear();
             });
         }
-        void cancel_door_state_expiry() { this->cancel_timeout(TIMEOUT_DOOR_STATE_EXPIRY); }
+        void cancel_door_state_expiry() { this->cancel_timeout(TIMEOUT_DOOR_CONTROL_EXPIRY); }
         template <typename F>
         void on_door_state(F&& callback)
         {
