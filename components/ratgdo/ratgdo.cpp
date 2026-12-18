@@ -70,6 +70,7 @@ void RATGDOComponent::setup()
 {
 #if !defined(USE_ESP8266) || defined(PROTOCOL_DRYCONTACT)
     // On ESP8266 the uart: block already set these pins up for Security+
+    // ESP32 Security+ 1.0: RatgdoUART::begin() drives TX low itself
 #if !defined(USE_ESP32) || !defined(PROTOCOL_SECPLUSV1)
     this->output_gdo_pin_->setup();
     this->output_gdo_pin_->pin_mode(gpio::FLAG_OUTPUT);
