@@ -531,6 +531,24 @@ def test_position_move_stopped_early_from_the_wall_sends_no_stop(dc: Door) -> No
 
 
 @known_bug(
+    "#729: an ignored Open leaves a stale open intent, whose correction sends a STOP"
+)
+def test_open_ignored_at_open_while_the_door_starts_closing_leaves_stop_working(
+    dc: Door,
+) -> None:
+    """The door starts closing from the wall and still reads OPEN: the Open sends no pulse, so
+    nothing waits behind it, and a Stop once it reads CLOSING goes out.
+    """
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.steps(2, -1, 200).open().steps(4, -1, 200)
+    assert dc.state == "CLOSING", dc.trace(m)
+    dc.stop().wait(3000)  # long enough for a correction's STOP or retry
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+    assert not dc.logs("Wrong direction detected", m), dc.trace(m)
+
+
+@known_bug(
     "an Open that stops a closing single-button door leaves an open intent, so its coast is corrected"
 )
 def test_open_that_stops_a_closing_door_is_not_corrected(dc: Door) -> None:
