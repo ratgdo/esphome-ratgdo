@@ -238,7 +238,8 @@ def test_slow_door_stops_two_gaps_after_its_last_step(dc: Door) -> None:
     dc.open().steps(5, +1, 2500)
     last = dc.now
     dc.wait(6000)
-    assert dc.since(kind="state")[-1].t == last + 5000
+    states = dc.since(kind="state")
+    assert states and states[-1].t == last + 5000, dc.trace()
     # The next move starts from the learned gap
     m = dc.mark()
     dc.steps(1, +1).wait(4999)
