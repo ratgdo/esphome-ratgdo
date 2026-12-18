@@ -423,14 +423,14 @@ bool DoorControl<Host>::cancel_delayed_close_()
     ESP_LOGD(TAG, "Close cancelled during the closing delay");
     this->host_()->cancel_timeout(TIMEOUT_DOOR_ACTION);
     this->host_()->door_action_delayed = DoorActionDelayed::NO;
-    this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION); // a position close's STOP would fire later
-    this->host_()->cancel_timeout(TIMEOUT_DOOR_QUERY_STATE); // nothing moved to query about
-    this->clear_pending_();
+    if (!this->moving_(*this->host_()->door_state) && this->host_()->door_pending_ == DoorPending::NONE) {
+        // The held-back close was the whole move: nothing moved, so its position timer, status
+        // query and direction go with it. A moving door, or a STOP on its way, keeps its own
+        this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+        this->host_()->cancel_timeout(TIMEOUT_DOOR_QUERY_STATE);
 #ifdef RATGDO_USE_ENCODER
-    this->host_()->enc_intended_dir_ = 0;
+        this->host_()->enc_intended_dir_ = 0;
 #endif
-    if (!this->moving_(*this->host_()->door_state)) {
-        // A position close held back never moved the door: the next move must not reuse it
         this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
     }
     return true;
@@ -579,7 +579,7 @@ void DoorControl<Host>::door_close()
 template <typename Host>
 void DoorControl<Host>::door_stop()
 {
-    if (this->cancel_delayed_close_() && !this->moving_(*this->host_()->door_state)) {
+    if (this->cancel_delayed_close_() && !this->moving_(*this->host_()->door_state) && this->host_()->door_pending_ == DoorPending::NONE) {
         return; // the door has not moved: calling the close off is the whole Stop
     }
     // A STOP on its way means the door moves, even while its state still reads at rest (a
@@ -706,14 +706,14 @@ bool DoorControl<Host>::moving_(DoorState state)
 template <typename Host>
 void DoorControl<Host>::door_move_to_position(float position)
 {
+    // The move replaces what the closing delay holds back; a position close is held back again
+    this->cancel_delayed_close_();
     // Moving, or a STOP on its way: (stop first, then) move once the door is at rest
     if (this->moving_(*this->host_()->door_state) || this->host_()->door_pending_ != DoorPending::NONE) {
         this->host_()->door_pending_position_ = position;
         this->stop_then_(DoorPending::POSITION);
         return;
     }
-    // The move replaces what the closing delay holds back; a position close is held back again
-    this->cancel_delayed_close_();
 
     auto delta = position - *this->host_()->door_position;
     if (delta == 0) {
