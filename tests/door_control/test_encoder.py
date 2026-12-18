@@ -337,3 +337,31 @@ def test_soft_stop_slowing_near_the_end_is_one_move(dc: Door) -> None:
     assert len(dc.logs("Encoder stopped", m)) == 1, dc.trace(m)
     assert dc.calibration[0] == 0, dc.trace(m)
     assert dc.states(m) == ["CLOSING", "CLOSED"], dc.trace(m)
+
+
+@known_bug(
+    "A slow door's coasting step after a STOP comes after the fixed 2 s watchdog has learned the end"
+)
+def test_slow_door_coasting_after_a_stop_during_calibration_learns_no_end(
+    dc: Door,
+) -> None:
+    """A slow opener's last step can come a full gap after the STOP: still a commanded stop."""
+    dc.load(0, 0, 0, True, False)
+    m = dc.mark()
+    dc.open().steps(6, +1, 2500).stop().wait(2499).steps(1, +1).wait(12000)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+    assert dc.calibration[4] is False, dc.trace(m)
+    assert dc.state == "STOPPED", dc.trace(m)
+
+
+@known_bug(
+    "The fixed 2 s watchdog learns an end between a slow door's steps, before a Toggle there counts"
+)
+def test_toggle_between_slow_steps_during_calibration_learns_no_end(dc: Door) -> None:
+    """A slow opener is still moving 2.2 s after its last step: a Toggle then is a commanded stop."""
+    dc.load(0, 0, 0, True, False)
+    m = dc.mark()
+    dc.steps(6, +1, 2500).wait(2200).toggle().wait(12000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+    assert dc.calibration[4] is False, dc.trace(m)
+    assert dc.state == "STOPPED", dc.trace(m)
