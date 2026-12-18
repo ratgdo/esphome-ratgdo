@@ -280,6 +280,17 @@ behaviour change to that code needs a test there:
 expected failures, so a fix must remove the marker of the test
 it makes pass.
 
+Model a real door in those tests and in bench plans, not a
+constant-speed one. Openers slow down near the open and closed
+limits so they arrive quietly (soft stop): the encoder's step
+gaps grow at the end of every full move, for example 150 ms
+steps ending with gaps of 300, 500, 800, 1300, 2000 and
+2600 ms. Stop detection, learned durations and end calibration
+must hold through that slowdown; a fixed stop timeout shorter
+than the last gap reports the end one step early and learns
+the wrong end. Do not dismiss an encoder edge case on the
+grounds that door speed is constant.
+
 For ESPHome config validation, run:
 
 ```bash
