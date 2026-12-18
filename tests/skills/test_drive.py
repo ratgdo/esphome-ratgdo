@@ -459,3 +459,11 @@ def test_ignored_position_during_motion_fails(monkeypatch):
     client.cover_command = answer_only_the_first
     with pytest.raises(SystemExit):
         asyncio.run(run_plan(monkeypatch, client, "open,pos=50"))
+
+
+def test_open_at_open_without_a_decoded_state_is_not_failed(monkeypatch, capsys):
+    """A board already at OPEN before the run logs no new Door state; the Open is noted, not failed."""
+    client = FakeClient(moves=False, start=1.0)
+    client.decoded = None
+    asyncio.run(run_plan(monkeypatch, client, "open"))
+    assert "not checked: no decoded door state since connect" in capsys.readouterr().out

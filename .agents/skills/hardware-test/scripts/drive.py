@@ -232,7 +232,8 @@ async def run(args: argparse.Namespace) -> None:
         text = log_text(msg)
         if m := re.search(r"Door state=([A-Z]+)", text):
             decoded_state[0] = m.group(1)
-        if "Door action" in text:
+        # "already fully open/closed. Ignoring door action" is the firmware answering the command too
+        if "door action" in text.lower():
             door_actions[0] += 1
         # The firmware's own STOP (a position timer, a correction) also stopped the door: until the
         # cover rests and moves again, a cleanup pulse could restart a single-button opener. Only the
@@ -265,10 +266,17 @@ async def run(args: argparse.Namespace) -> None:
             return operation != toward
         # The cover shows STOPPED as IDLE at its last position, which can be 0 or 1: an end is only
         # trusted when the firmware's last decoded state says the door is there
-        if verb == "open":
-            return not (position >= 1.0 and decoded_state[0] == "OPEN")
-        if verb == "close":
-            return not (position <= 0.0 and decoded_state[0] == "CLOSED")
+        # The decoded state is only logged when it changes, so a board already at an end before this
+        # run connected has none yet: then the end is taken as it is shown, with a note
+        end = {"open": (1.0, "OPEN"), "close": (0.0, "CLOSED")}.get(verb)
+        if end is not None:
+            at_end = position >= 1.0 if verb == "open" else position <= 0.0
+            if at_end and decoded_state[0] is None:
+                ev(
+                    f"NOTE {verb} at {end[1]} not checked: no decoded door state since connect"
+                )
+                return False
+            return not (at_end and decoded_state[0] == end[1])
         if verb == "pos":
             return abs(position - int(value) / 100) > 0.02
         return verb in ("toggle", "press")
