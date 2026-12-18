@@ -388,3 +388,9 @@ def test_close_with_discrete_outputs_pulses_the_close_output_with_an_encoder(
     m = dc.mark()
     dc.close().wait(1000)
     assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+    assert [p.split(" ", 1)[1] for p in pulses(dc, m)] == [
+        "close 1",
+        "tx 1",
+        "close 0",
+        "tx 0",
+    ]
