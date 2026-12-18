@@ -145,8 +145,9 @@ def test_secplus1_second_stop_while_the_first_reverses(sp1: Door) -> None:
     "#314: a position request a hair from the current one sends a move and a STOP too soon to land"
 )
 def test_position_request_at_the_current_position_does_not_move(sp2: Door) -> None:
-    """After a move to 50%, the estimate is 0.51; asking for 50% again sends CLOSE and then STOP
-    49 ms later, before the opener acts on the CLOSE, so the door runs all the way to the end.
+    """After a move to 50%, the estimate is 0.51; asking for 50% again is a 0.1 s move, so the STOP
+    goes out 99 ms after the CLOSE, before even the CLOSE's release packet. The opener misses the
+    STOP and the door runs all the way to the end.
     """
     sp2.durations(10, 10).received("CLOSED")
     sp2.position(0.5).received("OPENING").wait(5100).received("STOPPED").wait(500)
