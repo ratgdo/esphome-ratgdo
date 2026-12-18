@@ -24,7 +24,6 @@
 #include "esphome/core/preferences.h"
 
 #include <bitset>
-#include <type_traits>
 #include <utility>
 
 #include "callbacks.h"
@@ -455,14 +454,14 @@ protected:
     int8_t enc_last_dir_ { 0 }; // sign of last delta: +1 increasing, -1 decreasing
     int8_t enc_travel_dir_ { 0 }; // direction of current/last move, latched from first tick; immune to end-of-travel oscillation
     int8_t enc_reverse_count_ { 0 }; // consecutive steps opposite to enc_travel_dir_; used to confirm real reversals
+    int8_t enc_intended_dir_ { 0 }; // intended motion: +1=open, -1=close, 0=none
     DoorState protocol_door_state_ { DoorState::UNKNOWN };
     DoorState encoder_door_state_ { DoorState::UNKNOWN };
     uint32_t encoder_motion_onset_ms_ { 0 };
 
-    int8_t enc_intended_dir_ { 0 }; // intended motion: +1=open, -1=close, 0=none
     uint32_t enc_last_step_ms_ { 0 };
     uint16_t enc_move_gap_ms_ { 0 }; // largest gap between steps of the current move
-    uint16_t enc_step_gap_ms_ { 0 }; // largest gap between steps of the last completed move
+    uint16_t enc_last_move_gap_ms_ { 0 }; // largest gap between steps of the last completed move
     InternalGPIOPin* enc_pin_a_ { nullptr };
     InternalGPIOPin* enc_pin_b_ { nullptr };
 #endif
@@ -564,9 +563,7 @@ namespace scheduler_ids {
         TIMEOUT_DOOR_ACTION,
         TIMEOUT_MOVE_TO_POSITION,
         TIMEOUT_CLEAR_MOTION,
-        // Shared by RATGDOComponent and Secplus1 — safe because only one
-        // protocol is compiled at a time (#ifdef PROTOCOL_SECPLUSV1) and
-        // both use ratgdo_ as the scheduler owner.
+        // Secplus1's door state callbacks (with ratgdo_ as the scheduler owner)
         TIMEOUT_DOOR_STATE_EXPIRY,
         TIMEOUT_PRESENCE_DETECT_WINDOW,
         TIMEOUT_CLEAR_PRESENCE,
@@ -574,6 +571,7 @@ namespace scheduler_ids {
         TIMEOUT_SYNC,
         INTERVAL_STATUS_WATCHDOG,
         TIMEOUT_ENCODER_STOPPED,
+        TIMEOUT_DOOR_PENDING_EXPIRY, // DoorControl; Secplus1 has TIMEOUT_DOOR_STATE_EXPIRY
     };
 } // namespace scheduler_ids
 

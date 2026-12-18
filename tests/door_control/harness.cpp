@@ -104,6 +104,7 @@ namespace ratgdo {
             TIMEOUT_MOVE_TO_POSITION,
             TIMEOUT_DOOR_STATE_EXPIRY,
             TIMEOUT_ENCODER_STOPPED,
+            TIMEOUT_DOOR_PENDING_EXPIRY,
             INTERVAL_POSITION_SYNC,
         };
     } // namespace scheduler_ids
@@ -122,6 +123,8 @@ namespace ratgdo {
             return "door_state_expiry";
         case TIMEOUT_ENCODER_STOPPED:
             return "encoder_stopped";
+        case TIMEOUT_DOOR_PENDING_EXPIRY:
+            return "door_pending_expiry";
         case INTERVAL_POSITION_SYNC:
             return "position_sync";
         default:
@@ -331,13 +334,13 @@ namespace ratgdo {
         int8_t enc_last_dir_ { 0 };
         int8_t enc_travel_dir_ { 0 };
         int8_t enc_reverse_count_ { 0 };
+        int8_t enc_intended_dir_ { 0 };
         DoorState protocol_door_state_ { DoorState::UNKNOWN };
         DoorState encoder_door_state_ { DoorState::UNKNOWN };
         uint32_t encoder_motion_onset_ms_ { 0 };
-        int8_t enc_intended_dir_ { 0 };
         uint32_t enc_last_step_ms_ { 0 };
         uint16_t enc_move_gap_ms_ { 0 };
-        uint16_t enc_step_gap_ms_ { 0 };
+        uint16_t enc_last_move_gap_ms_ { 0 };
 #endif
 
         // Scheduler: a timeout or interval with an ID replaces the earlier one with that ID

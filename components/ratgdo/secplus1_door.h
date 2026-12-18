@@ -34,8 +34,11 @@ public:
     void set_door_state_expiry();
     void cancel_door_state_expiry();
 
-    // See RATGDOComponent::on_door_state() in ratgdo.h for detailed
-    // explanation of why the callback runs before the expiry check.
+    // Register a one-shot door state callback with automatic expiry. Opening from STOPPED chains
+    // two: the first (wait for CLOSING) toggles and registers the second (wait for STOPPED), whose
+    // expiry replaces the first's (same timeout ID). The callback runs before the expiry check so
+    // that a callback which registers the next one keeps its expiry; it is only cancelled when
+    // nothing new was queued.
     template <typename F>
     void on_door_state(F&& callback)
     {

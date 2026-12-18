@@ -192,7 +192,7 @@ def test_close_while_opening_survives_a_coasting_stop(dc: Door) -> None:
     m = dc.mark()
     dc.close().steps(3, +1, 300).wait(4000)
     assert dc.actions(m) == ["STOP", "CLOSE"], dc.trace(m)
-    assert not dc.logs("Door state callback expired", m)
+    assert not dc.logs("The door did not answer the STOP", m)
 
 
 def test_stop_cancels_the_close_queued_behind_a_stop(dc: Door) -> None:
@@ -241,3 +241,12 @@ def test_wrong_direction_caught_before_motion_is_reported_still_retries(
     m = dc.mark()
     dc.close().steps(2, +1, 100).wait(3000)
     assert dc.actions(m) == ["TOGGLE", "STOP", "CLOSE"], dc.trace(m)
+
+
+def test_a_door_restarted_while_a_stop_lands_can_be_stopped_again(dc: Door) -> None:
+    """The STOP expiry is not stretched by steps: a wall button restart is not locked out."""
+    dc.calibrated(at=50)
+    dc.close().steps(4, -1, 300)
+    m = dc.mark()
+    dc.stop().steps(20, -1, 300).stop().wait(3000)
+    assert dc.actions(m) == ["STOP", "STOP"], dc.trace(m)

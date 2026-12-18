@@ -20,7 +20,8 @@ namespace esphome::ratgdo {
 //   OPEN      send OPEN once the door is at rest (a wrong-direction correction)
 //   CLOSE     send CLOSE once the door is at rest (Close while opening, or a correction)
 //   POSITION  move to door_pending_position_ once the door is at rest
-// Any other command replaces it; it expires if the door never answers.
+// Any other command replaces it. A STOP that the door never answers expires; on dry contact
+// encoder builds the others wait for the stopped watchdog, which always ends a move.
 enum class DoorPending : uint8_t {
     NONE,
     STOP,
@@ -59,6 +60,8 @@ protected:
     void set_pending_(DoorPending pending);
     void clear_pending_();
     void door_at_rest_(DoorState door_state);
+    void stop_then_(DoorPending next);
+    void keep_moving_(DoorPending next);
 #ifdef RATGDO_USE_ENCODER
     uint32_t encoder_stopped_ms_();
 #endif
