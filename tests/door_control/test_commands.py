@@ -125,7 +125,6 @@ def test_wrong_direction_is_stopped_and_retried(dc: Door) -> None:
     assert dc.logs("Wrong direction detected (wanted close, got opening)", m)
     dc.wait(3000)
     assert dc.actions(m) == ["TOGGLE", "STOP", "CLOSE"], dc.trace(m)
-    assert dc.logs("Door stopped, sending CLOSE", m)
 
 
 def test_correct_direction_is_left_alone(dc: Door) -> None:

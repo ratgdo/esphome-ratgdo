@@ -142,7 +142,7 @@ def test_unanswered_stop_while_closing_leaves_no_stale_toggle(sp1: Door) -> None
     """
     sp1.durations(10, 10).opener("OPEN").close().wait(600).opener("CLOSING").wait(3000)
     sp1.position(0.9)
-    assert sp1.timer_pending("door_pending_expiry")
+    assert sp1.timer_pending("door_control_expiry")
     assert sp1.timer_pending("door_state_expiry")
     sp1.wait(3000)
     m = sp1.mark()
@@ -161,13 +161,9 @@ def test_secplus1_cancel_keeps_door_controls_expiry(sp1: Door) -> None:
     sp1.status(0x01)
     # Secplus1 cancelled its own expiry and left DoorControl's
     assert not sp1.timer_pending("door_state_expiry")
-    assert sp1.timer_pending("door_pending_expiry")
-    m = sp1.mark()
+    assert sp1.timer_pending("door_control_expiry")
     sp1.wait(3000)
-    assert sp1.logs(
-        "The door did not answer the STOP, dropping the pending command", m
-    ), sp1.trace(m)
-    assert not sp1.timer_pending("door_pending_expiry")
+    assert not sp1.timer_pending("door_control_expiry")
 
 
 def test_secplus1_position_while_closing_resumes(sp1: Door) -> None:

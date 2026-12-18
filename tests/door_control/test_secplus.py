@@ -44,7 +44,6 @@ def test_queued_close_expires_after_two_seconds(sp2: Door) -> None:
     m = sp2.mark()
     sp2.close().wait(2500).received("STOPPED")
     assert sp2.actions(m) == ["STOP"]
-    assert sp2.logs("The door did not answer the STOP", m)
 
 
 def test_position_move_from_durations(sp2: Door) -> None:

@@ -125,7 +125,7 @@ namespace ratgdo {
         case TIMEOUT_ENCODER_STOPPED:
             return "encoder_stopped";
         case TIMEOUT_DOOR_PENDING_EXPIRY:
-            return "door_pending_expiry";
+            return "door_control_expiry";
         case TIMEOUT_DIR_CORRECTION:
             return "dir_correction";
         case INTERVAL_POSITION_SYNC:
