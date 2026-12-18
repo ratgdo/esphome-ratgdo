@@ -560,3 +560,25 @@ def test_open_that_stops_a_closing_door_is_not_corrected(dc: Door) -> None:
     dc.close().steps(4, -1, 300)
     dc.open().wait(200).steps(1, -1).wait(8000)  # one coasting step, then at rest
     assert dc.actions(m) == ["TOGGLE", "OPEN"], dc.trace(m)
+
+
+@known_bug(
+    "A position request in a wall-started move's first steps pulses the door to a stop, then its timer restarts it"
+)
+def test_position_in_a_wall_started_moves_first_steps_waits_for_the_stop(
+    dc: Door,
+) -> None:
+    """A position request in a wall-started move's first steps, before the door reads moving,
+    stops the door first and then moves to the target, rather than losing it to the press.
+    """
+    dc.durations(10, 10).calibrated(at=50).steps(2, +1, 300)  # started from the wall
+    m = dc.mark()
+    dc.position(0.2).wait(8000)  # the STOP pulse stopped it: no more steps
+    acts = dc.since(m, "action")
+    # STOP, then the move to 0.2 once the door is at rest, ended by its timer's STOP
+    assert [e.text for e in acts] == ["STOP", "CLOSE", "STOP"], dc.trace(m)
+    stopped = dc.logs("Encoder stopped", m)
+    assert stopped, dc.trace(m)
+    assert acts[1].t >= stopped[0].t, dc.trace(m)
+    # the move's own timer ends it: 0.3 of a 10 s close
+    assert acts[2].t - acts[1].t >= 3000, dc.trace(m)
