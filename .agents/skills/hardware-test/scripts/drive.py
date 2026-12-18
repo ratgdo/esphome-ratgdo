@@ -346,12 +346,14 @@ async def run(args: argparse.Namespace) -> None:
             if dropped.is_set():
                 raise SystemExit(f"connection lost before {step.text!r}")
             verb, value = step.verb, step.value
-            position, operation = state.get("door", (0, "IDLE"))
+            operation = state.get("door", (0, "IDLE"))[1]
             door_was_moving = operation != "IDLE"
+            # A position move during motion is always STOP then the move, and an Open or Close
+            # against the motion is too; both leave a stop phase before the door moves again
             going = {"open": "IS_OPENING", "close": "IS_CLOSING"}.get(verb)
-            if verb == "pos":
-                going = "IS_OPENING" if int(value) / 100 > position else "IS_CLOSING"
-            against = door_was_moving and going is not None and going != operation
+            against = door_was_moving and (
+                verb == "pos" or (going is not None and going != operation)
+            )
             door_pulse = verb == "toggle" or (verb == "press" and value in DOOR_BUTTONS)
             checked = (
                 verb in ("open", "close", "pos") or door_pulse

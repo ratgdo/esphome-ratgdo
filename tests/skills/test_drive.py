@@ -397,3 +397,13 @@ def test_reversal_counts_as_moving_once_the_new_move_starts(monkeypatch):
 
     asyncio.run(go())
     assert client.sent == ["position 1.0", "position 0.0", "stop"]
+
+
+def test_cancel_after_a_position_during_motion_sends_no_stop(monkeypatch, capsys):
+    """pos= while the door moves is STOP then the move, even toward the same side."""
+    client = FakeClient()
+    asyncio.run(
+        cancel_when_parked(run_plan(monkeypatch, client, "open,wait=2,pos=50,wait=30"))
+    )
+    assert client.sent == ["position 1.0", "position 0.5"]
+    assert "unfinished reversal" in capsys.readouterr().out
