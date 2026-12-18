@@ -39,14 +39,14 @@ void DryContactDoor<Host>::send_door_state()
         this->host_()->door_state_ = DoorState::OPEN;
     } else if (this->host_()->limits_.close_limit_reached) {
         this->host_()->door_state_ = DoorState::CLOSED;
-    } else if (!this->host_()->limits_.close_limit_reached && !this->host_()->limits_.open_limit_reached) {
-        if (this->host_()->limits_.last_close_limit) {
-            this->host_()->door_state_ = DoorState::OPENING;
-        }
-
-        if (this->host_()->limits_.last_open_limit) {
-            this->host_()->door_state_ = DoorState::CLOSING;
-        }
+    } else if (this->host_()->limits_.last_close_limit) {
+        this->host_()->door_state_ = DoorState::OPENING;
+    } else if (this->host_()->limits_.last_open_limit) {
+        this->host_()->door_state_ = DoorState::CLOSING;
+    } else if (this->host_()->door_state_ != DoorState::UNKNOWN) {
+        // Neither limit is reached and neither just changed (a sync rereads them): nothing new,
+        // and the door may have stopped since the move this cached
+        return;
     }
 
     this->host_()->ratgdo_->received(this->host_()->door_state_);

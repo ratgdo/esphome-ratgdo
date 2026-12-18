@@ -431,3 +431,18 @@ def test_close_without_discrete_outputs_pulses_only_the_button(dry: Door) -> Non
     dry.close().wait(1000)
     assert dry.actions(m) == ["CLOSE"], dry.trace(m)
     assert [p.split(" ", 1)[1] for p in pulses(dry, m)] == ["tx 1", "tx 0"]
+
+
+def test_sync_after_a_stop_without_an_encoder_keeps_it_stopped(dry: Door) -> None:
+    """A sync rereads both limit switches; with neither reached they say nothing new, so a door
+    that stopped mid-travel stays STOPPED and a second Stop sends no pulse that would restart it.
+    """
+    dry.durations(10, 10).close_limit(True).wait(1000)
+    dry.open().close_limit(False).wait(3000)
+    dry.stop().wait(3000)
+    assert dry.state == "STOPPED"
+    m = dry.mark()
+    dry.open_limit(False).close_limit(False)  # what sync() does
+    assert dry.state == "STOPPED", dry.trace(m)
+    dry.stop().wait(3000)
+    assert dry.actions(m) == [], dry.trace(m)
