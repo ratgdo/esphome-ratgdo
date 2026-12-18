@@ -181,7 +181,7 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
     select = next((e for e in ents if e.object_id == "log_level"), None)
     options = list(getattr(select, "options", []) or [])
     if select is not None and not options and "loglevel" in verbs:
-        print("NOTE loglevel value not checked: the log level select lists no options")
+        ev("NOTE loglevel value not checked: the log level select lists no options")
     if bad := [
         s.value
         for s in args.steps
@@ -551,12 +551,13 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
             # press= of a door button counts like toggle; any other press leaves this as it was.
             # A Stop, or a toggle or press sent while the door moved, is the plan's own stop attempt:
             # cleanup sends no further pulse after it, since on a single-button opener that restarts the door
-            # A command against the motion under way stops the door first (see track above).
+            # A command against the motion under way stops the door first (see track above). Either way,
+            # once the cover has rested and then moves again, that is a new move and a Stop is safe again.
             if verb == "stop" or (door_pulse and door_was_moving) or against:
                 track.update(
                     moved=False,
                     stop=step.text,
-                    reversal=against,
+                    reversal=True,
                     rested=False,
                     want=going if against else None,
                 )

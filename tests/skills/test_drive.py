@@ -628,3 +628,27 @@ def test_a_refused_command_is_not_answered(monkeypatch, capsys):
     with pytest.raises(SystemExit):
         asyncio.run(run_plan(monkeypatch, client, "open,up*3"))
     assert "ignored it" in capsys.readouterr().out
+
+
+def test_a_new_move_after_the_plans_stop_gets_the_cleanup_stop(monkeypatch):
+    """After the plan's Stop the cover rests; if it then moves again, a failure stops it."""
+    client = FakeClient()
+    plan = run_plan(monkeypatch, client, "open,wait=2,stop,wait=30")
+
+    async def go():
+        task = asyncio.ensure_future(plan)
+        parked = asyncio.Event()
+        PARKED.append(parked)
+        await asyncio.wait_for(parked.wait(), 10)  # parked in wait=30, after the stop
+        idle, opening = SimpleNamespace(name="IDLE"), SimpleNamespace(name="IS_OPENING")
+        client.on_state(SimpleNamespace(key=0, position=0.4, current_operation=opening))
+        client.on_state(SimpleNamespace(key=0, position=0.4, current_operation=idle))
+        client.on_state(
+            SimpleNamespace(key=0, position=0.42, current_operation=opening)
+        )
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(go())
+    assert client.sent == ["position 1.0", "stop", "stop"]

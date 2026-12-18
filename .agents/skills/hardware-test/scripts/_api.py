@@ -7,6 +7,7 @@ import time
 
 from aioesphomeapi import (
     APIClient,
+    APIConnectionError,
     BadNameAPIError,
     EncryptionPlaintextAPIError,
     InvalidAuthAPIError,
@@ -40,7 +41,11 @@ async def connect(
             return client
         except PERMANENT as err:
             raise SystemExit(f"could not connect to {host}: {err!r}") from None
-        except Exception as err:  # noqa: BLE001 - the device may still be booting
+        except (
+            APIConnectionError,
+            OSError,
+            TimeoutError,
+        ) as err:  # the device may still be booting
             error = err
             await asyncio.sleep(1)
     raise SystemExit(f"could not connect to {host}: {error!r}")

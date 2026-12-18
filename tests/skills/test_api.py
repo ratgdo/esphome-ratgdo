@@ -39,3 +39,11 @@ def test_a_booting_device_is_retried(monkeypatch):
     attempts = fake_client(monkeypatch, [APIConnectionError("refused")] * 3)
     asyncio.run(_api.connect("device", None, tries=60))
     assert len(attempts) == 4
+
+
+def test_a_script_error_is_not_retried(monkeypatch):
+    """Only connection errors mean the device may still be booting; anything else surfaces at once."""
+    attempts = fake_client(monkeypatch, [TypeError("unexpected keyword")])
+    with pytest.raises(TypeError):
+        asyncio.run(_api.connect("device", None, tries=60))
+    assert len(attempts) == 1
