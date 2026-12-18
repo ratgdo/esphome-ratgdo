@@ -139,3 +139,22 @@ def test_secplus1_second_stop_while_the_first_reverses(sp1: Door) -> None:
     # sends a third toggle on top of the sequence's second
     sp1.stop().wait(600).opener("OPENING").stop().wait(600).opener("STOPPED").wait(3000)
     assert sp1.toggles(m) == 2, sp1.trace(m)
+
+
+@known_bug(
+    "#680: encoder steps after the opener reports CLOSED latch manual operation and report CLOSING"
+)
+def test_coasting_steps_after_closed_stay_closed(sp2_enc: Door) -> None:
+    """Security+ with an encoder: the door coasts a few steps after the opener reports CLOSED.
+
+    The steps come more than half a second after the report, so they read as the door being moved by
+    hand: the state goes back to CLOSING until the stopped watchdog reports CLOSED again.
+    """
+    d = sp2_enc.calibrated(at=100)
+    d.received("OPEN")
+    m = d.mark()
+    d.close().received("CLOSING").steps(95, -1, 100).received("CLOSED")
+    m2 = d.mark()
+    d.steps(5, -1, 150).wait(3000)
+    assert d.states(m2) == [], d.trace(m)
+    assert not d.manually_operated, d.trace(m)
