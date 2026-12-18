@@ -82,6 +82,7 @@ def test_press_and_release_share_a_rolling_code(sp2: Door) -> None:
 
 
 def test_close_while_opening_sends_stop_then_close(sp2: Door) -> None:
+    sp2.obstruction_sensor()  # an opener with sensors takes CLOSE
     sp2.sp2_status("OPENING")
     m = sp2.mark()
     sp2.close().wait(300).sp2_status("STOPPED").wait(500)
