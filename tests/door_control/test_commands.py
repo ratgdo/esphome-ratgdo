@@ -824,9 +824,7 @@ def test_open_while_closing_during_a_held_back_toggle_is_sent_alone(
     dc_delay.close().wait(5000).steps(8, -1, 150)
     m = dc_delay.mark()
     dc_delay.toggle().wait(1000).open().steps(8, +1, 150).wait(8000)
-    acts = dc_delay.actions(m)
-    assert acts[:1] == ["OPEN"], dc_delay.trace(m)
-    assert "TOGGLE" not in acts, dc_delay.trace(m)
+    assert dc_delay.actions(m) == ["OPEN"], dc_delay.trace(m)
 
 
 @known_bug(
