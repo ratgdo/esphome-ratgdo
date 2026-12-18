@@ -126,6 +126,24 @@ def test_calibration_learns_the_first_end_seen(dc: Door) -> None:
     assert dc.logs("initial upper(max) boundary set to 0", m)
 
 
+def test_calibration_learns_the_end_after_a_wall_restart(dc: Door) -> None:
+    """A toggle stops the door mid travel, the wall button restarts it before it settles."""
+    dc.load(0, 0, 0, False, False)
+    m = dc.mark()
+    dc.steps(5, -1, 300).toggle().wait(1000)
+    dc.steps(10, -1, 300).wait(3000)
+    assert dc.calibration[0] == -15, dc.trace(m)
+    assert dc.calibration[3], dc.trace(m)
+
+
+def test_calibration_learns_the_end_after_a_reversal(dc: Door) -> None:
+    dc.load(0, 0, 0, False, False)
+    m = dc.mark()
+    dc.steps(5, -1, 300).toggle().wait(600)
+    dc.steps(10, +1, 300).wait(3000)
+    assert dc.calibration[4], dc.trace(m)
+
+
 def test_calibration_reset_clears_and_saves(dc: Door) -> None:
     dc.calibrated(at=40)
     m = dc.mark()

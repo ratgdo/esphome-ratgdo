@@ -134,3 +134,20 @@ def test_next_move_does_not_reuse_the_last_direction(sp2: Door) -> None:
     assert sp2.door_position == 0.4
     sp2.received("CLOSING").wait(2000)
     assert sp2.door_position == 0.2
+
+
+def test_close_during_a_position_close_uses_the_toggle_fallback(sp2_enc: Door) -> None:
+    """A Close while a position move closes is sent through door_close() when the move stops.
+
+    With no obstruction sensor detected, door_close() falls back to TOGGLE at STOPPED, since some
+    openers ignore an explicit CLOSE.
+    """
+    d = sp2_enc.calibrated(at=100).durations(10, 10)
+    d.received("OPEN")
+    m = d.mark()
+    d.position(0.5)
+    d.received("CLOSING").steps(40, -1, 100)
+    d.close()
+    d.steps(11, -1, 100).wait(200)
+    d.received("STOPPED").wait(100)
+    assert d.actions(m) == ["CLOSE", "STOP", "TOGGLE"], d.trace(m)
