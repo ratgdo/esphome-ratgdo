@@ -371,5 +371,8 @@ def test_open_queued_behind_a_stop_that_starts_the_door_is_kept(dc: Door) -> Non
     dc.open().steps(20, +1, 150).wait(3000)  # a fast move: the watchdog learns its 2 s
     m = dc.mark()
     dc.position(0.8).wait(1100)
-    dc.open().wait(300).steps(40, -1, 150).wait(4000)
+    dc.open().wait(300).steps(40, -1, 150)
+    # Nothing more while the door moves: the Open waits for it to stop
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+    dc.wait(4000)
     assert dc.actions(m) == ["OPEN", "STOP", "OPEN"], dc.trace(m)
