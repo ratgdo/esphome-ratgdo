@@ -355,6 +355,10 @@ template <typename Host>
 void DoorControl<Host>::keep_moving_(DoorPending next)
 {
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+#ifdef PROTOCOL_SECPLUSV1
+    // The door already moves as asked: a toggle an earlier command still has queued would turn it
+    this->host_()->protocol_.drop_sequence();
+#endif
     if (this->host_()->door_pending_ != DoorPending::NONE) {
         this->set_pending_(next);
     }

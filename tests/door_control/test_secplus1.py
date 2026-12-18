@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import Door
 
 
 def test_status_is_published_once_confirmed(sp1: Door) -> None:
@@ -197,7 +197,6 @@ def test_secplus1_second_stop_while_the_first_reverses(sp1: Door) -> None:
     assert sp1.toggles(m) == 2, sp1.trace(m)
 
 
-@known_bug("Security+ 1.0: a later command does not cancel a running toggle sequence")
 def test_secplus1_close_cancels_the_open_sequence(sp1: Door) -> None:
     sp1.opener("STOPPED")
     m = sp1.mark()
