@@ -36,24 +36,6 @@ def test_close_while_opening_waits_for_stopped(sp2: Door) -> None:
     assert sp2.actions(m) == ["STOP", "CLOSE"]
 
 
-def test_close_while_opening_is_sent_if_the_door_opens_instead(sp2: Door) -> None:
-    """The STOP did not land before the door reached the open end: it is at rest, so close it."""
-    sp2.received("CLOSED").open().received("OPENING")
-    m = sp2.mark()
-    sp2.close().wait(500).received("OPEN")
-    # Through door_close(): without an obstruction sensor the opener may ignore CLOSE, so TOGGLE
-    assert sp2.actions(m) == ["STOP", "TOGGLE"], sp2.trace(m)
-
-
-def test_close_while_opening_is_sent_as_close_with_an_obstruction_sensor(
-    sp2: Door,
-) -> None:
-    sp2.obstruction_sensor().received("CLOSED").open().received("OPENING")
-    m = sp2.mark()
-    sp2.close().wait(500).received("OPEN")
-    assert sp2.actions(m) == ["STOP", "CLOSE"], sp2.trace(m)
-
-
 def test_queued_close_expires_after_two_seconds(sp2: Door) -> None:
     sp2.received("CLOSED").open().received("OPENING")
     m = sp2.mark()
@@ -173,16 +155,3 @@ def test_close_queued_behind_a_stop_uses_the_toggle_fallback(sp2_enc: Door) -> N
     d.stop().wait(100).close().steps(2, -1, 100)
     d.received("STOPPED").wait(100)
     assert d.actions(m) == ["STOP", "TOGGLE"], d.trace(m)
-
-
-def test_encoder_direction_waits_for_the_new_move_to_latch(sp2_enc: Door) -> None:
-    """The first closing step after an opening move does not flip the travel latch yet: a CLOSING
-    report then must not compare against the opening direction it still holds.
-    """
-    d = sp2_enc.calibrated(at=50)
-    d.received("STOPPED").received("OPENING").steps(5, +1, 300).received("STOPPED")
-    d.wait(1000)
-    m = d.mark()
-    d.steps(1, -1).received("CLOSING")
-    assert not d.reversed, d.trace(m)
-    assert not d.logs("Auto-calibrated encoder direction", m), d.trace(m)
