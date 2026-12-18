@@ -61,7 +61,9 @@ def test_close_at_the_close_limit_is_skipped(dry: Door) -> None:
 
 
 def test_stop_mid_travel_pulses_but_leaves_the_direction(dry: Door) -> None:
-    """Without an encoder nothing reports the door stopping between the limits."""
+    """Nothing reports the door stopping between the limits: until the STOP has settled (2 s),
+    the door still reads the direction it was moving.
+    """
     dry.close_limit(True).open().wait(1000).close_limit(False).wait(2000)
     m = dry.mark()
     dry.stop().wait(1000)
@@ -174,8 +176,7 @@ def test_position_while_moving_without_an_encoder_moves(dry: Door) -> None:
     "Limit switches never report a stop, so the door reads OPENING or CLOSING forever after a Stop"
 )
 def test_stop_mid_travel_without_an_encoder_settles_to_stopped(dry: Door) -> None:
-    """Nothing reports the stop, so the door reads STOPPED once the STOP has settled."""
-    dry.durations(10, 10)
+    """Nothing reports the stop, so the door reads STOPPED once the STOP has settled (2 s)."""
     dry.close_limit(True).close_limit(False).wait(3000)  # opening
     m = dry.mark()
     dry.stop().wait(3000)
