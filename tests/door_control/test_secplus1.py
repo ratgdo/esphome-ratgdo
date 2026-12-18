@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import Door
 
 
 def test_status_is_published_once_confirmed(sp1: Door) -> None:
@@ -287,7 +287,6 @@ def test_close_from_stopped_with_obstruction_sensor_is_one_toggle(sp1: Door) -> 
     assert sp1.state == "CLOSING"
 
 
-@known_bug("#723: door_moving never clears when no status reply follows a toggle")
 def test_door_moving_expires_without_a_status_reply(sp1: Door) -> None:
     """#723: with a 0x37 wall panel the opener never answers ratgdo's status query, so nothing
     reports the door at rest after a toggle. door_moving must still expire once the door would

@@ -17,6 +17,8 @@ namespace secplus1 {
     using namespace scheduler_ids;
     ESPHOME_LOG_TAG(TAG, "ratgdo_secplus1");
     static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
+    // Longer than any door takes to travel: door_moving expires after it without a status (#723)
+    static constexpr uint32_t DOOR_MOVING_TIMEOUT = 60000;
 
     void Secplus1::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
     {
@@ -336,7 +338,7 @@ namespace secplus1 {
                 this->ratgdo_->received(MotionState::DETECTED);
             }
         } else if (cmd.req == CommandType::TOGGLE_DOOR_PRESS) {
-            this->flags_.door_moving = true;
+            this->set_door_moving(true);
             this->ratgdo_->received(ButtonState::PRESSED);
         }
     }
