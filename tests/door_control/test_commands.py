@@ -209,3 +209,16 @@ def test_repeated_stop_does_not_hold_off_the_expiry(dc: Door) -> None:
     for _ in range(4):
         dc.steps(10, -1, 300).stop()
     assert dc.actions(m).count("STOP") >= 2, dc.trace(m)
+
+
+def test_open_behind_an_ignored_position_stop_does_not_wait_forever(dc: Door) -> None:
+    """The opener ignores a position move, so its timer's STOP lands on a door at rest: an Open
+    queued behind that STOP must not wait for an encoder move that never comes.
+    """
+    dc.durations(10, 10).calibrated(at=50)
+    m = dc.mark()
+    dc.position(0.8).wait(3100)
+    dc.open().wait(15000)
+    m2 = dc.mark()
+    dc.open().wait(100)
+    assert dc.actions(m2) != [], dc.trace(m)

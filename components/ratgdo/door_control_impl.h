@@ -274,8 +274,9 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
     uint32_t expiry_ms = DOOR_STATE_CALLBACK_TIMEOUT;
 #if defined(RATGDO_USE_ENCODER) && defined(PROTOCOL_DRYCONTACT)
     if (this->host_()->encoder_sensor_ != nullptr) {
-        if (pending != DoorPending::STOP) {
-            // The stopped watchdog always ends a move, however long the door coasts
+        if (pending != DoorPending::STOP && this->host_()->enc_travel_dir_ != 0) {
+            // The stopped watchdog always ends a move, however long the door coasts. With no move
+            // under way (the opener ignored the command) nothing will fire it: keep the expiry
             this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
             return;
         }
@@ -710,6 +711,8 @@ void DoorControl<Host>::check_encoder_stopped()
     // magnet-hover oscillations at a limit do not corrupt boundary classification.
     const bool decreasing = (this->host_()->enc_travel_dir_ < 0);
 
+    // How long this move's door can coast after a STOP: the watchdog's own wait, before it resets
+    const uint32_t coast_ms = this->encoder_stopped_ms_();
     // A real move's largest gap times the next move's first step; a wobble's few quick steps do not
     if (this->host_()->enc_move_gaps_ >= ENC_MIN_MOVE_GAPS) {
         this->host_()->enc_last_move_gap_ms_ = this->host_()->enc_move_gap_ms_;
@@ -721,7 +724,7 @@ void DoorControl<Host>::check_encoder_stopped()
     // reversed) and stopped by itself later
     const uint32_t stop_ms = this->host_()->enc_stop_commanded_ms_;
     // Signed: the stop usually comes after the door's last step
-    const bool stop_commanded = stop_ms != 0 && static_cast<int32_t>(this->host_()->enc_last_step_ms_ - stop_ms) <= static_cast<int32_t>(ENC_STOPPED_WATCHDOG_MS);
+    const bool stop_commanded = stop_ms != 0 && static_cast<int32_t>(this->host_()->enc_last_step_ms_ - stop_ms) <= static_cast<int32_t>(coast_ms);
     this->host_()->enc_stop_commanded_ms_ = 0;
 
     // Clear enc_travel_dir_ now so the next move starts with a fresh latch.
