@@ -9,7 +9,7 @@ ESPHOME_LOG_TAG(TAG, "ratgdo.lock");
 
 void RATGDOLock::dump_child_config()
 {
-    LOG_LOCK("  ", "RATGDO Lock", this);
+    LOG_LOCK(LOG_STR_LITERAL("  "), "RATGDO Lock", this);
 }
 
 void RATGDOLock::on_lock_state(LockState state)
