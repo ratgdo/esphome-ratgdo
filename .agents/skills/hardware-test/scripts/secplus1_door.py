@@ -88,7 +88,7 @@ async def run(args: argparse.Namespace, ev) -> None:
     toggles = [0]  # toggle presses the fake heard
     actions = [0]  # ratgdo Door action lines (Verbose only)
     ha = {"door": None}  # the last door state ratgdo published
-    decoded = {"stopped": False}  # ratgdo logged a decoded STOPPED
+    decoded = {"state": None}  # ratgdo's last logged "Door state="
 
     async def put(state):
         # The model only changes once the fake has taken the new status
@@ -143,8 +143,8 @@ async def run(args: argparse.Namespace, ev) -> None:
         t = log_text(m)
         if "Door action" in t:
             actions[0] += 1
-        if "Door state=STOPPED" in t:
-            decoded["stopped"] = True
+        if m := re.search(r"Door state=([A-Z]+)", t):
+            decoded["state"] = m.group(1)
         if GDO_LINES.search(t):
             ev("GDO " + t[:150])
 
@@ -191,7 +191,9 @@ async def run(args: argparse.Namespace, ev) -> None:
         # STOPPED keeps the last known position (it can be 0 or 1), so it is proven by the decoded
         # state in ratgdo's log together with an idle cover, not by the position
         stopped_ok = (
-            decoded["stopped"] and ha["door"] is not None and ha["door"][1] == "IDLE"
+            decoded["state"] == "STOPPED"
+            and ha["door"] is not None
+            and ha["door"][1] == "IDLE"
         )
         if (want is not None and ha["door"] != (want, "IDLE")) or (
             door["state"] == "STOPPED" and not stopped_ok

@@ -57,6 +57,14 @@ class FakeClient:
 
     def subscribe_logs(self, cb, log_level=None):
         self.log_cb = cb
+        # The firmware logs its decoded state; at an end it says so (STOPPED can sit at 0 or 1 too)
+        decoded = getattr(self, "decoded", {1.0: "OPEN", 0.0: "CLOSED"}.get(self.start))
+        if decoded:
+            cb(
+                SimpleNamespace(
+                    message=f"[D][ratgdo:122]: Door state={decoded}".encode()
+                )
+            )
 
     def cover_command(self, key, position=None, stop=False):
         self.sent.append("stop" if stop else f"position {position}")
@@ -429,3 +437,25 @@ def test_cancel_after_the_firmwares_own_stop_sends_no_stop(monkeypatch, capsys):
     asyncio.run(go())
     assert client.sent == ["position 0.5"]
     assert "the firmware's own STOP" in capsys.readouterr().out
+
+
+def test_open_from_stopped_at_position_1_is_checked(monkeypatch):
+    """STOPPED keeps position 1; an Open there must still be answered."""
+    client = FakeClient(moves=False, start=1.0)
+    client.decoded = "STOPPED"
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "open"))
+
+
+def test_ignored_position_during_motion_fails(monkeypatch):
+    """pos=50 while opening stops the door first, so it needs an answer like any other command."""
+    client = FakeClient()
+    orig = client.cover_command
+
+    def answer_only_the_first(key, position=None, stop=False):
+        orig(key, position=position, stop=stop)
+        client.moves = False  # the door ignores everything after the open
+
+    client.cover_command = answer_only_the_first
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "open,pos=50"))

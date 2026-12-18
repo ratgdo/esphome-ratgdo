@@ -222,3 +222,14 @@ def test_stopped_without_the_decoded_state_is_incomplete(monkeypatch):
             FakeOpener(),
             FakeRatgdo(door=(0.0, "IDLE")),
         )
+
+
+def test_an_earlier_stopped_does_not_prove_a_later_state(monkeypatch):
+    """The last decoded state counts: STOPPED then OPEN does not prove a STOPPED fake."""
+    ratgdo = FakeRatgdo(door=(1.0, "IDLE"))
+    ratgdo.logs = [
+        "[D][ratgdo:122]: Door state=STOPPED",
+        "[D][ratgdo:122]: Door state=OPEN",
+    ]
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "open_from_stopped_no_reply", FakeOpener(), ratgdo)

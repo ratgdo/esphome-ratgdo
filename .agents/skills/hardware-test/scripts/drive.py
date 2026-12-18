@@ -189,6 +189,9 @@ async def run(args: argparse.Namespace) -> None:
     door_changes = [
         0
     ]  # every change of the cover's operation (a position update alone is not a reaction)
+    decoded_state = [
+        None
+    ]  # the firmware's last logged "Door state=" (OPEN, CLOSED, STOPPED, ...)
     door_actions = [
         0
     ]  # ratgdo "Door action" log lines: the firmware acting on a command (Verbose)
@@ -227,6 +230,8 @@ async def run(args: argparse.Namespace) -> None:
 
     def on_log(msg) -> None:
         text = log_text(msg)
+        if m := re.search(r"Door state=([A-Z]+)", text):
+            decoded_state[0] = m.group(1)
         if "Door action" in text:
             door_actions[0] += 1
         # The firmware's own STOP (a position timer, a correction) also stopped the door: until the
@@ -249,14 +254,21 @@ async def run(args: argparse.Namespace) -> None:
     def expects_motion(verb: str, value: str) -> bool:
         """A door command the door should visibly answer; an Open at OPEN or a Close at CLOSED is skipped by design."""
         position, operation = state["door"]
-        # A command that repeats the motion under way changes no operation, so it cannot be judged
         if operation != "IDLE" and verb in ("open", "close", "pos"):
-            same = {"open": "IS_OPENING", "close": "IS_CLOSING"}.get(verb, operation)
-            return operation != same
+            # Only a command that repeats the motion under way toward its end changes no operation: an
+            # Open while opening, a Close while closing, pos=100 while opening, pos=0 while closing. Any
+            # other position stops the door first, so it must be answered.
+            end = {"open": 1.0, "close": 0.0}.get(
+                verb, int(value) / 100 if value else None
+            )
+            toward = {1.0: "IS_OPENING", 0.0: "IS_CLOSING"}.get(end)
+            return operation != toward
+        # The cover shows STOPPED as IDLE at its last position, which can be 0 or 1: an end is only
+        # trusted when the firmware's last decoded state says the door is there
         if verb == "open":
-            return position < 1.0
+            return not (position >= 1.0 and decoded_state[0] == "OPEN")
         if verb == "close":
-            return position > 0.0
+            return not (position <= 0.0 and decoded_state[0] == "CLOSED")
         if verb == "pos":
             return abs(position - int(value) / 100) > 0.02
         return verb in ("toggle", "press")
