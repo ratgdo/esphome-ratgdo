@@ -609,6 +609,13 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
     if (this->host_()->enc_travel_dir_ == 0) {
         this->host_()->enc_travel_dir_ = this->host_()->enc_last_dir_; // first step of a new move
         this->host_()->enc_reverse_count_ = 0;
+#ifdef PROTOCOL_DRYCONTACT
+        if (this->host_()->door_pending_ != DoorPending::NONE && this->host_()->door_pending_ != DoorPending::STOP) {
+            // A command queued while the door was at rest kept a bounded expiry; now that the door
+            // moves (a STOP pulse can start a resting door), the stopped watchdog ends the move
+            this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
+        }
+#endif
     } else if (this->host_()->enc_last_dir_ != this->host_()->enc_travel_dir_) {
         if (++this->host_()->enc_reverse_count_ >= ENC_DIRECTION_CHANGE_THRESHOLD) {
             this->host_()->enc_travel_dir_ = this->host_()->enc_last_dir_; // confirmed real reversal

@@ -222,3 +222,15 @@ def test_open_behind_an_ignored_position_stop_does_not_wait_forever(dc: Door) ->
     m2 = dc.mark()
     dc.open().wait(100)
     assert dc.actions(m2) != [], dc.trace(m)
+
+
+def test_open_queued_behind_a_stop_that_starts_the_door_is_kept(dc: Door) -> None:
+    """The opener ignores a position move, and the position timer's STOP pulse then starts the
+    resting door; an Open queued behind it waits for that move to end instead of expiring.
+    """
+    dc.durations(10, 10).calibrated(at=50)
+    dc.open().steps(20, +1, 150).wait(3000)  # a fast move: the watchdog learns its 2 s
+    m = dc.mark()
+    dc.position(0.8).wait(1100)
+    dc.open().wait(300).steps(40, -1, 150).wait(4000)
+    assert dc.actions(m) == ["OPEN", "STOP", "OPEN"], dc.trace(m)
