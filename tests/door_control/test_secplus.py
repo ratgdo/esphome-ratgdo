@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import Door
 
 
 def test_protocol_states_are_published(sp2: Door) -> None:
@@ -203,9 +203,6 @@ def test_encoder_direction_waits_for_the_new_move_to_latch(sp2_enc: Door) -> Non
     assert not d.logs("Auto-calibrated encoder direction", m), d.trace(m)
 
 
-@known_bug(
-    "#314: a position request a hair from the current one sends a move and a STOP too soon to land"
-)
 def test_position_request_at_the_current_position_does_not_move(sp2: Door) -> None:
     """After a move to 50%, the estimate is 0.51; asking for 50% again is a 0.1 s move, so the STOP
     goes out 99 ms after the CLOSE, before even the CLOSE's release packet. The opener misses the
@@ -219,6 +216,16 @@ def test_position_request_at_the_current_position_does_not_move(sp2: Door) -> No
     m = sp2.mark()
     sp2.position(0.5).wait(3000)
     assert sp2.actions(m) == [], sp2.trace(m)
+
+
+def test_position_move_just_over_a_second_still_goes_out(sp2: Door) -> None:
+    """Only a move too short to land is skipped: 12 % of a 10 s door is 1.2 s, so it runs and its
+    timer stops it.
+    """
+    sp2.durations(10, 10).received("CLOSED")
+    m = sp2.mark()
+    sp2.position(0.12).received("OPENING").wait(1500)
+    assert sp2.actions(m) == ["OPEN", "STOP"], sp2.trace(m)
 
 
 def test_opener_report_within_half_a_second_is_not_manual(sp2_enc: Door) -> None:

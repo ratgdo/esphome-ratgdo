@@ -33,6 +33,9 @@ static constexpr int SYNC_DELAY = 1000;
 // (Security+ 1.0 has its own). Status updates arrive every
 // ~200-400 ms during movement, so 2 seconds gives ample margin.
 static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
+// A position move shorter than this is skipped: its STOP would go out before the opener has taken
+// the move (a Security+ 2.0 press is released after 150 ms, a dry contact pulse lasts 500 ms)
+static constexpr float MIN_POSITION_MOVE_MS = 1000;
 
 using namespace scheduler_ids;
 } // namespace esphome::ratgdo

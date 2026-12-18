@@ -6,7 +6,7 @@
 //
 // Besides Host, the code uses these names from outside it, which a unit test has to supply:
 // TAG, the scheduler_ids timeouts, ESP_LOG*, LOG_STR_ARG, DoorState_to_string, DoorAction_to_string,
-// millis(), clamp(), round(), DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN, DOOR_STATE_CALLBACK_TIMEOUT
+// millis(), clamp(), round(), DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN, DOOR_STATE_CALLBACK_TIMEOUT, MIN_POSITION_MOVE_MS
 // and RATGDOEncoderSettings. Through Host it also calls ESPHome-shaped members:
 // encoder_sensor_->publish_state(), encoder_pref_.save(), set_timeout() and cancel_timeout().
 //
@@ -727,6 +727,13 @@ void DoorControl<Host>::door_move_to_position(float position)
         return;
     }
 
+    auto operation_time = 1000 * duration * delta;
+    if (operation_time < MIN_POSITION_MOVE_MS) {
+        // Its STOP would go out before the opener has taken the move, and the door would run to the end
+        ESP_LOGD(TAG, "Door is already at position %.2f", position);
+        return;
+    }
+
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
     if (this->press_reverses_(delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE)) {
         ESP_LOGW(TAG, "A press would move the door the other way; not moving to position %.2f", position);
@@ -734,7 +741,6 @@ void DoorControl<Host>::door_move_to_position(float position)
     }
 #endif
 
-    auto operation_time = 1000 * duration * delta;
     this->host_()->door_move_delta = delta;
     ESP_LOGD(TAG, "Moving to position %.2f in %.1fs", position,
         operation_time / 1000.0);
