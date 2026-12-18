@@ -2,24 +2,10 @@
 
 import argparse
 import asyncio
-from pathlib import Path
-import sys
 from types import SimpleNamespace
 
+import drive  # the path comes from conftest.py
 import pytest
-
-sys.path.insert(
-    0,
-    str(
-        Path(__file__).parent.parent.parent
-        / ".agents"
-        / "skills"
-        / "hardware-test"
-        / "scripts"
-    ),
-)
-
-import drive  # noqa: E402
 
 # drive.asyncio is the asyncio module, so the fixture patches it for everyone
 REAL_SLEEP = asyncio.sleep
@@ -46,6 +32,7 @@ class FakeClient:
         self.encoder = -117.0
         self.on_state = None
         self.sent = []
+        self.after_stop = []  # door operation to report after each Stop, in order (default IDLE)
 
     async def list_entities_services(self):
         return self.entities, self.services
@@ -61,6 +48,11 @@ class FakeClient:
 
     def cover_command(self, key, position=None, stop=False):
         self.sent.append("stop" if stop else f"position {position}")
+        if stop and self.after_stop:
+            operation = SimpleNamespace(name=self.after_stop.pop(0))
+            self.on_state(
+                SimpleNamespace(key=0, position=0.3, current_operation=operation)
+            )
 
     def button_command(self, key):
         self.sent.append(f"press {self.entities[key].object_id}")
@@ -214,3 +206,19 @@ def test_steps_not_counted_fail(monkeypatch):
     client = FakeClient(steps_counted=0.6)
     with pytest.raises(SystemExit):
         asyncio.run(run_plan(monkeypatch, client, "up*5"))
+
+
+def test_cleanup_resends_stop_when_the_door_keeps_moving(monkeypatch):
+    """The firmware ignored the first Stop (sent before it saw motion): one more Stop goes out."""
+    client = FakeClient()
+    client.after_stop = ["IS_OPENING", "IDLE"]
+    asyncio.run(cancel_when_parked(run_plan(monkeypatch, client, "open", settle=30)))
+    assert client.sent == ["position 1.0", "stop", "stop"]
+
+
+def test_cleanup_warns_when_the_door_never_stops(monkeypatch, capsys):
+    client = FakeClient()
+    client.after_stop = ["IS_OPENING", "IS_OPENING"]
+    asyncio.run(cancel_when_parked(run_plan(monkeypatch, client, "open", settle=30)))
+    assert client.sent == ["position 1.0", "stop", "stop"]
+    assert "door may still be moving; check it" in capsys.readouterr().out

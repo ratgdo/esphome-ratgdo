@@ -4,7 +4,8 @@ extern "C" {
 #include "osapi.h"
 }
 static os_timer_t obstfake_timer;
-static void IRAM_ATTR obstfake_tick(void*)
+// os_timer callbacks run in the SDK task, not in an interrupt, so no IRAM_ATTR is needed
+static void obstfake_tick(void*)
 {
     digitalWrite(13, LOW);
     delayMicroseconds(60);

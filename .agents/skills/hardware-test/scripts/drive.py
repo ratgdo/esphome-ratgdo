@@ -27,11 +27,10 @@ import argparse
 import asyncio
 import contextlib
 from dataclasses import dataclass
-import inspect
 import re
-import time
 
-from aioesphomeapi import APIClient, LogLevel
+from _api import connect, door_command, door_state, execute, log_text, stamp
+from aioesphomeapi import LogLevel
 
 DEFAULT_FILTER = (
     r"Door state|Door action|Encoder|boundary|not moving|already sent|Moving to|"
@@ -49,6 +48,20 @@ BUTTONS = {
     "restart": "restart",
     "reset": "encoder_calibration_reset",
 }
+# The entity each verb works on; press=OBJECT_ID names its own
+ENTITY = {
+    **BUTTONS,
+    **BURSTS,
+    "rev": "encoder_reverse",
+    "odur": "opening_duration",
+    "cdur": "closing_duration",
+    "loglevel": "log_level",
+}
+STEP_VERBS = {"dn", "up"}
+# Verbs that change the encoder count other than by single steps
+ENCODER_VERBS = {*BURSTS, "rev", "reset"}
+# Verbs that can set the door moving; a plan that fails after one sends Stop
+DOOR_VERBS = {"open", "close", "pos", "toggle", "press"}
 
 
 @dataclass
@@ -70,7 +83,7 @@ def parse_plan(plan: str) -> list[Step]:
         count = 1
         if "*" in verb:
             verb, n = verb.split("*", 1)
-            if verb not in ("dn", "up") or not n.isdigit() or int(n) < 1:
+            if verb not in STEP_VERBS or not n.isdigit() or int(n) < 1:
                 raise SystemExit(
                     f"bad token {token!r}: only dn and up take *N (N >= 1)"
                 )
@@ -78,7 +91,7 @@ def parse_plan(plan: str) -> list[Step]:
         ok = True
         if gap and not gap.isdigit():
             ok = False
-        elif verb in ("open", "close", "stop", "dn", "up", *BUTTONS, *BURSTS):
+        elif verb in ("open", "close", "stop", *STEP_VERBS, *BUTTONS, *BURSTS):
             ok = value == ""
         elif verb == "pos":
             ok = value.isdigit() and 0 <= int(value) <= 100
@@ -101,29 +114,6 @@ def parse_plan(plan: str) -> list[Step]:
             )
         steps.append(Step(int(gap) if gap else 0, verb, value, count, action))
     return steps
-
-
-def stamp() -> str:
-    now = time.time()
-    return (
-        time.strftime("%H:%M:%S", time.localtime(now))
-        + f".{int(now * 1000) % 1000:03d}"
-    )
-
-
-async def connect(
-    host: str, key: str | None, tries: int = 60, on_stop=None
-) -> APIClient:
-    error: Exception | None = None
-    for _ in range(tries):
-        try:
-            client = APIClient(host, 6053, None, noise_psk=key)
-            await client.connect(login=True, on_stop=on_stop)
-            return client
-        except Exception as err:  # noqa: BLE001 - the device may still be booting
-            error = err
-            await asyncio.sleep(1)
-    raise SystemExit(f"could not connect to {host}: {error!r}")
 
 
 async def run(args: argparse.Namespace) -> None:
@@ -156,21 +146,12 @@ async def run(args: argparse.Namespace) -> None:
     # Every entity, button and action the plan names must exist before anything is sent, so a typo
     # cannot stop the run halfway with a door left moving
     verbs = {step.verb for step in args.steps}
-    required = {"door"}
-    if verbs & {"dn", "up", "fwd", "back", "fwdh", "backh", "rev", "reset"}:
+    required = {"door"} | {ENTITY[v] for v in verbs if v in ENTITY}
+    if verbs & (STEP_VERBS | ENCODER_VERBS):
         required.add("encoder")
-    needs = {
-        "rev": "encoder_reverse",
-        "odur": "opening_duration",
-        "cdur": "closing_duration",
-        "loglevel": "log_level",
-    }
-    required |= {needs[v] for v in verbs if v in needs}
-    required |= {BUTTONS[v] for v in verbs if v in BUTTONS}
-    required |= {BURSTS[v] for v in verbs if v in BURSTS}
     required |= {step.value for step in args.steps if step.verb == "press"}
     missing = sorted(obj for obj in required if obj not in key)
-    if verbs & {"dn", "up"} and "steps" not in svc:
+    if verbs & STEP_VERBS and "steps" not in svc:
         missing.append("steps action (templates/fake_encoder.yaml)")
     if missing:
         raise SystemExit(f"the device has no {', '.join(missing)}; nothing was sent")
@@ -186,28 +167,18 @@ async def run(args: argparse.Namespace) -> None:
         )
     # When the plan only steps the fake encoder, the count must move by exactly what was sent
     expected_steps = None
-    if verbs & {"dn", "up"} and not verbs & {
-        "fwd",
-        "back",
-        "fwdh",
-        "backh",
-        "reset",
-        "rev",
-    }:
+    if verbs & STEP_VERBS and not verbs & ENCODER_VERBS:
         expected_steps = sum(
             s.count if s.verb == "up" else -s.count
             for s in args.steps
-            if s.verb in ("dn", "up")
+            if s.verb in STEP_VERBS
         )
     state: dict[str, object] = {}
     pattern = re.compile(args.filter)
 
     def on_state(s) -> None:
         obj = name.get(s.key)
-        if obj == "door":
-            value = (round(s.position, 2), s.current_operation.name)
-        else:
-            value = getattr(s, "state", None)
+        value = door_state(s) if obj == "door" else getattr(s, "state", None)
         if state.get(obj) != value:
             state[obj] = value
             if obj == "encoder" and "encoder_start" not in state:
@@ -215,7 +186,7 @@ async def run(args: argparse.Namespace) -> None:
             ev(f"STATE {obj}={value}")
 
     def on_log(msg) -> None:
-        text = re.sub(r"\x1b\[[0-9;]*m", "", msg.message.decode(errors="replace"))
+        text = log_text(msg)
         if pattern.search(text):
             ev("LOG " + text[:160])
 
@@ -228,13 +199,26 @@ async def run(args: argparse.Namespace) -> None:
         # A kit whose steps action takes extra arguments gets their zero value
         for arg in svc["steps"].args:
             values.setdefault(arg.name, 0)
-        result = client.execute_service(svc["steps"], values)
-        if inspect.isawaitable(result):  # a coroutine in newer aioesphomeapi releases
-            await result
+        await execute(client, svc["steps"], values)
 
-    moved = (
-        False  # a door command went out; a failure after it sends Stop before giving up
-    )
+    async def stop_door() -> None:
+        """Stop, then watch: a Stop the firmware ignored (sent before it saw motion) is sent once more."""
+        door_command(client, key["door"], "stop")
+        ev("SENT stop (the plan did not finish after a door command)")
+        resent = False
+        for tick in range(1, 25):  # up to 6 s
+            await asyncio.sleep(0.25)
+            operation = state.get("door", (0, "IDLE"))[1]
+            if tick >= 8 and operation == "IDLE":
+                return
+            if tick >= 8 and not resent:
+                door_command(client, key["door"], "stop")
+                ev(f"SENT stop again: the door still shows {operation}")
+                resent = True
+        ev("WARNING: the door may still be moving; check it")
+
+    # a door command went out; a failure after it sends Stop before giving up
+    moved = False
     try:
         for step in args.steps:
             if step.gap_ms:
@@ -242,16 +226,12 @@ async def run(args: argparse.Namespace) -> None:
             if dropped.is_set():
                 raise SystemExit(f"connection lost before {step.text!r}")
             verb, value = step.verb, step.value
-            if verb == "open":
-                client.cover_command(key["door"], position=1.0)
-            elif verb == "close":
-                client.cover_command(key["door"], position=0.0)
-            elif verb == "stop":
-                client.cover_command(key["door"], stop=True)
+            if verb in ("open", "close", "stop"):
+                door_command(client, key["door"], verb)
             elif verb == "pos":
                 client.cover_command(key["door"], position=int(value) / 100)
-            elif verb in BUTTONS:
-                client.button_command(key[BUTTONS[verb]])
+            elif verb in BUTTONS or verb in BURSTS:
+                client.button_command(key[ENTITY[verb]])
                 if verb == "restart":
                     restarting = True
                     ev("SENT restart")
@@ -266,23 +246,18 @@ async def run(args: argparse.Namespace) -> None:
             elif verb == "press":
                 client.button_command(key[value])
             elif verb == "rev":
-                client.switch_command(key["encoder_reverse"], value == "1")
+                client.switch_command(key[ENTITY[verb]], value == "1")
             elif verb in ("odur", "cdur"):
-                client.number_command(
-                    key["opening_duration" if verb == "odur" else "closing_duration"],
-                    float(value),
-                )
+                client.number_command(key[ENTITY[verb]], float(value))
             elif verb == "loglevel":
-                client.select_command(key["log_level"], value)
-            elif verb in ("dn", "up"):
+                client.select_command(key[ENTITY[verb]], value)
+            elif verb in STEP_VERBS:
                 await steps(step.count, 30, 1 if verb == "dn" else -1)
-            elif verb in BURSTS:
-                client.button_command(key[BURSTS[verb]])
             elif verb == "wait":
                 await asyncio.sleep(float(value))
                 continue
             # Any button press counts: press=toggle_door (or another door button) moves the door too
-            moved = moved or verb in ("open", "close", "pos", "toggle", "press")
+            moved = moved or verb in DOOR_VERBS
             ev(f"SENT {step.text}")
         # The settle and the final check stay inside the guard: Ctrl-C or a failed check here
         # still stops a door the plan set moving
@@ -308,9 +283,7 @@ async def run(args: argparse.Namespace) -> None:
             ev("NOT SENT stop: the connection had already dropped; check the door")
         elif moved:
             try:
-                client.cover_command(key["door"], stop=True)
-                ev("SENT stop (the plan did not finish after a door command)")
-                await asyncio.sleep(0.5)
+                await stop_door()
             except BaseException as err:  # noqa: BLE001 - keep the original error, report this one
                 ev(f"stop after the failure did not go out: {err!r}; check the door")
         raise

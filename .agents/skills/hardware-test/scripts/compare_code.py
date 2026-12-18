@@ -1,11 +1,10 @@
 """Compare two ratgdo builds: same machine code and same constant data, apart from addresses.
 
   compare_code.py BUILD_DIR_A BUILD_DIR_B [--objdump PATH]
-  compare_code.py --self-test
 
-Every loaded section with contents is compared. Code sections (names ending in "text") are
-disassembled; all others are compared as 32-bit words. A value that points into the firmware's own
-loaded sections is replaced by what it points at:
+Every loaded section with contents is compared, and so is its size. Code sections (names ending in
+"text") are disassembled; all others are compared as 32-bit words. A value that points into the
+firmware's own loaded sections is replaced by what it points at:
   - the sized symbol (from nm) it lands in, as `&name+offset`;
   - otherwise, when it lands on a NUL-terminated printable string (merged literals in .rodata.str*),
     that string, as `&'text'`;
@@ -13,9 +12,9 @@ loaded sections is replaced by what it points at:
     compare equal (a layout shift then shows up as a difference, which is the safe side).
 Every other constant (0x3e8, a float's bit pattern) is compared as it is. The build information
 ESPHome embeds (the ESPHOME_BUILD_TIME*, ESPHOME_CONFIG_*HASH and ESPHOME_COMMENT* symbols) is
-blanked; a timestamp anywhere else is compared. Each data section's byte length is compared too. Log calls carry their source
-line numbers, so an edit that adds or removes lines (even comments) changes some immediates; the report
-says when that is all that changed.
+blanked; a timestamp anywhere else is compared. Log calls carry their source line numbers, so an edit
+that adds or removes lines (even comments) changes some immediates; the report says when that is all
+that changed.
 
 Exit 0 and "identical" when both match, 1 with a summary when they differ, 2 when a build or the
 toolchain cannot be read. Run it per build variant (Sec+2, Sec+1, dry contact, encoder). Identical code
@@ -24,24 +23,29 @@ narrows what a refactor needs on a board; it does not replace the board test.
 
 import argparse
 import bisect
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 import difflib
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
-import tempfile
+from typing import NoReturn
 
 HEX = re.compile(r"(?<![0-9A-Za-z_])(?:0x)?([0-9a-fA-F]{4,})(?![0-9A-Za-z_])")
+INSN = re.compile(
+    r"^\s*([0-9a-f]+):(.*)$"
+)  # an instruction line: address, then the rest
 BUILD_INFO = re.compile(
     r"ESPHOME_(CONFIG_HASH|CONFIG_VERSION_HASH|BUILD_TIME|BUILD_TIME_STR|COMMENT_STR|COMMENT_SIZE)"
 )
 MOVI = re.compile(r"^\s*movi(?:\.n)?\s+a\d+, (?:0x)?[0-9a-f]+\s*$")
+CODE = re.compile(r"text\d*$")
 SECTION = "&section:"
 
 
-def fail(msg: str) -> None:
+def fail(msg: str) -> NoReturn:
     print(msg, file=sys.stderr)
     sys.exit(2)
 
@@ -62,6 +66,10 @@ class Section:
     address: int
     data: bytes
 
+    @property
+    def is_code(self) -> bool:
+        return bool(CODE.search(self.name))
+
 
 @dataclass
 class Image:
@@ -70,18 +78,32 @@ class Image:
     sections: list[Section]
     symbols: list[tuple[int, int, str]]
     blank: list[tuple[int, int]]
-    counts: dict[str, int] = field(
-        default_factory=lambda: {"symbol": 0, "string": 0, "section": 0}
-    )
+    counts: Counter = field(default_factory=Counter)
+    _cache: dict = field(default_factory=dict, repr=False)
+
+    def __post_init__(self) -> None:
+        self.sections = sorted(self.sections, key=lambda s: s.address)
+        self._starts = [s.address for s in self.sections]
 
     def section_at(self, value: int) -> Section | None:
-        for section in self.sections:
-            if section.address <= value < section.address + max(len(section.data), 1):
+        i = bisect.bisect_right(self._starts, value) - 1
+        if i >= 0:
+            section = self.sections[i]
+            if value < section.address + max(len(section.data), 1):
                 return section
         return None
 
     def name(self, value: int) -> str | None:
         """What a value points at, or None when it does not point into this firmware."""
+        if value not in self._cache:
+            self._cache[value] = self._resolve(value)
+        found = self._cache[value]
+        if found is None:
+            return None
+        self.counts[found[1]] += 1
+        return found[0]
+
+    def _resolve(self, value: int) -> tuple[str, str] | None:
         section = self.section_at(value)
         if section is None:
             return None
@@ -89,16 +111,16 @@ class Image:
         if i >= 0:
             addr, size, sym = self.symbols[i]
             if addr <= value < addr + max(size, 1):
-                self.counts["symbol"] += 1
-                return f"&{sym}+{value - addr}"
+                return f"&{sym}+{value - addr}", "symbol"
         offset = value - section.address
         end = section.data.find(b"\0", offset)
         text = section.data[offset:end] if end > offset else b""
         if text and all(32 <= c < 127 or c in (9, 10, 13) for c in text):
-            self.counts["string"] += 1
-            return "&" + repr(text.decode())
-        self.counts["section"] += 1
-        return f"{SECTION}{section.name}+{offset:#x}"
+            return "&" + repr(text.decode()), "string"
+        return f"{SECTION}{section.name}+{offset:#x}", "section"
+
+    def blanked(self, address: int) -> bool:
+        return any(lo <= address < hi for lo, hi in self.blank)
 
 
 def find_elf(build: Path) -> Path:
@@ -129,23 +151,20 @@ def find_objdump(build: Path, override: str | None) -> str:
             if Path(candidate).exists():
                 return candidate
     fail("objdump not found next to the build's compiler; pass --objdump")
-    return ""
 
 
-def load_image(
-    objdump: str, elf: Path, tmp: Path
-) -> tuple[Image, list[str], list[str]]:
-    """The ELF's loaded sections with contents, its sized symbols, and which sections are code."""
-    objcopy = re.sub(r"objdump$", "objcopy", objdump)
+def load_image(objdump: str, elf: Path) -> Image:
+    """The ELF's loaded sections with contents (read straight from the file), and its sized symbols."""
     nm = re.sub(r"objdump$", "nm", objdump)
-    tmp.mkdir(parents=True, exist_ok=True)
+    blob = elf.read_bytes()
     lines = run([objdump, "-h", str(elf)]).splitlines()
-    sections, code, data = [], [], []
+    sections = []
     for i, line in enumerate(lines):
         parts = line.split()
         if len(parts) < 7 or not parts[0].isdigit():
             continue
-        name, vma = parts[1], int(parts[3], 16)
+        name, size = parts[1], int(parts[2], 16)
+        vma, offset = int(parts[3], 16), int(parts[5], 16)
         flags = lines[i + 1] if i + 1 < len(lines) else ""
         if (
             not vma
@@ -154,24 +173,11 @@ def load_image(
             or name.startswith((".xt", ".debug", ".comment"))
         ):
             continue
-        target = tmp / f"{name.strip('.').replace('/', '_')}.bin"
-        try:
-            result = subprocess.run(
-                [objcopy, "-O", "binary", "-j", name, str(elf), str(target)],
-                capture_output=True,
-                check=False,
-            )
-        except OSError as err:
-            fail(f"{objcopy} could not run: {err}")
-        if result.returncode != 0:
-            fail(f"objcopy {name} failed: {result.stderr.decode()[:300]}")
-        size = int(parts[2], 16)
-        content = target.read_bytes() if target.exists() else b""
-        if size and len(content) != size:
-            fail(f"objcopy wrote {len(content)} bytes for {name}, objdump says {size}")
+        content = blob[offset : offset + size]
+        if len(content) != size:
+            fail(f"{elf} holds {len(content)} bytes of {name}, objdump says {size}")
         sections.append(Section(name, vma, content))
-        (code if re.search(r"text\d*$", name) else data).append(name)
-    if not code:
+    if not any(s.is_code for s in sections):
         fail(f"no code sections in {elf}")
     symbols, blank = [], []
     for line in run([nm, "-S", "-C", str(elf)]).splitlines():
@@ -185,7 +191,7 @@ def load_image(
             symbols.append((addr, size, parts[3]))
             if BUILD_INFO.search(parts[3]):
                 blank.append((addr, addr + size))
-    return Image(sections, number_duplicates(symbols), blank), code, data
+    return Image(sections, number_duplicates(symbols), blank)
 
 
 def number_duplicates(
@@ -197,101 +203,117 @@ def number_duplicates(
     name would read the same.
     """
     symbols = sorted(symbols)
-    counts: dict[str, int] = {}
-    for _, _, name in symbols:
-        counts[name] = counts.get(name, 0) + 1
-    seen: dict[str, int] = {}
+    counts = Counter(name for _, _, name in symbols)
+    seen: Counter = Counter()
     out = []
     for addr, size, name in symbols:
         if counts[name] > 1:
-            seen[name] = seen.get(name, 0) + 1
+            seen[name] += 1
             name = f"{name}#{seen[name]}"
         out.append((addr, size, name))
     return out
 
 
-def code_lines(objdump: str, elf: Path, names: list[str], *, image: Image) -> list[str]:
+def code_lines(objdump: str, elf: Path, *, image: Image) -> list[str]:
     # -z: objdump otherwise folds runs of zero bytes into "...", hiding a zero tail of another length
     cmd = [objdump, "-d", "-z", "--no-show-raw-insn"]
-    for name in names:
-        cmd += ["-j", name]
+    for section in image.sections:
+        if section.is_code:
+            cmd += ["-j", section.name]
 
     def name_it(m: re.Match) -> str:
         return image.name(int(m.group(1), 16)) or m.group(0)
 
     out = []
     for line in run([*cmd, str(elf)]).splitlines():
-        if "file format" in line or not line.strip():
+        if not line.strip() or "file format" in line:
             continue
-        if addr := re.match(r"^\s*([0-9a-f]+):", line):
-            value = int(addr.group(1), 16)
-            if any(lo <= value < hi for lo, hi in image.blank):
+        if insn := INSN.match(line):
+            if image.blanked(int(insn.group(1), 16)):
                 continue
-        line = re.sub(r"^\s*[0-9a-f]+:", "", line)  # instruction address
+            line = insn.group(2)  # without the instruction address
         out.append(HEX.sub(name_it, line))
     return out
 
 
 def data_words(section: Section, *, image: Image) -> list[str]:
-    """The section as 32-bit words; a word that points into the firmware is replaced by what it points at."""
+    """The section as 32-bit words; a word that points into the firmware is replaced by what it points at.
+
+    A short last chunk keeps its length, so b"ABC" and b"ABC\\0" differ.
+    """
     raw = bytearray(section.data)
     for lo, hi in image.blank:
         lo, hi = max(lo - section.address, 0), min(hi - section.address, len(raw))
         if lo < hi:
             raw[lo:hi] = b"\0" * (hi - lo)
+    whole = len(raw) - len(raw) % 4
     words = [
-        f"size {len(raw)}"
-    ]  # a section that gains or loses trailing zero bytes differs
-    for i in range(0, len(raw), 4):
-        chunk = raw[i : i + 4]
-        value = int.from_bytes(chunk, "little")
-        if len(chunk) < 4:
-            words.append(f"{chunk.hex()}/{len(chunk)}")
-        else:
-            words.append(image.name(value) or f"{value:x}")
+        image.name(value) or f"{value:x}"
+        for value in (
+            int.from_bytes(raw[i : i + 4], "little") for i in range(0, whole, 4)
+        )
+    ]
+    if whole < len(raw):
+        tail = raw[whole:]
+        words.append(f"{tail.hex()}/{len(tail)}")
     return words
 
 
+def diff_lines(lines_a: list[str], lines_b: list[str]) -> str:
+    """The changed-line count and the first lines of a unified diff; the common ends are trimmed first."""
+    limit = min(len(lines_a), len(lines_b))
+    start = 0
+    while start < limit and lines_a[start] == lines_b[start]:
+        start += 1
+    end = 0
+    while end < limit - start and lines_a[-1 - end] == lines_b[-1 - end]:
+        end += 1
+    mid_a = lines_a[start : len(lines_a) - end]
+    mid_b = lines_b[start : len(lines_b) - end]
+    diff = list(difflib.unified_diff(mid_a, mid_b, lineterm="", n=1))
+    changed = sum(
+        1 for line in diff if line[:1] in "+-" and line[:3] not in ("+++", "---")
+    )
+    note = ""
+    if len(mid_a) == len(mid_b) and all(
+        MOVI.match(a) and MOVI.match(b)
+        for a, b in zip(mid_a, mid_b, strict=True)
+        if a != b
+    ):
+        note = (
+            " (only movi immediates differ: log line numbers moving after an edit look like this,"
+            " but so does a changed constant; check each value against the source)"
+        )
+    return f"code: {changed} changed lines{note}\n" + "\n".join(diff[:40])
+
+
 def compare(objdump: str, elf_a: Path, elf_b: Path) -> list[str]:
-    with tempfile.TemporaryDirectory() as tmp:
-        image_a, code_a, data_a = load_image(objdump, elf_a, Path(tmp) / "a")
-        image_b, code_b, data_b = load_image(objdump, elf_b, Path(tmp) / "b")
+    def side(elf: Path) -> tuple[Image, list[str]]:
+        image = load_image(objdump, elf)
+        return image, code_lines(objdump, elf, image=image)
+
+    with ThreadPoolExecutor(2) as pool:  # the two builds' objdump runs overlap
+        (image_a, lines_a), (image_b, lines_b) = pool.map(side, (elf_a, elf_b))
     differences = []
-    if code_a != code_b or data_a != data_b:
-        differences.append(
-            f"section lists differ: {code_a + data_a} vs {code_b + data_b}"
-        )
-    lines_a = code_lines(objdump, elf_a, code_a, image=image_a)
-    lines_b = code_lines(objdump, elf_b, code_b, image=image_b)
+    names_a = [s.name for s in image_a.sections]
+    names_b = [s.name for s in image_b.sections]
+    if names_a != names_b:
+        differences.append(f"section lists differ: {names_a} vs {names_b}")
     if lines_a != lines_b:
-        diff = list(difflib.unified_diff(lines_a, lines_b, lineterm="", n=1))
-        changed = sum(
-            1 for line in diff if line[:1] in "+-" and line[:3] not in ("+++", "---")
-        )
-        note = ""
-        pairs = [(a, b) for a, b in zip(lines_a, lines_b, strict=False) if a != b]
-        if len(lines_a) == len(lines_b) and all(
-            MOVI.match(a) and MOVI.match(b) for a, b in pairs
-        ):
-            note = (
-                " (only movi immediates differ: log line numbers moving after an edit look like this,"
-                " but so does a changed constant; check each value against the source)"
-            )
-        differences.append(
-            f"code: {changed} changed lines{note}\n" + "\n".join(diff[:40])
-        )
+        differences.append(diff_lines(lines_a, lines_b))
     by_name_b = {s.name: s for s in image_b.sections}
     for section in image_a.sections:
         other = by_name_b.get(section.name)
-        if other is not None and len(section.data) != len(other.data):
+        if other is None:
+            continue
+        if len(section.data) != len(other.data):
             differences.append(
                 f"size {section.name}: {len(section.data)} vs {len(other.data)} bytes"
             )
-    for section in image_a.sections:
-        if section.name in code_a or section.name not in by_name_b:
+        if section.is_code:
             continue
         a = data_words(section, image=image_a)
-        b = data_words(by_name_b[section.name], image=image_b)
+        b = data_words(other, image=image_b)
         if a != b:
             changed = [
                 (i, x, y) for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y
@@ -300,113 +322,27 @@ def compare(objdump: str, elf_a: Path, elf_b: Path) -> list[str]:
             differences.append(
                 f"data {section.name}: {len(a)} vs {len(b)} words, {len(changed)} differ ({detail})"
             )
-    for side, image in (("A", image_a), ("B", image_b)):
+    for label, image in (("A", image_a), ("B", image_b)):
         c = image.counts
         print(
-            f"{side}: pointers named by symbol {c['symbol']}, by string {c['string']},"
+            f"{label}: pointers named by symbol {c['symbol']}, by string {c['string']},"
             f" by section and offset only {c['section']}"
         )
-    print(f"compared: code {', '.join(code_a)}; data {', '.join(data_a)}")
+    print(f"compared: {', '.join(names_a)}")
     return differences
-
-
-def self_test() -> None:
-    """Two images that differ only in which unnamed literal a pointer targets must not compare equal."""
-    rodata = Section(".rodata.str1.1", 0x3FFE0000, b"open\0close\0\xff\xfe\xfd\xfc")
-    image = Image([rodata], [], [])
-    open_ptr, close_ptr, raw_a, raw_b = 0x3FFE0000, 0x3FFE0005, 0x3FFE000B, 0x3FFE000C
-    checks = [
-        (
-            image.name(open_ptr) != image.name(close_ptr),
-            "two string literals compare different",
-        ),
-        (image.name(open_ptr) == "&'open'", "a string literal is named by its text"),
-        (
-            image.name(raw_a) != image.name(raw_b),
-            "two unnamed non-string targets compare different",
-        ),
-        (
-            image.name(0x3F800000) is None,
-            "a float outside the image (1.0f) is compared as a value",
-        ),
-    ]
-    meta = Section(".rodata", 0x3FFF0000, b"2026-01-01 00:00:00\0")
-    meta2 = Section(".rodata", 0x3FFF0000, b"2026-12-17 22:14:36\0")
-    checks.append(
-        (
-            data_words(meta, image=Image([meta], [], []))
-            != data_words(meta2, image=Image([meta2], [], [])),
-            "a timestamp outside the build-info symbols compares different",
-        )
-    )
-    blanked = Image([meta], [], [(0x3FFF0000, 0x3FFF0014)])
-    blanked2 = Image([meta2], [], [(0x3FFF0000, 0x3FFF0014)])
-    checks.append(
-        (
-            data_words(meta, image=blanked) == data_words(meta2, image=blanked2),
-            "a timestamp inside a build-info symbol is ignored",
-        )
-    )
-    short, longer = (
-        Section(".data", 0x3FFE8000, b"ABC"),
-        Section(".data", 0x3FFE8000, b"ABC\0"),
-    )
-    checks.append(
-        (
-            data_words(short, image=Image([short], [], []))
-            != data_words(longer, image=Image([longer], [], [])),
-            "a section that gained a trailing zero byte compares different",
-        )
-    )
-    dup = number_duplicates([(0x3FFE0000, 5, "TAG"), (0x3FFE0005, 6, "TAG")])
-    dup_image = Image([rodata], dup, [])
-    checks.append(
-        (
-            dup_image.name(0x3FFE0000) != dup_image.name(0x3FFE0005),
-            "two statics with the same name compare as different targets",
-        )
-    )
-    try:
-        run(["/nonexistent/objdump", "-h"])
-        launched = True
-    except SystemExit as exit_:
-        launched = exit_.code != 2
-    checks.append((not launched, "a tool that cannot run exits 2"))
-    sym_image = Image([rodata], [(0x3FFE0000, 5, "kOpen")], [])
-    checks.append(
-        (
-            sym_image.name(open_ptr + 1) == "&kOpen+1",
-            "a symbol target is named symbol+offset",
-        )
-    )
-    for ok, msg in checks:
-        print(("ok   " if ok else "FAIL ") + msg)
-    sys.exit(0 if all(ok for ok, _ in checks) else 1)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("build_a", type=Path, nargs="?")
-    parser.add_argument("build_b", type=Path, nargs="?")
+    parser.add_argument("build_a", type=Path)
+    parser.add_argument("build_b", type=Path)
     parser.add_argument("--objdump")
-    parser.add_argument(
-        "--self-test",
-        action="store_true",
-        help="check the pointer naming rules and exit",
-    )
     args = parser.parse_args()
-    if args.self_test:
-        self_test()
-    if not (args.build_a and args.build_b):
-        parser.error("two build directories are required")
     elf_a, elf_b = find_elf(args.build_a), find_elf(args.build_b)
     print(f"A: {elf_a}\nB: {elf_b}")
-    objdump = find_objdump(args.build_a, args.objdump)
-    if not shutil.which(objdump) and not Path(objdump).exists():
-        fail(f"{objdump} not found")
-    differences = compare(objdump, elf_a, elf_b)
+    differences = compare(find_objdump(args.build_a, args.objdump), elf_a, elf_b)
     if differences:
         print("different")
         print("\n".join(differences))

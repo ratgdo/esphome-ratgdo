@@ -1,6 +1,6 @@
 """A Security+ 1.0 door for a ratgdo build, played through templates/secplus1_fake_opener.yaml.
 
-  secplus1_door.py RATGDO_HOST FAKE_HOST SCENARIO OUT
+  secplus1_door.py RATGDO_HOST FAKE_HOST SCENARIO OUT [--key KEY] [--fake-key KEY]
 
 The fake opener logs each byte it hears; every 0x30 (TOGGLE_DOOR_PRESS) moves the model door here,
 and the new status goes back to the fake for ratgdo's next 0x38 query. A moving door reaches its end
@@ -13,27 +13,11 @@ and on the PR and compare: the toggles (`Sent byte: [30]`) and door states must 
 import argparse
 import asyncio
 import contextlib
-import inspect
 import re
-import time
 
-from aioesphomeapi import APIClient, LogLevel
+from _api import connect, door_command, door_state, execute, log_text, stamp
+from aioesphomeapi import LogLevel
 
-_parser = argparse.ArgumentParser(
-    description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-)
-_parser.add_argument("ratgdo")
-_parser.add_argument("fake")
-_parser.add_argument("scenario")
-_parser.add_argument("out")
-_parser.add_argument(
-    "--key", help="API encryption key of the ratgdo build, if it sets one"
-)
-_parser.add_argument(
-    "--fake-key", help="API encryption key of the fake opener, if it sets one"
-)
-ARGS = _parser.parse_args()
-RATGDO, FAKE, SCENARIO, OUT = ARGS.ratgdo, ARGS.fake, ARGS.scenario, ARGS.out
 CODES = {
     "OPEN": 0x02,
     "CLOSED": 0x05,
@@ -51,25 +35,32 @@ SCENARIOS = {
     "open_from_stopped_no_reply": ("STOPPED", "stop", False, [(3, "open")]),
     "open_close_from_ends": ("CLOSED", "stop", True, [(3, "open"), (16, "close")]),
 }
-
-out = open(OUT, "a")  # noqa: SIM115
-t0 = time.monotonic()
-
-
-def ev(msg):
-    line = f"{time.monotonic() - t0:7.2f} {msg}"
-    print(line, flush=True)
-    out.write(line + "\n")
-    out.flush()
+# What a toggle does from a state that does not depend on the opener model or the last travel
+TOGGLE = {"CLOSED": "OPENING", "OPEN": "CLOSING", "OPENING": "STOPPED"}
+GDO_LINES = re.compile(
+    r"Door|door|expired|Sent byte: \[30\]|TOGGLE|Wall panel|emulation|\[[WE]\]"
+)
 
 
-async def main():
-    if SCENARIO not in SCENARIOS:
+def next_state(state: str, last_dir: str, closing_model: str) -> str:
+    """The door state after a toggle press."""
+    if state in TOGGLE:
+        return TOGGLE[state]
+    if state == "CLOSING":
+        return "STOPPED" if closing_model == "stop" else "OPENING"
+    return (
+        "CLOSING" if last_dir == "OPENING" else "OPENING"
+    )  # STOPPED: reverse the last travel
+
+
+async def run(args: argparse.Namespace, ev) -> None:
+    if args.scenario not in SCENARIOS:
         raise SystemExit(
-            f"unknown scenario {SCENARIO!r}; one of {', '.join(SCENARIOS)}"
+            f"unknown scenario {args.scenario!r}; one of {', '.join(SCENARIOS)}"
         )
-    start, closing_model, reply, commands = SCENARIOS[SCENARIO]
+    start, closing_model, reply, commands = SCENARIOS[args.scenario]
     problems = []  # anything that makes the run incomplete; checked before END
+    finished = False  # set before this script's own disconnects
 
     def lost(which):
         async def on_stop(_expected: bool) -> None:
@@ -79,30 +70,21 @@ async def main():
 
         return on_stop
 
-    finished = False
-    fake = APIClient(FAKE, 6053, None, noise_psk=ARGS.fake_key)
-    await fake.connect(login=True, on_stop=lost("fake opener"))
+    fake = await connect(args.fake, args.fake_key, on_stop=lost("fake opener"))
     _, svcs = await fake.list_entities_services()
     set_status = next(s for s in svcs if s.name == "set_status")
-    gdo = APIClient(RATGDO, 6053, None, noise_psk=ARGS.key)
-    await gdo.connect(login=True, on_stop=lost("ratgdo"))
+    gdo = await connect(args.ratgdo, args.key, on_stop=lost("ratgdo"))
     ents, _ = await gdo.list_entities_services()
     key = {e.object_id: e.key for e in ents}
-    door = {
-        "state": start,
-        "last_dir": "OPENING" if start != "CLOSING" else "CLOSING",
-        "timer": None,
-    }
+    door = {"state": start, "last_dir": "OPENING", "timer": None}
+    tasks = []
+    queries = [0]  # status queries the fake answered; none means the line is dead
 
     async def put(state):
         # The model only changes once the fake has taken the new status
-        result = fake.execute_service(set_status, {"door": CODES[state]})
-        if inspect.isawaitable(result):  # a coroutine in newer aioesphomeapi releases
-            await result
+        await execute(fake, set_status, {"door": CODES[state]})
         door["state"] = state
         ev(f"FAKE door={state}")
-
-    tasks = []
 
     def background(coro):
         task = asyncio.ensure_future(coro)
@@ -117,39 +99,27 @@ async def main():
         return task
 
     def finish_travel(target, moving):
-        async def run():
+        async def travel():
             await asyncio.sleep(TRAVEL)
             if door["state"] == moving:
                 await put(target)
 
         if door["timer"]:
             door["timer"].cancel()
-        door["timer"] = background(run())
+        door["timer"] = background(travel())
 
     async def on_toggle():
-        s = door["state"]
         if not reply:
-            ev(f"FAKE toggle ignored (state {s})")
+            ev(f"FAKE toggle ignored (state {door['state']})")
             return
-        if s == "CLOSED":
-            nxt = "OPENING"
-        elif s == "OPEN":
-            nxt = "CLOSING"
-        elif s == "OPENING":
-            nxt = "STOPPED"
-        elif s == "CLOSING":
-            nxt = "STOPPED" if closing_model == "stop" else "OPENING"
-        else:  # STOPPED: the opposite of the last direction
-            nxt = "CLOSING" if door["last_dir"] == "OPENING" else "OPENING"
+        nxt = next_state(door["state"], door["last_dir"], closing_model)
         if nxt in ("OPENING", "CLOSING"):
             door["last_dir"] = nxt
             finish_travel("OPEN" if nxt == "OPENING" else "CLOSED", nxt)
         await put(nxt)
 
-    queries = [0]  # status queries the fake answered; none means the line is dead
-
     def fake_log(m):
-        t = re.sub(r"\x1b\[[0-9;]*m", "", m.message.decode(errors="replace"))
+        t = log_text(m)
         if "rx 0x38" in t:
             queries[0] += 1
         if "rx 0x30" in t:
@@ -159,16 +129,13 @@ async def main():
             ev("LINE " + t.split("]: ", 1)[-1])
 
     def gdo_log(m):
-        t = re.sub(r"\x1b\[[0-9;]*m", "", m.message.decode(errors="replace"))
-        if re.search(
-            r"Door|door|expired|Sent byte: \[30\]|TOGGLE|Wall panel|emulation|\[[WE]\]",
-            t,
-        ):
+        t = log_text(m)
+        if GDO_LINES.search(t):
             ev("GDO " + t[:150])
 
     def gdo_state(s):
         if getattr(s, "key", None) == key.get("door"):
-            ev(f"HA door=({round(s.position, 2)}, {s.current_operation.name})")
+            ev(f"HA door={door_state(s)}")
 
     fake.subscribe_logs(fake_log, log_level=LogLevel.LOG_LEVEL_DEBUG)
     gdo.subscribe_logs(gdo_log, log_level=LogLevel.LOG_LEVEL_VERBOSE)
@@ -180,13 +147,17 @@ async def main():
             "WARNING: this build has no Log level select; the Door action and toggle lines need Verbose"
         )
     try:
-        await scenario(
-            start, commands, model=(closing_model, reply), key=key, gdo=gdo, put=put
+        ev(
+            f"SCENARIO {args.scenario}: start {start}, closing toggle {closing_model}, replies {reply}"
         )
-        for task in tasks:
-            if not task.done():
-                task.cancel()
-        finished = True
+        await put(start)
+        last = 0
+        for at, cmd in commands:
+            await asyncio.sleep(at - last)
+            last = at
+            door_command(gdo, key["door"], cmd)
+            ev(f"HA {cmd}")
+        await asyncio.sleep(TRAVEL + 6)
         if queries[0] == 0:
             problems.append(
                 "the fake opener answered no status query: check the wiring and the line inversion"
@@ -210,24 +181,31 @@ async def main():
             await fake.disconnect()
 
 
-async def scenario(start, commands, *, model, key, gdo, put):
-    """Set the starting state, send the Home Assistant commands, and let the door finish."""
-    ev(
-        f"SCENARIO {SCENARIO}: start {start}, closing toggle {model[0]}, replies {model[1]}"
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    await put(start)
-    last = 0
-    for at, cmd in commands:
-        await asyncio.sleep(at - last)
-        last = at
-        if cmd == "open":
-            gdo.cover_command(key["door"], position=1.0)
-        elif cmd == "close":
-            gdo.cover_command(key["door"], position=0.0)
-        elif cmd == "stop":
-            gdo.cover_command(key["door"], stop=True)
-        ev(f"HA {cmd}")
-    await asyncio.sleep(TRAVEL + 6)
+    parser.add_argument("ratgdo")
+    parser.add_argument("fake")
+    parser.add_argument("scenario")
+    parser.add_argument("out")
+    parser.add_argument(
+        "--key", help="API encryption key of the ratgdo build, if it sets one"
+    )
+    parser.add_argument(
+        "--fake-key", help="API encryption key of the fake opener, if it sets one"
+    )
+    args = parser.parse_args()
+    with open(args.out, "a") as out:
+
+        def ev(msg: str) -> None:
+            line = f"{stamp()} {msg}"
+            print(line, flush=True)
+            out.write(line + "\n")
+            out.flush()
+
+        asyncio.run(run(args, ev))
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    main()

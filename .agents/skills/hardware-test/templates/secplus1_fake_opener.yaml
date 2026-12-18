@@ -69,7 +69,7 @@ uart:
   stop_bits: 1
 
 interval:
-  - interval: 5ms
+  - interval: 16ms # the main loop period; the UART buffers between passes
     then:
       - lambda: |-
           uint8_t b;

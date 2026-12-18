@@ -136,7 +136,7 @@ on `main` is marked as such and is not a caveat), and the setup and exact plans 
   loaded section is compared; a value that points into the firmware is compared by the symbol, string or
   section offset it points at, and the embedded build information is blanked. After an edit that adds or
   removes lines, log calls carry new line numbers; the report points those out. Exit 0 identical, 1
-  different, 2 a build or tool could not be read. `--self-test` checks its pointer naming rules.
+  different, 2 a build or tool could not be read. tests/skills/test_compare_code.py covers its naming rules.
 - `templates/fake_encoder.yaml` + `fake_encoder.h`: fake door encoder (bursts and timed steps).
 - `templates/obstruction_fake.yaml` + `obstfake.h`: fake obstruction beam (clear / blocked).
 - `templates/secplus1_fake_opener.yaml` + `scripts/secplus1_door.py`: a fake Security+ 1.0 opener on a

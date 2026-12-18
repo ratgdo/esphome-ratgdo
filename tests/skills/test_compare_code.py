@@ -1,22 +1,9 @@
 """Tests for the hardware-test skill's compare_code.py, with mocked toolchain output."""
 
 from pathlib import Path
-import sys
 
+import compare_code as cc  # the path comes from conftest.py
 import pytest
-
-sys.path.insert(
-    0,
-    str(
-        Path(__file__).parent.parent.parent
-        / ".agents"
-        / "skills"
-        / "hardware-test"
-        / "scripts"
-    ),
-)
-
-import compare_code as cc  # noqa: E402
 
 TEXT = 0x40200000
 RODATA = 0x3FFE0000
@@ -42,13 +29,9 @@ def fake_compare(monkeypatch, image_a, image_b, lines_a, lines_b):
     """Run compare() with load_image and code_lines replaced by fixed results."""
     images = {"a": image_a, "b": image_b}
     lines = {"a": lines_a, "b": lines_b}
+    monkeypatch.setattr(cc, "load_image", lambda objdump, elf: images[str(elf)])
     monkeypatch.setattr(
-        cc,
-        "load_image",
-        lambda objdump, elf, tmp: (images[str(elf)], [".text"], [".rodata"]),
-    )
-    monkeypatch.setattr(
-        cc, "code_lines", lambda objdump, elf, names, *, image: lines[str(elf)]
+        cc, "code_lines", lambda objdump, elf, *, image: lines[str(elf)]
     )
     return cc.compare("objdump", Path("a"), Path("b"))
 
@@ -161,3 +144,34 @@ def test_find_elf(tmp_path):
     assert exit_.value.code == 2
     with pytest.raises(SystemExit):
         cc.find_elf(tmp_path / "missing")
+
+
+def test_unnamed_non_string_targets_stay_distinct():
+    ro = cc.Section(".rodata", RODATA, b"\xff\xfe\xfd\xfc\xfb\xfa")
+    a = cc.Image([ro], [], [])
+    assert a.name(RODATA) != a.name(RODATA + 1)
+    assert a.name(RODATA).startswith(cc.SECTION)
+
+
+def test_name_counts_every_use_even_when_cached():
+    a = image()
+    for _ in range(3):
+        a.name(TEXT)
+    a.name(RODATA)
+    assert a.counts["symbol"] == 3
+    assert a.counts["string"] == 1
+
+
+def test_short_elf_exits_2(monkeypatch, tmp_path):
+    """A section that runs past the end of the file is an unreadable build, not an empty section."""
+    elf = tmp_path / "firmware.elf"
+    elf.write_bytes(b"\0" * 16)
+    header = (
+        "Idx Name Size VMA LMA File off Algn\n"
+        "  0 .text 00000040 40200000 40200000 00000000 2**2\n"
+        "                  CONTENTS, ALLOC, LOAD, CODE\n"
+    )
+    monkeypatch.setattr(cc, "run", lambda cmd: header)
+    with pytest.raises(SystemExit) as exit_:
+        cc.load_image("objdump", elf)
+    assert exit_.value.code == 2

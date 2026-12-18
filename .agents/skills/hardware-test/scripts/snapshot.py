@@ -14,22 +14,8 @@ import contextlib
 import re
 import time
 
-from aioesphomeapi import APIClient, LogLevel
-
-
-async def connect(
-    host: str, key: str | None, tries: int = 60, on_stop=None
-) -> APIClient:
-    error: Exception | None = None
-    for _ in range(tries):
-        try:
-            client = APIClient(host, 6053, None, noise_psk=key)
-            await client.connect(login=True, on_stop=on_stop)
-            return client
-        except Exception as err:  # noqa: BLE001 - the device may still be booting
-            error = err
-            await asyncio.sleep(1)
-    raise SystemExit(f"could not connect to {host}: {error!r}")
+from _api import connect, door_state, log_text
+from aioesphomeapi import LogLevel
 
 
 async def run(args: argparse.Namespace) -> None:
@@ -40,20 +26,19 @@ async def run(args: argparse.Namespace) -> None:
             line = f"+{time.monotonic() - t0:7.2f} {msg}"
             print(line, flush=True)
             out.write(line + "\n")
+            out.flush()
 
-        client = await connect(args.host, args.key)
+        # Any drop of the connection in use counts: a reboot closes it with expected=True too, and the
+        # capture ends before this script disconnects
+        dropped = asyncio.Event()
+
+        async def on_stop(_expected: bool) -> None:
+            dropped.set()
+
+        client = await connect(args.host, args.key, on_stop=on_stop)
         if args.restart:
             # The press is only proven when the connection it was sent on drops; a reboot fast enough
             # to finish between two probes is still seen this way
-            dropped = asyncio.Event()
-
-            # A reboot closes the connection with expected=True too, so any drop counts here
-            async def on_stop(_expected: bool) -> None:
-                dropped.set()
-
-            with contextlib.suppress(Exception):
-                await client.disconnect()
-            client = await connect(args.host, args.key, on_stop=on_stop)
             ents, _ = await client.list_entities_services()
             client.button_command(next(e.key for e in ents if e.object_id == "restart"))
             try:
@@ -64,16 +49,8 @@ async def run(args: argparse.Namespace) -> None:
                 ) from None
             ev("connection dropped after restart")
             await asyncio.sleep(2)
-        # The capture below counts only if this connection stays up for all of it
-        lost = asyncio.Event()
-
-        async def on_capture_stop(_expected: bool) -> None:
-            lost.set()  # the capture ends before this script disconnects, so any drop is early
-
-        with contextlib.suppress(Exception):
-            await client.disconnect()
-        client = await connect(args.host, args.key, on_stop=on_capture_stop)
-        if args.restart:
+            dropped.clear()
+            client = await connect(args.host, args.key, on_stop=on_stop)
             ev("reconnected after restart")
         info = await client.device_info()
         ev(f"DEVICE {info.esphome_version} {info.compilation_time}")
@@ -95,13 +72,13 @@ async def run(args: argparse.Namespace) -> None:
             got["states"] += 1
             value = getattr(s, "state", None)
             if type(s).__name__ == "CoverState":
-                value = (round(s.position, 2), s.current_operation.name)
+                value = door_state(s)
             ev(
                 f"STATE {name.get(s.key)}={value!r} missing={getattr(s, 'missing_state', None)}"
             )
 
         def on_log(msg) -> None:
-            text = re.sub(r"\x1b\[[0-9;]*m", "", msg.message.decode(errors="replace"))
+            text = log_text(msg)
             if "[C]" in text:
                 got["config"] += 1
             if re.search(r"ratgdo|RATGDO|Encoder|\[[WE]\]", text):
@@ -112,8 +89,8 @@ async def run(args: argparse.Namespace) -> None:
             on_log, log_level=LogLevel.LOG_LEVEL_DEBUG, dump_config=True
         )
         with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(lost.wait(), 15)
-        if lost.is_set():
+            await asyncio.wait_for(dropped.wait(), 15)
+        if dropped.is_set():
             ev("DISCONNECTED before the 15 s capture ended; the snapshot is incomplete")
             raise SystemExit(1)
         await client.disconnect()
