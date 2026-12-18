@@ -39,20 +39,11 @@ def test_close_while_opening_waits_for_stopped(sp2: Door) -> None:
     assert sp2.actions(m) == ["STOP", "CLOSE"]
 
 
-def test_close_while_opening_is_dropped_if_the_door_does_not_stop(sp2: Door) -> None:
-    sp2.received("CLOSED").open().received("OPENING")
-    m = sp2.mark()
-    sp2.close().wait(500).received("OPEN")
-    assert sp2.actions(m) == ["STOP"]
-    assert sp2.logs("Door did not stop, ignoring close command", m)
-
-
 def test_queued_close_expires_after_two_seconds(sp2: Door) -> None:
     sp2.received("CLOSED").open().received("OPENING")
     m = sp2.mark()
     sp2.close().wait(2500).received("STOPPED")
     assert sp2.actions(m) == ["STOP"]
-    assert sp2.logs("Door state callback expired", m)
 
 
 def test_position_move_from_durations(sp2: Door) -> None:

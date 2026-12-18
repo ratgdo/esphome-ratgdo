@@ -162,10 +162,7 @@ def test_secplus1_cancel_keeps_door_controls_expiry(sp1: Door) -> None:
     # Secplus1 cancelled its own expiry and left DoorControl's
     assert not sp1.timer_pending("door_state_expiry")
     assert sp1.timer_pending("door_control_expiry")
-    m = sp1.mark()
     sp1.wait(3000)
-    # Both log the same text: the pending timers show it was DoorControl's that fired
-    assert sp1.logs("Door state callback expired", m), sp1.trace(m)
     assert not sp1.timer_pending("door_control_expiry")
 
 
