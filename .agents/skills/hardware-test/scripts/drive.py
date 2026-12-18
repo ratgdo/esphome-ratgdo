@@ -366,7 +366,11 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
         if end_acts <= m["acts"]:
             return False
         first = action_verbs[m["acts"]]
-        return m["verb"] == "pos" or first in ANSWERS.get(m["verb"], {"TOGGLE"})
+        # An Open or Close against the motion stops the door first
+        allowed = ANSWERS.get(m["verb"], {"TOGGLE"}) | (
+            {"STOP"} if m["against"] else set()
+        )
+        return m["verb"] == "pos" or first in allowed
 
     def end_checks() -> None:
         """The run's own checks: net step count, a reaction to every door command, states arrived."""
@@ -441,6 +445,7 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
                     {
                         "text": step.text,
                         "verb": verb,
+                        "against": against,
                         "ops": door_changes[0],
                         "acts": door_actions[0],
                         "step_ops": None,

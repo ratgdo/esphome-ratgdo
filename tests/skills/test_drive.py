@@ -71,7 +71,7 @@ class FakeClient:
         if getattr(self, "logs_actions", False):
             self.log_cb(
                 SimpleNamespace(
-                    message=f"[D][ratgdo_dry_contact:082]: Door action: {getattr(self, 'action_verb', 'CLOSE')}".encode()
+                    message=f"[D][ratgdo_dry_contact:082]: Door action: {self.next_action_verb()}".encode()
                 )
             )
         if not stop and self.moves:
@@ -90,6 +90,11 @@ class FakeClient:
             self.on_state(
                 SimpleNamespace(key=0, position=0.3, current_operation=operation)
             )
+
+    def next_action_verb(self):
+        """The verb of the next Door action line: a list is used up in order, a string repeats."""
+        verb = getattr(self, "action_verb", "CLOSE")
+        return verb.pop(0) if isinstance(verb, list) else verb
 
     def button_command(self, key):
         self.sent.append(f"press {self.entities[key].object_id}")
@@ -532,3 +537,25 @@ def test_closing_delay_token(monkeypatch):
 def test_closing_delay_needs_the_entity(monkeypatch):
     with pytest.raises(SystemExit, match="closing_delay"):
         asyncio.run(run_plan(monkeypatch, FakeClient(), "cdelay=5"))
+
+
+class StopsAfterFirstMove(FakeClient):
+    """The cover reports the first command's motion, then only the injected steps move the door."""
+
+    def cover_command(self, key, position=None, stop=False):
+        super().cover_command(key, position=position, stop=stop)
+        self.moves = False
+
+
+@pytest.mark.parametrize(("first", "passes"), [("STOP", True), ("OPEN", False)])
+def test_close_against_the_motion_is_answered_by_a_stop(monkeypatch, first, passes):
+    """Close while opening stops the door first, so its first Door action line is a STOP."""
+    client = StopsAfterFirstMove(start=0.5)
+    client.logs_actions = True
+    client.action_verb = ["OPEN", first]
+    plan = run_plan(monkeypatch, client, "open,wait=2,close,dn*3")
+    if passes:
+        asyncio.run(plan)
+    else:
+        with pytest.raises(SystemExit):
+            asyncio.run(plan)

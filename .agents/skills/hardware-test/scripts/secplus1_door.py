@@ -63,6 +63,10 @@ SCENARIOS = {
     ),
 }
 LAG = 0.5
+# The Door action the first line after a command must name. A Close goes out as a TOGGLE when there
+# are no obstruction sensors, and an Open or Close against the motion stops the door first (STOP).
+ANSWERS = {"open": {"OPEN"}, "close": {"CLOSE", "TOGGLE"}, "stop": {"STOP"}}
+AGAINST = {"open": "CLOSING", "close": "OPENING"}
 # Commands (by index) that log no Door action line by design: a Close while ratgdo reads CLOSING
 # keeps the move
 SILENT_COMMANDS = {"open_then_close_while_closing": {1}}
@@ -134,6 +138,7 @@ async def run(args: argparse.Namespace, ev) -> None:
     queries = [0]  # status queries the fake answered; none means the line is dead
     toggles = [0]  # toggle presses the fake heard
     actions = [0]  # ratgdo Door action lines (Verbose only)
+    action_verbs = []  # the action each of those lines names, in order
     ha = {"door": None}  # the last door state ratgdo published
     decoded = {"state": None}  # ratgdo's last logged "Door state="
 
@@ -201,6 +206,8 @@ async def run(args: argparse.Namespace, ev) -> None:
         t = log_text(m)
         if "Door action" in t:
             actions[0] += 1
+            m = re.search(r"Door action: ([A-Z_]+)", t)
+            action_verbs.append(m.group(1) if m else "")
         if m := re.search(r"Door state=([A-Z]+)", t):
             decoded["state"] = m.group(1)
             changed.set()
@@ -249,7 +256,7 @@ async def run(args: argparse.Namespace, ev) -> None:
                     )
                     break
                 await asyncio.sleep(after)
-            sent_actions.append(actions[0])
+            sent_actions.append((actions[0], decoded["state"]))
             door_command(gdo, key["door"], cmd)
             ev(f"HA {cmd}")
         await asyncio.sleep(TRAVEL + 6)
@@ -261,12 +268,24 @@ async def run(args: argparse.Namespace, ev) -> None:
         # goes out: a later line, such as the firmware's own STOP, cannot stand in for one it ignored.
         # A scenario that sends commands must also put at least one toggle on the line
         silent = SILENT_COMMANDS.get(args.scenario, set())
-        for i, at in enumerate(sent_actions):
-            end = sent_actions[i + 1] if i + 1 < len(sent_actions) else actions[0]
-            if i not in silent and end <= at:
+        for i, (at, was) in enumerate(sent_actions):
+            cmd = commands[i][1]
+            end = sent_actions[i + 1][0] if i + 1 < len(sent_actions) else actions[0]
+            if i in silent:
+                continue
+            if end <= at:
                 problems.append(
-                    f"ratgdo logged no Door action line for HA {commands[i][1]} (command {i + 1};"
+                    f"ratgdo logged no Door action line for HA {cmd} (command {i + 1};"
                     " is the log level Verbose?)"
+                )
+                continue
+            # Only the first line after the command answers it, and it must name that command: a
+            # later one can be the firmware's own (a retry, a STOP)
+            allowed = ANSWERS[cmd] | ({"STOP"} if AGAINST.get(cmd) == was else set())
+            if action_verbs[at] not in allowed:
+                problems.append(
+                    f"the first Door action after HA {cmd} (command {i + 1}) was {action_verbs[at]!r},"
+                    f" not one of {sorted(allowed)}"
                 )
         if commands and not toggles[0]:
             problems.append("the fake opener heard no toggle press")

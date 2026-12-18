@@ -304,3 +304,29 @@ def test_an_extra_action_line_does_not_stand_in_for_an_ignored_command(monkeypat
     ratgdo = FakeRatgdoOneCommandTwice(door=(1.0, "IDLE"))
     with pytest.raises(SystemExit):
         run(monkeypatch, "open_close_from_ends", FakeOpener(), ratgdo)
+
+
+class FakeRatgdoWrongVerb(FakeRatgdo):
+    """Answers the Close with an OPEN line, as if a firmware retry stood in for it."""
+
+    def cover_command(self, key, position=None, stop=False):
+        if position == 0.0:
+            self.sent.append("close")
+            self.log_cb(log("[D][ratgdo_secplus1:035]: Door action: OPEN"))
+            return
+        super().cover_command(key, position=position, stop=stop)
+
+
+@pytest.mark.parametrize(
+    ("ratgdo", "passes"),
+    [
+        (FakeRatgdo(door=(1.0, "IDLE")), True),
+        (FakeRatgdoWrongVerb(door=(1.0, "IDLE")), False),
+    ],
+)
+def test_the_first_action_line_must_name_the_command(monkeypatch, ratgdo, passes):
+    if passes:
+        run(monkeypatch, "open_close_from_ends", FakeOpener(), ratgdo)
+    else:
+        with pytest.raises(SystemExit):
+            run(monkeypatch, "open_close_from_ends", FakeOpener(), ratgdo)
