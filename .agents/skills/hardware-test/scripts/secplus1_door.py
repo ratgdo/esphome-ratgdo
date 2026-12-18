@@ -79,6 +79,9 @@ async def run(args: argparse.Namespace, ev) -> None:
     door = {"state": start, "last_dir": "OPENING", "timer": None}
     tasks = []
     queries = [0]  # status queries the fake answered; none means the line is dead
+    toggles = [0]  # toggle presses the fake heard
+    actions = [0]  # ratgdo Door action lines (Verbose only)
+    ha = {"door": None}  # the last door state ratgdo published
 
     async def put(state):
         # The model only changes once the fake has taken the new status
@@ -123,6 +126,7 @@ async def run(args: argparse.Namespace, ev) -> None:
         if "rx 0x38" in t:
             queries[0] += 1
         if "rx 0x30" in t:
+            toggles[0] += 1
             ev("LINE toggle press (0x30)")
             background(on_toggle())
         elif re.search(r"rx 0x3[1-7]", t):
@@ -130,12 +134,15 @@ async def run(args: argparse.Namespace, ev) -> None:
 
     def gdo_log(m):
         t = log_text(m)
+        if "Door action" in t:
+            actions[0] += 1
         if GDO_LINES.search(t):
             ev("GDO " + t[:150])
 
     def gdo_state(s):
         if getattr(s, "key", None) == key.get("door"):
-            ev(f"HA door={door_state(s)}")
+            ha["door"] = door_state(s)
+            ev(f"HA door={ha['door']}")
 
     fake.subscribe_logs(fake_log, log_level=LogLevel.LOG_LEVEL_DEBUG)
     gdo.subscribe_logs(gdo_log, log_level=LogLevel.LOG_LEVEL_VERBOSE)
@@ -143,8 +150,8 @@ async def run(args: argparse.Namespace, ev) -> None:
     if "log_level" in key:
         gdo.select_command(key["log_level"], "Verbose")
     else:
-        ev(
-            "WARNING: this build has no Log level select; the Door action and toggle lines need Verbose"
+        problems.append(
+            "this build has no Log level select; the Door action and toggle lines need Verbose"
         )
     try:
         ev(
@@ -162,19 +169,32 @@ async def run(args: argparse.Namespace, ev) -> None:
             problems.append(
                 "the fake opener answered no status query: check the wiring and the line inversion"
             )
+        if commands and not actions[0]:
+            problems.append(
+                "ratgdo logged no Door action line for the HA commands (is the log level Verbose?)"
+            )
+        # The fake-to-ratgdo direction: at rest, ratgdo must publish the end the fake reports
+        want = {"OPEN": 1.0, "CLOSED": 0.0}.get(door["state"])
+        if want is not None and ha["door"] != (want, "IDLE"):
+            problems.append(
+                f"ratgdo shows {ha['door']} while the fake reports {door['state']}: check the fake-to-ratgdo wire"
+            )
+        counts = f"{queries[0]} status queries answered, {toggles[0]} toggles, {actions[0]} Door action lines"
         if problems:
-            ev(f"END incomplete: {'; '.join(problems)}")
+            ev(f"END incomplete: {'; '.join(problems)} ({counts})")
             raise SystemExit(1)
-        ev(f"END fake door={door['state']} ({queries[0]} status queries answered)")
+        ev(f"END fake door={door['state']} ha door={ha['door']} ({counts})")
     finally:
         finished = True
         for task in tasks:
             if not task.done():
                 task.cancel()
-        with contextlib.suppress(Exception):
-            if "log_level" in key:
+        if "log_level" in key:
+            try:
                 gdo.select_command(key["log_level"], "Normal")
                 await asyncio.sleep(0.5)
+            except Exception as err:  # noqa: BLE001 - report, then go on closing
+                ev(f"WARNING: the log level was not set back to Normal: {err!r}")
         with contextlib.suppress(Exception):
             await gdo.disconnect()
         with contextlib.suppress(Exception):

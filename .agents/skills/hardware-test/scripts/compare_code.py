@@ -78,6 +78,8 @@ class Image:
     sections: list[Section]
     symbols: list[tuple[int, int, str]]
     blank: list[tuple[int, int]]
+    # sections that take RAM but have no file contents (.bss, .noinit): name -> (address, size)
+    zeroed: dict[str, tuple[int, int]] = field(default_factory=dict)
     counts: Counter = field(default_factory=Counter)
     _cache: dict = field(default_factory=dict, repr=False)
 
@@ -158,7 +160,7 @@ def load_image(objdump: str, elf: Path) -> Image:
     nm = re.sub(r"objdump$", "nm", objdump)
     blob = elf.read_bytes()
     lines = run([objdump, "-h", str(elf)]).splitlines()
-    sections = []
+    sections, zeroed = [], {}
     for i, line in enumerate(lines):
         parts = line.split()
         if len(parts) < 7 or not parts[0].isdigit():
@@ -166,6 +168,9 @@ def load_image(objdump: str, elf: Path) -> Image:
         name, size = parts[1], int(parts[2], 16)
         vma, offset = int(parts[3], 16), int(parts[5], 16)
         flags = lines[i + 1] if i + 1 < len(lines) else ""
+        if vma and "ALLOC" in flags and "CONTENTS" not in flags:
+            zeroed[name] = (vma, size)
+            continue
         if (
             not vma
             or "LOAD" not in flags
@@ -191,7 +196,7 @@ def load_image(objdump: str, elf: Path) -> Image:
             symbols.append((addr, size, parts[3]))
             if BUILD_INFO.search(parts[3]):
                 blank.append((addr, addr + size))
-    return Image(sections, number_duplicates(symbols), blank)
+    return Image(sections, number_duplicates(symbols), blank, zeroed)
 
 
 def number_duplicates(
@@ -287,6 +292,32 @@ def diff_lines(lines_a: list[str], lines_b: list[str]) -> str:
     return f"code: {changed} changed lines{note}\n" + "\n".join(diff[:40])
 
 
+def zeroed_differences(image_a: Image, image_b: Image) -> list[str]:
+    """RAM with no file contents: section sizes, and the sizes of the symbols that live there."""
+    out = []
+    if sorted(image_a.zeroed) != sorted(image_b.zeroed):
+        out.append(
+            f"zeroed section lists differ: {sorted(image_a.zeroed)} vs {sorted(image_b.zeroed)}"
+        )
+
+    def sized(image: Image) -> dict[str, int]:
+        ranges = list(image.zeroed.values())
+        return {
+            name: size
+            for addr, size, name in image.symbols
+            if any(lo <= addr < lo + n for lo, n in ranges)
+        }
+
+    for name, (_, size) in sorted(image_a.zeroed.items()):
+        if name in image_b.zeroed and image_b.zeroed[name][1] != size:
+            out.append(f"size {name}: {size} vs {image_b.zeroed[name][1]} bytes")
+    a, b = sized(image_a), sized(image_b)
+    if changed := sorted(n for n in a.keys() | b.keys() if a.get(n) != b.get(n)):
+        detail = "; ".join(f"{n}: {a.get(n)} -> {b.get(n)}" for n in changed[:5])
+        out.append(f"zeroed RAM symbols: {len(changed)} differ ({detail})")
+    return out
+
+
 def compare(objdump: str, elf_a: Path, elf_b: Path) -> list[str]:
     def side(elf: Path) -> tuple[Image, list[str]]:
         image = load_image(objdump, elf)
@@ -322,13 +353,16 @@ def compare(objdump: str, elf_a: Path, elf_b: Path) -> list[str]:
             differences.append(
                 f"data {section.name}: {len(a)} vs {len(b)} words, {len(changed)} differ ({detail})"
             )
+    differences += zeroed_differences(image_a, image_b)
     for label, image in (("A", image_a), ("B", image_b)):
         c = image.counts
         print(
             f"{label}: pointers named by symbol {c['symbol']}, by string {c['string']},"
             f" by section and offset only {c['section']}"
         )
-    print(f"compared: {', '.join(names_a)}")
+    print(
+        f"compared: {', '.join(names_a)}; RAM sizes of {', '.join(sorted(image_a.zeroed)) or 'no zeroed sections'}"
+    )
     return differences
 
 

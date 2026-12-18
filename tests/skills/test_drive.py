@@ -319,3 +319,21 @@ def test_failure_after_the_plans_stop_warns(monkeypatch, capsys):
     client = FakeClient()
     asyncio.run(cancel_when_parked(run_plan(monkeypatch, client, "open,stop,wait=30")))
     assert "NOT SENT stop: the plan already sent stop" in capsys.readouterr().out
+
+
+def test_press_of_another_button_keeps_the_cleanup_stop(monkeypatch):
+    """Only a door button press is a stop attempt; a status query while the door moves is not."""
+    client = FakeClient(entities=[*ENTITIES, "query_status"])
+    asyncio.run(
+        cancel_when_parked(
+            run_plan(monkeypatch, client, "open,press=query_status,wait=30")
+        )
+    )
+    assert client.sent == ["position 1.0", "press query_status", "stop"]
+
+
+def test_ignored_door_button_press_fails(monkeypatch):
+    """press=toggle_door is checked like toggle: a door that never changes its operation fails."""
+    client = FakeClient()
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "press=toggle_door"))

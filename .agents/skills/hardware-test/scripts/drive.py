@@ -66,7 +66,9 @@ STEP_VERBS = {"dn", "up"}
 # Verbs that change the encoder count other than by single steps
 ENCODER_VERBS = {*BURSTS, "rev", "reset"}
 # Verbs that can set the door moving; a plan that fails after one sends Stop
-DOOR_VERBS = {"open", "close", "pos", "toggle", "press"}
+DOOR_VERBS = {"open", "close", "pos", "toggle"}
+# Buttons that pulse the door; press= of any other button is not a door command
+DOOR_BUTTONS = {"toggle_door"}
 
 
 @dataclass
@@ -179,7 +181,9 @@ async def run(args: argparse.Namespace) -> None:
             if s.verb in STEP_VERBS
         )
     state: dict[str, object] = {}
-    door_changes = [0]  # every change of the cover's (position, operation)
+    door_changes = [
+        0
+    ]  # every change of the cover's operation (a position update alone is not a reaction)
     # door commands that should move the door: [text, count when sent, count at the next cover command]
     sent_moves: list[list] = []
     pattern = re.compile(args.filter)
@@ -188,9 +192,9 @@ async def run(args: argparse.Namespace) -> None:
         obj = name.get(s.key)
         value = door_state(s) if obj == "door" else getattr(s, "state", None)
         if state.get(obj) != value:
-            state[obj] = value
-            if obj == "door":
+            if obj == "door" and (state.get("door") or (None, None))[1] != value[1]:
                 door_changes[0] += 1
+            state[obj] = value
             if obj == "encoder" and "encoder_start" not in state:
                 state["encoder_start"] = value
             ev(f"STATE {obj}={value}")
@@ -209,14 +213,18 @@ async def run(args: argparse.Namespace) -> None:
 
     def expects_motion(verb: str, value: str) -> bool:
         """A door command the door should visibly answer; an Open at OPEN or a Close at CLOSED is skipped by design."""
-        position = state["door"][0]
+        position, operation = state["door"]
+        # A command that repeats the motion under way changes no operation, so it cannot be judged
+        if operation != "IDLE" and verb in ("open", "close", "pos"):
+            same = {"open": "IS_OPENING", "close": "IS_CLOSING"}.get(verb, operation)
+            return operation != same
         if verb == "open":
             return position < 1.0
         if verb == "close":
             return position > 0.0
         if verb == "pos":
             return abs(position - int(value) / 100) > 0.02
-        return verb == "toggle"
+        return verb in ("toggle", "press")
 
     async def steps(n: int, period: int, direction: int) -> None:
         """Send one batch, wait until the device has run it, and check the count moved by n."""
@@ -228,7 +236,9 @@ async def run(args: argparse.Namespace) -> None:
         await execute(client, svc["steps"], values)
         # The action queues the steps and returns at once; wait out the sequence, then the last report
         await asyncio.sleep(n * (period + 2) / 1000 + 0.3)
-        if expected_steps is not None and before is not None:
+        if before is None:
+            ev("NOTE step count not checked for this batch: no encoder state before it")
+        else:
             counted = abs(int(state["encoder"] - before))
             if counted != n:
                 ev(
@@ -249,7 +259,11 @@ async def run(args: argparse.Namespace) -> None:
         for _ in range(24):
             await asyncio.sleep(0.25)
         operation = state.get("door", (0, "IDLE"))[1]
-        if operation != "IDLE":
+        if dropped.is_set():
+            ev(
+                "WARNING: the connection dropped while watching the Stop; the door state is unknown; check it"
+            )
+        elif operation != "IDLE":
             ev(
                 f"WARNING: the Stop is unconfirmed (the door shows {operation}); the door may be moving; check it"
             )
@@ -257,6 +271,10 @@ async def run(args: argparse.Namespace) -> None:
     def end_checks() -> None:
         """The run's own checks: net step count, a reaction to every door command, states arrived."""
         ev(f"END door={state.get('door')} enc={state.get('encoder')}")
+        if expected_steps is None and verbs & STEP_VERBS:
+            ev(
+                "NOTE net step count not checked: the plan also moves the encoder by bursts or reset"
+            )
         if expected_steps is not None and "encoder" in state:
             moved_by = int(state["encoder"] - state["encoder_start"])
             if abs(moved_by) != abs(
@@ -292,11 +310,18 @@ async def run(args: argparse.Namespace) -> None:
                 raise SystemExit(f"connection lost before {step.text!r}")
             verb, value = step.verb, step.value
             door_was_moving = state.get("door", (0, "IDLE"))[1] != "IDLE"
+            door_pulse = verb == "toggle" or (verb == "press" and value in DOOR_BUTTONS)
             checked = (
-                verb in ("open", "close", "pos", "toggle") and not args.no_motion_check
-            )
+                verb in ("open", "close", "pos") or door_pulse
+            ) and not args.no_motion_check
+            # The previous command's reaction window ends at the next cover command (Stop included) or
+            # at anything that moves the fake encoder, since either changes the cover by itself
             if (
-                (verb in DOOR_VERBS or verb == "stop")
+                (
+                    verb in DOOR_VERBS
+                    or door_pulse
+                    or verb in ("stop", *STEP_VERBS, *ENCODER_VERBS)
+                )
                 and sent_moves
                 and sent_moves[-1][2] is None
             ):
@@ -311,6 +336,9 @@ async def run(args: argparse.Namespace) -> None:
                 if verb == "restart":
                     # The connection ends with the reboot, so the checks run before it
                     await asyncio.sleep(args.settle)
+                    if dropped.is_set():
+                        ev("END connection lost before the restart; no current state")
+                        raise SystemExit(1)
                     end_checks()
                 client.button_command(key[ENTITY[verb]])
                 if verb == "restart":
@@ -337,12 +365,12 @@ async def run(args: argparse.Namespace) -> None:
             elif verb == "wait":
                 await asyncio.sleep(float(value))
                 continue
-            # Any button press counts: press=toggle_door (or another door button) moves the door too.
+            # press= of a door button counts like toggle; any other press leaves this as it was.
             # A Stop, or a toggle or press sent while the door moved, is the plan's own stop attempt:
             # cleanup sends no further pulse after it, since on a single-button opener that restarts the door
-            if verb == "stop" or (verb in ("toggle", "press") and door_was_moving):
+            if verb == "stop" or (door_pulse and door_was_moving):
                 moved, stop_attempt = False, step.text
-            elif verb in DOOR_VERBS:
+            elif verb in DOOR_VERBS or door_pulse:
                 moved, stop_attempt = True, None
             ev(f"SENT {step.text}")
         # The settle and the final check stay inside the guard: Ctrl-C or a failed check here

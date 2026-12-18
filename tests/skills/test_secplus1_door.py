@@ -36,23 +36,38 @@ class FakeOpener:
 
 
 class FakeRatgdo:
-    def __init__(self, drop_on=None):
+    def __init__(
+        self, drop_on=None, actions=True, entities=("door", "log_level"), door=None
+    ):
         self.drop_on = drop_on  # a cover command that makes the connection drop
+        self.actions = (
+            actions  # log a Door action line for each cover command (Verbose)
+        )
+        self.entities = entities
+        self.door = door  # (position, operation) published at subscribe
         self.on_stop = None
+        self.log_cb = None
         self.sent = []
 
     async def list_entities_services(self):
         ents = [
-            SimpleNamespace(object_id=n, key=i)
-            for i, n in enumerate(["door", "log_level"])
+            SimpleNamespace(object_id=n, key=i) for i, n in enumerate(self.entities)
         ]
         return ents, []
 
     def subscribe_logs(self, cb, log_level=None):
-        pass
+        self.log_cb = cb
 
     def subscribe_states(self, cb):
-        pass
+        if self.door is not None:
+            position, operation = self.door
+            cb(
+                SimpleNamespace(
+                    key=0,
+                    position=position,
+                    current_operation=SimpleNamespace(name=operation),
+                )
+            )
 
     def select_command(self, key, value):
         self.sent.append(f"select {value}")
@@ -60,6 +75,8 @@ class FakeRatgdo:
     def cover_command(self, key, position=None, stop=False):
         verb = "stop" if stop else ("open" if position else "close")
         self.sent.append(verb)
+        if self.actions:
+            self.log_cb(log(f"[D][ratgdo_secplus1:035]: Door action: {verb.upper()}"))
         if verb == self.drop_on:
             asyncio.ensure_future(self.on_stop(False))
 
@@ -135,3 +152,27 @@ def test_log_level_restored_when_the_run_fails(monkeypatch):
     with pytest.raises(SystemExit):
         run(monkeypatch, "open_from_stopped", FakeOpener(), ratgdo)
     assert ratgdo.sent[-1] == "select Normal"
+
+
+@pytest.mark.parametrize(
+    ("scenario", "ratgdo"),
+    [
+        ("open_from_stopped", FakeRatgdo(actions=False)),  # no Verbose lines
+        ("open_from_stopped", FakeRatgdo(entities=("door",))),  # no Log level select
+        ("open_close_from_ends", FakeRatgdo()),  # ratgdo never shows the fake's CLOSED
+    ],
+)
+def test_unproven_run_is_incomplete(monkeypatch, scenario, ratgdo):
+    with pytest.raises(SystemExit) as exit_:
+        run(monkeypatch, scenario, FakeOpener(), ratgdo)
+    assert exit_.value.code == 1
+
+
+def test_ratgdo_showing_the_fakes_end_passes(monkeypatch):
+    lines = run(
+        monkeypatch,
+        "open_close_from_ends",
+        FakeOpener(),
+        FakeRatgdo(door=(0.0, "IDLE")),
+    )
+    assert lines[-1].startswith("END fake door=CLOSED")

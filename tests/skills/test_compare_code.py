@@ -175,3 +175,14 @@ def test_short_elf_exits_2(monkeypatch, tmp_path):
     with pytest.raises(SystemExit) as exit_:
         cc.load_image("objdump", elf)
     assert exit_.value.code == 2
+
+
+def test_grown_bss_buffer_differs():
+    """A resized static buffer only changes .bss, which has no file contents."""
+    bss = 0x3FFE8000
+    a = cc.Image([], [(bss, 64, "buf")], [], {".bss": (bss, 64)})
+    b = cc.Image([], [(bss, 128, "buf")], [], {".bss": (bss, 128)})
+    found = cc.zeroed_differences(a, b)
+    assert "size .bss: 64 vs 128 bytes" in found
+    assert any("buf: 64 -> 128" in line for line in found)
+    assert cc.zeroed_differences(a, a) == []
