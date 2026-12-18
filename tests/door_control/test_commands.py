@@ -768,3 +768,47 @@ def test_secplus2_position_open_during_the_closing_delay_cancels_the_close(
     acts = sp2_delay.actions(m)
     assert acts[:1] == ["OPEN"], sp2_delay.trace(m)
     assert "TOGGLE" not in acts and "CLOSE" not in acts, sp2_delay.trace(m)
+
+
+@known_bug(
+    "A Stop during the closing delay of a position close is ignored, and the CLOSE and its STOP still go out"
+)
+def test_stop_during_the_closing_delay_of_a_position_close_cancels_it(
+    dc_delay: Door,
+) -> None:
+    """A position close is held back by the delay like a Close: a Stop in it calls the move off,
+    with no CLOSE and no STOP from the position timer.
+    """
+    dc_delay.durations(18, 18).closing_delay(5).calibrated(at=100)
+    m = dc_delay.mark()
+    dc_delay.position(0.5).wait(2000).stop().wait(20000)
+    assert dc_delay.actions(m) == [], dc_delay.trace(m)
+
+
+@known_bug(
+    "A Stop during the closing delay of a position close is ignored, and the CLOSE and its STOP still go out"
+)
+def test_secplus2_stop_during_the_closing_delay_of_a_position_close_cancels_it(
+    sp2_delay: Door,
+) -> None:
+    """Security+ 2.0: a Stop in the delay of a position close calls the move off."""
+    sp2_delay.received("OPEN").durations(18, 18).closing_delay(5)
+    m = sp2_delay.mark()
+    sp2_delay.position(0.5).wait(2000).stop().wait(20000)
+    assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
+
+
+@known_bug(
+    "A Stop during the closing delay is ignored, so the close and the status query after it still go out"
+)
+def test_secplus2_stop_during_the_closing_delay_sends_no_status_query(
+    sp2_delay: Door,
+) -> None:
+    """Security+ 2.0: a Close queries the door's status once the move should be over; a close
+    called off in its delay never moves the door, so no query follows.
+    """
+    sp2_delay.received("OPEN").durations(18, 18).closing_delay(5)
+    m = sp2_delay.mark()
+    sp2_delay.close().wait(2000).stop().wait(30000)
+    assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
+    assert not sp2_delay.since(m, "query_status"), sp2_delay.trace(m)
