@@ -64,6 +64,55 @@ the learned end, or `boundary extended` past it.
 - **HA Stop too early**: a Stop before OPENING / CLOSING is published logs "The door is not moving." and
   sends nothing; that is a test mistake unless the case is about it.
 
+## Closing delay
+
+Add `templates/closing_delay.yaml` to both builds and set the delay in the plan (`cdelay=5`). With the
+obstruction fake idle (beam not started) the board has no obstruction sensor, so a Close logs "No
+obstruction sensors detected. Close using TOGGLE." and the held-back pulse is a TOGGLE about 5 s later;
+with the beam running it is a CLOSE. Start each case with `loglevel=Verbose` to see the pulses.
+
+Since ratgdo/esphome-ratgdo#787 a Stop, Open, Toggle or position move during the delay logs
+"Delayed action cancelled" and calls the held-back pulse off. Before it, the pulse still went out at the
+end of the delay, so the door moved after the user had called it off. The cases, delay 5 s:
+
+| Case | Plan (from the state named) | Expected |
+|---|---|---|
+| Close, Stop | at OPEN: `close,stop@2000,wait=8` | cancelled, nothing sent, no "The door is not moving." |
+| Close, Open | at OPEN: `close,open@2000,wait=8` | cancelled; the Open at OPEN is ignored; nothing sent |
+| Close, Toggle | at OPEN: `close,toggle@2000,wait=8` | cancelled, nothing sent |
+| Close alone (control) | at OPEN: `close,wait=8` | the TOGGLE about 5 s after the Close |
+| Position, Stop | at OPEN, `odur=18,cdur=18`: `pos=50,stop@2000,wait=8` | cancelled, nothing sent |
+| Toggle while opening, Stop | at mid: `open`, 4 `up` 300 ms apart, `toggle`, `stop@1000` | cancelled, STOP, STOPPED, no late TOGGLE |
+| Close, Position | at mid, durations 18: `close,pos=80@2000` | cancelled, OPEN, the timer STOP, no TOGGLE |
+| Two Toggles while opening | at mid: `open`, steps, `toggle`, `toggle@1000` | the second Toggle calls the first off; nothing sent |
+
+A closing position move waits out the delay too, and since ratgdo/esphome-ratgdo#785 its timer starts
+after the delay: at OPEN with delay 5 and durations 18, `pos=50` sends the CLOSE 5 s later and the
+STOP 9 s after the CLOSE (before #785 the STOP came about 4 s after it, timed from the command).
+
+On a board on a real opener the delay is saved; set it back to 0 (`cdelay=0`) at the end of the run.
+
+## Position moves
+
+Since ratgdo/esphome-ratgdo#791 a position request less than 1 s of travel from the current estimate
+logs "Door is already at position X" and sends nothing. Before it, such a move went out, its STOP came
+before the opener had taken the move, and a real door ran to the end (ratgdo/esphome-ratgdo#314). Work the travel time
+out from the learned durations (read `opening_duration` / `closing_duration` first): with a 16 s close,
+a 5 % close is 0.8 s (skipped) and 10 % is 1.6 s (moves). Repeat the same position after a move to get a
+0 s request. On a Security+ 2.0 opener a 1.4 s move stopped within 0.3 % of the target.
+
+## Limit switch builds
+
+A `base_drycontact.yaml` build with `templates/limit_switch_fake.yaml` reads the door from the two limit
+inputs. Since ratgdo/esphome-ratgdo#755 a STOP with neither limit active reports STOPPED 2 s after the
+pulse, Sync keeps STOPPED, and a door that settled to STOPPED gets no second pulse from a later Stop.
+
+The dry contact configs take a `discrete_controls` substitution. The default `"false"` is a
+single-button opener: OPEN, CLOSE and STOP are all a press of the one button, so a pulse sent to a door
+at rest starts it and a second Stop can restart it; count the pulses in every case. `"true"` is for an
+opener whose separate Open and Close terminals are wired to the discrete outputs; build both values when
+the PR touches how commands become pulses.
+
 ## Saved settings and reboots
 
 - **Reading a reboot**: `restart` is the last token of a plan, because the connection ends with it. The boot
@@ -117,6 +166,13 @@ lines from the two devices can arrive in a different order, and position estimat
 durations the board has learned.
 
 ## Real opener cases (Security+ 2.0)
+
+- **Reading a command**: each one is a press then a release, `Send command: DOOR_ACTION, data: 01:01:xx`
+  then `01:00:xx`; xx is 01 for open, 00 for close and 03 for stop. A status query shows as `GET_STATUS`.
+  Read every move from the cover state and the `Door state=` lines; nobody needs to watch the door.
+- **Plan from the learned durations**: read `opening_duration` and `closing_duration` before a position
+  case. They differ (a door that opens in 12 s can take 16 s to close).
+- **Leave it as found**: end at CLOSED and set the closing delay back to 0 if the case changed it.
 
 - **Door timers (closing delay, query status)**: open and close from Home Assistant and read CLOSED /
   OPEN timing from the cover state; with the operator, a wall button reversal mid close.

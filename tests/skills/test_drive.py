@@ -486,3 +486,14 @@ def test_open_at_open_without_a_decoded_state_is_not_failed(monkeypatch, capsys)
     client.decoded = None
     asyncio.run(run_plan(monkeypatch, client, "open"))
     assert "not checked: no decoded door state since connect" in capsys.readouterr().out
+
+
+def test_closing_delay_token(monkeypatch):
+    client = FakeClient(entities=[*ENTITIES, "closing_delay"])
+    asyncio.run(run_plan(monkeypatch, client, "cdelay=5"))
+    assert client.sent == ["number 5.0"]
+
+
+def test_closing_delay_needs_the_entity(monkeypatch):
+    with pytest.raises(SystemExit, match="closing_delay"):
+        asyncio.run(run_plan(monkeypatch, FakeClient(), "cdelay=5"))

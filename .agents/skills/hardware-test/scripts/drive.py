@@ -11,6 +11,7 @@ PLAN is a comma separated list of tokens, run in order. "TOKEN@MS" sleeps MS mil
   rev=0 | rev=1              Encoder Reverse switch
   soft=0 | soft=1            fake encoder soft stop at the end of fwd / back (on by default)
   odur=S | cdur=S            Opening / Closing duration numbers
+  cdelay=S                   Closing delay number (templates/closing_delay.yaml)
   loglevel=NAME              Log level select (Verbose shows the traces)
   dn | up                    one fake encoder step, count down / up (templates/fake_encoder.yaml)
   dn*N | up*N                N steps 30 ms apart in one action call
@@ -43,7 +44,8 @@ from aioesphomeapi import LogLevel
 
 DEFAULT_FILTER = (
     r"Door state|Door action|Encoder|boundary|not moving|already sent|Moving to|"
-    r"encoder keeps|obstruction|Obstruction|obstfake|calibration|[Ss]ync|\[[WE]\]"
+    r"encoder keeps|obstruction|Obstruction|obstfake|calibration|[Ss]ync|\[[WE]\]|"
+    r"cancelled|already at position|pending|Close using TOGGLE"
 )
 BURSTS = {
     "fwd": "enc_fwd",
@@ -65,6 +67,7 @@ ENTITY = {
     "soft": "enc_soft_stop",
     "odur": "opening_duration",
     "cdur": "closing_duration",
+    "cdelay": "closing_delay",
     "loglevel": "log_level",
 }
 STEP_VERBS = {"dn", "up"}
@@ -112,7 +115,7 @@ def parse_plan(plan: str) -> list[Step]:
             ok = value.isdigit() and 0 <= int(value) <= 100
         elif verb in ("rev", "soft"):
             ok = value in ("0", "1")
-        elif verb in ("odur", "cdur", "wait"):
+        elif verb in ("odur", "cdur", "cdelay", "wait"):
             try:
                 ok = float(value) >= 0
             except ValueError:
@@ -458,7 +461,7 @@ async def run(args: argparse.Namespace) -> None:
                 client.button_command(key[value])
             elif verb in ("rev", "soft"):
                 client.switch_command(key[ENTITY[verb]], value == "1")
-            elif verb in ("odur", "cdur"):
+            elif verb in ("odur", "cdur", "cdelay"):
                 client.number_command(key[ENTITY[verb]], float(value))
             elif verb == "loglevel":
                 client.select_command(key[ENTITY[verb]], value)

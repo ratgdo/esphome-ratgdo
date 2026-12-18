@@ -55,7 +55,10 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
         path: /path/to/checkout/components
   ```
   Use one git worktree per head (`git worktree add ../wt-<sha> <sha>`), so the A and B builds never share
-  a tree. Grep the generated `src/` for a line the PR changed before flashing.
+  a tree. Before flashing, diff a file the PR changed in the generated `src/` against the same file in
+  the worktree (`diff <build>/src/esphome/components/ratgdo/door_control_impl.h <wt>/components/ratgdo/...`);
+  a match proves the build used that tree. A grep for one changed line is not enough: a base file whose
+  `path:` still named another worktree once built the wrong commit's code under the right label.
 - Give the A and B builds different `build_path:` values, or one upload flashes the other's binary.
 - Build A and B with the same ESPHome version; note it in the results.
 - Test-only packages (fake encoder, fake beam, a `type: sync` button, a `restart` button) go in both builds
@@ -70,6 +73,7 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
 | Board | What it tests | How |
 |---|---|---|
 | Bare ESP8266 D1 mini (any USB serial adapter) | dry contact and dry contact + encoder logic, obstruction input, saved settings, entities, A/B flash and RAM | `templates/bench_drycontact_enc.yaml` with the fake encoder; flash over USB once, then OTA |
+| Bare D1 mini as a limit switch board | `base_drycontact.yaml` builds: limit switch door state, STOP handling without an encoder | the build plus `templates/limit_switch_fake.yaml`; `press=open_limit_on` / `close_limit_on` and the `_off` buttons move the fake door between the ends |
 | D1 mini + a spare ESP32 as a fake Security+ 1.0 opener | Security+ 1.0 door commands, toggle sequences, status decoding, callback expiry, A/B against main | `templates/secplus1_fake_opener.yaml` on the ESP32, three jumpers to the D1 mini, `scripts/secplus1_door.py` plays the door |
 | ratgdo v2.5 / v2.5i / v32 / disco on a real opener | Security+ 1.0 / 2.0 protocol, real door travel, wall button, light, lock, motion, learn | OTA only; the operator's yes per PR (rule 1) |
 
@@ -105,7 +109,20 @@ only a real opener reports must be tested on a real opener.
 - A plan runner that never ran its steps (an `execute_service` that was not awaited in newer
   aioesphomeapi releases, a quadrature sequence that started at 00 from the idle 11). Check that the
   device counted every step (`Encoder: step=` at the expected values) before reading the verdict.
-- A log filter that hid the line that mattered. Read the raw capture when a line is missing.
+- A log filter that hid the line that mattered. Read the raw capture when a line is missing. Keep `[W]`
+  and `[E]` in every filter: "a command was silently ignored" was wrong once, because the warning that
+  explained it was filtered out.
+- A command sent within about 10 s of a STOP the door never answered. On the bench the fake door moves
+  only with injected steps, so after a pulse pair with no steps the STOP stays pending: the next command
+  is queued behind it and then dropped with "The door did not answer the STOP, dropping the pending
+  command". That is by design. Inject steps after each pulse, or wait out the watchdog between commands.
+- Durations left at 0 by an earlier case: a position move then logs "I don't know duration, ignoring
+  move to position". Set `odur=` and `cdur=` in every position case.
+- A queued run script that waits on a marker file only it writes never starts. Gate each script on the
+  previous script's marker, and check that the first case started.
+- A Security+ 1.0 sequence that never ran: each toggle's wait for the next door state expires about 2 s
+  later ("Door state callback expired, clearing"). A fake that reports its new state later than that
+  tests the expiry, not the sequence.
 
 ## Reporting
 
@@ -142,4 +159,6 @@ on `main` is marked as such and is not a caveat), and the setup and exact plans 
 - `templates/secplus1_fake_opener.yaml` + `scripts/secplus1_door.py`: a fake Security+ 1.0 opener on a
   spare ESP32 and the host-side door it plays (recipes.md, "Security+ 1.0 with a fake opener").
 - `templates/bench_drycontact_enc.yaml`: a D1 mini bench build that pulls them in.
+- `templates/closing_delay.yaml`: the Closing delay number, for PRs that touch the delay (`cdelay=S`).
+- `templates/limit_switch_fake.yaml`: fake open and close limit switches for a `base_drycontact.yaml` build.
 - `reference/recipes.md`: the proven cases, with plans and what each result looks like.
