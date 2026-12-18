@@ -8,6 +8,8 @@ from pathlib import Path
 import shutil
 import subprocess
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 COMPONENT = ROOT / "components" / "ratgdo"
 HERE = Path(__file__).resolve().parent
@@ -394,3 +396,11 @@ class Door:
     def trace(self, mark: int = 0) -> str:
         """The events as text, for assertion messages."""
         return "\n".join(str(e) for e in self.since(mark))
+
+
+def known_bug(reason: str) -> pytest.MarkDecorator:
+    """A behaviour main gets wrong: a strict expected failure, so the fix must remove the marker.
+
+    raises: a harness error (a missing symbol, a renamed state) must not count as the bug.
+    """
+    return pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)
