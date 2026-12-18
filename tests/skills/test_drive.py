@@ -40,7 +40,9 @@ class FakeClient:
         ]
         self.services = [SimpleNamespace(name="steps", args=[])]
         self.steps_fail = steps_fail
-        self.steps_counted = steps_counted  # share of sent steps the fake encoder counts
+        self.steps_counted = (
+            steps_counted  # share of sent steps the fake encoder counts
+        )
         self.encoder = -117.0
         self.on_state = None
         self.sent = []
@@ -174,7 +176,9 @@ def test_cancel_during_settle_sends_stop(monkeypatch):
 def test_cancel_after_press_toggle_door_sends_stop(monkeypatch):
     client = FakeClient()
     asyncio.run(
-        cancel_when_parked(run_plan(monkeypatch, client, "press=toggle_door", settle=30))
+        cancel_when_parked(
+            run_plan(monkeypatch, client, "press=toggle_door", settle=30)
+        )
     )
     assert client.sent == ["press toggle_door", "stop"]
 
