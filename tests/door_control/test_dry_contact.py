@@ -127,8 +127,7 @@ def test_position_after_a_stop_without_an_encoder_moves_once(dry: Door) -> None:
     dry.open_limit(False).wait(3000)  # closing
     m = dry.mark()
     dry.stop().wait(600).position(0.2).wait(20000)
-    assert dry.actions(m).count("STOP") == 2, dry.trace(m)
-    assert len(dry.actions(m)) == 3, dry.trace(m)
+    assert dry.actions(m) == ["STOP", "CLOSE", "STOP"], dry.trace(m)
 
 
 def test_stop_without_an_encoder_settles_without_a_warning(dry: Door) -> None:
