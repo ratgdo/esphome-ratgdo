@@ -225,3 +225,14 @@ def test_no_sized_symbols_exits_2(monkeypatch, tmp_path):
     with pytest.raises(SystemExit) as exit_:
         cc.load_image("objdump", elf)
     assert exit_.value.code == 2
+
+
+def test_a_pointer_into_bss_is_named_by_its_symbol():
+    """Code that reads another .bss variable at the same address must not compare equal."""
+    bss = 0x3FFE8000
+    a = cc.Image([], [(bss, 4, "old_counter")], [], {".bss": (bss, 64)})
+    b = cc.Image([], [(bss, 4, "new_counter")], [], {".bss": (bss, 64)})
+    assert a.name(bss) == "&old_counter+0"
+    assert a.name(bss) != b.name(bss)
+    # Past every symbol it is still named by section and offset, not left as a raw address
+    assert a.name(bss + 8) == f"{cc.SECTION}.bss+0x8"

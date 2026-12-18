@@ -105,15 +105,28 @@ class Image:
         self.counts[found[1]] += 1
         return found[0]
 
-    def _resolve(self, value: int) -> tuple[str, str] | None:
-        section = self.section_at(value)
-        if section is None:
-            return None
+    def _symbol(self, value: int) -> tuple[str, str] | None:
         i = bisect.bisect_right(self.symbols, (value, float("inf"), "")) - 1
         if i >= 0:
             addr, size, sym = self.symbols[i]
             if addr <= value < addr + max(size, 1):
                 return f"&{sym}+{value - addr}", "symbol"
+        return None
+
+    def _resolve(self, value: int) -> tuple[str, str] | None:
+        section = self.section_at(value)
+        if section is None:
+            # RAM with no file contents (.bss, .noinit): a pointer there is named too, so code that
+            # reads another variable at the same address still differs
+            for name, (address, size) in self.zeroed.items():
+                if address <= value < address + max(size, 1):
+                    return self._symbol(value) or (
+                        f"{SECTION}{name}+{value - address:#x}",
+                        "section",
+                    )
+            return None
+        if found := self._symbol(value):
+            return found
         offset = value - section.address
         end = section.data.find(b"\0", offset)
         text = section.data[offset:end] if end > offset else b""
