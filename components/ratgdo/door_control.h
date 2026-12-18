@@ -74,7 +74,8 @@ protected:
     DoorAction close_action_();
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
     DoorState state_after_press_(DoorAction action);
-    void warn_if_press_reverses_(DoorAction action, DoorState wanted);
+    bool press_reverses_(DoorAction action);
+    void warn_if_press_reverses_(DoorAction action);
 #endif
 #ifdef RATGDO_USE_ENCODER
     uint32_t encoder_stopped_ms_();

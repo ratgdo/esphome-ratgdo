@@ -7,9 +7,8 @@
 // Besides Host, the code uses these names from outside it, which a unit test has to supply:
 // TAG, the scheduler_ids timeouts, ESP_LOG*, LOG_STR_ARG, DoorState_to_string, millis(), clamp(),
 // round(), DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN, DOOR_STATE_CALLBACK_TIMEOUT and
-// RATGDOEncoderSettings. Through Host it
-// also calls ESPHome-shaped members: encoder_sensor_->publish_state(), encoder_pref_.save(),
-// set_timeout() and cancel_timeout().
+// RATGDOEncoderSettings. Through Host it also calls ESPHome-shaped members:
+// encoder_sensor_->publish_state(), encoder_pref_.save(), set_timeout() and cancel_timeout().
 //
 // The build switches select the code as on the device: one of PROTOCOL_SECPLUSV2,
 // PROTOCOL_SECPLUSV1 or PROTOCOL_DRYCONTACT, plus RATGDO_USE_ENCODER and RATGDO_USE_CLOSING_DELAY
@@ -109,12 +108,12 @@ template <typename Host>
 void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
 {
     auto prev_door_state = *this->host_()->door_state;
+    const bool at_rest = door_state == DoorState::OPEN || door_state == DoorState::CLOSED || door_state == DoorState::STOPPED;
 
     if (prev_door_state == door_state) {
-        // A command the opener ignored leaves the door where it was, so the rest that what waits
-        // behind it needs comes as the same state again
-        if (this->host_()->door_pending_ != DoorPending::NONE
-            && (door_state == DoorState::OPEN || door_state == DoorState::CLOSED || door_state == DoorState::STOPPED)) {
+        // An ignored command leaves the door where it was: what waits behind it runs on the
+        // repeated report
+        if (at_rest) {
             this->door_at_rest_(door_state);
         }
         return;
@@ -149,14 +148,15 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
 #endif // PROTOCOL_DRYCONTACT
 #endif
 
+    const uint32_t now = millis();
 #if defined(RATGDO_USE_ENCODER) && defined(PROTOCOL_DRYCONTACT)
     // The encoder reports an end when its stopped watchdog fires; the door got there at its last step
-    const uint32_t arrived_ms = this->host_()->encoder_sensor_ != nullptr ? this->host_()->enc_last_step_ms_ : millis();
+    const uint32_t arrived_ms = this->host_()->encoder_sensor_ != nullptr ? this->host_()->enc_last_step_ms_ : now;
     // and started at its first step, half a second before the motion is reported
-    const uint32_t started_ms = this->host_()->encoder_motion_onset_ms_ != 0 ? this->host_()->encoder_motion_onset_ms_ : millis();
+    const uint32_t started_ms = this->host_()->encoder_motion_onset_ms_ != 0 ? this->host_()->encoder_motion_onset_ms_ : now;
 #else
-    const uint32_t arrived_ms = millis();
-    const uint32_t started_ms = millis();
+    const uint32_t arrived_ms = now;
+    const uint32_t started_ms = now;
 #endif
     // opening duration calibration
     if (*this->host_()->opening_duration == 0) {
@@ -192,7 +192,7 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
             this->host_()->cancel_position_sync_callbacks();
             this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
         }
-        this->host_()->door_start_moving = millis();
+        this->host_()->door_start_moving = now;
         this->host_()->door_start_position = *this->host_()->door_position;
         if (this->host_()->door_move_delta == DOOR_DELTA_UNKNOWN) {
             this->host_()->door_move_delta = 1.0 - this->host_()->door_start_position;
@@ -210,7 +210,7 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
             this->host_()->cancel_position_sync_callbacks();
             this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
         }
-        this->host_()->door_start_moving = millis();
+        this->host_()->door_start_moving = now;
         this->host_()->door_start_position = *this->host_()->door_position;
         if (this->host_()->door_move_delta == DOOR_DELTA_UNKNOWN) {
             this->host_()->door_move_delta = 0.0 - this->host_()->door_start_position;
@@ -248,7 +248,6 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
 #endif
     }
 
-    const bool at_rest = door_state == DoorState::OPEN || door_state == DoorState::CLOSED || door_state == DoorState::STOPPED;
     if (at_rest) {
         this->host_()->motor_state = MotorState::OFF;
     }
@@ -366,26 +365,22 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
     switch (pending) {
     case DoorPending::OPEN:
     case DoorPending::RETRY_OPEN:
-        if (door_state != DoorState::OPEN) {
-            ESP_LOGD(TAG, "Door stopped, sending OPEN");
+    case DoorPending::CLOSE:
+    case DoorPending::RETRY_CLOSE: {
+        const bool open = pending == DoorPending::OPEN || pending == DoorPending::RETRY_OPEN;
+        const DoorAction action = open ? DoorAction::OPEN : DoorAction::CLOSE;
+        if (door_state != (open ? DoorState::OPEN : DoorState::CLOSED)) {
+            ESP_LOGD(TAG, "Door stopped, sending %s", LOG_STR_ARG(DoorAction_to_string(action)));
             if (pending == DoorPending::OPEN) {
                 this->door_open();
-            } else {
-                this->door_action(DoorAction::OPEN); // the retry is sent once, with no intent to correct
-            }
-        }
-        break;
-    case DoorPending::CLOSE:
-    case DoorPending::RETRY_CLOSE:
-        if (door_state != DoorState::CLOSED) {
-            ESP_LOGD(TAG, "Door stopped, sending CLOSE");
-            if (pending == DoorPending::CLOSE) {
+            } else if (pending == DoorPending::CLOSE) {
                 this->door_close(); // with its TOGGLE fallback and direction tracking
             } else {
-                this->door_action(DoorAction::CLOSE);
+                this->door_action(action); // the retry is sent once, with no intent to correct
             }
         }
         break;
+    }
     case DoorPending::CLOSE_AFTER_STOP:
         if (door_state == DoorState::OPEN) {
             ESP_LOGD(TAG, "Door opened instead of stopping, sending CLOSE");
@@ -433,7 +428,7 @@ void DoorControl<Host>::door_open()
     // The Open replaces a move to a position: its timer would send a STOP into the new move
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-    this->warn_if_press_reverses_(DoorAction::OPEN, DoorState::OPENING);
+    this->warn_if_press_reverses_(DoorAction::OPEN);
 #endif
     this->door_action(DoorAction::OPEN);
 
@@ -460,14 +455,20 @@ DoorState DoorControl<Host>::state_after_press_(DoorAction action)
     }
     return this->host_()->stopped_from_ == DoorState::OPENING ? DoorState::CLOSING : DoorState::OPENING;
 }
-#endif
 
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-// An Open or Close asked of a door stopped mid-travel that one button press sends the other way
+// Whether the pulse for an Open (OPEN) or a Close (CLOSE or the TOGGLE fallback) sends a door
+// stopped mid-travel the other way: one button press reverses its last move
 template <typename Host>
-void DoorControl<Host>::warn_if_press_reverses_(DoorAction action, DoorState wanted)
+bool DoorControl<Host>::press_reverses_(DoorAction action)
 {
-    if (*this->host_()->door_state == DoorState::STOPPED && this->state_after_press_(action) != wanted) {
+    const DoorState wanted = action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING;
+    return *this->host_()->door_state == DoorState::STOPPED && this->state_after_press_(action) != wanted;
+}
+
+template <typename Host>
+void DoorControl<Host>::warn_if_press_reverses_(DoorAction action)
+{
+    if (this->press_reverses_(action)) {
         // Choosing the presses per opener would avoid this (issue #775)
         ESP_LOGW(TAG, "One button press reverses the stopped door's last move: it goes the other way");
     }
@@ -516,7 +517,7 @@ void DoorControl<Host>::door_close()
             ESP_LOGD(TAG, "No obstruction sensors detected. Close using TOGGLE.");
         }
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-        this->warn_if_press_reverses_(close_action, DoorState::CLOSING);
+        this->warn_if_press_reverses_(close_action);
 #endif
 #ifdef RATGDO_USE_ENCODER
         // Record intended direction so on_encoder_update can detect a wrong-way GDO response;
@@ -608,18 +609,19 @@ void DoorControl<Host>::door_action(DoorAction action)
 template <typename Host>
 void DoorControl<Host>::send_action_(DoorAction action)
 {
+    [[maybe_unused]] const DoorState state = *this->host_()->door_state; // read by encoder and dry contact builds
 #ifdef RATGDO_USE_ENCODER
     // A STOP, or any pulse while the door moves (also in the half second before its motion is
     // reported), can stop it mid-travel: the encoder must not learn where it stops as an end.
     // Marked when the pulse goes out, which a closing delay holds back
-    const bool moving = *this->host_()->door_state == DoorState::OPENING || *this->host_()->door_state == DoorState::CLOSING
-        || (this->host_()->enc_travel_dir_ != 0 && millis() - this->host_()->enc_last_step_ms_ < ENC_STOPPED_WATCHDOG_MS);
+    const uint32_t now = millis();
+    const bool moving = state == DoorState::OPENING || state == DoorState::CLOSING
+        || (this->host_()->enc_travel_dir_ != 0 && now - this->host_()->enc_last_step_ms_ < ENC_STOPPED_WATCHDOG_MS);
     if (action == DoorAction::STOP || moving) {
-        this->host_()->enc_stop_commanded_ms_ = std::max<uint32_t>(millis(), 1);
+        this->host_()->enc_stop_commanded_ms_ = std::max<uint32_t>(now, 1);
     }
 #endif
 #ifdef PROTOCOL_DRYCONTACT
-    const DoorState state = *this->host_()->door_state;
     // A pulse while the door moves with no output of its own is a press of the single button,
     // which stops the opener (or reverses it, on some): what comes next waits for it to settle
     // An Open at OPEN or a Close at CLOSED sends no pulse at all
@@ -681,9 +683,7 @@ void DoorControl<Host>::door_move_to_position(float position)
     }
 
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-    const DoorAction action = delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE;
-    if (*this->host_()->door_state == DoorState::STOPPED
-        && this->state_after_press_(action) != (delta > 0 ? DoorState::OPENING : DoorState::CLOSING)) {
+    if (this->press_reverses_(delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE)) {
         ESP_LOGW(TAG, "A press would move the door the other way; not moving to position %.2f", position);
         return;
     }
@@ -1001,12 +1001,6 @@ void DoorControl<Host>::check_encoder_stopped()
         s.max_calibrated = this->host_()->flags_.enc_max_cal;
         this->host_()->encoder_pref_.save(&s);
     }
-
-#ifdef PROTOCOL_DRYCONTACT
-    // The encoder confirmed the door stopped, also when the state it reported did not change (a
-    // correction caught within the first half second of motion): run what waited for the stop
-    this->door_at_rest_(*this->host_()->door_state);
-#endif
 }
 
 template <typename Host>

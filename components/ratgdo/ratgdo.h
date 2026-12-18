@@ -569,7 +569,7 @@ namespace scheduler_ids {
         TIMEOUT_DOOR_ACTION,
         TIMEOUT_MOVE_TO_POSITION,
         TIMEOUT_CLEAR_MOTION,
-        // Secplus1's door state callbacks (with ratgdo_ as the scheduler owner)
+        // Secplus1's door state callbacks (scheduler owner ratgdo_)
         TIMEOUT_DOOR_STATE_EXPIRY,
         TIMEOUT_PRESENCE_DETECT_WINDOW,
         TIMEOUT_CLEAR_PRESENCE,
