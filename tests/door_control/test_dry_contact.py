@@ -366,3 +366,13 @@ def test_open_while_closing_with_an_open_output_reads_opening(dry: Door) -> None
     assert dry.state == "OPENING", dry.trace(m)
     dry.stop().wait(1000)
     assert dry.actions(m) == ["OPEN", "STOP"], dry.trace(m)
+
+
+def test_close_that_one_press_sends_up_warns(dry: Door) -> None:
+    """After a Stop mid-close one press reverses the door: the Close goes out, and says so."""
+    dry.open_limit(True).open_limit(False).wait(3000)  # closing
+    m = dry.mark()
+    dry.stop().wait(3000).close().wait(1000)
+    assert dry.actions(m) == ["STOP", "TOGGLE"], dry.trace(m)
+    assert dry.state == "OPENING", dry.trace(m)
+    assert [e for e in dry.since(m, "log") if e.text.startswith("W ")], dry.trace(m)

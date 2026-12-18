@@ -426,6 +426,9 @@ void DoorControl<Host>::door_open()
 #endif
     // The Open replaces a move to a position: its timer would send a STOP into the new move
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+    this->warn_if_press_reverses_(DoorAction::OPEN, DoorState::OPENING);
+#endif
     this->door_action(DoorAction::OPEN);
 
     if (*this->host_()->opening_duration > 0) {
@@ -450,6 +453,18 @@ DoorState DoorControl<Host>::state_after_press_(DoorAction action)
         return action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING;
     }
     return this->host_()->stopped_from_ == DoorState::OPENING ? DoorState::CLOSING : DoorState::OPENING;
+}
+#endif
+
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+// An Open or Close asked of a door stopped mid-travel that one button press sends the other way
+template <typename Host>
+void DoorControl<Host>::warn_if_press_reverses_(DoorAction action, DoorState wanted)
+{
+    if (*this->host_()->door_state == DoorState::STOPPED && this->state_after_press_(action) != wanted) {
+        // Choosing the presses per opener would avoid this (issue #775)
+        ESP_LOGW(TAG, "One button press reverses the stopped door's last move: it goes the other way");
+    }
 }
 #endif
 
@@ -494,6 +509,9 @@ void DoorControl<Host>::door_close()
         if (use_toggle) {
             ESP_LOGD(TAG, "No obstruction sensors detected. Close using TOGGLE.");
         }
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+        this->warn_if_press_reverses_(close_action, DoorState::CLOSING);
+#endif
 #ifdef RATGDO_USE_ENCODER
         // Record intended direction so on_encoder_update can detect a wrong-way GDO response;
         // not when the door is already closed and nothing will move
