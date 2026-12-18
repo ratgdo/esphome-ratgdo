@@ -256,22 +256,25 @@ async def run(args: argparse.Namespace) -> None:
                 continue
             moved = moved or verb in ("open", "close", "pos", "toggle")
             ev(f"SENT {step.text}")
-    except BaseException:
+        # The settle and the final check stay inside the guard: Ctrl-C or a failed check here
+        # still stops a door the plan set moving
+        await asyncio.sleep(args.settle)
+        if dropped.is_set():
+            ev("END connection lost; no current state")
+            raise SystemExit(1)
+        ev(f"END door={state.get('door')} enc={state.get('encoder')}")
+        if silent := [
+            obj for obj in ("door", "encoder") if obj in required and obj not in state
+        ]:
+            ev(f"END incomplete: no state ever arrived for {', '.join(silent)}")
+            raise SystemExit(1)
+    except BaseException:  # includes CancelledError and KeyboardInterrupt
         if moved and not dropped.is_set():
             client.cover_command(key["door"], stop=True)
-            ev("SENT stop (the plan failed after a door command)")
-            await asyncio.sleep(0.5)
+            ev("SENT stop (the plan did not finish after a door command)")
+            with contextlib.suppress(BaseException):
+                await asyncio.sleep(0.5)
         raise
-    await asyncio.sleep(args.settle)
-    if dropped.is_set():
-        ev("END connection lost; no current state")
-        raise SystemExit(1)
-    ev(f"END door={state.get('door')} enc={state.get('encoder')}")
-    if silent := [
-        obj for obj in ("door", "encoder") if obj in required and obj not in state
-    ]:
-        ev(f"END incomplete: no state ever arrived for {', '.join(silent)}")
-        raise SystemExit(1)
     closing = True
     with contextlib.suppress(Exception):
         await client.disconnect()
