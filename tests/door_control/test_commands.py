@@ -543,5 +543,6 @@ def test_open_ignored_at_open_while_the_door_starts_closing_leaves_stop_working(
     m = dc.mark()
     dc.steps(2, -1, 200).open().steps(4, -1, 200)
     assert dc.state == "CLOSING", dc.trace(m)
-    dc.stop().wait(100)
+    dc.stop().wait(3000)  # long enough for a correction's STOP or retry
     assert dc.actions(m) == ["STOP"], dc.trace(m)
+    assert not dc.logs("Wrong direction detected", m), dc.trace(m)
