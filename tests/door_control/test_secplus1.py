@@ -36,6 +36,16 @@ def test_closed_at_rest_0x51(sp1: Door) -> None:
     assert sp1.state == "CLOSED"
 
 
+def test_0x11_is_opening_not_closed(sp1: Door) -> None:
+    """Bit 4 alone does not mean closed at rest: an open the opener reports as 0x11 for the whole
+    travel shows OPENING, not CLOSED then OPEN (#730). Only 0x51 is closed at rest (#582).
+    """
+    sp1.opener("CLOSED")
+    m = sp1.mark()
+    sp1.status(0x11).status(0x11).wait(10000).opener("OPEN")
+    assert sp1.states(m) == ["OPENING", "OPEN"]
+
+
 def test_command_bytes_are_not_a_status(sp1: Door) -> None:
     sp1.opener("CLOSED")
     m = sp1.mark()

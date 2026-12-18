@@ -388,3 +388,38 @@ def test_close_with_discrete_outputs_pulses_the_close_output_with_an_encoder(
         "close 0",
         "tx 0",
     ]
+
+
+def test_open_between_the_limits_after_boot_is_sent(dry: Door) -> None:
+    """#398: booted with neither limit switch on, the state is unknown, but Open still goes out."""
+    assert dry.state == "UNKNOWN"
+    m = dry.mark()
+    dry.open().wait(1000)
+    assert dry.actions(m) == ["OPEN"], dry.trace(m)
+    assert [p.split(" ", 1)[1] for p in pulses(dry, m)] == ["tx 1", "tx 0"]
+
+
+def test_close_between_the_limits_after_boot_is_sent(dry: Door) -> None:
+    dry.obstruction_sensor()
+    assert dry.state == "UNKNOWN"
+    m = dry.mark()
+    dry.close().wait(1000)
+    assert dry.actions(m) == ["CLOSE"], dry.trace(m)
+    assert [p.split(" ", 1)[1] for p in pulses(dry, m)] == ["tx 1", "tx 0"]
+
+
+def test_limit_switches_set_the_position(dry: Door) -> None:
+    """#398: reaching a limit puts the cover at that end, whatever it estimated before."""
+    dry.open_limit(True)
+    assert dry.door_position == 1.0
+    dry.open_limit(False).wait(5000).close_limit(True)
+    assert dry.door_position == 0.0
+
+
+def test_close_without_discrete_outputs_pulses_only_the_button(dry: Door) -> None:
+    """#587: with no discrete close output fitted, CLOSE pulses the button and touches no null pin."""
+    dry.obstruction_sensor().open_limit(True)
+    m = dry.mark()
+    dry.close().wait(1000)
+    assert dry.actions(m) == ["CLOSE"], dry.trace(m)
+    assert [p.split(" ", 1)[1] for p in pulses(dry, m)] == ["tx 1", "tx 0"]
