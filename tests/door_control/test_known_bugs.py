@@ -366,3 +366,29 @@ def test_close_while_opening_is_sent_as_close_with_an_obstruction_sensor(
     m = sp2.mark()
     sp2.close().wait(500).received("OPEN")
     assert sp2.actions(m) == ["STOP", "CLOSE"], sp2.trace(m)
+
+
+@known_bug(
+    "A Stop leaves the Open or Close intent set, so a wall restart the other way is corrected"
+)
+def test_stop_clears_the_intended_direction(dc: Door) -> None:
+    """After a Stop, the wall button restarts the door the other way: no correction, no retry."""
+    dc.calibrated(at=50)
+    dc.close().steps(4, -1, 300)
+    m = dc.mark()
+    dc.stop().wait(300).steps(4, +1, 300).wait(3000)
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+    assert not dc.logs("Wrong direction detected", m), dc.trace(m)
+
+
+@known_bug(
+    "A Toggle leaves the Open or Close intent set, so the opener reversing is corrected"
+)
+def test_toggle_clears_the_intended_direction(dc: Door) -> None:
+    """A Toggle while closing leaves the direction to the opener: reversing is not corrected."""
+    dc.calibrated(at=50)
+    dc.close().steps(4, -1, 300)
+    m = dc.mark()
+    dc.toggle().wait(300).steps(4, +1, 300).wait(3000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+    assert not dc.logs("Wrong direction detected", m), dc.trace(m)
