@@ -180,9 +180,8 @@ async def run(args: argparse.Namespace) -> None:
         )
     state: dict[str, object] = {}
     door_changes = [0]  # every change of the cover's (position, operation)
-    sent_moves: list[
-        tuple[str, int]
-    ] = []  # door commands that should move the door, and the count then
+    # door commands that should move the door: [text, count when sent, count at the next cover command]
+    sent_moves: list[list] = []
     pattern = re.compile(args.filter)
 
     def on_state(s) -> None:
@@ -267,14 +266,12 @@ async def run(args: argparse.Namespace) -> None:
                     f"END incomplete: the encoder moved {moved_by}, the plan stepped {expected_steps}"
                 )
                 raise SystemExit(1)
-        # Each door command must be answered by a change of the cover before the next one (or the end)
-        marks = [count for _, count in sent_moves[1:]] + [door_changes[0]] * bool(
-            sent_moves
-        )
+        # Each door command must be answered by a change of the cover before the next cover command,
+        # Stop included (a Stop sent before the door reports motion is rejected), or before the end
         if ignored := [
             text
-            for (text, before), after in zip(sent_moves, marks, strict=True)
-            if after <= before
+            for text, before, after in sent_moves
+            if (door_changes[0] if after is None else after) <= before
         ]:
             ev(f"END incomplete: the door did not react to {', '.join(ignored)}")
             raise SystemExit(1)
@@ -296,8 +293,14 @@ async def run(args: argparse.Namespace) -> None:
             checked = (
                 verb in ("open", "close", "pos", "toggle") and not args.no_motion_check
             )
+            if (
+                (verb in DOOR_VERBS or verb == "stop")
+                and sent_moves
+                and sent_moves[-1][2] is None
+            ):
+                sent_moves[-1][2] = door_changes[0]
             if checked and expects_motion(verb, value):
-                sent_moves.append((step.text, door_changes[0]))
+                sent_moves.append([step.text, door_changes[0], None])
             if verb in ("open", "close", "stop"):
                 door_command(client, key["door"], verb)
             elif verb == "pos":
@@ -333,7 +336,8 @@ async def run(args: argparse.Namespace) -> None:
                 await asyncio.sleep(float(value))
                 continue
             # Any button press counts: press=toggle_door (or another door button) moves the door too
-            moved = moved or verb in DOOR_VERBS
+            # After the plan's own Stop, cleanup sends no second one: on a single-button opener it is a toggle
+            moved = (moved or verb in DOOR_VERBS) and verb != "stop"
             ev(f"SENT {step.text}")
         # The settle and the final check stay inside the guard: Ctrl-C or a failed check here
         # still stops a door the plan set moving

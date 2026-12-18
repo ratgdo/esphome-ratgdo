@@ -289,3 +289,17 @@ def test_ignored_door_command_allowed_with_no_motion_check(monkeypatch):
 def test_open_at_open_needs_no_motion(monkeypatch):
     client = FakeClient(moves=False, start=1.0)
     asyncio.run(run_plan(monkeypatch, client, "open"))
+
+
+def test_cancel_after_the_plans_stop_sends_no_second_stop(monkeypatch):
+    """A second Stop is another toggle on a single-button opener."""
+    client = FakeClient()
+    asyncio.run(cancel_when_parked(run_plan(monkeypatch, client, "open,stop,wait=30")))
+    assert client.sent == ["position 1.0", "stop"]
+
+
+def test_stop_before_the_door_reacts_fails(monkeypatch):
+    """The cover changing only after the Stop does not count as a reaction to the Open."""
+    client = FakeClient(moves=False)
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "open,stop"))
