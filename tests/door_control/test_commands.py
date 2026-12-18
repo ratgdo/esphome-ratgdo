@@ -382,3 +382,15 @@ def test_open_behind_an_ignored_position_stop_does_not_wait_forever(dc: Door) ->
     m2 = dc.mark()
     dc.open().wait(100)
     assert dc.actions(m2) != [], dc.trace(m)
+
+
+def test_slow_close_stopped_from_the_wall_then_open_is_not_corrected(dc: Door) -> None:
+    """A slow door stopped by the wall button still holds the closing latch when Open is pressed:
+    its first opening step is the right direction, not a wrong-way start.
+    """
+    dc.calibrated(at=80)
+    dc.steps(8, -1, 2600).wait(3000)
+    m = dc.mark()
+    dc.open().wait(600).steps(4, +1, 2600)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+    assert not dc.logs("Wrong direction detected", m), dc.trace(m)

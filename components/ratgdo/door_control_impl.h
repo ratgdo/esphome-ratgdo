@@ -285,6 +285,15 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
     }
 #endif
     this->host_()->set_timeout(TIMEOUT_DOOR_PENDING_EXPIRY, expiry_ms, [this]() {
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+        // Limit switches report no stop mid-travel, so the wait always ends here: the STOP pulse
+        // has settled, so send what waited behind it
+        if (this->host_()->door_pending_ != DoorPending::STOP) {
+            ESP_LOGD(TAG, "No stop report on this board, sending the queued command");
+            this->door_at_rest_(DoorState::STOPPED);
+            return;
+        }
+#endif
         ESP_LOGW(TAG, "The door did not answer the STOP, dropping the pending command");
         this->host_()->door_pending_ = DoorPending::NONE;
     });
@@ -663,7 +672,9 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
 
         // Check if the door moved in the opposite direction from what was commanded.
 #if ENC_DIRECTION_CORRECTION_ENABLED
-        if (calibrated && this->host_()->enc_intended_dir_ != 0) {
+        // Only once the latest step agrees with the latch: a slow door's latch can still hold the
+        // last move's direction when the next move starts
+        if (calibrated && this->host_()->enc_intended_dir_ != 0 && this->host_()->enc_last_dir_ == effective_dir) {
             bool correct = (in_motion == DoorState::OPENING) == (this->host_()->enc_intended_dir_ > 0);
             if (!correct) {
                 int8_t intended = this->host_()->enc_intended_dir_;

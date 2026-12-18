@@ -96,3 +96,12 @@ def test_encoder_build_skips_by_the_reported_state(dc: Door) -> None:
     m = dc.mark()
     dc.open().wait(1000)
     assert [p.split(" ", 1)[1] for p in pulses(dc, m)] == ["tx 1", "tx 0"]
+
+
+def test_open_after_a_stop_mid_close_without_an_encoder_is_sent(dry: Door) -> None:
+    """Limit switches report no stop mid-travel: an Open after a Stop must still go out."""
+    dry.open_limit(True)
+    dry.open_limit(False).wait(3000)  # closing
+    m = dry.mark()
+    dry.stop().wait(600).open().wait(5000)
+    assert dry.actions(m) == ["STOP", "OPEN"], dry.trace(m)
