@@ -438,7 +438,16 @@ def test_delayed_toggle_during_calibration_learns_no_end(dc_delay: Door) -> None
     d = dc_delay.load(0, 0, 0, True, False)
     d.closing_delay(5)
     m = d.mark()
-    d.steps(6, +1, 300).toggle().steps(16, +1, 300).wait(500).wait(3000)
+    # The last step lands 4.5 s after the Toggle and the delayed pulse goes out at 5 s, right after
+    # it: the door stops on the pulse. Not an AssertionError, so the expected failure on main cannot
+    # hide a setup where the pulse no longer follows the last step
+    d.steps(6, +1, 300).toggle().steps(16, +1, 300)
+    last = d.now
+    d.wait(500)
+    pulses = d.since(m, kind="action")
+    if [e.text for e in pulses] != ["TOGGLE"] or not last < pulses[0].t <= last + 500:
+        pytest.fail("setup: the delayed pulse must go out right after the last step")
+    d.wait(3000)
     assert d.actions(m) == ["TOGGLE"], d.trace(m)
     assert d.calibration[4] is False, d.trace(m)
 
