@@ -646,3 +646,52 @@ def test_position_in_a_wall_started_moves_first_steps_waits_for_the_stop(
     assert acts[1].t >= stopped[0].t, dc.trace(m)
     # the move's own timer ends it: 0.3 of a 10 s close
     assert acts[2].t - acts[1].t >= 3000, dc.trace(m)
+
+
+@known_bug(
+    "A Stop during the closing delay is ignored as the door is not moving, and the held-back close still goes out"
+)
+def test_stop_during_the_closing_delay_cancels_the_close(dc_delay: Door) -> None:
+    """The closing delay is a warning before the door moves: a Stop in it cancels the close."""
+    dc_delay.durations(18, 18).closing_delay(5).calibrated(at=100)
+    m = dc_delay.mark()
+    dc_delay.close().wait(2000).stop().wait(6000)
+    assert dc_delay.actions(m) == [], dc_delay.trace(m)
+    assert dc_delay.state == "OPEN", dc_delay.trace(m)
+
+
+@known_bug(
+    "An Open during the closing delay is ignored as the door is already open, and the held-back close still goes out"
+)
+def test_open_during_the_closing_delay_cancels_the_close(dc_delay: Door) -> None:
+    """An Open in the closing delay cancels the close: the door stays open."""
+    dc_delay.durations(18, 18).closing_delay(5).calibrated(at=100)
+    m = dc_delay.mark()
+    dc_delay.close().wait(2000).open().wait(6000)
+    assert dc_delay.actions(m) == [], dc_delay.trace(m)
+    assert dc_delay.state == "OPEN", dc_delay.trace(m)
+
+
+@known_bug(
+    "A Stop during the closing delay is ignored as the door is not moving, and the held-back close still goes out"
+)
+def test_secplus2_stop_during_the_closing_delay_cancels_the_close(
+    sp2_delay: Door,
+) -> None:
+    """Security+ 2.0: a Stop in the closing delay cancels the close."""
+    sp2_delay.received("OPEN").durations(18, 18).closing_delay(5)
+    m = sp2_delay.mark()
+    sp2_delay.close().wait(2000).stop().wait(6000)
+    assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
+
+
+@known_bug("An Open during the closing delay does not cancel the held-back close")
+def test_secplus2_open_during_the_closing_delay_cancels_the_close(
+    sp2_delay: Door,
+) -> None:
+    """Security+ 2.0: an Open in the closing delay cancels the close, so nothing closes the door."""
+    sp2_delay.received("OPEN").durations(18, 18).closing_delay(5)
+    m = sp2_delay.mark()
+    sp2_delay.close().wait(2000).open().wait(6000)
+    acts = sp2_delay.actions(m)
+    assert "TOGGLE" not in acts and "CLOSE" not in acts, sp2_delay.trace(m)
