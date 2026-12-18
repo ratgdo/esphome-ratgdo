@@ -126,3 +126,46 @@ def test_position_after_a_stop_without_an_encoder_moves_once(dry: Door) -> None:
     dry.stop().wait(600).position(0.2).wait(20000)
     assert dry.actions(m).count("STOP") == 2, dry.trace(m)
     assert len(dry.actions(m)) == 3, dry.trace(m)
+
+
+@known_bug(
+    "Limit switches report no stop, so main drops a Close sent while the door opens"
+)
+def test_close_while_opening_without_an_encoder_is_sent(dry: Door) -> None:
+    """Limit switches report no stop, so the Close behind the STOP must not wait for one."""
+    dry.close_limit(True).close_limit(False).wait(300)  # opening
+    m = dry.mark()
+    dry.close().wait(5000)
+    assert dry.actions(m) == ["STOP", "TOGGLE"], dry.trace(m)
+
+
+@known_bug(
+    "Main pulses a second STOP for a Close after a Stop mid-open, then drops the Close"
+)
+def test_close_after_a_stop_mid_open_without_an_encoder_is_sent(dry: Door) -> None:
+    """The state still reads OPENING after the Stop: the Close must not pulse a second STOP."""
+    dry.close_limit(True).close_limit(False).wait(300)  # opening
+    m = dry.mark()
+    dry.stop().wait(600).close().wait(5000)
+    assert dry.actions(m) == ["STOP", "TOGGLE"], dry.trace(m)
+
+
+@known_bug(
+    "Main pulses a second STOP while the state still reads CLOSING, restarting the door"
+)
+def test_second_stop_without_an_encoder_is_not_sent(dry: Door) -> None:
+    """A second STOP pulse on a single-button opener starts the stopped door again."""
+    dry.open_limit(True).open_limit(False).wait(300)  # closing
+    m = dry.mark()
+    dry.stop().wait(600).stop().wait(5000)
+    assert dry.actions(m) == ["STOP"], dry.trace(m)
+
+
+@known_bug("Main drops a position request made while a limit-switch door moves")
+def test_position_while_moving_without_an_encoder_moves(dry: Door) -> None:
+    """A position request while the door moves stops it, then moves to the position."""
+    dry.durations(10, 10)
+    dry.open_limit(True).open_limit(False).wait(300)  # closing
+    m = dry.mark()
+    dry.position(0.25).wait(25000)
+    assert dry.actions(m) == ["STOP", "CLOSE", "STOP"], dry.trace(m)
