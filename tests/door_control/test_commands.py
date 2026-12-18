@@ -360,3 +360,16 @@ def test_toggle_clears_the_intended_direction(dc: Door) -> None:
     dc.toggle().wait(300).steps(4, +1, 300).wait(3000)
     assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
     assert not dc.logs("Wrong direction detected", m), dc.trace(m)
+
+
+@known_bug("An Open queued behind a STOP that starts the resting door is lost")
+def test_open_queued_behind_a_stop_that_starts_the_door_is_kept(dc: Door) -> None:
+    """The opener ignores a position move, and the position timer's STOP pulse then starts the
+    resting door; an Open queued behind it waits for that move to end instead of expiring.
+    """
+    dc.durations(10, 10).calibrated(at=50)
+    dc.open().steps(20, +1, 150).wait(3000)  # a fast move: the watchdog learns its 2 s
+    m = dc.mark()
+    dc.position(0.8).wait(1100)
+    dc.open().wait(300).steps(40, -1, 150).wait(4000)
+    assert dc.actions(m) == ["OPEN", "STOP", "OPEN"], dc.trace(m)
