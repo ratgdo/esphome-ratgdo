@@ -243,8 +243,8 @@ def test_wrong_direction_caught_before_motion_is_reported_still_retries(
     assert dc.actions(m) == ["TOGGLE", "STOP", "CLOSE"], dc.trace(m)
 
 
-def test_a_door_restarted_while_a_stop_lands_can_be_stopped_again(dc: Door) -> None:
-    """The STOP expiry is not stretched by steps: a wall button restart is not locked out."""
+def test_a_door_restarted_after_a_stop_can_be_stopped_again(dc: Door) -> None:
+    """A wall button restarts the door after ratgdo's STOP; a later Stop must still pulse."""
     dc.calibrated(at=50)
     dc.close().steps(4, -1, 300)
     m = dc.mark()
