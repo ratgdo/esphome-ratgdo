@@ -74,9 +74,9 @@ protected:
     void send_action_(DoorAction action);
     DoorAction close_action_();
 #ifdef RATGDO_USE_CLOSING_DELAY
-    bool cancel_delayed_close_();
+    bool cancel_delayed_action_();
 #else
-    bool cancel_delayed_close_() { return false; } // nothing is ever held back
+    bool cancel_delayed_action_() { return false; } // nothing is ever held back
 #endif
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
     DoorState state_after_press_(DoorAction action);
