@@ -6,6 +6,8 @@ Tests marked known_bug are cases main gets wrong, written as the behaviour wante
 
 from __future__ import annotations
 
+import pytest
+
 from .door import Door, known_bug
 
 
@@ -211,3 +213,71 @@ def test_secplus1_close_cancels_the_open_sequence(sp1: Door) -> None:
     assert sp1.toggles(m) == 2
     sp1.wait(600).opener("STOPPED").wait(3000)
     assert sp1.toggles(m) == 2, sp1.trace(m)
+
+
+# (uses only what the file already imports: Door; add `import pytest` at the top for the parametrize)
+
+
+@pytest.mark.parametrize(
+    ("resp", "state"),
+    [
+        (0x00, "STOPPED"),
+        (0x06, "STOPPED"),
+        (0x02, "OPEN"),
+        (0x52, "OPEN"),
+        (0x05, "CLOSED"),
+        (0x45, "CLOSED"),
+        (0x01, "OPENING"),
+        (0x04, "CLOSING"),
+    ],
+)
+def test_status_low_bits_set_the_state(sp1: Door, resp: int, state: str) -> None:
+    """#171: the low three bits of a QUERY_DOOR_STATUS response are the door state; the upper bits
+    are ignored (except 0x51, closed at rest)."""
+    sp1.status(resp).status(resp)
+    assert sp1.state == state, sp1.trace()
+
+
+@pytest.mark.parametrize("resp", [0x03, 0x07, 0x43])
+def test_status_with_no_door_state_is_ignored(sp1: Door, resp: int) -> None:
+    """#171: low bits 0x3 and 0x7 are no door state; the report changes nothing."""
+    sp1.opener("CLOSED")
+    m = sp1.mark()
+    sp1.status(resp).status(resp)
+    assert sp1.states(m) == []
+    assert sp1.state == "CLOSED"
+
+
+def test_open_while_closing_is_one_toggle(sp1: Door) -> None:
+    """#171: a toggle while closing reverses the door, so Open from CLOSING is one toggle."""
+    sp1.opener("OPEN").close().wait(600).opener("CLOSING").wait(3000)
+    m = sp1.mark()
+    sp1.open().wait(600).opener("OPENING").wait(3000)
+    assert sp1.toggles(m) == 1, sp1.trace(m)
+    assert sp1.state == "OPENING"
+
+
+def test_open_at_open_sends_no_toggle(sp1: Door) -> None:
+    """#171: with one button a toggle at OPEN would close the door; Open there sends nothing."""
+    sp1.opener("OPEN")
+    m = sp1.mark()
+    sp1.open().wait(3000)
+    assert sp1.toggles(m) == 0, sp1.trace(m)
+
+
+def test_close_at_closed_sends_no_toggle(sp1: Door) -> None:
+    """#171: a CLOSE reaching Secplus1 at CLOSED (an obstruction sensor makes DoorControl send
+    CLOSE, #298) must not toggle, which would open the door."""
+    sp1.obstruction_sensor().opener("CLOSED")
+    m = sp1.mark()
+    sp1.close().wait(3000)
+    assert sp1.toggles(m) == 0, sp1.trace(m)
+
+
+def test_close_from_stopped_with_obstruction_sensor_is_one_toggle(sp1: Door) -> None:
+    """#171: from STOPPED the toggle closes, so a CLOSE there is one toggle."""
+    sp1.obstruction_sensor().opener("STOPPED")
+    m = sp1.mark()
+    sp1.close().wait(600).opener("CLOSING").wait(3000)
+    assert sp1.toggles(m) == 1, sp1.trace(m)
+    assert sp1.state == "CLOSING"

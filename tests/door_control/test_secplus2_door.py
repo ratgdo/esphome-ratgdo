@@ -91,3 +91,16 @@ def test_close_while_opening_sends_stop_then_close(sp2: Door) -> None:
         "nibble=0",
         "nibble=0",
     ]
+
+
+def test_status_packet_clear_bits(sp2: Door) -> None:
+    """#149, #132: the learn (byte2 bit 5), light (bit 1) and lock (bit 0) bits clear report
+    INACTIVE, OFF and UNLOCKED, not UNKNOWN."""
+    m = sp2.mark()
+    sp2.sp2_status("OPEN")
+    assert [e.text for e in sp2.since(m, "received")] == [
+        "light OFF",
+        "lock UNLOCKED",
+        "obstruction CLEAR",
+        "learn INACTIVE",
+    ]
