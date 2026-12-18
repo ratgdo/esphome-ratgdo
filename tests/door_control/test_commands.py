@@ -436,9 +436,8 @@ def test_position_close_with_a_closing_delay_runs_its_full_time(dc_delay: Door) 
     dc_delay.durations(18, 18).closing_delay(5).calibrated(at=100)
     m = dc_delay.mark()
     dc_delay.position(0.5).wait(5000)
-    dc_delay.steps(60, -1, 180).wait(
-        3000
-    )  # the door closes after the delay, 18 s for 100 steps
+    # the door closes after the delay (18 s for 100 steps): 50 steps to 50 %, then one as it stops
+    dc_delay.steps(51, -1, 180).wait(3000)
     acts = dc_delay.since(m, "action")
     assert [e.text for e in acts] == ["CLOSE", "STOP"], dc_delay.trace(m)
     assert 8700 <= acts[1].t - acts[0].t <= 9300, dc_delay.trace(m)
@@ -456,7 +455,7 @@ def test_short_position_close_with_a_longer_closing_delay_stops_after_the_close(
     dc_delay.durations(18, 18).closing_delay(5).calibrated(at=100)
     m = dc_delay.mark()
     dc_delay.position(0.9).wait(5000)
-    dc_delay.steps(15, -1, 180).wait(3000)
+    dc_delay.steps(11, -1, 180).wait(3000)  # 10 steps to 90 %, then one as it stops
     acts = dc_delay.since(m, "action")
     assert [e.text for e in acts] == ["CLOSE", "STOP"], dc_delay.trace(m)
     assert 1500 <= acts[1].t - acts[0].t <= 2100, dc_delay.trace(m)
