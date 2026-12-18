@@ -20,8 +20,9 @@ namespace esphome::ratgdo {
 //   OPEN      door_open() once the door is at rest (Open while a STOP is on its way)
 //   CLOSE     door_close() once the door is at rest (Close while closing behind a STOP or a
 //             position move), with its TOGGLE fallback when no obstruction sensor is detected
-//   CLOSE_AFTER_STOP  Close while opening: an explicit CLOSE at STOPPED, door_close() if the door
-//             opened all the way instead
+//   CLOSE_AFTER_STOP  Close while opening: at STOPPED the action a Close from STOPPED sends (an
+//             explicit CLOSE on dry contact encoder builds), door_close() if the door opened
+//             all the way instead
 //   POSITION  move to door_pending_position_ once the door is at rest
 //   RETRY_OPEN, RETRY_CLOSE  a wrong-direction correction: the plain action, sent once, with no
 //             intent so a second wrong-way start is not corrected again
@@ -77,9 +78,7 @@ protected:
     bool press_reverses_(DoorAction action);
     void warn_if_press_reverses_(DoorAction action);
 #endif
-#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
-    bool moving_early_(uint32_t now);
-#endif
+    bool moving_(DoorState state);
 #ifdef RATGDO_USE_ENCODER
     uint32_t encoder_stopped_ms_();
 #endif
