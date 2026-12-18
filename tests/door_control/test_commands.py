@@ -580,3 +580,5 @@ def test_position_in_a_wall_started_moves_first_steps_waits_for_the_stop(
     stopped = dc.logs("Encoder stopped", m)
     assert stopped, dc.trace(m)
     assert acts[1].t >= stopped[0].t, dc.trace(m)
+    # the move's own timer ends it: 0.3 of a 10 s close
+    assert acts[2].t - acts[1].t >= 3000, dc.trace(m)
