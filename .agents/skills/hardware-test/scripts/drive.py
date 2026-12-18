@@ -9,11 +9,12 @@ PLAN is a comma separated list of tokens, run in order. "TOKEN@MS" sleeps MS mil
   toggle | sync | restart    press the Toggle door / Sync / Restart button (Sync needs one in the build)
   reset                      press Encoder Calibration Reset
   rev=0 | rev=1              Encoder Reverse switch
+  soft=0 | soft=1            fake encoder soft stop at the end of fwd / back (on by default)
   odur=S | cdur=S            Opening / Closing duration numbers
   loglevel=NAME              Log level select (Verbose shows the traces)
   dn | up                    one fake encoder step, count down / up (templates/fake_encoder.yaml)
   dn*N | up*N                N steps 30 ms apart in one action call
-  fwd | back | fwdh | backh  fake encoder bursts (120 or 60 cycles, count down / up)
+  fwd | back | fwdh | backh  fake encoder travel (120 cycles with a soft stop, or 60 fast; count down / up)
   press=OBJECT_ID            press any button by object id
   wait=S                     sleep S seconds
 
@@ -61,6 +62,7 @@ ENTITY = {
     **BUTTONS,
     **BURSTS,
     "rev": "encoder_reverse",
+    "soft": "enc_soft_stop",
     "odur": "opening_duration",
     "cdur": "closing_duration",
     "loglevel": "log_level",
@@ -105,7 +107,7 @@ def parse_plan(plan: str) -> list[Step]:
             ok = value == ""
         elif verb == "pos":
             ok = value.isdigit() and 0 <= int(value) <= 100
-        elif verb == "rev":
+        elif verb in ("rev", "soft"):
             ok = value in ("0", "1")
         elif verb in ("odur", "cdur", "wait"):
             try:
@@ -382,7 +384,7 @@ async def run(args: argparse.Namespace) -> None:
                     return
             elif verb == "press":
                 client.button_command(key[value])
-            elif verb == "rev":
+            elif verb in ("rev", "soft"):
                 client.switch_command(key[ENTITY[verb]], value == "1")
             elif verb in ("odur", "cdur"):
                 client.number_command(key[ENTITY[verb]], float(value))

@@ -26,5 +26,10 @@ inline void fake_encoder_burst(bool down, int cycles)
     pinMode(FAKE_ENC_B, INPUT_PULLUP);
 }
 
+// The soft stop at the end of a full travel: single steps after these gaps, as a real opener slows near
+// its limit.
+static constexpr int FAKE_ENC_SOFT_STEPS = 6;
+static constexpr uint32_t FAKE_ENC_SOFT_GAPS_MS[FAKE_ENC_SOFT_STEPS] = { 300, 500, 800, 1300, 2000, 2600 };
+
 // One full quadrature cycle.
 inline void fake_encoder_step(bool down) { fake_encoder_burst(down, 1); }

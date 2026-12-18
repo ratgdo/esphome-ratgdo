@@ -152,6 +152,7 @@ def run_plan(monkeypatch, client, plan, settle=0.0, no_motion_check=False):
         "restart,open",
         "pos=101",
         "open@abc",
+        "soft=2",
     ],
 )
 def test_invalid_tokens_are_rejected_before_connecting(plan):
@@ -357,3 +358,9 @@ def test_dry_contact_command_then_steps(monkeypatch, capsys, acknowledged, passe
         with pytest.raises(SystemExit):
             asyncio.run(plan)
         assert "needs loglevel=Verbose" in capsys.readouterr().out
+
+
+def test_soft_stop_switch(monkeypatch):
+    client = FakeClient(entities=[*ENTITIES, "enc_soft_stop"])
+    asyncio.run(run_plan(monkeypatch, client, "soft=0,soft=1"))
+    assert client.sent == ["switch False", "switch True"]

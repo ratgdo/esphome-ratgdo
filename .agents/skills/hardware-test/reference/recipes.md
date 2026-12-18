@@ -1,19 +1,28 @@
 # Proven test cases
 
 Plans use `scripts/drive.py` tokens. On the bench build the count goes down when closing with Encoder
-Reverse off: `dn` is a closing step, `up` an opening step. A full travel of the fake door is the 120-cycle
-burst (`fwd` closes, `back` opens), so a calibrated range is about 120 steps.
+Reverse off: `dn` is a closing step, `up` an opening step. A full travel of the fake door is 120 cycles
+(`fwd` closes, `back` opens), so a calibrated range is about 120 steps.
+
+Real openers slow down near each limit, so encoder step gaps grow at the end of every full move. A full
+travel therefore ends with a soft stop by default: 114 fast cycles, then 6 single steps 300, 500, 800, 1300,
+2000 and 2600 ms apart (about 7.5 s). `soft=0` turns it off for a constant-speed burst; the half travels
+(`fwdh`, `backh`) and timed `up`/`dn` steps are always constant speed, for wobbles and step counts. A plan
+that models a full open or close by hand ends with growing gaps too. Since ratgdo/esphome-ratgdo#755 the
+stop is reported 2 x the move's largest step gap after the last step (at least 2 s, at most 10 s), and the
+first move after a boot uses the 10 s cap until a gap is learned. Do not assume constant step spacing.
 
 ## Calibrating the fake door
 
 | Goal | Plan |
 |---|---|
-| Fully calibrated, door at CLOSED | `rev=0,reset,wait=2,fwd,wait=5,back,wait=5,fwd,wait=5,back,wait=5,fwd,wait=5` |
-| Only the closed end learned | `rev=0,reset,wait=2,fwd,wait=5` (a `back` after it learns the open end too) |
+| Fully calibrated, door at CLOSED | `rev=0,reset,wait=2,fwd,wait=18,back,wait=18,fwd,wait=18,back,wait=18,fwd,wait=18` |
+| Only the closed end learned | `rev=0,reset,wait=2,fwd,wait=18` (a `back` after it learns the open end too) |
 | Uncalibrated | `reset,wait=3` |
 | Mid travel | `backh,wait=4` from CLOSED |
 
-A burst is always a full travel. From mid travel it overshoots the end and extends that boundary, which
+Each `wait=18` covers the soft stop plus the longest stop watchdog; a shorter wait merges two travels into
+one move. A burst is always a full travel. From mid travel it overshoots the end and extends that boundary, which
 changes the range for every later case; go back to an end with timed steps, or recalibrate.
 
 Each burst ends with `Encoder stopped: step=... min=... max=...` and, while learning,

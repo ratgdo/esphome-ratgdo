@@ -3,19 +3,33 @@
 # board itself, so no second board or wiring is needed. It writes no preference: an A/B pair stays
 # comparable. Never add this to a build for a board on a real opener.
 #
-# "Enc fwd" / "Enc back": 120 fast cycles (a whole door travel in about 0.2 s), the count going down /
-# up; "half" variants do 60. The steps action gives timed single steps for state-machine cases.
+# "Enc fwd" / "Enc back": a whole door travel of 120 cycles, the count going down / up. Real openers slow
+# down near each limit, so with the "Enc soft stop" switch on (the default) the travel is 114 fast cycles
+# (about 0.2 s) and then 6 single steps with growing gaps (300, 500, 800, 1300, 2000, 2600 ms, about 7.5 s);
+# off, it is 120 fast cycles. "half" variants always do 60 fast cycles. The steps action gives timed single
+# steps for state-machine cases.
 # Every sequence starts and ends with both pins high (idle with pull-ups): a sequence that starts at
 # 00 from an idle 11 is an invalid quadrature transition and no step is counted.
+switch:
+  - platform: template
+    name: "Enc soft stop"
+    id: enc_soft_stop
+    optimistic: true
+    restore_mode: ALWAYS_ON
+
 button:
   - platform: template
     name: "Enc fwd"
     on_press:
-      - lambda: fake_encoder_burst(true, 120);
+      - script.execute:
+          id: enc_full
+          down: true
   - platform: template
     name: "Enc back"
     on_press:
-      - lambda: fake_encoder_burst(false, 120);
+      - script.execute:
+          id: enc_full
+          down: false
   - platform: template
     name: "Enc fwd half"
     on_press:
@@ -30,6 +44,23 @@ esphome:
     - fake_encoder.h
 
 script:
+  - id: enc_full
+    parameters:
+      down: bool
+    then:
+      - lambda: |-
+          fake_encoder_burst(down, id(enc_soft_stop).state ? 120 - FAKE_ENC_SOFT_STEPS : 120);
+      - if:
+          condition:
+            lambda: return id(enc_soft_stop).state;
+          then:
+            - repeat:
+                count: !lambda return FAKE_ENC_SOFT_STEPS;
+                then:
+                  - delay: !lambda return FAKE_ENC_SOFT_GAPS_MS[iteration];
+                  - lambda: |-
+                      fake_encoder_step(down);
+                      ESP_LOGI("stepper", "soft stop step dir=%d", down ? 1 : -1);
   - id: enc_stepper
     # queued: a steps call made while one runs waits its turn instead of cutting it short
     mode: queued
