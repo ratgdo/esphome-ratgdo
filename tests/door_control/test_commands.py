@@ -431,3 +431,14 @@ def test_stop_before_the_correction_stop_cancels_the_retry(dc: Door) -> None:
     dc.close().steps(2, +1, 100).wait(100)
     dc.stop().wait(3000)
     assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+
+
+def test_lone_stop_on_a_slow_coast_does_not_warn(dc: Door) -> None:
+    """Nothing waits behind a lone STOP, so its expiry drops nothing: no warning while the door
+    coasts to a stop.
+    """
+    dc.calibrated(at=50).steps(4, +1, 1500)  # a slow door: the watchdog waits 3 s
+    m = dc.mark()
+    dc.stop().wait(2400).steps(1, +1).wait(8000)  # one more step as it coasts
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+    assert not [e for e in dc.since(m, "log") if e.text.startswith("W ")], dc.trace(m)
