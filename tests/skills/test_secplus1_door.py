@@ -60,6 +60,8 @@ class FakeRatgdo:
 
     def subscribe_logs(self, cb, log_level=None):
         self.log_cb = cb
+        for line in getattr(self, "logs", []):
+            cb(log(line))
 
     def subscribe_states(self, cb):
         if self.door is not None:
@@ -202,3 +204,21 @@ def test_fewer_action_lines_than_commands_is_incomplete(monkeypatch):
     ratgdo.actions = False
     with pytest.raises(SystemExit):
         run(monkeypatch, "open_close_from_ends", FakeOpener(), ratgdo)
+
+
+def test_stopped_at_an_end_position_passes_with_the_decoded_state(monkeypatch):
+    """STOPPED keeps the last position (here 0); the decoded state in the log proves it."""
+    ratgdo = FakeRatgdo(door=(0.0, "IDLE"))
+    ratgdo.logs = ["[D][ratgdo:122]: Door state=STOPPED"]
+    lines = run(monkeypatch, "open_from_stopped_no_reply", FakeOpener(), ratgdo)
+    assert lines[-1].startswith("END fake door=STOPPED")
+
+
+def test_stopped_without_the_decoded_state_is_incomplete(monkeypatch):
+    with pytest.raises(SystemExit):
+        run(
+            monkeypatch,
+            "open_from_stopped_no_reply",
+            FakeOpener(),
+            FakeRatgdo(door=(0.0, "IDLE")),
+        )
