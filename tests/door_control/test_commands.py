@@ -137,9 +137,10 @@ def test_correct_direction_is_left_alone(dc: Door) -> None:
 
 def test_stopped_watchdog_is_rearmed_by_every_step(dc: Door) -> None:
     dc.calibrated(at=50)
-    dc.steps(2, +1, 300)
+    # 1.9 s apart: a watchdog armed only by the first step (2 s on main) fires before the check
+    dc.steps(1, +1).wait(1900).steps(1, +1).wait(1900)
     assert dc.timer_pending("encoder_stopped")
-    dc.wait(3000)
+    dc.wait(12000)
     assert not dc.timer_pending("encoder_stopped")
 
 
