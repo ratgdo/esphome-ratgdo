@@ -1,5 +1,6 @@
 """Security+ 2.0 boards, where the opener reports the door state and the encoder, if fitted,
-adds position and manual-operation detection. Records main's behaviour as of #749."""
+adds position and manual-operation detection. Tests marked known_bug are cases main gets wrong,
+written as the behaviour wanted."""
 
 from __future__ import annotations
 
