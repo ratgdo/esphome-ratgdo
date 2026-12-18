@@ -186,3 +186,26 @@ def test_position_after_a_stop_without_an_encoder_runs_from_where_it_stopped(
     assert [e.text for e in acts] == ["STOP", "CLOSE", "STOP"], dry.trace(m)
     assert 4800 <= acts[2].t - acts[1].t <= 5200, dry.trace(m)  # 50 % of 10 s
     assert abs(dry.door_position - 0.2) < 0.03, dry.trace(m)
+
+
+def test_close_after_a_stop_with_a_closing_delay_tracks_from_the_pulse(
+    dry_delay: Door,
+) -> None:
+    """The closing delay holds the queued close back: the estimate starts with the pulse, not
+    while the door still waits.
+    """
+    dry_delay.durations(10, 10).closing_delay(3)
+    dry_delay.close_limit(True).close_limit(False).wait(
+        5000
+    )  # opening from closed, about 50 %
+    m = dry_delay.mark()
+    # the Close's 2 s expiry, then the 3 s closing delay, then 100 ms
+    dry_delay.stop().wait(600).close().wait(5100)
+    acts = dry_delay.since(m, "action")
+    assert [e.text for e in acts] == ["STOP", "TOGGLE"], dry_delay.trace(m)
+    stopped_at = dry_delay.door_position
+    assert 0.45 <= stopped_at <= 0.55, dry_delay.trace(
+        m
+    )  # not moved while the close waited
+    dry_delay.wait(2000)
+    assert abs(stopped_at - dry_delay.door_position - 0.2) < 0.03, dry_delay.trace(m)
