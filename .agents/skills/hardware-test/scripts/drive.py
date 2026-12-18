@@ -351,6 +351,17 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
                 f"WARNING: the Stop is unconfirmed (the door shows {operation}); the door may be moving; check it"
             )
 
+    def answers(verb: str, value: str, against: bool) -> set[str]:
+        """The Door action the first line after this command may name."""
+        if verb == "pos":
+            # A position move opens or closes toward its target (pos=0/100 are a Close/Open)
+            up = int(value) / 100 > state["door"][0]
+            allowed = {"OPEN"} if up else {"CLOSE", "TOGGLE"}
+        else:
+            allowed = set(ANSWERS.get(verb, {"TOGGLE"}))
+        # An Open, Close or position move against the motion stops the door first
+        return allowed | ({"STOP"} if against else set())
+
     def reacted(m: dict) -> bool:
         """The cover's operation changed in the window; with injected steps in it, a change before the
         first step or the firmware's own Door action line, since the steps change the cover by themselves.
@@ -365,12 +376,7 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
         # command: a later line can be the firmware's own STOP (a position timer)
         if end_acts <= m["acts"]:
             return False
-        first = action_verbs[m["acts"]]
-        # An Open or Close against the motion stops the door first
-        allowed = ANSWERS.get(m["verb"], {"TOGGLE"}) | (
-            {"STOP"} if m["against"] else set()
-        )
-        return m["verb"] == "pos" or first in allowed
+        return action_verbs[m["acts"]] in m["answers"]
 
     def end_checks() -> None:
         """The run's own checks: net step count, a reaction to every door command, states arrived."""
@@ -445,7 +451,7 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
                     {
                         "text": step.text,
                         "verb": verb,
-                        "against": against,
+                        "answers": answers(verb, value, against),
                         "ops": door_changes[0],
                         "acts": door_actions[0],
                         "step_ops": None,

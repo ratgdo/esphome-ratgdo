@@ -29,7 +29,9 @@ def fake_compare(monkeypatch, image_a, image_b, lines_a, lines_b):
     """Run compare() with load_image and code_lines replaced by fixed results."""
     images = {"a": image_a, "b": image_b}
     lines = {"a": lines_a, "b": lines_b}
-    monkeypatch.setattr(cc, "load_image", lambda objdump, elf: images[str(elf)])
+    monkeypatch.setattr(
+        cc, "load_image", lambda objdump, elf, nm=None: images[str(elf)]
+    )
     monkeypatch.setattr(
         cc, "code_lines", lambda objdump, elf, *, image: lines[str(elf)]
     )
@@ -186,3 +188,40 @@ def test_grown_bss_buffer_differs():
     assert "size .bss: 64 vs 128 bytes" in found
     assert any("buf: 64 -> 128" in line for line in found)
     assert cc.zeroed_differences(a, a) == []
+
+
+@pytest.mark.parametrize(
+    ("objdump", "override", "expected"),
+    [
+        ("/tc/bin/xtensa-lx106-elf-objdump", None, "/tc/bin/xtensa-lx106-elf-nm"),
+        (
+            "C:/tc/bin/xtensa-esp32-elf-objdump.exe",
+            None,
+            "C:/tc/bin/xtensa-esp32-elf-nm.exe",
+        ),
+        ("/tc/bin/objdump-12", "/tc/bin/nm-12", "/tc/bin/nm-12"),
+    ],
+)
+def test_nm_path(objdump, override, expected):
+    assert cc.nm_path(objdump, override) == expected
+
+
+def test_nm_path_that_cannot_be_derived_exits_2():
+    with pytest.raises(SystemExit) as exit_:
+        cc.nm_path("/tc/bin/objdump-12")
+    assert exit_.value.code == 2
+
+
+def test_no_sized_symbols_exits_2(monkeypatch, tmp_path):
+    """An nm that lists nothing would name every pointer by section offset, silently."""
+    elf = tmp_path / "firmware.elf"
+    elf.write_bytes(b"\0" * 0x40)
+    header = (
+        "Idx Name Size VMA LMA File off Algn\n"
+        "  0 .text 00000040 40200000 40200000 00000000 2**2\n"
+        "                  CONTENTS, ALLOC, LOAD, CODE\n"
+    )
+    monkeypatch.setattr(cc, "run", lambda cmd: header if "-h" in cmd else "")
+    with pytest.raises(SystemExit) as exit_:
+        cc.load_image("objdump", elf)
+    assert exit_.value.code == 2

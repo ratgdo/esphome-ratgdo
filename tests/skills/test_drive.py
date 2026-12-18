@@ -559,3 +559,19 @@ def test_close_against_the_motion_is_answered_by_a_stop(monkeypatch, first, pass
     else:
         with pytest.raises(SystemExit):
             asyncio.run(plan)
+
+
+@pytest.mark.parametrize(
+    ("first", "passes"), [("OPEN", True), ("STOP", False), ("CLOSE", False)]
+)
+def test_pos_is_answered_by_a_move_toward_its_target(monkeypatch, first, passes):
+    """pos=80 from 0.5 at rest opens; an earlier move's STOP or a CLOSE does not answer it."""
+    client = FakeClient(moves=False, start=0.5)
+    client.logs_actions = True
+    client.action_verb = first
+    plan = run_plan(monkeypatch, client, "pos=80,up*3")
+    if passes:
+        asyncio.run(plan)
+    else:
+        with pytest.raises(SystemExit):
+            asyncio.run(plan)

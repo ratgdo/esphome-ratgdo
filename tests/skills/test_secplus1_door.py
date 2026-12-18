@@ -330,3 +330,30 @@ def test_the_first_action_line_must_name_the_command(monkeypatch, ratgdo, passes
     else:
         with pytest.raises(SystemExit):
             run(monkeypatch, "open_close_from_ends", FakeOpener(), ratgdo)
+
+
+class FakeRatgdoStopsFirst(FakeRatgdo):
+    """Logs the decoded state after the Open, and answers the Close with a STOP."""
+
+    def __init__(self, decoded_after_open, **kwargs):
+        super().__init__(**kwargs)
+        self.decoded_after_open = decoded_after_open
+
+    def cover_command(self, key, position=None, stop=False):
+        if position == 0.0:
+            self.sent.append("close")
+            self.log_cb(log("[D][ratgdo_secplus1:035]: Door action: STOP"))
+            return
+        super().cover_command(key, position=position, stop=stop)
+        self.log_cb(log(f"[D][ratgdo:126]: Door state={self.decoded_after_open}"))
+
+
+@pytest.mark.parametrize(("decoded", "passes"), [("OPENING", True), ("OPEN", False)])
+def test_a_stop_answers_a_close_only_against_the_motion(monkeypatch, decoded, passes):
+    """Close while ratgdo reads OPENING stops the door first; at OPEN a STOP is not its answer."""
+    ratgdo = FakeRatgdoStopsFirst(decoded, door=(1.0, "IDLE"))
+    if passes:
+        run(monkeypatch, "close_while_opening", FakeOpener(), ratgdo)
+    else:
+        with pytest.raises(SystemExit):
+            run(monkeypatch, "close_while_opening", FakeOpener(), ratgdo)

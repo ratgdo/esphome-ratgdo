@@ -1,6 +1,6 @@
 """Compare two ratgdo builds: same machine code and same constant data, apart from addresses.
 
-  compare_code.py BUILD_DIR_A BUILD_DIR_B [--objdump PATH]
+  compare_code.py BUILD_DIR_A BUILD_DIR_B [--objdump PATH] [--nm PATH]
 
 Every loaded section with contents is compared, and so is its size. Code sections (names ending in
 "text") are disassembled; all others are compared as 32-bit words. A value that points into the
@@ -155,9 +155,19 @@ def find_objdump(build: Path, override: str | None) -> str:
     fail("objdump not found next to the build's compiler; pass --objdump")
 
 
-def load_image(objdump: str, elf: Path) -> Image:
+def nm_path(objdump: str, override: str | None = None) -> str:
+    """nm from the same toolchain as objdump, or the --nm given."""
+    if override:
+        return override
+    nm = re.sub(r"objdump(\.exe)?$", r"nm\1", objdump)
+    if nm == objdump:
+        fail(f"cannot tell the nm next to {objdump}; pass --nm")
+    return nm
+
+
+def load_image(objdump: str, elf: Path, nm: str | None = None) -> Image:
     """The ELF's loaded sections with contents (read straight from the file), and its sized symbols."""
-    nm = re.sub(r"objdump$", "nm", objdump)
+    nm = nm_path(objdump, nm)
     blob = elf.read_bytes()
     lines = run([objdump, "-h", str(elf)]).splitlines()
     sections, zeroed = [], {}
@@ -196,6 +206,9 @@ def load_image(objdump: str, elf: Path) -> Image:
             symbols.append((addr, size, parts[3]))
             if BUILD_INFO.search(parts[3]):
                 blank.append((addr, addr + size))
+    if not symbols:
+        # Without symbols every pointer is named by section offset and the build info is not blanked
+        fail(f"{nm} listed no sized symbols in {elf}")
     return Image(sections, number_duplicates(symbols), blank, zeroed)
 
 
@@ -318,9 +331,9 @@ def zeroed_differences(image_a: Image, image_b: Image) -> list[str]:
     return out
 
 
-def compare(objdump: str, elf_a: Path, elf_b: Path) -> list[str]:
+def compare(objdump: str, elf_a: Path, elf_b: Path, nm: str | None = None) -> list[str]:
     def side(elf: Path) -> tuple[Image, list[str]]:
-        image = load_image(objdump, elf)
+        image = load_image(objdump, elf, nm)
         return image, code_lines(objdump, elf, image=image)
 
     with ThreadPoolExecutor(2) as pool:  # the two builds' objdump runs overlap
@@ -373,10 +386,14 @@ def main() -> None:
     parser.add_argument("build_a", type=Path)
     parser.add_argument("build_b", type=Path)
     parser.add_argument("--objdump")
+    parser.add_argument(
+        "--nm", help="nm of the same toolchain, when its path does not follow objdump's"
+    )
     args = parser.parse_args()
     elf_a, elf_b = find_elf(args.build_a), find_elf(args.build_b)
     print(f"A: {elf_a}\nB: {elf_b}")
-    differences = compare(find_objdump(args.build_a, args.objdump), elf_a, elf_b)
+    objdump = find_objdump(args.build_a, args.objdump)
+    differences = compare(objdump, elf_a, elf_b, nm_path(objdump, args.nm))
     if differences:
         print("different")
         print("\n".join(differences))
