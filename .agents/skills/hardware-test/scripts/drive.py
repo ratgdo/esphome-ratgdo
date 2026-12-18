@@ -196,6 +196,16 @@ async def run(args: argparse.Namespace) -> None:
     # counts when sent, at the first injected fake-encoder motion, and at its end.
     sent_moves: list[dict] = []
     pattern = re.compile(args.filter)
+    # Cleanup bookkeeping. "moved": a door command may have set the door moving, so a failure sends
+    # Stop. "stop": the plan's own stop attempt since then. "reversal": a command against the motion
+    # under way, which the firmware carries out as STOP and then the move; until the cover has rested
+    # and moved again, a cleanup Stop could land between the two and restart a single-button door.
+    track: dict[str, object] = {
+        "moved": False,
+        "stop": None,
+        "reversal": False,
+        "rested": False,
+    }
 
     def on_state(s) -> None:
         obj = name.get(s.key)
@@ -203,6 +213,13 @@ async def run(args: argparse.Namespace) -> None:
         if state.get(obj) != value:
             if obj == "door" and (state.get("door") or (None, None))[1] != value[1]:
                 door_changes[0] += 1
+                if track["reversal"]:
+                    if value[1] == "IDLE":
+                        track["rested"] = True
+                    elif track[
+                        "rested"
+                    ]:  # the reversal's own move has started: a Stop is safe again
+                        track.update(moved=True, stop=None, reversal=False)
             state[obj] = value
             if obj == "encoder" and "encoder_start" not in state:
                 state["encoder_start"] = value
@@ -322,8 +339,6 @@ async def run(args: argparse.Namespace) -> None:
             raise SystemExit(1)
 
     # a door command went out; a failure after it sends Stop before giving up
-    moved = False
-    stop_attempt = None  # the plan's own stop attempt after its last door command
     try:
         for step in args.steps:
             if step.gap_ms:
@@ -331,7 +346,12 @@ async def run(args: argparse.Namespace) -> None:
             if dropped.is_set():
                 raise SystemExit(f"connection lost before {step.text!r}")
             verb, value = step.verb, step.value
-            door_was_moving = state.get("door", (0, "IDLE"))[1] != "IDLE"
+            position, operation = state.get("door", (0, "IDLE"))
+            door_was_moving = operation != "IDLE"
+            going = {"open": "IS_OPENING", "close": "IS_CLOSING"}.get(verb)
+            if verb == "pos":
+                going = "IS_OPENING" if int(value) / 100 > position else "IS_CLOSING"
+            against = door_was_moving and going is not None and going != operation
             door_pulse = verb == "toggle" or (verb == "press" and value in DOOR_BUTTONS)
             checked = (
                 verb in ("open", "close", "pos") or door_pulse
@@ -398,10 +418,13 @@ async def run(args: argparse.Namespace) -> None:
             # press= of a door button counts like toggle; any other press leaves this as it was.
             # A Stop, or a toggle or press sent while the door moved, is the plan's own stop attempt:
             # cleanup sends no further pulse after it, since on a single-button opener that restarts the door
-            if verb == "stop" or (door_pulse and door_was_moving):
-                moved, stop_attempt = False, step.text
+            # A command against the motion under way stops the door first (see track above).
+            if verb == "stop" or (door_pulse and door_was_moving) or against:
+                track.update(
+                    moved=False, stop=step.text, reversal=against, rested=False
+                )
             elif verb in DOOR_VERBS or door_pulse:
-                moved, stop_attempt = True, None
+                track.update(moved=True, stop=None, reversal=False)
             ev(f"SENT {step.text}")
         # The settle and the final check stay inside the guard: Ctrl-C or a failed check here
         # still stops a door the plan set moving
@@ -411,18 +434,18 @@ async def run(args: argparse.Namespace) -> None:
             raise SystemExit(1)
         end_checks()
     except BaseException:  # includes CancelledError and KeyboardInterrupt
-        if moved and dropped.is_set():
+        if track["moved"] and dropped.is_set():
             ev("NOT SENT stop: the connection had already dropped; check the door")
-        elif moved:
+        elif track["moved"]:
             try:
                 await stop_door()
             except BaseException as err:  # noqa: BLE001 - keep the original error, report this one
                 ev(f"stop after the failure did not go out: {err!r}; check the door")
-        elif stop_attempt:
+        elif track["stop"]:
             operation = state.get("door", (0, "IDLE"))[1]
             ev(
-                f"NOT SENT stop: the plan already sent {stop_attempt} and the door shows {operation}; "
-                "a rejected Stop leaves the door moving; check the door"
+                f"NOT SENT stop: the plan already sent {track['stop']} and the door shows {operation}; "
+                "a rejected Stop or an unfinished reversal leaves the door moving; check the door"
             )
         raise
     closing = True

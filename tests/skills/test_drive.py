@@ -364,3 +364,36 @@ def test_soft_stop_switch(monkeypatch):
     client = FakeClient(entities=[*ENTITIES, "enc_soft_stop"])
     asyncio.run(run_plan(monkeypatch, client, "soft=0,soft=1"))
     assert client.sent == ["switch False", "switch True"]
+
+
+def test_cancel_during_a_reversal_sends_no_stop(monkeypatch, capsys):
+    """Close while opening makes the firmware stop the door first; a cleanup Stop could restart it."""
+    client = FakeClient()
+    asyncio.run(
+        cancel_when_parked(run_plan(monkeypatch, client, "open,wait=2,close,wait=30"))
+    )
+    assert client.sent == ["position 1.0", "position 0.0"]
+    assert "unfinished reversal" in capsys.readouterr().out
+
+
+def test_reversal_counts_as_moving_once_the_new_move_starts(monkeypatch):
+    """After the cover rests and moves the other way, a failure stops it again."""
+    client = FakeClient()
+    plan = run_plan(monkeypatch, client, "open,wait=2,close,wait=30")
+
+    async def go():
+        task = asyncio.ensure_future(plan)
+        parked = asyncio.Event()
+        PARKED.append(parked)
+        await asyncio.wait_for(parked.wait(), 10)  # parked in wait=30, after the close
+        idle, closing = SimpleNamespace(name="IDLE"), SimpleNamespace(name="IS_CLOSING")
+        client.on_state(SimpleNamespace(key=0, position=0.4, current_operation=idle))
+        client.on_state(
+            SimpleNamespace(key=0, position=0.38, current_operation=closing)
+        )
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(go())
+    assert client.sent == ["position 1.0", "position 0.0", "stop"]
