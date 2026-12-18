@@ -285,3 +285,15 @@ def test_close_from_stopped_with_obstruction_sensor_is_one_toggle(sp1: Door) -> 
     sp1.close().wait(600).opener("CLOSING").wait(3000)
     assert sp1.toggles(m) == 1, sp1.trace(m)
     assert sp1.state == "CLOSING"
+
+
+def test_secplus1_toggle_replaces_the_open_sequence(sp1: Door) -> None:
+    """A Toggle reaches the opener as its own press: the toggle the Open still had queued for
+    STOPPED is stale and must not follow it.
+    """
+    sp1.opener("STOPPED")
+    m = sp1.mark()
+    sp1.open().wait(600).opener("CLOSING").toggle()
+    assert sp1.toggles(m) == 3, sp1.trace(m)
+    sp1.wait(600).opener("STOPPED").wait(3000)
+    assert sp1.toggles(m) == 3, sp1.trace(m)
