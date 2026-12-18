@@ -338,3 +338,19 @@ def test_position_after_a_stop_with_an_open_output_is_sent(dry: Door) -> None:
     m = dry.mark()
     dry.stop().wait(3000).position(0.8).wait(10000)
     assert dry.actions(m) == ["STOP", "OPEN", "STOP"], dry.trace(m)
+
+
+@known_bug(
+    "A position request after a Stop on a limit-switch board sends a second STOP and drops the move"
+)
+def test_position_the_press_would_move_toward_is_sent(dry: Door) -> None:
+    """After a Stop mid-open, one press closes the door: a move down is timed from the press."""
+    dry.durations(10, 10).close_limit(True).close_limit(False).wait(
+        3000
+    )  # opening, near 30 %
+    m = dry.mark()
+    dry.stop().wait(3000).position(0.1).wait(5000)
+    acts = dry.since(m, "action")
+    assert [e.text for e in acts] == ["STOP", "CLOSE", "STOP"], dry.trace(m)
+    assert 1800 <= acts[2].t - acts[1].t <= 2200, dry.trace(m)  # 20 % of 10 s
+    assert dry.state == "STOPPED", dry.trace(m)
