@@ -74,6 +74,9 @@ ENCODER_VERBS = {*BURSTS, "rev", "reset"}
 DOOR_VERBS = {"open", "close", "pos", "toggle"}
 # Buttons that pulse the door; press= of any other button is not a door command
 DOOR_BUTTONS = {"toggle_door"}
+# The Door action a command's first line must name; a dry contact Close without obstruction sensors
+# goes out as a TOGGLE, and a toggle or a door button press is a TOGGLE
+ANSWERS = {"open": {"OPEN"}, "close": {"CLOSE", "TOGGLE"}}
 
 
 @dataclass
@@ -169,6 +172,8 @@ async def run(args: argparse.Namespace) -> None:
         raise SystemExit(f"the device has no {', '.join(missing)}; nothing was sent")
     select = next((e for e in ents if e.object_id == "log_level"), None)
     options = list(getattr(select, "options", []) or [])
+    if select is not None and not options and "loglevel" in verbs:
+        print("NOTE loglevel value not checked: the log level select lists no options")
     if bad := [
         s.value
         for s in args.steps
@@ -195,6 +200,7 @@ async def run(args: argparse.Namespace) -> None:
     door_actions = [
         0
     ]  # ratgdo "Door action" log lines: the firmware acting on a command (Verbose)
+    action_verbs: list[str] = []  # the action each of those lines names, in order
     # Door commands that should move the door. Each window runs to the next cover command and records the
     # counts when sent, at the first injected fake-encoder motion, and at its end.
     sent_moves: list[dict] = []
@@ -235,6 +241,8 @@ async def run(args: argparse.Namespace) -> None:
         # "already fully open/closed. Ignoring door action" is the firmware answering the command too
         if "door action" in text.lower():
             door_actions[0] += 1
+            m = re.search(r"door action: ([A-Z_]+)", text, re.IGNORECASE)
+            action_verbs.append(m.group(1).upper() if m else "")
         # The firmware's own STOP (a position timer, a correction) also stopped the door: until the
         # cover rests and moves again, a cleanup pulse could restart a single-button opener. Only the
         # Verbose log shows it.
@@ -251,6 +259,13 @@ async def run(args: argparse.Namespace) -> None:
     if "door" not in state:
         raise SystemExit("the door's starting state never arrived; nothing was sent")
     ev(f"START door={state['door']}")
+    if "pos" in verbs and not any(
+        s.verb == "loglevel" and s.value.lower() == "verbose" for s in args.steps
+    ):
+        ev(
+            "WARNING: pos= without loglevel=Verbose: the firmware's own STOP does not show, so a cleanup"
+            " Stop after a failure could restart a single-button door"
+        )
 
     def expects_motion(verb: str, value: str) -> bool:
         """A door command the door should visibly answer; an Open at OPEN or a Close at CLOSED is skipped by design."""
@@ -331,7 +346,14 @@ async def run(args: argparse.Namespace) -> None:
         if m["step_ops"] is None:
             return end_ops > m["ops"]
         end_acts = door_actions[0] if m["end_acts"] is None else m["end_acts"]
-        return m["step_ops"] > m["ops"] or end_acts > m["acts"]
+        if m["step_ops"] > m["ops"]:
+            return True
+        # Only the first Door action line after the command answers it, and only one naming that
+        # command: a later line can be the firmware's own STOP (a position timer)
+        if end_acts <= m["acts"]:
+            return False
+        first = action_verbs[m["acts"]]
+        return m["verb"] == "pos" or first in ANSWERS.get(m["verb"], {"TOGGLE"})
 
     def end_checks() -> None:
         """The run's own checks: net step count, a reaction to every door command, states arrived."""
@@ -400,6 +422,7 @@ async def run(args: argparse.Namespace) -> None:
                 sent_moves.append(
                     {
                         "text": step.text,
+                        "verb": verb,
                         "ops": door_changes[0],
                         "acts": door_actions[0],
                         "step_ops": None,

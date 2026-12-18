@@ -186,6 +186,10 @@ async def run(args: argparse.Namespace, ev) -> None:
             )
         if commands and not toggles[0]:
             problems.append("the fake opener heard no toggle press")
+        if door["state"] in ("OPENING", "CLOSING"):
+            problems.append(
+                f"the fake door is still {door['state']} at the end, so the end state was not checked"
+            )
         # The fake-to-ratgdo direction: at rest, ratgdo must publish the end the fake reports
         want = {"OPEN": 1.0, "CLOSED": 0.0}.get(door["state"])
         # STOPPED keeps the last known position (it can be 0 or 1), so it is proven by the decoded

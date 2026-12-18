@@ -92,7 +92,9 @@ class FakeRatgdo:
 @pytest.fixture(autouse=True)
 def no_waits(monkeypatch):
     async def fast_sleep(seconds):
-        await REAL_SLEEP(0)
+        # A few loop turns, so a travel started by a toggle finishes before the final check
+        for _ in range(5):
+            await REAL_SLEEP(0)
 
     monkeypatch.setattr(door.asyncio, "sleep", fast_sleep)
 
@@ -129,7 +131,9 @@ def test_toggle_moves_the_model_door(state, last_dir, model, expected):
 
 
 def test_live_line_ends_cleanly(monkeypatch):
-    ratgdo = FakeRatgdo()
+    ratgdo = FakeRatgdo(
+        door=(0.0, "IDLE")
+    )  # the toggle closes the fake door from STOPPED
     lines = run(monkeypatch, "open_from_stopped", FakeOpener(), ratgdo)
     assert lines[-1].startswith("END fake door=")
     assert ratgdo.sent == ["select Verbose", "open", "select Normal"]
@@ -233,3 +237,28 @@ def test_an_earlier_stopped_does_not_prove_a_later_state(monkeypatch):
     ]
     with pytest.raises(SystemExit):
         run(monkeypatch, "open_from_stopped_no_reply", FakeOpener(), ratgdo)
+
+
+def test_fake_door_still_moving_at_the_end_is_incomplete(monkeypatch):
+    """A travel that has not finished leaves no end state to compare, so the run cannot pass."""
+
+    async def stalled_travel(seconds):
+        await REAL_SLEEP(10 if seconds == door.TRAVEL else 0)
+
+    async def fake_connect(host, key, tries=60, on_stop=None):
+        return opener if host == "fake" else ratgdo
+
+    opener, ratgdo = FakeOpener(), FakeRatgdo(door=(1.0, "IDLE"))
+    monkeypatch.setattr(door.asyncio, "sleep", stalled_travel)
+    monkeypatch.setattr(door, "connect", fake_connect)
+    lines = []
+    args = argparse.Namespace(
+        ratgdo="ratgdo",
+        fake="fake",
+        scenario="open_close_from_ends",
+        key=None,
+        fake_key=None,
+    )
+    with pytest.raises(SystemExit):
+        asyncio.run(door.run(args, lines.append))
+    assert "the fake door is still" in lines[-1]

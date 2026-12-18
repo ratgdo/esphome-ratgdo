@@ -71,7 +71,7 @@ class FakeClient:
         if getattr(self, "logs_actions", False):
             self.log_cb(
                 SimpleNamespace(
-                    message=b"[D][ratgdo_dry_contact:082]: Door action: CLOSE"
+                    message=f"[D][ratgdo_dry_contact:082]: Door action: {getattr(self, 'action_verb', 'CLOSE')}".encode()
                 )
             )
         if not stop and self.moves:
@@ -366,6 +366,25 @@ def test_dry_contact_command_then_steps(monkeypatch, capsys, acknowledged, passe
         with pytest.raises(SystemExit):
             asyncio.run(plan)
         assert "needs loglevel=Verbose" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("verb", "passes"), [("TOGGLE", True), ("STOP", False)])
+def test_only_a_matching_door_action_answers_a_command(monkeypatch, verb, passes):
+    """The firmware's own STOP (a position timer) is not the answer to a Close it ignored."""
+    client = FakeClient(moves=False, start=1.0)
+    client.logs_actions = True
+    client.action_verb = verb
+    plan = run_plan(monkeypatch, client, "close,dn*3")
+    if passes:
+        asyncio.run(plan)
+    else:
+        with pytest.raises(SystemExit):
+            asyncio.run(plan)
+
+
+def test_pos_without_verbose_warns(monkeypatch, capsys):
+    asyncio.run(run_plan(monkeypatch, FakeClient(), "pos=50"))
+    assert "pos= without loglevel=Verbose" in capsys.readouterr().out
 
 
 def test_soft_stop_switch(monkeypatch):
