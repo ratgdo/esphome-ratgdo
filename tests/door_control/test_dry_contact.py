@@ -354,3 +354,16 @@ def test_position_the_press_would_move_toward_is_sent(dry: Door) -> None:
     assert [e.text for e in acts] == ["STOP", "CLOSE", "STOP"], dry.trace(m)
     assert 1800 <= acts[2].t - acts[1].t <= 2200, dry.trace(m)  # 20 % of 10 s
     assert dry.state == "STOPPED", dry.trace(m)
+
+
+@known_bug(
+    "An Open while a limit-switch door closes leaves it reading CLOSING, even with an open output"
+)
+def test_open_while_closing_with_an_open_output_reads_opening(dry: Door) -> None:
+    """A fitted open output drives the closing door open: it reads OPENING, so a Stop goes out."""
+    dry.discrete_pins().durations(10, 10).open_limit(True).open_limit(False).wait(3000)
+    m = dry.mark()
+    dry.open().wait(3000)
+    assert dry.state == "OPENING", dry.trace(m)
+    dry.stop().wait(1000)
+    assert dry.actions(m) == ["OPEN", "STOP"], dry.trace(m)
