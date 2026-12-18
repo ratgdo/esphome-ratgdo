@@ -411,9 +411,33 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
     }
 }
 
+// A Stop, Open or Toggle during the closing delay calls the held-back close off: the door has not
+// moved yet, so nothing is sent
+#ifdef RATGDO_USE_CLOSING_DELAY
+template <typename Host>
+bool DoorControl<Host>::cancel_delayed_close_()
+{
+    if (*this->host_()->door_action_delayed == DoorActionDelayed::YES) {
+        ESP_LOGD(TAG, "Close cancelled during the closing delay");
+        this->host_()->cancel_timeout(TIMEOUT_DOOR_ACTION);
+        this->host_()->door_action_delayed = DoorActionDelayed::NO;
+        this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+        this->clear_pending_();
+#ifdef RATGDO_USE_ENCODER
+        this->host_()->enc_intended_dir_ = 0;
+#endif
+        return true;
+    }
+    return false;
+}
+#endif
+
 template <typename Host>
 void DoorControl<Host>::door_open()
 {
+    if (this->cancel_delayed_close_()) {
+        return;
+    }
     if (*this->host_()->door_state == DoorState::OPENING || this->host_()->door_pending_ != DoorPending::NONE) {
         // Ignored by the opener while opening; behind a STOP on its way a pulse now could restart
         // the door, so open once it is at rest
@@ -552,6 +576,9 @@ void DoorControl<Host>::door_close()
 template <typename Host>
 void DoorControl<Host>::door_stop()
 {
+    if (this->cancel_delayed_close_()) {
+        return;
+    }
     // A STOP on its way means the door moves, even while its state still reads at rest (a
     // correction caught early): the Stop then replaces what waited behind it. On a limit-switch
     // board a door that settled to STOPPED gets no second pulse, which would restart it; a door
@@ -570,6 +597,9 @@ void DoorControl<Host>::door_stop()
 template <typename Host>
 void DoorControl<Host>::door_toggle()
 {
+    if (this->cancel_delayed_close_()) {
+        return;
+    }
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
     // A STOP pulse has gone out and the door is stopping: the toggle is a press on a stopped
     // door, which reverses its last move

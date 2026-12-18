@@ -648,9 +648,6 @@ def test_position_in_a_wall_started_moves_first_steps_waits_for_the_stop(
     assert acts[2].t - acts[1].t >= 3000, dc.trace(m)
 
 
-@known_bug(
-    "A Stop during the closing delay is ignored as the door is not moving, and the held-back close still goes out"
-)
 def test_stop_during_the_closing_delay_cancels_the_close(dc_delay: Door) -> None:
     """The closing delay is a warning before the door moves: a Stop in it cancels the close."""
     dc_delay.durations(18, 18).closing_delay(5).calibrated(at=100)
@@ -660,9 +657,6 @@ def test_stop_during_the_closing_delay_cancels_the_close(dc_delay: Door) -> None
     assert dc_delay.state == "OPEN", dc_delay.trace(m)
 
 
-@known_bug(
-    "An Open during the closing delay is ignored as the door is already open, and the held-back close still goes out"
-)
 def test_open_during_the_closing_delay_cancels_the_close(dc_delay: Door) -> None:
     """An Open in the closing delay cancels the close: the door stays open."""
     dc_delay.durations(18, 18).closing_delay(5).calibrated(at=100)
@@ -672,9 +666,6 @@ def test_open_during_the_closing_delay_cancels_the_close(dc_delay: Door) -> None
     assert dc_delay.state == "OPEN", dc_delay.trace(m)
 
 
-@known_bug(
-    "A Stop during the closing delay is ignored as the door is not moving, and the held-back close still goes out"
-)
 def test_secplus2_stop_during_the_closing_delay_cancels_the_close(
     sp2_delay: Door,
 ) -> None:
@@ -685,7 +676,6 @@ def test_secplus2_stop_during_the_closing_delay_cancels_the_close(
     assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
 
 
-@known_bug("An Open during the closing delay does not cancel the held-back close")
 def test_secplus2_open_during_the_closing_delay_cancels_the_close(
     sp2_delay: Door,
 ) -> None:
@@ -697,9 +687,6 @@ def test_secplus2_open_during_the_closing_delay_cancels_the_close(
     assert "TOGGLE" not in acts and "CLOSE" not in acts, sp2_delay.trace(m)
 
 
-@known_bug(
-    "A Toggle during the closing delay restarts the delay, and the close still goes out"
-)
 def test_toggle_during_the_closing_delay_cancels_the_close(dc_delay: Door) -> None:
     """A second press during the warning calls the close off, as a Stop does."""
     dc_delay.durations(18, 18).closing_delay(5).calibrated(at=100)
@@ -709,9 +696,6 @@ def test_toggle_during_the_closing_delay_cancels_the_close(dc_delay: Door) -> No
     assert dc_delay.state == "OPEN", dc_delay.trace(m)
 
 
-@known_bug(
-    "A Toggle during the closing delay restarts the delay, and the close still goes out"
-)
 def test_secplus2_toggle_during_the_closing_delay_cancels_the_close(
     sp2_delay: Door,
 ) -> None:
