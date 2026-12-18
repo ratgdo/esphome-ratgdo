@@ -528,3 +528,17 @@ def test_position_move_stopped_early_from_the_wall_sends_no_stop(dc: Door) -> No
     # stopped from the wall after two steps
     dc.position(0.2).steps(2, -1, 200).wait(12000)
     assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+
+
+@known_bug(
+    "an Open that stops a closing single-button door leaves an open intent, so its coast is corrected"
+)
+def test_open_that_stops_a_closing_door_is_not_corrected(dc: Door) -> None:
+    """On a single-button opener the Open stops the closing door, which coasts one more step down:
+    that step is not the door going the wrong way, so no correction restarts it.
+    """
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.close().steps(4, -1, 300)
+    dc.open().wait(200).steps(1, -1).wait(8000)  # one coasting step, then at rest
+    assert dc.actions(m) == ["TOGGLE", "OPEN"], dc.trace(m)
