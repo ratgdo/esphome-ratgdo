@@ -518,7 +518,10 @@ def test_open_during_a_position_close_cancels_its_timer(dc: Door) -> None:
     """
     dc.durations(10, 10).calibrated(at=100)
     m = dc.mark()
-    # steps at 1, 3.5 and 6 s; the Open goes out at 6 s, 3 s before the move's timer at 9 s
-    dc.position(0.2).steps(3, -1, 2500)  # a slow door, 2.5 s a step
+    # steps 1.5 s apart from 1 s to 8.5 s; the Open goes out at 8.5 s, before the move's timer
+    # at 9 s and before the door's stop is seen
+    dc.position(0.2).steps(6, -1, 1500)
+    assert dc.state == "CLOSING", dc.trace(m)
+    assert dc.timer_pending("move_to_position"), dc.trace(m)
     dc.open().wait(12000)  # the press stops the door: no more steps
     assert dc.actions(m) == ["CLOSE", "OPEN"], dc.trace(m)
