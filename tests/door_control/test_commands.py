@@ -574,3 +574,29 @@ def test_close_after_an_open_that_stopped_the_door_with_configured_pins_is_sent(
     dc.close().steps(4, -1, 300)
     dc.open().wait(500).close().wait(8000)  # the press stopped the door: no more steps
     assert dc.actions(m) == ["TOGGLE", "OPEN", "TOGGLE"], dc.trace(m)
+
+
+def test_open_ignored_at_open_while_the_door_starts_closing_leaves_stop_working(
+    dc: Door,
+) -> None:
+    """The door starts closing from the wall and still reads OPEN: the Open sends no pulse, so
+    nothing waits behind it, and a Stop once it reads CLOSING goes out.
+    """
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.steps(2, -1, 200).open().steps(4, -1, 200)
+    assert dc.state == "CLOSING", dc.trace(m)
+    dc.stop().wait(100)
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+
+
+def test_wobble_at_closed_then_open_then_close_stops_the_door(dc: Door) -> None:
+    """A one-step wobble at the closed end is not motion: the Open starts a resting door, and a
+    Close once it reads OPENING stops it first.
+    """
+    dc.calibrated(at=0)
+    m = dc.mark()
+    dc.steps(1, +1).steps(1, -1, 100).wait(100).open().steps(6, +1, 200)
+    assert dc.state == "OPENING", dc.trace(m)
+    dc.close().wait(100)
+    assert dc.actions(m)[:2] == ["OPEN", "STOP"], dc.trace(m)
