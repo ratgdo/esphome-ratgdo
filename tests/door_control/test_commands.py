@@ -423,3 +423,16 @@ def test_stop_before_the_correction_stop_cancels_the_retry(dc: Door) -> None:
     dc.close().steps(2, +1, 100).wait(100)
     dc.stop().wait(3000)
     assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+
+
+@known_bug(
+    "The position timer starts before the closing delay ends, so the door stops short"
+)
+def test_position_close_with_a_closing_delay_runs_its_full_time(dc_delay: Door) -> None:
+    """The closing delay holds the pulse back: the position timer must run from the pulse."""
+    dc_delay.durations(10, 10).closing_delay(3).calibrated(at=100)
+    m = dc_delay.mark()
+    dc_delay.position(0.5).wait(12000)
+    acts = dc_delay.since(m, "action")
+    assert [e.text for e in acts] == ["CLOSE", "STOP"], dc_delay.trace(m)
+    assert 4800 <= acts[1].t - acts[0].t <= 5200, dc_delay.trace(m)
