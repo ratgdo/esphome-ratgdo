@@ -397,3 +397,29 @@ def test_position_after_a_stop_sends_one_stop(dc: Door) -> None:
     m = dc.mark()
     dc.stop().wait(600).position(0.25).wait(25000)
     assert dc.actions(m) == ["STOP", "OPEN", "STOP"], dc.trace(m)
+
+
+@known_bug(
+    "The correction's STOP still goes out after a Toggle replaces it, restarting a single-button opener"
+)
+def test_toggle_during_an_early_correction_cancels_its_stop(dc: Door) -> None:
+    """A Toggle in the 500 ms before the correction's STOP replaces it: no STOP pulse after."""
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(2, +1, 100).wait(100)
+    dc.toggle().wait(3000)
+    assert dc.actions(m) == ["TOGGLE", "TOGGLE"], dc.trace(m)
+
+
+@known_bug(
+    "A Stop before the correction's STOP is dropped as not moving, and the retry CLOSE still goes out"
+)
+def test_stop_before_the_correction_stop_cancels_the_retry(dc: Door) -> None:
+    """The door still reads at rest in the 500 ms before the correction's STOP: a Stop then
+    replaces the retry, so the correction's STOP stops the door and no Close follows.
+    """
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(2, +1, 100).wait(100)
+    dc.stop().wait(3000)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
