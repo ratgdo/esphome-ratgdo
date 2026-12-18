@@ -511,9 +511,9 @@ def test_open_after_an_early_toggle_waits_for_the_door_to_stop(dc: Door) -> None
     dc.toggle().wait(600).open().wait(8000)  # the press stopped it: no more steps
     acts = dc.since(m, "action")
     assert [e.text for e in acts] == ["TOGGLE", "OPEN"], dc.trace(m)
-    assert dc.logs("Encoder stopped", m), dc.trace(m)
-    stopped = next(e.t for e in dc.since(m, "log") if "Encoder stopped" in e.text)
-    assert acts[1].t >= stopped, dc.trace(m)
+    stopped = dc.logs("Encoder stopped", m)
+    assert stopped, dc.trace(m)
+    assert acts[1].t >= stopped[0].t, dc.trace(m)
 
 
 @known_bug(
@@ -525,7 +525,6 @@ def test_position_move_stopped_early_from_the_wall_sends_no_stop(dc: Door) -> No
     """
     dc.durations(10, 10).calibrated(at=100)
     m = dc.mark()
-    dc.position(0.2).steps(2, -1, 200).wait(
-        12000
-    )  # stopped from the wall after two steps
+    # stopped from the wall after two steps
+    dc.position(0.2).steps(2, -1, 200).wait(12000)
     assert dc.actions(m) == ["CLOSE"], dc.trace(m)
