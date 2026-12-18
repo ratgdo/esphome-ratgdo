@@ -445,6 +445,7 @@ def test_unanswered_open_is_not_assumed_open(dc: Door) -> None:
     dc.open().wait(20000)
     assert dc.state == "CLOSED", dc.trace(m)
     assert dc.states(m) == [], dc.trace(m)
+    assert len(dc.since(m, "query_status")) == 1, dc.trace(m)  # asks instead
 
 
 def test_unanswered_close_is_not_assumed_closed(dc: Door) -> None:
@@ -453,3 +454,4 @@ def test_unanswered_close_is_not_assumed_closed(dc: Door) -> None:
     dc.close().wait(20000)
     assert dc.state == "OPEN", dc.trace(m)
     assert dc.states(m) == [], dc.trace(m)
+    assert len(dc.since(m, "query_status")) == 1, dc.trace(m)

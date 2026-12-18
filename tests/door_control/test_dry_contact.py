@@ -417,7 +417,9 @@ def test_limit_switches_set_the_position(dry: Door) -> None:
 
 
 def test_close_without_discrete_outputs_pulses_only_the_button(dry: Door) -> None:
-    """#587: with no discrete close output fitted, CLOSE pulses the button and touches no null pin."""
+    """#587: with no discrete close output fitted, CLOSE pulses the button and touches no null pin.
+    A regression dereferences the null pin, so it shows up as a crash of the test run.
+    """
     dry.obstruction_sensor().open_limit(True)
     m = dry.mark()
     dry.close().wait(1000)
