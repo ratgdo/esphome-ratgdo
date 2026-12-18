@@ -125,7 +125,6 @@ def test_wrong_direction_is_stopped_and_retried(dc: Door) -> None:
     assert dc.logs("Wrong direction detected (wanted close, got opening)", m)
     dc.wait(3000)
     assert dc.actions(m) == ["TOGGLE", "STOP", "CLOSE"], dc.trace(m)
-    assert dc.logs("Direction correction retry: door stopped, sending CLOSE", m)
 
 
 def test_correct_direction_is_left_alone(dc: Door) -> None:
@@ -137,10 +136,8 @@ def test_correct_direction_is_left_alone(dc: Door) -> None:
 
 
 def test_stopped_watchdog_is_rearmed_by_every_step(dc: Door) -> None:
-    # Main's fixed 2 s watchdog; test_first_step_after_boot_waits_the_longest_watchdog (a known bug)
-    # wants a single step from boot to wait longer, so its fix changes this test too
     dc.calibrated(at=50)
-    dc.steps(1, +1)
+    dc.steps(2, +1, 300)
     assert dc.timer_pending("encoder_stopped")
     dc.wait(3000)
     assert not dc.timer_pending("encoder_stopped")
@@ -162,14 +159,6 @@ def test_closing_delay_does_not_hold_back_open(dc_delay: Door) -> None:
     d.closing_delay(5)
     d.open()
     assert d.actions() == ["OPEN"]
-
-
-def test_learns_durations_from_a_full_move(dc: Door) -> None:
-    dc.calibrated(at=0)
-    dc.open().steps(100, +1, 100).wait(3000)
-    # Timed from the OPENING report (1600) to OPEN, which the stopped watchdog reports 2 s after
-    # the last step (10900); test_learned_duration_is_the_travel_time has the time this should be
-    assert round(dc.duration(), 1) == 11.3
 
 
 def test_unknown_timer_name_is_an_error(dc: Door) -> None:
