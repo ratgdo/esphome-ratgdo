@@ -135,7 +135,12 @@ def parse_plan(plan: str) -> list[Step]:
 
 
 async def run(args: argparse.Namespace) -> None:
-    out = open(args.log, "a") if args.log else None  # noqa: SIM115
+    """Run the plan, with the --log file closed on every path."""
+    with open(args.log, "a") if args.log else contextlib.nullcontext() as out:
+        await drive_plan(args, out)
+
+
+async def drive_plan(args: argparse.Namespace, out) -> None:
 
     def ev(msg: str) -> None:
         line = f"{stamp()} {msg}"

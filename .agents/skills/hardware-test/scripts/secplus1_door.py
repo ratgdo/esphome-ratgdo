@@ -63,8 +63,9 @@ SCENARIOS = {
     ),
 }
 LAG = 0.5
-# Commands that log no Door action line by design: a Close while ratgdo reads CLOSING keeps the move
-SILENT_COMMANDS = {"open_then_close_while_closing": 1}
+# Commands (by index) that log no Door action line by design: a Close while ratgdo reads CLOSING
+# keeps the move
+SILENT_COMMANDS = {"open_then_close_while_closing": {1}}
 # What a toggle does from a state that does not depend on the opener model or the last travel
 TOGGLE = {"CLOSED": "OPENING", "OPEN": "CLOSING", "OPENING": "STOPPED"}
 GDO_LINES = re.compile(
@@ -225,6 +226,7 @@ async def run(args: argparse.Namespace, ev) -> None:
             f"SCENARIO {args.scenario}: start {start}, closing toggle {closing_model}, replies {reply}"
         )
         await put(start)
+        sent_actions = []  # the Door action count when each command went out
         loop = asyncio.get_running_loop()
         began = loop.time()
         for (kind, what, after), (_, cmd) in zip(triggers, commands, strict=True):
@@ -247,6 +249,7 @@ async def run(args: argparse.Namespace, ev) -> None:
                     )
                     break
                 await asyncio.sleep(after)
+            sent_actions.append(actions[0])
             door_command(gdo, key["door"], cmd)
             ev(f"HA {cmd}")
         await asyncio.sleep(TRAVEL + 6)
@@ -254,13 +257,17 @@ async def run(args: argparse.Namespace, ev) -> None:
             problems.append(
                 "the fake opener answered no status query: check the wiring and the line inversion"
             )
-        # Every HA command logs one Door action line (Verbose), and a scenario that sends commands
-        # must put at least one toggle on the line
-        expected = len(commands) - SILENT_COMMANDS.get(args.scenario, 0)
-        if actions[0] < expected:
-            problems.append(
-                f"ratgdo logged {actions[0]} Door action lines for {expected} HA commands (is the log level Verbose?)"
-            )
+        # Every HA command is answered by its own Door action line (Verbose) before the next command
+        # goes out: a later line, such as the firmware's own STOP, cannot stand in for one it ignored.
+        # A scenario that sends commands must also put at least one toggle on the line
+        silent = SILENT_COMMANDS.get(args.scenario, set())
+        for i, at in enumerate(sent_actions):
+            end = sent_actions[i + 1] if i + 1 < len(sent_actions) else actions[0]
+            if i not in silent and end <= at:
+                problems.append(
+                    f"ratgdo logged no Door action line for HA {commands[i][1]} (command {i + 1};"
+                    " is the log level Verbose?)"
+                )
         if commands and not toggles[0]:
             problems.append("the fake opener heard no toggle press")
         if door["state"] in ("OPENING", "CLOSING"):

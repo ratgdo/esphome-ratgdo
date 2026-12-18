@@ -286,3 +286,21 @@ def test_every_scenario_delay_parses():
     for _, _, _, commands in door.SCENARIOS.values():
         for at, _ in commands:
             door.parse_trigger(at)
+
+
+class FakeRatgdoOneCommandTwice(FakeRatgdo):
+    """Logs two Door action lines for the first command and none for the second."""
+
+    def cover_command(self, key, position=None, stop=False):
+        self.commands = getattr(self, "commands", 0) + 1
+        first = self.commands == 1
+        self.actions = first
+        super().cover_command(key, position=position, stop=stop)
+        if first:
+            self.log_cb(log("[D][ratgdo_secplus1:035]: Door action: STOP"))
+
+
+def test_an_extra_action_line_does_not_stand_in_for_an_ignored_command(monkeypatch):
+    ratgdo = FakeRatgdoOneCommandTwice(door=(1.0, "IDLE"))
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "open_close_from_ends", FakeOpener(), ratgdo)
