@@ -424,6 +424,7 @@ bool DoorControl<Host>::cancel_delayed_close_()
     this->host_()->cancel_timeout(TIMEOUT_DOOR_ACTION);
     this->host_()->door_action_delayed = DoorActionDelayed::NO;
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION); // a position close's STOP would fire later
+    this->host_()->cancel_timeout(TIMEOUT_DOOR_QUERY_STATE); // nothing moved to query about
     this->clear_pending_();
 #ifdef RATGDO_USE_ENCODER
     this->host_()->enc_intended_dir_ = 0;
