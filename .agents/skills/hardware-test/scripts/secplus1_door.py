@@ -272,6 +272,12 @@ async def run(args: argparse.Namespace, ev) -> None:
             cmd = commands[i][1]
             end = sent_actions[i + 1][0] if i + 1 < len(sent_actions) else actions[0]
             if i in silent:
+                # Logs nothing by design; a Door action line here means ratgdo acted on it after all
+                if end > at:
+                    problems.append(
+                        f"HA {cmd} (command {i + 1}) should log no Door action line, but ratgdo logged"
+                        f" {action_verbs[at]!r}"
+                    )
                 continue
             if end <= at:
                 problems.append(

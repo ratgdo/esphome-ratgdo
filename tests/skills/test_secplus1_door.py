@@ -357,3 +357,31 @@ def test_a_stop_answers_a_close_only_against_the_motion(monkeypatch, decoded, pa
     else:
         with pytest.raises(SystemExit):
             run(monkeypatch, "close_while_opening", FakeOpener(), ratgdo)
+
+
+class FakeRatgdoReadsClosing(FakeRatgdo):
+    """Reads CLOSING after the Open; answers the Close with a TOGGLE line when acts_on_close."""
+
+    def __init__(self, acts_on_close, **kwargs):
+        super().__init__(**kwargs)
+        self.acts_on_close = acts_on_close
+
+    def cover_command(self, key, position=None, stop=False):
+        if position == 0.0:
+            self.sent.append("close")
+            if self.acts_on_close:
+                self.log_cb(log("[D][ratgdo_secplus1:035]: Door action: TOGGLE"))
+            return
+        super().cover_command(key, position=position, stop=stop)
+        self.log_cb(log("[D][ratgdo:126]: Door state=CLOSING"))
+
+
+@pytest.mark.parametrize(("acts", "passes"), [(False, True), (True, False)])
+def test_a_silent_command_must_stay_silent(monkeypatch, acts, passes):
+    """The Close in open_then_close_while_closing logs nothing by design; a line there is a change."""
+    ratgdo = FakeRatgdoReadsClosing(acts, door=(0.0, "IDLE"))
+    if passes:
+        run(monkeypatch, "open_then_close_while_closing", FakeOpener(), ratgdo)
+    else:
+        with pytest.raises(SystemExit):
+            run(monkeypatch, "open_then_close_while_closing", FakeOpener(), ratgdo)

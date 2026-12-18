@@ -309,8 +309,25 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
             return abs(position - int(value) / 100) > 0.02
         return verb in ("toggle", "press")
 
+    reverse = [
+        None
+    ]  # Encoder Reverse as the plan last set it; None: take the switch state
+    net = {
+        "sum": 0,
+        "known": True,
+    }  # what the batches should add up to, when every sign is known
+
+    def step_sign(direction: int) -> int | None:
+        """+1 or -1 per step of a batch sent with this dir, or None unless Encoder Reverse is known off.
+
+        With reverse off a dn step (dir 1) counts down and an up step counts up. With it on, a bench
+        board still counted dn down at run time, so the direction is not checked then.
+        """
+        rev = reverse[0] if reverse[0] is not None else state.get("encoder_reverse")
+        return -direction if rev is False else None
+
     async def steps(n: int, period: int, direction: int) -> None:
-        """Send one batch, wait until the device has run it, and check the count moved by n."""
+        """Send one batch, wait until the device has run it, and check the count moved by n the right way."""
         values = {"n": n, "period_ms": period, "dir": direction}
         # A kit whose steps action takes extra arguments gets their zero value
         for arg in svc["steps"].args:
@@ -319,15 +336,30 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
         await execute(client, svc["steps"], values)
         # The action queues the steps and returns at once; wait out the sequence, then the last report
         await asyncio.sleep(n * (period + 2) / 1000 + 0.3)
+        sign = step_sign(direction)
+        if sign is None:
+            net["known"] = False
+        else:
+            net["sum"] += sign * n
         if before is None:
             ev("NOTE step count not checked for this batch: no encoder state before it")
-        else:
-            counted = abs(int(state["encoder"] - before))
-            if counted != n:
-                ev(
-                    f"END incomplete: the encoder counted {counted} of {n} steps in one batch"
-                )
-                raise SystemExit(1)
+            return
+        moved = int(state["encoder"] - before)
+        if abs(moved) != n:
+            ev(
+                f"END incomplete: the encoder counted {abs(moved)} of {n} steps in one batch"
+            )
+            raise SystemExit(1)
+        if sign is None:
+            ev(
+                "NOTE step direction not checked: Encoder Reverse is on or its state is unknown"
+            )
+        elif moved != sign * n:
+            ev(
+                f"END incomplete: the encoder moved {moved} for {n} steps that should count"
+                f" {'up' if sign > 0 else 'down'}: the count runs the wrong way"
+            )
+            raise SystemExit(1)
 
     async def stop_door() -> None:
         """Send one Stop and watch the cover; never send a second one.
@@ -387,11 +419,12 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
             )
         if expected_steps is not None and "encoder" in state:
             moved_by = int(state["encoder"] - state["encoder_start"])
-            if abs(moved_by) != abs(
-                expected_steps
-            ):  # Encoder Reverse flips the sign, not the count
+            # With every batch's direction known the net count must match it with its sign;
+            # otherwise only its size (Encoder Reverse flips the sign, not the count)
+            want = net["sum"] if net["known"] else expected_steps
+            if (moved_by != want) if net["known"] else (abs(moved_by) != abs(want)):
                 ev(
-                    f"END incomplete: the encoder moved {moved_by}, the plan stepped {expected_steps}"
+                    f"END incomplete: the encoder moved {moved_by}, the plan stepped {want}"
                 )
                 raise SystemExit(1)
         # Each door command must be answered by a change of the cover before the next cover command,
@@ -487,6 +520,8 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
                 client.button_command(key[value])
             elif verb in ("rev", "soft"):
                 client.switch_command(key[ENTITY[verb]], value == "1")
+                if verb == "rev":
+                    reverse[0] = value == "1"
             elif verb in ("odur", "cdur", "cdelay"):
                 client.number_command(key[ENTITY[verb]], float(value))
             elif verb == "loglevel":

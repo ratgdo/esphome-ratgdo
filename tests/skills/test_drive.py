@@ -575,3 +575,27 @@ def test_pos_is_answered_by_a_move_toward_its_target(monkeypatch, first, passes)
     else:
         with pytest.raises(SystemExit):
             asyncio.run(plan)
+
+
+@pytest.mark.parametrize(
+    ("plan", "counts", "passes"),
+    [
+        ("rev=0,dn*3", 1, True),  # dn counts down with Encoder Reverse off
+        ("rev=0,dn*3", -1, False),  # the right number of steps, the wrong way
+        ("rev=1,dn*3", 1, True),  # Encoder Reverse on: only the count is checked
+        ("rev=1,dn*3", -1, True),
+    ],
+)
+def test_steps_must_count_the_right_way(monkeypatch, plan, counts, passes):
+    client = FakeClient(steps_counted=counts)
+    run = run_plan(monkeypatch, client, plan)
+    if passes:
+        asyncio.run(run)
+    else:
+        with pytest.raises(SystemExit):
+            asyncio.run(run)
+
+
+def test_step_direction_unknown_is_noted(monkeypatch, capsys):
+    asyncio.run(run_plan(monkeypatch, FakeClient(), "dn*3"))
+    assert "step direction not checked" in capsys.readouterr().out
