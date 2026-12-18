@@ -23,6 +23,7 @@ VARIANTS = {
     "drycontact_delay": ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus2_enc": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_ENCODER"],
     "secplus2": ["-DPROTOCOL_SECPLUSV2"],
+    "secplus2_delay": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus1": ["-DPROTOCOL_SECPLUSV1"],
 }
 
