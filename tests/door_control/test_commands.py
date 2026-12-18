@@ -173,3 +173,12 @@ def test_learns_durations_from_a_full_move(dc: Door) -> None:
 def test_unknown_timer_name_is_an_error(dc: Door) -> None:
     with pytest.raises(ValueError, match="encoder_stoped"):
         dc.timer_pending("encoder_stoped")
+
+
+def test_a_door_restarted_after_a_stop_can_be_stopped_again(dc: Door) -> None:
+    """A wall button restarts the door after ratgdo's STOP; a later Stop must still pulse."""
+    dc.calibrated(at=50)
+    dc.close().steps(4, -1, 300)
+    m = dc.mark()
+    dc.stop().steps(20, -1, 300).stop().wait(3000)
+    assert dc.actions(m) == ["STOP", "STOP"], dc.trace(m)
