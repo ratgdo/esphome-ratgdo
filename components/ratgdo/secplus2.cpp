@@ -361,7 +361,7 @@ namespace secplus2 {
         data &= ~0xf000; // clear parity nibble
 
         bool mine = (fixed & 0xFFFFFFFF) == this->client_id_;
-        ESP_LOG1(TAG, "received%s rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, mine ? " mine" : "", rolling, fixed, data);
+        ESP_LOG1(TAG, "received%s rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, mine ? LOG_STR_LITERAL(" mine") : LOG_STR_LITERAL(""), rolling, fixed, data);
         if (mine) {
             return { };
         }
