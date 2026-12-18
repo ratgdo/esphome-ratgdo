@@ -69,7 +69,8 @@ def test_close_while_opening_survives_a_coasting_stop(dc: Door) -> None:
     m = dc.mark()
     dc.close().steps(3, +1, 300).wait(4000)
     assert dc.actions(m) == ["STOP", "CLOSE"], dc.trace(m)
-    assert not dc.logs("The door did not answer the STOP", m)
+    # No expiry or other warning: the close waits for the door to stop, however long it coasts
+    assert not [e for e in dc.since(m, "log") if e.text.startswith("W ")], dc.trace(m)
 
 
 def test_toggle_during_calibration_learns_no_end(dc: Door) -> None:
@@ -91,9 +92,9 @@ def test_stop_during_calibration_learns_no_end(dc: Door) -> None:
 def test_learned_duration_is_the_travel_time(dc: Door) -> None:
     dc.calibrated(at=0)
     dc.open().steps(100, +1, 100).wait(3000)
-    # From the first step (1000; motion is reported half a second later) to the last step (10900),
-    # not to the OPEN report the stopped watchdog makes 2 s later
-    assert round(dc.duration(), 1) == 9.9
+    # The door moves from the first step (1000) to the last (10900). Main only reports OPENING at
+    # 1600, after half a second of motion, so a fix may time from either point.
+    assert 9.3 <= round(dc.duration(), 1) <= 9.9
 
 
 @known_bug("Security+ 1.0: a later command does not cancel a running toggle sequence")
@@ -112,8 +113,8 @@ def test_secplus1_position_while_closing_resumes(sp1: Door) -> None:
     sp1.durations(10, 10).opener("OPEN").close().wait(600).opener("CLOSING")
     sp1.wait(3000)
     m = sp1.mark()
-    # STOP from CLOSING toggles to OPENING and again to STOPPED; the move waits through OPENING
-    # and is sent at STOPPED
+    # STOP from CLOSING toggles to OPENING and again to STOPPED; the move must wait through
+    # OPENING and go out at STOPPED
     sp1.position(0.9).wait(600).opener("OPENING").wait(600).opener("STOPPED").wait(600)
     assert sp1.logs("Moving to position 0.90", m), sp1.trace(m)
 
