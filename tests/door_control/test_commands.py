@@ -137,6 +137,8 @@ def test_correct_direction_is_left_alone(dc: Door) -> None:
 
 
 def test_stopped_watchdog_is_rearmed_by_every_step(dc: Door) -> None:
+    # Main's fixed 2 s watchdog; test_first_step_after_boot_waits_the_longest_watchdog (a known bug)
+    # wants a single step from boot to wait longer, so its fix changes this test too
     dc.calibrated(at=50)
     dc.steps(1, +1)
     assert dc.timer_pending("encoder_stopped")
