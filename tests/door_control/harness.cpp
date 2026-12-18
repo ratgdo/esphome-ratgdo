@@ -625,11 +625,11 @@ void dc_sp2_transmit(FakeHost* h)
 void dc_dry_open_limit(FakeHost* h, int state) { h->protocol_.set_open_limit(state); }
 void dc_dry_close_limit(FakeHost* h, int state) { h->protocol_.set_close_limit(state); }
 // The optional discrete open and close outputs
-void dc_dry_discrete_pins(FakeHost* h)
+void dc_dry_discrete_pins(FakeHost* h, int controls)
 {
     h->protocol_.discrete_open_pin_ = &h->protocol_.open_pin;
     h->protocol_.discrete_close_pin_ = &h->protocol_.close_pin;
-    h->protocol_.discrete_controls_ = true; // wired to the opener's Open and Close terminals
+    h->protocol_.discrete_controls_ = controls != 0; // wired to the opener's Open and Close terminals
 }
 #endif
 

@@ -561,3 +561,16 @@ def test_position_move_stopped_early_from_the_wall_sends_no_stop(dc: Door) -> No
     # stopped from the wall after two steps
     dc.position(0.2).steps(2, -1, 200).wait(12000)
     assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+
+
+def test_close_after_an_open_that_stopped_the_door_with_configured_pins_is_sent(
+    dc: Door,
+) -> None:
+    """Every shipped config sets the discrete pins; without discrete_controls the Open is still a
+    press of the single button, so the Close after it waits for the stop and goes out.
+    """
+    dc.discrete_pins(controls=False).calibrated(at=100)
+    m = dc.mark()
+    dc.close().steps(4, -1, 300)
+    dc.open().wait(500).close().wait(8000)  # the press stopped the door: no more steps
+    assert dc.actions(m) == ["TOGGLE", "OPEN", "TOGGLE"], dc.trace(m)
