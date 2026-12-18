@@ -111,6 +111,12 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
     auto prev_door_state = *this->host_()->door_state;
 
     if (prev_door_state == door_state) {
+        // A command the opener ignored leaves the door where it was, so the rest that what waits
+        // behind it needs comes as the same state again
+        if (this->host_()->door_pending_ != DoorPending::NONE
+            && (door_state == DoorState::OPEN || door_state == DoorState::CLOSED || door_state == DoorState::STOPPED)) {
+            this->door_at_rest_(door_state);
+        }
         return;
     }
 
@@ -475,7 +481,7 @@ DoorAction DoorControl<Host>::close_action_()
     // As a compromise, when STOPPED we fallback to TOGGLE. The GDO will typically
     // reverse its last direction, so we cannot guarantee it will actually
     // close instead of opening, but it is better than silently failing.
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+#ifdef PROTOCOL_DRYCONTACT
     // A fitted close output closes the door whatever it did last
     if (this->host_()->protocol_.has_output_for(DoorAction::CLOSE)) {
         return DoorAction::CLOSE;
@@ -630,6 +636,8 @@ void DoorControl<Host>::send_action_(DoorAction action)
 #ifdef RATGDO_USE_ENCODER
     if (moving_press) {
         this->set_pending_(DoorPending::STOP); // the encoder sees where it goes
+        // The press stops the door rather than moving it the named way: its coast is not a wrong way
+        this->host_()->enc_intended_dir_ = 0;
     }
 #else
     if (action != DoorAction::STOP && state == DoorState::STOPPED) {

@@ -601,3 +601,29 @@ def test_wobble_at_closed_then_open_then_close_stops_the_door(dc: Door) -> None:
     assert dc.state == "OPENING", dc.trace(m)
     dc.close().wait(100)
     assert dc.actions(m)[:2] == ["OPEN", "STOP"], dc.trace(m)
+
+
+def test_open_queued_behind_an_ignored_moves_stop_runs_at_rest(sp2: Door) -> None:
+    """The opener ignores a position move, so its timer's STOP finds the door still STOPPED: a
+    STOPPED report then is the rest the queued Open waits for, unchanged or not.
+    """
+    sp2.durations(10, 10).received("CLOSED").received("OPENING").wait(2000).received(
+        "STOPPED"
+    )
+    m = sp2.mark()
+    sp2.position(0.6).wait(
+        4500
+    )  # OPEN goes out, the door does not move; the timer sends STOP
+    sp2.open().wait(200).received("STOPPED").wait(1000)
+    assert sp2.actions(m) == ["OPEN", "STOP", "OPEN"], sp2.trace(m)
+
+
+def test_open_that_stops_a_closing_door_is_not_corrected(dc: Door) -> None:
+    """On a single-button opener the Open stops the closing door, which coasts one more step down:
+    that step is not the door going the wrong way, so no correction restarts it.
+    """
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.close().steps(4, -1, 300)
+    dc.open().wait(200).steps(1, -1).wait(8000)  # one coasting step, then at rest
+    assert dc.actions(m) == ["TOGGLE", "OPEN"], dc.trace(m)

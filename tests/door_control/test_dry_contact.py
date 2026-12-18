@@ -376,3 +376,15 @@ def test_close_that_one_press_sends_up_warns(dry: Door) -> None:
     assert dry.actions(m) == ["STOP", "TOGGLE"], dry.trace(m)
     assert dry.state == "OPENING", dry.trace(m)
     assert [e for e in dry.since(m, "log") if e.text.startswith("W ")], dry.trace(m)
+
+
+def test_close_with_discrete_outputs_pulses_the_close_output_with_an_encoder(
+    dc: Door,
+) -> None:
+    """With the opener's Close input wired to the close output, a Close drives it, also on an
+    encoder board without an obstruction sensor.
+    """
+    dc.discrete_pins().calibrated(at=100)
+    m = dc.mark()
+    dc.close().wait(1000)
+    assert dc.actions(m) == ["CLOSE"], dc.trace(m)
