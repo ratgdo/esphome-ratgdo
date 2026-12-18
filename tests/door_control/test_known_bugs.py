@@ -410,3 +410,34 @@ def test_position_request_at_the_current_position_does_not_move(sp2: Door) -> No
     m = sp2.mark()
     sp2.position(0.5).wait(3000)
     assert sp2.actions(m) == [], sp2.trace(m)
+
+
+@known_bug(
+    "Auto-calibration compares a CLOSING report against the opening direction still latched"
+)
+def test_encoder_direction_waits_for_the_new_move_to_latch(sp2_enc: Door) -> None:
+    """The first closing step after an opening move does not flip the travel latch yet: a CLOSING
+    report then must not compare against the opening direction it still holds.
+    """
+    d = sp2_enc.calibrated(at=50)
+    d.received("STOPPED").received("OPENING").steps(5, +1, 300).received("STOPPED")
+    d.wait(1000)
+    m = d.mark()
+    d.steps(1, -1).received("CLOSING")
+    assert not d.reversed, d.trace(m)
+    assert not d.logs("Auto-calibrated encoder direction", m), d.trace(m)
+
+
+@known_bug(
+    "A delayed Toggle during calibration learns where the door stops on it as an end"
+)
+def test_delayed_toggle_during_calibration_learns_no_end(dc_delay: Door) -> None:
+    """With a closing delay the pulse goes out 5 s after the Toggle; the door stopping on it is a
+    commanded stop, not an end.
+    """
+    d = dc_delay.load(0, 0, 0, True, False)
+    d.closing_delay(5)
+    m = d.mark()
+    d.steps(6, +1, 300).toggle().steps(16, +1, 300).wait(500).wait(3000)
+    assert d.actions(m) == ["TOGGLE"], d.trace(m)
+    assert d.calibration[4] is False, d.trace(m)
