@@ -711,6 +711,12 @@ void DoorControl<Host>::door_move_to_position(float position)
     this->host_()->enc_intended_dir_ = (delta > 0) ? 1 : -1;
 #endif
     this->door_action(delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE);
+#ifdef RATGDO_USE_CLOSING_DELAY
+    // door_action() holds a close back by the closing delay: the move runs from the pulse
+    if (delta < 0) {
+        operation_time += *this->host_()->closing_delay * 1000;
+    }
+#endif
     this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, operation_time,
         [this] {
 #ifdef RATGDO_USE_ENCODER
