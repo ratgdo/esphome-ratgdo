@@ -203,8 +203,6 @@ public:
     observable<VehicleLeavingState, RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS> vehicle_leaving_state { VehicleLeavingState::NO };
 #endif
 
-    OnceCallbacks<void(DoorState)> on_door_state_;
-
     single_observable<bool> sync_failed { false };
 
     void set_output_gdo_pin(InternalGPIOPin* pin) { this->output_gdo_pin_ = pin; }
@@ -349,45 +347,6 @@ public:
     using Component::set_interval;
     using Component::set_timeout;
 
-    void set_door_state_expiry();
-    void cancel_door_state_expiry();
-
-    // Register a one-shot door state callback with automatic expiry.
-    //
-    // Handles secplus1's nested callback chains where opening from
-    // STOPPED requires multiple state transitions:
-    //
-    //   on_door_state(outer_cb)          // wait for CLOSING
-    //     → set_door_state_expiry()      // expiry A
-    //     → [door reports CLOSING]
-    //       → outer_cb fires, calls:
-    //         toggle_door()
-    //         on_door_state(inner_cb)    // wait for STOPPED
-    //           → set_door_state_expiry() // expiry B (replaces A)
-    //           → [door reports STOPPED]
-    //             → inner_cb fires
-    //               toggle_door()        // door now opening
-    //               count()==0 → cancel expiry B
-    //
-    // The user callback runs BEFORE the expiry check because it may
-    // re-arm the chain by calling on_door_state() again. If it does,
-    // the new call sets expiry B which replaces expiry A (same timeout
-    // ID = replace, not add). We only cancel expiry when count()==0,
-    // meaning no new callback was queued — otherwise we'd cancel
-    // expiry B here and leave the inner callback without protection.
-    template <typename F>
-    void on_door_state(F&& callback)
-    {
-        using Cb = std::decay_t<F>;
-        this->on_door_state_([this, cb = Cb(std::forward<F>(callback))](DoorState s) {
-            cb(s);
-            if (!this->on_door_state_.count()) {
-                this->cancel_door_state_expiry();
-            }
-        });
-        this->set_door_state_expiry();
-    }
-
     // children subscriptions — type-safe templates (no std::function)
     // Callbacks must be trivially copyable and fit in Callback storage
     // (3 * sizeof(void*)), e.g. [this] or [this, f] lambdas.
@@ -479,8 +438,13 @@ protected:
         uint8_t enc_max_cal : 1;
         uint8_t enc_first_update : 1; // set in set_encoder_sensor(); flags_ zero-inits to 0
         uint8_t enc_position_stop_pending : 1;
+        uint8_t enc_stop_commanded : 1; // ratgdo stopped the door mid-travel; the stop is not an end
 #endif
     } flags_ { 0 };
+
+    // What DoorControl waits for after it sent a STOP (door_control.h)
+    DoorPending door_pending_ { DoorPending::NONE };
+    float door_pending_position_ { 0 };
 
 #ifdef RATGDO_USE_ENCODER
     esphome::sensor::Sensor* encoder_sensor_ { nullptr };
@@ -496,8 +460,9 @@ protected:
     uint32_t encoder_motion_onset_ms_ { 0 };
 
     int8_t enc_intended_dir_ { 0 }; // intended motion: +1=open, -1=close, 0=none
-    bool enc_dir_correction_pending_ { false }; // set when wrong direction detected and correction is pending
-    int8_t enc_dir_correction_intended_ { 0 }; // direction to retry: +1=open, -1=close
+    uint32_t enc_last_step_ms_ { 0 };
+    uint16_t enc_move_gap_ms_ { 0 }; // largest gap between steps of the current move
+    uint16_t enc_step_gap_ms_ { 0 }; // largest gap between steps of the last completed move
     InternalGPIOPin* enc_pin_a_ { nullptr };
     InternalGPIOPin* enc_pin_b_ { nullptr };
 #endif

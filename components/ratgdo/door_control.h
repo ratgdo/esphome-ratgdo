@@ -14,6 +14,21 @@
 
 namespace esphome::ratgdo {
 
+// What DoorControl waits for after it sent a STOP. A STOP is only answered when the door reports
+// its next state (on encoder builds, when the stopped watchdog fires); until then:
+//   STOP      another Stop is dropped: on single-button openers a second pulse restarts the door
+//   OPEN      send OPEN once the door is at rest (a wrong-direction correction)
+//   CLOSE     send CLOSE once the door is at rest (Close while opening, or a correction)
+//   POSITION  move to door_pending_position_ once the door is at rest
+// Any other command replaces it; it expires if the door never answers.
+enum class DoorPending : uint8_t {
+    NONE,
+    STOP,
+    OPEN,
+    CLOSE,
+    POSITION,
+};
+
 // The door command and encoder handling of RATGDOComponent, split out so unit tests can build it
 // against a fake host instead of ESPHome. Host is the class that derives from this one (CRTP), so
 // the calls into it are resolved at compile time: RATGDOComponent on the device. The state still
@@ -41,6 +56,13 @@ public:
 #endif
 
 protected:
+    void set_pending_(DoorPending pending);
+    void clear_pending_();
+    void door_at_rest_(DoorState door_state);
+#ifdef RATGDO_USE_ENCODER
+    uint32_t encoder_stopped_ms_();
+#endif
+
     Host* host_() { return static_cast<Host*>(this); }
 };
 

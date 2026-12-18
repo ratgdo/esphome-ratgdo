@@ -1,7 +1,8 @@
 """Door commands (cover open, close, stop, position and the toggle button) on dry contact boards.
 
-Calibrated range 0 (CLOSED) to 100 (OPEN); durations, where set, are 10 s each way. These record
-main's behaviour as of the DoorControl split (#749).
+Calibrated range 0 (CLOSED) to 100 (OPEN); durations, where set, are 10 s each way. A STOP that
+DoorControl sends is answered when the stopped watchdog reports the door at rest; until then a
+second Stop is dropped and a Close or position request waits for it.
 """
 
 from __future__ import annotations
@@ -125,7 +126,7 @@ def test_wrong_direction_is_stopped_and_retried(dc: Door) -> None:
     assert dc.logs("Wrong direction detected (wanted close, got opening)", m)
     dc.wait(3000)
     assert dc.actions(m) == ["TOGGLE", "STOP", "CLOSE"], dc.trace(m)
-    assert dc.logs("Direction correction retry: door stopped, sending CLOSE", m)
+    assert dc.logs("Door stopped, sending CLOSE", m)
 
 
 def test_correct_direction_is_left_alone(dc: Door) -> None:
@@ -138,7 +139,7 @@ def test_correct_direction_is_left_alone(dc: Door) -> None:
 
 def test_stopped_watchdog_is_rearmed_by_every_step(dc: Door) -> None:
     dc.calibrated(at=50)
-    dc.steps(1, +1)
+    dc.steps(2, +1, 300)
     assert dc.timer_pending("encoder_stopped")
     dc.wait(3000)
     assert not dc.timer_pending("encoder_stopped")
@@ -162,14 +163,81 @@ def test_closing_delay_does_not_hold_back_open(dc_delay: Door) -> None:
     assert d.actions() == ["OPEN"]
 
 
-def test_learns_durations_from_a_full_move(dc: Door) -> None:
-    dc.calibrated(at=0)
-    dc.open().steps(100, +1, 100).wait(3000)
-    # Timed from the OPENING report (1600) to OPEN, which the stopped watchdog reports 2 s after
-    # the last step (10900); test_known_bugs.py has the travel time this should be
-    assert round(dc.duration(), 1) == 11.3
-
-
 def test_unknown_timer_name_is_an_error(dc: Door) -> None:
     with pytest.raises(ValueError, match="encoder_stoped"):
         dc.timer_pending("encoder_stoped")
+
+
+def test_ignored_close_does_not_fight_a_wall_button_open(dc: Door) -> None:
+    dc.calibrated(at=0)
+    m = dc.mark()
+    dc.close().wait(5000)
+    assert dc.actions(m) == []
+    dc.steps(6, +1, 300).wait(3000)
+    assert dc.actions(m) == [], dc.trace(m)
+
+
+def test_second_stop_is_not_sent_while_the_first_lands(dc: Door) -> None:
+    dc.calibrated(at=50)
+    dc.close().steps(4, -1, 300)
+    m = dc.mark()
+    dc.stop().wait(1000).stop().wait(3000)
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+    assert dc.state == "STOPPED"
+
+
+def test_close_while_opening_survives_a_coasting_stop(dc: Door) -> None:
+    dc.calibrated(at=20)
+    dc.open().steps(6, +1, 300)
+    m = dc.mark()
+    dc.close().steps(3, +1, 300).wait(4000)
+    assert dc.actions(m) == ["STOP", "CLOSE"], dc.trace(m)
+    assert not dc.logs("Door state callback expired", m)
+
+
+def test_stop_cancels_the_close_queued_behind_a_stop(dc: Door) -> None:
+    dc.calibrated(at=20)
+    dc.open().steps(6, +1, 300)
+    m = dc.mark()
+    dc.close().wait(500).stop().wait(3000)
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+    assert dc.state == "STOPPED"
+
+
+def test_stop_during_a_position_move_cancels_its_timer(dc: Door) -> None:
+    dc.calibrated(at=0).durations(10, 10)
+    m = dc.mark()
+    # The Stop lands 1.4 s before the timer is due, and STOPPED only 2 s after the last step
+    dc.position(0.5).steps(13, +1, 300).stop().wait(8000)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+
+
+def test_close_while_a_position_move_closes_goes_all_the_way(dc: Door) -> None:
+    dc.calibrated(at=100).durations(10, 10)
+    m = dc.mark()
+    dc.position(0.5).steps(8, -1, 100)
+    assert dc.state == "CLOSING"
+    dc.close()
+    assert not dc.timer_pending("move_to_position")
+    dc.steps(92, -1, 100).wait(3000)
+    assert dc.actions(m) == ["CLOSE"]
+    assert dc.state == "CLOSED"
+
+
+def test_position_request_while_a_close_waits_replaces_it(dc: Door) -> None:
+    dc.calibrated(at=20).durations(10, 10)
+    dc.open().steps(6, +1, 300)
+    m = dc.mark()
+    dc.close().position(0.5).wait(3000)
+    assert dc.actions(m) == ["STOP", "OPEN"], dc.trace(m)
+    assert dc.logs("Moving to position 0.50", m)
+
+
+def test_wrong_direction_caught_before_motion_is_reported_still_retries(
+    dc: Door,
+) -> None:
+    """The door stops within half a second, so its state never left STOPPED."""
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(2, +1, 100).wait(3000)
+    assert dc.actions(m) == ["TOGGLE", "STOP", "CLOSE"], dc.trace(m)

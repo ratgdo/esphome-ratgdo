@@ -1,8 +1,8 @@
 """Encoder handling on dry contact boards: calibration, end detection and wobble.
 
 The calibrated range in these tests is 0 (CLOSED) to 100 (OPEN), Encoder Reverse off, so an open
-step is +1. The stopped watchdog is 2 s after the last step. These record main's behaviour as of
-the DoorControl split (#749); test_known_bugs.py holds the cases main gets wrong.
+step is +1. The stopped watchdog is twice the largest gap between steps, at least 2 s and at most
+10 s, so 2 s after the last step for these fast doors; until a gap is measured after boot it is 10 s.
 """
 
 from __future__ import annotations
@@ -132,3 +132,93 @@ def test_calibration_reset_clears_and_saves(dc: Door) -> None:
     dc.reset_calibration()
     assert dc.calibration == (0, 0, 0, False, False)
     assert dc.since(m, "save")[-1].text == "min=0 max=0 last=0 min_cal=0 max_cal=0"
+
+
+def test_slow_opener_is_one_move(dc: Door) -> None:
+    """A slow jackshaft opener steps every 2.5 s; the door is moving the whole time."""
+    dc.calibrated(at=0)
+    m = dc.mark()
+    dc.open().steps(7, +1, 2500)
+    assert not dc.logs("Encoder stopped", m), dc.trace(m)
+    assert dc.state == "OPENING"
+    dc.wait(10000)
+    assert dc.state == "STOPPED"
+
+
+def test_recalibration_reports_the_closed_end(dc: Door) -> None:
+    dc.calibrated(at=100)
+    dc.reset_calibration()
+    m = dc.mark()
+    dc.steps(8, -1, 300).wait(3000)
+    assert dc.logs("initial lower(min) boundary", m)
+    assert dc.state == "CLOSED", dc.trace(m)
+
+
+def test_short_move_to_the_closed_end_reports_closed(dc: Door) -> None:
+    dc.calibrated(at=8, closed=0, opened=8)
+    dc.received("OPEN")  # the state boot or a missed report left behind
+    m = dc.mark()
+    dc.steps(8, -1, 20).wait(3000)
+    assert dc.state == "CLOSED", dc.trace(m)
+
+
+def test_toggle_during_calibration_learns_no_end(dc: Door) -> None:
+    dc.load(0, 0, 0, True, False)
+    m = dc.mark()
+    dc.steps(6, +1, 300).toggle().steps(2, +1, 300).wait(3000)
+    assert dc.calibration[4] is False, dc.trace(m)
+    assert dc.state == "STOPPED"
+
+
+def test_stop_during_calibration_learns_no_end(dc: Door) -> None:
+    dc.load(0, 0, 0, True, False)
+    m = dc.mark()
+    dc.open().steps(6, +1, 300).stop().wait(3000)
+    assert dc.calibration[4] is False, dc.trace(m)
+    assert dc.state == "STOPPED"
+
+
+def test_learned_duration_is_the_travel_time(dc: Door) -> None:
+    dc.calibrated(at=0)
+    dc.open().steps(100, +1, 100).wait(3000)
+    # From the OPENING report (1600, after half a second of motion) to the last step (10900), not
+    # to the OPEN report the stopped watchdog makes 2 s later
+    assert round(dc.duration(), 1) == 9.3
+
+
+def test_first_step_after_boot_waits_the_longest_watchdog(dc: Door) -> None:
+    """No step gap is known yet, so a slow door is not cut off before its second step."""
+    dc.calibrated(at=50)
+    dc.steps(1, +1).wait(9999)
+    assert dc.timer_pending("encoder_stopped")
+    dc.wait(1)
+    assert not dc.timer_pending("encoder_stopped")
+
+
+def test_slow_door_stops_two_gaps_after_its_last_step(dc: Door) -> None:
+    dc.calibrated(at=0)
+    dc.open().steps(5, +1, 2500)
+    last = dc.now
+    dc.wait(6000)
+    assert dc.since(kind="state")[-1].t == last + 5000
+    # The next move starts from the learned gap
+    m = dc.mark()
+    dc.steps(1, +1).wait(4999)
+    assert not dc.logs("Encoder stopped", m)
+
+
+def test_a_turn_is_not_a_gap(dc: Door) -> None:
+    """A wobble at a limit does not stretch the watchdog of the next move."""
+    dc.calibrated(at=0)
+    dc.open().steps(100, +1, 30).wait(3000)
+    m = dc.mark()
+    dc.steps(1, -1).wait(4000).steps(1, +1).wait(2000)
+    assert dc.state == "OPEN"
+    assert dc.logs("Encoder stopped", m)
+
+
+def test_calibration_move_reports_motion(dc: Door) -> None:
+    dc.load(0, 0, 0, False, False)
+    m = dc.mark()
+    dc.steps(8, -1, 300).wait(3000)
+    assert dc.states(m) == ["CLOSING", "CLOSED"], dc.trace(m)

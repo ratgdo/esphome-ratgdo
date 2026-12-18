@@ -36,12 +36,12 @@ def test_close_while_opening_waits_for_stopped(sp2: Door) -> None:
     assert sp2.actions(m) == ["STOP", "CLOSE"]
 
 
-def test_close_while_opening_is_dropped_if_the_door_does_not_stop(sp2: Door) -> None:
+def test_close_while_opening_is_sent_if_the_door_opens_instead(sp2: Door) -> None:
+    """The STOP did not land before the door reached the open end: it is at rest, so close it."""
     sp2.received("CLOSED").open().received("OPENING")
     m = sp2.mark()
     sp2.close().wait(500).received("OPEN")
-    assert sp2.actions(m) == ["STOP"]
-    assert sp2.logs("Door did not stop, ignoring close command", m)
+    assert sp2.actions(m) == ["STOP", "CLOSE"]
 
 
 def test_queued_close_expires_after_two_seconds(sp2: Door) -> None:
@@ -49,7 +49,7 @@ def test_queued_close_expires_after_two_seconds(sp2: Door) -> None:
     m = sp2.mark()
     sp2.close().wait(2500).received("STOPPED")
     assert sp2.actions(m) == ["STOP"]
-    assert sp2.logs("Door state callback expired", m)
+    assert sp2.logs("The door did not answer the STOP", m)
 
 
 def test_position_move_from_durations(sp2: Door) -> None:
