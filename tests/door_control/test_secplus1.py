@@ -215,9 +215,6 @@ def test_secplus1_close_cancels_the_open_sequence(sp1: Door) -> None:
     assert sp1.toggles(m) == 2, sp1.trace(m)
 
 
-# (uses only what the file already imports: Door; add `import pytest` at the top for the parametrize)
-
-
 @pytest.mark.parametrize(
     ("resp", "state"),
     [

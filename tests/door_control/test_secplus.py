@@ -357,9 +357,6 @@ def test_open_fallback_queries_a_door_still_opening(sp2: Door) -> None:
     assert "OPEN" not in sp2.states(m), sp2.trace(m)
 
 
-# (uses only Door from .door, already imported there)
-
-
 def test_stop_sends_stop_in_both_directions(sp2: Door) -> None:
     """#16: Stop sends the STOP action, not a TOGGLE, so a closing door stops instead of reversing."""
     sp2.received("CLOSED").open().received("OPENING")
