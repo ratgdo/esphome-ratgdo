@@ -151,6 +151,9 @@ def test_close_queued_while_opening_catches_a_wrong_way_start(dc: Door) -> None:
     assert dc.logs("Wrong direction detected (wanted close, got opening)", m2), (
         dc.trace(m)
     )
+    # The correction stops the door and sends the close again once it is at rest
+    dc.wait(3000)
+    assert dc.actions(m2) == ["STOP", "CLOSE"], dc.trace(m)
 
 
 def test_position_timer_does_not_stop_a_queued_close(dc: Door) -> None:

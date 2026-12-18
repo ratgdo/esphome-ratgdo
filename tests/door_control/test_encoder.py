@@ -204,6 +204,7 @@ def test_stop_between_steps_during_calibration_learns_no_end(dc: Door) -> None:
     dc.load(0, 0, 0, True, False)
     m = dc.mark()
     dc.open().steps(6, +1, 300).wait(200).stop().wait(3000)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
     assert dc.calibration[4] is False, dc.trace(m)
     assert dc.state == "STOPPED", dc.trace(m)
 
@@ -212,6 +213,7 @@ def test_toggle_between_steps_during_calibration_learns_no_end(dc: Door) -> None
     dc.load(0, 0, 0, True, False)
     m = dc.mark()
     dc.steps(6, +1, 300).wait(200).toggle().wait(3000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
     assert dc.calibration[4] is False, dc.trace(m)
     assert dc.state == "STOPPED", dc.trace(m)
 
@@ -244,6 +246,8 @@ def test_slow_door_stops_two_gaps_after_its_last_step(dc: Door) -> None:
     m = dc.mark()
     dc.steps(1, +1).wait(4999)
     assert not dc.logs("Encoder stopped", m), dc.trace(m)
+    dc.wait(1)
+    assert dc.logs("Encoder stopped", m), dc.trace(m)
 
 
 def test_fast_move_after_a_slow_one_stops_two_seconds_after_its_last_step(
@@ -265,6 +269,8 @@ def test_a_wobble_does_not_shorten_the_next_first_step(dc: Door) -> None:
     m = dc.mark()
     dc.steps(1, -1).wait(4999)
     assert not dc.logs("Encoder stopped", m), dc.trace(m)
+    dc.wait(1)
+    assert dc.logs("Encoder stopped", m), dc.trace(m)
 
 
 def test_open_while_calibrating_a_close_is_a_commanded_stop(dc: Door) -> None:
@@ -272,6 +278,7 @@ def test_open_while_calibrating_a_close_is_a_commanded_stop(dc: Door) -> None:
     dc.load(0, 0, 0, False, False)
     m = dc.mark()
     dc.steps(3, -1, 300).open().wait(100).steps(1, -1).wait(12000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
     assert dc.calibration == (0, 0, -4, False, False), dc.trace(m)
 
 
