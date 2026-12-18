@@ -25,7 +25,11 @@ namespace secplus1 {
         this->tx_pin_ = tx_pin;
         this->rx_pin_ = rx_pin;
 
+#ifdef USE_ESP8266
+        this->uart_.begin(ratgdo->get_uart(), rx_pin, tx_pin);
+#else
         this->uart_.begin(1200, RATGDO_UART_8E1, rx_pin->get_pin(), tx_pin->get_pin(), true);
+#endif
 
         this->traits_.set_features(HAS_DOOR_STATUS | HAS_LIGHT_TOGGLE | HAS_LOCK_TOGGLE);
     }
@@ -95,9 +99,9 @@ namespace secplus1 {
             return;
         } else if (this->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
 #ifdef USE_ESP8266
-            // ESP_LOG2(TAG, "[Wall panel emulation] Sending byte: [%02X]", progmem_read_byte(&secplus1_states[index]));
+            // ESP_LOG1(TAG, "[Wall panel emulation] Sending byte: [%02X]", progmem_read_byte(&secplus1_states[index]));
 #else
-            // ESP_LOG2(TAG, "[Wall panel emulation] Sending byte: [%02X]", secplus1_states[index]);
+            // ESP_LOG1(TAG, "[Wall panel emulation] Sending byte: [%02X]", secplus1_states[index]);
 #endif
 
             if (index < 15 || !this->do_transmit_if_pending()) {
@@ -155,79 +159,6 @@ namespace secplus1 {
         }
     }
 
-    void Secplus1::set_door_state_expiry()
-    {
-        this->scheduler_->set_timeout(this->ratgdo_, TIMEOUT_DOOR_STATE_EXPIRY, DOOR_STATE_CALLBACK_TIMEOUT, [this]() {
-            ESP_LOGW(TAG, "Door state callback expired, clearing");
-            this->on_door_state_.clear();
-        });
-    }
-
-    void Secplus1::cancel_door_state_expiry()
-    {
-        this->scheduler_->cancel_timeout(this->ratgdo_, TIMEOUT_DOOR_STATE_EXPIRY);
-    }
-
-    void Secplus1::door_action(DoorAction action)
-    {
-        ESP_LOG1(TAG, "Door action: %s, door state: %s", LOG_STR_ARG(DoorAction_to_string(action)), LOG_STR_ARG(DoorState_to_string(this->door_state)));
-        if (action == DoorAction::UNKNOWN) {
-            return;
-        }
-
-        const uint32_t double_toggle_delay = 1000;
-        if (action == DoorAction::TOGGLE) {
-            this->toggle_door();
-        } else if (action == DoorAction::OPEN) {
-            if (this->door_state == DoorState::CLOSED || this->door_state == DoorState::CLOSING) {
-                this->toggle_door();
-            } else if (this->door_state == DoorState::STOPPED) {
-                this->toggle_door(); // this starts closing door
-                // When the outer callback fires and registers an inner callback,
-                // on_door_state() replaces the outer's expiry with a new one for
-                // the inner callback (same timeout ID = replace, not add).
-                this->on_door_state([this](DoorState s) {
-                    if (s == DoorState::CLOSING) {
-                        // this changes direction of the door on some openers, on others it stops it
-                        this->toggle_door();
-                        this->on_door_state([this](DoorState s) {
-                            if (s == DoorState::STOPPED) {
-                                this->toggle_door();
-                            }
-                        });
-                    }
-                });
-            }
-        } else if (action == DoorAction::CLOSE) {
-            if (this->door_state == DoorState::OPEN) {
-                this->toggle_door();
-            } else if (this->door_state == DoorState::OPENING) {
-                this->toggle_door(); // this switches to stopped
-                // another toggle needed to close
-                this->on_door_state([this](DoorState s) {
-                    if (s == DoorState::STOPPED) {
-                        this->toggle_door();
-                    }
-                });
-            } else if (this->door_state == DoorState::STOPPED) {
-                this->toggle_door();
-            }
-        } else if (action == DoorAction::STOP) {
-            if (this->door_state == DoorState::OPENING) {
-                this->toggle_door();
-            } else if (this->door_state == DoorState::CLOSING) {
-                this->toggle_door(); // this switches to opening
-
-                // another toggle needed to stop
-                this->on_door_state([this](DoorState s) {
-                    if (s == DoorState::OPENING) {
-                        this->toggle_door();
-                    }
-                });
-            }
-        }
-    }
-
     void Secplus1::toggle_light()
     {
         this->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS);
@@ -236,17 +167,6 @@ namespace secplus1 {
     void Secplus1::toggle_lock()
     {
         this->enqueue_transmit(CommandType::TOGGLE_LOCK_PRESS);
-    }
-
-    void Secplus1::toggle_door()
-    {
-        this->enqueue_transmit(CommandType::TOGGLE_DOOR_PRESS);
-        if (!this->flags_.is_0x37_panel) {
-            this->enqueue_transmit(CommandType::QUERY_DOOR_STATUS, millis() + 600);
-        }
-        if (this->door_state == DoorState::STOPPED || this->door_state == DoorState::OPEN || this->door_state == DoorState::CLOSED) {
-            this->flags_.door_moving = true;
-        }
     }
 
     Result Secplus1::call(Args args)
@@ -260,28 +180,25 @@ namespace secplus1 {
             while (this->uart_.available()) {
                 uint8_t ser_byte = this->uart_.read();
                 this->last_rx_ = millis();
+#ifdef USE_ESP8266
+                if (this->is_echo_(ser_byte))
+                    continue;
+#endif
 
                 if (ser_byte < 0x30 || ser_byte > 0x3A) {
                     char hex[format_hex_pretty_size(1)];
-                    ESP_LOG2(TAG, "[%d] Ignoring byte [%s], baud: %d", millis(), format_hex_pretty_to(hex, &ser_byte, 1), this->uart_.baudRate());
+                    ESP_LOG1(TAG, "Ignoring byte [%s]", format_hex_pretty_to(hex, &ser_byte, 1));
                     this->rx_byte_count_ = 0;
                     continue;
                 }
                 this->rx_packet_[this->rx_byte_count_++] = ser_byte;
-                {
-                    char hex[format_hex_pretty_size(1)];
-                    ESP_LOG2(TAG, "[%d] Received byte: [%s]", millis(), format_hex_pretty_to(hex, &ser_byte, 1));
-                }
                 this->flags_.rx_reading_msg = true;
 
                 if (ser_byte == 0x37 || (ser_byte >= 0x30 && ser_byte <= 0x35)) {
                     this->rx_packet_[this->rx_byte_count_++] = 0;
                     this->flags_.rx_reading_msg = false;
                     this->rx_byte_count_ = 0;
-                    {
-                        char hex[format_hex_pretty_size(1)];
-                        ESP_LOG2(TAG, "[%d] Received command: [%s]", millis(), format_hex_pretty_to(hex, &this->rx_packet_[0], 1));
-                    }
+                    this->print_rx_packet(this->rx_packet_);
                     return this->decode_packet(this->rx_packet_);
                 }
 
@@ -292,15 +209,15 @@ namespace secplus1 {
             while (this->uart_.available()) {
                 uint8_t ser_byte = this->uart_.read();
                 this->last_rx_ = millis();
-                {
-                    char hex[format_hex_pretty_size(1)];
-                    ESP_LOG2(TAG, "[%d] Received byte: [%s]", millis(), format_hex_pretty_to(hex, &ser_byte, 1));
-                }
+#ifdef USE_ESP8266
+                if (this->is_echo_(ser_byte))
+                    continue;
+#endif
 
                 if (ser_byte >= 0x30 && ser_byte <= 0x3A) {
                     {
                         char hex[format_hex_pretty_size(1)];
-                        ESP_LOG1(TAG, "[%d] Discard incomplete packet: [%s ...]", millis(), format_hex_pretty_to(hex, &this->rx_packet_[0], 1));
+                        ESP_LOG1(TAG, "Discard incomplete packet: [%s ...]", format_hex_pretty_to(hex, &this->rx_packet_[0], 1));
                     }
                     this->rx_packet_[0] = ser_byte;
                     this->rx_byte_count_ = 1;
@@ -308,10 +225,7 @@ namespace secplus1 {
                         this->rx_packet_[this->rx_byte_count_++] = 0;
                         this->flags_.rx_reading_msg = false;
                         this->rx_byte_count_ = 0;
-                        {
-                            char hex[format_hex_pretty_size(1)];
-                            ESP_LOG2(TAG, "[%d] Received command: [%s]", millis(), format_hex_pretty_to(hex, &this->rx_packet_[0], 1));
-                        }
+                        this->print_rx_packet(this->rx_packet_);
                         return this->decode_packet(this->rx_packet_);
                     }
                     continue;
@@ -333,7 +247,7 @@ namespace secplus1 {
                 // discard it so we can read the following packet correctly
                 {
                     char hex[format_hex_pretty_size(1)];
-                    ESP_LOGW(TAG, "[%d] Discard incomplete packet: [%s ...]", millis(), format_hex_pretty_to(hex, &this->rx_packet_[0], 1));
+                    ESP_LOGW(TAG, "Discard incomplete packet: [%s ...]", format_hex_pretty_to(hex, &this->rx_packet_[0], 1));
                 }
                 this->flags_.rx_reading_msg = false;
                 this->rx_byte_count_ = 0;
@@ -347,14 +261,14 @@ namespace secplus1 {
     {
         constexpr size_t hex_size = format_hex_pretty_size(RX_LENGTH);
         char hex[hex_size];
-        ESP_LOG2(TAG, "[%d] Received packet: [%s]", millis(), format_hex_pretty_to(hex, packet, RX_LENGTH));
+        ESP_LOG1(TAG, "Received packet: [%s]", format_hex_pretty_to(hex, packet, RX_LENGTH));
     }
 
     void Secplus1::print_tx_packet(const TxPacket& packet) const
     {
         constexpr size_t hex_size = format_hex_pretty_size(TX_LENGTH);
         char hex[hex_size];
-        ESP_LOG2(TAG, "[%d] Sending packet: [%s]", millis(), format_hex_pretty_to(hex, packet, TX_LENGTH));
+        ESP_LOG1(TAG, "Sending packet: [%s]", format_hex_pretty_to(hex, packet, TX_LENGTH));
     }
 
     optional<RxCommand> Secplus1::decode_packet(const RxPacket& packet) const
@@ -382,51 +296,7 @@ namespace secplus1 {
             }
             return;
         } else if (cmd.req == CommandType::QUERY_DOOR_STATUS) {
-            DoorState door_state;
-            auto val = cmd.resp & 0x7;
-            // 000 0x0 stopped
-            // 001 0x1 opening (or closed at rest when bit 4 is set, e.g. 0x51 / 0xB1)
-            // 010 0x2 open
-            // 100 0x4 closing
-            // 101 0x5 closed
-            // 110 0x6 stopped
-
-            if (val == 0x2) {
-                door_state = DoorState::OPEN;
-            } else if (val == 0x5) {
-                door_state = DoorState::CLOSED;
-            } else if (val == 0x0 || val == 0x6) {
-                door_state = DoorState::STOPPED;
-            } else if (val == 0x1) {
-                door_state = (cmd.resp & 0x10) ? DoorState::CLOSED : DoorState::OPENING;
-            } else if (val == 0x4) {
-                door_state = DoorState::CLOSING;
-            } else {
-                door_state = DoorState::UNKNOWN;
-            }
-
-            if ((cmd.resp >= 0x30 && cmd.resp <= 0x3A) || door_state == DoorState::UNKNOWN) {
-                ESP_LOG1(TAG, "Ignoring invalid door status response: %02X", cmd.resp);
-                return;
-            }
-
-            if (this->maybe_door_state != door_state) {
-                this->on_door_state_.trigger(door_state);
-            }
-
-            if (!this->flags_.is_0x37_panel && door_state != this->maybe_door_state) {
-                this->maybe_door_state = door_state;
-                ESP_LOG1(TAG, "Door maybe %s, waiting for 2nd status message to confirm", LOG_STR_ARG(DoorState_to_string(door_state)));
-            } else {
-                this->maybe_door_state = door_state;
-                this->door_state = door_state;
-                if (this->door_state == DoorState::STOPPED || this->door_state == DoorState::OPEN || this->door_state == DoorState::CLOSED) {
-                    this->flags_.door_moving = false;
-                } else if (this->door_state == DoorState::OPENING || this->door_state == DoorState::CLOSING) {
-                    this->flags_.door_moving = true;
-                }
-                this->ratgdo_->received(door_state);
-            }
+            this->door_status_received(cmd.resp);
         } else if (cmd.req == CommandType::QUERY_DOOR_STATUS_0x37) {
             this->flags_.is_0x37_panel = true;
             auto cmd = this->pending_tx();
@@ -466,7 +336,7 @@ namespace secplus1 {
                 this->ratgdo_->received(MotionState::DETECTED);
             }
         } else if (cmd.req == CommandType::TOGGLE_DOOR_PRESS) {
-            this->flags_.door_moving = true;
+            this->set_door_moving(true);
             this->ratgdo_->received(ButtonState::PRESSED);
         }
     }
@@ -524,23 +394,50 @@ namespace secplus1 {
 
     void Secplus1::transmit_byte(uint32_t value)
     {
-        bool enable_rx = (value == 0x38) || (value == 0x39) || (value == 0x3A);
-        if (!enable_rx) {
-            this->uart_.enableIntTx(false);
-        }
+#ifdef USE_ESP8266
+        // Bytes already waiting are read before the echo
+        int waiting = this->uart_.available();
+        this->echo_after_ = waiting > UINT8_MAX ? UINT8_MAX : waiting;
+#endif
         this->uart_.write(value);
         this->last_tx_ = millis();
-        if (!enable_rx) {
-            this->uart_.enableIntTx(true);
-        }
-        {
-            uint8_t byte_val = static_cast<uint8_t>(value);
-            char hex[format_hex_pretty_size(1)];
-            ESP_LOGD(TAG, "[%d] Sent byte: [%s]", millis(), format_hex_pretty_to(hex, &byte_val, 1));
-        }
+#ifdef USE_ESP8266
+        // The line echoes what we send. EspSoftwareSerial kept receive off while sending all but the query bytes, so
+        // their echo was never read; drop it here the same way.
+        bool query = (value == 0x38) || (value == 0x39) || (value == 0x3A);
+        this->echo_byte_ = query ? 0 : static_cast<uint8_t>(value);
+#endif
+        uint8_t byte_val = static_cast<uint8_t>(value);
+        char hex[format_hex_pretty_size(1)];
+        ESP_LOGD(TAG, "Sent byte: [%s]", format_hex_pretty_to(hex, &byte_val, 1));
     }
+
+#ifdef USE_ESP8266
+    bool Secplus1::is_echo_(uint8_t ser_byte)
+    {
+        // The write blocks until sent, so on this half-duplex line the echo is the first byte read after those already
+        // waiting, however late the loop reads it. 0 marks no pending echo; a received 0x00 is a real reply.
+        if (this->echo_byte_ == 0)
+            return false;
+        if (this->echo_after_ > 0) {
+            this->echo_after_--;
+            return false;
+        }
+        bool echo = ser_byte == this->echo_byte_;
+        this->echo_byte_ = 0;
+        return echo;
+    }
+#endif
 
 } // namespace secplus1
 } // namespace esphome::ratgdo
+
+// Secplus1's door sequencing (secplus1_door.h); it uses TAG and the constants above
+#define RATGDO_SECPLUS1_DOOR_IMPL
+#include "secplus1_door_impl.h"
+
+namespace esphome::ratgdo::secplus1 {
+template class Secplus1Door<Secplus1>;
+} // namespace esphome::ratgdo::secplus1
 
 #endif // PROTOCOL_SECPLUSV1

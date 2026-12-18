@@ -1,22 +1,26 @@
 #pragma once
 
-#include "ratgdo_sensor.h"
+#include "../ratgdo.h"
+#include "esphome/components/sensor/sensor.h"
+#include "esphome/core/component.h"
+#include "esphome/core/defines.h"
 
 #ifdef RATGDO_USE_DISTANCE_SENSOR
-#include "Wire.h"
-#include "vl53l4cx_class.h"
-#define I2C Wire
+#include "esphome/components/vl53l4cx/vl53l4cx.h"
 
 namespace esphome::ratgdo {
 
-class RATGDODistanceSensor : public RATGDOSensor {
+class RATGDODistanceSensor : public sensor::Sensor, public RATGDOClient, public Component {
 public:
+    explicit RATGDODistanceSensor(vl53l4cx::VL53L4CXSensor* source)
+        : source_(source)
+    {
+    }
     void dump_config() override;
     void setup() override;
-    void loop() override;
 
 protected:
-    VL53L4CX distance_sensor_;
+    vl53l4cx::VL53L4CXSensor* source_;
 };
 
 } // namespace esphome::ratgdo

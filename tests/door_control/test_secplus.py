@@ -1,0 +1,551 @@
+"""Security+ 2.0 boards, where the opener reports the door state and the encoder, if fitted,
+adds position and manual-operation detection. Tests marked known_bug are cases main gets wrong,
+written as the behaviour wanted."""
+
+from __future__ import annotations
+
+import pytest
+
+from .door import Door
+
+
+def test_protocol_states_are_published(sp2: Door) -> None:
+    sp2.received("CLOSED")
+    m = sp2.mark()
+    sp2.received("OPENING").received("OPEN")
+    assert sp2.states(m) == ["OPENING", "OPEN"]
+    assert sp2.door_position == 1.0
+
+
+def test_close_from_open_toggles_without_obstruction_sensor(sp2: Door) -> None:
+    sp2.received("OPEN")
+    sp2.close()
+    assert sp2.actions() == ["TOGGLE"]
+
+
+def test_close_from_open_with_obstruction_sensor(sp2: Door) -> None:
+    sp2.obstruction_sensor()
+    sp2.received("OPEN")
+    sp2.close()
+    assert sp2.actions() == ["CLOSE"]
+
+
+def test_close_while_opening_waits_for_stopped(sp2: Door) -> None:
+    sp2.obstruction_sensor()  # an opener with sensors takes CLOSE
+    sp2.received("CLOSED").open().received("OPENING")
+    m = sp2.mark()
+    sp2.close()
+    assert sp2.actions(m) == ["STOP"]
+    sp2.wait(500).received("STOPPED")
+    assert sp2.actions(m) == ["STOP", "CLOSE"]
+
+
+def test_close_while_opening_without_obstruction_sensor_toggles_once_stopped(
+    sp2: Door,
+) -> None:
+    """#598: openers without obstruction sensors ignore CLOSE, so the Close that waited for the
+    stop goes out as TOGGLE, as a Close from STOPPED does.
+    """
+    sp2.received("CLOSED").open().received("OPENING")
+    m = sp2.mark()
+    sp2.close().wait(500).received("STOPPED")
+    assert sp2.actions(m) == ["STOP", "TOGGLE"], sp2.trace(m)
+
+
+def test_queued_close_expires_after_two_seconds(sp2: Door) -> None:
+    sp2.received("CLOSED").open().received("OPENING")
+    m = sp2.mark()
+    sp2.close().wait(2500).received("STOPPED")
+    assert sp2.actions(m) == ["STOP"]
+
+
+def test_position_move_from_durations(sp2: Door) -> None:
+    sp2.durations(10, 10).received("CLOSED")
+    m = sp2.mark()
+    sp2.position(0.3)
+    assert sp2.logs("Moving to position 0.30 in 3.0s", m)
+    sp2.received("OPENING").wait(3000)
+    assert sp2.actions(m) == ["OPEN", "STOP"]
+
+
+def test_learns_opening_duration(sp2: Door) -> None:
+    sp2.received("CLOSED").received("OPENING").wait(12000).received("OPEN")
+    assert sp2.duration() == 12.0
+
+
+def test_encoder_direction_follows_the_protocol(sp2_enc: Door) -> None:
+    """Security+ boards learn Encoder Reverse from the first move the opener reports."""
+    d = sp2_enc.calibrated(at=100)
+    d.received("OPEN")
+    assert not d.reversed
+    d.close().steps(1, +1)
+    m = d.mark()
+    d.received("CLOSING")
+    assert d.reversed
+    assert d.logs("Auto-calibrated encoder direction: reverse_encoder=1", m)
+
+
+def test_encoder_direction_is_not_learned_from_the_last_move(sp2_enc: Door) -> None:
+    """A CLOSING report before the first closing step must not compare against the opening steps."""
+    d = sp2_enc.calibrated(at=50)
+    d.received("STOPPED").received("OPENING").steps(1, +1).received("STOPPED").wait(
+        3000
+    )
+    d.received("CLOSING")
+    assert not d.reversed
+    # The first closing step agrees with the report, so the direction stays as it was
+    d.steps(1, -1)
+    assert not d.reversed
+    assert not d.logs("Auto-calibrated encoder direction")
+
+
+def test_manual_move_seen_only_by_the_encoder(sp2_enc: Door) -> None:
+    d = sp2_enc.calibrated(at=0)
+    d.received("CLOSED")
+    m = d.mark()
+    d.steps(4, +1, 300)
+    assert d.states(m) == ["OPENING"]
+    assert d.manually_operated
+    # While latched, a protocol state that disagrees with the encoder is dropped
+    d.received("CLOSED")
+    assert d.state == "OPENING"
+    assert d.logs("Dropping protocol state CLOSED due to latched manual operation", m)
+
+
+def test_position_timer_stop_with_encoder_is_stopped(sp2_enc: Door) -> None:
+    d = sp2_enc.calibrated(at=0).durations(10, 10)
+    d.received("CLOSED")
+    m = d.mark()
+    d.position(0.5)
+    d.received("OPENING").steps(50, +1, 100).wait(200)
+    assert d.actions(m) == ["OPEN", "STOP"]
+    d.received("STOPPED").wait(3000)
+    assert d.state == "STOPPED"
+    assert d.calibration[:2] == (0, 100)
+
+
+def test_position_is_estimated_during_a_move(sp2: Door) -> None:
+    sp2.durations(10, 10).received("CLOSED").received("OPENING")
+    sp2.wait(2000)
+    assert sp2.door_position == 0.2
+    sp2.wait(3000)
+    assert sp2.door_position == 0.5
+
+
+def test_early_stop_cancels_the_position_timer(sp2: Door) -> None:
+    sp2.durations(10, 10).received("CLOSED")
+    m = sp2.mark()
+    sp2.position(0.5)
+    sp2.received("OPENING").wait(2000).received("STOPPED").wait(6000)
+    assert sp2.actions(m) == ["OPEN"], sp2.trace(m)
+    assert sp2.door_position == 0.2
+
+
+def test_reaching_open_cancels_the_position_timer(sp2: Door) -> None:
+    sp2.durations(10, 10).received("CLOSED")
+    m = sp2.mark()
+    sp2.position(0.8)
+    sp2.received("OPENING").wait(3000).received("OPEN").wait(6000)
+    assert sp2.actions(m) == ["OPEN"], sp2.trace(m)
+
+
+def test_next_move_does_not_reuse_the_last_direction(sp2: Door) -> None:
+    sp2.durations(10, 10).received("CLOSED").received("OPENING").wait(4000)
+    sp2.received("STOPPED")
+    assert sp2.door_position == 0.4
+    sp2.received("CLOSING").wait(2000)
+    assert sp2.door_position == 0.2
+
+
+def test_close_queued_behind_a_stop_uses_the_toggle_fallback(sp2_enc: Door) -> None:
+    """A Close while the door still closes after a Stop is sent through door_close() at STOPPED.
+
+    With no obstruction sensor detected, door_close() falls back to TOGGLE at STOPPED, since some
+    openers ignore an explicit CLOSE.
+    """
+    d = sp2_enc.calibrated(at=100)
+    d.received("OPEN")
+    d.close().received("CLOSING").steps(20, -1, 100)
+    m = d.mark()
+    d.stop().wait(100).close().steps(2, -1, 100)
+    d.received("STOPPED").wait(100)
+    assert d.actions(m) == ["STOP", "TOGGLE"], d.trace(m)
+
+
+def test_close_while_opening_is_sent_if_the_door_opens_instead(sp2: Door) -> None:
+    """The STOP did not land before the door reached the open end: it is at rest, so close it."""
+    sp2.received("CLOSED").open().received("OPENING")
+    m = sp2.mark()
+    sp2.close().wait(500).received("OPEN")
+    # Through door_close(): without an obstruction sensor the opener may ignore CLOSE, so TOGGLE
+    assert sp2.actions(m) == ["STOP", "TOGGLE"], sp2.trace(m)
+
+
+def test_close_while_opening_is_sent_as_close_with_an_obstruction_sensor(
+    sp2: Door,
+) -> None:
+    sp2.obstruction_sensor().received("CLOSED").open().received("OPENING")
+    m = sp2.mark()
+    sp2.close().wait(500).received("OPEN")
+    assert sp2.actions(m) == ["STOP", "CLOSE"], sp2.trace(m)
+
+
+def test_encoder_direction_waits_for_the_new_move_to_latch(sp2_enc: Door) -> None:
+    """The first closing step after an opening move does not flip the travel latch yet: a CLOSING
+    report then must not compare against the opening direction it still holds.
+    """
+    d = sp2_enc.calibrated(at=50)
+    d.received("STOPPED").received("OPENING").steps(5, +1, 300).received("STOPPED")
+    d.wait(1000)
+    m = d.mark()
+    d.steps(1, -1).received("CLOSING")
+    assert not d.reversed, d.trace(m)
+    assert not d.logs("Auto-calibrated encoder direction", m), d.trace(m)
+
+
+def test_position_request_at_the_current_position_does_not_move(sp2: Door) -> None:
+    """After a move to 50%, the estimate is 0.51; asking for 50% again is a 0.1 s move, so the STOP
+    goes out 99 ms after the CLOSE, before even the CLOSE's release packet. The opener misses the
+    STOP and the door runs all the way to the end.
+    """
+    sp2.durations(10, 10).received("CLOSED")
+    sp2.position(0.5).received("OPENING").wait(5100).received("STOPPED").wait(500)
+    if sp2.door_position == 0.5:
+        # Not an AssertionError, so the expected failure cannot hide a setup that lost the offset
+        pytest.fail("setup no longer leaves the estimate off 0.50")
+    m = sp2.mark()
+    sp2.position(0.5).wait(3000)
+    assert sp2.actions(m) == [], sp2.trace(m)
+
+
+def test_position_move_just_over_a_second_still_goes_out(sp2: Door) -> None:
+    """Only a move too short to land is skipped: 12 % of a 10 s door is 1.2 s, so it runs and its
+    timer stops it.
+    """
+    sp2.durations(10, 10).received("CLOSED")
+    m = sp2.mark()
+    sp2.position(0.12).received("OPENING").wait(1500)
+    assert sp2.actions(m) == ["OPEN", "STOP"], sp2.trace(m)
+
+
+def test_opener_report_within_half_a_second_is_not_manual(sp2_enc: Door) -> None:
+    """The opener reports the move shortly after the encoder sees it: not a manual move."""
+    d = sp2_enc.calibrated(at=0)
+    d.received("CLOSED")
+    m = d.mark()
+    d.steps(3, +1, 200)  # 400 ms of motion the opener has not reported yet
+    assert not d.manually_operated, d.trace(m)
+    assert d.state == "CLOSED", d.trace(m)
+    d.received("OPENING").steps(10, +1, 200)
+    assert not d.manually_operated, d.trace(m)
+    assert d.states(m) == ["OPENING"], d.trace(m)
+
+
+def test_manual_operation_clears_when_the_opener_reports_motion(sp2_enc: Door) -> None:
+    d = sp2_enc.calibrated(at=0)
+    d.received("CLOSED")
+    d.steps(4, +1, 300)
+    assert d.manually_operated
+    d.received("OPENING")
+    assert not d.manually_operated
+    assert d.state == "OPENING"
+
+
+def test_manual_move_end_is_reported_by_the_encoder(sp2_enc: Door) -> None:
+    """While the manual latch is set the opener says nothing, so the encoder reports the stop."""
+    d = sp2_enc.calibrated(at=0)
+    d.received("CLOSED")
+    m = d.mark()
+    d.steps(30, +1, 300).wait(12000)
+    assert d.state == "STOPPED", d.trace(m)
+    assert d.door_position == 0.3
+    d.steps(70, +1, 150).wait(12000)
+    assert d.state == "OPEN", d.trace(m)
+
+
+def test_security_plus_has_no_wrong_direction_correction(sp2_enc: Door) -> None:
+    """The opener reports its own direction, so the dry contact stop-and-retry is off."""
+    d = sp2_enc.calibrated(at=50)
+    d.received("STOPPED")
+    m = d.mark()
+    d.close().steps(4, +1, 300).wait(12000)
+    assert not d.logs("Wrong direction", m), d.trace(m)
+    assert "STOP" not in d.actions(m), d.trace(m)
+
+
+def test_close_from_stopped_toggles_without_obstruction_sensor(sp2: Door) -> None:
+    """#598: openers without obstruction sensors ignore CLOSE, so a Close at STOPPED is a TOGGLE."""
+    sp2.received("STOPPED")
+    sp2.close()
+    assert sp2.actions() == ["TOGGLE"], sp2.trace()
+    assert sp2.logs("Close using TOGGLE")
+
+
+def test_close_from_stopped_with_obstruction_sensor(sp2: Door) -> None:
+    sp2.obstruction_sensor()
+    sp2.received("STOPPED")
+    sp2.close()
+    assert sp2.actions() == ["CLOSE"], sp2.trace()
+
+
+def test_delayed_close_from_stopped_stays_a_toggle(sp2_delay: Door) -> None:
+    """#598: the closing delay sends the action it held back, not a CLOSE the opener ignores."""
+    sp2_delay.received("STOPPED").closing_delay(5)
+    sp2_delay.close().wait(4999)
+    assert sp2_delay.actions() == [], sp2_delay.trace()
+    sp2_delay.wait(1)
+    assert sp2_delay.actions() == ["TOGGLE"], sp2_delay.trace()
+
+
+def test_closing_delay_holds_back_a_toggle_that_can_close(sp2_delay: Door) -> None:
+    """A Toggle away from CLOSED may close the door, so it waits out the closing delay."""
+    sp2_delay.received("OPEN").closing_delay(5)
+    sp2_delay.toggle().wait(4999)
+    assert sp2_delay.actions() == [], sp2_delay.trace()
+    sp2_delay.wait(1)
+    assert sp2_delay.actions() == ["TOGGLE"], sp2_delay.trace()
+
+
+def test_closing_delay_does_not_hold_back_a_toggle_at_closed(sp2_delay: Door) -> None:
+    """A Toggle at CLOSED opens the door: no delay."""
+    sp2_delay.received("CLOSED").closing_delay(5)
+    sp2_delay.toggle()
+    assert sp2_delay.actions() == ["TOGGLE"], sp2_delay.trace()
+
+
+def test_close_fallback_queries_a_door_still_closing(sp2: Door) -> None:
+    """#701: a door slower than its closing duration is queried, not assumed CLOSED."""
+    sp2.received("OPEN").durations(10, 10)
+    sp2.close().received("CLOSING")
+    m = sp2.mark()
+    sp2.wait(11999)
+    assert not sp2.since(m, "query_status"), sp2.trace(m)
+    sp2.wait(1)
+    assert len(sp2.since(m, "query_status")) == 1, sp2.trace(m)
+    assert sp2.state == "CLOSING", sp2.trace(m)
+    assert "CLOSED" not in sp2.states(m), sp2.trace(m)
+
+
+def test_close_fallback_does_not_report_a_reversed_door_closed(sp2: Door) -> None:
+    """#701: a close that reverses partway is queried at the deadline and stays OPENING."""
+    sp2.received("OPEN").durations(10, 10)
+    sp2.close().received("CLOSING").wait(6000).received("OPENING")
+    m = sp2.mark()
+    sp2.wait(7000)
+    assert len(sp2.since(m, "query_status")) == 1, sp2.trace(m)
+    assert sp2.state == "OPENING", sp2.trace(m)
+    assert sp2.states(m) == [], sp2.trace(m)
+
+
+def test_close_fallback_is_quiet_once_the_door_closed(sp2: Door) -> None:
+    sp2.received("OPEN").durations(10, 10)
+    m = sp2.mark()
+    sp2.close().received("CLOSING").wait(9000).received("CLOSED").wait(10000)
+    assert not sp2.since(m, "query_status"), sp2.trace(m)
+
+
+def test_close_fallback_waits_out_the_closing_delay(sp2_delay: Door) -> None:
+    """#701: the fallback deadline is closing delay + closing duration + 2 s after the Close."""
+    sp2_delay.received("OPEN").durations(10, 10).closing_delay(5)
+    m = sp2_delay.mark()
+    sp2_delay.close().wait(5000).received("CLOSING").wait(11999)
+    assert not sp2_delay.since(m, "query_status"), sp2_delay.trace(m)
+    sp2_delay.wait(1)
+    assert len(sp2_delay.since(m, "query_status")) == 1, sp2_delay.trace(m)
+    assert sp2_delay.state == "CLOSING", sp2_delay.trace(m)
+
+
+def test_open_fallback_queries_a_door_still_opening(sp2: Door) -> None:
+    """#701: a door slower than its opening duration is queried, not assumed OPEN."""
+    sp2.received("CLOSED").durations(10, 10)
+    sp2.open().received("OPENING")
+    m = sp2.mark()
+    sp2.wait(11999)
+    assert not sp2.since(m, "query_status"), sp2.trace(m)
+    sp2.wait(1)
+    assert len(sp2.since(m, "query_status")) == 1, sp2.trace(m)
+    assert sp2.state == "OPENING", sp2.trace(m)
+    assert "OPEN" not in sp2.states(m), sp2.trace(m)
+
+
+def test_stop_sends_stop_in_both_directions(sp2: Door) -> None:
+    """#16: Stop sends the STOP action, not a TOGGLE, so a closing door stops instead of reversing."""
+    sp2.received("CLOSED").open().received("OPENING")
+    m = sp2.mark()
+    sp2.stop()
+    assert sp2.actions(m) == ["STOP"], sp2.trace(m)
+    sp2.received("STOPPED").wait(3000).received("OPEN")
+    sp2.close().received("CLOSING")
+    m = sp2.mark()
+    sp2.stop()
+    assert sp2.actions(m) == ["STOP"], sp2.trace(m)
+
+
+def test_position_close_is_timed_by_the_closing_duration(sp2: Door) -> None:
+    """#20: a move down to a position runs for closing duration x distance, then STOP."""
+    sp2.durations(10, 20).received("OPEN")
+    m = sp2.mark()
+    sp2.position(0.5)
+    assert sp2.logs("Moving to position 0.50 in 10.0s", m), sp2.trace(m)
+    sp2.received("CLOSING").wait(9999)
+    assert sp2.actions(m) == ["CLOSE"], sp2.trace(m)
+    sp2.wait(1)
+    assert sp2.actions(m) == ["CLOSE", "STOP"], sp2.trace(m)
+
+
+def test_position_needs_the_duration_of_its_direction(sp2: Door) -> None:
+    """#21: a known opening duration does not time a move down with an unknown closing one."""
+    sp2.durations(10, 0).received("OPEN")
+    m = sp2.mark()
+    sp2.position(0.5)
+    assert sp2.actions(m) == [], sp2.trace(m)
+    assert sp2.logs("I don't know duration", m)
+
+
+def test_learns_closing_duration(sp2: Door) -> None:
+    """#20: a full close from OPEN to CLOSED learns the closing duration; CLOSED is position 0."""
+    sp2.received("OPEN").received("CLOSING").wait(14000).received("CLOSED")
+    assert sp2.duration(closing=True) == 14.0
+    assert sp2.duration() == 0
+    assert sp2.door_position == 0.0
+
+
+def test_known_durations_are_not_relearned(sp2: Door) -> None:
+    """#34: a duration already known is kept; a slower or faster full move does not change it."""
+    sp2.durations(10, 10).received("CLOSED")
+    sp2.received("OPENING").wait(15000).received("OPEN")
+    sp2.received("CLOSING").wait(6000).received("CLOSED")
+    assert sp2.duration() == 10
+    assert sp2.duration(closing=True) == 10
+
+
+def test_move_with_a_stop_learns_no_duration(sp2: Door) -> None:
+    """#34: a move interrupted by a stop is not a full move and teaches no duration."""
+    sp2.received("CLOSED").received("OPENING").wait(4000).received("STOPPED")
+    sp2.wait(5000).received("OPENING").wait(8000).received("OPEN")
+    assert sp2.duration() == 0
+    sp2.received("CLOSING").wait(3000).received("STOPPED")
+    sp2.wait(5000).received("CLOSING").wait(9000).received("CLOSED")
+    assert sp2.duration(closing=True) == 0
+
+
+def test_position_estimate_starts_when_the_opener_reports_motion(sp2: Door) -> None:
+    """#61: the estimate runs from the opener's OPENING report, not from the command."""
+    sp2.durations(10, 10).received("CLOSED")
+    sp2.open().wait(3000)
+    assert sp2.door_position == 0.0
+    sp2.received("OPENING").wait(2000)
+    assert sp2.door_position == 0.2
+
+
+def test_reversal_without_a_stop_rebases_the_estimate(sp2: Door) -> None:
+    """#61: OPENING straight to CLOSING takes the position at the reversal and counts down from it."""
+    sp2.durations(10, 10).received("CLOSED").received("OPENING").wait(4250)
+    sp2.received("CLOSING")
+    assert sp2.door_position == 0.425
+    sp2.wait(2000)
+    assert sp2.door_position == 0.225
+
+
+def test_stop_at_an_unknown_position_guesses_half(sp2: Door) -> None:
+    """#61: a STOPPED report with no position known publishes the best guess, 0.5."""
+    sp2.received("STOPPED")
+    assert sp2.door_position == 0.5
+
+
+def test_open_while_closing_is_sent(sp2: Door) -> None:
+    """#64: Open is only skipped while the door opens; a closing door gets the OPEN."""
+    sp2.received("OPEN").close().received("CLOSING")
+    m = sp2.mark()
+    sp2.open()
+    assert sp2.actions(m) == ["OPEN"], sp2.trace(m)
+
+
+def test_open_with_unknown_duration_waits_for_the_opener(sp2: Door) -> None:
+    """#194: with no opening duration there is no status deadline, so a long first open
+    is not cut short and its real duration is learned."""
+    sp2.received("CLOSED")
+    m = sp2.mark()
+    sp2.open()
+    assert not sp2.timer_pending("query_state"), sp2.trace(m)
+    sp2.received("OPENING").wait(20000)
+    assert not sp2.since(m, "query_status"), sp2.trace(m)
+    assert sp2.state == "OPENING"
+    sp2.received("OPEN")
+    assert sp2.duration() == 20.0
+
+
+def test_close_with_unknown_duration_waits_for_the_opener(sp2: Door) -> None:
+    """#194: the same for a first close with no closing duration."""
+    sp2.received("OPEN")
+    m = sp2.mark()
+    sp2.close()
+    assert not sp2.timer_pending("query_state"), sp2.trace(m)
+    sp2.received("CLOSING").wait(18000)
+    assert not sp2.since(m, "query_status"), sp2.trace(m)
+    assert sp2.state == "CLOSING"
+    sp2.received("CLOSED")
+    assert sp2.duration(closing=True) == 18.0
+
+
+def test_close_at_closed_without_obstruction_sensor_sends_nothing(sp2: Door) -> None:
+    """#298: the TOGGLE fallback is only for a door at OPEN or STOPPED; at CLOSED a toggle would
+    open it."""
+    sp2.received("CLOSED")
+    sp2.close()
+    assert sp2.actions() == [], sp2.trace()
+
+
+def test_close_before_any_status_without_obstruction_sensor_sends_nothing(
+    sp2: Door,
+) -> None:
+    """#298: with the state still UNKNOWN the door may be closed, so no TOGGLE is sent."""
+    sp2.close()
+    assert sp2.actions() == [], sp2.trace()
+
+
+def test_close_with_obstruction_sensor_sends_close_in_any_rest_state(sp2: Door) -> None:
+    """#298: once a sensor is detected the opener obeys CLOSE, so Close is always a CLOSE."""
+    sp2.obstruction_sensor()
+    sp2.close()
+    sp2.received("CLOSED").close()
+    assert sp2.actions() == ["CLOSE", "CLOSE"], sp2.trace()
+
+
+def test_close_while_closing_sends_nothing(sp2: Door) -> None:
+    """#298: a door already closing needs no command; a TOGGLE would stop it."""
+    sp2.received("OPEN").received("CLOSING")
+    sp2.close().wait(3000)
+    assert sp2.actions() == [], sp2.trace()
+
+
+def test_wall_started_move_queries_the_status_if_the_end_is_not_reported(
+    sp2: Door,
+) -> None:
+    """#699: a close started from the wall button, whose CLOSED report is lost, must be queried
+    once the move should be over, as an Open or Close from ratgdo is; otherwise the door reads
+    CLOSING until the next state change.
+    """
+    sp2.received("OPEN").durations(10, 10)
+    m = sp2.mark()
+    sp2.received("CLOSING").wait(60_000)
+    assert sp2.since(m, "query_status"), sp2.trace(m)
+
+
+def test_wall_started_open_queries_the_status_if_the_end_is_not_reported(
+    sp2: Door,
+) -> None:
+    """#699: the same for an open started from the wall button whose OPEN report is lost."""
+    sp2.received("CLOSED").durations(10, 10)
+    m = sp2.mark()
+    sp2.received("OPENING").wait(60_000)
+    assert sp2.since(m, "query_status"), sp2.trace(m)
+
+
+def test_wall_started_move_that_reports_its_end_sends_no_query(sp2: Door) -> None:
+    """A move from the wall or a remote that reports its end needs no status query."""
+    sp2.received("OPEN").durations(10, 10)
+    m = sp2.mark()
+    sp2.received("CLOSING").wait(9000).received("CLOSED").wait(60_000)
+    sp2.received("OPENING").wait(9000).received("OPEN").wait(60_000)
+    assert not sp2.since(m, "query_status"), sp2.trace(m)

@@ -1,0 +1,475 @@
+"""Tests for the hardware-test skill's secplus1_door.py, with fake ratgdo and fake-opener clients."""
+
+import argparse
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+import secplus1_door as door  # the path comes from conftest.py
+
+REAL_SLEEP = asyncio.sleep
+
+
+def log(text: str) -> SimpleNamespace:
+    return SimpleNamespace(message=text.encode())
+
+
+class FakeOpener:
+    """The fake opener's API: a set_status action, and log lines for what it hears on the line."""
+
+    def __init__(self, hears_queries=True, hears_toggle=True):
+        self.hears_queries = hears_queries
+        self.hears_toggle = hears_toggle  # one toggle press arrives on the line
+        self.statuses = []
+
+    async def list_entities_services(self):
+        return [], [SimpleNamespace(name="set_status", args=[])]
+
+    async def execute_service(self, svc, values):
+        self.statuses.append(values["door"])
+
+    def subscribe_logs(self, cb, log_level=None):
+        if self.hears_queries:
+            cb(log("[I][fake:064]: rx 0x38 -> door 0x05"))
+        if self.hears_toggle:
+            cb(log("[I][fake:070]: rx 0x30"))
+
+    async def disconnect(self):
+        pass
+
+
+class FakeRatgdo:
+    def __init__(
+        self, drop_on=None, actions=True, entities=("door", "log_level"), door=None
+    ):
+        self.drop_on = drop_on  # a cover command that makes the connection drop
+        self.actions = (
+            actions  # log a Door action line for each cover command (Verbose)
+        )
+        self.entities = entities
+        self.door = door  # (position, operation) published at subscribe
+        self.on_stop = None
+        self.log_cb = None
+        self.sent = []
+
+    async def list_entities_services(self):
+        ents = [
+            SimpleNamespace(object_id=n, key=i) for i, n in enumerate(self.entities)
+        ]
+        return ents, []
+
+    def subscribe_logs(self, cb, log_level=None):
+        self.log_cb = cb
+        for line in getattr(self, "logs", []):
+            cb(log(line))
+
+    def subscribe_states(self, cb):
+        self.state_cb = cb
+        if "log_level" in self.entities:
+            cb(SimpleNamespace(key=1, state=getattr(self, "level", "Normal")))
+        if self.door is not None:
+            position, operation = self.door
+            cb(
+                SimpleNamespace(
+                    key=0,
+                    position=position,
+                    current_operation=SimpleNamespace(name=operation),
+                )
+            )
+
+    def select_command(self, key, value):
+        self.sent.append(f"select {value}")
+        if not getattr(self, "ignores_select", False):
+            self.state_cb(SimpleNamespace(key=1, state=value))
+
+    def cover_command(self, key, position=None, stop=False):
+        verb = "stop" if stop else ("open" if position else "close")
+        self.sent.append(verb)
+        if self.actions:
+            self.log_cb(log(f"[D][ratgdo_secplus1:035]: Door action: {verb.upper()}"))
+        if verb == self.drop_on:
+            asyncio.ensure_future(self.on_stop(False))
+
+    async def disconnect(self):
+        pass
+
+
+@pytest.fixture(autouse=True)
+def no_waits(monkeypatch):
+    async def fast_sleep(seconds):
+        # A few loop turns, so a travel started by a toggle finishes before the final check
+        for _ in range(5):
+            await REAL_SLEEP(0)
+
+    monkeypatch.setattr(door.asyncio, "sleep", fast_sleep)
+
+
+def run(monkeypatch, scenario, opener, ratgdo):
+    async def fake_connect(host, key, tries=60, on_stop=None):
+        client = opener if host == "fake" else ratgdo
+        client.on_stop = on_stop
+        return client
+
+    monkeypatch.setattr(door, "connect", fake_connect)
+    lines = []
+    args = argparse.Namespace(
+        ratgdo="ratgdo", fake="fake", scenario=scenario, key=None, fake_key=None
+    )
+    asyncio.run(door.run(args, lines.append))
+    return lines
+
+
+@pytest.mark.parametrize(
+    ("state", "last_dir", "model", "expected"),
+    [
+        ("CLOSED", "OPENING", "stop", "OPENING"),
+        ("OPEN", "OPENING", "stop", "CLOSING"),
+        ("OPENING", "OPENING", "stop", "STOPPED"),
+        ("CLOSING", "CLOSING", "stop", "STOPPED"),
+        ("CLOSING", "CLOSING", "reverse", "OPENING"),
+        ("STOPPED", "OPENING", "stop", "CLOSING"),
+        ("STOPPED", "CLOSING", "stop", "OPENING"),
+    ],
+)
+def test_toggle_moves_the_model_door(state, last_dir, model, expected):
+    assert door.next_state(state, last_dir, model) == expected
+
+
+def test_live_line_ends_cleanly(monkeypatch):
+    ratgdo = FakeRatgdo(
+        door=(0.0, "IDLE")
+    )  # the toggle closes the fake door from STOPPED
+    lines = run(monkeypatch, "open_from_stopped", FakeOpener(), ratgdo)
+    assert lines[-1].startswith("END fake door=")
+    assert ratgdo.sent == ["select Verbose", "open", "select Normal"]
+
+
+def test_dead_line_is_incomplete(monkeypatch):
+    with pytest.raises(SystemExit) as exit_:
+        run(
+            monkeypatch,
+            "open_from_stopped",
+            FakeOpener(hears_queries=False),
+            FakeRatgdo(),
+        )
+    assert exit_.value.code == 1
+
+
+def test_dropped_connection_is_incomplete(monkeypatch):
+    with pytest.raises(SystemExit) as exit_:
+        run(monkeypatch, "open_from_stopped", FakeOpener(), FakeRatgdo(drop_on="open"))
+    assert exit_.value.code == 1
+
+
+def test_log_level_restored_when_the_run_fails(monkeypatch):
+    ratgdo = FakeRatgdo(drop_on="open")
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "open_from_stopped", FakeOpener(), ratgdo)
+    assert ratgdo.sent[-1] == "select Normal"
+
+
+@pytest.mark.parametrize(
+    ("scenario", "ratgdo"),
+    [
+        ("open_from_stopped", FakeRatgdo(actions=False)),  # no Verbose lines
+        ("open_from_stopped", FakeRatgdo(entities=("door",))),  # no Log level select
+        ("open_close_from_ends", FakeRatgdo()),  # ratgdo never shows the fake's CLOSED
+    ],
+)
+def test_unproven_run_is_incomplete(monkeypatch, scenario, ratgdo):
+    with pytest.raises(SystemExit) as exit_:
+        run(monkeypatch, scenario, FakeOpener(), ratgdo)
+    assert exit_.value.code == 1
+
+
+def test_ratgdo_showing_the_fakes_end_passes(monkeypatch):
+    lines = run(
+        monkeypatch,
+        "open_close_from_ends",
+        FakeOpener(),  # its one toggle opens the fake door from CLOSED
+        FakeRatgdo(door=(1.0, "IDLE")),
+    )
+    assert lines[-1].startswith("END fake door=OPEN")
+
+
+@pytest.mark.parametrize(
+    ("opener", "ratgdo"),
+    [
+        (FakeOpener(hears_toggle=False), FakeRatgdo()),  # no toggle reached the fake
+        (
+            FakeOpener(hears_toggle=False),
+            FakeRatgdo(door=(1.0, "IDLE")),
+        ),  # fake STOPPED, ratgdo OPEN
+    ],
+)
+def test_no_toggle_or_wrong_stopped_state_is_incomplete(monkeypatch, opener, ratgdo):
+    with pytest.raises(SystemExit) as exit_:
+        run(monkeypatch, "open_from_stopped", opener, ratgdo)
+    assert exit_.value.code == 1
+
+
+def test_fewer_action_lines_than_commands_is_incomplete(monkeypatch):
+    ratgdo = FakeRatgdo(door=(1.0, "IDLE"))
+    ratgdo.actions = False
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "open_close_from_ends", FakeOpener(), ratgdo)
+
+
+def test_stopped_at_an_end_position_passes_with_the_decoded_state(monkeypatch):
+    """STOPPED keeps the last position (here 0); the decoded state in the log proves it."""
+    ratgdo = FakeRatgdo(door=(0.0, "IDLE"))
+    ratgdo.logs = ["[D][ratgdo:122]: Door state=STOPPED"]
+    lines = run(monkeypatch, "open_from_stopped_no_reply", FakeOpener(), ratgdo)
+    assert lines[-1].startswith("END fake door=STOPPED")
+
+
+def test_stopped_without_the_decoded_state_is_incomplete(monkeypatch):
+    with pytest.raises(SystemExit):
+        run(
+            monkeypatch,
+            "open_from_stopped_no_reply",
+            FakeOpener(),
+            FakeRatgdo(door=(0.0, "IDLE")),
+        )
+
+
+def test_an_earlier_stopped_does_not_prove_a_later_state(monkeypatch):
+    """The last decoded state counts: STOPPED then OPEN does not prove a STOPPED fake."""
+    ratgdo = FakeRatgdo(door=(1.0, "IDLE"))
+    ratgdo.logs = [
+        "[D][ratgdo:122]: Door state=STOPPED",
+        "[D][ratgdo:122]: Door state=OPEN",
+    ]
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "open_from_stopped_no_reply", FakeOpener(), ratgdo)
+
+
+def test_fake_door_still_moving_at_the_end_is_incomplete(monkeypatch):
+    """A travel that has not finished leaves no end state to compare, so the run cannot pass."""
+
+    async def stalled_travel(seconds):
+        await REAL_SLEEP(10 if seconds == door.TRAVEL else 0)
+
+    async def fake_connect(host, key, tries=60, on_stop=None):
+        return opener if host == "fake" else ratgdo
+
+    opener, ratgdo = FakeOpener(), FakeRatgdo(door=(1.0, "IDLE"))
+    monkeypatch.setattr(door.asyncio, "sleep", stalled_travel)
+    monkeypatch.setattr(door, "connect", fake_connect)
+    lines = []
+    args = argparse.Namespace(
+        ratgdo="ratgdo",
+        fake="fake",
+        scenario="open_close_from_ends",
+        key=None,
+        fake_key=None,
+    )
+    with pytest.raises(SystemExit):
+        asyncio.run(door.run(args, lines.append))
+    assert "the fake door is still" in lines[-1]
+
+
+@pytest.mark.parametrize(
+    ("at", "expected"),
+    [
+        (3, ("time", 3, 0.0)),
+        ("T2+0.3", ("toggle", 2, 0.3)),
+        ("DCLOSING+0.1", ("state", "CLOSING", 0.1)),
+    ],
+)
+def test_command_delays(at, expected):
+    assert door.parse_trigger(at) == expected
+
+
+@pytest.mark.parametrize("at", ["X1+0.2", "DSIDEWAYS+1", "T+1"])
+def test_bad_command_delay_stops_the_run(at):
+    with pytest.raises(SystemExit):
+        door.parse_trigger(at)
+
+
+def test_every_scenario_delay_parses():
+    for _, _, _, commands in door.SCENARIOS.values():
+        for at, _ in commands:
+            door.parse_trigger(at)
+
+
+class FakeRatgdoOneCommandTwice(FakeRatgdo):
+    """Logs two Door action lines for the first command and none for the second."""
+
+    def cover_command(self, key, position=None, stop=False):
+        self.commands = getattr(self, "commands", 0) + 1
+        first = self.commands == 1
+        self.actions = first
+        super().cover_command(key, position=position, stop=stop)
+        if first:
+            self.log_cb(log("[D][ratgdo_secplus1:035]: Door action: STOP"))
+
+
+def test_an_extra_action_line_does_not_stand_in_for_an_ignored_command(monkeypatch):
+    ratgdo = FakeRatgdoOneCommandTwice(door=(1.0, "IDLE"))
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "open_close_from_ends", FakeOpener(), ratgdo)
+
+
+class FakeRatgdoWrongVerb(FakeRatgdo):
+    """Answers the Close with an OPEN line, as if a firmware retry stood in for it."""
+
+    def cover_command(self, key, position=None, stop=False):
+        if position == 0.0:
+            self.sent.append("close")
+            self.log_cb(log("[D][ratgdo_secplus1:035]: Door action: OPEN"))
+            return
+        super().cover_command(key, position=position, stop=stop)
+
+
+@pytest.mark.parametrize(
+    ("ratgdo", "passes"),
+    [
+        (FakeRatgdo(door=(1.0, "IDLE")), True),
+        (FakeRatgdoWrongVerb(door=(1.0, "IDLE")), False),
+    ],
+)
+def test_the_first_action_line_must_name_the_command(monkeypatch, ratgdo, passes):
+    if passes:
+        run(monkeypatch, "open_close_from_ends", FakeOpener(), ratgdo)
+    else:
+        with pytest.raises(SystemExit):
+            run(monkeypatch, "open_close_from_ends", FakeOpener(), ratgdo)
+
+
+class FakeRatgdoStopsFirst(FakeRatgdo):
+    """Logs the decoded state after the Open, and answers the Close with a STOP."""
+
+    def __init__(self, decoded_after_open, **kwargs):
+        super().__init__(**kwargs)
+        self.decoded_after_open = decoded_after_open
+
+    def cover_command(self, key, position=None, stop=False):
+        if position == 0.0:
+            self.sent.append("close")
+            self.log_cb(log("[D][ratgdo_secplus1:035]: Door action: STOP"))
+            return
+        super().cover_command(key, position=position, stop=stop)
+        self.log_cb(log(f"[D][ratgdo:126]: Door state={self.decoded_after_open}"))
+
+
+@pytest.mark.parametrize(("decoded", "passes"), [("OPENING", True), ("OPEN", False)])
+def test_a_stop_answers_a_close_only_against_the_motion(monkeypatch, decoded, passes):
+    """Close while ratgdo reads OPENING stops the door first; at OPEN a STOP is not its answer."""
+    ratgdo = FakeRatgdoStopsFirst(decoded, door=(1.0, "IDLE"))
+    if passes:
+        run(monkeypatch, "close_while_opening", FakeOpener(), ratgdo)
+    else:
+        with pytest.raises(SystemExit):
+            run(monkeypatch, "close_while_opening", FakeOpener(), ratgdo)
+
+
+class FakeRatgdoReadsClosing(FakeRatgdo):
+    """Reads CLOSING after the Open; answers the Close with a TOGGLE line when acts_on_close."""
+
+    def __init__(self, acts_on_close, **kwargs):
+        super().__init__(**kwargs)
+        self.acts_on_close = acts_on_close
+
+    def cover_command(self, key, position=None, stop=False):
+        if position == 0.0:
+            self.sent.append("close")
+            if self.acts_on_close:
+                self.log_cb(log("[D][ratgdo_secplus1:035]: Door action: TOGGLE"))
+            return
+        super().cover_command(key, position=position, stop=stop)
+        self.log_cb(log("[D][ratgdo:126]: Door state=CLOSING"))
+
+
+@pytest.mark.parametrize(("acts", "passes"), [(False, True), (True, False)])
+def test_a_silent_command_must_stay_silent(monkeypatch, acts, passes):
+    """The Close in open_then_close_while_closing logs nothing by design; a line there is a change."""
+    ratgdo = FakeRatgdoReadsClosing(acts, door=(0.0, "IDLE"))
+    if passes:
+        run(monkeypatch, "open_then_close_while_closing", FakeOpener(), ratgdo)
+    else:
+        with pytest.raises(SystemExit):
+            run(monkeypatch, "open_then_close_while_closing", FakeOpener(), ratgdo)
+
+
+class FakeOpenerPanelMode(FakeOpener):
+    """The fake left in 0x37 panel mode: it logs status queries it did not answer."""
+
+    def subscribe_logs(self, cb, log_level=None):
+        super().subscribe_logs(cb, log_level)
+        cb(log("[I][fake:070]: rx 0x38 unanswered (0x37 panel)"))
+
+
+def test_unanswered_status_queries_make_the_run_incomplete(monkeypatch):
+    with pytest.raises(SystemExit):
+        run(
+            monkeypatch,
+            "open_from_stopped",
+            FakeOpenerPanelMode(),
+            FakeRatgdo(door=(0.0, "IDLE")),
+        )
+
+
+class FakeRatgdoAtDebug(FakeRatgdo):
+    """A board the operator left at Debug."""
+
+    level = "Debug"
+
+
+def test_the_log_level_is_set_back_to_what_it_was(monkeypatch):
+    ratgdo = FakeRatgdoAtDebug(door=(0.0, "IDLE"))
+    run(monkeypatch, "open_from_stopped", FakeOpener(), ratgdo)
+    assert ratgdo.sent[0] == "select Verbose"
+    assert ratgdo.sent[-1] == "select Debug"
+
+
+class FakeRatgdoNoLevelState(FakeRatgdo):
+    """A build whose Log level select never reports its state."""
+
+    def subscribe_states(self, cb):
+        self.state_cb = cb
+        if self.door is not None:
+            position, operation = self.door
+            cb(
+                SimpleNamespace(
+                    key=0,
+                    position=position,
+                    current_operation=SimpleNamespace(name=operation),
+                )
+            )
+
+
+def test_no_log_level_state_stops_before_changing_anything(monkeypatch):
+    monkeypatch.setattr(door, "LEVEL_WAIT", 0.05)
+    ratgdo = FakeRatgdoNoLevelState(door=(0.0, "IDLE"))
+    with pytest.raises(SystemExit, match="never arrived"):
+        run(monkeypatch, "open_from_stopped", FakeOpener(), ratgdo)
+    assert ratgdo.sent == []
+
+
+def test_a_restore_that_does_not_take_is_named(monkeypatch, capsys):
+    """The board keeps Verbose after the restore: the warning names the level it should have had."""
+    monkeypatch.setattr(door, "LEVEL_WAIT", 0.05)
+    ratgdo = FakeRatgdoAtDebug(door=(0.0, "IDLE"))
+    original = ratgdo.select_command
+
+    def select(key, value):
+        ratgdo.ignores_select = value != "Verbose"
+        original(key, value)
+
+    ratgdo.select_command = select
+    lines = []
+
+    async def fake_connect(host, key, tries=60, on_stop=None):
+        return FakeOpener() if host == "fake" else ratgdo
+
+    monkeypatch.setattr(door, "connect", fake_connect)
+    args = argparse.Namespace(
+        ratgdo="ratgdo",
+        fake="fake",
+        scenario="open_from_stopped",
+        key=None,
+        fake_key=None,
+    )
+    asyncio.run(door.run(args, lines.append))
+    assert any("not Debug as before the run" in line for line in lines)

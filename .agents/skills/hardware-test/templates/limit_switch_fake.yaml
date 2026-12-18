@@ -1,0 +1,21 @@
+# Test-only limit switches for a base_drycontact.yaml (limit switch) build on a D1 mini: the board pulls
+# its own limit inputs low (active LOW; D5 = GPIO14 open, D6 = GPIO12 close). Press "Open limit on" to
+# put the door at OPEN, "... off" to leave the limit. Never add this to a build for a board on a real
+# opener: it drives the inputs as outputs.
+button:
+  - platform: template
+    name: "Open limit on"
+    on_press:
+      - lambda: pinMode(14, OUTPUT); digitalWrite(14, LOW);
+  - platform: template
+    name: "Open limit off"
+    on_press:
+      - lambda: pinMode(14, INPUT_PULLUP);
+  - platform: template
+    name: "Close limit on"
+    on_press:
+      - lambda: pinMode(12, OUTPUT); digitalWrite(12, LOW);
+  - platform: template
+    name: "Close limit off"
+    on_press:
+      - lambda: pinMode(12, INPUT_PULLUP);

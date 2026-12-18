@@ -60,7 +60,6 @@ void RatgdoUART::begin(int baud, RatgdoUARTConfig config, int rx_pin,
 {
     this->tx_pin_ = tx_pin;
     this->rx_pin_ = rx_pin;
-    this->baud_ = baud;
     this->inverted_ = invert;
 
     this->uart_num_ = UART_PORT;
