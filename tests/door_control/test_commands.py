@@ -235,7 +235,7 @@ def test_stop_cancels_the_close_queued_behind_a_stop(dc: Door) -> None:
     m = dc.mark()
     dc.close().wait(500).stop().wait(3000)
     assert dc.actions(m) == ["STOP"], dc.trace(m)
-    assert dc.state == "STOPPED"
+    assert dc.state == "STOPPED", dc.trace(m)
 
 
 def test_stop_during_a_position_move_cancels_its_timer(dc: Door) -> None:
@@ -250,12 +250,12 @@ def test_close_while_a_position_move_closes_goes_all_the_way(dc: Door) -> None:
     dc.calibrated(at=100).durations(10, 10)
     m = dc.mark()
     dc.position(0.5).steps(8, -1, 100)
-    assert dc.state == "CLOSING"
+    assert dc.state == "CLOSING", dc.trace(m)
     dc.close()
-    assert not dc.timer_pending("move_to_position")
+    assert not dc.timer_pending("move_to_position"), dc.trace(m)
     dc.steps(92, -1, 100).wait(3000)
-    assert dc.actions(m) == ["CLOSE"]
-    assert dc.state == "CLOSED"
+    assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+    assert dc.state == "CLOSED", dc.trace(m)
 
 
 def test_position_request_while_a_close_waits_replaces_it(dc: Door) -> None:
@@ -264,7 +264,7 @@ def test_position_request_while_a_close_waits_replaces_it(dc: Door) -> None:
     m = dc.mark()
     dc.close().position(0.5).wait(3000)
     assert dc.actions(m) == ["STOP", "OPEN"], dc.trace(m)
-    assert dc.logs("Moving to position 0.50", m)
+    assert dc.logs("Moving to position 0.50", m), dc.trace(m)
 
 
 def test_wrong_direction_caught_before_motion_is_reported_still_retries(

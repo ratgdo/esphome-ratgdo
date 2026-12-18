@@ -205,7 +205,7 @@ def test_stop_between_steps_during_calibration_learns_no_end(dc: Door) -> None:
     m = dc.mark()
     dc.open().steps(6, +1, 300).wait(200).stop().wait(3000)
     assert dc.calibration[4] is False, dc.trace(m)
-    assert dc.state == "STOPPED"
+    assert dc.state == "STOPPED", dc.trace(m)
 
 
 def test_toggle_between_steps_during_calibration_learns_no_end(dc: Door) -> None:
@@ -213,7 +213,7 @@ def test_toggle_between_steps_during_calibration_learns_no_end(dc: Door) -> None
     m = dc.mark()
     dc.steps(6, +1, 300).wait(200).toggle().wait(3000)
     assert dc.calibration[4] is False, dc.trace(m)
-    assert dc.state == "STOPPED"
+    assert dc.state == "STOPPED", dc.trace(m)
 
 
 def test_learned_duration_is_the_travel_time(dc: Door) -> None:
@@ -228,9 +228,9 @@ def test_first_step_after_boot_waits_the_longest_watchdog(dc: Door) -> None:
     """No step gap is known yet, so a slow door is not cut off before its second step."""
     dc.calibrated(at=50)
     dc.steps(1, +1).wait(9999)
-    assert dc.timer_pending("encoder_stopped")
+    assert dc.timer_pending("encoder_stopped"), dc.trace()
     dc.wait(1)
-    assert not dc.timer_pending("encoder_stopped")
+    assert not dc.timer_pending("encoder_stopped"), dc.trace()
 
 
 def test_slow_door_stops_two_gaps_after_its_last_step(dc: Door) -> None:
