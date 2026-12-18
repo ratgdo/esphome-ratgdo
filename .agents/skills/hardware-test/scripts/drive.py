@@ -209,6 +209,9 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
         0
     ]  # ratgdo "Door action" log lines: the firmware acting on a command (Verbose)
     action_verbs: list[str] = []  # the action each of those lines names, in order
+    door_ops: list[
+        str
+    ] = []  # the cover's operation after each of those changes, in order
     # Door commands that should move the door. Each window runs to the next cover command and records the
     # counts when sent, at the first injected fake-encoder motion, and at its end.
     sent_moves: list[dict] = []
@@ -231,6 +234,7 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
         if state.get(obj) != value:
             if obj == "door" and (state.get("door") or (None, None))[1] != value[1]:
                 door_changes[0] += 1
+                door_ops.append(value[1])
                 if track["reversal"]:
                     if value[1] == "IDLE":
                         track["rested"] = True
@@ -319,6 +323,9 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
     reverse = [
         None
     ]  # Encoder Reverse as the plan last set it; None: take the switch state
+    changed_numbers: dict[
+        str, object
+    ] = {}  # saved numbers the plan set, with their value before
     net = {
         "sum": 0,
         "known": True,
@@ -401,15 +408,28 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
         # An Open, Close or position move against the motion stops the door first
         return allowed | ({"STOP"} if against else set())
 
+    def toward(verb: str, value: str) -> str | None:
+        """The cover operation that shows the command's move, or None for a toggle (either way)."""
+        if verb == "pos":
+            return "IS_OPENING" if int(value) / 100 > state["door"][0] else "IS_CLOSING"
+        return {"open": "IS_OPENING", "close": "IS_CLOSING"}.get(verb)
+
     def reacted(m: dict) -> bool:
         """The cover's operation changed in the window; with injected steps in it, a change before the
         first step or the firmware's own Door action line, since the steps change the cover by themselves.
         """
         end_ops = door_changes[0] if m["end_ops"] is None else m["end_ops"]
+
+        def moved_as_asked(until: int) -> bool:
+            # The cover must move the way the command asked; an earlier move ending (OPENING to IDLE)
+            # is a change too, but not an answer. A toggle may go either way.
+            ops = door_ops[m["ops"] : until]
+            return m["toward"] in ops if m["toward"] else bool(ops)
+
         if m["step_ops"] is None:
-            return end_ops > m["ops"]
+            return moved_as_asked(end_ops)
         end_acts = door_actions[0] if m["end_acts"] is None else m["end_acts"]
-        if m["step_ops"] > m["ops"]:
+        if moved_as_asked(m["step_ops"]):
             return True
         # Only the first Door action line after the command answers it, and only one naming that
         # command: a later line can be the firmware's own STOP (a position timer)
@@ -502,6 +522,7 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
                         "text": step.text,
                         "verb": verb,
                         "answers": answers(verb, value, against),
+                        "toward": toward(verb, value),
                         "ops": door_changes[0],
                         "acts": door_actions[0],
                         "step_ops": None,
@@ -540,6 +561,8 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
                 if verb == "rev":
                     reverse[0] = value == "1"
             elif verb in ("odur", "cdur", "cdelay"):
+                # Saved on the device: note the first value seen, so a failed run can name what it left changed
+                changed_numbers.setdefault(ENTITY[verb], state.get(ENTITY[verb]))
                 client.number_command(key[ENTITY[verb]], float(value))
             elif verb == "loglevel":
                 client.select_command(key[ENTITY[verb]], value)
@@ -559,7 +582,15 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
                     stop=step.text,
                     reversal=True,
                     rested=False,
-                    want=going if against else None,
+                    want=going
+                    if against
+                    else (
+                        {"IS_OPENING": "IS_CLOSING", "IS_CLOSING": "IS_OPENING"}.get(
+                            operation
+                        )
+                        if door_pulse and door_was_moving
+                        else None
+                    ),
                 )
             elif verb in DOOR_VERBS or door_pulse:
                 track.update(moved=True, stop=None, reversal=False)
@@ -572,6 +603,11 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
             raise SystemExit(1)
         end_checks()
     except BaseException:  # includes CancelledError and KeyboardInterrupt
+        for obj, before in changed_numbers.items():
+            ev(
+                f"WARNING: {obj} is left at {state.get(obj)} (was {before}); it is saved on the device,"
+                " set it back"
+            )
         if track["moved"] and dropped.is_set():
             ev("NOT SENT stop: the connection had already dropped; check the door")
         elif track["moved"]:

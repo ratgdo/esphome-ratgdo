@@ -136,6 +136,7 @@ async def run(args: argparse.Namespace, ev) -> None:
     changed = asyncio.Event()  # a toggle heard or a state decoded
     tasks = []
     queries = [0]  # status queries the fake answered; none means the line is dead
+    unanswered = [0]  # status queries left unanswered: the fake's 0x37 panel mode is on
     toggles = [0]  # toggle presses the fake heard
     actions = [0]  # ratgdo Door action lines (Verbose only)
     action_verbs = []  # the action each of those lines names, in order
@@ -192,7 +193,9 @@ async def run(args: argparse.Namespace, ev) -> None:
 
     def fake_log(m):
         t = log_text(m)
-        if "rx 0x38" in t:
+        if "rx 0x38 unanswered" in t:
+            unanswered[0] += 1
+        elif "rx 0x38" in t:
             queries[0] += 1
         if "rx 0x30" in t:
             toggles[0] += 1
@@ -215,12 +218,20 @@ async def run(args: argparse.Namespace, ev) -> None:
             ev("GDO " + t[:150])
 
     def gdo_state(s):
+        if (
+            getattr(s, "key", None) == key.get("log_level")
+            and "log_level" not in before
+        ):
+            before["log_level"] = s.state
         if getattr(s, "key", None) == key.get("door"):
             ha["door"] = door_state(s)
             ev(f"HA door={ha['door']}")
 
     fake.subscribe_logs(fake_log, log_level=LogLevel.LOG_LEVEL_DEBUG)
     gdo.subscribe_logs(gdo_log, log_level=LogLevel.LOG_LEVEL_VERBOSE)
+    # The log level the board had, set back at the end: the device sends the select's state when the
+    # subscription starts, before the Verbose below comes back
+    before = {}
     gdo.subscribe_states(gdo_state)
     if "log_level" in key:
         gdo.select_command(key["log_level"], "Verbose")
@@ -260,6 +271,11 @@ async def run(args: argparse.Namespace, ev) -> None:
             door_command(gdo, key["door"], cmd)
             ev(f"HA {cmd}")
         await asyncio.sleep(TRAVEL + 6)
+        if unanswered[0]:
+            problems.append(
+                f"the fake left {unanswered[0]} status queries unanswered: its 0x37 panel mode is on"
+                " (set_panel_0x37 false for these scenarios)"
+            )
         if queries[0] == 0:
             problems.append(
                 "the fake opener answered no status query: check the wiring and the line inversion"
@@ -326,7 +342,9 @@ async def run(args: argparse.Namespace, ev) -> None:
                 task.cancel()
         if "log_level" in key:
             try:
-                gdo.select_command(key["log_level"], "Normal")
+                gdo.select_command(
+                    key["log_level"], before.get("log_level") or "Normal"
+                )
                 await asyncio.sleep(0.5)
             except Exception as err:  # noqa: BLE001 - report, then go on closing
                 ev(f"WARNING: the log level was not set back to Normal: {err!r}")

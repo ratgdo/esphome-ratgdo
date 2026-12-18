@@ -385,3 +385,36 @@ def test_a_silent_command_must_stay_silent(monkeypatch, acts, passes):
     else:
         with pytest.raises(SystemExit):
             run(monkeypatch, "open_then_close_while_closing", FakeOpener(), ratgdo)
+
+
+class FakeOpenerPanelMode(FakeOpener):
+    """The fake left in 0x37 panel mode: it logs status queries it did not answer."""
+
+    def subscribe_logs(self, cb, log_level=None):
+        super().subscribe_logs(cb, log_level)
+        cb(log("[I][fake:070]: rx 0x38 unanswered (0x37 panel)"))
+
+
+def test_unanswered_status_queries_make_the_run_incomplete(monkeypatch):
+    with pytest.raises(SystemExit):
+        run(
+            monkeypatch,
+            "open_from_stopped",
+            FakeOpenerPanelMode(),
+            FakeRatgdo(door=(0.0, "IDLE")),
+        )
+
+
+class FakeRatgdoAtDebug(FakeRatgdo):
+    """A board the operator left at Debug."""
+
+    def subscribe_states(self, cb):
+        cb(SimpleNamespace(key=1, state="Debug"))
+        super().subscribe_states(cb)
+
+
+def test_the_log_level_is_set_back_to_what_it_was(monkeypatch):
+    ratgdo = FakeRatgdoAtDebug(door=(0.0, "IDLE"))
+    run(monkeypatch, "open_from_stopped", FakeOpener(), ratgdo)
+    assert ratgdo.sent[0] == "select Verbose"
+    assert ratgdo.sent[-1] == "select Debug"

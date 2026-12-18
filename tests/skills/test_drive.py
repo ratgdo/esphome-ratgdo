@@ -652,3 +652,62 @@ def test_a_new_move_after_the_plans_stop_gets_the_cleanup_stop(monkeypatch):
 
     asyncio.run(go())
     assert client.sent == ["position 1.0", "stop", "stop"]
+
+
+class SecondCommandReports(FakeClient):
+    """The first command's move shows as usual; the second command is followed by one operation."""
+
+    def __init__(self, second_op, **kwargs):
+        super().__init__(**kwargs)
+        self.second_op = second_op
+        self.door_commands = 0
+
+    def cover_command(self, key, position=None, stop=False):
+        self.door_commands += 1
+        if self.door_commands == 1:
+            super().cover_command(key, position=position, stop=stop)
+            return
+        self.sent.append("stop" if stop else f"position {position}")
+        op = SimpleNamespace(name=self.second_op)
+        self.on_state(SimpleNamespace(key=0, position=0.6, current_operation=op))
+
+
+@pytest.mark.parametrize(("op", "passes"), [("IS_CLOSING", True), ("IDLE", False)])
+def test_the_previous_move_ending_does_not_answer_a_command(monkeypatch, op, passes):
+    """open then close: the open finishing (IDLE) is a change, but only CLOSING answers the Close."""
+    client = SecondCommandReports(op, start=0.5)
+    plan = run_plan(monkeypatch, client, "open,wait=2,close")
+    if passes:
+        asyncio.run(plan)
+    else:
+        with pytest.raises(SystemExit):
+            asyncio.run(plan)
+
+
+def test_a_failed_run_names_the_saved_numbers_it_changed(monkeypatch, capsys):
+    client = FakeClient(entities=[*ENTITIES, "closing_delay"], moves=False, start=0.5)
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "cdelay=5,open"))
+    assert "WARNING: closing_delay is left" in capsys.readouterr().out
+
+
+def test_a_toggle_that_reverses_the_door_rearms_the_cleanup_stop(monkeypatch):
+    """A Toggle while closing can turn the door straight to OPENING: that is a new move."""
+    client = FakeClient(start=0.5)
+    plan = run_plan(monkeypatch, client, "close,wait=2,toggle,wait=30")
+
+    async def go():
+        task = asyncio.ensure_future(plan)
+        parked = asyncio.Event()
+        PARKED.append(parked)
+        await asyncio.wait_for(parked.wait(), 10)  # parked in wait=30, after the toggle
+        opening = SimpleNamespace(name="IS_OPENING")
+        client.on_state(
+            SimpleNamespace(key=0, position=0.45, current_operation=opening)
+        )
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(go())
+    assert client.sent[-1] == "stop"
