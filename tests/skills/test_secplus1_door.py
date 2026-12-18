@@ -262,3 +262,27 @@ def test_fake_door_still_moving_at_the_end_is_incomplete(monkeypatch):
     with pytest.raises(SystemExit):
         asyncio.run(door.run(args, lines.append))
     assert "the fake door is still" in lines[-1]
+
+
+@pytest.mark.parametrize(
+    ("at", "expected"),
+    [
+        (3, ("time", 3, 0.0)),
+        ("T2+0.3", ("toggle", 2, 0.3)),
+        ("DCLOSING+0.1", ("state", "CLOSING", 0.1)),
+    ],
+)
+def test_command_delays(at, expected):
+    assert door.parse_trigger(at) == expected
+
+
+@pytest.mark.parametrize("at", ["X1+0.2", "DSIDEWAYS+1", "T+1"])
+def test_bad_command_delay_stops_the_run(at):
+    with pytest.raises(SystemExit):
+        door.parse_trigger(at)
+
+
+def test_every_scenario_delay_parses():
+    for _, _, _, commands in door.SCENARIOS.values():
+        for at, _ in commands:
+            door.parse_trigger(at)

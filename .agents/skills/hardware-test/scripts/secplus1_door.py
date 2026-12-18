@@ -8,6 +8,12 @@ TRAVEL seconds later. Each scenario sets the starting state, what a toggle does 
 (stop or reverse; openers differ) and the Home Assistant commands to send. The ratgdo and fake log
 lines and the cover states are appended to OUT with host timestamps. Run the same scenarios on main
 and on the PR and compare: the toggles (`Sent byte: [30]`) and door states must match.
+
+A command's delay can wait for an event instead of the clock: "T2+0.3" is 0.3 s after the fake heard
+the second toggle, "DCLOSING+0.1" is 0.1 s after ratgdo logged Door state=CLOSING. With the reply mode
+"lag2" the fake reports the state from the second and later toggles LAG seconds late, so the opener
+still reads the old state after a toggle that changed it. Keep LAG well under ratgdo's 2 s wait for
+the next state, or the sequence expires before the case happens.
 """
 
 import argparse
@@ -34,12 +40,48 @@ SCENARIOS = {
     "close_while_opening": ("CLOSED", "stop", True, [(3, "open"), (6, "close")]),
     "open_from_stopped_no_reply": ("STOPPED", "stop", False, [(3, "open")]),
     "open_close_from_ends": ("CLOSED", "stop", True, [(3, "open"), (16, "close")]),
+    # Close while ratgdo still reads CLOSING after an Open's second toggle (ratgdo/esphome-ratgdo#790)
+    "open_then_close_while_closing": (
+        "STOPPED",
+        "stop",
+        "lag2",
+        [(3, "open"), ("DCLOSING+0.1", "close")],
+    ),
+    # Close right after an Open's first toggle, before ratgdo has read CLOSING
+    "open_then_close_before_closing": (
+        "STOPPED",
+        "stop",
+        "lag2",
+        [(3, "open"), ("T1+0.2", "close")],
+    ),
+    # Close behind a Stop whose second toggle is still to go
+    "stop_then_close_while_closing": (
+        "CLOSING",
+        "reverse",
+        True,
+        [(3, "stop"), ("T1+0.3", "close")],
+    ),
 }
+LAG = 0.5
+# Commands that log no Door action line by design: a Close while ratgdo reads CLOSING keeps the move
+SILENT_COMMANDS = {"open_then_close_while_closing": 1}
 # What a toggle does from a state that does not depend on the opener model or the last travel
 TOGGLE = {"CLOSED": "OPENING", "OPEN": "CLOSING", "OPENING": "STOPPED"}
 GDO_LINES = re.compile(
-    r"Door|door|expired|Sent byte: \[30\]|TOGGLE|Wall panel|emulation|\[[WE]\]"
+    r"Door|door|expired|Sent byte: \[30\]|TOGGLE|Wall panel|emulation|Dropping|sequence|\[[WE]\]"
 )
+
+
+def parse_trigger(at: float | str) -> tuple[str, float | int | str, float]:
+    """A command's delay: ("time", s, 0), ("toggle", n, s) or ("state", NAME, s)."""
+    if not isinstance(at, str):
+        return ("time", at, 0.0)
+    what, _, after = at.partition("+")
+    if what.startswith("T") and what[1:].isdigit():
+        return ("toggle", int(what[1:]), float(after or 0))
+    if what.startswith("D") and what[1:] in CODES:
+        return ("state", what[1:], float(after or 0))
+    raise SystemExit(f"bad command delay {at!r}")
 
 
 def next_state(state: str, last_dir: str, closing_model: str) -> str:
@@ -83,6 +125,8 @@ async def run(args: argparse.Namespace, ev) -> None:
     if "door" not in key:
         raise SystemExit("the ratgdo build has no door cover entity")
     door = {"state": start, "last_dir": "OPENING", "timer": None}
+    triggers = [parse_trigger(at) for at, _ in commands]  # bad ones stop the run before anything is sent
+    changed = asyncio.Event()  # a toggle heard or a state decoded
     tasks = []
     queries = [0]  # status queries the fake answered; none means the line is dead
     toggles = [0]  # toggle presses the fake heard
@@ -118,7 +162,7 @@ async def run(args: argparse.Namespace, ev) -> None:
             door["timer"].cancel()
         door["timer"] = background(travel())
 
-    async def on_toggle():
+    async def on_toggle(press):
         if not reply:
             ev(f"FAKE toggle ignored (state {door['state']})")
             return
@@ -126,6 +170,16 @@ async def run(args: argparse.Namespace, ev) -> None:
         if nxt in ("OPENING", "CLOSING"):
             door["last_dir"] = nxt
             finish_travel("OPEN" if nxt == "OPENING" else "CLOSED", nxt)
+        elif door["timer"]:
+            door["timer"].cancel()
+        if reply == "lag2" and press >= 2:
+            # The model changes now; the opener reports it LAG s later
+            door["state"] = nxt
+            ev(f"FAKE door={nxt}, reported in {LAG} s")
+            await asyncio.sleep(LAG)
+            await execute(fake, set_status, {"door": CODES[nxt]})
+            ev(f"FAKE reports door={nxt}")
+            return
         await put(nxt)
 
     def fake_log(m):
@@ -134,8 +188,9 @@ async def run(args: argparse.Namespace, ev) -> None:
             queries[0] += 1
         if "rx 0x30" in t:
             toggles[0] += 1
-            ev("LINE toggle press (0x30)")
-            background(on_toggle())
+            changed.set()
+            ev(f"LINE toggle press (0x30) #{toggles[0]}")
+            background(on_toggle(toggles[0]))
         elif re.search(r"rx 0x3[1-7]", t):
             ev("LINE " + t.split("]: ", 1)[-1])
 
@@ -145,6 +200,7 @@ async def run(args: argparse.Namespace, ev) -> None:
             actions[0] += 1
         if m := re.search(r"Door state=([A-Z]+)", t):
             decoded["state"] = m.group(1)
+            changed.set()
         if GDO_LINES.search(t):
             ev("GDO " + t[:150])
 
@@ -167,10 +223,28 @@ async def run(args: argparse.Namespace, ev) -> None:
             f"SCENARIO {args.scenario}: start {start}, closing toggle {closing_model}, replies {reply}"
         )
         await put(start)
-        last = 0
-        for at, cmd in commands:
-            await asyncio.sleep(at - last)
-            last = at
+        loop = asyncio.get_running_loop()
+        began = loop.time()
+        for (kind, what, after), (_, cmd) in zip(triggers, commands, strict=True):
+            if kind == "time":
+                await asyncio.sleep(max(0.0, began + what - loop.time()))
+            else:
+                done = (
+                    (lambda: toggles[0] >= what)
+                    if kind == "toggle"
+                    else (lambda: decoded["state"] == what)
+                )
+                try:
+                    async with asyncio.timeout(30):
+                        while not done():
+                            changed.clear()
+                            await changed.wait()
+                except TimeoutError:
+                    problems.append(
+                        f"{cmd} never sent: no {'toggle ' + str(what) if kind == 'toggle' else what} in 30 s"
+                    )
+                    break
+                await asyncio.sleep(after)
             door_command(gdo, key["door"], cmd)
             ev(f"HA {cmd}")
         await asyncio.sleep(TRAVEL + 6)
@@ -180,9 +254,10 @@ async def run(args: argparse.Namespace, ev) -> None:
             )
         # Every HA command logs one Door action line (Verbose), and a scenario that sends commands
         # must put at least one toggle on the line
-        if actions[0] < len(commands):
+        expected = len(commands) - SILENT_COMMANDS.get(args.scenario, 0)
+        if actions[0] < expected:
             problems.append(
-                f"ratgdo logged {actions[0]} Door action lines for {len(commands)} HA commands (is the log level Verbose?)"
+                f"ratgdo logged {actions[0]} Door action lines for {expected} HA commands (is the log level Verbose?)"
             )
         if commands and not toggles[0]:
             problems.append("the fake opener heard no toggle press")
