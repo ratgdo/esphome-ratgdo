@@ -530,3 +530,25 @@ def test_wall_started_move_queries_the_status_if_the_end_is_not_reported(
     m = sp2.mark()
     sp2.received("CLOSING").wait(60_000)
     assert sp2.since(m, "query_status"), sp2.trace(m)
+
+
+@known_bug(
+    "#699: a move started from the wall arms no status query, so a lost final report sticks"
+)
+def test_wall_started_open_queries_the_status_if_the_end_is_not_reported(
+    sp2: Door,
+) -> None:
+    """#699: the same for an open started from the wall button whose OPEN report is lost."""
+    sp2.received("CLOSED").durations(10, 10)
+    m = sp2.mark()
+    sp2.received("OPENING").wait(60_000)
+    assert sp2.since(m, "query_status"), sp2.trace(m)
+
+
+def test_wall_started_move_that_reports_its_end_sends_no_query(sp2: Door) -> None:
+    """A move from the wall or a remote that reports its end needs no status query."""
+    sp2.received("OPEN").durations(10, 10)
+    m = sp2.mark()
+    sp2.received("CLOSING").wait(9000).received("CLOSED").wait(60_000)
+    sp2.received("OPENING").wait(9000).received("OPEN").wait(60_000)
+    assert not sp2.since(m, "query_status"), sp2.trace(m)
