@@ -174,6 +174,24 @@ Compare main and the PR by the toggles (`Sent byte: [30]`), the `Door action` an
 lines from the two devices can arrive in a different order, and position estimates depend on the
 durations the board has learned.
 
+### A 0x37 wall panel
+
+Some wall panels poll 0x37 and the opener does not answer ratgdo's 0x38 status queries behind them.
+`set_panel_0x37` (true) turns the fake into one: a 0x37 once a second, and 0x38 queries logged as
+`rx 0x38 unanswered (0x37 panel)`. After every 0x37 ratgdo injects a 0x38 while it thinks the door
+moves, otherwise about every 10 s, so count the `rx 0x38` lines per 20 s to see the rate.
+
+- ratgdo only takes the polls as a panel if it hears the panel's startup within 35 s of booting:
+  send 0x31 three times (`send_byte`) a few seconds after each ratgdo boot. Without it ratgdo starts
+  its own wall panel emulation (39, 38, 3A every second) and the case tests nothing.
+- A toggle sets "door moving" only from a known STOPPED, OPEN or CLOSED state. With a panel that never
+  answers from boot the state stays unknown and a Home Assistant toggle changes nothing. Turn
+  `set_panel_answers` on for about a minute after boot so ratgdo reads the state, then off before the
+  case. A toggle press seen on the bus (0x30 then 0x31 by `send_byte`) sets it from any state.
+- Since ratgdo/esphome-ratgdo#794 "door moving" expires 100 s after the last sign of motion
+  ("No door-at-rest status after the move; polling at the idle rate"); before it the injections never
+  stopped.
+
 ## Real opener cases (Security+ 2.0)
 
 - **Reading a command**: each one is a press then a release, `Send command: DOOR_ACTION, data: 01:01:xx`

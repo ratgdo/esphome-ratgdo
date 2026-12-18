@@ -4,6 +4,8 @@
 # ratgdo inverts its UART (the real board has a transistor on the line), so this side inverts too.
 # The fake echoes every byte, as the single-wire bus does, answers the status queries from globals,
 # and logs each byte it hears; scripts/secplus1_door.py turns those logs into a door.
+# set_panel_0x37 makes it a 0x37 wall panel instead: it polls 0x37 once a second and leaves 0x38
+# queries unanswered unless set_panel_answers is on (see recipes.md, "A 0x37 wall panel").
 substitutions:
   variant: esp32c5
   tx_pin: GPIO4
@@ -39,6 +41,22 @@ api:
         - lambda: |-
             id(door_status) = door;
             ESP_LOGI("fake", "status set to 0x%02X", door);
+    # Act as a 0x37 wall panel: poll 0x37 once a second and leave 0x38 status queries unanswered
+    - action: set_panel_0x37
+      variables:
+        enabled: bool
+      then:
+        - lambda: |-
+            id(panel_0x37) = enabled;
+            ESP_LOGI("fake", "0x37 panel %s", enabled ? "on" : "off");
+    # With the 0x37 panel on, answer 0x38 status queries anyway (so ratgdo learns the door state)
+    - action: set_panel_answers
+      variables:
+        enabled: bool
+      then:
+        - lambda: |-
+            id(panel_answers) = enabled;
+            ESP_LOGI("fake", "0x37 panel answers %s", enabled ? "on" : "off");
     - action: send_byte
       variables:
         value: int
@@ -54,6 +72,12 @@ globals:
   - id: other_status
     type: int
     initial_value: "0x00"
+  - id: panel_0x37
+    type: bool
+    initial_value: "false"
+  - id: panel_answers
+    type: bool
+    initial_value: "false"
 
 uart:
   id: line
@@ -75,7 +99,9 @@ interval:
           uint8_t b;
           while (id(line).available() && id(line).read_byte(&b)) {
             id(line).write_byte(b);  // the one-wire line echoes everything
-            if (b == 0x38) {
+            if (b == 0x38 && id(panel_0x37) && !id(panel_answers)) {
+              ESP_LOGI("fake", "rx 0x38 unanswered (0x37 panel)");
+            } else if (b == 0x38) {
               id(line).write_byte(id(door_status));
               ESP_LOGI("fake", "rx 0x38 -> door 0x%02X", id(door_status));
             } else if (b == 0x39) {
@@ -85,4 +111,10 @@ interval:
             } else {
               ESP_LOGI("fake", "rx 0x%02X", b);
             }
+          }
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (id(panel_0x37)) {
+            id(line).write_byte(0x37);
           }
