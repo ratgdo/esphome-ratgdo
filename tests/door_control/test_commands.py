@@ -497,3 +497,35 @@ def test_open_during_a_position_close_cancels_its_timer(dc: Door) -> None:
     assert dc.timer_pending("move_to_position"), dc.trace(m)
     dc.open().wait(12000)  # the press stops the door: no more steps
     assert dc.actions(m) == ["CLOSE", "OPEN"], dc.trace(m)
+
+
+@known_bug(
+    "A press in a move's first steps leaves nothing waiting, so an Open right after can restart the door"
+)
+def test_open_after_an_early_toggle_waits_for_the_door_to_stop(dc: Door) -> None:
+    """The Toggle catches the door in its first steps, before it reads OPENING, and stops it:
+    an Open right after must wait for the stop to be seen, not restart the door.
+    """
+    dc.calibrated(at=50).steps(2, +1, 300)  # started from the wall
+    m = dc.mark()
+    dc.toggle().wait(600).open().wait(8000)  # the press stopped it: no more steps
+    acts = dc.since(m, "action")
+    assert [e.text for e in acts] == ["TOGGLE", "OPEN"], dc.trace(m)
+    assert dc.logs("Encoder stopped", m), dc.trace(m)
+    stopped = next(e.t for e in dc.since(m, "log") if "Encoder stopped" in e.text)
+    assert acts[1].t >= stopped, dc.trace(m)
+
+
+@known_bug(
+    "A position move stopped from the wall in its first steps keeps its timer, which sends a STOP"
+)
+def test_position_move_stopped_early_from_the_wall_sends_no_stop(dc: Door) -> None:
+    """The wall button stops the move in its first steps: once the door is seen at rest, the
+    move's timer must not send a STOP that restarts it.
+    """
+    dc.durations(10, 10).calibrated(at=100)
+    m = dc.mark()
+    dc.position(0.2).steps(2, -1, 200).wait(
+        12000
+    )  # stopped from the wall after two steps
+    assert dc.actions(m) == ["CLOSE"], dc.trace(m)
