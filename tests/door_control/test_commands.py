@@ -746,13 +746,12 @@ def test_secplus2_stop_while_moving_during_a_held_back_toggle_sends_only_the_sto
 def test_position_open_during_the_closing_delay_cancels_the_close(
     dc_delay: Door,
 ) -> None:
-    """A move up to a position replaces the close the delay held back."""
+    """A move up to a position replaces the close held back by the delay."""
     dc_delay.durations(18, 18).closing_delay(5).calibrated(at=50)
     m = dc_delay.mark()
     dc_delay.close().wait(2000).position(0.8).steps(30, +1, 180).wait(8000)
-    acts = dc_delay.actions(m)
-    assert acts[:1] == ["OPEN"], dc_delay.trace(m)
-    assert "TOGGLE" not in acts and "CLOSE" not in acts, dc_delay.trace(m)
+    # the move runs to 80 % and its timer stops it: nothing held back goes out into it
+    assert dc_delay.actions(m) == ["OPEN", "STOP"], dc_delay.trace(m)
 
 
 @known_bug(
@@ -761,13 +760,11 @@ def test_position_open_during_the_closing_delay_cancels_the_close(
 def test_secplus2_position_open_during_the_closing_delay_cancels_the_close(
     sp2_delay: Door,
 ) -> None:
-    """Security+ 2.0: a move up to a position replaces the close the delay held back."""
+    """Security+ 2.0: a move up to a position replaces the close held back by the delay."""
     sp2_delay.received("STOPPED").durations(18, 18).closing_delay(5)
     m = sp2_delay.mark()
     sp2_delay.close().wait(2000).position(0.8).received("OPENING").wait(8000)
-    acts = sp2_delay.actions(m)
-    assert acts[:1] == ["OPEN"], sp2_delay.trace(m)
-    assert "TOGGLE" not in acts and "CLOSE" not in acts, sp2_delay.trace(m)
+    assert sp2_delay.actions(m) == ["OPEN", "STOP"], sp2_delay.trace(m)
 
 
 @known_bug(
@@ -810,5 +807,5 @@ def test_secplus2_stop_during_the_closing_delay_sends_no_status_query(
     sp2_delay.received("OPEN").durations(18, 18).closing_delay(5)
     m = sp2_delay.mark()
     sp2_delay.close().wait(2000).stop().wait(30000)
-    assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
     assert not sp2_delay.since(m, "query_status"), sp2_delay.trace(m)
+    assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
