@@ -594,19 +594,32 @@ void DoorControl<Host>::send_action_(DoorAction action)
         this->host_()->enc_stop_commanded_ms_ = std::max<uint32_t>(millis(), 1);
     }
 #endif
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-    // A pulse from a stop mid-travel starts the door again, and nothing reports it: record where
-    // it goes. That also starts the position estimate, after any closing delay
-    if (action != DoorAction::STOP && *this->host_()->door_state == DoorState::STOPPED) {
+#ifdef PROTOCOL_DRYCONTACT
+    const DoorState state = *this->host_()->door_state;
+    // A pulse while the door moves with no output of its own is a press of the single button,
+    // which stops the opener (or reverses it, on some): what comes next waits for it to settle
+    const bool moving_press = action != DoorAction::STOP && this->host_()->door_pending_ == DoorPending::NONE
+        && (state == DoorState::OPENING || state == DoorState::CLOSING)
+        && !this->host_()->protocol_.has_output_for(action);
+#ifdef RATGDO_USE_ENCODER
+    if (moving_press) {
+        this->set_pending_(DoorPending::STOP); // the encoder sees where it goes
+    }
+#else
+    if (action != DoorAction::STOP && state == DoorState::STOPPED) {
+        // A pulse from a stop mid-travel starts the door again, and nothing reports it: record
+        // where it goes. That also starts the position estimate, after any closing delay
         this->set_resolved_door_state(this->state_after_press_(action));
-    } else if (action != DoorAction::STOP && this->host_()->door_pending_ == DoorPending::NONE
-        && (*this->host_()->door_state == DoorState::OPENING || *this->host_()->door_state == DoorState::CLOSING)) {
-        // Any pulse while the door moves is a press that stops it (or reverses it, on some
-        // openers): settle it as a STOP would, from where the press caught it
+    } else if (moving_press) {
+        // Nothing reports the stop: settle it as a STOP would, from where the press caught it
         this->host_()->door_position_update();
         this->host_()->cancel_position_sync_callbacks();
         this->set_pending_(DoorPending::STOP);
+    } else if (action != DoorAction::STOP && (state == DoorState::OPENING || state == DoorState::CLOSING)) {
+        // An output of its own drives the moving door the way it names
+        this->set_resolved_door_state(action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING);
     }
+#endif
 #endif
     this->host_()->protocol_.door_action(action);
 }

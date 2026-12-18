@@ -525,3 +525,14 @@ def test_open_during_a_position_close_cancels_its_timer(dc: Door) -> None:
     assert dc.timer_pending("move_to_position"), dc.trace(m)
     dc.open().wait(12000)  # the press stops the door: no more steps
     assert dc.actions(m) == ["CLOSE", "OPEN"], dc.trace(m)
+
+
+def test_close_after_an_open_that_stopped_the_door_is_sent(dc: Door) -> None:
+    """On a single-button opener the Open stops the closing door; a Close then must not be
+    dropped as if the door were still closing.
+    """
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.close().steps(4, -1, 300)
+    dc.open().wait(500).close().wait(8000)  # the press stopped the door: no more steps
+    assert dc.actions(m) == ["TOGGLE", "OPEN", "TOGGLE"], dc.trace(m)
