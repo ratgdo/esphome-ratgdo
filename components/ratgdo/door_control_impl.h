@@ -631,9 +631,7 @@ void DoorControl<Host>::send_action_(DoorAction action)
     const bool moving_press = action != DoorAction::STOP && !no_op && this->host_()->door_pending_ == DoorPending::NONE
         && (state == DoorState::OPENING || state == DoorState::CLOSING
 #ifdef RATGDO_USE_ENCODER
-            // also in a move's first steps, before the door reads moving: two steps the same way,
-            // not a one-step wobble at an end
-            || (moving && this->host_()->enc_move_gaps_ != 0 && this->host_()->enc_last_dir_ == this->host_()->enc_travel_dir_)
+            || this->moving_early_(now)
 #endif
                 )
         && !this->host_()->protocol_.has_output_for(action);
@@ -662,11 +660,26 @@ void DoorControl<Host>::send_action_(DoorAction action)
     this->host_()->protocol_.door_action(action);
 }
 
+#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
+template <typename Host>
+bool DoorControl<Host>::moving_early_(uint32_t now)
+{
+    // A move's first steps, before the door reads moving: two steps the same way, not a
+    // one-step wobble at an end
+    return this->host_()->enc_travel_dir_ != 0 && now - this->host_()->enc_last_step_ms_ < ENC_STOPPED_WATCHDOG_MS
+        && this->host_()->enc_move_gaps_ != 0 && this->host_()->enc_last_dir_ == this->host_()->enc_travel_dir_;
+}
+#endif
+
 template <typename Host>
 void DoorControl<Host>::door_move_to_position(float position)
 {
     // Moving, or a STOP on its way: (stop first, then) move once the door is at rest
-    if (*this->host_()->door_state == DoorState::OPENING || *this->host_()->door_state == DoorState::CLOSING || this->host_()->door_pending_ != DoorPending::NONE) {
+    if (*this->host_()->door_state == DoorState::OPENING || *this->host_()->door_state == DoorState::CLOSING || this->host_()->door_pending_ != DoorPending::NONE
+#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
+        || this->moving_early_(millis())
+#endif
+    ) {
         this->host_()->door_pending_position_ = position;
         this->stop_then_(DoorPending::POSITION);
         return;

@@ -77,6 +77,9 @@ protected:
     bool press_reverses_(DoorAction action);
     void warn_if_press_reverses_(DoorAction action);
 #endif
+#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
+    bool moving_early_(uint32_t now);
+#endif
 #ifdef RATGDO_USE_ENCODER
     uint32_t encoder_stopped_ms_();
 #endif
