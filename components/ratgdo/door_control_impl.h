@@ -297,6 +297,11 @@ void DoorControl<Host>::clear_pending_()
 template <typename Host>
 void DoorControl<Host>::stop_then_(DoorPending next)
 {
+#ifdef RATGDO_USE_ENCODER
+    // The move this STOP ends no longer has a direction to correct: a wall button may restart the
+    // door either way. What waits behind the STOP sets its own when it is sent
+    this->host_()->enc_intended_dir_ = 0;
+#endif
     if (this->host_()->door_pending_ == DoorPending::NONE) {
         this->door_action(DoorAction::STOP);
     }
@@ -478,6 +483,9 @@ void DoorControl<Host>::door_toggle()
 {
     this->clear_pending_();
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+#ifdef RATGDO_USE_ENCODER
+    this->host_()->enc_intended_dir_ = 0; // the opener picks the direction of a toggle
+#endif
     this->door_action(DoorAction::TOGGLE);
 }
 

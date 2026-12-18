@@ -321,3 +321,23 @@ def test_stop_during_an_early_correction_cancels_the_retry(dc: Door) -> None:
     assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
     dc.stop().wait(3000)
     assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+
+
+def test_stop_clears_the_intended_direction(dc: Door) -> None:
+    """After a Stop, the wall button restarts the door the other way: no correction, no retry."""
+    dc.calibrated(at=50)
+    dc.close().steps(4, -1, 300)
+    m = dc.mark()
+    dc.stop().wait(300).steps(4, +1, 300).wait(3000)
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+    assert not dc.logs("Wrong direction detected", m), dc.trace(m)
+
+
+def test_toggle_clears_the_intended_direction(dc: Door) -> None:
+    """A Toggle while closing leaves the direction to the opener: reversing is not corrected."""
+    dc.calibrated(at=50)
+    dc.close().steps(4, -1, 300)
+    m = dc.mark()
+    dc.toggle().wait(300).steps(4, +1, 300).wait(3000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+    assert not dc.logs("Wrong direction detected", m), dc.trace(m)
