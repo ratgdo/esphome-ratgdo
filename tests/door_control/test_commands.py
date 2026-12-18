@@ -1,8 +1,7 @@
 """Door commands (cover open, close, stop, position and the toggle button) on dry contact boards.
 
-Calibrated range 0 (CLOSED) to 100 (OPEN); durations, where set, are 10 s each way. A STOP that
-DoorControl sends is answered when the stopped watchdog reports the door at rest; until then a
-second Stop is dropped and a Close or position request waits for it.
+Calibrated range 0 (CLOSED) to 100 (OPEN); durations, where set, are 10 s each way. Tests marked
+known_bug are cases main gets wrong, written as the behaviour wanted.
 """
 
 from __future__ import annotations
@@ -129,17 +128,6 @@ def test_wrong_direction_is_stopped_and_retried(dc: Door) -> None:
     assert dc.logs("Door stopped, sending CLOSE", m)
 
 
-def test_wrong_direction_is_retried_once(dc: Door) -> None:
-    """The retry is the plain action with no intent: a second wrong-way start is left alone."""
-    dc.calibrated(at=50)
-    m = dc.mark()
-    dc.close().steps(4, +1, 300).wait(3000)
-    assert dc.actions(m) == ["TOGGLE", "STOP", "CLOSE"], dc.trace(m)
-    m2 = dc.mark()
-    dc.steps(4, +1, 300).wait(3000)
-    assert dc.actions(m2) == [], dc.trace(m)
-
-
 def test_correct_direction_is_left_alone(dc: Door) -> None:
     dc.calibrated(at=50)
     m = dc.mark()
@@ -179,6 +167,187 @@ def test_unknown_timer_name_is_an_error(dc: Door) -> None:
         dc.timer_pending("encoder_stoped")
 
 
+def test_a_door_restarted_after_a_stop_can_be_stopped_again(dc: Door) -> None:
+    """A wall button restarts the door after ratgdo's STOP; a later Stop must still pulse."""
+    dc.calibrated(at=50)
+    dc.close().steps(4, -1, 300)
+    m = dc.mark()
+    dc.stop().steps(20, -1, 300).stop().wait(3000)
+    assert dc.actions(m) == ["STOP", "STOP"], dc.trace(m)
+
+
+def test_ignored_close_does_not_fight_a_wall_button_open(dc: Door) -> None:
+    dc.calibrated(at=0)
+    m = dc.mark()
+    dc.close().wait(5000)
+    assert dc.actions(m) == []
+    dc.steps(6, +1, 300).wait(3000)
+    assert dc.actions(m) == [], dc.trace(m)
+
+
+def test_second_stop_is_not_sent_while_the_first_lands(dc: Door) -> None:
+    dc.calibrated(at=50)
+    dc.close().steps(4, -1, 300)
+    m = dc.mark()
+    dc.stop().wait(1000).stop().wait(3000)
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+    assert dc.state == "STOPPED"
+
+
+def test_close_while_opening_survives_a_coasting_stop(dc: Door) -> None:
+    dc.calibrated(at=20)
+    dc.open().steps(6, +1, 300)
+    m = dc.mark()
+    dc.close().steps(3, +1, 300).wait(4000)
+    assert dc.actions(m) == ["STOP", "CLOSE"], dc.trace(m)
+    # No expiry or other warning: the close waits for the door to stop, however long it coasts
+    assert not [e for e in dc.since(m, "log") if e.text.startswith("W ")], dc.trace(m)
+
+
+def test_close_queued_while_opening_catches_a_wrong_way_start(dc: Door) -> None:
+    dc.calibrated(at=20)
+    dc.open().steps(6, +1, 300)
+    m = dc.mark()
+    dc.close().wait(2500)
+    assert dc.actions(m) == ["STOP", "CLOSE"], dc.trace(m)
+    m2 = dc.mark()
+    dc.steps(4, +1, 300)
+    assert dc.logs("Wrong direction detected (wanted close, got opening)", m2), (
+        dc.trace(m)
+    )
+    # The correction stops the door and sends the close again once it is at rest
+    dc.wait(3000)
+    assert dc.actions(m2) == ["STOP", "CLOSE"], dc.trace(m)
+
+
+def test_position_timer_does_not_stop_a_queued_close(dc: Door) -> None:
+    """A Close shortly before a position move's timer: the timer must not send a second STOP."""
+    dc.calibrated(at=0).durations(10, 10)
+    m = dc.mark()
+    dc.position(0.5)
+    dc.steps(45, +1, 100)
+    dc.close().wait(3000)
+    assert dc.actions(m) == ["OPEN", "STOP", "CLOSE"], dc.trace(m)
+
+
+def test_stop_cancels_the_close_queued_behind_a_stop(dc: Door) -> None:
+    dc.calibrated(at=20)
+    dc.open().steps(6, +1, 300)
+    m = dc.mark()
+    dc.close().wait(500).stop().wait(3000)
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+    assert dc.state == "STOPPED", dc.trace(m)
+
+
+def test_stop_during_a_position_move_cancels_its_timer(dc: Door) -> None:
+    dc.calibrated(at=0).durations(10, 10)
+    m = dc.mark()
+    # The Stop lands 1.4 s before the timer is due, and STOPPED only 2 s after the last step
+    dc.position(0.5).steps(13, +1, 300).stop().wait(8000)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+
+
+def test_close_while_a_position_move_closes_goes_all_the_way(dc: Door) -> None:
+    dc.calibrated(at=100).durations(10, 10)
+    m = dc.mark()
+    dc.position(0.5).steps(8, -1, 100)
+    assert dc.state == "CLOSING", dc.trace(m)
+    dc.close()
+    assert not dc.timer_pending("move_to_position"), dc.trace(m)
+    dc.steps(92, -1, 100).wait(3000)
+    assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+    assert dc.state == "CLOSED", dc.trace(m)
+
+
+def test_position_request_while_a_close_waits_replaces_it(dc: Door) -> None:
+    dc.calibrated(at=20).durations(10, 10)
+    dc.open().steps(6, +1, 300)
+    m = dc.mark()
+    dc.close().position(0.5).wait(3000)
+    assert dc.actions(m) == ["STOP", "OPEN"], dc.trace(m)
+    assert dc.logs("Moving to position 0.50", m), dc.trace(m)
+
+
+def test_open_while_a_stop_lands_waits_for_the_door_to_stop(dc: Door) -> None:
+    """The door is closing and a STOP is on its way: another pulse now could restart it."""
+    dc.calibrated(at=80)
+    dc.close().steps(6, -1, 300)
+    m = dc.mark()
+    dc.stop().wait(300).open()
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+    dc.wait(3000)
+    assert dc.actions(m) == ["STOP", "OPEN"], dc.trace(m)
+
+
+def test_position_during_an_early_correction_waits_for_the_stop(dc: Door) -> None:
+    """The state still reads STOPPED while the correction's STOP is on its way."""
+    dc.calibrated(at=50).durations(10, 10)
+    m = dc.mark()
+    dc.close().steps(2, +1, 100).wait(600)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+    dc.position(0.2)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+    dc.wait(3000)
+    assert dc.actions(m) == ["TOGGLE", "STOP", "CLOSE"], dc.trace(m)
+    assert dc.logs("Moving to position 0.20", m), dc.trace(m)
+
+
+def test_stop_during_an_early_correction_cancels_the_retry(dc: Door) -> None:
+    """The state still reads STOPPED while the correction's STOP lands: a Stop replaces the retry."""
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(2, +1, 100).wait(600)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+    dc.stop().wait(3000)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+
+
+def test_stop_clears_the_intended_direction(dc: Door) -> None:
+    """After a Stop, the wall button restarts the door the other way: no correction, no retry."""
+    dc.calibrated(at=50)
+    dc.close().steps(4, -1, 300)
+    m = dc.mark()
+    dc.stop().wait(300).steps(4, +1, 300).wait(3000)
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+    assert not dc.logs("Wrong direction detected", m), dc.trace(m)
+
+
+def test_toggle_clears_the_intended_direction(dc: Door) -> None:
+    """A Toggle while closing leaves the direction to the opener: reversing is not corrected."""
+    dc.calibrated(at=50)
+    dc.close().steps(4, -1, 300)
+    m = dc.mark()
+    dc.toggle().wait(300).steps(4, +1, 300).wait(3000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+    assert not dc.logs("Wrong direction detected", m), dc.trace(m)
+
+
+def test_open_queued_behind_a_stop_that_starts_the_door_is_kept(dc: Door) -> None:
+    """The opener ignores a position move, and the position timer's STOP pulse then starts the
+    resting door; an Open queued behind it waits for that move to end instead of expiring.
+    """
+    dc.durations(10, 10).calibrated(at=50)
+    dc.open().steps(20, +1, 150).wait(3000)  # a fast move: the watchdog learns its 2 s
+    m = dc.mark()
+    dc.position(0.8).wait(1100)
+    dc.open().wait(300).steps(40, -1, 150)
+    # Nothing more while the door moves: the Open waits for it to stop
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+    dc.wait(4000)
+    assert dc.actions(m) == ["OPEN", "STOP", "OPEN"], dc.trace(m)
+
+
+def test_wrong_direction_is_retried_once(dc: Door) -> None:
+    """The retry is the plain action with no intent: a second wrong-way start is left alone."""
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(4, +1, 300).wait(3000)
+    assert dc.actions(m) == ["TOGGLE", "STOP", "CLOSE"], dc.trace(m)
+    m2 = dc.mark()
+    dc.steps(4, +1, 300).wait(3000)
+    assert dc.actions(m2) == [], dc.trace(m)
+
+
 def test_wrong_direction_caught_before_motion_is_reported_still_retries(
     dc: Door,
 ) -> None:
@@ -187,15 +356,6 @@ def test_wrong_direction_caught_before_motion_is_reported_still_retries(
     m = dc.mark()
     dc.close().steps(2, +1, 100).wait(3000)
     assert dc.actions(m) == ["TOGGLE", "STOP", "CLOSE"], dc.trace(m)
-
-
-def test_a_door_restarted_after_a_stop_can_be_stopped_again(dc: Door) -> None:
-    """A wall button restarts the door after ratgdo's STOP; a later Stop must still pulse."""
-    dc.calibrated(at=50)
-    dc.close().steps(4, -1, 300)
-    m = dc.mark()
-    dc.stop().steps(20, -1, 300).stop().wait(3000)
-    assert dc.actions(m) == ["STOP", "STOP"], dc.trace(m)
 
 
 def test_repeated_stop_does_not_hold_off_the_expiry(dc: Door) -> None:
@@ -222,18 +382,3 @@ def test_open_behind_an_ignored_position_stop_does_not_wait_forever(dc: Door) ->
     m2 = dc.mark()
     dc.open().wait(100)
     assert dc.actions(m2) != [], dc.trace(m)
-
-
-def test_open_queued_behind_a_stop_that_starts_the_door_is_kept(dc: Door) -> None:
-    """The opener ignores a position move, and the position timer's STOP pulse then starts the
-    resting door; an Open queued behind it waits for that move to end instead of expiring.
-    """
-    dc.durations(10, 10).calibrated(at=50)
-    dc.open().steps(20, +1, 150).wait(3000)  # a fast move: the watchdog learns its 2 s
-    m = dc.mark()
-    dc.position(0.8).wait(1100)
-    dc.open().wait(300).steps(40, -1, 150)
-    # Nothing more while the door moves: the Open waits for it to stop
-    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
-    dc.wait(4000)
-    assert dc.actions(m) == ["OPEN", "STOP", "OPEN"], dc.trace(m)

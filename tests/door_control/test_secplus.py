@@ -1,9 +1,12 @@
 """Security+ 2.0 boards, where the opener reports the door state and the encoder, if fitted,
-adds position and manual-operation detection. Records main's behaviour as of #749."""
+adds position and manual-operation detection. Tests marked known_bug are cases main gets wrong,
+written as the behaviour wanted."""
 
 from __future__ import annotations
 
-from .door import Door
+import pytest
+
+from .door import Door, known_bug
 
 
 def test_protocol_states_are_published(sp2: Door) -> None:
@@ -155,3 +158,52 @@ def test_close_queued_behind_a_stop_uses_the_toggle_fallback(sp2_enc: Door) -> N
     d.stop().wait(100).close().steps(2, -1, 100)
     d.received("STOPPED").wait(100)
     assert d.actions(m) == ["STOP", "TOGGLE"], d.trace(m)
+
+
+def test_close_while_opening_is_sent_if_the_door_opens_instead(sp2: Door) -> None:
+    """The STOP did not land before the door reached the open end: it is at rest, so close it."""
+    sp2.received("CLOSED").open().received("OPENING")
+    m = sp2.mark()
+    sp2.close().wait(500).received("OPEN")
+    # Through door_close(): without an obstruction sensor the opener may ignore CLOSE, so TOGGLE
+    assert sp2.actions(m) == ["STOP", "TOGGLE"], sp2.trace(m)
+
+
+def test_close_while_opening_is_sent_as_close_with_an_obstruction_sensor(
+    sp2: Door,
+) -> None:
+    sp2.obstruction_sensor().received("CLOSED").open().received("OPENING")
+    m = sp2.mark()
+    sp2.close().wait(500).received("OPEN")
+    assert sp2.actions(m) == ["STOP", "CLOSE"], sp2.trace(m)
+
+
+def test_encoder_direction_waits_for_the_new_move_to_latch(sp2_enc: Door) -> None:
+    """The first closing step after an opening move does not flip the travel latch yet: a CLOSING
+    report then must not compare against the opening direction it still holds.
+    """
+    d = sp2_enc.calibrated(at=50)
+    d.received("STOPPED").received("OPENING").steps(5, +1, 300).received("STOPPED")
+    d.wait(1000)
+    m = d.mark()
+    d.steps(1, -1).received("CLOSING")
+    assert not d.reversed, d.trace(m)
+    assert not d.logs("Auto-calibrated encoder direction", m), d.trace(m)
+
+
+@known_bug(
+    "#314: a position request a hair from the current one sends a move and a STOP too soon to land"
+)
+def test_position_request_at_the_current_position_does_not_move(sp2: Door) -> None:
+    """After a move to 50%, the estimate is 0.51; asking for 50% again is a 0.1 s move, so the STOP
+    goes out 99 ms after the CLOSE, before even the CLOSE's release packet. The opener misses the
+    STOP and the door runs all the way to the end.
+    """
+    sp2.durations(10, 10).received("CLOSED")
+    sp2.position(0.5).received("OPENING").wait(5100).received("STOPPED").wait(500)
+    if sp2.door_position == 0.5:
+        # Not an AssertionError, so the expected failure cannot hide a setup that lost the offset
+        pytest.fail("setup no longer leaves the estimate off 0.50")
+    m = sp2.mark()
+    sp2.position(0.5).wait(3000)
+    assert sp2.actions(m) == [], sp2.trace(m)

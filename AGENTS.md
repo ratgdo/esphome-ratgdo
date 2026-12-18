@@ -275,10 +275,12 @@ on the host against a fake
 ESPHome headers it needs) and drives it from pytest through
 ctypes, with simulated time and encoder steps. It needs a C++
 compiler (`c++`, `g++` or `clang++`) and skips without one. A
-behaviour change to that code needs a test there:
-`test_known_bugs.py` holds the cases main gets wrong as strict
-expected failures, so a fix must remove the marker of the test
-it makes pass.
+behaviour change to that code needs a test there. A case main
+gets wrong goes in the test file where it belongs, written as
+the behaviour wanted and marked `@known_bug(...)` (a strict
+expected failure, from `door.py`), in a tests-only PR ahead of
+the fix; the fix then removes only the marker of each test it
+makes pass.
 
 Model a real door in those tests and in bench plans, not a
 constant-speed one. Openers slow down near the open and closed
