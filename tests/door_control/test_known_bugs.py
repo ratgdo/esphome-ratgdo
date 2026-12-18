@@ -151,6 +151,9 @@ def test_position_request_at_the_current_position_does_not_move(sp2: Door) -> No
     """
     sp2.durations(10, 10).received("CLOSED")
     sp2.position(0.5).received("OPENING").wait(5100).received("STOPPED").wait(500)
+    if sp2.door_position == 0.5:
+        # Not an AssertionError, so the expected failure cannot hide a setup that lost the offset
+        pytest.fail("setup no longer leaves the estimate off 0.50")
     m = sp2.mark()
     sp2.position(0.5).wait(3000)
     assert sp2.actions(m) == [], sp2.trace(m)
