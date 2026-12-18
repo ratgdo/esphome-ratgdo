@@ -168,3 +168,63 @@ def test_position_while_moving_without_an_encoder_moves(dry: Door) -> None:
     m = dry.mark()
     dry.position(0.25).wait(25000)
     assert dry.actions(m) == ["STOP", "CLOSE", "STOP"], dry.trace(m)
+
+
+@known_bug(
+    "Limit switches never report a stop, so the door reads OPENING or CLOSING forever after a Stop"
+)
+def test_stop_mid_travel_without_an_encoder_settles_to_stopped(dry: Door) -> None:
+    """Nothing reports the stop, so the door reads STOPPED once the STOP has settled."""
+    dry.durations(10, 10)
+    dry.close_limit(True).close_limit(False).wait(3000)  # opening
+    m = dry.mark()
+    dry.stop().wait(3000)
+    assert dry.state == "STOPPED", dry.trace(m)
+
+
+@known_bug(
+    "The door still reads OPENING long after a Stop mid-open, so an Open is ignored"
+)
+def test_open_after_a_settled_stop_mid_open_without_an_encoder_is_sent(
+    dry: Door,
+) -> None:
+    """Long after a Stop mid-open the door no longer reads OPENING: an Open goes out."""
+    dry.close_limit(True).close_limit(False).wait(3000)  # opening
+    m = dry.mark()
+    dry.stop().wait(5000).open().wait(3000)
+    assert dry.actions(m) == ["STOP", "OPEN"], dry.trace(m)
+
+
+@known_bug(
+    "The door still reads moving after a Stop, so a second Stop pulses again and restarts it"
+)
+def test_second_stop_after_a_settled_stop_without_an_encoder_is_not_sent(
+    dry: Door,
+) -> None:
+    """A second Stop pulse on a single-button opener starts the stopped door again."""
+    dry.close_limit(True).close_limit(False).wait(3000)  # opening
+    m = dry.mark()
+    dry.stop().wait(5000).stop().wait(3000)
+    assert dry.actions(m) == ["STOP"], dry.trace(m)
+
+
+@known_bug("Main pulses a second STOP for the queued Close instead of sending it")
+def test_close_queued_behind_a_stop_without_an_encoder_can_be_stopped(
+    dry: Door,
+) -> None:
+    """The queued Close starts the door moving again, so a Stop then is sent."""
+    dry.close_limit(True).close_limit(False).wait(3000)  # opening
+    m = dry.mark()
+    dry.stop().wait(600).close().wait(5000).stop().wait(3000)
+    assert dry.actions(m) == ["STOP", "TOGGLE", "STOP"], dry.trace(m)
+
+
+@known_bug(
+    "Main pulses a second STOP for the queued Close, and the Open after it is ignored"
+)
+def test_open_while_a_queued_close_runs_without_an_encoder_is_sent(dry: Door) -> None:
+    """The queued Close reverses the door, which now reads CLOSING: an Open then goes out."""
+    dry.close_limit(True).close_limit(False).wait(3000)  # opening
+    m = dry.mark()
+    dry.stop().wait(600).close().wait(5000).open().wait(3000)
+    assert dry.actions(m) == ["STOP", "TOGGLE", "OPEN"], dry.trace(m)
