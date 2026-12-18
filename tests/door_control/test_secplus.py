@@ -40,9 +40,6 @@ def test_close_while_opening_waits_for_stopped(sp2: Door) -> None:
     assert sp2.actions(m) == ["STOP", "CLOSE"]
 
 
-@known_bug(
-    "A Close queued while opening goes out as CLOSE, which an opener without obstruction sensors ignores"
-)
 def test_close_while_opening_without_obstruction_sensor_toggles_once_stopped(
     sp2: Door,
 ) -> None:
@@ -175,9 +172,6 @@ def test_close_queued_behind_a_stop_uses_the_toggle_fallback(sp2_enc: Door) -> N
     assert d.actions(m) == ["STOP", "TOGGLE"], d.trace(m)
 
 
-@known_bug(
-    "A Close while opening is dropped when the door opens all the way instead of stopping"
-)
 def test_close_while_opening_is_sent_if_the_door_opens_instead(sp2: Door) -> None:
     """The STOP did not land before the door reached the open end: it is at rest, so close it."""
     sp2.received("CLOSED").open().received("OPENING")
@@ -187,9 +181,6 @@ def test_close_while_opening_is_sent_if_the_door_opens_instead(sp2: Door) -> Non
     assert sp2.actions(m) == ["STOP", "TOGGLE"], sp2.trace(m)
 
 
-@known_bug(
-    "A Close while opening is dropped when the door opens all the way instead of stopping"
-)
 def test_close_while_opening_is_sent_as_close_with_an_obstruction_sensor(
     sp2: Door,
 ) -> None:
@@ -199,9 +190,6 @@ def test_close_while_opening_is_sent_as_close_with_an_obstruction_sensor(
     assert sp2.actions(m) == ["STOP", "CLOSE"], sp2.trace(m)
 
 
-@known_bug(
-    "Auto-calibration compares a CLOSING report against the opening direction still latched"
-)
 def test_encoder_direction_waits_for_the_new_move_to_latch(sp2_enc: Door) -> None:
     """The first closing step after an opening move does not flip the travel latch yet: a CLOSING
     report then must not compare against the opening direction it still holds.

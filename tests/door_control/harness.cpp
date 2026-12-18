@@ -4,8 +4,7 @@
 //   DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN, RATGDOEncoderSettings   ratgdo.h
 //   DOOR_STATE_CALLBACK_TIMEOUT (also secplus1.cpp), door_position_update,
 //   schedule_door_position_sync, cancel_position_sync_callbacks,
-//   the duration setters, set/cancel_door_state_expiry                 ratgdo.cpp
-//   on_door_state                                                      ratgdo.h
+//   the duration setters                                               ratgdo.cpp
 // The protocol is the real Secplus1Door (secplus1_door*.h) on Security+ 1.0 builds, where every byte
 // it would send to the opener is an event, and the real DryContactDoor (dry_contact_door*.h) on dry
 // contact builds, where every pin it drives is an event, and the real Secplus2Door
@@ -105,7 +104,8 @@ namespace ratgdo {
             TIMEOUT_MOVE_TO_POSITION,
             TIMEOUT_DOOR_STATE_EXPIRY,
             TIMEOUT_ENCODER_STOPPED,
-            TIMEOUT_DOOR_CONTROL_EXPIRY,
+            TIMEOUT_DOOR_PENDING_EXPIRY,
+            TIMEOUT_DIR_CORRECTION,
             INTERVAL_POSITION_SYNC,
         };
     } // namespace scheduler_ids
@@ -124,8 +124,10 @@ namespace ratgdo {
             return "door_state_expiry";
         case TIMEOUT_ENCODER_STOPPED:
             return "encoder_stopped";
-        case TIMEOUT_DOOR_CONTROL_EXPIRY:
+        case TIMEOUT_DOOR_PENDING_EXPIRY:
             return "door_control_expiry";
+        case TIMEOUT_DIR_CORRECTION:
+            return "dir_correction";
         case INTERVAL_POSITION_SYNC:
             return "position_sync";
         default:
@@ -191,6 +193,7 @@ namespace ratgdo {
         FakePin* tx_pin_ { &tx };
         FakePin* discrete_open_pin_ { nullptr };
         FakePin* discrete_close_pin_ { nullptr };
+        bool discrete_controls_ { false };
         DoorState door_state_ { DoorState::UNKNOWN };
         struct {
             uint8_t open_limit_reached : 1;
@@ -307,7 +310,9 @@ namespace ratgdo {
         float door_start_position { DOOR_POSITION_UNKNOWN };
         float door_move_delta { DOOR_DELTA_UNKNOWN };
         single_observable<MotorState> motor_state { MotorState::UNKNOWN };
-        OnceCallbacks<void(DoorState)> on_door_state_;
+        DoorPending door_pending_ { DoorPending::NONE };
+        DoorState stopped_from_ { DoorState::UNKNOWN };
+        float door_pending_position_ { 0 };
         uint16_t position_sync_remaining_ { 0 };
 
         FakeProtocol protocol_ { };
@@ -333,12 +338,15 @@ namespace ratgdo {
         int8_t enc_last_dir_ { 0 };
         int8_t enc_travel_dir_ { 0 };
         int8_t enc_reverse_count_ { 0 };
+        int8_t enc_intended_dir_ { 0 };
         DoorState protocol_door_state_ { DoorState::UNKNOWN };
         DoorState encoder_door_state_ { DoorState::UNKNOWN };
         uint32_t encoder_motion_onset_ms_ { 0 };
-        int8_t enc_intended_dir_ { 0 };
-        bool enc_dir_correction_pending_ { false };
-        int8_t enc_dir_correction_intended_ { 0 };
+        uint32_t enc_last_step_ms_ { 0 };
+        uint32_t enc_stop_commanded_ms_ { 0 };
+        uint16_t enc_move_gap_ms_ { 0 };
+        uint16_t enc_last_move_gap_ms_ { 0 };
+        uint8_t enc_move_gaps_ { 0 };
 #endif
 
         // Scheduler: a timeout or interval with an ID replaces the earlier one with that ID
@@ -467,26 +475,6 @@ namespace ratgdo {
         {
             ESP_LOGD(TAG, "Set closing duration: %.1fs", duration);
             this->closing_duration = duration;
-        }
-        void set_door_state_expiry()
-        {
-            this->set_timeout(TIMEOUT_DOOR_CONTROL_EXPIRY, DOOR_STATE_CALLBACK_TIMEOUT, [this]() {
-                ESP_LOGW(TAG, "Door state callback expired, clearing");
-                this->on_door_state_.clear();
-            });
-        }
-        void cancel_door_state_expiry() { this->cancel_timeout(TIMEOUT_DOOR_CONTROL_EXPIRY); }
-        template <typename F>
-        void on_door_state(F&& callback)
-        {
-            using Cb = std::decay_t<F>;
-            this->on_door_state_([this, cb = Cb(std::forward<F>(callback))](DoorState s) {
-                cb(s);
-                if (!this->on_door_state_.count()) {
-                    this->cancel_door_state_expiry();
-                }
-            });
-            this->set_door_state_expiry();
         }
 
     private:
@@ -637,10 +625,11 @@ void dc_sp2_transmit(FakeHost* h)
 void dc_dry_open_limit(FakeHost* h, int state) { h->protocol_.set_open_limit(state); }
 void dc_dry_close_limit(FakeHost* h, int state) { h->protocol_.set_close_limit(state); }
 // The optional discrete open and close outputs
-void dc_dry_discrete_pins(FakeHost* h)
+void dc_dry_discrete_pins(FakeHost* h, int controls)
 {
     h->protocol_.discrete_open_pin_ = &h->protocol_.open_pin;
     h->protocol_.discrete_close_pin_ = &h->protocol_.close_pin;
+    h->protocol_.discrete_controls_ = controls != 0; // wired to the opener's Open and Close terminals
 }
 #endif
 

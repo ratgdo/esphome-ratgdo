@@ -20,6 +20,7 @@ VARIANTS = {
     "drycontact_enc": DRYCONTACT_ENC,
     "drycontact_enc_delay": [*DRYCONTACT_ENC, "-DRATGDO_USE_CLOSING_DELAY"],
     "drycontact": ["-DPROTOCOL_DRYCONTACT"],
+    "drycontact_delay": ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus2_enc": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_ENCODER"],
     "secplus2": ["-DPROTOCOL_SECPLUSV2"],
     "secplus2_delay": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_CLOSING_DELAY"],
@@ -123,7 +124,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_transmit": ([h], None),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
-        "dc_dry_discrete_pins": ([h], None),
+        "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
         "dc_load_calibration": ([h] + [ctypes.c_int] * 5, None),
         "dc_set_reverse": ([h, ctypes.c_int], None),
         "dc_reverse": ([h], ctypes.c_int),
@@ -316,9 +317,12 @@ class Door:
         """The dry contact close limit switch input."""
         return self._call(self.lib.dc_dry_close_limit, int(reached))
 
-    def discrete_pins(self) -> Door:
-        """Fit the optional discrete open and close outputs."""
-        self.lib.dc_dry_discrete_pins(self.h)
+    def discrete_pins(self, controls: bool = True) -> Door:
+        """Fit the optional discrete open and close outputs; with ``controls`` (discrete_controls)
+        they are wired to the opener's own Open and Close inputs, otherwise only configured, as in
+        every shipped config.
+        """
+        self.lib.dc_dry_discrete_pins(self.h, int(controls))
         return self
 
     def recalculate(self) -> Door:

@@ -164,6 +164,7 @@ CONF_OBST_SLEEP_LOW = "obst_sleep_low"
 
 CONF_DISCRETE_OPEN_PIN = "discrete_open_pin"
 CONF_DISCRETE_CLOSE_PIN = "discrete_close_pin"
+CONF_DISCRETE_CONTROLS = "discrete_controls"
 
 CONF_RATGDO_ID = "ratgdo_id"
 
@@ -327,6 +328,9 @@ CONFIG_SCHEMA = cv.All(
             cv.SplitDefault(CONF_OBST_SLEEP_LOW, esp32=False, esp8266=True): cv.boolean,
             cv.Optional(CONF_DISCRETE_OPEN_PIN): pins.gpio_output_pin_schema,
             cv.Optional(CONF_DISCRETE_CLOSE_PIN): pins.gpio_output_pin_schema,
+            # The opener has separate Open and Close terminals wired to the discrete outputs
+            # (three-button control); otherwise OPEN and CLOSE are a press of the one button
+            cv.Optional(CONF_DISCRETE_CONTROLS, default=False): cv.boolean,
             cv.Optional(CONF_ON_SYNC_FAILED): automation.validate_automation(
                 {
                     cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(SyncFailed),
@@ -497,3 +501,5 @@ async def to_code(config):
     if config.get(CONF_DISCRETE_CLOSE_PIN):
         pin = await cg.gpio_pin_expression(config[CONF_DISCRETE_CLOSE_PIN])
         cg.add(var.set_discrete_close_pin(pin))
+    if config[CONF_DISCRETE_CONTROLS]:
+        cg.add(var.set_discrete_controls(True))

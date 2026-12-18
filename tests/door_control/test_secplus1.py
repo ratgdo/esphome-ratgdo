@@ -178,9 +178,6 @@ def test_secplus1_cancel_keeps_door_controls_expiry(sp1: Door) -> None:
     assert not sp1.timer_pending("door_control_expiry")
 
 
-@known_bug(
-    "Security+ 1.0: a position move while closing waits for STOPPED, but the stop reverses"
-)
 def test_secplus1_position_while_closing_resumes(sp1: Door) -> None:
     sp1.durations(10, 10).opener("OPEN").close().wait(600).opener("CLOSING")
     sp1.wait(3000)
@@ -191,9 +188,6 @@ def test_secplus1_position_while_closing_resumes(sp1: Door) -> None:
     assert sp1.logs("Moving to position 0.90", m), sp1.trace(m)
 
 
-@known_bug(
-    "Security+ 1.0: a second Stop during the stop-from-closing reversal restarts the door"
-)
 def test_secplus1_second_stop_while_the_first_reverses(sp1: Door) -> None:
     sp1.opener("OPEN").close().wait(600).opener("CLOSING").wait(2000)
     m = sp1.mark()
