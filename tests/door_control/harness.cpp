@@ -142,7 +142,7 @@ namespace ratgdo {
     class FakeHost;
 
 #ifdef PROTOCOL_SECPLUSV1
-    static constexpr uint32_t DOOR_MOVING_TIMEOUT = 60000;
+    static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
 
     // Stands in for ESPHome's Scheduler: Secplus1 schedules on the RATGDOComponent, so the timers go
     // to the host's scheduler and share its timeout IDs, as on the device
