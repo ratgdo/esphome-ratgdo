@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import Door
 
 
 def test_open_from_closed_sends_open(dc: Door) -> None:
@@ -444,9 +444,6 @@ def test_lone_stop_on_a_slow_coast_does_not_warn(dc: Door) -> None:
     assert not [e for e in dc.since(m, "log") if e.text.startswith("W ")], dc.trace(m)
 
 
-@known_bug(
-    "The position timer starts before the closing delay ends, so the door stops short by the delay"
-)
 def test_position_close_with_a_closing_delay_runs_its_full_time(dc_delay: Door) -> None:
     """The closing delay holds the pulse back: the position timer must run from the pulse.
 
@@ -462,9 +459,6 @@ def test_position_close_with_a_closing_delay_runs_its_full_time(dc_delay: Door) 
     assert 8700 <= acts[1].t - acts[0].t <= 9300, dc_delay.trace(m)
 
 
-@known_bug(
-    "With a delay longer than the move, the STOP goes out before the CLOSE, which then closes the door fully"
-)
 def test_short_position_close_with_a_longer_closing_delay_stops_after_the_close(
     dc_delay: Door,
 ) -> None:
@@ -480,9 +474,6 @@ def test_short_position_close_with_a_longer_closing_delay_stops_after_the_close(
     assert 1500 <= acts[1].t - acts[0].t <= 2100, dc_delay.trace(m)
 
 
-@known_bug(
-    "The position timer starts before the closing delay ends, so the door stops short by the delay"
-)
 def test_secplus2_position_close_with_a_closing_delay_runs_its_full_time(
     sp2_delay: Door,
 ) -> None:
@@ -497,9 +488,6 @@ def test_secplus2_position_close_with_a_closing_delay_runs_its_full_time(
     assert 8700 <= acts[1].t - acts[0].t <= 9300, sp2_delay.trace(m)
 
 
-@known_bug(
-    "With a delay longer than the move, the STOP goes out before the CLOSE, which then closes the door fully"
-)
 def test_secplus2_short_position_close_with_a_longer_closing_delay_stops_after_the_close(
     sp2_delay: Door,
 ) -> None:
