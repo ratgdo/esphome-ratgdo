@@ -809,3 +809,84 @@ def test_secplus2_stop_during_the_closing_delay_sends_no_status_query(
     sp2_delay.close().wait(2000).stop().wait(30000)
     assert not sp2_delay.since(m, "query_status"), sp2_delay.trace(m)
     assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
+
+
+@known_bug(
+    "An Open while a Toggle is held back during a close is followed by the late Toggle, which reverses the door again"
+)
+def test_open_while_closing_during_a_held_back_toggle_is_sent_alone(
+    dc_delay: Door,
+) -> None:
+    """The delay holds a Toggle back while the door closes: an Open then calls the Toggle off and
+    still goes out, so nothing reverses the door after it.
+    """
+    dc_delay.durations(18, 18).closing_delay(5).calibrated(at=100)
+    dc_delay.close().wait(5000).steps(8, -1, 150)
+    m = dc_delay.mark()
+    dc_delay.toggle().wait(1000).open().steps(8, +1, 150).wait(8000)
+    acts = dc_delay.actions(m)
+    assert acts[:1] == ["OPEN"], dc_delay.trace(m)
+    assert "TOGGLE" not in acts, dc_delay.trace(m)
+
+
+@known_bug(
+    "An Open while a Toggle is held back during a close is followed by the late Toggle, which reverses the door again"
+)
+def test_secplus2_open_while_closing_during_a_held_back_toggle_is_sent_alone(
+    sp2_delay: Door,
+) -> None:
+    """Security+ 2.0: an Open while a Toggle is held back during a close calls the Toggle off and
+    still goes out.
+    """
+    sp2_delay.received("OPEN").durations(18, 18).closing_delay(5)
+    sp2_delay.close().wait(5000).received("CLOSING")
+    m = sp2_delay.mark()
+    sp2_delay.toggle().wait(1000).open().wait(500).received("OPENING").wait(8000)
+    assert sp2_delay.actions(m) == ["OPEN"], sp2_delay.trace(m)
+
+
+@known_bug(
+    "An Open in the delay of a Close at CLOSED is followed by the held-back CLOSE"
+)
+def test_secplus2_open_during_the_delay_of_a_close_at_closed_opens(
+    sp2_delay: Door,
+) -> None:
+    """With an obstruction sensor a Close at CLOSED is held back too: an Open in the delay calls it
+    off and opens the door.
+    """
+    sp2_delay.obstruction_sensor().received("CLOSED").durations(18, 18).closing_delay(5)
+    m = sp2_delay.mark()
+    sp2_delay.close().wait(2000).open().wait(500).received("OPENING").wait(8000)
+    assert sp2_delay.actions(m) == ["OPEN"], sp2_delay.trace(m)
+
+
+@known_bug(
+    "A Toggle in the delay of a Close at CLOSED is followed by the held-back CLOSE"
+)
+def test_secplus2_toggle_during_the_delay_of_a_close_at_closed_opens(
+    sp2_delay: Door,
+) -> None:
+    """A Toggle at CLOSED opens the door: in the delay of a Close at CLOSED it calls the Close off
+    and still goes out.
+    """
+    sp2_delay.obstruction_sensor().received("CLOSED").durations(18, 18).closing_delay(5)
+    m = sp2_delay.mark()
+    sp2_delay.close().wait(2000).toggle().wait(500).received("OPENING").wait(8000)
+    assert sp2_delay.actions(m) == ["TOGGLE"], sp2_delay.trace(m)
+
+
+@known_bug(
+    "A position close called off in its delay leaves its move behind, so the next open reports the door falling"
+)
+def test_secplus2_open_after_a_cancelled_position_close_reports_the_door_rising(
+    sp2_delay: Door,
+) -> None:
+    """Security+ 2.0 estimates the position from the move: a position close called off in its delay
+    never moved the door, so the Open after it reports the door rising.
+    """
+    sp2_delay.received("STOPPED").durations(18, 18).closing_delay(5)
+    sp2_delay.position(0.2).wait(2000).stop().wait(1000)
+    start = sp2_delay.door_position
+    m = sp2_delay.mark()
+    sp2_delay.open().received("OPENING").wait(3000)
+    assert sp2_delay.door_position > start, sp2_delay.trace(m)
