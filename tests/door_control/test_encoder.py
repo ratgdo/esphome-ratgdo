@@ -132,8 +132,7 @@ def test_calibration_learns_the_end_after_a_wall_restart(dc: Door) -> None:
     m = dc.mark()
     dc.steps(5, -1, 300).toggle().wait(1000)
     dc.steps(10, -1, 300).wait(3000)
-    assert dc.calibration[0] == -15, dc.trace(m)
-    assert dc.calibration[3], dc.trace(m)
+    assert dc.calibration == (-15, 0, -15, True, False), dc.trace(m)
 
 
 def test_calibration_learns_the_end_after_a_reversal(dc: Door) -> None:
@@ -141,7 +140,7 @@ def test_calibration_learns_the_end_after_a_reversal(dc: Door) -> None:
     m = dc.mark()
     dc.steps(5, -1, 300).toggle().wait(600)
     dc.steps(10, +1, 300).wait(3000)
-    assert dc.calibration[4], dc.trace(m)
+    assert dc.calibration == (0, 5, 5, False, True), dc.trace(m)
 
 
 def test_calibration_reset_clears_and_saves(dc: Door) -> None:
