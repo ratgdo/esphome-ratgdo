@@ -318,7 +318,7 @@ def test_slow_door_stops_two_gaps_after_its_last_step(dc: Door) -> None:
     # The next move starts from the learned gap
     m = dc.mark()
     dc.steps(1, +1).wait(4999)
-    assert not dc.logs("Encoder stopped", m)
+    assert not dc.logs("Encoder stopped", m), dc.trace(m)
 
 
 @known_bug(
