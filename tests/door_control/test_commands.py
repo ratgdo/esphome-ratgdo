@@ -695,3 +695,28 @@ def test_secplus2_open_during_the_closing_delay_cancels_the_close(
     sp2_delay.close().wait(2000).open().wait(6000)
     acts = sp2_delay.actions(m)
     assert "TOGGLE" not in acts and "CLOSE" not in acts, sp2_delay.trace(m)
+
+
+@known_bug(
+    "A Toggle during the closing delay restarts the delay, and the close still goes out"
+)
+def test_toggle_during_the_closing_delay_cancels_the_close(dc_delay: Door) -> None:
+    """A second press during the warning calls the close off, as a Stop does."""
+    dc_delay.durations(18, 18).closing_delay(5).calibrated(at=100)
+    m = dc_delay.mark()
+    dc_delay.close().wait(2000).toggle().wait(8000)
+    assert dc_delay.actions(m) == [], dc_delay.trace(m)
+    assert dc_delay.state == "OPEN", dc_delay.trace(m)
+
+
+@known_bug(
+    "A Toggle during the closing delay restarts the delay, and the close still goes out"
+)
+def test_secplus2_toggle_during_the_closing_delay_cancels_the_close(
+    sp2_delay: Door,
+) -> None:
+    """Security+ 2.0: a Toggle in the closing delay calls the close off."""
+    sp2_delay.received("OPEN").durations(18, 18).closing_delay(5)
+    m = sp2_delay.mark()
+    sp2_delay.close().wait(2000).toggle().wait(8000)
+    assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
