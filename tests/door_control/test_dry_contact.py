@@ -367,3 +367,24 @@ def test_open_while_closing_with_an_open_output_reads_opening(dry: Door) -> None
     assert dry.state == "OPENING", dry.trace(m)
     dry.stop().wait(1000)
     assert dry.actions(m) == ["OPEN", "STOP"], dry.trace(m)
+
+
+@known_bug(
+    "an encoder board closes with TOGGLE without an obstruction sensor, so the close output never pulses"
+)
+def test_close_with_discrete_outputs_pulses_the_close_output_with_an_encoder(
+    dc: Door,
+) -> None:
+    """With the opener's Close input wired to the close output, a Close drives it, also on an
+    encoder board without an obstruction sensor.
+    """
+    dc.discrete_pins().calibrated(at=100)
+    m = dc.mark()
+    dc.close().wait(1000)
+    assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+    assert [p.split(" ", 1)[1] for p in pulses(dc, m)] == [
+        "close 1",
+        "tx 1",
+        "close 0",
+        "tx 0",
+    ]
