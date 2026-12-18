@@ -23,9 +23,10 @@ async def run(args: argparse.Namespace) -> None:
     with open(args.out, "w") as out:
 
         def ev(msg: str) -> None:
-            line = f"+{time.monotonic() - t0:7.2f} {msg}"
-            print(line, flush=True)
-            out.write(line + "\n")
+            # Elapsed time goes to the console only: the file holds stable records, so an A/B diff of two
+            # snapshots shows only what changed
+            print(f"+{time.monotonic() - t0:7.2f} {msg}", flush=True)
+            out.write(msg + "\n")
             out.flush()
 
         # Any drop of the connection in use counts: a reboot closes it with expected=True too, and the
@@ -79,8 +80,10 @@ async def run(args: argparse.Namespace) -> None:
 
         def on_log(msg) -> None:
             text = log_text(msg)
-            if "[C]" in text:
-                got["config"] += 1
+            if "[C]" in text and re.search(r"ratgdo|RATGDO", text):
+                got["config"] += (
+                    1  # ratgdo's own dump; Wi-Fi or logger [C] lines do not count
+                )
             if re.search(r"ratgdo|RATGDO|Encoder|\[[WE]\]", text):
                 ev("LOG " + text.replace("\n", " | "))
 
@@ -96,7 +99,7 @@ async def run(args: argparse.Namespace) -> None:
         await client.disconnect()
         if not got["states"] or not got["config"]:
             ev(
-                f"EMPTY: {got['states']} states and {got['config']} config dump lines arrived; the snapshot is incomplete"
+                f"EMPTY: {got['states']} states and {got['config']} ratgdo config dump lines arrived; the snapshot is incomplete"
             )
             raise SystemExit(1)
 

@@ -232,20 +232,39 @@ def test_steps_not_counted_fail(monkeypatch):
         asyncio.run(run_plan(monkeypatch, client, "up*5"))
 
 
-def test_cleanup_resends_stop_when_the_door_keeps_moving(monkeypatch):
-    """The firmware ignored the first Stop (sent before it saw motion): one more Stop goes out."""
+def test_cleanup_never_sends_a_second_stop(monkeypatch, capsys):
+    """A second Stop is a second toggle on a single-button opener; the script warns instead."""
     client = FakeClient()
-    client.after_stop = ["IS_OPENING", "IDLE"]
+    client.after_stop = ["IS_OPENING"]
     asyncio.run(cancel_when_parked(run_plan(monkeypatch, client, "open", settle=30)))
-    assert client.sent == ["position 1.0", "stop", "stop"]
+    assert client.sent == ["position 1.0", "stop"]
+    assert "the Stop is unconfirmed" in capsys.readouterr().out
 
 
-def test_cleanup_warns_when_the_door_never_stops(monkeypatch, capsys):
+def test_cleanup_quiet_when_the_door_stops(monkeypatch, capsys):
     client = FakeClient()
-    client.after_stop = ["IS_OPENING", "IS_OPENING"]
     asyncio.run(cancel_when_parked(run_plan(monkeypatch, client, "open", settle=30)))
-    assert client.sent == ["position 1.0", "stop", "stop"]
-    assert "door may still be moving; check it" in capsys.readouterr().out
+    assert client.sent == ["position 1.0", "stop"]
+    assert "unconfirmed" not in capsys.readouterr().out
+
+
+def test_lost_steps_in_a_batch_fail_even_when_the_net_is_zero(monkeypatch):
+    client = FakeClient(steps_counted=0.0)
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "up,dn"))
+
+
+def test_rev_keeps_the_step_check(monkeypatch):
+    client = FakeClient(steps_counted=0.0)
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "rev=0,up*5"))
+
+
+def test_restart_runs_the_checks_first(monkeypatch):
+    client = FakeClient(moves=False)
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "open,restart"))
+    assert "press restart" not in client.sent
 
 
 def test_no_starting_state_sends_nothing(monkeypatch):

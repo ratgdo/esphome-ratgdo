@@ -172,7 +172,7 @@ async def run(args: argparse.Namespace) -> None:
         )
     # When the plan only steps the fake encoder, the count must move by exactly what was sent
     expected_steps = None
-    if verbs & STEP_VERBS and not verbs & ENCODER_VERBS:
+    if verbs & STEP_VERBS and not verbs & (ENCODER_VERBS - {"rev"}):
         expected_steps = sum(
             s.count if s.verb == "up" else -s.count
             for s in args.steps
@@ -220,27 +220,69 @@ async def run(args: argparse.Namespace) -> None:
         return verb == "toggle"
 
     async def steps(n: int, period: int, direction: int) -> None:
+        """Send one batch, wait until the device has run it, and check the count moved by n."""
         values = {"n": n, "period_ms": period, "dir": direction}
         # A kit whose steps action takes extra arguments gets their zero value
         for arg in svc["steps"].args:
             values.setdefault(arg.name, 0)
+        before = state.get("encoder")
         await execute(client, svc["steps"], values)
+        # The action queues the steps and returns at once; wait out the sequence, then the last report
+        await asyncio.sleep(n * (period + 2) / 1000 + 0.3)
+        if expected_steps is not None and before is not None:
+            counted = abs(int(state["encoder"] - before))
+            if counted != n:
+                ev(
+                    f"END incomplete: the encoder counted {counted} of {n} steps in one batch"
+                )
+                raise SystemExit(1)
 
     async def stop_door() -> None:
-        """Stop, then watch: a Stop the firmware ignored (sent before it saw motion) is sent once more."""
+        """Send one Stop and watch the cover; never send a second one.
+
+        A second Stop is not safe to send from the cover state: on a single-button (dry contact) opener
+        every Stop is a toggle pulse, so a retry while the cover still reports motion restarts the door,
+        and a command the firmware delayed can start the door after the Stop. The script only reports.
+        """
         door_command(client, key["door"], "stop")
         ev("SENT stop (the plan did not finish after a door command)")
-        resent = False
-        for tick in range(1, 25):  # up to 6 s
+        # Watch 6 s: a delayed command can still start the door after the Stop
+        for _ in range(24):
             await asyncio.sleep(0.25)
-            operation = state.get("door", (0, "IDLE"))[1]
-            if tick >= 8 and operation == "IDLE":
-                return
-            if tick >= 8 and not resent:
-                door_command(client, key["door"], "stop")
-                ev(f"SENT stop again: the door still shows {operation}")
-                resent = True
-        ev("WARNING: the door may still be moving; check it")
+        operation = state.get("door", (0, "IDLE"))[1]
+        if operation != "IDLE":
+            ev(
+                f"WARNING: the Stop is unconfirmed (the door shows {operation}); the door may be moving; check it"
+            )
+
+    def end_checks() -> None:
+        """The run's own checks: net step count, a reaction to every door command, states arrived."""
+        ev(f"END door={state.get('door')} enc={state.get('encoder')}")
+        if expected_steps is not None and "encoder" in state:
+            moved_by = int(state["encoder"] - state["encoder_start"])
+            if abs(moved_by) != abs(
+                expected_steps
+            ):  # Encoder Reverse flips the sign, not the count
+                ev(
+                    f"END incomplete: the encoder moved {moved_by}, the plan stepped {expected_steps}"
+                )
+                raise SystemExit(1)
+        # Each door command must be answered by a change of the cover before the next one (or the end)
+        marks = [count for _, count in sent_moves[1:]] + [door_changes[0]] * bool(
+            sent_moves
+        )
+        if ignored := [
+            text
+            for (text, before), after in zip(sent_moves, marks, strict=True)
+            if after <= before
+        ]:
+            ev(f"END incomplete: the door did not react to {', '.join(ignored)}")
+            raise SystemExit(1)
+        if silent := [
+            obj for obj in ("door", "encoder") if obj in required and obj not in state
+        ]:
+            ev(f"END incomplete: no state ever arrived for {', '.join(silent)}")
+            raise SystemExit(1)
 
     # a door command went out; a failure after it sends Stop before giving up
     moved = False
@@ -261,6 +303,10 @@ async def run(args: argparse.Namespace) -> None:
             elif verb == "pos":
                 client.cover_command(key["door"], position=int(value) / 100)
             elif verb in BUTTONS or verb in BURSTS:
+                if verb == "restart":
+                    # The connection ends with the reboot, so the checks run before it
+                    await asyncio.sleep(args.settle)
+                    end_checks()
                 client.button_command(key[ENTITY[verb]])
                 if verb == "restart":
                     restarting = True
@@ -295,30 +341,7 @@ async def run(args: argparse.Namespace) -> None:
         if dropped.is_set():
             ev("END connection lost; no current state")
             raise SystemExit(1)
-        ev(f"END door={state.get('door')} enc={state.get('encoder')}")
-        if expected_steps is not None and "encoder" in state:
-            moved_by = int(state["encoder"] - state["encoder_start"])
-            if moved_by != expected_steps:
-                ev(
-                    f"END incomplete: the encoder moved {moved_by}, the plan stepped {expected_steps}"
-                )
-                raise SystemExit(1)
-        # Each door command must be answered by a change of the cover before the next one (or the end)
-        marks = [count for _, count in sent_moves[1:]] + [door_changes[0]] * bool(
-            sent_moves
-        )
-        if ignored := [
-            text
-            for (text, before), after in zip(sent_moves, marks, strict=True)
-            if after <= before
-        ]:
-            ev(f"END incomplete: the door did not react to {', '.join(ignored)}")
-            raise SystemExit(1)
-        if silent := [
-            obj for obj in ("door", "encoder") if obj in required and obj not in state
-        ]:
-            ev(f"END incomplete: no state ever arrived for {', '.join(silent)}")
-            raise SystemExit(1)
+        end_checks()
     except BaseException:  # includes CancelledError and KeyboardInterrupt
         if moved and dropped.is_set():
             ev("NOT SENT stop: the connection had already dropped; check the door")

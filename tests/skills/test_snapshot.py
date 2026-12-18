@@ -32,6 +32,7 @@ class FakeClient:
         self.drop_on_subscribe = drop_on_subscribe
         self.drop_on_restart = drop_on_restart
         self.on_stop = None
+        self.config_line = b"[C][ratgdo:184]: Setting up RATGDO..."
 
     async def device_info(self):
         return SimpleNamespace(esphome_version="dev", compilation_time="now")
@@ -47,7 +48,7 @@ class FakeClient:
         cb(SimpleNamespace(key=0, state=True))
 
     def subscribe_logs(self, cb, log_level=None, dump_config=False):
-        cb(SimpleNamespace(message=b"[C][ratgdo:184]: Setting up RATGDO..."))
+        cb(SimpleNamespace(message=self.config_line))
         if self.drop_on_subscribe:
             asyncio.ensure_future(self.on_stop(False))
 
@@ -109,3 +110,16 @@ def test_drop_mid_capture_fails(monkeypatch, tmp_path):
 def test_restart_that_never_drops_fails(monkeypatch, tmp_path):
     with pytest.raises(SystemExit, match="never dropped"):
         run(monkeypatch, tmp_path, FakeClient(drop_on_restart=False), restart=True)
+
+
+def test_capture_without_the_ratgdo_dump_fails(monkeypatch, tmp_path):
+    client = FakeClient()
+    client.config_line = b"[C][wifi:123]: WiFi:"
+    with pytest.raises(SystemExit) as exit_:
+        run(monkeypatch, tmp_path, client)
+    assert exit_.value.code == 1
+
+
+def test_file_records_have_no_timestamps(monkeypatch, tmp_path):
+    text = run(monkeypatch, tmp_path, FakeClient())
+    assert all(not line.startswith("+") for line in text.splitlines())
