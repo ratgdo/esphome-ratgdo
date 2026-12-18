@@ -29,6 +29,17 @@ void Secplus1Door<Host>::cancel_door_state_expiry()
     this->host_()->scheduler_->cancel_timeout(this->host_()->ratgdo_, TIMEOUT_DOOR_STATE_EXPIRY);
 }
 
+// A new command replaces what the last one still had queued: its next toggle is stale
+template <typename Host>
+void Secplus1Door<Host>::drop_sequence()
+{
+    if (this->host_()->on_door_state_.count()) {
+        ESP_LOGD(TAG, "Dropping the rest of the previous toggle sequence");
+        this->host_()->on_door_state_.clear();
+        this->cancel_door_state_expiry();
+    }
+}
+
 template <typename Host>
 void Secplus1Door<Host>::door_action(DoorAction action)
 {
@@ -36,6 +47,7 @@ void Secplus1Door<Host>::door_action(DoorAction action)
     if (action == DoorAction::UNKNOWN) {
         return;
     }
+    this->drop_sequence();
 
     if (action == DoorAction::TOGGLE) {
         this->toggle_door();
