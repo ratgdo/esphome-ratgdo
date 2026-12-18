@@ -429,6 +429,10 @@ bool DoorControl<Host>::cancel_delayed_close_()
 #ifdef RATGDO_USE_ENCODER
     this->host_()->enc_intended_dir_ = 0;
 #endif
+    if (!this->moving_(*this->host_()->door_state)) {
+        // A position close held back never moved the door: the next move must not reuse it
+        this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
+    }
     return true;
 }
 #endif
@@ -436,9 +440,7 @@ bool DoorControl<Host>::cancel_delayed_close_()
 template <typename Host>
 void DoorControl<Host>::door_open()
 {
-    if (this->cancel_delayed_close_()) {
-        return;
-    }
+    this->cancel_delayed_close_(); // then open as asked: at OPEN that sends nothing more
     if (*this->host_()->door_state == DoorState::OPENING || this->host_()->door_pending_ != DoorPending::NONE) {
         // Ignored by the opener while opening; behind a STOP on its way a pulse now could restart
         // the door, so open once it is at rest
@@ -598,8 +600,8 @@ void DoorControl<Host>::door_stop()
 template <typename Host>
 void DoorControl<Host>::door_toggle()
 {
-    if (this->cancel_delayed_close_()) {
-        return;
+    if (this->cancel_delayed_close_() && *this->host_()->door_state != DoorState::CLOSED) {
+        return; // a second press calls the first off; at CLOSED the Toggle opens the door
     }
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
     // A STOP pulse has gone out and the door is stopping: the toggle is a press on a stopped
