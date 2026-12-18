@@ -1,0 +1,120 @@
+# Test-only fake Security+ 1.0 opener on a spare ESP32 (any variant with a free UART).
+# Wire its TX to the ratgdo board's input_gdo_pin (D2 on the D1 mini builds), its RX to the
+# output_gdo_pin (D1), and the grounds together. Both are 3.3 V; no level shifter.
+# ratgdo inverts its UART (the real board has a transistor on the line), so this side inverts too.
+# The fake echoes every byte, as the single-wire bus does, answers the status queries from globals,
+# and logs each byte it hears; scripts/secplus1_door.py turns those logs into a door.
+# set_panel_0x37 makes it a 0x37 wall panel instead: it polls 0x37 once a second and leaves 0x38
+# queries unanswered unless set_panel_answers is on (see recipes.md, "A 0x37 wall panel").
+substitutions:
+  variant: esp32c5
+  tx_pin: GPIO4
+  rx_pin: GPIO5
+
+esphome:
+  name: sec1fake
+
+esp32:
+  variant: ${variant}
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+ota:
+  - platform: esphome
+
+api:
+  reboot_timeout: 0s
+  actions:
+    # Door status byte the next 0x38 query gets: 0x05 CLOSED, 0x01 OPENING, 0x02 OPEN,
+    # 0x04 CLOSING, 0x00 STOPPED
+    - action: set_status
+      variables:
+        door: int
+      then:
+        - lambda: |-
+            id(door_status) = door;
+            ESP_LOGI("fake", "status set to 0x%02X", door);
+    # Act as a 0x37 wall panel: poll 0x37 once a second and leave 0x38 status queries unanswered
+    - action: set_panel_0x37
+      variables:
+        enabled: bool
+      then:
+        - lambda: |-
+            id(panel_0x37) = enabled;
+            ESP_LOGI("fake", "0x37 panel %s", enabled ? "on" : "off");
+    # With the 0x37 panel on, answer 0x38 status queries anyway (so ratgdo learns the door state)
+    - action: set_panel_answers
+      variables:
+        enabled: bool
+      then:
+        - lambda: |-
+            id(panel_answers) = enabled;
+            ESP_LOGI("fake", "0x37 panel answers %s", enabled ? "on" : "off");
+    - action: send_byte
+      variables:
+        value: int
+      then:
+        - lambda: |-
+            id(line).write_byte(value);
+            ESP_LOGI("fake", "sent 0x%02X", value);
+
+globals:
+  - id: door_status
+    type: int
+    initial_value: "0x05"
+  - id: other_status
+    type: int
+    initial_value: "0x00"
+  - id: panel_0x37
+    type: bool
+    initial_value: "false"
+  - id: panel_answers
+    type: bool
+    initial_value: "false"
+
+uart:
+  id: line
+  tx_pin:
+    number: ${tx_pin}
+    inverted: true
+  rx_pin:
+    number: ${rx_pin}
+    inverted: true
+  baud_rate: 1200
+  parity: EVEN
+  data_bits: 8
+  stop_bits: 1
+
+interval:
+  - interval: 16ms # the main loop period; the UART buffers between passes
+    then:
+      - lambda: |-
+          uint8_t b;
+          while (id(line).available() && id(line).read_byte(&b)) {
+            id(line).write_byte(b);  // the one-wire line echoes everything
+            if (b == 0x38 && id(panel_0x37) && !id(panel_answers)) {
+              ESP_LOGI("fake", "rx 0x38 unanswered (0x37 panel)");
+            } else if (b == 0x38) {
+              id(line).write_byte(id(door_status));
+              ESP_LOGI("fake", "rx 0x38 -> door 0x%02X", id(door_status));
+            } else if (b == 0x39) {
+              id(line).write_byte(id(other_status));
+            } else if (b == 0x3A) {
+              id(line).write_byte(0x5C);
+            } else {
+              ESP_LOGI("fake", "rx 0x%02X", b);
+            }
+          }
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (id(panel_0x37)) {
+            id(line).write_byte(0x37);
+          }

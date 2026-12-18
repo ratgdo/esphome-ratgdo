@@ -1,0 +1,210 @@
+# Proven test cases
+
+Plans use `scripts/drive.py` tokens. On the bench build the count goes down when closing with Encoder
+Reverse off: `dn` is a closing step, `up` an opening step. A full travel of the fake door is 120 cycles
+(`fwd` closes, `back` opens), so a calibrated range is about 120 steps.
+
+Real openers slow down near each limit, so encoder step gaps grow at the end of every full move. A full
+travel therefore ends with a soft stop by default: 114 fast cycles, then 6 single steps 300, 500, 800, 1300,
+2000 and 2600 ms apart (about 7.5 s). `soft=0` turns it off for a constant-speed burst; the half travels
+(`fwdh`, `backh`) and timed `up`/`dn` steps are always constant speed, for wobbles and step counts. A plan
+that models a full open or close by hand ends with growing gaps too. Since ratgdo/esphome-ratgdo#755 the
+stop is reported 2 x the move's largest step gap after the last step (at least 2 s, at most 10 s), and the
+first move after a boot uses the 10 s cap until a gap is learned. Do not assume constant step spacing.
+
+## Calibrating the fake door
+
+| Goal | Plan |
+|---|---|
+| Fully calibrated, door at CLOSED | `rev=0,reset,wait=2,fwd,wait=18,back,wait=18,fwd,wait=18,back,wait=18,fwd,wait=18` |
+| Only the closed end learned | `rev=0,reset,wait=2,fwd,wait=18` (a `back` after it learns the open end too) |
+| Uncalibrated | `reset,wait=3` |
+| Mid travel | `backh,wait=4` from CLOSED |
+
+Each `wait=18` covers the soft stop plus the longest stop watchdog; a shorter wait merges two travels into
+one move. A burst is always a full travel. From mid travel it overshoots the end and extends that boundary, which
+changes the range for every later case; go back to an end with timed steps, or recalibrate.
+
+Each burst ends with `Encoder stopped: step=... min=... max=...` and, while learning,
+`Encoder: initial lower(min) boundary set to N` / `upper(max)`, or `re-set ... boundary` when the same end
+is reached twice before the other one. Later full moves log `CLOSED boundary snapped to N` within a step of
+the learned end, or `boundary extended` past it.
+
+## Door state from the encoder
+
+- **Single step off an end (Y)**: at CLOSED `up,wait=6`; at OPEN `dn,wait=6`. The door stays CLOSED / OPEN.
+- **Wobble back to the end (K)**: at CLOSED `up,dn@300,wait=6`. Stays CLOSED, no OPENING published.
+- **Wobble past the limit, then reboot (AA)**: at CLOSED `up,dn@300,dn@300,wait=7,restart`, then read the
+  boot (below). Expect `loaded cal min=<new> last=<new>` and CLOSED, not "Encoder moved while powered off;
+  clearing calibration".
+- **Motion while calibrating (AG)**: from uncalibrated, `up,up@300,...` (8 steps 300 ms apart) then 8 `dn`.
+  The first moves report OPENING / CLOSING, and the stops still learn OPEN / CLOSED.
+- **Encoder-only moves from the boot state**: steps with no command must still reach CLOSED / OPEN at the
+  ends; check the published state, not only the count.
+
+## Commands during a move
+
+- **Position move, timer stop (Z)**: `odur=10,cdur=10,pos=50@500,up@300,...` with steps 300 ms apart
+  for longer than the 5 s timer. Expect `Moving to position 0.50 in 5.0s`, `Door action: STOP` about 5 s
+  later and STOPPED. Make the steps outlast the timer, or the encoder stop ends the move first.
+- **Position stop past a limit, then reboot (AC)**: 4 steps above CLOSED, `cdur=180,pos=1@1000`, then 5
+  closing steps 700 to 800 ms apart (the last one past the limit), `wait=6,restart`, then read the boot
+  (below). The calibration must survive: `loaded cal min=<the stop count>` and CLOSED.
+- **Sync during a move (AD)**: as Z with `sync` after 6 steps. Expect "Door moving; encoder keeps the door
+  state", OPENING kept, the timer STOP still sent. Sync while idle (AE) changes nothing.
+- **Stop during calibration (AF, AH)**: closed end only learned, then `open,up@300,...` (6 steps),
+  `stop@100,wait=6`. Expect OPENING within the first steps, a STOP pulse, STOPPED, and no boundary learned
+  from the stop; after `restart` and reading the boot (below), the open end is still uncalibrated
+  (`max_cal=0`) and `last=` is the count at the stop.
+- **Close while opening (AI)**: calibrated, `open`, 6 `up` 300 ms apart, `close@100`, then 6 `dn` starting
+  2 s later. Expect STOP, STOPPED, then CLOSE and CLOSED.
+- **Stop at the end, then a full run (AJ)**: 6 above CLOSED, `close`, 6 `dn` 300 ms apart, `stop@200`
+  before CLOSED is published, then `up*119@1000,wait=8` (the steps take about 4 s and the stop watchdog
+  2 s more). Expect OPEN at the end, not STOPPED.
+- **HA Stop too early**: a Stop before OPENING / CLOSING is published logs "The door is not moving." and
+  sends nothing; that is a test mistake unless the case is about it.
+
+## Closing delay
+
+Add `templates/closing_delay.yaml` to both builds and set the delay in the plan (`cdelay=5`). With the
+obstruction fake idle (beam not started) the board has no obstruction sensor, so a Close logs "No
+obstruction sensors detected. Close using TOGGLE." and the held-back pulse is a TOGGLE about 5 s later;
+with the beam running it is a CLOSE. Start each case with `loglevel=Verbose` to see the pulses.
+
+Since ratgdo/esphome-ratgdo#787 a Stop, Open, Toggle or position move during the delay logs
+"Delayed action cancelled" and calls the held-back pulse off. Before it, the pulse still went out at the
+end of the delay, so the door moved after the user had called it off. The cases, delay 5 s:
+
+| Case | Plan (from the state named) | Expected |
+|---|---|---|
+| Close, Stop | at OPEN: `close,stop@2000,wait=8` | cancelled, nothing sent, no "The door is not moving." |
+| Close, Open | at OPEN: `close,open@2000,wait=8` | cancelled; the Open at OPEN is ignored; nothing sent |
+| Close, Toggle | at OPEN: `close,toggle@2000,wait=8` | cancelled, nothing sent |
+| Close alone (control) | at OPEN: `close,wait=8` | the TOGGLE about 5 s after the Close |
+| Position, Stop | at OPEN, `odur=18,cdur=18`: `pos=50,stop@2000,wait=8` | cancelled, nothing sent |
+| Toggle while opening, Stop | at mid: `open`, 4 `up` 300 ms apart, `toggle`, `stop@1000` | cancelled, STOP, STOPPED, no late TOGGLE |
+| Close, Position | at mid, durations 18: `close,pos=80@2000` | cancelled, OPEN, the timer STOP, no TOGGLE |
+| Two Toggles while opening | at mid: `open`, steps, `toggle`, `toggle@1000` | the second Toggle calls the first off; nothing sent |
+
+A closing position move waits out the delay too, and since ratgdo/esphome-ratgdo#785 its timer starts
+after the delay: at OPEN with delay 5 and durations 18, `pos=50` sends the CLOSE 5 s later and the
+STOP 9 s after the CLOSE (before #785 the STOP came about 4 s after it, timed from the command).
+
+On a board on a real opener the delay is saved; set it back to 0 (`cdelay=0`) at the end of the run.
+
+## Position moves
+
+Since ratgdo/esphome-ratgdo#791 a position request less than 1 s of travel from the current estimate
+logs "Door is already at position X" and sends nothing. Before it, such a move went out, its STOP came
+before the opener had taken the move, and a real door ran to the end (ratgdo/esphome-ratgdo#314). Work the travel time
+out from the learned durations (read `opening_duration` / `closing_duration` first): with a 16 s close,
+a 5 % close is 0.8 s (skipped) and 10 % is 1.6 s (moves). Repeat the same position after a move to get a
+0 s request. On a Security+ 2.0 opener a 1.4 s move stopped within 0.3 % of the target.
+
+## Limit switch builds
+
+A `base_drycontact.yaml` build with `templates/limit_switch_fake.yaml` reads the door from the two limit
+inputs. Since ratgdo/esphome-ratgdo#755 a STOP with neither limit active reports STOPPED 2 s after the
+pulse, Sync keeps STOPPED, and a door that settled to STOPPED gets no second pulse from a later Stop.
+
+The dry contact configs take a `discrete_controls` substitution. The default `"false"` is a
+single-button opener: OPEN, CLOSE and STOP are all a press of the one button, so a pulse sent to a door
+at rest starts it and a second Stop can restart it; count the pulses in every case. `"true"` is for an
+opener whose separate Open and Close terminals are wired to the discrete outputs; build both values when
+the PR touches how commands become pulses.
+
+## Saved settings and reboots
+
+- **Reading a reboot**: `restart` is the last token of a plan, because the connection ends with it. The boot
+  lines (`loaded cal min max last`, `Encoder moved while powered off`) are logged before the API is
+  back, so read them from the serial capture that runs across the reboot. Then run
+  `drive.py HOST wait=3` once the device answers: its first STATE lines are the door state and the count
+  after the boot sync.
+- **Reboot at CLOSED / mid travel**: `restart` and read the boot as above: `loaded cal min max last`, the
+  `Encoder: step=... dist_closed=... dist_open=...` line from the boot sync, and the published state.
+- Only some stops save the count (end stops, and stops ratgdo commanded). A stop with no ratgdo command
+  mid travel may not save it, so a reboot restores the last saved count; record which kind of stop the
+  case used.
+- **Calibration preferences across an upgrade**: calibrate on `main`, flash the PR without erasing, check
+  `loaded cal` matches. Repeat with the reverse switch on.
+- **Moved while powered off**: a saved count outside the calibrated range at boot clears the calibration
+  ("Encoder moved while powered off; clearing calibration"). A case that ends past a limit must widen the
+  limit before saving, or the next boot clears it.
+
+## Obstruction
+
+`templates/obstruction_fake.yaml` (`press=beam_clear`, `press=beam_blocked`): the obstruction sensor goes
+off or on within about 100 ms. ratgdo counts LOW pulses per 50 ms: more than 3 is clear; none with the
+line high is blocked, once the line has been awake (not held low) for 700 ms. Check "No obstruction sensors detected" is not logged while
+the fake pulses, and that a build without the fake reports the input as absent.
+
+## Security+ 1.0 with a fake opener
+
+A spare ESP32 plays the opener on the real 1200 baud 8E1 line, so the Security+ 1.0 door logic runs
+without an opener. Build the ratgdo side from a stock `*_secplusv1` board config (add Wi-Fi credentials;
+ratgdo's own line inversion stays as it is).
+
+- Wiring (3.3 V on both sides): fake TX to the board's `input_gdo_pin` (D2 on the D1 mini builds), fake RX
+  to `output_gdo_pin` (D1), grounds together. Flash `templates/secplus1_fake_opener.yaml` (set `variant`
+  and the two pins) to the spare ESP32.
+- With no wall panel on the line, ratgdo switches to wall panel emulation about 35 s after boot and
+  sends the status queries itself. The fake's log shows `rx 0x38 -> door 0x05` about once a second when
+  the line works.
+- `scripts/secplus1_door.py RATGDO FAKE SCENARIO OUT` runs one case and appends the timeline. Every
+  status passes through `Door maybe <state>, awaiting confirm` before `Door state=<state>`.
+
+| Scenario | Expected on main (2026-12) |
+|---|---|
+| `open_close_from_ends` | one toggle each way; OPENING, OPEN, then CLOSING, CLOSED |
+| `open_from_stopped` (a toggle stops a closing door) | three toggles: start (door closes), at CLOSING (stops), at STOPPED (opens); then OPEN |
+| `stop_while_closing` (a toggle reverses a closing door) | `Door action: STOP, door state: CLOSING`, a toggle (reverses), a toggle at OPENING; STOPPED |
+| `close_while_opening` | a toggle (STOPPED), a toggle at STOPPED; CLOSING, CLOSED |
+| `open_from_stopped_no_reply` | one toggle, then `Door state callback expired, clearing` about 2 s later, no second toggle |
+| `open_then_close_while_closing` (ratgdo/esphome-ratgdo#790; the fake reports the stopping toggle 0.5 s late, the Close comes while ratgdo reads CLOSING) | since ratgdo/esphome-ratgdo#792: `Dropping the rest of the previous toggle sequence`, 2 toggles, STOPPED. Before: a stale third toggle at STOPPED and the door opens |
+| `open_then_close_before_closing` (the Close 0.2 s after the first toggle) | since ratgdo/esphome-ratgdo#792: dropped, 2 toggles, STOPPED. Before: 4 toggles and the door goes OPENING |
+| `stop_then_close_while_closing` (a toggle reverses a closing door; the Close 0.3 s after the Stop's first toggle) | 3 toggles: reverse, stop at OPENING, the Close's toggle at STOPPED; then CLOSED |
+
+A case that needs a command inside a short window waits for an event, not the clock: a command delay of
+`"T1+0.2"` is 0.2 s after the fake heard the first toggle, `"DCLOSING+0.1"` 0.1 s after ratgdo logged
+`Door state=CLOSING`. Times from the start drift by half a second between runs, which is the whole
+window. The `lag2` reply mode reports the state from the second and later toggles 0.5 s late; much
+longer and ratgdo's 2 s wait for the next state expires first, so the sequence under test never runs.
+
+Compare main and the PR by the toggles (`Sent byte: [30]`), the `Door action` and `Door state` lines;
+lines from the two devices can arrive in a different order, and position estimates depend on the
+durations the board has learned.
+
+### A 0x37 wall panel
+
+Some wall panels poll 0x37 and the opener does not answer ratgdo's 0x38 status queries behind them.
+`set_panel_0x37` (true) turns the fake into one: a 0x37 once a second, and 0x38 queries logged as
+`rx 0x38 unanswered (0x37 panel)`. After every 0x37 ratgdo injects a 0x38 while it thinks the door
+moves, otherwise about every 10 s, so count the `rx 0x38` lines per 20 s to see the rate.
+
+- ratgdo only takes the polls as a panel if it hears the panel's startup within 35 s of booting:
+  send 0x31 three times (`send_byte`) a few seconds after each ratgdo boot. Without it ratgdo starts
+  its own wall panel emulation (39, 38, 3A every second) and the case tests nothing.
+- A toggle sets "door moving" only from a known STOPPED, OPEN or CLOSED state. With a panel that never
+  answers from boot the state stays unknown and a Home Assistant toggle changes nothing. Turn
+  `set_panel_answers` on for about a minute after boot so ratgdo reads the state, then off before the
+  case. A toggle press seen on the bus (0x30 then 0x31 by `send_byte`) sets it from any state.
+- Since ratgdo/esphome-ratgdo#794 "door moving" expires 100 s after the last sign of motion
+  ("No door-at-rest status after the move; polling at the idle rate"); before it the injections never
+  stopped.
+
+## Real opener cases (Security+ 2.0)
+
+- **Reading a command**: each one is a press then a release, `Send command: DOOR_ACTION, data: 01:01:xx`
+  then `01:00:xx`; xx is 01 for open, 00 for close and 03 for stop. A status query shows as `GET_STATUS`.
+  Read every move from the cover state and the `Door state=` lines; nobody needs to watch the door.
+- **Plan from the learned durations**: read `opening_duration` and `closing_duration` before a position
+  case. They differ (a door that opens in 12 s can take 16 s to close).
+- **Leave it as found**: end at CLOSED and set the closing delay back to 0 if the case changed it.
+
+- **Door timers (closing delay, query status)**: open and close from Home Assistant and read CLOSED /
+  OPEN timing from the cover state; with the operator, a wall button reversal mid close.
+- **Entities and buttons**: `snapshot.py` before and after, diff the files; press each new button and
+  read the state it changes (light, lock, toggle door). Learn mode only with the operator's yes.
+- **Log level select**: traces appear only at Verbose, the select comes back as Normal after a reboot.
+- **Flash and RAM**: the size lines of both compiles, plus free heap from the debug sensors over the same
+  idle minutes; skip the heap part for changes that cannot allocate.
