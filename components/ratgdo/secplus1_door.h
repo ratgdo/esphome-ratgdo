@@ -31,6 +31,7 @@ template <typename Host>
 class Secplus1Door {
 public:
     void door_action(DoorAction action);
+    void drop_sequence();
     void set_door_state_expiry();
     void cancel_door_state_expiry();
 
