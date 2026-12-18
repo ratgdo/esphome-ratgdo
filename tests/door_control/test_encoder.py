@@ -95,9 +95,13 @@ def test_open_end_snaps_and_extends(dc: Door) -> None:
 def test_one_step_wobble_at_closed_stays_closed(dc: Door) -> None:
     dc.calibrated(at=0)
     m = dc.mark()
-    dc.steps(1, +1).wait(300).steps(1, -1).wait(3000)
+    # Long enough for any stopped watchdog to fire
+    dc.steps(1, +1).wait(300).steps(1, -1).wait(12000)
     assert dc.state == "CLOSED"
     assert dc.states(m) == []
+    # So Close is not sent to the closed door as a toggle
+    dc.close()
+    assert dc.actions(m) == []
 
 
 def test_one_step_away_from_closed_stays_closed(dc: Door) -> None:
