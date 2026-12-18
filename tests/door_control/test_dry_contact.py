@@ -105,3 +105,36 @@ def test_open_after_a_stop_mid_close_without_an_encoder_is_sent(dry: Door) -> No
     m = dry.mark()
     dry.stop().wait(600).open().wait(5000)
     assert dry.actions(m) == ["STOP", "OPEN"], dry.trace(m)
+
+
+def test_open_after_a_stop_mid_open_without_an_encoder_is_sent(dry: Door) -> None:
+    """Limit switches report no stop, so the state still reads OPENING after a Stop mid-open:
+    an Open then must still go out.
+    """
+    dry.close_limit(True)
+    dry.close_limit(False).wait(3000)  # opening
+    m = dry.mark()
+    dry.stop().wait(600).open().wait(5000)
+    assert dry.actions(m) == ["STOP", "OPEN"], dry.trace(m)
+
+
+def test_position_after_a_stop_without_an_encoder_moves_once(dry: Door) -> None:
+    """The state still reads CLOSING after a Stop: the queued move must not stop the door again
+    and again, only move once and stop at the position.
+    """
+    dry.durations(10, 10)
+    dry.open_limit(True)
+    dry.open_limit(False).wait(3000)  # closing
+    m = dry.mark()
+    dry.stop().wait(600).position(0.2).wait(20000)
+    assert dry.actions(m).count("STOP") == 2, dry.trace(m)
+    assert len(dry.actions(m)) == 3, dry.trace(m)
+
+
+def test_stop_without_an_encoder_settles_without_a_warning(dry: Door) -> None:
+    """Limit switches never report a stop mid-travel; that is normal, not a fault."""
+    dry.open_limit(True)
+    dry.open_limit(False).wait(3000)  # closing
+    m = dry.mark()
+    dry.stop().wait(5000)
+    assert not [e for e in dry.since(m, "log") if e.text.startswith("W ")], dry.trace(m)

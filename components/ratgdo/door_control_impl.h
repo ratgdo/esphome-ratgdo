@@ -287,17 +287,44 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
     this->host_()->set_timeout(TIMEOUT_DOOR_PENDING_EXPIRY, expiry_ms, [this]() {
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
         // Limit switches report no stop mid-travel, so the wait always ends here: the STOP pulse
-        // has settled, so send what waited behind it
-        if (this->host_()->door_pending_ != DoorPending::STOP) {
-            ESP_LOGD(TAG, "No stop report on this board, sending the queued command");
-            this->door_at_rest_(DoorState::STOPPED);
-            return;
-        }
+        // has settled. The state still reads the old direction, so send what waited behind the
+        // STOP as to a stopped door, without checking that state again
+        this->settled_without_stop_report_();
+        return;
 #endif
         ESP_LOGW(TAG, "The door did not answer the STOP, dropping the pending command");
         this->host_()->door_pending_ = DoorPending::NONE;
     });
 }
+
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+template <typename Host>
+void DoorControl<Host>::settled_without_stop_report_()
+{
+    const DoorPending pending = this->host_()->door_pending_;
+    this->host_()->door_pending_ = DoorPending::NONE;
+    switch (pending) {
+    case DoorPending::OPEN:
+    case DoorPending::RETRY_OPEN:
+        ESP_LOGD(TAG, "Door stopped, sending OPEN");
+        this->door_action(DoorAction::OPEN);
+        break;
+    case DoorPending::CLOSE:
+    case DoorPending::CLOSE_AFTER_STOP:
+    case DoorPending::RETRY_CLOSE:
+        // As door_close() from STOPPED: a TOGGLE when no obstruction sensor was detected
+        ESP_LOGD(TAG, "Door stopped, sending CLOSE");
+        this->door_action(this->host_()->flags_.obstruction_sensor_detected ? DoorAction::CLOSE : DoorAction::TOGGLE);
+        break;
+    case DoorPending::POSITION:
+        this->start_move_to_position_(this->host_()->door_pending_position_);
+        break;
+    default: // STOP: nothing waited behind it
+        ESP_LOGD(TAG, "No stop report on this board; the STOP has settled");
+        break;
+    }
+}
+#endif
 
 template <typename Host>
 void DoorControl<Host>::clear_pending_()
@@ -545,7 +572,12 @@ void DoorControl<Host>::door_move_to_position(float position)
         this->stop_then_(DoorPending::POSITION);
         return;
     }
+    this->start_move_to_position_(position);
+}
 
+template <typename Host>
+void DoorControl<Host>::start_move_to_position_(float position)
+{
     auto delta = position - *this->host_()->door_position;
     if (delta == 0) {
         ESP_LOGD(TAG, "Door is already at position %.2f", position);
