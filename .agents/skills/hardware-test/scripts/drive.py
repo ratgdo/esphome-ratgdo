@@ -283,6 +283,7 @@ async def run(args: argparse.Namespace) -> None:
 
     # a door command went out; a failure after it sends Stop before giving up
     moved = False
+    stop_attempt = None  # the plan's own stop attempt after its last door command
     try:
         for step in args.steps:
             if step.gap_ms:
@@ -290,6 +291,7 @@ async def run(args: argparse.Namespace) -> None:
             if dropped.is_set():
                 raise SystemExit(f"connection lost before {step.text!r}")
             verb, value = step.verb, step.value
+            door_was_moving = state.get("door", (0, "IDLE"))[1] != "IDLE"
             checked = (
                 verb in ("open", "close", "pos", "toggle") and not args.no_motion_check
             )
@@ -335,9 +337,13 @@ async def run(args: argparse.Namespace) -> None:
             elif verb == "wait":
                 await asyncio.sleep(float(value))
                 continue
-            # Any button press counts: press=toggle_door (or another door button) moves the door too
-            # After the plan's own Stop, cleanup sends no second one: on a single-button opener it is a toggle
-            moved = (moved or verb in DOOR_VERBS) and verb != "stop"
+            # Any button press counts: press=toggle_door (or another door button) moves the door too.
+            # A Stop, or a toggle or press sent while the door moved, is the plan's own stop attempt:
+            # cleanup sends no further pulse after it, since on a single-button opener that restarts the door
+            if verb == "stop" or (verb in ("toggle", "press") and door_was_moving):
+                moved, stop_attempt = False, step.text
+            elif verb in DOOR_VERBS:
+                moved, stop_attempt = True, None
             ev(f"SENT {step.text}")
         # The settle and the final check stay inside the guard: Ctrl-C or a failed check here
         # still stops a door the plan set moving
@@ -354,6 +360,12 @@ async def run(args: argparse.Namespace) -> None:
                 await stop_door()
             except BaseException as err:  # noqa: BLE001 - keep the original error, report this one
                 ev(f"stop after the failure did not go out: {err!r}; check the door")
+        elif stop_attempt:
+            operation = state.get("door", (0, "IDLE"))[1]
+            ev(
+                f"NOT SENT stop: the plan already sent {stop_attempt} and the door shows {operation}; "
+                "a rejected Stop leaves the door moving; check the door"
+            )
         raise
     closing = True
     with contextlib.suppress(Exception):

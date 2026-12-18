@@ -303,3 +303,19 @@ def test_stop_before_the_door_reacts_fails(monkeypatch):
     client = FakeClient(moves=False)
     with pytest.raises(SystemExit):
         asyncio.run(run_plan(monkeypatch, client, "open,stop"))
+
+
+def test_cancel_after_a_stopping_toggle_sends_no_stop(monkeypatch, capsys):
+    """A toggle sent while the door moves is the stop attempt; a cleanup pulse would restart the door."""
+    client = FakeClient()
+    asyncio.run(
+        cancel_when_parked(run_plan(monkeypatch, client, "open,wait=2,toggle,wait=30"))
+    )
+    assert client.sent == ["position 1.0", "press toggle_door"]
+    assert "NOT SENT stop: the plan already sent toggle" in capsys.readouterr().out
+
+
+def test_failure_after_the_plans_stop_warns(monkeypatch, capsys):
+    client = FakeClient()
+    asyncio.run(cancel_when_parked(run_plan(monkeypatch, client, "open,stop,wait=30")))
+    assert "NOT SENT stop: the plan already sent stop" in capsys.readouterr().out
