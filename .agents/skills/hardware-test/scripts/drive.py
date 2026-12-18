@@ -229,6 +229,13 @@ async def run(args: argparse.Namespace) -> None:
         text = log_text(msg)
         if "Door action" in text:
             door_actions[0] += 1
+        # The firmware's own STOP (a position timer, a correction) also stopped the door: until the
+        # cover rests and moves again, a cleanup pulse could restart a single-button opener. Only the
+        # Verbose log shows it.
+        if "Door action: STOP" in text and track["moved"]:
+            track.update(
+                moved=False, stop="the firmware's own STOP", reversal=True, rested=False
+            )
         if pattern.search(text):
             ev("LOG " + text[:160])
 

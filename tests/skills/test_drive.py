@@ -407,3 +407,25 @@ def test_cancel_after_a_position_during_motion_sends_no_stop(monkeypatch, capsys
     )
     assert client.sent == ["position 1.0", "position 0.5"]
     assert "unfinished reversal" in capsys.readouterr().out
+
+
+def test_cancel_after_the_firmwares_own_stop_sends_no_stop(monkeypatch, capsys):
+    """pos=50 ends with the position timer's STOP; a cleanup Stop after it could restart the door."""
+    client = FakeClient()
+    plan = run_plan(monkeypatch, client, "pos=50,wait=30")
+
+    async def go():
+        task = asyncio.ensure_future(plan)
+        parked = asyncio.Event()
+        PARKED.append(parked)
+        await asyncio.wait_for(parked.wait(), 10)
+        client.log_cb(
+            SimpleNamespace(message=b"[D][ratgdo_dry_contact:082]: Door action: STOP")
+        )
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(go())
+    assert client.sent == ["position 0.5"]
+    assert "the firmware's own STOP" in capsys.readouterr().out
