@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door
+from .door import Door, known_bug
 
 
 def test_open_from_closed_sends_open(dc: Door) -> None:
@@ -708,3 +708,63 @@ def test_secplus2_toggle_during_the_closing_delay_cancels_the_close(
     m = sp2_delay.mark()
     sp2_delay.close().wait(2000).toggle().wait(8000)
     assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
+
+
+@known_bug(
+    "A Stop while a Toggle is held back by the closing delay leaves the Toggle to restart the stopped door"
+)
+def test_stop_while_moving_during_a_held_back_toggle_sends_only_the_stop(
+    dc_delay: Door,
+) -> None:
+    """A Toggle is held back by the closing delay whenever the door is not closed, also while it
+    moves: a Stop then stops the door and calls the held-back Toggle off.
+    """
+    dc_delay.durations(18, 18).closing_delay(5).calibrated(at=50)
+    dc_delay.open().steps(6, +1, 150)
+    m = dc_delay.mark()
+    dc_delay.toggle().wait(1000).stop().steps(1, +1, 150).wait(8000)
+    assert dc_delay.actions(m) == ["STOP"], dc_delay.trace(m)
+
+
+@known_bug(
+    "A Stop while a Toggle is held back by the closing delay leaves the Toggle to restart the stopped door"
+)
+def test_secplus2_stop_while_moving_during_a_held_back_toggle_sends_only_the_stop(
+    sp2_delay: Door,
+) -> None:
+    """Security+ 2.0: a Stop while a Toggle is held back stops the door and calls the Toggle off."""
+    sp2_delay.received("CLOSED").durations(18, 18).closing_delay(5)
+    sp2_delay.open().received("OPENING")
+    m = sp2_delay.mark()
+    sp2_delay.toggle().wait(1000).stop().wait(500).received("STOPPED").wait(8000)
+    assert sp2_delay.actions(m) == ["STOP"], sp2_delay.trace(m)
+
+
+@known_bug(
+    "A position open during the closing delay leaves the held-back close to go out into the move"
+)
+def test_position_open_during_the_closing_delay_cancels_the_close(
+    dc_delay: Door,
+) -> None:
+    """A move up to a position replaces the close the delay held back."""
+    dc_delay.durations(18, 18).closing_delay(5).calibrated(at=50)
+    m = dc_delay.mark()
+    dc_delay.close().wait(2000).position(0.8).steps(30, +1, 180).wait(8000)
+    acts = dc_delay.actions(m)
+    assert acts[:1] == ["OPEN"], dc_delay.trace(m)
+    assert "TOGGLE" not in acts and "CLOSE" not in acts, dc_delay.trace(m)
+
+
+@known_bug(
+    "A position open during the closing delay leaves the held-back close to go out into the move"
+)
+def test_secplus2_position_open_during_the_closing_delay_cancels_the_close(
+    sp2_delay: Door,
+) -> None:
+    """Security+ 2.0: a move up to a position replaces the close the delay held back."""
+    sp2_delay.received("STOPPED").durations(18, 18).closing_delay(5)
+    m = sp2_delay.mark()
+    sp2_delay.close().wait(2000).position(0.8).received("OPENING").wait(8000)
+    acts = sp2_delay.actions(m)
+    assert acts[:1] == ["OPEN"], sp2_delay.trace(m)
+    assert "TOGGLE" not in acts and "CLOSE" not in acts, sp2_delay.trace(m)
