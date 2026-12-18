@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import Door
 
 
 def test_open_from_closed_sends_open(dc: Door) -> None:
@@ -636,9 +636,6 @@ def test_position_in_a_wall_started_moves_first_steps_waits_for_the_stop(
     assert acts[2].t - acts[1].t >= 3000, dc.trace(m)
 
 
-@known_bug(
-    "A Stop during the closing delay is ignored as the door is not moving, and the held-back close still goes out"
-)
 def test_stop_during_the_closing_delay_cancels_the_close(dc_delay: Door) -> None:
     """The closing delay is a warning before the door moves: a Stop in it cancels the close."""
     dc_delay.durations(18, 18).closing_delay(5).calibrated(at=100)
@@ -648,9 +645,6 @@ def test_stop_during_the_closing_delay_cancels_the_close(dc_delay: Door) -> None
     assert dc_delay.state == "OPEN", dc_delay.trace(m)
 
 
-@known_bug(
-    "An Open during the closing delay is ignored as the door is already open, and the held-back close still goes out"
-)
 def test_open_during_the_closing_delay_cancels_the_close(dc_delay: Door) -> None:
     """An Open in the closing delay cancels the close: the door stays open."""
     dc_delay.durations(18, 18).closing_delay(5).calibrated(at=100)
@@ -660,9 +654,6 @@ def test_open_during_the_closing_delay_cancels_the_close(dc_delay: Door) -> None
     assert dc_delay.state == "OPEN", dc_delay.trace(m)
 
 
-@known_bug(
-    "A Stop during the closing delay is ignored as the door is not moving, and the held-back close still goes out"
-)
 def test_secplus2_stop_during_the_closing_delay_cancels_the_close(
     sp2_delay: Door,
 ) -> None:
@@ -673,7 +664,6 @@ def test_secplus2_stop_during_the_closing_delay_cancels_the_close(
     assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
 
 
-@known_bug("An Open during the closing delay does not cancel the held-back close")
 def test_secplus2_open_during_the_closing_delay_cancels_the_close(
     sp2_delay: Door,
 ) -> None:
@@ -685,9 +675,6 @@ def test_secplus2_open_during_the_closing_delay_cancels_the_close(
     assert "TOGGLE" not in acts and "CLOSE" not in acts, sp2_delay.trace(m)
 
 
-@known_bug(
-    "A Toggle during the closing delay restarts the delay, and the close still goes out"
-)
 def test_toggle_during_the_closing_delay_cancels_the_close(dc_delay: Door) -> None:
     """A second press during the warning calls the close off, as a Stop does."""
     dc_delay.durations(18, 18).closing_delay(5).calibrated(at=100)
@@ -697,9 +684,6 @@ def test_toggle_during_the_closing_delay_cancels_the_close(dc_delay: Door) -> No
     assert dc_delay.state == "OPEN", dc_delay.trace(m)
 
 
-@known_bug(
-    "A Toggle during the closing delay restarts the delay, and the close still goes out"
-)
 def test_secplus2_toggle_during_the_closing_delay_cancels_the_close(
     sp2_delay: Door,
 ) -> None:
@@ -710,9 +694,6 @@ def test_secplus2_toggle_during_the_closing_delay_cancels_the_close(
     assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
 
 
-@known_bug(
-    "A Stop while a Toggle is held back by the closing delay leaves the Toggle to restart the stopped door"
-)
 def test_stop_while_moving_during_a_held_back_toggle_sends_only_the_stop(
     dc_delay: Door,
 ) -> None:
@@ -726,9 +707,6 @@ def test_stop_while_moving_during_a_held_back_toggle_sends_only_the_stop(
     assert dc_delay.actions(m) == ["STOP"], dc_delay.trace(m)
 
 
-@known_bug(
-    "A Stop while a Toggle is held back by the closing delay leaves the Toggle to restart the stopped door"
-)
 def test_secplus2_stop_while_moving_during_a_held_back_toggle_sends_only_the_stop(
     sp2_delay: Door,
 ) -> None:
@@ -740,9 +718,6 @@ def test_secplus2_stop_while_moving_during_a_held_back_toggle_sends_only_the_sto
     assert sp2_delay.actions(m) == ["STOP"], sp2_delay.trace(m)
 
 
-@known_bug(
-    "A position open during the closing delay leaves the held-back close to go out into the move"
-)
 def test_position_open_during_the_closing_delay_cancels_the_close(
     dc_delay: Door,
 ) -> None:
@@ -754,9 +729,6 @@ def test_position_open_during_the_closing_delay_cancels_the_close(
     assert dc_delay.actions(m) == ["OPEN", "STOP"], dc_delay.trace(m)
 
 
-@known_bug(
-    "A position open during the closing delay leaves the held-back close to go out into the move"
-)
 def test_secplus2_position_open_during_the_closing_delay_cancels_the_close(
     sp2_delay: Door,
 ) -> None:
@@ -767,9 +739,6 @@ def test_secplus2_position_open_during_the_closing_delay_cancels_the_close(
     assert sp2_delay.actions(m) == ["OPEN", "STOP"], sp2_delay.trace(m)
 
 
-@known_bug(
-    "A Stop during the closing delay of a position close is ignored, and the CLOSE and its STOP still go out"
-)
 def test_stop_during_the_closing_delay_of_a_position_close_cancels_it(
     dc_delay: Door,
 ) -> None:
@@ -782,9 +751,6 @@ def test_stop_during_the_closing_delay_of_a_position_close_cancels_it(
     assert dc_delay.actions(m) == [], dc_delay.trace(m)
 
 
-@known_bug(
-    "A Stop during the closing delay of a position close is ignored, and the CLOSE and its STOP still go out"
-)
 def test_secplus2_stop_during_the_closing_delay_of_a_position_close_cancels_it(
     sp2_delay: Door,
 ) -> None:
@@ -795,9 +761,6 @@ def test_secplus2_stop_during_the_closing_delay_of_a_position_close_cancels_it(
     assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
 
 
-@known_bug(
-    "A Stop during the closing delay is ignored, so the close and the status query after it still go out"
-)
 def test_secplus2_stop_during_the_closing_delay_sends_no_status_query(
     sp2_delay: Door,
 ) -> None:
@@ -811,9 +774,6 @@ def test_secplus2_stop_during_the_closing_delay_sends_no_status_query(
     assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
 
 
-@known_bug(
-    "An Open while a Toggle is held back during a close is followed by the late Toggle, which reverses the door again"
-)
 def test_open_while_closing_during_a_held_back_toggle_is_sent_alone(
     dc_delay: Door,
 ) -> None:
@@ -827,9 +787,6 @@ def test_open_while_closing_during_a_held_back_toggle_is_sent_alone(
     assert dc_delay.actions(m) == ["OPEN"], dc_delay.trace(m)
 
 
-@known_bug(
-    "An Open while a Toggle is held back during a close is followed by the late Toggle, which reverses the door again"
-)
 def test_secplus2_open_while_closing_during_a_held_back_toggle_is_sent_alone(
     sp2_delay: Door,
 ) -> None:
@@ -843,9 +800,6 @@ def test_secplus2_open_while_closing_during_a_held_back_toggle_is_sent_alone(
     assert sp2_delay.actions(m) == ["OPEN"], sp2_delay.trace(m)
 
 
-@known_bug(
-    "An Open in the delay of a Close at CLOSED is followed by the held-back CLOSE"
-)
 def test_secplus2_open_during_the_delay_of_a_close_at_closed_opens(
     sp2_delay: Door,
 ) -> None:
@@ -858,9 +812,6 @@ def test_secplus2_open_during_the_delay_of_a_close_at_closed_opens(
     assert sp2_delay.actions(m) == ["OPEN"], sp2_delay.trace(m)
 
 
-@known_bug(
-    "A Toggle in the delay of a Close at CLOSED is followed by the held-back CLOSE"
-)
 def test_secplus2_toggle_during_the_delay_of_a_close_at_closed_opens(
     sp2_delay: Door,
 ) -> None:
@@ -873,9 +824,6 @@ def test_secplus2_toggle_during_the_delay_of_a_close_at_closed_opens(
     assert sp2_delay.actions(m) == ["TOGGLE"], sp2_delay.trace(m)
 
 
-@known_bug(
-    "A position close called off in its delay leaves its move behind, so the next open reports the door falling"
-)
 def test_secplus2_open_after_a_cancelled_position_close_reports_the_door_rising(
     sp2_delay: Door,
 ) -> None:
@@ -890,9 +838,6 @@ def test_secplus2_open_after_a_cancelled_position_close_reports_the_door_rising(
     assert sp2_delay.door_position > start, sp2_delay.trace(m)
 
 
-@known_bug(
-    "A Stop after a Toggle and a Close while opening leaves the held-back Toggle to restart the door"
-)
 def test_stop_after_a_toggle_and_a_close_while_opening_sends_one_stop(
     dc_delay: Door,
 ) -> None:
@@ -906,9 +851,6 @@ def test_stop_after_a_toggle_and_a_close_while_opening_sends_one_stop(
     assert dc_delay.actions(m) == ["STOP"], dc_delay.trace(m)
 
 
-@known_bug(
-    "A position request while opening leaves the held-back Toggle to go out after its STOP"
-)
 def test_position_while_opening_during_a_held_back_toggle_cancels_the_toggle(
     dc_delay: Door,
 ) -> None:
@@ -921,3 +863,15 @@ def test_position_while_opening_during_a_held_back_toggle_cancels_the_toggle(
     dc_delay.toggle().steps(30, +1, 150).position(0.2).steps(3, +1, 150).wait(20000)
     # STOP, then the move down once at rest (held back by the delay), ended by its timer
     assert dc_delay.actions(m) == ["STOP", "CLOSE", "STOP"], dc_delay.trace(m)
+
+
+def test_secplus2_toggles_while_opening_keep_the_status_query(sp2_delay: Door) -> None:
+    """Security+ 2.0: an Open queries the door's status once the move should be over. Toggles
+    during the delay while the door opens do not stop that move, so the query still goes out.
+    """
+    sp2_delay.received("CLOSED").durations(18, 18).closing_delay(5)
+    m = sp2_delay.mark()
+    sp2_delay.open().received("OPENING").wait(1000).toggle().wait(1000).toggle().wait(
+        25000
+    )
+    assert len(sp2_delay.since(m, "query_status")) == 1, sp2_delay.trace(m)

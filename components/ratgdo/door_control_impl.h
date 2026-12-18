@@ -411,9 +411,36 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
     }
 }
 
+// A Stop, Open, Toggle or position move during the closing delay calls off the close or toggle
+// the delay holds back; true when there was one
+#ifdef RATGDO_USE_CLOSING_DELAY
+template <typename Host>
+bool DoorControl<Host>::cancel_delayed_action_()
+{
+    if (*this->host_()->door_action_delayed != DoorActionDelayed::YES) {
+        return false;
+    }
+    ESP_LOGD(TAG, "Delayed action cancelled");
+    this->host_()->cancel_timeout(TIMEOUT_DOOR_ACTION);
+    this->host_()->door_action_delayed = DoorActionDelayed::NO;
+    if (!this->moving_(*this->host_()->door_state) && this->host_()->door_pending_ == DoorPending::NONE) {
+        // The held-back close was the whole move: nothing moved, so its position timer, status
+        // query and direction go with it. A moving door, or a STOP on its way, keeps its own
+        this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+        this->host_()->cancel_timeout(TIMEOUT_DOOR_QUERY_STATE);
+#ifdef RATGDO_USE_ENCODER
+        this->host_()->enc_intended_dir_ = 0;
+#endif
+        this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
+    }
+    return true;
+}
+#endif
+
 template <typename Host>
 void DoorControl<Host>::door_open()
 {
+    this->cancel_delayed_action_(); // then open as asked: at OPEN that sends nothing more
     if (*this->host_()->door_state == DoorState::OPENING || this->host_()->door_pending_ != DoorPending::NONE) {
         // Ignored by the opener while opening; behind a STOP on its way a pulse now could restart
         // the door, so open once it is at rest
@@ -552,6 +579,7 @@ void DoorControl<Host>::door_close()
 template <typename Host>
 void DoorControl<Host>::door_stop()
 {
+    const bool cancelled = this->cancel_delayed_action_();
     // A STOP on its way means the door moves, even while its state still reads at rest (a
     // correction caught early): the Stop then replaces what waited behind it. On a limit-switch
     // board a door that settled to STOPPED gets no second pulse, which would restart it; a door
@@ -560,8 +588,10 @@ void DoorControl<Host>::door_stop()
         // Drop what was queued behind the STOP on its way, and do not send a second pulse
         ESP_LOGD(TAG, "Stop already sent, waiting for the door to stop");
     } else if (*this->host_()->door_state != DoorState::OPENING && *this->host_()->door_state != DoorState::CLOSING) {
-        ESP_LOGW(TAG, "The door is not moving.");
-        return;
+        if (!cancelled) {
+            ESP_LOGW(TAG, "The door is not moving.");
+        }
+        return; // calling off a held-back close is then the whole Stop
     }
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION); // its STOP would restart the door
     this->stop_then_(DoorPending::STOP);
@@ -570,6 +600,9 @@ void DoorControl<Host>::door_stop()
 template <typename Host>
 void DoorControl<Host>::door_toggle()
 {
+    if (this->cancel_delayed_action_() && *this->host_()->door_state != DoorState::CLOSED) {
+        return; // a second press calls the first off; at CLOSED the Toggle opens the door
+    }
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
     // A STOP pulse has gone out and the door is stopping: the toggle is a press on a stopped
     // door, which reverses its last move
@@ -673,6 +706,8 @@ bool DoorControl<Host>::moving_(DoorState state)
 template <typename Host>
 void DoorControl<Host>::door_move_to_position(float position)
 {
+    // The move replaces what the closing delay holds back; a position close is held back again
+    this->cancel_delayed_action_();
     // Moving, or a STOP on its way: (stop first, then) move once the door is at rest
     if (this->moving_(*this->host_()->door_state) || this->host_()->door_pending_ != DoorPending::NONE) {
         this->host_()->door_pending_position_ = position;
