@@ -1,7 +1,8 @@
 """Cases main gets wrong, written as the behaviour we want and marked as expected failures.
 
 Each one is strict: when a fix makes it pass, pytest fails until the xfail marker is removed, so
-a fix cannot land without the test that shows it. Calibrated range 0 (CLOSED) to 100 (OPEN).
+a fix cannot land without the test that shows it; the fixed ones stay here without the marker.
+Calibrated range 0 (CLOSED) to 100 (OPEN).
 """
 
 from __future__ import annotations
@@ -74,7 +75,8 @@ def test_close_while_opening_survives_a_coasting_stop(dc: Door) -> None:
     m = dc.mark()
     dc.close().steps(3, +1, 300).wait(4000)
     assert dc.actions(m) == ["STOP", "CLOSE"], dc.trace(m)
-    assert not dc.logs("Door state callback expired", m)
+    # No expiry or other warning: the close waits for the door to stop, however long it coasts
+    assert not [e for e in dc.since(m, "log") if e.text.startswith("W ")], dc.trace(m)
 
 
 @known_bug("a Toggle mid-calibration is learned as the open end")
@@ -123,8 +125,8 @@ def test_secplus1_position_while_closing_resumes(sp1: Door) -> None:
     sp1.durations(10, 10).opener("OPEN").close().wait(600).opener("CLOSING")
     sp1.wait(3000)
     m = sp1.mark()
-    # STOP from CLOSING toggles to OPENING and again to STOPPED; DoorControl's callback only
-    # waits for the next state, which is OPENING, so the move to 0.9 is never sent
+    # STOP from CLOSING toggles to OPENING and again to STOPPED; the move must wait through
+    # OPENING and go out at STOPPED
     sp1.position(0.9).wait(600).opener("OPENING").wait(600).opener("STOPPED").wait(600)
     assert sp1.logs("Moving to position 0.90", m), sp1.trace(m)
 
@@ -136,7 +138,7 @@ def test_secplus1_second_stop_while_the_first_reverses(sp1: Door) -> None:
     sp1.opener("OPEN").close().wait(600).opener("CLOSING").wait(2000)
     m = sp1.mark()
     # STOP from CLOSING toggles to OPENING, then toggles again to stop; a Stop pressed at OPENING
-    # sends a third toggle on top of the sequence's second
+    # is the same STOP, so it must not add a third toggle that restarts the door
     sp1.stop().wait(600).opener("OPENING").stop().wait(600).opener("STOPPED").wait(3000)
     assert sp1.toggles(m) == 2, sp1.trace(m)
 
