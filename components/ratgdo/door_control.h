@@ -71,6 +71,7 @@ protected:
     void door_at_rest_(DoorState door_state);
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
+    void query_status_unless_at_(DoorState end, float after_s);
     void send_action_(DoorAction action);
     DoorAction close_action_();
 #ifdef RATGDO_USE_CLOSING_DELAY

@@ -206,6 +206,11 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
             if (this->host_()->encoder_sensor_ == nullptr)
 #endif
                 this->host_()->schedule_door_position_sync();
+            // A move started from the wall or a remote has no command to arm this (#699); a
+            // reversal keeps the query its move armed
+            if (prev_door_state != DoorState::CLOSING) {
+                this->query_status_unless_at_(DoorState::OPEN, *this->host_()->opening_duration);
+            }
         }
     } else if (door_state == DoorState::CLOSING) {
         // door started closing
@@ -224,6 +229,9 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
             if (this->host_()->encoder_sensor_ == nullptr)
 #endif
                 this->host_()->schedule_door_position_sync();
+            if (prev_door_state != DoorState::OPENING) {
+                this->query_status_unless_at_(DoorState::CLOSED, *this->host_()->closing_duration);
+            }
         }
     } else if (door_state == DoorState::STOPPED) {
 #ifdef RATGDO_USE_ENCODER
@@ -468,14 +476,7 @@ void DoorControl<Host>::door_open()
     this->door_action(DoorAction::OPEN);
 
     if (*this->host_()->opening_duration > 0) {
-        // query state in case we don't get a status message
-        this->host_()->set_timeout(
-            TIMEOUT_DOOR_QUERY_STATE, (*this->host_()->opening_duration + 2) * 1000,
-            [this]() {
-                if (*this->host_()->door_state != DoorState::OPEN) {
-                    this->host_()->query_status();
-                }
-            });
+        this->query_status_unless_at_(DoorState::OPEN, *this->host_()->opening_duration);
     }
 }
 
@@ -570,15 +571,19 @@ void DoorControl<Host>::door_close()
         // door_action() holds the close back by closing_delay before the door starts moving
         closing_delay_s = *this->host_()->closing_delay;
 #endif
-        // query state in case we don't get a status message
-        this->host_()->set_timeout(
-            TIMEOUT_DOOR_QUERY_STATE, (closing_delay_s + *this->host_()->closing_duration + 2) * 1000,
-            [this]() {
-                if (*this->host_()->door_state != DoorState::CLOSED) {
-                    this->host_()->query_status();
-                }
-            });
+        this->query_status_unless_at_(DoorState::CLOSED, closing_delay_s + *this->host_()->closing_duration);
     }
+}
+
+// Query the status 2 s after the door should have reached `end`, in case its report was lost
+template <typename Host>
+void DoorControl<Host>::query_status_unless_at_(DoorState end, float after_s)
+{
+    this->host_()->set_timeout(TIMEOUT_DOOR_QUERY_STATE, (after_s + 2) * 1000, [this, end]() {
+        if (*this->host_()->door_state != end) {
+            this->host_()->query_status();
+        }
+    });
 }
 
 template <typename Host>
