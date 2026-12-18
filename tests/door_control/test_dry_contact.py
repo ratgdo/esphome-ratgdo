@@ -235,9 +235,8 @@ def test_open_while_closing_without_an_encoder_settles_to_stopped(dry: Door) -> 
     """The Open is one press, which stops some openers and reverses others; nothing reports
     which. Like a Stop, the door reads STOPPED once it has settled, where the press caught it.
     """
-    dry.durations(10, 10).open_limit(True).open_limit(False).wait(
-        3000
-    )  # closing, near 70 %
+    # closing, near 70 % (10 s travel, 3 s in)
+    dry.durations(10, 10).open_limit(True).open_limit(False).wait(3000)
     m = dry.mark()
     dry.open().wait(3000)
     assert dry.actions(m) == ["OPEN"], dry.trace(m)
