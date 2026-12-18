@@ -174,6 +174,31 @@ async def run(args: argparse.Namespace) -> None:
         missing.append("steps action (templates/fake_encoder.yaml)")
     if missing:
         raise SystemExit(f"the device has no {', '.join(missing)}; nothing was sent")
+    select = next((e for e in ents if e.object_id == "log_level"), None)
+    options = list(getattr(select, "options", []) or [])
+    if bad := [
+        s.value
+        for s in args.steps
+        if s.verb == "loglevel" and options and s.value not in options
+    ]:
+        raise SystemExit(
+            f"loglevel {bad[0]!r} is not one of {options}; nothing was sent"
+        )
+    # When the plan only steps the fake encoder, the count must move by exactly what was sent
+    expected_steps = None
+    if verbs & {"dn", "up"} and not verbs & {
+        "fwd",
+        "back",
+        "fwdh",
+        "backh",
+        "reset",
+        "rev",
+    }:
+        expected_steps = sum(
+            s.count if s.verb == "up" else -s.count
+            for s in args.steps
+            if s.verb in ("dn", "up")
+        )
     state: dict[str, object] = {}
     pattern = re.compile(args.filter)
 
@@ -185,6 +210,8 @@ async def run(args: argparse.Namespace) -> None:
             value = getattr(s, "state", None)
         if state.get(obj) != value:
             state[obj] = value
+            if obj == "encoder" and "encoder_start" not in state:
+                state["encoder_start"] = value
             ev(f"STATE {obj}={value}")
 
     def on_log(msg) -> None:
@@ -264,17 +291,28 @@ async def run(args: argparse.Namespace) -> None:
             ev("END connection lost; no current state")
             raise SystemExit(1)
         ev(f"END door={state.get('door')} enc={state.get('encoder')}")
+        if expected_steps is not None and "encoder" in state:
+            moved_by = int(state["encoder"] - state["encoder_start"])
+            if moved_by != expected_steps:
+                ev(
+                    f"END incomplete: the encoder moved {moved_by}, the plan stepped {expected_steps}"
+                )
+                raise SystemExit(1)
         if silent := [
             obj for obj in ("door", "encoder") if obj in required and obj not in state
         ]:
             ev(f"END incomplete: no state ever arrived for {', '.join(silent)}")
             raise SystemExit(1)
     except BaseException:  # includes CancelledError and KeyboardInterrupt
-        if moved and not dropped.is_set():
-            client.cover_command(key["door"], stop=True)
-            ev("SENT stop (the plan did not finish after a door command)")
-            with contextlib.suppress(BaseException):
+        if moved and dropped.is_set():
+            ev("NOT SENT stop: the connection had already dropped; check the door")
+        elif moved:
+            try:
+                client.cover_command(key["door"], stop=True)
+                ev("SENT stop (the plan did not finish after a door command)")
                 await asyncio.sleep(0.5)
+            except BaseException as err:  # noqa: BLE001 - keep the original error, report this one
+                ev(f"stop after the failure did not go out: {err!r}; check the door")
         raise
     closing = True
     with contextlib.suppress(Exception):

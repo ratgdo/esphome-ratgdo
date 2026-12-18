@@ -86,7 +86,13 @@ async def run(args: argparse.Namespace) -> None:
                 f"dc={getattr(e, 'device_class', '')!r} cat={e.entity_category.name} icon={e.icon!r}"
             )
 
+        if not ents:
+            ev("EMPTY: the device listed no entities; the snapshot is incomplete")
+            raise SystemExit(1)
+        got = {"states": 0, "config": 0}
+
         def on_state(s) -> None:
+            got["states"] += 1
             value = getattr(s, "state", None)
             if type(s).__name__ == "CoverState":
                 value = (round(s.position, 2), s.current_operation.name)
@@ -96,6 +102,8 @@ async def run(args: argparse.Namespace) -> None:
 
         def on_log(msg) -> None:
             text = re.sub(r"\x1b\[[0-9;]*m", "", msg.message.decode(errors="replace"))
+            if "[C]" in text:
+                got["config"] += 1
             if re.search(r"ratgdo|RATGDO|Encoder|\[[WE]\]", text):
                 ev("LOG " + text.replace("\n", " | "))
 
@@ -109,6 +117,11 @@ async def run(args: argparse.Namespace) -> None:
             ev("DISCONNECTED before the 15 s capture ended; the snapshot is incomplete")
             raise SystemExit(1)
         await client.disconnect()
+        if not got["states"] or not got["config"]:
+            ev(
+                f"EMPTY: {got['states']} states and {got['config']} config dump lines arrived; the snapshot is incomplete"
+            )
+            raise SystemExit(1)
 
 
 def main() -> None:

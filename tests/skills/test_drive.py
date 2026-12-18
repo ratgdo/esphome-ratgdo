@@ -21,33 +21,38 @@ sys.path.insert(
 
 import drive  # noqa: E402
 
-REAL_SLEEP = (
-    asyncio.sleep
-)  # drive.asyncio is the asyncio module, so the fixture patches it for everyone
+# drive.asyncio is the asyncio module, so the fixture patches it for everyone
+REAL_SLEEP = asyncio.sleep
 ENTITIES = ["door", "encoder", "toggle_door", "restart", "log_level", "encoder_reverse"]
 
 
 class FakeClient:
     """Records every command; the steps action can be told to fail."""
 
-    def __init__(self, entities=ENTITIES, steps_fail=False):
+    def __init__(self, entities=ENTITIES, steps_fail=False, steps_counted=1.0):
         self.entities = [
-            SimpleNamespace(object_id=name, key=i) for i, name in enumerate(entities)
+            SimpleNamespace(
+                object_id=name,
+                key=i,
+                options=["Normal", "Verbose"] if name == "log_level" else [],
+            )
+            for i, name in enumerate(entities)
         ]
         self.services = [SimpleNamespace(name="steps", args=[])]
         self.steps_fail = steps_fail
+        self.steps_counted = steps_counted  # share of sent steps the fake encoder counts
+        self.encoder = -117.0
+        self.on_state = None
         self.sent = []
 
     async def list_entities_services(self):
         return self.entities, self.services
 
     def subscribe_states(self, cb):
-        cb(
-            SimpleNamespace(
-                key=0, position=0.0, current_operation=SimpleNamespace(name="IDLE")
-            )
-        )
-        cb(SimpleNamespace(key=1, state=-117.0))
+        self.on_state = cb
+        idle = SimpleNamespace(name="IDLE")
+        cb(SimpleNamespace(key=0, position=0.0, current_operation=idle))
+        cb(SimpleNamespace(key=1, state=self.encoder))
 
     def subscribe_logs(self, cb, log_level=None):
         pass
@@ -71,17 +76,28 @@ class FakeClient:
         if self.steps_fail:
             raise RuntimeError("steps failed")
         self.sent.append(f"steps {values}")
+        self.encoder -= values["dir"] * int(values["n"] * self.steps_counted)
+        self.on_state(SimpleNamespace(key=1, state=self.encoder))
 
     async def disconnect(self):
         pass
 
 
+PARKED: list[asyncio.Event] = []
+
+
 @pytest.fixture(autouse=True)
 def no_waits(monkeypatch):
-    """drive.py's own sleeps become instant except the ones a test wants to interrupt."""
+    """drive.py's short sleeps become instant; a long one (>= 5 s) parks until the test cancels it."""
+    PARKED.clear()
 
     async def fast_sleep(seconds):
-        await REAL_SLEEP(0 if seconds < 5 else 0.2)
+        if seconds < 5:
+            await REAL_SLEEP(0)
+            return
+        for event in PARKED:
+            event.set()
+        await REAL_SLEEP(3600)
 
     monkeypatch.setattr(drive.asyncio, "sleep", fast_sleep)
 
@@ -132,9 +148,12 @@ def test_complete_plan_sends_no_extra_stop(monkeypatch):
     assert client.sent == ["position 1.0", "stop"]
 
 
-async def cancel_after(coro, seconds):
+async def cancel_when_parked(coro):
+    """Cancel the plan once it waits in a long sleep (a delay or the settle), whatever the runner speed."""
+    parked = asyncio.Event()
+    PARKED.append(parked)
     task = asyncio.ensure_future(coro)
-    await REAL_SLEEP(seconds)
+    await asyncio.wait_for(parked.wait(), 10)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
@@ -142,20 +161,20 @@ async def cancel_after(coro, seconds):
 
 def test_cancel_during_a_delay_sends_stop(monkeypatch):
     client = FakeClient()
-    asyncio.run(cancel_after(run_plan(monkeypatch, client, "open,wait=30"), 0.1))
+    asyncio.run(cancel_when_parked(run_plan(monkeypatch, client, "open,wait=30")))
     assert client.sent == ["position 1.0", "stop"]
 
 
 def test_cancel_during_settle_sends_stop(monkeypatch):
     client = FakeClient()
-    asyncio.run(cancel_after(run_plan(monkeypatch, client, "open", settle=30), 0.1))
+    asyncio.run(cancel_when_parked(run_plan(monkeypatch, client, "open", settle=30)))
     assert client.sent == ["position 1.0", "stop"]
 
 
 def test_cancel_after_press_toggle_door_sends_stop(monkeypatch):
     client = FakeClient()
     asyncio.run(
-        cancel_after(run_plan(monkeypatch, client, "press=toggle_door", settle=30), 0.1)
+        cancel_when_parked(run_plan(monkeypatch, client, "press=toggle_door", settle=30))
     )
     assert client.sent == ["press toggle_door", "stop"]
 
@@ -170,6 +189,24 @@ def test_failure_after_a_door_command_sends_stop(monkeypatch):
 def test_cancel_with_no_door_command_sends_nothing(monkeypatch):
     client = FakeClient()
     asyncio.run(
-        cancel_after(run_plan(monkeypatch, client, "loglevel=Verbose,wait=30"), 0.1)
+        cancel_when_parked(run_plan(monkeypatch, client, "loglevel=Verbose,wait=30"))
     )
     assert client.sent == ["select Verbose"]
+
+
+def test_unknown_loglevel_sends_nothing(monkeypatch):
+    client = FakeClient()
+    with pytest.raises(SystemExit, match="Debug"):
+        asyncio.run(run_plan(monkeypatch, client, "open,loglevel=Debug"))
+    assert client.sent == []
+
+
+def test_steps_all_counted_pass(monkeypatch):
+    client = FakeClient()
+    asyncio.run(run_plan(monkeypatch, client, "up*5,dn*2"))
+
+
+def test_steps_not_counted_fail(monkeypatch):
+    client = FakeClient(steps_counted=0.6)
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "up*5"))

@@ -10,17 +10,30 @@ lines and the cover states are appended to OUT with host timestamps. Run the sam
 and on the PR and compare: the toggles (`Sent byte: [30]`) and door states must match.
 """
 
+import argparse
 import asyncio
+import contextlib
 import inspect
 import re
-import sys
 import time
 
 from aioesphomeapi import APIClient, LogLevel
 
-if len(sys.argv) != 5:
-    raise SystemExit(__doc__)
-RATGDO, FAKE, SCENARIO, OUT = sys.argv[1:5]
+_parser = argparse.ArgumentParser(
+    description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+)
+_parser.add_argument("ratgdo")
+_parser.add_argument("fake")
+_parser.add_argument("scenario")
+_parser.add_argument("out")
+_parser.add_argument(
+    "--key", help="API encryption key of the ratgdo build, if it sets one"
+)
+_parser.add_argument(
+    "--fake-key", help="API encryption key of the fake opener, if it sets one"
+)
+ARGS = _parser.parse_args()
+RATGDO, FAKE, SCENARIO, OUT = ARGS.ratgdo, ARGS.fake, ARGS.scenario, ARGS.out
 CODES = {
     "OPEN": 0x02,
     "CLOSED": 0x05,
@@ -67,11 +80,11 @@ async def main():
         return on_stop
 
     finished = False
-    fake = APIClient(FAKE, 6053, None)
+    fake = APIClient(FAKE, 6053, None, noise_psk=ARGS.fake_key)
     await fake.connect(login=True, on_stop=lost("fake opener"))
     _, svcs = await fake.list_entities_services()
     set_status = next(s for s in svcs if s.name == "set_status")
-    gdo = APIClient(RATGDO, 6053, None)
+    gdo = APIClient(RATGDO, 6053, None, noise_psk=ARGS.key)
     await gdo.connect(login=True, on_stop=lost("ratgdo"))
     ents, _ = await gdo.list_entities_services()
     key = {e.object_id: e.key for e in ents}
@@ -133,8 +146,12 @@ async def main():
             finish_travel("OPEN" if nxt == "OPENING" else "CLOSED", nxt)
         await put(nxt)
 
+    queries = [0]  # status queries the fake answered; none means the line is dead
+
     def fake_log(m):
         t = re.sub(r"\x1b\[[0-9;]*m", "", m.message.decode(errors="replace"))
+        if "rx 0x38" in t:
+            queries[0] += 1
         if "rx 0x30" in t:
             ev("LINE toggle press (0x30)")
             background(on_toggle())
@@ -158,8 +175,45 @@ async def main():
     gdo.subscribe_states(gdo_state)
     if "log_level" in key:
         gdo.select_command(key["log_level"], "Verbose")
+    else:
+        ev(
+            "WARNING: this build has no Log level select; the Door action and toggle lines need Verbose"
+        )
+    try:
+        await scenario(
+            start, commands, model=(closing_model, reply), key=key, gdo=gdo, put=put
+        )
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        finished = True
+        if queries[0] == 0:
+            problems.append(
+                "the fake opener answered no status query: check the wiring and the line inversion"
+            )
+        if problems:
+            ev(f"END incomplete: {'; '.join(problems)}")
+            raise SystemExit(1)
+        ev(f"END fake door={door['state']} ({queries[0]} status queries answered)")
+    finally:
+        finished = True
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        with contextlib.suppress(Exception):
+            if "log_level" in key:
+                gdo.select_command(key["log_level"], "Normal")
+                await asyncio.sleep(0.5)
+        with contextlib.suppress(Exception):
+            await gdo.disconnect()
+        with contextlib.suppress(Exception):
+            await fake.disconnect()
+
+
+async def scenario(start, commands, *, model, key, gdo, put):
+    """Set the starting state, send the Home Assistant commands, and let the door finish."""
     ev(
-        f"SCENARIO {SCENARIO}: start {start}, closing toggle {closing_model}, replies {reply}"
+        f"SCENARIO {SCENARIO}: start {start}, closing toggle {model[0]}, replies {model[1]}"
     )
     await put(start)
     last = 0
@@ -174,19 +228,6 @@ async def main():
             gdo.cover_command(key["door"], stop=True)
         ev(f"HA {cmd}")
     await asyncio.sleep(TRAVEL + 6)
-    for task in tasks:
-        if not task.done():
-            task.cancel()
-    finished = True
-    if problems:
-        ev(f"END incomplete: {'; '.join(problems)}")
-        raise SystemExit(1)
-    ev(f"END fake door={door['state']}")
-    if "log_level" in key:
-        gdo.select_command(key["log_level"], "Normal")
-    await asyncio.sleep(0.5)
-    await gdo.disconnect()
-    await fake.disconnect()
 
 
 asyncio.run(main())
