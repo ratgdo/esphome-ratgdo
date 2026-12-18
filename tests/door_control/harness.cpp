@@ -320,7 +320,6 @@ namespace ratgdo {
             uint8_t enc_max_cal : 1;
             uint8_t enc_first_update : 1;
             uint8_t enc_position_stop_pending : 1;
-            uint8_t enc_stop_commanded : 1;
 #endif
         } flags_ { 0 };
 
@@ -339,8 +338,10 @@ namespace ratgdo {
         DoorState encoder_door_state_ { DoorState::UNKNOWN };
         uint32_t encoder_motion_onset_ms_ { 0 };
         uint32_t enc_last_step_ms_ { 0 };
+        uint32_t enc_stop_commanded_ms_ { 0 };
         uint16_t enc_move_gap_ms_ { 0 };
         uint16_t enc_last_move_gap_ms_ { 0 };
+        uint8_t enc_move_gaps_ { 0 };
 #endif
 
         // Scheduler: a timeout or interval with an ID replaces the earlier one with that ID

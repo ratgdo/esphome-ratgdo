@@ -41,6 +41,16 @@ def test_close_while_opening_is_sent_if_the_door_opens_instead(sp2: Door) -> Non
     sp2.received("CLOSED").open().received("OPENING")
     m = sp2.mark()
     sp2.close().wait(500).received("OPEN")
+    # Through door_close(): without an obstruction sensor the opener may ignore CLOSE, so TOGGLE
+    assert sp2.actions(m) == ["STOP", "TOGGLE"]
+
+
+def test_close_while_opening_is_sent_as_close_with_an_obstruction_sensor(
+    sp2: Door,
+) -> None:
+    sp2.obstruction_sensor().received("CLOSED").open().received("OPENING")
+    m = sp2.mark()
+    sp2.close().wait(500).received("OPEN")
     assert sp2.actions(m) == ["STOP", "CLOSE"]
 
 

@@ -149,3 +149,12 @@ def test_position_while_closing_keeps_both_expiries(sp1: Door) -> None:
     sp1.position(0.9)
     assert sp1.timer_pending("door_pending_expiry")
     assert sp1.timer_pending("door_state_expiry")
+
+
+def test_secplus1_second_stop_while_the_first_reverses(sp1: Door) -> None:
+    sp1.opener("OPEN").close().wait(600).opener("CLOSING").wait(2000)
+    m = sp1.mark()
+    # STOP from CLOSING toggles to OPENING, then toggles again to stop; a Stop pressed at OPENING
+    # is the same STOP, so it must not add a third toggle that restarts the door
+    sp1.stop().wait(600).opener("OPENING").stop().wait(600).opener("STOPPED").wait(3000)
+    assert sp1.toggles(m) == 2, sp1.trace(m)

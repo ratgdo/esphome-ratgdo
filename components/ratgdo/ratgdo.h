@@ -437,7 +437,6 @@ protected:
         uint8_t enc_max_cal : 1;
         uint8_t enc_first_update : 1; // set in set_encoder_sensor(); flags_ zero-inits to 0
         uint8_t enc_position_stop_pending : 1;
-        uint8_t enc_stop_commanded : 1; // ratgdo stopped the door mid-travel; the stop is not an end
 #endif
     } flags_ { 0 };
 
@@ -460,8 +459,10 @@ protected:
     uint32_t encoder_motion_onset_ms_ { 0 };
 
     uint32_t enc_last_step_ms_ { 0 };
+    uint32_t enc_stop_commanded_ms_ { 0 }; // when ratgdo sent a pulse that can stop the door mid-travel; 0 if none
     uint16_t enc_move_gap_ms_ { 0 }; // largest gap between steps of the current move
-    uint16_t enc_last_move_gap_ms_ { 0 }; // largest gap between steps of the last completed move
+    uint16_t enc_last_move_gap_ms_ { 0 }; // largest gap of the last move with ENC_MIN_MOVE_GAPS gaps
+    uint8_t enc_move_gaps_ { 0 }; // gaps measured in the current move
     InternalGPIOPin* enc_pin_a_ { nullptr };
     InternalGPIOPin* enc_pin_b_ { nullptr };
 #endif

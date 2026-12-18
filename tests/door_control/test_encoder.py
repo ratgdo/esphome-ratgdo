@@ -185,9 +185,9 @@ def test_stop_during_calibration_learns_no_end(dc: Door) -> None:
 def test_learned_duration_is_the_travel_time(dc: Door) -> None:
     dc.calibrated(at=0)
     dc.open().steps(100, +1, 100).wait(3000)
-    # From the OPENING report (1600, after half a second of motion) to the last step (10900), not
-    # to the OPEN report the stopped watchdog makes 2 s later
-    assert round(dc.duration(), 1) == 9.3
+    # From the first step (1000; motion is reported half a second later) to the last step (10900),
+    # not to the OPEN report the stopped watchdog makes 2 s later
+    assert round(dc.duration(), 1) == 9.9
 
 
 def test_first_step_after_boot_waits_the_longest_watchdog(dc: Door) -> None:
@@ -209,6 +209,35 @@ def test_slow_door_stops_two_gaps_after_its_last_step(dc: Door) -> None:
     m = dc.mark()
     dc.steps(1, +1).wait(4999)
     assert not dc.logs("Encoder stopped", m)
+
+
+def test_fast_move_after_a_slow_one_stops_two_seconds_after_its_last_step(
+    dc: Door,
+) -> None:
+    dc.calibrated(at=0)
+    dc.open().steps(5, +1, 2500).wait(6000)
+    dc.steps(6, -1, 300)
+    last = dc.now
+    dc.wait(6000)
+    assert dc.since(kind="state")[-1].t == last + 2000, dc.trace()
+
+
+def test_a_wobble_does_not_shorten_the_next_first_step(dc: Door) -> None:
+    dc.calibrated(at=0)
+    dc.open().steps(5, +1, 2500).wait(6000)
+    # Two quick steps: one gap, not a move
+    dc.steps(2, +1, 50).wait(6000)
+    m = dc.mark()
+    dc.steps(1, -1).wait(4999)
+    assert not dc.logs("Encoder stopped", m), dc.trace(m)
+
+
+def test_open_while_calibrating_a_close_is_a_commanded_stop(dc: Door) -> None:
+    """Any pulse to a moving door can stop it: where it then stops is not learned as an end."""
+    dc.load(0, 0, 0, False, False)
+    m = dc.mark()
+    dc.steps(3, -1, 300).open().wait(100).steps(1, -1).wait(12000)
+    assert dc.calibration == (0, 0, -4, False, False), dc.trace(m)
 
 
 def test_a_turn_is_not_a_gap(dc: Door) -> None:

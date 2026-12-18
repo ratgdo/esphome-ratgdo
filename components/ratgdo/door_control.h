@@ -17,9 +17,14 @@ namespace esphome::ratgdo {
 // What DoorControl waits for after it sent a STOP. A STOP is only answered when the door reports
 // its next state (on encoder builds, when the stopped watchdog fires); until then:
 //   STOP      another Stop is dropped: on single-button openers a second pulse restarts the door
-//   OPEN      send OPEN once the door is at rest (a wrong-direction correction)
-//   CLOSE     send CLOSE once the door is at rest (Close while opening, or a correction)
+//   OPEN      door_open() once the door is at rest (Open while a STOP is on its way)
+//   CLOSE     door_close() once the door is at rest (Close while closing behind a STOP or a
+//             position move), with its TOGGLE fallback when no obstruction sensor is detected
+//   CLOSE_AFTER_STOP  Close while opening: an explicit CLOSE at STOPPED, door_close() if the door
+//             opened all the way instead
 //   POSITION  move to door_pending_position_ once the door is at rest
+//   RETRY_OPEN, RETRY_CLOSE  a wrong-direction correction: the plain action, sent once, with no
+//             intent so a second wrong-way start is not corrected again
 // Any other command replaces it. A STOP that the door never answers expires; on dry contact
 // encoder builds the others wait for the stopped watchdog, which always ends a move.
 enum class DoorPending : uint8_t {
@@ -28,6 +33,9 @@ enum class DoorPending : uint8_t {
     OPEN,
     CLOSE,
     POSITION,
+    CLOSE_AFTER_STOP,
+    RETRY_OPEN,
+    RETRY_CLOSE,
 };
 
 // The door command and encoder handling of RATGDOComponent, split out so unit tests can build it
