@@ -96,6 +96,9 @@ def test_encoder_direction_is_not_learned_from_the_last_move(sp2_enc: Door) -> N
     )
     d.received("CLOSING")
     assert not d.reversed
+    # The first closing step agrees with the report, so the direction stays as it was
+    d.steps(1, -1)
+    assert not d.reversed
     assert not d.logs("Auto-calibrated encoder direction")
 
 
@@ -155,3 +158,18 @@ def test_next_move_does_not_reuse_the_last_direction(sp2: Door) -> None:
     assert sp2.door_position == 0.4
     sp2.received("CLOSING").wait(2000)
     assert sp2.door_position == 0.2
+
+
+def test_close_queued_behind_a_stop_uses_the_toggle_fallback(sp2_enc: Door) -> None:
+    """A Close while the door still closes after a Stop is sent through door_close() at STOPPED.
+
+    With no obstruction sensor detected, door_close() falls back to TOGGLE at STOPPED, since some
+    openers ignore an explicit CLOSE.
+    """
+    d = sp2_enc.calibrated(at=100)
+    d.received("OPEN")
+    d.close().received("CLOSING").steps(20, -1, 100)
+    m = d.mark()
+    d.stop().wait(100).close().steps(2, -1, 100)
+    d.received("STOPPED").wait(100)
+    assert d.actions(m) == ["STOP", "TOGGLE"], d.trace(m)
