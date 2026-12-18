@@ -365,3 +365,93 @@ def test_toggle_between_slow_steps_during_calibration_learns_no_end(dc: Door) ->
     assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
     assert dc.calibration[4] is False, dc.trace(m)
     assert dc.state == "STOPPED", dc.trace(m)
+
+
+def test_two_steps_against_the_travel_are_a_wobble(dc: Door) -> None:
+    """Fewer than three steps against the travel direction are noise: the door still reads OPENING."""
+    dc.calibrated(at=0)
+    m = dc.mark()
+    dc.open().steps(20, +1, 150).wait(150).steps(2, -1, 150).wait(150)
+    dc.steps(10, +1, 150)
+    assert dc.states(m) == ["OPENING"], dc.trace(m)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+
+
+def test_three_steps_against_the_travel_are_a_reversal(dc: Door) -> None:
+    """Three steps in a row the other way are a real reversal, as from the wall button."""
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.steps(10, +1, 150).wait(150).steps(3, -1, 150)
+    assert dc.states(m) == ["OPENING", "CLOSING"], dc.trace(m)
+
+
+def test_calibration_moves_the_first_end_when_seen_again(dc: Door) -> None:
+    """Before the other end is learned, a stop further the same way moves the learned end."""
+    dc.load(0, 0, 0, False, False)
+    dc.steps(5, -1, 300).wait(12000)
+    assert dc.calibration == (-5, 0, -5, True, False), dc.trace()
+    m = dc.mark()
+    dc.steps(5, -1, 300).wait(12000)
+    assert dc.calibration == (-10, 0, -10, True, False), dc.trace(m)
+    assert dc.since(m, "save")[-1].text.startswith("min=-10 max=0 last=-10"), dc.trace(
+        m
+    )
+
+
+def test_reverse_encoder_boot_mid_travel(dc: Door) -> None:
+    """#740: with Encoder Reverse the high count is closed, so 40 of 0..100 is 60 % open."""
+    dc.reverse()
+    dc.calibrated(at=40)
+    assert dc.state == "STOPPED"
+    assert dc.door_position == 0.6
+    dc.calibrated(at=100)
+    assert dc.state == "CLOSED"
+    assert dc.door_position == 0.0
+
+
+def test_reverse_encoder_stop_past_the_closed_end_widens_it(dc: Door) -> None:
+    """#644: with Encoder Reverse the closed end is the high count, so a close past it raises max."""
+    dc.reverse()
+    dc.calibrated(at=90)
+    m = dc.mark()
+    dc.steps(13, +1, 300).wait(12000)
+    assert dc.state == "CLOSED", dc.trace(m)
+    assert dc.calibration[:3] == (0, 103, 103), dc.trace(m)
+    assert dc.since(m, "save")[-1].text.startswith("min=0 max=103 last=103"), dc.trace(
+        m
+    )
+
+
+def test_reverse_encoder_stop_past_the_open_end_widens_it(dc: Door) -> None:
+    dc.reverse()
+    dc.calibrated(at=10)
+    m = dc.mark()
+    dc.steps(12, -1, 300).wait(12000)
+    assert dc.state == "OPEN", dc.trace(m)
+    assert dc.calibration[:3] == (-2, 100, -2), dc.trace(m)
+
+
+def test_position_follows_the_encoder_not_the_clock(dc: Door) -> None:
+    """With an encoder the position comes from the steps, not from the learned duration."""
+    dc.calibrated(at=0).durations(10, 10)
+    dc.open().steps(10, +1, 1000)
+    assert dc.door_position == 0.1, dc.trace()
+
+
+def test_unanswered_open_is_not_assumed_open(dc: Door) -> None:
+    """The door never moves after Open: no step, so it is still closed when the query timer fires."""
+    dc.calibrated(at=0).durations(10, 10)
+    m = dc.mark()
+    dc.open().wait(20000)
+    assert dc.state == "CLOSED", dc.trace(m)
+    assert dc.states(m) == [], dc.trace(m)
+    assert len(dc.since(m, "query_status")) == 1, dc.trace(m)  # asks instead
+
+
+def test_unanswered_close_is_not_assumed_closed(dc: Door) -> None:
+    dc.obstruction_sensor().calibrated(at=100).durations(10, 10)
+    m = dc.mark()
+    dc.close().wait(20000)
+    assert dc.state == "OPEN", dc.trace(m)
+    assert dc.states(m) == [], dc.trace(m)
+    assert len(dc.since(m, "query_status")) == 1, dc.trace(m)
