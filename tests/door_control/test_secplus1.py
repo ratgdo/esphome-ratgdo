@@ -301,6 +301,22 @@ def test_door_moving_expires_without_a_status_reply(sp1: Door) -> None:
     assert not sp1.door_moving, sp1.trace(m)
 
 
+def test_door_moving_lasts_while_the_door_reports_moving(sp1: Door) -> None:
+    """#723: each OPENING or CLOSING report restarts the 100 s expiry, so a slow door that keeps
+    reporting motion is still polled every panel poll; the flag expires 100 s after the last one.
+    """
+    sp1.panel_0x37().durations(90, 90).status(0x05)
+    m = sp1.mark()
+    sp1.toggle()
+    for _ in range(22):
+        sp1.wait(5000).status(0x01)
+    assert sp1.door_moving, sp1.trace(m)
+    sp1.wait(99_000)
+    assert sp1.door_moving, sp1.trace(m)
+    sp1.wait(1000)
+    assert not sp1.door_moving, sp1.trace(m)
+
+
 def test_secplus1_toggle_replaces_the_open_sequence(sp1: Door) -> None:
     """A Toggle reaches the opener as its own press: the toggle the Open still had queued for
     STOPPED is stale and must not follow it.
