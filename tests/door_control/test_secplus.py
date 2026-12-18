@@ -355,3 +355,154 @@ def test_open_fallback_queries_a_door_still_opening(sp2: Door) -> None:
     assert len(sp2.since(m, "query_status")) == 1, sp2.trace(m)
     assert sp2.state == "OPENING", sp2.trace(m)
     assert "OPEN" not in sp2.states(m), sp2.trace(m)
+
+
+def test_stop_sends_stop_in_both_directions(sp2: Door) -> None:
+    """#16: Stop sends the STOP action, not a TOGGLE, so a closing door stops instead of reversing."""
+    sp2.received("CLOSED").open().received("OPENING")
+    m = sp2.mark()
+    sp2.stop()
+    assert sp2.actions(m) == ["STOP"], sp2.trace(m)
+    sp2.received("STOPPED").wait(3000).received("OPEN")
+    sp2.close().received("CLOSING")
+    m = sp2.mark()
+    sp2.stop()
+    assert sp2.actions(m) == ["STOP"], sp2.trace(m)
+
+
+def test_position_close_is_timed_by_the_closing_duration(sp2: Door) -> None:
+    """#20: a move down to a position runs for closing duration x distance, then STOP."""
+    sp2.durations(10, 20).received("OPEN")
+    m = sp2.mark()
+    sp2.position(0.5)
+    assert sp2.logs("Moving to position 0.50 in 10.0s", m), sp2.trace(m)
+    sp2.received("CLOSING").wait(9999)
+    assert sp2.actions(m) == ["CLOSE"], sp2.trace(m)
+    sp2.wait(1)
+    assert sp2.actions(m) == ["CLOSE", "STOP"], sp2.trace(m)
+
+
+def test_position_needs_the_duration_of_its_direction(sp2: Door) -> None:
+    """#21: a known opening duration does not time a move down with an unknown closing one."""
+    sp2.durations(10, 0).received("OPEN")
+    m = sp2.mark()
+    sp2.position(0.5)
+    assert sp2.actions(m) == [], sp2.trace(m)
+    assert sp2.logs("I don't know duration", m)
+
+
+def test_learns_closing_duration(sp2: Door) -> None:
+    """#20: a full close from OPEN to CLOSED learns the closing duration; CLOSED is position 0."""
+    sp2.received("OPEN").received("CLOSING").wait(14000).received("CLOSED")
+    assert sp2.duration(closing=True) == 14.0
+    assert sp2.duration() == 0
+    assert sp2.door_position == 0.0
+
+
+def test_known_durations_are_not_relearned(sp2: Door) -> None:
+    """#34: a duration already known is kept; a slower or faster full move does not change it."""
+    sp2.durations(10, 10).received("CLOSED")
+    sp2.received("OPENING").wait(15000).received("OPEN")
+    sp2.received("CLOSING").wait(6000).received("CLOSED")
+    assert sp2.duration() == 10
+    assert sp2.duration(closing=True) == 10
+
+
+def test_move_with_a_stop_learns_no_duration(sp2: Door) -> None:
+    """#34: a move interrupted by a stop is not a full move and teaches no duration."""
+    sp2.received("CLOSED").received("OPENING").wait(4000).received("STOPPED")
+    sp2.wait(5000).received("OPENING").wait(8000).received("OPEN")
+    assert sp2.duration() == 0
+    sp2.received("CLOSING").wait(3000).received("STOPPED")
+    sp2.wait(5000).received("CLOSING").wait(9000).received("CLOSED")
+    assert sp2.duration(closing=True) == 0
+
+
+def test_position_estimate_starts_when_the_opener_reports_motion(sp2: Door) -> None:
+    """#61: the estimate runs from the opener's OPENING report, not from the command."""
+    sp2.durations(10, 10).received("CLOSED")
+    sp2.open().wait(3000)
+    assert sp2.door_position == 0.0
+    sp2.received("OPENING").wait(2000)
+    assert sp2.door_position == 0.2
+
+
+def test_reversal_without_a_stop_rebases_the_estimate(sp2: Door) -> None:
+    """#61: OPENING straight to CLOSING takes the position at the reversal and counts down from it."""
+    sp2.durations(10, 10).received("CLOSED").received("OPENING").wait(4250)
+    sp2.received("CLOSING")
+    assert sp2.door_position == 0.425
+    sp2.wait(2000)
+    assert sp2.door_position == 0.225
+
+
+def test_stop_at_an_unknown_position_guesses_half(sp2: Door) -> None:
+    """#61: a STOPPED report with no position known publishes the best guess, 0.5."""
+    sp2.received("STOPPED")
+    assert sp2.door_position == 0.5
+
+
+def test_open_while_closing_is_sent(sp2: Door) -> None:
+    """#64: Open is only skipped while the door opens; a closing door gets the OPEN."""
+    sp2.received("OPEN").close().received("CLOSING")
+    m = sp2.mark()
+    sp2.open()
+    assert sp2.actions(m) == ["OPEN"], sp2.trace(m)
+
+
+def test_open_with_unknown_duration_waits_for_the_opener(sp2: Door) -> None:
+    """#194: with no opening duration there is no status deadline, so a long first open
+    is not cut short and its real duration is learned."""
+    sp2.received("CLOSED")
+    m = sp2.mark()
+    sp2.open()
+    assert not sp2.timer_pending("query_state"), sp2.trace(m)
+    sp2.received("OPENING").wait(20000)
+    assert not sp2.since(m, "query_status"), sp2.trace(m)
+    assert sp2.state == "OPENING"
+    sp2.received("OPEN")
+    assert sp2.duration() == 20.0
+
+
+def test_close_with_unknown_duration_waits_for_the_opener(sp2: Door) -> None:
+    """#194: the same for a first close with no closing duration."""
+    sp2.received("OPEN")
+    m = sp2.mark()
+    sp2.close()
+    assert not sp2.timer_pending("query_state"), sp2.trace(m)
+    sp2.received("CLOSING").wait(18000)
+    assert not sp2.since(m, "query_status"), sp2.trace(m)
+    assert sp2.state == "CLOSING"
+    sp2.received("CLOSED")
+    assert sp2.duration(closing=True) == 18.0
+
+
+def test_close_at_closed_without_obstruction_sensor_sends_nothing(sp2: Door) -> None:
+    """#298: the TOGGLE fallback is only for a door at OPEN or STOPPED; at CLOSED a toggle would
+    open it."""
+    sp2.received("CLOSED")
+    sp2.close()
+    assert sp2.actions() == [], sp2.trace()
+
+
+def test_close_before_any_status_without_obstruction_sensor_sends_nothing(
+    sp2: Door,
+) -> None:
+    """#298: with the state still UNKNOWN the door may be closed, so no TOGGLE is sent."""
+    sp2.close()
+    assert sp2.actions() == [], sp2.trace()
+
+
+def test_close_with_obstruction_sensor_sends_close_in_any_rest_state(sp2: Door) -> None:
+    """#298: once a sensor is detected the opener obeys CLOSE, so Close is always a CLOSE."""
+    sp2.obstruction_sensor()
+    sp2.close()
+    sp2.received("CLOSED").close()
+    assert sp2.actions() == ["CLOSE", "CLOSE"], sp2.trace()
+
+
+def test_close_while_closing_sends_nothing(sp2: Door) -> None:
+    """#298: a door already closing needs no command; a TOGGLE would stop it."""
+    sp2.received("OPEN").received("CLOSING")
+    sp2.close().wait(3000)
+    assert sp2.actions() == [], sp2.trace()
