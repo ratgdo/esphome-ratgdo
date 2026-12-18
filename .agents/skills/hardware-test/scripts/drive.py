@@ -23,8 +23,11 @@ start a plan with loglevel=Verbose when the pulses matter. The last line is "END
 Keep a raw serial capture as well: a filter that misses a line hides it here.
 
 The run starts only once the door's state has arrived (printed as START). Every open, close, pos or
-toggle that should move the door must be answered by a change of the cover before the next one, or
-the run ends incomplete with exit 1; an Open at OPEN or a Close at CLOSED is not expected to move it.
+toggle that should move the door must be answered by a change of the cover's operation before the next
+cover command (Stop included), or the run ends incomplete with exit 1; an Open at OPEN or a Close at
+CLOSED is not expected to move it. When the plan injects encoder steps after the command (a dry contact
+bench, where the cover moves only with the steps), the firmware's own Door action line counts instead,
+so such plans start with loglevel=Verbose.
 --no-motion-check turns that off for plans that expect the door to ignore a command.
 """
 
@@ -184,8 +187,12 @@ async def run(args: argparse.Namespace) -> None:
     door_changes = [
         0
     ]  # every change of the cover's operation (a position update alone is not a reaction)
-    # door commands that should move the door: [text, count when sent, count at the next cover command]
-    sent_moves: list[list] = []
+    door_actions = [
+        0
+    ]  # ratgdo "Door action" log lines: the firmware acting on a command (Verbose)
+    # Door commands that should move the door. Each window runs to the next cover command and records the
+    # counts when sent, at the first injected fake-encoder motion, and at its end.
+    sent_moves: list[dict] = []
     pattern = re.compile(args.filter)
 
     def on_state(s) -> None:
@@ -201,6 +208,8 @@ async def run(args: argparse.Namespace) -> None:
 
     def on_log(msg) -> None:
         text = log_text(msg)
+        if "Door action" in text:
+            door_actions[0] += 1
         if pattern.search(text):
             ev("LOG " + text[:160])
 
@@ -268,6 +277,16 @@ async def run(args: argparse.Namespace) -> None:
                 f"WARNING: the Stop is unconfirmed (the door shows {operation}); the door may be moving; check it"
             )
 
+    def reacted(m: dict) -> bool:
+        """The cover's operation changed in the window; with injected steps in it, a change before the
+        first step or the firmware's own Door action line, since the steps change the cover by themselves.
+        """
+        end_ops = door_changes[0] if m["end_ops"] is None else m["end_ops"]
+        if m["step_ops"] is None:
+            return end_ops > m["ops"]
+        end_acts = door_actions[0] if m["end_acts"] is None else m["end_acts"]
+        return m["step_ops"] > m["ops"] or end_acts > m["acts"]
+
     def end_checks() -> None:
         """The run's own checks: net step count, a reaction to every door command, states arrived."""
         ev(f"END door={state.get('door')} enc={state.get('encoder')}")
@@ -286,12 +305,13 @@ async def run(args: argparse.Namespace) -> None:
                 raise SystemExit(1)
         # Each door command must be answered by a change of the cover before the next cover command,
         # Stop included (a Stop sent before the door reports motion is rejected), or before the end
-        if ignored := [
-            text
-            for text, before, after in sent_moves
-            if (door_changes[0] if after is None else after) <= before
-        ]:
-            ev(f"END incomplete: the door did not react to {', '.join(ignored)}")
+        if ignored := [m["text"] for m in sent_moves if not reacted(m)]:
+            hint = (
+                " (a plan that injects encoder steps needs loglevel=Verbose, so the firmware's Door action line shows)"
+                if any(m["step_ops"] is not None for m in sent_moves if not reacted(m))
+                else ""
+            )
+            ev(f"END incomplete: the door did not react to {', '.join(ignored)}{hint}")
             raise SystemExit(1)
         if silent := [
             obj for obj in ("door", "encoder") if obj in required and obj not in state
@@ -314,20 +334,27 @@ async def run(args: argparse.Namespace) -> None:
             checked = (
                 verb in ("open", "close", "pos") or door_pulse
             ) and not args.no_motion_check
-            # The previous command's reaction window ends at the next cover command (Stop included) or
-            # at anything that moves the fake encoder, since either changes the cover by itself
-            if (
-                (
-                    verb in DOOR_VERBS
-                    or door_pulse
-                    or verb in ("stop", *STEP_VERBS, *ENCODER_VERBS)
-                )
-                and sent_moves
-                and sent_moves[-1][2] is None
-            ):
-                sent_moves[-1][2] = door_changes[0]
+            # The previous command's window ends at the next cover command, Stop included. Injected
+            # fake-encoder motion inside it is recorded: on a dry contact bench the cover only moves once
+            # the plan steps the encoder, so those steps cannot count as the firmware's reaction
+            if sent_moves and sent_moves[-1]["end_ops"] is None:
+                last = sent_moves[-1]
+                if verb in DOOR_VERBS or door_pulse or verb == "stop":
+                    last["end_ops"], last["end_acts"] = door_changes[0], door_actions[0]
+                elif verb in STEP_VERBS or verb in ENCODER_VERBS:
+                    if last["step_ops"] is None:
+                        last["step_ops"] = door_changes[0]
             if checked and expects_motion(verb, value):
-                sent_moves.append([step.text, door_changes[0], None])
+                sent_moves.append(
+                    {
+                        "text": step.text,
+                        "ops": door_changes[0],
+                        "acts": door_actions[0],
+                        "step_ops": None,
+                        "end_ops": None,
+                        "end_acts": None,
+                    }
+                )
             if verb in ("open", "close", "stop"):
                 door_command(client, key["door"], verb)
             elif verb == "pos":

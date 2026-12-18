@@ -56,10 +56,16 @@ class FakeClient:
         cb(SimpleNamespace(key=1, state=self.encoder))
 
     def subscribe_logs(self, cb, log_level=None):
-        pass
+        self.log_cb = cb
 
     def cover_command(self, key, position=None, stop=False):
         self.sent.append("stop" if stop else f"position {position}")
+        if getattr(self, "logs_actions", False):
+            self.log_cb(
+                SimpleNamespace(
+                    message=b"[D][ratgdo_dry_contact:082]: Door action: CLOSE"
+                )
+            )
         if not stop and self.moves:
             name = "IS_OPENING" if position > self.start else "IS_CLOSING"
             self.on_state(
@@ -337,3 +343,17 @@ def test_ignored_door_button_press_fails(monkeypatch):
     client = FakeClient()
     with pytest.raises(SystemExit):
         asyncio.run(run_plan(monkeypatch, client, "press=toggle_door"))
+
+
+@pytest.mark.parametrize(("acknowledged", "passes"), [(True, True), (False, False)])
+def test_dry_contact_command_then_steps(monkeypatch, capsys, acknowledged, passes):
+    """On a dry contact bench the cover moves only with the injected steps; the Door action line is the reaction."""
+    client = FakeClient(moves=False, start=1.0)
+    client.logs_actions = acknowledged
+    plan = run_plan(monkeypatch, client, "close,dn*3")
+    if passes:
+        asyncio.run(plan)
+    else:
+        with pytest.raises(SystemExit):
+            asyncio.run(plan)
+        assert "needs loglevel=Verbose" in capsys.readouterr().out
