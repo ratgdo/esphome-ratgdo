@@ -423,3 +423,71 @@ def test_stop_before_the_correction_stop_cancels_the_retry(dc: Door) -> None:
     dc.close().steps(2, +1, 100).wait(100)
     dc.stop().wait(3000)
     assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+
+
+@known_bug(
+    "The position timer starts before the closing delay ends, so the door stops short by the delay"
+)
+def test_position_close_with_a_closing_delay_runs_its_full_time(dc_delay: Door) -> None:
+    """The closing delay holds the pulse back: the position timer must run from the pulse.
+
+    An 18 s door with a 5 s warning delay, asked for 50 %: 9 s of closing after the CLOSE.
+    """
+    dc_delay.durations(18, 18).closing_delay(5).calibrated(at=100)
+    m = dc_delay.mark()
+    dc_delay.position(0.5).wait(5000)
+    # the door closes after the delay (18 s for 100 steps): 50 steps to 50 %, then one as it stops
+    dc_delay.steps(51, -1, 180).wait(3000)
+    acts = dc_delay.since(m, "action")
+    assert [e.text for e in acts] == ["CLOSE", "STOP"], dc_delay.trace(m)
+    assert 8700 <= acts[1].t - acts[0].t <= 9300, dc_delay.trace(m)
+
+
+@known_bug(
+    "With a delay longer than the move, the STOP goes out before the CLOSE, which then closes the door fully"
+)
+def test_short_position_close_with_a_longer_closing_delay_stops_after_the_close(
+    dc_delay: Door,
+) -> None:
+    """A move shorter than the delay must not send its STOP before the CLOSE, which would then
+    run the door fully closed.
+    """
+    dc_delay.durations(18, 18).closing_delay(5).calibrated(at=100)
+    m = dc_delay.mark()
+    dc_delay.position(0.9).wait(5000)
+    dc_delay.steps(11, -1, 180).wait(3000)  # 10 steps to 90 %, then one as it stops
+    acts = dc_delay.since(m, "action")
+    assert [e.text for e in acts] == ["CLOSE", "STOP"], dc_delay.trace(m)
+    assert 1500 <= acts[1].t - acts[0].t <= 2100, dc_delay.trace(m)
+
+
+@known_bug(
+    "The position timer starts before the closing delay ends, so the door stops short by the delay"
+)
+def test_secplus2_position_close_with_a_closing_delay_runs_its_full_time(
+    sp2_delay: Door,
+) -> None:
+    """Security+ 2.0 has a real STOP: with a 5 s warning delay, 50 % of an 18 s door is still
+    9 s of closing after the CLOSE.
+    """
+    sp2_delay.received("OPEN").durations(18, 18).closing_delay(5)
+    m = sp2_delay.mark()
+    sp2_delay.position(0.5).wait(5000).received("CLOSING").wait(12000)
+    acts = sp2_delay.since(m, "action")
+    assert [e.text for e in acts] == ["CLOSE", "STOP"], sp2_delay.trace(m)
+    assert 8700 <= acts[1].t - acts[0].t <= 9300, sp2_delay.trace(m)
+
+
+@known_bug(
+    "With a delay longer than the move, the STOP goes out before the CLOSE, which then closes the door fully"
+)
+def test_secplus2_short_position_close_with_a_longer_closing_delay_stops_after_the_close(
+    sp2_delay: Door,
+) -> None:
+    """The STOP must not go out before the delayed CLOSE, or the door closes fully."""
+    sp2_delay.received("OPEN").durations(18, 18).closing_delay(5)
+    m = sp2_delay.mark()
+    sp2_delay.position(0.9).wait(5000).received("CLOSING").wait(5000)
+    acts = sp2_delay.since(m, "action")
+    assert [e.text for e in acts] == ["CLOSE", "STOP"], sp2_delay.trace(m)
+    assert 1500 <= acts[1].t - acts[0].t <= 2100, sp2_delay.trace(m)
