@@ -1,13 +1,15 @@
 """Encoder handling on dry contact boards: calibration, end detection and wobble.
 
 The calibrated range in these tests is 0 (CLOSED) to 100 (OPEN), Encoder Reverse off, so an open
-step is +1. The stopped watchdog is 2 s after the last step. These record main's behaviour as of
-the DoorControl split (#749); test_known_bugs.py holds the cases main gets wrong.
+step is +1. The stopped watchdog is 2 s after the last step. Tests marked known_bug are cases main
+gets wrong, written as the behaviour wanted.
 """
 
 from __future__ import annotations
 
-from .door import Door
+import pytest
+
+from .door import Door, known_bug
 
 
 def test_boot_restores_state_from_calibration(dc: Door) -> None:
@@ -153,3 +155,213 @@ def test_calibration_reset_clears_and_saves(dc: Door) -> None:
     dc.reset_calibration()
     assert dc.calibration == (0, 0, 0, False, False)
     assert dc.since(m, "save")[-1].text == "min=0 max=0 last=0 min_cal=0 max_cal=0"
+
+
+@known_bug("#732: the 2 s stopped watchdog splits a slow move")
+def test_slow_opener_is_one_move(dc: Door) -> None:
+    """A slow jackshaft opener steps every 2.5 s; the door is moving the whole time."""
+    dc.calibrated(at=0)
+    m = dc.mark()
+    dc.open().steps(7, +1, 2500)
+    assert not dc.logs("Encoder stopped", m), dc.trace(m)
+    assert dc.state == "OPENING"
+    dc.wait(10000)
+    assert dc.state == "STOPPED"
+
+
+@known_bug("#744: the end state is dropped after a recalibration")
+def test_recalibration_reports_the_closed_end(dc: Door) -> None:
+    dc.calibrated(at=100)
+    dc.reset_calibration()
+    m = dc.mark()
+    dc.steps(8, -1, 300).wait(3000)
+    assert dc.logs("initial lower(min) boundary", m)
+    assert dc.state == "CLOSED", dc.trace(m)
+
+
+@known_bug("#744: a short move to an end is not reported")
+def test_short_move_to_the_closed_end_reports_closed(dc: Door) -> None:
+    dc.calibrated(at=8, closed=0, opened=8)
+    dc.received("OPEN")  # the state boot or a missed report left behind
+    m = dc.mark()
+    dc.steps(8, -1, 20).wait(3000)
+    assert dc.state == "CLOSED", dc.trace(m)
+
+
+@known_bug("a Toggle mid-calibration is learned as the open end")
+def test_toggle_during_calibration_learns_no_end(dc: Door) -> None:
+    dc.load(0, 0, 0, True, False)
+    m = dc.mark()
+    dc.steps(6, +1, 300).toggle().steps(2, +1, 300).wait(3000)
+    assert dc.calibration[4] is False, dc.trace(m)
+    assert dc.state == "STOPPED"
+
+
+@known_bug("a Stop mid-calibration is learned as the open end")
+def test_stop_during_calibration_learns_no_end(dc: Door) -> None:
+    dc.load(0, 0, 0, True, False)
+    m = dc.mark()
+    dc.open().steps(6, +1, 300).stop().wait(3000)
+    assert dc.calibration[4] is False, dc.trace(m)
+    assert dc.state == "STOPPED"
+
+
+@known_bug("the learned duration includes the 2 s the stopped watchdog waits")
+def test_learned_duration_is_the_travel_time(dc: Door) -> None:
+    dc.calibrated(at=0)
+    dc.open().steps(100, +1, 100).wait(3000)
+    # The door moves from the first step (1000) to the last (10900). Main only reports OPENING at
+    # 1600, after half a second of motion, so a fix may time from either point.
+    assert 9.3 <= round(dc.duration(), 1) <= 9.9
+
+
+@known_bug("A Stop between two steps during calibration is learned as an end")
+def test_stop_between_steps_during_calibration_learns_no_end(dc: Door) -> None:
+    """The Stop comes after the last step, as it usually does: the door halts on it."""
+    dc.load(0, 0, 0, True, False)
+    m = dc.mark()
+    dc.open().steps(6, +1, 300).wait(200).stop().wait(3000)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+    assert dc.calibration[4] is False, dc.trace(m)
+    assert dc.state == "STOPPED", dc.trace(m)
+
+
+@known_bug("A Toggle between two steps during calibration is learned as an end")
+def test_toggle_between_steps_during_calibration_learns_no_end(dc: Door) -> None:
+    dc.load(0, 0, 0, True, False)
+    m = dc.mark()
+    dc.steps(6, +1, 300).wait(200).toggle().wait(3000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+    assert dc.calibration[4] is False, dc.trace(m)
+    assert dc.state == "STOPPED", dc.trace(m)
+
+
+@known_bug("An Open to a door calibrating a close is learned as an end")
+def test_open_while_calibrating_a_close_is_a_commanded_stop(dc: Door) -> None:
+    """Any pulse to a moving door can stop it: where it then stops is not learned as an end."""
+    dc.load(0, 0, 0, False, False)
+    m = dc.mark()
+    dc.steps(3, -1, 300).open().wait(100).steps(1, -1).wait(12000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+    assert dc.calibration == (0, 0, -4, False, False), dc.trace(m)
+
+
+@known_bug("A dry contact calibration move reports no motion")
+def test_calibration_move_reports_motion(dc: Door) -> None:
+    dc.load(0, 0, 0, False, False)
+    m = dc.mark()
+    dc.steps(8, -1, 300).wait(3000)
+    assert dc.states(m) == ["CLOSING", "CLOSED"], dc.trace(m)
+
+
+@known_bug(
+    "The stopped watchdog is a fixed 2 s, so a slow door is declared stopped between steps"
+)
+def test_first_step_after_boot_waits_the_longest_watchdog(dc: Door) -> None:
+    """No step gap is known yet, so a slow door is not cut off before its second step."""
+    dc.calibrated(at=50)
+    dc.steps(1, +1).wait(9999)
+    assert dc.timer_pending("encoder_stopped"), dc.trace()
+    dc.wait(1)
+    assert not dc.timer_pending("encoder_stopped"), dc.trace()
+
+
+@known_bug(
+    "The stopped watchdog is a fixed 2 s, so a slow door is declared stopped between steps"
+)
+def test_slow_door_stops_two_gaps_after_its_last_step(dc: Door) -> None:
+    dc.calibrated(at=0)
+    dc.open().steps(5, +1, 2500)
+    last = dc.now
+    dc.wait(6000)
+    states = dc.since(kind="state")
+    assert states and states[-1].t == last + 5000, dc.trace()
+    # The next move starts from the learned gap
+    m = dc.mark()
+    dc.steps(1, +1).wait(4999)
+    assert not dc.logs("Encoder stopped", m), dc.trace(m)
+    dc.wait(1)
+    assert dc.logs("Encoder stopped", m), dc.trace(m)
+
+
+@known_bug(
+    "The stopped watchdog is a fixed 2 s, so a slow door is declared stopped between steps"
+)
+def test_a_wobble_does_not_shorten_the_next_first_step(dc: Door) -> None:
+    dc.calibrated(at=0)
+    dc.open().steps(5, +1, 2500).wait(6000)
+    # Two quick steps: one gap, not a move
+    dc.steps(2, +1, 50).wait(6000)
+    m = dc.mark()
+    dc.steps(1, -1).wait(4999)
+    assert not dc.logs("Encoder stopped", m), dc.trace(m)
+    dc.wait(1)
+    assert dc.logs("Encoder stopped", m), dc.trace(m)
+
+
+@known_bug(
+    "A delayed Toggle during calibration learns where the door stops on it as an end"
+)
+def test_delayed_toggle_during_calibration_learns_no_end(dc_delay: Door) -> None:
+    """With a closing delay the pulse goes out 5 s after the Toggle; the door stopping on it is a
+    commanded stop, not an end.
+    """
+    d = dc_delay.load(0, 0, 0, True, False)
+    d.closing_delay(5)
+    m = d.mark()
+    # The last step lands 4.5 s after the Toggle and the delayed pulse goes out at 5 s, right after
+    # it: the door stops on the pulse. Not an AssertionError, so the expected failure on main cannot
+    # hide a setup where the pulse no longer follows the last step
+    d.steps(6, +1, 300).toggle().steps(16, +1, 300)
+    last = d.now
+    d.wait(500)
+    pulses = d.since(m, kind="action")
+    if [e.text for e in pulses] != ["TOGGLE"] or not last < pulses[0].t <= last + 500:
+        pytest.fail("setup: the delayed pulse must go out right after the last step")
+    d.wait(3000)
+    assert d.actions(m) == ["TOGGLE"], d.trace(m)
+    assert d.calibration[4] is False, d.trace(m)
+
+
+@known_bug(
+    "A soft stop's last slow step outlasts the fixed 2 s watchdog: the door stops early and learns the wrong end"
+)
+def test_soft_stop_slowing_near_the_end_is_one_move(dc: Door) -> None:
+    """Openers slow down near the limit to close quietly: the growing step gaps stay one move."""
+    dc.calibrated(at=66)
+    m = dc.mark()
+    dc.close().steps(60, -1, 150)
+    for gap in (300, 500, 800, 1300, 2000, 2600):
+        dc.wait(gap - 1).steps(1, -1)
+    dc.wait(6000)
+    assert len(dc.logs("Encoder stopped", m)) == 1, dc.trace(m)
+    assert dc.calibration[0] == 0, dc.trace(m)
+    assert dc.states(m) == ["CLOSING", "CLOSED"], dc.trace(m)
+
+
+@known_bug(
+    "A slow door's coasting step after a STOP comes after the fixed 2 s watchdog has learned the end"
+)
+def test_slow_door_coasting_after_a_stop_during_calibration_learns_no_end(
+    dc: Door,
+) -> None:
+    """A slow opener's last step can come a full gap after the STOP: still a commanded stop."""
+    dc.load(0, 0, 0, True, False)
+    m = dc.mark()
+    dc.open().steps(6, +1, 2500).stop().wait(2499).steps(1, +1).wait(12000)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+    assert dc.calibration[4] is False, dc.trace(m)
+    assert dc.state == "STOPPED", dc.trace(m)
+
+
+@known_bug(
+    "The fixed 2 s watchdog learns an end between a slow door's steps, before a Toggle there counts"
+)
+def test_toggle_between_slow_steps_during_calibration_learns_no_end(dc: Door) -> None:
+    """A slow opener is still moving 2.2 s after its last step: a Toggle then is a commanded stop."""
+    dc.load(0, 0, 0, True, False)
+    m = dc.mark()
+    dc.steps(6, +1, 2500).wait(2200).toggle().wait(12000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+    assert dc.calibration[4] is False, dc.trace(m)
+    assert dc.state == "STOPPED", dc.trace(m)

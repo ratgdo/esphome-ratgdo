@@ -1,12 +1,12 @@
 """Security+ 1.0, where the door has one toggle button: Secplus1Door turns open, close and stop into
 toggle sequences and follows the door status the opener reports when polled. The opener here
 reports each state twice in a row, which is how a status is confirmed without a 0x37 wall panel.
-These record main's behaviour; test_known_bugs.py holds the cases main gets wrong.
+Tests marked known_bug are cases main gets wrong, written as the behaviour wanted.
 """
 
 from __future__ import annotations
 
-from .door import Door
+from .door import Door, known_bug
 
 
 def test_status_is_published_once_confirmed(sp1: Door) -> None:
@@ -167,3 +167,40 @@ def test_secplus1_cancel_keeps_door_controls_expiry(sp1: Door) -> None:
     # Both log the same text: the pending timers show it was DoorControl's that fired
     assert sp1.logs("Door state callback expired", m), sp1.trace(m)
     assert not sp1.timer_pending("door_control_expiry")
+
+
+@known_bug(
+    "Security+ 1.0: a position move while closing waits for STOPPED, but the stop reverses"
+)
+def test_secplus1_position_while_closing_resumes(sp1: Door) -> None:
+    sp1.durations(10, 10).opener("OPEN").close().wait(600).opener("CLOSING")
+    sp1.wait(3000)
+    m = sp1.mark()
+    # STOP from CLOSING toggles to OPENING and again to STOPPED; the move must wait through
+    # OPENING and go out at STOPPED
+    sp1.position(0.9).wait(600).opener("OPENING").wait(600).opener("STOPPED").wait(600)
+    assert sp1.logs("Moving to position 0.90", m), sp1.trace(m)
+
+
+@known_bug(
+    "Security+ 1.0: a second Stop during the stop-from-closing reversal restarts the door"
+)
+def test_secplus1_second_stop_while_the_first_reverses(sp1: Door) -> None:
+    sp1.opener("OPEN").close().wait(600).opener("CLOSING").wait(2000)
+    m = sp1.mark()
+    # STOP from CLOSING toggles to OPENING, then toggles again to stop; a Stop pressed at OPENING
+    # is the same STOP, so it must not add a third toggle that restarts the door
+    sp1.stop().wait(600).opener("OPENING").stop().wait(600).opener("STOPPED").wait(3000)
+    assert sp1.toggles(m) == 2, sp1.trace(m)
+
+
+@known_bug("Security+ 1.0: a later command does not cancel a running toggle sequence")
+def test_secplus1_close_cancels_the_open_sequence(sp1: Door) -> None:
+    sp1.opener("STOPPED")
+    m = sp1.mark()
+    # Open from STOPPED toggles at CLOSING and again at STOPPED. A Close at CLOSING sends nothing
+    # (the door is already closing), so the toggle the Open still had queued for STOPPED is stale
+    sp1.open().wait(600).opener("CLOSING").close()
+    assert sp1.toggles(m) == 2
+    sp1.wait(600).opener("STOPPED").wait(3000)
+    assert sp1.toggles(m) == 2, sp1.trace(m)
