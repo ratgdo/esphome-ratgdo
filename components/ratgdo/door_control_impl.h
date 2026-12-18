@@ -715,7 +715,12 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
                     intended > 0 ? "open" : "close",
                     in_motion == DoorState::OPENING ? "opening" : "closing");
                 this->host_()->set_timeout(500, [this] {
-                    this->door_action(DoorAction::STOP);
+                    // Not when a Toggle cleared what waits behind this STOP in the meantime: it
+                    // would restart the door the Toggle stopped. A Stop, Open or Close keeps a
+                    // pending command and counts on this STOP
+                    if (this->host_()->door_pending_ != DoorPending::NONE) {
+                        this->door_action(DoorAction::STOP);
+                    }
                 });
                 // Cancel the door_open/door_close query-state safety timer so it
                 // doesn't fire a spurious OPEN/CLOSED state after the correction cycle.

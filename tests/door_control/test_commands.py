@@ -411,3 +411,21 @@ def test_position_after_a_stop_sends_one_stop(dc: Door) -> None:
     m = dc.mark()
     dc.stop().wait(600).position(0.25).wait(25000)
     assert dc.actions(m) == ["STOP", "OPEN", "STOP"], dc.trace(m)
+
+
+def test_toggle_during_an_early_correction_cancels_its_stop(dc: Door) -> None:
+    """A Toggle in the 500 ms before the correction's STOP replaces it: no STOP pulse after."""
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(2, +1, 100).wait(100)
+    dc.toggle().wait(3000)
+    assert dc.actions(m) == ["TOGGLE", "TOGGLE"], dc.trace(m)
+
+
+def test_stop_during_an_early_correction_sends_one_stop(dc: Door) -> None:
+    """A Stop in the 500 ms before the correction's STOP replaces it: one STOP pulse, not two."""
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(2, +1, 100).wait(100)
+    dc.stop().wait(3000)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
