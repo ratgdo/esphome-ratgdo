@@ -287,3 +287,16 @@ def test_door_moving_expires_without_a_status_reply(sp1: Door) -> None:
     assert sp1.door_moving, sp1.trace(m)
     sp1.wait(120_000)
     assert not sp1.door_moving, sp1.trace(m)
+
+
+@known_bug("Security+ 1.0: a Toggle does not replace a running toggle sequence")
+def test_secplus1_toggle_replaces_the_open_sequence(sp1: Door) -> None:
+    """A Toggle reaches the opener as its own press: the toggle the Open still had queued for
+    STOPPED is stale and must not follow it.
+    """
+    sp1.opener("STOPPED")
+    m = sp1.mark()
+    sp1.open().wait(600).opener("CLOSING").toggle()
+    assert sp1.toggles(m) == 3, sp1.trace(m)
+    sp1.wait(600).opener("STOPPED").wait(3000)
+    assert sp1.toggles(m) == 3, sp1.trace(m)
