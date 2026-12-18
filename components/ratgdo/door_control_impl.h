@@ -291,7 +291,11 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
         // STOP as to a stopped door, without checking that state again
         this->settled_without_stop_report_();
 #else
-        ESP_LOGW(TAG, "The door did not answer the STOP, dropping the pending command");
+        if (this->host_()->door_pending_ == DoorPending::STOP) {
+            ESP_LOGD(TAG, "No stop report yet; nothing waits behind the STOP"); // a slow coast, or a missed report
+        } else {
+            ESP_LOGW(TAG, "The door did not answer the STOP, dropping the pending command");
+        }
         this->host_()->door_pending_ = DoorPending::NONE;
 #endif
     });
