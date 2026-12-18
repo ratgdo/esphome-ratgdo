@@ -76,9 +76,13 @@ Useful entry points:
 | ----------------------------------------------- | ----------------------------------------------------------------------------------- |
 | `components/ratgdo/__init__.py`                 | top-level Python codegen, schema, observable subscriber counts                      |
 | `components/ratgdo/ratgdo.{h,cpp}`              | `RATGDOComponent` — the main runtime class                                          |
+| `components/ratgdo/door_control{,_impl}.h`      | door commands and encoder handling, split from `RATGDOComponent` for unit tests      |
 | `components/ratgdo/secplus1.{h,cpp}`            | Security+ 1.0 protocol state machine                                                |
+| `components/ratgdo/secplus1_door{,_impl}.h`     | Security+ 1.0 toggle sequences and door status, split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus2.{h,cpp}`            | Security+ 2.0 protocol state machine                                                |
+| `components/ratgdo/secplus2_door{,_impl}.h`     | Security+ 2.0 door packets and status decoding, split from `Secplus2` for unit tests |
 | `components/ratgdo/dry_contact.{h,cpp}`         | dry-contact (non-Sec+) implementation                                               |
+| `components/ratgdo/dry_contact_door{,_impl}.h`  | dry contact limit switches and button pulses, split from `DryContact` for unit tests |
 | `components/ratgdo/ratgdo_uart_esp32.{h,cpp}`   | ESP-IDF UART + RMT driver (replaces Arduino SoftwareSerial on ESP32)                |
 | `components/ratgdo/ratgdo_uart_esp8266.h`       | ESP8266 wrapper over ESPHome's software UART (`uart:` block in the board YAML)      |
 | `components/ratgdo/observable.{h,cpp}`          | minimal observer template used for sensor fan-out; sized at compile time            |
@@ -268,6 +272,32 @@ The pytest suite currently covers the helper scripts under
 `scripts/`. If you add a new Python helper, add tests for it
 under `tests/` and wire them in — CI runs `pytest tests/ -v`
 and the firmware build matrix is gated on it passing.
+
+`tests/door_control/` builds the door command and encoder code
+(`components/ratgdo/door_control*.h`, plus the protocol's
+`secplus1_door*.h`, `secplus2_door*.h` or `dry_contact_door*.h`)
+on the host against a fake
+`RATGDOComponent` (`harness.cpp`, with stand-ins for the few
+ESPHome headers it needs) and drives it from pytest through
+ctypes, with simulated time and encoder steps. It needs a C++
+compiler (`c++`, `g++` or `clang++`) and skips without one. A
+behaviour change to that code needs a test there. A case main
+gets wrong goes in the test file where it belongs, written as
+the behaviour wanted and marked `@known_bug(...)` (a strict
+expected failure, from `door.py`), in a tests-only PR ahead of
+the fix; the fix then removes only the marker of each test it
+makes pass.
+
+Model a real door in those tests and in bench plans, not a
+constant-speed one. Openers slow down near the open and closed
+limits so they arrive quietly (soft stop): the encoder's step
+gaps grow at the end of every full move, for example 150 ms
+steps ending with gaps of 300, 500, 800, 1300, 2000 and
+2600 ms. Stop detection, learned durations and end calibration
+must hold through that slowdown; a fixed stop timeout shorter
+than the last gap reports the end one step early and learns
+the wrong end. Do not dismiss an encoder edge case on the
+grounds that door speed is constant.
 
 For ESPHome config validation, run:
 

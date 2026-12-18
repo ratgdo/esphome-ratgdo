@@ -171,14 +171,6 @@ namespace secplus2 {
         this->send_command(Command(CommandType::LOCK, static_cast<uint8_t>(action)));
     }
 
-    void Secplus2::door_action(DoorAction action)
-    {
-        if (action == DoorAction::UNKNOWN) {
-            return;
-        }
-        this->door_command(action);
-    }
-
     Result Secplus2::call(Args args)
     {
         using Tag = Args::Tag;
@@ -204,15 +196,6 @@ namespace secplus2 {
             this->inactivate_learn();
         }
         return { };
-    }
-
-    void Secplus2::door_command(DoorAction action)
-    {
-        this->send_command(Command(CommandType::DOOR_ACTION, static_cast<uint8_t>(action), 1, 1), IncrementRollingCode::NO, [this, action]() {
-            this->ratgdo_->set_timeout(150, [this, action] {
-                this->send_command(Command(CommandType::DOOR_ACTION, static_cast<uint8_t>(action), 0, 1));
-            });
-        });
     }
 
     void Secplus2::query_status()
@@ -378,7 +361,7 @@ namespace secplus2 {
         data &= ~0xf000; // clear parity nibble
 
         bool mine = (fixed & 0xFFFFFFFF) == this->client_id_;
-        ESP_LOG1(TAG, "received%s rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, mine ? " mine" : "", rolling, fixed, data);
+        ESP_LOG1(TAG, "received%s rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, mine ? LOG_STR_LITERAL(" mine") : LOG_STR_LITERAL(""), rolling, fixed, data);
         if (mine) {
             return { };
         }
@@ -399,12 +382,7 @@ namespace secplus2 {
 
         if (cmd.type == CommandType::STATUS) {
             this->last_status_ms_ = App.get_loop_component_start_time();
-            this->ratgdo_->received(to_DoorState(cmd.nibble, DoorState::UNKNOWN));
-            this->ratgdo_->received(to_LightState((cmd.byte2 >> 1) & 1, LightState::UNKNOWN));
-            this->ratgdo_->received(to_LockState((cmd.byte2 & 1), LockState::UNKNOWN));
-            // ESP_LOGD(TAG, "Obstruction: reading from byte2, bit2, status=%d", ((byte2 >> 2) & 1) == 1);
-            this->ratgdo_->received(to_ObstructionState((cmd.byte1 >> 6) & 1, ObstructionState::UNKNOWN));
-            this->ratgdo_->received(to_LearnState((cmd.byte2 >> 5) & 1, LearnState::UNKNOWN));
+            this->status_received(cmd);
         } else if (cmd.type == CommandType::LIGHT) {
             this->ratgdo_->received(to_LightAction(cmd.nibble, LightAction::UNKNOWN));
         } else if (cmd.type == CommandType::MOTOR_ON) {
@@ -522,5 +500,13 @@ namespace secplus2 {
 
 } // namespace secplus2
 } // namespace esphome::ratgdo
+
+// Secplus2's door commands and status decoding (secplus2_door.h); it uses TAG above
+#define RATGDO_SECPLUS2_DOOR_IMPL
+#include "secplus2_door_impl.h"
+
+namespace esphome::ratgdo::secplus2 {
+template class Secplus2Door<Secplus2>;
+} // namespace esphome::ratgdo::secplus2
 
 #endif // PROTOCOL_SECPLUSV2

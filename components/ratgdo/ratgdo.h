@@ -13,14 +13,6 @@
 
 #pragma once
 
-#ifndef ENC_DIRECTION_CORRECTION_ENABLED
-#if defined(PROTOCOL_DRYCONTACT)
-#define ENC_DIRECTION_CORRECTION_ENABLED 1 // Set to 0 to disable the wrong-direction stop-and-retry logic
-#else
-#define ENC_DIRECTION_CORRECTION_ENABLED 0
-#endif
-#endif
-
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #ifdef RATGDO_USE_ENCODER
 #include "esphome/components/sensor/sensor.h"
@@ -32,10 +24,9 @@
 #include "esphome/core/preferences.h"
 
 #include <bitset>
-#include <type_traits>
 #include <utility>
 
-#include "callbacks.h"
+#include "door_control.h"
 #include "macros.h"
 #include "observable.h"
 #include "protocol.h"
@@ -147,7 +138,9 @@ struct __attribute__((packed)) RATGDOEncoderSettings {
 using protocol::Args;
 using protocol::Result;
 
-class RATGDOComponent : public Component {
+class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
+    friend class DoorControl<RATGDOComponent>;
+
 public:
     RATGDOComponent()
     {
@@ -208,8 +201,6 @@ public:
     observable<VehicleLeavingState, RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS> vehicle_leaving_state { VehicleLeavingState::NO };
 #endif
 
-    OnceCallbacks<void(DoorState)> on_door_state_;
-
     single_observable<bool> sync_failed { false };
 
     void set_output_gdo_pin(InternalGPIOPin* pin) { this->output_gdo_pin_ = pin; }
@@ -226,27 +217,20 @@ public:
     void set_dry_contact_close_sensor(esphome::binary_sensor::BinarySensor* dry_contact_close_sensor_);
     void set_discrete_open_pin(InternalGPIOPin* pin) { this->protocol_.set_discrete_open_pin(pin); }
     void set_discrete_close_pin(InternalGPIOPin* pin) { this->protocol_.set_discrete_close_pin(pin); }
+    void set_discrete_controls(bool discrete) { this->protocol_.set_discrete_controls(discrete); }
 
 #ifdef RATGDO_USE_ENCODER
     // encoder methods
     void set_encoder_sensor(esphome::sensor::Sensor* s);
     void set_reverse_encoder(bool r) { this->flags_.reverse_encoder = r; }
-    void reset_encoder_calibration();
-    void on_encoder_update(int16_t raw);
-    void check_encoder_stopped();
-    void recalculate_encoder_state();
-    void encoder_apply_state(int16_t raw);
     void set_encoder_pin_a(InternalGPIOPin* pin) { enc_pin_a_ = pin; }
     void set_encoder_pin_b(InternalGPIOPin* pin) { enc_pin_b_ = pin; }
 #endif
 
     Result call_protocol(Args args) { return this->protocol_.call(args); }
 
-    void set_resolved_door_state(const DoorState door_state);
-    void received(const DoorState door_state);
-#ifdef RATGDO_USE_ENCODER
-    void encoder_received(const DoorState door_state);
-#endif
+    // received(DoorState), the door commands and the encoder handling are in DoorControl
+    using DoorControl<RATGDOComponent>::received;
     void received(const LightState light_state);
     void received(const LockState lock_state);
     void received(const ObstructionState obstruction_state);
@@ -261,14 +245,7 @@ public:
     void received(const BatteryState pdc);
 
     // door
-    void door_toggle();
-    void door_open();
-    void door_close();
-    void door_stop();
-
-    void door_action(DoorAction action);
     void ensure_door_action(DoorAction action, uint32_t delay = 1500);
-    void door_move_to_position(float position);
     void set_door_position(float door_position) { this->door_position = door_position; }
     void set_opening_duration(float duration);
     void set_closing_duration(float duration);
@@ -369,45 +346,6 @@ public:
     using Component::set_interval;
     using Component::set_timeout;
 
-    void set_door_state_expiry();
-    void cancel_door_state_expiry();
-
-    // Register a one-shot door state callback with automatic expiry.
-    //
-    // Handles secplus1's nested callback chains where opening from
-    // STOPPED requires multiple state transitions:
-    //
-    //   on_door_state(outer_cb)          // wait for CLOSING
-    //     → set_door_state_expiry()      // expiry A
-    //     → [door reports CLOSING]
-    //       → outer_cb fires, calls:
-    //         toggle_door()
-    //         on_door_state(inner_cb)    // wait for STOPPED
-    //           → set_door_state_expiry() // expiry B (replaces A)
-    //           → [door reports STOPPED]
-    //             → inner_cb fires
-    //               toggle_door()        // door now opening
-    //               count()==0 → cancel expiry B
-    //
-    // The user callback runs BEFORE the expiry check because it may
-    // re-arm the chain by calling on_door_state() again. If it does,
-    // the new call sets expiry B which replaces expiry A (same timeout
-    // ID = replace, not add). We only cancel expiry when count()==0,
-    // meaning no new callback was queued — otherwise we'd cancel
-    // expiry B here and leave the inner callback without protection.
-    template <typename F>
-    void on_door_state(F&& callback)
-    {
-        using Cb = std::decay_t<F>;
-        this->on_door_state_([this, cb = Cb(std::forward<F>(callback))](DoorState s) {
-            cb(s);
-            if (!this->on_door_state_.count()) {
-                this->cancel_door_state_expiry();
-            }
-        });
-        this->set_door_state_expiry();
-    }
-
     // children subscriptions — type-safe templates (no std::function)
     // Callbacks must be trivially copyable and fit in Callback storage
     // (3 * sizeof(void*)), e.g. [this] or [this, f] lambdas.
@@ -502,6 +440,16 @@ protected:
 #endif
     } flags_ { 0 };
 
+    // What DoorControl waits for after it sent a STOP (door_control.h)
+    DoorPending door_pending_ { DoorPending::NONE };
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+    DoorState stopped_from_ { DoorState::UNKNOWN }; // limit-switch boards: the direction a STOP ended
+#endif
+#ifdef RATGDO_USE_ENCODER
+    uint8_t enc_move_gaps_ { 0 }; // gaps measured in the current move (here to fill padding)
+#endif
+    float door_pending_position_ { 0 };
+
 #ifdef RATGDO_USE_ENCODER
     esphome::sensor::Sensor* encoder_sensor_ { nullptr };
     ESPPreferenceObject encoder_pref_;
@@ -511,13 +459,15 @@ protected:
     int8_t enc_last_dir_ { 0 }; // sign of last delta: +1 increasing, -1 decreasing
     int8_t enc_travel_dir_ { 0 }; // direction of current/last move, latched from first tick; immune to end-of-travel oscillation
     int8_t enc_reverse_count_ { 0 }; // consecutive steps opposite to enc_travel_dir_; used to confirm real reversals
+    int8_t enc_intended_dir_ { 0 }; // intended motion: +1=open, -1=close, 0=none
     DoorState protocol_door_state_ { DoorState::UNKNOWN };
     DoorState encoder_door_state_ { DoorState::UNKNOWN };
     uint32_t encoder_motion_onset_ms_ { 0 };
 
-    int8_t enc_intended_dir_ { 0 }; // intended motion: +1=open, -1=close, 0=none
-    bool enc_dir_correction_pending_ { false }; // set when wrong direction detected and correction is pending
-    int8_t enc_dir_correction_intended_ { 0 }; // direction to retry: +1=open, -1=close
+    uint32_t enc_last_step_ms_ { 0 };
+    uint32_t enc_stop_commanded_ms_ { 0 }; // when ratgdo sent a pulse that can stop the door mid-travel; 0 if none
+    uint16_t enc_move_gap_ms_ { 0 }; // largest gap between steps of the current move
+    uint16_t enc_last_move_gap_ms_ { 0 }; // largest gap of the last move with ENC_MIN_MOVE_GAPS gaps
     InternalGPIOPin* enc_pin_a_ { nullptr };
     InternalGPIOPin* enc_pin_b_ { nullptr };
 #endif
@@ -619,9 +569,7 @@ namespace scheduler_ids {
         TIMEOUT_DOOR_ACTION,
         TIMEOUT_MOVE_TO_POSITION,
         TIMEOUT_CLEAR_MOTION,
-        // Shared by RATGDOComponent and Secplus1 — safe because only one
-        // protocol is compiled at a time (#ifdef PROTOCOL_SECPLUSV1) and
-        // both use ratgdo_ as the scheduler owner.
+        // Secplus1's door state callbacks (scheduler owner ratgdo_)
         TIMEOUT_DOOR_STATE_EXPIRY,
         TIMEOUT_PRESENCE_DETECT_WINDOW,
         TIMEOUT_CLEAR_PRESENCE,
@@ -629,6 +577,8 @@ namespace scheduler_ids {
         TIMEOUT_SYNC,
         INTERVAL_STATUS_WATCHDOG,
         TIMEOUT_ENCODER_STOPPED,
+        TIMEOUT_DOOR_PENDING_EXPIRY, // DoorControl; Secplus1 has TIMEOUT_DOOR_STATE_EXPIRY
+        TIMEOUT_DIR_CORRECTION, // the wrong-direction correction's STOP
     };
 } // namespace scheduler_ids
 
