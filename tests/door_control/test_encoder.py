@@ -199,6 +199,23 @@ def test_stop_during_calibration_learns_no_end(dc: Door) -> None:
     assert dc.state == "STOPPED"
 
 
+def test_stop_between_steps_during_calibration_learns_no_end(dc: Door) -> None:
+    """The Stop comes after the last step, as it usually does: the door halts on it."""
+    dc.load(0, 0, 0, True, False)
+    m = dc.mark()
+    dc.open().steps(6, +1, 300).wait(200).stop().wait(3000)
+    assert dc.calibration[4] is False, dc.trace(m)
+    assert dc.state == "STOPPED"
+
+
+def test_toggle_between_steps_during_calibration_learns_no_end(dc: Door) -> None:
+    dc.load(0, 0, 0, True, False)
+    m = dc.mark()
+    dc.steps(6, +1, 300).wait(200).toggle().wait(3000)
+    assert dc.calibration[4] is False, dc.trace(m)
+    assert dc.state == "STOPPED"
+
+
 def test_learned_duration_is_the_travel_time(dc: Door) -> None:
     dc.calibrated(at=0)
     dc.open().steps(100, +1, 100).wait(3000)

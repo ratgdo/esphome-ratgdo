@@ -697,7 +697,8 @@ void DoorControl<Host>::check_encoder_stopped()
     // mid-travel, unless the door kept going past its coast (the wall button restarted it, or it
     // reversed) and stopped by itself later
     const uint32_t stop_ms = this->host_()->enc_stop_commanded_ms_;
-    const bool stop_commanded = stop_ms != 0 && this->host_()->enc_last_step_ms_ - stop_ms <= ENC_STOPPED_WATCHDOG_MS;
+    // Signed: the stop usually comes after the door's last step
+    const bool stop_commanded = stop_ms != 0 && static_cast<int32_t>(this->host_()->enc_last_step_ms_ - stop_ms) <= static_cast<int32_t>(ENC_STOPPED_WATCHDOG_MS);
     this->host_()->enc_stop_commanded_ms_ = 0;
 
     // Clear enc_travel_dir_ now so the next move starts with a fresh latch.
