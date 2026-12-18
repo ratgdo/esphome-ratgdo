@@ -689,6 +689,8 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
 template <typename Host>
 uint32_t DoorControl<Host>::encoder_stopped_ms_()
 {
+    // Openers slow down near the limit to arrive quietly (soft stop), so the gaps grow at the end of
+    // every move: the largest one sets the watchdog, never a fixed time or the first gap.
     // This move's gaps once it has one, so a fast move after a slow one is not held; until then the
     // last real move's, or the longest watchdog before any is known
     const uint32_t gap = this->host_()->enc_move_gap_ms_ != 0 ? this->host_()->enc_move_gap_ms_ : this->host_()->enc_last_move_gap_ms_;
