@@ -894,8 +894,10 @@ void DoorControl<Host>::check_encoder_stopped()
         : (this->host_()->flags_.reverse_encoder ? DoorState::CLOSED : DoorState::OPEN);
 
     if (stop_commanded && (!this->host_()->flags_.enc_min_cal || !this->host_()->flags_.enc_max_cal)) {
-        // Calibrating: an end is only learned where the door stopped by itself
+        // Calibrating: an end is only learned where the door stopped by itself. The count is
+        // saved, so a reboot resumes from where the door is
         this->host_()->flags_.enc_position_stop_pending = false;
+        update_pref = true;
         this->encoder_received(DoorState::STOPPED);
     } else if ((!this->host_()->flags_.enc_min_cal && decreasing) || (!this->host_()->flags_.enc_max_cal && !decreasing)) {
         // First time seeing this boundary direction — calibrate it.

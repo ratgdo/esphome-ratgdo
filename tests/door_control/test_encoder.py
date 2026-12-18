@@ -355,3 +355,28 @@ def test_a_turn_is_not_a_gap(dc: Door) -> None:
     dc.steps(1, -1).wait(4000).steps(1, +1).wait(2000)
     assert dc.state == "OPEN"
     assert dc.logs("Encoder stopped", m)
+
+
+def test_stop_while_calibrating_keeps_the_count_across_a_reboot(dc: Door) -> None:
+    """A Stop mid-travel while only the closed end is known saves where the door stopped, so after a
+    reboot the open end it then reaches is learned at its real count.
+    """
+    dc.load(0, 0, 0, True, False)  # closed end learned at 0, open end not yet
+    m = dc.mark()
+    dc.open().steps(6, +1, 300).stop().wait(5000)
+    saved = [
+        0,
+        0,
+        0,
+        1,
+        0,
+    ]  # what the reboot restores: the last save, or the boot calibration
+    for e in dc.since(m, "save"):
+        saved = [int(f.split("=")[1]) for f in e.text.split()]
+    assert saved[2] == 6, dc.trace(m)
+    dc.load(saved[0], saved[1], saved[2], bool(saved[3]), bool(saved[4]))
+    m = dc.mark()
+    dc.open().steps(94, +1, 300).wait(
+        12000
+    )  # on to the open end, 100 counts from closed
+    assert dc.calibration[1] == 100, dc.trace(m)
