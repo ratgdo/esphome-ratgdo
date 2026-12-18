@@ -206,3 +206,143 @@ def test_position_request_at_the_current_position_does_not_move(sp2: Door) -> No
     m = sp2.mark()
     sp2.position(0.5).wait(3000)
     assert sp2.actions(m) == [], sp2.trace(m)
+
+
+def test_opener_report_within_half_a_second_is_not_manual(sp2_enc: Door) -> None:
+    """The opener reports the move shortly after the encoder sees it: not a manual move."""
+    d = sp2_enc.calibrated(at=0)
+    d.received("CLOSED")
+    m = d.mark()
+    d.steps(3, +1, 200)  # 400 ms of motion the opener has not reported yet
+    assert not d.manually_operated, d.trace(m)
+    assert d.state == "CLOSED", d.trace(m)
+    d.received("OPENING").steps(10, +1, 200)
+    assert not d.manually_operated, d.trace(m)
+    assert d.states(m) == ["OPENING"], d.trace(m)
+
+
+def test_manual_operation_clears_when_the_opener_reports_motion(sp2_enc: Door) -> None:
+    d = sp2_enc.calibrated(at=0)
+    d.received("CLOSED")
+    d.steps(4, +1, 300)
+    assert d.manually_operated
+    d.received("OPENING")
+    assert not d.manually_operated
+    assert d.state == "OPENING"
+
+
+def test_manual_move_end_is_reported_by_the_encoder(sp2_enc: Door) -> None:
+    """While the manual latch is set the opener says nothing, so the encoder reports the stop."""
+    d = sp2_enc.calibrated(at=0)
+    d.received("CLOSED")
+    m = d.mark()
+    d.steps(30, +1, 300).wait(12000)
+    assert d.state == "STOPPED", d.trace(m)
+    assert d.door_position == 0.3
+    d.steps(70, +1, 150).wait(12000)
+    assert d.state == "OPEN", d.trace(m)
+
+
+def test_security_plus_has_no_wrong_direction_correction(sp2_enc: Door) -> None:
+    """The opener reports its own direction, so the dry contact stop-and-retry is off."""
+    d = sp2_enc.calibrated(at=50)
+    d.received("STOPPED")
+    m = d.mark()
+    d.close().steps(4, +1, 300).wait(12000)
+    assert not d.logs("Wrong direction", m), d.trace(m)
+    assert "STOP" not in d.actions(m), d.trace(m)
+
+
+def test_close_from_stopped_toggles_without_obstruction_sensor(sp2: Door) -> None:
+    """#598: openers without obstruction sensors ignore CLOSE, so a Close at STOPPED is a TOGGLE."""
+    sp2.received("STOPPED")
+    sp2.close()
+    assert sp2.actions() == ["TOGGLE"], sp2.trace()
+    assert sp2.logs("Close using TOGGLE")
+
+
+def test_close_from_stopped_with_obstruction_sensor(sp2: Door) -> None:
+    sp2.obstruction_sensor()
+    sp2.received("STOPPED")
+    sp2.close()
+    assert sp2.actions() == ["CLOSE"], sp2.trace()
+
+
+def test_delayed_close_from_stopped_stays_a_toggle(sp2_delay: Door) -> None:
+    """#598: the closing delay sends the action it held back, not a CLOSE the opener ignores."""
+    sp2_delay.received("STOPPED").closing_delay(5)
+    sp2_delay.close().wait(4999)
+    assert sp2_delay.actions() == [], sp2_delay.trace()
+    sp2_delay.wait(1)
+    assert sp2_delay.actions() == ["TOGGLE"], sp2_delay.trace()
+
+
+def test_closing_delay_holds_back_a_toggle_that_can_close(sp2_delay: Door) -> None:
+    """A Toggle away from CLOSED may close the door, so it waits out the closing delay."""
+    sp2_delay.received("OPEN").closing_delay(5)
+    sp2_delay.toggle().wait(4999)
+    assert sp2_delay.actions() == [], sp2_delay.trace()
+    sp2_delay.wait(1)
+    assert sp2_delay.actions() == ["TOGGLE"], sp2_delay.trace()
+
+
+def test_closing_delay_does_not_hold_back_a_toggle_at_closed(sp2_delay: Door) -> None:
+    """A Toggle at CLOSED opens the door: no delay."""
+    sp2_delay.received("CLOSED").closing_delay(5)
+    sp2_delay.toggle()
+    assert sp2_delay.actions() == ["TOGGLE"], sp2_delay.trace()
+
+
+def test_close_fallback_queries_a_door_still_closing(sp2: Door) -> None:
+    """#701: a door slower than its closing duration is queried, not assumed CLOSED."""
+    sp2.received("OPEN").durations(10, 10)
+    sp2.close().received("CLOSING")
+    m = sp2.mark()
+    sp2.wait(11999)
+    assert not sp2.since(m, "query_status"), sp2.trace(m)
+    sp2.wait(1)
+    assert len(sp2.since(m, "query_status")) == 1, sp2.trace(m)
+    assert sp2.state == "CLOSING", sp2.trace(m)
+    assert "CLOSED" not in sp2.states(m), sp2.trace(m)
+
+
+def test_close_fallback_does_not_report_a_reversed_door_closed(sp2: Door) -> None:
+    """#701: a close that reverses partway is queried at the deadline and stays OPENING."""
+    sp2.received("OPEN").durations(10, 10)
+    sp2.close().received("CLOSING").wait(6000).received("OPENING")
+    m = sp2.mark()
+    sp2.wait(7000)
+    assert len(sp2.since(m, "query_status")) == 1, sp2.trace(m)
+    assert sp2.state == "OPENING", sp2.trace(m)
+    assert sp2.states(m) == [], sp2.trace(m)
+
+
+def test_close_fallback_is_quiet_once_the_door_closed(sp2: Door) -> None:
+    sp2.received("OPEN").durations(10, 10)
+    m = sp2.mark()
+    sp2.close().received("CLOSING").wait(9000).received("CLOSED").wait(10000)
+    assert not sp2.since(m, "query_status"), sp2.trace(m)
+
+
+def test_close_fallback_waits_out_the_closing_delay(sp2_delay: Door) -> None:
+    """#701: the fallback deadline is closing delay + closing duration + 2 s after the Close."""
+    sp2_delay.received("OPEN").durations(10, 10).closing_delay(5)
+    m = sp2_delay.mark()
+    sp2_delay.close().wait(5000).received("CLOSING").wait(11999)
+    assert not sp2_delay.since(m, "query_status"), sp2_delay.trace(m)
+    sp2_delay.wait(1)
+    assert len(sp2_delay.since(m, "query_status")) == 1, sp2_delay.trace(m)
+    assert sp2_delay.state == "CLOSING", sp2_delay.trace(m)
+
+
+def test_open_fallback_queries_a_door_still_opening(sp2: Door) -> None:
+    """#701: a door slower than its opening duration is queried, not assumed OPEN."""
+    sp2.received("CLOSED").durations(10, 10)
+    sp2.open().received("OPENING")
+    m = sp2.mark()
+    sp2.wait(11999)
+    assert not sp2.since(m, "query_status"), sp2.trace(m)
+    sp2.wait(1)
+    assert len(sp2.since(m, "query_status")) == 1, sp2.trace(m)
+    assert sp2.state == "OPENING", sp2.trace(m)
+    assert "OPEN" not in sp2.states(m), sp2.trace(m)
