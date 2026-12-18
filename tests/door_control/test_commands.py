@@ -888,3 +888,36 @@ def test_secplus2_open_after_a_cancelled_position_close_reports_the_door_rising(
     m = sp2_delay.mark()
     sp2_delay.open().received("OPENING").wait(3000)
     assert sp2_delay.door_position > start, sp2_delay.trace(m)
+
+
+@known_bug(
+    "A Stop after a Toggle and a Close while opening leaves the held-back Toggle to restart the door"
+)
+def test_stop_after_a_toggle_and_a_close_while_opening_sends_one_stop(
+    dc_delay: Door,
+) -> None:
+    """The delay holds the Toggle back, the Close while opening sends a STOP: a Stop then drops
+    what waits behind that STOP and the held-back Toggle, with no second pulse.
+    """
+    dc_delay.durations(18, 18).closing_delay(5).calibrated(at=50)
+    dc_delay.open().steps(6, +1, 150)
+    m = dc_delay.mark()
+    dc_delay.toggle().wait(500).close().wait(300).stop().steps(1, +1, 150).wait(9000)
+    assert dc_delay.actions(m) == ["STOP"], dc_delay.trace(m)
+
+
+@known_bug(
+    "A position request while opening leaves the held-back Toggle to go out after its STOP"
+)
+def test_position_while_opening_during_a_held_back_toggle_cancels_the_toggle(
+    dc_delay: Door,
+) -> None:
+    """A position request while the door opens stops it first: the Toggle the delay holds back
+    must not go out after that STOP and restart the door.
+    """
+    dc_delay.durations(18, 18).closing_delay(5).calibrated(at=20)
+    dc_delay.open().steps(6, +1, 150)
+    m = dc_delay.mark()
+    dc_delay.toggle().steps(30, +1, 150).position(0.2).steps(3, +1, 150).wait(20000)
+    # STOP, then the move down once at rest (held back by the delay), ended by its timer
+    assert dc_delay.actions(m) == ["STOP", "CLOSE", "STOP"], dc_delay.trace(m)
