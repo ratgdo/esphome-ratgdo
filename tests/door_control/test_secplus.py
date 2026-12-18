@@ -532,9 +532,6 @@ def test_wall_started_move_queries_the_status_if_the_end_is_not_reported(
     assert sp2.since(m, "query_status"), sp2.trace(m)
 
 
-@known_bug(
-    "#699: a move started from the wall arms no status query, so a lost final report sticks"
-)
 def test_wall_started_open_queries_the_status_if_the_end_is_not_reported(
     sp2: Door,
 ) -> None:
