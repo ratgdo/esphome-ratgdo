@@ -617,7 +617,11 @@ void DoorControl<Host>::send_action_(DoorAction action)
     // A pulse while the door moves with no output of its own is a press of the single button,
     // which stops the opener (or reverses it, on some): what comes next waits for it to settle
     const bool moving_press = action != DoorAction::STOP && this->host_()->door_pending_ == DoorPending::NONE
-        && (state == DoorState::OPENING || state == DoorState::CLOSING)
+        && (state == DoorState::OPENING || state == DoorState::CLOSING
+#ifdef RATGDO_USE_ENCODER
+            || moving // also in a move's first steps, before the door reads moving
+#endif
+            )
         && !this->host_()->protocol_.has_output_for(action);
 #ifdef RATGDO_USE_ENCODER
     if (moving_press) {
@@ -840,6 +844,11 @@ template <typename Host>
 void DoorControl<Host>::check_encoder_stopped()
 {
     ESP_LOGI(TAG, "Encoder stopped: step=%d min=%d max=%d dir=%d", this->host_()->enc_last_, this->host_()->enc_min_, this->host_()->enc_max_, this->host_()->enc_travel_dir_);
+#ifdef PROTOCOL_DRYCONTACT
+    // The door is at rest, however it stopped (the wall button, even in a move's first steps): a
+    // move's timer would now restart it. A move queued behind a STOP arms its own below
+    this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+#endif
     bool update_pref = false;
 
     // Use the latched travel direction rather than enc_last_dir_ so that
