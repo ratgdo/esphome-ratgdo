@@ -177,7 +177,7 @@ def test_stop_cancels_the_close_queued_behind_a_stop(dc: Door) -> None:
     m = dc.mark()
     dc.close().wait(500).stop().wait(3000)
     assert dc.actions(m) == ["STOP"], dc.trace(m)
-    assert dc.state == "STOPPED"
+    assert dc.state == "STOPPED", dc.trace(m)
 
 
 @known_bug(
@@ -198,12 +198,12 @@ def test_close_while_a_position_move_closes_goes_all_the_way(dc: Door) -> None:
     dc.calibrated(at=100).durations(10, 10)
     m = dc.mark()
     dc.position(0.5).steps(8, -1, 100)
-    assert dc.state == "CLOSING"
+    assert dc.state == "CLOSING", dc.trace(m)
     dc.close()
-    assert not dc.timer_pending("move_to_position")
+    assert not dc.timer_pending("move_to_position"), dc.trace(m)
     dc.steps(92, -1, 100).wait(3000)
-    assert dc.actions(m) == ["CLOSE"]
-    assert dc.state == "CLOSED"
+    assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+    assert dc.state == "CLOSED", dc.trace(m)
 
 
 @known_bug("A position request does not replace a Close waiting for the door to stop")
@@ -213,7 +213,7 @@ def test_position_request_while_a_close_waits_replaces_it(dc: Door) -> None:
     m = dc.mark()
     dc.close().position(0.5).wait(3000)
     assert dc.actions(m) == ["STOP", "OPEN"], dc.trace(m)
-    assert dc.logs("Moving to position 0.50", m)
+    assert dc.logs("Moving to position 0.50", m), dc.trace(m)
 
 
 @known_bug("An Open while a STOP lands sends another pulse before the door is at rest")
@@ -264,7 +264,7 @@ def test_stop_between_steps_during_calibration_learns_no_end(dc: Door) -> None:
     m = dc.mark()
     dc.open().steps(6, +1, 300).wait(200).stop().wait(3000)
     assert dc.calibration[4] is False, dc.trace(m)
-    assert dc.state == "STOPPED"
+    assert dc.state == "STOPPED", dc.trace(m)
 
 
 @known_bug("A Toggle between two steps during calibration is learned as an end")
@@ -273,7 +273,7 @@ def test_toggle_between_steps_during_calibration_learns_no_end(dc: Door) -> None
     m = dc.mark()
     dc.steps(6, +1, 300).wait(200).toggle().wait(3000)
     assert dc.calibration[4] is False, dc.trace(m)
-    assert dc.state == "STOPPED"
+    assert dc.state == "STOPPED", dc.trace(m)
 
 
 @known_bug("An Open to a door calibrating a close is learned as an end")
@@ -300,9 +300,9 @@ def test_first_step_after_boot_waits_the_longest_watchdog(dc: Door) -> None:
     """No step gap is known yet, so a slow door is not cut off before its second step."""
     dc.calibrated(at=50)
     dc.steps(1, +1).wait(9999)
-    assert dc.timer_pending("encoder_stopped")
+    assert dc.timer_pending("encoder_stopped"), dc.trace()
     dc.wait(1)
-    assert not dc.timer_pending("encoder_stopped")
+    assert not dc.timer_pending("encoder_stopped"), dc.trace()
 
 
 @known_bug(
@@ -343,7 +343,7 @@ def test_close_while_opening_is_sent_if_the_door_opens_instead(sp2: Door) -> Non
     m = sp2.mark()
     sp2.close().wait(500).received("OPEN")
     # Through door_close(): without an obstruction sensor the opener may ignore CLOSE, so TOGGLE
-    assert sp2.actions(m) == ["STOP", "TOGGLE"]
+    assert sp2.actions(m) == ["STOP", "TOGGLE"], sp2.trace(m)
 
 
 @known_bug(
@@ -355,4 +355,4 @@ def test_close_while_opening_is_sent_as_close_with_an_obstruction_sensor(
     sp2.obstruction_sensor().received("CLOSED").open().received("OPENING")
     m = sp2.mark()
     sp2.close().wait(500).received("OPEN")
-    assert sp2.actions(m) == ["STOP", "CLOSE"]
+    assert sp2.actions(m) == ["STOP", "CLOSE"], sp2.trace(m)
