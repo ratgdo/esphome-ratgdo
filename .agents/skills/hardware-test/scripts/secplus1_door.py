@@ -125,7 +125,9 @@ async def run(args: argparse.Namespace, ev) -> None:
     if "door" not in key:
         raise SystemExit("the ratgdo build has no door cover entity")
     door = {"state": start, "last_dir": "OPENING", "timer": None}
-    triggers = [parse_trigger(at) for at, _ in commands]  # bad ones stop the run before anything is sent
+    triggers = [
+        parse_trigger(at) for at, _ in commands
+    ]  # bad ones stop the run before anything is sent
     changed = asyncio.Event()  # a toggle heard or a state decoded
     tasks = []
     queries = [0]  # status queries the fake answered; none means the line is dead
