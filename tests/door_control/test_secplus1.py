@@ -81,6 +81,20 @@ def test_stop_while_opening_is_one_toggle(sp1: Door) -> None:
     assert sp1.state == "STOPPED"
 
 
+def test_close_right_after_a_stop_while_closing_keeps_the_stop_sequence(
+    sp1: Door,
+) -> None:
+    """A Close sent before the Stop's reversal is reported waits behind the STOP: the Stop's
+    second toggle still goes out at OPENING, and the Close goes out once the door is at rest.
+    """
+    sp1.opener("OPEN").close().wait(600).opener("CLOSING")
+    m = sp1.mark()
+    sp1.stop().wait(300).close().wait(300).opener("OPENING")
+    assert sp1.toggles(m) == 2, sp1.trace(m)
+    sp1.wait(600).opener("STOPPED").wait(3000)
+    assert sp1.toggles(m) == 3, sp1.trace(m)
+
+
 def test_stop_while_closing_toggles_again_once_it_reverses(sp1: Door) -> None:
     """A toggle while closing reverses the door; the second toggle stops it."""
     sp1.opener("OPEN").close().wait(600).opener("CLOSING")
