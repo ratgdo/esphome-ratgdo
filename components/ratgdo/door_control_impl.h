@@ -458,7 +458,10 @@ void DoorControl<Host>::door_close()
 template <typename Host>
 void DoorControl<Host>::door_stop()
 {
-    if (*this->host_()->door_state != DoorState::OPENING && *this->host_()->door_state != DoorState::CLOSING) {
+    // A STOP on its way means the door moves, even while its state still reads at rest (a
+    // correction caught early): the Stop then replaces what waited behind it
+    if (*this->host_()->door_state != DoorState::OPENING && *this->host_()->door_state != DoorState::CLOSING
+        && this->host_()->door_pending_ == DoorPending::NONE) {
         ESP_LOGW(TAG, "The door is not moving.");
         return;
     }

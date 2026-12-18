@@ -308,3 +308,13 @@ def test_position_during_an_early_correction_waits_for_the_stop(dc: Door) -> Non
     dc.wait(3000)
     assert dc.actions(m) == ["TOGGLE", "STOP", "CLOSE"], dc.trace(m)
     assert dc.logs("Moving to position 0.20", m), dc.trace(m)
+
+
+def test_stop_during_an_early_correction_cancels_the_retry(dc: Door) -> None:
+    """The state still reads STOPPED while the correction's STOP lands: a Stop replaces the retry."""
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(2, +1, 100).wait(600)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+    dc.stop().wait(3000)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
