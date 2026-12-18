@@ -139,3 +139,17 @@ def test_secplus1_second_stop_while_the_first_reverses(sp1: Door) -> None:
     # sends a third toggle on top of the sequence's second
     sp1.stop().wait(600).opener("OPENING").stop().wait(600).opener("STOPPED").wait(3000)
     assert sp1.toggles(m) == 2, sp1.trace(m)
+
+
+@known_bug(
+    "#314: a position request a hair from the current one sends a move and a STOP too soon to land"
+)
+def test_position_request_at_the_current_position_does_not_move(sp2: Door) -> None:
+    """After a move to 50%, the estimate is 0.51; asking for 50% again sends CLOSE and then STOP
+    49 ms later, before the opener acts on the CLOSE, so the door runs all the way to the end.
+    """
+    sp2.durations(10, 10).received("CLOSED")
+    sp2.position(0.5).received("OPENING").wait(5100).received("STOPPED").wait(500)
+    m = sp2.mark()
+    sp2.position(0.5).wait(3000)
+    assert sp2.actions(m) == [], sp2.trace(m)
