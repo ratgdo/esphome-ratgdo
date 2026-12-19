@@ -743,17 +743,11 @@ void DoorControl<Host>::send_action_(DoorAction action, DoorIntent intent)
         ESP_LOGI(TAG, "Door command already sent");
         return;
     }
-    [[maybe_unused]] const DoorState state = *this->host_()->door_state; // read by encoder and dry contact builds
+    [[maybe_unused]] const DoorState state = *this->host_()->door_state; // read by dry contact builds
 #ifdef RATGDO_USE_ENCODER
-    // A STOP, or any pulse while the door moves (also in the half second before its motion is
-    // reported), can stop it mid-travel: the encoder must not learn where it stops as an end.
-    // Marked when the pulse goes out, which a closing delay holds back
-    const uint32_t now = millis();
-    const bool moving = state == DoorState::OPENING || state == DoorState::CLOSING
-        || (this->host_()->enc_travel_dir_ != 0 && now - this->host_()->enc_last_step_ms_ < ENC_STOPPED_WATCHDOG_MS);
-    if (action == DoorAction::STOP || moving) {
-        this->host_()->enc_stop_commanded_ms_ = std::max<uint32_t>(now, 1);
-    }
+    // Marked when the pulse goes out, which a closing delay holds back; Security+ 2.0 marks it
+    // again when a busy line lets it go (door_press_sent)
+    this->mark_stop_commanded_(action);
 #endif
 #ifdef PROTOCOL_DRYCONTACT
     // A pulse while the door moves with no output of its own is a press of the single button,
@@ -788,6 +782,22 @@ void DoorControl<Host>::send_action_(DoorAction action, DoorIntent intent)
 }
 
 // The door state, or the direction of a press not yet answered: a Stop right after an Open stops it
+#ifdef RATGDO_USE_ENCODER
+// A STOP, or any pulse while the door moves (also in the half second before its motion is
+// reported), can stop it mid-travel: the encoder must not learn where it stops as an end
+template <typename Host>
+void DoorControl<Host>::mark_stop_commanded_(DoorAction action)
+{
+    const uint32_t now = millis();
+    const DoorState state = *this->host_()->door_state;
+    const bool moving = state == DoorState::OPENING || state == DoorState::CLOSING
+        || (this->host_()->enc_travel_dir_ != 0 && now - this->host_()->enc_last_step_ms_ < ENC_STOPPED_WATCHDOG_MS);
+    if (action == DoorAction::STOP || moving) {
+        this->host_()->enc_stop_commanded_ms_ = std::max<uint32_t>(now, 1);
+    }
+}
+#endif
+
 template <typename Host>
 DoorState DoorControl<Host>::effective_state_()
 {
@@ -804,6 +814,9 @@ void DoorControl<Host>::door_press_sent(DoorAction action, DoorIntent intent)
     if (action != DoorAction::STOP) {
         press.motor_on = false; // a MOTOR_ON between this press and a STOP behind it counts
     }
+#ifdef RATGDO_USE_ENCODER
+    this->mark_stop_commanded_(action); // a busy line can hold it past the coast window
+#endif
     // Where the door was headed: a press before this one, unanswered, may be moving it already
     press.direction = this->press_direction_(action, intent, this->effective_state_());
     press.ms = millis();

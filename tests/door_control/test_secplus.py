@@ -550,3 +550,17 @@ def test_wall_started_move_that_reports_its_end_sends_no_query(sp2: Door) -> Non
     sp2.received("CLOSING").wait(9000).received("CLOSED").wait(60_000)
     sp2.received("OPENING").wait(9000).received("OPEN").wait(60_000)
     assert not sp2.since(m, "query_status"), sp2.trace(m)
+
+
+def test_stop_held_by_a_busy_line_during_calibration_learns_no_end(
+    sp2_enc: Door,
+) -> None:
+    """The STOP goes out 3 s after the press: where the door stops on it is no end."""
+    d = sp2_enc.load(0, 0, 0, False, False)
+    d.sp2_status("CLOSING").line_busy()
+    m = d.mark()
+    d.steps(3, -1, 300).stop().steps(10, -1, 300).free_line(100).steps(1, -1).wait(
+        12000
+    )
+    assert d.actions(m) == ["STOP"], d.trace(m)
+    assert d.calibration[3] is False, d.trace(m)

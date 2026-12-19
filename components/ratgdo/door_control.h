@@ -123,6 +123,9 @@ protected:
 #endif
     bool moving_(DoorState state);
     DoorState effective_state_();
+#ifdef RATGDO_USE_ENCODER
+    void mark_stop_commanded_(DoorAction action);
+#endif
 #ifdef PROTOCOL_SECPLUSV2
     bool press_unanswered_();
     // The helpers below have one caller each and are inlined into it: a function costs more flash
