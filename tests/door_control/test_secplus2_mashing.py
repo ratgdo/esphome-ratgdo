@@ -62,8 +62,8 @@ class Opener:
         door.sp2_status(state)
 
     def quirk(self, action: int) -> bool:
-        """The bench openers: the motor starts MOTOR_START_MS after an OPEN, a STOP before then
-        is answered with STOPPED, and a CLOSE at CLOSED with CLOSING and nothing after."""
+        """The bench openers: the motor starts MOTOR_START_MS after an OPEN and sends MOTOR_ON, a
+        STOP before then is answered with STOPPED and no MOTOR_ON, and a CLOSE at CLOSED with CLOSING and nothing after."""
         if not self.bench_quirks:
             return False
         if action == OPEN and self.state == "CLOSED" and self.starts_at is None:
@@ -146,6 +146,7 @@ class Opener:
                 self.starts_at = None
                 self.state = self.last_move = "OPENING"
                 self.report_at = now + self.status_delay_ms
+                self.door.sp2_motor_on()
             if self.state in ("OPENING", "CLOSING") and self.starts_at is None:
                 self.move(10)
             if self.report_at is not None and now >= self.report_at:

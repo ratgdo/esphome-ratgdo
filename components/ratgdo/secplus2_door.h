@@ -48,6 +48,8 @@ public:
     void sync_started() { this->sync_flags_.sync_probe_unanswered = this->sync_flags_.sync_code_jumped = false; }
     // An OPENINGS or PAIRED_DEVICES reply; status_received() counts a STATUS
     void sync_reply_received() { this->sync_flags_.sync_probe_unanswered = false; }
+    // The motor ran since the last STATUS: a STOPPED after it is not taken for CLOSED
+    void motor_on_received() { this->press_.motor_on = true; }
 
 protected:
     // The door, light, lock, obstruction and learn states in a STATUS packet
@@ -93,6 +95,7 @@ protected:
         bool toggle_closes : 1;
         bool release_pending : 1;
         bool unanswered : 1;
+        bool motor_on : 1; // a MOTOR_ON came since the last STATUS
     };
     // The busy line, for the 5 s warning
     struct Line {

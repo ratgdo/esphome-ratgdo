@@ -90,9 +90,11 @@ uint8_t CommandQueue::add(const Command& cmd, bool toggle_closes)
         change = this->replace(added.type);
     }
 
-    if (this->full()) {
+    // The last slot is kept for a door command: a Stop always fits. Door commands replace each
+    // other, so only a toggle queued behind an absolute command can find the queue full
+    if (this->entries_.size() >= (added.is_door() ? SIZE : SIZE - 1)) {
         ESP_LOGW(TAG, "Command queue full, dropping %s", LOG_STR_ARG(CommandType_to_string(added.type)));
-        return change;
+        return change | (added.is_door() ? DOOR_DROPPED : 0);
     }
     // Door commands go ahead of every other kind
     size_t doors = 0;

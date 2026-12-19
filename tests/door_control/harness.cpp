@@ -683,6 +683,8 @@ void dc_sp2_status(FakeHost* h, int nibble, int byte1, int byte2)
     h->protocol_.status_received(esphome::ratgdo::secplus2::Command(esphome::ratgdo::secplus2::CommandType::STATUS,
         static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1), static_cast<uint8_t>(byte2)));
 }
+// A MOTOR_ON packet from the opener
+void dc_sp2_motor_on(FakeHost* h) { h->protocol_.motor_on_received(); }
 // The line is busy: packets wait until dc_sp2_transmit()
 void dc_sp2_line_busy(FakeHost* h, int busy) { h->protocol_.line_busy = busy; }
 // A loop pass with a time read `earlier` ms before now, as a cached loop start time would be

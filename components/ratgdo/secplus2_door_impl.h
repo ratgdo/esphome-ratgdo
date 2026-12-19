@@ -297,11 +297,13 @@ DoorState Secplus2Door<Host>::door_state_reported(DoorState door_state)
         // A status with the state from before the press can predate it: only a change answers it
         this->press_.unanswered = false;
     }
+    const bool motor_ran = this->press_.motor_on;
+    this->press_.motor_on = false; // from here on, a MOTOR_ON is news to the next status
     const auto* ratgdo = this->host_()->ratgdo_;
-    if (stop_answered && door_state == DoorState::STOPPED && *ratgdo->door_state == DoorState::CLOSED
+    if (stop_answered && !motor_ran && door_state == DoorState::STOPPED && *ratgdo->door_state == DoorState::CLOSED
         && *ratgdo->door_position == 0.0f) {
-        // A STOP that beat the motor is answered STOPPED with no OPENING: the door is still closed
-        ESP_LOGD(TAG, "Door never left CLOSED");
+        // A STOP that beat the motor is answered STOPPED with no OPENING and no MOTOR_ON: still closed
+        ESP_LOGI(TAG, "Door never left CLOSED");
         return DoorState::CLOSED;
     }
     return door_state;

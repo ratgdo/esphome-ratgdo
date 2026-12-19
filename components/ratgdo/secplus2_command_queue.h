@@ -63,7 +63,6 @@ public:
     uint8_t cancel_doors();
 
     bool empty() const { return this->entries_.empty(); }
-    bool full() const { return this->entries_.size() == SIZE; }
     size_t size() const { return this->entries_.size(); }
     const Entry& front() const { return this->entries_[0]; }
     const Entry& operator[](size_t i) const { return this->entries_[i]; }

@@ -16,6 +16,7 @@ from .door import (
     LOCK,
     OPEN,
     SET_TTC,
+    STOP,
     TOGGLE,
     Door,
 )
@@ -162,17 +163,33 @@ def test_query_after_a_clear_is_kept(q: Queue) -> None:
     assert len(q.contents()) == 3
 
 
-@pytest.mark.parametrize("last", [SET_TTC, DOOR_ACTION])
-def test_full_queue_drops_the_new_command(q: Queue, last: int) -> None:
-    """Door commands included: the queue is sized so that this does not happen in practice."""
+def test_full_queue_drops_the_new_command(q: Queue) -> None:
+    """The last slot is kept for a door command: other commands stop one short of full."""
     size = q.sp2.queue_size
     m = q.sp2.mark()
     q.ttc(range(size))
-    q.add(last, OPEN, 1, 1)
-    name = "SET_TTC" if last == SET_TTC else "DOOR_ACTION"
-    assert q.logs("queue full", m) == [f"W Command queue full, dropping {name}"]
+    assert q.logs("queue full", m) == ["W Command queue full, dropping SET_TTC"]
+    assert len(q.contents()) == size - 1
+    assert q.contents()[-1] == f"SET_TTC nibble=0 byte1=0 byte2={size - 2}"
+
+
+def test_stop_into_a_queue_of_other_commands_fits(q: Queue) -> None:
+    size = q.sp2.queue_size
+    q.ttc(range(size))
+    assert q.door(STOP) == 0
+    assert q.contents()[0] == "DOOR_ACTION nibble=3 byte1=1 byte2=1"
     assert len(q.contents()) == size
-    assert q.contents()[-1] == f"SET_TTC nibble=0 byte1=0 byte2={size - 1}"
+
+
+def test_door_command_refused_by_a_full_queue_is_reported_dropped(q: Queue) -> None:
+    """Only a toggle behind an absolute command can find it full; DoorControl hears of it."""
+    size = q.sp2.queue_size
+    q.ttc(range(size - 1))
+    q.door(OPEN)
+    m = q.sp2.mark()
+    assert q.door(TOGGLE) == DROPPED
+    assert q.logs("queue full", m) == ["W Command queue full, dropping DOOR_ACTION"]
+    assert len(q.contents()) == size
 
 
 def test_cancel_doors_leaves_the_rest(q: Queue) -> None:

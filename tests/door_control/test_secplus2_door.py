@@ -562,8 +562,9 @@ def test_delayed_position_close_replacing_a_queued_open_keeps_its_stop(
 
 
 def test_sequence_that_just_fits_goes_out_whole(sp2: Door) -> None:
+    """The last slot is kept for a door command, so three fit behind queue_size - 4."""
     sp2.line_busy()
-    queue_ttc(sp2, range(sp2.queue_size - 3))
+    queue_ttc(sp2, range(sp2.queue_size - 4))
     m = sp2.mark()
     sp2.learn(True)
     sp2.free_line(3000)
@@ -734,3 +735,36 @@ def test_door_command_waiting_too_long_is_dropped(
     door = ["DOOR_ACTION nibble=1", "DOOR_ACTION nibble=1"] if door_sent else []
     assert sent == [*door, "LIGHT nibble=1"]
     assert len(sp2.logs("waited too long", m)) == (0 if door_sent else 1)
+
+
+@pytest.mark.parametrize("motor_ran", [False, True])
+def test_stopped_at_closed_after_a_motor_on_still_closes(
+    sp2: Door, motor_ran: bool
+) -> None:
+    """No encoder: a STOPPED after a MOTOR_ON (its OPENING lost) is not CLOSED; the Close follows."""
+    sp2.obstruction_sensor().sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.open().wait(700)
+    if motor_ran:
+        sp2.sp2_motor_on()
+    sp2.close().wait(400).sp2_status("STOPPED").wait(1000)
+    pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
+    assert pressed[:2] == [
+        "DOOR_ACTION nibble=1 byte1=1 byte2=1",
+        "DOOR_ACTION nibble=3 byte1=1 byte2=1",
+    ]
+    assert pressed[2:] == (
+        ["DOOR_ACTION nibble=0 byte1=1 byte2=1"] if motor_ran else []
+    )
+    assert sp2.state == ("STOPPED" if motor_ran else "CLOSED")
+
+
+def test_position_move_aged_out_calls_off_its_stop(sp2: Door) -> None:
+    """A move to a position dropped after 5 s on a busy line takes its stop timer with it."""
+    sp2.durations(60, 60).sp2_status("STOPPED").line_busy()
+    m = sp2.mark()
+    sp2.position(0.7)
+    assert sp2.timer_pending("move_to_position")
+    sp2.wait(5100).free_line(100)
+    assert sp2.transmits(m) == []
+    assert not sp2.timer_pending("move_to_position")
