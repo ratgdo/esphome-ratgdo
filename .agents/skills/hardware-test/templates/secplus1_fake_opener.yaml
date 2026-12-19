@@ -144,12 +144,12 @@ interval:
             }
           }
   # The 0x37 panel's poll cycle and the opener's answers: 37->02, 40->00 (80 while the motor runs),
-  # 53->20, 3A->the light status, 39->00
+  # 53->20, 3A->the light status, 39->other_status (00), the same answers ratgdo's own polls get
   - interval: 1288ms
     then:
       - lambda: |-
           if (id(panel_0x37)) {
-            const uint8_t polls[] = { 0x37, 0x02, 0x40, 0x00, 0x53, 0x20, 0x3A, (uint8_t) id(light_status), 0x39, 0x00 };
+            const uint8_t polls[] = { 0x37, 0x02, 0x40, 0x00, 0x53, 0x20, 0x3A, (uint8_t) id(light_status), 0x39, (uint8_t) id(other_status) };
             id(line).write_array(polls, sizeof(polls));
           }
   # The standard panel's polls, each answered as the opener answers ratgdo's
