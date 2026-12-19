@@ -24,7 +24,7 @@ CommandQueue::Kind CommandQueue::Entry::kind() const
     case CommandType::DOOR_ACTION:
     case CommandType::LIGHT:
     case CommandType::LOCK:
-        return this->nibble == TOGGLE_NIBBLE && this->intent() == DoorIntent::UNKNOWN ? Kind::TOGGLE : Kind::ABSOLUTE;
+        return this->nibble == TOGGLE_NIBBLE && !this->closes ? Kind::TOGGLE : Kind::ABSOLUTE;
     default:
         return Kind::OTHER;
     }
@@ -67,9 +67,9 @@ uint8_t CommandQueue::remove_(Removal why, CommandType type, size_t only)
     return why == Removal::LATE ? READ_BACK : 0;
 }
 
-uint8_t CommandQueue::add(const Command& cmd, DoorIntent intent)
+uint8_t CommandQueue::add(const Command& cmd, bool closes)
 {
-    const Entry added(cmd, intent);
+    const Entry added(cmd, closes);
     const Kind kind = added.kind();
     if (added.is_door()) {
         if (kind == Kind::TOGGLE && this->has_door() && this->door_.kind() == Kind::TOGGLE) {

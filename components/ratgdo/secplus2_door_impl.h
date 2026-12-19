@@ -14,12 +14,12 @@
 namespace esphome::ratgdo::secplus2 {
 
 template <typename Host>
-void Secplus2Door<Host>::door_action(DoorAction action, DoorIntent intent)
+void Secplus2Door<Host>::door_action(DoorAction action, bool closes)
 {
     if (action == DoorAction::UNKNOWN) {
         return;
     }
-    this->queue_command(door_press(action), intent);
+    this->queue_command(door_press(action), closes);
 }
 
 template <typename Host>
@@ -156,13 +156,13 @@ void Secplus2Door<Host>::apply_(uint8_t change)
 }
 
 template <typename Host>
-void Secplus2Door<Host>::queue_command(const Command& cmd, DoorIntent intent)
+void Secplus2Door<Host>::queue_command(const Command& cmd, bool closes)
 {
     ESP_LOGV(TAG, "Send command: %s, data: %02X.%02X.%02X", LOG_STR_ARG(CommandType_to_string(cmd.type)), cmd.byte2, cmd.byte1,
         cmd.nibble);
     const uint32_t now = this->host_()->loop_time();
     const bool was_idle = !this->has_queued_packet();
-    this->apply_(this->queue_.add(cmd, intent));
+    this->apply_(this->queue_.add(cmd, closes));
     if (cmd.type == CommandType::DOOR_ACTION) {
         this->doors_queued_ms_ = now; // the last command wins: its age counts from the latest press
     } else if (cmd.type == CommandType::LOCK) {
@@ -211,7 +211,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     }
     if (!this->door_flags_.release_pending && this->queue_.has_door()) {
         uint8_t change = 0;
-        if (this->queue_.door().toggle_closes() && *this->host_()->ratgdo_->door_state == DoorState::CLOSED) {
+        if (this->queue_.door().closes && *this->host_()->ratgdo_->door_state == DoorState::CLOSED) {
             // A TOGGLE sent for a Close would open a door that closed while it waited
             ESP_LOGV(TAG, "Door closed, not sending its TOGGLE");
             change = this->queue_.cancel_door();
@@ -236,13 +236,13 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     // The release keeps the press's code: a sync can move the counter in between
     Command cmd;
     uint32_t code;
-    DoorIntent intent = DoorIntent::UNKNOWN;
+    bool closes = false;
     if (this->door_flags_.release_pending) {
         cmd = door_release(this->press_nibble_);
         code = this->press_code_;
     } else {
         cmd = this->queue_.next().command();
-        intent = this->queue_.next().intent();
+        closes = this->queue_.next().closes;
         code = this->host_()->rolling_code();
     }
     if (!this->host_()->transmit_packet(cmd, code)) {
@@ -267,7 +267,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
         this->door_flags_.release_pending = true;
         this->press_nibble_ = cmd.nibble;
         this->press_code_ = code;
-        this->host_()->ratgdo_->door_press_sent(static_cast<DoorAction>(cmd.nibble), intent);
+        this->host_()->ratgdo_->door_press_sent(static_cast<DoorAction>(cmd.nibble), closes);
     } else {
         this->host_()->increment_rolling_code_counter(1);
     }

@@ -40,14 +40,14 @@ enum class DoorPending : uint8_t {
 };
 
 // The last door press the protocol put on the wire, until a door report answers it. Security+ 2.0
-// feeds it (door_press_sent()); Security+ 1.0 could later
+// feeds it (door_press_sent())
 struct DoorPressSent {
     uint32_t ms; // when it went out
     DoorState before; // the reported door state then
     DoorState direction; // which way it moves the door, from where it was headed then; UNKNOWN for a STOP
     // One byte: the struct is 8 bytes, not 12
     DoorAction action : 3;
-    DoorIntent intent : 2;
+    bool closes : 1; // a TOGGLE sent for a Close
     bool unanswered : 1;
     bool motor_on : 1; // a MOTOR_ON came since the last press that was not a STOP
 };
@@ -71,18 +71,12 @@ public:
     void door_command_dropped();
     // A door command the protocol replaced with a newer one before it went out
     void door_command_replaced();
-    // intent: which way it means to move the door; a TOGGLE sent for a Close (see close_action_())
-    // is CLOSING. Without one, an OPEN is OPENING, a CLOSE CLOSING, and the rest UNKNOWN
-    void door_action(DoorAction action, DoorIntent intent);
-    void door_action(DoorAction action)
-    {
-        this->door_action(action,
-            action == DoorAction::OPEN ? DoorIntent::OPENING : (action == DoorAction::CLOSE ? DoorIntent::CLOSING : DoorIntent::UNKNOWN));
-    }
+    // closes: a TOGGLE sent for a Close (see close_action_())
+    void door_action(DoorAction action, bool closes = false);
     void door_move_to_position(float position);
 #ifdef PROTOCOL_SECPLUSV2
     // A door press the protocol transmitted; the expected direction is DoorControl's from here
-    void door_press_sent(DoorAction action, DoorIntent intent);
+    void door_press_sent(DoorAction action, bool closes);
     // A MOTOR_ON from the opener: the motor ran, so a STOPPED after it is not taken for CLOSED
     void door_motor_on() { this->host_()->door_press_.motor_on = true; }
 
@@ -111,7 +105,7 @@ protected:
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
     void query_status_unless_at_(DoorState end, float after_s);
-    void send_action_(DoorAction action, DoorIntent intent);
+    void send_action_(DoorAction action, bool closes);
     DoorAction close_action_();
 #ifdef RATGDO_USE_CLOSING_DELAY
     bool cancel_delayed_action_();
@@ -136,14 +130,14 @@ protected:
     // A user's Toggle unanswered: it moves the door one way or the other
     inline bool toggle_unanswered_() __attribute__((always_inline));
     // Which way a press moves the door headed `from`; UNKNOWN for a STOP
-    inline DoorState press_direction_(DoorAction action, DoorIntent intent, DoorState from) __attribute__((always_inline));
+    inline DoorState press_direction_(DoorAction action, bool closes, DoorState from) __attribute__((always_inline));
     // OPENING or CLOSING while a press is unanswered, else UNKNOWN
     inline DoorState press_in_flight_() __attribute__((always_inline));
     inline bool answers_press_(DoorState door_state) __attribute__((always_inline));
     // A reported door state: answers the last press, and resolves a STOPPED from a door that
     // never left the closed limit to CLOSED
     inline DoorState press_answered_(DoorState door_state) __attribute__((always_inline));
-    inline bool repeats_sent_press_(DoorAction action, DoorIntent intent) __attribute__((always_inline));
+    inline bool repeats_sent_press_(DoorAction action, bool closes) __attribute__((always_inline));
 #else
     // Only Security+ 2.0 reports the presses it sends; the others act on the reported state
     bool press_unanswered_() { return false; }
@@ -151,7 +145,7 @@ protected:
     bool toggle_unanswered_() { return false; }
     DoorState press_in_flight_() { return DoorState::UNKNOWN; }
     DoorState press_answered_(DoorState door_state) { return door_state; }
-    bool repeats_sent_press_(DoorAction, DoorIntent) { return false; }
+    bool repeats_sent_press_(DoorAction, bool) { return false; }
 #endif
 #ifdef RATGDO_USE_ENCODER
     uint32_t encoder_stopped_ms_();

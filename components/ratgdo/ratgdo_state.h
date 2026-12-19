@@ -112,13 +112,6 @@ ENUM(DoorAction, uint8_t,
     (STOP, 3),
     (UNKNOWN, 4))
 
-/// Which way a door command means to move the door: UNKNOWN for a STOP and a user's TOGGLE
-enum class DoorIntent : uint8_t {
-    UNKNOWN,
-    OPENING,
-    CLOSING,
-};
-
 #ifdef RATGDO_USE_VEHICLE_SENSORS
 ENUM(VehicleDetectedState, uint8_t,
     (NO, 0),

@@ -439,7 +439,7 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
             } else if (pending == DoorPending::CLOSE) {
                 this->door_close(); // with its TOGGLE fallback and direction tracking
             } else {
-                this->door_action(action); // the retry is sent once, with no intent to correct
+                this->door_action(action); // the retry is sent once, with no direction to correct
             }
         }
         break;
@@ -459,7 +459,7 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
             // As a Close from STOPPED: openers without obstruction sensors ignore CLOSE, so TOGGLE,
             // and on limit-switch boards the one button unless a close output is fitted
             const DoorAction close_action = this->close_action_();
-            this->door_action(close_action, DoorIntent::CLOSING);
+            this->door_action(close_action, close_action == DoorAction::TOGGLE);
 #endif
         }
         break;
@@ -614,7 +614,7 @@ void DoorControl<Host>::door_close()
             this->host_()->enc_intended_dir_ = -1;
         }
 #endif
-        this->door_action(close_action, DoorIntent::CLOSING);
+        this->door_action(close_action, use_toggle);
     }
 
     if (*this->host_()->closing_duration > 0) {
@@ -723,25 +723,25 @@ void DoorControl<Host>::door_toggle()
 }
 
 template <typename Host>
-void DoorControl<Host>::door_action(DoorAction action, DoorIntent intent)
+void DoorControl<Host>::door_action(DoorAction action, bool closes)
 {
 #ifdef RATGDO_USE_CLOSING_DELAY
     if (*this->host_()->closing_delay > 0 && (action == DoorAction::CLOSE || (action == DoorAction::TOGGLE && *this->host_()->door_state != DoorState::CLOSED))) {
         this->host_()->door_action_delayed = DoorActionDelayed::YES;
-        this->host_()->set_timeout(TIMEOUT_DOOR_ACTION, *this->host_()->closing_delay * 1000, [this, action, intent] {
+        this->host_()->set_timeout(TIMEOUT_DOOR_ACTION, *this->host_()->closing_delay * 1000, [this, action, closes] {
             this->host_()->door_action_delayed = DoorActionDelayed::NO;
-            this->send_action_(action, intent);
+            this->send_action_(action, closes);
         });
         return;
     }
 #endif
-    this->send_action_(action, intent);
+    this->send_action_(action, closes);
 }
 
 template <typename Host>
-void DoorControl<Host>::send_action_(DoorAction action, DoorIntent intent)
+void DoorControl<Host>::send_action_(DoorAction action, bool closes)
 {
-    if (this->repeats_sent_press_(action, intent)) {
+    if (this->repeats_sent_press_(action, closes)) {
         // Decided on a state from before the first press: sending it again would move the door
         // twice. It still replaces the door commands queued since
 #ifdef PROTOCOL_SECPLUSV2
@@ -785,7 +785,7 @@ void DoorControl<Host>::send_action_(DoorAction action, DoorIntent intent)
     }
 #endif
 #endif
-    this->host_()->protocol_.door_action(action, intent);
+    this->host_()->protocol_.door_action(action, closes);
 }
 
 // The door state, or the direction of a press not yet answered: a Stop right after an Open stops it
@@ -815,7 +815,7 @@ DoorState DoorControl<Host>::effective_state_()
 
 #ifdef PROTOCOL_SECPLUSV2
 template <typename Host>
-void DoorControl<Host>::door_press_sent(DoorAction action, DoorIntent intent)
+void DoorControl<Host>::door_press_sent(DoorAction action, bool closes)
 {
     auto& press = this->host_()->door_press_;
     if (action != DoorAction::STOP) {
@@ -825,11 +825,11 @@ void DoorControl<Host>::door_press_sent(DoorAction action, DoorIntent intent)
     this->mark_stop_commanded_(action); // a busy line can hold it past the coast window
 #endif
     // Where the door was headed: a press before this one, unanswered, may be moving it already
-    press.direction = this->press_direction_(action, intent, this->effective_state_());
+    press.direction = this->press_direction_(action, closes, this->effective_state_());
     press.ms = millis();
     press.action = action;
     press.before = *this->host_()->door_state;
-    press.intent = intent;
+    press.closes = closes;
     press.unanswered = true;
     const DoorPending pending = this->host_()->door_pending_;
     if (action == DoorAction::STOP && pending != DoorPending::NONE) {
@@ -869,23 +869,22 @@ bool DoorControl<Host>::toggle_unanswered_()
 }
 
 template <typename Host>
-DoorState DoorControl<Host>::press_direction_(DoorAction action, DoorIntent intent, DoorState from)
+DoorState DoorControl<Host>::press_direction_(DoorAction action, bool closes, DoorState from)
 {
-    switch (intent) {
-    case DoorIntent::OPENING:
+    switch (action) {
+    case DoorAction::OPEN:
         return from == DoorState::OPEN ? DoorState::UNKNOWN : DoorState::OPENING;
-    case DoorIntent::CLOSING:
-        // A TOGGLE for a Close is only sent to a door that is not closed
-        return from == DoorState::CLOSED && action != DoorAction::TOGGLE ? DoorState::UNKNOWN : DoorState::CLOSING;
-    default:
-        if (action != DoorAction::TOGGLE) {
-            return DoorState::UNKNOWN; // a STOP
-        }
-        // A user's toggle: from an end it goes the other way, from STOPPED either way
-        if (from == DoorState::OPEN) {
+    case DoorAction::CLOSE:
+        return from == DoorState::CLOSED ? DoorState::UNKNOWN : DoorState::CLOSING;
+    case DoorAction::TOGGLE:
+        // A TOGGLE for a Close is only sent to a door that is not closed. A user's toggle: from an
+        // end it goes the other way, from STOPPED either way
+        if (closes || from == DoorState::OPEN) {
             return DoorState::CLOSING;
         }
         return from == DoorState::CLOSED ? DoorState::OPENING : DoorState::UNKNOWN;
+    default:
+        return DoorState::UNKNOWN; // a STOP
     }
 }
 
@@ -936,11 +935,11 @@ DoorState DoorControl<Host>::press_answered_(DoorState door_state)
 // the door. OPEN, CLOSE and STOP go again, as the same press twice does nothing more, and a
 // retry recovers one the opener missed
 template <typename Host>
-bool DoorControl<Host>::repeats_sent_press_(DoorAction action, DoorIntent intent)
+bool DoorControl<Host>::repeats_sent_press_(DoorAction action, bool closes)
 {
     const auto& press = this->host_()->door_press_;
-    return action == DoorAction::TOGGLE && intent == DoorIntent::CLOSING && press.unanswered && press.action == DoorAction::TOGGLE
-        && press.intent == DoorIntent::CLOSING && millis() - press.ms < PRESS_REPEAT_MS;
+    return action == DoorAction::TOGGLE && closes && press.unanswered && press.action == DoorAction::TOGGLE && press.closes
+        && millis() - press.ms < PRESS_REPEAT_MS;
 }
 #endif
 

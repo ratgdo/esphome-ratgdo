@@ -217,7 +217,7 @@ namespace ratgdo {
         friend class dry_contact::DryContactDoor<FakeProtocol>;
 
         // An "action" event as well, when the action reached the opener (pulsed the button)
-        void door_action(DoorAction action, DoorIntent intent = DoorIntent::UNKNOWN);
+        void door_action(DoorAction action, bool closes = false);
 
         FakeHost* host { nullptr };
         FakeHost* ratgdo_ { nullptr };
@@ -263,7 +263,7 @@ namespace ratgdo {
         }
 
         // An "action" event as well, before the packets
-        void door_action(DoorAction action, DoorIntent intent = DoorIntent::UNKNOWN);
+        void door_action(DoorAction action, bool closes = false);
 
         bool transmit_packet(const secplus2::Command& p, uint32_t code)
         {
@@ -555,7 +555,7 @@ namespace ratgdo {
     }
     void FakeScheduler::cancel_timeout(FakeHost* host, uint32_t id) { host->cancel_timeout(id); }
 #elif defined(PROTOCOL_DRYCONTACT)
-    void FakeProtocol::door_action(DoorAction action, DoorIntent /* intent */)
+    void FakeProtocol::door_action(DoorAction action, bool /* closes */)
     {
         const size_t before = g_events.size();
         dry_contact::DryContactDoor<FakeProtocol>::door_action(action);
@@ -564,10 +564,10 @@ namespace ratgdo {
         }
     }
 #elif defined(PROTOCOL_SECPLUSV2)
-    void FakeProtocol::door_action(DoorAction action, DoorIntent intent)
+    void FakeProtocol::door_action(DoorAction action, bool closes)
     {
         event("action %s", DoorAction_to_string(action));
-        secplus2::Secplus2Door<FakeProtocol>::door_action(action, intent);
+        secplus2::Secplus2Door<FakeProtocol>::door_action(action, closes);
     }
 #endif
 
@@ -802,9 +802,9 @@ void dc_sp2_paired(FakeHost* h, int kind, int count)
 }
 // CommandQueue on its own. Each operation returns its mask of what it removed: 1 a door command
 // replaced, 2 a door command dropped, 4 a read-back wanted
-int dc_cq_add(FakeHost* h, int type, int nibble, int byte1, int byte2, int intent)
+int dc_cq_add(FakeHost* h, int type, int nibble, int byte1, int byte2, int closes)
 {
-    return h->queue.add(sp2_command_(type, nibble, byte1, byte2), static_cast<esphome::ratgdo::DoorIntent>(intent));
+    return h->queue.add(sp2_command_(type, nibble, byte1, byte2), closes != 0);
 }
 int dc_cq_cancel_door(FakeHost* h) { return h->queue.cancel_door(); }
 int dc_cq_size() { return esphome::ratgdo::secplus2::CommandQueue::SIZE; }
@@ -812,7 +812,7 @@ void dc_cq_pop(FakeHost* h) { h->queue.pop_next(); }
 static void cq_event_(const esphome::ratgdo::secplus2::CommandQueue::Entry& q)
 {
     esphome::event("cq %s nibble=%u byte1=%u byte2=%u%s", esphome::ratgdo::secplus2::CommandType_to_string(q.type), q.nibble, q.byte1,
-        q.byte2, q.toggle_closes() ? " closes" : "");
+        q.byte2, q.closes ? " closes" : "");
 }
 // One "cq" event per entry in sending order: the door command, then the others
 void dc_cq_dump(FakeHost* h)

@@ -38,20 +38,17 @@ public:
         uint8_t nibble;
         uint8_t byte1;
         uint8_t byte2;
-        uint8_t intent_; // a DoorIntent: a TOGGLE that is CLOSING replaces like a CLOSE
+        bool closes; // a TOGGLE sent for a Close: it replaces like a CLOSE
 
         Entry() = default;
-        Entry(const Command& cmd, DoorIntent intent)
+        Entry(const Command& cmd, bool closes)
             : type(cmd.type)
             , nibble(cmd.nibble)
             , byte1(cmd.byte1)
             , byte2(cmd.byte2)
-            , intent_(static_cast<uint8_t>(intent))
+            , closes(closes)
         {
         }
-        DoorIntent intent() const { return static_cast<DoorIntent>(this->intent_); }
-        // A TOGGLE sent for a Close
-        bool toggle_closes() const { return this->nibble == TOGGLE_NIBBLE && this->intent() == DoorIntent::CLOSING; }
         Command command() const { return Command(this->type, this->nibble, this->byte1, this->byte2); }
         bool is_door() const { return this->type == CommandType::DOOR_ACTION; }
         Kind kind() const;
@@ -64,7 +61,7 @@ public:
     // Room for commands other than the door's
     size_t room() const { return SIZE - this->entries_.size(); }
 
-    uint8_t add(const Command& cmd, DoorIntent intent = DoorIntent::UNKNOWN);
+    uint8_t add(const Command& cmd, bool closes = false);
     // Removes the door command, as a newer one does
     uint8_t replace_door() { return this->remove_door_(Removal::REPLACED); }
     uint8_t cancel_door() { return this->remove_door_(Removal::CANCELLED); }
@@ -103,7 +100,7 @@ protected:
     static void log_removed_(ENUM_STR_RET name, Removal why);
 
     StaticVector<Entry, SIZE> entries_;
-    Entry door_ { Command(), DoorIntent::UNKNOWN }; // type UNKNOWN when there is none; after entries_, so no hole
+    Entry door_ { Command(), false }; // type UNKNOWN when there is none; after entries_, so no hole
 };
 
 } // namespace esphome::ratgdo::secplus2

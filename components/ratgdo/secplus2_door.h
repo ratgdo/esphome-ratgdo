@@ -18,8 +18,8 @@ namespace esphome::ratgdo::secplus2 {
 template <typename Host>
 class Secplus2Door {
 public:
-    // intent: which way it means to move the door; a TOGGLE for a Close is CLOSING
-    void door_action(DoorAction action, DoorIntent intent = DoorIntent::UNKNOWN);
+    // closes: a TOGGLE sent for a Close
+    void door_action(DoorAction action, bool closes = false);
     // Drops the door commands not yet sent; true if there were any
     bool cancel_queued_door_commands();
     // A door command waits to go out
@@ -58,7 +58,7 @@ protected:
     void status_received(const Command& cmd);
 
     // The only way a command goes out
-    void queue_command(const Command& cmd, DoorIntent intent = DoorIntent::UNKNOWN);
+    void queue_command(const Command& cmd, bool closes = false);
     void query_status() { this->queue_command(CommandType::GET_STATUS); }
     void query_openings() { this->queue_command(CommandType::GET_OPENINGS); }
     void query_paired_devices(PairedDevice kind);
