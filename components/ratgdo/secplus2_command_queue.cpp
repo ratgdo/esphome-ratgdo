@@ -30,39 +30,55 @@ CommandQueue::Kind CommandQueue::Entry::kind() const
     }
 }
 
+void CommandQueue::log_removed_(CommandType type, Removal why)
+{
+    if (why == Removal::LATE) {
+        ESP_LOGW(TAG, "Removing queued %s: %s", LOG_STR_ARG(CommandType_to_string(type)), LOG_STR_ARG(RemovalReasons::get_log_str(why)));
+    } else {
+        ESP_LOGD(TAG, "Removing queued %s: %s", LOG_STR_ARG(CommandType_to_string(type)), LOG_STR_ARG(RemovalReasons::get_log_str(why)));
+    }
+}
+
+uint8_t CommandQueue::remove_door_(Removal why)
+{
+    if (!this->has_door() || (why == Removal::LATE && this->door_.nibble == static_cast<uint8_t>(DoorAction::STOP))) {
+        return 0;
+    }
+    log_removed_(CommandType::DOOR_ACTION, why);
+    this->door_.type = CommandType::UNKNOWN;
+    return why == Removal::REPLACED ? DOOR_REPLACED : DOOR_DROPPED;
+}
+
 uint8_t CommandQueue::remove_(Removal why, CommandType type, size_t only)
 {
     size_t kept = 0;
     for (size_t i = 0; i < this->entries_.size(); i++) {
         const Entry q = this->entries_[i];
-        const bool stop_stays = why == Removal::LATE && q.nibble == static_cast<uint8_t>(DoorAction::STOP) && q.is_door();
-        if (q.type != type || (only != SIZE && i != only) || stop_stays) {
+        if (q.type != type || (only != SIZE && i != only)) {
             this->entries_[kept++] = q;
             continue;
         }
-        if (why == Removal::LATE) {
-            ESP_LOGW(TAG, "Removing queued %s: %s", LOG_STR_ARG(CommandType_to_string(q.type)),
-                LOG_STR_ARG(RemovalReasons::get_log_str(why)));
-        } else {
-            ESP_LOGD(TAG, "Removing queued %s: %s", LOG_STR_ARG(CommandType_to_string(q.type)),
-                LOG_STR_ARG(RemovalReasons::get_log_str(why)));
-        }
+        log_removed_(type, why);
     }
     if (kept == this->entries_.size()) {
         return 0;
     }
     this->entries_.resize(kept);
-    if (type != CommandType::DOOR_ACTION) {
-        return why == Removal::LATE ? READ_BACK : 0;
-    }
-    return why == Removal::REPLACED ? DOOR_REPLACED : DOOR_DROPPED;
+    return why == Removal::LATE ? READ_BACK : 0;
 }
 
-uint8_t CommandQueue::add(const Command& cmd, DoorIntent intent, bool read_back)
+uint8_t CommandQueue::add(const Command& cmd, DoorIntent intent)
 {
     const Entry added(cmd, intent);
     const Kind kind = added.kind();
-    uint8_t change = 0;
+    if (added.is_door()) {
+        if (kind == Kind::TOGGLE && this->has_door() && this->door_.kind() == Kind::TOGGLE) {
+            return this->remove_door_(Removal::TOGGLED_BACK); // two toggles cancel
+        }
+        const uint8_t change = this->replace_door();
+        this->door_ = added;
+        return change;
+    }
     if (kind == Kind::QUERY) {
         // Only among the queries at the tail: one behind another command reads what it changed
         for (size_t i = this->entries_.size(); i > 0 && this->entries_[i - 1].kind() == Kind::QUERY; i--) {
@@ -82,35 +98,26 @@ uint8_t CommandQueue::add(const Command& cmd, DoorIntent intent, bool read_back)
                 break;
             }
             // A STATUS between the two can have shown the first one's state: read it again
-            return this->remove_(Removal::TOGGLED_BACK, q.type, i - 1) | (added.is_door() ? 0 : READ_BACK);
+            this->remove_(Removal::TOGGLED_BACK, q.type, i - 1);
+            return READ_BACK;
         }
     } else if (kind == Kind::ABSOLUTE) {
-        change = this->replace(added.type);
+        this->remove_(Removal::REPLACED, added.type);
     }
-
-    // The last slot is kept for a door command: a Stop always fits. Door commands replace each
-    // other, so only a toggle queued behind an absolute command can find the queue full. The one
-    // before it is kept for a read-back
-    const size_t limit = added.is_door() ? SIZE : (read_back ? SIZE - 1 : SIZE - 2);
-    if (this->entries_.size() >= limit) {
+    if (this->entries_.size() >= SIZE) {
         ESP_LOGW(TAG, "Queue full, dropping %s", LOG_STR_ARG(CommandType_to_string(added.type)));
-        const bool shown = added.type == CommandType::LIGHT || added.type == CommandType::LOCK;
-        return change | (added.is_door() ? DOOR_DROPPED : (shown ? READ_BACK : 0));
+        return 0;
     }
     this->entries_.push_back(added);
-    if (added.is_door()) {
-        // Door commands go ahead of every other kind
-        size_t i = this->entries_.size() - 1;
-        for (; i > 0 && !this->entries_[i - 1].is_door(); i--) {
-            this->entries_[i] = this->entries_[i - 1];
-        }
-        this->entries_[i] = added;
-    }
-    return change;
+    return 0;
 }
 
-void CommandQueue::pop_front()
+void CommandQueue::pop_next()
 {
+    if (this->has_door()) {
+        this->door_.type = CommandType::UNKNOWN;
+        return;
+    }
     std::move(this->entries_.begin() + 1, this->entries_.end(), this->entries_.begin());
     this->entries_.resize(this->entries_.size() - 1);
 }

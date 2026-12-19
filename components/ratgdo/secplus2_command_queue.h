@@ -17,14 +17,15 @@ extern const char TAG[];
 // Why a queued command was removed, by CommandQueue::Removal
 PROGMEM_STRING_TABLE(RemovalReasons, "replaced", "toggled back", "cancelled", "waited too long");
 
-// The Security+ 2.0 commands waiting to go out. Door commands go first, and the last command wins:
-// a newer absolute command replaces the queued ones of its type, and two toggles cancel. A full
-// queue drops the new command. Secplus2Door sends the front entry.
+// The Security+ 2.0 commands waiting to go out: one door command, which goes first, and the
+// others in order. The last command wins: a newer door command takes the door slot, a newer absolute
+// light or lock command replaces the queued ones of its type, and two toggles cancel. A full queue
+// drops the new command; a door command always has its slot. Secplus2Door sends next().
 class CommandQueue {
 public:
-    // A clear of all paired devices (10) with a door, a light and a lock command, or a boot sync (7)
-    // and more; 96 bytes
-    static constexpr uint8_t SIZE = 16;
+    // Commands other than the door's: a clear of all paired devices (10) with a light, a lock and a
+    // status, or a boot sync (7) and more; 84 bytes
+    static constexpr uint8_t SIZE = 14;
 
     enum class Kind : uint8_t {
         QUERY, // asks for a value; asking twice in a row changes nothing
@@ -55,35 +56,37 @@ public:
         bool is_door() const { return this->type == CommandType::DOOR_ACTION; }
         Kind kind() const;
     };
-    static_assert(sizeof(Entry) == 6, "SIZE's RAM cost assumes 6 bytes an entry");
 
     // What an operation removed, as a mask: DoorControl's hooks run on it
     static constexpr uint8_t DOOR_REPLACED = 1; // a door command gave way to a newer one
     static constexpr uint8_t DOOR_DROPPED = 2; // a door command was removed without a replacement
     static constexpr uint8_t READ_BACK = 4; // a light or lock command was dropped or toggled back
-    // Room for other commands: the last slot is kept for a door command, the one before it for
-    // the GET_STATUS reading back a light or lock that did not fit
-    size_t room() const { return SIZE - 2 > this->entries_.size() ? SIZE - 2 - this->entries_.size() : 0; }
+    // Room for commands other than the door's
+    size_t room() const { return SIZE - this->entries_.size(); }
 
-    uint8_t add(const Command& cmd, DoorIntent intent = DoorIntent::UNKNOWN, bool read_back = false);
-    // Removes every queued command of this type, as a newer absolute one does
-    uint8_t replace(CommandType type) { return this->remove_(Removal::REPLACED, type); }
-    uint8_t cancel_doors() { return this->remove_(Removal::CANCELLED, CommandType::DOOR_ACTION); }
-    // Drops the door commands other than STOP: a late Stop is still wanted
-    uint8_t drop_late_doors() { return this->remove_(Removal::LATE, CommandType::DOOR_ACTION); }
+    uint8_t add(const Command& cmd, DoorIntent intent = DoorIntent::UNKNOWN);
+    // Removes the door command, as a newer one does
+    uint8_t replace_door() { return this->remove_door_(Removal::REPLACED); }
+    uint8_t cancel_door() { return this->remove_door_(Removal::CANCELLED); }
+    // Drops a door command other than STOP: a late Stop is still wanted
+    uint8_t drop_late_door() { return this->remove_door_(Removal::LATE); }
     // Drops the lock commands; READ_BACK if there were any
     uint8_t drop_late_locks() { return this->remove_(Removal::LATE, CommandType::LOCK); }
 
-    bool empty() const { return this->entries_.empty(); }
+    bool has_door() const { return this->door_.is_door(); }
+    const Entry& door() const { return this->door_; }
+    bool empty() const { return !this->has_door() && this->entries_.empty(); }
+    // The command to send: the door's first
+    const Entry& next() const { return this->has_door() ? this->door_ : this->entries_[0]; }
+    void pop_next();
+    // The commands other than the door's
     size_t size() const { return this->entries_.size(); }
-    const Entry& front() const { return this->entries_[0]; }
     const Entry& operator[](size_t i) const { return this->entries_[i]; }
-    void pop_front();
 
 protected:
     // In RemovalReasons order
     enum class Removal : uint8_t {
-        REPLACED, // by a newer absolute command of its type
+        REPLACED, // by a newer command of its type
         TOGGLED_BACK, // a toggle undid it
         CANCELLED, // a Stop at rest or a Close at CLOSED
         LATE, // waited too long for a busy line; a STOP stays
@@ -91,7 +94,10 @@ protected:
     static_assert(RemovalReasons::COUNT == static_cast<size_t>(Removal::LATE) + 1, "one reason per Removal");
     // Removes the queued commands of this type, or only the one at index `only`
     uint8_t remove_(Removal why, CommandType type, size_t only = SIZE);
+    uint8_t remove_door_(Removal why);
+    static void log_removed_(CommandType type, Removal why);
 
+    Entry door_ { Command(), DoorIntent::UNKNOWN }; // type UNKNOWN when there is none
     StaticVector<Entry, SIZE> entries_;
 };
 

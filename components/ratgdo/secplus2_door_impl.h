@@ -66,7 +66,7 @@ void Secplus2Door<Host>::clear_paired_devices(PairedDevice kind)
 template <typename Host>
 void Secplus2Door<Host>::activate_learn()
 {
-    if (!this->fits_(LEARN_PACKETS, true)) {
+    if (!this->fits_(LEARN_PACKETS)) {
         return;
     }
     this->queue_command(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
@@ -77,7 +77,7 @@ void Secplus2Door<Host>::activate_learn()
 template <typename Host>
 void Secplus2Door<Host>::inactivate_learn()
 {
-    if (!this->fits_(LEARN_PACKETS, true)) {
+    if (!this->fits_(LEARN_PACKETS)) {
         return;
     }
     this->queue_command(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
@@ -87,14 +87,10 @@ void Secplus2Door<Host>::inactivate_learn()
 
 // A sequence goes out whole or not at all: half a clear or a learn press leaves the opener half done
 template <typename Host>
-bool Secplus2Door<Host>::fits_(size_t packets, bool read_back)
+bool Secplus2Door<Host>::fits_(size_t packets)
 {
     if (this->queue_.room() < packets) {
         ESP_LOGW(TAG, "Queue too full for %u commands", static_cast<unsigned>(packets));
-        if (read_back) {
-            // The Learn switch shows the state asked for: read the opener's back
-            this->queue_command(CommandType::GET_STATUS, DoorIntent::UNKNOWN, true);
-        }
         return false;
     }
     return true;
@@ -152,7 +148,7 @@ void Secplus2Door<Host>::apply_(uint8_t change)
     }
     if (change & CommandQueue::READ_BACK) {
         // The state shown may not be the opener's; merges with a queued one
-        this->queue_command(CommandType::GET_STATUS, DoorIntent::UNKNOWN, true);
+        this->query_status();
     }
     if (!this->has_queued_packet()) {
         this->line_free_(); // nothing left to wait for the line
@@ -160,13 +156,13 @@ void Secplus2Door<Host>::apply_(uint8_t change)
 }
 
 template <typename Host>
-void Secplus2Door<Host>::queue_command(const Command& cmd, DoorIntent intent, bool read_back)
+void Secplus2Door<Host>::queue_command(const Command& cmd, DoorIntent intent)
 {
     ESP_LOGV(TAG, "Send command: %s, data: %02X.%02X.%02X", LOG_STR_ARG(CommandType_to_string(cmd.type)), cmd.byte2, cmd.byte1,
         cmd.nibble);
     const uint32_t now = this->host_()->loop_time();
     const bool was_idle = !this->has_queued_packet();
-    this->apply_(this->queue_.add(cmd, intent, read_back));
+    this->apply_(this->queue_.add(cmd, intent));
     if (cmd.type == CommandType::DOOR_ACTION) {
         this->doors_queued_ms_ = now; // the last command wins: its age counts from the latest press
     } else if (cmd.type == CommandType::LOCK) {
@@ -182,7 +178,7 @@ void Secplus2Door<Host>::queue_command(const Command& cmd, DoorIntent intent, bo
 template <typename Host>
 bool Secplus2Door<Host>::cancel_queued_door_commands()
 {
-    const uint8_t change = this->queue_.cancel_doors();
+    const uint8_t change = this->queue_.cancel_door();
     this->apply_(change);
     return change != 0;
 }
@@ -213,18 +209,16 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     if (ms_since(this->last_tx_ms_, now) < TX_MIN_GAP_MS) {
         return true;
     }
-    if (!this->press_.release_pending && this->queue_.front().toggle_closes()
-        && *this->host_()->ratgdo_->door_state == DoorState::CLOSED) {
-        // A TOGGLE sent for a Close would open a door that closed while it waited
-        ESP_LOGV(TAG, "Door closed, not sending its TOGGLE");
-        this->queue_.pop_front();
-        this->apply_(CommandQueue::DOOR_DROPPED);
-        return true;
-    }
-    if (!this->press_.release_pending && this->queue_.front().is_door()
-        && ms_since(this->doors_queued_ms_, now) > DOOR_MAX_WAIT_MS) {
-        // A busy line must not move the door long after the button was pressed; a Stop still goes
-        const uint8_t change = this->queue_.drop_late_doors();
+    if (!this->press_.release_pending && this->queue_.has_door()) {
+        uint8_t change = 0;
+        if (this->queue_.door().toggle_closes() && *this->host_()->ratgdo_->door_state == DoorState::CLOSED) {
+            // A TOGGLE sent for a Close would open a door that closed while it waited
+            ESP_LOGV(TAG, "Door closed, not sending its TOGGLE");
+            change = this->queue_.cancel_door();
+        } else if (ms_since(this->doors_queued_ms_, now) > DOOR_MAX_WAIT_MS) {
+            // A busy line must not move the door long after the button was pressed; a Stop still goes
+            change = this->queue_.drop_late_door();
+        }
         if (change != 0) {
             this->apply_(change);
             return true;
@@ -247,8 +241,8 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
         cmd = door_release(this->press_.nibble);
         code = this->press_.code;
     } else {
-        cmd = this->queue_.front().command();
-        intent = this->queue_.front().intent();
+        cmd = this->queue_.next().command();
+        intent = this->queue_.next().intent();
         code = this->host_()->rolling_code();
     }
     if (!this->host_()->transmit_packet(cmd, code)) {
@@ -267,7 +261,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     if (this->press_.release_pending) {
         this->press_.release_pending = false;
     } else {
-        this->queue_.pop_front();
+        this->queue_.pop_next();
     }
     if (is_door_press(cmd)) {
         this->press_.release_pending = true;

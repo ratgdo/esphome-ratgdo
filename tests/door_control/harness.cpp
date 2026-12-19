@@ -787,21 +787,27 @@ void dc_sp2_paired(FakeHost* h, int kind, int count)
     *counts = static_cast<uint8_t>(count);
 }
 // CommandQueue on its own. Each operation returns its mask of what it removed: 1 a door command
-// replaced, 2 a door command dropped
-int dc_cq_add(FakeHost* h, int type, int nibble, int byte1, int byte2, int intent, int read_back)
+// replaced, 2 a door command dropped, 4 a read-back wanted
+int dc_cq_add(FakeHost* h, int type, int nibble, int byte1, int byte2, int intent)
 {
-    return h->queue.add(sp2_command_(type, nibble, byte1, byte2), static_cast<esphome::ratgdo::DoorIntent>(intent), read_back);
+    return h->queue.add(sp2_command_(type, nibble, byte1, byte2), static_cast<esphome::ratgdo::DoorIntent>(intent));
 }
-int dc_cq_cancel_doors(FakeHost* h) { return h->queue.cancel_doors(); }
+int dc_cq_cancel_door(FakeHost* h) { return h->queue.cancel_door(); }
 int dc_cq_size() { return esphome::ratgdo::secplus2::CommandQueue::SIZE; }
-void dc_cq_pop(FakeHost* h) { h->queue.pop_front(); }
-// One "cq" event per entry, front first
+void dc_cq_pop(FakeHost* h) { h->queue.pop_next(); }
+static void cq_event_(const esphome::ratgdo::secplus2::CommandQueue::Entry& q)
+{
+    esphome::event("cq %s nibble=%u byte1=%u byte2=%u%s", esphome::ratgdo::secplus2::CommandType_to_string(q.type), q.nibble, q.byte1,
+        q.byte2, q.toggle_closes() ? " closes" : "");
+}
+// One "cq" event per entry in sending order: the door command, then the others
 void dc_cq_dump(FakeHost* h)
 {
+    if (h->queue.has_door()) {
+        cq_event_(h->queue.door());
+    }
     for (size_t i = 0; i < h->queue.size(); i++) {
-        const auto& q = h->queue[i];
-        esphome::event("cq %s nibble=%u byte1=%u byte2=%u%s", esphome::ratgdo::secplus2::CommandType_to_string(q.type), q.nibble,
-            q.byte1, q.byte2, q.toggle_closes() ? " closes" : "");
+        cq_event_(h->queue[i]);
     }
 }
 // Any other command, by its CommandType value, as the rest of Secplus2 sends them

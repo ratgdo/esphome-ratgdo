@@ -52,22 +52,19 @@ def test_release_follows_the_press_once_it_is_sent(sp2: Door) -> None:
     ]
 
 
-def test_toggle_while_a_stop_waits_goes_out_after_it(sp2: Door) -> None:
-    """A toggle sent while a STOP waits on a busy line queues behind it: it toggles from there."""
+def test_toggle_while_a_stop_waits_replaces_it(sp2: Door) -> None:
+    """A toggle sent while a STOP waits on a busy line takes its place: the last press wins."""
     sp2.sp2_status("OPENING").line_busy()
     m = sp2.mark()
     sp2.stop().toggle()
     sp2.free_line(1000)
-    assert sp2.actions(m) == ["STOP", "TOGGLE"]
     assert sp2.transmits(m) == [
-        "DOOR_ACTION nibble=3 byte1=1 byte2=1 code=0",
-        "DOOR_ACTION nibble=3 byte1=0 byte2=1 code=0",
-        "DOOR_ACTION nibble=2 byte1=1 byte2=1 code=1",
-        "DOOR_ACTION nibble=2 byte1=0 byte2=1 code=1",
+        "DOOR_ACTION nibble=2 byte1=1 byte2=1 code=0",
+        "DOOR_ACTION nibble=2 byte1=0 byte2=1 code=0",
     ]
     m = sp2.mark()
     sp2.sp2_status("STOPPED").open().wait(1000)
-    assert [t.split(" ")[-1] for t in sp2.transmits(m)] == ["code=2", "code=2"]
+    assert [t.split(" ")[-1] for t in sp2.transmits(m)] == ["code=1", "code=1"]
 
 
 def test_press_and_release_share_a_rolling_code(sp2: Door) -> None:
@@ -225,16 +222,14 @@ def test_two_queued_door_toggles_cancel(sp2: Door) -> None:
     assert sp2.transmits(m) == []
 
 
-def test_door_toggle_queues_behind_an_open(sp2: Door) -> None:
+def test_door_toggle_replaces_a_waiting_open(sp2: Door) -> None:
     sp2.sp2_status("STOPPED").line_busy()
     m = sp2.mark()
     sp2.open().toggle()
     sp2.free_line(1000)
     assert sp2.transmits(m) == [
-        "DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
-        "DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
-        "DOOR_ACTION nibble=2 byte1=1 byte2=1 code=1",
-        "DOOR_ACTION nibble=2 byte1=0 byte2=1 code=1",
+        "DOOR_ACTION nibble=2 byte1=1 byte2=1 code=0",
+        "DOOR_ACTION nibble=2 byte1=0 byte2=1 code=0",
     ]
 
 
@@ -556,9 +551,9 @@ def test_delayed_position_close_replacing_a_queued_open_keeps_its_stop(
 
 
 def test_sequence_that_just_fits_goes_out_whole(sp2: Door) -> None:
-    """Two slots are kept (a door command, a read-back), so three fit behind queue_size - 5."""
+    """Three fit behind queue_size - 3."""
     sp2.line_busy()
-    queue_ttc(sp2, range(sp2.queue_size - 5))
+    queue_ttc(sp2, range(sp2.queue_size - 3))
     m = sp2.mark()
     sp2.learn(True)
     sp2.free_line(3000)
@@ -790,9 +785,7 @@ def test_sequence_goes_out_whole_or_not_at_all(
     sp2.free_line(5000)
     others = [t for t in sp2.transmits(m, codes=False) if not t.startswith("SET_TTC")]
     want = {"clear_all": 10, "clear_one": 3, "learn_on": 3, "learn_off": 3}[sequence]
-    # A refused learn reads the opener's learn state back
-    refused = 1 if sequence.startswith("learn") else 0
-    assert len(others) == (want if sent else refused)
+    assert len(others) == (want if sent else 0)
     assert len(sp2.logs("too full", m)) == (0 if sent else 1)
     assert sp2.logs("Queue full", m) == []
 
@@ -805,17 +798,20 @@ def test_light_toggled_back_is_read_back(sp2: Door) -> None:
     assert sp2.transmits(m, codes=False) == ["GET_STATUS nibble=0 byte1=0 byte2=0"]
 
 
-def test_light_refused_at_a_full_queue_still_gets_its_read_back(sp2: Door) -> None:
-    """The read-back takes the slot kept for it, so the state shown is corrected."""
-    sp2.line_busy()
-    queue_ttc(sp2, range(sp2.queue_size - 2))
+def test_full_queue_drops_a_light_and_still_sends_the_door_command(sp2: Door) -> None:
+    """Only the door command matters for safety, and it has its own slot."""
+    sp2.sp2_status("OPENING").line_busy()
+    queue_ttc(sp2, range(sp2.queue_size))
     m = sp2.mark()
-    sp2.light(True)
-    assert len(sp2.logs("Queue full, dropping LIGHT", m)) == 1
+    sp2.light(True).stop()
+    assert sp2.log_texts("Queue full", m) == ["W Queue full, dropping LIGHT"]
+    sp2.free_line(500)
+    assert sp2.transmits(m, codes=False)[:2] == [
+        "DOOR_ACTION nibble=3 byte1=1 byte2=1",
+        "DOOR_ACTION nibble=3 byte1=0 byte2=1",
+    ]
     sp2.free_line(5000)
-    assert [
-        t for t in sp2.transmits(m, codes=False) if not t.startswith("SET_TTC")
-    ] == ["GET_STATUS nibble=0 byte1=0 byte2=0"]
+    assert not any(t.startswith("LIGHT") for t in sp2.transmits(m, codes=False))
 
 
 def test_open_replacing_a_close_on_a_busy_line_gets_its_own_5_s(sp2: Door) -> None:
@@ -949,15 +945,6 @@ def test_stop_held_by_a_busy_line_keeps_the_close_behind_it(sp2: Door) -> None:
     sp2.close().wait(4000).free_line(1000).sp2_status("STOPPED").wait(500)
     assert sp2.actions(m) == ["STOP", "CLOSE"], sp2.trace(m)
     assert sp2.logs("did not answer the STOP", m) == []
-
-
-def test_learn_refused_by_a_full_queue_is_read_back(sp2: Door) -> None:
-    sp2.line_busy()
-    queue_ttc(sp2, range(sp2.queue_size - 2))
-    m = sp2.mark()
-    sp2.learn(True).free_line(5000)
-    sent = [t for t in sp2.transmits(m, codes=False) if not t.startswith("SET_TTC")]
-    assert sent == ["GET_STATUS nibble=0 byte1=0 byte2=0"]
 
 
 def test_stop_held_by_a_busy_line_and_never_answered_gives_up(sp2: Door) -> None:

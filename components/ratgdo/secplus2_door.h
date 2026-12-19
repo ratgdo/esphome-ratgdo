@@ -12,7 +12,7 @@ namespace esphome::ratgdo::secplus2 {
 // Secplus2's door commands, sending, sync and status decoding, split out so the host tests can build
 // them against a fake Host (CRTP; Secplus2 on the device). Definitions are in secplus2_door_impl.h.
 //
-// Commands go through a CommandQueue and out one packet per loop() pass, TX_MIN_GAP_MS apart, with
+// Commands go through a CommandQueue, the door's first, and out one packet per loop() pass, TX_MIN_GAP_MS apart, with
 // the rolling code taken as each packet goes out. A door press's release is always the next packet,
 // with the press's code.
 template <typename Host>
@@ -23,9 +23,9 @@ public:
     // Drops the door commands not yet sent; true if there were any
     bool cancel_queued_door_commands();
     // A door command waits to go out
-    bool door_command_queued() const { return !this->queue_.empty() && this->queue_.front().is_door(); }
+    bool door_command_queued() const { return this->queue_.has_door(); }
     // DoorControl's repeat of a press already sent: it replaces the door commands queued since
-    void replace_queued_door_commands() { this->apply_(this->queue_.replace(CommandType::DOOR_ACTION)); }
+    void replace_queued_door_commands() { this->apply_(this->queue_.replace_door()); }
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
@@ -49,7 +49,7 @@ protected:
     void status_received(const Command& cmd);
 
     // The only way a command goes out
-    void queue_command(const Command& cmd, DoorIntent intent = DoorIntent::UNKNOWN, bool read_back = false);
+    void queue_command(const Command& cmd, DoorIntent intent = DoorIntent::UNKNOWN);
     void query_status() { this->queue_command(CommandType::GET_STATUS); }
     void query_openings() { this->queue_command(CommandType::GET_OPENINGS); }
     void query_paired_devices(PairedDevice kind);
@@ -71,8 +71,7 @@ protected:
     bool has_queued_packet() const { return !this->queue_.empty() || this->press_.release_pending; }
     // DoorControl's hooks for the door commands the queue removed (CommandQueue's mask)
     void apply_(uint8_t change);
-    // read_back: queue a GET_STATUS if it does not fit, to correct the state shown
-    bool fits_(size_t packets, bool read_back = false);
+    bool fits_(size_t packets);
     static constexpr size_t LEARN_PACKETS = 3; // two LEARN and the status
 
     Host* host_() { return static_cast<Host*>(this); }
