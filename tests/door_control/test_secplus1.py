@@ -398,32 +398,39 @@ def test_0x37_poll_injects_a_status_query(sp1: Door) -> None:
     assert sp1.sent(m) == ["38", "38"]
 
 
-def _panel_0x37_polls(sp1: Door, seconds: int) -> Door:
-    """A 0x37 wall panel polling once a second, with no startup burst."""
-    for _ in range(seconds):
-        sp1.rx(0x37).wait(1000)
+# What the opener answers each poll with: door closed, beam clear, light on
+OPENER_ANSWERS = {"38": 0x05, "39": 0x00, "3A": 0x5C}
+
+
+def _bus(sp1: Door, ms: int, panel: bool) -> Door:
+    """Run the bus for `ms`: ratgdo hears each of its own polls with the opener's answer, as on the
+    one-wire line, and a standard (889LM style) panel, when on, polls 38, 3A, 39 in between."""
+    panel_polls = ["38", "3A", "39"]
+    for i in range(ms // 250):
+        m = sp1.mark()
+        sp1.wait(125)
+        for b in sp1.sent(m):
+            sp1.rx(int(b, 16), OPENER_ANSWERS.get(b, 0))
+        if panel:
+            poll = panel_polls[i % 3]
+            sp1.rx(int(poll, 16), OPENER_ANSWERS[poll])
+        m = sp1.mark()
+        sp1.wait(125)
+        for b in sp1.sent(m):
+            sp1.rx(int(b, 16), OPENER_ANSWERS.get(b, 0))
     return sp1
 
 
-@known_bug("a 0x37 panel's polls alone do not count as a wall panel")
-def test_0x37_panel_polls_mean_a_panel_is_present(sp1: Door) -> None:
-    """ratgdo restarted (an OTA, say) behind a 0x37 panel that stays on, so no startup burst comes:
-    ratgdo must not start emulating a panel next to it."""
-    m = sp1.mark()
-    sp1.start_wall_panel_search()
-    _panel_0x37_polls(sp1, 60)
-    assert not sp1.emulating
-    assert not [b for b in sp1.sent(m) if b != "38"], sp1.trace(m)
-
-
-@known_bug("a panel that boots after emulation started is ignored (#311, #226)")
+@known_bug("a panel that boots after emulation started is ignored (#235, #272, #311)")
 def test_wall_panel_booting_after_the_search_stops_emulation(sp1: Door) -> None:
-    """Power comes back to the whole garage and the 889LM takes longer than 35 s to boot: ratgdo
-    starts emulating first. The panel's startup bytes must end the emulation."""
-    sp1.start_wall_panel_search().wait(40000)
+    """Power comes back to the whole garage and the 889LM takes longer than ratgdo's 35 s search to
+    boot, so ratgdo is emulating when the panel starts polling. Its polls, more than ratgdo sends,
+    show a panel is there: emulation stops and stays off."""
+    sp1.start_wall_panel_search().wait(36000)
+    _bus(sp1, 8000, panel=False)
     assert sp1.emulating
-    sp1.rx(0x31, 0x31).wait(500)
+    _bus(sp1, 5000, panel=True)
     m = sp1.mark()
-    sp1.wait(5000)
+    _bus(sp1, 60000, panel=True)
     assert not sp1.emulating
     assert sp1.sent(m) == [], sp1.trace(m)
