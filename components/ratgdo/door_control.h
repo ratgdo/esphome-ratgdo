@@ -125,19 +125,20 @@ protected:
     DoorState effective_state_();
 #ifdef PROTOCOL_SECPLUSV2
     bool press_unanswered_();
+    // The helpers below have one caller each and are inlined into it: a function costs more flash
     // How long a press unanswered stays so
-    uint32_t press_wait_left_();
+    inline uint32_t press_wait_left_() __attribute__((always_inline));
     // A user's Toggle unanswered: it moves the door one way or the other
-    bool toggle_unanswered_();
+    inline bool toggle_unanswered_() __attribute__((always_inline));
     // Which way a press moves the door headed `from`; UNKNOWN for a STOP
-    DoorState press_direction_(DoorAction action, DoorIntent intent, DoorState from);
+    inline DoorState press_direction_(DoorAction action, DoorIntent intent, DoorState from) __attribute__((always_inline));
     // OPENING or CLOSING while a press is unanswered, else UNKNOWN
-    DoorState press_in_flight_();
-    bool answers_press_(DoorState door_state);
+    inline DoorState press_in_flight_() __attribute__((always_inline));
+    inline bool answers_press_(DoorState door_state) __attribute__((always_inline));
     // A reported door state: answers the last press, and resolves a STOPPED from a door that
     // never left the closed limit to CLOSED
-    DoorState press_answered_(DoorState door_state);
-    bool repeats_sent_press_(DoorAction action, DoorIntent intent);
+    inline DoorState press_answered_(DoorState door_state) __attribute__((always_inline));
+    inline bool repeats_sent_press_(DoorAction action, DoorIntent intent) __attribute__((always_inline));
 #else
     // Only Security+ 2.0 reports the presses it sends; the others act on the reported state
     bool press_unanswered_() { return false; }
