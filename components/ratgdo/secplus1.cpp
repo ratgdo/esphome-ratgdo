@@ -17,11 +17,6 @@ namespace secplus1 {
     using namespace scheduler_ids;
     ESPHOME_LOG_TAG(TAG, "ratgdo_secplus1");
     static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
-    // How long the bus must stay silent after boot before we conclude no wall
-    // panel is actively transmitting and allow our first transmit. A present,
-    // running panel is heard within milliseconds, so this only delays the
-    // first command on a silent bus.
-    static constexpr uint32_t BUS_QUIET_GRACE_MS = 2000;
 
     void Secplus1::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
     {
@@ -36,9 +31,9 @@ namespace secplus1 {
         this->uart_.begin(1200, RATGDO_UART_8E1, rx_pin->get_pin(), tx_pin->get_pin(), true);
 #endif
 
-        // Anchor the quiet-bus grace window at listen start so it measures
-        // actual listening time; sync() re-anchors it shortly after.
-        this->wall_panel_emulation_start_ = millis();
+        // The bus may be mid-message when ratgdo starts listening; count the start as a byte heard,
+        // so the first transmit also waits for the bus to go quiet
+        this->last_rx_ = millis();
 
         this->traits_.set_features(HAS_DOOR_STATUS | HAS_LIGHT_TOGGLE | HAS_LOCK_TOGGLE);
     }
@@ -51,13 +46,7 @@ namespace secplus1 {
         }
         auto tx_cmd = this->pending_tx();
         if (
-            // After boot, wait until we've heard the wall panel before transmitting,
-            // so we slot into the bus instead of colliding with an in-progress
-            // message. If the bus stays silent past the grace period there is no
-            // active panel (none installed, or it is still booting) and it is safe
-            // to transmit — without this, a no-panel setup would hold its first
-            // command until emulation engages (~35s after boot).
-            (this->last_rx_ != 0 || millis() - this->wall_panel_emulation_start_ > BUS_QUIET_GRACE_MS) && (millis() - this->last_tx_) > 200 && // don't send twice in a period
+            (millis() - this->last_tx_) > 200 && // don't send twice in a period
             (millis() - this->last_rx_) > 50 && // time to send it
             tx_cmd && // have pending command
             !(this->flags_.is_0x37_panel && tx_cmd.value() == CommandType::TOGGLE_LOCK_PRESS) && this->wall_panel_emulation_state_ != WallPanelEmulationState::RUNNING) {
