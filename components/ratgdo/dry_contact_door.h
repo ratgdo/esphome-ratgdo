@@ -33,8 +33,18 @@ public:
 protected:
     static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate
     static constexpr uint8_t PULSE_AVERAGE_CHECKS = 40; // checks per block average, about 2 s
-    // Beam break checks in a row, about 1 s, after which the sensor is taken to pulse slower
+    // Beam break checks, about 1 s of them, after which the sensor is taken to pulse slower
     static constexpr uint8_t SLOWER_SENSOR_CHECKS = 20;
+    // ...out of this many recent checks: a sensor whose rate sits on the threshold still counts
+    // below it two checks in three, while one walking through the beam is gone within 20 checks
+    static constexpr uint8_t SLOWER_SENSOR_WINDOW = 30;
+
+    void clear_low_run_()
+    {
+        this->host_()->low_history_ = 0;
+        this->host_()->low_sum_ = 0;
+        this->host_()->low_checks_ = 0;
+    }
 
     // Starts a new block average from avg
     void set_pulse_average(float avg)

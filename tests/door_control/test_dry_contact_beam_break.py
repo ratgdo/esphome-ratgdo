@@ -55,9 +55,12 @@ def test_no_beam_break_before_the_rate_is_learned(dry: Door) -> None:
 def test_a_dip_while_closing_is_a_beam_break(dry: Door) -> None:
     closing(dry)
     learn(dry)
+    assert not dry.beam_break(13)
     assert dry.beam_break(10)
     assert dry.beam_break(12)
-    assert not dry.beam_break(13)
+    # once reported, a check on the threshold holds it; one above clears it
+    assert dry.beam_break(13)
+    assert not dry.beam_break(14)
 
 
 def test_a_dip_while_opening_or_at_rest_is_not_a_beam_break(dry: Door) -> None:
@@ -192,6 +195,30 @@ def test_a_sensor_slowing_just_before_a_close_clears_within_a_second(dry: Door) 
     # the slower rate is the baseline now: a dip below it on the next close is still caught
     next_close(dry)
     assert dry.beam_break(2)
+
+
+@pytest.mark.parametrize("phase", [0, 1, 2])
+def test_a_sensor_slowing_to_the_threshold_reports_one_obstruction(
+    dry: Door, phase: int
+) -> None:
+    """The repeat bench run: a 200 Hz sensor (10 per check) drops to 120 Hz 1 s before a close,
+    and its checks count 5 to 7 against a threshold of 7. Those landing on 7 must neither restart
+    the relearn nor clear the report between the others: one obstruction at most, then the rate
+    is learned and the rest of the 7 s close reads clear."""
+    dry.open_limit(True)
+    learn(dry, rate=10)
+    pattern = ([5, 6, 7] * 200)[phase:]
+    for pulses in pattern[:20]:  # at rest, the rate drops
+        dry.beam_break(pulses)
+        dry.wait(50)
+    closing(dry.open_limit(False))
+    reported = []
+    for pulses in pattern[20:160]:
+        reported.append(dry.beam_break(pulses))
+        dry.wait(50)
+    events = sum(1 for a, b in zip([False, *reported], reported) if b and not a)
+    assert events <= 1, reported
+    assert not any(reported[40:]), reported
 
 
 def test_a_near_blockage_held_while_closing_is_never_learned(dry: Door) -> None:
