@@ -97,14 +97,40 @@ def test_checks_too_sparse_to_read_clear_do_not_feed_the_rate(dry: Door) -> None
     assert dry.beam_break(10)
 
 
-def test_the_rate_is_learned_again_after_the_sensor_slept(dry: Door) -> None:
-    """A sensor that sleeps while the door rests gives no checks to learn from at rest: one
-    replaced or realigned to pulse slower must not read as a beam break through every close."""
+def sleep(d: Door) -> None:
+    """The sensor reads asleep, then wakes: checks within 700 ms of the last asleep reading."""
+    assert not d.beam_break(0, awake=False)
+
+
+def test_a_sensor_that_slept_keeps_its_rate_for_the_next_close(dry: Door) -> None:
+    """A sensor that sleeps while the opener is idle wakes at the start of every move: its rate
+    carries over, so a beam break early in the close is still reported."""
     dry.close_limit(True)
+    dry.close_limit(False)  # opening, sensor awake
     learn(dry)
-    assert not dry.beam_break(0, awake=False)  # asleep
-    dry.close_limit(False).wait(10000).open_limit(True).open_limit(False)
+    dry.open_limit(True)
+    sleep(dry)
+    dry.open_limit(False)
     assert dry.state == "CLOSING"
+    assert dry.beam_break(4)
+
+
+def test_a_slower_sensor_that_sleeps_is_learned_while_the_door_opens(dry: Door) -> None:
+    """A sensor replaced or realigned to pulse slower, that sleeps at rest, gives checks to learn
+    from only while the door moves: the next open takes its rate, so closes after it are right."""
+    dry.close_limit(True)
+    dry.close_limit(False)
+    learn(dry)
+    dry.open_limit(True)
+    sleep(dry)
+    dry.open_limit(False).wait(10000).close_limit(True)
+    sleep(dry)
+    dry.close_limit(False)  # opening with the slower sensor
+    assert dry.state == "OPENING"
     learn(dry, rate=8)
+    dry.open_limit(True)
+    sleep(dry)
+    dry.open_limit(False)
+    assert dry.state == "CLOSING"
     assert not dry.beam_break(8)
     assert dry.beam_break(4)
