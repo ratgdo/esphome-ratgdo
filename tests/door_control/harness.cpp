@@ -81,6 +81,17 @@ void test_log(char level, const char* tag, const char* format, ...)
     va_end(args);
 }
 
+void esp_log_printf_(int level, const char* tag, int line, const char* format, ...)
+{
+    (void)tag;
+    (void)line;
+    const char prefix[] = { 'l', 'o', 'g', ' ', level == ESPHOME_LOG_LEVEL_WARN ? 'W' : 'D', ' ', '\0' };
+    va_list args;
+    va_start(args, format);
+    vevent(prefix, format, args);
+    va_end(args);
+}
+
 namespace ratgdo {
 
     void log_observer_overflow() { event("log E observer overflow"); }
@@ -92,7 +103,7 @@ namespace ratgdo {
     [[maybe_unused]] const uint8_t PAIRED_DEVICES_UNKNOWN = 0xFF; // Security+ 2.0 sync
     const float DOOR_DELTA_UNKNOWN = -2.0;
 
-    static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
+    [[maybe_unused]] static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
     static constexpr float MIN_POSITION_MOVE_MS = 1000;
 
     struct __attribute__((packed)) RATGDOEncoderSettings {

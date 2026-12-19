@@ -86,6 +86,9 @@ public:
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
     // How long the same press, unanswered, counts as a repeat
     static constexpr uint32_t PRESS_REPEAT_MS = 1000;
+    // How long what waits behind a STOP waits for the door to rest, from the STOP going out: past
+    // its answer window, so a report deferred to the window's end still finds it
+    static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
 #endif
 
 #ifdef RATGDO_USE_ENCODER
@@ -100,7 +103,7 @@ public:
 protected:
     void set_pending_(DoorPending pending);
     void clear_pending_();
-    // from: the state before this one, UNKNOWN when it was the same
+    // The door came to rest at door_state: runs what waited behind the STOP
     void door_at_rest_(DoorState door_state);
     void arm_pending_expiry_();
     void door_sent_(DoorAction action, bool closes);
@@ -120,20 +123,19 @@ protected:
     void warn_if_press_reverses_(DoorAction action);
 #endif
     bool moving_(DoorState state);
+    static bool at_rest_(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED; }
+    bool opens_(DoorPending pending);
     DoorState effective_state_();
 #ifdef RATGDO_USE_ENCODER
     void mark_stop_commanded_(DoorAction action);
 #endif
 #ifdef PROTOCOL_SECPLUSV2
     bool press_unanswered_();
-    // The helpers below have one caller each and are inlined into it: a function costs more flash
+    // The helpers below have few callers and are inlined into them: a function costs more flash
     // A user's Toggle unanswered: it moves the door one way or the other
     inline bool toggle_unanswered_() __attribute__((always_inline));
     // Which way a press moves the door headed `from`; UNKNOWN for a STOP
     inline DoorState press_direction_(DoorAction action, bool closes, DoorState from) __attribute__((always_inline));
-    // OPENING or CLOSING while a press is unanswered, else UNKNOWN
-    inline DoorState press_in_flight_() __attribute__((always_inline));
-    inline bool answers_press_(DoorState door_state) __attribute__((always_inline));
     // A reported door state: answers the last press, and resolves a STOPPED from a door that
     // never left the closed limit to CLOSED
     inline DoorState press_answered_(DoorState door_state) __attribute__((always_inline));
@@ -142,7 +144,6 @@ protected:
     // Only Security+ 2.0 reports the presses it sends; the others act on the reported state
     bool press_unanswered_() { return false; }
     bool toggle_unanswered_() { return false; }
-    DoorState press_in_flight_() { return DoorState::UNKNOWN; }
     DoorState press_answered_(DoorState door_state) { return door_state; }
     bool repeats_sent_press_(DoorAction, bool) { return false; }
 #endif

@@ -32,11 +32,9 @@ CommandQueue::Kind CommandQueue::Entry::kind() const
 
 void CommandQueue::log_removed(ENUM_STR_RET name, Removal why)
 {
-    if (why == Removal::LATE) {
-        ESP_LOGW(TAG, "Removing queued %s: %s", LOG_STR_ARG(name), LOG_STR_ARG(RemovalReasons::get_log_str(why)));
-    } else {
-        ESP_LOGD(TAG, "Removing queued %s: %s", LOG_STR_ARG(name), LOG_STR_ARG(RemovalReasons::get_log_str(why)));
-    }
+    // A warning only for a command a busy line kept from going out
+    esp_log_printf_(why == Removal::LATE ? ESPHOME_LOG_LEVEL_WARN : ESPHOME_LOG_LEVEL_DEBUG, TAG, __LINE__,
+        ESPHOME_LOG_FORMAT("Removing queued %s: %s"), LOG_STR_ARG(name), LOG_STR_ARG(RemovalReasons::get_log_str(why)));
 }
 
 uint8_t CommandQueue::remove_door_(Removal why)

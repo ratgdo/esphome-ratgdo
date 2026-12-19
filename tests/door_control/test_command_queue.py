@@ -74,6 +74,11 @@ def q(sp2: Door) -> Queue:
     return Queue(sp2)
 
 
+def press_nibble(entry: str) -> int:
+    """The nibble of a dumped entry, e.g. 1 for LIGHT nibble=1 byte1=0 byte2=0."""
+    return int(entry.split(" nibble=")[1].split(maxsplit=1)[0])
+
+
 def door_entry(action: int, *, closes: bool = False) -> str:
     return f"DOOR_ACTION nibble={action} byte1=1 byte2=1" + (
         " closes" if closes else ""
@@ -98,8 +103,10 @@ def test_newer_absolute_command_replaces_queued_ones(q: Queue, type_: int) -> No
     m = q.sp2.mark()
     q.add(type_, ON)
     assert q.add(type_, OFF) == 0
-    assert [c.split(" nibble=")[1][0] for c in q.contents()] == ["0"]
-    assert len(q.logs(": replaced", m)) == 1
+    assert [press_nibble(c) for c in q.contents()] == [OFF]
+    assert [line[0] for line in q.logs(": replaced", m)] == [
+        "D"
+    ]  # a warning only when late
 
 
 def test_newer_door_command_replaces_queued_ones_and_reports_it(q: Queue) -> None:
@@ -126,7 +133,7 @@ def test_toggle_queues_behind_an_absolute_command(q: Queue, type_: int) -> None:
     """ON then TOGGLE ends OFF: the toggle does not replace the ON."""
     q.add(type_, ON)
     q.add(type_, TOGGLE)
-    assert [e.split(" nibble=")[1][0] for e in q.contents()] == ["1", "2"]
+    assert [press_nibble(e) for e in q.contents()] == [ON, TOGGLE]
 
 
 def test_door_toggle_replaces_a_queued_absolute_command(q: Queue) -> None:
@@ -140,8 +147,7 @@ def test_door_toggle_replaces_a_queued_absolute_command(q: Queue) -> None:
 def test_absolute_command_replaces_a_queued_toggle(q: Queue, type_: int) -> None:
     q.add(type_, TOGGLE)
     q.add(type_, ON)
-    assert len(q.contents()) == 1
-    assert " nibble=1 " in q.contents()[0]
+    assert [press_nibble(e) for e in q.contents()] == [ON]
 
 
 def test_toggle_sent_for_a_close_replaces_like_a_close(q: Queue) -> None:

@@ -219,12 +219,15 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     Command cmd;
     uint32_t code;
     bool closes = false;
+    bool query = false;
     if (this->door_flags_.release_pending) {
         cmd = door_release(this->press_nibble_);
         code = this->press_code_;
     } else {
-        cmd = this->queue_.next();
-        closes = this->queue_.next().closes;
+        const auto& next = this->queue_.next();
+        cmd = next;
+        closes = next.closes;
+        query = next.kind() == CommandQueue::Kind::QUERY;
         code = this->host_()->rolling_code();
     }
     if (!this->host_()->transmit_packet(cmd, code)) {
@@ -233,8 +236,6 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     }
     this->last_tx_ms_ = now;
     this->line_free_();
-    const bool query = cmd.type == CommandType::GET_STATUS || cmd.type == CommandType::GET_OPENINGS
-        || cmd.type == CommandType::GET_PAIRED_DEVICES;
     if (query && !this->door_flags_.sync_probe_unanswered) {
         // A sync counts as unanswered only once a query went out and its answer is overdue
         this->door_flags_.sync_probe_unanswered = true;

@@ -65,10 +65,11 @@ static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
 template <typename Host>
 class Secplus1Door {
 public:
+    // closes is not needed: nothing is queued, so a toggle sent for a Close is just a toggle
     void door_action(DoorAction action, bool closes = false);
-    // Nothing is queued here, so a toggle sent for a Close is just a toggle
-    // DoorControl's Stop at rest calls off a door command not yet sent; none waits here
+    // DoorControl calls off or replaces a door command not yet sent; none waits here
     bool cancel_queued_door_commands() { return false; }
+    void replace_queued_door_commands() { }
     void drop_sequence();
     void set_door_moving(bool moving);
     void set_door_state_expiry();

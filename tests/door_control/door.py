@@ -632,8 +632,8 @@ def queue_ttc(sp2: Door, seconds: range) -> None:
         sp2.sp2_command(SET_TTC, 0, 0, value)
 
 
-LIGHT_ACTIONS = {"OFF": 0, "ON": 1, "TOGGLE": 2}
-LOCK_ACTIONS = {"UNLOCK": 0, "LOCK": 1, "TOGGLE": 2}
+LIGHT_ACTIONS = {"OFF": OFF, "ON": ON, "TOGGLE": TOGGLE}
+LOCK_ACTIONS = {"UNLOCK": OFF, "LOCK": ON, "TOGGLE": TOGGLE}
 
 
 def _action(action: bool | str, names: dict[str, int]) -> int:
