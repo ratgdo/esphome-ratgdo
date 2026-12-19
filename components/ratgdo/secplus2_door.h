@@ -175,7 +175,7 @@ protected:
     // The door, light, lock, obstruction and learn states in a STATUS packet
     void status_received(const Command& cmd);
 
-    // The only way a command goes out
+    // The only way a command goes out: it is queued, and loop() sends it
     void queue_command(const Command& cmd, bool toggle_closes = false);
     void query_status() { this->queue_command(CommandType::GET_STATUS); }
     void query_openings() { this->queue_command(CommandType::GET_OPENINGS); }

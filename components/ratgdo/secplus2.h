@@ -80,6 +80,7 @@ namespace secplus2 {
         void encode_packet(Command cmd, uint32_t rolling_code, WirePacket& packet);
         bool transmit_packet(const Command& cmd, uint32_t rolling_code);
         uint32_t rolling_code() const { return *this->rolling_code_counter_; }
+        void wake_loop();
 
         void print_packet(const esphome::LogString* prefix, const WirePacket& packet) const;
         optional<Command> decode_packet(const WirePacket& packet) const;

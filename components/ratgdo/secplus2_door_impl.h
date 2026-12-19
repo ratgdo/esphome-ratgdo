@@ -3,7 +3,7 @@
 // Definitions for Secplus2Door (secplus2_door.h). secplus2.cpp defines RATGDO_SECPLUS2_DOOR_IMPL and
 // includes this once; the guard keeps it out of the main.cpp ESPHome generates, which includes every
 // header in the component. The including file supplies TAG and the ESP_LOG macros. Host supplies
-// transmit_packet(const Command&, uint32_t code) (false on a busy line), rolling_code(),
+// transmit_packet(const Command&, uint32_t code) (false on a busy line), wake_loop(), rolling_code(),
 // increment_rolling_code_counter(int) and ratgdo_ (received() for each state,
 // door_command_dropped(), door_state, openings and paired_*).
 
@@ -22,7 +22,7 @@ void Secplus2Door<Host>::door_action(DoorAction action, bool toggle_closes)
     if (action == DoorAction::UNKNOWN) {
         return;
     }
-    // Only the press is queued; transmit_queued() sends its release right after it
+    // Only the press is queued; transmit_queued() sends its release next
     this->queue_command(door_press(action), toggle_closes);
 }
 
@@ -211,8 +211,13 @@ void Secplus2Door<Host>::queue_command(const Command& cmd, bool toggle_closes)
         ESP_LOGD(TAG, "Door command already sent");
         return;
     }
+    const bool was_idle = !this->has_queued_packet();
     this->add_(added);
-    this->transmit_queued(now);
+    if (was_idle) {
+        // Only loop() sends, one packet a pass: wake it so the first one does not wait for the
+        // next loop interval
+        this->host_()->wake_loop();
+    }
 }
 
 template <typename Host>

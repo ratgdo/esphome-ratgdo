@@ -260,6 +260,7 @@ namespace ratgdo {
             return true;
         }
         uint32_t rolling_code() const { return this->rolling_code_; }
+        void wake_loop() { }
         void increment_rolling_code_counter(int delta) { this->rolling_code_ += delta; }
 
         FakeHost* host { nullptr };
@@ -421,11 +422,12 @@ namespace ratgdo {
                 auto next = std::min_element(this->timers_.begin(), this->timers_.end(),
                     [](const Timer& a, const Timer& b) { return std::tie(a.due, a.seq) < std::tie(b.due, b.seq); });
 #ifdef PROTOCOL_SECPLUSV2
-                // Secplus2::loop() runs every millisecond while a packet is queued
+                // Secplus2::loop() runs every millisecond while a packet is queued, the first time
+                // at once: queueing wakes it. It is the only place a packet is sent
                 if (this->protocol_.has_queued_packet() && g_now < target
                     && (next == this->timers_.end() || g_now + 1 < next->due)) {
-                    g_now++;
                     this->protocol_.transmit_queued(millis());
+                    g_now++;
                     continue;
                 }
 #endif

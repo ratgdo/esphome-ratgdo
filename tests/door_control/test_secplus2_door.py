@@ -871,11 +871,11 @@ def test_clear_all_with_a_door_and_a_light_queued_drops_nothing(sp2: Door) -> No
 
 
 def test_release_waits_its_gap_when_the_loop_time_is_older(sp2: Door) -> None:
-    """A loop pass can go by a time read before a command queued from a callback was stamped;
-    the release still waits its full gap."""
+    """A loop pass that goes by a time read before the last packet was stamped does not wrap the
+    gap: the release still waits its full 150 ms."""
     sp2.sp2_status("CLOSED")
     m = sp2.mark()
-    sp2.open().transmit_at(5).wait(1000)
+    sp2.open().transmit().transmit_at(5).wait(1000)
     assert sp2.timed_transmits(m) == [
         "1000 DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
         "1150 DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
@@ -943,3 +943,20 @@ def test_sequence_that_just_fits_goes_out_whole(sp2: Door) -> None:
         "GET_STATUS nibble=0 byte1=0 byte2=0",
     ]
     assert sp2.logs("Command queue full", m) == []
+
+
+def test_queueing_sends_nothing_until_a_loop_pass(sp2: Door) -> None:
+    """Only loop() sends: a command never goes out from the caller that queued it."""
+    m = sp2.mark()
+    sp2.light(True).lock(True).query_status()
+    assert sp2.transmits(m) == []
+    sp2.transmit()
+    assert sp2.transmits(m, codes=False) == ["LIGHT nibble=1 byte1=0 byte2=0"]
+
+
+def test_a_loop_pass_sends_one_packet_at_most(sp2: Door) -> None:
+    m = sp2.mark()
+    sp2.light(True).lock(True).query_status()
+    for _ in range(5):
+        sp2.transmit()
+    assert len(sp2.transmits(m)) == 1

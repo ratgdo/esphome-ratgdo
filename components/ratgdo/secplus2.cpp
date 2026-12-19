@@ -40,6 +40,11 @@ namespace secplus2 {
         this->start_status_watchdog();
     }
 
+    void Secplus2::wake_loop()
+    {
+        App.wake_loop_threadsafe();
+    }
+
     void Secplus2::receive_()
     {
         auto cmd = this->read_command();
