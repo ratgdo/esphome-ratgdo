@@ -112,6 +112,8 @@ def test_command_between_press_and_release_waits_for_the_release(
         "DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
         f"{packet} code=1",
     ]
+    press, release = sp2.since(m, "tx")[:2]
+    assert release.t - press.t == 150  # the release keeps its timing
 
 
 def test_close_while_opening_sends_stop_then_close(sp2: Door) -> None:

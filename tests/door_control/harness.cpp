@@ -659,7 +659,9 @@ void dc_sp2_transmit(FakeHost* h)
     }
 }
 // Secplus2::light_action(), lock_action() and query_status(): one packet each, which advances the
-// rolling code
+// rolling code. These go through FakeProtocol::send_command(), as secplus2.cpp is not built here: a
+// fix for a packet sent between a door press and its release must land in Secplus2Door, or be
+// mirrored in FakeProtocol::send_command(), for the known_bug tests on it to pass.
 void dc_sp2_light(FakeHost* h, int action)
 {
     using namespace esphome::ratgdo::secplus2;
