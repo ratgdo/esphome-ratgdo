@@ -450,7 +450,7 @@ void RATGDOComponent::obstruction_loop()
 {
     // Safe to use cached loop timestamp here because obstruction_loop()
     // runs before protocol_.loop() which contains the 1.3ms blocking
-    // transmit in secplus2. The 50ms CHECK_PERIOD has ample margin.
+    // transmit in secplus2. The 50ms OBSTRUCTION_CHECK_PERIOD has ample margin.
     const uint32_t current_millis = App.get_loop_component_start_time();
     static uint32_t last_millis = 0;
     static uint32_t last_asleep = 0;
@@ -463,11 +463,11 @@ void RATGDOComponent::obstruction_loop()
     // If at least 3 low pulses are counted within 50ms, the door is awake, not
     // obstructed and we don't have to check anything else
 
-    if (current_millis - last_millis > CHECK_PERIOD) {
+    if (current_millis - last_millis > OBSTRUCTION_CHECK_PERIOD) {
         // ESP_LOGD(TAG, "%ld: Obstruction count: %d, expected: %d, since asleep:
         // %ld",
         //     current_millis, this->isr_store_.obstruction_low_count,
-        //     PULSES_LOWER_LIMIT, current_millis - last_asleep
+        //     OBSTRUCTION_PULSES_LOWER_LIMIT, current_millis - last_asleep
         // );
 
         const bool awake = current_millis - last_asleep > ASLEEP_SETTLE_MS;
@@ -477,10 +477,10 @@ void RATGDOComponent::obstruction_loop()
         constexpr bool beam_break = false;
 #endif
 
-        // a beam break first, then check to see if we got more then PULSES_LOWER_LIMIT pulses
+        // a beam break first, then check to see if we got more then OBSTRUCTION_PULSES_LOWER_LIMIT pulses
         if (beam_break) {
             this->obstruction_state = ObstructionState::OBSTRUCTED;
-        } else if (this->isr_store_.obstruction_low_count > PULSES_LOWER_LIMIT) {
+        } else if (this->isr_store_.obstruction_low_count > OBSTRUCTION_PULSES_LOWER_LIMIT) {
             this->obstruction_state = ObstructionState::CLEAR;
             this->flags_.obstruction_sensor_detected = true;
         } else if (this->isr_store_.obstruction_low_count == 0) {

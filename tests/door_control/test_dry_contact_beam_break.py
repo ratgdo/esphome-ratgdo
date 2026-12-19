@@ -4,11 +4,15 @@ which still leaves a few pulses, so the zero-pulse obstructed check misses it.""
 
 from __future__ import annotations
 
+import pytest
+
 from .door import Door
 
 RATE = 16  # pulses per 50 ms check, as measured on a Genie sensor
 BLOCK = 40  # checks per learned block average
-PULSES_LOWER_LIMIT = 3  # a check with no more pulses does not read clear
+PULSES_LOWER_LIMIT = (
+    3  # OBSTRUCTION_PULSES_LOWER_LIMIT: a check with no more pulses does not read clear
+)
 
 
 def learn(d: Door, rate: int = RATE, checks: int = BLOCK) -> None:
@@ -17,7 +21,29 @@ def learn(d: Door, rate: int = RATE, checks: int = BLOCK) -> None:
 
 
 def closing(d: Door) -> Door:
-    return d.open_limit(True).open_limit(False)
+    """From the open limit, or from rest anywhere, the door starts to close."""
+    d.open_limit(True).open_limit(False)
+    assert d.state == "CLOSING"
+    return d
+
+
+def next_close(d: Door) -> Door:
+    """From CLOSED, the door opens and starts the next close."""
+    return closing(d.close_limit(False).wait(10000))
+
+
+def sleep(d: Door) -> None:
+    """The sensor reads asleep, then wakes: checks within 700 ms of the last asleep reading."""
+    assert not d.beam_break(0, awake=False)
+
+
+def checks(d: Door, pulses: int, ms: int) -> list[bool]:
+    """obstruction_loop() checks every 50 ms for ms, with a steady pulse count."""
+    out = []
+    for _ in range(ms // 50):
+        out.append(d.beam_break(pulses))
+        d.wait(50)
+    return out
 
 
 def test_no_beam_break_before_the_rate_is_learned(dry: Door) -> None:
@@ -43,18 +69,23 @@ def test_a_dip_while_opening_or_at_rest_is_not_a_beam_break(dry: Door) -> None:
     assert not dry.beam_break(10)
 
 
-def test_a_check_with_no_pulses_is_not_a_beam_break(dry: Door) -> None:
-    """A sleeping or fully blocked sensor is left to the zero-pulse check."""
+@pytest.mark.parametrize(
+    ("pulses", "awake"),
+    [
+        (0, True),  # a sleeping or fully blocked sensor is left to the zero-pulse check
+        (
+            2,
+            False,
+        ),  # a sensor waking up pulses unevenly; the 700 ms settle time covers it
+    ],
+    ids=["no_pulses", "not_settled_awake"],
+)
+def test_a_check_with_no_pulses_or_not_settled_awake_is_not_a_beam_break(
+    dry: Door, pulses: int, awake: bool
+) -> None:
     closing(dry)
     learn(dry)
-    assert not dry.beam_break(0)
-
-
-def test_a_check_before_the_sensor_settled_awake_is_not_a_beam_break(dry: Door) -> None:
-    """A sensor waking up pulses unevenly for a while; the 700 ms settle time covers it."""
-    closing(dry)
-    learn(dry)
-    assert not dry.beam_break(2, awake=False)
+    assert not dry.beam_break(pulses, awake=awake)
 
 
 def test_a_late_check_is_normalized(dry: Door) -> None:
@@ -73,8 +104,7 @@ def test_the_rate_follows_a_slower_sensor_while_the_door_is_at_rest(dry: Door) -
     dry.close_limit(True)
     learn(dry)
     learn(dry, rate=8)
-    dry.close_limit(False).wait(10000).open_limit(True).open_limit(False)
-    assert dry.state == "CLOSING"
+    next_close(dry)
     assert not dry.beam_break(8)
     assert dry.beam_break(4)
 
@@ -94,14 +124,8 @@ def test_checks_too_sparse_to_read_clear_do_not_feed_the_rate(dry: Door) -> None
     learn(dry)
     for _ in range(BLOCK):
         dry.beam_break(PULSES_LOWER_LIMIT)
-    dry.close_limit(False).open_limit(True).open_limit(False)
-    assert dry.state == "CLOSING"
+    closing(dry.close_limit(False))
     assert dry.beam_break(10)
-
-
-def sleep(d: Door) -> None:
-    """The sensor reads asleep, then wakes: checks within 700 ms of the last asleep reading."""
-    assert not d.beam_break(0, awake=False)
 
 
 def test_a_sensor_that_slept_keeps_its_rate_for_the_next_close(dry: Door) -> None:
@@ -138,15 +162,6 @@ def test_a_slower_sensor_that_sleeps_is_learned_while_the_door_opens(dry: Door) 
     assert dry.beam_break(4)
 
 
-def checks(d: Door, pulses: int, ms: int) -> list[bool]:
-    """obstruction_loop() checks every 50 ms for ms, with a steady pulse count."""
-    out = []
-    for _ in range(ms // 50):
-        out.append(d.beam_break(pulses))
-        d.wait(50)
-    return out
-
-
 def test_a_300ms_dip_while_closing_is_reported_throughout_and_clears(dry: Door) -> None:
     """A 200 Hz sensor (10 per check) dipping to 100 Hz for 300 ms while the door closes, as on
     the bench."""
@@ -174,6 +189,5 @@ def test_a_sensor_slowing_just_before_a_close_clears_within_a_second(dry: Door) 
     dry.close_limit(True)
     assert dry.state == "CLOSED"
     # the slower rate is the baseline now: a dip below it on the next close is still caught
-    dry.close_limit(False).wait(10000).open_limit(True).open_limit(False)
-    assert dry.state == "CLOSING"
+    next_close(dry)
     assert dry.beam_break(2)

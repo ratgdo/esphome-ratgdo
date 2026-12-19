@@ -67,8 +67,14 @@ template <typename Host>
 bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake)
 {
     Host* h = this->host_();
-    const float pulses_per_check = static_cast<float>(pulses) * CHECK_PERIOD / elapsed_ms;
-    if (awake && pulses > 0 && *h->ratgdo_->door_state == DoorState::CLOSING && h->pulse_average_ > 0
+    if (!awake || pulses == 0) {
+        // A sleeping or fully blocked sensor is left to the zero-pulse check
+        h->low_sum_ = 0;
+        h->low_checks_ = 0;
+        return false;
+    }
+    const float pulses_per_check = static_cast<float>(pulses) * OBSTRUCTION_CHECK_PERIOD / elapsed_ms;
+    if (*h->ratgdo_->door_state == DoorState::CLOSING && h->pulse_average_ > 0
         && pulses_per_check < h->pulse_average_ - BEAM_BREAK_MARGIN) {
         h->low_sum_ += pulses_per_check;
         if (++h->low_checks_ < SLOWER_SENSOR_CHECKS) {
@@ -76,22 +82,15 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
         }
         // Below the rate for longer than anyone takes to walk through the beam: the sensor pulses
         // slower than the rate learned at rest, so take its rate from these checks
-        ESP_LOGD(TAG, "Obstruction sensor pulses slower than learned, %.1f per check", h->low_sum_ / SLOWER_SENSOR_CHECKS);
-        h->pulse_average_ = h->low_sum_ / SLOWER_SENSOR_CHECKS;
-        h->pulse_sum_ = 0;
-        h->pulse_checks_ = 0;
+        this->set_pulse_average(h->low_sum_ / SLOWER_SENSOR_CHECKS);
+        ESP_LOGD(TAG, "Obstruction sensor pulses slower than learned, %.1f per check", h->pulse_average_);
     }
     h->low_sum_ = 0;
     h->low_checks_ = 0;
-    if (!awake || pulses == 0) {
-        return false;
-    }
-    if (pulses > PULSES_LOWER_LIMIT) {
+    if (pulses > OBSTRUCTION_PULSES_LOWER_LIMIT) {
         h->pulse_sum_ += pulses_per_check;
         if (++h->pulse_checks_ == PULSE_AVERAGE_CHECKS) {
-            h->pulse_average_ = h->pulse_sum_ / PULSE_AVERAGE_CHECKS;
-            h->pulse_sum_ = 0;
-            h->pulse_checks_ = 0;
+            this->set_pulse_average(h->pulse_sum_ / PULSE_AVERAGE_CHECKS);
         }
     }
     return false;
