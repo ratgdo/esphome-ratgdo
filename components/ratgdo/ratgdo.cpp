@@ -642,10 +642,10 @@ void RATGDOComponent::lock_toggle()
     this->protocol_.lock_action(LockAction::TOGGLE);
 }
 
-// Hold or release TTC (Security+ 2.0, see Secplus2Door::ttc_toggle_hold())
-void RATGDOComponent::ttc_toggle_hold()
+// Hold or release TTC (Security+ 2.0, see Secplus2Door::set_ttc_hold())
+void RATGDOComponent::set_ttc_hold(bool hold)
 {
-    this->protocol_.call(TtcActionTx { });
+    this->protocol_.call(TtcHold { hold });
 }
 
 // Learn functions

@@ -89,10 +89,7 @@ namespace secplus2 {
             this->query_openings();
             synced = false;
         }
-        // Not every Security+ 2.0 opener has TTC, so the sync does not wait for its state
-        if (*this->ratgdo_->ttc_state == TtcState::TTC_UNKNOWN) {
-            this->query_ttc_state();
-        }
+        this->sync_ttc_state(this->sync_tries_);
         if (*this->ratgdo_->paired_total == PAIRED_DEVICES_UNKNOWN) {
             this->query_paired_devices(PairedDevice::ALL);
             synced = false;
@@ -198,8 +195,8 @@ namespace secplus2 {
             this->activate_learn();
         } else if (args.tag == Tag::inactivate_learn) {
             this->inactivate_learn();
-        } else if (args.tag == Tag::ttc_action_tx) {
-            this->ttc_toggle_hold();
+        } else if (args.tag == Tag::ttc_hold) {
+            this->set_ttc_hold(args.value.ttc_hold.hold);
         }
         return { };
     }

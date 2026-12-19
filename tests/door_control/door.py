@@ -51,8 +51,8 @@ SECPLUS2_ONLY = {
     "dc_sp2_line_busy",
     "dc_sp2_transmit",
     "dc_sp2_ttc_state",
-    "dc_sp2_ttc_toggle",
-    "dc_sp2_query_ttc_state",
+    "dc_sp2_ttc_hold",
+    "dc_sp2_sync_ttc_state",
 }
 DRYCONTACT_ONLY = {"dc_dry_open_limit", "dc_dry_close_limit", "dc_dry_discrete_pins"}
 ENCODER_ONLY = {
@@ -141,8 +141,8 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_line_busy": ([h, ctypes.c_int], None),
         "dc_sp2_transmit": ([h], None),
         "dc_sp2_ttc_state": ([h, ctypes.c_int], None),
-        "dc_sp2_ttc_toggle": ([h], None),
-        "dc_sp2_query_ttc_state": ([h], None),
+        "dc_sp2_ttc_hold": ([h, ctypes.c_int], None),
+        "dc_sp2_sync_ttc_state": ([h, ctypes.c_int], None),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
@@ -342,13 +342,13 @@ class Door:
         """Security+ 2.0: a TTC_STATE packet, the state in byte1 (0x02 counting, 0x0a holding)."""
         return self._call(self.lib.dc_sp2_ttc_state, byte1)
 
-    def ttc_toggle(self) -> Door:
-        """Security+ 2.0: the TTC hold/release button."""
-        return self._call(self.lib.dc_sp2_ttc_toggle)
+    def ttc_hold(self, hold: bool) -> Door:
+        """Security+ 2.0: the hold auto close switch turned on or off."""
+        return self._call(self.lib.dc_sp2_ttc_hold, int(hold))
 
-    def query_ttc_state(self) -> Door:
-        """Security+ 2.0: what sync() does while the TTC state is unknown."""
-        return self._call(self.lib.dc_sp2_query_ttc_state)
+    def sync_ttc_state(self, sync_try: int = 0) -> Door:
+        """Security+ 2.0: what sync() pass `sync_try` (from 0) does for the TTC state."""
+        return self._call(self.lib.dc_sp2_sync_ttc_state, sync_try)
 
     def open_limit(self, reached: bool) -> Door:
         """The dry contact open limit switch input."""

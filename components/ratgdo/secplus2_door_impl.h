@@ -44,17 +44,31 @@ void Secplus2Door<Host>::status_received(const Command& cmd)
 }
 
 template <typename Host>
-void Secplus2Door<Host>::ttc_toggle_hold()
+void Secplus2Door<Host>::set_ttc_hold(bool hold)
 {
-    if (!ttc_is_enabled(*this->host_()->ratgdo_->ttc_state)) {
+    auto& ttc_state = this->host_()->ratgdo_->ttc_state;
+    const bool enabled = ttc_is_enabled(*ttc_state);
+    if (!enabled || (*ttc_state == TtcState::TTC_ENABLED_HOLDING) == hold) {
+        if (!enabled) {
+            ESP_LOGD(TAG, "TTC hold not sent: TTC state is %s", LOG_STR_ARG(TtcState_to_string(*ttc_state)));
+        }
+        // Nothing to send: publish the reported state again so the switch goes back to it
+        ttc_state.notify();
         return;
     }
     // byte1 4 is what an 880LM wall control sends for both HOLD and REL, so it toggles (5 would
     // disable TTC); nibble 1, as the wall control sends it
     this->host_()->send_command(Command(CommandType::TTC_ACTION, 1, 0x04));
-    // The state follows only what the opener reports; ask if it has not reported by then, which also
-    // covers a toggle dropped on a busy line
-    this->host_()->ratgdo_->set_timeout(TIMEOUT_TTC_STATE_QUERY, TTC_TOGGLE_CONFIRM_MS, [this] { this->query_ttc_state(); });
+    // The switch follows only what the opener reports, so ask for the new state
+    this->host_()->ratgdo_->set_timeout(TIMEOUT_TTC_STATE_QUERY, TTC_TOGGLE_QUERY_MS, [this] { this->query_ttc_state(); });
+}
+
+template <typename Host>
+void Secplus2Door<Host>::sync_ttc_state(uint8_t sync_try)
+{
+    if (sync_try == 0 && *this->host_()->ratgdo_->ttc_state == TtcState::TTC_UNKNOWN) {
+        this->query_ttc_state();
+    }
 }
 
 template <typename Host>

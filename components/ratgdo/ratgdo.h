@@ -286,7 +286,7 @@ public:
     void set_paired_devices_keypads_publisher(void (*fn)(uint8_t)) { this->subscribe_paired_keypads(fn); }
     void set_paired_devices_wall_controls_publisher(void (*fn)(uint8_t)) { this->subscribe_paired_wall_controls(fn); }
     void set_paired_devices_accessories_publisher(void (*fn)(uint8_t)) { this->subscribe_paired_accessories(fn); }
-    // Text sensor platform, the same way
+    // TTC state text sensor and hold switch, the same way
     void set_ttc_state_publisher(void (*fn)(TtcState)) { this->subscribe_ttc_state(fn); }
     // Lock, light and learn switch platforms, the same way. Like every subscribe_*(), these deliver from
     // the main loop (deferred), so they can be set from generated code before setup() runs.
@@ -310,7 +310,7 @@ public:
     void unlock();
 
     // TTC (time-to-close)
-    void ttc_toggle_hold();
+    void set_ttc_hold(bool hold);
 
     // Learn & Paired
     void activate_learn();

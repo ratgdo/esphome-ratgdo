@@ -118,6 +118,12 @@ def observe(name: str) -> None:
     _get_data().observed.add(name)
 
 
+# The TTC state text sensor and the hold switch both add to this one generated function, so
+# ttc_state needs a single subscriber slot. Security+ 2.0 only.
+TtcState = ratgdo_ns.enum("TtcState", is_class=True)
+TTC_STATE_PUBLISHER = cg.HubFunction("ttc_state", cg.void, [(TtcState, "state")])
+
+
 def validate_unique(kind: str, value: str, message: str) -> None:
     """Raise cv.Invalid if (kind, value) was already seen in this validation run.
 

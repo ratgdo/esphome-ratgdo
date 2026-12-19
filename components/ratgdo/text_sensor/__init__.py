@@ -8,6 +8,8 @@ from .. import (
     CONF_RATGDO_ID,
     ENTITY_SETUP,
     RATGDO_CLIENT_SCHMEA,
+    TTC_STATE_PUBLISHER,
+    TtcState,
     add_entity_dump,
     observe,
     ratgdo_ns,
@@ -17,11 +19,7 @@ from .. import (
 DEPENDENCIES = ["ratgdo"]
 
 CONF_TYPE = "type"
-TtcState = ratgdo_ns.enum("TtcState", is_class=True)
 publish_ttc_state = ratgdo_ns.publish_ttc_state
-
-# Security+ 2.0 only. The generated function is subscribed through the hub's set_ttc_state_publisher()
-PUBLISHER = cg.HubFunction("ttc_state", cg.void, [(TtcState, "state")])
 
 
 def validate_unique_type(config: ConfigType) -> ConfigType:
@@ -47,7 +45,9 @@ async def to_code(config):
     var = await text_sensor.new_text_sensor(config)
     hub = await cg.get_variable(config[CONF_RATGDO_ID])
     sensor = parent_ref(var)
-    PUBLISHER.add(hub, publish_ttc_state(sensor, PUBLISHER.param("state")))
+    TTC_STATE_PUBLISHER.add(
+        hub, publish_ttc_state(sensor, TTC_STATE_PUBLISHER.param("state"))
+    )
     ENTITY_SETUP.add(hub, publish_ttc_state(sensor, TtcState.TTC_UNKNOWN))
     observe("ttc_state")
     add_entity_dump(hub, text_sensor.text_sensor_ns.log_text_sensor, "TTC State", var)

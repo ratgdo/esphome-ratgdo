@@ -13,7 +13,6 @@ TYPES = {
     "query_openings": "query_openings()",
     "sync": "sync()",
     "toggle_door": "door_toggle()",
-    "toggle_auto_close": "ttc_toggle_hold()",
     "reset_encoder_calibration": "reset_encoder_calibration()",
 }
 

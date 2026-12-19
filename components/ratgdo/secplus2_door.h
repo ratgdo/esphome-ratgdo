@@ -74,8 +74,9 @@ struct Command {
 // without TTC never answer, so nothing waits on them.
 static constexpr uint32_t TTC_QUERY_RETRY_MS = 5000;
 static constexpr uint8_t TTC_QUERY_TRIES = 3;
-// The opener reports the state a hold or release leads to within about 25s
-static constexpr uint32_t TTC_TOGGLE_CONFIRM_MS = 30000;
+// After a hold or release the state is asked for this soon (and retried as above), so the switch
+// does not wait up to 25s for the opener's own report
+static constexpr uint32_t TTC_TOGGLE_QUERY_MS = 1500;
 
 // The door commands and status decoding of Secplus2, split out so unit tests can build them
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
@@ -85,10 +86,14 @@ template <typename Host>
 class Secplus2Door {
 public:
     void door_action(DoorAction action);
-    // Hold or release TTC, as the wall control's HOLD/REL key does, in a state the opener acts on
-    void ttc_toggle_hold();
+    // The hold switch: toggles hold, as the wall control's HOLD/REL key does, when the reported state
+    // differs from the request and is one the opener acts on
+    void set_ttc_hold(bool hold);
 
 protected:
+    // Each sync() pass: the first asks for the TTC state while it is unknown. Not every Security+ 2.0
+    // opener has TTC, so the sync does not wait for it, and later passes leave the retries alone.
+    void sync_ttc_state(uint8_t sync_try);
     void query_ttc_state(uint8_t tries = TTC_QUERY_TRIES);
     void ttc_state_received(const Command& cmd);
     void door_command(DoorAction action);

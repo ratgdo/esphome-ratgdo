@@ -81,6 +81,7 @@ void test_log(char level, const char* tag, const char* format, ...)
 namespace ratgdo {
 
     void log_observer_overflow() { event("log E observer overflow"); }
+    void log_multiple_subscribers() { event("log E multiple subscribers"); }
     void log_once_callbacks_overflow(uint8_t max) { event("log E once callbacks overflow (max %u)", max); }
 
     ESPHOME_LOG_TAG(TAG, "ratgdo");
@@ -237,7 +238,7 @@ namespace ratgdo {
     struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol> {
         friend class secplus2::Secplus2Door<FakeProtocol>;
         using secplus2::Secplus2Door<FakeProtocol>::status_received;
-        using secplus2::Secplus2Door<FakeProtocol>::query_ttc_state;
+        using secplus2::Secplus2Door<FakeProtocol>::sync_ttc_state;
         using secplus2::Secplus2Door<FakeProtocol>::ttc_state_received;
 
         // An "action" event as well, before the packets
@@ -315,6 +316,7 @@ namespace ratgdo {
             this->protocol_.host = this;
             this->protocol_.ratgdo_ = this;
             this->door_state.subscribe([](DoorState s) { event("state %s", DoorState_to_string(s)); });
+            this->ttc_state.subscribe([](TtcState s) { event("publish ttc %s", TtcState_to_string(s)); });
 #ifdef RATGDO_USE_ENCODER
             this->encoder_sensor_ = &this->sensor_;
             this->flags_.enc_first_update = 1;
@@ -668,10 +670,10 @@ void dc_sp2_ttc_state(FakeHost* h, int byte1)
     h->protocol_.ttc_state_received(esphome::ratgdo::secplus2::Command(esphome::ratgdo::secplus2::CommandType::TTC_STATE, 0,
         static_cast<uint8_t>(byte1)));
 }
-// The hold/release button
-void dc_sp2_ttc_toggle(FakeHost* h) { h->protocol_.ttc_toggle_hold(); }
-// What sync() does while the TTC state is unknown
-void dc_sp2_query_ttc_state(FakeHost* h) { h->protocol_.query_ttc_state(); }
+// The hold switch turned on or off
+void dc_sp2_ttc_hold(FakeHost* h, int hold) { h->protocol_.set_ttc_hold(hold != 0); }
+// What each sync() pass does; sync_try counts the passes from 0
+void dc_sp2_sync_ttc_state(FakeHost* h, int sync_try) { h->protocol_.sync_ttc_state(static_cast<uint8_t>(sync_try)); }
 // What Secplus2::loop() does while a packet is pending
 void dc_sp2_transmit(FakeHost* h)
 {

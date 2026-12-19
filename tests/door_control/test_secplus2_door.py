@@ -4,6 +4,8 @@ obstruction and learn states. Records main's behaviour; test_secplus.py covers D
 
 from __future__ import annotations
 
+import pytest
+
 from .door import Door
 
 
@@ -108,7 +110,17 @@ def test_status_packet_clear_bits(sp2: Door) -> None:
 
 
 COUNTING = 0x02
+DISABLED = 0x09
 HOLDING = 0x0A
+READY = 0x0C
+INITIALIZING = 0x0D
+TOGGLE = "TTC_ACTION nibble=1 byte1=4 byte2=0"
+QUERY = "TTC_GET_STATE nibble=1 byte1=0 byte2=0"
+
+
+def packets(door: Door, mark: int) -> list[str]:
+    """Packets sent since `mark`, as "<ms> <packet>" without the rolling code."""
+    return [f"{e.t} {e.text.rsplit(' ', 1)[0]}" for e in door.since(mark, "tx")]
 
 
 def test_ttc_state_packet_sets_the_state(sp2: Door) -> None:
@@ -117,55 +129,81 @@ def test_ttc_state_packet_sets_the_state(sp2: Door) -> None:
     assert [e.text for e in sp2.since(m, "received")] == ["ttc TTC_ENABLED_COUNTING"]
 
 
-def test_ttc_toggle_refused_until_the_opener_reports_ttc(sp2: Door) -> None:
-    """Openers without TTC, or before their state is known, get no TTC_ACTION."""
+@pytest.mark.parametrize("state", [READY, COUNTING])
+def test_hold_on_sends_one_toggle(sp2: Door, state: int) -> None:
+    sp2.ttc_state(state)
     m = sp2.mark()
-    sp2.ttc_toggle().wait(60000)
-    sp2.ttc_state(0x09).ttc_toggle().wait(60000)  # disabled
+    sp2.ttc_hold(True)
+    assert packets(sp2, m) == [f"1000 {TOGGLE}"]
+    # The switch only follows what the opener reports
+    assert sp2.since(m, "publish") == []
+
+
+def test_hold_off_while_holding_sends_one_toggle(sp2: Door) -> None:
+    sp2.ttc_state(HOLDING)
+    m = sp2.mark()
+    sp2.ttc_hold(False)
+    assert packets(sp2, m) == [f"1000 {TOGGLE}"]
+
+
+@pytest.mark.parametrize(
+    ("state", "hold"), [(HOLDING, True), (READY, False), (COUNTING, False)]
+)
+def test_hold_request_that_matches_sends_nothing(
+    sp2: Door, state: int, hold: bool
+) -> None:
+    """The switch already shows the request; publish the state again so it stays put."""
+    sp2.ttc_state(state)
+    m = sp2.mark()
+    sp2.ttc_hold(hold).wait(60000)
     assert sp2.transmits(m) == []
+    assert len(sp2.since(m, "publish")) == 1
 
 
-def test_ttc_toggle_sends_the_wall_control_packet(sp2: Door) -> None:
+@pytest.mark.parametrize("state", [None, DISABLED, INITIALIZING])
+def test_hold_refused_until_ttc_is_enabled(sp2: Door, state: int | None) -> None:
+    """Unknown (no TTC, or not reported yet), disabled or initializing: send nothing, log why and
+    publish the real state again so the switch snaps back."""
+    if state is not None:
+        sp2.ttc_state(state)
+    m = sp2.mark()
+    sp2.ttc_hold(True).wait(60000)
+    assert sp2.transmits(m) == []
+    assert len(sp2.since(m, "publish")) == 1
+    assert sp2.logs("TTC hold not sent", m)
+
+
+def test_hold_is_followed_by_a_quick_state_query(sp2: Door) -> None:
+    """The opener can take 25 s to report a hold, so ratgdo asks after 1.5 s and stops once
+    answered."""
     sp2.ttc_state(COUNTING)
     m = sp2.mark()
-    sp2.ttc_toggle()
-    assert sp2.transmits(m) == ["TTC_ACTION nibble=1 byte1=4 byte2=0 code=0"]
-    # The state only changes when the opener reports it
-    assert sp2.since(m, "received") == []
-    sp2.wait(2000).ttc_state(HOLDING).wait(60000)
-    assert sp2.transmits(m) == ["TTC_ACTION nibble=1 byte1=4 byte2=0 code=0"]
-    assert [e.text for e in sp2.since(m, "received")] == ["ttc TTC_ENABLED_HOLDING"]
-
-
-def test_ttc_toggle_unreported_is_followed_by_a_state_query(sp2: Door) -> None:
-    """When the opener does not report a state after a toggle (a toggle that waited on a busy
-    line, or a lost report), ratgdo asks, so the state does not stay stale."""
-    sp2.ttc_state(COUNTING).line_busy()
-    m = sp2.mark()
-    sp2.ttc_toggle().wait(500).line_busy(False).transmit().wait(30000)
-    assert [f"{e.t} {e.text}" for e in sp2.since(m, "tx")] == [
-        "1500 TTC_ACTION nibble=1 byte1=4 byte2=0 code=0",
-        "31000 TTC_GET_STATE nibble=1 byte1=0 byte2=0 code=1",
-    ]
-    m = sp2.mark()
-    sp2.ttc_state(HOLDING).wait(60000)
-    assert sp2.transmits(m) == []
-    assert [e.text for e in sp2.since(m, "received")] == ["ttc TTC_ENABLED_HOLDING"]
+    sp2.ttc_hold(True).wait(1500)
+    assert packets(sp2, m) == [f"1000 {TOGGLE}", f"2500 {QUERY}"]
+    sp2.wait(500).ttc_state(HOLDING).wait(60000)
+    assert packets(sp2, m) == [f"1000 {TOGGLE}", f"2500 {QUERY}"]
+    assert [e.text for e in sp2.since(m, "publish")] == ["ttc TTC_ENABLED_HOLDING"]
 
 
 def test_ttc_state_query_retried_when_dropped(sp2: Door) -> None:
-    """The sync's query goes again while unanswered, a bounded number of times, without the sync
+    """The sync's query goes again while unanswered, three times in all, without the sync
     waiting for it: an opener without TTC never answers."""
     sp2.line_busy()
     m = sp2.mark()
-    sp2.query_ttc_state().line_busy(False).wait(60000)
-    assert [f"{e.t} {e.text}" for e in sp2.since(m, "tx")] == [
-        "6000 TTC_GET_STATE nibble=1 byte1=0 byte2=0 code=0",
-        "11000 TTC_GET_STATE nibble=1 byte1=0 byte2=0 code=1",
-    ]
+    sp2.sync_ttc_state().line_busy(False).wait(60000)
+    assert packets(sp2, m) == [f"6000 {QUERY}", f"11000 {QUERY}"]
+
+
+def test_ttc_state_query_only_on_the_first_sync_pass(sp2: Door) -> None:
+    """Later sync passes leave the retries running instead of starting three more."""
+    m = sp2.mark()
+    sp2.sync_ttc_state(0).wait(2000).sync_ttc_state(1).wait(3000).sync_ttc_state(
+        2
+    ).wait(60000)
+    assert packets(sp2, m) == [f"1000 {QUERY}", f"6000 {QUERY}", f"11000 {QUERY}"]
 
 
 def test_ttc_state_query_stops_once_answered(sp2: Door) -> None:
     m = sp2.mark()
-    sp2.query_ttc_state().wait(1000).ttc_state(COUNTING).wait(60000)
-    assert sp2.transmits(m) == ["TTC_GET_STATE nibble=1 byte1=0 byte2=0 code=0"]
+    sp2.sync_ttc_state().wait(1000).ttc_state(COUNTING).wait(60000)
+    assert packets(sp2, m) == [f"1000 {QUERY}"]

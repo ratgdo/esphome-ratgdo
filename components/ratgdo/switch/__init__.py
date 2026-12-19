@@ -8,6 +8,8 @@ from esphome.const import CONF_ID, CONF_PIN
 from .. import (
     CONF_RATGDO_ID,
     RATGDO_CLIENT_SCHMEA,
+    TTC_STATE_PUBLISHER,
+    TtcState,
     add_entity_dump,
     observe,
     ratgdo_ns,
@@ -26,6 +28,8 @@ TYPES = {
     "reverse_encoder": SwitchType.RATGDO_REVERSE_ENCODER,
 }
 CONF_LEARN = "learn"
+# Security+ 2.0: on while the opener reports TTC holding; turning it on or off sends the hold toggle
+CONF_HOLD_AUTO_CLOSE = "hold_auto_close"
 
 # The learn switch is a plain entity: ApplySwitch turns learn on or off through the hub, and this
 # generated function, passed to the hub's set_learn_publisher(), publishes the opener's learn state
@@ -41,6 +45,9 @@ _RATGDO_SWITCH_SCHEMA = (
 CONFIG_SCHEMA = cv.typed_schema(
     {
         CONF_LEARN: switch.switch_schema(switch.ApplySwitch).extend(
+            RATGDO_CLIENT_SCHMEA
+        ),
+        CONF_HOLD_AUTO_CLOSE: switch.switch_schema(switch.ApplySwitch).extend(
             RATGDO_CLIENT_SCHMEA
         ),
         **{key: _RATGDO_SWITCH_SCHEMA for key in TYPES},
@@ -64,6 +71,22 @@ async def to_code(config):
         )
         add_entity_dump(hub, switch.switch_ns.log_switch, "Learn", var)
         observe("learn_state")
+        return
+
+    if config[CONF_TYPE] == CONF_HOLD_AUTO_CLOSE:
+        # Shows only what the opener reports, so it has no state of its own to restore
+        hub = await cg.get_variable(config[CONF_RATGDO_ID])
+        var = await switch.sub_switches(config, parent=hub).create(
+            config, None, apply="set_ttc_hold(state)"
+        )
+        TTC_STATE_PUBLISHER.add(
+            hub,
+            parent_ref(var).publish_state(
+                TTC_STATE_PUBLISHER.param("state") == TtcState.TTC_ENABLED_HOLDING
+            ),
+        )
+        add_entity_dump(hub, switch.switch_ns.log_switch, "Hold Auto Close", var)
+        observe("ttc_state")
         return
 
     var = cg.new_Pvariable(config[CONF_ID])

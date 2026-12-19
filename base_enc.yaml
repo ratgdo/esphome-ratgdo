@@ -123,6 +123,11 @@ switch:
     name: "Learn"
     icon: mdi:plus-box
     entity_category: config
+  - platform: ratgdo
+    id: "${id_prefix}_hold_auto_close"
+    type: hold_auto_close
+    name: "Hold auto close"
+    icon: mdi:timer-pause-outline
 
 binary_sensor:
   - platform: ratgdo
@@ -241,8 +246,3 @@ button:
     id: ${id_prefix}_toggle_door
     type: toggle_door
     name: "Toggle door"
-
-  - platform: ratgdo
-    id: ${id_prefix}_auto_close_toggle
-    type: toggle_auto_close
-    name: "Auto close toggle"
