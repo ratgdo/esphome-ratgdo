@@ -70,13 +70,6 @@ struct Command {
     }
 };
 
-// TTC state queries: an unanswered one goes again this often, this many times in all. Openers
-// without TTC never answer, so nothing waits on them.
-static constexpr uint32_t TTC_QUERY_RETRY_MS = 5000;
-static constexpr uint8_t TTC_QUERY_TRIES = 3;
-// After a hold toggle went out the state is asked for this soon (and retried as above) until it
-// shows the request, so the switch does not wait up to 25s for the opener's own report
-static constexpr uint32_t TTC_TOGGLE_QUERY_MS = 1500;
 // A TTC packet due between a door press and its release waits this long and tries again
 static constexpr uint32_t TTC_DEFER_MS = 50;
 
@@ -88,35 +81,21 @@ template <typename Host>
 class Secplus2Door {
 public:
     void door_action(DoorAction action);
-    // The hold switch: toggles hold, as the wall control's HOLD/REL key does, when the reported state
-    // differs from the request and is one the opener acts on, in a fresh reply to a state query. One
-    // request at a time: others are refused until it is confirmed or given up on.
+    // The hold switch: asks for the TTC state, and toggles hold, as the wall control's HOLD/REL key
+    // does, if the reply differs from the request and is one the opener acts on
     void set_ttc_hold(bool hold);
 
 protected:
     // Each sync() pass: the first asks for the TTC state while it is unknown. Not every Security+ 2.0
-    // opener has TTC, so the sync does not wait for it, and later passes leave the retries alone.
+    // opener has TTC, so the sync does not wait for it.
     void sync_ttc_state(uint8_t sync_try);
-    void query_ttc_state(uint8_t tries = TTC_QUERY_TRIES);
-    // Whether TTC is enabled and the reported state differs from the request (logs if not enabled)
-    bool ttc_toggle_needed();
-    // Ends the outstanding toggle and publishes the reported state again
-    void end_ttc_toggle();
+    // For a hold request, the next TTC_STATE read after the query went out decides the toggle
+    void send_ttc_query(bool hold_request);
+    void send_ttc_toggle();
     // A door press goes out without advancing the rolling code and its release, 150 ms later, uses
     // the same one; a TTC packet sent between them would advance it, so it waits for the release
     template <typename F>
-    bool ttc_send_deferred(uint32_t timeout_id, F&& retry)
-    {
-        if (!this->host_()->flags_.door_release_pending) {
-            return false;
-        }
-        this->host_()->ratgdo_->set_timeout(timeout_id, TTC_DEFER_MS, std::forward<F>(retry));
-        return true;
-    }
-    // Asks for a fresh state before a hold toggle
-    void query_ttc_hold(uint8_t tries);
-    void send_ttc_toggle();
-    void confirm_ttc_hold(uint8_t tries);
+    bool ttc_send_deferred(F&& retry);
     void ttc_state_received(const Command& cmd);
     void door_command(DoorAction action);
     // The door, light, lock, obstruction and learn states in a STATUS packet

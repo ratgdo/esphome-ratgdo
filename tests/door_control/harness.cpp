@@ -112,8 +112,7 @@ namespace ratgdo {
             TIMEOUT_DIR_CORRECTION,
             INTERVAL_POSITION_SYNC,
             TIMEOUT_WALL_PANEL_EMULATION,
-            TIMEOUT_TTC_STATE_QUERY,
-            TIMEOUT_TTC_HOLD,
+            TIMEOUT_TTC_SEND,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
     } // namespace scheduler_ids
@@ -142,10 +141,8 @@ namespace ratgdo {
             return "position_sync";
         case TIMEOUT_WALL_PANEL_EMULATION:
             return "wall_panel_emulation";
-        case TIMEOUT_TTC_STATE_QUERY:
-            return "ttc_state_query";
-        case TIMEOUT_TTC_HOLD:
-            return "ttc_hold";
+        case TIMEOUT_TTC_SEND:
+            return "ttc_send";
         default:
             return "anonymous";
         }
@@ -312,10 +309,7 @@ namespace ratgdo {
         struct {
             uint8_t transmit_pending : 1;
             uint8_t ttc_hold_requested : 1;
-            uint8_t ttc_state_seen : 1;
-            uint8_t ttc_toggle_outstanding : 1;
             uint8_t ttc_awaiting_state : 1;
-            uint8_t ttc_toggle_sent : 1;
             uint8_t door_release_pending : 1;
         } flags_ { };
     };
