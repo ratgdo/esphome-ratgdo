@@ -57,6 +57,7 @@ SECPLUS2_ONLY = {
     "dc_sp2_query_status",
     "dc_sp2_command",
     "dc_sp2_sync_pass",
+    "dc_sp2_advance_code",
     "dc_sp2_openings",
     "dc_sp2_paired",
 }
@@ -182,6 +183,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_lock": ([h, ctypes.c_int], None),
         "dc_sp2_query_status": ([h], None),
         "dc_sp2_sync_pass": ([h], ctypes.c_int),
+        "dc_sp2_advance_code": ([h, ctypes.c_int], None),
         "dc_sp2_openings": ([h, ctypes.c_int], None),
         "dc_sp2_paired": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_sp2_command": (
@@ -400,6 +402,11 @@ class Door:
         unsynced = bool(self.lib.dc_sp2_sync_pass(self.h))
         self._collect()
         return unsynced
+
+    def advance_code(self, delta: int) -> Door:
+        """Security+ 2.0: move the rolling code on, as a stalled sync or the code setter does."""
+        self.lib.dc_sp2_advance_code(self.h, delta)
+        return self
 
     def openings(self, count: int) -> Door:
         """Security+ 2.0: the OPENINGS reply a sync waits for."""

@@ -253,16 +253,17 @@ namespace ratgdo {
         {
             this->send_command(secplus2::Command { secplus2::CommandType::GET_PAIRED_DEVICES, static_cast<uint8_t>(kind) });
         }
-        bool transmit_packet(const secplus2::Command& p)
+        bool transmit_packet(const secplus2::Command& p, uint32_t code)
         {
             if (this->line_busy) {
                 return false;
             }
             event("tx %s nibble=%u byte1=%u byte2=%u code=%u", secplus2::CommandType_to_string(p.type), p.nibble, p.byte1, p.byte2,
-                static_cast<unsigned>(this->rolling_code_));
+                static_cast<unsigned>(code));
             return true;
         }
-        void increment_rolling_code_counter() { this->rolling_code_++; }
+        uint32_t rolling_code() const { return this->rolling_code_; }
+        void increment_rolling_code_counter(int delta = 1) { this->rolling_code_ += delta; }
 
         FakeHost* host { nullptr };
         FakeHost* ratgdo_ { nullptr };
@@ -682,6 +683,8 @@ void dc_sp2_lock(FakeHost* h, int action)
     h->protocol_.send_command(Command(CommandType::LOCK, static_cast<uint8_t>(action)));
 }
 void dc_sp2_query_status(FakeHost* h) { h->protocol_.send_command(esphome::ratgdo::secplus2::CommandType::GET_STATUS); }
+// What Secplus2::sync_helper() does after three passes without progress
+void dc_sp2_advance_code(FakeHost* h, int delta) { h->protocol_.increment_rolling_code_counter(delta); }
 // The query of one pass of Secplus2::sync_helper(); 1 while something is still unknown
 int dc_sp2_sync_pass(FakeHost* h) { return h->protocol_.query_first_unsynced() != esphome::ratgdo::FakeProtocol::SYNC_DONE; }
 // The replies a sync waits for: the openings count, and a paired device count by PairedDevice

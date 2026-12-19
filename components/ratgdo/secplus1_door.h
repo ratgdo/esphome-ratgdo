@@ -66,6 +66,8 @@ template <typename Host>
 class Secplus1Door {
 public:
     void door_action(DoorAction action);
+    // Nothing waits to go out here (DoorControl's Stop asks; Security+ 2.0 queues door commands)
+    bool cancel_queued_door_commands() { return false; }
     void drop_sequence();
     void set_door_moving(bool moving);
     void set_door_state_expiry();

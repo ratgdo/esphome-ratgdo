@@ -403,17 +403,17 @@ namespace secplus2 {
         this->queue_command(command);
     }
 
-    void Secplus2::encode_packet(Command command, WirePacket& packet)
+    void Secplus2::encode_packet(Command command, uint32_t rolling_code, WirePacket& packet)
     {
         auto cmd = static_cast<uint64_t>(command.type);
         uint64_t fixed = ((cmd & ~0xff) << 24) | this->client_id_;
         uint32_t data = (static_cast<uint32_t>(command.byte2) << 24) | (static_cast<uint32_t>(command.byte1) << 16) | (static_cast<uint32_t>(command.nibble) << 8) | (static_cast<uint32_t>(cmd) & 0xff);
 
-        ESP_LOG1(TAG, "Encode rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, *this->rolling_code_counter_, fixed, data);
-        encode_wireline(*this->rolling_code_counter_, fixed, data, packet);
+        ESP_LOG1(TAG, "Encode rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, rolling_code, fixed, data);
+        encode_wireline(rolling_code, fixed, data, packet);
     }
 
-    bool Secplus2::transmit_packet(const Command& cmd)
+    bool Secplus2::transmit_packet(const Command& cmd, uint32_t rolling_code)
     {
         auto now = micros();
 
@@ -432,9 +432,9 @@ namespace secplus2 {
             delayMicroseconds(100);
         }
 
-        // Encoded now, so the packet carries the rolling code current when it goes out
+        // Encoded now, with the code Secplus2Door picked as it goes out
         WirePacket packet;
-        this->encode_packet(cmd, packet);
+        this->encode_packet(cmd, rolling_code, packet);
         this->print_packet(LOG_STR("Sending packet"), packet);
 
         this->uart_.transmit_secplus2_preamble();

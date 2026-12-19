@@ -70,19 +70,24 @@ struct Command {
 // RATGDOComponent. Host is the class that derives from this one (CRTP): Secplus2 on the device. The
 // definitions are in secplus2_door_impl.h, compiled once in secplus2.cpp.
 //
-// Commands wait in a fixed-size queue and go out in order, one at a time and at least
-// TX_MIN_GAP_MS apart. A packet is encoded with the rolling code when it is transmitted, so codes
-// go out in send order. A door press is followed by its release 150 ms after the press went out,
-// with the same code; nothing else is sent in between. A newer absolute door, light or lock command
-// (not a toggle) replaces the queued ones of its kind that have not gone out; a toggle cancels a
-// queued toggle of its kind, and queues behind an absolute one. A query already queued is not
-// queued twice. Queued commands carry no callbacks: the only thing
-// that waits on a packet is a press's release, scheduled once the press goes out, so a replaced
-// press leaves nothing waiting. A press already sent is never replaced; its release always goes out.
+// Commands wait in a fixed-size queue and go out one at a time, at least TX_MIN_GAP_MS apart. A
+// packet is encoded with the rolling code when it is transmitted, so codes go out in send order.
+// A door press is followed by its release RELEASE_DELAY_MS after the press went out, with the
+// press's code; nothing else is sent in between, and a press already sent is never cancelled.
+// Door commands go ahead of the other kinds; the rest go out in the order sent.
+//
+// A newer absolute door, light or lock command (not a toggle) replaces the queued ones of its type;
+// a toggle cancels a queued toggle of its type, and queues behind an absolute one. A query is not
+// queued again while an identical one waits at the tail. A door, light or lock command that waits
+// longer than MAX_ACTION_WAIT_MS on a busy line is dropped. Queued commands carry no callbacks:
+// the only thing that waits on a packet is a press's release, scheduled once the press goes out.
 template <typename Host>
 class Secplus2Door {
 public:
     void door_action(DoorAction action);
+    // Drops the door commands not yet sent; true if there were any. DoorControl's Stop calls it
+    // first, so a Stop always calls off a queued move, even with the door still at rest.
+    bool cancel_queued_door_commands();
 
     // A sync query, a door, a light and a lock command, and one spare: a newer door, light or lock
     // command replaces the queued one, and sync asks for one missing value per pass
@@ -91,6 +96,8 @@ public:
     // were already 150 ms apart; the ratgdo firmware spaces its whole send queue the same
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
     static constexpr uint32_t RELEASE_DELAY_MS = 150;
+    // As long as a packet waits on a busy line before Secplus2 warns the opener is not connected
+    static constexpr uint16_t MAX_ACTION_WAIT_MS = 5000;
 
 protected:
     void door_command(DoorAction action);
@@ -110,9 +117,16 @@ protected:
     bool has_queued_packet() const { return !this->queue_.empty() || this->release_ == ReleaseState::DUE; }
 
     Host* host_() { return static_cast<Host*>(this); }
-    // Keeps the queued commands keep(cmd, index) returns true for, in order
+
+    struct QueuedCommand {
+        Command cmd;
+        uint16_t queued_ms; // low 16 bits of millis() when queued
+    };
+    // Keeps the queued entries keep(entry, index) returns true for, in order
     template <typename Keep>
     void filter_queue_(Keep&& keep);
+    void queue_door_command_(const QueuedCommand& entry);
+    void drop_stale_();
 
     enum class ReleaseState : uint8_t {
         NONE,
@@ -121,7 +135,8 @@ protected:
     };
 
     uint32_t last_tx_ms_ { 0 };
-    StaticRingBuffer<Command, COMMAND_QUEUE_SIZE> queue_;
+    uint32_t release_code_ { 0 }; // the rolling code the press went out with
+    StaticRingBuffer<QueuedCommand, COMMAND_QUEUE_SIZE> queue_;
     ReleaseState release_ { ReleaseState::NONE };
     uint8_t release_nibble_ { 0 };
 };

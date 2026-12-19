@@ -65,8 +65,9 @@ namespace secplus2 {
 
         // Queues the command; it goes out once the line is free (Secplus2Door)
         void send_command(Command cmd);
-        void encode_packet(Command cmd, WirePacket& packet);
-        bool transmit_packet(const Command& cmd);
+        void encode_packet(Command cmd, uint32_t rolling_code, WirePacket& packet);
+        bool transmit_packet(const Command& cmd, uint32_t rolling_code);
+        uint32_t rolling_code() const { return *this->rolling_code_counter_; }
 
         void query_status();
         void query_openings();

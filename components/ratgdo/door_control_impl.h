@@ -598,10 +598,13 @@ void DoorControl<Host>::door_stop()
         // Drop what was queued behind the STOP on its way, and do not send a second pulse
         ESP_LOGD(TAG, "Stop already sent, waiting for the door to stop");
     } else if (*this->host_()->door_state != DoorState::OPENING && *this->host_()->door_state != DoorState::CLOSING) {
-        if (!cancelled) {
+        // A door command still waiting to go out (Security+ 2.0 on a busy line) would start the
+        // door after this Stop: call it off too
+        const bool unsent = this->host_()->protocol_.cancel_queued_door_commands();
+        if (!cancelled && !unsent) {
             ESP_LOGW(TAG, "The door is not moving.");
         }
-        return; // calling off a held-back close is then the whole Stop
+        return; // calling off a held-back close or an unsent command is then the whole Stop
     }
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION); // its STOP would restart the door
     this->stop_then_(DoorPending::STOP);
