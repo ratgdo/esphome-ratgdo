@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 import pytest
 
-from .door import DOOR_ACTION, GET_OPENINGS, TOGGLE, Door, queue_ttc
+from .door import DOOR_ACTION, GET_OPENINGS, OPEN, TOGGLE, Door, queue_ttc
 
 
 def test_status_packet_sets_every_state(sp2: Door) -> None:
@@ -993,3 +993,14 @@ def test_open_retried_after_a_stop_at_the_wall_goes_out(sp2: Door) -> None:
     m = sp2.mark()
     sp2.open().wait(400).sp2_status("STOPPED").wait(100).open().wait(400)
     assert sp2.actions(m) == ["OPEN", "OPEN"], sp2.trace(m)
+
+
+def test_stop_replaced_while_held_by_a_busy_line_still_ends_the_wait(sp2: Door) -> None:
+    """A newer press takes the held STOP's place: the wait behind it must still end."""
+    sp2.obstruction_sensor().sp2_status("OPENING").line_busy()
+    sp2.close().wait(300).sp2_command(DOOR_ACTION, OPEN, 1, 1).wait(3200).free_line(
+        4000
+    )
+    m = sp2.mark()
+    sp2.stop().wait(500)
+    assert sp2.actions(m) == ["STOP"], sp2.trace(m)
