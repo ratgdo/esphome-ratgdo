@@ -873,14 +873,22 @@ def test_unknown_state_when_the_answer_window_ends_drops_the_pending_close(
     assert sp2.actions(m) == ["OPEN", "STOP"]
 
 
-def test_second_position_move_does_not_repeat_its_open(sp2: Door) -> None:
-    """Two moves up within a second: the OPEN already sent is not sent again, whatever the entry point."""
+def test_second_position_move_sends_its_open_again(sp2: Door) -> None:
+    """Two moves up within a second: an OPEN twice does nothing more, and recovers a missed one."""
     sp2.durations(20, 20).sp2_status("STOPPED")
     m = sp2.mark()
     sp2.position(0.7).wait(400).position(0.8).wait(400)
     pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
-    assert pressed == ["DOOR_ACTION nibble=1 byte1=1 byte2=1"]
-    assert len(sp2.logs("Door command already sent", m)) == 1
+    assert pressed == ["DOOR_ACTION nibble=1 byte1=1 byte2=1"] * 2
+    assert sp2.logs("Door command already sent", m) == []
+
+
+def test_open_repeated_within_a_second_unanswered_goes_out_again(sp2: Door) -> None:
+    """The opener never answers an OPEN at OPEN: the second one is sent like the first."""
+    sp2.sp2_status("OPEN")
+    m = sp2.mark()
+    sp2.open().wait(300).open().wait(400)
+    assert sp2.actions(m) == ["OPEN", "OPEN"], sp2.trace(m)
 
 
 @pytest.mark.parametrize(("start", "action"), [("OPENING", "stop"), ("CLOSED", "open")])

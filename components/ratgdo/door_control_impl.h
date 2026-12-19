@@ -925,15 +925,15 @@ DoorState DoorControl<Host>::press_answered_(DoorState door_state)
     return door_state;
 }
 
-// The same press again while the first is unanswered; a user's toggle never is: two of them mean
-// start then stop
+// A Close sent as a TOGGLE again while the first is unanswered: a second TOGGLE would reverse
+// the door. OPEN, CLOSE and STOP go again, as the same press twice does nothing more, and a
+// retry recovers one the opener missed
 template <typename Host>
 bool DoorControl<Host>::repeats_sent_press_(DoorAction action, DoorIntent intent)
 {
     const auto& press = this->host_()->door_press_;
-    const bool user_toggle = action == DoorAction::TOGGLE && intent == DoorIntent::UNKNOWN;
-    return action != DoorAction::UNKNOWN && !user_toggle && press.unanswered && action == press.action
-        && intent == press.intent && millis() - press.ms < PRESS_REPEAT_MS;
+    return action == DoorAction::TOGGLE && intent == DoorIntent::CLOSING && press.unanswered && press.action == DoorAction::TOGGLE
+        && press.intent == DoorIntent::CLOSING && millis() - press.ms < PRESS_REPEAT_MS;
 }
 #endif
 
