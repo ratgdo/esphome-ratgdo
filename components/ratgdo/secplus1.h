@@ -57,7 +57,6 @@ namespace secplus1 {
 
         void sync();
 
-        void light_action(LightAction action);
         void lock_action(LockAction action);
 
         Result call(Args args);
@@ -87,7 +86,6 @@ namespace secplus1 {
         bool is_echo_(uint8_t ser_byte);
 #endif
 
-        void toggle_light();
         void toggle_lock();
         void query_status();
 
@@ -102,7 +100,7 @@ namespace secplus1 {
         uint32_t last_rx_ { 0 };
         uint32_t last_tx_ { 0 };
         uint32_t last_status_query_ { 0 };
-        uint32_t light_command_at_ { 0 }; // when the last light byte went out, 0 for never
+        uint32_t light_command_at_ { 0 }; // start of the light settle window, 0 for none
 
         // Larger structures
         std::priority_queue<TxCommand, std::vector<TxCommand>, FirstToSend> pending_tx_;

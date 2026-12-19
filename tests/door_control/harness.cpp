@@ -635,6 +635,8 @@ void dc_sp1_rx(FakeHost* h, int req, int resp)
         esphome::ratgdo::secplus1::to_CommandType(static_cast<uint8_t>(req), esphome::ratgdo::secplus1::CommandType::UNKNOWN),
         static_cast<uint8_t>(resp)));
 }
+// A light command, as the light entity sends it: 0 off, 1 on, 2 toggle
+void dc_sp1_light(FakeHost* h, int action) { h->protocol_.light_action(static_cast<esphome::ratgdo::LightAction>(action)); }
 // A command byte from the transmit queue went out on the bus
 void dc_sp1_sent(FakeHost* h, int cmd)
 {

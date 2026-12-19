@@ -434,6 +434,46 @@ def test_light_status_settles_before_it_is_published(sp1: Door) -> None:
     assert _lights(sp1, m) == ["light ON"], sp1.trace(m)
 
 
+def _light_presses(sp1: Door, mark: int) -> int:
+    return sp1.transmits(mark).count("TOGGLE_LIGHT_PRESS")
+
+
+def _light_off(sp1: Door) -> Door:
+    return sp1.rx(0x3A, LIGHT_OFF).rx(0x3A, LIGHT_OFF)
+
+
+def test_repeated_light_on_while_settling_sends_one_toggle(sp1: Door) -> None:
+    """A retried ON inside the settle window must not toggle the light back off."""
+    _light_off(sp1)
+    m = sp1.mark()
+    sp1.light("ON").transmitted(LIGHT_PRESS).wait(300).rx(0x3A, LIGHT_ON)
+    sp1.wait(700).light("ON")
+    assert _light_presses(sp1, m) == 1, sp1.trace(m)
+
+
+def test_light_on_then_off_while_settling_toggles_twice(sp1: Door) -> None:
+    """OFF right after ON turns the light back off, though the opener's status has not settled."""
+    _light_off(sp1)
+    m = sp1.mark()
+    sp1.light("ON").transmitted(LIGHT_PRESS).wait(300).rx(0x3A, LIGHT_ON)
+    sp1.wait(700).light("OFF")
+    assert _light_presses(sp1, m) == 2, sp1.trace(m)
+
+
+def test_first_light_status_after_settling_is_published(sp1: Door) -> None:
+    """A reading after the window that differs from the last held one is published at once."""
+    _light_off(sp1)
+    m = sp1.mark()
+    sp1.transmitted(LIGHT_PRESS).wait(1900).rx(0x3A, LIGHT_OFF)
+    sp1.wait(200).rx(0x3A, LIGHT_ON)
+    assert _lights(sp1, m) == ["light ON"], sp1.trace(m)
+    # Back to two polls to confirm a change
+    sp1.wait(300).rx(0x3A, LIGHT_OFF)
+    assert _lights(sp1, m) == ["light ON"], sp1.trace(m)
+    sp1.wait(300).rx(0x3A, LIGHT_OFF)
+    assert _lights(sp1, m) == ["light ON", "light OFF"], sp1.trace(m)
+
+
 def test_light_status_is_published_after_boot(sp1: Door) -> None:
     """No light byte has gone out yet, so the first polls are not held back."""
     m = sp1.mark()

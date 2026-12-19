@@ -76,18 +76,6 @@ namespace secplus1 {
         });
     }
 
-    void Secplus1::light_action(LightAction action)
-    {
-        ESP_LOG1(TAG, "Light action: %s", LOG_STR_ARG(LightAction_to_string(action)));
-        if (action == LightAction::UNKNOWN) {
-            return;
-        }
-        if (
-            action == LightAction::TOGGLE || (action == LightAction::ON && this->light_state == LightState::OFF) || (action == LightAction::OFF && this->light_state == LightState::ON)) {
-            this->toggle_light();
-        }
-    }
-
     void Secplus1::lock_action(LockAction action)
     {
         ESP_LOG1(TAG, "Lock action: %s", LOG_STR_ARG(LockAction_to_string(action)));
@@ -98,11 +86,6 @@ namespace secplus1 {
             action == LockAction::TOGGLE || (action == LockAction::LOCK && this->lock_state == LockState::UNLOCKED) || (action == LockAction::UNLOCK && this->lock_state == LockState::LOCKED)) {
             this->toggle_lock();
         }
-    }
-
-    void Secplus1::toggle_light()
-    {
-        this->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS);
     }
 
     void Secplus1::toggle_lock()

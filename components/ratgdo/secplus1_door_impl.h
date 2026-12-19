@@ -120,6 +120,23 @@ void Secplus1Door<Host>::door_action(DoorAction action)
     }
 }
 
+// Until the opener's light status settles, light_state is the state asked for, so a repeated ON or
+// OFF sends nothing and ON then OFF toggles back
+template <typename Host>
+void Secplus1Door<Host>::light_action(LightAction action)
+{
+    ESP_LOG1(TAG, "Light action: %s", LOG_STR_ARG(LightAction_to_string(action)));
+    LightState& state = this->host_()->light_state;
+    if (action == LightAction::TOGGLE || (action == LightAction::ON && state == LightState::OFF) || (action == LightAction::OFF && state == LightState::ON)) {
+        if (state != LightState::UNKNOWN) {
+            state = state == LightState::ON ? LightState::OFF : LightState::ON;
+        }
+        // Hold off the polled status from now: until the press goes out it is the old state
+        this->host_()->light_command_at_ = millis();
+        this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS);
+    }
+}
+
 template <typename Host>
 void Secplus1Door<Host>::toggle_door()
 {
@@ -282,12 +299,16 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
     } else if (cmd.req == CommandType::QUERY_OTHER_STATUS) {
         LightState light_state = to_LightState((cmd.resp >> 2) & 1, LightState::UNKNOWN);
 
-        if (this->host_()->light_command_at_ != 0 && millis() - this->host_()->light_command_at_ < LIGHT_SETTLE_TIMEOUT) {
+        uint32_t& command_at = this->host_()->light_command_at_;
+        if (command_at != 0 && millis() - command_at < LIGHT_SETTLE_TIMEOUT) {
             // Still settling after a light toggle: remember the reading, publish nothing
             this->host_()->maybe_light_state = light_state;
-        } else if (!this->host_()->flags_.is_0x37_panel && light_state != this->host_()->maybe_light_state) {
+        } else if (command_at == 0 && !this->host_()->flags_.is_0x37_panel && light_state != this->host_()->maybe_light_state) {
             this->host_()->maybe_light_state = light_state;
         } else {
+            // The first reading after the settle window is published as is, then two polls confirm again
+            command_at = 0;
+            this->host_()->maybe_light_state = light_state;
             this->host_()->light_state = light_state;
             this->host_()->ratgdo_->received(light_state);
         }

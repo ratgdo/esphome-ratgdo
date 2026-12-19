@@ -59,7 +59,7 @@ static const uint8_t secplus1_states[] PROGMEM = { 0x35, 0x35, 0x35, 0x35, 0x33,
 static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
 
 // The opener's light status can lag a light toggle and bounce on/off/on while it settles, so polled
-// light status is ignored this long after the last light byte goes out
+// light status is ignored this long after a light command and after each light byte goes out
 static constexpr uint32_t LIGHT_SETTLE_TIMEOUT = 2000;
 
 // The door command sequencing, door status, received command and wall panel emulation handling
@@ -70,6 +70,7 @@ template <typename Host>
 class Secplus1Door {
 public:
     void door_action(DoorAction action);
+    void light_action(LightAction action);
     void drop_sequence();
     void set_door_moving(bool moving);
     void set_door_state_expiry();
