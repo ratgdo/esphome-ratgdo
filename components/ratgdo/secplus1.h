@@ -82,7 +82,6 @@ namespace secplus1 {
         optional<CommandType> pending_tx();
         optional<CommandType> pop_pending_tx();
         bool do_transmit_if_pending();
-        void enqueue_command_pair(CommandType cmd);
         void transmit_byte(uint32_t value);
 #ifdef USE_ESP8266
         bool is_echo_(uint8_t ser_byte);
@@ -103,7 +102,7 @@ namespace secplus1 {
         uint32_t last_rx_ { 0 };
         uint32_t last_tx_ { 0 };
         uint32_t last_status_query_ { 0 };
-        uint32_t light_command_at_ { 0 }; // millis() of last light command (readback suppression)
+        uint32_t light_command_at_ { 0 }; // when the last light byte went out, 0 for never
 
         // Larger structures
         std::priority_queue<TxCommand, std::vector<TxCommand>, FirstToSend> pending_tx_;

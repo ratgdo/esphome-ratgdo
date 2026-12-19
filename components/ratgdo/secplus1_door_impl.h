@@ -235,6 +235,25 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
 }
 
 template <typename Host>
+void Secplus1Door<Host>::command_sent(CommandType cmd)
+{
+    auto now = millis();
+    if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
+        this->host_()->enqueue_transmit(CommandType::TOGGLE_DOOR_RELEASE, now + 500);
+    } else if (cmd == CommandType::TOGGLE_LIGHT_PRESS) {
+        // Some openers turn the light back off (or on) about a second after a press with a single
+        // release; a wall panel keeps sending the release, so send it twice
+        this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_RELEASE, now + 250);
+        this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_RELEASE, now + 500);
+    } else if (cmd == CommandType::TOGGLE_LOCK_PRESS) {
+        this->host_()->enqueue_transmit(CommandType::TOGGLE_LOCK_RELEASE, now + 3500);
+    }
+    if (cmd == CommandType::TOGGLE_LIGHT_PRESS || cmd == CommandType::TOGGLE_LIGHT_RELEASE) {
+        this->host_()->light_command_at_ = now;
+    }
+}
+
+template <typename Host>
 void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
 {
     if (cmd.req == CommandType::TOGGLE_DOOR_RELEASE || cmd.resp == 0x31) {
@@ -263,13 +282,8 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
     } else if (cmd.req == CommandType::QUERY_OTHER_STATUS) {
         LightState light_state = to_LightState((cmd.resp >> 2) & 1, LightState::UNKNOWN);
 
-        if (this->host_()->light_command_at_ != 0 && millis() - this->host_()->light_command_at_ < LIGHT_CMD_SUPPRESS_MS) {
-            // A light command was just issued and the opener is still
-            // settling. Track the reading but don't apply it, so a stale
-            // pre-command status can't bounce the reported state. The
-            // light_command_at_ != 0 guard keeps this from suppressing
-            // readback during the first seconds after boot (timestamp
-            // starts at 0).
+        if (this->host_()->light_command_at_ != 0 && millis() - this->host_()->light_command_at_ < LIGHT_SETTLE_TIMEOUT) {
+            // Still settling after a light toggle: remember the reading, publish nothing
             this->host_()->maybe_light_state = light_state;
         } else if (!this->host_()->flags_.is_0x37_panel && light_state != this->host_()->maybe_light_state) {
             this->host_()->maybe_light_state = light_state;

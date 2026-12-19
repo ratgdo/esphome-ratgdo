@@ -398,6 +398,49 @@ def test_0x37_poll_injects_a_status_query(sp1: Door) -> None:
     assert sp1.sent(m) == ["38", "38"]
 
 
+LIGHT_PRESS = 0x32
+LIGHT_RELEASE = 0x33
+# QUERY_OTHER_STATUS answers: bit 2 is the light
+LIGHT_OFF = 0x00
+LIGHT_ON = 0x04
+
+
+def _lights(sp1: Door, mark: int) -> list[str]:
+    return [e.text for e in sp1.since(mark, "received") if e.text.startswith("light")]
+
+
+def test_light_press_is_followed_by_two_releases(sp1: Door) -> None:
+    """A single release lets some openers turn the light back about a second later; a wall panel
+    keeps sending the release, so ratgdo sends it twice."""
+    m = sp1.mark()
+    sp1.transmitted(LIGHT_PRESS)
+    assert sp1.transmits(m) == [
+        "TOGGLE_LIGHT_RELEASE in 250",
+        "TOGGLE_LIGHT_RELEASE in 500",
+    ]
+
+
+def test_light_status_settles_before_it_is_published(sp1: Door) -> None:
+    """The opener's light status bounces while the light toggles. Polls within 2 s of the last
+    light byte are not published; the first one after it is, without waiting for a second."""
+    sp1.rx(0x3A, LIGHT_OFF).rx(0x3A, LIGHT_OFF)
+    m = sp1.mark()
+    sp1.transmitted(LIGHT_PRESS).wait(250).transmitted(LIGHT_RELEASE)
+    sp1.wait(250).transmitted(LIGHT_RELEASE)
+    for answer in (LIGHT_ON, LIGHT_ON, LIGHT_OFF, LIGHT_OFF, LIGHT_ON, LIGHT_ON):
+        sp1.wait(300).rx(0x3A, answer)
+    assert _lights(sp1, m) == [], sp1.trace(m)
+    sp1.wait(300).rx(0x3A, LIGHT_ON)
+    assert _lights(sp1, m) == ["light ON"], sp1.trace(m)
+
+
+def test_light_status_is_published_after_boot(sp1: Door) -> None:
+    """No light byte has gone out yet, so the first polls are not held back."""
+    m = sp1.mark()
+    sp1.rx(0x3A, LIGHT_ON).rx(0x3A, LIGHT_ON)
+    assert _lights(sp1, m) == ["light ON"]
+
+
 # What the opener answers each poll with: door closed, beam clear, light on
 OPENER_ANSWERS = {"38": 0x05, "39": 0x00, "3A": 0x5C}
 

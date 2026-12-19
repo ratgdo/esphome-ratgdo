@@ -58,10 +58,9 @@ static const uint8_t secplus1_states[] PROGMEM = { 0x35, 0x35, 0x35, 0x35, 0x33,
 // without a status showing the door at rest (#723)
 static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
 
-// After a light command, ignore polled light status this long so the opener's
-// reporting latency cannot bounce the reported light state on/off/on while it
-// settles.
-static constexpr uint32_t LIGHT_CMD_SUPPRESS_MS = 2000;
+// The opener's light status can lag a light toggle and bounce on/off/on while it settles, so polled
+// light status is ignored this long after the last light byte goes out
+static constexpr uint32_t LIGHT_SETTLE_TIMEOUT = 2000;
 
 // The door command sequencing, door status, received command and wall panel emulation handling
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
@@ -77,6 +76,9 @@ public:
     void cancel_door_state_expiry();
     // Restart the wall panel search sync() runs after boot: emulation starts if no panel shows up
     void start_wall_panel_search();
+    // A command from the transmit queue went out: queue its release, and after a light byte hold
+    // off the light status for LIGHT_SETTLE_TIMEOUT
+    void command_sent(CommandType cmd);
 
     // Register a one-shot door state callback with automatic expiry. Opening from STOPPED chains
     // two: the first (wait for CLOSING) toggles and registers the second (wait for STOPPED), whose

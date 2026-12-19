@@ -95,9 +95,6 @@ namespace secplus1 {
         }
         if (
             action == LightAction::TOGGLE || (action == LightAction::ON && this->light_state == LightState::OFF) || (action == LightAction::OFF && this->light_state == LightState::ON)) {
-            // Record when the command was issued so QUERY_OTHER_STATUS can
-            // briefly ignore stale readback and not bounce the reported state.
-            this->light_command_at_ = millis();
             this->toggle_light();
         }
     }
@@ -243,36 +240,10 @@ namespace secplus1 {
     {
         auto cmd = this->pop_pending_tx();
         if (cmd) {
-            if (cmd.value() == CommandType::TOGGLE_LIGHT_PRESS || cmd.value() == CommandType::TOGGLE_LIGHT_RELEASE) {
-                // Key the readback-suppression window to the actual send time of
-                // the last light byte — transmission can lag the request when the
-                // bus is busy, and the window must not expire before the opener
-                // has seen the full press/release sequence.
-                this->light_command_at_ = millis();
-            }
-            this->enqueue_command_pair(cmd.value());
+            this->command_sent(cmd.value());
             this->transmit_byte(static_cast<uint32_t>(cmd.value()));
         }
         return cmd.has_value();
-    }
-
-    void Secplus1::enqueue_command_pair(CommandType cmd)
-    {
-        auto now = millis();
-        if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
-            this->enqueue_transmit(CommandType::TOGGLE_DOOR_RELEASE, now + 500);
-        } else if (cmd == CommandType::TOGGLE_LIGHT_PRESS) {
-            // On some Security+1 openers a single light press + single release
-            // (~500ms apart) does not produce a stable toggle: the light flips,
-            // then reverts. The HomeKit ratgdo firmware sends the press followed
-            // by >= 2 releases, and a real wall panel transmits the release state
-            // continuously. Send a second release to match that and get one
-            // reliable toggle.
-            this->enqueue_transmit(CommandType::TOGGLE_LIGHT_RELEASE, now + 250);
-            this->enqueue_transmit(CommandType::TOGGLE_LIGHT_RELEASE, now + 500);
-        } else if (cmd == CommandType::TOGGLE_LOCK_PRESS) {
-            this->enqueue_transmit(CommandType::TOGGLE_LOCK_RELEASE, now + 3500);
-        };
     }
 
     void Secplus1::enqueue_transmit(CommandType cmd, uint32_t time)

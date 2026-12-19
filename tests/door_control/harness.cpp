@@ -635,6 +635,11 @@ void dc_sp1_rx(FakeHost* h, int req, int resp)
         esphome::ratgdo::secplus1::to_CommandType(static_cast<uint8_t>(req), esphome::ratgdo::secplus1::CommandType::UNKNOWN),
         static_cast<uint8_t>(resp)));
 }
+// A command byte from the transmit queue went out on the bus
+void dc_sp1_sent(FakeHost* h, int cmd)
+{
+    h->protocol_.command_sent(esphome::ratgdo::secplus1::to_CommandType(static_cast<uint8_t>(cmd), esphome::ratgdo::secplus1::CommandType::UNKNOWN));
+}
 // What sync() does after boot
 void dc_sp1_start_wall_panel_search(FakeHost* h) { h->protocol_.start_wall_panel_search(); }
 int dc_sp1_emulating(FakeHost* h)
