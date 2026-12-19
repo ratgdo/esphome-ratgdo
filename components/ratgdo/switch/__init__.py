@@ -15,6 +15,7 @@ from .. import (
     ratgdo_ns,
     register_ratgdo_child,
     subscribe_vehicle_arriving,
+    validate_hub_is_secplusv2,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -55,6 +56,15 @@ CONFIG_SCHEMA = cv.typed_schema(
     key=CONF_TYPE,
     lower=True,
 )
+
+
+def final_validate(config):
+    if config[CONF_TYPE] == CONF_HOLD_AUTO_CLOSE:
+        validate_hub_is_secplusv2(config, "hold_auto_close switch")
+    return config
+
+
+FINAL_VALIDATE_SCHEMA = final_validate
 
 
 async def to_code(config):

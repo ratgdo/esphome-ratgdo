@@ -13,6 +13,7 @@ from .. import (
     add_entity_dump,
     observe,
     ratgdo_ns,
+    validate_hub_is_secplusv2,
     validate_unique,
 )
 
@@ -39,6 +40,14 @@ CONFIG_SCHEMA = cv.All(
     .extend(RATGDO_CLIENT_SCHMEA),
     validate_unique_type,
 )
+
+
+def final_validate(config: ConfigType) -> ConfigType:
+    validate_hub_is_secplusv2(config, "ttc_state text sensor")
+    return config
+
+
+FINAL_VALIDATE_SCHEMA = final_validate
 
 
 async def to_code(config):
