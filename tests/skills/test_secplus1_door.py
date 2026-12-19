@@ -506,7 +506,20 @@ def test_a_state_window_missed_in_a_log_burst_is_reported_not_sent(monkeypatch):
 
 def test_status_from_a_standard_panel_counts_as_answered(monkeypatch):
     """With the fake's standard panel on, ratgdo does not emulate and sends no 0x38 itself; the
-    panel's answered polls show the status line works, so the run is not rejected."""
+    panel's answered polls, with ratgdo decoding a door state, show the status line works."""
     ratgdo = FakeRatgdo(door=(1.0, "IDLE"))
+    ratgdo.logs = ["[D][ratgdo:122]: Door state=CLOSED"]
     lines = run(monkeypatch, "open_close_from_ends", FakeOpener(panel=True), ratgdo)
     assert lines[-1].startswith("END "), lines[-1]
+
+
+def test_panel_answers_ratgdo_never_decoded_fail_the_run(monkeypatch):
+    """The fake logs a panel answer as it sends it, so with the fake-to-ratgdo direction dead the
+    answers still log; ratgdo decoding no door state must fail the run."""
+    ratgdo = FakeRatgdo(door=(1.0, "IDLE"))
+    lines = []
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "open_close_from_ends", FakeOpener(panel=True), ratgdo, lines)
+    assert any("ratgdo decoded no door state" in line for line in lines), "\n".join(
+        lines
+    )

@@ -140,6 +140,9 @@ async def run(args: argparse.Namespace, ev) -> None:
     tasks = []
     queries = [0]  # status queries the fake answered; none means the line is dead
     unanswered = [0]  # status queries left unanswered: the fake's 0x37 panel mode is on
+    panel_answers = [
+        0
+    ]  # the fake's standard panel polls it answered; logged as sent, not as received
     toggles = [0]  # toggle presses the fake heard
     actions = [0]  # ratgdo Door action lines (Verbose only)
     action_verbs = []  # the action each of those lines names, in order
@@ -199,10 +202,11 @@ async def run(args: argparse.Namespace, ev) -> None:
         t = log_text(m)
         if "rx 0x38 unanswered" in t:
             unanswered[0] += 1
-        elif "rx 0x38" in t or "panel 0x38" in t:
-            # ratgdo's own query, or a standard panel's (ratgdo then does not emulate): either
-            # way the door status went out on the line
+        elif "rx 0x38" in t:
             queries[0] += 1
+        elif "panel 0x38" in t:
+            # The fake logs these as it sends them, so they show nothing reached ratgdo
+            panel_answers[0] += 1
         if "rx 0x30" in t:
             toggles[0] += 1
             changed.set()
@@ -313,9 +317,14 @@ async def run(args: argparse.Namespace, ev) -> None:
                 f"the fake left {unanswered[0]} status queries unanswered: its 0x37 panel mode is on"
                 " (set_panel_0x37 false for these scenarios)"
             )
-        if queries[0] == 0:
+        if queries[0] == 0 and not (panel_answers[0] and seen):
+            # With the standard panel on, ratgdo sends no 0x38 itself; its decoded "Door state="
+            # lines are the proof that the panel's answers reached it
             problems.append(
-                "the fake opener answered no status query: check the wiring and the line inversion"
+                f"ratgdo decoded no door state from the fake's {panel_answers[0]} panel status answers:"
+                " check the fake-to-ratgdo wiring and the line inversion"
+                if panel_answers[0]
+                else "the fake opener answered no status query: check the wiring and the line inversion"
             )
         # Every HA command is answered by its own Door action line (Verbose) before the next command
         # goes out: a later line, such as the firmware's own STOP, cannot stand in for one it ignored.
