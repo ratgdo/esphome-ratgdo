@@ -411,6 +411,7 @@ def test_close_after_an_open_survives_a_stale_status(sp2: Door, sensors: bool) -
     sp2.close()
     opener.run(20)
     sp2.sp2_status("CLOSED")
+    assert len(sp2.logs("waiting for its answer", m)) == 1
     settle(sp2, opener, busy=False)
     assert presses(sp2, m) == [OPEN, STOP, close_nibble(sensors)]
     assert opener.state == "CLOSED"
@@ -442,3 +443,14 @@ def test_closing_reported_at_the_closed_limit_is_read_again(sp2: Door) -> None:
     assert sp2.state == "CLOSING"
     opener.run(5000)
     assert sp2.state == "CLOSED"
+
+
+def test_press_counts_as_in_flight_only_until_the_answer_is_due(sp2: Door) -> None:
+    """With no STATUS 1.5 s after the Open, the door reads as it was: a Stop finds it at rest."""
+    opener, m = setup_door(
+        sp2, "CLOSED", sensors=True, busy=False, status_delay_ms=5000
+    )
+    sp2.open()
+    opener.run(1600)
+    sp2.stop()
+    assert len(sp2.logs("not moving", m)) == 1

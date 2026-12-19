@@ -395,8 +395,10 @@ void DoorControl<Host>::keep_moving_(DoorPending next)
 template <typename Host>
 void DoorControl<Host>::door_at_rest_(DoorState door_state, DoorState from)
 {
-    if (this->host_()->protocol_.door_press_in_flight() != DoorState::UNKNOWN) {
-        return; // a report from before the press: what waits runs once the door has answered it
+    if (this->host_()->door_pending_ != DoorPending::NONE && this->host_()->protocol_.door_press_in_flight() != DoorState::UNKNOWN) {
+        // A report from before the press: what waits runs on the report that answers it
+        ESP_LOGD(TAG, "Door report from before the last press, waiting for its answer");
+        return;
     }
     const DoorPending pending = this->host_()->door_pending_;
     this->clear_pending_();

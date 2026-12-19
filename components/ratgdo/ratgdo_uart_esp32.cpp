@@ -44,7 +44,9 @@ RatgdoUART::RatgdoUART() { }
 RatgdoUART::~RatgdoUART()
 {
     if (this->is_initialized_) {
-        instances_[this->uart_num_] = nullptr;
+        if (instances_[this->uart_num_] == this) {
+            instances_[this->uart_num_] = nullptr;
+        }
         uart_driver_delete((uart_port_t)this->uart_num_);
 #ifdef PROTOCOL_SECPLUSV2
         if (this->rmt_copy_encoder_) {

@@ -46,6 +46,9 @@ public:
     static constexpr uint32_t DOOR_REPORT_WAIT_MS = 1000;
     // How long a door, light or lock command may wait to go out, and when to warn about a busy line
     static constexpr uint16_t MAX_ACTION_WAIT_MS = CommandQueue::MAX_WAIT_MS;
+    // How long a sent door press counts as in flight without a STATUS: the opener answers in
+    // about 1.1 s, and DoorControl's pending action expires at 2 s
+    static constexpr uint16_t PRESS_ANSWER_WAIT_MS = 1500;
     // The rolling code counter is saved to flash only now and then (at most once per preferences
     // flash_write_interval, 1min in base.yaml), so after a crash it can be behind codes the opener
     // already accepted, and the opener then ignores us. A sync the opener leaves unanswered jumps

@@ -187,8 +187,7 @@ void Secplus2Door<Host>::queue_command(const Command& cmd, bool toggle_closes)
 template <typename Host>
 DoorState Secplus2Door<Host>::door_press_in_flight() const
 {
-    // A press the opener never answers stops counting once a door command would be dropped
-    if (!this->press_.unanswered || ms_since(this->press_.ms, millis()) >= MAX_ACTION_WAIT_MS) {
+    if (!this->press_.unanswered || ms_since(this->press_.ms, millis()) >= PRESS_ANSWER_WAIT_MS) {
         return DoorState::UNKNOWN;
     }
     const DoorState before = this->press_.door_state;
