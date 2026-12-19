@@ -2,6 +2,7 @@
 
 #ifdef PROTOCOL_SECPLUSV2
 
+#include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 
 #include <cstdint>
@@ -69,11 +70,13 @@ struct Command {
 // RATGDOComponent. Host is the class that derives from this one (CRTP): Secplus2 on the device. The
 // definitions are in secplus2_door_impl.h, compiled once in secplus2.cpp.
 //
-// Commands wait in a fixed-size queue and go out in order. A packet is encoded with the rolling
-// code when it is transmitted, so codes go out in send order. A door press is followed by its
-// release 150 ms after the press went out, with the same code; nothing else is sent in between.
-// A newer door, light or lock command replaces a queued one of its kind that has not gone out, and
-// a query already queued is not queued twice. Queued commands carry no callbacks: the only thing
+// Commands wait in a fixed-size queue and go out in order, one at a time and at least
+// TX_MIN_GAP_MS apart. A packet is encoded with the rolling code when it is transmitted, so codes
+// go out in send order. A door press is followed by its release 150 ms after the press went out,
+// with the same code; nothing else is sent in between. A newer absolute door, light or lock command
+// (not a toggle) replaces the queued ones of its kind that have not gone out; a toggle cancels a
+// queued toggle of its kind, and queues behind an absolute one. A query already queued is not
+// queued twice. Queued commands carry no callbacks: the only thing
 // that waits on a packet is a press's release, scheduled once the press goes out, so a replaced
 // press leaves nothing waiting. A press already sent is never replaced; its release always goes out.
 template <typename Host>
@@ -81,21 +84,35 @@ class Secplus2Door {
 public:
     void door_action(DoorAction action);
 
-    // sync() queues up to seven queries at once; room for a door, light and lock command on top
-    static constexpr uint8_t COMMAND_QUEUE_SIZE = 10;
+    // A sync query, a door, a light and a lock command, and one spare: a newer door, light or lock
+    // command replaces the queued one, and sync asks for one missing value per pass
+    static constexpr uint8_t COMMAND_QUEUE_SIZE = 5;
+    // From the end of one packet to the start of the next. The press to release and learn steps
+    // were already 150 ms apart; the ratgdo firmware spaces its whole send queue the same
+    static constexpr uint32_t TX_MIN_GAP_MS = 150;
+    static constexpr uint32_t RELEASE_DELAY_MS = 150;
 
 protected:
     void door_command(DoorAction action);
     // The door, light, lock, obstruction and learn states in a STATUS packet
     void status_received(const Command& cmd);
 
+    // One sync pass: queries the first value still unknown (door state, openings, then the paired
+    // device counts) and returns its place in that order, or SYNC_DONE once all are known
+    uint8_t query_first_unsynced();
+    static constexpr uint8_t SYNC_DONE = 7;
+
     void queue_command(const Command& cmd);
-    // Sends what is queued while the line is free. False when a packet waits on a busy line.
+    // Sends the next packet if the gap since the last one has passed. False when it waits on a
+    // busy line.
     bool transmit_queued();
     // A packet is waiting to go out, now or once a release is due
-    bool has_queued_packet() const { return this->queue_count_ > 0 || this->release_ == ReleaseState::DUE; }
+    bool has_queued_packet() const { return !this->queue_.empty() || this->release_ == ReleaseState::DUE; }
 
     Host* host_() { return static_cast<Host*>(this); }
+    // Keeps the queued commands keep(cmd, index) returns true for, in order
+    template <typename Keep>
+    void filter_queue_(Keep&& keep);
 
     enum class ReleaseState : uint8_t {
         NONE,
@@ -103,8 +120,8 @@ protected:
         DUE, // the release goes out next
     };
 
-    Command queue_[COMMAND_QUEUE_SIZE] { };
-    uint8_t queue_count_ { 0 };
+    uint32_t last_tx_ms_ { 0 };
+    StaticRingBuffer<Command, COMMAND_QUEUE_SIZE> queue_;
     ReleaseState release_ { ReleaseState::NONE };
     uint8_t release_nibble_ { 0 };
 };

@@ -1,7 +1,8 @@
 // Builds DoorControl (components/ratgdo/door_control*.h) against a fake host so pytest can drive it
 // through ctypes. The fake host mirrors the members of RATGDOComponent that DoorControl uses. A few
 // things are copies, because their originals live in files that need ESPHome; keep them in step:
-//   DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN, RATGDOEncoderSettings   ratgdo.h
+//   DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN, PAIRED_DEVICES_UNKNOWN,
+//   RATGDOEncoderSettings                                              ratgdo.h
 //   DOOR_STATE_CALLBACK_TIMEOUT (also secplus1.cpp), door_position_update,
 //   schedule_door_position_sync, cancel_position_sync_callbacks,
 //   the duration setters                                               ratgdo.cpp
@@ -12,9 +13,11 @@
 // Time only moves when the test calls dc_advance().
 
 #include <algorithm>
+#include <array>
 #include <cstdarg>
 #include <cstdio>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -86,6 +89,7 @@ namespace ratgdo {
     ESPHOME_LOG_TAG(TAG, "ratgdo");
 
     const float DOOR_POSITION_UNKNOWN = -1.0;
+    [[maybe_unused]] const uint8_t PAIRED_DEVICES_UNKNOWN = 0xFF; // Security+ 2.0 sync
     const float DOOR_DELTA_UNKNOWN = -2.0;
 
     static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
@@ -235,11 +239,20 @@ namespace ratgdo {
         using secplus2::Secplus2Door<FakeProtocol>::status_received;
         using secplus2::Secplus2Door<FakeProtocol>::has_queued_packet;
         using secplus2::Secplus2Door<FakeProtocol>::transmit_queued;
+        using secplus2::Secplus2Door<FakeProtocol>::query_first_unsynced;
+        using secplus2::Secplus2Door<FakeProtocol>::SYNC_DONE;
 
         // An "action" event as well, before the packets
         void door_action(DoorAction action);
 
         void send_command(secplus2::Command cmd) { this->queue_command(cmd); }
+        // As in Secplus2
+        void query_status() { this->send_command(secplus2::CommandType::GET_STATUS); }
+        void query_openings() { this->send_command(secplus2::CommandType::GET_OPENINGS); }
+        void query_paired_devices(PairedDevice kind)
+        {
+            this->send_command(secplus2::Command { secplus2::CommandType::GET_PAIRED_DEVICES, static_cast<uint8_t>(kind) });
+        }
         bool transmit_packet(const secplus2::Command& p)
         {
             if (this->line_busy) {
@@ -305,6 +318,15 @@ namespace ratgdo {
         single_observable<uint32_t> closing_delay { 0 };
 #endif
         observable<DoorState, 1> door_state { DoorState::UNKNOWN };
+#ifdef PROTOCOL_SECPLUSV2
+        // What a Security+ 2.0 sync asks for
+        single_observable<uint16_t> openings { 0 };
+        single_observable<uint8_t> paired_total { PAIRED_DEVICES_UNKNOWN };
+        single_observable<uint8_t> paired_remotes { PAIRED_DEVICES_UNKNOWN };
+        single_observable<uint8_t> paired_keypads { PAIRED_DEVICES_UNKNOWN };
+        single_observable<uint8_t> paired_wall_controls { PAIRED_DEVICES_UNKNOWN };
+        single_observable<uint8_t> paired_accessories { PAIRED_DEVICES_UNKNOWN };
+#endif
         observable<float, 0> door_position { DOOR_POSITION_UNKNOWN };
         observable<DoorActionDelayed, 0> door_action_delayed { DoorActionDelayed::NO };
 #ifdef RATGDO_USE_ENCODER
@@ -400,6 +422,15 @@ namespace ratgdo {
             for (;;) {
                 auto next = std::min_element(this->timers_.begin(), this->timers_.end(),
                     [](const Timer& a, const Timer& b) { return std::tie(a.due, a.seq) < std::tie(b.due, b.seq); });
+#ifdef PROTOCOL_SECPLUSV2
+                // Secplus2::loop() runs every millisecond while a packet is queued
+                if (this->protocol_.has_queued_packet() && g_now < target
+                    && (next == this->timers_.end() || g_now + 1 < next->due)) {
+                    g_now++;
+                    this->protocol_.transmit_queued();
+                    continue;
+                }
+#endif
                 if (next == this->timers_.end() || next->due > target) {
                     break;
                 }
@@ -651,6 +682,18 @@ void dc_sp2_lock(FakeHost* h, int action)
     h->protocol_.send_command(Command(CommandType::LOCK, static_cast<uint8_t>(action)));
 }
 void dc_sp2_query_status(FakeHost* h) { h->protocol_.send_command(esphome::ratgdo::secplus2::CommandType::GET_STATUS); }
+// The query of one pass of Secplus2::sync_helper(); 1 while something is still unknown
+int dc_sp2_sync_pass(FakeHost* h) { return h->protocol_.query_first_unsynced() != esphome::ratgdo::FakeProtocol::SYNC_DONE; }
+// The replies a sync waits for: the openings count, and a paired device count by PairedDevice
+void dc_sp2_openings(FakeHost* h, int openings) { h->openings = static_cast<uint16_t>(openings); }
+void dc_sp2_paired(FakeHost* h, int kind, int count)
+{
+    // single_observable overloads operator& to read its value, hence std::addressof
+    auto* counts = std::array { std::addressof(h->paired_total), std::addressof(h->paired_remotes),
+        std::addressof(h->paired_keypads), std::addressof(h->paired_wall_controls),
+        std::addressof(h->paired_accessories) }[kind];
+    *counts = static_cast<uint8_t>(count);
+}
 // Any other command, by its CommandType value, as the rest of Secplus2 sends them
 void dc_sp2_command(FakeHost* h, int type, int nibble, int byte1, int byte2)
 {

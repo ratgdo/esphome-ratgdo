@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 from dataclasses import dataclass
+import importlib.util
 from pathlib import Path
 import shutil
 import subprocess
@@ -54,6 +55,9 @@ SECPLUS2_ONLY = {
     "dc_sp2_lock",
     "dc_sp2_query_status",
     "dc_sp2_command",
+    "dc_sp2_sync_pass",
+    "dc_sp2_openings",
+    "dc_sp2_paired",
 }
 DRYCONTACT_ONLY = {"dc_dry_open_limit", "dc_dry_close_limit", "dc_dry_discrete_pins"}
 ENCODER_ONLY = {
@@ -70,6 +74,37 @@ ENCODER_ONLY = {
     "dc_enc_max_cal",
     "dc_manually_operated",
 }
+
+
+def static_ring_buffer(out_dir: Path) -> Path:
+    """Copy StaticRingBuffer out of the installed esphome package into a header for the stubs.
+
+    Secplus2Door queues commands in it; the rest of esphome/core/helpers.h needs ESPHome, so the
+    stub helpers.h includes only this class, taken from the real header rather than a copy here.
+    Returns the directory to add to the include path.
+    """
+    spec = importlib.util.find_spec("esphome")
+    if spec is None or not spec.submodule_search_locations:
+        raise RuntimeError(
+            "the esphome package is not installed (requirements-test.txt)"
+        )
+    helpers = Path(spec.submodule_search_locations[0]) / "core" / "helpers.h"
+    lines = helpers.read_text().splitlines()
+    start = next(
+        i
+        for i, line in enumerate(lines)
+        if line.startswith("template<typename T, size_t N> class StaticRingBuffer {")
+    )
+    end = lines.index("};", start)
+    include_dir = out_dir / "generated"
+    include_dir.mkdir(exist_ok=True)
+    header = include_dir / "static_ring_buffer.h"
+    header.write_text(
+        f"// Generated from {helpers} by tests/door_control/door.py\n"
+        + "\n".join(lines[start : end + 1])
+        + "\n"
+    )
+    return include_dir
 
 
 def compiler() -> str | None:
@@ -96,6 +131,7 @@ def build(variant: str, out_dir: Path) -> Path:
         "-fPIC",
         *VARIANTS[variant],
         f"-I{HERE / 'stubs'}",
+        f"-I{static_ring_buffer(out_dir)}",
         f"-I{COMPONENT}",
         str(HERE / "harness.cpp"),
         str(COMPONENT / "ratgdo_state.cpp"),
@@ -144,6 +180,9 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_light": ([h, ctypes.c_int], None),
         "dc_sp2_lock": ([h, ctypes.c_int], None),
         "dc_sp2_query_status": ([h], None),
+        "dc_sp2_sync_pass": ([h], ctypes.c_int),
+        "dc_sp2_openings": ([h, ctypes.c_int], None),
+        "dc_sp2_paired": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_sp2_command": (
             [h, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int],
             None,
@@ -354,6 +393,22 @@ class Door:
     def query_status(self) -> Door:
         """Security+ 2.0: a GET_STATUS packet, as Secplus2::query_status() sends it."""
         return self._call(self.lib.dc_sp2_query_status)
+
+    def sync_pass(self) -> bool:
+        """Security+ 2.0: one pass of Secplus2::sync_helper(); True while a value is unknown."""
+        unsynced = bool(self.lib.dc_sp2_sync_pass(self.h))
+        self._collect()
+        return unsynced
+
+    def openings(self, count: int) -> Door:
+        """Security+ 2.0: the OPENINGS reply a sync waits for."""
+        self.lib.dc_sp2_openings(self.h, count)
+        return self
+
+    def paired(self, kind: int, count: int) -> Door:
+        """Security+ 2.0: a PAIRED_DEVICES reply, by PairedDevice (0 ALL to 4 ACCESSORY)."""
+        self.lib.dc_sp2_paired(self.h, kind, count)
+        return self
 
     def sp2_command(
         self, command_type: int, nibble: int = 0, byte1: int = 0, byte2: int = 0

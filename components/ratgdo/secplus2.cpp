@@ -81,41 +81,14 @@ namespace secplus2 {
 
     void Secplus2::sync_helper()
     {
-        bool synced = true;
-        if (*this->ratgdo_->door_state == DoorState::UNKNOWN) {
-            this->query_status();
-            synced = false;
-        }
-        if (*this->ratgdo_->openings == 0) {
-            this->query_openings();
-            synced = false;
-        }
-        if (*this->ratgdo_->paired_total == PAIRED_DEVICES_UNKNOWN) {
-            this->query_paired_devices(PairedDevice::ALL);
-            synced = false;
-        }
-        if (*this->ratgdo_->paired_remotes == PAIRED_DEVICES_UNKNOWN) {
-            this->query_paired_devices(PairedDevice::REMOTE);
-            synced = false;
-        }
-        if (*this->ratgdo_->paired_keypads == PAIRED_DEVICES_UNKNOWN) {
-            this->query_paired_devices(PairedDevice::KEYPAD);
-            synced = false;
-        }
-        if (*this->ratgdo_->paired_wall_controls == PAIRED_DEVICES_UNKNOWN) {
-            this->query_paired_devices(PairedDevice::WALL_CONTROL);
-            synced = false;
-        }
-        if (*this->ratgdo_->paired_accessories == PAIRED_DEVICES_UNKNOWN) {
-            this->query_paired_devices(PairedDevice::ACCESSORY);
-            synced = false;
-        }
-
-        if (synced) {
+        const uint8_t stage = this->query_first_unsynced();
+        if (stage == SYNC_DONE) {
             return;
         }
 
-        if (this->sync_tries_ == 2) { // made a few attempts and no progress
+        if (this->sync_tries_ == 0) {
+            this->sync_first_stage_ = stage;
+        } else if (this->sync_tries_ == 2 && stage == this->sync_first_stage_) { // made a few attempts and no progress
             // increment rolling code counter by some amount in case we crashed without writing to flash the latest value
             this->increment_rolling_code_counter(MAX_CODES_WITHOUT_FLASH_WRITE);
         }
