@@ -498,17 +498,16 @@ def test_close_replacing_a_queued_move_to_position_calls_off_its_stop(
     ]
 
 
-def test_clear_all_with_a_door_and_a_light_queued_drops_nothing(sp2: Door) -> None:
-    """A clear of all paired devices fits with a door and a light command queued."""
+def test_clear_all_with_a_door_command_queued_drops_nothing(sp2: Door) -> None:
+    """A clear of all paired devices fits an otherwise idle queue: the door has its own slot."""
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
-    sp2.open().light(True).clear_paired(0)
+    sp2.open().clear_paired(0)
     assert sp2.logs("Queue full", m) == []
     sp2.free_line(sp2.queue_size * 150 + 1000)
     assert sp2.transmits(m, codes=False) == [
         "DOOR_ACTION nibble=1 byte1=1 byte2=1",
         "DOOR_ACTION nibble=1 byte1=0 byte2=1",
-        "LIGHT nibble=1 byte1=0 byte2=0",
         *(f"CLEAR_PAIRED_DEVICES nibble={i} byte1=0 byte2=0" for i in range(4)),
         "GET_STATUS nibble=0 byte1=0 byte2=0",
         *(f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0" for kind in range(5)),
@@ -769,23 +768,23 @@ def test_position_move_aged_out_calls_off_its_stop(sp2: Door) -> None:
 
 
 @pytest.mark.parametrize(
-    ("queued", "sequence", "sent"),
+    ("room", "sequence", "sent"),
     [
-        (5, "clear_all", False),
-        (4, "clear_all", True),
-        (11, "clear_one", True),
-        (12, "clear_one", False),
-        (12, "learn_on", False),
-        (12, "learn_off", False),
-        (11, "learn_on", True),
+        (9, "clear_all", False),
+        (10, "clear_all", True),
+        (3, "clear_one", True),
+        (2, "clear_one", False),
+        (2, "learn_on", False),
+        (2, "learn_off", False),
+        (3, "learn_on", True),
     ],
 )
 def test_sequence_goes_out_whole_or_not_at_all(
-    sp2: Door, queued: int, sequence: str, sent: bool
+    sp2: Door, room: int, sequence: str, sent: bool
 ) -> None:
     """Half a clear or half a learn press would leave the opener half done."""
     sp2.line_busy()
-    queue_ttc(sp2, range(queued))
+    queue_ttc(sp2, range(sp2.queue_size - room))
     m = sp2.mark()
     if sequence == "clear_all":
         sp2.clear_paired(0)

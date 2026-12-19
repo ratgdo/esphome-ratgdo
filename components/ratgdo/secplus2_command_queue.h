@@ -23,9 +23,9 @@ PROGMEM_STRING_TABLE(RemovalReasons, "replaced", "toggled back", "cancelled", "w
 // drops the new command; a door command always has its slot. Secplus2Door sends next().
 class CommandQueue {
 public:
-    // Commands other than the door's: a clear of all paired devices (10) with a light, a lock and a
-    // status, or a boot sync (7) and more; 84 bytes
-    static constexpr uint8_t SIZE = 14;
+    // Commands other than the door's: a clear of all paired devices (10) into an idle queue, or a
+    // boot sync (7) with room to spare; 60 bytes
+    static constexpr uint8_t SIZE = 10;
 
     enum class Kind : uint8_t {
         QUERY, // asks for a value; asking twice in a row changes nothing
