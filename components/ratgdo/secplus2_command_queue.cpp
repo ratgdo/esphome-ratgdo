@@ -23,8 +23,7 @@ void CommandQueue::log_removed_(Removal why, CommandType type)
 
 CommandQueue::Change CommandQueue::remove_marked_(Removal why)
 {
-    // A toggle behind a removed absolute command of its type toggles from the state that one
-    // would have set, so it goes too
+    // A toggle behind a removed absolute command would toggle from a state never set
     bool door_absolute_removed = false;
     bool light_absolute_removed = false;
     bool lock_absolute_removed = false;
@@ -75,16 +74,14 @@ CommandQueue::Change CommandQueue::add(const Command& cmd, uint16_t now, bool to
     const size_t size = this->entries_.size();
     Change change { };
     if (kind == Kind::QUERY) {
-        // Only among the queries at the tail: a query behind another command (a light, a clear of
-        // the paired devices) reads what that command changed
+        // Only among the queries at the tail: one behind another command reads what it changed
         for (size_t i = size; i > 0 && this->entries_[i - 1].kind() == Kind::QUERY; i--) {
             if (this->entries_[i - 1].command() == cmd) {
                 return change;
             }
         }
     } else if (kind == Kind::TOGGLE) {
-        // A toggle undoes a queued toggle: neither goes out. Behind an absolute command it stays,
-        // as it toggles from where that one leaves off
+        // Two toggles cancel; behind an absolute command a toggle stays
         size_t last = size;
         while (last > 0 && this->entries_[last - 1].type != added.type) {
             last--;
@@ -107,7 +104,7 @@ CommandQueue::Change CommandQueue::add(const Command& cmd, uint16_t now, bool to
             return change;
         }
     }
-    // Door commands go ahead of every other kind, behind the door commands already queued
+    // Door commands go ahead of every other kind
     size_t doors = 0;
     while (doors < this->entries_.size() && this->entries_[doors].is_door()) {
         doors++;
@@ -140,8 +137,7 @@ bool CommandQueue::make_room_for_door_(Change& change)
             return true;
         }
     }
-    // Then the oldest other command. A learn pair or a run of paired device clears goes whole:
-    // half of one would leave the opener in a state nobody asked for
+    // Then the oldest other command; a learn pair or run of clears goes whole, never half sent
     const size_t size = this->entries_.size();
     for (size_t i = 0; i < size; i++) {
         if (this->entries_[i].is_door()) {

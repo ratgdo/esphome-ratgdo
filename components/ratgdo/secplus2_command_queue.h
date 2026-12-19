@@ -14,20 +14,14 @@ namespace esphome::ratgdo::secplus2 {
 // Why a queued command was removed, by CommandQueue::Removal
 PROGMEM_STRING_TABLE(RemovalReasons, "replaced", "toggled back", "cancelled", "queue full", "waited too long");
 
-// The Security+ 2.0 commands waiting to go out, and the rules for what replaces, cancels or makes
-// room for what. It knows nothing of the opener or the line: Secplus2Door sends the front entry
-// and acts on the Change each operation returns.
-//
-// Door commands go ahead of the other kinds; the rest keep their order. A newer absolute door,
-// light or lock command replaces the queued ones of its type; a toggle cancels a queued toggle of
-// its type and queues behind an absolute one. A query is not queued again while an identical one
-// waits among the queries at the tail.
+// The Security+ 2.0 commands waiting to go out, and what replaces, cancels or makes room for what.
+// It knows nothing of the opener or the line: Secplus2Door sends the front entry and acts on the
+// Change each operation returns.
 class CommandQueue {
 public:
-    // At worst a clear of all paired devices (10 commands) with a door and a light command; 8 bytes
-    // an entry, 96 bytes in all
+    // At worst a clear of all paired devices (10) with a door and a light command; 96 bytes
     static constexpr uint8_t SIZE = 12;
-    // A door, light or lock command that waited this long is dropped rather than sent late
+    // A door, light or lock command older than this is dropped rather than sent late
     static constexpr uint16_t MAX_WAIT_MS = 5000;
 
     enum class Kind : uint8_t {
@@ -78,7 +72,7 @@ public:
     };
     static_assert(sizeof(Entry) == 8, "SIZE's RAM cost assumes 8 bytes an entry");
 
-    // What an operation removed, for the caller to act on
+    // What an operation removed
     struct Change {
         bool door_replaced : 1; // a door command gave way to a newer one
         bool door_dropped : 1; // a door command was removed without a replacement
@@ -126,8 +120,7 @@ protected:
     // Removes the marked entries, and the toggles behind a removed absolute command of their type
     Change remove_marked_(Removal why);
     Change replace_type_(CommandType type);
-    // Removes what a door command entering a full queue may displace; false if only door
-    // commands are queued
+    // Evicts for a door command entering a full queue; false if only door commands are queued
     bool make_room_for_door_(Change& change);
 
     StaticVector<Entry, SIZE> entries_;

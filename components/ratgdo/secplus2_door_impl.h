@@ -1,11 +1,8 @@
 #pragma once
 
-// Definitions for Secplus2Door (secplus2_door.h). secplus2.cpp defines RATGDO_SECPLUS2_DOOR_IMPL and
-// includes this once; the guard keeps it out of the main.cpp ESPHome generates, which includes every
-// header in the component. The including file supplies TAG and the ESP_LOG macros. Host supplies
-// transmit_packet(const Command&, uint32_t code) (false on a busy line), wake_loop(), rolling_code(),
-// increment_rolling_code_counter(int) and ratgdo_ (received() for each state,
-// door_command_dropped(), door_state, openings and paired_*).
+// Secplus2Door's definitions, included once by secplus2.cpp (the guard keeps them out of ESPHome's
+// main.cpp), which supplies TAG. Host supplies transmit_packet() (false on a busy line), wake_loop(),
+// rolling_code(), increment_rolling_code_counter() and ratgdo_.
 
 #ifdef RATGDO_SECPLUS2_DOOR_IMPL
 
@@ -22,7 +19,6 @@ void Secplus2Door<Host>::door_action(DoorAction action, bool toggle_closes)
     if (action == DoorAction::UNKNOWN) {
         return;
     }
-    // Only the press is queued; transmit_queued() sends its release next
     this->queue_command(door_press(action), toggle_closes);
 }
 
@@ -97,9 +93,8 @@ template <typename Host>
 bool Secplus2Door<Host>::sync_pass()
 {
     if (this->queue_flags_.sync_retry && !this->queue_flags_.sync_answered && !this->queue_flags_.sync_code_jumped) {
-        // The opener left the last pass unanswered. The counter is saved to flash only now and
-        // then, so after a crash it can be behind codes the opener already accepted, and the
-        // opener then ignores us: jump ahead once. When the opener answers, the code is fine
+        // After a crash the saved counter can be behind codes the opener accepted, and it then
+        // ignores us: silence is that sign, so jump ahead once. An answering opener needs none
         ESP_LOGW(TAG, "No answer to the sync, moving the rolling code on by %u", MAX_CODES_WITHOUT_FLASH_WRITE);
         this->host_()->increment_rolling_code_counter(MAX_CODES_WITHOUT_FLASH_WRITE);
         this->queue_flags_.sync_code_jumped = true;
@@ -107,8 +102,6 @@ bool Secplus2Door<Host>::sync_pass()
     this->queue_flags_.sync_retry = true;
     this->queue_flags_.sync_answered = false;
 
-    // A query for every value still unknown. The queue spaces them, and does not queue a query
-    // again while the same one still waits at its tail
     const auto* ratgdo = this->host_()->ratgdo_;
     bool synced = true;
     if (*ratgdo->door_state == DoorState::UNKNOWN) {
@@ -148,8 +141,7 @@ void Secplus2Door<Host>::apply_(CommandQueue::Change change, uint16_t now)
         this->host_()->ratgdo_->door_command_dropped();
     }
     if (change.read_status) {
-        // The light or lock state was set as if the dropped command went out: read it back, once
-        // a packet has freed a slot if the queue is full
+        // The state was set as if the dropped command went out: read it back
         if (this->queue_.full()) {
             this->queue_flags_.status_refresh_pending = true;
         } else {
@@ -168,9 +160,8 @@ void Secplus2Door<Host>::queue_command(const Command& cmd, bool toggle_closes)
         cmd.nibble);
     const uint32_t now = millis();
     if (this->repeats_sent_press_(cmd, toggle_closes, now)) {
-        // A second press of the same button before the door has reported the first: the door
-        // state DoorControl went by is from before that press, so this one would move it twice.
-        // It is still the newest door command, so what was queued after the first goes
+        // DoorControl decided on a state from before the first press: sending it again would move
+        // the door twice. It still replaces the door commands queued since
         this->apply_(this->queue_.replace(cmd), short_ms(now));
         ESP_LOGD(TAG, "Door command already sent");
         return;
@@ -178,8 +169,7 @@ void Secplus2Door<Host>::queue_command(const Command& cmd, bool toggle_closes)
     const bool was_idle = !this->has_queued_packet();
     this->apply_(this->queue_.add(cmd, short_ms(now), toggle_closes), short_ms(now));
     if (was_idle) {
-        // Only loop() sends, one packet a pass: wake it so the first one does not wait for the
-        // next loop interval
+        // Only loop() sends: wake it rather than wait a loop interval
         this->host_()->wake_loop();
     }
 }
@@ -255,7 +245,6 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     if (!this->has_queued_packet() || ms_since(this->last_tx_ms_, now) < TX_MIN_GAP_MS) {
         return true;
     }
-    // A command that waited too long never goes out, whether the line was busy or the queue long
     this->apply_(this->queue_.drop_stale(short_ms(now)), short_ms(now));
     if (*this->host_()->ratgdo_->door_state == DoorState::CLOSED) {
         // A TOGGLE sent for a Close would open a door that closed while it waited
@@ -264,8 +253,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     if (!this->has_queued_packet()) {
         return true;
     }
-    // The release of a press goes out first, with the press's code: a sync can move the counter
-    // in between. Anything else takes the current code
+    // The release keeps the press's code: a sync can move the counter in between
     Command cmd;
     uint32_t code;
     bool toggle_closes = false;
@@ -293,7 +281,6 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
         this->refresh_status_(short_ms(now));
     }
     if (is_door_press(cmd)) {
-        // Its release goes next, one gap later, with the same code
         this->press_.release_pending = true;
         this->press_.nibble = cmd.nibble;
         this->press_.code = code;
@@ -313,8 +300,7 @@ void Secplus2Door<Host>::status_received(const Command& cmd)
     this->queue_flags_.sync_answered = true; // asked for or not, the opener is listening
     const DoorState door_state = to_DoorState(cmd.nibble, DoorState::UNKNOWN);
     if (door_state != this->press_.door_state || door_state == DoorState::OPENING || door_state == DoorState::CLOSING) {
-        // The door has answered the last press. A status with the state from before the press
-        // can be one the opener sent before it got there
+        // A status with the state from before the press can predate it: only a change answers it
         this->press_.unanswered = false;
     }
     this->host_()->ratgdo_->received(door_state);

@@ -28,10 +28,8 @@ namespace esphome::ratgdo {
 // If movement continues without an opener update beyond this threshold, it is attributed to manual operation.
 static constexpr uint32_t PROTOCOL_STALE_MS = 500;
 
-// A move reported from the limit it heads away from (CLOSING at the closed limit, OPENING at the
-// open one) cannot be right: the status is read again this long (plus the 2 s every status query
-// waits) after it. 5 s in all is past the opener's ~1 s status delay and the 2.6 s last gap of a
-// soft stop, so a door that really moved has reported again by then
+// A move reported from the limit it heads away from is read again after this, plus the query's own
+// 2 s: past the ~1 s status delay and a soft stop's 2.6 s last gap
 static constexpr float LIMIT_MOVE_CHECK_S = 3;
 
 #ifdef RATGDO_USE_ENCODER
@@ -219,7 +217,7 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
             }
         }
         if (this->host_()->door_start_position == 1.0f) {
-            // Opening from the open limit cannot be right: read the status again soon
+            // Opening from the open limit cannot be right
             this->query_status_unless_at_(DoorState::OPEN, LIMIT_MOVE_CHECK_S);
         }
     } else if (door_state == DoorState::CLOSING) {
@@ -244,8 +242,7 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
             }
         }
         if (this->host_()->door_start_position == 0.0f) {
-            // Nor closing from the closed limit: an opener answers a CLOSE at CLOSED with CLOSING
-            // and nothing after
+            // Nor closing from the closed limit: openers answer a CLOSE at CLOSED with a lasting CLOSING
             this->query_status_unless_at_(DoorState::CLOSED, LIMIT_MOVE_CHECK_S);
         }
     } else if (door_state == DoorState::STOPPED) {
@@ -426,9 +423,8 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state, DoorState from)
             ESP_LOGD(TAG, "Door opened instead of stopping, sending CLOSE");
             this->door_close();
         } else if (door_state == DoorState::STOPPED && from == DoorState::CLOSED) {
-            // The STOP reached the opener before the motor started: no OPENING came, and the
-            // STOPPED it answers with is a door still closed. A CLOSE now would be answered with
-            // a CLOSING that never ends
+            // The STOP beat the motor: STOPPED with no OPENING is a door still closed, and a close
+            // now would toggle it open or get a lasting CLOSING
             ESP_LOGD(TAG, "Door never left CLOSED, nothing to close");
             this->set_resolved_door_state(DoorState::CLOSED);
         } else if (door_state == DoorState::STOPPED) {
@@ -633,7 +629,6 @@ void DoorControl<Host>::door_stop()
         ESP_LOGD(TAG, "Stop already sent, waiting for the door to stop");
     } else if (!this->moving_(this->effective_state_())) {
         // A door command not yet sent would start the door after this Stop: call it off too
-        // cancel_queued_door_commands() tells door_command_dropped() what it removed
         const bool unsent = this->host_()->protocol_.cancel_queued_door_commands();
         if (!cancelled && !unsent) {
             ESP_LOGW(TAG, "The door is not moving.");
@@ -657,8 +652,7 @@ void DoorControl<Host>::door_command_dropped()
 template <typename Host>
 void DoorControl<Host>::door_command_replaced()
 {
-    // Its move to a position would send a STOP into the command that replaced it. The direction is
-    // left alone: the newer command set it before it was queued
+    // Its move to a position would stop the newer command; the newer command set the direction
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
 }
 
@@ -752,8 +746,7 @@ void DoorControl<Host>::send_action_(DoorAction action, bool toggle_closes)
     this->host_()->protocol_.door_action(action, toggle_closes);
 }
 
-// The door state, or the way a press sent and not yet answered moves a door that still reads at
-// rest: a Stop or a Close right after an Open must treat the door as opening
+// The door state, or the direction of a press not yet answered: a Stop right after an Open stops it
 template <typename Host>
 DoorState DoorControl<Host>::effective_state_()
 {
@@ -819,9 +812,7 @@ void DoorControl<Host>::door_move_to_position(float position)
     }
 #endif
 
-    // A door command still queued gives way to this move now, before its stop timer is armed: with
-    // a closing delay this move's CLOSE is queued only later, and replacing the old command then
-    // would call off the new timer
+    // Before arming the stop timer: a delayed CLOSE replacing the queued command later would cancel it
     this->host_()->protocol_.cancel_queued_door_commands();
     this->host_()->door_move_delta = delta;
     ESP_LOGD(TAG, "Moving to position %.2f in %.1fs", position,

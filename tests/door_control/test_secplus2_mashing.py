@@ -241,8 +241,7 @@ def test_close_open_close_from_open_closes_once(sp2: Door, sensors: bool) -> Non
 
 
 def test_open_then_close_from_closed_leaves_it_closed(sp2: Door, sensors: bool) -> None:
-    """The Close replaces the queued Open. With sensors it goes out as a CLOSE, which a closed
-    door ignores; without them a Close at CLOSED sends nothing and calls the Open off."""
+    """Open then Close from CLOSED leaves the door closed."""
     opener, m = setup_door(sp2, "CLOSED", sensors=sensors, busy=True)
     sp2.open().close()
     settle(sp2, opener, busy=True)
@@ -267,8 +266,7 @@ def test_close_mashed_while_closing_sends_nothing_more(
 def test_close_mashed_while_opening_stops_then_closes(
     sp2: Door, sensors: bool, busy: bool
 ) -> None:
-    """A Close while opening stops the door first, then closes it: never a second toggle that
-    leaves it opening."""
+    """A Close while opening stops the door, then closes it."""
     opener, m = setup_door(sp2, "CLOSED", sensors=sensors, busy=False)
     sp2.open()
     opener.run(1000)
@@ -329,8 +327,7 @@ def test_light_and_lock_toggle_mashed_on_a_busy_line_nets_out(
 def test_close_mashed_while_its_release_waits_keeps_the_pair(
     sp2: Door, sensors: bool
 ) -> None:
-    """The press went out and the line went busy before its release: the release still goes
-    out next, with the press's code, and the later presses add no move."""
+    """A release delayed by a busy line still goes next, with the press's code."""
     opener, m = setup_door(sp2, "OPEN", sensors=sensors, busy=False)
     sp2.close()
     opener.run(50)
@@ -342,8 +339,7 @@ def test_close_mashed_while_its_release_waits_keeps_the_pair(
 
 
 def test_open_toggle_open_from_closed_opens_once(sp2: Door, sensors: bool) -> None:
-    """The second Open repeats the first, which already went out, but it still replaces the
-    Toggle queued in between."""
+    """A repeated Open still replaces the Toggle queued in between."""
     opener, m = setup_door(sp2, "CLOSED", sensors=sensors, busy=False)
     sp2.open()
     opener.run(50)
@@ -358,8 +354,7 @@ def test_open_toggle_open_from_closed_opens_once(sp2: Door, sensors: bool) -> No
 def test_close_repeated_after_a_stale_status_closes_once(
     sp2: Door, sensors: bool
 ) -> None:
-    """A STATUS with the state from before the press (sent by the opener before it got there)
-    does not end the wait: the second Close is still a repeat."""
+    """A STATUS from before the press does not end the repeat window."""
     opener, m = setup_door(sp2, "OPEN", sensors=sensors, busy=False)
     sp2.close()
     opener.run(50)
@@ -391,8 +386,7 @@ def test_stop_right_after_an_open_stops_the_door(
 
 
 def test_close_right_after_an_open_stops_then_closes(sp2: Door, sensors: bool) -> None:
-    """The opener ignores a CLOSE while it starts opening: the Close goes as during a real open,
-    a STOP and then the close once the door has stopped."""
+    """A Close right after an Open sends a STOP, then the close once stopped."""
     opener, m = setup_door(sp2, "CLOSED", sensors=sensors, busy=False)
     sp2.open()
     opener.run(80)
@@ -403,8 +397,7 @@ def test_close_right_after_an_open_stops_then_closes(sp2: Door, sensors: bool) -
 
 
 def test_close_after_an_open_survives_a_stale_status(sp2: Door, sensors: bool) -> None:
-    """A STATUS from before the Open reached the opener does not end the wait for the STOP: the
-    close still follows once the door has stopped."""
+    """A STATUS from before the Open does not cancel the close after the STOP."""
     opener, m = setup_door(sp2, "CLOSED", sensors=sensors, busy=False)
     sp2.open()
     opener.run(80)

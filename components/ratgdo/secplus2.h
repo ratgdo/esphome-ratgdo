@@ -38,9 +38,9 @@ namespace secplus2 {
         // Inline, so an idle pass (nothing queued, nothing received) makes no call
         void loop()
         {
-            // Send what waits before reading. A pass that sends a packet (some 20 ms of blocking
-            // on the ESP8266's software UART) or finds the line busy reads on the next pass: a
-            // STATUS handled in the same pass, with every state it publishes, makes it too long
+            // A pass that sends (about 20 ms on ESP8266) or finds the line busy reads on the next
+            // one, so a send and a STATUS's publishing never share a pass. millis(), not the loop's
+            // start time: a command queued earlier in this pass is stamped later than that
             if (this->has_queued_packet() && !this->transmit_queued(millis())) {
                 return;
             }

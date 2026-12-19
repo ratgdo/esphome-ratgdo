@@ -31,8 +31,7 @@ public:
     void write(uint8_t data);
     int available();
     int read();
-    // False only when no byte has arrived since available() last found the buffer empty: an
-    // inline check, so an idle loop() makes no driver call
+    // False only when no byte arrived since available() found the buffer empty; no driver call
     bool may_have_data() const { return this->rx_notified_; }
 
 #ifdef PROTOCOL_SECPLUSV2

@@ -97,8 +97,7 @@ inline Command clear_paired_command(PairedDevice kind)
 static constexpr uint8_t LEARN_NIBBLE_IDLE = 0;
 static constexpr uint8_t LEARN_NIBBLE_ACTIVATE = 1;
 
-// A queued command keeps the low 16 bits of millis() to stay small; that times a wait of a few
-// seconds, which is all it is used for
+// The low 16 bits of millis(), enough to time a queued command's few seconds
 inline uint16_t short_ms(uint32_t ms) { return static_cast<uint16_t>(ms); }
 inline uint16_t short_ms_since(uint16_t then, uint16_t now)
 {

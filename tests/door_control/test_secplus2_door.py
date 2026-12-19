@@ -154,8 +154,7 @@ def queue_ttc(sp2: Door, seconds: range) -> None:
 
 
 def test_commands_on_a_busy_line_all_go_out_in_order(sp2: Door) -> None:
-    """Commands sent while a packet waits are queued, not dropped, and take consecutive codes.
-    They go out one at a time, 150 ms apart."""
+    """Commands on a busy line all go out, 150 ms apart, with consecutive codes."""
     sp2.line_busy()
     m = sp2.mark()
     sp2.light().lock().query_status().sp2_command(GET_OPENINGS)
@@ -170,8 +169,7 @@ def test_commands_on_a_busy_line_all_go_out_in_order(sp2: Door) -> None:
 
 
 def test_release_is_timed_from_a_press_that_waited(sp2: Door) -> None:
-    """A press that waits for the gap after another packet has its release timed from when the
-    press goes out."""
+    """A press that waited for its gap times its release from when it went out."""
     sp2.sp2_status("CLOSED")
     m = sp2.mark()
     sp2.light().wait(10).open().wait(1000)
@@ -330,8 +328,7 @@ def test_release_keeps_the_press_code_when_the_counter_moves(sp2: Door) -> None:
 def test_actions_waiting_too_long_are_dropped(
     sp2: Door, waited: int, sent: list[str]
 ) -> None:
-    """A door, light or lock command that waited over 5 s on a busy line is not sent late;
-    a query still is."""
+    """A door, light or lock command older than 5 s is not sent late; a query is."""
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
     sp2.open().light().query_status().wait(waited)
@@ -350,8 +347,7 @@ def test_actions_waiting_too_long_are_dropped(
 
 @pytest.mark.parametrize("name", ["LIGHT", "LOCK"])
 def test_toggle_behind_a_dropped_command_goes_with_it(sp2: Door, name: str) -> None:
-    """ON then TOGGLE means OFF: when the stale ON is dropped, its toggle is too, rather than
-    turning the light on. The status is read back, as the state was set as if they went out."""
+    """A stale ON takes its TOGGLE with it, and the status is read back."""
     send = getattr(sp2, name.lower())
     sp2.line_busy()
     m = sp2.mark()
@@ -364,8 +360,7 @@ def test_toggle_behind_a_dropped_command_goes_with_it(sp2: Door, name: str) -> N
 
 
 def test_stop_at_rest_calls_off_a_queued_move_to_position(sp2: Door) -> None:
-    """The move's timer goes with the Open it timed: no STOP goes out halfway, and a later Open
-    is not held behind one."""
+    """A Stop at rest calls off a queued Open and the timer of its move to a position."""
     sp2.sp2_status("CLOSED").durations(20, 20).line_busy()
     sp2.position(0.5)
     m = sp2.mark()
@@ -444,8 +439,7 @@ def test_sync_retry_does_not_duplicate_queued_queries(sp2: Door) -> None:
 
 
 def test_sync_asks_for_paired_devices_while_openings_reads_zero(sp2: Door) -> None:
-    """A door never opened answers 0 openings, which reads as unknown: the paired device counts
-    are still asked for."""
+    """A door never opened reports 0 openings; the paired counts are still asked for."""
     sp2.sp2_status("CLOSED").openings(0)
     m = sp2.mark()
     sp2.sync_pass()
@@ -474,9 +468,7 @@ def test_sync_the_opener_answers_keeps_the_rolling_code(sp2: Door) -> None:
 
 
 def test_unanswered_sync_moves_the_code_on_once_before_the_retry(sp2: Door) -> None:
-    """The counter is saved to flash only now and then, so after a crash it can be behind codes
-    the opener already accepted, and the opener then ignores us. Silence on a retry is that sign:
-    the code jumps ahead by 60 once, before the retry's queries."""
+    """An unanswered sync jumps the code by 60 once, before the retry's queries."""
     sp2.sync_start().sync_pass()
     sp2.wait(1500)
     m = sp2.mark()
@@ -566,8 +558,7 @@ def test_learn_sends_its_pair_then_status(sp2: Door, on: bool, second: int) -> N
 
 
 def test_close_at_closed_cancels_a_queued_open(sp2: Door) -> None:
-    """A Close that sends nothing, as the door is closed, still calls off an Open waiting on a
-    busy line, as a Stop at rest does."""
+    """A Close at CLOSED sends nothing but calls off an Open waiting on a busy line."""
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
     sp2.open().close()
@@ -576,8 +567,7 @@ def test_close_at_closed_cancels_a_queued_open(sp2: Door) -> None:
 
 
 def test_repeated_close_by_toggle_moves_the_door_once(sp2: Door) -> None:
-    """Without obstruction sensors a Close goes out as a TOGGLE. Two of them on a busy line are
-    one Close, not a toggle that cancels the other."""
+    """Two Closes sent as TOGGLEs on a busy line are one Close."""
     sp2.sp2_status("OPEN").line_busy()
     m = sp2.mark()
     sp2.close().close()
@@ -606,8 +596,7 @@ def test_close_replacing_a_queued_move_to_position_calls_off_its_stop(
 
 
 def test_evicted_light_takes_its_toggle_and_reads_the_status(sp2: Door) -> None:
-    """A door command evicts the oldest other command from a full queue: a light ON goes with the
-    TOGGLE behind it, and the status is read back."""
+    """An evicted light ON takes its TOGGLE with it, and the status is read back."""
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
     sp2.light(True).light("TOGGLE")
@@ -630,8 +619,7 @@ def test_evicted_light_takes_its_toggle_and_reads_the_status(sp2: Door) -> None:
 
 
 def test_action_that_waited_too_long_in_a_long_queue_is_dropped(sp2: Door) -> None:
-    """Checked before each packet, not only after a failed send: a light queued behind another
-    command, with the line free just before 5 s, goes stale while it waits for the gap."""
+    """Staleness is checked before each packet, not only after a failed send."""
     sp2.line_busy()
     m = sp2.mark()
     sp2.sp2_command(SET_TTC).light(True)
@@ -644,8 +632,7 @@ def test_action_that_waited_too_long_in_a_long_queue_is_dropped(sp2: Door) -> No
 
 @pytest.mark.parametrize("name", ["LIGHT", "LOCK"])
 def test_evicted_light_or_lock_is_read_back(sp2: Door, name: str) -> None:
-    """With only actions queued, a door command evicts the oldest light or lock command, and
-    its state is read back once a packet has freed a slot."""
+    """An evicted light or lock command is read back once a slot frees."""
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
     getattr(sp2, name.lower())(True)
@@ -673,8 +660,7 @@ def test_light_dropped_from_a_full_queue_is_read_back(sp2: Door) -> None:
 
 
 def test_clear_all_with_a_door_and_a_light_queued_drops_nothing(sp2: Door) -> None:
-    """The largest realistic burst fits: a clear of all paired devices with a door and a light
-    command waiting on a busy line."""
+    """A clear of all paired devices fits with a door and a light command queued."""
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
     sp2.open().light(True).clear_paired(0)
@@ -691,8 +677,7 @@ def test_clear_all_with_a_door_and_a_light_queued_drops_nothing(sp2: Door) -> No
 
 
 def test_release_waits_its_gap_when_the_loop_time_is_older(sp2: Door) -> None:
-    """A loop pass that goes by a time read before the last packet was stamped does not wrap the
-    gap: the release still waits its full 150 ms."""
+    """A loop time older than the last packet does not wrap the release's 150 ms gap."""
     sp2.sp2_status("CLOSED")
     m = sp2.mark()
     sp2.open().transmit().transmit_at(5).wait(1000)
@@ -714,8 +699,7 @@ def test_action_is_not_stale_when_the_loop_time_is_older(sp2: Door) -> None:
 def test_delayed_position_close_replacing_a_queued_open_keeps_its_stop(
     sp2_delay: Door,
 ) -> None:
-    """The move's CLOSE is queued only after the closing delay, when its stop timer is already
-    armed: the Open it replaces is called off first, so the timer stays."""
+    """A delayed position CLOSE replacing a queued Open keeps its stop timer."""
     sp2_delay.sp2_status("OPEN").durations(18, 18).closing_delay(5).line_busy()
     sp2_delay.open()
     m = sp2_delay.mark()
