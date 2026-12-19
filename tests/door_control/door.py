@@ -43,6 +43,8 @@ SECPLUS1_ONLY = {
     "dc_sp1_set_0x37_panel",
     "dc_sp1_door_moving",
     "dc_sp1_rx",
+    "dc_sp1_sent",
+    "dc_sp1_light",
     "dc_sp1_start_wall_panel_search",
     "dc_sp1_emulating",
 }
@@ -128,6 +130,8 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp1_set_0x37_panel": ([h, ctypes.c_int], None),
         "dc_sp1_door_moving": ([h], ctypes.c_int),
         "dc_sp1_rx": ([h, ctypes.c_int, ctypes.c_int], None),
+        "dc_sp1_sent": ([h, ctypes.c_int], None),
+        "dc_sp1_light": ([h, ctypes.c_int], None),
         "dc_sp1_start_wall_panel_search": ([h], None),
         "dc_sp1_emulating": ([h], ctypes.c_int),
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
@@ -290,6 +294,14 @@ class Door:
     def rx(self, req: int, resp: int = 0) -> Door:
         """A Security+ 1.0 command read from the bus: a request byte and its response, if any."""
         return self._call(self.lib.dc_sp1_rx, req, resp)
+
+    def light(self, action: str) -> Door:
+        """A Security+ 1.0 light command: OFF, ON or TOGGLE."""
+        return self._call(self.lib.dc_sp1_light, ["OFF", "ON", "TOGGLE"].index(action))
+
+    def transmitted(self, cmd: int) -> Door:
+        """A Security+ 1.0 command byte from the transmit queue going out on the bus."""
+        return self._call(self.lib.dc_sp1_sent, cmd)
 
     def start_wall_panel_search(self) -> Door:
         """What Secplus1::sync() does after boot: look for a wall panel, else emulate one."""

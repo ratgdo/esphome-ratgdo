@@ -58,6 +58,10 @@ static const uint8_t secplus1_states[] PROGMEM = { 0x35, 0x35, 0x35, 0x35, 0x33,
 // without a status showing the door at rest (#723)
 static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
 
+// The opener's light status can lag a light toggle and bounce on/off/on while it settles, so polled
+// light status is ignored while a light press is queued and this long after each light byte goes out
+static constexpr uint32_t LIGHT_SETTLE_TIMEOUT = 2000;
+
 // The door command sequencing, door status, received command and wall panel emulation handling
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
@@ -66,12 +70,16 @@ template <typename Host>
 class Secplus1Door {
 public:
     void door_action(DoorAction action);
+    void light_action(LightAction action);
     void drop_sequence();
     void set_door_moving(bool moving);
     void set_door_state_expiry();
     void cancel_door_state_expiry();
     // Restart the wall panel search sync() runs after boot: emulation starts if no panel shows up
     void start_wall_panel_search();
+    // A command from the transmit queue went out: queue its release, and after a light byte hold
+    // off the light status for LIGHT_SETTLE_TIMEOUT
+    void command_sent(CommandType cmd);
 
     // Register a one-shot door state callback with automatic expiry. Opening from STOPPED chains
     // two: the first (wait for CLOSING) toggles and registers the second (wait for STOPPED), whose
@@ -98,6 +106,8 @@ protected:
     // A command read from the bus, sent by the opener or the wall panel
     void handle_command(const RxCommand& cmd);
     void wall_panel_emulation(size_t index = 0);
+    // A light press is queued, or its settle window is open: light_state is the state asked for
+    bool light_settling();
 
     Host* host_() { return static_cast<Host*>(this); }
 };

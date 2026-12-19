@@ -31,6 +31,10 @@ namespace secplus1 {
         this->uart_.begin(1200, RATGDO_UART_8E1, rx_pin->get_pin(), tx_pin->get_pin(), true);
 #endif
 
+        // The bus may be mid-message when ratgdo starts listening; count the start as a byte heard,
+        // so the first transmit also waits for the bus to go quiet
+        this->last_rx_ = millis();
+
         this->traits_.set_features(HAS_DOOR_STATUS | HAS_LIGHT_TOGGLE | HAS_LOCK_TOGGLE);
     }
 
@@ -72,18 +76,6 @@ namespace secplus1 {
         });
     }
 
-    void Secplus1::light_action(LightAction action)
-    {
-        ESP_LOG1(TAG, "Light action: %s", LOG_STR_ARG(LightAction_to_string(action)));
-        if (action == LightAction::UNKNOWN) {
-            return;
-        }
-        if (
-            action == LightAction::TOGGLE || (action == LightAction::ON && this->light_state == LightState::OFF) || (action == LightAction::OFF && this->light_state == LightState::ON)) {
-            this->toggle_light();
-        }
-    }
-
     void Secplus1::lock_action(LockAction action)
     {
         ESP_LOG1(TAG, "Lock action: %s", LOG_STR_ARG(LockAction_to_string(action)));
@@ -94,11 +86,6 @@ namespace secplus1 {
             action == LockAction::TOGGLE || (action == LockAction::LOCK && this->lock_state == LockState::UNLOCKED) || (action == LockAction::UNLOCK && this->lock_state == LockState::LOCKED)) {
             this->toggle_lock();
         }
-    }
-
-    void Secplus1::toggle_light()
-    {
-        this->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS);
     }
 
     void Secplus1::toggle_lock()
@@ -225,22 +212,10 @@ namespace secplus1 {
     {
         auto cmd = this->pop_pending_tx();
         if (cmd) {
-            this->enqueue_command_pair(cmd.value());
+            this->command_sent(cmd.value());
             this->transmit_byte(static_cast<uint32_t>(cmd.value()));
         }
         return cmd.has_value();
-    }
-
-    void Secplus1::enqueue_command_pair(CommandType cmd)
-    {
-        auto now = millis();
-        if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
-            this->enqueue_transmit(CommandType::TOGGLE_DOOR_RELEASE, now + 500);
-        } else if (cmd == CommandType::TOGGLE_LIGHT_PRESS) {
-            this->enqueue_transmit(CommandType::TOGGLE_LIGHT_RELEASE, now + 500);
-        } else if (cmd == CommandType::TOGGLE_LOCK_PRESS) {
-            this->enqueue_transmit(CommandType::TOGGLE_LOCK_RELEASE, now + 3500);
-        };
     }
 
     void Secplus1::enqueue_transmit(CommandType cmd, uint32_t time)

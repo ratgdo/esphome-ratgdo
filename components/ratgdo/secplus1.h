@@ -57,7 +57,6 @@ namespace secplus1 {
 
         void sync();
 
-        void light_action(LightAction action);
         void lock_action(LockAction action);
 
         Result call(Args args);
@@ -82,13 +81,11 @@ namespace secplus1 {
         optional<CommandType> pending_tx();
         optional<CommandType> pop_pending_tx();
         bool do_transmit_if_pending();
-        void enqueue_command_pair(CommandType cmd);
         void transmit_byte(uint32_t value);
 #ifdef USE_ESP8266
         bool is_echo_(uint8_t ser_byte);
 #endif
 
-        void toggle_light();
         void toggle_lock();
         void query_status();
 
@@ -103,6 +100,7 @@ namespace secplus1 {
         uint32_t last_rx_ { 0 };
         uint32_t last_tx_ { 0 };
         uint32_t last_status_query_ { 0 };
+        uint32_t light_command_at_ { 0 }; // start of the light settle window, 0 for none
 
         // Larger structures
         std::priority_queue<TxCommand, std::vector<TxCommand>, FirstToSend> pending_tx_;
@@ -126,6 +124,10 @@ namespace secplus1 {
         LockState maybe_lock_state { LockState::UNKNOWN };
         DoorState maybe_door_state { DoorState::UNKNOWN };
         WallPanelEmulationState wall_panel_emulation_state_ { WallPanelEmulationState::WAITING };
+        uint8_t light_presses_queued_ { 0 };
+#ifndef USE_ESP8266
+        bool light_press_echo_ { false }; // a light press went out and its echo is not read yet
+#endif
         struct {
             uint8_t door_moving : 1;
             uint8_t wall_panel_starting : 1;
