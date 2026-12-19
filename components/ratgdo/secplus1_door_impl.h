@@ -4,9 +4,11 @@
 // includes this once; the guard keeps it out of the main.cpp ESPHome generates, which includes every
 // header in the component. The including file supplies what door_control_impl.h lists for
 // DoorControl (TAG, scheduler_ids, the ESP_LOG macros, millis()) plus DOOR_STATE_CALLBACK_TIMEOUT.
-// Host supplies door_state, maybe_door_state, flags_.door_moving, flags_.is_0x37_panel,
-// on_door_state_, enqueue_transmit(), ratgdo_->received(DoorState) and scheduler_->set_timeout() /
-// cancel_timeout() taking ratgdo_ as the component.
+// Host supplies door_state, maybe_door_state, light_state, maybe_light_state, lock_state,
+// maybe_lock_state, flags_ (door_moving, is_0x37_panel, wall_panel_starting), on_door_state_,
+// wall_panel_emulation_state_, wall_panel_emulation_start_, last_status_query_, enqueue_transmit(),
+// pending_tx(), do_transmit_if_pending(), transmit_byte(), ratgdo_->received() for each state and
+// scheduler_->set_timeout() / cancel_timeout() taking ratgdo_ as the component.
 
 #ifdef RATGDO_SECPLUS1_DOOR_IMPL
 
@@ -177,6 +179,136 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
             this->set_door_moving(true);
         }
         this->host_()->ratgdo_->received(door_state);
+    }
+}
+
+// Restart the wall panel search: if neither the door nor the light state comes in from a wall
+// panel's polls and no panel starts up within 35 s, emulate one
+template <typename Host>
+void Secplus1Door<Host>::start_wall_panel_search()
+{
+    this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::WAITING;
+    this->host_()->wall_panel_emulation_start_ = millis();
+    this->host_()->flags_.wall_panel_starting = false;
+    this->host_()->door_state = DoorState::UNKNOWN;
+    this->host_()->light_state = LightState::UNKNOWN;
+    this->host_()->scheduler_->cancel_timeout(this->host_()->ratgdo_, TIMEOUT_WALL_PANEL_EMULATION);
+    this->wall_panel_emulation();
+}
+
+template <typename Host>
+void Secplus1Door<Host>::wall_panel_emulation(size_t index)
+{
+    if (this->host_()->flags_.wall_panel_starting) {
+        this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::WAITING;
+    } else if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::WAITING) {
+        ESP_LOGD(TAG, "Looking for security+ 1.0 wall panel...");
+
+        if (this->host_()->door_state != DoorState::UNKNOWN || this->host_()->light_state != LightState::UNKNOWN) {
+            ESP_LOG1(TAG, "Wall panel detected");
+            return;
+        }
+        if (millis() - this->host_()->wall_panel_emulation_start_ > 35000 && !this->host_()->flags_.wall_panel_starting) {
+            ESP_LOGD(TAG, "No wall panel detected. Switching to emulation mode.");
+            this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::RUNNING;
+        }
+        this->host_()->scheduler_->set_timeout(this->host_()->ratgdo_, TIMEOUT_WALL_PANEL_EMULATION, 2000, [this] {
+            this->wall_panel_emulation();
+        });
+        return;
+    } else if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
+#ifdef USE_ESP8266
+        // ESP_LOG1(TAG, "[Wall panel emulation] Sending byte: [%02X]", progmem_read_byte(&secplus1_states[index]));
+#else
+        // ESP_LOG1(TAG, "[Wall panel emulation] Sending byte: [%02X]", secplus1_states[index]);
+#endif
+
+        if (index < 15 || !this->host_()->do_transmit_if_pending()) {
+#ifdef USE_ESP8266
+            this->host_()->transmit_byte(progmem_read_byte(&secplus1_states[index]));
+#else
+            this->host_()->transmit_byte(secplus1_states[index]);
+#endif
+            // gdo response simulation for testing
+#ifdef USE_ESP8266
+            // auto resp = progmem_read_byte(&secplus1_states[index]) == 0x39 ? 0x00 :
+            //             progmem_read_byte(&secplus1_states[index]) == 0x3A ? 0x5C :
+            //             progmem_read_byte(&secplus1_states[index]) == 0x38 ? 0x52 : 0xFF;
+#else
+            // auto resp = secplus1_states[index] == 0x39 ? 0x00 :
+            //             secplus1_states[index] == 0x3A ? 0x5C :
+            //             secplus1_states[index] == 0x38 ? 0x52 : 0xFF;
+#endif
+            // if (resp != 0xFF) {
+            //     this->host_()->transmit_byte(resp, true);
+            // }
+
+            index += 1;
+            if (index == 18) {
+                index = 15;
+            }
+        }
+        this->host_()->scheduler_->set_timeout(this->host_()->ratgdo_, TIMEOUT_WALL_PANEL_EMULATION, 250, [this, index] {
+            this->wall_panel_emulation(index);
+        });
+    }
+}
+
+template <typename Host>
+void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
+{
+    if (cmd.req == CommandType::TOGGLE_DOOR_RELEASE || cmd.resp == 0x31) {
+        if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::WAITING && this->host_()->door_state == DoorState::UNKNOWN && this->host_()->light_state == LightState::UNKNOWN) {
+            ESP_LOGD(TAG, "wall panel is starting");
+            this->host_()->flags_.wall_panel_starting = true;
+        }
+        if (cmd.req == CommandType::TOGGLE_DOOR_RELEASE) {
+            this->host_()->ratgdo_->received(ButtonState::RELEASED);
+        }
+        return;
+    } else if (cmd.req == CommandType::QUERY_DOOR_STATUS) {
+        this->door_status_received(cmd.resp);
+    } else if (cmd.req == CommandType::QUERY_DOOR_STATUS_0x37) {
+        this->host_()->flags_.is_0x37_panel = true;
+        auto cmd = this->host_()->pending_tx();
+        if (cmd && cmd.value() == CommandType::TOGGLE_LOCK_PRESS) {
+            this->host_()->do_transmit_if_pending();
+        } else {
+            // inject door status request
+            if (this->host_()->flags_.door_moving || (millis() - this->host_()->last_status_query_ > 10000)) {
+                this->host_()->transmit_byte(static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS));
+                this->host_()->last_status_query_ = millis();
+            }
+        }
+    } else if (cmd.req == CommandType::QUERY_OTHER_STATUS) {
+        LightState light_state = to_LightState((cmd.resp >> 2) & 1, LightState::UNKNOWN);
+
+        if (!this->host_()->flags_.is_0x37_panel && light_state != this->host_()->maybe_light_state) {
+            this->host_()->maybe_light_state = light_state;
+        } else {
+            this->host_()->light_state = light_state;
+            this->host_()->ratgdo_->received(light_state);
+        }
+
+        LockState lock_state = to_LockState((~cmd.resp >> 3) & 1, LockState::UNKNOWN);
+        if (!this->host_()->flags_.is_0x37_panel && lock_state != this->host_()->maybe_lock_state) {
+            this->host_()->maybe_lock_state = lock_state;
+        } else {
+            this->host_()->lock_state = lock_state;
+            this->host_()->ratgdo_->received(lock_state);
+        }
+    } else if (cmd.req == CommandType::OBSTRUCTION) {
+        ObstructionState obstruction_state = cmd.resp == 0 ? ObstructionState::CLEAR : ObstructionState::OBSTRUCTED;
+        this->host_()->ratgdo_->received(obstruction_state);
+    } else if (cmd.req == CommandType::TOGGLE_LIGHT_PRESS) {
+        // motion was detected, or the light toggle button was pressed
+        // either way it's ok to trigger motion detection
+        if (this->host_()->light_state == LightState::OFF) {
+            this->host_()->ratgdo_->received(MotionState::DETECTED);
+        }
+    } else if (cmd.req == CommandType::TOGGLE_DOOR_PRESS) {
+        this->set_door_moving(true);
+        this->host_()->ratgdo_->received(ButtonState::PRESSED);
     }
 }
 

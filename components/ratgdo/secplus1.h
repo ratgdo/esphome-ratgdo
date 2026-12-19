@@ -37,29 +37,6 @@ namespace secplus1 {
     static const TxPacket toggle_light = { 0x32, 0x33 };
     static const TxPacket toggle_lock = { 0x34, 0x35 };
 
-    static const uint8_t secplus1_states[] PROGMEM = { 0x35, 0x35, 0x35, 0x35, 0x33, 0x33, 0x53, 0x53, 0x38, 0x3A, 0x3A, 0x3A, 0x39, 0x38, 0x3A, 0x38, 0x3A, 0x39, 0x3A };
-
-    struct RxCommand {
-        CommandType req;
-        uint8_t resp;
-
-        RxCommand()
-            : req(CommandType::UNKNOWN)
-            , resp(0)
-        {
-        }
-        RxCommand(CommandType req_)
-            : req(req_)
-            , resp(0)
-        {
-        }
-        RxCommand(CommandType req_, uint8_t resp_ = 0)
-            : req(req_)
-            , resp(resp_)
-        {
-        }
-    };
-
     struct TxCommand {
         CommandType request;
         uint32_t time;
@@ -67,11 +44,6 @@ namespace secplus1 {
 
     struct FirstToSend {
         bool operator()(const TxCommand l, const TxCommand r) const { return l.time > r.time; }
-    };
-
-    enum class WallPanelEmulationState {
-        WAITING,
-        RUNNING,
     };
 
     class Secplus1 final : public Secplus1Door<Secplus1> {
@@ -100,10 +72,7 @@ namespace secplus1 {
         void set_discrete_controls(bool discrete) { }
 
     protected:
-        void wall_panel_emulation(size_t index = 0);
-
         optional<RxCommand> read_command();
-        void handle_command(const RxCommand& cmd);
 
         void print_rx_packet(const RxPacket& packet) const;
         void print_tx_packet(const TxPacket& packet) const;
