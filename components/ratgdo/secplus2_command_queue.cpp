@@ -8,7 +8,11 @@
 
 namespace esphome::ratgdo::secplus2 {
 
-ESPHOME_LOG_TAG(TAG, "ratgdo_secplus2");
+#ifdef USE_ESP8266
+const char TAG[] PROGMEM = "ratgdo_secplus2";
+#else
+const char TAG[] = "ratgdo_secplus2";
+#endif
 
 CommandQueue::Kind CommandQueue::Entry::kind() const
 {
@@ -100,14 +104,14 @@ uint8_t CommandQueue::add(const Command& cmd, DoorIntent intent, bool read_back)
         const bool shown = added.type == CommandType::LIGHT || added.type == CommandType::LOCK;
         return change | (added.is_door() ? DOOR_DROPPED : (shown ? READ_BACK : 0));
     }
-    // Door commands go ahead of every other kind
-    size_t doors = 0;
-    while (doors < this->entries_.size() && this->entries_[doors].is_door()) {
-        doors++;
-    }
     this->entries_.push_back(added);
     if (added.is_door()) {
-        std::rotate(this->entries_.begin() + doors, this->entries_.end() - 1, this->entries_.end());
+        // Door commands go ahead of every other kind
+        size_t i = this->entries_.size() - 1;
+        for (; i > 0 && !this->entries_[i - 1].is_door(); i--) {
+            this->entries_[i] = this->entries_[i - 1];
+        }
+        this->entries_[i] = added;
     }
     return change;
 }

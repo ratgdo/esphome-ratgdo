@@ -11,6 +11,9 @@
 
 namespace esphome::ratgdo::secplus2 {
 
+// The log tag of every Security+ 2.0 file: one copy in flash
+extern const char TAG[];
+
 // Why a queued command was removed, by CommandQueue::Removal
 PROGMEM_STRING_TABLE(RemovalReasons, "replaced", "toggled back", "cancelled");
 
