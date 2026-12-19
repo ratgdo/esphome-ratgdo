@@ -100,7 +100,6 @@ void Secplus2::sync()
 void Secplus2::start_status_watchdog()
 {
     this->ratgdo_->set_interval(INTERVAL_STATUS_WATCHDOG, STATUS_WATCHDOG_POLL, [this]() {
-        this->uart_.recheck_rx(); // a lost RX interrupt delays reading by one poll at most
         // Rollover-safe: unsigned subtraction wraps correctly across millis() overflow.
         const uint32_t now = App.get_loop_component_start_time();
         if (static_cast<uint32_t>(now - this->last_status_ms_) > STATUS_WATCHDOG_TIMEOUT) {

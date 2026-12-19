@@ -29,11 +29,8 @@ public:
         bool invert);
     void write(const uint8_t* data, size_t len);
     void write(uint8_t data);
-    // Inline: with no RX interrupt since the buffer was last found empty, no driver call
-    int available() { return this->rx_notified_ ? this->buffered_() : 0; }
+    int available();
     int read();
-    // Asks the driver on the next read even with no RX interrupt, in case one was missed
-    void recheck_rx() { this->rx_notified_ = true; }
 
 #ifdef PROTOCOL_SECPLUSV2
     // Sends the SecPlus 2.0 preamble using RMT
@@ -46,9 +43,6 @@ public:
         uart_select_notif_t uart_select_notif, BaseType_t* task_woken);
 
 private:
-    int buffered_();
-    // The IDF select callback gets the port but no context argument: it finds the instance here
-    static RatgdoUART* instances_[UART_NUM_MAX];
 #ifdef PROTOCOL_SECPLUSV2
     // Security+ 2.0 preamble channel
     rmt_channel_handle_t rmt_chan_handle_ { nullptr };
@@ -65,7 +59,6 @@ private:
     bool inverted_ { true };
     bool is_initialized_ { false };
     bool rx_high_ { false }; // RX buffer 3/4 full, warned
-    volatile bool rx_notified_ { true }; // set by the RX ISR, cleared by available()
 };
 
 } // namespace esphome::ratgdo

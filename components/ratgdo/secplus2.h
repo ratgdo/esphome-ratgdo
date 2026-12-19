@@ -27,7 +27,7 @@ class Secplus2 final : public Secplus2Door<Secplus2> {
 
 public:
     void setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
-    // Inline, so an idle pass (nothing queued, nothing received) makes no call
+    // Inline: an idle pass makes one driver call for buffered bytes, as main does
     void loop()
     {
         // A pass that sends or finds the line busy reads on the next one. A stamp later than the

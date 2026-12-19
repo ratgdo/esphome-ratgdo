@@ -28,7 +28,6 @@ public:
 
     using uart::UARTDevice::write;
     void write(const uint8_t* data, size_t len) { this->write_array(data, len); }
-    void recheck_rx() { }
 
     void on_shutdown()
     {
