@@ -46,34 +46,69 @@ void Secplus2Door<Host>::status_received(const Command& cmd)
 template <typename Host>
 void Secplus2Door<Host>::set_ttc_hold(bool hold)
 {
-    auto& ttc_state = this->host_()->ratgdo_->ttc_state;
-    // A newer request replaces one still waiting for the line or for its confirmation
-    this->host_()->ratgdo_->cancel_timeout(TIMEOUT_TTC_HOLD);
-    this->host_()->flags_.ttc_hold_requested = hold;
-    const bool enabled = ttc_is_enabled(*ttc_state);
-    if (!enabled || (*ttc_state == TtcState::TTC_ENABLED_HOLDING) == hold) {
-        if (!enabled) {
-            ESP_LOGD(TAG, "TTC hold not sent: TTC state is %s", LOG_STR_ARG(TtcState_to_string(*ttc_state)));
-        }
-        // Nothing to send: publish the reported state again so the switch goes back to it
-        ttc_state.notify();
+    auto* host = this->host_();
+    if (host->flags_.ttc_toggle_outstanding) {
+        // One toggle at a time: a second one before the first shows would undo it
+        ESP_LOGD(TAG, "TTC hold not sent: the last toggle is not confirmed yet");
+        host->ratgdo_->ttc_state.notify();
         return;
     }
+    host->flags_.ttc_hold_requested = hold;
+    if (!this->ttc_toggle_needed()) {
+        // Nothing to send: publish the reported state again so the switch goes back to it
+        host->ratgdo_->ttc_state.notify();
+        return;
+    }
+    host->flags_.ttc_toggle_outstanding = true;
     this->send_ttc_toggle();
+}
+
+template <typename Host>
+bool Secplus2Door<Host>::ttc_toggle_needed()
+{
+    auto* host = this->host_();
+    const TtcState state = *host->ratgdo_->ttc_state;
+    if (!ttc_is_enabled(state)) {
+        ESP_LOGD(TAG, "TTC hold not sent: TTC state is %s", LOG_STR_ARG(TtcState_to_string(state)));
+        return false;
+    }
+    return (state == TtcState::TTC_ENABLED_HOLDING) != host->flags_.ttc_hold_requested;
+}
+
+template <typename Host>
+void Secplus2Door<Host>::end_ttc_toggle()
+{
+    // The switch goes back to the reported state
+    auto* host = this->host_();
+    host->flags_.ttc_toggle_outstanding = false;
+    host->ratgdo_->cancel_timeout(TIMEOUT_TTC_HOLD);
+    host->ratgdo_->ttc_state.notify();
 }
 
 template <typename Host>
 void Secplus2Door<Host>::send_ttc_toggle(uint8_t tries)
 {
+    // A report since the request can make the toggle wrong (TTC disabled) or unneeded
+    if (!this->ttc_toggle_needed()) {
+        this->end_ttc_toggle();
+        return;
+    }
     if (this->host_()->flags_.transmit_pending) {
         // send_command() would drop it, so it has not gone out: try again once the line is free
         if (tries > 1) {
             this->host_()->ratgdo_->set_timeout(TIMEOUT_TTC_HOLD, TTC_TOGGLE_RETRY_MS, [this, tries] { this->send_ttc_toggle(tries - 1); });
         } else {
             ESP_LOGW(TAG, "TTC hold toggle not sent: the line stayed busy");
+            this->end_ttc_toggle();
         }
         return;
     }
+    // If the toggle itself meets a busy line it waits in the transmit slot, as every command does;
+    // stop waiting for it after a while so the switch is not left on the request
+    this->host_()->ratgdo_->set_timeout(TIMEOUT_TTC_HOLD, TTC_TOGGLE_SEND_MS, [this] {
+        ESP_LOGW(TAG, "TTC hold toggle not sent in time: the line is busy");
+        this->end_ttc_toggle();
+    });
     // byte1 4 is what an 880LM wall control sends for both HOLD and REL, so it toggles (5 would
     // disable TTC); nibble 1, as the wall control sends it
     this->send_command(Command(CommandType::TTC_ACTION, 1, 0x04), IncrementRollingCode::YES, [this] {
@@ -94,6 +129,7 @@ void Secplus2Door<Host>::confirm_ttc_hold(uint8_t tries)
             ESP_LOGW(TAG, "TTC hold %s not confirmed: the opener reports %s", this->host_()->flags_.ttc_hold_requested ? "on" : "off",
                 LOG_STR_ARG(TtcState_to_string(*this->host_()->ratgdo_->ttc_state)));
         }
+        this->end_ttc_toggle();
         return;
     }
     this->host_()->send_command(Command(CommandType::TTC_GET_STATE, 1));
@@ -137,6 +173,7 @@ void Secplus2Door<Host>::ttc_state_received(const Command& cmd)
     // An unchanged report can come before a toggle takes effect, so only the requested state ends
     // the hold confirmation
     if ((state == TtcState::TTC_ENABLED_HOLDING) == host->flags_.ttc_hold_requested) {
+        host->flags_.ttc_toggle_outstanding = false;
         host->ratgdo_->cancel_timeout(TIMEOUT_TTC_HOLD);
     }
     host->ratgdo_->received(state);

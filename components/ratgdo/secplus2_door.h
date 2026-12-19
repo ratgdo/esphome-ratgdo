@@ -81,6 +81,8 @@ static constexpr uint32_t TTC_TOGGLE_QUERY_MS = 1500;
 // times in all, for the line
 static constexpr uint32_t TTC_TOGGLE_RETRY_MS = 500;
 static constexpr uint8_t TTC_TOGGLE_TRIES = 10;
+// A hold toggle that meets a busy line itself is given up on (the switch goes back) after this long
+static constexpr uint32_t TTC_TOGGLE_SEND_MS = 5000;
 
 // The door commands and status decoding of Secplus2, split out so unit tests can build them
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
@@ -91,7 +93,8 @@ class Secplus2Door {
 public:
     void door_action(DoorAction action);
     // The hold switch: toggles hold, as the wall control's HOLD/REL key does, when the reported state
-    // differs from the request and is one the opener acts on
+    // differs from the request and is one the opener acts on. One toggle at a time: requests are
+    // refused until the last one is confirmed or given up on.
     void set_ttc_hold(bool hold);
 
 protected:
@@ -99,6 +102,10 @@ protected:
     // opener has TTC, so the sync does not wait for it, and later passes leave the retries alone.
     void sync_ttc_state(uint8_t sync_try);
     void query_ttc_state(uint8_t tries = TTC_QUERY_TRIES);
+    // Whether TTC is enabled and the reported state differs from the request (logs if not enabled)
+    bool ttc_toggle_needed();
+    // Ends the outstanding toggle and publishes the reported state again
+    void end_ttc_toggle();
     void send_ttc_toggle(uint8_t tries = TTC_TOGGLE_TRIES);
     void confirm_ttc_hold(uint8_t tries);
     void ttc_state_received(const Command& cmd);

@@ -283,3 +283,69 @@ def test_undecoded_ttc_state_is_logged(sp2: Door) -> None:
     m = sp2.mark()
     sp2.ttc_state(0x01).ttc_state(0x05)
     assert [e.text for e in sp2.since(m, "log")] == ["D Unknown TTC state 0x05"]
+
+
+@pytest.mark.parametrize("second", [True, False])
+def test_one_hold_toggle_at_a_time(sp2: Door, second: bool) -> None:
+    """A second request before the first toggle is confirmed is refused: from Counting two
+    toggles would set and release the hold, and a reversal would race the queued toggle."""
+    sp2.ttc_state(COUNTING).line_busy()
+    m = sp2.mark()
+    sp2.ttc_hold(True).wait(200).ttc_hold(second)
+    assert sp2.logs("the last toggle is not confirmed yet", m)
+    assert len(sp2.since(m, "publish")) == 1
+    sp2.line_busy(False).transmit().wait(1500).ttc_state(HOLDING).wait(60000)
+    assert packets(sp2, m) == [f"1200 {TOGGLE}", f"2700 {QUERY}"]
+    # Confirmed: the next request goes
+    m = sp2.mark()
+    sp2.ttc_hold(False)
+    assert [p.split(" ", 1)[1] for p in packets(sp2, m)] == [TOGGLE]
+
+
+def test_hold_retry_rechecks_the_state(sp2: Door) -> None:
+    """A report that arrives while the toggle waits for the line is rechecked before sending."""
+    sp2.line_busy()
+    sp2.sync_ttc_state().ttc_state(COUNTING)
+    m = sp2.mark()
+    sp2.ttc_hold(True).wait(200).line_busy(False).transmit().ttc_state(DISABLED).wait(
+        60000
+    )
+    assert TOGGLE not in " ".join(packets(sp2, m))
+    assert sp2.logs("TTC hold not sent: TTC state is TTC_DISABLED", m)
+
+
+def test_hold_given_up_on_a_busy_line_republishes(sp2: Door) -> None:
+    """The line stays busy: after the last try the switch goes back to the reported state."""
+    sp2.line_busy()
+    sp2.sync_ttc_state().ttc_state(COUNTING)
+    m = sp2.mark()
+    sp2.ttc_hold(True).wait(60000)
+    assert sp2.logs("the line stayed busy", m)
+    assert [e.text for e in sp2.since(m, "publish")] == ["ttc TTC_ENABLED_COUNTING"]
+    # And the next request is not refused as outstanding
+    m = sp2.mark()
+    sp2.ttc_hold(True)
+    assert not sp2.logs("not confirmed yet", m)
+
+
+def test_hold_not_confirmed_republishes(sp2: Door) -> None:
+    sp2.ttc_state(COUNTING)
+    m = sp2.mark()
+    sp2.ttc_hold(True).wait(60000)
+    assert sp2.logs("went unanswered", m)
+    assert [e.text for e in sp2.since(m, "publish")] == ["ttc TTC_ENABLED_COUNTING"]
+
+
+def test_hold_toggle_stuck_in_the_transmit_slot_is_given_up(sp2: Door) -> None:
+    """The toggle itself meets a busy line that never frees: give up after 5 s, put the switch
+    back and accept the next request."""
+    sp2.ttc_state(COUNTING).line_busy()
+    m = sp2.mark()
+    sp2.ttc_hold(True).wait(4900)
+    assert not sp2.logs("not sent in time", m)
+    sp2.wait(100)
+    assert [e.t for e in sp2.logs("TTC hold toggle not sent in time", m)] == [6000]
+    assert [e.text for e in sp2.since(m, "publish")] == ["ttc TTC_ENABLED_COUNTING"]
+    m = sp2.mark()
+    sp2.ttc_hold(True)
+    assert not sp2.logs("not confirmed yet", m)
