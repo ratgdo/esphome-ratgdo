@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door
+from .door import Door, known_bug
 
 
 def test_status_is_published_once_confirmed(sp1: Door) -> None:
@@ -394,3 +394,47 @@ def test_0x37_poll_injects_a_status_query(sp1: Door) -> None:
     assert sp1.sent(m) == ["38"]
     sp1.wait(9500).rx(0x37)
     assert sp1.sent(m) == ["38", "38"]
+
+
+def _emulating(sp1: Door) -> Door:
+    """No wall panel at boot: emulation starts, as after a power blip that kept the panel off."""
+    sp1.start_wall_panel_search().wait(40000)
+    assert sp1.emulating
+    return sp1
+
+
+def _panel_0x37_polls(sp1: Door, seconds: int) -> Door:
+    """A 0x37 wall panel polling once a second, with no startup burst."""
+    for _ in range(seconds):
+        sp1.rx(0x37).wait(1000)
+    return sp1
+
+
+@known_bug("a 0x37 panel's polls alone do not count as a wall panel")
+def test_0x37_panel_polls_mean_a_panel_is_present(sp1: Door) -> None:
+    """ratgdo restarted behind a 0x37 panel that is already on, so no startup burst comes."""
+    m = sp1.mark()
+    sp1.start_wall_panel_search()
+    _panel_0x37_polls(sp1, 60)
+    assert not sp1.emulating
+    assert not [b for b in sp1.sent(m) if b != "38"], sp1.trace(m)
+
+
+@known_bug("emulation never ends once started (#311, #371, #226)")
+def test_emulation_stops_when_a_0x37_panel_polls(sp1: Door) -> None:
+    _emulating(sp1)
+    _panel_0x37_polls(sp1, 10)
+    m = sp1.mark()
+    _panel_0x37_polls(sp1, 10)
+    assert not sp1.emulating
+    assert not [b for b in sp1.sent(m) if b != "38"], sp1.trace(m)
+
+
+@known_bug("emulation never ends once started (#311, #371, #226)")
+def test_emulation_stops_when_a_wall_panel_starts_up(sp1: Door) -> None:
+    _emulating(sp1)
+    sp1.rx(0x31, 0x31).wait(500)
+    m = sp1.mark()
+    sp1.wait(5000)
+    assert not sp1.emulating
+    assert sp1.sent(m) == [], sp1.trace(m)
