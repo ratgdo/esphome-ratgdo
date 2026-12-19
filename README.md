@@ -53,7 +53,7 @@ ESP8266 boards continue to use the Arduino framework as ESPHome requires it on t
 
 ### False obstruction events
 
-The v3.2 boards (ratgdo32 and ratgdo32 disco) invert the obstruction sensor signal, so their obstruction pin needs the internal pull-up and `inverted: true`. Older boards use the pin as is. The board configs in this repository already set this. A custom config, or a v3.2 config saved before this change, must set the pin like this:
+The v3.2 boards (ratgdo32 and ratgdo32 disco) invert the obstruction sensor signal, so their obstruction pin needs the internal pull-up and `inverted: true`. Older boards use the pin as is. The board configs in this repository set this explicitly; a custom config should too:
 
 ```yaml
 substitutions:
@@ -63,7 +63,7 @@ substitutions:
     inverted: true
 ```
 
-With a plain `input_obst_pin: GPIO4` a v3.2 board reads the sleeping sensor as an obstruction. You can also re-import the board config from the [web installer](https://ratgdo.github.io/esphome-ratgdo/).
+A v3.2 config saved before this change has a plain `input_obst_pin: GPIO4`. It keeps working: on an ESP32 with the obstruction pin on GPIO4 and neither `mode` nor `inverted` set, the pull-up and inversion are applied and a warning asks you to set them in the config. You can also re-import the board config from the [web installer](https://ratgdo.github.io/esphome-ratgdo/).
 
 The `obst_sleep_low` option is gone. Remove it from your config: v2.5 ESP32 boards that needed `obst_sleep_low: true` now read the pin correctly with a plain pin number.
 
