@@ -71,8 +71,9 @@ namespace secplus2 {
 
     void Secplus2::sync_helper()
     {
-        // One query per pass; a pass that asks again for what the last one asked bumps the code
-        if (this->sync_pass() == SYNC_DONE) {
+        // Queues every query still unanswered; a pass with nothing answered since the last one
+        // bumps the code
+        if (!this->sync_pass()) {
             return;
         }
 
@@ -154,60 +155,6 @@ namespace secplus2 {
             this->inactivate_learn();
         }
         return { };
-    }
-
-    void Secplus2::query_paired_devices()
-    {
-        // A counted loop keeps an initializer list out of RAM on ESP8266
-        static_assert(static_cast<uint8_t>(PairedDevice::ALL) == 0 && static_cast<uint8_t>(PairedDevice::REMOTE) == 1
-                && static_cast<uint8_t>(PairedDevice::KEYPAD) == 2 && static_cast<uint8_t>(PairedDevice::WALL_CONTROL) == 3
-                && static_cast<uint8_t>(PairedDevice::ACCESSORY) == 4,
-            "the loop below queries ALL through ACCESSORY as 0 to 4");
-        uint32_t timeout = 0;
-        for (uint8_t i = static_cast<uint8_t>(PairedDevice::ALL); i <= static_cast<uint8_t>(PairedDevice::ACCESSORY); i++) {
-            timeout += 200;
-            auto kind = static_cast<PairedDevice>(i);
-            this->ratgdo_->set_timeout(timeout, [this, kind] { this->query_paired_devices(kind); });
-        }
-    }
-
-    // wipe devices from memory based on get paired devices nibble values
-    void Secplus2::clear_paired_devices(PairedDevice kind)
-    {
-        if (kind == PairedDevice::UNKNOWN) {
-            return;
-        }
-        ESP_LOGW(TAG, "Clear paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
-        if (kind == PairedDevice::ALL) {
-            this->ratgdo_->set_timeout(200, [this] { this->queue_command(Command { CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(PairedDevice::REMOTE) - 1 }); }); // wireless
-            this->ratgdo_->set_timeout(400, [this] { this->queue_command(Command { CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(PairedDevice::KEYPAD) - 1 }); }); // keypads
-            this->ratgdo_->set_timeout(600, [this] { this->queue_command(Command { CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(PairedDevice::WALL_CONTROL) - 1 }); }); // wall controls
-            this->ratgdo_->set_timeout(800, [this] { this->queue_command(Command { CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(PairedDevice::ACCESSORY) - 1 }); }); // accessories
-            this->ratgdo_->set_timeout(1000, [this] { this->query_status(); });
-            this->ratgdo_->set_timeout(1200, [this] { this->query_paired_devices(); });
-        } else {
-            uint8_t dev_kind = static_cast<uint8_t>(kind) - 1;
-            this->queue_command(Command { CommandType::CLEAR_PAIRED_DEVICES, dev_kind }); // just requested device
-            this->ratgdo_->set_timeout(200, [this] { this->query_status(); });
-            this->ratgdo_->set_timeout(400, [this, kind] { this->query_paired_devices(kind); });
-        }
-    }
-
-    // Learn functions
-    void Secplus2::activate_learn()
-    {
-        // Send LEARN with nibble = 0 then nibble = 1 to mimic wall control learn button
-        this->queue_command(Command { CommandType::LEARN, 0 });
-        this->ratgdo_->set_timeout(150, [this] { this->queue_command(Command { CommandType::LEARN, 1 }); });
-        this->ratgdo_->set_timeout(500, [this] { this->query_status(); });
-    }
-
-    void Secplus2::inactivate_learn()
-    {
-        // Send LEARN twice with nibble = 0 to inactivate learn and get status to update switch state
-        this->queue_command(Command { CommandType::LEARN, 0 });
-        this->ratgdo_->set_timeout(150, [this] { this->queue_command(Command { CommandType::LEARN, 0 }); });
-        this->ratgdo_->set_timeout(500, [this] { this->query_status(); });
     }
 
     optional<Command> Secplus2::read_command()

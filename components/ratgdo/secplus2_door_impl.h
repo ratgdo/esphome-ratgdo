@@ -39,53 +39,100 @@ void Secplus2Door<Host>::query_paired_devices(PairedDevice kind)
 }
 
 template <typename Host>
-uint8_t Secplus2Door<Host>::first_unsynced_()
+void Secplus2Door<Host>::query_paired_devices()
+{
+    for (uint8_t kind = static_cast<uint8_t>(PairedDevice::ALL); kind <= static_cast<uint8_t>(PairedDevice::ACCESSORY); kind++) {
+        this->query_paired_devices(static_cast<PairedDevice>(kind));
+    }
+}
+
+// Wipes paired devices from the opener's memory; the clear's nibble is the PairedDevice minus one
+template <typename Host>
+void Secplus2Door<Host>::clear_paired_devices(PairedDevice kind)
+{
+    if (kind == PairedDevice::UNKNOWN) {
+        return;
+    }
+    ESP_LOGW(TAG, "Clear paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
+    const bool all = kind == PairedDevice::ALL;
+    const uint8_t first = all ? static_cast<uint8_t>(PairedDevice::REMOTE) : static_cast<uint8_t>(kind);
+    const uint8_t last = all ? static_cast<uint8_t>(PairedDevice::ACCESSORY) : static_cast<uint8_t>(kind);
+    for (uint8_t clear = first; clear <= last; clear++) {
+        this->queue_command(Command(CommandType::CLEAR_PAIRED_DEVICES, clear - 1));
+    }
+    this->query_status();
+    if (all) {
+        this->query_paired_devices();
+    } else {
+        this->query_paired_devices(kind);
+    }
+}
+
+// LEARN with nibble 0 then 1, as the wall control's learn button sends it; the status shows the result
+template <typename Host>
+void Secplus2Door<Host>::activate_learn()
+{
+    this->queue_command(Command(CommandType::LEARN, 0));
+    this->queue_command(Command(CommandType::LEARN, 1));
+    this->query_status();
+}
+
+// LEARN twice with nibble 0
+template <typename Host>
+void Secplus2Door<Host>::inactivate_learn()
+{
+    this->queue_command(Command(CommandType::LEARN, 0));
+    this->queue_command(Command(CommandType::LEARN, 0));
+    this->query_status();
+}
+
+template <typename Host>
+uint8_t Secplus2Door<Host>::sync_missing_values_()
 {
     const auto* ratgdo = this->host_()->ratgdo_;
-    if (*ratgdo->door_state == DoorState::UNKNOWN) {
-        return 0;
-    }
     static_assert(static_cast<uint8_t>(PairedDevice::ALL) == 0 && static_cast<uint8_t>(PairedDevice::REMOTE) == 1
             && static_cast<uint8_t>(PairedDevice::KEYPAD) == 2 && static_cast<uint8_t>(PairedDevice::WALL_CONTROL) == 3
             && static_cast<uint8_t>(PairedDevice::ACCESSORY) == 4,
         "the counts below are ALL through ACCESSORY in PairedDevice order");
     const uint8_t counts[] = { *ratgdo->paired_total, *ratgdo->paired_remotes, *ratgdo->paired_keypads,
         *ratgdo->paired_wall_controls, *ratgdo->paired_accessories };
+    uint8_t missing = (*ratgdo->door_state == DoorState::UNKNOWN ? 1 : 0) | (*ratgdo->openings == 0 ? 2 : 0);
     for (uint8_t kind = 0; kind < sizeof(counts); kind++) {
         if (counts[kind] == PAIRED_DEVICES_UNKNOWN) {
-            return SYNC_PAIRED + kind;
+            missing |= 4 << kind;
         }
     }
-    // Last: a door never opened answers 0, which reads as unknown, and must not hold up the rest
-    if (*ratgdo->openings == 0) {
-        return SYNC_OPENINGS;
-    }
-    return SYNC_DONE;
+    return missing;
 }
 
 template <typename Host>
-uint8_t Secplus2Door<Host>::sync_pass()
+bool Secplus2Door<Host>::sync_pass()
 {
-    const uint8_t stage = this->first_unsynced_();
-    if (stage == SYNC_DONE) {
-        return stage;
+    const uint8_t missing = this->sync_missing_values_();
+    if (missing == 0) {
+        return false;
     }
-    if (stage == this->sync_stage_ && !this->sync_bumped_) {
-        // Asked last pass and still no answer: the opener may be ignoring a code from before a
-        // crash that lost the last saved one. Before this query, so it goes out with the new code
+    if (this->sync_missing_ != SYNC_FIRST_PASS && (this->sync_missing_ & ~missing) == 0 && !this->sync_bumped_) {
+        // Nothing answered since the last pass: the opener may be ignoring a code from before a
+        // crash that lost the last saved one. Before these queries, so they go out with the new code
         ESP_LOGW(TAG, "No answer to sync, moving the rolling code on by %u", MAX_CODES_WITHOUT_FLASH_WRITE);
         this->host_()->increment_rolling_code_counter(MAX_CODES_WITHOUT_FLASH_WRITE);
         this->sync_bumped_ = true;
     }
-    this->sync_stage_ = stage;
-    if (stage == 0) {
+    this->sync_missing_ = missing;
+    // The queue spaces them, and a query still waiting at its tail is not queued twice
+    if (missing & 1) {
         this->query_status();
-    } else if (stage == SYNC_OPENINGS) {
-        this->query_openings();
-    } else {
-        this->query_paired_devices(static_cast<PairedDevice>(stage - SYNC_PAIRED));
     }
-    return stage;
+    if (missing & 2) {
+        this->query_openings();
+    }
+    for (uint8_t kind = 0; kind <= static_cast<uint8_t>(PairedDevice::ACCESSORY); kind++) {
+        if (missing & (4 << kind)) {
+            this->query_paired_devices(static_cast<PairedDevice>(kind));
+        }
+    }
+    return true;
 }
 
 // A door press: its release (byte1 0) is sent by transmit_queued(), never queued

@@ -67,13 +67,6 @@ namespace secplus2 {
         bool transmit_packet(const Command& cmd, uint32_t rolling_code);
         uint32_t rolling_code() const { return *this->rolling_code_counter_; }
 
-        // All kinds, 200 ms apart; one kind is Secplus2Door's
-        void query_paired_devices();
-        using Secplus2Door<Secplus2>::query_paired_devices;
-        void clear_paired_devices(PairedDevice kind);
-        void activate_learn();
-        void inactivate_learn();
-
         void print_packet(const esphome::LogString* prefix, const WirePacket& packet) const;
         optional<Command> decode_packet(const WirePacket& packet) const;
 

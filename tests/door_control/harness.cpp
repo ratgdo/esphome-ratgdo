@@ -237,11 +237,13 @@ namespace ratgdo {
     struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol> {
         friend class secplus2::Secplus2Door<FakeProtocol>;
         using Door = secplus2::Secplus2Door<FakeProtocol>;
+        using Door::activate_learn;
+        using Door::clear_paired_devices;
         using Door::has_queued_packet;
+        using Door::inactivate_learn;
         using Door::query_status;
         using Door::queue_command;
         using Door::status_received;
-        using Door::SYNC_DONE;
         using Door::sync_pass;
         using Door::sync_reset;
         using Door::transmit_queued;
@@ -684,7 +686,17 @@ void dc_sp2_advance_code(FakeHost* h, int delta) { h->protocol_.increment_rollin
 // What sync() does before its first pass, and one pass of Secplus2::sync_helper(); 1 while
 // something is still unknown
 void dc_sp2_sync_start(FakeHost* h) { h->protocol_.sync_reset(); }
-int dc_sp2_sync_pass(FakeHost* h) { return h->protocol_.sync_pass() != esphome::ratgdo::FakeProtocol::SYNC_DONE; }
+int dc_sp2_sync_pass(FakeHost* h) { return h->protocol_.sync_pass(); }
+// Secplus2::call()'s clear_paired_devices (by PairedDevice), activate_learn and inactivate_learn
+void dc_sp2_clear_paired(FakeHost* h, int kind) { h->protocol_.clear_paired_devices(static_cast<esphome::ratgdo::PairedDevice>(kind)); }
+void dc_sp2_learn(FakeHost* h, int on)
+{
+    if (on) {
+        h->protocol_.activate_learn();
+    } else {
+        h->protocol_.inactivate_learn();
+    }
+}
 // The replies a sync waits for: the openings count, and a paired device count by PairedDevice
 void dc_sp2_openings(FakeHost* h, int openings) { h->openings = static_cast<uint16_t>(openings); }
 void dc_sp2_paired(FakeHost* h, int kind, int count)

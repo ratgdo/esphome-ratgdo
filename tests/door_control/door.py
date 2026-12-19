@@ -57,6 +57,8 @@ SECPLUS2_ONLY = {
     "dc_sp2_command",
     "dc_sp2_sync_start",
     "dc_sp2_sync_pass",
+    "dc_sp2_clear_paired",
+    "dc_sp2_learn",
     "dc_sp2_advance_code",
     "dc_sp2_openings",
     "dc_sp2_paired",
@@ -152,6 +154,8 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_query_status": ([h], None),
         "dc_sp2_sync_start": ([h], None),
         "dc_sp2_sync_pass": ([h], ctypes.c_int),
+        "dc_sp2_clear_paired": ([h, ctypes.c_int], None),
+        "dc_sp2_learn": ([h, ctypes.c_int], None),
         "dc_sp2_advance_code": ([h, ctypes.c_int], None),
         "dc_sp2_openings": ([h, ctypes.c_int], None),
         "dc_sp2_paired": ([h, ctypes.c_int, ctypes.c_int], None),
@@ -377,8 +381,17 @@ class Door:
         self.lib.dc_sp2_sync_start(self.h)
         return self
 
+    def clear_paired(self, kind: int) -> Door:
+        """Security+ 2.0: clear paired devices, by PairedDevice (0 ALL to 4 ACCESSORY)."""
+        return self._call(self.lib.dc_sp2_clear_paired, kind)
+
+    def learn(self, on: bool) -> Door:
+        """Security+ 2.0: activate or inactivate learn mode."""
+        return self._call(self.lib.dc_sp2_learn, int(on))
+
     def sync_pass(self) -> bool:
-        """Security+ 2.0: one pass of Secplus2::sync_helper(); True while a value is unknown."""
+        """Security+ 2.0: one pass of Secplus2::sync_helper(), which queues a query for each
+        value still unknown; True while one is."""
         unsynced = bool(self.lib.dc_sp2_sync_pass(self.h))
         self._collect()
         return unsynced

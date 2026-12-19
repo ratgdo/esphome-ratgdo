@@ -92,9 +92,10 @@ public:
     // calls it, so a Stop always calls off a move that has not gone out yet.
     bool cancel_queued_door_commands();
 
-    // A sync query, a door, a light and a lock command, and one spare: a newer door, light or lock
-    // command replaces the queued one, and sync asks for one missing value per pass
-    static constexpr uint8_t COMMAND_QUEUE_SIZE = 5;
+    // The worst case, everything at once: a sync's 7 queries, a clear of all paired devices (4
+    // clears, a status and 5 paired device queries), a learn pair and its status, and a door, a
+    // light and a lock command: 22. Each entry is 8 bytes, so 192 bytes of RAM
+    static constexpr uint8_t COMMAND_QUEUE_SIZE = 24;
     // From one packet to the next, and from a press to its release. The press to release and learn
     // steps were already 150 ms apart; the ratgdo firmware spaces its whole send queue the same
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
@@ -115,18 +116,22 @@ protected:
     void query_openings() { this->queue_command(CommandType::GET_OPENINGS); }
     void query_paired_devices(PairedDevice kind);
 
-    // One sync pass: queries the first value still unknown (door state, the paired device counts
-    // ALL to ACCESSORY, then openings) and returns its place in that order, or SYNC_DONE. The
-    // second pass in a row that asks for the same value bumps the rolling code, once per sync.
-    uint8_t sync_pass();
+    // All kinds, ALL to ACCESSORY
+    void query_paired_devices();
+    void clear_paired_devices(PairedDevice kind);
+    void activate_learn();
+    void inactivate_learn();
+
+    // One sync pass: queues a query for every value still unknown (door state, openings, then the
+    // paired device counts ALL to ACCESSORY); false once all are known. A pass that finds nothing
+    // answered since the previous one bumps the rolling code, once per sync.
+    bool sync_pass();
     void sync_reset()
     {
-        this->sync_stage_ = SYNC_DONE;
+        this->sync_missing_ = SYNC_FIRST_PASS;
         this->sync_bumped_ = false;
     }
-    static constexpr uint8_t SYNC_PAIRED = 1; // the stage of PairedDevice::ALL
-    static constexpr uint8_t SYNC_OPENINGS = SYNC_PAIRED + static_cast<uint8_t>(PairedDevice::ACCESSORY) + 1;
-    static constexpr uint8_t SYNC_DONE = SYNC_OPENINGS + 1;
+    static constexpr uint8_t SYNC_FIRST_PASS = 0xFF; // no pass yet: a bit for each value, and more
 
     // Sends the next packet once the gap since the last one has passed. False when it waits on a
     // busy line.
@@ -147,7 +152,8 @@ protected:
         OTHER,
     };
     static Kind kind_(const Command& cmd);
-    uint8_t first_unsynced_();
+    // A bit for each value sync() still waits for, in sync_pass()'s order
+    uint8_t sync_missing_values_();
     // Removes the queued entries pred(entry) is true for, keeping the order
     template <typename Pred>
     void erase_if_(Pred&& pred);
@@ -160,7 +166,7 @@ protected:
     uint32_t busy_since_ms_ { 0 }; // first failed attempt on a busy line, 0 while it is free
     StaticVector<QueuedCommand, COMMAND_QUEUE_SIZE> queue_;
     uint8_t release_nibble_ { 0 };
-    uint8_t sync_stage_ { SYNC_DONE }; // what the last sync pass asked for
+    uint8_t sync_missing_ { SYNC_FIRST_PASS }; // what the last sync pass found unknown
     bool release_pending_ { false };
     bool busy_warned_ { false };
     bool sync_bumped_ { false };

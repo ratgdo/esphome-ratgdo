@@ -144,7 +144,7 @@ GET_OPENINGS = 0x48B
 GET_PAIRED_DEVICES = 0x307
 CLEAR_PAIRED_DEVICES = 0x30D
 SET_TTC = 0x402
-QUEUE_SIZE = 5  # Secplus2Door::COMMAND_QUEUE_SIZE
+QUEUE_SIZE = 24  # Secplus2Door::COMMAND_QUEUE_SIZE
 
 
 def test_commands_on_a_busy_line_all_go_out_in_order(sp2: Door) -> None:
@@ -223,7 +223,7 @@ def test_full_queue_logs_and_drops(sp2: Door) -> None:
     assert [e.text for e in sp2.logs("queue full", m)] == [
         "W Command queue full, dropping command: SET_TTC"
     ]
-    sp2.free_line(2000)
+    sp2.free_line(QUEUE_SIZE * 150)
     assert sp2.transmits(m) == [
         f"SET_TTC nibble=0 byte1=0 byte2={seconds} code={seconds}"
         for seconds in range(QUEUE_SIZE)
@@ -363,19 +363,20 @@ def test_stop_gets_into_a_full_queue(sp2: Door) -> None:
     """A full queue drops its oldest other command for a door command: a Stop is never lost."""
     sp2.sp2_status("OPENING").line_busy()
     m = sp2.mark()
-    sp2.query_status().sp2_command(GET_OPENINGS).light().lock().sp2_command(SET_TTC)
+    for seconds in range(QUEUE_SIZE):
+        sp2.sp2_command(SET_TTC, 0, 0, seconds)
     sp2.stop()
     assert [e.text for e in sp2.logs("queue full", m)] == [
-        "W Command queue full, dropping command: GET_STATUS"
+        "W Command queue full, dropping command: SET_TTC"
     ]
-    sp2.free_line(2000)
+    sp2.free_line((QUEUE_SIZE + 2) * 150)
     assert sp2.transmits(m, codes=False) == [
         "DOOR_ACTION nibble=3 byte1=1 byte2=1",
         "DOOR_ACTION nibble=3 byte1=0 byte2=1",
-        "GET_OPENINGS nibble=0 byte1=0 byte2=0",
-        "LIGHT nibble=1 byte1=0 byte2=0",
-        "LOCK nibble=1 byte1=0 byte2=0",
-        "SET_TTC nibble=0 byte1=0 byte2=0",
+        *(
+            f"SET_TTC nibble=0 byte1=0 byte2={seconds}"
+            for seconds in range(1, QUEUE_SIZE)
+        ),
     ]
 
 
@@ -516,75 +517,112 @@ def test_door_command_between_press_and_release_follows_the_release(sp2: Door) -
     ]
 
 
-def test_sync_pass_queues_one_query(sp2: Door) -> None:
-    """With nothing known yet, a sync pass asks for the door state alone."""
+def test_sync_queues_every_missing_query(sp2: Door) -> None:
+    """A sync pass queues a query for each unknown value; the queue spaces them."""
     m = sp2.mark()
     assert sp2.sync_start().sync_pass()
-    sp2.wait(1000)
-    assert sp2.transmits(m) == ["GET_STATUS nibble=0 byte1=0 byte2=0 code=0"]
-
-
-def test_sync_finishes_over_several_passes(sp2: Door) -> None:
-    """Each pass asks for the first value still unknown, in sync_helper()'s order, until the
-    replies have filled them all in. It progresses every pass, so the code is never bumped."""
-    sp2.sync_start()
-    m = sp2.mark()
-    asked = []
-    for reply in [
-        lambda: sp2.sp2_status("CLOSED"),
-        *(lambda kind=kind: sp2.paired(kind, 1) for kind in range(5)),
-        lambda: sp2.openings(12),
-    ]:
-        assert sp2.sync_pass()
-        sp2.wait(500)
-        asked += sp2.transmits(m)
-        m = sp2.mark()
-        reply()
-    assert not sp2.sync_pass()
-    sp2.wait(500)
-    assert sp2.transmits(m) == []
-    assert asked == [
-        "GET_STATUS nibble=0 byte1=0 byte2=0 code=0",
+    sp2.wait(2000)
+    assert sp2.timed_transmits(m) == [
+        "1000 GET_STATUS nibble=0 byte1=0 byte2=0 code=0",
+        "1150 GET_OPENINGS nibble=0 byte1=0 byte2=0 code=1",
         *(
-            f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0 code={kind + 1}"
+            f"{1300 + 150 * kind} GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0 code={kind + 2}"
             for kind in range(5)
         ),
-        "GET_OPENINGS nibble=0 byte1=0 byte2=0 code=6",
     ]
 
 
-def test_sync_asks_for_paired_devices_before_openings(sp2: Door) -> None:
+def test_sync_retry_does_not_duplicate_queued_queries(sp2: Door) -> None:
+    sp2.line_busy()
+    m = sp2.mark()
+    sp2.sync_start().sync_pass()
+    sp2.wait(500).sync_pass()
+    sp2.free_line(2000)
+    assert sp2.transmits(m, codes=False) == [
+        "GET_STATUS nibble=0 byte1=0 byte2=0",
+        "GET_OPENINGS nibble=0 byte1=0 byte2=0",
+        *(f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0" for kind in range(5)),
+    ]
+
+
+def test_sync_asks_for_paired_devices_while_openings_reads_zero(sp2: Door) -> None:
     """A door never opened answers 0 openings, which reads as unknown: the paired device counts
     are still asked for."""
     sp2.sync_start().sp2_status("CLOSED").openings(0)
     m = sp2.mark()
-    for kind in range(5):
-        sp2.sync_pass()
-        sp2.wait(500).paired(kind, 1)
     sp2.sync_pass()
-    sp2.wait(500)
+    sp2.wait(1000)
     assert sp2.transmits(m, codes=False) == [
-        *(f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0" for kind in range(5)),
         "GET_OPENINGS nibble=0 byte1=0 byte2=0",
+        *(f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0" for kind in range(5)),
     ]
+
+
+def test_normal_sync_never_bumps_the_code(sp2: Door) -> None:
+    """Each retry finds something answered since the last pass: the codes stay consecutive."""
+    m = sp2.mark()
+    sp2.sync_start().sync_pass()
+    sp2.wait(400).sp2_status("CLOSED")  # status and openings out, the status answered
+    assert sp2.sync_pass()
+    sp2.wait(1000).openings(12)
+    assert sp2.sync_pass()
+    for kind in range(5):
+        sp2.paired(kind, 1)
+    assert not sp2.sync_pass()
+    assert sp2.logs("No answer to sync", m) == []
+    codes = [int(t.rsplit("code=", 1)[1]) for t in sp2.transmits(m)]
+    assert codes == list(range(len(codes)))
 
 
 def test_stuck_sync_bumps_the_code_once(sp2: Door) -> None:
-    """The second pass in a row that asks for the same value moves the rolling code on by 60,
-    once per sync, even when the first value was answered by a status nobody asked for."""
+    """A retry pass that finds nothing answered since the last one moves the rolling code on by
+    60, once per sync, even after a status nobody asked for filled in the door state."""
     m = sp2.mark()
-    sp2.sync_start().sync_pass()  # GET_STATUS
-    sp2.wait(500).sp2_status(
-        "CLOSED"
-    )  # answered, but no paired device count ever comes
-    for _ in range(4):
-        sp2.sync_pass()
-        sp2.wait(500)
-    assert sp2.transmits(m) == [
-        "GET_STATUS nibble=0 byte1=0 byte2=0 code=0",
-        "GET_PAIRED_DEVICES nibble=0 byte1=0 byte2=0 code=1",
-        "GET_PAIRED_DEVICES nibble=0 byte1=0 byte2=0 code=62",
-        "GET_PAIRED_DEVICES nibble=0 byte1=0 byte2=0 code=63",
-        "GET_PAIRED_DEVICES nibble=0 byte1=0 byte2=0 code=64",
-    ]
+    sp2.sync_start().sync_pass()
+    sp2.wait(1500).sp2_status("CLOSED")  # all 7 out; only the status is answered
+    sp2.sync_pass()  # progress: no bump
+    sp2.wait(1500).sync_pass()  # nothing answered: bump
+    sp2.wait(1500).sync_pass()  # still nothing: no second bump
+    sp2.wait(1500)
+    codes = [int(t.rsplit("code=", 1)[1]) for t in sp2.transmits(m)]
+    steps = [b - a for a, b in zip(codes, codes[1:], strict=False)]
+    assert sorted(set(steps)) == [1, 61] and steps.count(61) == 1
     assert len(sp2.logs("No answer to sync", m)) == 1
+
+
+def test_clear_all_paired_devices_sends_everything_spaced(sp2: Door) -> None:
+    """The four clears, then a status and the five paired device counts, 150 ms apart."""
+    m = sp2.mark()
+    sp2.clear_paired(0).wait(2000)
+    assert sp2.timed_transmits(m) == [
+        *(
+            f"{1000 + 150 * i} CLEAR_PAIRED_DEVICES nibble={i} byte1=0 byte2=0 code={i}"
+            for i in range(4)
+        ),
+        "1600 GET_STATUS nibble=0 byte1=0 byte2=0 code=4",
+        *(
+            f"{1750 + 150 * kind} GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0 code={kind + 5}"
+            for kind in range(5)
+        ),
+    ]
+
+
+def test_clear_one_kind_of_paired_devices(sp2: Door) -> None:
+    m = sp2.mark()
+    sp2.clear_paired(2).wait(1000)  # keypads
+    assert sp2.transmits(m, codes=False) == [
+        "CLEAR_PAIRED_DEVICES nibble=1 byte1=0 byte2=0",
+        "GET_STATUS nibble=0 byte1=0 byte2=0",
+        "GET_PAIRED_DEVICES nibble=2 byte1=0 byte2=0",
+    ]
+
+
+@pytest.mark.parametrize(("on", "second"), [(True, 1), (False, 0)], ids=["on", "off"])
+def test_learn_sends_its_pair_then_status(sp2: Door, on: bool, second: int) -> None:
+    m = sp2.mark()
+    sp2.learn(on).wait(1000)
+    assert sp2.timed_transmits(m) == [
+        "1000 LEARN nibble=0 byte1=0 byte2=0 code=0",
+        f"1150 LEARN nibble={second} byte1=0 byte2=0 code=1",
+        "1300 GET_STATUS nibble=0 byte1=0 byte2=0 code=2",
+    ]
