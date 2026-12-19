@@ -1,0 +1,17 @@
+# Test-only obstruction sensor fake on the obstruction input (D7 = GPIO13 on the D1 mini boards).
+# Beam clear = a short LOW pulse every 7 ms from a hardware timer; blocked = steady HIGH.
+# ratgdo reads clear as more than 3 LOW pulses per 50 ms window and blocked as a steady HIGH window.
+# ESP8266 only (os_timer). Never add this to a build for a board on a real opener.
+esphome:
+  includes:
+    - obstfake.h
+
+button:
+  - platform: template
+    name: "Beam clear"
+    on_press:
+      - lambda: obstfake_start();
+  - platform: template
+    name: "Beam blocked"
+    on_press:
+      - lambda: obstfake_stop();

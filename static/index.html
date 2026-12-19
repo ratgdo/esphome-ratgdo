@@ -158,7 +158,7 @@
 
     div.radios .note {
       font-size: 80%;
-      color: #DDD;
+      color: #BBB;
       font-style: italic;
     }
 
@@ -167,7 +167,7 @@
       border-radius: 15px;
     }
   </style>
-  <script type="module" src="https://unpkg.com/esp-web-tools@9/dist/web/install-button.js?module"></script>
+  <script type="module" src="https://unpkg.com/esp-web-tools@9.4.3/dist/web/install-button.js" integrity="sha384-JNNS2HH+rfvKndAGYIAQoitD9fFoyhlN0QtLp93L06FMRPjujYA2pdz1qQf0jBc+" crossorigin="anonymous"></script>
 </head>
 
 <body>
@@ -196,7 +196,6 @@
         Security + 1.0<br />
         purple, brown, orange or red learn button<br />
         <span class="note">or jackshaft models 8500/RJ020 &amp; 8500C/RJ020C</span><br />
-        <span class="note">Security + 1.0 support is experimental and may not work for all openers/wall panels.</span>
       </label>
 
       <label>
@@ -276,7 +275,7 @@
 
 
     <h2>Wiring Diagram</h2>
-    <img id="wiring_diagram" src="wiring_diagrams/v25iboard_secplus.png" alt="Security + 1 and 2 wiring diagram" />
+    <img id="wiring_diagram" src="wiring_diagrams/v32disco_secplus.png" alt="Security + 1 and 2 wiring diagram" />
 
     <h3>Documentation</h3>
     <ul>
@@ -379,7 +378,7 @@
         img.onerror = function () {
           console.log(`img not found: ${this.src}`);
           this.onerror = null;
-          this.src = `wiring_diagrams/v25iboard_${diagram_protocol}.png`;
+          this.src = `wiring_diagrams/v32disco_${diagram_protocol}.png`;
         }
         img.src = `wiring_diagrams/${diagram_hardware}_${diagram_protocol}.png`;
 
