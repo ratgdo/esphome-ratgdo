@@ -185,9 +185,21 @@ def test_a_sensor_slowing_just_before_a_close_clears_within_a_second(dry: Door) 
     dry.open_limit(False)
     assert dry.state == "CLOSING"
     reported = checks(dry, 6, 7000)
-    assert not any(reported[20:]), reported
+    assert reported[:19] == [True] * 19, reported
+    assert not any(reported[19:]), reported
     dry.close_limit(True)
     assert dry.state == "CLOSED"
     # the slower rate is the baseline now: a dip below it on the next close is still caught
     next_close(dry)
     assert dry.beam_break(2)
+
+
+def test_a_near_blockage_held_while_closing_is_never_learned(dry: Door) -> None:
+    """A beam blocked all but a pulse or two for longer than 1 s keeps reading as a beam break:
+    learning a rate that low would leave no check that could read as one."""
+    dry.open_limit(True)
+    learn(dry, rate=10)
+    closing(dry.open_limit(False))
+    assert checks(dry, 2, 3000) == [True] * 60
+    assert checks(dry, 10, 500) == [False] * 10
+    assert checks(dry, 5, 300) == [True] * 6
