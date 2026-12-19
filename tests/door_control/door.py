@@ -26,6 +26,7 @@ VARIANTS = {
     "secplus2": ["-DPROTOCOL_SECPLUSV2"],
     "secplus2_delay": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus1": ["-DPROTOCOL_SECPLUSV1"],
+    "secplus1_forced": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_FORCE_WALL_PANEL_EMULATION"],
 }
 
 # QUERY_DOOR_STATUS responses from a Security+ 1.0 opener (Secplus1Door::door_status_received)

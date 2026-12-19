@@ -364,6 +364,17 @@ def test_wall_panel_emulation_starts_when_no_panel_shows_up(sp1: Door) -> None:
     assert sp1.sent(m) == EMULATION_BURST + EMULATION_POLLS * 2, sp1.trace(m)
 
 
+def test_forced_wall_panel_emulation_skips_the_search(sp1_forced: Door) -> None:
+    """force_emulate starts emulating at once instead of after the 35 s search."""
+    m = sp1_forced.mark()
+    sp1_forced.start_wall_panel_search()
+    assert sp1_forced.emulating
+    sp1_forced.wait(2000 + 250 * 20)
+    assert sp1_forced.sent(m) == EMULATION_BURST + EMULATION_POLLS * 2, (
+        sp1_forced.trace(m)
+    )
+
+
 def test_wall_panel_polls_are_found_without_emulation(sp1: Door) -> None:
     """A panel's polls give ratgdo the light state from the opener's answers, so no emulation."""
     m = sp1.mark()

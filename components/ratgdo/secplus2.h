@@ -109,7 +109,6 @@ namespace secplus2 {
 
         // Small members at the end
         uint16_t rx_byte_count_ { 0 };
-        LearnState learn_state_ { LearnState::UNKNOWN };
         uint8_t sync_tries_ { 0 };
         uint8_t sync_first_stage_ { 0 }; // what the first sync pass asked for
         struct {
