@@ -197,6 +197,9 @@ turn `set_panel_answers` on when a case needs the door state. After every 0x37 r
 injects a 0x38 while it thinks the door moves, otherwise about every 10 s, so count the `rx 0x38`
 lines per 20 s to see the rate.
 
+Every 0x3A answer (the opener's, the 0x37 panel's and the standard panel's) reports one light
+state: on (0x5C) from boot, `set_light` (false) for the 0x58 light-off traffic #723 shows at idle.
+
 **A standard (889LM style) panel.** `set_panel_standard` (true) polls 38, 3A, 39 in turn every 250 ms,
 each answered as the opener answers. On from before ratgdo boots, ratgdo finds it from the decoded
 states. After a power cut an 889LM can take from 30 s to several minutes to boot (its battery charges

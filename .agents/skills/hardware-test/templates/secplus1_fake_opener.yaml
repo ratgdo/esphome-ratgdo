@@ -70,6 +70,14 @@ api:
         - lambda: |-
             id(panel_standard) = enabled;
             ESP_LOGI("fake", "standard panel %s", enabled ? "on" : "off");
+    # Light state every 0x3A answer reports (opener, 0x37 panel, standard panel); #723 idles light off
+    - action: set_light
+      variables:
+        light_on: bool
+      then:
+        - lambda: |-
+            id(light_status) = light_on ? 0x5C : 0x58;
+            ESP_LOGI("fake", "light %s (3A -> 0x%02X)", light_on ? "on" : "off", id(light_status));
     - action: send_byte
       variables:
         value: int
@@ -85,7 +93,7 @@ globals:
   - id: other_status
     type: int
     initial_value: "0x00"
-  # The 0x3A answer, for every poller: 0x5C light on, 0x58 light off
+  # The 0x3A answer, for every poller: 0x5C light on, 0x58 light off (set_light)
   - id: light_status
     type: int
     initial_value: "0x5C"
