@@ -325,6 +325,8 @@ namespace ratgdo {
         single_observable<uint8_t> paired_keypads { PAIRED_DEVICES_UNKNOWN };
         single_observable<uint8_t> paired_wall_controls { PAIRED_DEVICES_UNKNOWN };
         single_observable<uint8_t> paired_accessories { PAIRED_DEVICES_UNKNOWN };
+        // A CommandQueue on its own, for test_command_queue.py
+        secplus2::CommandQueue queue;
 #endif
         observable<float, 0> door_position { DOOR_POSITION_UNKNOWN };
         observable<DoorActionDelayed, 0> door_action_delayed { DoorActionDelayed::NO };
@@ -725,6 +727,37 @@ void dc_sp2_paired(FakeHost* h, int kind, int count)
         std::addressof(h->paired_accessories) }[kind];
     h->protocol_.sync_reply_received();
     *counts = static_cast<uint8_t>(count);
+}
+// CommandQueue on its own. Each operation returns what it removed: 1 a door command replaced,
+// 2 a door command dropped, 4 a light or lock state to read back
+static int cq_change(esphome::ratgdo::secplus2::CommandQueue::Change change)
+{
+    return change.door_replaced | change.door_dropped << 1 | change.read_status << 2;
+}
+static esphome::ratgdo::secplus2::Command cq_command(int type, int nibble, int byte1, int byte2)
+{
+    using namespace esphome::ratgdo::secplus2;
+    return Command(static_cast<CommandType>(type), static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1),
+        static_cast<uint8_t>(byte2));
+}
+int dc_cq_add(FakeHost* h, int type, int nibble, int byte1, int byte2, int toggle_closes, int now)
+{
+    return cq_change(h->queue.add(cq_command(type, nibble, byte1, byte2), static_cast<uint16_t>(now), toggle_closes));
+}
+int dc_cq_replace(FakeHost* h, int type) { return cq_change(h->queue.replace(cq_command(type, 0, 0, 0))); }
+int dc_cq_cancel_doors(FakeHost* h) { return cq_change(h->queue.cancel_doors()); }
+int dc_cq_drop_stale(FakeHost* h, int now) { return cq_change(h->queue.drop_stale(static_cast<uint16_t>(now))); }
+int dc_cq_drop_toggle_closes(FakeHost* h) { return cq_change(h->queue.drop_toggle_closes()); }
+int dc_cq_has_room(FakeHost* h, int needed) { return h->queue.has_room(static_cast<uint8_t>(needed), LOG_STR("the sequence")); }
+void dc_cq_pop(FakeHost* h) { h->queue.pop_front(); }
+// One "cq" event per entry, front first
+void dc_cq_dump(FakeHost* h)
+{
+    for (size_t i = 0; i < h->queue.size(); i++) {
+        const auto& q = h->queue[i];
+        esphome::event("cq %s nibble=%u byte1=%u byte2=%u%s", esphome::ratgdo::secplus2::CommandType_to_string(q.type), q.nibble,
+            q.byte1, q.byte2, q.toggle_closes ? " closes" : "");
+    }
 }
 // Any other command, by its CommandType value, as the rest of Secplus2 sends them
 void dc_sp2_command(FakeHost* h, int type, int nibble, int byte1, int byte2)

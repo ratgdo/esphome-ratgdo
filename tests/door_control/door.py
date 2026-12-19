@@ -63,6 +63,14 @@ SECPLUS2_ONLY = {
     "dc_sp2_advance_code",
     "dc_sp2_openings",
     "dc_sp2_paired",
+    "dc_cq_add",
+    "dc_cq_replace",
+    "dc_cq_cancel_doors",
+    "dc_cq_drop_stale",
+    "dc_cq_drop_toggle_closes",
+    "dc_cq_has_room",
+    "dc_cq_pop",
+    "dc_cq_dump",
 }
 DRYCONTACT_ONLY = {"dc_dry_open_limit", "dc_dry_close_limit", "dc_dry_discrete_pins"}
 ENCODER_ONLY = {
@@ -108,6 +116,7 @@ def build(variant: str, out_dir: Path) -> Path:
         f"-I{COMPONENT}",
         str(HERE / "harness.cpp"),
         str(COMPONENT / "ratgdo_state.cpp"),
+        str(COMPONENT / "secplus2_command_queue.cpp"),
         "-o",
         str(lib),
     ]
@@ -161,6 +170,14 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_advance_code": ([h, ctypes.c_int], None),
         "dc_sp2_openings": ([h, ctypes.c_int], None),
         "dc_sp2_paired": ([h, ctypes.c_int, ctypes.c_int], None),
+        "dc_cq_add": ([h] + [ctypes.c_int] * 6, ctypes.c_int),
+        "dc_cq_replace": ([h, ctypes.c_int], ctypes.c_int),
+        "dc_cq_cancel_doors": ([h], ctypes.c_int),
+        "dc_cq_drop_stale": ([h, ctypes.c_int], ctypes.c_int),
+        "dc_cq_drop_toggle_closes": ([h], ctypes.c_int),
+        "dc_cq_has_room": ([h, ctypes.c_int], ctypes.c_int),
+        "dc_cq_pop": ([h], None),
+        "dc_cq_dump": ([h], None),
         "dc_sp2_command": (
             [h, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int],
             None,

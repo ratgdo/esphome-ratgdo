@@ -51,7 +51,7 @@ void Secplus2Door<Host>::clear_paired_devices(PairedDevice kind)
         return;
     }
     const bool all = kind == PairedDevice::ALL;
-    if (!this->has_room_(all ? CLEAR_ALL_COMMANDS : CLEAR_ONE_KIND_COMMANDS, LOG_STR("clear paired devices"))) {
+    if (!this->queue_.has_room(all ? CLEAR_ALL_COMMANDS : CLEAR_ONE_KIND_COMMANDS, LOG_STR("clear paired devices"))) {
         return;
     }
     ESP_LOGW(TAG, "Clear paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
@@ -74,7 +74,7 @@ void Secplus2Door<Host>::clear_paired_devices(PairedDevice kind)
 template <typename Host>
 void Secplus2Door<Host>::activate_learn()
 {
-    if (!this->has_room_(LEARN_COMMANDS, LOG_STR("learn"))) {
+    if (!this->queue_.has_room(LEARN_COMMANDS, LOG_STR("learn"))) {
         return;
     }
     this->queue_command(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
@@ -85,7 +85,7 @@ void Secplus2Door<Host>::activate_learn()
 template <typename Host>
 void Secplus2Door<Host>::inactivate_learn()
 {
-    if (!this->has_room_(LEARN_COMMANDS, LOG_STR("leaving learn"))) {
+    if (!this->queue_.has_room(LEARN_COMMANDS, LOG_STR("leaving learn"))) {
         return;
     }
     this->queue_command(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
@@ -139,61 +139,26 @@ bool Secplus2Door<Host>::sync_paired_(uint8_t count, PairedDevice kind)
 }
 
 template <typename Host>
-void Secplus2Door<Host>::log_removed_(Removal why, CommandType type)
+void Secplus2Door<Host>::apply_(CommandQueue::Change change, uint16_t now)
 {
-    const char* name = LOG_STR_ARG(CommandType_to_string(type));
-    const char* reason = LOG_STR_ARG(RemovalReasons::get_log_str(why));
-    if (is_drop_(why)) {
-        ESP_LOGW(TAG, "Dropping %s: %s", name, reason);
-    } else {
-        ESP_LOGD(TAG, "Removing queued %s: %s", name, reason);
+    if (change.door_replaced) {
+        this->host_()->ratgdo_->door_command_replaced(); // the newer command set the direction
     }
-}
-
-template <typename Host>
-bool Secplus2Door<Host>::remove_marked_(Removal why)
-{
-    // A toggle queued behind a removed absolute command of its type toggles from the state that
-    // one would have set, so it goes too
-    bool door_absolute_removed = false;
-    bool light_absolute_removed = false;
-    bool lock_absolute_removed = false;
-    bool door_removed = false;
-    bool light_or_lock_removed = false;
-    size_t kept = 0;
-    for (size_t i = 0; i < this->queue_.size(); i++) {
-        const QueuedCommand q = this->queue_[i];
-        const Kind kind = q.kind();
-        bool& absolute_removed = q.is_door() ? door_absolute_removed
-            : q.type == CommandType::LIGHT   ? light_absolute_removed
-                                             : lock_absolute_removed;
-        const bool behind_removed = kind == Kind::TOGGLE && absolute_removed;
-        if (!q.marked && !behind_removed) {
-            this->queue_[kept++] = q;
-            continue;
-        }
-        log_removed_(why, q.type);
-        if (kind == Kind::ABSOLUTE) {
-            absolute_removed = true;
-        }
-        door_removed = door_removed || q.is_door();
-        light_or_lock_removed = light_or_lock_removed || q.type == CommandType::LIGHT || q.type == CommandType::LOCK;
+    if (change.door_dropped) {
+        this->host_()->ratgdo_->door_command_dropped();
     }
-    this->queue_.resize(kept);
+    if (change.read_status) {
+        // The light or lock state was set as if the dropped command went out: read it back, once
+        // a packet has freed a slot if the queue is full
+        if (this->queue_.full()) {
+            this->queue_flags_.status_refresh_pending = true;
+        } else {
+            this->refresh_status_(now);
+        }
+    }
     if (!this->has_queued_packet()) {
         this->line_free_(); // nothing left to wait for the line
     }
-
-    if (door_removed) {
-        // What DoorControl timed from the door command, such as a move to a position's STOP, is
-        // called off. A replacement leaves the direction the new command set
-        if (why == Removal::REPLACED) {
-            this->host_()->ratgdo_->door_command_replaced();
-        } else {
-            this->host_()->ratgdo_->door_command_dropped();
-        }
-    }
-    return light_or_lock_removed;
 }
 
 template <typename Host>
@@ -202,17 +167,16 @@ void Secplus2Door<Host>::queue_command(const Command& cmd, bool toggle_closes)
     ESP_LOGD(TAG, "Send command: %s, data: %02X.%02X.%02X", LOG_STR_ARG(CommandType_to_string(cmd.type)), cmd.byte2, cmd.byte1,
         cmd.nibble);
     const uint32_t now = millis();
-    const QueuedCommand added(cmd, short_ms(now), toggle_closes);
     if (this->repeats_sent_press_(cmd, toggle_closes, now)) {
         // A second press of the same button before the door has reported the first: the door
         // state DoorControl went by is from before that press, so this one would move it twice.
         // It is still the newest door command, so what was queued after the first goes
-        this->replace_queued_(added);
+        this->apply_(this->queue_.replace(cmd), short_ms(now));
         ESP_LOGD(TAG, "Door command already sent");
         return;
     }
     const bool was_idle = !this->has_queued_packet();
-    this->add_(added);
+    this->apply_(this->queue_.add(cmd, short_ms(now), toggle_closes), short_ms(now));
     if (was_idle) {
         // Only loop() sends, one packet a pass: wake it so the first one does not wait for the
         // next loop interval
@@ -253,161 +217,17 @@ bool Secplus2Door<Host>::repeats_sent_press_(const Command& cmd, bool toggle_clo
 }
 
 template <typename Host>
-bool Secplus2Door<Host>::has_room_(uint8_t needed, const LogString* what)
-{
-    const size_t free = COMMAND_QUEUE_SIZE - this->queue_.size();
-    if (free >= needed) {
-        return true;
-    }
-    ESP_LOGW(TAG, "Command queue full, not starting %s: needs %u, %u free", LOG_STR_ARG(what), needed,
-        static_cast<unsigned>(free));
-    return false;
-}
-
-// Every queued command of the new absolute command's type is stale, toggles included
-template <typename Host>
-void Secplus2Door<Host>::replace_queued_(const QueuedCommand& added)
-{
-    for (auto& q : this->queue_) {
-        q.marked = q.type == added.type;
-    }
-    this->remove_marked_(Removal::REPLACED);
-}
-
-template <typename Host>
-void Secplus2Door<Host>::add_(const QueuedCommand& added)
-{
-    const Kind kind = added.kind();
-    const size_t size = this->queue_.size();
-    if (kind == Kind::QUERY) {
-        // Only within the queries at the tail: a query behind another command (a light, a clear
-        // of the paired devices) reads what that command changed
-        for (size_t i = size; i > 0 && this->queue_[i - 1].kind() == Kind::QUERY; i--) {
-            const QueuedCommand& q = this->queue_[i - 1];
-            if (q.type == added.type && q.nibble == added.nibble && q.byte1 == added.byte1 && q.byte2 == added.byte2) {
-                return;
-            }
-        }
-    } else if (kind == Kind::TOGGLE) {
-        // A toggle undoes a queued toggle: neither goes out. Behind an absolute command it stays
-        // queued, as it toggles from where that one leaves off
-        size_t last = size;
-        while (last > 0 && this->queue_[last - 1].type != added.type) {
-            last--;
-        }
-        if (last > 0 && this->queue_[last - 1].kind() == Kind::TOGGLE) {
-            this->queue_[last - 1].marked = true;
-            this->remove_marked_(Removal::TOGGLED_BACK);
-            return;
-        }
-    } else if (kind == Kind::ABSOLUTE) {
-        this->replace_queued_(added);
-    }
-
-    if (this->queue_.size() == COMMAND_QUEUE_SIZE) {
-        // A door command makes room: a Stop is never lost. Anything else is dropped itself; a
-        // light or lock command dropped here has its state read back once there is room
-        if (!added.is_door() || !this->make_room_for_door_()) {
-            log_removed_(Removal::QUEUE_FULL, added.type);
-            if (added.type == CommandType::LIGHT || added.type == CommandType::LOCK) {
-                this->queue_flags_.status_refresh_pending = true;
-            }
-            return;
-        }
-    }
-    // Door commands go ahead of every other kind, behind the door commands already queued
-    size_t doors = 0;
-    while (doors < this->queue_.size() && this->queue_[doors].is_door()) {
-        doors++;
-    }
-    this->queue_.push_back(added);
-    if (added.is_door()) {
-        for (size_t i = this->queue_.size() - 1; i > doors; i--) {
-            this->queue_[i] = this->queue_[i - 1];
-        }
-        this->queue_[doors] = added;
-    }
-}
-
-template <typename Host>
-bool Secplus2Door<Host>::make_room_for_door_()
-{
-    // First the oldest query: it is safe to ask again, and the next sync or status covers it
-    for (auto& q : this->queue_) {
-        if (q.kind() == Kind::QUERY) {
-            q.marked = true;
-            this->remove_marked_(Removal::QUEUE_FULL);
-            return true;
-        }
-    }
-    // Then the oldest light or lock command, with the toggles behind it. The queue is full again
-    // once the door command is in, so its state is read back after the next packet frees a slot
-    for (auto& q : this->queue_) {
-        if (q.type == CommandType::LIGHT || q.type == CommandType::LOCK) {
-            q.marked = true;
-            this->remove_marked_(Removal::QUEUE_FULL);
-            this->queue_flags_.status_refresh_pending = true;
-            return true;
-        }
-    }
-    // Then the oldest other command. A learn pair or a run of paired device clears goes as a
-    // whole: half of one would leave the opener in a state nobody asked for
-    const size_t size = this->queue_.size();
-    for (size_t i = 0; i < size; i++) {
-        if (this->queue_[i].is_door()) {
-            continue;
-        }
-        const CommandType type = this->queue_[i].type;
-        const bool sequence = type == CommandType::LEARN || type == CommandType::CLEAR_PAIRED_DEVICES;
-        this->queue_[i].marked = true;
-        for (size_t j = i + 1; sequence && j < size && this->queue_[j].type == type; j++) {
-            this->queue_[j].marked = true;
-        }
-        this->remove_marked_(Removal::QUEUE_FULL);
-        return true;
-    }
-    return false; // only door commands
-}
-
-// The light and lock states were set as if a dropped command went out: read them back
-template <typename Host>
 void Secplus2Door<Host>::refresh_status_(uint16_t queued_ms)
 {
-    this->add_(QueuedCommand(CommandType::GET_STATUS, queued_ms, false));
+    this->queue_.add(CommandType::GET_STATUS, queued_ms);
 }
 
 template <typename Host>
 bool Secplus2Door<Host>::cancel_queued_door_commands()
 {
-    const size_t before = this->queue_.size();
-    for (auto& q : this->queue_) {
-        q.marked = q.is_door();
-    }
-    this->remove_marked_(Removal::CANCELLED);
-    return this->queue_.size() != before;
-}
-
-template <typename Host>
-void Secplus2Door<Host>::drop_stale_(uint32_t now)
-{
-    // A door, light or lock command that waited this long is no longer what the user wants: drop
-    // it rather than send it late. Queries and other commands still go out; a release always does
-    const uint16_t now_short = short_ms(now);
-    for (auto& q : this->queue_) {
-        const Kind kind = q.kind();
-        q.marked = (kind == Kind::ABSOLUTE || kind == Kind::TOGGLE) && short_ms_since(q.queued_ms, now_short) > MAX_ACTION_WAIT_MS;
-    }
-    const bool light_or_lock_dropped = this->remove_marked_(Removal::WAITED_TOO_LONG);
-    if (light_or_lock_dropped) {
-        this->refresh_status_(now_short);
-    }
-    if (*this->host_()->ratgdo_->door_state == DoorState::CLOSED) {
-        // A TOGGLE sent for a Close would open a door that closed while it waited
-        for (auto& q : this->queue_) {
-            q.marked = q.toggle_closes;
-        }
-        this->remove_marked_(Removal::CANCELLED);
-    }
+    const CommandQueue::Change change = this->queue_.cancel_doors();
+    this->apply_(change, short_ms(millis()));
+    return change.door_dropped;
 }
 
 template <typename Host>
@@ -437,7 +257,11 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
         return true;
     }
     // A command that waited too long never goes out, whether the line was busy or the queue long
-    this->drop_stale_(now);
+    this->apply_(this->queue_.drop_stale(short_ms(now)), short_ms(now));
+    if (*this->host_()->ratgdo_->door_state == DoorState::CLOSED) {
+        // A TOGGLE sent for a Close would open a door that closed while it waited
+        this->apply_(this->queue_.drop_toggle_closes(), short_ms(now));
+    }
     if (!this->has_queued_packet()) {
         return true;
     }
@@ -450,8 +274,8 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
         cmd = door_release(this->press_.nibble);
         code = this->press_.code;
     } else {
-        cmd = this->queue_[0].command();
-        toggle_closes = this->queue_[0].toggle_closes;
+        cmd = this->queue_.front().command();
+        toggle_closes = this->queue_.front().toggle_closes;
         code = this->host_()->rolling_code();
     }
     if (!this->host_()->transmit_packet(cmd, code)) {
@@ -463,10 +287,9 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     if (this->press_.release_pending) {
         this->press_.release_pending = false;
     } else {
-        std::move(this->queue_.begin() + 1, this->queue_.end(), this->queue_.begin());
-        this->queue_.resize(this->queue_.size() - 1);
+        this->queue_.pop_front();
     }
-    if (this->queue_flags_.status_refresh_pending && this->queue_.size() < COMMAND_QUEUE_SIZE) {
+    if (this->queue_flags_.status_refresh_pending && !this->queue_.full()) {
         this->queue_flags_.status_refresh_pending = false;
         this->refresh_status_(short_ms(now));
     }
