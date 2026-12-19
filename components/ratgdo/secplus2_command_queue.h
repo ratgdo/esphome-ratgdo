@@ -33,23 +33,24 @@ public:
         TOGGLE, // a door, light or lock toggle, relative to the state before it
         OTHER,
     };
-    struct Entry {
-        CommandType type;
-        uint8_t nibble;
-        uint8_t byte1;
-        uint8_t byte2;
+    // A door command other than STOP, or a lock command, not sent by then is dropped; the light and
+    // queries wait as long as needed
+    static constexpr uint16_t DOOR_MAX_WAIT_MS = 5000;
+    // A STOP waits longer, but not for a line busy for minutes: it could stop a door started since
+    static constexpr uint16_t STOP_MAX_WAIT_MS = 30000;
+
+    // The command's tail padding holds the flag, so with the stamp an entry is 8 bytes
+    struct Entry : Command {
         bool closes; // a TOGGLE sent for a Close: it replaces like a CLOSE
+        uint16_t queued_ms; // the loop time it was queued at, its low 16 bits: ages up to a minute
 
         Entry() = default;
-        Entry(const Command& cmd, bool closes)
-            : type(cmd.type)
-            , nibble(cmd.nibble)
-            , byte1(cmd.byte1)
-            , byte2(cmd.byte2)
+        Entry(const Command& cmd, bool closes, uint16_t now)
+            : Command(cmd)
             , closes(closes)
+            , queued_ms(now)
         {
         }
-        Command command() const { return Command(this->type, this->nibble, this->byte1, this->byte2); }
         bool is_door() const { return this->type == CommandType::DOOR_ACTION; }
         Kind kind() const;
     };
@@ -61,17 +62,14 @@ public:
     // Room for commands other than the door's
     size_t room() const { return SIZE - this->entries_.size(); }
 
-    uint8_t add(const Command& cmd, bool closes = false);
+    // now: the loop time, which stamps the entry
+    uint8_t add(const Command& cmd, bool closes, uint16_t now);
     // Removes the door command, as a newer one does
     uint8_t replace_door() { return this->remove_door_(Removal::REPLACED); }
     uint8_t cancel_door() { return this->remove_door_(Removal::CANCELLED); }
-    // Drops the door command; a STOP only with stop_too, as a late Stop is still wanted for a while
-    uint8_t drop_late_door(bool stop_too)
-    {
-        return !stop_too && this->door_.nibble == static_cast<uint8_t>(DoorAction::STOP) ? 0 : this->remove_door_(Removal::LATE);
-    }
-    // Drops the lock commands; READ_BACK if there were any
-    uint8_t drop_late_locks() { return this->remove_(Removal::LATE, CommandType::LOCK); }
+    // Drops next() if it waited longer than its type may: a door command or a lock
+    // DOOR_MAX_WAIT_MS, a STOP STOP_MAX_WAIT_MS. READ_BACK for a lock
+    uint8_t drop_late(uint16_t now);
 
     bool has_door() const { return this->door_.is_door(); }
     const Entry& door() const { return this->door_; }
@@ -100,8 +98,9 @@ protected:
     static void log_removed_(ENUM_STR_RET name, Removal why);
 
     StaticVector<Entry, SIZE> entries_;
-    Entry door_ { Command(), false }; // type UNKNOWN when there is none; after entries_, so no hole
+    Entry door_ { Command(), false, 0 }; // type UNKNOWN when there is none; after entries_, so no hole
 };
+static_assert(sizeof(CommandQueue::Entry) == 8, "a command, its flag in the padding, and a 16-bit stamp");
 
 } // namespace esphome::ratgdo::secplus2
 

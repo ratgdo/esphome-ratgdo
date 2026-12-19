@@ -160,15 +160,9 @@ void Secplus2Door<Host>::queue_command(const Command& cmd, bool closes)
 {
     ESP_LOGV(TAG, "Send command: %s, data: %02X.%02X.%02X", LOG_STR_ARG(CommandType_to_string(cmd.type)), cmd.byte2, cmd.byte1,
         cmd.nibble);
-    const uint32_t now = this->host_()->loop_time();
     const bool was_idle = !this->has_queued_packet();
-    this->apply_(this->queue_.add(cmd, closes));
-    if (cmd.type == CommandType::DOOR_ACTION) {
-        this->doors_queued_ms_ = now; // the last command wins: its age counts from the latest press
-    } else if (cmd.type == CommandType::LOCK) {
-        this->locks_queued_ms_ = now;
-        this->door_flags_.lock_queued = true;
-    }
+    // The last command wins: a door command's age counts from the latest press
+    this->apply_(this->queue_.add(cmd, closes, this->host_()->loop_time()));
     if (was_idle) {
         // Only loop() sends: wake it rather than wait a loop interval
         this->host_()->wake_loop();
@@ -209,25 +203,16 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     if (ms_since(this->last_tx_ms_, now) < TX_MIN_GAP_MS) {
         return true;
     }
-    if (!this->door_flags_.release_pending && this->queue_.has_door()) {
-        uint8_t change = 0;
-        if (this->queue_.door().closes && *this->host_()->ratgdo_->door_state == DoorState::CLOSED) {
+    if (!this->door_flags_.release_pending) {
+        uint8_t change;
+        if (this->queue_.next().closes && *this->host_()->ratgdo_->door_state == DoorState::CLOSED) {
             // A TOGGLE sent for a Close would open a door that closed while it waited
             ESP_LOGV(TAG, "Door closed, not sending its TOGGLE");
             change = this->queue_.cancel_door();
-        } else if (ms_since(this->doors_queued_ms_, now) > DOOR_MAX_WAIT_MS) {
-            // A busy line must not move the door long after the button was pressed; a Stop still goes
-            change = this->queue_.drop_late_door(ms_since(this->doors_queued_ms_, now) > STOP_MAX_WAIT_MS);
+        } else {
+            // A busy line must not move the door or the lock long after the press; a Stop still goes
+            change = this->queue_.drop_late(static_cast<uint16_t>(now));
         }
-        if (change != 0) {
-            this->apply_(change);
-            return true;
-        }
-    }
-    if (this->door_flags_.lock_queued && ms_since(this->locks_queued_ms_, now) > DOOR_MAX_WAIT_MS) {
-        // An unlock long after it was asked for is not wanted either; the light waits
-        this->door_flags_.lock_queued = false;
-        const uint8_t change = this->queue_.drop_late_locks();
         if (change != 0) {
             this->apply_(change);
             return true;
@@ -241,7 +226,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
         cmd = door_release(this->press_nibble_);
         code = this->press_code_;
     } else {
-        cmd = this->queue_.next().command();
+        cmd = this->queue_.next();
         closes = this->queue_.next().closes;
         code = this->host_()->rolling_code();
     }

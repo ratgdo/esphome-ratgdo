@@ -67,9 +67,9 @@ uint8_t CommandQueue::remove_(Removal why, CommandType type, size_t only)
     return why == Removal::LATE ? READ_BACK : 0;
 }
 
-uint8_t CommandQueue::add(const Command& cmd, bool closes)
+uint8_t CommandQueue::add(const Command& cmd, bool closes, uint16_t now)
 {
-    const Entry added(cmd, closes);
+    const Entry added(cmd, closes, now);
     const Kind kind = added.kind();
     if (added.is_door()) {
         if (kind == Kind::TOGGLE && this->has_door() && this->door_.kind() == Kind::TOGGLE) {
@@ -82,8 +82,7 @@ uint8_t CommandQueue::add(const Command& cmd, bool closes)
     if (kind == Kind::QUERY) {
         // Only among the queries at the tail: one behind another command reads what it changed
         for (size_t i = this->entries_.size(); i > 0 && this->entries_[i - 1].kind() == Kind::QUERY; i--) {
-            const Entry& q = this->entries_[i - 1];
-            if (q.type == added.type && q.nibble == added.nibble && q.byte1 == added.byte1 && q.byte2 == added.byte2) {
+            if (this->entries_[i - 1] == added) {
                 return 0;
             }
         }
@@ -110,6 +109,24 @@ uint8_t CommandQueue::add(const Command& cmd, bool closes)
     }
     this->entries_.push_back(added);
     return 0;
+}
+
+uint8_t CommandQueue::drop_late(uint16_t now)
+{
+    if (this->empty()) {
+        return 0;
+    }
+    const Entry& next = this->next();
+    uint16_t max_ms = DOOR_MAX_WAIT_MS;
+    if (next.is_door() && next.nibble == static_cast<uint8_t>(DoorAction::STOP)) {
+        max_ms = STOP_MAX_WAIT_MS;
+    } else if (!next.is_door() && next.type != CommandType::LOCK) {
+        return 0;
+    }
+    if (ms_since(next.queued_ms, now) <= max_ms) {
+        return 0;
+    }
+    return next.is_door() ? this->remove_door_(Removal::LATE) : this->remove_(Removal::LATE, next.type, 0);
 }
 
 void CommandQueue::pop_next()

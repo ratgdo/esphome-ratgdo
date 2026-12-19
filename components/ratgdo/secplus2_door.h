@@ -25,17 +25,12 @@ public:
     // A door command waits to go out
     bool door_command_queued() const { return this->queue_.has_door(); }
     // The door command was pressed more than DOOR_MAX_WAIT_MS ago
-    bool door_command_late(uint32_t now) const { return ms_since(this->doors_queued_ms_, now) > DOOR_MAX_WAIT_MS; }
+    bool door_command_late(uint32_t now) const { return ms_since(this->queue_.door().queued_ms, static_cast<uint16_t>(now)) > CommandQueue::DOOR_MAX_WAIT_MS; }
     // DoorControl's repeat of a press already sent: it replaces the door commands queued since
     void replace_queued_door_commands() { this->apply_(this->queue_.replace_door()); }
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
-    // A door command other than STOP, or a lock command, not sent by then is dropped; the light and
-    // queries wait as long as needed
-    static constexpr uint32_t DOOR_MAX_WAIT_MS = 5000;
-    // A STOP waits longer, but not for a line busy for minutes: it could stop a door started since
-    static constexpr uint32_t STOP_MAX_WAIT_MS = 30000;
     // When to warn about a busy line, as main does
     static constexpr uint16_t LINE_BUSY_WARN_MS = 5000;
     // A sync query unanswered this long counts as unanswered: the opener answers in about 1.1 s
@@ -101,7 +96,6 @@ protected:
     // One byte of flags
     struct DoorFlags {
         bool release_pending : 1; // a press went out (press_code_, press_nibble_): its release is next
-        bool lock_queued : 1; // one may still be: a lock command was queued at locks_queued_ms_
         bool line_busy : 1; // the line is busy since line_busy_since_ms_, for the 5 s warning
         bool line_warned : 1;
         bool sync_probe_unanswered : 1; // a query went out at sync_probe_ms_ and no reply came since
@@ -111,8 +105,6 @@ protected:
     // Largest first, so no padding is left between them
     uint32_t last_tx_ms_ { 0 };
     uint32_t sync_probe_ms_ { 0 };
-    uint32_t doors_queued_ms_ { 0 }; // when the latest door command was queued
-    uint32_t locks_queued_ms_ { 0 }; // when the latest lock command was queued
     uint32_t line_busy_since_ms_ { 0 };
     uint32_t press_code_ { 0 }; // the last press's rolling code, which its release keeps
     CommandQueue queue_;
