@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+import logging
 
 from esphome import automation, pins
 import esphome.codegen as cg
@@ -8,7 +9,9 @@ from esphome.const import (
     CONF_ALLOW_OTHER_USES,
     CONF_ID,
     CONF_INVERTED,
+    CONF_MODE,
     CONF_NUMBER,
+    CONF_PULLUP,
     CONF_RX_PIN,
     CONF_TRIGGER_ID,
     CONF_TX_PIN,
@@ -24,6 +27,8 @@ DEPENDENCIES = ["preferences"]
 MULTI_CONF = False
 
 DOMAIN = "ratgdo"
+
+_LOGGER = logging.getLogger(__name__)
 
 ratgdo_ns = cg.esphome_ns.namespace("ratgdo")
 RATGDO = ratgdo_ns.class_("RATGDOComponent", cg.Component)
@@ -160,7 +165,29 @@ DEFAULT_INPUT_GDO = (
 CONF_INPUT_OBST = "input_obst_pin"
 DEFAULT_INPUT_OBST = "D7"  # D7 black obstruction sensor terminal
 
-CONF_OBST_SLEEP_LOW = "obst_sleep_low"
+
+def validate_input_obst_pin(value):
+    """Keep v3.2 configs saved with a bare GPIO4 obstruction pin working.
+
+    The v3.2 boards (ratgdo32 and disco) are the only ESP32 boards with the obstruction
+    sensor on GPIO4, and they need the pin pulled up and inverted. Their configs used
+    to set a bare GPIO4 and rely on the C++ code for both.
+    """
+    explicit = isinstance(value, dict) and (
+        CONF_INVERTED in value or CONF_MODE in value
+    )
+    value = pins.gpio_input_pin_schema(value)
+    if CORE.is_esp32 and not explicit and value[CONF_NUMBER] == 4:
+        _LOGGER.warning(
+            "%s: GPIO4 on a v3.2 board needs mode: INPUT_PULLUP and inverted: true; "
+            "applying them, set them in your config (see Troubleshooting in the README). "
+            "On another board, set inverted: false to keep the pin as it is",
+            CONF_INPUT_OBST,
+        )
+        value[CONF_INVERTED] = True
+        value[CONF_MODE][CONF_PULLUP] = True
+    return value
+
 
 CONF_DISCRETE_OPEN_PIN = "discrete_open_pin"
 CONF_DISCRETE_CLOSE_PIN = "discrete_close_pin"
@@ -323,9 +350,12 @@ CONFIG_SCHEMA = cv.All(
                 CONF_INPUT_GDO, default=DEFAULT_INPUT_GDO
             ): pins.gpio_input_pin_schema,
             cv.Optional(CONF_INPUT_OBST, default=DEFAULT_INPUT_OBST): cv.Any(
-                cv.none, pins.gpio_input_pin_schema
+                cv.none, validate_input_obst_pin
             ),
-            cv.SplitDefault(CONF_OBST_SLEEP_LOW, esp32=False, esp8266=True): cv.boolean,
+            cv.Optional("obst_sleep_low"): cv.invalid(
+                "obst_sleep_low was removed; set mode and inverted on input_obst_pin "
+                "instead, see Troubleshooting in the README"
+            ),
             cv.Optional(CONF_DISCRETE_OPEN_PIN): pins.gpio_output_pin_schema,
             cv.Optional(CONF_DISCRETE_CLOSE_PIN): pins.gpio_output_pin_schema,
             # The opener has separate Open and Close terminals wired to the discrete outputs
@@ -432,8 +462,6 @@ async def to_code(config):
     if config.get(CONF_INPUT_OBST):
         pin = await cg.gpio_pin_expression(config[CONF_INPUT_OBST])
         cg.add(var.set_input_obst_pin(pin))
-
-    cg.add(var.set_obst_sleep_low(config[CONF_OBST_SLEEP_LOW]))
 
     if config.get(CONF_DRY_CONTACT_OPEN_SENSOR):
         dry_contact_open_sensor = await cg.get_variable(

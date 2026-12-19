@@ -80,12 +80,8 @@ void RATGDOComponent::setup()
     this->input_gdo_pin_->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
 #endif
 
+    // Pull-up and inversion come from the pin config, so the interrupt edge follows it too
     this->input_obst_pin_->setup();
-#ifdef USE_ESP32
-    this->input_obst_pin_->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
-#else
-    this->input_obst_pin_->pin_mode(gpio::FLAG_INPUT);
-#endif
     this->input_obst_pin_->attach_interrupt(RATGDOStore::isr_obstruction,
         &this->isr_store_,
         gpio::INTERRUPT_FALLING_EDGE);
@@ -478,7 +474,7 @@ void RATGDOComponent::obstruction_loop()
             this->flags_.obstruction_sensor_detected = true;
         } else if (this->isr_store_.obstruction_low_count == 0) {
             // if there have been no pulses the line is steady high or low
-            if (this->input_obst_pin_->digital_read() != this->flags_.obst_sleep_low) {
+            if (!this->input_obst_pin_->digital_read()) {
                 // asleep
                 last_asleep = current_millis;
             } else {
