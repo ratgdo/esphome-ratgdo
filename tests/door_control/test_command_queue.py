@@ -70,7 +70,7 @@ class Queue:
         return [e.text for e in self.sp2.since(mark, "cq")]
 
     def logs(self, needle: str, mark: int = 0) -> list[str]:
-        return [e.text for e in self.sp2.logs(needle, mark)]
+        return self.sp2.log_texts(needle, mark)
 
 
 @pytest.fixture

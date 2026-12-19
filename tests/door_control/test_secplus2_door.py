@@ -382,7 +382,7 @@ def test_unanswered_sync_moves_the_code_on_once_before_the_retry(sp2: Door) -> N
     sent = sp2.transmits(m)
     assert sent[0] == "GET_STATUS nibble=0 byte1=0 byte2=0 code=67"
     assert sent[7] == "GET_STATUS nibble=0 byte1=0 byte2=0 code=74"
-    assert [e.text for e in sp2.logs("rolling code", m)] == [
+    assert sp2.log_texts("rolling code", m) == [
         "W No answer to the sync, moving the rolling code on by 60"
     ]
 
@@ -414,7 +414,7 @@ def test_later_sync_moves_the_code_on_only_if_unanswered(
         sp2.openings(12)
     sp2.sync_pass()
     sp2.wait(500)
-    jumped = [e.text for e in sp2.logs("rolling code", m)]
+    jumped = sp2.log_texts("rolling code", m)
     assert jumped == (
         []
         if answered
@@ -668,7 +668,7 @@ def test_sync_on_a_busy_line_jumps_only_after_its_queries_go_unanswered(
     assert sp2.logs("rolling code", m) == []
     sp2.wait(1500).sync_pass()
     sp2.wait(1500).sync_pass()
-    assert [e.text for e in sp2.logs("rolling code", m)] == [
+    assert sp2.log_texts("rolling code", m) == [
         "W No answer to the sync, moving the rolling code on by 60"
     ]
 
@@ -896,7 +896,7 @@ def test_late_stop_still_goes_and_a_late_open_is_named(
         assert sp2.logs("waited too long", m) == []
     else:
         assert pressed == []
-        assert [e.text for e in sp2.logs("waited too long", m)] == [
+        assert sp2.log_texts("waited too long", m) == [
             "W Dropping OPEN: waited too long"
         ]
 
@@ -925,7 +925,7 @@ def test_unlock_held_6_s_is_dropped_and_read_back(sp2: Door, name: str) -> None:
     getattr(sp2, name)(False).wait(6000).free_line(1000)
     sent = sp2.transmits(m, codes=False)
     if name == "lock":
-        assert [e.text for e in sp2.logs("waited too long", m)] == [
+        assert sp2.log_texts("waited too long", m) == [
             "W Dropping UNLOCK: waited too long"
         ]
         assert sent == ["GET_STATUS nibble=0 byte1=0 byte2=0"]

@@ -196,7 +196,7 @@ void Secplus2Door<Host>::line_busy_(uint32_t now)
         ESP_LOGD(TAG, "Collision detected, waiting to send packet");
     } else if (!this->line_.warned && now - this->line_.busy_since_ms >= LINE_BUSY_WARN_MS) {
         this->line_.warned = true;
-        ESP_LOGW(TAG, "Line busy for 5s, not connected to GDO?");
+        ESP_LOGW(TAG, "Line busy for %us, not connected to GDO?", static_cast<unsigned>(LINE_BUSY_WARN_MS / 1000));
     }
 }
 
@@ -210,7 +210,7 @@ void Secplus2Door<Host>::line_free_()
 template <typename Host>
 bool Secplus2Door<Host>::transmit_queued(uint32_t now)
 {
-    if (!this->has_queued_packet() || ms_since(this->last_tx_ms_, now) < TX_MIN_GAP_MS) {
+    if (ms_since(this->last_tx_ms_, now) < TX_MIN_GAP_MS) {
         return true;
     }
     if (!this->press_.release_pending && this->queue_.front().toggle_closes()

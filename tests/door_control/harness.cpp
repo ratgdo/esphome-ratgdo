@@ -697,6 +697,13 @@ void dc_sp2_transmit(FakeHost* h)
         h->protocol_.transmit_queued(esphome::millis());
     }
 }
+// A Command from the values ctypes passes, by its CommandType value
+static esphome::ratgdo::secplus2::Command sp2_command_(int type, int nibble, int byte1, int byte2)
+{
+    using namespace esphome::ratgdo::secplus2;
+    return Command(static_cast<CommandType>(type), static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1),
+        static_cast<uint8_t>(byte2));
+}
 // Secplus2::light_action(), lock_action() and query_status(): one packet each, which advances the
 // rolling code. They queue through the real Secplus2Door, as Secplus2 does.
 void dc_sp2_light(FakeHost* h, int action)
@@ -743,15 +750,9 @@ void dc_sp2_paired(FakeHost* h, int kind, int count)
 }
 // CommandQueue on its own. Each operation returns its mask of what it removed: 1 a door command
 // replaced, 2 a door command dropped
-static esphome::ratgdo::secplus2::Command cq_command(int type, int nibble, int byte1, int byte2)
-{
-    using namespace esphome::ratgdo::secplus2;
-    return Command(static_cast<CommandType>(type), static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1),
-        static_cast<uint8_t>(byte2));
-}
 int dc_cq_add(FakeHost* h, int type, int nibble, int byte1, int byte2, int intent, int read_back)
 {
-    return h->queue.add(cq_command(type, nibble, byte1, byte2), static_cast<esphome::ratgdo::DoorIntent>(intent), read_back);
+    return h->queue.add(sp2_command_(type, nibble, byte1, byte2), static_cast<esphome::ratgdo::DoorIntent>(intent), read_back);
 }
 int dc_cq_cancel_doors(FakeHost* h) { return h->queue.cancel_doors(); }
 int dc_cq_size() { return esphome::ratgdo::secplus2::CommandQueue::SIZE; }
@@ -768,9 +769,7 @@ void dc_cq_dump(FakeHost* h)
 // Any other command, by its CommandType value, as the rest of Secplus2 sends them
 void dc_sp2_command(FakeHost* h, int type, int nibble, int byte1, int byte2)
 {
-    using namespace esphome::ratgdo::secplus2;
-    h->protocol_.queue_command(Command(static_cast<CommandType>(type), static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1),
-        static_cast<uint8_t>(byte2)));
+    h->protocol_.queue_command(sp2_command_(type, nibble, byte1, byte2));
 }
 #endif
 

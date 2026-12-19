@@ -10,7 +10,7 @@ import itertools
 
 import pytest
 
-from .door import Door
+from .door import Door, press_nibble
 
 CLOSE, OPEN, TOGGLE, STOP = 0, 1, 2, 3  # DoorAction, the nibble of a DOOR_ACTION press
 TRAVEL_MS = 10000  # a full move, soft stop included
@@ -142,7 +142,7 @@ class Opener:
             mark = self.door.mark()
             for packet in self.door.transmits(self.seen, codes=False):
                 if packet.startswith("DOOR_ACTION") and " byte1=1 " in packet:
-                    self.press(int(packet.split("nibble=")[1].split()[0]))
+                    self.press(press_nibble(packet))
                 elif packet.startswith("GET_STATUS"):
                     self.reported = ""  # answered even when unchanged
                     self.report_at = self.door.now + self.status_delay_ms
@@ -175,7 +175,7 @@ def presses(door: Door, mark: int) -> list[int]:
     for press, release in zip(sent[::2], sent[1::2], strict=True):
         assert " byte1=1 " in press
         assert release == press.replace(" byte1=1 ", " byte1=0 ")
-        pressed.append(int(press.split("nibble=")[1].split()[0]))
+        pressed.append(press_nibble(press))
     return pressed
 
 
@@ -579,7 +579,7 @@ def test_last_door_command_wins(
         if not event.text.startswith("DOOR_ACTION") or " byte1=1 " not in event.text:
             continue
         newest = [c for t, c in issued if t <= event.t][-1]
-        nibble = int(event.text.split("nibble=")[1].split()[0])
+        nibble = press_nibble(event.text)
         assert nibble in WIRE_FOR[newest], (event, newest)
     # 3. After the last command, no more than a short partial move away from its target
     if last != "stop":

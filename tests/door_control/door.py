@@ -564,6 +564,10 @@ class Door:
     def logs(self, needle: str, mark: int = 0) -> list[Event]:
         return [e for e in self.since(mark, "log") if needle in e.text]
 
+    def log_texts(self, needle: str, mark: int = 0) -> list[str]:
+        """The text of each log line with needle in it, level letter first."""
+        return [e.text for e in self.logs(needle, mark)]
+
     def trace(self, mark: int = 0) -> str:
         """The events as text, for assertion messages."""
         return "\n".join(str(e) for e in self.since(mark))
@@ -582,6 +586,11 @@ SET_TTC = 0x402
 GET_OPENINGS = 0x48B
 # DoorAction, the nibble of a DOOR_ACTION press
 CLOSE, OPEN, TOGGLE, STOP = 0, 1, 2, 3
+
+
+def press_nibble(packet: str) -> int:
+    """The nibble of a DOOR_ACTION packet as transmits() shows it: its DoorAction."""
+    return int(packet.split("nibble=")[1].split(maxsplit=1)[0])
 
 
 def queue_ttc(sp2: Door, seconds: range) -> None:

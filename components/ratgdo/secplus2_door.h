@@ -62,8 +62,8 @@ protected:
     // True if the count is known; otherwise queries it
     bool sync_paired_(uint8_t count, PairedDevice kind);
 
-    // Sends the next packet once the gap has passed. False when it sent one or found the line busy,
-    // so the pass leaves reading to the next one
+    // Sends the next packet once the gap has passed; only with one queued (has_queued_packet()).
+    // False when it sent one or found the line busy, so the pass leaves reading to the next one
     bool transmit_queued(uint32_t now);
 
     bool has_queued_packet() const { return !this->queue_.empty() || this->press_.release_pending; }
