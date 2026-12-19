@@ -199,7 +199,9 @@ async def run(args: argparse.Namespace, ev) -> None:
         t = log_text(m)
         if "rx 0x38 unanswered" in t:
             unanswered[0] += 1
-        elif "rx 0x38" in t:
+        elif "rx 0x38" in t or "panel 0x38" in t:
+            # ratgdo's own query, or a standard panel's (ratgdo then does not emulate): either
+            # way the door status went out on the line
             queries[0] += 1
         if "rx 0x30" in t:
             toggles[0] += 1

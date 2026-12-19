@@ -155,4 +155,8 @@ interval:
             uint8_t answer = poll == 0x38 ? id(door_status) : poll == 0x39 ? id(other_status) : id(light_status);
             const uint8_t bytes[] = { poll, answer };
             id(line).write_array(bytes, sizeof(bytes));
+            if (poll == 0x38) {
+              // scripts/secplus1_door.py counts this like an answered ratgdo query
+              ESP_LOGI("fake", "panel 0x38 -> door 0x%02X", answer);
+            }
           }

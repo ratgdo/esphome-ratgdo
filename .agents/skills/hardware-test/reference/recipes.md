@@ -201,7 +201,9 @@ lines per 20 s to see the rate.
 each answered as the opener answers. On from before ratgdo boots, ratgdo finds it from the decoded
 states. After a power cut an 889LM can take from 30 s to several minutes to boot (its battery charges
 first; ratgdo/esphome-ratgdo#235, #272, #311), so turning it on 40 s or more after ratgdo boots
-reproduces ratgdo emulating next to a live panel.
+reproduces ratgdo emulating next to a live panel. The fake logs each of the panel's answered 0x38 polls
+as `panel 0x38 -> door 0x05`, and `secplus1_door.py` counts those like ratgdo's own queries, so the
+door scenarios also run with this panel on.
 
 Do not model a panel that only polls 0x37, or one that vanishes and comes back while ratgdo runs:
 neither shows up in the reports.

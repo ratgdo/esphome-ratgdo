@@ -17,7 +17,8 @@ def log(text: str) -> SimpleNamespace:
 class FakeOpener:
     """The fake opener's API: a set_status action, and log lines for what it hears on the line."""
 
-    def __init__(self, hears_queries=True, hears_toggle=True):
+    def __init__(self, hears_queries=True, hears_toggle=True, panel=False):
+        self.panel = panel  # a standard panel polls instead of ratgdo
         self.hears_queries = hears_queries
         self.hears_toggle = hears_toggle  # one toggle press arrives on the line
         self.statuses = []
@@ -30,7 +31,10 @@ class FakeOpener:
 
     def subscribe_logs(self, cb, log_level=None):
         if self.hears_queries:
-            cb(log("[I][fake:064]: rx 0x38 -> door 0x05"))
+            if self.panel:
+                cb(log("[I][fake:160]: panel 0x38 -> door 0x05"))
+            else:
+                cb(log("[I][fake:064]: rx 0x38 -> door 0x05"))
         if self.hears_toggle:
             cb(log("[I][fake:070]: rx 0x30"))
 
@@ -498,3 +502,11 @@ def test_a_state_window_missed_in_a_log_burst_is_reported_not_sent(monkeypatch):
     assert any("close not sent" in line and "now STOPPED" in line for line in lines), (
         "\n".join(lines)
     )
+
+
+def test_status_from_a_standard_panel_counts_as_answered(monkeypatch):
+    """With the fake's standard panel on, ratgdo does not emulate and sends no 0x38 itself; the
+    panel's answered polls show the status line works, so the run is not rejected."""
+    ratgdo = FakeRatgdo(door=(1.0, "IDLE"))
+    lines = run(monkeypatch, "open_close_from_ends", FakeOpener(panel=True), ratgdo)
+    assert lines[-1].startswith("END "), lines[-1]
