@@ -44,6 +44,7 @@ RatgdoUART::RatgdoUART() { }
 RatgdoUART::~RatgdoUART()
 {
     if (this->is_initialized_) {
+        instances_[this->uart_num_] = nullptr;
         uart_driver_delete((uart_port_t)this->uart_num_);
 #ifdef PROTOCOL_SECPLUSV2
         if (this->rmt_copy_encoder_) {
@@ -98,6 +99,7 @@ void RatgdoUART::begin(int baud, RatgdoUARTConfig config, int rx_pin,
 
     // Wake the main loop from the UART rx ISR so bytes are consumed on the
     // next tick instead of waiting for the scheduler.
+    instances_[this->uart_num_] = this;
     uart_set_select_notif_callback((uart_port_t)this->uart_num_,
         &RatgdoUART::uart_rx_isr_callback);
 
@@ -181,7 +183,7 @@ void RatgdoUART::write(const uint8_t* data, size_t len)
 
 void RatgdoUART::write(uint8_t data) { write(&data, 1); }
 
-volatile bool RatgdoUART::rx_notified_ = true;
+RatgdoUART* RatgdoUART::instances_[UART_NUM_MAX] = { };
 
 int RatgdoUART::available()
 {
@@ -189,11 +191,11 @@ int RatgdoUART::available()
         return 0;
 
     // Cleared before the length is read: a byte arriving after that sets it again in the ISR
-    rx_notified_ = false;
+    this->rx_notified_ = false;
     size_t length = 0;
     uart_get_buffered_data_len((uart_port_t)this->uart_num_, &length);
     if (length > 0) {
-        rx_notified_ = true;
+        this->rx_notified_ = true;
     }
 
     // Warn at 3/4 full, before bytes are lost. Callers read a byte after each call, so warn once
@@ -225,9 +227,11 @@ int RatgdoUART::read()
 void IRAM_ATTR RatgdoUART::uart_rx_isr_callback(uart_port_t uart_num,
     uart_select_notif_t uart_select_notif, BaseType_t* task_woken)
 {
-    (void)uart_num;
     if (uart_select_notif == UART_SELECT_READ_NOTIF) {
-        rx_notified_ = true;
+        RatgdoUART* uart = instances_[uart_num];
+        if (uart != nullptr) {
+            uart->rx_notified_ = true;
+        }
         App.wake_loop_isrsafe(task_woken);
     }
 }
