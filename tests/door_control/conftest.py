@@ -24,22 +24,19 @@ def door_lib(
             pytest.fail("no C++ compiler in CI")
         pytest.skip("no C++ compiler")
     out = tmp_path_factory.mktemp("door_control")
-    failed: dict[str, str] = {}
-    # Each build is a compiler subprocess, so threads run them all in parallel
-    with ThreadPoolExecutor() as pool:
+    # Each build is a compiler subprocess, so threads run them in parallel
+    with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
         builds = {variant: pool.submit(build, variant, out) for variant in VARIANTS}
 
         @functools.cache
         def get(variant: str) -> ctypes.CDLL:
-            # A failed build fails every later test of that variant at once
-            # instead of repeating the whole compiler error for each one
-            if variant in failed:
-                pytest.fail(failed[variant], pytrace=False)
+            # A future keeps its build error, so a broken variant compiles once
+            # and fails each of its tests with the compiler output
             try:
-                return load(builds[variant].result(), variant)
+                lib = builds[variant].result()
             except RuntimeError as err:
-                failed[variant] = str(err)
-                raise
+                pytest.fail(str(err), pytrace=False)
+            return load(lib, variant)
 
         yield get
 
