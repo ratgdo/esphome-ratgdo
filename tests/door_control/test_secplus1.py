@@ -355,6 +355,7 @@ def test_wall_panel_emulation_starts_when_no_panel_shows_up(sp1: Door) -> None:
     m = sp1.mark()
     sp1.start_wall_panel_search().wait(34000)
     assert not sp1.emulating
+    assert sp1.timer_pending("wall_panel_emulation")
     # Polled every 2 s: the first check past 35 s switches over, and the next one starts sending
     sp1.wait(2000)
     assert sp1.emulating
@@ -380,6 +381,7 @@ def test_wall_panel_startup_holds_off_emulation(sp1: Door) -> None:
     sp1.start_wall_panel_search().wait(9000).rx(0x31, 0x31)
     assert sp1.logs("wall panel is starting", m)
     sp1.wait(60000)
+    assert not sp1.timer_pending("wall_panel_emulation")
     assert not sp1.emulating
     assert sp1.sent(m) == []
 
