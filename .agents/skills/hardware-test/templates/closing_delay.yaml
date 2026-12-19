@@ -1,0 +1,10 @@
+# Closing delay number for a test build. The stock board configs do not expose it, so a PR that touches
+# the delay (a held-back close, its cancel) needs this package in both the A and B builds. drive.py sets
+# it with cdelay=S. It is saved, so set it back to 0 at the end of a run on a board on a real opener.
+number:
+  - platform: ratgdo
+    id: ${id_prefix}_closing_delay
+    type: closing_delay
+    entity_category: config
+    name: "Closing delay"
+    unit_of_measurement: "s"
