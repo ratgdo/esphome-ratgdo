@@ -172,10 +172,9 @@ void Secplus2Door<Host>::queue_command(const Command& cmd, bool toggle_closes)
         return;
     }
     const bool was_idle = !this->has_queued_packet();
-    const bool doors_queued = !this->queue_.empty() && this->queue_.front().is_door();
     this->apply_(this->queue_.add(cmd, toggle_closes));
-    if (cmd.type == CommandType::DOOR_ACTION && !doors_queued) {
-        this->doors_queued_ms_ = now; // door commands sit at the front, so the oldest is timed
+    if (cmd.type == CommandType::DOOR_ACTION) {
+        this->doors_queued_ms_ = now; // the last command wins: its age counts from the latest press
     }
     if (was_idle) {
         // Only loop() sends: wake it rather than wait a loop interval

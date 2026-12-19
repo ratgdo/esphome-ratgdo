@@ -823,3 +823,12 @@ def test_light_dropped_from_a_full_queue_merges_its_read_back(sp2: Door) -> None
     assert [
         t for t in sp2.transmits(m, codes=False) if not t.startswith("SET_TTC")
     ] == ["GET_STATUS nibble=0 byte1=0 byte2=0"]
+
+
+def test_open_replacing_a_close_on_a_busy_line_gets_its_own_5_s(sp2: Door) -> None:
+    """The last command wins: an Open replacing a Close 4.9 s later is not too old at 5.2 s."""
+    sp2.obstruction_sensor().sp2_status("STOPPED").line_busy()
+    m = sp2.mark()
+    sp2.close().wait(4900).open().wait(300).free_line(1000)
+    pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
+    assert pressed == ["DOOR_ACTION nibble=1 byte1=1 byte2=1"]

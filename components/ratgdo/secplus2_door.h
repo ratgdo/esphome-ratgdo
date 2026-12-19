@@ -112,7 +112,7 @@ protected:
 
     uint32_t last_tx_ms_ { 0 };
     uint32_t sync_probe_ms_ { 0 };
-    uint32_t doors_queued_ms_ { 0 }; // when the oldest queued door command was queued
+    uint32_t doors_queued_ms_ { 0 }; // when the latest door command was queued
     SentPress press_ { };
     Line line_ { };
     CommandQueue queue_;

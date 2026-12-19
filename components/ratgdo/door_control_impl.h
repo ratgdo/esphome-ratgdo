@@ -588,16 +588,6 @@ void DoorControl<Host>::door_close()
         }
 #endif
         this->door_action(close_action, use_toggle);
-#ifdef PROTOCOL_SECPLUSV2
-        if (*this->host_()->door_state == DoorState::CLOSED) {
-            // #298: openers answer a CLOSE at CLOSED with CLOSING and nothing after
-            this->host_()->set_timeout(TIMEOUT_CLOSE_AT_CLOSED, CLOSE_AT_CLOSED_CHECK_MS, [this]() {
-                if (*this->host_()->door_state != DoorState::CLOSED) {
-                    this->host_()->query_status();
-                }
-            });
-        }
-#endif
     }
 
     if (*this->host_()->closing_duration > 0) {
@@ -758,6 +748,17 @@ void DoorControl<Host>::send_action_(DoorAction action, bool toggle_closes)
         this->set_resolved_door_state(action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING);
     }
 #endif
+#endif
+#ifdef PROTOCOL_SECPLUSV2
+    if (action == DoorAction::CLOSE && *this->host_()->door_state == DoorState::CLOSED) {
+        // #298: openers answer a CLOSE at CLOSED with CLOSING and nothing after. Timed from the
+        // CLOSE going out, after any closing delay
+        this->host_()->set_timeout(TIMEOUT_CLOSE_AT_CLOSED, CLOSE_AT_CLOSED_CHECK_MS, [this]() {
+            if (*this->host_()->door_state != DoorState::CLOSED) {
+                this->host_()->query_status();
+            }
+        });
+    }
 #endif
     this->host_()->protocol_.door_action(action, toggle_closes);
 }

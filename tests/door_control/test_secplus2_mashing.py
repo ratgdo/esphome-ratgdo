@@ -492,3 +492,16 @@ def test_closing_reported_for_a_close_at_closed_is_read_again(sp2: Door) -> None
     assert sp2.state == "CLOSING"
     opener.run(4500)
     assert sp2.state == "CLOSED"
+
+
+def test_close_at_closed_after_a_closing_delay_is_read_again(sp2_delay: Door) -> None:
+    """The read-back is timed from the CLOSE going out, not from the Close press."""
+    sp2_delay.closing_delay(5)
+    opener, m = setup_door(
+        sp2_delay, "CLOSED", sensors=True, busy=False, bench_quirks=True
+    )
+    sp2_delay.close()
+    opener.run(6500)
+    assert sp2_delay.state == "CLOSING"
+    opener.run(4500)
+    assert sp2_delay.state == "CLOSED"
