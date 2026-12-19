@@ -111,6 +111,7 @@ namespace ratgdo {
             TIMEOUT_DIR_CORRECTION,
             INTERVAL_POSITION_SYNC,
             TIMEOUT_WALL_PANEL_EMULATION,
+            TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
     } // namespace scheduler_ids
     using namespace scheduler_ids;
@@ -403,7 +404,7 @@ namespace ratgdo {
         {
             const std::string wanted(name);
             bool known = false;
-            for (uint32_t id = TIMEOUT_DOOR_QUERY_STATE; id <= INTERVAL_POSITION_SYNC; id++) {
+            for (uint32_t id = TIMEOUT_DOOR_QUERY_STATE; id < TIMER_ID_END; id++) {
                 known = known || wanted == timer_name(id);
             }
             if (!known) {
