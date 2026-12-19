@@ -45,9 +45,6 @@ uint8_t Secplus2Door<Host>::first_unsynced_()
     if (*ratgdo->door_state == DoorState::UNKNOWN) {
         return 0;
     }
-    if (*ratgdo->openings == 0) {
-        return 1;
-    }
     static_assert(static_cast<uint8_t>(PairedDevice::ALL) == 0 && static_cast<uint8_t>(PairedDevice::REMOTE) == 1
             && static_cast<uint8_t>(PairedDevice::KEYPAD) == 2 && static_cast<uint8_t>(PairedDevice::WALL_CONTROL) == 3
             && static_cast<uint8_t>(PairedDevice::ACCESSORY) == 4,
@@ -58,6 +55,10 @@ uint8_t Secplus2Door<Host>::first_unsynced_()
         if (counts[kind] == PAIRED_DEVICES_UNKNOWN) {
             return SYNC_PAIRED + kind;
         }
+    }
+    // Last: a door never opened answers 0, which reads as unknown, and must not hold up the rest
+    if (*ratgdo->openings == 0) {
+        return SYNC_OPENINGS;
     }
     return SYNC_DONE;
 }
@@ -79,7 +80,7 @@ uint8_t Secplus2Door<Host>::sync_pass()
     this->sync_stage_ = stage;
     if (stage == 0) {
         this->query_status();
-    } else if (stage == 1) {
+    } else if (stage == SYNC_OPENINGS) {
         this->query_openings();
     } else {
         this->query_paired_devices(static_cast<PairedDevice>(stage - SYNC_PAIRED));
@@ -198,11 +199,22 @@ void Secplus2Door<Host>::drop_stale_()
     // is dropped long before the age wraps.
     const uint16_t now = static_cast<uint16_t>(millis());
     bool door = false;
-    this->erase_if_([now, &door](const QueuedCommand& q) {
-        if (kind_(q.cmd) == Kind::QUERY || kind_(q.cmd) == Kind::OTHER || static_cast<uint16_t>(now - q.queued_ms) <= MAX_ACTION_WAIT_MS) {
+    // The types whose absolute command was dropped: a toggle queued behind one toggled from the
+    // state it set, so it goes too
+    StaticVector<CommandType, 3> dropped;
+    this->erase_if_([now, &door, &dropped](const QueuedCommand& q) {
+        const Kind kind = kind_(q.cmd);
+        if (kind != Kind::ABSOLUTE && kind != Kind::TOGGLE) {
+            return false;
+        }
+        const bool after_dropped = std::find(dropped.begin(), dropped.end(), q.cmd.type) != dropped.end();
+        if (!after_dropped && static_cast<uint16_t>(now - q.queued_ms) <= MAX_ACTION_WAIT_MS) {
             return false;
         }
         ESP_LOGW(TAG, "Line busy too long, dropping command: %s", LOG_STR_ARG(CommandType_to_string(q.cmd.type)));
+        if (kind == Kind::ABSOLUTE && !after_dropped) {
+            dropped.push_back(q.cmd.type);
+        }
         door = door || q.cmd.type == CommandType::DOOR_ACTION;
         return true;
     });

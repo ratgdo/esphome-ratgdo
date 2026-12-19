@@ -449,6 +449,21 @@ def test_actions_waiting_too_long_are_dropped(
     )
 
 
+@pytest.mark.parametrize("name", ["LIGHT", "LOCK"])
+def test_toggle_behind_a_dropped_command_goes_with_it(sp2: Door, name: str) -> None:
+    """ON then TOGGLE means OFF: when the stale ON is dropped, its toggle is too, rather than
+    turning the light on."""
+    send = getattr(sp2, name.lower())
+    sp2.line_busy()
+    m = sp2.mark()
+    send(True)
+    sp2.wait(4000)
+    send("TOGGLE")
+    sp2.wait(1100).free_line(1000)
+    assert sp2.transmits(m) == []
+    assert len(sp2.logs("too long", m)) == 2
+
+
 def test_stop_at_rest_calls_off_a_queued_move_to_position(sp2: Door) -> None:
     """The move's timer goes with the Open it timed: no STOP goes out halfway, and a later Open
     is not held behind one."""
@@ -517,8 +532,8 @@ def test_sync_finishes_over_several_passes(sp2: Door) -> None:
     asked = []
     for reply in [
         lambda: sp2.sp2_status("CLOSED"),
-        lambda: sp2.openings(12),
         *(lambda kind=kind: sp2.paired(kind, 1) for kind in range(5)),
+        lambda: sp2.openings(12),
     ]:
         assert sp2.sync_pass()
         sp2.wait(500)
@@ -530,11 +545,27 @@ def test_sync_finishes_over_several_passes(sp2: Door) -> None:
     assert sp2.transmits(m) == []
     assert asked == [
         "GET_STATUS nibble=0 byte1=0 byte2=0 code=0",
-        "GET_OPENINGS nibble=0 byte1=0 byte2=0 code=1",
         *(
-            f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0 code={kind + 2}"
+            f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0 code={kind + 1}"
             for kind in range(5)
         ),
+        "GET_OPENINGS nibble=0 byte1=0 byte2=0 code=6",
+    ]
+
+
+def test_sync_asks_for_paired_devices_before_openings(sp2: Door) -> None:
+    """A door never opened answers 0 openings, which reads as unknown: the paired device counts
+    are still asked for."""
+    sp2.sync_start().sp2_status("CLOSED").openings(0)
+    m = sp2.mark()
+    for kind in range(5):
+        sp2.sync_pass()
+        sp2.wait(500).paired(kind, 1)
+    sp2.sync_pass()
+    sp2.wait(500)
+    assert sp2.transmits(m, codes=False) == [
+        *(f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0" for kind in range(5)),
+        "GET_OPENINGS nibble=0 byte1=0 byte2=0",
     ]
 
 
@@ -543,15 +574,17 @@ def test_stuck_sync_bumps_the_code_once(sp2: Door) -> None:
     once per sync, even when the first value was answered by a status nobody asked for."""
     m = sp2.mark()
     sp2.sync_start().sync_pass()  # GET_STATUS
-    sp2.wait(500).sp2_status("CLOSED")  # answered, but no openings ever come
+    sp2.wait(500).sp2_status(
+        "CLOSED"
+    )  # answered, but no paired device count ever comes
     for _ in range(4):
         sp2.sync_pass()
         sp2.wait(500)
     assert sp2.transmits(m) == [
         "GET_STATUS nibble=0 byte1=0 byte2=0 code=0",
-        "GET_OPENINGS nibble=0 byte1=0 byte2=0 code=1",
-        "GET_OPENINGS nibble=0 byte1=0 byte2=0 code=62",
-        "GET_OPENINGS nibble=0 byte1=0 byte2=0 code=63",
-        "GET_OPENINGS nibble=0 byte1=0 byte2=0 code=64",
+        "GET_PAIRED_DEVICES nibble=0 byte1=0 byte2=0 code=1",
+        "GET_PAIRED_DEVICES nibble=0 byte1=0 byte2=0 code=62",
+        "GET_PAIRED_DEVICES nibble=0 byte1=0 byte2=0 code=63",
+        "GET_PAIRED_DEVICES nibble=0 byte1=0 byte2=0 code=64",
     ]
     assert len(sp2.logs("No answer to sync", m)) == 1

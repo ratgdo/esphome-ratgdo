@@ -115,8 +115,8 @@ protected:
     void query_openings() { this->queue_command(CommandType::GET_OPENINGS); }
     void query_paired_devices(PairedDevice kind);
 
-    // One sync pass: queries the first value still unknown (door state, openings, then the paired
-    // device counts, ALL to ACCESSORY) and returns its place in that order, or SYNC_DONE. The
+    // One sync pass: queries the first value still unknown (door state, the paired device counts
+    // ALL to ACCESSORY, then openings) and returns its place in that order, or SYNC_DONE. The
     // second pass in a row that asks for the same value bumps the rolling code, once per sync.
     uint8_t sync_pass();
     void sync_reset()
@@ -124,8 +124,9 @@ protected:
         this->sync_stage_ = SYNC_DONE;
         this->sync_bumped_ = false;
     }
-    static constexpr uint8_t SYNC_PAIRED = 2; // the stage of PairedDevice::ALL
-    static constexpr uint8_t SYNC_DONE = SYNC_PAIRED + static_cast<uint8_t>(PairedDevice::ACCESSORY) + 1;
+    static constexpr uint8_t SYNC_PAIRED = 1; // the stage of PairedDevice::ALL
+    static constexpr uint8_t SYNC_OPENINGS = SYNC_PAIRED + static_cast<uint8_t>(PairedDevice::ACCESSORY) + 1;
+    static constexpr uint8_t SYNC_DONE = SYNC_OPENINGS + 1;
 
     // Sends the next packet once the gap since the last one has passed. False when it waits on a
     // busy line.
