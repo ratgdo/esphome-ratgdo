@@ -149,8 +149,9 @@ interval:
     then:
       - lambda: |-
           if (id(panel_0x37)) {
-            // The motor runs while set_status says OPENING (0x01) or CLOSING (0x04)
-            const uint8_t motor = (id(door_status) == 0x01 || id(door_status) == 0x04) ? 0x80 : 0x00;
+            // The motor runs while set_status says OPENING or CLOSING, decoded as ratgdo does (low 3 bits)
+            const uint8_t state = id(door_status) & 0x7;
+            const uint8_t motor = (state == 0x1 || state == 0x4) ? 0x80 : 0x00;
             const uint8_t polls[] = { 0x37, 0x02, 0x40, motor, 0x53, 0x20, 0x3A, (uint8_t) id(light_status), 0x39, (uint8_t) id(other_status) };
             id(line).write_array(polls, sizeof(polls));
           }
