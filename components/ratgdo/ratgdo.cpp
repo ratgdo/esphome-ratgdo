@@ -473,29 +473,19 @@ void RATGDOComponent::obstruction_loop()
         //     PULSES_LOWER_LIMIT, current_millis - last_asleep
         // );
 
-        // pulses per CHECK_PERIOD
-        const float normalized_pulses
-            = static_cast<float>(this->isr_store_.obstruction_low_count) * CHECK_PERIOD / (current_millis - last_millis);
         const bool awake = current_millis - last_asleep > ASLEEP_SETTLE_MS;
 #ifdef PROTOCOL_DRYCONTACT
-        // Dry contact: while closing, a check with pulses, but fewer than the normalized pulse
-        // average less PULSES_LOWER_LIMIT, is a beam break. A check with no pulses is handled below.
-        const bool beam_break = awake && *this->door_state == DoorState::CLOSING && this->isr_store_.obstruction_low_count > 0
-            && this->normalized_pulse_average_ > 0
-            && normalized_pulses < this->normalized_pulse_average_ - PULSES_LOWER_LIMIT;
+        const bool beam_break = this->dry_contact_beam_break_(this->isr_store_.obstruction_low_count, current_millis - last_millis, awake);
 #else
-        const bool beam_break = false;
+        constexpr bool beam_break = false;
 #endif
 
-        // check to see if we got more then PULSES_LOWER_LIMIT pulses
-        if (this->isr_store_.obstruction_low_count > PULSES_LOWER_LIMIT) {
-            if (!beam_break) {
-                this->obstruction_state = ObstructionState::CLEAR;
-            }
+        if (beam_break) {
+            this->obstruction_state = ObstructionState::OBSTRUCTED;
+            // check to see if we got more then PULSES_LOWER_LIMIT pulses
+        } else if (this->isr_store_.obstruction_low_count > PULSES_LOWER_LIMIT) {
+            this->obstruction_state = ObstructionState::CLEAR;
             this->flags_.obstruction_sensor_detected = true;
-            if (awake) {
-                this->update_normalized_pulse_average(normalized_pulses);
-            }
         } else if (this->isr_store_.obstruction_low_count == 0) {
             // if there have been no pulses the line is steady high or low
             if (this->input_obst_pin_->digital_read() != this->flags_.obst_sleep_low) {
@@ -509,30 +499,37 @@ void RATGDOComponent::obstruction_loop()
                 }
             }
         }
-        if (beam_break) {
-            this->obstruction_state = ObstructionState::OBSTRUCTED;
-        }
         last_millis = current_millis;
         this->isr_store_.obstruction_low_count = 0;
     }
 }
 
-// Average of normalized pulses (per CHECK_PERIOD) over the last
-// NORMALIZED_PULSE_WINDOW_SIZE CLEAR checks. A check more than PULSES_LOWER_LIMIT
-// below the average is a beam break and is left out.
-void RATGDOComponent::update_normalized_pulse_average(float normalized_pulses)
+#ifdef PROTOCOL_DRYCONTACT
+// While the door is closing, a check that has pulses but more than PULSES_LOWER_LIMIT fewer
+// (per CHECK_PERIOD) than the learned average is a beam break. A check with no pulses is left to
+// the asleep/obstructed check. The average is a block average of the last
+// NORMALIZED_PULSE_WINDOW_SIZE awake checks with more than PULSES_LOWER_LIMIT pulses, leaving out
+// beam breaks.
+bool RATGDOComponent::dry_contact_beam_break_(uint32_t pulses, uint32_t elapsed, bool awake)
 {
-    if (this->normalized_pulse_average_ > 0
-        && normalized_pulses < this->normalized_pulse_average_ - PULSES_LOWER_LIMIT) {
-        return;
+    if (!awake || pulses == 0) {
+        return false;
     }
-    this->normalized_pulse_sum_ += normalized_pulses;
-    if (++this->normalized_pulse_samples_ == NORMALIZED_PULSE_WINDOW_SIZE) {
-        this->normalized_pulse_average_ = this->normalized_pulse_sum_ / NORMALIZED_PULSE_WINDOW_SIZE;
-        this->normalized_pulse_sum_ = 0;
-        this->normalized_pulse_samples_ = 0;
+    const float normalized_pulses = static_cast<float>(pulses) * CHECK_PERIOD / elapsed;
+    if (this->normalized_pulse_average_ > 0 && normalized_pulses < this->normalized_pulse_average_ - PULSES_LOWER_LIMIT) {
+        return *this->door_state == DoorState::CLOSING;
     }
+    if (pulses > PULSES_LOWER_LIMIT) {
+        this->normalized_pulse_sum_ += normalized_pulses;
+        if (++this->normalized_pulse_samples_ == NORMALIZED_PULSE_WINDOW_SIZE) {
+            this->normalized_pulse_average_ = this->normalized_pulse_sum_ / NORMALIZED_PULSE_WINDOW_SIZE;
+            this->normalized_pulse_sum_ = 0;
+            this->normalized_pulse_samples_ = 0;
+        }
+    }
+    return false;
 }
+#endif
 
 void RATGDOComponent::query_status() { this->protocol_.call(QueryStatus { }); }
 
