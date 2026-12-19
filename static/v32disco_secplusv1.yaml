@@ -123,6 +123,16 @@ switch:
     pin: GPIO23
     name: "LASER"
     entity_category: config
+  - platform: template
+    id: ${id_prefix}_beep_on_arrival
+    name: "Beep on arrival"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_turn_on:
+      - lambda: id(${id_prefix}_beeper).set_beep_on_arrival(true);
+    on_turn_off:
+      - lambda: id(${id_prefix}_beeper).set_beep_on_arrival(false);
 
 i2c:
   sda: GPIO19
