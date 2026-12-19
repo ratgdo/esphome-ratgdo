@@ -453,7 +453,7 @@ def test_actions_waiting_too_long_are_dropped(
 @pytest.mark.parametrize("name", ["LIGHT", "LOCK"])
 def test_toggle_behind_a_dropped_command_goes_with_it(sp2: Door, name: str) -> None:
     """ON then TOGGLE means OFF: when the stale ON is dropped, its toggle is too, rather than
-    turning the light on."""
+    turning the light on. The status is read back, as the state was set as if they went out."""
     send = getattr(sp2, name.lower())
     sp2.line_busy()
     m = sp2.mark()
@@ -461,7 +461,7 @@ def test_toggle_behind_a_dropped_command_goes_with_it(sp2: Door, name: str) -> N
     sp2.wait(4000)
     send("TOGGLE")
     sp2.wait(1100).free_line(1000)
-    assert sp2.transmits(m) == []
+    assert sp2.transmits(m, codes=False) == ["GET_STATUS nibble=0 byte1=0 byte2=0"]
     assert len(sp2.logs("too long", m)) == 2
 
 
@@ -520,13 +520,13 @@ def test_door_command_between_press_and_release_follows_the_release(sp2: Door) -
 def test_sync_queues_every_missing_query(sp2: Door) -> None:
     """A sync pass queues a query for each unknown value; the queue spaces them."""
     m = sp2.mark()
-    assert sp2.sync_start().sync_pass()
+    assert sp2.sync_pass()
     sp2.wait(2000)
     assert sp2.timed_transmits(m) == [
-        "1000 GET_STATUS nibble=0 byte1=0 byte2=0 code=0",
-        "1150 GET_OPENINGS nibble=0 byte1=0 byte2=0 code=1",
+        "1000 GET_STATUS nibble=0 byte1=0 byte2=0 code=60",
+        "1150 GET_OPENINGS nibble=0 byte1=0 byte2=0 code=61",
         *(
-            f"{1300 + 150 * kind} GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0 code={kind + 2}"
+            f"{1300 + 150 * kind} GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0 code={kind + 62}"
             for kind in range(5)
         ),
     ]
@@ -535,7 +535,7 @@ def test_sync_queues_every_missing_query(sp2: Door) -> None:
 def test_sync_retry_does_not_duplicate_queued_queries(sp2: Door) -> None:
     sp2.line_busy()
     m = sp2.mark()
-    sp2.sync_start().sync_pass()
+    sp2.sync_pass()
     sp2.wait(500).sync_pass()
     sp2.free_line(2000)
     assert sp2.transmits(m, codes=False) == [
@@ -548,7 +548,7 @@ def test_sync_retry_does_not_duplicate_queued_queries(sp2: Door) -> None:
 def test_sync_asks_for_paired_devices_while_openings_reads_zero(sp2: Door) -> None:
     """A door never opened answers 0 openings, which reads as unknown: the paired device counts
     are still asked for."""
-    sp2.sync_start().sp2_status("CLOSED").openings(0)
+    sp2.sp2_status("CLOSED").openings(0)
     m = sp2.mark()
     sp2.sync_pass()
     sp2.wait(1000)
@@ -558,36 +558,32 @@ def test_sync_asks_for_paired_devices_while_openings_reads_zero(sp2: Door) -> No
     ]
 
 
-def test_normal_sync_never_bumps_the_code(sp2: Door) -> None:
-    """Each retry finds something answered since the last pass: the codes stay consecutive."""
+def test_boot_moves_the_rolling_code_on_before_the_first_sync_query(sp2: Door) -> None:
+    """The rolling code counter is saved to flash only now and then, not after every packet. After
+    a crash, power loss or reset the saved value can be behind the last code the opener accepted,
+    and the opener ignores a code it has already seen. So every boot moves the counter on by 60
+    before the first sync query, unconditionally: the opener can answer queries while it ignores
+    commands with an old code, so answers to the sync prove nothing."""
     m = sp2.mark()
-    sp2.sync_start().sync_pass()
-    sp2.wait(400).sp2_status("CLOSED")  # status and openings out, the status answered
-    assert sp2.sync_pass()
-    sp2.wait(1000).openings(12)
-    assert sp2.sync_pass()
+    sp2.sync_pass()
+    sp2.wait(200)
+    assert sp2.transmits(m)[0] == "GET_STATUS nibble=0 byte1=0 byte2=0 code=60"
+    assert [e.text for e in sp2.logs("Moving the rolling code on", m)] == [
+        "D Moving the rolling code on by 60, past codes sent but not saved before a restart"
+    ]
+
+
+def test_a_later_sync_does_not_move_the_code_again(sp2: Door) -> None:
+    sp2.sync_pass()
+    sp2.wait(1500).sp2_status("CLOSED").openings(12)
     for kind in range(5):
         sp2.paired(kind, 1)
     assert not sp2.sync_pass()
-    assert sp2.logs("No answer to sync", m) == []
-    codes = [int(t.rsplit("code=", 1)[1]) for t in sp2.transmits(m)]
-    assert codes == list(range(len(codes)))
-
-
-def test_stuck_sync_bumps_the_code_once(sp2: Door) -> None:
-    """A retry pass that finds nothing answered since the last one moves the rolling code on by
-    60, once per sync, even after a status nobody asked for filled in the door state."""
     m = sp2.mark()
-    sp2.sync_start().sync_pass()
-    sp2.wait(1500).sp2_status("CLOSED")  # all 7 out; only the status is answered
-    sp2.sync_pass()  # progress: no bump
-    sp2.wait(1500).sync_pass()  # nothing answered: bump
-    sp2.wait(1500).sync_pass()  # still nothing: no second bump
-    sp2.wait(1500)
-    codes = [int(t.rsplit("code=", 1)[1]) for t in sp2.transmits(m)]
-    steps = [b - a for a, b in zip(codes, codes[1:], strict=False)]
-    assert sorted(set(steps)) == [1, 61] and steps.count(61) == 1
-    assert len(sp2.logs("No answer to sync", m)) == 1
+    sp2.openings(0).sync_pass()  # a sync() later in the same boot
+    sp2.wait(200)
+    assert sp2.transmits(m) == ["GET_OPENINGS nibble=0 byte1=0 byte2=0 code=67"]
+    assert sp2.logs("Moving the rolling code on", m) == []
 
 
 def test_clear_all_paired_devices_sends_everything_spaced(sp2: Door) -> None:
@@ -625,4 +621,80 @@ def test_learn_sends_its_pair_then_status(sp2: Door, on: bool, second: int) -> N
         "1000 LEARN nibble=0 byte1=0 byte2=0 code=0",
         f"1150 LEARN nibble={second} byte1=0 byte2=0 code=1",
         "1300 GET_STATUS nibble=0 byte1=0 byte2=0 code=2",
+    ]
+
+
+def test_close_at_closed_cancels_a_queued_open(sp2: Door) -> None:
+    """A Close that sends nothing, as the door is closed, still calls off an Open waiting on a
+    busy line, as a Stop at rest does."""
+    sp2.sp2_status("CLOSED").line_busy()
+    m = sp2.mark()
+    sp2.open().close()
+    sp2.free_line(1000)
+    assert sp2.transmits(m) == []
+
+
+def test_repeated_close_by_toggle_moves_the_door_once(sp2: Door) -> None:
+    """Without obstruction sensors a Close goes out as a TOGGLE. Two of them on a busy line are
+    one Close, not a toggle that cancels the other."""
+    sp2.sp2_status("OPEN").line_busy()
+    m = sp2.mark()
+    sp2.close().close()
+    sp2.free_line(1000)
+    assert sp2.transmits(m, codes=False) == [
+        "DOOR_ACTION nibble=2 byte1=1 byte2=1",
+        "DOOR_ACTION nibble=2 byte1=0 byte2=1",
+    ]
+
+
+def test_close_replacing_a_queued_move_to_position_calls_off_its_stop(
+    sp2: Door,
+) -> None:
+    """The Close goes out in place of the move, and the move's timer must not stop it halfway."""
+    sp2.sp2_status("CLOSED").durations(20, 20).line_busy()
+    sp2.position(0.5)
+    m = sp2.mark()
+    sp2.sp2_status("STOPPED").close().free_line(300)
+    sp2.sp2_status("CLOSING").wait(15000)
+    assert sp2.transmits(m, codes=False) == [
+        "DOOR_ACTION nibble=2 byte1=1 byte2=1",
+        "DOOR_ACTION nibble=2 byte1=0 byte2=1",
+    ]
+
+
+def test_evicted_light_takes_its_toggle_and_reads_the_status(sp2: Door) -> None:
+    """A door command evicts the oldest other command from a full queue: a light ON goes with the
+    TOGGLE behind it, and the status is read back."""
+    sp2.sp2_status("CLOSED").line_busy()
+    m = sp2.mark()
+    sp2.light(True).light("TOGGLE")
+    for seconds in range(QUEUE_SIZE - 2):
+        sp2.sp2_command(SET_TTC, 0, 0, seconds)
+    sp2.open()
+    assert [e.text for e in sp2.logs("queue full", m)] == [
+        "W Command queue full, dropping command: LIGHT",
+        "W Command queue full, dropping command: LIGHT",
+    ]
+    sp2.free_line((QUEUE_SIZE + 2) * 150)
+    assert sp2.transmits(m, codes=False) == [
+        "DOOR_ACTION nibble=1 byte1=1 byte2=1",
+        "DOOR_ACTION nibble=1 byte1=0 byte2=1",
+        *(
+            f"SET_TTC nibble=0 byte1=0 byte2={seconds}"
+            for seconds in range(QUEUE_SIZE - 2)
+        ),
+        "GET_STATUS nibble=0 byte1=0 byte2=0",
+    ]
+
+
+def test_action_that_waited_too_long_in_a_long_queue_is_dropped(sp2: Door) -> None:
+    """Checked before each packet, not only after a failed send: a light queued behind another
+    command, with the line free just before 5 s, goes stale while it waits for the gap."""
+    sp2.line_busy()
+    m = sp2.mark()
+    sp2.sp2_command(SET_TTC).light(True)
+    sp2.wait(4950).free_line(1000)
+    assert sp2.transmits(m, codes=False) == [
+        "SET_TTC nibble=0 byte1=0 byte2=0",
+        "GET_STATUS nibble=0 byte1=0 byte2=0",
     ]

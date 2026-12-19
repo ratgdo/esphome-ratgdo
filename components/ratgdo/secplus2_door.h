@@ -69,6 +69,40 @@ struct Command {
     }
 };
 
+// The nibble of a door, light or lock command that toggles instead of naming a state
+static constexpr uint8_t TOGGLE_NIBBLE = static_cast<uint8_t>(DoorAction::TOGGLE);
+static_assert(static_cast<uint8_t>(LightAction::TOGGLE) == TOGGLE_NIBBLE && static_cast<uint8_t>(LockAction::TOGGLE) == TOGGLE_NIBBLE,
+    "door, light and lock commands share the toggle nibble");
+
+// A door command is a button press then its release: byte1 says which, byte2 is always 1
+static constexpr uint8_t DOOR_BUTTON_PRESSED = 1;
+static constexpr uint8_t DOOR_BUTTON_RELEASED = 0;
+static constexpr uint8_t DOOR_ACTION_BYTE2 = 1;
+inline Command door_press(DoorAction action)
+{
+    return Command(CommandType::DOOR_ACTION, static_cast<uint8_t>(action), DOOR_BUTTON_PRESSED, DOOR_ACTION_BYTE2);
+}
+inline Command door_release(uint8_t action_nibble)
+{
+    return Command(CommandType::DOOR_ACTION, action_nibble, DOOR_BUTTON_RELEASED, DOOR_ACTION_BYTE2);
+}
+inline bool is_door_press(const Command& cmd) { return cmd.type == CommandType::DOOR_ACTION && cmd.byte1 == DOOR_BUTTON_PRESSED; }
+
+// CLEAR_PAIRED_DEVICES numbers the kinds from 0 for remotes: one below PairedDevice, where 0 is ALL
+inline Command clear_paired_command(PairedDevice kind)
+{
+    return Command(CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(kind) - static_cast<uint8_t>(PairedDevice::REMOTE));
+}
+
+// LEARN nibbles, as the wall control's learn button sends them
+static constexpr uint8_t LEARN_NIBBLE_IDLE = 0;
+static constexpr uint8_t LEARN_NIBBLE_ACTIVATE = 1;
+
+// A queued command keeps the low 16 bits of millis() to stay small; that times a wait of a few
+// seconds, which is all it is used for
+inline uint16_t short_ms(uint32_t ms) { return static_cast<uint16_t>(ms); }
+inline uint16_t short_ms_since(uint16_t then, uint16_t now) { return static_cast<uint16_t>(now - then); }
+
 // The door commands, outgoing command queue, sync queries and status decoding of Secplus2, split
 // out so unit tests can build them against a fake host instead of ESPHome, as DoorControl is for
 // RATGDOComponent. Host is the class that derives from this one (CRTP): Secplus2 on the device. The
@@ -83,39 +117,46 @@ struct Command {
 // A newer absolute door, light or lock command (not a toggle) replaces the queued ones of its type;
 // a toggle cancels a queued toggle of its type, and queues behind an absolute one. A query is not
 // queued again while an identical one waits at the tail. A door, light or lock command that waits
-// longer than MAX_ACTION_WAIT_MS on a busy line is dropped. Queued commands carry no callbacks.
+// longer than MAX_ACTION_WAIT_MS is dropped. Queued commands carry no callbacks.
 template <typename Host>
 class Secplus2Door {
 public:
-    void door_action(DoorAction action);
+    // toggle_closes: a TOGGLE sent for a Close, on openers that ignore CLOSE. It replaces queued
+    // door commands as a CLOSE would, rather than cancelling a queued toggle
+    void door_action(DoorAction action, bool toggle_closes = false);
     // Drops the door commands not yet sent; true if there were any. DoorControl's Stop at rest
     // calls it, so a Stop always calls off a move that has not gone out yet.
     bool cancel_queued_door_commands();
 
     // The worst case, everything at once: a sync's 7 queries, a clear of all paired devices (4
     // clears, a status and 5 paired device queries), a learn pair and its status, and a door, a
-    // light and a lock command: 22. Each entry is 8 bytes, so 192 bytes of RAM
+    // light and a lock command: 22. Each entry is 10 bytes, so 240 bytes of RAM
     static constexpr uint8_t COMMAND_QUEUE_SIZE = 24;
     // From one packet to the next, and from a press to its release. The press to release and learn
     // steps were already 150 ms apart; the ratgdo firmware spaces its whole send queue the same
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
-    // How long a door, light or lock command may wait on a busy line, and when to warn about it
+    // After a door press goes out, how long the same press counts as a repeat while the door has
+    // not reported a state since. The opener reports within a few hundred ms; DoorControl's own
+    // retries come later than this
+    static constexpr uint32_t DOOR_REPORT_WAIT_MS = 1000;
+    // How long a door, light or lock command may wait to go out, and when to warn about a busy line
     static constexpr uint16_t MAX_ACTION_WAIT_MS = 5000;
-    // Added to the rolling code once per sync() when the opener does not answer, in case a crash
-    // lost the last saved code. A guess: the code is saved at most once a minute
+    // Added to the rolling code once on every boot, before the first sync query: the counter is
+    // saved to flash only now and then, so after a crash or reset the saved value can be behind
+    // codes the opener already accepted. See sync_pass(); do not remove it or make it conditional.
+    // A guess at how many codes can go unsaved: the counter is written at most once per
+    // preferences flash_write_interval (1min in base.yaml), a YAML setting no build check can see
     static constexpr uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
 
 protected:
-    void door_command(DoorAction action);
     // The door, light, lock, obstruction and learn states in a STATUS packet
     void status_received(const Command& cmd);
 
     // The only way a command goes out
-    void queue_command(const Command& cmd);
+    void queue_command(const Command& cmd, bool toggle_closes = false);
     void query_status() { this->queue_command(CommandType::GET_STATUS); }
     void query_openings() { this->queue_command(CommandType::GET_OPENINGS); }
     void query_paired_devices(PairedDevice kind);
-
     // All kinds, ALL to ACCESSORY
     void query_paired_devices();
     void clear_paired_devices(PairedDevice kind);
@@ -123,53 +164,80 @@ protected:
     void inactivate_learn();
 
     // One sync pass: queues a query for every value still unknown (door state, openings, then the
-    // paired device counts ALL to ACCESSORY); false once all are known. A pass that finds nothing
-    // answered since the previous one bumps the rolling code, once per sync.
+    // paired device counts ALL to ACCESSORY); false once all are known. The first pass after boot
+    // moves the rolling code on first.
     bool sync_pass();
-    void sync_reset()
-    {
-        this->sync_missing_ = SYNC_FIRST_PASS;
-        this->sync_bumped_ = false;
-    }
-    static constexpr uint8_t SYNC_FIRST_PASS = 0xFF; // no pass yet: a bit for each value, and more
 
     // Sends the next packet once the gap since the last one has passed. False when it waits on a
-    // busy line.
-    bool transmit_queued();
+    // busy line. now is millis(), read once by the caller
+    bool transmit_queued(uint32_t now);
     // A packet is waiting to go out: the queue, or a release
     bool has_queued_packet() const { return !this->queue_.empty() || this->release_pending_; }
 
     Host* host_() { return static_cast<Host*>(this); }
 
-    struct QueuedCommand {
-        Command cmd;
-        uint16_t queued_ms; // low 16 bits of millis() when queued
-    };
     enum class Kind : uint8_t {
         QUERY, // asks for a value; asking twice in a row changes nothing
         ABSOLUTE, // a door, light or lock command that names the state it wants
         TOGGLE, // a door, light or lock toggle, relative to the state before it
         OTHER,
     };
-    static Kind kind_(const Command& cmd);
-    // A bit for each value sync() still waits for, in sync_pass()'s order
-    uint8_t sync_missing_values_();
-    // Removes the queued entries pred(entry) is true for, keeping the order
-    template <typename Pred>
-    void erase_if_(Pred&& pred);
-    void drop_stale_();
-    void line_busy_();
+    struct QueuedCommand {
+        Command cmd;
+        uint16_t queued_ms; // short_ms() when queued
+        bool toggle_closes; // see door_action()
+        bool marked; // chosen for remove_marked_()
+
+        Kind kind() const
+        {
+            switch (this->cmd.type) {
+            case CommandType::GET_STATUS:
+            case CommandType::GET_OPENINGS:
+            case CommandType::GET_PAIRED_DEVICES:
+                return Kind::QUERY;
+            case CommandType::DOOR_ACTION:
+            case CommandType::LIGHT:
+            case CommandType::LOCK:
+                return this->cmd.nibble == TOGGLE_NIBBLE && !this->toggle_closes ? Kind::TOGGLE : Kind::ABSOLUTE;
+            default:
+                return Kind::OTHER;
+            }
+        }
+    };
+    // Why queued commands are removed before they go out: each logs its own line
+    enum class Removal : uint8_t {
+        REPLACED, // by a newer absolute command of its type
+        TOGGLED_BACK, // a toggle undid it
+        CANCELLED, // a Stop at rest
+        QUEUE_FULL, // to make room for a door command
+        WAITED_TOO_LONG,
+    };
+    static bool is_door_(const Command& cmd) { return cmd.type == CommandType::DOOR_ACTION; }
+    // Every queued command leaves early through here: the marked ones go, and so do the toggles
+    // behind a removed absolute command of their type. DoorControl hears of a removed door
+    // command. True if a light or lock command was removed
+    bool remove_marked_(Removal why);
+    static void log_removed_(Removal why, const Command& cmd);
+    void add_(const QueuedCommand& added);
+    bool repeats_sent_press_(const Command& cmd, bool toggle_closes, uint32_t now) const;
+    void refresh_status_(uint16_t queued_ms);
+    void drop_stale_(uint32_t now);
+    void line_busy_(uint32_t now);
     void line_free_();
 
     uint32_t last_tx_ms_ { 0 };
     uint32_t release_code_ { 0 }; // the rolling code the press went out with
-    uint32_t busy_since_ms_ { 0 }; // first failed attempt on a busy line, 0 while it is free
+    uint32_t busy_since_ms_ { 0 }; // first failed attempt on a busy line
+    uint32_t sent_press_ms_ { 0 }; // the last door press that went out, and when
     StaticVector<QueuedCommand, COMMAND_QUEUE_SIZE> queue_;
     uint8_t release_nibble_ { 0 };
-    uint8_t sync_missing_ { SYNC_FIRST_PASS }; // what the last sync pass found unknown
+    uint8_t sent_press_nibble_ { 0 };
+    bool sent_press_toggle_closes_ { false };
+    bool sent_press_unanswered_ { false }; // no STATUS since that press
     bool release_pending_ { false };
+    bool line_busy_now_ { false }; // the last attempt found the line busy
     bool busy_warned_ { false };
-    bool sync_bumped_ { false };
+    bool boot_code_moved_on_ { false }; // never reset: once per boot
 };
 
 } // namespace esphome::ratgdo::secplus2

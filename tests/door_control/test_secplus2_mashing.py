@@ -1,0 +1,264 @@
+"""Security+ 2.0 button mashing: the same door, light or lock button pressed several times in a
+row, while the line is busy (the presses queue) and while it is free. A simulated opener answers
+each door press it receives with the door's new state, so every case checks both the packets that
+went out and where the door ends up."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import pytest
+
+from .door import Door
+
+CLOSE, OPEN, TOGGLE, STOP = 0, 1, 2, 3  # DoorAction, the nibble of a DOOR_ACTION press
+TRAVEL_MS = 10000
+STATUS_DELAY_MS = (
+    300  # from a press reaching the opener to its STATUS with the new state
+)
+MASH_GAP_MS = 100  # between presses of the same button
+
+
+class Opener:
+    """A Security+ 2.0 opener on the other end of the line. It reacts to each door press it gets
+    and reports the new state STATUS_DELAY_MS later; a move ends TRAVEL_MS after it starts.
+    Without obstruction sensors it ignores CLOSE, which is why DoorControl sends a TOGGLE."""
+
+    def __init__(self, door: Door, state: str, *, sensors: bool) -> None:
+        self.door = door
+        self.state = state
+        self.sensors = sensors
+        self.last_move = "CLOSING"
+        self.reported = state
+        self.report_at: int | None = None
+        self.move_ends_at: int | None = None
+        self.seen = door.mark()
+        door.sp2_status(state)
+
+    def press(self, action: int) -> None:
+        moving = self.state in ("OPENING", "CLOSING")
+        new = self.state
+        if action == OPEN and self.state in ("CLOSED", "STOPPED", "CLOSING"):
+            new = "OPENING"
+        elif action == CLOSE and self.sensors and self.state in ("OPEN", "STOPPED"):
+            new = "CLOSING"
+        elif action == STOP and moving:
+            new = "STOPPED"
+        elif action == TOGGLE:
+            new = {
+                "OPEN": "CLOSING",
+                "CLOSED": "OPENING",
+                "OPENING": "STOPPED",
+                "CLOSING": "OPENING",
+                "STOPPED": "OPENING" if self.last_move == "CLOSING" else "CLOSING",
+            }[self.state]
+        if new == self.state:
+            return
+        self.state = new
+        if new in ("OPENING", "CLOSING"):
+            self.last_move = new
+            self.move_ends_at = self.door.now + TRAVEL_MS
+        else:
+            self.move_ends_at = None
+        self.report_at = self.door.now + STATUS_DELAY_MS
+
+    def run(self, ms: int) -> None:
+        for _ in range(ms // 10):
+            self.door.wait(10)
+            mark = self.door.mark()
+            for packet in self.door.transmits(self.seen, codes=False):
+                if packet.startswith("DOOR_ACTION") and " byte1=1 " in packet:
+                    self.press(int(packet.split("nibble=")[1].split()[0]))
+            self.seen = mark
+            now = self.door.now
+            if self.move_ends_at is not None and now >= self.move_ends_at:
+                self.state = "OPEN" if self.state == "OPENING" else "CLOSED"
+                self.move_ends_at = None
+                self.report_at = now
+            if self.report_at is not None and now >= self.report_at:
+                self.report_at = None
+                if self.reported != self.state:
+                    self.reported = self.state
+                    self.door.sp2_status(self.state)
+
+
+def presses(door: Door, mark: int) -> list[int]:
+    """The door presses sent, by DoorAction nibble. Each one's release must follow it with the
+    same nibble and rolling code."""
+    sent = [t for t in door.transmits(mark) if t.startswith("DOOR_ACTION")]
+    pressed = []
+    for press, release in zip(sent[::2], sent[1::2], strict=True):
+        assert " byte1=1 " in press
+        assert release == press.replace(" byte1=1 ", " byte1=0 ")
+        pressed.append(int(press.split("nibble=")[1].split()[0]))
+    return pressed
+
+
+def mash(door: Door, opener: Opener, button: Callable[[], Door], times: int) -> None:
+    for i in range(times):
+        if i:
+            opener.run(MASH_GAP_MS)
+        button()
+
+
+@pytest.fixture(params=[True, False], ids=["sensors_close", "no_sensors_toggle"])
+def sensors(request: pytest.FixtureRequest) -> bool:
+    return bool(request.param)
+
+
+@pytest.fixture(params=[True, False], ids=["busy_line", "free_line"])
+def busy(request: pytest.FixtureRequest) -> bool:
+    return bool(request.param)
+
+
+def setup(sp2: Door, state: str, *, sensors: bool, busy: bool) -> tuple[Opener, int]:
+    sp2.durations(TRAVEL_MS / 1000, TRAVEL_MS / 1000)
+    if sensors:
+        sp2.obstruction_sensor()
+    opener = Opener(sp2, state, sensors=sensors)
+    sp2.line_busy(busy)
+    return opener, sp2.mark()
+
+
+def settle(sp2: Door, opener: Opener, *, busy: bool) -> None:
+    if busy:
+        opener.run(1000)
+        sp2.line_busy(False)
+    opener.run(TRAVEL_MS + 5000)
+
+
+def close_nibble(sensors: bool) -> int:
+    return CLOSE if sensors else TOGGLE
+
+
+@pytest.mark.parametrize("times", [2, 3, 4])
+def test_close_mashed_from_open_closes_once(
+    sp2: Door, sensors: bool, busy: bool, times: int
+) -> None:
+    opener, m = setup(sp2, "OPEN", sensors=sensors, busy=busy)
+    mash(sp2, opener, sp2.close, times)
+    settle(sp2, opener, busy=busy)
+    assert presses(sp2, m) == [close_nibble(sensors)]
+    assert opener.state == "CLOSED"
+    assert sp2.state == "CLOSED"
+
+
+@pytest.mark.parametrize("times", [2, 3])
+def test_open_mashed_from_closed_opens_once(
+    sp2: Door, sensors: bool, busy: bool, times: int
+) -> None:
+    opener, m = setup(sp2, "CLOSED", sensors=sensors, busy=busy)
+    mash(sp2, opener, sp2.open, times)
+    settle(sp2, opener, busy=busy)
+    assert presses(sp2, m) == [OPEN]
+    assert opener.state == "OPEN"
+
+
+def test_close_open_close_from_open_closes_once(sp2: Door, sensors: bool) -> None:
+    """On a busy line each newer command replaces the one queued before it."""
+    opener, m = setup(sp2, "OPEN", sensors=sensors, busy=True)
+    sp2.close().open().close()
+    settle(sp2, opener, busy=True)
+    assert presses(sp2, m) == [close_nibble(sensors)]
+    assert opener.state == "CLOSED"
+
+
+def test_open_then_close_from_closed_leaves_it_closed(sp2: Door, sensors: bool) -> None:
+    """The Close replaces the queued Open. With sensors it goes out as a CLOSE, which a closed
+    door ignores; without them a Close at CLOSED sends nothing and calls the Open off."""
+    opener, m = setup(sp2, "CLOSED", sensors=sensors, busy=True)
+    sp2.open().close()
+    settle(sp2, opener, busy=True)
+    assert presses(sp2, m) == ([CLOSE] if sensors else [])
+    assert opener.state == "CLOSED"
+
+
+def test_close_mashed_while_closing_sends_nothing_more(
+    sp2: Door, sensors: bool
+) -> None:
+    opener, m = setup(sp2, "OPEN", sensors=sensors, busy=False)
+    sp2.close()
+    opener.run(1000)
+    assert opener.state == "CLOSING"
+    sp2.line_busy()
+    mash(sp2, opener, sp2.close, 3)
+    settle(sp2, opener, busy=True)
+    assert presses(sp2, m) == [close_nibble(sensors)]
+    assert opener.state == "CLOSED"
+
+
+def test_close_mashed_while_opening_stops_then_closes(
+    sp2: Door, sensors: bool, busy: bool
+) -> None:
+    """A Close while opening stops the door first, then closes it: never a second toggle that
+    leaves it opening."""
+    opener, m = setup(sp2, "CLOSED", sensors=sensors, busy=False)
+    sp2.open()
+    opener.run(1000)
+    assert opener.state == "OPENING"
+    m = sp2.mark()
+    sp2.line_busy(busy)
+    mash(sp2, opener, sp2.close, 3)
+    settle(sp2, opener, busy=busy)
+    assert presses(sp2, m) == [STOP, close_nibble(sensors)]
+    assert opener.state == "CLOSED"
+
+
+def test_stop_mashed_while_moving_stops_once(
+    sp2: Door, sensors: bool, busy: bool
+) -> None:
+    opener, _ = setup(sp2, "CLOSED", sensors=sensors, busy=False)
+    sp2.open()
+    opener.run(1000)
+    m = sp2.mark()
+    sp2.line_busy(busy)
+    mash(sp2, opener, sp2.stop, 3)
+    settle(sp2, opener, busy=busy)
+    assert presses(sp2, m) == [STOP]
+    assert opener.state == "STOPPED"
+
+
+@pytest.mark.parametrize(
+    ("times", "sent", "end"), [(2, [], "OPEN"), (3, [TOGGLE], "CLOSED")]
+)
+def test_toggle_mashed_on_a_busy_line_nets_out(
+    sp2: Door, sensors: bool, times: int, sent: list[int], end: str
+) -> None:
+    """Queued user toggles cancel in pairs: an even number sends nothing."""
+    opener, m = setup(sp2, "OPEN", sensors=sensors, busy=True)
+    for _ in range(times):
+        sp2.toggle()
+    settle(sp2, opener, busy=True)
+    assert presses(sp2, m) == sent
+    assert opener.state == end
+
+
+@pytest.mark.parametrize("name", ["light", "lock"])
+@pytest.mark.parametrize(("times", "sent"), [(2, 0), (3, 1)])
+def test_light_and_lock_toggle_mashed_on_a_busy_line_nets_out(
+    sp2: Door, name: str, times: int, sent: int
+) -> None:
+    sp2.line_busy()
+    m = sp2.mark()
+    for _ in range(times):
+        getattr(sp2, name)("TOGGLE")
+    sp2.free_line(2000)
+    assert (
+        sp2.transmits(m, codes=False)
+        == [f"{name.upper()} nibble=2 byte1=0 byte2=0"] * sent
+    )
+
+
+def test_close_mashed_while_its_release_waits_keeps_the_pair(
+    sp2: Door, sensors: bool
+) -> None:
+    """The press went out and the line went busy before its release: the release still goes
+    out next, with the press's code, and the later presses add no move."""
+    opener, m = setup(sp2, "OPEN", sensors=sensors, busy=False)
+    sp2.close()
+    opener.run(50)
+    sp2.line_busy()
+    mash(sp2, opener, sp2.close, 3)
+    settle(sp2, opener, busy=True)
+    assert presses(sp2, m) == [close_nibble(sensors)]
+    assert opener.state == "CLOSED"

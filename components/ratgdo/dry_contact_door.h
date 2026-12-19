@@ -14,6 +14,8 @@ template <typename Host>
 class DryContactDoor {
 public:
     void door_action(DoorAction action);
+    // Nothing is queued here, so a toggle sent for a Close is just a toggle
+    void door_action(DoorAction action, bool /* toggle_closes */) { this->door_action(action); }
     // DoorControl's Stop at rest calls off a door command not yet sent; none waits here
     bool cancel_queued_door_commands() { return false; }
     void set_open_limit(bool state);

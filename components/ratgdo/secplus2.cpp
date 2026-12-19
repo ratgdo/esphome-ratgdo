@@ -44,7 +44,7 @@ namespace secplus2 {
     {
         // Send what waits before reading; a packet waiting on a busy line keeps the loop here
         if (this->has_queued_packet()) {
-            if (!this->transmit_queued()) {
+            if (!this->transmit_queued(App.get_loop_component_start_time())) {
                 return;
             }
         }
@@ -71,8 +71,7 @@ namespace secplus2 {
 
     void Secplus2::sync_helper()
     {
-        // Queues every query still unanswered; a pass with nothing answered since the last one
-        // bumps the code
+        // Queues a query for every value still unknown
         if (!this->sync_pass()) {
             return;
         }
@@ -97,7 +96,6 @@ namespace secplus2 {
         this->sync_start_ = millis();
         this->sync_delay_ = 500;
         this->sync_tries_ = 0;
-        this->sync_reset();
         this->sync_helper();
     }
 

@@ -412,7 +412,8 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
 #else
             // As a Close from STOPPED: openers without obstruction sensors ignore CLOSE, so TOGGLE,
             // and on limit-switch boards the one button unless a close output is fitted
-            this->door_action(this->close_action_());
+            const DoorAction close_action = this->close_action_();
+            this->door_action(close_action, close_action == DoorAction::TOGGLE);
 #endif
         }
         break;
@@ -562,7 +563,10 @@ void DoorControl<Host>::door_close()
             this->host_()->enc_intended_dir_ = -1;
         }
 #endif
-        this->door_action(close_action);
+        this->door_action(close_action, use_toggle);
+    } else if (this->host_()->protocol_.cancel_queued_door_commands()) {
+        // Already closed, so nothing is sent; an Open still waiting would undo the Close
+        ESP_LOGD(TAG, "Door already closed, cancelled the door commands not yet sent");
     }
 
     if (*this->host_()->closing_duration > 0) {
@@ -599,10 +603,8 @@ void DoorControl<Host>::door_stop()
         ESP_LOGD(TAG, "Stop already sent, waiting for the door to stop");
     } else if (*this->host_()->door_state != DoorState::OPENING && *this->host_()->door_state != DoorState::CLOSING) {
         // A door command not yet sent would start the door after this Stop: call it off too
+        // cancel_queued_door_commands() tells door_command_dropped() what it removed
         const bool unsent = this->host_()->protocol_.cancel_queued_door_commands();
-        if (unsent) {
-            this->door_command_dropped();
-        }
         if (!cancelled && !unsent) {
             ESP_LOGW(TAG, "The door is not moving.");
         }
@@ -620,6 +622,14 @@ void DoorControl<Host>::door_command_dropped()
 #ifdef RATGDO_USE_ENCODER
     this->host_()->enc_intended_dir_ = 0; // no move under way to correct
 #endif
+}
+
+template <typename Host>
+void DoorControl<Host>::door_command_replaced()
+{
+    // Its move to a position would send a STOP into the command that replaced it. The direction is
+    // left alone: the newer command set it before it was queued
+    this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
 }
 
 template <typename Host>
@@ -650,23 +660,23 @@ void DoorControl<Host>::door_toggle()
 }
 
 template <typename Host>
-void DoorControl<Host>::door_action(DoorAction action)
+void DoorControl<Host>::door_action(DoorAction action, bool toggle_closes)
 {
 #ifdef RATGDO_USE_CLOSING_DELAY
     if (*this->host_()->closing_delay > 0 && (action == DoorAction::CLOSE || (action == DoorAction::TOGGLE && *this->host_()->door_state != DoorState::CLOSED))) {
         this->host_()->door_action_delayed = DoorActionDelayed::YES;
-        this->host_()->set_timeout(TIMEOUT_DOOR_ACTION, *this->host_()->closing_delay * 1000, [this, action] {
+        this->host_()->set_timeout(TIMEOUT_DOOR_ACTION, *this->host_()->closing_delay * 1000, [this, action, toggle_closes] {
             this->host_()->door_action_delayed = DoorActionDelayed::NO;
-            this->send_action_(action);
+            this->send_action_(action, toggle_closes);
         });
         return;
     }
 #endif
-    this->send_action_(action);
+    this->send_action_(action, toggle_closes);
 }
 
 template <typename Host>
-void DoorControl<Host>::send_action_(DoorAction action)
+void DoorControl<Host>::send_action_(DoorAction action, bool toggle_closes)
 {
     [[maybe_unused]] const DoorState state = *this->host_()->door_state; // read by encoder and dry contact builds
 #ifdef RATGDO_USE_ENCODER
@@ -709,7 +719,7 @@ void DoorControl<Host>::send_action_(DoorAction action)
     }
 #endif
 #endif
-    this->host_()->protocol_.door_action(action);
+    this->host_()->protocol_.door_action(action, toggle_closes);
 }
 
 template <typename Host>

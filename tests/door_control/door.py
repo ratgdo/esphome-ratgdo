@@ -55,7 +55,6 @@ SECPLUS2_ONLY = {
     "dc_sp2_lock",
     "dc_sp2_query_status",
     "dc_sp2_command",
-    "dc_sp2_sync_start",
     "dc_sp2_sync_pass",
     "dc_sp2_clear_paired",
     "dc_sp2_learn",
@@ -152,7 +151,6 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_light": ([h, ctypes.c_int], None),
         "dc_sp2_lock": ([h, ctypes.c_int], None),
         "dc_sp2_query_status": ([h], None),
-        "dc_sp2_sync_start": ([h], None),
         "dc_sp2_sync_pass": ([h], ctypes.c_int),
         "dc_sp2_clear_paired": ([h, ctypes.c_int], None),
         "dc_sp2_learn": ([h, ctypes.c_int], None),
@@ -375,11 +373,6 @@ class Door:
     def query_status(self) -> Door:
         """Security+ 2.0: a GET_STATUS packet, as Secplus2::query_status() sends it."""
         return self._call(self.lib.dc_sp2_query_status)
-
-    def sync_start(self) -> Door:
-        """Security+ 2.0: what sync() does before its first pass."""
-        self.lib.dc_sp2_sync_start(self.h)
-        return self
 
     def clear_paired(self, kind: int) -> Door:
         """Security+ 2.0: clear paired devices, by PairedDevice (0 ALL to 4 ACCESSORY)."""

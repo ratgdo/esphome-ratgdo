@@ -211,7 +211,7 @@ namespace ratgdo {
         friend class dry_contact::DryContactDoor<FakeProtocol>;
 
         // An "action" event as well, when the action reached the opener (pulsed the button)
-        void door_action(DoorAction action);
+        void door_action(DoorAction action, bool toggle_closes = false);
 
         FakeHost* host { nullptr };
         FakeHost* ratgdo_ { nullptr };
@@ -245,11 +245,10 @@ namespace ratgdo {
         using Door::queue_command;
         using Door::status_received;
         using Door::sync_pass;
-        using Door::sync_reset;
         using Door::transmit_queued;
 
         // An "action" event as well, before the packets
-        void door_action(DoorAction action);
+        void door_action(DoorAction action, bool toggle_closes = false);
 
         bool transmit_packet(const secplus2::Command& p, uint32_t code)
         {
@@ -426,7 +425,7 @@ namespace ratgdo {
                 if (this->protocol_.has_queued_packet() && g_now < target
                     && (next == this->timers_.end() || g_now + 1 < next->due)) {
                     g_now++;
-                    this->protocol_.transmit_queued();
+                    this->protocol_.transmit_queued(millis());
                     continue;
                 }
 #endif
@@ -525,7 +524,7 @@ namespace ratgdo {
     }
     void FakeScheduler::cancel_timeout(FakeHost* host, uint32_t id) { host->cancel_timeout(id); }
 #elif defined(PROTOCOL_DRYCONTACT)
-    void FakeProtocol::door_action(DoorAction action)
+    void FakeProtocol::door_action(DoorAction action, bool /* toggle_closes */)
     {
         const size_t before = g_events.size();
         dry_contact::DryContactDoor<FakeProtocol>::door_action(action);
@@ -534,10 +533,10 @@ namespace ratgdo {
         }
     }
 #elif defined(PROTOCOL_SECPLUSV2)
-    void FakeProtocol::door_action(DoorAction action)
+    void FakeProtocol::door_action(DoorAction action, bool toggle_closes)
     {
         event("action %s", DoorAction_to_string(action));
-        secplus2::Secplus2Door<FakeProtocol>::door_action(action);
+        secplus2::Secplus2Door<FakeProtocol>::door_action(action, toggle_closes);
     }
 #endif
 
@@ -665,7 +664,7 @@ void dc_sp2_line_busy(FakeHost* h, int busy) { h->protocol_.line_busy = busy; }
 void dc_sp2_transmit(FakeHost* h)
 {
     if (h->protocol_.has_queued_packet()) {
-        h->protocol_.transmit_queued();
+        h->protocol_.transmit_queued(esphome::millis());
     }
 }
 // Secplus2::light_action(), lock_action() and query_status(): one packet each, which advances the
@@ -685,7 +684,6 @@ void dc_sp2_query_status(FakeHost* h) { h->protocol_.query_status(); }
 void dc_sp2_advance_code(FakeHost* h, int delta) { h->protocol_.increment_rolling_code_counter(delta); }
 // What sync() does before its first pass, and one pass of Secplus2::sync_helper(); 1 while
 // something is still unknown
-void dc_sp2_sync_start(FakeHost* h) { h->protocol_.sync_reset(); }
 int dc_sp2_sync_pass(FakeHost* h) { return h->protocol_.sync_pass(); }
 // Secplus2::call()'s clear_paired_devices (by PairedDevice), activate_learn and inactivate_learn
 void dc_sp2_clear_paired(FakeHost* h, int kind) { h->protocol_.clear_paired_devices(static_cast<esphome::ratgdo::PairedDevice>(kind)); }

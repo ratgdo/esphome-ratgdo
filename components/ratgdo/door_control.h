@@ -55,7 +55,10 @@ public:
     void door_stop();
     // A door command the protocol dropped before it went out: what was timed from it is called off
     void door_command_dropped();
-    void door_action(DoorAction action);
+    // A door command the protocol replaced with a newer one before it went out
+    void door_command_replaced();
+    // toggle_closes: a TOGGLE sent for a Close (see close_action_())
+    void door_action(DoorAction action, bool toggle_closes = false);
     void door_move_to_position(float position);
 
 #ifdef RATGDO_USE_ENCODER
@@ -74,7 +77,7 @@ protected:
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
     void query_status_unless_at_(DoorState end, float after_s);
-    void send_action_(DoorAction action);
+    void send_action_(DoorAction action, bool toggle_closes);
     DoorAction close_action_();
 #ifdef RATGDO_USE_CLOSING_DELAY
     bool cancel_delayed_action_();
