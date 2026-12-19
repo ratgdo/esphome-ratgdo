@@ -297,8 +297,8 @@ async def run(args: argparse.Namespace, ev) -> None:
                 if kind == "state" and decoded["state"] != what:
                     # Sending now would test a different path: the command's window has passed
                     problems.append(
-                        f"{cmd} not sent: ratgdo had already moved from {what} to"
-                        f" {decoded['state']} (a burst of late log lines); rerun the scenario"
+                        f"{cmd} not sent: {what} was not ratgdo's current state after the trigger"
+                        f" (now {decoded['state']}); likely late log lines, rerun the scenario"
                     )
                     break
             sent_actions.append((actions[0], decoded["state"]))

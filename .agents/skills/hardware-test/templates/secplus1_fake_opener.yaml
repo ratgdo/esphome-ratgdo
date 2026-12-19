@@ -85,6 +85,10 @@ globals:
   - id: other_status
     type: int
     initial_value: "0x00"
+  # The 0x3A answer, for every poller: 0x5C light on, 0x58 light off
+  - id: light_status
+    type: int
+    initial_value: "0x5C"
   - id: panel_0x37
     type: bool
     initial_value: "false"
@@ -126,18 +130,18 @@ interval:
             } else if (b == 0x39) {
               id(line).write_byte(id(other_status));
             } else if (b == 0x3A) {
-              id(line).write_byte(0x5C);
+              id(line).write_byte(id(light_status));
             } else {
               ESP_LOGI("fake", "rx 0x%02X", b);
             }
           }
   # The 0x37 panel's poll cycle and the opener's answers: 37->02, 40->00 (80 while the motor runs),
-  # 53->20, 3A->58 (5C with the light on), 39->00
+  # 53->20, 3A->the light status, 39->00
   - interval: 1288ms
     then:
       - lambda: |-
           if (id(panel_0x37)) {
-            const uint8_t polls[] = { 0x37, 0x02, 0x40, 0x00, 0x53, 0x20, 0x3A, 0x58, 0x39, 0x00 };
+            const uint8_t polls[] = { 0x37, 0x02, 0x40, 0x00, 0x53, 0x20, 0x3A, (uint8_t) id(light_status), 0x39, 0x00 };
             id(line).write_array(polls, sizeof(polls));
           }
   # The standard panel's polls, each answered as the opener answers ratgdo's
@@ -148,7 +152,7 @@ interval:
             const uint8_t polls[] = { 0x38, 0x3A, 0x39 };
             uint8_t poll = polls[id(panel_poll)];
             id(panel_poll) = (id(panel_poll) + 1) % 3;
-            uint8_t answer = poll == 0x38 ? id(door_status) : poll == 0x39 ? id(other_status) : 0x5C;
+            uint8_t answer = poll == 0x38 ? id(door_status) : poll == 0x39 ? id(other_status) : id(light_status);
             const uint8_t bytes[] = { poll, answer };
             id(line).write_array(bytes, sizeof(bytes));
           }

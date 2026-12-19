@@ -169,8 +169,9 @@ ratgdo's own line inversion stays as it is).
 A case that needs a command inside a short window waits for an event, not the clock: a command delay of
 `"T1+0.2"` is 0.2 s after the fake heard the first toggle, `"DCLOSING+0.1"` 0.1 s after ratgdo logged
 `Door state=CLOSING`. If that state came and went inside a burst of late log lines, the window has
-passed: the run stops as incomplete with `not sent: ratgdo had already moved` instead of sending the
-command against the wrong state; rerun it. Times from the start drift by half a second between runs, which is the whole
+passed (or the line was a stale one): the run stops as incomplete with `not sent: CLOSING was not
+ratgdo's current state after the trigger` instead of sending the command against the wrong state; rerun
+it. Times from the start drift by half a second between runs, which is the whole
 window. The `lag2` reply mode reports the state from the second and later toggles 0.5 s late; much
 longer and ratgdo's 2 s wait for the next state expires first, so the sequence under test never runs.
 
@@ -188,8 +189,8 @@ Model a panel the way the issue logs show real ones, or the case tests something
 **A 0x37 wall panel.** Some digital panels poll 0x37 and the opener does not answer ratgdo's 0x38
 status queries behind them. `set_panel_0x37` (true) turns the fake into one, from the capture in
 ratgdo/esphome-ratgdo#723: `37 40 53 3A 39` every 1.3 s with the opener's answers (`37 02`, `40 00`,
-`53 20`, `3A 58`, `39 00`), and 0x38 queries logged as `rx 0x38 unanswered (0x37 panel)`. ratgdo finds
-the panel from the light state in the `3A 58` answer, so no emulation starts. The door state never
+`53 20`, `3A` with the light status, `39 00`), and 0x38 queries logged as `rx 0x38 unanswered (0x37 panel)`. ratgdo finds
+the panel from the light state in the `3A` answer, so no emulation starts. The door state never
 decodes, since the opener does not answer 0x38 behind such a panel (#723), so `Discard incomplete
 packet: [38 ...]` every 10 s and `Triggering sync failed actions.` about 50 s after boot are expected;
 turn `set_panel_answers` on when a case needs the door state. After every 0x37 ratgdo

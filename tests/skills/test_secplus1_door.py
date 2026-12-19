@@ -495,6 +495,6 @@ def test_a_state_window_missed_in_a_log_burst_is_reported_not_sent(monkeypatch):
     assert [c for c in ratgdo.sent if not c.startswith("select")] == ["open"], (
         ratgdo.sent
     )
-    assert any("close not sent" in line and "STOPPED" in line for line in lines), (
+    assert any("close not sent" in line and "now STOPPED" in line for line in lines), (
         "\n".join(lines)
     )
