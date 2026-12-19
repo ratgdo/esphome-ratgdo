@@ -658,6 +658,19 @@ void dc_sp2_transmit(FakeHost* h)
         h->protocol_.transmit();
     }
 }
+// Secplus2::light_action(), lock_action() and query_status(): one packet each, which advances the
+// rolling code
+void dc_sp2_light(FakeHost* h, int action)
+{
+    using namespace esphome::ratgdo::secplus2;
+    h->protocol_.send_command(Command(CommandType::LIGHT, static_cast<uint8_t>(action)));
+}
+void dc_sp2_lock(FakeHost* h, int action)
+{
+    using namespace esphome::ratgdo::secplus2;
+    h->protocol_.send_command(Command(CommandType::LOCK, static_cast<uint8_t>(action)));
+}
+void dc_sp2_query_status(FakeHost* h) { h->protocol_.send_command(esphome::ratgdo::secplus2::CommandType::GET_STATUS); }
 #endif
 
 #ifdef PROTOCOL_DRYCONTACT
