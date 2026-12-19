@@ -55,13 +55,15 @@ void DryContactDoor<Host>::send_door_state()
 // While the door is closing, a check more than BEAM_BREAK_MARGIN below the learned pulse rate is a
 // beam break: someone walking through it still leaves a few pulses, so the zero-pulse obstructed
 // check misses it, while the opener reverses the door. The rate is a block average of the last
-// PULSE_AVERAGE_CHECKS clear checks, leaving out any check that low.
+// PULSE_AVERAGE_CHECKS clear checks, leaving out only the beam breaks, so whenever the door is not
+// closing it follows the sensor, also after a drop in its pulse rate.
 template <typename Host>
 bool DryContactDoor<Host>::beam_break(float pulses_per_check, bool learn)
 {
     Host* h = this->host_();
-    if (h->pulse_average_ > 0 && pulses_per_check < h->pulse_average_ - BEAM_BREAK_MARGIN) {
-        return *h->ratgdo_->door_state == DoorState::CLOSING;
+    if (*h->ratgdo_->door_state == DoorState::CLOSING && h->pulse_average_ > 0
+        && pulses_per_check < h->pulse_average_ - BEAM_BREAK_MARGIN) {
+        return true;
     }
     if (learn) {
         h->pulse_sum_ += pulses_per_check;

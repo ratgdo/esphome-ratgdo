@@ -51,6 +51,18 @@ def test_loop_jitter_is_not_a_beam_break(dry: Door) -> None:
     assert not dry.beam_break(19 * 50 / 60)
 
 
+def test_the_rate_follows_a_slower_sensor_while_the_door_is_at_rest(dry: Door) -> None:
+    """A replaced or realigned sensor that pulses slower must not read as a beam break on every
+    close from then on: checks at rest feed the rate even when they are well below it."""
+    dry.close_limit(True)
+    learn(dry)
+    learn(dry, rate=8)
+    dry.close_limit(False).wait(10000).open_limit(True).open_limit(False)
+    assert dry.state == "CLOSING"
+    assert not dry.beam_break(8)
+    assert dry.beam_break(4)
+
+
 def test_beam_breaks_stay_out_of_the_rate(dry: Door) -> None:
     closing(dry)
     learn(dry)
