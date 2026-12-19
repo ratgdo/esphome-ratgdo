@@ -1,0 +1,699 @@
+// Builds DoorControl (components/ratgdo/door_control*.h) against a fake host so pytest can drive it
+// through ctypes. The fake host mirrors the members of RATGDOComponent that DoorControl uses. A few
+// things are copies, because their originals live in files that need ESPHome; keep them in step:
+//   DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN, RATGDOEncoderSettings   ratgdo.h
+//   DOOR_STATE_CALLBACK_TIMEOUT (also secplus1.cpp), door_position_update,
+//   schedule_door_position_sync, cancel_position_sync_callbacks,
+//   the duration setters                                               ratgdo.cpp
+// The protocol is the real Secplus1Door (secplus1_door*.h) on Security+ 1.0 builds, where every byte
+// it would send to the opener is an event, and the real DryContactDoor (dry_contact_door*.h) on dry
+// contact builds, where every pin it drives is an event, and the real Secplus2Door
+// (secplus2_door*.h) on Security+ 2.0 builds, where every packet it sends is an event.
+// Time only moves when the test calls dc_advance().
+
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
+#include <functional>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "esphome/core/hal.h"
+#include "esphome/core/helpers.h"
+#include "esphome/core/log.h"
+
+#include "callbacks.h"
+#include "door_control.h"
+#include "observable.h"
+#include "ratgdo_state.h"
+#ifdef PROTOCOL_SECPLUSV1
+#include "secplus1_door.h"
+#endif
+#ifdef PROTOCOL_DRYCONTACT
+#include "dry_contact_door.h"
+#endif
+#ifdef PROTOCOL_SECPLUSV2
+#include "secplus2_door.h"
+#endif
+
+namespace esphome {
+
+static uint32_t g_now = 0;
+static std::string g_events;
+
+uint32_t millis() { return g_now; }
+
+// Appends "<ms> <prefix><message>" to the event list, however long the message is
+static void vevent(const char* prefix, const char* format, va_list args)
+{
+    va_list copy;
+    va_copy(copy, args);
+    const int len = vsnprintf(nullptr, 0, format, copy);
+    va_end(copy);
+    std::string message(len > 0 ? len : 0, '\0');
+    vsnprintf(message.data(), message.size() + 1, format, args);
+    g_events += std::to_string(g_now) + " " + prefix + message + "\n";
+}
+
+static void event(const char* format, ...) __attribute__((format(printf, 1, 2)));
+static void event(const char* format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    vevent("", format, args);
+    va_end(args);
+}
+
+void test_log(char level, const char* tag, const char* format, ...)
+{
+    (void)tag;
+    const char prefix[] = { 'l', 'o', 'g', ' ', level, ' ', '\0' };
+    va_list args;
+    va_start(args, format);
+    vevent(prefix, format, args);
+    va_end(args);
+}
+
+namespace ratgdo {
+
+    void log_observer_overflow() { event("log E observer overflow"); }
+    void log_once_callbacks_overflow(uint8_t max) { event("log E once callbacks overflow (max %u)", max); }
+
+    ESPHOME_LOG_TAG(TAG, "ratgdo");
+
+    const float DOOR_POSITION_UNKNOWN = -1.0;
+    const float DOOR_DELTA_UNKNOWN = -2.0;
+
+    static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
+    static constexpr float MIN_POSITION_MOVE_MS = 1000;
+
+    struct __attribute__((packed)) RATGDOEncoderSettings {
+        int16_t min;
+        int16_t max;
+        int16_t last;
+        uint8_t min_calibrated;
+        uint8_t max_calibrated;
+    };
+
+    namespace scheduler_ids {
+        enum : uint32_t {
+            TIMEOUT_DOOR_QUERY_STATE = 100,
+            TIMEOUT_DOOR_ACTION,
+            TIMEOUT_MOVE_TO_POSITION,
+            TIMEOUT_DOOR_STATE_EXPIRY,
+            TIMEOUT_DOOR_MOVING_EXPIRY,
+            TIMEOUT_ENCODER_STOPPED,
+            TIMEOUT_DOOR_PENDING_EXPIRY,
+            TIMEOUT_DIR_CORRECTION,
+            INTERVAL_POSITION_SYNC,
+            TIMEOUT_WALL_PANEL_EMULATION,
+            TIMER_ID_END, // keep last: timer_pending() looks names up below it
+        };
+    } // namespace scheduler_ids
+    using namespace scheduler_ids;
+
+    static const char* timer_name(uint32_t id)
+    {
+        switch (id) {
+        case TIMEOUT_DOOR_QUERY_STATE:
+            return "query_state";
+        case TIMEOUT_DOOR_ACTION:
+            return "door_action";
+        case TIMEOUT_MOVE_TO_POSITION:
+            return "move_to_position";
+        case TIMEOUT_DOOR_STATE_EXPIRY:
+            return "door_state_expiry";
+        case TIMEOUT_DOOR_MOVING_EXPIRY:
+            return "door_moving_expiry";
+        case TIMEOUT_ENCODER_STOPPED:
+            return "encoder_stopped";
+        case TIMEOUT_DOOR_PENDING_EXPIRY:
+            return "door_control_expiry";
+        case TIMEOUT_DIR_CORRECTION:
+            return "dir_correction";
+        case INTERVAL_POSITION_SYNC:
+            return "position_sync";
+        case TIMEOUT_WALL_PANEL_EMULATION:
+            return "wall_panel_emulation";
+        default:
+            return "anonymous";
+        }
+    }
+
+    class FakeHost;
+
+#ifdef PROTOCOL_SECPLUSV1
+    // Stands in for ESPHome's Scheduler: Secplus1 schedules on the RATGDOComponent, so the timers go
+    // to the host's scheduler and share its timeout IDs, as on the device
+    struct FakeScheduler {
+        void set_timeout(FakeHost* host, uint32_t id, uint32_t ms, std::function<void()>&& fn);
+        void cancel_timeout(FakeHost* host, uint32_t id);
+    };
+
+    // Secplus1 with the members its door sequencing, command handling and wall panel emulation
+    // use; the UART is a recorder, and nothing waits in the transmit queue
+    struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol> {
+        friend class secplus1::Secplus1Door<FakeProtocol>;
+        using secplus1::Secplus1Door<FakeProtocol>::door_status_received;
+        using secplus1::Secplus1Door<FakeProtocol>::handle_command;
+
+        FakeHost* host { nullptr };
+        FakeHost* ratgdo_ { nullptr };
+        FakeScheduler scheduler { };
+        FakeScheduler* scheduler_ { &scheduler };
+        OnceCallbacks<void(DoorState)> on_door_state_;
+        DoorState door_state { DoorState::UNKNOWN };
+        DoorState maybe_door_state { DoorState::UNKNOWN };
+        LightState light_state { LightState::UNKNOWN };
+        LightState maybe_light_state { LightState::UNKNOWN };
+        LockState lock_state { LockState::UNKNOWN };
+        LockState maybe_lock_state { LockState::UNKNOWN };
+        secplus1::WallPanelEmulationState wall_panel_emulation_state_ { secplus1::WallPanelEmulationState::WAITING };
+        uint32_t wall_panel_emulation_start_ { 0 };
+        uint32_t last_status_query_ { 0 };
+        struct {
+            uint8_t door_moving : 1;
+            uint8_t wall_panel_starting : 1;
+            uint8_t is_0x37_panel : 1;
+        } flags_ { };
+
+        std::optional<secplus1::CommandType> pending_tx() { return { }; }
+        bool do_transmit_if_pending() { return false; }
+        // A byte written to the bus
+        void transmit_byte(uint32_t value) { event("sent %02X", value); }
+
+        void enqueue_transmit(secplus1::CommandType cmd, uint32_t time = 0)
+        {
+            if (time != 0) {
+                event("tx %s in %u", secplus1::CommandType_to_string(cmd), time - g_now);
+            } else {
+                event("tx %s", secplus1::CommandType_to_string(cmd));
+            }
+        }
+    };
+#elif defined(PROTOCOL_DRYCONTACT)
+    // An output pin; every write is an event
+    struct FakePin {
+        const char* name;
+        void digital_write(bool value) { event("pin %s %d", this->name, value); }
+    };
+
+    // DryContact with the members its door handling uses
+    struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
+        friend class dry_contact::DryContactDoor<FakeProtocol>;
+
+        // An "action" event as well, when the action reached the opener (pulsed the button)
+        void door_action(DoorAction action);
+
+        FakeHost* host { nullptr };
+        FakeHost* ratgdo_ { nullptr };
+        FakePin tx { "tx" };
+        FakePin open_pin { "open" };
+        FakePin close_pin { "close" };
+        FakePin* tx_pin_ { &tx };
+        FakePin* discrete_open_pin_ { nullptr };
+        FakePin* discrete_close_pin_ { nullptr };
+        bool discrete_controls_ { false };
+        DoorState door_state_ { DoorState::UNKNOWN };
+        struct {
+            uint8_t open_limit_reached : 1;
+            uint8_t last_open_limit : 1;
+            uint8_t close_limit_reached : 1;
+            uint8_t last_close_limit : 1;
+        } limits_ { };
+    };
+#elif defined(PROTOCOL_SECPLUSV2)
+    // Secplus2 with the members its door commands use. send_command() and transmit() stand in for
+    // Secplus2::send_command() and transmit_packet(): a packet waits while the line is busy (a
+    // collision, or no opener), and a command sent meanwhile is dropped. As in send_command(), a
+    // packet is encoded with the current rolling code, which then advances if increment is YES.
+    struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol> {
+        friend class secplus2::Secplus2Door<FakeProtocol>;
+        using secplus2::Secplus2Door<FakeProtocol>::status_received;
+
+        // An "action" event as well, before the packets
+        void door_action(DoorAction action);
+
+        void send_command(secplus2::Command cmd, secplus2::IncrementRollingCode increment = secplus2::IncrementRollingCode::YES)
+        {
+            if (!this->flags_.transmit_pending) {
+                this->tx_packet_ = cmd;
+                this->tx_code_ = this->rolling_code_;
+                if (increment == secplus2::IncrementRollingCode::YES) {
+                    this->rolling_code_++;
+                }
+            } else {
+                ESP_LOGW(TAG, "Have untransmitted packet, ignoring command: %s", secplus2::CommandType_to_string(cmd.type));
+            }
+            this->transmit();
+        }
+        bool transmit()
+        {
+            if (this->line_busy) {
+                this->flags_.transmit_pending = true;
+                return false;
+            }
+            const auto& p = this->tx_packet_;
+            event("tx %s nibble=%u byte1=%u byte2=%u code=%u", secplus2::CommandType_to_string(p.type), p.nibble, p.byte1, p.byte2,
+                static_cast<unsigned>(this->tx_code_));
+            this->flags_.transmit_pending = false;
+            this->on_command_sent_.trigger();
+            return true;
+        }
+
+        FakeHost* host { nullptr };
+        FakeHost* ratgdo_ { nullptr };
+        bool line_busy { false };
+        secplus2::Command tx_packet_ { };
+        uint32_t tx_code_ { 0 };
+        uint32_t rolling_code_ { 0 };
+        OnceCallbacks<void()> on_command_sent_;
+        struct {
+            uint8_t transmit_pending : 1;
+        } flags_ { };
+    };
+#else
+#error "no protocol selected"
+#endif
+
+    struct FakeSensor {
+        void publish_state(float) { }
+    };
+
+    struct FakePreference {
+        void save(const RATGDOEncoderSettings* s)
+        {
+            event("save min=%d max=%d last=%d min_cal=%d max_cal=%d", s->min, s->max, s->last, s->min_calibrated,
+                s->max_calibrated);
+        }
+    };
+
+    struct Timer {
+        static constexpr uint32_t ANONYMOUS = 0;
+        uint32_t id;
+        uint32_t due;
+        uint32_t period; // 0 for a timeout
+        uint64_t seq;
+        std::function<void()> fn;
+    };
+
+    class FakeHost : public DoorControl<FakeHost> {
+        friend class DoorControl<FakeHost>;
+
+    public:
+        FakeHost()
+        {
+            this->protocol_.host = this;
+            this->protocol_.ratgdo_ = this;
+            this->door_state.subscribe([](DoorState s) { event("state %s", DoorState_to_string(s)); });
+#ifdef RATGDO_USE_ENCODER
+            this->encoder_sensor_ = &this->sensor_;
+            this->flags_.enc_first_update = 1;
+#endif
+        }
+
+        // Members DoorControl reaches through host_(), as in RATGDOComponent
+        float start_opening { -1 };
+        single_observable<float> opening_duration { 0 };
+        float start_closing { -1 };
+        single_observable<float> closing_duration { 0 };
+#ifdef RATGDO_USE_CLOSING_DELAY
+        single_observable<uint32_t> closing_delay { 0 };
+#endif
+        observable<DoorState, 1> door_state { DoorState::UNKNOWN };
+        observable<float, 0> door_position { DOOR_POSITION_UNKNOWN };
+        observable<DoorActionDelayed, 0> door_action_delayed { DoorActionDelayed::NO };
+#ifdef RATGDO_USE_ENCODER
+        observable<ManuallyOperatedState, 0> manually_operated_state { ManuallyOperatedState::NO };
+#endif
+        unsigned long door_start_moving { 0 };
+        float door_start_position { DOOR_POSITION_UNKNOWN };
+        float door_move_delta { DOOR_DELTA_UNKNOWN };
+        single_observable<MotorState> motor_state { MotorState::UNKNOWN };
+        DoorPending door_pending_ { DoorPending::NONE };
+        DoorState stopped_from_ { DoorState::UNKNOWN };
+        float door_pending_position_ { 0 };
+        uint16_t position_sync_remaining_ { 0 };
+
+        FakeProtocol protocol_ { };
+
+        struct {
+            uint8_t obstruction_sensor_detected : 1;
+#ifdef RATGDO_USE_ENCODER
+            uint8_t reverse_encoder : 1;
+            uint8_t enc_min_cal : 1;
+            uint8_t enc_max_cal : 1;
+            uint8_t enc_first_update : 1;
+            uint8_t enc_position_stop_pending : 1;
+#endif
+        } flags_ { 0 };
+
+#ifdef RATGDO_USE_ENCODER
+        FakeSensor sensor_ { };
+        FakeSensor* encoder_sensor_ { nullptr };
+        FakePreference encoder_pref_ { };
+        int16_t enc_min_ { 0 };
+        int16_t enc_max_ { 0 };
+        int16_t enc_last_ { 0 };
+        int8_t enc_last_dir_ { 0 };
+        int8_t enc_travel_dir_ { 0 };
+        int8_t enc_reverse_count_ { 0 };
+        int8_t enc_intended_dir_ { 0 };
+        DoorState protocol_door_state_ { DoorState::UNKNOWN };
+        DoorState encoder_door_state_ { DoorState::UNKNOWN };
+        uint32_t encoder_motion_onset_ms_ { 0 };
+        uint32_t enc_last_step_ms_ { 0 };
+        uint32_t enc_stop_commanded_ms_ { 0 };
+        uint16_t enc_move_gap_ms_ { 0 };
+        uint16_t enc_last_move_gap_ms_ { 0 };
+        uint8_t enc_move_gaps_ { 0 };
+#endif
+
+        // Scheduler: a timeout or interval with an ID replaces the earlier one with that ID
+        void set_timeout(uint32_t id, uint32_t ms, std::function<void()>&& fn)
+        {
+            this->cancel_timeout(id);
+            this->timers_.push_back(Timer { id, g_now + ms, 0, this->seq_++, std::move(fn) });
+        }
+        void set_timeout(uint32_t ms, std::function<void()>&& fn)
+        {
+            this->timers_.push_back(Timer { Timer::ANONYMOUS, g_now + ms, 0, this->seq_++, std::move(fn) });
+        }
+        void set_interval(uint32_t id, uint32_t ms, std::function<void()>&& fn)
+        {
+            this->cancel_timeout(id);
+            this->timers_.push_back(Timer { id, g_now + ms, ms, this->seq_++, std::move(fn) });
+        }
+        bool cancel_interval(uint32_t id) { return this->cancel_timeout(id); }
+        bool cancel_timeout(uint32_t id)
+        {
+            for (auto it = this->timers_.begin(); it != this->timers_.end(); ++it) {
+                if (it->id == id) {
+                    this->timers_.erase(it);
+                    return true;
+                }
+            }
+            return false;
+        }
+        // -1 for a name no timer has, so a misspelled name cannot pass as "not pending"
+        int timer_pending(const char* name) const
+        {
+            const std::string wanted(name);
+            bool known = false;
+            for (uint32_t id = TIMEOUT_DOOR_QUERY_STATE; id < TIMER_ID_END; id++) {
+                known = known || wanted == timer_name(id);
+            }
+            if (!known) {
+                return -1;
+            }
+            return std::any_of(this->timers_.begin(), this->timers_.end(),
+                [&wanted](const Timer& t) { return wanted == timer_name(t.id); });
+        }
+
+        void advance(uint32_t ms)
+        {
+            const uint32_t target = g_now + ms;
+            for (;;) {
+                auto next = std::min_element(this->timers_.begin(), this->timers_.end(),
+                    [](const Timer& a, const Timer& b) { return std::tie(a.due, a.seq) < std::tie(b.due, b.seq); });
+                if (next == this->timers_.end() || next->due > target) {
+                    break;
+                }
+                g_now = next->due;
+                if (next->period != 0) {
+                    // An interval stays queued; its callback may cancel it, so run a copy.
+                    // Interval ticks are not events: they would bury the trace.
+                    next->due += next->period;
+                    next->seq = this->seq_++;
+                    auto fn = next->fn;
+                    fn();
+                    continue;
+                }
+                Timer t = std::move(*next);
+                this->timers_.erase(next);
+                event("timer %s", timer_name(t.id));
+                t.fn();
+            }
+            g_now = target;
+        }
+
+        // The other states a Security+ 2.0 STATUS packet carries
+        using DoorControl<FakeHost>::received;
+        void received(LightState s) { event("received light %s", LightState_to_string(s)); }
+        void received(LockState s) { event("received lock %s", LockState_to_string(s)); }
+        void received(ObstructionState s) { event("received obstruction %s", ObstructionState_to_string(s)); }
+        void received(LearnState s) { event("received learn %s", LearnState_to_string(s)); }
+        void received(ButtonState s) { event("received button %s", ButtonState_to_string(s)); }
+        void received(MotionState s) { event("received motion %s", MotionState_to_string(s)); }
+
+        // RATGDOComponent helpers DoorControl calls
+        void query_status() { event("query_status"); }
+        void query_openings() { }
+        void schedule_door_position_sync(float update_period = 500)
+        {
+            auto duration = this->door_move_delta > 0 ? *this->opening_duration : *this->closing_duration;
+            if (duration == 0) {
+                return;
+            }
+            this->position_sync_remaining_ = std::max(static_cast<uint16_t>(1000 * duration / update_period),
+                static_cast<uint16_t>(1));
+            this->set_interval(INTERVAL_POSITION_SYNC, static_cast<uint32_t>(update_period), [this]() {
+                this->door_position_update();
+                if (--this->position_sync_remaining_ == 0) {
+                    this->cancel_interval(INTERVAL_POSITION_SYNC);
+                }
+            });
+        }
+        void cancel_position_sync_callbacks()
+        {
+            if (this->door_start_moving != 0) {
+                ESP_LOGD(TAG, "Cancelling position callbacks");
+                this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+                this->cancel_interval(INTERVAL_POSITION_SYNC);
+                this->door_start_moving = 0;
+                this->door_start_position = DOOR_POSITION_UNKNOWN;
+                this->door_move_delta = DOOR_DELTA_UNKNOWN;
+            }
+        }
+        void door_position_update()
+        {
+            if (this->door_start_moving == 0 || this->door_start_position == DOOR_POSITION_UNKNOWN || this->door_move_delta == DOOR_DELTA_UNKNOWN) {
+                return;
+            }
+            auto now = millis();
+            auto duration = this->door_move_delta > 0 ? *this->opening_duration : -*this->closing_duration;
+            if (duration == 0) {
+                return;
+            }
+            auto position = this->door_start_position + (now - this->door_start_moving) / (1000 * duration);
+            this->door_position = clamp(position, 0.0f, 1.0f);
+        }
+        void set_opening_duration(float duration)
+        {
+            ESP_LOGD(TAG, "Set opening duration: %.1fs", duration);
+            this->opening_duration = duration;
+        }
+        void set_closing_duration(float duration)
+        {
+            ESP_LOGD(TAG, "Set closing duration: %.1fs", duration);
+            this->closing_duration = duration;
+        }
+
+    private:
+        std::vector<Timer> timers_;
+        uint64_t seq_ { 0 };
+    };
+
+#ifdef PROTOCOL_SECPLUSV1
+    void FakeScheduler::set_timeout(FakeHost* host, uint32_t id, uint32_t ms, std::function<void()>&& fn)
+    {
+        host->set_timeout(id, ms, std::move(fn));
+    }
+    void FakeScheduler::cancel_timeout(FakeHost* host, uint32_t id) { host->cancel_timeout(id); }
+#elif defined(PROTOCOL_DRYCONTACT)
+    void FakeProtocol::door_action(DoorAction action)
+    {
+        const size_t before = g_events.size();
+        dry_contact::DryContactDoor<FakeProtocol>::door_action(action);
+        if (g_events.find(" pin tx 1\n", before) != std::string::npos) {
+            event("action %s", DoorAction_to_string(action));
+        }
+    }
+#elif defined(PROTOCOL_SECPLUSV2)
+    void FakeProtocol::door_action(DoorAction action)
+    {
+        event("action %s", DoorAction_to_string(action));
+        secplus2::Secplus2Door<FakeProtocol>::door_action(action);
+    }
+#endif
+
+} // namespace ratgdo
+} // namespace esphome
+
+#define RATGDO_DOOR_CONTROL_IMPL
+namespace esphome::ratgdo {
+using namespace scheduler_ids;
+}
+#include "door_control_impl.h"
+
+namespace esphome::ratgdo {
+template class DoorControl<FakeHost>;
+}
+
+#ifdef PROTOCOL_DRYCONTACT
+#define RATGDO_DRY_CONTACT_DOOR_IMPL
+#include "dry_contact_door_impl.h"
+
+namespace esphome::ratgdo::dry_contact {
+template class DryContactDoor<FakeProtocol>;
+}
+#endif
+
+#ifdef PROTOCOL_SECPLUSV2
+#define RATGDO_SECPLUS2_DOOR_IMPL
+#include "secplus2_door_impl.h"
+
+namespace esphome::ratgdo::secplus2 {
+template class Secplus2Door<FakeProtocol>;
+}
+#endif
+
+#ifdef PROTOCOL_SECPLUSV1
+#define RATGDO_SECPLUS1_DOOR_IMPL
+#include "secplus1_door_impl.h"
+
+namespace esphome::ratgdo::secplus1 {
+template class Secplus1Door<FakeProtocol>;
+}
+#endif
+
+using esphome::ratgdo::DoorState;
+using esphome::ratgdo::FakeHost;
+
+extern "C" {
+
+FakeHost* dc_new()
+{
+    esphome::g_now = 1000;
+    esphome::g_events.clear();
+    return new FakeHost();
+}
+
+void dc_free(FakeHost* h) { delete h; }
+
+const char* dc_events()
+{
+    static std::string out;
+    out = esphome::g_events;
+    esphome::g_events.clear();
+    return out.c_str();
+}
+
+uint32_t dc_now() { return esphome::g_now; }
+void dc_advance(FakeHost* h, uint32_t ms) { h->advance(ms); }
+int dc_timer_pending(FakeHost* h, const char* name) { return h->timer_pending(name); }
+
+// DoorState names by value, so Python does not copy the enum order
+const char* dc_state_name(int state) { return DoorState_to_string(static_cast<DoorState>(state)); }
+int dc_state(FakeHost* h) { return static_cast<int>(*h->door_state); }
+float dc_position(FakeHost* h) { return *h->door_position; }
+void dc_set_durations(FakeHost* h, float opening, float closing)
+{
+    h->opening_duration = opening;
+    h->closing_duration = closing;
+}
+#ifdef RATGDO_USE_CLOSING_DELAY
+void dc_set_closing_delay(FakeHost* h, uint32_t seconds) { h->closing_delay = seconds; }
+#endif
+void dc_set_obstruction_detected(FakeHost* h, int detected) { h->flags_.obstruction_sensor_detected = detected; }
+float dc_duration(FakeHost* h, int closing) { return closing ? *h->closing_duration : *h->opening_duration; }
+
+// Commands, as the cover and button entities call them
+void dc_open(FakeHost* h) { h->door_open(); }
+void dc_close(FakeHost* h) { h->door_close(); }
+void dc_stop(FakeHost* h) { h->door_stop(); }
+void dc_toggle(FakeHost* h) { h->door_toggle(); }
+void dc_move_to_position(FakeHost* h, float position) { h->door_move_to_position(position); }
+
+// A door state the protocol reports
+void dc_received(FakeHost* h, int state) { h->received(static_cast<DoorState>(state)); }
+
+#ifdef PROTOCOL_SECPLUSV1
+// A QUERY_DOOR_STATUS response from a Security+ 1.0 opener
+void dc_sp1_status(FakeHost* h, int resp) { h->protocol_.door_status_received(static_cast<uint8_t>(resp)); }
+void dc_sp1_set_0x37_panel(FakeHost* h, int on) { h->protocol_.flags_.is_0x37_panel = on; }
+int dc_sp1_door_moving(FakeHost* h) { return h->protocol_.flags_.door_moving; }
+// A command read from the bus: a request byte and, for the queries, the opener's response
+void dc_sp1_rx(FakeHost* h, int req, int resp)
+{
+    h->protocol_.handle_command(esphome::ratgdo::secplus1::RxCommand(
+        esphome::ratgdo::secplus1::to_CommandType(static_cast<uint8_t>(req), esphome::ratgdo::secplus1::CommandType::UNKNOWN),
+        static_cast<uint8_t>(resp)));
+}
+// What sync() does after boot
+void dc_sp1_start_wall_panel_search(FakeHost* h) { h->protocol_.start_wall_panel_search(); }
+int dc_sp1_emulating(FakeHost* h)
+{
+    return h->protocol_.wall_panel_emulation_state_ == esphome::ratgdo::secplus1::WallPanelEmulationState::RUNNING;
+}
+#endif
+
+#ifdef PROTOCOL_SECPLUSV2
+// A STATUS packet from the opener
+void dc_sp2_status(FakeHost* h, int nibble, int byte1, int byte2)
+{
+    h->protocol_.status_received(esphome::ratgdo::secplus2::Command(esphome::ratgdo::secplus2::CommandType::STATUS,
+        static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1), static_cast<uint8_t>(byte2)));
+}
+// The line is busy: packets wait until dc_sp2_transmit()
+void dc_sp2_line_busy(FakeHost* h, int busy) { h->protocol_.line_busy = busy; }
+// What Secplus2::loop() does while a packet is pending
+void dc_sp2_transmit(FakeHost* h)
+{
+    if (h->protocol_.flags_.transmit_pending) {
+        h->protocol_.transmit();
+    }
+}
+#endif
+
+#ifdef PROTOCOL_DRYCONTACT
+// The limit switch inputs, as RATGDOComponent passes them on
+void dc_dry_open_limit(FakeHost* h, int state) { h->protocol_.set_open_limit(state); }
+void dc_dry_close_limit(FakeHost* h, int state) { h->protocol_.set_close_limit(state); }
+// The optional discrete open and close outputs
+void dc_dry_discrete_pins(FakeHost* h, int controls)
+{
+    h->protocol_.discrete_open_pin_ = &h->protocol_.open_pin;
+    h->protocol_.discrete_close_pin_ = &h->protocol_.close_pin;
+    h->protocol_.discrete_controls_ = controls != 0; // wired to the opener's Open and Close terminals
+}
+#endif
+
+#ifdef RATGDO_USE_ENCODER
+// Calibration as set_encoder_sensor() loads it from flash
+void dc_load_calibration(FakeHost* h, int min, int max, int last, int min_cal, int max_cal)
+{
+    h->enc_min_ = min;
+    h->enc_max_ = max;
+    h->enc_last_ = last;
+    h->flags_.enc_min_cal = min_cal;
+    h->flags_.enc_max_cal = max_cal;
+}
+void dc_set_reverse(FakeHost* h, int reverse) { h->flags_.reverse_encoder = reverse; }
+int dc_reverse(FakeHost* h) { return h->flags_.reverse_encoder; }
+// What RATGDOComponent::loop() does with the counts the encoder interrupt collected
+void dc_step(FakeHost* h, int delta) { h->on_encoder_update(h->enc_last_ + delta); }
+void dc_recalculate(FakeHost* h) { h->recalculate_encoder_state(); }
+void dc_reset_calibration(FakeHost* h) { h->reset_encoder_calibration(); }
+int dc_enc_min(FakeHost* h) { return h->enc_min_; }
+int dc_enc_max(FakeHost* h) { return h->enc_max_; }
+int dc_enc_last(FakeHost* h) { return h->enc_last_; }
+int dc_enc_min_cal(FakeHost* h) { return h->flags_.enc_min_cal; }
+int dc_enc_max_cal(FakeHost* h) { return h->flags_.enc_max_cal; }
+int dc_manually_operated(FakeHost* h) { return static_cast<int>(*h->manually_operated_state); }
+#endif
+}

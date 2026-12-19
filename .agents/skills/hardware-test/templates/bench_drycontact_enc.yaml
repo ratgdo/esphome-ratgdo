@@ -1,0 +1,48 @@
+# Bench build of v25iboard_drycontact_enc for a bare ESP8266 D1 mini with the fake encoder.
+# Copy next to a secrets.yaml, replace CHECKOUT with the checkout under test, and give the A and B builds
+# different build_path values so one upload never flashes the other build's binary.
+substitutions:
+  id_prefix: ratgdobench
+  friendly_name: "ratgdo bench"
+  uart_tx_pin: D1
+  uart_rx_pin: D2
+  input_obst_pin: D7
+  dry_contact_open_pin: D5
+  dry_contact_close_pin: D6
+  discrete_open_pin: D0
+  discrete_close_pin: D8
+
+esphome:
+  name: ${id_prefix}
+  friendly_name: ${friendly_name}
+  build_path: build-a
+
+esp8266:
+  board: d1_mini
+  restore_from_flash: true
+
+packages:
+  # base_drycontact_enc.yaml from the checkout under test, with its external_components source
+  # switched to `type: local` / `path: <checkout>/components` (see SKILL.md, "Build the right code")
+  remote_package: !include CHECKOUT/base_drycontact_enc.yaml
+  fake_encoder: !include fake_encoder.yaml
+  obstruction_fake: !include obstruction_fake.yaml
+
+button:
+  - platform: ratgdo
+    id: ${id_prefix}_sync
+    type: sync
+    name: "Sync"
+
+web_server:
+  local: true
+
+api:
+  id: api_server
+  reboot_timeout: 0s
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+logger:
