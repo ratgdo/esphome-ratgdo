@@ -599,7 +599,7 @@ CLOSE, OPEN, TOGGLE, STOP = 0, 1, 2, 3
 # LightAction and LockAction: OFF and UNLOCK 0, ON and LOCK 1, TOGGLE 2
 OFF, ON = 0, 1
 # CommandQueue's change bits
-REPLACED, DROPPED, READ_BACK = 1, 2, 4
+DOOR_REMOVED, READ_BACK = 1, 2
 SP2_CONSTANTS = {
     "GET_STATUS": GET_STATUS,
     "LEARN": LEARN,
@@ -616,8 +616,7 @@ SP2_CONSTANTS = {
     "STOP": STOP,
     "OFF": OFF,
     "ON": ON,
-    "REPLACED": REPLACED,
-    "DROPPED": DROPPED,
+    "DOOR_REMOVED": DOOR_REMOVED,
     "READ_BACK": READ_BACK,
 }
 

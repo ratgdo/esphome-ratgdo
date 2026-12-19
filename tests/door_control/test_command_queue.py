@@ -9,7 +9,7 @@ from .door import (
     CLEAR_PAIRED_DEVICES,
     CLOSE,
     DOOR_ACTION,
-    DROPPED,
+    DOOR_REMOVED,
     GET_OPENINGS,
     GET_PAIRED_DEVICES,
     GET_STATUS,
@@ -19,7 +19,6 @@ from .door import (
     ON,
     OPEN,
     READ_BACK,
-    REPLACED,
     SET_TTC,
     STOP,
     TOGGLE,
@@ -105,7 +104,7 @@ def test_newer_absolute_command_replaces_queued_ones(q: Queue, type_: int) -> No
 
 def test_newer_door_command_replaces_queued_ones_and_reports_it(q: Queue) -> None:
     q.door(OPEN)
-    assert q.door(CLOSE) == REPLACED
+    assert q.door(CLOSE) == DOOR_REMOVED
     assert q.contents() == [door_entry(CLOSE)]
 
 
@@ -118,7 +117,7 @@ def test_two_queued_toggles_cancel_and_read_back(q: Queue, type_: int) -> None:
 
 def test_two_door_toggles_cancel_and_drop(q: Queue) -> None:
     assert q.door(TOGGLE) == 0
-    assert q.door(TOGGLE) == DROPPED
+    assert q.door(TOGGLE) == DOOR_REMOVED
     assert q.contents() == []
 
 
@@ -133,7 +132,7 @@ def test_toggle_queues_behind_an_absolute_command(q: Queue, type_: int) -> None:
 def test_door_toggle_replaces_a_queued_absolute_command(q: Queue) -> None:
     """One door command waits: the last one pressed."""
     q.door(OPEN)
-    assert q.door(TOGGLE) == REPLACED
+    assert q.door(TOGGLE) == DOOR_REMOVED
     assert q.contents() == [door_entry(TOGGLE)]
 
 
@@ -147,8 +146,8 @@ def test_absolute_command_replaces_a_queued_toggle(q: Queue, type_: int) -> None
 
 def test_toggle_sent_for_a_close_replaces_like_a_close(q: Queue) -> None:
     q.door(OPEN)
-    assert q.door(TOGGLE, closes=True) == REPLACED
-    assert q.door(TOGGLE, closes=True) == REPLACED
+    assert q.door(TOGGLE, closes=True) == DOOR_REMOVED
+    assert q.door(TOGGLE, closes=True) == DOOR_REMOVED
     assert q.contents() == [door_entry(TOGGLE, closes=True)]
 
 
@@ -199,7 +198,7 @@ def test_door_command_fits_a_full_queue(q: Queue) -> None:
 def test_cancel_door_leaves_the_rest(q: Queue) -> None:
     q.door(OPEN)
     q.add(LIGHT, ON)
-    assert q.call("cancel_door") == DROPPED
+    assert q.call("cancel_door") == DOOR_REMOVED
     assert q.call("cancel_door") == 0
     assert q.contents() == ["LIGHT nibble=1 byte1=0 byte2=0"]
 

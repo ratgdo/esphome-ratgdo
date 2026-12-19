@@ -41,13 +41,15 @@ public:
 
     // The command's tail padding holds the flag, so with the stamp an entry is 8 bytes
     struct Entry : Command {
-        bool closes; // a TOGGLE sent for a Close: it replaces like a CLOSE
+        bool closes : 1; // a TOGGLE sent for a Close: it replaces like a CLOSE
+        bool held : 1; // a STOP held past DOOR_MAX_WAIT_MS: what waited behind it was dropped
         uint16_t queued_ms; // the loop time it was queued at, its low 16 bits: ages up to a minute
 
         Entry() = default;
         Entry(const Command& cmd, bool closes, uint16_t now)
             : Command(cmd)
             , closes(closes)
+            , held(false)
             , queued_ms(now)
         {
         }
@@ -55,10 +57,9 @@ public:
         Kind kind() const;
     };
 
-    // What an operation removed, as a mask: DoorControl's hooks run on it
-    static constexpr uint8_t DOOR_REPLACED = 1; // a door command gave way to a newer one
-    static constexpr uint8_t DOOR_DROPPED = 2; // a door command was removed without a replacement
-    static constexpr uint8_t READ_BACK = 4; // a light or lock command was dropped or toggled back
+    // What an operation removed, as a mask: DoorControl's hook runs on it
+    static constexpr uint8_t DOOR_REMOVED = 1; // a door command was removed, or a STOP held too long
+    static constexpr uint8_t READ_BACK = 2; // a light or lock command was dropped or toggled back
     // Room for commands other than the door's
     size_t room() const { return SIZE - this->entries_.size(); }
 
@@ -68,7 +69,8 @@ public:
     uint8_t replace_door() { return this->remove_door_(Removal::REPLACED); }
     uint8_t cancel_door() { return this->remove_door_(Removal::CANCELLED); }
     // Drops next() if it waited longer than its type may: a door command or a lock
-    // DOOR_MAX_WAIT_MS, a STOP STOP_MAX_WAIT_MS. READ_BACK for a lock
+    // DOOR_MAX_WAIT_MS, a STOP STOP_MAX_WAIT_MS. READ_BACK for a lock. A STOP past DOOR_MAX_WAIT_MS
+    // is kept, with DOOR_REMOVED once: what waits behind it is not wanted that late
     uint8_t drop_late(uint16_t now);
 
     bool has_door() const { return this->door_.is_door(); }
@@ -77,13 +79,10 @@ public:
     // The command to send: the door's first
     const Entry& next() const { return this->has_door() ? this->door_ : this->entries_[0]; }
     void pop_next();
-    // Names a command dropped after waiting too long, as the queue names its own
-    static void log_late(ENUM_STR_RET name) { log_removed_(name, Removal::LATE); }
     // The commands other than the door's
     size_t size() const { return this->entries_.size(); }
     const Entry& operator[](size_t i) const { return this->entries_[i]; }
 
-protected:
     // In RemovalReasons order
     enum class Removal : uint8_t {
         REPLACED, // by a newer command of its type
@@ -92,10 +91,13 @@ protected:
         LATE, // waited too long for a busy line
     };
     static_assert(RemovalReasons::COUNT == static_cast<size_t>(Removal::LATE) + 1, "one reason per Removal");
+    // DoorControl names what waited behind a STOP held too long with it
+    static void log_removed(ENUM_STR_RET name, Removal why);
+
+protected:
     // Removes the queued commands of this type, or only the one at index `only`
     uint8_t remove_(Removal why, CommandType type, size_t only = SIZE);
     uint8_t remove_door_(Removal why);
-    static void log_removed_(ENUM_STR_RET name, Removal why);
 
     StaticVector<Entry, SIZE> entries_;
     Entry door_ { Command(), false, 0 }; // type UNKNOWN when there is none; after entries_, so no hole

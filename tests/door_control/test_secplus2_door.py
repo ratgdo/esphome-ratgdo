@@ -777,14 +777,28 @@ def test_stopped_at_closed_with_no_motor_on_is_closed(sp2: Door) -> None:
 
 
 def test_position_move_aged_out_calls_off_its_stop(sp2: Door) -> None:
-    """A move to a position dropped after 5 s on a busy line takes its stop timer with it."""
+    """A move to a position dropped after 5 s on a busy line never times its STOP, nor a later Open's."""
     sp2.durations(60, 60).sp2_status("STOPPED").line_busy()
     m = sp2.mark()
     sp2.position(0.7)
-    assert sp2.timer_pending("move_to_position")
+    assert not sp2.timer_pending("move_to_position")  # timed from the OPEN going out
     sp2.wait(5100).free_line(100)
     assert sp2.transmits(m) == []
+    sp2.open().wait(200)
+    assert sp2.actions(m) == ["OPEN", "OPEN"], sp2.trace(m)
     assert not sp2.timer_pending("move_to_position")
+
+
+def test_position_move_held_by_a_busy_line_times_its_stop_from_the_open(
+    sp2: Door,
+) -> None:
+    """The move's STOP comes 4 s after its OPEN goes out, not 4 s after the press."""
+    sp2.durations(20, 20).sp2_status("STOPPED").line_busy()
+    m = sp2.mark()
+    sp2.position(0.7).wait(2000).free_line(3500)
+    assert sp2.actions(m) == ["OPEN"], sp2.trace(m)
+    sp2.wait(1000)
+    assert sp2.actions(m) == ["OPEN", "STOP"], sp2.trace(m)
 
 
 def _others(sp2: Door, m: int) -> list[str]:
@@ -914,7 +928,7 @@ def test_unknown_state_when_the_answer_window_ends_drops_the_pending_close(
     m = sp2.mark()
     sp2.open().wait(200).close().wait(400).sp2_status("CLOSED").received(
         "UNKNOWN"
-    ).wait(2500)
+    ).wait(3000)
     assert len(sp2.logs("dropping the pending command", m)) == 1
     assert sp2.actions(m) == ["OPEN", "STOP"]
 

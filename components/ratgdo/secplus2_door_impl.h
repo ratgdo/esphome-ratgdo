@@ -140,11 +140,8 @@ bool Secplus2Door<Host>::sync_paired_(uint8_t count, PairedDevice kind)
 template <typename Host>
 void Secplus2Door<Host>::apply_(uint8_t change)
 {
-    if (change & CommandQueue::DOOR_REPLACED) {
-        this->host_()->ratgdo_->door_command_replaced(); // the newer command set the direction
-    }
-    if (change & CommandQueue::DOOR_DROPPED) {
-        this->host_()->ratgdo_->door_command_dropped();
+    if (change & CommandQueue::DOOR_REMOVED) {
+        this->host_()->ratgdo_->door_command_removed();
     }
     if (change & CommandQueue::READ_BACK) {
         // The state shown may not be the opener's; merges with a queued one

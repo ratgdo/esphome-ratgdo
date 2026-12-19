@@ -30,7 +30,7 @@ CommandQueue::Kind CommandQueue::Entry::kind() const
     }
 }
 
-void CommandQueue::log_removed_(ENUM_STR_RET name, Removal why)
+void CommandQueue::log_removed(ENUM_STR_RET name, Removal why)
 {
     if (why == Removal::LATE) {
         ESP_LOGW(TAG, "Removing queued %s: %s", LOG_STR_ARG(name), LOG_STR_ARG(RemovalReasons::get_log_str(why)));
@@ -44,9 +44,9 @@ uint8_t CommandQueue::remove_door_(Removal why)
     if (!this->has_door()) {
         return 0;
     }
-    log_removed_(DoorAction_to_string(static_cast<DoorAction>(this->door_.nibble)), why);
+    log_removed(DoorAction_to_string(static_cast<DoorAction>(this->door_.nibble)), why);
     this->door_.type = CommandType::UNKNOWN;
-    return why == Removal::REPLACED ? DOOR_REPLACED : DOOR_DROPPED;
+    return DOOR_REMOVED;
 }
 
 uint8_t CommandQueue::remove_(Removal why, CommandType type, size_t only)
@@ -58,7 +58,7 @@ uint8_t CommandQueue::remove_(Removal why, CommandType type, size_t only)
             this->entries_[kept++] = q;
             continue;
         }
-        log_removed_(CommandType_to_string(type), why);
+        log_removed(CommandType_to_string(type), why);
     }
     if (kept == this->entries_.size()) {
         return 0;
@@ -123,7 +123,12 @@ uint8_t CommandQueue::drop_late(uint16_t now)
     } else if (!next.is_door() && next.type != CommandType::LOCK) {
         return 0;
     }
-    if (ms_since(next.queued_ms, now) <= max_ms) {
+    const uint16_t age = ms_since(next.queued_ms, now);
+    if (age > DOOR_MAX_WAIT_MS && age <= max_ms && !this->door_.held) { // only a STOP waits longer
+        this->door_.held = true; // the STOP still goes; what waits behind it does not
+        return DOOR_REMOVED;
+    }
+    if (age <= max_ms) {
         return 0;
     }
     return next.is_door() ? this->remove_door_(Removal::LATE) : this->remove_(Removal::LATE, next.type, 0);

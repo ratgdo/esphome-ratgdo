@@ -428,6 +428,7 @@ protected:
     struct {
         uint8_t obstruction_sensor_detected : 1;
         uint8_t obst_sleep_low : 1;
+        uint8_t move_to_position : 1; // door_pending_position_'s move waits to go out (door_sent_())
 #ifdef RATGDO_USE_VEHICLE_SENSORS
         uint8_t presence_detect_window_active : 1;
 #endif
@@ -583,8 +584,6 @@ namespace scheduler_ids {
         TIMEOUT_DOOR_PENDING_EXPIRY, // DoorControl; Secplus1 has TIMEOUT_DOOR_STATE_EXPIRY
         TIMEOUT_DIR_CORRECTION, // the wrong-direction correction's STOP
         TIMEOUT_DOOR_MOVING_EXPIRY, // Secplus1's door_moving (#723)
-        TIMEOUT_DOOR_AT_REST_RETRY, // a report deferred while a press is unanswered
-        TIMEOUT_CLOSE_AT_CLOSED, // the status read after a CLOSE sent to a closed door
     };
 } // namespace scheduler_ids
 

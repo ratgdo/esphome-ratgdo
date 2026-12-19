@@ -602,7 +602,7 @@ def test_open_queued_behind_an_ignored_moves_stop_runs_at_rest(sp2: Door) -> Non
     sp2.position(0.6).wait(
         4500
     )  # OPEN goes out, the door does not move; the timer sends STOP
-    sp2.open().wait(200).received("STOPPED").wait(2000)
+    sp2.open().wait(200).received("STOPPED").wait(2500)
     assert sp2.actions(m) == ["OPEN", "STOP", "OPEN"], sp2.trace(m)
 
 

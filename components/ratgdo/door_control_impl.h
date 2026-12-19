@@ -28,8 +28,9 @@ namespace esphome::ratgdo {
 // If movement continues without an opener update beyond this threshold, it is attributed to manual operation.
 static constexpr uint32_t PROTOCOL_STALE_MS = 500;
 
-// After a CLOSE sent to a closed door, when to read the status if it does not read CLOSED again
-static constexpr uint32_t CLOSE_AT_CLOSED_CHECK_MS = 4000;
+// When to read the status after an Open at OPEN or a Close at CLOSED goes out, plus the 2 s every
+// read waits (#298: a CLOSE at CLOSED is answered CLOSING and nothing after)
+static constexpr float AT_END_STATUS_READ_S = 2;
 
 #ifdef RATGDO_USE_ENCODER
 // The door is declared stopped when no pulse arrives for twice the largest gap between pulses of
@@ -233,7 +234,8 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
             if (this->host_()->encoder_sensor_ == nullptr)
 #endif
                 this->host_()->schedule_door_position_sync();
-            if (prev_door_state != DoorState::OPENING) {
+            // #298's CLOSING from CLOSED keeps the read its CLOSE armed
+            if (prev_door_state != DoorState::OPENING && prev_door_state != DoorState::CLOSED) {
                 this->query_status_unless_at_(DoorState::CLOSED, *this->host_()->closing_duration);
             }
         }
@@ -292,6 +294,15 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
         // A queued command replaces a move to a position: its timer would stop the door again
         this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
     }
+#ifndef PROTOCOL_SECPLUSV2
+    this->arm_pending_expiry_(); // Security+ 2.0 arms it when the STOP goes out
+#endif
+}
+
+// The wait for the STOP's answer: when it ends, what waits runs if the door is at rest
+template <typename Host>
+void DoorControl<Host>::arm_pending_expiry_()
+{
 #ifdef PROTOCOL_SECPLUSV2
     // Outlasts a press's answer window, so a report deferred to its end still finds what waits
     uint32_t expiry_ms = std::max<uint32_t>(DOOR_STATE_CALLBACK_TIMEOUT, PRESS_ANSWER_WAIT_MS + 500);
@@ -300,7 +311,7 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
 #endif
 #if defined(RATGDO_USE_ENCODER) && defined(PROTOCOL_DRYCONTACT)
     if (this->host_()->encoder_sensor_ != nullptr) {
-        if (pending != DoorPending::STOP && this->host_()->enc_travel_dir_ != 0) {
+        if (this->host_()->door_pending_ != DoorPending::STOP && this->host_()->enc_travel_dir_ != 0) {
             // The stopped watchdog always ends a move, however long the door coasts. With no move
             // under way (the opener ignored the command) nothing will fire it: keep the expiry
             this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
@@ -324,19 +335,10 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
         }
 #else
 #ifdef PROTOCOL_SECPLUSV2
-        const DoorPending pending = this->host_()->door_pending_;
-        if (this->host_()->protocol_.door_command_queued()) {
-            this->host_()->door_pending_ = DoorPending::NONE;
-            if (!this->host_()->protocol_.door_command_late(millis())) {
-                // A busy line holds the STOP, or a newer press that replaced it: wait again, up to
-                // DOOR_MAX_WAIT_MS from the press
-                this->set_pending_(pending);
-            } else if (pending != DoorPending::STOP) {
-                // Then what waits is dropped as a late door command is; a STOP still goes
-                const bool opens = pending == DoorPending::OPEN || pending == DoorPending::RETRY_OPEN
-                    || (pending == DoorPending::POSITION && this->host_()->door_pending_position_ > *this->host_()->door_position);
-                secplus2::CommandQueue::log_late(DoorAction_to_string(opens ? DoorAction::OPEN : DoorAction::CLOSE));
-            }
+        // Past the STOP's answer window: a report at rest from before it now counts
+        const DoorState state = *this->host_()->door_state;
+        if (state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED) {
+            this->door_at_rest_(state);
             return;
         }
 #endif
@@ -407,22 +409,10 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
 {
     if (this->host_()->door_pending_ != DoorPending::NONE && this->press_unanswered_()) {
         // A report from before the press: what waits runs on the report that answers it, or on
-        // the state it leaves when the answer window ends
+        // the state the STOP's expiry finds
         ESP_LOGV(TAG, "Report predates the press");
-        this->host_()->set_timeout(TIMEOUT_DOOR_AT_REST_RETRY, this->press_wait_left_(), [this]() {
-            const DoorState state = *this->host_()->door_state;
-            if (state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED) {
-                this->door_at_rest_(state);
-            } else if (!this->moving_(state)) {
-                // A moving door runs what waits when it stops; an unknown state never will
-                ESP_LOGI(TAG, "Press unanswered, door %s; dropping the pending command",
-                    LOG_STR_ARG(DoorState_to_string(state)));
-                this->clear_pending_();
-            }
-        });
         return;
     }
-    this->host_()->cancel_timeout(TIMEOUT_DOOR_AT_REST_RETRY);
     const DoorPending pending = this->host_()->door_pending_;
     this->clear_pending_();
     switch (pending) {
@@ -483,16 +473,14 @@ bool DoorControl<Host>::cancel_delayed_action_()
     ESP_LOGD(TAG, "Delayed action cancelled");
     this->host_()->cancel_timeout(TIMEOUT_DOOR_ACTION);
     this->host_()->door_action_delayed = DoorActionDelayed::NO;
-    if (!this->moving_(*this->host_()->door_state) && this->host_()->door_pending_ == DoorPending::NONE) {
-        // The held-back close was the whole move: nothing moved, so its position timer, status
-        // query and direction go with it. A moving door, or a STOP on its way, keeps its own
-        this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
-        this->host_()->cancel_timeout(TIMEOUT_DOOR_QUERY_STATE);
+    this->host_()->flags_.move_to_position = false; // its timers start when it goes out
 #ifdef RATGDO_USE_ENCODER
+    if (!this->moving_(*this->host_()->door_state) && this->host_()->door_pending_ == DoorPending::NONE) {
+        // The held-back close was the whole move: nothing moved, so its direction goes with it. A
+        // moving door, or a STOP on its way, keeps its own
         this->host_()->enc_intended_dir_ = 0;
-#endif
-        this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
     }
+#endif
     return true;
 }
 #endif
@@ -521,10 +509,6 @@ void DoorControl<Host>::door_open()
     this->warn_if_press_reverses_(DoorAction::OPEN);
 #endif
     this->door_action(DoorAction::OPEN);
-
-    if (*this->host_()->opening_duration > 0) {
-        this->query_status_unless_at_(DoorState::OPEN, *this->host_()->opening_duration);
-    }
 }
 
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
@@ -616,15 +600,6 @@ void DoorControl<Host>::door_close()
 #endif
         this->door_action(close_action, use_toggle);
     }
-
-    if (*this->host_()->closing_duration > 0) {
-        float closing_delay_s = 0;
-#ifdef RATGDO_USE_CLOSING_DELAY
-        // door_action() holds the close back by closing_delay before the door starts moving
-        closing_delay_s = *this->host_()->closing_delay;
-#endif
-        this->query_status_unless_at_(DoorState::CLOSED, closing_delay_s + *this->host_()->closing_duration);
-    }
 }
 
 // Query the status 2 s after the door should have reached `end`, in case its report was lost
@@ -664,34 +639,57 @@ void DoorControl<Host>::door_stop()
     this->stop_then_(DoorPending::STOP);
 }
 
+#ifdef PROTOCOL_SECPLUSV2
 template <typename Host>
-void DoorControl<Host>::door_command_dropped()
+void DoorControl<Host>::door_command_removed()
 {
-    if (this->moving_(*this->host_()->door_state)) {
-        return; // the move under way keeps its stop timer and direction
+    // Only a STOP has something waiting behind it, and only a busy line holds it that long
+    const DoorPending pending = this->host_()->door_pending_;
+    this->clear_pending_();
+    if (pending != DoorPending::NONE && pending != DoorPending::STOP) {
+        const bool opens = pending == DoorPending::OPEN || pending == DoorPending::RETRY_OPEN
+            || (pending == DoorPending::POSITION && this->host_()->door_pending_position_ > *this->host_()->door_position);
+        secplus2::CommandQueue::log_removed(DoorAction_to_string(opens ? DoorAction::OPEN : DoorAction::CLOSE),
+            secplus2::CommandQueue::Removal::LATE);
     }
-    // A move to a position would send its STOP to a door that never started
-    this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
-    this->forget_unsent_move_();
+    this->host_()->flags_.move_to_position = false;
 #ifdef RATGDO_USE_ENCODER
-    this->host_()->enc_intended_dir_ = 0; // no move under way to correct
+    if (!this->moving_(*this->host_()->door_state)) {
+        this->host_()->enc_intended_dir_ = 0; // no move under way to correct
+    }
 #endif
 }
+#endif
 
+// A door command went out: the clocks of its move start now, after any closing delay or busy line.
+// A move to a position times its STOP; an Open or a Close reads the status if the door is not at
+// its end by 2 s after it should be
 template <typename Host>
-void DoorControl<Host>::door_command_replaced()
+void DoorControl<Host>::door_sent_(DoorAction action, bool closes)
 {
-    // Its move to a position would stop the newer command; the newer command set the direction
-    this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
-    this->forget_unsent_move_();
-}
-
-// An unsent move's delta would time the next move the other way, unless a move is under way
-template <typename Host>
-void DoorControl<Host>::forget_unsent_move_()
-{
-    if (!this->moving_(*this->host_()->door_state)) {
-        this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
+    if (this->host_()->flags_.move_to_position) {
+        this->host_()->flags_.move_to_position = false;
+        const float delta = this->host_()->door_pending_position_ - *this->host_()->door_position;
+        this->host_()->door_move_delta = delta;
+        const float duration = delta > 0 ? *this->host_()->opening_duration : -*this->host_()->closing_duration;
+        this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, 1000 * duration * delta, [this] {
+#ifdef RATGDO_USE_ENCODER
+            this->host_()->flags_.enc_position_stop_pending = true;
+#endif
+            this->stop_then_(DoorPending::STOP);
+        });
+        return;
+    }
+    const bool opens = action == DoorAction::OPEN;
+    if (!opens && action != DoorAction::CLOSE && !closes) {
+        return;
+    }
+    const DoorState end = opens ? DoorState::OPEN : DoorState::CLOSED;
+    // With no duration learned there is no deadline: a long first move is not cut short (#194)
+    const float after_s = *this->host_()->door_state == end ? AT_END_STATUS_READ_S
+                                                            : (opens ? *this->host_()->opening_duration : *this->host_()->closing_duration);
+    if (after_s > 0) {
+        this->query_status_unless_at_(end, after_s);
     }
 }
 
@@ -786,6 +784,9 @@ void DoorControl<Host>::send_action_(DoorAction action, bool closes)
 #endif
 #endif
     this->host_()->protocol_.door_action(action, closes);
+#ifndef PROTOCOL_SECPLUSV2
+    this->door_sent_(action, closes); // Security+ 2.0 calls door_press_sent() when it goes out
+#endif
 }
 
 // The door state, or the direction of a press not yet answered: a Stop right after an Open stops it
@@ -831,21 +832,10 @@ void DoorControl<Host>::door_press_sent(DoorAction action, bool closes)
     press.before = *this->host_()->door_state;
     press.closes = closes;
     press.unanswered = true;
-    const DoorPending pending = this->host_()->door_pending_;
-    if (action == DoorAction::STOP && pending != DoorPending::NONE) {
-        // A busy line can hold the STOP: the wait for its answer runs from now
-        this->host_()->door_pending_ = DoorPending::NONE;
-        this->set_pending_(pending);
+    if (action == DoorAction::STOP && this->host_()->door_pending_ != DoorPending::NONE) {
+        this->arm_pending_expiry_(); // a busy line can hold the STOP: the wait runs from now
     }
-    if (action == DoorAction::CLOSE && press.before == DoorState::CLOSED) {
-        // #298: openers answer a CLOSE at CLOSED with CLOSING and nothing after. Timed from the
-        // CLOSE going out, after any closing delay or busy line
-        this->host_()->set_timeout(TIMEOUT_CLOSE_AT_CLOSED, CLOSE_AT_CLOSED_CHECK_MS, [this]() {
-            if (*this->host_()->door_state != DoorState::CLOSED) {
-                this->host_()->query_status();
-            }
-        });
-    }
+    this->door_sent_(action, closes);
 }
 
 // A door press, STOP included, sent at most PRESS_ANSWER_WAIT_MS ago and not answered by a report
@@ -854,12 +844,6 @@ bool DoorControl<Host>::press_unanswered_()
 {
     const auto& press = this->host_()->door_press_;
     return press.unanswered && millis() - press.ms < PRESS_ANSWER_WAIT_MS;
-}
-
-template <typename Host>
-uint32_t DoorControl<Host>::press_wait_left_()
-{
-    return PRESS_ANSWER_WAIT_MS - (millis() - this->host_()->door_press_.ms);
 }
 
 template <typename Host>
@@ -1000,7 +984,6 @@ void DoorControl<Host>::door_move_to_position(float position)
     }
 #endif
 
-    this->host_()->door_move_delta = delta;
     ESP_LOGD(TAG, "Moving to position %.2f in %.1fs", position,
         operation_time / 1000.0);
 
@@ -1010,20 +993,10 @@ void DoorControl<Host>::door_move_to_position(float position)
     // so we must set this here as well.
     this->host_()->enc_intended_dir_ = (delta > 0) ? 1 : -1;
 #endif
+    // Its STOP is timed when the command goes out (door_sent_())
+    this->host_()->door_pending_position_ = position;
+    this->host_()->flags_.move_to_position = true;
     this->door_action(delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE);
-#ifdef RATGDO_USE_CLOSING_DELAY
-    // door_action() holds a close back by the closing delay: the move runs from the pulse
-    if (delta < 0) {
-        operation_time += *this->host_()->closing_delay * 1000;
-    }
-#endif
-    this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, operation_time,
-        [this] {
-#ifdef RATGDO_USE_ENCODER
-            this->host_()->flags_.enc_position_stop_pending = true;
-#endif
-            this->stop_then_(DoorPending::STOP);
-        });
 }
 
 #ifdef RATGDO_USE_ENCODER

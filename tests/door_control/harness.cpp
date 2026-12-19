@@ -115,8 +115,6 @@ namespace ratgdo {
             TIMEOUT_DIR_CORRECTION,
             INTERVAL_POSITION_SYNC,
             TIMEOUT_WALL_PANEL_EMULATION,
-            TIMEOUT_DOOR_AT_REST_RETRY,
-            TIMEOUT_CLOSE_AT_CLOSED,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
     } // namespace scheduler_ids
@@ -145,10 +143,6 @@ namespace ratgdo {
             return "position_sync";
         case TIMEOUT_WALL_PANEL_EMULATION:
             return "wall_panel_emulation";
-        case TIMEOUT_DOOR_AT_REST_RETRY:
-            return "at_rest_retry";
-        case TIMEOUT_CLOSE_AT_CLOSED:
-            return "close_at_closed";
         default:
             return "anonymous";
         }
@@ -367,6 +361,7 @@ namespace ratgdo {
 
         struct {
             uint8_t obstruction_sensor_detected : 1;
+            uint8_t move_to_position : 1;
 #ifdef RATGDO_USE_ENCODER
             uint8_t reverse_encoder : 1;
             uint8_t enc_min_cal : 1;
@@ -724,8 +719,7 @@ int dc_const(const char* name)
         { "STOP", static_cast<int>(DoorAction::STOP) },
         { "OFF", static_cast<int>(LightAction::OFF) },
         { "ON", static_cast<int>(LightAction::ON) },
-        { "REPLACED", CommandQueue::DOOR_REPLACED },
-        { "DROPPED", CommandQueue::DOOR_DROPPED },
+        { "DOOR_REMOVED", CommandQueue::DOOR_REMOVED },
         { "READ_BACK", CommandQueue::READ_BACK },
     };
     for (const auto& n : NAMED) {

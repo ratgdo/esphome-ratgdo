@@ -67,10 +67,11 @@ public:
     void door_open();
     void door_close();
     void door_stop();
-    // A door command the protocol dropped before it went out: what was timed from it is called off
-    void door_command_dropped();
-    // A door command the protocol replaced with a newer one before it went out
-    void door_command_replaced();
+#ifdef PROTOCOL_SECPLUSV2
+    // The protocol removed a door command before it went out, or held a STOP past
+    // DOOR_MAX_WAIT_MS: what waited behind the STOP is dropped
+    void door_command_removed();
+#endif
     // closes: a TOGGLE sent for a Close (see close_action_())
     void door_action(DoorAction action, bool closes = false);
     void door_move_to_position(float position);
@@ -101,7 +102,8 @@ protected:
     void clear_pending_();
     // from: the state before this one, UNKNOWN when it was the same
     void door_at_rest_(DoorState door_state);
-    void forget_unsent_move_();
+    void arm_pending_expiry_();
+    void door_sent_(DoorAction action, bool closes);
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
     void query_status_unless_at_(DoorState end, float after_s);
@@ -125,8 +127,6 @@ protected:
 #ifdef PROTOCOL_SECPLUSV2
     bool press_unanswered_();
     // The helpers below have one caller each and are inlined into it: a function costs more flash
-    // How long a press unanswered stays so
-    inline uint32_t press_wait_left_() __attribute__((always_inline));
     // A user's Toggle unanswered: it moves the door one way or the other
     inline bool toggle_unanswered_() __attribute__((always_inline));
     // Which way a press moves the door headed `from`; UNKNOWN for a STOP
@@ -141,7 +141,6 @@ protected:
 #else
     // Only Security+ 2.0 reports the presses it sends; the others act on the reported state
     bool press_unanswered_() { return false; }
-    uint32_t press_wait_left_() { return 0; }
     bool toggle_unanswered_() { return false; }
     DoorState press_in_flight_() { return DoorState::UNKNOWN; }
     DoorState press_answered_(DoorState door_state) { return door_state; }
