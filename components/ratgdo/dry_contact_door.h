@@ -33,6 +33,8 @@ public:
 protected:
     static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate
     static constexpr uint8_t PULSE_AVERAGE_CHECKS = 40; // checks per block average, about 2 s
+    // Beam break checks in a row, about 1 s, after which the sensor is taken to pulse slower
+    static constexpr uint8_t SLOWER_SENSOR_CHECKS = 20;
 
     Host* host_() { return static_cast<Host*>(this); }
 };

@@ -60,18 +60,31 @@ void DryContactDoor<Host>::send_door_state()
 // A check with no pulses, or before the sensor has settled awake, is left to the zero-pulse
 // asleep/obstructed check, so a sleeping sensor never reads as a beam break. The rate carries
 // over a sleep, so a sensor that sleeps between moves is checked once it settles awake in a close;
-// one that now pulses slower is learned while the door opens, or at rest if it stays awake.
+// one that now pulses slower is learned while the door opens, or at rest if it stays awake. One
+// that slows down just before a close reads as a beam break for SLOWER_SENSOR_CHECKS (about 1 s),
+// then its rate is taken from those checks.
 template <typename Host>
 bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake)
 {
     Host* h = this->host_();
+    const float pulses_per_check = static_cast<float>(pulses) * CHECK_PERIOD / elapsed_ms;
+    if (awake && pulses > 0 && *h->ratgdo_->door_state == DoorState::CLOSING && h->pulse_average_ > 0
+        && pulses_per_check < h->pulse_average_ - BEAM_BREAK_MARGIN) {
+        h->low_sum_ += pulses_per_check;
+        if (++h->low_checks_ < SLOWER_SENSOR_CHECKS) {
+            return true;
+        }
+        // Below the rate for longer than anyone takes to walk through the beam: the sensor pulses
+        // slower than the rate learned at rest, so take its rate from these checks
+        ESP_LOGD(TAG, "Obstruction sensor pulses slower than learned, %.1f per check", h->low_sum_ / SLOWER_SENSOR_CHECKS);
+        h->pulse_average_ = h->low_sum_ / SLOWER_SENSOR_CHECKS;
+        h->pulse_sum_ = 0;
+        h->pulse_checks_ = 0;
+    }
+    h->low_sum_ = 0;
+    h->low_checks_ = 0;
     if (!awake || pulses == 0) {
         return false;
-    }
-    const float pulses_per_check = static_cast<float>(pulses) * CHECK_PERIOD / elapsed_ms;
-    if (*h->ratgdo_->door_state == DoorState::CLOSING && h->pulse_average_ > 0
-        && pulses_per_check < h->pulse_average_ - BEAM_BREAK_MARGIN) {
-        return true;
     }
     if (pulses > PULSES_LOWER_LIMIT) {
         h->pulse_sum_ += pulses_per_check;

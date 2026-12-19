@@ -80,10 +80,12 @@ def test_the_rate_follows_a_slower_sensor_while_the_door_is_at_rest(dry: Door) -
 
 
 def test_beam_breaks_stay_out_of_the_rate(dry: Door) -> None:
+    """Walk-throughs, each a few checks long, never pull the rate down however many there are."""
     closing(dry)
     learn(dry)
     for _ in range(BLOCK):
-        assert dry.beam_break(2)
+        assert all(dry.beam_break(2) for _ in range(6))
+        assert not dry.beam_break(RATE)
     assert dry.beam_break(10)
 
 
@@ -134,3 +136,44 @@ def test_a_slower_sensor_that_sleeps_is_learned_while_the_door_opens(dry: Door) 
     assert dry.state == "CLOSING"
     assert not dry.beam_break(8)
     assert dry.beam_break(4)
+
+
+def checks(d: Door, pulses: int, ms: int) -> list[bool]:
+    """obstruction_loop() checks every 50 ms for ms, with a steady pulse count."""
+    out = []
+    for _ in range(ms // 50):
+        out.append(d.beam_break(pulses))
+        d.wait(50)
+    return out
+
+
+def test_a_300ms_dip_while_closing_is_reported_throughout_and_clears(dry: Door) -> None:
+    """A 200 Hz sensor (10 per check) dipping to 100 Hz for 300 ms while the door closes, as on
+    the bench."""
+    dry.open_limit(True)
+    learn(dry, rate=10)
+    dry.open_limit(False)
+    assert dry.state == "CLOSING"
+    assert checks(dry, 10, 1000) == [False] * 20
+    assert checks(dry, 5, 300) == [True] * 6
+    assert checks(dry, 10, 500) == [False] * 10
+
+
+def test_a_sensor_slowing_just_before_a_close_clears_within_a_second(dry: Door) -> None:
+    """The bench case: a 200 Hz sensor (10 per check) drops to 120 Hz (6 per check) 1 s before a
+    close, too late for the 2 s average. Pulsing steadily below the rate for longer than anyone
+    takes to walk through the beam is a slower sensor, not a beam break: it is learned and the
+    rest of the 7 s close reads clear, not obstructed until the door reaches CLOSED."""
+    dry.open_limit(True)
+    learn(dry, rate=10)
+    checks(dry, 6, 1000)  # at rest, the rate drops
+    dry.open_limit(False)
+    assert dry.state == "CLOSING"
+    reported = checks(dry, 6, 7000)
+    assert not any(reported[20:]), reported
+    dry.close_limit(True)
+    assert dry.state == "CLOSED"
+    # the slower rate is the baseline now: a dip below it on the next close is still caught
+    dry.close_limit(False).wait(10000).open_limit(True).open_limit(False)
+    assert dry.state == "CLOSING"
+    assert dry.beam_break(2)

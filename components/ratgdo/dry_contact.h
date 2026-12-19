@@ -76,9 +76,11 @@ namespace dry_contact {
         // Learned obstruction pulse rate, see DryContactDoor::beam_break()
         float pulse_average_ { 0 }; // pulses per check period, 0 until learned
         float pulse_sum_ { 0 };
+        float low_sum_ { 0 }; // of the beam break checks in a row
 
         // Small members grouped at the end
         uint8_t pulse_checks_ { 0 };
+        uint8_t low_checks_ { 0 };
         DoorState door_state_;
         struct {
             uint8_t open_limit_reached : 1;

@@ -221,7 +221,9 @@ namespace ratgdo {
         DoorState door_state_ { DoorState::UNKNOWN };
         float pulse_average_ { 0 };
         float pulse_sum_ { 0 };
+        float low_sum_ { 0 };
         uint8_t pulse_checks_ { 0 };
+        uint8_t low_checks_ { 0 };
         struct {
             uint8_t open_limit_reached : 1;
             uint8_t last_open_limit : 1;
