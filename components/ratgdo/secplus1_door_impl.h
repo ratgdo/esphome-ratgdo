@@ -217,32 +217,12 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
         });
         return;
     } else if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
-#ifdef USE_ESP8266
-        // ESP_LOG1(TAG, "[Wall panel emulation] Sending byte: [%02X]", progmem_read_byte(&secplus1_states[index]));
-#else
-        // ESP_LOG1(TAG, "[Wall panel emulation] Sending byte: [%02X]", secplus1_states[index]);
-#endif
-
         if (index < 15 || !this->host_()->do_transmit_if_pending()) {
 #ifdef USE_ESP8266
             this->host_()->transmit_byte(progmem_read_byte(&secplus1_states[index]));
 #else
             this->host_()->transmit_byte(secplus1_states[index]);
 #endif
-            // gdo response simulation for testing
-#ifdef USE_ESP8266
-            // auto resp = progmem_read_byte(&secplus1_states[index]) == 0x39 ? 0x00 :
-            //             progmem_read_byte(&secplus1_states[index]) == 0x3A ? 0x5C :
-            //             progmem_read_byte(&secplus1_states[index]) == 0x38 ? 0x52 : 0xFF;
-#else
-            // auto resp = secplus1_states[index] == 0x39 ? 0x00 :
-            //             secplus1_states[index] == 0x3A ? 0x5C :
-            //             secplus1_states[index] == 0x38 ? 0x52 : 0xFF;
-#endif
-            // if (resp != 0xFF) {
-            //     this->host_()->transmit_byte(resp, true);
-            // }
-
             index += 1;
             if (index == 18) {
                 index = 15;
