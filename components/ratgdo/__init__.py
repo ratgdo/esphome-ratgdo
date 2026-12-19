@@ -164,12 +164,6 @@ DEFAULT_INPUT_GDO = (
 )
 CONF_INPUT_OBST = "input_obst_pin"
 DEFAULT_INPUT_OBST = "D7"  # D7 black obstruction sensor terminal
-# v3.2 boards invert the obstruction signal on GPIO4
-DEFAULT_INPUT_OBST_ESP32 = {
-    CONF_NUMBER: "GPIO4",
-    CONF_MODE: "INPUT_PULLUP",
-    CONF_INVERTED: True,
-}
 
 
 def validate_input_obst_pin(value):
@@ -186,7 +180,8 @@ def validate_input_obst_pin(value):
     if CORE.is_esp32 and not explicit and value[CONF_NUMBER] == 4:
         _LOGGER.warning(
             "%s: GPIO4 on a v3.2 board needs mode: INPUT_PULLUP and inverted: true; "
-            "applying them, set them in your config (see Troubleshooting in the README)",
+            "applying them, set them in your config (see Troubleshooting in the README). "
+            "On another board, set inverted: false to keep the pin as it is",
             CONF_INPUT_OBST,
         )
         value[CONF_INVERTED] = True
@@ -354,11 +349,9 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(
                 CONF_INPUT_GDO, default=DEFAULT_INPUT_GDO
             ): pins.gpio_input_pin_schema,
-            cv.SplitDefault(
-                CONF_INPUT_OBST,
-                esp32=DEFAULT_INPUT_OBST_ESP32,
-                esp8266=DEFAULT_INPUT_OBST,
-            ): cv.Any(cv.none, validate_input_obst_pin),
+            cv.Optional(CONF_INPUT_OBST, default=DEFAULT_INPUT_OBST): cv.Any(
+                cv.none, validate_input_obst_pin
+            ),
             cv.Optional("obst_sleep_low"): cv.invalid(
                 "obst_sleep_low was removed; set mode and inverted on input_obst_pin "
                 "instead, see Troubleshooting in the README"
