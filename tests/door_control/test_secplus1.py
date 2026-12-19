@@ -406,18 +406,19 @@ def _bus(sp1: Door, ms: int, panel: bool) -> Door:
     """Run the bus for `ms`: ratgdo hears each of its own polls with the opener's answer, as on the
     one-wire line, and a standard (889LM style) panel, when on, polls 38, 3A, 39 in between."""
     panel_polls = ["38", "3A", "39"]
-    for i in range(ms // 250):
+
+    def echo() -> None:
         m = sp1.mark()
         sp1.wait(125)
         for b in sp1.sent(m):
             sp1.rx(int(b, 16), OPENER_ANSWERS.get(b, 0))
+
+    for i in range(ms // 250):
+        echo()
         if panel:
             poll = panel_polls[i % 3]
             sp1.rx(int(poll, 16), OPENER_ANSWERS[poll])
-        m = sp1.mark()
-        sp1.wait(125)
-        for b in sp1.sent(m):
-            sp1.rx(int(b, 16), OPENER_ANSWERS.get(b, 0))
+        echo()
     return sp1
 
 
