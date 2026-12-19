@@ -658,6 +658,21 @@ void dc_sp2_transmit(FakeHost* h)
         h->protocol_.transmit();
     }
 }
+// Secplus2::light_action(), lock_action() and query_status(): one packet each, which advances the
+// rolling code. These go through FakeProtocol::send_command(), as secplus2.cpp is not built here: a
+// fix for a packet sent between a door press and its release must land in Secplus2Door, or be
+// mirrored in FakeProtocol::send_command(), for the known_bug tests on it to pass.
+void dc_sp2_light(FakeHost* h, int action)
+{
+    using namespace esphome::ratgdo::secplus2;
+    h->protocol_.send_command(Command(CommandType::LIGHT, static_cast<uint8_t>(action)));
+}
+void dc_sp2_lock(FakeHost* h, int action)
+{
+    using namespace esphome::ratgdo::secplus2;
+    h->protocol_.send_command(Command(CommandType::LOCK, static_cast<uint8_t>(action)));
+}
+void dc_sp2_query_status(FakeHost* h) { h->protocol_.send_command(esphome::ratgdo::secplus2::CommandType::GET_STATUS); }
 #endif
 
 #ifdef PROTOCOL_DRYCONTACT

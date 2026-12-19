@@ -47,7 +47,14 @@ SECPLUS1_ONLY = {
     "dc_sp1_start_wall_panel_search",
     "dc_sp1_emulating",
 }
-SECPLUS2_ONLY = {"dc_sp2_status", "dc_sp2_line_busy", "dc_sp2_transmit"}
+SECPLUS2_ONLY = {
+    "dc_sp2_status",
+    "dc_sp2_line_busy",
+    "dc_sp2_transmit",
+    "dc_sp2_light",
+    "dc_sp2_lock",
+    "dc_sp2_query_status",
+}
 DRYCONTACT_ONLY = {"dc_dry_open_limit", "dc_dry_close_limit", "dc_dry_discrete_pins"}
 ENCODER_ONLY = {
     "dc_load_calibration",
@@ -134,6 +141,9 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
         "dc_sp2_line_busy": ([h, ctypes.c_int], None),
         "dc_sp2_transmit": ([h], None),
+        "dc_sp2_light": ([h, ctypes.c_int], None),
+        "dc_sp2_lock": ([h, ctypes.c_int], None),
+        "dc_sp2_query_status": ([h], None),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
@@ -328,6 +338,18 @@ class Door:
     def transmit(self) -> Door:
         """Security+ 2.0: retry a pending packet, as the main loop does."""
         return self._call(self.lib.dc_sp2_transmit)
+
+    def light(self, on: bool = True) -> Door:
+        """Security+ 2.0: a light command, as Secplus2::light_action() sends it."""
+        return self._call(self.lib.dc_sp2_light, int(on))
+
+    def lock(self, locked: bool = True) -> Door:
+        """Security+ 2.0: a lock command, as Secplus2::lock_action() sends it."""
+        return self._call(self.lib.dc_sp2_lock, int(locked))
+
+    def query_status(self) -> Door:
+        """Security+ 2.0: a GET_STATUS packet, as Secplus2::query_status() sends it."""
+        return self._call(self.lib.dc_sp2_query_status)
 
     def open_limit(self, reached: bool) -> Door:
         """The dry contact open limit switch input."""
