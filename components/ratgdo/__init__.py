@@ -365,8 +365,11 @@ CONFIG_SCHEMA = cv.All(
 )
 
 
-def _hub_config(config: ConfigType, entity: str) -> dict:
-    """Return the config of the ratgdo hub ``config`` points at, for final validation."""
+def validate_hub_has_encoder(config: ConfigType, entity: str) -> None:
+    """Raise cv.Invalid unless the ratgdo hub ``config`` points at has an encoder.
+
+    For final validation of a child entity that needs the encoder code compiled in.
+    """
     ratgdo_id = config.get(CONF_RATGDO_ID)
     try:
         ratgdo_configs = fv.full_config.get().get(DOMAIN, [])
@@ -379,20 +382,12 @@ def _hub_config(config: ConfigType, entity: str) -> dict:
         ratgdo_configs = [ratgdo_configs]
     for cfg in ratgdo_configs:
         if cfg.get(CONF_ID) == ratgdo_id:
-            return cfg
+            if CONF_ENCODER_SENSOR in cfg or CONF_ENCODER_PIN_A in cfg:
+                return
+            raise cv.Invalid(
+                f"The {entity} requires an encoder to be configured on the main ratgdo component."
+            )
     raise cv.Invalid(f"ratgdo component '{ratgdo_id}' not found in configuration.")
-
-
-def validate_hub_has_encoder(config: ConfigType, entity: str) -> None:
-    """Raise cv.Invalid unless the ratgdo hub ``config`` points at has an encoder.
-
-    For final validation of a child entity that needs the encoder code compiled in.
-    """
-    cfg = _hub_config(config, entity)
-    if CONF_ENCODER_SENSOR not in cfg and CONF_ENCODER_PIN_A not in cfg:
-        raise cv.Invalid(
-            f"The {entity} requires an encoder to be configured on the main ratgdo component."
-        )
 
 
 def validate_hub_is_secplusv2(config: ConfigType, entity: str) -> None:
@@ -400,7 +395,8 @@ def validate_hub_is_secplusv2(config: ConfigType, entity: str) -> None:
 
     For final validation of a child entity that only Security+ 2.0 supports.
     """
-    if _hub_config(config, entity)[CONF_PROTOCOL] != PROTOCOL_SECPLUSV2:
+    hub = fv.get_declaring_config(config[CONF_RATGDO_ID])
+    if hub[CONF_PROTOCOL] != PROTOCOL_SECPLUSV2:
         raise cv.Invalid(f"The {entity} requires protocol {PROTOCOL_SECPLUSV2}.")
 
 

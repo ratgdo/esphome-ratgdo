@@ -88,18 +88,24 @@ bool Secplus2Door<Host>::ttc_toggle_needed()
     if (!this->ttc_enabled_or_warn(state)) {
         return false;
     }
-    return (state == TtcState::TTC_ENABLED_HOLDING) != host->flags_.ttc_hold_requested;
+    return !this->ttc_shows_request(state);
+}
+
+template <typename Host>
+void Secplus2Door<Host>::clear_ttc_toggle()
+{
+    auto* host = this->host_();
+    host->flags_.ttc_toggle_outstanding = false;
+    host->flags_.ttc_awaiting_state = false;
+    host->ratgdo_->cancel_timeout(TIMEOUT_TTC_HOLD);
 }
 
 template <typename Host>
 void Secplus2Door<Host>::end_ttc_toggle()
 {
+    this->clear_ttc_toggle();
     // The switch goes back to the reported state
-    auto* host = this->host_();
-    host->flags_.ttc_toggle_outstanding = false;
-    host->flags_.ttc_awaiting_state = false;
-    host->ratgdo_->cancel_timeout(TIMEOUT_TTC_HOLD);
-    host->ratgdo_->ttc_state.notify();
+    this->host_()->ratgdo_->ttc_state.notify();
 }
 
 template <typename Host>
@@ -175,7 +181,7 @@ void Secplus2Door<Host>::confirm_ttc_hold(uint8_t tries)
         if (!this->host_()->flags_.ttc_state_seen) {
             ESP_LOGW(TAG, "TTC state queries after a hold toggle went unanswered");
         } else {
-            ESP_LOGW(TAG, "TTC hold %s not confirmed: the opener reports %s", LOG_STR_ARG(this->host_()->flags_.ttc_hold_requested ? LOG_STR("on") : LOG_STR("off")),
+            ESP_LOGW(TAG, "TTC hold %s not confirmed: the opener reports %s", ONOFF(this->host_()->flags_.ttc_hold_requested),
                 LOG_STR_ARG(TtcState_to_string(*this->host_()->ratgdo_->ttc_state)));
         }
         this->end_ttc_toggle();
@@ -235,11 +241,9 @@ void Secplus2Door<Host>::ttc_state_received(const Command& cmd)
     // An unchanged report can come before a toggle takes effect, so only the requested state ends
     // the request
     host->flags_.ttc_state_seen = true;
-    if ((state == TtcState::TTC_ENABLED_HOLDING) != host->flags_.ttc_hold_requested) {
-        return;
+    if (this->ttc_shows_request(state)) {
+        this->clear_ttc_toggle(); // received() has just published the state
     }
-    host->flags_.ttc_toggle_outstanding = false;
-    host->ratgdo_->cancel_timeout(TIMEOUT_TTC_HOLD);
 }
 
 } // namespace esphome::ratgdo::secplus2

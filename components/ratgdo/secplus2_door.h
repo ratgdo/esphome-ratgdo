@@ -80,7 +80,7 @@ static constexpr uint32_t TTC_TOGGLE_QUERY_MS = 1500;
 // A TTC packet due between a door press and its release waits this long and tries again
 static constexpr uint32_t TTC_DEFER_MS = 50;
 
-// The door commands and status decoding of Secplus2, split out so unit tests can build them
+// The door commands, status decoding and TTC hold requests of Secplus2, split out so unit tests can build them
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
 // that derives from this one (CRTP): Secplus2 on the device. The state still lives in Host. The
 // definitions are in secplus2_door_impl.h, compiled once in secplus2.cpp.
@@ -100,7 +100,10 @@ protected:
     void query_ttc_state(uint8_t tries = TTC_QUERY_TRIES);
     // Whether TTC is enabled and the reported state differs from the request (logs if not enabled)
     bool ttc_toggle_needed();
-    // Ends the outstanding toggle and publishes the reported state again
+    // Whether the state shows the requested hold
+    bool ttc_shows_request(TtcState state) { return (state == TtcState::TTC_ENABLED_HOLDING) == this->host_()->flags_.ttc_hold_requested; }
+    // Ends the outstanding toggle; end_ttc_toggle() also publishes the reported state again
+    void clear_ttc_toggle();
     void end_ttc_toggle();
     // Logs and returns false unless TTC is enabled
     bool ttc_enabled_or_warn(TtcState state);

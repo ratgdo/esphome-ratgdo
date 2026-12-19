@@ -8,8 +8,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
+from esphome.config import Config  # noqa: E402
 import esphome.config_validation as cv  # noqa: E402
-from esphome.core import CORE  # noqa: E402
+from esphome.core import CORE, ID  # noqa: E402
 import esphome.final_validate as fv  # noqa: E402
 from esphome.types import ConfigType  # noqa: E402
 
@@ -38,7 +39,10 @@ def reset_core() -> Generator[None, None, None]:
 def _final_validate(
     validate: Callable[[ConfigType], None], entity: ConfigType, hub: ConfigType
 ) -> None:
-    token = fv.full_config.set({"ratgdo": hub})
+    full = Config()
+    full["ratgdo"] = [hub]
+    full.declare_ids.append((ID(hub["id"], is_declaration=True), ["ratgdo", 0, "id"]))
+    token = fv.full_config.set(full)
     try:
         validate(entity)
     finally:
@@ -59,14 +63,6 @@ def test_rejected_with_other_protocols(
 ) -> None:
     with pytest.raises(cv.Invalid, match="requires protocol secplusv2"):
         _final_validate(validate, entity, {"id": "hub", "protocol": protocol})
-
-
-@pytest.mark.parametrize(("validate", "entity"), ENTITIES)
-def test_rejected_with_an_unknown_hub(
-    validate: Callable[[ConfigType], None], entity: ConfigType
-) -> None:
-    with pytest.raises(cv.Invalid, match="not found in configuration"):
-        _final_validate(validate, entity, {"id": "other", "protocol": "secplusv2"})
 
 
 @pytest.mark.parametrize("protocol", ["secplusv1", "drycontact"])

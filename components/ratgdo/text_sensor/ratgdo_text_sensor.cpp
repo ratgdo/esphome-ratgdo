@@ -7,6 +7,8 @@ namespace esphome::ratgdo {
 // logs. The values the opener never sends are empty.
 PROGMEM_STRING_TABLE(TtcStateLabels, "Unknown", "", "Counting", "", "", "", "", "", "", "Disabled", "Holding",
     "Closing alert", "Ready", "Init (enabled)", "Init (disabled)");
+static_assert(TtcStateLabels::COUNT == static_cast<uint8_t>(TtcState::TTC_INITIALIZING_DISABLED) + 1,
+    "one label for each TtcState value up to the last");
 
 void publish_ttc_state(text_sensor::TextSensor* sensor, TtcState state)
 {

@@ -302,7 +302,7 @@ def test_hold_not_confirmed_is_logged(sp2: Door) -> None:
         f"12500 {QUERY}",
     ]
     assert sp2.logs(
-        "TTC hold on not confirmed: the opener reports TTC_ENABLED_COUNTING", m
+        "TTC hold ON not confirmed: the opener reports TTC_ENABLED_COUNTING", m
     )
     assert [e.text for e in sp2.since(m, "publish")] == ["ttc TTC_ENABLED_COUNTING"]
 

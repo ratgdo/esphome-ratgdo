@@ -67,7 +67,7 @@ def final_validate(config: ConfigType) -> None:
 FINAL_VALIDATE_SCHEMA = final_validate
 
 
-async def to_code(config):
+async def to_code(config: ConfigType) -> None:
     if config[CONF_TYPE] == CONF_LEARN:
         hub = await cg.get_variable(config[CONF_RATGDO_ID])
         var = await switch.sub_switches(config, parent=hub).create(
