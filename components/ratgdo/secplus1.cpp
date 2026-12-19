@@ -53,6 +53,9 @@ namespace secplus1 {
     void Secplus1::dump_config()
     {
         ESP_LOGCONFIG(TAG, "  Protocol: SEC+ v1");
+#ifdef RATGDO_FORCE_WALL_PANEL_EMULATION
+        ESP_LOGCONFIG(TAG, "  Wall panel emulation: forced");
+#endif
     }
 
     void Secplus1::on_shutdown()

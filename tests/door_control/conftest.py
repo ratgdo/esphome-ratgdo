@@ -78,3 +78,9 @@ def sp2_delay(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
 def sp1(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
     """Security+ 1.0 (v25iboard_secplusv1), with the real Secplus1 door sequencing."""
     yield from _door(door_lib, "secplus1")
+
+
+@pytest.fixture
+def sp1_forced(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
+    """Security+ 1.0 with force_emulate: no wall panel search, emulation from the start."""
+    yield from _door(door_lib, "secplus1_forced")
