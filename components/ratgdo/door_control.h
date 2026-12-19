@@ -87,6 +87,7 @@ protected:
     bool moving_(DoorState state);
 #ifdef RATGDO_USE_ENCODER
     uint32_t encoder_stopped_ms_();
+    bool encoder_preferred_();
 #endif
 
     Host* host_() { return static_cast<Host*>(this); }

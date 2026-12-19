@@ -549,3 +549,42 @@ def test_wall_started_move_that_reports_its_end_sends_no_query(sp2: Door) -> Non
     sp2.received("CLOSING").wait(9000).received("CLOSED").wait(60_000)
     sp2.received("OPENING").wait(9000).received("OPEN").wait(60_000)
     assert not sp2.since(m, "query_status"), sp2.trace(m)
+
+
+def _soft_stop_open(d: Door) -> Door:
+    """A full open from 0 to 100 that slows down near the open end, as real openers do."""
+    d.steps(94, +1, 150)
+    for gap in (300, 500, 800, 1300, 2000, 2600):
+        d.wait(gap - 1).steps(1, +1)
+    return d.wait(6000)
+
+
+def test_preferred_encoder_reports_the_move_instead_of_the_opener(
+    sp2_enc: Door,
+) -> None:
+    """Encoder Prefer Door Status: the opener's reports are kept but the encoder is published."""
+    d = sp2_enc.prefer_encoder().calibrated(at=0)
+    m = d.mark()
+    d.received("OPENING")
+    assert d.state == "CLOSED"
+    _soft_stop_open(d)
+    d.received("OPEN").received("STOPPED")
+    assert d.states(m) == ["OPENING", "OPEN"], d.trace(m)
+    assert not d.manually_operated
+
+
+def test_preferred_encoder_wobble_at_closed_stays_closed(sp2_enc: Door) -> None:
+    d = sp2_enc.prefer_encoder().calibrated(at=0)
+    m = d.mark()
+    d.steps(1, +1).wait(300).steps(1, -1).wait(12000)
+    assert d.states(m) == [], d.trace(m)
+
+
+def test_opener_reports_the_state_until_the_encoder_is_calibrated(
+    sp2_enc: Door,
+) -> None:
+    d = sp2_enc.prefer_encoder()
+    d.load(0, 0, 0, False, False)
+    m = d.mark()
+    d.received("CLOSED").received("OPENING")
+    assert d.states(m) == ["CLOSED", "OPENING"], d.trace(m)

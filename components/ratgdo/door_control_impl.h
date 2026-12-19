@@ -46,7 +46,7 @@ template <typename Host>
 void DoorControl<Host>::received(const DoorState door_state)
 {
 #ifdef RATGDO_USE_ENCODER
-    if (this->host_()->flags_.prefer_encoder_status && this->host_()->encoder_sensor_ != nullptr) {
+    if (this->encoder_preferred_()) {
         // The encoder owns the door state: keep the opener's report, publish it only to fill in
         // the state at boot
         this->host_()->protocol_door_state_ = door_state;
@@ -84,23 +84,21 @@ void DoorControl<Host>::encoder_received(const DoorState door_state)
 {
     this->host_()->encoder_door_state_ = door_state;
 
-    if (this->host_()->flags_.prefer_encoder_status) {
-        this->set_resolved_door_state(door_state);
-        return;
-    }
-
+    // Encoder Prefer Door Status: the encoder reports moves and ends whatever the opener says; a
+    // move still has to last PROTOCOL_STALE_MS so a wobble at an end is not reported as motion
+    const bool preferred = this->encoder_preferred_();
     auto proto_state = this->host_()->protocol_door_state_;
 
-    if (proto_state == DoorState::UNKNOWN) {
+    if (!preferred && proto_state == DoorState::UNKNOWN) {
         this->set_resolved_door_state(door_state);
         return;
     }
 
-    if ((door_state == DoorState::OPENING || door_state == DoorState::CLOSING) && (proto_state == DoorState::OPEN || proto_state == DoorState::CLOSED || proto_state == DoorState::STOPPED)) {
+    if ((door_state == DoorState::OPENING || door_state == DoorState::CLOSING) && (preferred || proto_state == DoorState::OPEN || proto_state == DoorState::CLOSED || proto_state == DoorState::STOPPED)) {
         if (this->host_()->encoder_motion_onset_ms_ == 0) {
             this->host_()->encoder_motion_onset_ms_ = millis();
         } else if (millis() - this->host_()->encoder_motion_onset_ms_ > PROTOCOL_STALE_MS) {
-            if (*this->host_()->manually_operated_state != ManuallyOperatedState::YES) {
+            if (!preferred && *this->host_()->manually_operated_state != ManuallyOperatedState::YES) {
                 this->host_()->manually_operated_state = ManuallyOperatedState::YES;
             }
             this->set_resolved_door_state(door_state);
@@ -113,7 +111,7 @@ void DoorControl<Host>::encoder_received(const DoorState door_state)
             constexpr bool encoder_owns_ends = true;
 #else
             // Security+ reports its own end states; the encoder's only count once manual operation latched
-            const bool encoder_owns_ends = *this->host_()->manually_operated_state == ManuallyOperatedState::YES;
+            const bool encoder_owns_ends = preferred || *this->host_()->manually_operated_state == ManuallyOperatedState::YES;
 #endif
             if (encoder_owns_ends) {
                 this->set_resolved_door_state(door_state);
@@ -1133,6 +1131,17 @@ void DoorControl<Host>::encoder_apply_state(int16_t raw)
 #else
     // Security+ reports the door state itself; this is the encoder's view, not an opener report
     this->encoder_received(state);
+#endif
+}
+
+template <typename Host>
+bool DoorControl<Host>::encoder_preferred_()
+{
+#ifdef PROTOCOL_DRYCONTACT
+    return false; // the encoder already owns the door state
+#else
+    // Until both ends are learned the encoder cannot tell where the door is
+    return this->host_()->flags_.prefer_encoder_status && this->host_()->flags_.enc_min_cal && this->host_()->flags_.enc_max_cal && this->host_()->enc_max_ != this->host_()->enc_min_;
 #endif
 }
 

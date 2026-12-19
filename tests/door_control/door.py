@@ -52,6 +52,7 @@ ENCODER_ONLY = {
     "dc_load_calibration",
     "dc_set_reverse",
     "dc_reverse",
+    "dc_set_prefer_encoder",
     "dc_step",
     "dc_recalculate",
     "dc_reset_calibration",
@@ -139,6 +140,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_load_calibration": ([h] + [ctypes.c_int] * 5, None),
         "dc_set_reverse": ([h, ctypes.c_int], None),
         "dc_reverse": ([h], ctypes.c_int),
+        "dc_set_prefer_encoder": ([h, ctypes.c_int], None),
         "dc_step": ([h, ctypes.c_int], None),
         "dc_recalculate": ([h], None),
         "dc_reset_calibration": ([h], None),
@@ -247,6 +249,11 @@ class Door:
 
     def reverse(self, on: bool = True) -> Door:
         self.lib.dc_set_reverse(self.h, int(on))
+        return self
+
+    def prefer_encoder(self, on: bool = True) -> Door:
+        """The Encoder Prefer Door Status switch."""
+        self.lib.dc_set_prefer_encoder(self.h, int(on))
         return self
 
     # inputs
