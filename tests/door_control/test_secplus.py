@@ -508,7 +508,7 @@ def test_close_with_obstruction_sensor_sends_close_in_any_rest_state(sp2: Door) 
     """#298: once a sensor is detected the opener obeys CLOSE, so Close is always a CLOSE."""
     sp2.obstruction_sensor()
     sp2.close()
-    sp2.received("CLOSED").close()
+    sp2.sp2_status("CLOSED").close()
     assert sp2.actions() == ["CLOSE", "CLOSE"], sp2.trace()
 
 

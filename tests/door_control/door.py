@@ -57,6 +57,7 @@ SECPLUS2_ONLY = {
     "dc_sp2_query_status",
     "dc_sp2_command",
     "dc_sp2_sync_pass",
+    "dc_sp2_sync_start",
     "dc_sp2_clear_paired",
     "dc_sp2_learn",
     "dc_sp2_advance_code",
@@ -153,6 +154,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_light": ([h, ctypes.c_int], None),
         "dc_sp2_lock": ([h, ctypes.c_int], None),
         "dc_sp2_query_status": ([h], None),
+        "dc_sp2_sync_start": ([h], None),
         "dc_sp2_sync_pass": ([h], ctypes.c_int),
         "dc_sp2_clear_paired": ([h, ctypes.c_int], None),
         "dc_sp2_learn": ([h, ctypes.c_int], None),
@@ -387,6 +389,11 @@ class Door:
     def learn(self, on: bool) -> Door:
         """Security+ 2.0: activate or inactivate learn mode."""
         return self._call(self.lib.dc_sp2_learn, int(on))
+
+    def sync_start(self) -> Door:
+        """Security+ 2.0: what Secplus2::sync() does before its first pass."""
+        self.lib.dc_sp2_sync_start(self.h)
+        return self
 
     def sync_pass(self) -> bool:
         """Security+ 2.0: one pass of Secplus2::sync_helper(), which queues a query for each

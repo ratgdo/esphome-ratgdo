@@ -691,6 +691,7 @@ void dc_sp2_query_status(FakeHost* h) { h->protocol_.query_status(); }
 void dc_sp2_advance_code(FakeHost* h, int delta) { h->protocol_.increment_rolling_code_counter(delta); }
 // What sync() does before its first pass, and one pass of Secplus2::sync_helper(); 1 while
 // something is still unknown
+void dc_sp2_sync_start(FakeHost* h) { h->protocol_.sync_started(); }
 int dc_sp2_sync_pass(FakeHost* h) { return h->protocol_.sync_pass(); }
 // Secplus2::call()'s clear_paired_devices (by PairedDevice), activate_learn and inactivate_learn
 void dc_sp2_clear_paired(FakeHost* h, int kind) { h->protocol_.clear_paired_devices(static_cast<esphome::ratgdo::PairedDevice>(kind)); }
@@ -703,13 +704,18 @@ void dc_sp2_learn(FakeHost* h, int on)
     }
 }
 // The replies a sync waits for: the openings count, and a paired device count by PairedDevice
-void dc_sp2_openings(FakeHost* h, int openings) { h->openings = static_cast<uint16_t>(openings); }
+void dc_sp2_openings(FakeHost* h, int openings)
+{
+    h->protocol_.sync_reply_received();
+    h->openings = static_cast<uint16_t>(openings);
+}
 void dc_sp2_paired(FakeHost* h, int kind, int count)
 {
     // single_observable overloads operator& to read its value, hence std::addressof
     auto* counts = std::array { std::addressof(h->paired_total), std::addressof(h->paired_remotes),
         std::addressof(h->paired_keypads), std::addressof(h->paired_wall_controls),
         std::addressof(h->paired_accessories) }[kind];
+    h->protocol_.sync_reply_received();
     *counts = static_cast<uint8_t>(count);
 }
 // Any other command, by its CommandType value, as the rest of Secplus2 sends them

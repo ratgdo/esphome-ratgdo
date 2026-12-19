@@ -17,6 +17,9 @@ STATUS_DELAY_MS = (
     300  # from a press reaching the opener to its STATUS with the new state
 )
 MASH_GAP_MS = 100  # between presses of the same button
+CLOSE_IGNORED_AFTER_OPEN_MS = (
+    300  # a real opener starting to open ignores a CLOSE this soon
+)
 
 
 class Opener:
@@ -24,8 +27,17 @@ class Opener:
     and reports the new state STATUS_DELAY_MS later; a move ends TRAVEL_MS after it starts.
     Without obstruction sensors it ignores CLOSE, which is why DoorControl sends a TOGGLE."""
 
-    def __init__(self, door: Door, state: str, *, sensors: bool) -> None:
+    def __init__(
+        self,
+        door: Door,
+        state: str,
+        *,
+        sensors: bool,
+        status_delay_ms: int = STATUS_DELAY_MS,
+    ) -> None:
         self.door = door
+        self.status_delay_ms = status_delay_ms
+        self.opened_at: int | None = None
         self.state = state
         self.sensors = sensors
         self.last_move = "CLOSING"
@@ -38,8 +50,15 @@ class Opener:
     def press(self, action: int) -> None:
         moving = self.state in ("OPENING", "CLOSING")
         new = self.state
+        just_opened = (
+            self.opened_at is not None
+            and self.door.now - self.opened_at < CLOSE_IGNORED_AFTER_OPEN_MS
+        )
         if action == OPEN and self.state in ("CLOSED", "STOPPED", "CLOSING"):
             new = "OPENING"
+            self.opened_at = self.door.now
+        elif action == CLOSE and just_opened:
+            pass
         elif action == CLOSE and self.sensors and self.state in ("OPEN", "STOPPED"):
             new = "CLOSING"
         elif action == STOP and moving:
@@ -60,7 +79,7 @@ class Opener:
             self.move_ends_at = self.door.now + TRAVEL_MS
         else:
             self.move_ends_at = None
-        self.report_at = self.door.now + STATUS_DELAY_MS
+        self.report_at = self.door.now + self.status_delay_ms
 
     def run(self, ms: int) -> None:
         for _ in range(ms // 10):
@@ -112,12 +131,17 @@ def busy(request: pytest.FixtureRequest) -> bool:
 
 
 def setup_door(
-    sp2: Door, state: str, *, sensors: bool, busy: bool
+    sp2: Door,
+    state: str,
+    *,
+    sensors: bool,
+    busy: bool,
+    status_delay_ms: int = STATUS_DELAY_MS,
 ) -> tuple[Opener, int]:
     sp2.durations(TRAVEL_MS / 1000, TRAVEL_MS / 1000)
     if sensors:
         sp2.obstruction_sensor()
-    opener = Opener(sp2, state, sensors=sensors)
+    opener = Opener(sp2, state, sensors=sensors, status_delay_ms=status_delay_ms)
     sp2.line_busy(busy)
     return opener, sp2.mark()
 
@@ -293,4 +317,49 @@ def test_close_repeated_after_a_stale_status_closes_once(
     sp2.close()
     settle(sp2, opener, busy=False)
     assert presses(sp2, m) == [close_nibble(sensors)]
+    assert opener.state == "CLOSED"
+
+
+@pytest.mark.parametrize(
+    ("gap_ms", "status_delay_ms"), [(50, STATUS_DELAY_MS), (1000, 1500)]
+)
+def test_stop_right_after_an_open_stops_the_door(
+    sp2: Door, sensors: bool, gap_ms: int, status_delay_ms: int
+) -> None:
+    """The Open went out but the door still reads CLOSED (no STATUS yet): the Stop is a STOP."""
+    opener, m = setup_door(
+        sp2, "CLOSED", sensors=sensors, busy=False, status_delay_ms=status_delay_ms
+    )
+    sp2.open()
+    opener.run(gap_ms)
+    sp2.stop()
+    settle(sp2, opener, busy=False)
+    assert presses(sp2, m) == [OPEN, STOP]
+    assert opener.state == "STOPPED"
+    assert sp2.logs("not moving", m) == []
+
+
+def test_close_right_after_an_open_stops_then_closes(sp2: Door, sensors: bool) -> None:
+    """The opener ignores a CLOSE while it starts opening: the Close goes as during a real open,
+    a STOP and then the close once the door has stopped."""
+    opener, m = setup_door(sp2, "CLOSED", sensors=sensors, busy=False)
+    sp2.open()
+    opener.run(80)
+    sp2.close()
+    settle(sp2, opener, busy=False)
+    assert presses(sp2, m) == [OPEN, STOP, close_nibble(sensors)]
+    assert opener.state == "CLOSED"
+
+
+def test_close_after_an_open_survives_a_stale_status(sp2: Door, sensors: bool) -> None:
+    """A STATUS from before the Open reached the opener does not end the wait for the STOP: the
+    close still follows once the door has stopped."""
+    opener, m = setup_door(sp2, "CLOSED", sensors=sensors, busy=False)
+    sp2.open()
+    opener.run(80)
+    sp2.close()
+    opener.run(20)
+    sp2.sp2_status("CLOSED")
+    settle(sp2, opener, busy=False)
+    assert presses(sp2, m) == [OPEN, STOP, close_nibble(sensors)]
     assert opener.state == "CLOSED"

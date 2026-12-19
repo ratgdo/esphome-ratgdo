@@ -42,7 +42,9 @@ namespace secplus2 {
 
     void Secplus2::loop()
     {
-        // Send what waits before reading; a packet waiting on a busy line keeps the loop here
+        // Send what waits before reading. A pass that sends a packet (some 20 ms of blocking on the
+        // ESP8266's software UART) or finds the line busy reads on the next pass: a STATUS handled
+        // in the same pass, with every state it publishes, makes the pass take too long
         if (this->has_queued_packet()) {
             // millis(), not the loop's start time: a command queued from a callback earlier in
             // this pass is stamped with millis(), which can be later than the loop's start
@@ -98,6 +100,7 @@ namespace secplus2 {
         this->sync_start_ = millis();
         this->sync_delay_ = 500;
         this->sync_tries_ = 0;
+        this->sync_started();
         this->sync_helper();
     }
 
@@ -282,10 +285,12 @@ namespace secplus2 {
         } else if (cmd.type == CommandType::MOTION) {
             this->ratgdo_->received(MotionState::DETECTED);
         } else if (cmd.type == CommandType::OPENINGS) {
+            this->sync_reply_received();
             this->ratgdo_->received(Openings { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2), cmd.nibble });
         } else if (cmd.type == CommandType::SET_TTC) {
             this->ratgdo_->received(TimeToClose { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2) });
         } else if (cmd.type == CommandType::PAIRED_DEVICES) {
+            this->sync_reply_received();
             PairedDeviceCount pdc;
             pdc.kind = to_PairedDevice(cmd.nibble, PairedDevice::UNKNOWN);
             if (pdc.kind == PairedDevice::ALL) {

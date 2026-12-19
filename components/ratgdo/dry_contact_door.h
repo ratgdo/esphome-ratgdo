@@ -18,6 +18,7 @@ public:
     void door_action(DoorAction action, bool /* toggle_closes */) { this->door_action(action); }
     // DoorControl's Stop at rest calls off a door command not yet sent; none waits here
     bool cancel_queued_door_commands() { return false; }
+    DoorState door_press_in_flight() const { return DoorState::UNKNOWN; }
     void set_open_limit(bool state);
     void set_close_limit(bool state);
     void send_door_state();

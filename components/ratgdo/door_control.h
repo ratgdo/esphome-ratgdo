@@ -90,6 +90,7 @@ protected:
     void warn_if_press_reverses_(DoorAction action);
 #endif
     bool moving_(DoorState state);
+    DoorState effective_state_();
 #ifdef RATGDO_USE_ENCODER
     uint32_t encoder_stopped_ms_();
 #endif

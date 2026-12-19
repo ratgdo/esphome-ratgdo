@@ -369,6 +369,9 @@ void DoorControl<Host>::keep_moving_(DoorPending next)
 #ifdef PROTOCOL_SECPLUSV1
         // The door already moves as asked: a toggle an earlier command still has queued would turn it
         this->host_()->protocol_.drop_sequence();
+#elif defined(PROTOCOL_SECPLUSV2)
+        // The same for a door command queued behind the press the door is answering
+        this->host_()->protocol_.cancel_queued_door_commands();
 #endif
     }
 }
@@ -377,6 +380,9 @@ void DoorControl<Host>::keep_moving_(DoorPending next)
 template <typename Host>
 void DoorControl<Host>::door_at_rest_(DoorState door_state)
 {
+    if (this->host_()->protocol_.door_press_in_flight() != DoorState::UNKNOWN) {
+        return; // a report from before the press: what waits runs once the door has answered it
+    }
     const DoorPending pending = this->host_()->door_pending_;
     this->clear_pending_();
     switch (pending) {
@@ -455,7 +461,7 @@ template <typename Host>
 void DoorControl<Host>::door_open()
 {
     this->cancel_delayed_action_(); // then open as asked: at OPEN that sends nothing more
-    if (*this->host_()->door_state == DoorState::OPENING || this->host_()->door_pending_ != DoorPending::NONE) {
+    if (this->effective_state_() == DoorState::OPENING || this->host_()->door_pending_ != DoorPending::NONE) {
         // Ignored by the opener while opening; behind a STOP on its way a pulse now could restart
         // the door, so open once it is at rest
         this->keep_moving_(DoorPending::OPEN);
@@ -531,12 +537,13 @@ DoorAction DoorControl<Host>::close_action_()
 template <typename Host>
 void DoorControl<Host>::door_close()
 {
-    if (*this->host_()->door_state == DoorState::CLOSING) {
+    const DoorState state = this->effective_state_();
+    if (state == DoorState::CLOSING) {
         this->keep_moving_(DoorPending::CLOSE);
         return;
     }
 
-    if (*this->host_()->door_state == DoorState::OPENING) {
+    if (state == DoorState::OPENING) {
         // have to stop door first, otherwise close command is ignored
         this->stop_then_(DoorPending::CLOSE_AFTER_STOP);
         return;
@@ -601,7 +608,7 @@ void DoorControl<Host>::door_stop()
     if (this->host_()->door_pending_ != DoorPending::NONE) {
         // Drop what was queued behind the STOP on its way, and do not send a second pulse
         ESP_LOGD(TAG, "Stop already sent, waiting for the door to stop");
-    } else if (*this->host_()->door_state != DoorState::OPENING && *this->host_()->door_state != DoorState::CLOSING) {
+    } else if (!this->moving_(this->effective_state_())) {
         // A door command not yet sent would start the door after this Stop: call it off too
         // cancel_queued_door_commands() tells door_command_dropped() what it removed
         const bool unsent = this->host_()->protocol_.cancel_queued_door_commands();
@@ -720,6 +727,19 @@ void DoorControl<Host>::send_action_(DoorAction action, bool toggle_closes)
 #endif
 #endif
     this->host_()->protocol_.door_action(action, toggle_closes);
+}
+
+// The door state, or the way a press sent and not yet answered moves a door that still reads at
+// rest: a Stop or a Close right after an Open must treat the door as opening
+template <typename Host>
+DoorState DoorControl<Host>::effective_state_()
+{
+    const DoorState state = *this->host_()->door_state;
+    if (state == DoorState::OPENING || state == DoorState::CLOSING) {
+        return state;
+    }
+    const DoorState in_flight = this->host_()->protocol_.door_press_in_flight();
+    return in_flight == DoorState::UNKNOWN ? state : in_flight;
 }
 
 template <typename Host>

@@ -394,14 +394,18 @@ def test_stop_at_rest_cancels_a_queued_open(sp2: Door) -> None:
     assert sp2.logs("not moving", m) == []
 
 
-def test_stop_at_rest_keeps_the_release_of_a_sent_press(sp2: Door) -> None:
+def test_stop_right_after_a_press_stops_the_door_after_its_release(sp2: Door) -> None:
+    """The door still reads CLOSED, but the Open went out: the Stop is a STOP, not "not moving"."""
     sp2.sp2_status("CLOSED")
     m = sp2.mark()
     sp2.open().wait(50).stop().wait(1000)
     assert sp2.transmits(m) == [
         "DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
         "DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
+        "DOOR_ACTION nibble=3 byte1=1 byte2=1 code=1",
+        "DOOR_ACTION nibble=3 byte1=0 byte2=1 code=1",
     ]
+    assert sp2.logs("not moving", m) == []
 
 
 def test_release_keeps_the_press_code_when_the_counter_moves(sp2: Door) -> None:
@@ -524,13 +528,13 @@ def test_door_command_between_press_and_release_follows_the_release(sp2: Door) -
 def test_sync_queues_every_missing_query(sp2: Door) -> None:
     """A sync pass queues a query for each unknown value; the queue spaces them."""
     m = sp2.mark()
-    assert sp2.sync_pass()
+    assert sp2.sync_start().sync_pass()
     sp2.wait(2000)
     assert sp2.timed_transmits(m) == [
-        "1000 GET_STATUS nibble=0 byte1=0 byte2=0 code=60",
-        "1150 GET_OPENINGS nibble=0 byte1=0 byte2=0 code=61",
+        "1000 GET_STATUS nibble=0 byte1=0 byte2=0 code=0",
+        "1150 GET_OPENINGS nibble=0 byte1=0 byte2=0 code=1",
         *(
-            f"{1300 + 150 * kind} GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0 code={kind + 62}"
+            f"{1300 + 150 * kind} GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0 code={kind + 2}"
             for kind in range(5)
         ),
     ]
@@ -562,32 +566,75 @@ def test_sync_asks_for_paired_devices_while_openings_reads_zero(sp2: Door) -> No
     ]
 
 
-def test_boot_moves_the_rolling_code_on_before_the_first_sync_query(sp2: Door) -> None:
-    """The rolling code counter is saved to flash only now and then, not after every packet. After
-    a crash, power loss or reset the saved value can be behind the last code the opener accepted,
-    and the opener ignores a code it has already seen. So every boot moves the counter on by 60
-    before the first sync query, unconditionally: the opener can answer queries while it ignores
-    commands with an old code, so answers to the sync prove nothing."""
+def answer_sync(sp2: Door) -> None:
+    sp2.sp2_status("CLOSED").openings(12)
+    for kind in range(5):
+        sp2.paired(kind, 1)
+
+
+def test_sync_the_opener_answers_keeps_the_rolling_code(sp2: Door) -> None:
+    """When the opener answers, the code is fine: nothing to jump."""
+    m = sp2.mark()
+    sp2.sync_start().sync_pass()
+    sp2.wait(1500)
+    answer_sync(sp2)
+    assert not sp2.sync_pass()
+    assert sp2.transmits(m)[0] == "GET_STATUS nibble=0 byte1=0 byte2=0 code=0"
+    assert sp2.logs("rolling code", m) == []
+
+
+def test_unanswered_sync_moves_the_code_on_once_before_the_retry(sp2: Door) -> None:
+    """The counter is saved to flash only now and then, so after a crash it can be behind codes
+    the opener already accepted, and the opener then ignores us. Silence on a retry is that sign:
+    the code jumps ahead by 60 once, before the retry's queries."""
+    sp2.sync_start().sync_pass()
+    sp2.wait(1500)
     m = sp2.mark()
     sp2.sync_pass()
-    sp2.wait(200)
-    assert sp2.transmits(m)[0] == "GET_STATUS nibble=0 byte1=0 byte2=0 code=60"
-    assert [e.text for e in sp2.logs("rolling code moved on", m)] == [
-        "D Boot: rolling code moved on by 60"
+    sp2.wait(1500)
+    sp2.sync_pass()
+    sp2.wait(1500)
+    sent = sp2.transmits(m)
+    assert sent[0] == "GET_STATUS nibble=0 byte1=0 byte2=0 code=67"
+    assert sent[7] == "GET_STATUS nibble=0 byte1=0 byte2=0 code=74"
+    assert [e.text for e in sp2.logs("rolling code", m)] == [
+        "W No answer to the sync, moving the rolling code on by 60"
     ]
 
 
-def test_a_later_sync_does_not_move_the_code_again(sp2: Door) -> None:
-    sp2.sync_pass()
-    sp2.wait(1500).sp2_status("CLOSED").openings(12)
-    for kind in range(5):
-        sp2.paired(kind, 1)
-    assert not sp2.sync_pass()
+def test_unrequested_status_between_sync_passes_keeps_the_code(sp2: Door) -> None:
+    sp2.sync_start().sync_pass()
+    sp2.wait(1500).sp2_status("CLOSED")
     m = sp2.mark()
-    sp2.openings(0).sync_pass()  # a sync() later in the same boot
-    sp2.wait(200)
-    assert sp2.transmits(m) == ["GET_OPENINGS nibble=0 byte1=0 byte2=0 code=67"]
-    assert sp2.logs("rolling code moved on", m) == []
+    sp2.sync_pass()
+    sp2.wait(1500)
+    assert sp2.transmits(m)[0] == "GET_OPENINGS nibble=0 byte1=0 byte2=0 code=7"
+    assert sp2.logs("rolling code", m) == []
+
+
+@pytest.mark.parametrize("answered", [True, False])
+def test_later_sync_moves_the_code_on_only_if_unanswered(
+    sp2: Door, answered: bool
+) -> None:
+    sp2.sync_start().sync_pass()
+    sp2.wait(1500).sync_pass()  # unanswered: the first sync jumps
+    sp2.wait(1500)
+    answer_sync(sp2)
+    assert not sp2.sync_pass()
+    sp2.openings(0)  # a sync() later in the same boot
+    m = sp2.mark()
+    sp2.sync_start().sync_pass()
+    sp2.wait(500)
+    if answered:
+        sp2.openings(12)
+    sp2.sync_pass()
+    sp2.wait(500)
+    jumped = [e.text for e in sp2.logs("rolling code", m)]
+    assert jumped == (
+        []
+        if answered
+        else ["W No answer to the sync, moving the rolling code on by 60"]
+    )
 
 
 def test_clear_all_paired_devices_sends_everything_spaced(sp2: Door) -> None:
@@ -858,3 +905,41 @@ def test_delayed_position_close_replacing_a_queued_open_keeps_its_stop(
         "DOOR_ACTION nibble=0 byte1=1 byte2=1",
         "DOOR_ACTION nibble=3 byte1=1 byte2=1",
     ]
+
+
+@pytest.mark.parametrize(
+    ("start", "needed"),
+    [("learn", 3), ("leaving learn", 3), ("clear paired devices", 10)],
+)
+def test_sequence_that_does_not_fit_is_not_started(
+    sp2: Door, start: str, needed: int
+) -> None:
+    """Cut off partway, learn would stay on or the opener be half cleared: nothing is queued."""
+    sp2.line_busy()
+    queue_ttc(sp2, range(QUEUE_SIZE - needed + 1))
+    m = sp2.mark()
+    if start == "clear paired devices":
+        sp2.clear_paired(0)
+    else:
+        sp2.learn(start == "learn")
+    sp2.free_line(3000)
+    assert [t for t in sp2.transmits(m) if not t.startswith("SET_TTC")] == []
+    assert [e.text for e in sp2.logs("Command queue full", m)] == [
+        f"W Command queue full, not starting {start}: needs {needed}, {needed - 1} free"
+    ]
+
+
+def test_sequence_that_just_fits_goes_out_whole(sp2: Door) -> None:
+    sp2.line_busy()
+    queue_ttc(sp2, range(QUEUE_SIZE - 3))
+    m = sp2.mark()
+    sp2.learn(True)
+    sp2.free_line(3000)
+    assert [
+        t for t in sp2.transmits(m, codes=False) if not t.startswith("SET_TTC")
+    ] == [
+        "LEARN nibble=0 byte1=0 byte2=0",
+        "LEARN nibble=1 byte1=0 byte2=0",
+        "GET_STATUS nibble=0 byte1=0 byte2=0",
+    ]
+    assert sp2.logs("Command queue full", m) == []

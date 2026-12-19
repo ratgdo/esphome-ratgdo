@@ -141,6 +141,9 @@ public:
     // Drops the door commands not yet sent; true if there were any. DoorControl's Stop at rest
     // calls it, so a Stop always calls off a move that has not gone out yet.
     bool cancel_queued_door_commands();
+    // Which way a door press sent and not yet answered by a STATUS moves the door: OPENING or
+    // CLOSING, else UNKNOWN. DoorControl goes by it until the door reports moving
+    DoorState door_press_in_flight() const;
 
     // Sized for the largest realistic burst: a clear of all paired devices (4 clears, a status
     // and 5 paired device queries) with a door and a light command, or a boot sync's 7 queries
@@ -156,12 +159,17 @@ public:
     static constexpr uint32_t DOOR_REPORT_WAIT_MS = 1000;
     // How long a door, light or lock command may wait to go out, and when to warn about a busy line
     static constexpr uint16_t MAX_ACTION_WAIT_MS = 5000;
-    // Added to the rolling code once on every boot, before the first sync query: the counter is
-    // saved to flash only now and then, so after a crash or reset the saved value can be behind
-    // codes the opener already accepted. See sync_pass(); do not remove it or make it conditional.
-    // The counter is written at most once per preferences flash_write_interval (1min in
-    // base.yaml); 60 covers any realistic burst of commands between two saves
+    // The rolling code counter is saved to flash only now and then (at most once per preferences
+    // flash_write_interval, 1min in base.yaml), so after a crash it can be behind codes the opener
+    // already accepted, and the opener then ignores us. A sync the opener leaves unanswered jumps
+    // the counter ahead by this much once (see sync_pass()); 60 covers any realistic burst of
+    // commands between two saves
     static constexpr uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
+
+    // Secplus2::sync() calls this before its first sync_pass()
+    void sync_started() { this->flags_.sync_retry = this->flags_.sync_code_jumped = false; }
+    // An OPENINGS or PAIRED_DEVICES reply; a STATUS counts too (status_received())
+    void sync_reply_received() { this->flags_.sync_answered = true; }
 
 protected:
     // The door, light, lock, obstruction and learn states in a STATUS packet
@@ -174,19 +182,24 @@ protected:
     void query_paired_devices(PairedDevice kind);
     // All kinds, ALL to ACCESSORY
     void query_paired_devices();
+    // The commands each sequence queues: the clears or learn presses, then the read-backs
+    static constexpr uint8_t CLEAR_ONE_KIND_COMMANDS = 3; // the clear, a status and its count
+    static constexpr uint8_t CLEAR_ALL_COMMANDS = 10; // four clears, a status and five counts
+    static constexpr uint8_t LEARN_COMMANDS = 3; // two learn packets and a status
     void clear_paired_devices(PairedDevice kind);
     void activate_learn();
     void inactivate_learn();
 
     // One sync pass: queues a query for every value still unknown (door state, openings, then the
-    // paired device counts ALL to ACCESSORY); false once all are known. The first pass after boot
-    // moves the rolling code on first.
+    // paired device counts ALL to ACCESSORY); false once all are known. A retry with no answer
+    // since the last pass moves the rolling code on first, once per sync.
     bool sync_pass();
     // Asks for a paired device count the opener has not reported yet; true if it is known
     bool sync_paired_(uint8_t count, PairedDevice kind);
 
-    // Sends the next packet once the gap since the last one has passed. False when it waits on a
-    // busy line. now is millis(), read once by the caller
+    // Sends the next packet once the gap since the last one has passed. False when it sent one or
+    // found the line busy: either way the loop pass has done its blocking work and leaves reading
+    // to the next. now is millis(), read once by the caller
     bool transmit_queued(uint32_t now);
     // A packet is waiting to go out: the queue, or a release
     bool has_queued_packet() const { return !this->queue_.empty() || this->press_.release_pending; }
@@ -257,6 +270,9 @@ protected:
     // command. True if a light or lock command was removed
     bool remove_marked_(Removal why);
     static void log_removed_(Removal why, CommandType type);
+    // Whether a sequence of `needed` commands fits in the queue whole; if not, warns that `what`
+    // is not started. A sequence cut off partway would leave learn on or the opener half cleared
+    bool has_room_(uint8_t needed, const LogString* what);
     void add_(const QueuedCommand& added);
     void replace_queued_(const QueuedCommand& added);
     bool repeats_sent_press_(const Command& cmd, bool toggle_closes, uint32_t now) const;
@@ -285,16 +301,18 @@ protected:
         bool busy_now : 1;
         bool warned : 1;
     };
-    struct QueueFlags {
+    struct Flags {
         bool status_refresh_pending : 1; // a light or lock command was dropped from a full queue
-        bool boot_code_moved_on : 1; // never reset: once per boot
+        bool sync_retry : 1; // a pass of this sync already ran
+        bool sync_answered : 1; // the opener replied since the last sync pass
+        bool sync_code_jumped : 1; // this sync moved the rolling code on
     };
 
     uint32_t last_tx_ms_ { 0 };
     SentPress press_ { };
     Line line_ { };
     StaticVector<QueuedCommand, COMMAND_QUEUE_SIZE> queue_;
-    QueueFlags queue_flags_ { };
+    Flags flags_ { };
 };
 
 } // namespace esphome::ratgdo::secplus2
