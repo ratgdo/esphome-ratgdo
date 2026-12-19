@@ -8,11 +8,14 @@ from pathlib import Path
 import shutil
 import subprocess
 
+import esphome
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPONENT = ROOT / "components" / "ratgdo"
 HERE = Path(__file__).resolve().parent
+# The installed esphome package's headers, after the stubs: progmem.h comes from here
+ESPHOME_INCLUDE = Path(esphome.__file__).resolve().parents[1]
 
 # Build variants: the switches a board YAML selects
 DRYCONTACT_ENC = ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_ENCODER"]
@@ -114,6 +117,7 @@ def build(variant: str, out_dir: Path) -> Path:
         *VARIANTS[variant],
         f"-I{HERE / 'stubs'}",
         f"-I{COMPONENT}",
+        f"-I{ESPHOME_INCLUDE}",
         str(HERE / "harness.cpp"),
         str(COMPONENT / "ratgdo_state.cpp"),
         str(COMPONENT / "secplus2_command_queue.cpp"),
