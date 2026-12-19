@@ -177,7 +177,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_advance_code": ([h, ctypes.c_int], None),
         "dc_sp2_openings": ([h, ctypes.c_int], None),
         "dc_sp2_paired": ([h, ctypes.c_int, ctypes.c_int], None),
-        "dc_cq_add": ([h] + [ctypes.c_int] * 5, ctypes.c_int),
+        "dc_cq_add": ([h] + [ctypes.c_int] * 6, ctypes.c_int),
         "dc_cq_cancel_doors": ([h], ctypes.c_int),
         "dc_cq_size": ([], ctypes.c_int),
         "dc_cq_pop": ([h], None),

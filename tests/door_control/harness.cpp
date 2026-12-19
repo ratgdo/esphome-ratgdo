@@ -245,7 +245,6 @@ namespace ratgdo {
         using Door = secplus2::Secplus2Door<FakeProtocol>;
         using Door::activate_learn;
         using Door::clear_paired_devices;
-        using Door::door_state_reported;
         using Door::has_queued_packet;
         using Door::inactivate_learn;
         using Door::query_status;
@@ -346,6 +345,7 @@ namespace ratgdo {
         float door_move_delta { DOOR_DELTA_UNKNOWN };
         single_observable<MotorState> motor_state { MotorState::UNKNOWN };
         DoorPending door_pending_ { DoorPending::NONE };
+        DoorPressSent door_press_ { };
         DoorState stopped_from_ { DoorState::UNKNOWN };
         float door_pending_position_ { 0 };
         uint16_t position_sync_remaining_ { 0 };
@@ -649,11 +649,7 @@ void dc_move_to_position(FakeHost* h, float position) { h->door_move_to_position
 // A door state the protocol reports
 void dc_received(FakeHost* h, int state)
 {
-#ifdef PROTOCOL_SECPLUSV2
-    h->received(h->protocol_.door_state_reported(static_cast<DoorState>(state))); // as a STATUS does
-#else
     h->received(static_cast<DoorState>(state));
-#endif
 }
 
 #ifdef PROTOCOL_SECPLUSV1
@@ -684,7 +680,7 @@ void dc_sp2_status(FakeHost* h, int nibble, int byte1, int byte2)
         static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1), static_cast<uint8_t>(byte2)));
 }
 // A MOTOR_ON packet from the opener
-void dc_sp2_motor_on(FakeHost* h) { h->protocol_.motor_on_received(); }
+void dc_sp2_motor_on(FakeHost* h) { h->door_motor_on(); }
 // The line is busy: packets wait until dc_sp2_transmit()
 void dc_sp2_line_busy(FakeHost* h, int busy) { h->protocol_.line_busy = busy; }
 // A loop pass with a time read `earlier` ms before now, as a cached loop start time would be
@@ -753,9 +749,9 @@ static esphome::ratgdo::secplus2::Command cq_command(int type, int nibble, int b
     return Command(static_cast<CommandType>(type), static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1),
         static_cast<uint8_t>(byte2));
 }
-int dc_cq_add(FakeHost* h, int type, int nibble, int byte1, int byte2, int toggle_closes)
+int dc_cq_add(FakeHost* h, int type, int nibble, int byte1, int byte2, int toggle_closes, int read_back)
 {
-    return h->queue.add(cq_command(type, nibble, byte1, byte2), toggle_closes);
+    return h->queue.add(cq_command(type, nibble, byte1, byte2), toggle_closes, read_back);
 }
 int dc_cq_cancel_doors(FakeHost* h) { return h->queue.cancel_doors(); }
 int dc_cq_size() { return esphome::ratgdo::secplus2::CommandQueue::SIZE; }

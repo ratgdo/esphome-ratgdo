@@ -22,25 +22,17 @@ public:
     void door_action(DoorAction action, bool toggle_closes = false);
     // Drops the door commands not yet sent; true if there were any
     bool cancel_queued_door_commands();
-    // A door press, STOP included, sent at most PRESS_ANSWER_WAIT_MS ago and not answered by a STATUS
-    bool door_press_unanswered() const;
-    // A door state from a STATUS, before DoorControl gets it: answers the last press if it changed,
-    // and resolves a STOPPED from a door still at the closed limit to CLOSED
-    DoorState door_state_reported(DoorState door_state);
-    // OPENING or CLOSING while a sent door press has no STATUS answering it, else UNKNOWN
-    DoorState door_press_in_flight() const;
+    // DoorControl's repeat of a press already sent: it replaces the door commands queued since
+    void replace_queued_door_commands() { this->apply_(this->queue_.replace(CommandType::DOOR_ACTION)); }
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
-    // How long the same door press, unanswered, counts as a repeat
-    static constexpr uint32_t DOOR_REPORT_WAIT_MS = 1000;
     // A door command not sent by then is dropped; light, lock and queries wait as long as needed
     static constexpr uint32_t DOOR_MAX_WAIT_MS = 5000;
     // When to warn about a busy line, as main does
     static constexpr uint16_t LINE_BUSY_WARN_MS = 5000;
-    // A press is in flight this long at most: the opener answers in about 1.1 s, and DoorControl's
-    // pending action expires at 2 s
-    static constexpr uint16_t PRESS_ANSWER_WAIT_MS = 1500;
+    // A sync query unanswered this long counts as unanswered: the opener answers in about 1.1 s
+    static constexpr uint16_t SYNC_ANSWER_WAIT_MS = 1500;
     // Codes that can go out between two flash saves of the counter (flash_write_interval 1min)
     static constexpr uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
 
@@ -48,15 +40,13 @@ public:
     void sync_started() { this->sync_flags_.sync_probe_unanswered = this->sync_flags_.sync_code_jumped = false; }
     // An OPENINGS or PAIRED_DEVICES reply; status_received() counts a STATUS
     void sync_reply_received() { this->sync_flags_.sync_probe_unanswered = false; }
-    // The motor ran since the last STATUS: a STOPPED after it is not taken for CLOSED
-    void motor_on_received() { this->press_.motor_on = true; }
 
 protected:
     // The door, light, lock, obstruction and learn states in a STATUS packet
     void status_received(const Command& cmd);
 
     // The only way a command goes out
-    void queue_command(const Command& cmd, bool toggle_closes = false);
+    void queue_command(const Command& cmd, bool toggle_closes = false, bool read_back = false);
     void query_status() { this->queue_command(CommandType::GET_STATUS); }
     void query_openings() { this->queue_command(CommandType::GET_OPENINGS); }
     void query_paired_devices(PairedDevice kind);
@@ -84,20 +74,14 @@ protected:
     Host* host_() { return static_cast<Host*>(this); }
     const Host* host_() const { return static_cast<const Host*>(this); }
 
-    bool repeats_sent_press_(const Command& cmd, bool toggle_closes, uint32_t now) const;
     void line_busy_(uint32_t now);
     void line_free_();
 
     // The last door press sent, for its release and the repeat and in-flight checks
     struct SentPress {
         uint32_t code;
-        uint32_t ms;
         uint8_t nibble;
-        DoorState door_state; // when it went out
-        bool toggle_closes : 1;
-        bool release_pending : 1;
-        bool unanswered : 1;
-        bool motor_on : 1; // a MOTOR_ON came since the last STATUS
+        bool release_pending;
     };
     // The busy line, for the 5 s warning
     struct Line {

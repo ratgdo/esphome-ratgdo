@@ -6,6 +6,7 @@ went out and where the door ends up."""
 from __future__ import annotations
 
 from collections.abc import Callable
+import itertools
 
 import pytest
 
@@ -58,6 +59,9 @@ class Opener:
         self.report_at: int | None = None
         self.position = 0.0 if state == "CLOSED" else 1.0
         self.positions = [self.position]
+        self.toggle_reversed_close = (
+            False  # a TOGGLE at STOPPED after closing, which opens
+        )
         self.seen = door.mark()
         door.sp2_status(state)
 
@@ -99,6 +103,8 @@ class Opener:
         elif action == STOP and moving:
             new = "STOPPED"
         elif action == TOGGLE:
+            if self.state == "STOPPED" and self.last_move == "CLOSING":
+                self.toggle_reversed_close = True
             new = {
                 "OPEN": "CLOSING",
                 "CLOSED": "OPENING",
@@ -446,12 +452,12 @@ def test_open_then_close_before_the_motor_starts_sends_no_close(
 
 
 def test_press_counts_as_in_flight_only_until_the_answer_is_due(sp2: Door) -> None:
-    """With no STATUS 1.5 s after the Open, the door reads as it was: a Stop finds it at rest."""
+    """With no STATUS 2.5 s after the Open, the door reads as it was: a Stop finds it at rest."""
     opener, m = setup_door(
         sp2, "CLOSED", sensors=True, busy=False, status_delay_ms=5000
     )
     sp2.open()
-    opener.run(1600)
+    opener.run(2600)
     sp2.stop()
     assert len(sp2.logs("not moving", m)) == 1
 
@@ -505,3 +511,79 @@ def test_close_at_closed_after_a_closing_delay_is_read_again(sp2_delay: Door) ->
     assert sp2_delay.state == "CLOSING"
     opener.run(4500)
     assert sp2_delay.state == "CLOSED"
+
+
+def test_close_at_closed_held_by_a_busy_line_is_read_again(sp2: Door) -> None:
+    """The read-back is timed from the CLOSE going out, after 4.5 s on a busy line."""
+    opener, m = setup_door(sp2, "CLOSED", sensors=True, busy=False, bench_quirks=True)
+    sp2.line_busy()
+    sp2.close()
+    opener.run(4500)
+    sp2.line_busy(False)
+    opener.run(3000)
+    assert sp2.state == "CLOSING"
+    opener.run(2000)
+    assert sp2.state == "CLOSED"
+
+
+TARGET = {"open": "OPEN", "close": "CLOSED"}
+WIRE_FOR = {"open": {OPEN, STOP}, "close": {CLOSE, TOGGLE, STOP}, "stop": {STOP}}
+LAST_WINS_SEQUENCES = [
+    *itertools.product(["open", "close", "stop"], repeat=2),
+    *itertools.product(["open", "close", "stop"], repeat=3),
+    ("open", "close", "open", "close"),
+    ("close", "open", "close", "open"),
+    ("open", "stop", "close", "stop"),
+    ("open", "close", "open", "close", "open"),
+    ("close", "open", "close", "open", "close"),
+    ("open", "close", "stop", "open", "close"),
+]
+
+
+@pytest.mark.parametrize("start", ["CLOSED", "OPEN", "CLOSING"])
+@pytest.mark.parametrize("gap_ms", [0, 50, 80, 150, 300, 1000])
+@pytest.mark.parametrize(
+    "sequence", LAST_WINS_SEQUENCES, ids=["-".join(s) for s in LAST_WINS_SEQUENCES]
+)
+def test_last_door_command_wins(
+    sp2: Door, sensors: bool, start: str, gap_ms: int, sequence: tuple[str, ...]
+) -> None:
+    """Mashed door commands end at the last one's target, by the shortest way there."""
+    opener, m = setup_door(sp2, start, sensors=sensors, busy=False, bench_quirks=True)
+    issued: list[tuple[int, str]] = []
+    for i, command in enumerate(sequence):
+        if i:
+            opener.run(gap_ms)
+        issued.append((sp2.now, command))
+        last_at = len(opener.positions) - 1
+        getattr(sp2, command)()
+    opener.run(TRAVEL_MS + 8000)
+    last = sequence[-1]
+    if (
+        not sensors
+        and last == "close"
+        and opener.toggle_reversed_close
+        and opener.state != "CLOSED"
+    ):
+        # Without obstruction sensors a Close is a TOGGLE, and a door stopped while closing
+        # reverses: it opens. ratgdo has no way to close it with one press
+        pytest.xfail("TOGGLE after a stop while closing opens the door")
+    # 1. The door ends at the last command's target, and reads as it is
+    if last == "stop":
+        assert opener.state not in ("OPENING", "CLOSING")
+    else:
+        assert opener.state == TARGET[last]
+    assert sp2.state == opener.state
+    # 2. A press on the wire serves the newest command at the time it goes out
+    for event in sp2.since(m, "tx"):
+        if not event.text.startswith("DOOR_ACTION") or " byte1=1 " not in event.text:
+            continue
+        newest = [c for t, c in issued if t <= event.t][-1]
+        nibble = int(event.text.split("nibble=")[1].split()[0])
+        assert nibble in WIRE_FOR[newest], (event, newest)
+    # 3. After the last command, no more than a short partial move away from its target
+    if last != "stop":
+        target = 1.0 if last == "open" else 0.0
+        after = opener.positions[last_at:]
+        away = max(abs(p - target) for p in after) - abs(after[0] - target)
+        assert away <= 0.1, away

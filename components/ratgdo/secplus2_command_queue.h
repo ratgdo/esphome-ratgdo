@@ -57,13 +57,16 @@ public:
     static constexpr uint8_t DOOR_REPLACED = 1; // a door command gave way to a newer one
     static constexpr uint8_t DOOR_DROPPED = 2; // a door command was removed without a replacement
     static constexpr uint8_t READ_BACK = 4; // a light or lock command was dropped or toggled back
-    // Room for commands other than door commands: the last slot is kept for one
-    size_t room() const { return SIZE - 1 > this->entries_.size() ? SIZE - 1 - this->entries_.size() : 0; }
+    // Room for other commands: the last slot is kept for a door command, the one before it for
+    // the GET_STATUS reading back a light or lock that did not fit
+    size_t room() const { return SIZE - 2 > this->entries_.size() ? SIZE - 2 - this->entries_.size() : 0; }
 
-    uint8_t add(const Command& cmd, bool toggle_closes = false);
+    uint8_t add(const Command& cmd, bool toggle_closes = false, bool read_back = false);
     // Removes every queued command of this type, as a newer absolute one does
     uint8_t replace(CommandType type);
     uint8_t cancel_doors();
+    // Drops the door commands other than STOP, naming each: a late Stop is still wanted
+    uint8_t drop_late_doors();
 
     bool empty() const { return this->entries_.empty(); }
     size_t size() const { return this->entries_.size(); }

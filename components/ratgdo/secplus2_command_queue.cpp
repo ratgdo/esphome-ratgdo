@@ -57,7 +57,7 @@ uint8_t CommandQueue::replace(CommandType type)
     return any ? this->remove_marked_(Removal::REPLACED) : 0;
 }
 
-uint8_t CommandQueue::add(const Command& cmd, bool toggle_closes)
+uint8_t CommandQueue::add(const Command& cmd, bool toggle_closes, bool read_back)
 {
     const Entry added(cmd, toggle_closes);
     const Kind kind = added.kind();
@@ -92,8 +92,10 @@ uint8_t CommandQueue::add(const Command& cmd, bool toggle_closes)
     }
 
     // The last slot is kept for a door command: a Stop always fits. Door commands replace each
-    // other, so only a toggle queued behind an absolute command can find the queue full
-    if (this->entries_.size() >= (added.is_door() ? SIZE : SIZE - 1)) {
+    // other, so only a toggle queued behind an absolute command can find the queue full. The one
+    // before it is kept for a read-back
+    const size_t limit = added.is_door() ? SIZE : (read_back ? SIZE - 1 : SIZE - 2);
+    if (this->entries_.size() >= limit) {
         ESP_LOGW(TAG, "Command queue full, dropping %s", LOG_STR_ARG(CommandType_to_string(added.type)));
         const bool shown = added.type == CommandType::LIGHT || added.type == CommandType::LOCK;
         return change | (added.is_door() ? DOOR_DROPPED : (shown ? READ_BACK : 0));
@@ -108,6 +110,19 @@ uint8_t CommandQueue::add(const Command& cmd, bool toggle_closes)
         std::rotate(this->entries_.begin() + doors, this->entries_.end() - 1, this->entries_.end());
     }
     return change;
+}
+
+uint8_t CommandQueue::drop_late_doors()
+{
+    bool any = false;
+    for (auto& q : this->entries_) {
+        q.marked = q.is_door() && q.nibble != static_cast<uint8_t>(DoorAction::STOP);
+        if (q.marked) {
+            ESP_LOGW(TAG, "Dropping %s: waited too long", LOG_STR_ARG(DoorAction_to_string(static_cast<DoorAction>(q.nibble))));
+            any = true;
+        }
+    }
+    return any ? this->remove_marked_(Removal::CANCELLED) : 0;
 }
 
 uint8_t CommandQueue::cancel_doors()

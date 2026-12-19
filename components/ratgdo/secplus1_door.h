@@ -69,8 +69,6 @@ public:
     // Nothing is queued here, so a toggle sent for a Close is just a toggle
     // DoorControl's Stop at rest calls off a door command not yet sent; none waits here
     bool cancel_queued_door_commands() { return false; }
-    DoorState door_press_in_flight() const { return DoorState::UNKNOWN; }
-    bool door_press_unanswered() const { return false; }
     void drop_sequence();
     void set_door_moving(bool moving);
     void set_door_state_expiry();

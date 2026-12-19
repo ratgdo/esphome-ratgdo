@@ -41,8 +41,11 @@ class Queue:
         byte2: int = 0,
         *,
         closes: bool = False,
+        read_back: bool = False,
     ) -> int:
-        change = int(self.lib.dc_cq_add(self.h, type_, nibble, byte1, byte2, closes))
+        change = int(
+            self.lib.dc_cq_add(self.h, type_, nibble, byte1, byte2, closes, read_back)
+        )
         self.sp2._collect()  # noqa: SLF001
         return change
 
@@ -164,18 +167,30 @@ def test_query_after_a_clear_is_kept(q: Queue) -> None:
 
 
 def test_full_queue_drops_the_new_command(q: Queue) -> None:
-    """The last slot is kept for a door command: other commands stop one short of full."""
+    """The last slot is kept for a door command and the one before for a read-back: other
+    commands stop two short of full."""
     size = q.sp2.queue_size
     m = q.sp2.mark()
-    q.ttc(range(size))
+    q.ttc(range(size - 1))
     assert q.logs("queue full", m) == ["W Command queue full, dropping SET_TTC"]
-    assert len(q.contents()) == size - 1
-    assert q.contents()[-1] == f"SET_TTC nibble=0 byte1=0 byte2={size - 2}"
+    assert len(q.contents()) == size - 2
+    assert q.contents()[-1] == f"SET_TTC nibble=0 byte1=0 byte2={size - 3}"
 
 
-def test_stop_into_a_queue_of_other_commands_fits(q: Queue) -> None:
+def test_read_back_takes_the_slot_before_the_last(q: Queue) -> None:
     size = q.sp2.queue_size
     q.ttc(range(size))
+    q.add(GET_STATUS)
+    assert len(q.contents()) == size - 2
+    q.add(GET_STATUS, read_back=True)
+    assert q.contents()[-1] == "GET_STATUS nibble=0 byte1=0 byte2=0"
+    assert len(q.contents()) == size - 1
+
+
+def test_stop_into_a_full_queue_of_other_commands_fits(q: Queue) -> None:
+    size = q.sp2.queue_size
+    q.ttc(range(size))
+    q.add(GET_STATUS, read_back=True)
     assert q.door(STOP) == 0
     assert q.contents()[0] == "DOOR_ACTION nibble=3 byte1=1 byte2=1"
     assert len(q.contents()) == size
@@ -194,7 +209,8 @@ def test_light_or_lock_refused_by_a_full_queue_asks_for_a_read_back(
 def test_door_command_refused_by_a_full_queue_is_reported_dropped(q: Queue) -> None:
     """Only a toggle behind an absolute command can find it full; DoorControl hears of it."""
     size = q.sp2.queue_size
-    q.ttc(range(size - 1))
+    q.ttc(range(size))
+    q.add(GET_STATUS, read_back=True)
     q.door(OPEN)
     m = q.sp2.mark()
     assert q.door(TOGGLE) == DROPPED

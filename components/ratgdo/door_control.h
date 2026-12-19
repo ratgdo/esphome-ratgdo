@@ -39,6 +39,18 @@ enum class DoorPending : uint8_t {
     RETRY_CLOSE,
 };
 
+// The last door press the protocol put on the wire, until a door report answers it. Security+ 2.0
+// feeds it (door_press_sent()); Security+ 1.0 could later
+struct DoorPressSent {
+    uint32_t ms; // when it went out
+    DoorAction action;
+    DoorState before; // the reported door state then
+    DoorState direction; // which way it moves the door, from where it was headed then; UNKNOWN for a STOP
+    bool toggle_closes : 1;
+    bool unanswered : 1;
+    bool motor_on : 1; // a MOTOR_ON came since the last press that was not a STOP
+};
+
 // The door command and encoder handling of RATGDOComponent, split out so unit tests can build it
 // against a fake host instead of ESPHome. Host is the class that derives from this one (CRTP), so
 // the calls into it are resolved at compile time: RATGDOComponent on the device. The state still
@@ -60,6 +72,16 @@ public:
     // toggle_closes: a TOGGLE sent for a Close (see close_action_())
     void door_action(DoorAction action, bool toggle_closes = false);
     void door_move_to_position(float position);
+    // A door press the protocol transmitted; the expected direction is DoorControl's from here
+    void door_press_sent(DoorAction action, bool toggle_closes);
+    // A MOTOR_ON from the opener: the motor ran, so a STOPPED after it is not taken for CLOSED
+    void door_motor_on() { this->host_()->door_press_.motor_on = true; }
+
+    // How long a press counts as in flight, from the last one sent: the opener answers a single
+    // press in about 1.1 s, a press and a STOP behind it in up to 2.2 s
+    static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
+    // How long the same press, unanswered, counts as a repeat
+    static constexpr uint32_t PRESS_REPEAT_MS = 1000;
 
 #ifdef RATGDO_USE_ENCODER
     void encoder_received(const DoorState door_state);
@@ -93,6 +115,16 @@ protected:
 #endif
     bool moving_(DoorState state);
     DoorState effective_state_();
+    bool press_unanswered_();
+    // Which way a press moves the door headed `from`; UNKNOWN for a STOP
+    DoorState press_direction_(DoorAction action, bool toggle_closes, DoorState from);
+    // OPENING or CLOSING while a press is unanswered, else UNKNOWN
+    DoorState press_in_flight_();
+    bool answers_press_(DoorState door_state);
+    // A reported door state: answers the last press, and resolves a STOPPED from a door that
+    // never left the closed limit to CLOSED
+    DoorState press_answered_(DoorState door_state);
+    bool repeats_sent_press_(DoorAction action, bool toggle_closes);
 #ifdef RATGDO_USE_ENCODER
     uint32_t encoder_stopped_ms_();
 #endif

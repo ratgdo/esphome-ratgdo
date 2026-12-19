@@ -30,8 +30,6 @@ static constexpr uint32_t PROTOCOL_STALE_MS = 500;
 
 // After a CLOSE sent to a closed door, when to read the status if it does not read CLOSED again
 static constexpr uint32_t CLOSE_AT_CLOSED_CHECK_MS = 4000;
-// How often a report deferred behind an unanswered press is looked at again
-static constexpr uint32_t AT_REST_RETRY_MS = 250;
 
 #ifdef RATGDO_USE_ENCODER
 // The door is declared stopped when no pulse arrives for twice the largest gap between pulses of
@@ -48,8 +46,9 @@ static constexpr int8_t ENC_DIRECTION_CHANGE_THRESHOLD = 3; // Number of consecu
 #endif
 
 template <typename Host>
-void DoorControl<Host>::received(const DoorState door_state)
+void DoorControl<Host>::received(const DoorState reported)
 {
+    const DoorState door_state = this->press_answered_(reported);
 #ifdef RATGDO_USE_ENCODER
     bool protocol_state_changed = false;
     if (this->host_()->protocol_door_state_ != door_state) {
@@ -293,7 +292,12 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
         // A queued command replaces a move to a position: its timer would stop the door again
         this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
     }
+#ifdef PROTOCOL_SECPLUSV2
+    // Outlasts a press's answer window, so a report deferred to its end still finds what waits
+    uint32_t expiry_ms = std::max<uint32_t>(DOOR_STATE_CALLBACK_TIMEOUT, PRESS_ANSWER_WAIT_MS + 500);
+#else
     uint32_t expiry_ms = DOOR_STATE_CALLBACK_TIMEOUT;
+#endif
 #if defined(RATGDO_USE_ENCODER) && defined(PROTOCOL_DRYCONTACT)
     if (this->host_()->encoder_sensor_ != nullptr) {
         if (pending != DoorPending::STOP && this->host_()->enc_travel_dir_ != 0) {
@@ -384,14 +388,20 @@ void DoorControl<Host>::keep_moving_(DoorPending next)
 template <typename Host>
 void DoorControl<Host>::door_at_rest_(DoorState door_state)
 {
-    if (this->host_()->door_pending_ != DoorPending::NONE && this->host_()->protocol_.door_press_unanswered()) {
+    if (this->host_()->door_pending_ != DoorPending::NONE && this->press_unanswered_()) {
         // A report from before the press: what waits runs on the report that answers it, or on
-        // the state it leaves once the press stops counting as unanswered
+        // the state it leaves when the answer window ends
         ESP_LOGD(TAG, "Door report from before the last press, waiting for its answer");
-        this->host_()->set_timeout(TIMEOUT_DOOR_AT_REST_RETRY, AT_REST_RETRY_MS, [this]() {
+        const uint32_t waited = millis() - this->host_()->door_press_.ms;
+        this->host_()->set_timeout(TIMEOUT_DOOR_AT_REST_RETRY, PRESS_ANSWER_WAIT_MS - waited, [this]() {
             const DoorState state = *this->host_()->door_state;
             if (state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED) {
                 this->door_at_rest_(state);
+            } else if (!this->moving_(state)) {
+                // A moving door runs what waits when it stops; an unknown state never will
+                ESP_LOGI(TAG, "Door state %s when the press went unanswered, dropping the pending command",
+                    LOG_STR_ARG(DoorState_to_string(state)));
+                this->clear_pending_();
             }
         });
         return;
@@ -622,7 +632,10 @@ void DoorControl<Host>::door_stop()
     if (this->host_()->door_pending_ != DoorPending::NONE) {
         // Drop what was queued behind the STOP on its way, and do not send a second pulse
         ESP_LOGD(TAG, "Stop already sent, waiting for the door to stop");
-    } else if (!this->moving_(this->effective_state_())) {
+    } else if (!this->moving_(this->effective_state_())
+        && !(this->press_unanswered_() && this->host_()->door_press_.action == DoorAction::TOGGLE)) {
+        // A Toggle still unanswered moves the door one way or the other (from STOPPED): the STOP
+        // goes. An Open at OPEN or a Close at CLOSED moves nothing
         // A door command not yet sent would start the door after this Stop: call it off too
         const bool unsent = this->host_()->protocol_.cancel_queued_door_commands();
         if (!cancelled && !unsent) {
@@ -708,6 +721,15 @@ void DoorControl<Host>::door_action(DoorAction action, bool toggle_closes)
 template <typename Host>
 void DoorControl<Host>::send_action_(DoorAction action, bool toggle_closes)
 {
+    if (this->repeats_sent_press_(action, toggle_closes)) {
+        // Decided on a state from before the first press: sending it again would move the door
+        // twice. It still replaces the door commands queued since
+#ifdef PROTOCOL_SECPLUSV2
+        this->host_()->protocol_.replace_queued_door_commands();
+#endif
+        ESP_LOGI(TAG, "Door command already sent");
+        return;
+    }
     [[maybe_unused]] const DoorState state = *this->host_()->door_state; // read by encoder and dry contact builds
 #ifdef RATGDO_USE_ENCODER
     // A STOP, or any pulse while the door moves (also in the half second before its motion is
@@ -749,17 +771,6 @@ void DoorControl<Host>::send_action_(DoorAction action, bool toggle_closes)
     }
 #endif
 #endif
-#ifdef PROTOCOL_SECPLUSV2
-    if (action == DoorAction::CLOSE && *this->host_()->door_state == DoorState::CLOSED) {
-        // #298: openers answer a CLOSE at CLOSED with CLOSING and nothing after. Timed from the
-        // CLOSE going out, after any closing delay
-        this->host_()->set_timeout(TIMEOUT_CLOSE_AT_CLOSED, CLOSE_AT_CLOSED_CHECK_MS, [this]() {
-            if (*this->host_()->door_state != DoorState::CLOSED) {
-                this->host_()->query_status();
-            }
-        });
-    }
-#endif
     this->host_()->protocol_.door_action(action, toggle_closes);
 }
 
@@ -767,12 +778,109 @@ void DoorControl<Host>::send_action_(DoorAction action, bool toggle_closes)
 template <typename Host>
 DoorState DoorControl<Host>::effective_state_()
 {
-    const DoorState state = *this->host_()->door_state;
-    if (state == DoorState::OPENING || state == DoorState::CLOSING) {
-        return state;
+    // The newest press unanswered goes ahead of a report from before it, a move included
+    const DoorState in_flight = this->press_in_flight_();
+    return in_flight == DoorState::UNKNOWN ? *this->host_()->door_state : in_flight;
+}
+
+template <typename Host>
+void DoorControl<Host>::door_press_sent(DoorAction action, bool toggle_closes)
+{
+    auto& press = this->host_()->door_press_;
+    if (action != DoorAction::STOP) {
+        press.motor_on = false; // a MOTOR_ON between this press and a STOP behind it counts
     }
-    const DoorState in_flight = this->host_()->protocol_.door_press_in_flight();
-    return in_flight == DoorState::UNKNOWN ? state : in_flight;
+    // Where the door was headed: a press before this one, unanswered, may be moving it already
+    press.direction = this->press_direction_(action, toggle_closes, this->effective_state_());
+    press.ms = millis();
+    press.action = action;
+    press.before = *this->host_()->door_state;
+    press.toggle_closes = toggle_closes;
+    press.unanswered = true;
+    if (action == DoorAction::CLOSE && press.before == DoorState::CLOSED) {
+        // #298: openers answer a CLOSE at CLOSED with CLOSING and nothing after. Timed from the
+        // CLOSE going out, after any closing delay or busy line
+        this->host_()->set_timeout(TIMEOUT_CLOSE_AT_CLOSED, CLOSE_AT_CLOSED_CHECK_MS, [this]() {
+            if (*this->host_()->door_state != DoorState::CLOSED) {
+                this->host_()->query_status();
+            }
+        });
+    }
+}
+
+// A door press, STOP included, sent at most PRESS_ANSWER_WAIT_MS ago and not answered by a report
+template <typename Host>
+bool DoorControl<Host>::press_unanswered_()
+{
+    const auto& press = this->host_()->door_press_;
+    return press.unanswered && millis() - press.ms < PRESS_ANSWER_WAIT_MS;
+}
+
+template <typename Host>
+DoorState DoorControl<Host>::press_direction_(DoorAction action, bool toggle_closes, DoorState from)
+{
+    switch (action) {
+    case DoorAction::OPEN:
+        return from == DoorState::OPEN ? DoorState::UNKNOWN : DoorState::OPENING;
+    case DoorAction::CLOSE:
+        return from == DoorState::CLOSED ? DoorState::UNKNOWN : DoorState::CLOSING;
+    case DoorAction::TOGGLE:
+        if (toggle_closes || from == DoorState::OPEN) {
+            return DoorState::CLOSING;
+        }
+        return from == DoorState::CLOSED ? DoorState::OPENING : DoorState::UNKNOWN;
+    default:
+        return DoorState::UNKNOWN;
+    }
+}
+
+// A report answers the last press if it shows the press's effect: a move its way or its end, or
+// for a STOP or a toggle of unknown direction a change. One like the state before can predate it
+template <typename Host>
+bool DoorControl<Host>::answers_press_(DoorState door_state)
+{
+    switch (this->host_()->door_press_.direction) {
+    case DoorState::OPENING:
+        return door_state == DoorState::OPENING || door_state == DoorState::OPEN;
+    case DoorState::CLOSING:
+        return door_state == DoorState::CLOSING || door_state == DoorState::CLOSED;
+    default:
+        return door_state != this->host_()->door_press_.before;
+    }
+}
+
+template <typename Host>
+DoorState DoorControl<Host>::press_in_flight_()
+{
+    return this->press_unanswered_() ? this->host_()->door_press_.direction : DoorState::UNKNOWN;
+}
+
+template <typename Host>
+DoorState DoorControl<Host>::press_answered_(DoorState door_state)
+{
+    auto& press = this->host_()->door_press_;
+    const bool stop_answered = press.unanswered && press.action == DoorAction::STOP;
+    if (this->answers_press_(door_state)) {
+        press.unanswered = false;
+    }
+    if (stop_answered && !press.motor_on && door_state == DoorState::STOPPED && *this->host_()->door_state == DoorState::CLOSED
+        && *this->host_()->door_position == 0.0f) {
+        // A STOP that beat the motor is answered STOPPED with no OPENING and no MOTOR_ON: still closed
+        ESP_LOGI(TAG, "Door never left CLOSED");
+        return DoorState::CLOSED;
+    }
+    return door_state;
+}
+
+// The same press again while the first is unanswered; a user's toggle never is: two of them mean
+// start then stop
+template <typename Host>
+bool DoorControl<Host>::repeats_sent_press_(DoorAction action, bool toggle_closes)
+{
+    const auto& press = this->host_()->door_press_;
+    const bool user_toggle = action == DoorAction::TOGGLE && !toggle_closes;
+    return action != DoorAction::UNKNOWN && !user_toggle && press.unanswered && action == press.action
+        && toggle_closes == press.toggle_closes && millis() - press.ms < PRESS_REPEAT_MS;
 }
 
 template <typename Host>

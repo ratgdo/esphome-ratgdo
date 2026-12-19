@@ -52,10 +52,11 @@ def test_close_while_opening_without_obstruction_sensor_toggles_once_stopped(
     assert sp2.actions(m) == ["STOP", "TOGGLE"], sp2.trace(m)
 
 
-def test_queued_close_expires_after_two_seconds(sp2: Door) -> None:
+def test_queued_close_expires_after_three_seconds(sp2: Door) -> None:
+    """Security+ 2.0: the wait outlasts the 2.5 s a press's answer can take."""
     sp2.received("CLOSED").open().received("OPENING")
     m = sp2.mark()
-    sp2.close().wait(2500).received("STOPPED")
+    sp2.close().wait(3500).received("STOPPED")
     assert sp2.actions(m) == ["STOP"]
 
 
