@@ -8,8 +8,10 @@
 #include "esphome/core/log.h"
 #include <driver/uart.h>
 
+#ifdef PROTOCOL_SECPLUSV2
 #include <driver/rmt_tx.h>
 #include <esp_private/rmt.h> // for rmt_get_channel_id (used once during init)
+#endif
 
 #include <driver/gpio.h>
 #include <esp_rom_gpio.h>
@@ -43,6 +45,7 @@ RatgdoUART::~RatgdoUART()
 {
     if (this->is_initialized_) {
         uart_driver_delete((uart_port_t)this->uart_num_);
+#ifdef PROTOCOL_SECPLUSV2
         if (this->rmt_copy_encoder_) {
             rmt_del_encoder(this->rmt_copy_encoder_);
             this->rmt_copy_encoder_ = nullptr;
@@ -52,6 +55,7 @@ RatgdoUART::~RatgdoUART()
             rmt_del_channel(this->rmt_chan_handle_);
             this->rmt_chan_handle_ = nullptr;
         }
+#endif
     }
 }
 
@@ -63,6 +67,14 @@ void RatgdoUART::begin(int baud, RatgdoUARTConfig config, int rx_pin,
     this->inverted_ = invert;
 
     this->uart_num_ = UART_PORT;
+
+#ifdef PROTOCOL_SECPLUSV1
+    // Keep the bus pull-down transistor off until inverted UART TX takes over.
+    // Security+ 2.0 needs no preload: setup() leaves the pin a low output and
+    // the RMT channel created below holds it low until the UART takes it.
+    ESP_ERROR_CHECK(gpio_set_level(static_cast<gpio_num_t>(tx_pin), 0));
+    ESP_ERROR_CHECK(gpio_set_direction(static_cast<gpio_num_t>(tx_pin), GPIO_MODE_OUTPUT));
+#endif
 
     uart_config_t uart_config = { };
     uart_config.baud_rate = baud;
@@ -89,6 +101,7 @@ void RatgdoUART::begin(int baud, RatgdoUARTConfig config, int rx_pin,
     uart_set_select_notif_callback((uart_port_t)this->uart_num_,
         &RatgdoUART::uart_rx_isr_callback);
 
+#ifdef PROTOCOL_SECPLUSV2
     rmt_tx_channel_config_t tx_chan_config = { };
     tx_chan_config.gpio_num = (gpio_num_t)tx_pin;
     tx_chan_config.clk_src = RMT_CLK_SRC_DEFAULT;
@@ -108,20 +121,22 @@ void RatgdoUART::begin(int baud, RatgdoUARTConfig config, int rx_pin,
     // The RMT driver allocates channels dynamically, so we query it once
     // here rather than relying on the private esp_private/rmt.h API at runtime.
     ESP_ERROR_CHECK(rmt_get_channel_id(this->rmt_chan_handle_, &this->rmt_channel_id_));
+#endif
+
+    if (invert) {
+        ESP_ERROR_CHECK(uart_set_line_inverse((uart_port_t)this->uart_num_,
+            UART_SIGNAL_TXD_INV | UART_SIGNAL_RXD_INV));
+    }
 
     ESP_ERROR_CHECK(uart_set_pin((uart_port_t)this->uart_num_, tx_pin, rx_pin,
         UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
 
-    if (invert) {
-        uart_set_line_inverse((uart_port_t)this->uart_num_,
-            UART_SIGNAL_TXD_INV | UART_SIGNAL_RXD_INV);
-    }
-
     this->is_initialized_ = true;
-    ESP_LOGD(TAG, "Hardware UART and RMT initialized on TX=%d RX=%d", tx_pin,
+    ESP_LOGD(TAG, "Hardware UART initialized on TX=%d RX=%d", tx_pin,
         rx_pin);
 }
 
+#ifdef PROTOCOL_SECPLUSV2
 void RatgdoUART::transmit_secplus2_preamble()
 {
     if (!this->is_initialized_)
@@ -154,6 +169,7 @@ void RatgdoUART::transmit_secplus2_preamble()
     esp_rom_gpio_connect_out_signal(this->tx_pin_, UART_TX_SIGNAL_IDX, false, false);
     esp_rom_delay_us(SIGNAL_SETTLE_US);
 }
+#endif
 
 void RatgdoUART::write(const uint8_t* data, size_t len)
 {
