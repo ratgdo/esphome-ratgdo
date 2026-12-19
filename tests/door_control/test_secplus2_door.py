@@ -398,3 +398,30 @@ def test_hold_request_waits_for_the_door_release(sp2: Door) -> None:
         "1150 DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
         "1150 TTC_GET_STATE nibble=1 byte1=0 byte2=0 code=1",
     ]
+
+
+def test_hold_toggle_waits_for_the_door_release(sp2: Door) -> None:
+    """The reply arrives between a door press and its release: the toggle waits for the
+    release, which keeps the press's rolling code."""
+    sp2.sp2_status("CLOSED").ttc_state(COUNTING)
+    m = sp2.mark()
+    sp2.ttc_hold(True).open().wait(50).ttc_state(COUNTING).wait(200)
+    assert [f"{e.t} {e.text}" for e in sp2.since(m, "tx")][:4] == [
+        "1000 TTC_GET_STATE nibble=1 byte1=0 byte2=0 code=0",
+        "1000 DOOR_ACTION nibble=1 byte1=1 byte2=1 code=1",
+        "1150 DOOR_ACTION nibble=1 byte1=0 byte2=1 code=1",
+        "1150 TTC_ACTION nibble=1 byte1=4 byte2=0 code=2",
+    ]
+
+
+def test_hold_confirm_query_waits_for_the_door_release(sp2: Door) -> None:
+    """The confirmation query falls due between a door press and its release: it waits for
+    the release, which keeps the press's rolling code."""
+    sp2.sp2_status("CLOSED").ttc_state(COUNTING)
+    m = sp2.mark()
+    hold(sp2, True, COUNTING).wait(1450).open().wait(200)
+    assert [f"{e.t} {e.text}" for e in sp2.since(m, "tx")][2:5] == [
+        "2450 DOOR_ACTION nibble=1 byte1=1 byte2=1 code=2",
+        "2600 DOOR_ACTION nibble=1 byte1=0 byte2=1 code=2",
+        "2600 TTC_GET_STATE nibble=1 byte1=0 byte2=0 code=3",
+    ]
