@@ -148,6 +148,8 @@ class Opener:
 def presses(door: Door, mark: int) -> list[int]:
     """The door presses sent, by DoorAction nibble. Each one's release must follow it with the
     same nibble and rolling code."""
+    times = [e.t for e in door.since(mark, "tx")]
+    assert all(b - a >= 150 for a, b in zip(times, times[1:], strict=False))
     sent = [t for t in door.transmits(mark) if t.startswith("DOOR_ACTION")]
     pressed = []
     for press, release in zip(sent[::2], sent[1::2], strict=True):

@@ -696,6 +696,17 @@ def test_action_is_not_stale_when_the_loop_time_is_older(sp2: Door) -> None:
     assert sp2.transmits(m, codes=False) == ["LIGHT nibble=1 byte1=0 byte2=0"]
 
 
+def test_command_stamped_after_the_loop_time_keeps_its_gap(sp2: Door) -> None:
+    """A stamp later than the loop time is neither stale nor past the 150 ms gap."""
+    m = sp2.mark()
+    sp2.light(True).transmit().lock(True).transmit_at(5).wait(1000)
+    assert sp2.logs("waited too long", m) == []
+    assert sp2.timed_transmits(m) == [
+        "1000 LIGHT nibble=1 byte1=0 byte2=0 code=0",
+        "1150 LOCK nibble=1 byte1=0 byte2=0 code=1",
+    ]
+
+
 def test_delayed_position_close_replacing_a_queued_open_keeps_its_stop(
     sp2_delay: Door,
 ) -> None:

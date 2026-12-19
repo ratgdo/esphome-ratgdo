@@ -74,6 +74,7 @@ protected:
     void apply_(CommandQueue::Change change, uint16_t now);
 
     Host* host_() { return static_cast<Host*>(this); }
+    const Host* host_() const { return static_cast<const Host*>(this); }
 
     bool repeats_sent_press_(const Command& cmd, bool toggle_closes, uint32_t now) const;
     void refresh_status_(uint16_t queued_ms);

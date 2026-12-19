@@ -2,6 +2,7 @@
 
 #ifdef PROTOCOL_SECPLUSV2
 
+#include "esphome/core/application.h"
 #include "esphome/core/optional.h"
 #include "ratgdo_uart.h"
 
@@ -38,10 +39,9 @@ namespace secplus2 {
         // Inline, so an idle pass (nothing queued, nothing received) makes no call
         void loop()
         {
-            // A pass that sends (about 20 ms on ESP8266) or finds the line busy reads on the next
-            // one, so a send and a STATUS's publishing never share a pass. millis(), not the loop's
-            // start time: a command queued earlier in this pass is stamped later than that
-            if (this->has_queued_packet() && !this->transmit_queued(millis())) {
+            // A pass that sends or finds the line busy reads on the next one. A stamp later than the
+            // loop time counts as 0 ms old (ms_since)
+            if (this->has_queued_packet() && !this->transmit_queued(this->loop_time())) {
                 return;
             }
             // Mid-message, read_command() also drops a packet whose rest never came
@@ -81,6 +81,8 @@ namespace secplus2 {
         bool transmit_packet(const Command& cmd, uint32_t rolling_code);
         uint32_t rolling_code() const { return *this->rolling_code_counter_; }
         void wake_loop();
+        // Commands are queued and sent from loop() or scheduler callbacks, where this is current
+        uint32_t loop_time() const { return App.get_loop_component_start_time(); }
 
         void print_packet(const esphome::LogString* prefix, const WirePacket& packet) const;
         optional<Command> decode_packet(const WirePacket& packet) const;

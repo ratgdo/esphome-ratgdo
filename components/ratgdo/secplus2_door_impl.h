@@ -2,7 +2,7 @@
 
 // Secplus2Door's definitions, included once by secplus2.cpp (the guard keeps them out of ESPHome's
 // main.cpp), which supplies TAG. Host supplies transmit_packet() (false on a busy line), wake_loop(),
-// rolling_code(), increment_rolling_code_counter() and ratgdo_.
+// loop_time(), rolling_code(), increment_rolling_code_counter() and ratgdo_.
 
 #ifdef RATGDO_SECPLUS2_DOOR_IMPL
 
@@ -158,7 +158,7 @@ void Secplus2Door<Host>::queue_command(const Command& cmd, bool toggle_closes)
 {
     ESP_LOGD(TAG, "Send command: %s, data: %02X.%02X.%02X", LOG_STR_ARG(CommandType_to_string(cmd.type)), cmd.byte2, cmd.byte1,
         cmd.nibble);
-    const uint32_t now = millis();
+    const uint32_t now = this->host_()->loop_time();
     if (this->repeats_sent_press_(cmd, toggle_closes, now)) {
         // DoorControl decided on a state from before the first press: sending it again would move
         // the door twice. It still replaces the door commands queued since
@@ -177,7 +177,7 @@ void Secplus2Door<Host>::queue_command(const Command& cmd, bool toggle_closes)
 template <typename Host>
 DoorState Secplus2Door<Host>::door_press_in_flight() const
 {
-    if (!this->press_.unanswered || ms_since(this->press_.ms, millis()) >= PRESS_ANSWER_WAIT_MS) {
+    if (!this->press_.unanswered || ms_since(this->press_.ms, this->host_()->loop_time()) >= PRESS_ANSWER_WAIT_MS) {
         return DoorState::UNKNOWN;
     }
     const DoorState before = this->press_.door_state;
@@ -215,7 +215,7 @@ template <typename Host>
 bool Secplus2Door<Host>::cancel_queued_door_commands()
 {
     const CommandQueue::Change change = this->queue_.cancel_doors();
-    this->apply_(change, short_ms(millis()));
+    this->apply_(change, short_ms(this->host_()->loop_time()));
     return change.door_dropped;
 }
 

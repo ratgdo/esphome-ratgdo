@@ -261,6 +261,7 @@ namespace ratgdo {
         }
         uint32_t rolling_code() const { return this->rolling_code_; }
         void wake_loop() { }
+        uint32_t loop_time() const { return millis(); }
         void increment_rolling_code_counter(int delta) { this->rolling_code_ += delta; }
 
         FakeHost* host { nullptr };
