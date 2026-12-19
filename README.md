@@ -53,21 +53,19 @@ ESP8266 boards continue to use the Arduino framework as ESPHome requires it on t
 
 ### False obstruction events
 
-Starting with the v32 board series the obstruction sensor input uses circuitry that causes logic levels to be inverted. If the input pins for the obstruction sensor are not configured correctly this can cause misreads on the obstruction sensor in some instances.
-
-This is accounted for in the configurations provided in this repository. However, if you are creating a custom ESPHome configuration you need to ensure that the pin connected to the obstruction sensor is configured with the `mode` set to `INPUT_PULLUP` and the `inverted` flag set to `true` for these newer boards:
+The v3.2 boards (ratgdo32 and ratgdo32 disco) invert the obstruction sensor signal, so their obstruction pin needs the internal pull-up and `inverted: true`. Older boards use the pin as is. The board configs in this repository already set this. A custom config, or a v3.2 config saved before this change, must set the pin like this:
 
 ```yaml
-ratgdo:
+substitutions:
   input_obst_pin:
     number: GPIO4
     mode: INPUT_PULLUP
     inverted: true
 ```
-> [!NOTE]
-> There were revisions in which this behavior was controlled using the `obst_sleep_low` flag on the `ratgdo` entry. This setting has been removed and the abovementioned configuration should be used instead. The example shown above is equivalent to `obst_sleep_low` being set to `false` when used with an ESP32 and `obst_sleep_low` being set to `true` when used with an ESP8266.
->
-> If you were using `obst_sleep_low` to fix an issue previously, chances are that you don't have to configure anything additionally and you can just drop this setting from your config.
+
+With a plain `input_obst_pin: GPIO4` a v3.2 board reads the sleeping sensor as an obstruction. You can also re-import the board config from the [web installer](https://ratgdo.github.io/esphome-ratgdo/).
+
+The `obst_sleep_low` option is gone. Remove it from your config: v2.5 ESP32 boards that needed `obst_sleep_low: true` now read the pin correctly with a plain pin number.
 
 ### Diagnostic log level
 

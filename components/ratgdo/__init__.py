@@ -160,7 +160,7 @@ DEFAULT_INPUT_GDO = (
 )
 CONF_INPUT_OBST = "input_obst_pin"
 DEFAULT_INPUT_OBST = "D7"  # D7 black obstruction sensor terminal
-# All v32 boards use inverted logic on GPIO4 for the obstruction sensor, so we set that as the default for ESP32 boards.
+# v3.2 boards invert the obstruction signal on GPIO4
 DEFAULT_INPUT_OBST_ESP32 = {
     CONF_NUMBER: "GPIO4",
     CONF_MODE: "INPUT_PULLUP",
@@ -332,6 +332,10 @@ CONFIG_SCHEMA = cv.All(
                 esp32=DEFAULT_INPUT_OBST_ESP32,
                 esp8266=DEFAULT_INPUT_OBST,
             ): cv.Any(cv.none, pins.gpio_input_pin_schema),
+            cv.Optional("obst_sleep_low"): cv.invalid(
+                "obst_sleep_low was removed; set mode and inverted on input_obst_pin "
+                "instead, see Troubleshooting in the README"
+            ),
             cv.Optional(CONF_DISCRETE_OPEN_PIN): pins.gpio_output_pin_schema,
             cv.Optional(CONF_DISCRETE_CLOSE_PIN): pins.gpio_output_pin_schema,
             # The opener has separate Open and Close terminals wired to the discrete outputs
