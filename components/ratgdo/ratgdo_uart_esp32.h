@@ -4,7 +4,9 @@
 
 #ifdef USE_ESP32
 
+#ifdef PROTOCOL_SECPLUSV2
 #include <driver/rmt_tx.h>
+#endif
 #include <driver/uart.h>
 #include <driver/uart_select.h>
 #include <freertos/FreeRTOS.h>
@@ -29,12 +31,11 @@ public:
     void write(uint8_t data);
     int available();
     int read();
-    void enableIntTx(bool enable) { }
-    void enableAutoBaud(bool enable) { }
-    int baudRate() { return this->baud_; }
 
+#ifdef PROTOCOL_SECPLUSV2
     // Sends the SecPlus 2.0 preamble using RMT
     void transmit_secplus2_preamble();
+#endif
 
     void on_shutdown();
 
@@ -42,16 +43,17 @@ public:
         uart_select_notif_t uart_select_notif, BaseType_t* task_woken);
 
 private:
-    // Pointers (4 bytes on 32-bit)
+#ifdef PROTOCOL_SECPLUSV2
+    // Security+ 2.0 preamble channel
     rmt_channel_handle_t rmt_chan_handle_ { nullptr };
     rmt_encoder_handle_t rmt_copy_encoder_ { nullptr };
+    int rmt_channel_id_ { 0 };
+#endif
 
     // 4-byte members
     int tx_pin_ { -1 };
     int rx_pin_ { -1 };
-    int baud_ { 9600 };
     int uart_num_ { -1 };
-    int rmt_channel_id_ { 0 };
 
     // 1-byte members packed at the end
     bool inverted_ { true };
