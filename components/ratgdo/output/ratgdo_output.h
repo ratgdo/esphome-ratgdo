@@ -19,12 +19,14 @@ public:
     void set_output_type(OutputType output_type);
     void set_song(std::string rtttlSong) { this->rtttlSong_ = rtttlSong; }
     void set_rtttl(rtttl::Rtttl* output) { this->beeper_ = output; }
+    void set_beep_on_arrival(bool enabled) { this->beep_on_arrival_ = enabled; }
 
 protected:
     OutputType output_type_;
     rtttl::Rtttl* beeper_;
     std::string rtttlSong_;
     bool repeat_ { false };
+    bool beep_on_arrival_ { true };
 };
 
 } // namespace esphome::ratgdo

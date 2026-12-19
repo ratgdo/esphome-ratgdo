@@ -23,7 +23,6 @@ SwitchType = ratgdo_ns.enum("SwitchType")
 CONF_TYPE = "type"
 TYPES = {
     "led": SwitchType.RATGDO_LED,
-    "beep_on_arrival": SwitchType.RATGDO_BEEP_ON_ARRIVAL,
     "reverse_encoder": SwitchType.RATGDO_REVERSE_ENCODER,
 }
 CONF_LEARN = "learn"
