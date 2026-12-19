@@ -247,6 +247,33 @@ namespace ratgdo {
         // An "action" event as well, before the packets
         void door_action(DoorAction action);
 
+        // A packet from the opener, read as Secplus2::loop() reads: not while a packet of ours
+        // waits for the line, so it is read only after that one goes out
+        void read(const secplus2::Command& cmd)
+        {
+            if (this->flags_.transmit_pending && !this->transmit()) {
+                this->rx_waiting_.push_back(cmd);
+                return;
+            }
+            if (cmd.type == secplus2::CommandType::STATUS) {
+                this->status_received(cmd);
+            } else {
+                this->ttc_state_received(cmd);
+            }
+        }
+        // Secplus2::loop() while a packet is pending: send it, then read what waited
+        void loop()
+        {
+            if (this->flags_.transmit_pending && !this->transmit()) {
+                return;
+            }
+            auto waiting = std::move(this->rx_waiting_);
+            this->rx_waiting_.clear();
+            for (const auto& cmd : waiting) {
+                this->read(cmd);
+            }
+        }
+
         void send_command(secplus2::Command cmd, secplus2::IncrementRollingCode increment = secplus2::IncrementRollingCode::YES)
         {
             if (!this->flags_.transmit_pending) {
@@ -281,13 +308,13 @@ namespace ratgdo {
         uint32_t tx_code_ { 0 };
         uint32_t rolling_code_ { 0 };
         OnceCallbacks<void()> on_command_sent_;
+        std::vector<secplus2::Command> rx_waiting_;
         struct {
             uint8_t transmit_pending : 1;
             uint8_t ttc_hold_requested : 1;
             uint8_t ttc_state_seen : 1;
             uint8_t ttc_toggle_outstanding : 1;
             uint8_t ttc_awaiting_state : 1;
-            uint8_t ttc_toggle_queued : 1;
         } flags_ { };
     };
 #else
@@ -667,7 +694,7 @@ int dc_sp1_emulating(FakeHost* h)
 // A STATUS packet from the opener
 void dc_sp2_status(FakeHost* h, int nibble, int byte1, int byte2)
 {
-    h->protocol_.status_received(esphome::ratgdo::secplus2::Command(esphome::ratgdo::secplus2::CommandType::STATUS,
+    h->protocol_.read(esphome::ratgdo::secplus2::Command(esphome::ratgdo::secplus2::CommandType::STATUS,
         static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1), static_cast<uint8_t>(byte2)));
 }
 // The line is busy: packets wait until dc_sp2_transmit()
@@ -675,7 +702,7 @@ void dc_sp2_line_busy(FakeHost* h, int busy) { h->protocol_.line_busy = busy; }
 // A TTC_STATE packet with this byte1
 void dc_sp2_ttc_state(FakeHost* h, int byte1)
 {
-    h->protocol_.ttc_state_received(esphome::ratgdo::secplus2::Command(esphome::ratgdo::secplus2::CommandType::TTC_STATE, 0,
+    h->protocol_.read(esphome::ratgdo::secplus2::Command(esphome::ratgdo::secplus2::CommandType::TTC_STATE, 0,
         static_cast<uint8_t>(byte1)));
 }
 // The hold switch turned on or off
@@ -683,12 +710,7 @@ void dc_sp2_ttc_hold(FakeHost* h, int hold) { h->protocol_.set_ttc_hold(hold != 
 // What each sync() pass does; sync_try counts the passes from 0
 void dc_sp2_sync_ttc_state(FakeHost* h, int sync_try) { h->protocol_.sync_ttc_state(static_cast<uint8_t>(sync_try)); }
 // What Secplus2::loop() does while a packet is pending
-void dc_sp2_transmit(FakeHost* h)
-{
-    if (h->protocol_.flags_.transmit_pending) {
-        h->protocol_.transmit();
-    }
-}
+void dc_sp2_transmit(FakeHost* h) { h->protocol_.loop(); }
 #endif
 
 #ifdef PROTOCOL_DRYCONTACT

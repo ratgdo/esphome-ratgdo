@@ -77,13 +77,6 @@ static constexpr uint8_t TTC_QUERY_TRIES = 3;
 // After a hold toggle went out the state is asked for this soon (and retried as above) until it
 // shows the request, so the switch does not wait up to 25s for the opener's own report
 static constexpr uint32_t TTC_TOGGLE_QUERY_MS = 1500;
-// A hold toggle that a pending packet would make send_command() drop waits this long, this many
-// times in all, for the line
-static constexpr uint32_t TTC_TOGGLE_RETRY_MS = 500;
-static constexpr uint8_t TTC_TOGGLE_TRIES = 10;
-// A hold toggle that meets a busy line itself is reported as still waiting (and the switch goes
-// back) after this long; the request stays outstanding until it goes out
-static constexpr uint32_t TTC_TOGGLE_SEND_MS = 5000;
 
 // The door commands and status decoding of Secplus2, split out so unit tests can build them
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
@@ -109,7 +102,7 @@ protected:
     void end_ttc_toggle();
     // Asks for a fresh state before a hold toggle
     void query_ttc_hold(uint8_t tries);
-    void send_ttc_toggle(uint8_t tries = TTC_TOGGLE_TRIES);
+    void send_ttc_toggle();
     void confirm_ttc_hold(uint8_t tries);
     void ttc_state_received(const Command& cmd);
     void door_command(DoorAction action);

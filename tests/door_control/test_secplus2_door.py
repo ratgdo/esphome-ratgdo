@@ -166,7 +166,7 @@ def test_hold_without_a_state_reply_is_refused(sp2: Door) -> None:
     m = sp2.mark()
     sp2.ttc_hold(True).wait(60000)
     assert packets(sp2, m) == [f"1000 {QUERY}", f"6000 {QUERY}", f"11000 {QUERY}"]
-    assert sp2.logs("TTC hold not sent: no TTC state reply", m)
+    assert sp2.logs("W TTC hold not sent: no TTC state reply", m)
     assert [e.text for e in sp2.since(m, "publish")] == ["ttc TTC_ENABLED_COUNTING"]
 
 
@@ -194,7 +194,7 @@ def test_hold_refused_until_ttc_is_enabled(sp2: Door, state: int | None) -> None
     sp2.ttc_hold(True).wait(60000)
     assert sp2.transmits(m) == []
     assert len(sp2.since(m, "publish")) == 1
-    assert sp2.logs("TTC hold not sent", m)
+    assert sp2.logs("W TTC hold not sent", m)
 
 
 def test_hold_is_followed_by_a_quick_state_query(sp2: Door) -> None:
@@ -233,19 +233,22 @@ def test_ttc_state_query_stops_once_answered(sp2: Door) -> None:
     assert packets(sp2, m) == [f"1000 {QUERY}"]
 
 
-def busy_with_a_pending_query(door: Door) -> None:
-    """A sync query waits in the transmit slot, and the state is known to be Counting."""
-    door.line_busy()
-    door.sync_ttc_state().ttc_state(COUNTING)
+def ttc_packets(door: Door, mark: int) -> list[str]:
+    return [p for p in packets(door, mark) if " TTC_" in p]
 
 
-def test_hold_toggle_waits_for_a_busy_line(sp2: Door) -> None:
-    """A toggle that a waiting packet would make send_command() drop goes once the line frees."""
-    busy_with_a_pending_query(sp2)
+def test_hold_decided_on_a_state_read_after_the_query(sp2: Door) -> None:
+    """The query meets another packet on the line and is dropped; a report read once that
+    packet goes out is older than the query, so it does not decide the toggle. The retried
+    query's reply does."""
+    sp2.sp2_status("CLOSED").ttc_state(COUNTING).line_busy()
+    sp2.open()
     m = sp2.mark()
-    hold(sp2, True, COUNTING).wait(2000)
-    sp2.line_busy(False).transmit().wait(3000)
-    assert packets(sp2, m) == [f"3000 {QUERY}", f"3500 {TOGGLE}", f"5000 {QUERY}"]
+    sp2.ttc_hold(True).wait(200).ttc_state(COUNTING)
+    sp2.line_busy(False).transmit().wait(1000)
+    assert ttc_packets(sp2, m) == []
+    sp2.wait(4000).ttc_state(COUNTING)
+    assert ttc_packets(sp2, m) == [f"6000 {QUERY}", f"6200 {TOGGLE}"]
 
 
 def test_hold_confirm_query_counts_from_transmission(sp2: Door) -> None:
@@ -324,7 +327,7 @@ def test_one_hold_request_at_a_time(sp2: Door, second: bool) -> None:
     sp2.ttc_state(COUNTING)
     m = sp2.mark()
     hold(sp2, True, COUNTING).wait(200).ttc_hold(second)
-    assert sp2.logs("the last request is not finished", m)
+    assert sp2.logs("W TTC hold not sent: the last request is not finished", m)
     assert len(sp2.since(m, "publish")) == 1
     sp2.wait(1300).ttc_state(HOLDING).wait(60000)
     assert packets(sp2, m) == [f"1000 {QUERY}", f"1000 {TOGGLE}", f"2500 {QUERY}"]
@@ -334,60 +337,15 @@ def test_one_hold_request_at_a_time(sp2: Door, second: bool) -> None:
     assert [p.split(" ", 1)[1] for p in packets(sp2, m)] == [QUERY, TOGGLE]
 
 
-def test_hold_retry_rechecks_the_state(sp2: Door) -> None:
-    """A report that arrives while the toggle waits for the line is rechecked before sending."""
-    busy_with_a_pending_query(sp2)
+def test_queued_toggle_keeps_the_request_until_confirmed(sp2: Door) -> None:
+    """The toggle itself meets a busy line: requests stay refused while it waits, then it goes
+    out, the state confirms it and the next request is accepted."""
+    sp2.ttc_state(COUNTING)
     m = sp2.mark()
-    hold(sp2, True, COUNTING).wait(200).line_busy(False).transmit()
-    sp2.ttc_state(DISABLED).wait(60000)
-    assert TOGGLE not in " ".join(packets(sp2, m))
-    assert sp2.logs("TTC hold not sent: TTC state is TTC_DISABLED", m)
-
-
-def test_hold_given_up_on_a_busy_line_republishes(sp2: Door) -> None:
-    """The line stays busy: after the last try the switch goes back to the reported state."""
-    busy_with_a_pending_query(sp2)
+    sp2.ttc_hold(True).line_busy().ttc_state(COUNTING).wait(10000).ttc_hold(False)
+    assert sp2.logs("W TTC hold not sent: the last request is not finished", m)
+    sp2.line_busy(False).transmit().wait(1500).ttc_state(HOLDING)
+    assert packets(sp2, m) == [f"1000 {QUERY}", f"11000 {TOGGLE}", f"12500 {QUERY}"]
     m = sp2.mark()
-    hold(sp2, True, COUNTING).wait(60000)
-    assert sp2.logs("the line stayed busy", m)
-    assert [e.text for e in sp2.since(m, "publish")] == ["ttc TTC_ENABLED_COUNTING"]
-    # And the next request is not refused as outstanding
-    m = sp2.mark()
-    sp2.ttc_hold(True)
-    assert not sp2.logs("not finished", m)
-
-
-def queued_toggle(door: Door) -> int:
-    """A hold on request whose toggle itself meets a busy line and waits in the slot."""
-    door.ttc_state(COUNTING)
-    m = door.mark()
-    door.ttc_hold(True).line_busy().ttc_state(COUNTING)
-    return m
-
-
-def test_queued_toggle_keeps_the_request(sp2: Door) -> None:
-    """The toggle stays in the transmit slot: after 5 s say so and put the switch back, but
-    keep refusing requests until it goes out, then confirm it."""
-    m = queued_toggle(sp2)
-    sp2.wait(4900)
-    assert not sp2.logs("still waiting", m)
-    sp2.wait(100)
-    assert [e.t for e in sp2.logs("TTC hold toggle still waiting for the line", m)] == [
-        6000
-    ]
-    assert [e.text for e in sp2.since(m, "publish")] == ["ttc TTC_ENABLED_COUNTING"]
-    sp2.wait(10000).ttc_hold(False)
-    assert sp2.logs("the last request is not finished", m)
-    sp2.line_busy(False).transmit().wait(1500)
-    assert packets(sp2, m) == [f"1000 {QUERY}", f"16000 {TOGGLE}", f"17500 {QUERY}"]
-
-
-def test_requested_state_while_toggle_is_queued(sp2: Door) -> None:
-    """The opener reports the requested state (a HOLD at the wall control) while the toggle
-    still waits for the line: warn that an unneeded toggle is pending, and keep the request
-    until it goes out."""
-    m = queued_toggle(sp2)
-    sp2.wait(1000).ttc_state(HOLDING)
-    assert sp2.logs("an unneeded hold toggle is still waiting for the line", m)
-    sp2.ttc_hold(False)
-    assert sp2.logs("the last request is not finished", m)
+    hold(sp2, False, HOLDING)
+    assert [p.split(" ", 1)[1] for p in packets(sp2, m)] == [QUERY, TOGGLE]

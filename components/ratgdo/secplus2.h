@@ -120,9 +120,8 @@ namespace secplus2 {
             uint8_t ttc_hold_requested : 1; // what the last hold switch toggle asked for
             uint8_t ttc_state_seen : 1; // a TTC_STATE arrived since that toggle went out
             uint8_t ttc_toggle_outstanding : 1; // a hold request is waiting for a reply, the line or confirmation
-            uint8_t ttc_awaiting_state : 1; // it waits for a fresh TTC_STATE before toggling
-            uint8_t ttc_toggle_queued : 1; // its toggle is in the transmit slot
-            uint8_t reserved : 1; // Reserved for future use
+            uint8_t ttc_awaiting_state : 1; // its query went out: the next TTC_STATE decides the toggle
+            uint8_t reserved : 2; // Reserved for future use
         } flags_ { 0 };
     };
 } // namespace secplus2
