@@ -52,6 +52,7 @@ SECPLUS1_ONLY = {
 }
 SECPLUS2_ONLY = {
     "dc_sp2_status",
+    "dc_sp2_buffer_status",
     "dc_sp2_line_busy",
     "dc_sp2_motor_on",
     "dc_const",
@@ -164,6 +165,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp1_start_wall_panel_search": ([h], None),
         "dc_sp1_emulating": ([h], ctypes.c_int),
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
+        "dc_sp2_buffer_status": ([h, ctypes.c_int], None),
         "dc_sp2_motor_on": ([h], None),
         "dc_const": ([ctypes.c_char_p], ctypes.c_int),
         "dc_sp2_line_busy": ([h, ctypes.c_int], None),
@@ -373,6 +375,11 @@ class Door:
         return self._call(
             self.lib.dc_sp2_status, self.state_names.index(state), byte1, byte2
         )
+
+    def sp2_status_buffered(self, state: str) -> Door:
+        """A Security+ 2.0 STATUS that waits unread in the UART for the next loop pass."""
+        self.lib.dc_sp2_buffer_status(self.h, self.state_names.index(state))
+        return self
 
     def sp2_motor_on(self) -> Door:
         """A Security+ 2.0 MOTOR_ON packet: the opener's motor started."""

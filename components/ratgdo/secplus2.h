@@ -30,13 +30,9 @@ public:
     // Inline: an idle pass makes one driver call for buffered bytes, as main does
     void loop()
     {
-        // A pass that sends or finds the line busy reads on the next one. A stamp later than the
-        // loop time counts as 0 ms old (ms_since)
-        if (this->has_queued_packet() && !this->transmit_queued(this->loop_time())) {
-            return;
-        }
         // Mid-message, read_command() also drops a packet whose rest never came
-        if (this->flags_.rx_reading_msg || this->uart_.available()) {
+        const bool rx = this->flags_.rx_reading_msg || this->uart_.available();
+        if (this->send_pass_(this->loop_time(), rx) && rx) {
             this->receive_();
         }
     }

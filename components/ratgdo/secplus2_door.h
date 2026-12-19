@@ -67,6 +67,15 @@ protected:
     // Sends the next packet once the gap has passed; only with one queued (has_queued_packet()).
     // False when it sent one or found the line busy, so the pass leaves reading to the next one
     bool transmit_queued(uint32_t now);
+    // loop()'s send, with rx when a packet is buffered: that is read first, as a STATUS in it can
+    // change what goes out, but a press's release goes ahead of it. True if the pass may read
+    bool send_pass_(uint32_t now, bool rx)
+    {
+        if (!this->has_queued_packet() || (rx && !this->press_.release_pending)) {
+            return true;
+        }
+        return this->transmit_queued(now);
+    }
 
     bool has_queued_packet() const { return !this->queue_.empty() || this->press_.release_pending; }
     // DoorControl's hooks for the door commands the queue removed (CommandQueue's mask)

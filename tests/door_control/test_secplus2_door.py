@@ -953,3 +953,14 @@ def test_stop_held_by_a_busy_line_and_never_answered_gives_up(sp2: Door) -> None
     m = sp2.mark()
     sp2.close().wait(4000).free_line(3600)
     assert len(sp2.logs("did not answer the STOP", m)) == 1
+
+
+def test_status_buffered_when_the_line_frees_is_read_before_the_toggle(
+    sp2: Door,
+) -> None:
+    """Without sensors a Close is a TOGGLE: a CLOSED waiting unread must stop it reopening."""
+    sp2.sp2_status("OPEN").line_busy()
+    m = sp2.mark()
+    sp2.close().sp2_status_buffered("CLOSED").free_line(1000)
+    assert [t for t in sp2.transmits(m) if t.startswith("DOOR_ACTION")] == []
+    assert sp2.state == "CLOSED"

@@ -253,6 +253,15 @@ namespace ratgdo {
         using Door::sync_pass;
         using Door::transmit_queued;
 
+        // Secplus2::loop(): the send, then a buffered STATUS read if the pass may read
+        void loop_pass(uint32_t now)
+        {
+            if (this->send_pass_(now, this->status_buffered) && this->status_buffered) {
+                this->status_buffered = false;
+                this->status_received(this->buffered);
+            }
+        }
+
         // An "action" event as well, before the packets
         void door_action(DoorAction action, DoorIntent intent = DoorIntent::UNKNOWN);
 
@@ -273,6 +282,8 @@ namespace ratgdo {
         FakeHost* host { nullptr };
         FakeHost* ratgdo_ { nullptr };
         bool line_busy { false };
+        bool status_buffered { false }; // a STATUS waits unread in the UART
+        secplus2::Command buffered;
         uint32_t rolling_code_ { 0 };
     };
 #else
@@ -436,9 +447,9 @@ namespace ratgdo {
 #ifdef PROTOCOL_SECPLUSV2
                 // Secplus2::loop() runs every millisecond while a packet is queued, the first time
                 // at once: queueing wakes it. It is the only place a packet is sent
-                if (this->protocol_.has_queued_packet() && g_now < target
+                if ((this->protocol_.has_queued_packet() || this->protocol_.status_buffered) && g_now < target
                     && (next == this->timers_.end() || g_now + 1 < next->due)) {
-                    this->protocol_.transmit_queued(millis());
+                    this->protocol_.loop_pass(millis());
                     g_now++;
                     continue;
                 }
@@ -681,6 +692,13 @@ void dc_sp2_status(FakeHost* h, int nibble, int byte1, int byte2)
     h->protocol_.status_received(esphome::ratgdo::secplus2::Command(esphome::ratgdo::secplus2::CommandType::STATUS,
         static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1), static_cast<uint8_t>(byte2)));
 }
+// A STATUS that arrives but waits unread in the UART until a loop pass reads it; the beam is clear
+void dc_sp2_buffer_status(FakeHost* h, int nibble)
+{
+    h->protocol_.buffered = esphome::ratgdo::secplus2::Command(esphome::ratgdo::secplus2::CommandType::STATUS,
+        static_cast<uint8_t>(nibble), 0x40, 0);
+    h->protocol_.status_buffered = true;
+}
 // The value of a constant the tests use, from the real enums (door.py SP2_CONSTANTS); -1 if unknown
 int dc_const(const char* name)
 {
@@ -724,16 +742,12 @@ void dc_sp2_line_busy(FakeHost* h, int busy) { h->protocol_.line_busy = busy; }
 // A loop pass with a time read `earlier` ms before now, as a cached loop start time would be
 void dc_sp2_transmit_at(FakeHost* h, int earlier)
 {
-    if (h->protocol_.has_queued_packet()) {
-        h->protocol_.transmit_queued(esphome::millis() - static_cast<uint32_t>(earlier));
-    }
+    h->protocol_.loop_pass(esphome::millis() - static_cast<uint32_t>(earlier));
 }
 // What Secplus2::loop() does while a packet is queued
 void dc_sp2_transmit(FakeHost* h)
 {
-    if (h->protocol_.has_queued_packet()) {
-        h->protocol_.transmit_queued(esphome::millis());
-    }
+    h->protocol_.loop_pass(esphome::millis());
 }
 // A Command from the values ctypes passes, by its CommandType value
 static esphome::ratgdo::secplus2::Command sp2_command_(int type, int nibble, int byte1, int byte2)
