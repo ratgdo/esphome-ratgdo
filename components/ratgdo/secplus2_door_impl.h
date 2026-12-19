@@ -113,27 +113,23 @@ bool Secplus2Door<Host>::sync_pass()
         this->query_openings();
         synced = false;
     }
-    if (*ratgdo->paired_total == PAIRED_DEVICES_UNKNOWN) {
-        this->query_paired_devices(PairedDevice::ALL);
-        synced = false;
-    }
-    if (*ratgdo->paired_remotes == PAIRED_DEVICES_UNKNOWN) {
-        this->query_paired_devices(PairedDevice::REMOTE);
-        synced = false;
-    }
-    if (*ratgdo->paired_keypads == PAIRED_DEVICES_UNKNOWN) {
-        this->query_paired_devices(PairedDevice::KEYPAD);
-        synced = false;
-    }
-    if (*ratgdo->paired_wall_controls == PAIRED_DEVICES_UNKNOWN) {
-        this->query_paired_devices(PairedDevice::WALL_CONTROL);
-        synced = false;
-    }
-    if (*ratgdo->paired_accessories == PAIRED_DEVICES_UNKNOWN) {
-        this->query_paired_devices(PairedDevice::ACCESSORY);
-        synced = false;
-    }
+    // &= rather than &&: && would stop at the first unknown count and skip the later queries
+    synced &= this->sync_paired_(*ratgdo->paired_total, PairedDevice::ALL);
+    synced &= this->sync_paired_(*ratgdo->paired_remotes, PairedDevice::REMOTE);
+    synced &= this->sync_paired_(*ratgdo->paired_keypads, PairedDevice::KEYPAD);
+    synced &= this->sync_paired_(*ratgdo->paired_wall_controls, PairedDevice::WALL_CONTROL);
+    synced &= this->sync_paired_(*ratgdo->paired_accessories, PairedDevice::ACCESSORY);
     return !synced;
+}
+
+template <typename Host>
+bool Secplus2Door<Host>::sync_paired_(uint8_t count, PairedDevice kind)
+{
+    if (count != PAIRED_DEVICES_UNKNOWN) {
+        return true;
+    }
+    this->query_paired_devices(kind);
+    return false;
 }
 
 template <typename Host>
@@ -217,13 +213,16 @@ void Secplus2Door<Host>::queue_command(const Command& cmd, bool toggle_closes)
     ESP_LOGD(TAG, "Send command: %s, data: %02X.%02X.%02X", LOG_STR_ARG(CommandType_to_string(cmd.type)), cmd.byte2, cmd.byte1,
         cmd.nibble);
     const uint32_t now = millis();
+    const QueuedCommand added(cmd, short_ms(now), toggle_closes);
     if (this->repeats_sent_press_(cmd, toggle_closes, now)) {
         // A second press of the same button before the door has reported the first: the door
-        // state DoorControl went by is from before that press, so this one would move it twice
+        // state DoorControl went by is from before that press, so this one would move it twice.
+        // It is still the newest door command, so what was queued after the first goes
+        this->replace_queued_(added);
         ESP_LOGD(TAG, "Door command already sent");
         return;
     }
-    this->add_(QueuedCommand(cmd, short_ms(now), toggle_closes));
+    this->add_(added);
     this->transmit_queued(now);
 }
 
@@ -233,7 +232,17 @@ bool Secplus2Door<Host>::repeats_sent_press_(const Command& cmd, bool toggle_clo
     // A user's toggle is never a repeat: two of them mean start then stop
     const bool user_toggle = cmd.nibble == TOGGLE_NIBBLE && !toggle_closes;
     return is_door_press(cmd) && !user_toggle && this->sent_press_unanswered_ && cmd.nibble == this->sent_press_nibble_
-        && toggle_closes == this->sent_press_toggle_closes_ && now - this->sent_press_ms_ < DOOR_REPORT_WAIT_MS;
+        && toggle_closes == this->sent_press_toggle_closes_ && ms_since(this->sent_press_ms_, now) < DOOR_REPORT_WAIT_MS;
+}
+
+// Every queued command of the new absolute command's type is stale, toggles included
+template <typename Host>
+void Secplus2Door<Host>::replace_queued_(const QueuedCommand& added)
+{
+    for (auto& q : this->queue_) {
+        q.marked = q.type == added.type;
+    }
+    this->remove_marked_(Removal::REPLACED);
 }
 
 template <typename Host>
@@ -263,11 +272,7 @@ void Secplus2Door<Host>::add_(const QueuedCommand& added)
             return;
         }
     } else if (kind == Kind::ABSOLUTE) {
-        // Every queued command of its type is stale, toggles included
-        for (auto& q : this->queue_) {
-            q.marked = q.type == added.type;
-        }
-        this->remove_marked_(Removal::REPLACED);
+        this->replace_queued_(added);
     }
 
     if (this->queue_.size() == COMMAND_QUEUE_SIZE) {
@@ -392,7 +397,7 @@ void Secplus2Door<Host>::line_free_()
 template <typename Host>
 bool Secplus2Door<Host>::transmit_queued(uint32_t now)
 {
-    if (!this->has_queued_packet() || now - this->last_tx_ms_ < TX_MIN_GAP_MS) {
+    if (!this->has_queued_packet() || ms_since(this->last_tx_ms_, now) < TX_MIN_GAP_MS) {
         return true;
     }
     // A command that waited too long never goes out, whether the line was busy or the queue long
@@ -435,6 +440,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
         this->release_nibble_ = cmd.nibble;
         this->release_code_ = code;
         this->sent_press_unanswered_ = true;
+        this->sent_press_door_state_ = *this->host_()->ratgdo_->door_state;
         this->sent_press_nibble_ = cmd.nibble;
         this->sent_press_toggle_closes_ = toggle_closes;
         this->sent_press_ms_ = now;
@@ -447,8 +453,13 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
 template <typename Host>
 void Secplus2Door<Host>::status_received(const Command& cmd)
 {
-    this->sent_press_unanswered_ = false; // the door state now includes the last press
-    this->host_()->ratgdo_->received(to_DoorState(cmd.nibble, DoorState::UNKNOWN));
+    const DoorState door_state = to_DoorState(cmd.nibble, DoorState::UNKNOWN);
+    if (door_state != this->sent_press_door_state_ || door_state == DoorState::OPENING || door_state == DoorState::CLOSING) {
+        // The door has answered the last press. A status with the state from before the press
+        // can be one the opener sent before it got there
+        this->sent_press_unanswered_ = false;
+    }
+    this->host_()->ratgdo_->received(door_state);
     this->host_()->ratgdo_->received(to_LightState((cmd.byte2 >> 1) & 1, LightState::UNKNOWN));
     this->host_()->ratgdo_->received(to_LockState((cmd.byte2 & 1), LockState::UNKNOWN));
     this->host_()->ratgdo_->received(to_ObstructionState((cmd.byte1 >> 6) & 1, ObstructionState::UNKNOWN));

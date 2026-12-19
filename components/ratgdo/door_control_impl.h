@@ -776,6 +776,10 @@ void DoorControl<Host>::door_move_to_position(float position)
     }
 #endif
 
+    // A door command still queued gives way to this move now, before its stop timer is armed: with
+    // a closing delay this move's CLOSE is queued only later, and replacing the old command then
+    // would call off the new timer
+    this->host_()->protocol_.cancel_queued_door_commands();
     this->host_()->door_move_delta = delta;
     ESP_LOGD(TAG, "Moving to position %.2f in %.1fs", position,
         operation_time / 1000.0);

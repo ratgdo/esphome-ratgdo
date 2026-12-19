@@ -147,6 +147,12 @@ SET_TTC = 0x402
 QUEUE_SIZE = 12  # Secplus2Door::COMMAND_QUEUE_SIZE
 
 
+def queue_ttc(sp2: Door, seconds: range) -> None:
+    """One SET_TTC per value: commands that are never merged, to fill the queue with."""
+    for value in seconds:
+        sp2.sp2_command(SET_TTC, 0, 0, value)
+
+
 def test_commands_on_a_busy_line_all_go_out_in_order(sp2: Door) -> None:
     """Commands sent while a packet waits are queued, not dropped, and take consecutive codes.
     They go out one at a time, 150 ms apart."""
@@ -218,8 +224,7 @@ def test_release_on_a_busy_line_still_goes_out_first(sp2: Door) -> None:
 def test_full_queue_logs_and_drops(sp2: Door) -> None:
     sp2.line_busy()
     m = sp2.mark()
-    for seconds in range(QUEUE_SIZE + 1):
-        sp2.sp2_command(SET_TTC, 0, 0, seconds)
+    queue_ttc(sp2, range(QUEUE_SIZE + 1))
     assert [e.text for e in sp2.logs("queue full", m)] == [
         "W Dropping SET_TTC: queue full"
     ]
@@ -363,8 +368,7 @@ def test_stop_gets_into_a_full_queue(sp2: Door) -> None:
     """A full queue drops its oldest other command for a door command: a Stop is never lost."""
     sp2.sp2_status("OPENING").line_busy()
     m = sp2.mark()
-    for seconds in range(QUEUE_SIZE):
-        sp2.sp2_command(SET_TTC, 0, 0, seconds)
+    queue_ttc(sp2, range(QUEUE_SIZE))
     sp2.stop()
     assert [e.text for e in sp2.logs("queue full", m)] == [
         "W Dropping SET_TTC: queue full"
@@ -668,8 +672,7 @@ def test_evicted_light_takes_its_toggle_and_reads_the_status(sp2: Door) -> None:
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
     sp2.light(True).light("TOGGLE")
-    for seconds in range(QUEUE_SIZE - 2):
-        sp2.sp2_command(SET_TTC, 0, 0, seconds)
+    queue_ttc(sp2, range(QUEUE_SIZE - 2))
     sp2.open()
     assert [e.text for e in sp2.logs("queue full", m)] == [
         "W Dropping LIGHT: queue full",
@@ -705,8 +708,7 @@ def test_full_queue_keeps_a_queued_door_command(sp2: Door) -> None:
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
     sp2.open()
-    for seconds in range(QUEUE_SIZE - 1):
-        sp2.sp2_command(SET_TTC, 0, 0, seconds)
+    queue_ttc(sp2, range(QUEUE_SIZE - 1))
     sp2.toggle()
     assert [e.text for e in sp2.logs("queue full", m)] == [
         "W Dropping SET_TTC: queue full"
@@ -725,8 +727,7 @@ def test_door_command_into_a_full_queue_evicts_a_query_first(sp2: Door) -> None:
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
     sp2.sp2_command(SET_TTC, 0, 0, 0).query_status()
-    for seconds in range(1, QUEUE_SIZE - 1):
-        sp2.sp2_command(SET_TTC, 0, 0, seconds)
+    queue_ttc(sp2, range(1, QUEUE_SIZE - 1))
     sp2.open()
     assert [e.text for e in sp2.logs("queue full", m)] == [
         "W Dropping GET_STATUS: queue full"
@@ -748,8 +749,7 @@ def test_door_command_into_a_full_queue_keeps_a_light_when_a_query_can_go(
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
     sp2.light(True)
-    for seconds in range(QUEUE_SIZE - 2):
-        sp2.sp2_command(SET_TTC, 0, 0, seconds)
+    queue_ttc(sp2, range(QUEUE_SIZE - 2))
     sp2.sp2_command(GET_OPENINGS).open()
     assert [e.text for e in sp2.logs("queue full", m)] == [
         "W Dropping GET_OPENINGS: queue full"
@@ -765,8 +765,7 @@ def test_evicted_light_or_lock_is_read_back(sp2: Door, name: str) -> None:
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
     getattr(sp2, name.lower())(True)
-    for seconds in range(QUEUE_SIZE - 1):
-        sp2.sp2_command(SET_TTC, 0, 0, seconds)
+    queue_ttc(sp2, range(QUEUE_SIZE - 1))
     sp2.open()
     assert [e.text for e in sp2.logs("queue full", m)] == [
         f"W Dropping {name}: queue full"
@@ -780,8 +779,7 @@ def test_evicted_light_or_lock_is_read_back(sp2: Door, name: str) -> None:
 def test_light_dropped_from_a_full_queue_is_read_back(sp2: Door) -> None:
     sp2.line_busy()
     m = sp2.mark()
-    for seconds in range(QUEUE_SIZE):
-        sp2.sp2_command(SET_TTC, 0, 0, seconds)
+    queue_ttc(sp2, range(QUEUE_SIZE))
     sp2.light(True)
     assert [e.text for e in sp2.logs("queue full", m)] == [
         "W Dropping LIGHT: queue full"
@@ -795,8 +793,7 @@ def test_eviction_never_splits_a_learn_pair(sp2: Door) -> None:
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
     sp2.learn(True)  # LEARN 0, LEARN 1 and a GET_STATUS
-    for seconds in range(QUEUE_SIZE - 3):
-        sp2.sp2_command(SET_TTC, 0, 0, seconds)
+    queue_ttc(sp2, range(QUEUE_SIZE - 3))
     sp2.open()  # evicts the GET_STATUS
     sp2.toggle()  # then the learn pair, together
     assert [e.text for e in sp2.logs("queue full", m)] == [
@@ -823,4 +820,41 @@ def test_clear_all_with_a_door_and_a_light_queued_drops_nothing(sp2: Door) -> No
         *(f"CLEAR_PAIRED_DEVICES nibble={i} byte1=0 byte2=0" for i in range(4)),
         "GET_STATUS nibble=0 byte1=0 byte2=0",
         *(f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0" for kind in range(5)),
+    ]
+
+
+def test_release_waits_its_gap_when_the_loop_time_is_older(sp2: Door) -> None:
+    """A loop pass can go by a time read before a command queued from a callback was stamped;
+    the release still waits its full gap."""
+    sp2.sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.open().transmit_at(5).wait(1000)
+    assert sp2.timed_transmits(m) == [
+        "1000 DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
+        "1150 DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
+    ]
+
+
+def test_action_is_not_stale_when_the_loop_time_is_older(sp2: Door) -> None:
+    sp2.line_busy()
+    m = sp2.mark()
+    sp2.light(True).transmit_at(5)
+    assert sp2.logs("waited too long", m) == []
+    sp2.free_line(1000)
+    assert sp2.transmits(m, codes=False) == ["LIGHT nibble=1 byte1=0 byte2=0"]
+
+
+def test_delayed_position_close_replacing_a_queued_open_keeps_its_stop(
+    sp2_delay: Door,
+) -> None:
+    """The move's CLOSE is queued only after the closing delay, when its stop timer is already
+    armed: the Open it replaces is called off first, so the timer stays."""
+    sp2_delay.sp2_status("OPEN").durations(18, 18).closing_delay(5).line_busy()
+    sp2_delay.open()
+    m = sp2_delay.mark()
+    sp2_delay.position(0.5).wait(5000).line_busy(False).transmit()
+    sp2_delay.wait(200).sp2_status("CLOSING").wait(12000)
+    assert sp2_delay.transmits(m, codes=False)[::2] == [
+        "DOOR_ACTION nibble=0 byte1=1 byte2=1",
+        "DOOR_ACTION nibble=3 byte1=1 byte2=1",
     ]

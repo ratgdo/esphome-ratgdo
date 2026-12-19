@@ -111,7 +111,9 @@ def busy(request: pytest.FixtureRequest) -> bool:
     return bool(request.param)
 
 
-def setup(sp2: Door, state: str, *, sensors: bool, busy: bool) -> tuple[Opener, int]:
+def setup_door(
+    sp2: Door, state: str, *, sensors: bool, busy: bool
+) -> tuple[Opener, int]:
     sp2.durations(TRAVEL_MS / 1000, TRAVEL_MS / 1000)
     if sensors:
         sp2.obstruction_sensor()
@@ -135,7 +137,7 @@ def close_nibble(sensors: bool) -> int:
 def test_close_mashed_from_open_closes_once(
     sp2: Door, sensors: bool, busy: bool, times: int
 ) -> None:
-    opener, m = setup(sp2, "OPEN", sensors=sensors, busy=busy)
+    opener, m = setup_door(sp2, "OPEN", sensors=sensors, busy=busy)
     mash(sp2, opener, sp2.close, times)
     settle(sp2, opener, busy=busy)
     assert presses(sp2, m) == [close_nibble(sensors)]
@@ -147,7 +149,7 @@ def test_close_mashed_from_open_closes_once(
 def test_open_mashed_from_closed_opens_once(
     sp2: Door, sensors: bool, busy: bool, times: int
 ) -> None:
-    opener, m = setup(sp2, "CLOSED", sensors=sensors, busy=busy)
+    opener, m = setup_door(sp2, "CLOSED", sensors=sensors, busy=busy)
     mash(sp2, opener, sp2.open, times)
     settle(sp2, opener, busy=busy)
     assert presses(sp2, m) == [OPEN]
@@ -156,7 +158,7 @@ def test_open_mashed_from_closed_opens_once(
 
 def test_close_open_close_from_open_closes_once(sp2: Door, sensors: bool) -> None:
     """On a busy line each newer command replaces the one queued before it."""
-    opener, m = setup(sp2, "OPEN", sensors=sensors, busy=True)
+    opener, m = setup_door(sp2, "OPEN", sensors=sensors, busy=True)
     sp2.close().open().close()
     settle(sp2, opener, busy=True)
     assert presses(sp2, m) == [close_nibble(sensors)]
@@ -166,7 +168,7 @@ def test_close_open_close_from_open_closes_once(sp2: Door, sensors: bool) -> Non
 def test_open_then_close_from_closed_leaves_it_closed(sp2: Door, sensors: bool) -> None:
     """The Close replaces the queued Open. With sensors it goes out as a CLOSE, which a closed
     door ignores; without them a Close at CLOSED sends nothing and calls the Open off."""
-    opener, m = setup(sp2, "CLOSED", sensors=sensors, busy=True)
+    opener, m = setup_door(sp2, "CLOSED", sensors=sensors, busy=True)
     sp2.open().close()
     settle(sp2, opener, busy=True)
     assert presses(sp2, m) == ([CLOSE] if sensors else [])
@@ -176,7 +178,7 @@ def test_open_then_close_from_closed_leaves_it_closed(sp2: Door, sensors: bool) 
 def test_close_mashed_while_closing_sends_nothing_more(
     sp2: Door, sensors: bool
 ) -> None:
-    opener, m = setup(sp2, "OPEN", sensors=sensors, busy=False)
+    opener, m = setup_door(sp2, "OPEN", sensors=sensors, busy=False)
     sp2.close()
     opener.run(1000)
     assert opener.state == "CLOSING"
@@ -192,7 +194,7 @@ def test_close_mashed_while_opening_stops_then_closes(
 ) -> None:
     """A Close while opening stops the door first, then closes it: never a second toggle that
     leaves it opening."""
-    opener, m = setup(sp2, "CLOSED", sensors=sensors, busy=False)
+    opener, m = setup_door(sp2, "CLOSED", sensors=sensors, busy=False)
     sp2.open()
     opener.run(1000)
     assert opener.state == "OPENING"
@@ -207,7 +209,7 @@ def test_close_mashed_while_opening_stops_then_closes(
 def test_stop_mashed_while_moving_stops_once(
     sp2: Door, sensors: bool, busy: bool
 ) -> None:
-    opener, _ = setup(sp2, "CLOSED", sensors=sensors, busy=False)
+    opener, _ = setup_door(sp2, "CLOSED", sensors=sensors, busy=False)
     sp2.open()
     opener.run(1000)
     m = sp2.mark()
@@ -225,7 +227,7 @@ def test_toggle_mashed_on_a_busy_line_nets_out(
     sp2: Door, sensors: bool, times: int, sent: list[int], end: str
 ) -> None:
     """Queued user toggles cancel in pairs: an even number sends nothing."""
-    opener, m = setup(sp2, "OPEN", sensors=sensors, busy=True)
+    opener, m = setup_door(sp2, "OPEN", sensors=sensors, busy=True)
     for _ in range(times):
         sp2.toggle()
     settle(sp2, opener, busy=True)
@@ -254,11 +256,41 @@ def test_close_mashed_while_its_release_waits_keeps_the_pair(
 ) -> None:
     """The press went out and the line went busy before its release: the release still goes
     out next, with the press's code, and the later presses add no move."""
-    opener, m = setup(sp2, "OPEN", sensors=sensors, busy=False)
+    opener, m = setup_door(sp2, "OPEN", sensors=sensors, busy=False)
     sp2.close()
     opener.run(50)
     sp2.line_busy()
     mash(sp2, opener, sp2.close, 3)
     settle(sp2, opener, busy=True)
+    assert presses(sp2, m) == [close_nibble(sensors)]
+    assert opener.state == "CLOSED"
+
+
+def test_open_toggle_open_from_closed_opens_once(sp2: Door, sensors: bool) -> None:
+    """The second Open repeats the first, which already went out, but it still replaces the
+    Toggle queued in between."""
+    opener, m = setup_door(sp2, "CLOSED", sensors=sensors, busy=False)
+    sp2.open()
+    opener.run(50)
+    sp2.toggle()
+    opener.run(50)
+    sp2.open()
+    settle(sp2, opener, busy=False)
+    assert presses(sp2, m) == [OPEN]
+    assert opener.state == "OPEN"
+
+
+def test_close_repeated_after_a_stale_status_closes_once(
+    sp2: Door, sensors: bool
+) -> None:
+    """A STATUS with the state from before the press (sent by the opener before it got there)
+    does not end the wait: the second Close is still a repeat."""
+    opener, m = setup_door(sp2, "OPEN", sensors=sensors, busy=False)
+    sp2.close()
+    opener.run(50)
+    sp2.sp2_status("OPEN")
+    opener.run(50)
+    sp2.close()
+    settle(sp2, opener, busy=False)
     assert presses(sp2, m) == [close_nibble(sensors)]
     assert opener.state == "CLOSED"

@@ -44,7 +44,9 @@ namespace secplus2 {
     {
         // Send what waits before reading; a packet waiting on a busy line keeps the loop here
         if (this->has_queued_packet()) {
-            if (!this->transmit_queued(App.get_loop_component_start_time())) {
+            // millis(), not the loop's start time: a command queued from a callback earlier in
+            // this pass is stamped with millis(), which can be later than the loop's start
+            if (!this->transmit_queued(millis())) {
                 return;
             }
         }

@@ -101,7 +101,17 @@ static constexpr uint8_t LEARN_NIBBLE_ACTIVATE = 1;
 // A queued command keeps the low 16 bits of millis() to stay small; that times a wait of a few
 // seconds, which is all it is used for
 inline uint16_t short_ms(uint32_t ms) { return static_cast<uint16_t>(ms); }
-inline uint16_t short_ms_since(uint16_t then, uint16_t now) { return static_cast<uint16_t>(now - then); }
+inline uint16_t short_ms_since(uint16_t then, uint16_t now)
+{
+    const int16_t elapsed = static_cast<int16_t>(now - then);
+    return elapsed < 0 ? 0 : elapsed; // then read after now: none has passed
+}
+// Milliseconds from then to now, 0 when then was read after now
+inline uint32_t ms_since(uint32_t then, uint32_t now)
+{
+    const int32_t elapsed = static_cast<int32_t>(now - then);
+    return elapsed < 0 ? 0 : elapsed;
+}
 
 // The door commands, outgoing command queue, sync queries and status decoding of Secplus2, split
 // out so unit tests can build them against a fake host instead of ESPHome, as DoorControl is for
@@ -168,6 +178,8 @@ protected:
     // paired device counts ALL to ACCESSORY); false once all are known. The first pass after boot
     // moves the rolling code on first.
     bool sync_pass();
+    // Asks for a paired device count the opener has not reported yet; true if it is known
+    bool sync_paired_(uint8_t count, PairedDevice kind);
 
     // Sends the next packet once the gap since the last one has passed. False when it waits on a
     // busy line. now is millis(), read once by the caller
@@ -240,6 +252,7 @@ protected:
     bool remove_marked_(Removal why);
     static void log_removed_(Removal why, CommandType type);
     void add_(const QueuedCommand& added);
+    void replace_queued_(const QueuedCommand& added);
     bool repeats_sent_press_(const Command& cmd, bool toggle_closes, uint32_t now) const;
     void refresh_status_(uint16_t queued_ms);
     // Removes what a door command entering a full queue may displace; false if only door commands
@@ -256,6 +269,7 @@ protected:
     StaticVector<QueuedCommand, COMMAND_QUEUE_SIZE> queue_;
     uint8_t release_nibble_ { 0 };
     uint8_t sent_press_nibble_ { 0 };
+    DoorState sent_press_door_state_ { DoorState::UNKNOWN }; // when it went out
     bool sent_press_toggle_closes_ { false };
     bool sent_press_unanswered_ { false }; // no STATUS since that press
     bool release_pending_ { false };
