@@ -128,10 +128,11 @@ public:
     // calls it, so a Stop always calls off a move that has not gone out yet.
     bool cancel_queued_door_commands();
 
-    // The worst case, everything at once: a sync's 7 queries, a clear of all paired devices (4
-    // clears, a status and 5 paired device queries), a learn pair and its status, and a door, a
-    // light and a lock command: 22. Each entry is 8 bytes, so 192 bytes of RAM
-    static constexpr uint8_t COMMAND_QUEUE_SIZE = 24;
+    // Sized for the largest realistic burst: a clear of all paired devices (4 clears, a status
+    // and 5 paired device queries) with a door and a light command, or a boot sync's 7 queries
+    // with a door, a light and a lock command. Beyond that, eviction makes room for a door
+    // command and anything else is logged and dropped. 8 bytes an entry, so 96 bytes of RAM
+    static constexpr uint8_t COMMAND_QUEUE_SIZE = 12;
     // From one packet to the next, and from a press to its release. The press to release and learn
     // steps were already 150 ms apart; the ratgdo firmware spaces its whole send queue the same
     static constexpr uint32_t TX_MIN_GAP_MS = 150;

@@ -144,7 +144,7 @@ GET_OPENINGS = 0x48B
 GET_PAIRED_DEVICES = 0x307
 CLEAR_PAIRED_DEVICES = 0x30D
 SET_TTC = 0x402
-QUEUE_SIZE = 24  # Secplus2Door::COMMAND_QUEUE_SIZE
+QUEUE_SIZE = 12  # Secplus2Door::COMMAND_QUEUE_SIZE
 
 
 def test_commands_on_a_busy_line_all_go_out_in_order(sp2: Door) -> None:
@@ -806,3 +806,21 @@ def test_eviction_never_splits_a_learn_pair(sp2: Door) -> None:
     ]
     sp2.free_line((QUEUE_SIZE + 4) * 150)
     assert not any(t.startswith("LEARN") for t in sp2.transmits(m))
+
+
+def test_clear_all_with_a_door_and_a_light_queued_drops_nothing(sp2: Door) -> None:
+    """The largest realistic burst fits: a clear of all paired devices with a door and a light
+    command waiting on a busy line."""
+    sp2.sp2_status("CLOSED").line_busy()
+    m = sp2.mark()
+    sp2.open().light(True).clear_paired(0)
+    assert sp2.logs("queue full", m) == []
+    sp2.free_line(QUEUE_SIZE * 150 + 1000)
+    assert sp2.transmits(m, codes=False) == [
+        "DOOR_ACTION nibble=1 byte1=1 byte2=1",
+        "DOOR_ACTION nibble=1 byte1=0 byte2=1",
+        "LIGHT nibble=1 byte1=0 byte2=0",
+        *(f"CLEAR_PAIRED_DEVICES nibble={i} byte1=0 byte2=0" for i in range(4)),
+        "GET_STATUS nibble=0 byte1=0 byte2=0",
+        *(f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0" for kind in range(5)),
+    ]
