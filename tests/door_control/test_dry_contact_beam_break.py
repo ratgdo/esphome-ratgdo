@@ -95,3 +95,16 @@ def test_checks_too_sparse_to_read_clear_do_not_feed_the_rate(dry: Door) -> None
     dry.close_limit(False).open_limit(True).open_limit(False)
     assert dry.state == "CLOSING"
     assert dry.beam_break(10)
+
+
+def test_the_rate_is_learned_again_after_the_sensor_slept(dry: Door) -> None:
+    """A sensor that sleeps while the door rests gives no checks to learn from at rest: one
+    replaced or realigned to pulse slower must not read as a beam break through every close."""
+    dry.close_limit(True)
+    learn(dry)
+    assert not dry.beam_break(0, awake=False)  # asleep
+    dry.close_limit(False).wait(10000).open_limit(True).open_limit(False)
+    assert dry.state == "CLOSING"
+    learn(dry, rate=8)
+    assert not dry.beam_break(8)
+    assert dry.beam_break(4)

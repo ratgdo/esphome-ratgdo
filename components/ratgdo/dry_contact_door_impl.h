@@ -58,14 +58,23 @@ void DryContactDoor<Host>::send_door_state()
 // PULSE_AVERAGE_CHECKS clear checks, leaving out only the beam breaks, so whenever the door is not
 // closing it follows the sensor, also after a drop in its pulse rate.
 // A check with no pulses, or before the sensor has settled awake, is left to the zero-pulse
-// asleep/obstructed check, so a sleeping sensor never reads as a beam break.
+// asleep/obstructed check, so a sleeping sensor never reads as a beam break. After a sleep the
+// rate is learned again before a beam break can be reported.
 template <typename Host>
 bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake)
 {
-    if (!awake || pulses == 0) {
+    Host* h = this->host_();
+    if (!awake) {
+        // The sensor slept, or is waking: learn its rate again, as it may have been replaced or
+        // realigned meanwhile and a sleeping sensor gives no checks to learn from at rest
+        h->pulse_average_ = 0;
+        h->pulse_sum_ = 0;
+        h->pulse_checks_ = 0;
         return false;
     }
-    Host* h = this->host_();
+    if (pulses == 0) {
+        return false;
+    }
     const float pulses_per_check = static_cast<float>(pulses) * CHECK_PERIOD / elapsed_ms;
     if (*h->ratgdo_->door_state == DoorState::CLOSING && h->pulse_average_ > 0
         && pulses_per_check < h->pulse_average_ - BEAM_BREAK_MARGIN) {
