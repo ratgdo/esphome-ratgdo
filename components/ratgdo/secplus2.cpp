@@ -89,17 +89,15 @@ namespace secplus2 {
             this->query_openings();
             synced = false;
         }
+        // Not every Security+ 2.0 opener has TTC, so a missing reply must not hold up the sync
         if (*this->ratgdo_->ttc_state == TtcState::TTC_UNKNOWN) {
             this->query_ttc_state();
-            synced = false;
         }
         if (*this->ratgdo_->ttc_limit == TTC_LIMIT_UNKNOWN) {
             this->query_ttc_limit();
-            synced = false;
         }
         if (*this->ratgdo_->ttc_countdown == TTC_COUNTDOWN_UNKNOWN) {
             this->query_ttc_countdown();
-            synced = false;
         }
         if (*this->ratgdo_->paired_total == PAIRED_DEVICES_UNKNOWN) {
             this->query_paired_devices(PairedDevice::ALL);
