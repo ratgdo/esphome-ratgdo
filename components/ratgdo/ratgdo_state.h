@@ -140,4 +140,8 @@ struct TimeToClose {
     uint16_t seconds;
 };
 
+// Obstruction sensor checks (obstruction_loop(), and the dry contact beam break check)
+static constexpr uint32_t CHECK_PERIOD = 50; // obstruction_loop() check period
+static constexpr uint32_t PULSES_LOWER_LIMIT = 3; // pulses in a check for an awake sensor
+
 } // namespace esphome::ratgdo

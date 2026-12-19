@@ -1,0 +1,136 @@
+"""Dry contact obstruction checks: while the door closes, a check well below the sensor's learned
+pulse rate is a brief beam break (someone walking through it), which the opener reverses on but
+which still leaves a few pulses, so the zero-pulse obstructed check misses it."""
+
+from __future__ import annotations
+
+from .door import Door
+
+RATE = 16  # pulses per 50 ms check, as measured on a Genie sensor
+BLOCK = 40  # checks per learned block average
+PULSES_LOWER_LIMIT = 3  # a check with no more pulses does not read clear
+
+
+def learn(d: Door, rate: int = RATE, checks: int = BLOCK) -> None:
+    for _ in range(checks):
+        assert not d.beam_break(rate)
+
+
+def closing(d: Door) -> Door:
+    return d.open_limit(True).open_limit(False)
+
+
+def test_no_beam_break_before_the_rate_is_learned(dry: Door) -> None:
+    closing(dry)
+    learn(dry, checks=BLOCK - 1)
+    assert not dry.beam_break(2)
+
+
+def test_a_dip_while_closing_is_a_beam_break(dry: Door) -> None:
+    closing(dry)
+    learn(dry)
+    assert dry.beam_break(10)
+    assert dry.beam_break(12)
+    assert not dry.beam_break(13)
+
+
+def test_a_dip_while_opening_or_at_rest_is_not_a_beam_break(dry: Door) -> None:
+    dry.close_limit(True)
+    learn(dry)
+    assert not dry.beam_break(10)
+    dry.close_limit(False)
+    assert dry.state == "OPENING"
+    assert not dry.beam_break(10)
+
+
+def test_a_check_with_no_pulses_is_not_a_beam_break(dry: Door) -> None:
+    """A sleeping or fully blocked sensor is left to the zero-pulse check."""
+    closing(dry)
+    learn(dry)
+    assert not dry.beam_break(0)
+
+
+def test_a_check_before_the_sensor_settled_awake_is_not_a_beam_break(dry: Door) -> None:
+    """A sensor waking up pulses unevenly for a while; the 700 ms settle time covers it."""
+    closing(dry)
+    learn(dry)
+    assert not dry.beam_break(2, awake=False)
+
+
+def test_a_late_check_is_normalized(dry: Door) -> None:
+    """obstruction_loop() runs a check after more than 50 ms; a late one holds more pulses, and
+    only the rate counts."""
+    closing(dry)
+    learn(dry)
+    assert not dry.beam_break(16, elapsed_ms=51)
+    assert not dry.beam_break(19, elapsed_ms=60)
+    assert dry.beam_break(12, elapsed_ms=60)
+
+
+def test_the_rate_follows_a_slower_sensor_while_the_door_is_at_rest(dry: Door) -> None:
+    """A replaced or realigned sensor that pulses slower must not read as a beam break on every
+    close from then on: checks at rest feed the rate even when they are well below it."""
+    dry.close_limit(True)
+    learn(dry)
+    learn(dry, rate=8)
+    dry.close_limit(False).wait(10000).open_limit(True).open_limit(False)
+    assert dry.state == "CLOSING"
+    assert not dry.beam_break(8)
+    assert dry.beam_break(4)
+
+
+def test_beam_breaks_stay_out_of_the_rate(dry: Door) -> None:
+    closing(dry)
+    learn(dry)
+    for _ in range(BLOCK):
+        assert dry.beam_break(2)
+    assert dry.beam_break(10)
+
+
+def test_checks_too_sparse_to_read_clear_do_not_feed_the_rate(dry: Door) -> None:
+    dry.close_limit(True)
+    learn(dry)
+    for _ in range(BLOCK):
+        dry.beam_break(PULSES_LOWER_LIMIT)
+    dry.close_limit(False).open_limit(True).open_limit(False)
+    assert dry.state == "CLOSING"
+    assert dry.beam_break(10)
+
+
+def sleep(d: Door) -> None:
+    """The sensor reads asleep, then wakes: checks within 700 ms of the last asleep reading."""
+    assert not d.beam_break(0, awake=False)
+
+
+def test_a_sensor_that_slept_keeps_its_rate_for_the_next_close(dry: Door) -> None:
+    """A sensor that sleeps while the opener is idle wakes at the start of every move: its rate
+    carries over, so a beam break early in the close is still reported."""
+    dry.close_limit(True)
+    dry.close_limit(False)  # opening, sensor awake
+    learn(dry)
+    dry.open_limit(True)
+    sleep(dry)
+    dry.open_limit(False)
+    assert dry.state == "CLOSING"
+    assert dry.beam_break(4)
+
+
+def test_a_slower_sensor_that_sleeps_is_learned_while_the_door_opens(dry: Door) -> None:
+    """A sensor replaced or realigned to pulse slower, that sleeps at rest, gives checks to learn
+    from only while the door moves: the next open takes its rate, so closes after it are right."""
+    dry.close_limit(True)
+    dry.close_limit(False)
+    learn(dry)
+    dry.open_limit(True)
+    sleep(dry)
+    dry.open_limit(False).wait(10000).close_limit(True)
+    sleep(dry)
+    dry.close_limit(False)  # opening with the slower sensor
+    assert dry.state == "OPENING"
+    learn(dry, rate=8)
+    dry.open_limit(True)
+    sleep(dry)
+    dry.open_limit(False)
+    assert dry.state == "CLOSING"
+    assert not dry.beam_break(8)
+    assert dry.beam_break(4)

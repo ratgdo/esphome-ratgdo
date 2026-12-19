@@ -33,6 +33,7 @@ static constexpr int SYNC_DELAY = 1000;
 // (Security+ 1.0 has its own). Status updates arrive every
 // ~200-400 ms during movement, so 2 seconds gives ample margin.
 static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
+static constexpr uint32_t ASLEEP_SETTLE_MS = 700; // after the sensor last read asleep, before an obstruction is reported
 // A position move shorter than this is skipped: its STOP would go out before the opener has taken
 // the move (a Security+ 2.0 press is released after 150 ms, a dry contact pulse lasts 500 ms)
 static constexpr float MIN_POSITION_MOVE_MS = 1000;
@@ -462,9 +463,6 @@ void RATGDOComponent::obstruction_loop()
     // If at least 3 low pulses are counted within 50ms, the door is awake, not
     // obstructed and we don't have to check anything else
 
-    constexpr uint32_t CHECK_PERIOD = 50;
-    constexpr uint32_t PULSES_LOWER_LIMIT = 3;
-
     if (current_millis - last_millis > CHECK_PERIOD) {
         // ESP_LOGD(TAG, "%ld: Obstruction count: %d, expected: %d, since asleep:
         // %ld",
@@ -472,8 +470,17 @@ void RATGDOComponent::obstruction_loop()
         //     PULSES_LOWER_LIMIT, current_millis - last_asleep
         // );
 
-        // check to see if we got more then PULSES_LOWER_LIMIT pulses
-        if (this->isr_store_.obstruction_low_count > PULSES_LOWER_LIMIT) {
+        const bool awake = current_millis - last_asleep > ASLEEP_SETTLE_MS;
+#ifdef PROTOCOL_DRYCONTACT
+        const bool beam_break = this->protocol_.beam_break(this->isr_store_.obstruction_low_count, current_millis - last_millis, awake);
+#else
+        constexpr bool beam_break = false;
+#endif
+
+        // a beam break first, then check to see if we got more then PULSES_LOWER_LIMIT pulses
+        if (beam_break) {
+            this->obstruction_state = ObstructionState::OBSTRUCTED;
+        } else if (this->isr_store_.obstruction_low_count > PULSES_LOWER_LIMIT) {
             this->obstruction_state = ObstructionState::CLEAR;
             this->flags_.obstruction_sensor_detected = true;
         } else if (this->isr_store_.obstruction_low_count == 0) {
@@ -484,7 +491,7 @@ void RATGDOComponent::obstruction_loop()
             } else {
                 // if the line is high and was last asleep more than 700ms ago, then
                 // there is an obstruction present
-                if (current_millis - last_asleep > 700) {
+                if (awake) {
                     this->obstruction_state = ObstructionState::OBSTRUCTED;
                 }
             }

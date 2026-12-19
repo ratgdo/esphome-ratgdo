@@ -17,6 +17,9 @@ public:
     void set_open_limit(bool state);
     void set_close_limit(bool state);
     void send_door_state();
+    // Whether an obstruction check (pulses counted over elapsed_ms; awake: the sensor has not read
+    // asleep for ASLEEP_SETTLE_MS) is a brief beam break, see dry_contact_door_impl.h
+    bool beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake);
     // Whether OPEN or CLOSE drives an opener input of its own (discrete_controls); otherwise it is
     // a press of the single button, which a stopped opener answers by reversing its last move.
     // The board's discrete outputs are configured either way, so a pin alone does not say
@@ -28,6 +31,9 @@ public:
     }
 
 protected:
+    static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate
+    static constexpr uint8_t PULSE_AVERAGE_CHECKS = 40; // checks per block average, about 2 s
+
     Host* host_() { return static_cast<Host*>(this); }
 };
 
