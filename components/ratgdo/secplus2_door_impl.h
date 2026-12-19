@@ -217,7 +217,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
             change = this->queue_.cancel_door();
         } else if (ms_since(this->doors_queued_ms_, now) > DOOR_MAX_WAIT_MS) {
             // A busy line must not move the door long after the button was pressed; a Stop still goes
-            change = this->queue_.drop_late_door();
+            change = this->queue_.drop_late_door(ms_since(this->doors_queued_ms_, now) > STOP_MAX_WAIT_MS);
         }
         if (change != 0) {
             this->apply_(change);

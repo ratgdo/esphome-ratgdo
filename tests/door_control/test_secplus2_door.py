@@ -947,6 +947,18 @@ def test_stop_held_8_s_still_goes(sp2: Door) -> None:
     assert sp2.logs("waited too long", m) == []
 
 
+def test_stop_held_35_s_is_dropped(sp2: Door) -> None:
+    """A line busy for half a minute: the Stop could halt a door started since, so it is dropped."""
+    sp2.sp2_status("OPENING").line_busy()
+    m = sp2.mark()
+    sp2.stop().wait(35000).free_line(1000)
+    pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
+    assert pressed == []
+    assert sp2.log_texts("waited too long", m) == [
+        "W Removing queued STOP: waited too long"
+    ]
+
+
 def test_open_held_8_s_is_dropped_by_name(sp2: Door) -> None:
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
@@ -954,7 +966,7 @@ def test_open_held_8_s_is_dropped_by_name(sp2: Door) -> None:
     pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
     assert pressed == []
     assert sp2.log_texts("waited too long", m) == [
-        "W Removing queued DOOR_ACTION: waited too long"
+        "W Removing queued OPEN: waited too long"
     ]
 
 

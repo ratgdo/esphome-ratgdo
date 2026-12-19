@@ -41,10 +41,10 @@ void CommandQueue::log_removed_(ENUM_STR_RET name, Removal why)
 
 uint8_t CommandQueue::remove_door_(Removal why)
 {
-    if (!this->has_door() || (why == Removal::LATE && this->door_.nibble == static_cast<uint8_t>(DoorAction::STOP))) {
+    if (!this->has_door()) {
         return 0;
     }
-    log_removed_(CommandType_to_string(CommandType::DOOR_ACTION), why);
+    log_removed_(DoorAction_to_string(static_cast<DoorAction>(this->door_.nibble)), why);
     this->door_.type = CommandType::UNKNOWN;
     return why == Removal::REPLACED ? DOOR_REPLACED : DOOR_DROPPED;
 }
@@ -114,6 +114,9 @@ uint8_t CommandQueue::add(const Command& cmd, DoorIntent intent)
 
 void CommandQueue::pop_next()
 {
+    if (this->empty()) {
+        return;
+    }
     if (this->has_door()) {
         this->door_.type = CommandType::UNKNOWN;
         return;

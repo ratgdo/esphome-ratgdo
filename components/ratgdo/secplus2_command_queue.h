@@ -68,8 +68,11 @@ public:
     // Removes the door command, as a newer one does
     uint8_t replace_door() { return this->remove_door_(Removal::REPLACED); }
     uint8_t cancel_door() { return this->remove_door_(Removal::CANCELLED); }
-    // Drops a door command other than STOP: a late Stop is still wanted
-    uint8_t drop_late_door() { return this->remove_door_(Removal::LATE); }
+    // Drops the door command; a STOP only with stop_too, as a late Stop is still wanted for a while
+    uint8_t drop_late_door(bool stop_too)
+    {
+        return !stop_too && this->door_.nibble == static_cast<uint8_t>(DoorAction::STOP) ? 0 : this->remove_door_(Removal::LATE);
+    }
     // Drops the lock commands; READ_BACK if there were any
     uint8_t drop_late_locks() { return this->remove_(Removal::LATE, CommandType::LOCK); }
 
@@ -91,7 +94,7 @@ protected:
         REPLACED, // by a newer command of its type
         TOGGLED_BACK, // a toggle undid it
         CANCELLED, // a Stop at rest or a Close at CLOSED
-        LATE, // waited too long for a busy line; a STOP stays
+        LATE, // waited too long for a busy line
     };
     static_assert(RemovalReasons::COUNT == static_cast<size_t>(Removal::LATE) + 1, "one reason per Removal");
     // Removes the queued commands of this type, or only the one at index `only`

@@ -34,6 +34,8 @@ public:
     // A door command other than STOP, or a lock command, not sent by then is dropped; the light and
     // queries wait as long as needed
     static constexpr uint32_t DOOR_MAX_WAIT_MS = 5000;
+    // A STOP waits longer, but not for a line busy for minutes: it could stop a door started since
+    static constexpr uint32_t STOP_MAX_WAIT_MS = 30000;
     // When to warn about a busy line, as main does
     static constexpr uint16_t LINE_BUSY_WARN_MS = 5000;
     // A sync query unanswered this long counts as unanswered: the opener answers in about 1.1 s
