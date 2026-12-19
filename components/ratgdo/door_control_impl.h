@@ -324,12 +324,19 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
         }
 #else
 #ifdef PROTOCOL_SECPLUSV2
-        if (this->host_()->protocol_.door_command_queued() && !this->host_()->protocol_.door_command_late(millis())) {
-            // A busy line holds the STOP, or a newer press that replaced it: wait again, up to
-            // DOOR_MAX_WAIT_MS from the press. Then what waits is dropped; a STOP still goes
-            const DoorPending pending = this->host_()->door_pending_;
+        const DoorPending pending = this->host_()->door_pending_;
+        if (this->host_()->protocol_.door_command_queued()) {
             this->host_()->door_pending_ = DoorPending::NONE;
-            this->set_pending_(pending);
+            if (!this->host_()->protocol_.door_command_late(millis())) {
+                // A busy line holds the STOP, or a newer press that replaced it: wait again, up to
+                // DOOR_MAX_WAIT_MS from the press
+                this->set_pending_(pending);
+            } else if (pending != DoorPending::STOP) {
+                // Then what waits is dropped as a late door command is; a STOP still goes
+                const bool opens = pending == DoorPending::OPEN || pending == DoorPending::RETRY_OPEN
+                    || (pending == DoorPending::POSITION && this->host_()->door_pending_position_ > *this->host_()->door_position);
+                secplus2::CommandQueue::log_late(DoorAction_to_string(opens ? DoorAction::OPEN : DoorAction::CLOSE));
+            }
             return;
         }
 #endif

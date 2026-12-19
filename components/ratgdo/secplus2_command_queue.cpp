@@ -30,12 +30,12 @@ CommandQueue::Kind CommandQueue::Entry::kind() const
     }
 }
 
-void CommandQueue::log_removed_(CommandType type, Removal why)
+void CommandQueue::log_removed_(ENUM_STR_RET name, Removal why)
 {
     if (why == Removal::LATE) {
-        ESP_LOGW(TAG, "Removing queued %s: %s", LOG_STR_ARG(CommandType_to_string(type)), LOG_STR_ARG(RemovalReasons::get_log_str(why)));
+        ESP_LOGW(TAG, "Removing queued %s: %s", LOG_STR_ARG(name), LOG_STR_ARG(RemovalReasons::get_log_str(why)));
     } else {
-        ESP_LOGD(TAG, "Removing queued %s: %s", LOG_STR_ARG(CommandType_to_string(type)), LOG_STR_ARG(RemovalReasons::get_log_str(why)));
+        ESP_LOGD(TAG, "Removing queued %s: %s", LOG_STR_ARG(name), LOG_STR_ARG(RemovalReasons::get_log_str(why)));
     }
 }
 
@@ -44,7 +44,7 @@ uint8_t CommandQueue::remove_door_(Removal why)
     if (!this->has_door() || (why == Removal::LATE && this->door_.nibble == static_cast<uint8_t>(DoorAction::STOP))) {
         return 0;
     }
-    log_removed_(CommandType::DOOR_ACTION, why);
+    log_removed_(CommandType_to_string(CommandType::DOOR_ACTION), why);
     this->door_.type = CommandType::UNKNOWN;
     return why == Removal::REPLACED ? DOOR_REPLACED : DOOR_DROPPED;
 }
@@ -58,7 +58,7 @@ uint8_t CommandQueue::remove_(Removal why, CommandType type, size_t only)
             this->entries_[kept++] = q;
             continue;
         }
-        log_removed_(type, why);
+        log_removed_(CommandType_to_string(type), why);
     }
     if (kept == this->entries_.size()) {
         return 0;

@@ -79,6 +79,8 @@ public:
     // The command to send: the door's first
     const Entry& next() const { return this->has_door() ? this->door_ : this->entries_[0]; }
     void pop_next();
+    // Names a command dropped after waiting too long, as the queue names its own
+    static void log_late(ENUM_STR_RET name) { log_removed_(name, Removal::LATE); }
     // The commands other than the door's
     size_t size() const { return this->entries_.size(); }
     const Entry& operator[](size_t i) const { return this->entries_[i]; }
@@ -95,7 +97,7 @@ protected:
     // Removes the queued commands of this type, or only the one at index `only`
     uint8_t remove_(Removal why, CommandType type, size_t only = SIZE);
     uint8_t remove_door_(Removal why);
-    static void log_removed_(CommandType type, Removal why);
+    static void log_removed_(ENUM_STR_RET name, Removal why);
 
     Entry door_ { Command(), DoorIntent::UNKNOWN }; // type UNKNOWN when there is none
     StaticVector<Entry, SIZE> entries_;

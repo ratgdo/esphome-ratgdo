@@ -1020,4 +1020,7 @@ def test_close_behind_a_stop_held_8_s_by_a_busy_line_is_dropped(sp2: Door) -> No
     sp2.close().wait(8000).free_line(1000).sp2_status("STOPPED").wait(1000)
     pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
     assert pressed == ["DOOR_ACTION nibble=3 byte1=1 byte2=1"], sp2.trace(m)
-    assert len(sp2.logs("dropping the pending command", m)) == 1
+    assert sp2.log_texts("waited too long", m) == [
+        "W Removing queued CLOSE: waited too long"
+    ]
+    assert sp2.logs("did not answer the STOP", m) == []
