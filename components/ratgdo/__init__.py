@@ -491,8 +491,8 @@ async def to_code(config):
     elif config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
         cg.add_build_flag("-DPROTOCOL_DRYCONTACT")
 
-    if config.get(CONF_FORCE_EMULATE):
-        cg.add_build_flag("-DFORCE_EMULATIION")
+    if config[CONF_FORCE_EMULATE]:
+        cg.add_define("RATGDO_FORCE_WALL_PANEL_EMULATION")
 
     # RATGDOComponent::setup() subscribes to door_state
     subscribe_door_state()

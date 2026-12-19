@@ -183,7 +183,7 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
 }
 
 // Restart the wall panel search: if neither the door nor the light state comes in from a wall
-// panel's polls and no panel starts up within 35 s, emulate one
+// panel's polls and no panel starts up within 35 s, emulate one. force_emulate skips the search.
 template <typename Host>
 void Secplus1Door<Host>::start_wall_panel_search()
 {
@@ -202,12 +202,12 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
     if (this->host_()->flags_.wall_panel_starting) {
         this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::WAITING;
     } else if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::WAITING) {
-        ESP_LOGD(TAG, "Looking for security+ 1.0 wall panel...");
-
-#ifdef FORCE_EMULATIION
+#ifdef RATGDO_FORCE_WALL_PANEL_EMULATION
         ESP_LOGD(TAG, "Forced wall panel emulation mode.");
         this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::RUNNING;
 #else
+        ESP_LOGD(TAG, "Looking for security+ 1.0 wall panel...");
+
         if (this->host_()->door_state != DoorState::UNKNOWN || this->host_()->light_state != LightState::UNKNOWN) {
             ESP_LOG1(TAG, "Wall panel detected");
             return;
