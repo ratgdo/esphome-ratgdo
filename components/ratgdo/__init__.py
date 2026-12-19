@@ -2,11 +2,22 @@ from dataclasses import dataclass, field
 
 from esphome import automation, pins
 import esphome.codegen as cg
-from esphome.components import binary_sensor, sensor
+from esphome.components import binary_sensor, sensor, uart
 import esphome.config_validation as cv
-from esphome.const import CONF_ID, CONF_TRIGGER_ID
+from esphome.const import (
+    CONF_ALLOW_OTHER_USES,
+    CONF_ID,
+    CONF_INVERTED,
+    CONF_NUMBER,
+    CONF_RX_PIN,
+    CONF_TRIGGER_ID,
+    CONF_TX_PIN,
+    CONF_UART_ID,
+)
 from esphome.core import CORE
 from esphome.coroutine import CoroPriority, coroutine_with_priority
+import esphome.final_validate as fv
+from esphome.types import ConfigType
 import voluptuous as vol
 
 DEPENDENCIES = ["preferences"]
@@ -24,10 +35,13 @@ class RATGDOData:
 
     door_state: int = 0
     door_action_delayed: int = 0
+    manually_operated: int = 0
     distance: int = 0
+    distance_enabled: bool = False
     vehicle_detected: int = 0
     vehicle_arriving: int = 0
     vehicle_leaving: int = 0
+    observed: set[str] = field(default_factory=set)
     used_types: dict[str, set[str]] = field(default_factory=dict)
 
 
@@ -45,8 +59,20 @@ def subscribe_door_action_delayed() -> None:
     _get_data().door_action_delayed += 1
 
 
+def subscribe_manually_operated() -> None:
+    _get_data().manually_operated += 1
+
+
 def subscribe_distance() -> None:
     _get_data().distance += 1
+
+
+def enable_distance() -> None:
+    _get_data().distance_enabled = True
+
+
+def is_distance_enabled() -> bool:
+    return _get_data().distance_enabled
 
 
 def subscribe_vehicle_detected() -> None:
@@ -59,6 +85,36 @@ def subscribe_vehicle_arriving() -> None:
 
 def subscribe_vehicle_leaving() -> None:
     _get_data().vehicle_leaving += 1
+
+
+# The hub state each published sensor type subscribes to
+OBSERVED_BY_TYPE = {
+    "openings": "openings",
+    "paired_devices_total": "paired_total",
+    "paired_devices_remotes": "paired_remotes",
+    "paired_devices_keypads": "paired_keypads",
+    "paired_devices_wall_controls": "paired_wall_controls",
+    "paired_devices_accessories": "paired_accessories",
+}
+
+# Hub single_observables that only reserve a subscriber slot when an entity subscribes; each
+# gets a RATGDO_<NAME>_OBSERVED define, set by observe() from the platform that subscribes
+OPTIONAL_OBSERVABLES = (
+    *OBSERVED_BY_TYPE.values(),
+    "light_state",
+    "lock_state",
+    "obstruction_state",
+    "motor_state",
+    "button_state",
+    "motion_state",
+    "learn_state",
+)
+
+
+def observe(name: str) -> None:
+    """Mark an optional single_observable as subscribed."""
+    assert name in OPTIONAL_OBSERVABLES, name
+    _get_data().observed.add(name)
 
 
 def validate_unique(kind: str, value: str, message: str) -> None:
@@ -82,10 +138,13 @@ async def _emit_subscriber_defines():
     cg.add_define(
         "RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS", data.door_action_delayed
     )
+    cg.add_define("RATGDO_MAX_MANUALLY_OPERATED_SUBSCRIBERS", data.manually_operated)
     cg.add_define("RATGDO_MAX_DISTANCE_SUBSCRIBERS", data.distance)
     cg.add_define("RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS", data.vehicle_detected)
     cg.add_define("RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS", data.vehicle_arriving)
     cg.add_define("RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS", data.vehicle_leaving)
+    for name in OPTIONAL_OBSERVABLES:
+        cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", int(name in data.observed))
 
 
 SyncFailed = ratgdo_ns.class_("SyncFailed", automation.Trigger.template())
@@ -105,6 +164,7 @@ CONF_OBST_SLEEP_LOW = "obst_sleep_low"
 
 CONF_DISCRETE_OPEN_PIN = "discrete_open_pin"
 CONF_DISCRETE_CLOSE_PIN = "discrete_close_pin"
+CONF_DISCRETE_CONTROLS = "discrete_controls"
 
 CONF_RATGDO_ID = "ratgdo_id"
 
@@ -125,13 +185,16 @@ _PROTOCOL_SOURCE_FILES = {
 
 
 def FILTER_SOURCE_FILES() -> list[str]:
-    """Exclude protocol implementations that are not selected in YAML."""
+    """Exclude protocol and platform sources not used by this build."""
     selected = CORE.config.get(DOMAIN, {}).get(CONF_PROTOCOL, PROTOCOL_SECPLUSV2)
-    return [
+    excluded = [
         source
         for protocol, source in _PROTOCOL_SOURCE_FILES.items()
         if protocol != selected
     ]
+    if not CORE.is_esp32:
+        excluded.append("ratgdo_uart_esp32.cpp")
+    return excluded
 
 
 CONF_DRY_CONTACT_OPEN_SENSOR = "dry_contact_open_sensor"
@@ -165,23 +228,19 @@ def validate_protocol(config):
             raise cv.Invalid(
                 "dry_contact_open_sensor and dry_contact_close_sensor must both be defined"
             )
-        if has_encoder:
-            has_pin_a = CONF_ENCODER_PIN_A in config
-            has_pin_b = CONF_ENCODER_PIN_B in config
-            if not has_pin_a or not has_pin_b:
-                raise cv.Invalid(
-                    "encoder_sensor requires both encoder_pin_a and "
-                    "encoder_pin_b to be defined in the ratgdo: config"
-                )
-    else:
-        if has_encoder:
+    elif has_open or has_close:
+        raise cv.Invalid(
+            "dry_contact_open_sensor and dry_contact_close_sensor are only valid "
+            "when using protocol drycontact"
+        )
+
+    if has_encoder:
+        has_pin_a = CONF_ENCODER_PIN_A in config
+        has_pin_b = CONF_ENCODER_PIN_B in config
+        if not has_pin_a or not has_pin_b:
             raise cv.Invalid(
-                "encoder_sensor is only supported with protocol: drycontact"
-            )
-        if has_open or has_close:
-            raise cv.Invalid(
-                "dry_contact_open_sensor and dry_contact_close_sensor are only valid "
-                "when using protocol drycontact"
+                "encoder_sensor requires both encoder_pin_a and "
+                "encoder_pin_b to be defined in the ratgdo: config"
             )
 
     if not has_encoder and (
@@ -193,7 +252,67 @@ def validate_protocol(config):
     return config
 
 
+# Baud rate and parity of each serial protocol
+_UART_SETTINGS = {
+    PROTOCOL_SECPLUSV1: (1200, "EVEN"),
+    PROTOCOL_SECPLUSV2: (9600, "NONE"),
+}
+
+
+def validate_uart(config):
+    """On ESP8266 the serial protocols run on ESPHome's software UART from a uart: block."""
+    if not CORE.is_esp8266 or config[CONF_PROTOCOL] not in _UART_SETTINGS:
+        if CONF_UART_ID in config:
+            raise cv.Invalid(
+                "uart_id is only used by Security+ on ESP8266", path=[CONF_UART_ID]
+            )
+        return config
+    if uart.DOMAIN not in CORE.loaded_integrations:
+        raise cv.Invalid(
+            "ESP8266 boards need a uart: block for the garage door opener since ESPHome 2026.12.0; "
+            "re-import the board yaml from https://ratgdo.github.io/esphome-ratgdo/"
+        )
+    if CONF_UART_ID not in config:
+        config[CONF_UART_ID] = cv.use_id(uart.UARTComponent)(None)
+    # The uart: block holds the same pins; ratgdo keeps them for the preamble and shutdown
+    for key in (CONF_INPUT_GDO, CONF_OUTPUT_GDO):
+        config[key][CONF_ALLOW_OTHER_USES] = True
+    return config
+
+
+def _final_validate(config):
+    if CONF_UART_ID not in config:
+        return
+    baud_rate, parity = _UART_SETTINGS[config[CONF_PROTOCOL]]
+    uart.final_validate_device_schema(
+        DOMAIN,
+        uart_bus=CONF_UART_ID,
+        baud_rate=baud_rate,
+        require_tx=True,
+        require_rx=True,
+        data_bits=8,
+        parity=parity,
+        stop_bits=1,
+    )(config)
+    # Collision detection and shutdown use ratgdo's own GDO pins, so the UART must sit on them
+    uart_config = fv.get_declaring_config(config[CONF_UART_ID])
+    for uart_key, gdo_key in (
+        (CONF_TX_PIN, CONF_OUTPUT_GDO),
+        (CONF_RX_PIN, CONF_INPUT_GDO),
+    ):
+        pin = uart_config[uart_key]
+        if pin[CONF_NUMBER] != config[gdo_key][CONF_NUMBER] or not pin[CONF_INVERTED]:
+            raise cv.Invalid(
+                f"The uart {uart_key} must use the {gdo_key} with inverted: true",
+                path=[CONF_UART_ID],
+            )
+
+
+FINAL_VALIDATE_SCHEMA = _final_validate
+
+
 CONFIG_SCHEMA = cv.All(
+    cv.require_esphome_version(2026, 12, 0),
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(RATGDO),
@@ -209,6 +328,9 @@ CONFIG_SCHEMA = cv.All(
             cv.SplitDefault(CONF_OBST_SLEEP_LOW, esp32=False, esp8266=True): cv.boolean,
             cv.Optional(CONF_DISCRETE_OPEN_PIN): pins.gpio_output_pin_schema,
             cv.Optional(CONF_DISCRETE_CLOSE_PIN): pins.gpio_output_pin_schema,
+            # The opener has separate Open and Close terminals wired to the discrete outputs
+            # (three-button control); otherwise OPEN and CLOSE are a press of the one button
+            cv.Optional(CONF_DISCRETE_CONTROLS, default=False): cv.boolean,
             cv.Optional(CONF_ON_SYNC_FAILED): automation.validate_automation(
                 {
                     cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(SyncFailed),
@@ -228,10 +350,65 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ENCODER_PIN_A): pins.internal_gpio_input_pin_schema,
             cv.Optional(CONF_ENCODER_PIN_B): pins.internal_gpio_input_pin_schema,
             cv.Optional(CONF_ENCODER_SENSOR): cv.use_id(sensor.Sensor),
+            cv.Optional(CONF_UART_ID): cv.use_id(uart.UARTComponent),
         }
     ).extend(cv.COMPONENT_SCHEMA),
     validate_protocol,
+    validate_uart,
 )
+
+
+def validate_hub_has_encoder(config: ConfigType, entity: str) -> None:
+    """Raise cv.Invalid unless the ratgdo hub ``config`` points at has an encoder.
+
+    For final validation of a child entity that needs the encoder code compiled in.
+    """
+    ratgdo_id = config.get(CONF_RATGDO_ID)
+    try:
+        ratgdo_configs = fv.full_config.get().get(DOMAIN, [])
+    except LookupError as err:
+        raise cv.Invalid(
+            "Internal error: full_config contextvar is unavailable. "
+            f"Cannot validate the {entity} without access to the full configuration."
+        ) from err
+    if isinstance(ratgdo_configs, dict):
+        ratgdo_configs = [ratgdo_configs]
+    for cfg in ratgdo_configs:
+        if cfg.get(CONF_ID) == ratgdo_id:
+            if CONF_ENCODER_SENSOR in cfg or CONF_ENCODER_PIN_A in cfg:
+                return
+            raise cv.Invalid(
+                f"The {entity} requires an encoder to be configured on the main ratgdo component."
+            )
+    raise cv.Invalid(f"ratgdo component '{ratgdo_id}' not found in configuration.")
+
+
+# Child entities without a class of their own publish their first state from the hub's setup()
+# and log their config from its dump_config(); both hooks are declared under one define.
+ENTITY_SETUP = cg.HubFunction(
+    "entity_setup", cg.void, [], define="RATGDO_USE_ENTITY_PUBLISHERS"
+)
+ENTITY_DUMP = cg.HubFunction(
+    "entity_dump",
+    cg.void,
+    [(cg.const_char_ptr, "log_tag")],
+    define="RATGDO_USE_ENTITY_PUBLISHERS",
+)
+DUMP_TAG = ENTITY_DUMP.param("log_tag")
+
+
+def add_entity_dump(hub, log_fn, label: str, var) -> None:
+    """Print an entity's config from the hub's dump_config() with ESPHome's log_<platform>() helper."""
+    ENTITY_DUMP.add(
+        hub,
+        log_fn(
+            DUMP_TAG,
+            "  ",
+            cg.RawExpression(f'LOG_STR_LITERAL("RATGDO {label}")'),
+            automation.parent_ref(var),
+        ),
+    )
+
 
 RATGDO_CLIENT_SCHMEA = cv.Schema(
     {
@@ -241,8 +418,8 @@ RATGDO_CLIENT_SCHMEA = cv.Schema(
 
 
 async def register_ratgdo_child(var, config):
-    parent = await cg.get_variable(config[CONF_RATGDO_ID])
-    cg.add(var.set_parent(parent))
+    """Point a child at its hub and return the hub."""
+    return await cg.add_variable(var.set_parent, config[CONF_RATGDO_ID])
 
 
 async def to_code(config):
@@ -292,7 +469,7 @@ async def to_code(config):
         esp32.add_idf_component(
             name="secplus",
             repo="https://github.com/ratgdo/secplus.git",
-            ref="add-esp-idf-support",
+            ref="a4036e02b5d4c834961eced034773088074efb00",  # add-esp-idf-support
         )
     else:
         cg.add_library(
@@ -300,12 +477,10 @@ async def to_code(config):
             repository="https://github.com/ratgdo/secplus#f98c3220356c27717a25102c0b35815ebbd26ccc",
             version=None,
         )
-    if CORE.is_esp8266:
-        cg.add_library(
-            name="espsoftwareserial",
-            repository="https://github.com/ratgdo/espsoftwareserial#autobaud",
-            version=None,
-        )
+    if (uart_id := config.get(CONF_UART_ID)) is not None:
+        cg.add(var.set_uart(await cg.get_variable(uart_id)))
+        # The Security+ 2.0 preamble holds TX at the break level
+        uart.request_tx_break()
 
     if config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV1:
         cg.add_build_flag("-DPROTOCOL_SECPLUSV1")
@@ -313,7 +488,6 @@ async def to_code(config):
         cg.add_build_flag("-DPROTOCOL_SECPLUSV2")
     elif config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
         cg.add_build_flag("-DPROTOCOL_DRYCONTACT")
-    cg.add(var.init_protocol())
 
     # RATGDOComponent::setup() subscribes to door_state
     subscribe_door_state()
@@ -327,3 +501,5 @@ async def to_code(config):
     if config.get(CONF_DISCRETE_CLOSE_PIN):
         pin = await cg.gpio_pin_expression(config[CONF_DISCRETE_CLOSE_PIN])
         cg.add(var.set_discrete_close_pin(pin))
+    if config[CONF_DISCRETE_CONTROLS]:
+        cg.add(var.set_discrete_controls(True))
