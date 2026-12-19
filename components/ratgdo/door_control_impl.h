@@ -28,6 +28,12 @@ namespace esphome::ratgdo {
 // If movement continues without an opener update beyond this threshold, it is attributed to manual operation.
 static constexpr uint32_t PROTOCOL_STALE_MS = 500;
 
+// A move reported from the limit it heads away from (CLOSING at the closed limit, OPENING at the
+// open one) cannot be right: the status is read again this long (plus the 2 s every status query
+// waits) after it. 5 s in all is past the opener's ~1 s status delay and the 2.6 s last gap of a
+// soft stop, so a door that really moved has reported again by then
+static constexpr float LIMIT_MOVE_CHECK_S = 3;
+
 #ifdef RATGDO_USE_ENCODER
 // The door is declared stopped when no pulse arrives for twice the largest gap between pulses of
 // this move, but at least ENC_STOPPED_WATCHDOG_MS and at most ENC_STOPPED_WATCHDOG_MAX_MS. Before
@@ -212,6 +218,10 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
                 this->query_status_unless_at_(DoorState::OPEN, *this->host_()->opening_duration);
             }
         }
+        if (this->host_()->door_start_position == 1.0f) {
+            // Opening from the open limit cannot be right: read the status again soon
+            this->query_status_unless_at_(DoorState::OPEN, LIMIT_MOVE_CHECK_S);
+        }
     } else if (door_state == DoorState::CLOSING) {
         // door started closing
         if (prev_door_state == DoorState::OPENING) {
@@ -232,6 +242,11 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
             if (prev_door_state != DoorState::OPENING) {
                 this->query_status_unless_at_(DoorState::CLOSED, *this->host_()->closing_duration);
             }
+        }
+        if (this->host_()->door_start_position == 0.0f) {
+            // Nor closing from the closed limit: an opener answers a CLOSE at CLOSED with CLOSING
+            // and nothing after
+            this->query_status_unless_at_(DoorState::CLOSED, LIMIT_MOVE_CHECK_S);
         }
     } else if (door_state == DoorState::STOPPED) {
 #ifdef RATGDO_USE_ENCODER
@@ -273,7 +288,7 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
     // A STOP stays pending while the door moves: Security+ 1.0 answers a STOP while closing by
     // reversing first, and only its second toggle stops the door. The expiry ends the wait
     if (at_rest) {
-        this->door_at_rest_(door_state);
+        this->door_at_rest_(door_state, prev_door_state);
     }
 }
 
@@ -378,7 +393,7 @@ void DoorControl<Host>::keep_moving_(DoorPending next)
 
 // The door came to rest: run what was waiting for the STOP
 template <typename Host>
-void DoorControl<Host>::door_at_rest_(DoorState door_state)
+void DoorControl<Host>::door_at_rest_(DoorState door_state, DoorState from)
 {
     if (this->host_()->protocol_.door_press_in_flight() != DoorState::UNKNOWN) {
         return; // a report from before the press: what waits runs once the door has answered it
@@ -408,6 +423,12 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
         if (door_state == DoorState::OPEN) {
             ESP_LOGD(TAG, "Door opened instead of stopping, sending CLOSE");
             this->door_close();
+        } else if (door_state == DoorState::STOPPED && from == DoorState::CLOSED) {
+            // The STOP reached the opener before the motor started: no OPENING came, and the
+            // STOPPED it answers with is a door still closed. A CLOSE now would be answered with
+            // a CLOSING that never ends
+            ESP_LOGD(TAG, "Door never left CLOSED, nothing to close");
+            this->set_resolved_door_state(DoorState::CLOSED);
         } else if (door_state == DoorState::STOPPED) {
             ESP_LOGD(TAG, "Door stopped, sending CLOSE");
 #ifdef RATGDO_USE_ENCODER

@@ -401,6 +401,13 @@ void Secplus2Door<Host>::drop_stale_(uint32_t now)
     if (light_or_lock_dropped) {
         this->refresh_status_(now_short);
     }
+    if (*this->host_()->ratgdo_->door_state == DoorState::CLOSED) {
+        // A TOGGLE sent for a Close would open a door that closed while it waited
+        for (auto& q : this->queue_) {
+            q.marked = q.toggle_closes;
+        }
+        this->remove_marked_(Removal::CANCELLED);
+    }
 }
 
 template <typename Host>

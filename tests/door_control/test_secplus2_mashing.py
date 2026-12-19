@@ -17,6 +17,10 @@ STATUS_DELAY_MS = (
     300  # from a press reaching the opener to its STATUS with the new state
 )
 MASH_GAP_MS = 100  # between presses of the same button
+MOTOR_START_MS = 600  # bench_quirks: from an OPEN press to the motor starting
+BENCH_STATUS_DELAY_MS = (
+    1100  # bench_quirks: from a press that moves nothing to its STATUS
+)
 CLOSE_IGNORED_AFTER_OPEN_MS = (
     300  # a real opener starting to open ignores a CLOSE this soon
 )
@@ -34,9 +38,13 @@ class Opener:
         *,
         sensors: bool,
         status_delay_ms: int = STATUS_DELAY_MS,
+        bench_quirks: bool = False,
     ) -> None:
         self.door = door
         self.status_delay_ms = status_delay_ms
+        self.bench_quirks = bench_quirks
+        self.starts_at: int | None = None
+        self.report_as: str | None = None
         self.opened_at: int | None = None
         self.state = state
         self.sensors = sensors
@@ -47,7 +55,28 @@ class Opener:
         self.seen = door.mark()
         door.sp2_status(state)
 
+    def quirk(self, action: int) -> bool:
+        """The bench openers: the motor starts MOTOR_START_MS after an OPEN, a STOP before then
+        is answered with STOPPED, and a CLOSE at CLOSED with CLOSING and nothing after."""
+        if not self.bench_quirks:
+            return False
+        if action == OPEN and self.state == "CLOSED" and self.starts_at is None:
+            self.starts_at = self.door.now + MOTOR_START_MS
+            self.opened_at = self.door.now
+            return True
+        if action == STOP and self.starts_at is not None:
+            self.starts_at = None
+            self.report_as = "STOPPED"
+        elif action == CLOSE and self.sensors and self.state == "CLOSED":
+            self.report_as = "CLOSING"
+        else:
+            return False
+        self.report_at = self.door.now + BENCH_STATUS_DELAY_MS
+        return True
+
     def press(self, action: int) -> None:
+        if self.quirk(action):
+            return
         moving = self.state in ("OPENING", "CLOSING")
         new = self.state
         just_opened = (
@@ -73,6 +102,10 @@ class Opener:
             }[self.state]
         if new == self.state:
             return
+        if self.report_at is not None and self.reported != self.state:
+            # Every move is reported, however soon the next press changes it
+            self.reported = self.state
+            self.door.sp2_status(self.state)
         self.state = new
         if new in ("OPENING", "CLOSING"):
             self.last_move = new
@@ -88,15 +121,26 @@ class Opener:
             for packet in self.door.transmits(self.seen, codes=False):
                 if packet.startswith("DOOR_ACTION") and " byte1=1 " in packet:
                     self.press(int(packet.split("nibble=")[1].split()[0]))
+                elif packet.startswith("GET_STATUS"):
+                    self.reported = ""  # answered even when unchanged
+                    self.report_at = self.door.now + self.status_delay_ms
             self.seen = mark
             now = self.door.now
+            if self.starts_at is not None and now >= self.starts_at:
+                self.starts_at = None
+                self.state = self.last_move = "OPENING"
+                self.move_ends_at = now + TRAVEL_MS
+                self.report_at = now + self.status_delay_ms
             if self.move_ends_at is not None and now >= self.move_ends_at:
                 self.state = "OPEN" if self.state == "OPENING" else "CLOSED"
                 self.move_ends_at = None
                 self.report_at = now
             if self.report_at is not None and now >= self.report_at:
                 self.report_at = None
-                if self.reported != self.state:
+                if self.report_as is not None:
+                    self.reported, self.report_as = self.report_as, None
+                    self.door.sp2_status(self.reported)
+                elif self.reported != self.state:
                     self.reported = self.state
                     self.door.sp2_status(self.state)
 
@@ -137,11 +181,18 @@ def setup_door(
     sensors: bool,
     busy: bool,
     status_delay_ms: int = STATUS_DELAY_MS,
+    bench_quirks: bool = False,
 ) -> tuple[Opener, int]:
     sp2.durations(TRAVEL_MS / 1000, TRAVEL_MS / 1000)
     if sensors:
         sp2.obstruction_sensor()
-    opener = Opener(sp2, state, sensors=sensors, status_delay_ms=status_delay_ms)
+    opener = Opener(
+        sp2,
+        state,
+        sensors=sensors,
+        status_delay_ms=status_delay_ms,
+        bench_quirks=bench_quirks,
+    )
     sp2.line_busy(busy)
     return opener, sp2.mark()
 
@@ -363,3 +414,31 @@ def test_close_after_an_open_survives_a_stale_status(sp2: Door, sensors: bool) -
     settle(sp2, opener, busy=False)
     assert presses(sp2, m) == [OPEN, STOP, close_nibble(sensors)]
     assert opener.state == "CLOSED"
+
+
+def test_open_then_close_before_the_motor_starts_sends_no_close(
+    sp2: Door, sensors: bool
+) -> None:
+    """A STOP that beats the motor is answered STOPPED: the door stays CLOSED, twice over."""
+    opener, _ = setup_door(
+        sp2, "CLOSED", sensors=sensors, busy=False, bench_quirks=True
+    )
+    for _ in range(2):
+        mark = sp2.mark()
+        sp2.open()
+        opener.run(80)
+        sp2.close()
+        opener.run(4000)
+        assert presses(sp2, mark) == [OPEN, STOP]
+        assert opener.state == "CLOSED"
+        assert sp2.state == "CLOSED"
+
+
+def test_closing_reported_at_the_closed_limit_is_read_again(sp2: Door) -> None:
+    """CLOSING for a door at the closed limit, with nothing after, is corrected by a status query."""
+    opener, _ = setup_door(sp2, "CLOSED", sensors=True, busy=False, bench_quirks=True)
+    sp2.close()
+    opener.run(1500)
+    assert sp2.state == "CLOSING"
+    opener.run(5000)
+    assert sp2.state == "CLOSED"

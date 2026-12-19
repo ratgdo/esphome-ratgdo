@@ -707,7 +707,9 @@ def test_close_replacing_a_queued_move_to_position_calls_off_its_stop(
     m = sp2.mark()
     sp2.sp2_status("STOPPED").close().free_line(300)
     sp2.sp2_status("CLOSING").wait(15000)
-    assert sp2.transmits(m, codes=False) == [
+    assert [
+        t for t in sp2.transmits(m, codes=False) if t.startswith("DOOR_ACTION")
+    ] == [
         "DOOR_ACTION nibble=2 byte1=1 byte2=1",
         "DOOR_ACTION nibble=2 byte1=0 byte2=1",
     ]
@@ -960,3 +962,12 @@ def test_a_loop_pass_sends_one_packet_at_most(sp2: Door) -> None:
     for _ in range(5):
         sp2.transmit()
     assert len(sp2.transmits(m)) == 1
+
+
+def test_toggle_for_a_close_is_dropped_if_the_door_closes_first(sp2: Door) -> None:
+    """A Close sent as TOGGLE never goes out to a door that reports CLOSED before it is sent."""
+    sp2.sp2_status("OPEN").line_busy()
+    m = sp2.mark()
+    sp2.close()
+    sp2.sp2_status("CLOSED").free_line(1000)
+    assert sp2.transmits(m) == []

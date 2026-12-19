@@ -73,7 +73,8 @@ public:
 protected:
     void set_pending_(DoorPending pending);
     void clear_pending_();
-    void door_at_rest_(DoorState door_state);
+    // from: the state before this one, UNKNOWN when it was the same
+    void door_at_rest_(DoorState door_state, DoorState from = DoorState::UNKNOWN);
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
     void query_status_unless_at_(DoorState end, float after_s);

@@ -462,7 +462,13 @@ namespace ratgdo {
         void received(MotionState s) { event("received motion %s", MotionState_to_string(s)); }
 
         // RATGDOComponent helpers DoorControl calls
-        void query_status() { event("query_status"); }
+        void query_status()
+        {
+            event("query_status");
+#ifdef PROTOCOL_SECPLUSV2
+            this->protocol_.query_status(); // as Secplus2 does: a GET_STATUS packet
+#endif
+        }
         void query_openings() { }
         void schedule_door_position_sync(float update_period = 500)
         {
