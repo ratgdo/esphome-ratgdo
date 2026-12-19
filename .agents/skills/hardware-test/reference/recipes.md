@@ -188,7 +188,7 @@ Model a panel the way the issue logs show real ones, or the case tests something
 
 **A 0x37 wall panel.** Some digital panels poll 0x37 and the opener does not answer ratgdo's 0x38
 status queries behind them. `set_panel_0x37` (true) turns the fake into one, from the capture in
-ratgdo/esphome-ratgdo#723: `37 40 53 3A 39` every 1.3 s with the opener's answers (`37 02`, `40 00`,
+ratgdo/esphome-ratgdo#723: `37 40 53 3A 39` every 1.3 s with the opener's answers (`37 02`, `40 00`, `40 80` while the motor runs,
 `53 20`, `3A` with the light status, `39 00`), and 0x38 queries logged as `rx 0x38 unanswered (0x37 panel)`. ratgdo finds
 the panel from the light state in the `3A` answer, so no emulation starts. The door state never
 decodes, since the opener does not answer 0x38 behind such a panel (#723), so `Discard incomplete
