@@ -58,6 +58,7 @@ private:
     // 1-byte members packed at the end
     bool inverted_ { true };
     bool is_initialized_ { false };
+    bool rx_high_ { false }; // RX buffer 3/4 full, warned
 };
 
 } // namespace esphome::ratgdo
