@@ -40,19 +40,8 @@ namespace secplus2 {
         this->start_status_watchdog();
     }
 
-    void Secplus2::loop()
+    void Secplus2::receive_()
     {
-        // Send what waits before reading. A pass that sends a packet (some 20 ms of blocking on the
-        // ESP8266's software UART) or finds the line busy reads on the next pass: a STATUS handled
-        // in the same pass, with every state it publishes, makes the pass take too long
-        if (this->has_queued_packet()) {
-            // millis(), not the loop's start time: a command queued from a callback earlier in
-            // this pass is stamped with millis(), which can be later than the loop's start
-            if (!this->transmit_queued(millis())) {
-                return;
-            }
-        }
-
         auto cmd = this->read_command();
         if (cmd) {
             this->handle_command(*cmd);

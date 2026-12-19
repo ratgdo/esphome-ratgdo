@@ -31,6 +31,9 @@ public:
     void write(uint8_t data);
     int available();
     int read();
+    // False only when no byte has arrived since available() last found the buffer empty: an
+    // inline check, so an idle loop() makes no driver call
+    bool may_have_data() const { return rx_notified_; }
 
 #ifdef PROTOCOL_SECPLUSV2
     // Sends the SecPlus 2.0 preamble using RMT
@@ -43,6 +46,8 @@ public:
         uart_select_notif_t uart_select_notif, BaseType_t* task_woken);
 
 private:
+    // Set by the RX ISR; one UART per board, which the static ISR callback cannot tell apart
+    static volatile bool rx_notified_;
 #ifdef PROTOCOL_SECPLUSV2
     // Security+ 2.0 preamble channel
     rmt_channel_handle_t rmt_chan_handle_ { nullptr };

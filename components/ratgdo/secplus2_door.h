@@ -167,9 +167,9 @@ public:
     static constexpr uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
 
     // Secplus2::sync() calls this before its first sync_pass()
-    void sync_started() { this->flags_.sync_retry = this->flags_.sync_code_jumped = false; }
+    void sync_started() { this->queue_flags_.sync_retry = this->queue_flags_.sync_code_jumped = false; }
     // An OPENINGS or PAIRED_DEVICES reply; a STATUS counts too (status_received())
-    void sync_reply_received() { this->flags_.sync_answered = true; }
+    void sync_reply_received() { this->queue_flags_.sync_answered = true; }
 
 protected:
     // The door, light, lock, obstruction and learn states in a STATUS packet
@@ -312,7 +312,7 @@ protected:
     SentPress press_ { };
     Line line_ { };
     StaticVector<QueuedCommand, COMMAND_QUEUE_SIZE> queue_;
-    Flags flags_ { };
+    Flags queue_flags_ { };
 };
 
 } // namespace esphome::ratgdo::secplus2

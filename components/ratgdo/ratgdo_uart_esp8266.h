@@ -28,6 +28,8 @@ public:
 
     using uart::UARTDevice::write;
     void write(const uint8_t* data, size_t len) { this->write_array(data, len); }
+    // ESPHome's UART has no inline check: available() is a virtual call on the UART component
+    bool may_have_data() { return this->available() > 0; }
 
     void on_shutdown()
     {

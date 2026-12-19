@@ -181,13 +181,20 @@ void RatgdoUART::write(const uint8_t* data, size_t len)
 
 void RatgdoUART::write(uint8_t data) { write(&data, 1); }
 
+volatile bool RatgdoUART::rx_notified_ = true;
+
 int RatgdoUART::available()
 {
     if (!this->is_initialized_)
         return 0;
 
+    // Cleared before the length is read: a byte arriving after that sets it again in the ISR
+    rx_notified_ = false;
     size_t length = 0;
     uart_get_buffered_data_len((uart_port_t)this->uart_num_, &length);
+    if (length > 0) {
+        rx_notified_ = true;
+    }
 
     // Warn at 3/4 full, before bytes are lost. Callers read a byte after each call, so warn once
     // and again only after the buffer has drained below 1/4.
@@ -220,6 +227,7 @@ void IRAM_ATTR RatgdoUART::uart_rx_isr_callback(uart_port_t uart_num,
 {
     (void)uart_num;
     if (uart_select_notif == UART_SELECT_READ_NOTIF) {
+        rx_notified_ = true;
         App.wake_loop_isrsafe(task_woken);
     }
 }

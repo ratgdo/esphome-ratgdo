@@ -96,16 +96,16 @@ void Secplus2Door<Host>::inactivate_learn()
 template <typename Host>
 bool Secplus2Door<Host>::sync_pass()
 {
-    if (this->flags_.sync_retry && !this->flags_.sync_answered && !this->flags_.sync_code_jumped) {
+    if (this->queue_flags_.sync_retry && !this->queue_flags_.sync_answered && !this->queue_flags_.sync_code_jumped) {
         // The opener left the last pass unanswered. The counter is saved to flash only now and
         // then, so after a crash it can be behind codes the opener already accepted, and the
         // opener then ignores us: jump ahead once. When the opener answers, the code is fine
         ESP_LOGW(TAG, "No answer to the sync, moving the rolling code on by %u", MAX_CODES_WITHOUT_FLASH_WRITE);
         this->host_()->increment_rolling_code_counter(MAX_CODES_WITHOUT_FLASH_WRITE);
-        this->flags_.sync_code_jumped = true;
+        this->queue_flags_.sync_code_jumped = true;
     }
-    this->flags_.sync_retry = true;
-    this->flags_.sync_answered = false;
+    this->queue_flags_.sync_retry = true;
+    this->queue_flags_.sync_answered = false;
 
     // A query for every value still unknown. The queue spaces them, and does not queue a query
     // again while the same one still waits at its tail
@@ -305,7 +305,7 @@ void Secplus2Door<Host>::add_(const QueuedCommand& added)
         if (!added.is_door() || !this->make_room_for_door_()) {
             log_removed_(Removal::QUEUE_FULL, added.type);
             if (added.type == CommandType::LIGHT || added.type == CommandType::LOCK) {
-                this->flags_.status_refresh_pending = true;
+                this->queue_flags_.status_refresh_pending = true;
             }
             return;
         }
@@ -341,7 +341,7 @@ bool Secplus2Door<Host>::make_room_for_door_()
         if (q.type == CommandType::LIGHT || q.type == CommandType::LOCK) {
             q.marked = true;
             this->remove_marked_(Removal::QUEUE_FULL);
-            this->flags_.status_refresh_pending = true;
+            this->queue_flags_.status_refresh_pending = true;
             return true;
         }
     }
@@ -454,8 +454,8 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
         std::move(this->queue_.begin() + 1, this->queue_.end(), this->queue_.begin());
         this->queue_.resize(this->queue_.size() - 1);
     }
-    if (this->flags_.status_refresh_pending && this->queue_.size() < COMMAND_QUEUE_SIZE) {
-        this->flags_.status_refresh_pending = false;
+    if (this->queue_flags_.status_refresh_pending && this->queue_.size() < COMMAND_QUEUE_SIZE) {
+        this->queue_flags_.status_refresh_pending = false;
         this->refresh_status_(short_ms(now));
     }
     if (is_door_press(cmd)) {
@@ -476,7 +476,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
 template <typename Host>
 void Secplus2Door<Host>::status_received(const Command& cmd)
 {
-    this->flags_.sync_answered = true; // asked for or not, the opener is listening
+    this->queue_flags_.sync_answered = true; // asked for or not, the opener is listening
     const DoorState door_state = to_DoorState(cmd.nibble, DoorState::UNKNOWN);
     if (door_state != this->press_.door_state || door_state == DoorState::OPENING || door_state == DoorState::CLOSING) {
         // The door has answered the last press. A status with the state from before the press

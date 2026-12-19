@@ -35,7 +35,20 @@ namespace secplus2 {
 
     public:
         void setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
-        void loop();
+        // Inline, so an idle pass (nothing queued, nothing received) makes no call
+        void loop()
+        {
+            // Send what waits before reading. A pass that sends a packet (some 20 ms of blocking
+            // on the ESP8266's software UART) or finds the line busy reads on the next pass: a
+            // STATUS handled in the same pass, with every state it publishes, makes it too long
+            if (this->has_queued_packet() && !this->transmit_queued(millis())) {
+                return;
+            }
+            // Mid-message, read_command() also drops a packet whose rest never came
+            if (this->flags_.rx_reading_msg || this->uart_.may_have_data()) {
+                this->receive_();
+            }
+        }
         void dump_config();
         void on_shutdown();
 
@@ -60,6 +73,7 @@ namespace secplus2 {
         void set_rolling_code_counter(uint32_t counter);
         void set_client_id(uint64_t client_id);
 
+        void receive_();
         optional<Command> read_command();
         void handle_command(const Command& cmd);
 
