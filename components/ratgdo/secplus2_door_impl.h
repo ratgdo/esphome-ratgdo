@@ -63,6 +63,7 @@ void Secplus2Door<Host>::set_ttc_hold(bool hold)
     // toggle sent on it would do the opposite of the request, so ask first and decide on the reply
     host->flags_.ttc_toggle_outstanding = true;
     host->flags_.ttc_awaiting_state = false;
+    host->flags_.ttc_toggle_sent = false;
     this->query_ttc_hold(TTC_QUERY_TRIES);
 }
 
@@ -127,6 +128,7 @@ void Secplus2Door<Host>::send_ttc_toggle()
     // disable TTC); nibble 1, as the wall control sends it
     this->send_command(Command(CommandType::TTC_ACTION, 1, 0x04), IncrementRollingCode::YES, [this] {
         // The switch follows only what the opener reports, so ask for the new state once it is out
+        this->host_()->flags_.ttc_toggle_sent = true;
         this->host_()->flags_.ttc_state_seen = false;
         this->host_()->ratgdo_->set_timeout(TIMEOUT_TTC_HOLD, TTC_TOGGLE_QUERY_MS, [this] { this->confirm_ttc_hold(TTC_QUERY_TRIES); });
     });
@@ -194,8 +196,11 @@ void Secplus2Door<Host>::ttc_state_received(const Command& cmd)
         this->send_ttc_toggle();
         return;
     }
+    if (!host->flags_.ttc_toggle_sent) {
+        return; // read before the query went out: it decides nothing
+    }
     // An unchanged report can come before a toggle takes effect, so only the requested state ends
-    // the request (before the toggle, a stale report of it ends the request with nothing sent)
+    // the request
     host->flags_.ttc_state_seen = true;
     if ((state == TtcState::TTC_ENABLED_HOLDING) != host->flags_.ttc_hold_requested) {
         return;

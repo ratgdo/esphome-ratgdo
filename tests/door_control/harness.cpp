@@ -247,30 +247,30 @@ namespace ratgdo {
         // An "action" event as well, before the packets
         void door_action(DoorAction action);
 
-        // A packet from the opener, read as Secplus2::loop() reads: not while a packet of ours
-        // waits for the line, so it is read only after that one goes out
+        // A packet from the opener: it waits in the receive buffer, behind any before it
         void read(const secplus2::Command& cmd)
         {
-            if (this->flags_.transmit_pending && !this->transmit()) {
-                this->rx_waiting_.push_back(cmd);
-                return;
-            }
-            if (cmd.type == secplus2::CommandType::STATUS) {
-                this->status_received(cmd);
-            } else {
-                this->ttc_state_received(cmd);
-            }
+            this->rx_waiting_.push_back(cmd);
+            this->loop();
         }
-        // Secplus2::loop() while a packet is pending: send it, then read what waited
+        // Secplus2::loop(), run until nothing more can be read: a packet of ours that waits for
+        // the line goes first, and nothing is read until it has gone out
         void loop()
         {
-            if (this->flags_.transmit_pending && !this->transmit()) {
-                return;
+            while (!this->rx_waiting_.empty()) {
+                if (this->flags_.transmit_pending && !this->transmit()) {
+                    return;
+                }
+                const auto cmd = this->rx_waiting_.front();
+                this->rx_waiting_.erase(this->rx_waiting_.begin());
+                if (cmd.type == secplus2::CommandType::STATUS) {
+                    this->status_received(cmd);
+                } else {
+                    this->ttc_state_received(cmd);
+                }
             }
-            auto waiting = std::move(this->rx_waiting_);
-            this->rx_waiting_.clear();
-            for (const auto& cmd : waiting) {
-                this->read(cmd);
+            if (this->flags_.transmit_pending) {
+                this->transmit();
             }
         }
 
@@ -315,6 +315,7 @@ namespace ratgdo {
             uint8_t ttc_state_seen : 1;
             uint8_t ttc_toggle_outstanding : 1;
             uint8_t ttc_awaiting_state : 1;
+            uint8_t ttc_toggle_sent : 1;
         } flags_ { };
     };
 #else

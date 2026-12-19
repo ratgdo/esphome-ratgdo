@@ -349,3 +349,29 @@ def test_queued_toggle_keeps_the_request_until_confirmed(sp2: Door) -> None:
     m = sp2.mark()
     hold(sp2, False, HOLDING)
     assert [p.split(" ", 1)[1] for p in packets(sp2, m)] == [QUERY, TOGGLE]
+
+
+def test_matching_reply_after_the_query_clears_the_request(sp2: Door) -> None:
+    """The reply shows the request is already met: no toggle, no warning, and the next
+    request is accepted."""
+    sp2.ttc_state(COUNTING)
+    m = sp2.mark()
+    hold(sp2, True, HOLDING).wait(60000)
+    assert ttc_packets(sp2, m) == [f"1000 {QUERY}"]
+    assert [e for e in sp2.since(m, "log") if e.text.startswith("W ")] == []
+    m = sp2.mark()
+    hold(sp2, False, HOLDING)
+    assert [p.split(" ", 1)[1] for p in ttc_packets(sp2, m)] == [QUERY, TOGGLE]
+
+
+def test_matching_report_before_the_query_decides_nothing(sp2: Door) -> None:
+    """A report read before the query went out may be stale, so even one showing the request
+    does not end it: the query still goes out and its reply decides."""
+    sp2.sp2_status("CLOSED").ttc_state(COUNTING).line_busy()
+    sp2.open()
+    m = sp2.mark()
+    sp2.ttc_hold(True).ttc_state(HOLDING).line_busy(False).transmit()
+    sp2.ttc_hold(True)
+    assert sp2.logs("W TTC hold not sent: the last request is not finished", m)
+    sp2.wait(5000)
+    assert ttc_packets(sp2, m) == [f"6000 {QUERY}"]

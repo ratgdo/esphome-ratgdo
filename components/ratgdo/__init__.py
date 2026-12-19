@@ -391,14 +391,26 @@ def validate_hub_has_encoder(config: ConfigType, entity: str) -> None:
 
 
 def validate_hub_is_secplusv2(config: ConfigType, entity: str) -> None:
-    """Raise cv.Invalid unless the ratgdo hub ``config`` points at uses Security+ 2.0."""
+    """Raise cv.Invalid unless the ratgdo hub ``config`` points at uses Security+ 2.0.
+
+    For final validation of a child entity that only Security+ 2.0 supports.
+    """
     ratgdo_id = config.get(CONF_RATGDO_ID)
-    ratgdo_configs = fv.full_config.get().get(DOMAIN, [])
+    try:
+        ratgdo_configs = fv.full_config.get().get(DOMAIN, [])
+    except LookupError as err:
+        raise cv.Invalid(
+            "Internal error: full_config contextvar is unavailable. "
+            f"Cannot validate the {entity} without access to the full configuration."
+        ) from err
     if isinstance(ratgdo_configs, dict):
         ratgdo_configs = [ratgdo_configs]
     for cfg in ratgdo_configs:
-        if cfg.get(CONF_ID) == ratgdo_id and cfg[CONF_PROTOCOL] != PROTOCOL_SECPLUSV2:
+        if cfg.get(CONF_ID) == ratgdo_id:
+            if cfg[CONF_PROTOCOL] == PROTOCOL_SECPLUSV2:
+                return
             raise cv.Invalid(f"The {entity} requires protocol {PROTOCOL_SECPLUSV2}.")
+    raise cv.Invalid(f"ratgdo component '{ratgdo_id}' not found in configuration.")
 
 
 # Child entities without a class of their own publish their first state from the hub's setup()
