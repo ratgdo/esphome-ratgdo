@@ -380,6 +380,17 @@ def test_unanswered_sync_moves_the_code_on_once_before_the_retry(sp2: Door) -> N
     assert sp2.log_texts("rolling code", m) == ["W Sync unanswered, rolling code +60"]
 
 
+def test_sync_answered_once_keeps_the_code_when_a_later_query_is_not(
+    sp2: Door,
+) -> None:
+    """One reply in a sync shows the opener takes the code: a later silence is no crash sign."""
+    sp2.sync_start().sync_pass()
+    sp2.wait(200).sp2_status("CLOSED").wait(2500)
+    m = sp2.mark()
+    sp2.sync_pass()
+    assert sp2.logs("rolling code", m) == []
+
+
 def test_unrequested_status_between_sync_passes_keeps_the_code(sp2: Door) -> None:
     sp2.sync_start().sync_pass()
     sp2.wait(1500).sp2_status("CLOSED")

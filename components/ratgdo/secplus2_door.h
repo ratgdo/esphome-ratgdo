@@ -40,9 +40,14 @@ public:
     static constexpr uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
 
     // Secplus2::sync() calls this before its first sync_pass()
-    void sync_started() { this->sync_flags_.sync_probe_unanswered = this->sync_flags_.sync_code_jumped = false; }
-    // An OPENINGS or PAIRED_DEVICES reply; status_received() counts a STATUS
-    void sync_reply_received() { this->sync_flags_.sync_probe_unanswered = false; }
+    void sync_started() { this->sync_flags_.sync_probe_unanswered = this->sync_flags_.sync_settled = false; }
+    // An OPENINGS or PAIRED_DEVICES reply; status_received() counts a STATUS. An opener that
+    // answers once in a sync accepts the code: no jump for the rest of it
+    void sync_reply_received()
+    {
+        this->sync_flags_.sync_probe_unanswered = false;
+        this->sync_flags_.sync_settled = true;
+    }
 
 protected:
     // The door, light, lock, obstruction and learn states in a STATUS packet
@@ -103,7 +108,7 @@ protected:
     };
     struct SyncFlags {
         bool sync_probe_unanswered : 1; // a query went out at sync_probe_ms_ and no reply came since
-        bool sync_code_jumped : 1; // this sync moved the rolling code on
+        bool sync_settled : 1; // this sync got a reply or moved the rolling code on: no jump now
     };
 
     uint32_t last_tx_ms_ { 0 };
