@@ -3,20 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import functools
 import os
 
 import pytest
 
-from .door import Door, build, compiler, load
+from .door import VARIANTS, Door, build, compiler, load
 
 
 @pytest.fixture(scope="session")
 def door_lib(
     tmp_path_factory: pytest.TempPathFactory,
-) -> Callable[[str], ctypes.CDLL]:
-    """Build each variant once per session, on first use."""
+) -> Iterator[Callable[[str], ctypes.CDLL]]:
+    """Build every variant at once on first use, and load each when a test needs it."""
     if compiler() is None:
         # In CI a lost toolchain must fail, not quietly skip the door coverage
         if os.environ.get("CI"):
@@ -24,20 +25,23 @@ def door_lib(
         pytest.skip("no C++ compiler")
     out = tmp_path_factory.mktemp("door_control")
     failed: dict[str, str] = {}
+    # Each build is a compiler subprocess, so threads run them all in parallel
+    with ThreadPoolExecutor() as pool:
+        builds = {variant: pool.submit(build, variant, out) for variant in VARIANTS}
 
-    @functools.cache
-    def get(variant: str) -> ctypes.CDLL:
-        # A failed build fails every later test of that variant at once instead
-        # of compiling again for each one
-        if variant in failed:
-            pytest.fail(failed[variant], pytrace=False)
-        try:
-            return load(build(variant, out), variant)
-        except RuntimeError as err:
-            failed[variant] = str(err)
-            raise
+        @functools.cache
+        def get(variant: str) -> ctypes.CDLL:
+            # A failed build fails every later test of that variant at once
+            # instead of repeating the whole compiler error for each one
+            if variant in failed:
+                pytest.fail(failed[variant], pytrace=False)
+            try:
+                return load(builds[variant].result(), variant)
+            except RuntimeError as err:
+                failed[variant] = str(err)
+                raise
 
-    return get
+        yield get
 
 
 def _door(door_lib: Callable[[str], ctypes.CDLL], variant: str) -> Iterator[Door]:
