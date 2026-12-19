@@ -4,8 +4,10 @@
 # ratgdo inverts its UART (the real board has a transistor on the line), so this side inverts too.
 # The fake echoes every byte, as the single-wire bus does, answers the status queries from globals,
 # and logs each byte it hears; scripts/secplus1_door.py turns those logs into a door.
-# set_panel_0x37 makes it a 0x37 wall panel instead: it polls 0x37 once a second and leaves 0x38
-# queries unanswered unless set_panel_answers is on (see recipes.md, "A 0x37 wall panel").
+# It can also play a wall panel on the same line, with the opener's answers to its polls:
+# set_panel_0x37 is a digital panel that polls 37 40 53 3A 39 every 1.3 s and leaves ratgdo's 0x38
+# queries unanswered unless set_panel_answers is on; set_panel_standard is an 889LM style panel
+# that polls 38, 3A, 39 every 250 ms (see recipes.md, "Wall panels").
 substitutions:
   variant: esp32c5
   tx_pin: GPIO4
@@ -41,7 +43,8 @@ api:
         - lambda: |-
             id(door_status) = door;
             ESP_LOGI("fake", "status set to 0x%02X", door);
-    # Act as a 0x37 wall panel: poll 0x37 once a second and leave 0x38 status queries unanswered
+    # Act as a 0x37 wall panel: poll 37 40 53 3A 39 every 1.3 s (with the opener's answers) and
+    # leave ratgdo's 0x38 status queries unanswered, as captured in ratgdo/esphome-ratgdo#723
     - action: set_panel_0x37
       variables:
         enabled: bool
@@ -57,6 +60,16 @@ api:
         - lambda: |-
             id(panel_answers) = enabled;
             ESP_LOGI("fake", "0x37 panel answers %s", enabled ? "on" : "off");
+    # Act as an 889LM style wall panel: poll 38, 3A, 39 in turn every 250 ms, with the opener's
+    # answers. Turn it on 40 s or more after ratgdo boots for a panel that boots slower than
+    # ratgdo's 35 s search, as 889LMs do after a power cut
+    - action: set_panel_standard
+      variables:
+        enabled: bool
+      then:
+        - lambda: |-
+            id(panel_standard) = enabled;
+            ESP_LOGI("fake", "standard panel %s", enabled ? "on" : "off");
     - action: send_byte
       variables:
         value: int
@@ -78,6 +91,12 @@ globals:
   - id: panel_answers
     type: bool
     initial_value: "false"
+  - id: panel_standard
+    type: bool
+    initial_value: "false"
+  - id: panel_poll
+    type: int
+    initial_value: "0"
 
 uart:
   id: line
@@ -112,9 +131,24 @@ interval:
               ESP_LOGI("fake", "rx 0x%02X", b);
             }
           }
-  - interval: 1s
+  # The 0x37 panel's poll cycle and the opener's answers: 37->02, 40->00 (80 while the motor runs),
+  # 53->20, 3A->58 (5C with the light on), 39->00
+  - interval: 1288ms
     then:
       - lambda: |-
           if (id(panel_0x37)) {
-            id(line).write_byte(0x37);
+            const uint8_t polls[] = { 0x37, 0x02, 0x40, 0x00, 0x53, 0x20, 0x3A, 0x58, 0x39, 0x00 };
+            id(line).write_array(polls, sizeof(polls));
+          }
+  # The standard panel's polls, each answered as the opener answers ratgdo's
+  - interval: 250ms
+    then:
+      - lambda: |-
+          if (id(panel_standard)) {
+            const uint8_t polls[] = { 0x38, 0x3A, 0x39 };
+            uint8_t poll = polls[id(panel_poll)];
+            id(panel_poll) = (id(panel_poll) + 1) % 3;
+            uint8_t answer = poll == 0x38 ? id(door_status) : poll == 0x39 ? id(other_status) : 0x5C;
+            const uint8_t bytes[] = { poll, answer };
+            id(line).write_array(bytes, sizeof(bytes));
           }

@@ -145,6 +145,7 @@ async def run(args: argparse.Namespace, ev) -> None:
     action_verbs = []  # the action each of those lines names, in order
     ha = {"door": None}  # the last door state ratgdo published
     decoded = {"state": None}  # ratgdo's last logged "Door state="
+    seen = []  # every "Door state=" ratgdo logged, in order
 
     async def put(state):
         # The model only changes once the fake has taken the new status
@@ -216,6 +217,7 @@ async def run(args: argparse.Namespace, ev) -> None:
             action_verbs.append(m.group(1) if m else "")
         if m := re.search(r"Door state=([A-Z]+)", t):
             decoded["state"] = m.group(1)
+            seen.append(m.group(1))
             changed.set()
         if GDO_LINES.search(t):
             ev("GDO " + t[:150])
@@ -269,6 +271,7 @@ async def run(args: argparse.Namespace, ev) -> None:
         sent_actions = []  # the Door action count when each command went out
         loop = asyncio.get_running_loop()
         began = loop.time()
+        since = 0  # a state trigger counts states logged after the previous command
         for (kind, what, after), (_, cmd) in zip(triggers, commands, strict=True):
             if kind == "time":
                 await asyncio.sleep(max(0.0, began + what - loop.time()))
@@ -276,7 +279,9 @@ async def run(args: argparse.Namespace, ev) -> None:
                 done = (
                     (lambda: toggles[0] >= what)
                     if kind == "toggle"
-                    else (lambda: decoded["state"] == what)
+                    # Latched: a burst of late log lines can carry a state in and out
+                    # between two checks
+                    else (lambda: what in seen[since:])
                 )
                 try:
                     async with asyncio.timeout(30):
@@ -290,6 +295,7 @@ async def run(args: argparse.Namespace, ev) -> None:
                     break
                 await asyncio.sleep(after)
             sent_actions.append((actions[0], decoded["state"]))
+            since = len(seen)
             door_command(gdo, key["door"], cmd)
             ev(f"HA {cmd}")
         await asyncio.sleep(TRAVEL + 6)

@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import contextlib
 from types import SimpleNamespace
 
 import pytest
@@ -87,6 +88,9 @@ class FakeRatgdo:
         self.sent.append(verb)
         if self.actions:
             self.log_cb(log(f"[D][ratgdo_secplus1:035]: Door action: {verb.upper()}"))
+        # Lines that arrive in one burst after this command
+        for line in getattr(self, "logs_after", {}).get(verb, []):
+            self.log_cb(log(line))
         if verb == self.drop_on:
             asyncio.ensure_future(self.on_stop(False))
 
@@ -473,3 +477,23 @@ def test_a_restore_that_does_not_take_is_named(monkeypatch, capsys):
     )
     asyncio.run(door.run(args, lines.append))
     assert any("not Debug as before the run" in line for line in lines)
+
+
+def test_a_state_trigger_counts_a_state_that_already_passed(monkeypatch):
+    """A burst of late log lines can carry CLOSING in and out before the trigger checks: it still
+    counts, so the Close goes out."""
+    ratgdo = FakeRatgdo(door=(1.0, "IDLE"))
+    ratgdo.logs_after = {
+        "open": [
+            "[D][ratgdo:122]: Door state=CLOSING",
+            "[D][ratgdo:122]: Door state=STOPPED",
+        ]
+    }
+    with contextlib.suppress(
+        SystemExit
+    ):  # only whether the Close went out matters here
+        run(monkeypatch, "open_then_close_while_closing", FakeOpener(), ratgdo)
+    assert [c for c in ratgdo.sent if not c.startswith("select")] == [
+        "open",
+        "close",
+    ], ratgdo.sent
