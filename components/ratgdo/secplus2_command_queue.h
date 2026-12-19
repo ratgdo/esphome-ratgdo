@@ -15,7 +15,7 @@ namespace esphome::ratgdo::secplus2 {
 extern const char TAG[];
 
 // Why a queued command was removed, by CommandQueue::Removal
-PROGMEM_STRING_TABLE(RemovalReasons, "replaced", "toggled back", "cancelled");
+PROGMEM_STRING_TABLE(RemovalReasons, "replaced", "toggled back", "cancelled", "waited too long");
 
 // The Security+ 2.0 commands waiting to go out. Door commands go first, and the last command wins:
 // a newer absolute command replaces the queued ones of its type, and two toggles cancel. A full
@@ -37,8 +37,7 @@ public:
         uint8_t nibble;
         uint8_t byte1;
         uint8_t byte2;
-        uint8_t intent_ : 2; // a DoorIntent: a TOGGLE that is CLOSING replaces like a CLOSE
-        uint8_t marked : 1; // chosen for remove_marked_()
+        uint8_t intent_; // a DoorIntent: a TOGGLE that is CLOSING replaces like a CLOSE
 
         Entry() = default;
         Entry(const Command& cmd, DoorIntent intent)
@@ -47,7 +46,6 @@ public:
             , byte1(cmd.byte1)
             , byte2(cmd.byte2)
             , intent_(static_cast<uint8_t>(intent))
-            , marked(false)
         {
         }
         DoorIntent intent() const { return static_cast<DoorIntent>(this->intent_); }
@@ -69,12 +67,12 @@ public:
 
     uint8_t add(const Command& cmd, DoorIntent intent = DoorIntent::UNKNOWN, bool read_back = false);
     // Removes every queued command of this type, as a newer absolute one does
-    uint8_t replace(CommandType type);
-    uint8_t cancel_doors();
-    // Drops the door commands other than STOP, naming each: a late Stop is still wanted
-    uint8_t drop_late_doors();
-    // Drops the lock commands, naming each; READ_BACK if there were any
-    uint8_t drop_late_locks();
+    uint8_t replace(CommandType type) { return this->remove_(Removal::REPLACED, type); }
+    uint8_t cancel_doors() { return this->remove_(Removal::CANCELLED, CommandType::DOOR_ACTION); }
+    // Drops the door commands other than STOP: a late Stop is still wanted
+    uint8_t drop_late_doors() { return this->remove_(Removal::LATE, CommandType::DOOR_ACTION); }
+    // Drops the lock commands; READ_BACK if there were any
+    uint8_t drop_late_locks() { return this->remove_(Removal::LATE, CommandType::LOCK); }
 
     bool empty() const { return this->entries_.empty(); }
     size_t size() const { return this->entries_.size(); }
@@ -88,10 +86,11 @@ protected:
         REPLACED, // by a newer absolute command of its type
         TOGGLED_BACK, // a toggle undid it
         CANCELLED, // a Stop at rest or a Close at CLOSED
+        LATE, // waited too long for a busy line; a STOP stays
     };
-    static_assert(RemovalReasons::COUNT == static_cast<size_t>(Removal::CANCELLED) + 1, "one reason per Removal");
-    // Removes the marked entries
-    uint8_t remove_marked_(Removal why);
+    static_assert(RemovalReasons::COUNT == static_cast<size_t>(Removal::LATE) + 1, "one reason per Removal");
+    // Removes the queued commands of this type, or only the one at index `only`
+    uint8_t remove_(Removal why, CommandType type, size_t only = SIZE);
 
     StaticVector<Entry, SIZE> entries_;
 };

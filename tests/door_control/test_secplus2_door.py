@@ -899,7 +899,7 @@ def test_late_stop_still_goes_and_a_late_open_is_named(
     else:
         assert pressed == []
         assert sp2.log_texts("waited too long", m) == [
-            "W Dropping OPEN: waited too long"
+            "W Removing queued DOOR_ACTION: waited too long"
         ]
 
 
@@ -928,7 +928,7 @@ def test_unlock_held_6_s_is_dropped_and_read_back(sp2: Door, name: str) -> None:
     sent = sp2.transmits(m, codes=False)
     if name == "lock":
         assert sp2.log_texts("waited too long", m) == [
-            "W Dropping UNLOCK: waited too long"
+            "W Removing queued LOCK: waited too long"
         ]
         assert sent == ["GET_STATUS nibble=0 byte1=0 byte2=0"]
     else:

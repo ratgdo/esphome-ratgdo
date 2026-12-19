@@ -30,35 +30,32 @@ CommandQueue::Kind CommandQueue::Entry::kind() const
     }
 }
 
-uint8_t CommandQueue::remove_marked_(Removal why)
+uint8_t CommandQueue::remove_(Removal why, CommandType type, size_t only)
 {
-    bool door_removed = false;
     size_t kept = 0;
     for (size_t i = 0; i < this->entries_.size(); i++) {
         const Entry q = this->entries_[i];
-        if (!q.marked) {
+        const bool stop_stays = why == Removal::LATE && q.nibble == static_cast<uint8_t>(DoorAction::STOP) && q.is_door();
+        if (q.type != type || (only != SIZE && i != only) || stop_stays) {
             this->entries_[kept++] = q;
             continue;
         }
-        ESP_LOGD(TAG, "Removing queued %s: %s", LOG_STR_ARG(CommandType_to_string(q.type)),
-            LOG_STR_ARG(RemovalReasons::get_log_str(why)));
-        door_removed |= q.is_door();
+        if (why == Removal::LATE) {
+            ESP_LOGW(TAG, "Removing queued %s: %s", LOG_STR_ARG(CommandType_to_string(q.type)),
+                LOG_STR_ARG(RemovalReasons::get_log_str(why)));
+        } else {
+            ESP_LOGD(TAG, "Removing queued %s: %s", LOG_STR_ARG(CommandType_to_string(q.type)),
+                LOG_STR_ARG(RemovalReasons::get_log_str(why)));
+        }
     }
-    this->entries_.resize(kept);
-    if (!door_removed) {
+    if (kept == this->entries_.size()) {
         return 0;
     }
-    return why == Removal::REPLACED ? DOOR_REPLACED : DOOR_DROPPED;
-}
-
-uint8_t CommandQueue::replace(CommandType type)
-{
-    bool any = false;
-    for (auto& q : this->entries_) {
-        q.marked = q.type == type;
-        any |= q.marked;
+    this->entries_.resize(kept);
+    if (type != CommandType::DOOR_ACTION) {
+        return why == Removal::LATE ? READ_BACK : 0;
     }
-    return any ? this->remove_marked_(Removal::REPLACED) : 0;
+    return why == Removal::REPLACED ? DOOR_REPLACED : DOOR_DROPPED;
 }
 
 uint8_t CommandQueue::add(const Command& cmd, DoorIntent intent, bool read_back)
@@ -77,19 +74,15 @@ uint8_t CommandQueue::add(const Command& cmd, DoorIntent intent, bool read_back)
     } else if (kind == Kind::TOGGLE) {
         // Two toggles cancel; behind an absolute command a toggle stays
         for (size_t i = this->entries_.size(); i > 0; i--) {
-            Entry& q = this->entries_[i - 1];
+            const Entry& q = this->entries_[i - 1];
             if (q.type != added.type) {
                 continue;
             }
             if (q.kind() != Kind::TOGGLE) {
                 break;
             }
-            for (auto& e : this->entries_) {
-                e.marked = false;
-            }
-            q.marked = true;
             // A STATUS between the two can have shown the first one's state: read it again
-            return this->remove_marked_(Removal::TOGGLED_BACK) | (added.is_door() ? 0 : READ_BACK);
+            return this->remove_(Removal::TOGGLED_BACK, q.type, i - 1) | (added.is_door() ? 0 : READ_BACK);
         }
     } else if (kind == Kind::ABSOLUTE) {
         change = this->replace(added.type);
@@ -114,42 +107,6 @@ uint8_t CommandQueue::add(const Command& cmd, DoorIntent intent, bool read_back)
         this->entries_[i] = added;
     }
     return change;
-}
-
-uint8_t CommandQueue::drop_late_doors()
-{
-    bool any = false;
-    for (auto& q : this->entries_) {
-        q.marked = q.is_door() && q.nibble != static_cast<uint8_t>(DoorAction::STOP);
-        if (q.marked) {
-            ESP_LOGW(TAG, "Dropping %s: waited too long", LOG_STR_ARG(DoorAction_to_string(static_cast<DoorAction>(q.nibble))));
-            any = true;
-        }
-    }
-    return any ? this->remove_marked_(Removal::CANCELLED) : 0;
-}
-
-uint8_t CommandQueue::drop_late_locks()
-{
-    bool any = false;
-    for (auto& q : this->entries_) {
-        q.marked = q.type == CommandType::LOCK;
-        if (q.marked) {
-            ESP_LOGW(TAG, "Dropping %s: waited too long", LOG_STR_ARG(LockAction_to_string(static_cast<LockAction>(q.nibble))));
-            any = true;
-        }
-    }
-    return any ? this->remove_marked_(Removal::CANCELLED) | READ_BACK : 0;
-}
-
-uint8_t CommandQueue::cancel_doors()
-{
-    bool any = false;
-    for (auto& q : this->entries_) {
-        q.marked = q.is_door();
-        any |= q.marked;
-    }
-    return any ? this->remove_marked_(Removal::CANCELLED) : 0;
 }
 
 void CommandQueue::pop_front()
