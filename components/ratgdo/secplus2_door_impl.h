@@ -25,7 +25,7 @@ void Secplus2Door<Host>::door_action(DoorAction action, DoorIntent intent)
 template <typename Host>
 void Secplus2Door<Host>::query_paired_devices(PairedDevice kind)
 {
-    ESP_LOGD(TAG, "Query paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
+    ESP_LOGV(TAG, "Query paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
     this->queue_command(Command(CommandType::GET_PAIRED_DEVICES, static_cast<uint8_t>(kind)));
 }
 
@@ -94,7 +94,7 @@ template <typename Host>
 bool Secplus2Door<Host>::fits_(size_t packets, bool read_back)
 {
     if (this->queue_.room() < packets) {
-        ESP_LOGW(TAG, "Command queue too full for %u commands, not sending them", static_cast<unsigned>(packets));
+        ESP_LOGW(TAG, "Queue too full for %u commands", static_cast<unsigned>(packets));
         if (read_back) {
             // The Learn switch shows the state asked for: read the opener's back
             this->queue_command(CommandType::GET_STATUS, DoorIntent::UNKNOWN, true);
@@ -111,7 +111,7 @@ bool Secplus2Door<Host>::sync_pass()
         && ms_since(this->sync_probe_ms_, this->host_()->loop_time()) >= SYNC_ANSWER_WAIT_MS) {
         // After a crash the saved counter can be behind codes the opener accepted, and it then
         // ignores us: silence is that sign, so jump ahead once. An answering opener needs none
-        ESP_LOGW(TAG, "No answer to the sync, moving the rolling code on by %u", MAX_CODES_WITHOUT_FLASH_WRITE);
+        ESP_LOGW(TAG, "Sync unanswered, rolling code +%u", MAX_CODES_WITHOUT_FLASH_WRITE);
         this->host_()->increment_rolling_code_counter(MAX_CODES_WITHOUT_FLASH_WRITE);
         this->sync_flags_.sync_code_jumped = true;
     }
@@ -166,7 +166,7 @@ void Secplus2Door<Host>::apply_(uint8_t change)
 template <typename Host>
 void Secplus2Door<Host>::queue_command(const Command& cmd, DoorIntent intent, bool read_back)
 {
-    ESP_LOGD(TAG, "Send command: %s, data: %02X.%02X.%02X", LOG_STR_ARG(CommandType_to_string(cmd.type)), cmd.byte2, cmd.byte1,
+    ESP_LOGV(TAG, "Send command: %s, data: %02X.%02X.%02X", LOG_STR_ARG(CommandType_to_string(cmd.type)), cmd.byte2, cmd.byte1,
         cmd.nibble);
     const uint32_t now = this->host_()->loop_time();
     const bool was_idle = !this->has_queued_packet();
@@ -197,10 +197,10 @@ void Secplus2Door<Host>::line_busy_(uint32_t now)
     if (!this->line_.busy_now) {
         this->line_.busy_now = true;
         this->line_.busy_since_ms = now;
-        ESP_LOGD(TAG, "Collision detected, waiting to send packet");
+        ESP_LOGV(TAG, "Collision detected, waiting to send packet");
     } else if (!this->line_.warned && now - this->line_.busy_since_ms >= LINE_BUSY_WARN_MS) {
         this->line_.warned = true;
-        ESP_LOGW(TAG, "Line busy for %us, not connected to GDO?", static_cast<unsigned>(LINE_BUSY_WARN_MS / 1000));
+        ESP_LOGW(TAG, "Line busy for %us, GDO connected?", static_cast<unsigned>(LINE_BUSY_WARN_MS / 1000));
     }
 }
 
@@ -220,7 +220,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     if (!this->press_.release_pending && this->queue_.front().toggle_closes()
         && *this->host_()->ratgdo_->door_state == DoorState::CLOSED) {
         // A TOGGLE sent for a Close would open a door that closed while it waited
-        ESP_LOGD(TAG, "Door closed, not sending its TOGGLE");
+        ESP_LOGV(TAG, "Door closed, not sending its TOGGLE");
         this->queue_.pop_front();
         this->apply_(CommandQueue::DOOR_DROPPED);
         return true;

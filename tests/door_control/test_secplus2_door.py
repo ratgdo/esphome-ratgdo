@@ -382,9 +382,7 @@ def test_unanswered_sync_moves_the_code_on_once_before_the_retry(sp2: Door) -> N
     sent = sp2.transmits(m)
     assert sent[0] == "GET_STATUS nibble=0 byte1=0 byte2=0 code=67"
     assert sent[7] == "GET_STATUS nibble=0 byte1=0 byte2=0 code=74"
-    assert sp2.log_texts("rolling code", m) == [
-        "W No answer to the sync, moving the rolling code on by 60"
-    ]
+    assert sp2.log_texts("rolling code", m) == ["W Sync unanswered, rolling code +60"]
 
 
 def test_unrequested_status_between_sync_passes_keeps_the_code(sp2: Door) -> None:
@@ -415,11 +413,7 @@ def test_later_sync_moves_the_code_on_only_if_unanswered(
     sp2.sync_pass()
     sp2.wait(500)
     jumped = sp2.log_texts("rolling code", m)
-    assert jumped == (
-        []
-        if answered
-        else ["W No answer to the sync, moving the rolling code on by 60"]
-    )
+    assert jumped == ([] if answered else ["W Sync unanswered, rolling code +60"])
 
 
 def test_clear_all_paired_devices_sends_everything_spaced(sp2: Door) -> None:
@@ -503,7 +497,7 @@ def test_clear_all_with_a_door_and_a_light_queued_drops_nothing(sp2: Door) -> No
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
     sp2.open().light(True).clear_paired(0)
-    assert sp2.logs("queue full", m) == []
+    assert sp2.logs("Queue full", m) == []
     sp2.free_line(sp2.queue_size * 150 + 1000)
     assert sp2.transmits(m, codes=False) == [
         "DOOR_ACTION nibble=1 byte1=1 byte2=1",
@@ -575,7 +569,7 @@ def test_sequence_that_just_fits_goes_out_whole(sp2: Door) -> None:
         "LEARN nibble=1 byte1=0 byte2=0",
         "GET_STATUS nibble=0 byte1=0 byte2=0",
     ]
-    assert sp2.logs("Command queue full", m) == []
+    assert sp2.logs("Queue full", m) == []
 
 
 def test_queueing_sends_nothing_until_a_loop_pass(sp2: Door) -> None:
@@ -668,9 +662,7 @@ def test_sync_on_a_busy_line_jumps_only_after_its_queries_go_unanswered(
     assert sp2.logs("rolling code", m) == []
     sp2.wait(1500).sync_pass()
     sp2.wait(1500).sync_pass()
-    assert sp2.log_texts("rolling code", m) == [
-        "W No answer to the sync, moving the rolling code on by 60"
-    ]
+    assert sp2.log_texts("rolling code", m) == ["W Sync unanswered, rolling code +60"]
 
 
 def test_delayed_close_calls_off_a_queued_open_at_once(sp2_delay: Door) -> None:
@@ -802,7 +794,7 @@ def test_sequence_goes_out_whole_or_not_at_all(
     refused = 1 if sequence.startswith("learn") else 0
     assert len(others) == (want if sent else refused)
     assert len(sp2.logs("too full", m)) == (0 if sent else 1)
-    assert sp2.logs("Command queue full", m) == []
+    assert sp2.logs("Queue full", m) == []
 
 
 def test_light_toggled_back_is_read_back(sp2: Door) -> None:
@@ -819,7 +811,7 @@ def test_light_refused_at_a_full_queue_still_gets_its_read_back(sp2: Door) -> No
     queue_ttc(sp2, range(sp2.queue_size - 2))
     m = sp2.mark()
     sp2.light(True)
-    assert len(sp2.logs("Command queue full, dropping LIGHT", m)) == 1
+    assert len(sp2.logs("Queue full, dropping LIGHT", m)) == 1
     sp2.free_line(5000)
     assert [
         t for t in sp2.transmits(m, codes=False) if not t.startswith("SET_TTC")

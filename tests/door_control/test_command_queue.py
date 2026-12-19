@@ -176,7 +176,7 @@ def test_full_queue_drops_the_new_command(q: Queue) -> None:
     size = q.sp2.queue_size
     m = q.sp2.mark()
     q.ttc(range(size - 1))
-    assert q.logs("queue full", m) == ["W Command queue full, dropping SET_TTC"]
+    assert q.logs("Queue full", m) == ["W Queue full, dropping SET_TTC"]
     assert len(q.contents()) == size - 2
     assert q.contents()[-1] == f"SET_TTC nibble=0 byte1=0 byte2={size - 3}"
 
@@ -218,7 +218,7 @@ def test_door_command_refused_by_a_full_queue_is_reported_dropped(q: Queue) -> N
     q.door(OPEN)
     m = q.sp2.mark()
     assert q.door(TOGGLE) == DROPPED
-    assert q.logs("queue full", m) == ["W Command queue full, dropping DOOR_ACTION"]
+    assert q.logs("Queue full", m) == ["W Queue full, dropping DOOR_ACTION"]
     assert len(q.contents()) == size
 
 

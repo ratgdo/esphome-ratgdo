@@ -426,7 +426,7 @@ def test_close_after_an_open_survives_a_stale_status(sp2: Door, sensors: bool) -
     sp2.close()
     opener.run(20)
     sp2.sp2_status("CLOSED")
-    assert len(sp2.logs("waiting for its answer", m)) == 1
+    assert len(sp2.logs("Report predates the press", m)) == 1
     settle(sp2, opener, busy=False)
     assert presses(sp2, m) == [OPEN, STOP, close_nibble(sensors)]
     assert opener.state == "CLOSED"

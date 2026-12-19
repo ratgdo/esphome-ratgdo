@@ -93,7 +93,7 @@ uint8_t CommandQueue::add(const Command& cmd, DoorIntent intent, bool read_back)
     // before it is kept for a read-back
     const size_t limit = added.is_door() ? SIZE : (read_back ? SIZE - 1 : SIZE - 2);
     if (this->entries_.size() >= limit) {
-        ESP_LOGW(TAG, "Command queue full, dropping %s", LOG_STR_ARG(CommandType_to_string(added.type)));
+        ESP_LOGW(TAG, "Queue full, dropping %s", LOG_STR_ARG(CommandType_to_string(added.type)));
         const bool shown = added.type == CommandType::LIGHT || added.type == CommandType::LOCK;
         return change | (added.is_door() ? DOOR_DROPPED : (shown ? READ_BACK : 0));
     }

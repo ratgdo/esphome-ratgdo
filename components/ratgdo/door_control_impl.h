@@ -396,14 +396,14 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
     if (this->host_()->door_pending_ != DoorPending::NONE && this->press_unanswered_()) {
         // A report from before the press: what waits runs on the report that answers it, or on
         // the state it leaves when the answer window ends
-        ESP_LOGD(TAG, "Door report from before the last press, waiting for its answer");
+        ESP_LOGV(TAG, "Report predates the press");
         this->host_()->set_timeout(TIMEOUT_DOOR_AT_REST_RETRY, this->press_wait_left_(), [this]() {
             const DoorState state = *this->host_()->door_state;
             if (state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED) {
                 this->door_at_rest_(state);
             } else if (!this->moving_(state)) {
                 // A moving door runs what waits when it stops; an unknown state never will
-                ESP_LOGI(TAG, "Door state %s when the press went unanswered, dropping the pending command",
+                ESP_LOGI(TAG, "Press unanswered, door %s; dropping the pending command",
                     LOG_STR_ARG(DoorState_to_string(state)));
                 this->clear_pending_();
             }
