@@ -59,7 +59,7 @@ static const uint8_t secplus1_states[] PROGMEM = { 0x35, 0x35, 0x35, 0x35, 0x33,
 static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
 
 // The opener's light status can lag a light toggle and bounce on/off/on while it settles, so polled
-// light status is ignored this long after a light command and after each light byte goes out
+// light status is ignored while a light press is queued and this long after each light byte goes out
 static constexpr uint32_t LIGHT_SETTLE_TIMEOUT = 2000;
 
 // The door command sequencing, door status, received command and wall panel emulation handling
@@ -106,6 +106,8 @@ protected:
     // A command read from the bus, sent by the opener or the wall panel
     void handle_command(const RxCommand& cmd);
     void wall_panel_emulation(size_t index = 0);
+    // A light press is queued, or its settle window is open: light_state is the state asked for
+    bool light_settling();
 
     Host* host_() { return static_cast<Host*>(this); }
 };

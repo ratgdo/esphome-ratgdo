@@ -124,6 +124,7 @@ namespace secplus1 {
         LockState maybe_lock_state { LockState::UNKNOWN };
         DoorState maybe_door_state { DoorState::UNKNOWN };
         WallPanelEmulationState wall_panel_emulation_state_ { WallPanelEmulationState::WAITING };
+        uint8_t light_presses_queued_ { 0 };
         struct {
             uint8_t door_moving : 1;
             uint8_t wall_panel_starting : 1;

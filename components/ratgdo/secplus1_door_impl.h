@@ -7,8 +7,9 @@
 // Host supplies door_state, maybe_door_state, light_state, maybe_light_state, lock_state,
 // maybe_lock_state, flags_ (door_moving, is_0x37_panel, wall_panel_starting), on_door_state_,
 // wall_panel_emulation_state_, wall_panel_emulation_start_, last_status_query_, light_command_at_,
-// enqueue_transmit(), pending_tx(), do_transmit_if_pending(), transmit_byte(), ratgdo_->received()
-// for each state and scheduler_->set_timeout() / cancel_timeout() taking ratgdo_ as the component.
+// light_presses_queued_, enqueue_transmit(), pending_tx(), do_transmit_if_pending(), transmit_byte(),
+// ratgdo_->received() for each state and scheduler_->set_timeout() / cancel_timeout() taking
+// ratgdo_ as the component.
 
 #ifdef RATGDO_SECPLUS1_DOOR_IMPL
 
@@ -131,10 +132,17 @@ void Secplus1Door<Host>::light_action(LightAction action)
         if (state != LightState::UNKNOWN) {
             state = state == LightState::ON ? LightState::OFF : LightState::ON;
         }
-        // Hold off the polled status from now: until the press goes out it is the old state
-        this->host_()->light_command_at_ = millis();
+        // Until the press goes out the polled status is the old state, however long the bus delays it
+        this->host_()->light_presses_queued_++;
         this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS);
     }
+}
+
+template <typename Host>
+bool Secplus1Door<Host>::light_settling()
+{
+    uint32_t command_at = this->host_()->light_command_at_;
+    return this->host_()->light_presses_queued_ != 0 || (command_at != 0 && millis() - command_at < LIGHT_SETTLE_TIMEOUT);
 }
 
 template <typename Host>
@@ -265,6 +273,9 @@ void Secplus1Door<Host>::command_sent(CommandType cmd)
     } else if (cmd == CommandType::TOGGLE_LOCK_PRESS) {
         this->host_()->enqueue_transmit(CommandType::TOGGLE_LOCK_RELEASE, now + 3500);
     }
+    if (cmd == CommandType::TOGGLE_LIGHT_PRESS && this->host_()->light_presses_queued_ != 0) {
+        this->host_()->light_presses_queued_--;
+    }
     if (cmd == CommandType::TOGGLE_LIGHT_PRESS || cmd == CommandType::TOGGLE_LIGHT_RELEASE) {
         this->host_()->light_command_at_ = now;
     }
@@ -300,7 +311,7 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
         LightState light_state = to_LightState((cmd.resp >> 2) & 1, LightState::UNKNOWN);
 
         uint32_t& command_at = this->host_()->light_command_at_;
-        if (command_at != 0 && millis() - command_at < LIGHT_SETTLE_TIMEOUT) {
+        if (this->light_settling()) {
             // Still settling after a light toggle: remember the reading, publish nothing
             this->host_()->maybe_light_state = light_state;
         } else if (command_at == 0 && !this->host_()->flags_.is_0x37_panel && light_state != this->host_()->maybe_light_state) {
@@ -326,7 +337,9 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
     } else if (cmd.req == CommandType::TOGGLE_LIGHT_PRESS) {
         // motion was detected, or the light toggle button was pressed
         // either way it's ok to trigger motion detection
-        if (this->host_()->light_state == LightState::OFF) {
+        // While settling this may be the echo of ratgdo's own press (ESP32 reads it back), and
+        // light_state is the state asked for rather than the light's
+        if (this->host_()->light_state == LightState::OFF && !this->light_settling()) {
             this->host_()->ratgdo_->received(MotionState::DETECTED);
         }
     } else if (cmd.req == CommandType::TOGGLE_DOOR_PRESS) {

@@ -460,6 +460,42 @@ def test_light_on_then_off_while_settling_toggles_twice(sp1: Door) -> None:
     assert _light_presses(sp1, m) == 2, sp1.trace(m)
 
 
+def _motions(sp1: Door, mark: int) -> list[str]:
+    return [e.text for e in sp1.since(mark, "received") if e.text.startswith("motion")]
+
+
+@pytest.mark.parametrize(("before", "action"), [(LIGHT_ON, "OFF"), (LIGHT_OFF, "ON")])
+def test_light_press_echo_is_not_motion(sp1: Door, before: int, action: str) -> None:
+    """On ESP32 ratgdo reads back its own light press; that is not a motion event."""
+    sp1.rx(0x3A, before).rx(0x3A, before)
+    m = sp1.mark()
+    sp1.light(action).transmitted(LIGHT_PRESS).rx(LIGHT_PRESS)
+    assert _motions(sp1, m) == [], sp1.trace(m)
+
+
+def test_light_press_from_the_panel_is_motion(sp1: Door) -> None:
+    """A light press ratgdo did not send, with the light off, is motion (or the panel button)."""
+    _light_off(sp1)
+    m = sp1.mark()
+    sp1.rx(LIGHT_PRESS)
+    assert _motions(sp1, m) == ["motion DETECTED"], sp1.trace(m)
+
+
+def test_retried_light_on_while_the_press_waits_sends_one_toggle(sp1: Door) -> None:
+    """A busy bus holds the press past the settle window: the old state polled meanwhile must not
+    undo the state asked for, or a retried ON queues a second press that turns the light back off."""
+    _light_off(sp1)
+    m = sp1.mark()
+    sp1.light("ON").wait(2100).rx(0x3A, LIGHT_OFF).wait(300).rx(0x3A, LIGHT_OFF)
+    sp1.light("ON")
+    assert _light_presses(sp1, m) == 1, sp1.trace(m)
+    # The press goes out: its settle window starts then, and the opener's ON is published after it
+    sp1.transmitted(LIGHT_PRESS).wait(300).rx(0x3A, LIGHT_ON)
+    assert _lights(sp1, m) == [], sp1.trace(m)
+    sp1.wait(2000).rx(0x3A, LIGHT_ON)
+    assert _lights(sp1, m) == ["light ON"], sp1.trace(m)
+
+
 def test_first_light_status_after_settling_is_published(sp1: Door) -> None:
     """A reading after the window that differs from the last held one is published at once."""
     _light_off(sp1)

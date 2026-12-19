@@ -176,6 +176,7 @@ namespace ratgdo {
         uint32_t wall_panel_emulation_start_ { 0 };
         uint32_t last_status_query_ { 0 };
         uint32_t light_command_at_ { 0 };
+        uint8_t light_presses_queued_ { 0 };
         struct {
             uint8_t door_moving : 1;
             uint8_t wall_panel_starting : 1;
