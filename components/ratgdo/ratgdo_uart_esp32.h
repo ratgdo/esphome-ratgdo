@@ -33,6 +33,8 @@ public:
     int read();
     // False only when no byte arrived since available() found the buffer empty; no driver call
     bool may_have_data() const { return this->rx_notified_; }
+    // Asks the driver on the next read even with no RX interrupt, in case one was missed
+    void recheck_rx() { this->rx_notified_ = true; }
 
 #ifdef PROTOCOL_SECPLUSV2
     // Sends the SecPlus 2.0 preamble using RMT

@@ -71,6 +71,7 @@ template <typename Host>
 void Secplus2Door<Host>::activate_learn()
 {
     if (!this->queue_.has_room(LEARN_COMMANDS, LOG_STR("learn"))) {
+        this->queue_flags_.status_refresh_pending = true; // the learn switch reads back its state
         return;
     }
     this->queue_command(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
@@ -82,6 +83,7 @@ template <typename Host>
 void Secplus2Door<Host>::inactivate_learn()
 {
     if (!this->queue_.has_room(LEARN_COMMANDS, LOG_STR("leaving learn"))) {
+        this->queue_flags_.status_refresh_pending = true; // the learn switch reads back its state
         return;
     }
     this->queue_command(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
@@ -175,9 +177,15 @@ void Secplus2Door<Host>::queue_command(const Command& cmd, bool toggle_closes)
 }
 
 template <typename Host>
+bool Secplus2Door<Host>::door_press_unanswered() const
+{
+    return this->press_.unanswered && ms_since(this->press_.ms, this->host_()->loop_time()) < PRESS_ANSWER_WAIT_MS;
+}
+
+template <typename Host>
 DoorState Secplus2Door<Host>::door_press_in_flight() const
 {
-    if (!this->press_.unanswered || ms_since(this->press_.ms, this->host_()->loop_time()) >= PRESS_ANSWER_WAIT_MS) {
+    if (!this->door_press_unanswered()) {
         return DoorState::UNKNOWN;
     }
     const DoorState before = this->press_.door_state;
@@ -246,8 +254,9 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
         return true;
     }
     this->apply_(this->queue_.drop_stale(short_ms(now)), short_ms(now));
-    if (*this->host_()->ratgdo_->door_state == DoorState::CLOSED) {
-        // A TOGGLE sent for a Close would open a door that closed while it waited
+    const DoorState door_state = *this->host_()->ratgdo_->door_state;
+    if (door_state == DoorState::CLOSED || door_state == DoorState::CLOSING) {
+        // A TOGGLE sent for a Close would open or stop a door that closes without it
         this->apply_(this->queue_.drop_toggle_closes(), short_ms(now));
     }
     if (!this->has_queued_packet()) {
@@ -295,14 +304,20 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
 }
 
 template <typename Host>
-void Secplus2Door<Host>::status_received(const Command& cmd)
+void Secplus2Door<Host>::door_state_reported(DoorState door_state)
 {
-    this->queue_flags_.sync_answered = true; // asked for or not, the opener is listening
-    const DoorState door_state = to_DoorState(cmd.nibble, DoorState::UNKNOWN);
     if (door_state != this->press_.door_state || door_state == DoorState::OPENING || door_state == DoorState::CLOSING) {
         // A status with the state from before the press can predate it: only a change answers it
         this->press_.unanswered = false;
     }
+}
+
+template <typename Host>
+void Secplus2Door<Host>::status_received(const Command& cmd)
+{
+    this->queue_flags_.sync_answered = true; // asked for or not, the opener is listening
+    const DoorState door_state = to_DoorState(cmd.nibble, DoorState::UNKNOWN);
+    this->door_state_reported(door_state);
     this->host_()->ratgdo_->received(door_state);
     this->host_()->ratgdo_->received(to_LightState((cmd.byte2 >> 1) & 1, LightState::UNKNOWN));
     this->host_()->ratgdo_->received(to_LockState((cmd.byte2 & 1), LockState::UNKNOWN));

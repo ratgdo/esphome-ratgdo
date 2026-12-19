@@ -88,9 +88,8 @@ CommandQueue::Change CommandQueue::add(const Command& cmd, uint16_t now, bool to
         }
         if (last > 0 && this->entries_[last - 1].kind() == Kind::TOGGLE) {
             this->entries_[last - 1].marked = true;
-            change = this->remove_marked_(Removal::TOGGLED_BACK);
-            change.read_status = false; // the state is where it was
-            return change;
+            // A light or lock state set between the two (a STATUS) is read back: remove_marked_
+            return this->remove_marked_(Removal::TOGGLED_BACK);
         }
     } else if (kind == Kind::ABSOLUTE) {
         change = this->replace_type_(added.type);
@@ -168,7 +167,7 @@ CommandQueue::Change CommandQueue::drop_stale(uint16_t now)
     // Queries and other commands still go out however late
     for (auto& q : this->entries_) {
         const Kind kind = q.kind();
-        q.marked = (kind == Kind::ABSOLUTE || kind == Kind::TOGGLE) && short_ms_since(q.queued_ms, now) > MAX_WAIT_MS;
+        q.marked = (kind == Kind::ABSOLUTE || kind == Kind::TOGGLE) && ms_since<uint16_t>(q.queued_ms, now) > MAX_WAIT_MS;
     }
     return this->remove_marked_(Removal::WAITED_TOO_LONG);
 }

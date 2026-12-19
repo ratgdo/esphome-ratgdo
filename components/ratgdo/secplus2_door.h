@@ -22,6 +22,10 @@ public:
     void door_action(DoorAction action, bool toggle_closes = false);
     // Drops the door commands not yet sent; true if there were any
     bool cancel_queued_door_commands();
+    // A door press, STOP included, sent at most PRESS_ANSWER_WAIT_MS ago and not answered by a STATUS
+    bool door_press_unanswered() const;
+    // A door state from a STATUS, before DoorControl gets it: answers the last press if it changed
+    void door_state_reported(DoorState door_state);
     // OPENING or CLOSING while a sent door press has no STATUS answering it, else UNKNOWN
     DoorState door_press_in_flight() const;
 

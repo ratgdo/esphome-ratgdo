@@ -99,16 +99,15 @@ static constexpr uint8_t LEARN_NIBBLE_ACTIVATE = 1;
 
 // The low 16 bits of millis(), enough to time a queued command's few seconds
 inline uint16_t short_ms(uint32_t ms) { return static_cast<uint16_t>(ms); }
-inline uint16_t short_ms_since(uint16_t then, uint16_t now)
+// A stamp up to this far after now is skew between two reads of the loop time, not age
+static constexpr uint16_t MAX_STAMP_SKEW_MS = 10000;
+// Milliseconds from then to now, 16 or 32 bits: 0 when then is a little after now (skew); any
+// other difference is the plain unsigned one, so a long idle reads as long
+template <typename T>
+inline T ms_since(T then, T now)
 {
-    const int16_t elapsed = static_cast<int16_t>(now - then);
-    return elapsed < 0 ? 0 : elapsed; // then read after now: none has passed
-}
-// Milliseconds from then to now, 0 when then was read after now
-inline uint32_t ms_since(uint32_t then, uint32_t now)
-{
-    const int32_t elapsed = static_cast<int32_t>(now - then);
-    return elapsed < 0 ? 0 : elapsed;
+    const T elapsed = static_cast<T>(now - then);
+    return static_cast<T>(then - now) <= MAX_STAMP_SKEW_MS ? 0 : elapsed;
 }
 
 } // namespace esphome::ratgdo::secplus2

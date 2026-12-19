@@ -144,7 +144,7 @@ GET_OPENINGS = 0x48B
 GET_PAIRED_DEVICES = 0x307
 CLEAR_PAIRED_DEVICES = 0x30D
 SET_TTC = 0x402
-QUEUE_SIZE = 12  # Secplus2Door::COMMAND_QUEUE_SIZE
+QUEUE_SIZE = 12  # CommandQueue::SIZE
 
 
 def queue_ttc(sp2: Door, seconds: range) -> None:
@@ -389,9 +389,9 @@ def test_dropped_move_to_position_calls_off_its_stop(sp2: Door) -> None:
 
 def test_busy_line_warning_starts_over_after_the_queue_empties(sp2: Door) -> None:
     """A collision long after the queue emptied without sending is a new wait, not a 5 s one."""
-    sp2.line_busy()
+    sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
-    sp2.light("TOGGLE").wait(1000).light("TOGGLE").wait(10000)
+    sp2.open().wait(1000).stop().wait(10000)  # the Stop at rest calls the Open off
     sp2.light().wait(100)
     assert sp2.logs("Line busy for 5s", m) == []
     assert len(sp2.logs("Collision detected", m)) == 2
@@ -729,7 +729,7 @@ def test_delayed_position_close_replacing_a_queued_open_keeps_its_stop(
 def test_sequence_that_does_not_fit_is_not_started(
     sp2: Door, start: str, needed: int
 ) -> None:
-    """Cut off partway, learn would stay on or the opener be half cleared: nothing is queued."""
+    """A sequence that does not fit queues nothing; a refused learn reads the status back."""
     sp2.line_busy()
     queue_ttc(sp2, range(QUEUE_SIZE - needed + 1))
     m = sp2.mark()
@@ -738,7 +738,13 @@ def test_sequence_that_does_not_fit_is_not_started(
     else:
         sp2.learn(start == "learn")
     sp2.free_line(3000)
-    assert [t for t in sp2.transmits(m) if not t.startswith("SET_TTC")] == []
+    assert [
+        t for t in sp2.transmits(m, codes=False) if not t.startswith("SET_TTC")
+    ] == (
+        []
+        if start == "clear paired devices"
+        else ["GET_STATUS nibble=0 byte1=0 byte2=0"]
+    )
     assert [e.text for e in sp2.logs("Command queue full", m)] == [
         f"W Command queue full, not starting {start}: needs {needed}, {needed - 1} free"
     ]
@@ -777,10 +783,78 @@ def test_a_loop_pass_sends_one_packet_at_most(sp2: Door) -> None:
     assert len(sp2.transmits(m)) == 1
 
 
-def test_toggle_for_a_close_is_dropped_if_the_door_closes_first(sp2: Door) -> None:
-    """A Close sent as TOGGLE never goes out to a door that reports CLOSED before it is sent."""
+@pytest.mark.parametrize("state", ["CLOSED", "CLOSING"])
+def test_toggle_for_a_close_is_dropped_if_the_door_closes_first(
+    sp2: Door, state: str
+) -> None:
+    """A Close sent as TOGGLE never goes out to a door that reports closing or closed first."""
     sp2.sp2_status("OPEN").line_busy()
     m = sp2.mark()
     sp2.close()
-    sp2.sp2_status("CLOSED").free_line(1000)
+    sp2.sp2_status(state).free_line(1000)
     assert sp2.transmits(m) == []
+
+
+def test_user_toggle_still_goes_out_while_closing(sp2: Door) -> None:
+    sp2.sp2_status("CLOSING").line_busy()
+    m = sp2.mark()
+    sp2.toggle().free_line(1000)
+    assert len(sp2.transmits(m)) == 2
+
+
+@pytest.mark.parametrize("idle_ms", [70_000, 2**31 + 5000], ids=["70s", "over_2^31ms"])
+def test_open_after_a_long_idle_goes_out(sp2: Door, idle_ms: int) -> None:
+    """An unanswered Open long ago is neither a repeat nor in flight, and the gap has passed."""
+    sp2.sp2_status("CLOSED")
+    sp2.open().wait(1000)
+    m = sp2.mark()
+    sp2.wait(idle_ms).open().wait(1000)
+    assert sp2.transmits(m, codes=False) == [
+        "DOOR_ACTION nibble=1 byte1=1 byte2=1",
+        "DOOR_ACTION nibble=1 byte1=0 byte2=1",
+    ]
+
+
+@pytest.mark.parametrize("idle_ms", [70_000, 2**31 + 5000], ids=["70s", "over_2^31ms"])
+def test_light_after_a_long_idle_goes_out(sp2: Door, idle_ms: int) -> None:
+    sp2.light(True).wait(1000)
+    m = sp2.mark()
+    sp2.wait(idle_ms).light(False).wait(1000)
+    assert sp2.transmits(m, codes=False) == ["LIGHT nibble=0 byte1=0 byte2=0"]
+
+
+def test_ignored_open_can_be_retried_after_two_seconds(sp2: Door) -> None:
+    """An Open the opener ignores stops counting as in flight, so a retry goes out."""
+    sp2.sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.open().wait(2000).sp2_status("CLOSED").open().wait(1000)
+    assert [t for t in sp2.transmits(m, codes=False) if "byte1=1" in t] == [
+        "DOOR_ACTION nibble=1 byte1=1 byte2=1",
+        "DOOR_ACTION nibble=1 byte1=1 byte2=1",
+    ]
+
+
+def test_buffered_status_after_the_stop_press_keeps_the_close(sp2: Door) -> None:
+    """A CLOSED sent before the STOP reached the opener does not use up the Close behind it."""
+    sp2.obstruction_sensor().sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.open().wait(200).close().wait(400)
+    assert sp2.actions(m) == ["OPEN", "STOP"]
+    sp2.sp2_status("CLOSED").wait(300).sp2_status("OPENING").wait(300).sp2_status(
+        "STOPPED"
+    )
+    sp2.wait(1000)
+    assert sp2.actions(m) == ["OPEN", "STOP", "CLOSE"]
+
+
+def test_report_deferred_behind_an_unanswered_press_runs_once_it_lapses(
+    sp2: Door,
+) -> None:
+    """An unanswered STOP's deferred CLOSED runs before the pending action expires."""
+    sp2.obstruction_sensor().sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.open().wait(200).close().wait(400).sp2_status("CLOSED").wait(1500)
+    assert sp2.logs("did not answer", m) == []
+    sp2.open().wait(400)
+    assert sp2.actions(m) == ["OPEN", "STOP", "OPEN"]
+    assert len([t for t in sp2.transmits(m, codes=False) if "byte1=1" in t]) == 3

@@ -115,6 +115,7 @@ namespace ratgdo {
             TIMEOUT_DIR_CORRECTION,
             INTERVAL_POSITION_SYNC,
             TIMEOUT_WALL_PANEL_EMULATION,
+            TIMEOUT_DOOR_AT_REST_RETRY,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
     } // namespace scheduler_ids
@@ -143,6 +144,8 @@ namespace ratgdo {
             return "position_sync";
         case TIMEOUT_WALL_PANEL_EMULATION:
             return "wall_panel_emulation";
+        case TIMEOUT_DOOR_AT_REST_RETRY:
+            return "at_rest_retry";
         default:
             return "anonymous";
         }
@@ -239,6 +242,7 @@ namespace ratgdo {
         using Door = secplus2::Secplus2Door<FakeProtocol>;
         using Door::activate_learn;
         using Door::clear_paired_devices;
+        using Door::door_state_reported;
         using Door::has_queued_packet;
         using Door::inactivate_learn;
         using Door::query_status;
@@ -640,7 +644,13 @@ void dc_toggle(FakeHost* h) { h->door_toggle(); }
 void dc_move_to_position(FakeHost* h, float position) { h->door_move_to_position(position); }
 
 // A door state the protocol reports
-void dc_received(FakeHost* h, int state) { h->received(static_cast<DoorState>(state)); }
+void dc_received(FakeHost* h, int state)
+{
+#ifdef PROTOCOL_SECPLUSV2
+    h->protocol_.door_state_reported(static_cast<DoorState>(state)); // as a STATUS does
+#endif
+    h->received(static_cast<DoorState>(state));
+}
 
 #ifdef PROTOCOL_SECPLUSV1
 // A QUERY_DOOR_STATUS response from a Security+ 1.0 opener

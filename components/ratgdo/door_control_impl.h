@@ -31,6 +31,8 @@ static constexpr uint32_t PROTOCOL_STALE_MS = 500;
 // A move reported from the limit it heads away from is read again after this, plus the query's own
 // 2 s: past the ~1 s status delay and a soft stop's 2.6 s last gap
 static constexpr float LIMIT_MOVE_CHECK_S = 3;
+// How often a report deferred behind an unanswered press is looked at again
+static constexpr uint32_t AT_REST_RETRY_MS = 250;
 
 #ifdef RATGDO_USE_ENCODER
 // The door is declared stopped when no pulse arrives for twice the largest gap between pulses of
@@ -392,11 +394,19 @@ void DoorControl<Host>::keep_moving_(DoorPending next)
 template <typename Host>
 void DoorControl<Host>::door_at_rest_(DoorState door_state, DoorState from)
 {
-    if (this->host_()->door_pending_ != DoorPending::NONE && this->host_()->protocol_.door_press_in_flight() != DoorState::UNKNOWN) {
-        // A report from before the press: what waits runs on the report that answers it
+    if (this->host_()->door_pending_ != DoorPending::NONE && this->host_()->protocol_.door_press_unanswered()) {
+        // A report from before the press: what waits runs on the report that answers it, or on
+        // the state it leaves once the press stops counting as unanswered
         ESP_LOGD(TAG, "Door report from before the last press, waiting for its answer");
+        this->host_()->set_timeout(TIMEOUT_DOOR_AT_REST_RETRY, AT_REST_RETRY_MS, [this]() {
+            const DoorState state = *this->host_()->door_state;
+            if (state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED) {
+                this->door_at_rest_(state);
+            }
+        });
         return;
     }
+    this->host_()->cancel_timeout(TIMEOUT_DOOR_AT_REST_RETRY);
     const DoorPending pending = this->host_()->door_pending_;
     this->clear_pending_();
     switch (pending) {

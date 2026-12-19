@@ -320,10 +320,11 @@ def test_light_and_lock_toggle_mashed_on_a_busy_line_nets_out(
     for _ in range(times):
         getattr(sp2, name)("TOGGLE")
     sp2.free_line(2000)
-    assert (
-        sp2.transmits(m, codes=False)
-        == [f"{name.upper()} nibble=2 byte1=0 byte2=0"] * sent
-    )
+    # Cancelled toggles read the state back, as a STATUS may have come between them
+    assert sp2.transmits(m, codes=False) == [
+        "GET_STATUS nibble=0 byte1=0 byte2=0",
+        *[f"{name.upper()} nibble=2 byte1=0 byte2=0"] * sent,
+    ]
 
 
 def test_close_mashed_while_its_release_waits_keeps_the_pair(

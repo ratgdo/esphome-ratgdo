@@ -119,7 +119,7 @@ def test_newer_door_command_replaces_queued_ones_and_reports_it(q: Queue) -> Non
 def test_two_queued_toggles_cancel(q: Queue, type_: int) -> None:
     first = q.add(type_, TOGGLE)
     second = q.add(type_, TOGGLE)
-    assert (first, second) == (0, DROPPED if type_ == DOOR_ACTION else 0)
+    assert (first, second) == (0, DROPPED if type_ == DOOR_ACTION else READ_STATUS)
     assert q.contents() == []
 
 
