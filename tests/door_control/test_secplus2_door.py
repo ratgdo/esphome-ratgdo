@@ -262,6 +262,7 @@ def test_hold_decided_on_a_state_read_after_the_query(sp2: Door) -> None:
     sp2.ttc_hold(True).wait(200).ttc_state(COUNTING)
     sp2.line_busy(False).transmit().wait(1000)
     assert ttc_packets(sp2, m) == []
+    assert sp2.logs("ignoring command: TTC_GET_STATE", m)  # the dropped query is logged
     sp2.wait(4000).ttc_state(COUNTING)
     assert ttc_packets(sp2, m) == [f"6000 {QUERY}", f"6200 {TOGGLE}"]
 

@@ -122,13 +122,14 @@ uint32_t Secplus2Door<Host>::send_ttc_query(uint8_t& tries, bool decides_hold)
         return TTC_DEFER_MS;
     }
     tries--;
-    if (decides_hold) {
+    if (decides_hold && !this->host_()->flags_.transmit_pending) {
         // Only a TTC_STATE read after the query went out is fresh. Secplus2::loop() sends before it
         // reads, so that is any read after on_sent.
         this->send_command(Command(CommandType::TTC_GET_STATE, 1), IncrementRollingCode::YES, [this] {
             this->host_()->flags_.ttc_awaiting_state = this->host_()->flags_.ttc_toggle_outstanding;
         });
     } else {
+        // On a busy line this logs that the query was dropped, as for any command
         this->host_()->send_command(Command(CommandType::TTC_GET_STATE, 1));
     }
     return TTC_QUERY_RETRY_MS;
