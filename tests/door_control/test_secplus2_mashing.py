@@ -10,9 +10,8 @@ import itertools
 
 import pytest
 
-from .door import Door, press_nibble
+from .door import CLOSE, OPEN, STOP, TOGGLE, Door, press_nibble
 
-CLOSE, OPEN, TOGGLE, STOP = 0, 1, 2, 3  # DoorAction, the nibble of a DOOR_ACTION press
 TRAVEL_MS = 10000  # a full move, soft stop included
 SOFT_STOP = 0.05  # the last part of a move, run at a third of the speed
 SPEED = (

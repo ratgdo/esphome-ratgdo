@@ -9,20 +9,22 @@ from .door import (
     CLEAR_PAIRED_DEVICES,
     CLOSE,
     DOOR_ACTION,
+    DROPPED,
     GET_OPENINGS,
     GET_PAIRED_DEVICES,
     GET_STATUS,
     LIGHT,
     LOCK,
+    OFF,
+    ON,
     OPEN,
+    READ_BACK,
+    REPLACED,
     SET_TTC,
     STOP,
     TOGGLE,
     Door,
 )
-
-OFF, ON = 0, 1
-REPLACED, DROPPED, READ_BACK = 1, 2, 4  # CommandQueue's change bits
 
 
 class Queue:

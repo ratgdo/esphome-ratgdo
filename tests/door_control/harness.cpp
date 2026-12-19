@@ -679,6 +679,42 @@ void dc_sp2_status(FakeHost* h, int nibble, int byte1, int byte2)
     h->protocol_.status_received(esphome::ratgdo::secplus2::Command(esphome::ratgdo::secplus2::CommandType::STATUS,
         static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1), static_cast<uint8_t>(byte2)));
 }
+// The value of a constant the tests use, from the real enums (door.py SP2_CONSTANTS); -1 if unknown
+int dc_const(const char* name)
+{
+    using namespace esphome::ratgdo;
+    using namespace esphome::ratgdo::secplus2;
+    struct Named {
+        const char* name;
+        int value;
+    };
+    static const Named NAMED[] = {
+        { "GET_STATUS", static_cast<int>(CommandType::GET_STATUS) },
+        { "LEARN", static_cast<int>(CommandType::LEARN) },
+        { "LOCK", static_cast<int>(CommandType::LOCK) },
+        { "DOOR_ACTION", static_cast<int>(CommandType::DOOR_ACTION) },
+        { "LIGHT", static_cast<int>(CommandType::LIGHT) },
+        { "GET_PAIRED_DEVICES", static_cast<int>(CommandType::GET_PAIRED_DEVICES) },
+        { "CLEAR_PAIRED_DEVICES", static_cast<int>(CommandType::CLEAR_PAIRED_DEVICES) },
+        { "SET_TTC", static_cast<int>(CommandType::SET_TTC) },
+        { "GET_OPENINGS", static_cast<int>(CommandType::GET_OPENINGS) },
+        { "CLOSE", static_cast<int>(DoorAction::CLOSE) },
+        { "OPEN", static_cast<int>(DoorAction::OPEN) },
+        { "TOGGLE", static_cast<int>(DoorAction::TOGGLE) },
+        { "STOP", static_cast<int>(DoorAction::STOP) },
+        { "OFF", static_cast<int>(LightAction::OFF) },
+        { "ON", static_cast<int>(LightAction::ON) },
+        { "REPLACED", CommandQueue::DOOR_REPLACED },
+        { "DROPPED", CommandQueue::DOOR_DROPPED },
+        { "READ_BACK", CommandQueue::READ_BACK },
+    };
+    for (const auto& n : NAMED) {
+        if (std::strcmp(n.name, name) == 0) {
+            return n.value;
+        }
+    }
+    return -1;
+}
 // A MOTOR_ON packet from the opener
 void dc_sp2_motor_on(FakeHost* h) { h->door_motor_on(); }
 // The line is busy: packets wait until dc_sp2_transmit()

@@ -54,6 +54,7 @@ SECPLUS2_ONLY = {
     "dc_sp2_status",
     "dc_sp2_line_busy",
     "dc_sp2_motor_on",
+    "dc_const",
     "dc_sp2_transmit",
     "dc_sp2_transmit_at",
     "dc_sp2_light",
@@ -164,6 +165,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp1_emulating": ([h], ctypes.c_int),
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
         "dc_sp2_motor_on": ([h], None),
+        "dc_const": ([ctypes.c_char_p], ctypes.c_int),
         "dc_sp2_line_busy": ([h, ctypes.c_int], None),
         "dc_sp2_transmit": ([h], None),
         "dc_sp2_transmit_at": ([h, ctypes.c_int], None),
@@ -573,7 +575,8 @@ class Door:
         return "\n".join(str(e) for e in self.since(mark))
 
 
-# Security+ 2.0 light and lock nibbles (LightAction, LockAction in ratgdo_state.h)
+# The values the tests use from the C++ side, defined once here; test_constants.py checks each
+# against the build (dc_const())
 # Security+ 2.0 CommandType values (secplus2_command.h) the tests send directly
 GET_STATUS = 0x080
 LEARN = 0x181
@@ -586,6 +589,30 @@ SET_TTC = 0x402
 GET_OPENINGS = 0x48B
 # DoorAction, the nibble of a DOOR_ACTION press
 CLOSE, OPEN, TOGGLE, STOP = 0, 1, 2, 3
+# LightAction and LockAction: OFF and UNLOCK 0, ON and LOCK 1, TOGGLE 2
+OFF, ON = 0, 1
+# CommandQueue's change bits
+REPLACED, DROPPED, READ_BACK = 1, 2, 4
+SP2_CONSTANTS = {
+    "GET_STATUS": GET_STATUS,
+    "LEARN": LEARN,
+    "LOCK": LOCK,
+    "DOOR_ACTION": DOOR_ACTION,
+    "LIGHT": LIGHT,
+    "GET_PAIRED_DEVICES": GET_PAIRED_DEVICES,
+    "CLEAR_PAIRED_DEVICES": CLEAR_PAIRED_DEVICES,
+    "SET_TTC": SET_TTC,
+    "GET_OPENINGS": GET_OPENINGS,
+    "CLOSE": CLOSE,
+    "OPEN": OPEN,
+    "TOGGLE": TOGGLE,
+    "STOP": STOP,
+    "OFF": OFF,
+    "ON": ON,
+    "REPLACED": REPLACED,
+    "DROPPED": DROPPED,
+    "READ_BACK": READ_BACK,
+}
 
 
 def press_nibble(packet: str) -> int:
