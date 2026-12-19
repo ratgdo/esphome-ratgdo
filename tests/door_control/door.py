@@ -53,6 +53,7 @@ SECPLUS2_ONLY = {
     "dc_sp2_light",
     "dc_sp2_lock",
     "dc_sp2_query_status",
+    "dc_sp2_command",
 }
 DRYCONTACT_ONLY = {"dc_dry_open_limit", "dc_dry_close_limit", "dc_dry_discrete_pins"}
 ENCODER_ONLY = {
@@ -143,6 +144,10 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_light": ([h, ctypes.c_int], None),
         "dc_sp2_lock": ([h, ctypes.c_int], None),
         "dc_sp2_query_status": ([h], None),
+        "dc_sp2_command": (
+            [h, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int],
+            None,
+        ),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
@@ -349,6 +354,12 @@ class Door:
     def query_status(self) -> Door:
         """Security+ 2.0: a GET_STATUS packet, as Secplus2::query_status() sends it."""
         return self._call(self.lib.dc_sp2_query_status)
+
+    def sp2_command(
+        self, command_type: int, nibble: int = 0, byte1: int = 0, byte2: int = 0
+    ) -> Door:
+        """Security+ 2.0: any other command, by its CommandType value (secplus2_door.h)."""
+        return self._call(self.lib.dc_sp2_command, command_type, nibble, byte1, byte2)
 
     def open_limit(self, reached: bool) -> Door:
         """The dry contact open limit switch input."""

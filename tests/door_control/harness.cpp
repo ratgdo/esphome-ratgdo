@@ -227,54 +227,34 @@ namespace ratgdo {
         } limits_ { };
     };
 #elif defined(PROTOCOL_SECPLUSV2)
-    // Secplus2 with the members its door commands use. send_command() and transmit() stand in for
-    // Secplus2::send_command() and transmit_packet(): a packet waits while the line is busy (a
-    // collision, or no opener), and a command sent meanwhile is dropped. As in send_command(), a
-    // packet is encoded with the current rolling code, which then advances if increment is YES.
+    // Secplus2 with the members its door commands and command queue use. transmit_packet() stands in
+    // for Secplus2::transmit_packet(): it fails while the line is busy (a collision, or no opener),
+    // and otherwise records the packet with the current rolling code.
     struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol> {
         friend class secplus2::Secplus2Door<FakeProtocol>;
         using secplus2::Secplus2Door<FakeProtocol>::status_received;
+        using secplus2::Secplus2Door<FakeProtocol>::has_queued_packet;
+        using secplus2::Secplus2Door<FakeProtocol>::transmit_queued;
 
         // An "action" event as well, before the packets
         void door_action(DoorAction action);
 
-        void send_command(secplus2::Command cmd, secplus2::IncrementRollingCode increment = secplus2::IncrementRollingCode::YES)
-        {
-            if (!this->flags_.transmit_pending) {
-                this->tx_packet_ = cmd;
-                this->tx_code_ = this->rolling_code_;
-                if (increment == secplus2::IncrementRollingCode::YES) {
-                    this->rolling_code_++;
-                }
-            } else {
-                ESP_LOGW(TAG, "Have untransmitted packet, ignoring command: %s", secplus2::CommandType_to_string(cmd.type));
-            }
-            this->transmit();
-        }
-        bool transmit()
+        void send_command(secplus2::Command cmd) { this->queue_command(cmd); }
+        bool transmit_packet(const secplus2::Command& p)
         {
             if (this->line_busy) {
-                this->flags_.transmit_pending = true;
                 return false;
             }
-            const auto& p = this->tx_packet_;
             event("tx %s nibble=%u byte1=%u byte2=%u code=%u", secplus2::CommandType_to_string(p.type), p.nibble, p.byte1, p.byte2,
-                static_cast<unsigned>(this->tx_code_));
-            this->flags_.transmit_pending = false;
-            this->on_command_sent_.trigger();
+                static_cast<unsigned>(this->rolling_code_));
             return true;
         }
+        void increment_rolling_code_counter() { this->rolling_code_++; }
 
         FakeHost* host { nullptr };
         FakeHost* ratgdo_ { nullptr };
         bool line_busy { false };
-        secplus2::Command tx_packet_ { };
-        uint32_t tx_code_ { 0 };
         uint32_t rolling_code_ { 0 };
-        OnceCallbacks<void()> on_command_sent_;
-        struct {
-            uint8_t transmit_pending : 1;
-        } flags_ { };
     };
 #else
 #error "no protocol selected"
@@ -651,17 +631,15 @@ void dc_sp2_status(FakeHost* h, int nibble, int byte1, int byte2)
 }
 // The line is busy: packets wait until dc_sp2_transmit()
 void dc_sp2_line_busy(FakeHost* h, int busy) { h->protocol_.line_busy = busy; }
-// What Secplus2::loop() does while a packet is pending
+// What Secplus2::loop() does while a packet is queued
 void dc_sp2_transmit(FakeHost* h)
 {
-    if (h->protocol_.flags_.transmit_pending) {
-        h->protocol_.transmit();
+    if (h->protocol_.has_queued_packet()) {
+        h->protocol_.transmit_queued();
     }
 }
 // Secplus2::light_action(), lock_action() and query_status(): one packet each, which advances the
-// rolling code. These go through FakeProtocol::send_command(), as secplus2.cpp is not built here: a
-// fix for a packet sent between a door press and its release must land in Secplus2Door, or be
-// mirrored in FakeProtocol::send_command(), for the known_bug tests on it to pass.
+// rolling code. They queue through the real Secplus2Door, as Secplus2::send_command() does.
 void dc_sp2_light(FakeHost* h, int action)
 {
     using namespace esphome::ratgdo::secplus2;
@@ -673,6 +651,13 @@ void dc_sp2_lock(FakeHost* h, int action)
     h->protocol_.send_command(Command(CommandType::LOCK, static_cast<uint8_t>(action)));
 }
 void dc_sp2_query_status(FakeHost* h) { h->protocol_.send_command(esphome::ratgdo::secplus2::CommandType::GET_STATUS); }
+// Any other command, by its CommandType value, as the rest of Secplus2 sends them
+void dc_sp2_command(FakeHost* h, int type, int nibble, int byte1, int byte2)
+{
+    using namespace esphome::ratgdo::secplus2;
+    h->protocol_.send_command(Command(static_cast<CommandType>(type), static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1),
+        static_cast<uint8_t>(byte2)));
+}
 #endif
 
 #ifdef PROTOCOL_DRYCONTACT

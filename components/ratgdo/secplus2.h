@@ -63,11 +63,10 @@ namespace secplus2 {
         optional<Command> read_command();
         void handle_command(const Command& cmd);
 
-        void send_command(Command cmd, IncrementRollingCode increment = IncrementRollingCode::YES);
-        // Keep Secplus2Door's overload that takes a sent callback visible here
-        using Secplus2Door<Secplus2>::send_command;
+        // Queues the command; it goes out once the line is free (Secplus2Door)
+        void send_command(Command cmd);
         void encode_packet(Command cmd, WirePacket& packet);
-        bool transmit_packet();
+        bool transmit_packet(const Command& cmd);
 
         void query_status();
         void query_openings();
@@ -102,12 +101,10 @@ namespace secplus2 {
 
         // Larger structures
         single_observable<uint32_t> rolling_code_counter_ { 0 };
-        OnceCallbacks<void()> on_command_sent_;
         Traits traits_;
         RatgdoUART uart_;
 
-        // 19-byte arrays
-        WirePacket tx_packet_;
+        // 19-byte array
         WirePacket rx_packet_;
 
         // Small members at the end

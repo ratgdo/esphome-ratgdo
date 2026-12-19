@@ -52,8 +52,9 @@ namespace secplus2 {
 
     void Secplus2::loop()
     {
-        if (this->flags_.transmit_pending) {
-            if (!this->transmit_packet()) {
+        // Send what waits before reading; a packet waiting on a busy line keeps the loop here
+        if (this->has_queued_packet()) {
+            if (!this->transmit_queued()) {
                 return;
             }
         }
@@ -418,7 +419,7 @@ namespace secplus2 {
         ESP_LOG1(TAG, "Done handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type)));
     }
 
-    void Secplus2::send_command(Command command, IncrementRollingCode increment)
+    void Secplus2::send_command(Command command)
     {
         {
             uint8_t data[] = { command.byte2, command.byte1, command.nibble };
@@ -426,21 +427,7 @@ namespace secplus2 {
             char hex[hex_size];
             ESP_LOGD(TAG, "Send command: %s, data: %s", LOG_STR_ARG(CommandType_to_string(command.type)), format_hex_pretty_to(hex, data, 3));
         }
-        if (!this->flags_.transmit_pending) { // have an untransmitted packet
-            this->encode_packet(command, this->tx_packet_);
-            if (increment == IncrementRollingCode::YES) {
-                this->increment_rolling_code_counter();
-            }
-        } else {
-            // unlikely this would happed (unless not connected to GDO), we're ensuring any pending packet
-            // is transmitted each loop before doing anyting else
-            if (this->transmit_pending_start_ > 0) {
-                ESP_LOGW(TAG, "Have untransmitted packet, ignoring command: %s", LOG_STR_ARG(CommandType_to_string(command.type)));
-            } else {
-                ESP_LOGW(TAG, "Not connected to GDO, ignoring command: %s", LOG_STR_ARG(CommandType_to_string(command.type)));
-            }
-        }
-        this->transmit_packet();
+        this->queue_command(command);
     }
 
     void Secplus2::encode_packet(Command command, WirePacket& packet)
@@ -453,7 +440,7 @@ namespace secplus2 {
         encode_wireline(*this->rolling_code_counter_, fixed, data, packet);
     }
 
-    bool Secplus2::transmit_packet()
+    bool Secplus2::transmit_packet(const Command& cmd)
     {
         auto now = micros();
 
@@ -463,22 +450,25 @@ namespace secplus2 {
                     this->flags_.transmit_pending = true;
                     this->transmit_pending_start_ = millis();
                     ESP_LOGD(TAG, "Collision detected, waiting to send packet");
-                } else if (millis() - this->transmit_pending_start_ >= 5000) {
+                } else if (this->transmit_pending_start_ != 0 && millis() - this->transmit_pending_start_ >= 5000) {
                     this->transmit_pending_start_ = 0; // to indicate GDO not connected state
+                    ESP_LOGW(TAG, "Line busy for 5s, not connected to GDO? Commands wait in the queue");
                 }
                 return false;
             }
             delayMicroseconds(100);
         }
 
-        this->print_packet(LOG_STR("Sending packet"), this->tx_packet_);
+        // Encoded now, so the packet carries the rolling code current when it goes out
+        WirePacket packet;
+        this->encode_packet(cmd, packet);
+        this->print_packet(LOG_STR("Sending packet"), packet);
 
         this->uart_.transmit_secplus2_preamble();
-        this->uart_.write(this->tx_packet_, PACKET_LENGTH);
+        this->uart_.write(packet, PACKET_LENGTH);
 
         this->flags_.transmit_pending = false;
         this->transmit_pending_start_ = 0;
-        this->on_command_sent_.trigger();
         return true;
     }
 

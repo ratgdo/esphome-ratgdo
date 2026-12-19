@@ -5,7 +5,6 @@
 #include "ratgdo_state.h"
 
 #include <cstdint>
-#include <utility>
 
 namespace esphome::ratgdo::secplus2 {
 
@@ -46,11 +45,6 @@ ENUM_SPARSE(CommandType, uint16_t,
 inline bool operator==(const uint16_t cmd_i, const CommandType& cmd_e) { return cmd_i == static_cast<uint16_t>(cmd_e); }
 inline bool operator==(const CommandType& cmd_e, const uint16_t cmd_i) { return cmd_i == static_cast<uint16_t>(cmd_e); }
 
-enum class IncrementRollingCode {
-    NO,
-    YES,
-};
-
 struct Command {
     CommandType type;
     uint8_t nibble;
@@ -70,39 +64,49 @@ struct Command {
     }
 };
 
-// The door commands and status decoding of Secplus2, split out so unit tests can build them
-// against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
-// that derives from this one (CRTP): Secplus2 on the device. The state still lives in Host. The
+// The door commands, outgoing command queue and status decoding of Secplus2, split out so unit
+// tests can build them against a fake host instead of ESPHome, as DoorControl is for
+// RATGDOComponent. Host is the class that derives from this one (CRTP): Secplus2 on the device. The
 // definitions are in secplus2_door_impl.h, compiled once in secplus2.cpp.
+//
+// Commands wait in a fixed-size queue and go out in order. A packet is encoded with the rolling
+// code when it is transmitted, so codes go out in send order. A door press is followed by its
+// release 150 ms after the press went out, with the same code; nothing else is sent in between.
+// A newer door, light or lock command replaces a queued one of its kind that has not gone out, and
+// a query already queued is not queued twice. Queued commands carry no callbacks: the only thing
+// that waits on a packet is a press's release, scheduled once the press goes out, so a replaced
+// press leaves nothing waiting. A press already sent is never replaced; its release always goes out.
 template <typename Host>
 class Secplus2Door {
 public:
     void door_action(DoorAction action);
+
+    // sync() queues up to seven queries at once; room for a door, light and lock command on top
+    static constexpr uint8_t COMMAND_QUEUE_SIZE = 10;
 
 protected:
     void door_command(DoorAction action);
     // The door, light, lock, obstruction and learn states in a STATUS packet
     void status_received(const Command& cmd);
 
-    template <typename F>
-    void send_command(Command cmd, IncrementRollingCode increment, F&& on_sent)
-    {
-        // Only register the callback if the command will be accepted.
-        // If transmit_pending is set the command will be dropped, and
-        // a stale callback would fire when the previous pending packet
-        // transmits -- executing logic (e.g. the second phase of a
-        // door_command) at the wrong time.
-        //
-        // Register before send_command() because transmit_packet() may
-        // succeed immediately and call on_command_sent_.trigger() inline.
-        if (this->host_()->flags_.transmit_pending) {
-            return;
-        }
-        this->host_()->on_command_sent_(std::forward<F>(on_sent));
-        this->host_()->send_command(cmd, increment);
-    }
+    void queue_command(const Command& cmd);
+    // Sends what is queued while the line is free. False when a packet waits on a busy line.
+    bool transmit_queued();
+    // A packet is waiting to go out, now or once a release is due
+    bool has_queued_packet() const { return this->queue_count_ > 0 || this->release_ == ReleaseState::DUE; }
 
     Host* host_() { return static_cast<Host*>(this); }
+
+    enum class ReleaseState : uint8_t {
+        NONE,
+        WAITING, // a press went out; its release is not due yet and holds the queue
+        DUE, // the release goes out next
+    };
+
+    Command queue_[COMMAND_QUEUE_SIZE] { };
+    uint8_t queue_count_ { 0 };
+    ReleaseState release_ { ReleaseState::NONE };
+    uint8_t release_nibble_ { 0 };
 };
 
 } // namespace esphome::ratgdo::secplus2
