@@ -798,7 +798,9 @@ def test_sequence_goes_out_whole_or_not_at_all(
     sp2.free_line(5000)
     others = [t for t in sp2.transmits(m, codes=False) if not t.startswith("SET_TTC")]
     want = {"clear_all": 10, "clear_one": 3, "learn_on": 3, "learn_off": 3}[sequence]
-    assert len(others) == (want if sent else 0)
+    # A refused learn reads the opener's learn state back
+    refused = 1 if sequence.startswith("learn") else 0
+    assert len(others) == (want if sent else refused)
     assert len(sp2.logs("too full", m)) == (0 if sent else 1)
     assert sp2.logs("Command queue full", m) == []
 
@@ -946,3 +948,29 @@ def test_door_command_dropped_while_a_position_move_runs_keeps_its_stop(
         "DOOR_ACTION nibble=1 byte1=1 byte2=1",
         "DOOR_ACTION nibble=3 byte1=1 byte2=1",
     ]
+
+
+def test_stop_held_by_a_busy_line_keeps_the_close_behind_it(sp2: Door) -> None:
+    """The wait for the STOP's answer runs from its send, not from the Close press."""
+    sp2.obstruction_sensor().sp2_status("OPENING").line_busy()
+    m = sp2.mark()
+    sp2.close().wait(4000).free_line(1000).sp2_status("STOPPED").wait(500)
+    assert sp2.actions(m) == ["STOP", "CLOSE"], sp2.trace(m)
+    assert sp2.logs("did not answer the STOP", m) == []
+
+
+def test_learn_refused_by_a_full_queue_is_read_back(sp2: Door) -> None:
+    sp2.line_busy()
+    queue_ttc(sp2, range(sp2.queue_size - 2))
+    m = sp2.mark()
+    sp2.learn(True).free_line(5000)
+    sent = [t for t in sp2.transmits(m, codes=False) if not t.startswith("SET_TTC")]
+    assert sent == ["GET_STATUS nibble=0 byte1=0 byte2=0"]
+
+
+def test_stop_held_by_a_busy_line_and_never_answered_gives_up(sp2: Door) -> None:
+    """Once the held STOP goes out the wait for its answer starts, and ends: nothing is stuck."""
+    sp2.obstruction_sensor().sp2_status("OPENING").line_busy()
+    m = sp2.mark()
+    sp2.close().wait(4000).free_line(3600)
+    assert len(sp2.logs("did not answer the STOP", m)) == 1

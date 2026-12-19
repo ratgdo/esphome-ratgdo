@@ -70,7 +70,7 @@ void Secplus2Door<Host>::clear_paired_devices(PairedDevice kind)
 template <typename Host>
 void Secplus2Door<Host>::activate_learn()
 {
-    if (!this->fits_(LEARN_PACKETS)) {
+    if (!this->fits_(LEARN_PACKETS, true)) {
         return;
     }
     this->queue_command(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
@@ -81,7 +81,7 @@ void Secplus2Door<Host>::activate_learn()
 template <typename Host>
 void Secplus2Door<Host>::inactivate_learn()
 {
-    if (!this->fits_(LEARN_PACKETS)) {
+    if (!this->fits_(LEARN_PACKETS, true)) {
         return;
     }
     this->queue_command(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
@@ -91,10 +91,14 @@ void Secplus2Door<Host>::inactivate_learn()
 
 // A sequence goes out whole or not at all: half a clear or a learn press leaves the opener half done
 template <typename Host>
-bool Secplus2Door<Host>::fits_(size_t packets)
+bool Secplus2Door<Host>::fits_(size_t packets, bool read_back)
 {
     if (this->queue_.room() < packets) {
         ESP_LOGW(TAG, "Command queue too full for %u commands, not sending them", static_cast<unsigned>(packets));
+        if (read_back) {
+            // The Learn switch shows the state asked for: read the opener's back
+            this->queue_command(CommandType::GET_STATUS, DoorIntent::UNKNOWN, true);
+        }
         return false;
     }
     return true;

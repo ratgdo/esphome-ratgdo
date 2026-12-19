@@ -22,6 +22,8 @@ public:
     void door_action(DoorAction action, DoorIntent intent = DoorIntent::UNKNOWN);
     // Drops the door commands not yet sent; true if there were any
     bool cancel_queued_door_commands();
+    // A door command waits to go out
+    bool door_command_queued() const { return !this->queue_.empty() && this->queue_.front().is_door(); }
     // DoorControl's repeat of a press already sent: it replaces the door commands queued since
     void replace_queued_door_commands() { this->apply_(this->queue_.replace(CommandType::DOOR_ACTION)); }
 
@@ -69,7 +71,8 @@ protected:
     bool has_queued_packet() const { return !this->queue_.empty() || this->press_.release_pending; }
     // DoorControl's hooks for the door commands the queue removed (CommandQueue's mask)
     void apply_(uint8_t change);
-    bool fits_(size_t packets);
+    // read_back: queue a GET_STATUS if it does not fit, to correct the state shown
+    bool fits_(size_t packets, bool read_back = false);
     static constexpr size_t LEARN_PACKETS = 3; // two LEARN and the status
 
     Host* host_() { return static_cast<Host*>(this); }

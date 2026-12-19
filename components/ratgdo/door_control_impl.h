@@ -323,6 +323,11 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
             this->door_at_rest_(moving);
         }
 #else
+#ifdef PROTOCOL_SECPLUSV2
+        if (this->host_()->protocol_.door_command_queued()) {
+            return; // a busy line holds the STOP: the wait starts again when it goes out
+        }
+#endif
         if (this->host_()->door_pending_ == DoorPending::STOP) {
             ESP_LOGD(TAG, "No stop report yet; nothing waits behind the STOP"); // a slow coast, or a missed report
         } else {
@@ -800,6 +805,12 @@ void DoorControl<Host>::door_press_sent(DoorAction action, DoorIntent intent)
     press.before = *this->host_()->door_state;
     press.intent = intent;
     press.unanswered = true;
+    const DoorPending pending = this->host_()->door_pending_;
+    if (action == DoorAction::STOP && pending != DoorPending::NONE) {
+        // A busy line can hold the STOP: the wait for its answer runs from now
+        this->host_()->door_pending_ = DoorPending::NONE;
+        this->set_pending_(pending);
+    }
     if (action == DoorAction::CLOSE && press.before == DoorState::CLOSED) {
         // #298: openers answer a CLOSE at CLOSED with CLOSING and nothing after. Timed from the
         // CLOSE going out, after any closing delay or busy line
