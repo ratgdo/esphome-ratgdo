@@ -459,7 +459,7 @@ void RATGDOComponent::obstruction_loop()
     // are tricky because the voltage drops slowly when falling asleep and is high
     // without pulses when waking up
 
-    // If at least 3 low pulses are counted within 50ms, the door is awake, not
+    // If more than 3 low pulses are counted within 50ms, the door is awake, not
     // obstructed and we don't have to check anything else
 
     constexpr uint32_t CHECK_PERIOD = 50;
