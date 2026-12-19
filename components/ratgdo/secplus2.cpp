@@ -15,346 +15,344 @@ extern "C" {
 #include "secplus.h"
 }
 
-namespace esphome::ratgdo {
-namespace secplus2 {
+namespace esphome::ratgdo::secplus2 {
 
-    using namespace scheduler_ids;
+using namespace scheduler_ids;
 
-    ESPHOME_LOG_TAG(TAG, "ratgdo_secplus2");
+ESPHOME_LOG_TAG(TAG, "ratgdo_secplus2");
 
-    void Secplus2::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
-    {
-        this->ratgdo_ = ratgdo;
-        this->scheduler_ = scheduler;
-        this->tx_pin_ = tx_pin;
-        this->rx_pin_ = rx_pin;
+void Secplus2::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
+{
+    this->ratgdo_ = ratgdo;
+    this->scheduler_ = scheduler;
+    this->tx_pin_ = tx_pin;
+    this->rx_pin_ = rx_pin;
 
 #ifdef USE_ESP8266
-        this->uart_.begin(ratgdo->get_uart(), rx_pin, tx_pin);
+    this->uart_.begin(ratgdo->get_uart(), rx_pin, tx_pin);
 #else
-        this->uart_.begin(9600, RATGDO_UART_8N1, rx_pin->get_pin(), tx_pin->get_pin(), true);
+    this->uart_.begin(9600, RATGDO_UART_8N1, rx_pin->get_pin(), tx_pin->get_pin(), true);
 #endif
 
-        this->traits_.set_features(Traits::all());
-        this->last_status_ms_ = App.get_loop_component_start_time();
-        this->start_status_watchdog();
+    this->traits_.set_features(Traits::all());
+    this->last_status_ms_ = App.get_loop_component_start_time();
+    this->start_status_watchdog();
+}
+
+void Secplus2::wake_loop()
+{
+    App.wake_loop_threadsafe();
+}
+
+void Secplus2::receive_()
+{
+    auto cmd = this->read_command();
+    if (cmd) {
+        this->handle_command(*cmd);
+    }
+}
+
+void Secplus2::dump_config()
+{
+    ESP_LOGCONFIG(TAG,
+        "  Rolling Code Counter: %" PRIu32 "\n"
+        "  Client ID: %" PRIu64 "\n"
+        "  Protocol: SEC+ v2",
+        *this->rolling_code_counter_, this->client_id_);
+}
+
+void Secplus2::on_shutdown()
+{
+    this->uart_.on_shutdown();
+}
+
+void Secplus2::sync_helper()
+{
+    // Queues a query for every value still unknown
+    if (!this->sync_pass()) {
+        return;
     }
 
-    void Secplus2::wake_loop()
-    {
-        App.wake_loop_threadsafe();
-    }
-
-    void Secplus2::receive_()
-    {
-        auto cmd = this->read_command();
-        if (cmd) {
-            this->handle_command(*cmd);
+    // not sync-ed after 30s, notify failure
+    if (millis() - this->sync_start_ > 30000) {
+        ESP_LOGW(TAG, "Triggering sync failed actions.");
+        this->ratgdo_->sync_failed = true;
+    } else {
+        if (this->sync_tries_ % 3 == 0) {
+            this->sync_delay_ += this->sync_delay_ / 2;
         }
-    }
+        this->sync_tries_++;
+        // Capture only this so the callback stays within the scheduler's inline storage
+        this->scheduler_->set_timeout(this->ratgdo_, TIMEOUT_SYNC, this->sync_delay_, [this]() { this->sync_helper(); });
+    };
+}
 
-    void Secplus2::dump_config()
-    {
-        ESP_LOGCONFIG(TAG,
-            "  Rolling Code Counter: %" PRIu32 "\n"
-            "  Client ID: %" PRIu64 "\n"
-            "  Protocol: SEC+ v2",
-            *this->rolling_code_counter_, this->client_id_);
-    }
+void Secplus2::sync()
+{
+    this->scheduler_->cancel_timeout(this->ratgdo_, TIMEOUT_SYNC);
+    this->sync_start_ = millis();
+    this->sync_delay_ = 500;
+    this->sync_tries_ = 0;
+    this->sync_started();
+    this->sync_helper();
+}
 
-    void Secplus2::on_shutdown()
-    {
-        this->uart_.on_shutdown();
-    }
-
-    void Secplus2::sync_helper()
-    {
-        // Queues a query for every value still unknown
-        if (!this->sync_pass()) {
-            return;
-        }
-
-        // not sync-ed after 30s, notify failure
-        if (millis() - this->sync_start_ > 30000) {
-            ESP_LOGW(TAG, "Triggering sync failed actions.");
-            this->ratgdo_->sync_failed = true;
-        } else {
-            if (this->sync_tries_ % 3 == 0) {
-                this->sync_delay_ += this->sync_delay_ / 2;
-            }
-            this->sync_tries_++;
-            // Capture only this so the callback stays within the scheduler's inline storage
-            this->scheduler_->set_timeout(this->ratgdo_, TIMEOUT_SYNC, this->sync_delay_, [this]() { this->sync_helper(); });
-        };
-    }
-
-    void Secplus2::sync()
-    {
-        this->scheduler_->cancel_timeout(this->ratgdo_, TIMEOUT_SYNC);
-        this->sync_start_ = millis();
-        this->sync_delay_ = 500;
-        this->sync_tries_ = 0;
-        this->sync_started();
-        this->sync_helper();
-    }
-
-    void Secplus2::start_status_watchdog()
-    {
-        this->ratgdo_->set_interval(INTERVAL_STATUS_WATCHDOG, STATUS_WATCHDOG_POLL, [this]() {
-            // Rollover-safe: unsigned subtraction wraps correctly across millis() overflow.
-            const uint32_t now = App.get_loop_component_start_time();
-            if (static_cast<uint32_t>(now - this->last_status_ms_) > STATUS_WATCHDOG_TIMEOUT) {
-                ESP_LOGW(TAG, "No status received in 6 minutes, querying status");
-                this->query_status();
-                this->last_status_ms_ = now;
-            }
-        });
-    }
-
-    void Secplus2::light_action(LightAction action)
-    {
-        if (action == LightAction::UNKNOWN) {
-            return;
-        }
-        this->queue_command(Command(CommandType::LIGHT, static_cast<uint8_t>(action)));
-    }
-
-    void Secplus2::lock_action(LockAction action)
-    {
-        if (action == LockAction::UNKNOWN) {
-            return;
-        }
-        this->queue_command(Command(CommandType::LOCK, static_cast<uint8_t>(action)));
-    }
-
-    Result Secplus2::call(Args args)
-    {
-        using Tag = Args::Tag;
-        if (args.tag == Tag::query_status) {
+void Secplus2::start_status_watchdog()
+{
+    this->ratgdo_->set_interval(INTERVAL_STATUS_WATCHDOG, STATUS_WATCHDOG_POLL, [this]() {
+        // Rollover-safe: unsigned subtraction wraps correctly across millis() overflow.
+        const uint32_t now = App.get_loop_component_start_time();
+        if (static_cast<uint32_t>(now - this->last_status_ms_) > STATUS_WATCHDOG_TIMEOUT) {
+            ESP_LOGW(TAG, "No status received in 6 minutes, querying status");
             this->query_status();
-        } else if (args.tag == Tag::query_openings) {
-            this->query_openings();
-        } else if (args.tag == Tag::get_rolling_code_counter) {
-            return Result(RollingCodeCounter { std::addressof(this->rolling_code_counter_) });
-        } else if (args.tag == Tag::set_rolling_code_counter) {
-            this->set_rolling_code_counter(args.value.set_rolling_code_counter.counter);
-        } else if (args.tag == Tag::set_client_id) {
-            this->set_client_id(args.value.set_client_id.client_id);
-        } else if (args.tag == Tag::query_paired_devices) {
-            this->query_paired_devices(args.value.query_paired_devices.kind);
-        } else if (args.tag == Tag::query_paired_devices_all) {
-            this->query_paired_devices();
-        } else if (args.tag == Tag::clear_paired_devices) {
-            this->clear_paired_devices(args.value.clear_paired_devices.kind);
-        } else if (args.tag == Tag::activate_learn) {
-            this->activate_learn();
-        } else if (args.tag == Tag::inactivate_learn) {
-            this->inactivate_learn();
+            this->last_status_ms_ = now;
         }
-        return { };
+    });
+}
+
+void Secplus2::light_action(LightAction action)
+{
+    if (action == LightAction::UNKNOWN) {
+        return;
     }
+    this->queue_command(Command(CommandType::LIGHT, static_cast<uint8_t>(action)));
+}
 
-    optional<Command> Secplus2::read_command()
-    {
-        if (!this->flags_.rx_reading_msg) {
-            while (this->uart_.available()) {
-                uint8_t ser_byte = this->uart_.read();
-                this->rx_last_read_ = millis();
+void Secplus2::lock_action(LockAction action)
+{
+    if (action == LockAction::UNKNOWN) {
+        return;
+    }
+    this->queue_command(Command(CommandType::LOCK, static_cast<uint8_t>(action)));
+}
 
-                if (ser_byte != 0x55 && ser_byte != 0x01 && ser_byte != 0x00) {
-                    {
-                        char hex[format_hex_pretty_size(1)];
-                        ESP_LOG1(TAG, "Ignoring byte (%d): %s", this->rx_byte_count_, format_hex_pretty_to(hex, &ser_byte, 1));
-                    }
-                    this->rx_byte_count_ = 0;
-                    continue;
+Result Secplus2::call(Args args)
+{
+    using Tag = Args::Tag;
+    if (args.tag == Tag::query_status) {
+        this->query_status();
+    } else if (args.tag == Tag::query_openings) {
+        this->query_openings();
+    } else if (args.tag == Tag::get_rolling_code_counter) {
+        return Result(RollingCodeCounter { std::addressof(this->rolling_code_counter_) });
+    } else if (args.tag == Tag::set_rolling_code_counter) {
+        this->set_rolling_code_counter(args.value.set_rolling_code_counter.counter);
+    } else if (args.tag == Tag::set_client_id) {
+        this->set_client_id(args.value.set_client_id.client_id);
+    } else if (args.tag == Tag::query_paired_devices) {
+        this->query_paired_devices(args.value.query_paired_devices.kind);
+    } else if (args.tag == Tag::query_paired_devices_all) {
+        this->query_paired_devices();
+    } else if (args.tag == Tag::clear_paired_devices) {
+        this->clear_paired_devices(args.value.clear_paired_devices.kind);
+    } else if (args.tag == Tag::activate_learn) {
+        this->activate_learn();
+    } else if (args.tag == Tag::inactivate_learn) {
+        this->inactivate_learn();
+    }
+    return { };
+}
+
+optional<Command> Secplus2::read_command()
+{
+    if (!this->flags_.rx_reading_msg) {
+        while (this->uart_.available()) {
+            uint8_t ser_byte = this->uart_.read();
+            this->rx_last_read_ = millis();
+
+            if (ser_byte != 0x55 && ser_byte != 0x01 && ser_byte != 0x00) {
+                {
+                    char hex[format_hex_pretty_size(1)];
+                    ESP_LOG1(TAG, "Ignoring byte (%d): %s", this->rx_byte_count_, format_hex_pretty_to(hex, &ser_byte, 1));
                 }
-                this->rx_msg_start_ = ((this->rx_msg_start_ << 8) | ser_byte) & 0xffffff;
-                this->rx_byte_count_++;
+                this->rx_byte_count_ = 0;
+                continue;
+            }
+            this->rx_msg_start_ = ((this->rx_msg_start_ << 8) | ser_byte) & 0xffffff;
+            this->rx_byte_count_++;
 
-                // if we are at the start of a message, capture the next 16 bytes
-                if (this->rx_msg_start_ == 0x550100) {
-                    this->rx_packet_[0] = 0x55;
-                    this->rx_packet_[1] = 0x01;
-                    this->rx_packet_[2] = 0x00;
-                    this->rx_byte_count_ = 3;
+            // if we are at the start of a message, capture the next 16 bytes
+            if (this->rx_msg_start_ == 0x550100) {
+                this->rx_packet_[0] = 0x55;
+                this->rx_packet_[1] = 0x01;
+                this->rx_packet_[2] = 0x00;
+                this->rx_byte_count_ = 3;
 
-                    this->flags_.rx_reading_msg = true;
-                    break;
-                }
+                this->flags_.rx_reading_msg = true;
+                break;
             }
         }
-        if (this->flags_.rx_reading_msg) {
-            while (this->uart_.available()) {
-                uint8_t ser_byte = this->uart_.read();
-                this->rx_last_read_ = millis();
-                this->rx_packet_[this->rx_byte_count_] = ser_byte;
-                this->rx_byte_count_++;
+    }
+    if (this->flags_.rx_reading_msg) {
+        while (this->uart_.available()) {
+            uint8_t ser_byte = this->uart_.read();
+            this->rx_last_read_ = millis();
+            this->rx_packet_[this->rx_byte_count_] = ser_byte;
+            this->rx_byte_count_++;
 
-                this->rx_msg_start_ = ((this->rx_msg_start_ << 8) | ser_byte) & 0xffffff;
-                if (this->rx_msg_start_ == 0x550100) {
-                    ESP_LOGD(TAG, "Sync sequence found mid-packet. Discarding %d bytes and restarting.", this->rx_byte_count_ - 3);
-                    this->rx_packet_[0] = 0x55;
-                    this->rx_packet_[1] = 0x01;
-                    this->rx_packet_[2] = 0x00;
-                    this->rx_byte_count_ = 3;
-                    continue;
-                }
-
-                // ESP_LOG1(TAG, "Received byte (%d): %02X", this->rx_byte_count_, ser_byte);
-
-                if (this->rx_byte_count_ == PACKET_LENGTH) {
-                    this->flags_.rx_reading_msg = false;
-                    this->rx_byte_count_ = 0;
-                    this->print_packet(LOG_STR("Received packet"), this->rx_packet_);
-                    return this->decode_packet(this->rx_packet_);
-                }
+            this->rx_msg_start_ = ((this->rx_msg_start_ << 8) | ser_byte) & 0xffffff;
+            if (this->rx_msg_start_ == 0x550100) {
+                ESP_LOGD(TAG, "Sync sequence found mid-packet. Discarding %d bytes and restarting.", this->rx_byte_count_ - 3);
+                this->rx_packet_[0] = 0x55;
+                this->rx_packet_[1] = 0x01;
+                this->rx_packet_[2] = 0x00;
+                this->rx_byte_count_ = 3;
+                continue;
             }
 
-            if (millis() - this->rx_last_read_ > 100) {
-                // if we have a partial packet and it's been over 100ms since last byte was read,
-                // the rest is not coming (a full packet should be received in ~20ms),
-                // discard it so we can read the following packet correctly
-                ESP_LOGW(TAG, "Discard incomplete packet, length: %d", this->rx_byte_count_);
+            // ESP_LOG1(TAG, "Received byte (%d): %02X", this->rx_byte_count_, ser_byte);
+
+            if (this->rx_byte_count_ == PACKET_LENGTH) {
                 this->flags_.rx_reading_msg = false;
                 this->rx_byte_count_ = 0;
+                this->print_packet(LOG_STR("Received packet"), this->rx_packet_);
+                return this->decode_packet(this->rx_packet_);
             }
         }
 
+        if (millis() - this->rx_last_read_ > 100) {
+            // if we have a partial packet and it's been over 100ms since last byte was read,
+            // the rest is not coming (a full packet should be received in ~20ms),
+            // discard it so we can read the following packet correctly
+            ESP_LOGW(TAG, "Discard incomplete packet, length: %d", this->rx_byte_count_);
+            this->flags_.rx_reading_msg = false;
+            this->rx_byte_count_ = 0;
+        }
+    }
+
+    return { };
+}
+
+void Secplus2::print_packet(const esphome::LogString* prefix, const WirePacket& packet) const
+{
+    constexpr size_t hex_size = format_hex_pretty_size(PACKET_LENGTH);
+    char hex_buf[hex_size];
+    ESP_LOGD(TAG, "%s: [%s]", LOG_STR_ARG(prefix), format_hex_pretty_to(hex_buf, packet, PACKET_LENGTH));
+}
+
+optional<Command> Secplus2::decode_packet(const WirePacket& packet) const
+{
+    uint32_t rolling = 0;
+    uint64_t fixed = 0;
+    uint32_t data = 0;
+
+    int err = decode_wireline(packet, &rolling, &fixed, &data);
+    if (err < 0) {
+        ESP_LOGW(TAG, "Decode failed (parity error or invalid frame)");
         return { };
     }
 
-    void Secplus2::print_packet(const esphome::LogString* prefix, const WirePacket& packet) const
-    {
-        constexpr size_t hex_size = format_hex_pretty_size(PACKET_LENGTH);
-        char hex_buf[hex_size];
-        ESP_LOGD(TAG, "%s: [%s]", LOG_STR_ARG(prefix), format_hex_pretty_to(hex_buf, packet, PACKET_LENGTH));
+    uint16_t cmd = ((fixed >> 24) & 0xf00) | (data & 0xff);
+    data &= ~0xf000; // clear parity nibble
+
+    bool mine = (fixed & 0xFFFFFFFF) == this->client_id_;
+    ESP_LOG1(TAG, "received%s rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, mine ? LOG_STR_LITERAL(" mine") : LOG_STR_LITERAL(""), rolling, fixed, data);
+    if (mine) {
+        return { };
     }
 
-    optional<Command> Secplus2::decode_packet(const WirePacket& packet) const
-    {
-        uint32_t rolling = 0;
-        uint64_t fixed = 0;
-        uint32_t data = 0;
+    CommandType cmd_type = to_CommandType(cmd, CommandType::UNKNOWN);
+    uint8_t nibble = (data >> 8) & 0xff;
+    uint8_t byte1 = (data >> 16) & 0xff;
+    uint8_t byte2 = (data >> 24) & 0xff;
 
-        int err = decode_wireline(packet, &rolling, &fixed, &data);
-        if (err < 0) {
-            ESP_LOGW(TAG, "Decode failed (parity error or invalid frame)");
-            return { };
+    ESP_LOG1(TAG, "cmd=%03x (%s) byte2=%02x byte1=%02x nibble=%01x", cmd, LOG_STR_ARG(CommandType_to_string(cmd_type)), byte2, byte1, nibble);
+
+    return Command { cmd_type, nibble, byte1, byte2 };
+}
+
+void Secplus2::handle_command(const Command& cmd)
+{
+    ESP_LOG1(TAG, "Handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type)));
+
+    if (cmd.type == CommandType::STATUS) {
+        this->last_status_ms_ = App.get_loop_component_start_time();
+        this->status_received(cmd);
+    } else if (cmd.type == CommandType::LIGHT) {
+        this->ratgdo_->received(to_LightAction(cmd.nibble, LightAction::UNKNOWN));
+    } else if (cmd.type == CommandType::MOTOR_ON) {
+        this->ratgdo_->received(MotorState::ON);
+    } else if (cmd.type == CommandType::DOOR_ACTION) {
+        auto button_state = (cmd.byte1 & 1) == 1 ? ButtonState::PRESSED : ButtonState::RELEASED;
+        this->ratgdo_->received(button_state);
+    } else if (cmd.type == CommandType::MOTION) {
+        this->ratgdo_->received(MotionState::DETECTED);
+    } else if (cmd.type == CommandType::OPENINGS) {
+        this->sync_reply_received();
+        this->ratgdo_->received(Openings { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2), cmd.nibble });
+    } else if (cmd.type == CommandType::SET_TTC) {
+        this->ratgdo_->received(TimeToClose { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2) });
+    } else if (cmd.type == CommandType::PAIRED_DEVICES) {
+        this->sync_reply_received();
+        PairedDeviceCount pdc;
+        pdc.kind = to_PairedDevice(cmd.nibble, PairedDevice::UNKNOWN);
+        if (pdc.kind == PairedDevice::ALL) {
+            pdc.count = cmd.byte2;
+        } else if (pdc.kind == PairedDevice::REMOTE) {
+            pdc.count = cmd.byte2;
+        } else if (pdc.kind == PairedDevice::KEYPAD) {
+            pdc.count = cmd.byte2;
+        } else if (pdc.kind == PairedDevice::WALL_CONTROL) {
+            pdc.count = cmd.byte2;
+        } else if (pdc.kind == PairedDevice::ACCESSORY) {
+            pdc.count = cmd.byte2;
         }
+        this->ratgdo_->received(pdc);
+    } else if (cmd.type == CommandType::BATTERY_STATUS) {
+        this->ratgdo_->received(to_BatteryState(cmd.byte1, BatteryState::UNKNOWN));
+    }
 
-        uint16_t cmd = ((fixed >> 24) & 0xf00) | (data & 0xff);
-        data &= ~0xf000; // clear parity nibble
+    ESP_LOG1(TAG, "Done handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type)));
+}
 
-        bool mine = (fixed & 0xFFFFFFFF) == this->client_id_;
-        ESP_LOG1(TAG, "received%s rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, mine ? LOG_STR_LITERAL(" mine") : LOG_STR_LITERAL(""), rolling, fixed, data);
-        if (mine) {
-            return { };
+void Secplus2::encode_packet(Command command, uint32_t rolling_code, WirePacket& packet)
+{
+    auto cmd = static_cast<uint64_t>(command.type);
+    uint64_t fixed = ((cmd & ~0xff) << 24) | this->client_id_;
+    uint32_t data = (static_cast<uint32_t>(command.byte2) << 24) | (static_cast<uint32_t>(command.byte1) << 16) | (static_cast<uint32_t>(command.nibble) << 8) | (static_cast<uint32_t>(cmd) & 0xff);
+
+    ESP_LOG1(TAG, "Encode rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, rolling_code, fixed, data);
+    encode_wireline(rolling_code, fixed, data, packet);
+}
+
+bool Secplus2::transmit_packet(const Command& cmd, uint32_t rolling_code)
+{
+    auto now = micros();
+
+    while (micros() - now < 1300) {
+        if (this->rx_pin_->digital_read()) {
+            return false; // a collision: Secplus2Door retries on a later loop()
         }
-
-        CommandType cmd_type = to_CommandType(cmd, CommandType::UNKNOWN);
-        uint8_t nibble = (data >> 8) & 0xff;
-        uint8_t byte1 = (data >> 16) & 0xff;
-        uint8_t byte2 = (data >> 24) & 0xff;
-
-        ESP_LOG1(TAG, "cmd=%03x (%s) byte2=%02x byte1=%02x nibble=%01x", cmd, LOG_STR_ARG(CommandType_to_string(cmd_type)), byte2, byte1, nibble);
-
-        return Command { cmd_type, nibble, byte1, byte2 };
+        delayMicroseconds(100);
     }
 
-    void Secplus2::handle_command(const Command& cmd)
-    {
-        ESP_LOG1(TAG, "Handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type)));
+    // Encoded now, with the code Secplus2Door picked as it goes out
+    WirePacket packet;
+    this->encode_packet(cmd, rolling_code, packet);
+    this->print_packet(LOG_STR("Sending packet"), packet);
 
-        if (cmd.type == CommandType::STATUS) {
-            this->last_status_ms_ = App.get_loop_component_start_time();
-            this->status_received(cmd);
-        } else if (cmd.type == CommandType::LIGHT) {
-            this->ratgdo_->received(to_LightAction(cmd.nibble, LightAction::UNKNOWN));
-        } else if (cmd.type == CommandType::MOTOR_ON) {
-            this->ratgdo_->received(MotorState::ON);
-        } else if (cmd.type == CommandType::DOOR_ACTION) {
-            auto button_state = (cmd.byte1 & 1) == 1 ? ButtonState::PRESSED : ButtonState::RELEASED;
-            this->ratgdo_->received(button_state);
-        } else if (cmd.type == CommandType::MOTION) {
-            this->ratgdo_->received(MotionState::DETECTED);
-        } else if (cmd.type == CommandType::OPENINGS) {
-            this->sync_reply_received();
-            this->ratgdo_->received(Openings { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2), cmd.nibble });
-        } else if (cmd.type == CommandType::SET_TTC) {
-            this->ratgdo_->received(TimeToClose { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2) });
-        } else if (cmd.type == CommandType::PAIRED_DEVICES) {
-            this->sync_reply_received();
-            PairedDeviceCount pdc;
-            pdc.kind = to_PairedDevice(cmd.nibble, PairedDevice::UNKNOWN);
-            if (pdc.kind == PairedDevice::ALL) {
-                pdc.count = cmd.byte2;
-            } else if (pdc.kind == PairedDevice::REMOTE) {
-                pdc.count = cmd.byte2;
-            } else if (pdc.kind == PairedDevice::KEYPAD) {
-                pdc.count = cmd.byte2;
-            } else if (pdc.kind == PairedDevice::WALL_CONTROL) {
-                pdc.count = cmd.byte2;
-            } else if (pdc.kind == PairedDevice::ACCESSORY) {
-                pdc.count = cmd.byte2;
-            }
-            this->ratgdo_->received(pdc);
-        } else if (cmd.type == CommandType::BATTERY_STATUS) {
-            this->ratgdo_->received(to_BatteryState(cmd.byte1, BatteryState::UNKNOWN));
-        }
+    this->uart_.transmit_secplus2_preamble();
+    this->uart_.write(packet, PACKET_LENGTH);
+    return true;
+}
 
-        ESP_LOG1(TAG, "Done handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type)));
-    }
+void Secplus2::increment_rolling_code_counter(int delta)
+{
+    this->rolling_code_counter_ = (*this->rolling_code_counter_ + delta) & 0xfffffff;
+}
 
-    void Secplus2::encode_packet(Command command, uint32_t rolling_code, WirePacket& packet)
-    {
-        auto cmd = static_cast<uint64_t>(command.type);
-        uint64_t fixed = ((cmd & ~0xff) << 24) | this->client_id_;
-        uint32_t data = (static_cast<uint32_t>(command.byte2) << 24) | (static_cast<uint32_t>(command.byte1) << 16) | (static_cast<uint32_t>(command.nibble) << 8) | (static_cast<uint32_t>(cmd) & 0xff);
+void Secplus2::set_rolling_code_counter(uint32_t counter)
+{
+    ESP_LOGV(TAG, "Set rolling code counter to %" PRIu32, counter);
+    this->rolling_code_counter_ = counter;
+}
 
-        ESP_LOG1(TAG, "Encode rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, rolling_code, fixed, data);
-        encode_wireline(rolling_code, fixed, data, packet);
-    }
+void Secplus2::set_client_id(uint64_t client_id)
+{
+    this->client_id_ = client_id & 0xFFFFFFFF;
+}
 
-    bool Secplus2::transmit_packet(const Command& cmd, uint32_t rolling_code)
-    {
-        auto now = micros();
-
-        while (micros() - now < 1300) {
-            if (this->rx_pin_->digital_read()) {
-                return false; // a collision: Secplus2Door retries on a later loop()
-            }
-            delayMicroseconds(100);
-        }
-
-        // Encoded now, with the code Secplus2Door picked as it goes out
-        WirePacket packet;
-        this->encode_packet(cmd, rolling_code, packet);
-        this->print_packet(LOG_STR("Sending packet"), packet);
-
-        this->uart_.transmit_secplus2_preamble();
-        this->uart_.write(packet, PACKET_LENGTH);
-        return true;
-    }
-
-    void Secplus2::increment_rolling_code_counter(int delta)
-    {
-        this->rolling_code_counter_ = (*this->rolling_code_counter_ + delta) & 0xfffffff;
-    }
-
-    void Secplus2::set_rolling_code_counter(uint32_t counter)
-    {
-        ESP_LOGV(TAG, "Set rolling code counter to %" PRIu32, counter);
-        this->rolling_code_counter_ = counter;
-    }
-
-    void Secplus2::set_client_id(uint64_t client_id)
-    {
-        this->client_id_ = client_id & 0xFFFFFFFF;
-    }
-
-} // namespace secplus2
-} // namespace esphome::ratgdo
+} // namespace esphome::ratgdo::secplus2
 
 // Secplus2's door commands and status decoding (secplus2_door.h); it uses TAG above
 #define RATGDO_SECPLUS2_DOOR_IMPL
