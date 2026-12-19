@@ -46,6 +46,10 @@ void Secplus2Door<Host>::clear_paired_devices(PairedDevice kind)
     if (kind == PairedDevice::UNKNOWN) {
         return;
     }
+    // Four clears, the status and five counts; or one clear, the status and its count
+    if (!this->fits_(kind == PairedDevice::ALL ? 10 : 3)) {
+        return;
+    }
     ESP_LOGW(TAG, "Clear paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
     if (kind == PairedDevice::ALL) {
         // The opener has no clear for all of them: one clear per kind
@@ -66,6 +70,9 @@ void Secplus2Door<Host>::clear_paired_devices(PairedDevice kind)
 template <typename Host>
 void Secplus2Door<Host>::activate_learn()
 {
+    if (!this->fits_(LEARN_PACKETS)) {
+        return;
+    }
     this->queue_command(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
     this->queue_command(Command(CommandType::LEARN, LEARN_NIBBLE_ACTIVATE));
     this->query_status();
@@ -74,9 +81,23 @@ void Secplus2Door<Host>::activate_learn()
 template <typename Host>
 void Secplus2Door<Host>::inactivate_learn()
 {
+    if (!this->fits_(LEARN_PACKETS)) {
+        return;
+    }
     this->queue_command(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
     this->queue_command(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
     this->query_status();
+}
+
+// A sequence goes out whole or not at all: half a clear or a learn press leaves the opener half done
+template <typename Host>
+bool Secplus2Door<Host>::fits_(size_t packets)
+{
+    if (this->queue_.room() < packets) {
+        ESP_LOGW(TAG, "Command queue too full for %u commands, not sending them", static_cast<unsigned>(packets));
+        return false;
+    }
+    return true;
 }
 
 template <typename Host>
@@ -128,6 +149,9 @@ void Secplus2Door<Host>::apply_(uint8_t change)
     }
     if (change & CommandQueue::DOOR_DROPPED) {
         this->host_()->ratgdo_->door_command_dropped();
+    }
+    if (change & CommandQueue::READ_BACK) {
+        this->query_status(); // the state shown may not be the opener's; merges with a queued one
     }
     if (!this->has_queued_packet()) {
         this->line_free_(); // nothing left to wait for the line

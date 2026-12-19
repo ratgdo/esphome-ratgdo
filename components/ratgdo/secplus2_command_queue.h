@@ -56,6 +56,9 @@ public:
     // What an operation removed, as a mask: DoorControl's hooks run on it
     static constexpr uint8_t DOOR_REPLACED = 1; // a door command gave way to a newer one
     static constexpr uint8_t DOOR_DROPPED = 2; // a door command was removed without a replacement
+    static constexpr uint8_t READ_BACK = 4; // a light or lock command was dropped or toggled back
+    // Room for commands other than door commands: the last slot is kept for one
+    size_t room() const { return SIZE - 1 > this->entries_.size() ? SIZE - 1 - this->entries_.size() : 0; }
 
     uint8_t add(const Command& cmd, bool toggle_closes = false);
     // Removes every queued command of this type, as a newer absolute one does

@@ -22,7 +22,7 @@ from .door import (
 )
 
 OFF, ON = 0, 1
-REPLACED, DROPPED = 1, 2  # CommandQueue::DOOR_REPLACED, DOOR_DROPPED
+REPLACED, DROPPED, READ_BACK = 1, 2, 4  # CommandQueue's change bits
 
 
 class Queue:
@@ -113,7 +113,7 @@ def test_newer_door_command_replaces_queued_ones_and_reports_it(q: Queue) -> Non
 def test_two_queued_toggles_cancel(q: Queue, type_: int) -> None:
     first = q.add(type_, TOGGLE)
     second = q.add(type_, TOGGLE)
-    assert (first, second) == (0, DROPPED if type_ == DOOR_ACTION else 0)
+    assert (first, second) == (0, DROPPED if type_ == DOOR_ACTION else READ_BACK)
     assert q.contents() == []
 
 
@@ -179,6 +179,16 @@ def test_stop_into_a_queue_of_other_commands_fits(q: Queue) -> None:
     assert q.door(STOP) == 0
     assert q.contents()[0] == "DOOR_ACTION nibble=3 byte1=1 byte2=1"
     assert len(q.contents()) == size
+
+
+@pytest.mark.parametrize(
+    ("type_", "change"), [(LIGHT, READ_BACK), (LOCK, READ_BACK), (SET_TTC, 0)]
+)
+def test_light_or_lock_refused_by_a_full_queue_asks_for_a_read_back(
+    q: Queue, type_: int, change: int
+) -> None:
+    q.ttc(range(q.sp2.queue_size))
+    assert q.add(type_, OPEN) == change
 
 
 def test_door_command_refused_by_a_full_queue_is_reported_dropped(q: Queue) -> None:

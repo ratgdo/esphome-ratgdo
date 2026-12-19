@@ -78,6 +78,8 @@ protected:
     bool has_queued_packet() const { return !this->queue_.empty() || this->press_.release_pending; }
     // DoorControl's hooks for the door commands the queue removed (CommandQueue's mask)
     void apply_(uint8_t change);
+    bool fits_(size_t packets);
+    static constexpr size_t LEARN_PACKETS = 3; // two LEARN and the status
 
     Host* host_() { return static_cast<Host*>(this); }
     const Host* host_() const { return static_cast<const Host*>(this); }

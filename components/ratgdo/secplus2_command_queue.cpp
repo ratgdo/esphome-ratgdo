@@ -84,7 +84,8 @@ uint8_t CommandQueue::add(const Command& cmd, bool toggle_closes)
                 e.marked = false;
             }
             q.marked = true;
-            return this->remove_marked_(Removal::TOGGLED_BACK);
+            // A STATUS between the two can have shown the first one's state: read it again
+            return this->remove_marked_(Removal::TOGGLED_BACK) | (added.is_door() ? 0 : READ_BACK);
         }
     } else if (kind == Kind::ABSOLUTE) {
         change = this->replace(added.type);
@@ -94,7 +95,8 @@ uint8_t CommandQueue::add(const Command& cmd, bool toggle_closes)
     // other, so only a toggle queued behind an absolute command can find the queue full
     if (this->entries_.size() >= (added.is_door() ? SIZE : SIZE - 1)) {
         ESP_LOGW(TAG, "Command queue full, dropping %s", LOG_STR_ARG(CommandType_to_string(added.type)));
-        return change | (added.is_door() ? DOOR_DROPPED : 0);
+        const bool shown = added.type == CommandType::LIGHT || added.type == CommandType::LOCK;
+        return change | (added.is_door() ? DOOR_DROPPED : (shown ? READ_BACK : 0));
     }
     // Door commands go ahead of every other kind
     size_t doors = 0;

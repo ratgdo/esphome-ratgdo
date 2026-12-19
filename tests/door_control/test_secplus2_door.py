@@ -768,3 +768,58 @@ def test_position_move_aged_out_calls_off_its_stop(sp2: Door) -> None:
     sp2.wait(5100).free_line(100)
     assert sp2.transmits(m) == []
     assert not sp2.timer_pending("move_to_position")
+
+
+@pytest.mark.parametrize(
+    ("queued", "sequence", "sent"),
+    [
+        (13, "clear_all", False),
+        (5, "clear_all", True),
+        (12, "clear_one", True),
+        (13, "clear_one", False),
+        (14, "learn_on", False),
+        (14, "learn_off", False),
+        (12, "learn_on", True),
+    ],
+)
+def test_sequence_goes_out_whole_or_not_at_all(
+    sp2: Door, queued: int, sequence: str, sent: bool
+) -> None:
+    """Half a clear or half a learn press would leave the opener half done."""
+    sp2.line_busy()
+    queue_ttc(sp2, range(queued))
+    m = sp2.mark()
+    if sequence == "clear_all":
+        sp2.clear_paired(0)
+    elif sequence == "clear_one":
+        sp2.clear_paired(1)
+    else:
+        sp2.learn(sequence == "learn_on")
+    sp2.free_line(5000)
+    others = [t for t in sp2.transmits(m, codes=False) if not t.startswith("SET_TTC")]
+    want = {"clear_all": 10, "clear_one": 3, "learn_on": 3, "learn_off": 3}[sequence]
+    assert len(others) == (want if sent else 0)
+    assert len(sp2.logs("too full", m)) == (0 if sent else 1)
+    assert sp2.logs("Command queue full", m) == []
+
+
+def test_light_toggled_back_is_read_back(sp2: Door) -> None:
+    """A STATUS between two toggles that cancel may have shown the first one's state."""
+    sp2.sp2_status("CLOSED").line_busy()
+    m = sp2.mark()
+    sp2.light("TOGGLE").light("TOGGLE").free_line(1000)
+    assert sp2.transmits(m, codes=False) == ["GET_STATUS nibble=0 byte1=0 byte2=0"]
+
+
+def test_light_dropped_from_a_full_queue_merges_its_read_back(sp2: Door) -> None:
+    """The read-back of a dropped light can only merge with a GET_STATUS already at the tail."""
+    sp2.line_busy()
+    queue_ttc(sp2, range(sp2.queue_size - 2))
+    sp2.query_status()
+    m = sp2.mark()
+    sp2.light(True)
+    assert len(sp2.logs("Command queue full, dropping LIGHT", m)) == 1
+    sp2.free_line(5000)
+    assert [
+        t for t in sp2.transmits(m, codes=False) if not t.startswith("SET_TTC")
+    ] == ["GET_STATUS nibble=0 byte1=0 byte2=0"]
