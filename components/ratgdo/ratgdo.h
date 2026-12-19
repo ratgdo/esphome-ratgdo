@@ -259,7 +259,7 @@ public:
     void received(const Openings openings);
     void received(const TtcLimit limit);
     void received(const TtcCountdown countdown);
-    void received(const TtcStateMsg msg);
+    void received(const TtcState ttc_state);
     void received(const PairedDeviceCount pdc);
     void received(const BatteryState pdc);
 

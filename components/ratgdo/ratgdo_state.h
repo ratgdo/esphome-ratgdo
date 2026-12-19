@@ -144,26 +144,20 @@ struct TtcCountdown {
     uint16_t seconds;
 };
 
-// Raw byte1 from a TTC_STATE message, not yet mapped to TtcState.
-struct TtcStateMsg {
-    uint8_t value;
-};
-
-// Values are prefixed with TTC_ (unlike other enums in this file) because
-// plain names like DISABLED and UNKNOWN collide with #define macros in
-// vendored ESP32 core headers (e.g. Arduino's interrupt-mode DISABLED) on
-// boards using framework: arduino - enum class scoping doesn't protect
-// against the preprocessor, which substitutes any matching macro name
-// wherever it appears as a token, including inside this ENUM() invocation.
-ENUM(TtcState, uint8_t,
-    (TTC_UNKNOWN, 0),
-    (TTC_ENABLED_READY, 1),
-    (TTC_ENABLED_COUNTING, 2),
-    (TTC_ENABLED_HOLDING, 3),
-    (TTC_DISABLED, 4),
-    (TTC_INITIALIZING_ENABLED, 5),
-    (TTC_INITIALIZING_DISABLED, 6),
-    (TTC_CLOSING_ALERT, 7)) // countdown ended; light-flash/beeper warning before the door actually closes
+// The byte1 of a Security+ 2.0 TTC_STATE message. Prefixed with TTC_
+// because plain names like DISABLED and UNKNOWN collide with #define
+// macros in vendored Arduino core headers, and the preprocessor ignores
+// enum class scoping. A wall control acknowledges a broadcast with 0x01,
+// which is not a state and decodes as TTC_UNKNOWN.
+ENUM_SPARSE(TtcState, uint8_t,
+    (TTC_UNKNOWN, 0x00),
+    (TTC_ENABLED_COUNTING, 0x02),
+    (TTC_DISABLED, 0x09), // the limit is 0
+    (TTC_ENABLED_HOLDING, 0x0a),
+    (TTC_CLOSING_ALERT, 0x0b), // countdown ended; the lights flash and it beeps for about 8s before closing
+    (TTC_ENABLED_READY, 0x0c), // enabled, not counting
+    (TTC_INITIALIZING_ENABLED, 0x0d), // after an opener reboot, until the door opens
+    (TTC_INITIALIZING_DISABLED, 0x0e))
 
 // True when TTC is enabled but not currently active: the door isn't open,
 // no broadcast has been seen yet this cycle, or the watchdog assumed comms
@@ -192,11 +186,8 @@ inline constexpr bool ttc_is_enabled(TtcState state)
     return ttc_is_ready(state) || ttc_is_counting(state) || ttc_is_holding(state);
 }
 
-// True when the GDO hasn't confirmed a real TTC state yet - a fault/pending
-// signal (see TTC_INITIALIZING_ENABLED/TTC_INITIALIZING_DISABLED in
-// secplus2.h), not a state to act on. TTC_ACTION commands sent while in
-// this state are silently dropped by the GDO, so nothing here should
-// attempt to change TTC state - only ever reflect/reject.
+// True when the GDO hasn't confirmed a real TTC state yet; it drops a
+// TTC_ACTION sent in this state.
 inline constexpr bool ttc_is_initializing(TtcState state)
 {
     return state == TtcState::TTC_INITIALIZING_ENABLED || state == TtcState::TTC_INITIALIZING_DISABLED;

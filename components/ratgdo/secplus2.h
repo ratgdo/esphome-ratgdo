@@ -30,27 +30,6 @@ namespace secplus2 {
     static constexpr uint32_t STATUS_WATCHDOG_POLL = 60000; // check once per minute
     typedef uint8_t WirePacket[PACKET_LENGTH];
 
-    // Named values for TTC_STATE message's byte1. (All are sent by GDO, except for 1.)
-    // Values are prefixed with TTC_ (unlike other enums in this file) because
-    // plain names can collide with #define macros in vendored ESP32 core
-    // headers on boards using framework: arduino - enum class scoping
-    // doesn't protect against the preprocessor, which substitutes any
-    // matching macro name wherever it appears as a token, including inside
-    // this ENUM_SPARSE() invocation.
-    ENUM_SPARSE(TtcStateCode, uint8_t,
-        (TTC_UNKNOWN, 0),
-        (TTC_WALL_CONTROL_ACK, 0x01), // sent by a wall control acknowledging a TTC_STATE broadcast
-        (TTC_ENABLED_COUNTING, 0x02), // TTC is configured and counting down
-        (TTC_DISABLED, 0x09), // TTC is disabled (limit is set to 0)
-        (TTC_ENABLED_HOLDING, 0x0a), // TTC is configured, but on hold
-        (TTC_CLOSING_ALERT, 0x0b), // Countdown ended, light-flash/beeper warning pre-close period
-        (TTC_ENABLED_READY, 0x0c), // TTC is configured, but not running
-        (TTC_INITIALIZING_ENABLED, 0x0d), // TTC starting up, will end up enabled. Transitions to ENABLED_* later.
-        (TTC_INITIALIZING_DISABLED, 0x0e)) // Same as TTC_INITIALIZING_ENABLED, but transitions to TTC_DISABLED later.
-
-    inline bool operator==(const uint8_t val, const TtcStateCode& code) { return val == static_cast<uint8_t>(code); }
-    inline bool operator==(const TtcStateCode& code, const uint8_t val) { return val == static_cast<uint8_t>(code); }
-
     class Secplus2 final : public Secplus2Door<Secplus2> {
         friend class Secplus2Door<Secplus2>;
 

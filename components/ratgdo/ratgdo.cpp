@@ -478,56 +478,10 @@ void RATGDOComponent::received(const TtcCountdown countdown)
     }
 }
 
-// Handle TTC_STATE messages. Most are from the GDO, but some are not.
-// This is what RATGDO follows to know whether the TTC is disabled,
-// enabled, counting, holding, etc. The state value is in byte1.
-//
-// WALL_CONTROL_ACK is a wall control acknowledging a TTC_STATE broadcast -
-// in live captures, the ack always followed the COUNTING state by 0-200ms
-// (confirmed via live capture).
-// INITIALIZING_ENABLED/INITIALIZING_DISABLED are GDO-side TTC startup messages seen after reboot,
-// and progress forward by opening the door. CLOSING_ALERT is the GDO's
-// light-flash/beeper warning after the countdown ends, roughly 8s before
-// the door actually starts closing (confirmed via live capture).
-void RATGDOComponent::received(const TtcStateMsg msg)
+// The opener's TTC state is what the TTC entities follow
+void RATGDOComponent::received(const TtcState state)
 {
-#ifdef PROTOCOL_SECPLUSV2
-    using secplus2::TtcStateCode;
-    using secplus2::TtcStateCode_to_string;
-    auto code = static_cast<TtcStateCode>(msg.value);
-
-    ESP_LOGD(TAG, "TTC state from wire: %s (0x%02x)", LOG_STR_ARG(TtcStateCode_to_string(code)), msg.value);
-
-    TtcState state;
-    switch (code) {
-    case TtcStateCode::TTC_ENABLED_COUNTING:
-        state = TtcState::TTC_ENABLED_COUNTING;
-        break;
-    case TtcStateCode::TTC_ENABLED_HOLDING:
-        state = TtcState::TTC_ENABLED_HOLDING;
-        break;
-    case TtcStateCode::TTC_ENABLED_READY:
-        state = TtcState::TTC_ENABLED_READY;
-        break;
-    case TtcStateCode::TTC_DISABLED:
-        state = TtcState::TTC_DISABLED;
-        break;
-    case TtcStateCode::TTC_INITIALIZING_ENABLED:
-        state = TtcState::TTC_INITIALIZING_ENABLED;
-        break;
-    case TtcStateCode::TTC_INITIALIZING_DISABLED:
-        state = TtcState::TTC_INITIALIZING_DISABLED;
-        break;
-    case TtcStateCode::TTC_CLOSING_ALERT:
-        state = TtcState::TTC_CLOSING_ALERT;
-        break;
-    case TtcStateCode::TTC_WALL_CONTROL_ACK:
-        // Not a real TTC state - just a wall control acknowledging a
-        // TTC_STATE broadcast it observed. Nothing to update.
-        return;
-    default:
-        return; // genuinely unrecognized byte1 - already logged above
-    }
+    ESP_LOGD(TAG, "TTC state=%s", LOG_STR_ARG(TtcState_to_string(state)));
 
     bool was_counting = ttc_is_counting(*this->ttc_state);
 
@@ -571,7 +525,6 @@ void RATGDOComponent::received(const TtcStateMsg msg)
         // Not counting and not initializing (e.g. HOLD, READY, DISABLED)
         this->stop_ttc_watchdog_and_decrementer();
     }
-#endif
 }
 
 void RATGDOComponent::received(const BatteryState battery_state)

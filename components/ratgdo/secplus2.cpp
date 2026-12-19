@@ -421,7 +421,10 @@ namespace secplus2 {
         } else if (cmd.type == CommandType::TTC_COUNTDOWN) {
             this->ratgdo_->received(TtcCountdown { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2) });
         } else if (cmd.type == CommandType::TTC_STATE) {
-            this->ratgdo_->received(TtcStateMsg { cmd.byte1 });
+            auto state = to_TtcState(cmd.byte1, TtcState::TTC_UNKNOWN);
+            if (state != TtcState::TTC_UNKNOWN) {
+                this->ratgdo_->received(state);
+            }
         } else if (cmd.type == CommandType::PAIRED_DEVICES) {
             PairedDeviceCount pdc;
             pdc.kind = to_PairedDevice(cmd.nibble, PairedDevice::UNKNOWN);
