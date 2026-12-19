@@ -58,9 +58,6 @@ class Opener:
         self.report_at: int | None = None
         self.position = 0.0 if state == "CLOSED" else 1.0
         self.positions = [self.position]
-        self.toggle_reversed_close = (
-            False  # a TOGGLE at STOPPED after closing, which opens
-        )
         self.seen = door.mark()
         door.sp2_status(state)
 
@@ -102,8 +99,6 @@ class Opener:
         elif action == STOP and moving:
             new = "STOPPED"
         elif action == TOGGLE:
-            if self.state == "STOPPED" and self.last_move == "CLOSING":
-                self.toggle_reversed_close = True
             new = {
                 "OPEN": "CLOSING",
                 "CLOSED": "OPENING",
@@ -545,7 +540,7 @@ LAST_WINS_SEQUENCES = [
     ("close", "open", "close", "open", "close"),
     ("open", "close", "stop", "open", "close"),
 ]
-LAST_WINS_GAPS_MS = [0, 150, 300, 1000]
+LAST_WINS_GAPS_MS = [0, 80, 150, 300, 1000]
 LAST_WINS_STARTS = ["CLOSED", "OPEN", "CLOSING"]
 
 
@@ -574,22 +569,28 @@ TOGGLE_REVERSES = {
     "close-stop-close-150-OPEN",
     "close-stop-close-300-CLOSING",
     "close-stop-close-300-OPEN",
+    "close-stop-close-80-CLOSING",
+    "close-stop-close-80-OPEN",
     "open-close-stop-open-close-0-CLOSING",
     "open-stop-close-0-CLOSING",
     "stop-close-0-CLOSING",
     "stop-close-1000-CLOSING",
     "stop-close-150-CLOSING",
     "stop-close-300-CLOSING",
+    "stop-close-80-CLOSING",
     "stop-close-close-0-CLOSING",
     "stop-close-close-1000-CLOSING",
     "stop-close-close-150-CLOSING",
     "stop-close-close-300-CLOSING",
+    "stop-close-close-80-CLOSING",
     "stop-open-close-0-CLOSING",
     "stop-open-close-150-CLOSING",
+    "stop-open-close-80-CLOSING",
     "stop-stop-close-0-CLOSING",
     "stop-stop-close-1000-CLOSING",
     "stop-stop-close-150-CLOSING",
     "stop-stop-close-300-CLOSING",
+    "stop-stop-close-80-CLOSING",
 }
 
 
