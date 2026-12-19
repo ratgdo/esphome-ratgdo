@@ -147,6 +147,8 @@ ratgdo's own line inversion stays as it is).
 - Wiring (3.3 V on both sides): fake TX to the board's `input_gdo_pin` (D2 on the D1 mini builds), fake RX
   to `output_gdo_pin` (D1), grounds together. Flash `templates/secplus1_fake_opener.yaml` (set `variant`
   and the two pins) to the spare ESP32.
+- On a classic ESP32 (ESP32-D0WD) set `wifi: power_save_mode: none` in the test builds; with the default
+  its API log lines arrive in bursts up to 3 s late, which breaks the event triggers below.
 - With no wall panel on the line, ratgdo switches to wall panel emulation about 35 s after boot and
   sends the status queries itself. The fake's log shows `rx 0x38 -> door 0x05` about once a second when
   the line works.
@@ -166,7 +168,10 @@ ratgdo's own line inversion stays as it is).
 
 A case that needs a command inside a short window waits for an event, not the clock: a command delay of
 `"T1+0.2"` is 0.2 s after the fake heard the first toggle, `"DCLOSING+0.1"` 0.1 s after ratgdo logged
-`Door state=CLOSING`. Times from the start drift by half a second between runs, which is the whole
+`Door state=CLOSING`. If that state came and went inside a burst of late log lines, the window has
+passed (or the line was a stale one): the run stops as incomplete with `not sent: CLOSING was not
+ratgdo's current state after the trigger` instead of sending the command against the wrong state; rerun
+it. Times from the start drift by half a second between runs, which is the whole
 window. The `lag2` reply mode reports the state from the second and later toggles 0.5 s late; much
 longer and ratgdo's 2 s wait for the next state expires first, so the sequence under test never runs.
 
@@ -174,16 +179,44 @@ Compare main and the PR by the toggles (`Sent byte: [30]`), the `Door action` an
 lines from the two devices can arrive in a different order, and position estimates depend on the
 durations the board has learned.
 
-### A 0x37 wall panel
+### Wall panels
 
-Some wall panels poll 0x37 and the opener does not answer ratgdo's 0x38 status queries behind them.
-`set_panel_0x37` (true) turns the fake into one: a 0x37 once a second, and 0x38 queries logged as
-`rx 0x38 unanswered (0x37 panel)`. After every 0x37 ratgdo injects a 0x38 while it thinks the door
-moves, otherwise about every 10 s, so count the `rx 0x38` lines per 20 s to see the rate.
+ratgdo looks for a wall panel for 35 s after boot. It counts one as found once it decodes the door or
+light state from the panel's polls, or hears a 0x31 while still looking; otherwise it emulates one
+(`No wall panel detected. Switching to emulation mode.`) and polls 38, 3A, 39 every 250 ms itself.
+Model a panel the way the issue logs show real ones, or the case tests something no install does.
 
-- ratgdo only takes the polls as a panel if it hears the panel's startup within 35 s of booting:
-  send 0x31 three times (`send_byte`) a few seconds after each ratgdo boot. Without it ratgdo starts
-  its own wall panel emulation (39, 38, 3A every second) and the case tests nothing.
+**A 0x37 wall panel.** Some digital panels poll 0x37 and the opener does not answer ratgdo's 0x38
+status queries behind them. `set_panel_0x37` (true) turns the fake into one, from the capture in
+ratgdo/esphome-ratgdo#723: `37 40 53 3A 39` every 1.3 s with the opener's answers (`37 02`, `40 00`, `40 80` while the motor runs,
+`53 20`, `3A` with the light status, `39 00`), and 0x38 queries logged as `rx 0x38 unanswered (0x37 panel)`. ratgdo finds
+the panel from the light state in the `3A` answer, so no emulation starts. The door state never
+decodes, since the opener does not answer 0x38 behind such a panel (#723), so `Discard incomplete
+packet: [38 ...]` every 10 s and `Triggering sync failed actions.` about 50 s after boot are expected;
+turn `set_panel_answers` on when a case needs the door state. After every 0x37 ratgdo
+injects a 0x38 while it thinks the door moves, otherwise about every 10 s, so count the `rx 0x38`
+lines per 20 s to see the rate.
+
+Every 0x3A answer (the opener's, the 0x37 panel's and the standard panel's) reports one light
+state: on (0x5C) from boot, `set_light` (false) for the 0x58 light-off traffic #723 shows at idle.
+
+**A standard (889LM style) panel.** `set_panel_standard` (true) polls 38, 3A, 39 in turn every 250 ms,
+each answered as the opener answers. On from before ratgdo boots, ratgdo finds it from the decoded
+states. After a power cut an 889LM can take from 30 s to several minutes to boot (its battery charges
+first; ratgdo/esphome-ratgdo#235, #272, #311), so turning it on 40 s or more after ratgdo boots
+reproduces ratgdo emulating next to a live panel. The fake logs each of the panel's answered 0x38 polls
+as `panel 0x38 -> door 0x05` as it sends them, so `secplus1_door.py` accepts them in place of ratgdo's
+own queries only when ratgdo also logged a decoded `Door state=`; the door scenarios then run with
+this panel on.
+
+A panel can drop out for a few seconds and come back: an 889LM browns out and reboots when ratgdo
+transmits (ratgdo/esphome-ratgdo#336, #460). Model that as `set_panel_standard` false, then true a few
+seconds later; ratgdo only searches after boot or a sync, so a panel it found stays found and no
+emulation should start. Do not model a panel that only polls 0x37, or one that goes away for good
+while ratgdo runs: neither shows up in the reports.
+
+Back to the 0x37 panel:
+
 - A toggle sets "door moving" only from a known STOPPED, OPEN or CLOSED state. With a panel that never
   answers from boot the state stays unknown and a Home Assistant toggle changes nothing. Turn
   `set_panel_answers` on for about a minute after boot so ratgdo reads the state, then off before the

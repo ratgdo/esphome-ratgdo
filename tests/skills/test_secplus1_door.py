@@ -17,7 +17,8 @@ def log(text: str) -> SimpleNamespace:
 class FakeOpener:
     """The fake opener's API: a set_status action, and log lines for what it hears on the line."""
 
-    def __init__(self, hears_queries=True, hears_toggle=True):
+    def __init__(self, hears_queries=True, hears_toggle=True, panel=False):
+        self.panel = panel  # a standard panel polls instead of ratgdo
         self.hears_queries = hears_queries
         self.hears_toggle = hears_toggle  # one toggle press arrives on the line
         self.statuses = []
@@ -30,7 +31,10 @@ class FakeOpener:
 
     def subscribe_logs(self, cb, log_level=None):
         if self.hears_queries:
-            cb(log("[I][fake:064]: rx 0x38 -> door 0x05"))
+            if self.panel:
+                cb(log("[I][fake:160]: panel 0x38 -> door 0x05"))
+            else:
+                cb(log("[I][fake:064]: rx 0x38 -> door 0x05"))
         if self.hears_toggle:
             cb(log("[I][fake:070]: rx 0x30"))
 
@@ -87,6 +91,9 @@ class FakeRatgdo:
         self.sent.append(verb)
         if self.actions:
             self.log_cb(log(f"[D][ratgdo_secplus1:035]: Door action: {verb.upper()}"))
+        # Lines that arrive in one burst after this command
+        for line in getattr(self, "logs_after", {}).get(verb, []):
+            self.log_cb(log(line))
         if verb == self.drop_on:
             asyncio.ensure_future(self.on_stop(False))
 
@@ -104,14 +111,14 @@ def no_waits(monkeypatch):
     monkeypatch.setattr(door.asyncio, "sleep", fast_sleep)
 
 
-def run(monkeypatch, scenario, opener, ratgdo):
+def run(monkeypatch, scenario, opener, ratgdo, lines=None):
     async def fake_connect(host, key, tries=60, on_stop=None):
         client = opener if host == "fake" else ratgdo
         client.on_stop = on_stop
         return client
 
     monkeypatch.setattr(door, "connect", fake_connect)
-    lines = []
+    lines = [] if lines is None else lines
     args = argparse.Namespace(
         ratgdo="ratgdo", fake="fake", scenario=scenario, key=None, fake_key=None
     )
@@ -473,3 +480,46 @@ def test_a_restore_that_does_not_take_is_named(monkeypatch, capsys):
     )
     asyncio.run(door.run(args, lines.append))
     assert any("not Debug as before the run" in line for line in lines)
+
+
+def test_a_state_window_missed_in_a_log_burst_is_reported_not_sent(monkeypatch):
+    """A burst of late log lines can carry CLOSING in and out before the trigger checks. The Close
+    must not go out against STOPPED, which tests a different path: the run is incomplete, and says
+    why instead of waiting 30 s."""
+    ratgdo = FakeRatgdo(door=(1.0, "IDLE"))
+    ratgdo.logs_after = {
+        "open": [
+            "[D][ratgdo:122]: Door state=CLOSING",
+            "[D][ratgdo:122]: Door state=STOPPED",
+        ]
+    }
+    lines = []
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "open_then_close_while_closing", FakeOpener(), ratgdo, lines)
+    assert [c for c in ratgdo.sent if not c.startswith("select")] == ["open"], (
+        ratgdo.sent
+    )
+    assert any("close not sent" in line and "now STOPPED" in line for line in lines), (
+        "\n".join(lines)
+    )
+
+
+def test_status_from_a_standard_panel_counts_as_answered(monkeypatch):
+    """With the fake's standard panel on, ratgdo does not emulate and sends no 0x38 itself; the
+    panel's answered polls, with ratgdo decoding a door state, show the status line works."""
+    ratgdo = FakeRatgdo(door=(1.0, "IDLE"))
+    ratgdo.logs = ["[D][ratgdo:122]: Door state=CLOSED"]
+    lines = run(monkeypatch, "open_close_from_ends", FakeOpener(panel=True), ratgdo)
+    assert lines[-1].startswith("END "), lines[-1]
+
+
+def test_panel_answers_ratgdo_never_decoded_fail_the_run(monkeypatch):
+    """The fake logs a panel answer as it sends it, so with the fake-to-ratgdo direction dead the
+    answers still log; ratgdo decoding no door state must fail the run."""
+    ratgdo = FakeRatgdo(door=(1.0, "IDLE"))
+    lines = []
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "open_close_from_ends", FakeOpener(panel=True), ratgdo, lines)
+    assert any("ratgdo decoded no door state" in line for line in lines), "\n".join(
+        lines
+    )

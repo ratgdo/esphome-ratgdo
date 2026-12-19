@@ -140,11 +140,15 @@ async def run(args: argparse.Namespace, ev) -> None:
     tasks = []
     queries = [0]  # status queries the fake answered; none means the line is dead
     unanswered = [0]  # status queries left unanswered: the fake's 0x37 panel mode is on
+    panel_answers = [
+        0
+    ]  # the fake's standard panel polls it answered; logged as sent, not as received
     toggles = [0]  # toggle presses the fake heard
     actions = [0]  # ratgdo Door action lines (Verbose only)
     action_verbs = []  # the action each of those lines names, in order
     ha = {"door": None}  # the last door state ratgdo published
     decoded = {"state": None}  # ratgdo's last logged "Door state="
+    seen = []  # every "Door state=" ratgdo logged, in order
 
     async def put(state):
         # The model only changes once the fake has taken the new status
@@ -200,6 +204,9 @@ async def run(args: argparse.Namespace, ev) -> None:
             unanswered[0] += 1
         elif "rx 0x38" in t:
             queries[0] += 1
+        elif "panel 0x38" in t:
+            # The fake logs these as it sends them, so they show nothing reached ratgdo
+            panel_answers[0] += 1
         if "rx 0x30" in t:
             toggles[0] += 1
             changed.set()
@@ -216,6 +223,7 @@ async def run(args: argparse.Namespace, ev) -> None:
             action_verbs.append(m.group(1) if m else "")
         if m := re.search(r"Door state=([A-Z]+)", t):
             decoded["state"] = m.group(1)
+            seen.append(m.group(1))
             changed.set()
         if GDO_LINES.search(t):
             ev("GDO " + t[:150])
@@ -269,6 +277,7 @@ async def run(args: argparse.Namespace, ev) -> None:
         sent_actions = []  # the Door action count when each command went out
         loop = asyncio.get_running_loop()
         began = loop.time()
+        since = 0  # a state trigger counts states logged after the previous command
         for (kind, what, after), (_, cmd) in zip(triggers, commands, strict=True):
             if kind == "time":
                 await asyncio.sleep(max(0.0, began + what - loop.time()))
@@ -276,7 +285,9 @@ async def run(args: argparse.Namespace, ev) -> None:
                 done = (
                     (lambda: toggles[0] >= what)
                     if kind == "toggle"
-                    else (lambda: decoded["state"] == what)
+                    # Latched, so a state that a burst of late log lines carried in and out is
+                    # reported as a missed window below instead of a 30 s timeout
+                    else (lambda: what in seen[since:])
                 )
                 try:
                     async with asyncio.timeout(30):
@@ -289,7 +300,15 @@ async def run(args: argparse.Namespace, ev) -> None:
                     )
                     break
                 await asyncio.sleep(after)
+                if kind == "state" and decoded["state"] != what:
+                    # Sending now would test a different path: the command's window has passed
+                    problems.append(
+                        f"{cmd} not sent: {what} was not ratgdo's current state after the trigger"
+                        f" (now {decoded['state']}); likely late log lines, rerun the scenario"
+                    )
+                    break
             sent_actions.append((actions[0], decoded["state"]))
+            since = len(seen)
             door_command(gdo, key["door"], cmd)
             ev(f"HA {cmd}")
         await asyncio.sleep(TRAVEL + 6)
@@ -298,9 +317,14 @@ async def run(args: argparse.Namespace, ev) -> None:
                 f"the fake left {unanswered[0]} status queries unanswered: its 0x37 panel mode is on"
                 " (set_panel_0x37 false for these scenarios)"
             )
-        if queries[0] == 0:
+        if queries[0] == 0 and not (panel_answers[0] and seen):
+            # With the standard panel on, ratgdo sends no 0x38 itself; its decoded "Door state="
+            # lines are the proof that the panel's answers reached it
             problems.append(
-                "the fake opener answered no status query: check the wiring and the line inversion"
+                f"ratgdo decoded no door state from the fake's {panel_answers[0]} panel status answers:"
+                " check the fake-to-ratgdo wiring and the line inversion"
+                if panel_answers[0]
+                else "the fake opener answered no status query: check the wiring and the line inversion"
             )
         # Every HA command is answered by its own Door action line (Verbose) before the next command
         # goes out: a later line, such as the firmware's own STOP, cannot stand in for one it ignored.
