@@ -2,7 +2,6 @@
 
 import argparse
 import asyncio
-import contextlib
 from types import SimpleNamespace
 
 import pytest
@@ -108,14 +107,14 @@ def no_waits(monkeypatch):
     monkeypatch.setattr(door.asyncio, "sleep", fast_sleep)
 
 
-def run(monkeypatch, scenario, opener, ratgdo):
+def run(monkeypatch, scenario, opener, ratgdo, lines=None):
     async def fake_connect(host, key, tries=60, on_stop=None):
         client = opener if host == "fake" else ratgdo
         client.on_stop = on_stop
         return client
 
     monkeypatch.setattr(door, "connect", fake_connect)
-    lines = []
+    lines = [] if lines is None else lines
     args = argparse.Namespace(
         ratgdo="ratgdo", fake="fake", scenario=scenario, key=None, fake_key=None
     )
@@ -479,9 +478,10 @@ def test_a_restore_that_does_not_take_is_named(monkeypatch, capsys):
     assert any("not Debug as before the run" in line for line in lines)
 
 
-def test_a_state_trigger_counts_a_state_that_already_passed(monkeypatch):
-    """A burst of late log lines can carry CLOSING in and out before the trigger checks: it still
-    counts, so the Close goes out."""
+def test_a_state_window_missed_in_a_log_burst_is_reported_not_sent(monkeypatch):
+    """A burst of late log lines can carry CLOSING in and out before the trigger checks. The Close
+    must not go out against STOPPED, which tests a different path: the run is incomplete, and says
+    why instead of waiting 30 s."""
     ratgdo = FakeRatgdo(door=(1.0, "IDLE"))
     ratgdo.logs_after = {
         "open": [
@@ -489,11 +489,12 @@ def test_a_state_trigger_counts_a_state_that_already_passed(monkeypatch):
             "[D][ratgdo:122]: Door state=STOPPED",
         ]
     }
-    with contextlib.suppress(
-        SystemExit
-    ):  # only whether the Close went out matters here
-        run(monkeypatch, "open_then_close_while_closing", FakeOpener(), ratgdo)
-    assert [c for c in ratgdo.sent if not c.startswith("select")] == [
-        "open",
-        "close",
-    ], ratgdo.sent
+    lines = []
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "open_then_close_while_closing", FakeOpener(), ratgdo, lines)
+    assert [c for c in ratgdo.sent if not c.startswith("select")] == ["open"], (
+        ratgdo.sent
+    )
+    assert any("close not sent" in line and "STOPPED" in line for line in lines), (
+        "\n".join(lines)
+    )

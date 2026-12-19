@@ -279,8 +279,8 @@ async def run(args: argparse.Namespace, ev) -> None:
                 done = (
                     (lambda: toggles[0] >= what)
                     if kind == "toggle"
-                    # Latched: a burst of late log lines can carry a state in and out
-                    # between two checks
+                    # Latched, so a state that a burst of late log lines carried in and out is
+                    # reported as a missed window below instead of a 30 s timeout
                     else (lambda: what in seen[since:])
                 )
                 try:
@@ -294,6 +294,13 @@ async def run(args: argparse.Namespace, ev) -> None:
                     )
                     break
                 await asyncio.sleep(after)
+                if kind == "state" and decoded["state"] != what:
+                    # Sending now would test a different path: the command's window has passed
+                    problems.append(
+                        f"{cmd} not sent: ratgdo had already moved from {what} to"
+                        f" {decoded['state']} (a burst of late log lines); rerun the scenario"
+                    )
+                    break
             sent_actions.append((actions[0], decoded["state"]))
             since = len(seen)
             door_command(gdo, key["door"], cmd)

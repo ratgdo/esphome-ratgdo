@@ -168,8 +168,9 @@ ratgdo's own line inversion stays as it is).
 
 A case that needs a command inside a short window waits for an event, not the clock: a command delay of
 `"T1+0.2"` is 0.2 s after the fake heard the first toggle, `"DCLOSING+0.1"` 0.1 s after ratgdo logged
-`Door state=CLOSING` (any time since the previous command, so a state that came and went inside a
-burst of late log lines still counts). Times from the start drift by half a second between runs, which is the whole
+`Door state=CLOSING`. If that state came and went inside a burst of late log lines, the window has
+passed: the run stops as incomplete with `not sent: ratgdo had already moved` instead of sending the
+command against the wrong state; rerun it. Times from the start drift by half a second between runs, which is the whole
 window. The `lag2` reply mode reports the state from the second and later toggles 0.5 s late; much
 longer and ratgdo's 2 s wait for the next state expires first, so the sequence under test never runs.
 
