@@ -99,13 +99,13 @@ bool Secplus2Door<Host>::fits_(size_t packets)
 template <typename Host>
 bool Secplus2Door<Host>::sync_pass()
 {
-    if (this->sync_flags_.sync_probe_unanswered && !this->sync_flags_.sync_settled
+    if (this->door_flags_.sync_probe_unanswered && !this->door_flags_.sync_settled
         && ms_since(this->sync_probe_ms_, this->host_()->loop_time()) >= SYNC_ANSWER_WAIT_MS) {
         // After a crash the saved counter can be behind codes the opener accepted, and it then
         // ignores us: silence is that sign, so jump ahead once. An answering opener needs none
         ESP_LOGW(TAG, "Sync unanswered, rolling code +%u", MAX_CODES_WITHOUT_FLASH_WRITE);
         this->host_()->increment_rolling_code_counter(MAX_CODES_WITHOUT_FLASH_WRITE);
-        this->sync_flags_.sync_settled = true;
+        this->door_flags_.sync_settled = true;
     }
 
     const auto* ratgdo = this->host_()->ratgdo_;
@@ -167,7 +167,7 @@ void Secplus2Door<Host>::queue_command(const Command& cmd, DoorIntent intent)
         this->doors_queued_ms_ = now; // the last command wins: its age counts from the latest press
     } else if (cmd.type == CommandType::LOCK) {
         this->locks_queued_ms_ = now;
-        this->lock_queued_ = true;
+        this->door_flags_.lock_queued = true;
     }
     if (was_idle) {
         // Only loop() sends: wake it rather than wait a loop interval
@@ -186,12 +186,12 @@ bool Secplus2Door<Host>::cancel_queued_door_commands()
 template <typename Host>
 void Secplus2Door<Host>::line_busy_(uint32_t now)
 {
-    if (!this->line_.busy_now) {
-        this->line_.busy_now = true;
-        this->line_.busy_since_ms = now;
+    if (!this->door_flags_.line_busy) {
+        this->door_flags_.line_busy = true;
+        this->line_busy_since_ms_ = now;
         ESP_LOGV(TAG, "Collision detected, waiting to send packet");
-    } else if (!this->line_.warned && now - this->line_.busy_since_ms >= LINE_BUSY_WARN_MS) {
-        this->line_.warned = true;
+    } else if (!this->door_flags_.line_warned && now - this->line_busy_since_ms_ >= LINE_BUSY_WARN_MS) {
+        this->door_flags_.line_warned = true;
         ESP_LOGW(TAG, "Line busy for %us, GDO connected?", static_cast<unsigned>(LINE_BUSY_WARN_MS / 1000));
     }
 }
@@ -199,8 +199,8 @@ void Secplus2Door<Host>::line_busy_(uint32_t now)
 template <typename Host>
 void Secplus2Door<Host>::line_free_()
 {
-    this->line_.busy_now = false;
-    this->line_.warned = false;
+    this->door_flags_.line_busy = false;
+    this->door_flags_.line_warned = false;
 }
 
 template <typename Host>
@@ -209,7 +209,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     if (ms_since(this->last_tx_ms_, now) < TX_MIN_GAP_MS) {
         return true;
     }
-    if (!this->press_.release_pending && this->queue_.has_door()) {
+    if (!this->door_flags_.release_pending && this->queue_.has_door()) {
         uint8_t change = 0;
         if (this->queue_.door().toggle_closes() && *this->host_()->ratgdo_->door_state == DoorState::CLOSED) {
             // A TOGGLE sent for a Close would open a door that closed while it waited
@@ -224,9 +224,9 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
             return true;
         }
     }
-    if (this->lock_queued_ && ms_since(this->locks_queued_ms_, now) > DOOR_MAX_WAIT_MS) {
+    if (this->door_flags_.lock_queued && ms_since(this->locks_queued_ms_, now) > DOOR_MAX_WAIT_MS) {
         // An unlock long after it was asked for is not wanted either; the light waits
-        this->lock_queued_ = false;
+        this->door_flags_.lock_queued = false;
         const uint8_t change = this->queue_.drop_late_locks();
         if (change != 0) {
             this->apply_(change);
@@ -237,9 +237,9 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     Command cmd;
     uint32_t code;
     DoorIntent intent = DoorIntent::UNKNOWN;
-    if (this->press_.release_pending) {
-        cmd = door_release(this->press_.nibble);
-        code = this->press_.code;
+    if (this->door_flags_.release_pending) {
+        cmd = door_release(this->press_nibble_);
+        code = this->press_code_;
     } else {
         cmd = this->queue_.next().command();
         intent = this->queue_.next().intent();
@@ -253,20 +253,20 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     this->line_free_();
     const bool query = cmd.type == CommandType::GET_STATUS || cmd.type == CommandType::GET_OPENINGS
         || cmd.type == CommandType::GET_PAIRED_DEVICES;
-    if (query && !this->sync_flags_.sync_probe_unanswered) {
+    if (query && !this->door_flags_.sync_probe_unanswered) {
         // A sync counts as unanswered only once a query went out and its answer is overdue
-        this->sync_flags_.sync_probe_unanswered = true;
+        this->door_flags_.sync_probe_unanswered = true;
         this->sync_probe_ms_ = now;
     }
-    if (this->press_.release_pending) {
-        this->press_.release_pending = false;
+    if (this->door_flags_.release_pending) {
+        this->door_flags_.release_pending = false;
     } else {
         this->queue_.pop_next();
     }
     if (is_door_press(cmd)) {
-        this->press_.release_pending = true;
-        this->press_.nibble = cmd.nibble;
-        this->press_.code = code;
+        this->door_flags_.release_pending = true;
+        this->press_nibble_ = cmd.nibble;
+        this->press_code_ = code;
         this->host_()->ratgdo_->door_press_sent(static_cast<DoorAction>(cmd.nibble), intent);
     } else {
         this->host_()->increment_rolling_code_counter(1);

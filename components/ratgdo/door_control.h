@@ -43,13 +43,15 @@ enum class DoorPending : uint8_t {
 // feeds it (door_press_sent()); Security+ 1.0 could later
 struct DoorPressSent {
     uint32_t ms; // when it went out
-    DoorAction action;
     DoorState before; // the reported door state then
     DoorState direction; // which way it moves the door, from where it was headed then; UNKNOWN for a STOP
-    DoorIntent intent;
+    // One byte: the struct is 8 bytes, not 12
+    DoorAction action : 3;
+    DoorIntent intent : 2;
     bool unanswered : 1;
     bool motor_on : 1; // a MOTOR_ON came since the last press that was not a STOP
 };
+static_assert(sizeof(DoorPressSent) == 8, "a 32-bit stamp and four bytes");
 
 // The door command and encoder handling of RATGDOComponent, split out so unit tests can build it
 // against a fake host instead of ESPHome. Host is the class that derives from this one (CRTP), so

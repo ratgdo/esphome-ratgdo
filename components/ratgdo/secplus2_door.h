@@ -44,13 +44,13 @@ public:
     static constexpr uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
 
     // Secplus2::sync() calls this before its first sync_pass()
-    void sync_started() { this->sync_flags_.sync_probe_unanswered = this->sync_flags_.sync_settled = false; }
+    void sync_started() { this->door_flags_.sync_probe_unanswered = this->door_flags_.sync_settled = false; }
     // An OPENINGS or PAIRED_DEVICES reply; status_received() counts a STATUS. An opener that
     // answers once in a sync accepts the code: no jump for the rest of it
     void sync_reply_received()
     {
-        this->sync_flags_.sync_probe_unanswered = false;
-        this->sync_flags_.sync_settled = true;
+        this->door_flags_.sync_probe_unanswered = false;
+        this->door_flags_.sync_settled = true;
     }
 
 protected:
@@ -80,13 +80,13 @@ protected:
     // change what goes out, but a press's release goes ahead of it. True if the pass may read
     bool send_pass_(uint32_t now, bool rx)
     {
-        if (!this->has_queued_packet() || (rx && !this->press_.release_pending)) {
+        if (!this->has_queued_packet() || (rx && !this->door_flags_.release_pending)) {
             return true;
         }
         return this->transmit_queued(now);
     }
 
-    bool has_queued_packet() const { return !this->queue_.empty() || this->press_.release_pending; }
+    bool has_queued_packet() const { return !this->queue_.empty() || this->door_flags_.release_pending; }
     // DoorControl's hooks for the door commands the queue removed (CommandQueue's mask)
     void apply_(uint8_t change);
     bool fits_(size_t packets);
@@ -98,32 +98,26 @@ protected:
     void line_busy_(uint32_t now);
     void line_free_();
 
-    // The last door press sent, for its release and the repeat and in-flight checks
-    struct SentPress {
-        uint32_t code;
-        uint8_t nibble;
-        bool release_pending;
-    };
-    // The busy line, for the 5 s warning
-    struct Line {
-        uint32_t busy_since_ms;
-        bool busy_now : 1;
-        bool warned : 1;
-    };
-    struct SyncFlags {
+    // One byte of flags
+    struct DoorFlags {
+        bool release_pending : 1; // a press went out (press_code_, press_nibble_): its release is next
+        bool lock_queued : 1; // one may still be: a lock command was queued at locks_queued_ms_
+        bool line_busy : 1; // the line is busy since line_busy_since_ms_, for the 5 s warning
+        bool line_warned : 1;
         bool sync_probe_unanswered : 1; // a query went out at sync_probe_ms_ and no reply came since
         bool sync_settled : 1; // this sync got a reply or moved the rolling code on: no jump now
     };
 
+    // Largest first, so no padding is left between them
     uint32_t last_tx_ms_ { 0 };
     uint32_t sync_probe_ms_ { 0 };
     uint32_t doors_queued_ms_ { 0 }; // when the latest door command was queued
     uint32_t locks_queued_ms_ { 0 }; // when the latest lock command was queued
-    bool lock_queued_ { false }; // one may still be: a lock command was queued at locks_queued_ms_
-    SentPress press_ { };
-    Line line_ { };
+    uint32_t line_busy_since_ms_ { 0 };
+    uint32_t press_code_ { 0 }; // the last press's rolling code, which its release keeps
     CommandQueue queue_;
-    SyncFlags sync_flags_ { };
+    uint8_t press_nibble_ { 0 }; // the last press's DoorAction, for its release
+    DoorFlags door_flags_ { };
 };
 
 } // namespace esphome::ratgdo::secplus2

@@ -102,8 +102,8 @@ protected:
     uint8_t remove_door_(Removal why);
     static void log_removed_(ENUM_STR_RET name, Removal why);
 
-    Entry door_ { Command(), DoorIntent::UNKNOWN }; // type UNKNOWN when there is none
     StaticVector<Entry, SIZE> entries_;
+    Entry door_ { Command(), DoorIntent::UNKNOWN }; // type UNKNOWN when there is none; after entries_, so no hole
 };
 
 } // namespace esphome::ratgdo::secplus2
