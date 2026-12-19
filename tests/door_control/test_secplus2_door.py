@@ -568,23 +568,6 @@ def test_delayed_position_close_replacing_a_queued_open_keeps_its_stop(
     ]
 
 
-def test_sequence_that_just_fits_goes_out_whole(sp2: Door) -> None:
-    """Three fit behind queue_size - 3."""
-    sp2.line_busy()
-    queue_ttc(sp2, range(sp2.queue_size - 3))
-    m = sp2.mark()
-    sp2.learn(True)
-    sp2.free_line(3000)
-    assert [
-        t for t in sp2.transmits(m, codes=False) if not t.startswith("SET_TTC")
-    ] == [
-        "LEARN nibble=0 byte1=0 byte2=0",
-        "LEARN nibble=1 byte1=0 byte2=0",
-        "GET_STATUS nibble=0 byte1=0 byte2=0",
-    ]
-    assert sp2.logs("Queue full", m) == []
-
-
 def test_queueing_sends_nothing_until_a_loop_pass(sp2: Door) -> None:
     """Only loop() sends: a command never goes out from the caller that queued it."""
     m = sp2.mark()
@@ -728,25 +711,6 @@ def test_toggle_for_a_close_is_dropped_if_the_door_closes_first(sp2: Door) -> No
     assert len(sp2.logs("not sending its TOGGLE", m)) == 1
 
 
-def test_door_command_waiting_over_5_s_is_dropped(sp2: Door) -> None:
-    """A door press over 5 s late is not sent; a light behind it waits as long as it takes."""
-    sp2.sp2_status("CLOSED").line_busy()
-    m = sp2.mark()
-    sp2.open().light().wait(5100).free_line(1000)
-    sent = [t.split(" byte1")[0] for t in sp2.transmits(m, codes=False)]
-    assert sent == ["LIGHT nibble=1"]
-    assert len(sp2.logs("waited too long", m)) == 1
-
-
-def test_door_command_waiting_under_5_s_goes_out(sp2: Door) -> None:
-    sp2.sp2_status("CLOSED").line_busy()
-    m = sp2.mark()
-    sp2.open().light().wait(4800).free_line(1000)
-    sent = [t.split(" byte1")[0] for t in sp2.transmits(m, codes=False)]
-    assert sent == ["DOOR_ACTION nibble=1", "DOOR_ACTION nibble=1", "LIGHT nibble=1"]
-    assert sp2.logs("waited too long", m) == []
-
-
 def test_stopped_at_closed_after_a_motor_on_still_closes(sp2: Door) -> None:
     """No encoder: a STOPPED after a MOTOR_ON (its OPENING lost) is not CLOSED; the Close follows."""
     sp2.obstruction_sensor().sp2_status("CLOSED")
@@ -805,58 +769,30 @@ def _others(sp2: Door, m: int) -> list[str]:
     return [t for t in sp2.transmits(m, codes=False) if not t.startswith("SET_TTC")]
 
 
-def test_clear_all_fitting_goes_out_whole(sp2: Door) -> None:
-    sp2.line_busy()
-    m = sp2.mark()
-    sp2.clear_paired(0).free_line(5000)
-    assert len(_others(sp2, m)) == 10
-    assert sp2.logs("too full", m) == []
-
-
-def test_clear_all_one_short_sends_none_of_it(sp2: Door) -> None:
-    """Half a clear would leave the opener half done."""
-    sp2.line_busy()
-    queue_ttc(sp2, range(sp2.queue_size - 9))
-    m = sp2.mark()
-    sp2.clear_paired(0).free_line(5000)
-    assert _others(sp2, m) == []
-    assert len(sp2.logs("too full", m)) == 1
-    assert sp2.logs("Queue full", m) == []
-
-
-def test_clear_one_fitting_goes_out_whole(sp2: Door) -> None:
-    sp2.line_busy()
-    queue_ttc(sp2, range(sp2.queue_size - 3))
-    m = sp2.mark()
-    sp2.clear_paired(1).free_line(5000)
-    assert len(_others(sp2, m)) == 3
-    assert sp2.logs("too full", m) == []
-
-
-@pytest.mark.parametrize("call", ["clear_one", "learn_on", "learn_off"])
-def test_three_packet_sequence_one_short_sends_none_of_it(sp2: Door, call: str) -> None:
+@pytest.mark.parametrize(
+    "short", [0, 1], ids=["fitting_goes_out_whole", "one_short_sends_none"]
+)
+@pytest.mark.parametrize(
+    ("call", "args", "packets"),
+    [
+        pytest.param("clear_paired", (0,), 10, id="clear_all"),
+        pytest.param("clear_paired", (1,), 3, id="clear_one"),
+        pytest.param("learn", (True,), 3, id="learn_on"),
+        pytest.param("learn", (False,), 3, id="learn_off"),
+    ],
+)
+def test_sequence_goes_out_whole_or_not_at_all(
+    sp2: Door, call: str, args: tuple[int | bool], packets: int, short: int
+) -> None:
     """Half a clear or half a learn press would leave the opener half done."""
     sp2.line_busy()
-    queue_ttc(sp2, range(sp2.queue_size - 2))
+    queue_ttc(sp2, range(sp2.queue_size - packets + short))
     m = sp2.mark()
-    {
-        "clear_one": lambda: sp2.clear_paired(1),
-        "learn_on": lambda: sp2.learn(True),
-        "learn_off": lambda: sp2.learn(False),
-    }[call]()
+    getattr(sp2, call)(*args)
     sp2.free_line(5000)
-    assert _others(sp2, m) == []
-    assert len(sp2.logs("too full", m)) == 1
+    assert len(_others(sp2, m)) == packets * (1 - short)
+    assert len(sp2.logs("too full", m)) == short
     assert sp2.logs("Queue full", m) == []
-
-
-def test_learn_fitting_goes_out_whole(sp2: Door) -> None:
-    sp2.line_busy()
-    queue_ttc(sp2, range(sp2.queue_size - 3))
-    m = sp2.mark()
-    sp2.learn(True).free_line(5000)
-    assert len(_others(sp2, m)) == 3
-    assert sp2.logs("too full", m) == []
 
 
 def test_light_toggled_back_is_read_back(sp2: Door) -> None:
@@ -951,39 +887,6 @@ def test_open_repeated_within_a_second_unanswered_goes_out_again(sp2: Door) -> N
     assert sp2.actions(m) == ["OPEN", "OPEN"], sp2.trace(m)
 
 
-def test_stop_held_8_s_still_goes(sp2: Door) -> None:
-    """After 8 s on a busy line a Stop is still wanted."""
-    sp2.sp2_status("OPENING").line_busy()
-    m = sp2.mark()
-    sp2.stop().wait(8000).free_line(1000)
-    pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
-    assert pressed == ["DOOR_ACTION nibble=3 byte1=1 byte2=1"]
-    assert sp2.logs("waited too long", m) == []
-
-
-def test_stop_held_35_s_is_dropped(sp2: Door) -> None:
-    """A line busy for half a minute: the Stop could halt a door started since, so it is dropped."""
-    sp2.sp2_status("OPENING").line_busy()
-    m = sp2.mark()
-    sp2.stop().wait(35000).free_line(1000)
-    pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
-    assert pressed == []
-    assert sp2.log_texts("waited too long", m) == [
-        "W Removing queued STOP: waited too long"
-    ]
-
-
-def test_open_held_8_s_is_dropped_by_name(sp2: Door) -> None:
-    sp2.sp2_status("CLOSED").line_busy()
-    m = sp2.mark()
-    sp2.open().wait(8000).free_line(1000)
-    pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
-    assert pressed == []
-    assert sp2.log_texts("waited too long", m) == [
-        "W Removing queued OPEN: waited too long"
-    ]
-
-
 def test_stop_right_after_a_toggle_from_stopped_stops(sp2: Door) -> None:
     """The toggle's direction is unknown until the opener reports, but it moves the door."""
     sp2.sp2_status("STOPPED")
@@ -998,24 +901,6 @@ def test_close_right_after_an_open_sent_while_closing_stops_first(sp2: Door) -> 
     m = sp2.mark()
     sp2.open().wait(300).close().wait(300)
     assert sp2.actions(m) == ["OPEN", "STOP"]
-
-
-def test_unlock_held_6_s_is_dropped_and_read_back(sp2: Door) -> None:
-    """An unlock long after it was asked for is not wanted."""
-    sp2.line_busy()
-    m = sp2.mark()
-    sp2.lock(False).wait(6000).free_line(1000)
-    assert sp2.log_texts("waited too long", m) == [
-        "W Removing queued LOCK: waited too long"
-    ]
-    assert sp2.transmits(m, codes=False) == ["GET_STATUS nibble=0 byte1=0 byte2=0"]
-
-
-def test_light_held_6_s_still_goes(sp2: Door) -> None:
-    sp2.line_busy()
-    m = sp2.mark()
-    sp2.light(False).wait(6000).free_line(1000)
-    assert sp2.transmits(m, codes=False) == ["LIGHT nibble=0 byte1=0 byte2=0"]
 
 
 def test_door_command_dropped_while_a_position_move_runs_keeps_its_stop(
@@ -1088,6 +973,89 @@ def test_stop_replaced_while_held_by_a_busy_line_still_ends_the_wait(sp2: Door) 
     m = sp2.mark()
     sp2.stop().wait(500)
     assert sp2.actions(m) == ["STOP"], sp2.trace(m)
+
+
+OPEN_PRESS = "DOOR_ACTION nibble=1 byte1=1 byte2=1"
+OPEN_RELEASE = "DOOR_ACTION nibble=1 byte1=0 byte2=1"
+STOP_PRESS = "DOOR_ACTION nibble=3 byte1=1 byte2=1"
+STOP_RELEASE = "DOOR_ACTION nibble=3 byte1=0 byte2=1"
+
+
+Presses = tuple[tuple[str, tuple[str | bool, ...]], ...]
+
+
+def press_all(sp2: Door, presses: Presses) -> None:
+    for name, args in presses:
+        getattr(sp2, name)(*args)
+
+
+OPENING = ("sp2_status", ("OPENING",))
+CLOSED = ("sp2_status", ("CLOSED",))
+
+
+@pytest.mark.parametrize(
+    ("presses", "held_ms", "sent", "late"),
+    [
+        pytest.param(
+            (OPENING, ("stop", ())),
+            8000,
+            [STOP_PRESS, STOP_RELEASE],
+            [],
+            id="stop_8s_still_goes",
+        ),
+        pytest.param(
+            (OPENING, ("stop", ())),
+            35000,
+            [],
+            ["STOP"],
+            id="stop_35s_dropped_as_it_could_halt_a_door_started_since",
+        ),
+        pytest.param(
+            (CLOSED, ("open", ())), 8000, [], ["OPEN"], id="open_8s_dropped_by_name"
+        ),
+        pytest.param(
+            (CLOSED, ("open", ()), ("light", (True,))),
+            5100,
+            ["LIGHT nibble=1 byte1=0 byte2=0"],
+            ["OPEN"],
+            id="open_5.1s_dropped_the_light_behind_it_goes",
+        ),
+        pytest.param(
+            (CLOSED, ("open", ()), ("light", (True,))),
+            4800,
+            [OPEN_PRESS, OPEN_RELEASE, "LIGHT nibble=1 byte1=0 byte2=0"],
+            [],
+            id="open_4.8s_goes",
+        ),
+        pytest.param(
+            (("lock", (False,)),),
+            6000,
+            ["GET_STATUS nibble=0 byte1=0 byte2=0"],
+            ["LOCK"],
+            id="unlock_6s_dropped_and_read_back",
+        ),
+        pytest.param(
+            (("light", (False,)),),
+            6000,
+            ["LIGHT nibble=0 byte1=0 byte2=0"],
+            [],
+            id="light_6s_still_goes",
+        ),
+    ],
+)
+def test_command_held_by_a_busy_line(
+    sp2: Door, presses: Presses, held_ms: int, sent: list[str], late: list[str]
+) -> None:
+    """A door command or a lock pressed over 5 s ago is not wanted, a Stop up to 30 s; the light
+    and queries wait as long as it takes. The door state is reported first."""
+    sp2.line_busy()
+    m = sp2.mark()
+    press_all(sp2, presses)
+    sp2.wait(held_ms).free_line(1000)
+    assert sp2.transmits(m, codes=False) == sent, sp2.trace(m)
+    assert sp2.log_texts("waited too long", m) == [
+        f"W Removing queued {name}: waited too long" for name in late
+    ]
 
 
 def test_close_behind_a_stop_held_8_s_by_a_busy_line_is_dropped(sp2: Door) -> None:
