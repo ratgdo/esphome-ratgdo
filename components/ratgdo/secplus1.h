@@ -125,6 +125,9 @@ namespace secplus1 {
         DoorState maybe_door_state { DoorState::UNKNOWN };
         WallPanelEmulationState wall_panel_emulation_state_ { WallPanelEmulationState::WAITING };
         uint8_t light_presses_queued_ { 0 };
+#ifndef USE_ESP8266
+        bool light_press_echo_ { false }; // a light press went out and its echo is not read yet
+#endif
         struct {
             uint8_t door_moving : 1;
             uint8_t wall_panel_starting : 1;

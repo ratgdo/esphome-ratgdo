@@ -7,7 +7,7 @@
 // Host supplies door_state, maybe_door_state, light_state, maybe_light_state, lock_state,
 // maybe_lock_state, flags_ (door_moving, is_0x37_panel, wall_panel_starting), on_door_state_,
 // wall_panel_emulation_state_, wall_panel_emulation_start_, last_status_query_, light_command_at_,
-// light_presses_queued_, enqueue_transmit(), pending_tx(), do_transmit_if_pending(), transmit_byte(),
+// light_presses_queued_, light_press_echo_ (not on ESP8266), enqueue_transmit(), pending_tx(), do_transmit_if_pending(), transmit_byte(),
 // ratgdo_->received() for each state and scheduler_->set_timeout() / cancel_timeout() taking
 // ratgdo_ as the component.
 
@@ -276,6 +276,10 @@ void Secplus1Door<Host>::command_sent(CommandType cmd)
     if (cmd == CommandType::TOGGLE_LIGHT_PRESS && this->host_()->light_presses_queued_ != 0) {
         this->host_()->light_presses_queued_--;
     }
+#ifndef USE_ESP8266
+    // Its echo is read before the release goes out
+    this->host_()->light_press_echo_ = cmd == CommandType::TOGGLE_LIGHT_PRESS;
+#endif
     if (cmd == CommandType::TOGGLE_LIGHT_PRESS || cmd == CommandType::TOGGLE_LIGHT_RELEASE) {
         this->host_()->light_command_at_ = now;
     }
@@ -335,11 +339,16 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
         ObstructionState obstruction_state = cmd.resp == 0 ? ObstructionState::CLEAR : ObstructionState::OBSTRUCTED;
         this->host_()->ratgdo_->received(obstruction_state);
     } else if (cmd.req == CommandType::TOGGLE_LIGHT_PRESS) {
+#ifndef USE_ESP8266
+        // The ESP32 UART reads back ratgdo's own press (the ESP8266 drops its echoes in read_command())
+        if (this->host_()->light_press_echo_) {
+            this->host_()->light_press_echo_ = false;
+            return;
+        }
+#endif
         // motion was detected, or the light toggle button was pressed
         // either way it's ok to trigger motion detection
-        // While settling this may be the echo of ratgdo's own press (ESP32 reads it back), and
-        // light_state is the state asked for rather than the light's
-        if (this->host_()->light_state == LightState::OFF && !this->light_settling()) {
+        if (this->host_()->light_state == LightState::OFF) {
             this->host_()->ratgdo_->received(MotionState::DETECTED);
         }
     } else if (cmd.req == CommandType::TOGGLE_DOOR_PRESS) {

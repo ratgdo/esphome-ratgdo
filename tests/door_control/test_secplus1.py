@@ -481,6 +481,17 @@ def test_light_press_from_the_panel_is_motion(sp1: Door) -> None:
     assert _motions(sp1, m) == ["motion DETECTED"], sp1.trace(m)
 
 
+def test_panel_light_press_after_the_echo_is_motion(sp1: Door) -> None:
+    """Only the echo of ratgdo's own press is dropped: a panel press read after it, while the
+    light status is still settling, is motion."""
+    sp1.rx(0x3A, LIGHT_ON).rx(0x3A, LIGHT_ON)
+    m = sp1.mark()
+    sp1.light("OFF").transmitted(LIGHT_PRESS).rx(LIGHT_PRESS)
+    sp1.wait(250).transmitted(LIGHT_RELEASE).wait(250).transmitted(LIGHT_RELEASE)
+    sp1.wait(500).rx(LIGHT_PRESS)
+    assert _motions(sp1, m) == ["motion DETECTED"], sp1.trace(m)
+
+
 def test_retried_light_on_while_the_press_waits_sends_one_toggle(sp1: Door) -> None:
     """A busy bus holds the press past the settle window: the old state polled meanwhile must not
     undo the state asked for, or a retried ON queues a second press that turns the light back off."""
