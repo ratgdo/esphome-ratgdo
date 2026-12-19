@@ -327,3 +327,72 @@ def test_secplus1_toggle_replaces_the_open_sequence(sp1: Door) -> None:
     assert sp1.toggles(m) == 3, sp1.trace(m)
     sp1.wait(600).opener("STOPPED").wait(3000)
     assert sp1.toggles(m) == 3, sp1.trace(m)
+
+
+# Wall panel search and emulation (Secplus1Door::start_wall_panel_search, run by sync() after boot).
+# Bytes ratgdo sends as an emulated wall panel: a startup burst, then the polls repeated
+EMULATION_BURST = [
+    "35",
+    "35",
+    "35",
+    "35",
+    "33",
+    "33",
+    "53",
+    "53",
+    "38",
+    "3A",
+    "3A",
+    "3A",
+    "39",
+    "38",
+    "3A",
+]
+EMULATION_POLLS = ["38", "3A", "39"]
+
+
+def test_wall_panel_emulation_starts_when_no_panel_shows_up(sp1: Door) -> None:
+    m = sp1.mark()
+    sp1.start_wall_panel_search().wait(34000)
+    assert not sp1.emulating
+    assert sp1.timer_pending("wall_panel_emulation")
+    # Polled every 2 s: the first check past 35 s switches over, and the next one starts sending
+    sp1.wait(2000)
+    assert sp1.emulating
+    assert sp1.sent(m) == []
+    sp1.wait(2000 + 250 * 20)
+    assert sp1.sent(m) == EMULATION_BURST + EMULATION_POLLS * 2, sp1.trace(m)
+
+
+def test_wall_panel_polls_are_found_without_emulation(sp1: Door) -> None:
+    """A panel's polls give ratgdo the light state from the opener's answers, so no emulation."""
+    m = sp1.mark()
+    sp1.start_wall_panel_search().wait(5000)
+    sp1.rx(0x3A, 0x04).rx(0x3A, 0x04)
+    assert sp1.since(m, "received") and "light ON" in sp1.trace(m)
+    sp1.wait(60000)
+    assert not sp1.emulating
+    assert sp1.sent(m) == []
+
+
+def test_wall_panel_startup_holds_off_emulation(sp1: Door) -> None:
+    """A panel powering up sends 0x31 bytes; the search then stops without emulating."""
+    m = sp1.mark()
+    sp1.start_wall_panel_search().wait(9000).rx(0x31, 0x31)
+    assert sp1.logs("wall panel is starting", m)
+    sp1.wait(60000)
+    assert not sp1.timer_pending("wall_panel_emulation")
+    assert not sp1.emulating
+    assert sp1.sent(m) == []
+
+
+def test_0x37_poll_injects_a_status_query(sp1: Door) -> None:
+    """Behind a 0x37 panel ratgdo asks for the door status itself, at most every 10 s at rest."""
+    sp1.wait(10000)
+    m = sp1.mark()
+    sp1.rx(0x37)
+    assert sp1.sent(m) == ["38"]
+    sp1.wait(1000).rx(0x37)
+    assert sp1.sent(m) == ["38"]
+    sp1.wait(9500).rx(0x37)
+    assert sp1.sent(m) == ["38", "38"]

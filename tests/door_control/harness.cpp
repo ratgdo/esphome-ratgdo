@@ -15,6 +15,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <functional>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -109,6 +110,8 @@ namespace ratgdo {
             TIMEOUT_DOOR_PENDING_EXPIRY,
             TIMEOUT_DIR_CORRECTION,
             INTERVAL_POSITION_SYNC,
+            TIMEOUT_WALL_PANEL_EMULATION,
+            TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
     } // namespace scheduler_ids
     using namespace scheduler_ids;
@@ -134,6 +137,8 @@ namespace ratgdo {
             return "dir_correction";
         case INTERVAL_POSITION_SYNC:
             return "position_sync";
+        case TIMEOUT_WALL_PANEL_EMULATION:
+            return "wall_panel_emulation";
         default:
             return "anonymous";
         }
@@ -149,10 +154,12 @@ namespace ratgdo {
         void cancel_timeout(FakeHost* host, uint32_t id);
     };
 
-    // Secplus1 with the members its door sequencing uses; the UART is a recorder
+    // Secplus1 with the members its door sequencing, command handling and wall panel emulation
+    // use; the UART is a recorder, and nothing waits in the transmit queue
     struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol> {
         friend class secplus1::Secplus1Door<FakeProtocol>;
         using secplus1::Secplus1Door<FakeProtocol>::door_status_received;
+        using secplus1::Secplus1Door<FakeProtocol>::handle_command;
 
         FakeHost* host { nullptr };
         FakeHost* ratgdo_ { nullptr };
@@ -161,10 +168,23 @@ namespace ratgdo {
         OnceCallbacks<void(DoorState)> on_door_state_;
         DoorState door_state { DoorState::UNKNOWN };
         DoorState maybe_door_state { DoorState::UNKNOWN };
+        LightState light_state { LightState::UNKNOWN };
+        LightState maybe_light_state { LightState::UNKNOWN };
+        LockState lock_state { LockState::UNKNOWN };
+        LockState maybe_lock_state { LockState::UNKNOWN };
+        secplus1::WallPanelEmulationState wall_panel_emulation_state_ { secplus1::WallPanelEmulationState::WAITING };
+        uint32_t wall_panel_emulation_start_ { 0 };
+        uint32_t last_status_query_ { 0 };
         struct {
             uint8_t door_moving : 1;
+            uint8_t wall_panel_starting : 1;
             uint8_t is_0x37_panel : 1;
         } flags_ { };
+
+        std::optional<secplus1::CommandType> pending_tx() { return { }; }
+        bool do_transmit_if_pending() { return false; }
+        // A byte written to the bus
+        void transmit_byte(uint32_t value) { event("sent %02X", value); }
 
         void enqueue_transmit(secplus1::CommandType cmd, uint32_t time = 0)
         {
@@ -384,7 +404,7 @@ namespace ratgdo {
         {
             const std::string wanted(name);
             bool known = false;
-            for (uint32_t id = TIMEOUT_DOOR_QUERY_STATE; id <= INTERVAL_POSITION_SYNC; id++) {
+            for (uint32_t id = TIMEOUT_DOOR_QUERY_STATE; id < TIMER_ID_END; id++) {
                 known = known || wanted == timer_name(id);
             }
             if (!known) {
@@ -427,6 +447,8 @@ namespace ratgdo {
         void received(LockState s) { event("received lock %s", LockState_to_string(s)); }
         void received(ObstructionState s) { event("received obstruction %s", ObstructionState_to_string(s)); }
         void received(LearnState s) { event("received learn %s", LearnState_to_string(s)); }
+        void received(ButtonState s) { event("received button %s", ButtonState_to_string(s)); }
+        void received(MotionState s) { event("received motion %s", MotionState_to_string(s)); }
 
         // RATGDOComponent helpers DoorControl calls
         void query_status() { event("query_status"); }
@@ -605,6 +627,19 @@ void dc_received(FakeHost* h, int state) { h->received(static_cast<DoorState>(st
 void dc_sp1_status(FakeHost* h, int resp) { h->protocol_.door_status_received(static_cast<uint8_t>(resp)); }
 void dc_sp1_set_0x37_panel(FakeHost* h, int on) { h->protocol_.flags_.is_0x37_panel = on; }
 int dc_sp1_door_moving(FakeHost* h) { return h->protocol_.flags_.door_moving; }
+// A command read from the bus: a request byte and, for the queries, the opener's response
+void dc_sp1_rx(FakeHost* h, int req, int resp)
+{
+    h->protocol_.handle_command(esphome::ratgdo::secplus1::RxCommand(
+        esphome::ratgdo::secplus1::to_CommandType(static_cast<uint8_t>(req), esphome::ratgdo::secplus1::CommandType::UNKNOWN),
+        static_cast<uint8_t>(resp)));
+}
+// What sync() does after boot
+void dc_sp1_start_wall_panel_search(FakeHost* h) { h->protocol_.start_wall_panel_search(); }
+int dc_sp1_emulating(FakeHost* h)
+{
+    return h->protocol_.wall_panel_emulation_state_ == esphome::ratgdo::secplus1::WallPanelEmulationState::RUNNING;
+}
 #endif
 
 #ifdef PROTOCOL_SECPLUSV2

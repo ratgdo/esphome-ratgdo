@@ -38,7 +38,14 @@ SECPLUS1_STATUS = {
 
 # Only present in builds with the matching switch
 CLOSING_DELAY_ONLY = {"dc_set_closing_delay"}
-SECPLUS1_ONLY = {"dc_sp1_status", "dc_sp1_set_0x37_panel", "dc_sp1_door_moving"}
+SECPLUS1_ONLY = {
+    "dc_sp1_status",
+    "dc_sp1_set_0x37_panel",
+    "dc_sp1_door_moving",
+    "dc_sp1_rx",
+    "dc_sp1_start_wall_panel_search",
+    "dc_sp1_emulating",
+}
 SECPLUS2_ONLY = {"dc_sp2_status", "dc_sp2_line_busy", "dc_sp2_transmit"}
 DRYCONTACT_ONLY = {"dc_dry_open_limit", "dc_dry_close_limit", "dc_dry_discrete_pins"}
 ENCODER_ONLY = {
@@ -120,6 +127,9 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp1_status": ([h, ctypes.c_int], None),
         "dc_sp1_set_0x37_panel": ([h, ctypes.c_int], None),
         "dc_sp1_door_moving": ([h], ctypes.c_int),
+        "dc_sp1_rx": ([h, ctypes.c_int, ctypes.c_int], None),
+        "dc_sp1_start_wall_panel_search": ([h], None),
+        "dc_sp1_emulating": ([h], ctypes.c_int),
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
         "dc_sp2_line_busy": ([h, ctypes.c_int], None),
         "dc_sp2_transmit": ([h], None),
@@ -277,6 +287,14 @@ class Door:
         """A Security+ 1.0 opener reporting `state` on two polls in a row, which confirms it."""
         return self.status(SECPLUS1_STATUS[state]).status(SECPLUS1_STATUS[state])
 
+    def rx(self, req: int, resp: int = 0) -> Door:
+        """A Security+ 1.0 command read from the bus: a request byte and its response, if any."""
+        return self._call(self.lib.dc_sp1_rx, req, resp)
+
+    def start_wall_panel_search(self) -> Door:
+        """What Secplus1::sync() does after boot: look for a wall panel, else emulate one."""
+        return self._call(self.lib.dc_sp1_start_wall_panel_search)
+
     def panel_0x37(self) -> Door:
         """A wall panel that polls with 0x37, whose single status reports are not confirmed."""
         self.lib.dc_sp1_set_0x37_panel(self.h, 1)
@@ -343,6 +361,11 @@ class Door:
         return bool(self.lib.dc_sp1_door_moving(self.h))
 
     @property
+    def emulating(self) -> bool:
+        """Security+ 1.0 wall panel emulation is running."""
+        return bool(self.lib.dc_sp1_emulating(self.h))
+
+    @property
     def reversed(self) -> bool:
         return bool(self.lib.dc_reverse(self.h))
 
@@ -394,6 +417,10 @@ class Door:
     def transmits(self, mark: int = 0) -> list[str]:
         """What Security+ 1.0 sent to the opener, e.g. TOGGLE_DOOR_PRESS."""
         return [e.text for e in self.since(mark, "tx")]
+
+    def sent(self, mark: int = 0) -> list[str]:
+        """Bytes Security+ 1.0 wrote to the bus, as hex, e.g. 38."""
+        return [e.text for e in self.since(mark, "sent")]
 
     def toggles(self, mark: int = 0) -> int:
         return self.transmits(mark).count("TOGGLE_DOOR_PRESS")
