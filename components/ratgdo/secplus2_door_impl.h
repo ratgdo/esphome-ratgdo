@@ -226,6 +226,14 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     if (!this->has_queued_packet() || ms_since(this->last_tx_ms_, now) < TX_MIN_GAP_MS) {
         return true;
     }
+    if (!this->press_.release_pending && this->queue_.front().toggle_closes
+        && *this->host_()->ratgdo_->door_state == DoorState::CLOSED) {
+        // A TOGGLE sent for a Close would open a door that closed while it waited
+        ESP_LOGD(TAG, "Door closed, not sending its TOGGLE");
+        this->queue_.pop_front();
+        this->apply_(CommandQueue::DOOR_DROPPED);
+        return true;
+    }
     // The release keeps the press's code: a sync can move the counter in between
     Command cmd;
     uint32_t code;
