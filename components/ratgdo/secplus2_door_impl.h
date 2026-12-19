@@ -32,11 +32,9 @@ void Secplus2Door<Host>::query_paired_devices(PairedDevice kind)
 template <typename Host>
 void Secplus2Door<Host>::query_paired_devices()
 {
-    this->query_paired_devices(PairedDevice::ALL);
-    this->query_paired_devices(PairedDevice::REMOTE);
-    this->query_paired_devices(PairedDevice::KEYPAD);
-    this->query_paired_devices(PairedDevice::WALL_CONTROL);
-    this->query_paired_devices(PairedDevice::ACCESSORY);
+    for (uint8_t kind = static_cast<uint8_t>(PairedDevice::ALL); kind <= static_cast<uint8_t>(PairedDevice::ACCESSORY); kind++) {
+        this->query_paired_devices(static_cast<PairedDevice>(kind));
+    }
 }
 
 // Wipes paired devices from the opener's memory, then reads back the status and the counts
@@ -51,17 +49,15 @@ void Secplus2Door<Host>::clear_paired_devices(PairedDevice kind)
         return;
     }
     ESP_LOGW(TAG, "Clear paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
-    if (kind == PairedDevice::ALL) {
-        // The opener has no clear for all of them: one clear per kind
-        this->queue_command(clear_paired_command(PairedDevice::REMOTE));
-        this->queue_command(clear_paired_command(PairedDevice::KEYPAD));
-        this->queue_command(clear_paired_command(PairedDevice::WALL_CONTROL));
-        this->queue_command(clear_paired_command(PairedDevice::ACCESSORY));
-        this->query_status();
+    // The opener has no clear for all of them: one clear per kind
+    const bool all = kind == PairedDevice::ALL;
+    for (uint8_t k = static_cast<uint8_t>(all ? PairedDevice::REMOTE : kind); k <= static_cast<uint8_t>(all ? PairedDevice::ACCESSORY : kind); k++) {
+        this->queue_command(clear_paired_command(static_cast<PairedDevice>(k)));
+    }
+    this->query_status();
+    if (all) {
         this->query_paired_devices();
     } else {
-        this->queue_command(clear_paired_command(kind));
-        this->query_status();
         this->query_paired_devices(kind);
     }
 }
