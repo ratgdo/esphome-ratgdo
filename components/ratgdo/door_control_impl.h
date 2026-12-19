@@ -392,8 +392,7 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
         // A report from before the press: what waits runs on the report that answers it, or on
         // the state it leaves when the answer window ends
         ESP_LOGD(TAG, "Door report from before the last press, waiting for its answer");
-        const uint32_t waited = millis() - this->host_()->door_press_.ms;
-        this->host_()->set_timeout(TIMEOUT_DOOR_AT_REST_RETRY, PRESS_ANSWER_WAIT_MS - waited, [this]() {
+        this->host_()->set_timeout(TIMEOUT_DOOR_AT_REST_RETRY, this->press_wait_left_(), [this]() {
             const DoorState state = *this->host_()->door_state;
             if (state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED) {
                 this->door_at_rest_(state);
@@ -633,7 +632,7 @@ void DoorControl<Host>::door_stop()
         // Drop what was queued behind the STOP on its way, and do not send a second pulse
         ESP_LOGD(TAG, "Stop already sent, waiting for the door to stop");
     } else if (!this->moving_(this->effective_state_())
-        && !(this->press_unanswered_() && this->host_()->door_press_.action == DoorAction::TOGGLE)) {
+        && !this->toggle_unanswered_()) {
         // A Toggle still unanswered moves the door one way or the other (from STOPPED): the STOP
         // goes. An Open at OPEN or a Close at CLOSED moves nothing
         // A door command not yet sent would start the door after this Stop: call it off too
@@ -786,6 +785,7 @@ DoorState DoorControl<Host>::effective_state_()
     return in_flight == DoorState::UNKNOWN ? *this->host_()->door_state : in_flight;
 }
 
+#ifdef PROTOCOL_SECPLUSV2
 template <typename Host>
 void DoorControl<Host>::door_press_sent(DoorAction action, DoorIntent intent)
 {
@@ -817,6 +817,18 @@ bool DoorControl<Host>::press_unanswered_()
 {
     const auto& press = this->host_()->door_press_;
     return press.unanswered && millis() - press.ms < PRESS_ANSWER_WAIT_MS;
+}
+
+template <typename Host>
+uint32_t DoorControl<Host>::press_wait_left_()
+{
+    return PRESS_ANSWER_WAIT_MS - (millis() - this->host_()->door_press_.ms);
+}
+
+template <typename Host>
+bool DoorControl<Host>::toggle_unanswered_()
+{
+    return this->press_unanswered_() && this->host_()->door_press_.action == DoorAction::TOGGLE;
 }
 
 template <typename Host>
@@ -888,6 +900,7 @@ bool DoorControl<Host>::repeats_sent_press_(DoorAction action, DoorIntent intent
     return action != DoorAction::UNKNOWN && !user_toggle && press.unanswered && action == press.action
         && intent == press.intent && millis() - press.ms < PRESS_REPEAT_MS;
 }
+#endif
 
 template <typename Host>
 bool DoorControl<Host>::moving_(DoorState state)

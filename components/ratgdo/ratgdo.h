@@ -442,7 +442,9 @@ protected:
 
     // What DoorControl waits for after it sent a STOP (door_control.h)
     DoorPending door_pending_ { DoorPending::NONE };
+#ifdef PROTOCOL_SECPLUSV2
     DoorPressSent door_press_ { }; // the last door press sent, until a report answers it
+#endif
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
     DoorState stopped_from_ { DoorState::UNKNOWN }; // limit-switch boards: the direction a STOP ended
 #endif

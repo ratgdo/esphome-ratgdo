@@ -78,6 +78,7 @@ public:
             action == DoorAction::OPEN ? DoorIntent::OPENING : (action == DoorAction::CLOSE ? DoorIntent::CLOSING : DoorIntent::UNKNOWN));
     }
     void door_move_to_position(float position);
+#ifdef PROTOCOL_SECPLUSV2
     // A door press the protocol transmitted; the expected direction is DoorControl's from here
     void door_press_sent(DoorAction action, DoorIntent intent);
     // A MOTOR_ON from the opener: the motor ran, so a STOPPED after it is not taken for CLOSED
@@ -88,6 +89,7 @@ public:
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
     // How long the same press, unanswered, counts as a repeat
     static constexpr uint32_t PRESS_REPEAT_MS = 1000;
+#endif
 
 #ifdef RATGDO_USE_ENCODER
     void encoder_received(const DoorState door_state);
@@ -121,7 +123,12 @@ protected:
 #endif
     bool moving_(DoorState state);
     DoorState effective_state_();
+#ifdef PROTOCOL_SECPLUSV2
     bool press_unanswered_();
+    // How long a press unanswered stays so
+    uint32_t press_wait_left_();
+    // A user's Toggle unanswered: it moves the door one way or the other
+    bool toggle_unanswered_();
     // Which way a press moves the door headed `from`; UNKNOWN for a STOP
     DoorState press_direction_(DoorAction action, DoorIntent intent, DoorState from);
     // OPENING or CLOSING while a press is unanswered, else UNKNOWN
@@ -131,6 +138,15 @@ protected:
     // never left the closed limit to CLOSED
     DoorState press_answered_(DoorState door_state);
     bool repeats_sent_press_(DoorAction action, DoorIntent intent);
+#else
+    // Only Security+ 2.0 reports the presses it sends; the others act on the reported state
+    bool press_unanswered_() { return false; }
+    uint32_t press_wait_left_() { return 0; }
+    bool toggle_unanswered_() { return false; }
+    DoorState press_in_flight_() { return DoorState::UNKNOWN; }
+    DoorState press_answered_(DoorState door_state) { return door_state; }
+    bool repeats_sent_press_(DoorAction, DoorIntent) { return false; }
+#endif
 #ifdef RATGDO_USE_ENCODER
     uint32_t encoder_stopped_ms_();
 #endif

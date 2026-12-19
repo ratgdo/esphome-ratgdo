@@ -345,7 +345,9 @@ namespace ratgdo {
         float door_move_delta { DOOR_DELTA_UNKNOWN };
         single_observable<MotorState> motor_state { MotorState::UNKNOWN };
         DoorPending door_pending_ { DoorPending::NONE };
+#ifdef PROTOCOL_SECPLUSV2
         DoorPressSent door_press_ { };
+#endif
         DoorState stopped_from_ { DoorState::UNKNOWN };
         float door_pending_position_ { 0 };
         uint16_t position_sync_remaining_ { 0 };
