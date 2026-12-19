@@ -74,9 +74,13 @@ struct Command {
 // without TTC never answer, so nothing waits on them.
 static constexpr uint32_t TTC_QUERY_RETRY_MS = 5000;
 static constexpr uint8_t TTC_QUERY_TRIES = 3;
-// After a hold or release the state is asked for this soon (and retried as above), so the switch
-// does not wait up to 25s for the opener's own report
+// After a hold toggle went out the state is asked for this soon (and retried as above) until it
+// shows the request, so the switch does not wait up to 25s for the opener's own report
 static constexpr uint32_t TTC_TOGGLE_QUERY_MS = 1500;
+// A hold toggle that a pending packet would make send_command() drop waits this long, this many
+// times in all, for the line
+static constexpr uint32_t TTC_TOGGLE_RETRY_MS = 500;
+static constexpr uint8_t TTC_TOGGLE_TRIES = 10;
 
 // The door commands and status decoding of Secplus2, split out so unit tests can build them
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
@@ -95,6 +99,8 @@ protected:
     // opener has TTC, so the sync does not wait for it, and later passes leave the retries alone.
     void sync_ttc_state(uint8_t sync_try);
     void query_ttc_state(uint8_t tries = TTC_QUERY_TRIES);
+    void send_ttc_toggle(uint8_t tries = TTC_TOGGLE_TRIES);
+    void confirm_ttc_hold(uint8_t tries);
     void ttc_state_received(const Command& cmd);
     void door_command(DoorAction action);
     // The door, light, lock, obstruction and learn states in a STATUS packet

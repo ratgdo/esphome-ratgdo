@@ -207,3 +207,79 @@ def test_ttc_state_query_stops_once_answered(sp2: Door) -> None:
     m = sp2.mark()
     sp2.sync_ttc_state().wait(1000).ttc_state(COUNTING).wait(60000)
     assert packets(sp2, m) == [f"1000 {QUERY}"]
+
+
+def test_hold_toggle_waits_for_a_busy_line(sp2: Door) -> None:
+    """A toggle requested while another packet waits would be dropped; it goes once the line
+    frees instead."""
+    sp2.line_busy()
+    m = sp2.mark()
+    sp2.sync_ttc_state().ttc_state(COUNTING).ttc_hold(True).wait(2000)
+    sp2.line_busy(False).transmit().wait(3000)
+    assert packets(sp2, m) == [f"3000 {QUERY}", f"3500 {TOGGLE}", f"5000 {QUERY}"]
+
+
+def test_hold_confirm_query_counts_from_transmission(sp2: Door) -> None:
+    """A toggle held up by a busy line is confirmed 1.5 s after it goes out."""
+    sp2.ttc_state(COUNTING).line_busy()
+    m = sp2.mark()
+    sp2.ttc_hold(True).wait(3000).line_busy(False).transmit().wait(1500)
+    assert packets(sp2, m) == [f"4000 {TOGGLE}", f"5500 {QUERY}"]
+
+
+def test_hold_confirm_survives_an_unchanged_report(sp2: Door) -> None:
+    """A report of the old state before the release takes effect does not end the
+    confirmation; the requested state does."""
+    sp2.ttc_state(HOLDING)
+    m = sp2.mark()
+    sp2.ttc_hold(False).wait(200).ttc_state(HOLDING).wait(1300)
+    assert packets(sp2, m) == [f"1000 {TOGGLE}", f"2500 {QUERY}"]
+    sp2.ttc_state(READY).wait(60000)
+    assert packets(sp2, m) == [f"1000 {TOGGLE}", f"2500 {QUERY}"]
+    assert not sp2.logs("not confirmed", m)
+
+
+def test_hold_not_confirmed_is_logged(sp2: Door) -> None:
+    """The opener keeps reporting the old state: after the last query, warn with what it
+    reports."""
+    sp2.ttc_state(COUNTING)
+    m = sp2.mark()
+    sp2.ttc_hold(True).wait(1600).ttc_state(COUNTING).wait(60000)
+    assert packets(sp2, m) == [
+        f"1000 {TOGGLE}",
+        f"2500 {QUERY}",
+        f"7500 {QUERY}",
+        f"12500 {QUERY}",
+    ]
+    assert sp2.logs(
+        "TTC hold on not confirmed: the opener reports TTC_ENABLED_COUNTING", m
+    )
+
+
+@pytest.mark.parametrize(
+    ("start", "needle"),
+    [
+        ("sync", "TTC state queries at sync went unanswered"),
+        ("toggle", "TTC state queries after a hold toggle went unanswered"),
+    ],
+)
+def test_unanswered_ttc_queries_are_logged_once(
+    sp2: Door, start: str, needle: str
+) -> None:
+    if start == "sync":
+        m = sp2.mark()
+        sp2.sync_ttc_state()
+    else:
+        sp2.ttc_state(COUNTING)
+        m = sp2.mark()
+        sp2.ttc_hold(True)
+    sp2.wait(60000)
+    assert len(sp2.logs("went unanswered", m)) == 1
+    assert sp2.logs(needle, m)
+
+
+def test_undecoded_ttc_state_is_logged(sp2: Door) -> None:
+    """A wall control's 0x01 ack is dropped silently; any other unknown byte1 is logged."""
+    m = sp2.mark()
+    sp2.ttc_state(0x01).ttc_state(0x05)
+    assert [e.text for e in sp2.since(m, "log")] == ["D Unknown TTC state 0x05"]

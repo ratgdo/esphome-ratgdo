@@ -117,7 +117,9 @@ namespace secplus2 {
         struct {
             uint8_t transmit_pending : 1;
             uint8_t rx_reading_msg : 1;
-            uint8_t reserved : 6; // Reserved for future use
+            uint8_t ttc_hold_requested : 1; // what the last hold switch toggle asked for
+            uint8_t ttc_state_seen : 1; // a TTC_STATE arrived since that toggle went out
+            uint8_t reserved : 4; // Reserved for future use
         } flags_ { 0 };
     };
 } // namespace secplus2
