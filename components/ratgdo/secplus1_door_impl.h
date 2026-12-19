@@ -6,9 +6,9 @@
 // DoorControl (TAG, scheduler_ids, the ESP_LOG macros, millis()) plus DOOR_STATE_CALLBACK_TIMEOUT.
 // Host supplies door_state, maybe_door_state, light_state, maybe_light_state, lock_state,
 // maybe_lock_state, flags_ (door_moving, is_0x37_panel, wall_panel_starting), on_door_state_,
-// wall_panel_emulation_state_, wall_panel_emulation_start_, last_status_query_, light_command_at_, enqueue_transmit(),
-// pending_tx(), do_transmit_if_pending(), transmit_byte(), ratgdo_->received() for each state and
-// scheduler_->set_timeout() / cancel_timeout() taking ratgdo_ as the component.
+// wall_panel_emulation_state_, wall_panel_emulation_start_, last_status_query_, light_command_at_,
+// enqueue_transmit(), pending_tx(), do_transmit_if_pending(), transmit_byte(), ratgdo_->received()
+// for each state and scheduler_->set_timeout() / cancel_timeout() taking ratgdo_ as the component.
 
 #ifdef RATGDO_SECPLUS1_DOOR_IMPL
 
