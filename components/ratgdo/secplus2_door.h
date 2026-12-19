@@ -241,6 +241,9 @@ protected:
     void add_(const QueuedCommand& added);
     bool repeats_sent_press_(const Command& cmd, bool toggle_closes, uint32_t now) const;
     void refresh_status_(uint16_t queued_ms);
+    // Removes what a door command entering a full queue may displace; false if only door commands
+    // are queued
+    bool make_room_for_door_();
     void drop_stale_(uint32_t now);
     void line_busy_(uint32_t now);
     void line_free_();
@@ -255,6 +258,7 @@ protected:
     bool sent_press_toggle_closes_ { false };
     bool sent_press_unanswered_ { false }; // no STATUS since that press
     bool release_pending_ { false };
+    bool status_refresh_pending_ { false }; // a light or lock command was dropped from a full queue
     bool line_busy_now_ { false }; // the last attempt found the line busy
     bool busy_warned_ { false };
     bool boot_code_moved_on_ { false }; // never reset: once per boot

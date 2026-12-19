@@ -270,21 +270,21 @@ void Secplus2Door<Host>::add_(const QueuedCommand& added)
         this->remove_marked_(Removal::REPLACED);
     }
 
+    if (this->queue_.size() == COMMAND_QUEUE_SIZE) {
+        // A door command makes room: a Stop is never lost. Anything else is dropped itself; a
+        // light or lock command dropped here has its state read back once there is room
+        if (!added.is_door() || !this->make_room_for_door_()) {
+            log_removed_(Removal::QUEUE_FULL, added.type);
+            if (added.type == CommandType::LIGHT || added.type == CommandType::LOCK) {
+                this->status_refresh_pending_ = true;
+            }
+            return;
+        }
+    }
     // Door commands go ahead of every other kind, behind the door commands already queued
     size_t doors = 0;
     while (doors < this->queue_.size() && this->queue_[doors].is_door()) {
         doors++;
-    }
-    bool light_or_lock_dropped = false;
-    if (this->queue_.size() == COMMAND_QUEUE_SIZE) {
-        // A door command makes room by dropping the oldest other command: a Stop is never lost.
-        // Anything else is dropped itself
-        if (!added.is_door() || doors == this->queue_.size()) {
-            log_removed_(Removal::QUEUE_FULL, added.type);
-            return;
-        }
-        this->queue_[doors].marked = true;
-        light_or_lock_dropped = this->remove_marked_(Removal::QUEUE_FULL);
     }
     this->queue_.push_back(added);
     if (added.is_door()) {
@@ -293,9 +293,46 @@ void Secplus2Door<Host>::add_(const QueuedCommand& added)
         }
         this->queue_[doors] = added;
     }
-    if (light_or_lock_dropped) {
-        this->refresh_status_(added.queued_ms);
+}
+
+template <typename Host>
+bool Secplus2Door<Host>::make_room_for_door_()
+{
+    // First the oldest query: it is safe to ask again, and the next sync or status covers it
+    for (auto& q : this->queue_) {
+        if (q.kind() == Kind::QUERY) {
+            q.marked = true;
+            this->remove_marked_(Removal::QUEUE_FULL);
+            return true;
+        }
     }
+    // Then the oldest light or lock command, with the toggles behind it. The queue is full again
+    // once the door command is in, so its state is read back after the next packet frees a slot
+    for (auto& q : this->queue_) {
+        if (q.type == CommandType::LIGHT || q.type == CommandType::LOCK) {
+            q.marked = true;
+            this->remove_marked_(Removal::QUEUE_FULL);
+            this->status_refresh_pending_ = true;
+            return true;
+        }
+    }
+    // Then the oldest other command. A learn pair or a run of paired device clears goes as a
+    // whole: half of one would leave the opener in a state nobody asked for
+    const size_t size = this->queue_.size();
+    for (size_t i = 0; i < size; i++) {
+        if (this->queue_[i].is_door()) {
+            continue;
+        }
+        const CommandType type = this->queue_[i].type;
+        const bool sequence = type == CommandType::LEARN || type == CommandType::CLEAR_PAIRED_DEVICES;
+        this->queue_[i].marked = true;
+        for (size_t j = i + 1; sequence && j < size && this->queue_[j].type == type; j++) {
+            this->queue_[j].marked = true;
+        }
+        this->remove_marked_(Removal::QUEUE_FULL);
+        return true;
+    }
+    return false; // only door commands
 }
 
 // The light and lock states were set as if a dropped command went out: read them back
@@ -387,6 +424,10 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     } else {
         std::move(this->queue_.begin() + 1, this->queue_.end(), this->queue_.begin());
         this->queue_.resize(this->queue_.size() - 1);
+    }
+    if (this->status_refresh_pending_ && this->queue_.size() < COMMAND_QUEUE_SIZE) {
+        this->status_refresh_pending_ = false;
+        this->refresh_status_(short_ms(now));
     }
     if (is_door_press(cmd)) {
         // Its release goes next, one gap later, with the same code

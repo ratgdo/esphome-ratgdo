@@ -718,3 +718,91 @@ def test_full_queue_keeps_a_queued_door_command(sp2: Door) -> None:
         "DOOR_ACTION nibble=2 byte1=1 byte2=1",
         "DOOR_ACTION nibble=2 byte1=0 byte2=1",
     ]
+
+
+def test_door_command_into_a_full_queue_evicts_a_query_first(sp2: Door) -> None:
+    """A query is safe to ask again, so it makes room before any action does."""
+    sp2.sp2_status("CLOSED").line_busy()
+    m = sp2.mark()
+    sp2.sp2_command(SET_TTC, 0, 0, 0).query_status()
+    for seconds in range(1, QUEUE_SIZE - 1):
+        sp2.sp2_command(SET_TTC, 0, 0, seconds)
+    sp2.open()
+    assert [e.text for e in sp2.logs("queue full", m)] == [
+        "W Dropping GET_STATUS: queue full"
+    ]
+    sp2.free_line((QUEUE_SIZE + 2) * 150)
+    assert sp2.transmits(m, codes=False) == [
+        "DOOR_ACTION nibble=1 byte1=1 byte2=1",
+        "DOOR_ACTION nibble=1 byte1=0 byte2=1",
+        *(
+            f"SET_TTC nibble=0 byte1=0 byte2={seconds}"
+            for seconds in range(QUEUE_SIZE - 1)
+        ),
+    ]
+
+
+def test_door_command_into_a_full_queue_keeps_a_light_when_a_query_can_go(
+    sp2: Door,
+) -> None:
+    sp2.sp2_status("CLOSED").line_busy()
+    m = sp2.mark()
+    sp2.light(True)
+    for seconds in range(QUEUE_SIZE - 2):
+        sp2.sp2_command(SET_TTC, 0, 0, seconds)
+    sp2.sp2_command(GET_OPENINGS).open()
+    assert [e.text for e in sp2.logs("queue full", m)] == [
+        "W Dropping GET_OPENINGS: queue full"
+    ]
+    sp2.free_line((QUEUE_SIZE + 2) * 150)
+    assert "LIGHT nibble=1 byte1=0 byte2=0" in sp2.transmits(m, codes=False)
+
+
+@pytest.mark.parametrize("name", ["LIGHT", "LOCK"])
+def test_evicted_light_or_lock_is_read_back(sp2: Door, name: str) -> None:
+    """With only actions queued, a door command evicts the oldest light or lock command, and
+    its state is read back once a packet has freed a slot."""
+    sp2.sp2_status("CLOSED").line_busy()
+    m = sp2.mark()
+    getattr(sp2, name.lower())(True)
+    for seconds in range(QUEUE_SIZE - 1):
+        sp2.sp2_command(SET_TTC, 0, 0, seconds)
+    sp2.open()
+    assert [e.text for e in sp2.logs("queue full", m)] == [
+        f"W Dropping {name}: queue full"
+    ]
+    sp2.free_line((QUEUE_SIZE + 3) * 150)
+    sent = sp2.transmits(m, codes=False)
+    assert sent[-1] == "GET_STATUS nibble=0 byte1=0 byte2=0"
+    assert not any(t.startswith(name) for t in sent)
+
+
+def test_light_dropped_from_a_full_queue_is_read_back(sp2: Door) -> None:
+    sp2.line_busy()
+    m = sp2.mark()
+    for seconds in range(QUEUE_SIZE):
+        sp2.sp2_command(SET_TTC, 0, 0, seconds)
+    sp2.light(True)
+    assert [e.text for e in sp2.logs("queue full", m)] == [
+        "W Dropping LIGHT: queue full"
+    ]
+    sp2.free_line((QUEUE_SIZE + 2) * 150)
+    assert sp2.transmits(m, codes=False)[-1] == "GET_STATUS nibble=0 byte1=0 byte2=0"
+
+
+def test_eviction_never_splits_a_learn_pair(sp2: Door) -> None:
+    """The learn pair goes as a whole when a door command needs its room."""
+    sp2.sp2_status("CLOSED").line_busy()
+    m = sp2.mark()
+    sp2.learn(True)  # LEARN 0, LEARN 1 and a GET_STATUS
+    for seconds in range(QUEUE_SIZE - 3):
+        sp2.sp2_command(SET_TTC, 0, 0, seconds)
+    sp2.open()  # evicts the GET_STATUS
+    sp2.toggle()  # then the learn pair, together
+    assert [e.text for e in sp2.logs("queue full", m)] == [
+        "W Dropping GET_STATUS: queue full",
+        "W Dropping LEARN: queue full",
+        "W Dropping LEARN: queue full",
+    ]
+    sp2.free_line((QUEUE_SIZE + 4) * 150)
+    assert not any(t.startswith("LEARN") for t in sp2.transmits(m))
