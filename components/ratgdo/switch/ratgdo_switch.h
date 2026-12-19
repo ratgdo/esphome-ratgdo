@@ -10,7 +10,6 @@
 namespace esphome::ratgdo {
 
 enum SwitchType {
-    RATGDO_LEARN,
     RATGDO_LED,
     RATGDO_REVERSE_ENCODER,
     RATGDO_PREFER_ENCODER_STATUS,

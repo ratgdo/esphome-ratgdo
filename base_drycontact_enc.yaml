@@ -1,6 +1,11 @@
 ---
+substitutions:
+  # "true" when the opener has separate Open and Close terminals wired to the discrete outputs
+  # (three-button control); single-button openers keep "false"
+  discrete_controls: "false"
+
 esphome:
-  min_version: 2026.4.0
+  min_version: 2026.12.0
 
 external_components:
   - source:
@@ -40,6 +45,7 @@ ratgdo:
   encoder_sensor: ${id_prefix}_encoder
   discrete_open_pin: ${discrete_open_pin}
   discrete_close_pin: ${discrete_close_pin}
+  discrete_controls: ${discrete_controls}
   protocol: drycontact
 
 ota:
@@ -97,6 +103,11 @@ switch:
     name: "Encoder Prefer Door Status"
     entity_category: config
 
+select:
+  - platform: ratgdo
+    id: ${id_prefix}_log_level
+    name: "Log level"
+
 button:
   - platform: restart
     id: ${id_prefix}_restart
@@ -106,19 +117,13 @@ button:
     name: "Safe mode boot"
     entity_category: diagnostic
 
-  - platform: template
+  - platform: ratgdo
     id: ${id_prefix}_toggle_door
+    type: toggle_door
     name: "Toggle door"
-    on_press:
-      then:
-        lambda: !lambda |-
-          id($id_prefix).door_toggle();
 
-  - platform: template
+  - platform: ratgdo
     id: ${id_prefix}_reset_calibration
+    type: reset_encoder_calibration
     name: "Encoder Calibration Reset"
     entity_category: config
-    on_press:
-      then:
-        lambda: !lambda |-
-          id($id_prefix).reset_encoder_calibration();

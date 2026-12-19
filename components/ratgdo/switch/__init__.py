@@ -1,11 +1,15 @@
 from esphome import pins
+from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import switch
 import esphome.config_validation as cv
 from esphome.const import CONF_ID, CONF_PIN
 
 from .. import (
+    CONF_RATGDO_ID,
     RATGDO_CLIENT_SCHMEA,
+    add_entity_dump,
+    observe,
     ratgdo_ns,
     register_ratgdo_child,
     subscribe_vehicle_arriving,
@@ -18,30 +22,55 @@ SwitchType = ratgdo_ns.enum("SwitchType")
 
 CONF_TYPE = "type"
 TYPES = {
-    "learn": SwitchType.RATGDO_LEARN,
     "led": SwitchType.RATGDO_LED,
     "reverse_encoder": SwitchType.RATGDO_REVERSE_ENCODER,
     "prefer_encoder_status": SwitchType.RATGDO_PREFER_ENCODER_STATUS,
 }
+CONF_LEARN = "learn"
 
+# The learn switch is a plain entity: ApplySwitch turns learn on or off through the hub, and this
+# generated function, passed to the hub's set_learn_publisher(), publishes the opener's learn state
+LearnState = ratgdo_ns.enum("LearnState", is_class=True)
+LEARN_PUBLISHER = cg.HubFunction("learn", cg.void, [(LearnState, "state")])
 
-CONFIG_SCHEMA = (
+_RATGDO_SWITCH_SCHEMA = (
     switch.switch_schema(RATGDOSwitch)
-    .extend(
-        {
-            cv.Required(CONF_TYPE): cv.enum(TYPES, lower=True),
-            cv.Optional(CONF_PIN): pins.gpio_output_pin_schema,
-        }
-    )
+    .extend({cv.Optional(CONF_PIN): pins.gpio_output_pin_schema})
     .extend(RATGDO_CLIENT_SCHMEA)
+)
+
+CONFIG_SCHEMA = cv.typed_schema(
+    {
+        CONF_LEARN: switch.switch_schema(switch.ApplySwitch).extend(
+            RATGDO_CLIENT_SCHMEA
+        ),
+        **{key: _RATGDO_SWITCH_SCHEMA for key in TYPES},
+    },
+    key=CONF_TYPE,
+    lower=True,
 )
 
 
 async def to_code(config):
+    if config[CONF_TYPE] == CONF_LEARN:
+        hub = await cg.get_variable(config[CONF_RATGDO_ID])
+        var = await switch.sub_switches(config, parent=hub).create(
+            config, None, apply="set_learn(state)"
+        )
+        LEARN_PUBLISHER.add(
+            hub,
+            parent_ref(var).publish_state(
+                LEARN_PUBLISHER.param("state") == LearnState.ACTIVE
+            ),
+        )
+        add_entity_dump(hub, switch.switch_ns.log_switch, "Learn", var)
+        observe("learn_state")
+        return
+
     var = cg.new_Pvariable(config[CONF_ID])
     await switch.register_switch(var, config)
     await cg.register_component(var, config)
-    cg.add(var.set_switch_type(config[CONF_TYPE]))
+    cg.add(var.set_switch_type(TYPES[config[CONF_TYPE]]))
     await register_ratgdo_child(var, config)
     if CONF_PIN in config:
         pin = await cg.gpio_pin_expression(config[CONF_PIN])
