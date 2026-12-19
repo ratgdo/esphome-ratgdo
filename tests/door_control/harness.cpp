@@ -81,6 +81,7 @@ void test_log(char level, const char* tag, const char* format, ...)
 namespace ratgdo {
 
     void log_observer_overflow() { event("log E observer overflow"); }
+    void log_multiple_subscribers() { event("log E multiple subscribers"); }
     void log_once_callbacks_overflow(uint8_t max) { event("log E once callbacks overflow (max %u)", max); }
 
     ESPHOME_LOG_TAG(TAG, "ratgdo");
@@ -111,6 +112,8 @@ namespace ratgdo {
             TIMEOUT_DIR_CORRECTION,
             INTERVAL_POSITION_SYNC,
             TIMEOUT_WALL_PANEL_EMULATION,
+            TIMEOUT_TTC_STATE_QUERY,
+            TIMEOUT_TTC_HOLD,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
     } // namespace scheduler_ids
@@ -139,6 +142,10 @@ namespace ratgdo {
             return "position_sync";
         case TIMEOUT_WALL_PANEL_EMULATION:
             return "wall_panel_emulation";
+        case TIMEOUT_TTC_STATE_QUERY:
+            return "ttc_state_query";
+        case TIMEOUT_TTC_HOLD:
+            return "ttc_hold";
         default:
             return "anonymous";
         }
@@ -234,9 +241,38 @@ namespace ratgdo {
     struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol> {
         friend class secplus2::Secplus2Door<FakeProtocol>;
         using secplus2::Secplus2Door<FakeProtocol>::status_received;
+        using secplus2::Secplus2Door<FakeProtocol>::sync_ttc_state;
+        using secplus2::Secplus2Door<FakeProtocol>::ttc_state_received;
 
         // An "action" event as well, before the packets
         void door_action(DoorAction action);
+
+        // A packet from the opener: it waits in the receive buffer, behind any before it
+        void read(const secplus2::Command& cmd)
+        {
+            this->rx_waiting_.push_back(cmd);
+            this->loop();
+        }
+        // Secplus2::loop(), run until nothing more can be read: a packet of ours that waits for
+        // the line goes first, and nothing is read until it has gone out
+        void loop()
+        {
+            while (!this->rx_waiting_.empty()) {
+                if (this->flags_.transmit_pending && !this->transmit()) {
+                    return;
+                }
+                const auto cmd = this->rx_waiting_.front();
+                this->rx_waiting_.erase(this->rx_waiting_.begin());
+                if (cmd.type == secplus2::CommandType::STATUS) {
+                    this->status_received(cmd);
+                } else {
+                    this->ttc_state_received(cmd);
+                }
+            }
+            if (this->flags_.transmit_pending) {
+                this->transmit();
+            }
+        }
 
         void send_command(secplus2::Command cmd, secplus2::IncrementRollingCode increment = secplus2::IncrementRollingCode::YES)
         {
@@ -272,8 +308,15 @@ namespace ratgdo {
         uint32_t tx_code_ { 0 };
         uint32_t rolling_code_ { 0 };
         OnceCallbacks<void()> on_command_sent_;
+        std::vector<secplus2::Command> rx_waiting_;
         struct {
             uint8_t transmit_pending : 1;
+            uint8_t ttc_hold_requested : 1;
+            uint8_t ttc_state_seen : 1;
+            uint8_t ttc_toggle_outstanding : 1;
+            uint8_t ttc_awaiting_state : 1;
+            uint8_t ttc_toggle_sent : 1;
+            uint8_t door_release_pending : 1;
         } flags_ { };
     };
 #else
@@ -310,6 +353,7 @@ namespace ratgdo {
             this->protocol_.host = this;
             this->protocol_.ratgdo_ = this;
             this->door_state.subscribe([](DoorState s) { event("state %s", DoorState_to_string(s)); });
+            this->ttc_state.subscribe([](TtcState s) { event("publish ttc %s", TtcState_to_string(s)); });
 #ifdef RATGDO_USE_ENCODER
             this->encoder_sensor_ = &this->sensor_;
             this->flags_.enc_first_update = 1;
@@ -334,6 +378,7 @@ namespace ratgdo {
         float door_start_position { DOOR_POSITION_UNKNOWN };
         float door_move_delta { DOOR_DELTA_UNKNOWN };
         single_observable<MotorState> motor_state { MotorState::UNKNOWN };
+        single_observable<TtcState> ttc_state { TtcState::TTC_UNKNOWN };
         DoorPending door_pending_ { DoorPending::NONE };
         DoorState stopped_from_ { DoorState::UNKNOWN };
         float door_pending_position_ { 0 };
@@ -449,6 +494,11 @@ namespace ratgdo {
         void received(LearnState s) { event("received learn %s", LearnState_to_string(s)); }
         void received(ButtonState s) { event("received button %s", ButtonState_to_string(s)); }
         void received(MotionState s) { event("received motion %s", MotionState_to_string(s)); }
+        void received(TtcState s)
+        {
+            event("received ttc %s", TtcState_to_string(s));
+            this->ttc_state = s;
+        }
 
         // RATGDOComponent helpers DoorControl calls
         void query_status() { event("query_status"); }
@@ -646,18 +696,23 @@ int dc_sp1_emulating(FakeHost* h)
 // A STATUS packet from the opener
 void dc_sp2_status(FakeHost* h, int nibble, int byte1, int byte2)
 {
-    h->protocol_.status_received(esphome::ratgdo::secplus2::Command(esphome::ratgdo::secplus2::CommandType::STATUS,
+    h->protocol_.read(esphome::ratgdo::secplus2::Command(esphome::ratgdo::secplus2::CommandType::STATUS,
         static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1), static_cast<uint8_t>(byte2)));
 }
 // The line is busy: packets wait until dc_sp2_transmit()
 void dc_sp2_line_busy(FakeHost* h, int busy) { h->protocol_.line_busy = busy; }
-// What Secplus2::loop() does while a packet is pending
-void dc_sp2_transmit(FakeHost* h)
+// A TTC_STATE packet with this byte1
+void dc_sp2_ttc_state(FakeHost* h, int byte1)
 {
-    if (h->protocol_.flags_.transmit_pending) {
-        h->protocol_.transmit();
-    }
+    h->protocol_.read(esphome::ratgdo::secplus2::Command(esphome::ratgdo::secplus2::CommandType::TTC_STATE, 0,
+        static_cast<uint8_t>(byte1)));
 }
+// The hold switch turned on or off
+void dc_sp2_ttc_hold(FakeHost* h, int hold) { h->protocol_.set_ttc_hold(hold != 0); }
+// What each sync() pass does; sync_try counts the passes from 0
+void dc_sp2_sync_ttc_state(FakeHost* h, int sync_try) { h->protocol_.sync_ttc_state(static_cast<uint8_t>(sync_try)); }
+// What Secplus2::loop() does while a packet is pending
+void dc_sp2_transmit(FakeHost* h) { h->protocol_.loop(); }
 #endif
 
 #ifdef PROTOCOL_DRYCONTACT

@@ -77,6 +77,9 @@ namespace protocol {
     struct ClearPairedDevices {
         PairedDevice kind;
     };
+    struct TtcHold {
+        bool hold;
+    };
 
     // a poor man's sum-type, because C++
     SUM_TYPE(Args,
@@ -89,7 +92,8 @@ namespace protocol {
         (InactivateLearn, inactivate_learn),
         (QueryPairedDevices, query_paired_devices),
         (QueryPairedDevicesAll, query_paired_devices_all),
-        (ClearPairedDevices, clear_paired_devices), )
+        (ClearPairedDevices, clear_paired_devices),
+        (TtcHold, ttc_hold), )
 
     struct RollingCodeCounter {
         single_observable<uint32_t>* value;

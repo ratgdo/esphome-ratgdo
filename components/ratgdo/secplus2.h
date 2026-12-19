@@ -117,7 +117,12 @@ namespace secplus2 {
         struct {
             uint8_t transmit_pending : 1;
             uint8_t rx_reading_msg : 1;
-            uint8_t reserved : 6; // Reserved for future use
+            uint8_t ttc_hold_requested : 1; // what the last hold switch toggle asked for
+            uint8_t ttc_state_seen : 1; // a TTC_STATE arrived since that toggle went out
+            uint8_t ttc_toggle_outstanding : 1; // a hold request is waiting for a reply, the line or confirmation
+            uint8_t ttc_awaiting_state : 1; // its query went out: the next TTC_STATE decides the toggle
+            uint8_t ttc_toggle_sent : 1; // its toggle went out: TTC_STATE reports confirm it
+            uint8_t door_release_pending : 1; // a door press went out, its release has not
         } flags_ { 0 };
     };
 } // namespace secplus2

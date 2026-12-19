@@ -89,6 +89,7 @@ namespace secplus2 {
             this->query_openings();
             synced = false;
         }
+        this->sync_ttc_state(this->sync_tries_);
         if (*this->ratgdo_->paired_total == PAIRED_DEVICES_UNKNOWN) {
             this->query_paired_devices(PairedDevice::ALL);
             synced = false;
@@ -194,6 +195,8 @@ namespace secplus2 {
             this->activate_learn();
         } else if (args.tag == Tag::inactivate_learn) {
             this->inactivate_learn();
+        } else if (args.tag == Tag::ttc_hold) {
+            this->set_ttc_hold(args.value.ttc_hold.hold);
         }
         return { };
     }
@@ -396,6 +399,8 @@ namespace secplus2 {
             this->ratgdo_->received(Openings { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2), cmd.nibble });
         } else if (cmd.type == CommandType::SET_TTC) {
             this->ratgdo_->received(TimeToClose { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2) });
+        } else if (cmd.type == CommandType::TTC_STATE) {
+            this->ttc_state_received(cmd);
         } else if (cmd.type == CommandType::PAIRED_DEVICES) {
             PairedDeviceCount pdc;
             pdc.kind = to_PairedDevice(cmd.nibble, PairedDevice::UNKNOWN);
