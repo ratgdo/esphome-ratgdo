@@ -964,3 +964,13 @@ def test_status_buffered_when_the_line_frees_is_read_before_the_toggle(
     sp2.close().sp2_status_buffered("CLOSED").free_line(1000)
     assert [t for t in sp2.transmits(m) if t.startswith("DOOR_ACTION")] == []
     assert sp2.state == "CLOSED"
+
+
+def test_close_after_an_unanswered_toggle_from_stopped_stops_first(sp2: Door) -> None:
+    """The Toggle may have started the door opening; a CLOSE alone would be ignored then."""
+    sp2.obstruction_sensor().sp2_status("STOPPED")
+    m = sp2.mark()
+    sp2.toggle().wait(300).close().wait(300)
+    assert sp2.actions(m) == ["TOGGLE", "STOP"], sp2.trace(m)
+    sp2.sp2_status("OPENING").wait(200).sp2_status("STOPPED").wait(500)
+    assert sp2.actions(m) == ["TOGGLE", "STOP", "CLOSE"], sp2.trace(m)

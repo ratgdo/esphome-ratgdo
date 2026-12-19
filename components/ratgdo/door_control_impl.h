@@ -571,8 +571,9 @@ void DoorControl<Host>::door_close()
         return;
     }
 
-    if (state == DoorState::OPENING) {
-        // have to stop door first, otherwise close command is ignored
+    if (state == DoorState::OPENING || this->toggle_unanswered_()) {
+        // have to stop door first, otherwise close command is ignored; a Toggle from STOPPED may
+        // have started it either way
         this->stop_then_(DoorPending::CLOSE_AFTER_STOP);
         return;
     }
