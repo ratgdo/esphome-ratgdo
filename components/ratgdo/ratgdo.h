@@ -423,12 +423,6 @@ protected:
 
     // 4-byte members
     RATGDOStore isr_store_ { };
-#ifdef PROTOCOL_DRYCONTACT
-    bool dry_contact_beam_break_(uint32_t pulses, uint32_t elapsed, bool awake);
-    float normalized_pulse_average_ { 0 }; // obstruction pulses per CHECK_PERIOD, 0 until learned
-    float normalized_pulse_sum_ { 0 };
-    uint8_t normalized_pulse_samples_ { 0 };
-#endif
 
     // Bool members packed into bitfield
     struct {

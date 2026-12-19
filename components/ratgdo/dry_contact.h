@@ -73,7 +73,12 @@ namespace dry_contact {
         // Traits (likely aligned structure)
         Traits traits_;
 
+        // Learned obstruction pulse rate, see DryContactDoor::beam_break()
+        float pulse_average_ { 0 }; // pulses per check period, 0 until learned
+        float pulse_sum_ { 0 };
+
         // Small members grouped at the end
+        uint8_t pulse_checks_ { 0 };
         DoorState door_state_;
         struct {
             uint8_t open_limit_reached : 1;

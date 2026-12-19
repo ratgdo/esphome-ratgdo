@@ -36,7 +36,6 @@ static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
 static constexpr uint32_t CHECK_PERIOD = 50; // obstruction_loop() check period
 static constexpr uint32_t PULSES_LOWER_LIMIT = 3; // pulses in a check for an awake sensor
 static constexpr uint32_t ASLEEP_SETTLE_MS = 700; // after the sensor last read asleep, before an obstruction is reported
-static constexpr uint8_t NORMALIZED_PULSE_WINDOW_SIZE = 40; // CLEAR checks per normalized pulse average, about 2 s
 // A position move shorter than this is skipped: its STOP would go out before the opener has taken
 // the move (a Security+ 2.0 press is released after 150 ms, a dry contact pulse lasts 500 ms)
 static constexpr float MIN_POSITION_MOVE_MS = 1000;
@@ -475,14 +474,17 @@ void RATGDOComponent::obstruction_loop()
 
         const bool awake = current_millis - last_asleep > ASLEEP_SETTLE_MS;
 #ifdef PROTOCOL_DRYCONTACT
-        const bool beam_break = this->dry_contact_beam_break_(this->isr_store_.obstruction_low_count, current_millis - last_millis, awake);
+        // A check with no pulses, or before the sensor has settled awake, is left to the checks below
+        const uint32_t pulses = this->isr_store_.obstruction_low_count;
+        const bool beam_break = awake && pulses > 0
+            && this->protocol_.beam_break(static_cast<float>(pulses) * CHECK_PERIOD / (current_millis - last_millis), pulses > PULSES_LOWER_LIMIT);
 #else
         constexpr bool beam_break = false;
 #endif
 
+        // a beam break first, then check to see if we got more then PULSES_LOWER_LIMIT pulses
         if (beam_break) {
             this->obstruction_state = ObstructionState::OBSTRUCTED;
-            // check to see if we got more then PULSES_LOWER_LIMIT pulses
         } else if (this->isr_store_.obstruction_low_count > PULSES_LOWER_LIMIT) {
             this->obstruction_state = ObstructionState::CLEAR;
             this->flags_.obstruction_sensor_detected = true;
@@ -503,33 +505,6 @@ void RATGDOComponent::obstruction_loop()
         this->isr_store_.obstruction_low_count = 0;
     }
 }
-
-#ifdef PROTOCOL_DRYCONTACT
-// While the door is closing, a check that has pulses but more than PULSES_LOWER_LIMIT fewer
-// (per CHECK_PERIOD) than the learned average is a beam break. A check with no pulses is left to
-// the asleep/obstructed check. The average is a block average of the last
-// NORMALIZED_PULSE_WINDOW_SIZE awake checks with more than PULSES_LOWER_LIMIT pulses, leaving out
-// beam breaks.
-bool RATGDOComponent::dry_contact_beam_break_(uint32_t pulses, uint32_t elapsed, bool awake)
-{
-    if (!awake || pulses == 0) {
-        return false;
-    }
-    const float normalized_pulses = static_cast<float>(pulses) * CHECK_PERIOD / elapsed;
-    if (this->normalized_pulse_average_ > 0 && normalized_pulses < this->normalized_pulse_average_ - PULSES_LOWER_LIMIT) {
-        return *this->door_state == DoorState::CLOSING;
-    }
-    if (pulses > PULSES_LOWER_LIMIT) {
-        this->normalized_pulse_sum_ += normalized_pulses;
-        if (++this->normalized_pulse_samples_ == NORMALIZED_PULSE_WINDOW_SIZE) {
-            this->normalized_pulse_average_ = this->normalized_pulse_sum_ / NORMALIZED_PULSE_WINDOW_SIZE;
-            this->normalized_pulse_sum_ = 0;
-            this->normalized_pulse_samples_ = 0;
-        }
-    }
-    return false;
-}
-#endif
 
 void RATGDOComponent::query_status() { this->protocol_.call(QueryStatus { }); }
 

@@ -219,6 +219,9 @@ namespace ratgdo {
         FakePin* discrete_close_pin_ { nullptr };
         bool discrete_controls_ { false };
         DoorState door_state_ { DoorState::UNKNOWN };
+        float pulse_average_ { 0 };
+        float pulse_sum_ { 0 };
+        uint8_t pulse_checks_ { 0 };
         struct {
             uint8_t open_limit_reached : 1;
             uint8_t last_open_limit : 1;
@@ -671,6 +674,8 @@ void dc_dry_discrete_pins(FakeHost* h, int controls)
     h->protocol_.discrete_close_pin_ = &h->protocol_.close_pin;
     h->protocol_.discrete_controls_ = controls != 0; // wired to the opener's Open and Close terminals
 }
+// An obstruction check of an awake sensor, as obstruction_loop() passes it on
+int dc_dry_beam_break(FakeHost* h, float pulses_per_check, int learn) { return h->protocol_.beam_break(pulses_per_check, learn); }
 #endif
 
 #ifdef RATGDO_USE_ENCODER

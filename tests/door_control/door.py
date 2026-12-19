@@ -47,7 +47,12 @@ SECPLUS1_ONLY = {
     "dc_sp1_emulating",
 }
 SECPLUS2_ONLY = {"dc_sp2_status", "dc_sp2_line_busy", "dc_sp2_transmit"}
-DRYCONTACT_ONLY = {"dc_dry_open_limit", "dc_dry_close_limit", "dc_dry_discrete_pins"}
+DRYCONTACT_ONLY = {
+    "dc_dry_open_limit",
+    "dc_dry_close_limit",
+    "dc_dry_discrete_pins",
+    "dc_dry_beam_break",
+}
 ENCODER_ONLY = {
     "dc_load_calibration",
     "dc_set_reverse",
@@ -136,6 +141,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
+        "dc_dry_beam_break": ([h, ctypes.c_float, ctypes.c_int], ctypes.c_int),
         "dc_load_calibration": ([h] + [ctypes.c_int] * 5, None),
         "dc_set_reverse": ([h, ctypes.c_int], None),
         "dc_reverse": ([h], ctypes.c_int),
@@ -335,6 +341,12 @@ class Door:
     def close_limit(self, reached: bool) -> Door:
         """The dry contact close limit switch input."""
         return self._call(self.lib.dc_dry_close_limit, int(reached))
+
+    def beam_break(self, pulses_per_check: float, learn: bool = True) -> bool:
+        """Dry contact: an obstruction check of an awake sensor, with its pulses per check period;
+        ``learn`` when it had enough pulses to read clear. True when it is a beam break.
+        """
+        return bool(self.lib.dc_dry_beam_break(self.h, pulses_per_check, int(learn)))
 
     def discrete_pins(self, controls: bool = True) -> Door:
         """Fit the optional discrete open and close outputs; with ``controls`` (discrete_controls)
