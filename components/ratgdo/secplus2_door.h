@@ -38,7 +38,7 @@ ENUM_SPARSE(CommandType, uint16_t,
     (TTC_GET_LIMIT, 0x400), // get current autoclose time limit
     (TTC_LIMIT, 0x401), // current TTC limit in seconds => (byte1<<8)+byte2; same as TTC_SET_LIMIT
     (TTC_SET_LIMIT, 0x402), // command to set TTC in seconds => (byte1<<8)+byte2
-    (TTC_ACTION, 0x408), // byte1 = TtcActionCode (TOGGLE or DISABLE)
+    (TTC_ACTION, 0x408), // byte1 4 toggles hold, 5 disables TTC
     (TTC_GET_COUNTDOWN, 0x409), // query current countdown; response is a normal TTC_COUNTDOWN broadcast - confirmed via live test
     (TTC_COUNTDOWN, 0x40a), // Periodic countdown broadcast message (sent every 60 seconds) while TTC counting down
 

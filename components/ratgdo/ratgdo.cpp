@@ -478,19 +478,6 @@ void RATGDOComponent::received(const TtcCountdown countdown)
     }
 }
 
-// Just log when we receive TtcAction (e.g. when wall control hold/release is pressed)
-// We don't do anything because the GDO will respond with an updated state,
-// and that's what we follow.
-void RATGDOComponent::received(const TtcAction action)
-{
-#ifdef PROTOCOL_SECPLUSV2
-    using secplus2::TtcActionCode;
-    using secplus2::TtcActionCode_to_string;
-    auto code = static_cast<TtcActionCode>(action.value);
-    ESP_LOGD(TAG, "TTC_ACTION from wire: %s (0x%02x)", LOG_STR_ARG(TtcActionCode_to_string(code)), action.value);
-#endif
-}
-
 // Handle TTC_STATE messages. Most are from the GDO, but some are not.
 // This is what RATGDO follows to know whether the TTC is disabled,
 // enabled, counting, holding, etc. The state value is in byte1.
@@ -776,29 +763,6 @@ void RATGDOComponent::query_status() { this->protocol_.call(QueryStatus { }); }
 void RATGDOComponent::query_openings()
 {
     this->protocol_.call(QueryOpenings { });
-}
-
-void RATGDOComponent::query_ttc_state()
-{
-    this->protocol_.call(QueryTtcState { });
-}
-
-void RATGDOComponent::query_ttc_limit()
-{
-    this->protocol_.call(QueryTtcLimit { });
-}
-
-void RATGDOComponent::set_ttc_limit(uint16_t seconds)
-{
-    ESP_LOGD(TAG, "Set TTC limit: %ds", seconds);
-    this->protocol_.call(SetTtcLimit { seconds });
-    // The GDO normally confirms with a TTC_LIMIT broadcast, or
-    // when disabling, sends a special state value.
-}
-
-void RATGDOComponent::query_ttc_countdown()
-{
-    this->protocol_.call(QueryTtcCountdown { });
 }
 
 void RATGDOComponent::query_paired_devices()

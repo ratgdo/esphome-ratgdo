@@ -144,11 +144,6 @@ struct TtcCountdown {
     uint16_t seconds;
 };
 
-// Raw byte1 from a TTC_ACTION message, not yet mapped to a meaning.
-struct TtcAction {
-    uint8_t value;
-};
-
 // Raw byte1 from a TTC_STATE message, not yet mapped to TtcState.
 struct TtcStateMsg {
     uint8_t value;

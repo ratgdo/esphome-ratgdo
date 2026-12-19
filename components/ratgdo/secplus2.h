@@ -30,24 +30,13 @@ namespace secplus2 {
     static constexpr uint32_t STATUS_WATCHDOG_POLL = 60000; // check once per minute
     typedef uint8_t WirePacket[PACKET_LENGTH];
 
-    // Named values for TTC_ACTION message's byte1 - Found two that do something.
-    // Other values seem to be silently ignored by the GDO.
-    //
+    // Named values for TTC_STATE message's byte1. (All are sent by GDO, except for 1.)
     // Values are prefixed with TTC_ (unlike other enums in this file) because
     // plain names can collide with #define macros in vendored ESP32 core
     // headers on boards using framework: arduino - enum class scoping
     // doesn't protect against the preprocessor, which substitutes any
     // matching macro name wherever it appears as a token, including inside
     // this ENUM_SPARSE() invocation.
-    ENUM_SPARSE(TtcActionCode, uint8_t,
-        (TTC_TOGGLE, 0x04), // pause/resume the countdown (HOLD <-> COUNTING/READY)
-        (TTC_DISABLE, 0x05)) // disable TTC entirely
-
-    inline bool operator==(const uint8_t val, const TtcActionCode& code) { return val == static_cast<uint8_t>(code); }
-    inline bool operator==(const TtcActionCode& code, const uint8_t val) { return val == static_cast<uint8_t>(code); }
-
-    // Named values for TTC_STATE message's byte1. (All are sent by GDO, except for 1.)
-    // See TtcActionCode above for why these are TTC_-prefixed.
     ENUM_SPARSE(TtcStateCode, uint8_t,
         (TTC_UNKNOWN, 0),
         (TTC_WALL_CONTROL_ACK, 0x01), // sent by a wall control acknowledging a TTC_STATE broadcast
@@ -103,11 +92,6 @@ namespace secplus2 {
 
         void query_status();
         void query_openings();
-        void send_ttc_action(TtcActionCode action);
-        void query_ttc_state();
-        void query_ttc_limit();
-        void set_ttc_limit(uint16_t seconds);
-        void query_ttc_countdown();
         void query_paired_devices();
         void query_paired_devices(PairedDevice kind);
         void clear_paired_devices(PairedDevice kind);

@@ -259,7 +259,6 @@ public:
     void received(const Openings openings);
     void received(const TtcLimit limit);
     void received(const TtcCountdown countdown);
-    void received(const TtcAction action);
     void received(const TtcStateMsg msg);
     void received(const PairedDeviceCount pdc);
     void received(const BatteryState pdc);
@@ -372,15 +371,6 @@ public:
     void query_status();
     void query_openings();
     void sync();
-
-    // TTC diagnostics/config. Deliberately not exposed via a YAML entity
-    // to keep the UI simple and uncluttered. It doesn't seem like the
-    // hold/release feature needs to expose all of these to the user,
-    // but they were handy to have during test/debugging and development.
-    void query_ttc_state();
-    void query_ttc_limit();
-    void set_ttc_limit(uint16_t seconds);
-    void query_ttc_countdown();
 
     using Component::cancel_interval;
     using Component::set_interval;
