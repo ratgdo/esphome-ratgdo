@@ -14,7 +14,7 @@ template <typename Host>
 class DryContactDoor {
 public:
     void door_action(DoorAction action);
-    // Nothing waits to go out here (DoorControl's Stop asks; Security+ 2.0 queues door commands)
+    // DoorControl's Stop at rest calls off a door command not yet sent; none waits here
     bool cancel_queued_door_commands() { return false; }
     void set_open_limit(bool state);
     void set_close_limit(bool state);

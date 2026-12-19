@@ -63,16 +63,13 @@ namespace secplus2 {
         optional<Command> read_command();
         void handle_command(const Command& cmd);
 
-        // Queues the command; it goes out once the line is free (Secplus2Door)
-        void send_command(Command cmd);
         void encode_packet(Command cmd, uint32_t rolling_code, WirePacket& packet);
         bool transmit_packet(const Command& cmd, uint32_t rolling_code);
         uint32_t rolling_code() const { return *this->rolling_code_counter_; }
 
-        void query_status();
-        void query_openings();
+        // All kinds, 200 ms apart; one kind is Secplus2Door's
         void query_paired_devices();
-        void query_paired_devices(PairedDevice kind);
+        using Secplus2Door<Secplus2>::query_paired_devices;
         void clear_paired_devices(PairedDevice kind);
         void activate_learn();
         void inactivate_learn();
@@ -93,7 +90,6 @@ namespace secplus2 {
         Scheduler* scheduler_;
 
         // 4-byte members
-        uint32_t transmit_pending_start_ { 0 };
         uint32_t rx_msg_start_ { 0 };
         uint32_t rx_last_read_ { 0 };
         uint32_t last_status_ms_ { 0 };
@@ -111,11 +107,9 @@ namespace secplus2 {
         // Small members at the end
         uint16_t rx_byte_count_ { 0 };
         uint8_t sync_tries_ { 0 };
-        uint8_t sync_first_stage_ { 0 }; // what the first sync pass asked for
         struct {
-            uint8_t transmit_pending : 1;
             uint8_t rx_reading_msg : 1;
-            uint8_t reserved : 6; // Reserved for future use
+            uint8_t reserved : 7; // Reserved for future use
         } flags_ { 0 };
     };
 } // namespace secplus2

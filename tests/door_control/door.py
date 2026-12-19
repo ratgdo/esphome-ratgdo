@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ctypes
 from dataclasses import dataclass
-import importlib.util
 from pathlib import Path
 import shutil
 import subprocess
@@ -56,6 +55,7 @@ SECPLUS2_ONLY = {
     "dc_sp2_lock",
     "dc_sp2_query_status",
     "dc_sp2_command",
+    "dc_sp2_sync_start",
     "dc_sp2_sync_pass",
     "dc_sp2_advance_code",
     "dc_sp2_openings",
@@ -76,37 +76,6 @@ ENCODER_ONLY = {
     "dc_enc_max_cal",
     "dc_manually_operated",
 }
-
-
-def static_ring_buffer(out_dir: Path) -> Path:
-    """Copy StaticRingBuffer out of the installed esphome package into a header for the stubs.
-
-    Secplus2Door queues commands in it; the rest of esphome/core/helpers.h needs ESPHome, so the
-    stub helpers.h includes only this class, taken from the real header rather than a copy here.
-    Returns the directory to add to the include path.
-    """
-    spec = importlib.util.find_spec("esphome")
-    if spec is None or not spec.submodule_search_locations:
-        raise RuntimeError(
-            "the esphome package is not installed (requirements-test.txt)"
-        )
-    helpers = Path(spec.submodule_search_locations[0]) / "core" / "helpers.h"
-    lines = helpers.read_text().splitlines()
-    start = next(
-        i
-        for i, line in enumerate(lines)
-        if line.startswith("template<typename T, size_t N> class StaticRingBuffer {")
-    )
-    end = lines.index("};", start)
-    include_dir = out_dir / "generated"
-    include_dir.mkdir(exist_ok=True)
-    header = include_dir / "static_ring_buffer.h"
-    header.write_text(
-        f"// Generated from {helpers} by tests/door_control/door.py\n"
-        + "\n".join(lines[start : end + 1])
-        + "\n"
-    )
-    return include_dir
 
 
 def compiler() -> str | None:
@@ -133,7 +102,6 @@ def build(variant: str, out_dir: Path) -> Path:
         "-fPIC",
         *VARIANTS[variant],
         f"-I{HERE / 'stubs'}",
-        f"-I{static_ring_buffer(out_dir)}",
         f"-I{COMPONENT}",
         str(HERE / "harness.cpp"),
         str(COMPONENT / "ratgdo_state.cpp"),
@@ -182,6 +150,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_light": ([h, ctypes.c_int], None),
         "dc_sp2_lock": ([h, ctypes.c_int], None),
         "dc_sp2_query_status": ([h], None),
+        "dc_sp2_sync_start": ([h], None),
         "dc_sp2_sync_pass": ([h], ctypes.c_int),
         "dc_sp2_advance_code": ([h, ctypes.c_int], None),
         "dc_sp2_openings": ([h, ctypes.c_int], None),
@@ -385,17 +354,28 @@ class Door:
         """Security+ 2.0: retry a pending packet, as the main loop does."""
         return self._call(self.lib.dc_sp2_transmit)
 
-    def light(self, on: bool = True) -> Door:
-        """Security+ 2.0: a light command, as Secplus2::light_action() sends it."""
-        return self._call(self.lib.dc_sp2_light, int(on))
+    def light(self, action: bool | str = True) -> Door:
+        """Security+ 2.0: a light command, as Secplus2::light_action() sends it: on (True), off
+        (False) or a LightAction name such as "TOGGLE"."""
+        return self._call(self.lib.dc_sp2_light, _action(action, LIGHT_ACTIONS))
 
-    def lock(self, locked: bool = True) -> Door:
-        """Security+ 2.0: a lock command, as Secplus2::lock_action() sends it."""
-        return self._call(self.lib.dc_sp2_lock, int(locked))
+    def lock(self, action: bool | str = True) -> Door:
+        """Security+ 2.0: a lock command, as Secplus2::lock_action() sends it: lock (True),
+        unlock (False) or a LockAction name such as "TOGGLE"."""
+        return self._call(self.lib.dc_sp2_lock, _action(action, LOCK_ACTIONS))
+
+    def free_line(self, wait_ms: int) -> Door:
+        """Security+ 2.0: the line clears; the main loop sends what waited, for wait_ms."""
+        return self.line_busy(False).transmit().wait(wait_ms)
 
     def query_status(self) -> Door:
         """Security+ 2.0: a GET_STATUS packet, as Secplus2::query_status() sends it."""
         return self._call(self.lib.dc_sp2_query_status)
+
+    def sync_start(self) -> Door:
+        """Security+ 2.0: what sync() does before its first pass."""
+        self.lib.dc_sp2_sync_start(self.h)
+        return self
 
     def sync_pass(self) -> bool:
         """Security+ 2.0: one pass of Secplus2::sync_helper(); True while a value is unknown."""
@@ -404,7 +384,7 @@ class Door:
         return unsynced
 
     def advance_code(self, delta: int) -> Door:
-        """Security+ 2.0: move the rolling code on, as a stalled sync or the code setter does."""
+        """Security+ 2.0: move the rolling code on, as the rolling code setter can."""
         self.lib.dc_sp2_advance_code(self.h, delta)
         return self
 
@@ -510,9 +490,16 @@ class Door:
         """Dry contact output writes, e.g. Event(t, "pin", "tx 1")."""
         return self.since(mark, "pin")
 
-    def transmits(self, mark: int = 0) -> list[str]:
-        """What Security+ 1.0 sent to the opener, e.g. TOGGLE_DOOR_PRESS."""
-        return [e.text for e in self.since(mark, "tx")]
+    def transmits(self, mark: int = 0, codes: bool = True) -> list[str]:
+        """What went to the opener: Security+ 1.0 bytes by name (e.g. TOGGLE_DOOR_PRESS), or
+        Security+ 2.0 packets (e.g. LIGHT nibble=1 byte1=0 byte2=0 code=0), without the rolling
+        code if codes is False."""
+        sent = [e.text for e in self.since(mark, "tx")]
+        return sent if codes else [t.rsplit(" code=", 1)[0] for t in sent]
+
+    def timed_transmits(self, mark: int = 0) -> list[str]:
+        """transmits(), each with the time it went out."""
+        return [f"{e.t} {e.text}" for e in self.since(mark, "tx")]
 
     def sent(self, mark: int = 0) -> list[str]:
         """Bytes Security+ 1.0 wrote to the bus, as hex, e.g. 38."""
@@ -530,6 +517,15 @@ class Door:
     def trace(self, mark: int = 0) -> str:
         """The events as text, for assertion messages."""
         return "\n".join(str(e) for e in self.since(mark))
+
+
+# Security+ 2.0 light and lock nibbles (LightAction, LockAction in ratgdo_state.h)
+LIGHT_ACTIONS = {"OFF": 0, "ON": 1, "TOGGLE": 2}
+LOCK_ACTIONS = {"UNLOCK": 0, "LOCK": 1, "TOGGLE": 2}
+
+
+def _action(action: bool | str, names: dict[str, int]) -> int:
+    return names[action] if isinstance(action, str) else int(action)
 
 
 def known_bug(reason: str) -> pytest.MarkDecorator:

@@ -598,9 +598,11 @@ void DoorControl<Host>::door_stop()
         // Drop what was queued behind the STOP on its way, and do not send a second pulse
         ESP_LOGD(TAG, "Stop already sent, waiting for the door to stop");
     } else if (*this->host_()->door_state != DoorState::OPENING && *this->host_()->door_state != DoorState::CLOSING) {
-        // A door command still waiting to go out (Security+ 2.0 on a busy line) would start the
-        // door after this Stop: call it off too
+        // A door command not yet sent would start the door after this Stop: call it off too
         const bool unsent = this->host_()->protocol_.cancel_queued_door_commands();
+        if (unsent) {
+            this->door_command_dropped();
+        }
         if (!cancelled && !unsent) {
             ESP_LOGW(TAG, "The door is not moving.");
         }
@@ -608,6 +610,16 @@ void DoorControl<Host>::door_stop()
     }
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION); // its STOP would restart the door
     this->stop_then_(DoorPending::STOP);
+}
+
+template <typename Host>
+void DoorControl<Host>::door_command_dropped()
+{
+    // A move to a position would send its STOP to a door that never started
+    this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+#ifdef RATGDO_USE_ENCODER
+    this->host_()->enc_intended_dir_ = 0; // no move under way to correct
+#endif
 }
 
 template <typename Host>

@@ -53,6 +53,8 @@ public:
     void door_open();
     void door_close();
     void door_stop();
+    // A door command the protocol dropped before it went out: what was timed from it is called off
+    void door_command_dropped();
     void door_action(DoorAction action);
     void door_move_to_position(float position);
 

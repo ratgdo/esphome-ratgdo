@@ -231,28 +231,24 @@ namespace ratgdo {
         } limits_ { };
     };
 #elif defined(PROTOCOL_SECPLUSV2)
-    // Secplus2 with the members its door commands and command queue use. transmit_packet() stands in
-    // for Secplus2::transmit_packet(): it fails while the line is busy (a collision, or no opener),
-    // and otherwise records the packet with the current rolling code.
+    // Secplus2 with the members its door commands, command queue and sync use. transmit_packet()
+    // stands in for Secplus2::transmit_packet(): it fails while the line is busy (a collision, or no
+    // opener), and otherwise records the packet with the code Secplus2Door gives it.
     struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol> {
         friend class secplus2::Secplus2Door<FakeProtocol>;
-        using secplus2::Secplus2Door<FakeProtocol>::status_received;
-        using secplus2::Secplus2Door<FakeProtocol>::has_queued_packet;
-        using secplus2::Secplus2Door<FakeProtocol>::transmit_queued;
-        using secplus2::Secplus2Door<FakeProtocol>::query_first_unsynced;
-        using secplus2::Secplus2Door<FakeProtocol>::SYNC_DONE;
+        using Door = secplus2::Secplus2Door<FakeProtocol>;
+        using Door::has_queued_packet;
+        using Door::query_status;
+        using Door::queue_command;
+        using Door::status_received;
+        using Door::SYNC_DONE;
+        using Door::sync_pass;
+        using Door::sync_reset;
+        using Door::transmit_queued;
 
         // An "action" event as well, before the packets
         void door_action(DoorAction action);
 
-        void send_command(secplus2::Command cmd) { this->queue_command(cmd); }
-        // As in Secplus2
-        void query_status() { this->send_command(secplus2::CommandType::GET_STATUS); }
-        void query_openings() { this->send_command(secplus2::CommandType::GET_OPENINGS); }
-        void query_paired_devices(PairedDevice kind)
-        {
-            this->send_command(secplus2::Command { secplus2::CommandType::GET_PAIRED_DEVICES, static_cast<uint8_t>(kind) });
-        }
         bool transmit_packet(const secplus2::Command& p, uint32_t code)
         {
             if (this->line_busy) {
@@ -263,7 +259,7 @@ namespace ratgdo {
             return true;
         }
         uint32_t rolling_code() const { return this->rolling_code_; }
-        void increment_rolling_code_counter(int delta = 1) { this->rolling_code_ += delta; }
+        void increment_rolling_code_counter(int delta) { this->rolling_code_ += delta; }
 
         FakeHost* host { nullptr };
         FakeHost* ratgdo_ { nullptr };
@@ -671,22 +667,24 @@ void dc_sp2_transmit(FakeHost* h)
     }
 }
 // Secplus2::light_action(), lock_action() and query_status(): one packet each, which advances the
-// rolling code. They queue through the real Secplus2Door, as Secplus2::send_command() does.
+// rolling code. They queue through the real Secplus2Door, as Secplus2 does.
 void dc_sp2_light(FakeHost* h, int action)
 {
     using namespace esphome::ratgdo::secplus2;
-    h->protocol_.send_command(Command(CommandType::LIGHT, static_cast<uint8_t>(action)));
+    h->protocol_.queue_command(Command(CommandType::LIGHT, static_cast<uint8_t>(action)));
 }
 void dc_sp2_lock(FakeHost* h, int action)
 {
     using namespace esphome::ratgdo::secplus2;
-    h->protocol_.send_command(Command(CommandType::LOCK, static_cast<uint8_t>(action)));
+    h->protocol_.queue_command(Command(CommandType::LOCK, static_cast<uint8_t>(action)));
 }
-void dc_sp2_query_status(FakeHost* h) { h->protocol_.send_command(esphome::ratgdo::secplus2::CommandType::GET_STATUS); }
-// What Secplus2::sync_helper() does after three passes without progress
+void dc_sp2_query_status(FakeHost* h) { h->protocol_.query_status(); }
+// Moves the rolling code on, as Secplus2's rolling code setter can
 void dc_sp2_advance_code(FakeHost* h, int delta) { h->protocol_.increment_rolling_code_counter(delta); }
-// The query of one pass of Secplus2::sync_helper(); 1 while something is still unknown
-int dc_sp2_sync_pass(FakeHost* h) { return h->protocol_.query_first_unsynced() != esphome::ratgdo::FakeProtocol::SYNC_DONE; }
+// What sync() does before its first pass, and one pass of Secplus2::sync_helper(); 1 while
+// something is still unknown
+void dc_sp2_sync_start(FakeHost* h) { h->protocol_.sync_reset(); }
+int dc_sp2_sync_pass(FakeHost* h) { return h->protocol_.sync_pass() != esphome::ratgdo::FakeProtocol::SYNC_DONE; }
 // The replies a sync waits for: the openings count, and a paired device count by PairedDevice
 void dc_sp2_openings(FakeHost* h, int openings) { h->openings = static_cast<uint16_t>(openings); }
 void dc_sp2_paired(FakeHost* h, int kind, int count)
@@ -701,7 +699,7 @@ void dc_sp2_paired(FakeHost* h, int kind, int count)
 void dc_sp2_command(FakeHost* h, int type, int nibble, int byte1, int byte2)
 {
     using namespace esphome::ratgdo::secplus2;
-    h->protocol_.send_command(Command(static_cast<CommandType>(type), static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1),
+    h->protocol_.queue_command(Command(static_cast<CommandType>(type), static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1),
         static_cast<uint8_t>(byte2)));
 }
 #endif

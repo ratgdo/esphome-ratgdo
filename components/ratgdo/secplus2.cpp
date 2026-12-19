@@ -20,16 +20,6 @@ namespace secplus2 {
 
     using namespace scheduler_ids;
 
-    // MAX_CODES_WITHOUT_FLASH_WRITE is a bit of a guess
-    // since we write the flash at most every every 1min
-    //
-    // We want the rolling counter to be high enough that the
-    // GDO will accept the command after an unexpected reboot
-    // that did not save the counter to flash in time which
-    // results in the rolling counter being behind what the GDO
-    // expects.
-    static const uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
-
     ESPHOME_LOG_TAG(TAG, "ratgdo_secplus2");
 
     void Secplus2::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
@@ -81,16 +71,9 @@ namespace secplus2 {
 
     void Secplus2::sync_helper()
     {
-        const uint8_t stage = this->query_first_unsynced();
-        if (stage == SYNC_DONE) {
+        // One query per pass; a pass that asks again for what the last one asked bumps the code
+        if (this->sync_pass() == SYNC_DONE) {
             return;
-        }
-
-        if (this->sync_tries_ == 0) {
-            this->sync_first_stage_ = stage;
-        } else if (this->sync_tries_ == 2 && stage == this->sync_first_stage_) { // made a few attempts and no progress
-            // increment rolling code counter by some amount in case we crashed without writing to flash the latest value
-            this->increment_rolling_code_counter(MAX_CODES_WITHOUT_FLASH_WRITE);
         }
 
         // not sync-ed after 30s, notify failure
@@ -113,6 +96,7 @@ namespace secplus2 {
         this->sync_start_ = millis();
         this->sync_delay_ = 500;
         this->sync_tries_ = 0;
+        this->sync_reset();
         this->sync_helper();
     }
 
@@ -134,7 +118,7 @@ namespace secplus2 {
         if (action == LightAction::UNKNOWN) {
             return;
         }
-        this->send_command(Command(CommandType::LIGHT, static_cast<uint8_t>(action)));
+        this->queue_command(Command(CommandType::LIGHT, static_cast<uint8_t>(action)));
     }
 
     void Secplus2::lock_action(LockAction action)
@@ -142,16 +126,16 @@ namespace secplus2 {
         if (action == LockAction::UNKNOWN) {
             return;
         }
-        this->send_command(Command(CommandType::LOCK, static_cast<uint8_t>(action)));
+        this->queue_command(Command(CommandType::LOCK, static_cast<uint8_t>(action)));
     }
 
     Result Secplus2::call(Args args)
     {
         using Tag = Args::Tag;
         if (args.tag == Tag::query_status) {
-            this->send_command(CommandType::GET_STATUS);
+            this->query_status();
         } else if (args.tag == Tag::query_openings) {
-            this->send_command(CommandType::GET_OPENINGS);
+            this->query_openings();
         } else if (args.tag == Tag::get_rolling_code_counter) {
             return Result(RollingCodeCounter { std::addressof(this->rolling_code_counter_) });
         } else if (args.tag == Tag::set_rolling_code_counter) {
@@ -172,16 +156,6 @@ namespace secplus2 {
         return { };
     }
 
-    void Secplus2::query_status()
-    {
-        this->send_command(CommandType::GET_STATUS);
-    }
-
-    void Secplus2::query_openings()
-    {
-        this->send_command(CommandType::GET_OPENINGS);
-    }
-
     void Secplus2::query_paired_devices()
     {
         // A counted loop keeps an initializer list out of RAM on ESP8266
@@ -197,12 +171,6 @@ namespace secplus2 {
         }
     }
 
-    void Secplus2::query_paired_devices(PairedDevice kind)
-    {
-        ESP_LOGD(TAG, "Query paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
-        this->send_command(Command { CommandType::GET_PAIRED_DEVICES, static_cast<uint8_t>(kind) });
-    }
-
     // wipe devices from memory based on get paired devices nibble values
     void Secplus2::clear_paired_devices(PairedDevice kind)
     {
@@ -211,15 +179,15 @@ namespace secplus2 {
         }
         ESP_LOGW(TAG, "Clear paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
         if (kind == PairedDevice::ALL) {
-            this->ratgdo_->set_timeout(200, [this] { this->send_command(Command { CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(PairedDevice::REMOTE) - 1 }); }); // wireless
-            this->ratgdo_->set_timeout(400, [this] { this->send_command(Command { CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(PairedDevice::KEYPAD) - 1 }); }); // keypads
-            this->ratgdo_->set_timeout(600, [this] { this->send_command(Command { CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(PairedDevice::WALL_CONTROL) - 1 }); }); // wall controls
-            this->ratgdo_->set_timeout(800, [this] { this->send_command(Command { CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(PairedDevice::ACCESSORY) - 1 }); }); // accessories
+            this->ratgdo_->set_timeout(200, [this] { this->queue_command(Command { CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(PairedDevice::REMOTE) - 1 }); }); // wireless
+            this->ratgdo_->set_timeout(400, [this] { this->queue_command(Command { CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(PairedDevice::KEYPAD) - 1 }); }); // keypads
+            this->ratgdo_->set_timeout(600, [this] { this->queue_command(Command { CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(PairedDevice::WALL_CONTROL) - 1 }); }); // wall controls
+            this->ratgdo_->set_timeout(800, [this] { this->queue_command(Command { CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(PairedDevice::ACCESSORY) - 1 }); }); // accessories
             this->ratgdo_->set_timeout(1000, [this] { this->query_status(); });
             this->ratgdo_->set_timeout(1200, [this] { this->query_paired_devices(); });
         } else {
             uint8_t dev_kind = static_cast<uint8_t>(kind) - 1;
-            this->send_command(Command { CommandType::CLEAR_PAIRED_DEVICES, dev_kind }); // just requested device
+            this->queue_command(Command { CommandType::CLEAR_PAIRED_DEVICES, dev_kind }); // just requested device
             this->ratgdo_->set_timeout(200, [this] { this->query_status(); });
             this->ratgdo_->set_timeout(400, [this, kind] { this->query_paired_devices(kind); });
         }
@@ -229,16 +197,16 @@ namespace secplus2 {
     void Secplus2::activate_learn()
     {
         // Send LEARN with nibble = 0 then nibble = 1 to mimic wall control learn button
-        this->send_command(Command { CommandType::LEARN, 0 });
-        this->ratgdo_->set_timeout(150, [this] { this->send_command(Command { CommandType::LEARN, 1 }); });
+        this->queue_command(Command { CommandType::LEARN, 0 });
+        this->ratgdo_->set_timeout(150, [this] { this->queue_command(Command { CommandType::LEARN, 1 }); });
         this->ratgdo_->set_timeout(500, [this] { this->query_status(); });
     }
 
     void Secplus2::inactivate_learn()
     {
         // Send LEARN twice with nibble = 0 to inactivate learn and get status to update switch state
-        this->send_command(Command { CommandType::LEARN, 0 });
-        this->ratgdo_->set_timeout(150, [this] { this->send_command(Command { CommandType::LEARN, 0 }); });
+        this->queue_command(Command { CommandType::LEARN, 0 });
+        this->ratgdo_->set_timeout(150, [this] { this->queue_command(Command { CommandType::LEARN, 0 }); });
         this->ratgdo_->set_timeout(500, [this] { this->query_status(); });
     }
 
@@ -392,17 +360,6 @@ namespace secplus2 {
         ESP_LOG1(TAG, "Done handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type)));
     }
 
-    void Secplus2::send_command(Command command)
-    {
-        {
-            uint8_t data[] = { command.byte2, command.byte1, command.nibble };
-            constexpr size_t hex_size = format_hex_pretty_size(3);
-            char hex[hex_size];
-            ESP_LOGD(TAG, "Send command: %s, data: %s", LOG_STR_ARG(CommandType_to_string(command.type)), format_hex_pretty_to(hex, data, 3));
-        }
-        this->queue_command(command);
-    }
-
     void Secplus2::encode_packet(Command command, uint32_t rolling_code, WirePacket& packet)
     {
         auto cmd = static_cast<uint64_t>(command.type);
@@ -419,15 +376,7 @@ namespace secplus2 {
 
         while (micros() - now < 1300) {
             if (this->rx_pin_->digital_read()) {
-                if (!this->flags_.transmit_pending) {
-                    this->flags_.transmit_pending = true;
-                    this->transmit_pending_start_ = millis();
-                    ESP_LOGD(TAG, "Collision detected, waiting to send packet");
-                } else if (this->transmit_pending_start_ != 0 && millis() - this->transmit_pending_start_ >= 5000) {
-                    this->transmit_pending_start_ = 0; // to indicate GDO not connected state
-                    ESP_LOGW(TAG, "Line busy for 5s, not connected to GDO? Commands wait in the queue");
-                }
-                return false;
+                return false; // a collision: Secplus2Door retries on a later loop()
             }
             delayMicroseconds(100);
         }
@@ -439,9 +388,6 @@ namespace secplus2 {
 
         this->uart_.transmit_secplus2_preamble();
         this->uart_.write(packet, PACKET_LENGTH);
-
-        this->flags_.transmit_pending = false;
-        this->transmit_pending_start_ = 0;
         return true;
     }
 
