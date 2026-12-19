@@ -4,7 +4,8 @@
 // includes this once; the guard keeps it out of the main.cpp ESPHome generates, which includes every
 // header in the component. The including file supplies TAG and the ESP_LOG macros. Host supplies
 // flags_.transmit_pending, on_command_sent_, send_command(Command, IncrementRollingCode) and
-// ratgdo_ (received() for each state, set_timeout()).
+// ratgdo_ (received() for each state, ttc_state, set_timeout(), cancel_timeout()). The including file
+// also makes scheduler_ids visible.
 
 #ifdef RATGDO_SECPLUS2_DOOR_IMPL
 
@@ -40,6 +41,42 @@ void Secplus2Door<Host>::status_received(const Command& cmd)
     // ESP_LOGD(TAG, "Obstruction: reading from byte2, bit2, status=%d", ((byte2 >> 2) & 1) == 1);
     this->host_()->ratgdo_->received(to_ObstructionState((cmd.byte1 >> 6) & 1, ObstructionState::UNKNOWN));
     this->host_()->ratgdo_->received(to_LearnState((cmd.byte2 >> 5) & 1, LearnState::UNKNOWN));
+}
+
+template <typename Host>
+void Secplus2Door<Host>::ttc_toggle_hold()
+{
+    if (!ttc_is_enabled(*this->host_()->ratgdo_->ttc_state)) {
+        return;
+    }
+    // byte1 4 is what an 880LM wall control sends for both HOLD and REL, so it toggles (5 would
+    // disable TTC); nibble 1, as the wall control sends it
+    this->host_()->send_command(Command(CommandType::TTC_ACTION, 1, 0x04));
+    // The state follows only what the opener reports; ask if it has not reported by then, which also
+    // covers a toggle dropped on a busy line
+    this->host_()->ratgdo_->set_timeout(TIMEOUT_TTC_STATE_QUERY, TTC_TOGGLE_CONFIRM_MS, [this] { this->query_ttc_state(); });
+}
+
+template <typename Host>
+void Secplus2Door<Host>::query_ttc_state(uint8_t tries)
+{
+    // A query dropped on a busy line or not answered goes again, until a TTC_STATE arrives
+    this->host_()->send_command(Command(CommandType::TTC_GET_STATE, 1));
+    if (tries > 1) {
+        this->host_()->ratgdo_->set_timeout(TIMEOUT_TTC_STATE_QUERY, TTC_QUERY_RETRY_MS, [this, tries] { this->query_ttc_state(tries - 1); });
+    }
+}
+
+template <typename Host>
+void Secplus2Door<Host>::ttc_state_received(const Command& cmd)
+{
+    // A wall control acknowledges a broadcast with 0x01, which is not a state
+    auto state = to_TtcState(cmd.byte1, TtcState::TTC_UNKNOWN);
+    if (state == TtcState::TTC_UNKNOWN) {
+        return;
+    }
+    this->host_()->ratgdo_->cancel_timeout(TIMEOUT_TTC_STATE_QUERY);
+    this->host_()->ratgdo_->received(state);
 }
 
 } // namespace esphome::ratgdo::secplus2

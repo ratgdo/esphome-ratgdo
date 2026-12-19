@@ -350,6 +350,7 @@ public:
     void sync();
 
     using Component::cancel_interval;
+    using Component::cancel_timeout;
     using Component::set_interval;
     using Component::set_timeout;
 
@@ -590,6 +591,7 @@ namespace scheduler_ids {
         TIMEOUT_DOOR_PENDING_EXPIRY, // DoorControl; Secplus1 has TIMEOUT_DOOR_STATE_EXPIRY
         TIMEOUT_DIR_CORRECTION, // the wrong-direction correction's STOP
         TIMEOUT_DOOR_MOVING_EXPIRY, // Secplus1's door_moving (#723)
+        TIMEOUT_TTC_STATE_QUERY, // Secplus2's TTC state query retry and toggle confirm
     };
 } // namespace scheduler_ids
 

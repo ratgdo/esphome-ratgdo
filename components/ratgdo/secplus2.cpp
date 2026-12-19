@@ -89,10 +89,9 @@ namespace secplus2 {
             this->query_openings();
             synced = false;
         }
-        // Not every Security+ 2.0 opener has TTC, so a missing reply must not hold up the sync.
-        // TTC commands go out with nibble 1, as the wall control sends them.
+        // Not every Security+ 2.0 opener has TTC, so the sync does not wait for its state
         if (*this->ratgdo_->ttc_state == TtcState::TTC_UNKNOWN) {
-            this->send_command(Command { CommandType::TTC_GET_STATE, 1 });
+            this->query_ttc_state();
         }
         if (*this->ratgdo_->paired_total == PAIRED_DEVICES_UNKNOWN) {
             this->query_paired_devices(PairedDevice::ALL);
@@ -200,8 +199,7 @@ namespace secplus2 {
         } else if (args.tag == Tag::inactivate_learn) {
             this->inactivate_learn();
         } else if (args.tag == Tag::ttc_action_tx) {
-            // byte1 4 is what an 880LM wall control sends for both HOLD and REL, so it toggles; 5 disables TTC
-            this->send_command(Command { CommandType::TTC_ACTION, 1, 0x04 });
+            this->ttc_toggle_hold();
         }
         return { };
     }
@@ -405,10 +403,7 @@ namespace secplus2 {
         } else if (cmd.type == CommandType::SET_TTC) {
             this->ratgdo_->received(TimeToClose { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2) });
         } else if (cmd.type == CommandType::TTC_STATE) {
-            auto state = to_TtcState(cmd.byte1, TtcState::TTC_UNKNOWN);
-            if (state != TtcState::TTC_UNKNOWN) {
-                this->ratgdo_->received(state);
-            }
+            this->ttc_state_received(cmd);
         } else if (cmd.type == CommandType::PAIRED_DEVICES) {
             PairedDeviceCount pdc;
             pdc.kind = to_PairedDevice(cmd.nibble, PairedDevice::UNKNOWN);

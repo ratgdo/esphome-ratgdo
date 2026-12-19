@@ -155,7 +155,7 @@ ENUM_SPARSE(TtcState, uint8_t,
     (TTC_INITIALIZING_ENABLED, 0x0d), // after an opener reboot, until the door opens
     (TTC_INITIALIZING_DISABLED, 0x0e))
 
-// True in the states a hold/release toggle acts on; the opener drops it otherwise
+// True in the states a hold/release toggle acts on
 inline constexpr bool ttc_is_enabled(TtcState state)
 {
     return state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_COUNTING || state == TtcState::TTC_ENABLED_HOLDING;

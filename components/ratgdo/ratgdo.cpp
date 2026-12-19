@@ -642,14 +642,9 @@ void RATGDOComponent::lock_toggle()
     this->protocol_.lock_action(LockAction::TOGGLE);
 }
 
-// Hold or release, as the wall control's HOLD/REL key does. The state sensor
-// changes when the opener reports the new state.
+// Hold or release TTC (Security+ 2.0, see Secplus2Door::ttc_toggle_hold())
 void RATGDOComponent::ttc_toggle_hold()
 {
-    if (!ttc_is_enabled(*this->ttc_state)) {
-        return;
-    }
-    ESP_LOGD(TAG, "Toggle TTC hold");
     this->protocol_.call(TtcActionTx { });
 }
 

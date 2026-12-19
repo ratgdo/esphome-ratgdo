@@ -70,6 +70,13 @@ struct Command {
     }
 };
 
+// TTC state queries: an unanswered one goes again this often, this many times in all. Openers
+// without TTC never answer, so nothing waits on them.
+static constexpr uint32_t TTC_QUERY_RETRY_MS = 5000;
+static constexpr uint8_t TTC_QUERY_TRIES = 3;
+// The opener reports the state a hold or release leads to within about 25s
+static constexpr uint32_t TTC_TOGGLE_CONFIRM_MS = 30000;
+
 // The door commands and status decoding of Secplus2, split out so unit tests can build them
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
 // that derives from this one (CRTP): Secplus2 on the device. The state still lives in Host. The
@@ -78,8 +85,12 @@ template <typename Host>
 class Secplus2Door {
 public:
     void door_action(DoorAction action);
+    // Hold or release TTC, as the wall control's HOLD/REL key does, in a state the opener acts on
+    void ttc_toggle_hold();
 
 protected:
+    void query_ttc_state(uint8_t tries = TTC_QUERY_TRIES);
+    void ttc_state_received(const Command& cmd);
     void door_command(DoorAction action);
     // The door, light, lock, obstruction and learn states in a STATUS packet
     void status_received(const Command& cmd);

@@ -111,6 +111,7 @@ namespace ratgdo {
             TIMEOUT_DIR_CORRECTION,
             INTERVAL_POSITION_SYNC,
             TIMEOUT_WALL_PANEL_EMULATION,
+            TIMEOUT_TTC_STATE_QUERY,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
     } // namespace scheduler_ids
@@ -139,6 +140,8 @@ namespace ratgdo {
             return "position_sync";
         case TIMEOUT_WALL_PANEL_EMULATION:
             return "wall_panel_emulation";
+        case TIMEOUT_TTC_STATE_QUERY:
+            return "ttc_state_query";
         default:
             return "anonymous";
         }
@@ -234,6 +237,8 @@ namespace ratgdo {
     struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol> {
         friend class secplus2::Secplus2Door<FakeProtocol>;
         using secplus2::Secplus2Door<FakeProtocol>::status_received;
+        using secplus2::Secplus2Door<FakeProtocol>::query_ttc_state;
+        using secplus2::Secplus2Door<FakeProtocol>::ttc_state_received;
 
         // An "action" event as well, before the packets
         void door_action(DoorAction action);
@@ -334,6 +339,7 @@ namespace ratgdo {
         float door_start_position { DOOR_POSITION_UNKNOWN };
         float door_move_delta { DOOR_DELTA_UNKNOWN };
         single_observable<MotorState> motor_state { MotorState::UNKNOWN };
+        single_observable<TtcState> ttc_state { TtcState::TTC_UNKNOWN };
         DoorPending door_pending_ { DoorPending::NONE };
         DoorState stopped_from_ { DoorState::UNKNOWN };
         float door_pending_position_ { 0 };
@@ -449,6 +455,11 @@ namespace ratgdo {
         void received(LearnState s) { event("received learn %s", LearnState_to_string(s)); }
         void received(ButtonState s) { event("received button %s", ButtonState_to_string(s)); }
         void received(MotionState s) { event("received motion %s", MotionState_to_string(s)); }
+        void received(TtcState s)
+        {
+            event("received ttc %s", TtcState_to_string(s));
+            this->ttc_state = s;
+        }
 
         // RATGDOComponent helpers DoorControl calls
         void query_status() { event("query_status"); }
@@ -651,6 +662,16 @@ void dc_sp2_status(FakeHost* h, int nibble, int byte1, int byte2)
 }
 // The line is busy: packets wait until dc_sp2_transmit()
 void dc_sp2_line_busy(FakeHost* h, int busy) { h->protocol_.line_busy = busy; }
+// A TTC_STATE packet with this byte1
+void dc_sp2_ttc_state(FakeHost* h, int byte1)
+{
+    h->protocol_.ttc_state_received(esphome::ratgdo::secplus2::Command(esphome::ratgdo::secplus2::CommandType::TTC_STATE, 0,
+        static_cast<uint8_t>(byte1)));
+}
+// The hold/release button
+void dc_sp2_ttc_toggle(FakeHost* h) { h->protocol_.ttc_toggle_hold(); }
+// What sync() does while the TTC state is unknown
+void dc_sp2_query_ttc_state(FakeHost* h) { h->protocol_.query_ttc_state(); }
 // What Secplus2::loop() does while a packet is pending
 void dc_sp2_transmit(FakeHost* h)
 {

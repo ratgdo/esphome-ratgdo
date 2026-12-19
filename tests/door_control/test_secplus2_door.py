@@ -105,3 +105,67 @@ def test_status_packet_clear_bits(sp2: Door) -> None:
         "obstruction CLEAR",
         "learn INACTIVE",
     ]
+
+
+COUNTING = 0x02
+HOLDING = 0x0A
+
+
+def test_ttc_state_packet_sets_the_state(sp2: Door) -> None:
+    m = sp2.mark()
+    sp2.ttc_state(COUNTING).ttc_state(0x01)  # 0x01 is a wall control's ack, not a state
+    assert [e.text for e in sp2.since(m, "received")] == ["ttc TTC_ENABLED_COUNTING"]
+
+
+def test_ttc_toggle_refused_until_the_opener_reports_ttc(sp2: Door) -> None:
+    """Openers without TTC, or before their state is known, get no TTC_ACTION."""
+    m = sp2.mark()
+    sp2.ttc_toggle().wait(60000)
+    sp2.ttc_state(0x09).ttc_toggle().wait(60000)  # disabled
+    assert sp2.transmits(m) == []
+
+
+def test_ttc_toggle_sends_the_wall_control_packet(sp2: Door) -> None:
+    sp2.ttc_state(COUNTING)
+    m = sp2.mark()
+    sp2.ttc_toggle()
+    assert sp2.transmits(m) == ["TTC_ACTION nibble=1 byte1=4 byte2=0 code=0"]
+    # The state only changes when the opener reports it
+    assert sp2.since(m, "received") == []
+    sp2.wait(2000).ttc_state(HOLDING).wait(60000)
+    assert sp2.transmits(m) == ["TTC_ACTION nibble=1 byte1=4 byte2=0 code=0"]
+    assert [e.text for e in sp2.since(m, "received")] == ["ttc TTC_ENABLED_HOLDING"]
+
+
+def test_ttc_toggle_unreported_is_followed_by_a_state_query(sp2: Door) -> None:
+    """When the opener does not report a state after a toggle (a toggle that waited on a busy
+    line, or a lost report), ratgdo asks, so the state does not stay stale."""
+    sp2.ttc_state(COUNTING).line_busy()
+    m = sp2.mark()
+    sp2.ttc_toggle().wait(500).line_busy(False).transmit().wait(30000)
+    assert [f"{e.t} {e.text}" for e in sp2.since(m, "tx")] == [
+        "1500 TTC_ACTION nibble=1 byte1=4 byte2=0 code=0",
+        "31000 TTC_GET_STATE nibble=1 byte1=0 byte2=0 code=1",
+    ]
+    m = sp2.mark()
+    sp2.ttc_state(HOLDING).wait(60000)
+    assert sp2.transmits(m) == []
+    assert [e.text for e in sp2.since(m, "received")] == ["ttc TTC_ENABLED_HOLDING"]
+
+
+def test_ttc_state_query_retried_when_dropped(sp2: Door) -> None:
+    """The sync's query goes again while unanswered, a bounded number of times, without the sync
+    waiting for it: an opener without TTC never answers."""
+    sp2.line_busy()
+    m = sp2.mark()
+    sp2.query_ttc_state().line_busy(False).wait(60000)
+    assert [f"{e.t} {e.text}" for e in sp2.since(m, "tx")] == [
+        "6000 TTC_GET_STATE nibble=1 byte1=0 byte2=0 code=0",
+        "11000 TTC_GET_STATE nibble=1 byte1=0 byte2=0 code=1",
+    ]
+
+
+def test_ttc_state_query_stops_once_answered(sp2: Door) -> None:
+    m = sp2.mark()
+    sp2.query_ttc_state().wait(1000).ttc_state(COUNTING).wait(60000)
+    assert sp2.transmits(m) == ["TTC_GET_STATE nibble=1 byte1=0 byte2=0 code=0"]
