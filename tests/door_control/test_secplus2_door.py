@@ -173,15 +173,25 @@ def test_hold_without_a_state_reply_is_refused(sp2: Door) -> None:
 @pytest.mark.parametrize(
     ("state", "on"), [(HOLDING, True), (READY, False), (COUNTING, False)]
 )
-def test_hold_request_that_matches_sends_nothing(
+def test_hold_request_that_matches_sends_no_toggle(
     sp2: Door, state: int, on: bool
 ) -> None:
-    """The switch already shows the request; publish the state again so it stays put."""
+    """The switch seems to show the request already, but the reported state can be stale: ask,
+    and send no toggle when the reply matches. The switch gets the state again."""
     sp2.ttc_state(state)
     m = sp2.mark()
-    sp2.ttc_hold(on).wait(60000)
-    assert sp2.transmits(m) == []
+    hold(sp2, on, state).wait(60000)
+    assert packets(sp2, m) == [f"1000 {QUERY}"]
     assert len(sp2.since(m, "publish")) == 1
+
+
+def test_hold_released_at_the_wall_is_found_by_the_query(sp2: Door) -> None:
+    """Holding is reported, but a REL at the wall control has not been broadcast yet: a hold on
+    request asks, sees Counting and sends the toggle."""
+    sp2.ttc_state(HOLDING)
+    m = sp2.mark()
+    hold(sp2, True, COUNTING)
+    assert packets(sp2, m) == [f"1000 {QUERY}", f"1000 {TOGGLE}"]
 
 
 @pytest.mark.parametrize("state", [None, DISABLED, INITIALIZING])
@@ -375,3 +385,16 @@ def test_matching_report_before_the_query_decides_nothing(sp2: Door) -> None:
     assert sp2.logs("W TTC hold not sent: the last request is not finished", m)
     sp2.wait(5000)
     assert ttc_packets(sp2, m) == [f"6000 {QUERY}"]
+
+
+def test_hold_request_waits_for_the_door_release(sp2: Door) -> None:
+    """A door press does not advance the rolling code and its release reuses it 150 ms later;
+    a hold request in that gap waits, so the release still pairs with the press."""
+    sp2.sp2_status("CLOSED").ttc_state(COUNTING)
+    m = sp2.mark()
+    sp2.open().wait(50).ttc_hold(True).wait(200)
+    assert [f"{e.t} {e.text}" for e in sp2.since(m, "tx")][:3] == [
+        "1000 DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
+        "1150 DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
+        "1150 TTC_GET_STATE nibble=1 byte1=0 byte2=0 code=1",
+    ]

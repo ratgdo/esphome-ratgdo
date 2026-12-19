@@ -26,7 +26,9 @@ template <typename Host>
 void Secplus2Door<Host>::door_command(DoorAction action)
 {
     this->send_command(Command(CommandType::DOOR_ACTION, static_cast<uint8_t>(action), 1, 1), IncrementRollingCode::NO, [this, action]() {
+        this->host_()->flags_.door_release_pending = true;
         this->host_()->ratgdo_->set_timeout(150, [this, action] {
+            this->host_()->flags_.door_release_pending = false;
             this->host_()->send_command(Command(CommandType::DOOR_ACTION, static_cast<uint8_t>(action), 0, 1));
         });
     });
@@ -54,13 +56,16 @@ void Secplus2Door<Host>::set_ttc_hold(bool hold)
         return;
     }
     host->flags_.ttc_hold_requested = hold;
-    if (!this->ttc_toggle_needed()) {
-        // Nothing to send: publish the reported state again so the switch goes back to it
+    const TtcState state = *host->ratgdo_->ttc_state;
+    if (!ttc_is_enabled(state)) {
+        ESP_LOGW(TAG, "TTC hold not sent: TTC state is %s", LOG_STR_ARG(TtcState_to_string(state)));
+        // Publish the reported state again so the switch goes back to it
         host->ratgdo_->ttc_state.notify();
         return;
     }
-    // The reported state can be stale (a HOLD at the wall control is not broadcast at once), and a
-    // toggle sent on it would do the opposite of the request, so ask first and decide on the reply
+    // The reported state can be stale (a HOLD or REL at the wall control is not broadcast at once),
+    // and a toggle sent on it could do the opposite of the request, so ask first and decide on the
+    // reply, even when the request seems to match already
     host->flags_.ttc_toggle_outstanding = true;
     host->flags_.ttc_awaiting_state = false;
     host->flags_.ttc_toggle_sent = false;
@@ -99,6 +104,9 @@ void Secplus2Door<Host>::query_ttc_hold(uint8_t tries)
         this->end_ttc_toggle();
         return;
     }
+    if (this->ttc_send_deferred(TIMEOUT_TTC_HOLD, [this, tries] { this->query_ttc_hold(tries); })) {
+        return;
+    }
     // Only a TTC_STATE read after the query went out is fresh. Secplus2::loop() sends before it
     // reads, so that is any read after on_sent.
     this->send_command(Command(CommandType::TTC_GET_STATE, 1), IncrementRollingCode::YES, [this] {
@@ -113,6 +121,9 @@ void Secplus2Door<Host>::send_ttc_toggle()
     // Decided on the fresh state just read
     if (!this->ttc_toggle_needed()) {
         this->end_ttc_toggle();
+        return;
+    }
+    if (this->ttc_send_deferred(TIMEOUT_TTC_HOLD, [this] { this->send_ttc_toggle(); })) {
         return;
     }
     // Secplus2::loop() reads only once nothing waits for the line, so send_command() should not
@@ -148,6 +159,9 @@ void Secplus2Door<Host>::confirm_ttc_hold(uint8_t tries)
         this->end_ttc_toggle();
         return;
     }
+    if (this->ttc_send_deferred(TIMEOUT_TTC_HOLD, [this, tries] { this->confirm_ttc_hold(tries); })) {
+        return;
+    }
     this->host_()->send_command(Command(CommandType::TTC_GET_STATE, 1));
     this->host_()->ratgdo_->set_timeout(TIMEOUT_TTC_HOLD, TTC_QUERY_RETRY_MS, [this, tries] { this->confirm_ttc_hold(tries - 1); });
 }
@@ -166,6 +180,9 @@ void Secplus2Door<Host>::query_ttc_state(uint8_t tries)
     // A query dropped on a busy line or not answered goes again; ttc_state_received() ends this
     if (tries == 0) {
         ESP_LOGD(TAG, "TTC state queries at sync went unanswered; the opener may not have TTC");
+        return;
+    }
+    if (this->ttc_send_deferred(TIMEOUT_TTC_STATE_QUERY, [this, tries] { this->query_ttc_state(tries); })) {
         return;
     }
     this->host_()->send_command(Command(CommandType::TTC_GET_STATE, 1));

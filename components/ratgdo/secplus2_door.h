@@ -77,6 +77,8 @@ static constexpr uint8_t TTC_QUERY_TRIES = 3;
 // After a hold toggle went out the state is asked for this soon (and retried as above) until it
 // shows the request, so the switch does not wait up to 25s for the opener's own report
 static constexpr uint32_t TTC_TOGGLE_QUERY_MS = 1500;
+// A TTC packet due between a door press and its release waits this long and tries again
+static constexpr uint32_t TTC_DEFER_MS = 50;
 
 // The door commands and status decoding of Secplus2, split out so unit tests can build them
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
@@ -100,6 +102,17 @@ protected:
     bool ttc_toggle_needed();
     // Ends the outstanding toggle and publishes the reported state again
     void end_ttc_toggle();
+    // A door press goes out without advancing the rolling code and its release, 150 ms later, uses
+    // the same one; a TTC packet sent between them would advance it, so it waits for the release
+    template <typename F>
+    bool ttc_send_deferred(uint32_t timeout_id, F&& retry)
+    {
+        if (!this->host_()->flags_.door_release_pending) {
+            return false;
+        }
+        this->host_()->ratgdo_->set_timeout(timeout_id, TTC_DEFER_MS, std::forward<F>(retry));
+        return true;
+    }
     // Asks for a fresh state before a hold toggle
     void query_ttc_hold(uint8_t tries);
     void send_ttc_toggle();

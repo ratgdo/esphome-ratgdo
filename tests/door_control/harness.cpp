@@ -316,6 +316,7 @@ namespace ratgdo {
             uint8_t ttc_toggle_outstanding : 1;
             uint8_t ttc_awaiting_state : 1;
             uint8_t ttc_toggle_sent : 1;
+            uint8_t door_release_pending : 1;
         } flags_ { };
     };
 #else
