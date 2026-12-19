@@ -166,7 +166,7 @@ CONF_INPUT_OBST = "input_obst_pin"
 DEFAULT_INPUT_OBST = "D7"  # D7 black obstruction sensor terminal
 
 
-def validate_input_obst_pin(value):
+def validate_input_obst_pin(value: str | int | ConfigType) -> ConfigType:
     """Keep v3.2 configs saved with a bare GPIO4 obstruction pin working.
 
     The v3.2 boards (ratgdo32 and disco) are the only ESP32 boards with the obstruction

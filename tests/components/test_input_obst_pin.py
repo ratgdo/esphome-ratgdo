@@ -39,7 +39,7 @@ def esp32_core() -> Generator[None, None, None]:
 
 
 @pytest.mark.parametrize("pin", ["GPIO4", 4, {"number": "GPIO4"}])
-def test_bare_gpio4_is_pulled_up_and_inverted(pin) -> None:
+def test_bare_gpio4_is_pulled_up_and_inverted(pin: str | int | dict[str, str]) -> None:
     value = validate_input_obst_pin(pin)
     assert value["inverted"] is True
     assert value["mode"]["pullup"] is True
@@ -55,7 +55,7 @@ def test_bare_gpio4_is_pulled_up_and_inverted(pin) -> None:
     ],
 )
 def test_explicit_or_other_pins_are_untouched(
-    pin, inverted: bool, pullup: bool
+    pin: str | dict[str, str | bool], inverted: bool, pullup: bool
 ) -> None:
     value = validate_input_obst_pin(pin)
     assert value["inverted"] is inverted
