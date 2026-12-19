@@ -204,6 +204,7 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
     } else if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::WAITING) {
 #ifdef RATGDO_FORCE_WALL_PANEL_EMULATION
         ESP_LOGD(TAG, "Forced wall panel emulation mode.");
+        // The first byte still waits for the next 2 s check, so the opener has settled after boot
         this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::RUNNING;
 #else
         ESP_LOGD(TAG, "Looking for security+ 1.0 wall panel...");

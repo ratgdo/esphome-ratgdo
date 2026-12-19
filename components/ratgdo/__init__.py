@@ -212,6 +212,12 @@ def validate_protocol(config):
     has_close = CONF_DRY_CONTACT_CLOSE_SENSOR in config
     has_encoder = CONF_ENCODER_SENSOR in config
 
+    if (
+        config.get(CONF_FORCE_EMULATE)
+        and config.get(CONF_PROTOCOL) != PROTOCOL_SECPLUSV1
+    ):
+        raise cv.Invalid("force_emulate is only valid with protocol secplusv1")
+
     if is_dry:
         has_limits = has_open and has_close
         if not has_limits and not has_encoder:
