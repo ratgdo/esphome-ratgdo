@@ -23,7 +23,21 @@ def door_lib(
             pytest.fail("no C++ compiler in CI")
         pytest.skip("no C++ compiler")
     out = tmp_path_factory.mktemp("door_control")
-    return functools.cache(lambda variant: load(build(variant, out), variant))
+    failed: dict[str, str] = {}
+
+    @functools.cache
+    def get(variant: str) -> ctypes.CDLL:
+        # A failed build fails every later test of that variant at once instead
+        # of compiling again for each one
+        if variant in failed:
+            pytest.fail(failed[variant], pytrace=False)
+        try:
+            return load(build(variant, out), variant)
+        except RuntimeError as err:
+            failed[variant] = str(err)
+            raise
+
+    return get
 
 
 def _door(door_lib: Callable[[str], ctypes.CDLL], variant: str) -> Iterator[Door]:
