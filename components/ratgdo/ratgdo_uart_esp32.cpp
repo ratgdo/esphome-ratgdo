@@ -70,6 +70,8 @@ void RatgdoUART::begin(int baud, RatgdoUARTConfig config, int rx_pin,
 
 #ifdef PROTOCOL_SECPLUSV1
     // Keep the bus pull-down transistor off until inverted UART TX takes over.
+    // Security+ 2.0 needs no preload: setup() leaves the pin a low output and
+    // the RMT channel created below holds it low until the UART takes it.
     ESP_ERROR_CHECK(gpio_set_level(static_cast<gpio_num_t>(tx_pin), 0));
     ESP_ERROR_CHECK(gpio_set_direction(static_cast<gpio_num_t>(tx_pin), GPIO_MODE_OUTPUT));
 #endif
