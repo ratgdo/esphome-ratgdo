@@ -24,6 +24,8 @@ public:
     bool cancel_queued_door_commands();
     // A door command waits to go out
     bool door_command_queued() const { return this->queue_.has_door(); }
+    // The door command was pressed more than DOOR_MAX_WAIT_MS ago
+    bool door_command_late(uint32_t now) const { return ms_since(this->doors_queued_ms_, now) > DOOR_MAX_WAIT_MS; }
     // DoorControl's repeat of a press already sent: it replaces the door commands queued since
     void replace_queued_door_commands() { this->apply_(this->queue_.replace_door()); }
 

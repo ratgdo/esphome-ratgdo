@@ -1011,3 +1011,13 @@ def test_stop_replaced_while_held_by_a_busy_line_still_ends_the_wait(sp2: Door) 
     m = sp2.mark()
     sp2.stop().wait(500)
     assert sp2.actions(m) == ["STOP"], sp2.trace(m)
+
+
+def test_close_behind_a_stop_held_8_s_by_a_busy_line_is_dropped(sp2: Door) -> None:
+    """The STOP still goes when the line frees; the Close does not run long after the press."""
+    sp2.obstruction_sensor().sp2_status("OPENING").line_busy()
+    m = sp2.mark()
+    sp2.close().wait(8000).free_line(1000).sp2_status("STOPPED").wait(1000)
+    pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
+    assert pressed == ["DOOR_ACTION nibble=3 byte1=1 byte2=1"], sp2.trace(m)
+    assert len(sp2.logs("dropping the pending command", m)) == 1

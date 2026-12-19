@@ -324,9 +324,9 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
         }
 #else
 #ifdef PROTOCOL_SECPLUSV2
-        if (this->host_()->protocol_.door_command_queued()) {
-            // A busy line holds the STOP, or a newer press that replaced it: wait again, so the
-            // wait ends even if no STOP goes out
+        if (this->host_()->protocol_.door_command_queued() && !this->host_()->protocol_.door_command_late(millis())) {
+            // A busy line holds the STOP, or a newer press that replaced it: wait again, up to
+            // DOOR_MAX_WAIT_MS from the press. Then what waits is dropped; a STOP still goes
             const DoorPending pending = this->host_()->door_pending_;
             this->host_()->door_pending_ = DoorPending::NONE;
             this->set_pending_(pending);
