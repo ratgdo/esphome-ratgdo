@@ -209,8 +209,11 @@ as `panel 0x38 -> door 0x05` as it sends them, so `secplus1_door.py` accepts the
 own queries only when ratgdo also logged a decoded `Door state=`; the door scenarios then run with
 this panel on.
 
-Do not model a panel that only polls 0x37, or one that vanishes and comes back while ratgdo runs:
-neither shows up in the reports.
+A panel can drop out for a few seconds and come back: an 889LM browns out and reboots when ratgdo
+transmits (ratgdo/esphome-ratgdo#336, #460). Model that as `set_panel_standard` false, then true a few
+seconds later; ratgdo only searches after boot or a sync, so a panel it found stays found and no
+emulation should start. Do not model a panel that only polls 0x37, or one that goes away for good
+while ratgdo runs: neither shows up in the reports.
 
 Back to the 0x37 panel:
 
