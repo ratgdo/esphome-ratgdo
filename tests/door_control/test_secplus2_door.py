@@ -720,3 +720,17 @@ def test_toggle_for_a_close_is_dropped_if_the_door_closes_first(sp2: Door) -> No
     sp2.sp2_status("CLOSED").free_line(1000)
     assert sp2.transmits(m) == []
     assert len(sp2.logs("not sending its TOGGLE", m)) == 1
+
+
+@pytest.mark.parametrize(("waited", "door_sent"), [(5100, False), (4800, True)])
+def test_door_command_waiting_too_long_is_dropped(
+    sp2: Door, waited: int, door_sent: bool
+) -> None:
+    """A door press over 5 s late is not sent; a light behind it waits as long as it takes."""
+    sp2.sp2_status("CLOSED").line_busy()
+    m = sp2.mark()
+    sp2.open().light().wait(waited).free_line(1000)
+    sent = [t.split(" byte1")[0] for t in sp2.transmits(m, codes=False)]
+    door = ["DOOR_ACTION nibble=1", "DOOR_ACTION nibble=1"] if door_sent else []
+    assert sent == [*door, "LIGHT nibble=1"]
+    assert len(sp2.logs("waited too long", m)) == (0 if door_sent else 1)

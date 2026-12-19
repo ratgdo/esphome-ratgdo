@@ -148,7 +148,11 @@ void Secplus2Door<Host>::queue_command(const Command& cmd, bool toggle_closes)
         return;
     }
     const bool was_idle = !this->has_queued_packet();
+    const bool doors_queued = !this->queue_.empty() && this->queue_.front().is_door();
     this->apply_(this->queue_.add(cmd, toggle_closes));
+    if (cmd.type == CommandType::DOOR_ACTION && !doors_queued) {
+        this->doors_queued_ms_ = now; // door commands sit at the front, so the oldest is timed
+    }
     if (was_idle) {
         // Only loop() sends: wake it rather than wait a loop interval
         this->host_()->wake_loop();
@@ -232,6 +236,13 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
         ESP_LOGD(TAG, "Door closed, not sending its TOGGLE");
         this->queue_.pop_front();
         this->apply_(CommandQueue::DOOR_DROPPED);
+        return true;
+    }
+    if (!this->press_.release_pending && this->queue_.front().is_door()
+        && ms_since(this->doors_queued_ms_, now) > DOOR_MAX_WAIT_MS) {
+        // A busy line must not move the door long after the button was pressed
+        ESP_LOGW(TAG, "Dropping door commands: waited too long");
+        this->apply_(this->queue_.cancel_doors());
         return true;
     }
     // The release keeps the press's code: a sync can move the counter in between

@@ -34,6 +34,8 @@ public:
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
     // How long the same door press, unanswered, counts as a repeat
     static constexpr uint32_t DOOR_REPORT_WAIT_MS = 1000;
+    // A door command not sent by then is dropped; light, lock and queries wait as long as needed
+    static constexpr uint32_t DOOR_MAX_WAIT_MS = 5000;
     // When to warn about a busy line, as main does
     static constexpr uint16_t LINE_BUSY_WARN_MS = 5000;
     // A press is in flight this long at most: the opener answers in about 1.1 s, and DoorControl's
@@ -105,6 +107,7 @@ protected:
 
     uint32_t last_tx_ms_ { 0 };
     uint32_t sync_probe_ms_ { 0 };
+    uint32_t doors_queued_ms_ { 0 }; // when the oldest queued door command was queued
     SentPress press_ { };
     Line line_ { };
     CommandQueue queue_;
