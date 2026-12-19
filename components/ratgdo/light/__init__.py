@@ -1,39 +1,57 @@
+from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import light
 import esphome.config_validation as cv
-from esphome.const import CONF_OUTPUT_ID  # New in 2023.5
+from esphome.const import CONF_EFFECTS, CONF_OUTPUT_ID  # New in 2023.5
+from esphome.types import ConfigType
 
-from .. import RATGDO_CLIENT_SCHMEA, ratgdo_ns, register_ratgdo_child
+from .. import (
+    ENTITY_DUMP,
+    RATGDO_CLIENT_SCHMEA,
+    observe,
+    ratgdo_ns,
+    register_ratgdo_child,
+    validate_unique,
+)
 
 DEPENDENCIES = ["ratgdo"]
 
-# Track if light has been used
-USED_LIGHTS: set[str] = set()
+RATGDOLightOutput = ratgdo_ns.class_("RATGDOLightOutput", light.LightOutput)
 
-RATGDOLightOutput = ratgdo_ns.class_(
-    "RATGDOLightOutput", light.LightOutput, cg.Component
+# Passed to the hub's set_light_publisher(), which subscribes it to the light state
+LIGHT_PUBLISHER = cg.HubFunction(
+    "light", cg.void, [(ratgdo_ns.enum("LightState", is_class=True), "state")]
 )
 
 
-def validate_single_light(config):
+def validate_single_light(config: ConfigType) -> ConfigType:
     """Validate that only one RATGDO light is configured."""
-    light_id = "ratgdo_light"
-    if light_id in USED_LIGHTS:
-        raise cv.Invalid("Only one RATGDO light is allowed")
-    USED_LIGHTS.add(light_id)
+    validate_unique("light", "ratgdo_light", "Only one RATGDO light is allowed")
     return config
 
 
 CONFIG_SCHEMA = cv.All(
-    light.LIGHT_SCHEMA.extend(
-        {cv.GenerateID(CONF_OUTPUT_ID): cv.declare_id(RATGDOLightOutput)}
-    ).extend(RATGDO_CLIENT_SCHMEA),
+    # On/off only, so ESPHome can leave out the color mode and transition code
+    light.light_schema(RATGDOLightOutput, light.LightType.BINARY)
+    .extend(RATGDO_CLIENT_SCHMEA)
+    .extend(
+        {
+            # Each effect step would be a command to the opener
+            cv.Optional(CONF_EFFECTS): cv.invalid(
+                "The ratgdo light does not support effects"
+            ),
+        }
+    ),
     validate_single_light,
 )
 
 
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_OUTPUT_ID])
-    await cg.register_component(var, config)
     await light.register_light(var, config)
-    await register_ratgdo_child(var, config)
+    hub = await register_ratgdo_child(var, config)
+    LIGHT_PUBLISHER.add(
+        hub, parent_ref(var).on_light_state(LIGHT_PUBLISHER.param("state"))
+    )
+    ENTITY_DUMP.add(hub, parent_ref(var).dump_child_config())
+    observe("light_state")

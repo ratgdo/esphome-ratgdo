@@ -1,4 +1,5 @@
 #include "ratgdo_number.h"
+#include "../common.h"
 #include "../ratgdo_state.h"
 #include "esphome/core/log.h"
 
@@ -16,7 +17,7 @@ float normalize_client_id(float client_id)
     return client_id;
 }
 
-static const char* const TAG = "ratgdo.number";
+ESPHOME_LOG_TAG(TAG, "ratgdo.number");
 
 void RATGDONumber::dump_config()
 {
@@ -98,43 +99,6 @@ void RATGDONumber::setup()
         // this->parent_->subscribe_target_distance_measurement([=](float value) {
         //     this->update_state(value);
         // });
-        break;
-#endif
-    default:
-        break;
-    }
-}
-
-void RATGDONumber::set_number_type(NumberType number_type_)
-{
-    this->number_type_ = number_type_;
-    switch (this->number_type_) {
-    case RATGDO_OPENING_DURATION:
-    case RATGDO_CLOSING_DURATION:
-        this->traits.set_step(0.1);
-        this->traits.set_min_value(0.0);
-        this->traits.set_max_value(180.0);
-        break;
-#ifdef RATGDO_USE_CLOSING_DELAY
-    case RATGDO_CLOSING_DELAY:
-        this->traits.set_step(1);
-        this->traits.set_min_value(0.0);
-        this->traits.set_max_value(60.0);
-        break;
-#endif
-    case RATGDO_ROLLING_CODE_COUNTER:
-        this->traits.set_max_value(0xfffffff);
-        break;
-    case RATGDO_CLIENT_ID:
-        this->traits.set_step(0x1000);
-        this->traits.set_min_value(0x539);
-        this->traits.set_max_value(0x7ff539);
-        break;
-#ifdef RATGDO_USE_DISTANCE_SENSOR
-    case RATGDO_TARGET_DISTANCE_MEASUREMENT:
-        this->traits.set_step(1);
-        this->traits.set_min_value(5);
-        this->traits.set_max_value(3500);
         break;
 #endif
     default:

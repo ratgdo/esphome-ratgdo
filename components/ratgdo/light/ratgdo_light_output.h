@@ -3,14 +3,13 @@
 #include "../ratgdo.h"
 #include "../ratgdo_state.h"
 #include "esphome/components/light/light_output.h"
-#include "esphome/core/component.h"
 
 namespace esphome::ratgdo {
 
-class RATGDOLightOutput : public light::LightOutput, public RATGDOClient, public Component {
+class RATGDOLightOutput : public light::LightOutput, public RATGDOClient {
 public:
-    void dump_config() override;
-    void setup() override;
+    // Called by the hub: it subscribes on_light_state() and prints this from its dump_config()
+    void dump_child_config();
     light::LightTraits get_traits() override;
     void write_state(light::LightState* state) override;
     void setup_state(light::LightState* state) override;

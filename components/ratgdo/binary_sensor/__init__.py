@@ -1,56 +1,85 @@
+from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import binary_sensor
 import esphome.config_validation as cv
-from esphome.const import CONF_ID
+from esphome.types import ConfigType
 
 from .. import (
+    CONF_RATGDO_ID,
+    ENTITY_SETUP,
     RATGDO_CLIENT_SCHMEA,
+    add_entity_dump,
+    observe,
     ratgdo_ns,
-    register_ratgdo_child,
+    subscribe_manually_operated,
     subscribe_vehicle_arriving,
     subscribe_vehicle_detected,
     subscribe_vehicle_leaving,
+    validate_hub_has_encoder,
+    validate_unique,
 )
 
 DEPENDENCIES = ["ratgdo"]
 
-# Track which sensor types have been used
-USED_TYPES: set[str] = set()
-
-RATGDOBinarySensor = ratgdo_ns.class_(
-    "RATGDOBinarySensor", binary_sensor.BinarySensor, cg.Component
-)
-SensorType = ratgdo_ns.enum("SensorType")
-
 CONF_TYPE = "type"
+
+
+# Binary sensor type -> (the hub's state enum, the value that reads as on)
 TYPES = {
-    "motion": SensorType.RATGDO_SENSOR_MOTION,
-    "obstruction": SensorType.RATGDO_SENSOR_OBSTRUCTION,
-    "motor": SensorType.RATGDO_SENSOR_MOTOR,
-    "button": SensorType.RATGDO_SENSOR_BUTTON,
-    "vehicle_detected": SensorType.RATGDO_SENSOR_VEHICLE_DETECTED,
-    "vehicle_arriving": SensorType.RATGDO_SENSOR_VEHICLE_ARRIVING,
-    "vehicle_leaving": SensorType.RATGDO_SENSOR_VEHICLE_LEAVING,
+    "motion": ("MotionState", "DETECTED"),
+    "obstruction": ("ObstructionState", "OBSTRUCTED"),
+    "motor": ("MotorState", "ON"),
+    "button": ("ButtonState", "PRESSED"),
+    "manually_operated": ("ManuallyOperatedState", "YES"),
+    "vehicle_detected": ("VehicleDetectedState", "YES"),
+    "vehicle_arriving": ("VehicleArrivingState", "YES"),
+    "vehicle_leaving": ("VehicleLeavingState", "YES"),
+}
+_STATES = {
+    key: ratgdo_ns.enum(state, is_class=True) for key, (state, _) in TYPES.items()
+}
+
+# One generated function per type, subscribed through the hub's set_<type>_publisher()
+PUBLISHERS = {
+    key: cg.HubFunction(key, cg.void, [(state, "state")])
+    for key, state in _STATES.items()
+}
+
+# Types whose hub state is an optional single_observable (see OPTIONAL_OBSERVABLES)
+_OBSERVED = {
+    "motion": "motion_state",
+    "obstruction": "obstruction_state",
+    "motor": "motor_state",
+    "button": "button_state",
+}
+# Types whose hub observable is sized by its subscriber count
+_SUBSCRIBE = {
+    "manually_operated": subscribe_manually_operated,
+    "vehicle_detected": subscribe_vehicle_detected,
+    "vehicle_arriving": subscribe_vehicle_arriving,
+    "vehicle_leaving": subscribe_vehicle_leaving,
 }
 
 # Sensor types that require vehicle sensor support
 VEHICLE_SENSOR_TYPES = {"vehicle_detected", "vehicle_arriving", "vehicle_leaving"}
 
 
-def validate_unique_type(config):
+def validate_unique_type(config: ConfigType) -> ConfigType:
     """Validate that each sensor type is only used once."""
     sensor_type = config[CONF_TYPE]
-    if sensor_type in USED_TYPES:
-        raise cv.Invalid(f"Only one binary sensor of type '{sensor_type}' is allowed")
-    USED_TYPES.add(sensor_type)
+    validate_unique(
+        "binary_sensor",
+        sensor_type,
+        f"Only one binary sensor of type '{sensor_type}' is allowed",
+    )
     return config
 
 
 CONFIG_SCHEMA = cv.All(
-    binary_sensor.binary_sensor_schema(RATGDOBinarySensor)
+    binary_sensor.binary_sensor_schema()
     .extend(
         {
-            cv.Required(CONF_TYPE): cv.enum(TYPES, lower=True),
+            cv.Required(CONF_TYPE): cv.one_of(*TYPES, lower=True),
         }
     )
     .extend(RATGDO_CLIENT_SCHMEA),
@@ -58,20 +87,39 @@ CONFIG_SCHEMA = cv.All(
 )
 
 
-async def to_code(config):
-    var = cg.new_Pvariable(config[CONF_ID])
-    await binary_sensor.register_binary_sensor(var, config)
-    await cg.register_component(var, config)
-    cg.add(var.set_binary_sensor_type(config[CONF_TYPE]))
-    await register_ratgdo_child(var, config)
+def final_validate(config):
+    if config[CONF_TYPE] == "manually_operated":
+        validate_hub_has_encoder(config, "manually_operated binary sensor")
+    return config
 
-    # Add defines for enabled features and register observable subscriptions
+
+FINAL_VALIDATE_SCHEMA = cv.All(final_validate)
+
+
+async def to_code(config):
     sensor_type = config[CONF_TYPE]
+    var = await binary_sensor.new_binary_sensor(config)
+    hub = await cg.get_variable(config[CONF_RATGDO_ID])
+    publisher = PUBLISHERS[sensor_type]
+    is_on = publisher.param("state") == getattr(
+        _STATES[sensor_type], TYPES[sensor_type][1]
+    )
+    publisher.add(hub, parent_ref(var).publish_state(is_on))
+    if sensor_type == "vehicle_detected":
+        publisher.add(hub, parent_ref(hub).presence_change(is_on))
+    # The motor sensor stays unknown until the opener reports it
+    if sensor_type != "motor":
+        ENTITY_SETUP.add(hub, parent_ref(var).publish_initial_state(False))
+    add_entity_dump(
+        hub,
+        binary_sensor.binary_sensor_ns.log_binary_sensor,
+        sensor_type.replace("_", " ").title(),
+        var,
+    )
+
     if sensor_type in VEHICLE_SENSOR_TYPES:
         cg.add_define("RATGDO_USE_VEHICLE_SENSORS")
-    if sensor_type == "vehicle_detected":
-        subscribe_vehicle_detected()
-    elif sensor_type == "vehicle_arriving":
-        subscribe_vehicle_arriving()
-    elif sensor_type == "vehicle_leaving":
-        subscribe_vehicle_leaving()
+    if (subscribe := _SUBSCRIBE.get(sensor_type)) is not None:
+        subscribe()
+    if (observed := _OBSERVED.get(sensor_type)) is not None:
+        observe(observed)

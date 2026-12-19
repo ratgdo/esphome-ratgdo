@@ -11,8 +11,14 @@ extended where one is possible, and any user-visible path you
 touched has been executed end-to-end.
 
 This is a firmware project that ships to real hardware
-controlling real garage doors. The bar for "it works" is
-correspondingly high:
+controlling real garage doors. **Before testing on a board, load
+the `hardware-test` skill in
+[`.agents/skills/hardware-test`](.agents/skills/hardware-test/SKILL.md)**:
+it covers building the PR's code, a spare ESP8266 with a fake door
+encoder and obstruction beam, driving a real door safely, the
+proven test cases and how to report results on the PR.
+
+The bar for "it works" is correspondingly high:
 
 - **Every LLM-authored PR must be tested on a real ratgdo
   board by the human operator before it leaves draft.** No
@@ -70,11 +76,15 @@ Useful entry points:
 | ----------------------------------------------- | ----------------------------------------------------------------------------------- |
 | `components/ratgdo/__init__.py`                 | top-level Python codegen, schema, observable subscriber counts                      |
 | `components/ratgdo/ratgdo.{h,cpp}`              | `RATGDOComponent` — the main runtime class                                          |
+| `components/ratgdo/door_control{,_impl}.h`      | door commands and encoder handling, split from `RATGDOComponent` for unit tests      |
 | `components/ratgdo/secplus1.{h,cpp}`            | Security+ 1.0 protocol state machine                                                |
+| `components/ratgdo/secplus1_door{,_impl}.h`     | Security+ 1.0 toggle sequences and door status, split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus2.{h,cpp}`            | Security+ 2.0 protocol state machine                                                |
+| `components/ratgdo/secplus2_door{,_impl}.h`     | Security+ 2.0 door packets and status decoding, split from `Secplus2` for unit tests |
 | `components/ratgdo/dry_contact.{h,cpp}`         | dry-contact (non-Sec+) implementation                                               |
+| `components/ratgdo/dry_contact_door{,_impl}.h`  | dry contact limit switches and button pulses, split from `DryContact` for unit tests |
 | `components/ratgdo/ratgdo_uart_esp32.{h,cpp}`   | ESP-IDF UART + RMT driver (replaces Arduino SoftwareSerial on ESP32)                |
-| `components/ratgdo/ratgdo_uart_esp8266.h`       | ESP8266 SoftwareSerial path                                                         |
+| `components/ratgdo/ratgdo_uart_esp8266.h`       | ESP8266 wrapper over ESPHome's software UART (`uart:` block in the board YAML)      |
 | `components/ratgdo/observable.{h,cpp}`          | minimal observer template used for sensor fan-out; sized at compile time            |
 | `components/ratgdo/{binary_sensor,cover,light,lock,number,output,sensor,switch}/` | per-platform Python + C++ glue           |
 | `base.yaml`, `base_secplusv1.yaml`, `base_drycontact.yaml` | shared YAML fragments included by board configs                          |
@@ -86,18 +96,21 @@ Useful entry points:
 
 ## Framework: ESP-IDF vs Arduino
 
-Most ESP32 boards in this repo use the **ESP-IDF** framework.
+All ESP32 boards in this repo use the **ESP-IDF** framework.
 The project previously depended on Arduino (for SoftwareSerial),
 but [PR #577](https://github.com/ratgdo/esphome-ratgdo/pull/577)
 replaced that with hardware UART + RMT and dropped the Arduino
 layer. Do not reintroduce Arduino-only APIs on ESP32 paths.
 
-Exceptions:
+The v32 Disco reads its VL53L4CX through ESPHome's built-in
+`vl53l4cx` sensor platform (2026.12.0 or later); the `ratgdo`
+distance sensor only converts its readings
+(`distance_sensor_id`).
 
-- The **v3.2 Disco** board uses Arduino because its VL53L4CX
-  distance sensor library and `Wire` I2C library require it.
-- All **ESP8266** boards use Arduino — ESPHome requires it on
-  that platform.
+Exception: all **ESP8266** boards use Arduino — ESPHome requires
+it on that platform. Security+ runs on ESPHome's software UART from
+the board YAML's `uart:` block (inverted pins; Security+ 2.0 sets
+`auto_baud_sync_byte: 0x55`), passed in as `uart_id`.
 
 If you are touching the UART, RMT, or interrupt paths, make
 sure your change compiles cleanly on both `esp32` (IDF) and
@@ -260,6 +273,32 @@ The pytest suite currently covers the helper scripts under
 under `tests/` and wire them in — CI runs `pytest tests/ -v`
 and the firmware build matrix is gated on it passing.
 
+`tests/door_control/` builds the door command and encoder code
+(`components/ratgdo/door_control*.h`, plus the protocol's
+`secplus1_door*.h`, `secplus2_door*.h` or `dry_contact_door*.h`)
+on the host against a fake
+`RATGDOComponent` (`harness.cpp`, with stand-ins for the few
+ESPHome headers it needs) and drives it from pytest through
+ctypes, with simulated time and encoder steps. It needs a C++
+compiler (`c++`, `g++` or `clang++`) and skips without one. A
+behaviour change to that code needs a test there. A case main
+gets wrong goes in the test file where it belongs, written as
+the behaviour wanted and marked `@known_bug(...)` (a strict
+expected failure, from `door.py`), in a tests-only PR ahead of
+the fix; the fix then removes only the marker of each test it
+makes pass.
+
+Model a real door in those tests and in bench plans, not a
+constant-speed one. Openers slow down near the open and closed
+limits so they arrive quietly (soft stop): the encoder's step
+gaps grow at the end of every full move, for example 150 ms
+steps ending with gaps of 300, 500, 800, 1300, 2000 and
+2600 ms. Stop detection, learned durations and end calibration
+must hold through that slowdown; a fixed stop timeout shorter
+than the last gap reports the end one step early and learns
+the wrong end. Do not dismiss an encoder edge case on the
+grounds that door speed is constant.
+
 For ESPHome config validation, run:
 
 ```bash
@@ -304,8 +343,8 @@ update the `static/` mirror and the matrix in
   changes, "proven" usually means flashed to a real board; if
   you cannot do that, say so honestly in the PR body.
 - Do not reintroduce Arduino-only APIs on ESP32 paths that
-  have been moved to ESP-IDF. The v3.2 Disco and ESP8266
-  builds are the only places Arduino still belongs.
+  have been moved to ESP-IDF. The ESP8266 builds are the
+  only place Arduino still belongs.
 - Do not add a new observable subscription from a platform
   without bumping the corresponding `RATGDOData` counter in
   `components/ratgdo/__init__.py`; the C++ side relies on it
