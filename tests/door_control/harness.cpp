@@ -675,7 +675,10 @@ void dc_dry_discrete_pins(FakeHost* h, int controls)
     h->protocol_.discrete_controls_ = controls != 0; // wired to the opener's Open and Close terminals
 }
 // An obstruction check of an awake sensor, as obstruction_loop() passes it on
-int dc_dry_beam_break(FakeHost* h, float pulses_per_check, int learn) { return h->protocol_.beam_break(pulses_per_check, learn); }
+int dc_dry_beam_break(FakeHost* h, uint32_t pulses, uint32_t elapsed_ms, int awake)
+{
+    return h->protocol_.beam_break(pulses, elapsed_ms, awake);
+}
 #endif
 
 #ifdef RATGDO_USE_ENCODER

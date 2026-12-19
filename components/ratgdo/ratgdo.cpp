@@ -33,8 +33,6 @@ static constexpr int SYNC_DELAY = 1000;
 // (Security+ 1.0 has its own). Status updates arrive every
 // ~200-400 ms during movement, so 2 seconds gives ample margin.
 static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
-static constexpr uint32_t CHECK_PERIOD = 50; // obstruction_loop() check period
-static constexpr uint32_t PULSES_LOWER_LIMIT = 3; // pulses in a check for an awake sensor
 static constexpr uint32_t ASLEEP_SETTLE_MS = 700; // after the sensor last read asleep, before an obstruction is reported
 // A position move shorter than this is skipped: its STOP would go out before the opener has taken
 // the move (a Security+ 2.0 press is released after 150 ms, a dry contact pulse lasts 500 ms)
@@ -474,10 +472,7 @@ void RATGDOComponent::obstruction_loop()
 
         const bool awake = current_millis - last_asleep > ASLEEP_SETTLE_MS;
 #ifdef PROTOCOL_DRYCONTACT
-        // A check with no pulses, or before the sensor has settled awake, is left to the checks below
-        const uint32_t pulses = this->isr_store_.obstruction_low_count;
-        const bool beam_break = awake && pulses > 0
-            && this->protocol_.beam_break(static_cast<float>(pulses) * CHECK_PERIOD / (current_millis - last_millis), pulses > PULSES_LOWER_LIMIT);
+        const bool beam_break = this->protocol_.beam_break(this->isr_store_.obstruction_low_count, current_millis - last_millis, awake);
 #else
         constexpr bool beam_break = false;
 #endif

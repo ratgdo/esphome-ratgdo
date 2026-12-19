@@ -141,7 +141,10 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
-        "dc_dry_beam_break": ([h, ctypes.c_float, ctypes.c_int], ctypes.c_int),
+        "dc_dry_beam_break": (
+            [h, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int],
+            ctypes.c_int,
+        ),
         "dc_load_calibration": ([h] + [ctypes.c_int] * 5, None),
         "dc_set_reverse": ([h, ctypes.c_int], None),
         "dc_reverse": ([h], ctypes.c_int),
@@ -342,11 +345,11 @@ class Door:
         """The dry contact close limit switch input."""
         return self._call(self.lib.dc_dry_close_limit, int(reached))
 
-    def beam_break(self, pulses_per_check: float, learn: bool = True) -> bool:
-        """Dry contact: an obstruction check of an awake sensor, with its pulses per check period;
-        ``learn`` when it had enough pulses to read clear. True when it is a beam break.
+    def beam_break(self, pulses: int, elapsed_ms: int = 50, awake: bool = True) -> bool:
+        """Dry contact: an obstruction check, as obstruction_loop() passes it on (``awake``: the
+        sensor has not read asleep for 700 ms). True when it is a beam break.
         """
-        return bool(self.lib.dc_dry_beam_break(self.h, pulses_per_check, int(learn)))
+        return bool(self.lib.dc_dry_beam_break(self.h, pulses, elapsed_ms, int(awake)))
 
     def discrete_pins(self, controls: bool = True) -> Door:
         """Fit the optional discrete open and close outputs; with ``controls`` (discrete_controls)
