@@ -974,3 +974,11 @@ def test_close_after_an_unanswered_toggle_from_stopped_stops_first(sp2: Door) ->
     assert sp2.actions(m) == ["TOGGLE", "STOP"], sp2.trace(m)
     sp2.sp2_status("OPENING").wait(200).sp2_status("STOPPED").wait(500)
     assert sp2.actions(m) == ["TOGGLE", "STOP", "CLOSE"], sp2.trace(m)
+
+
+def test_open_retried_after_a_stop_at_the_wall_goes_out(sp2: Door) -> None:
+    """A STOPPED before the Open's OPENING ends the press: the retry is not taken as a repeat."""
+    sp2.obstruction_sensor().sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.open().wait(400).sp2_status("STOPPED").wait(100).open().wait(400)
+    assert sp2.actions(m) == ["OPEN", "OPEN"], sp2.trace(m)

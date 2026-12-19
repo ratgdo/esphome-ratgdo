@@ -865,17 +865,22 @@ DoorState DoorControl<Host>::press_direction_(DoorAction action, DoorIntent inte
 }
 
 // A report answers the last press if it shows the press's effect: a move its way or its end, or
-// for a STOP or a toggle of unknown direction a change. One like the state before can predate it
+// for a STOP or a toggle of unknown direction a change. A new STOPPED also does: the wall stopped
+// it. One like the state before can predate it, as can a move the other way (an earlier press's)
 template <typename Host>
 bool DoorControl<Host>::answers_press_(DoorState door_state)
 {
-    switch (this->host_()->door_press_.direction) {
+    const auto& press = this->host_()->door_press_;
+    if (door_state == DoorState::STOPPED && press.before != DoorState::STOPPED) {
+        return true;
+    }
+    switch (press.direction) {
     case DoorState::OPENING:
         return door_state == DoorState::OPENING || door_state == DoorState::OPEN;
     case DoorState::CLOSING:
         return door_state == DoorState::CLOSING || door_state == DoorState::CLOSED;
     default:
-        return door_state != this->host_()->door_press_.before;
+        return door_state != press.before;
     }
 }
 
