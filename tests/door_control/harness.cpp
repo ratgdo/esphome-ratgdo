@@ -647,9 +647,10 @@ void dc_move_to_position(FakeHost* h, float position) { h->door_move_to_position
 void dc_received(FakeHost* h, int state)
 {
 #ifdef PROTOCOL_SECPLUSV2
-    h->protocol_.door_state_reported(static_cast<DoorState>(state)); // as a STATUS does
-#endif
+    h->received(h->protocol_.door_state_reported(static_cast<DoorState>(state))); // as a STATUS does
+#else
     h->received(static_cast<DoorState>(state));
+#endif
 }
 
 #ifdef PROTOCOL_SECPLUSV1
@@ -739,27 +740,20 @@ void dc_sp2_paired(FakeHost* h, int kind, int count)
     h->protocol_.sync_reply_received();
     *counts = static_cast<uint8_t>(count);
 }
-// CommandQueue on its own. Each operation returns what it removed: 1 a door command replaced,
-// 2 a door command dropped, 4 a light or lock state to read back
-static int cq_change(esphome::ratgdo::secplus2::CommandQueue::Change change)
-{
-    return change.door_replaced | change.door_dropped << 1 | change.read_status << 2;
-}
+// CommandQueue on its own. Each operation returns its mask of what it removed: 1 a door command
+// replaced, 2 a door command dropped
 static esphome::ratgdo::secplus2::Command cq_command(int type, int nibble, int byte1, int byte2)
 {
     using namespace esphome::ratgdo::secplus2;
     return Command(static_cast<CommandType>(type), static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1),
         static_cast<uint8_t>(byte2));
 }
-int dc_cq_add(FakeHost* h, int type, int nibble, int byte1, int byte2, int toggle_closes, int now)
+int dc_cq_add(FakeHost* h, int type, int nibble, int byte1, int byte2, int toggle_closes)
 {
-    return cq_change(h->queue.add(cq_command(type, nibble, byte1, byte2), static_cast<uint16_t>(now), toggle_closes));
+    return h->queue.add(cq_command(type, nibble, byte1, byte2), toggle_closes);
 }
-int dc_cq_replace(FakeHost* h, int type) { return cq_change(h->queue.replace(cq_command(type, 0, 0, 0))); }
-int dc_cq_cancel_doors(FakeHost* h) { return cq_change(h->queue.cancel_doors()); }
-int dc_cq_drop_stale(FakeHost* h, int now) { return cq_change(h->queue.drop_stale(static_cast<uint16_t>(now))); }
-int dc_cq_drop_toggle_closes(FakeHost* h) { return cq_change(h->queue.drop_toggle_closes()); }
-int dc_cq_has_room(FakeHost* h, int needed) { return h->queue.has_room(static_cast<uint8_t>(needed), LOG_STR("the sequence")); }
+int dc_cq_cancel_doors(FakeHost* h) { return h->queue.cancel_doors(); }
+int dc_cq_size() { return esphome::ratgdo::secplus2::CommandQueue::SIZE; }
 void dc_cq_pop(FakeHost* h) { h->queue.pop_front(); }
 // One "cq" event per entry, front first
 void dc_cq_dump(FakeHost* h)

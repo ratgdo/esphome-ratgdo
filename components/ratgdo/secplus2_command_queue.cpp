@@ -10,98 +10,89 @@ namespace esphome::ratgdo::secplus2 {
 
 ESPHOME_LOG_TAG(TAG, "ratgdo_secplus2");
 
-void CommandQueue::log_removed_(Removal why, CommandType type)
+CommandQueue::Kind CommandQueue::Entry::kind() const
 {
-    const char* name = LOG_STR_ARG(CommandType_to_string(type));
-    const char* reason = LOG_STR_ARG(RemovalReasons::get_log_str(why));
-    if (is_drop_(why)) {
-        ESP_LOGW(TAG, "Dropping %s: %s", name, reason);
-    } else {
-        ESP_LOGD(TAG, "Removing queued %s: %s", name, reason);
+    switch (this->type) {
+    case CommandType::GET_STATUS:
+    case CommandType::GET_OPENINGS:
+    case CommandType::GET_PAIRED_DEVICES:
+        return Kind::QUERY;
+    case CommandType::DOOR_ACTION:
+    case CommandType::LIGHT:
+    case CommandType::LOCK:
+        return this->nibble == TOGGLE_NIBBLE && !this->toggle_closes ? Kind::TOGGLE : Kind::ABSOLUTE;
+    default:
+        return Kind::OTHER;
     }
 }
 
-CommandQueue::Change CommandQueue::remove_marked_(Removal why)
+uint8_t CommandQueue::remove_marked_(Removal why)
 {
-    // A toggle behind a removed absolute command would toggle from a state never set
-    bool door_absolute_removed = false;
-    bool light_absolute_removed = false;
-    bool lock_absolute_removed = false;
     bool door_removed = false;
-    bool light_or_lock_removed = false;
     size_t kept = 0;
     for (size_t i = 0; i < this->entries_.size(); i++) {
         const Entry q = this->entries_[i];
-        const Kind kind = q.kind();
-        bool& absolute_removed = q.is_door() ? door_absolute_removed
-            : q.type == CommandType::LIGHT   ? light_absolute_removed
-                                             : lock_absolute_removed;
-        if (!q.marked && !(kind == Kind::TOGGLE && absolute_removed)) {
+        if (!q.marked) {
             this->entries_[kept++] = q;
             continue;
         }
-        log_removed_(why, q.type);
-        if (kind == Kind::ABSOLUTE) {
-            absolute_removed = true;
-        }
-        door_removed = door_removed || q.is_door();
-        light_or_lock_removed = light_or_lock_removed || q.is_light_or_lock();
+        ESP_LOGD(TAG, "Removing queued %s: %s", LOG_STR_ARG(CommandType_to_string(q.type)),
+            LOG_STR_ARG(RemovalReasons::get_log_str(why)));
+        door_removed |= q.is_door();
     }
     this->entries_.resize(kept);
-    Change change { };
-    change.door_replaced = door_removed && why == Removal::REPLACED;
-    change.door_dropped = door_removed && why != Removal::REPLACED;
-    change.read_status = light_or_lock_removed;
-    return change;
+    if (!door_removed) {
+        return 0;
+    }
+    return why == Removal::REPLACED ? DOOR_REPLACED : DOOR_DROPPED;
 }
 
-CommandQueue::Change CommandQueue::replace_type_(CommandType type)
+uint8_t CommandQueue::replace(CommandType type)
 {
+    bool any = false;
     for (auto& q : this->entries_) {
         q.marked = q.type == type;
+        any |= q.marked;
     }
-    Change change = this->remove_marked_(Removal::REPLACED);
-    change.read_status = false; // the newer command sets the state
-    return change;
+    return any ? this->remove_marked_(Removal::REPLACED) : 0;
 }
 
-CommandQueue::Change CommandQueue::replace(const Command& cmd) { return this->replace_type_(cmd.type); }
-
-CommandQueue::Change CommandQueue::add(const Command& cmd, uint16_t now, bool toggle_closes)
+uint8_t CommandQueue::add(const Command& cmd, bool toggle_closes)
 {
-    const Entry added(cmd, now, toggle_closes);
+    const Entry added(cmd, toggle_closes);
     const Kind kind = added.kind();
-    const size_t size = this->entries_.size();
-    Change change { };
+    uint8_t change = 0;
     if (kind == Kind::QUERY) {
         // Only among the queries at the tail: one behind another command reads what it changed
-        for (size_t i = size; i > 0 && this->entries_[i - 1].kind() == Kind::QUERY; i--) {
-            if (this->entries_[i - 1].command() == cmd) {
-                return change;
+        for (size_t i = this->entries_.size(); i > 0 && this->entries_[i - 1].kind() == Kind::QUERY; i--) {
+            const Entry& q = this->entries_[i - 1];
+            if (q.type == added.type && q.nibble == added.nibble && q.byte1 == added.byte1 && q.byte2 == added.byte2) {
+                return 0;
             }
         }
     } else if (kind == Kind::TOGGLE) {
         // Two toggles cancel; behind an absolute command a toggle stays
-        size_t last = size;
-        while (last > 0 && this->entries_[last - 1].type != added.type) {
-            last--;
-        }
-        if (last > 0 && this->entries_[last - 1].kind() == Kind::TOGGLE) {
-            this->entries_[last - 1].marked = true;
-            // A light or lock state set between the two (a STATUS) is read back: remove_marked_
+        for (size_t i = this->entries_.size(); i > 0; i--) {
+            Entry& q = this->entries_[i - 1];
+            if (q.type != added.type) {
+                continue;
+            }
+            if (q.kind() != Kind::TOGGLE) {
+                break;
+            }
+            for (auto& e : this->entries_) {
+                e.marked = false;
+            }
+            q.marked = true;
             return this->remove_marked_(Removal::TOGGLED_BACK);
         }
     } else if (kind == Kind::ABSOLUTE) {
-        change = this->replace_type_(added.type);
+        change = this->replace(added.type);
     }
 
     if (this->full()) {
-        // A door command makes room: a Stop is never lost. Anything else is dropped itself
-        if (!added.is_door() || !this->make_room_for_door_(change)) {
-            log_removed_(Removal::QUEUE_FULL, added.type);
-            change.read_status |= added.is_light_or_lock();
-            return change;
-        }
+        ESP_LOGW(TAG, "Command queue full, dropping %s", LOG_STR_ARG(CommandType_to_string(added.type)));
+        return change;
     }
     // Door commands go ahead of every other kind
     size_t doors = 0;
@@ -110,85 +101,19 @@ CommandQueue::Change CommandQueue::add(const Command& cmd, uint16_t now, bool to
     }
     this->entries_.push_back(added);
     if (added.is_door()) {
-        for (size_t i = this->entries_.size() - 1; i > doors; i--) {
-            this->entries_[i] = this->entries_[i - 1];
-        }
-        this->entries_[doors] = added;
+        std::rotate(this->entries_.begin() + doors, this->entries_.end() - 1, this->entries_.end());
     }
     return change;
 }
 
-bool CommandQueue::make_room_for_door_(Change& change)
+uint8_t CommandQueue::cancel_doors()
 {
-    // First the oldest query: it is safe to ask again
-    for (auto& q : this->entries_) {
-        if (q.kind() == Kind::QUERY) {
-            q.marked = true;
-            change |= this->remove_marked_(Removal::QUEUE_FULL);
-            return true;
-        }
-    }
-    // Then the oldest light or lock command, with the toggles behind it; its state is read back
-    for (auto& q : this->entries_) {
-        if (q.is_light_or_lock()) {
-            q.marked = true;
-            change |= this->remove_marked_(Removal::QUEUE_FULL);
-            return true;
-        }
-    }
-    // Then the oldest other command; a learn pair or run of clears goes whole, never half sent
-    const size_t size = this->entries_.size();
-    for (size_t i = 0; i < size; i++) {
-        if (this->entries_[i].is_door()) {
-            continue;
-        }
-        const CommandType type = this->entries_[i].type;
-        const bool sequence = type == CommandType::LEARN || type == CommandType::CLEAR_PAIRED_DEVICES;
-        this->entries_[i].marked = true;
-        for (size_t j = i + 1; sequence && j < size && this->entries_[j].type == type; j++) {
-            this->entries_[j].marked = true;
-        }
-        change |= this->remove_marked_(Removal::QUEUE_FULL);
-        return true;
-    }
-    return false;
-}
-
-CommandQueue::Change CommandQueue::cancel_doors()
-{
+    bool any = false;
     for (auto& q : this->entries_) {
         q.marked = q.is_door();
+        any |= q.marked;
     }
-    return this->remove_marked_(Removal::CANCELLED);
-}
-
-CommandQueue::Change CommandQueue::drop_stale(uint16_t now)
-{
-    // Queries and other commands still go out however late
-    for (auto& q : this->entries_) {
-        const Kind kind = q.kind();
-        q.marked = (kind == Kind::ABSOLUTE || kind == Kind::TOGGLE) && ms_since<uint16_t>(q.queued_ms, now) > MAX_WAIT_MS;
-    }
-    return this->remove_marked_(Removal::WAITED_TOO_LONG);
-}
-
-CommandQueue::Change CommandQueue::drop_toggle_closes()
-{
-    for (auto& q : this->entries_) {
-        q.marked = q.toggle_closes;
-    }
-    return this->remove_marked_(Removal::CANCELLED);
-}
-
-bool CommandQueue::has_room(uint8_t needed, const LogString* what) const
-{
-    const size_t free = SIZE - this->entries_.size();
-    if (free >= needed) {
-        return true;
-    }
-    ESP_LOGW(TAG, "Command queue full, not starting %s: needs %u, %u free", LOG_STR_ARG(what), needed,
-        static_cast<unsigned>(free));
-    return false;
+    return any ? this->remove_marked_(Removal::CANCELLED) : 0;
 }
 
 void CommandQueue::pop_front()

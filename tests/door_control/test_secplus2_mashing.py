@@ -12,7 +12,11 @@ import pytest
 from .door import Door
 
 CLOSE, OPEN, TOGGLE, STOP = 0, 1, 2, 3  # DoorAction, the nibble of a DOOR_ACTION press
-TRAVEL_MS = 10000
+TRAVEL_MS = 10000  # a full move, soft stop included
+SOFT_STOP = 0.05  # the last part of a move, run at a third of the speed
+SPEED = (
+    1 - SOFT_STOP + 3 * SOFT_STOP
+) / TRAVEL_MS  # of the travel per ms, outside the soft stop
 STATUS_DELAY_MS = (
     300  # from a press reaching the opener to its STATUS with the new state
 )
@@ -28,8 +32,9 @@ CLOSE_IGNORED_AFTER_OPEN_MS = (
 
 class Opener:
     """A Security+ 2.0 opener on the other end of the line. It reacts to each door press it gets
-    and reports the new state STATUS_DELAY_MS later; a move ends TRAVEL_MS after it starts.
-    Without obstruction sensors it ignores CLOSE, which is why DoorControl sends a TOGGLE."""
+        and reports the new state STATUS_DELAY_MS later. The door travels at SPEED and slows down in the
+    last SOFT_STOP of a move, so a full move takes TRAVEL_MS.
+        Without obstruction sensors it ignores CLOSE, which is why DoorControl sends a TOGGLE."""
 
     def __init__(
         self,
@@ -51,7 +56,8 @@ class Opener:
         self.last_move = "CLOSING"
         self.reported = state
         self.report_at: int | None = None
-        self.move_ends_at: int | None = None
+        self.position = 0.0 if state == "CLOSED" else 1.0
+        self.positions = [self.position]
         self.seen = door.mark()
         door.sp2_status(state)
 
@@ -109,10 +115,20 @@ class Opener:
         self.state = new
         if new in ("OPENING", "CLOSING"):
             self.last_move = new
-            self.move_ends_at = self.door.now + TRAVEL_MS
-        else:
-            self.move_ends_at = None
         self.report_at = self.door.now + self.status_delay_ms
+
+    def move(self, ms: int) -> None:
+        """Moves the door for ms, slower in the soft stop; at the end it reports the limit."""
+        opening = self.state == "OPENING"
+        to_go = 1 - self.position if opening else self.position
+        step = SPEED * ms / (3 if to_go <= SOFT_STOP else 1)
+        if step >= to_go:
+            self.position = 1.0 if opening else 0.0
+            self.state = "OPEN" if opening else "CLOSED"
+            self.report_at = self.door.now
+        else:
+            self.position += step if opening else -step
+        self.positions.append(self.position)
 
     def run(self, ms: int) -> None:
         for _ in range(ms // 10):
@@ -129,12 +145,9 @@ class Opener:
             if self.starts_at is not None and now >= self.starts_at:
                 self.starts_at = None
                 self.state = self.last_move = "OPENING"
-                self.move_ends_at = now + TRAVEL_MS
                 self.report_at = now + self.status_delay_ms
-            if self.move_ends_at is not None and now >= self.move_ends_at:
-                self.state = "OPEN" if self.state == "OPENING" else "CLOSED"
-                self.move_ends_at = None
-                self.report_at = now
+            if self.state in ("OPENING", "CLOSING") and self.starts_at is None:
+                self.move(10)
             if self.report_at is not None and now >= self.report_at:
                 self.report_at = None
                 if self.report_as is not None:
@@ -320,11 +333,10 @@ def test_light_and_lock_toggle_mashed_on_a_busy_line_nets_out(
     for _ in range(times):
         getattr(sp2, name)("TOGGLE")
     sp2.free_line(2000)
-    # Cancelled toggles read the state back, as a STATUS may have come between them
-    assert sp2.transmits(m, codes=False) == [
-        "GET_STATUS nibble=0 byte1=0 byte2=0",
-        *[f"{name.upper()} nibble=2 byte1=0 byte2=0"] * sent,
-    ]
+    assert (
+        sp2.transmits(m, codes=False)
+        == [f"{name.upper()} nibble=2 byte1=0 byte2=0"] * sent
+    )
 
 
 def test_close_mashed_while_its_release_waits_keeps_the_pair(
@@ -431,16 +443,6 @@ def test_open_then_close_before_the_motor_starts_sends_no_close(
         assert sp2.state == "CLOSED"
 
 
-def test_closing_reported_at_the_closed_limit_is_read_again(sp2: Door) -> None:
-    """CLOSING for a door at the closed limit, with nothing after, is corrected by a status query."""
-    opener, _ = setup_door(sp2, "CLOSED", sensors=True, busy=False, bench_quirks=True)
-    sp2.close()
-    opener.run(1500)
-    assert sp2.state == "CLOSING"
-    opener.run(5000)
-    assert sp2.state == "CLOSED"
-
-
 def test_press_counts_as_in_flight_only_until_the_answer_is_due(sp2: Door) -> None:
     """With no STATUS 1.5 s after the Open, the door reads as it was: a Stop finds it at rest."""
     opener, m = setup_door(
@@ -450,3 +452,31 @@ def test_press_counts_as_in_flight_only_until_the_answer_is_due(sp2: Door) -> No
     opener.run(1600)
     sp2.stop()
     assert len(sp2.logs("not moving", m)) == 1
+
+
+def test_close_repeated_behind_the_stop_keeps_the_door_closed(sp2: Door) -> None:
+    """Open, Close, Close with no sensors: the second Close keeps the wait for the STOP's answer,
+    so no TOGGLE reopens a door the STOP kept closed."""
+    opener, m = setup_door(sp2, "CLOSED", sensors=False, busy=False, bench_quirks=True)
+    sp2.open()
+    opener.run(80)
+    sp2.close()
+    opener.run(400)
+    sp2.close()
+    opener.run(5000)
+    assert presses(sp2, m) == [OPEN, STOP]
+    assert opener.state == sp2.state == "CLOSED"
+
+
+def test_close_repeated_behind_the_stop_of_a_moving_door_closes_it(sp2: Door) -> None:
+    """No sensors: Close while opening, then Close again before the STOPPED. The door closes."""
+    opener, m = setup_door(sp2, "CLOSED", sensors=False, busy=False, bench_quirks=True)
+    sp2.open()
+    opener.run(1500)
+    assert sp2.state == "OPENING"
+    sp2.close()
+    opener.run(100)
+    sp2.close()
+    opener.run(TRAVEL_MS + 5000)
+    assert presses(sp2, m) == [OPEN, STOP, TOGGLE]
+    assert opener.state == sp2.state == "CLOSED"

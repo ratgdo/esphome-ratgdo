@@ -28,9 +28,6 @@ namespace esphome::ratgdo {
 // If movement continues without an opener update beyond this threshold, it is attributed to manual operation.
 static constexpr uint32_t PROTOCOL_STALE_MS = 500;
 
-// A move reported from the limit it heads away from is read again after this, plus the query's own
-// 2 s: past the ~1 s status delay and a soft stop's 2.6 s last gap
-static constexpr float LIMIT_MOVE_CHECK_S = 3;
 // How often a report deferred behind an unanswered press is looked at again
 static constexpr uint32_t AT_REST_RETRY_MS = 250;
 
@@ -218,10 +215,6 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
                 this->query_status_unless_at_(DoorState::OPEN, *this->host_()->opening_duration);
             }
         }
-        if (this->host_()->door_start_position == 1.0f) {
-            // Opening from the open limit cannot be right
-            this->query_status_unless_at_(DoorState::OPEN, LIMIT_MOVE_CHECK_S);
-        }
     } else if (door_state == DoorState::CLOSING) {
         // door started closing
         if (prev_door_state == DoorState::OPENING) {
@@ -242,10 +235,6 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
             if (prev_door_state != DoorState::OPENING) {
                 this->query_status_unless_at_(DoorState::CLOSED, *this->host_()->closing_duration);
             }
-        }
-        if (this->host_()->door_start_position == 0.0f) {
-            // Nor closing from the closed limit: openers answer a CLOSE at CLOSED with a lasting CLOSING
-            this->query_status_unless_at_(DoorState::CLOSED, LIMIT_MOVE_CHECK_S);
         }
     } else if (door_state == DoorState::STOPPED) {
 #ifdef RATGDO_USE_ENCODER
@@ -287,7 +276,7 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
     // A STOP stays pending while the door moves: Security+ 1.0 answers a STOP while closing by
     // reversing first, and only its second toggle stops the door. The expiry ends the wait
     if (at_rest) {
-        this->door_at_rest_(door_state, prev_door_state);
+        this->door_at_rest_(door_state);
     }
 }
 
@@ -392,7 +381,7 @@ void DoorControl<Host>::keep_moving_(DoorPending next)
 
 // The door came to rest: run what was waiting for the STOP
 template <typename Host>
-void DoorControl<Host>::door_at_rest_(DoorState door_state, DoorState from)
+void DoorControl<Host>::door_at_rest_(DoorState door_state)
 {
     if (this->host_()->door_pending_ != DoorPending::NONE && this->host_()->protocol_.door_press_unanswered()) {
         // A report from before the press: what waits runs on the report that answers it, or on
@@ -432,11 +421,6 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state, DoorState from)
         if (door_state == DoorState::OPEN) {
             ESP_LOGD(TAG, "Door opened instead of stopping, sending CLOSE");
             this->door_close();
-        } else if (door_state == DoorState::STOPPED && from == DoorState::CLOSED) {
-            // The STOP beat the motor: STOPPED with no OPENING is a door still closed, and a close
-            // now would toggle it open or get a lasting CLOSING
-            ESP_LOGD(TAG, "Door never left CLOSED, nothing to close");
-            this->set_resolved_door_state(DoorState::CLOSED);
         } else if (door_state == DoorState::STOPPED) {
             ESP_LOGD(TAG, "Door stopped, sending CLOSE");
 #ifdef RATGDO_USE_ENCODER
@@ -585,6 +569,9 @@ void DoorControl<Host>::door_close()
 
     const DoorAction close_action = this->close_action_();
     const bool use_toggle = close_action == DoorAction::TOGGLE;
+    // The last command wins: a door command still queued goes now, not after a closing delay, and
+    // also at CLOSED, where a toggle-close sends nothing
+    this->host_()->protocol_.cancel_queued_door_commands();
     if (!use_toggle || *this->host_()->door_state == DoorState::OPEN || *this->host_()->door_state == DoorState::STOPPED) {
         if (use_toggle) {
             ESP_LOGD(TAG, "No obstruction sensors detected. Close using TOGGLE.");
@@ -600,9 +587,6 @@ void DoorControl<Host>::door_close()
         }
 #endif
         this->door_action(close_action, use_toggle);
-    } else {
-        // Already closed, so nothing is sent; an Open still waiting would undo the Close
-        this->host_()->protocol_.cancel_queued_door_commands();
     }
 
     if (*this->host_()->closing_duration > 0) {

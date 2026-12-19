@@ -14,8 +14,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 COMPONENT = ROOT / "components" / "ratgdo"
 HERE = Path(__file__).resolve().parent
-# The installed esphome package's headers, after the stubs: progmem.h comes from here
-ESPHOME_INCLUDE = Path(esphome.__file__).resolve().parents[1]
+# The installed esphome package's progmem.h, the one real ESPHome header the tests build with
+ESPHOME_PROGMEM = Path(esphome.__file__).resolve().parent / "core" / "progmem.h"
 
 # Build variants: the switches a board YAML selects
 DRYCONTACT_ENC = ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_ENCODER"]
@@ -67,11 +67,8 @@ SECPLUS2_ONLY = {
     "dc_sp2_openings",
     "dc_sp2_paired",
     "dc_cq_add",
-    "dc_cq_replace",
     "dc_cq_cancel_doors",
-    "dc_cq_drop_stale",
-    "dc_cq_drop_toggle_closes",
-    "dc_cq_has_room",
+    "dc_cq_size",
     "dc_cq_pop",
     "dc_cq_dump",
 }
@@ -106,6 +103,10 @@ def build(variant: str, out_dir: Path) -> Path:
     if cxx is None:
         raise RuntimeError("no C++ compiler")
     lib = out_dir / f"door_control_{variant}.so"
+    # Only progmem.h, so any other header the stubs lack fails as not found
+    real = out_dir / "esphome_real"
+    (real / "esphome" / "core").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ESPHOME_PROGMEM, real / "esphome" / "core" / "progmem.h")
     cmd = [
         cxx,
         "-std=gnu++20",
@@ -117,7 +118,7 @@ def build(variant: str, out_dir: Path) -> Path:
         *VARIANTS[variant],
         f"-I{HERE / 'stubs'}",
         f"-I{COMPONENT}",
-        f"-I{ESPHOME_INCLUDE}",
+        f"-I{real}",
         str(HERE / "harness.cpp"),
         str(COMPONENT / "ratgdo_state.cpp"),
         str(COMPONENT / "secplus2_command_queue.cpp"),
@@ -174,12 +175,9 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_advance_code": ([h, ctypes.c_int], None),
         "dc_sp2_openings": ([h, ctypes.c_int], None),
         "dc_sp2_paired": ([h, ctypes.c_int, ctypes.c_int], None),
-        "dc_cq_add": ([h] + [ctypes.c_int] * 6, ctypes.c_int),
-        "dc_cq_replace": ([h, ctypes.c_int], ctypes.c_int),
+        "dc_cq_add": ([h] + [ctypes.c_int] * 5, ctypes.c_int),
         "dc_cq_cancel_doors": ([h], ctypes.c_int),
-        "dc_cq_drop_stale": ([h, ctypes.c_int], ctypes.c_int),
-        "dc_cq_drop_toggle_closes": ([h], ctypes.c_int),
-        "dc_cq_has_room": ([h, ctypes.c_int], ctypes.c_int),
+        "dc_cq_size": ([], ctypes.c_int),
         "dc_cq_pop": ([h], None),
         "dc_cq_dump": ([h], None),
         "dc_sp2_command": (
@@ -499,6 +497,11 @@ class Door:
         return bool(pending)
 
     @property
+    def queue_size(self) -> int:
+        """Security+ 2.0: CommandQueue::SIZE."""
+        return int(self.lib.dc_cq_size())
+
+    @property
     def door_position(self) -> float:
         return round(self.lib.dc_position(self.h), 3)
 
@@ -560,6 +563,26 @@ class Door:
 
 
 # Security+ 2.0 light and lock nibbles (LightAction, LockAction in ratgdo_state.h)
+# Security+ 2.0 CommandType values (secplus2_command.h) the tests send directly
+GET_STATUS = 0x080
+LEARN = 0x181
+LOCK = 0x18C
+DOOR_ACTION = 0x280
+LIGHT = 0x281
+GET_PAIRED_DEVICES = 0x307
+CLEAR_PAIRED_DEVICES = 0x30D
+SET_TTC = 0x402
+GET_OPENINGS = 0x48B
+# DoorAction, the nibble of a DOOR_ACTION press
+CLOSE, OPEN, TOGGLE, STOP = 0, 1, 2, 3
+
+
+def queue_ttc(sp2: Door, seconds: range) -> None:
+    """One SET_TTC per value: commands that are never merged, to fill the queue with."""
+    for value in seconds:
+        sp2.sp2_command(SET_TTC, 0, 0, value)
+
+
 LIGHT_ACTIONS = {"OFF": 0, "ON": 1, "TOGGLE": 2}
 LOCK_ACTIONS = {"UNLOCK": 0, "LOCK": 1, "TOGGLE": 2}
 

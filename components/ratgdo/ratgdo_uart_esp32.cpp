@@ -180,6 +180,7 @@ void RatgdoUART::write(const uint8_t* data, size_t len)
     if (this->is_initialized_) {
         uart_write_bytes((uart_port_t)this->uart_num_, (const char*)data, len);
         uart_wait_tx_done((uart_port_t)this->uart_num_, portMAX_DELAY);
+        this->rx_notified_ = true; // a reply is expected: read even if its interrupt is missed
     }
 }
 
