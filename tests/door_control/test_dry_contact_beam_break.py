@@ -203,3 +203,15 @@ def test_a_near_blockage_held_while_closing_is_never_learned(dry: Door) -> None:
     assert checks(dry, 2, 3000) == [True] * 60
     assert checks(dry, 10, 500) == [False] * 10
     assert checks(dry, 5, 300) == [True] * 6
+
+
+def test_a_dip_in_an_encoder_reported_close_is_a_beam_break(dc: Door) -> None:
+    """With an encoder the closing state comes from its steps, not a limit switch."""
+    learn(dc)
+    dc.steps(3, -1, gap=150)
+    assert dc.state == "CLOSING"
+    assert dc.beam_break(10)
+    assert not dc.beam_break(RATE)
+    dc.wait(5000)
+    assert dc.state != "CLOSING"
+    assert not dc.beam_break(10)
