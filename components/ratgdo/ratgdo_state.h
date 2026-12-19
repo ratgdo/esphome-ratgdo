@@ -159,14 +159,6 @@ ENUM_SPARSE(TtcState, uint8_t,
     (TTC_INITIALIZING_ENABLED, 0x0d), // after an opener reboot, until the door opens
     (TTC_INITIALIZING_DISABLED, 0x0e))
 
-// True when TTC is enabled but not currently active: the door isn't open,
-// no broadcast has been seen yet this cycle, or the watchdog assumed comms
-// failure and gave up.
-inline constexpr bool ttc_is_ready(TtcState state)
-{
-    return state == TtcState::TTC_ENABLED_READY;
-}
-
 // True when counting down
 inline constexpr bool ttc_is_counting(TtcState state)
 {
@@ -179,11 +171,10 @@ inline constexpr bool ttc_is_holding(TtcState state)
     return state == TtcState::TTC_ENABLED_HOLDING;
 }
 
-// True when TTC is in one of the ENABLED_* states (ready, counting, or
-// holding) - i.e. the GDO has confirmed a real, actionable state.
+// True in the ENABLED_* states (ready, counting or holding), the ones a toggle acts on
 inline constexpr bool ttc_is_enabled(TtcState state)
 {
-    return ttc_is_ready(state) || ttc_is_counting(state) || ttc_is_holding(state);
+    return state == TtcState::TTC_ENABLED_READY || ttc_is_counting(state) || ttc_is_holding(state);
 }
 
 // True when the GDO hasn't confirmed a real TTC state yet; it drops a
