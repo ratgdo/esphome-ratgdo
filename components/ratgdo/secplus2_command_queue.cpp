@@ -20,7 +20,7 @@ CommandQueue::Kind CommandQueue::Entry::kind() const
     case CommandType::DOOR_ACTION:
     case CommandType::LIGHT:
     case CommandType::LOCK:
-        return this->nibble == TOGGLE_NIBBLE && !this->toggle_closes ? Kind::TOGGLE : Kind::ABSOLUTE;
+        return this->nibble == TOGGLE_NIBBLE && this->intent() == DoorIntent::UNKNOWN ? Kind::TOGGLE : Kind::ABSOLUTE;
     default:
         return Kind::OTHER;
     }
@@ -57,9 +57,9 @@ uint8_t CommandQueue::replace(CommandType type)
     return any ? this->remove_marked_(Removal::REPLACED) : 0;
 }
 
-uint8_t CommandQueue::add(const Command& cmd, bool toggle_closes, bool read_back)
+uint8_t CommandQueue::add(const Command& cmd, DoorIntent intent, bool read_back)
 {
-    const Entry added(cmd, toggle_closes);
+    const Entry added(cmd, intent);
     const Kind kind = added.kind();
     uint8_t change = 0;
     if (kind == Kind::QUERY) {
@@ -123,6 +123,19 @@ uint8_t CommandQueue::drop_late_doors()
         }
     }
     return any ? this->remove_marked_(Removal::CANCELLED) : 0;
+}
+
+uint8_t CommandQueue::drop_late_locks()
+{
+    bool any = false;
+    for (auto& q : this->entries_) {
+        q.marked = q.type == CommandType::LOCK;
+        if (q.marked) {
+            ESP_LOGW(TAG, "Dropping %s: waited too long", LOG_STR_ARG(LockAction_to_string(static_cast<LockAction>(q.nibble))));
+            any = true;
+        }
+    }
+    return any ? this->remove_marked_(Removal::CANCELLED) | READ_BACK : 0;
 }
 
 uint8_t CommandQueue::cancel_doors()

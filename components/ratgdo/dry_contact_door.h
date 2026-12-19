@@ -13,7 +13,7 @@ namespace esphome::ratgdo::dry_contact {
 template <typename Host>
 class DryContactDoor {
 public:
-    void door_action(DoorAction action, bool toggle_closes = false);
+    void door_action(DoorAction action, DoorIntent intent = DoorIntent::UNKNOWN);
     // Nothing is queued here, so a toggle sent for a Close is just a toggle
     // DoorControl's Stop at rest calls off a door command not yet sent; none waits here
     bool cancel_queued_door_commands() { return false; }

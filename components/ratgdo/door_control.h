@@ -46,7 +46,7 @@ struct DoorPressSent {
     DoorAction action;
     DoorState before; // the reported door state then
     DoorState direction; // which way it moves the door, from where it was headed then; UNKNOWN for a STOP
-    bool toggle_closes : 1;
+    DoorIntent intent;
     bool unanswered : 1;
     bool motor_on : 1; // a MOTOR_ON came since the last press that was not a STOP
 };
@@ -69,11 +69,17 @@ public:
     void door_command_dropped();
     // A door command the protocol replaced with a newer one before it went out
     void door_command_replaced();
-    // toggle_closes: a TOGGLE sent for a Close (see close_action_())
-    void door_action(DoorAction action, bool toggle_closes = false);
+    // intent: which way it means to move the door; a TOGGLE sent for a Close (see close_action_())
+    // is CLOSING. Without one, an OPEN is OPENING, a CLOSE CLOSING, and the rest UNKNOWN
+    void door_action(DoorAction action, DoorIntent intent);
+    void door_action(DoorAction action)
+    {
+        this->door_action(action,
+            action == DoorAction::OPEN ? DoorIntent::OPENING : (action == DoorAction::CLOSE ? DoorIntent::CLOSING : DoorIntent::UNKNOWN));
+    }
     void door_move_to_position(float position);
     // A door press the protocol transmitted; the expected direction is DoorControl's from here
-    void door_press_sent(DoorAction action, bool toggle_closes);
+    void door_press_sent(DoorAction action, DoorIntent intent);
     // A MOTOR_ON from the opener: the motor ran, so a STOPPED after it is not taken for CLOSED
     void door_motor_on() { this->host_()->door_press_.motor_on = true; }
 
@@ -101,7 +107,7 @@ protected:
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
     void query_status_unless_at_(DoorState end, float after_s);
-    void send_action_(DoorAction action, bool toggle_closes);
+    void send_action_(DoorAction action, DoorIntent intent);
     DoorAction close_action_();
 #ifdef RATGDO_USE_CLOSING_DELAY
     bool cancel_delayed_action_();
@@ -117,14 +123,14 @@ protected:
     DoorState effective_state_();
     bool press_unanswered_();
     // Which way a press moves the door headed `from`; UNKNOWN for a STOP
-    DoorState press_direction_(DoorAction action, bool toggle_closes, DoorState from);
+    DoorState press_direction_(DoorAction action, DoorIntent intent, DoorState from);
     // OPENING or CLOSING while a press is unanswered, else UNKNOWN
     DoorState press_in_flight_();
     bool answers_press_(DoorState door_state);
     // A reported door state: answers the last press, and resolves a STOPPED from a door that
     // never left the closed limit to CLOSED
     DoorState press_answered_(DoorState door_state);
-    bool repeats_sent_press_(DoorAction action, bool toggle_closes);
+    bool repeats_sent_press_(DoorAction action, DoorIntent intent);
 #ifdef RATGDO_USE_ENCODER
     uint32_t encoder_stopped_ms_();
 #endif

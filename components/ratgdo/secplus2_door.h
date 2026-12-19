@@ -18,8 +18,8 @@ namespace esphome::ratgdo::secplus2 {
 template <typename Host>
 class Secplus2Door {
 public:
-    // toggle_closes: a TOGGLE sent for a Close, on openers that ignore CLOSE
-    void door_action(DoorAction action, bool toggle_closes = false);
+    // intent: which way it means to move the door; a TOGGLE for a Close is CLOSING
+    void door_action(DoorAction action, DoorIntent intent = DoorIntent::UNKNOWN);
     // Drops the door commands not yet sent; true if there were any
     bool cancel_queued_door_commands();
     // DoorControl's repeat of a press already sent: it replaces the door commands queued since
@@ -27,7 +27,8 @@ public:
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
-    // A door command not sent by then is dropped; light, lock and queries wait as long as needed
+    // A door command other than STOP, or a lock command, not sent by then is dropped; the light and
+    // queries wait as long as needed
     static constexpr uint32_t DOOR_MAX_WAIT_MS = 5000;
     // When to warn about a busy line, as main does
     static constexpr uint16_t LINE_BUSY_WARN_MS = 5000;
@@ -46,7 +47,7 @@ protected:
     void status_received(const Command& cmd);
 
     // The only way a command goes out
-    void queue_command(const Command& cmd, bool toggle_closes = false, bool read_back = false);
+    void queue_command(const Command& cmd, DoorIntent intent = DoorIntent::UNKNOWN, bool read_back = false);
     void query_status() { this->queue_command(CommandType::GET_STATUS); }
     void query_openings() { this->queue_command(CommandType::GET_OPENINGS); }
     void query_paired_devices(PairedDevice kind);
@@ -97,6 +98,8 @@ protected:
     uint32_t last_tx_ms_ { 0 };
     uint32_t sync_probe_ms_ { 0 };
     uint32_t doors_queued_ms_ { 0 }; // when the latest door command was queued
+    uint32_t locks_queued_ms_ { 0 }; // when the latest lock command was queued
+    bool lock_queued_ { false }; // one may still be: a lock command was queued at locks_queued_ms_
     SentPress press_ { };
     Line line_ { };
     CommandQueue queue_;

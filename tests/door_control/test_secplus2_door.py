@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 import pytest
 
-from .door import GET_OPENINGS, Door, queue_ttc
+from .door import DOOR_ACTION, GET_OPENINGS, TOGGLE, Door, queue_ttc
 
 
 def test_status_packet_sets_every_state(sp2: Door) -> None:
@@ -915,3 +915,34 @@ def test_close_right_after_an_open_sent_while_closing_stops_first(sp2: Door) -> 
     m = sp2.mark()
     sp2.open().wait(300).close().wait(300)
     assert sp2.actions(m) == ["OPEN", "STOP"]
+
+
+@pytest.mark.parametrize("name", ["lock", "light"])
+def test_unlock_held_6_s_is_dropped_and_read_back(sp2: Door, name: str) -> None:
+    """An unlock long after it was asked for is not wanted; the light still goes out."""
+    sp2.line_busy()
+    m = sp2.mark()
+    getattr(sp2, name)(False).wait(6000).free_line(1000)
+    sent = sp2.transmits(m, codes=False)
+    if name == "lock":
+        assert [e.text for e in sp2.logs("waited too long", m)] == [
+            "W Dropping UNLOCK: waited too long"
+        ]
+        assert sent == ["GET_STATUS nibble=0 byte1=0 byte2=0"]
+    else:
+        assert sent == ["LIGHT nibble=0 byte1=0 byte2=0"]
+
+
+def test_door_command_dropped_while_a_position_move_runs_keeps_its_stop(
+    sp2: Door,
+) -> None:
+    """A queued door command aging out does not call off the move under way: it stops at 50%."""
+    sp2.durations(20, 20).sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.position(0.5).wait(300).sp2_status("OPENING").line_busy()
+    sp2.sp2_command(DOOR_ACTION, TOGGLE, 1, 1).wait(5500).free_line(6000)
+    pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
+    assert pressed == [
+        "DOOR_ACTION nibble=1 byte1=1 byte2=1",
+        "DOOR_ACTION nibble=3 byte1=1 byte2=1",
+    ]

@@ -34,19 +34,22 @@ public:
         uint8_t nibble;
         uint8_t byte1;
         uint8_t byte2;
-        uint8_t toggle_closes : 1; // a TOGGLE sent for a Close: replaces like a CLOSE
+        uint8_t intent_ : 2; // a DoorIntent: a TOGGLE that is CLOSING replaces like a CLOSE
         uint8_t marked : 1; // chosen for remove_marked_()
 
         Entry() = default;
-        Entry(const Command& cmd, bool closes)
+        Entry(const Command& cmd, DoorIntent intent)
             : type(cmd.type)
             , nibble(cmd.nibble)
             , byte1(cmd.byte1)
             , byte2(cmd.byte2)
-            , toggle_closes(closes)
+            , intent_(static_cast<uint8_t>(intent))
             , marked(false)
         {
         }
+        DoorIntent intent() const { return static_cast<DoorIntent>(this->intent_); }
+        // A TOGGLE sent for a Close
+        bool toggle_closes() const { return this->nibble == TOGGLE_NIBBLE && this->intent() == DoorIntent::CLOSING; }
         Command command() const { return Command(this->type, this->nibble, this->byte1, this->byte2); }
         bool is_door() const { return this->type == CommandType::DOOR_ACTION; }
         Kind kind() const;
@@ -61,12 +64,14 @@ public:
     // the GET_STATUS reading back a light or lock that did not fit
     size_t room() const { return SIZE - 2 > this->entries_.size() ? SIZE - 2 - this->entries_.size() : 0; }
 
-    uint8_t add(const Command& cmd, bool toggle_closes = false, bool read_back = false);
+    uint8_t add(const Command& cmd, DoorIntent intent = DoorIntent::UNKNOWN, bool read_back = false);
     // Removes every queued command of this type, as a newer absolute one does
     uint8_t replace(CommandType type);
     uint8_t cancel_doors();
     // Drops the door commands other than STOP, naming each: a late Stop is still wanted
     uint8_t drop_late_doors();
+    // Drops the lock commands, naming each; READ_BACK if there were any
+    uint8_t drop_late_locks();
 
     bool empty() const { return this->entries_.empty(); }
     size_t size() const { return this->entries_.size(); }

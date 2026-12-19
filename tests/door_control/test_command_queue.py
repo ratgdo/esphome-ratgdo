@@ -44,7 +44,9 @@ class Queue:
         read_back: bool = False,
     ) -> int:
         change = int(
-            self.lib.dc_cq_add(self.h, type_, nibble, byte1, byte2, closes, read_back)
+            self.lib.dc_cq_add(
+                self.h, type_, nibble, byte1, byte2, 2 if closes else 0, read_back
+            )
         )
         self.sp2._collect()  # noqa: SLF001
         return change

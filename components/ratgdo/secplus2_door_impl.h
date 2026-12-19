@@ -14,12 +14,12 @@
 namespace esphome::ratgdo::secplus2 {
 
 template <typename Host>
-void Secplus2Door<Host>::door_action(DoorAction action, bool toggle_closes)
+void Secplus2Door<Host>::door_action(DoorAction action, DoorIntent intent)
 {
     if (action == DoorAction::UNKNOWN) {
         return;
     }
-    this->queue_command(door_press(action), toggle_closes);
+    this->queue_command(door_press(action), intent);
 }
 
 template <typename Host>
@@ -152,7 +152,7 @@ void Secplus2Door<Host>::apply_(uint8_t change)
     }
     if (change & CommandQueue::READ_BACK) {
         // The state shown may not be the opener's; merges with a queued one
-        this->queue_command(CommandType::GET_STATUS, false, true);
+        this->queue_command(CommandType::GET_STATUS, DoorIntent::UNKNOWN, true);
     }
     if (!this->has_queued_packet()) {
         this->line_free_(); // nothing left to wait for the line
@@ -160,15 +160,18 @@ void Secplus2Door<Host>::apply_(uint8_t change)
 }
 
 template <typename Host>
-void Secplus2Door<Host>::queue_command(const Command& cmd, bool toggle_closes, bool read_back)
+void Secplus2Door<Host>::queue_command(const Command& cmd, DoorIntent intent, bool read_back)
 {
     ESP_LOGD(TAG, "Send command: %s, data: %02X.%02X.%02X", LOG_STR_ARG(CommandType_to_string(cmd.type)), cmd.byte2, cmd.byte1,
         cmd.nibble);
     const uint32_t now = this->host_()->loop_time();
     const bool was_idle = !this->has_queued_packet();
-    this->apply_(this->queue_.add(cmd, toggle_closes, read_back));
+    this->apply_(this->queue_.add(cmd, intent, read_back));
     if (cmd.type == CommandType::DOOR_ACTION) {
         this->doors_queued_ms_ = now; // the last command wins: its age counts from the latest press
+    } else if (cmd.type == CommandType::LOCK) {
+        this->locks_queued_ms_ = now;
+        this->lock_queued_ = true;
     }
     if (was_idle) {
         // Only loop() sends: wake it rather than wait a loop interval
@@ -210,7 +213,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     if (!this->has_queued_packet() || ms_since(this->last_tx_ms_, now) < TX_MIN_GAP_MS) {
         return true;
     }
-    if (!this->press_.release_pending && this->queue_.front().toggle_closes
+    if (!this->press_.release_pending && this->queue_.front().toggle_closes()
         && *this->host_()->ratgdo_->door_state == DoorState::CLOSED) {
         // A TOGGLE sent for a Close would open a door that closed while it waited
         ESP_LOGD(TAG, "Door closed, not sending its TOGGLE");
@@ -227,16 +230,25 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
             return true;
         }
     }
+    if (this->lock_queued_ && ms_since(this->locks_queued_ms_, now) > DOOR_MAX_WAIT_MS) {
+        // An unlock long after it was asked for is not wanted either; the light waits
+        this->lock_queued_ = false;
+        const uint8_t change = this->queue_.drop_late_locks();
+        if (change != 0) {
+            this->apply_(change);
+            return true;
+        }
+    }
     // The release keeps the press's code: a sync can move the counter in between
     Command cmd;
     uint32_t code;
-    bool toggle_closes = false;
+    DoorIntent intent = DoorIntent::UNKNOWN;
     if (this->press_.release_pending) {
         cmd = door_release(this->press_.nibble);
         code = this->press_.code;
     } else {
         cmd = this->queue_.front().command();
-        toggle_closes = this->queue_.front().toggle_closes;
+        intent = this->queue_.front().intent();
         code = this->host_()->rolling_code();
     }
     if (!this->host_()->transmit_packet(cmd, code)) {
@@ -261,7 +273,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
         this->press_.release_pending = true;
         this->press_.nibble = cmd.nibble;
         this->press_.code = code;
-        this->host_()->ratgdo_->door_press_sent(static_cast<DoorAction>(cmd.nibble), toggle_closes);
+        this->host_()->ratgdo_->door_press_sent(static_cast<DoorAction>(cmd.nibble), intent);
     } else {
         this->host_()->increment_rolling_code_counter(1);
     }

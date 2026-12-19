@@ -65,7 +65,7 @@ static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
 template <typename Host>
 class Secplus1Door {
 public:
-    void door_action(DoorAction action, bool toggle_closes = false);
+    void door_action(DoorAction action, DoorIntent intent = DoorIntent::UNKNOWN);
     // Nothing is queued here, so a toggle sent for a Close is just a toggle
     // DoorControl's Stop at rest calls off a door command not yet sent; none waits here
     bool cancel_queued_door_commands() { return false; }
