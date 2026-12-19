@@ -102,17 +102,13 @@ protected:
     bool ttc_toggle_needed();
     // Ends the outstanding toggle and publishes the reported state again
     void end_ttc_toggle();
+    // Logs and returns false unless TTC is enabled
+    bool ttc_enabled_or_warn(TtcState state);
     // A door press goes out without advancing the rolling code and its release, 150 ms later, uses
-    // the same one; a TTC packet sent between them would advance it, so it waits for the release
-    template <typename F>
-    bool ttc_send_deferred(uint32_t timeout_id, F&& retry)
-    {
-        if (!this->host_()->flags_.door_release_pending) {
-            return false;
-        }
-        this->host_()->ratgdo_->set_timeout(timeout_id, TTC_DEFER_MS, std::forward<F>(retry));
-        return true;
-    }
+    // the same one; a TTC packet sent between them would advance it, so it waits for the release.
+    // Sends a TTC state query unless that wait applies, and returns when to try again; tries drops
+    // by one only when the query went out. decides_hold marks the reply to it as fresh.
+    uint32_t send_ttc_query(uint8_t& tries, bool decides_hold);
     // Asks for a fresh state before a hold toggle
     void query_ttc_hold(uint8_t tries);
     void send_ttc_toggle();

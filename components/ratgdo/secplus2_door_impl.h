@@ -56,9 +56,7 @@ void Secplus2Door<Host>::set_ttc_hold(bool hold)
         return;
     }
     host->flags_.ttc_hold_requested = hold;
-    const TtcState state = *host->ratgdo_->ttc_state;
-    if (!ttc_is_enabled(state)) {
-        ESP_LOGW(TAG, "TTC hold not sent: TTC state is %s", LOG_STR_ARG(TtcState_to_string(state)));
+    if (!this->ttc_enabled_or_warn(*host->ratgdo_->ttc_state)) {
         // Publish the reported state again so the switch goes back to it
         host->ratgdo_->ttc_state.notify();
         return;
@@ -73,12 +71,21 @@ void Secplus2Door<Host>::set_ttc_hold(bool hold)
 }
 
 template <typename Host>
+bool Secplus2Door<Host>::ttc_enabled_or_warn(TtcState state)
+{
+    if (ttc_is_enabled(state)) {
+        return true;
+    }
+    ESP_LOGW(TAG, "TTC hold not sent: TTC state is %s", LOG_STR_ARG(TtcState_to_string(state)));
+    return false;
+}
+
+template <typename Host>
 bool Secplus2Door<Host>::ttc_toggle_needed()
 {
     auto* host = this->host_();
     const TtcState state = *host->ratgdo_->ttc_state;
-    if (!ttc_is_enabled(state)) {
-        ESP_LOGW(TAG, "TTC hold not sent: TTC state is %s", LOG_STR_ARG(TtcState_to_string(state)));
+    if (!this->ttc_enabled_or_warn(state)) {
         return false;
     }
     return (state == TtcState::TTC_ENABLED_HOLDING) != host->flags_.ttc_hold_requested;
@@ -104,15 +111,27 @@ void Secplus2Door<Host>::query_ttc_hold(uint8_t tries)
         this->end_ttc_toggle();
         return;
     }
-    if (this->ttc_send_deferred(TIMEOUT_TTC_HOLD, [this, tries] { this->query_ttc_hold(tries); })) {
-        return;
+    const uint32_t delay = this->send_ttc_query(tries, true);
+    this->host_()->ratgdo_->set_timeout(TIMEOUT_TTC_HOLD, delay, [this, tries] { this->query_ttc_hold(tries); });
+}
+
+template <typename Host>
+uint32_t Secplus2Door<Host>::send_ttc_query(uint8_t& tries, bool decides_hold)
+{
+    if (this->host_()->flags_.door_release_pending) {
+        return TTC_DEFER_MS;
     }
-    // Only a TTC_STATE read after the query went out is fresh. Secplus2::loop() sends before it
-    // reads, so that is any read after on_sent.
-    this->send_command(Command(CommandType::TTC_GET_STATE, 1), IncrementRollingCode::YES, [this] {
-        this->host_()->flags_.ttc_awaiting_state = this->host_()->flags_.ttc_toggle_outstanding;
-    });
-    this->host_()->ratgdo_->set_timeout(TIMEOUT_TTC_HOLD, TTC_QUERY_RETRY_MS, [this, tries] { this->query_ttc_hold(tries - 1); });
+    tries--;
+    if (decides_hold) {
+        // Only a TTC_STATE read after the query went out is fresh. Secplus2::loop() sends before it
+        // reads, so that is any read after on_sent.
+        this->send_command(Command(CommandType::TTC_GET_STATE, 1), IncrementRollingCode::YES, [this] {
+            this->host_()->flags_.ttc_awaiting_state = this->host_()->flags_.ttc_toggle_outstanding;
+        });
+    } else {
+        this->host_()->send_command(Command(CommandType::TTC_GET_STATE, 1));
+    }
+    return TTC_QUERY_RETRY_MS;
 }
 
 template <typename Host>
@@ -123,7 +142,9 @@ void Secplus2Door<Host>::send_ttc_toggle()
         this->end_ttc_toggle();
         return;
     }
-    if (this->ttc_send_deferred(TIMEOUT_TTC_HOLD, [this] { this->send_ttc_toggle(); })) {
+    if (this->host_()->flags_.door_release_pending) {
+        // Wait for the release (see send_ttc_query())
+        this->host_()->ratgdo_->set_timeout(TIMEOUT_TTC_HOLD, TTC_DEFER_MS, [this] { this->send_ttc_toggle(); });
         return;
     }
     // Secplus2::loop() reads only once nothing waits for the line, so send_command() should not
@@ -153,17 +174,14 @@ void Secplus2Door<Host>::confirm_ttc_hold(uint8_t tries)
         if (!this->host_()->flags_.ttc_state_seen) {
             ESP_LOGW(TAG, "TTC state queries after a hold toggle went unanswered");
         } else {
-            ESP_LOGW(TAG, "TTC hold %s not confirmed: the opener reports %s", this->host_()->flags_.ttc_hold_requested ? "on" : "off",
+            ESP_LOGW(TAG, "TTC hold %s not confirmed: the opener reports %s", LOG_STR_ARG(this->host_()->flags_.ttc_hold_requested ? LOG_STR("on") : LOG_STR("off")),
                 LOG_STR_ARG(TtcState_to_string(*this->host_()->ratgdo_->ttc_state)));
         }
         this->end_ttc_toggle();
         return;
     }
-    if (this->ttc_send_deferred(TIMEOUT_TTC_HOLD, [this, tries] { this->confirm_ttc_hold(tries); })) {
-        return;
-    }
-    this->host_()->send_command(Command(CommandType::TTC_GET_STATE, 1));
-    this->host_()->ratgdo_->set_timeout(TIMEOUT_TTC_HOLD, TTC_QUERY_RETRY_MS, [this, tries] { this->confirm_ttc_hold(tries - 1); });
+    const uint32_t delay = this->send_ttc_query(tries, false);
+    this->host_()->ratgdo_->set_timeout(TIMEOUT_TTC_HOLD, delay, [this, tries] { this->confirm_ttc_hold(tries); });
 }
 
 template <typename Host>
@@ -182,11 +200,8 @@ void Secplus2Door<Host>::query_ttc_state(uint8_t tries)
         ESP_LOGD(TAG, "TTC state queries at sync went unanswered; the opener may not have TTC");
         return;
     }
-    if (this->ttc_send_deferred(TIMEOUT_TTC_STATE_QUERY, [this, tries] { this->query_ttc_state(tries); })) {
-        return;
-    }
-    this->host_()->send_command(Command(CommandType::TTC_GET_STATE, 1));
-    this->host_()->ratgdo_->set_timeout(TIMEOUT_TTC_STATE_QUERY, TTC_QUERY_RETRY_MS, [this, tries] { this->query_ttc_state(tries - 1); });
+    const uint32_t delay = this->send_ttc_query(tries, false);
+    this->host_()->ratgdo_->set_timeout(TIMEOUT_TTC_STATE_QUERY, delay, [this, tries] { this->query_ttc_state(tries); });
 }
 
 template <typename Host>

@@ -123,6 +123,15 @@ def packets(door: Door, mark: int) -> list[str]:
     return [f"{e.t} {e.text.rsplit(' ', 1)[0]}" for e in door.since(mark, "tx")]
 
 
+def ttc_packets(door: Door, mark: int) -> list[str]:
+    return [p for p in packets(door, mark) if " TTC_" in p]
+
+
+def packet_names(packets: list[str]) -> list[str]:
+    """`packets` without their times."""
+    return [p.split(" ", 1)[1] for p in packets]
+
+
 def test_ttc_state_packet_sets_the_state(sp2: Door) -> None:
     m = sp2.mark()
     sp2.ttc_state(COUNTING).ttc_state(0x01)  # 0x01 is a wall control's ack, not a state
@@ -243,10 +252,6 @@ def test_ttc_state_query_stops_once_answered(sp2: Door) -> None:
     assert packets(sp2, m) == [f"1000 {QUERY}"]
 
 
-def ttc_packets(door: Door, mark: int) -> list[str]:
-    return [p for p in packets(door, mark) if " TTC_" in p]
-
-
 def test_hold_decided_on_a_state_read_after_the_query(sp2: Door) -> None:
     """The query meets another packet on the line and is dropped; a report read once that
     packet goes out is older than the query, so it does not decide the toggle. The retried
@@ -344,7 +349,7 @@ def test_one_hold_request_at_a_time(sp2: Door, second: bool) -> None:
     # Confirmed: the next request goes
     m = sp2.mark()
     hold(sp2, False, HOLDING)
-    assert [p.split(" ", 1)[1] for p in packets(sp2, m)] == [QUERY, TOGGLE]
+    assert packet_names(packets(sp2, m)) == [QUERY, TOGGLE]
 
 
 def test_queued_toggle_keeps_the_request_until_confirmed(sp2: Door) -> None:
@@ -358,7 +363,7 @@ def test_queued_toggle_keeps_the_request_until_confirmed(sp2: Door) -> None:
     assert packets(sp2, m) == [f"1000 {QUERY}", f"11000 {TOGGLE}", f"12500 {QUERY}"]
     m = sp2.mark()
     hold(sp2, False, HOLDING)
-    assert [p.split(" ", 1)[1] for p in packets(sp2, m)] == [QUERY, TOGGLE]
+    assert packet_names(packets(sp2, m)) == [QUERY, TOGGLE]
 
 
 def test_matching_reply_after_the_query_clears_the_request(sp2: Door) -> None:
@@ -371,7 +376,7 @@ def test_matching_reply_after_the_query_clears_the_request(sp2: Door) -> None:
     assert [e for e in sp2.since(m, "log") if e.text.startswith("W ")] == []
     m = sp2.mark()
     hold(sp2, False, HOLDING)
-    assert [p.split(" ", 1)[1] for p in ttc_packets(sp2, m)] == [QUERY, TOGGLE]
+    assert packet_names(ttc_packets(sp2, m)) == [QUERY, TOGGLE]
 
 
 def test_matching_report_before_the_query_decides_nothing(sp2: Door) -> None:
