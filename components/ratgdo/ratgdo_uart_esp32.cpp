@@ -188,7 +188,7 @@ void RatgdoUART::write(uint8_t data) { write(&data, 1); }
 
 RatgdoUART* RatgdoUART::instances_[UART_NUM_MAX] = { };
 
-int RatgdoUART::available()
+int RatgdoUART::buffered_()
 {
     if (!this->is_initialized_)
         return 0;

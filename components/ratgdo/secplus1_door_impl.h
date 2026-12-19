@@ -60,7 +60,7 @@ void Secplus1Door<Host>::drop_sequence()
 }
 
 template <typename Host>
-void Secplus1Door<Host>::door_action(DoorAction action)
+void Secplus1Door<Host>::door_action(DoorAction action, bool /* toggle_closes: a toggle is a toggle here */)
 {
     ESP_LOG1(TAG, "Door action: %s, door state: %s", LOG_STR_ARG(DoorAction_to_string(action)), LOG_STR_ARG(DoorState_to_string(this->host_()->door_state)));
     if (action == DoorAction::UNKNOWN) {

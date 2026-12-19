@@ -693,3 +693,20 @@ def test_stopped_after_the_encoder_moved_still_closes(sp2_enc: Door) -> None:
         "DOOR_ACTION nibble=3 byte1=1 byte2=1",
         "DOOR_ACTION nibble=0 byte1=1 byte2=1",
     ]
+
+
+def test_move_back_to_where_the_door_is_calls_off_the_queued_move(sp2: Door) -> None:
+    """50% to 70% and back to 50% on a busy line: the queued OPEN and its stop timer go."""
+    sp2.durations(20, 20).sp2_status("STOPPED").line_busy()
+    assert sp2.door_position == 0.5
+    m = sp2.mark()
+    sp2.position(0.7).position(0.5).free_line(10000)
+    assert sp2.transmits(m) == []
+
+
+def test_close_replacing_a_queued_position_move_tracks_the_closing(sp2: Door) -> None:
+    """The replaced move's delta goes with it: the position falls while the door closes."""
+    sp2.durations(20, 20).sp2_status("STOPPED").line_busy()
+    sp2.position(0.7).close().free_line(300)
+    sp2.sp2_status("CLOSING").wait(4000)
+    assert sp2.door_position < 0.5

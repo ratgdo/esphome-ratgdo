@@ -372,10 +372,9 @@ void DoorControl<Host>::keep_moving_(DoorPending next)
 #ifdef PROTOCOL_SECPLUSV1
         // The door already moves as asked: a toggle an earlier command still has queued would turn it
         this->host_()->protocol_.drop_sequence();
-#elif defined(PROTOCOL_SECPLUSV2)
+#endif
         // The same for a door command queued behind the press the door is answering
         this->host_()->protocol_.cancel_queued_door_commands();
-#endif
     }
 }
 
@@ -638,6 +637,7 @@ void DoorControl<Host>::door_command_dropped()
 {
     // A move to a position would send its STOP to a door that never started
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+    this->forget_unsent_move_();
 #ifdef RATGDO_USE_ENCODER
     this->host_()->enc_intended_dir_ = 0; // no move under way to correct
 #endif
@@ -648,6 +648,16 @@ void DoorControl<Host>::door_command_replaced()
 {
     // Its move to a position would stop the newer command; the newer command set the direction
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+    this->forget_unsent_move_();
+}
+
+// An unsent move's delta would time the next move the other way, unless a move is under way
+template <typename Host>
+void DoorControl<Host>::forget_unsent_move_()
+{
+    if (!this->moving_(*this->host_()->door_state)) {
+        this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
+    }
 }
 
 template <typename Host>
@@ -780,6 +790,9 @@ void DoorControl<Host>::door_move_to_position(float position)
         return;
     }
 
+    // The last command wins, even one that finds the door already there. Before arming the stop
+    // timer: a delayed CLOSE replacing the queued command later would cancel it
+    this->host_()->protocol_.cancel_queued_door_commands();
     auto delta = position - *this->host_()->door_position;
     if (delta == 0) {
         ESP_LOGD(TAG, "Door is already at position %.2f", position);
@@ -806,8 +819,6 @@ void DoorControl<Host>::door_move_to_position(float position)
     }
 #endif
 
-    // Before arming the stop timer: a delayed CLOSE replacing the queued command later would cancel it
-    this->host_()->protocol_.cancel_queued_door_commands();
     this->host_()->door_move_delta = delta;
     ESP_LOGD(TAG, "Moving to position %.2f in %.1fs", position,
         operation_time / 1000.0);

@@ -36,7 +36,7 @@ public:
             return;
         }
         // Mid-message, read_command() also drops a packet whose rest never came
-        if (this->flags_.rx_reading_msg || this->uart_.may_have_data()) {
+        if (this->flags_.rx_reading_msg || this->uart_.available()) {
             this->receive_();
         }
     }

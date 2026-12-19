@@ -82,13 +82,13 @@ void Secplus2Door<Host>::inactivate_learn()
 template <typename Host>
 bool Secplus2Door<Host>::sync_pass()
 {
-    if (this->queue_flags_.sync_probe_unanswered && !this->queue_flags_.sync_code_jumped
+    if (this->sync_flags_.sync_probe_unanswered && !this->sync_flags_.sync_code_jumped
         && ms_since(this->sync_probe_ms_, this->host_()->loop_time()) >= PRESS_ANSWER_WAIT_MS) {
         // After a crash the saved counter can be behind codes the opener accepted, and it then
         // ignores us: silence is that sign, so jump ahead once. An answering opener needs none
         ESP_LOGW(TAG, "No answer to the sync, moving the rolling code on by %u", MAX_CODES_WITHOUT_FLASH_WRITE);
         this->host_()->increment_rolling_code_counter(MAX_CODES_WITHOUT_FLASH_WRITE);
-        this->queue_flags_.sync_code_jumped = true;
+        this->sync_flags_.sync_code_jumped = true;
     }
 
     const auto* ratgdo = this->host_()->ratgdo_;
@@ -246,9 +246,9 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     this->line_free_();
     const bool query = cmd.type == CommandType::GET_STATUS || cmd.type == CommandType::GET_OPENINGS
         || cmd.type == CommandType::GET_PAIRED_DEVICES;
-    if (query && !this->queue_flags_.sync_probe_unanswered) {
+    if (query && !this->sync_flags_.sync_probe_unanswered) {
         // A sync counts as unanswered only once a query went out and its answer is overdue
-        this->queue_flags_.sync_probe_unanswered = true;
+        this->sync_flags_.sync_probe_unanswered = true;
         this->sync_probe_ms_ = now;
     }
     if (this->press_.release_pending) {
