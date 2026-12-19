@@ -116,6 +116,7 @@ namespace ratgdo {
             INTERVAL_POSITION_SYNC,
             TIMEOUT_WALL_PANEL_EMULATION,
             TIMEOUT_DOOR_AT_REST_RETRY,
+            TIMEOUT_CLOSE_AT_CLOSED,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
     } // namespace scheduler_ids
@@ -146,6 +147,8 @@ namespace ratgdo {
             return "wall_panel_emulation";
         case TIMEOUT_DOOR_AT_REST_RETRY:
             return "at_rest_retry";
+        case TIMEOUT_CLOSE_AT_CLOSED:
+            return "close_at_closed";
         default:
             return "anonymous";
         }

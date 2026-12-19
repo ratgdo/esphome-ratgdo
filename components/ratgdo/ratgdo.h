@@ -581,6 +581,7 @@ namespace scheduler_ids {
         TIMEOUT_DIR_CORRECTION, // the wrong-direction correction's STOP
         TIMEOUT_DOOR_MOVING_EXPIRY, // Secplus1's door_moving (#723)
         TIMEOUT_DOOR_AT_REST_RETRY, // a report deferred while a press is unanswered
+        TIMEOUT_CLOSE_AT_CLOSED, // the status read after a CLOSE sent to a closed door
     };
 } // namespace scheduler_ids
 

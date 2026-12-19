@@ -480,3 +480,13 @@ def test_close_repeated_behind_the_stop_of_a_moving_door_closes_it(sp2: Door) ->
     opener.run(TRAVEL_MS + 5000)
     assert presses(sp2, m) == [OPEN, STOP, TOGGLE]
     assert opener.state == sp2.state == "CLOSED"
+
+
+def test_closing_reported_for_a_close_at_closed_is_read_again(sp2: Door) -> None:
+    """#298's CLOSE at CLOSED gets a lasting CLOSING; the status is read again (bench: unconfirmed)."""
+    opener, _ = setup_door(sp2, "CLOSED", sensors=True, busy=False, bench_quirks=True)
+    sp2.close()
+    opener.run(1500)
+    assert sp2.state == "CLOSING"
+    opener.run(4500)
+    assert sp2.state == "CLOSED"

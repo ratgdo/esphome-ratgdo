@@ -28,6 +28,8 @@ namespace esphome::ratgdo {
 // If movement continues without an opener update beyond this threshold, it is attributed to manual operation.
 static constexpr uint32_t PROTOCOL_STALE_MS = 500;
 
+// After a CLOSE sent to a closed door, when to read the status if it does not read CLOSED again
+static constexpr uint32_t CLOSE_AT_CLOSED_CHECK_MS = 4000;
 // How often a report deferred behind an unanswered press is looked at again
 static constexpr uint32_t AT_REST_RETRY_MS = 250;
 
@@ -586,6 +588,16 @@ void DoorControl<Host>::door_close()
         }
 #endif
         this->door_action(close_action, use_toggle);
+#ifdef PROTOCOL_SECPLUSV2
+        if (*this->host_()->door_state == DoorState::CLOSED) {
+            // #298: openers answer a CLOSE at CLOSED with CLOSING and nothing after
+            this->host_()->set_timeout(TIMEOUT_CLOSE_AT_CLOSED, CLOSE_AT_CLOSED_CHECK_MS, [this]() {
+                if (*this->host_()->door_state != DoorState::CLOSED) {
+                    this->host_()->query_status();
+                }
+            });
+        }
+#endif
     }
 
     if (*this->host_()->closing_duration > 0) {
