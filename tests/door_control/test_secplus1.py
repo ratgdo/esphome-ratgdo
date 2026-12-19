@@ -398,13 +398,6 @@ def test_0x37_poll_injects_a_status_query(sp1: Door) -> None:
     assert sp1.sent(m) == ["38", "38"]
 
 
-def _emulating(sp1: Door) -> Door:
-    """No wall panel at boot: emulation starts, as after a power blip that kept the panel off."""
-    sp1.start_wall_panel_search().wait(40000)
-    assert sp1.emulating
-    return sp1
-
-
 def _panel_0x37_polls(sp1: Door, seconds: int) -> Door:
     """A 0x37 wall panel polling once a second, with no startup burst."""
     for _ in range(seconds):
@@ -414,7 +407,8 @@ def _panel_0x37_polls(sp1: Door, seconds: int) -> Door:
 
 @known_bug("a 0x37 panel's polls alone do not count as a wall panel")
 def test_0x37_panel_polls_mean_a_panel_is_present(sp1: Door) -> None:
-    """ratgdo restarted behind a 0x37 panel that is already on, so no startup burst comes."""
+    """ratgdo restarted (an OTA, say) behind a 0x37 panel that stays on, so no startup burst comes:
+    ratgdo must not start emulating a panel next to it."""
     m = sp1.mark()
     sp1.start_wall_panel_search()
     _panel_0x37_polls(sp1, 60)
@@ -422,19 +416,12 @@ def test_0x37_panel_polls_mean_a_panel_is_present(sp1: Door) -> None:
     assert not [b for b in sp1.sent(m) if b != "38"], sp1.trace(m)
 
 
-@known_bug("emulation never ends once started (#311, #371, #226)")
-def test_emulation_stops_when_a_0x37_panel_polls(sp1: Door) -> None:
-    _emulating(sp1)
-    _panel_0x37_polls(sp1, 10)
-    m = sp1.mark()
-    _panel_0x37_polls(sp1, 10)
-    assert not sp1.emulating
-    assert not [b for b in sp1.sent(m) if b != "38"], sp1.trace(m)
-
-
-@known_bug("emulation never ends once started (#311, #371, #226)")
-def test_emulation_stops_when_a_wall_panel_starts_up(sp1: Door) -> None:
-    _emulating(sp1)
+@known_bug("a panel that boots after emulation started is ignored (#311, #226)")
+def test_wall_panel_booting_after_the_search_stops_emulation(sp1: Door) -> None:
+    """Power comes back to the whole garage and the 889LM takes longer than 35 s to boot: ratgdo
+    starts emulating first. The panel's startup bytes must end the emulation."""
+    sp1.start_wall_panel_search().wait(40000)
+    assert sp1.emulating
     sp1.rx(0x31, 0x31).wait(500)
     m = sp1.mark()
     sp1.wait(5000)
