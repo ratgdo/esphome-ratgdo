@@ -4,6 +4,7 @@ import esphome.codegen as cg
 from esphome.components import switch
 import esphome.config_validation as cv
 from esphome.const import CONF_ID, CONF_PIN
+from esphome.types import ConfigType
 
 from .. import (
     CONF_RATGDO_ID,
@@ -58,7 +59,7 @@ CONFIG_SCHEMA = cv.typed_schema(
 )
 
 
-def final_validate(config):
+def final_validate(config: ConfigType) -> ConfigType:
     if config[CONF_TYPE] == CONF_HOLD_AUTO_CLOSE:
         validate_hub_is_secplusv2(config, "hold_auto_close switch")
     return config

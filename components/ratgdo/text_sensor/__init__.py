@@ -50,7 +50,7 @@ def final_validate(config: ConfigType) -> ConfigType:
 FINAL_VALIDATE_SCHEMA = final_validate
 
 
-async def to_code(config):
+async def to_code(config: ConfigType) -> None:
     var = await text_sensor.new_text_sensor(config)
     hub = await cg.get_variable(config[CONF_RATGDO_ID])
     sensor = parent_ref(var)
