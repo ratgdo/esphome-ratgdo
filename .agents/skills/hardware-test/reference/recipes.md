@@ -188,7 +188,10 @@ Model a panel the way the issue logs show real ones, or the case tests something
 status queries behind them. `set_panel_0x37` (true) turns the fake into one, from the capture in
 ratgdo/esphome-ratgdo#723: `37 40 53 3A 39` every 1.3 s with the opener's answers (`37 02`, `40 00`,
 `53 20`, `3A 58`, `39 00`), and 0x38 queries logged as `rx 0x38 unanswered (0x37 panel)`. ratgdo finds
-the panel from the light state in the `3A 58` answer, so no emulation starts. After every 0x37 ratgdo
+the panel from the light state in the `3A 58` answer, so no emulation starts. The door state never
+decodes, since the opener does not answer 0x38 behind such a panel (#723), so `Discard incomplete
+packet: [38 ...]` every 10 s and `Triggering sync failed actions.` about 50 s after boot are expected;
+turn `set_panel_answers` on when a case needs the door state. After every 0x37 ratgdo
 injects a 0x38 while it thinks the door moves, otherwise about every 10 s, so count the `rx 0x38`
 lines per 20 s to see the rate.
 
