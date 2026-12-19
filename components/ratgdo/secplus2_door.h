@@ -81,7 +81,8 @@ static constexpr uint32_t TTC_TOGGLE_QUERY_MS = 1500;
 // times in all, for the line
 static constexpr uint32_t TTC_TOGGLE_RETRY_MS = 500;
 static constexpr uint8_t TTC_TOGGLE_TRIES = 10;
-// A hold toggle that meets a busy line itself is given up on (the switch goes back) after this long
+// A hold toggle that meets a busy line itself is reported as still waiting (and the switch goes
+// back) after this long; the request stays outstanding until it goes out
 static constexpr uint32_t TTC_TOGGLE_SEND_MS = 5000;
 
 // The door commands and status decoding of Secplus2, split out so unit tests can build them
@@ -93,8 +94,8 @@ class Secplus2Door {
 public:
     void door_action(DoorAction action);
     // The hold switch: toggles hold, as the wall control's HOLD/REL key does, when the reported state
-    // differs from the request and is one the opener acts on. One toggle at a time: requests are
-    // refused until the last one is confirmed or given up on.
+    // differs from the request and is one the opener acts on, in a fresh reply to a state query. One
+    // request at a time: others are refused until it is confirmed or given up on.
     void set_ttc_hold(bool hold);
 
 protected:
@@ -106,6 +107,8 @@ protected:
     bool ttc_toggle_needed();
     // Ends the outstanding toggle and publishes the reported state again
     void end_ttc_toggle();
+    // Asks for a fresh state before a hold toggle
+    void query_ttc_hold(uint8_t tries);
     void send_ttc_toggle(uint8_t tries = TTC_TOGGLE_TRIES);
     void confirm_ttc_hold(uint8_t tries);
     void ttc_state_received(const Command& cmd);

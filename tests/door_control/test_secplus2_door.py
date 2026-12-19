@@ -129,12 +129,17 @@ def test_ttc_state_packet_sets_the_state(sp2: Door) -> None:
     assert [e.text for e in sp2.since(m, "received")] == ["ttc TTC_ENABLED_COUNTING"]
 
 
+def hold(door: Door, on: bool, reply: int) -> Door:
+    """A switch request, answered at once by a fresh TTC_STATE."""
+    return door.ttc_hold(on).ttc_state(reply)
+
+
 @pytest.mark.parametrize("state", [READY, COUNTING])
 def test_hold_on_sends_one_toggle(sp2: Door, state: int) -> None:
     sp2.ttc_state(state)
     m = sp2.mark()
-    sp2.ttc_hold(True)
-    assert packets(sp2, m) == [f"1000 {TOGGLE}"]
+    hold(sp2, True, state)
+    assert packets(sp2, m) == [f"1000 {QUERY}", f"1000 {TOGGLE}"]
     # The switch only follows what the opener reports
     assert sp2.since(m, "publish") == []
 
@@ -142,20 +147,39 @@ def test_hold_on_sends_one_toggle(sp2: Door, state: int) -> None:
 def test_hold_off_while_holding_sends_one_toggle(sp2: Door) -> None:
     sp2.ttc_state(HOLDING)
     m = sp2.mark()
-    sp2.ttc_hold(False)
-    assert packets(sp2, m) == [f"1000 {TOGGLE}"]
+    hold(sp2, False, HOLDING)
+    assert packets(sp2, m) == [f"1000 {QUERY}", f"1000 {TOGGLE}"]
+
+
+def test_hold_decided_on_a_fresh_state(sp2: Door) -> None:
+    """The cached state is stale (a HOLD at the wall control not broadcast yet): the reply to
+    the query shows Holding, so a hold on request sends nothing instead of releasing it."""
+    sp2.ttc_state(COUNTING)
+    m = sp2.mark()
+    hold(sp2, True, HOLDING).wait(60000)
+    assert packets(sp2, m) == [f"1000 {QUERY}"]
+    assert sp2.since(m, "publish")[-1].text == "ttc TTC_ENABLED_HOLDING"
+
+
+def test_hold_without_a_state_reply_is_refused(sp2: Door) -> None:
+    sp2.ttc_state(COUNTING)
+    m = sp2.mark()
+    sp2.ttc_hold(True).wait(60000)
+    assert packets(sp2, m) == [f"1000 {QUERY}", f"6000 {QUERY}", f"11000 {QUERY}"]
+    assert sp2.logs("TTC hold not sent: no TTC state reply", m)
+    assert [e.text for e in sp2.since(m, "publish")] == ["ttc TTC_ENABLED_COUNTING"]
 
 
 @pytest.mark.parametrize(
-    ("state", "hold"), [(HOLDING, True), (READY, False), (COUNTING, False)]
+    ("state", "on"), [(HOLDING, True), (READY, False), (COUNTING, False)]
 )
 def test_hold_request_that_matches_sends_nothing(
-    sp2: Door, state: int, hold: bool
+    sp2: Door, state: int, on: bool
 ) -> None:
     """The switch already shows the request; publish the state again so it stays put."""
     sp2.ttc_state(state)
     m = sp2.mark()
-    sp2.ttc_hold(hold).wait(60000)
+    sp2.ttc_hold(on).wait(60000)
     assert sp2.transmits(m) == []
     assert len(sp2.since(m, "publish")) == 1
 
@@ -178,10 +202,10 @@ def test_hold_is_followed_by_a_quick_state_query(sp2: Door) -> None:
     answered."""
     sp2.ttc_state(COUNTING)
     m = sp2.mark()
-    sp2.ttc_hold(True).wait(1500)
-    assert packets(sp2, m) == [f"1000 {TOGGLE}", f"2500 {QUERY}"]
+    hold(sp2, True, COUNTING).wait(1500)
+    assert packets(sp2, m) == [f"1000 {QUERY}", f"1000 {TOGGLE}", f"2500 {QUERY}"]
     sp2.wait(500).ttc_state(HOLDING).wait(60000)
-    assert packets(sp2, m) == [f"1000 {TOGGLE}", f"2500 {QUERY}"]
+    assert packets(sp2, m) == [f"1000 {QUERY}", f"1000 {TOGGLE}", f"2500 {QUERY}"]
     assert [e.text for e in sp2.since(m, "publish")] == ["ttc TTC_ENABLED_HOLDING"]
 
 
@@ -209,22 +233,28 @@ def test_ttc_state_query_stops_once_answered(sp2: Door) -> None:
     assert packets(sp2, m) == [f"1000 {QUERY}"]
 
 
+def busy_with_a_pending_query(door: Door) -> None:
+    """A sync query waits in the transmit slot, and the state is known to be Counting."""
+    door.line_busy()
+    door.sync_ttc_state().ttc_state(COUNTING)
+
+
 def test_hold_toggle_waits_for_a_busy_line(sp2: Door) -> None:
-    """A toggle requested while another packet waits would be dropped; it goes once the line
-    frees instead."""
-    sp2.line_busy()
+    """A toggle that a waiting packet would make send_command() drop goes once the line frees."""
+    busy_with_a_pending_query(sp2)
     m = sp2.mark()
-    sp2.sync_ttc_state().ttc_state(COUNTING).ttc_hold(True).wait(2000)
+    hold(sp2, True, COUNTING).wait(2000)
     sp2.line_busy(False).transmit().wait(3000)
     assert packets(sp2, m) == [f"3000 {QUERY}", f"3500 {TOGGLE}", f"5000 {QUERY}"]
 
 
 def test_hold_confirm_query_counts_from_transmission(sp2: Door) -> None:
     """A toggle held up by a busy line is confirmed 1.5 s after it goes out."""
-    sp2.ttc_state(COUNTING).line_busy()
+    sp2.ttc_state(COUNTING)
     m = sp2.mark()
-    sp2.ttc_hold(True).wait(3000).line_busy(False).transmit().wait(1500)
-    assert packets(sp2, m) == [f"4000 {TOGGLE}", f"5500 {QUERY}"]
+    sp2.ttc_hold(True).line_busy().ttc_state(COUNTING)
+    sp2.wait(3000).line_busy(False).transmit().wait(1500)
+    assert packets(sp2, m) == [f"1000 {QUERY}", f"4000 {TOGGLE}", f"5500 {QUERY}"]
 
 
 def test_hold_confirm_survives_an_unchanged_report(sp2: Door) -> None:
@@ -232,20 +262,21 @@ def test_hold_confirm_survives_an_unchanged_report(sp2: Door) -> None:
     confirmation; the requested state does."""
     sp2.ttc_state(HOLDING)
     m = sp2.mark()
-    sp2.ttc_hold(False).wait(200).ttc_state(HOLDING).wait(1300)
-    assert packets(sp2, m) == [f"1000 {TOGGLE}", f"2500 {QUERY}"]
+    hold(sp2, False, HOLDING).wait(200).ttc_state(HOLDING).wait(1300)
+    assert packets(sp2, m) == [f"1000 {QUERY}", f"1000 {TOGGLE}", f"2500 {QUERY}"]
     sp2.ttc_state(READY).wait(60000)
-    assert packets(sp2, m) == [f"1000 {TOGGLE}", f"2500 {QUERY}"]
+    assert packets(sp2, m) == [f"1000 {QUERY}", f"1000 {TOGGLE}", f"2500 {QUERY}"]
     assert not sp2.logs("not confirmed", m)
 
 
 def test_hold_not_confirmed_is_logged(sp2: Door) -> None:
     """The opener keeps reporting the old state: after the last query, warn with what it
-    reports."""
+    reports and put the switch back."""
     sp2.ttc_state(COUNTING)
     m = sp2.mark()
-    sp2.ttc_hold(True).wait(1600).ttc_state(COUNTING).wait(60000)
+    hold(sp2, True, COUNTING).wait(1600).ttc_state(COUNTING).wait(60000)
     assert packets(sp2, m) == [
+        f"1000 {QUERY}",
         f"1000 {TOGGLE}",
         f"2500 {QUERY}",
         f"7500 {QUERY}",
@@ -254,6 +285,7 @@ def test_hold_not_confirmed_is_logged(sp2: Door) -> None:
     assert sp2.logs(
         "TTC hold on not confirmed: the opener reports TTC_ENABLED_COUNTING", m
     )
+    assert [e.text for e in sp2.since(m, "publish")] == ["ttc TTC_ENABLED_COUNTING"]
 
 
 @pytest.mark.parametrize(
@@ -272,7 +304,7 @@ def test_unanswered_ttc_queries_are_logged_once(
     else:
         sp2.ttc_state(COUNTING)
         m = sp2.mark()
-        sp2.ttc_hold(True)
+        hold(sp2, True, COUNTING)
     sp2.wait(60000)
     assert len(sp2.logs("went unanswered", m)) == 1
     assert sp2.logs(needle, m)
@@ -286,66 +318,76 @@ def test_undecoded_ttc_state_is_logged(sp2: Door) -> None:
 
 
 @pytest.mark.parametrize("second", [True, False])
-def test_one_hold_toggle_at_a_time(sp2: Door, second: bool) -> None:
-    """A second request before the first toggle is confirmed is refused: from Counting two
-    toggles would set and release the hold, and a reversal would race the queued toggle."""
-    sp2.ttc_state(COUNTING).line_busy()
+def test_one_hold_request_at_a_time(sp2: Door, second: bool) -> None:
+    """A second request before the first is confirmed is refused: from Counting two toggles
+    would set and release the hold, and a reversal would race the first."""
+    sp2.ttc_state(COUNTING)
     m = sp2.mark()
-    sp2.ttc_hold(True).wait(200).ttc_hold(second)
-    assert sp2.logs("the last toggle is not confirmed yet", m)
+    hold(sp2, True, COUNTING).wait(200).ttc_hold(second)
+    assert sp2.logs("the last request is not finished", m)
     assert len(sp2.since(m, "publish")) == 1
-    sp2.line_busy(False).transmit().wait(1500).ttc_state(HOLDING).wait(60000)
-    assert packets(sp2, m) == [f"1200 {TOGGLE}", f"2700 {QUERY}"]
+    sp2.wait(1300).ttc_state(HOLDING).wait(60000)
+    assert packets(sp2, m) == [f"1000 {QUERY}", f"1000 {TOGGLE}", f"2500 {QUERY}"]
     # Confirmed: the next request goes
     m = sp2.mark()
-    sp2.ttc_hold(False)
-    assert [p.split(" ", 1)[1] for p in packets(sp2, m)] == [TOGGLE]
+    hold(sp2, False, HOLDING)
+    assert [p.split(" ", 1)[1] for p in packets(sp2, m)] == [QUERY, TOGGLE]
 
 
 def test_hold_retry_rechecks_the_state(sp2: Door) -> None:
     """A report that arrives while the toggle waits for the line is rechecked before sending."""
-    sp2.line_busy()
-    sp2.sync_ttc_state().ttc_state(COUNTING)
+    busy_with_a_pending_query(sp2)
     m = sp2.mark()
-    sp2.ttc_hold(True).wait(200).line_busy(False).transmit().ttc_state(DISABLED).wait(
-        60000
-    )
+    hold(sp2, True, COUNTING).wait(200).line_busy(False).transmit()
+    sp2.ttc_state(DISABLED).wait(60000)
     assert TOGGLE not in " ".join(packets(sp2, m))
     assert sp2.logs("TTC hold not sent: TTC state is TTC_DISABLED", m)
 
 
 def test_hold_given_up_on_a_busy_line_republishes(sp2: Door) -> None:
     """The line stays busy: after the last try the switch goes back to the reported state."""
-    sp2.line_busy()
-    sp2.sync_ttc_state().ttc_state(COUNTING)
+    busy_with_a_pending_query(sp2)
     m = sp2.mark()
-    sp2.ttc_hold(True).wait(60000)
+    hold(sp2, True, COUNTING).wait(60000)
     assert sp2.logs("the line stayed busy", m)
     assert [e.text for e in sp2.since(m, "publish")] == ["ttc TTC_ENABLED_COUNTING"]
     # And the next request is not refused as outstanding
     m = sp2.mark()
     sp2.ttc_hold(True)
-    assert not sp2.logs("not confirmed yet", m)
+    assert not sp2.logs("not finished", m)
 
 
-def test_hold_not_confirmed_republishes(sp2: Door) -> None:
-    sp2.ttc_state(COUNTING)
-    m = sp2.mark()
-    sp2.ttc_hold(True).wait(60000)
-    assert sp2.logs("went unanswered", m)
-    assert [e.text for e in sp2.since(m, "publish")] == ["ttc TTC_ENABLED_COUNTING"]
+def queued_toggle(door: Door) -> int:
+    """A hold on request whose toggle itself meets a busy line and waits in the slot."""
+    door.ttc_state(COUNTING)
+    m = door.mark()
+    door.ttc_hold(True).line_busy().ttc_state(COUNTING)
+    return m
 
 
-def test_hold_toggle_stuck_in_the_transmit_slot_is_given_up(sp2: Door) -> None:
-    """The toggle itself meets a busy line that never frees: give up after 5 s, put the switch
-    back and accept the next request."""
-    sp2.ttc_state(COUNTING).line_busy()
-    m = sp2.mark()
-    sp2.ttc_hold(True).wait(4900)
-    assert not sp2.logs("not sent in time", m)
+def test_queued_toggle_keeps_the_request(sp2: Door) -> None:
+    """The toggle stays in the transmit slot: after 5 s say so and put the switch back, but
+    keep refusing requests until it goes out, then confirm it."""
+    m = queued_toggle(sp2)
+    sp2.wait(4900)
+    assert not sp2.logs("still waiting", m)
     sp2.wait(100)
-    assert [e.t for e in sp2.logs("TTC hold toggle not sent in time", m)] == [6000]
+    assert [e.t for e in sp2.logs("TTC hold toggle still waiting for the line", m)] == [
+        6000
+    ]
     assert [e.text for e in sp2.since(m, "publish")] == ["ttc TTC_ENABLED_COUNTING"]
-    m = sp2.mark()
-    sp2.ttc_hold(True)
-    assert not sp2.logs("not confirmed yet", m)
+    sp2.wait(10000).ttc_hold(False)
+    assert sp2.logs("the last request is not finished", m)
+    sp2.line_busy(False).transmit().wait(1500)
+    assert packets(sp2, m) == [f"1000 {QUERY}", f"16000 {TOGGLE}", f"17500 {QUERY}"]
+
+
+def test_requested_state_while_toggle_is_queued(sp2: Door) -> None:
+    """The opener reports the requested state (a HOLD at the wall control) while the toggle
+    still waits for the line: warn that an unneeded toggle is pending, and keep the request
+    until it goes out."""
+    m = queued_toggle(sp2)
+    sp2.wait(1000).ttc_state(HOLDING)
+    assert sp2.logs("an unneeded hold toggle is still waiting for the line", m)
+    sp2.ttc_hold(False)
+    assert sp2.logs("the last request is not finished", m)

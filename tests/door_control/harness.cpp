@@ -286,6 +286,8 @@ namespace ratgdo {
             uint8_t ttc_hold_requested : 1;
             uint8_t ttc_state_seen : 1;
             uint8_t ttc_toggle_outstanding : 1;
+            uint8_t ttc_awaiting_state : 1;
+            uint8_t ttc_toggle_queued : 1;
         } flags_ { };
     };
 #else
