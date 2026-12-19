@@ -86,7 +86,7 @@ void Secplus2Door<Host>::inactivate_learn()
 template <typename Host>
 bool Secplus2Door<Host>::sync_pass()
 {
-    if (!this->boot_code_moved_on_) {
+    if (!this->queue_flags_.boot_code_moved_on) {
         // Do not remove this, and do not make it depend on whether the opener answers.
         //
         // The rolling code counter is saved to flash only now and then, not after every packet, to
@@ -98,7 +98,7 @@ bool Secplus2Door<Host>::sync_pass()
         // old code, so answers to the sync do not prove the code is good.
         ESP_LOGD(TAG, "Boot: rolling code moved on by %u", MAX_CODES_WITHOUT_FLASH_WRITE);
         this->host_()->increment_rolling_code_counter(MAX_CODES_WITHOUT_FLASH_WRITE);
-        this->boot_code_moved_on_ = true;
+        this->queue_flags_.boot_code_moved_on = true;
     }
 
     // A query for every value still unknown. The queue spaces them, and does not queue a query
@@ -136,25 +136,8 @@ template <typename Host>
 void Secplus2Door<Host>::log_removed_(Removal why, CommandType type)
 {
     const char* name = LOG_STR_ARG(CommandType_to_string(type));
-    const char* reason;
-    switch (why) {
-    case Removal::REPLACED:
-        reason = LOG_STR_ARG(LOG_STR("replaced"));
-        break;
-    case Removal::TOGGLED_BACK:
-        reason = LOG_STR_ARG(LOG_STR("toggled back"));
-        break;
-    case Removal::CANCELLED:
-        reason = LOG_STR_ARG(LOG_STR("cancelled"));
-        break;
-    case Removal::QUEUE_FULL:
-        reason = LOG_STR_ARG(LOG_STR("queue full"));
-        break;
-    default:
-        reason = LOG_STR_ARG(LOG_STR("waited too long"));
-        break;
-    }
-    if (why >= Removal::QUEUE_FULL) {
+    const char* reason = LOG_STR_ARG(RemovalReasons::get_log_str(why));
+    if (is_drop_(why)) {
         ESP_LOGW(TAG, "Dropping %s: %s", name, reason);
     } else {
         ESP_LOGD(TAG, "Removing queued %s: %s", name, reason);
@@ -231,8 +214,8 @@ bool Secplus2Door<Host>::repeats_sent_press_(const Command& cmd, bool toggle_clo
 {
     // A user's toggle is never a repeat: two of them mean start then stop
     const bool user_toggle = cmd.nibble == TOGGLE_NIBBLE && !toggle_closes;
-    return is_door_press(cmd) && !user_toggle && this->sent_press_unanswered_ && cmd.nibble == this->sent_press_nibble_
-        && toggle_closes == this->sent_press_toggle_closes_ && ms_since(this->sent_press_ms_, now) < DOOR_REPORT_WAIT_MS;
+    return is_door_press(cmd) && !user_toggle && this->press_.unanswered && cmd.nibble == this->press_.nibble
+        && toggle_closes == this->press_.toggle_closes && ms_since(this->press_.ms, now) < DOOR_REPORT_WAIT_MS;
 }
 
 // Every queued command of the new absolute command's type is stale, toggles included
@@ -281,7 +264,7 @@ void Secplus2Door<Host>::add_(const QueuedCommand& added)
         if (!added.is_door() || !this->make_room_for_door_()) {
             log_removed_(Removal::QUEUE_FULL, added.type);
             if (added.type == CommandType::LIGHT || added.type == CommandType::LOCK) {
-                this->status_refresh_pending_ = true;
+                this->queue_flags_.status_refresh_pending = true;
             }
             return;
         }
@@ -317,7 +300,7 @@ bool Secplus2Door<Host>::make_room_for_door_()
         if (q.type == CommandType::LIGHT || q.type == CommandType::LOCK) {
             q.marked = true;
             this->remove_marked_(Removal::QUEUE_FULL);
-            this->status_refresh_pending_ = true;
+            this->queue_flags_.status_refresh_pending = true;
             return true;
         }
     }
@@ -377,12 +360,12 @@ void Secplus2Door<Host>::drop_stale_(uint32_t now)
 template <typename Host>
 void Secplus2Door<Host>::line_busy_(uint32_t now)
 {
-    if (!this->line_busy_now_) {
-        this->line_busy_now_ = true;
-        this->busy_since_ms_ = now;
+    if (!this->line_.busy_now) {
+        this->line_.busy_now = true;
+        this->line_.busy_since_ms = now;
         ESP_LOGD(TAG, "Collision detected, waiting to send packet");
-    } else if (!this->busy_warned_ && now - this->busy_since_ms_ >= MAX_ACTION_WAIT_MS) {
-        this->busy_warned_ = true;
+    } else if (!this->line_.warned && now - this->line_.busy_since_ms >= MAX_ACTION_WAIT_MS) {
+        this->line_.warned = true;
         ESP_LOGW(TAG, "Line busy for 5s, not connected to GDO?");
     }
 }
@@ -390,8 +373,8 @@ void Secplus2Door<Host>::line_busy_(uint32_t now)
 template <typename Host>
 void Secplus2Door<Host>::line_free_()
 {
-    this->line_busy_now_ = false;
-    this->busy_warned_ = false;
+    this->line_.busy_now = false;
+    this->line_.warned = false;
 }
 
 template <typename Host>
@@ -410,9 +393,9 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     Command cmd;
     uint32_t code;
     bool toggle_closes = false;
-    if (this->release_pending_) {
-        cmd = door_release(this->release_nibble_);
-        code = this->release_code_;
+    if (this->press_.release_pending) {
+        cmd = door_release(this->press_.nibble);
+        code = this->press_.code;
     } else {
         cmd = this->queue_[0].command();
         toggle_closes = this->queue_[0].toggle_closes;
@@ -424,26 +407,25 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     }
     this->last_tx_ms_ = now;
     this->line_free_();
-    if (this->release_pending_) {
-        this->release_pending_ = false;
+    if (this->press_.release_pending) {
+        this->press_.release_pending = false;
     } else {
         std::move(this->queue_.begin() + 1, this->queue_.end(), this->queue_.begin());
         this->queue_.resize(this->queue_.size() - 1);
     }
-    if (this->status_refresh_pending_ && this->queue_.size() < COMMAND_QUEUE_SIZE) {
-        this->status_refresh_pending_ = false;
+    if (this->queue_flags_.status_refresh_pending && this->queue_.size() < COMMAND_QUEUE_SIZE) {
+        this->queue_flags_.status_refresh_pending = false;
         this->refresh_status_(short_ms(now));
     }
     if (is_door_press(cmd)) {
         // Its release goes next, one gap later, with the same code
-        this->release_pending_ = true;
-        this->release_nibble_ = cmd.nibble;
-        this->release_code_ = code;
-        this->sent_press_unanswered_ = true;
-        this->sent_press_door_state_ = *this->host_()->ratgdo_->door_state;
-        this->sent_press_nibble_ = cmd.nibble;
-        this->sent_press_toggle_closes_ = toggle_closes;
-        this->sent_press_ms_ = now;
+        this->press_.release_pending = true;
+        this->press_.nibble = cmd.nibble;
+        this->press_.code = code;
+        this->press_.unanswered = true;
+        this->press_.door_state = *this->host_()->ratgdo_->door_state;
+        this->press_.toggle_closes = toggle_closes;
+        this->press_.ms = now;
     } else {
         this->host_()->increment_rolling_code_counter(1);
     }
@@ -454,10 +436,10 @@ template <typename Host>
 void Secplus2Door<Host>::status_received(const Command& cmd)
 {
     const DoorState door_state = to_DoorState(cmd.nibble, DoorState::UNKNOWN);
-    if (door_state != this->sent_press_door_state_ || door_state == DoorState::OPENING || door_state == DoorState::CLOSING) {
+    if (door_state != this->press_.door_state || door_state == DoorState::OPENING || door_state == DoorState::CLOSING) {
         // The door has answered the last press. A status with the state from before the press
         // can be one the opener sent before it got there
-        this->sent_press_unanswered_ = false;
+        this->press_.unanswered = false;
     }
     this->host_()->ratgdo_->received(door_state);
     this->host_()->ratgdo_->received(to_LightState((cmd.byte2 >> 1) & 1, LightState::UNKNOWN));

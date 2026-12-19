@@ -3,6 +3,7 @@
 #ifdef PROTOCOL_SECPLUSV2
 
 #include "esphome/core/helpers.h"
+#include "esphome/core/progmem.h"
 #include "ratgdo_state.h"
 
 #include <cstdint>
@@ -113,6 +114,9 @@ inline uint32_t ms_since(uint32_t then, uint32_t now)
     return elapsed < 0 ? 0 : elapsed;
 }
 
+// Why a queued command was removed, by Secplus2Door::Removal
+PROGMEM_STRING_TABLE(RemovalReasons, "replaced", "toggled back", "cancelled", "queue full", "waited too long");
+
 // The door commands, outgoing command queue, sync queries and status decoding of Secplus2, split
 // out so unit tests can build them against a fake host instead of ESPHome, as DoorControl is for
 // RATGDOComponent. Host is the class that derives from this one (CRTP): Secplus2 on the device. The
@@ -185,7 +189,7 @@ protected:
     // busy line. now is millis(), read once by the caller
     bool transmit_queued(uint32_t now);
     // A packet is waiting to go out: the queue, or a release
-    bool has_queued_packet() const { return !this->queue_.empty() || this->release_pending_; }
+    bool has_queued_packet() const { return !this->queue_.empty() || this->press_.release_pending; }
 
     Host* host_() { return static_cast<Host*>(this); }
 
@@ -237,8 +241,7 @@ protected:
         }
     };
     static_assert(sizeof(QueuedCommand) == 8, "a queue entry is 8 bytes; COMMAND_QUEUE_SIZE's RAM cost assumes it");
-    // Why queued commands are removed before they go out. The first ones are the user's own
-    // doing and log at debug level; from QUEUE_FULL on they are dropped and warn
+    // Why queued commands are removed before they go out, in RemovalReasons order
     enum class Removal : uint8_t {
         REPLACED, // by a newer absolute command of its type
         TOGGLED_BACK, // a toggle undid it
@@ -246,6 +249,9 @@ protected:
         QUEUE_FULL, // to make room for a door command, or the new command itself
         WAITED_TOO_LONG,
     };
+    static_assert(RemovalReasons::COUNT == static_cast<size_t>(Removal::WAITED_TOO_LONG) + 1, "one reason per Removal");
+    // The user's own doing logs at debug level; a command lost to a full queue or a long wait warns
+    static bool is_drop_(Removal why) { return why == Removal::QUEUE_FULL || why == Removal::WAITED_TOO_LONG; }
     // Every queued command leaves early through here: the marked ones go, and so do the toggles
     // behind a removed absolute command of their type. DoorControl hears of a removed door
     // command. True if a light or lock command was removed
@@ -262,21 +268,33 @@ protected:
     void line_busy_(uint32_t now);
     void line_free_();
 
+    // The last door press sent: its release goes out next with its code, and the same press is a
+    // repeat until a STATUS shows its result
+    struct SentPress {
+        uint32_t code;
+        uint32_t ms;
+        uint8_t nibble;
+        DoorState door_state; // when it went out
+        bool toggle_closes : 1;
+        bool release_pending : 1;
+        bool unanswered : 1;
+    };
+    // Whether the last attempt found the line busy, since when, and whether that was warned about
+    struct Line {
+        uint32_t busy_since_ms;
+        bool busy_now : 1;
+        bool warned : 1;
+    };
+    struct QueueFlags {
+        bool status_refresh_pending : 1; // a light or lock command was dropped from a full queue
+        bool boot_code_moved_on : 1; // never reset: once per boot
+    };
+
     uint32_t last_tx_ms_ { 0 };
-    uint32_t release_code_ { 0 }; // the rolling code the press went out with
-    uint32_t busy_since_ms_ { 0 }; // first failed attempt on a busy line
-    uint32_t sent_press_ms_ { 0 }; // the last door press that went out, and when
+    SentPress press_ { };
+    Line line_ { };
     StaticVector<QueuedCommand, COMMAND_QUEUE_SIZE> queue_;
-    uint8_t release_nibble_ { 0 };
-    uint8_t sent_press_nibble_ { 0 };
-    DoorState sent_press_door_state_ { DoorState::UNKNOWN }; // when it went out
-    bool sent_press_toggle_closes_ { false };
-    bool sent_press_unanswered_ { false }; // no STATUS since that press
-    bool release_pending_ { false };
-    bool status_refresh_pending_ { false }; // a light or lock command was dropped from a full queue
-    bool line_busy_now_ { false }; // the last attempt found the line busy
-    bool busy_warned_ { false };
-    bool boot_code_moved_on_ { false }; // never reset: once per boot
+    QueueFlags queue_flags_ { };
 };
 
 } // namespace esphome::ratgdo::secplus2
