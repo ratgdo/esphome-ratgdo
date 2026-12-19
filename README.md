@@ -45,9 +45,9 @@ The ESPHome firmware will allow you to open the door to any position after calib
 
 Most ESP32 boards use the **ESP-IDF** framework. The project originally depended on Arduino, but PR [#577](https://github.com/ratgdo/esphome-ratgdo/pull/577) replaced the SoftwareSerial dependency with hardware UART and RMT peripherals, eliminating the need for Arduino on ESP32. Removing the Arduino layer saves ~1.5KB RAM and ~44KB flash since Arduino is built as an IDF component on top of ESP-IDF, and the smaller firmware means faster OTA updates.
 
-The **v3.2 Disco** board uses the Arduino framework because its VL53L4CX distance sensor library and Wire I2C library require it.
+All ESP32 boards, including the **v3.2 Disco**, use ESP-IDF. The Disco reads its VL53L4CX distance sensor with ESPHome's built-in `vl53l4cx` sensor, so ESPHome 2026.12.0 or later is required.
 
-ESP8266 boards continue to use the Arduino framework as ESPHome requires it on that platform.
+ESP8266 boards continue to use the Arduino framework as ESPHome requires it on that platform. Since ESPHome 2026.12.0 they talk to the opener through ESPHome's own software UART, set up by the `uart:` block in each ESP8266 board yaml. A board yaml saved before then needs that block; re-import it from the [web installer](https://ratgdo.github.io/esphome-ratgdo/).
 
 ## Troubleshooting
 
@@ -68,3 +68,15 @@ ratgdo:
 > There were revisions in which this behavior was controlled using the `obst_sleep_low` flag on the `ratgdo` entry. This setting has been removed and the abovementioned configuration should be used instead. The example shown above is equivalent to `obst_sleep_low` being set to `false` when used with an ESP32 and `obst_sleep_low` being set to `true` when used with an ESP8266.
 >
 > If you were using `obst_sleep_low` to fix an issue previously, chances are that you don't have to configure anything additionally and you can just drop this setting from your config.
+
+### Diagnostic log level
+
+Each device exposes a **Log level** diagnostic selector in the Web UI and Home Assistant:
+
+- `Normal`: Default runtime logging.
+- `Verbose`: Adds protocol packet decoding and door position traces.
+- `Verbose with distance` (only with a distance sensor, such as the v3.2 Disco): Also logs each distance reading and the vehicle presence calculation (`pct_in_range` and `Off counter`).
+
+These levels apply to the default `DEBUG` logger level. A build with the logger set to `VERBOSE` or above logs all of these lines whatever the selection.
+
+The selected log level is not saved to flash and resets to `Normal` on reboot.
