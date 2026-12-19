@@ -136,11 +136,7 @@ struct PairedDeviceCount {
     uint8_t count;
 };
 
-struct TtcLimit {
-    uint16_t seconds;
-};
-
-struct TtcCountdown {
+struct TimeToClose {
     uint16_t seconds;
 };
 
@@ -159,29 +155,10 @@ ENUM_SPARSE(TtcState, uint8_t,
     (TTC_INITIALIZING_ENABLED, 0x0d), // after an opener reboot, until the door opens
     (TTC_INITIALIZING_DISABLED, 0x0e))
 
-// True when counting down
-inline constexpr bool ttc_is_counting(TtcState state)
-{
-    return state == TtcState::TTC_ENABLED_COUNTING;
-}
-
-// True when the door is holding open (and the countdown can be restarted).
-inline constexpr bool ttc_is_holding(TtcState state)
-{
-    return state == TtcState::TTC_ENABLED_HOLDING;
-}
-
-// True in the ENABLED_* states (ready, counting or holding), the ones a toggle acts on
+// True in the states a hold/release toggle acts on; the opener drops it otherwise
 inline constexpr bool ttc_is_enabled(TtcState state)
 {
-    return state == TtcState::TTC_ENABLED_READY || ttc_is_counting(state) || ttc_is_holding(state);
-}
-
-// True when the GDO hasn't confirmed a real TTC state yet; it drops a
-// TTC_ACTION sent in this state.
-inline constexpr bool ttc_is_initializing(TtcState state)
-{
-    return state == TtcState::TTC_INITIALIZING_ENABLED || state == TtcState::TTC_INITIALIZING_DISABLED;
+    return state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_COUNTING || state == TtcState::TTC_ENABLED_HOLDING;
 }
 
 } // namespace esphome::ratgdo

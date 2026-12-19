@@ -95,8 +95,6 @@ OBSERVED_BY_TYPE = {
     "paired_devices_keypads": "paired_keypads",
     "paired_devices_wall_controls": "paired_wall_controls",
     "paired_devices_accessories": "paired_accessories",
-    "ttc_countdown": "ttc_countdown",
-    "ttc_limit": "ttc_limit",
 }
 
 # Hub single_observables that only reserve a subscriber slot when an entity subscribes; each

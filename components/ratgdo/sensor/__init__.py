@@ -40,9 +40,6 @@ TYPES = {
     "paired_devices_keypads": ("Paired Keypads", cg.uint8),
     "paired_devices_wall_controls": ("Paired Wall Controls", cg.uint8),
     "paired_devices_accessories": ("Paired Accessories", cg.uint8),
-    # Security+ 2.0 only; NAN (unknown) when the opener has not reported them
-    "ttc_countdown": ("TTC Countdown", cg.float_),
-    "ttc_limit": ("TTC Limit", cg.float_),
 }
 
 # One generated function per published type, subscribed through the hub's set_<type>_publisher()

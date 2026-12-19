@@ -193,43 +193,6 @@ void RATGDOComponent::on_shutdown()
     this->protocol_.on_shutdown();
 }
 
-// The opener broadcasts TTC_COUNTDOWN about once a minute while counting (63s
-// apart in testing), so a 90s watchdog only fires when the broadcasts stop.
-// Then the TTC state is no longer trusted: back to unknown, and sync again.
-void RATGDOComponent::restart_ttc_watchdog()
-{
-    this->set_timeout(scheduler_ids::TTC_COUNTDOWN_WATCHDOG, TTC_COUNTDOWN_WATCHDOG_TIMEOUT * 1000, [this]() {
-        this->stop_ttc_watchdog_and_decrementer();
-        this->set_ttc_state_and_countdown(TtcState::TTC_UNKNOWN, TTC_COUNTDOWN_UNKNOWN);
-        this->ttc_limit = TTC_LIMIT_UNKNOWN;
-        this->sync();
-    });
-}
-
-// Counts the countdown down locally between the opener's broadcasts, which resync it
-void RATGDOComponent::start_ttc_decrementer()
-{
-    this->set_interval(scheduler_ids::TTC_COUNTDOWN_LOCAL_DECREMENT, TTC_COUNTDOWN_LOCAL_DECREMENT_INTERVAL * 1000, [this]() {
-        uint16_t current = *this->ttc_countdown;
-        if (current == TTC_COUNTDOWN_UNKNOWN) {
-            return;
-        }
-        if (current > TTC_COUNTDOWN_LOCAL_DECREMENT_INTERVAL) {
-            this->ttc_countdown = current - TTC_COUNTDOWN_LOCAL_DECREMENT_INTERVAL;
-        } else {
-            // Ran out: the opener sends CLOSING_ALERT and flashes and beeps for about 8s before closing
-            this->cancel_interval(scheduler_ids::TTC_COUNTDOWN_LOCAL_DECREMENT);
-            this->ttc_countdown = 0;
-        }
-    });
-}
-
-void RATGDOComponent::stop_ttc_watchdog_and_decrementer()
-{
-    this->cancel_timeout(scheduler_ids::TTC_COUNTDOWN_WATCHDOG);
-    this->cancel_interval(scheduler_ids::TTC_COUNTDOWN_LOCAL_DECREMENT);
-}
-
 void RATGDOComponent::received(const LearnState learn_state)
 {
     ESP_LOGD(TAG, "Learn state=%s",
@@ -342,45 +305,16 @@ void RATGDOComponent::received(const PairedDeviceCount pdc)
     }
 }
 
-void RATGDOComponent::received(const TtcLimit limit)
+void RATGDOComponent::received(const TimeToClose ttc)
 {
-    ESP_LOGD(TAG, "TTC limit: %ds", limit.seconds);
-    this->ttc_limit = limit.seconds;
+    ESP_LOGD(TAG, "Time to close (TTC): %ds", ttc.seconds);
 }
 
-void RATGDOComponent::received(const TtcCountdown countdown)
-{
-    ESP_LOGD(TAG, "TTC countdown: %ds", countdown.seconds);
-    if (ttc_is_holding(*this->ttc_state)) {
-        // The opener only broadcasts a countdown while counting, so the hold ttc_toggle_hold() assumed did not take
-        ESP_LOGW(TAG, "TTC countdown while holding; the opener is still counting");
-        this->set_ttc_state_and_countdown(TtcState::TTC_ENABLED_COUNTING, countdown.seconds);
-        this->start_ttc_decrementer();
-    } else {
-        this->ttc_countdown = countdown.seconds;
-    }
-    if (ttc_is_counting(*this->ttc_state)) {
-        this->restart_ttc_watchdog();
-    }
-}
-
-// The opener's TTC state is what the TTC entities follow
+// The TTC state sensor follows the opener's TTC_STATE broadcasts
 void RATGDOComponent::received(const TtcState state)
 {
     ESP_LOGD(TAG, "TTC state=%s", LOG_STR_ARG(TtcState_to_string(state)));
-    bool was_counting = ttc_is_counting(*this->ttc_state);
-    bool counting = ttc_is_counting(state);
-    // Only COUNTING has a countdown; it may have arrived before this state
-    this->set_ttc_state_and_countdown(state, counting ? *this->ttc_countdown : 0);
-    if (counting) {
-        if (!was_counting) {
-            // Once per countdown: restarting the interval on every broadcast would make the ticks jitter
-            this->start_ttc_decrementer();
-        }
-        this->restart_ttc_watchdog();
-    } else if (!ttc_is_initializing(state)) {
-        this->stop_ttc_watchdog_and_decrementer();
-    }
+    this->ttc_state = state;
 }
 
 void RATGDOComponent::received(const BatteryState battery_state)
@@ -708,34 +642,15 @@ void RATGDOComponent::lock_toggle()
     this->protocol_.lock_action(LockAction::TOGGLE);
 }
 
+// Hold or release, as the wall control's HOLD/REL key does. The state sensor
+// changes when the opener reports the new state.
 void RATGDOComponent::ttc_toggle_hold()
 {
     if (!ttc_is_enabled(*this->ttc_state)) {
         return;
     }
-
-    ESP_LOGD(TAG, "Toggle TTC");
+    ESP_LOGD(TAG, "Toggle TTC hold");
     this->protocol_.call(TtcActionTx { });
-
-    // The opener can take up to 25s to report a hold, so apply it now. A release
-    // waits for the opener, which decides between COUNTING and READY.
-    if (!ttc_is_holding(*this->ttc_state)) {
-        this->stop_ttc_watchdog_and_decrementer();
-        this->set_ttc_state_and_countdown(TtcState::TTC_ENABLED_HOLDING, 0);
-    }
-}
-
-// The countdown sensor shows unknown unless counting, so a state change
-// republishes it even when the countdown value stays the same
-void RATGDOComponent::set_ttc_state_and_countdown(TtcState state, uint16_t countdown)
-{
-    bool state_changed = (state != *this->ttc_state);
-    bool countdown_changed = (countdown != *this->ttc_countdown);
-    this->ttc_state = state;
-    this->ttc_countdown = countdown;
-    if (state_changed && !countdown_changed) {
-        this->ttc_countdown.notify();
-    }
 }
 
 // Learn functions

@@ -16,9 +16,8 @@ ENUM_SPARSE(CommandType, uint16_t,
     (OBST_1, 0x084), // sent when an obstruction happens?
     (OBST_2, 0x085), // sent when an obstruction happens?
     (BATTERY_STATUS, 0x09d),
-
     (TTC_GET_STATE, 0x0a0),
-    (TTC_STATE, 0x0a1),
+    (TTC_STATE, 0x0a1), // byte1 is a TtcState
 
     (LEARN, 0x181),
     (LOCK, 0x18c),
@@ -35,13 +34,11 @@ ENUM_SPARSE(CommandType, uint16_t,
     (PING, 0x392),
     (PING_RESP, 0x393),
 
-    (TTC_GET_LIMIT, 0x400), // get current autoclose time limit
-    (TTC_LIMIT, 0x401), // current TTC limit in seconds => (byte1<<8)+byte2; same as TTC_SET_LIMIT
-    (TTC_SET_LIMIT, 0x402), // command to set TTC in seconds => (byte1<<8)+byte2
+    (PAIR_2, 0x400),
+    (PAIR_2_RESP, 0x401),
+    (SET_TTC, 0x402), // ttc_in_seconds = (byte1<<8)+byte2
     (TTC_ACTION, 0x408), // byte1 4 toggles hold, 5 disables TTC
-    (TTC_GET_COUNTDOWN, 0x409), // query current countdown; response is a normal TTC_COUNTDOWN broadcast - confirmed via live test
-    (TTC_COUNTDOWN, 0x40a), // Periodic countdown broadcast message (sent every 60 seconds) while TTC counting down
-
+    (TTC, 0x40a), // Time to close
     (GET_OPENINGS, 0x48b),
     (OPENINGS, 0x48c), // openings = (byte1<<8)+byte2
 )

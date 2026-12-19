@@ -68,21 +68,6 @@ ota:
 
 sensor:
   - platform: ratgdo
-    id: ${id_prefix}_ttc_countdown
-    type: ttc_countdown
-    name: "Auto close countdown"
-    unit_of_measurement: "s"
-    device_class: duration
-    icon: mdi:timer-outline
-  - platform: ratgdo
-    id: ${id_prefix}_ttc_limit
-    type: ttc_limit
-    entity_category: diagnostic
-    name: "Auto close limit"
-    unit_of_measurement: "s"
-    device_class: duration
-    icon: mdi:timer-cog-outline
-  - platform: ratgdo
     id: ${id_prefix}_encoder
     type: encoder
     name: "Encoder"

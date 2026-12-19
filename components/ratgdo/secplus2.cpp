@@ -90,15 +90,9 @@ namespace secplus2 {
             synced = false;
         }
         // Not every Security+ 2.0 opener has TTC, so a missing reply must not hold up the sync.
-        // The TTC commands go out with nibble 1, as the wall control sends them.
+        // TTC commands go out with nibble 1, as the wall control sends them.
         if (*this->ratgdo_->ttc_state == TtcState::TTC_UNKNOWN) {
             this->send_command(Command { CommandType::TTC_GET_STATE, 1 });
-        }
-        if (*this->ratgdo_->ttc_limit == TTC_LIMIT_UNKNOWN) {
-            this->send_command(Command { CommandType::TTC_GET_LIMIT, 1 });
-        }
-        if (*this->ratgdo_->ttc_countdown == TTC_COUNTDOWN_UNKNOWN) {
-            this->send_command(Command { CommandType::TTC_GET_COUNTDOWN, 1 });
         }
         if (*this->ratgdo_->paired_total == PAIRED_DEVICES_UNKNOWN) {
             this->query_paired_devices(PairedDevice::ALL);
@@ -408,10 +402,8 @@ namespace secplus2 {
             this->ratgdo_->received(MotionState::DETECTED);
         } else if (cmd.type == CommandType::OPENINGS) {
             this->ratgdo_->received(Openings { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2), cmd.nibble });
-        } else if (cmd.type == CommandType::TTC_LIMIT) {
-            this->ratgdo_->received(TtcLimit { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2) });
-        } else if (cmd.type == CommandType::TTC_COUNTDOWN) {
-            this->ratgdo_->received(TtcCountdown { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2) });
+        } else if (cmd.type == CommandType::SET_TTC) {
+            this->ratgdo_->received(TimeToClose { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2) });
         } else if (cmd.type == CommandType::TTC_STATE) {
             auto state = to_TtcState(cmd.byte1, TtcState::TTC_UNKNOWN);
             if (state != TtcState::TTC_UNKNOWN) {
