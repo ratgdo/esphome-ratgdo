@@ -130,7 +130,7 @@ public:
 
     // The worst case, everything at once: a sync's 7 queries, a clear of all paired devices (4
     // clears, a status and 5 paired device queries), a learn pair and its status, and a door, a
-    // light and a lock command: 22. Each entry is 10 bytes, so 240 bytes of RAM
+    // light and a lock command: 22. Each entry is 8 bytes, so 192 bytes of RAM
     static constexpr uint8_t COMMAND_QUEUE_SIZE = 24;
     // From one packet to the next, and from a press to its release. The press to release and learn
     // steps were already 150 ms apart; the ratgdo firmware spaces its whole send queue the same
@@ -144,8 +144,8 @@ public:
     // Added to the rolling code once on every boot, before the first sync query: the counter is
     // saved to flash only now and then, so after a crash or reset the saved value can be behind
     // codes the opener already accepted. See sync_pass(); do not remove it or make it conditional.
-    // A guess at how many codes can go unsaved: the counter is written at most once per
-    // preferences flash_write_interval (1min in base.yaml), a YAML setting no build check can see
+    // The counter is written at most once per preferences flash_write_interval (1min in
+    // base.yaml); 60 covers any realistic burst of commands between two saves
     static constexpr uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
 
 protected:
@@ -182,15 +182,34 @@ protected:
         TOGGLE, // a door, light or lock toggle, relative to the state before it
         OTHER,
     };
+    // A Command's fields with the queue's own, laid out to fill 8 bytes: a Command alone pads to
+    // 6, so holding one would make an entry 10
     struct QueuedCommand {
-        Command cmd;
+        CommandType type;
+        uint8_t nibble;
+        uint8_t byte1;
+        uint8_t byte2;
+        uint8_t toggle_closes : 1; // see door_action()
+        uint8_t marked : 1; // chosen for remove_marked_()
         uint16_t queued_ms; // short_ms() when queued
-        bool toggle_closes; // see door_action()
-        bool marked; // chosen for remove_marked_()
+
+        QueuedCommand() = default;
+        QueuedCommand(const Command& cmd, uint16_t queued_at, bool closes)
+            : type(cmd.type)
+            , nibble(cmd.nibble)
+            , byte1(cmd.byte1)
+            , byte2(cmd.byte2)
+            , toggle_closes(closes)
+            , marked(false)
+            , queued_ms(queued_at)
+        {
+        }
+        Command command() const { return Command(this->type, this->nibble, this->byte1, this->byte2); }
+        bool is_door() const { return this->type == CommandType::DOOR_ACTION; }
 
         Kind kind() const
         {
-            switch (this->cmd.type) {
+            switch (this->type) {
             case CommandType::GET_STATUS:
             case CommandType::GET_OPENINGS:
             case CommandType::GET_PAIRED_DEVICES:
@@ -198,26 +217,27 @@ protected:
             case CommandType::DOOR_ACTION:
             case CommandType::LIGHT:
             case CommandType::LOCK:
-                return this->cmd.nibble == TOGGLE_NIBBLE && !this->toggle_closes ? Kind::TOGGLE : Kind::ABSOLUTE;
+                return this->nibble == TOGGLE_NIBBLE && !this->toggle_closes ? Kind::TOGGLE : Kind::ABSOLUTE;
             default:
                 return Kind::OTHER;
             }
         }
     };
-    // Why queued commands are removed before they go out: each logs its own line
+    static_assert(sizeof(QueuedCommand) == 8, "a queue entry is 8 bytes; COMMAND_QUEUE_SIZE's RAM cost assumes it");
+    // Why queued commands are removed before they go out. The first ones are the user's own
+    // doing and log at debug level; from QUEUE_FULL on they are dropped and warn
     enum class Removal : uint8_t {
         REPLACED, // by a newer absolute command of its type
         TOGGLED_BACK, // a toggle undid it
-        CANCELLED, // a Stop at rest
-        QUEUE_FULL, // to make room for a door command
+        CANCELLED, // a Stop at rest, or a Close at CLOSED
+        QUEUE_FULL, // to make room for a door command, or the new command itself
         WAITED_TOO_LONG,
     };
-    static bool is_door_(const Command& cmd) { return cmd.type == CommandType::DOOR_ACTION; }
     // Every queued command leaves early through here: the marked ones go, and so do the toggles
     // behind a removed absolute command of their type. DoorControl hears of a removed door
     // command. True if a light or lock command was removed
     bool remove_marked_(Removal why);
-    static void log_removed_(Removal why, const Command& cmd);
+    static void log_removed_(Removal why, CommandType type);
     void add_(const QueuedCommand& added);
     bool repeats_sent_press_(const Command& cmd, bool toggle_closes, uint32_t now) const;
     void refresh_status_(uint16_t queued_ms);

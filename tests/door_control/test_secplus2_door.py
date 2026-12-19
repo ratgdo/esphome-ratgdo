@@ -221,7 +221,7 @@ def test_full_queue_logs_and_drops(sp2: Door) -> None:
     for seconds in range(QUEUE_SIZE + 1):
         sp2.sp2_command(SET_TTC, 0, 0, seconds)
     assert [e.text for e in sp2.logs("queue full", m)] == [
-        "W Command queue full, dropping command: SET_TTC"
+        "W Dropping SET_TTC: queue full"
     ]
     sp2.free_line(QUEUE_SIZE * 150)
     assert sp2.transmits(m) == [
@@ -263,9 +263,9 @@ def test_newer_light_and_lock_commands_replace_queued_ones(sp2: Door) -> None:
         "LIGHT nibble=0 byte1=0 byte2=0 code=0",
         "LOCK nibble=0 byte1=0 byte2=0 code=1",
     ]
-    assert [e.text for e in sp2.logs("Replacing queued", m)] == [
-        "D Replacing queued command: LIGHT",
-        "D Replacing queued command: LOCK",
+    assert [e.text for e in sp2.logs(": replaced", m)] == [
+        "D Removing queued LIGHT: replaced",
+        "D Removing queued LOCK: replaced",
     ]
 
 
@@ -367,7 +367,7 @@ def test_stop_gets_into_a_full_queue(sp2: Door) -> None:
         sp2.sp2_command(SET_TTC, 0, 0, seconds)
     sp2.stop()
     assert [e.text for e in sp2.logs("queue full", m)] == [
-        "W Command queue full, dropping command: SET_TTC"
+        "W Dropping SET_TTC: queue full"
     ]
     sp2.free_line((QUEUE_SIZE + 2) * 150)
     assert sp2.transmits(m, codes=False) == [
@@ -442,8 +442,8 @@ def test_actions_waiting_too_long_are_dropped(
     dropped = [e.text for e in sp2.logs("too long", m)]
     assert dropped == (
         [
-            "W Line busy too long, dropping command: DOOR_ACTION",
-            "W Line busy too long, dropping command: LIGHT",
+            "W Dropping DOOR_ACTION: waited too long",
+            "W Dropping LIGHT: waited too long",
         ]
         if waited > 5000
         else []
@@ -568,8 +568,8 @@ def test_boot_moves_the_rolling_code_on_before_the_first_sync_query(sp2: Door) -
     sp2.sync_pass()
     sp2.wait(200)
     assert sp2.transmits(m)[0] == "GET_STATUS nibble=0 byte1=0 byte2=0 code=60"
-    assert [e.text for e in sp2.logs("Moving the rolling code on", m)] == [
-        "D Moving the rolling code on by 60, past codes sent but not saved before a restart"
+    assert [e.text for e in sp2.logs("rolling code moved on", m)] == [
+        "D Boot: rolling code moved on by 60"
     ]
 
 
@@ -583,7 +583,7 @@ def test_a_later_sync_does_not_move_the_code_again(sp2: Door) -> None:
     sp2.openings(0).sync_pass()  # a sync() later in the same boot
     sp2.wait(200)
     assert sp2.transmits(m) == ["GET_OPENINGS nibble=0 byte1=0 byte2=0 code=67"]
-    assert sp2.logs("Moving the rolling code on", m) == []
+    assert sp2.logs("rolling code moved on", m) == []
 
 
 def test_clear_all_paired_devices_sends_everything_spaced(sp2: Door) -> None:
@@ -672,8 +672,8 @@ def test_evicted_light_takes_its_toggle_and_reads_the_status(sp2: Door) -> None:
         sp2.sp2_command(SET_TTC, 0, 0, seconds)
     sp2.open()
     assert [e.text for e in sp2.logs("queue full", m)] == [
-        "W Command queue full, dropping command: LIGHT",
-        "W Command queue full, dropping command: LIGHT",
+        "W Dropping LIGHT: queue full",
+        "W Dropping LIGHT: queue full",
     ]
     sp2.free_line((QUEUE_SIZE + 2) * 150)
     assert sp2.transmits(m, codes=False) == [
@@ -697,4 +697,24 @@ def test_action_that_waited_too_long_in_a_long_queue_is_dropped(sp2: Door) -> No
     assert sp2.transmits(m, codes=False) == [
         "SET_TTC nibble=0 byte1=0 byte2=0",
         "GET_STATUS nibble=0 byte1=0 byte2=0",
+    ]
+
+
+def test_full_queue_keeps_a_queued_door_command(sp2: Door) -> None:
+    """A door command makes room by evicting the oldest non-door entry, never a door command."""
+    sp2.sp2_status("CLOSED").line_busy()
+    m = sp2.mark()
+    sp2.open()
+    for seconds in range(QUEUE_SIZE - 1):
+        sp2.sp2_command(SET_TTC, 0, 0, seconds)
+    sp2.toggle()
+    assert [e.text for e in sp2.logs("queue full", m)] == [
+        "W Dropping SET_TTC: queue full"
+    ]
+    sp2.free_line((QUEUE_SIZE + 4) * 150)
+    assert sp2.transmits(m, codes=False)[:4] == [
+        "DOOR_ACTION nibble=1 byte1=1 byte2=1",
+        "DOOR_ACTION nibble=1 byte1=0 byte2=1",
+        "DOOR_ACTION nibble=2 byte1=1 byte2=1",
+        "DOOR_ACTION nibble=2 byte1=0 byte2=1",
     ]

@@ -564,9 +564,9 @@ void DoorControl<Host>::door_close()
         }
 #endif
         this->door_action(close_action, use_toggle);
-    } else if (this->host_()->protocol_.cancel_queued_door_commands()) {
+    } else {
         // Already closed, so nothing is sent; an Open still waiting would undo the Close
-        ESP_LOGD(TAG, "Door already closed, cancelled the door commands not yet sent");
+        this->host_()->protocol_.cancel_queued_door_commands();
     }
 
     if (*this->host_()->closing_duration > 0) {
