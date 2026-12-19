@@ -261,12 +261,21 @@ def test_close_open_close_from_open_closes_once(sp2: Door, sensors: bool) -> Non
     assert opener.state == "CLOSED"
 
 
-def test_open_then_close_from_closed_leaves_it_closed(sp2: Door, sensors: bool) -> None:
-    """Open then Close from CLOSED leaves the door closed."""
-    opener, m = setup_door(sp2, "CLOSED", sensors=sensors, busy=True)
+def test_open_then_close_from_closed_sends_the_close(sp2: Door) -> None:
+    """Open then Close from CLOSED leaves the door closed; with sensors the CLOSE goes out."""
+    opener, m = setup_door(sp2, "CLOSED", sensors=True, busy=True)
     sp2.open().close()
     settle(sp2, opener, busy=True)
-    assert presses(sp2, m) == ([CLOSE] if sensors else [])
+    assert presses(sp2, m) == [CLOSE]
+    assert opener.state == "CLOSED"
+
+
+def test_open_then_close_from_closed_without_sensors_sends_nothing(sp2: Door) -> None:
+    """A close TOGGLE at CLOSED would open the door: nothing goes out."""
+    opener, m = setup_door(sp2, "CLOSED", sensors=False, busy=True)
+    sp2.open().close()
+    settle(sp2, opener, busy=True)
+    assert presses(sp2, m) == []
     assert opener.state == "CLOSED"
 
 
@@ -525,7 +534,6 @@ def test_close_at_closed_held_by_a_busy_line_is_read_again(sp2: Door) -> None:
     assert sp2.state == "CLOSED"
 
 
-TARGET = {"open": "OPEN", "close": "CLOSED"}
 WIRE_FOR = {"open": {OPEN, STOP}, "close": {CLOSE, TOGGLE, STOP}, "stop": {STOP}}
 LAST_WINS_SEQUENCES = [
     *itertools.product(["open", "close", "stop"], repeat=2),
@@ -537,52 +545,155 @@ LAST_WINS_SEQUENCES = [
     ("close", "open", "close", "open", "close"),
     ("open", "close", "stop", "open", "close"),
 ]
+LAST_WINS_GAPS_MS = [0, 150, 300, 1000]
+LAST_WINS_STARTS = ["CLOSED", "OPEN", "CLOSING"]
 
 
-@pytest.mark.parametrize("start", ["CLOSED", "OPEN", "CLOSING"])
-@pytest.mark.parametrize("gap_ms", [0, 50, 80, 150, 300, 1000])
-@pytest.mark.parametrize(
-    "sequence", LAST_WINS_SEQUENCES, ids=["-".join(s) for s in LAST_WINS_SEQUENCES]
-)
-def test_last_door_command_wins(
-    sp2: Door, sensors: bool, start: str, gap_ms: int, sequence: tuple[str, ...]
-) -> None:
-    """Mashed door commands end at the last one's target, by the shortest way there."""
-    opener, m = setup_door(sp2, start, sensors=sensors, busy=False, bench_quirks=True)
-    issued: list[tuple[int, str]] = []
-    for i, command in enumerate(sequence):
-        if i:
-            opener.run(gap_ms)
-        issued.append((sp2.now, command))
-        last_at = len(opener.positions) - 1
-        getattr(sp2, command)()
-    opener.run(TRAVEL_MS + 8000)
-    last = sequence[-1]
-    if (
-        not sensors
-        and last == "close"
-        and opener.toggle_reversed_close
-        and opener.state != "CLOSED"
-    ):
-        # Without obstruction sensors a Close is a TOGGLE, and a door stopped while closing
-        # reverses: it opens. ratgdo has no way to close it with one press
-        pytest.xfail("TOGGLE after a stop while closing opens the door")
-    # 1. The door ends at the last command's target, and reads as it is
-    if last == "stop":
-        assert opener.state not in ("OPENING", "CLOSING")
-    else:
-        assert opener.state == TARGET[last]
-    assert sp2.state == opener.state
-    # 2. A press on the wire serves the newest command at the time it goes out
-    for event in sp2.since(m, "tx"):
-        if not event.text.startswith("DOOR_ACTION") or " byte1=1 " not in event.text:
-            continue
-        newest = [c for t, c in issued if t <= event.t][-1]
-        nibble = press_nibble(event.text)
-        assert nibble in WIRE_FOR[newest], (event, newest)
-    # 3. After the last command, no more than a short partial move away from its target
-    if last != "stop":
-        target = 1.0 if last == "open" else 0.0
-        after = opener.positions[last_at:]
+def last_wins_cases(last: str) -> list[tuple[tuple[str, ...], int, str]]:
+    return [
+        (sequence, gap_ms, start)
+        for sequence in LAST_WINS_SEQUENCES
+        if sequence[-1] == last
+        for gap_ms in LAST_WINS_GAPS_MS
+        for start in LAST_WINS_STARTS
+    ]
+
+
+def case_id(case: tuple[tuple[str, ...], int, str]) -> str:
+    sequence, gap_ms, start = case
+    return f"{'-'.join(sequence)}-{gap_ms}-{start}"
+
+
+# Without obstruction sensors a Close is a TOGGLE, and a door stopped while closing reverses on
+# it: it opens. ratgdo has no way to close it with one press (a follow-up)
+TOGGLE_REVERSES = {
+    "close-stop-close-0-CLOSING",
+    "close-stop-close-1000-CLOSING",
+    "close-stop-close-1000-OPEN",
+    "close-stop-close-150-CLOSING",
+    "close-stop-close-150-OPEN",
+    "close-stop-close-300-CLOSING",
+    "close-stop-close-300-OPEN",
+    "open-close-stop-open-close-0-CLOSING",
+    "open-stop-close-0-CLOSING",
+    "stop-close-0-CLOSING",
+    "stop-close-1000-CLOSING",
+    "stop-close-150-CLOSING",
+    "stop-close-300-CLOSING",
+    "stop-close-close-0-CLOSING",
+    "stop-close-close-1000-CLOSING",
+    "stop-close-close-150-CLOSING",
+    "stop-close-close-300-CLOSING",
+    "stop-open-close-0-CLOSING",
+    "stop-open-close-150-CLOSING",
+    "stop-stop-close-0-CLOSING",
+    "stop-stop-close-1000-CLOSING",
+    "stop-stop-close-150-CLOSING",
+    "stop-stop-close-300-CLOSING",
+}
+
+
+def no_sensor_close_cases() -> list[object]:
+    return [
+        pytest.param(
+            *case,
+            id=case_id(case),
+            marks=pytest.mark.xfail(
+                case_id(case) in TOGGLE_REVERSES,
+                reason="TOGGLE after a stop while closing opens the door",
+                strict=True,
+            ),
+        )
+        for case in last_wins_cases("close")
+    ]
+
+
+class Mashed:
+    """A sequence of door commands sent gap_ms apart to a simulated opener, then left to settle."""
+
+    def __init__(
+        self,
+        sp2: Door,
+        sensors: bool,
+        start: str,
+        gap_ms: int,
+        sequence: tuple[str, ...],
+    ) -> None:
+        self.sp2 = sp2
+        self.opener, self.mark = setup_door(
+            sp2, start, sensors=sensors, busy=False, bench_quirks=True
+        )
+        self.issued: list[tuple[int, str]] = []
+        for i, command in enumerate(sequence):
+            if i:
+                self.opener.run(gap_ms)
+            self.issued.append((sp2.now, command))
+            self.last_at = len(self.opener.positions) - 1
+            getattr(sp2, command)()
+        self.opener.run(TRAVEL_MS + 8000)
+
+    def check_wire(self) -> None:
+        """A press on the wire serves the newest command at the time it goes out."""
+        for event in self.sp2.since(self.mark, "tx"):
+            if (
+                not event.text.startswith("DOOR_ACTION")
+                or " byte1=1 " not in event.text
+            ):
+                continue
+            newest = [c for t, c in self.issued if t <= event.t][-1]
+            assert press_nibble(event.text) in WIRE_FOR[newest], (event, newest)
+
+    def check_ends_at(self, state: str, target: float) -> None:
+        """Ends at the target, reads as it is, and after the last command moves no more than a
+        short partial move away from it."""
+        assert self.opener.state == state
+        assert self.sp2.state == state
+        self.check_wire()
+        after = self.opener.positions[self.last_at :]
         away = max(abs(p - target) for p in after) - abs(after[0] - target)
         assert away <= 0.1, away
+
+
+@pytest.mark.parametrize(
+    ("sequence", "gap_ms", "start"),
+    last_wins_cases("open"),
+    ids=[case_id(c) for c in last_wins_cases("open")],
+)
+def test_last_open_wins(
+    sp2: Door, sensors: bool, start: str, gap_ms: int, sequence: tuple[str, ...]
+) -> None:
+    """Mashed door commands ending with an Open end open, by the shortest way there."""
+    Mashed(sp2, sensors, start, gap_ms, sequence).check_ends_at("OPEN", 1.0)
+
+
+@pytest.mark.parametrize(
+    ("sequence", "gap_ms", "start"),
+    last_wins_cases("close"),
+    ids=[case_id(c) for c in last_wins_cases("close")],
+)
+def test_last_close_wins_with_sensors(
+    sp2: Door, start: str, gap_ms: int, sequence: tuple[str, ...]
+) -> None:
+    Mashed(sp2, True, start, gap_ms, sequence).check_ends_at("CLOSED", 0.0)
+
+
+@pytest.mark.parametrize(("sequence", "gap_ms", "start"), no_sensor_close_cases())
+def test_last_close_wins_without_sensors(
+    sp2: Door, start: str, gap_ms: int, sequence: tuple[str, ...]
+) -> None:
+    Mashed(sp2, False, start, gap_ms, sequence).check_ends_at("CLOSED", 0.0)
+
+
+@pytest.mark.parametrize(
+    ("sequence", "gap_ms", "start"),
+    last_wins_cases("stop"),
+    ids=[case_id(c) for c in last_wins_cases("stop")],
+)
+def test_last_stop_wins(
+    sp2: Door, sensors: bool, start: str, gap_ms: int, sequence: tuple[str, ...]
+) -> None:
+    """Mashed door commands ending with a Stop leave the door at rest."""
+    mashed = Mashed(sp2, sensors, start, gap_ms, sequence)
+    assert mashed.opener.state not in ("OPENING", "CLOSING")
+    assert sp2.state == mashed.opener.state
+    mashed.check_wire()

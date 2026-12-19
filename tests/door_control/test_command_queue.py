@@ -111,11 +111,16 @@ def test_newer_door_command_replaces_queued_ones_and_reports_it(q: Queue) -> Non
     assert q.contents() == [door_entry(CLOSE)]
 
 
-@pytest.mark.parametrize("type_", [LIGHT, LOCK, DOOR_ACTION])
-def test_two_queued_toggles_cancel(q: Queue, type_: int) -> None:
-    first = q.add(type_, TOGGLE)
-    second = q.add(type_, TOGGLE)
-    assert (first, second) == (0, DROPPED if type_ == DOOR_ACTION else READ_BACK)
+@pytest.mark.parametrize("type_", [LIGHT, LOCK])
+def test_two_queued_toggles_cancel_and_read_back(q: Queue, type_: int) -> None:
+    assert q.add(type_, TOGGLE) == 0
+    assert q.add(type_, TOGGLE) == READ_BACK
+    assert q.contents() == []
+
+
+def test_two_door_toggles_cancel_and_drop(q: Queue) -> None:
+    assert q.door(TOGGLE) == 0
+    assert q.door(TOGGLE) == DROPPED
     assert q.contents() == []
 
 
