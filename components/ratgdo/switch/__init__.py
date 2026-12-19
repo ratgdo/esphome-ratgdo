@@ -59,10 +59,9 @@ CONFIG_SCHEMA = cv.typed_schema(
 )
 
 
-def final_validate(config: ConfigType) -> ConfigType:
+def final_validate(config: ConfigType) -> None:
     if config[CONF_TYPE] == CONF_HOLD_AUTO_CLOSE:
         validate_hub_is_secplusv2(config, "hold_auto_close switch")
-    return config
 
 
 FINAL_VALIDATE_SCHEMA = final_validate

@@ -42,9 +42,8 @@ CONFIG_SCHEMA = cv.All(
 )
 
 
-def final_validate(config: ConfigType) -> ConfigType:
+def final_validate(config: ConfigType) -> None:
     validate_hub_is_secplusv2(config, "ttc_state text sensor")
-    return config
 
 
 FINAL_VALIDATE_SCHEMA = final_validate
