@@ -245,3 +245,20 @@ def test_relayed_query_is_logged(sp2: Door) -> None:
     assert sp2.log_texts("check ignored", m) == [
         "D Auto close check ignored: our own query passed on"
     ]
+
+
+def test_broadcast_between_our_query_and_its_relay_keeps_the_window(sp2: Door) -> None:
+    """While counting, ratgdo's own state query (a hold request), then the opener's periodic
+    countdown broadcast, then its relay of that query about 160 ms after it: still the query
+    passed on, not answered. Only a countdown that starts counting ends the window."""
+    ttc_report(sp2, COUNTING)
+    q = sp2.mark()
+    sp2.ttc_hold(True).wait(20)
+    t0 = sp2.since(q, "tx")[0].t
+    sp2.wait(t0 + 100 - sp2.now).ttc_countdown(240)
+    m = sp2.mark()
+    sp2.wait(t0 + 160 - sp2.now).ttc_check().wait(1000)
+    assert ANSWER not in ttc_names(sp2, m)
+    assert sp2.log_texts("check ignored", m) == [
+        "D Auto close check ignored: our own query passed on"
+    ]

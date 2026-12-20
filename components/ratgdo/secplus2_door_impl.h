@@ -689,18 +689,21 @@ template <typename Host>
 void Secplus2Door<Host>::ttc_countdown_received(uint16_t seconds)
 {
     this->sync_reply_received();
-    // The opener passes ratgdo's query on before anything else it sends: a TTC_GET_STATE after a
-    // countdown is its own check, even inside TTC_RELAYED_QUERY_MS (after a hold release it checks
-    // about 400 ms after ratgdo's query). Ends the window without another member
-    this->ttc_query_sent_ms_ = this->host_()->loop_time() - TTC_RELAYED_QUERY_MS;
     const TtcState state = *this->parent_()->ttc_state;
-    // Counting starting, the state following on its own. No state query here, which would go out
-    // just before the opener's own check and make that look like it passed ours on
-    if (ttc_countdown_shown(state, seconds)) {
-        this->parent_()->received(TtcCountdown { seconds });
+    if (!ttc_countdown_shown(state, seconds)) {
+        ESP_LOGD(TAG, "TTC countdown %us ignored: the state is %s", seconds, LOG_STR_ARG(TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN)));
         return;
     }
-    ESP_LOGD(TAG, "TTC countdown %us ignored: the state is %s", seconds, LOG_STR_ARG(TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN)));
+    if (state != TtcState::TTC_ENABLED_COUNTING) {
+        // Counting starting, the state following on its own. The opener checks next, so a
+        // TTC_GET_STATE after it is its own, even inside TTC_RELAYED_QUERY_MS of ratgdo's query
+        // (after a hold release it checked about 400 ms after it): end that window, without
+        // another member. Not on the broadcasts while counting, which can land between ratgdo's
+        // query and the opener passing it on. No state query here either, which would go out just
+        // before the opener's check and make that look like ratgdo's query passed on
+        this->ttc_query_sent_ms_ = this->host_()->loop_time() - TTC_RELAYED_QUERY_MS;
+    }
+    this->parent_()->received(TtcCountdown { seconds });
 }
 
 } // namespace esphome::ratgdo::secplus2
