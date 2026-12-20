@@ -118,21 +118,6 @@ inline Command ttc_set_limit_command(uint16_t seconds)
 {
     return ttc_command(CommandType::TTC_SET_LIMIT, static_cast<uint8_t>(seconds >> 8), static_cast<uint8_t>(seconds & 0xff));
 }
-// The packets Secplus2Door::ttc_received() handles: the opener's TTC reports and checks, and a
-// limit another device (a wall control) sets
-inline bool is_ttc_packet(CommandType type)
-{
-    switch (type) {
-    case CommandType::TTC_STATE:
-    case CommandType::TTC_LIMIT:
-    case CommandType::TTC_COUNTDOWN:
-    case CommandType::TTC_SET_LIMIT:
-    case CommandType::TTC_GET_STATE:
-        return true;
-    default:
-        return false;
-    }
-}
 
 // LEARN nibbles, as the wall control's learn button sends them
 static constexpr uint8_t LEARN_NIBBLE_IDLE = 0;

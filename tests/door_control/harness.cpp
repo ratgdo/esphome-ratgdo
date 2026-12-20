@@ -296,10 +296,10 @@ namespace ratgdo {
         {
             if (cmd.type() == secplus2::CommandType::STATUS) {
                 this->status_received(cmd);
-            } else if (secplus2::is_ttc_packet(cmd.type())) {
-                this->ttc_received(cmd); // as Secplus2::handle_command() passes them on
-            } else {
+            } else if (cmd.type() == secplus2::CommandType::OPENINGS || cmd.type() == secplus2::CommandType::PAIRED_DEVICES) {
                 this->count_received(cmd);
+            } else {
+                this->ttc_received(cmd); // as Secplus2::handle_command() passes the rest on
             }
         }
 

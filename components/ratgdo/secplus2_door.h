@@ -99,8 +99,10 @@ protected:
     void status_received(const Command& cmd);
     // An OPENINGS or PAIRED_DEVICES reply, which a sync waits for
     void count_received(const Command& cmd);
-    // A TTC report: TTC_STATE, TTC_LIMIT, TTC_COUNTDOWN, or a TTC_SET_LIMIT another device (a wall
-    // control) sent, which reads the new limit back. Anything else is ignored
+    // A TTC packet: TTC_STATE, TTC_LIMIT, TTC_COUNTDOWN, the opener's TTC_GET_STATE check, or a
+    // TTC_SET_LIMIT another device (a wall control) sent, which reads the new limit back. The one
+    // list of them: Secplus2::handle_command() passes on everything it does not handle itself, and
+    // anything else is ignored here
     void ttc_received(const Command& cmd);
     void ttc_state_received(const Command& cmd);
     void ttc_limit_received(uint16_t seconds);
