@@ -170,4 +170,9 @@ static_assert(TtcStateLabels::COUNT == static_cast<uint8_t>(TtcState::TTC_INITIA
 // The hold switch is on in this state only
 inline constexpr bool ttc_is_holding(TtcState state) { return state == TtcState::TTC_ENABLED_HOLDING; }
 
+// Obstruction sensor checks (obstruction_loop(), and the dry contact beam break check)
+static constexpr uint32_t OBSTRUCTION_CHECK_PERIOD = 50; // ms
+static constexpr uint32_t OBSTRUCTION_PULSES_LOWER_LIMIT = 3; // pulses in a check for an awake sensor
+static constexpr uint32_t ASLEEP_SETTLE_MS = 700; // after the sensor last read asleep, before an obstruction is reported
+
 } // namespace esphome::ratgdo
