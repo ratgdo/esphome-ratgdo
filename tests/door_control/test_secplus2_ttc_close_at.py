@@ -15,6 +15,7 @@ from .door import (
     TTC_COUNT_S_DEN as COUNT_S_DEN,
     TTC_COUNT_S_NUM as COUNT_S_NUM,
     TTC_COUNTDOWN_QUERY_PACKET as COUNTDOWN_QUERY,
+    TTC_COUNTING_CHECK_MS as COUNTING_CHECK_MS,
     TTC_DISABLED as DISABLED,
     TTC_ENABLED_COUNTING as COUNTING,
     TTC_ENABLED_HOLDING as HOLDING,
@@ -197,10 +198,10 @@ def test_countdown_unknown_once_counting_ends(sp2: Door) -> None:
 def test_countdown_while_holding_is_counting_starting(sp2: Door) -> None:
     """The opener does not count while holding, so the hold ended (a wall control released it):
     Counting and the countdown are shown as when Ready, with no warning and no state query, which
-    would go out just before the opener's own check."""
+    would go out just before the opener's own check (the read-back of Counting comes later)."""
     ttc_report(sp2, HOLDING)
     m = sp2.mark()
-    sp2.ttc_countdown(240).wait(1000)
+    sp2.ttc_countdown(240).wait(COUNTING_CHECK_MS - 1)
     assert sp2.log_texts(" TTC ", m) == []
     assert sp2.transmits(m) == []
     assert sp2.published(m) == ["ttc Counting", "countdown 240"]

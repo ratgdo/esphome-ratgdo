@@ -27,6 +27,13 @@ static constexpr uint32_t TTC_RELAYED_QUERY_MS = 500;
 // answered meanwhile (a paired 880LMW answered after 148 ms), so a wall control that is there
 // answers, and one that is gone (unpaired after a flash, or never installed) does not stop auto close
 static constexpr uint32_t TTC_ANSWER_DELAY_MS = 300;
+// Counting taken from a countdown (the opener's report of it can be lost) is read back once, this
+// long after the countdown or the opener's check that follows it: after ratgdo's answer, and far
+// enough past the check that neither can be taken for the other (TTC_RELAYED_QUERY_MS)
+static constexpr uint32_t TTC_COUNTING_CHECK_MS = TTC_ANSWER_DELAY_MS + TTC_RELAYED_QUERY_MS;
+// A countdown this recent (a little over the opener's 63.5 s broadcast period) means the opener
+// was counting: a check then left unanswered warns, since the opener turns auto close off at zero
+static constexpr uint32_t TTC_COUNTDOWN_RECENT_MS = 70000;
 
 // Secplus2's commands, sending, sync and status decoding, split out for the host tests (CRTP; Secplus2
 // on the device; definitions in secplus2_door_impl.h). Commands go out of a CommandQueue one packet
@@ -106,6 +113,10 @@ protected:
     void ttc_state_received(const Command& cmd);
     void ttc_limit_received(uint16_t seconds);
     void ttc_countdown_received(uint16_t seconds);
+    // Moves the read-back of Counting taken from a countdown (TTC_COUNTING_CHECK_MS) to start now,
+    // if it is still due
+    void delay_counting_check_();
+    void schedule_counting_check_();
     // A TTC_GET_STATE from the opener: its auto close check (TTC_ANSWER_DELAY_MS)
     void ttc_check_received();
     // Reads the limit or the countdown for the entities that show them; nothing asks when none does.
@@ -286,6 +297,8 @@ protected:
     // When ratgdo's last TTC_GET_STATE went out. All 32 bits: 16 would repeat every 65.5 s and take
     // an opener check that lands on a repeat for ratgdo's own query passed on, leaving it unanswered
     uint32_t ttc_query_sent_ms_ { 0 };
+    // When the last TTC_COUNTDOWN arrived, with bit 0 set; 0 before any
+    uint32_t ttc_countdown_ms_ { 0 };
     CommandQueue queue_;
     uint16_t ttc_limit_seconds_ { 0 }; // what a limit request sends: one of the select's times, 0 for Off
     DoorFlags door_flags_ { };

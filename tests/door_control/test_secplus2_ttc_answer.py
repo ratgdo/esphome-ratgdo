@@ -12,15 +12,19 @@ import pytest
 
 from .door import (
     TTC_ANSWER_DELAY_MS as DELAY_MS,
+    TTC_COUNTDOWN_RECENT_MS as COUNTDOWN_RECENT_MS,
+    TTC_COUNTING_CHECK_MS as COUNTING_CHECK_MS,
     TTC_DISABLED as DISABLED,
     TTC_ENABLED_COUNTING as COUNTING,
     TTC_ENABLED_HOLDING as HOLDING,
     TTC_ENABLED_READY as READY,
     TTC_QUERY_PACKET as STATE_QUERY,
     TTC_RELAYED_QUERY_MS as RELAYED_MS,
+    TTC_REPLY_MS as REPLY_MS,
     TTC_WALL_CONTROL_ACK as ACK,
     Door,
     ttc_names,
+    ttc_packets,
     ttc_report,
 )
 
@@ -222,17 +226,118 @@ def test_zero_countdown_while_ready_answers_nothing(sp2: Door) -> None:
     assert "ttc Counting" not in sp2.published(m)
 
 
+def counting_guessed(door: Door) -> Door:
+    """Counting taken from the countdown, the opener's check 77 ms later, and its Counting report
+    lost."""
+    return door.ttc_countdown(60).wait(77).ttc_check()
+
+
+@pytest.mark.parametrize(("reply", "label"), [(HOLDING, "Holding"), (READY, "Ready")])
+def test_guessed_counting_is_read_back(sp2: Door, reply: int, label: str) -> None:
+    """Counting taken from a countdown is a guess: with no report from the opener, the state is
+    read once, COUNTING_CHECK_MS after the check, and the reply ends the guess."""
+    ttc_report(sp2, READY)
+    t0 = sp2.now
+    m = sp2.mark()
+    counting_guessed(sp2).wait(COUNTING_CHECK_MS + REPLY_MS).ttc_state(reply).wait(
+        60000
+    )
+    assert ttc_packets(sp2, m, t0) == [
+        f"{77 + DELAY_MS} {ANSWER}",
+        f"{77 + COUNTING_CHECK_MS} {STATE_QUERY}",
+    ]
+    assert sp2.published(m)[-2:] == [f"ttc {label}", "countdown -1"]
+
+
+def test_guessed_counting_read_back_waits_out_the_window(sp2: Door) -> None:
+    """The read-back goes out at least RELAYED_MS after ratgdo's answer, so it can not be taken
+    for the opener's check, nor the opener's check for it."""
+    ttc_report(sp2, READY)
+    t0 = sp2.now
+    m = sp2.mark()
+    counting_guessed(sp2).wait(5000)
+    sent = [e.t - t0 for e in sp2.since(m, "tx")]
+    assert sent == [77 + DELAY_MS, 77 + COUNTING_CHECK_MS]
+    assert sent[1] - sent[0] >= RELAYED_MS
+
+
+def test_counting_report_cancels_the_read_back(sp2: Door) -> None:
+    """The opener's own Counting report, as when nothing is lost: no read-back."""
+    ttc_report(sp2, READY)
+    m = sp2.mark()
+    countdown_start(sp2).wait(60000)
+    assert ttc_names(sp2, m) == [ANSWER]
+
+
+def test_read_back_relayed_is_not_answered(sp2: Door) -> None:
+    """The opener passes the read-back query on about 160 ms later: taken for that, not for a
+    check, so nothing more is answered."""
+    ttc_report(sp2, READY)
+    m = sp2.mark()
+    counting_guessed(sp2).wait(COUNTING_CHECK_MS + 160).ttc_check().wait(60000)
+    assert ttc_names(sp2, m) == [ANSWER, STATE_QUERY]
+    assert sp2.log_texts("Auto close check ignored", m) == [
+        "D Auto close check ignored: our own query passed on"
+    ]
+
+
+def test_guessed_counting_read_back_is_not_resent(sp2: Door) -> None:
+    """One read, not retried: the opener's next report settles it anyway."""
+    ttc_report(sp2, READY)
+    m = sp2.mark()
+    counting_guessed(sp2).wait(120000)
+    assert ttc_names(sp2, m) == [ANSWER, STATE_QUERY]
+
+
+@pytest.mark.parametrize(("state", "label"), [(READY, "Ready"), (HOLDING, "Holding")])
+def test_unanswered_check_after_a_countdown_warns(
+    sp2: Door, state: int, label: str
+) -> None:
+    """The opener counted a moment ago and ratgdo does not show Counting: its report may be lost,
+    and unanswered the opener turns auto close off at zero."""
+    ttc_report(sp2, COUNTING).ttc_countdown(240).wait(1000)
+    ttc_report(sp2, state).wait(30000)
+    m = sp2.mark()
+    sp2.ttc_check().wait(1000)
+    assert sp2.log_texts("Auto close check not answered", m) == [
+        f"W Auto close check not answered: the state is {label} after a countdown"
+    ]
+
+
 @pytest.mark.parametrize(
     ("state", "label"), [(READY, "Ready"), (HOLDING, "Holding"), (DISABLED, "Disabled")]
 )
-def test_unanswered_check_warns(sp2: Door, state: int, label: str) -> None:
-    """A check left unanswered because ratgdo does not show Counting says so: unanswered, the
-    opener turns auto close off at zero."""
+def test_unanswered_check_with_no_countdown_logs_at_debug(
+    sp2: Door, state: int, label: str
+) -> None:
+    """No countdown seen: most likely another device asking for the state, nothing wrong."""
     ttc_report(sp2, state)
     m = sp2.mark()
     sp2.ttc_check().wait(1000)
     assert sp2.log_texts("Auto close check not answered", m) == [
-        f"W Auto close check not answered: the state is {label}"
+        f"D Auto close check not answered: the state is {label}"
+    ]
+
+
+def test_unanswered_check_long_after_a_countdown_logs_at_debug(sp2: Door) -> None:
+    ttc_report(sp2, COUNTING).ttc_countdown(240).wait(1000)
+    ttc_report(sp2, READY).wait(COUNTDOWN_RECENT_MS)
+    m = sp2.mark()
+    sp2.ttc_check().wait(1000)
+    assert sp2.log_texts("Auto close check not answered", m) == [
+        "D Auto close check not answered: the state is Ready"
+    ]
+
+
+def test_unanswered_check_while_disabled_after_a_countdown_logs_at_debug(
+    sp2: Door,
+) -> None:
+    ttc_report(sp2, COUNTING).ttc_countdown(240).wait(1000)
+    ttc_report(sp2, DISABLED).wait(1000)
+    m = sp2.mark()
+    sp2.ttc_check().wait(1000)
+    assert sp2.log_texts("Auto close check not answered", m) == [
+        "D Auto close check not answered: the state is Disabled"
     ]
 
 

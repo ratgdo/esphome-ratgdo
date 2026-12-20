@@ -129,6 +129,7 @@ namespace ratgdo {
             TIMEOUT_DOOR_CONFIRM_STATE,
             TIMEOUT_TTC_QUERY,
             TIMEOUT_TTC_ANSWER,
+            TIMEOUT_TTC_COUNTING_CHECK,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
     } // namespace scheduler_ids
@@ -163,6 +164,8 @@ namespace ratgdo {
             return "ttc_query";
         case TIMEOUT_TTC_ANSWER:
             return "ttc_answer";
+        case TIMEOUT_TTC_COUNTING_CHECK:
+            return "ttc_counting_check";
         default:
             return "anonymous";
         }
@@ -902,6 +905,8 @@ int dc_const(const char* name)
         { "TTC_WALL_CONTROL_ACK", static_cast<int>(TTC_WALL_CONTROL_ACK) },
         { "TTC_RELAYED_QUERY_MS", static_cast<int>(TTC_RELAYED_QUERY_MS) },
         { "TTC_ANSWER_DELAY_MS", static_cast<int>(TTC_ANSWER_DELAY_MS) },
+        { "TTC_COUNTING_CHECK_MS", static_cast<int>(TTC_COUNTING_CHECK_MS) },
+        { "TTC_COUNTDOWN_RECENT_MS", static_cast<int>(TTC_COUNTDOWN_RECENT_MS) },
         { "TTC_READ_BACK_MS", static_cast<int>(TTC_READ_BACK_MS) },
         { "TTC_CLOSE_AT_RESYNC_S", static_cast<int>(TtcCloseAt::RESYNC_S) },
         { "TTC_COUNT_S_NUM", static_cast<int>(TtcCloseAt::COUNT_S_NUM) },

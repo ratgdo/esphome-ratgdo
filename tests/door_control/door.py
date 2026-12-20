@@ -779,6 +779,11 @@ TTC_WALL_CONTROL_ACK = 0x01
 TTC_RELAYED_QUERY_MS = 500
 # ratgdo answers the opener's auto close check this long after it
 TTC_ANSWER_DELAY_MS = 300
+# Counting taken from a countdown is read back once, this long after the countdown or the
+# opener's check that follows it
+TTC_COUNTING_CHECK_MS = 800
+# A check left unanswered this soon after a countdown warns
+TTC_COUNTDOWN_RECENT_MS = 70000
 # A limit request reads the limit back this long after its packet went out
 TTC_READ_BACK_MS = 1500
 # TtcCloseAt: a broadcast moving the close time by no more than this republishes nothing, and
@@ -817,6 +822,8 @@ SP2_CONSTANTS = {
     "TTC_WALL_CONTROL_ACK": TTC_WALL_CONTROL_ACK,
     "TTC_RELAYED_QUERY_MS": TTC_RELAYED_QUERY_MS,
     "TTC_ANSWER_DELAY_MS": TTC_ANSWER_DELAY_MS,
+    "TTC_COUNTING_CHECK_MS": TTC_COUNTING_CHECK_MS,
+    "TTC_COUNTDOWN_RECENT_MS": TTC_COUNTDOWN_RECENT_MS,
     "TTC_READ_BACK_MS": TTC_READ_BACK_MS,
     "TTC_CLOSE_AT_RESYNC_S": TTC_CLOSE_AT_RESYNC_S,
     "TTC_COUNT_S_NUM": TTC_COUNT_S_NUM,

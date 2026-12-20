@@ -576,6 +576,8 @@ void Secplus2Door<Host>::ttc_state_received(const Command& cmd)
         return;
     }
     this->sync_reply_received();
+    // The opener's own report: Counting taken from a countdown needs no read-back
+    this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_COUNTING_CHECK);
     const TtcState was = *this->parent_()->ttc_state;
     this->parent_()->received(state);
     // Read the limit again when TTC comes back on (it can be turned on without a TTC_SET_LIMIT on the
@@ -663,6 +665,7 @@ void Secplus2Door<Host>::ttc_check_received()
         ESP_LOGD(TAG, "Auto close check ignored: our own query passed on");
         return;
     }
+    this->delay_counting_check_();
     // Later, so a wall control that is there answers first (its answer cancels this). The opener
     // checks as counting starts, before it reports Counting, so the state is checked when it is due
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_TTC_ANSWER, TTC_ANSWER_DELAY_MS, [this] {
@@ -671,9 +674,15 @@ void Secplus2Door<Host>::ttc_check_received()
             ESP_LOGI(TAG, "Answering the opener's auto close check as a wall control");
             // Checked again just before it goes out (send_due_())
             this->queue_command(ttc_command(CommandType::TTC_STATE, TTC_WALL_CONTROL_ACK));
+        } else if ((state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_HOLDING) && this->ttc_countdown_ms_ != 0
+            && this->host_()->loop_time() - this->ttc_countdown_ms_ < TTC_COUNTDOWN_RECENT_MS) {
+            // The opener was counting a moment ago: its Counting report may be lost, and unanswered
+            // it turns auto close off at zero
+            ESP_LOGW(TAG, "Auto close check not answered: the state is %s after a countdown",
+                LOG_STR_ARG(TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN)));
         } else {
-            // Unanswered, the opener turns auto close off at zero: say why
-            ESP_LOGW(TAG, "Auto close check not answered: the state is %s", LOG_STR_ARG(TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN)));
+            // Most likely another device asking for the state
+            ESP_LOGD(TAG, "Auto close check not answered: the state is %s", LOG_STR_ARG(TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN)));
         }
     });
 }
@@ -707,6 +716,7 @@ template <typename Host>
 void Secplus2Door<Host>::ttc_countdown_received(uint16_t seconds)
 {
     this->sync_reply_received();
+    this->ttc_countdown_ms_ = this->host_()->loop_time() | 1;
     const TtcState state = *this->parent_()->ttc_state;
     if (!ttc_countdown_shown(state, seconds)) {
         ESP_LOGD(TAG, "TTC countdown %us ignored: the state is %s", seconds, LOG_STR_ARG(TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN)));
@@ -723,8 +733,30 @@ void Secplus2Door<Host>::ttc_countdown_received(uint16_t seconds)
         // Counting, without waiting for the opener's report: that report can be lost (on the bench,
         // in garbage on the line just after the check), and the answer to the check needs Counting
         this->parent_()->received(TtcState::TTC_ENABLED_COUNTING);
+        // A guess until the opener reports a state: read it back once if it does not
+        this->schedule_counting_check_();
     }
     this->parent_()->received(TtcCountdown { seconds });
+}
+
+template <typename Host>
+void Secplus2Door<Host>::delay_counting_check_()
+{
+    if (this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_COUNTING_CHECK)) {
+        this->schedule_counting_check_();
+    }
+}
+
+template <typename Host>
+void Secplus2Door<Host>::schedule_counting_check_()
+{
+    this->parent_()->set_timeout(scheduler_ids::TIMEOUT_TTC_COUNTING_CHECK, TTC_COUNTING_CHECK_MS, [this] {
+        // A hold request reads the state itself
+        if (this->door_flags_.ttc_phase == TtcPhase::IDLE) {
+            ESP_LOGD(TAG, "Reading the TTC state: Counting was taken from a countdown");
+            this->queue_command(ttc_command(CommandType::TTC_GET_STATE));
+        }
+    });
 }
 
 } // namespace esphome::ratgdo::secplus2
