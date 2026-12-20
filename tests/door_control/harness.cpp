@@ -221,6 +221,7 @@ namespace ratgdo {
     // DryContact with the members its door handling uses
     struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
         friend class dry_contact::DryContactDoor<FakeProtocol>;
+        using dry_contact::DryContactDoor<FakeProtocol>::PULSE_AVERAGE_CHECKS;
 
         // An "action" event as well, when the action reached the opener (pulsed the button)
         void door_action(DoorAction action);
@@ -997,6 +998,31 @@ void dc_dry_stop_reverses_while_closing(FakeHost* h, int on)
 #ifndef RATGDO_USE_ENCODER
     h->flags_.stop_reverses_while_closing = on != 0;
 #endif
+}
+// An obstruction check, as obstruction_loop() passes it on
+int dc_dry_beam_break(FakeHost* h, uint32_t pulses, uint32_t elapsed_ms, int awake)
+{
+    return h->protocol_.beam_break(pulses, elapsed_ms, awake);
+}
+// The value of a constant the dry contact tests use, from the build (door.py DRY_CONSTANTS); -1 if
+// unknown
+int dc_dry_const(const char* name)
+{
+    using namespace esphome::ratgdo;
+    struct Named {
+        const char* name;
+        int value;
+    };
+    static const Named NAMED[] = {
+        { "PULSE_AVERAGE_CHECKS", FakeProtocol::PULSE_AVERAGE_CHECKS },
+        { "OBSTRUCTION_PULSES_LOWER_LIMIT", static_cast<int>(OBSTRUCTION_PULSES_LOWER_LIMIT) },
+    };
+    for (const auto& n : NAMED) {
+        if (std::strcmp(n.name, name) == 0) {
+            return n.value;
+        }
+    }
+    return -1;
 }
 #endif
 
