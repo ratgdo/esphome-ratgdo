@@ -159,6 +159,81 @@ class Opener:
                     self.door.sp2_status(self.state)
 
 
+FAR_GARAGE_MOTOR_START_MS = (
+    2100  # from an OPEN press to MOTOR_ON and the motor starting
+)
+
+
+class FarGarageOpener(Opener):
+    """The Far Garage opener on the bench. Its motor starts 2.1 s after an OPEN. A STOP before then
+    leaves it STOPPED at the closed limit: it reports STOPPED, answers every status query with
+    STOPPED until the next press, and opens fully on a CLOSE."""
+
+    def __init__(self, door: Door, state: str, *, sensors: bool) -> None:
+        super().__init__(door, state, sensors=sensors, bench_quirks=True)
+        self.bottom_stopped = False
+
+    def quirk(self, action: int) -> bool:
+        if action == OPEN and self.position == 0.0 and self.starts_at is None:
+            self.starts_at = self.door.now + FAR_GARAGE_MOTOR_START_MS
+            self.bottom_stopped = False
+            return True
+        if action == STOP and self.starts_at is not None:
+            self.starts_at = None
+            self.state = self.report_as = "STOPPED"
+            self.bottom_stopped = True
+        elif action in (CLOSE, TOGGLE) and self.bottom_stopped:
+            self.bottom_stopped = False
+            self.state = self.last_move = "OPENING"
+        else:
+            return False
+        self.report_at = self.door.now + BENCH_STATUS_DELAY_MS
+        return True
+
+
+def far_garage(sp2: Door, sensors: bool) -> tuple[FarGarageOpener, int]:
+    sp2.durations(TRAVEL_MS / 1000, TRAVEL_MS / 1000)
+    if sensors:
+        sp2.obstruction_sensor()
+    return FarGarageOpener(sp2, "CLOSED", sensors=sensors), sp2.mark()
+
+
+def open_then_close(sp2: Door, opener: Opener) -> None:
+    """The bench round: Open, Close 80 ms later, then 8 s to settle."""
+    sp2.open()
+    opener.run(80)
+    sp2.close()
+    opener.run(8000)
+
+
+def test_rounds_of_open_then_close_from_closed_never_send_a_close(
+    sp2: Door, sensors: bool
+) -> None:
+    """Far Garage C1R3: each Close goes out as a STOP before the motor starts, and the opener says
+    STOPPED at the closed limit. The door never left CLOSED, so no Close follows: a CLOSE there
+    opens this opener fully."""
+    opener, m = far_garage(sp2, sensors)
+    for _ in range(3):
+        open_then_close(sp2, opener)
+    assert presses(sp2, m) == [OPEN, STOP] * 3, sp2.trace(m)
+    assert opener.position == 0.0
+    assert sp2.state == "CLOSED"
+
+
+def test_close_after_an_open_then_close_round_sends_nothing(
+    sp2: Door, sensors: bool
+) -> None:
+    """Far Garage A80: after the round the opener answers every query STOPPED. A Close then sends
+    nothing: the door never left CLOSED."""
+    opener, m = far_garage(sp2, sensors)
+    open_then_close(sp2, opener)
+    sp2.close()
+    opener.run(8000)
+    assert presses(sp2, m) == [OPEN, STOP], sp2.trace(m)
+    assert opener.position == 0.0
+    assert sp2.state == "CLOSED"
+
+
 def presses(door: Door, mark: int) -> list[int]:
     """The door presses sent, by DoorAction nibble. Each one's release must follow it with the
     same nibble and rolling code."""

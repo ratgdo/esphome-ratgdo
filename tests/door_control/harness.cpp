@@ -373,6 +373,10 @@ namespace ratgdo {
             uint8_t obstruction_sensor_detected : 1;
             uint8_t move_to_position : 1;
             uint8_t status_read_armed : 1;
+#ifdef PROTOCOL_SECPLUSV2
+            uint8_t closed_not_left : 1;
+            uint8_t closed_from_stopped : 1;
+#endif
 #ifdef RATGDO_USE_ENCODER
             uint8_t reverse_encoder : 1;
             uint8_t enc_min_cal : 1;
@@ -782,7 +786,11 @@ int dc_const(const char* name)
     return -1;
 }
 // A MOTOR_ON packet from the opener, as Secplus2 handles it
-void dc_sp2_motor_on(FakeHost* h) { h->motor_state = esphome::ratgdo::MotorState::ON; }
+void dc_sp2_motor_on(FakeHost* h)
+{
+    h->door_motor_on();
+    h->motor_state = esphome::ratgdo::MotorState::ON;
+}
 // The line is busy: packets wait until dc_sp2_transmit()
 void dc_sp2_line_busy(FakeHost* h, int busy) { h->protocol_.line_busy = busy; }
 // What Secplus2::loop() does while a packet is queued

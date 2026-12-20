@@ -79,6 +79,15 @@ public:
     // A door press the protocol transmitted, as door_press_due() was given it; the expected
     // direction is DoorControl's from here
     void door_press_sent(DoorAction action, uint32_t now);
+    // A MOTOR_ON from the opener: the door left CLOSED, unless it came after our STOP went out
+    // (the motor can start just before the STOP lands, and the door does not move)
+    void door_motor_on()
+    {
+        const auto& press = this->host_()->door_press_;
+        if (!(press.unanswered && press.action == DoorAction::STOP)) {
+            this->host_()->flags_.closed_not_left = false;
+        }
+    }
 
     // How long a press counts as in flight, from the last one sent: the opener answers a single
     // press in about 1.1 s, a press and a STOP behind it in up to 2.2 s
@@ -118,9 +127,10 @@ protected:
     void query_status_unless_at_(DoorState end, float after_s);
     // Calls off query_status_unless_at_()'s read
     void cancel_status_read_();
-    // Security+ 2.0: an OPEN or CLOSED shown that the opener did not report itself (a STOPPED taken
-    // for CLOSED, an encoder end) has its status read CONFIRM_STATE_MS later, unless a report
-    // comes first (received())
+    // Security+ 2.0 encoder boards: an end the encoder shows that the opener did not report (manual
+    // operation latched, a recalculation) has its status read CONFIRM_STATE_MS later, unless a
+    // report comes first (received()). Not a STOPPED shown as CLOSED: the opener answers STOPPED
+    // there until the next press
     void confirm_inferred_end_(DoorState state);
     void send_action_(DoorAction action);
     void send_close_();

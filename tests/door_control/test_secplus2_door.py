@@ -530,7 +530,7 @@ def test_close_replacing_a_queued_move_to_position_calls_off_its_stop(
     sp2.sp2_status("CLOSED").durations(20, 20).line_busy()
     sp2.position(0.5)
     m = sp2.mark()
-    sp2.sp2_status("STOPPED").close().free_line(300)
+    sp2.sp2_status("OPENING").sp2_status("STOPPED").close().free_line(300)
     sp2.sp2_status("CLOSING").wait(15000)
     assert [
         t for t in sp2.transmits(m, codes=False) if t.startswith("DOOR_ACTION")
@@ -717,16 +717,20 @@ def test_toggle_for_a_close_is_dropped_once_the_door_closes_without_it(
     assert len(sp2.logs("not sending its TOGGLE", m)) == 1
 
 
-def test_stopped_at_closed_after_a_motor_on_is_closed(sp2: Door) -> None:
-    """A MOTOR_ON before the Close does not count: with no OPENING reported, the STOP's STOPPED
-    at position 0 is CLOSED, and the Close sends nothing more."""
+def test_stopped_at_closed_after_a_motor_on_still_closes(sp2: Door) -> None:
+    """A MOTOR_ON before our STOP goes out shows the door left CLOSED (its OPENING lost): the
+    STOPPED is shown as it is, and the Close follows."""
     sp2.obstruction_sensor().sp2_status("CLOSED")
     m = sp2.mark()
     sp2.open().wait(700).sp2_motor_on()
     sp2.close().wait(400).sp2_status("STOPPED").wait(1000)
     pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
-    assert pressed == [press_packet(OPEN), press_packet(STOP)]
-    assert sp2.state == "CLOSED"
+    assert pressed == [
+        press_packet(OPEN),
+        press_packet(STOP),
+        press_packet(CLOSE),
+    ]
+    assert sp2.state == "STOPPED"
 
 
 def test_open_then_close_with_motor_on_before_the_stopped_stays_closed(
@@ -760,20 +764,64 @@ def _status_queries(sp2: Door, m: int) -> list[str]:
     return [t for t in sp2.transmits(m, codes=False) if t == GET_STATUS]
 
 
-def test_closed_taken_from_a_stopped_is_read_again(sp2: Door) -> None:
-    """CLOSED that the opener did not report itself is checked: its status is read 3 s later."""
+def test_stopped_shown_as_closed_is_not_read_again(sp2: Door) -> None:
+    """The opener answers STOPPED there until the next press: a read would only show STOPPED."""
     m = _stopped_taken_for_closed(sp2)
-    sp2.wait(2900)
-    assert _status_queries(sp2, m) == []
-    sp2.wait(400)
-    assert _status_queries(sp2, m) == [GET_STATUS], sp2.trace(m)
-
-
-def test_closed_taken_from_a_stopped_is_not_read_after_a_report(sp2: Door) -> None:
-    """A report from the opener before the read calls it off."""
-    m = _stopped_taken_for_closed(sp2)
-    sp2.wait(1000).sp2_status("CLOSED").wait(5000)
+    sp2.wait(5000)
     assert _status_queries(sp2, m) == [], sp2.trace(m)
+    assert sp2.state == "CLOSED"
+
+
+def test_no_motor_on_interrupted_open_answered_stopped_drops_the_close(
+    sp2: Door,
+) -> None:
+    """An opener that never sends MOTOR_ON: the Open stopped at the bottom is answered STOPPED,
+    shown CLOSED, and a Close then sends nothing."""
+    sp2.obstruction_sensor().sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.open().wait(80).close().wait(1450).sp2_status("STOPPED").wait(5000)
+    sp2.close().wait(1000)
+    assert _pressed(sp2, m) == [press_packet(OPEN), press_packet(STOP)], sp2.trace(m)
+    assert sp2.state == "CLOSED"
+
+
+def test_close_at_a_closed_the_opener_reports_after_a_stopped_shown_closed_goes_out(
+    sp2: Door,
+) -> None:
+    """Only a STOPPED shown as CLOSED holds a Close back: once the opener reports CLOSED itself,
+    a Close at CLOSED sends its CLOSE as before (#298 reads the status after it)."""
+    sp2.obstruction_sensor().sp2_status("CLOSED")
+    sp2.open().wait(80).close().wait(1450).sp2_status("STOPPED").wait(1000)
+    sp2.sp2_status("CLOSED").wait(1000)
+    m = sp2.mark()
+    sp2.close().wait(400)
+    assert _pressed(sp2, m) == [press_packet(CLOSE)], sp2.trace(m)
+
+
+def test_no_motor_on_move_reported_opening_then_stopped_closes(sp2: Door) -> None:
+    """An opener that never sends MOTOR_ON: its OPENING report shows the door left the bottom, so
+    the STOPPED is shown as it is and a later Close goes out."""
+    sp2.obstruction_sensor().sp2_status("CLOSED")
+    sp2.open().wait(300).sp2_status("OPENING").wait(2000)
+    sp2.stop().wait(300).sp2_status("STOPPED").wait(1000)
+    assert sp2.state == "STOPPED"
+    m = sp2.mark()
+    sp2.close().wait(400)
+    assert _pressed(sp2, m) == [press_packet(CLOSE)], sp2.trace(m)
+
+
+def test_known_tradeoff_move_with_opening_and_motor_on_lost_drops_the_close(
+    sp2: Door,
+) -> None:
+    """The trade-off: the motor ran for a second, but neither OPENING nor MOTOR_ON came back,
+    only STOPPED. The door is shown CLOSED and a Close sends nothing; Toggle or the wall button
+    still move it."""
+    sp2.obstruction_sensor().sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.open().wait(1000).stop().wait(300).sp2_status("STOPPED").wait(1000)
+    sp2.close().wait(400)
+    assert _pressed(sp2, m) == [press_packet(OPEN), press_packet(STOP)], sp2.trace(m)
+    assert sp2.state == "CLOSED"
 
 
 @pytest.mark.parametrize(
@@ -788,6 +836,48 @@ def test_move_ended_by_the_openers_report_adds_no_read(
     m = sp2.mark()
     sp2.sp2_status(end).wait(6000)
     assert _status_queries(sp2, m) == [], sp2.trace(m)
+
+
+def _pressed(sp2: Door, m: int) -> list[str]:
+    return [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
+
+
+@pytest.mark.parametrize(
+    ("event", "args"),
+    [("sp2_status", ("OPENING",)), ("sp2_status", ("CLOSING",)), ("sp2_motor_on", ())],
+    ids=["opening", "closing", "motor_on"],
+)
+def test_door_seen_leaving_closed_shows_stopped_and_closes(
+    sp2: Door, event: str, args: tuple[str, ...]
+) -> None:
+    """An OPENING or CLOSING report, or a MOTOR_ON before our STOP goes out, shows the door left
+    CLOSED: the STOP's STOPPED is shown as it is, and the Close waiting behind it goes out."""
+    sp2.obstruction_sensor().sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.open().wait(50)
+    getattr(sp2, event)(*args)
+    sp2.wait(30).close().wait(1400).sp2_status("STOPPED").wait(500)
+    assert _pressed(sp2, m) == [
+        press_packet(OPEN),
+        press_packet(STOP),
+        press_packet(CLOSE),
+    ], sp2.trace(m)
+    assert sp2.state == "STOPPED"
+
+
+@pytest.mark.parametrize(
+    ("command", "action"), [("open", OPEN), ("toggle", TOGGLE)], ids=["open", "toggle"]
+)
+def test_open_and_toggle_go_out_from_a_stopped_shown_closed(
+    sp2: Door, command: str, action: int
+) -> None:
+    """The door never left CLOSED and shows CLOSED: an Open or a Toggle still goes out."""
+    sp2.obstruction_sensor().sp2_status("CLOSED")
+    sp2.open().wait(80).close().wait(1400).sp2_status("STOPPED").wait(5000)
+    assert sp2.state == "CLOSED"
+    m = sp2.mark()
+    getattr(sp2, command)().wait(400)
+    assert _pressed(sp2, m) == [press_packet(action)], sp2.trace(m)
 
 
 def test_stopped_at_closed_with_no_motor_on_is_closed(sp2: Door) -> None:
@@ -901,19 +991,20 @@ def test_press_answered_at_1_15_s_is_answered(sp2: Door) -> None:
     assert sp2.state == "OPENING"
 
 
-def test_press_and_stop_answered_at_2_2_s_stays_closed(sp2: Door) -> None:
-    """Open, MOTOR_ON, Close: the STOP's STOPPED can take 2.2 s, and still answers it: the door
-    never left CLOSED."""
+def test_press_and_stop_answered_at_2_2_s_still_closes(sp2: Door) -> None:
+    """Open, MOTOR_ON, Close: the STOP's STOPPED can take 2.2 s; the door left CLOSED (MOTOR_ON
+    before the STOP), so it stays STOPPED and closes."""
     sp2.obstruction_sensor().sp2_status("CLOSED")
     m = sp2.mark()
     sp2.open().wait(700).sp2_motor_on().close().wait(2200)
     sp2.sp2_status("STOPPED").wait(500)
-    assert sp2.actions(m) == ["OPEN", "STOP"], sp2.trace(m)
-    assert sp2.state == "CLOSED"
+    assert sp2.actions(m) == ["OPEN", "STOP", "CLOSE"], sp2.trace(m)
+    assert sp2.state == "STOPPED"
 
 
 def test_closed_buffered_before_a_late_stopped_stays_closed(sp2: Door) -> None:
-    """A CLOSED from before the STOP does not answer it: the STOPPED that does is CLOSED."""
+    """A CLOSED report after the MOTOR_ON sets the door at the bottom again, though it does not
+    answer the STOP: the STOPPED that does is shown CLOSED, and the Close sends nothing."""
     sp2.obstruction_sensor().sp2_status("CLOSED")
     m = sp2.mark()
     sp2.open().wait(700).sp2_motor_on().close().wait(1750)

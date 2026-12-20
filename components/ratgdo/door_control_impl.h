@@ -55,7 +55,22 @@ void DoorControl<Host>::received(const DoorState reported)
 #ifdef PROTOCOL_SECPLUSV2
     this->host_()->cancel_timeout(TIMEOUT_DOOR_CONFIRM_STATE); // the opener reported
 #endif
-    const DoorState door_state = this->press_answered_(reported);
+    DoorState door_state = this->press_answered_(reported);
+#ifdef PROTOCOL_SECPLUSV2
+    // An opener stopped at the closed limit before its motor started reports STOPPED there, and
+    // answers STOPPED until the next press: a door not seen leaving CLOSED is still closed. Only
+    // that STOPPED changes anything (closed_from_stopped)
+    this->host_()->flags_.closed_from_stopped = false;
+    if (door_state == DoorState::CLOSED) {
+        this->host_()->flags_.closed_not_left = true;
+    } else if (door_state == DoorState::OPENING || door_state == DoorState::CLOSING) {
+        this->host_()->flags_.closed_not_left = false;
+    } else if (door_state == DoorState::STOPPED && this->host_()->flags_.closed_not_left) {
+        ESP_LOGD(TAG, "Door never left CLOSED, showing its STOPPED as CLOSED");
+        this->host_()->flags_.closed_from_stopped = true;
+        door_state = DoorState::CLOSED;
+    }
+#endif
 #ifdef RATGDO_USE_ENCODER
     bool protocol_state_changed = false;
     if (this->host_()->protocol_door_state_ != door_state) {
@@ -631,6 +646,12 @@ void DoorControl<Host>::send_close_()
 template <typename Host>
 DoorAction DoorControl<Host>::door_press_due(DoorAction action)
 {
+    if (action == DoorAction::CLOSE && this->host_()->flags_.closed_from_stopped) {
+        // The opener says STOPPED at the closed limit, and opens fully on a CLOSE there. A CLOSED
+        // it reported itself still takes the CLOSE (#298 reads the status after it)
+        ESP_LOGD(TAG, "Door never left CLOSED, not sending the Close");
+        return DoorAction::UNKNOWN;
+    }
     // A move to a position sends a plain CLOSE, as it always has
     if (action != DoorAction::CLOSE || this->close_action_() == DoorAction::CLOSE || this->host_()->flags_.move_to_position) {
         return action;
@@ -917,7 +938,6 @@ template <typename Host>
 DoorState DoorControl<Host>::press_answered_(DoorState door_state)
 {
     auto& press = this->host_()->door_press_;
-    const bool stop_answered = press.unanswered && press.action == DoorAction::STOP;
     // A report answers the last press if it shows the press's effect: a move its way or its end,
     // or for a STOP or a toggle of unknown direction a change. A new STOPPED also does: the wall
     // stopped it. One like the state before can predate it, as can a move the other way (an
@@ -935,14 +955,6 @@ DoorState DoorControl<Host>::press_answered_(DoorState door_state)
     }
     if (answers || (door_state == DoorState::STOPPED && press.before != DoorState::STOPPED)) {
         press.unanswered = false;
-    }
-    if (stop_answered && door_state == DoorState::STOPPED && *this->host_()->door_state == DoorState::CLOSED
-        && *this->host_()->door_position == 0.0f) {
-        // A STOP answered STOPPED with no OPENING reported: still closed, even after a MOTOR_ON (the
-        // motor can start just before the STOP lands). A CLOSE now would make the opener open fully
-        ESP_LOGI(TAG, "Door never left CLOSED");
-        this->confirm_inferred_end_(DoorState::CLOSED);
-        return DoorState::CLOSED;
     }
     return door_state;
 }
@@ -1044,6 +1056,9 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
 
     if (delta == 0)
         return;
+#ifdef PROTOCOL_SECPLUSV2
+    this->host_()->flags_.closed_not_left = false; // the encoder saw the door move
+#endif
 
     this->host_()->encoder_sensor_->publish_state(static_cast<float>(raw));
 

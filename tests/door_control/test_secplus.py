@@ -278,6 +278,20 @@ def test_manual_move_end_from_the_encoder_is_read_again(sp2_enc: Door) -> None:
     )
 
 
+def test_encoder_end_is_not_read_after_an_opener_report(sp2_enc: Door) -> None:
+    """A report from the opener before the read calls it off."""
+    d = sp2_enc.calibrated(at=0)
+    d.received("CLOSED")
+    d.steps(100, +1, 150).wait(2100)
+    assert d.state == "OPEN"
+    assert d.timer_pending("confirm_state")
+    m = d.mark()
+    d.received("OPEN").wait(5000)
+    assert "GET_STATUS nibble=0 byte1=0 byte2=0" not in d.transmits(m, codes=False), (
+        d.trace(m)
+    )
+
+
 def test_end_recalculated_from_the_encoder_is_read_again(sp2_enc: Door) -> None:
     """A recalculation (the reverse switch) that shows CLOSED from the encoder count, over the
     opener's STOPPED, has the status read 3 s later."""
