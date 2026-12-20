@@ -66,6 +66,10 @@ public:
     // A door state from the opener, or (from_opener false) one the encoder count shows
     void received(const DoorState door_state, bool from_opener = true);
     void set_resolved_door_state(const DoorState door_state);
+#ifdef PROTOCOL_DRYCONTACT
+    // An obstruction reversal supersedes a command waiting for a stop
+    void cancel_pending_on_obstruction() { this->clear_pending_(); }
+#endif
     // The cover's saved position at boot. At 0 the door is taken as not seen leaving CLOSED: an
     // opener stopped at the limit before the restart answers STOPPED there
     void door_position_restored(float position)

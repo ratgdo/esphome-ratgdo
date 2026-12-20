@@ -508,3 +508,27 @@ def test_obstruction_during_a_move_to_a_position_sends_no_stop(dry: Door) -> Non
     dry.obstruction().wait(10000)
     assert dry.actions(m) == ["CLOSE"], dry.trace(m)
     assert dry.state == "OPENING", dry.trace(m)
+
+
+def test_obstruction_while_stop_pending_stays_opening(dry: Door) -> None:
+    """The reversal supersedes the inferred stop scheduled by the earlier press."""
+    dry.durations(10, 10).obstruction_sensor().open_limit(True)
+    dry.open_limit(False).wait(3000).stop().wait(100)
+    m = dry.mark()
+    dry.obstruction().wait(3000)
+    assert dry.states(m) == ["OPENING"], dry.trace(m)
+    assert dry.actions(m) == [], dry.trace(m)
+    dry.open_limit(True)
+    assert dry.state == "OPEN"
+
+
+def test_obstruction_while_position_pending_sends_no_close(dry: Door) -> None:
+    """The reversal cancels the move waiting behind the earlier stop."""
+    dry.durations(10, 10).obstruction_sensor().open_limit(True)
+    dry.open_limit(False).wait(3000).position(0.25).wait(100)
+    m = dry.mark()
+    dry.obstruction().wait(3000)
+    assert dry.states(m) == ["OPENING"], dry.trace(m)
+    assert dry.actions(m) == [], dry.trace(m)
+    dry.open_limit(True)
+    assert dry.state == "OPEN"

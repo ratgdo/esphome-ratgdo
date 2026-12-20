@@ -57,6 +57,7 @@ template <typename Host>
 void DryContactDoor<Host>::obstruction_changed(ObstructionState state)
 {
     if (state == ObstructionState::OBSTRUCTED && *this->parent_()->door_state == DoorState::CLOSING) {
+        this->parent_()->cancel_pending_on_obstruction();
         this->host_()->door_state_ = DoorState::OPENING;
         this->parent_()->received(this->host_()->door_state_);
     }
