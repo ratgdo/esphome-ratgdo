@@ -166,11 +166,15 @@ void Secplus2Door<Host>::queue_command(const Command& cmd, bool closes)
 }
 
 template <typename Host>
-bool Secplus2Door<Host>::cancel_queued_door_commands()
+DoorAction Secplus2Door<Host>::cancel_queued_door_commands()
 {
-    const uint8_t change = this->queue_.cancel_door();
-    this->apply_(change);
-    return change != 0;
+    if (!this->queue_.has_door()) {
+        return DoorAction::UNKNOWN;
+    }
+    const auto& door = this->queue_.door();
+    const DoorAction action = door.closes ? DoorAction::CLOSE : static_cast<DoorAction>(door.nibble);
+    this->apply_(this->queue_.cancel_door());
+    return action;
 }
 
 template <typename Host>

@@ -67,8 +67,9 @@ class Secplus1Door {
 public:
     // closes is not needed: nothing is queued, so a toggle sent for a Close is just a toggle
     void door_action(DoorAction action, bool closes = false);
-    // DoorControl calls off or replaces a door command not yet sent; none waits here
-    bool cancel_queued_door_commands() { return false; }
+    // DoorControl calls off a door command not yet sent; none waits here. A toggle sequence under
+    // way can be a STOP's: door_action() and DoorControl drop it where it is stale
+    DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     void drop_sequence();
     void set_door_moving(bool moving);
     void set_door_state_expiry();

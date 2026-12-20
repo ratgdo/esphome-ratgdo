@@ -20,8 +20,9 @@ class Secplus2Door {
 public:
     // closes: a TOGGLE sent for a Close
     void door_action(DoorAction action, bool closes = false);
-    // Drops the door commands not yet sent; true if there were any
-    bool cancel_queued_door_commands();
+    // Drops the door command not yet sent: which it was (CLOSE for a TOGGLE sent for a Close), or
+    // UNKNOWN
+    DoorAction cancel_queued_door_commands();
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;

@@ -217,7 +217,7 @@ def test_two_queued_door_toggles_cancel(sp2: Door) -> None:
     sp2.sp2_status("STOPPED").line_busy()
     m = sp2.mark()
     sp2.toggle().toggle()
-    assert sp2.actions(m) == ["TOGGLE", "TOGGLE"]
+    assert sp2.actions(m) == ["TOGGLE"]
     sp2.free_line(1000)
     assert sp2.transmits(m) == []
 

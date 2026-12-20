@@ -106,6 +106,7 @@ protected:
     void door_sent_(DoorAction action, bool closes);
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
+    bool supersede_unsent_();
     void query_status_unless_at_(DoorState end, float after_s);
     void send_action_(DoorAction action, bool closes);
     DoorAction close_action_();

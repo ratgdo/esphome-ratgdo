@@ -15,8 +15,8 @@ class DryContactDoor {
 public:
     // closes is not needed: nothing is queued, so a toggle sent for a Close is just a toggle
     void door_action(DoorAction action, bool closes = false);
-    // DoorControl calls off or replaces a door command not yet sent; none waits here
-    bool cancel_queued_door_commands() { return false; }
+    // DoorControl calls off a door command not yet sent; none waits here
+    DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     void set_open_limit(bool state);
     void set_close_limit(bool state);
     void send_door_state();
