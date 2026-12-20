@@ -1,0 +1,7 @@
+# The Encoder Reverse switch (base_drycontact_enc.yaml has it, base_enc.yaml does not), for Security+ 2.0
+# encoder builds that test the reverse direction by hand.
+switch:
+  - platform: ratgdo
+    id: ${id_prefix}_reverse_encoder
+    type: reverse_encoder
+    name: "Encoder Reverse"
