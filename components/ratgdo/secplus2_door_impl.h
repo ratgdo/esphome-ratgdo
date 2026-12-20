@@ -635,7 +635,8 @@ template <typename Host>
 void Secplus2Door<Host>::ttc_check_received()
 {
     if (this->host_()->loop_time() - this->ttc_query_sent_ms_ < TTC_RELAYED_QUERY_MS) {
-        return; // ratgdo's own query, passed on by the opener
+        ESP_LOGD(TAG, "Auto close check ignored: our own query passed on");
+        return;
     }
     // Later, so a wall control that is there answers first (its answer cancels this). The opener
     // checks as counting starts, before it reports Counting, so the state is checked when it is due
@@ -678,6 +679,10 @@ template <typename Host>
 void Secplus2Door<Host>::ttc_countdown_received(uint16_t seconds)
 {
     this->sync_reply_received();
+    // The opener passes ratgdo's query on before anything else it sends: a TTC_GET_STATE after a
+    // countdown is its own check, even inside TTC_RELAYED_QUERY_MS (after a hold release it checks
+    // about 400 ms after ratgdo's query). Ends the window without another member
+    this->ttc_query_sent_ms_ = this->host_()->loop_time() - TTC_RELAYED_QUERY_MS;
     const TtcState state = *this->parent_()->ttc_state;
     // The opener sends the first countdown about 0.2 s before it reports Counting: a nonzero one
     // while Ready is counting starting, and the state follows on its own. The same while Holding:

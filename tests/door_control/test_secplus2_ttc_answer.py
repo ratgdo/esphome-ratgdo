@@ -219,3 +219,31 @@ def test_answer_waiting_while_still_counting_goes_out(sp2: Door) -> None:
     m = sp2.mark()
     answer_waiting(sp2).wait(2000).line_busy(False).wait(1000)
     assert ttc_names(sp2, m).count(ANSWER) == 1
+
+
+def test_check_after_a_countdown_inside_the_relay_window_is_answered(sp2: Door) -> None:
+    """Hold turned off from ratgdo, as on the bench: ratgdo's state query at 0, the opener's
+    Holding reply at +163 ms (ratgdo's hold toggle follows), its countdown at +377 ms, its own check at +401 ms, Counting at +475 ms, no wall control. The
+    countdown came after the query, so the check is the opener's own, not the query passed on."""
+    ttc_report(sp2, HOLDING)
+    q = sp2.mark()
+    sp2.ttc_hold(False).wait(20)
+    query = sp2.since(q, "tx")[0]
+    assert query.text.startswith(STATE_QUERY)
+    t0 = query.t
+    sp2.wait(t0 + 163 - sp2.now).ttc_state(HOLDING)
+    sp2.wait(t0 + 377 - sp2.now).ttc_countdown(60)
+    sp2.wait(t0 + 401 - sp2.now)
+    m = sp2.mark()
+    sp2.ttc_check().wait(t0 + 475 - sp2.now).ttc_state(COUNTING).wait(1000)
+    answers = [e.t - t0 for e in sp2.since(m, "tx") if e.text.startswith(ANSWER)]
+    assert answers == [401 + DELAY_MS]
+
+
+def test_relayed_query_is_logged(sp2: Door) -> None:
+    ttc_report(sp2, COUNTING)
+    m = sp2.mark()
+    sp2.ttc_hold(False).wait(160).ttc_check()
+    assert sp2.log_texts("check ignored", m) == [
+        "D Auto close check ignored: our own query passed on"
+    ]
