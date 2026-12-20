@@ -1,0 +1,360 @@
+#include "fake_secplus2.h"
+#include "esphome/core/hal.h"
+#include "esphome/core/log.h"
+#include <algorithm>
+#include <cstdlib>
+#include <driver/gpio.h>
+#include <driver/uart.h>
+#include <esp_rom_gpio.h>
+#include <rom/ets_sys.h>
+#include <soc/gpio_sig_map.h>
+
+extern "C" {
+#include "secplus.h"
+}
+
+namespace esphome::fake_secplus2 {
+
+static const char* const TAG = "fake_secplus2";
+static constexpr uart_port_t PORT = UART_NUM_1;
+static const char* const DOORS[] = { "UNKNOWN", "OPEN", "CLOSED", "STOPPED", "OPENING", "CLOSING", "?6", "?7" };
+static const char* const ACTIONS[] = { "CLOSE", "OPEN", "TOGGLE", "STOP" };
+
+static const char* door_name(uint8_t d) { return DOORS[d & 7]; }
+
+void FakeSecplus2::setup()
+{
+    uart_config_t cfg = { };
+    cfg.baud_rate = 9600;
+    cfg.data_bits = UART_DATA_8_BITS;
+    cfg.parity = UART_PARITY_DISABLE;
+    cfg.stop_bits = UART_STOP_BITS_1;
+    cfg.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
+    cfg.source_clk = UART_SCLK_DEFAULT;
+    ESP_ERROR_CHECK(uart_driver_install(PORT, 512, 0, 0, nullptr, 0));
+    ESP_ERROR_CHECK(uart_param_config(PORT, &cfg));
+    // ratgdo inverts its line (a transistor on the real board), so the fake does too: idle pads read low
+    ESP_ERROR_CHECK(uart_set_line_inverse(PORT, UART_SIGNAL_TXD_INV | UART_SIGNAL_RXD_INV));
+    ESP_ERROR_CHECK(uart_set_pin(PORT, this->tx_, this->rx_, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
+    gpio_pulldown_en((gpio_num_t)this->rx_);
+    ESP_LOGI(TAG, "fake Security+ 2.0 opener on TX=%d RX=%d, door %s", this->tx_, this->rx_, door_name(this->door_));
+}
+
+bool FakeSecplus2::line_busy_()
+{
+    // ratgdo's preamble holds its pad high for 1.3 ms; a packet in flight is a busy line too
+    if (this->rx_n_ > 0)
+        return true;
+    for (int i = 0; i < 5; i++) {
+        if (gpio_get_level((gpio_num_t)this->rx_))
+            return true;
+        ets_delay_us(100);
+    }
+    return false;
+}
+
+bool FakeSecplus2::send_(uint16_t cmd, uint8_t nibble, uint8_t byte1, uint8_t byte2)
+{
+    if (this->line_busy_())
+        return false;
+    uint64_t fixed = ((uint64_t)(cmd & ~0xff) << 24) | this->client_id_;
+    uint32_t data = ((uint32_t)byte2 << 24) | ((uint32_t)byte1 << 16) | ((uint32_t)(nibble & 0xf) << 8) | (cmd & 0xff);
+    uint8_t packet[19];
+    uint32_t rolling = this->rolling_;
+    this->rolling_ = (this->rolling_ + 1) & 0xfffffff;
+    if (encode_wireline(rolling, fixed, data, packet) < 0) {
+        ESP_LOGW(TAG, "encode failed");
+        return true;
+    }
+    // Preamble as ratgdo sends it: pad high (wire low) 1.3 ms, then 130 us idle
+    gpio_set_level((gpio_num_t)this->tx_, 1);
+    esp_rom_gpio_connect_out_signal(this->tx_, SIG_GPIO_OUT_IDX, false, false);
+    ets_delay_us(1300);
+    gpio_set_level((gpio_num_t)this->tx_, 0);
+    ets_delay_us(130);
+    esp_rom_gpio_connect_out_signal(this->tx_, U1TXD_OUT_IDX, false, false);
+    uart_write_bytes(PORT, (const char*)packet, sizeof(packet));
+    uart_wait_tx_done(PORT, pdMS_TO_TICKS(100));
+    ESP_LOGI(TAG, "TX rc=%u cmd=%03x nib=%u b1=%02x b2=%02x", (unsigned)rolling, cmd, nibble, byte1, byte2);
+    return true;
+}
+
+int32_t FakeSecplus2::pos_now_()
+{
+    if (this->moving_ == 0)
+        return this->pos_ms_;
+    int32_t p = this->pos_ms_ + this->moving_ * (int32_t)(millis() - this->move_t0_);
+    return std::max<int32_t>(0, std::min<int32_t>(this->travel_ms_, p));
+}
+
+// The model follows every door state the fake reports
+void FakeSecplus2::apply_door_(uint8_t door)
+{
+    this->pos_ms_ = this->pos_now_();
+    this->move_t0_ = millis();
+    this->door_ = door;
+    this->pending_start_ = false;
+    if (door == 4 || door == 5) {
+        this->moving_ = door == 4 ? 1 : -1;
+        this->last_dir_ = this->moving_;
+    } else {
+        this->moving_ = 0;
+        if (door == 1)
+            this->pos_ms_ = this->travel_ms_;
+        else if (door == 2)
+            this->pos_ms_ = 0;
+    }
+}
+
+void FakeSecplus2::schedule_(uint32_t delay, EvKind kind, uint8_t a, uint8_t b, bool door)
+{
+    for (auto& ev : this->evs_) {
+        if (ev.kind == EV_NONE) {
+            ev = Ev { millis() + delay, kind, a, b, door };
+            return;
+        }
+    }
+    ESP_LOGW(TAG, "event queue full");
+}
+
+void FakeSecplus2::cancel_plan()
+{
+    for (auto& ev : this->evs_) {
+        if (ev.door)
+            ev.kind = EV_NONE;
+    }
+    this->pending_start_ = false;
+}
+
+bool FakeSecplus2::fire_(Ev& ev)
+{
+    switch (ev.kind) {
+    case EV_STATUS: {
+        uint8_t door = ev.a == 0xff ? this->door_ : ev.a;
+        if (!this->send_(0x081, door, 0, (uint8_t)((this->light_ << 1) | this->lock_)))
+            return false;
+        if (ev.a != 0xff)
+            this->apply_door_(door);
+        ESP_LOGI(TAG, "STATUS door=%s sent", door_name(door));
+        return true;
+    }
+    case EV_ARRIVE: {
+        if (!this->send_(0x081, ev.a, 0, (uint8_t)((this->light_ << 1) | this->lock_)))
+            return false;
+        this->apply_door_(ev.a);
+        ESP_LOGI(TAG, "STATUS door=%s sent (arrived)", door_name(ev.a));
+        return true;
+    }
+    case EV_MOTOR:
+        if (ev.a && this->moving_ == 0 && !this->pending_start_)
+            return true; // the repeat ends with the move
+        if (!this->send_(0x284, 0, 0, 0))
+            return false;
+        ESP_LOGI(TAG, "MOTOR_ON sent");
+        if (ev.a && this->moving_ != 0) {
+            ev.due = millis() + (this->moving_ > 0 ? 5000 : 6500); // repeats while the door moves
+            return false;
+        }
+        return true;
+    case EV_OPENINGS:
+        return this->send_(0x48c, 0, this->openings_ >> 8, this->openings_ & 0xff);
+    case EV_PAIRED: {
+        static const uint8_t counts[] = { 3, 2, 0, 1, 0 };
+        return this->send_(0x308, ev.a, 0, counts[ev.a < 5 ? ev.a : 0]);
+    }
+    default:
+        return true;
+    }
+}
+
+void FakeSecplus2::loop()
+{
+    this->read_();
+    const uint32_t now = millis();
+    for (auto& ev : this->evs_) {
+        if (ev.kind != EV_NONE && (int32_t)(now - ev.due) >= 0) {
+            Ev copy = ev;
+            bool done = this->fire_(ev);
+            if (done) {
+                if (ev.kind == copy.kind && ev.due == copy.due)
+                    ev.kind = EV_NONE;
+            }
+            this->read_();
+        }
+    }
+}
+
+void FakeSecplus2::read_()
+{
+    uint8_t b;
+    while (uart_read_bytes(PORT, &b, 1, 0) == 1) {
+        this->rx_last_ms_ = millis();
+        if (this->rx_n_ == 0) {
+            this->rx_sync_ = ((this->rx_sync_ << 8) | b) & 0xffffff;
+            if (this->rx_sync_ == 0x550100) {
+                this->rx_buf_[0] = 0x55;
+                this->rx_buf_[1] = 0x01;
+                this->rx_buf_[2] = 0x00;
+                this->rx_n_ = 3;
+            }
+            continue;
+        }
+        this->rx_buf_[this->rx_n_++] = b;
+        if (this->rx_n_ == 19) {
+            this->rx_n_ = 0;
+            this->rx_sync_ = 0;
+            uint32_t rolling = 0, data = 0;
+            uint64_t fixed = 0;
+            if (decode_wireline(this->rx_buf_, &rolling, &fixed, &data) < 0) {
+                ESP_LOGW(TAG, "RX decode failed");
+                continue;
+            }
+            this->handle_(rolling, fixed, data);
+        }
+    }
+    if (this->rx_n_ > 0 && millis() - this->rx_last_ms_ > 100) {
+        ESP_LOGW(TAG, "RX partial packet dropped (%d bytes)", this->rx_n_);
+        this->rx_n_ = 0;
+    }
+}
+
+void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data)
+{
+    const uint16_t cmd = ((fixed >> 24) & 0xf00) | (data & 0xff);
+    data &= ~0xf000;
+    const uint8_t nibble = (data >> 8) & 0xf;
+    const uint8_t byte1 = (data >> 16) & 0xff;
+    const uint8_t byte2 = (data >> 24) & 0xff;
+    const uint32_t id = (uint32_t)fixed;
+    if (cmd == 0x280) {
+        ESP_LOGI(TAG, "RX rc=%u id=%08x DOOR %s %s", (unsigned)rolling, (unsigned)id, ACTIONS[nibble & 3],
+            (byte1 & 1) ? "press" : "release");
+        if (!(byte1 & 1))
+            this->door_action_(nibble & 3);
+        return;
+    }
+    ESP_LOGI(TAG, "RX rc=%u id=%08x cmd=%03x nib=%u b1=%02x b2=%02x", (unsigned)rolling, (unsigned)id, cmd, nibble,
+        byte1, byte2);
+    switch (cmd) {
+    case 0x080: // GET_STATUS
+        this->schedule_(this->status_reply_ms_, EV_STATUS, 0xff, 0, false);
+        break;
+    case 0x48b: // GET_OPENINGS
+        this->schedule_(170, EV_OPENINGS, 0, 0, false);
+        break;
+    case 0x307: // GET_PAIRED_DEVICES
+        this->schedule_(150, EV_PAIRED, nibble, 0, false);
+        break;
+    case 0x281: // LIGHT
+        this->light_ = nibble == 2 ? !this->light_ : (nibble & 1);
+        this->schedule_(300, EV_STATUS, 0xff, 0, false);
+        break;
+    case 0x18c: // LOCK
+        this->lock_ = nibble == 2 ? !this->lock_ : (nibble & 1);
+        this->schedule_(300, EV_STATUS, 0xff, 0, false);
+        break;
+    default:
+        break;
+    }
+}
+
+void FakeSecplus2::start_move_(bool opening)
+{
+    this->cancel_plan();
+    this->pending_start_ = true;
+    const int32_t pos = this->pos_now_();
+    const uint32_t r = this->react_ms_;
+    const int32_t left = opening ? this->travel_ms_ - pos : pos;
+    this->schedule_(r, EV_STATUS, opening ? 4 : 5, 0, true);
+    this->schedule_(r + (opening ? 900 : 6200), EV_MOTOR, 1, 0, true);
+    this->schedule_(r + std::max<int32_t>(left, 500), EV_ARRIVE, opening ? 1 : 2, 0, true);
+    if (opening && this->door_ == 2)
+        this->openings_++;
+    ESP_LOGI(TAG, "model: %s from pos %d ms", opening ? "opening" : "closing", (int)pos);
+}
+
+void FakeSecplus2::door_action_(uint8_t action)
+{
+    if (!this->auto_)
+        return;
+    const bool moving = this->moving_ != 0 || this->pending_start_;
+    if (action == 2) { // TOGGLE
+        if (moving)
+            action = 3;
+        else if (this->door_ == 2)
+            action = 1;
+        else if (this->door_ == 1)
+            action = 0;
+        else
+            action = this->last_dir_ > 0 ? 0 : 1;
+    }
+    if (action == 3) { // STOP
+        if (this->pending_start_ && this->moving_ == 0) {
+            // the press before it never got the motor going: the opener answers at the limit
+            this->cancel_plan();
+            this->schedule_(this->react_ms_, EV_STATUS, this->early_stop_reply_, 0, true);
+            ESP_LOGI(TAG, "model: STOP before the motor started, answering %s", door_name(this->early_stop_reply_));
+        } else if (this->moving_ != 0) {
+            this->cancel_plan();
+            this->schedule_(this->react_ms_, EV_STATUS, 3, 0, true);
+            ESP_LOGI(TAG, "model: STOP while moving at pos %d ms", (int)this->pos_now_());
+        } else {
+            this->schedule_(this->react_ms_, EV_STATUS, 0xff, 0, true);
+            ESP_LOGI(TAG, "model: STOP at rest, repeating %s", door_name(this->door_));
+        }
+        return;
+    }
+    const bool opening = action == 1;
+    if ((opening && (this->door_ == 1 || this->moving_ > 0)) || (!opening && (this->door_ == 2 || this->moving_ < 0))) {
+        ESP_LOGI(TAG, "model: %s ignored (door %s)", ACTIONS[action], door_name(this->door_));
+        return;
+    }
+    this->start_move_(opening);
+}
+
+void FakeSecplus2::report(int door)
+{
+    this->cancel_plan();
+    this->schedule_(0, EV_STATUS, door, 0, true);
+}
+
+void FakeSecplus2::set_door(int door)
+{
+    this->cancel_plan();
+    this->apply_door_(door);
+    ESP_LOGI(TAG, "door set to %s (silent)", door_name(door));
+}
+
+void FakeSecplus2::motor_on() { this->schedule_(0, EV_MOTOR, 0, 0, false); }
+
+void FakeSecplus2::set_auto(bool on)
+{
+    this->auto_ = on;
+    ESP_LOGI(TAG, "auto %s", on ? "on" : "off");
+}
+
+void FakeSecplus2::play(const std::string& spec)
+{
+    this->cancel_plan();
+    const char* p = spec.c_str();
+    while (*p) {
+        char* end;
+        long ms = strtol(p, &end, 10);
+        if (*end != ':')
+            break;
+        p = end + 1;
+        if (*p == 'M') {
+            this->schedule_(ms, EV_MOTOR, 0, 0, true);
+            p++;
+        } else {
+            long d = strtol(p, &end, 10);
+            this->schedule_(ms, EV_STATUS, (uint8_t)d, 0, true);
+            p = end;
+        }
+        if (*p == ',')
+            p++;
+    }
+    ESP_LOGI(TAG, "play %s", spec.c_str());
+}
+
+} // namespace esphome::fake_secplus2

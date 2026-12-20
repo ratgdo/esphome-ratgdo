@@ -225,6 +225,92 @@ Back to the 0x37 panel:
   ("No door-at-rest status after the move; polling at the idle rate"); before it the injections never
   stopped.
 
+## Security+ 2.0 with a fake opener and encoder
+
+Two classic ESP32 boards run the Security+ 2.0 door logic of an encoder build without an opener: one
+is the ratgdo (`templates/bench_secplus2_enc.yaml`, `v25board_esp32_d1_mini` with `base_enc.yaml`), the
+other plays the opener (`templates/secplus2_fake_opener.yaml`). It was built to test the command queue
+and the encoder path of the "door never left CLOSED" mark (ratgdo/esphome-ratgdo#802).
+
+- **Wiring** (3.3 V on both sides): ratgdo D1 (GPIO22, TX) to the fake's GPIO21 (RX), ratgdo D2 (GPIO21,
+  RX) to the fake's GPIO22 (TX), grounds together. Both sides invert the UART, as the real board does.
+- **The ratgdo build** drives its own encoder pins (D5 = GPIO18, D6 = GPIO19) with
+  `templates/fake_encoder_esp32.yaml` and pulses D7 with `templates/obstruction_fake_esp32.yaml`, so
+  ratgdo finds an obstruction sensor and a Close goes out as CLOSE. Copy it next to a secrets.yaml with
+  `fake_encoder_esp32.*` and `obstruction_fake_esp32.yaml` / `obstfake_esp32.h`, and set CHECKOUT as for
+  the D1 mini bench build. `base_enc.yaml` has no Encoder Reverse switch; add
+  `templates/encoder_reverse_switch.yaml` to the packages to flip it by hand.
+- **The fake** is built from `templates/` itself (its component is in `templates/components/`), with a
+  secrets.yaml there. It uses the secplus library at the commit ratgdo builds with on ESP-IDF, its own
+  client id and rolling code, and sends the 1.3 ms preamble ratgdo sends. It logs every packet it
+  decodes: `RX rc=<rolling> id=<client> DOOR OPEN press` or `cmd=080 ...`, and `STATUS door=CLOSED sent`.
+- **Check the line** after both boot: the fake answers ratgdo's boot queries (GET_STATUS, GET_OPENINGS,
+  four GET_PAIRED_DEVICES), and no `RX decode failed` or `RX partial packet dropped` appears.
+- **Run** `scripts/secplus2_encoder.py run DUT FAKE OUT calib c1 c2 ...`. It sets ratgdo's Log level to
+  Verbose, decodes ratgdo's own `Encode` and `cmd=` lines inline (`=> TX rc=2181 DOOR OPEN press`,
+  `=> RX STATUS door=STOPPED`), and prints a `VERDICT` line per case. The boot cases also need
+  `--serial-port PORT --capture <esphome>/.agents/skills/hardware-test/scripts/serial_capture.py`, since
+  the boot lines come before the API. `secplus2_encoder.py view OUT c4` prints one case's timeline,
+  both sides decoded. Run `calib` (or `calibrev`) first: the cases start from the learned closed end.
+
+The fake's door, timed from captures of a real opener: a DOOR_ACTION release is answered 1.0 s later
+with OPENING (MOTOR_ON 0.9 s after it, then every 5 s) or CLOSING (MOTOR_ON 6.2 s after, then every
+6.5 s), and OPEN or CLOSED after the rest of `travel_ms` (12 s for a full travel). A STOP before the motor
+started is answered STOPPED (that opener's usual answer to an Open, then a Close 80 ms later; it
+sometimes answers CLOSED, `set_early_stop_reply` 2). A STOP while moving gives STOPPED; at rest, the
+door again. GET_STATUS is answered in 150 ms, GET_OPENINGS in 170 ms, LIGHT and LOCK with a STATUS 300 ms
+later. Its actions: `report(door)` sends a STATUS now and cancels the plan, `set_door(door)` changes only
+the next query's answer, `play("1200:4,2100:M,3600:3")` sends states (or M, MOTOR_ON) at those ms,
+`set_auto(false)` stops it answering door commands, and `set_travel_ms` / `set_react_ms` change the
+timing. Door nibbles: 1 OPEN, 2 CLOSED, 3 STOPPED, 4 OPENING, 5 CLOSING.
+
+An A80 is an Open, then a Close 80 ms later: the press pair that reaches a door at the bottom as an Open
+and a STOP. The verdicts are against the #802 change; on `main` read the presses and states, not the word.
+
+| Case | What it does | Expected with #802 |
+|---|---|---|
+| `calib` / `calibrev` | Calibration reset, a full open and close with soft-stop steps; the steps start 0.3 s after the command, so the direction check runs | `initial upper(max) boundary set to 120` and `lower(min) ... 0`; `calibrev` also logs `Auto-calibrated encoder direction: reverse_encoder=1`, ends -120 / 0 |
+| `m1` | Open; the opener answers STOPPED 1.5 s later without moving; then a Close | CLOSED shown, the Close sends nothing (main: STOPPED, CLOSE) |
+| `c1` | A80, encoder still | OPEN, STOP, `Door never left CLOSED`, CLOSED, no Close (main puts OPEN press, CLOSE press and OPEN release on one rolling code) |
+| `c2` | A80, 1 step off the bottom before the STOPPED | CLOSED, only OPEN and STOP |
+| `c3` | A80, 3 steps off before the STOPPED | STOPPED, and the queued CLOSE goes out |
+| `c4` | A80, STOPPED shown as CLOSED, then 3 steps up | at step 2 `Encoder shows the door off the bottom`, STOPPED |
+| `c5a` / `c5b` | A80 with no calibration / only the closed end learned, 3 steps before or after the STOPPED | CLOSED, a later Close sends nothing |
+| `c6` | c2, c4 and c3 after `calibrev` (the closed end at the top of the count) | as c2, c4, c3 |
+| `c7` / `c7s` | The opener reports CLOSED 1 step early, then the last step and a settling step; A80 0.5 s later / after ratgdo's status read | CLOSED, only OPEN and STOP |
+| `c9` / `c9s` | As c7 with CLOSED 3 steps early and soft-stop steps 300, 500, 800 ms apart | CLOSED, only OPEN and STOP |
+| `c8a` / `c8b` | Restart onto the opener's STOPPED with the count at / 3 steps off the closed end | CLOSED / STOPPED |
+| `boot<bits><a\|b\|c\|o>` | `set_saved_encoder` writes the count at the closed end (a), 1 step in (b), 2 off (c) or the open end (o), `min_cal` = bits; restart onto STOPPED, A80 3 s later | a, b with the direction bit (2) set: CLOSED, only OPEN and STOP; c, o or no bit: STOPPED, CLOSE |
+| `bootreal` / `bootrealrev` / `bootold` | The same boot on ratgdo's own save: after `calib` / after `calibrev` / a save from before #802 (flash without erasing) | CLOSED / CLOSED / STOPPED and CLOSE, as main |
+
+`boot<bits>` writes `min_cal` raw, so it carries the flag bits #802 keeps there: 1 is the old layout, 3
+direction known normal, 7 direction known reverse. Utility cases: `closed` (back to CLOSED at the closed
+end), `query`, `restart`, `sleep<S>`, `sanity`.
+
+Bench facts learned:
+
+- The API sometimes delivers the two A80 commands in one burst; ratgdo then replaces the queued Open with
+  the Close ("Removing queued OPEN") and never sends OPEN. The driver marks such a try INVALID and retries.
+- The Encoder sensor publishes only on a change (nan after a boot); the driver steps out and back to read
+  it.
+- The count is saved only when an end is learned or snapped, not after a stop mid travel: a reboot brings
+  back the last saved end, with no "moved while powered off" warning. So `c8b` boots at the closed end,
+  and a boot off the bottom needs `set_saved_encoder`.
+- On encoder builds the cover's restored position does not set the closed mark, so the mark starts LEFT
+  after every boot.
+- A CLOSING within 2 s of opening steps flips `reverse_encoder` (the direction check). The A80 cases hold
+  the fake's answer to the next Close for 3 s and recalibrate if a flip shows.
+- A Wi-Fi roam scan can drop the API connection mid case; the driver reconnects, but rerun that case.
+
+Limits against a real opener:
+
+- No single-wire bus: ratgdo does not hear its own packets (the real bus echoes them garbled) and the two
+  sides cannot collide; the fake only waits while ratgdo's line is busy.
+- The door's timings are fixed averages; a real opener varies its query answers by 0.1 to 0.6 s.
+- The driver injects the encoder steps, not the fake's door, so their timing against the opener's reports
+  is scripted. No soft stop at the bottom unless the case adds one.
+- No wall panel, no light, motion or obstruction reports from the fake, no TTC, no learn or pairing.
+
 ## Real opener cases (Security+ 2.0)
 
 - **Reading a command**: each one is a press then a release, `Send command: DOOR_ACTION, data: 01:01:xx`

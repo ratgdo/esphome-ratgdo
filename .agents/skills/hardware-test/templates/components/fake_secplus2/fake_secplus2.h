@@ -1,0 +1,89 @@
+#pragma once
+// Test-only fake Security+ 2.0 opener: hears ratgdo's wireline packets and answers as an opener does.
+#include "esphome/core/component.h"
+#include <cstdint>
+#include <string>
+
+namespace esphome::fake_secplus2 {
+
+enum EvKind : uint8_t { EV_NONE,
+    EV_STATUS,
+    EV_MOTOR,
+    EV_OPENINGS,
+    EV_PAIRED,
+    EV_ARRIVE };
+
+struct Ev {
+    uint32_t due;
+    EvKind kind;
+    uint8_t a;
+    uint8_t b;
+    bool door; // part of the door model's plan: cancelled by a new press, report() or play()
+};
+
+class FakeSecplus2 : public Component {
+public:
+    void set_pins(int tx, int rx)
+    {
+        this->tx_ = tx;
+        this->rx_ = rx;
+    }
+    void set_client_id(uint32_t id) { this->client_id_ = id; }
+    void setup() override;
+    void loop() override;
+    float get_setup_priority() const override { return setup_priority::HARDWARE; }
+
+    // Door nibbles: 1 OPEN, 2 CLOSED, 3 STOPPED, 4 OPENING, 5 CLOSING
+    void report(int door); // cancel the plan, set the door and send STATUS now
+    void set_door(int door); // set the door silently: the next GET_STATUS answer
+    void motor_on();
+    void set_auto(bool on); // react to DOOR_ACTION releases like an opener (default on)
+    void set_early_stop_reply(int door) { this->early_stop_reply_ = door; }
+    void set_travel_ms(int ms) { this->travel_ms_ = ms; }
+    void set_react_ms(int ms) { this->react_ms_ = ms; }
+    void set_status_reply_ms(int ms) { this->status_reply_ms_ = ms; }
+    // "1200:4,2100:M,3600:3": ms from now, then a door nibble or M (MOTOR_ON). Cancels the plan first
+    void play(const std::string& spec);
+    void cancel_plan();
+
+protected:
+    void read_();
+    void handle_(uint32_t rolling, uint64_t fixed, uint32_t data);
+    void door_action_(uint8_t action);
+    void start_move_(bool opening);
+    void schedule_(uint32_t delay, EvKind kind, uint8_t a, uint8_t b, bool door);
+    bool fire_(Ev& ev);
+    bool send_(uint16_t cmd, uint8_t nibble, uint8_t byte1, uint8_t byte2);
+    bool line_busy_();
+    int32_t pos_now_();
+    void apply_door_(uint8_t door);
+
+    int tx_ { 22 };
+    int rx_ { 21 };
+    uint32_t client_id_ { 0x00A5A5A5 };
+    uint32_t rolling_ { 0x2000 };
+    // the door
+    uint8_t door_ { 2 };
+    uint8_t light_ { 1 };
+    uint8_t lock_ { 0 };
+    uint16_t openings_ { 900 };
+    int8_t moving_ { 0 }; // +1 opening, -1 closing
+    int8_t last_dir_ { -1 };
+    bool pending_start_ { false };
+    int32_t pos_ms_ { 0 }; // 0 closed .. travel_ms_ open, at move_t0_
+    uint32_t move_t0_ { 0 };
+    // behaviour
+    bool auto_ { true };
+    int early_stop_reply_ { 3 };
+    int travel_ms_ { 12000 };
+    int react_ms_ { 1000 };
+    int status_reply_ms_ { 150 };
+    // receiver
+    uint8_t rx_buf_[19];
+    int rx_n_ { 0 };
+    uint32_t rx_sync_ { 0 };
+    uint32_t rx_last_ms_ { 0 };
+    Ev evs_[32] { };
+};
+
+} // namespace esphome::fake_secplus2

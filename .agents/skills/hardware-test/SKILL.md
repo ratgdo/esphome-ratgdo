@@ -1,7 +1,7 @@
 ---
 name: hardware-test
 description: >-
-  Test an esphome-ratgdo change on real boards: a spare ESP8266 with a fake door encoder and obstruction sensor, or a ratgdo on a real opener. Use before a pull request that changes what the firmware does (door state, timers, encoder calibration, obstruction, Security+ protocol, entities, saved settings), when asked to test, verify, A/B, retest or reproduce a ratgdo PR on hardware, and when posting hardware results on a PR.
+  Test an esphome-ratgdo change on real boards: a spare ESP8266 with a fake door encoder and obstruction sensor, a fake Security+ 1.0 or 2.0 opener on a second ESP32, or a ratgdo on a real opener. Use before a pull request that changes what the firmware does (door state, timers, encoder calibration, obstruction, Security+ protocol, entities, saved settings), when asked to test, verify, A/B, retest or reproduce a ratgdo PR on hardware, and when posting hardware results on a PR.
 ---
 
 # Hardware testing esphome-ratgdo
@@ -36,7 +36,7 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
    plan, but the PR still gets the board test AGENTS.md requires before it leaves draft.
 5. **One serial capture per port, bounded.** The ESPHome skill's `serial_capture.py PORT SECONDS OUT` in
    the background; stop it before flashing over that port. Never an open-ended `esphome logs`.
-6. **Test boards only for the fakes.** `templates/fake_encoder.yaml` and `templates/obstruction_fake.yaml`
+6. **Test boards only for the fakes.** `templates/fake_encoder*.yaml` and `templates/obstruction_fake*.yaml`
    drive the board's own input pins as outputs. Never put them in a build for a board wired to an opener.
 7. **Skip measurements the change cannot move.** A heap soak for a change that allocates nothing is time
    wasted; spend it on the state machine cases instead.
@@ -75,12 +75,13 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
 | Bare ESP8266 D1 mini (any USB serial adapter) | dry contact and dry contact + encoder logic, obstruction input, saved settings, entities, A/B flash and RAM | `templates/bench_drycontact_enc.yaml` with the fake encoder; flash over USB once, then OTA |
 | Bare D1 mini as a limit switch board | `base_drycontact.yaml` builds: limit switch door state, STOP handling without an encoder | the build plus `templates/limit_switch_fake.yaml`; `press=open_limit_on` / `close_limit_on` and the `_off` buttons move the fake door between the ends |
 | D1 mini + a spare ESP32 as a fake Security+ 1.0 opener | Security+ 1.0 door commands, toggle sequences, status decoding, callback expiry, A/B against main | `templates/secplus1_fake_opener.yaml` on the ESP32, three jumpers to the D1 mini, `scripts/secplus1_door.py` plays the door |
+| Two classic ESP32 boards: a ratgdo encoder build with a fake encoder, and a fake Security+ 2.0 opener | Security+ 2.0 command queue, door state from the opener's reports against the encoder count, the closed end, boot sync, saved encoder settings | `templates/bench_secplus2_enc.yaml` and `templates/secplus2_fake_opener.yaml`, three jumpers, `scripts/secplus2_encoder.py` runs the cases |
 | ratgdo v2.5 / v2.5i / v32 / disco on a real opener | Security+ 1.0 / 2.0 protocol, real door travel, wall button, light, lock, motion, learn | OTA only; the operator's yes per PR (rule 1) |
 
 The dry contact encoder logic does not need an opener: on a `*_drycontact_enc` build the encoder pins are
 the dry contact pins (D5 and D6 on the D1 mini), and the board can drive them itself. Security+ 1.0 door
-logic can run against a fake opener on a second board. Security+ 2.0, real travel timing and anything
-only a real opener reports must be tested on a real opener.
+and Security+ 2.0 door logic can run against a fake opener on a second board. Real travel timing, the
+single-wire bus and anything only a real opener reports must be tested on a real opener.
 
 ## Workflow
 
@@ -120,6 +121,9 @@ only a real opener reports must be tested on a real opener.
   move to position". Set `odur=` and `cdur=` in every position case.
 - A queued run script that waits on a marker file only it writes never starts. Gate each script on the
   previous script's marker, and check that the first case started.
+- An Open and a Close sent 80 ms apart that the API delivered in one burst: ratgdo replaces the queued
+  Open with the Close ("Removing queued OPEN"), so the case under test never ran. `secplus2_encoder.py`
+  marks such a try INVALID and retries it.
 - A Security+ 1.0 sequence that never ran: each toggle's wait for the next door state expires about 2 s
   later ("Door state callback expired, clearing"). A fake that reports its new state later than that
   tests the expiry, not the sequence.
@@ -159,6 +163,12 @@ on `main` is marked as such and is not a caveat), and the setup and exact plans 
 - `templates/secplus1_fake_opener.yaml` + `scripts/secplus1_door.py`: a fake Security+ 1.0 opener on a
   spare ESP32 and the host-side door it plays (recipes.md, "Security+ 1.0 with a fake opener").
 - `templates/bench_drycontact_enc.yaml`: a D1 mini bench build that pulls them in.
+- `templates/secplus2_fake_opener.yaml` + `templates/components/fake_secplus2` + `scripts/secplus2_encoder.py`: a
+  fake Security+ 2.0 opener on a spare ESP32 and the cases run against it (recipes.md, "Security+ 2.0
+  with a fake opener and encoder").
+- `templates/fake_encoder_esp32.yaml` + `obstruction_fake_esp32.yaml`: the fake encoder and beam for an
+  ESP32 encoder build, and `templates/bench_secplus2_enc.yaml`, the build that pulls them in;
+  `templates/encoder_reverse_switch.yaml` adds the Encoder Reverse switch base_enc.yaml lacks.
 - `templates/closing_delay.yaml`: the Closing delay number, for PRs that touch the delay (`cdelay=S`).
 - `templates/limit_switch_fake.yaml`: fake open and close limit switches for a `base_drycontact.yaml` build.
 - `reference/recipes.md`: the proven cases, with plans and what each result looks like.
