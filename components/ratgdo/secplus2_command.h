@@ -15,8 +15,8 @@ ENUM_SPARSE(CommandType, uint16_t,
     (OBST_1, 0x084), // sent when an obstruction happens?
     (OBST_2, 0x085), // sent when an obstruction happens?
     (BATTERY_STATUS, 0x09d),
-    (PAIR_3, 0x0a0),
-    (PAIR_3_RESP, 0x0a1),
+    (TTC_GET_STATE, 0x0a0),
+    (TTC_STATE, 0x0a1), // byte1 is a TtcState
 
     (LEARN, 0x181),
     (LOCK, 0x18c),
@@ -36,7 +36,7 @@ ENUM_SPARSE(CommandType, uint16_t,
     (PAIR_2, 0x400),
     (PAIR_2_RESP, 0x401),
     (SET_TTC, 0x402), // ttc_in_seconds = (byte1<<8)+byte2
-    (CANCEL_TTC, 0x408), // ?
+    (TTC_ACTION, 0x408), // byte1 4 toggles hold, 5 disables TTC
     (TTC, 0x40a), // Time to close
     (GET_OPENINGS, 0x48b),
     (OPENINGS, 0x48c), // openings = (byte1<<8)+byte2

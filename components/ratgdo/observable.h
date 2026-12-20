@@ -85,8 +85,9 @@ public:
 
 private:
     T value_;
-    Callback<T> observers_[MaxObservers] { };
+    // Next to value_, so a one-byte T shares its padding instead of a word after the array
     uint8_t count_ { 0 };
+    Callback<T> observers_[MaxObservers] { };
 };
 
 // Specialization for zero subscribers — no array, no count, notify is a no-op.

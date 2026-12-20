@@ -64,6 +64,9 @@ SECPLUS2_ONLY = {
     "dc_sp2_lock",
     "dc_sp2_query_status",
     "dc_sp2_command",
+    "dc_sp2_ttc_state",
+    "dc_sp2_ttc_hold",
+    "dc_sp2_sync_ttc_state",
     "dc_sp2_sync_pass",
     "dc_sp2_sync_start",
     "dc_sp2_clear_paired",
@@ -79,7 +82,13 @@ SECPLUS2_ONLY = {
     "dc_cq_dump",
     "dc_sp2_to_command_type",
 }
-DRYCONTACT_ONLY = {"dc_dry_open_limit", "dc_dry_close_limit", "dc_dry_discrete_pins"}
+DRYCONTACT_ONLY = {
+    "dc_dry_open_limit",
+    "dc_dry_close_limit",
+    "dc_dry_discrete_pins",
+    "dc_dry_beam_break",
+    "dc_dry_const",
+}
 # Security+ 1.0 and 2.0 both build these; dry contact does not
 SECPLUS_ONLY = {"dc_light"}
 ENCODER_ONLY = {
@@ -179,6 +188,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_restore_position": ([h, ctypes.c_float], None),
         "dc_received": ([h, ctypes.c_int], None),
         "dc_to_battery_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
+        "dc_to_ttc_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp1_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp2_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp1_status": ([h, ctypes.c_int], None),
@@ -215,9 +225,17 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
             [h, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int],
             None,
         ),
+        "dc_sp2_ttc_state": ([h, ctypes.c_int], None),
+        "dc_sp2_ttc_hold": ([h, ctypes.c_int], None),
+        "dc_sp2_sync_ttc_state": ([h], None),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
+        "dc_dry_const": ([ctypes.c_char_p], ctypes.c_int),
+        "dc_dry_beam_break": (
+            [h, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int],
+            ctypes.c_int,
+        ),
         "dc_load_calibration": ([h] + [ctypes.c_int] * 5, None),
         "dc_set_reverse": ([h, ctypes.c_int], None),
         "dc_reverse": ([h], ctypes.c_int),
@@ -523,6 +541,18 @@ class Door:
         """Security+ 2.0: any other command, by its CommandType value (secplus2_door.h)."""
         return self._call(self.lib.dc_sp2_command, command_type, nibble, byte1, byte2)
 
+    def ttc_state(self, byte1: int) -> Door:
+        """Security+ 2.0: a TTC_STATE packet, the state in byte1 (0x02 counting, 0x0a holding)."""
+        return self._call(self.lib.dc_sp2_ttc_state, byte1)
+
+    def ttc_hold(self, hold: bool) -> Door:
+        """Security+ 2.0: the hold auto close switch turned on or off."""
+        return self._call(self.lib.dc_sp2_ttc_hold, int(hold))
+
+    def sync_ttc_state(self) -> Door:
+        """Security+ 2.0: what Secplus2::sync() does for the TTC state after its first pass."""
+        return self._call(self.lib.dc_sp2_sync_ttc_state)
+
     def open_limit(self, reached: bool) -> Door:
         """The dry contact open limit switch input."""
         return self._call(self.lib.dc_dry_open_limit, int(reached))
@@ -530,6 +560,12 @@ class Door:
     def close_limit(self, reached: bool) -> Door:
         """The dry contact close limit switch input."""
         return self._call(self.lib.dc_dry_close_limit, int(reached))
+
+    def beam_break(self, pulses: int, elapsed_ms: int = 50, awake: bool = True) -> bool:
+        """Dry contact: an obstruction check, as obstruction_loop() passes it on (``awake``: the
+        sensor has not read asleep for 700 ms). True when it is a beam break.
+        """
+        return bool(self.lib.dc_dry_beam_break(self.h, pulses, elapsed_ms, int(awake)))
 
     def discrete_pins(self, controls: bool = True) -> Door:
         """Fit the optional discrete open and close outputs; with ``controls`` (discrete_controls)
@@ -670,6 +706,14 @@ GET_PAIRED_DEVICES = 0x307
 CLEAR_PAIRED_DEVICES = 0x30D
 SET_TTC = 0x402
 GET_OPENINGS = 0x48B
+TTC_GET_STATE = 0x0A0
+TTC_ACTION = 0x408
+# TtcState (ratgdo_state.h), the byte1 of a TTC_STATE packet
+TTC_ENABLED_COUNTING = 0x02
+TTC_DISABLED = 0x09
+TTC_ENABLED_HOLDING = 0x0A
+TTC_ENABLED_READY = 0x0C
+TTC_INITIALIZING_ENABLED = 0x0D
 # DoorAction, the nibble of a DOOR_ACTION press
 CLOSE, OPEN, TOGGLE, STOP, NO_DOOR_ACTION = 0, 1, 2, 3, 4
 # LightAction and LockAction: OFF and UNLOCK 0, ON and LOCK 1, TOGGLE 2
@@ -684,6 +728,13 @@ SP2_CONSTANTS = {
     "CLEAR_PAIRED_DEVICES": CLEAR_PAIRED_DEVICES,
     "SET_TTC": SET_TTC,
     "GET_OPENINGS": GET_OPENINGS,
+    "TTC_GET_STATE": TTC_GET_STATE,
+    "TTC_ACTION": TTC_ACTION,
+    "TTC_ENABLED_COUNTING": TTC_ENABLED_COUNTING,
+    "TTC_DISABLED": TTC_DISABLED,
+    "TTC_ENABLED_HOLDING": TTC_ENABLED_HOLDING,
+    "TTC_ENABLED_READY": TTC_ENABLED_READY,
+    "TTC_INITIALIZING_ENABLED": TTC_INITIALIZING_ENABLED,
     "CLOSE": CLOSE,
     "OPEN": OPEN,
     "TOGGLE": TOGGLE,
@@ -691,6 +742,17 @@ SP2_CONSTANTS = {
     "OFF": OFF,
     "ON": ON,
 }
+
+# Dry contact obstruction checks (DryContactDoor::beam_break()), checked against the build
+# (dc_dry_const())
+PULSE_AVERAGE_CHECKS = 40  # checks per learned block average of the pulse rate
+OBSTRUCTION_PULSES_LOWER_LIMIT = 3  # a check with no more pulses does not read clear
+DRY_CONSTANTS = {
+    "PULSE_AVERAGE_CHECKS": PULSE_AVERAGE_CHECKS,
+    "OBSTRUCTION_PULSES_LOWER_LIMIT": OBSTRUCTION_PULSES_LOWER_LIMIT,
+}
+# A sensor's pulses per 50 ms check, as measured on a Genie sensor (a test value, not a constant)
+OBSTRUCTION_RATE = 16
 
 
 # DoorControl::ENC_SAVED_*: RATGDOEncoderSettings::min_calibrated's direction bits
@@ -711,6 +773,9 @@ def press_nibble(packet: str) -> int:
 
 # A status query as transmits(codes=False) shows it
 STATUS_QUERY_PACKET = "GET_STATUS nibble=0 byte1=0 byte2=0"
+# A TTC state query and the hold toggle (byte1 4, as an 880LM wall control sends HOLD and REL)
+TTC_QUERY_PACKET = "TTC_GET_STATE nibble=1 byte1=0 byte2=0"
+HOLD_TOGGLE_PACKET = "TTC_ACTION nibble=1 byte1=4 byte2=0"
 
 
 def pressed(door: Door, mark: int = 0) -> list[str]:
