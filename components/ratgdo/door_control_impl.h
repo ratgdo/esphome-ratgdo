@@ -733,13 +733,6 @@ void DoorControl<Host>::door_action(DoorAction action, bool closes)
 template <typename Host>
 void DoorControl<Host>::send_action_(DoorAction action, bool closes)
 {
-    if (this->repeats_sent_press_(action, closes)) {
-        // Decided on a state from before the first press: sending it again would move the door
-        // twice. It still replaces the door commands queued since
-        this->host_()->protocol_.replace_queued_door_commands();
-        ESP_LOGI(TAG, "Door command already sent");
-        return;
-    }
     [[maybe_unused]] const DoorState state = *this->host_()->door_state; // read by dry contact builds
 #ifdef RATGDO_USE_ENCODER
     // Marked when the pulse goes out, which a closing delay holds back; Security+ 2.0 marks it
@@ -900,17 +893,6 @@ DoorState DoorControl<Host>::press_answered_(DoorState door_state)
         return DoorState::CLOSED;
     }
     return door_state;
-}
-
-// A Close sent as a TOGGLE again while the first is unanswered: a second TOGGLE would reverse
-// the door. OPEN, CLOSE and STOP go again, as the same press twice does nothing more, and a
-// retry recovers one the opener missed
-template <typename Host>
-bool DoorControl<Host>::repeats_sent_press_(DoorAction action, bool closes)
-{
-    const auto& press = this->host_()->door_press_;
-    return action == DoorAction::TOGGLE && closes && press.unanswered && press.action == DoorAction::TOGGLE && press.closes
-        && millis() - press.ms < PRESS_REPEAT_MS;
 }
 #endif
 

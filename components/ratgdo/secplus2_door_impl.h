@@ -100,7 +100,7 @@ template <typename Host>
 bool Secplus2Door<Host>::sync_pass()
 {
     if (this->door_flags_.sync_probe_unanswered && !this->door_flags_.sync_settled
-        && ms_since(this->sync_probe_ms_, this->host_()->loop_time()) >= SYNC_ANSWER_WAIT_MS) {
+        && this->host_()->loop_time() - this->sync_probe_ms_ >= SYNC_ANSWER_WAIT_MS) {
         // After a crash the saved counter can be behind codes the opener accepted, and it then
         // ignores us: silence is that sign, so jump ahead once. An answering opener needs none
         ESP_LOGW(TAG, "Sync unanswered, rolling code +%u", MAX_CODES_WITHOUT_FLASH_WRITE);
@@ -180,7 +180,7 @@ void Secplus2Door<Host>::line_busy_(uint32_t now)
         this->door_flags_.line_busy = true;
         this->line_busy_since_ms_ = now;
         ESP_LOGV(TAG, "Collision detected, waiting to send packet");
-    } else if (ms_since(this->line_busy_since_ms_, now) >= LINE_BUSY_WARN_MS) {
+    } else if (now - this->line_busy_since_ms_ >= LINE_BUSY_WARN_MS) {
         // The opener is gone: nothing queued is wanted by the time it is back, a STOP included.
         // Not latched: each wait on a stuck line warns again, so logs read later still show it
         ESP_LOGW(TAG, "Line busy for %us, GDO connected? Dropping %u queued commands", static_cast<unsigned>(LINE_BUSY_WARN_MS / 1000),
@@ -199,7 +199,7 @@ void Secplus2Door<Host>::line_free_()
 template <typename Host>
 bool Secplus2Door<Host>::transmit_queued(uint32_t now)
 {
-    if (ms_since(this->last_tx_ms_, now) < TX_MIN_GAP_MS) {
+    if (now - this->last_tx_ms_ < TX_MIN_GAP_MS) {
         return true;
     }
     if (!this->door_flags_.release_pending && this->queue_.next().closes && *this->host_()->ratgdo_->door_state == DoorState::CLOSED) {

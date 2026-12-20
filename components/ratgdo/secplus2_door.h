@@ -22,8 +22,6 @@ public:
     void door_action(DoorAction action, bool closes = false);
     // Drops the door commands not yet sent; true if there were any
     bool cancel_queued_door_commands();
-    // DoorControl's repeat of a press already sent: it replaces the door commands queued since
-    void replace_queued_door_commands() { this->apply_(this->queue_.replace_door()); }
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;

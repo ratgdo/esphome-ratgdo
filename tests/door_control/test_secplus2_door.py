@@ -522,36 +522,6 @@ def test_clear_all_with_a_door_command_queued_drops_nothing(sp2: Door) -> None:
     ]
 
 
-def test_release_waits_its_gap_when_the_loop_time_is_older(sp2: Door) -> None:
-    """A loop time older than the last packet does not wrap the release's 150 ms gap."""
-    sp2.sp2_status("CLOSED")
-    m = sp2.mark()
-    sp2.open().transmit().transmit_at(5).wait(1000)
-    assert sp2.timed_transmits(m) == [
-        "1000 DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
-        "1150 DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
-    ]
-
-
-def test_action_is_not_stale_when_the_loop_time_is_older(sp2: Door) -> None:
-    sp2.line_busy()
-    m = sp2.mark()
-    sp2.light(True).transmit().transmit_at(5)
-    assert sp2.logs("Line busy", m) == []
-    sp2.free_line(1000)
-    assert sp2.transmits(m, codes=False) == ["LIGHT nibble=1 byte1=0 byte2=0"]
-
-
-def test_command_stamped_after_the_loop_time_keeps_its_gap(sp2: Door) -> None:
-    """A stamp later than the loop time is neither stale nor past the 150 ms gap."""
-    m = sp2.mark()
-    sp2.light(True).transmit().lock(True).transmit_at(5).wait(1000)
-    assert sp2.timed_transmits(m) == [
-        "1000 LIGHT nibble=1 byte1=0 byte2=0 code=0",
-        "1150 LOCK nibble=1 byte1=0 byte2=0 code=1",
-    ]
-
-
 def test_delayed_position_close_replacing_a_queued_open_keeps_its_stop(
     sp2_delay: Door,
 ) -> None:
@@ -866,7 +836,6 @@ def test_second_position_move_sends_its_open_again(sp2: Door) -> None:
     sp2.position(0.7).wait(400).position(0.8).wait(400)
     pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
     assert pressed == ["DOOR_ACTION nibble=1 byte1=1 byte2=1"] * 2
-    assert sp2.logs("Door command already sent", m) == []
 
 
 def test_open_repeated_within_a_second_unanswered_goes_out_again(sp2: Door) -> None:

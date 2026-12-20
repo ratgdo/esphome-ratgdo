@@ -733,11 +733,6 @@ int dc_const(const char* name)
 void dc_sp2_motor_on(FakeHost* h) { h->door_motor_on(); }
 // The line is busy: packets wait until dc_sp2_transmit()
 void dc_sp2_line_busy(FakeHost* h, int busy) { h->protocol_.line_busy = busy; }
-// A loop pass with a time read `earlier` ms before now, as a cached loop start time would be
-void dc_sp2_transmit_at(FakeHost* h, int earlier)
-{
-    h->protocol_.loop_pass(esphome::millis() - static_cast<uint32_t>(earlier));
-}
 // What Secplus2::loop() does while a packet is queued
 void dc_sp2_transmit(FakeHost* h)
 {

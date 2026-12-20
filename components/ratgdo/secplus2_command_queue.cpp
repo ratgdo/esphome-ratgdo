@@ -65,7 +65,7 @@ uint8_t CommandQueue::add(const Command& cmd, bool closes)
         if (kind == Kind::TOGGLE && this->has_door() && this->door_.kind() == Kind::TOGGLE) {
             return this->remove_door_(Removal::TOGGLED_BACK); // two toggles cancel
         }
-        const uint8_t change = this->replace_door();
+        const uint8_t change = this->remove_door_(Removal::REPLACED);
         this->door_ = added;
         return change;
     }

@@ -17,7 +17,6 @@ public:
     void door_action(DoorAction action, bool closes = false);
     // DoorControl calls off or replaces a door command not yet sent; none waits here
     bool cancel_queued_door_commands() { return false; }
-    void replace_queued_door_commands() { }
     void set_open_limit(bool state);
     void set_close_limit(bool state);
     void send_door_state();

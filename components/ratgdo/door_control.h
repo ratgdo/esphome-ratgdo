@@ -83,8 +83,6 @@ public:
     // How long a press counts as in flight, from the last one sent: the opener answers a single
     // press in about 1.1 s, a press and a STOP behind it in up to 2.2 s
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
-    // How long the same press, unanswered, counts as a repeat
-    static constexpr uint32_t PRESS_REPEAT_MS = 1000;
     // How long what waits behind a STOP waits for the door to rest, from the STOP going out: past
     // its answer window, so a report deferred to the window's end still finds it
     static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
@@ -137,13 +135,11 @@ protected:
     // A reported door state: answers the last press, and resolves a STOPPED from a door that
     // never left the closed limit to CLOSED
     inline DoorState press_answered_(DoorState door_state) __attribute__((always_inline));
-    inline bool repeats_sent_press_(DoorAction action, bool closes) __attribute__((always_inline));
 #else
     // Only Security+ 2.0 reports the presses it sends; the others act on the reported state
     bool press_unanswered_() { return false; }
     bool toggle_unanswered_() { return false; }
     DoorState press_answered_(DoorState door_state) { return door_state; }
-    bool repeats_sent_press_(DoorAction, bool) { return false; }
 #endif
 #ifdef RATGDO_USE_ENCODER
     uint32_t encoder_stopped_ms_();

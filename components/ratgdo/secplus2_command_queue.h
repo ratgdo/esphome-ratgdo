@@ -54,8 +54,6 @@ public:
     size_t room() const { return SIZE - this->entries_.size(); }
 
     uint8_t add(const Command& cmd, bool closes = false);
-    // Removes the door command, as a newer one does
-    uint8_t replace_door() { return this->remove_door_(Removal::REPLACED); }
     uint8_t cancel_door() { return this->remove_door_(Removal::CANCELLED); }
     // Drops every command, the door's included; DOOR_REMOVED if there was one
     uint8_t clear()

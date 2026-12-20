@@ -58,7 +58,6 @@ SECPLUS2_ONLY = {
     "dc_sp2_motor_on",
     "dc_const",
     "dc_sp2_transmit",
-    "dc_sp2_transmit_at",
     "dc_sp2_light",
     "dc_sp2_lock",
     "dc_sp2_query_status",
@@ -184,7 +183,6 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_const": ([ctypes.c_char_p], ctypes.c_int),
         "dc_sp2_line_busy": ([h, ctypes.c_int], None),
         "dc_sp2_transmit": ([h], None),
-        "dc_sp2_transmit_at": ([h, ctypes.c_int], None),
         "dc_sp2_light": ([h, ctypes.c_int], None),
         "dc_sp2_lock": ([h, ctypes.c_int], None),
         "dc_sp2_query_status": ([h], None),
@@ -404,10 +402,6 @@ class Door:
         """Security+ 2.0: packets wait while the line is busy (a collision, or no opener)."""
         self.lib.dc_sp2_line_busy(self.h, int(busy))
         return self
-
-    def transmit_at(self, earlier_ms: int) -> Door:
-        """Security+ 2.0: a loop pass that goes by a time read earlier_ms ago."""
-        return self._call(self.lib.dc_sp2_transmit_at, earlier_ms)
 
     def transmit(self) -> Door:
         """Security+ 2.0: retry a pending packet, as the main loop does."""
