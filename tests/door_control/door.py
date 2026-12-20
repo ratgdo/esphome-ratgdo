@@ -139,7 +139,6 @@ def build(variant: str, out_dir: Path) -> Path:
         f"-I{real}",
         str(HERE / "harness.cpp"),
         str(COMPONENT / "ratgdo_state.cpp"),
-        str(COMPONENT / "secplus2_command_queue.cpp"),
         "-o",
         str(lib),
     ]

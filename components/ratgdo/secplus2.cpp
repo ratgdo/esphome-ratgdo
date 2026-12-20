@@ -321,7 +321,10 @@ void Secplus2::set_client_id(uint64_t client_id)
 
 } // namespace esphome::ratgdo::secplus2
 
-// Secplus2's door commands and status decoding (secplus2_door.h); it uses TAG above
+// Secplus2's command queue, door commands and status decoding (secplus2_command_queue.h,
+// secplus2_door.h); they use TAG above
+#define RATGDO_SECPLUS2_COMMAND_QUEUE_IMPL
+#include "secplus2_command_queue_impl.h"
 #define RATGDO_SECPLUS2_DOOR_IMPL
 #include "secplus2_door_impl.h"
 

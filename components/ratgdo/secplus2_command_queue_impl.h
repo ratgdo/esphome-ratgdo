@@ -1,14 +1,15 @@
-#include "esphome/core/defines.h"
+#pragma once
 
-#ifdef PROTOCOL_SECPLUSV2
+// CommandQueue's definitions, included once by secplus2.cpp (the guard keeps them out of ESPHome's
+// main.cpp), which supplies TAG
+
+#ifdef RATGDO_SECPLUS2_COMMAND_QUEUE_IMPL
 
 #include "secplus2_command_queue.h"
 
 #include <algorithm>
 
 namespace esphome::ratgdo::secplus2 {
-
-ESPHOME_LOG_TAG(TAG, "ratgdo_secplus2");
 
 CommandQueue::Kind CommandQueue::kind_of(const Command& cmd)
 {
@@ -88,4 +89,4 @@ void CommandQueue::pop_next()
 
 } // namespace esphome::ratgdo::secplus2
 
-#endif // PROTOCOL_SECPLUSV2
+#endif // RATGDO_SECPLUS2_COMMAND_QUEUE_IMPL

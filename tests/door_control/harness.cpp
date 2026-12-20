@@ -639,6 +639,8 @@ template class DryContactDoor<FakeProtocol>;
 #endif
 
 #ifdef PROTOCOL_SECPLUSV2
+#define RATGDO_SECPLUS2_COMMAND_QUEUE_IMPL
+#include "secplus2_command_queue_impl.h"
 #define RATGDO_SECPLUS2_DOOR_IMPL
 #include "secplus2_door_impl.h"
 
