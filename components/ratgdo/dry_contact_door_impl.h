@@ -54,7 +54,7 @@ void DryContactDoor<Host>::send_door_state()
 
 // The limit switches only report the ends of travel: the reversal is reported here
 template <typename Host>
-void DryContactDoor<Host>::obstruction_changed(ObstructionState state)
+void DryContactDoor<Host>::on_obstruction_state(ObstructionState state)
 {
     if (state == ObstructionState::OBSTRUCTED && *this->parent_()->door_state == DoorState::CLOSING) {
         this->parent_()->cancel_pending_on_obstruction();
