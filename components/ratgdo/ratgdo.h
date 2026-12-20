@@ -246,7 +246,6 @@ public:
 
     // door
     void ensure_door_action(DoorAction action, uint32_t delay = 1500);
-    void set_door_position(float door_position) { this->door_position = door_position; }
     void set_opening_duration(float duration);
     void set_closing_duration(float duration);
 #ifdef RATGDO_USE_CLOSING_DELAY

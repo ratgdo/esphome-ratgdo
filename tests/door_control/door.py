@@ -172,6 +172,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_stop": ([h], None),
         "dc_toggle": ([h], None),
         "dc_move_to_position": ([h, ctypes.c_float], None),
+        "dc_restore_position": ([h, ctypes.c_float], None),
         "dc_received": ([h, ctypes.c_int], None),
         "dc_sp1_status": ([h, ctypes.c_int], None),
         "dc_sp1_set_0x37_panel": ([h, ctypes.c_int], None),
@@ -348,6 +349,11 @@ class Door:
 
     def position(self, value: float) -> Door:
         return self._call(self.lib.dc_move_to_position, value)
+
+    def restored_position(self, value: float) -> Door:
+        """The cover's position saved before a restart, restored at boot before any report."""
+        self.lib.dc_restore_position(self.h, value)
+        return self
 
     def received(self, state: str) -> Door:
         return self._call(self.lib.dc_received, self.state_names.index(state))

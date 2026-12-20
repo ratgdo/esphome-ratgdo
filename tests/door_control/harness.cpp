@@ -703,6 +703,8 @@ void dc_open(FakeHost* h) { h->door_open(); }
 void dc_close(FakeHost* h) { h->door_close(); }
 void dc_stop(FakeHost* h) { h->door_stop(); }
 void dc_toggle(FakeHost* h) { h->door_toggle(); }
+// The cover restores its saved position at boot, before any report
+void dc_restore_position(FakeHost* h, float position) { h->door_position_restored(position); }
 void dc_move_to_position(FakeHost* h, float position) { h->door_move_to_position(position); }
 
 // A door state the protocol reports

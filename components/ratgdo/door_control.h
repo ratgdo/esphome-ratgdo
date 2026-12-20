@@ -61,6 +61,17 @@ public:
     // A door state from the opener, or (from_opener false) one the encoder count shows
     void received(const DoorState door_state, bool from_opener = true);
     void set_resolved_door_state(const DoorState door_state);
+    // The cover's position saved before a restart. At 0 the door is taken as not seen leaving
+    // CLOSED: an opener that stopped at the closed limit before the restart answers STOPPED
+    // there, and its first report after boot is shown as CLOSED. Encoder boards get their state
+    // from the encoder count instead
+    void door_position_restored(float position)
+    {
+        this->host_()->door_position = position;
+#if defined(PROTOCOL_SECPLUSV2) && !defined(RATGDO_USE_ENCODER)
+        this->host_()->flags_.closed_not_left = position == 0.0f;
+#endif
+    }
 
     void door_toggle();
     void door_open();

@@ -793,6 +793,45 @@ def test_motor_on_around_our_stop_with_no_opening_stays_closed(
     assert sp2.state == "CLOSED"
 
 
+def test_boot_at_a_saved_0_answered_stopped_holds_the_close(sp2: Door) -> None:
+    """The Far Garage after an OTA: the opener still answers STOPPED at the bottom, and the
+    cover saved 0. The door is shown CLOSED; an Open then Close 80 ms sends no CLOSE, and nor
+    does a later Close."""
+    sp2.obstruction_sensor().restored_position(0.0).sp2_status("STOPPED").wait(1000)
+    assert sp2.state == "CLOSED"
+    m = sp2.mark()
+    sp2.open().wait(80).close().wait(1440).sp2_status("STOPPED").wait(3000)
+    assert _pressed(sp2, m) == [press_packet(OPEN), press_packet(STOP)], sp2.trace(m)
+    assert sp2.state == "CLOSED"
+    m = sp2.mark()
+    sp2.close().wait(1000)
+    assert _pressed(sp2, m) == [], sp2.trace(m)
+
+
+def test_boot_at_a_saved_part_way_shows_stopped_and_closes(sp2: Door) -> None:
+    sp2.obstruction_sensor().restored_position(0.5).sp2_status("STOPPED").wait(1000)
+    assert sp2.state == "STOPPED"
+    m = sp2.mark()
+    sp2.close().wait(1000)
+    assert _pressed(sp2, m) == [press_packet(CLOSE)], sp2.trace(m)
+
+
+def test_boot_at_a_saved_0_reported_opening_shows_its_stopped(sp2: Door) -> None:
+    """The first report after boot shows the door moving: the boot rule is spent."""
+    sp2.obstruction_sensor().restored_position(0.0).sp2_status("OPENING").wait(1000)
+    sp2.sp2_status("STOPPED").wait(1000)
+    assert sp2.state == "STOPPED"
+
+
+def test_boot_at_a_saved_0_reported_closed_closes_as_before(sp2: Door) -> None:
+    """A Close at a CLOSED the opener reports itself still sends its CLOSE."""
+    sp2.obstruction_sensor().restored_position(0.0).sp2_status("CLOSED").wait(1000)
+    assert sp2.state == "CLOSED"
+    m = sp2.mark()
+    sp2.close().wait(1000)
+    assert _pressed(sp2, m) == [press_packet(CLOSE)], sp2.trace(m)
+
+
 GET_STATUS = "GET_STATUS nibble=0 byte1=0 byte2=0"
 
 
