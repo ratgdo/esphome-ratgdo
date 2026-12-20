@@ -6,8 +6,6 @@ Tests marked known_bug are cases main gets wrong, written as the behaviour wante
 
 from __future__ import annotations
 
-import heapq
-
 import pytest
 
 from .door import Door, known_bug
@@ -442,6 +440,16 @@ def _light_polls(sp1: Door, answer: int) -> Door:
     return sp1.rx(0x3A, answer).rx(0x3A, answer)
 
 
+def _sent_at(sp1: Door, mark: int, start: int) -> list[tuple[int, str]]:
+    """Each byte the real transmit queue wrote to the bus since mark (see run()), with when it
+    went out, from start, counted across the millis() rollover."""
+    return [((e.t - start) % 2**32, e.text) for e in sp1.since(mark, "sent")]
+
+
+# A light press and its two releases, 250 and 500 ms after it
+PRESS_AND_RELEASES = [(0, "32"), (250, "33"), (500, "33")]
+
+
 def test_light_press_is_followed_by_two_releases(sp1: Door) -> None:
     """A single release lets some openers turn the light back about a second later; a wall panel
     keeps sending the release, so ratgdo sends it twice."""
@@ -483,7 +491,7 @@ def test_light_on_then_off_before_the_press_goes_out_sends_nothing(sp1: Door) ->
     as one held press and leave the light on. The light stays off, so another OFF sends nothing."""
     _light_polls(sp1, LIGHT_OFF)
     m = sp1.mark()
-    sp1.light("ON").light("OFF").transmitted(LIGHT_PRESS).light("OFF")
+    sp1.light("ON").light("OFF").run(1000).light("OFF").run(1000)
     assert sp1.transmits(m) == ["TOGGLE_LIGHT_PRESS"], sp1.trace(m)
     assert sp1.sent(m) == [], sp1.trace(m)
 
@@ -501,68 +509,21 @@ def test_light_status_after_a_cancelled_press_is_not_held(sp1: Door) -> None:
 def test_light_on_off_on_before_the_press_goes_out_sends_one_press(sp1: Door) -> None:
     """A third request before the press goes out sends the press after all, with its releases."""
     _light_polls(sp1, LIGHT_OFF)
-    m = sp1.mark()
-    sp1.light("ON").light("OFF").light("ON").transmitted(LIGHT_PRESS)
-    assert sp1.transmits(m) == [
-        "TOGGLE_LIGHT_PRESS",
-        "TOGGLE_LIGHT_RELEASE in 250",
-        "TOGGLE_LIGHT_RELEASE in 500",
-    ], sp1.trace(m)
-    assert sp1.sent(m) == ["32"], sp1.trace(m)
+    m, start = sp1.mark(), sp1.now
+    sp1.light("ON").light("OFF").light("ON").run(1000)
+    assert _sent_at(sp1, m, start) == PRESS_AND_RELEASES, sp1.trace(m)
 
 
 def test_light_off_after_the_on_press_went_out_sends_a_second_press(sp1: Door) -> None:
-    """Only a press still waiting is cancelled: once ON's press is out, OFF is a press of its own."""
+    """Only a press still waiting is cancelled: once ON's press is out, OFF is a press of its own,
+    due LIGHT_PRESS_SPACING (750 ms) after the first press, after its releases."""
     _light_polls(sp1, LIGHT_OFF)
-    m = sp1.mark()
-    sp1.light("ON").transmitted(LIGHT_PRESS).light("OFF").transmitted(LIGHT_PRESS)
-    assert sp1.toggles(m, "TOGGLE_LIGHT_PRESS") == 1, sp1.trace(m)
-    # Due after the first press's releases (LIGHT_PRESS_SPACING)
-    assert sp1.toggles(m, "TOGGLE_LIGHT_PRESS in 750") == 1, sp1.trace(m)
-    assert sp1.toggles(m, "TOGGLE_LIGHT_RELEASE in 250") == 2, sp1.trace(m)
-    assert sp1.sent(m) == ["32", "32"], sp1.trace(m)
-
-
-class TransmitQueue:
-    """Secplus1's pending_tx_ and loop(): the earliest due byte goes out first, more than 200 ms
-    after the last one. The harness only records what is queued (FakeProtocol has no queue), so
-    this replays those records, sending each byte through transmitted() at its send time."""
-
-    def __init__(self, sp1: Door) -> None:
-        self.sp1 = sp1
-        self.queued: list[tuple[int, int, str]] = []
-        self.read = len(sp1.events)
-        self.now = sp1.events[-1].t
-        self.last_sent = self.now - 1000
-        self.sent: list[str] = []
-
-    def _collect(self) -> None:
-        for event in self.sp1.since(self.read, "tx"):
-            name, _, delay = event.text.partition(" in ")
-            heapq.heappush(
-                self.queued,
-                (event.t + int(delay or 0), len(self.sent) + len(self.queued), name),
-            )
-        self.read = len(self.sp1.events)
-
-    def run_until(self, until: int) -> TransmitQueue:
-        self._collect()
-        while (
-            self.queued
-            and max(self.queued[0][0], self.last_sent + 201, self.now) <= until
-        ):
-            due, _, name = heapq.heappop(self.queued)
-            sent_at = max(due, self.last_sent + 201, self.now)
-            self.sp1.wait(sent_at - self.now)
-            self.now = self.last_sent = sent_at
-            self.sp1.transmitted(
-                LIGHT_PRESS if name == "TOGGLE_LIGHT_PRESS" else LIGHT_RELEASE
-            )
-            self.sent.append(name)
-            self._collect()
-        self.sp1.wait(until - self.now)
-        self.now = until
-        return self
+    m, start = sp1.mark(), sp1.now
+    sp1.light("ON").run(100).light("OFF").run(2000)
+    assert _sent_at(sp1, m, start) == [
+        *PRESS_AND_RELEASES,
+        *[(t + 750, byte) for t, byte in PRESS_AND_RELEASES],
+    ], sp1.trace(m)
 
 
 @pytest.mark.parametrize("off_after", [100, 300])
@@ -572,20 +533,33 @@ def test_light_off_soon_after_on_waits_for_the_on_releases(
     """The queue sends by due time: OFF's press must not go out ahead of ON's two releases, or the
     opener sees two presses back to back, or a press with the single release some openers revert."""
     _light_polls(sp1, LIGHT_OFF)
-    queue = TransmitQueue(sp1)
-    start = queue.now
     m = sp1.mark()
-    sp1.light("ON")
-    queue.run_until(start + off_after)
-    sp1.light("OFF")
-    queue.run_until(start + 3000)
-    assert queue.sent == [
-        "TOGGLE_LIGHT_PRESS",
-        "TOGGLE_LIGHT_RELEASE",
-        "TOGGLE_LIGHT_RELEASE",
-        "TOGGLE_LIGHT_PRESS",
-        "TOGGLE_LIGHT_RELEASE",
-        "TOGGLE_LIGHT_RELEASE",
+    sp1.light("ON").run(off_after).light("OFF").run(3000)
+    assert sp1.sent(m) == ["32", "33", "33", "32", "33", "33"], sp1.trace(m)
+
+
+def test_light_press_goes_out_after_24_days_of_uptime(sp1: Door) -> None:
+    """A light press is queued due now: past 2**31 ms (about 24.8 days) of uptime a due time of 0
+    reads as the future, and the press would wait weeks."""
+    sp1.set_now(2**31 + 1000)
+    _light_polls(sp1, LIGHT_OFF)
+    m, start = sp1.mark(), sp1.now
+    sp1.light("ON").run(1000)
+    assert _sent_at(sp1, m, start) == PRESS_AND_RELEASES, sp1.trace(m)
+
+
+def test_light_press_sent_at_millis_zero_still_spaces_the_next(sp1: Door) -> None:
+    """A light press that goes out at millis() 0, just after the rollover, is still a light byte
+    sent: OFF 100 ms later waits LIGHT_PRESS_SPACING for its releases like any other."""
+    sp1.set_now(2**32 - 1000)
+    _light_polls(sp1, LIGHT_OFF)
+    sp1.wait(1000)
+    m, start = sp1.mark(), sp1.now
+    sp1.light("ON").run(100).light("OFF").run(2000)
+    assert start == 0
+    assert _sent_at(sp1, m, start) == [
+        *PRESS_AND_RELEASES,
+        *[(t + 750, byte) for t, byte in PRESS_AND_RELEASES],
     ], sp1.trace(m)
 
 
