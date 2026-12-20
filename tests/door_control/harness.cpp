@@ -369,6 +369,7 @@ namespace ratgdo {
         struct {
             uint8_t obstruction_sensor_detected : 1;
             uint8_t move_to_position : 1;
+            uint8_t status_read_armed : 1;
 #ifdef RATGDO_USE_ENCODER
             uint8_t reverse_encoder : 1;
             uint8_t enc_min_cal : 1;

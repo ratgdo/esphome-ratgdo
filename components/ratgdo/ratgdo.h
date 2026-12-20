@@ -432,6 +432,7 @@ protected:
         uint8_t obstruction_sensor_detected : 1;
         uint8_t obst_sleep_low : 1;
         uint8_t move_to_position : 1; // door_pending_position_'s move waits to go out (door_sent_())
+        uint8_t status_read_armed : 1; // query_status_unless_at_()'s read is still to come
 #ifdef RATGDO_USE_VEHICLE_SENSORS
         uint8_t presence_detect_window_active : 1;
 #endif

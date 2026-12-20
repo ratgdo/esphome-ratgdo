@@ -234,8 +234,10 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
             if (this->host_()->encoder_sensor_ == nullptr)
 #endif
                 this->host_()->schedule_door_position_sync();
-            // #298's CLOSING from CLOSED keeps the read its CLOSE armed
-            if (prev_door_state != DoorState::OPENING && prev_door_state != DoorState::CLOSED) {
+            // #298's CLOSING from CLOSED keeps the read its CLOSE armed; a Close from the wall at
+            // CLOSED armed none
+            if (prev_door_state != DoorState::OPENING
+                && (prev_door_state != DoorState::CLOSED || !this->host_()->flags_.status_read_armed)) {
                 this->query_status_unless_at_(DoorState::CLOSED, *this->host_()->closing_duration);
             }
         }
@@ -248,7 +250,7 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
             this->host_()->door_position = 0.5; // best guess
         }
         this->host_()->cancel_position_sync_callbacks();
-        this->host_()->cancel_timeout(TIMEOUT_DOOR_QUERY_STATE);
+        this->cancel_status_read_();
 #ifdef RATGDO_USE_ENCODER
         this->host_()->enc_intended_dir_ = 0; // intent expires when door comes to rest
 #endif
@@ -637,11 +639,20 @@ DoorAction DoorControl<Host>::door_press_due(DoorAction action)
 }
 #endif
 
+template <typename Host>
+void DoorControl<Host>::cancel_status_read_()
+{
+    this->host_()->cancel_timeout(TIMEOUT_DOOR_QUERY_STATE);
+    this->host_()->flags_.status_read_armed = false;
+}
+
 // Query the status 2 s after the door should have reached `end`, in case its report was lost
 template <typename Host>
 void DoorControl<Host>::query_status_unless_at_(DoorState end, float after_s)
 {
+    this->host_()->flags_.status_read_armed = true;
     this->host_()->set_timeout(TIMEOUT_DOOR_QUERY_STATE, (after_s + 2) * 1000, [this, end]() {
+        this->host_()->flags_.status_read_armed = false;
         if (*this->host_()->door_state != end) {
             this->host_()->query_status();
         }
@@ -1113,7 +1124,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
                 });
                 // Cancel the door_open/door_close query-state safety timer so it
                 // doesn't fire a spurious OPEN/CLOSED state after the correction cycle.
-                this->host_()->cancel_timeout(TIMEOUT_DOOR_QUERY_STATE);
+                this->cancel_status_read_();
                 // Retry once the encoder reports the door stopped
                 this->set_pending_(intended > 0 ? DoorPending::RETRY_OPEN : DoorPending::RETRY_CLOSE);
             }

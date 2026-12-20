@@ -937,6 +937,34 @@ def test_open_repeated_at_closed_merges_until_the_answer_window_ends(
     assert sp2.actions(m) == sent, sp2.trace(m)
 
 
+def test_closing_from_closed_by_the_wall_reads_the_status_again(sp2: Door) -> None:
+    """A Close from the wall at CLOSED arms no read of ours: the CLOSING report arms one, so an
+    opener that reports nothing more is read again 2 s after a full close."""
+    sp2.durations(10, 10).sp2_status("CLOSED").wait(1000)
+    m = sp2.mark()
+    sp2.sp2_status("CLOSING").wait(12500)
+    assert sp2.transmits(m, codes=False) == ["GET_STATUS nibble=0 byte1=0 byte2=0"]
+
+
+@pytest.mark.parametrize(
+    "reports",
+    [[(8000, "CLOSED")], [(300, "STOPPED"), (300, "CLOSED")]],
+    ids=["went_out", "called_off"],
+)
+def test_closing_from_closed_after_our_read_ended_reads_again(
+    sp2: Door, reports: list[tuple[int, str]]
+) -> None:
+    """The read a Close at CLOSED armed went out, or a STOPPED called it off: a later Close from
+    the wall arms its own."""
+    sp2.obstruction_sensor().durations(10, 10).sp2_status("CLOSED").close()
+    for wait_ms, state in reports:
+        sp2.wait(wait_ms).sp2_status(state)
+    sp2.wait(1000)
+    m = sp2.mark()
+    sp2.sp2_status("CLOSING").wait(12500)
+    assert sp2.transmits(m, codes=False) == ["GET_STATUS nibble=0 byte1=0 byte2=0"]
+
+
 def test_open_repeated_within_a_second_unanswered_goes_out_again(sp2: Door) -> None:
     """The opener never answers an OPEN at OPEN: the second one is sent like the first."""
     sp2.sp2_status("OPEN")

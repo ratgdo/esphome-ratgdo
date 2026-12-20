@@ -111,6 +111,8 @@ protected:
     void keep_moving_(DoorPending next);
     bool supersede_unsent_();
     void query_status_unless_at_(DoorState end, float after_s);
+    // Calls off query_status_unless_at_()'s read
+    void cancel_status_read_();
     void send_action_(DoorAction action);
     void send_close_();
     DoorAction close_action_();
