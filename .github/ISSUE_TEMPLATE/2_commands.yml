@@ -1,0 +1,135 @@
+name: 🚪 Status works but commands do nothing
+description: ratgdo shows the door state, but Open, Close or the light do nothing.
+title: "[Commands] "
+type: "Support"
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Use this form when ratgdo **shows the door state but cannot control
+        the opener**: Open, Close, Stop or the light do nothing.
+
+
+        **Please read first; most of these come down to the setup.**
+
+
+        - the **wrong protocol firmware**: the opener's learn button colour
+        decides the protocol. Yellow is usually Security+ 2.0, but the
+        wall-mounted jackshaft models 8500/RJ020 and 8500C/RJ020C have a yellow
+        learn button and use Security+ 1.0; purple, red or orange is
+        Security+ 1.0; other brands and older openers use dry contact.
+        See [Choosing firmware](https://ratcloud.llc/pages/choosing-firmware)
+        and the [Security+ 2.0 wiring guide](https://ratcloud.llc/pages/wiring-security-2-0),
+        then install the matching config from the
+        [README table](https://github.com/ratgdo/esphome-ratgdo#esphome-configs)
+        or the [Web Installer](https://ratgdo.github.io/esphome-ratgdo/);
+
+        - **wiring**: ratgdo's red wire is the control signal, white is
+        ground (common) and black is the obstruction signal. The terminal
+        colours on openers do not always match, so follow the wiring guide
+        for your protocol, and check that no wires are swapped or loose:
+        [Security+ 2.0](https://ratcloud.llc/pages/wiring-security-2-0),
+        [Security+ 1.0](https://ratcloud.llc/pages/wiring-security-1-0) or
+        [dry contact](https://ratcloud.llc/pages/wiring-dry-contact);
+
+        - the **lock** on the wall control is on, so the opener ignores
+        remote commands; turn it off on the wall panel or with the ratgdo
+        lock entity;
+
+        - an **unsupported opener**: openers without Security+ 1.0 or 2.0
+        wall control terminals, such as Security+ 3.0 models (white learn
+        button) and some UK and EU models, cannot be controlled this way.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happens when you send a command?
+      description: |
+        Which commands you tried (Open, Close, Stop, light) and what the door, light and
+        entities did. Say whether the wall panel buttons still work.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: learn-button
+    attributes:
+      label: Learn button colour on the opener
+      options:
+        - Yellow
+        - Purple
+        - Red / orange
+        - Green
+        - White
+        - Other / not sure
+    validations:
+      required: true
+
+  - type: input
+    id: opener
+    attributes:
+      label: Opener make and model
+      placeholder: "e.g. LiftMaster 8500W"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: protocol
+    attributes:
+      label: Opener protocol
+      description: The protocol of the firmware you flashed.
+      options:
+        - Security+ 2.0
+        - Security+ 1.0
+        - Dry contact
+        - Not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: board
+    attributes:
+      label: ratgdo board
+      options:
+        - v2.0 (ESP8266 D1 Mini or D1 Mini lite)
+        - v2.0 (ESP32 D1 Mini)
+        - v2.0 (ESP32 Lolin S2 Mini)
+        - v2.5 (ESP8266 D1 Mini or D1 Mini lite)
+        - v2.5 (ESP32 D1 Mini)
+        - v2.5i
+        - v2.52i
+        - v2.53i
+        - v3.2 / ratgdo32
+        - ratgdo32 disco
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: wiring-photo
+    attributes:
+      label: Wiring photo
+      description: |
+        A photo that shows the wires on both the ratgdo terminals and the opener
+        terminals. Paste the image directly into this box.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs while pressing Open
+      description: |
+        Update to the newest firmware first, then set the **Log level** select in the
+        device's web page or Home Assistant to **Verbose** (see [Diagnostic log level](https://github.com/ratgdo/esphome-ratgdo#diagnostic-log-level)).
+        The select resets to Normal on reboot, so set it again after a restart. If you
+        cannot use the select, build with the logger at VERBOSE. Then press Open and
+        paste the logs from a few seconds before until a few seconds after.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: What you have already tried, or anything else that might help.
