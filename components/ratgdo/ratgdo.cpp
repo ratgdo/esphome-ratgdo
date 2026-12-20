@@ -64,8 +64,6 @@ static constexpr int PRESENCE_DETECT_WINDOW_AFTER_CLOSE = 15000; // how long to 
 // time
 static constexpr int PRESENCE_DETECTION_ON_THRESHOLD = 5; // Minimum percentage of valid bitset::in_range samples required to
                                                           // detect vehicle
-static constexpr int PRESENCE_DETECTION_OFF_DEBOUNCE = 2; // The number of consecutive bitset::in_range iterations that must be 0
-                                                          // before clearing vehicle detected state
 static constexpr int PRESENCE_OBSTRUCTION_TIMEOUT = 15000; // How long after an obstruction event to fast-track departure
 #endif
 
@@ -123,14 +121,6 @@ void RATGDOComponent::setup()
     ESP_LOGD(TAG, "|    -|     | | | |  |  |  |  |  |  |");
     ESP_LOGD(TAG, "|__|__|__|__| |_| |_____|____/|_____|");
     ESP_LOGD(TAG, "https://paulwieland.github.io/ratgdo/");
-
-#ifdef RATGDO_USE_VEHICLE_SENSORS
-    this->subscribe_obstruction_state([this](ObstructionState state) {
-        if (state == ObstructionState::OBSTRUCTED) {
-            this->last_obstruction_time_ = millis();
-        }
-    });
-#endif
 
     this->subscribe_door_state([this](DoorState state, float position) {
 #ifdef RATGDO_USE_VEHICLE_SENSORS
@@ -250,6 +240,12 @@ void RATGDOComponent::received(const ObstructionState obstruction_state)
         ESP_LOGD(TAG, "Obstruction: state=%s",
             LOG_STR_ARG(ObstructionState_to_string(obstruction_state)));
 
+#ifdef RATGDO_USE_VEHICLE_SENSORS
+        // Recorded here rather than by subscribing: obstruction_state has a single subscriber slot
+        if (obstruction_state == ObstructionState::OBSTRUCTED && *this->obstruction_state != ObstructionState::OBSTRUCTED) {
+            this->last_obstruction_time_ = millis();
+        }
+#endif
         this->obstruction_state = obstruction_state;
         // This isn't very fast to update, but its still better
         // than nothing in the case the obstruction sensor is not
@@ -531,6 +527,12 @@ void RATGDOComponent::obstruction_loop()
                 // if the line is high and was last asleep more than 700ms ago, then
                 // there is an obstruction present
                 if (current_millis - last_asleep > 700) {
+#ifdef RATGDO_USE_VEHICLE_SENSORS
+                    // Recorded here rather than by subscribing: obstruction_state has a single subscriber slot
+                    if (*this->obstruction_state != ObstructionState::OBSTRUCTED) {
+                        this->last_obstruction_time_ = current_millis;
+                    }
+#endif
                     this->obstruction_state = ObstructionState::OBSTRUCTED;
                 }
             }
