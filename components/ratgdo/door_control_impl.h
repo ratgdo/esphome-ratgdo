@@ -156,8 +156,10 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
 
     if (prev_door_state == door_state) {
         // An ignored command leaves the door where it was: what waits behind it runs on the
-        // repeated report
+        // repeated report. The motor is not running at rest, as a change to it shows below (a
+        // STOPPED shown as CLOSED after a MOTOR_ON changes nothing shown)
         if (at_rest) {
+            this->host_()->motor_state = MotorState::OFF;
             this->door_at_rest_(door_state);
         }
         return;

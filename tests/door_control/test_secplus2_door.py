@@ -793,6 +793,25 @@ def test_open_stopped_at_the_bottom_with_no_opening_stays_closed(
     assert sp2.state == "CLOSED"
 
 
+@pytest.mark.parametrize(
+    "motor_on_ms", [288, 320], ids=["before_our_stop", "after_our_stop"]
+)
+def test_stopped_shown_closed_turns_the_motor_sensor_off(
+    sp2: Door, motor_on_ms: int
+) -> None:
+    """The Disco: MOTOR_ON around our STOP, then STOPPED at the bottom shown as CLOSED, which
+    changes no state shown. The motor sensor still goes off, as it does for any report at rest,
+    and a Stop then sends nothing to the resting door."""
+    sp2.obstruction_sensor().sp2_status("CLOSED")
+    sp2.open().wait(80).close().wait(motor_on_ms - 80).sp2_motor_on()
+    sp2.wait(1510 - motor_on_ms).sp2_status("STOPPED").wait(2000)
+    assert sp2.state == "CLOSED"
+    assert not sp2.motor_on
+    m = sp2.mark()
+    sp2.stop().wait(500)
+    assert pressed(sp2, m) == [], sp2.trace(m)
+
+
 def test_open_reported_after_closed_shows_the_door_left(sp2: Door) -> None:
     """An OPEN with its OPENING and MOTOR_ON missed shows the door left CLOSED: a STOPPED after
     it is shown as it is, and a Close goes out."""

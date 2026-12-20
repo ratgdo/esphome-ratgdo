@@ -691,6 +691,8 @@ int dc_timer_pending(FakeHost* h, const char* name) { return h->timer_pending(na
 const char* dc_state_name(int state) { return DoorState_to_string(static_cast<DoorState>(state)); }
 int dc_state(FakeHost* h) { return static_cast<int>(*h->door_state); }
 float dc_position(FakeHost* h) { return *h->door_position; }
+// The motor sensor: 1 while it shows the motor on
+int dc_motor_on(FakeHost* h) { return *h->motor_state == esphome::ratgdo::MotorState::ON; }
 void dc_set_durations(FakeHost* h, float opening, float closing)
 {
     h->opening_duration = opening;

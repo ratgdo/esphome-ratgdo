@@ -162,6 +162,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_state_name": ([ctypes.c_int], ctypes.c_char_p),
         "dc_state": ([h], ctypes.c_int),
         "dc_position": ([h], ctypes.c_float),
+        "dc_motor_on": ([h], ctypes.c_int),
         "dc_set_durations": ([h, ctypes.c_float, ctypes.c_float], None),
         "dc_set_closing_delay": ([h, ctypes.c_uint32], None),
         "dc_set_obstruction_detected": ([h, ctypes.c_int], None),
@@ -546,6 +547,11 @@ class Door:
     def queue_size(self) -> int:
         """Security+ 2.0: CommandQueue::SIZE."""
         return int(self.lib.dc_cq_size())
+
+    @property
+    def motor_on(self) -> bool:
+        """Whether the motor sensor shows the motor on."""
+        return bool(self.lib.dc_motor_on(self.h))
 
     @property
     def door_position(self) -> float:
