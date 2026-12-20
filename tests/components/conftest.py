@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Generator
 import contextvars
+from typing import Any
 
 from esphome import config, final_validate
 from esphome.config import Config
@@ -82,3 +83,17 @@ def set_core_config() -> Generator[Callable[..., None]]:
     yield setter
     for token in reversed(tokens):
         config.path_context.reset(token)
+
+
+@pytest.fixture
+def set_component_config() -> Callable[[str, Any], None]:
+    """Fixture to set a component configuration in the mock config.
+
+    Writes into the per-test full config from reset_full_config, or the one
+    set_core_config installed.
+    """
+
+    def setter(name: str, value: Any) -> None:
+        final_validate.full_config.get()[name] = value
+
+    return setter
