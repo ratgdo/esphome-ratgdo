@@ -396,3 +396,236 @@ def test_snapped_ends_are_kept_for_later_runs(tmp_path, capsys):
     assert (again.cal, again.closed_end, again.closed_dir) == ([-1, 119], -1, 1)
     run.f.close()
     again.f.close()
+
+
+@pytest.mark.parametrize(
+    ("closed_dir", "early", "settling", "expected"),
+    [
+        # calib counts up to 119 while opening (dir -1); the bench's c7 settled at -1
+        (1, 1, 2, (119, 1, -1)),
+        (1, 3, 3, (119, 3, 0)),
+        # calibrev counts down to -119
+        (-1, 1, 2, (-119, -1, 1)),
+        (-1, 3, 3, (-119, -3, 0)),
+    ],
+)
+def test_early_closed_targets_follow_the_count_direction(
+    closed_dir, early, settling, expected
+):
+    assert drv.early_closed_targets(0, closed_dir, early, settling) == expected
+    assert drv.count_after(0, 3, -closed_dir) == 3 * closed_dir
+
+
+def step(n):
+    return ev("A", f"[D][ratgdo:1133]: Encoder: step={n} min=0 max=120")
+
+
+def test_steps_landed_checks_the_window_against_the_stopped():
+    before = [step(1), step(2), step(3), ev("A", RX_STOPPED)]
+    assert drv.steps_landed(before, 0, 3, True)
+    assert not drv.steps_landed(before, 0, 3, False)
+    after = [ev("A", RX_STOPPED), step(1), step(2), step(3)]
+    assert drv.steps_landed(after, 0, 3, False)
+    assert not drv.steps_landed(after, 0, 3, True)
+    # a lost step, or no STOPPED received: the stimulus is not there
+    assert not drv.steps_landed([step(1), step(2), ev("A", RX_STOPPED)], 0, 3, True)
+    assert not drv.steps_landed([step(1)], 0, 1, True)
+    # step=-1 is not step=1, nor step=13
+    assert not drv.steps_landed([step(-1), step(13), ev("A", RX_STOPPED)], 0, 1, True)
+    # the fake's own lines do not count
+    assert not drv.steps_landed(
+        [ev("B", "Encoder: step=1 "), ev("A", RX_STOPPED)], 0, 1, True
+    )
+
+
+@pytest.mark.parametrize(
+    ("case", "need"),
+    [
+        ("c6", -1),
+        ("bootrealrev", -1),
+        ("bootreal", 1),
+        ("boot3a", 1),
+        ("boot7b", -1),
+        ("boot2o", 1),
+        ("boot1a", None),
+        ("boot5c", None),
+        ("bootold", None),
+        ("c8b", None),
+        ("c2", None),
+    ],
+)
+def test_required_closed_dir(case, need):
+    assert drv.required_closed_dir(case) == need
+
+
+def test_a_case_run_against_the_wrong_calibration_is_invalid(tmp_path, capsys):
+    run = new_run(tmp_path)
+    run.closed_end, run.closed_dir, run.cal = 0, 1, [0, 120]
+    asyncio.run(run.run_case("c6"))
+    asyncio.run(run.run_case("boot7a"))
+    run.f.close()
+    out = capsys.readouterr().out
+    for name in ("c6-2", "c6-4", "c6-3", "boot7a"):
+        assert f"VERDICT {name}: INVALID" in out
+    assert "needs calibrev first" in out
+
+
+UNPAIRED = "[W][fake_secplus2:240]: UNPAIRED: DOOR OPEN rc=885 let go with no press held; ignored"
+
+
+def test_checked_verdict():
+    clean = [ev("A", OPEN_PRESS)]
+    assert drv.checked_verdict(True, clean, 0, True) == (True, "")
+    assert drv.checked_verdict(False, clean, 0, True) == (False, "")
+    assert drv.checked_verdict(None, clean, 0, True) == (None, "")
+    # the DUT's log level dropped: no press can be read
+    assert drv.checked_verdict(True, clean, 0, False)[0] is None
+    lost = [*clean, (0, "B", "API", "connection lost, reconnecting")]
+    assert drv.checked_verdict(True, lost, 0, True)[0] is None
+    # an unpaired release fails the case, unless the fake lost a packet
+    bad = [*clean, ev("B", UNPAIRED)]
+    assert drv.checked_verdict(True, bad, 0, True) == (
+        False,
+        " (UNPAIRED press / release at the fake)",
+    )
+    assert drv.checked_verdict(True, bad, 1, True) == (
+        False,
+        " (UNPAIRED press / release at the fake)",
+    )
+    assert drv.checked_verdict(True, bad, 2, True) == (True, "")
+    garbled = [*bad, ev("B", "[W][fake_secplus2:260]: RX decode failed")]
+    assert drv.checked_verdict(True, garbled, 0, True)[0] is None
+
+
+def test_a_dut_not_at_verbose_makes_later_verdicts_invalid(tmp_path, capsys):
+    run = new_run(tmp_path)
+    run.a.keys = {1: "sel:Log level"}
+
+    class State:
+        key = 1
+        state = "Debug"
+
+    run.a.on_state(State())
+    m = run.mark("CASE c1")
+    run.verdict("c1", m, True)
+    State.state = "Verbose"
+    run.a.on_state(State())
+    m = run.mark("CASE c2")
+    run.verdict("c2", m, True)
+    run.f.close()
+    out = capsys.readouterr().out
+    assert "VERDICT c1: INVALID" in out
+    assert "not Verbose" in out
+    assert "VERDICT c2: PASS" in out
+
+
+def test_uncalibrated_ok_needs_the_full_a80():
+    assert drv.uncalibrated_ok(["OPEN", "STOP"], "CLOSED", [])
+    assert not drv.uncalibrated_ok(["OPEN", "STOP", "CLOSE"], "CLOSED", [])
+    assert not drv.uncalibrated_ok(["OPEN"], "CLOSED", [])
+    assert not drv.uncalibrated_ok(["OPEN", "STOP"], "STOPPED", [])
+    assert not drv.uncalibrated_ok(["OPEN", "STOP"], "CLOSED", ["CLOSE"])
+    assert not drv.uncalibrated_ok(["OPEN", "STOP"], "CLOSED", ["TOGGLE"])
+
+
+def test_case_timeline_keeps_ratgdo_warnings_and_errors():
+    lines = [
+        "100.000 H MARK CASE c1 up=0 after=0",
+        "100.100 A LOG [W][ratgdo_secplus2:300]: Line busy for 10 s",
+        "100.200 A SERIAL [12:00:01.123][E][ratgdo_secplus2:310]: Decode failed",
+        "100.300 A LOG [D][ratgdo:999]: unrelated",
+        "100.400 A SERIAL [12:00:01.500][D][ratgdo:165]: Door state=CLOSED",
+        "101.000 H MARK VERDICT c1: PASS",
+    ]
+    assert drv.case_timeline(lines, "c1") == [
+        "  0.000  == CASE c1 up=0 after=0",
+        "  0.100  A    [W][ratgdo_secplus2:300]: Line busy for 10 s",
+        "  0.200  A    [E][ratgdo_secplus2:310]: Decode failed",
+        "  0.400  A    [ratgdo:165]: Door state=CLOSED",
+        "  1.000  == VERDICT c1: PASS",
+    ]
+
+
+@pytest.mark.parametrize("drop", [False, True])
+def test_only_a_valid_calibration_keeps_its_ends(tmp_path, capsys, monkeypatch, drop):
+    run = new_run(tmp_path)
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    async def seen(*_args, **_kwargs):
+        return True
+
+    async def cover(verb):
+        # the full close: both ends learned, at rest at the closed end
+        if verb != "close":
+            return
+        run.a.st["sensor:Encoder"] = "0.0"
+        run.a.st["cover:Door"] = "pos=0.000 op=IDLE"
+        run.ev(
+            "A",
+            "LOG",
+            "[D][ratgdo:1278]: Encoder: initial upper(max) boundary set to 120",
+        )
+        if drop:
+            run.ev("A", "API", "connection lost, reconnecting")
+        run.ev(
+            "A",
+            "LOG",
+            "[D][ratgdo:1278]: Encoder: initial lower(min) boundary set to 0",
+        )
+
+    monkeypatch.setattr(drv.asyncio, "sleep", nothing)
+    monkeypatch.setattr(run.a, "button", nothing)
+    monkeypatch.setattr(run.a, "cover", cover)
+    monkeypatch.setattr(run.b, "action", nothing)
+    monkeypatch.setattr(run, "wait_for", seen)
+    asyncio.run(run.calib())
+    run.f.close()
+    out = capsys.readouterr().out
+    if drop:
+        assert "VERDICT calib: INVALID" in out
+        assert (run.closed_end, run.cal) == (None, None)
+    else:
+        assert "VERDICT calib: PASS" in out
+        assert (run.closed_end, run.cal) == (0, [0, 120])
+
+
+def test_lost_steps_names_the_missing_stimulus(tmp_path):
+    run = new_run(tmp_path)
+    run.closed_dir = -1  # after calibrev the steps off the bottom count down
+    run.events = [ev("A", RX_STOPPED), step(-1), step(-2), step(-3)]
+    assert run.lost_steps(0, 0, 0, 3) == ""
+    assert "did not land before the STOPPED" in run.lost_steps(0, -3, 3, 0)
+    run.events = [step(-1), ev("A", RX_STOPPED)]
+    assert run.lost_steps(0, -1, 1, 0) == ""
+    run.events = [ev("A", RX_STOPPED)]
+    assert "to -1 did not land" in run.lost_steps(0, -1, 1, 0)
+    run.f.close()
+
+
+def test_c5_redoes_its_setup_and_needs_ratgdo_closed(tmp_path, capsys, monkeypatch):
+    run = new_run(tmp_path)
+    setups = []
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    async def not_seen(*_args, **_kwargs):
+        return False
+
+    async def setup():
+        setups.append(len(run.events))
+
+    monkeypatch.setattr(drv.asyncio, "sleep", nothing)
+    monkeypatch.setattr(run.b, "action", nothing)
+    monkeypatch.setattr(run, "wait_for", not_seen)
+    monkeypatch.setattr(run, "calibration_reset", setup)
+    asyncio.run(run.c5("c5a"))
+    run.f.close()
+    out = capsys.readouterr().out
+    # each subcase sets up again and is INVALID under its own name when CLOSED never arrives
+    assert len(setups) == 2
+    assert "VERDICT c5a-up3-before: INVALID" in out
+    assert "VERDICT c5a-up3-after: INVALID" in out
+    assert "ratgdo not CLOSED with a count after the reset" in out

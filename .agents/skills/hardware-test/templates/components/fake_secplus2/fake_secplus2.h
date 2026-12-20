@@ -91,6 +91,11 @@ protected:
     uint32_t rx_sync_ { 0 };
     uint32_t rx_last_ms_ { 0 };
     bool line_was_busy_ { false }; // the last send_() found the line busy
+    // the DOOR_ACTION press waiting for its release
+    bool held_ { false };
+    uint8_t held_action_ { 0 };
+    uint32_t held_rolling_ { 0 };
+    uint32_t held_id_ { 0 };
     Ev evs_[32] { };
 };
 

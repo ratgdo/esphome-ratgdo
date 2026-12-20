@@ -267,10 +267,32 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data)
     const uint8_t byte2 = (data >> 24) & 0xff;
     const uint32_t id = (uint32_t)fixed;
     if (cmd == 0x280) {
-        ESP_LOGI(TAG, "RX rc=%u id=%08x DOOR %s %s", (unsigned)rolling, (unsigned)id, ACTIONS[nibble & 3],
+        const uint8_t action = nibble & 3;
+        ESP_LOGI(TAG, "RX rc=%u id=%08x DOOR %s %s", (unsigned)rolling, (unsigned)id, ACTIONS[action],
             (byte1 & 1) ? "press" : "release");
-        if (!(byte1 & 1))
-            this->door_action_(nibble & 3);
+        // a release acts only on the press just before it: same action, rolling code and client id
+        if (byte1 & 1) {
+            if (this->held_)
+                ESP_LOGW(TAG, "UNPAIRED: DOOR %s press rc=%u came while DOOR %s rc=%u was held",
+                    ACTIONS[action], (unsigned)rolling, ACTIONS[this->held_action_], (unsigned)this->held_rolling_);
+            this->held_ = true;
+            this->held_action_ = action;
+            this->held_rolling_ = rolling;
+            this->held_id_ = id;
+            return;
+        }
+        if (!this->held_ || this->held_action_ != action || this->held_rolling_ != rolling || this->held_id_ != id) {
+            if (this->held_)
+                ESP_LOGW(TAG, "UNPAIRED: DOOR %s rc=%u let go, but DOOR %s rc=%u was held; ignored", ACTIONS[action],
+                    (unsigned)rolling, ACTIONS[this->held_action_], (unsigned)this->held_rolling_);
+            else
+                ESP_LOGW(TAG, "UNPAIRED: DOOR %s rc=%u let go with no press held; ignored", ACTIONS[action],
+                    (unsigned)rolling);
+            this->held_ = false;
+            return;
+        }
+        this->held_ = false;
+        this->door_action_(action);
         return;
     }
     ESP_LOGI(TAG, "RX rc=%u id=%08x cmd=%03x nib=%u b1=%02x b2=%02x", (unsigned)rolling, (unsigned)id, cmd, nibble,

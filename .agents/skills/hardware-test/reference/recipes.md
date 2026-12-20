@@ -251,7 +251,7 @@ and the encoder path of the "door never left CLOSED" mark (ratgdo/esphome-ratgdo
   `=> RX STATUS door=STOPPED`), and prints a `VERDICT` line per case. The boot cases also need
   `--serial-port PORT --capture <esphome>/.agents/skills/hardware-test/scripts/serial_capture.py`, since
   the boot lines come before the API. `secplus2_encoder.py view OUT c4` prints one case's timeline,
-  both sides decoded. Run `calib` (or `calibrev`) first: the cases start from the learned closed end.
+  both sides decoded, with ratgdo's `[W]` and `[E]` lines. Run `calib` (or `calibrev`) first: the cases start from the learned closed end.
 
 The fake's door, timed from captures of a real opener: a DOOR_ACTION release is answered 1.0 s later
 with OPENING (MOTOR_ON 0.9 s after it, then every 5 s) or CLOSING (MOTOR_ON 6.2 s after, then every
@@ -260,7 +260,10 @@ started is answered STOPPED (that opener's usual answer to an Open, then a Close
 sometimes answers CLOSED, `set_early_stop_reply` 2). A STOP while moving gives STOPPED; at rest, the
 door again. GET_STATUS is answered in 150 ms, GET_OPENINGS in 170 ms, LIGHT and LOCK with a STATUS 300 ms
 later. Every STATUS has the beam-clear bit set, as a real opener with a clear beam sends it. A packet
-that fails to encode or write is logged as an error and dropped, with no `sent` line. Its actions:
+that fails to encode or write is logged as an error and dropped, with no `sent` line. A DOOR_ACTION
+release acts only on the press just before it (same action, rolling code and client id); a release with
+no matching press, or a press while another is held, logs an `UNPAIRED` warning and is ignored, and the
+driver fails the case on it (INVALID if the fake also dropped a packet it could not decode). Its actions:
 `report(door)` sends a STATUS now and cancels the plan, `set_door(door)` changes only the next query's
 answer, `play("1200:4,2100:M,3600:3")` sends states (or M, MOTOR_ON) at those ms, `set_auto(false)` stops
 it answering door commands, and `set_travel_ms` / `set_react_ms` change the timing. Door nibbles: 1 OPEN,
@@ -277,17 +280,19 @@ and a STOP. The verdicts are against the #802 change; on `main` read the presses
 | `c2` | A80, 1 step off the bottom before the STOPPED | CLOSED, only OPEN and STOP |
 | `c3` | A80, 3 steps off before the STOPPED | STOPPED, then the queued CLOSE goes out (OPEN, STOP, CLOSE) and the door closes |
 | `c4` | A80, STOPPED shown as CLOSED, then 3 steps up | at step 2 `Encoder shows the door off the bottom`, STOPPED at the end, only OPEN and STOP |
-| `c5a` / `c5b` | A80 with no calibration / only the closed end learned, 3 steps off the bottom (in the direction ratgdo kept through the reset) before or after the STOPPED | CLOSED, a later Close sends nothing; afterwards run `calib` again |
-| `c6` | c2, c4 and c3 after `calibrev` (the closed end at the top of the count) | as c2, c4, c3 |
+| `c5a` / `c5b` | A80 with no calibration / only the closed end learned, 3 steps off the bottom (in the direction ratgdo kept through the reset) before or after the STOPPED; each subcase redoes the calibration reset (and for c5b the one-end close) first | only OPEN and STOP, CLOSED, a later Close sends nothing; afterwards run `calib` again |
+| `c6` | c2, c4 and c3 after `calibrev` (the closed end at the top of the count); INVALID after `calib` | as c2, c4, c3 |
 | `c7` / `c7s` | The opener reports CLOSED 1 step early, then the last step and a settling step; A80 0.5 s later / after ratgdo's status read | CLOSED, only OPEN and STOP |
 | `c9` / `c9s` | As c7 with CLOSED 3 steps early and soft-stop steps 300, 500, 800 ms apart | CLOSED, only OPEN and STOP |
 | `c8a` / `c8b` | Restart onto the opener's STOPPED with the count at the closed end (ratgdo's own save) / 3 steps off it (written by `set_saved_encoder` with the run's direction bits, 3 or 7) | CLOSED / STOPPED |
 | `boot<bits><a\|b\|c\|o>` | `set_saved_encoder` writes the count at the closed end (a), 1 step in (b), 2 off (c) or the open end (o), `min_cal` = bits; restart onto STOPPED, A80 3 s after the 45 s boot capture | a, b with bits 0 and 1 both set (3 or 7): CLOSED, then only OPEN and STOP; c, o, or either bit clear: STOPPED, then OPEN, STOP, CLOSE and the door closes |
-| `bootreal` / `bootrealrev` / `bootold` | The same boot on ratgdo's own save: after `calib` / after `calibrev` / a save from before #802 (flash without erasing) | CLOSED / CLOSED / STOPPED and CLOSE, as main |
+| `bootreal` / `bootrealrev` / `bootold` | The same boot on ratgdo's own save: after `calib` / after `calibrev` (INVALID after the other one) / a save from before #802 (flash without erasing) | CLOSED / CLOSED / STOPPED and CLOSE, as main |
 
 `boot<bits>` writes `min_cal` raw, so it carries the flag bits #802 keeps there: bit 0 (1) the end is
 calibrated, bit 1 (2) the direction is known, bit 2 (4) reverse. 1 is the old layout, 3 direction known
-normal, 7 direction known reverse; ratgdo uses the closed end at boot only with bits 0 and 1 both set. The
+normal, 7 direction known reverse; ratgdo uses the closed end at boot only with bits 0 and 1 both set.
+With bit 1 set the case needs the calibration its bit 2 names (3 after `calib`, 7 after `calibrev`), or it
+is INVALID: the saved direction would contradict the saved count. The
 boot cases read the boot over a 45 s serial capture and run their A80 3 s after it ends; the closed mark
 loaded at boot holds until the door moves, so the wait does not change the result. Utility cases:
 `closed` (back to CLOSED at the closed end), `query`, `restart`, `sleep<S>`, `sanity`.
@@ -306,7 +311,11 @@ Bench facts learned:
 - A CLOSING within 2 s of opening steps flips `reverse_encoder` (the direction check). The A80 cases hold
   the fake's answer to the next Close for 3 s and recalibrate if a flip shows.
 - A Wi-Fi roam scan can drop the API connection mid case; the driver reconnects and marks that case
-  INVALID (its log has a gap), so rerun it.
+  INVALID (its log has a gap), so rerun it. If the Log level does not go back to Verbose, every later
+  verdict is INVALID.
+- The driver checks that each case's encoder steps landed where the case says, from ratgdo's
+  `Encoder: step=` lines: the steps off the bottom before ratgdo receives the STOPPED, the steps after
+  it after. A lost or late step makes the case INVALID.
 - The cases that start from the closed end are INVALID until a `calib` (or `calibrev`) passes: a fresh
   bench, a failed calib, `c5a` and `c5b` all leave no closed end. The driver follows the ends ratgdo
   snaps or extends (`boundary snapped to ... (min=.. max=..)`) and keeps them in the state file.
