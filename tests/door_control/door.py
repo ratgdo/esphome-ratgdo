@@ -50,6 +50,7 @@ SECPLUS1_ONLY = {
     "dc_sp1_rx",
     "dc_sp1_start_wall_panel_search",
     "dc_sp1_emulating",
+    "dc_sp1_to_command_type",
 }
 SECPLUS2_ONLY = {
     "dc_sp2_status",
@@ -63,6 +64,9 @@ SECPLUS2_ONLY = {
     "dc_sp2_lock",
     "dc_sp2_query_status",
     "dc_sp2_command",
+    "dc_sp2_ttc_state",
+    "dc_sp2_ttc_hold",
+    "dc_sp2_sync_ttc_state",
     "dc_sp2_sync_pass",
     "dc_sp2_sync_start",
     "dc_sp2_clear_paired",
@@ -76,6 +80,7 @@ SECPLUS2_ONLY = {
     "dc_cq_size",
     "dc_cq_pop",
     "dc_cq_dump",
+    "dc_sp2_to_command_type",
 }
 DRYCONTACT_ONLY = {
     "dc_dry_open_limit",
@@ -179,6 +184,10 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_move_to_position": ([h, ctypes.c_float], None),
         "dc_restore_position": ([h, ctypes.c_float], None),
         "dc_received": ([h, ctypes.c_int], None),
+        "dc_to_battery_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
+        "dc_to_ttc_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
+        "dc_sp1_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
+        "dc_sp2_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp1_status": ([h, ctypes.c_int], None),
         "dc_sp1_set_0x37_panel": ([h, ctypes.c_int], None),
         "dc_sp1_door_moving": ([h], ctypes.c_int),
@@ -212,6 +221,9 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
             [h, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int],
             None,
         ),
+        "dc_sp2_ttc_state": ([h, ctypes.c_int], None),
+        "dc_sp2_ttc_hold": ([h, ctypes.c_int], None),
+        "dc_sp2_sync_ttc_state": ([h], None),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
@@ -514,6 +526,18 @@ class Door:
         """Security+ 2.0: any other command, by its CommandType value (secplus2_door.h)."""
         return self._call(self.lib.dc_sp2_command, command_type, nibble, byte1, byte2)
 
+    def ttc_state(self, byte1: int) -> Door:
+        """Security+ 2.0: a TTC_STATE packet, the state in byte1 (0x02 counting, 0x0a holding)."""
+        return self._call(self.lib.dc_sp2_ttc_state, byte1)
+
+    def ttc_hold(self, hold: bool) -> Door:
+        """Security+ 2.0: the hold auto close switch turned on or off."""
+        return self._call(self.lib.dc_sp2_ttc_hold, int(hold))
+
+    def sync_ttc_state(self) -> Door:
+        """Security+ 2.0: what Secplus2::sync() does for the TTC state after its first pass."""
+        return self._call(self.lib.dc_sp2_sync_ttc_state)
+
     def open_limit(self, reached: bool) -> Door:
         """The dry contact open limit switch input."""
         return self._call(self.lib.dc_dry_open_limit, int(reached))
@@ -662,6 +686,14 @@ GET_PAIRED_DEVICES = 0x307
 CLEAR_PAIRED_DEVICES = 0x30D
 SET_TTC = 0x402
 GET_OPENINGS = 0x48B
+TTC_GET_STATE = 0x0A0
+TTC_ACTION = 0x408
+# TtcState (ratgdo_state.h), the byte1 of a TTC_STATE packet
+TTC_ENABLED_COUNTING = 0x02
+TTC_DISABLED = 0x09
+TTC_ENABLED_HOLDING = 0x0A
+TTC_ENABLED_READY = 0x0C
+TTC_INITIALIZING_ENABLED = 0x0D
 # DoorAction, the nibble of a DOOR_ACTION press
 CLOSE, OPEN, TOGGLE, STOP, NO_DOOR_ACTION = 0, 1, 2, 3, 4
 # LightAction and LockAction: OFF and UNLOCK 0, ON and LOCK 1, TOGGLE 2
@@ -676,6 +708,13 @@ SP2_CONSTANTS = {
     "CLEAR_PAIRED_DEVICES": CLEAR_PAIRED_DEVICES,
     "SET_TTC": SET_TTC,
     "GET_OPENINGS": GET_OPENINGS,
+    "TTC_GET_STATE": TTC_GET_STATE,
+    "TTC_ACTION": TTC_ACTION,
+    "TTC_ENABLED_COUNTING": TTC_ENABLED_COUNTING,
+    "TTC_DISABLED": TTC_DISABLED,
+    "TTC_ENABLED_HOLDING": TTC_ENABLED_HOLDING,
+    "TTC_ENABLED_READY": TTC_ENABLED_READY,
+    "TTC_INITIALIZING_ENABLED": TTC_INITIALIZING_ENABLED,
     "CLOSE": CLOSE,
     "OPEN": OPEN,
     "TOGGLE": TOGGLE,
@@ -703,6 +742,9 @@ def press_nibble(packet: str) -> int:
 
 # A status query as transmits(codes=False) shows it
 STATUS_QUERY_PACKET = "GET_STATUS nibble=0 byte1=0 byte2=0"
+# A TTC state query and the hold toggle (byte1 4, as an 880LM wall control sends HOLD and REL)
+TTC_QUERY_PACKET = "TTC_GET_STATE nibble=1 byte1=0 byte2=0"
+HOLD_TOGGLE_PACKET = "TTC_ACTION nibble=1 byte1=4 byte2=0"
 
 
 def pressed(door: Door, mark: int = 0) -> list[str]:

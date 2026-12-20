@@ -1,0 +1,57 @@
+# Issue chooser shown when a user clicks "New issue".
+#
+# ``blank_issues_enabled: false`` removes the blank issue option so
+# reporters always pick one of the forms, each of which sets the issue
+# type (Bug, Support or Feature). The contact links below send people
+# to the right place before they file: ratcloud llc for buying boards,
+# orders and general product support; the Web Installer and the README
+# Troubleshooting section for setup; the esphome repo for problems in
+# ESPHome itself; and Home Assistant for problems in its ESPHome
+# integration. The opener protocol answer on each form is turned into a
+# protocol label by .github/workflows/issue-protocol-label.yml.
+
+blank_issues_enabled: false
+contact_links:
+  - name: 🛒 Buy a ratgdo board
+    url: https://ratcloud.llc/
+    about: ratgdo boards are sold by ratcloud llc.
+
+  - name: 📦 Order, shipping or return questions
+    url: https://ratcloud.llc/pages/frequently-asked-questions
+    about: |
+      ratcloud llc handles orders. Reply to your order confirmation
+      email with the order number in the subject. Returns need an RMA;
+      see the refund policy at https://ratcloud.llc/policies/refund-policy.
+
+  - name: 🧰 General product support, wiring and compatibility
+    url: https://ratcloud.llc/pages/frequently-asked-questions
+    about: |
+      Learn button colours, which firmware to choose, and wiring guides
+      (https://ratcloud.llc/pages/choosing-firmware and the Installation
+      pages). Security+ 3.0 openers are not supported.
+
+  - name: 🌐 Web Installer
+    url: https://ratgdo.github.io/esphome-ratgdo/
+    about: |
+      Install or update the ratgdo firmware from your browser. Many
+      setup problems are solved by installing the right firmware for
+      your board and opener protocol.
+
+  - name: 📖 Troubleshooting
+    url: https://github.com/ratgdo/esphome-ratgdo#troubleshooting
+    about: |
+      Known problems and their fixes, such as false obstruction events
+      and Security+ 1.0 openers without a wall panel.
+
+  - name: 🐛 ESPHome compile and core issues
+    url: https://github.com/esphome/esphome/issues/new/choose
+    about: |
+      Compile errors and problems in ESPHome itself, rather than in the
+      ratgdo component, belong in the esphome repo.
+
+  - name: 🏠 Home Assistant ESPHome integration issues
+    url: https://github.com/home-assistant/core/issues/new/choose
+    about: |
+      Problems on the Home Assistant side, such as entities that do not
+      show up or update in Home Assistant while the device's own web
+      page is correct, belong in Home Assistant core.
