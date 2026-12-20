@@ -19,6 +19,8 @@ public:
     void set_open_limit(bool state);
     void set_close_limit(bool state);
     void send_door_state();
+    // The obstruction sensor changed: an opener reverses a closing door when it trips
+    void obstruction_changed(ObstructionState state);
     // Whether OPEN or CLOSE drives an opener input of its own (discrete_controls); otherwise it is
     // a press of the single button, which a stopped opener answers by reversing its last move.
     // The board's discrete outputs are configured either way, so a pin alone does not say

@@ -24,6 +24,10 @@ void DryContact::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGP
     this->limits_.close_limit_reached = 0;
     this->limits_.last_close_limit = 0;
     this->door_state_ = DoorState::UNKNOWN;
+#ifndef RATGDO_USE_ENCODER
+    // An encoder counts the reversal itself
+    ratgdo->obstruction_state.subscribe([this](ObstructionState state) { this->obstruction_changed(state); });
+#endif
 }
 
 void DryContact::loop()

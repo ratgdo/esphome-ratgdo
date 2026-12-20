@@ -79,7 +79,12 @@ SECPLUS2_ONLY = {
     "dc_cq_dump",
     "dc_sp2_to_command_type",
 }
-DRYCONTACT_ONLY = {"dc_dry_open_limit", "dc_dry_close_limit", "dc_dry_discrete_pins"}
+DRYCONTACT_ONLY = {
+    "dc_dry_open_limit",
+    "dc_dry_close_limit",
+    "dc_dry_obstruction",
+    "dc_dry_discrete_pins",
+}
 ENCODER_ONLY = {
     "dc_load_calibration",
     "dc_set_reverse",
@@ -214,6 +219,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         ),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
+        "dc_dry_obstruction": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
         "dc_load_calibration": ([h] + [ctypes.c_int] * 5, None),
         "dc_set_reverse": ([h, ctypes.c_int], None),
@@ -520,6 +526,10 @@ class Door:
     def close_limit(self, reached: bool) -> Door:
         """The dry contact close limit switch input."""
         return self._call(self.lib.dc_dry_close_limit, int(reached))
+
+    def obstruction(self, obstructed: bool = True) -> Door:
+        """The dry contact obstruction sensor: obstructed or clear."""
+        return self._call(self.lib.dc_dry_obstruction, int(obstructed))
 
     def discrete_pins(self, controls: bool = True) -> Door:
         """Fit the optional discrete open and close outputs; with ``controls`` (discrete_controls)

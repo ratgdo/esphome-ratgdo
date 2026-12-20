@@ -64,6 +64,9 @@ using ProtocolImpl = dry_contact::DryContact;
 #ifndef RATGDO_MAX_DISTANCE_SUBSCRIBERS
 #error "RATGDO_MAX_DISTANCE_SUBSCRIBERS must be defined by codegen"
 #endif
+#ifndef RATGDO_MAX_OBSTRUCTION_STATE_SUBSCRIBERS
+#error "RATGDO_MAX_OBSTRUCTION_STATE_SUBSCRIBERS must be defined by codegen"
+#endif
 #ifndef RATGDO_PAIRED_REMOTES_OBSERVED
 #error "RATGDO_PAIRED_REMOTES_OBSERVED must be defined by codegen"
 #endif
@@ -190,7 +193,7 @@ public:
 
     single_observable<LightState, RATGDO_LIGHT_STATE_OBSERVED> light_state { LightState::UNKNOWN };
     single_observable<LockState, RATGDO_LOCK_STATE_OBSERVED> lock_state { LockState::UNKNOWN };
-    single_observable<ObstructionState, RATGDO_OBSTRUCTION_STATE_OBSERVED> obstruction_state { ObstructionState::UNKNOWN };
+    observable<ObstructionState, RATGDO_MAX_OBSTRUCTION_STATE_SUBSCRIBERS> obstruction_state { ObstructionState::UNKNOWN };
     single_observable<MotorState, RATGDO_MOTOR_STATE_OBSERVED> motor_state { MotorState::UNKNOWN };
     single_observable<ButtonState, RATGDO_BUTTON_STATE_OBSERVED> button_state { ButtonState::UNKNOWN };
     single_observable<MotionState, RATGDO_MOTION_STATE_OBSERVED> motion_state { MotionState::UNKNOWN };

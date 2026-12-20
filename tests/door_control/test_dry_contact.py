@@ -446,3 +446,65 @@ def test_sync_after_a_stop_without_an_encoder_keeps_it_stopped(dry: Door) -> Non
     assert dry.state == "STOPPED", dry.trace(m)
     dry.stop().wait(3000)
     assert dry.actions(m) == [], dry.trace(m)
+
+
+def test_obstruction_while_closing_reads_opening(dry: Door) -> None:
+    """The opener reverses a closing door when its obstruction sensor trips, and the limit
+    switches only report the ends of travel: the obstruction reports the reversal.
+    """
+    # Closing from open, about 60 %
+    dry.durations(10, 10).open_limit(True).open_limit(False).wait(4000)
+    m = dry.mark()
+    dry.obstruction()
+    assert dry.states(m) == ["OPENING"], dry.trace(m)
+    assert dry.actions(m) == [], dry.trace(m)
+
+
+def test_obstruction_while_closing_counts_the_position_up(dry: Door) -> None:
+    """The estimate turns where the door reversed and runs toward open."""
+    # Closing from open, about 60 %
+    dry.durations(10, 10).open_limit(True).open_limit(False).wait(4000)
+    dry.obstruction()
+    reversed_at = dry.door_position
+    assert abs(reversed_at - 0.6) < 0.03, reversed_at
+    dry.wait(2000)
+    assert abs(dry.door_position - (reversed_at + 0.2)) < 0.03, dry.door_position
+    m = dry.mark()
+    dry.wait(2000).open_limit(True)
+    assert dry.states(m) == ["OPEN"], dry.trace(m)
+    assert dry.door_position == 1.0
+
+
+def test_obstruction_while_not_closing_changes_nothing(dry: Door) -> None:
+    """Only a closing door reverses: at an end, opening or stopped, an obstruction is reported
+    by the sensor alone, and a clear sensor while closing changes nothing.
+    """
+
+    def unchanged_by(obstructed: bool = True) -> None:
+        m = dry.mark()
+        state = dry.state
+        dry.obstruction(obstructed)
+        assert dry.state == state, dry.trace(m)
+        assert dry.states(m) == [], dry.trace(m)
+        assert dry.actions(m) == [], dry.trace(m)
+
+    dry.durations(10, 10).close_limit(True)
+    unchanged_by()  # CLOSED
+    dry.close_limit(False).wait(2000)
+    unchanged_by()  # OPENING
+    dry.stop().wait(1000)
+    unchanged_by()  # STOPPED
+    dry.open_limit(True)
+    unchanged_by()  # OPEN
+    dry.open_limit(False).wait(1000)
+    unchanged_by(obstructed=False)  # CLOSING, sensor clear
+
+
+def test_obstruction_during_a_move_to_a_position_sends_no_stop(dry: Door) -> None:
+    """The reversal ends the move: its STOP would stop the door on the way back up."""
+    dry.durations(10, 10).obstruction_sensor().open_limit(True)
+    m = dry.mark()
+    dry.position(0.25).wait(100).open_limit(False).wait(3000)  # closing toward 25 %
+    dry.obstruction().wait(10000)
+    assert dry.actions(m) == ["CLOSE"], dry.trace(m)
+    assert dry.state == "OPENING", dry.trace(m)

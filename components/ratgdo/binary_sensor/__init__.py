@@ -11,6 +11,7 @@ from .. import (
     observe,
     ratgdo_ns,
     subscribe_manually_operated,
+    subscribe_obstruction_state,
     subscribe_vehicle_arriving,
     subscribe_vehicle_detected,
     subscribe_vehicle_leaving,
@@ -47,13 +48,13 @@ PUBLISHERS = {
 # Types whose hub state is an optional single_observable (see OPTIONAL_OBSERVABLES)
 _OBSERVED = {
     "motion": "motion_state",
-    "obstruction": "obstruction_state",
     "motor": "motor_state",
     "button": "button_state",
 }
 # Types whose hub observable is sized by its subscriber count
 _SUBSCRIBE = {
     "manually_operated": subscribe_manually_operated,
+    "obstruction": subscribe_obstruction_state,
     "vehicle_detected": subscribe_vehicle_detected,
     "vehicle_arriving": subscribe_vehicle_arriving,
     "vehicle_leaving": subscribe_vehicle_leaving,

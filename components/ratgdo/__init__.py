@@ -40,6 +40,7 @@ class RATGDOData:
     manually_operated: int = 0
     distance: int = 0
     distance_enabled: bool = False
+    obstruction_state: int = 0
     vehicle_detected: int = 0
     vehicle_arriving: int = 0
     vehicle_leaving: int = 0
@@ -67,6 +68,10 @@ def subscribe_manually_operated() -> None:
 
 def subscribe_distance() -> None:
     _get_data().distance += 1
+
+
+def subscribe_obstruction_state() -> None:
+    _get_data().obstruction_state += 1
 
 
 def enable_distance() -> None:
@@ -105,7 +110,6 @@ OPTIONAL_OBSERVABLES = (
     *OBSERVED_BY_TYPE.values(),
     "light_state",
     "lock_state",
-    "obstruction_state",
     "motor_state",
     "button_state",
     "motion_state",
@@ -162,6 +166,7 @@ async def _emit_subscriber_defines():
     )
     cg.add_define("RATGDO_MAX_MANUALLY_OPERATED_SUBSCRIBERS", data.manually_operated)
     cg.add_define("RATGDO_MAX_DISTANCE_SUBSCRIBERS", data.distance)
+    cg.add_define("RATGDO_MAX_OBSTRUCTION_STATE_SUBSCRIBERS", data.obstruction_state)
     cg.add_define("RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS", data.vehicle_detected)
     cg.add_define("RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS", data.vehicle_arriving)
     cg.add_define("RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS", data.vehicle_leaving)
@@ -524,6 +529,12 @@ async def to_code(config):
 
     # RATGDOComponent::setup() subscribes to door_state
     subscribe_door_state()
+    # DryContact::setup() subscribes to obstruction_state without an encoder
+    if (
+        config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT
+        and CONF_ENCODER_SENSOR not in config
+    ):
+        subscribe_obstruction_state()
 
     # Emit observable subscriber count defines after all children register
     CORE.add_job(_emit_subscriber_defines)
