@@ -18,7 +18,13 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def reset_core() -> Generator[None]:
-    """Reset CORE after each test."""
+    """Reset CORE before and after each test.
+
+    Unlike ESPHome's upstream fixture, it also resets before the test, so the
+    first component test does not see state left by collection or other tests.
+    """
+    CORE.reset()
+    CORE.testing_mode = False
     yield
     CORE.reset()
     CORE.testing_mode = False  # reset() leaves it, so a test enabling it would leak
