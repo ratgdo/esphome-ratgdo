@@ -25,6 +25,7 @@ VARIANTS = {
     "secplus2": ["-DPROTOCOL_SECPLUSV2"],
     "secplus2_delay": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus1": ["-DPROTOCOL_SECPLUSV1"],
+    "secplus1_forced": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_FORCE_WALL_PANEL_EMULATION"],
 }
 
 # QUERY_DOOR_STATUS responses from a Security+ 1.0 opener (Secplus1Door::door_status_received)
@@ -48,7 +49,14 @@ SECPLUS1_ONLY = {
     "dc_sp1_start_wall_panel_search",
     "dc_sp1_emulating",
 }
-SECPLUS2_ONLY = {"dc_sp2_status", "dc_sp2_line_busy", "dc_sp2_transmit"}
+SECPLUS2_ONLY = {
+    "dc_sp2_status",
+    "dc_sp2_line_busy",
+    "dc_sp2_transmit",
+    "dc_sp2_light",
+    "dc_sp2_lock",
+    "dc_sp2_query_status",
+}
 DRYCONTACT_ONLY = {"dc_dry_open_limit", "dc_dry_close_limit", "dc_dry_discrete_pins"}
 ENCODER_ONLY = {
     "dc_load_calibration",
@@ -137,6 +145,9 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
         "dc_sp2_line_busy": ([h, ctypes.c_int], None),
         "dc_sp2_transmit": ([h], None),
+        "dc_sp2_light": ([h, ctypes.c_int], None),
+        "dc_sp2_lock": ([h, ctypes.c_int], None),
+        "dc_sp2_query_status": ([h], None),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
@@ -295,10 +306,6 @@ class Door:
         """A Security+ 1.0 command read from the bus: a request byte and its response, if any."""
         return self._call(self.lib.dc_sp1_rx, req, resp)
 
-    def light(self, action: str) -> Door:
-        """A Security+ 1.0 light command: OFF, ON or TOGGLE."""
-        return self._call(self.lib.dc_sp1_light, ["OFF", "ON", "TOGGLE"].index(action))
-
     def transmitted(self, cmd: int) -> Door:
         """A Security+ 1.0 command byte from the transmit queue going out on the bus."""
         return self._call(self.lib.dc_sp1_sent, cmd)
@@ -339,6 +346,20 @@ class Door:
     def transmit(self) -> Door:
         """Security+ 2.0: retry a pending packet, as the main loop does."""
         return self._call(self.lib.dc_sp2_transmit)
+
+    def light(self, action: str | bool = True) -> Door:
+        """A light command: OFF, ON or TOGGLE on Security+ 1.0, a bool on Security+ 2.0."""
+        if isinstance(action, str):
+            return self._call(self.lib.dc_sp1_light, ["OFF", "ON", "TOGGLE"].index(action))
+        return self._call(self.lib.dc_sp2_light, int(action))
+
+    def lock(self, locked: bool = True) -> Door:
+        """Security+ 2.0: a lock command, as Secplus2::lock_action() sends it."""
+        return self._call(self.lib.dc_sp2_lock, int(locked))
+
+    def query_status(self) -> Door:
+        """Security+ 2.0: a GET_STATUS packet, as Secplus2::query_status() sends it."""
+        return self._call(self.lib.dc_sp2_query_status)
 
     def open_limit(self, reached: bool) -> Door:
         """The dry contact open limit switch input."""
