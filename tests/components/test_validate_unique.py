@@ -8,18 +8,11 @@ then revalidate, so state stored outside CORE.data would raise false
 Regression test for https://github.com/ratgdo/esphome-ratgdo/issues/625.
 """
 
-from pathlib import Path
-import sys
-
+import esphome.config_validation as cv
+from esphome.core import CORE
 import pytest
 
-# Add repo root to path so components.ratgdo is importable
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
-
-import esphome.config_validation as cv  # noqa: E402
-from esphome.core import CORE  # noqa: E402
-
-from components.ratgdo import validate_unique  # noqa: E402
+from components.ratgdo import validate_unique
 
 
 def test_duplicate_within_run_raises() -> None:

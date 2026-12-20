@@ -1,15 +1,10 @@
 """Tests for the shared component test fixtures."""
 
 from collections.abc import Callable, Generator
-from pathlib import Path
-import sys
 
+from esphome import config
+from esphome.const import PlatformFramework
 import pytest
-
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
-
-from esphome import config  # noqa: E402
-from esphome.const import PlatformFramework  # noqa: E402
 
 
 @pytest.fixture
