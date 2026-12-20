@@ -164,6 +164,13 @@ protected:
 #ifdef RATGDO_USE_ENCODER
     void mark_stop_commanded_(DoorAction action);
 #endif
+#if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
+    // The encoder count, calibrated at both ends, more than a step from the closed end (the
+    // tolerance encoder_apply_state() shows CLOSED within): the door has left CLOSED
+    bool encoder_off_the_bottom_();
+#else
+    bool encoder_off_the_bottom_() { return false; }
+#endif
 #ifdef PROTOCOL_SECPLUSV2
     bool press_unanswered_();
     // The helpers below have few callers and are inlined into them: a function costs more flash

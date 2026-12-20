@@ -6,7 +6,16 @@ from __future__ import annotations
 
 import pytest
 
-from .door import CLOSE, OPEN, STATUS_QUERY_PACKET, STOP, Door, press_packet, pressed
+from .door import (
+    CLOSE,
+    OPEN,
+    STATUS_QUERY_PACKET,
+    STOP,
+    TOGGLE,
+    Door,
+    press_packet,
+    pressed,
+)
 
 CLOSE_PRESS = press_packet(CLOSE)
 
@@ -350,6 +359,77 @@ def test_wobble_before_a_move_does_not_count_after_its_closed(sp2_enc: Door) -> 
     d.open().wait(80).close().wait(1450).received("STOPPED").wait(3000)
     assert pressed(d, m) == [press_packet(OPEN), press_packet(STOP)], d.trace(m)
     assert d.state == "CLOSED"
+
+
+def test_step_drained_after_the_closed_and_a_settling_step_keep_the_bottom(
+    sp2_enc: Door,
+) -> None:
+    """The loop reads the opener's CLOSED before the last step of the move, then the door
+    settles one step more: the encoder is within a step of the closed end, so a quick Open then
+    Close answered STOPPED at the bottom sends no CLOSE."""
+    d = sp2_enc.calibrated(at=20).obstruction_sensor()
+    d.received("CLOSING").steps(19, -1, 150).received("CLOSED")
+    d.steps(1, -1).wait(600).steps(1, -1).wait(500)
+    m = d.mark()
+    d.open().wait(80).close().wait(1450).received("STOPPED").wait(3000)
+    assert pressed(d, m) == [press_packet(OPEN), press_packet(STOP)], d.trace(m)
+    assert d.state == "CLOSED"
+
+
+def test_two_steps_in_one_encoder_update_leave_the_bottom(sp2_enc: Door) -> None:
+    """Steps are read every 100 ms: two in one update put the door two steps up, off the bottom,
+    and a Close goes out."""
+    d = _stopped_shown_closed(sp2_enc)
+    d.steps(1, +2).wait(5000)
+    m = d.mark()
+    d.close().wait(1000)
+    assert pressed(d, m) == [press_packet(CLOSE)], d.trace(m)
+
+
+def test_lift_off_a_stopped_shown_closed_shows_stopped_and_toggles(
+    sp2_enc: Door,
+) -> None:
+    """No obstruction sensor: lifted off the bottom, the door shows the opener's STOPPED again,
+    and a Close goes out as its TOGGLE."""
+    d = sp2_enc.calibrated(at=0)
+    d.received("CLOSED").wait(1000).received("STOPPED").wait(1000)
+    assert d.state == "CLOSED"
+    d.steps(3, +1, 150).wait(5000)
+    assert d.state == "STOPPED"
+    m = d.mark()
+    d.close().wait(1000)
+    assert pressed(d, m) == [press_packet(TOGGLE)], d.trace(m)
+
+
+def test_wobble_and_settling_step_keep_a_stopped_shown_closed(sp2_enc: Door) -> None:
+    """A step up as the motor engages and a step back down as it settles: the door is still at
+    the bottom, and a Close sends nothing."""
+    d = _stopped_shown_closed(sp2_enc)
+    d.steps(1, +1).wait(150).steps(1, -1).wait(5000)
+    m = d.mark()
+    d.close().wait(1000)
+    assert pressed(d, m) == [], d.trace(m)
+
+
+def test_stopped_with_the_encoder_off_the_bottom_is_shown_as_it_is(
+    sp2_enc: Door,
+) -> None:
+    """The opener says CLOSED, but the calibrated count puts the door half open: its STOPPED is
+    not taken for CLOSED."""
+    d = sp2_enc.calibrated(at=50).obstruction_sensor()
+    d.received("CLOSED").wait(1000).received("STOPPED").wait(1000)
+    assert d.state == "STOPPED"
+
+
+def test_uncalibrated_encoder_leaves_the_bottom_to_the_opener(sp2_enc: Door) -> None:
+    """With no calibrated ends the count says nothing of the bottom: a STOPPED shown as CLOSED
+    stays so through encoder steps, and a Close sends no CLOSE."""
+    d = sp2_enc.obstruction_sensor()
+    d.received("CLOSED").wait(1000).received("STOPPED").wait(1000)
+    d.steps(3, +1, 150).wait(5000)
+    m = d.mark()
+    d.close().wait(1000)
+    assert press_packet(CLOSE) not in pressed(d, m), d.trace(m)
 
 
 def test_reverse_switch_write_keeps_a_stopped_shown_closed(sp2_enc: Door) -> None:
