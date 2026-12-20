@@ -1,8 +1,7 @@
 #pragma once
 
 // Secplus2Door's definitions, included once by secplus2.cpp (the guard keeps them out of ESPHome's
-// main.cpp), which supplies TAG. Host supplies transmit_packet() (false on a busy line), wake_loop(),
-// loop_time(), rolling_code(), increment_rolling_code_counter() and ratgdo_.
+// main.cpp), which supplies TAG and the Host
 
 #ifdef RATGDO_SECPLUS2_DOOR_IMPL
 
@@ -19,8 +18,8 @@ void Secplus2Door<Host>::door_action(DoorAction action)
     this->queue_command(door_press(action));
 }
 
-// RATGDOComponent shows a toggled light or lock before it sends the toggle: a state it knows is the
-// one wanted, sent as such so a newer command replaces it in the queue. Only an unknown one toggles
+// A known light or lock state is sent as such, so a newer command replaces it in the queue; only an
+// unknown one toggles
 template <typename Host>
 void Secplus2Door<Host>::state_command_(CommandType type, uint8_t action, uint8_t shown)
 {
@@ -103,8 +102,8 @@ bool Secplus2Door<Host>::sync_pass()
 {
     if (this->door_flags_.sync_probe_unanswered && !this->door_flags_.sync_settled
         && this->host_()->loop_time() - this->sync_probe_ms_ >= SYNC_ANSWER_WAIT_MS) {
-        // After a crash the saved counter can be behind codes the opener accepted, and it then
-        // ignores us: silence is that sign, so jump ahead once. An answering opener needs none
+        // After a crash the saved counter can be behind the opener's, which then ignores us: jump ahead
+        // once. An answering opener needs none
         static_assert(MAX_CODES_WITHOUT_FLASH_WRITE == 60, "the log says +60");
         ESP_LOGW(TAG, "Sync unanswered, rolling code +60");
         this->host_()->increment_rolling_code_counter(MAX_CODES_WITHOUT_FLASH_WRITE);
@@ -180,8 +179,8 @@ void Secplus2Door<Host>::line_busy_(uint32_t now)
         this->door_flags_.collision_logged = false;
         this->line_busy_since_ms_ = now;
     } else if (now - this->line_busy_since_ms_ >= LINE_BUSY_WARN_MS) {
-        // The opener is gone: nothing queued is wanted by the time it is back, a STOP included.
-        // Not latched: each wait on a stuck line warns again, so logs read later still show it
+        // The opener is gone: nothing queued is wanted by the time it is back. Not latched: each wait
+        // warns again
         static_assert(LINE_BUSY_WARN_MS == 10000, "the log says 10s");
         ESP_LOGW(TAG, "Line busy for 10s, GDO connected? Dropping queued commands");
         if (this->door_flags_.release_pending) {
@@ -223,7 +222,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     if (!this->host_()->transmit_packet(cmd, code)) {
         this->line_busy_(now);
         if (!this->door_flags_.collision_logged) {
-            // Once per wait, as main logs it; a wait to read first is no collision
+            // Once per wait; a wait to read first is no collision
             this->door_flags_.collision_logged = true;
             ESP_LOGD(TAG, "Collision detected, waiting to send packet");
         }

@@ -9,14 +9,11 @@
 
 namespace esphome::ratgdo::secplus2 {
 
-// The Security+ 2.0 commands waiting to go out: one door command, which goes first, and the
-// others in order. The last command wins: a newer door command takes the door slot, and a newer
-// absolute light or lock command replaces the queued ones of its type. A full queue drops the new
-// command; a door command always has its slot. Secplus2Door sends next().
+// The Security+ 2.0 commands waiting to go out: one door command, which goes first, then the others
+// in order. A newer door command, or absolute light or lock command, replaces the queued one
 class CommandQueue {
 public:
-    // Commands other than the door's: a clear of all paired devices (10) into an idle queue, or a
-    // boot sync (7) with room to spare; 60 bytes
+    // Commands other than the door's: fits a clear of all paired devices (10) or a boot sync (7)
     static constexpr uint8_t SIZE = 10;
 
     enum class Kind : uint8_t {

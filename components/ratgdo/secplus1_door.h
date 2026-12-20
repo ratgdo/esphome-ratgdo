@@ -66,8 +66,8 @@ template <typename Host>
 class Secplus1Door {
 public:
     void door_action(DoorAction action);
-    // DoorControl calls off a door command not yet sent; none waits here. A toggle sequence under
-    // way can be a STOP's: door_action() and DoorControl drop it where it is stale
+    // DoorControl calls off a door command not yet sent; none waits here (a toggle sequence is dropped
+    // where it is stale)
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     void drop_sequence();
     void set_door_moving(bool moving);

@@ -28,12 +28,10 @@ namespace esphome::ratgdo {
 // If movement continues without an opener update beyond this threshold, it is attributed to manual operation.
 static constexpr uint32_t PROTOCOL_STALE_MS = 500;
 
-// When to read the status after an Open at OPEN or a Close at CLOSED goes out, plus the 2 s every
-// read waits (#298: a CLOSE at CLOSED is answered CLOSING and nothing after)
+// Status read delay after an Open at OPEN or a Close at CLOSED (#298: answered CLOSING only)
 static constexpr float AT_END_STATUS_READ_S = 2;
 #if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
-// The opener answers a query in about 1.1 s, and a report it sends on its own comes sooner: 3 s
-// lets either land first, and shows an unconfirmed end for no longer than that
+// Long enough for the opener's answer to a query, or its own report, to land first
 static constexpr uint32_t CONFIRM_STATE_MS = 3000;
 #endif
 
@@ -63,8 +61,7 @@ void DoorControl<Host>::received(const DoorState reported, bool from_opener)
     }
 #ifdef PROTOCOL_SECPLUSV2
     // An opener stopped at the closed limit before its motor started answers STOPPED there until
-    // the next press: a door not seen leaving CLOSED is still closed. The encoder's ends are not
-    // the opener's: they leave the mark as it is, and its STOPPED is shown as it is
+    // the next press: a door not seen leaving CLOSED is shown CLOSED
     if (from_opener) {
         ClosedMark mark = this->host_()->flags_.closed_mark;
         if (door_state == DoorState::CLOSED) {
@@ -156,9 +153,8 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
     const bool at_rest = at_rest_(door_state);
 
     if (prev_door_state == door_state) {
-        // An ignored command leaves the door where it was: what waits behind it runs on the
-        // repeated report. The motor is not running at rest, as a change to it shows below (a
-        // STOPPED shown as CLOSED after a MOTOR_ON changes nothing shown)
+        // An ignored command leaves the door where it was: what waits runs on the repeat, and the
+        // motor is off at rest even when nothing shown changes
         if (at_rest) {
             this->host_()->motor_state = MotorState::OFF;
             this->door_at_rest_(door_state);
@@ -272,8 +268,7 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
             if (this->host_()->encoder_sensor_ == nullptr)
 #endif
                 this->host_()->schedule_door_position_sync();
-            // #298's CLOSING from CLOSED keeps the read its CLOSE armed; a Close from the wall at
-            // CLOSED armed none
+            // #298: keep the read our CLOSE armed
             if (prev_door_state != DoorState::OPENING
                 && (prev_door_state != DoorState::CLOSED || !this->host_()->flags_.status_read_armed)) {
                 this->query_status_unless_at_(DoorState::CLOSED, *this->host_()->closing_duration);
@@ -378,8 +373,7 @@ void DoorControl<Host>::arm_pending_expiry_()
         const DoorState state = *this->host_()->door_state;
         if (at_rest_(state)) {
             if (this->press_unanswered_()) {
-                // Another door press went out after the STOP and supersedes what waited behind it;
-                // left pending, nothing would time it
+                // A later press superseded it; left pending, nothing would time it
                 ESP_LOGD(TAG, "A press went out after the STOP, dropping the pending command");
                 this->clear_pending_();
             } else {
@@ -440,8 +434,7 @@ void DoorControl<Host>::keep_moving_(DoorPending next)
     if (this->host_()->door_pending_ != DoorPending::NONE) {
         this->set_pending_(next); // behind a STOP on its way, whose second toggle is still to go
     } else {
-        // The door already moves as asked: a toggle an earlier command still has queued would turn
-        // it. Not behind a STOP, whose second toggle is that sequence
+        // Already moving as asked: a queued Security+ 1.0 toggle would turn it
         this->sends_nothing_();
     }
 }
@@ -451,8 +444,7 @@ template <typename Host>
 void DoorControl<Host>::door_at_rest_(DoorState door_state)
 {
     if (this->host_()->door_pending_ != DoorPending::NONE && this->press_unanswered_()) {
-        // A report from before the press: what waits runs on the report that answers it, or on
-        // the state the STOP's expiry finds
+        // A report from before the press: what waits runs on its answer or at the STOP's expiry
         ESP_LOGV(TAG, "Report predates the press");
         return;
     }
@@ -503,8 +495,7 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
     }
 }
 
-// The last press wins: calls off the door command not yet sent, one the closing delay holds back
-// or one the protocol has queued (a Security+ 2.0 door command, a Security+ 1.0 toggle sequence)
+// The last press wins: calls off the unsent door command, held back by the closing delay or queued
 template <typename Host>
 bool DoorControl<Host>::supersede_unsent_()
 {
@@ -527,8 +518,7 @@ bool DoorControl<Host>::cancel_delayed_action_()
     this->host_()->flags_.move_to_position = false; // its timers start when it goes out
 #ifdef RATGDO_USE_ENCODER
     if (!this->moving_(*this->host_()->door_state) && this->host_()->door_pending_ == DoorPending::NONE) {
-        // The held-back close was the whole move: nothing moved, so its direction goes with it. A
-        // moving door, or a STOP on its way, keeps its own
+        // The held-back close was the whole move: its direction goes with it
         this->host_()->enc_intended_dir_ = 0;
     }
 #endif
@@ -620,8 +610,7 @@ void DoorControl<Host>::door_close()
     }
 
     if (this->moving_(state)) {
-        // have to stop door first, otherwise close command is ignored; an unanswered Toggle may
-        // have started it either way
+        // have to stop door first, otherwise close command is ignored
         this->stop_then_(DoorPending::CLOSE_AFTER_STOP);
         return;
     }
@@ -651,8 +640,7 @@ void DoorControl<Host>::door_close()
     }
 }
 
-// A Close's press: Security+ 2.0 queues the Close and picks its TOGGLE fallback as it goes out
-// (door_press_due()); the others send close_action_() now
+// Security+ 2.0 picks a Close's TOGGLE fallback as it goes out (door_press_due())
 template <typename Host>
 void DoorControl<Host>::send_close_()
 {
@@ -673,10 +661,8 @@ DoorAction DoorControl<Host>::door_press_due(DoorAction action)
     // A move to a position sends a plain CLOSE, as it always has
     const bool toggle = this->close_action_() != DoorAction::CLOSE && !this->host_()->flags_.move_to_position;
     const DoorState state = *this->host_()->door_state;
-    // Not at a STOPPED shown as CLOSED: the opener opens fully on a CLOSE there (a CLOSED it
-    // reported itself still takes the CLOSE; #298 reads the status after it). Nor a TOGGLE for a
-    // door that closed while it waited, which would open it, or one closing from the wall, which
-    // would stop it
+    // Not at a STOPPED shown as CLOSED, where the opener opens on a CLOSE; nor a TOGGLE for a door
+    // closed or closing, which would open or stop it
     if (this->host_()->flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED
         || (toggle && closing_or_closed(state))) {
         ESP_LOGD(TAG, "Door closed or closing, not sending the Close");
@@ -728,14 +714,12 @@ void DoorControl<Host>::door_stop()
         // Drop what was queued behind the STOP on its way, and do not send a second pulse
         ESP_LOGD(TAG, "Stop already sent, waiting for the door to stop");
     } else if (!this->moving_(this->effective_state_()) && *this->host_()->motor_state != MotorState::ON) {
-        // A Toggle still unanswered moves the door one way or the other: the STOP goes. An Open at
-        // OPEN or a Close at CLOSED moves nothing. A motor reported on moves the door, its
-        // direction report lost or late
+        // At rest, unless an unanswered Toggle or a running motor may be moving it
         if (!cancelled) {
             ESP_LOGW(TAG, "The door is not moving.");
         }
         this->sends_nothing_();
-        return; // calling off a held-back close or an unsent command is then the whole Stop
+        return; // the Stop only calls off what was unsent
     }
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION); // its STOP would restart the door
     this->stop_then_(DoorPending::STOP);
@@ -760,9 +744,7 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
 }
 #endif
 
-// A door command went out: the clocks of its move start now, after any closing delay or busy line.
-// A move to a position times its STOP; an Open or a Close reads the status if the door is not at
-// its end by 2 s after it should be
+// A door command went out: its timers start now, after any closing delay or busy line
 template <typename Host>
 void DoorControl<Host>::door_sent_(DoorAction action)
 {
@@ -798,8 +780,7 @@ void DoorControl<Host>::door_sent_(DoorAction action)
 template <typename Host>
 void DoorControl<Host>::door_toggle()
 {
-    // A second press calls the first off, held back or queued; at CLOSED a held-back Toggle opens
-    // the door. Any other unsent command the Toggle replaces
+    // A second press calls the first off; at CLOSED a held-back Toggle opens the door
     // As supersede_unsent_(), which does not say what it called off
     const bool delayed = this->cancel_delayed_action_();
     if (this->host_()->protocol_.cancel_queued_door_commands() == DoorAction::TOGGLE
@@ -883,8 +864,7 @@ void DoorControl<Host>::send_action_(DoorAction action)
 }
 
 #ifdef RATGDO_USE_ENCODER
-// A STOP, or any pulse while the door moves (also in the half second before its motion is
-// reported), can stop it mid-travel: the encoder must not learn where it stops as an end
+// A STOP, or any pulse while the door moves, can stop it mid-travel: not an end to learn
 template <typename Host>
 void DoorControl<Host>::mark_stop_commanded_(DoorAction action)
 {
@@ -918,8 +898,7 @@ void DoorControl<Host>::door_press_sent(DoorAction action, uint32_t now)
     auto& press = this->host_()->door_press_;
     press = DoorPressSent {
         .ms = now,
-        // The opener's own state: a CLOSED shown for its STOPPED is STOPPED, so that a STOPPED it
-        // repeats shows nothing new
+        // The opener's own state: a repeated STOPPED must not answer the press
         .before = this->host_()->flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED ? DoorState::STOPPED : *this->host_()->door_state,
         // Where the door was headed: a press before this one, unanswered, may be moving it already
         .direction = this->press_direction_(action, this->effective_state_()),
@@ -948,8 +927,7 @@ DoorState DoorControl<Host>::press_direction_(DoorAction action, DoorState from)
     case DoorAction::CLOSE:
         return from == DoorState::CLOSED ? DoorState::CLOSED : DoorState::CLOSING;
     case DoorAction::TOGGLE:
-        // A user's toggle: from an end it goes the other way; from STOPPED, or a door moving, either
-        // way. A Close sent as a TOGGLE comes here as the CLOSE it is
+        // From an end a toggle goes the other way; from STOPPED or moving, either way
         if (from == DoorState::OPEN) {
             return DoorState::CLOSING;
         }
@@ -963,10 +941,8 @@ template <typename Host>
 void DoorControl<Host>::press_answered_(DoorState door_state)
 {
     auto& press = this->host_()->door_press_;
-    // A report answers the last press if it shows the press's effect: a move its way or its end,
-    // or for a STOP or a toggle of unknown direction a change. A new STOPPED also does: the wall
-    // stopped it. One like the state before can predate it, as can a move the other way (an
-    // earlier press's)
+    // A report answers the press if it shows its effect: a move its way or its end, or for a STOP or
+    // an unknown toggle a change. A new STOPPED also does (the wall stopped it)
     bool answers;
     switch (press.direction) {
     case DoorState::OPENING:
@@ -1015,9 +991,8 @@ void DoorControl<Host>::door_move_to_position(float position)
 {
     // The move replaces what was not sent yet; a position close is held back again
     this->supersede_unsent_();
-    // Moving, or a STOP on its way: (stop first, then) move once the door is at rest. A press still
-    // unanswered counts as moving, unless it went the way this move goes: that press then goes out
-    // again, which also recovers a missed one
+    // Moving, or a STOP on its way: stop first, then move. An unanswered press the same way goes out
+    // again instead
     const float delta = position - *this->host_()->door_position;
     const DoorState way = delta > 0 ? DoorState::OPENING : (delta < 0 ? DoorState::CLOSING : DoorState::STOPPED);
     const DoorState state = this->effective_state_();
@@ -1063,8 +1038,7 @@ void DoorControl<Host>::door_move_to_position(float position)
     // so we must set this here as well.
     this->host_()->enc_intended_dir_ = (delta > 0) ? 1 : -1;
 #endif
-    // Its STOP is timed when the command goes out (door_sent_()); an earlier move's would stop
-    // this one, or take its flag before it goes out
+    // Its STOP is timed when the command goes out (door_sent_()); an earlier move's goes
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
     this->host_()->door_pending_position_ = position;
     this->host_()->flags_.move_to_position = true;
@@ -1094,8 +1068,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
         return;
     this->host_()->encoder_sensor_->publish_state(static_cast<float>(raw));
 #ifdef PROTOCOL_SECPLUSV2
-    // The count, not how it got there: a step read after the opener's CLOSED or two read in one
-    // update count the same. A wobble or a settling step stays within a step of the closed end
+    // The count, not the steps: a wobble or a settling step stays within a step of the closed end
     const ClosedMark mark = this->host_()->flags_.closed_mark;
     if (mark != ClosedMark::LEFT && this->encoder_off_the_bottom_()) {
         this->host_()->flags_.closed_mark = ClosedMark::LEFT;

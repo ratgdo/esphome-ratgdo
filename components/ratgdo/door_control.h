@@ -40,19 +40,18 @@ enum class DoorPending : uint8_t {
 };
 
 // Security+ 2.0: whether the door was seen leaving CLOSED. An opener stopped at the closed limit
-// before its motor started reports STOPPED there, and opens fully on a CLOSE in that state
+// before its motor started reports STOPPED there, and opens on a CLOSE in that state
 enum class ClosedMark : uint8_t {
     LEFT, // seen leaving CLOSED, or not known to be there
-    CLOSED_REPORTED, // the opener reported CLOSED (or the cover restored 0), and nothing since showed it leave
+    CLOSED_REPORTED, // the opener reported CLOSED (or the cover restored 0), not left since
     STOPPED_SHOWN_CLOSED, // as CLOSED_REPORTED, and the CLOSED shown is the opener's STOPPED
 };
 
-// The last door press the protocol put on the wire, until a door report answers it. Security+ 2.0
-// feeds it (door_press_sent())
+// The last door press sent, until a report answers it (Security+ 2.0, door_press_sent())
 struct DoorPressSent {
     uint32_t ms; // when it went out
     DoorState before; // the reported door state then
-    DoorState direction; // where it sends the door, from where it was headed then (press_direction_())
+    DoorState direction; // where it sends the door (press_direction_())
     bool unanswered; // no report has shown its effect yet
 };
 static_assert(sizeof(DoorPressSent) == 8, "a 32-bit stamp, three bytes and padding");
@@ -67,10 +66,8 @@ public:
     // A door state from the opener, or (from_opener false) one the encoder count shows
     void received(const DoorState door_state, bool from_opener = true);
     void set_resolved_door_state(const DoorState door_state);
-    // The cover's position saved before a restart. At 0 the door is taken as not seen leaving
-    // CLOSED: an opener that stopped at the closed limit before the restart answers STOPPED
-    // there, and its first report after boot is shown as CLOSED. Encoder boards get their state
-    // from the encoder count instead
+    // The cover's saved position at boot. At 0 the door is taken as not seen leaving CLOSED: an
+    // opener stopped at the limit before the restart answers STOPPED there
     void door_position_restored(float position)
     {
         this->host_()->door_position = position;
@@ -90,18 +87,14 @@ public:
     void door_action(DoorAction action);
     void door_move_to_position(float position);
 #ifdef PROTOCOL_SECPLUSV2
-    // The door press the protocol is about to send: a Close as its TOGGLE fallback when no
-    // obstruction sensor is detected (not a move to a position's), and UNKNOWN (drop it) when that
-    // TOGGLE would open a closed door or stop a closing one
+    // The door press about to go out: a Close becomes its TOGGLE fallback without obstruction
+    // sensors, or UNKNOWN (dropped) where it would open or stop the door
     DoorAction door_press_due(DoorAction action);
-    // A door press the protocol transmitted, as door_press_due() was given it; the expected
-    // direction is DoorControl's from here
+    // A door press the protocol transmitted, as door_press_due() was given it
     void door_press_sent(DoorAction action, uint32_t now);
-    // How long a press counts as in flight, from the last one sent: the opener answers a single
-    // press in about 1.1 s, a press and a STOP behind it in up to 2.2 s
+    // How long a press counts as unanswered: a press and a STOP behind it take up to 2.2 s
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
-    // How long what waits behind a STOP waits for the door to rest, from the STOP going out: past
-    // its answer window, so a report deferred to the window's end still finds it
+    // How long what waits behind a STOP waits for the door to rest: past the STOP's answer window
     static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
 #endif
 
@@ -124,8 +117,7 @@ protected:
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
     bool supersede_unsent_();
-    // A press that sends nothing: a Security+ 1.0 toggle sequence still under way would move the
-    // door later. A press that sends something keeps it until door_action() replaces it
+    // A press that sends nothing: drop a Security+ 1.0 toggle sequence still under way
     void sends_nothing_()
     {
 #ifdef PROTOCOL_SECPLUSV1
@@ -135,10 +127,8 @@ protected:
     void query_status_unless_at_(DoorState end, float after_s);
     // Calls off query_status_unless_at_()'s read
     void cancel_status_read_();
-    // Security+ 2.0 encoder boards: an end the encoder shows that the opener did not report (manual
-    // operation latched, a recalculation) has its status read CONFIRM_STATE_MS later, unless a
-    // report comes first (received()). Not a STOPPED shown as CLOSED: the opener answers STOPPED
-    // there until the next press
+    // Security+ 2.0 encoder boards: read the status after an end the encoder shows that the opener
+    // did not report, unless a report comes first
 #if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
     void confirm_inferred_end_(DoorState state);
 #else
@@ -165,8 +155,7 @@ protected:
     void mark_stop_commanded_(DoorAction action);
 #endif
 #if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
-    // The encoder count, calibrated at both ends, more than a step from the closed end (the
-    // tolerance encoder_apply_state() shows CLOSED within): the door has left CLOSED
+    // The calibrated count is more than a step from the closed end (encoder_apply_state()'s tolerance)
     bool encoder_off_the_bottom_();
 #else
     bool encoder_off_the_bottom_() { return false; }
@@ -174,8 +163,7 @@ protected:
 #ifdef PROTOCOL_SECPLUSV2
     bool press_unanswered_();
     // The helpers below have few callers and are inlined into them: a function costs more flash
-    // Where a press sends the door headed `from`: the way it moves it, the end it is already at, or
-    // STOPPED; UNKNOWN for a Toggle of a door moving or stopped, which goes either way
+    // Where a press sends a door headed `from`; UNKNOWN for a Toggle that can go either way
     inline DoorState press_direction_(DoorAction action, DoorState from) __attribute__((always_inline));
     // Whether a state the opener reported answers the last press
     inline void press_answered_(DoorState door_state) __attribute__((always_inline));

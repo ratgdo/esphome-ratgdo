@@ -9,12 +9,9 @@
 
 namespace esphome::ratgdo::secplus2 {
 
-// Secplus2's door commands, sending, sync and status decoding, split out so the host tests can build
-// them against a fake Host (CRTP; Secplus2 on the device). Definitions are in secplus2_door_impl.h.
-//
-// Commands go through a CommandQueue, the door's first, and out one packet per loop() pass, TX_MIN_GAP_MS apart, with
-// the rolling code taken as each packet goes out. A door press's release is always the next packet,
-// with the press's code.
+// Secplus2's commands, sending, sync and status decoding, split out for the host tests (CRTP; Secplus2
+// on the device; definitions in secplus2_door_impl.h). Commands go out of a CommandQueue one packet
+// per loop() pass, TX_MIN_GAP_MS apart; a press's release is always next, with the press's code.
 template <typename Host>
 class Secplus2Door {
 public:
@@ -42,9 +39,7 @@ public:
 
     // Secplus2::sync() calls this before its first sync_pass()
     void sync_started() { this->door_flags_.sync_probe_unanswered = this->door_flags_.sync_settled = false; }
-    // An OPENINGS or PAIRED_DEVICES reply; status_received() counts a STATUS. An opener that
-    // answers once in a sync accepts the code: no jump for the rest of it. Only once a query went
-    // out: a STATUS sent on its own before then says nothing of the code
+    // A reply to a sync query: the opener accepts the code, so no jump for the rest of the sync
     void sync_reply_received()
     {
         this->door_flags_.sync_settled |= this->door_flags_.sync_probe_unanswered;
@@ -76,13 +71,10 @@ protected:
     // True if the count is known; otherwise queries it
     bool sync_paired_(uint8_t count, PairedDevice kind);
 
-    // Sends the next packet once the gap has passed; only with one queued (has_queued_packet()).
-    // False when it sent one or found the line busy, so the pass leaves reading to the next one
+    // Sends the next packet once the gap has passed; false when it sent one or found the line busy
     bool transmit_queued(uint32_t now);
-    // loop()'s send, with rx when a packet is buffered: that is read first, as a STATUS in it can
-    // change what goes out, but a press's release goes ahead of it. A wait to read counts toward
-    // the stuck-line flush, as reception that never pauses keeps the line busy. True if the pass
-    // may read
+    // loop()'s send: a buffered packet is read first (a press's release goes ahead of it), and the
+    // wait counts toward the stuck-line flush. True if the pass may read
     bool send_pass_(uint32_t now, bool rx)
     {
         if (!this->has_queued_packet()) {
