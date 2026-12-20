@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import shutil
 import subprocess
+import threading
 
 import esphome
 import pytest
@@ -100,16 +101,29 @@ def compiler() -> str | None:
     return None
 
 
+_REAL_HEADERS_LOCK = threading.Lock()
+
+
+def real_headers(out_dir: Path) -> Path:
+    """The include folder with only progmem.h, copied once however many builds run in parallel,
+    so no compiler reads it while another build rewrites it. Any other header the stubs lack
+    fails as not found."""
+    real = out_dir / "esphome_real"
+    header = real / "esphome" / "core" / "progmem.h"
+    with _REAL_HEADERS_LOCK:
+        if not header.exists():
+            header.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ESPHOME_PROGMEM, header)
+    return real
+
+
 def build(variant: str, out_dir: Path) -> Path:
     """Compile harness.cpp for one variant into a shared library."""
     cxx = compiler()
     if cxx is None:
         raise RuntimeError("no C++ compiler")
     lib = out_dir / f"door_control_{variant}.so"
-    # Only progmem.h, so any other header the stubs lack fails as not found
-    real = out_dir / "esphome_real"
-    (real / "esphome" / "core").mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ESPHOME_PROGMEM, real / "esphome" / "core" / "progmem.h")
+    real = real_headers(out_dir)
     cmd = [
         cxx,
         "-std=gnu++20",
