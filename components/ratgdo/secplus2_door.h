@@ -95,6 +95,19 @@ protected:
     // True if the count is known; otherwise queries it
     bool sync_paired_(uint8_t count, PairedDevice kind);
 
+    // A sync query: its answer shows the opener takes our code, so one left unanswered moves the
+    // code on (sync_pass). Not every query: one an opener may not support would jump it falsely
+    static bool is_sync_probe_(const Command& cmd)
+    {
+        switch (cmd.type()) {
+        case CommandType::GET_STATUS:
+        case CommandType::GET_OPENINGS:
+        case CommandType::GET_PAIRED_DEVICES:
+            return true;
+        default:
+            return false;
+        }
+    }
     // Sends the next packet once the gap has passed; false when it sent one or found the line busy
     bool transmit_queued(uint32_t now);
     // loop()'s send: a buffered packet is read first (a press's release goes ahead of it), and the
@@ -155,7 +168,7 @@ protected:
     struct DoorFlags {
         bool release_pending : 1; // a press went out (press_code_, press_nibble): its release is next
         bool line_busy : 1; // the line is busy since line_busy_since_ms_, for the 10 s flush
-        bool sync_probe_unanswered : 1; // a query went out at sync_probe_ms_ and no reply came since
+        bool sync_probe_unanswered : 1; // a sync query went out at sync_probe_ms_ and no reply came since
         bool sync_settled : 1; // this sync got a reply or moved the rolling code on: no jump now
         bool collision_logged : 1; // this wait for the line logged its first collision
         TtcPhase ttc_phase : 3;

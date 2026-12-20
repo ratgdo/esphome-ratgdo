@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from esphome import automation, pins
@@ -12,6 +13,7 @@ from esphome.const import (
     CONF_RX_PIN,
     CONF_TRIGGER_ID,
     CONF_TX_PIN,
+    CONF_TYPE,
     CONF_UART_ID,
 )
 from esphome.core import CORE
@@ -135,6 +137,26 @@ def validate_unique(kind: str, value: str, message: str) -> None:
     if value in used:
         raise cv.Invalid(message)
     used.add(value)
+
+
+def unique_type_validator(
+    platform: str, label: str
+) -> Callable[[ConfigType], ConfigType]:
+    """Return a validator that allows each `type:` only once on a platform.
+
+    `label` names the entity in the error, for example "binary sensor".
+    """
+
+    def validator(config: ConfigType) -> ConfigType:
+        entity_type = config[CONF_TYPE]
+        validate_unique(
+            platform,
+            entity_type,
+            f"Only one {label} of type '{entity_type}' is allowed",
+        )
+        return config
+
+    return validator
 
 
 @coroutine_with_priority(CoroPriority.FINAL)

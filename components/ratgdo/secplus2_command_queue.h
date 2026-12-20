@@ -17,7 +17,9 @@ public:
     static constexpr uint8_t SIZE = 10;
 
     enum class Kind : uint8_t {
-        QUERY, // asks for a value; asking twice in a row changes nothing
+        // Asks for a value; asking twice in a row changes nothing, so a repeat is dropped. Whether
+        // it counts toward the sync is Secplus2Door::is_sync_probe_
+        QUERY,
         ABSOLUTE, // a door, light or lock command that names the state it wants
         OTHER, // a toggle among them, which a newer command does not undo
     };
