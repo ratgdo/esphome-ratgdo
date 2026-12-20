@@ -1,0 +1,60 @@
+# Bench build of v25board_esp32_d1_mini + base_enc.yaml (Security+ 2.0 with an encoder) for a bare ESP32
+# D1 mini (or any classic ESP32 dev board) wired to a second ESP32 running secplus2_fake_opener.yaml.
+# Copy next to a secrets.yaml, replace CHECKOUT with the checkout under test, and give the A and B builds
+# different build_path values so one upload never flashes the other build's binary.
+# For the reverse direction by hand, add encoder_reverse_switch.yaml to the packages.
+substitutions:
+  id_prefix: ratgdobench
+  friendly_name: "ratgdo bench"
+  uart_tx_pin: D1
+  uart_rx_pin: D2
+  input_obst_pin: D7
+  status_door_pin: D0
+  status_obstruction_pin: D8
+  dry_contact_open_pin: D5
+  dry_contact_close_pin: D6
+  dry_contact_light_pin: D3
+
+esphome:
+  name: ${id_prefix}
+  friendly_name: ${friendly_name}
+  build_path: build-a
+
+esp32:
+  board: wemos_d1_mini32
+  framework:
+    type: esp-idf
+
+packages:
+  # base_enc.yaml from the checkout under test, with its external_components source switched to
+  # `type: local` / `path: <checkout>/components` (see SKILL.md, "Build the right code")
+  remote_package: !include CHECKOUT/base_enc.yaml
+  fake_encoder: !include fake_encoder_esp32.yaml
+  obstruction_fake: !include obstruction_fake_esp32.yaml
+
+ratgdo:
+  id: ${id_prefix}
+  obst_sleep_low: true
+
+web_server:
+
+api:
+  id: api_server
+  reboot_timeout: 0s
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # a classic ESP32 with power save on delivers API log lines in bursts up to 3 s late
+  power_save_mode: none
+
+logger:
+  level: VERBOSE
+  logs:
+    api: DEBUG
+    api.service: DEBUG
+    api.connection: DEBUG
+    scheduler: DEBUG
+    sensor: DEBUG
+    component: DEBUG
+    wifi: DEBUG
