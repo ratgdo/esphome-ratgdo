@@ -345,9 +345,9 @@ bool Secplus2Door<Host>::send_due_(Command& cmd, uint8_t& intent)
         this->end_ttc_request_();
         break;
     case CommandType::TTC_STATE:
-        // ratgdo's answer to the opener's auto close check: only while still counting, and only if
-        // no wall control answered meanwhile
-        if (this->door_flags_.ttc_answer_due && *this->parent_()->ttc_state == TtcState::TTC_ENABLED_COUNTING) {
+        // ratgdo's answer to the opener's auto close check: only while still counting (a wall
+        // control's answer removes it from the queue)
+        if (*this->parent_()->ttc_state == TtcState::TTC_ENABLED_COUNTING) {
             return true;
         }
         ESP_LOGD(TAG, "Auto close check answer dropped: no longer needed");
@@ -487,8 +487,6 @@ void Secplus2Door<Host>::packet_sent_(const Command& cmd)
             this->door_flags_.ttc_phase = TtcPhase::AWAITING_STATE;
             return;
         }
-    } else if (cmd.type() == CommandType::TTC_STATE) {
-        this->door_flags_.ttc_answer_due = false; // answered; a second one still queued is dropped
     }
     if (cmd.type() == CommandType::TTC_ACTION && this->door_flags_.ttc_phase == TtcPhase::TOGGLE_QUEUED) {
         // The switch follows only what the opener reports, so ask for the new state soon
@@ -549,7 +547,8 @@ void Secplus2Door<Host>::ttc_state_received(const Command& cmd)
     if (cmd.byte1 == TTC_WALL_CONTROL_ACK) {
         // A wall control answering the opener's check, not a state: ratgdo's answer is not needed,
         // whether it is still waiting to be queued or already queued behind a busy line
-        this->door_flags_.ttc_answer_due = false;
+        this->queue_.remove(CommandType::TTC_STATE);
+        this->clear_line_busy_if_idle_();
         if (this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_ANSWER)) {
             ESP_LOGI(TAG, "A wall control answered the opener's auto close check");
         }
@@ -659,8 +658,7 @@ void Secplus2Door<Host>::ttc_check_received()
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_TTC_ANSWER, TTC_ANSWER_DELAY_MS, [this] {
         if (*this->parent_()->ttc_state == TtcState::TTC_ENABLED_COUNTING) {
             ESP_LOGI(TAG, "Answering the opener's auto close check as a wall control");
-            // Checked again just before it goes out (ttc_answer_still_due_())
-            this->door_flags_.ttc_answer_due = true;
+            // Checked again just before it goes out (send_due_())
             this->queue_command(ttc_command(CommandType::TTC_STATE, TTC_WALL_CONTROL_ACK));
         }
     });

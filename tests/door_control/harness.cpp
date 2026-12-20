@@ -1011,6 +1011,7 @@ int dc_cq_add(FakeHost* h, int type, int nibble, int byte1, int byte2)
 int dc_cq_cancel_door(FakeHost* h) { return static_cast<int>(h->queue.cancel_door()); }
 int dc_cq_size() { return esphome::ratgdo::secplus2::CommandQueue::SIZE; }
 void dc_cq_pop(FakeHost* h) { h->queue.pop_next(); }
+void dc_cq_remove(FakeHost* h, int type) { h->queue.remove(static_cast<esphome::ratgdo::secplus2::CommandType>(type)); }
 static void cq_event_(const esphome::ratgdo::secplus2::Command& q)
 {
     esphome::event("cq %s nibble=%u byte1=%u byte2=%u", esphome::ratgdo::secplus2::CommandType_to_string(q.type()), q.nibble(), q.byte1,

@@ -275,7 +275,6 @@ protected:
         bool ttc_read_back_limit : 1; // a limit request's read-back asks for the limit, not the state
         bool ttc_sync_querying : 1; // the sync's state queries are unanswered
         bool ttc_read_back_due : 1; // a limit request's read-back query is queued, not yet sent
-        bool ttc_answer_due : 1; // ratgdo's answer to the opener's check is queued and still wanted
     };
 
     // Largest first, so no padding is left between them

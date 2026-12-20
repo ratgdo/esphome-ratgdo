@@ -46,7 +46,7 @@ void CommandQueue::erase_at_(uint8_t i)
     this->count_--;
 }
 
-void CommandQueue::remove_(CommandType type)
+void CommandQueue::remove(CommandType type)
 {
     for (uint8_t i = this->count_; i > 0; i--) {
         if (this->entries_[i - 1].type() == type) {
@@ -72,7 +72,7 @@ DoorAction CommandQueue::add(const Command& added)
             }
         }
     } else if (kind == Kind::ABSOLUTE) {
-        this->remove_(added.type());
+        this->remove(added.type());
     }
     if (this->count_ >= SIZE) {
         ESP_LOGW(TAG, "Queue full, dropping %s", LOG_STR_ARG(CommandType_to_string(added.type())));

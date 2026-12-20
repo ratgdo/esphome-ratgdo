@@ -91,6 +91,7 @@ SECPLUS2_ONLY = {
     "dc_cq_cancel_door",
     "dc_cq_size",
     "dc_cq_pop",
+    "dc_cq_remove",
     "dc_cq_dump",
     "dc_sp2_to_command_type",
 }
@@ -234,6 +235,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_cq_cancel_door": ([h], ctypes.c_int),
         "dc_cq_size": ([], ctypes.c_int),
         "dc_cq_pop": ([h], None),
+        "dc_cq_remove": ([h, ctypes.c_int], None),
         "dc_cq_dump": ([h], None),
         "dc_sp2_command": (
             [h, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int],

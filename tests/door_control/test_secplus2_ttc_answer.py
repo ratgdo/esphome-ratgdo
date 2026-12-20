@@ -200,9 +200,7 @@ def test_wall_control_answer_while_ours_waits_drops_ours(sp2: Door) -> None:
     m = sp2.mark()
     answer_waiting(sp2).ttc_state(ACK).line_busy(False).wait(1000)
     assert ANSWER not in ttc_names(sp2, m)
-    assert sp2.log_texts("check answer", m) == [
-        "D Auto close check answer dropped: no longer needed"
-    ]
+    assert sp2.log_texts("Removing queued", m) == ["D Removing queued TTC_STATE"]
 
 
 @pytest.mark.parametrize("state", [HOLDING, DISABLED])
