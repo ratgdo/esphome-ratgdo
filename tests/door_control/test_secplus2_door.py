@@ -28,7 +28,7 @@ def test_status_packet_sets_every_state(sp2: Door) -> None:
     m = sp2.mark()
     sp2.sp2_status("CLOSED", light=True, lock=True, learn=True)
     assert sp2.states(m) == ["CLOSED"]
-    assert [e.text for e in sp2.since(m, "received")] == [
+    assert sp2.reports(m) == [
         "light ON",
         "lock LOCKED",
         "obstruction CLEAR",
@@ -39,7 +39,7 @@ def test_status_packet_sets_every_state(sp2: Door) -> None:
 def test_status_packet_obstruction(sp2: Door) -> None:
     m = sp2.mark()
     sp2.sp2_status("OPEN", obstructed=True)
-    assert "obstruction OBSTRUCTED" in [e.text for e in sp2.since(m, "received")]
+    assert "obstruction OBSTRUCTED" in sp2.reports(m)
 
 
 def test_door_command_is_press_then_release(sp2: Door) -> None:
@@ -141,7 +141,7 @@ def test_status_packet_clear_bits(sp2: Door) -> None:
     INACTIVE, OFF and UNLOCKED, not UNKNOWN."""
     m = sp2.mark()
     sp2.sp2_status("OPEN")
-    assert [e.text for e in sp2.since(m, "received")] == [
+    assert sp2.reports(m) == [
         "light OFF",
         "lock UNLOCKED",
         "obstruction CLEAR",

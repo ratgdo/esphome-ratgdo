@@ -184,9 +184,6 @@ namespace ratgdo {
         secplus1::WallPanelEmulationState wall_panel_emulation_state_ { secplus1::WallPanelEmulationState::WAITING };
         uint32_t wall_panel_emulation_start_ { 0 };
         uint32_t last_status_query_ { 0 };
-        uint32_t light_command_at_ { 0 };
-        uint8_t light_presses_queued_ { 0 };
-        bool light_press_echo_ { false };
         struct {
             uint8_t door_moving : 1;
             uint8_t wall_panel_starting : 1;
@@ -735,7 +732,7 @@ void dc_sp1_rx(FakeHost* h, int req, int resp)
         static_cast<uint8_t>(resp)));
 }
 // A light command, as the light entity sends it: 0 off, 1 on, 2 toggle
-void dc_sp1_light(FakeHost* h, int action) { h->protocol_.light_action(static_cast<esphome::ratgdo::LightAction>(action)); }
+void dc_light(FakeHost* h, int action) { h->protocol_.light_action(static_cast<esphome::ratgdo::LightAction>(action)); }
 // A command byte from the transmit queue went out on the bus
 void dc_sp1_sent(FakeHost* h, int cmd)
 {
@@ -823,7 +820,7 @@ static esphome::ratgdo::secplus2::Command sp2_command_(int type, int nibble, int
 }
 // RATGDOComponent's light and lock calls: the state shown first (a toggle flips it), then
 // Secplus2Door's light_action() or lock_action(), one packet each
-void dc_sp2_light(FakeHost* h, int action)
+void dc_light(FakeHost* h, int action)
 {
     using namespace esphome::ratgdo;
     const auto a = static_cast<LightAction>(action);

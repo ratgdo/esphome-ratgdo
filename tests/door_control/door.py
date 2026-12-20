@@ -49,7 +49,6 @@ SECPLUS1_ONLY = {
     "dc_sp1_door_moving",
     "dc_sp1_rx",
     "dc_sp1_sent",
-    "dc_sp1_light",
     "dc_sp1_start_wall_panel_search",
     "dc_sp1_emulating",
 }
@@ -61,7 +60,6 @@ SECPLUS2_ONLY = {
     "dc_sp2_rx_flood",
     "dc_const",
     "dc_sp2_transmit",
-    "dc_sp2_light",
     "dc_sp2_lock",
     "dc_sp2_query_status",
     "dc_sp2_command",
@@ -80,6 +78,8 @@ SECPLUS2_ONLY = {
     "dc_cq_dump",
 }
 DRYCONTACT_ONLY = {"dc_dry_open_limit", "dc_dry_close_limit", "dc_dry_discrete_pins"}
+# Security+ 1.0 and 2.0 both build these; dry contact does not
+SECPLUS_ONLY = {"dc_light"}
 ENCODER_ONLY = {
     "dc_load_calibration",
     "dc_set_reverse",
@@ -181,7 +181,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp1_door_moving": ([h], ctypes.c_int),
         "dc_sp1_rx": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_sp1_sent": ([h, ctypes.c_int], None),
-        "dc_sp1_light": ([h, ctypes.c_int], None),
+        "dc_light": ([h, ctypes.c_int], None),
         "dc_sp1_start_wall_panel_search": ([h], None),
         "dc_sp1_emulating": ([h], ctypes.c_int),
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
@@ -191,7 +191,6 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_const": ([ctypes.c_char_p], ctypes.c_int),
         "dc_sp2_line_busy": ([h, ctypes.c_int], None),
         "dc_sp2_transmit": ([h], None),
-        "dc_sp2_light": ([h, ctypes.c_int], None),
         "dc_sp2_lock": ([h, ctypes.c_int], None),
         "dc_sp2_query_status": ([h], None),
         "dc_sp2_sync_start": ([h], None),
@@ -237,6 +236,8 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         absent |= SECPLUS1_ONLY
     if "-DPROTOCOL_DRYCONTACT" not in flags:
         absent |= DRYCONTACT_ONLY
+    else:
+        absent |= SECPLUS_ONLY
     if "-DPROTOCOL_SECPLUSV2" not in flags:
         absent |= SECPLUS2_ONLY
     for name, (args, res) in sigs.items():
@@ -456,8 +457,7 @@ class Door:
     def light(self, action: bool | str = True) -> Door:
         """A light command, as light_action() sends it: on (True), off (False) or a LightAction
         name such as "TOGGLE"."""
-        fn = getattr(self.lib, "dc_sp1_light", None) or self.lib.dc_sp2_light
-        return self._call(fn, _action(action, LIGHT_ACTIONS))
+        return self._call(self.lib.dc_light, _action(action, LIGHT_ACTIONS))
 
     def lock(self, action: bool | str = True) -> Door:
         """Security+ 2.0: a lock command, as Secplus2::lock_action() sends it: lock (True),
@@ -628,8 +628,14 @@ class Door:
         """Bytes Security+ 1.0 wrote to the bus, as hex, e.g. 38."""
         return [e.text for e in self.since(mark, "sent")]
 
-    def toggles(self, mark: int = 0) -> int:
-        return self.transmits(mark).count("TOGGLE_DOOR_PRESS")
+    def toggles(self, mark: int = 0, cmd: str = "TOGGLE_DOOR_PRESS") -> int:
+        return self.transmits(mark).count(cmd)
+
+    def reports(self, mark: int = 0, prefix: str = "") -> list[str]:
+        """What was reported to RATGDOComponent, e.g. "light ON", optionally only one kind."""
+        return [
+            e.text for e in self.since(mark, "received") if e.text.startswith(prefix)
+        ]
 
     def states(self, mark: int = 0) -> list[str]:
         return [e.text for e in self.since(mark, "state")]
