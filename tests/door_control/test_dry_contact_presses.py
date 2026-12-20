@@ -23,7 +23,11 @@ OPEN_ARRIVAL_MS = round((1 - STOPPED_AT) * TRAVEL_MS) + SOFT_STOP_MS
 PRESSES_SETTLE_MS = 2000
 # The same for Close at a door stopped mid-close, which presses up, stop and then down once the
 # stopped door has settled
-CLOSE_PLAN_SETTLE_MS = 6000
+CLOSE_PLAN_SETTLE_MS = 10000
+# How soon that stop press must follow the press that sends the door up: no long move the wrong way
+WRONG_WAY_MAX_MS = 2000
+# The longest move: from the open limit to the closed one, slowdown included
+FULL_CLOSE_MS = TRAVEL_MS + SOFT_STOP_MS
 
 
 def opener_presses(d: Door, mark: int) -> list[int]:
@@ -158,11 +162,13 @@ def test_close_runs_the_door_stopped_mid_close_to_closed(dry: Door) -> None:
     """
     stopped_mid_close(dry)
     m = dry.mark()
+    start = dry.now
     dry.close().wait(CLOSE_PLAN_SETTLE_MS)
     presses = opener_presses(dry, m)
     assert len(presses) == 3, dry.trace(m)
-    # Past the longest close, from the open limit
-    until = presses[2] + TRAVEL_MS + SOFT_STOP_MS + 1000
+    assert presses[0] == start, dry.trace(m)
+    assert presses[1] - presses[0] <= WRONG_WAY_MAX_MS, dry.trace(m)
+    until = presses[2] + FULL_CLOSE_MS + 1000
     moves = single_button_opener(presses, until=until)
     assert [state for _, state in moves] == [
         "OPENING",
@@ -247,8 +253,9 @@ def test_command_just_after_the_release_waits_for_the_gap(dry: Door) -> None:
 
 
 def test_command_after_the_release_goes_out_at_once(dry: Door) -> None:
-    """The control for #822: a Stop a second after the Open is pressed when it comes. Open, as
-    Close at a door stopped mid-close is to press its own stop by then (#806).
+    """The control for #822: a Stop a second after an Open goes out at once, as a press of its
+    own. It starts with Open, which is one press at this door; a Close here is three presses
+    (#806), whose own stop would already be out by then.
     """
     stopped_mid_close(dry)
     m = dry.mark()
