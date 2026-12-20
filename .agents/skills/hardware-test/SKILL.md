@@ -27,7 +27,8 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
    come over the native API (`scripts/drive.py`); the log comes over serial or the API. A person at the
    door is needed only for what the firmware cannot sense or do itself: a wall button press, a beam
    broken by a body, motion, the light seen by eye. Ask for them only for those steps, tell them in
-   advance, and keep the time they spend in the garage short.
+   advance, and keep the time they spend in the garage short. Open and close from the API need nobody
+   at the door; never move a door while someone is at the beam.
 3. **Prove the changed path ran.** "Flashed and it works" says nothing. Name the log line or state change
    that only the changed code produces, and show it in the PR build and its absence (or the old
    behaviour) in the `main` build, on the same board, in the same session.
@@ -127,6 +128,12 @@ single-wire bus and anything only a real opener reports must be tested on a real
 - A Security+ 1.0 sequence that never ran: each toggle's wait for the next door state expires about 2 s
   later ("Door state callback expired, clearing"). A fake that reports its new state later than that
   tests the expiry, not the sequence.
+- A beam break checked with a Security+ 2.0 door closed: its safety eyes sleep then, so nothing changes.
+  Check with the door open and still.
+- A short obstruction while a dry contact door closes that came from the fake beam: an ESP8266 beam
+  generator can stall 28 to 44 ms. Log its stalls before blaming the firmware.
+- Auto close (TTC) results read after a reflash that left the opener's TTC wall control unpaired. Check
+  the wall control still sends on the bus first (recipes.md, "Auto close (TTC) and wall controls").
 
 ## Reporting
 

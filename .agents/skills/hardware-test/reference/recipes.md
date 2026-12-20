@@ -111,7 +111,9 @@ The dry contact configs take a `discrete_controls` substitution. The default `"f
 single-button opener: OPEN, CLOSE and STOP are all a press of the one button, so a pulse sent to a door
 at rest starts it and a second Stop can restart it; count the pulses in every case. `"true"` is for an
 opener whose separate Open and Close terminals are wired to the discrete outputs; build both values when
-the PR touches how commands become pulses.
+the PR touches how commands become pulses. A press that starts less than 500 ms after the previous press
+started merges into it (known `main` behaviour, the timings of ratgdo/esphome-ratgdo#806): space presses
+further apart unless the case is about that.
 
 ## Saved settings and reboots
 
@@ -137,6 +139,17 @@ the PR touches how commands become pulses.
 off or on within about 100 ms. ratgdo counts LOW pulses per 50 ms: more than 3 is clear; none with the
 line high is blocked, once the line has been awake (not held low) for 700 ms. Check "No obstruction sensors detected" is not logged while
 the fake pulses, and that a build without the fake reports the input as absent.
+
+- **A gap in the pulses while closing**: since ratgdo/esphome-ratgdo#687 a single short gap while a dry
+  contact door closes reports a short obstruction. The fake beam on an ESP8266 can stall 28 to 44 ms and
+  cause exactly that, so log the generator's own stalls before blaming the firmware.
+- **Input pulls on ESP32**: GPIO4 is an RTC pad; read its pull-up / pull-down from
+  `RTC_IO_TOUCH_PAD0_REG` (RUE / RDE), not from IO_MUX.
+- **Real Security+ 2.0 safety eyes** sleep while the door is closed (no pulses, a steady line), so check
+  a beam break with the door OPEN and still. With the door closed at boot, ratgdo still logs
+  `Obstruction: state=` on status packets: it has not found the pulse sensor yet. With the door open, a
+  hand in the beam reads obstructed within about 0.1 s and clear about 0.1 s after it is taken away
+  (ratgdo/esphome-ratgdo#645), and the opener turns its own light on when the beam breaks.
 
 ## Security+ 1.0 with a fake opener
 
@@ -186,6 +199,10 @@ light state from the panel's polls, or hears a 0x31 while still looking; otherwi
 (`No wall panel detected. Switching to emulation mode.`) and polls 38, 3A, 39 every 250 ms itself.
 Model a panel the way the issue logs show real ones, or the case tests something no install does.
 
+Presses go out in ratgdo's own poll slots (about 260 ms) when it emulates the panel, so on a real opener
+a release lands about 520 or 780 ms after its press. Behind a 0x37 panel the lock press waits for the next
+0x37 poll (a 1.29 s cycle).
+
 **A 0x37 wall panel.** Some digital panels poll 0x37 and the opener does not answer ratgdo's 0x38
 status queries behind them. `set_panel_0x37` (true) turns the fake into one, from the capture in
 ratgdo/esphome-ratgdo#723: `37 40 53 3A 39` every 1.3 s with the opener's answers (`37 02`, `40 00`, `40 80` while the motor runs,
@@ -230,7 +247,7 @@ Back to the 0x37 panel:
 Two classic ESP32 boards run the Security+ 2.0 door logic of an encoder build without an opener: one
 is the ratgdo (`templates/bench_secplus2_enc.yaml`, `v25board_esp32_d1_mini` with `base_enc.yaml`), the
 other plays the opener (`templates/secplus2_fake_opener.yaml`). It was built to test the command queue
-and the encoder path of the "door never left CLOSED" mark (ratgdo/esphome-ratgdo#802).
+and the encoder path of the "door never left CLOSED" mark (ratgdo/esphome-ratgdo#802, now on `main`).
 
 - **Wiring** (3.3 V on both sides): ratgdo D1 (GPIO22, TX) to the fake's GPIO21 (RX), ratgdo D2 (GPIO21,
   RX) to the fake's GPIO22 (TX), grounds together. Both sides invert the UART, as the real board does.
@@ -254,6 +271,8 @@ and the encoder path of the "door never left CLOSED" mark (ratgdo/esphome-ratgdo
   `--serial-port PORT --capture <esphome>/.agents/skills/hardware-test/scripts/serial_capture.py`, since
   the boot lines come before the API. `secplus2_encoder.py view OUT c4` prints one case's timeline,
   both sides decoded, with ratgdo's `[W]` and `[E]` lines. Run `calib` (or `calibrev`) first: the cases start from the learned closed end.
+  For a control build from before #802 add `--old-firmware`, so `calib` accepts its save without the
+  direction bits.
 
 The fake's door, timed from captures of a real opener: a DOOR_ACTION release is answered 1.0 s later
 with OPENING (MOTOR_ON 0.9 s after it, then every 5 s) or CLOSING (MOTOR_ON 6.2 s after, then every
@@ -264,9 +283,11 @@ door again. GET_STATUS is answered in 150 ms, GET_OPENINGS in 170 ms, LIGHT and 
 later. Every STATUS has the beam-clear bit set, as a real opener with a clear beam sends it. A packet
 that fails to encode or write is logged as an error and dropped, with no `sent` line. A DOOR_ACTION
 release acts only on the press just before it (same action, rolling code and client id); a release with
-no matching press, a press while another is held, a press with no release within 500 ms, or any other
-packet between a press and its release logs an `UNPAIRED` warning and the press or release is ignored,
-and the driver fails the case on it. A packet the fake could not decode makes the case INVALID, and so
+no matching press, a press while another is held, a press with no release within 10.5 s (ratgdo drops
+its queue after 10 s of busy line) or by the driver's reset between cases, or any other packet between a
+press and its release logs an `UNPAIRED` warning and the press or release is ignored, and the driver
+fails the case on it. The driver also fails a case whose press the fake has not seen released by the
+verdict. A packet the fake could not decode makes the case INVALID, and so
 do an `RX overflow`, an `RX skipped N bytes` with N of 8 or more (a lost header; the preamble and reset
 noise stay under that), and a packet it could not encode, write or queue, one a busy line held back over
 500 ms, or an `[E][obstfake` line from the DUT. A full event queue drops the whole door plan it was building, with an error naming the command. Its actions:
@@ -277,13 +298,14 @@ it answering door commands, and `set_travel_ms` / `set_react_ms` change the timi
 2 CLOSED, 3 STOPPED, 4 OPENING, 5 CLOSING.
 
 An A80 is an Open, then a Close 80 ms later: the press pair that reaches a door at the bottom as an Open
-and a STOP. The verdicts are against the #802 change; on `main` read the presses and states, not the word.
+and a STOP. The verdicts are for builds with #802; on an older control read the presses and states, not
+the word.
 
 | Case | What it does | Expected with #802 |
 |---|---|---|
-| `calib` / `calibrev` | Calibration reset, a full open and close with soft-stop steps; the steps start 0.3 s after the command, so the direction check runs | `initial upper(max) boundary set to 120` and `lower(min) ... 0`; `calibrev` also logs `Auto-calibrated encoder direction: reverse_encoder=1`, ends -120 / 0. The driver needs OPEN then CLOSE presses, both door states, ends exactly 120 apart and ratgdo's own save (read back by `read_saved_encoder`) with min_cal 3 (7 after `calibrev`); it first waits for the DUT's uptime to pass 70 s |
-| `m1` | Open; the opener answers STOPPED 1.5 s later without moving; then a Close | only OPEN, CLOSED shown, the Close sends nothing (main: STOPPED, CLOSE) |
-| `c1` | A80, encoder still | OPEN, STOP, `Door never left CLOSED`, CLOSED, no Close (main puts OPEN press, CLOSE press and OPEN release on one rolling code) |
+| `calib` / `calibrev` | Calibration reset, a full open and close with soft-stop steps; the steps start 0.3 s after the command, so the direction check runs | `initial upper(max) boundary set to 120` and `lower(min) ... 0`; `calibrev` also logs `Auto-calibrated encoder direction: reverse_encoder=1`, ends -120 / 0. The driver needs OPEN then CLOSE presses, both door states, ends exactly 120 apart and ratgdo's own save (read back by `read_saved_encoder`) with max_cal 1 and min_cal 3 (7 after `calibrev`; 1 with `--old-firmware`); it first waits for the DUT's uptime to pass 70 s |
+| `m1` | Open; the opener answers STOPPED 1.5 s later without moving; then a Close | only OPEN, CLOSED shown, the Close sends nothing (before #802: STOPPED, CLOSE); INVALID unless ratgdo received the STOPPED |
+| `c1` | A80, encoder still | OPEN, STOP, `Door never left CLOSED`, CLOSED, no Close (before #802: OPEN press, CLOSE press and OPEN release on one rolling code) |
 | `c2` | A80, 1 step off the bottom before the STOPPED | CLOSED, only OPEN and STOP |
 | `c3` | A80, 3 steps off before the STOPPED | STOPPED, then the queued CLOSE goes out (OPEN, STOP, CLOSE) and the door closes |
 | `c4` | A80, STOPPED shown as CLOSED, then 3 steps up | at step 2 `Encoder shows the door off the bottom`, STOPPED at the end, only OPEN and STOP |
@@ -293,7 +315,7 @@ and a STOP. The verdicts are against the #802 change; on `main` read the presses
 | `c9` / `c9s` | As c7 with CLOSED 3 steps early and soft-stop steps 300, 500, 800 ms apart | CLOSED, only OPEN and STOP |
 | `c8a` / `c8b` | Restart onto the opener's STOPPED with the count at the closed end (ratgdo's own save) / 3 steps off it (written by `set_saved_encoder` with the run's direction bits, 3 or 7) | CLOSED / STOPPED |
 | `boot<bits><a\|b\|c\|o>` | `set_saved_encoder` writes the count at the closed end (a), 1 step in (b), 2 off (c) or the open end (o), `min_cal` = bits; restart onto STOPPED, A80 3 s after the 45 s boot capture | a, b with bits 0 and 1 both set (3 or 7): CLOSED, then only OPEN and STOP; c, o, or either bit clear: STOPPED, then OPEN, STOP, CLOSE and the door closes |
-| `bootreal` / `bootrealrev` / `bootold` | The same boot on ratgdo's own save: after `calib` / after `calibrev` (INVALID after the other one) / a save from before #802 (flash without erasing) | CLOSED / CLOSED / STOPPED and CLOSE, as main |
+| `bootreal` / `bootrealrev` / `bootold` | The same boot on ratgdo's own save: after `calib` / after `calibrev` (INVALID after the other one) / a save from before #802 (flash without erasing) | CLOSED / CLOSED / STOPPED and CLOSE, as before #802 |
 
 `boot<bits>` writes `min_cal` raw, so it carries the flag bits #802 keeps there: bit 0 (1) the end is
 calibrated, bit 1 (2) the direction is known, bit 2 (4) reverse. 1 is the old layout, 3 direction known
@@ -335,7 +357,13 @@ Bench facts learned:
   it after. A lost or late step makes the case INVALID.
 - The cases that start from the closed end are INVALID until a `calib` (or `calibrev`) passes: a fresh
   bench, a failed calib, `c5a` and `c5b` all leave no closed end. The driver follows the ends ratgdo
-  snaps or extends (`boundary snapped to ... (min=.. max=..)`) and keeps them in the state file.
+  snaps or extends (`boundary snapped to ... (min=.. max=..)`) and keeps them in the state file. At the
+  start it reads the DUT's saved calibration and drops the state file's ends when they differ (a reflash
+  or a calibration outside the driver): rerun `calib`.
+- The reset to CLOSED between cases needs ratgdo's receipt of the opener's CLOSED STATUS: a
+  `Door state=CLOSED` from the encoder alone is not enough.
+- An API error while sending a command makes that case INVALID; the command is not resent (it may have
+  gone out), and the next case waits for the reconnect.
 - The run stops at the start if the DUT has no Log level select or it does not go to Verbose: without
   ratgdo's `Encode` lines no press can be read.
 - It also stops when the DUT's `Beam clear` switch is off or ratgdo's Obstruction sensor is not clear:
@@ -366,3 +394,25 @@ Limits against a real opener:
 - **Log level select**: traces appear only at Verbose, the select comes back as Normal after a reboot.
 - **Flash and RAM**: the size lines of both compiles, plus free heap from the debug sensors over the same
   idle minutes; skip the heap part for changes that cannot allocate.
+- **People at the door**: beam, wall button and motion cases need someone there; never move a door while
+  someone is at the beam.
+
+### Auto close (TTC) and wall controls
+
+Seen on real Security+ 2.0 openers:
+
+- **Countdown start**: the opener sends TTC_COUNTDOWN (0x40a), then its own TTC_GET_STATE (0x0a0), then
+  0x0a1 Counting about 96 ms later. A paired TTC wall control answers that 0x0a0 with 0x0a1 (byte1 0x01,
+  byte2 0x00, nibble 1) from its own fixed id, 143 to 148 ms after the query.
+- **Answered**: no further check. At zero the opener sends 0x0a1 0x0b (the closing alert, about 8.3 s),
+  then 0x0c Ready, then closes.
+- **Unanswered**: it asks 0x0a0 again about 10.6 s before zero; if that goes unanswered too it sends
+  0x09 Disabled at zero and does not close. Testing auto close needs a paired TTC wall control or
+  firmware that answers the check (ratgdo/esphome-ratgdo#821 waits about 300 ms and answers only if no
+  wall control did).
+- **Settings**: 0x402 sets the time (seconds low, high, then 01); 0x408 (00.05.01) turns it off and the
+  opener answers 0x09 Disabled. A set from Disabled turns it on again.
+- **Wall controls on the bus**: each sends from its own fixed id family (three prefixes, like the
+  opener's 0x20 / 0x22 / 0x24). Reflashing the ratgdo can leave the wall control unpaired (offline):
+  after any flash on an install with one, check that packets from a fixed id other than the opener's
+  still appear before reading TTC results.
