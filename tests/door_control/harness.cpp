@@ -838,8 +838,8 @@ int dc_sp2_counts(FakeHost* h, int which)
         *h->paired_accessories };
     return which < 5 ? counts[which] : *h->openings;
 }
-// CommandQueue on its own. Each operation returns its mask of what it removed: 1 a door command
-// removed (DOOR_REMOVED), 2 a read-back wanted (READ_BACK)
+// CommandQueue on its own. Each operation returns 1 (DOOR_REMOVED) when it removed a door
+// command, else 0
 int dc_cq_add(FakeHost* h, int type, int nibble, int byte1, int byte2)
 {
     return h->queue.add(sp2_command_(type, nibble, byte1, byte2));

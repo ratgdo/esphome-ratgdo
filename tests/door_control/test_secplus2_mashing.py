@@ -10,7 +10,7 @@ import itertools
 
 import pytest
 
-from .door import CLOSE, OPEN, STOP, TOGGLE, Door, press_nibble
+from .door import CLOSE, OPEN, STOP, TOGGLE, Door, press_nibble, press_packet
 
 TRAVEL_MS = 10000  # a full move, soft stop included
 SOFT_STOP = 0.05  # the last part of a move, run at a third of the speed
@@ -574,6 +574,9 @@ def case_id(case: tuple[tuple[str, ...], int, str]) -> str:
     return f"{'-'.join(sequence)}-{gap_ms}-{start}"
 
 
+# After a Stop: the press already in flight starts the door, the STOP goes 150 ms behind its
+# release and the opener answers it in about 1.1 s
+STOP_TRAVEL_BOUND = 0.25
 # Without obstruction sensors a Close is a TOGGLE, and a door stopped while closing reverses on
 # it: it opens. ratgdo has no way to close it with one press (a follow-up)
 TOGGLE_REVERSES = {
@@ -609,6 +612,7 @@ def no_sensor_close_cases() -> list[object]:
                 case_id(case) in TOGGLE_REVERSES,
                 reason="TOGGLE after a stop while closing opens the door",
                 strict=True,
+                raises=AssertionError,
             ),
         )
         for case in last_wins_cases("close")
@@ -636,6 +640,7 @@ class Mashed:
                 self.opener.run(gap_ms)
             self.issued.append((sp2.now, command))
             self.last_at = len(self.opener.positions) - 1
+            self.last_t = sp2.now
             getattr(sp2, command)()
         self.opener.run(TRAVEL_MS + 8000)
 
@@ -649,6 +654,22 @@ class Mashed:
                 continue
             newest = [c for t, c in self.issued if t <= event.t][-1]
             assert press_nibble(event.text) in WIRE_FOR[newest], (event, newest)
+
+    def check_stopped(self) -> None:
+        """At rest, and after the Stop the door moved no more than a press in flight and its
+        coast take; if it moved at all, a STOP went out after the Stop."""
+        assert self.opener.state not in ("OPENING", "CLOSING")
+        assert self.sp2.state == self.opener.state
+        self.check_wire()
+        after = self.opener.positions[self.last_at :]
+        moved = max(abs(p - after[0]) for p in after)
+        assert moved <= STOP_TRAVEL_BOUND, moved
+        stops = [
+            e
+            for e in self.sp2.since(self.mark, "tx")
+            if e.t >= self.last_t and e.text.startswith(press_packet(STOP))
+        ]
+        assert stops or moved == 0, self.sp2.trace(self.mark)
 
     def check_ends_at(self, state: str, target: float) -> None:
         """Ends at the target, reads as it is, and after the last command moves no more than a
@@ -700,10 +721,7 @@ def test_last_stop_wins(
     sp2: Door, sensors: bool, start: str, gap_ms: int, sequence: tuple[str, ...]
 ) -> None:
     """Mashed door commands ending with a Stop leave the door at rest."""
-    mashed = Mashed(sp2, sensors, start, gap_ms, sequence)
-    assert mashed.opener.state not in ("OPENING", "CLOSING")
-    assert sp2.state == mashed.opener.state
-    mashed.check_wire()
+    Mashed(sp2, sensors, start, gap_ms, sequence).check_stopped()
 
 
 @pytest.mark.parametrize(
