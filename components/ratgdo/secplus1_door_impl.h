@@ -153,7 +153,7 @@ void Secplus1Door<Host>::light_action(LightAction action)
 template <typename Host>
 bool Secplus1Door<Host>::light_settling()
 {
-    return (this->light_.press_queued && !this->light_.press_cancelled) || (this->light_.byte_sent && millis() - this->light_command_at_ < LIGHT_SETTLE_TIMEOUT);
+    return (this->light_.press_queued && !this->light_.press_cancelled) || this->light_.releases_due != 0 || (this->light_.byte_sent && millis() - this->light_command_at_ < LIGHT_SETTLE_TIMEOUT);
 }
 
 template <typename Host>
@@ -299,6 +299,7 @@ bool Secplus1Door<Host>::prepare_send(CommandType cmd)
         // release; a wall panel keeps sending the release, so send it twice
         this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_RELEASE, now + 250);
         this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_RELEASE, now + 500);
+        this->light_.releases_due = 2;
 #ifndef USE_ESP8266
         // Its echo is read before the release goes out
         this->light_.press_echo = true;
@@ -306,6 +307,10 @@ bool Secplus1Door<Host>::prepare_send(CommandType cmd)
         this->light_command_at_ = now;
         this->light_.byte_sent = true;
     } else if (cmd == CommandType::TOGGLE_LIGHT_RELEASE) {
+        // The settle window runs from the last release, however long a busy bus held it
+        if (this->light_.releases_due != 0) {
+            this->light_.releases_due--;
+        }
         this->light_command_at_ = now;
         this->light_.byte_sent = true;
     } else if (cmd == CommandType::TOGGLE_LOCK_PRESS) {
