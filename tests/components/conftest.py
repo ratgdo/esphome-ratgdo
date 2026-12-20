@@ -1,6 +1,7 @@
 """Fixtures for component tests, mirroring ESPHome's own test conftest."""
 
 from collections.abc import Callable, Generator
+import contextvars
 
 from esphome import config, final_validate
 from esphome.config import Config
@@ -36,7 +37,9 @@ def set_core_config() -> Generator[Callable[..., None]]:
     """Fixture to set up the core configuration for tests.
 
     Call it as ``set_core_config(PlatformFramework.ESP32_IDF, platform_data=...)``.
+    Unlike ESPHome's upstream fixture, it restores path_context after the test.
     """
+    tokens: list[contextvars.Token[list[str]]] = []
 
     def setter(
         platform_framework: PlatformFramework,
@@ -62,7 +65,7 @@ def set_core_config() -> Generator[Callable[..., None]]:
         if platform_data:
             CORE.data[platform.value] = platform_data
 
-        config.path_context.set([])
+        tokens.append(config.path_context.set([]))
         # Production always installs a Config (a FinalValidateConfig), never a plain dict.
         if not isinstance(full_config, Config):
             full = Config()
@@ -71,3 +74,5 @@ def set_core_config() -> Generator[Callable[..., None]]:
         final_validate.full_config.set(full_config)
 
     yield setter
+    for token in reversed(tokens):
+        config.path_context.reset(token)
