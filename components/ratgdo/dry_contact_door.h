@@ -65,6 +65,14 @@ protected:
         this->pulse_sum_ = 0;
         this->pulse_checks_ = 0;
     }
+    // A limit turned on (reached): the door is at rest there, and a Stop still waiting for the
+    // press before it would start it again
+    void drop_waiting_stop_(bool reached)
+    {
+        if (reached && this->waiting_ == DoorAction::STOP) {
+            this->waiting_ = DoorAction::UNKNOWN;
+        }
+    }
     // Drives action's outputs high, then releases them after PRESS_MS
     void press_(DoorAction action);
     // Drives action's outputs to level: the single button, and the open or close input if fitted

@@ -242,3 +242,22 @@ def test_command_after_the_release_goes_out_at_once(dry: Door) -> None:
         (1000, "1"),
         (1000 + PRESS_MS, "0"),
     ], dry.trace(m)
+
+
+def stopped_near_open(d: Door) -> Door:
+    """A 10 s door closing from the open limit, stopped 200 ms later (98 % open) and settled."""
+    d.durations(10, 10).open_limit(True).open_limit(False).wait(200)
+    return d.stop().wait(3000)
+
+
+def test_waiting_stop_is_dropped_when_the_door_reaches_the_limit(dry: Door) -> None:
+    """A Stop waiting behind the Close's press is dropped when the open limit turns on before it
+    goes out: the door is at rest, and a press now would start it closing.
+    """
+    assert stopped_near_open(dry).state == "STOPPED"
+    m = dry.mark()
+    start = dry.now
+    # The Close reverses the door, 2 % from the top: it reaches the open limit in its slowdown
+    dry.close().wait(100).stop().wait(200).open_limit(True).wait(PRESSES_SETTLE_MS)
+    assert opener_presses(dry, m) == [start], dry.trace(m)
+    assert dry.state == "OPEN", dry.trace(m)
