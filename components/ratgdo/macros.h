@@ -123,7 +123,8 @@ namespace detail {
         }                                                                                                     \
     }
 
-// ENUM_SPARSE: if-chain lookup (for non-contiguous enum values, avoids CSWTCH)
+// ENUM_SPARSE: for non-contiguous enum values. _to_string() is an if-chain (avoids CSWTCH);
+// to_<name>() lists every value as a grouped case label falling through to one return
 #define ENUM_SPARSE(name, type, ...)                    \
     enum class name : type {                            \
         FOR_EACH(ENUM_VARIANT, name, __VA_ARGS__)       \

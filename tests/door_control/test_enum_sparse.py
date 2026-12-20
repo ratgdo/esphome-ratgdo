@@ -6,8 +6,8 @@ import pytest
 
 from .door import Door
 
-# A default no enum below lists, so a value that falls through to it shows
-DEFAULT = 0x7F
+# A default no enum below lists and no test feeds in, so only a value that falls through to it matches
+DEFAULT = 0x7E
 
 BATTERY_STATE = [0x00, 0x06, 0x08]
 SECPLUS1_COMMAND_TYPE = [
