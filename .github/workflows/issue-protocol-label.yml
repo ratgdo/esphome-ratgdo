@@ -1,0 +1,46 @@
+name: Issue protocol label
+
+# Adds the secplus2, secplus1 or drycontact label from the "Opener
+# protocol" answer of an issue form. "Not sure" and "All protocols" add
+# no label. The step only adds labels, never removes them, so labels
+# set by hand during triage stay, and a label already on the issue is
+# skipped, so reruns and edits are safe.
+
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  issues: write  # issues.addLabels
+
+concurrency:
+  group: issue-protocol-label-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  label:
+    name: Label by opener protocol
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const LABELS = {
+              'Security+ 2.0': 'secplus2',
+              'Security+ 1.0': 'secplus1',
+              'Dry contact': 'drycontact',
+            };
+            const body = context.payload.issue.body || '';
+            const match = body.match(/^###[ \t]*Opener protocol[ \t]*\r?\n(?:[ \t]*\r?\n)*[ \t]*(\S[^\r\n]*?)[ \t]*\r?$/m);
+            const label = match ? LABELS[match[1]] : undefined;
+            if (!label) {
+              return;
+            }
+            if (context.payload.issue.labels.some((l) => l.name === label)) {
+              return;
+            }
+            await github.rest.issues.addLabels({
+              ...context.repo,
+              issue_number: context.payload.issue.number,
+              labels: [label],
+            });

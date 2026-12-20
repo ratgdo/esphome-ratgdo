@@ -1,0 +1,105 @@
+name: 🚧 Obstruction sensor reads wrong
+description: The obstruction sensor is stuck, flickers, or does not match the safety beam.
+title: "[Obstruction] "
+type: "Support"
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Use this form when ratgdo's **obstruction sensor does not match the
+        safety beam**: always obstructed, never obstructed, or flickering.
+
+
+        **Please read first; most of these come down to the sensor or its settings.**
+
+
+        - the **opener's own beam must be aligned**: if the opener refuses to
+        close or its light blinks, fix the safety sensors first;
+
+        - **wiring**: check the obstruction wire to the ratgdo and the
+        safety sensor wires on the opener against the wiring guide for your
+        protocol:
+        [Security+ 2.0](https://ratcloud.llc/pages/wiring-security-2-0),
+        [Security+ 1.0](https://ratcloud.llc/pages/wiring-security-1-0) or
+        [dry contact](https://ratcloud.llc/pages/wiring-dry-contact);
+
+        - the **obstruction pin settings**: some boards need a setting change,
+        for example false obstruction events on ESP32 v2.5 boards; see
+        [Troubleshooting](https://github.com/ratgdo/esphome-ratgdo#troubleshooting)
+        in the README.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What does the obstruction sensor show?
+      description: |
+        What the sensor shows versus what is actually true, for example "always
+        obstructed with a clear beam" or "flickers while the door moves".
+    validations:
+      required: true
+
+  - type: dropdown
+    id: opener-sees-beam
+    attributes:
+      label: Does the opener itself see the beam correctly?
+      description: |
+        For example, does the door close normally, and do the safety sensor LEDs stay solid?
+      options:
+        - "Yes, the opener works normally"
+        - "No, the opener also thinks it is blocked"
+        - Not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: board
+    attributes:
+      label: ratgdo board
+      options:
+        - v2.0
+        - v2.5
+        - v2.5i
+        - v2.52i
+        - v2.53i
+        - v3.2 / ratgdo32
+        - ratgdo32 disco
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: protocol
+    attributes:
+      label: Opener protocol
+      options:
+        - Security+ 2.0
+        - Security+ 1.0
+        - Dry contact
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: opener
+    attributes:
+      label: Opener make and model
+      placeholder: "e.g. LiftMaster 8500W"
+
+  - type: textarea
+    id: config
+    attributes:
+      label: YAML config
+      description: |
+        If you build your own firmware, paste the whole YAML with secrets redacted.
+      render: yaml
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Logs while the sensor shows the wrong state, ideally while blocking and
+        clearing the beam.
+      render: text
+    validations:
+      required: true

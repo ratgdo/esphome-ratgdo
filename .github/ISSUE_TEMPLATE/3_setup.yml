@@ -1,0 +1,107 @@
+name: 📶 Install, flashing or Wi-Fi
+description: Problems installing the firmware, flashing over serial or OTA, or joining Wi-Fi.
+title: "[Setup] "
+type: "Support"
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Use this form for problems **getting the firmware onto the board or
+        the board onto your network**: the Web Installer, serial flashing,
+        OTA updates and joining Wi-Fi.
+
+
+        **Please read first.**
+
+
+        - follow the
+        [ESPHome installation guide](https://ratcloud.llc/pages/esp-home-installation)
+        for your board;
+
+        - the [Web Installer](https://ratgdo.github.io/esphome-ratgdo/) needs
+        a browser with Web Serial (Chrome or Edge on a desktop) and a USB
+        cable that carries **data**; many cables only carry power;
+
+        - a v2.5i board that does not show up as a serial port usually needs
+        the **CH340 USB driver** installed on your computer;
+
+        - ESP8266 boards only join **2.4 GHz** Wi-Fi;
+
+        - an ESP8266 board yaml saved before ESPHome 2026.12.0 needs the new
+        `uart:` block; re-import it from the Web Installer (see the
+        [README](https://github.com/ratgdo/esphome-ratgdo#esp32-framework));
+
+        - compile errors and problems in ESPHome itself belong in the
+        [esphome repo](https://github.com/esphome/esphome/issues/new/choose).
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What are you trying to do, and what goes wrong?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: board
+    attributes:
+      label: ratgdo board
+      options:
+        - v2.0
+        - v2.5
+        - v2.5i
+        - v2.52i
+        - v2.53i
+        - v3.2 / ratgdo32
+        - ratgdo32 disco
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: method
+    attributes:
+      label: How are you installing or updating?
+      options:
+        - Web Installer
+        - ESPHome Builder, over USB
+        - ESPHome Builder, over the air (OTA)
+        - esphome command line
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: protocol
+    attributes:
+      label: Opener protocol
+      options:
+        - Security+ 2.0
+        - Security+ 1.0
+        - Dry contact
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: browser-os
+    attributes:
+      label: Browser and operating system
+      placeholder: "e.g. Chrome 131 on Windows 11"
+    validations:
+      required: true
+
+  - type: textarea
+    id: error
+    attributes:
+      label: The exact error
+      description: |
+        The exact error message, a screenshot of it, or the install or compile output.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Your Wi-Fi setup, what you have already tried, or anything else that might help.
