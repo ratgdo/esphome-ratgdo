@@ -835,19 +835,13 @@ int dc_sp1_emulating(FakeHost* h)
 // Secplus1::toggle_lock(), what lock_action() calls to change the lock
 void dc_sp1_toggle_lock(FakeHost* h) { h->protocol_.toggle_lock(); }
 // ms of Secplus1::loop() with no bytes read: each millisecond it sends the earliest due byte if one
-// may go out, then time moves on
-void dc_sp1_run(FakeHost* h, uint32_t ms)
+// may go out, then time moves on. busy: other traffic keeps arriving, so nothing may be sent
+void dc_sp1_run(FakeHost* h, uint32_t ms, int busy)
 {
     for (uint32_t i = 0; i < ms; i++) {
-        h->protocol_.transmit_if_due();
-        h->advance(1);
-    }
-}
-// ms of Secplus1::loop() on a busy bus: other traffic keeps arriving, so nothing may be sent
-void dc_sp1_run_busy(FakeHost* h, uint32_t ms)
-{
-    for (uint32_t i = 0; i < ms; i++) {
-        h->protocol_.last_rx_ = esphome::millis();
+        if (busy) {
+            h->protocol_.last_rx_ = esphome::millis();
+        }
         h->protocol_.transmit_if_due();
         h->advance(1);
     }
