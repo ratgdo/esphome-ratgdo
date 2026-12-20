@@ -39,6 +39,14 @@ enum class DoorPending : uint8_t {
     RETRY_CLOSE,
 };
 
+// Security+ 2.0: whether the door was seen leaving CLOSED. An opener stopped at the closed limit
+// before its motor started reports STOPPED there, and opens fully on a CLOSE in that state
+enum class ClosedMark : uint8_t {
+    LEFT, // seen leaving CLOSED, or not known to be there
+    CLOSED_REPORTED, // the opener reported CLOSED (or the cover restored 0), and nothing since showed it leave
+    STOPPED_SHOWN_CLOSED, // as CLOSED_REPORTED, and the CLOSED shown is the opener's STOPPED
+};
+
 // The last door press the protocol put on the wire, until a door report answers it. Security+ 2.0
 // feeds it (door_press_sent())
 struct DoorPressSent {
@@ -67,7 +75,7 @@ public:
     {
         this->host_()->door_position = position;
 #if defined(PROTOCOL_SECPLUSV2) && !defined(RATGDO_USE_ENCODER)
-        this->host_()->flags_.closed_not_left = position == 0.0f;
+        this->host_()->flags_.closed_mark = position == 0.0f ? ClosedMark::CLOSED_REPORTED : ClosedMark::LEFT;
 #endif
     }
 

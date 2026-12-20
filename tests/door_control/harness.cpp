@@ -374,8 +374,7 @@ namespace ratgdo {
             uint8_t move_to_position : 1;
             uint8_t status_read_armed : 1;
 #ifdef PROTOCOL_SECPLUSV2
-            uint8_t closed_not_left : 1;
-            uint8_t closed_from_stopped : 1;
+            ClosedMark closed_mark : 2;
 #endif
 #ifdef RATGDO_USE_ENCODER
             uint8_t reverse_encoder : 1;

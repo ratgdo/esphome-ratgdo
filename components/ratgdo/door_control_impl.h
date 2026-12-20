@@ -62,21 +62,23 @@ void DoorControl<Host>::received(const DoorState reported, bool from_opener)
         this->press_answered_(reported); // a state from the encoder count is not the opener's answer
     }
 #ifdef PROTOCOL_SECPLUSV2
-    // An opener stopped at the closed limit before its motor started reports STOPPED there, and
-    // answers STOPPED until the next press: a door not seen leaving CLOSED is still closed. Only
-    // that STOPPED changes anything (closed_from_stopped). The encoder's ends are not the
-    // opener's: they neither set nor clear it, and its STOPPED is shown as it is
+    // An opener stopped at the closed limit before its motor started answers STOPPED there until
+    // the next press: a door not seen leaving CLOSED is still closed. The encoder's ends are not
+    // the opener's: they leave the mark as it is, and its STOPPED is shown as it is
     if (from_opener) {
-        this->host_()->flags_.closed_from_stopped = false;
+        ClosedMark mark = this->host_()->flags_.closed_mark;
         if (door_state == DoorState::CLOSED) {
-            this->host_()->flags_.closed_not_left = true;
+            mark = ClosedMark::CLOSED_REPORTED;
         } else if (door_state == DoorState::OPENING || door_state == DoorState::CLOSING || door_state == DoorState::OPEN) {
-            this->host_()->flags_.closed_not_left = false;
-        } else if (door_state == DoorState::STOPPED && this->host_()->flags_.closed_not_left) {
+            mark = ClosedMark::LEFT;
+        } else if (door_state == DoorState::STOPPED && mark != ClosedMark::LEFT) {
             ESP_LOGD(TAG, "Door never left CLOSED, showing its STOPPED as CLOSED");
-            this->host_()->flags_.closed_from_stopped = true;
+            mark = ClosedMark::STOPPED_SHOWN_CLOSED;
             door_state = DoorState::CLOSED;
+        } else if (mark == ClosedMark::STOPPED_SHOWN_CLOSED) {
+            mark = ClosedMark::CLOSED_REPORTED; // an UNKNOWN: the state shown is no longer the STOPPED
         }
+        this->host_()->flags_.closed_mark = mark;
     }
 #endif
 #ifdef RATGDO_USE_ENCODER
@@ -659,7 +661,7 @@ void DoorControl<Host>::send_close_()
 template <typename Host>
 DoorAction DoorControl<Host>::door_press_due(DoorAction action)
 {
-    if (action == DoorAction::CLOSE && this->host_()->flags_.closed_from_stopped) {
+    if (action == DoorAction::CLOSE && this->host_()->flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED) {
         // The opener says STOPPED at the closed limit, and opens fully on a CLOSE there. A CLOSED
         // it reported itself still takes the CLOSE (#298 reads the status after it)
         ESP_LOGD(TAG, "Door never left CLOSED, not sending the Close");
@@ -908,7 +910,7 @@ void DoorControl<Host>::door_press_sent(DoorAction action, uint32_t now)
         .ms = now,
         // The opener's own state: a CLOSED shown for its STOPPED is STOPPED, so that a STOPPED it
         // repeats shows nothing new
-        .before = this->host_()->flags_.closed_from_stopped ? DoorState::STOPPED : *this->host_()->door_state,
+        .before = this->host_()->flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED ? DoorState::STOPPED : *this->host_()->door_state,
         // Where the door was headed: a press before this one, unanswered, may be moving it already
         .direction = this->press_direction_(action, this->effective_state_()),
         .unanswered = true,
@@ -1081,8 +1083,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
 #ifdef PROTOCOL_SECPLUSV2
         // Two steps the same way are travel, not a one-step wobble at an end (the motor engaging):
         // the door left CLOSED, and a STOPPED shown CLOSED no longer holds
-        this->host_()->flags_.closed_not_left = false;
-        this->host_()->flags_.closed_from_stopped = false;
+        this->host_()->flags_.closed_mark = ClosedMark::LEFT;
 #endif
         const uint32_t gap = now - this->host_()->enc_last_step_ms_;
         if (gap <= ENC_STOPPED_WATCHDOG_MAX_MS) {

@@ -433,8 +433,7 @@ protected:
         uint8_t move_to_position : 1; // door_pending_position_'s move waits to go out (door_sent_())
         uint8_t status_read_armed : 1; // query_status_unless_at_()'s read is still to come
 #ifdef PROTOCOL_SECPLUSV2
-        uint8_t closed_not_left : 1; // the opener reported CLOSED and nothing since showed the door leave
-        uint8_t closed_from_stopped : 1; // the CLOSED shown is the opener's STOPPED (closed_not_left)
+        ClosedMark closed_mark : 2;
 #endif
 #ifdef RATGDO_USE_VEHICLE_SENSORS
         uint8_t presence_detect_window_active : 1;
