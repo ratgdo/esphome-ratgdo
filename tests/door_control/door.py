@@ -350,7 +350,9 @@ class Door:
     def light(self, action: str | bool = True) -> Door:
         """A light command: OFF, ON or TOGGLE on Security+ 1.0, a bool on Security+ 2.0."""
         if isinstance(action, str):
-            return self._call(self.lib.dc_sp1_light, ["OFF", "ON", "TOGGLE"].index(action))
+            return self._call(
+                self.lib.dc_sp1_light, ["OFF", "ON", "TOGGLE"].index(action)
+            )
         return self._call(self.lib.dc_sp2_light, int(action))
 
     def lock(self, locked: bool = True) -> Door:
