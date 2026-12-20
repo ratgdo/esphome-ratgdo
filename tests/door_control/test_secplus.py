@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import CLOSE, OPEN, STOP, Door, press_packet
+from .door import CLOSE, OPEN, STATUS_QUERY_PACKET, STOP, Door, press_packet, pressed
 
 CLOSE_PRESS = press_packet(CLOSE)
 
@@ -275,9 +275,7 @@ def test_manual_move_end_from_the_encoder_is_read_again(sp2_enc: Door) -> None:
     m = d.mark()
     d.wait(12000)
     assert d.state == "OPEN", d.trace(m)
-    assert "GET_STATUS nibble=0 byte1=0 byte2=0" in d.transmits(m, codes=False), (
-        d.trace(m)
-    )
+    assert STATUS_QUERY_PACKET in d.transmits(m, codes=False), d.trace(m)
 
 
 def test_encoder_end_is_not_read_after_an_opener_report(sp2_enc: Door) -> None:
@@ -289,9 +287,7 @@ def test_encoder_end_is_not_read_after_an_opener_report(sp2_enc: Door) -> None:
     assert d.timer_pending("confirm_state")
     m = d.mark()
     d.received("OPEN").wait(5000)
-    assert "GET_STATUS nibble=0 byte1=0 byte2=0" not in d.transmits(m, codes=False), (
-        d.trace(m)
-    )
+    assert STATUS_QUERY_PACKET not in d.transmits(m, codes=False), d.trace(m)
 
 
 def test_end_recalculated_from_the_encoder_is_read_again(sp2_enc: Door) -> None:
@@ -302,9 +298,7 @@ def test_end_recalculated_from_the_encoder_is_read_again(sp2_enc: Door) -> None:
     m = d.mark()
     d.recalculate().wait(3300)
     assert d.state == "CLOSED", d.trace(m)
-    assert "GET_STATUS nibble=0 byte1=0 byte2=0" in d.transmits(m, codes=False), (
-        d.trace(m)
-    )
+    assert STATUS_QUERY_PACKET in d.transmits(m, codes=False), d.trace(m)
 
 
 def test_stopped_answering_the_read_of_an_encoder_closed_is_shown(
@@ -341,12 +335,12 @@ def test_reverse_switch_write_keeps_a_stopped_shown_closed(sp2_enc: Door) -> Non
 
 
 @pytest.mark.parametrize(
-    ("steps", "pressed"),
+    ("steps", "expected"),
     [(1, []), (2, [CLOSE_PRESS]), (30, [CLOSE_PRESS])],
     ids=["one_step_wobble", "two_steps", "manual_lift"],
 )
 def test_encoder_travel_off_the_bottom_lets_the_close_out(
-    sp2_enc: Door, steps: int, pressed: list[str]
+    sp2_enc: Door, steps: int, expected: list[str]
 ) -> None:
     """Two steps the same way are travel: the door left the bottom, and a Close goes out. One
     step is a wobble at the end (the motor engaging), and the STOPPED still shows CLOSED."""
@@ -354,9 +348,7 @@ def test_encoder_travel_off_the_bottom_lets_the_close_out(
     d.steps(steps, +1, 150).wait(5000)
     m = d.mark()
     d.close().wait(1000)
-    assert [t for t in d.transmits(m, codes=False) if " byte1=1 " in t] == pressed, (
-        d.trace(m)
-    )
+    assert pressed(d, m) == expected, d.trace(m)
 
 
 def test_encoder_recalculation_does_not_answer_a_press(sp2_enc: Door) -> None:
@@ -366,7 +358,7 @@ def test_encoder_recalculation_does_not_answer_a_press(sp2_enc: Door) -> None:
     d.received("STOPPED").wait(1000)
     m = d.mark()
     d.open().wait(300).recalculate().wait(100).close().wait(300)
-    assert [t for t in d.transmits(m, codes=False) if " byte1=1 " in t] == [
+    assert pressed(d, m) == [
         press_packet(OPEN),
         press_packet(STOP),
     ], d.trace(m)

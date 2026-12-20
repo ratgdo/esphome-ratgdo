@@ -17,6 +17,7 @@ from .door import (
     OFF,
     ON,
     OPEN,
+    STATUS_QUERY_PACKET,
     STOP,
     TOGGLE,
     Door,
@@ -63,9 +64,6 @@ class Queue:
         self.sp2._collect()  # noqa: SLF001
         return [e.text for e in self.sp2.since(mark, "cq")]
 
-    def logs(self, needle: str, mark: int = 0) -> list[str]:
-        return self.sp2.log_texts(needle, mark)
-
 
 @pytest.fixture
 def q(sp2: Door) -> Queue:
@@ -80,7 +78,7 @@ def test_door_command_goes_ahead_of_other_kinds(q: Queue) -> None:
     assert q.contents() == [
         press_packet(OPEN),
         "LIGHT nibble=1 byte1=0 byte2=0",
-        "GET_STATUS nibble=0 byte1=0 byte2=0",
+        STATUS_QUERY_PACKET,
         "LOCK nibble=1 byte1=0 byte2=0",
     ]
 
@@ -93,7 +91,7 @@ def test_newer_absolute_command_replaces_queued_ones(
     q.add(type_, ON)
     assert q.add(type_, OFF) is False
     assert [press_nibble(c) for c in q.contents()] == [OFF]
-    assert q.logs("Removing queued", m) == [f"D Removing queued {name}"]
+    assert q.sp2.log_texts("Removing queued", m) == [f"D Removing queued {name}"]
 
 
 def test_newer_door_command_replaces_queued_ones_and_reports_it(q: Queue) -> None:
@@ -149,10 +147,10 @@ def test_repeated_queries_merge_only_at_the_tail(q: Queue) -> None:
     q.add(LIGHT, ON)
     q.add(GET_STATUS)
     assert q.contents() == [
-        "GET_STATUS nibble=0 byte1=0 byte2=0",
+        STATUS_QUERY_PACKET,
         "GET_OPENINGS nibble=0 byte1=0 byte2=0",
         "LIGHT nibble=1 byte1=0 byte2=0",
-        "GET_STATUS nibble=0 byte1=0 byte2=0",
+        STATUS_QUERY_PACKET,
     ]
 
 
@@ -167,7 +165,7 @@ def test_full_queue_drops_the_new_command(q: Queue) -> None:
     size = q.sp2.queue_size
     m = q.sp2.mark()
     q.ttc(range(size + 1))
-    assert q.logs("Queue full", m) == ["W Queue full, dropping SET_TTC"]
+    assert q.sp2.log_texts("Queue full", m) == ["W Queue full, dropping SET_TTC"]
     assert len(q.contents()) == size
     assert q.contents()[-1] == f"SET_TTC nibble=0 byte1=0 byte2={size - 1}"
     assert q.add(LIGHT, ON) is False
@@ -179,7 +177,7 @@ def test_door_command_fits_a_full_queue(q: Queue) -> None:
     q.ttc(range(size))
     m = q.sp2.mark()
     assert q.door(STOP) is False
-    assert q.logs("Queue full", m) == []
+    assert q.sp2.log_texts("Queue full", m) == []
     assert q.contents()[0] == press_packet(STOP)
     assert len(q.contents()) == size + 1
 

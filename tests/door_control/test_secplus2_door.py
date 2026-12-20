@@ -13,10 +13,12 @@ from .door import (
     DOOR_ACTION,
     GET_OPENINGS,
     OPEN,
+    STATUS_QUERY_PACKET,
     STOP,
     TOGGLE,
     Door,
     press_packet,
+    pressed,
     queue_ttc,
     release_packet,
 )
@@ -99,7 +101,7 @@ def test_press_and_release_share_a_rolling_code(sp2: Door) -> None:
     [
         (Door.light, "LIGHT nibble=1 byte1=0 byte2=0"),
         (Door.lock, "LOCK nibble=1 byte1=0 byte2=0"),
-        (Door.query_status, "GET_STATUS nibble=0 byte1=0 byte2=0"),
+        (Door.query_status, STATUS_QUERY_PACKET),
     ],
     ids=["light", "lock", "status_query"],
 )
@@ -157,7 +159,7 @@ def test_commands_on_a_busy_line_all_go_out_in_order(sp2: Door) -> None:
     assert sp2.timed_transmits(m) == [
         "1000 LIGHT nibble=1 byte1=0 byte2=0 code=0",
         "1150 LOCK nibble=1 byte1=0 byte2=0 code=1",
-        "1300 GET_STATUS nibble=0 byte1=0 byte2=0 code=2",
+        f"1300 {STATUS_QUERY_PACKET} code=2",
         "1450 GET_OPENINGS nibble=0 byte1=0 byte2=0 code=3",
     ]
 
@@ -182,7 +184,7 @@ def test_two_commands_between_press_and_release_follow_the_release(sp2: Door) ->
         "1000 DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
         "1150 DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
         "1300 LIGHT nibble=1 byte1=0 byte2=0 code=1",
-        "1450 GET_STATUS nibble=0 byte1=0 byte2=0 code=2",
+        f"1450 {STATUS_QUERY_PACKET} code=2",
     ]
 
 
@@ -356,7 +358,7 @@ def test_sync_queues_every_missing_query(sp2: Door) -> None:
     assert sp2.sync_start().sync_pass()
     sp2.wait(2000)
     assert sp2.timed_transmits(m) == [
-        "1000 GET_STATUS nibble=0 byte1=0 byte2=0 code=0",
+        f"1000 {STATUS_QUERY_PACKET} code=0",
         "1150 GET_OPENINGS nibble=0 byte1=0 byte2=0 code=1",
         *(
             f"{1300 + 150 * kind} GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0 code={kind + 2}"
@@ -372,7 +374,7 @@ def test_sync_retry_does_not_duplicate_queued_queries(sp2: Door) -> None:
     sp2.wait(500).sync_pass()
     sp2.free_line(2000)
     assert sp2.transmits(m, codes=False) == [
-        "GET_STATUS nibble=0 byte1=0 byte2=0",
+        STATUS_QUERY_PACKET,
         "GET_OPENINGS nibble=0 byte1=0 byte2=0",
         *(f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0" for kind in range(5)),
     ]
@@ -403,7 +405,7 @@ def test_sync_the_opener_answers_keeps_the_rolling_code(sp2: Door) -> None:
     sp2.wait(1500)
     answer_sync(sp2)
     assert not sp2.sync_pass()
-    assert sp2.transmits(m)[0] == "GET_STATUS nibble=0 byte1=0 byte2=0 code=0"
+    assert sp2.transmits(m)[0] == f"{STATUS_QUERY_PACKET} code=0"
     assert sp2.logs("rolling code", m) == []
 
 
@@ -417,8 +419,8 @@ def test_unanswered_sync_moves_the_code_on_once_before_the_retry(sp2: Door) -> N
     sp2.sync_pass()
     sp2.wait(1500)
     sent = sp2.transmits(m)
-    assert sent[0] == "GET_STATUS nibble=0 byte1=0 byte2=0 code=67"
-    assert sent[7] == "GET_STATUS nibble=0 byte1=0 byte2=0 code=74"
+    assert sent[0] == f"{STATUS_QUERY_PACKET} code=67"
+    assert sent[7] == f"{STATUS_QUERY_PACKET} code=74"
     assert sp2.log_texts("rolling code", m) == ["W Sync unanswered, rolling code +60"]
 
 
@@ -492,7 +494,7 @@ def test_clear_all_paired_devices_sends_everything_spaced(sp2: Door) -> None:
             f"{1000 + 150 * i} CLEAR_PAIRED_DEVICES nibble={i} byte1=0 byte2=0 code={i}"
             for i in range(4)
         ),
-        "1600 GET_STATUS nibble=0 byte1=0 byte2=0 code=4",
+        f"1600 {STATUS_QUERY_PACKET} code=4",
         *(
             f"{1750 + 150 * kind} GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0 code={kind + 5}"
             for kind in range(5)
@@ -505,7 +507,7 @@ def test_clear_one_kind_of_paired_devices(sp2: Door) -> None:
     sp2.clear_paired(2).wait(1000)  # keypads
     assert sp2.transmits(m, codes=False) == [
         "CLEAR_PAIRED_DEVICES nibble=1 byte1=0 byte2=0",
-        "GET_STATUS nibble=0 byte1=0 byte2=0",
+        STATUS_QUERY_PACKET,
         "GET_PAIRED_DEVICES nibble=2 byte1=0 byte2=0",
     ]
 
@@ -517,7 +519,7 @@ def test_learn_sends_its_pair_then_status(sp2: Door, on: bool, second: int) -> N
     assert sp2.timed_transmits(m) == [
         "1000 LEARN nibble=0 byte1=0 byte2=0 code=0",
         f"1150 LEARN nibble={second} byte1=0 byte2=0 code=1",
-        "1300 GET_STATUS nibble=0 byte1=0 byte2=0 code=2",
+        f"1300 {STATUS_QUERY_PACKET} code=2",
     ]
 
 
@@ -570,7 +572,7 @@ def test_clear_all_with_a_door_command_queued_drops_nothing(sp2: Door) -> None:
         press_packet(OPEN),
         release_packet(OPEN),
         *(f"CLEAR_PAIRED_DEVICES nibble={i} byte1=0 byte2=0" for i in range(4)),
-        "GET_STATUS nibble=0 byte1=0 byte2=0",
+        STATUS_QUERY_PACKET,
         *(f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0" for kind in range(5)),
     ]
 
@@ -699,7 +701,7 @@ def test_stopped_after_the_encoder_moved_still_closes(sp2_enc: Door) -> None:
     d.open().wait(200).steps(3, +1, 100).close().wait(400).sp2_status("STOPPED").wait(
         1000
     )
-    assert [t for t in d.transmits(m, codes=False) if " byte1=1 " in t] == [
+    assert pressed(d, m) == [
         press_packet(OPEN),
         press_packet(STOP),
         press_packet(CLOSE),
@@ -738,29 +740,56 @@ def test_toggle_for_a_close_is_dropped_once_the_door_closes_without_it(
     ]
 
 
-def test_stopped_at_closed_after_a_motor_on_stays_closed(sp2: Door) -> None:
-    """A MOTOR_ON comes about 0.3 s after a press, before any travel: with no OPENING the door
-    is not seen leaving CLOSED, the STOPPED is shown CLOSED, and the Close sends nothing."""
-    sp2.obstruction_sensor().sp2_status("CLOSED")
-    m = sp2.mark()
-    sp2.open().wait(700).sp2_motor_on()
-    sp2.close().wait(400).sp2_status("STOPPED").wait(1000)
-    assert _pressed(sp2, m) == [press_packet(OPEN), press_packet(STOP)], sp2.trace(m)
-    assert sp2.state == "CLOSED"
+_STOPPED = ("sp2_status", ("STOPPED",))
 
 
-def test_open_then_close_with_motor_on_before_the_stopped_stays_closed(
-    sp2: Door,
+@pytest.mark.parametrize(
+    "schedule",
+    [
+        # The Disco, round 4: the STOP goes out about 300 ms after the OPEN, MOTOR_ON 12 ms before
+        # it, STOPPED 1.51 s after the OPEN
+        pytest.param(
+            [(80, "close", ()), (288, "sp2_motor_on", ()), (1510, *_STOPPED)],
+            id="motor_on_before_our_stop",
+        ),
+        pytest.param(
+            [(80, "close", ()), (320, "sp2_motor_on", ()), (1510, *_STOPPED)],
+            id="motor_on_after_our_stop",
+        ),
+        # The Disco, round 2: MOTOR_ON after the STOP, before its answer
+        pytest.param(
+            [(80, "close", ()), (450, "sp2_motor_on", ()), (1530, *_STOPPED)],
+            id="motor_on_before_the_answer",
+        ),
+        pytest.param(
+            [(700, "sp2_motor_on", ()), (700, "close", ()), (1100, *_STOPPED)],
+            id="close_after_the_motor_on",
+        ),
+        # The STOP's STOPPED can take 2.2 s
+        pytest.param(
+            [(700, "sp2_motor_on", ()), (700, "close", ()), (2900, *_STOPPED)],
+            id="stopped_2_2_s_after_the_stop",
+        ),
+        # An opener that never sends MOTOR_ON
+        pytest.param([(80, "close", ()), (1530, *_STOPPED)], id="no_motor_on"),
+    ],
+)
+def test_open_stopped_at_the_bottom_with_no_opening_stays_closed(
+    sp2: Door, schedule: list[tuple[int, str, tuple[str, ...]]]
 ) -> None:
-    """The bench order (Disco, round 2): Close 80 ms after an Open from CLOSED goes out as a STOP,
-    the opener sends MOTOR_ON before it answers, then STOPPED with no OPENING ever reported. The
-    door never left CLOSED: a CLOSE now would make this opener open fully."""
+    """An Open from CLOSED, a Close that goes out as a STOP, then STOPPED with no OPENING ever
+    reported (times from the Open). A MOTOR_ON comes about 0.3 s after a press, before any
+    travel, so it shows nothing: the door never left CLOSED, the STOPPED is shown CLOSED, and
+    neither the Close behind the STOP nor a later one sends a CLOSE, which would open it."""
     sp2.obstruction_sensor().sp2_status("CLOSED")
     m = sp2.mark()
-    sp2.open().wait(80).close().wait(370).sp2_motor_on().wait(1080)
-    sp2.sp2_status("STOPPED").wait(2000)
-    pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
-    assert pressed == [press_packet(OPEN), press_packet(STOP)], sp2.trace(m)
+    sp2.open()
+    now = 0
+    for at, event, args in schedule:
+        getattr(sp2.wait(at - now), event)(*args)
+        now = at
+    sp2.wait(2000).close().wait(1000)
+    assert pressed(sp2, m) == [press_packet(OPEN), press_packet(STOP)], sp2.trace(m)
     assert sp2.state == "CLOSED"
 
 
@@ -776,23 +805,6 @@ def test_open_reported_after_closed_shows_the_door_left(sp2: Door) -> None:
     assert press_packet(CLOSE) in sp2.transmits(m, codes=False), sp2.trace(m)
 
 
-@pytest.mark.parametrize(
-    "motor_on_ms", [208, 240], ids=["before_the_stop", "after_the_stop"]
-)
-def test_motor_on_around_our_stop_with_no_opening_stays_closed(
-    sp2: Door, motor_on_ms: int
-) -> None:
-    """The Disco, round 4: Close 80 ms after an Open from CLOSED goes out as a STOP about 300 ms
-    after the OPEN; MOTOR_ON comes 12 ms before it (or 20 ms after), then STOPPED 1.51 s after
-    the OPEN with no OPENING. The door never moved: no CLOSE, which would open it."""
-    sp2.obstruction_sensor().sp2_status("CLOSED")
-    m = sp2.mark()
-    sp2.open().wait(80).close().wait(motor_on_ms).sp2_motor_on()
-    sp2.wait(1510 - 80 - motor_on_ms).sp2_status("STOPPED").wait(2000)
-    assert _pressed(sp2, m) == [press_packet(OPEN), press_packet(STOP)], sp2.trace(m)
-    assert sp2.state == "CLOSED"
-
-
 def test_boot_at_a_saved_0_answered_stopped_holds_the_close(sp2: Door) -> None:
     """The Far Garage after an OTA: the opener still answers STOPPED at the bottom, and the
     cover saved 0. The door is shown CLOSED; an Open then Close 80 ms sends no CLOSE, and nor
@@ -801,11 +813,11 @@ def test_boot_at_a_saved_0_answered_stopped_holds_the_close(sp2: Door) -> None:
     assert sp2.state == "CLOSED"
     m = sp2.mark()
     sp2.open().wait(80).close().wait(1440).sp2_status("STOPPED").wait(3000)
-    assert _pressed(sp2, m) == [press_packet(OPEN), press_packet(STOP)], sp2.trace(m)
+    assert pressed(sp2, m) == [press_packet(OPEN), press_packet(STOP)], sp2.trace(m)
     assert sp2.state == "CLOSED"
     m = sp2.mark()
     sp2.close().wait(1000)
-    assert _pressed(sp2, m) == [], sp2.trace(m)
+    assert pressed(sp2, m) == [], sp2.trace(m)
 
 
 def test_boot_at_a_saved_part_way_shows_stopped_and_closes(sp2: Door) -> None:
@@ -813,7 +825,7 @@ def test_boot_at_a_saved_part_way_shows_stopped_and_closes(sp2: Door) -> None:
     assert sp2.state == "STOPPED"
     m = sp2.mark()
     sp2.close().wait(1000)
-    assert _pressed(sp2, m) == [press_packet(CLOSE)], sp2.trace(m)
+    assert pressed(sp2, m) == [press_packet(CLOSE)], sp2.trace(m)
 
 
 def test_boot_at_a_saved_0_reported_opening_shows_its_stopped(sp2: Door) -> None:
@@ -829,10 +841,7 @@ def test_boot_at_a_saved_0_reported_closed_closes_as_before(sp2: Door) -> None:
     assert sp2.state == "CLOSED"
     m = sp2.mark()
     sp2.close().wait(1000)
-    assert _pressed(sp2, m) == [press_packet(CLOSE)], sp2.trace(m)
-
-
-GET_STATUS = "GET_STATUS nibble=0 byte1=0 byte2=0"
+    assert pressed(sp2, m) == [press_packet(CLOSE)], sp2.trace(m)
 
 
 def _stopped_taken_for_closed(sp2: Door) -> int:
@@ -845,7 +854,7 @@ def _stopped_taken_for_closed(sp2: Door) -> int:
 
 
 def _status_queries(sp2: Door, m: int) -> list[str]:
-    return [t for t in sp2.transmits(m, codes=False) if t == GET_STATUS]
+    return [t for t in sp2.transmits(m, codes=False) if t == STATUS_QUERY_PACKET]
 
 
 def test_repeated_stopped_does_not_answer_an_open_from_a_stopped_shown_closed(
@@ -857,7 +866,7 @@ def test_repeated_stopped_does_not_answer_an_open_from_a_stopped_shown_closed(
     sp2.wait(5000)
     m = sp2.mark()
     sp2.open().wait(200).sp2_status("STOPPED").wait(100).close().wait(2000)
-    assert _pressed(sp2, m) == [press_packet(OPEN), press_packet(STOP)], sp2.trace(m)
+    assert pressed(sp2, m) == [press_packet(OPEN), press_packet(STOP)], sp2.trace(m)
 
 
 def test_stopped_shown_as_closed_is_not_read_again(sp2: Door) -> None:
@@ -877,19 +886,6 @@ def test_stopped_again_after_a_stopped_shown_closed_still_shows_closed(
     assert sp2.state == "CLOSED"
 
 
-def test_no_motor_on_interrupted_open_answered_stopped_drops_the_close(
-    sp2: Door,
-) -> None:
-    """An opener that never sends MOTOR_ON: the Open stopped at the bottom is answered STOPPED,
-    shown CLOSED, and a Close then sends nothing."""
-    sp2.obstruction_sensor().sp2_status("CLOSED")
-    m = sp2.mark()
-    sp2.open().wait(80).close().wait(1450).sp2_status("STOPPED").wait(5000)
-    sp2.close().wait(1000)
-    assert _pressed(sp2, m) == [press_packet(OPEN), press_packet(STOP)], sp2.trace(m)
-    assert sp2.state == "CLOSED"
-
-
 def test_close_at_a_closed_the_opener_reports_after_a_stopped_shown_closed_goes_out(
     sp2: Door,
 ) -> None:
@@ -900,7 +896,7 @@ def test_close_at_a_closed_the_opener_reports_after_a_stopped_shown_closed_goes_
     sp2.sp2_status("CLOSED").wait(1000)
     m = sp2.mark()
     sp2.close().wait(400)
-    assert _pressed(sp2, m) == [press_packet(CLOSE)], sp2.trace(m)
+    assert pressed(sp2, m) == [press_packet(CLOSE)], sp2.trace(m)
 
 
 def test_no_motor_on_move_reported_opening_then_stopped_closes(sp2: Door) -> None:
@@ -912,7 +908,7 @@ def test_no_motor_on_move_reported_opening_then_stopped_closes(sp2: Door) -> Non
     assert sp2.state == "STOPPED"
     m = sp2.mark()
     sp2.close().wait(400)
-    assert _pressed(sp2, m) == [press_packet(CLOSE)], sp2.trace(m)
+    assert pressed(sp2, m) == [press_packet(CLOSE)], sp2.trace(m)
 
 
 @pytest.mark.parametrize(
@@ -932,7 +928,7 @@ def test_known_tradeoff_move_with_opening_lost_drops_the_close(
     getattr(sp2, event)(*args)
     sp2.wait(300).stop().wait(300).sp2_status("STOPPED").wait(1000)
     sp2.close().wait(400)
-    assert _pressed(sp2, m) == [press_packet(OPEN), press_packet(STOP)], sp2.trace(m)
+    assert pressed(sp2, m) == [press_packet(OPEN), press_packet(STOP)], sp2.trace(m)
     assert sp2.state == "CLOSED"
 
 
@@ -950,26 +946,18 @@ def test_move_ended_by_the_openers_report_adds_no_read(
     assert _status_queries(sp2, m) == [], sp2.trace(m)
 
 
-def _pressed(sp2: Door, m: int) -> list[str]:
-    return [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
-
-
-@pytest.mark.parametrize(
-    ("event", "args"),
-    [("sp2_status", ("OPENING",)), ("sp2_status", ("CLOSING",))],
-    ids=["opening", "closing"],
-)
+@pytest.mark.parametrize("state", ["OPENING", "CLOSING"])
 def test_door_seen_leaving_closed_shows_stopped_and_closes(
-    sp2: Door, event: str, args: tuple[str, ...]
+    sp2: Door, state: str
 ) -> None:
     """An OPENING or CLOSING report shows the door left CLOSED: the STOP's STOPPED is shown as it
     is, and the Close waiting behind it goes out."""
     sp2.obstruction_sensor().sp2_status("CLOSED")
     m = sp2.mark()
-    sp2.open().wait(50)
-    getattr(sp2, event)(*args)
-    sp2.wait(30).close().wait(1400).sp2_status("STOPPED").wait(500)
-    assert _pressed(sp2, m) == [
+    sp2.open().wait(50).sp2_status(state).wait(30).close().wait(1400).sp2_status(
+        "STOPPED"
+    ).wait(500)
+    assert pressed(sp2, m) == [
         press_packet(OPEN),
         press_packet(STOP),
         press_packet(CLOSE),
@@ -989,7 +977,7 @@ def test_open_and_toggle_go_out_from_a_stopped_shown_closed(
     assert sp2.state == "CLOSED"
     m = sp2.mark()
     getattr(sp2, command)().wait(400)
-    assert _pressed(sp2, m) == [press_packet(action)], sp2.trace(m)
+    assert pressed(sp2, m) == [press_packet(action)], sp2.trace(m)
 
 
 def test_press_after_the_stop_drops_what_waits_when_the_wait_ends(sp2: Door) -> None:
@@ -1010,8 +998,7 @@ def test_stopped_at_closed_with_no_motor_on_is_closed(sp2: Door) -> None:
     m = sp2.mark()
     sp2.open().wait(700)
     sp2.close().wait(400).sp2_status("STOPPED").wait(1000)
-    pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
-    assert pressed == [
+    assert pressed(sp2, m) == [
         press_packet(OPEN),
         press_packet(STOP),
     ]
@@ -1115,17 +1102,6 @@ def test_press_answered_at_1_15_s_is_answered(sp2: Door) -> None:
     assert sp2.state == "OPENING"
 
 
-def test_press_and_stop_answered_at_2_2_s_stays_closed(sp2: Door) -> None:
-    """Open, MOTOR_ON, Close: the STOP's STOPPED can take 2.2 s; with no OPENING the door is not
-    seen leaving CLOSED, so it shows CLOSED and the Close sends nothing."""
-    sp2.obstruction_sensor().sp2_status("CLOSED")
-    m = sp2.mark()
-    sp2.open().wait(700).sp2_motor_on().close().wait(2200)
-    sp2.sp2_status("STOPPED").wait(500)
-    assert sp2.actions(m) == ["OPEN", "STOP"], sp2.trace(m)
-    assert sp2.state == "CLOSED"
-
-
 def test_closed_buffered_before_a_late_stopped_stays_closed(sp2: Door) -> None:
     """A CLOSED report after the MOTOR_ON sets the door at the bottom again, though it does not
     answer the STOP: the STOPPED that does is shown CLOSED, and the Close sends nothing."""
@@ -1154,8 +1130,7 @@ def test_second_position_move_sends_its_open_again(sp2: Door) -> None:
     sp2.durations(20, 20).sp2_status("STOPPED")
     m = sp2.mark()
     sp2.position(0.7).wait(400).position(0.8).wait(400)
-    pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
-    assert pressed == [press_packet(OPEN)] * 2
+    assert pressed(sp2, m) == [press_packet(OPEN)] * 2
 
 
 @pytest.mark.parametrize("down", [0.0, 0.2], ids=["same", "lower"])
@@ -1217,7 +1192,7 @@ def test_closing_from_closed_by_the_wall_reads_the_status_again(sp2: Door) -> No
     sp2.durations(10, 10).sp2_status("CLOSED").wait(1000)
     m = sp2.mark()
     sp2.sp2_status("CLOSING").wait(12500)
-    assert sp2.transmits(m, codes=False) == ["GET_STATUS nibble=0 byte1=0 byte2=0"]
+    assert sp2.transmits(m, codes=False) == [STATUS_QUERY_PACKET]
 
 
 @pytest.mark.parametrize(
@@ -1236,7 +1211,7 @@ def test_closing_from_closed_after_our_read_ended_reads_again(
     sp2.wait(1000)
     m = sp2.mark()
     sp2.sp2_status("CLOSING").wait(12500)
-    assert sp2.transmits(m, codes=False) == ["GET_STATUS nibble=0 byte1=0 byte2=0"]
+    assert sp2.transmits(m, codes=False) == [STATUS_QUERY_PACKET]
 
 
 def test_open_repeated_within_a_second_unanswered_goes_out_again(sp2: Door) -> None:
@@ -1272,8 +1247,7 @@ def test_door_command_dropped_while_a_position_move_runs_keeps_its_stop(
     m = sp2.mark()
     sp2.position(0.5).wait(300).sp2_status("OPENING").line_busy()
     sp2.sp2_command(DOOR_ACTION, TOGGLE, 1, 1).wait(10500).free_line(12000)
-    pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
-    assert pressed == [
+    assert pressed(sp2, m) == [
         press_packet(OPEN),
         press_packet(STOP),
     ]
@@ -1369,9 +1343,7 @@ BUSY_LINE_CASES = [
     pytest.param((OPENING, ("stop", ())), [STOP_PRESS, STOP_RELEASE], id="stop"),
     pytest.param((("lock", (False,)),), ["LOCK nibble=0 byte1=0 byte2=0"], id="unlock"),
     pytest.param((("light", (True,)),), [LIGHT_ON], id="light"),
-    pytest.param(
-        (("query_status", ()),), ["GET_STATUS nibble=0 byte1=0 byte2=0"], id="query"
-    ),
+    pytest.param((("query_status", ()),), [STATUS_QUERY_PACKET], id="query"),
     pytest.param(
         (CLOSED, ("open", ()), ("light", (True,))),
         [OPEN_PRESS, OPEN_RELEASE, LIGHT_ON],
@@ -1415,7 +1387,7 @@ def test_no_per_command_age_out_on_a_slow_line(sp2: Door) -> None:
     assert sp2.transmits(m, codes=False) == [
         LIGHT_ON,
         "LOCK nibble=1 byte1=0 byte2=0",
-        "GET_STATUS nibble=0 byte1=0 byte2=0",
+        STATUS_QUERY_PACKET,
     ], sp2.trace(m)
     assert sp2.logs("Line busy", m) == []
 

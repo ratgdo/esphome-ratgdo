@@ -652,6 +652,15 @@ def press_nibble(packet: str) -> int:
     return int(packet.split("nibble=")[1].split(maxsplit=1)[0])
 
 
+# A status query as transmits(codes=False) shows it
+STATUS_QUERY_PACKET = "GET_STATUS nibble=0 byte1=0 byte2=0"
+
+
+def pressed(door: Door, mark: int = 0) -> list[str]:
+    """The door presses sent since mark, as transmits(codes=False) shows them; no releases."""
+    return [t for t in door.transmits(mark, codes=False) if " byte1=1 " in t]
+
+
 def press_packet(action: int) -> str:
     """A DOOR_ACTION press as transmits(codes=False) shows it."""
     return f"DOOR_ACTION nibble={action} byte1=1 byte2=1"
