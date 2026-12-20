@@ -904,7 +904,9 @@ void DoorControl<Host>::door_press_sent(DoorAction action, uint32_t now)
     auto& press = this->host_()->door_press_;
     press = DoorPressSent {
         .ms = now,
-        .before = *this->host_()->door_state,
+        // The opener's own state: a CLOSED shown for its STOPPED is STOPPED, so that a STOPPED it
+        // repeats shows nothing new
+        .before = this->host_()->flags_.closed_from_stopped ? DoorState::STOPPED : *this->host_()->door_state,
         // Where the door was headed: a press before this one, unanswered, may be moving it already
         .direction = this->press_direction_(action, this->effective_state_()),
         .action = action,

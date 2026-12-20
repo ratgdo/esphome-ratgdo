@@ -848,6 +848,18 @@ def _status_queries(sp2: Door, m: int) -> list[str]:
     return [t for t in sp2.transmits(m, codes=False) if t == GET_STATUS]
 
 
+def test_repeated_stopped_does_not_answer_an_open_from_a_stopped_shown_closed(
+    sp2: Door,
+) -> None:
+    """The opener is at STOPPED, shown CLOSED: a STOPPED it repeats unprompted 200 ms after our
+    Open shows nothing new and does not answer it. A quick Close then stops the Open."""
+    _stopped_taken_for_closed(sp2)
+    sp2.wait(5000)
+    m = sp2.mark()
+    sp2.open().wait(200).sp2_status("STOPPED").wait(100).close().wait(2000)
+    assert _pressed(sp2, m) == [press_packet(OPEN), press_packet(STOP)], sp2.trace(m)
+
+
 def test_stopped_shown_as_closed_is_not_read_again(sp2: Door) -> None:
     """The opener answers STOPPED there until the next press: a read would only show STOPPED."""
     m = _stopped_taken_for_closed(sp2)
