@@ -1078,6 +1078,18 @@ BUSY_LINE_CASES = [
 ]
 
 
+def test_command_held_by_reception_that_never_pauses_is_dropped_after_10s(
+    sp2: Door,
+) -> None:
+    """Time spent waiting to read counts toward the stuck-line flush: the OPEN never goes out."""
+    sp2.sp2_status("CLOSED").sp2_rx_flood("CLOSED")
+    m = sp2.mark()
+    sp2.open().wait(10500)
+    sp2.sp2_rx_flood(None).wait(500)
+    assert sp2.transmits(m) == []
+    assert sp2.log_texts("Line busy", m) == [BUSY_WARNING]
+
+
 @pytest.mark.parametrize(("presses", "sent"), BUSY_LINE_CASES)
 def test_no_per_command_age_out_after_9_9_s_busy(
     sp2: Door, presses: Presses, sent: list[str]

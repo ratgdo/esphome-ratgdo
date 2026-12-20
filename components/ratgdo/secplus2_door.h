@@ -80,10 +80,16 @@ protected:
     // False when it sent one or found the line busy, so the pass leaves reading to the next one
     bool transmit_queued(uint32_t now);
     // loop()'s send, with rx when a packet is buffered: that is read first, as a STATUS in it can
-    // change what goes out, but a press's release goes ahead of it. True if the pass may read
+    // change what goes out, but a press's release goes ahead of it. A wait to read counts toward
+    // the stuck-line flush, as reception that never pauses keeps the line busy. True if the pass
+    // may read
     bool send_pass_(uint32_t now, bool rx)
     {
-        if (!this->has_queued_packet() || (rx && !this->door_flags_.release_pending)) {
+        if (!this->has_queued_packet()) {
+            return true;
+        }
+        if (rx && !this->door_flags_.release_pending) {
+            this->line_busy_(now);
             return true;
         }
         return this->transmit_queued(now);

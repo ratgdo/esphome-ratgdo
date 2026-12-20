@@ -56,6 +56,7 @@ SECPLUS2_ONLY = {
     "dc_sp2_buffer_status",
     "dc_sp2_line_busy",
     "dc_sp2_motor_on",
+    "dc_sp2_rx_flood",
     "dc_const",
     "dc_sp2_transmit",
     "dc_sp2_light",
@@ -181,6 +182,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
         "dc_sp2_buffer_status": ([h, ctypes.c_int], None),
         "dc_sp2_motor_on": ([h], None),
+        "dc_sp2_rx_flood": ([h, ctypes.c_int], None),
         "dc_const": ([ctypes.c_char_p], ctypes.c_int),
         "dc_sp2_line_busy": ([h, ctypes.c_int], None),
         "dc_sp2_transmit": ([h], None),
@@ -393,6 +395,15 @@ class Door:
     def sp2_status_buffered(self, state: str) -> Door:
         """A Security+ 2.0 STATUS that waits unread in the UART for the next loop pass."""
         self.lib.dc_sp2_buffer_status(self.h, self.state_names.index(state))
+        return self
+
+    def sp2_rx_flood(self, state: str | None) -> Door:
+        """Security+ 2.0 reception that never pauses: a STATUS with this state is buffered again
+        as each one is read; None ends it."""
+        self.lib.dc_sp2_buffer_status(
+            self.h, self.state_names.index(state or "UNKNOWN")
+        )
+        self.lib.dc_sp2_rx_flood(self.h, state is not None)
         return self
 
     def sp2_motor_on(self) -> Door:

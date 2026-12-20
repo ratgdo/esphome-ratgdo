@@ -254,7 +254,7 @@ namespace ratgdo {
         void loop_pass(uint32_t now)
         {
             if (this->send_pass_(now, this->status_buffered) && this->status_buffered) {
-                this->status_buffered = false;
+                this->status_buffered = this->rx_flood;
                 this->status_received(this->buffered);
             }
         }
@@ -280,6 +280,7 @@ namespace ratgdo {
         FakeHost* ratgdo_ { nullptr };
         bool line_busy { false };
         bool status_buffered { false }; // a STATUS waits unread in the UART
+        bool rx_flood { false }; // another STATUS is buffered as each is read
         secplus2::Command buffered;
         uint32_t rolling_code_ { 0 };
     };
@@ -735,6 +736,12 @@ void dc_sp2_buffer_status(FakeHost* h, int nibble)
 {
     h->protocol_.buffered = sp2_status_(nibble, 0x40, 0);
     h->protocol_.status_buffered = true;
+}
+// Reception that never pauses: the buffered STATUS comes again as each one is read
+void dc_sp2_rx_flood(FakeHost* h, int on)
+{
+    h->protocol_.rx_flood = on;
+    h->protocol_.status_buffered = on;
 }
 // The value of a constant the tests use, from the real enums (door.py SP2_CONSTANTS); -1 if unknown
 int dc_const(const char* name)
