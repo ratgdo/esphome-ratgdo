@@ -115,6 +115,9 @@ the PR touches how commands become pulses. A press that starts less than 500 ms 
 started merges into it (known `main` behaviour, the timings of ratgdo/esphome-ratgdo#806): space presses
 further apart unless the case is about that.
 
+Right after a boot, until the open limit has been seen, ratgdo never publishes CLOSING, so the first
+case after a boot is INVALID. Do one full move before the first judged case.
+
 ## Saved settings and reboots
 
 - **Reading a reboot**: `restart` is the last token of a plan, because the connection ends with it. The boot
@@ -147,7 +150,8 @@ the fake pulses, and that a build without the fake reports the input as absent.
   `RTC_IO_TOUCH_PAD0_REG` (RUE / RDE), not from IO_MUX.
 - **Real Security+ 2.0 safety eyes** sleep while the door is closed (no pulses, a steady line), so check
   a beam break with the door OPEN and still. With the door closed at boot, ratgdo still logs
-  `Obstruction: state=` on status packets: it has not found the pulse sensor yet. With the door open, a
+  `Obstruction: state=` on status packets: it learns the pulse sensor only from beam pulses, so check
+  the obstruction state only after a door move. With the door open, a
   hand in the beam reads obstructed within about 0.1 s and clear about 0.1 s after it is taken away
   (ratgdo/esphome-ratgdo#645), and the opener turns its own light on when the beam breaks.
 
@@ -191,6 +195,10 @@ longer and ratgdo's 2 s wait for the next state expires first, so the sequence u
 Compare main and the PR by the toggles (`Sent byte: [30]`), the `Door action` and `Door state` lines;
 lines from the two devices can arrive in a different order, and position estimates depend on the
 durations the board has learned.
+
+In the reboot + command case a press can start inside the panel's first byte (quiet time -11 to
+-17 ms) on `main` too, so one such press is not a PR failure: compare the quiet-time histograms of the
+PR and `main`.
 
 ### Wall panels
 
@@ -406,15 +414,32 @@ Seen on real Security+ 2.0 openers:
 - **Countdown start**: the opener sends TTC_COUNTDOWN (0x40a), then its own TTC_GET_STATE (0x0a0), then
   0x0a1 Counting about 96 ms later. A paired TTC wall control answers that 0x0a0 with 0x0a1 (byte1 0x01,
   byte2 0x00, nibble 1) from its own fixed id, 143 to 148 ms after the query.
-- **Answered**: no further check. At zero the opener sends 0x0a1 0x0b (the closing alert, about 8.3 s),
-  then 0x0c Ready, then closes.
+- **Answered**: the opener may still ask 0x0a0 again about 10.6 s before zero (seen on one cycle, not on
+  another), and the wall control answers that too, about 143 ms later. A test must accept both patterns
+  and judge the answer, not the number of checks. At zero the opener sends 0x0a1 0x0b (the closing
+  alert, about 8.3 s), then 0x0c Ready, then closes.
 - **Unanswered**: it asks 0x0a0 again about 10.6 s before zero; if that goes unanswered too it sends
   0x09 Disabled at zero and does not close. Testing auto close needs a paired TTC wall control or
   firmware that answers the check (ratgdo/esphome-ratgdo#821 waits about 300 ms and answers only if no
   wall control did).
+- **The countdown runs slow**: a 60 s count took about 63 s between the 60 and 0 broadcasts, so a close
+  time computed from the countdown is 3 to 4 s early and moves once at zero.
 - **Settings**: 0x402 sets the time (seconds low, high, then 01); 0x408 (00.05.01) turns it off and the
   opener answers 0x09 Disabled. A set from Disabled turns it on again.
 - **Wall controls on the bus**: each sends from its own fixed id family (three prefixes, like the
   opener's 0x20 / 0x22 / 0x24). Reflashing the ratgdo can leave the wall control unpaired (offline):
   after any flash on an install with one, check that packets from a fixed id other than the opener's
-  still appear before reading TTC results.
+  still appear before reading TTC results. Some wall controls cannot be unpaired by hand, so the
+  no-wall-control path can only be tested when a flash happens to drop it: check the bus for the wall
+  control's ids after every flash, and say in the results when that path could not be tested.
+
+### Vehicle distance sensor
+
+On a v3.2 board with the VL53L4CX distance sensor:
+
+- It measures about 22.5 times a second with a raw spread of about 10 mm. The Log level select's
+  "Verbose with distance" option logs every measurement.
+- With a car parked under it, a person walking underneath changes nothing.
+- Drive arrivals and departures by changing the "Vehicle distance target" number over the API; it feeds
+  the real in-range and presence path. For a real target, lower the target so the car reads absent and
+  hold a flat board under the sensor, or move the car.
