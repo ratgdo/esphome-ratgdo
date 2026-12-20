@@ -219,6 +219,8 @@ def test_command_just_after_the_release_waits_for_the_gap(dry: Door) -> None:
     start = dry.now
     dry.close().wait(PRESS_MS + 20).stop().wait(PRESSES_SETTLE_MS)
     assert dry.actions(m) == ["TOGGLE", "STOP"], dry.trace(m)
+    # The opener counts both: the second rise comes OPENER_RELEASE_MS or more after the release
+    assert opener_presses(dry, m) == [start, start + NEXT_PRESS_MS], dry.trace(m)
     assert tx_writes(dry, m, start) == [
         (0, "1"),
         (PRESS_MS, "0"),
