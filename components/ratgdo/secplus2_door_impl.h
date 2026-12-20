@@ -486,6 +486,10 @@ void Secplus2Door<Host>::packet_sent_(const Command& cmd)
             this->door_flags_.ttc_phase = TtcPhase::AWAITING_STATE;
             return;
         }
+    } else if (cmd.type() == CommandType::TTC_STATE) {
+        // ratgdo's answer went out: another queued behind a busy line (a second check) is not needed
+        this->queue_.remove(CommandType::TTC_STATE);
+        return;
     }
     if (cmd.type() == CommandType::TTC_ACTION && this->door_flags_.ttc_phase == TtcPhase::TOGGLE_QUEUED) {
         // The switch follows only what the opener reports, so ask for the new state soon

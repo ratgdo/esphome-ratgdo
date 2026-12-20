@@ -262,3 +262,13 @@ def test_broadcast_between_our_query_and_its_relay_keeps_the_window(sp2: Door) -
     assert sp2.log_texts("check ignored", m) == [
         "D Auto close check ignored: our own query passed on"
     ]
+
+
+def test_two_checks_behind_a_busy_line_send_one_answer(sp2: Door) -> None:
+    """The opener checks twice, more than DELAY_MS apart, while the line is busy: both answers
+    queue, and once the line frees only one goes out."""
+    ttc_report(sp2, COUNTING)
+    m = sp2.mark()
+    sp2.line_busy().ttc_check().wait(DELAY_MS + 100).ttc_check().wait(DELAY_MS + 100)
+    sp2.line_busy(False).wait(1000)
+    assert ttc_names(sp2, m).count(ANSWER) == 1
