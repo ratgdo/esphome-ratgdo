@@ -19,7 +19,7 @@ Cases (recipes.md, "Security+ 2.0 with a fake opener and encoder", says what eac
   c7, c7s, c9, c9s      the opener reports CLOSED a step (c9: 3 steps) before the encoder's last step
   c8a, c8b              boot onto the opener's STOPPED at / 3 steps off the closed end
   bootold, bootreal, bootrealrev, boot<bits><a|b|c|o>
-                        boot onto STOPPED with a saved count, then an A80 3 s later
+                        boot onto STOPPED with a saved count, then an A80 once the 45 s capture ends
   sanity, closed, query, restart, sleep<S>
 """
 
@@ -111,6 +111,12 @@ BOOT_LINES = re.compile(
 SAVED_PREF = re.compile(
     r"saved encoder pref min=(-?\d+) max=(-?\d+) last=(-?\d+) min_cal=(\d+) max_cal=(\d+) ok=(\d)"
 )
+# ratgdo's `Encoder: CLOSED boundary snapped to 0 (min=0 max=119)` (or OPEN, or extended)
+BOUNDS = re.compile(
+    r"boundary (?:snapped|extended) to -?\d+ \(min=(-?\d+) max=(-?\d+)\)"
+)
+# min_cal flag bits (#802): bit 0 the end is calibrated, bit 1 the direction is known, bit 2 reverse
+CAL_END, CAL_DIR_KNOWN, CAL_REVERSE = 1, 2, 4
 
 
 class SetupError(Exception):
@@ -144,6 +150,30 @@ def decode_rx(text: str) -> str | None:
         nibble = int(m[5], 16)
         return f"{m[2]} door={DOOR.get(nibble, nibble)}"
     return m[2]
+
+
+def parse_bounds(text: str) -> list[int] | None:
+    """[min, max] from ratgdo's boundary snapped / extended line."""
+    m = BOUNDS.search(text)
+    return [int(m[1]), int(m[2])] if m else None
+
+
+def closed_end_of(cal: list[int], closed_dir: int) -> int:
+    """The closed end of a calibrated [min, max]: min, or max after calibrev (closed_dir -1)."""
+    return cal[0] if closed_dir == 1 else cal[1]
+
+
+def known_min_cal(closed_dir: int) -> int:
+    """The min_cal byte ratgdo saves once calibrated with the direction learned."""
+    return CAL_END | CAL_DIR_KNOWN | (CAL_REVERSE if closed_dir == -1 else 0)
+
+
+def connection_lost(events: list, since: int = 0) -> bool:
+    """Did either API connection drop (not this script's own disconnect) since `since`?"""
+    return any(
+        kind == "API" and "connection lost" in text
+        for _, _, kind, text in events[since:]
+    )
 
 
 def parse_saved_pref(text: str) -> dict[str, int] | None:
@@ -202,33 +232,59 @@ def a80_ok(
 ) -> bool:
     """Did an A80 case come out as the "never left CLOSED" mark intends?
 
-    keep_closed: the door must stay CLOSED and only OPEN and STOP go out. Otherwise ratgdo shows the
-    opener's STOPPED; with steps after the report, first CLOSED and then STOPPED once the count is off
-    the bottom.
+    keep_closed: the door must stay CLOSED and only OPEN and STOP go out. With steps after the report:
+    CLOSED at the report, then STOPPED once the count is off the bottom, and no Close. Off the bottom
+    at the report: STOPPED, then the queued Close goes out and the door closes.
     """
     if keep_closed:
         return shown == "CLOSED" and presses == ["OPEN", "STOP"] and never_left_log
-    ok = (
-        shown in ("STOPPED", "CLOSING", "CLOSED")
-        and presses[:2] == ["OPEN", "STOP"]
-        and stopped_logged
-    )
+    if not stopped_logged or presses[:2] != ["OPEN", "STOP"]:
+        return False
     if after_steps:
-        ok = ok and off_bottom_log and shown_after_report == "CLOSED"
-    return ok
+        return (
+            shown_after_report == "CLOSED"
+            and off_bottom_log
+            and shown == "STOPPED"
+            and presses == ["OPEN", "STOP"]
+        )
+    return presses[2:] in (["CLOSE"], ["TOGGLE"]) and shown in ("CLOSING", "CLOSED")
+
+
+def m1_ok(shown: str | None, open_presses: list[str], close_presses: list[str]) -> bool:
+    """m1: only the Open went out, CLOSED is shown, and the Close that follows sends nothing."""
+    return (
+        shown == "CLOSED"
+        and open_presses == ["OPEN"]
+        and "CLOSE" not in close_presses
+        and "TOGGLE" not in close_presses
+    )
+
+
+def boot_a80_ok(want_closed: bool, presses: list[str], shown: str | None) -> bool:
+    """The A80 after a boot: kept CLOSED sends only OPEN and STOP; from STOPPED the Close goes out and
+    the door ends CLOSED."""
+    if want_closed:
+        return presses == ["OPEN", "STOP"] and shown == "CLOSED"
+    return (
+        presses[:2] == ["OPEN", "STOP"]
+        and presses[2:] in (["CLOSE"], ["TOGGLE"])
+        and shown == "CLOSED"
+    )
 
 
 def boot_case_args(name: str) -> dict:
     """Arguments of Run.boot_case for a boot case name.
 
     boot<bits><a|b|c|o>: a saved count at the closed end (a), one step in (b), two off (c) or at the
-    open end (o), written with min_cal = bits; ratgdo must show CLOSED for a and b when bit 2 (the
-    direction is known) is set.
+    open end (o), written with min_cal = bits; ratgdo must show CLOSED for a and b only when bits 0 (the
+    end is calibrated) and 1 (the direction is known) are both set. c8b saves a count 3 steps off with
+    the bits the run's calibration gives (min_cal None).
     """
     if name == "c8a":
         return {"off_steps": 0, "want_closed": True}
     if name == "c8b":
-        return {"off_steps": 3, "want_closed": False}
+        # ratgdo saves the count only at an end, so the count off the bottom is written
+        return {"off_steps": 3, "saved": True, "min_cal": None, "want_closed": False}
     if name in ("bootold", "bootreal", "bootrealrev"):
         return {
             "off_steps": 0,
@@ -245,7 +301,9 @@ def boot_case_args(name: str) -> dict:
         "a80_after": True,
         "saved": True,
         "min_cal": bits,
-        "want_closed": off is not None and off <= 1 and bool(bits & 2),
+        "want_closed": off is not None
+        and off <= 1
+        and bits & (CAL_END | CAL_DIR_KNOWN) == CAL_END | CAL_DIR_KNOWN,
     }
 
 
@@ -381,10 +439,16 @@ class Dev:
             raise
         self.connected = True
 
-    def verbose(self) -> None:
-        """ratgdo's Log level select to Verbose, for the packet lines (none on the fake)."""
-        if "sel:Log level" in self.ent:
-            self.c.select_command(self.ent["sel:Log level"].key, "Verbose")
+    async def verbose(self, timeout: float = 5) -> bool:
+        """ratgdo's Log level select to Verbose, for the packet lines; True once its state reads Verbose."""
+        if "sel:Log level" not in self.ent:
+            return False
+        self.st.pop("sel:Log level", None)
+        self.c.select_command(self.ent["sel:Log level"].key, "Verbose")
+        end = time.time() + timeout
+        while self.st.get("sel:Log level") != "Verbose" and time.time() < end:
+            await asyncio.sleep(0.1)
+        return self.st.get("sel:Log level") == "Verbose"
 
     async def on_stop(self, _expected: bool) -> None:
         self.connected = False
@@ -410,7 +474,9 @@ class Dev:
                     )
                     return
                 continue
-            self.verbose()
+            if self.tag == "A" and not await self.verbose():
+                self.run.ev(self.tag, "API", "reconnected, Log level not Verbose")
+                return
             self.run.ev(self.tag, "API", "reconnected")
             return
 
@@ -430,7 +496,10 @@ class Dev:
             raise SetupError(
                 f"{self.tag} did not come back after Restart: {err}"
             ) from None
-        self.verbose()
+        if not await self.verbose():
+            raise SetupError(
+                f"{self.tag}: Log level did not go to Verbose after Restart"
+            )
 
     async def wait_connected(self, timeout: float = 60) -> bool:
         end = time.time() + timeout
@@ -495,6 +564,8 @@ class Run:
         )
         self.closed_end = None
         self.cal = None
+        # [min, max] from ratgdo's last boundary snapped / extended line
+        self.bounds = None
         self.waiters = []
 
     def ev(self, tag: str, kind: str, text: str) -> None:
@@ -506,6 +577,8 @@ class Run:
                 extra = "  => TX " + (decode_tx(text) or "?")
             elif "cmd=" in text and "byte2" in text:
                 extra = "  => RX " + (decode_rx(text) or "?")
+            elif bounds := parse_bounds(text):
+                self.bounds = bounds
         self.f.write(f"{t:.3f} {tag} {kind} {text}{extra}\n")
         for w in list(self.waiters):
             if w[0] == tag and re.search(w[1], text):
@@ -515,9 +588,10 @@ class Run:
         return Path(self.args.out).resolve().parent / f"secplus2-{self.a.host}.json"
 
     def load(self) -> None:
-        """The learned ends from an earlier run. No file is a fresh bench; a broken one is reported."""
+        """The learned ends from an earlier run. No file is a fresh bench (no closed end: run calib); a
+        broken one is reported."""
         path = self.statefile()
-        self.closed_end, self.closed_dir, self.cal = self.enc(), 1, None
+        self.closed_end, self.closed_dir, self.cal = None, 1, None
         if not path.exists():
             return
         try:
@@ -526,11 +600,19 @@ class Run:
             cal = d.get("cal")
         except (OSError, ValueError, KeyError, TypeError) as err:
             self.mark(
-                f"WARNING: could not read {path} ({err!r}); starting from the current count, "
-                "rerun calib (or calibrev)"
+                f"WARNING: could not read {path} ({err!r}); no closed end, rerun calib (or calibrev)"
             )
             return
         self.closed_end, self.closed_dir, self.cal = closed_end, closed_dir, cal
+
+    def sync_bounds(self) -> None:
+        """Take the ends ratgdo snapped or extended since calib, and keep them for later runs."""
+        if self.bounds is None or self.closed_end is None or self.bounds == self.cal:
+            return
+        self.cal = list(self.bounds)
+        self.closed_end = closed_end_of(self.cal, self.closed_dir)
+        self.mark(f"bounds now {self.cal}, closed end {self.closed_end}")
+        self.save()
 
     def save(self) -> None:
         self.statefile().write_text(
@@ -642,7 +724,10 @@ class Run:
         return ok
 
     async def reset_closed(self) -> None:
-        """ensure_closed(), or the case is INVALID."""
+        """ensure_closed() at a learned closed end, or the case is INVALID."""
+        if self.closed_end is None:
+            raise SetupError("no closed end; run calib (or calibrev) first")
+        self.sync_bounds()
         if not await self.ensure_closed():
             raise SetupError("could not reset to CLOSED at the closed end")
 
@@ -658,18 +743,22 @@ class Run:
                 self.verdict(name, m, None, f"({err})")
 
     def verdict(self, name: str, m: int, ok: bool | None, note: str = "") -> None:
+        if ok is not None and connection_lost(self.events, m):
+            # the log has a gap: absent presses prove nothing
+            ok = None
+            note += " (an API connection dropped during the case; rerun it)"
         word = "INVALID" if ok is None else "PASS" if ok else "FAIL"
         self.mark(
             f"VERDICT {name}: {word} presses={self.presses(m)} states={door_states(self.events, m)} "
             f"enc={self.enc()} cover={self.cover()} {note}"
         )
 
-    async def a80_with_retry(self, name: str, reset) -> int | None:
-        """Mark the case and run the A80, up to 4 tries; the event index of the valid try, or None.
-        reset(attempt) sets the door up before each try."""
+    async def a80_with_retry(self, name: str, label: str, reset) -> int | None:
+        """Mark the case `name label` and run the A80, up to 4 tries; the event index of the valid try,
+        or None. reset(attempt) sets the door up before each try."""
         for attempt in range(4):
             await reset(attempt)
-            m = self.mark(f"CASE {name} enc={self.enc()} try={attempt}")
+            m = self.mark(f"CASE {name} {label} enc={self.enc()} try={attempt}")
             if await self.a80():
                 return m
             await asyncio.sleep(6)
@@ -683,6 +772,9 @@ class Run:
         OPENING, so ratgdo's direction check runs on them."""
         name = f"calib{'rev' if reverse else ''}"
         m = self.mark(f"CASE {name}")
+        # the reset drops the learned ends: until this passes, the cases that need them are INVALID
+        self.closed_end, self.cal, self.bounds = None, None, None
+        self.save()
         await self.b.action("set_auto", enabled=True)
         await self.b.action("set_travel_ms", ms=12000)
         await self.a.button("Encoder Calibration Reset")
@@ -702,26 +794,25 @@ class Run:
         await self.wait_for("A", r"Door state=CLOSED", 20)
         await self.wait_for("A", r"boundary set|Encoder stopped", 15)
         await asyncio.sleep(3)
-        self.closed_dir = -1 if reverse else 1
+        closed_dir = -1 if reverse else 1
         txt = " ".join(
             x
             for _, tg, _, x in self.events[m:]
             if tg == "A" and ("boundary" in x or "reverse_encoder" in x)
         )
         ends = [int(e) for e in re.findall(r"boundary set to (-?\d+)", txt)]
-        self.closed_end = self.enc()
-        if len(ends) == 2:
-            self.cal = [min(ends), max(ends)]
+        cal = [min(ends), max(ends)] if len(ends) == 2 else None
+        at = self.enc()
         ok = (
-            len(ends) == 2
+            cal is not None
+            and cal[1] - cal[0] >= 100
             and self.last_state() == "CLOSED"
-            and abs(ends[0] - ends[1]) >= 100
+            and at == closed_end_of(cal, closed_dir)
         )
         if ok:
+            self.closed_dir, self.cal, self.closed_end = closed_dir, cal, at
             self.save()
-        self.verdict(
-            name, m, ok, f"ends={ends} closed_end={self.closed_end} | {txt[-300:]}"
-        )
+        self.verdict(name, m, ok, f"ends={ends} enc={at} | {txt[-300:]}")
         return ok
 
     async def sanity(self) -> None:
@@ -736,14 +827,17 @@ class Run:
         """A80; `up_steps` steps off the bottom before the opener's STOPPED (about 1 s after the STOP),
         `after_steps` once the STOPPED has been shown."""
         m = await self.a80_with_retry(
-            f"{name} up={up_steps} after={after_steps} closed_dir={self.closed_dir}",
+            name,
+            f"up={up_steps} after={after_steps} closed_dir={self.closed_dir}",
             lambda _attempt: self.reset_closed(),
         )
         if m is None:
             return
         if up_steps:
             await self.steps(up_steps, -self.closed_dir, 120)
-        await self.wait_for("B", r"STATUS door=\w+ sent", 6, since=m)
+        if not await self.wait_for("B", r"STATUS door=\w+ sent", 6, since=m):
+            self.verdict(name, m, None, "the fake never answered the A80")
+            return
         # a CLOSING within 2 s of the up steps runs ratgdo's direction check against them
         await self.b.action("set_react_ms", ms=3000)
         await asyncio.sleep(1.5)
@@ -795,23 +889,36 @@ class Run:
         m = self.mark("CASE m1 HA Open answered STOPPED at the bottom")
         await self.b.action("set_auto", enabled=False)
         await self.a.cover("open")
-        await self.wait_for("B", r"DOOR OPEN release", 3, since=m)
-        await self.b.action("play", spec=f"1500:{STOPPED}")
-        await asyncio.sleep(5)
+        released = await self.wait_for("B", r"DOOR OPEN release", 3, since=m)
+        if released:
+            await self.b.action("play", spec=f"1500:{STOPPED}")
+        answered = released and await self.wait_for(
+            "B", r"STATUS door=STOPPED sent", 4, since=m
+        )
+        await asyncio.sleep(3.5)
         shown = self.last_state()
         m2 = self.mark("m1: HA Close")
         await self.a.cover("close")
         await asyncio.sleep(3)
         await self.b.action("set_auto", enabled=True)
-        self.verdict(
-            "m1",
-            m,
-            shown == "CLOSED",
-            f"shown={shown} close_presses={self.presses(m2)}",
+        open_presses = door_presses(self.events[:m2], m)
+        close_presses = self.presses(m2)
+        note = (
+            f"shown={shown} open_presses={open_presses} close_presses={close_presses}"
         )
+        if not answered:
+            self.verdict(
+                "m1",
+                m,
+                None,
+                f"the Open never reached the fake or no STOPPED went out {note}",
+            )
+            return
+        self.verdict("m1", m, m1_ok(shown, open_presses, close_presses), note)
 
     async def uncalibrated_a80(self, name: str, up: int, after: int) -> None:
-        """A80 without a calibrated range: the opener's reports alone decide."""
+        """A80 without a calibrated range: the opener's reports alone decide. The steps go off the
+        bottom in the direction ratgdo keeps through the calibration reset."""
 
         async def reset(_attempt: int) -> None:
             await asyncio.sleep(1)
@@ -821,18 +928,20 @@ class Run:
             await asyncio.sleep(3)
 
         m = await self.a80_with_retry(
-            f"{name} up={up} after={after} (uncalibrated)", reset
+            name, f"up={up} after={after} (uncalibrated)", reset
         )
         if m is None:
             return
         if up:
-            await self.steps(up, -1, 120)
-        await self.wait_for("B", r"STATUS door=\w+ sent", 6, since=m)
+            await self.steps(up, -self.closed_dir, 120)
+        if not await self.wait_for("B", r"STATUS door=\w+ sent", 6, since=m):
+            self.verdict(name, m, None, "the fake never answered the A80")
+            return
         await self.b.action("set_react_ms", ms=3000)
         await asyncio.sleep(1.5)
         if after:
             await asyncio.sleep(1)
-            await self.steps(after, -1, 150)
+            await self.steps(after, -self.closed_dir, 150)
             await asyncio.sleep(after * 0.15 + 1.5)
         await asyncio.sleep(4)
         shown = self.last_state()
@@ -847,13 +956,22 @@ class Run:
             name, m, ok, f"shown={shown} close_presses={presses} off_bottom_log={off}"
         )
 
+    async def calibration_reset(self) -> None:
+        """Press Encoder Calibration Reset; the learned ends are gone until the next calib."""
+        m = len(self.events)
+        await self.a.button("Encoder Calibration Reset")
+        self.closed_end, self.bounds = None, None
+        self.save()
+        if not await self.wait_for(
+            "A", r"Encoder calibration and step counter cleared", 3, since=m
+        ):
+            raise SetupError("Encoder Calibration Reset not confirmed")
+        await asyncio.sleep(1)
+
     async def c5a(self) -> None:
         """No calibrated end."""
         self.mark("CASE c5a reset calibration")
-        await self.a.button("Encoder Calibration Reset")
-        await asyncio.sleep(2)
-        self.closed_end = None
-        self.save()
+        await self.calibration_reset()
         await self.b.action("report", door=CLOSED)
         await asyncio.sleep(3)
         await self.uncalibrated_a80("c5a-up3-before", 3, 0)
@@ -862,20 +980,25 @@ class Run:
     async def c5b(self) -> None:
         """Only the closed end learned: reset, then a close the opener reports (the count down 120)."""
         m = self.mark("CASE c5b one end")
-        await self.a.button("Encoder Calibration Reset")
-        await asyncio.sleep(2)
+        await self.calibration_reset()
         await self.b.action("set_auto", enabled=False)
         await self.b.action("report", door=CLOSING)
         await asyncio.sleep(0.5)
-        await self.a.button("Enc fwd")
+        # toward the closed end in the direction ratgdo kept: count down, or up after calibrev
+        await self.a.button("Enc fwd" if self.closed_dir == 1 else "Enc back")
         await asyncio.sleep(9)
         await self.b.action("report", door=CLOSED)
-        await self.wait_for("A", r"boundary set|Encoder stopped", 15)
+        await self.wait_for("A", r"boundary set|Encoder stopped", 15, since=m)
         await asyncio.sleep(3)
         txt = " ".join(
             x for _, tg, _, x in self.events[m:] if tg == "A" and "boundary" in x
         )
         self.mark(f"c5b setup: {txt} enc={self.enc()}")
+        end, other = ("lower(min)", "upper(max)")
+        if self.closed_dir == -1:
+            end, other = other, end
+        if f"initial {end} boundary set" not in txt or other in txt:
+            raise SetupError(f"c5b did not learn the closed end ({end}) alone: {txt!r}")
         await self.uncalibrated_a80("c5b-up3-before", 3, 0)
         await self.uncalibrated_a80("c5b-up3-after", 0, 3)
 
@@ -895,17 +1018,22 @@ class Run:
         m0 = self.mark(
             f"CASE {name} setup: open, then a close the opener reports CLOSED {early} step(s) early"
         )
-        if self.closed_end is None:
-            self.mark(f"VERDICT {name}: INVALID (no closed end; run calib first)")
-            return
         await self.b.action("set_auto", enabled=False)
         up = -self.closed_dir
-        top = self.closed_end + 119 * self.closed_dir
+        top = self.closed_end + 119 * up
         await self.b.action("report", door=OPENING)
         await asyncio.sleep(0.3)
         await self.a.action("burst", n=109, dir=up)
         await self.steps(10, up)
-        await self.wait_enc(top)
+        if not await self.wait_enc(top):
+            await self.b.action("set_auto", enabled=True)
+            self.verdict(
+                name,
+                m0,
+                None,
+                f"the count never reached the top {top} (at {self.enc()})",
+            )
+            return
         await asyncio.sleep(0.3)
         await self.b.action("report", door=OPEN)
         await self.wait_for("A", r"Encoder stopped", 12)
@@ -922,6 +1050,7 @@ class Run:
         await self.steps(10, self.closed_dir)
         reached = await self.wait_enc(before)
         await asyncio.sleep(0.1)
+        since = len(self.events)
         await self.b.action("report", door=CLOSED)
         await self.b.action("set_auto", enabled=True)
         if not reached:
@@ -929,25 +1058,39 @@ class Run:
                 name, m0, None, f"the count never reached {before} (at {self.enc()})"
             )
             return
-        await self.wait_for("A", r"nibble=2", 2)
+        if not await self.wait_for("A", r"cmd=081 .*nibble=2", 2, since=since):
+            self.verdict(name, m0, None, "ratgdo never received the CLOSED report")
+            return
         at_closed = self.enc()
         for gap in gaps:
             await asyncio.sleep(gap / 1000)
             await self.steps(1, self.closed_dir, 100)
+        # the steps after the report end one past it (c7) or at the closed end (c9)
+        settled = before - len(gaps) * self.closed_dir
+        if not await self.wait_enc(settled, 3):
+            self.verdict(
+                name,
+                m0,
+                None,
+                f"the settling steps never reached {settled} (at {self.enc()})",
+            )
+            return
         await asyncio.sleep(0.5)
         if not quick:
             await self.wait_for("A", r"Encoder stopped", 12)
             # ratgdo's status read after the settling step's motion goes out and is answered first
             await asyncio.sleep(10)
         self.mark(
-            f"{name} setup: count at the CLOSED report {at_closed} (wanted {before}, "
-            f"reached={reached}), now {self.enc()}"
+            f"{name} setup: count at the CLOSED report {at_closed} (wanted {before}), "
+            f"now {self.enc()}"
         )
         m = self.mark(f"CASE {name} A80 after the settling steps")
         if not await self.a80():
             self.verdict(name, m, None, "the A80 never went out as Open, then Close")
             return
-        await self.wait_for("B", r"STATUS door=\w+ sent", 6, since=m)
+        if not await self.wait_for("B", r"STATUS door=\w+ sent", 6, since=m):
+            self.verdict(name, m, None, "the fake never answered the A80")
+            return
         await asyncio.sleep(5.5)
         shown = self.last_state()
         ok = shown == "CLOSED" and self.presses(m) == ["OPEN", "STOP"]
@@ -955,7 +1098,8 @@ class Run:
         self.verdict(name, m, ok, f"shown={shown} never_left_log={never}")
         await self.wait_for("A", r"Encoder stopped", 12)
         await asyncio.sleep(1)
-        self.closed_end = self.enc()
+        # the settling steps may have snapped the closed end: keep ratgdo's ends for later cases and runs
+        self.sync_bounds()
 
     async def capture_boot(self, name: str) -> tuple[int | None, list[str]]:
         """Restart the DUT under a 45 s serial capture; the boot lines go into the run as A SERIAL.
@@ -996,10 +1140,11 @@ class Run:
         want_closed: bool,
         a80_after: bool = False,
         saved: bool = False,
-        min_cal: int = 1,
+        min_cal: int | None = CAL_END,
     ) -> None:
         """The fake holds STOPPED silently; the DUT restarts and syncs onto it with the count `off_steps`
-        from the closed end: saved by ratgdo itself, or written by set_saved_encoder with `saved`."""
+        from the closed end: saved by ratgdo itself, or written by set_saved_encoder with `saved`
+        (min_cal None: the bits of the run's calibration, the direction known)."""
         await self.reset_closed()
         self.mark(f"CASE {name} setup off_steps={off_steps} saved={saved}")
         if saved:
@@ -1008,6 +1153,8 @@ class Run:
                     f"VERDICT {name}: INVALID (no calibrated range; run calib first)"
                 )
                 return
+            if min_cal is None:
+                min_cal = known_min_cal(self.closed_dir)
             low, high, last = saved_count(self.cal, self.closed_dir, off_steps)
             await self.b.action("set_door", door=STOPPED)
             since = len(self.events)
@@ -1082,7 +1229,8 @@ class Run:
             await self.guarded(f"{name}-a80", lambda: self.boot_a80(name, want_closed))
 
     async def boot_a80(self, name: str, want_closed: bool) -> None:
-        """An A80 3 s after the boot onto STOPPED: a Close goes out only when ratgdo shows STOPPED."""
+        """An A80 3 s after the boot capture ends (about 45 s after the restart; the closed mark loaded
+        at boot holds until a move): a Close goes out only when ratgdo shows STOPPED."""
         await asyncio.sleep(3)
 
         async def reset(attempt: int) -> None:
@@ -1092,16 +1240,22 @@ class Run:
                 await asyncio.sleep(3)
 
         m = await self.a80_with_retry(
-            f"{name}-a80 A80 right after the boot onto STOPPED", reset
+            f"{name}-a80", "A80 after the boot onto STOPPED", reset
         )
         if m is None:
             return
-        await self.wait_for("B", r"STATUS door=\w+ sent", 6, since=m)
+        if not await self.wait_for("B", r"STATUS door=\w+ sent", 6, since=m):
+            self.verdict(f"{name}-a80", m, None, "the fake never answered the A80")
+            return
         await asyncio.sleep(5)
-        presses = self.presses(m)
-        closes = "CLOSE" in presses or "TOGGLE" in presses
+        shown = self.last_state()
         never = self.has(m, "A", "Door never left CLOSED")
-        self.verdict(f"{name}-a80", m, closes != want_closed, f"never_left_log={never}")
+        self.verdict(
+            f"{name}-a80",
+            m,
+            boot_a80_ok(want_closed, self.presses(m), shown),
+            f"shown={shown} never_left_log={never}",
+        )
 
     async def run_case(self, case: str) -> None:
         if case == "c6":
@@ -1157,7 +1311,12 @@ async def run(args: argparse.Namespace) -> None:
             f"missing actions {missing}: the DUT needs templates/fake_encoder_esp32.yaml, "
             "the fake templates/secplus2_fake_opener.yaml"
         )
-    r.a.verbose()
+    if "sel:Log level" not in r.a.ent:
+        raise SystemExit(
+            "the DUT has no Log level select: ratgdo's packet lines need it at Verbose"
+        )
+    if not await r.a.verbose():
+        raise SystemExit("the DUT's Log level select did not go to Verbose")
     await asyncio.sleep(2)
     r.load()
     r.mark(f"START dut={args.dut} enc={r.enc()} cover={r.cover()} cases={args.cases}")

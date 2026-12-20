@@ -21,6 +21,8 @@ static const char* const DOORS[] = { "UNKNOWN", "OPEN", "CLOSED", "STOPPED", "OP
 static const char* const ACTIONS[] = { "CLOSE", "OPEN", "TOGGLE", "STOP" };
 
 static const char* door_name(uint8_t d) { return DOORS[d & 7]; }
+// STATUS byte1 bit 6: the beam is clear (ratgdo reads 0 as OBSTRUCTED until it finds the pulse sensor)
+static constexpr uint8_t STATUS_BEAM_CLEAR = 0x40;
 
 void FakeSecplus2::setup()
 {
@@ -53,19 +55,19 @@ bool FakeSecplus2::line_busy_()
     return false;
 }
 
-bool FakeSecplus2::send_(uint16_t cmd, uint8_t nibble, uint8_t byte1, uint8_t byte2)
+Sent FakeSecplus2::send_(uint16_t cmd, uint8_t nibble, uint8_t byte1, uint8_t byte2)
 {
     this->line_was_busy_ = this->line_busy_();
     if (this->line_was_busy_)
-        return false;
+        return Sent::BUSY;
     uint64_t fixed = ((uint64_t)(cmd & ~0xff) << 24) | this->client_id_;
     uint32_t data = ((uint32_t)byte2 << 24) | ((uint32_t)byte1 << 16) | ((uint32_t)(nibble & 0xf) << 8) | (cmd & 0xff);
     uint8_t packet[19];
     uint32_t rolling = this->rolling_;
     this->rolling_ = (this->rolling_ + 1) & 0xfffffff;
     if (encode_wireline(rolling, fixed, data, packet) < 0) {
-        ESP_LOGW(TAG, "encode failed");
-        return true;
+        ESP_LOGE(TAG, "encode failed: cmd=%03x not sent", cmd);
+        return Sent::FAILED;
     }
     // Preamble as ratgdo sends it: pad high (wire low) 1.3 ms, then 130 us idle
     gpio_set_level((gpio_num_t)this->tx_, 1);
@@ -74,10 +76,20 @@ bool FakeSecplus2::send_(uint16_t cmd, uint8_t nibble, uint8_t byte1, uint8_t by
     gpio_set_level((gpio_num_t)this->tx_, 0);
     ets_delay_us(130);
     esp_rom_gpio_connect_out_signal(this->tx_, U1TXD_OUT_IDX, false, false);
-    uart_write_bytes(PORT, (const char*)packet, sizeof(packet));
-    uart_wait_tx_done(PORT, pdMS_TO_TICKS(100));
+    const int written = uart_write_bytes(PORT, (const char*)packet, sizeof(packet));
+    const esp_err_t done = uart_wait_tx_done(PORT, pdMS_TO_TICKS(100));
+    if (written != (int)sizeof(packet) || done != ESP_OK) {
+        ESP_LOGE(TAG, "TX failed: cmd=%03x wrote %d of %u bytes, %s", cmd, written, (unsigned)sizeof(packet),
+            esp_err_to_name(done));
+        return Sent::FAILED;
+    }
     ESP_LOGI(TAG, "TX rc=%u cmd=%03x nib=%u b1=%02x b2=%02x", (unsigned)rolling, cmd, nibble, byte1, byte2);
-    return true;
+    return Sent::OK;
+}
+
+Sent FakeSecplus2::send_status_(uint8_t door)
+{
+    return this->send_(0x081, door, STATUS_BEAM_CLEAR, (uint8_t)((this->light_ << 1) | this->lock_));
 }
 
 int32_t FakeSecplus2::pos_now_()
@@ -133,36 +145,45 @@ bool FakeSecplus2::fire_(Ev& ev)
     switch (ev.kind) {
     case EV_STATUS: {
         uint8_t door = ev.a == 0xff ? this->door_ : ev.a;
-        if (!this->send_(0x081, door, 0, (uint8_t)((this->light_ << 1) | this->lock_)))
+        const Sent sent = this->send_status_(door);
+        if (sent == Sent::BUSY)
             return false;
+        if (sent == Sent::FAILED)
+            return true; // the door model stays where the last packet that went out left it
         if (ev.a != 0xff)
             this->apply_door_(door);
         ESP_LOGI(TAG, "STATUS door=%s sent", door_name(door));
         return true;
     }
     case EV_ARRIVE: {
-        if (!this->send_(0x081, ev.a, 0, (uint8_t)((this->light_ << 1) | this->lock_)))
+        const Sent sent = this->send_status_(ev.a);
+        if (sent == Sent::BUSY)
             return false;
+        if (sent == Sent::FAILED)
+            return true;
         this->apply_door_(ev.a);
         ESP_LOGI(TAG, "STATUS door=%s sent (arrived)", door_name(ev.a));
         return true;
     }
-    case EV_MOTOR:
+    case EV_MOTOR: {
         if (ev.a && this->moving_ == 0 && !this->pending_start_)
             return true; // the repeat ends with the move
-        if (!this->send_(0x284, 0, 0, 0))
+        const Sent sent = this->send_(0x284, 0, 0, 0);
+        if (sent == Sent::BUSY)
             return false;
-        ESP_LOGI(TAG, "MOTOR_ON sent");
+        if (sent == Sent::OK)
+            ESP_LOGI(TAG, "MOTOR_ON sent");
         if (ev.a && this->moving_ != 0) {
             ev.due = millis() + (this->moving_ > 0 ? 5000 : 6500); // repeats while the door moves
             return false;
         }
         return true;
+    }
     case EV_OPENINGS:
-        return this->send_(0x48c, 0, this->openings_ >> 8, this->openings_ & 0xff);
+        return this->send_(0x48c, 0, this->openings_ >> 8, this->openings_ & 0xff) != Sent::BUSY;
     case EV_PAIRED: {
         static const uint8_t counts[] = { 3, 2, 0, 1, 0 };
-        return this->send_(0x308, ev.a, 0, counts[ev.a < 5 ? ev.a : 0]);
+        return this->send_(0x308, ev.a, 0, counts[ev.a < 5 ? ev.a : 0]) != Sent::BUSY;
     }
     default:
         return true;

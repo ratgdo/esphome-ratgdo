@@ -92,20 +92,58 @@ def test_a80_kept_closed_needs_the_mark_and_no_close():
     assert not a80(True, ["OPEN", "STOP"], shown="STOPPED")
 
 
-def test_a80_off_the_bottom_shows_the_stopped():
-    assert a80(False, ["OPEN", "STOP", "CLOSE"], shown="CLOSED", stopped_logged=True)
-    assert not a80(False, ["OPEN", "STOP"], shown="STOPPED", stopped_logged=False)
+def test_a80_off_the_bottom_shows_the_stopped_and_sends_the_queued_close():
+    kw = {"stopped_logged": True, "shown_after_report": "STOPPED"}
+    assert a80(False, ["OPEN", "STOP", "CLOSE"], shown="CLOSED", **kw)
+    assert a80(False, ["OPEN", "STOP", "TOGGLE"], shown="CLOSING", **kw)
+    assert not a80(
+        False, ["OPEN", "STOP", "CLOSE"], shown="CLOSED", stopped_logged=False
+    )
+    # the queued Close was dropped: the door stays where the STOPPED left it
+    assert not a80(False, ["OPEN", "STOP"], shown="STOPPED", **kw)
+    assert not a80(False, ["OPEN", "STOP", "CLOSE", "CLOSE"], shown="CLOSED", **kw)
     # an Open and Close that went out as one Close is not the case under test
-    assert not a80(False, ["CLOSE"], shown="STOPPED", stopped_logged=True)
+    assert not a80(False, ["CLOSE"], shown="STOPPED", **kw)
 
 
 def test_a80_steps_after_the_report_flip_closed_to_stopped():
-    kw = {"after_steps": 3, "stopped_logged": True, "shown": "STOPPED"}
-    assert a80(False, ["OPEN", "STOP"], off_bottom_log=True, **kw)
-    assert not a80(False, ["OPEN", "STOP"], off_bottom_log=False, **kw)
+    kw = {"after_steps": 3, "stopped_logged": True}
+    assert a80(False, ["OPEN", "STOP"], shown="STOPPED", off_bottom_log=True, **kw)
+    assert not a80(False, ["OPEN", "STOP"], shown="STOPPED", off_bottom_log=False, **kw)
     assert not a80(
-        False, ["OPEN", "STOP"], off_bottom_log=True, shown_after_report="STOPPED", **kw
+        False,
+        ["OPEN", "STOP"],
+        shown="STOPPED",
+        off_bottom_log=True,
+        shown_after_report="STOPPED",
+        **kw,
     )
+    # the steps off the bottom must leave STOPPED shown, with no Close
+    assert not a80(False, ["OPEN", "STOP"], shown="CLOSED", off_bottom_log=True, **kw)
+    assert not a80(False, ["OPEN", "STOP"], shown="CLOSING", off_bottom_log=True, **kw)
+    assert not a80(
+        False, ["OPEN", "STOP", "CLOSE"], shown="STOPPED", off_bottom_log=True, **kw
+    )
+
+
+def test_m1_needs_the_open_alone_closed_and_a_silent_close():
+    assert drv.m1_ok("CLOSED", ["OPEN"], [])
+    assert not drv.m1_ok("STOPPED", ["OPEN"], [])
+    assert not drv.m1_ok("CLOSED", [], [])
+    assert not drv.m1_ok("CLOSED", ["OPEN", "STOP"], [])
+    assert not drv.m1_ok("CLOSED", ["OPEN"], ["CLOSE"])
+    assert not drv.m1_ok("CLOSED", ["OPEN"], ["TOGGLE"])
+
+
+def test_boot_a80_needs_the_full_sequence_and_closed_at_the_end():
+    assert drv.boot_a80_ok(True, ["OPEN", "STOP"], "CLOSED")
+    assert not drv.boot_a80_ok(True, ["OPEN"], "CLOSED")  # the STOP was lost
+    assert not drv.boot_a80_ok(True, ["OPEN", "STOP"], "OPENING")
+    assert not drv.boot_a80_ok(True, ["OPEN", "STOP", "CLOSE"], "CLOSED")
+    assert drv.boot_a80_ok(False, ["OPEN", "STOP", "CLOSE"], "CLOSED")
+    assert not drv.boot_a80_ok(False, ["OPEN", "CLOSE"], "CLOSED")
+    assert not drv.boot_a80_ok(False, ["OPEN", "STOP", "CLOSE"], "STOPPED")
+    assert not drv.boot_a80_ok(False, ["OPEN", "STOP"], "CLOSED")
 
 
 @pytest.mark.parametrize(
@@ -117,6 +155,9 @@ def test_a80_steps_after_the_report_flip_closed_to_stopped():
         ("boot3o", None, False),
         ("boot1a", 0, False),  # no direction bit: an old save behaves like main
         ("boot7b", 1, True),
+        ("boot2a", 0, False),  # the direction without a calibrated end
+        ("boot6b", 1, False),
+        ("boot7c", 2, False),
     ],
 )
 def test_boot_case_names(name, off, want_closed):
@@ -131,7 +172,13 @@ def test_boot_cases_on_the_firmware_s_own_save():
     assert drv.boot_case_args("bootreal")["want_closed"] is True
     assert drv.boot_case_args("bootrealrev")["want_closed"] is True
     assert drv.boot_case_args("bootold")["want_closed"] is False
-    assert drv.boot_case_args("c8b") == {"off_steps": 3, "want_closed": False}
+    # ratgdo saves no count off an end, so c8b writes one with the run's own bits
+    assert drv.boot_case_args("c8b") == {
+        "off_steps": 3,
+        "saved": True,
+        "min_cal": None,
+        "want_closed": False,
+    }
     with pytest.raises(ValueError):
         drv.boot_case_args("boot3x")
 
@@ -244,3 +291,108 @@ def test_a_setup_error_makes_the_case_invalid(tmp_path, capsys):
     assert "(could not reset to CLOSED at the closed end)" in out
     assert out.count("VERDICT c1:") == 1
     assert "c1: setup failed after the verdict (A not connected" in out
+
+
+def test_known_min_cal_and_closed_end_follow_the_direction():
+    assert drv.known_min_cal(1) == 3
+    assert drv.known_min_cal(-1) == 7
+    assert drv.closed_end_of([0, 119], 1) == 0
+    assert drv.closed_end_of([-120, 0], -1) == 0
+
+
+def test_parse_bounds_reads_snapped_and_extended_lines():
+    snapped = (
+        "[I][ratgdo:1324]: Encoder: CLOSED boundary snapped to -1 (min=-1 max=120)"
+    )
+    extended = (
+        "[I][ratgdo:1340]: Encoder: OPEN boundary extended to 121 (min=0 max=121)"
+    )
+    assert drv.parse_bounds(snapped) == [-1, 120]
+    assert drv.parse_bounds(extended) == [0, 121]
+    assert (
+        drv.parse_bounds(
+            "[D][ratgdo:1278]: Encoder: initial upper(max) boundary set to 120"
+        )
+        is None
+    )
+
+
+def new_run(tmp_path):
+    args = argparse.Namespace(
+        out=str(tmp_path / "run.txt"), dut="dut", fake="fake", key=None, fake_key=None
+    )
+    return drv.Run(args)
+
+
+def test_a_lost_connection_makes_the_verdict_invalid(tmp_path, capsys):
+    run = new_run(tmp_path)
+    m = run.mark("CASE c1")
+    run.ev("A", "API", "connection lost, reconnecting")
+    run.verdict("c1", m, True)
+    m = run.mark("CASE c2")
+    run.verdict("c2", m, True)
+    run.f.close()
+    out = capsys.readouterr().out
+    assert "VERDICT c1: INVALID" in out
+    assert "dropped during the case" in out
+    assert "VERDICT c2: PASS" in out
+    assert drv.connection_lost([(0, "B", "API", "connection lost, reconnecting")])
+    assert not drv.connection_lost([(0, "B", "API", "reconnected")])
+
+
+def test_a80_that_never_goes_out_gives_the_bare_case_name(
+    tmp_path, capsys, monkeypatch
+):
+    run = new_run(tmp_path)
+
+    async def no_a80():
+        return False
+
+    async def no_reset(_attempt):
+        return None
+
+    async def no_sleep(_seconds):
+        return None
+
+    monkeypatch.setattr(run, "a80", no_a80)
+    monkeypatch.setattr(drv.asyncio, "sleep", no_sleep)
+    assert asyncio.run(run.a80_with_retry("c1", "up=0 after=0", no_reset)) is None
+    run.f.close()
+    out = capsys.readouterr().out
+    assert "CASE c1 up=0 after=0 enc=None try=3" in out
+    assert "VERDICT c1: INVALID" in out
+    lines = (tmp_path / "run.txt").read_text().splitlines()
+    assert drv.case_timeline(lines, "c1")[-1].split("== ")[1].startswith("VERDICT c1:")
+
+
+def test_cases_need_a_learned_closed_end(tmp_path, capsys):
+    run = new_run(tmp_path)
+    run.load()  # no state file: a fresh bench
+    assert run.closed_end is None
+    asyncio.run(run.guarded("c1", run.reset_closed))
+    run.f.close()
+    out = capsys.readouterr().out
+    assert "VERDICT c1: INVALID" in out
+    assert "run calib" in out
+
+
+def test_snapped_ends_are_kept_for_later_runs(tmp_path, capsys):
+    run = new_run(tmp_path)
+    run.closed_end, run.closed_dir, run.cal = 0, 1, [0, 120]
+    run.ev(
+        "A",
+        "LOG",
+        "[I][ratgdo:1335]: Encoder: OPEN boundary snapped to 119 (min=0 max=119)",
+    )
+    run.ev(
+        "A",
+        "LOG",
+        "[I][ratgdo:1324]: Encoder: CLOSED boundary snapped to -1 (min=-1 max=119)",
+    )
+    run.sync_bounds()
+    assert (run.cal, run.closed_end) == ([-1, 119], -1)
+    again = new_run(tmp_path)
+    again.load()
+    assert (again.cal, again.closed_end, again.closed_dir) == ([-1, 119], -1, 1)
+    run.f.close()
+    again.f.close()

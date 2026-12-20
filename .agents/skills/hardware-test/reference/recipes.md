@@ -259,10 +259,12 @@ with OPENING (MOTOR_ON 0.9 s after it, then every 5 s) or CLOSING (MOTOR_ON 6.2 
 started is answered STOPPED (that opener's usual answer to an Open, then a Close 80 ms later; it
 sometimes answers CLOSED, `set_early_stop_reply` 2). A STOP while moving gives STOPPED; at rest, the
 door again. GET_STATUS is answered in 150 ms, GET_OPENINGS in 170 ms, LIGHT and LOCK with a STATUS 300 ms
-later. Its actions: `report(door)` sends a STATUS now and cancels the plan, `set_door(door)` changes only
-the next query's answer, `play("1200:4,2100:M,3600:3")` sends states (or M, MOTOR_ON) at those ms,
-`set_auto(false)` stops it answering door commands, and `set_travel_ms` / `set_react_ms` change the
-timing. Door nibbles: 1 OPEN, 2 CLOSED, 3 STOPPED, 4 OPENING, 5 CLOSING.
+later. Every STATUS has the beam-clear bit set, as a real opener with a clear beam sends it. A packet
+that fails to encode or write is logged as an error and dropped, with no `sent` line. Its actions:
+`report(door)` sends a STATUS now and cancels the plan, `set_door(door)` changes only the next query's
+answer, `play("1200:4,2100:M,3600:3")` sends states (or M, MOTOR_ON) at those ms, `set_auto(false)` stops
+it answering door commands, and `set_travel_ms` / `set_react_ms` change the timing. Door nibbles: 1 OPEN,
+2 CLOSED, 3 STOPPED, 4 OPENING, 5 CLOSING.
 
 An A80 is an Open, then a Close 80 ms later: the press pair that reaches a door at the bottom as an Open
 and a STOP. The verdicts are against the #802 change; on `main` read the presses and states, not the word.
@@ -270,22 +272,25 @@ and a STOP. The verdicts are against the #802 change; on `main` read the presses
 | Case | What it does | Expected with #802 |
 |---|---|---|
 | `calib` / `calibrev` | Calibration reset, a full open and close with soft-stop steps; the steps start 0.3 s after the command, so the direction check runs | `initial upper(max) boundary set to 120` and `lower(min) ... 0`; `calibrev` also logs `Auto-calibrated encoder direction: reverse_encoder=1`, ends -120 / 0 |
-| `m1` | Open; the opener answers STOPPED 1.5 s later without moving; then a Close | CLOSED shown, the Close sends nothing (main: STOPPED, CLOSE) |
+| `m1` | Open; the opener answers STOPPED 1.5 s later without moving; then a Close | only OPEN, CLOSED shown, the Close sends nothing (main: STOPPED, CLOSE) |
 | `c1` | A80, encoder still | OPEN, STOP, `Door never left CLOSED`, CLOSED, no Close (main puts OPEN press, CLOSE press and OPEN release on one rolling code) |
 | `c2` | A80, 1 step off the bottom before the STOPPED | CLOSED, only OPEN and STOP |
-| `c3` | A80, 3 steps off before the STOPPED | STOPPED, and the queued CLOSE goes out |
-| `c4` | A80, STOPPED shown as CLOSED, then 3 steps up | at step 2 `Encoder shows the door off the bottom`, STOPPED |
-| `c5a` / `c5b` | A80 with no calibration / only the closed end learned, 3 steps before or after the STOPPED | CLOSED, a later Close sends nothing |
+| `c3` | A80, 3 steps off before the STOPPED | STOPPED, then the queued CLOSE goes out (OPEN, STOP, CLOSE) and the door closes |
+| `c4` | A80, STOPPED shown as CLOSED, then 3 steps up | at step 2 `Encoder shows the door off the bottom`, STOPPED at the end, only OPEN and STOP |
+| `c5a` / `c5b` | A80 with no calibration / only the closed end learned, 3 steps off the bottom (in the direction ratgdo kept through the reset) before or after the STOPPED | CLOSED, a later Close sends nothing; afterwards run `calib` again |
 | `c6` | c2, c4 and c3 after `calibrev` (the closed end at the top of the count) | as c2, c4, c3 |
 | `c7` / `c7s` | The opener reports CLOSED 1 step early, then the last step and a settling step; A80 0.5 s later / after ratgdo's status read | CLOSED, only OPEN and STOP |
 | `c9` / `c9s` | As c7 with CLOSED 3 steps early and soft-stop steps 300, 500, 800 ms apart | CLOSED, only OPEN and STOP |
-| `c8a` / `c8b` | Restart onto the opener's STOPPED with the count at / 3 steps off the closed end | CLOSED / STOPPED |
-| `boot<bits><a\|b\|c\|o>` | `set_saved_encoder` writes the count at the closed end (a), 1 step in (b), 2 off (c) or the open end (o), `min_cal` = bits; restart onto STOPPED, A80 3 s later | a, b with the direction bit (2) set: CLOSED, only OPEN and STOP; c, o or no bit: STOPPED, CLOSE |
+| `c8a` / `c8b` | Restart onto the opener's STOPPED with the count at the closed end (ratgdo's own save) / 3 steps off it (written by `set_saved_encoder` with the run's direction bits, 3 or 7) | CLOSED / STOPPED |
+| `boot<bits><a\|b\|c\|o>` | `set_saved_encoder` writes the count at the closed end (a), 1 step in (b), 2 off (c) or the open end (o), `min_cal` = bits; restart onto STOPPED, A80 3 s after the 45 s boot capture | a, b with bits 0 and 1 both set (3 or 7): CLOSED, then only OPEN and STOP; c, o, or either bit clear: STOPPED, then OPEN, STOP, CLOSE and the door closes |
 | `bootreal` / `bootrealrev` / `bootold` | The same boot on ratgdo's own save: after `calib` / after `calibrev` / a save from before #802 (flash without erasing) | CLOSED / CLOSED / STOPPED and CLOSE, as main |
 
-`boot<bits>` writes `min_cal` raw, so it carries the flag bits #802 keeps there: 1 is the old layout, 3
-direction known normal, 7 direction known reverse. Utility cases: `closed` (back to CLOSED at the closed
-end), `query`, `restart`, `sleep<S>`, `sanity`.
+`boot<bits>` writes `min_cal` raw, so it carries the flag bits #802 keeps there: bit 0 (1) the end is
+calibrated, bit 1 (2) the direction is known, bit 2 (4) reverse. 1 is the old layout, 3 direction known
+normal, 7 direction known reverse; ratgdo uses the closed end at boot only with bits 0 and 1 both set. The
+boot cases read the boot over a 45 s serial capture and run their A80 3 s after it ends; the closed mark
+loaded at boot holds until the door moves, so the wait does not change the result. Utility cases:
+`closed` (back to CLOSED at the closed end), `query`, `restart`, `sleep<S>`, `sanity`.
 
 Bench facts learned:
 
@@ -294,13 +299,19 @@ Bench facts learned:
 - The Encoder sensor publishes only on a change (nan after a boot); the driver steps out and back to read
   it.
 - The count is saved only when an end is learned or snapped, not after a stop mid travel: a reboot brings
-  back the last saved end, with no "moved while powered off" warning. So `c8b` boots at the closed end,
-  and a boot off the bottom needs `set_saved_encoder`.
+  back the last saved end, with no "moved while powered off" warning. So a boot off the bottom (`c8b`,
+  `boot<bits>c`) needs `set_saved_encoder`.
 - On encoder builds the cover's restored position does not set the closed mark, so the mark starts LEFT
   after every boot.
 - A CLOSING within 2 s of opening steps flips `reverse_encoder` (the direction check). The A80 cases hold
   the fake's answer to the next Close for 3 s and recalibrate if a flip shows.
-- A Wi-Fi roam scan can drop the API connection mid case; the driver reconnects, but rerun that case.
+- A Wi-Fi roam scan can drop the API connection mid case; the driver reconnects and marks that case
+  INVALID (its log has a gap), so rerun it.
+- The cases that start from the closed end are INVALID until a `calib` (or `calibrev`) passes: a fresh
+  bench, a failed calib, `c5a` and `c5b` all leave no closed end. The driver follows the ends ratgdo
+  snaps or extends (`boundary snapped to ... (min=.. max=..)`) and keeps them in the state file.
+- The run stops at the start if the DUT has no Log level select or it does not go to Verbose: without
+  ratgdo's `Encode` lines no press can be read.
 
 Limits against a real opener:
 

@@ -13,6 +13,10 @@ enum EvKind : uint8_t { EV_NONE,
     EV_PAIRED,
     EV_ARRIVE };
 
+enum class Sent : uint8_t { OK,
+    BUSY, // ratgdo holds the line: try again
+    FAILED }; // encode or UART error, logged: the event is dropped
+
 struct Ev {
     uint32_t due;
     EvKind kind;
@@ -55,7 +59,8 @@ protected:
     void start_move_(bool opening);
     bool schedule_(uint32_t delay, EvKind kind, uint8_t a, uint8_t b, bool door);
     bool fire_(Ev& ev);
-    bool send_(uint16_t cmd, uint8_t nibble, uint8_t byte1, uint8_t byte2);
+    Sent send_(uint16_t cmd, uint8_t nibble, uint8_t byte1, uint8_t byte2);
+    Sent send_status_(uint8_t door);
     bool line_busy_();
     int32_t pos_now_();
     void apply_door_(uint8_t door);
