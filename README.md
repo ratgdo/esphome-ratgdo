@@ -88,3 +88,9 @@ Each device exposes a **Log level** diagnostic selector in the Web UI and Home A
 These levels apply to the default `DEBUG` logger level. A build with the logger set to `VERBOSE` or above logs all of these lines whatever the selection.
 
 The selected log level is not saved to flash and resets to `Normal` on reboot.
+
+### Motion sensor never turns on (Security+ 2.0)
+
+Neither the ratgdo nor the garage door opener has a motion sensor of its own; the sensor is in the wall panel. When a motion-detecting Security+ 2.0 wall panel (such as the LiftMaster 880LMW, 881LMW or 886LMW) sees motion, it sends a motion packet so the opener turns on its light, and the ratgdo reports that packet as motion. If the wall panel's motion sensor is turned off, or the wall panel has none, no motion packets are sent and the sensor stays clear.
+
+To fix this, turn the motion sensor on in the wall panel's settings (see its manual). On the 880LMW it is under LIGHT SETTINGS in the Settings menu. Each detection shows as a short pulse of about 3 seconds. Turning the motion sensor on also makes the opener light come on whenever the wall panel detects motion; the motion sensor cannot be used without that.

@@ -84,6 +84,7 @@ void test_log(char level, const char* tag, const char* format, ...)
 namespace ratgdo {
 
     void log_observer_overflow() { event("log E observer overflow"); }
+    void log_multiple_subscribers() { event("log E multiple subscribers"); }
     void log_once_callbacks_overflow(uint8_t max) { event("log E once callbacks overflow (max %u)", max); }
 
     ESPHOME_LOG_TAG(TAG, "ratgdo");
@@ -118,6 +119,7 @@ namespace ratgdo {
             INTERVAL_POSITION_SYNC,
             TIMEOUT_WALL_PANEL_EMULATION,
             TIMEOUT_DOOR_CONFIRM_STATE,
+            TIMEOUT_TTC_QUERY,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
     } // namespace scheduler_ids
@@ -148,6 +150,8 @@ namespace ratgdo {
             return "position_sync";
         case TIMEOUT_WALL_PANEL_EMULATION:
             return "wall_panel_emulation";
+        case TIMEOUT_TTC_QUERY:
+            return "ttc_query";
         default:
             return "anonymous";
         }
@@ -252,14 +256,42 @@ namespace ratgdo {
         using Door::queue_command;
         using Door::status_received;
         using Door::sync_pass;
+        using Door::sync_ttc_state;
         using Door::transmit_queued;
+        using Door::ttc_state_received;
 
-        // Secplus2::loop(): the send, then a buffered STATUS read if the pass may read
+        // Secplus2::loop(): the send, then the oldest buffered packet read if the pass may read
         void loop_pass(uint32_t now)
         {
-            if (this->send_pass_(now, this->status_buffered) && this->status_buffered) {
-                this->status_buffered = this->rx_flood;
-                this->status_received(this->buffered);
+            const bool rx = !this->rx_waiting.empty();
+            if (this->send_pass_(now, rx) && rx) {
+                const secplus2::Command cmd = this->rx_waiting.front();
+                this->rx_waiting.erase(this->rx_waiting.begin());
+                if (this->rx_flood) {
+                    this->rx_waiting.push_back(cmd);
+                }
+                this->handle_(cmd);
+            }
+        }
+        // A packet from the opener: it waits behind any before it, and the loop runs at once
+        void arrive(const secplus2::Command& cmd)
+        {
+            this->rx_waiting.push_back(cmd);
+            this->loop_pass(millis());
+        }
+        // Secplus2::handle_command() for the reports the tests send
+        void handle_(const secplus2::Command& cmd)
+        {
+            switch (cmd.type()) {
+            case secplus2::CommandType::STATUS:
+                this->status_received(cmd);
+                break;
+            case secplus2::CommandType::TTC_STATE:
+                this->ttc_state_received(cmd);
+                break;
+            default:
+                this->count_received(cmd);
+                break;
             }
         }
 
@@ -283,9 +315,8 @@ namespace ratgdo {
         FakeHost* host { nullptr };
         FakeHost* ratgdo_ { nullptr };
         bool line_busy { false };
-        bool status_buffered { false }; // a STATUS waits unread in the UART
-        bool rx_flood { false }; // another STATUS is buffered as each is read
-        secplus2::Command buffered;
+        std::vector<secplus2::Command> rx_waiting; // packets unread in the UART, oldest first
+        bool rx_flood { false }; // each packet read is buffered again
         uint32_t rolling_code_ { 0 };
     };
 #else
@@ -322,6 +353,9 @@ namespace ratgdo {
             this->protocol_.host = this;
             this->protocol_.ratgdo_ = this;
             this->door_state.subscribe([](DoorState s) { event("state %s", DoorState_to_string(s)); });
+#ifdef PROTOCOL_SECPLUSV2
+            this->ttc_state.subscribe([](TtcState s) { event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN))); });
+#endif
 #ifdef RATGDO_USE_ENCODER
             this->encoder_sensor_ = &this->sensor_;
             this->flags_.enc_first_update = 1;
@@ -350,6 +384,7 @@ namespace ratgdo {
         single_observable<LockState> lock_state { LockState::UNKNOWN };
         // A CommandQueue on its own, for test_command_queue.py
         secplus2::CommandQueue queue;
+        single_observable<TtcState> ttc_state { TtcState::TTC_UNKNOWN };
 #endif
         observable<float, 0> door_position { DOOR_POSITION_UNKNOWN };
         observable<DoorActionDelayed, 0> door_action_delayed { DoorActionDelayed::NO };
@@ -460,7 +495,7 @@ namespace ratgdo {
 #ifdef PROTOCOL_SECPLUSV2
                 // Secplus2::loop() runs every millisecond while a packet is queued, the first time
                 // at once: queueing wakes it. It is the only place a packet is sent
-                if ((this->protocol_.has_queued_packet() || this->protocol_.status_buffered) && g_now < target
+                if ((this->protocol_.has_queued_packet() || !this->protocol_.rx_waiting.empty()) && g_now < target
                     && (next == this->timers_.end() || g_now + 1 < next->due)) {
                     this->protocol_.loop_pass(millis());
                     g_now++;
@@ -515,6 +550,11 @@ namespace ratgdo {
             if (o.flag == 0 || *this->openings != 0) {
                 this->openings = o.count;
             }
+        }
+        void received(TtcState s)
+        {
+            event("received ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
+            this->ttc_state = s;
         }
         void received(PairedDeviceCount pdc)
         {
@@ -714,6 +754,19 @@ void dc_toggle(FakeHost* h) { h->door_toggle(); }
 void dc_restore_position(FakeHost* h, float position) { h->door_position_restored(position); }
 void dc_move_to_position(FakeHost* h, float position) { h->door_move_to_position(position); }
 
+// to_BatteryState() on a byte from the bus, with def as the value for anything unknown
+int dc_to_battery_state(int value, int def)
+{
+    using esphome::ratgdo::BatteryState;
+    return static_cast<int>(esphome::ratgdo::to_BatteryState(static_cast<uint8_t>(value), static_cast<BatteryState>(def)));
+}
+// to_TtcState() on a TTC_STATE byte1, the same way
+int dc_to_ttc_state(int value, int def)
+{
+    using esphome::ratgdo::TtcState;
+    return static_cast<int>(esphome::ratgdo::to_TtcState(static_cast<uint8_t>(value), static_cast<TtcState>(def)));
+}
+
 // A door state the protocol reports
 void dc_received(FakeHost* h, int state)
 {
@@ -732,6 +785,12 @@ void dc_sp1_rx(FakeHost* h, int req, int resp)
         esphome::ratgdo::secplus1::to_CommandType(static_cast<uint8_t>(req), esphome::ratgdo::secplus1::CommandType::UNKNOWN),
         static_cast<uint8_t>(resp)));
 }
+// to_CommandType() on a request byte, with def as the value for anything unknown
+int dc_sp1_to_command_type(int value, int def)
+{
+    using esphome::ratgdo::secplus1::CommandType;
+    return static_cast<int>(esphome::ratgdo::secplus1::to_CommandType(static_cast<uint8_t>(value), static_cast<CommandType>(def)));
+}
 // What sync() does after boot
 void dc_sp1_start_wall_panel_search(FakeHost* h) { h->protocol_.start_wall_panel_search(); }
 int dc_sp1_emulating(FakeHost* h)
@@ -747,18 +806,22 @@ static esphome::ratgdo::secplus2::Command sp2_status_(int nibble, int byte1, int
     using namespace esphome::ratgdo::secplus2;
     return Command(CommandType::STATUS, static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1), static_cast<uint8_t>(byte2));
 }
-void dc_sp2_status(FakeHost* h, int nibble, int byte1, int byte2) { h->protocol_.status_received(sp2_status_(nibble, byte1, byte2)); }
+void dc_sp2_status(FakeHost* h, int nibble, int byte1, int byte2) { h->protocol_.arrive(sp2_status_(nibble, byte1, byte2)); }
 // A STATUS that arrives but waits unread in the UART until a loop pass reads it; the beam is clear
-void dc_sp2_buffer_status(FakeHost* h, int nibble)
-{
-    h->protocol_.buffered = sp2_status_(nibble, 0x40, 0);
-    h->protocol_.status_buffered = true;
-}
+void dc_sp2_buffer_status(FakeHost* h, int nibble) { h->protocol_.rx_waiting.push_back(sp2_status_(nibble, 0x40, 0)); }
 // Reception that never pauses: the buffered STATUS comes again as each one is read
 void dc_sp2_rx_flood(FakeHost* h, int on)
 {
     h->protocol_.rx_flood = on;
-    h->protocol_.status_buffered = on;
+    if (!on) {
+        h->protocol_.rx_waiting.clear();
+    }
+}
+// to_CommandType() on a 12 bit command from the bus, with def as the value for anything unknown
+int dc_sp2_to_command_type(int value, int def)
+{
+    using esphome::ratgdo::secplus2::CommandType;
+    return static_cast<int>(esphome::ratgdo::secplus2::to_CommandType(static_cast<uint16_t>(value), static_cast<CommandType>(def)));
 }
 // The value of a constant the tests use, from the real enums (door.py SP2_CONSTANTS); -1 if unknown
 int dc_const(const char* name)
@@ -779,6 +842,13 @@ int dc_const(const char* name)
         { "CLEAR_PAIRED_DEVICES", static_cast<int>(CommandType::CLEAR_PAIRED_DEVICES) },
         { "SET_TTC", static_cast<int>(CommandType::SET_TTC) },
         { "GET_OPENINGS", static_cast<int>(CommandType::GET_OPENINGS) },
+        { "TTC_GET_STATE", static_cast<int>(CommandType::TTC_GET_STATE) },
+        { "TTC_ACTION", static_cast<int>(CommandType::TTC_ACTION) },
+        { "TTC_ENABLED_COUNTING", static_cast<int>(TtcState::TTC_ENABLED_COUNTING) },
+        { "TTC_DISABLED", static_cast<int>(TtcState::TTC_DISABLED) },
+        { "TTC_ENABLED_HOLDING", static_cast<int>(TtcState::TTC_ENABLED_HOLDING) },
+        { "TTC_ENABLED_READY", static_cast<int>(TtcState::TTC_ENABLED_READY) },
+        { "TTC_INITIALIZING_ENABLED", static_cast<int>(TtcState::TTC_INITIALIZING_ENABLED) },
         { "CLOSE", static_cast<int>(DoorAction::CLOSE) },
         { "OPEN", static_cast<int>(DoorAction::OPEN) },
         { "TOGGLE", static_cast<int>(DoorAction::TOGGLE) },
@@ -850,12 +920,12 @@ void dc_sp2_learn(FakeHost* h, int on)
 void dc_sp2_openings(FakeHost* h, int openings)
 {
     using namespace esphome::ratgdo::secplus2;
-    h->protocol_.count_received(Command(CommandType::OPENINGS, 0, static_cast<uint8_t>(openings >> 8), static_cast<uint8_t>(openings)));
+    h->protocol_.arrive(Command(CommandType::OPENINGS, 0, static_cast<uint8_t>(openings >> 8), static_cast<uint8_t>(openings)));
 }
 void dc_sp2_paired(FakeHost* h, int kind, int count)
 {
     using namespace esphome::ratgdo::secplus2;
-    h->protocol_.count_received(Command(CommandType::PAIRED_DEVICES, static_cast<uint8_t>(kind), 0, static_cast<uint8_t>(count)));
+    h->protocol_.arrive(Command(CommandType::PAIRED_DEVICES, static_cast<uint8_t>(kind), 0, static_cast<uint8_t>(count)));
 }
 // The counts stored from those replies: by PairedDevice, and 5 for the openings
 int dc_sp2_counts(FakeHost* h, int which)
@@ -888,6 +958,16 @@ void dc_cq_dump(FakeHost* h)
         cq_event_(h->queue[i]);
     }
 }
+// A TTC_STATE packet with this byte1
+void dc_sp2_ttc_state(FakeHost* h, int byte1)
+{
+    using namespace esphome::ratgdo::secplus2;
+    h->protocol_.arrive(Command(CommandType::TTC_STATE, 0, static_cast<uint8_t>(byte1)));
+}
+// What Secplus2::sync() does for the TTC state after its first pass
+void dc_sp2_sync_ttc_state(FakeHost* h) { h->protocol_.sync_ttc_state(); }
+// The hold switch turned on or off
+void dc_sp2_ttc_hold(FakeHost* h, int hold) { h->protocol_.set_ttc_hold(hold != 0); }
 // Any other command, by its CommandType value, as the rest of Secplus2 sends them
 void dc_sp2_command(FakeHost* h, int type, int nibble, int byte1, int byte2)
 {

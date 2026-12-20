@@ -17,6 +17,7 @@ CommandQueue::Kind CommandQueue::kind_of(const Command& cmd)
     case CommandType::GET_STATUS:
     case CommandType::GET_OPENINGS:
     case CommandType::GET_PAIRED_DEVICES:
+    case CommandType::TTC_GET_STATE:
         return Kind::QUERY;
     case CommandType::DOOR_ACTION:
     case CommandType::LIGHT:

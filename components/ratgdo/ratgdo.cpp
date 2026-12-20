@@ -312,6 +312,13 @@ void RATGDOComponent::received(const TimeToClose ttc)
     ESP_LOGD(TAG, "Time to close (TTC): %ds", ttc.seconds);
 }
 
+// The TTC state sensor follows the opener's TTC_STATE broadcasts
+void RATGDOComponent::received(const TtcState state)
+{
+    ESP_LOGD(TAG, "TTC state=%s", LOG_STR_ARG(TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN)));
+    this->ttc_state = state;
+}
+
 void RATGDOComponent::received(const BatteryState battery_state)
 {
     ESP_LOGD(TAG, "Battery state=%s",
@@ -642,6 +649,12 @@ void RATGDOComponent::lock_toggle()
 {
     this->lock_state = lock_state_toggle(*this->lock_state);
     this->protocol_.lock_action(LockAction::TOGGLE);
+}
+
+// Hold or release TTC (Security+ 2.0, see Secplus2Door::set_ttc_hold())
+void RATGDOComponent::set_ttc_hold(bool hold)
+{
+    this->protocol_.call(TtcHold { hold });
 }
 
 // Learn functions
