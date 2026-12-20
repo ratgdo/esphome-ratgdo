@@ -29,6 +29,7 @@ void RATGDOOutput::on_vehicle_arriving(VehicleArrivingState state)
 void RATGDOOutput::on_door_action_delayed(DoorActionDelayed state)
 {
     if (state == DoorActionDelayed::YES) {
+        this->cancel_timeout(TIMEOUT_REPEAT);
         this->play();
         this->repeat_ = true;
     } else if (state == DoorActionDelayed::NO) {
