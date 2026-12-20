@@ -717,19 +717,31 @@ def test_toggle_for_a_close_is_dropped_once_the_door_closes_without_it(
     assert len(sp2.logs("not sending its TOGGLE", m)) == 1
 
 
-def test_stopped_at_closed_after_a_motor_on_still_closes(sp2: Door) -> None:
-    """No encoder: a STOPPED after a MOTOR_ON (its OPENING lost) is not CLOSED; the Close follows."""
+def test_stopped_at_closed_after_a_motor_on_is_closed(sp2: Door) -> None:
+    """A MOTOR_ON before the Close does not count: with no OPENING reported, the STOP's STOPPED
+    at position 0 is CLOSED, and the Close sends nothing more."""
     sp2.obstruction_sensor().sp2_status("CLOSED")
     m = sp2.mark()
     sp2.open().wait(700).sp2_motor_on()
     sp2.close().wait(400).sp2_status("STOPPED").wait(1000)
     pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
-    assert pressed == [
-        press_packet(OPEN),
-        press_packet(STOP),
-        press_packet(CLOSE),
-    ]
-    assert sp2.state == "STOPPED"
+    assert pressed == [press_packet(OPEN), press_packet(STOP)]
+    assert sp2.state == "CLOSED"
+
+
+def test_open_then_close_with_motor_on_before_the_stopped_stays_closed(
+    sp2: Door,
+) -> None:
+    """The bench order (Disco, round 2): Close 80 ms after an Open from CLOSED goes out as a STOP,
+    the opener sends MOTOR_ON before it answers, then STOPPED with no OPENING ever reported. The
+    door never left CLOSED: a CLOSE now would make this opener open fully."""
+    sp2.obstruction_sensor().sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.open().wait(80).close().wait(370).sp2_motor_on().wait(1080)
+    sp2.sp2_status("STOPPED").wait(2000)
+    pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
+    assert pressed == [press_packet(OPEN), press_packet(STOP)], sp2.trace(m)
+    assert sp2.state == "CLOSED"
 
 
 def test_stopped_at_closed_with_no_motor_on_is_closed(sp2: Door) -> None:
@@ -843,24 +855,25 @@ def test_press_answered_at_1_15_s_is_answered(sp2: Door) -> None:
     assert sp2.state == "OPENING"
 
 
-def test_press_and_stop_answered_at_2_2_s_still_closes(sp2: Door) -> None:
-    """Open, MOTOR_ON, Close: the STOP's STOPPED can take 2.2 s; the door stays STOPPED and closes."""
+def test_press_and_stop_answered_at_2_2_s_stays_closed(sp2: Door) -> None:
+    """Open, MOTOR_ON, Close: the STOP's STOPPED can take 2.2 s, and still answers it: the door
+    never left CLOSED."""
     sp2.obstruction_sensor().sp2_status("CLOSED")
     m = sp2.mark()
     sp2.open().wait(700).sp2_motor_on().close().wait(2200)
     sp2.sp2_status("STOPPED").wait(500)
-    assert sp2.actions(m) == ["OPEN", "STOP", "CLOSE"], sp2.trace(m)
-    assert sp2.state == "STOPPED"
+    assert sp2.actions(m) == ["OPEN", "STOP"], sp2.trace(m)
+    assert sp2.state == "CLOSED"
 
 
-def test_closed_buffered_before_a_late_stopped_still_closes(sp2: Door) -> None:
-    """A CLOSED from before the STOP neither answers it nor clears the MOTOR_ON."""
+def test_closed_buffered_before_a_late_stopped_stays_closed(sp2: Door) -> None:
+    """A CLOSED from before the STOP does not answer it: the STOPPED that does is CLOSED."""
     sp2.obstruction_sensor().sp2_status("CLOSED")
     m = sp2.mark()
     sp2.open().wait(700).sp2_motor_on().close().wait(1750)
     sp2.sp2_status("CLOSED").wait(450).sp2_status("STOPPED").wait(500)
-    assert sp2.actions(m) == ["OPEN", "STOP", "CLOSE"], sp2.trace(m)
-    assert sp2.state == "STOPPED"
+    assert sp2.actions(m) == ["OPEN", "STOP"], sp2.trace(m)
+    assert sp2.state == "CLOSED"
 
 
 def test_unknown_state_when_the_answer_window_ends_drops_the_pending_close(
@@ -1251,11 +1264,3 @@ def test_paired_device_reply_stores_its_count(sp2: Door, kind: int) -> None:
 def test_openings_reply_stores_its_count(sp2: Door) -> None:
     sp2.openings(0x1234)
     assert sp2.count(5) == 0x1234
-
-
-def test_motor_on_before_the_press_does_not_count_for_its_stop(sp2: Door) -> None:
-    """Only a MOTOR_ON after the last press other than a STOP shows the motor ran."""
-    sp2.obstruction_sensor().sp2_status("CLOSED").sp2_motor_on()
-    sp2.open().wait(700)
-    sp2.close().wait(400).sp2_status("STOPPED").wait(1000)
-    assert sp2.state == "CLOSED"

@@ -861,8 +861,6 @@ void DoorControl<Host>::door_press_sent(DoorAction action, uint32_t now)
         .direction = this->press_direction_(action, this->effective_state_()),
         .action = action,
         .unanswered = true,
-        // A MOTOR_ON between a press and a STOP behind it counts
-        .motor_on = action == DoorAction::STOP && press.motor_on,
     };
     if (action == DoorAction::STOP && this->host_()->door_pending_ != DoorPending::NONE) {
         this->arm_pending_expiry_(); // a busy line can hold the STOP: the wait runs from now
@@ -921,9 +919,10 @@ DoorState DoorControl<Host>::press_answered_(DoorState door_state)
     if (answers || (door_state == DoorState::STOPPED && press.before != DoorState::STOPPED)) {
         press.unanswered = false;
     }
-    if (stop_answered && !press.motor_on && door_state == DoorState::STOPPED && *this->host_()->door_state == DoorState::CLOSED
+    if (stop_answered && door_state == DoorState::STOPPED && *this->host_()->door_state == DoorState::CLOSED
         && *this->host_()->door_position == 0.0f) {
-        // A STOP that beat the motor is answered STOPPED with no OPENING and no MOTOR_ON: still closed
+        // A STOP answered STOPPED with no OPENING reported: still closed, even after a MOTOR_ON (the
+        // motor can start just before the STOP lands). A CLOSE now would make the opener open fully
         ESP_LOGI(TAG, "Door never left CLOSED");
         return DoorState::CLOSED;
     }

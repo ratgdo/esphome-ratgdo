@@ -255,7 +255,6 @@ void Secplus2::handle_command(const Command& cmd)
     } else if (cmd.type() == CommandType::LIGHT) {
         this->ratgdo_->received(to_LightAction(cmd.nibble(), LightAction::UNKNOWN));
     } else if (cmd.type() == CommandType::MOTOR_ON) {
-        this->ratgdo_->door_motor_on();
         this->ratgdo_->received(MotorState::ON);
     } else if (cmd.type() == CommandType::DOOR_ACTION) {
         auto button_state = (cmd.byte1 & 1) == 1 ? ButtonState::PRESSED : ButtonState::RELEASED;

@@ -48,7 +48,6 @@ struct DoorPressSent {
     // One byte: the struct is 8 bytes, not 12
     DoorAction action : 3;
     bool unanswered : 1;
-    bool motor_on : 1; // a MOTOR_ON came since the last press that was not a STOP
 };
 static_assert(sizeof(DoorPressSent) == 8, "a 32-bit stamp and four bytes");
 
@@ -80,8 +79,6 @@ public:
     // A door press the protocol transmitted, as door_press_due() was given it; the expected
     // direction is DoorControl's from here
     void door_press_sent(DoorAction action, uint32_t now);
-    // A MOTOR_ON from the opener: the motor ran, so a STOPPED after it is not taken for CLOSED
-    void door_motor_on() { this->host_()->door_press_.motor_on = true; }
 
     // How long a press counts as in flight, from the last one sent: the opener answers a single
     // press in about 1.1 s, a press and a STOP behind it in up to 2.2 s
