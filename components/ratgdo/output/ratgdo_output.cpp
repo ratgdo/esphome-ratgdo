@@ -35,6 +35,10 @@ void RATGDOOutput::on_door_action_delayed(DoorActionDelayed state)
     } else if (state == DoorActionDelayed::NO) {
         this->repeat_ = false;
         this->cancel_timeout(TIMEOUT_REPEAT);
+        // stop() fires on_finished_playback; with repeat_ cleared, finished_playback() does not replay
+        if (this->beeper_->is_playing()) {
+            this->beeper_->stop();
+        }
     }
 }
 
