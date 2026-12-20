@@ -43,11 +43,12 @@ public:
     // Secplus2::sync() calls this before its first sync_pass()
     void sync_started() { this->door_flags_.sync_probe_unanswered = this->door_flags_.sync_settled = false; }
     // An OPENINGS or PAIRED_DEVICES reply; status_received() counts a STATUS. An opener that
-    // answers once in a sync accepts the code: no jump for the rest of it
+    // answers once in a sync accepts the code: no jump for the rest of it. Only once a query went
+    // out: a STATUS sent on its own before then says nothing of the code
     void sync_reply_received()
     {
+        this->door_flags_.sync_settled |= this->door_flags_.sync_probe_unanswered;
         this->door_flags_.sync_probe_unanswered = false;
-        this->door_flags_.sync_settled = true;
     }
 
 protected:

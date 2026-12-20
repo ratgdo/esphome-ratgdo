@@ -424,6 +424,17 @@ def test_unrequested_status_between_sync_passes_keeps_the_code(sp2: Door) -> Non
     assert sp2.logs("rolling code", m) == []
 
 
+def test_status_before_the_first_sync_query_does_not_settle_it(sp2: Door) -> None:
+    """A STATUS the opener sends on its own before any query goes out says nothing of our code:
+    queries left unanswered after it still move the code on."""
+    sp2.sync_start().sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.sync_pass()
+    sp2.wait(1500)
+    sp2.sync_pass()
+    assert sp2.log_texts("rolling code", m) == ["W Sync unanswered, rolling code +60"]
+
+
 def _later_sync(sp2: Door) -> int:
     """A first sync that jumped, answered, then a sync() later in the same boot; its mark."""
     sp2.sync_start().sync_pass()
