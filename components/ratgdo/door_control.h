@@ -80,7 +80,7 @@ public:
     void door_open();
     void door_close();
     void door_stop();
-#ifdef PROTOCOL_SECPLUSV2
+#if defined(PROTOCOL_SECPLUSV2) || defined(PROTOCOL_DRYCONTACT)
     // The protocol removed a door command before it went out
     void door_command_removed(DoorAction removed);
 #endif

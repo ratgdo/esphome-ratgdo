@@ -4,7 +4,7 @@
 // RATGDO_DRY_CONTACT_DOOR_IMPL and includes this once; the guard keeps it out of the main.cpp
 // ESPHome generates, which includes every header in the component. The including file supplies TAG
 // and the ESP_LOG macros. Host supplies limits_, door_state_, ratgdo_ (door_state, received(),
-// set_timeout()), tx_pin_, discrete_open_pin_ and discrete_close_pin_ (digital_write()).
+// door_command_removed(), set_timeout()), tx_pin_, discrete_open_pin_ and discrete_close_pin_ (digital_write()).
 
 #ifdef RATGDO_DRY_CONTACT_DOOR_IMPL
 
@@ -153,6 +153,17 @@ void DryContactDoor<Host>::door_action(DoorAction action)
 
     ESP_LOG1(TAG, "Door action: %s", LOG_STR_ARG(DoorAction_to_string(action)));
     this->press_(action);
+}
+
+template <typename Host>
+DoorAction DryContactDoor<Host>::cancel_queued_door_commands()
+{
+    const DoorAction removed = this->waiting_;
+    if (removed != DoorAction::UNKNOWN) {
+        this->waiting_ = DoorAction::UNKNOWN;
+        this->parent_()->door_command_removed(removed);
+    }
+    return removed;
 }
 
 template <typename Host>

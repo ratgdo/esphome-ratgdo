@@ -732,13 +732,24 @@ void DoorControl<Host>::door_stop()
     this->stop_then_(DoorPending::STOP);
 }
 
-#ifdef PROTOCOL_SECPLUSV2
+#if defined(PROTOCOL_SECPLUSV2) || defined(PROTOCOL_DRYCONTACT)
 template <typename Host>
 void DoorControl<Host>::door_command_removed(DoorAction removed)
 {
     // A STOP that never goes out is never answered: what waits behind it goes with it
     this->clear_pending_();
     this->host_()->flags_.move_to_position = false;
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+    const DoorState state = *this->host_()->door_state;
+    if (this->moving_(state) && this->host_()->door_start_moving == 0) {
+        // The press that would have stopped the door froze the estimate: the door never stopped,
+        // so the move goes on from where it was frozen
+        this->host_()->door_start_moving = millis();
+        this->host_()->door_start_position = *this->host_()->door_position;
+        this->host_()->door_move_delta = (state == DoorState::OPENING ? 1.0f : 0.0f) - this->host_()->door_start_position;
+        this->host_()->schedule_door_position_sync();
+    }
+#endif
 #ifdef RATGDO_USE_ENCODER
     if (removed == DoorAction::STOP) {
         // Nor does it stop a move to a position: the end the door reaches is a real one
