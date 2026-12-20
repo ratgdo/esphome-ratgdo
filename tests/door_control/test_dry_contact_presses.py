@@ -357,3 +357,27 @@ def test_waiting_press_switches_the_discrete_outputs(dry: Door) -> None:
         (NEXT_PRESS_MS + PRESS_MS, "close 0"),
         (NEXT_PRESS_MS + PRESS_MS, "tx 0"),
     ], dry.trace(m)
+
+
+def test_called_off_press_from_a_stop_leaves_the_door_stopped(dry: Door) -> None:
+    """A closing door: Stop, then Toggle and Toggle inside the Stop's press. The first Toggle
+    would restart the stopped door, the second calls it off, so only the Stop reaches the opener:
+    the door stops at 70 % open, and ratgdo reports it stopped there.
+    """
+    dry.durations(10, 10).open_limit(True).open_limit(False).wait(3000)
+    m = dry.mark()
+    start = dry.now
+    dry.stop().wait(100).toggle().wait(100).toggle().wait(PRESSES_SETTLE_MS + 1000)
+    assert opener_presses(dry, m) == [start], dry.trace(m)
+    assert dry.state == "STOPPED", dry.trace(m)
+    assert dry.door_position == 0.7, dry.trace(m)
+
+
+def test_called_off_stop_at_the_estimates_end_keeps_it_there(dry: Door) -> None:
+    """The Close reverses a door stopped 2 % from the top; its estimate reaches the end while the
+    opener slows into the limit. A Stop called off then leaves the estimate at the end rather
+    than running it the wrong way.
+    """
+    stopped_near_open(dry)
+    dry.close().wait(300).stop().wait(100).open().wait(1000)
+    assert dry.door_position == 1.0, dry.trace()

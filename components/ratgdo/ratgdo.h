@@ -440,6 +440,9 @@ protected:
         uint8_t obstruction_sensor_detected : 1;
         uint8_t move_to_position : 1; // door_pending_position_'s move waits to go out (door_sent_())
         uint8_t status_read_armed : 1; // query_status_unless_at_()'s read is still to come
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+        uint8_t press_from_stopped : 1; // the last press sent restarted a door STOPPED mid-travel
+#endif
 #ifdef PROTOCOL_SECPLUSV2
         ClosedMark closed_mark : 2;
 #endif

@@ -741,12 +741,20 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
     this->host_()->flags_.move_to_position = false;
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
     const DoorState state = *this->host_()->door_state;
-    if (this->moving_(state) && this->host_()->door_start_moving == 0) {
+    const float end = state == DoorState::OPENING ? 1.0f : 0.0f;
+    if (this->host_()->flags_.press_from_stopped && this->moving_(state)) {
+        // The press would have restarted the stopped door: it never went out, so the door is still
+        // stopped where this move's estimate began
+        this->host_()->flags_.press_from_stopped = false;
+        this->host_()->door_position = this->host_()->door_start_position;
+        this->host_()->cancel_position_sync_callbacks();
+        this->set_resolved_door_state(DoorState::STOPPED);
+    } else if (this->moving_(state) && this->host_()->door_start_moving == 0 && *this->host_()->door_position != end) {
         // The press that would have stopped the door froze the estimate: the door never stopped,
-        // so the move goes on from where it was frozen
+        // so the move goes on from where it was frozen. An estimate already at the end stays there
         this->host_()->door_start_moving = millis();
         this->host_()->door_start_position = *this->host_()->door_position;
-        this->host_()->door_move_delta = (state == DoorState::OPENING ? 1.0f : 0.0f) - this->host_()->door_start_position;
+        this->host_()->door_move_delta = end - this->host_()->door_start_position;
         this->host_()->schedule_door_position_sync();
     }
 #endif
@@ -860,7 +868,9 @@ void DoorControl<Host>::send_action_(DoorAction action)
         this->host_()->enc_intended_dir_ = 0;
     }
 #else
-    if (action != DoorAction::STOP && state == DoorState::STOPPED) {
+    // Until the press goes out it can still be called off (door_command_removed())
+    this->host_()->flags_.press_from_stopped = action != DoorAction::STOP && state == DoorState::STOPPED;
+    if (this->host_()->flags_.press_from_stopped) {
         // A pulse from a stop mid-travel starts the door again, and nothing reports it: record
         // where it goes. That also starts the position estimate, after any closing delay
         this->set_resolved_door_state(this->state_after_press_(action));
