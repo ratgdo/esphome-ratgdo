@@ -9,9 +9,6 @@
 
 namespace esphome::ratgdo::secplus2 {
 
-// The log tag of every Security+ 2.0 file: one copy in flash
-extern const char TAG[];
-
 // The Security+ 2.0 commands waiting to go out: one door command, which goes first, and the
 // others in order. The last command wins: a newer door command takes the door slot, and a newer
 // absolute light or lock command replaces the queued ones of its type. A full queue drops the new

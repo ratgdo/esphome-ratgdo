@@ -8,11 +8,7 @@
 
 namespace esphome::ratgdo::secplus2 {
 
-#ifdef USE_ESP8266
-const char TAG[] PROGMEM = "ratgdo_secplus2";
-#else
-const char TAG[] = "ratgdo_secplus2";
-#endif
+ESPHOME_LOG_TAG(TAG, "ratgdo_secplus2");
 
 CommandQueue::Kind CommandQueue::kind_of(const Command& cmd)
 {

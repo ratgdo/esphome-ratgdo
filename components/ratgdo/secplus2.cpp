@@ -19,6 +19,8 @@ namespace esphome::ratgdo::secplus2 {
 
 using namespace scheduler_ids;
 
+ESPHOME_LOG_TAG(TAG, "ratgdo_secplus2");
+
 void Secplus2::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
 {
     this->ratgdo_ = ratgdo;
