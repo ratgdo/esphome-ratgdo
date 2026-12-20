@@ -212,6 +212,50 @@ def validate_input_obst_pin(value: str | int | ConfigType) -> ConfigType:
     return value
 
 
+# Remove after June 2027, with the obst_sleep_low notes in the README.
+CONF_OBST_SLEEP_LOW = "obst_sleep_low"
+
+
+def translate_obst_sleep_low(config: ConfigType) -> ConfigType:
+    """Apply the deprecated obst_sleep_low option to a plain input_obst_pin.
+
+    It runs before the schema, so it sees the pin as the user wrote it. The old C++
+    read the line as asleep when it differed from obst_sleep_low and pulled the pin
+    up on ESP32; inverted and mode on the pin now do the same.
+    """
+    if CONF_OBST_SLEEP_LOW not in config:
+        return config
+    config = config.copy()
+    sleep_low = cv.boolean(config.pop(CONF_OBST_SLEEP_LOW))
+    pin = config.get(CONF_INPUT_OBST, DEFAULT_INPUT_OBST)
+    if pin is None:  # no obstruction sensor, nothing to apply
+        return config
+    if isinstance(pin, dict) and (CONF_INVERTED in pin or CONF_MODE in pin):
+        _LOGGER.warning(
+            "%s is ignored because %s sets mode or inverted; remove it",
+            CONF_OBST_SLEEP_LOW,
+            CONF_INPUT_OBST,
+        )
+        return config
+    pin = dict(pin) if isinstance(pin, dict) else {CONF_NUMBER: pin}
+    pin[CONF_INVERTED] = not sleep_low
+    applied = f"inverted: {str(not sleep_low).lower()}"
+    if CORE.is_esp32:
+        pin[CONF_MODE] = "INPUT_PULLUP"
+        applied += ", mode: INPUT_PULLUP"
+    config[CONF_INPUT_OBST] = pin
+    _LOGGER.warning(
+        "%s is deprecated and will be removed after June 2027; applied it as %s on "
+        "%s. Set that on %s and remove %s (see Troubleshooting in the README)",
+        CONF_OBST_SLEEP_LOW,
+        applied,
+        CONF_INPUT_OBST,
+        CONF_INPUT_OBST,
+        CONF_OBST_SLEEP_LOW,
+    )
+    return config
+
+
 CONF_DISCRETE_OPEN_PIN = "discrete_open_pin"
 CONF_DISCRETE_CLOSE_PIN = "discrete_close_pin"
 CONF_DISCRETE_CONTROLS = "discrete_controls"
@@ -370,6 +414,7 @@ FINAL_VALIDATE_SCHEMA = _final_validate
 
 CONFIG_SCHEMA = cv.All(
     cv.require_esphome_version(2026, 12, 0),
+    translate_obst_sleep_low,
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(RATGDO),
@@ -381,10 +426,6 @@ CONFIG_SCHEMA = cv.All(
             ): pins.gpio_input_pin_schema,
             cv.Optional(CONF_INPUT_OBST, default=DEFAULT_INPUT_OBST): cv.Any(
                 cv.none, validate_input_obst_pin
-            ),
-            cv.Optional("obst_sleep_low"): cv.invalid(
-                "obst_sleep_low was removed; set mode and inverted on input_obst_pin "
-                "instead, see Troubleshooting in the README"
             ),
             cv.Optional(CONF_DISCRETE_OPEN_PIN): pins.gpio_output_pin_schema,
             cv.Optional(CONF_DISCRETE_CLOSE_PIN): pins.gpio_output_pin_schema,
