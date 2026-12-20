@@ -97,7 +97,7 @@ void DoorControl<Host>::encoder_received(const DoorState door_state)
         }
     } else {
         this->host_()->encoder_motion_onset_ms_ = 0;
-        if (door_state == DoorState::STOPPED || door_state == DoorState::OPEN || door_state == DoorState::CLOSED) {
+        if (at_rest_(door_state)) {
 #ifdef PROTOCOL_DRYCONTACT
             // Dry contact encoder builds have no limit switches: the encoder is the only source
             constexpr bool encoder_owns_ends = true;
@@ -690,12 +690,15 @@ void DoorControl<Host>::door_command_removed()
 template <typename Host>
 void DoorControl<Host>::door_sent_(DoorAction action)
 {
+#ifdef RATGDO_USE_ENCODER
+    // Marked when the press goes out, after any closing delay or busy line
+    this->mark_stop_commanded_(action);
+#endif
     if (this->host_()->flags_.move_to_position) {
         this->host_()->flags_.move_to_position = false;
         const float delta = this->host_()->door_pending_position_ - *this->host_()->door_position;
         this->host_()->door_move_delta = delta;
-        const float duration = delta > 0 ? *this->host_()->opening_duration : -*this->host_()->closing_duration;
-        this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, 1000 * duration * delta, [this] {
+        this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, this->move_ms_(delta), [this] {
 #ifdef RATGDO_USE_ENCODER
             this->host_()->flags_.enc_position_stop_pending = true;
 #endif
@@ -767,11 +770,6 @@ template <typename Host>
 void DoorControl<Host>::send_action_(DoorAction action)
 {
     [[maybe_unused]] const DoorState state = *this->host_()->door_state; // read by dry contact builds
-#ifdef RATGDO_USE_ENCODER
-    // Marked when the pulse goes out, which a closing delay holds back; Security+ 2.0 marks it
-    // again when a busy line lets it go (door_press_sent)
-    this->mark_stop_commanded_(action);
-#endif
 #ifdef PROTOCOL_DRYCONTACT
     // A pulse while the door moves with no output of its own is a press of the single button,
     // which stops the opener (or reverses it, on some): what comes next waits for it to settle
@@ -838,21 +836,19 @@ DoorState DoorControl<Host>::effective_state_()
 
 #ifdef PROTOCOL_SECPLUSV2
 template <typename Host>
-void DoorControl<Host>::door_press_sent(DoorAction action)
+void DoorControl<Host>::door_press_sent(DoorAction action, uint32_t now)
 {
     auto& press = this->host_()->door_press_;
-    if (action != DoorAction::STOP) {
-        press.motor_on = false; // a MOTOR_ON between this press and a STOP behind it counts
-    }
-#ifdef RATGDO_USE_ENCODER
-    this->mark_stop_commanded_(action); // a busy line can hold it past the coast window
-#endif
-    // Where the door was headed: a press before this one, unanswered, may be moving it already
-    press.direction = this->press_direction_(action, this->effective_state_());
-    press.ms = millis();
-    press.action = action;
-    press.before = *this->host_()->door_state;
-    press.unanswered = true;
+    press = DoorPressSent {
+        .ms = now,
+        .before = *this->host_()->door_state,
+        // Where the door was headed: a press before this one, unanswered, may be moving it already
+        .direction = this->press_direction_(action, this->effective_state_()),
+        .action = action,
+        .unanswered = true,
+        // A MOTOR_ON between a press and a STOP behind it counts
+        .motor_on = action == DoorAction::STOP && press.motor_on,
+    };
     if (action == DoorAction::STOP && this->host_()->door_pending_ != DoorPending::NONE) {
         this->arm_pending_expiry_(); // a busy line can hold the STOP: the wait runs from now
     }
@@ -939,6 +935,13 @@ bool DoorControl<Host>::moving_(DoorState state)
 #endif
 }
 
+// How long a move by delta (a share of the travel, signed) takes, in ms; 0 with no duration learned
+template <typename Host>
+float DoorControl<Host>::move_ms_(float delta)
+{
+    return 1000 * delta * (delta > 0 ? *this->host_()->opening_duration : -*this->host_()->closing_duration);
+}
+
 template <typename Host>
 void DoorControl<Host>::door_move_to_position(float position)
 {
@@ -951,19 +954,18 @@ void DoorControl<Host>::door_move_to_position(float position)
         return;
     }
 
-    auto delta = position - *this->host_()->door_position;
+    const float delta = position - *this->host_()->door_position;
     if (delta == 0) {
         ESP_LOGD(TAG, "Door is already at position %.2f", position);
         return;
     }
 
-    auto duration = delta > 0 ? *this->host_()->opening_duration : -*this->host_()->closing_duration;
-    if (duration == 0) {
+    const float operation_time = this->move_ms_(delta);
+    if (operation_time == 0) {
         ESP_LOGW(TAG, "I don't know duration, ignoring move to position");
         return;
     }
 
-    auto operation_time = 1000 * duration * delta;
     if (operation_time < MIN_POSITION_MOVE_MS) {
         // Its STOP would go out before the opener has taken the move, and the door would run to the end
         ESP_LOGD(TAG, "Door is already at position %.2f", position);

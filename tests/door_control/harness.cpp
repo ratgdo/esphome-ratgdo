@@ -92,7 +92,9 @@ namespace ratgdo {
     [[maybe_unused]] const uint8_t PAIRED_DEVICES_UNKNOWN = 0xFF; // Security+ 2.0 sync
     const float DOOR_DELTA_UNKNOWN = -2.0;
 
-    [[maybe_unused]] static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
+#ifndef PROTOCOL_SECPLUSV2
+    static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
+#endif
     static constexpr float MIN_POSITION_MOVE_MS = 1000;
 
     struct __attribute__((packed)) RATGDOEncoderSettings {
@@ -239,6 +241,7 @@ namespace ratgdo {
         using Door = secplus2::Secplus2Door<FakeProtocol>;
         using Door::activate_learn;
         using Door::clear_paired_devices;
+        using Door::count_received;
         using Door::has_queued_packet;
         using Door::inactivate_learn;
         using Door::query_status;
@@ -493,6 +496,26 @@ namespace ratgdo {
         void received(LearnState s) { event("received learn %s", LearnState_to_string(s)); }
         void received(ButtonState s) { event("received button %s", ButtonState_to_string(s)); }
         void received(MotionState s) { event("received motion %s", MotionState_to_string(s)); }
+#ifdef PROTOCOL_SECPLUSV2
+        // As RATGDOComponent stores them
+        void received(Openings o)
+        {
+            if (o.flag == 0 || *this->openings != 0) {
+                this->openings = o.count;
+            }
+        }
+        void received(PairedDeviceCount pdc)
+        {
+            // single_observable overloads operator& to read its value, hence std::addressof
+            const std::array counts { std::addressof(this->paired_total), std::addressof(this->paired_remotes),
+                std::addressof(this->paired_keypads), std::addressof(this->paired_wall_controls),
+                std::addressof(this->paired_accessories) };
+            const auto i = static_cast<size_t>(pdc.kind);
+            if (i < counts.size()) {
+                *counts[i] = pdc.count;
+            }
+        }
+#endif
 
         // RATGDOComponent helpers DoorControl calls
         void query_status()
@@ -701,16 +724,16 @@ int dc_sp1_emulating(FakeHost* h)
 
 #ifdef PROTOCOL_SECPLUSV2
 // A STATUS packet from the opener
-void dc_sp2_status(FakeHost* h, int nibble, int byte1, int byte2)
+static esphome::ratgdo::secplus2::Command sp2_status_(int nibble, int byte1, int byte2)
 {
-    h->protocol_.status_received(esphome::ratgdo::secplus2::Command(esphome::ratgdo::secplus2::CommandType::STATUS,
-        static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1), static_cast<uint8_t>(byte2)));
+    using namespace esphome::ratgdo::secplus2;
+    return Command(CommandType::STATUS, static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1), static_cast<uint8_t>(byte2));
 }
+void dc_sp2_status(FakeHost* h, int nibble, int byte1, int byte2) { h->protocol_.status_received(sp2_status_(nibble, byte1, byte2)); }
 // A STATUS that arrives but waits unread in the UART until a loop pass reads it; the beam is clear
 void dc_sp2_buffer_status(FakeHost* h, int nibble)
 {
-    h->protocol_.buffered = esphome::ratgdo::secplus2::Command(esphome::ratgdo::secplus2::CommandType::STATUS,
-        static_cast<uint8_t>(nibble), 0x40, 0);
+    h->protocol_.buffered = sp2_status_(nibble, 0x40, 0);
     h->protocol_.status_buffered = true;
 }
 // The value of a constant the tests use, from the real enums (door.py SP2_CONSTANTS); -1 if unknown
@@ -796,20 +819,24 @@ void dc_sp2_learn(FakeHost* h, int on)
         h->protocol_.inactivate_learn();
     }
 }
-// The replies a sync waits for: the openings count, and a paired device count by PairedDevice
+// The replies a sync waits for, as Secplus2 reads them: the openings count, and a paired device
+// count by PairedDevice
 void dc_sp2_openings(FakeHost* h, int openings)
 {
-    h->protocol_.sync_reply_received();
-    h->openings = static_cast<uint16_t>(openings);
+    using namespace esphome::ratgdo::secplus2;
+    h->protocol_.count_received(Command(CommandType::OPENINGS, 0, static_cast<uint8_t>(openings >> 8), static_cast<uint8_t>(openings)));
 }
 void dc_sp2_paired(FakeHost* h, int kind, int count)
 {
-    // single_observable overloads operator& to read its value, hence std::addressof
-    auto* counts = std::array { std::addressof(h->paired_total), std::addressof(h->paired_remotes),
-        std::addressof(h->paired_keypads), std::addressof(h->paired_wall_controls),
-        std::addressof(h->paired_accessories) }[kind];
-    h->protocol_.sync_reply_received();
-    *counts = static_cast<uint8_t>(count);
+    using namespace esphome::ratgdo::secplus2;
+    h->protocol_.count_received(Command(CommandType::PAIRED_DEVICES, static_cast<uint8_t>(kind), 0, static_cast<uint8_t>(count)));
+}
+// The counts stored from those replies: by PairedDevice, and 5 for the openings
+int dc_sp2_counts(FakeHost* h, int which)
+{
+    const std::array counts { *h->paired_total, *h->paired_remotes, *h->paired_keypads, *h->paired_wall_controls,
+        *h->paired_accessories };
+    return which < 5 ? counts[which] : *h->openings;
 }
 // CommandQueue on its own. Each operation returns its mask of what it removed: 1 a door command
 // removed (DOOR_REMOVED), 2 a read-back wanted (READ_BACK)

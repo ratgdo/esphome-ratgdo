@@ -69,6 +69,7 @@ SECPLUS2_ONLY = {
     "dc_sp2_advance_code",
     "dc_sp2_openings",
     "dc_sp2_paired",
+    "dc_sp2_counts",
     "dc_cq_add",
     "dc_cq_cancel_door",
     "dc_cq_size",
@@ -193,6 +194,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_advance_code": ([h, ctypes.c_int], None),
         "dc_sp2_openings": ([h, ctypes.c_int], None),
         "dc_sp2_paired": ([h, ctypes.c_int, ctypes.c_int], None),
+        "dc_sp2_counts": ([h, ctypes.c_int], ctypes.c_int),
         "dc_cq_add": ([h] + [ctypes.c_int] * 4, ctypes.c_int),
         "dc_cq_cancel_door": ([h], ctypes.c_int),
         "dc_cq_size": ([], ctypes.c_int),
@@ -460,6 +462,10 @@ class Door:
         self.lib.dc_sp2_paired(self.h, kind, count)
         return self
 
+    def count(self, which: int) -> int:
+        """Security+ 2.0: a paired device count as stored, by PairedDevice; 5 the openings."""
+        return int(self.lib.dc_sp2_counts(self.h, which))
+
     def sp2_command(
         self, command_type: int, nibble: int = 0, byte1: int = 0, byte2: int = 0
     ) -> Door:
@@ -633,10 +639,25 @@ def press_nibble(packet: str) -> int:
     return int(packet.split("nibble=")[1].split(maxsplit=1)[0])
 
 
+def press_packet(action: int) -> str:
+    """A DOOR_ACTION press as transmits(codes=False) shows it."""
+    return f"DOOR_ACTION nibble={action} byte1=1 byte2=1"
+
+
+def release_packet(action: int) -> str:
+    """A DOOR_ACTION release as transmits(codes=False) shows it."""
+    return f"DOOR_ACTION nibble={action} byte1=0 byte2=1"
+
+
+def ttc_filler(value: int) -> tuple[int, int, int, int]:
+    """A SET_TTC command (type, nibble, byte1, byte2): never merged, to fill the queue with."""
+    return (SET_TTC, 0, 0, value)
+
+
 def queue_ttc(sp2: Door, seconds: range) -> None:
-    """One SET_TTC per value: commands that are never merged, to fill the queue with."""
+    """One SET_TTC per value, queued through Secplus2Door."""
     for value in seconds:
-        sp2.sp2_command(SET_TTC, 0, 0, value)
+        sp2.sp2_command(*ttc_filler(value))
 
 
 LIGHT_ACTIONS = {"OFF": OFF, "ON": ON, "TOGGLE": TOGGLE}

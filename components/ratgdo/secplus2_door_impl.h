@@ -8,9 +8,6 @@
 
 #include "secplus2_door.h"
 
-#include <algorithm>
-#include <cinttypes>
-
 namespace esphome::ratgdo::secplus2 {
 
 template <typename Host>
@@ -62,8 +59,7 @@ void Secplus2Door<Host>::clear_paired_devices(PairedDevice kind)
     if (kind == PairedDevice::UNKNOWN) {
         return;
     }
-    // Four clears, the status and five counts; or one clear, the status and its count
-    if (!this->fits_(kind == PairedDevice::ALL ? 10 : 3)) {
+    if (!this->fits_(kind == PairedDevice::ALL ? CLEAR_ALL_PACKETS : CLEAR_ONE_PACKETS)) {
         return;
     }
     ESP_LOGW(TAG, "Clear paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
@@ -80,26 +76,14 @@ void Secplus2Door<Host>::clear_paired_devices(PairedDevice kind)
     }
 }
 
-// Sent as the wall control's learn button sends them; the status shows whether learn is on
 template <typename Host>
-void Secplus2Door<Host>::activate_learn()
+void Secplus2Door<Host>::learn_(uint8_t second_nibble)
 {
     if (!this->fits_(LEARN_PACKETS)) {
         return;
     }
     this->queue_command(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
-    this->queue_command(Command(CommandType::LEARN, LEARN_NIBBLE_ACTIVATE));
-    this->query_status();
-}
-
-template <typename Host>
-void Secplus2Door<Host>::inactivate_learn()
-{
-    if (!this->fits_(LEARN_PACKETS)) {
-        return;
-    }
-    this->queue_command(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
-    this->queue_command(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
+    this->queue_command(Command(CommandType::LEARN, second_nibble));
     this->query_status();
 }
 
@@ -121,7 +105,8 @@ bool Secplus2Door<Host>::sync_pass()
         && this->host_()->loop_time() - this->sync_probe_ms_ >= SYNC_ANSWER_WAIT_MS) {
         // After a crash the saved counter can be behind codes the opener accepted, and it then
         // ignores us: silence is that sign, so jump ahead once. An answering opener needs none
-        ESP_LOGW(TAG, "Sync unanswered, rolling code +%u", MAX_CODES_WITHOUT_FLASH_WRITE);
+        static_assert(MAX_CODES_WITHOUT_FLASH_WRITE == 60, "the log says +60");
+        ESP_LOGW(TAG, "Sync unanswered, rolling code +60");
         this->host_()->increment_rolling_code_counter(MAX_CODES_WITHOUT_FLASH_WRITE);
         this->door_flags_.sync_settled = true;
     }
@@ -162,7 +147,7 @@ void Secplus2Door<Host>::apply_(uint8_t change)
         this->host_()->ratgdo_->door_command_removed();
     }
     if (!this->has_queued_packet()) {
-        this->line_free_(); // nothing left to wait for the line
+        this->door_flags_.line_busy = false; // nothing left to wait for the line
     }
 }
 
@@ -200,17 +185,11 @@ void Secplus2Door<Host>::line_busy_(uint32_t now)
     } else if (now - this->line_busy_since_ms_ >= LINE_BUSY_WARN_MS) {
         // The opener is gone: nothing queued is wanted by the time it is back, a STOP included.
         // Not latched: each wait on a stuck line warns again, so logs read later still show it
-        ESP_LOGW(TAG, "Line busy for %us, GDO connected? Dropping %u queued commands", static_cast<unsigned>(LINE_BUSY_WARN_MS / 1000),
-            static_cast<unsigned>(this->queue_.size() + this->queue_.has_door() + this->door_flags_.release_pending));
+        static_assert(LINE_BUSY_WARN_MS == 10000, "the log says 10s");
+        ESP_LOGW(TAG, "Line busy for 10s, GDO connected? Dropping queued commands");
         this->door_flags_.release_pending = false;
         this->apply_(this->queue_.clear()); // nothing is left queued, so this frees the line
     }
-}
-
-template <typename Host>
-void Secplus2Door<Host>::line_free_()
-{
-    this->door_flags_.line_busy = false;
 }
 
 template <typename Host>
@@ -245,7 +224,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
         return false;
     }
     this->last_tx_ms_ = now;
-    this->line_free_();
+    this->door_flags_.line_busy = false;
     if (query && !this->door_flags_.sync_probe_unanswered) {
         // A sync counts as unanswered only once a query went out and its answer is overdue
         this->door_flags_.sync_probe_unanswered = true;
@@ -260,7 +239,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
         this->door_flags_.release_pending = true;
         this->press_nibble_ = cmd.nibble;
         this->press_code_ = code;
-        this->host_()->ratgdo_->door_press_sent(static_cast<DoorAction>(intent));
+        this->host_()->ratgdo_->door_press_sent(static_cast<DoorAction>(intent), now);
     } else {
         this->host_()->increment_rolling_code_counter(1);
     }
@@ -277,6 +256,17 @@ void Secplus2Door<Host>::status_received(const Command& cmd)
     this->host_()->ratgdo_->received(to_LockState((cmd.byte2 & 1), LockState::UNKNOWN));
     this->host_()->ratgdo_->received(to_ObstructionState((cmd.byte1 >> 6) & 1, ObstructionState::UNKNOWN));
     this->host_()->ratgdo_->received(to_LearnState((cmd.byte2 >> 5) & 1, LearnState::UNKNOWN));
+}
+
+template <typename Host>
+void Secplus2Door<Host>::count_received(const Command& cmd)
+{
+    this->sync_reply_received();
+    if (cmd.type == CommandType::OPENINGS) {
+        this->host_()->ratgdo_->received(Openings { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2), cmd.nibble });
+    } else {
+        this->host_()->ratgdo_->received(PairedDeviceCount { to_PairedDevice(cmd.nibble, PairedDevice::UNKNOWN), cmd.byte2 });
+    }
 }
 
 } // namespace esphome::ratgdo::secplus2

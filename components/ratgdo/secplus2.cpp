@@ -33,7 +33,7 @@ void Secplus2::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIO
 #endif
 
     this->traits_.set_features(Traits::all());
-    this->last_status_ms_ = App.get_loop_component_start_time();
+    this->last_status_ms_ = this->loop_time();
     this->start_status_watchdog();
 }
 
@@ -99,7 +99,7 @@ void Secplus2::start_status_watchdog()
 {
     this->ratgdo_->set_interval(INTERVAL_STATUS_WATCHDOG, STATUS_WATCHDOG_POLL, [this]() {
         // Rollover-safe: unsigned subtraction wraps correctly across millis() overflow.
-        const uint32_t now = App.get_loop_component_start_time();
+        const uint32_t now = this->loop_time();
         if (static_cast<uint32_t>(now - this->last_status_ms_) > STATUS_WATCHDOG_TIMEOUT) {
             ESP_LOGW(TAG, "No status received in 6 minutes, querying status");
             this->query_status();
@@ -248,7 +248,7 @@ void Secplus2::handle_command(const Command& cmd)
     ESP_LOG1(TAG, "Handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type)));
 
     if (cmd.type == CommandType::STATUS) {
-        this->last_status_ms_ = App.get_loop_component_start_time();
+        this->last_status_ms_ = this->loop_time();
         this->status_received(cmd);
     } else if (cmd.type == CommandType::LIGHT) {
         this->ratgdo_->received(to_LightAction(cmd.nibble, LightAction::UNKNOWN));
@@ -260,27 +260,10 @@ void Secplus2::handle_command(const Command& cmd)
         this->ratgdo_->received(button_state);
     } else if (cmd.type == CommandType::MOTION) {
         this->ratgdo_->received(MotionState::DETECTED);
-    } else if (cmd.type == CommandType::OPENINGS) {
-        this->sync_reply_received();
-        this->ratgdo_->received(Openings { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2), cmd.nibble });
+    } else if (cmd.type == CommandType::OPENINGS || cmd.type == CommandType::PAIRED_DEVICES) {
+        this->count_received(cmd);
     } else if (cmd.type == CommandType::SET_TTC) {
         this->ratgdo_->received(TimeToClose { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2) });
-    } else if (cmd.type == CommandType::PAIRED_DEVICES) {
-        this->sync_reply_received();
-        PairedDeviceCount pdc;
-        pdc.kind = to_PairedDevice(cmd.nibble, PairedDevice::UNKNOWN);
-        if (pdc.kind == PairedDevice::ALL) {
-            pdc.count = cmd.byte2;
-        } else if (pdc.kind == PairedDevice::REMOTE) {
-            pdc.count = cmd.byte2;
-        } else if (pdc.kind == PairedDevice::KEYPAD) {
-            pdc.count = cmd.byte2;
-        } else if (pdc.kind == PairedDevice::WALL_CONTROL) {
-            pdc.count = cmd.byte2;
-        } else if (pdc.kind == PairedDevice::ACCESSORY) {
-            pdc.count = cmd.byte2;
-        }
-        this->ratgdo_->received(pdc);
     } else if (cmd.type == CommandType::BATTERY_STATUS) {
         this->ratgdo_->received(to_BatteryState(cmd.byte1, BatteryState::UNKNOWN));
     }

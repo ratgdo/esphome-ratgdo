@@ -18,11 +18,12 @@ from .door import (
     OFF,
     ON,
     OPEN,
-    SET_TTC,
     STOP,
     TOGGLE,
     Door,
     press_nibble,
+    press_packet,
+    ttc_filler,
 )
 
 
@@ -50,7 +51,7 @@ class Queue:
 
     def ttc(self, seconds: range) -> None:
         for value in seconds:
-            self.add(SET_TTC, 0, 0, value)
+            self.add(*ttc_filler(value))
 
     def call(self, name: str) -> int:
         change = getattr(self.lib, f"dc_cq_{name}")(self.h)
@@ -72,17 +73,13 @@ def q(sp2: Door) -> Queue:
     return Queue(sp2)
 
 
-def door_entry(action: int) -> str:
-    return f"DOOR_ACTION nibble={action} byte1=1 byte2=1"
-
-
 def test_door_command_goes_ahead_of_other_kinds(q: Queue) -> None:
     q.add(LIGHT, ON)
     q.add(GET_STATUS)
     q.door(OPEN)
     q.add(LOCK, ON)
     assert q.contents() == [
-        door_entry(OPEN),
+        press_packet(OPEN),
         "LIGHT nibble=1 byte1=0 byte2=0",
         "GET_STATUS nibble=0 byte1=0 byte2=0",
         "LOCK nibble=1 byte1=0 byte2=0",
@@ -103,7 +100,7 @@ def test_newer_absolute_command_replaces_queued_ones(
 def test_newer_door_command_replaces_queued_ones_and_reports_it(q: Queue) -> None:
     q.door(OPEN)
     assert q.door(CLOSE) == DOOR_REMOVED
-    assert q.contents() == [door_entry(CLOSE)]
+    assert q.contents() == [press_packet(CLOSE)]
 
 
 @pytest.mark.parametrize("type_", [LIGHT, LOCK])
@@ -119,7 +116,7 @@ def test_door_toggle_replaces_a_queued_door_toggle(q: Queue) -> None:
     keeps the last door command."""
     assert q.door(TOGGLE) == 0
     assert q.door(TOGGLE) == DOOR_REMOVED
-    assert q.contents() == [door_entry(TOGGLE)]
+    assert q.contents() == [press_packet(TOGGLE)]
 
 
 @pytest.mark.parametrize("type_", [LIGHT, LOCK])
@@ -134,7 +131,7 @@ def test_door_toggle_replaces_a_queued_absolute_command(q: Queue) -> None:
     """One door command waits: the last one pressed."""
     q.door(OPEN)
     assert q.door(TOGGLE) == DOOR_REMOVED
-    assert q.contents() == [door_entry(TOGGLE)]
+    assert q.contents() == [press_packet(TOGGLE)]
 
 
 @pytest.mark.parametrize("type_", [LIGHT, LOCK])
@@ -184,7 +181,7 @@ def test_door_command_fits_a_full_queue(q: Queue) -> None:
     m = q.sp2.mark()
     assert q.door(STOP) == 0
     assert q.logs("Queue full", m) == []
-    assert q.contents()[0] == door_entry(STOP)
+    assert q.contents()[0] == press_packet(STOP)
     assert len(q.contents()) == size + 1
 
 

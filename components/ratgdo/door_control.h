@@ -79,7 +79,7 @@ public:
     DoorAction door_press_due(DoorAction action);
     // A door press the protocol transmitted, as door_press_due() was given it; the expected
     // direction is DoorControl's from here
-    void door_press_sent(DoorAction action);
+    void door_press_sent(DoorAction action, uint32_t now);
     // A MOTOR_ON from the opener: the motor ran, so a STOPPED after it is not taken for CLOSED
     void door_motor_on() { this->host_()->door_press_.motor_on = true; }
 
@@ -125,6 +125,7 @@ protected:
     void warn_if_press_reverses_(DoorAction action);
 #endif
     bool moving_(DoorState state);
+    float move_ms_(float delta);
     static bool at_rest_(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED; }
     DoorState effective_state_();
 #ifdef RATGDO_USE_ENCODER

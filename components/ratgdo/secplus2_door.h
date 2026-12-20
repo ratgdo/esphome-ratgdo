@@ -53,6 +53,8 @@ public:
 protected:
     // The door, light, lock, obstruction and learn states in a STATUS packet
     void status_received(const Command& cmd);
+    // An OPENINGS or PAIRED_DEVICES reply, which a sync waits for
+    void count_received(const Command& cmd);
 
     // The only way a command goes out
     void queue_command(const Command& cmd);
@@ -63,8 +65,10 @@ protected:
     // All kinds, ALL to ACCESSORY
     void query_paired_devices();
     void clear_paired_devices(PairedDevice kind);
-    void activate_learn();
-    void inactivate_learn();
+    void activate_learn() { this->learn_(LEARN_NIBBLE_ACTIVATE); }
+    void inactivate_learn() { this->learn_(LEARN_NIBBLE_IDLE); }
+    // Sent as the wall control's learn button sends them; the status shows whether learn is on
+    void learn_(uint8_t second_nibble);
 
     // Queues a query for every value still unknown; false once all are known
     bool sync_pass();
@@ -89,12 +93,13 @@ protected:
     void apply_(uint8_t change);
     bool fits_(size_t packets);
     static constexpr size_t LEARN_PACKETS = 3; // two LEARN and the status
+    static constexpr size_t CLEAR_ALL_PACKETS = 10; // four clears, the status and five counts
+    static constexpr size_t CLEAR_ONE_PACKETS = 3; // one clear, the status and its count
 
     Host* host_() { return static_cast<Host*>(this); }
     const Host* host_() const { return static_cast<const Host*>(this); }
 
     void line_busy_(uint32_t now);
-    void line_free_();
 
     // One byte of flags
     struct DoorFlags {
