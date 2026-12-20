@@ -8,7 +8,6 @@ then revalidate, so state stored outside CORE.data would raise false
 Regression test for https://github.com/ratgdo/esphome-ratgdo/issues/625.
 """
 
-from collections.abc import Generator
 from pathlib import Path
 import sys
 
@@ -21,14 +20,6 @@ import esphome.config_validation as cv  # noqa: E402
 from esphome.core import CORE  # noqa: E402
 
 from components.ratgdo import validate_unique  # noqa: E402
-
-
-@pytest.fixture(autouse=True)
-def reset_core() -> Generator[None, None, None]:
-    """Start and leave each test with clean per-run state."""
-    CORE.reset()
-    yield
-    CORE.reset()
 
 
 def test_duplicate_within_run_raises() -> None:

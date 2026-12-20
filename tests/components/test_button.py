@@ -1,6 +1,5 @@
 """Tests for the ratgdo button platform."""
 
-from collections.abc import Generator
 from pathlib import Path
 import sys
 
@@ -9,25 +8,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 import esphome.config_validation as cv  # noqa: E402
-from esphome.core import CORE  # noqa: E402
 import esphome.final_validate as fv  # noqa: E402
 
 from components.ratgdo.button import final_validate  # noqa: E402
 
 
-@pytest.fixture(autouse=True)
-def reset_core() -> Generator[None, None, None]:
-    CORE.reset()
-    yield
-    CORE.reset()
-
-
 def _final_validate(button: dict, hub: dict) -> dict:
-    token = fv.full_config.set({"ratgdo": hub})
-    try:
-        return final_validate(button)
-    finally:
-        fv.full_config.reset(token)
+    fv.full_config.get()["ratgdo"] = hub
+    return final_validate(button)
 
 
 @pytest.mark.parametrize("encoder_key", ["encoder_sensor", "encoder_pin_a"])

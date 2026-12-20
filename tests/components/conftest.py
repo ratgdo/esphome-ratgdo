@@ -1,0 +1,73 @@
+"""Fixtures for component tests, mirroring ESPHome's own test conftest."""
+
+from collections.abc import Callable, Generator
+
+from esphome import config, final_validate
+from esphome.config import Config
+from esphome.const import (
+    KEY_CORE,
+    KEY_TARGET_FRAMEWORK,
+    KEY_TARGET_PLATFORM,
+    PlatformFramework,
+)
+from esphome.core import CORE
+from esphome.types import ConfigType
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def reset_core() -> Generator[None]:
+    """Reset CORE after each test."""
+    yield
+    CORE.reset()
+    CORE.testing_mode = False  # reset() leaves it, so a test enabling it would leak
+
+
+@pytest.fixture(autouse=True)
+def reset_full_config() -> Generator[None]:
+    """Give each test a clean final-validate config and restore it after."""
+    token = final_validate.full_config.set(Config())
+    yield
+    final_validate.full_config.reset(token)
+
+
+@pytest.fixture
+def set_core_config() -> Generator[Callable[..., None]]:
+    """Fixture to set up the core configuration for tests.
+
+    Call it as ``set_core_config(PlatformFramework.ESP32_IDF, platform_data=...)``.
+    """
+
+    def setter(
+        platform_framework: PlatformFramework,
+        /,
+        *,
+        core_data: ConfigType | None = None,
+        platform_data: ConfigType | None = None,
+        full_config: dict[str, ConfigType] | Config | None = None,
+    ) -> None:
+        platform, framework = platform_framework.value
+
+        # Set base core configuration
+        CORE.data[KEY_CORE] = {
+            KEY_TARGET_PLATFORM: platform.value,
+            KEY_TARGET_FRAMEWORK: framework.value,
+        }
+
+        # Update with any additional core data
+        if core_data:
+            CORE.data[KEY_CORE].update(core_data)
+
+        # Set platform-specific data
+        if platform_data:
+            CORE.data[platform.value] = platform_data
+
+        config.path_context.set([])
+        # Production always installs a Config (a FinalValidateConfig), never a plain dict.
+        if not isinstance(full_config, Config):
+            full = Config()
+            full.update(full_config or {})
+            full_config = full
+        final_validate.full_config.set(full_config)
+
+    yield setter
