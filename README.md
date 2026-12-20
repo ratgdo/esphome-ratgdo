@@ -86,7 +86,7 @@ substitutions:
     inverted: true
 ```
 
-To keep the new behaviour and silence the warning, leave out `mode` and set `inverted: false`, as in the D7 example above.
+To keep the new behaviour and silence the warning, leave out `mode` and set `inverted: false`, as in the `obst_sleep_low` example above.
 
 ### Security+ 1.0 opener with no wall panel
 
