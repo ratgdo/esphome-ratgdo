@@ -58,12 +58,16 @@ PLATFORM_TYPES = [
 def _platform_validator(platform: str) -> Callable[[ConfigType], ConfigType]:
     """Return the unique type validator wired into a platform's CONFIG_SCHEMA."""
     schema = import_module(f"components.ratgdo.{platform}").CONFIG_SCHEMA
-    (validator,) = (
+    found = [
         v
         for v in schema.validators
         if getattr(v, "__qualname__", "").startswith("unique_type_validator.")
+    ]
+    assert len(found) == 1, (
+        f"expected exactly one unique_type_validator in {platform}'s"
+        f" CONFIG_SCHEMA validators, found {len(found)}"
     )
-    return validator
+    return found[0]
 
 
 @pytest.mark.parametrize(("platform", "entity_type", "message"), PLATFORM_TYPES)
