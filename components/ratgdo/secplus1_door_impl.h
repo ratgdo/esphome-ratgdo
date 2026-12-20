@@ -6,10 +6,9 @@
 // DoorControl (TAG, scheduler_ids, the ESP_LOG macros, millis()) plus DOOR_STATE_CALLBACK_TIMEOUT.
 // Host supplies door_state, maybe_door_state, light_state, maybe_light_state, lock_state,
 // maybe_lock_state, flags_ (door_moving, is_0x37_panel, wall_panel_starting), on_door_state_,
-// wall_panel_emulation_state_, wall_panel_emulation_start_, last_status_query_, light_command_at_,
-// light_presses_queued_, light_press_echo_ (not on ESP8266), enqueue_transmit(), pending_tx(), do_transmit_if_pending(), transmit_byte(),
-// ratgdo_->received() for each state and scheduler_->set_timeout() / cancel_timeout() taking
-// ratgdo_ as the component.
+// wall_panel_emulation_state_, wall_panel_emulation_start_, last_status_query_, enqueue_transmit(),
+// pending_tx(), do_transmit_if_pending(), transmit_byte(), ratgdo_->received() for each state and
+// scheduler_->set_timeout() / cancel_timeout() taking ratgdo_ as the component.
 
 #ifdef RATGDO_SECPLUS1_DOOR_IMPL
 
@@ -133,7 +132,7 @@ void Secplus1Door<Host>::light_action(LightAction action)
             state = state == LightState::ON ? LightState::OFF : LightState::ON;
         }
         // Until the press goes out the polled status is the old state, however long the bus delays it
-        this->host_()->light_presses_queued_++;
+        this->light_presses_queued_++;
         this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS);
     }
 }
@@ -141,8 +140,7 @@ void Secplus1Door<Host>::light_action(LightAction action)
 template <typename Host>
 bool Secplus1Door<Host>::light_settling()
 {
-    uint32_t command_at = this->host_()->light_command_at_;
-    return this->host_()->light_presses_queued_ != 0 || (command_at != 0 && millis() - command_at < LIGHT_SETTLE_TIMEOUT);
+    return this->light_presses_queued_ != 0 || (this->light_command_at_ != 0 && millis() - this->light_command_at_ < LIGHT_SETTLE_TIMEOUT);
 }
 
 template <typename Host>
@@ -270,6 +268,10 @@ template <typename Host>
 void Secplus1Door<Host>::command_sent(CommandType cmd)
 {
     auto now = millis();
+#ifndef USE_ESP8266
+    // Only a light press has an echo to drop; any other byte going out clears it
+    this->light_press_echo_ = false;
+#endif
     if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
         this->host_()->enqueue_transmit(CommandType::TOGGLE_DOOR_RELEASE, now + 500);
     } else if (cmd == CommandType::TOGGLE_LIGHT_PRESS) {
@@ -277,18 +279,18 @@ void Secplus1Door<Host>::command_sent(CommandType cmd)
         // release; a wall panel keeps sending the release, so send it twice
         this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_RELEASE, now + 250);
         this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_RELEASE, now + 500);
+        if (this->light_presses_queued_ != 0) {
+            this->light_presses_queued_--;
+        }
+#ifndef USE_ESP8266
+        // Its echo is read before the release goes out
+        this->light_press_echo_ = true;
+#endif
+        this->light_command_at_ = now;
+    } else if (cmd == CommandType::TOGGLE_LIGHT_RELEASE) {
+        this->light_command_at_ = now;
     } else if (cmd == CommandType::TOGGLE_LOCK_PRESS) {
         this->host_()->enqueue_transmit(CommandType::TOGGLE_LOCK_RELEASE, now + 3500);
-    }
-    if (cmd == CommandType::TOGGLE_LIGHT_PRESS && this->host_()->light_presses_queued_ != 0) {
-        this->host_()->light_presses_queued_--;
-    }
-#ifndef USE_ESP8266
-    // Its echo is read before the release goes out
-    this->host_()->light_press_echo_ = cmd == CommandType::TOGGLE_LIGHT_PRESS;
-#endif
-    if (cmd == CommandType::TOGGLE_LIGHT_PRESS || cmd == CommandType::TOGGLE_LIGHT_RELEASE) {
-        this->host_()->light_command_at_ = now;
     }
 }
 
@@ -321,16 +323,11 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
     } else if (cmd.req == CommandType::QUERY_OTHER_STATUS) {
         LightState light_state = to_LightState((cmd.resp >> 2) & 1, LightState::UNKNOWN);
 
-        uint32_t& command_at = this->host_()->light_command_at_;
-        if (this->light_settling()) {
-            // Still settling after a light toggle: remember the reading, publish nothing
-            this->host_()->maybe_light_state = light_state;
-        } else if (command_at == 0 && !this->host_()->flags_.is_0x37_panel && light_state != this->host_()->maybe_light_state) {
-            this->host_()->maybe_light_state = light_state;
-        } else {
-            // The first reading after the settle window is published as is, then two polls confirm again
-            command_at = 0;
-            this->host_()->maybe_light_state = light_state;
+        // The first reading after a light settle window is published as is, then two polls confirm again
+        bool publish = !this->light_settling() && (this->light_command_at_ != 0 || this->host_()->flags_.is_0x37_panel || light_state == this->host_()->maybe_light_state);
+        this->host_()->maybe_light_state = light_state;
+        if (publish) {
+            this->light_command_at_ = 0;
             this->host_()->light_state = light_state;
             this->parent_()->received(light_state);
         }
@@ -348,8 +345,8 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
     } else if (cmd.req == CommandType::TOGGLE_LIGHT_PRESS) {
 #ifndef USE_ESP8266
         // The ESP32 UART reads back ratgdo's own press (the ESP8266 drops its echoes in read_command())
-        if (this->host_()->light_press_echo_) {
-            this->host_()->light_press_echo_ = false;
+        if (this->light_press_echo_) {
+            this->light_press_echo_ = false;
             return;
         }
 #endif

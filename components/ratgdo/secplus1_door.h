@@ -46,7 +46,7 @@ struct RxCommand {
     }
 };
 
-enum class WallPanelEmulationState {
+enum class WallPanelEmulationState : uint8_t {
     WAITING,
     RUNNING,
 };
@@ -65,7 +65,7 @@ static constexpr uint32_t LIGHT_SETTLE_TIMEOUT = 2000;
 // The door command sequencing, door status, received command and wall panel emulation handling
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
-// Secplus1 on the device. The state still lives in Host. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp.
+// Secplus1 on the device. The state still lives in Host, apart from the light settle state. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp.
 template <typename Host>
 class Secplus1Door {
 public:
@@ -115,6 +115,12 @@ protected:
     Host* host_() { return static_cast<Host*>(this); }
     // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
     auto* parent_() { return this->host_()->ratgdo_; }
+
+    uint32_t light_command_at_ { 0 }; // start of the light settle window, 0 for none
+    uint8_t light_presses_queued_ { 0 };
+#ifndef USE_ESP8266
+    bool light_press_echo_ { false }; // a light press went out and its echo is not read yet
+#endif
 };
 
 } // namespace esphome::ratgdo::secplus1

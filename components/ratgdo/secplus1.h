@@ -88,7 +88,17 @@ protected:
     void toggle_lock();
     void query_status();
 
-    // Pointers first (4-byte aligned)
+    // Two 1-byte members first: they fill the padding after Secplus1Door's light fields
+    WallPanelEmulationState wall_panel_emulation_state_ { WallPanelEmulationState::WAITING };
+    struct {
+        uint8_t door_moving : 1;
+        uint8_t wall_panel_starting : 1;
+        uint8_t is_0x37_panel : 1;
+        uint8_t rx_reading_msg : 1;
+        uint8_t reserved : 4; // Reserved for future use
+    } flags_ { 0 };
+
+    // Pointers (4-byte aligned)
     InternalGPIOPin* tx_pin_;
     InternalGPIOPin* rx_pin_;
     RATGDOComponent* ratgdo_;
@@ -99,7 +109,6 @@ protected:
     uint32_t last_rx_ { 0 };
     uint32_t last_tx_ { 0 };
     uint32_t last_status_query_ { 0 };
-    uint32_t light_command_at_ { 0 }; // start of the light settle window, 0 for none
 
     // Larger structures
     std::priority_queue<TxCommand, std::vector<TxCommand>, FirstToSend> pending_tx_;
@@ -122,18 +131,6 @@ protected:
     LightState maybe_light_state { LightState::UNKNOWN };
     LockState maybe_lock_state { LockState::UNKNOWN };
     DoorState maybe_door_state { DoorState::UNKNOWN };
-    WallPanelEmulationState wall_panel_emulation_state_ { WallPanelEmulationState::WAITING };
-    uint8_t light_presses_queued_ { 0 };
-#ifndef USE_ESP8266
-    bool light_press_echo_ { false }; // a light press went out and its echo is not read yet
-#endif
-    struct {
-        uint8_t door_moving : 1;
-        uint8_t wall_panel_starting : 1;
-        uint8_t is_0x37_panel : 1;
-        uint8_t rx_reading_msg : 1;
-        uint8_t reserved : 4; // Reserved for future use
-    } flags_ { 0 };
 };
 
 } // namespace esphome::ratgdo::secplus1
