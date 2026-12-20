@@ -270,8 +270,8 @@ void Secplus2::handle_command(const Command& cmd)
         this->count_received(cmd);
     } else if (cmd.type() == CommandType::BATTERY_STATUS) {
         this->ratgdo_->received(to_BatteryState(cmd.byte1, BatteryState::UNKNOWN));
-    } else {
-        this->ttc_received(cmd); // the TTC reports; it ignores anything else
+    } else if (is_ttc_packet(cmd.type())) {
+        this->ttc_received(cmd);
     }
 
     ESP_LOG1(TAG, "Done handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type())));

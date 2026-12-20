@@ -286,20 +286,12 @@ namespace ratgdo {
         // Secplus2::handle_command() for the reports the tests send
         void handle_(const secplus2::Command& cmd)
         {
-            switch (cmd.type()) {
-            case secplus2::CommandType::STATUS:
+            if (cmd.type() == secplus2::CommandType::STATUS) {
                 this->status_received(cmd);
-                break;
-            case secplus2::CommandType::TTC_STATE:
-            case secplus2::CommandType::TTC_LIMIT:
-            case secplus2::CommandType::TTC_COUNTDOWN:
-            case secplus2::CommandType::TTC_SET_LIMIT:
-            case secplus2::CommandType::TTC_GET_STATE:
+            } else if (secplus2::is_ttc_packet(cmd.type())) {
                 this->ttc_received(cmd); // as Secplus2::handle_command() passes them on
-                break;
-            default:
+            } else {
                 this->count_received(cmd);
-                break;
             }
         }
 

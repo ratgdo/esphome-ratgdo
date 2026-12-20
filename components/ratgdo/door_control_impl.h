@@ -900,6 +900,24 @@ DoorState DoorControl<Host>::effective_state_()
 
 #ifdef PROTOCOL_SECPLUSV2
 template <typename Host>
+const LogString* DoorControl<Host>::door_not_idle_reason(const LogString** door)
+{
+    const DoorState state = this->effective_state_();
+    if (state != DoorState::CLOSED) {
+        // A LogString on ESP8266 and a plain string elsewhere (ENUM_STR_RET)
+        *door = reinterpret_cast<const LogString*>(DoorState_to_string(state));
+        return LOG_STR("the door is ");
+    }
+    if (this->host_()->door_pending_ != DoorPending::NONE) {
+        return LOG_STR("a door command is waiting to go out");
+    }
+    if (*this->host_()->motor_state == MotorState::ON) {
+        return LOG_STR("the motor is running");
+    }
+    return nullptr;
+}
+
+template <typename Host>
 void DoorControl<Host>::door_press_sent(DoorAction action, uint32_t now)
 {
     auto& press = this->host_()->door_press_;

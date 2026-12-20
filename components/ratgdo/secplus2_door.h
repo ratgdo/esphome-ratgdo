@@ -78,13 +78,13 @@ public:
         const TtcState state = *ratgdo->ttc_state;
         if (state == TtcState::TTC_UNKNOWN) {
             this->door_flags_.ttc_sync_querying = true;
-            this->query_ttc_(TTC_QUERY_TRIES);
+            this->query_ttc_(CommandType::TTC_GET_STATE, TTC_QUERY_TRIES);
         }
         if (*ratgdo->ttc_limit == TTC_SECONDS_UNKNOWN) {
-            this->queue_command(Command(CommandType::TTC_GET_LIMIT, TTC_NIBBLE));
+            this->queue_command(ttc_command(CommandType::TTC_GET_LIMIT));
         }
         if (state == TtcState::TTC_UNKNOWN || state == TtcState::TTC_ENABLED_COUNTING) {
-            this->queue_command(Command(CommandType::TTC_GET_COUNTDOWN, TTC_NIBBLE));
+            this->queue_command(ttc_command(CommandType::TTC_GET_COUNTDOWN));
         }
     }
     // A reply to a sync query: the opener accepts the code, so no jump for the rest of the sync
@@ -157,8 +157,17 @@ protected:
     }
 
     bool has_queued_packet() const { return !this->queue_.empty() || this->door_flags_.release_pending; }
+    // A door command is queued, or a press went out and its release is next
+    bool door_command_in_flight_() const { return this->queue_.has_door() || this->door_flags_.release_pending; }
     // DoorControl's hook for a door command the queue removed (what CommandQueue returns)
     void apply_(DoorAction removed);
+    // Once nothing is queued, nothing waits for the line
+    void clear_line_busy_if_idle_()
+    {
+        if (!this->has_queued_packet()) {
+            this->door_flags_.line_busy = false;
+        }
+    }
     bool fits_(size_t packets);
     static constexpr size_t LEARN_PACKETS = 3; // two LEARN and the status
     static constexpr size_t CLEAR_ALL_PACKETS = 10; // four clears, the status and five counts
@@ -174,24 +183,32 @@ protected:
     void packet_sent_(const Command& cmd);
     void queue_flushed_();
 
-    // Queries the TTC state, again every TTC_QUERY_RETRY_MS until a reply ends it or the tries run
-    // out: a sync's while the state is unknown, a hold request's before and after its toggle, or a
-    // limit request's after its packet went out (the limit, or the state for Off)
-    void query_ttc_(uint8_t tries);
+    // Sends this TTC query (TTC_GET_STATE or TTC_GET_LIMIT), again every TTC_QUERY_RETRY_MS until a
+    // reply ends it or the tries run out: a sync's while the state is unknown, a hold request's
+    // before and after its toggle, or a limit request's read-back
+    void query_ttc_(CommandType type, uint8_t tries);
     bool ttc_limit_phase_() const { return this->door_flags_.ttc_phase >= TtcPhase::LIMIT_QUEUED; }
-    // What a request's queries ask for, bound when they are scheduled (ttc_query_limit): a limit
-    // request's for a time reads the limit back, then (sent while Disabled) the state; Off, a hold
-    // request and a sync read the state
-    CommandType ttc_query_type_() const { return this->door_flags_.ttc_query_limit ? CommandType::TTC_GET_LIMIT : CommandType::TTC_GET_STATE; }
+    // A limit request's packet: the limit, or the disable action for Off
+    static bool is_ttc_limit_packet_(const Command& cmd)
+    {
+        return cmd.type() == CommandType::TTC_SET_LIMIT || (cmd.type() == CommandType::TTC_ACTION && cmd.byte1 == TTC_ACTION_DISABLE);
+    }
+    // What a limit request's read-back asks for (ttc_read_back_limit): a time reads the limit back,
+    // then (sent while disabled) the state; Off reads the state
+    CommandType ttc_read_back_type_() const
+    {
+        return this->door_flags_.ttc_read_back_limit ? CommandType::TTC_GET_LIMIT : CommandType::TTC_GET_STATE;
+    }
     // Schedules a limit request's read-back query of this type
     void ttc_read_back_(bool limit, uint32_t delay_ms);
     // A limit request whose read-back query (of this type) went out: the next reply to it decides
     bool ttc_confirming_with_(CommandType query) const
     {
-        return this->door_flags_.ttc_phase == TtcPhase::LIMIT_CONFIRMING && this->ttc_query_type_() == query;
+        return this->door_flags_.ttc_phase == TtcPhase::LIMIT_CONFIRMING && this->ttc_read_back_type_() == query;
     }
-    // Ends a limit request on its read-back: confirmed, or the select goes back to the opener's value
-    void ttc_limit_checked_(bool confirmed, uint16_t reported);
+    // Ends a limit request whose read-back shows it took. One that did not logs why and ends with
+    // end_ttc_request_(), which puts the select back on the opener's value; never resent
+    void ttc_limit_confirmed_();
     // Whether the state shows the requested hold
     bool ttc_shows_request_(TtcState state) const { return ttc_is_holding(state) == this->door_flags_.ttc_hold_requested; }
     // Ends the request; end_ttc_request_() also publishes the reported state (or limit) again
@@ -234,10 +251,9 @@ protected:
         uint8_t press_nibble : 4; // the last press's DoorAction, for its release
         bool ttc_hold_requested : 1; // what the hold request asks for
         bool ttc_state_seen : 1; // a TTC_STATE arrived since its toggle went out
-        bool ttc_query_limit : 1; // the request's queries ask for the limit, not the state
+        bool ttc_read_back_limit : 1; // a limit request's read-back asks for the limit, not the state
         bool ttc_sync_querying : 1; // the sync's state queries are unanswered
         bool ttc_read_back_due : 1; // a limit request's read-back query is queued, not yet sent
-        bool ttc_wall_control_answered : 1; // another device answered the opener's pending check
     };
 
     // Largest first, so no padding is left between them

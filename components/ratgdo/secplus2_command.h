@@ -112,6 +112,28 @@ static constexpr uint8_t TTC_ACTION_DISABLE = 0x05;
 // TTC_STATE byte1 a wall control answers the opener's TTC_GET_STATE with; not a TtcState
 static constexpr uint8_t TTC_WALL_CONTROL_ACK = 0x01;
 
+inline Command ttc_command(CommandType type, uint8_t byte1 = 0, uint8_t byte2 = 0) { return Command(type, TTC_NIBBLE, byte1, byte2); }
+// The auto close limit in seconds, high byte first as TTC_LIMIT reports it
+inline Command ttc_set_limit_command(uint16_t seconds)
+{
+    return ttc_command(CommandType::TTC_SET_LIMIT, static_cast<uint8_t>(seconds >> 8), static_cast<uint8_t>(seconds & 0xff));
+}
+// The packets Secplus2Door::ttc_received() handles: the opener's TTC reports and checks, and a
+// limit another device (a wall control) sets
+inline bool is_ttc_packet(CommandType type)
+{
+    switch (type) {
+    case CommandType::TTC_STATE:
+    case CommandType::TTC_LIMIT:
+    case CommandType::TTC_COUNTDOWN:
+    case CommandType::TTC_SET_LIMIT:
+    case CommandType::TTC_GET_STATE:
+        return true;
+    default:
+        return false;
+    }
+}
+
 // LEARN nibbles, as the wall control's learn button sends them
 static constexpr uint8_t LEARN_NIBBLE_IDLE = 0;
 static constexpr uint8_t LEARN_NIBBLE_ACTIVATE = 1;
