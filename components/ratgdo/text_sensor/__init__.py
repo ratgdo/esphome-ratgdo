@@ -7,11 +7,9 @@ from esphome.types import ConfigType
 
 from .. import (
     CONF_RATGDO_ID,
-    ENTITY_SETUP,
     RATGDO_CLIENT_SCHMEA,
     TTC_COUNTDOWN_PUBLISHER,
     TTC_STATE_PUBLISHER,
-    TtcState,
     add_entity_dump,
     observe,
     ratgdo_ns,
@@ -26,7 +24,10 @@ CONF_TYPE = "type"
 # a time component), as a UTC timestamp Home Assistant shows as a time; unknown while it is not
 # counting, and without a time component
 CONF_TTC_CLOSE_AT = "ttc_close_at"
-publish_ttc_state = ratgdo_ns.publish_ttc_state
+TtcStateLabels = ratgdo_ns.TtcStateLabels
+# The whole TtcState byte (0x00 to 0x0E); 0x0F and anything past the table shows Unknown (0). The
+# hub only passes decoded states: a wall control's 0x01 answer never reaches the publisher
+TTC_STATE_FIELD = cg.RegisterField(register=0, mask=0x0F, on=())
 CONF_CLOSE_AT_ID = "close_at_id"
 publish_ttc_close_at = ratgdo_ns.publish_ttc_close_at
 TtcCloseAt = ratgdo_ns.class_("TtcCloseAt")
@@ -76,9 +77,16 @@ async def to_code(config: ConfigType) -> None:
             hub, text_sensor.text_sensor_ns.log_text_sensor, "Auto Close At", var
         )
         return
-    TTC_STATE_PUBLISHER.add(
-        hub, publish_ttc_state(sensor, TTC_STATE_PUBLISHER.param("state"))
+    # Published only when the state changes, from one static byte
+    state = TTC_STATE_PUBLISHER.param("state")
+    text_sensor.add_table_on_change(
+        TTC_STATE_PUBLISHER,
+        hub,
+        var,
+        cg.MockObj(f"std::array<uint8_t, 1>{{static_cast<uint8_t>({state})}}"),
+        TTC_STATE_FIELD,
+        table=TtcStateLabels,
+        fallback=0,
     )
-    ENTITY_SETUP.add(hub, publish_ttc_state(sensor, TtcState.TTC_UNKNOWN))
     observe("ttc_state")
     add_entity_dump(hub, text_sensor.text_sensor_ns.log_text_sensor, "TTC State", var)

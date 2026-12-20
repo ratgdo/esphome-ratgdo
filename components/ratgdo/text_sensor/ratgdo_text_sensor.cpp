@@ -3,11 +3,6 @@
 
 namespace esphome::ratgdo {
 
-void publish_ttc_state(text_sensor::TextSensor* sensor, TtcState state)
-{
-    sensor->publish_state(TtcStateLabels::get_progmem_str(state, TtcState::TTC_UNKNOWN));
-}
-
 void publish_ttc_close_at(text_sensor::TextSensor* sensor, TtcCloseAt* close_at, uint16_t countdown)
 {
     char text[TtcCloseAt::TEXT_SIZE];
