@@ -45,9 +45,9 @@ The ESPHome firmware will allow you to open the door to any position after calib
 
 Most ESP32 boards use the **ESP-IDF** framework. The project originally depended on Arduino, but PR [#577](https://github.com/ratgdo/esphome-ratgdo/pull/577) replaced the SoftwareSerial dependency with hardware UART and RMT peripherals, eliminating the need for Arduino on ESP32. Removing the Arduino layer saves ~1.5KB RAM and ~44KB flash since Arduino is built as an IDF component on top of ESP-IDF, and the smaller firmware means faster OTA updates.
 
-The **v3.2 Disco** board uses the Arduino framework because its VL53L4CX distance sensor library and Wire I2C library require it.
+All ESP32 boards, including the **v3.2 Disco**, use ESP-IDF. The Disco reads its VL53L4CX distance sensor with ESPHome's built-in `vl53l4cx` sensor, so ESPHome 2026.12.0 or later is required.
 
-ESP8266 boards continue to use the Arduino framework as ESPHome requires it on that platform.
+ESP8266 boards continue to use the Arduino framework as ESPHome requires it on that platform. Since ESPHome 2026.12.0 they talk to the opener through ESPHome's own software UART, set up by the `uart:` block in each ESP8266 board yaml. A board yaml saved before then needs that block; re-import it from the [web installer](https://ratgdo.github.io/esphome-ratgdo/).
 
 ## Troubleshooting
 
@@ -64,3 +64,33 @@ ratgdo:
 ```
 
 The `id` must match the `id` of the existing `ratgdo` component in your config (e.g. `ratgdov25` for v2.5 boards). This setting tells the obstruction sensor to treat LOW as the "asleep" state instead of the ESP32 default of HIGH.
+
+### Security+ 1.0 opener with no wall panel
+
+On a Security+ 1.0 opener, ratgdo listens for about 35 seconds after boot for a wall panel before it starts emulating one, so the door, light and lock states arrive late after every restart. If no wall panel is connected, skip that search:
+
+```yaml
+ratgdo:
+  id: ratgdov25
+  force_emulate: true
+```
+
+As above, the `id` must match your existing `ratgdo` component. Only use this when no wall panel is wired to the opener: with a panel attached, ratgdo and the panel both poll the opener and their messages can collide on the shared wire.
+
+### Diagnostic log level
+
+Each device exposes a **Log level** diagnostic selector in the Web UI and Home Assistant:
+
+- `Normal`: Default runtime logging.
+- `Verbose`: Adds protocol packet decoding and door position traces.
+- `Verbose with distance` (only with a distance sensor, such as the v3.2 Disco): Also logs each distance reading and the vehicle presence calculation (`pct_in_range` and `Off counter`).
+
+These levels apply to the default `DEBUG` logger level. A build with the logger set to `VERBOSE` or above logs all of these lines whatever the selection.
+
+The selected log level is not saved to flash and resets to `Normal` on reboot.
+
+### Motion sensor never turns on (Security+ 2.0)
+
+Neither the ratgdo nor the garage door opener has a motion sensor of its own; the sensor is in the wall panel. When a motion-detecting Security+ 2.0 wall panel (such as the LiftMaster 880LMW, 881LMW or 886LMW) sees motion, it sends a motion packet so the opener turns on its light, and the ratgdo reports that packet as motion. If the wall panel's motion sensor is turned off, or the wall panel has none, no motion packets are sent and the sensor stays clear.
+
+To fix this, turn the motion sensor on in the wall panel's settings (see its manual). On the 880LMW it is under LIGHT SETTINGS in the Settings menu. Each detection shows as a short pulse of about 3 seconds. Turning the motion sensor on also makes the opener light come on whenever the wall panel detects motion; the motion sensor cannot be used without that.

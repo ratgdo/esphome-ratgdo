@@ -15,33 +15,39 @@
 #include "common.h"
 #include "ratgdo_state.h"
 
-#ifdef PROTOCOL_DRYCONTACT
-#include "dry_contact.h"
-#endif
-#ifdef PROTOCOL_SECPLUSV1
-#include "secplus1.h"
-#endif
-#ifdef PROTOCOL_SECPLUSV2
-#include "secplus2.h"
-#endif
-
 #include "esphome/core/application.h"
 #include "esphome/core/gpio.h"
+#include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
+#include "esphome/core/preferences.h"
 
 namespace esphome::ratgdo {
 
+LogLevel log_level = LOG_LEVEL_NORMAL;
+
 using namespace protocol;
 
-static const char* const TAG = "ratgdo";
+ESPHOME_LOG_TAG(TAG, "ratgdo");
 static constexpr int SYNC_DELAY = 1000;
-// Door state updates arrive over UART every ~200-400ms during movement.
-// 2 seconds gives ample margin for slow openers while still expiring
-// stale callbacks before a user could reasonably trigger an unrelated
-// door state change.
+// How long a command queued behind a STOP waits for the door to report it stopped
+// (Security+ 1.0 has its own). Status updates arrive every
+// ~200-400 ms during movement, so 2 seconds gives ample margin.
+#ifndef PROTOCOL_SECPLUSV2
 static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
+#endif
+// A position move shorter than this is skipped: its STOP would go out before the opener has taken
+// the move (a Security+ 2.0 press is released after 150 ms, a dry contact pulse lasts 500 ms)
+static constexpr float MIN_POSITION_MOVE_MS = 1000;
 
 using namespace scheduler_ids;
+} // namespace esphome::ratgdo
+
+#define RATGDO_DOOR_CONTROL_IMPL
+#include "door_control_impl.h"
+
+namespace esphome::ratgdo {
+
+template class DoorControl<RATGDOComponent>;
 
 void log_subscriber_overflow(const LogString* observable_name, uint32_t max)
 {
@@ -65,11 +71,17 @@ static constexpr int PRESENCE_OBSTRUCTION_TIMEOUT = 15000; // How long after an 
 
 void RATGDOComponent::setup()
 {
+#if !defined(USE_ESP8266) || defined(PROTOCOL_DRYCONTACT)
+    // On ESP8266 the uart: block already set these pins up for Security+
+    // ESP32 Security+ 1.0: RatgdoUART::begin() drives TX low itself
+#if !defined(USE_ESP32) || !defined(PROTOCOL_SECPLUSV1)
     this->output_gdo_pin_->setup();
     this->output_gdo_pin_->pin_mode(gpio::FLAG_OUTPUT);
+#endif
 
     this->input_gdo_pin_->setup();
     this->input_gdo_pin_->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
+#endif
 
     this->input_obst_pin_->setup();
 #ifdef USE_ESP32
@@ -81,8 +93,28 @@ void RATGDOComponent::setup()
         &this->isr_store_,
         gpio::INTERRUPT_FALLING_EDGE);
 
-    this->protocol_->setup(this, &App.scheduler, this->input_gdo_pin_,
+    this->protocol_.setup(this, &App.scheduler, this->input_gdo_pin_,
         this->output_gdo_pin_);
+
+#ifdef RATGDO_USE_ENCODER
+    if (encoder_sensor_ != nullptr && enc_pin_a_ != nullptr) {
+        enc_pin_a_->setup();
+        enc_pin_b_->setup();
+        isr_store_.enc_pin_a = enc_pin_a_->to_isr();
+        isr_store_.enc_pin_b = enc_pin_b_->to_isr();
+        enc_pin_a_->attach_interrupt(RATGDOStore::isr_encoder, &isr_store_, gpio::INTERRUPT_ANY_EDGE);
+        enc_pin_b_->attach_interrupt(RATGDOStore::isr_encoder, &isr_store_, gpio::INTERRUPT_ANY_EDGE);
+        // Initialise prev_state from the actual pin levels so the first ISR fire
+        // gets a valid transition rather than always-from-00.
+        bool pa = enc_pin_a_->digital_read();
+        bool pb = enc_pin_b_->digital_read();
+        {
+            InterruptLock lock;
+            isr_store_.enc_prev_state = (static_cast<uint8_t>(pa) << 1) | static_cast<uint8_t>(pb);
+            isr_store_.enc_delta = 0;
+        }
+    }
+#endif
 
     // many things happening at startup, use some delay for sync
     this->set_timeout(SYNC_DELAY, [this] { this->sync(); });
@@ -129,31 +161,40 @@ void RATGDOComponent::setup()
         this->last_door_state_for_presence_ = state;
 #endif
     });
-}
 
-// initializing protocol, this gets called before setup() because
-// its children components might require that
-void RATGDOComponent::init_protocol()
-{
-#ifdef PROTOCOL_SECPLUSV2
-    this->protocol_ = new secplus2::Secplus2();
-#endif
-#ifdef PROTOCOL_SECPLUSV1
-    this->protocol_ = new secplus1::Secplus1();
-#endif
-#ifdef PROTOCOL_DRYCONTACT
-    this->protocol_ = new dry_contact::DryContact();
+#ifdef RATGDO_USE_ENTITY_PUBLISHERS
+    if (this->entity_setup_publisher_ != nullptr)
+        this->entity_setup_publisher_();
 #endif
 }
 
 void RATGDOComponent::loop()
 {
-    // obstruction_loop() must run before protocol_->loop() because it uses
-    // App.get_loop_component_start_time() and protocol_->loop() may block
+    // obstruction_loop() must run before protocol_.loop() because it uses
+    // App.get_loop_component_start_time() and protocol_.loop() may block
     // for up to 1.3ms (secplus2 transmit collision wait), which would make
     // the cached timestamp stale.
     this->obstruction_loop();
-    this->protocol_->loop();
+    this->protocol_.loop();
+
+#ifdef RATGDO_USE_ENCODER
+    if (encoder_sensor_ != nullptr) {
+        // debounce encoder signals
+        static uint32_t last_enc_drain_ms = 0;
+        uint32_t now_ms = millis();
+        if (now_ms - last_enc_drain_ms >= 100) {
+            last_enc_drain_ms = now_ms;
+            int16_t delta;
+            {
+                InterruptLock lock;
+                delta = isr_store_.enc_delta;
+                isr_store_.enc_delta = 0;
+            }
+            if (delta != 0)
+                on_encoder_update(enc_last_ + delta);
+        }
+    }
+#endif
 }
 
 void RATGDOComponent::dump_config()
@@ -162,108 +203,16 @@ void RATGDOComponent::dump_config()
     LOG_PIN("  Output GDO Pin: ", this->output_gdo_pin_);
     LOG_PIN("  Input GDO Pin: ", this->input_gdo_pin_);
     LOG_PIN("  Input Obstruction Pin: ", this->input_obst_pin_);
-    this->protocol_->dump_config();
+    this->protocol_.dump_config();
+#ifdef RATGDO_USE_ENTITY_PUBLISHERS
+    if (this->entity_dump_publisher_ != nullptr)
+        this->entity_dump_publisher_(TAG);
+#endif
 }
 
 void RATGDOComponent::on_shutdown()
 {
-    if (this->protocol_ != nullptr) {
-        this->protocol_->on_shutdown();
-    }
-}
-
-void RATGDOComponent::received(const DoorState door_state)
-{
-    ESP_LOGD(TAG, "Door state=%s", LOG_STR_ARG(DoorState_to_string(door_state)));
-
-    auto prev_door_state = *this->door_state;
-
-    if (prev_door_state == door_state) {
-        return;
-    }
-
-    // opening duration calibration
-    if (*this->opening_duration == 0) {
-        if (door_state == DoorState::OPENING && prev_door_state == DoorState::CLOSED) {
-            this->start_opening = millis();
-        }
-        if (door_state == DoorState::OPEN && prev_door_state == DoorState::OPENING && this->start_opening > 0) {
-            auto duration = (millis() - this->start_opening) / 1000;
-            this->set_opening_duration(round(duration * 10) / 10);
-        }
-        if (door_state == DoorState::STOPPED) {
-            this->start_opening = -1;
-        }
-    }
-    // closing duration calibration
-    if (*this->closing_duration == 0) {
-        if (door_state == DoorState::CLOSING && prev_door_state == DoorState::OPEN) {
-            this->start_closing = millis();
-        }
-        if (door_state == DoorState::CLOSED && prev_door_state == DoorState::CLOSING && this->start_closing > 0) {
-            auto duration = (millis() - this->start_closing) / 1000;
-            this->set_closing_duration(round(duration * 10) / 10);
-        }
-        if (door_state == DoorState::STOPPED) {
-            this->start_closing = -1;
-        }
-    }
-
-    if (door_state == DoorState::OPENING) {
-        // door started opening
-        if (prev_door_state == DoorState::CLOSING) {
-            this->door_position_update();
-            this->cancel_position_sync_callbacks();
-            this->door_move_delta = DOOR_DELTA_UNKNOWN;
-        }
-        this->door_start_moving = millis();
-        this->door_start_position = *this->door_position;
-        if (this->door_move_delta == DOOR_DELTA_UNKNOWN) {
-            this->door_move_delta = 1.0 - this->door_start_position;
-        }
-        if (*this->opening_duration != 0) {
-            this->schedule_door_position_sync();
-        }
-    } else if (door_state == DoorState::CLOSING) {
-        // door started closing
-        if (prev_door_state == DoorState::OPENING) {
-            this->door_position_update();
-            this->cancel_position_sync_callbacks();
-            this->door_move_delta = DOOR_DELTA_UNKNOWN;
-        }
-        this->door_start_moving = millis();
-        this->door_start_position = *this->door_position;
-        if (this->door_move_delta == DOOR_DELTA_UNKNOWN) {
-            this->door_move_delta = 0.0 - this->door_start_position;
-        }
-        if (*this->closing_duration != 0) {
-            this->schedule_door_position_sync();
-        }
-    } else if (door_state == DoorState::STOPPED) {
-        this->door_position_update();
-        if (*this->door_position == DOOR_POSITION_UNKNOWN) {
-            this->door_position = 0.5; // best guess
-        }
-        this->cancel_position_sync_callbacks();
-        this->cancel_timeout(TIMEOUT_DOOR_QUERY_STATE);
-    } else if (door_state == DoorState::OPEN) {
-        this->door_position = 1.0;
-        this->cancel_position_sync_callbacks();
-    } else if (door_state == DoorState::CLOSED) {
-        this->door_position = 0.0;
-        this->cancel_position_sync_callbacks();
-    }
-
-    if (door_state == DoorState::OPEN || door_state == DoorState::CLOSED || door_state == DoorState::STOPPED) {
-        this->motor_state = MotorState::OFF;
-    }
-
-    if (door_state == DoorState::CLOSED && door_state != prev_door_state) {
-        this->query_openings();
-    }
-
-    this->door_state = door_state;
-    this->on_door_state_.trigger(door_state);
+    this->protocol_.on_shutdown();
 }
 
 void RATGDOComponent::received(const LearnState learn_state)
@@ -299,7 +248,7 @@ void RATGDOComponent::received(const ObstructionState obstruction_state)
 {
     if (!this->flags_.obstruction_sensor_detected) {
         ESP_LOGD(TAG, "Obstruction: state=%s",
-            LOG_STR_ARG(ObstructionState_to_string(*this->obstruction_state)));
+            LOG_STR_ARG(ObstructionState_to_string(obstruction_state)));
 
         this->obstruction_state = obstruction_state;
         // This isn't very fast to update, but its still better
@@ -311,21 +260,21 @@ void RATGDOComponent::received(const ObstructionState obstruction_state)
 void RATGDOComponent::received(const MotorState motor_state)
 {
     ESP_LOGD(TAG, "Motor: state=%s",
-        LOG_STR_ARG(MotorState_to_string(*this->motor_state)));
+        LOG_STR_ARG(MotorState_to_string(motor_state)));
     this->motor_state = motor_state;
 }
 
 void RATGDOComponent::received(const ButtonState button_state)
 {
     ESP_LOGD(TAG, "Button state=%s",
-        LOG_STR_ARG(ButtonState_to_string(*this->button_state)));
+        LOG_STR_ARG(ButtonState_to_string(button_state)));
     this->button_state = button_state;
 }
 
 void RATGDOComponent::received(const MotionState motion_state)
 {
     ESP_LOGD(TAG, "Motion: %s",
-        LOG_STR_ARG(MotionState_to_string(*this->motion_state)));
+        LOG_STR_ARG(MotionState_to_string(motion_state)));
     this->motion_state = motion_state;
     if (motion_state == MotionState::DETECTED) {
         this->set_timeout(TIMEOUT_CLEAR_MOTION, 3000,
@@ -383,6 +332,13 @@ void RATGDOComponent::received(const TimeToClose ttc)
     ESP_LOGD(TAG, "Time to close (TTC): %ds", ttc.seconds);
 }
 
+// The TTC state sensor follows the opener's TTC_STATE broadcasts
+void RATGDOComponent::received(const TtcState state)
+{
+    ESP_LOGD(TAG, "TTC state=%s", LOG_STR_ARG(TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN)));
+    this->ttc_state = state;
+}
+
 void RATGDOComponent::received(const BatteryState battery_state)
 {
     ESP_LOGD(TAG, "Battery state=%s",
@@ -393,7 +349,7 @@ void RATGDOComponent::schedule_door_position_sync(float update_period)
 {
     ESP_LOG1(
         TAG,
-        "Schedule position sync: delta %f, start position: %f, start moving: %d",
+        "Position sync: delta %f, start %f at %lu",
         this->door_move_delta, this->door_start_position,
         this->door_start_moving);
     auto duration = this->door_move_delta > 0 ? *this->opening_duration
@@ -424,7 +380,7 @@ void RATGDOComponent::door_position_update()
         return;
     }
     auto position = this->door_start_position + (now - this->door_start_moving) / (1000 * duration);
-    ESP_LOG2(TAG, "[%d] Position update: %f", now, position);
+    ESP_LOG1(TAG, "Position update: %f", position);
     this->door_position = clamp(position, 0.0f, 1.0f);
 }
 
@@ -464,7 +420,7 @@ void RATGDOComponent::calculate_presence()
     int percent = this->in_range.count() * 100 / this->in_range.size();
 
     if (percent != this->last_presence_percent_) {
-        ESP_LOGD(TAG, "pct_in_range: %d", percent);
+        ESP_LOG_DISTANCE(TAG, "pct_in_range: %d (%zu/%zu)", percent, this->in_range.count(), this->in_range.size());
         this->last_presence_percent_ = percent;
     }
 
@@ -498,13 +454,13 @@ void RATGDOComponent::calculate_presence()
             this->in_range.reset();
         }
     }
-    // ESP_LOGD(TAG, "in_range: %s", this->in_range.to_string().c_str());
 }
 #endif
 
 #ifdef RATGDO_USE_VEHICLE_SENSORS
 void RATGDOComponent::presence_change(bool sensor_value)
 {
+    ESP_LOG1(TAG, "Presence change: detected=%d window_active=%d", sensor_value, this->flags_.presence_detect_window_active);
     if (this->flags_.presence_detect_window_active) {
         // Arriving and leaving are mutually exclusive — each branch clears the
         // other state. Sharing TIMEOUT_CLEAR_PRESENCE ensures that switching from
@@ -533,17 +489,12 @@ void RATGDOComponent::presence_change(bool sensor_value)
 }
 #endif
 
-Result RATGDOComponent::call_protocol(Args args)
-{
-    return this->protocol_->call(args);
-}
-
 /*************************** OBSTRUCTION DETECTION ***************************/
 
 void RATGDOComponent::obstruction_loop()
 {
     // Safe to use cached loop timestamp here because obstruction_loop()
-    // runs before protocol_->loop() which contains the 1.3ms blocking
+    // runs before protocol_.loop() which contains the 1.3ms blocking
     // transmit in secplus2. The 50ms CHECK_PERIOD has ample margin.
     const uint32_t current_millis = App.get_loop_component_start_time();
     static uint32_t last_millis = 0;
@@ -554,7 +505,7 @@ void RATGDOComponent::obstruction_loop()
     // are tricky because the voltage drops slowly when falling asleep and is high
     // without pulses when waking up
 
-    // If at least 3 low pulses are counted within 50ms, the door is awake, not
+    // If more than 3 low pulses are counted within 50ms, the door is awake, not
     // obstructed and we don't have to check anything else
 
     constexpr uint32_t CHECK_PERIOD = 50;
@@ -589,181 +540,85 @@ void RATGDOComponent::obstruction_loop()
     }
 }
 
-void RATGDOComponent::query_status() { this->protocol_->call(QueryStatus { }); }
+void RATGDOComponent::query_status() { this->protocol_.call(QueryStatus { }); }
 
 void RATGDOComponent::query_openings()
 {
-    this->protocol_->call(QueryOpenings { });
+    this->protocol_.call(QueryOpenings { });
 }
 
 void RATGDOComponent::query_paired_devices()
 {
-    this->protocol_->call(QueryPairedDevicesAll { });
+    this->protocol_.call(QueryPairedDevicesAll { });
 }
 
 void RATGDOComponent::query_paired_devices(PairedDevice kind)
 {
-    this->protocol_->call(QueryPairedDevices { kind });
+    this->protocol_.call(QueryPairedDevices { kind });
 }
 
 void RATGDOComponent::clear_paired_devices(PairedDevice kind)
 {
-    this->protocol_->call(ClearPairedDevices { kind });
+    this->protocol_.call(ClearPairedDevices { kind });
 }
 
 void RATGDOComponent::sync()
 {
-    this->protocol_->sync();
+    this->protocol_.sync();
 
     // dry contact protocol:
-    // needed to trigger the intial state of the limit switch sensors
+    // needed to trigger the initial state of the limit switch sensors
     // ideally this would be in drycontact::sync
 #ifdef PROTOCOL_DRYCONTACT
-    this->protocol_->set_open_limit(this->dry_contact_open_sensor_->state);
-    this->protocol_->set_close_limit(this->dry_contact_close_sensor_->state);
-#endif
-}
-
-void RATGDOComponent::set_door_state_expiry()
-{
-    this->set_timeout(TIMEOUT_DOOR_STATE_EXPIRY, DOOR_STATE_CALLBACK_TIMEOUT,
-        [this]() {
-            ESP_LOGW(TAG, "Door state callback expired, clearing");
-            this->on_door_state_.clear();
-        });
-}
-
-void RATGDOComponent::cancel_door_state_expiry()
-{
-    this->cancel_timeout(TIMEOUT_DOOR_STATE_EXPIRY);
-}
-
-void RATGDOComponent::door_open()
-{
-    if (*this->door_state == DoorState::OPENING) {
-        return; // gets ignored by opener
-    }
-
-    this->door_action(DoorAction::OPEN);
-
-    if (*this->opening_duration > 0) {
-        // query state in case we don't get a status message
-        this->set_timeout(
-            TIMEOUT_DOOR_QUERY_STATE, (*this->opening_duration + 2) * 1000,
-            [this]() {
-                if (*this->door_state != DoorState::OPEN && *this->door_state != DoorState::STOPPED) {
-                    this->received(DoorState::OPEN); // probably missed a status mesage,
-                                                     // assume it's open
-                    this->query_status(); // query in case we're wrong and it's stopped
-                }
-            });
-    }
-}
-
-void RATGDOComponent::door_close()
-{
-    if (*this->door_state == DoorState::CLOSING) {
-        return; // gets ignored by opener
-    }
-
-    if (*this->door_state == DoorState::OPENING) {
-        // have to stop door first, otherwise close command is ignored
-        this->door_action(DoorAction::STOP);
-        this->on_door_state([this](DoorState s) {
-            if (s == DoorState::STOPPED) {
-                this->door_action(DoorAction::CLOSE);
+#ifdef RATGDO_USE_ENCODER
+    if (this->encoder_sensor_ != nullptr) {
+        // Power-loss detection: if the saved position is outside calibrated bounds,
+        // the door was moved while powered off. Clear calibration and re-learn.
+        // enc_min_ and enc_max_ are the lowest and highest step counts whatever reverse_encoder
+        // says; reverse only picks which of them is the closed end.
+        if (flags_.enc_first_update) {
+            flags_.enc_first_update = false;
+            const bool contradiction = (flags_.enc_min_cal && enc_last_ < enc_min_)
+                || (flags_.enc_max_cal && enc_last_ > enc_max_);
+            if (contradiction) {
+                ESP_LOGW(TAG, "Encoder moved while powered off; clearing calibration");
+                reset_encoder_calibration();
+            }
+            // Publish the NVS-restored position
+            encoder_sensor_->publish_state(static_cast<float>(enc_last_));
+        }
+        // Encoder mode: derive door state from saved calibration, no limit switches.
+        if (this->flags_.enc_min_cal && this->flags_.enc_max_cal && this->enc_max_ != this->enc_min_) {
+            int16_t range = static_cast<int16_t>(std::abs(this->enc_max_ - this->enc_min_));
+            int16_t target_closed = this->flags_.reverse_encoder ? this->enc_max_ : this->enc_min_;
+            int16_t target_open = this->flags_.reverse_encoder ? this->enc_min_ : this->enc_max_;
+            int16_t dist_closed = static_cast<int16_t>(std::abs(this->enc_last_ - target_closed));
+            int16_t dist_open = static_cast<int16_t>(std::abs(this->enc_last_ - target_open));
+            (void)range;
+            float pos = (float)(this->enc_last_ - this->enc_min_) / (float)(this->enc_max_ - this->enc_min_);
+            if (this->flags_.reverse_encoder)
+                pos = 1.0f - pos;
+            this->door_position = clamp(pos, 0.0f, 1.0f);
+            if (dist_closed <= 1 && dist_closed <= dist_open) {
+                this->received(DoorState::CLOSED);
+            } else if (dist_open <= 1 && dist_open < dist_closed) {
+                this->received(DoorState::OPEN);
             } else {
-                ESP_LOGW(TAG, "Door did not stop, ignoring close command");
+                this->received(DoorState::STOPPED);
             }
-        });
-        return;
+        } else {
+            ESP_LOGD(TAG, "Encoder not yet calibrated; door state unknown");
+        }
+        return; // skip limit-switch path
     }
-
-    if (this->flags_.obstruction_sensor_detected) {
-        this->door_action(DoorAction::CLOSE);
-    } else if (*this->door_state == DoorState::OPEN || *this->door_state == DoorState::STOPPED) {
-        // ROW openers without obstruction sensors ignore explicit CLOSE commands.
-        // As a compromise, when STOPPED we fallback to TOGGLE. The GDO will typically
-        // reverse its last direction, so we cannot guarantee it will actually
-        // close instead of opening, but it is better than silently failing.
-        ESP_LOGD(TAG, "No obstruction sensors detected. Close using TOGGLE.");
-        this->door_action(DoorAction::TOGGLE);
-    }
-
-    if (*this->closing_duration > 0) {
-        // query state in case we don't get a status message
-        this->set_timeout(
-            TIMEOUT_DOOR_QUERY_STATE, (*this->closing_duration + 2) * 1000,
-            [this]() {
-                if (*this->door_state != DoorState::CLOSED && *this->door_state != DoorState::STOPPED) {
-                    this->received(DoorState::CLOSED); // probably missed a status
-                                                       // mesage, assume it's closed
-                    this->query_status(); // query in case we're wrong and it's stopped
-                }
-            });
-    }
-}
-
-void RATGDOComponent::door_stop()
-{
-    if (*this->door_state != DoorState::OPENING && *this->door_state != DoorState::CLOSING) {
-        ESP_LOGW(TAG, "The door is not moving.");
-        return;
-    }
-    this->door_action(DoorAction::STOP);
-}
-
-void RATGDOComponent::door_toggle() { this->door_action(DoorAction::TOGGLE); }
-
-void RATGDOComponent::door_action(DoorAction action)
-{
-#ifdef RATGDO_USE_CLOSING_DELAY
-    if (*this->closing_delay > 0 && (action == DoorAction::CLOSE || (action == DoorAction::TOGGLE && *this->door_state != DoorState::CLOSED))) {
-        this->door_action_delayed = DoorActionDelayed::YES;
-        this->set_timeout(TIMEOUT_DOOR_ACTION, *this->closing_delay * 1000, [this, action] {
-            this->door_action_delayed = DoorActionDelayed::NO;
-            this->protocol_->door_action(action);
-        });
-    } else {
-        this->protocol_->door_action(action);
-    }
-#else
-    this->protocol_->door_action(action);
 #endif
-}
-
-void RATGDOComponent::door_move_to_position(float position)
-{
-    if (*this->door_state == DoorState::OPENING || *this->door_state == DoorState::CLOSING) {
-        this->door_action(DoorAction::STOP);
-        this->on_door_state([this, position](DoorState s) {
-            if (s == DoorState::STOPPED) {
-                this->door_move_to_position(position);
-            }
-        });
-        return;
+    if (this->dry_contact_open_sensor_ != nullptr) {
+        this->protocol_.set_open_limit(this->dry_contact_open_sensor_->state);
     }
-
-    auto delta = position - *this->door_position;
-    if (delta == 0) {
-        ESP_LOGD(TAG, "Door is already at position %.2f", position);
-        return;
+    if (this->dry_contact_close_sensor_ != nullptr) {
+        this->protocol_.set_close_limit(this->dry_contact_close_sensor_->state);
     }
-
-    auto duration = delta > 0 ? *this->opening_duration : -*this->closing_duration;
-    if (duration == 0) {
-        ESP_LOGW(TAG, "I don't know duration, ignoring move to position");
-        return;
-    }
-
-    auto operation_time = 1000 * duration * delta;
-    this->door_move_delta = delta;
-    ESP_LOGD(TAG, "Moving to position %.2f in %.1fs", position,
-        operation_time / 1000.0);
-
-    this->door_action(delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE);
-    this->set_timeout(TIMEOUT_MOVE_TO_POSITION, operation_time,
-        [this] { this->door_action(DoorAction::STOP); });
+#endif
 }
 
 void RATGDOComponent::cancel_position_sync_callbacks()
@@ -776,25 +631,30 @@ void RATGDOComponent::cancel_position_sync_callbacks()
         this->door_start_moving = 0;
         this->door_start_position = DOOR_POSITION_UNKNOWN;
         this->door_move_delta = DOOR_DELTA_UNKNOWN;
+        // enc_intended_dir_ is intentionally NOT cleared here.
+        // It persists until the direction is confirmed (first correct-direction encoder
+        // tick clears it) or the door reaches the commanded boundary (received(OPEN/CLOSED)).
+        // Clearing it here was wiping intent set by a close/open command that arrived
+        // just before the door came to rest.
     }
 }
 
 void RATGDOComponent::light_on()
 {
     this->light_state = LightState::ON;
-    this->protocol_->light_action(LightAction::ON);
+    this->protocol_.light_action(LightAction::ON);
 }
 
 void RATGDOComponent::light_off()
 {
     this->light_state = LightState::OFF;
-    this->protocol_->light_action(LightAction::OFF);
+    this->protocol_.light_action(LightAction::OFF);
 }
 
 void RATGDOComponent::light_toggle()
 {
     this->light_state = light_state_toggle(*this->light_state);
-    this->protocol_->light_action(LightAction::TOGGLE);
+    this->protocol_.light_action(LightAction::TOGGLE);
 }
 
 LightState RATGDOComponent::get_light_state() const
@@ -806,30 +666,36 @@ LightState RATGDOComponent::get_light_state() const
 void RATGDOComponent::lock()
 {
     this->lock_state = LockState::LOCKED;
-    this->protocol_->lock_action(LockAction::LOCK);
+    this->protocol_.lock_action(LockAction::LOCK);
 }
 
 void RATGDOComponent::unlock()
 {
     this->lock_state = LockState::UNLOCKED;
-    this->protocol_->lock_action(LockAction::UNLOCK);
+    this->protocol_.lock_action(LockAction::UNLOCK);
 }
 
 void RATGDOComponent::lock_toggle()
 {
     this->lock_state = lock_state_toggle(*this->lock_state);
-    this->protocol_->lock_action(LockAction::TOGGLE);
+    this->protocol_.lock_action(LockAction::TOGGLE);
+}
+
+// Hold or release TTC (Security+ 2.0, see Secplus2Door::set_ttc_hold())
+void RATGDOComponent::set_ttc_hold(bool hold)
+{
+    this->protocol_.call(TtcHold { hold });
 }
 
 // Learn functions
 void RATGDOComponent::activate_learn()
 {
-    this->protocol_->call(ActivateLearn { });
+    this->protocol_.call(ActivateLearn { });
 }
 
 void RATGDOComponent::inactivate_learn()
 {
-    this->protocol_->call(InactivateLearn { });
+    this->protocol_.call(InactivateLearn { });
 }
 
 // Subscribe implementations are now templates in ratgdo.h
@@ -840,7 +706,7 @@ void RATGDOComponent::set_dry_contact_open_sensor(
 {
     dry_contact_open_sensor_ = dry_contact_open_sensor;
     dry_contact_open_sensor_->add_on_state_callback([this](bool sensor_value) {
-        this->protocol_->set_open_limit(sensor_value);
+        this->protocol_.set_open_limit(sensor_value);
         this->door_position = 1.0;
     });
 }
@@ -850,9 +716,73 @@ void RATGDOComponent::set_dry_contact_close_sensor(
 {
     dry_contact_close_sensor_ = dry_contact_close_sensor;
     dry_contact_close_sensor_->add_on_state_callback([this](bool sensor_value) {
-        this->protocol_->set_close_limit(sensor_value);
+        this->protocol_.set_close_limit(sensor_value);
         this->door_position = 0.0;
     });
 }
+
+#ifdef RATGDO_USE_ENCODER
+void IRAM_ATTR HOT RATGDOStore::isr_encoder(RATGDOStore* arg)
+{
+    // Quadrature encoder lookup table
+    // Index = (prev_state << 2) | curr_state, where state = (a << 1) | b
+    // Maps every state transition to +1 (CW) or -1 (CCW)
+    // Invalid transitions (skip-2 states from excessive bounce) map to 0
+    static const int8_t ENC_TABLE[16] = {
+        0,
+        -1,
+        +1,
+        0, // prev=00 → {00,01,10,11}
+        +1,
+        0,
+        0,
+        -1, // prev=01 → {00,01,10,11}
+        -1,
+        0,
+        0,
+        +1, // prev=10 → {00,01,10,11}
+        0,
+        +1,
+        -1,
+        0, // prev=11 → {00,01,10,11}
+    };
+    bool a = arg->enc_pin_a.digital_read();
+    bool b = arg->enc_pin_b.digital_read();
+    uint8_t curr = (static_cast<uint8_t>(a) << 1) | static_cast<uint8_t>(b);
+    int8_t step = ENC_TABLE[(arg->enc_prev_state << 2) | curr];
+    arg->enc_prev_state = curr;
+
+    if (step == 0)
+        return; // invalid/skip-2 transition; update prev_state but don't count
+
+    // Net running sum: accumulate signed steps and emit when the dominant
+    // direction has built up 4 net counts. This tolerates an occasional
+    // wrong-direction transition from noise.
+    arg->enc_cycle_count += step;
+    if (arg->enc_cycle_count >= 4) {
+        arg->enc_delta += 1;
+        arg->enc_cycle_count = 0;
+    } else if (arg->enc_cycle_count <= -4) {
+        arg->enc_delta -= 1;
+        arg->enc_cycle_count = 0;
+    }
+}
+
+void RATGDOComponent::set_encoder_sensor(esphome::sensor::Sensor* s)
+{
+    encoder_sensor_ = s;
+    flags_.enc_first_update = 1; // flags_ zero-inits; set explicitly to match old { true } initialiser
+    encoder_pref_ = global_preferences->make_preference<RATGDOEncoderSettings>(fnv1_hash("ratgdo_encoder"));
+    RATGDOEncoderSettings saved;
+    if (encoder_pref_.load(&saved)) {
+        this->encoder_calibration_loaded(saved.min, saved.max, saved.last, saved.min_calibrated, saved.max_calibrated);
+        ESP_LOGD(TAG, "Encoder: loaded cal min=%d max=%d last=%d min_cal=%d max_cal=%d",
+            enc_min_, enc_max_, enc_last_, saved.min_calibrated, saved.max_calibrated);
+    } else {
+        ESP_LOGD(TAG, "Encoder: no saved calibration");
+    }
+}
+
+#endif
 
 } // namespace esphome::ratgdo

@@ -8,6 +8,7 @@
 #include "esphome/core/optional.h"
 
 #include "callbacks.h"
+#include "dry_contact_door.h"
 #include "observable.h"
 #include "protocol.h"
 #include "ratgdo_state.h"
@@ -15,74 +16,74 @@
 namespace esphome {
 
 class Scheduler;
-class InternalGPIOPin;
 
 } // namespace esphome
 
-namespace esphome::ratgdo {
-namespace dry_contact {
+namespace esphome::ratgdo::dry_contact {
 
-    using namespace esphome::ratgdo::protocol;
-    using namespace esphome::gpio;
+using namespace esphome::ratgdo::protocol;
+using namespace esphome::gpio;
 
-    class DryContact : public Protocol {
-    public:
-        void setup(RATGDOComponent* ratgdo, Scheduler* scheduler,
-            InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
-        void loop();
-        void dump_config();
+class DryContact final : public DryContactDoor<DryContact> {
+    friend class DryContactDoor<DryContact>;
 
-        void sync();
+public:
+    void setup(RATGDOComponent* ratgdo, Scheduler* scheduler,
+        InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
+    void loop();
+    void dump_config();
+    void on_shutdown() { }
 
-        void light_action(LightAction action);
-        void lock_action(LockAction action);
-        void door_action(DoorAction action);
-        void set_open_limit(bool state);
-        void set_close_limit(bool state);
-        void send_door_state();
+    void sync();
 
-        void set_discrete_open_pin(InternalGPIOPin* pin)
-        {
-            this->discrete_open_pin_ = pin;
-            this->discrete_open_pin_->setup();
-            this->discrete_open_pin_->pin_mode(gpio::FLAG_OUTPUT);
-        }
+    void light_action(LightAction action);
+    void lock_action(LockAction action);
 
-        void set_discrete_close_pin(InternalGPIOPin* pin)
-        {
-            this->discrete_close_pin_ = pin;
-            this->discrete_close_pin_->setup();
-            this->discrete_close_pin_->pin_mode(gpio::FLAG_OUTPUT);
-        }
+    void set_discrete_open_pin(InternalGPIOPin* pin)
+    {
+        this->discrete_open_pin_ = pin;
+        this->discrete_open_pin_->setup();
+        this->discrete_open_pin_->pin_mode(gpio::FLAG_OUTPUT);
+    }
 
-        Result call(Args args);
+    void set_discrete_close_pin(InternalGPIOPin* pin)
+    {
+        this->discrete_close_pin_ = pin;
+        this->discrete_close_pin_->setup();
+        this->discrete_close_pin_->pin_mode(gpio::FLAG_OUTPUT);
+    }
 
-        const Traits& traits() const { return this->traits_; }
+    // The opener has separate Open and Close terminals wired to the discrete outputs
+    void set_discrete_controls(bool discrete) { this->discrete_controls_ = discrete; }
 
-    protected:
-        // Pointers first (4-byte aligned)
-        InternalGPIOPin* tx_pin_;
-        InternalGPIOPin* rx_pin_;
-        InternalGPIOPin* discrete_open_pin_ { nullptr };
-        InternalGPIOPin* discrete_close_pin_ { nullptr };
-        RATGDOComponent* ratgdo_;
-        Scheduler* scheduler_;
+    Result call(Args args);
 
-        // Traits (likely aligned structure)
-        Traits traits_;
+    const Traits& traits() const { return this->traits_; }
 
-        // Small members grouped at the end
-        DoorState door_state_;
-        struct {
-            uint8_t open_limit_reached : 1;
-            uint8_t last_open_limit : 1;
-            uint8_t close_limit_reached : 1;
-            uint8_t last_close_limit : 1;
-            uint8_t reserved : 4; // Reserved for future use
-        } limits_;
-    };
+protected:
+    // Pointers first (4-byte aligned)
+    InternalGPIOPin* tx_pin_;
+    InternalGPIOPin* rx_pin_;
+    InternalGPIOPin* discrete_open_pin_ { nullptr };
+    InternalGPIOPin* discrete_close_pin_ { nullptr };
+    RATGDOComponent* ratgdo_;
+    Scheduler* scheduler_;
 
-} // namespace dry_contact
-} // namespace esphome::ratgdo
+    // Traits (likely aligned structure)
+    Traits traits_;
+
+    // Small members grouped at the end
+    DoorState door_state_;
+    struct {
+        uint8_t open_limit_reached : 1;
+        uint8_t last_open_limit : 1;
+        uint8_t close_limit_reached : 1;
+        uint8_t last_close_limit : 1;
+        uint8_t reserved : 4; // Reserved for future use
+    } limits_;
+    bool discrete_controls_ { false };
+};
+
+} // namespace esphome::ratgdo::dry_contact
 
 #endif // PROTOCOL_DRYCONTACT

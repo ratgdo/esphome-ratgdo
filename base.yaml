@@ -1,6 +1,6 @@
 ---
 esphome:
-  min_version: 2026.4.0
+  min_version: 2026.12.0
 
 external_components:
   - source:
@@ -21,6 +21,11 @@ text_sensor:
   - platform: version
     id: ${id_prefix}_firmware_version
     name: "Firmware Version"
+  - platform: ratgdo
+    id: ${id_prefix}_ttc_state
+    type: ttc_state
+    name: "Auto close state"
+    icon: mdi:timer-outline
 
 ratgdo:
   id: ${id_prefix}
@@ -70,6 +75,11 @@ lock:
     id: ${id_prefix}_lock_remotes
     name: "Lock remotes"
 
+select:
+  - platform: ratgdo
+    id: ${id_prefix}_log_level
+    name: "Log level"
+
 switch:
   - platform: gpio
     id: "${id_prefix}_status_door"
@@ -95,6 +105,11 @@ switch:
     name: "Learn"
     icon: mdi:plus-box
     entity_category: config
+  - platform: ratgdo
+    id: "${id_prefix}_hold_auto_close"
+    type: hold_auto_close
+    name: "Hold auto close"
+    icon: mdi:timer-pause-outline
 
 binary_sensor:
   - platform: ratgdo
@@ -247,37 +262,25 @@ button:
     name: "Safe mode boot"
     entity_category: diagnostic
 
-  - platform: template
+  - platform: ratgdo
     id: ${id_prefix}_query_status
+    type: query_status
     entity_category: diagnostic
     name: "Query status"
-    on_press:
-      then:
-        lambda: !lambda |-
-          id($id_prefix).query_status();
 
-  - platform: template
+  - platform: ratgdo
     id: ${id_prefix}_query_openings
+    type: query_openings
     name: "Query openings"
     entity_category: diagnostic
-    on_press:
-      then:
-        lambda: !lambda |-
-          id($id_prefix).query_openings();
 
-  - platform: template
+  - platform: ratgdo
     id: ${id_prefix}_sync
+    type: sync
     name: "Sync"
     entity_category: diagnostic
-    on_press:
-      then:
-        lambda: !lambda |-
-          id($id_prefix).sync();
 
-  - platform: template
+  - platform: ratgdo
     id: ${id_prefix}_toggle_door
+    type: toggle_door
     name: "Toggle door"
-    on_press:
-      then:
-        lambda: !lambda |-
-          id($id_prefix).door_toggle();

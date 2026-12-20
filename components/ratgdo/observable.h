@@ -85,8 +85,9 @@ public:
 
 private:
     T value_;
-    Callback<T> observers_[MaxObservers] { };
+    // Next to value_, so a one-byte T shares its padding instead of a word after the array
     uint8_t count_ { 0 };
+    Callback<T> observers_[MaxObservers] { };
 };
 
 // Specialization for zero subscribers — no array, no count, notify is a no-op.
@@ -122,7 +123,7 @@ private:
     T value_;
 };
 
-template <typename T>
+template <typename T, bool Observed = true>
 class single_observable {
 public:
     single_observable(const T& value)
@@ -162,6 +163,14 @@ public:
 private:
     T value_;
     Callback<T> observer_ { };
+};
+
+// Nothing subscribes: keep only the value
+template <typename T>
+class single_observable<T, false> : public observable<T, 0> {
+public:
+    using observable<T, 0>::observable;
+    using observable<T, 0>::operator=;
 };
 
 } // namespace esphome::ratgdo

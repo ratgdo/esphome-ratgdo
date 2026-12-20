@@ -1,4 +1,5 @@
 #include "ratgdo_cover.h"
+#include "../common.h"
 #include "../ratgdo_state.h"
 #include "esphome/core/log.h"
 
@@ -6,7 +7,7 @@ namespace esphome::ratgdo {
 
 using namespace esphome::cover;
 
-static const char* const TAG = "ratgdo.cover";
+ESPHOME_LOG_TAG(TAG, "ratgdo.cover");
 
 void RATGDOCover::dump_config()
 {
@@ -17,7 +18,7 @@ void RATGDOCover::setup()
 {
     auto state = this->restore_state_();
     if (state.has_value()) {
-        this->parent_->set_door_position(state.value().position);
+        this->parent_->door_position_restored(state.value().position);
     }
     this->parent_->subscribe_door_state([this](DoorState state, float position) {
         this->on_door_state(state, position);

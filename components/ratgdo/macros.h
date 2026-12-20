@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 
 #define PARENS ()
@@ -43,6 +44,10 @@
     case val:                           \
         return type::name;
 #define FROM_INT_CASE(type, tuple) FROM_INT_CASE0 LPAREN type, TUPLE tuple)
+
+// Only the case label, so every valid value falls through to one shared return
+#define FROM_INT_LABEL0(type, name, val) case val:
+#define FROM_INT_LABEL(type, tuple) FROM_INT_LABEL0 LPAREN type, TUPLE tuple)
 
 // String blob helpers for packed enum-to-string lookup tables
 #define STR_BLOB_ENTRY0(type, name, val) #name "\0"
@@ -90,53 +95,55 @@ namespace detail {
 #endif
 
 // ENUM: packed string blob with O(1) offset lookup (for contiguous 0-based enums with uint8_t type)
-#define ENUM(name, type, ...)                                                                            \
-    enum class name : type {                                                                             \
-        FOR_EACH(ENUM_VARIANT, name, __VA_ARGS__)                                                        \
-    };                                                                                                   \
-    static_assert(sizeof(type) == 1, "ENUM() requires uint8_t type; use ENUM_SPARSE() for wider types"); \
-    inline ENUM_STR_RET                                                                                  \
-    name##_to_string(name _e)                                                                            \
-    {                                                                                                    \
-        static constexpr size_t _n = (0 FOR_EACH(COUNT_ONE, name, __VA_ARGS__));                         \
-        static const char _b[] ENUM_BLOB_ATTR = FOR_EACH(STR_BLOB_ENTRY, name, __VA_ARGS__);             \
-        static_assert(sizeof(_b) <= 256, "ENUM() string blob exceeds 255 bytes; use shorter names");     \
-        static constexpr auto _o = ::esphome::ratgdo::detail::compute_enum_string_offsets<_n>(           \
-            FOR_EACH(STR_BLOB_ENTRY, name, __VA_ARGS__));                                                \
-        auto _i = static_cast<uint8_t>(_e);                                                              \
-        if (_i >= _n)                                                                                    \
-            return ENUM_STR_UNKNOWN;                                                                     \
-        return ENUM_BLOB_RETURN(_b, _o.data[_i]);                                                        \
-    }                                                                                                    \
-    inline name                                                                                          \
-    to_##name(type _t, name _unknown)                                                                    \
-    {                                                                                                    \
-        switch (_t) {                                                                                    \
-            FOR_EACH(FROM_INT_CASE, name, __VA_ARGS__)                                                   \
-        default:                                                                                         \
-            return _unknown;                                                                             \
-        }                                                                                                \
+#define ENUM(name, type, ...)                                                                                 \
+    enum class name : type {                                                                                  \
+        FOR_EACH(ENUM_VARIANT, name, __VA_ARGS__)                                                             \
+    };                                                                                                        \
+    static_assert(sizeof(type) == 1, "ENUM() requires uint8_t type; use ENUM_SPARSE() for wider types");      \
+    inline ENUM_STR_RET                                                                                       \
+    name##_to_string(name _e)                                                                                 \
+    {                                                                                                         \
+        static constexpr size_t _n = (0 FOR_EACH(COUNT_ONE, name, __VA_ARGS__));                              \
+        static const char _b[] ENUM_BLOB_ATTR = FOR_EACH(STR_BLOB_ENTRY, name, __VA_ARGS__);                  \
+        static_assert(sizeof(_b) <= 256, "ENUM() string blob exceeds 255 bytes; use shorter names");          \
+        static constexpr auto _o ENUM_BLOB_ATTR = ::esphome::ratgdo::detail::compute_enum_string_offsets<_n>( \
+            FOR_EACH(STR_BLOB_ENTRY, name, __VA_ARGS__));                                                     \
+        auto _i = static_cast<uint8_t>(_e);                                                                   \
+        if (_i >= _n)                                                                                         \
+            return ENUM_STR_UNKNOWN;                                                                          \
+        return ENUM_BLOB_RETURN(_b, ::esphome::progmem_read_byte(&_o.data[_i]));                              \
+    }                                                                                                         \
+    inline name                                                                                               \
+    to_##name(type _t, name _unknown)                                                                         \
+    {                                                                                                         \
+        switch (_t) {                                                                                         \
+            FOR_EACH(FROM_INT_CASE, name, __VA_ARGS__)                                                        \
+        default:                                                                                              \
+            return _unknown;                                                                                  \
+        }                                                                                                     \
     }
 
-// ENUM_SPARSE: if-chain lookup (for non-contiguous enum values, avoids CSWTCH)
-#define ENUM_SPARSE(name, type, ...)                   \
-    enum class name : type {                           \
-        FOR_EACH(ENUM_VARIANT, name, __VA_ARGS__)      \
-    };                                                 \
-    inline ENUM_STR_RET                                \
-    name##_to_string(name _e)                          \
-    {                                                  \
-        FOR_EACH(TO_STRING_IF, name, __VA_ARGS__)      \
-        return ENUM_STR_UNKNOWN;                       \
-    }                                                  \
-    inline name                                        \
-    to_##name(type _t, name _unknown)                  \
-    {                                                  \
-        switch (_t) {                                  \
-            FOR_EACH(FROM_INT_CASE, name, __VA_ARGS__) \
-        default:                                       \
-            return _unknown;                           \
-        }                                              \
+// ENUM_SPARSE: for non-contiguous enum values. _to_string() is an if-chain (avoids CSWTCH);
+// to_<name>() lists every value as a grouped case label falling through to one return
+#define ENUM_SPARSE(name, type, ...)                    \
+    enum class name : type {                            \
+        FOR_EACH(ENUM_VARIANT, name, __VA_ARGS__)       \
+    };                                                  \
+    inline ENUM_STR_RET                                 \
+    name##_to_string(name _e)                           \
+    {                                                   \
+        FOR_EACH(TO_STRING_IF, name, __VA_ARGS__)       \
+        return ENUM_STR_UNKNOWN;                        \
+    }                                                   \
+    inline name                                         \
+    to_##name(type _t, name _unknown)                   \
+    {                                                   \
+        switch (_t) {                                   \
+            FOR_EACH(FROM_INT_LABEL, name, __VA_ARGS__) \
+            return static_cast<name>(_t);               \
+        default:                                        \
+            return _unknown;                            \
+        }                                               \
     }
 
 #define SUM_TYPE_UNION_MEMBER0(type, var) type var;

@@ -1,0 +1,776 @@
+"""Python side of the DoorControl host tests: builds harness.cpp and drives it through ctypes."""
+
+from __future__ import annotations
+
+import ctypes
+from dataclasses import dataclass
+from pathlib import Path
+import shutil
+import subprocess
+import threading
+
+import esphome
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+COMPONENT = ROOT / "components" / "ratgdo"
+HERE = Path(__file__).resolve().parent
+# The installed esphome package's progmem.h, the one real ESPHome header the tests build with
+ESPHOME_PROGMEM = Path(esphome.__file__).resolve().parent / "core" / "progmem.h"
+
+# Build variants: the switches a board YAML selects
+DRYCONTACT_ENC = ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_ENCODER"]
+VARIANTS = {
+    "drycontact_enc": DRYCONTACT_ENC,
+    "drycontact_enc_delay": [*DRYCONTACT_ENC, "-DRATGDO_USE_CLOSING_DELAY"],
+    "drycontact": ["-DPROTOCOL_DRYCONTACT"],
+    "drycontact_delay": ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_CLOSING_DELAY"],
+    "secplus2_enc": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_ENCODER"],
+    "secplus2": ["-DPROTOCOL_SECPLUSV2"],
+    "secplus2_delay": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_CLOSING_DELAY"],
+    "secplus1": ["-DPROTOCOL_SECPLUSV1"],
+    "secplus1_forced": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_FORCE_WALL_PANEL_EMULATION"],
+}
+
+# QUERY_DOOR_STATUS responses from a Security+ 1.0 opener (Secplus1Door::door_status_received)
+SECPLUS1_STATUS = {
+    "STOPPED": 0x00,
+    "OPENING": 0x01,
+    "OPEN": 0x02,
+    "CLOSING": 0x04,
+    "CLOSED": 0x05,
+}
+
+# Only present in builds with the matching switch
+CLOSING_DELAY_ONLY = {"dc_set_closing_delay"}
+SECPLUS1_ONLY = {
+    "dc_sp1_status",
+    "dc_sp1_set_0x37_panel",
+    "dc_sp1_door_moving",
+    "dc_sp1_rx",
+    "dc_sp1_start_wall_panel_search",
+    "dc_sp1_emulating",
+    "dc_sp1_to_command_type",
+}
+SECPLUS2_ONLY = {
+    "dc_sp2_status",
+    "dc_sp2_buffer_status",
+    "dc_sp2_line_busy",
+    "dc_sp2_motor_on",
+    "dc_sp2_rx_flood",
+    "dc_const",
+    "dc_sp2_transmit",
+    "dc_sp2_light",
+    "dc_sp2_lock",
+    "dc_sp2_query_status",
+    "dc_sp2_command",
+    "dc_sp2_ttc_state",
+    "dc_sp2_ttc_hold",
+    "dc_sp2_sync_ttc_state",
+    "dc_sp2_sync_pass",
+    "dc_sp2_sync_start",
+    "dc_sp2_clear_paired",
+    "dc_sp2_learn",
+    "dc_sp2_advance_code",
+    "dc_sp2_openings",
+    "dc_sp2_paired",
+    "dc_sp2_counts",
+    "dc_cq_add",
+    "dc_cq_cancel_door",
+    "dc_cq_size",
+    "dc_cq_pop",
+    "dc_cq_dump",
+    "dc_sp2_to_command_type",
+}
+DRYCONTACT_ONLY = {"dc_dry_open_limit", "dc_dry_close_limit", "dc_dry_discrete_pins"}
+ENCODER_ONLY = {
+    "dc_load_calibration",
+    "dc_set_reverse",
+    "dc_reverse",
+    "dc_step",
+    "dc_recalculate",
+    "dc_reset_calibration",
+    "dc_enc_min",
+    "dc_enc_max",
+    "dc_enc_last",
+    "dc_enc_min_cal",
+    "dc_enc_max_cal",
+    "dc_manually_operated",
+}
+
+
+def compiler() -> str | None:
+    """Return a C++ compiler, or None when the machine has none."""
+    for name in ("c++", "g++", "clang++"):
+        if path := shutil.which(name):
+            return path
+    return None
+
+
+_REAL_HEADERS_LOCK = threading.Lock()
+
+
+def real_headers(out_dir: Path) -> Path:
+    """The include folder with only progmem.h, copied once however many builds run in parallel,
+    so no compiler reads it while another build rewrites it. Any other header the stubs lack
+    fails as not found."""
+    real = out_dir / "esphome_real"
+    header = real / "esphome" / "core" / "progmem.h"
+    with _REAL_HEADERS_LOCK:
+        if not header.exists():
+            header.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ESPHOME_PROGMEM, header)
+    return real
+
+
+def build(variant: str, out_dir: Path) -> Path:
+    """Compile harness.cpp for one variant into a shared library."""
+    cxx = compiler()
+    if cxx is None:
+        raise RuntimeError("no C++ compiler")
+    lib = out_dir / f"door_control_{variant}.so"
+    real = real_headers(out_dir)
+    cmd = [
+        cxx,
+        "-std=gnu++20",
+        "-O1",
+        "-Wall",
+        "-Werror",
+        "-shared",
+        "-fPIC",
+        *VARIANTS[variant],
+        f"-I{HERE / 'stubs'}",
+        f"-I{COMPONENT}",
+        f"-I{real}",
+        str(HERE / "harness.cpp"),
+        str(COMPONENT / "ratgdo_state.cpp"),
+        "-o",
+        str(lib),
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise RuntimeError(f"building {variant} failed:\n{result.stderr}")
+    return lib
+
+
+def load(lib_path: Path, variant: str) -> ctypes.CDLL:
+    """Load a built harness and declare its C API; every symbol its switches enable must exist."""
+    lib = ctypes.CDLL(str(lib_path))
+    h = ctypes.c_void_p
+    sigs = {
+        "dc_new": ([], h),
+        "dc_free": ([h], None),
+        "dc_events": ([], ctypes.c_char_p),
+        "dc_now": ([], ctypes.c_uint32),
+        "dc_advance": ([h, ctypes.c_uint32], None),
+        "dc_timer_pending": ([h, ctypes.c_char_p], ctypes.c_int),
+        "dc_state_name": ([ctypes.c_int], ctypes.c_char_p),
+        "dc_state": ([h], ctypes.c_int),
+        "dc_position": ([h], ctypes.c_float),
+        "dc_motor_on": ([h], ctypes.c_int),
+        "dc_set_durations": ([h, ctypes.c_float, ctypes.c_float], None),
+        "dc_set_closing_delay": ([h, ctypes.c_uint32], None),
+        "dc_set_obstruction_detected": ([h, ctypes.c_int], None),
+        "dc_duration": ([h, ctypes.c_int], ctypes.c_float),
+        "dc_open": ([h], None),
+        "dc_close": ([h], None),
+        "dc_stop": ([h], None),
+        "dc_toggle": ([h], None),
+        "dc_move_to_position": ([h, ctypes.c_float], None),
+        "dc_restore_position": ([h, ctypes.c_float], None),
+        "dc_received": ([h, ctypes.c_int], None),
+        "dc_to_battery_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
+        "dc_to_ttc_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
+        "dc_sp1_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
+        "dc_sp2_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
+        "dc_sp1_status": ([h, ctypes.c_int], None),
+        "dc_sp1_set_0x37_panel": ([h, ctypes.c_int], None),
+        "dc_sp1_door_moving": ([h], ctypes.c_int),
+        "dc_sp1_rx": ([h, ctypes.c_int, ctypes.c_int], None),
+        "dc_sp1_start_wall_panel_search": ([h], None),
+        "dc_sp1_emulating": ([h], ctypes.c_int),
+        "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
+        "dc_sp2_buffer_status": ([h, ctypes.c_int], None),
+        "dc_sp2_motor_on": ([h], None),
+        "dc_sp2_rx_flood": ([h, ctypes.c_int], None),
+        "dc_const": ([ctypes.c_char_p], ctypes.c_int),
+        "dc_sp2_line_busy": ([h, ctypes.c_int], None),
+        "dc_sp2_transmit": ([h], None),
+        "dc_sp2_light": ([h, ctypes.c_int], None),
+        "dc_sp2_lock": ([h, ctypes.c_int], None),
+        "dc_sp2_query_status": ([h], None),
+        "dc_sp2_sync_start": ([h], None),
+        "dc_sp2_sync_pass": ([h], ctypes.c_int),
+        "dc_sp2_clear_paired": ([h, ctypes.c_int], None),
+        "dc_sp2_learn": ([h, ctypes.c_int], None),
+        "dc_sp2_advance_code": ([h, ctypes.c_int], None),
+        "dc_sp2_openings": ([h, ctypes.c_int], None),
+        "dc_sp2_paired": ([h, ctypes.c_int, ctypes.c_int], None),
+        "dc_sp2_counts": ([h, ctypes.c_int], ctypes.c_int),
+        "dc_cq_add": ([h] + [ctypes.c_int] * 4, ctypes.c_int),
+        "dc_cq_cancel_door": ([h], ctypes.c_int),
+        "dc_cq_size": ([], ctypes.c_int),
+        "dc_cq_pop": ([h], None),
+        "dc_cq_dump": ([h], None),
+        "dc_sp2_command": (
+            [h, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int],
+            None,
+        ),
+        "dc_sp2_ttc_state": ([h, ctypes.c_int], None),
+        "dc_sp2_ttc_hold": ([h, ctypes.c_int], None),
+        "dc_sp2_sync_ttc_state": ([h], None),
+        "dc_dry_open_limit": ([h, ctypes.c_int], None),
+        "dc_dry_close_limit": ([h, ctypes.c_int], None),
+        "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
+        "dc_load_calibration": ([h] + [ctypes.c_int] * 5, None),
+        "dc_set_reverse": ([h, ctypes.c_int], None),
+        "dc_reverse": ([h], ctypes.c_int),
+        "dc_step": ([h, ctypes.c_int], None),
+        "dc_recalculate": ([h], None),
+        "dc_reset_calibration": ([h], None),
+        "dc_enc_min": ([h], ctypes.c_int),
+        "dc_enc_max": ([h], ctypes.c_int),
+        "dc_enc_last": ([h], ctypes.c_int),
+        "dc_enc_min_cal": ([h], ctypes.c_int),
+        "dc_enc_max_cal": ([h], ctypes.c_int),
+        "dc_manually_operated": ([h], ctypes.c_int),
+    }
+    flags = VARIANTS[variant]
+    absent = set()
+    if "-DRATGDO_USE_ENCODER" not in flags:
+        absent |= ENCODER_ONLY
+    if "-DRATGDO_USE_CLOSING_DELAY" not in flags:
+        absent |= CLOSING_DELAY_ONLY
+    if "-DPROTOCOL_SECPLUSV1" not in flags:
+        absent |= SECPLUS1_ONLY
+    if "-DPROTOCOL_DRYCONTACT" not in flags:
+        absent |= DRYCONTACT_ONLY
+    if "-DPROTOCOL_SECPLUSV2" not in flags:
+        absent |= SECPLUS2_ONLY
+    for name, (args, res) in sigs.items():
+        if name in absent:
+            continue
+        fn = getattr(lib, name)
+        fn.argtypes = args
+        fn.restype = res
+    return lib
+
+
+def state_names(lib: ctypes.CDLL) -> list[str]:
+    """DoorState names by value, read from the build so the enum order is not copied here."""
+    names = ["UNKNOWN"]
+    while (name := lib.dc_state_name(len(names)).decode()) != "UNKNOWN":
+        names.append(name)
+    return names
+
+
+@dataclass
+class Event:
+    """One line of what the code did: a state, an action sent, a log line, a timer, a save."""
+
+    t: int
+    kind: str
+    text: str
+
+    def __str__(self) -> str:
+        return f"{self.t} {self.kind} {self.text}"
+
+
+class Door:
+    """One DoorControl instance with simulated time.
+
+    Every state published, door action sent, log line, timer fired and calibration saved is
+    recorded as an Event; mark() and since() select the events after a point in the test.
+    """
+
+    def __init__(self, lib: ctypes.CDLL) -> None:
+        self.lib = lib
+        self.h = lib.dc_new()
+        self.events: list[Event] = []
+        self.state_names = state_names(lib)
+
+    def close_handle(self) -> None:
+        self.lib.dc_free(self.h)
+
+    def _collect(self) -> None:
+        for line in self.lib.dc_events().decode().splitlines():
+            t, kind, text = (line.split(" ", 2) + [""])[:3]
+            self.events.append(Event(int(t), kind, text))
+
+    def _call(self, fn: ctypes._CFuncPtr, *args: object) -> Door:
+        """Call a harness function on this door and record what it did."""
+        fn(self.h, *args)
+        self._collect()
+        return self
+
+    # setup
+    def load(  # noqa: PLR0913
+        self,
+        minimum: int,
+        maximum: int,
+        last: int,
+        min_cal: bool,
+        max_cal: bool,
+        *,
+        reverse: bool | None = None,
+    ) -> Door:
+        """Boot with this saved calibration, as set_encoder_sensor() and sync() restore it.
+        reverse: the direction Security+ 2.0 saved with it, None for none (a calibration saved
+        before directions were)."""
+        saved_min = int(min_cal)
+        if reverse is not None:
+            saved_min |= ENC_SAVED_DIRECTION_KNOWN | (ENC_SAVED_REVERSE * reverse)
+        return self.load_saved(minimum, maximum, last, saved_min, int(max_cal))
+
+    def load_saved(  # noqa: PLR0913
+        self, minimum: int, maximum: int, last: int, min_cal: int, max_cal: int
+    ) -> Door:
+        """Boot with the RATGDOEncoderSettings fields as saved, such as a "save" event's."""
+        self.lib.dc_load_calibration(self.h, minimum, maximum, last, min_cal, max_cal)
+        return self.recalculate()
+
+    def calibrated(
+        self, closed: int = 0, opened: int = 100, at: int = 0, reverse: bool = False
+    ) -> Door:
+        """Boot with a full saved calibration and the count at `at`, the direction known (on
+        Security+ 2.0); the boot events are dropped."""
+        self.load(closed, opened, at, True, True, reverse=reverse)
+        self.events.clear()
+        return self
+
+    def durations(self, opening: float, closing: float) -> Door:
+        self.lib.dc_set_durations(self.h, opening, closing)
+        return self
+
+    def closing_delay(self, seconds: int) -> Door:
+        self.lib.dc_set_closing_delay(self.h, seconds)
+        return self
+
+    def obstruction_sensor(self) -> Door:
+        self.lib.dc_set_obstruction_detected(self.h, 1)
+        return self
+
+    def reverse(self, on: bool = True) -> Door:
+        self.lib.dc_set_reverse(self.h, int(on))
+        return self
+
+    # inputs
+    def wait(self, ms: int) -> Door:
+        return self._call(self.lib.dc_advance, ms)
+
+    def steps(self, n: int, direction: int, gap: int = 300) -> Door:
+        """n encoder steps (+1 open, -1 close), `gap` ms apart, starting now."""
+        for i in range(n):
+            if i:
+                self.wait(gap)
+            self._call(self.lib.dc_step, direction)
+        return self
+
+    def open(self) -> Door:
+        return self._call(self.lib.dc_open)
+
+    def close(self) -> Door:
+        return self._call(self.lib.dc_close)
+
+    def stop(self) -> Door:
+        return self._call(self.lib.dc_stop)
+
+    def toggle(self) -> Door:
+        return self._call(self.lib.dc_toggle)
+
+    def position(self, value: float) -> Door:
+        return self._call(self.lib.dc_move_to_position, value)
+
+    def restored_position(self, value: float) -> Door:
+        """The cover's position saved before a restart, restored at boot before any report."""
+        self.lib.dc_restore_position(self.h, value)
+        return self
+
+    def received(self, state: str) -> Door:
+        return self._call(self.lib.dc_received, self.state_names.index(state))
+
+    def status(self, resp: int) -> Door:
+        """One QUERY_DOOR_STATUS response from a Security+ 1.0 opener."""
+        return self._call(self.lib.dc_sp1_status, resp)
+
+    def opener(self, state: str) -> Door:
+        """A Security+ 1.0 opener reporting `state` on two polls in a row, which confirms it."""
+        return self.status(SECPLUS1_STATUS[state]).status(SECPLUS1_STATUS[state])
+
+    def rx(self, req: int, resp: int = 0) -> Door:
+        """A Security+ 1.0 command read from the bus: a request byte and its response, if any."""
+        return self._call(self.lib.dc_sp1_rx, req, resp)
+
+    def start_wall_panel_search(self) -> Door:
+        """What Secplus1::sync() does after boot: look for a wall panel, else emulate one."""
+        return self._call(self.lib.dc_sp1_start_wall_panel_search)
+
+    def panel_0x37(self) -> Door:
+        """A wall panel that polls with 0x37, whose single status reports are not confirmed."""
+        self.lib.dc_sp1_set_0x37_panel(self.h, 1)
+        return self
+
+    def sp2_status(  # noqa: PLR0913
+        self,
+        state: str,
+        *,
+        light: bool = False,
+        lock: bool = False,
+        obstructed: bool = False,
+        learn: bool = False,
+    ) -> Door:
+        """A Security+ 2.0 STATUS packet: door state in the nibble, the rest in byte1 and byte2.
+
+        Byte1 bit 6 is 1 when the beam is clear (to_ObstructionState maps 0 to OBSTRUCTED).
+        """
+        byte1 = int(not obstructed) << 6
+        byte2 = int(learn) << 5 | int(light) << 1 | int(lock)
+        return self._call(
+            self.lib.dc_sp2_status, self.state_names.index(state), byte1, byte2
+        )
+
+    def sp2_status_buffered(self, state: str) -> Door:
+        """A Security+ 2.0 STATUS that waits unread in the UART for the next loop pass."""
+        self.lib.dc_sp2_buffer_status(self.h, self.state_names.index(state))
+        return self
+
+    def sp2_rx_flood(self, state: str | None) -> Door:
+        """Security+ 2.0 reception that never pauses: a STATUS with this state is buffered again
+        as each one is read; None ends it."""
+        self.lib.dc_sp2_buffer_status(
+            self.h, self.state_names.index(state or "UNKNOWN")
+        )
+        self.lib.dc_sp2_rx_flood(self.h, state is not None)
+        return self
+
+    def sp2_motor_on(self) -> Door:
+        """A Security+ 2.0 MOTOR_ON packet: the opener's motor started."""
+        self.lib.dc_sp2_motor_on(self.h)
+        return self
+
+    def line_busy(self, busy: bool = True) -> Door:
+        """Security+ 2.0: packets wait while the line is busy (a collision, or no opener)."""
+        self.lib.dc_sp2_line_busy(self.h, int(busy))
+        return self
+
+    def transmit(self) -> Door:
+        """Security+ 2.0: retry a pending packet, as the main loop does."""
+        return self._call(self.lib.dc_sp2_transmit)
+
+    def light(self, action: bool | str = True) -> Door:
+        """Security+ 2.0: a light command, as Secplus2::light_action() sends it: on (True), off
+        (False) or a LightAction name such as "TOGGLE"."""
+        return self._call(self.lib.dc_sp2_light, _action(action, LIGHT_ACTIONS))
+
+    def lock(self, action: bool | str = True) -> Door:
+        """Security+ 2.0: a lock command, as Secplus2::lock_action() sends it: lock (True),
+        unlock (False) or a LockAction name such as "TOGGLE"."""
+        return self._call(self.lib.dc_sp2_lock, _action(action, LOCK_ACTIONS))
+
+    def free_line(self, wait_ms: int) -> Door:
+        """Security+ 2.0: the line clears; the main loop sends what waited, for wait_ms."""
+        return self.line_busy(False).transmit().wait(wait_ms)
+
+    def query_status(self) -> Door:
+        """Security+ 2.0: a GET_STATUS packet, as Secplus2::query_status() sends it."""
+        return self._call(self.lib.dc_sp2_query_status)
+
+    def clear_paired(self, kind: int) -> Door:
+        """Security+ 2.0: clear paired devices, by PairedDevice (0 ALL to 4 ACCESSORY)."""
+        return self._call(self.lib.dc_sp2_clear_paired, kind)
+
+    def learn(self, on: bool) -> Door:
+        """Security+ 2.0: activate or inactivate learn mode."""
+        return self._call(self.lib.dc_sp2_learn, int(on))
+
+    def sync_start(self) -> Door:
+        """Security+ 2.0: what Secplus2::sync() does before its first pass."""
+        self.lib.dc_sp2_sync_start(self.h)
+        return self
+
+    def sync_pass(self) -> bool:
+        """Security+ 2.0: one pass of Secplus2::sync_helper(), which queues a query for each
+        value still unknown; True while one is."""
+        unsynced = bool(self.lib.dc_sp2_sync_pass(self.h))
+        self._collect()
+        return unsynced
+
+    def advance_code(self, delta: int) -> Door:
+        """Security+ 2.0: move the rolling code on, as the rolling code setter can."""
+        self.lib.dc_sp2_advance_code(self.h, delta)
+        return self
+
+    def openings(self, count: int) -> Door:
+        """Security+ 2.0: the OPENINGS reply a sync waits for."""
+        self.lib.dc_sp2_openings(self.h, count)
+        return self
+
+    def paired(self, kind: int, count: int) -> Door:
+        """Security+ 2.0: a PAIRED_DEVICES reply, by PairedDevice (0 ALL to 4 ACCESSORY)."""
+        self.lib.dc_sp2_paired(self.h, kind, count)
+        return self
+
+    def count(self, which: int) -> int:
+        """Security+ 2.0: a paired device count as stored, by PairedDevice; 5 the openings."""
+        return int(self.lib.dc_sp2_counts(self.h, which))
+
+    def sp2_command(
+        self, command_type: int, nibble: int = 0, byte1: int = 0, byte2: int = 0
+    ) -> Door:
+        """Security+ 2.0: any other command, by its CommandType value (secplus2_door.h)."""
+        return self._call(self.lib.dc_sp2_command, command_type, nibble, byte1, byte2)
+
+    def ttc_state(self, byte1: int) -> Door:
+        """Security+ 2.0: a TTC_STATE packet, the state in byte1 (0x02 counting, 0x0a holding)."""
+        return self._call(self.lib.dc_sp2_ttc_state, byte1)
+
+    def ttc_hold(self, hold: bool) -> Door:
+        """Security+ 2.0: the hold auto close switch turned on or off."""
+        return self._call(self.lib.dc_sp2_ttc_hold, int(hold))
+
+    def sync_ttc_state(self) -> Door:
+        """Security+ 2.0: what Secplus2::sync() does for the TTC state after its first pass."""
+        return self._call(self.lib.dc_sp2_sync_ttc_state)
+
+    def open_limit(self, reached: bool) -> Door:
+        """The dry contact open limit switch input."""
+        return self._call(self.lib.dc_dry_open_limit, int(reached))
+
+    def close_limit(self, reached: bool) -> Door:
+        """The dry contact close limit switch input."""
+        return self._call(self.lib.dc_dry_close_limit, int(reached))
+
+    def discrete_pins(self, controls: bool = True) -> Door:
+        """Fit the optional discrete open and close outputs; with ``controls`` (discrete_controls)
+        they are wired to the opener's own Open and Close inputs, otherwise only configured, as in
+        every shipped config.
+        """
+        self.lib.dc_dry_discrete_pins(self.h, int(controls))
+        return self
+
+    def recalculate(self) -> Door:
+        return self._call(self.lib.dc_recalculate)
+
+    def reset_calibration(self) -> Door:
+        return self._call(self.lib.dc_reset_calibration)
+
+    # outputs
+    @property
+    def state(self) -> str:
+        return self.state_names[self.lib.dc_state(self.h)]
+
+    @property
+    def door_moving(self) -> bool:
+        """Security+ 1.0: whether ratgdo still polls the door status as if it were moving."""
+        return bool(self.lib.dc_sp1_door_moving(self.h))
+
+    @property
+    def emulating(self) -> bool:
+        """Security+ 1.0 wall panel emulation is running."""
+        return bool(self.lib.dc_sp1_emulating(self.h))
+
+    @property
+    def reversed(self) -> bool:
+        return bool(self.lib.dc_reverse(self.h))
+
+    @property
+    def manually_operated(self) -> bool:
+        return bool(self.lib.dc_manually_operated(self.h))
+
+    def duration(self, closing: bool = False) -> float:
+        return self.lib.dc_duration(self.h, int(closing))
+
+    def timer_pending(self, name: str) -> bool:
+        pending = self.lib.dc_timer_pending(self.h, name.encode())
+        if pending < 0:
+            raise ValueError(f"no timer is named {name!r}")
+        return bool(pending)
+
+    @property
+    def queue_size(self) -> int:
+        """Security+ 2.0: CommandQueue::SIZE."""
+        return int(self.lib.dc_cq_size())
+
+    @property
+    def motor_on(self) -> bool:
+        """Whether the motor sensor shows the motor on."""
+        return bool(self.lib.dc_motor_on(self.h))
+
+    @property
+    def door_position(self) -> float:
+        return round(self.lib.dc_position(self.h), 3)
+
+    @property
+    def calibration(self) -> tuple[int, int, int, bool, bool]:
+        lib, h = self.lib, self.h
+        return (
+            lib.dc_enc_min(h),
+            lib.dc_enc_max(h),
+            lib.dc_enc_last(h),
+            bool(lib.dc_enc_min_cal(h)),
+            bool(lib.dc_enc_max_cal(h)),
+        )
+
+    @property
+    def now(self) -> int:
+        return self.lib.dc_now()
+
+    def mark(self) -> int:
+        return len(self.events)
+
+    def since(self, mark: int = 0, kind: str | None = None) -> list[Event]:
+        return [e for e in self.events[mark:] if kind is None or e.kind == kind]
+
+    def actions(self, mark: int = 0) -> list[str]:
+        return [e.text for e in self.since(mark, "action")]
+
+    def pins(self, mark: int = 0) -> list[Event]:
+        """Dry contact output writes, e.g. Event(t, "pin", "tx 1")."""
+        return self.since(mark, "pin")
+
+    def transmits(self, mark: int = 0, codes: bool = True) -> list[str]:
+        """What went to the opener: Security+ 1.0 bytes by name (e.g. TOGGLE_DOOR_PRESS), or
+        Security+ 2.0 packets (e.g. LIGHT nibble=1 byte1=0 byte2=0 code=0), without the rolling
+        code if codes is False."""
+        sent = [e.text for e in self.since(mark, "tx")]
+        return sent if codes else [t.rsplit(" code=", 1)[0] for t in sent]
+
+    def timed_transmits(self, mark: int = 0) -> list[str]:
+        """transmits(), each with the time it went out."""
+        return [f"{e.t} {e.text}" for e in self.since(mark, "tx")]
+
+    def sent(self, mark: int = 0) -> list[str]:
+        """Bytes Security+ 1.0 wrote to the bus, as hex, e.g. 38."""
+        return [e.text for e in self.since(mark, "sent")]
+
+    def toggles(self, mark: int = 0) -> int:
+        return self.transmits(mark).count("TOGGLE_DOOR_PRESS")
+
+    def states(self, mark: int = 0) -> list[str]:
+        return [e.text for e in self.since(mark, "state")]
+
+    def logs(self, needle: str, mark: int = 0) -> list[Event]:
+        return [e for e in self.since(mark, "log") if needle in e.text]
+
+    def log_texts(self, needle: str, mark: int = 0) -> list[str]:
+        """The text of each log line with needle in it, level letter first."""
+        return [e.text for e in self.logs(needle, mark)]
+
+    def trace(self, mark: int = 0) -> str:
+        """The events as text, for assertion messages."""
+        return "\n".join(str(e) for e in self.since(mark))
+
+
+# The values the tests use from the C++ side, defined once here; test_constants.py checks each
+# against the build (dc_const())
+# Security+ 2.0 CommandType values (secplus2_command.h) the tests send directly
+GET_STATUS = 0x080
+LEARN = 0x181
+LOCK = 0x18C
+DOOR_ACTION = 0x280
+LIGHT = 0x281
+GET_PAIRED_DEVICES = 0x307
+CLEAR_PAIRED_DEVICES = 0x30D
+SET_TTC = 0x402
+GET_OPENINGS = 0x48B
+TTC_GET_STATE = 0x0A0
+TTC_ACTION = 0x408
+# TtcState (ratgdo_state.h), the byte1 of a TTC_STATE packet
+TTC_ENABLED_COUNTING = 0x02
+TTC_DISABLED = 0x09
+TTC_ENABLED_HOLDING = 0x0A
+TTC_ENABLED_READY = 0x0C
+TTC_INITIALIZING_ENABLED = 0x0D
+# DoorAction, the nibble of a DOOR_ACTION press
+CLOSE, OPEN, TOGGLE, STOP, NO_DOOR_ACTION = 0, 1, 2, 3, 4
+# LightAction and LockAction: OFF and UNLOCK 0, ON and LOCK 1, TOGGLE 2
+OFF, ON = 0, 1
+SP2_CONSTANTS = {
+    "GET_STATUS": GET_STATUS,
+    "LEARN": LEARN,
+    "LOCK": LOCK,
+    "DOOR_ACTION": DOOR_ACTION,
+    "LIGHT": LIGHT,
+    "GET_PAIRED_DEVICES": GET_PAIRED_DEVICES,
+    "CLEAR_PAIRED_DEVICES": CLEAR_PAIRED_DEVICES,
+    "SET_TTC": SET_TTC,
+    "GET_OPENINGS": GET_OPENINGS,
+    "TTC_GET_STATE": TTC_GET_STATE,
+    "TTC_ACTION": TTC_ACTION,
+    "TTC_ENABLED_COUNTING": TTC_ENABLED_COUNTING,
+    "TTC_DISABLED": TTC_DISABLED,
+    "TTC_ENABLED_HOLDING": TTC_ENABLED_HOLDING,
+    "TTC_ENABLED_READY": TTC_ENABLED_READY,
+    "TTC_INITIALIZING_ENABLED": TTC_INITIALIZING_ENABLED,
+    "CLOSE": CLOSE,
+    "OPEN": OPEN,
+    "TOGGLE": TOGGLE,
+    "STOP": STOP,
+    "OFF": OFF,
+    "ON": ON,
+}
+
+
+# DoorControl::ENC_SAVED_*: RATGDOEncoderSettings::min_calibrated's direction bits
+ENC_SAVED_DIRECTION_KNOWN = 1 << 1
+ENC_SAVED_REVERSE = 1 << 2
+
+
+def saved_calibration(event: Event) -> tuple[int, int, int, int, int]:
+    """The fields of a "save" event: min, max, last, min_cal and max_cal as saved."""
+    fields = dict(part.split("=") for part in event.text.split())
+    return tuple(int(fields[k]) for k in ("min", "max", "last", "min_cal", "max_cal"))
+
+
+def press_nibble(packet: str) -> int:
+    """The nibble of a DOOR_ACTION packet as transmits() shows it: its DoorAction."""
+    return int(packet.split("nibble=")[1].split(maxsplit=1)[0])
+
+
+# A status query as transmits(codes=False) shows it
+STATUS_QUERY_PACKET = "GET_STATUS nibble=0 byte1=0 byte2=0"
+# A TTC state query and the hold toggle (byte1 4, as an 880LM wall control sends HOLD and REL)
+TTC_QUERY_PACKET = "TTC_GET_STATE nibble=1 byte1=0 byte2=0"
+HOLD_TOGGLE_PACKET = "TTC_ACTION nibble=1 byte1=4 byte2=0"
+
+
+def pressed(door: Door, mark: int = 0) -> list[str]:
+    """The door presses sent since mark, as transmits(codes=False) shows them; no releases."""
+    return [t for t in door.transmits(mark, codes=False) if " byte1=1 " in t]
+
+
+def press_packet(action: int) -> str:
+    """A DOOR_ACTION press as transmits(codes=False) shows it."""
+    return f"DOOR_ACTION nibble={action} byte1=1 byte2=1"
+
+
+def release_packet(action: int) -> str:
+    """A DOOR_ACTION release as transmits(codes=False) shows it."""
+    return f"DOOR_ACTION nibble={action} byte1=0 byte2=1"
+
+
+def ttc_filler(value: int) -> tuple[int, int, int, int]:
+    """A SET_TTC command (type, nibble, byte1, byte2): never merged, to fill the queue with."""
+    return (SET_TTC, 0, 0, value)
+
+
+def queue_ttc(sp2: Door, seconds: range) -> None:
+    """One SET_TTC per value, queued through Secplus2Door."""
+    for value in seconds:
+        sp2.sp2_command(*ttc_filler(value))
+
+
+LIGHT_ACTIONS = {"OFF": OFF, "ON": ON, "TOGGLE": TOGGLE}
+LOCK_ACTIONS = {"UNLOCK": OFF, "LOCK": ON, "TOGGLE": TOGGLE}
+
+
+def _action(action: bool | str, names: dict[str, int]) -> int:
+    return names[action] if isinstance(action, str) else int(action)
+
+
+def known_bug(reason: str) -> pytest.MarkDecorator:
+    """A behaviour main gets wrong: a strict expected failure, so the fix must remove the marker.
+
+    raises: a harness error (a missing symbol, a renamed state) must not count as the bug.
+    """
+    return pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)
