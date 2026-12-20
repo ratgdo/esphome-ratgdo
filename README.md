@@ -51,19 +51,42 @@ ESP8266 boards continue to use the Arduino framework as ESPHome requires it on t
 
 ## Troubleshooting
 
-### False obstruction events on ESP32 v2.5 boards
+### False obstruction events
 
-Some v2.5 boards using ESP32 D1 Mini controllers may report spurious obstruction events. This is caused by the obstruction sensor "asleep" detection logic being inverted on these boards.
-
-To fix this, add the following to your ESPHome config:
+The v3.2 boards (ratgdo32 and ratgdo32 disco) invert the obstruction sensor signal, so their obstruction pin needs the internal pull-up and `inverted: true`. Older boards use the pin as is. The board configs in this repository set this explicitly; a custom config should too:
 
 ```yaml
-ratgdo:
-  id: ratgdov25
-  obst_sleep_low: true
+substitutions:
+  input_obst_pin:
+    number: GPIO4
+    mode: INPUT_PULLUP
+    inverted: true
 ```
 
-The `id` must match the `id` of the existing `ratgdo` component in your config (e.g. `ratgdov25` for v2.5 boards). This setting tells the obstruction sensor to treat LOW as the "asleep" state instead of the ESP32 default of HIGH.
+An older v3.2 config with a plain `input_obst_pin: GPIO4` keeps working: on an ESP32 with the obstruction pin on GPIO4 and neither `mode` nor `inverted` set, the pull-up and inversion are applied and a warning asks you to set them in the config. You can also re-import the board config from the [web installer](https://ratgdo.github.io/esphome-ratgdo/).
+
+The `obst_sleep_low` option is deprecated. It still works with a warning until the end of 2027 when `input_obst_pin` is a plain pin: `obst_sleep_low: true` is applied as `inverted: false`, and `false` as `inverted: true` with the pull-up on ESP32. Set these on the pin instead and remove the option; for a v2.5 ESP32 board that used `obst_sleep_low: true`:
+
+```yaml
+substitutions:
+  input_obst_pin:
+    number: D7
+    inverted: false
+```
+
+This matches the v2.5 ESP32 board config, which sets the same `inverted: false` and reads the pin as is without the pull-up. With no obstruction sensor connected, the pin then has no pull-up, so its idle level depends on the board. If `input_obst_pin` already sets `mode` or `inverted`, `obst_sleep_low` is ignored with a warning.
+
+ESP32 boards with the obstruction sensor on a pin other than GPIO4 (the v2 and v2.5 ESP32 boards) now read it as asleep when LOW without a pull-up, like the ESP8266 boards. Until the end of 2027, a plain pin there logs a warning. To keep the old behaviour, set it on the pin:
+
+```yaml
+substitutions:
+  input_obst_pin:
+    number: D7
+    mode: INPUT_PULLUP
+    inverted: true
+```
+
+To keep the new behaviour and silence the warning, leave out `mode` and set `inverted: false`, as in the `obst_sleep_low` example above.
 
 ### Security+ 1.0 opener with no wall panel
 
