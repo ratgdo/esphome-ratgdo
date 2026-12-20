@@ -872,11 +872,15 @@ int dc_const(const char* name)
         { "GET_OPENINGS", static_cast<int>(CommandType::GET_OPENINGS) },
         { "TTC_GET_STATE", static_cast<int>(CommandType::TTC_GET_STATE) },
         { "TTC_ACTION", static_cast<int>(CommandType::TTC_ACTION) },
+        { "TTC_STATE", static_cast<int>(CommandType::TTC_STATE) },
+        { "TTC_LIMIT", static_cast<int>(CommandType::TTC_LIMIT) },
+        { "TTC_COUNTDOWN", static_cast<int>(CommandType::TTC_COUNTDOWN) },
         { "TTC_ENABLED_COUNTING", static_cast<int>(TtcState::TTC_ENABLED_COUNTING) },
         { "TTC_DISABLED", static_cast<int>(TtcState::TTC_DISABLED) },
         { "TTC_ENABLED_HOLDING", static_cast<int>(TtcState::TTC_ENABLED_HOLDING) },
         { "TTC_ENABLED_READY", static_cast<int>(TtcState::TTC_ENABLED_READY) },
         { "TTC_INITIALIZING_ENABLED", static_cast<int>(TtcState::TTC_INITIALIZING_ENABLED) },
+        { "TTC_CLOSING_ALERT", static_cast<int>(TtcState::TTC_CLOSING_ALERT) },
         { "CLOSE", static_cast<int>(DoorAction::CLOSE) },
         { "OPEN", static_cast<int>(DoorAction::OPEN) },
         { "TOGGLE", static_cast<int>(DoorAction::TOGGLE) },
@@ -986,26 +990,14 @@ void dc_cq_dump(FakeHost* h)
         cq_event_(h->queue[i]);
     }
 }
-// A TTC_STATE packet with this byte1
-void dc_sp2_ttc_state(FakeHost* h, int byte1)
-{
-    using namespace esphome::ratgdo::secplus2;
-    h->protocol_.arrive(Command(CommandType::TTC_STATE, 0, static_cast<uint8_t>(byte1)));
-}
+// A packet from the opener, by its CommandType value: it waits behind any before it
+void dc_sp2_arrive(FakeHost* h, int type, int nibble, int byte1, int byte2) { h->protocol_.arrive(sp2_command_(type, nibble, byte1, byte2)); }
 // What Secplus2::sync() does for the TTC state after its first pass
 void dc_sp2_sync_ttc(FakeHost* h) { h->protocol_.sync_ttc(); }
 // The hold switch turned on or off
 void dc_sp2_ttc_hold(FakeHost* h, int hold) { h->protocol_.set_ttc_hold(hold != 0); }
 // The auto close time select, as RATGDOComponent::set_ttc_limit() passes it on
 void dc_sp2_ttc_set_limit(FakeHost* h, int seconds) { h->protocol_.set_ttc_limit(static_cast<uint16_t>(seconds)); }
-// A TTC_LIMIT, TTC_COUNTDOWN or (from another device) TTC_SET_LIMIT packet with these seconds
-static void sp2_ttc_seconds_(FakeHost* h, esphome::ratgdo::secplus2::CommandType type, int seconds)
-{
-    h->protocol_.arrive(esphome::ratgdo::secplus2::Command(type, 0, static_cast<uint8_t>(seconds >> 8), static_cast<uint8_t>(seconds)));
-}
-void dc_sp2_ttc_limit(FakeHost* h, int seconds) { sp2_ttc_seconds_(h, esphome::ratgdo::secplus2::CommandType::TTC_LIMIT, seconds); }
-void dc_sp2_ttc_countdown(FakeHost* h, int seconds) { sp2_ttc_seconds_(h, esphome::ratgdo::secplus2::CommandType::TTC_COUNTDOWN, seconds); }
-void dc_sp2_ttc_set_limit_seen(FakeHost* h, int seconds) { sp2_ttc_seconds_(h, esphome::ratgdo::secplus2::CommandType::TTC_SET_LIMIT, seconds); }
 // The select's options (ratgdo_state.h): how many, and an option's seconds
 int dc_ttc_limit_option_count() { return esphome::ratgdo::TTC_LIMIT_OPTION_COUNT; }
 int dc_ttc_limit_option_seconds(int index) { return esphome::ratgdo::ttc_limit_option_seconds(static_cast<size_t>(index)); }

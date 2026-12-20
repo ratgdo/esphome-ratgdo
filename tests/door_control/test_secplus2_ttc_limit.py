@@ -10,23 +10,26 @@ import pytest
 from components.ratgdo.select import TTC_LIMIT_MINUTES, TTC_LIMIT_OPTIONS
 
 from .door import (
+    TTC_CLOSING_ALERT as CLOSING_ALERT,
+    TTC_DISABLE_PACKET as DISABLE,
     TTC_DISABLED as DISABLED,
     TTC_ENABLED_COUNTING as COUNTING,
     TTC_ENABLED_HOLDING as HOLDING,
     TTC_ENABLED_READY as READY,
     TTC_INITIALIZING_ENABLED,
+    TTC_LIMIT_QUERY_PACKET as LIMIT_QUERY,
     TTC_QUERY_PACKET as STATE_QUERY,
+    TTC_REPLY_MS as REPLY_MS,
+    TTC_UNDECODED as UNDECODED,
     Door,
+    queue_ttc,
+    ttc_names,
+    ttc_packets,
+    ttc_published as published,
 )
 
-LIMIT_QUERY = "TTC_GET_LIMIT nibble=1 byte1=0 byte2=0"
-DISABLE = "TTC_ACTION nibble=1 byte1=5 byte2=0"
-CLOSING_ALERT = 0x0B
-UNDECODED = 0x05  # not a TtcState: the state stays unknown
 # The limit the opener reports before each request: 10 minutes
 BEFORE = 600
-# A reply this long after the query went out
-REPLY_MS = 100
 # A limit request reads the limit back this long after its packet went out
 CONFIRM_MS = 1500
 # Packets go out at least this far apart (Secplus2Door::TX_MIN_GAP_MS)
@@ -35,19 +38,6 @@ GAP_MS = 150
 
 def set_packet(seconds: int) -> str:
     return f"TTC_SET_LIMIT nibble=1 byte1={seconds >> 8} byte2={seconds & 0xFF}"
-
-
-def ttc_packets(door: Door, mark: int, start: int) -> list[str]:
-    """The TTC packets sent since mark, as "<ms after start> <packet>" without the code."""
-    return [
-        f"{e.t - start} {e.text.rsplit(' code=', 1)[0]}"
-        for e in door.since(mark, "tx")
-        if e.text.startswith("TTC_")
-    ]
-
-
-def published(door: Door, mark: int) -> list[str]:
-    return [e.text for e in door.since(mark, "publish")]
 
 
 def idle(door: Door, state: int = READY, limit: int = BEFORE) -> Door:
@@ -80,48 +70,26 @@ def test_select_options_match_the_build(sp2: Door) -> None:
 
 
 @pytest.mark.parametrize(
-    ("seconds", "minutes"), [(60, 1), (300, 5), (3600, 60), (5400, 90)]
-)
-def test_limit_reply_is_published(sp2: Door, seconds: int, minutes: int) -> None:
-    """A TTC_LIMIT: the sensor gets the seconds, the select the matching option."""
-    m = sp2.mark()
-    sp2.ttc_limit(seconds)
-    assert published(sp2, m) == [f"limit {seconds}", f"select {minutes}"]
-    assert sp2.transmits(m) == []
-
-
-@pytest.mark.parametrize(
     ("seconds", "minutes"),
     [
-        (420, 5),  # 7 minutes
-        (3000, 60),  # 50 minutes
-        (20, 1),  # under a minute: still on, so not Off
-        (10800, 90),  # 3 hours
+        pytest.param(60, 1, id="exact-1"),
+        pytest.param(300, 5, id="exact-5"),
+        pytest.param(3600, 60, id="exact-60"),
+        pytest.param(5400, 90, id="exact-90"),
+        # Set at a wall control, not offered by the select: the nearest time
+        pytest.param(420, 5, id="custom-7min"),
+        pytest.param(3000, 60, id="custom-50min"),
+        pytest.param(20, 1, id="custom-under-a-minute"),  # still on, so not Off
+        pytest.param(10800, 90, id="custom-3h"),
+        # As near one time as the next: the shorter
+        pytest.param(2700, 30, id="tie-45min"),
+        pytest.param(180, 1, id="tie-3min"),
+        pytest.param(4500, 60, id="tie-75min"),
     ],
 )
-def test_custom_limit_shows_the_nearest_option(
-    sp2: Door, seconds: int, minutes: int
-) -> None:
-    """A limit set at a wall control that the select does not offer: the sensor shows it exactly,
-    the select the nearest time, and nothing is sent."""
-    sp2.sp2_status("CLOSED").ttc_state(READY)
-    m = sp2.mark()
-    sp2.ttc_limit(seconds).wait(60000)
-    assert published(sp2, m) == [f"limit {seconds}", f"select {minutes}"]
-    assert sp2.transmits(m) == []
-
-
-@pytest.mark.parametrize(
-    ("seconds", "minutes"),
-    [
-        (2700, 30),  # 45 minutes: as near 30 as 60
-        (180, 1),  # 3 minutes: as near 1 as 5
-        (4500, 60),  # 75 minutes: as near 60 as 90
-    ],
-)
-def test_custom_limit_tie_shows_the_shorter_option(
-    sp2: Door, seconds: int, minutes: int
-) -> None:
+def test_limit_shows_the_nearest_option(sp2: Door, seconds: int, minutes: int) -> None:
+    """A TTC_LIMIT: the sensor shows the seconds exactly, the select the nearest time, and
+    nothing is sent."""
     sp2.sp2_status("CLOSED").ttc_state(READY)
     m = sp2.mark()
     sp2.ttc_limit(seconds).wait(60000)
@@ -385,17 +353,19 @@ def test_set_refuses_a_value_not_offered(sp2: Door, seconds: int) -> None:
     assert_refused(sp2, m, f"W TTC limit not sent: {seconds}s is not an allowed value")
 
 
-@pytest.mark.parametrize("door", ["OPEN", "STOPPED"])
-def test_set_refused_unless_the_door_is_closed(sp2: Door, door: str) -> None:
-    idle(sp2).sp2_status("OPENING").sp2_status(door)
-    m = sp2.mark()
-    sp2.ttc_set_limit(300)
-    assert_refused(sp2, m, f"W TTC limit not sent: the door is {door}")
-
-
-@pytest.mark.parametrize("door", ["OPENING", "CLOSING"])
-def test_set_refused_while_the_door_moves(sp2: Door, door: str) -> None:
-    idle(sp2).sp2_status(door)
+@pytest.mark.parametrize(
+    ("before", "door"),
+    [
+        ("OPENING", "OPEN"),
+        ("OPENING", "STOPPED"),
+        ("CLOSED", "OPENING"),
+        ("CLOSED", "CLOSING"),
+    ],
+)
+def test_set_refused_unless_the_door_is_closed_and_still(
+    sp2: Door, before: str, door: str
+) -> None:
+    idle(sp2).sp2_status(before).sp2_status(door)
     m = sp2.mark()
     sp2.ttc_set_limit(300)
     assert_refused(sp2, m, f"W TTC limit not sent: the door is {door}")
@@ -409,7 +379,7 @@ def test_set_refused_while_a_door_command_waits(sp2: Door) -> None:
     m = sp2.mark()
     sp2.ttc_set_limit(300)
     sp2.wait(60000)
-    assert [t for t in sp2.transmits(m, codes=False) if t.startswith("TTC_")] == []
+    assert ttc_names(sp2, m) == []
     assert sp2.log_texts("TTC limit not sent", m) == [
         "W TTC limit not sent: a door command is waiting to go out"
     ]
@@ -422,6 +392,7 @@ def test_set_refused_while_a_door_command_waits(sp2: Door) -> None:
         (COUNTING, "Counting"),
         (CLOSING_ALERT, "Closing alert"),
         (TTC_INITIALIZING_ENABLED, "Init (enabled)"),
+        (UNDECODED, "Unknown"),
     ],
 )
 def test_set_refused_unless_ttc_is_idle(sp2: Door, state: int, label: str) -> None:
@@ -431,11 +402,17 @@ def test_set_refused_unless_ttc_is_idle(sp2: Door, state: int, label: str) -> No
     assert_refused(sp2, m, f"W TTC limit not sent: TTC state is {label}")
 
 
-def test_set_refused_while_the_ttc_state_is_unknown(sp2: Door) -> None:
-    sp2.sp2_status("CLOSED").ttc_state(UNDECODED).ttc_limit(BEFORE)
+def test_set_refused_while_the_queue_is_full(sp2: Door) -> None:
+    """A limit dropped by a full queue would leave the request waiting for it: refuse instead."""
+    idle(sp2).line_busy()
+    queue_ttc(sp2, range(sp2.queue_size))
     m = sp2.mark()
     sp2.ttc_set_limit(300)
-    assert_refused(sp2, m, "W TTC limit not sent: TTC state is Unknown")
+    assert sp2.log_texts("too full", m) == ["W Queue too full for 1 commands"]
+    assert published(sp2, m) == [f"limit {BEFORE}", "select 10"]
+    sp2.free_line(5000)
+    assert set_packet(300) not in sp2.transmits(m, codes=False)
+    assert sp2.log_texts("Set TTC limit", m) == []
 
 
 def test_second_set_refused_while_one_is_in_flight(sp2: Door) -> None:
@@ -455,7 +432,7 @@ def test_set_refused_while_a_hold_request_is_in_flight(sp2: Door) -> None:
     sp2.ttc_hold(True).wait(REPLY_MS)
     m = sp2.mark()
     sp2.ttc_set_limit(300).wait(100)
-    assert [t for t in sp2.transmits(m, codes=False) if "LIMIT" in t] == []
+    assert [t for t in ttc_names(sp2, m) if "LIMIT" in t] == []
     assert sp2.log_texts("TTC limit not sent", m) == [
         "W TTC limit not sent: the last TTC request is not finished"
     ]

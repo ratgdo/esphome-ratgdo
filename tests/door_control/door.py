@@ -64,12 +64,9 @@ SECPLUS2_ONLY = {
     "dc_sp2_lock",
     "dc_sp2_query_status",
     "dc_sp2_command",
-    "dc_sp2_ttc_state",
+    "dc_sp2_arrive",
     "dc_sp2_ttc_hold",
     "dc_sp2_ttc_set_limit",
-    "dc_sp2_ttc_limit",
-    "dc_sp2_ttc_countdown",
-    "dc_sp2_ttc_set_limit_seen",
     "dc_ttc_limit_option_count",
     "dc_ttc_limit_option_seconds",
     "dc_sp2_sync_ttc",
@@ -222,12 +219,12 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
             [h, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int],
             None,
         ),
-        "dc_sp2_ttc_state": ([h, ctypes.c_int], None),
+        "dc_sp2_arrive": (
+            [h, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int],
+            None,
+        ),
         "dc_sp2_ttc_hold": ([h, ctypes.c_int], None),
         "dc_sp2_ttc_set_limit": ([h, ctypes.c_int], None),
-        "dc_sp2_ttc_limit": ([h, ctypes.c_int], None),
-        "dc_sp2_ttc_countdown": ([h, ctypes.c_int], None),
-        "dc_sp2_ttc_set_limit_seen": ([h, ctypes.c_int], None),
         "dc_ttc_limit_option_count": ([], ctypes.c_int),
         "dc_ttc_limit_option_seconds": ([ctypes.c_int], ctypes.c_int),
         "dc_sp2_sync_ttc": ([h], None),
@@ -532,9 +529,15 @@ class Door:
         """Security+ 2.0: any other command, by its CommandType value (secplus2_door.h)."""
         return self._call(self.lib.dc_sp2_command, command_type, nibble, byte1, byte2)
 
+    def sp2_arrive(
+        self, command_type: int, nibble: int = 0, byte1: int = 0, byte2: int = 0
+    ) -> Door:
+        """Security+ 2.0: a packet from the opener, by its CommandType value."""
+        return self._call(self.lib.dc_sp2_arrive, command_type, nibble, byte1, byte2)
+
     def ttc_state(self, byte1: int) -> Door:
         """Security+ 2.0: a TTC_STATE packet, the state in byte1 (0x02 counting, 0x0a holding)."""
-        return self._call(self.lib.dc_sp2_ttc_state, byte1)
+        return self.sp2_arrive(TTC_STATE, 0, byte1)
 
     def ttc_hold(self, hold: bool) -> Door:
         """Security+ 2.0: the hold auto close switch turned on or off."""
@@ -546,15 +549,15 @@ class Door:
 
     def ttc_limit(self, seconds: int) -> Door:
         """Security+ 2.0: a TTC_LIMIT packet, the opener's auto close limit."""
-        return self._call(self.lib.dc_sp2_ttc_limit, seconds)
+        return self.sp2_arrive(TTC_LIMIT, 0, seconds >> 8, seconds & 0xFF)
 
     def ttc_countdown(self, seconds: int) -> Door:
         """Security+ 2.0: a TTC_COUNTDOWN packet, the seconds left."""
-        return self._call(self.lib.dc_sp2_ttc_countdown, seconds)
+        return self.sp2_arrive(TTC_COUNTDOWN, 0, seconds >> 8, seconds & 0xFF)
 
     def ttc_set_limit_seen(self, seconds: int) -> Door:
         """Security+ 2.0: a TTC_SET_LIMIT another device (a wall control) sent."""
-        return self._call(self.lib.dc_sp2_ttc_set_limit_seen, seconds)
+        return self.sp2_arrive(TTC_SET_LIMIT, 0, seconds >> 8, seconds & 0xFF)
 
     def sync_ttc(self) -> Door:
         """Security+ 2.0: what Secplus2::sync() does for the TTC state after its first pass."""
@@ -703,12 +706,18 @@ TTC_SET_LIMIT = 0x402
 GET_OPENINGS = 0x48B
 TTC_GET_STATE = 0x0A0
 TTC_ACTION = 0x408
+TTC_STATE = 0x0A1
+TTC_LIMIT = 0x401
+TTC_COUNTDOWN = 0x40A
 # TtcState (ratgdo_state.h), the byte1 of a TTC_STATE packet
 TTC_ENABLED_COUNTING = 0x02
 TTC_DISABLED = 0x09
 TTC_ENABLED_HOLDING = 0x0A
 TTC_ENABLED_READY = 0x0C
 TTC_INITIALIZING_ENABLED = 0x0D
+TTC_CLOSING_ALERT = 0x0B
+# Not a TtcState: logged and ignored, so the state stays unknown
+TTC_UNDECODED = 0x05
 # DoorAction, the nibble of a DOOR_ACTION press
 CLOSE, OPEN, TOGGLE, STOP, NO_DOOR_ACTION = 0, 1, 2, 3, 4
 # LightAction and LockAction: OFF and UNLOCK 0, ON and LOCK 1, TOGGLE 2
@@ -725,11 +734,15 @@ SP2_CONSTANTS = {
     "GET_OPENINGS": GET_OPENINGS,
     "TTC_GET_STATE": TTC_GET_STATE,
     "TTC_ACTION": TTC_ACTION,
+    "TTC_STATE": TTC_STATE,
+    "TTC_LIMIT": TTC_LIMIT,
+    "TTC_COUNTDOWN": TTC_COUNTDOWN,
     "TTC_ENABLED_COUNTING": TTC_ENABLED_COUNTING,
     "TTC_DISABLED": TTC_DISABLED,
     "TTC_ENABLED_HOLDING": TTC_ENABLED_HOLDING,
     "TTC_ENABLED_READY": TTC_ENABLED_READY,
     "TTC_INITIALIZING_ENABLED": TTC_INITIALIZING_ENABLED,
+    "TTC_CLOSING_ALERT": TTC_CLOSING_ALERT,
     "CLOSE": CLOSE,
     "OPEN": OPEN,
     "TOGGLE": TOGGLE,
@@ -760,6 +773,32 @@ STATUS_QUERY_PACKET = "GET_STATUS nibble=0 byte1=0 byte2=0"
 # A TTC state query and the hold toggle (byte1 4, as an 880LM wall control sends HOLD and REL)
 TTC_QUERY_PACKET = "TTC_GET_STATE nibble=1 byte1=0 byte2=0"
 HOLD_TOGGLE_PACKET = "TTC_ACTION nibble=1 byte1=4 byte2=0"
+# The limit and countdown queries, and auto close turned off (byte1 5)
+TTC_LIMIT_QUERY_PACKET = "TTC_GET_LIMIT nibble=1 byte1=0 byte2=0"
+TTC_COUNTDOWN_QUERY_PACKET = "TTC_GET_COUNTDOWN nibble=1 byte1=0 byte2=0"
+TTC_DISABLE_PACKET = "TTC_ACTION nibble=1 byte1=5 byte2=0"
+# A TTC reply this long after its query went out
+TTC_REPLY_MS = 100
+
+
+def ttc_packets(door: Door, mark: int, start: int) -> list[str]:
+    """The TTC packets sent since mark, as "<ms after start> <packet>" without the code."""
+    return [
+        f"{e.t - start} {e.text.rsplit(' code=', 1)[0]}"
+        for e in door.since(mark, "tx")
+        if e.text.startswith("TTC_")
+    ]
+
+
+def ttc_names(door: Door, mark: int) -> list[str]:
+    """The TTC packets sent since mark, without their times."""
+    return [p for p in door.transmits(mark, codes=False) if p.startswith("TTC_")]
+
+
+def ttc_published(door: Door, mark: int) -> list[str]:
+    """The TTC entities' publishes since mark: "ttc <state>" (the text sensor and hold switch),
+    "limit <s>", "countdown <s>" and "select <minutes>" (0 for Off)."""
+    return [e.text for e in door.since(mark, "publish")]
 
 
 def pressed(door: Door, mark: int = 0) -> list[str]:
