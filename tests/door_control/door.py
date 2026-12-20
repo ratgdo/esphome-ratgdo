@@ -302,6 +302,11 @@ class Event:
         return f"{self.t} {self.kind} {self.text}"
 
 
+def _tx_text(event: Event, codes: bool) -> str:
+    """A "tx" event's packet, without its rolling code unless codes is True."""
+    return event.text if codes else event.text.rsplit(" code=", 1)[0]
+
+
 class Door:
     """One DoorControl instance with simulated time.
 
@@ -570,15 +575,15 @@ class Door:
 
     def ttc_limit(self, seconds: int) -> Door:
         """Security+ 2.0: a TTC_LIMIT packet, the opener's auto close limit."""
-        return self.sp2_arrive(TTC_LIMIT, 0, seconds >> 8, seconds & 0xFF)
+        return self.sp2_arrive(TTC_LIMIT, 0, *seconds_bytes(seconds))
 
     def ttc_countdown(self, seconds: int) -> Door:
         """Security+ 2.0: a TTC_COUNTDOWN packet, the seconds left."""
-        return self.sp2_arrive(TTC_COUNTDOWN, 0, seconds >> 8, seconds & 0xFF)
+        return self.sp2_arrive(TTC_COUNTDOWN, 0, *seconds_bytes(seconds))
 
     def ttc_set_limit_seen(self, seconds: int) -> Door:
         """Security+ 2.0: a TTC_SET_LIMIT another device (a wall control) sent."""
-        return self.sp2_arrive(TTC_SET_LIMIT, 0, seconds >> 8, seconds & 0xFF)
+        return self.sp2_arrive(TTC_SET_LIMIT, 0, *seconds_bytes(seconds))
 
     def sync_ttc(self) -> Door:
         """Security+ 2.0: what Secplus2::sync() does for the TTC state after its first pass."""
@@ -690,12 +695,18 @@ class Door:
         """What went to the opener: Security+ 1.0 bytes by name (e.g. TOGGLE_DOOR_PRESS), or
         Security+ 2.0 packets (e.g. LIGHT nibble=1 byte1=0 byte2=0 code=0), without the rolling
         code if codes is False."""
-        sent = [e.text for e in self.since(mark, "tx")]
-        return sent if codes else [t.rsplit(" code=", 1)[0] for t in sent]
+        return [_tx_text(e, codes) for e in self.since(mark, "tx")]
 
-    def timed_transmits(self, mark: int = 0) -> list[str]:
-        """transmits(), each with the time it went out."""
-        return [f"{e.t} {e.text}" for e in self.since(mark, "tx")]
+    def timed_transmits(
+        self, mark: int = 0, codes: bool = True, start: int = 0
+    ) -> list[str]:
+        """transmits(), each with the time it went out (ms after start)."""
+        return [f"{e.t - start} {_tx_text(e, codes)}" for e in self.since(mark, "tx")]
+
+    def published(self, mark: int = 0) -> list[str]:
+        """What the entities published since mark; for TTC: "ttc <state>" (the text sensor and
+        hold switch), "limit <s>", "countdown <s>" and "select <minutes>" (0 for Off)."""
+        return [e.text for e in self.since(mark, "publish")]
 
     def sent(self, mark: int = 0) -> list[str]:
         """Bytes Security+ 1.0 wrote to the bus, as hex, e.g. 38."""
@@ -752,6 +763,10 @@ TTC_WALL_CONTROL_ACK = 0x01
 TTC_RELAYED_QUERY_MS = 500
 # ratgdo answers the opener's auto close check this long after it
 TTC_ANSWER_DELAY_MS = 300
+# A limit request reads the limit back this long after its packet went out
+TTC_READ_BACK_MS = 1500
+# Security+ 2.0 packets go out at least this far apart
+TX_MIN_GAP_MS = 150
 # DoorAction, the nibble of a DOOR_ACTION press
 CLOSE, OPEN, TOGGLE, STOP, NO_DOOR_ACTION = 0, 1, 2, 3, 4
 # LightAction and LockAction: OFF and UNLOCK 0, ON and LOCK 1, TOGGLE 2
@@ -781,6 +796,8 @@ SP2_CONSTANTS = {
     "TTC_WALL_CONTROL_ACK": TTC_WALL_CONTROL_ACK,
     "TTC_RELAYED_QUERY_MS": TTC_RELAYED_QUERY_MS,
     "TTC_ANSWER_DELAY_MS": TTC_ANSWER_DELAY_MS,
+    "TTC_READ_BACK_MS": TTC_READ_BACK_MS,
+    "TX_MIN_GAP_MS": TX_MIN_GAP_MS,
     "CLOSE": CLOSE,
     "OPEN": OPEN,
     "TOGGLE": TOGGLE,
@@ -830,12 +847,23 @@ TTC_DISABLE_PACKET = "TTC_ACTION nibble=1 byte1=5 byte2=0"
 TTC_REPLY_MS = 100
 
 
+def seconds_bytes(seconds: int) -> tuple[int, int]:
+    """A TTC limit or countdown's byte1 and byte2: the seconds, high byte first."""
+    return seconds >> 8, seconds & 0xFF
+
+
+def ttc_set_limit_packet(seconds: int) -> str:
+    """A TTC_SET_LIMIT as transmits(codes=False) shows it."""
+    byte1, byte2 = seconds_bytes(seconds)
+    return f"TTC_SET_LIMIT nibble=1 byte1={byte1} byte2={byte2}"
+
+
 def ttc_packets(door: Door, mark: int, start: int) -> list[str]:
     """The TTC packets sent since mark, as "<ms after start> <packet>" without the code."""
     return [
-        f"{e.t - start} {e.text.rsplit(' code=', 1)[0]}"
-        for e in door.since(mark, "tx")
-        if e.text.startswith("TTC_")
+        p
+        for p in door.timed_transmits(mark, codes=False, start=start)
+        if p.split(" ", 1)[1].startswith("TTC_")
     ]
 
 
@@ -852,12 +880,6 @@ def ttc_report(door: Door, state: int) -> Door:
     if state == TTC_ENABLED_COUNTING:
         door.ttc_countdown(240)
     return door.wait(1000)
-
-
-def ttc_published(door: Door, mark: int) -> list[str]:
-    """The TTC entities' publishes since mark: "ttc <state>" (the text sensor and hold switch),
-    "limit <s>", "countdown <s>" and "select <minutes>" (0 for Off)."""
-    return [e.text for e in door.since(mark, "publish")]
 
 
 def pressed(door: Door, mark: int = 0) -> list[str]:

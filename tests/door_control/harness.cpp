@@ -884,6 +884,8 @@ int dc_const(const char* name)
         { "TTC_WALL_CONTROL_ACK", static_cast<int>(TTC_WALL_CONTROL_ACK) },
         { "TTC_RELAYED_QUERY_MS", static_cast<int>(TTC_RELAYED_QUERY_MS) },
         { "TTC_ANSWER_DELAY_MS", static_cast<int>(TTC_ANSWER_DELAY_MS) },
+        { "TTC_READ_BACK_MS", static_cast<int>(TTC_READ_BACK_MS) },
+        { "TX_MIN_GAP_MS", static_cast<int>(FakeProtocol::TX_MIN_GAP_MS) },
         { "TTC_LIMIT", static_cast<int>(CommandType::TTC_LIMIT) },
         { "TTC_COUNTDOWN", static_cast<int>(CommandType::TTC_COUNTDOWN) },
         { "TTC_ENABLED_COUNTING", static_cast<int>(TtcState::TTC_ENABLED_COUNTING) },

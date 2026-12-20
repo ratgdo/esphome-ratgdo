@@ -5,6 +5,8 @@ still and TTC idle, one request at a time, and reads the limit back without ever
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 
 from components.ratgdo.select import TTC_LIMIT_MINUTES, TTC_LIMIT_OPTIONS
@@ -22,28 +24,27 @@ from .door import (
     TTC_INITIALIZING_ENABLED,
     TTC_LIMIT_QUERY_PACKET as LIMIT_QUERY,
     TTC_QUERY_PACKET as STATE_QUERY,
+    TTC_READ_BACK_MS as CONFIRM_MS,
     TTC_REPLY_MS as REPLY_MS,
     TTC_UNDECODED as UNDECODED,
+    TX_MIN_GAP_MS as GAP_MS,
     Door,
     press_packet,
     queue_ttc,
     release_packet,
     ttc_names,
     ttc_packets,
-    ttc_published as published,
     ttc_report,
+    ttc_set_limit_packet as set_packet,
 )
 
 # The limit the opener reports before each request: 10 minutes
 BEFORE = 600
-# A limit request reads the limit back this long after its packet went out
-CONFIRM_MS = 1500
-# Packets go out at least this far apart (Secplus2Door::TX_MIN_GAP_MS)
-GAP_MS = 150
-
-
-def set_packet(seconds: int) -> str:
-    return f"TTC_SET_LIMIT nibble=1 byte1={seconds >> 8} byte2={seconds & 0xFF}"
+# Each disabled state, as the state sensor shows it
+DISABLED_STATES = [
+    pytest.param(DISABLED, "Disabled", id="disabled"),
+    pytest.param(INIT_DISABLED, "Init (disabled)", id="init-disabled"),
+]
 
 
 def idle(door: Door, state: int = READY, limit: int = BEFORE) -> Door:
@@ -88,40 +89,34 @@ def test_limit_shows_the_nearest_option(sp2: Door, seconds: int, minutes: int) -
     sp2.sp2_status("CLOSED").ttc_state(READY)
     m = sp2.mark()
     sp2.ttc_limit(seconds).wait(60000)
-    assert published(sp2, m) == [f"limit {seconds}", f"select {minutes}"]
+    assert sp2.published(m) == [f"limit {seconds}", f"select {minutes}"]
     assert sp2.transmits(m) == []
 
 
-def test_disabled_state_shows_off(sp2: Door) -> None:
-    """TTC disabled: the select shows Off; the sensor keeps the limit the opener reported."""
+@pytest.mark.parametrize(("state", "label"), DISABLED_STATES)
+def test_disabled_state_shows_off(sp2: Door, state: int, label: str) -> None:
+    """TTC disabled (Init (disabled) after an opener reboot too): the select shows Off; the
+    sensor keeps the limit the opener reported."""
     sp2.ttc_state(READY).ttc_limit(BEFORE)
     m = sp2.mark()
-    sp2.ttc_state(DISABLED)
-    assert published(sp2, m) == ["ttc Disabled", "select 0"]
-
-
-def test_init_disabled_shows_off(sp2: Door) -> None:
-    """Init (disabled) after an opener reboot is off too, whatever limit the opener keeps."""
-    sp2.ttc_state(READY).ttc_limit(BEFORE)
-    m = sp2.mark()
-    sp2.ttc_state(INIT_DISABLED)
-    assert published(sp2, m) == ["ttc Init (disabled)", "select 0"]
+    sp2.ttc_state(state)
+    assert sp2.published(m) == [f"ttc {label}", "select 0"]
 
 
 def test_disabled_with_the_limit_unknown_shows_off(sp2: Door) -> None:
     m = sp2.mark()
     sp2.ttc_state(DISABLED)
-    assert published(sp2, m) == ["ttc Disabled", "select 0"]
+    assert sp2.published(m) == ["ttc Disabled", "select 0"]
 
 
 def test_limit_before_any_state_shows_no_time(sp2: Door) -> None:
     """The limit alone does not say auto close is on: no time until the state is known."""
     m = sp2.mark()
     sp2.ttc_limit(BEFORE)
-    assert published(sp2, m) == [f"limit {BEFORE}"]
+    assert sp2.published(m) == [f"limit {BEFORE}"]
     m = sp2.mark()
     sp2.ttc_state(READY)
-    assert published(sp2, m)[-1] == "select 10"
+    assert sp2.published(m)[-1] == "select 10"
 
 
 def test_limit_while_disabled_keeps_the_select_off(sp2: Door) -> None:
@@ -130,23 +125,26 @@ def test_limit_while_disabled_keeps_the_select_off(sp2: Door) -> None:
     sp2.ttc_state(DISABLED)
     m = sp2.mark()
     sp2.ttc_limit(BEFORE)
-    assert published(sp2, m) == [f"limit {BEFORE}", "select 0"]
+    assert sp2.published(m) == [f"limit {BEFORE}", "select 0"]
 
 
-def test_limit_read_again_when_ttc_comes_back_on(sp2: Door) -> None:
+@pytest.mark.parametrize(("state", "label"), DISABLED_STATES)
+def test_limit_read_again_when_ttc_comes_back_on(
+    sp2: Door, state: int, label: str
+) -> None:
     """Auto close turned on without a TTC_SET_LIMIT on the line: read the limit it runs with."""
-    sp2.ttc_state(DISABLED).ttc_limit(BEFORE)
+    sp2.ttc_state(state).ttc_limit(BEFORE)
     m = sp2.mark()
     sp2.ttc_state(READY).wait(1000)
     assert sp2.transmits(m, codes=False) == [LIMIT_QUERY]
-    assert published(sp2, m) == ["ttc Ready", "select 10"]
+    assert sp2.published(m) == ["ttc Ready", "select 10"]
 
 
 def test_countdown_published_while_counting(sp2: Door) -> None:
     ttc_report(sp2, COUNTING)
     m = sp2.mark()
     sp2.ttc_countdown(180).wait(60000).ttc_countdown(120)
-    assert published(sp2, m) == ["countdown 180", "countdown 120"]
+    assert sp2.published(m) == ["countdown 180", "countdown 120"]
     assert sp2.transmits(m) == []
 
 
@@ -158,7 +156,7 @@ def test_counting_asks_for_an_unknown_countdown(sp2: Door) -> None:
     sp2.ttc_state(COUNTING).wait(REPLY_MS).ttc_countdown(240).wait(60000)
     sp2.ttc_state(COUNTING).wait(1000)
     assert sp2.transmits(m, codes=False) == [COUNTDOWN_QUERY]
-    assert published(sp2, m) == ["ttc Counting", "countdown 240"]
+    assert sp2.published(m) == ["ttc Counting", "countdown 240"]
 
 
 def test_countdown_before_counting_is_counting_starting(sp2: Door) -> None:
@@ -167,7 +165,7 @@ def test_countdown_before_counting_is_counting_starting(sp2: Door) -> None:
     ttc_report(sp2, READY)
     m = sp2.mark()
     sp2.ttc_countdown(300).wait(200).ttc_state(COUNTING).wait(1000)
-    assert published(sp2, m) == ["countdown 300", "ttc Counting"]
+    assert sp2.published(m) == ["countdown 300", "ttc Counting"]
     assert sp2.log_texts(" TTC ", m) == []
     assert sp2.transmits(m) == []
 
@@ -176,7 +174,7 @@ def test_countdown_unknown_once_counting_ends(sp2: Door) -> None:
     sp2.ttc_state(COUNTING).ttc_countdown(240)
     m = sp2.mark()
     sp2.ttc_state(HOLDING)
-    assert published(sp2, m) == ["ttc Holding", "countdown -1"]
+    assert sp2.published(m) == ["ttc Holding", "countdown -1"]
 
 
 def test_countdown_while_holding_queries_the_state(sp2: Door) -> None:
@@ -189,7 +187,7 @@ def test_countdown_while_holding_queries_the_state(sp2: Door) -> None:
         "W TTC countdown 240s while the state is Holding: querying the state"
     ]
     assert sp2.transmits(m, codes=False) == [STATE_QUERY]
-    assert published(sp2, m) == []
+    assert sp2.published(m) == []
 
 
 def test_countdown_zero_while_ready_is_ignored(sp2: Door) -> None:
@@ -201,7 +199,7 @@ def test_countdown_zero_while_ready_is_ignored(sp2: Door) -> None:
         "D TTC countdown 0s ignored: the state is Ready"
     ]
     assert sp2.transmits(m) == []
-    assert published(sp2, m) == []
+    assert sp2.published(m) == []
 
 
 def test_limit_set_by_another_device_is_read_back(sp2: Door) -> None:
@@ -209,7 +207,7 @@ def test_limit_set_by_another_device_is_read_back(sp2: Door) -> None:
     m = sp2.mark()
     sp2.ttc_set_limit_seen(420).wait(1000)
     assert sp2.transmits(m, codes=False) == [LIMIT_QUERY]
-    assert published(sp2, m) == []
+    assert sp2.published(m) == []
 
 
 @pytest.mark.parametrize("state", [READY, DISABLED])
@@ -238,7 +236,7 @@ def test_set_confirmed_by_a_matching_read_back(sp2: Door) -> None:
         "D Set TTC limit: 300s",
         "D TTC limit 300s confirmed",
     ]
-    assert published(sp2, m) == ["limit 300", "select 5"]
+    assert sp2.published(m) == ["limit 300", "select 5"]
     # Finished: the next request goes
     m = sp2.mark()
     sp2.ttc_set_limit(600).wait(100)
@@ -267,7 +265,7 @@ def test_set_mismatched_read_back_snaps_back_without_resend(
     assert sp2.log_texts("not confirmed", m) == [
         f"W TTC limit 300s not confirmed: the opener reports {reply}s"
     ]
-    assert published(sp2, m)[-1] == f"select {minutes}"
+    assert sp2.published(m)[-1] == f"select {minutes}"
 
 
 def test_set_without_a_read_back_snaps_back(sp2: Door) -> None:
@@ -283,7 +281,7 @@ def test_set_without_a_read_back_snaps_back(sp2: Door) -> None:
     assert sp2.log_texts("not confirmed", m) == [
         "W TTC limit 300s not confirmed: no reply"
     ]
-    assert published(sp2, m) == [f"limit {BEFORE}", "select 10"]
+    assert sp2.published(m) == [f"limit {BEFORE}", "select 10"]
 
 
 def test_reply_read_before_the_read_back_query_decides_nothing(sp2: Door) -> None:
@@ -297,16 +295,19 @@ def test_reply_read_before_the_read_back_query_decides_nothing(sp2: Door) -> Non
     assert sp2.log_texts(" TTC limit", m)[-1] == "D TTC limit 300s confirmed"
 
 
-def test_off_sends_disable_and_is_confirmed_by_the_disabled_state(sp2: Door) -> None:
+@pytest.mark.parametrize(("state", "label"), DISABLED_STATES)
+def test_off_sends_disable_and_is_confirmed_by_a_disabled_state(
+    sp2: Door, state: int, label: str
+) -> None:
     idle(sp2)
     m, t0 = sp2.mark(), sp2.now
-    sp2.ttc_set_limit(0).wait(CONFIRM_MS + REPLY_MS).ttc_state(DISABLED).wait(60000)
+    sp2.ttc_set_limit(0).wait(CONFIRM_MS + REPLY_MS).ttc_state(state).wait(60000)
     assert ttc_packets(sp2, m, t0) == [f"0 {DISABLE}", f"{CONFIRM_MS} {STATE_QUERY}"]
     assert sp2.log_texts(" TTC limit", m) == [
         "D Set TTC limit: 0s",
         "D TTC limit 0s confirmed",
     ]
-    assert published(sp2, m) == ["ttc Disabled", "select 0"]
+    assert sp2.published(m) == [f"ttc {label}", "select 0"]
 
 
 def test_set_from_disabled_needs_ttc_back_on(sp2: Door) -> None:
@@ -327,35 +328,27 @@ def test_set_from_disabled_needs_ttc_back_on(sp2: Door) -> None:
         "D TTC limit 300s read back; reading the TTC state",
         "D TTC limit 300s confirmed",
     ]
-    assert published(sp2, m)[-1] == "select 5"
+    assert sp2.published(m)[-1] == "select 5"
 
 
-def test_set_from_disabled_that_stays_disabled_snaps_back(sp2: Door) -> None:
-    """The limit reads back but auto close stays off: warn, the select goes back to Off, and
-    nothing is sent again."""
+@pytest.mark.parametrize(("state", "label"), DISABLED_STATES)
+def test_set_from_disabled_that_stays_disabled_snaps_back(
+    sp2: Door, state: int, label: str
+) -> None:
+    """The limit reads back but auto close stays off (either disabled state): warn, the select
+    goes back to Off, and nothing is sent again."""
     idle(sp2, DISABLED)
     m, t0 = sp2.mark(), sp2.now
-    set_and_read_back(sp2, 300, 300).wait(REPLY_MS).ttc_state(DISABLED).wait(60000)
+    set_and_read_back(sp2, 300, 300).wait(REPLY_MS).ttc_state(state).wait(60000)
     assert ttc_packets(sp2, m, t0) == [
         f"0 {set_packet(300)}",
         f"{CONFIRM_MS} {LIMIT_QUERY}",
         f"{CONFIRM_MS + GAP_MS} {STATE_QUERY}",
     ]
     assert sp2.log_texts("not confirmed", m) == [
-        "W TTC limit 300s not confirmed: the opener reports TTC Disabled"
+        f"W TTC limit 300s not confirmed: the opener reports TTC {label}"
     ]
-    assert published(sp2, m)[-1] == "select 0"
-
-
-def test_set_from_disabled_not_confirmed_by_init_disabled(sp2: Door) -> None:
-    """Init (disabled) is auto close still off: a time is not confirmed by it."""
-    idle(sp2, DISABLED)
-    m = sp2.mark()
-    set_and_read_back(sp2, 300, 300).wait(REPLY_MS).ttc_state(INIT_DISABLED).wait(60000)
-    assert sp2.log_texts("not confirmed", m) == [
-        "W TTC limit 300s not confirmed: the opener reports TTC Init (disabled)"
-    ]
-    assert published(sp2, m)[-1] == "select 0"
+    assert sp2.published(m)[-1] == "select 0"
 
 
 def test_set_from_init_disabled_needs_ttc_back_on(sp2: Door) -> None:
@@ -373,22 +366,6 @@ def test_set_from_init_disabled_needs_ttc_back_on(sp2: Door) -> None:
     )
 
 
-def test_off_confirmed_by_init_disabled(sp2: Door) -> None:
-    idle(sp2)
-    m = sp2.mark()
-    sp2.ttc_set_limit(0).wait(CONFIRM_MS + REPLY_MS).ttc_state(INIT_DISABLED).wait(
-        60000
-    )
-    assert sp2.log_texts(" TTC limit", m)[-1] == "D TTC limit 0s confirmed"
-
-
-def test_limit_read_again_when_ttc_comes_back_on_from_init_disabled(sp2: Door) -> None:
-    sp2.ttc_state(INIT_DISABLED).ttc_limit(BEFORE)
-    m = sp2.mark()
-    sp2.ttc_state(READY).wait(1000)
-    assert sp2.transmits(m, codes=False) == [LIMIT_QUERY]
-
-
 def test_off_not_confirmed_snaps_back_without_resend(sp2: Door) -> None:
     idle(sp2)
     m, t0 = sp2.mark(), sp2.now
@@ -397,7 +374,7 @@ def test_off_not_confirmed_snaps_back_without_resend(sp2: Door) -> None:
     assert sp2.log_texts("not confirmed", m) == [
         "W TTC limit 0s not confirmed: the opener reports TTC Ready"
     ]
-    assert published(sp2, m) == [f"limit {BEFORE}", "select 10"]
+    assert sp2.published(m) == [f"limit {BEFORE}", "select 10"]
 
 
 def test_limit_dropped_by_a_stuck_line_snaps_back(sp2: Door) -> None:
@@ -408,7 +385,7 @@ def test_limit_dropped_by_a_stuck_line_snaps_back(sp2: Door) -> None:
         "D Set TTC limit: 300s",
         "W TTC limit dropped",
     ]
-    assert published(sp2, m) == [f"limit {BEFORE}", "select 10"]
+    assert sp2.published(m) == [f"limit {BEFORE}", "select 10"]
     sp2.line_busy(False)
     m = sp2.mark()
     sp2.ttc_set_limit(300).wait(100)
@@ -418,11 +395,17 @@ def test_limit_dropped_by_a_stuck_line_snaps_back(sp2: Door) -> None:
 # Each guard refuses without sending, logs why and puts the select back on the opener's value
 
 
-def assert_refused(door: Door, mark: int, log: str) -> None:
+def assert_refused(
+    door: Door,
+    mark: int,
+    log: str,
+    sent: Callable[[Door, int], list[str]] = Door.transmits,
+) -> None:
+    """Nothing sent (as sent shows it), this warning, and the select back on the opener's value."""
     door.wait(60000)
-    assert door.transmits(mark) == []
+    assert sent(door, mark) == []
     assert door.log_texts("TTC limit not sent", mark) == [log]
-    assert published(door, mark) == [f"limit {BEFORE}", "select 10"]
+    assert door.published(mark) == [f"limit {BEFORE}", "select 10"]
 
 
 @pytest.mark.parametrize("seconds", [30, 120, 2700, 7200])
@@ -458,12 +441,10 @@ def test_set_refused_while_a_door_command_waits(sp2: Door) -> None:
     sp2.open()
     m = sp2.mark()
     sp2.ttc_set_limit(300)
-    sp2.wait(60000)
-    assert ttc_names(sp2, m) == []
-    assert sp2.log_texts("TTC limit not sent", m) == [
-        "W TTC limit not sent: a door command is waiting to go out"
-    ]
-    assert published(sp2, m) == [f"limit {BEFORE}", "select 10"]
+    # The Open's release goes out; no TTC packet does
+    assert_refused(
+        sp2, m, "W TTC limit not sent: a door command is waiting to go out", ttc_names
+    )
 
 
 @pytest.mark.parametrize(
@@ -490,7 +471,7 @@ def test_set_refused_while_the_ttc_state_is_unknown(sp2: Door) -> None:
     assert sp2.log_texts("TTC limit not sent", m) == [
         "W TTC limit not sent: TTC state is Unknown"
     ]
-    assert published(sp2, m) == [f"limit {BEFORE}"]
+    assert sp2.published(m) == [f"limit {BEFORE}"]
 
 
 def test_set_refused_while_the_motor_runs(sp2: Door) -> None:
@@ -532,7 +513,7 @@ def test_queued_set_dropped_when_an_open_goes_out_first(sp2: Door) -> None:
     assert sp2.log_texts("TTC limit not sent", m) == [
         "W TTC limit not sent: the door is OPENING"
     ]
-    assert published(sp2, m) == [f"limit {BEFORE}", "select 10"]
+    assert sp2.published(m) == [f"limit {BEFORE}", "select 10"]
 
 
 def test_queued_set_dropped_when_the_motor_starts(sp2: Door) -> None:
@@ -558,25 +539,21 @@ def test_dropped_set_leaves_no_busy_line_behind(sp2: Door) -> None:
     assert sp2.log_texts("Line busy", m) == []
 
 
-def test_queued_set_dropped_when_counting_starts(sp2: Door) -> None:
+@pytest.mark.parametrize(
+    ("seconds", "packet"),
+    [pytest.param(300, set_packet(300), id="time"), pytest.param(0, DISABLE, id="off")],
+)
+def test_queued_set_dropped_when_counting_starts(
+    sp2: Door, seconds: int, packet: str
+) -> None:
     idle(sp2).line_busy()
     m = sp2.mark()
-    sp2.ttc_set_limit(300).ttc_state(COUNTING).line_busy(False).wait(60000)
-    assert set_packet(300) not in sp2.transmits(m, codes=False)
+    sp2.ttc_set_limit(seconds).ttc_state(COUNTING).line_busy(False).wait(60000)
+    assert packet not in sp2.transmits(m, codes=False)
     assert sp2.log_texts("TTC limit not sent", m) == [
         "W TTC limit not sent: TTC state is Counting"
     ]
-    assert published(sp2, m)[-2:] == [f"limit {BEFORE}", "select 10"]
-
-
-def test_queued_off_dropped_when_counting_starts(sp2: Door) -> None:
-    idle(sp2).line_busy()
-    m = sp2.mark()
-    sp2.ttc_set_limit(0).ttc_state(COUNTING).line_busy(False).wait(60000)
-    assert DISABLE not in sp2.transmits(m, codes=False)
-    assert sp2.log_texts("TTC limit not sent", m) == [
-        "W TTC limit not sent: TTC state is Counting"
-    ]
+    assert sp2.published(m)[-2:] == [f"limit {BEFORE}", "select 10"]
 
 
 def test_other_limit_query_does_not_confirm_early(sp2: Door) -> None:
@@ -606,7 +583,7 @@ def test_set_refused_while_the_queue_is_full(sp2: Door) -> None:
     m = sp2.mark()
     sp2.ttc_set_limit(300)
     assert sp2.log_texts("too full", m) == ["W Queue too full for 1 commands"]
-    assert published(sp2, m) == [f"limit {BEFORE}", "select 10"]
+    assert sp2.published(m) == [f"limit {BEFORE}", "select 10"]
     sp2.free_line(5000)
     assert set_packet(300) not in sp2.transmits(m, codes=False)
     assert sp2.log_texts("Set TTC limit", m) == []
@@ -621,7 +598,7 @@ def test_second_set_refused_while_one_is_in_flight(sp2: Door) -> None:
     assert sp2.log_texts("TTC limit not sent", m) == [
         "W TTC limit not sent: the last TTC request is not finished"
     ]
-    assert published(sp2, m) == [f"limit {BEFORE}", "select 10"]
+    assert sp2.published(m) == [f"limit {BEFORE}", "select 10"]
 
 
 def test_set_refused_while_a_hold_request_is_in_flight(sp2: Door) -> None:
@@ -651,7 +628,7 @@ def test_state_report_leaves_an_unchanged_select_alone(sp2: Door) -> None:
     idle(sp2)
     m = sp2.mark()
     sp2.ttc_countdown(600).ttc_state(COUNTING)
-    assert "select 10" not in published(sp2, m)
+    assert "select 10" not in sp2.published(m)
 
 
 def test_limit_read_back_without_ttc_values(sp2_no_ttc_values: Door) -> None:

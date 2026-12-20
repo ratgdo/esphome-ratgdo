@@ -91,8 +91,9 @@ def test_ready_check_held_before_counting_answers_nothing(sp2: Door) -> None:
     assert sp2.transmits(m) == []
 
 
-@pytest.mark.parametrize("state", [HOLDING, DISABLED])
+@pytest.mark.parametrize("state", [READY, HOLDING, DISABLED])
 def test_check_while_not_counting_is_not_answered(sp2: Door, state: int) -> None:
+    """Ready included: no Counting follows, so the check was no counting start."""
     ttc_report(sp2, state)
     m = sp2.mark()
     sp2.ttc_check().wait(1000)
@@ -159,10 +160,3 @@ def test_wall_control_answer_at_countdown_start_suppresses_ours(sp2: Door) -> No
     countdown_start(sp2).wait(PANEL_MS - COUNTING_MS).ttc_state(ACK).wait(60000)
     assert ANSWER not in ttc_names(sp2, m)
     assert sp2.log_texts("auto close check", m) == [PANEL_LOG]
-
-
-def test_check_while_ready_without_counting_is_not_answered(sp2: Door) -> None:
-    ttc_report(sp2, READY)
-    m = sp2.mark()
-    sp2.ttc_check().wait(1000)
-    assert sp2.transmits(m) == []

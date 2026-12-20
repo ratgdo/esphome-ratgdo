@@ -24,14 +24,13 @@ from .door import (
     release_packet,
     ttc_names as names,
     ttc_packets,
-    ttc_published,
     ttc_report,
 )
 
 
 def published(door: Door, mark: int) -> list[str]:
     """The state text sensor's publishes (the hold switch follows the same state)."""
-    return [p for p in ttc_published(door, mark) if p.startswith("ttc ")]
+    return [p for p in door.published(mark) if p.startswith("ttc ")]
 
 
 def hold(door: Door, on: bool, reply: int) -> Door:
