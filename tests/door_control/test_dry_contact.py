@@ -4,7 +4,7 @@ close output when one is fitted. Records main's behaviour with the real DryConta
 
 from __future__ import annotations
 
-from .door import Door
+from .door import Door, known_bug
 
 
 def pulses(d: Door, mark: int = 0) -> list[str]:
@@ -446,6 +446,52 @@ def test_sync_after_a_stop_without_an_encoder_keeps_it_stopped(dry: Door) -> Non
     assert dry.state == "STOPPED", dry.trace(m)
     dry.stop().wait(3000)
     assert dry.actions(m) == [], dry.trace(m)
+
+
+@known_bug(
+    "#840 the move's Stop goes out with the door back at the open limit, which starts it closing"
+)
+def test_position_from_open_that_never_leaves_the_open_limit_sends_no_stop(
+    dry: Door,
+) -> None:
+    """#840: the beam is broken within half a second of the Close, and the opener reverses the door
+    straight back. The open limit input is filtered for 500 ms, so it never reads released: the
+    door is at rest at the open limit, and the move's Stop would start it closing.
+    """
+    dry.durations(10, 10).obstruction_sensor().open_limit(True)
+    m = dry.mark()
+    dry.position(0.25).wait(12000)
+    assert dry.actions(m) == ["CLOSE"], dry.trace(m)
+    assert dry.state == "OPEN", dry.trace(m)
+
+
+def test_position_from_open_sends_its_stop_once_the_door_leaves(dry: Door) -> None:
+    """The control for #840: a door that left the open limit is stopped at the position, 7.5 s
+    after the Close on a 10 s close.
+    """
+    dry.durations(10, 10).obstruction_sensor().open_limit(True)
+    m = dry.mark()
+    dry.position(0.25).wait(600).open_limit(False).wait(6800)  # 7.4 s after the Close
+    assert dry.actions(m) == ["CLOSE"], dry.trace(m)
+    dry.wait(200)  # 7.6 s
+    assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)
+
+
+def test_position_from_open_that_returns_to_the_open_limit_sends_no_stop(
+    dry: Door,
+) -> None:
+    """#840's other shape: the door leaves the open limit and reads it again before the move's
+    deadline, after a slower beam break or a reverse from the wall button. Main already gets
+    this right, since the return to OPEN calls off the move's Stop; this keeps a fix for #840
+    from tracking only whether the door ever left.
+    """
+    dry.durations(10, 10).obstruction_sensor().open_limit(True)
+    m = dry.mark()
+    dry.position(0.25).wait(600).open_limit(False).wait(1000).open_limit(True).wait(
+        12000
+    )
+    assert dry.actions(m) == ["CLOSE"], dry.trace(m)
+    assert dry.state == "OPEN", dry.trace(m)
 
 
 def test_no_opener_obstruction_report(dry: Door) -> None:
