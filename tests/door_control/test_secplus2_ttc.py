@@ -7,33 +7,36 @@ from __future__ import annotations
 import pytest
 
 from .door import (
-    HOLD_TOGGLE_PACKET,
+    HOLD_TOGGLE_PACKET as HOLD_TOGGLE,
     OPEN,
     TTC_DISABLED,
-    TTC_ENABLED_COUNTING,
-    TTC_ENABLED_HOLDING,
-    TTC_ENABLED_READY,
+    TTC_ENABLED_COUNTING as COUNTING,
+    TTC_ENABLED_HOLDING as HOLDING,
+    TTC_ENABLED_READY as READY,
     TTC_INITIALIZING_ENABLED,
-    TTC_QUERY_PACKET,
+    TTC_QUERY_PACKET as QUERY,
     Door,
     press_packet,
     release_packet,
-    ttc_packets,
 )
 
-COUNTING = TTC_ENABLED_COUNTING
-HOLDING = TTC_ENABLED_HOLDING
-READY = TTC_ENABLED_READY
-QUERY = TTC_QUERY_PACKET
-HOLD_TOGGLE = HOLD_TOGGLE_PACKET
 UNDECODED = 0x05  # not a TtcState: logged and ignored, so the state stays unknown
 # A reply this long after the query went out
 REPLY_MS = 100
 
 
+def ttc_packets(door: Door, mark: int, start: int) -> list[str]:
+    """The TTC packets sent since mark, as "<ms after start> <packet>" without the code."""
+    return [
+        f"{e.t - start} {e.text.rsplit(' code=', 1)[0]}"
+        for e in door.since(mark, "tx")
+        if e.text.startswith("TTC_")
+    ]
+
+
 def names(door: Door, mark: int) -> list[str]:
     """TTC packets sent since `mark`, without their times."""
-    return [p.split(" ", 1)[1] for p in ttc_packets(door, mark, 0)]
+    return [p for p in door.transmits(mark, codes=False) if p.startswith("TTC_")]
 
 
 def published(door: Door, mark: int) -> list[str]:

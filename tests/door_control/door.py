@@ -728,16 +728,6 @@ TTC_QUERY_PACKET = "TTC_GET_STATE nibble=1 byte1=0 byte2=0"
 HOLD_TOGGLE_PACKET = "TTC_ACTION nibble=1 byte1=4 byte2=0"
 
 
-def ttc_packets(door: Door, mark: int, start: int) -> list[str]:
-    """The TTC packets sent since mark, as "<ms after start> <packet>" without the code."""
-    timed = (t.split(" ", 1) for t in door.timed_transmits(mark))
-    return [
-        f"{int(t) - start} {p.rsplit(' code=', 1)[0]}"
-        for t, p in timed
-        if p.startswith("TTC_")
-    ]
-
-
 def pressed(door: Door, mark: int = 0) -> list[str]:
     """The door presses sent since mark, as transmits(codes=False) shows them; no releases."""
     return [t for t in door.transmits(mark, codes=False) if " byte1=1 " in t]

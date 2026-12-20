@@ -1,21 +1,16 @@
 """Tests for the Security+ 2.0 only TTC switch and text sensor validation."""
 
-from collections.abc import Callable, Generator
-from pathlib import Path
-import sys
+from collections.abc import Callable
 
+from esphome.config import Config
+import esphome.config_validation as cv
+from esphome.core import ID
+import esphome.final_validate as fv
+from esphome.types import ConfigType
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
-
-from esphome.config import Config  # noqa: E402
-import esphome.config_validation as cv  # noqa: E402
-from esphome.core import CORE, ID  # noqa: E402
-import esphome.final_validate as fv  # noqa: E402
-from esphome.types import ConfigType  # noqa: E402
-
-from components.ratgdo.switch import final_validate as switch_validate  # noqa: E402
-from components.ratgdo.text_sensor import final_validate as text_sensor_validate  # noqa: E402
+from components.ratgdo.switch import final_validate as switch_validate
+from components.ratgdo.text_sensor import final_validate as text_sensor_validate
 
 ENTITIES = [
     pytest.param(
@@ -27,13 +22,6 @@ ENTITIES = [
         text_sensor_validate, {"type": "ttc_state", "ratgdo_id": "hub"}, id="ttc_state"
     ),
 ]
-
-
-@pytest.fixture(autouse=True)
-def reset_core() -> Generator[None, None, None]:
-    CORE.reset()
-    yield
-    CORE.reset()
 
 
 def _final_validate(
