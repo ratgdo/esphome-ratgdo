@@ -996,7 +996,9 @@ void DoorControl<Host>::door_move_to_position(float position)
     // so we must set this here as well.
     this->host_()->enc_intended_dir_ = (delta > 0) ? 1 : -1;
 #endif
-    // Its STOP is timed when the command goes out (door_sent_())
+    // Its STOP is timed when the command goes out (door_sent_()); an earlier move's would stop
+    // this one, or take its flag before it goes out
+    this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
     this->host_()->door_pending_position_ = position;
     this->host_()->flags_.move_to_position = true;
     this->door_action(delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE);

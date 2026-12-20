@@ -875,6 +875,18 @@ def test_position_move_against_an_unanswered_press_stops_first(
     assert sp2.actions(m) == ["STOP"], sp2.trace(m)
 
 
+def test_replacement_position_move_calls_off_the_old_ones_stop(sp2_delay: Door) -> None:
+    """A move whose OPEN got no answer is replaced by a move down held back by the closing delay:
+    the first move's STOP must not go out in its place, and the CLOSE gets its own STOP."""
+    sp2_delay.durations(20, 20).sp2_status("CLOSED").position(0.5).wait(300)
+    sp2_delay.sp2_status("OPENING").wait(10000).sp2_status("STOPPED").wait(1000)
+    sp2_delay.position(0.7).wait(2600)
+    m = sp2_delay.mark()
+    sp2_delay.closing_delay(5).position(0.3).wait(5300)
+    sp2_delay.sp2_status("CLOSING").wait(5000)
+    assert sp2_delay.actions(m) == ["CLOSE", "STOP"], sp2_delay.trace(m)
+
+
 def test_open_repeated_within_a_second_unanswered_goes_out_again(sp2: Door) -> None:
     """The opener never answers an OPEN at OPEN: the second one is sent like the first."""
     sp2.sp2_status("OPEN")
