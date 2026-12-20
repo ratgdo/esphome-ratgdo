@@ -267,7 +267,7 @@ namespace ratgdo {
             if (this->line_busy) {
                 return false;
             }
-            event("tx %s nibble=%u byte1=%u byte2=%u code=%u", secplus2::CommandType_to_string(p.type), p.nibble, p.byte1, p.byte2,
+            event("tx %s nibble=%u byte1=%u byte2=%u code=%u", secplus2::CommandType_to_string(p.type()), p.nibble(), p.byte1, p.byte2,
                 static_cast<unsigned>(code));
             return true;
         }
@@ -861,7 +861,7 @@ int dc_cq_size() { return esphome::ratgdo::secplus2::CommandQueue::SIZE; }
 void dc_cq_pop(FakeHost* h) { h->queue.pop_next(); }
 static void cq_event_(const esphome::ratgdo::secplus2::Command& q)
 {
-    esphome::event("cq %s nibble=%u byte1=%u byte2=%u", esphome::ratgdo::secplus2::CommandType_to_string(q.type), q.nibble, q.byte1,
+    esphome::event("cq %s nibble=%u byte1=%u byte2=%u", esphome::ratgdo::secplus2::CommandType_to_string(q.type()), q.nibble(), q.byte1,
         q.byte2);
 }
 // One "cq" event per entry in sending order: the door command, then the others

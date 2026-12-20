@@ -12,7 +12,7 @@ ESPHOME_LOG_TAG(TAG, "ratgdo_secplus2");
 
 CommandQueue::Kind CommandQueue::kind_of(const Command& cmd)
 {
-    switch (cmd.type) {
+    switch (cmd.type()) {
     case CommandType::GET_STATUS:
     case CommandType::GET_OPENINGS:
     case CommandType::GET_PAIRED_DEVICES:
@@ -20,7 +20,7 @@ CommandQueue::Kind CommandQueue::kind_of(const Command& cmd)
     case CommandType::DOOR_ACTION:
     case CommandType::LIGHT:
     case CommandType::LOCK:
-        return cmd.nibble == TOGGLE_NIBBLE ? Kind::OTHER : Kind::ABSOLUTE;
+        return cmd.nibble() == TOGGLE_NIBBLE ? Kind::OTHER : Kind::ABSOLUTE;
     default:
         return Kind::OTHER;
     }
@@ -31,7 +31,7 @@ static void log_removed(ENUM_STR_RET name) { ESP_LOGD(TAG, "Removing queued %s",
 uint8_t CommandQueue::remove_door_()
 {
     if (this->has_door()) {
-        log_removed(DoorAction_to_string(static_cast<DoorAction>(this->door_.nibble)));
+        log_removed(DoorAction_to_string(static_cast<DoorAction>(this->door_.nibble())));
     }
     return this->drop_door_();
 }
@@ -45,7 +45,7 @@ void CommandQueue::erase_at_(uint8_t i)
 void CommandQueue::remove_(CommandType type)
 {
     for (uint8_t i = this->count_; i > 0; i--) {
-        if (this->entries_[i - 1].type == type) {
+        if (this->entries_[i - 1].type() == type) {
             log_removed(CommandType_to_string(type));
             this->erase_at_(i - 1);
         }
@@ -55,7 +55,7 @@ void CommandQueue::remove_(CommandType type)
 uint8_t CommandQueue::add(const Command& added)
 {
     const Kind kind = kind_of(added);
-    if (added.type == CommandType::DOOR_ACTION) {
+    if (added.type() == CommandType::DOOR_ACTION) {
         const uint8_t change = this->remove_door_();
         this->door_ = added;
         return change;
@@ -68,10 +68,10 @@ uint8_t CommandQueue::add(const Command& added)
             }
         }
     } else if (kind == Kind::ABSOLUTE) {
-        this->remove_(added.type);
+        this->remove_(added.type());
     }
     if (this->count_ >= SIZE) {
-        ESP_LOGW(TAG, "Queue full, dropping %s", LOG_STR_ARG(CommandType_to_string(added.type)));
+        ESP_LOGW(TAG, "Queue full, dropping %s", LOG_STR_ARG(CommandType_to_string(added.type())));
         return 0;
     }
     this->entries_[this->count_++] = added;

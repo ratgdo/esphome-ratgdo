@@ -45,28 +45,36 @@ ENUM_SPARSE(CommandType, uint16_t,
 inline bool operator==(const uint16_t cmd_i, const CommandType& cmd_e) { return cmd_i == static_cast<uint16_t>(cmd_e); }
 inline bool operator==(const CommandType& cmd_e, const uint16_t cmd_i) { return cmd_i == static_cast<uint16_t>(cmd_e); }
 
+// Four bytes, as on the wire: a 12-bit command type and a 4-bit nibble, then byte1 and byte2
 struct Command {
-    CommandType type;
-    uint8_t nibble;
-    uint8_t byte1;
-    uint8_t byte2;
+    uint8_t byte1 { 0 };
+    uint8_t byte2 { 0 };
 
-    Command()
-        : type(CommandType::UNKNOWN)
-    {
-    }
+    Command() = default;
     Command(CommandType type_, uint8_t nibble_ = 0, uint8_t byte1_ = 0, uint8_t byte2_ = 0)
-        : type(type_)
-        , nibble(nibble_)
-        , byte1(byte1_)
+        : byte1(byte1_)
         , byte2(byte2_)
+        , type_nibble_(pack_(type_, nibble_))
     {
     }
+    CommandType type() const { return static_cast<CommandType>(this->type_nibble_ & TYPE_MASK); }
+    uint8_t nibble() const { return this->type_nibble_ >> NIBBLE_SHIFT; }
+    void set_nibble(uint8_t nibble) { this->type_nibble_ = pack_(this->type(), nibble); }
     bool operator==(const Command& other) const
     {
-        return this->type == other.type && this->nibble == other.nibble && this->byte1 == other.byte1 && this->byte2 == other.byte2;
+        return this->type_nibble_ == other.type_nibble_ && this->byte1 == other.byte1 && this->byte2 == other.byte2;
     }
+
+private:
+    static constexpr uint16_t TYPE_MASK = 0x0fff;
+    static constexpr uint8_t NIBBLE_SHIFT = 12;
+    static uint16_t pack_(CommandType type, uint8_t nibble)
+    {
+        return (static_cast<uint16_t>(type) & TYPE_MASK) | static_cast<uint16_t>((nibble & 0xf) << NIBBLE_SHIFT);
+    }
+    uint16_t type_nibble_ { static_cast<uint16_t>(CommandType::UNKNOWN) };
 };
+static_assert(sizeof(Command) == 4, "a command is the 4 bytes it is on the wire");
 
 // The nibble of a door, light or lock command that toggles instead of naming a state
 static constexpr uint8_t TOGGLE_NIBBLE = static_cast<uint8_t>(DoorAction::TOGGLE);
@@ -85,7 +93,7 @@ inline Command door_release(uint8_t action_nibble)
 {
     return Command(CommandType::DOOR_ACTION, action_nibble, DOOR_BUTTON_RELEASED, DOOR_ACTION_BYTE2);
 }
-inline bool is_door_press(const Command& cmd) { return cmd.type == CommandType::DOOR_ACTION && cmd.byte1 == DOOR_BUTTON_PRESSED; }
+inline bool is_door_press(const Command& cmd) { return cmd.type() == CommandType::DOOR_ACTION && cmd.byte1 == DOOR_BUTTON_PRESSED; }
 
 // CLEAR_PAIRED_DEVICES numbers the kinds from 0 for remotes: one below PairedDevice, where 0 is ALL
 inline Command clear_paired_command(PairedDevice kind)

@@ -40,7 +40,7 @@ public:
         return this->drop_door_();
     }
 
-    bool has_door() const { return this->door_.type == CommandType::DOOR_ACTION; }
+    bool has_door() const { return this->door_.type() == CommandType::DOOR_ACTION; }
     const Command& door() const { return this->door_; }
     bool empty() const { return !this->has_door() && this->count_ == 0; }
     // The command to send: the door's first
@@ -60,7 +60,7 @@ protected:
         if (!this->has_door()) {
             return 0;
         }
-        this->door_.type = CommandType::UNKNOWN;
+        this->door_ = Command();
         return DOOR_REMOVED;
     }
 
