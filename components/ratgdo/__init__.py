@@ -12,6 +12,7 @@ from esphome.const import (
     CONF_INVERTED,
     CONF_MODE,
     CONF_NUMBER,
+    CONF_PLATFORM,
     CONF_PULLUP,
     CONF_RX_PIN,
     CONF_TRIGGER_ID,
@@ -63,7 +64,8 @@ def subscribe_door_state() -> None:
 
 
 def subscribe_door_action_delayed() -> None:
-    _get_data().door_action_delayed += 1
+    # Every beeper adds to one generated function, which takes a single subscriber slot
+    _get_data().door_action_delayed = 1
 
 
 def subscribe_manually_operated() -> None:
@@ -87,7 +89,8 @@ def subscribe_vehicle_detected() -> None:
 
 
 def subscribe_vehicle_arriving() -> None:
-    _get_data().vehicle_arriving += 1
+    # The binary sensor, LED switch and beeper all add to VEHICLE_ARRIVING_PUBLISHER, one slot
+    _get_data().vehicle_arriving = 1
 
 
 def subscribe_vehicle_leaving() -> None:
@@ -129,6 +132,25 @@ def observe(name: str) -> None:
 # ttc_state needs a single subscriber slot. Security+ 2.0 only.
 TtcState = ratgdo_ns.enum("TtcState", is_class=True)
 TTC_STATE_PUBLISHER = cg.HubFunction("ttc_state", cg.void, [(TtcState, "state")])
+
+
+# The vehicle_arriving binary sensor, the LED switch and the beeper output all add to this one
+# generated function, passed to the hub's set_vehicle_arriving_publisher()
+VehicleArrivingState = ratgdo_ns.enum("VehicleArrivingState", is_class=True)
+VEHICLE_ARRIVING_PUBLISHER = cg.HubFunction(
+    "vehicle_arriving", cg.void, [(VehicleArrivingState, "state")]
+)
+# Binary sensor types that compile in the vehicle sensors (RATGDO_USE_VEHICLE_SENSORS)
+VEHICLE_SENSOR_TYPES = {"vehicle_detected", "vehicle_arriving", "vehicle_leaving"}
+
+
+def has_vehicle_sensors() -> bool:
+    """Whether a ratgdo vehicle binary sensor is configured, so vehicle_arriving exists."""
+    return any(
+        conf.get(CONF_PLATFORM) == DOMAIN
+        and conf.get(CONF_TYPE) in VEHICLE_SENSOR_TYPES
+        for conf in CORE.config.get("binary_sensor", [])
+    )
 
 
 def validate_unique(kind: str, value: str, message: str) -> None:

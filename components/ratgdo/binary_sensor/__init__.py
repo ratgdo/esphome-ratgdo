@@ -7,6 +7,8 @@ from .. import (
     CONF_RATGDO_ID,
     ENTITY_SETUP,
     RATGDO_CLIENT_SCHMEA,
+    VEHICLE_ARRIVING_PUBLISHER,
+    VEHICLE_SENSOR_TYPES,
     add_entity_dump,
     observe,
     ratgdo_ns,
@@ -38,11 +40,14 @@ _STATES = {
     key: ratgdo_ns.enum(state, is_class=True) for key, (state, _) in TYPES.items()
 }
 
-# One generated function per type, subscribed through the hub's set_<type>_publisher()
+# One generated function per type, subscribed through the hub's set_<type>_publisher();
+# vehicle_arriving's is shared with the LED switch and the beeper output
 PUBLISHERS = {
     key: cg.HubFunction(key, cg.void, [(state, "state")])
     for key, state in _STATES.items()
+    if key != "vehicle_arriving"
 }
+PUBLISHERS["vehicle_arriving"] = VEHICLE_ARRIVING_PUBLISHER
 
 # Types whose hub state is an optional single_observable (see OPTIONAL_OBSERVABLES)
 _OBSERVED = {
@@ -58,9 +63,6 @@ _SUBSCRIBE = {
     "vehicle_arriving": subscribe_vehicle_arriving,
     "vehicle_leaving": subscribe_vehicle_leaving,
 }
-
-# Sensor types that require vehicle sensor support
-VEHICLE_SENSOR_TYPES = {"vehicle_detected", "vehicle_arriving", "vehicle_leaving"}
 
 
 CONFIG_SCHEMA = cv.All(
