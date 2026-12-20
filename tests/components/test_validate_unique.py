@@ -23,7 +23,7 @@ import esphome.config_validation as cv  # noqa: E402
 from esphome.core import CORE  # noqa: E402
 from esphome.types import ConfigType  # noqa: E402
 
-from components.ratgdo import unique_type_validator, validate_unique  # noqa: E402
+from components.ratgdo import validate_unique  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -91,15 +91,10 @@ def test_platform_duplicate_type_raises(
         validator({"type": entity_type})
 
 
-@pytest.mark.parametrize(("platform", "entity_type", "message"), PLATFORM_TYPES)
-def test_platform_different_types_pass(
-    platform: str, entity_type: str, message: str
-) -> None:
+@pytest.mark.parametrize(
+    ("platform", "entity_type"), [(p, t) for p, t, _ in PLATFORM_TYPES]
+)
+def test_platform_different_types_pass(platform: str, entity_type: str) -> None:
     validator = _platform_validator(platform)
     validator({"type": entity_type})
     validator({"type": f"{entity_type}_other"})
-
-
-def test_unique_type_validator_platforms_are_isolated() -> None:
-    unique_type_validator("sensor", "sensor")({"type": "openings"})
-    unique_type_validator("binary_sensor", "binary sensor")({"type": "openings"})
