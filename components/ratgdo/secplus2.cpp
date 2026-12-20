@@ -95,7 +95,7 @@ void Secplus2::sync()
     this->sync_tries_ = 0;
     this->sync_started();
     this->sync_helper();
-    this->sync_ttc_state();
+    this->sync_ttc();
 }
 
 void Secplus2::start_status_watchdog()
@@ -268,16 +268,10 @@ void Secplus2::handle_command(const Command& cmd)
         this->ratgdo_->received(MotionState::DETECTED);
     } else if (cmd.type() == CommandType::OPENINGS || cmd.type() == CommandType::PAIRED_DEVICES) {
         this->count_received(cmd);
-    } else if (cmd.type() == CommandType::TTC_SET_LIMIT) {
-        this->ttc_set_limit_seen(cmd);
-    } else if (cmd.type() == CommandType::TTC_STATE) {
-        this->ttc_state_received(cmd);
-    } else if (cmd.type() == CommandType::TTC_LIMIT) {
-        this->ttc_limit_received(cmd);
-    } else if (cmd.type() == CommandType::TTC_COUNTDOWN) {
-        this->ttc_countdown_received(cmd);
     } else if (cmd.type() == CommandType::BATTERY_STATUS) {
         this->ratgdo_->received(to_BatteryState(cmd.byte1, BatteryState::UNKNOWN));
+    } else {
+        this->ttc_received(cmd); // the TTC reports; it ignores anything else
     }
 
     ESP_LOG1(TAG, "Done handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type())));

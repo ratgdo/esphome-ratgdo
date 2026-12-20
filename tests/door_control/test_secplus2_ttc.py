@@ -149,7 +149,7 @@ def test_sync_ttc_query_retried_while_unanswered(sp2: Door) -> None:
     """An opener without TTC never answers: three state queries in all, and the limit and the
     countdown asked once each, without the sync waiting."""
     m, t0 = sp2.mark(), sp2.now
-    sp2.sync_ttc_state().wait(60000)
+    sp2.sync_ttc().wait(60000)
     assert ttc_packets(sp2, m, t0) == [
         f"0 {QUERY}",
         f"150 {LIMIT_QUERY}",
@@ -166,7 +166,7 @@ def test_sync_ttc_query_stops_once_answered(sp2: Door) -> None:
     """The state reply ends the state queries. The limit query went unanswered, so it goes once
     more now that the opener has shown it has TTC."""
     m, t0 = sp2.mark(), sp2.now
-    sp2.sync_ttc_state().wait(1000).ttc_state(COUNTING).wait(60000)
+    sp2.sync_ttc().wait(1000).ttc_state(COUNTING).wait(60000)
     assert ttc_packets(sp2, m, t0) == [
         f"0 {QUERY}",
         f"150 {LIMIT_QUERY}",
@@ -177,7 +177,7 @@ def test_sync_ttc_query_stops_once_answered(sp2: Door) -> None:
 
 def test_sync_limit_answered_is_not_asked_again(sp2: Door) -> None:
     m, t0 = sp2.mark(), sp2.now
-    sp2.sync_ttc_state().wait(500).ttc_limit(600).wait(500).ttc_state(COUNTING)
+    sp2.sync_ttc().wait(500).ttc_limit(600).wait(500).ttc_state(COUNTING)
     sp2.wait(60000)
     assert ttc_packets(sp2, m, t0) == [
         f"0 {QUERY}",
@@ -196,21 +196,21 @@ def test_state_report_outside_a_sync_asks_for_no_limit(sp2: Door) -> None:
 def test_sync_sends_no_ttc_query_once_all_is_known(sp2: Door) -> None:
     sp2.ttc_state(READY).ttc_limit(600)
     m = sp2.mark()
-    sp2.sync_ttc_state().wait(60000)
+    sp2.sync_ttc().wait(60000)
     assert sp2.transmits(m) == []
 
 
 def test_sync_asks_for_the_countdown_while_counting(sp2: Door) -> None:
     sp2.ttc_state(COUNTING).ttc_limit(600)
     m = sp2.mark()
-    sp2.sync_ttc_state().wait(60000)
+    sp2.sync_ttc().wait(60000)
     assert sp2.transmits(m, codes=False) == [COUNTDOWN_QUERY]
 
 
 def test_sync_asks_for_the_limit_while_unknown(sp2: Door) -> None:
     sp2.ttc_state(READY)
     m = sp2.mark()
-    sp2.sync_ttc_state().wait(60000)
+    sp2.sync_ttc().wait(60000)
     assert sp2.transmits(m, codes=False) == [LIMIT_QUERY]
 
 
@@ -304,7 +304,7 @@ def test_one_hold_request_at_a_time(sp2: Door, second: bool) -> None:
     m = sp2.mark()
     hold(sp2, True, COUNTING).wait(200).ttc_hold(second)
     assert sp2.log_texts(" TTC ", m) == [
-        "W TTC hold not sent: the last request is not finished"
+        "W TTC hold not sent: the last TTC request is not finished"
     ]
     sp2.wait(1500).ttc_state(HOLDING).wait(60000)
     assert names(sp2, m) == [QUERY, HOLD_TOGGLE, QUERY]
@@ -321,7 +321,7 @@ def test_queued_toggle_keeps_the_request_until_confirmed(sp2: Door) -> None:
     m = sp2.mark()
     hold(sp2, True, COUNTING).line_busy().wait(5000).ttc_hold(False)
     assert sp2.log_texts(" TTC ", m) == [
-        "W TTC hold not sent: the last request is not finished"
+        "W TTC hold not sent: the last TTC request is not finished"
     ]
     sp2.line_busy(False).wait(1600).ttc_state(HOLDING)
     assert names(sp2, m) == [QUERY, HOLD_TOGGLE, QUERY]

@@ -256,12 +256,9 @@ namespace ratgdo {
         using Door::set_ttc_limit;
         using Door::status_received;
         using Door::sync_pass;
-        using Door::sync_ttc_state;
+        using Door::sync_ttc;
         using Door::transmit_queued;
-        using Door::ttc_countdown_received;
-        using Door::ttc_limit_received;
-        using Door::ttc_set_limit_seen;
-        using Door::ttc_state_received;
+        using Door::ttc_received;
 
         // Secplus2::loop(): the send, then the oldest buffered packet read if the pass may read
         void loop_pass(uint32_t now)
@@ -290,16 +287,10 @@ namespace ratgdo {
                 this->status_received(cmd);
                 break;
             case secplus2::CommandType::TTC_STATE:
-                this->ttc_state_received(cmd);
-                break;
             case secplus2::CommandType::TTC_LIMIT:
-                this->ttc_limit_received(cmd);
-                break;
             case secplus2::CommandType::TTC_COUNTDOWN:
-                this->ttc_countdown_received(cmd);
-                break;
             case secplus2::CommandType::TTC_SET_LIMIT:
-                this->ttc_set_limit_seen(cmd);
+                this->ttc_received(cmd); // as Secplus2::handle_command() passes them on
                 break;
             default:
                 this->count_received(cmd);
@@ -1002,7 +993,7 @@ void dc_sp2_ttc_state(FakeHost* h, int byte1)
     h->protocol_.arrive(Command(CommandType::TTC_STATE, 0, static_cast<uint8_t>(byte1)));
 }
 // What Secplus2::sync() does for the TTC state after its first pass
-void dc_sp2_sync_ttc_state(FakeHost* h) { h->protocol_.sync_ttc_state(); }
+void dc_sp2_sync_ttc(FakeHost* h) { h->protocol_.sync_ttc(); }
 // The hold switch turned on or off
 void dc_sp2_ttc_hold(FakeHost* h, int hold) { h->protocol_.set_ttc_hold(hold != 0); }
 // The auto close time select, as RATGDOComponent::set_ttc_limit() passes it on
@@ -1015,10 +1006,9 @@ static void sp2_ttc_seconds_(FakeHost* h, esphome::ratgdo::secplus2::CommandType
 void dc_sp2_ttc_limit(FakeHost* h, int seconds) { sp2_ttc_seconds_(h, esphome::ratgdo::secplus2::CommandType::TTC_LIMIT, seconds); }
 void dc_sp2_ttc_countdown(FakeHost* h, int seconds) { sp2_ttc_seconds_(h, esphome::ratgdo::secplus2::CommandType::TTC_COUNTDOWN, seconds); }
 void dc_sp2_ttc_set_limit_seen(FakeHost* h, int seconds) { sp2_ttc_seconds_(h, esphome::ratgdo::secplus2::CommandType::TTC_SET_LIMIT, seconds); }
-// The select's options (ratgdo_state.h): an option's seconds, and the option shown for a limit
+// The select's options (ratgdo_state.h): how many, and an option's seconds
 int dc_ttc_limit_option_count() { return esphome::ratgdo::TTC_LIMIT_OPTION_COUNT; }
 int dc_ttc_limit_option_seconds(int index) { return esphome::ratgdo::ttc_limit_option_seconds(static_cast<size_t>(index)); }
-int dc_ttc_limit_option_nearest(int seconds) { return static_cast<int>(esphome::ratgdo::ttc_limit_option_nearest(static_cast<uint16_t>(seconds))); }
 // Any other command, by its CommandType value, as the rest of Secplus2 sends them
 void dc_sp2_command(FakeHost* h, int type, int nibble, int byte1, int byte2)
 {

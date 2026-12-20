@@ -72,8 +72,7 @@ SECPLUS2_ONLY = {
     "dc_sp2_ttc_set_limit_seen",
     "dc_ttc_limit_option_count",
     "dc_ttc_limit_option_seconds",
-    "dc_ttc_limit_option_nearest",
-    "dc_sp2_sync_ttc_state",
+    "dc_sp2_sync_ttc",
     "dc_sp2_sync_pass",
     "dc_sp2_sync_start",
     "dc_sp2_clear_paired",
@@ -231,8 +230,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_ttc_set_limit_seen": ([h, ctypes.c_int], None),
         "dc_ttc_limit_option_count": ([], ctypes.c_int),
         "dc_ttc_limit_option_seconds": ([ctypes.c_int], ctypes.c_int),
-        "dc_ttc_limit_option_nearest": ([ctypes.c_int], ctypes.c_int),
-        "dc_sp2_sync_ttc_state": ([h], None),
+        "dc_sp2_sync_ttc": ([h], None),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
@@ -558,9 +556,9 @@ class Door:
         """Security+ 2.0: a TTC_SET_LIMIT another device (a wall control) sent."""
         return self._call(self.lib.dc_sp2_ttc_set_limit_seen, seconds)
 
-    def sync_ttc_state(self) -> Door:
+    def sync_ttc(self) -> Door:
         """Security+ 2.0: what Secplus2::sync() does for the TTC state after its first pass."""
-        return self._call(self.lib.dc_sp2_sync_ttc_state)
+        return self._call(self.lib.dc_sp2_sync_ttc)
 
     def open_limit(self, reached: bool) -> Door:
         """The dry contact open limit switch input."""

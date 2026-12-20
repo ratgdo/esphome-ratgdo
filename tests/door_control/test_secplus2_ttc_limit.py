@@ -468,5 +468,5 @@ def test_hold_refused_while_a_set_is_in_flight(sp2: Door) -> None:
     sp2.ttc_hold(True).wait(100)
     assert sp2.transmits(m) == []
     assert sp2.log_texts("TTC hold", m) == [
-        "W TTC hold not sent: the last request is not finished"
+        "W TTC hold not sent: the last TTC request is not finished"
     ]

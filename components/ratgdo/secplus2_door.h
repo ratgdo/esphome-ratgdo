@@ -12,12 +12,11 @@ namespace esphome::ratgdo::secplus2 {
 // TTC state queries: an unanswered one goes again this often, this many times in all. Openers
 // without TTC never answer, so nothing waits on them. A sync's queries and a hold or limit request's
 // share one timer: sync asks only while the state is unknown, and a request needs a known state.
-// A limit request's read-back query is retried the same way.
 static constexpr uint32_t TTC_QUERY_RETRY_MS = 5000;
 static constexpr uint8_t TTC_QUERY_TRIES = 3;
 // After a hold toggle or a limit went out the state (or the limit) is asked for this soon (and
 // retried as above), so the entity does not wait up to 25s for the opener's own report
-static constexpr uint32_t TTC_TOGGLE_QUERY_MS = 1500;
+static constexpr uint32_t TTC_READ_BACK_MS = 1500;
 
 // Secplus2's commands, sending, sync and status decoding, split out for the host tests (CRTP; Secplus2
 // on the device; definitions in secplus2_door_impl.h). Commands go out of a CommandQueue one packet
@@ -42,7 +41,7 @@ public:
     // request at a time: others are refused until it is confirmed or given up on.
     void set_ttc_hold(bool hold);
     // The "Auto close time" select: sets the auto close limit, or turns auto close off for 0. Only
-    // the select's times (ttc_limit_option_exact()), only with the door closed and still and TTC
+    // the select's times (ttc_limit_is_option()), only with the door closed and still and TTC
     // Ready, Holding or Disabled, and one request at a time, the hold switch's included. The limit
     // is then read back: a reply that differs, or none, puts the select back. Never resent.
     void set_ttc_limit(uint16_t seconds);
@@ -62,7 +61,7 @@ public:
     // first. Not every Security+ 2.0 opener has TTC, so the sync does not wait for its state: one
     // query while it is unknown, retried on its own timer. The limit (while unknown) and the
     // countdown (while the state is unknown or counting) are asked for once each
-    void sync_ttc_state()
+    void sync_ttc()
     {
         const auto* ratgdo = this->parent_();
         const TtcState state = *ratgdo->ttc_state;
@@ -89,14 +88,12 @@ protected:
     void status_received(const Command& cmd);
     // An OPENINGS or PAIRED_DEVICES reply, which a sync waits for
     void count_received(const Command& cmd);
-    // A TTC_STATE broadcast or reply
+    // A TTC report: TTC_STATE, TTC_LIMIT, TTC_COUNTDOWN, or a TTC_SET_LIMIT another device (a wall
+    // control) sent, which reads the new limit back. Anything else is ignored
+    void ttc_received(const Command& cmd);
     void ttc_state_received(const Command& cmd);
-    // A TTC_LIMIT reply
-    void ttc_limit_received(const Command& cmd);
-    // A TTC_COUNTDOWN broadcast or reply
-    void ttc_countdown_received(const Command& cmd);
-    // A TTC_SET_LIMIT another device (a wall control) sent: read the new limit back
-    void ttc_set_limit_seen(const Command& cmd);
+    void ttc_limit_received(uint16_t seconds);
+    void ttc_countdown_received(uint16_t seconds);
 
     // The only way a command goes out
     void queue_command(const Command& cmd);
@@ -173,8 +170,13 @@ protected:
     // (sent while Disabled) the state; Off reads the state
     CommandType ttc_query_type_() const
     {
-        return this->ttc_limit_phase_() && this->ttc_limit_option_ != 0 && !this->door_flags_.ttc_limit_matched ? CommandType::TTC_GET_LIMIT
-                                                                                                                : CommandType::TTC_GET_STATE;
+        return this->ttc_limit_phase_() && this->ttc_limit_seconds_ != 0 && !this->door_flags_.ttc_limit_matched ? CommandType::TTC_GET_LIMIT
+                                                                                                                 : CommandType::TTC_GET_STATE;
+    }
+    // A limit request whose read-back query (of this type) went out: the next reply to it decides
+    bool ttc_confirming_with_(CommandType query) const
+    {
+        return this->door_flags_.ttc_phase == TtcPhase::LIMIT_CONFIRMING && this->ttc_query_type_() == query;
     }
     // Ends a limit request on its read-back: confirmed, or the select goes back to the opener's value
     void ttc_limit_checked_(bool confirmed, uint16_t reported);
@@ -183,10 +185,12 @@ protected:
     // Ends the request; end_ttc_request_() also publishes the reported state (or limit) again
     void clear_ttc_request_();
     void end_ttc_request_();
+    // One TTC request at a time, hold or limit: logs and returns false while one is in flight
+    bool ttc_idle_or_warn_(const LogString* what) const;
     // Logs and returns false unless TTC is enabled
     static bool ttc_enabled_or_warn_(TtcState state);
     // Logs and returns false unless a limit may be sent now
-    bool ttc_limit_allowed_or_warn_(size_t option);
+    bool ttc_limit_allowed_or_warn_();
     void queue_ttc_toggle_();
 
     // A hold or limit request's progress. The limit phases are last (ttc_limit_phase_())
@@ -197,7 +201,7 @@ protected:
         TOGGLE_QUEUED, // its toggle is queued, not yet sent
         TOGGLE_SENT, // its toggle went out: TTC_STATE reports confirm it
         LIMIT_QUEUED, // a limit (or Off) is queued, not yet sent
-        LIMIT_SENT, // it went out; its read-back query waits for TTC_TOGGLE_QUERY_MS or the line
+        LIMIT_SENT, // it went out; its read-back query waits for TTC_READ_BACK_MS or the line
         LIMIT_CONFIRMING, // its read-back query went out: the next TTC_LIMIT (TTC_STATE for Off) decides
     };
     static_assert(static_cast<uint8_t>(TtcPhase::LIMIT_CONFIRMING) < (1 << 3), "every TtcPhase fits DoorFlags::ttc_phase (3 bits)");
@@ -224,7 +228,7 @@ protected:
     uint32_t press_code_ { 0 }; // the last press's rolling code, which its release keeps
     CommandQueue queue_;
     DoorFlags door_flags_ { };
-    uint8_t ttc_limit_option_ { 0 }; // the option a limit request sends (ttc_limit_option_seconds())
+    uint16_t ttc_limit_seconds_ { 0 }; // what a limit request sends: one of the select's times, 0 for Off
 };
 
 } // namespace esphome::ratgdo::secplus2

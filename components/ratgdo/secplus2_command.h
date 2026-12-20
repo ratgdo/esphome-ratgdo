@@ -109,8 +109,6 @@ static constexpr uint8_t TTC_NIBBLE = 1;
 // TTC_ACTION byte1: toggle hold (HOLD and REL on an 880LM wall control), or turn auto close off
 static constexpr uint8_t TTC_ACTION_TOGGLE_HOLD = 0x04;
 static constexpr uint8_t TTC_ACTION_DISABLE = 0x05;
-// The seconds in a TTC_LIMIT, TTC_SET_LIMIT or TTC_COUNTDOWN
-inline uint16_t ttc_seconds(const Command& cmd) { return static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2); }
 
 // LEARN nibbles, as the wall control's learn button sends them
 static constexpr uint8_t LEARN_NIBBLE_IDLE = 0;
