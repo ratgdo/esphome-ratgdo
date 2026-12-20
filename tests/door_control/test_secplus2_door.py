@@ -200,6 +200,18 @@ def test_release_on_a_busy_line_still_goes_out_first(sp2: Door) -> None:
     ]
 
 
+def test_release_dropped_by_a_stuck_line_uses_up_its_code(sp2: Door) -> None:
+    """The opener saw the press's code: the first command after recovery takes the next one."""
+    sp2.sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.open().wait(50).line_busy().wait(10500)
+    sp2.free_line(100).light().wait(300)
+    assert sp2.transmits(m) == [
+        "DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
+        "LIGHT nibble=1 byte1=0 byte2=0 code=1",
+    ]
+
+
 def test_queued_close_replaces_a_queued_open(sp2: Door) -> None:
     """A door command not yet sent is dropped for a newer one: the stale move never runs."""
     sp2.obstruction_sensor()  # an opener with sensors takes CLOSE

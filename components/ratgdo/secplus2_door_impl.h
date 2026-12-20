@@ -187,7 +187,11 @@ void Secplus2Door<Host>::line_busy_(uint32_t now)
         // Not latched: each wait on a stuck line warns again, so logs read later still show it
         static_assert(LINE_BUSY_WARN_MS == 10000, "the log says 10s");
         ESP_LOGW(TAG, "Line busy for 10s, GDO connected? Dropping queued commands");
-        this->door_flags_.release_pending = false;
+        if (this->door_flags_.release_pending) {
+            // The opener saw the press's code: the next command takes the one after it
+            this->door_flags_.release_pending = false;
+            this->host_()->increment_rolling_code_counter(1);
+        }
         this->apply_(this->queue_.clear()); // nothing is left queued, so this frees the line
     }
 }
