@@ -733,8 +733,8 @@ def test_toggle_for_a_close_is_dropped_once_the_door_closes_without_it(
     sp2.close()
     sp2.sp2_status(state).free_line(1000)
     assert sp2.transmits(m) == []
-    assert sp2.log_texts("not sending its TOGGLE", m) == [
-        "D Door closed or closing, not sending its TOGGLE"
+    assert sp2.log_texts("not sending the Close", m) == [
+        "D Door closed or closing, not sending the Close"
     ]
 
 

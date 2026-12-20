@@ -661,24 +661,22 @@ void DoorControl<Host>::send_close_()
 template <typename Host>
 DoorAction DoorControl<Host>::door_press_due(DoorAction action)
 {
-    if (action == DoorAction::CLOSE && this->host_()->flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED) {
-        // The opener says STOPPED at the closed limit, and opens fully on a CLOSE there. A CLOSED
-        // it reported itself still takes the CLOSE (#298 reads the status after it)
-        ESP_LOGD(TAG, "Door never left CLOSED, not sending the Close");
-        return DoorAction::UNKNOWN;
-    }
-    // A move to a position sends a plain CLOSE, as it always has
-    if (action != DoorAction::CLOSE || this->close_action_() == DoorAction::CLOSE || this->host_()->flags_.move_to_position) {
+    if (action != DoorAction::CLOSE) {
         return action;
     }
+    // A move to a position sends a plain CLOSE, as it always has
+    const bool toggle = this->close_action_() != DoorAction::CLOSE && !this->host_()->flags_.move_to_position;
     const DoorState state = *this->host_()->door_state;
-    if (state == DoorState::CLOSED || state == DoorState::CLOSING) {
-        // A TOGGLE sent for a Close would open a door that closed while it waited, or stop one
-        // closing from the wall
-        ESP_LOGD(TAG, "Door closed or closing, not sending its TOGGLE");
+    // Not at a STOPPED shown as CLOSED: the opener opens fully on a CLOSE there (a CLOSED it
+    // reported itself still takes the CLOSE; #298 reads the status after it). Nor a TOGGLE for a
+    // door that closed while it waited, which would open it, or one closing from the wall, which
+    // would stop it
+    if (this->host_()->flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED
+        || (toggle && (state == DoorState::CLOSED || state == DoorState::CLOSING))) {
+        ESP_LOGD(TAG, "Door closed or closing, not sending the Close");
         return DoorAction::UNKNOWN;
     }
-    return DoorAction::TOGGLE;
+    return toggle ? DoorAction::TOGGLE : DoorAction::CLOSE;
 }
 #endif
 
