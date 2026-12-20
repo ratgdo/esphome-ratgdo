@@ -10,7 +10,7 @@ import itertools
 
 import pytest
 
-from .door import CLOSE, OPEN, STOP, TOGGLE, Door, press_nibble, press_packet
+from .door import CLOSE, OPEN, STOP, TOGGLE, Door, known_bug, press_nibble, press_packet
 
 TRAVEL_MS = 10000  # a full move, soft stop included
 SOFT_STOP = 0.05  # the last part of a move, run at a third of the speed
@@ -653,7 +653,7 @@ def case_id(case: tuple[tuple[str, ...], int, str]) -> str:
 # release and the opener answers it in about 1.1 s
 STOP_TRAVEL_BOUND = 0.25
 # Without obstruction sensors a Close is a TOGGLE, and a door stopped while closing reverses on
-# it: it opens. A known limit, recorded as expected failures in a separate change; left out here
+# it: it opens. A known limit, recorded as strict expected failures
 TOGGLE_REVERSES = {
     "close-stop-close-1000-CLOSING",
     "close-stop-close-1000-OPEN",
@@ -679,10 +679,14 @@ TOGGLE_REVERSES = {
 
 
 def no_sensor_close_cases() -> list[object]:
+    known = known_bug("TOGGLE after a stop while closing opens the door")
     return [
-        pytest.param(*case, id=case_id(case))
+        pytest.param(
+            *case,
+            id=case_id(case),
+            marks=known if case_id(case) in TOGGLE_REVERSES else (),
+        )
         for case in last_wins_cases("close")
-        if case_id(case) not in TOGGLE_REVERSES
     ]
 
 
