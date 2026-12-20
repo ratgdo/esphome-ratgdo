@@ -6,6 +6,8 @@ Tests marked known_bug are cases main gets wrong, written as the behaviour wante
 
 from __future__ import annotations
 
+from itertools import pairwise
+
 import pytest
 
 from .door import Door, known_bug
@@ -465,3 +467,31 @@ def test_wall_panel_booting_after_the_search_stops_emulation(sp1: Door) -> None:
     _bus(sp1, 60000, panel=True)
     assert not sp1.emulating
     assert sp1.sent(m) == [], sp1.trace(m)
+
+
+@known_bug("the opener's obstruction report is ignored once the beam pin is detected")
+def test_obstruction_answer_is_a_polled_report(sp1: Door) -> None:
+    """The wall panel asks the opener with 0x39 every poll cycle, so its answer stays fresh and
+    ratgdo counts it alongside the beam pin: OBSTRUCTED from either one wins."""
+    m = sp1.mark()
+    sp1.rx(0x39, 0x01).rx(0x39, 0x00)
+    assert sp1.obstruction_reports(m) == ["OBSTRUCTED polled", "CLEAR polled"]
+
+
+def test_0x37_panel_obstruction_answer_stays_a_fallback(sp1: Door) -> None:
+    """Nothing shows a 0x37 panel polls 0x39 every cycle, so behind one the opener's answer is
+    only used until the beam pin is detected, as on main."""
+    m = sp1.panel_0x37().mark()
+    sp1.rx(0x39, 0x01)
+    assert sp1.obstruction_reports(m) == ["OBSTRUCTED"]
+
+
+def test_emulated_panel_asks_for_obstruction_every_750ms(sp1_forced: Door) -> None:
+    """Once its startup burst is over, the emulated panel polls 38, 3A, 39 every 250 ms, so the
+    opener's obstruction answer is never more than 750 ms old."""
+    sp1_forced.start_wall_panel_search().wait(10000)
+    m = sp1_forced.mark()
+    sp1_forced.wait(3750)
+    polls = [e.t for e in sp1_forced.since(m, "sent") if e.text == "39"]
+    assert len(polls) >= 4
+    assert {b - a for a, b in pairwise(polls)} == {750}

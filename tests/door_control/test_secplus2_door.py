@@ -1576,3 +1576,11 @@ def test_stop_before_the_opener_reports_opening_stops_the_door(sp2: Door) -> Non
         "2150 DOOR_ACTION nibble=3 byte1=0 byte2=1 code=1",
     ]
     assert sp2.logs("not moving", m) == []
+
+
+def test_status_obstruction_is_not_a_polled_report(sp2: Door) -> None:
+    """A STATUS packet only comes on a change or a query, so its obstruction bit can go stale; it
+    stays a fallback until the beam pin is detected and is never counted alongside the pin."""
+    m = sp2.mark()
+    sp2.sp2_status("OPEN", obstructed=True)
+    assert sp2.obstruction_reports(m) == ["OBSTRUCTED"]

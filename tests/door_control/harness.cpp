@@ -539,6 +539,11 @@ namespace ratgdo {
 #endif
         }
         void received(ObstructionState s) { event("received obstruction %s", ObstructionState_to_string(s)); }
+        // Security+ 1.0: the opener's answer to a 0x39 poll, polled when the polls repeat every cycle
+        void received(ObstructionState s, bool polled)
+        {
+            event("received obstruction %s%s", ObstructionState_to_string(s), polled ? " polled" : "");
+        }
         void received(LearnState s) { event("received learn %s", LearnState_to_string(s)); }
         void received(ButtonState s) { event("received button %s", ButtonState_to_string(s)); }
         void received(MotionState s) { event("received motion %s", MotionState_to_string(s)); }

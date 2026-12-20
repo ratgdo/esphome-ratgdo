@@ -446,3 +446,12 @@ def test_sync_after_a_stop_without_an_encoder_keeps_it_stopped(dry: Door) -> Non
     assert dry.state == "STOPPED", dry.trace(m)
     dry.stop().wait(3000)
     assert dry.actions(m) == [], dry.trace(m)
+
+
+def test_no_opener_obstruction_report(dry: Door) -> None:
+    """A dry contact opener reports nothing; the beam pin alone sets the obstruction state."""
+    dry.close_limit(True)
+    m = dry.mark()
+    dry.open().wait(1000).close_limit(False).wait(10000).open_limit(True)
+    dry.close().wait(1000).open_limit(False).wait(10000).close_limit(True)
+    assert dry.obstruction_reports(m) == []

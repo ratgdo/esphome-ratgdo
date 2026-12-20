@@ -652,6 +652,15 @@ class Door:
     def logs(self, needle: str, mark: int = 0) -> list[Event]:
         return [e for e in self.since(mark, "log") if needle in e.text]
 
+    def obstruction_reports(self, mark: int = 0) -> list[str]:
+        """The obstruction reports the protocol passed to ratgdo, e.g. OBSTRUCTED polled."""
+        prefix = "obstruction "
+        return [
+            e.text.removeprefix(prefix)
+            for e in self.since(mark, "received")
+            if e.text.startswith(prefix)
+        ]
+
     def log_texts(self, needle: str, mark: int = 0) -> list[str]:
         """The text of each log line with needle in it, level letter first."""
         return [e.text for e in self.logs(needle, mark)]
