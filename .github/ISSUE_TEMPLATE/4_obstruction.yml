@@ -101,8 +101,11 @@ body:
     attributes:
       label: Logs
       description: |
-        Logs while the sensor shows the wrong state, ideally while blocking and
-        clearing the beam.
+        Update to the newest firmware first, then set the **Log level** select in the
+        device's web page or Home Assistant to **Verbose** (see [Diagnostic log level](https://github.com/ratgdo/esphome-ratgdo#diagnostic-log-level)).
+        The select resets to Normal on reboot, so set it again after a restart. If you
+        cannot use the select, build with the logger at VERBOSE. Paste the logs while
+        the sensor shows the wrong state, ideally while blocking and clearing the beam.
       render: text
     validations:
       required: true

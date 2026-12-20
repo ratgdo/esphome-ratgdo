@@ -14,16 +14,20 @@ body:
 
 
         - the **wrong protocol firmware**: the opener's learn button colour
-        decides the protocol. Yellow is Security+ 2.0; purple, red or orange
-        is Security+ 1.0; other brands and older openers use dry contact.
-        See [Choosing firmware](https://ratcloud.llc/pages/choosing-firmware),
+        decides the protocol. Yellow is usually Security+ 2.0, but the
+        wall-mounted jackshaft models 8500/RJ020 and 8500C/RJ020C have a yellow
+        learn button and use Security+ 1.0; purple, red or orange is
+        Security+ 1.0; other brands and older openers use dry contact.
+        See [Choosing firmware](https://ratcloud.llc/pages/choosing-firmware)
+        and the [Security+ 2.0 wiring guide](https://ratcloud.llc/pages/wiring-security-2-0),
         then install the matching config from the
         [README table](https://github.com/ratgdo/esphome-ratgdo#esphome-configs)
         or the [Web Installer](https://ratgdo.github.io/esphome-ratgdo/);
 
-        - **wiring**: the ratgdo red, white and black terminals must go to the
-        opener's red, white and black (ground) terminals, with no wires
-        swapped or loose. Check the wiring guide for your protocol:
+        - **wiring**: ratgdo's red wire is the control signal, white is
+        ground (common) and black is the obstruction signal. The terminal
+        colours on openers do not always match, so follow the wiring guide
+        for your protocol, and check that no wires are swapped or loose:
         [Security+ 2.0](https://ratcloud.llc/pages/wiring-security-2-0),
         [Security+ 1.0](https://ratcloud.llc/pages/wiring-security-1-0) or
         [dry contact](https://ratcloud.llc/pages/wiring-dry-contact);
@@ -115,9 +119,11 @@ body:
     attributes:
       label: Logs while pressing Open
       description: |
-        Set the **Log level** selector to Verbose (or build with the logger at VERBOSE),
-        then press Open and paste the logs from a few seconds before until a few
-        seconds after.
+        Update to the newest firmware first, then set the **Log level** select in the
+        device's web page or Home Assistant to **Verbose** (see [Diagnostic log level](https://github.com/ratgdo/esphome-ratgdo#diagnostic-log-level)).
+        The select resets to Normal on reboot, so set it again after a restart. If you
+        cannot use the select, build with the logger at VERBOSE. Then press Open and
+        paste the logs from a few seconds before until a few seconds after.
       render: text
     validations:
       required: true

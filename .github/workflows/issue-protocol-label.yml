@@ -32,7 +32,7 @@ jobs:
             };
             const body = context.payload.issue.body || '';
             const match = body.match(/^###[ \t]*Opener protocol[ \t]*\r?\n(?:[ \t]*\r?\n)*[ \t]*(\S[^\r\n]*?)[ \t]*\r?$/m);
-            const label = match ? LABELS[match[1]] : undefined;
+            const label = match && Object.hasOwn(LABELS, match[1]) ? LABELS[match[1]] : undefined;
             if (!label) {
               return;
             }
