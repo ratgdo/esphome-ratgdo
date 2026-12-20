@@ -585,6 +585,7 @@ namespace scheduler_ids {
         TIMEOUT_DOOR_PENDING_EXPIRY, // DoorControl; Secplus1 has TIMEOUT_DOOR_STATE_EXPIRY
         TIMEOUT_DIR_CORRECTION, // the wrong-direction correction's STOP
         TIMEOUT_DOOR_MOVING_EXPIRY, // Secplus1's door_moving (#723)
+        TIMEOUT_DOOR_CONFIRM_STATE, // Security+ 2.0: reads an OPEN or CLOSED the opener did not report
     };
 } // namespace scheduler_ids
 

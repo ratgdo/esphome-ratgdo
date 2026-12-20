@@ -744,6 +744,52 @@ def test_open_then_close_with_motor_on_before_the_stopped_stays_closed(
     assert sp2.state == "CLOSED"
 
 
+GET_STATUS = "GET_STATUS nibble=0 byte1=0 byte2=0"
+
+
+def _stopped_taken_for_closed(sp2: Door) -> int:
+    """The bench order: the opener's STOPPED at the closed limit is shown CLOSED; its mark."""
+    sp2.obstruction_sensor().sp2_status("CLOSED")
+    sp2.open().wait(80).close().wait(370).sp2_motor_on().wait(1080)
+    m = sp2.mark()
+    sp2.sp2_status("STOPPED")
+    return m
+
+
+def _status_queries(sp2: Door, m: int) -> list[str]:
+    return [t for t in sp2.transmits(m, codes=False) if t == GET_STATUS]
+
+
+def test_closed_taken_from_a_stopped_is_read_again(sp2: Door) -> None:
+    """CLOSED that the opener did not report itself is checked: its status is read 3 s later."""
+    m = _stopped_taken_for_closed(sp2)
+    sp2.wait(2900)
+    assert _status_queries(sp2, m) == []
+    sp2.wait(400)
+    assert _status_queries(sp2, m) == [GET_STATUS], sp2.trace(m)
+
+
+def test_closed_taken_from_a_stopped_is_not_read_after_a_report(sp2: Door) -> None:
+    """A report from the opener before the read calls it off."""
+    m = _stopped_taken_for_closed(sp2)
+    sp2.wait(1000).sp2_status("CLOSED").wait(5000)
+    assert _status_queries(sp2, m) == [], sp2.trace(m)
+
+
+@pytest.mark.parametrize(
+    ("start", "command", "moving", "end"),
+    [("OPEN", "close", "CLOSING", "CLOSED"), ("CLOSED", "open", "OPENING", "OPEN")],
+)
+def test_move_ended_by_the_openers_report_adds_no_read(
+    sp2: Door, start: str, command: str, moving: str, end: str
+) -> None:
+    sp2.obstruction_sensor().sp2_status(start)
+    getattr(sp2, command)().wait(300).sp2_status(moving).wait(10000)
+    m = sp2.mark()
+    sp2.sp2_status(end).wait(6000)
+    assert _status_queries(sp2, m) == [], sp2.trace(m)
+
+
 def test_stopped_at_closed_with_no_motor_on_is_closed(sp2: Door) -> None:
     """The Stop beat the motor: the door never left CLOSED, and nothing follows."""
     sp2.obstruction_sensor().sp2_status("CLOSED")

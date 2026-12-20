@@ -31,6 +31,9 @@ static constexpr uint32_t PROTOCOL_STALE_MS = 500;
 // When to read the status after an Open at OPEN or a Close at CLOSED goes out, plus the 2 s every
 // read waits (#298: a CLOSE at CLOSED is answered CLOSING and nothing after)
 static constexpr float AT_END_STATUS_READ_S = 2;
+// The opener answers a query in about 1.1 s, and a report it sends on its own comes sooner: 3 s
+// lets either land first, and shows an unconfirmed end for no longer than that
+static constexpr uint32_t CONFIRM_STATE_MS = 3000;
 
 #ifdef RATGDO_USE_ENCODER
 // The door is declared stopped when no pulse arrives for twice the largest gap between pulses of
@@ -49,6 +52,9 @@ static constexpr int8_t ENC_DIRECTION_CHANGE_THRESHOLD = 3; // Number of consecu
 template <typename Host>
 void DoorControl<Host>::received(const DoorState reported)
 {
+#ifdef PROTOCOL_SECPLUSV2
+    this->host_()->cancel_timeout(TIMEOUT_DOOR_CONFIRM_STATE); // the opener reported
+#endif
     const DoorState door_state = this->press_answered_(reported);
 #ifdef RATGDO_USE_ENCODER
     bool protocol_state_changed = false;
@@ -107,6 +113,7 @@ void DoorControl<Host>::encoder_received(const DoorState door_state)
 #endif
             if (encoder_owns_ends) {
                 this->set_resolved_door_state(door_state);
+                this->confirm_inferred_end_(door_state);
             }
         }
     }
@@ -640,6 +647,16 @@ DoorAction DoorControl<Host>::door_press_due(DoorAction action)
 #endif
 
 template <typename Host>
+void DoorControl<Host>::confirm_inferred_end_(DoorState state)
+{
+#ifdef PROTOCOL_SECPLUSV2
+    if (state == DoorState::OPEN || state == DoorState::CLOSED) {
+        this->host_()->set_timeout(TIMEOUT_DOOR_CONFIRM_STATE, CONFIRM_STATE_MS, [this] { this->host_()->query_status(); });
+    }
+#endif
+}
+
+template <typename Host>
 void DoorControl<Host>::cancel_status_read_()
 {
     this->host_()->cancel_timeout(TIMEOUT_DOOR_QUERY_STATE);
@@ -924,6 +941,7 @@ DoorState DoorControl<Host>::press_answered_(DoorState door_state)
         // A STOP answered STOPPED with no OPENING reported: still closed, even after a MOTOR_ON (the
         // motor can start just before the STOP lands). A CLOSE now would make the opener open fully
         ESP_LOGI(TAG, "Door never left CLOSED");
+        this->confirm_inferred_end_(DoorState::CLOSED);
         return DoorState::CLOSED;
     }
     return door_state;
@@ -1346,13 +1364,12 @@ void DoorControl<Host>::encoder_apply_state(int16_t raw)
     ESP_LOGI(TAG, "Encoder: step=%d min=%d max=%d dist_closed=%d dist_open=%d reversed=%d",
         raw, this->host_()->enc_min_, this->host_()->enc_max_, dist_closed, dist_open, this->host_()->flags_.reverse_encoder);
 
-    if (dist_closed <= 1 && dist_closed <= dist_open) {
-        this->received(DoorState::CLOSED);
-    } else if (dist_open <= 1 && dist_open < dist_closed) {
-        this->received(DoorState::OPEN);
-    } else {
-        this->received(DoorState::STOPPED);
-    }
+    // The encoder's state, not the opener's: an end it shows is read again
+    const DoorState state = dist_closed <= 1 && dist_closed <= dist_open ? DoorState::CLOSED
+        : dist_open <= 1 && dist_open < dist_closed                      ? DoorState::OPEN
+                                                                         : DoorState::STOPPED;
+    this->received(state);
+    this->confirm_inferred_end_(state);
 }
 
 template <typename Host>

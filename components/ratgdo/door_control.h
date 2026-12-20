@@ -118,6 +118,10 @@ protected:
     void query_status_unless_at_(DoorState end, float after_s);
     // Calls off query_status_unless_at_()'s read
     void cancel_status_read_();
+    // Security+ 2.0: an OPEN or CLOSED shown that the opener did not report itself (a STOPPED taken
+    // for CLOSED, an encoder end) has its status read CONFIRM_STATE_MS later, unless a report
+    // comes first (received())
+    void confirm_inferred_end_(DoorState state);
     void send_action_(DoorAction action);
     void send_close_();
     DoorAction close_action_();

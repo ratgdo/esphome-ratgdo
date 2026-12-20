@@ -117,6 +117,7 @@ namespace ratgdo {
             TIMEOUT_DIR_CORRECTION,
             INTERVAL_POSITION_SYNC,
             TIMEOUT_WALL_PANEL_EMULATION,
+            TIMEOUT_DOOR_CONFIRM_STATE,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
     } // namespace scheduler_ids
@@ -135,6 +136,8 @@ namespace ratgdo {
             return "door_state_expiry";
         case TIMEOUT_DOOR_MOVING_EXPIRY:
             return "door_moving_expiry";
+        case TIMEOUT_DOOR_CONFIRM_STATE:
+            return "confirm_state";
         case TIMEOUT_ENCODER_STOPPED:
             return "encoder_stopped";
         case TIMEOUT_DOOR_PENDING_EXPIRY:

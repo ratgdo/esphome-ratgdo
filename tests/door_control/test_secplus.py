@@ -264,6 +264,33 @@ def test_manual_move_end_is_reported_by_the_encoder(sp2_enc: Door) -> None:
     assert d.state == "OPEN", d.trace(m)
 
 
+def test_manual_move_end_from_the_encoder_is_read_again(sp2_enc: Door) -> None:
+    """The OPEN the encoder reports while the manual latch is set is not the opener's: its
+    status is read 3 s later."""
+    d = sp2_enc.calibrated(at=0)
+    d.received("CLOSED")
+    d.steps(100, +1, 150)
+    m = d.mark()
+    d.wait(12000)
+    assert d.state == "OPEN", d.trace(m)
+    assert "GET_STATUS nibble=0 byte1=0 byte2=0" in d.transmits(m, codes=False), (
+        d.trace(m)
+    )
+
+
+def test_end_recalculated_from_the_encoder_is_read_again(sp2_enc: Door) -> None:
+    """A recalculation (the reverse switch) that shows CLOSED from the encoder count, over the
+    opener's STOPPED, has the status read 3 s later."""
+    d = sp2_enc.calibrated(at=0)
+    d.received("STOPPED")
+    m = d.mark()
+    d.recalculate().wait(3300)
+    assert d.state == "CLOSED", d.trace(m)
+    assert "GET_STATUS nibble=0 byte1=0 byte2=0" in d.transmits(m, codes=False), (
+        d.trace(m)
+    )
+
+
 def test_security_plus_has_no_wrong_direction_correction(sp2_enc: Door) -> None:
     """The opener reports its own direction, so the dry contact stop-and-retry is off."""
     d = sp2_enc.calibrated(at=50)
