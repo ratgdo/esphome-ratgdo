@@ -4,7 +4,6 @@
 
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
-#include "esphome/core/progmem.h"
 #include "secplus2_command.h"
 
 #include <cstdint>
@@ -14,13 +13,10 @@ namespace esphome::ratgdo::secplus2 {
 // The log tag of every Security+ 2.0 file: one copy in flash
 extern const char TAG[];
 
-// Why a queued command was removed, by CommandQueue::Removal
-PROGMEM_STRING_TABLE(RemovalReasons, "replaced", "toggled back", "cancelled");
-
 // The Security+ 2.0 commands waiting to go out: one door command, which goes first, and the
-// others in order. The last command wins: a newer door command takes the door slot, a newer absolute
-// light or lock command replaces the queued ones of its type, and two toggles cancel. A full queue
-// drops the new command; a door command always has its slot. Secplus2Door sends next().
+// others in order. The last command wins: a newer door command takes the door slot, and a newer
+// absolute light or lock command replaces the queued ones of its type. A full queue drops the new
+// command; a door command always has its slot. Secplus2Door sends next().
 class CommandQueue {
 public:
     // Commands other than the door's: a clear of all paired devices (10) into an idle queue, or a
@@ -30,8 +26,8 @@ public:
     enum class Kind : uint8_t {
         QUERY, // asks for a value; asking twice in a row changes nothing
         ABSOLUTE, // a door, light or lock command that names the state it wants
-        TOGGLE, // a door, light or lock toggle, relative to the state before it
-        OTHER,
+        OTHER, // a toggle among them, which a newer command does not undo
+
     };
     // The command's tail padding holds the flag, so an entry is 6 bytes
     struct Entry : Command {
@@ -47,14 +43,13 @@ public:
         Kind kind() const;
     };
 
-    // What an operation removed, as a mask: DoorControl's hook runs on it
+    // What an operation returns: DoorControl's hook runs on it
     static constexpr uint8_t DOOR_REMOVED = 1; // a door command was removed
-    static constexpr uint8_t READ_BACK = 2; // a light or lock command was dropped or toggled back
     // Room for commands other than the door's
     size_t room() const { return SIZE - this->entries_.size(); }
 
     uint8_t add(const Command& cmd, bool closes = false);
-    uint8_t cancel_door() { return this->remove_door_(Removal::CANCELLED); }
+    uint8_t cancel_door() { return this->remove_door_(); }
     // Drops every command, the door's included; DOOR_REMOVED if there was one
     uint8_t clear()
     {
@@ -72,18 +67,10 @@ public:
     size_t size() const { return this->entries_.size(); }
     const Entry& operator[](size_t i) const { return this->entries_[i]; }
 
-    // In RemovalReasons order
-    enum class Removal : uint8_t {
-        REPLACED, // by a newer command of its type
-        TOGGLED_BACK, // a toggle undid it
-        CANCELLED, // a Stop at rest or a Close at CLOSED
-    };
-    static_assert(RemovalReasons::COUNT == static_cast<size_t>(Removal::CANCELLED) + 1, "one reason per Removal");
-
 protected:
-    // Removes the queued commands of this type, or only the one at index `only`
-    void remove_(Removal why, CommandType type, size_t only = SIZE);
-    uint8_t remove_door_(Removal why);
+    // Removes the queued commands of this type
+    void remove_(CommandType type);
+    uint8_t remove_door_();
     uint8_t drop_door_()
     {
         if (!this->has_door()) {

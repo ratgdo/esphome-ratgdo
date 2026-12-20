@@ -18,7 +18,6 @@ from .door import (
     OFF,
     ON,
     OPEN,
-    READ_BACK,
     SET_TTC,
     STOP,
     TOGGLE,
@@ -94,15 +93,15 @@ def test_door_command_goes_ahead_of_other_kinds(q: Queue) -> None:
     ]
 
 
-@pytest.mark.parametrize("type_", [LIGHT, LOCK], ids=["LIGHT", "LOCK"])
-def test_newer_absolute_command_replaces_queued_ones(q: Queue, type_: int) -> None:
+@pytest.mark.parametrize(("type_", "name"), [(LIGHT, "LIGHT"), (LOCK, "LOCK")])
+def test_newer_absolute_command_replaces_queued_ones(
+    q: Queue, type_: int, name: str
+) -> None:
     m = q.sp2.mark()
     q.add(type_, ON)
     assert q.add(type_, OFF) == 0
     assert [press_nibble(c) for c in q.contents()] == [OFF]
-    assert [line[0] for line in q.logs(": replaced", m)] == [
-        "D"
-    ]  # a warning only when late
+    assert q.logs("Removing queued", m) == [f"D Removing queued {name}"]
 
 
 def test_newer_door_command_replaces_queued_ones_and_reports_it(q: Queue) -> None:
@@ -112,16 +111,19 @@ def test_newer_door_command_replaces_queued_ones_and_reports_it(q: Queue) -> Non
 
 
 @pytest.mark.parametrize("type_", [LIGHT, LOCK])
-def test_two_queued_toggles_cancel_and_read_back(q: Queue, type_: int) -> None:
+def test_toggles_of_an_unknown_state_all_queue(q: Queue, type_: int) -> None:
+    """Toggles only reach the queue while the state is unknown: each one goes out."""
     assert q.add(type_, TOGGLE) == 0
-    assert q.add(type_, TOGGLE) == READ_BACK
-    assert q.contents() == []
+    assert q.add(type_, TOGGLE) == 0
+    assert [press_nibble(e) for e in q.contents()] == [TOGGLE, TOGGLE]
 
 
-def test_two_door_toggles_cancel_and_drop(q: Queue) -> None:
+def test_door_toggle_replaces_a_queued_door_toggle(q: Queue) -> None:
+    """DoorControl calls off a Toggle not yet sent before it queues another; the queue only
+    keeps the last door command."""
     assert q.door(TOGGLE) == 0
     assert q.door(TOGGLE) == DOOR_REMOVED
-    assert q.contents() == []
+    assert q.contents() == [door_entry(TOGGLE)]
 
 
 @pytest.mark.parametrize("type_", [LIGHT, LOCK])

@@ -41,9 +41,6 @@ public:
 
     void sync();
 
-    void light_action(LightAction action);
-    void lock_action(LockAction action);
-
     Result call(Args args);
 
     const Traits& traits() const { return this->traits_; }

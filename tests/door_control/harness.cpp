@@ -337,6 +337,9 @@ namespace ratgdo {
         single_observable<uint8_t> paired_keypads { PAIRED_DEVICES_UNKNOWN };
         single_observable<uint8_t> paired_wall_controls { PAIRED_DEVICES_UNKNOWN };
         single_observable<uint8_t> paired_accessories { PAIRED_DEVICES_UNKNOWN };
+        // As RATGDOComponent shows them: a light or lock toggle is sent as the state it shows
+        single_observable<LightState> light_state { LightState::UNKNOWN };
+        single_observable<LockState> lock_state { LockState::UNKNOWN };
         // A CommandQueue on its own, for test_command_queue.py
         secplus2::CommandQueue queue;
 #endif
@@ -472,8 +475,20 @@ namespace ratgdo {
 
         // The other states a Security+ 2.0 STATUS packet carries
         using DoorControl<FakeHost>::received;
-        void received(LightState s) { event("received light %s", LightState_to_string(s)); }
-        void received(LockState s) { event("received lock %s", LockState_to_string(s)); }
+        void received(LightState s)
+        {
+            event("received light %s", LightState_to_string(s));
+#ifdef PROTOCOL_SECPLUSV2
+            this->light_state = s;
+#endif
+        }
+        void received(LockState s)
+        {
+            event("received lock %s", LockState_to_string(s));
+#ifdef PROTOCOL_SECPLUSV2
+            this->lock_state = s;
+#endif
+        }
         void received(ObstructionState s) { event("received obstruction %s", ObstructionState_to_string(s)); }
         void received(LearnState s) { event("received learn %s", LearnState_to_string(s)); }
         void received(ButtonState s) { event("received button %s", ButtonState_to_string(s)); }
@@ -720,7 +735,6 @@ int dc_const(const char* name)
         { "OFF", static_cast<int>(LightAction::OFF) },
         { "ON", static_cast<int>(LightAction::ON) },
         { "DOOR_REMOVED", CommandQueue::DOOR_REMOVED },
-        { "READ_BACK", CommandQueue::READ_BACK },
     };
     for (const auto& n : NAMED) {
         if (std::strcmp(n.name, name) == 0) {
@@ -745,17 +759,21 @@ static esphome::ratgdo::secplus2::Command sp2_command_(int type, int nibble, int
     return Command(static_cast<CommandType>(type), static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1),
         static_cast<uint8_t>(byte2));
 }
-// Secplus2::light_action(), lock_action() and query_status(): one packet each, which advances the
-// rolling code. They queue through the real Secplus2Door, as Secplus2 does.
+// RATGDOComponent's light and lock calls: the state shown first (a toggle flips it), then
+// Secplus2Door's light_action() or lock_action(), one packet each
 void dc_sp2_light(FakeHost* h, int action)
 {
-    using namespace esphome::ratgdo::secplus2;
-    h->protocol_.queue_command(Command(CommandType::LIGHT, static_cast<uint8_t>(action)));
+    using namespace esphome::ratgdo;
+    const auto a = static_cast<LightAction>(action);
+    h->light_state = a == LightAction::TOGGLE ? light_state_toggle(*h->light_state) : static_cast<LightState>(action);
+    h->protocol_.light_action(a);
 }
 void dc_sp2_lock(FakeHost* h, int action)
 {
-    using namespace esphome::ratgdo::secplus2;
-    h->protocol_.queue_command(Command(CommandType::LOCK, static_cast<uint8_t>(action)));
+    using namespace esphome::ratgdo;
+    const auto a = static_cast<LockAction>(action);
+    h->lock_state = a == LockAction::TOGGLE ? lock_state_toggle(*h->lock_state) : static_cast<LockState>(action);
+    h->protocol_.lock_action(a);
 }
 void dc_sp2_query_status(FakeHost* h) { h->protocol_.query_status(); }
 // Moves the rolling code on, as Secplus2's rolling code setter can

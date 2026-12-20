@@ -20,6 +20,14 @@ class Secplus2Door {
 public:
     // closes: a TOGGLE sent for a Close
     void door_action(DoorAction action, bool closes = false);
+    void light_action(LightAction action)
+    {
+        this->state_command_(CommandType::LIGHT, static_cast<uint8_t>(action), static_cast<uint8_t>(*this->host_()->ratgdo_->light_state));
+    }
+    void lock_action(LockAction action)
+    {
+        this->state_command_(CommandType::LOCK, static_cast<uint8_t>(action), static_cast<uint8_t>(*this->host_()->ratgdo_->lock_state));
+    }
     // Drops the door command not yet sent: which it was (CLOSE for a TOGGLE sent for a Close), or
     // UNKNOWN
     DoorAction cancel_queued_door_commands();
@@ -49,6 +57,7 @@ protected:
 
     // The only way a command goes out
     void queue_command(const Command& cmd, bool closes = false);
+    void state_command_(CommandType type, uint8_t action, uint8_t shown);
     void query_status() { this->queue_command(CommandType::GET_STATUS); }
     void query_openings() { this->queue_command(CommandType::GET_OPENINGS); }
     void query_paired_devices(PairedDevice kind);

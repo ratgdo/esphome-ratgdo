@@ -108,22 +108,6 @@ void Secplus2::start_status_watchdog()
     });
 }
 
-void Secplus2::light_action(LightAction action)
-{
-    if (action == LightAction::UNKNOWN) {
-        return;
-    }
-    this->queue_command(Command(CommandType::LIGHT, static_cast<uint8_t>(action)));
-}
-
-void Secplus2::lock_action(LockAction action)
-{
-    if (action == LockAction::UNKNOWN) {
-        return;
-    }
-    this->queue_command(Command(CommandType::LOCK, static_cast<uint8_t>(action)));
-}
-
 Result Secplus2::call(Args args)
 {
     using Tag = Args::Tag;

@@ -24,35 +24,32 @@ CommandQueue::Kind CommandQueue::Entry::kind() const
     case CommandType::DOOR_ACTION:
     case CommandType::LIGHT:
     case CommandType::LOCK:
-        return this->nibble == TOGGLE_NIBBLE && !this->closes ? Kind::TOGGLE : Kind::ABSOLUTE;
+        return this->nibble == TOGGLE_NIBBLE && !this->closes ? Kind::OTHER : Kind::ABSOLUTE;
     default:
         return Kind::OTHER;
     }
 }
 
-static void log_removed(ENUM_STR_RET name, CommandQueue::Removal why)
-{
-    ESP_LOGD(TAG, "Removing queued %s: %s", LOG_STR_ARG(name), LOG_STR_ARG(RemovalReasons::get_log_str(why)));
-}
+static void log_removed(ENUM_STR_RET name) { ESP_LOGD(TAG, "Removing queued %s", LOG_STR_ARG(name)); }
 
-uint8_t CommandQueue::remove_door_(Removal why)
+uint8_t CommandQueue::remove_door_()
 {
     if (this->has_door()) {
-        log_removed(DoorAction_to_string(static_cast<DoorAction>(this->door_.nibble)), why);
+        log_removed(DoorAction_to_string(static_cast<DoorAction>(this->door_.nibble)));
     }
     return this->drop_door_();
 }
 
-void CommandQueue::remove_(Removal why, CommandType type, size_t only)
+void CommandQueue::remove_(CommandType type)
 {
     size_t kept = 0;
     for (size_t i = 0; i < this->entries_.size(); i++) {
         const Entry q = this->entries_[i];
-        if (q.type != type || (only != SIZE && i != only)) {
+        if (q.type != type) {
             this->entries_[kept++] = q;
             continue;
         }
-        log_removed(CommandType_to_string(type), why);
+        log_removed(CommandType_to_string(type));
     }
     this->entries_.resize(kept);
 }
@@ -62,10 +59,7 @@ uint8_t CommandQueue::add(const Command& cmd, bool closes)
     const Entry added(cmd, closes);
     const Kind kind = added.kind();
     if (added.is_door()) {
-        if (kind == Kind::TOGGLE && this->has_door() && this->door_.kind() == Kind::TOGGLE) {
-            return this->remove_door_(Removal::TOGGLED_BACK); // two toggles cancel
-        }
-        const uint8_t change = this->remove_door_(Removal::REPLACED);
+        const uint8_t change = this->remove_door_();
         this->door_ = added;
         return change;
     }
@@ -76,22 +70,8 @@ uint8_t CommandQueue::add(const Command& cmd, bool closes)
                 return 0;
             }
         }
-    } else if (kind == Kind::TOGGLE) {
-        // Two toggles cancel; behind an absolute command a toggle stays
-        for (size_t i = this->entries_.size(); i > 0; i--) {
-            const Entry& q = this->entries_[i - 1];
-            if (q.type != added.type) {
-                continue;
-            }
-            if (q.kind() != Kind::TOGGLE) {
-                break;
-            }
-            // A STATUS between the two can have shown the first one's state: read it again
-            this->remove_(Removal::TOGGLED_BACK, q.type, i - 1);
-            return READ_BACK;
-        }
     } else if (kind == Kind::ABSOLUTE) {
-        this->remove_(Removal::REPLACED, added.type);
+        this->remove_(added.type);
     }
     if (this->entries_.size() >= SIZE) {
         ESP_LOGW(TAG, "Queue full, dropping %s", LOG_STR_ARG(CommandType_to_string(added.type)));

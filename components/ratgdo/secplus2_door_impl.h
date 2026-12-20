@@ -22,6 +22,24 @@ void Secplus2Door<Host>::door_action(DoorAction action, bool closes)
     this->queue_command(door_press(action), closes);
 }
 
+// RATGDOComponent shows a toggled light or lock before it sends the toggle: a state it knows is the
+// one wanted, sent as such so a newer command replaces it in the queue. Only an unknown one toggles
+template <typename Host>
+void Secplus2Door<Host>::state_command_(CommandType type, uint8_t action, uint8_t shown)
+{
+    static_assert(static_cast<uint8_t>(LightState::ON) == static_cast<uint8_t>(LightAction::ON)
+            && static_cast<uint8_t>(LockState::LOCKED) == static_cast<uint8_t>(LockAction::LOCK)
+            && static_cast<uint8_t>(LightState::UNKNOWN) == TOGGLE_NIBBLE && static_cast<uint8_t>(LockState::UNKNOWN) == TOGGLE_NIBBLE,
+        "a known state is the action that names it; UNKNOWN is the toggle");
+    if (action == TOGGLE_NIBBLE) {
+        action = shown;
+    }
+    if (action > TOGGLE_NIBBLE) {
+        return; // UNKNOWN
+    }
+    this->queue_command(Command(type, action));
+}
+
 template <typename Host>
 void Secplus2Door<Host>::query_paired_devices(PairedDevice kind)
 {
@@ -142,10 +160,6 @@ void Secplus2Door<Host>::apply_(uint8_t change)
 {
     if (change & CommandQueue::DOOR_REMOVED) {
         this->host_()->ratgdo_->door_command_removed();
-    }
-    if (change & CommandQueue::READ_BACK) {
-        // The state shown may not be the opener's; merges with a queued one
-        this->query_status();
     }
     if (!this->has_queued_packet()) {
         this->line_free_(); // nothing left to wait for the line

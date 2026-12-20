@@ -606,8 +606,8 @@ GET_OPENINGS = 0x48B
 CLOSE, OPEN, TOGGLE, STOP = 0, 1, 2, 3
 # LightAction and LockAction: OFF and UNLOCK 0, ON and LOCK 1, TOGGLE 2
 OFF, ON = 0, 1
-# CommandQueue's change bits
-DOOR_REMOVED, READ_BACK = 1, 2
+# CommandQueue's change bit
+DOOR_REMOVED = 1
 SP2_CONSTANTS = {
     "GET_STATUS": GET_STATUS,
     "LEARN": LEARN,
@@ -625,7 +625,6 @@ SP2_CONSTANTS = {
     "OFF": OFF,
     "ON": ON,
     "DOOR_REMOVED": DOOR_REMOVED,
-    "READ_BACK": READ_BACK,
 }
 
 

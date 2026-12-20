@@ -764,12 +764,21 @@ def test_sequence_goes_out_whole_or_not_at_all(
     assert sp2.logs("Queue full", m) == []
 
 
-def test_light_toggled_back_is_read_back(sp2: Door) -> None:
-    """A STATUS between two toggles that cancel may have shown the first one's state."""
-    sp2.sp2_status("CLOSED").line_busy()
+@pytest.mark.parametrize(
+    ("name", "sent"),
+    [
+        ("light", "LIGHT nibble=1 byte1=0 byte2=0"),
+        ("lock", "LOCK nibble=1 byte1=0 byte2=0"),
+    ],
+)
+def test_toggle_of_a_known_state_is_sent_as_the_state_wanted(
+    sp2: Door, name: str, sent: str
+) -> None:
+    """Light off and unlocked: a toggle goes out as ON or LOCK, so a newer command replaces it."""
+    sp2.sp2_status("CLOSED")
     m = sp2.mark()
-    sp2.light("TOGGLE").light("TOGGLE").free_line(1000)
-    assert sp2.transmits(m, codes=False) == ["GET_STATUS nibble=0 byte1=0 byte2=0"]
+    getattr(sp2, name)("TOGGLE").free_line(1000)
+    assert sp2.transmits(m, codes=False) == [sent]
 
 
 def test_full_queue_drops_a_light_and_still_sends_the_door_command(sp2: Door) -> None:
