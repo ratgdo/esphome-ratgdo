@@ -180,6 +180,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_restore_position": ([h, ctypes.c_float], None),
         "dc_received": ([h, ctypes.c_int], None),
         "dc_to_battery_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
+        "dc_to_ttc_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp1_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp2_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp1_status": ([h, ctypes.c_int], None),
