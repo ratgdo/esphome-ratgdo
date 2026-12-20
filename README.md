@@ -74,7 +74,7 @@ substitutions:
     inverted: false
 ```
 
-This matches the v2.5 ESP32 board config, which sets the same `inverted: false` and reads the pin as is without the pull-up. If `input_obst_pin` already sets `mode` or `inverted`, `obst_sleep_low` is ignored with a warning.
+This matches the v2.5 ESP32 board config, which sets the same `inverted: false` and reads the pin as is without the pull-up. With no obstruction sensor connected, the pin then has no pull-up, so its idle level depends on the board. If `input_obst_pin` already sets `mode` or `inverted`, `obst_sleep_low` is ignored with a warning.
 
 ESP32 boards with the obstruction sensor on a pin other than GPIO4 (the v2 and v2.5 ESP32 boards) now read it as asleep when LOW without a pull-up, like the ESP8266 boards. Until the end of 2027, a plain pin there logs a warning. To keep the old behaviour, set it on the pin:
 
