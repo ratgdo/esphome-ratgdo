@@ -236,8 +236,8 @@ def required_closed_dir(case: str) -> int | None:
 
 
 def unpaired(events: list, since: int = 0) -> bool:
-    """Did the fake log a DOOR release with no matching press, a press while one was held, or another
-    packet between a press and its release?"""
+    """Did the fake log a DOOR release with no matching press, a press while one was held, a press
+    never released, or another packet between a press and its release?"""
     return any(tag == "B" and "UNPAIRED" in text for _, tag, _, text in events[since:])
 
 
@@ -1125,6 +1125,9 @@ class Run:
             if self.has(m, "H", rf"VERDICT {re.escape(name)}[ :]"):
                 self.mark(f"{name}: setup failed after the verdict ({err})")
             else:
+                if not self.has(m, "H", rf"^CASE {re.escape(name)}( |$)"):
+                    # failed before the case's mark: `view OUT name` needs one
+                    self.mark(f"CASE {name} setup failed")
                 self.verdict(name, m, None, f"({err})")
 
     def verdict(
@@ -1171,6 +1174,7 @@ class Run:
         self.closed_end, self.cal, self.bounds = None, None, None
         self.save()
         await self.b.action("set_auto", enabled=True)
+        await self.b.action("set_react_ms", ms=1000)
         await self.b.action("set_travel_ms", ms=12000)
         await self.a.button("Encoder Calibration Reset")
         await asyncio.sleep(2)
@@ -1277,45 +1281,47 @@ class Run:
             return
         # a CLOSING within 2 s of the up steps runs ratgdo's direction check against them
         await self.b.action("set_react_ms", ms=3000)
-        await asyncio.sleep(1.5)
-        shown_after_report = self.last_state()
-        if after_steps:
-            await asyncio.sleep(1)
-            await self.steps(after_steps, -self.closed_dir, 150)
-            await asyncio.sleep(after_steps * 0.15 + 1.5)
-        await asyncio.sleep(4)
-        shown = self.last_state()
-        lost = self.lost_steps(m, up_at, up_steps, after_steps)
-        never = self.has(m, "A", "Door never left CLOSED")
-        flip = self.has(m, "A", "Encoder shows the door off the bottom")
-        ok = a80_ok(
-            keep_closed,
-            self.presses(m),
-            shown=shown,
-            shown_after_report=shown_after_report,
-            after_steps=after_steps,
-            never_left_log=never,
-            off_bottom_log=flip,
-            stopped_logged=self.has(m, "A", r"Door state=STOPPED"),
-        )
-        note = (
-            f"shown_after_report={shown_after_report} shown_end={shown} "
-            f"never_left_log={never} off_bottom_log={flip}"
-        )
-        flipped = self.has(m, "A", r"Auto-calibrated encoder direction")
-        if flipped:
-            note += " DIRECTION-FLIPPED"
-        if lost:
-            ok, note = None, f"{lost} {note}"
-        self.verdict(name, m, ok, note)
-        if not keep_closed:
-            # what a later Close from Home Assistant sends from the STOPPED shown
-            m2 = self.mark(f"{name}: HA Close from the STOPPED")
-            await self.b.action("set_auto", enabled=False)
-            await self.a.cover("close")
-            await asyncio.sleep(3)
-            self.mark(f"{name}: Close sent {self.presses(m2)}")
-        await self.b.action("set_react_ms", ms=1000)
+        try:
+            await asyncio.sleep(1.5)
+            shown_after_report = self.last_state()
+            if after_steps:
+                await asyncio.sleep(1)
+                await self.steps(after_steps, -self.closed_dir, 150)
+                await asyncio.sleep(after_steps * 0.15 + 1.5)
+            await asyncio.sleep(4)
+            shown = self.last_state()
+            lost = self.lost_steps(m, up_at, up_steps, after_steps)
+            never = self.has(m, "A", "Door never left CLOSED")
+            flip = self.has(m, "A", "Encoder shows the door off the bottom")
+            ok = a80_ok(
+                keep_closed,
+                self.presses(m),
+                shown=shown,
+                shown_after_report=shown_after_report,
+                after_steps=after_steps,
+                never_left_log=never,
+                off_bottom_log=flip,
+                stopped_logged=self.has(m, "A", r"Door state=STOPPED"),
+            )
+            note = (
+                f"shown_after_report={shown_after_report} shown_end={shown} "
+                f"never_left_log={never} off_bottom_log={flip}"
+            )
+            flipped = self.has(m, "A", r"Auto-calibrated encoder direction")
+            if flipped:
+                note += " DIRECTION-FLIPPED"
+            if lost:
+                ok, note = None, f"{lost} {note}"
+            self.verdict(name, m, ok, note)
+            if not keep_closed:
+                # what a later Close from Home Assistant sends from the STOPPED shown
+                m2 = self.mark(f"{name}: HA Close from the STOPPED")
+                await self.b.action("set_auto", enabled=False)
+                await self.a.cover("close")
+                await asyncio.sleep(3)
+                self.mark(f"{name}: Close sent {self.presses(m2)}")
+        finally:
+            await self.b.action("set_react_ms", ms=1000)
         if flipped:
             self.mark(f"{name}: direction flipped during the case, recalibrating")
             if await self.ensure_closed():
@@ -1394,19 +1400,21 @@ class Run:
             self.verdict(name, m, None, "ratgdo never received the fake's STOPPED")
             return
         await self.b.action("set_react_ms", ms=3000)
-        await asyncio.sleep(1.5)
-        if after:
-            await asyncio.sleep(1)
-            await self.steps(after, -self.closed_dir, 150)
-            await asyncio.sleep(after * 0.15 + 1.5)
-        await asyncio.sleep(4)
-        shown = self.last_state()
-        m2 = self.mark(f"{name}: HA Close")
-        await self.a.cover("close")
-        await asyncio.sleep(3)
-        a80_presses = door_presses(self.events[:m2], m)
-        presses = self.presses(m2)
-        await self.b.action("set_react_ms", ms=1000)
+        try:
+            await asyncio.sleep(1.5)
+            if after:
+                await asyncio.sleep(1)
+                await self.steps(after, -self.closed_dir, 150)
+                await asyncio.sleep(after * 0.15 + 1.5)
+            await asyncio.sleep(4)
+            shown = self.last_state()
+            m2 = self.mark(f"{name}: HA Close")
+            await self.a.cover("close")
+            await asyncio.sleep(3)
+            a80_presses = door_presses(self.events[:m2], m)
+            presses = self.presses(m2)
+        finally:
+            await self.b.action("set_react_ms", ms=1000)
         ok = uncalibrated_ok(a80_presses, shown, presses)
         off = self.has(m, "A", "Encoder shows the door off the bottom")
         note = f"shown={shown} a80_presses={a80_presses} close_presses={presses} off_bottom_log={off}"
@@ -1482,41 +1490,42 @@ class Run:
             f"CASE {name} setup: open, then a close the opener reports CLOSED {early} step(s) early"
         )
         await self.b.action("set_auto", enabled=False)
-        up = -self.closed_dir
-        top, before, settled = early_closed_targets(
-            self.closed_end, self.closed_dir, early, len(gaps)
-        )
-        await self.b.action("report", door=OPENING)
-        await asyncio.sleep(0.3)
-        await self.a.action("burst", n=109, dir=up)
-        await self.steps(10, up)
-        if not await self.wait_enc(top):
-            await self.b.action("set_auto", enabled=True)
-            self.verdict(
-                name,
-                m0,
-                None,
-                f"the count never reached the top {top} (at {self.enc()})",
+        try:
+            up = -self.closed_dir
+            top, before, settled = early_closed_targets(
+                self.closed_end, self.closed_dir, early, len(gaps)
             )
-            return
-        await asyncio.sleep(0.3)
-        await self.b.action("report", door=OPEN)
-        await self.wait_for("A", r"Encoder stopped", 12)
-        await asyncio.sleep(2)
-        top = self.enc()
-        if top is None:
-            self.verdict(name, m0, None, "no encoder count at the open end")
-            return
-        n = abs(top - before)
-        await self.b.action("report", door=CLOSING)
-        await asyncio.sleep(0.3)
-        await self.a.action("burst", n=n - 10, dir=self.closed_dir)
-        await self.steps(10, self.closed_dir)
-        reached = await self.wait_enc(before)
-        await asyncio.sleep(0.1)
-        since = len(self.events)
-        await self.b.action("report", door=CLOSED)
-        await self.b.action("set_auto", enabled=True)
+            await self.b.action("report", door=OPENING)
+            await asyncio.sleep(0.3)
+            await self.a.action("burst", n=109, dir=up)
+            await self.steps(10, up)
+            if not await self.wait_enc(top):
+                self.verdict(
+                    name,
+                    m0,
+                    None,
+                    f"the count never reached the top {top} (at {self.enc()})",
+                )
+                return
+            await asyncio.sleep(0.3)
+            await self.b.action("report", door=OPEN)
+            await self.wait_for("A", r"Encoder stopped", 12)
+            await asyncio.sleep(2)
+            top = self.enc()
+            if top is None:
+                self.verdict(name, m0, None, "no encoder count at the open end")
+                return
+            n = abs(top - before)
+            await self.b.action("report", door=CLOSING)
+            await asyncio.sleep(0.3)
+            await self.a.action("burst", n=n - 10, dir=self.closed_dir)
+            await self.steps(10, self.closed_dir)
+            reached = await self.wait_enc(before)
+            await asyncio.sleep(0.1)
+            since = len(self.events)
+            await self.b.action("report", door=CLOSED)
+        finally:
+            await self.b.action("set_auto", enabled=True)
         if not reached:
             self.verdict(
                 name, m0, None, f"the count never reached {before} (at {self.enc()})"
@@ -1847,7 +1856,10 @@ class Run:
             await self.a.restart()
             await asyncio.sleep(40)
         elif case == "closed":
-            await self.ensure_closed()
+            m = self.mark("CASE closed")
+            ok = await self.ensure_closed()
+            note = "" if ok else "(could not reset to CLOSED at the closed end)"
+            self.verdict("closed", m, True if ok else None, note)
         elif case.startswith("sleep"):
             await asyncio.sleep(float(case[5:]))
         else:

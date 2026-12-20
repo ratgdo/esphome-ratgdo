@@ -264,12 +264,12 @@ door again. GET_STATUS is answered in 150 ms, GET_OPENINGS in 170 ms, LIGHT and 
 later. Every STATUS has the beam-clear bit set, as a real opener with a clear beam sends it. A packet
 that fails to encode or write is logged as an error and dropped, with no `sent` line. A DOOR_ACTION
 release acts only on the press just before it (same action, rolling code and client id); a release with
-no matching press, a press while another is held, or any other packet between a press and its release
-logs an `UNPAIRED` warning and the press or release is ignored, and the driver fails the case on it. A
-packet the fake could not decode makes the case INVALID, and so do an `RX overflow`, an `RX skipped N
-bytes` with N of 8 or more (a lost header; the preamble and reset noise stay under that), and a packet
-it could not encode, write or queue, one a busy line held back over 500 ms, or an `[E][obstfake` line from the DUT. A full event queue
-drops the whole door plan it was building, with an error naming the command. Its actions:
+no matching press, a press while another is held, a press with no release within 500 ms, or any other
+packet between a press and its release logs an `UNPAIRED` warning and the press or release is ignored,
+and the driver fails the case on it. A packet the fake could not decode makes the case INVALID, and so
+do an `RX overflow`, an `RX skipped N bytes` with N of 8 or more (a lost header; the preamble and reset
+noise stay under that), and a packet it could not encode, write or queue, one a busy line held back over
+500 ms, or an `[E][obstfake` line from the DUT. A full event queue drops the whole door plan it was building, with an error naming the command. Its actions:
 `report(door)` sends a STATUS now and cancels the plan, `set_door(door)` changes only the next query's
 answer, `play("1200:4,2100:M,3600:3")` sends states (or M, MOTOR_ON) at those ms (a bad token or a full
 queue rejects the whole spec with an error, and the case is INVALID), `set_auto(false)` stops
@@ -305,7 +305,7 @@ loaded at boot holds until the door moves, so the wait does not change the resul
 ratgdo's `Encoder: loaded cal` line in the capture, with the values `set_saved_encoder` wrote when it wrote
 them (ratgdo's own save: the count at the closed end, and for `bootold` no direction bit), and ratgdo's
 receipt of the fake's STOPPED, or the case is INVALID: a STOPPED with no calibration loaded proves nothing. Utility cases:
-`closed` (back to CLOSED at the closed end), `query`, `restart`, `sleep<S>`, `sanity`.
+`closed` (back to CLOSED at the closed end: PASS, or INVALID when the reset fails), `query`, `restart`, `sleep<S>`, `sanity`.
 
 Bench facts learned:
 

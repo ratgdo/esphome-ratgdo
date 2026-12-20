@@ -19,6 +19,8 @@ static const char* const TAG = "fake_secplus2";
 static constexpr uart_port_t PORT = UART_NUM_1;
 // ratgdo's 1.3 ms preamble break reads as a 0x00 or two before each header
 static constexpr uint32_t RX_PREAMBLE_BYTES = 2;
+// ratgdo sends a press's release TX_MIN_GAP_MS (150 ms) later, more on a busy line
+static constexpr uint32_t RELEASE_WAIT_MS = 500;
 static const char* const DOORS[] = { "UNKNOWN", "OPEN", "CLOSED", "STOPPED", "OPENING", "CLOSING", "?6", "?7" };
 static const char* const ACTIONS[] = { "CLOSE", "OPEN", "TOGGLE", "STOP" };
 
@@ -196,6 +198,12 @@ void FakeSecplus2::loop()
 {
     this->read_();
     const uint32_t now = millis();
+    if (this->held_ && now - this->held_ms_ > RELEASE_WAIT_MS) {
+        // report it now, in the case that sent it, not at the next packet
+        ESP_LOGW(TAG, "UNPAIRED: DOOR %s press rc=%u never released", ACTIONS[this->held_action_],
+            (unsigned)this->held_rolling_);
+        this->held_ = false;
+    }
     for (auto& ev : this->evs_) {
         if (ev.kind != EV_NONE && (int32_t)(now - ev.due) >= 0) {
             Ev copy = ev;
@@ -300,6 +308,7 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data)
             this->held_action_ = action;
             this->held_rolling_ = rolling;
             this->held_id_ = id;
+            this->held_ms_ = millis();
             return;
         }
         if (!this->held_ || this->held_action_ != action || this->held_rolling_ != rolling || this->held_id_ != id) {

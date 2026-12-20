@@ -101,6 +101,7 @@ protected:
     uint8_t held_action_ { 0 };
     uint32_t held_rolling_ { 0 };
     uint32_t held_id_ { 0 };
+    uint32_t held_ms_ { 0 };
     Ev evs_[32] { };
 };
 

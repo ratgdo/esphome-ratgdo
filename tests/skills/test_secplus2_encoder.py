@@ -529,6 +529,18 @@ def test_checked_verdict():
         " (UNPAIRED press / release at the fake)",
     )
     assert drv.checked_verdict(True, bad, 3, True) == (True, "")
+    # a press the fake timed out waiting to see released fails the case it was sent in
+    held = [
+        *clean,
+        ev(
+            "B",
+            "[W][fake_secplus2:203]: UNPAIRED: DOOR OPEN press rc=885 never released",
+        ),
+    ]
+    assert drv.checked_verdict(True, held, 0, True) == (
+        False,
+        " (UNPAIRED press / release at the fake)",
+    )
     garbled = [*bad, ev("B", "[W][fake_secplus2:260]: RX decode failed")]
     assert drv.checked_verdict(True, garbled, 0, True)[0] is None
     # a lost packet is INVALID with no UNPAIRED too
@@ -1472,3 +1484,112 @@ def test_a_boot_a80_retry_needs_the_boot_state_back(
     assert f"VERDICT boot3a-a80: {verdict}" in out
     if verdict == "INVALID":
         assert len(tries) == 1
+
+
+def test_a_setup_failure_before_the_case_mark_still_marks_the_case(tmp_path, capsys):
+    run = new_run(tmp_path)
+    # an older c1 run in OUT, then c1 on a fresh bench: reset_closed fails before any CASE mark
+    run.verdict("c1", run.mark("CASE c1 up=0 after=0 closed_dir=1 try=0"), True)
+    run.load()
+    asyncio.run(run.guarded("c1", lambda: run.a80_case("c1", 0, True)))
+    run.f.close()
+    out = capsys.readouterr().out
+    assert "CASE c1 setup failed" in out
+    lines = (tmp_path / "run.txt").read_text().splitlines()
+    last = drv.case_timeline(lines, "c1", last=True)
+    assert last[0].endswith("== CASE c1 setup failed")
+    assert any("VERDICT c1: INVALID" in line for line in last)
+    assert not any("VERDICT c1: PASS" in line for line in last)
+
+
+def recording_run(tmp_path, monkeypatch):
+    """A run whose fake actions are recorded and whose waits pass at once."""
+    run = new_run(tmp_path)
+    run.closed_end, run.closed_dir, run.cal = 0, 1, [0, 120]
+    calls = []
+
+    async def action(name, **kw):
+        calls.append((name, kw))
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    async def yes(*_args, **_kwargs):
+        return True
+
+    monkeypatch.setattr(drv.asyncio, "sleep", nothing)
+    monkeypatch.setattr(run.b, "action", action)
+    monkeypatch.setattr(run.a, "action", nothing)
+    monkeypatch.setattr(run.a, "cover", nothing)
+    monkeypatch.setattr(run, "steps", nothing)
+    monkeypatch.setattr(run, "wait_for", yes)
+    return run, calls
+
+
+def test_a80_cases_put_react_ms_back_when_they_end_early(tmp_path, monkeypatch):
+    run, calls = recording_run(tmp_path, monkeypatch)
+
+    async def a80_with_retry(name, label, reset):
+        await reset(0)
+        return run.mark(f"CASE {name}")
+
+    def boom(*_args):
+        raise drv.SetupError("A not connected")
+
+    async def nothing():
+        return None
+
+    run.a.st["sensor:Encoder"] = "0"
+    monkeypatch.setattr(run, "last_state", lambda *_args: "CLOSED")
+    monkeypatch.setattr(run, "reset_closed", nothing)
+
+    monkeypatch.setattr(run, "a80_with_retry", a80_with_retry)
+    monkeypatch.setattr(run, "lost_steps", boom)
+    asyncio.run(run.guarded("c1", lambda: run.a80_case("c1", 0, True)))
+    assert calls[-1] == ("set_react_ms", {"ms": 1000})
+    calls.clear()
+    monkeypatch.setattr(run.a, "cover", boom)
+    asyncio.run(
+        run.guarded(
+            "c5a-up3-before",
+            lambda: run.uncalibrated_a80("c5a-up3-before", 3, 0, nothing),
+        )
+    )
+    run.f.close()
+    assert ("set_react_ms", {"ms": 3000}) in calls
+    assert calls[-1] == ("set_react_ms", {"ms": 1000})
+
+
+def test_early_closed_puts_auto_back_on_every_exit(tmp_path, monkeypatch, capsys):
+    run, calls = recording_run(tmp_path, monkeypatch)
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    async def reached(_want, _timeout=8):
+        return True
+
+    monkeypatch.setattr(run, "reset_closed", nothing)
+    monkeypatch.setattr(run, "wait_settled", nothing)
+    monkeypatch.setattr(run, "wait_enc", reached)
+    # no count at the open end
+    asyncio.run(run.early_closed("c7", 1, (300,), True))
+    run.f.close()
+    assert "no encoder count at the open end" in capsys.readouterr().out
+    assert calls[-1] == ("set_auto", {"enabled": True})
+
+
+@pytest.mark.parametrize(("ok", "word"), [(True, "PASS"), (False, "INVALID")])
+def test_the_closed_case_gives_a_verdict(tmp_path, capsys, monkeypatch, ok, word):
+    run = new_run(tmp_path)
+
+    async def ensure_closed():
+        return ok
+
+    monkeypatch.setattr(run, "ensure_closed", ensure_closed)
+    asyncio.run(run.run_case("closed"))
+    run.f.close()
+    out = capsys.readouterr().out
+    assert f"VERDICT closed: {word}" in out
+    lines = (tmp_path / "run.txt").read_text().splitlines()
+    assert any("VERDICT closed" in line for line in drv.case_timeline(lines, "closed"))
