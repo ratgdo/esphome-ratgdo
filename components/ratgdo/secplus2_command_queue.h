@@ -29,26 +29,14 @@ public:
         OTHER, // a toggle among them, which a newer command does not undo
 
     };
-    // The command's tail padding holds the flag, so an entry is 6 bytes
-    struct Entry : Command {
-        bool closes; // a TOGGLE sent for a Close: it replaces like a CLOSE
-
-        Entry() = default;
-        Entry(const Command& cmd, bool closes)
-            : Command(cmd)
-            , closes(closes)
-        {
-        }
-        bool is_door() const { return this->type == CommandType::DOOR_ACTION; }
-        Kind kind() const;
-    };
+    static Kind kind_of(const Command& cmd);
 
     // What an operation returns: DoorControl's hook runs on it
     static constexpr uint8_t DOOR_REMOVED = 1; // a door command was removed
     // Room for commands other than the door's
     size_t room() const { return SIZE - this->entries_.size(); }
 
-    uint8_t add(const Command& cmd, bool closes = false);
+    uint8_t add(const Command& cmd);
     uint8_t cancel_door() { return this->remove_door_(); }
     // Drops every command, the door's included; DOOR_REMOVED if there was one
     uint8_t clear()
@@ -57,15 +45,15 @@ public:
         return this->drop_door_();
     }
 
-    bool has_door() const { return this->door_.is_door(); }
-    const Entry& door() const { return this->door_; }
+    bool has_door() const { return this->door_.type == CommandType::DOOR_ACTION; }
+    const Command& door() const { return this->door_; }
     bool empty() const { return !this->has_door() && this->entries_.empty(); }
     // The command to send: the door's first
-    const Entry& next() const { return this->has_door() ? this->door_ : this->entries_[0]; }
+    const Command& next() const { return this->has_door() ? this->door_ : this->entries_[0]; }
     void pop_next();
     // The commands other than the door's
     size_t size() const { return this->entries_.size(); }
-    const Entry& operator[](size_t i) const { return this->entries_[i]; }
+    const Command& operator[](size_t i) const { return this->entries_[i]; }
 
 protected:
     // Removes the queued commands of this type
@@ -80,10 +68,9 @@ protected:
         return DOOR_REMOVED;
     }
 
-    StaticVector<Entry, SIZE> entries_;
-    Entry door_ { Command(), false }; // type UNKNOWN when there is none; after entries_, so no hole
+    StaticVector<Command, SIZE> entries_;
+    Command door_ { }; // type UNKNOWN when there is none
 };
-static_assert(sizeof(CommandQueue::Entry) == 6, "a command and its flag in the padding");
 
 } // namespace esphome::ratgdo::secplus2
 

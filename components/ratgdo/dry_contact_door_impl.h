@@ -53,7 +53,7 @@ void DryContactDoor<Host>::send_door_state()
 }
 
 template <typename Host>
-void DryContactDoor<Host>::door_action(DoorAction action, bool /* closes: one button either way */)
+void DryContactDoor<Host>::door_action(DoorAction action)
 {
     // Encoder builds do not have physical limit switches
     // so `limits_` is never updated. Instead, we rely on the derived `door_state`

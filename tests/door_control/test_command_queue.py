@@ -40,15 +40,13 @@ class Queue:
         nibble: int = 0,
         byte1: int = 0,
         byte2: int = 0,
-        *,
-        closes: bool = False,
     ) -> int:
-        change = int(self.lib.dc_cq_add(self.h, type_, nibble, byte1, byte2, closes))
+        change = int(self.lib.dc_cq_add(self.h, type_, nibble, byte1, byte2))
         self.sp2._collect()  # noqa: SLF001
         return change
 
-    def door(self, action: int, *, closes: bool = False) -> int:
-        return self.add(DOOR_ACTION, action, 1, 1, closes=closes)
+    def door(self, action: int) -> int:
+        return self.add(DOOR_ACTION, action, 1, 1)
 
     def ttc(self, seconds: range) -> None:
         for value in seconds:
@@ -74,10 +72,8 @@ def q(sp2: Door) -> Queue:
     return Queue(sp2)
 
 
-def door_entry(action: int, *, closes: bool = False) -> str:
-    return f"DOOR_ACTION nibble={action} byte1=1 byte2=1" + (
-        " closes" if closes else ""
-    )
+def door_entry(action: int) -> str:
+    return f"DOOR_ACTION nibble={action} byte1=1 byte2=1"
 
 
 def test_door_command_goes_ahead_of_other_kinds(q: Queue) -> None:
@@ -146,13 +142,6 @@ def test_absolute_command_replaces_a_queued_toggle(q: Queue, type_: int) -> None
     q.add(type_, TOGGLE)
     q.add(type_, ON)
     assert [press_nibble(e) for e in q.contents()] == [ON]
-
-
-def test_toggle_sent_for_a_close_replaces_like_a_close(q: Queue) -> None:
-    q.door(OPEN)
-    assert q.door(TOGGLE, closes=True) == DOOR_REMOVED
-    assert q.door(TOGGLE, closes=True) == DOOR_REMOVED
-    assert q.contents() == [door_entry(TOGGLE, closes=True)]
 
 
 def test_repeated_queries_merge_only_at_the_tail(q: Queue) -> None:

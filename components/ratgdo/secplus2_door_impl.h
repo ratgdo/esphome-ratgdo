@@ -14,12 +14,12 @@
 namespace esphome::ratgdo::secplus2 {
 
 template <typename Host>
-void Secplus2Door<Host>::door_action(DoorAction action, bool closes)
+void Secplus2Door<Host>::door_action(DoorAction action)
 {
     if (action == DoorAction::UNKNOWN) {
         return;
     }
-    this->queue_command(door_press(action), closes);
+    this->queue_command(door_press(action));
 }
 
 // RATGDOComponent shows a toggled light or lock before it sends the toggle: a state it knows is the
@@ -167,12 +167,12 @@ void Secplus2Door<Host>::apply_(uint8_t change)
 }
 
 template <typename Host>
-void Secplus2Door<Host>::queue_command(const Command& cmd, bool closes)
+void Secplus2Door<Host>::queue_command(const Command& cmd)
 {
     ESP_LOGV(TAG, "Send command: %s, data: %02X.%02X.%02X", LOG_STR_ARG(CommandType_to_string(cmd.type)), cmd.byte2, cmd.byte1,
         cmd.nibble);
     const bool was_idle = !this->has_queued_packet();
-    this->apply_(this->queue_.add(cmd, closes));
+    this->apply_(this->queue_.add(cmd));
     if (was_idle) {
         // Only loop() sends: wake it rather than wait a loop interval
         this->host_()->wake_loop();
@@ -185,8 +185,7 @@ DoorAction Secplus2Door<Host>::cancel_queued_door_commands()
     if (!this->queue_.has_door()) {
         return DoorAction::UNKNOWN;
     }
-    const auto& door = this->queue_.door();
-    const DoorAction action = door.closes ? DoorAction::CLOSE : static_cast<DoorAction>(door.nibble);
+    const auto action = static_cast<DoorAction>(this->queue_.door().nibble);
     this->apply_(this->queue_.cancel_door());
     return action;
 }
@@ -220,27 +219,27 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     if (now - this->last_tx_ms_ < TX_MIN_GAP_MS) {
         return true;
     }
-    if (!this->door_flags_.release_pending && this->queue_.next().closes && *this->host_()->ratgdo_->door_state == DoorState::CLOSED) {
-        // A TOGGLE sent for a Close would open a door that closed while it waited
-        ESP_LOGV(TAG, "Door closed, not sending its TOGGLE");
-        this->apply_(this->queue_.cancel_door());
-        return true;
-    }
     // The release keeps the press's code: a sync can move the counter in between
     Command cmd;
     uint32_t code;
-    bool closes = false;
-    bool query = false;
+    uint8_t intent = 0; // a press's DoorAction as queued, before DoorControl picked what goes out
     if (this->door_flags_.release_pending) {
         cmd = door_release(this->press_nibble_);
         code = this->press_code_;
     } else {
-        const auto& next = this->queue_.next();
-        cmd = next;
-        closes = next.closes;
-        query = next.kind() == CommandQueue::Kind::QUERY;
+        cmd = this->queue_.next();
         code = this->host_()->rolling_code();
+        if (cmd.type == CommandType::DOOR_ACTION) {
+            intent = cmd.nibble;
+            const DoorAction due = this->host_()->ratgdo_->door_press_due(static_cast<DoorAction>(intent));
+            if (due == DoorAction::UNKNOWN) {
+                this->apply_(this->queue_.cancel_door());
+                return true;
+            }
+            cmd.nibble = static_cast<uint8_t>(due);
+        }
     }
+    const bool query = !this->door_flags_.release_pending && CommandQueue::kind_of(cmd) == CommandQueue::Kind::QUERY;
     if (!this->host_()->transmit_packet(cmd, code)) {
         this->line_busy_(now);
         return false;
@@ -261,7 +260,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
         this->door_flags_.release_pending = true;
         this->press_nibble_ = cmd.nibble;
         this->press_code_ = code;
-        this->host_()->ratgdo_->door_press_sent(static_cast<DoorAction>(cmd.nibble), closes);
+        this->host_()->ratgdo_->door_press_sent(static_cast<DoorAction>(intent));
     } else {
         this->host_()->increment_rolling_code_counter(1);
     }

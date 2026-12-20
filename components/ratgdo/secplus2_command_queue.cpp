@@ -14,9 +14,9 @@ const char TAG[] PROGMEM = "ratgdo_secplus2";
 const char TAG[] = "ratgdo_secplus2";
 #endif
 
-CommandQueue::Kind CommandQueue::Entry::kind() const
+CommandQueue::Kind CommandQueue::kind_of(const Command& cmd)
 {
-    switch (this->type) {
+    switch (cmd.type) {
     case CommandType::GET_STATUS:
     case CommandType::GET_OPENINGS:
     case CommandType::GET_PAIRED_DEVICES:
@@ -24,7 +24,7 @@ CommandQueue::Kind CommandQueue::Entry::kind() const
     case CommandType::DOOR_ACTION:
     case CommandType::LIGHT:
     case CommandType::LOCK:
-        return this->nibble == TOGGLE_NIBBLE && !this->closes ? Kind::OTHER : Kind::ABSOLUTE;
+        return cmd.nibble == TOGGLE_NIBBLE ? Kind::OTHER : Kind::ABSOLUTE;
     default:
         return Kind::OTHER;
     }
@@ -44,7 +44,7 @@ void CommandQueue::remove_(CommandType type)
 {
     size_t kept = 0;
     for (size_t i = 0; i < this->entries_.size(); i++) {
-        const Entry q = this->entries_[i];
+        const Command q = this->entries_[i];
         if (q.type != type) {
             this->entries_[kept++] = q;
             continue;
@@ -54,18 +54,17 @@ void CommandQueue::remove_(CommandType type)
     this->entries_.resize(kept);
 }
 
-uint8_t CommandQueue::add(const Command& cmd, bool closes)
+uint8_t CommandQueue::add(const Command& added)
 {
-    const Entry added(cmd, closes);
-    const Kind kind = added.kind();
-    if (added.is_door()) {
+    const Kind kind = kind_of(added);
+    if (added.type == CommandType::DOOR_ACTION) {
         const uint8_t change = this->remove_door_();
         this->door_ = added;
         return change;
     }
     if (kind == Kind::QUERY) {
         // Only among the queries at the tail: one behind another command reads what it changed
-        for (size_t i = this->entries_.size(); i > 0 && this->entries_[i - 1].kind() == Kind::QUERY; i--) {
+        for (size_t i = this->entries_.size(); i > 0 && kind_of(this->entries_[i - 1]) == Kind::QUERY; i--) {
             if (this->entries_[i - 1] == added) {
                 return 0;
             }

@@ -47,7 +47,6 @@ struct DoorPressSent {
     DoorState direction; // where it sends the door, from where it was headed then (press_direction_())
     // One byte: the struct is 8 bytes, not 12
     DoorAction action : 3;
-    bool closes : 1; // a TOGGLE sent for a Close
     bool unanswered : 1;
     bool motor_on : 1; // a MOTOR_ON came since the last press that was not a STOP
 };
@@ -71,12 +70,16 @@ public:
     // The protocol removed a door command before it went out
     void door_command_removed();
 #endif
-    // closes: a TOGGLE sent for a Close (see close_action_())
-    void door_action(DoorAction action, bool closes = false);
+    void door_action(DoorAction action);
     void door_move_to_position(float position);
 #ifdef PROTOCOL_SECPLUSV2
-    // A door press the protocol transmitted; the expected direction is DoorControl's from here
-    void door_press_sent(DoorAction action, bool closes);
+    // The door press the protocol is about to send: a Close as its TOGGLE fallback when no
+    // obstruction sensor is detected (not a move to a position's), and UNKNOWN (drop it) when that
+    // TOGGLE would open a closed door
+    DoorAction door_press_due(DoorAction action);
+    // A door press the protocol transmitted, as door_press_due() was given it; the expected
+    // direction is DoorControl's from here
+    void door_press_sent(DoorAction action);
     // A MOTOR_ON from the opener: the motor ran, so a STOPPED after it is not taken for CLOSED
     void door_motor_on() { this->host_()->door_press_.motor_on = true; }
 
@@ -103,12 +106,13 @@ protected:
     // The door came to rest at door_state: runs what waited behind the STOP
     void door_at_rest_(DoorState door_state);
     void arm_pending_expiry_();
-    void door_sent_(DoorAction action, bool closes);
+    void door_sent_(DoorAction action);
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
     bool supersede_unsent_();
     void query_status_unless_at_(DoorState end, float after_s);
-    void send_action_(DoorAction action, bool closes);
+    void send_action_(DoorAction action);
+    void send_close_();
     DoorAction close_action_();
 #ifdef RATGDO_USE_CLOSING_DELAY
     bool cancel_delayed_action_();
@@ -131,7 +135,7 @@ protected:
     // The helpers below have few callers and are inlined into them: a function costs more flash
     // Where a press sends the door headed `from`: the way it moves it, the end it is already at, or
     // STOPPED; UNKNOWN for a Toggle of a door moving or stopped, which goes either way
-    inline DoorState press_direction_(DoorAction action, bool closes, DoorState from) __attribute__((always_inline));
+    inline DoorState press_direction_(DoorAction action, DoorState from) __attribute__((always_inline));
     // A reported door state: answers the last press, and resolves a STOPPED from a door that
     // never left the closed limit to CLOSED
     inline DoorState press_answered_(DoorState door_state) __attribute__((always_inline));

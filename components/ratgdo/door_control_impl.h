@@ -446,8 +446,7 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
 #else
             // As a Close from STOPPED: openers without obstruction sensors ignore CLOSE, so TOGGLE,
             // and on limit-switch boards the one button unless a close output is fitted
-            const DoorAction close_action = this->close_action_();
-            this->door_action(close_action, close_action == DoorAction::TOGGLE);
+            this->send_close_();
 #endif
         }
         break;
@@ -603,9 +602,38 @@ void DoorControl<Host>::door_close()
             this->host_()->enc_intended_dir_ = -1;
         }
 #endif
-        this->door_action(close_action, use_toggle);
+        this->send_close_();
     }
 }
+
+// A Close's press: Security+ 2.0 queues the Close and picks its TOGGLE fallback as it goes out
+// (door_press_due()); the others send close_action_() now
+template <typename Host>
+void DoorControl<Host>::send_close_()
+{
+#ifdef PROTOCOL_SECPLUSV2
+    this->door_action(DoorAction::CLOSE);
+#else
+    this->door_action(this->close_action_());
+#endif
+}
+
+#ifdef PROTOCOL_SECPLUSV2
+template <typename Host>
+DoorAction DoorControl<Host>::door_press_due(DoorAction action)
+{
+    // A move to a position sends a plain CLOSE, as it always has
+    if (action != DoorAction::CLOSE || this->close_action_() == DoorAction::CLOSE || this->host_()->flags_.move_to_position) {
+        return action;
+    }
+    if (*this->host_()->door_state == DoorState::CLOSED) {
+        // A TOGGLE sent for a Close would open a door that closed while it waited
+        ESP_LOGV(TAG, "Door closed, not sending its TOGGLE");
+        return DoorAction::UNKNOWN;
+    }
+    return DoorAction::TOGGLE;
+}
+#endif
 
 // Query the status 2 s after the door should have reached `end`, in case its report was lost
 template <typename Host>
@@ -660,7 +688,7 @@ void DoorControl<Host>::door_command_removed()
 // A move to a position times its STOP; an Open or a Close reads the status if the door is not at
 // its end by 2 s after it should be
 template <typename Host>
-void DoorControl<Host>::door_sent_(DoorAction action, bool closes)
+void DoorControl<Host>::door_sent_(DoorAction action)
 {
     if (this->host_()->flags_.move_to_position) {
         this->host_()->flags_.move_to_position = false;
@@ -676,7 +704,7 @@ void DoorControl<Host>::door_sent_(DoorAction action, bool closes)
         return;
     }
     const bool opens = action == DoorAction::OPEN;
-    if (!opens && action != DoorAction::CLOSE && !closes) {
+    if (!opens && action != DoorAction::CLOSE) {
         return;
     }
     const DoorState end = opens ? DoorState::OPEN : DoorState::CLOSED;
@@ -720,23 +748,23 @@ void DoorControl<Host>::door_toggle()
 }
 
 template <typename Host>
-void DoorControl<Host>::door_action(DoorAction action, bool closes)
+void DoorControl<Host>::door_action(DoorAction action)
 {
 #ifdef RATGDO_USE_CLOSING_DELAY
     if (*this->host_()->closing_delay > 0 && (action == DoorAction::CLOSE || (action == DoorAction::TOGGLE && *this->host_()->door_state != DoorState::CLOSED))) {
         this->host_()->door_action_delayed = DoorActionDelayed::YES;
-        this->host_()->set_timeout(TIMEOUT_DOOR_ACTION, *this->host_()->closing_delay * 1000, [this, action, closes] {
+        this->host_()->set_timeout(TIMEOUT_DOOR_ACTION, *this->host_()->closing_delay * 1000, [this, action] {
             this->host_()->door_action_delayed = DoorActionDelayed::NO;
-            this->send_action_(action, closes);
+            this->send_action_(action);
         });
         return;
     }
 #endif
-    this->send_action_(action, closes);
+    this->send_action_(action);
 }
 
 template <typename Host>
-void DoorControl<Host>::send_action_(DoorAction action, bool closes)
+void DoorControl<Host>::send_action_(DoorAction action)
 {
     [[maybe_unused]] const DoorState state = *this->host_()->door_state; // read by dry contact builds
 #ifdef RATGDO_USE_ENCODER
@@ -773,9 +801,9 @@ void DoorControl<Host>::send_action_(DoorAction action, bool closes)
     }
 #endif
 #endif
-    this->host_()->protocol_.door_action(action, closes);
+    this->host_()->protocol_.door_action(action);
 #ifndef PROTOCOL_SECPLUSV2
-    this->door_sent_(action, closes); // Security+ 2.0 calls door_press_sent() when it goes out
+    this->door_sent_(action); // Security+ 2.0 calls door_press_sent() when it goes out
 #endif
 }
 
@@ -810,7 +838,7 @@ DoorState DoorControl<Host>::effective_state_()
 
 #ifdef PROTOCOL_SECPLUSV2
 template <typename Host>
-void DoorControl<Host>::door_press_sent(DoorAction action, bool closes)
+void DoorControl<Host>::door_press_sent(DoorAction action)
 {
     auto& press = this->host_()->door_press_;
     if (action != DoorAction::STOP) {
@@ -820,16 +848,15 @@ void DoorControl<Host>::door_press_sent(DoorAction action, bool closes)
     this->mark_stop_commanded_(action); // a busy line can hold it past the coast window
 #endif
     // Where the door was headed: a press before this one, unanswered, may be moving it already
-    press.direction = this->press_direction_(action, closes, this->effective_state_());
+    press.direction = this->press_direction_(action, this->effective_state_());
     press.ms = millis();
     press.action = action;
     press.before = *this->host_()->door_state;
-    press.closes = closes;
     press.unanswered = true;
     if (action == DoorAction::STOP && this->host_()->door_pending_ != DoorPending::NONE) {
         this->arm_pending_expiry_(); // a busy line can hold the STOP: the wait runs from now
     }
-    this->door_sent_(action, closes);
+    this->door_sent_(action);
 }
 
 // A door press, STOP included, sent at most PRESS_ANSWER_WAIT_MS ago and not answered by a report
@@ -841,7 +868,7 @@ bool DoorControl<Host>::press_unanswered_()
 }
 
 template <typename Host>
-DoorState DoorControl<Host>::press_direction_(DoorAction action, bool closes, DoorState from)
+DoorState DoorControl<Host>::press_direction_(DoorAction action, DoorState from)
 {
     switch (action) {
     case DoorAction::OPEN:
@@ -849,9 +876,9 @@ DoorState DoorControl<Host>::press_direction_(DoorAction action, bool closes, Do
     case DoorAction::CLOSE:
         return from == DoorState::CLOSED ? DoorState::CLOSED : DoorState::CLOSING;
     case DoorAction::TOGGLE:
-        // A TOGGLE for a Close is only sent to a door that is not closed. A user's toggle: from an
-        // end it goes the other way; from STOPPED, or a door moving, either way
-        if (closes || from == DoorState::OPEN) {
+        // A user's toggle: from an end it goes the other way; from STOPPED, or a door moving, either
+        // way. A Close sent as a TOGGLE comes here as the CLOSE it is
+        if (from == DoorState::OPEN) {
             return DoorState::CLOSING;
         }
         return from == DoorState::CLOSED ? DoorState::OPENING : DoorState::UNKNOWN;
