@@ -198,6 +198,7 @@ public:
     single_observable<ButtonState, RATGDO_BUTTON_STATE_OBSERVED> button_state { ButtonState::UNKNOWN };
     single_observable<MotionState, RATGDO_MOTION_STATE_OBSERVED> motion_state { MotionState::UNKNOWN };
     single_observable<LearnState, RATGDO_LEARN_STATE_OBSERVED> learn_state { LearnState::UNKNOWN };
+    single_observable<TtcState, RATGDO_TTC_STATE_OBSERVED> ttc_state { TtcState::TTC_UNKNOWN };
 #ifdef RATGDO_USE_VEHICLE_SENSORS
     observable<VehicleDetectedState, RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS> vehicle_detected_state { VehicleDetectedState::NO };
     observable<VehicleArrivingState, RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS> vehicle_arriving_state { VehicleArrivingState::NO };
@@ -244,6 +245,7 @@ public:
     void received(const LearnState light_state);
     void received(const Openings openings);
     void received(const TimeToClose ttc);
+    void received(const TtcState ttc_state);
     void received(const PairedDeviceCount pdc);
     void received(const BatteryState pdc);
 
@@ -286,6 +288,8 @@ public:
     void set_paired_devices_keypads_publisher(void (*fn)(uint8_t)) { this->subscribe_paired_keypads(fn); }
     void set_paired_devices_wall_controls_publisher(void (*fn)(uint8_t)) { this->subscribe_paired_wall_controls(fn); }
     void set_paired_devices_accessories_publisher(void (*fn)(uint8_t)) { this->subscribe_paired_accessories(fn); }
+    // TTC state text sensor and hold switch, the same way
+    void set_ttc_state_publisher(void (*fn)(TtcState)) { this->subscribe_ttc_state(fn); }
     // Lock, light and learn switch platforms, the same way. Like every subscribe_*(), these deliver from
     // the main loop (deferred), so they can be set from generated code before setup() runs.
     void set_lock_publisher(void (*fn)(LockState)) { this->subscribe_lock_state(fn); }
@@ -306,6 +310,9 @@ public:
     void lock_toggle();
     void lock();
     void unlock();
+
+    // TTC (time-to-close)
+    void set_ttc_hold(bool hold);
 
     // Learn & Paired
     void activate_learn();
@@ -345,6 +352,7 @@ public:
     void sync();
 
     using Component::cancel_interval;
+    using Component::cancel_timeout;
     using Component::set_interval;
     using Component::set_timeout;
 
@@ -396,6 +404,8 @@ public:
     void subscribe_sync_failed(F&& f);
     template <typename F>
     void subscribe_learn_state(F&& f);
+    template <typename F>
+    void subscribe_ttc_state(F&& f);
     template <typename F>
     void subscribe_door_action_delayed(F&& f);
 #ifdef RATGDO_USE_DISTANCE_SENSOR
@@ -576,6 +586,7 @@ namespace scheduler_ids {
         DEFER_BUTTON_STATE,
         DEFER_MOTION_STATE,
         DEFER_LEARN_STATE,
+        DEFER_TTC_STATE,
 
         // Named timeout IDs (replacing string-based names)
         TIMEOUT_DOOR_QUERY_STATE,
@@ -594,6 +605,7 @@ namespace scheduler_ids {
         TIMEOUT_DIR_CORRECTION, // the wrong-direction correction's STOP
         TIMEOUT_DOOR_MOVING_EXPIRY, // Secplus1's door_moving (#723)
         TIMEOUT_DOOR_CONFIRM_STATE, // Security+ 2.0: reads an OPEN or CLOSED the opener did not report
+        TIMEOUT_TTC_QUERY, // Secplus2's TTC state queries: at sync, and a hold request's
     };
 } // namespace scheduler_ids
 
@@ -773,6 +785,14 @@ void RATGDOComponent::subscribe_learn_state(F&& f)
 {
     this->learn_state.subscribe([this, f](LearnState state) {
         defer(scheduler_ids::DEFER_LEARN_STATE, [f, state] { f(state); });
+    });
+}
+
+template <typename F>
+void RATGDOComponent::subscribe_ttc_state(F&& f)
+{
+    this->ttc_state.subscribe([this, f](TtcState state) {
+        defer(scheduler_ids::DEFER_TTC_STATE, [f, state] { f(state); });
     });
 }
 

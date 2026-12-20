@@ -10,6 +10,7 @@ from .door import Door
 DEFAULT = 0x7E
 
 BATTERY_STATE = [0x00, 0x06, 0x08]
+TTC_STATE = [0x00, 0x02, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E]
 SECPLUS1_COMMAND_TYPE = [
     0x30,
     0x31,
@@ -62,6 +63,17 @@ def test_battery_state_known(sp2: Door, value: int) -> None:
 @pytest.mark.parametrize("value", [0x01, 0x05, 0x07, 0x09, 0x7F, 0xFF])
 def test_battery_state_unknown(sp2: Door, value: int) -> None:
     assert sp2.lib.dc_to_battery_state(value, DEFAULT) == DEFAULT
+
+
+@pytest.mark.parametrize("value", TTC_STATE)
+def test_ttc_state_known(sp2: Door, value: int) -> None:
+    assert sp2.lib.dc_to_ttc_state(value, DEFAULT) == value
+
+
+# 0x01 is a wall control's ack, not a state
+@pytest.mark.parametrize("value", [0x01, 0x03, 0x08, 0x0F, 0x7F, 0xFF])
+def test_ttc_state_unknown(sp2: Door, value: int) -> None:
+    assert sp2.lib.dc_to_ttc_state(value, DEFAULT) == DEFAULT
 
 
 @pytest.mark.parametrize("value", SECPLUS1_COMMAND_TYPE)

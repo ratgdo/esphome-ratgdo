@@ -95,6 +95,7 @@ void Secplus2::sync()
     this->sync_tries_ = 0;
     this->sync_started();
     this->sync_helper();
+    this->sync_ttc_state();
 }
 
 void Secplus2::start_status_watchdog()
@@ -127,6 +128,8 @@ Result Secplus2::call(Args args)
         this->query_paired_devices(args.value.query_paired_devices.kind);
     } else if (args.tag == Tag::query_paired_devices_all) {
         this->query_paired_devices();
+    } else if (args.tag == Tag::ttc_hold) {
+        this->set_ttc_hold(args.value.ttc_hold.hold);
     } else if (args.tag == Tag::clear_paired_devices) {
         this->clear_paired_devices(args.value.clear_paired_devices.kind);
     } else if (args.tag == Tag::activate_learn) {
@@ -265,6 +268,8 @@ void Secplus2::handle_command(const Command& cmd)
         this->count_received(cmd);
     } else if (cmd.type() == CommandType::SET_TTC) {
         this->ratgdo_->received(TimeToClose { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2) });
+    } else if (cmd.type() == CommandType::TTC_STATE) {
+        this->ttc_state_received(cmd);
     } else if (cmd.type() == CommandType::BATTERY_STATUS) {
         this->ratgdo_->received(to_BatteryState(cmd.byte1, BatteryState::UNKNOWN));
     }
