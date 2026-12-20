@@ -6,6 +6,8 @@ Tests marked known_bug are cases main gets wrong, written as the behaviour wante
 
 from __future__ import annotations
 
+import heapq
+
 import pytest
 
 from .door import Door, known_bug
@@ -514,9 +516,77 @@ def test_light_off_after_the_on_press_went_out_sends_a_second_press(sp1: Door) -
     _light_polls(sp1, LIGHT_OFF)
     m = sp1.mark()
     sp1.light("ON").transmitted(LIGHT_PRESS).light("OFF").transmitted(LIGHT_PRESS)
-    assert sp1.toggles(m, "TOGGLE_LIGHT_PRESS") == 2, sp1.trace(m)
+    assert sp1.toggles(m, "TOGGLE_LIGHT_PRESS") == 1, sp1.trace(m)
+    # Due after the first press's releases (LIGHT_PRESS_SPACING)
+    assert sp1.toggles(m, "TOGGLE_LIGHT_PRESS in 750") == 1, sp1.trace(m)
     assert sp1.toggles(m, "TOGGLE_LIGHT_RELEASE in 250") == 2, sp1.trace(m)
     assert sp1.sent(m) == ["32", "32"], sp1.trace(m)
+
+
+class TransmitQueue:
+    """Secplus1's pending_tx_ and loop(): the earliest due byte goes out first, more than 200 ms
+    after the last one. The harness only records what is queued (FakeProtocol has no queue), so
+    this replays those records, sending each byte through transmitted() at its send time."""
+
+    def __init__(self, sp1: Door) -> None:
+        self.sp1 = sp1
+        self.queued: list[tuple[int, int, str]] = []
+        self.read = len(sp1.events)
+        self.now = sp1.events[-1].t
+        self.last_sent = self.now - 1000
+        self.sent: list[str] = []
+
+    def _collect(self) -> None:
+        for event in self.sp1.since(self.read, "tx"):
+            name, _, delay = event.text.partition(" in ")
+            heapq.heappush(
+                self.queued,
+                (event.t + int(delay or 0), len(self.sent) + len(self.queued), name),
+            )
+        self.read = len(self.sp1.events)
+
+    def run_until(self, until: int) -> TransmitQueue:
+        self._collect()
+        while (
+            self.queued
+            and max(self.queued[0][0], self.last_sent + 201, self.now) <= until
+        ):
+            due, _, name = heapq.heappop(self.queued)
+            sent_at = max(due, self.last_sent + 201, self.now)
+            self.sp1.wait(sent_at - self.now)
+            self.now = self.last_sent = sent_at
+            self.sp1.transmitted(
+                LIGHT_PRESS if name == "TOGGLE_LIGHT_PRESS" else LIGHT_RELEASE
+            )
+            self.sent.append(name)
+            self._collect()
+        self.sp1.wait(until - self.now)
+        self.now = until
+        return self
+
+
+@pytest.mark.parametrize("off_after", [100, 300])
+def test_light_off_soon_after_on_waits_for_the_on_releases(
+    sp1: Door, off_after: int
+) -> None:
+    """The queue sends by due time: OFF's press must not go out ahead of ON's two releases, or the
+    opener sees two presses back to back, or a press with the single release some openers revert."""
+    _light_polls(sp1, LIGHT_OFF)
+    queue = TransmitQueue(sp1)
+    start = queue.now
+    m = sp1.mark()
+    sp1.light("ON")
+    queue.run_until(start + off_after)
+    sp1.light("OFF")
+    queue.run_until(start + 3000)
+    assert queue.sent == [
+        "TOGGLE_LIGHT_PRESS",
+        "TOGGLE_LIGHT_RELEASE",
+        "TOGGLE_LIGHT_RELEASE",
+        "TOGGLE_LIGHT_PRESS",
+        "TOGGLE_LIGHT_RELEASE",
+        "TOGGLE_LIGHT_RELEASE",
+    ], sp1.trace(m)
 
 
 @pytest.mark.parametrize(("before", "action"), [(LIGHT_ON, "OFF"), (LIGHT_OFF, "ON")])

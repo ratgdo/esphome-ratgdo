@@ -62,6 +62,11 @@ static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
 // light status is ignored while a light press is queued and this long after each light byte goes out
 static constexpr uint32_t LIGHT_SETTLE_TIMEOUT = 2000;
 
+// A light press goes out no sooner than this after the last light byte, so after the previous press's
+// second release (500 ms after it): the queue sends by due time, and a press ahead of those releases
+// reads as one held press or gets the single release some openers revert
+static constexpr uint32_t LIGHT_PRESS_SPACING = 750;
+
 // The door command sequencing, door status, received command and wall panel emulation handling
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):

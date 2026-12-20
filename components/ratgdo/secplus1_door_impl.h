@@ -134,7 +134,11 @@ void Secplus1Door<Host>::light_action(LightAction action)
         if (!this->light_.press_queued) {
             // Until the press goes out the polled status is the old state, however long the bus delays it
             this->light_.press_queued = true;
-            this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS);
+            // Not ahead of the previous press's releases: due LIGHT_PRESS_SPACING after the last light
+            // byte, or now if that is longer ago
+            uint32_t due = this->light_command_at_ + LIGHT_PRESS_SPACING;
+            bool wait = this->light_command_at_ != 0 && static_cast<int32_t>(due - millis()) > 0;
+            this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS, wait ? due : 0);
         } else {
             // Last press wins: two presses back to back read as one held press, so an opposite request
             // cancels the press still waiting, and the next one sends it after all
