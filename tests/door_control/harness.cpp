@@ -713,6 +713,13 @@ void dc_toggle(FakeHost* h) { h->door_toggle(); }
 void dc_restore_position(FakeHost* h, float position) { h->door_position_restored(position); }
 void dc_move_to_position(FakeHost* h, float position) { h->door_move_to_position(position); }
 
+// to_BatteryState() on a byte from the bus, with def as the value for anything unknown
+int dc_to_battery_state(int value, int def)
+{
+    using esphome::ratgdo::BatteryState;
+    return static_cast<int>(esphome::ratgdo::to_BatteryState(static_cast<uint8_t>(value), static_cast<BatteryState>(def)));
+}
+
 // A door state the protocol reports
 void dc_received(FakeHost* h, int state)
 {
@@ -730,6 +737,12 @@ void dc_sp1_rx(FakeHost* h, int req, int resp)
     h->protocol_.handle_command(esphome::ratgdo::secplus1::RxCommand(
         esphome::ratgdo::secplus1::to_CommandType(static_cast<uint8_t>(req), esphome::ratgdo::secplus1::CommandType::UNKNOWN),
         static_cast<uint8_t>(resp)));
+}
+// to_CommandType() on a request byte, with def as the value for anything unknown
+int dc_sp1_to_command_type(int value, int def)
+{
+    using esphome::ratgdo::secplus1::CommandType;
+    return static_cast<int>(esphome::ratgdo::secplus1::to_CommandType(static_cast<uint8_t>(value), static_cast<CommandType>(def)));
 }
 // What sync() does after boot
 void dc_sp1_start_wall_panel_search(FakeHost* h) { h->protocol_.start_wall_panel_search(); }
@@ -758,6 +771,12 @@ void dc_sp2_rx_flood(FakeHost* h, int on)
 {
     h->protocol_.rx_flood = on;
     h->protocol_.status_buffered = on;
+}
+// to_CommandType() on a 12 bit command from the bus, with def as the value for anything unknown
+int dc_sp2_to_command_type(int value, int def)
+{
+    using esphome::ratgdo::secplus2::CommandType;
+    return static_cast<int>(esphome::ratgdo::secplus2::to_CommandType(static_cast<uint16_t>(value), static_cast<CommandType>(def)));
 }
 // The value of a constant the tests use, from the real enums (door.py SP2_CONSTANTS); -1 if unknown
 int dc_const(const char* name)
