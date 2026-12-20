@@ -460,8 +460,6 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
     }
 }
 
-// A Stop, Open, Toggle or position move during the closing delay calls off the close or toggle
-// the delay holds back; true when there was one
 // The last press wins: calls off the door command not yet sent, one the closing delay holds back
 // or one the protocol has queued (a Security+ 2.0 door command, a Security+ 1.0 toggle sequence)
 template <typename Host>
@@ -472,6 +470,8 @@ bool DoorControl<Host>::supersede_unsent_()
 }
 
 #ifdef RATGDO_USE_CLOSING_DELAY
+// A Stop, Open, Toggle or position move during the closing delay calls off the close or toggle
+// the delay holds back; true when there was one
 template <typename Host>
 bool DoorControl<Host>::cancel_delayed_action_()
 {
