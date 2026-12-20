@@ -79,6 +79,9 @@ void DoorControl<Host>::received(const DoorState reported, bool from_opener)
             mark = ClosedMark::CLOSED_REPORTED; // an UNKNOWN: the state shown is no longer the STOPPED
         }
         this->host_()->flags_.closed_mark = mark;
+#ifdef RATGDO_USE_ENCODER
+        this->host_()->flags_.closed_step_seen = false; // its steps count from this report
+#endif
     }
 #endif
 #ifdef RATGDO_USE_ENCODER
@@ -1079,12 +1082,18 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
     // The largest gap between steps that carry on in the same direction within this move times the
     // stopped watchdog. A first step, or one after a turn, is not a gap: the door may have paused.
     const uint32_t now = millis();
-    if (this->host_()->enc_travel_dir_ != 0 && this->host_()->enc_last_dir_ == prev_dir) {
 #ifdef PROTOCOL_SECPLUSV2
-        // Two steps the same way are travel, not a one-step wobble at an end (the motor engaging):
-        // the door left CLOSED, and a STOPPED shown CLOSED no longer holds
-        this->host_()->flags_.closed_mark = ClosedMark::LEFT;
+    // Two steps the same way since the opener's last report are travel: the door left CLOSED, and
+    // a STOPPED shown CLOSED no longer holds. Not a one-step wobble at an end (the motor engaging),
+    // nor a step the door settles by after its CLOSED, counted with the move before it
+    if (this->host_()->flags_.closed_mark != ClosedMark::LEFT) {
+        if (this->host_()->flags_.closed_step_seen && this->host_()->enc_last_dir_ == prev_dir) {
+            this->host_()->flags_.closed_mark = ClosedMark::LEFT;
+        }
+        this->host_()->flags_.closed_step_seen = true;
+    }
 #endif
+    if (this->host_()->enc_travel_dir_ != 0 && this->host_()->enc_last_dir_ == prev_dir) {
         const uint32_t gap = now - this->host_()->enc_last_step_ms_;
         if (gap <= ENC_STOPPED_WATCHDOG_MAX_MS) {
             this->host_()->enc_move_gap_ms_ = std::max<uint16_t>(this->host_()->enc_move_gap_ms_, gap);

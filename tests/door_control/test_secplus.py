@@ -324,6 +324,34 @@ def _stopped_shown_closed(sp2_enc: Door) -> Door:
     return d
 
 
+def test_trailing_step_after_closed_keeps_the_door_at_the_bottom(sp2_enc: Door) -> None:
+    """A closing move ends with the opener's CLOSED, then one more step the same way as the door
+    settles: a step of the move before the CLOSED is not the first of two. A quick Open then
+    Close is answered STOPPED at the bottom, shown CLOSED, and sends no CLOSE."""
+    d = sp2_enc.calibrated(at=20).obstruction_sensor()
+    d.received("CLOSING").steps(20, -1, 150).received("CLOSED")
+    d.wait(600).steps(1, -1).wait(500)
+    m = d.mark()
+    d.open().wait(80).close().wait(1450).received("STOPPED").wait(3000)
+    assert pressed(d, m) == [press_packet(OPEN), press_packet(STOP)], d.trace(m)
+    assert d.state == "CLOSED"
+
+
+def test_wobble_before_a_move_does_not_count_after_its_closed(sp2_enc: Door) -> None:
+    """A one-step wobble at the bottom, a full move up and back down, then the step the door
+    settles by after the opener's CLOSED: the wobble was before the CLOSED and is not the first
+    of two. A quick Open then Close answered STOPPED at the bottom sends no CLOSE."""
+    d = _stopped_shown_closed(sp2_enc)
+    d.steps(1, +1).wait(5000)
+    d.received("OPENING").steps(19, +1, 150).received("OPEN").wait(5000)
+    d.received("CLOSING").steps(20, -1, 150).received("CLOSED")
+    d.wait(600).steps(1, -1).wait(500)
+    m = d.mark()
+    d.open().wait(80).close().wait(1450).received("STOPPED").wait(3000)
+    assert pressed(d, m) == [press_packet(OPEN), press_packet(STOP)], d.trace(m)
+    assert d.state == "CLOSED"
+
+
 def test_reverse_switch_write_keeps_a_stopped_shown_closed(sp2_enc: Door) -> None:
     """A recalculation moves nothing: the opener still answers STOPPED at the bottom, and a
     Close there would open the door."""

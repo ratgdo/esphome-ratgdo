@@ -444,6 +444,9 @@ protected:
         uint8_t enc_max_cal : 1;
         uint8_t enc_first_update : 1; // set in set_encoder_sensor(); flags_ zero-inits to 0
         uint8_t enc_position_stop_pending : 1;
+#ifdef PROTOCOL_SECPLUSV2
+        uint8_t closed_step_seen : 1; // an encoder step since the opener's last report (closed_mark)
+#endif
 #endif
     } flags_ { 0 };
 
