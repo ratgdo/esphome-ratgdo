@@ -146,7 +146,7 @@ void Secplus1Door<Host>::light_action(LightAction action)
 template <typename Host>
 bool Secplus1Door<Host>::light_settling()
 {
-    return this->light_.press_queued || (this->light_command_at_ != 0 && millis() - this->light_command_at_ < LIGHT_SETTLE_TIMEOUT);
+    return (this->light_.press_queued && !this->light_.press_cancelled) || (this->light_command_at_ != 0 && millis() - this->light_command_at_ < LIGHT_SETTLE_TIMEOUT);
 }
 
 template <typename Host>

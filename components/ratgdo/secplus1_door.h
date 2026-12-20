@@ -110,7 +110,8 @@ protected:
     // A command read from the bus, sent by the opener or the wall panel
     void handle_command(const RxCommand& cmd);
     void wall_panel_emulation(size_t index = 0);
-    // A light press is queued, or its settle window is open: light_state is the state asked for
+    // A light press waits to go out (not one cancelled), or its settle window is open: light_state is
+    // the state asked for
     bool light_settling();
 
     Host* host_() { return static_cast<Host*>(this); }

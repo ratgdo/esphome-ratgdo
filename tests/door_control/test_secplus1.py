@@ -486,6 +486,16 @@ def test_light_on_then_off_before_the_press_goes_out_sends_nothing(sp1: Door) ->
     assert sp1.sent(m) == [], sp1.trace(m)
 
 
+def test_light_status_after_a_cancelled_press_is_not_held(sp1: Door) -> None:
+    """A cancelled press goes nowhere, so the polls while it waits for its slot are not held: a
+    wall button press meanwhile is published once two polls confirm it."""
+    _light_polls(sp1, LIGHT_OFF)
+    m = sp1.mark()
+    sp1.light("ON").light("OFF").wait(300)
+    _light_polls(sp1, LIGHT_ON)
+    assert sp1.reports(m, "light") == ["light ON"], sp1.trace(m)
+
+
 def test_light_on_off_on_before_the_press_goes_out_sends_one_press(sp1: Door) -> None:
     """A third request before the press goes out sends the press after all, with its releases."""
     _light_polls(sp1, LIGHT_OFF)
