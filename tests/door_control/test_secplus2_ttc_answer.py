@@ -118,6 +118,21 @@ def test_own_query_passed_on_is_not_answered(sp2: Door) -> None:
     assert ttc_names(sp2, m) == [STATE_QUERY]
 
 
+@pytest.mark.parametrize("wraps", [1, 2, 3])
+def test_check_a_16_bit_wrap_after_our_query_is_answered(sp2: Door, wraps: int) -> None:
+    """A check exactly wraps * 65536 ms after ratgdo's own query is the opener's own, not that
+    query passed on: a 16-bit timestamp would take it for one and leave it unanswered."""
+    ttc_report(sp2, COUNTING)
+    sp2.ttc_hold(False).wait(100).ttc_state(COUNTING)
+    query = sp2.since(0, "tx")[-1]  # the hold request's state query
+    assert query.text.startswith(STATE_QUERY)
+    sent = query.t
+    sp2.wait(sent + wraps * 65536 - sp2.now)
+    m = sp2.mark()
+    sp2.ttc_check().wait(1000)
+    assert ttc_names(sp2, m) == [ANSWER]
+
+
 def test_check_after_the_relay_window_is_answered(sp2: Door) -> None:
     ttc_report(sp2, COUNTING)
     m = sp2.mark()

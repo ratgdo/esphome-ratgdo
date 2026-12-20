@@ -463,7 +463,7 @@ template <typename Host>
 void Secplus2Door<Host>::packet_sent_(const Command& cmd)
 {
     if (cmd.type() == CommandType::TTC_GET_STATE) {
-        this->ttc_query_sent_ms_ = static_cast<uint16_t>(this->last_tx_ms_); // the opener passes it on
+        this->ttc_query_sent_ms_ = this->last_tx_ms_; // the opener passes it on
     }
     if (cmd.type() == CommandType::TTC_GET_STATE && this->door_flags_.ttc_phase == TtcPhase::QUERYING) {
         // Only a TTC_STATE read after a query went out is fresh. loop() reads anything buffered
@@ -617,7 +617,7 @@ void Secplus2Door<Host>::ttc_received(const Command& cmd)
 template <typename Host>
 void Secplus2Door<Host>::ttc_check_received()
 {
-    if (static_cast<uint16_t>(static_cast<uint16_t>(this->host_()->loop_time()) - this->ttc_query_sent_ms_) < TTC_RELAYED_QUERY_MS) {
+    if (this->host_()->loop_time() - this->ttc_query_sent_ms_ < TTC_RELAYED_QUERY_MS) {
         return; // ratgdo's own query, passed on by the opener
     }
     // Later, so a wall control that is there answers first (its answer cancels this). The opener

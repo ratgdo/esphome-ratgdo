@@ -275,11 +275,11 @@ protected:
     uint32_t sync_probe_ms_ { 0 };
     uint32_t line_busy_since_ms_ { 0 };
     uint32_t press_code_ { 0 }; // the last press's rolling code, which its release keeps
+    // When ratgdo's last TTC_GET_STATE went out. All 32 bits: 16 would repeat every 65.5 s and take
+    // an opener check that lands on a repeat for ratgdo's own query passed on, leaving it unanswered
+    uint32_t ttc_query_sent_ms_ { 0 };
     CommandQueue queue_;
     uint16_t ttc_limit_seconds_ { 0 }; // what a limit request sends: one of the select's times, 0 for Off
-    // When ratgdo's last TTC_GET_STATE went out, as the low 16 bits of the ms clock; only ever
-    // compared with TTC_RELAYED_QUERY_MS, far below the 65.5 s wrap
-    uint16_t ttc_query_sent_ms_ { 0 };
     DoorFlags door_flags_ { };
 };
 
