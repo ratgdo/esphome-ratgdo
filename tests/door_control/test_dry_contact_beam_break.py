@@ -269,6 +269,19 @@ def test_clear_checks_do_not_pull_a_relearned_rate_down(dry: Door) -> None:
     assert checks(dry, [5] * 6) == [True] * 6
 
 
+def test_a_dip_then_a_near_blockage_does_not_pull_the_rate_down(dry: Door) -> None:
+    """A six-check dip, clear checks, then a near blockage: the beam break checks alone are too
+    few pulses to learn, so the rate stays and a later dip is still caught."""
+    dry.open_limit(True)
+    learn(dry, rate=10)
+    leave_open(dry)
+    assert checks(dry, [5] * 6) == [True] * 6
+    assert checks(dry, [10] * 29) == [False] * 29
+    assert checks(dry, [2] * 20) == [True] * 20
+    assert checks(dry, [10] * 10) == [False] * 10
+    assert checks(dry, [5] * 6) == [True] * 6
+
+
 def test_a_near_blockage_held_while_closing_is_never_learned(dry: Door) -> None:
     """A beam blocked all but a pulse or two for longer than 1 s keeps reading as a beam break:
     learning a rate that low would leave no check that could read as one."""
