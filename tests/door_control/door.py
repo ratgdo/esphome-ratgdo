@@ -292,18 +292,37 @@ class Door:
         return self
 
     # setup
-    def load(
-        self, minimum: int, maximum: int, last: int, min_cal: bool, max_cal: bool
+    def load(  # noqa: PLR0913
+        self,
+        minimum: int,
+        maximum: int,
+        last: int,
+        min_cal: bool,
+        max_cal: bool,
+        *,
+        reverse: bool | None = None,
     ) -> Door:
-        """Boot with this saved calibration, as set_encoder_sensor() and sync() restore it."""
-        self.lib.dc_load_calibration(
-            self.h, minimum, maximum, last, int(min_cal), int(max_cal)
-        )
+        """Boot with this saved calibration, as set_encoder_sensor() and sync() restore it.
+        reverse: the direction Security+ 2.0 saved with it, None for none (a calibration saved
+        before directions were)."""
+        saved_min = int(min_cal)
+        if reverse is not None:
+            saved_min |= ENC_SAVED_DIRECTION_KNOWN | (ENC_SAVED_REVERSE * reverse)
+        return self.load_saved(minimum, maximum, last, saved_min, int(max_cal))
+
+    def load_saved(  # noqa: PLR0913
+        self, minimum: int, maximum: int, last: int, min_cal: int, max_cal: int
+    ) -> Door:
+        """Boot with the RATGDOEncoderSettings fields as saved, such as a "save" event's."""
+        self.lib.dc_load_calibration(self.h, minimum, maximum, last, min_cal, max_cal)
         return self.recalculate()
 
-    def calibrated(self, closed: int = 0, opened: int = 100, at: int = 0) -> Door:
-        """Boot with a full saved calibration and the count at `at`; the boot events are dropped."""
-        self.load(closed, opened, at, True, True)
+    def calibrated(
+        self, closed: int = 0, opened: int = 100, at: int = 0, reverse: bool = False
+    ) -> Door:
+        """Boot with a full saved calibration and the count at `at`, the direction known (on
+        Security+ 2.0); the boot events are dropped."""
+        self.load(closed, opened, at, True, True, reverse=reverse)
         self.events.clear()
         return self
 
@@ -651,6 +670,17 @@ SP2_CONSTANTS = {
     "OFF": OFF,
     "ON": ON,
 }
+
+
+# DoorControl::ENC_SAVED_*: RATGDOEncoderSettings::min_calibrated's direction bits
+ENC_SAVED_DIRECTION_KNOWN = 1 << 1
+ENC_SAVED_REVERSE = 1 << 2
+
+
+def saved_calibration(event: Event) -> tuple[int, int, int, int, int]:
+    """The fields of a "save" event: min, max, last, min_cal and max_cal as saved."""
+    fields = dict(part.split("=") for part in event.text.split())
+    return tuple(int(fields[k]) for k in ("min", "max", "last", "min_cal", "max_cal"))
 
 
 def press_nibble(packet: str) -> int:

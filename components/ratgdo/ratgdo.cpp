@@ -725,14 +725,9 @@ void RATGDOComponent::set_encoder_sensor(esphome::sensor::Sensor* s)
     encoder_pref_ = global_preferences->make_preference<RATGDOEncoderSettings>(fnv1_hash("ratgdo_encoder"));
     RATGDOEncoderSettings saved;
     if (encoder_pref_.load(&saved)) {
-        enc_min_ = saved.min;
-        enc_max_ = saved.max;
-        enc_last_ = saved.last;
-        flags_.enc_min_cal = saved.min_calibrated;
-        flags_.enc_max_cal = saved.max_calibrated;
+        this->encoder_calibration_loaded(saved.min, saved.max, saved.last, saved.min_calibrated, saved.max_calibrated);
         ESP_LOGD(TAG, "Encoder: loaded cal min=%d max=%d last=%d min_cal=%d max_cal=%d",
-            enc_min_, enc_max_, enc_last_, flags_.enc_min_cal, flags_.enc_max_cal);
-        this->encoder_calibration_loaded();
+            enc_min_, enc_max_, enc_last_, saved.min_calibrated, saved.max_calibrated);
     } else {
         ESP_LOGD(TAG, "Encoder: no saved calibration");
     }

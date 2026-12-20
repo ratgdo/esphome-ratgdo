@@ -186,6 +186,13 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
                     else if (this->host_()->encoder_door_state_ == DoorState::CLOSING)
                         this->host_()->encoder_door_state_ = DoorState::OPENING;
                 }
+#ifdef PROTOCOL_SECPLUSV2
+                // Saved with the calibration, so the next boot knows which end is closed
+                if (enc_is_opening != proto_is_opening || !this->host_()->flags_.enc_dir_known) {
+                    this->host_()->flags_.enc_dir_known = true;
+                    this->encoder_save_();
+                }
+#endif
             }
         }
     }
@@ -1050,8 +1057,8 @@ void DoorControl<Host>::door_move_to_position(float position)
 template <typename Host>
 bool DoorControl<Host>::encoder_off_the_bottom_()
 {
-    if (!this->encoder_calibrated_()) {
-        return false; // not calibrated: the opener's reports alone
+    if (!this->encoder_calibrated_() || !this->host_()->flags_.enc_dir_known) {
+        return false; // not calibrated, or the closed end unknown: the opener's reports alone
     }
     const int16_t target_closed = this->host_()->flags_.reverse_encoder ? this->host_()->enc_max_ : this->host_()->enc_min_;
     return std::abs(this->host_()->enc_last_ - target_closed) > 1;
@@ -1352,14 +1359,25 @@ void DoorControl<Host>::check_encoder_stopped()
     }
 
     if (update_pref) {
-        RATGDOEncoderSettings s;
-        s.min = this->host_()->enc_min_;
-        s.max = this->host_()->enc_max_;
-        s.last = this->host_()->enc_last_;
-        s.min_calibrated = this->host_()->flags_.enc_min_cal;
-        s.max_calibrated = this->host_()->flags_.enc_max_cal;
-        this->host_()->encoder_pref_.save(&s);
+        this->encoder_save_();
     }
+}
+
+template <typename Host>
+void DoorControl<Host>::encoder_save_()
+{
+    RATGDOEncoderSettings s;
+    s.min = this->host_()->enc_min_;
+    s.max = this->host_()->enc_max_;
+    s.last = this->host_()->enc_last_;
+    s.min_calibrated = this->host_()->flags_.enc_min_cal;
+#ifdef PROTOCOL_SECPLUSV2
+    if (this->host_()->flags_.enc_dir_known) {
+        s.min_calibrated |= ENC_SAVED_DIRECTION_KNOWN | (this->host_()->flags_.reverse_encoder ? ENC_SAVED_REVERSE : 0);
+    }
+#endif
+    s.max_calibrated = this->host_()->flags_.enc_max_cal;
+    this->host_()->encoder_pref_.save(&s);
 }
 
 template <typename Host>
@@ -1369,13 +1387,7 @@ void DoorControl<Host>::reset_encoder_calibration()
     this->host_()->flags_.enc_min_cal = this->host_()->flags_.enc_max_cal = false;
     this->host_()->enc_travel_dir_ = 0;
     this->host_()->enc_reverse_count_ = 0;
-    RATGDOEncoderSettings s;
-    s.min = 0;
-    s.max = 0;
-    s.last = 0;
-    s.min_calibrated = false;
-    s.max_calibrated = false;
-    this->host_()->encoder_pref_.save(&s);
+    this->encoder_save_(); // the direction learned stays: it is not part of the calibration
     if (this->host_()->encoder_sensor_ != nullptr)
         this->host_()->encoder_sensor_->publish_state(0.0f);
     ESP_LOGI(TAG, "Encoder calibration and step counter cleared; will re-learn on next full open/close cycle");
@@ -1415,12 +1427,18 @@ void DoorControl<Host>::recalculate_encoder_state()
 }
 
 template <typename Host>
-void DoorControl<Host>::encoder_calibration_loaded()
+void DoorControl<Host>::encoder_calibration_loaded(int16_t min, int16_t max, int16_t last, uint8_t min_calibrated, uint8_t max_calibrated)
 {
+    this->host_()->enc_min_ = min;
+    this->host_()->enc_max_ = max;
+    this->host_()->enc_last_ = last;
+    this->host_()->flags_.enc_min_cal = (min_calibrated & ENC_SAVED_CALIBRATED) != 0;
+    this->host_()->flags_.enc_max_cal = (max_calibrated & ENC_SAVED_CALIBRATED) != 0;
 #ifdef PROTOCOL_SECPLUSV2
-    // The count is read at the STOPPED (encoder_off_the_bottom_()), once the Encoder Reverse switch
-    // has restored which end is closed
-    if (this->encoder_calibrated_()) {
+    this->host_()->flags_.enc_dir_known = (min_calibrated & ENC_SAVED_DIRECTION_KNOWN) != 0;
+    this->host_()->flags_.reverse_encoder = (min_calibrated & ENC_SAVED_REVERSE) != 0;
+    // The count is read at the STOPPED (encoder_off_the_bottom_())
+    if (this->encoder_calibrated_() && this->host_()->flags_.enc_dir_known) {
         this->host_()->flags_.closed_mark = ClosedMark::CLOSED_REPORTED;
     }
 #endif

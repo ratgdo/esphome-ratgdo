@@ -130,7 +130,7 @@ struct __attribute__((packed)) RATGDOEncoderSettings {
     int16_t min;
     int16_t max;
     int16_t last;
-    uint8_t min_calibrated;
+    uint8_t min_calibrated; // with the direction Security+ 2.0 learned (DoorControl::ENC_SAVED_*)
     uint8_t max_calibrated;
 };
 #endif
@@ -444,6 +444,9 @@ protected:
         uint8_t enc_max_cal : 1;
         uint8_t enc_first_update : 1; // set in set_encoder_sensor(); flags_ zero-inits to 0
         uint8_t enc_position_stop_pending : 1;
+#ifdef PROTOCOL_SECPLUSV2
+        uint8_t enc_dir_known : 1; // reverse_encoder learned from a move, now or before the boot
+#endif
 #endif
     } flags_ { 0 };
 

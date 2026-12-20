@@ -105,9 +105,16 @@ public:
     void check_encoder_stopped();
     void recalculate_encoder_state();
     void encoder_apply_state(int16_t raw);
-    // The saved calibration, loaded at boot: with both ends, a STOPPED at the closed end is shown
-    // CLOSED, as after a CLOSED, since an opener stopped at the limit before the restart answers so
-    void encoder_calibration_loaded();
+    // The saved calibration (RATGDOEncoderSettings), loaded at boot. On Security+ 2.0, with both
+    // ends and the direction known, a STOPPED at the closed end is shown CLOSED, as after a CLOSED,
+    // since an opener stopped at the limit before the restart answers so
+    void encoder_calibration_loaded(int16_t min, int16_t max, int16_t last, uint8_t min_calibrated, uint8_t max_calibrated);
+    // RATGDOEncoderSettings::min_calibrated: bit 0 the end, bits 1 and 2 the direction Security+ 2.0
+    // learned (dry contact boards restore theirs from the Encoder Reverse switch). A calibration
+    // saved before had 0 or 1 there: the direction unknown
+    static constexpr uint8_t ENC_SAVED_CALIBRATED = 1 << 0;
+    static constexpr uint8_t ENC_SAVED_DIRECTION_KNOWN = 1 << 1;
+    static constexpr uint8_t ENC_SAVED_REVERSE = 1 << 2;
 #endif
 
 protected:
@@ -157,9 +164,11 @@ protected:
 #ifdef RATGDO_USE_ENCODER
     void mark_stop_commanded_(DoorAction action);
     bool encoder_calibrated_() { return this->host_()->flags_.enc_min_cal && this->host_()->flags_.enc_max_cal && this->host_()->enc_max_ != this->host_()->enc_min_; }
+    void encoder_save_();
 #endif
 #if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
-    // The calibrated count is more than a step from the closed end (encoder_apply_state()'s tolerance)
+    // The calibrated count is more than a step from the closed end (encoder_apply_state()'s tolerance);
+    // false while the direction is not known, which end is closed being a guess
     bool encoder_off_the_bottom_();
 #else
     bool encoder_off_the_bottom_() { return false; }

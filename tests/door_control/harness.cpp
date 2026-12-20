@@ -382,6 +382,9 @@ namespace ratgdo {
             uint8_t enc_max_cal : 1;
             uint8_t enc_first_update : 1;
             uint8_t enc_position_stop_pending : 1;
+#ifdef PROTOCOL_SECPLUSV2
+            uint8_t enc_dir_known : 1;
+#endif
 #endif
         } flags_ { 0 };
 
@@ -908,12 +911,8 @@ void dc_dry_discrete_pins(FakeHost* h, int controls)
 // Calibration as set_encoder_sensor() loads it from flash
 void dc_load_calibration(FakeHost* h, int min, int max, int last, int min_cal, int max_cal)
 {
-    h->enc_min_ = min;
-    h->enc_max_ = max;
-    h->enc_last_ = last;
-    h->flags_.enc_min_cal = min_cal;
-    h->flags_.enc_max_cal = max_cal;
-    h->encoder_calibration_loaded();
+    h->encoder_calibration_loaded(static_cast<int16_t>(min), static_cast<int16_t>(max), static_cast<int16_t>(last),
+        static_cast<uint8_t>(min_cal), static_cast<uint8_t>(max_cal));
 }
 void dc_set_reverse(FakeHost* h, int reverse) { h->flags_.reverse_encoder = reverse; }
 int dc_reverse(FakeHost* h) { return h->flags_.reverse_encoder; }

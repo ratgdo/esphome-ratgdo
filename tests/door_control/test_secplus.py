@@ -4,6 +4,9 @@ written as the behaviour wanted."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
+import ctypes
+
 import pytest
 
 from .door import (
@@ -15,6 +18,7 @@ from .door import (
     Door,
     press_packet,
     pressed,
+    saved_calibration,
 )
 
 CLOSE_PRESS = press_packet(CLOSE)
@@ -433,9 +437,16 @@ def test_uncalibrated_encoder_leaves_the_bottom_to_the_opener(sp2_enc: Door) -> 
     assert press_packet(CLOSE) not in pressed(d, m), d.trace(m)
 
 
-# A board booting with the bench kit's saved calibration: ends -2 and 117, the closed end the
-# minimum, or with Encoder Reverse on, the maximum
+# A board booting with the bench kit's saved calibration: ends -2 and 117. Security+ 2.0 boards
+# have no Encoder Reverse switch: the direction is the one learned and saved with the calibration,
+# the closed end the minimum, or reversed, the maximum
 BOOT_MIN, BOOT_MAX = -2, 117
+
+
+def _boot(sp2_enc: Door, count: int, reverse: bool | None) -> Door:
+    """Boot with both ends saved and the count at `count`; the opener answers STOPPED."""
+    d = sp2_enc.load(BOOT_MIN, BOOT_MAX, count, True, True, reverse=reverse)
+    return d.obstruction_sensor().sp2_status("STOPPED").wait(1000)
 
 
 @pytest.mark.parametrize(
@@ -447,15 +458,13 @@ BOOT_MIN, BOOT_MAX = -2, 117
         pytest.param(True, BOOT_MAX - 1, id="reverse_a_step_below_max"),
     ],
 )
-def test_boot_at_the_calibrated_closed_end_answered_stopped_holds_the_close(
+def test_boot_at_the_closed_end_with_the_direction_saved_holds_the_close(
     sp2_enc: Door, reverse: bool, count: int
 ) -> None:
     """A restart with the opener still answering STOPPED at the bottom: the saved count is within
-    a step of the closed end, so the STOPPED is shown CLOSED, and an Open then Close 80 ms sends
-    no CLOSE."""
-    # As on the board: the calibration loads before the Encoder Reverse switch restores
-    d = sp2_enc.load(BOOT_MIN, BOOT_MAX, count, True, True).reverse(reverse)
-    d.obstruction_sensor().sp2_status("STOPPED").wait(1000)
+    a step of the saved closed end, so the STOPPED is shown CLOSED, and an Open then Close 80 ms
+    sends no CLOSE."""
+    d = _boot(sp2_enc, count, reverse)
     assert d.state == "CLOSED"
     m = d.mark()
     d.open().wait(80).close().wait(1440).sp2_status("STOPPED").wait(3000)
@@ -468,14 +477,25 @@ def test_boot_at_the_calibrated_closed_end_answered_stopped_holds_the_close(
     [
         pytest.param(False, BOOT_MIN + 2, id="two_steps_above_min"),
         pytest.param(True, BOOT_MAX - 2, id="reverse_two_steps_below_max"),
+        pytest.param(True, BOOT_MIN, id="reverse_at_the_open_end"),
+        pytest.param(False, BOOT_MAX, id="at_the_open_end"),
     ],
 )
-def test_boot_two_steps_off_the_closed_end_shows_stopped_and_closes(
+def test_boot_off_the_closed_end_with_the_direction_saved_shows_stopped(
     sp2_enc: Door, reverse: bool, count: int
 ) -> None:
-    # As on the board: the calibration loads before the Encoder Reverse switch restores
-    d = sp2_enc.load(BOOT_MIN, BOOT_MAX, count, True, True).reverse(reverse)
-    d.obstruction_sensor().sp2_status("STOPPED").wait(1000)
+    d = _boot(sp2_enc, count, reverse)
+    assert d.state == "STOPPED"
+    m = d.mark()
+    d.close().wait(1000)
+    assert pressed(d, m) == [CLOSE_PRESS], d.trace(m)
+
+
+@pytest.mark.parametrize("count", [BOOT_MIN, BOOT_MAX], ids=["at_min", "at_max"])
+def test_boot_with_no_direction_saved_shows_stopped(sp2_enc: Door, count: int) -> None:
+    """A calibration saved before the direction was: which end is closed is a guess until the
+    next move, so the STOPPED is shown as it is at either end, as before."""
+    d = _boot(sp2_enc, count, None)
     assert d.state == "STOPPED"
     m = d.mark()
     d.close().wait(1000)
@@ -489,9 +509,61 @@ def test_boot_without_both_ends_calibrated_shows_stopped(
     sp2_enc: Door, min_cal: bool, max_cal: bool
 ) -> None:
     """Without both ends the count says nothing of the bottom: the STOPPED is shown as it is."""
-    d = sp2_enc.load(BOOT_MIN, BOOT_MAX, BOOT_MIN, min_cal, max_cal)
+    d = sp2_enc.load(BOOT_MIN, BOOT_MAX, BOOT_MIN, min_cal, max_cal, reverse=False)
     d.obstruction_sensor().sp2_status("STOPPED").wait(1000)
     assert d.state == "STOPPED"
+
+
+@pytest.mark.parametrize(
+    ("reverse", "closed", "opening"),
+    [
+        pytest.param(False, BOOT_MIN, +1, id="normal"),
+        pytest.param(True, BOOT_MAX, -1, id="reverse"),
+    ],
+)
+def test_learned_direction_is_saved_and_restored_at_boot(  # noqa: PLR0913
+    sp2_enc: Door,
+    door_lib: Callable[[str], ctypes.CDLL],
+    reverse: bool,
+    closed: int,
+    opening: int,
+) -> None:
+    """An old calibration: the first move the opener reports teaches the direction, flipped or
+    not, and it is saved with the calibration. After a restart at the closed end the opener's
+    STOPPED is shown CLOSED and a quick Open then Close sends no CLOSE."""
+    d = sp2_enc.load(BOOT_MIN, BOOT_MAX, closed, True, True)
+    m = d.mark()
+    d.steps(2, opening, 150).sp2_status("OPENING").steps(10, opening, 150).wait(1000)
+    minimum, maximum, _, min_cal, max_cal = saved_calibration(d.since(m, "save")[-1])
+    rebooted = Door(door_lib("secplus2_enc"))
+    try:
+        rebooted.load_saved(minimum, maximum, closed, min_cal, max_cal)
+        rebooted.obstruction_sensor().sp2_status("STOPPED").wait(1000)
+        assert rebooted.reversed == reverse
+        assert rebooted.state == "CLOSED"
+        m = rebooted.mark()
+        rebooted.open().wait(80).close().wait(1440).sp2_status("STOPPED").wait(3000)
+        assert pressed(rebooted, m) == [press_packet(OPEN), press_packet(STOP)]
+    finally:
+        rebooted.close_handle()
+
+
+@pytest.mark.parametrize(
+    ("count", "settle"),
+    [pytest.param(BOOT_MIN, -1, id="at_min"), pytest.param(BOOT_MAX, +1, id="at_max")],
+)
+def test_no_direction_known_leaves_the_bottom_to_the_opener(
+    sp2_enc: Door, count: int, settle: int
+) -> None:
+    """With no direction saved and no move reported since the boot, the count does not say
+    which end is closed: after the opener's CLOSED, steps do not take the door off the bottom
+    whichever way it is wired, and a quick Open then Close answered STOPPED sends no CLOSE."""
+    d = sp2_enc.load(BOOT_MIN, BOOT_MAX, count - 2 * settle, True, True)
+    d.obstruction_sensor().sp2_status("CLOSED").wait(300)
+    d.steps(1, settle).wait(500).steps(1, settle).wait(800)
+    m = d.mark()
+    d.open().wait(80).close().wait(1450).sp2_status("STOPPED").wait(3000)
+    assert pressed(d, m) == [press_packet(OPEN), press_packet(STOP)], d.trace(m)
 
 
 @pytest.mark.parametrize(
@@ -506,7 +578,7 @@ def test_closed_above_the_end_then_settling_steps_keep_the_bottom(
     closed end do not take the door off the bottom. A quick Open then Close answered STOPPED
     sends no CLOSE."""
     start = 80 if reverse else 20
-    d = sp2_enc.reverse(reverse).calibrated(at=start).obstruction_sensor()
+    d = sp2_enc.calibrated(at=start, reverse=reverse).obstruction_sensor()
     d.received("CLOSING").steps(17, direction, 150).received("CLOSED")
     d.wait(300).steps(1, direction).wait(500).steps(1, direction).wait(800)
     d.steps(1, direction).wait(500)
