@@ -220,8 +220,9 @@ def translate_obst_sleep_low(config: ConfigType) -> ConfigType:
     """Apply the deprecated obst_sleep_low option to a plain input_obst_pin.
 
     It runs before the schema, so it sees the pin as the user wrote it. The old C++
-    read the line as asleep when it differed from obst_sleep_low and pulled the pin
-    up on ESP32; inverted and mode on the pin now do the same.
+    read the line as asleep when it differed from obst_sleep_low; inverted on the pin
+    now does the same. true matches the plain-pin v2.5 ESP32 board config, with no
+    pull-up; false gets the pull-up on ESP32, as the v3.2 boards need.
     """
     if CONF_OBST_SLEEP_LOW not in config:
         return config
@@ -240,7 +241,7 @@ def translate_obst_sleep_low(config: ConfigType) -> ConfigType:
     pin = dict(pin) if isinstance(pin, dict) else {CONF_NUMBER: pin}
     pin[CONF_INVERTED] = not sleep_low
     applied = f"inverted: {str(not sleep_low).lower()}"
-    if CORE.is_esp32:
+    if CORE.is_esp32 and not sleep_low:
         pin[CONF_MODE] = "INPUT_PULLUP"
         applied += ", mode: INPUT_PULLUP"
     config[CONF_INPUT_OBST] = pin

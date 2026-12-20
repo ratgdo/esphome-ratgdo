@@ -65,17 +65,16 @@ substitutions:
 
 An older v3.2 config with a plain `input_obst_pin: GPIO4` keeps working: on an ESP32 with the obstruction pin on GPIO4 and neither `mode` nor `inverted` set, the pull-up and inversion are applied and a warning asks you to set them in the config. You can also re-import the board config from the [web installer](https://ratgdo.github.io/esphome-ratgdo/).
 
-The `obst_sleep_low` option is deprecated. It still works with a warning until mid 2027 when `input_obst_pin` is a plain pin: `obst_sleep_low: true` is applied as `inverted: false` and `false` as `inverted: true`, and on ESP32 the pin keeps its pull-up as before. Set these on the pin instead and remove the option; for a v2.5 ESP32 board that used `obst_sleep_low: true`:
+The `obst_sleep_low` option is deprecated. It still works with a warning until mid 2027 when `input_obst_pin` is a plain pin: `obst_sleep_low: true` is applied as `inverted: false`, and `false` as `inverted: true` with the pull-up on ESP32. Set these on the pin instead and remove the option; for a v2.5 ESP32 board that used `obst_sleep_low: true`:
 
 ```yaml
 substitutions:
   input_obst_pin:
     number: D7
-    mode: INPUT_PULLUP
     inverted: false
 ```
 
-The v2.5 ESP32 board config in this repository uses a plain `input_obst_pin: D7` instead, which reads the pin as is without the pull-up. If `input_obst_pin` already sets `mode` or `inverted`, `obst_sleep_low` is ignored with a warning.
+This matches the plain `input_obst_pin: D7` in the v2.5 ESP32 board config, which reads the pin as is without the pull-up. If `input_obst_pin` already sets `mode` or `inverted`, `obst_sleep_low` is ignored with a warning.
 
 ### Security+ 1.0 opener with no wall panel
 

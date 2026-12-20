@@ -91,17 +91,18 @@ def test_obst_sleep_low_is_ignored_with_a_new_format_pin(
 
 @pytest.mark.usefixtures("esp32_core", "pin_path")
 @pytest.mark.parametrize(
-    ("pin", "sleep_low", "inverted"),
+    ("pin", "sleep_low", "inverted", "pullup"),
     [
-        ("D7", True, False),
-        ("D7", False, True),
-        ({"number": "GPIO23"}, True, False),
+        ("D7", True, False, False),
+        ("D7", False, True, True),
+        ({"number": "GPIO23"}, True, False, False),
     ],
 )
 def test_obst_sleep_low_on_esp32_sets_inverted_and_pullup(
     pin: str | dict[str, str],
     sleep_low: bool,
     inverted: bool,
+    pullup: bool,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.WARNING):
@@ -111,7 +112,7 @@ def test_obst_sleep_low_on_esp32_sets_inverted_and_pullup(
     value = validate_input_obst_pin(config["input_obst_pin"])
     assert "obst_sleep_low" not in config
     assert value["inverted"] is inverted
-    assert value["mode"]["pullup"] is True
+    assert value["mode"]["pullup"] is pullup
     assert DEPRECATED in caplog.text
 
 
@@ -121,7 +122,7 @@ def test_obst_sleep_low_applies_to_the_default_pin() -> None:
     value = validate_input_obst_pin(config["input_obst_pin"])
     assert value["number"] == 23  # D7 on a D1 mini ESP32
     assert value["inverted"] is False
-    assert value["mode"]["pullup"] is True
+    assert value["mode"]["pullup"] is False
 
 
 @pytest.mark.usefixtures("esp8266_core", "pin_path")
@@ -149,7 +150,7 @@ def test_obst_sleep_low_wins_over_the_gpio4_fallback(
         )
         value = validate_input_obst_pin(config["input_obst_pin"])
     assert value["inverted"] is False
-    assert value["mode"]["pullup"] is True
+    assert value["mode"]["pullup"] is False
     assert DEPRECATED in caplog.text
     assert GPIO4_FALLBACK not in caplog.text
 
