@@ -238,6 +238,29 @@ def test_case_timeline_decodes_both_sides_from_case_to_verdict():
         drv.case_timeline(lines, "c2")
 
 
+def test_case_timeline_keeps_setup_and_subcases_together():
+    lines = [
+        "100.000 H MARK CASE c7 setup: first run",
+        "101.000 H MARK CASE c7 A80 after the settling steps",
+        "102.000 H MARK VERDICT c7: FAIL",
+        "110.000 H MARK CASE c7 setup: second run",
+        "111.000 H MARK CASE c7 A80 after the settling steps",
+        "112.000 H MARK VERDICT c7: PASS",
+        "200.000 H MARK CASE c5a",
+        "201.000 H MARK CASE c5a-up3-before up=3 after=0 (uncalibrated) try=0",
+        "202.000 H MARK VERDICT c5a-up3-before: PASS",
+        "203.000 H MARK CASE c5a-up3-after up=0 after=3 (uncalibrated) try=0",
+        "204.000 H MARK VERDICT c5a-up3-after: PASS",
+        "300.000 H MARK CASE c1 up=0 after=0 closed_dir=1 try=0",
+    ]
+    last = drv.case_timeline(lines, "c7", last=True)
+    assert last[0].endswith("CASE c7 setup: second run")
+    assert last[-1].endswith("VERDICT c7: PASS")
+    c5a = drv.case_timeline(lines, "c5a")
+    assert c5a[-1].endswith("VERDICT c5a-up3-after: PASS")
+    assert not any("c1" in line for line in c5a)
+
+
 def test_parse_saved_pref_reads_the_dut_line():
     line = (
         "[I][fakeenc:115]: saved encoder pref min=-120 max=0 last=-1 min_cal=3 "
@@ -495,6 +518,12 @@ def test_checked_verdict():
     assert drv.checked_verdict(True, bad, 2, True) == (True, "")
     garbled = [*bad, ev("B", "[W][fake_secplus2:260]: RX decode failed")]
     assert drv.checked_verdict(True, garbled, 0, True)[0] is None
+    # a lost packet is INVALID with no UNPAIRED too
+    partial = [
+        *clean,
+        ev("B", "[W][fake_secplus2:256]: RX partial packet dropped (7 bytes)"),
+    ]
+    assert drv.checked_verdict(True, partial, 0, True)[0] is None
 
 
 def test_a_dut_not_at_verbose_makes_later_verdicts_invalid(tmp_path, capsys):
@@ -657,14 +686,45 @@ def test_loaded_cal_problem_needs_the_line_and_the_written_values():
     assert "not the one written" in drv.loaded_cal_problem(
         [LOADED], {**want, "last": 4}
     )
+    # ratgdo's own save: the count at the closed end, and for bootold no direction bit
+    assert drv.loaded_cal_problem([LOADED], None, 3) is None
+    assert "not the closed end 0" in drv.loaded_cal_problem([LOADED], None, 0)
+    assert "direction bit" in drv.loaded_cal_problem([LOADED], None, 3, old=True)
+    old = LOADED.replace("min_cal=3", "min_cal=1")
+    assert drv.loaded_cal_problem([old], None, 3, old=True) is None
+
+
+def test_a_boot_without_the_direction_bits_invalidates_the_calibrated_cases(
+    tmp_path, capsys
+):
+    run = new_run(tmp_path)
+    run.closed_end, run.closed_dir, run.cal = 0, 1, [0, 120]
+    run.partial_cal = True
+    run.save()
+    run.load()
+    assert run.partial_cal
+    for case in ("c3", "c7s", "m1", "bootreal"):
+        asyncio.run(run.run_case(case))
+    run.f.close()
+    out = capsys.readouterr().out
+    for case in ("c3", "c7s", "m1", "bootreal"):
+        assert f"VERDICT {case}: INVALID" in out
+    assert "without the direction bits" in out
+    assert not drv.needs_full_cal("boot3b")
+    assert not drv.needs_full_cal("c5a")
 
 
 @pytest.mark.parametrize(
     ("loaded", "verdict"),
     [
-        (LOADED, "VERDICT c8b: PASS"),
-        (LOADED.replace("last=3", "last=0"), "VERDICT c8b: INVALID"),
-        ("[D][ratgdo:732]: Encoder: no saved calibration", "VERDICT c8b: INVALID"),
+        ([LOADED, RX_STOPPED], "VERDICT c8b: PASS"),
+        ([LOADED.replace("last=3", "last=0"), RX_STOPPED], "VERDICT c8b: INVALID"),
+        (
+            ["[D][ratgdo:732]: Encoder: no saved calibration", RX_STOPPED],
+            "VERDICT c8b: INVALID",
+        ),
+        # the STOPPED never reached ratgdo at boot
+        ([LOADED], "VERDICT c8b: INVALID"),
     ],
 )
 def test_a_saved_boot_case_trusts_only_the_restored_calibration(
@@ -690,7 +750,7 @@ def test_a_saved_boot_case_trusts_only_the_restored_calibration(
             )
 
     async def capture_boot(_name):
-        return 0, [loaded, "[D][ratgdo:165]: Door state=STOPPED"]
+        return 0, [*loaded, "[D][ratgdo:165]: Door state=STOPPED"]
 
     monkeypatch.setattr(drv.asyncio, "sleep", nothing)
     monkeypatch.setattr(run, "reset_closed", nothing)

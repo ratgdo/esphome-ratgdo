@@ -239,7 +239,8 @@ and the encoder path of the "door never left CLOSED" mark (ratgdo/esphome-ratgdo
   ratgdo finds an obstruction sensor and a Close goes out as CLOSE. Copy it next to a secrets.yaml with
   `fake_encoder_esp32.*` and `obstruction_fake_esp32.yaml` / `obstfake_esp32.h`, and set CHECKOUT as for
   the D1 mini bench build. `base_enc.yaml` has no Encoder Reverse switch; add
-  `templates/encoder_reverse_switch.yaml` to the packages to flip it by hand.
+  `templates/encoder_reverse_switch.yaml` to the packages to flip it by hand. Leave it out of builds for
+  the boot cases: it restores its own saved direction at boot, over the one the calibration saved.
 - **The fake** is built from `templates/` itself (its component is in `templates/components/`), with a
   secrets.yaml there. It uses the secplus library at the commit ratgdo builds with on ESP-IDF, its own
   client id and rolling code, and sends the 1.3 ms preamble ratgdo sends. It logs every packet it
@@ -262,8 +263,9 @@ door again. GET_STATUS is answered in 150 ms, GET_OPENINGS in 170 ms, LIGHT and 
 later. Every STATUS has the beam-clear bit set, as a real opener with a clear beam sends it. A packet
 that fails to encode or write is logged as an error and dropped, with no `sent` line. A DOOR_ACTION
 release acts only on the press just before it (same action, rolling code and client id); a release with
-no matching press, or a press while another is held, logs an `UNPAIRED` warning and is ignored, and the
-driver fails the case on it (INVALID if the fake also dropped a packet it could not decode). Its actions:
+no matching press, a press while another is held, or any other packet between a press and its release
+logs an `UNPAIRED` warning and the press or release is ignored, and the driver fails the case on it. A
+packet the fake could not decode makes the case INVALID. Its actions:
 `report(door)` sends a STATUS now and cancels the plan, `set_door(door)` changes only the next query's
 answer, `play("1200:4,2100:M,3600:3")` sends states (or M, MOTOR_ON) at those ms, `set_auto(false)` stops
 it answering door commands, and `set_travel_ms` / `set_react_ms` change the timing. Door nibbles: 1 OPEN,
@@ -296,7 +298,8 @@ is INVALID: the saved direction would contradict the saved count. The
 boot cases read the boot over a 45 s serial capture and run their A80 3 s after it ends; the closed mark
 loaded at boot holds until the door moves, so the wait does not change the result. Every boot case needs
 ratgdo's `Encoder: loaded cal` line in the capture, with the values `set_saved_encoder` wrote when it wrote
-them, or the case is INVALID: a STOPPED with no calibration loaded proves nothing. Utility cases:
+them (ratgdo's own save: the count at the closed end, and for `bootold` no direction bit), and ratgdo's
+receipt of the fake's STOPPED, or the case is INVALID: a STOPPED with no calibration loaded proves nothing. Utility cases:
 `closed` (back to CLOSED at the closed end), `query`, `restart`, `sleep<S>`, `sanity`.
 
 Bench facts learned:
@@ -308,8 +311,12 @@ Bench facts learned:
 - The count is saved only when an end is learned or snapped, not after a stop mid travel: a reboot brings
   back the last saved end, with no "moved while powered off" warning. So a boot off the bottom (`c8b`,
   `boot<bits>c`) needs `set_saved_encoder`.
-- On encoder builds the cover's restored position does not set the closed mark, so the mark starts LEFT
-  after every boot.
+- On encoder builds the cover's restored position does not set the closed mark, but a restored
+  calibration with both ends and the direction known does (CLOSED_REPORTED); without one the mark starts
+  LEFT after a boot.
+- A boot case that writes `min_cal` without the bits `calib` leaves (anything but 3, or 7 after
+  `calibrev`), and `bootold`, leave ratgdo unfit for the calibrated cases: they are INVALID until the next
+  `calib` or `calibrev` passes.
 - A CLOSING within 2 s of opening steps flips `reverse_encoder` (the direction check). The A80 cases hold
   the fake's answer to the next Close for 3 s and recalibrate if a flip shows.
 - A Wi-Fi roam scan can drop the API connection mid case; the driver reconnects and marks that case

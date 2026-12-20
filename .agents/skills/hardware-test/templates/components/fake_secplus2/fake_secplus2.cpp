@@ -297,6 +297,12 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data)
     }
     ESP_LOGI(TAG, "RX rc=%u id=%08x cmd=%03x nib=%u b1=%02x b2=%02x", (unsigned)rolling, (unsigned)id, cmd, nibble,
         byte1, byte2);
+    if (this->held_) {
+        // the release must come right after its press
+        ESP_LOGW(TAG, "UNPAIRED: cmd=%03x came while DOOR %s rc=%u was held; the press is dropped", cmd,
+            ACTIONS[this->held_action_], (unsigned)this->held_rolling_);
+        this->held_ = false;
+    }
     switch (cmd) {
     case 0x080: // GET_STATUS
         this->schedule_(this->status_reply_ms_, EV_STATUS, 0xff, 0, false);

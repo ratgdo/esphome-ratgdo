@@ -107,7 +107,7 @@ VIEW_KEEP = (
     "Collision",
 )
 BOOT_LINES = re.compile(
-    r"Door state=|Door never left|STATUS|Encoder|Sync|boundary|calibration|everse|nibble=3"
+    r"Door state=|Door never left|STATUS|Encoder|Sync|boundary|calibration|everse|nibble=3|\[[WE]\]\["
 )
 SAVED_PREF = re.compile(
     r"saved encoder pref min=(-?\d+) max=(-?\d+) last=(-?\d+) min_cal=(\d+) max_cal=(\d+) ok=(\d)"
@@ -228,7 +228,8 @@ def required_closed_dir(case: str) -> int | None:
 
 
 def unpaired(events: list, since: int = 0) -> bool:
-    """Did the fake log a DOOR release with no matching press, or a press while one was held?"""
+    """Did the fake log a DOOR release with no matching press, a press while one was held, or another
+    packet between a press and its release?"""
     return any(tag == "B" and "UNPAIRED" in text for _, tag, _, text in events[since:])
 
 
@@ -254,12 +255,10 @@ def checked_verdict(
             None,
             " (the DUT's Log level was not Verbose: its presses are not logged)",
         )
+    if fake_rx_lost(events, since):
+        # a lost press or release: the fake's answers and the pairing prove nothing
+        return None, " (the fake lost a packet it could not decode)"
     if unpaired(events, since):
-        if fake_rx_lost(events, since):
-            return (
-                None,
-                " (the fake lost a packet: the press / release pairing proves nothing)",
-            )
         return False, " (UNPAIRED press / release at the fake)"
     return ok, ""
 
@@ -302,14 +301,33 @@ def parse_loaded_cal(lines: list[str]) -> dict[str, int] | None:
     return None
 
 
-def loaded_cal_problem(lines: list[str], want: dict[str, int] | None) -> str | None:
-    """Why the boot did not restore a calibration (or not `want`, the values written), or None."""
+def loaded_cal_problem(
+    lines: list[str],
+    want: dict[str, int] | None,
+    last: int | None = None,
+    old: bool = False,
+) -> str | None:
+    """Why the boot did not restore a calibration (or not `want`, the values written; or ratgdo's own
+    save not at `last`, or with the direction bit when `old`), or None."""
     got = parse_loaded_cal(lines)
     if got is None:
         return "no `Encoder: loaded cal` boot line: no saved calibration was restored"
     if want is not None and got != want:
         return f"restored calibration {got} is not the one written {want}"
+    if last is not None and got["last"] != last:
+        return f"restored count {got['last']} is not the closed end {last}"
+    if old and got["min_cal"] & CAL_DIR_KNOWN:
+        return f"restored min_cal {got['min_cal']} has the direction bit: not a save from before #802"
     return None
+
+
+def needs_full_cal(case: str) -> bool:
+    """Cases that need ratgdo's calibration with the direction known, as calib leaves it."""
+    return (
+        case in A80_CASES
+        or case in EARLY_CLOSED_CASES
+        or case in ("c6", "m1", "c8a", "bootreal", "bootrealrev")
+    )
 
 
 def boot_states(lines: list[str]) -> list[str]:
@@ -474,24 +492,33 @@ def case_timeline(lines: list[str], case: str, last: bool = False) -> list[str]:
     ]
     if not starts:
         raise SystemExit(f"no case {case}")
-    a = starts[-1] if last else starts[0]
-    b = next(
-        (
-            i
-            for i in range(a + 1, len(lines))
-            if re.search(rf"H MARK VERDICT {re.escape(case)}:", lines[i])
-        ),
-        len(lines) - 1,
-    )
-    # the marks after the verdict (the HA Close that follows some cases), up to the next case
-    c = next(
-        (
-            i
-            for i in range(b + 1, len(lines))
-            if " H MARK CASE" in lines[i] or "ensure_closed" in lines[i]
-        ),
-        len(lines),
-    )
+    # the case's verdict or a subcase's (c5a-up3-after, boot3b-a80)
+    verdict = re.compile(rf"H MARK VERDICT {re.escape(case)}[-:]")
+    verdicts = [i for i, line in enumerate(lines) if verdict.search(line)]
+    a = starts[0]
+    if last:
+        # the last run starts at its first mark after the previous run's verdict
+        prev = max((v for v in verdicts if v < starts[-1]), default=-1)
+        a = next(s for s in starts if s > prev)
+
+    def end_after(i: int) -> tuple[int, int]:
+        """The verdict after line i, and the next case after it."""
+        b = next((v for v in verdicts if v > i), len(lines) - 1)
+        # the marks after the verdict (the HA Close that follows some cases), up to the next case
+        c = next(
+            (
+                j
+                for j in range(b + 1, len(lines))
+                if " H MARK CASE" in lines[j] or "ensure_closed" in lines[j]
+            ),
+            len(lines),
+        )
+        return b, c
+
+    b, c = end_after(a)
+    # a subcase that follows belongs to the case
+    while c < len(lines) and re.search(rf"H MARK CASE {re.escape(case)}-", lines[c]):
+        b, c = end_after(c)
     t0 = float(lines[a].split()[0])
     out = []
     for line in lines[a:c]:
@@ -718,6 +745,8 @@ class Run:
         self.cal = None
         # [min, max] from ratgdo's last boundary snapped / extended line
         self.bounds = None
+        # a boot case wrote a calibration without the direction bits calib leaves
+        self.partial_cal = False
         self.waiters = []
 
     def ev(self, tag: str, kind: str, text: str) -> None:
@@ -744,12 +773,14 @@ class Run:
         broken one is reported."""
         path = self.statefile()
         self.closed_end, self.closed_dir, self.cal = None, 1, None
+        self.partial_cal = False
         if not path.exists():
             return
         try:
             d = json.loads(path.read_text())
             closed_end, closed_dir = d["closed_end"], d["closed_dir"]
             cal = d.get("cal")
+            self.partial_cal = bool(d.get("partial_cal"))
         except (OSError, ValueError, KeyError, TypeError) as err:
             self.mark(
                 f"WARNING: could not read {path} ({err!r}); no closed end, rerun calib (or calibrev)"
@@ -773,6 +804,7 @@ class Run:
                     "closed_end": self.closed_end,
                     "closed_dir": self.closed_dir,
                     "cal": self.cal,
+                    "partial_cal": self.partial_cal,
                 }
             )
         )
@@ -962,14 +994,20 @@ class Run:
         # the verdict's checks too: a rejected calibration must not become the run's ends
         if checked_verdict(ok, self.events, m, self.a.log_ok)[0]:
             self.closed_dir, self.cal, self.closed_end = closed_dir, cal, at
+            self.partial_cal = False
             self.save()
         self.verdict(name, m, ok, f"ends={ends} enc={at} | {txt[-300:]}")
         return ok
 
     async def sanity(self) -> None:
         m = self.mark("CASE sanity")
-        ok = self.last_state() == "CLOSED" or self.has(0, "A", r"Door state=CLOSED")
-        self.verdict("sanity", m, ok, f"rx_status={self.has(0, 'A', 'STATUS')}")
+        ok = self.last_state() == "CLOSED"
+        self.verdict(
+            "sanity",
+            m,
+            ok,
+            f"state={self.last_state()} rx_status={self.has(0, 'A', 'STATUS')}",
+        )
 
     def lost_steps(self, m: int, up_at: int, up: int, after: int) -> str:
         """Empty when the `up` steps landed before ratgdo heard STOPPED and the `after` steps after it;
@@ -1261,9 +1299,24 @@ class Run:
             return
         await asyncio.sleep(0.5)
         if not quick:
+            settled_at = len(self.events)
             await self.wait_for("A", r"Encoder stopped", 12)
             # ratgdo's status read after the settling step's motion goes out and is answered first
             await asyncio.sleep(10)
+            query = first_index(
+                self.events, settled_at, "A", r"Send command: GET_STATUS"
+            )
+            if (
+                query is None
+                or first_index(self.events, query, "A", r"cmd=081 ") is None
+            ):
+                self.verdict(
+                    name,
+                    m0,
+                    None,
+                    "ratgdo's status read after the settling steps did not go out or was not answered",
+                )
+                return
         self.mark(
             f"{name} setup: count at the CLOSED report {at_closed} (wanted {before}), "
             f"now {self.enc()}"
@@ -1272,8 +1325,8 @@ class Run:
         if not await self.a80():
             self.verdict(name, m, None, "the A80 never went out as Open, then Close")
             return
-        if not await self.wait_for("B", r"STATUS door=\w+ sent", 6, since=m):
-            self.verdict(name, m, None, "the fake never answered the A80")
+        if not await self.wait_for("A", STOPPED_RX, 6, since=m):
+            self.verdict(name, m, None, "ratgdo never received the fake's STOPPED")
             return
         await asyncio.sleep(5.5)
         shown = self.last_state()
@@ -1340,6 +1393,9 @@ class Run:
             if min_cal is None:
                 min_cal = known_min_cal(self.closed_dir)
             low, high, last = saved_count(self.cal, self.closed_dir, off_steps)
+            # ratgdo boots with these bits: other bits leave it unfit for the cases calib sets up
+            self.partial_cal = min_cal != known_min_cal(self.closed_dir)
+            self.save()
             await self.b.action("set_door", door=STOPPED)
             since = len(self.events)
             await self.a.action(
@@ -1379,6 +1435,10 @@ class Run:
             written = {k: v for k, v in want.items() if k != "ok"}
         else:
             written = None
+            if name == "bootold":
+                # a save from before #802 boots without the direction bits
+                self.partial_cal = True
+                self.save()
             if off_steps:
                 await self.steps(off_steps, -self.closed_dir)
                 await asyncio.sleep(off_steps * 0.15 + 0.5)
@@ -1401,8 +1461,14 @@ class Run:
                 f"serial capture failed / no boot lines (exit={returncode}, lines={len(lines)})",
             )
             return
-        if problem := loaded_cal_problem(lines, written):
+        own = None if saved else self.closed_end
+        if problem := loaded_cal_problem(lines, written, own, name == "bootold"):
             self.verdict(name, m, None, problem)
+            return
+        if not any(re.search(STOPPED_RX, line) for line in lines):
+            self.verdict(
+                name, m, None, "ratgdo never received the fake's STOPPED at boot"
+            )
             return
         states = boot_states(lines)
         shown = states[-1]
@@ -1433,8 +1499,10 @@ class Run:
         )
         if m is None:
             return
-        if not await self.wait_for("B", r"STATUS door=\w+ sent", 6, since=m):
-            self.verdict(f"{name}-a80", m, None, "the fake never answered the A80")
+        if not await self.wait_for("A", STOPPED_RX, 6, since=m):
+            self.verdict(
+                f"{name}-a80", m, None, "ratgdo never received the fake's STOPPED"
+            )
             return
         await asyncio.sleep(5)
         shown = self.last_state()
@@ -1448,17 +1516,17 @@ class Run:
 
     async def run_case(self, case: str) -> None:
         need = required_closed_dir(case)
+        why = None
         if need is not None and need != self.closed_dir:
-            names = [c[0] for c in C6] if case == "c6" else [case]
-            for name in names:
-                m = self.mark(f"CASE {name}")
-                self.verdict(
-                    name,
-                    m,
-                    None,
-                    f"(needs {'calibrev' if need == -1 else 'calib'} first: closed_dir {need}, "
-                    f"the run has {self.closed_dir})",
-                )
+            why = (
+                f"(needs {'calibrev' if need == -1 else 'calib'} first: closed_dir {need}, "
+                f"the run has {self.closed_dir})"
+            )
+        elif self.partial_cal and needs_full_cal(case):
+            why = "(a boot case left ratgdo a calibration without the direction bits: run calib or calibrev first)"
+        if why:
+            for name in [c[0] for c in C6] if case == "c6" else [case]:
+                self.verdict(name, self.mark(f"CASE {name}"), None, why)
             return
         if case == "c6":
             for name, up, after, keep in C6:

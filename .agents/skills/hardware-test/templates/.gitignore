@@ -1,0 +1,3 @@
+# The fake opener is built in this directory, next to a secrets.yaml
+/.esphome/
+/secrets.yaml
