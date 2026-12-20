@@ -173,19 +173,20 @@ def validate_input_obst_pin(value: str | int | ConfigType) -> ConfigType:
     sensor on GPIO4, and they need the pin pulled up and inverted. Their configs used
     to set a bare GPIO4 and rely on the C++ code for both.
     """
-    explicit = isinstance(value, dict) and (
-        CONF_INVERTED in value or CONF_MODE in value
-    )
+    if isinstance(value, dict) and (CONF_INVERTED in value or CONF_MODE in value):
+        return pins.gpio_input_pin_schema(value)
     value = pins.gpio_input_pin_schema(value)
-    if CORE.is_esp32 and not explicit and value[CONF_NUMBER] == 4:
-        _LOGGER.warning(
-            "%s: GPIO4 on a v3.2 board needs mode: INPUT_PULLUP and inverted: true; "
-            "applying them, set them in your config (see Troubleshooting in the README). "
-            "On another board, set inverted: false to keep the pin as it is",
-            CONF_INPUT_OBST,
-        )
-        value[CONF_INVERTED] = True
-        value[CONF_MODE][CONF_PULLUP] = True
+    if not CORE.is_esp32 or value[CONF_NUMBER] != 4:
+        return value
+    # Remove once saved v3.2 configs have had a release cycle to add mode and inverted
+    _LOGGER.warning(
+        "%s: GPIO4 on a v3.2 board needs mode: INPUT_PULLUP and inverted: true; "
+        "applying them, set them in your config (see Troubleshooting in the README). "
+        "On another board, set inverted: false to keep the pin as it is",
+        CONF_INPUT_OBST,
+    )
+    value[CONF_INVERTED] = True
+    value[CONF_MODE][CONF_PULLUP] = True
     return value
 
 

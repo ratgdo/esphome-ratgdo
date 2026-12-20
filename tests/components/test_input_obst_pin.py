@@ -9,10 +9,7 @@ import pytest
 # Add repo root to path so components.ratgdo is importable
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from esphome.components import (
-    esp32,  # noqa: E402
-    esp8266,  # noqa: E402
-)
+from esphome.components import esp32, esp8266  # noqa: E402
 from esphome.config import path_context  # noqa: E402
 from esphome.const import KEY_CORE, KEY_TARGET_FRAMEWORK, KEY_TARGET_PLATFORM  # noqa: E402
 from esphome.core import CORE  # noqa: E402
