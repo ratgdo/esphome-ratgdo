@@ -111,7 +111,7 @@ bool Secplus2Door<Host>::sync_pass()
         this->door_flags_.sync_settled = true;
     }
 
-    const auto* ratgdo = this->host_()->ratgdo_;
+    const auto* ratgdo = this->parent_();
     bool synced = true;
     if (*ratgdo->door_state == DoorState::UNKNOWN) {
         this->query_status();
@@ -144,7 +144,7 @@ template <typename Host>
 void Secplus2Door<Host>::apply_(uint8_t change)
 {
     if (change & CommandQueue::DOOR_REMOVED) {
-        this->host_()->ratgdo_->door_command_removed();
+        this->parent_()->door_command_removed();
     }
     if (!this->has_queued_packet()) {
         this->door_flags_.line_busy = false; // nothing left to wait for the line
@@ -214,7 +214,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
         code = this->host_()->rolling_code();
         if (cmd.type() == CommandType::DOOR_ACTION) {
             intent = cmd.nibble();
-            const DoorAction due = this->host_()->ratgdo_->door_press_due(static_cast<DoorAction>(intent));
+            const DoorAction due = this->parent_()->door_press_due(static_cast<DoorAction>(intent));
             if (due == DoorAction::UNKNOWN) {
                 this->apply_(this->queue_.cancel_door());
                 return true;
@@ -239,11 +239,11 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     } else {
         this->queue_.pop_next();
     }
-    if (is_door_press(cmd)) {
+    if (cmd.is_door_press()) {
         this->door_flags_.release_pending = true;
         this->press_nibble_ = cmd.nibble();
         this->press_code_ = code;
-        this->host_()->ratgdo_->door_press_sent(static_cast<DoorAction>(intent), now);
+        this->parent_()->door_press_sent(static_cast<DoorAction>(intent), now);
     } else {
         this->host_()->increment_rolling_code_counter(1);
     }
@@ -255,11 +255,11 @@ void Secplus2Door<Host>::status_received(const Command& cmd)
 {
     this->sync_reply_received(); // asked for or not, the opener is listening
     const DoorState door_state = to_DoorState(cmd.nibble(), DoorState::UNKNOWN);
-    this->host_()->ratgdo_->received(door_state);
-    this->host_()->ratgdo_->received(to_LightState((cmd.byte2 >> 1) & 1, LightState::UNKNOWN));
-    this->host_()->ratgdo_->received(to_LockState((cmd.byte2 & 1), LockState::UNKNOWN));
-    this->host_()->ratgdo_->received(to_ObstructionState((cmd.byte1 >> 6) & 1, ObstructionState::UNKNOWN));
-    this->host_()->ratgdo_->received(to_LearnState((cmd.byte2 >> 5) & 1, LearnState::UNKNOWN));
+    this->parent_()->received(door_state);
+    this->parent_()->received(to_LightState((cmd.byte2 >> 1) & 1, LightState::UNKNOWN));
+    this->parent_()->received(to_LockState((cmd.byte2 & 1), LockState::UNKNOWN));
+    this->parent_()->received(to_ObstructionState((cmd.byte1 >> 6) & 1, ObstructionState::UNKNOWN));
+    this->parent_()->received(to_LearnState((cmd.byte2 >> 5) & 1, LearnState::UNKNOWN));
 }
 
 template <typename Host>
@@ -267,9 +267,9 @@ void Secplus2Door<Host>::count_received(const Command& cmd)
 {
     this->sync_reply_received();
     if (cmd.type() == CommandType::OPENINGS) {
-        this->host_()->ratgdo_->received(Openings { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2), cmd.nibble() });
+        this->parent_()->received(Openings { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2), cmd.nibble() });
     } else {
-        this->host_()->ratgdo_->received(PairedDeviceCount { to_PairedDevice(cmd.nibble(), PairedDevice::UNKNOWN), cmd.byte2 });
+        this->parent_()->received(PairedDeviceCount { to_PairedDevice(cmd.nibble(), PairedDevice::UNKNOWN), cmd.byte2 });
     }
 }
 

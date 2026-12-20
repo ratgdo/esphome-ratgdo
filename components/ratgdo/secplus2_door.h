@@ -22,11 +22,11 @@ public:
     void door_action(DoorAction action);
     void light_action(LightAction action)
     {
-        this->state_command_(CommandType::LIGHT, static_cast<uint8_t>(action), static_cast<uint8_t>(*this->host_()->ratgdo_->light_state));
+        this->state_command_(CommandType::LIGHT, static_cast<uint8_t>(action), static_cast<uint8_t>(*this->parent_()->light_state));
     }
     void lock_action(LockAction action)
     {
-        this->state_command_(CommandType::LOCK, static_cast<uint8_t>(action), static_cast<uint8_t>(*this->host_()->ratgdo_->lock_state));
+        this->state_command_(CommandType::LOCK, static_cast<uint8_t>(action), static_cast<uint8_t>(*this->parent_()->lock_state));
     }
     // Drops the door command not yet sent: which it was, or UNKNOWN
     DoorAction cancel_queued_door_commands();
@@ -105,6 +105,8 @@ protected:
 
     Host* host_() { return static_cast<Host*>(this); }
     const Host* host_() const { return static_cast<const Host*>(this); }
+    // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
+    auto* parent_() { return this->host_()->ratgdo_; }
 
     void line_busy_(uint32_t now);
 

@@ -19,7 +19,7 @@ namespace esphome::ratgdo::secplus1 {
 template <typename Host>
 void Secplus1Door<Host>::set_door_state_expiry()
 {
-    this->host_()->scheduler_->set_timeout(this->host_()->ratgdo_, TIMEOUT_DOOR_STATE_EXPIRY, DOOR_STATE_CALLBACK_TIMEOUT, [this]() {
+    this->host_()->scheduler_->set_timeout(this->parent_(), TIMEOUT_DOOR_STATE_EXPIRY, DOOR_STATE_CALLBACK_TIMEOUT, [this]() {
         ESP_LOGW(TAG, "Door state callback expired, clearing");
         this->host_()->on_door_state_.clear();
     });
@@ -33,19 +33,19 @@ void Secplus1Door<Host>::set_door_moving(bool moving)
 {
     this->host_()->flags_.door_moving = moving;
     if (moving) {
-        this->host_()->scheduler_->set_timeout(this->host_()->ratgdo_, TIMEOUT_DOOR_MOVING_EXPIRY, DOOR_MOVING_TIMEOUT, [this]() {
+        this->host_()->scheduler_->set_timeout(this->parent_(), TIMEOUT_DOOR_MOVING_EXPIRY, DOOR_MOVING_TIMEOUT, [this]() {
             ESP_LOGD(TAG, "No door-at-rest status after the move; polling at the idle rate");
             this->host_()->flags_.door_moving = false;
         });
     } else {
-        this->host_()->scheduler_->cancel_timeout(this->host_()->ratgdo_, TIMEOUT_DOOR_MOVING_EXPIRY);
+        this->host_()->scheduler_->cancel_timeout(this->parent_(), TIMEOUT_DOOR_MOVING_EXPIRY);
     }
 }
 
 template <typename Host>
 void Secplus1Door<Host>::cancel_door_state_expiry()
 {
-    this->host_()->scheduler_->cancel_timeout(this->host_()->ratgdo_, TIMEOUT_DOOR_STATE_EXPIRY);
+    this->host_()->scheduler_->cancel_timeout(this->parent_(), TIMEOUT_DOOR_STATE_EXPIRY);
 }
 
 // A new command replaces what the last one still had queued: its next toggle is stale
@@ -178,7 +178,7 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
         } else if (this->host_()->door_state == DoorState::OPENING || this->host_()->door_state == DoorState::CLOSING) {
             this->set_door_moving(true);
         }
-        this->host_()->ratgdo_->received(door_state);
+        this->parent_()->received(door_state);
     }
 }
 
@@ -192,7 +192,7 @@ void Secplus1Door<Host>::start_wall_panel_search()
     this->host_()->flags_.wall_panel_starting = false;
     this->host_()->door_state = DoorState::UNKNOWN;
     this->host_()->light_state = LightState::UNKNOWN;
-    this->host_()->scheduler_->cancel_timeout(this->host_()->ratgdo_, TIMEOUT_WALL_PANEL_EMULATION);
+    this->host_()->scheduler_->cancel_timeout(this->parent_(), TIMEOUT_WALL_PANEL_EMULATION);
     this->wall_panel_emulation();
 }
 
@@ -219,7 +219,7 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
         }
 #endif
 
-        this->host_()->scheduler_->set_timeout(this->host_()->ratgdo_, TIMEOUT_WALL_PANEL_EMULATION, 2000, [this] {
+        this->host_()->scheduler_->set_timeout(this->parent_(), TIMEOUT_WALL_PANEL_EMULATION, 2000, [this] {
             this->wall_panel_emulation();
         });
         return;
@@ -235,7 +235,7 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
                 index = 15;
             }
         }
-        this->host_()->scheduler_->set_timeout(this->host_()->ratgdo_, TIMEOUT_WALL_PANEL_EMULATION, 250, [this, index] {
+        this->host_()->scheduler_->set_timeout(this->parent_(), TIMEOUT_WALL_PANEL_EMULATION, 250, [this, index] {
             this->wall_panel_emulation(index);
         });
     }
@@ -250,7 +250,7 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
             this->host_()->flags_.wall_panel_starting = true;
         }
         if (cmd.req == CommandType::TOGGLE_DOOR_RELEASE) {
-            this->host_()->ratgdo_->received(ButtonState::RELEASED);
+            this->parent_()->received(ButtonState::RELEASED);
         }
         return;
     } else if (cmd.req == CommandType::QUERY_DOOR_STATUS) {
@@ -274,7 +274,7 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
             this->host_()->maybe_light_state = light_state;
         } else {
             this->host_()->light_state = light_state;
-            this->host_()->ratgdo_->received(light_state);
+            this->parent_()->received(light_state);
         }
 
         LockState lock_state = to_LockState((~cmd.resp >> 3) & 1, LockState::UNKNOWN);
@@ -282,20 +282,20 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
             this->host_()->maybe_lock_state = lock_state;
         } else {
             this->host_()->lock_state = lock_state;
-            this->host_()->ratgdo_->received(lock_state);
+            this->parent_()->received(lock_state);
         }
     } else if (cmd.req == CommandType::OBSTRUCTION) {
         ObstructionState obstruction_state = cmd.resp == 0 ? ObstructionState::CLEAR : ObstructionState::OBSTRUCTED;
-        this->host_()->ratgdo_->received(obstruction_state);
+        this->parent_()->received(obstruction_state);
     } else if (cmd.req == CommandType::TOGGLE_LIGHT_PRESS) {
         // motion was detected, or the light toggle button was pressed
         // either way it's ok to trigger motion detection
         if (this->host_()->light_state == LightState::OFF) {
-            this->host_()->ratgdo_->received(MotionState::DETECTED);
+            this->parent_()->received(MotionState::DETECTED);
         }
     } else if (cmd.req == CommandType::TOGGLE_DOOR_PRESS) {
         this->set_door_moving(true);
-        this->host_()->ratgdo_->received(ButtonState::PRESSED);
+        this->parent_()->received(ButtonState::PRESSED);
     }
 }
 

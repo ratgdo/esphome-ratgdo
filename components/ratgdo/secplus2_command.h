@@ -60,6 +60,8 @@ struct Command {
     CommandType type() const { return static_cast<CommandType>(this->type_nibble_ & TYPE_MASK); }
     uint8_t nibble() const { return this->type_nibble_ >> NIBBLE_SHIFT; }
     void set_nibble(uint8_t nibble) { this->type_nibble_ = pack_(this->type(), nibble); }
+    // A door button press, not its release
+    bool is_door_press() const;
     bool operator==(const Command& other) const
     {
         return this->type_nibble_ == other.type_nibble_ && this->byte1 == other.byte1 && this->byte2 == other.byte2;
@@ -93,7 +95,7 @@ inline Command door_release(uint8_t action_nibble)
 {
     return Command(CommandType::DOOR_ACTION, action_nibble, DOOR_BUTTON_RELEASED, DOOR_ACTION_BYTE2);
 }
-inline bool is_door_press(const Command& cmd) { return cmd.type() == CommandType::DOOR_ACTION && cmd.byte1 == DOOR_BUTTON_PRESSED; }
+inline bool Command::is_door_press() const { return this->type() == CommandType::DOOR_ACTION && this->byte1 == DOOR_BUTTON_PRESSED; }
 
 // CLEAR_PAIRED_DEVICES numbers the kinds from 0 for remotes: one below PairedDevice, where 0 is ALL
 inline Command clear_paired_command(PairedDevice kind)
