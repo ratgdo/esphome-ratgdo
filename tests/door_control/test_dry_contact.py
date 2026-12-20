@@ -4,6 +4,10 @@ close output when one is fitted. Records main's behaviour with the real DryConta
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
+import pytest
+
 from .door import Door
 
 
@@ -475,29 +479,46 @@ def test_obstruction_while_closing_counts_the_position_up(dry: Door) -> None:
     assert dry.door_position == 1.0
 
 
-def test_obstruction_while_not_closing_changes_nothing(dry: Door) -> None:
+@pytest.mark.parametrize(
+    ("setup", "obstructed", "state"),
+    [
+        pytest.param(lambda d: d.close_limit(True), True, "CLOSED", id="closed"),
+        pytest.param(
+            lambda d: d.close_limit(True).close_limit(False).wait(2000),
+            True,
+            "OPENING",
+            id="opening",
+        ),
+        pytest.param(
+            lambda d: (
+                d.close_limit(True).close_limit(False).wait(2000).stop().wait(3000)
+            ),
+            True,
+            "STOPPED",
+            id="stopped",
+        ),
+        pytest.param(lambda d: d.open_limit(True), True, "OPEN", id="open"),
+        pytest.param(
+            lambda d: d.open_limit(True).open_limit(False).wait(1000),
+            False,
+            "CLOSING",
+            id="closing_sensor_clear",
+        ),
+    ],
+)
+def test_obstruction_while_not_closing_changes_nothing(
+    dry: Door, setup: Callable[[Door], Door], obstructed: bool, state: str
+) -> None:
     """Only a closing door reverses: at an end, opening or stopped, an obstruction is reported
     by the sensor alone, and a clear sensor while closing changes nothing.
     """
-
-    def unchanged_by(obstructed: bool = True) -> None:
-        m = dry.mark()
-        state = dry.state
-        dry.obstruction(obstructed)
-        assert dry.state == state, dry.trace(m)
-        assert dry.states(m) == [], dry.trace(m)
-        assert dry.actions(m) == [], dry.trace(m)
-
-    dry.durations(10, 10).close_limit(True)
-    unchanged_by()  # CLOSED
-    dry.close_limit(False).wait(2000)
-    unchanged_by()  # OPENING
-    dry.stop().wait(1000)
-    unchanged_by()  # STOPPED
-    dry.open_limit(True)
-    unchanged_by()  # OPEN
-    dry.open_limit(False).wait(1000)
-    unchanged_by(obstructed=False)  # CLOSING, sensor clear
+    setup(dry.durations(10, 10))
+    assert dry.state == state, dry.trace()
+    m = dry.mark()
+    dry.obstruction(obstructed)
+    assert dry.state == state, dry.trace(m)
+    assert dry.states(m) == [], dry.trace(m)
+    assert dry.actions(m) == [], dry.trace(m)
 
 
 def test_obstruction_during_a_move_to_a_position_sends_no_stop(dry: Door) -> None:
@@ -510,25 +531,24 @@ def test_obstruction_during_a_move_to_a_position_sends_no_stop(dry: Door) -> Non
     assert dry.state == "OPENING", dry.trace(m)
 
 
-def test_obstruction_while_stop_pending_stays_opening(dry: Door) -> None:
-    """The reversal supersedes the inferred stop scheduled by the earlier press."""
+@pytest.mark.parametrize(
+    "press",
+    [
+        pytest.param(lambda d: d.stop(), id="stop"),
+        pytest.param(lambda d: d.position(0.25), id="position"),
+    ],
+)
+def test_obstruction_while_a_press_is_pending_stays_opening(
+    dry: Door, press: Callable[[Door], Door]
+) -> None:
+    """The reversal supersedes the inferred stop scheduled by the earlier press, and the move
+    waiting behind it: no STOP or CLOSE follows.
+    """
     dry.durations(10, 10).obstruction_sensor().open_limit(True)
-    dry.open_limit(False).wait(3000).stop().wait(100)
+    press(dry.open_limit(False).wait(3000)).wait(100)
     m = dry.mark()
     dry.obstruction().wait(3000)
     assert dry.states(m) == ["OPENING"], dry.trace(m)
     assert dry.actions(m) == [], dry.trace(m)
     dry.open_limit(True)
-    assert dry.state == "OPEN"
-
-
-def test_obstruction_while_position_pending_sends_no_close(dry: Door) -> None:
-    """The reversal cancels the move waiting behind the earlier stop."""
-    dry.durations(10, 10).obstruction_sensor().open_limit(True)
-    dry.open_limit(False).wait(3000).position(0.25).wait(100)
-    m = dry.mark()
-    dry.obstruction().wait(3000)
-    assert dry.states(m) == ["OPENING"], dry.trace(m)
-    assert dry.actions(m) == [], dry.trace(m)
-    dry.open_limit(True)
-    assert dry.state == "OPEN"
+    assert dry.state == "OPEN", dry.trace(m)
