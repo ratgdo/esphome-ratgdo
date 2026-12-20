@@ -930,6 +930,11 @@ void dc_sp2_motor_on(FakeHost* h)
 {
     h->motor_state = esphome::ratgdo::MotorState::ON;
 }
+// ttc_countdown_shown(): 1 when the hub shows this countdown in this TtcState
+int dc_ttc_countdown_shown(int state, int seconds)
+{
+    return esphome::ratgdo::ttc_countdown_shown(static_cast<esphome::ratgdo::TtcState>(state), static_cast<uint16_t>(seconds));
+}
 // The time component's clock, in UTC epoch seconds (0: not set); it moves with the test's time
 void dc_set_clock(FakeHost* h, uint32_t epoch)
 {

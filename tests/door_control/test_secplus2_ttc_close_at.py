@@ -19,6 +19,8 @@ from .door import (
     TTC_ENABLED_COUNTING as COUNTING,
     TTC_ENABLED_HOLDING as HOLDING,
     TTC_ENABLED_READY as READY,
+    TTC_INITIALIZING_DISABLED as INIT_DISABLED,
+    TTC_INITIALIZING_ENABLED as INIT_ENABLED,
     TTC_REPLY_MS as REPLY_MS,
     Door,
     ttc_report,
@@ -194,3 +196,30 @@ def test_countdown_zero_while_ready_is_ignored(sp2: Door) -> None:
     ]
     assert sp2.transmits(m) == []
     assert sp2.published(m) == []
+
+
+# TtcState Unknown
+UNKNOWN = 0x00
+# The countdowns ttc_countdown_shown() takes, by state; none in the others
+SHOWN = {COUNTING: (0, 60), READY: (60,), HOLDING: (60,)}
+
+
+@pytest.mark.parametrize("seconds", [0, 60])
+@pytest.mark.parametrize(
+    "state",
+    [
+        COUNTING,
+        READY,
+        HOLDING,
+        DISABLED,
+        CLOSING_ALERT,
+        INIT_ENABLED,
+        INIT_DISABLED,
+        UNKNOWN,
+    ],
+)
+def test_countdown_shown_rule(sp2: Door, state: int, seconds: int) -> None:
+    """Any countdown while Counting, a nonzero one while Ready or Holding (counting starting)."""
+    assert bool(sp2.lib.dc_ttc_countdown_shown(state, seconds)) == (
+        seconds in SHOWN.get(state, ())
+    )

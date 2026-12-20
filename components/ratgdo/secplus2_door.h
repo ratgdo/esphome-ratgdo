@@ -77,7 +77,6 @@ public:
         const auto* ratgdo = this->parent_();
         const TtcState state = *ratgdo->ttc_state;
         if (state == TtcState::TTC_UNKNOWN) {
-            this->door_flags_.ttc_sync_querying = true;
             this->query_ttc_(CommandType::TTC_GET_STATE, TTC_QUERY_TRIES);
         }
         if (*ratgdo->ttc_limit == TTC_SECONDS_UNKNOWN) {
@@ -258,26 +257,26 @@ protected:
         TOGGLE_QUEUED, // its toggle is queued, not yet sent
         TOGGLE_SENT, // its toggle went out: TTC_STATE reports confirm it
         LIMIT_QUEUED, // a limit (or Off) is queued, not yet sent
-        LIMIT_SENT, // it went out; its read-back query waits for TTC_READ_BACK_MS or the line
+        LIMIT_SENT, // it went out; its read-back waits for TTC_READ_BACK_MS
+        LIMIT_READ_BACK_QUEUED, // its read-back query is queued: only that query going out moves on
         LIMIT_CONFIRMING, // its read-back query went out: the next TTC_LIMIT (TTC_STATE for Off) decides
     };
-    static_assert(static_cast<uint8_t>(TtcPhase::LIMIT_CONFIRMING) < (1 << 3), "every TtcPhase fits DoorFlags::ttc_phase (3 bits)");
+    static_assert(static_cast<uint8_t>(TtcPhase::LIMIT_CONFIRMING) < (1 << 4), "every TtcPhase fits DoorFlags::ttc_phase (4 bits)");
 
-    // The flags, with the last press's DoorAction
+    // Two bytes of flags: the two 4-bit fields share the first
     struct DoorFlags {
+        TtcPhase ttc_phase : 4;
+        uint8_t press_nibble : 4; // the last press's DoorAction, for its release
         bool release_pending : 1; // a press went out (press_code_, press_nibble): its release is next
         bool line_busy : 1; // the line is busy since line_busy_since_ms_, for the 10 s flush
         bool sync_probe_unanswered : 1; // a sync query went out at sync_probe_ms_ and no reply came since
         bool sync_settled : 1; // this sync got a reply or moved the rolling code on: no jump now
         bool collision_logged : 1; // this wait for the line logged its first collision
-        TtcPhase ttc_phase : 3;
-        uint8_t press_nibble : 4; // the last press's DoorAction, for its release
         bool ttc_hold_requested : 1; // what the hold request asks for
         bool ttc_state_seen : 1; // a TTC_STATE arrived since its toggle went out
         bool ttc_read_back_limit : 1; // a limit request's read-back asks for the limit, not the state
-        bool ttc_sync_querying : 1; // the sync's state queries are unanswered
-        bool ttc_read_back_due : 1; // a limit request's read-back query is queued, not yet sent
     };
+    static_assert(sizeof(DoorFlags) == 2, "DoorFlags packs into two bytes");
 
     // Largest first, so no padding is left between them
     uint32_t last_tx_ms_ { 0 };

@@ -181,6 +181,14 @@ inline constexpr bool ttc_is_disabled(TtcState state)
 {
     return state == TtcState::TTC_DISABLED || state == TtcState::TTC_INITIALIZING_DISABLED;
 }
+// A countdown the hub shows: any while Counting, and a nonzero one while Ready or Holding. The
+// opener sends its first countdown about 0.2 s before it reports Counting, and it does not count
+// while holding, so there the hold has ended
+inline constexpr bool ttc_countdown_shown(TtcState state, uint16_t seconds)
+{
+    return state == TtcState::TTC_ENABLED_COUNTING
+        || (seconds != 0 && (state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_HOLDING));
+}
 
 // The auto close times the "Auto close time" select offers, in its option order (the options in
 // select/__init__.py; TTC_LIMIT_OPTION_MINUTES in ratgdo_state.cpp). The first is Off, which
