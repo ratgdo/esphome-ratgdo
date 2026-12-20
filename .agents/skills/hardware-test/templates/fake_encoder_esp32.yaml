@@ -7,8 +7,15 @@
 #   struct and key) and syncs it, for boot cases with a saved count off an end; ratgdo saves the count
 #   only when it learns or snaps an end. Restart right after: ratgdo saves over it at its next end. A
 #   static_assert pins the struct layout; the driver checks ratgdo's `Encoder: loaded cal` boot line.
+#   read_saved_encoder(): logs ratgdo's saved encoder calibration (its direction bits too), as calib checks it.
+#   Uptime: the driver waits past safe_mode's boot-success save before encoder bursts.
 # It writes no preference unless set_saved_encoder is called. Never add this to a build for a board on a
 # real opener.
+sensor:
+  - platform: uptime
+    name: "Uptime"
+    update_interval: 10s
+
 switch:
   - platform: template
     name: "Enc soft stop"
@@ -125,3 +132,11 @@ api:
             s.max_calibrated = (uint8_t)max_cal;
             bool ok = pref.save(&s) && global_preferences->sync();
             ESP_LOGI("fakeenc", "saved encoder pref min=%d max=%d last=%d min_cal=%d max_cal=%d ok=%d", (int) mn, (int) mx, (int) last, (int) min_cal, (int) max_cal, ok);
+    - service: read_saved_encoder
+      then:
+        - lambda: |-
+            using Settings = esphome::ratgdo::RATGDOEncoderSettings;
+            auto pref = global_preferences->make_preference<Settings>(fnv1_hash("ratgdo_encoder"));
+            Settings s { };
+            bool ok = pref.load(&s);
+            ESP_LOGI("fakeenc", "read encoder pref min=%d max=%d last=%d min_cal=%d max_cal=%d ok=%d", (int) s.min, (int) s.max, (int) s.last, (int) s.min_calibrated, (int) s.max_calibrated, ok);

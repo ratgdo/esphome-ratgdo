@@ -94,7 +94,7 @@ single-wire bus and anything only a real opener reports must be tested on a real
 4. **Wait for the board to settle after a flash or reboot**: wait for the `Boot seems successful` log line
    (safe_mode, about 60 s after boot), then a few seconds more, before calibrating. Encoder bursts sent
    during the preference save that follows lose steps, so the calibration learns a range of a few steps
-   and spoils every later case.
+   and spoils every later case. `secplus2_encoder.py` waits for this itself, from the DUT's Uptime sensor.
 5. **Check each run was valid before reading it** (see "Invalid runs"). Discard and redo invalid ones;
    mention them only if they taught something.
 6. **Report** on the PR (below), then tell whoever asked, with the comment link.

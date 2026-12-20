@@ -593,21 +593,26 @@ def test_case_timeline_keeps_ratgdo_warnings_and_errors():
     ]
 
 
-@pytest.mark.parametrize("drop", [False, True])
-def test_only_a_valid_calibration_keeps_its_ends(tmp_path, capsys, monkeypatch, drop):
+def calib_run(tmp_path, monkeypatch, *, drop=False, low=0, min_cal=3, opens=True):
+    """A calib against a scripted DUT: the open, the full close and ratgdo's saved calibration."""
     run = new_run(tmp_path)
 
     async def nothing(*_args, **_kwargs):
         return None
 
-    async def seen(*_args, **_kwargs):
-        return True
+    async def logged(tag, pat, _timeout, since=None):
+        # the scripted DUT logs before each wait
+        return run.has(since or 0, tag, pat)
 
     async def cover(verb):
-        # the full close: both ends learned, at rest at the closed end
-        if verb != "close":
+        if verb == "open":
+            run.ev("A", "LOG", OPEN_PRESS)
+            if opens:
+                run.ev("A", "LOG", "[D][ratgdo:165]: Door state=OPEN")
             return
-        run.a.st["sensor:Encoder"] = "0.0"
+        # the full close: both ends learned, at rest at the closed end
+        run.ev("A", "LOG", CLOSE_PRESS)
+        run.a.st["sensor:Encoder"] = f"{low}.0"
         run.a.st["cover:Door"] = "pos=0.000 op=IDLE"
         run.ev("A", "LOG", "[D][ratgdo:165]: Door state=CLOSED")
         run.ev(
@@ -620,23 +625,129 @@ def test_only_a_valid_calibration_keeps_its_ends(tmp_path, capsys, monkeypatch, 
         run.ev(
             "A",
             "LOG",
-            "[D][ratgdo:1278]: Encoder: initial lower(min) boundary set to 0",
+            f"[D][ratgdo:1278]: Encoder: initial lower(min) boundary set to {low}",
+        )
+
+    async def action(name, **_values):
+        assert name == "read_saved_encoder"
+        run.ev(
+            "A",
+            "LOG",
+            f"[I][fakeenc:130]: read encoder pref min={low} max=120 last={low} "
+            f"min_cal={min_cal} max_cal=1 ok=1",
         )
 
     monkeypatch.setattr(drv.asyncio, "sleep", nothing)
+    monkeypatch.setattr(run, "wait_settled", nothing)
     monkeypatch.setattr(run.a, "button", nothing)
     monkeypatch.setattr(run.a, "cover", cover)
+    monkeypatch.setattr(run.a, "action", action)
     monkeypatch.setattr(run.b, "action", nothing)
-    monkeypatch.setattr(run, "wait_for", seen)
+    monkeypatch.setattr(run, "wait_for", logged)
+    return run
+
+
+@pytest.mark.parametrize(
+    ("kw", "word"),
+    [
+        ({}, "PASS"),
+        ({"drop": True}, "INVALID"),
+        # one count short of the fake's 120: a step was lost
+        ({"low": 1}, "FAIL"),
+        # ratgdo saved reverse_encoder=1 for a calib that counts up while opening
+        ({"min_cal": 7}, "FAIL"),
+        ({"opens": False}, "FAIL"),
+    ],
+)
+def test_only_a_valid_calibration_keeps_its_ends(
+    tmp_path, capsys, monkeypatch, kw, word
+):
+    run = calib_run(tmp_path, monkeypatch, **kw)
     asyncio.run(run.calib())
     run.f.close()
     out = capsys.readouterr().out
-    if drop:
-        assert "VERDICT calib: INVALID" in out
-        assert (run.closed_end, run.cal) == (None, None)
-    else:
-        assert "VERDICT calib: PASS" in out
+    assert f"VERDICT calib: {word}" in out
+    if word == "PASS":
         assert (run.closed_end, run.cal) == (0, [0, 120])
+    else:
+        assert (run.closed_end, run.cal) == (None, None)
+
+
+def test_saved_direction_problem():
+    saved = {"min": -120, "max": 0, "last": 0, "min_cal": 7, "max_cal": 1, "ok": 1}
+    assert drv.saved_direction_problem(saved, [-120, 0], -1) is None
+    assert "reverse_encoder" in drv.saved_direction_problem(saved, [-120, 0], 1)
+    assert "ends" in drv.saved_direction_problem(saved, [-119, 0], -1)
+    assert "could not be read" in drv.saved_direction_problem(None, [-120, 0], -1)
+    assert "could not be read" in drv.saved_direction_problem(
+        {**saved, "ok": 0}, [-120, 0], -1
+    )
+
+
+def test_sanity_with_no_door_state_is_invalid(tmp_path, capsys):
+    run = new_run(tmp_path)
+    asyncio.run(run.sanity())
+    run.ev("A", "LOG", "[D][ratgdo:165]: Door state=CLOSED")
+    asyncio.run(run.sanity())
+    run.ev("A", "LOG", "[D][ratgdo:165]: Door state=STOPPED")
+    asyncio.run(run.sanity())
+    run.f.close()
+    out = capsys.readouterr().out
+    assert "VERDICT sanity: INVALID" in out
+    assert "run `closed` first" in out
+    assert "VERDICT sanity: PASS" in out
+    assert "VERDICT sanity: FAIL" in out
+
+
+def test_wait_settled_waits_for_the_uptime(tmp_path, monkeypatch):
+    run = new_run(tmp_path)
+    seen = []
+
+    async def tick(_seconds):
+        seen.append(run.uptime())
+        run.a.st["sensor:Uptime"] = {None: "nan", "nan": "60.0"}.get(
+            run.a.st.get("sensor:Uptime"), "75.0"
+        )
+
+    monkeypatch.setattr(drv.asyncio, "sleep", tick)
+    asyncio.run(run.wait_settled())
+    run.f.close()
+    assert run.uptime() == 75.0
+    assert len(seen) == 3
+
+
+def test_wait_settled_gives_up_as_invalid(tmp_path, monkeypatch):
+    run = new_run(tmp_path)
+    run.a.st["sensor:Uptime"] = "20.0"
+
+    async def nothing(_seconds):
+        return None
+
+    monkeypatch.setattr(drv.asyncio, "sleep", nothing)
+    with pytest.raises(drv.SetupError, match="uptime never passed"):
+        asyncio.run(run.wait_settled(timeout=0))
+    run.f.close()
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_verbose_clears_log_ok_unless_established(tmp_path, monkeypatch, missing):
+    run = new_run(tmp_path)
+    dev = run.a
+    assert dev.log_ok
+
+    class Client:
+        def select_command(self, _key, _value):
+            raise ConnectionError("dropped before the select went out")
+
+    dev.c = Client()
+    if not missing:
+        dev.ent["sel:Log level"] = argparse.Namespace(key=3)
+        with pytest.raises(ConnectionError):
+            asyncio.run(dev.verbose())
+    else:
+        assert not asyncio.run(dev.verbose())
+    run.f.close()
+    assert not dev.log_ok
 
 
 def test_lost_steps_names_the_missing_stimulus(tmp_path):
@@ -918,11 +1029,19 @@ def test_last_door_state_reads_only_from_the_restart_on():
     assert drv.last_door_state(events, 1, "pos=0.000 op=IDLE") == "STOPPED"
 
 
-def test_a_dut_drop_moves_the_state_window(tmp_path):
+def test_a_dut_drop_moves_the_state_window(tmp_path, monkeypatch):
     run = new_run(tmp_path)
+
+    async def no_reopen(*_args):
+        return None
+
+    monkeypatch.setattr(run.a, "reopen", no_reopen)
     run.ev("A", "LOG", "[D][ratgdo:165]: Door state=OPEN")
+    # this script's own restart drop: the window moved at the press, the boot's states stay in it
+    run.a.closing = True
+    asyncio.run(run.a.on_stop(False))
     assert run.last_state() == "OPEN"
-    run.a.closing = True  # no reopen task
+    run.a.closing = False
     asyncio.run(run.a.on_stop(False))
     assert run.state_since == 1
     assert run.last_state() is None
@@ -1173,3 +1292,115 @@ def test_c6_view_keeps_its_subcases_across_the_resets(tmp_path, capsys, monkeypa
         "VERDICT c6-3",
     ]
     assert not any("c1" in line for line in out)
+
+
+def test_setup_checks_start_before_the_a80(tmp_path, capsys):
+    run = new_run(tmp_path)
+    m0 = run.mark("CASE c7 setup")
+    run.ev("B", "API", "connection lost, reconnecting")
+    m = run.mark("CASE c7 A80 after the settling steps")
+    run.verdict("c7", m, True, checks_since=m0)
+    run.verdict("c7x", m, True)
+    run.f.close()
+    out = capsys.readouterr().out
+    assert "VERDICT c7: INVALID" in out
+    assert "VERDICT c7x: PASS" in out
+
+
+def test_boot_lines_keep_their_place_in_time(tmp_path, monkeypatch):
+    run = new_run(tmp_path)
+    run.args.capture, run.args.serial_port = "serial_capture.py", "/dev/null"
+    real_sleep = asyncio.sleep
+
+    class Proc:
+        def __init__(self, argv):
+            self.cap = argv[4]
+            self.returncode = None
+
+        def poll(self):
+            return self.returncode
+
+    procs = []
+
+    def popen(argv):
+        procs.append(Proc(argv))
+        return procs[-1]
+
+    async def restart():
+        with open(procs[0].cap, "w") as f:
+            f.write("[10:00:00][D][ratgdo:165]: Door state=STOPPED\n[10:00:00]part")
+        await real_sleep(0.05)
+        run.ev("A", "API", "reconnected")
+        with open(procs[0].cap, "a") as f:
+            f.write("ial Encoder line\n")
+        procs[0].returncode = 0
+
+    async def short_sleep(_seconds):
+        await real_sleep(0.001)
+
+    monkeypatch.setattr(drv.subprocess, "Popen", popen)
+    monkeypatch.setattr(run.a, "restart", restart)
+    monkeypatch.setattr(drv.asyncio, "sleep", short_sleep)
+    code, lines = asyncio.run(run.capture_boot("c8a"))
+    run.f.close()
+    assert code == 0
+    assert len(lines) == 2
+    texts = [e[3] for e in run.events]
+    assert texts == [
+        "[10:00:00][D][ratgdo:165]: Door state=STOPPED",
+        "reconnected",
+        "[10:00:00]partial Encoder line",
+    ]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        # the collapsed try sent nothing and the STOPPED left ratgdo as the boot did
+        ((), "CLOSED", "PASS"),
+        # a Close alone went out: the door moved
+        ((CLOSE_PRESS,), "CLOSED", "INVALID"),
+        # back from the STOPPED, ratgdo no longer shows the boot's CLOSED
+        ((), "STOPPED", "INVALID"),
+    ],
+)
+def test_a_boot_a80_retry_needs_the_boot_state_back(
+    tmp_path, capsys, monkeypatch, case
+):
+    sent, state, verdict = case
+    run = new_run(tmp_path)
+    tries = []
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    async def a80():
+        tries.append(1)
+        if len(tries) == 1:
+            for line in sent:
+                run.ev("A", "LOG", line)
+            return False
+        run.ev("A", "LOG", OPEN_PRESS)
+        run.ev("A", "LOG", STOP_PRESS)
+        run.ev("A", "LOG", RX_STOPPED)
+        return True
+
+    async def fake_action(name, **values):
+        if name == "report" and values.get("door") == drv.STOPPED:
+            run.ev("A", "LOG", RX_STOPPED)
+            run.ev("A", "LOG", f"[D][ratgdo:165]: Door state={state}")
+
+    async def logged(tag, pat, _timeout, since=None):
+        return run.has(since or 0, tag, pat)
+
+    run.ev("A", "SERIAL", "[D][ratgdo:165]: Door state=CLOSED")
+    monkeypatch.setattr(drv.asyncio, "sleep", nothing)
+    monkeypatch.setattr(run, "a80", a80)
+    monkeypatch.setattr(run, "wait_for", logged)
+    monkeypatch.setattr(run.b, "action", fake_action)
+    asyncio.run(run.guarded("boot3a-a80", lambda: run.boot_a80("boot3a", True)))
+    run.f.close()
+    out = capsys.readouterr().out
+    assert f"VERDICT boot3a-a80: {verdict}" in out
+    if verdict == "INVALID":
+        assert len(tries) == 1
