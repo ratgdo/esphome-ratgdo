@@ -921,7 +921,7 @@ void dc_dry_close_limit(FakeHost* h, int state) { h->protocol_.set_close_limit(s
 void dc_dry_obstruction(FakeHost* h, int obstructed)
 {
     using esphome::ratgdo::ObstructionState;
-    h->protocol_.obstruction_changed(obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR);
+    h->protocol_.on_obstruction_state(obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR);
 }
 // The optional discrete open and close outputs
 void dc_dry_discrete_pins(FakeHost* h, int controls)

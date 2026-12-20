@@ -24,7 +24,7 @@ void DryContact::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGP
     this->limits_.close_limit_reached = 0;
     this->limits_.last_close_limit = 0;
     this->door_state_ = DoorState::UNKNOWN;
-    ratgdo->obstruction_state.subscribe([this](ObstructionState state) { this->obstruction_changed(state); });
+    ratgdo->obstruction_state.subscribe([this](ObstructionState state) { this->on_obstruction_state(state); });
 }
 
 void DryContact::loop()
