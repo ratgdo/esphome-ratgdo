@@ -90,7 +90,8 @@ single-wire bus and anything only a real opener reports must be tested on a real
    control. Re-check just before posting; if the head moved, compare the new diff and rerun what it touches.
    If the PR merges `main` mid test, the new merge base is the control. Compare the PR's own
    `components` diff (merge base to head) with the old head's to decide whether earlier rows still
-   stand; a "tests only" merge can still bring `main`'s firmware in (`git diff --stat OLD NEW -- components`).
+   stand: `git diff $(git merge-base origin/main OLD) OLD -- components` against the same for NEW. A
+   "tests only" merge can still bring `main`'s firmware in (`git diff --stat OLD NEW -- components`).
 2. **Write the cases first**: each with the stimulus, the expected result on the PR, and the result on
    `main` (what the PR fixes). `reference/recipes.md` has the cases used so far; reuse their letters.
 3. **Build both**, flash the control, run every case, flash the PR, run the same cases. Keep a serial

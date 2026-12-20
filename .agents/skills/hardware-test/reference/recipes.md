@@ -115,8 +115,9 @@ the PR touches how commands become pulses. A press that starts less than 500 ms 
 started merges into it (known `main` behaviour, the timings of ratgdo/esphome-ratgdo#806): space presses
 further apart unless the case is about that.
 
-Right after a boot, until the open limit has been seen, ratgdo never publishes CLOSING, so the first
-case after a boot is INVALID. Do one full move before the first judged case.
+On a limit switch build, right after a boot and until the open limit has been seen, ratgdo never
+publishes CLOSING, so a first case that judges a close is INVALID. Do one full move before the first
+judged case.
 
 ## Saved settings and reboots
 
