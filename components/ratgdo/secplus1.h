@@ -15,6 +15,7 @@
 #include "protocol.h"
 #include "ratgdo_state.h"
 #include "secplus1_door.h"
+#include "secplus1_transmit.h"
 
 namespace esphome {
 
@@ -36,17 +37,9 @@ static const TxPacket toggle_door = { 0x30, 0x31 };
 static const TxPacket toggle_light = { 0x32, 0x33 };
 static const TxPacket toggle_lock = { 0x34, 0x35 };
 
-struct TxCommand {
-    CommandType request;
-    uint32_t time;
-};
-
-struct FirstToSend {
-    bool operator()(const TxCommand l, const TxCommand r) const { return l.time > r.time; }
-};
-
-class Secplus1 final : public Secplus1Door<Secplus1> {
+class Secplus1 final : public Secplus1Door<Secplus1>, public Secplus1Transmit<Secplus1> {
     friend class Secplus1Door<Secplus1>;
+    friend class Secplus1Transmit<Secplus1>;
 
 public:
     void setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
@@ -77,18 +70,12 @@ protected:
     void print_tx_packet(const TxPacket& packet) const;
     optional<RxCommand> decode_packet(const RxPacket& packet) const;
 
-    void enqueue_transmit(CommandType cmd, uint32_t time = 0);
-    optional<CommandType> pending_tx();
-    optional<CommandType> pop_pending_tx();
-    bool do_transmit_if_pending();
-    void enqueue_command_pair(CommandType cmd);
     void transmit_byte(uint32_t value);
 #ifdef USE_ESP8266
     bool is_echo_(uint8_t ser_byte);
 #endif
 
     void toggle_light();
-    void toggle_lock();
     void query_status();
 
     // Pointers first (4-byte aligned)
