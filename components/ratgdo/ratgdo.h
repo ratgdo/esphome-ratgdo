@@ -624,6 +624,7 @@ namespace scheduler_ids {
         TIMEOUT_DOOR_MOVING_EXPIRY, // Secplus1's door_moving (#723)
         TIMEOUT_DOOR_CONFIRM_STATE, // Security+ 2.0: reads an OPEN or CLOSED the opener did not report
         TIMEOUT_TTC_QUERY, // Secplus2's TTC queries: the state at sync, and a hold or limit request's
+        TIMEOUT_TTC_ANSWER, // Secplus2's deferred answer to the opener's auto close check
     };
 } // namespace scheduler_ids
 

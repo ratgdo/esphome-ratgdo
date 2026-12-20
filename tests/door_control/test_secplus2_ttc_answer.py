@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from .door import (
+    TTC_ANSWER_DELAY_MS as DELAY_MS,
     TTC_DISABLED as DISABLED,
     TTC_ENABLED_COUNTING as COUNTING,
     TTC_ENABLED_HOLDING as HOLDING,
@@ -38,12 +39,37 @@ def test_check_while_counting_is_answered(sp2: Door) -> None:
     assert sp2.log_texts("auto close check", m) == [ANSWER_LOG]
 
 
-def test_answer_goes_out_at_once(sp2: Door) -> None:
+def test_answer_waits_for_a_wall_control_first(sp2: Door) -> None:
+    """The answer goes out DELAY_MS after the check, so a wall control that is there answers first."""
     counting(sp2)
     t0 = sp2.now
     m = sp2.mark()
     sp2.ttc_check().wait(1000)
-    assert [e.t - t0 for e in sp2.since(m, "tx")] == [0]
+    assert [e.t - t0 for e in sp2.since(m, "tx")] == [DELAY_MS]
+
+
+def test_wall_control_answer_inside_the_window_suppresses_ours(sp2: Door) -> None:
+    counting(sp2)
+    m = sp2.mark()
+    sp2.ttc_check().wait(DELAY_MS - 270).ttc_state(ACK).wait(60000)
+    assert sp2.transmits(m) == []
+    assert sp2.log_texts("auto close check", m) == [
+        "I A wall control answers the opener's auto close check; ratgdo will not"
+    ]
+
+
+def test_switch_turned_off_inside_the_window_answers_nothing(sp2: Door) -> None:
+    counting(sp2)
+    m = sp2.mark()
+    sp2.ttc_check().wait(100).ttc_answer(False).wait(1000)
+    assert sp2.transmits(m) == []
+
+
+def test_counting_ending_inside_the_window_answers_nothing(sp2: Door) -> None:
+    counting(sp2)
+    m = sp2.mark()
+    sp2.ttc_check().wait(100).ttc_state(HOLDING).wait(1000)
+    assert sp2.transmits(m) == []
 
 
 def test_switch_off_answers_nothing(sp2: Door) -> None:
@@ -87,11 +113,11 @@ def test_check_after_the_relay_window_is_answered(sp2: Door) -> None:
 
 
 def test_wall_control_answer_stops_ratgdo_answering(sp2: Door) -> None:
-    """Another device answered a check: a wall control is there, so ratgdo does not answer later
-    checks, and the opener never gets two answers again."""
+    """A wall control answered after ratgdo did (it was slower than the delay): it is there, so
+    ratgdo does not answer later checks, and the opener never gets two answers again."""
     counting(sp2)
     m = sp2.mark()
-    sp2.ttc_check().wait(50).ttc_state(ACK).wait(60000)
+    sp2.ttc_check().wait(DELAY_MS + 50).ttc_state(ACK).wait(60000)
     sp2.ttc_check().wait(1000)
     assert ttc_names(sp2, m) == [ANSWER]
 

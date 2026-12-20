@@ -20,6 +20,9 @@ static constexpr uint32_t TTC_READ_BACK_MS = 1500;
 // The opener passes on a TTC_GET_STATE it receives (with its own id) about 160 ms after it: one
 // this soon after ratgdo's own query is that, not the opener's own check
 static constexpr uint32_t TTC_RELAYED_QUERY_MS = 500;
+// ratgdo answers the opener's auto close check this long after it, so a wall control that is there
+// answers first (one seen answering stops ratgdo's answer)
+static constexpr uint32_t TTC_ANSWER_DELAY_MS = 300;
 
 // Secplus2's commands, sending, sync and status decoding, split out for the host tests (CRTP; Secplus2
 // on the device; definitions in secplus2_door_impl.h). Commands go out of a CommandQueue one packet
@@ -51,9 +54,9 @@ public:
     void set_ttc_limit(uint16_t seconds);
     // The "Answer auto close check" switch (off by default). While counting, the opener asks for
     // the TTC state on its own before it closes and turns auto close off when no wall control
-    // answers. With this on, ratgdo answers as a wall control does (TTC_STATE byte1 0x01), only
-    // while the state is Counting, never to a query that is its own passed on, and never once
-    // another device's answer was seen since boot
+    // answers. With this on, ratgdo answers as a wall control does (TTC_STATE byte1 0x01),
+    // TTC_ANSWER_DELAY_MS later, only while the state is Counting, never to a query that is its own
+    // passed on, and never once another device's answer was seen since boot
     void set_ttc_answer(bool answer) { this->door_flags_.ttc_answer = answer; }
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
@@ -106,6 +109,9 @@ protected:
     void ttc_countdown_received(uint16_t seconds);
     // A TTC_GET_STATE from the opener
     void ttc_check_received();
+    // Whether ratgdo may answer the opener's check now: checked when it arrives and again when the
+    // answer is due
+    bool ttc_may_answer_();
 
     // The only way a command goes out
     void queue_command(const Command& cmd);

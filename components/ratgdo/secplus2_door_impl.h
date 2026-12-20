@@ -544,7 +544,7 @@ void Secplus2Door<Host>::ttc_state_received(const Command& cmd)
         if (!this->door_flags_.ttc_wall_control_seen && this->door_flags_.ttc_answer) {
             ESP_LOGI(TAG, "A wall control answers the opener's auto close check; ratgdo will not");
         }
-        this->door_flags_.ttc_wall_control_seen = true;
+        this->door_flags_.ttc_wall_control_seen = true; // a pending answer checks it when due
         return;
     }
     const TtcState state = to_TtcState(cmd.byte1, TtcState::TTC_UNKNOWN);
@@ -638,19 +638,30 @@ void Secplus2Door<Host>::ttc_received(const Command& cmd)
 }
 
 template <typename Host>
+bool Secplus2Door<Host>::ttc_may_answer_()
+{
+    // Off, or a wall control is there to answer; and the opener checks before it closes, so only
+    // while counting
+    return this->door_flags_.ttc_answer && !this->door_flags_.ttc_wall_control_seen
+        && *this->parent_()->ttc_state == TtcState::TTC_ENABLED_COUNTING;
+}
+
+template <typename Host>
 void Secplus2Door<Host>::ttc_check_received()
 {
-    if (!this->door_flags_.ttc_answer || this->door_flags_.ttc_wall_control_seen) {
-        return; // off, or a wall control is there to answer
-    }
-    if (*this->parent_()->ttc_state != TtcState::TTC_ENABLED_COUNTING) {
-        return; // the opener checks before it closes, so only while counting
+    if (!this->ttc_may_answer_()) {
+        return;
     }
     if (this->host_()->loop_time() - this->ttc_query_sent_ms_ < TTC_RELAYED_QUERY_MS) {
         return; // ratgdo's own query, passed on by the opener
     }
-    ESP_LOGI(TAG, "Answering the opener's auto close check as a wall control");
-    this->queue_command(Command(CommandType::TTC_STATE, TTC_NIBBLE, TTC_WALL_CONTROL_ACK));
+    // Later, so a wall control that is there answers first
+    this->parent_()->set_timeout(scheduler_ids::TIMEOUT_TTC_ANSWER, TTC_ANSWER_DELAY_MS, [this] {
+        if (this->ttc_may_answer_()) {
+            ESP_LOGI(TAG, "Answering the opener's auto close check as a wall control");
+            this->queue_command(Command(CommandType::TTC_STATE, TTC_NIBBLE, TTC_WALL_CONTROL_ACK));
+        }
+    });
 }
 
 template <typename Host>

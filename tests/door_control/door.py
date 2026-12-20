@@ -732,6 +732,8 @@ TTC_UNDECODED = 0x05
 TTC_WALL_CONTROL_ACK = 0x01
 # A TTC_GET_STATE this soon after ratgdo's own is the opener passing it on
 TTC_RELAYED_QUERY_MS = 500
+# ratgdo answers the opener's auto close check this long after it
+TTC_ANSWER_DELAY_MS = 300
 # DoorAction, the nibble of a DOOR_ACTION press
 CLOSE, OPEN, TOGGLE, STOP, NO_DOOR_ACTION = 0, 1, 2, 3, 4
 # LightAction and LockAction: OFF and UNLOCK 0, ON and LOCK 1, TOGGLE 2
@@ -759,6 +761,7 @@ SP2_CONSTANTS = {
     "TTC_CLOSING_ALERT": TTC_CLOSING_ALERT,
     "TTC_WALL_CONTROL_ACK": TTC_WALL_CONTROL_ACK,
     "TTC_RELAYED_QUERY_MS": TTC_RELAYED_QUERY_MS,
+    "TTC_ANSWER_DELAY_MS": TTC_ANSWER_DELAY_MS,
     "CLOSE": CLOSE,
     "OPEN": OPEN,
     "TOGGLE": TOGGLE,
