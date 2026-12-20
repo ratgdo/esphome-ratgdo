@@ -381,3 +381,17 @@ def test_called_off_stop_at_the_estimates_end_keeps_it_there(dry: Door) -> None:
     stopped_near_open(dry)
     dry.close().wait(300).stop().wait(100).open().wait(1000)
     assert dry.door_position == 1.0, dry.trace()
+
+
+def test_called_off_discrete_reversal_sends_the_replacement(dry: Door) -> None:
+    """Discrete outputs, a door stopped mid-close: Close, then Open and Open inside the Close's
+    press. The second Open calls the first off and goes out in its place, reversing the door, as
+    ratgdo reports.
+    """
+    stopped_mid_close(dry.discrete_pins())
+    m = dry.mark()
+    start = dry.now
+    dry.close().wait(100).open().wait(100).open().wait(PRESSES_SETTLE_MS - 200)
+    assert dry.actions(m) == ["CLOSE", "OPEN"], dry.trace(m)
+    assert opener_presses(dry, m) == [start, start + NEXT_PRESS_MS], dry.trace(m)
+    assert dry.state == "OPENING", dry.trace(m)

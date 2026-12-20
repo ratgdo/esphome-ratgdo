@@ -749,6 +749,12 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
         this->host_()->door_position = this->host_()->door_start_position;
         this->host_()->cancel_position_sync_callbacks();
         this->set_resolved_door_state(DoorState::STOPPED);
+    } else if (this->host_()->flags_.press_reversed && this->moving_(state)) {
+        // The press would have reversed the door through its own output: it never went out, so
+        // the door still goes the way it went, from where this move's estimate began
+        this->host_()->flags_.press_reversed = false;
+        this->host_()->door_position = this->host_()->door_start_position;
+        this->set_resolved_door_state(state == DoorState::OPENING ? DoorState::CLOSING : DoorState::OPENING);
     } else if (this->moving_(state) && this->host_()->door_start_moving == 0 && *this->host_()->door_position != end) {
         // The press that would have stopped the door froze the estimate: the door never stopped,
         // so the move goes on from where it was frozen. An estimate already at the end stays there
@@ -870,6 +876,7 @@ void DoorControl<Host>::send_action_(DoorAction action)
 #else
     // Until the press goes out it can still be called off (door_command_removed())
     this->host_()->flags_.press_from_stopped = action != DoorAction::STOP && state == DoorState::STOPPED;
+    this->host_()->flags_.press_reversed = false;
     if (this->host_()->flags_.press_from_stopped) {
         // A pulse from a stop mid-travel starts the door again, and nothing reports it: record
         // where it goes. That also starts the position estimate, after any closing delay
@@ -881,7 +888,9 @@ void DoorControl<Host>::send_action_(DoorAction action)
         this->set_pending_(DoorPending::STOP);
     } else if (action != DoorAction::STOP && (state == DoorState::OPENING || state == DoorState::CLOSING)) {
         // An output of its own drives the moving door the way it names
-        this->set_resolved_door_state(action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING);
+        const DoorState way = action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING;
+        this->host_()->flags_.press_reversed = way != state;
+        this->set_resolved_door_state(way);
     }
 #endif
 #endif
