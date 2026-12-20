@@ -68,10 +68,13 @@ bool ttc_limit_is_option(uint16_t seconds)
 
 size_t ttc_limit_option_shown(TtcState state, uint16_t seconds)
 {
-    if (seconds == TTC_SECONDS_UNKNOWN) {
+    if (ttc_is_disabled(state)) {
+        return 0;
+    }
+    if (state == TtcState::TTC_UNKNOWN || seconds == TTC_SECONDS_UNKNOWN) {
         return TTC_LIMIT_OPTION_COUNT;
     }
-    if (state == TtcState::TTC_DISABLED || seconds == 0) {
+    if (seconds == 0) {
         return 0;
     }
     // The nearest time; a later one only wins when strictly nearer, so a tie keeps the shorter

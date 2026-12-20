@@ -18,6 +18,7 @@ from .door import (
     TTC_ENABLED_COUNTING as COUNTING,
     TTC_ENABLED_HOLDING as HOLDING,
     TTC_ENABLED_READY as READY,
+    TTC_INITIALIZING_DISABLED as INIT_DISABLED,
     TTC_INITIALIZING_ENABLED,
     TTC_LIMIT_QUERY_PACKET as LIMIT_QUERY,
     TTC_QUERY_PACKET as STATE_QUERY,
@@ -108,6 +109,30 @@ def test_disabled_state_shows_off(sp2: Door) -> None:
     m = sp2.mark()
     sp2.ttc_state(DISABLED)
     assert published(sp2, m) == ["ttc Disabled", "select 0"]
+
+
+def test_init_disabled_shows_off(sp2: Door) -> None:
+    """Init (disabled) after an opener reboot is off too, whatever limit the opener keeps."""
+    sp2.ttc_state(READY).ttc_limit(BEFORE)
+    m = sp2.mark()
+    sp2.ttc_state(INIT_DISABLED)
+    assert published(sp2, m) == ["ttc Init (disabled)", "select 0"]
+
+
+def test_disabled_with_the_limit_unknown_shows_off(sp2: Door) -> None:
+    m = sp2.mark()
+    sp2.ttc_state(DISABLED)
+    assert published(sp2, m) == ["ttc Disabled", "select 0"]
+
+
+def test_limit_before_any_state_shows_no_time(sp2: Door) -> None:
+    """The limit alone does not say auto close is on: no time until the state is known."""
+    m = sp2.mark()
+    sp2.ttc_limit(BEFORE)
+    assert published(sp2, m) == [f"limit {BEFORE}"]
+    m = sp2.mark()
+    sp2.ttc_state(READY)
+    assert published(sp2, m)[-1] == "select 10"
 
 
 def test_limit_while_disabled_keeps_the_select_off(sp2: Door) -> None:
@@ -333,6 +358,48 @@ def test_set_from_disabled_that_stays_disabled_snaps_back(sp2: Door) -> None:
     assert published(sp2, m)[-1] == "select 0"
 
 
+def test_set_from_disabled_not_confirmed_by_init_disabled(sp2: Door) -> None:
+    """Init (disabled) is auto close still off: a time is not confirmed by it."""
+    idle(sp2, DISABLED)
+    m = sp2.mark()
+    set_and_read_back(sp2, 300, 300).wait(REPLY_MS).ttc_state(INIT_DISABLED).wait(60000)
+    assert sp2.log_texts("not confirmed", m) == [
+        "W TTC limit 300s not confirmed: the opener reports TTC Init (disabled)"
+    ]
+    assert published(sp2, m)[-1] == "select 0"
+
+
+def test_set_from_init_disabled_needs_ttc_back_on(sp2: Door) -> None:
+    """A matching limit read back while Init (disabled) is cached reads the state next."""
+    idle(sp2, INIT_DISABLED)
+    m, t0 = sp2.mark(), sp2.now
+    set_and_read_back(sp2, 300, 300).wait(60000)
+    assert ttc_packets(sp2, m, t0)[:3] == [
+        f"0 {set_packet(300)}",
+        f"{CONFIRM_MS} {LIMIT_QUERY}",
+        f"{CONFIRM_MS + GAP_MS} {STATE_QUERY}",
+    ]
+    assert "D TTC limit 300s read back; reading the TTC state" in sp2.log_texts(
+        " TTC limit", m
+    )
+
+
+def test_off_confirmed_by_init_disabled(sp2: Door) -> None:
+    idle(sp2)
+    m = sp2.mark()
+    sp2.ttc_set_limit(0).wait(CONFIRM_MS + REPLY_MS).ttc_state(INIT_DISABLED).wait(
+        60000
+    )
+    assert sp2.log_texts(" TTC limit", m)[-1] == "D TTC limit 0s confirmed"
+
+
+def test_limit_read_again_when_ttc_comes_back_on_from_init_disabled(sp2: Door) -> None:
+    sp2.ttc_state(INIT_DISABLED).ttc_limit(BEFORE)
+    m = sp2.mark()
+    sp2.ttc_state(READY).wait(1000)
+    assert sp2.transmits(m, codes=False) == [LIMIT_QUERY]
+
+
 def test_off_not_confirmed_snaps_back_without_resend(sp2: Door) -> None:
     idle(sp2)
     m, t0 = sp2.mark(), sp2.now
@@ -416,7 +483,6 @@ def test_set_refused_while_a_door_command_waits(sp2: Door) -> None:
         (COUNTING, "Counting"),
         (CLOSING_ALERT, "Closing alert"),
         (TTC_INITIALIZING_ENABLED, "Init (enabled)"),
-        (UNDECODED, "Unknown"),
     ],
 )
 def test_set_refused_unless_ttc_is_idle(sp2: Door, state: int, label: str) -> None:
@@ -424,6 +490,27 @@ def test_set_refused_unless_ttc_is_idle(sp2: Door, state: int, label: str) -> No
     m = sp2.mark()
     sp2.ttc_set_limit(300)
     assert_refused(sp2, m, f"W TTC limit not sent: TTC state is {label}")
+
+
+def test_set_refused_while_the_ttc_state_is_unknown(sp2: Door) -> None:
+    """Refused, and with the state unknown the select shows no time to go back to."""
+    idle(sp2, UNDECODED)
+    m = sp2.mark()
+    sp2.ttc_set_limit(300).wait(60000)
+    assert sp2.transmits(m) == []
+    assert sp2.log_texts("TTC limit not sent", m) == [
+        "W TTC limit not sent: TTC state is Unknown"
+    ]
+    assert published(sp2, m) == [f"limit {BEFORE}"]
+
+
+def test_set_refused_while_the_motor_runs(sp2: Door) -> None:
+    """MOTOR_ON from a move started elsewhere, its status report not here yet. Not every opener
+    sends it, so it only adds to the door check."""
+    idle(sp2).sp2_motor_on()
+    m = sp2.mark()
+    sp2.ttc_set_limit(300)
+    assert_refused(sp2, m, "W TTC limit not sent: the motor is running")
 
 
 def test_set_refused_while_holding(sp2: Door) -> None:
@@ -457,6 +544,29 @@ def test_queued_set_dropped_when_an_open_goes_out_first(sp2: Door) -> None:
         "W TTC limit not sent: the door is OPENING"
     ]
     assert published(sp2, m) == [f"limit {BEFORE}", "select 10"]
+
+
+def test_queued_set_dropped_when_the_motor_starts(sp2: Door) -> None:
+    idle(sp2).line_busy()
+    m = sp2.mark()
+    sp2.ttc_set_limit(300).sp2_motor_on().line_busy(False).wait(60000)
+    assert sp2.transmits(m) == []
+    assert sp2.log_texts("TTC limit not sent", m) == [
+        "W TTC limit not sent: the motor is running"
+    ]
+
+
+def test_dropped_set_leaves_no_busy_line_behind(sp2: Door) -> None:
+    """A set that waited on a busy line and is then dropped empties the queue: the next packet,
+    long after, survives one collision instead of being flushed as a 10 s stuck line."""
+    idle(sp2).line_busy()
+    # The countdown first, so Counting queues no countdown query: the set is all that is queued
+    sp2.ttc_set_limit(300).wait(100).ttc_countdown(600).ttc_state(COUNTING).wait(15000)
+    m = sp2.mark()
+    # Not a door command: DoorControl clears the busy line itself before queuing one
+    sp2.ttc_hold(True).wait(50).line_busy(False).wait(100)
+    assert sp2.transmits(m, codes=False) == [STATE_QUERY]
+    assert sp2.log_texts("Line busy", m) == []
 
 
 def test_queued_set_dropped_when_counting_starts(sp2: Door) -> None:

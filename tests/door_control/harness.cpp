@@ -888,6 +888,7 @@ int dc_const(const char* name)
         { "TTC_ENABLED_HOLDING", static_cast<int>(TtcState::TTC_ENABLED_HOLDING) },
         { "TTC_ENABLED_READY", static_cast<int>(TtcState::TTC_ENABLED_READY) },
         { "TTC_INITIALIZING_ENABLED", static_cast<int>(TtcState::TTC_INITIALIZING_ENABLED) },
+        { "TTC_INITIALIZING_DISABLED", static_cast<int>(TtcState::TTC_INITIALIZING_DISABLED) },
         { "TTC_CLOSING_ALERT", static_cast<int>(TtcState::TTC_CLOSING_ALERT) },
         { "CLOSE", static_cast<int>(DoorAction::CLOSE) },
         { "OPEN", static_cast<int>(DoorAction::OPEN) },

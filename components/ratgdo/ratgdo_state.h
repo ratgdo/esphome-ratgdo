@@ -175,6 +175,11 @@ static_assert(TtcStateLabels::COUNT == static_cast<uint8_t>(TtcState::TTC_INITIA
 
 // The hold switch is on in this state only
 inline constexpr bool ttc_is_holding(TtcState state) { return state == TtcState::TTC_ENABLED_HOLDING; }
+// Auto close is off: Disabled, or Init (disabled) after an opener reboot
+inline constexpr bool ttc_is_disabled(TtcState state)
+{
+    return state == TtcState::TTC_DISABLED || state == TtcState::TTC_INITIALIZING_DISABLED;
+}
 
 // The auto close times the "Auto close time" select offers, in its option order (the options in
 // select/__init__.py; TTC_LIMIT_OPTION_MINUTES in ratgdo_state.cpp). The first is Off, which
@@ -184,10 +189,11 @@ static constexpr uint8_t TTC_LIMIT_OPTION_COUNT = 9;
 uint16_t ttc_limit_option_seconds(size_t index);
 // Whether these seconds are one of the options
 bool ttc_limit_is_option(uint16_t seconds);
-// The option the select shows: Off whenever TTC is Disabled (the opener can keep a limit while
-// disabled) or the limit is 0, otherwise the time nearest the limit (the shorter on a tie), so a
-// custom limit set at a wall control shows close to what it is. TTC_LIMIT_OPTION_COUNT while the
-// limit is unknown
+// The option the select shows: Off whenever TTC is disabled (either disabled state; the opener can
+// keep a limit while disabled) or the limit is 0, otherwise the time nearest the limit (the shorter
+// on a tie), so a custom limit set at a wall control shows close to what it is.
+// TTC_LIMIT_OPTION_COUNT (nothing shown) until both the state and the limit are known, unless the
+// state is disabled
 size_t ttc_limit_option_shown(TtcState state, uint16_t seconds);
 
 // Obstruction sensor checks (obstruction_loop(), and the dry contact beam break check)
