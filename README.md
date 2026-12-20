@@ -86,7 +86,7 @@ substitutions:
     inverted: true
 ```
 
-Set `inverted: false` instead to keep the new behaviour and silence the warning.
+To keep the new behaviour and silence the warning, leave out `mode` and set `inverted: false`, as in the first example above.
 
 ### Security+ 1.0 opener with no wall panel
 
