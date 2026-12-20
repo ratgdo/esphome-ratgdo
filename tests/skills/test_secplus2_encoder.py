@@ -1,5 +1,8 @@
 """Tests for the hardware-test skill's secplus2_encoder.py: packet decoding, verdicts and case names."""
 
+import argparse
+import asyncio
+
 import pytest
 import secplus2_encoder as drv  # the path comes from conftest.py
 
@@ -186,3 +189,58 @@ def test_case_timeline_decodes_both_sides_from_case_to_verdict():
     ]
     with pytest.raises(SystemExit, match="no case c2"):
         drv.case_timeline(lines, "c2")
+
+
+def test_parse_saved_pref_reads_the_dut_line():
+    line = (
+        "[I][fakeenc:115]: saved encoder pref min=-120 max=0 last=-1 min_cal=3 "
+        "max_cal=1 ok=1"
+    )
+    assert drv.parse_saved_pref(line) == {
+        "min": -120,
+        "max": 0,
+        "last": -1,
+        "min_cal": 3,
+        "max_cal": 1,
+        "ok": 1,
+    }
+    failed = line.replace("ok=1", "ok=0")
+    assert drv.parse_saved_pref(failed)["ok"] == 0
+    assert drv.parse_saved_pref("[D][ratgdo:165]: Door state=CLOSED") is None
+
+
+def test_boot_capture_needs_a_clean_exit_and_a_door_state():
+    boot = [
+        "[I][app:100]: Running through setup()",
+        "[D][ratgdo:165]: Door state=STOPPED",
+        "[D][ratgdo:165]: Door state=CLOSED",
+    ]
+    assert drv.boot_states(boot) == ["STOPPED", "CLOSED"]
+    assert drv.boot_capture_ok(0, boot)
+    assert not drv.boot_capture_ok(1, boot)
+    assert not drv.boot_capture_ok(None, boot)
+    assert not drv.boot_capture_ok(0, boot[:1])
+    assert not drv.boot_capture_ok(0, [])
+
+
+def test_a_setup_error_makes_the_case_invalid(tmp_path, capsys):
+    args = argparse.Namespace(
+        out=str(tmp_path / "run.txt"), dut="dut", fake="fake", key=None, fake_key=None
+    )
+    run = drv.Run(args)
+
+    async def fails_in_setup():
+        raise drv.SetupError("could not reset to CLOSED at the closed end")
+
+    async def fails_after_verdict():
+        run.verdict("c1", len(run.events), True)
+        raise drv.SetupError("A not connected for cover close")
+
+    asyncio.run(run.guarded("m1", fails_in_setup))
+    asyncio.run(run.guarded("c1", fails_after_verdict))
+    run.f.close()
+    out = capsys.readouterr().out
+    assert "VERDICT m1: INVALID" in out
+    assert "(could not reset to CLOSED at the closed end)" in out
+    assert out.count("VERDICT c1:") == 1
+    assert "c1: setup failed after the verdict (A not connected" in out

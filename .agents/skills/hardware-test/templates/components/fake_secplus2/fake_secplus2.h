@@ -19,6 +19,8 @@ struct Ev {
     uint8_t a;
     uint8_t b;
     bool door; // part of the door model's plan: cancelled by a new press, report() or play()
+    uint32_t blocked_since; // when a busy line first held this event back (0: not held)
+    bool blocked_warned;
 };
 
 class FakeSecplus2 : public Component {
@@ -51,7 +53,7 @@ protected:
     void handle_(uint32_t rolling, uint64_t fixed, uint32_t data);
     void door_action_(uint8_t action);
     void start_move_(bool opening);
-    void schedule_(uint32_t delay, EvKind kind, uint8_t a, uint8_t b, bool door);
+    bool schedule_(uint32_t delay, EvKind kind, uint8_t a, uint8_t b, bool door);
     bool fire_(Ev& ev);
     bool send_(uint16_t cmd, uint8_t nibble, uint8_t byte1, uint8_t byte2);
     bool line_busy_();
@@ -83,6 +85,7 @@ protected:
     int rx_n_ { 0 };
     uint32_t rx_sync_ { 0 };
     uint32_t rx_last_ms_ { 0 };
+    bool line_was_busy_ { false }; // the last send_() found the line busy
     Ev evs_[32] { };
 };
 

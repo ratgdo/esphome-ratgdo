@@ -55,7 +55,8 @@ bool FakeSecplus2::line_busy_()
 
 bool FakeSecplus2::send_(uint16_t cmd, uint8_t nibble, uint8_t byte1, uint8_t byte2)
 {
-    if (this->line_busy_())
+    this->line_was_busy_ = this->line_busy_();
+    if (this->line_was_busy_)
         return false;
     uint64_t fixed = ((uint64_t)(cmd & ~0xff) << 24) | this->client_id_;
     uint32_t data = ((uint32_t)byte2 << 24) | ((uint32_t)byte1 << 16) | ((uint32_t)(nibble & 0xf) << 8) | (cmd & 0xff);
@@ -106,15 +107,16 @@ void FakeSecplus2::apply_door_(uint8_t door)
     }
 }
 
-void FakeSecplus2::schedule_(uint32_t delay, EvKind kind, uint8_t a, uint8_t b, bool door)
+bool FakeSecplus2::schedule_(uint32_t delay, EvKind kind, uint8_t a, uint8_t b, bool door)
 {
     for (auto& ev : this->evs_) {
         if (ev.kind == EV_NONE) {
-            ev = Ev { millis() + delay, kind, a, b, door };
-            return;
+            ev = Ev { millis() + delay, kind, a, b, door, 0, false };
+            return true;
         }
     }
     ESP_LOGW(TAG, "event queue full");
+    return false;
 }
 
 void FakeSecplus2::cancel_plan()
@@ -174,7 +176,24 @@ void FakeSecplus2::loop()
     for (auto& ev : this->evs_) {
         if (ev.kind != EV_NONE && (int32_t)(now - ev.due) >= 0) {
             Ev copy = ev;
+            this->line_was_busy_ = false;
             bool done = this->fire_(ev);
+            if (!done && this->line_was_busy_) {
+                // ratgdo keeps the line busy: say so once per event if that holds it back over 500 ms
+                if (ev.blocked_since == 0)
+                    ev.blocked_since = now | 1;
+                else if (!ev.blocked_warned && now - ev.blocked_since > 500) {
+                    ESP_LOGW(TAG, "event %u (a=%u) held back %u ms by a busy line", ev.kind, ev.a,
+                        (unsigned)(now - ev.blocked_since));
+                    ev.blocked_warned = true;
+                }
+            } else {
+                if (ev.blocked_warned)
+                    ESP_LOGW(TAG, "event %u (a=%u) went out after %u ms on a busy line", ev.kind, ev.a,
+                        (unsigned)(now - ev.blocked_since));
+                ev.blocked_since = 0;
+                ev.blocked_warned = false;
+            }
             if (done) {
                 if (ev.kind == copy.kind && ev.due == copy.due)
                     ev.kind = EV_NONE;
@@ -336,25 +355,44 @@ void FakeSecplus2::set_auto(bool on)
 void FakeSecplus2::play(const std::string& spec)
 {
     this->cancel_plan();
-    const char* p = spec.c_str();
+    const char* const start = spec.c_str();
+    const char* p = start;
+    std::string scheduled;
     while (*p) {
+        const char* token = p;
         char* end;
         long ms = strtol(p, &end, 10);
-        if (*end != ':')
+        if (end == p || *end != ':' || ms < 0) {
+            ESP_LOGW(TAG, "play: malformed token at offset %d in '%s', stopped there", (int)(token - start), start);
             break;
+        }
         p = end + 1;
         if (*p == 'M') {
-            this->schedule_(ms, EV_MOTOR, 0, 0, true);
             p++;
+            if (this->schedule_(ms, EV_MOTOR, 0, 0, true))
+                scheduled.append(token, p - token).append(",");
         } else {
             long d = strtol(p, &end, 10);
-            this->schedule_(ms, EV_STATUS, (uint8_t)d, 0, true);
+            if (end == p) {
+                ESP_LOGW(TAG, "play: no door nibble at offset %d in '%s', stopped there", (int)(p - start), start);
+                break;
+            }
             p = end;
+            if (d < 1 || d > 5)
+                ESP_LOGW(TAG, "play: door nibble %ld at offset %d is not 1-5, skipped", d, (int)(token - start));
+            else if (this->schedule_(ms, EV_STATUS, (uint8_t)d, 0, true))
+                scheduled.append(token, p - token).append(",");
         }
-        if (*p == ',')
+        if (*p == ',') {
             p++;
+        } else if (*p) {
+            ESP_LOGW(TAG, "play: expected ',' at offset %d in '%s', stopped there", (int)(p - start), start);
+            break;
+        }
     }
-    ESP_LOGI(TAG, "play %s", spec.c_str());
+    if (!scheduled.empty())
+        scheduled.pop_back();
+    ESP_LOGI(TAG, "play scheduled '%s'", scheduled.c_str());
 }
 
 } // namespace esphome::fake_secplus2

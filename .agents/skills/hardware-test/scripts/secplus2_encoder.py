@@ -108,6 +108,13 @@ VIEW_KEEP = (
 BOOT_LINES = re.compile(
     r"Door state=|Door never left|STATUS|Encoder|Sync|boundary|calibration|everse|nibble=3"
 )
+SAVED_PREF = re.compile(
+    r"saved encoder pref min=(-?\d+) max=(-?\d+) last=(-?\d+) min_cal=(\d+) max_cal=(\d+) ok=(\d)"
+)
+
+
+class SetupError(Exception):
+    """The bench could not be set up for a case: the case is INVALID, not FAIL."""
 
 
 def decode_tx(text: str) -> str | None:
@@ -137,6 +144,29 @@ def decode_rx(text: str) -> str | None:
         nibble = int(m[5], 16)
         return f"{m[2]} door={DOOR.get(nibble, nibble)}"
     return m[2]
+
+
+def parse_saved_pref(text: str) -> dict[str, int] | None:
+    """fake_encoder_esp32.yaml's `saved encoder pref min=.. max=.. last=.. min_cal=.. max_cal=.. ok=..` line."""
+    m = SAVED_PREF.search(text)
+    if not m:
+        return None
+    keys = ("min", "max", "last", "min_cal", "max_cal", "ok")
+    return dict(zip(keys, map(int, m.groups()), strict=True))
+
+
+def boot_states(lines: list[str]) -> list[str]:
+    """ratgdo's `Door state=` changes in captured serial lines."""
+    return [
+        re.search(r"Door state=(\w+)", line)[1]
+        for line in lines
+        if "Door state=" in line and "[ratgdo:" in line
+    ]
+
+
+def boot_capture_ok(returncode: int | None, lines: list[str]) -> bool:
+    """Did serial_capture.py exit cleanly and catch at least one of ratgdo's door states?"""
+    return returncode == 0 and bool(boot_states(lines))
 
 
 def door_presses(events: list, since: int = 0) -> list[str]:
@@ -332,18 +362,24 @@ class Dev:
         self.closing = False  # set before this script's own disconnect
         self.reopening = None
 
-    async def open(self) -> None:
+    async def open(self, tries: int = 60) -> None:
         self.closing = False
-        self.c = await connect(self.host, self.key, on_stop=self.on_stop)
+        self.c = await connect(self.host, self.key, tries, on_stop=self.on_stop)
+        try:
+            ents, svcs = await self.c.list_entities_services()
+            for e in ents:
+                if kind := self.KINDS.get(type(e)):
+                    self.ent[f"{kind}:{e.name}"] = e
+                    self.keys[e.key] = f"{kind}:{e.name}"
+            self.svc = {s.name: s for s in svcs}
+            self.c.subscribe_states(self.on_state)
+            self.c.subscribe_logs(self.on_log, log_level=LogLevel.LOG_LEVEL_VERBOSE)
+        except Exception:
+            self.closing = True
+            with contextlib.suppress(Exception):
+                await self.c.disconnect()
+            raise
         self.connected = True
-        ents, svcs = await self.c.list_entities_services()
-        for e in ents:
-            if kind := self.KINDS.get(type(e)):
-                self.ent[f"{kind}:{e.name}"] = e
-                self.keys[e.key] = f"{kind}:{e.name}"
-        self.svc = {s.name: s for s in svcs}
-        self.c.subscribe_states(self.on_state)
-        self.c.subscribe_logs(self.on_log, log_level=LogLevel.LOG_LEVEL_VERBOSE)
 
     def verbose(self) -> None:
         """ratgdo's Log level select to Verbose, for the packet lines (none on the fake)."""
@@ -352,29 +388,48 @@ class Dev:
 
     async def on_stop(self, _expected: bool) -> None:
         self.connected = False
-        if self.closing:
+        if self.closing or (self.reopening and not self.reopening.done()):
             return
         # a Wi-Fi roam scan or a reboot drops the connection; follow the device back
         self.run.ev(self.tag, "API", "connection lost, reconnecting")
         self.reopening = asyncio.get_running_loop().create_task(self.reopen())
 
-    async def reopen(self) -> None:
-        await asyncio.sleep(1)
-        await self.open()
-        self.verbose()
-        self.run.ev(self.tag, "API", "reconnected")
+    async def reopen(self, timeout: float = 60) -> None:
+        """Connect again until `timeout`; each failure goes into the run's log, never out of the task."""
+        end = time.time() + timeout
+        while True:
+            await asyncio.sleep(1)
+            try:
+                await self.open(tries=5)
+            # connect() gives up with SystemExit; that must not end the run from a task
+            except (Exception, SystemExit) as err:
+                self.run.ev(self.tag, "API", f"reconnect failed: {err!r}")
+                if time.time() >= end:
+                    self.run.mark(
+                        f"{self.tag}: gave up reconnecting after {timeout:.0f} s"
+                    )
+                    return
+                continue
+            self.verbose()
+            self.run.ev(self.tag, "API", "reconnected")
+            return
 
     async def restart(self) -> None:
         """Press Restart and connect again once the device is back."""
-        await self.wait_connected()
+        await self.button("Restart")
         self.closing = True
-        self.button("Restart")
         await asyncio.sleep(3)
         with contextlib.suppress(Exception):
             await self.c.disconnect()
+        self.connected = False
         await asyncio.sleep(2)
         self.st = {}
-        await self.open()
+        try:
+            await self.open()
+        except SystemExit as err:
+            raise SetupError(
+                f"{self.tag} did not come back after Restart: {err}"
+            ) from None
         self.verbose()
 
     async def wait_connected(self, timeout: float = 60) -> bool:
@@ -382,6 +437,10 @@ class Dev:
         while not self.connected and time.time() < end:
             await asyncio.sleep(0.5)
         return self.connected
+
+    async def require_connected(self, what: str) -> None:
+        if not await self.wait_connected():
+            raise SetupError(f"{self.tag} not connected for {what}")
 
     def on_log(self, msg) -> None:
         self.run.ev(self.tag, "LOG", log_text(msg))
@@ -401,13 +460,15 @@ class Dev:
             self.run.ev(self.tag, "ST", f"{name} {value}")
 
     async def action(self, name: str, **values) -> None:
-        await self.wait_connected()
+        await self.require_connected(f"action {name}")
         await execute(self.c, self.svc[name], values)
 
-    def button(self, name: str) -> None:
+    async def button(self, name: str) -> None:
+        await self.require_connected(f"button {name}")
         self.c.button_command(self.ent[f"btn:{name}"].key)
 
-    def cover(self, verb: str) -> None:
+    async def cover(self, verb: str) -> None:
+        await self.require_connected(f"cover {verb}")
         key = self.ent["cover:Door"].key
         if verb == "open":
             self.c.cover_command(key, position=1.0)
@@ -454,12 +515,22 @@ class Run:
         return Path(self.args.out).resolve().parent / f"secplus2-{self.a.host}.json"
 
     def load(self) -> None:
+        """The learned ends from an earlier run. No file is a fresh bench; a broken one is reported."""
+        path = self.statefile()
+        self.closed_end, self.closed_dir, self.cal = self.enc(), 1, None
+        if not path.exists():
+            return
         try:
-            d = json.loads(self.statefile().read_text())
-            self.closed_end, self.closed_dir = d["closed_end"], d["closed_dir"]
-            self.cal = d.get("cal")
-        except (OSError, ValueError, KeyError):
-            self.closed_end, self.closed_dir, self.cal = self.enc(), 1, None
+            d = json.loads(path.read_text())
+            closed_end, closed_dir = d["closed_end"], d["closed_dir"]
+            cal = d.get("cal")
+        except (OSError, ValueError, KeyError, TypeError) as err:
+            self.mark(
+                f"WARNING: could not read {path} ({err!r}); starting from the current count, "
+                "rerun calib (or calibrev)"
+            )
+            return
+        self.closed_end, self.closed_dir, self.cal = closed_end, closed_dir, cal
 
     def save(self) -> None:
         self.statefile().write_text(
@@ -530,9 +601,9 @@ class Run:
         """Open, then Close 80 ms later. False when the two commands reached ratgdo together (Wi-Fi
         delivered them in one burst, "Removing queued OPEN") and the Open never went out."""
         m = len(self.events)
-        self.a.cover("open")
+        await self.a.cover("open")
         await asyncio.sleep(0.08)
-        self.a.cover("close")
+        await self.a.cover("close")
         await asyncio.sleep(0.8)
         if self.presses(m)[:1] == ["OPEN"]:
             return True
@@ -570,6 +641,22 @@ class Run:
         )
         return ok
 
+    async def reset_closed(self) -> None:
+        """ensure_closed(), or the case is INVALID."""
+        if not await self.ensure_closed():
+            raise SetupError("could not reset to CLOSED at the closed end")
+
+    async def guarded(self, name: str, case) -> None:
+        """Run case(); a SetupError makes it INVALID (or is noted, when its verdict is already out)."""
+        m = len(self.events)
+        try:
+            await case()
+        except SetupError as err:
+            if self.has(m, "H", rf"VERDICT {re.escape(name)}[ :]"):
+                self.mark(f"{name}: setup failed after the verdict ({err})")
+            else:
+                self.verdict(name, m, None, f"({err})")
+
     def verdict(self, name: str, m: int, ok: bool | None, note: str = "") -> None:
         word = "INVALID" if ok is None else "PASS" if ok else "FAIL"
         self.mark(
@@ -598,20 +685,20 @@ class Run:
         m = self.mark(f"CASE {name}")
         await self.b.action("set_auto", enabled=True)
         await self.b.action("set_travel_ms", ms=12000)
-        self.a.button("Encoder Calibration Reset")
+        await self.a.button("Encoder Calibration Reset")
         await asyncio.sleep(2)
         if self.last_state() != "CLOSED":
             await self.b.action("report", door=CLOSED)
             await asyncio.sleep(2)
-        self.a.cover("open")
+        await self.a.cover("open")
         await asyncio.sleep(0.3)
-        self.a.button("Enc fwd" if reverse else "Enc back")
+        await self.a.button("Enc fwd" if reverse else "Enc back")
         await self.wait_for("A", r"Door state=OPEN\b", 20)
         await self.wait_for("A", r"boundary set|Encoder stopped", 15)
         await asyncio.sleep(4)
-        self.a.cover("close")
+        await self.a.cover("close")
         await asyncio.sleep(0.3)
-        self.a.button("Enc back" if reverse else "Enc fwd")
+        await self.a.button("Enc back" if reverse else "Enc fwd")
         await self.wait_for("A", r"Door state=CLOSED", 20)
         await self.wait_for("A", r"boundary set|Encoder stopped", 15)
         await asyncio.sleep(3)
@@ -625,12 +712,13 @@ class Run:
         self.closed_end = self.enc()
         if len(ends) == 2:
             self.cal = [min(ends), max(ends)]
-        self.save()
         ok = (
             len(ends) == 2
             and self.last_state() == "CLOSED"
             and abs(ends[0] - ends[1]) >= 100
         )
+        if ok:
+            self.save()
         self.verdict(
             name, m, ok, f"ends={ends} closed_end={self.closed_end} | {txt[-300:]}"
         )
@@ -649,7 +737,7 @@ class Run:
         `after_steps` once the STOPPED has been shown."""
         m = await self.a80_with_retry(
             f"{name} up={up_steps} after={after_steps} closed_dir={self.closed_dir}",
-            lambda _attempt: self.ensure_closed(),
+            lambda _attempt: self.reset_closed(),
         )
         if m is None:
             return
@@ -690,27 +778,29 @@ class Run:
             # what a later Close from Home Assistant sends from the STOPPED shown
             m2 = self.mark(f"{name}: HA Close from the STOPPED")
             await self.b.action("set_auto", enabled=False)
-            self.a.cover("close")
+            await self.a.cover("close")
             await asyncio.sleep(3)
             self.mark(f"{name}: Close sent {self.presses(m2)}")
         await self.b.action("set_react_ms", ms=1000)
         if flipped:
             self.mark(f"{name}: direction flipped during the case, recalibrating")
-            await self.ensure_closed()
-            await self.calib(self.closed_dir == -1)
+            if await self.ensure_closed():
+                await self.calib(self.closed_dir == -1)
+            else:
+                self.mark(f"{name}: not recalibrated, the door did not reset to CLOSED")
 
     async def m1(self) -> None:
         """Open from Home Assistant; the opener answers STOPPED 1.5 s later with no move."""
-        await self.ensure_closed()
+        await self.reset_closed()
         m = self.mark("CASE m1 HA Open answered STOPPED at the bottom")
         await self.b.action("set_auto", enabled=False)
-        self.a.cover("open")
+        await self.a.cover("open")
         await self.wait_for("B", r"DOOR OPEN release", 3, since=m)
         await self.b.action("play", spec=f"1500:{STOPPED}")
         await asyncio.sleep(5)
         shown = self.last_state()
         m2 = self.mark("m1: HA Close")
-        self.a.cover("close")
+        await self.a.cover("close")
         await asyncio.sleep(3)
         await self.b.action("set_auto", enabled=True)
         self.verdict(
@@ -747,7 +837,7 @@ class Run:
         await asyncio.sleep(4)
         shown = self.last_state()
         m2 = self.mark(f"{name}: HA Close")
-        self.a.cover("close")
+        await self.a.cover("close")
         await asyncio.sleep(3)
         presses = self.presses(m2)
         await self.b.action("set_react_ms", ms=1000)
@@ -760,7 +850,7 @@ class Run:
     async def c5a(self) -> None:
         """No calibrated end."""
         self.mark("CASE c5a reset calibration")
-        self.a.button("Encoder Calibration Reset")
+        await self.a.button("Encoder Calibration Reset")
         await asyncio.sleep(2)
         self.closed_end = None
         self.save()
@@ -772,12 +862,12 @@ class Run:
     async def c5b(self) -> None:
         """Only the closed end learned: reset, then a close the opener reports (the count down 120)."""
         m = self.mark("CASE c5b one end")
-        self.a.button("Encoder Calibration Reset")
+        await self.a.button("Encoder Calibration Reset")
         await asyncio.sleep(2)
         await self.b.action("set_auto", enabled=False)
         await self.b.action("report", door=CLOSING)
         await asyncio.sleep(0.5)
-        self.a.button("Enc fwd")
+        await self.a.button("Enc fwd")
         await asyncio.sleep(9)
         await self.b.action("report", door=CLOSED)
         await self.wait_for("A", r"boundary set|Encoder stopped", 15)
@@ -801,10 +891,13 @@ class Run:
         """A close the opener reports CLOSED `early` steps above the closed end; the remaining steps (and
         one settling step past it) follow `gaps` ms apart. Then an A80: 0.5 s after the last step
         (quick), or after ratgdo's status read."""
-        await self.ensure_closed()
-        self.mark(
+        await self.reset_closed()
+        m0 = self.mark(
             f"CASE {name} setup: open, then a close the opener reports CLOSED {early} step(s) early"
         )
+        if self.closed_end is None:
+            self.mark(f"VERDICT {name}: INVALID (no closed end; run calib first)")
+            return
         await self.b.action("set_auto", enabled=False)
         up = -self.closed_dir
         top = self.closed_end + 119 * self.closed_dir
@@ -818,6 +911,9 @@ class Run:
         await self.wait_for("A", r"Encoder stopped", 12)
         await asyncio.sleep(2)
         top = self.enc()
+        if top is None:
+            self.verdict(name, m0, None, "no encoder count at the open end")
+            return
         before = self.closed_end + early * self.closed_dir
         n = abs(top - before)
         await self.b.action("report", door=CLOSING)
@@ -828,6 +924,11 @@ class Run:
         await asyncio.sleep(0.1)
         await self.b.action("report", door=CLOSED)
         await self.b.action("set_auto", enabled=True)
+        if not reached:
+            self.verdict(
+                name, m0, None, f"the count never reached {before} (at {self.enc()})"
+            )
+            return
         await self.wait_for("A", r"nibble=2", 2)
         at_closed = self.enc()
         for gap in gaps:
@@ -856,8 +957,9 @@ class Run:
         await asyncio.sleep(1)
         self.closed_end = self.enc()
 
-    async def capture_boot(self, name: str) -> list[str]:
-        """Restart the DUT under a 45 s serial capture; the boot lines go into the run as A SERIAL."""
+    async def capture_boot(self, name: str) -> tuple[int | None, list[str]]:
+        """Restart the DUT under a 45 s serial capture; the boot lines go into the run as A SERIAL.
+        Returns serial_capture.py's exit code and the captured lines."""
         cap = (
             Path(self.args.out).resolve().parent
             / f"serial-{self.a.host}-{name}-{int(time.time())}.txt"
@@ -871,15 +973,20 @@ class Run:
                 str(cap),
             ]
         )
-        await asyncio.sleep(2)
-        await self.a.restart()
-        while proc.poll() is None:
-            await asyncio.sleep(1)
+        try:
+            await asyncio.sleep(2)
+            await self.a.restart()
+            while proc.poll() is None:
+                await asyncio.sleep(1)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
         lines = cap.read_text(errors="replace").splitlines() if cap.exists() else []
         for line in lines:
             if BOOT_LINES.search(line):
                 self.ev("A", "SERIAL", line)
-        return lines
+        return proc.returncode, lines
 
     async def boot_case(
         self,
@@ -893,7 +1000,7 @@ class Run:
     ) -> None:
         """The fake holds STOPPED silently; the DUT restarts and syncs onto it with the count `off_steps`
         from the closed end: saved by ratgdo itself, or written by set_saved_encoder with `saved`."""
-        await self.ensure_closed()
+        await self.reset_closed()
         self.mark(f"CASE {name} setup off_steps={off_steps} saved={saved}")
         if saved:
             if self.cal is None:
@@ -903,6 +1010,7 @@ class Run:
                 return
             low, high, last = saved_count(self.cal, self.closed_dir, off_steps)
             await self.b.action("set_door", door=STOPPED)
+            since = len(self.events)
             await self.a.action(
                 "set_saved_encoder",
                 mn=low,
@@ -911,6 +1019,28 @@ class Run:
                 min_cal=min_cal,
                 max_cal=1,
             )
+            await self.wait_for("A", r"saved encoder pref ", 5, since=since)
+            got = next(
+                (
+                    pref
+                    for _, tg, _, x in self.events[since:]
+                    if tg == "A" and (pref := parse_saved_pref(x))
+                ),
+                None,
+            )
+            want = {
+                "min": low,
+                "max": high,
+                "last": last,
+                "min_cal": min_cal,
+                "max_cal": 1,
+                "ok": 1,
+            }
+            if got != want:
+                self.mark(
+                    f"VERDICT {name}: INVALID (set_saved_encoder not confirmed: got {got}, want {want})"
+                )
+                return
             await asyncio.sleep(1.5)
             self.mark(
                 f"{name}: saved min={low} max={high} last={last} min_cal={min_cal}"
@@ -928,13 +1058,18 @@ class Run:
             )
             await asyncio.sleep(75)
         m = self.mark(f"CASE {name} restart")
-        lines = await self.capture_boot(name)
-        states = [
-            re.search(r"Door state=(\w+)", line)[1]
-            for line in lines
-            if "Door state=" in line and "[ratgdo:" in line
-        ]
-        shown = states[-1] if states else None
+        returncode, lines = await self.capture_boot(name)
+        await self.b.action("set_auto", enabled=True)
+        if not boot_capture_ok(returncode, lines):
+            self.verdict(
+                name,
+                m,
+                None,
+                f"serial capture failed / no boot lines (exit={returncode}, lines={len(lines)})",
+            )
+            return
+        states = boot_states(lines)
+        shown = states[-1]
         want = "CLOSED" if want_closed else "STOPPED"
         never = self.has(m, "A", "Door never left CLOSED")
         self.verdict(
@@ -943,9 +1078,11 @@ class Run:
             shown == want,
             f"shown={shown} want={want} never_left_log={never} boot_states={states}",
         )
-        await self.b.action("set_auto", enabled=True)
-        if not a80_after:
-            return
+        if a80_after:
+            await self.guarded(f"{name}-a80", lambda: self.boot_a80(name, want_closed))
+
+    async def boot_a80(self, name: str, want_closed: bool) -> None:
+        """An A80 3 s after the boot onto STOPPED: a Close goes out only when ratgdo shows STOPPED."""
         await asyncio.sleep(3)
 
         async def reset(attempt: int) -> None:
@@ -967,6 +1104,16 @@ class Run:
         self.verdict(f"{name}-a80", m, closes != want_closed, f"never_left_log={never}")
 
     async def run_case(self, case: str) -> None:
+        if case == "c6":
+            for name, up, after, keep in C6:
+                await self.guarded(
+                    name,
+                    lambda n=name, u=up, a=after, k=keep: self.a80_case(n, u, k, a),
+                )
+        else:
+            await self.guarded(case, lambda: self.one_case(case))
+
+    async def one_case(self, case: str) -> None:
         if case == "sanity":
             await self.sanity()
         elif case in ("calib", "calibrev"):
@@ -974,9 +1121,6 @@ class Run:
         elif case in A80_CASES:
             up, after, keep = A80_CASES[case]
             await self.a80_case(case, up, keep, after)
-        elif case == "c6":
-            for name, up, after, keep in C6:
-                await self.a80_case(name, up, keep, after)
         elif case == "m1":
             await self.m1()
         elif case == "c5a":
@@ -987,7 +1131,7 @@ class Run:
             early, gaps, quick = EARLY_CLOSED_CASES[case]
             await self.early_closed(case, early, gaps, quick)
         elif case == "query":
-            self.a.button("Query status")
+            await self.a.button("Query status")
             await asyncio.sleep(3)
         elif case == "restart":
             await self.a.restart()
