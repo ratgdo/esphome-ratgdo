@@ -43,14 +43,7 @@ void Secplus1::loop()
     if (rx_cmd) {
         this->handle_command(rx_cmd.value());
     }
-    auto tx_cmd = this->pending_tx();
-    if (
-        (millis() - this->last_tx_) > 200 && // don't send twice in a period
-        (millis() - this->last_rx_) > 50 && // time to send it
-        tx_cmd && // have pending command
-        !(this->flags_.is_0x37_panel && tx_cmd.value() == CommandType::TOGGLE_LOCK_PRESS) && this->wall_panel_emulation_state_ != WallPanelEmulationState::RUNNING) {
-        this->do_transmit_if_pending();
-    }
+    this->transmit_if_due();
 }
 
 void Secplus1::dump_config()
@@ -88,11 +81,6 @@ void Secplus1::lock_action(LockAction action)
         action == LockAction::TOGGLE || (action == LockAction::LOCK && this->lock_state == LockState::UNLOCKED) || (action == LockAction::UNLOCK && this->lock_state == LockState::LOCKED)) {
         this->toggle_lock();
     }
-}
-
-void Secplus1::toggle_lock()
-{
-    this->enqueue_transmit(CommandType::TOGGLE_LOCK_PRESS);
 }
 
 Result Secplus1::call(Args args)
@@ -210,45 +198,6 @@ optional<RxCommand> Secplus1::decode_packet(const RxPacket& packet) const
 // F8 3F
 // FE 3F
 
-bool Secplus1::do_transmit_if_pending()
-{
-    auto cmd = this->pop_pending_tx();
-    if (!cmd || !this->prepare_send(cmd.value())) {
-        return false;
-    }
-    this->transmit_byte(static_cast<uint32_t>(cmd.value()));
-    return true;
-}
-
-void Secplus1::enqueue_transmit(CommandType cmd, uint32_t time)
-{
-    if (time == 0) {
-        time = millis();
-    }
-    this->pending_tx_.push(TxCommand { cmd, time });
-}
-
-optional<CommandType> Secplus1::pending_tx()
-{
-    if (this->pending_tx_.empty()) {
-        return { };
-    }
-    auto cmd = this->pending_tx_.top();
-    if (cmd.time > millis()) {
-        return { };
-    }
-    return cmd.request;
-}
-
-optional<CommandType> Secplus1::pop_pending_tx()
-{
-    auto cmd = this->pending_tx();
-    if (cmd) {
-        this->pending_tx_.pop();
-    }
-    return cmd;
-}
-
 void Secplus1::transmit_byte(uint32_t value)
 {
 #ifdef USE_ESP8266
@@ -291,9 +240,13 @@ bool Secplus1::is_echo_(uint8_t ser_byte)
 // Secplus1's door sequencing (secplus1_door.h); it uses TAG and the constants above
 #define RATGDO_SECPLUS1_DOOR_IMPL
 #include "secplus1_door_impl.h"
+// Secplus1's transmit queue (secplus1_transmit.h)
+#define RATGDO_SECPLUS1_TRANSMIT_IMPL
+#include "secplus1_transmit_impl.h"
 
 namespace esphome::ratgdo::secplus1 {
 template class Secplus1Door<Secplus1>;
+template class Secplus1Transmit<Secplus1>;
 } // namespace esphome::ratgdo::secplus1
 
 #endif // PROTOCOL_SECPLUSV1
