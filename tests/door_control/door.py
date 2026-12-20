@@ -27,6 +27,12 @@ VARIANTS = {
     "drycontact_delay": ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus2_enc": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_ENCODER"],
     "secplus2": ["-DPROTOCOL_SECPLUSV2"],
+    # No entity shows the auto close limit or countdown (the select shows the limit)
+    "secplus2_no_ttc_values": [
+        "-DPROTOCOL_SECPLUSV2",
+        "-DRATGDO_TTC_LIMIT_OBSERVED=0",
+        "-DRATGDO_TTC_COUNTDOWN_OBSERVED=0",
+    ],
     "secplus2_delay": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus1": ["-DPROTOCOL_SECPLUSV1"],
     "secplus1_forced": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_FORCE_WALL_PANEL_EMULATION"],

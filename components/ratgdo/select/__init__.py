@@ -95,24 +95,11 @@ async def to_code(config: ConfigType) -> None:
             options=TTC_LIMIT_OPTIONS,
             apply="set_ttc_limit_option(index)",
         )
-        # Off whenever TTC is Disabled, so it follows the state as well as the limit
+        # Off whenever TTC is disabled, so it follows the state as well as the limit. A limit
+        # report republishes an unchanged option (a refused set goes back), a state report does not
         sel = parent_ref(var)
-        TTC_LIMIT_PUBLISHER.add(
-            hub,
-            publish_ttc_limit_option(
-                sel,
-                cg.RawExpression(f"*{hub}->ttc_state"),
-                TTC_LIMIT_PUBLISHER.param("value"),
-            ),
-        )
-        TTC_STATE_PUBLISHER.add(
-            hub,
-            publish_ttc_limit_option(
-                sel,
-                TTC_STATE_PUBLISHER.param("state"),
-                cg.RawExpression(f"*{hub}->ttc_limit"),
-            ),
-        )
+        TTC_LIMIT_PUBLISHER.add(hub, publish_ttc_limit_option(sel, hub, True))
+        TTC_STATE_PUBLISHER.add(hub, publish_ttc_limit_option(sel, hub, False))
         observe("ttc_limit")
         observe("ttc_state")
         return

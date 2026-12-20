@@ -437,3 +437,32 @@ def test_report_waits_unread_while_a_release_waits_for_the_line(sp2: Door) -> No
         release_packet(OPEN),
         HOLD_TOGGLE,
     ]
+
+
+# With no entity showing the limit or the countdown, nothing asks for them
+
+
+def test_sync_without_ttc_values_asks_only_for_the_state(
+    sp2_no_ttc_values: Door,
+) -> None:
+    door = sp2_no_ttc_values
+    m = door.mark()
+    door.sync_ttc().wait(1000).ttc_state(COUNTING).wait(60000)
+    assert door.transmits(m, codes=False) == [QUERY]
+
+
+def test_ttc_back_on_without_ttc_values_asks_nothing(sp2_no_ttc_values: Door) -> None:
+    door = sp2_no_ttc_values
+    door.ttc_state(TTC_DISABLED)
+    m = door.mark()
+    door.ttc_state(READY).ttc_state(COUNTING).wait(60000)
+    assert door.transmits(m) == []
+
+
+def test_limit_set_elsewhere_without_ttc_values_asks_nothing(
+    sp2_no_ttc_values: Door,
+) -> None:
+    door = sp2_no_ttc_values
+    m = door.mark()
+    door.ttc_set_limit_seen(300).wait(60000)
+    assert door.transmits(m) == []

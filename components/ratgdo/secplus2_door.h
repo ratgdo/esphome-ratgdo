@@ -81,10 +81,10 @@ public:
             this->query_ttc_(CommandType::TTC_GET_STATE, TTC_QUERY_TRIES);
         }
         if (*ratgdo->ttc_limit == TTC_SECONDS_UNKNOWN) {
-            this->queue_command(ttc_command(CommandType::TTC_GET_LIMIT));
+            this->query_ttc_limit_();
         }
         if (state == TtcState::TTC_UNKNOWN || state == TtcState::TTC_ENABLED_COUNTING) {
-            this->queue_command(ttc_command(CommandType::TTC_GET_COUNTDOWN));
+            this->query_ttc_countdown_();
         }
     }
     // A reply to a sync query: the opener accepts the code, so no jump for the rest of the sync
@@ -107,6 +107,20 @@ protected:
     void ttc_countdown_received(uint16_t seconds);
     // A TTC_GET_STATE from the opener: its auto close check (TTC_ANSWER_DELAY_MS)
     void ttc_check_received();
+    // Reads the limit or the countdown for the entities that show them; nothing asks when none does.
+    // A limit request's read-back goes through query_ttc_() instead, always
+    void query_ttc_limit_()
+    {
+        if constexpr (RATGDO_TTC_LIMIT_OBSERVED) {
+            this->queue_command(ttc_command(CommandType::TTC_GET_LIMIT));
+        }
+    }
+    void query_ttc_countdown_()
+    {
+        if constexpr (RATGDO_TTC_COUNTDOWN_OBSERVED) {
+            this->queue_command(ttc_command(CommandType::TTC_GET_COUNTDOWN));
+        }
+    }
 
     // The only way a command goes out
     void queue_command(const Command& cmd);
@@ -261,10 +275,12 @@ protected:
     uint32_t sync_probe_ms_ { 0 };
     uint32_t line_busy_since_ms_ { 0 };
     uint32_t press_code_ { 0 }; // the last press's rolling code, which its release keeps
-    uint32_t ttc_query_sent_ms_ { 0 }; // when ratgdo's last TTC_GET_STATE went out
     CommandQueue queue_;
-    DoorFlags door_flags_ { };
     uint16_t ttc_limit_seconds_ { 0 }; // what a limit request sends: one of the select's times, 0 for Off
+    // When ratgdo's last TTC_GET_STATE went out, as the low 16 bits of the ms clock; only ever
+    // compared with TTC_RELAYED_QUERY_MS, far below the 65.5 s wrap
+    uint16_t ttc_query_sent_ms_ { 0 };
+    DoorFlags door_flags_ { };
 };
 
 } // namespace esphome::ratgdo::secplus2

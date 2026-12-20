@@ -655,3 +655,24 @@ def test_hold_refused_while_a_set_is_in_flight(sp2: Door) -> None:
     assert sp2.log_texts("TTC hold", m) == [
         "W TTC hold not sent: the last TTC request is not finished"
     ]
+
+
+def test_state_report_leaves_an_unchanged_select_alone(sp2: Door) -> None:
+    """Counting shows the same time as Ready: the select is not published again."""
+    idle(sp2)
+    m = sp2.mark()
+    sp2.ttc_countdown(600).ttc_state(COUNTING)
+    assert "select 10" not in published(sp2, m)
+
+
+def test_limit_read_back_without_ttc_values(sp2_no_ttc_values: Door) -> None:
+    """The select's own read-back goes out whatever shows the limit."""
+    door = sp2_no_ttc_values
+    idle(door)
+    m, t0 = door.mark(), door.now
+    door.ttc_set_limit(300).wait(CONFIRM_MS + REPLY_MS).ttc_limit(300).wait(60000)
+    assert ttc_packets(door, m, t0) == [
+        f"0 {set_packet(300)}",
+        f"{CONFIRM_MS} {LIMIT_QUERY}",
+    ]
+    assert door.log_texts(" TTC limit", m)[-1] == "D TTC limit 300s confirmed"

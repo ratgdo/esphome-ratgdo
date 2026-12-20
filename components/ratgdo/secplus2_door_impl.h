@@ -463,7 +463,7 @@ template <typename Host>
 void Secplus2Door<Host>::packet_sent_(const Command& cmd)
 {
     if (cmd.type() == CommandType::TTC_GET_STATE) {
-        this->ttc_query_sent_ms_ = this->last_tx_ms_; // the opener passes it on
+        this->ttc_query_sent_ms_ = static_cast<uint16_t>(this->last_tx_ms_); // the opener passes it on
     }
     if (cmd.type() == CommandType::TTC_GET_STATE && this->door_flags_.ttc_phase == TtcPhase::QUERYING) {
         // Only a TTC_STATE read after a query went out is fresh. loop() reads anything buffered
@@ -546,7 +546,7 @@ void Secplus2Door<Host>::ttc_state_received(const Command& cmd)
     this->door_flags_.ttc_sync_querying = false;
     if ((ttc_is_disabled(was) && !ttc_is_disabled(state))
         || (sync_answered && *this->parent_()->ttc_limit == TTC_SECONDS_UNKNOWN)) {
-        this->queue_command(ttc_command(CommandType::TTC_GET_LIMIT));
+        this->query_ttc_limit_();
     }
     if (state != TtcState::TTC_ENABLED_COUNTING) {
         // Only a countdown in progress is shown
@@ -554,7 +554,7 @@ void Secplus2Door<Host>::ttc_state_received(const Command& cmd)
     } else if (*this->parent_()->ttc_countdown == TTC_SECONDS_UNKNOWN) {
         // Counting, and the countdown is not known (one read before this state was dropped): ask
         // rather than wait up to a minute for the opener's next broadcast
-        this->queue_command(ttc_command(CommandType::TTC_GET_COUNTDOWN));
+        this->query_ttc_countdown_();
     }
     if (state_confirming) {
         // Off must show a disabled state; a time must show TTC on again
@@ -604,7 +604,7 @@ void Secplus2Door<Host>::ttc_received(const Command& cmd)
         return;
     case CommandType::TTC_SET_LIMIT:
         ESP_LOGD(TAG, "TTC limit set to %us by another device", encode_uint16(cmd.byte1, cmd.byte2));
-        this->queue_command(ttc_command(CommandType::TTC_GET_LIMIT));
+        this->query_ttc_limit_();
         return;
     case CommandType::TTC_GET_STATE:
         this->ttc_check_received();
@@ -617,7 +617,7 @@ void Secplus2Door<Host>::ttc_received(const Command& cmd)
 template <typename Host>
 void Secplus2Door<Host>::ttc_check_received()
 {
-    if (this->host_()->loop_time() - this->ttc_query_sent_ms_ < TTC_RELAYED_QUERY_MS) {
+    if (static_cast<uint16_t>(static_cast<uint16_t>(this->host_()->loop_time()) - this->ttc_query_sent_ms_) < TTC_RELAYED_QUERY_MS) {
         return; // ratgdo's own query, passed on by the opener
     }
     // Later, so a wall control that is there answers first (its answer cancels this). The opener

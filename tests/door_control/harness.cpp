@@ -12,6 +12,14 @@
 // (secplus2_door*.h) on Security+ 2.0 builds, where every packet it sends is an event.
 // Time only moves when the test calls dc_advance().
 
+// Codegen sets these from the entities a board has; the harness shows both unless a variant says
+#ifndef RATGDO_TTC_LIMIT_OBSERVED
+#define RATGDO_TTC_LIMIT_OBSERVED 1
+#endif
+#ifndef RATGDO_TTC_COUNTDOWN_OBSERVED
+#define RATGDO_TTC_COUNTDOWN_OBSERVED 1
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cstdarg>
@@ -358,11 +366,11 @@ namespace ratgdo {
             // publish_ttc_limit_option() shows it ("publish select <minutes>", 0 for Off)
             this->ttc_state.subscribe([this](TtcState s) {
                 event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
-                select_event_(s, *this->ttc_limit);
+                this->select_event_(false);
             });
             this->ttc_limit.subscribe([this](uint16_t s) {
                 event("publish limit %d", s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s));
-                select_event_(*this->ttc_state, s);
+                this->select_event_(true);
             });
             this->ttc_countdown.subscribe(
                 [](uint16_t s) { event("publish countdown %d", s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s)); });
@@ -374,13 +382,16 @@ namespace ratgdo {
         }
 
 #ifdef PROTOCOL_SECPLUSV2
-        static void select_event_(TtcState state, uint16_t seconds)
+        // As publish_ttc_limit_option() decides, with select_shown_ for the select's active index
+        void select_event_(bool always)
         {
-            const size_t i = ttc_limit_option_shown(state, seconds);
-            if (i < TTC_LIMIT_OPTION_COUNT) {
+            const size_t i = ttc_limit_option_shown(*this->ttc_state, *this->ttc_limit);
+            if (i < TTC_LIMIT_OPTION_COUNT && (always || i != this->select_shown_)) {
+                this->select_shown_ = i;
                 event("publish select %u", static_cast<unsigned>(ttc_limit_option_seconds(i) / 60));
             }
         }
+        size_t select_shown_ { TTC_LIMIT_OPTION_COUNT };
 #endif
 
         // Members DoorControl reaches through host_(), as in RATGDOComponent
