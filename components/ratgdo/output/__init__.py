@@ -1,3 +1,4 @@
+from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import rtttl
 import esphome.config_validation as cv
@@ -5,10 +6,11 @@ from esphome.const import CONF_ID
 
 from .. import (
     RATGDO_CLIENT_SCHMEA,
+    VEHICLE_ARRIVING_PUBLISHER,
+    has_vehicle_sensors,
     ratgdo_ns,
     register_ratgdo_child,
-    subscribe_door_action_delayed,
-    subscribe_vehicle_arriving,
+    use_publisher,
 )
 
 CONF_RTTTL = "rtttl"
@@ -21,6 +23,13 @@ OutputType = ratgdo_ns.enum("OutputType")
 
 CONF_TYPE = "type"
 TYPES = {"beeper": OutputType.RATGDO_BEEPER}
+
+# Every beeper adds to this one generated function, passed to the hub's
+# set_door_action_delayed_publisher()
+DoorActionDelayed = ratgdo_ns.enum("DoorActionDelayed", is_class=True)
+DOOR_ACTION_DELAYED_PUBLISHER = cg.HubFunction(
+    "door_action_delayed", cg.void, [(DoorActionDelayed, "state")]
+)
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -38,6 +47,20 @@ async def to_code(config):
     rtttl = await cg.get_variable(config[CONF_RTTTL])
     cg.add(var.set_rtttl(rtttl))
     cg.add(var.set_song(config[CONF_SONG]))
-    await register_ratgdo_child(var, config)
-    subscribe_vehicle_arriving()
-    subscribe_door_action_delayed()
+    hub = await register_ratgdo_child(var, config)
+    # The beeper is the only type; it beeps when a vehicle arrives, if a vehicle sensor is configured
+    if has_vehicle_sensors():
+        VEHICLE_ARRIVING_PUBLISHER.add(
+            hub,
+            parent_ref(var).on_vehicle_arriving(
+                VEHICLE_ARRIVING_PUBLISHER.param("state")
+            ),
+        )
+        use_publisher("vehicle_arriving")
+    DOOR_ACTION_DELAYED_PUBLISHER.add(
+        hub,
+        parent_ref(var).on_door_action_delayed(
+            DOOR_ACTION_DELAYED_PUBLISHER.param("state")
+        ),
+    )
+    use_publisher("door_action_delayed")

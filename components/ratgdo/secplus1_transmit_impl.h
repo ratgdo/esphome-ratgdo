@@ -1,0 +1,97 @@
+#pragma once
+
+// Definitions for Secplus1Transmit (secplus1_transmit.h). secplus1.cpp defines
+// RATGDO_SECPLUS1_TRANSMIT_IMPL and includes this once; the guard keeps it out of the main.cpp
+// ESPHome generates, which includes every header in the component. The including file supplies
+// millis().
+// Host supplies pending_tx_ (a priority_queue of TxCommand ordered by FirstToSend), last_tx_,
+// last_rx_, flags_.is_0x37_panel, wall_panel_emulation_state_, enqueue_transmit() (this one, or
+// one that calls it) and transmit_byte().
+
+#ifdef RATGDO_SECPLUS1_TRANSMIT_IMPL
+
+#include "secplus1_transmit.h"
+
+namespace esphome::ratgdo::secplus1 {
+
+template <typename Host>
+void Secplus1Transmit<Host>::enqueue_transmit(CommandType cmd)
+{
+    this->host_()->pending_tx_.push(TxCommand { cmd, millis() });
+}
+
+template <typename Host>
+void Secplus1Transmit<Host>::enqueue_transmit(CommandType cmd, uint32_t time)
+{
+    this->host_()->pending_tx_.push(TxCommand { cmd, time });
+}
+
+template <typename Host>
+optional<CommandType> Secplus1Transmit<Host>::pending_tx()
+{
+    if (this->host_()->pending_tx_.empty()) {
+        return { };
+    }
+    auto cmd = this->host_()->pending_tx_.top();
+    if (!due_by(cmd.time, millis())) {
+        return { };
+    }
+    return cmd.request;
+}
+
+template <typename Host>
+optional<CommandType> Secplus1Transmit<Host>::pop_pending_tx()
+{
+    auto cmd = this->host_()->pending_tx();
+    if (cmd) {
+        this->host_()->pending_tx_.pop();
+    }
+    return cmd;
+}
+
+template <typename Host>
+bool Secplus1Transmit<Host>::do_transmit_if_pending()
+{
+    auto cmd = this->host_()->pop_pending_tx();
+    if (cmd) {
+        this->host_()->enqueue_command_pair(cmd.value());
+        this->host_()->transmit_byte(static_cast<uint32_t>(cmd.value()));
+    }
+    return cmd.has_value();
+}
+
+template <typename Host>
+void Secplus1Transmit<Host>::enqueue_command_pair(CommandType cmd)
+{
+    auto now = millis();
+    if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
+        this->host_()->enqueue_transmit(CommandType::TOGGLE_DOOR_RELEASE, now + 500);
+    } else if (cmd == CommandType::TOGGLE_LIGHT_PRESS) {
+        this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_RELEASE, now + 500);
+    } else if (cmd == CommandType::TOGGLE_LOCK_PRESS) {
+        this->host_()->enqueue_transmit(CommandType::TOGGLE_LOCK_RELEASE, now + 3500);
+    };
+}
+
+template <typename Host>
+void Secplus1Transmit<Host>::transmit_if_due()
+{
+    auto tx_cmd = this->host_()->pending_tx();
+    if (
+        (millis() - this->host_()->last_tx_) > 200 && // don't send twice in a period
+        (millis() - this->host_()->last_rx_) > 50 && // time to send it
+        tx_cmd && // have pending command
+        !(this->host_()->flags_.is_0x37_panel && tx_cmd.value() == CommandType::TOGGLE_LOCK_PRESS) && this->host_()->wall_panel_emulation_state_ != WallPanelEmulationState::RUNNING) {
+        this->host_()->do_transmit_if_pending();
+    }
+}
+
+template <typename Host>
+void Secplus1Transmit<Host>::toggle_lock()
+{
+    this->host_()->enqueue_transmit(CommandType::TOGGLE_LOCK_PRESS);
+}
+
+} // namespace esphome::ratgdo::secplus1
+
+#endif // RATGDO_SECPLUS1_TRANSMIT_IMPL

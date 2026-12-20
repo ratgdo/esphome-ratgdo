@@ -17,8 +17,8 @@ from .. import (
     observe,
     ratgdo_ns,
     register_ratgdo_child,
-    subscribe_distance,
     unique_type_validator,
+    use_publisher,
     validate_hub_is_secplusv2,
 )
 
@@ -64,6 +64,8 @@ PUBLISHERS = {
 }
 # The auto close time select adds to ttc_limit's as well, so that one is shared
 PUBLISHERS[CONF_TTC_LIMIT] = TTC_LIMIT_PUBLISHER
+# The distance sensor keeps its class (it reads the vl53l4cx in setup()) and is fed the same way
+PUBLISHERS[CONF_DISTANCE] = cg.HubFunction("distance", cg.void, [(cg.int16, "value")])
 
 
 VL53L4CXSensor = cg.esphome_ns.namespace("vl53l4cx").class_("VL53L4CXSensor")
@@ -120,23 +122,26 @@ FINAL_VALIDATE_SCHEMA = final_validate
 
 async def to_code(config):
     sensor_type = config[CONF_TYPE]
-    if sensor_type not in TYPES:
-        # Distance and encoder stay components (the encoder for its place in the setup order,
-        # see ratgdo_encoder_sensor.h)
-        args = []
-        if sensor_type == CONF_DISTANCE:
-            args.append(await cg.get_variable(config[CONF_DISTANCE_SENSOR_ID]))
-            cg.add_define("RATGDO_USE_DISTANCE_SENSOR")
-            subscribe_distance()
-        else:
-            cg.add_define("RATGDO_USE_ENCODER")
-        var = await sensor.new_sensor(config, *args)
+    if sensor_type == CONF_ENCODER:
+        # Stays a component for its place in the setup order, see ratgdo_encoder_sensor.h
+        cg.add_define("RATGDO_USE_ENCODER")
+        var = await sensor.new_sensor(config)
         await cg.register_component(var, config)
         await register_ratgdo_child(var, config)
         return
 
-    var = await sensor.new_sensor(config)
-    hub = await cg.get_variable(config[CONF_RATGDO_ID])
+    if sensor_type == CONF_DISTANCE:
+        cg.add_define("RATGDO_USE_DISTANCE_SENSOR")
+        use_publisher(CONF_DISTANCE)
+        source = await cg.get_variable(config[CONF_DISTANCE_SENSOR_ID])
+        var = await sensor.new_sensor(config, source)
+        await cg.register_component(var, config)
+        hub = await register_ratgdo_child(var, config)
+    else:
+        var = await sensor.new_sensor(config)
+        hub = await cg.get_variable(config[CONF_RATGDO_ID])
+        observe(OBSERVED_BY_TYPE[sensor_type])
+        add_entity_dump(hub, sensor.sensor_ns.log_sensor, TYPES[sensor_type].label, var)
     publisher = PUBLISHERS[sensor_type]
     value = publisher.param("value")
     if sensor_type == CONF_TTC_LIMIT:
@@ -145,5 +150,3 @@ async def to_code(config):
             f"{value} == ratgdo::TTC_SECONDS_UNKNOWN ? NAN : static_cast<float>({value})"
         )
     publisher.add(hub, parent_ref(var).publish_state(value))
-    observe(OBSERVED_BY_TYPE[sensor_type])
-    add_entity_dump(hub, sensor.sensor_ns.log_sensor, TYPES[sensor_type].label, var)

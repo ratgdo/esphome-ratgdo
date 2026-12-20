@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
+import logging
 
 from esphome import automation, pins
 import esphome.codegen as cg
@@ -9,7 +10,10 @@ from esphome.const import (
     CONF_ALLOW_OTHER_USES,
     CONF_ID,
     CONF_INVERTED,
+    CONF_MODE,
     CONF_NUMBER,
+    CONF_PLATFORM,
+    CONF_PULLUP,
     CONF_RX_PIN,
     CONF_TRIGGER_ID,
     CONF_TX_PIN,
@@ -27,6 +31,8 @@ MULTI_CONF = False
 
 DOMAIN = "ratgdo"
 
+_LOGGER = logging.getLogger(__name__)
+
 ratgdo_ns = cg.esphome_ns.namespace("ratgdo")
 RATGDO = ratgdo_ns.class_("RATGDOComponent", cg.Component)
 
@@ -43,6 +49,8 @@ class RATGDOData:
     vehicle_detected: int = 0
     vehicle_arriving: int = 0
     vehicle_leaving: int = 0
+    # Counted observables a generated hub function subscribes to (one slot, however many entities)
+    published: set[str] = field(default_factory=set)
     observed: set[str] = field(default_factory=set)
     used_types: dict[str, set[str]] = field(default_factory=dict)
 
@@ -53,6 +61,33 @@ def _get_data() -> RATGDOData:
     return CORE.data[DOMAIN]
 
 
+# Counted observables (observable<T, N>) and the define that sizes each. N is one slot for the
+# generated hub function when any entity adds to it (use_publisher()), plus one per hand-written
+# C++ subscriber (subscribe_<name>()).
+COUNTED_OBSERVABLES = {
+    "door_state": "RATGDO_MAX_DOOR_STATE_SUBSCRIBERS",
+    "door_action_delayed": "RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS",
+    "manually_operated": "RATGDO_MAX_MANUALLY_OPERATED_SUBSCRIBERS",
+    "distance": "RATGDO_MAX_DISTANCE_SUBSCRIBERS",
+    "vehicle_detected": "RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS",
+    "vehicle_arriving": "RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS",
+    "vehicle_leaving": "RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS",
+}
+
+
+def use_publisher(name: str) -> None:
+    """Reserve the slot of the generated hub function that feeds entities from ``name``."""
+    assert name in COUNTED_OBSERVABLES, name
+    _get_data().published.add(name)
+
+
+def subscriber_count(name: str) -> int:
+    """The slots observable ``name`` needs: its hub function, if used, plus direct subscribers."""
+    data = _get_data()
+    return int(name in data.published) + getattr(data, name)
+
+
+# One per hand-written C++ subscribe_*() call; entities fed by a hub function call use_publisher()
 def subscribe_door_state() -> None:
     _get_data().door_state += 1
 
@@ -134,6 +169,25 @@ TTC_COUNTDOWN_PUBLISHER = cg.HubFunction(
 )
 
 
+# The vehicle_arriving binary sensor, the LED switch and the beeper output all add to this one
+# generated function, passed to the hub's set_vehicle_arriving_publisher()
+VehicleArrivingState = ratgdo_ns.enum("VehicleArrivingState", is_class=True)
+VEHICLE_ARRIVING_PUBLISHER = cg.HubFunction(
+    "vehicle_arriving", cg.void, [(VehicleArrivingState, "state")]
+)
+# Binary sensor types that compile in the vehicle sensors (RATGDO_USE_VEHICLE_SENSORS)
+VEHICLE_SENSOR_TYPES = {"vehicle_detected", "vehicle_arriving", "vehicle_leaving"}
+
+
+def has_vehicle_sensors() -> bool:
+    """Whether a ratgdo vehicle binary sensor is configured, so vehicle_arriving exists."""
+    return any(
+        conf.get(CONF_PLATFORM) == DOMAIN
+        and conf.get(CONF_TYPE) in VEHICLE_SENSOR_TYPES
+        for conf in CORE.config.get("binary_sensor", [])
+    )
+
+
 def validate_unique(kind: str, value: str, message: str) -> None:
     """Raise cv.Invalid if (kind, value) was already seen in this validation run.
 
@@ -171,15 +225,8 @@ def unique_type_validator(
 async def _emit_subscriber_defines():
     """Emit observable subscriber count defines after all children have registered."""
     data = _get_data()
-    cg.add_define("RATGDO_MAX_DOOR_STATE_SUBSCRIBERS", data.door_state)
-    cg.add_define(
-        "RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS", data.door_action_delayed
-    )
-    cg.add_define("RATGDO_MAX_MANUALLY_OPERATED_SUBSCRIBERS", data.manually_operated)
-    cg.add_define("RATGDO_MAX_DISTANCE_SUBSCRIBERS", data.distance)
-    cg.add_define("RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS", data.vehicle_detected)
-    cg.add_define("RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS", data.vehicle_arriving)
-    cg.add_define("RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS", data.vehicle_leaving)
+    for name, define in COUNTED_OBSERVABLES.items():
+        cg.add_define(define, subscriber_count(name))
     for name in OPTIONAL_OBSERVABLES:
         cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", int(name in data.observed))
 
@@ -197,7 +244,87 @@ DEFAULT_INPUT_GDO = (
 CONF_INPUT_OBST = "input_obst_pin"
 DEFAULT_INPUT_OBST = "D7"  # D7 black obstruction sensor terminal
 
+
+def validate_input_obst_pin(value: str | int | ConfigType) -> ConfigType:
+    """Keep v3.2 configs saved with a bare GPIO4 obstruction pin working.
+
+    The v3.2 boards (ratgdo32 and disco) are the only ESP32 boards with the obstruction
+    sensor on GPIO4, and they need the pin pulled up and inverted. Their configs used
+    to set a bare GPIO4 and rely on the C++ code for both. Any other plain pin on ESP32
+    is read as is, which flips the old asleep level, so it gets a warning.
+    """
+    if isinstance(value, dict) and (CONF_INVERTED in value or CONF_MODE in value):
+        return pins.gpio_input_pin_schema(value)
+    value = pins.gpio_input_pin_schema(value)
+    if not CORE.is_esp32:
+        return value
+    if value[CONF_NUMBER] != 4:
+        # Remove after December 2027, with the ESP32 polarity note in the README.
+        _LOGGER.warning(
+            "%s GPIO%s: ESP32 boards now read the obstruction sensor as asleep when LOW "
+            "without a pull-up, like the ESP8266 boards; to keep the old behaviour set "
+            "inverted: true and mode: INPUT_PULLUP, or set inverted: false to keep the "
+            "new one and silence this (see Troubleshooting in the README)",
+            CONF_INPUT_OBST,
+            value[CONF_NUMBER],
+        )
+        return value
+    # Remove once saved v3.2 configs have had a release cycle to add mode and inverted
+    _LOGGER.warning(
+        "%s: GPIO4 on a v3.2 board needs mode: INPUT_PULLUP and inverted: true; "
+        "applying them, set them in your config (see Troubleshooting in the README). "
+        "On another board, set inverted: false to keep the pin as it is",
+        CONF_INPUT_OBST,
+    )
+    value[CONF_INVERTED] = True
+    value[CONF_MODE][CONF_PULLUP] = True
+    return value
+
+
+# Remove after December 2027, with the obst_sleep_low notes in the README.
 CONF_OBST_SLEEP_LOW = "obst_sleep_low"
+
+
+def translate_obst_sleep_low(config: ConfigType) -> ConfigType:
+    """Apply the deprecated obst_sleep_low option to a plain input_obst_pin.
+
+    It runs before the schema, so it sees the pin as the user wrote it. The old C++
+    read the line as asleep when it differed from obst_sleep_low; inverted on the pin
+    now does the same. true matches the plain-pin v2.5 ESP32 board config, with no
+    pull-up; false gets the pull-up on ESP32, as the v3.2 boards need.
+    """
+    if CONF_OBST_SLEEP_LOW not in config:
+        return config
+    config = config.copy()
+    sleep_low = cv.boolean(config.pop(CONF_OBST_SLEEP_LOW))
+    pin = config.get(CONF_INPUT_OBST, DEFAULT_INPUT_OBST)
+    if pin is None:  # no obstruction sensor, nothing to apply
+        return config
+    if isinstance(pin, dict) and (CONF_INVERTED in pin or CONF_MODE in pin):
+        _LOGGER.warning(
+            "%s is ignored because %s sets mode or inverted; remove it",
+            CONF_OBST_SLEEP_LOW,
+            CONF_INPUT_OBST,
+        )
+        return config
+    pin = dict(pin) if isinstance(pin, dict) else {CONF_NUMBER: pin}
+    pin[CONF_INVERTED] = not sleep_low
+    applied = f"inverted: {str(not sleep_low).lower()}"
+    if CORE.is_esp32 and not sleep_low:
+        pin[CONF_MODE] = "INPUT_PULLUP"
+        applied += ", mode: INPUT_PULLUP"
+    config[CONF_INPUT_OBST] = pin
+    _LOGGER.warning(
+        "%s is deprecated and works until the end of 2027; applied it as %s on "
+        "%s. Set that on %s and remove %s (see Troubleshooting in the README)",
+        CONF_OBST_SLEEP_LOW,
+        applied,
+        CONF_INPUT_OBST,
+        CONF_INPUT_OBST,
+        CONF_OBST_SLEEP_LOW,
+    )
+    return config
+
 
 CONF_DISCRETE_OPEN_PIN = "discrete_open_pin"
 CONF_DISCRETE_CLOSE_PIN = "discrete_close_pin"
@@ -357,6 +484,7 @@ FINAL_VALIDATE_SCHEMA = _final_validate
 
 CONFIG_SCHEMA = cv.All(
     cv.require_esphome_version(2026, 12, 0),
+    translate_obst_sleep_low,
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(RATGDO),
@@ -367,9 +495,8 @@ CONFIG_SCHEMA = cv.All(
                 CONF_INPUT_GDO, default=DEFAULT_INPUT_GDO
             ): pins.gpio_input_pin_schema,
             cv.Optional(CONF_INPUT_OBST, default=DEFAULT_INPUT_OBST): cv.Any(
-                cv.none, pins.gpio_input_pin_schema
+                cv.none, validate_input_obst_pin
             ),
-            cv.SplitDefault(CONF_OBST_SLEEP_LOW, esp32=False, esp8266=True): cv.boolean,
             cv.Optional(CONF_DISCRETE_OPEN_PIN): pins.gpio_output_pin_schema,
             cv.Optional(CONF_DISCRETE_CLOSE_PIN): pins.gpio_output_pin_schema,
             # The opener has separate Open and Close terminals wired to the discrete outputs
@@ -488,8 +615,6 @@ async def to_code(config):
         pin = await cg.gpio_pin_expression(config[CONF_INPUT_OBST])
         cg.add(var.set_input_obst_pin(pin))
 
-    cg.add(var.set_obst_sleep_low(config[CONF_OBST_SLEEP_LOW]))
-
     if config.get(CONF_DRY_CONTACT_OPEN_SENSOR):
         dry_contact_open_sensor = await cg.get_variable(
             config[CONF_DRY_CONTACT_OPEN_SENSOR]
@@ -549,6 +674,11 @@ async def to_code(config):
 
     # RATGDOComponent::setup() subscribes to door_state
     subscribe_door_state()
+
+    # The one place the vehicle sensor code is compiled in; the LED switch and the beeper check
+    # the same has_vehicle_sensors() before they add to vehicle_arriving
+    if has_vehicle_sensors():
+        cg.add_define("RATGDO_USE_VEHICLE_SENSORS")
 
     # Emit observable subscriber count defines after all children register
     CORE.add_job(_emit_subscriber_defines)

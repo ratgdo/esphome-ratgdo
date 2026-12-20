@@ -214,7 +214,6 @@ public:
     uart::UARTComponent* get_uart() const { return this->uart_; }
 #endif
     void set_input_obst_pin(InternalGPIOPin* pin) { this->input_obst_pin_ = pin; }
-    void set_obst_sleep_low(bool low) { this->flags_.obst_sleep_low = low; }
 
     // dry contact methods
     void set_dry_contact_open_sensor(esphome::binary_sensor::BinarySensor* dry_contact_open_sensor_);
@@ -281,6 +280,19 @@ public:
     void set_vehicle_detected_publisher(void (*fn)(VehicleDetectedState)) { this->subscribe_vehicle_detected_state(fn); }
     void set_vehicle_arriving_publisher(void (*fn)(VehicleArrivingState)) { this->subscribe_vehicle_arriving_state(fn); }
     void set_vehicle_leaving_publisher(void (*fn)(VehicleLeavingState)) { this->subscribe_vehicle_leaving_state(fn); }
+#endif
+    // Beeper output, the same way
+    void set_door_action_delayed_publisher(void (*fn)(DoorActionDelayed)) { this->subscribe_door_action_delayed(fn); }
+    // Number platform, the same way
+    void set_rolling_code_counter_publisher(void (*fn)(uint32_t)) { this->subscribe_rolling_code_counter(fn); }
+    void set_opening_duration_publisher(void (*fn)(float)) { this->subscribe_opening_duration(fn); }
+    void set_closing_duration_publisher(void (*fn)(float)) { this->subscribe_closing_duration(fn); }
+#ifdef RATGDO_USE_CLOSING_DELAY
+    void set_closing_delay_publisher(void (*fn)(uint32_t)) { this->subscribe_closing_delay(fn); }
+#endif
+#ifdef RATGDO_USE_DISTANCE_SENSOR
+    // Distance sensor, the same way
+    void set_distance_publisher(void (*fn)(int16_t)) { this->subscribe_distance_measurement(fn); }
 #endif
     // Sensor platform, the same way
     void set_openings_publisher(void (*fn)(uint16_t)) { this->subscribe_openings(fn); }
@@ -454,7 +466,6 @@ protected:
     // Bool members packed into bitfield
     struct {
         uint8_t obstruction_sensor_detected : 1;
-        uint8_t obst_sleep_low : 1;
         uint8_t move_to_position : 1; // door_pending_position_'s move waits to go out (door_sent_())
         uint8_t status_read_armed : 1; // query_status_unless_at_()'s read is still to come
 #ifdef PROTOCOL_SECPLUSV2
