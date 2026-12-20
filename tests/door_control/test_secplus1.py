@@ -476,6 +476,39 @@ def test_light_command_while_settling(sp1: Door, second: str, presses: int) -> N
     assert sp1.toggles(m, "TOGGLE_LIGHT_PRESS") == presses, sp1.trace(m)
 
 
+def test_light_on_then_off_before_the_press_goes_out_sends_nothing(sp1: Door) -> None:
+    """Last press wins: OFF while ON's press waits cancels it, since two presses back to back read
+    as one held press and leave the light on. The light stays off, so another OFF sends nothing."""
+    _light_polls(sp1, LIGHT_OFF)
+    m = sp1.mark()
+    sp1.light("ON").light("OFF").transmitted(LIGHT_PRESS).light("OFF")
+    assert sp1.transmits(m) == ["TOGGLE_LIGHT_PRESS"], sp1.trace(m)
+    assert sp1.sent(m) == [], sp1.trace(m)
+
+
+def test_light_on_off_on_before_the_press_goes_out_sends_one_press(sp1: Door) -> None:
+    """A third request before the press goes out sends the press after all, with its releases."""
+    _light_polls(sp1, LIGHT_OFF)
+    m = sp1.mark()
+    sp1.light("ON").light("OFF").light("ON").transmitted(LIGHT_PRESS)
+    assert sp1.transmits(m) == [
+        "TOGGLE_LIGHT_PRESS",
+        "TOGGLE_LIGHT_RELEASE in 250",
+        "TOGGLE_LIGHT_RELEASE in 500",
+    ], sp1.trace(m)
+    assert sp1.sent(m) == ["32"], sp1.trace(m)
+
+
+def test_light_off_after_the_on_press_went_out_sends_a_second_press(sp1: Door) -> None:
+    """Only a press still waiting is cancelled: once ON's press is out, OFF is a press of its own."""
+    _light_polls(sp1, LIGHT_OFF)
+    m = sp1.mark()
+    sp1.light("ON").transmitted(LIGHT_PRESS).light("OFF").transmitted(LIGHT_PRESS)
+    assert sp1.toggles(m, "TOGGLE_LIGHT_PRESS") == 2, sp1.trace(m)
+    assert sp1.toggles(m, "TOGGLE_LIGHT_RELEASE in 250") == 2, sp1.trace(m)
+    assert sp1.sent(m) == ["32", "32"], sp1.trace(m)
+
+
 @pytest.mark.parametrize(("before", "action"), [(LIGHT_ON, "OFF"), (LIGHT_OFF, "ON")])
 def test_light_press_echo_is_not_motion(sp1: Door, before: int, action: str) -> None:
     """On ESP32 ratgdo reads back its own light press; that is not a motion event."""

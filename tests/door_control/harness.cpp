@@ -733,10 +733,12 @@ void dc_sp1_rx(FakeHost* h, int req, int resp)
 }
 // A light command, as the light entity sends it: 0 off, 1 on, 2 toggle
 void dc_light(FakeHost* h, int action) { h->protocol_.light_action(static_cast<esphome::ratgdo::LightAction>(action)); }
-// A command byte from the transmit queue went out on the bus
+// A command byte from the transmit queue reaches the front: it goes out on the bus unless dropped
 void dc_sp1_sent(FakeHost* h, int cmd)
 {
-    h->protocol_.command_sent(esphome::ratgdo::secplus1::to_CommandType(static_cast<uint8_t>(cmd), esphome::ratgdo::secplus1::CommandType::UNKNOWN));
+    if (h->protocol_.prepare_send(esphome::ratgdo::secplus1::to_CommandType(static_cast<uint8_t>(cmd), esphome::ratgdo::secplus1::CommandType::UNKNOWN))) {
+        h->protocol_.transmit_byte(cmd);
+    }
 }
 // What sync() does after boot
 void dc_sp1_start_wall_panel_search(FakeHost* h) { h->protocol_.start_wall_panel_search(); }

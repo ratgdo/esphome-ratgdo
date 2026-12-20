@@ -213,11 +213,11 @@ optional<RxCommand> Secplus1::decode_packet(const RxPacket& packet) const
 bool Secplus1::do_transmit_if_pending()
 {
     auto cmd = this->pop_pending_tx();
-    if (cmd) {
-        this->command_sent(cmd.value());
-        this->transmit_byte(static_cast<uint32_t>(cmd.value()));
+    if (!cmd || !this->prepare_send(cmd.value())) {
+        return false;
     }
-    return cmd.has_value();
+    this->transmit_byte(static_cast<uint32_t>(cmd.value()));
+    return true;
 }
 
 void Secplus1::enqueue_transmit(CommandType cmd, uint32_t time)

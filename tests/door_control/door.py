@@ -395,7 +395,8 @@ class Door:
         return self._call(self.lib.dc_sp1_rx, req, resp)
 
     def transmitted(self, cmd: int) -> Door:
-        """A Security+ 1.0 command byte from the transmit queue going out on the bus."""
+        """A Security+ 1.0 command byte reaching the front of the transmit queue: it goes out
+        on the bus (see sent()) unless dropped."""
         return self._call(self.lib.dc_sp1_sent, cmd)
 
     def start_wall_panel_search(self) -> Door:

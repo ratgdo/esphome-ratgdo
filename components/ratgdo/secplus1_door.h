@@ -80,9 +80,10 @@ public:
     void cancel_door_state_expiry();
     // Restart the wall panel search sync() runs after boot: emulation starts if no panel shows up
     void start_wall_panel_search();
-    // A command from the transmit queue went out: queue its release, and after a light byte hold
-    // off the light status for LIGHT_SETTLE_TIMEOUT
-    void command_sent(CommandType cmd);
+    // A command from the transmit queue is about to go out: queue its release, and after a light
+    // byte hold off the light status for LIGHT_SETTLE_TIMEOUT. False for a cancelled light press,
+    // which is dropped instead
+    bool prepare_send(CommandType cmd);
 
     // Register a one-shot door state callback with automatic expiry. Opening from STOPPED chains
     // two: the first (wait for CLOSING) toggles and registers the second (wait for STOPPED), whose
@@ -117,10 +118,11 @@ protected:
     auto* parent_() { return this->host_()->ratgdo_; }
 
     uint32_t light_command_at_ { 0 }; // start of the light settle window, 0 for none
-    uint8_t light_presses_queued_ { 0 };
-#ifndef USE_ESP8266
-    bool light_press_echo_ { false }; // a light press went out and its echo is not read yet
-#endif
+    struct {
+        uint8_t press_queued : 1; // a light press waits in the transmit queue
+        uint8_t press_cancelled : 1; // that press is dropped instead of sent
+        uint8_t press_echo : 1; // ESP32: a light press went out and its echo is not read yet
+    } light_ { };
 };
 
 } // namespace esphome::ratgdo::secplus1
