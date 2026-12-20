@@ -115,7 +115,13 @@ protected:
     void door_sent_(DoorAction action);
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
-    bool supersede_unsent_();
+    // What supersede_unsent_() called off: true if anything
+    struct Superseded {
+        bool delayed; // a command the closing delay held back
+        DoorAction queued; // the protocol's queued door command, UNKNOWN for none
+        operator bool() const { return this->delayed || this->queued != DoorAction::UNKNOWN; }
+    };
+    Superseded supersede_unsent_();
     // A press that sends nothing: a Security+ 1.0 toggle sequence still under way would move the
     // door later. A press that sends something keeps it until door_action() replaces it
     void sends_nothing_()

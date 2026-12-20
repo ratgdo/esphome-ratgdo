@@ -432,11 +432,9 @@ void DoorControl<Host>::keep_moving_(DoorPending next)
     if (this->host_()->door_pending_ != DoorPending::NONE) {
         this->set_pending_(next); // behind a STOP on its way, whose second toggle is still to go
     } else {
-#ifdef PROTOCOL_SECPLUSV1
         // The door already moves as asked: a toggle an earlier command still has queued would turn
         // it. Not behind a STOP, whose second toggle is that sequence
-        this->host_()->protocol_.drop_sequence();
-#endif
+        this->sends_nothing_();
     }
 }
 
@@ -500,10 +498,10 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
 // The last press wins: calls off the door command not yet sent, one the closing delay holds back
 // or one the protocol has queued (a Security+ 2.0 door command, a Security+ 1.0 toggle sequence)
 template <typename Host>
-bool DoorControl<Host>::supersede_unsent_()
+typename DoorControl<Host>::Superseded DoorControl<Host>::supersede_unsent_()
 {
     const bool delayed = this->cancel_delayed_action_();
-    return this->host_()->protocol_.cancel_queued_door_commands() != DoorAction::UNKNOWN || delayed;
+    return { delayed, this->host_()->protocol_.cancel_queued_door_commands() };
 }
 
 #ifdef RATGDO_USE_CLOSING_DELAY
@@ -792,9 +790,8 @@ void DoorControl<Host>::door_toggle()
 {
     // A second press calls the first off, held back or queued; at CLOSED a held-back Toggle opens
     // the door. Any other unsent command the Toggle replaces
-    const bool delayed = this->cancel_delayed_action_();
-    if (this->host_()->protocol_.cancel_queued_door_commands() == DoorAction::TOGGLE
-        || (delayed && *this->host_()->door_state != DoorState::CLOSED)) {
+    const Superseded superseded = this->supersede_unsent_();
+    if (superseded.queued == DoorAction::TOGGLE || (superseded.delayed && *this->host_()->door_state != DoorState::CLOSED)) {
         return;
     }
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
