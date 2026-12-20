@@ -110,7 +110,7 @@ int TtcCloseAt::update(uint16_t countdown, uint32_t now, char (&text)[TEXT_SIZE]
     if (now < MIN_VALID_EPOCH) {
         return -1; // no time to give yet
     }
-    const uint32_t epoch = now + countdown;
+    const uint32_t epoch = now + (countdown * COUNT_S_NUM + COUNT_S_DEN / 2) / COUNT_S_DEN;
     const uint32_t moved = epoch > this->epoch_ ? epoch - this->epoch_ : this->epoch_ - epoch;
     if (this->epoch_ != 0 && moved <= RESYNC_S) {
         return -1;

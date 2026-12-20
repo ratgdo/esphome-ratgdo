@@ -209,6 +209,12 @@ public:
     // A countdown broadcast this close to the time shown moves nothing (the opener sends one about
     // every 63 s, and the seconds it reports are rounded)
     static constexpr uint32_t RESYNC_S = 2;
+    // The opener's countdown runs slow: 60 counts take about 63.5 s. Measured on a Sec+2 opener's
+    // 5 minute countdown, broadcasts 300, 240 ... 0 came 63 to 64 s apart, 317 s in all; a 1 minute
+    // one took 63 s. The close time scales the count by this, so the first value is right and the
+    // broadcasts after it stay within RESYNC_S: seconds = counts * COUNT_S_NUM / COUNT_S_DEN
+    static constexpr uint32_t COUNT_S_NUM = 127; // 63.5 s
+    static constexpr uint32_t COUNT_S_DEN = 120; // per 60 counts
     // A countdown (TTC_SECONDS_UNKNOWN when not counting) at clock now (epoch seconds; 0 when not
     // set). Returns -1 when nothing changes, 0 for unknown (publish an empty text, which Home
     // Assistant shows as unknown), otherwise the length of the time written to text

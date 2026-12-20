@@ -771,6 +771,11 @@ TTC_RELAYED_QUERY_MS = 500
 TTC_ANSWER_DELAY_MS = 300
 # A limit request reads the limit back this long after its packet went out
 TTC_READ_BACK_MS = 1500
+# TtcCloseAt: a broadcast moving the close time by no more than this republishes nothing, and
+# the opener's count runs at 63.5 s per 60 (seconds = counts * NUM / DEN)
+TTC_CLOSE_AT_RESYNC_S = 2
+TTC_COUNT_S_NUM = 127
+TTC_COUNT_S_DEN = 120
 # Security+ 2.0 packets go out at least this far apart
 TX_MIN_GAP_MS = 150
 # DoorAction, the nibble of a DOOR_ACTION press
@@ -803,6 +808,9 @@ SP2_CONSTANTS = {
     "TTC_RELAYED_QUERY_MS": TTC_RELAYED_QUERY_MS,
     "TTC_ANSWER_DELAY_MS": TTC_ANSWER_DELAY_MS,
     "TTC_READ_BACK_MS": TTC_READ_BACK_MS,
+    "TTC_CLOSE_AT_RESYNC_S": TTC_CLOSE_AT_RESYNC_S,
+    "TTC_COUNT_S_NUM": TTC_COUNT_S_NUM,
+    "TTC_COUNT_S_DEN": TTC_COUNT_S_DEN,
     "TX_MIN_GAP_MS": TX_MIN_GAP_MS,
     "CLOSE": CLOSE,
     "OPEN": OPEN,
