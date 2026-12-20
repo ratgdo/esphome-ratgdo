@@ -6,9 +6,11 @@
 //
 // Besides Host, the code uses these names from outside it, which a unit test has to supply:
 // TAG, the scheduler_ids timeouts, ESP_LOG*, LOG_STR_ARG, DoorState_to_string, DoorAction_to_string,
+// ObstructionState_to_string,
 // millis(), clamp(), round(), DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN, DOOR_STATE_CALLBACK_TIMEOUT, MIN_POSITION_MOVE_MS
 // and RATGDOEncoderSettings. Through Host it also calls ESPHome-shaped members:
-// encoder_sensor_->publish_state(), encoder_pref_.save(), set_timeout() and cancel_timeout().
+// encoder_sensor_->publish_state(), encoder_pref_.save(), set_timeout(), cancel_timeout() and
+// obstruction_state.
 //
 // The build switches select the code as on the device: one of PROTOCOL_SECPLUSV2,
 // PROTOCOL_SECPLUSV1 or PROTOCOL_DRYCONTACT, plus RATGDO_USE_ENCODER and RATGDO_USE_CLOSING_DELAY
@@ -1442,6 +1444,70 @@ void DoorControl<Host>::encoder_calibration_loaded(int16_t min, int16_t max, int
         this->host_()->flags_.closed_mark = ClosedMark::CLOSED_REPORTED;
     }
 #endif
+}
+#endif
+
+template <typename Host>
+void DoorControl<Host>::received(const ObstructionState obstruction_state)
+{
+    if (!this->host_()->flags_.obstruction_sensor_detected) {
+        ESP_LOGD(TAG, "Obstruction: state=%s", LOG_STR_ARG(ObstructionState_to_string(obstruction_state)));
+        // Not fast to update, but better than nothing when the obstruction sensor is not wired up
+        this->host_()->obstruction_state = obstruction_state;
+    }
+}
+
+template <typename Host>
+void DoorControl<Host>::pin_obstruction(const bool obstructed)
+{
+    if (!obstructed) {
+        this->host_()->flags_.obstruction_sensor_detected = true;
+    }
+#ifdef PROTOCOL_SECPLUSV1
+    this->host_()->flags_.pin_obstructed = obstructed;
+    this->host_()->obstruction_state = obstruction_either_source(obstructed, this->host_()->flags_.opener_obstructed);
+#else
+    this->host_()->obstruction_state = obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
+#endif
+}
+
+#ifdef PROTOCOL_SECPLUSV1
+template <typename Host>
+void DoorControl<Host>::received(const ObstructionState obstruction_state, const bool polled)
+{
+    const bool obstructed = polled && obstruction_state == ObstructionState::OBSTRUCTED;
+    if (obstructed) {
+        this->host_()->set_timeout(TIMEOUT_OPENER_OBSTRUCTION_EXPIRY, OPENER_OBSTRUCTION_EXPIRY_MS, [this]() {
+            ESP_LOGD(TAG, "Opener obstruction report expired");
+            this->opener_obstruction_gone_();
+        });
+    } else if (this->host_()->flags_.opener_obstructed) {
+        this->host_()->cancel_timeout(TIMEOUT_OPENER_OBSTRUCTION_EXPIRY);
+    }
+    this->host_()->flags_.opener_obstructed = obstructed;
+    if (!this->host_()->flags_.obstruction_sensor_detected) {
+        this->host_()->received(obstruction_state);
+        return;
+    }
+    this->host_()->obstruction_state = obstruction_either_source(this->host_()->flags_.pin_obstructed, obstructed);
+}
+
+template <typename Host>
+void DoorControl<Host>::drop_opener_obstruction()
+{
+    if (this->host_()->flags_.opener_obstructed) {
+        this->host_()->cancel_timeout(TIMEOUT_OPENER_OBSTRUCTION_EXPIRY);
+        this->opener_obstruction_gone_();
+    }
+}
+
+template <typename Host>
+void DoorControl<Host>::opener_obstruction_gone_()
+{
+    this->host_()->flags_.opener_obstructed = false;
+    if (this->host_()->flags_.obstruction_sensor_detected) {
+        this->host_()->obstruction_state = obstruction_either_source(this->host_()->flags_.pin_obstructed, false);
+    }
 }
 #endif
 

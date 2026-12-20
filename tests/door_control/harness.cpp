@@ -120,6 +120,7 @@ namespace ratgdo {
             TIMEOUT_WALL_PANEL_EMULATION,
             TIMEOUT_DOOR_CONFIRM_STATE,
             TIMEOUT_TTC_QUERY,
+            TIMEOUT_OPENER_OBSTRUCTION_EXPIRY,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
     } // namespace scheduler_ids
@@ -152,6 +153,8 @@ namespace ratgdo {
             return "wall_panel_emulation";
         case TIMEOUT_TTC_QUERY:
             return "ttc_query";
+        case TIMEOUT_OPENER_OBSTRUCTION_EXPIRY:
+            return "opener_obstruction_expiry";
         default:
             return "anonymous";
         }
@@ -353,6 +356,7 @@ namespace ratgdo {
             this->protocol_.host = this;
             this->protocol_.ratgdo_ = this;
             this->door_state.subscribe([](DoorState s) { event("state %s", DoorState_to_string(s)); });
+            this->obstruction_state.subscribe([](ObstructionState s) { event("obstruction %s", ObstructionState_to_string(s)); });
 #ifdef PROTOCOL_SECPLUSV2
             this->ttc_state.subscribe([](TtcState s) { event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN))); });
 #endif
@@ -371,6 +375,8 @@ namespace ratgdo {
         single_observable<uint32_t> closing_delay { 0 };
 #endif
         observable<DoorState, 1> door_state { DoorState::UNKNOWN };
+        // What the obstruction sensor shows; each change is an "obstruction" event
+        single_observable<ObstructionState> obstruction_state { ObstructionState::UNKNOWN };
 #ifdef PROTOCOL_SECPLUSV2
         // What a Security+ 2.0 sync asks for
         single_observable<uint16_t> openings { 0 };
@@ -409,6 +415,10 @@ namespace ratgdo {
             uint8_t obstruction_sensor_detected : 1;
             uint8_t move_to_position : 1;
             uint8_t status_read_armed : 1;
+#ifdef PROTOCOL_SECPLUSV1
+            uint8_t pin_obstructed : 1;
+            uint8_t opener_obstructed : 1;
+#endif
 #ifdef PROTOCOL_SECPLUSV2
             ClosedMark closed_mark : 2;
 #endif
@@ -539,11 +549,11 @@ namespace ratgdo {
             this->lock_state = s;
 #endif
         }
-        void received(ObstructionState s) { event("received obstruction %s", ObstructionState_to_string(s)); }
-        // Security+ 1.0: the opener's answer to a 0x39 poll, polled when the polls repeat every cycle
-        void received(ObstructionState s, bool polled)
+        // A "received" event as well, before DoorControl handles it
+        void received(ObstructionState s)
         {
-            event("received obstruction %s%s", ObstructionState_to_string(s), polled ? " polled" : "");
+            event("received obstruction %s", ObstructionState_to_string(s));
+            DoorControl<FakeHost>::received(s);
         }
         void received(LearnState s) { event("received learn %s", LearnState_to_string(s)); }
         void received(ButtonState s) { event("received button %s", ButtonState_to_string(s)); }
@@ -765,11 +775,6 @@ int dc_to_battery_state(int value, int def)
     using esphome::ratgdo::BatteryState;
     return static_cast<int>(esphome::ratgdo::to_BatteryState(static_cast<uint8_t>(value), static_cast<BatteryState>(def)));
 }
-// What Security+ 1.0 reports from the beam pin's reading and the opener's polled 0x39 answer
-const char* dc_obstruction_either_source(int pin_obstructed, int opener_obstructed)
-{
-    return esphome::ratgdo::ObstructionState_to_string(esphome::ratgdo::obstruction_either_source(pin_obstructed, opener_obstructed));
-}
 // to_TtcState() on a TTC_STATE byte1, the same way
 int dc_to_ttc_state(int value, int def)
 {
@@ -782,11 +787,17 @@ void dc_received(FakeHost* h, int state)
 {
     h->received(static_cast<DoorState>(state));
 }
+// A beam pin reading, as obstruction_loop() passes it on
+void dc_pin_obstruction(FakeHost* h, int obstructed) { h->pin_obstruction(obstructed); }
+// The obstruction state shown
+const char* dc_obstruction(FakeHost* h) { return ObstructionState_to_string(*h->obstruction_state); }
 
 #ifdef PROTOCOL_SECPLUSV1
 // A QUERY_DOOR_STATUS response from a Security+ 1.0 opener
 void dc_sp1_status(FakeHost* h, int resp) { h->protocol_.door_status_received(static_cast<uint8_t>(resp)); }
 void dc_sp1_set_0x37_panel(FakeHost* h, int on) { h->protocol_.flags_.is_0x37_panel = on; }
+// How long the opener's OBSTRUCTED answer to 0x39 counts without a new one
+uint32_t dc_sp1_opener_obstruction_expiry_ms() { return FakeHost::OPENER_OBSTRUCTION_EXPIRY_MS; }
 int dc_sp1_door_moving(FakeHost* h) { return h->protocol_.flags_.door_moving; }
 // A command read from the bus: a request byte and, for the queries, the opener's response
 void dc_sp1_rx(FakeHost* h, int req, int resp)

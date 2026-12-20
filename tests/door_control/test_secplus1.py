@@ -469,22 +469,6 @@ def test_wall_panel_booting_after_the_search_stops_emulation(sp1: Door) -> None:
     assert sp1.sent(m) == [], sp1.trace(m)
 
 
-def test_obstruction_answer_is_a_polled_report(sp1: Door) -> None:
-    """The wall panel asks the opener with 0x39 every poll cycle, so its answer stays fresh and
-    ratgdo counts it alongside the beam pin: OBSTRUCTED from either one wins."""
-    m = sp1.mark()
-    sp1.rx(0x39, 0x01).rx(0x39, 0x00)
-    assert sp1.obstruction_reports(m) == ["OBSTRUCTED polled", "CLEAR polled"]
-
-
-def test_0x37_panel_obstruction_answer_stays_a_fallback(sp1: Door) -> None:
-    """Nothing shows a 0x37 panel polls 0x39 every cycle, so behind one the opener's answer is
-    only used until the beam pin is detected, as on main."""
-    m = sp1.panel_0x37().mark()
-    sp1.rx(0x39, 0x01)
-    assert sp1.obstruction_reports(m) == ["OBSTRUCTED"]
-
-
 def test_emulated_panel_asks_for_obstruction_every_750ms(sp1_forced: Door) -> None:
     """Once its startup burst is over, the emulated panel polls 38, 3A, 39 every 250 ms, so the
     opener's obstruction answer is never more than 750 ms old."""
@@ -496,24 +480,104 @@ def test_emulated_panel_asks_for_obstruction_every_750ms(sp1_forced: Door) -> No
     assert {b - a for a, b in pairwise(polls)} == {750}
 
 
-@pytest.mark.parametrize(
-    ("pin", "opener", "reported"),
-    [
-        ("CLEAR", "OBSTRUCTED", "OBSTRUCTED"),
-        ("OBSTRUCTED", "CLEAR", "OBSTRUCTED"),
-        ("OBSTRUCTED", "OBSTRUCTED", "OBSTRUCTED"),
-        ("CLEAR", "CLEAR", "CLEAR"),
-    ],
-)
-def test_obstruction_from_either_source(
-    sp1: Door, pin: str, opener: str, reported: str
-) -> None:
-    """A brief or partial break the pin misses but the opener sees is still reported."""
-    assert sp1.either_source(pin, opener) == reported
+def test_opener_obstruction_counts_while_the_pin_is_clear(sp1: Door) -> None:
+    """A brief or partial break the pin misses but the opener sees is still shown: its answer to
+    the wall panel's 0x39 poll counts alongside the beam pin."""
+    sp1.pin(False)
+    m = sp1.mark()
+    sp1.rx(0x39, 0x01).wait(50).pin(False)
+    assert sp1.obstructions(m) == ["OBSTRUCTED"], sp1.trace(m)
+
+
+def test_pin_obstruction_counts_while_the_opener_is_clear(sp1: Door) -> None:
+    """The pin's break is shown although the opener's last answer was clear."""
+    sp1.pin(False).rx(0x39, 0x00)
+    m = sp1.mark()
+    sp1.pin(True).wait(250).rx(0x39, 0x00)
+    assert sp1.obstructions(m) == ["OBSTRUCTED"], sp1.trace(m)
 
 
 def test_obstruction_clears_once_the_opener_clears_after_the_pin(sp1: Door) -> None:
     """The opener's answer can trail the pin by up to a poll cycle: the state stays OBSTRUCTED
     until both are clear."""
-    assert sp1.either_source("CLEAR", "OBSTRUCTED") == "OBSTRUCTED"
-    assert sp1.either_source("CLEAR", "CLEAR") == "CLEAR"
+    sp1.pin(True).rx(0x39, 0x01)
+    m = sp1.mark()
+    sp1.pin(False).wait(500)
+    assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
+    sp1.rx(0x39, 0x00)
+    assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
+
+
+def test_opener_obstruction_still_counts_once_the_pin_is_detected(sp1: Door) -> None:
+    """Before the pin is detected the opener's answer is shown alone; the pin's first clear
+    reading does not hide an OBSTRUCTED answer that is still fresh."""
+    m = sp1.mark()
+    sp1.rx(0x39, 0x01)
+    assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
+    sp1.wait(50).pin(False)
+    assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
+    sp1.rx(0x39, 0x00)
+    assert sp1.obstructions(m) == ["OBSTRUCTED", "CLEAR"], sp1.trace(m)
+
+
+def test_0x37_panel_obstruction_answer_is_a_fallback(sp1: Door) -> None:
+    """Nothing shows a 0x37 panel polls 0x39 every cycle, so behind one the opener's answer is
+    shown only until the beam pin is detected, as on main."""
+    m = sp1.mark()
+    sp1.rx(0x37).rx(0x39, 0x01)
+    assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
+    sp1.wait(50).pin(False).rx(0x39, 0x01).wait(50).pin(False)
+    assert sp1.obstructions(m) == ["OBSTRUCTED", "CLEAR"], sp1.trace(m)
+
+
+def test_opener_obstruction_expires_without_a_new_answer(sp1: Door) -> None:
+    """A wall panel that stops polling, or an opener that stops answering, leaves no stale
+    OBSTRUCTED: the opener's answer expires and the clear pin is shown."""
+    expiry = sp1.lib.dc_sp1_opener_obstruction_expiry_ms()
+    sp1.pin(False).rx(0x39, 0x01)
+    m = sp1.mark()
+    sp1.wait(expiry - 1).pin(False)
+    assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
+    sp1.wait(1)
+    assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
+
+
+def test_opener_obstruction_expiry_keeps_a_pin_break(sp1: Door) -> None:
+    """The expiry only drops the opener's answer: a break the pin still reads stays shown."""
+    expiry = sp1.lib.dc_sp1_opener_obstruction_expiry_ms()
+    sp1.pin(False).rx(0x39, 0x01).pin(True)
+    m = sp1.mark()
+    sp1.wait(expiry)
+    assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
+    assert not sp1.timer_pending("opener_obstruction_expiry")
+
+
+def test_each_opener_answer_renews_its_obstruction(sp1: Door) -> None:
+    """An answer every 750 ms poll cycle keeps the opener's OBSTRUCTED shown well past the expiry."""
+    expiry = sp1.lib.dc_sp1_opener_obstruction_expiry_ms()
+    sp1.pin(False).rx(0x39, 0x01)
+    m = sp1.mark()
+    for _ in range(3 * expiry // 750):
+        sp1.wait(750).rx(0x39, 0x01).pin(False)
+    assert sp1.obstructions(m) == [], sp1.trace(m)
+    assert sp1.obstruction == "OBSTRUCTED"
+
+
+def test_0x37_panel_drops_the_opener_obstruction(sp1: Door) -> None:
+    """An OBSTRUCTED answer polled before a 0x37 panel showed up is not renewed behind it, so the
+    panel's first poll drops it and the clear pin is shown at once."""
+    sp1.pin(False).rx(0x39, 0x01)
+    m = sp1.mark()
+    sp1.rx(0x37)
+    assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
+    assert not sp1.timer_pending("opener_obstruction_expiry")
+
+
+def test_0x37_panel_keeps_the_fallback_before_the_pin_is_detected(sp1: Door) -> None:
+    """Without a detected pin the opener's answer is all there is: a 0x37 panel showing up does
+    not clear it."""
+    sp1.rx(0x39, 0x01)
+    m = sp1.mark()
+    sp1.rx(0x37)
+    assert sp1.obstructions(m) == [], sp1.trace(m)
+    assert sp1.obstruction == "OBSTRUCTED"

@@ -46,6 +46,7 @@ CLOSING_DELAY_ONLY = {"dc_set_closing_delay"}
 SECPLUS1_ONLY = {
     "dc_sp1_status",
     "dc_sp1_set_0x37_panel",
+    "dc_sp1_opener_obstruction_expiry_ms",
     "dc_sp1_door_moving",
     "dc_sp1_rx",
     "dc_sp1_start_wall_panel_search",
@@ -187,14 +188,13 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_received": ([h, ctypes.c_int], None),
         "dc_to_battery_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_to_ttc_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
-        "dc_obstruction_either_source": (
-            [ctypes.c_int, ctypes.c_int],
-            ctypes.c_char_p,
-        ),
+        "dc_pin_obstruction": ([h, ctypes.c_int], None),
+        "dc_obstruction": ([h], ctypes.c_char_p),
         "dc_sp1_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp2_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp1_status": ([h, ctypes.c_int], None),
         "dc_sp1_set_0x37_panel": ([h, ctypes.c_int], None),
+        "dc_sp1_opener_obstruction_expiry_ms": ([], ctypes.c_uint32),
         "dc_sp1_door_moving": ([h], ctypes.c_int),
         "dc_sp1_rx": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_sp1_start_wall_panel_search": ([h], None),
@@ -416,6 +416,10 @@ class Door:
         """A Security+ 1.0 command read from the bus: a request byte and its response, if any."""
         return self._call(self.lib.dc_sp1_rx, req, resp)
 
+    def pin(self, obstructed: bool) -> Door:
+        """A beam pin reading, as obstruction_loop() passes it on: a clear one detects the sensor."""
+        return self._call(self.lib.dc_pin_obstruction, int(obstructed))
+
     def start_wall_panel_search(self) -> Door:
         """What Secplus1::sync() does after boot: look for a wall panel, else emulate one."""
         return self._call(self.lib.dc_sp1_start_wall_panel_search)
@@ -581,6 +585,11 @@ class Door:
         return self.state_names[self.lib.dc_state(self.h)]
 
     @property
+    def obstruction(self) -> str:
+        """The obstruction state shown."""
+        return self.lib.dc_obstruction(self.h).decode()
+
+    @property
     def door_moving(self) -> bool:
         """Security+ 1.0: whether ratgdo still polls the door status as if it were moving."""
         return bool(self.lib.dc_sp1_door_moving(self.h))
@@ -673,14 +682,12 @@ class Door:
     def logs(self, needle: str, mark: int = 0) -> list[Event]:
         return [e for e in self.since(mark, "log") if needle in e.text]
 
-    def either_source(self, pin: str, opener: str) -> str:
-        """What Security+ 1.0 reports for the beam pin's and the opener's obstruction states."""
-        return self.lib.dc_obstruction_either_source(
-            pin == "OBSTRUCTED", opener == "OBSTRUCTED"
-        ).decode()
+    def obstructions(self, mark: int = 0) -> list[str]:
+        """Each obstruction state shown, in order."""
+        return [e.text for e in self.since(mark, "obstruction")]
 
     def obstruction_reports(self, mark: int = 0) -> list[str]:
-        """The obstruction reports the protocol passed to ratgdo, e.g. OBSTRUCTED polled."""
+        """The obstruction reports the protocol passed to ratgdo as a fallback."""
         prefix = "obstruction "
         return [
             e.text.removeprefix(prefix)

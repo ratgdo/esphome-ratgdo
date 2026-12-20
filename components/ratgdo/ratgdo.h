@@ -234,10 +234,6 @@ public:
     using DoorControl<RATGDOComponent>::received;
     void received(const LightState light_state);
     void received(const LockState lock_state);
-    void received(const ObstructionState obstruction_state);
-#ifdef PROTOCOL_SECPLUSV1
-    void received(const ObstructionState obstruction_state, bool polled);
-#endif
     void received(const LightAction light_action);
     void received(const MotorState motor_state);
     void received(const ButtonState button_state);
@@ -422,8 +418,6 @@ public:
 #endif
 
 protected:
-    void pin_obstruction_(bool obstructed);
-
     // The protocol the build selected, then pointers (4-byte aligned)
     ProtocolImpl protocol_;
     InternalGPIOPin* output_gdo_pin_;
@@ -612,6 +606,7 @@ namespace scheduler_ids {
         TIMEOUT_DOOR_MOVING_EXPIRY, // Secplus1's door_moving (#723)
         TIMEOUT_DOOR_CONFIRM_STATE, // Security+ 2.0: reads an OPEN or CLOSED the opener did not report
         TIMEOUT_TTC_QUERY, // Secplus2's TTC state queries: at sync, and a hold request's
+        TIMEOUT_OPENER_OBSTRUCTION_EXPIRY, // Security+ 1.0: the opener's OBSTRUCTED answer to 0x39
     };
 } // namespace scheduler_ids
 

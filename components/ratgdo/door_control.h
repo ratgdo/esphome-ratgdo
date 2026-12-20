@@ -76,6 +76,24 @@ public:
 #endif
     }
 
+    // An obstruction state the opener reported: shown only until the beam pin is detected
+    void received(const ObstructionState obstruction_state);
+    // A beam pin reading from obstruction_loop(); a clear one (pulses) shows the sensor is wired
+    void pin_obstruction(bool obstructed);
+#ifdef PROTOCOL_SECPLUSV1
+    // The opener's answer to a 0x39 poll. Polled: the wall panel asks every poll cycle, so the
+    // answer counts alongside the beam pin, OBSTRUCTED from either one winning
+    void received(const ObstructionState obstruction_state, bool polled);
+    // Forget the opener's last answer: a 0x37 panel took over the bus, which is not known to poll
+    // 0x39 every cycle, so an answer from before would never be renewed
+    void drop_opener_obstruction();
+    // How long the opener's OBSTRUCTED answer counts without a new one. The emulated panel asks
+    // every 750 ms (38, 3A, 39, 250 ms apart), and a queued command takes a poll slot ahead of the
+    // next poll, so an answer can come a cycle or two late; four cycles leaves room for that,
+    // while a panel that stops polling or an opener that stops answering lets the pin decide
+    static constexpr uint32_t OPENER_OBSTRUCTION_EXPIRY_MS = 3000;
+#endif
+
     void door_toggle();
     void door_open();
     void door_close();
@@ -118,6 +136,10 @@ public:
 #endif
 
 protected:
+#ifdef PROTOCOL_SECPLUSV1
+    // The opener's answer no longer counts: the pin's last reading is the state once it is detected
+    void opener_obstruction_gone_();
+#endif
     void set_pending_(DoorPending pending);
     void clear_pending_();
     // The door came to rest at door_state: runs what waited behind the STOP

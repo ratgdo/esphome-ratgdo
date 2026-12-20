@@ -224,45 +224,6 @@ void RATGDOComponent::received(const LockState lock_state)
     this->lock_state = lock_state;
 }
 
-void RATGDOComponent::received(const ObstructionState obstruction_state)
-{
-    if (!this->flags_.obstruction_sensor_detected) {
-        ESP_LOGD(TAG, "Obstruction: state=%s",
-            LOG_STR_ARG(ObstructionState_to_string(obstruction_state)));
-
-        this->obstruction_state = obstruction_state;
-        // This isn't very fast to update, but its still better
-        // than nothing in the case the obstruction sensor is not
-        // wired up.
-    }
-}
-
-#ifdef PROTOCOL_SECPLUSV1
-// The opener's answer to a 0x39 poll. A polled answer comes every wall panel cycle (750 ms when
-// ratgdo emulates the panel), so it is never stale and counts alongside the beam pin. Behind a
-// 0x37 panel, which is not known to poll 0x39, it stays a fallback until the pin is detected.
-void RATGDOComponent::received(const ObstructionState obstruction_state, const bool polled)
-{
-    this->flags_.opener_obstructed = polled && obstruction_state == ObstructionState::OBSTRUCTED;
-    if (!this->flags_.obstruction_sensor_detected) {
-        this->received(obstruction_state);
-        return;
-    }
-    this->obstruction_state = obstruction_either_source(this->flags_.pin_obstructed, this->flags_.opener_obstructed);
-}
-#endif
-
-// The beam pin's reading; on Security+ 1.0 the opener's polled answer counts as well
-void RATGDOComponent::pin_obstruction_(const bool obstructed)
-{
-#ifdef PROTOCOL_SECPLUSV1
-    this->flags_.pin_obstructed = obstructed;
-    this->obstruction_state = obstruction_either_source(obstructed, this->flags_.opener_obstructed);
-#else
-    this->obstruction_state = obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
-#endif
-}
-
 void RATGDOComponent::received(const MotorState motor_state)
 {
     ESP_LOGD(TAG, "Motor: state=%s",
@@ -514,10 +475,9 @@ void RATGDOComponent::obstruction_loop()
 
         // a beam break first, then check to see if we got more then OBSTRUCTION_PULSES_LOWER_LIMIT pulses
         if (beam_break) {
-            this->pin_obstruction_(true);
+            this->pin_obstruction(true);
         } else if (pulses > OBSTRUCTION_PULSES_LOWER_LIMIT) {
-            this->flags_.obstruction_sensor_detected = true;
-            this->pin_obstruction_(false);
+            this->pin_obstruction(false); // detects the sensor
         } else if (pulses == 0) {
             // if there have been no pulses the line is steady high or low
             if (this->input_obst_pin_->digital_read() != this->flags_.obst_sleep_low) {
@@ -527,7 +487,7 @@ void RATGDOComponent::obstruction_loop()
                 // if the line is high and was last asleep more than 700ms ago, then
                 // there is an obstruction present
                 if (awake) {
-                    this->pin_obstruction_(true);
+                    this->pin_obstruction(true);
                 }
             }
         }
