@@ -32,7 +32,9 @@ static constexpr int SYNC_DELAY = 1000;
 // How long a command queued behind a STOP waits for the door to report it stopped
 // (Security+ 1.0 has its own). Status updates arrive every
 // ~200-400 ms during movement, so 2 seconds gives ample margin.
+#ifndef PROTOCOL_SECPLUSV2
 static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
+#endif
 static constexpr uint32_t ASLEEP_SETTLE_MS = 700; // after the sensor last read asleep, before an obstruction is reported
 // A position move shorter than this is skipped: its STOP would go out before the opener has taken
 // the move (a Security+ 2.0 press is released after 150 ms, a dry contact pulse lasts 500 ms)
@@ -730,13 +732,9 @@ void RATGDOComponent::set_encoder_sensor(esphome::sensor::Sensor* s)
     encoder_pref_ = global_preferences->make_preference<RATGDOEncoderSettings>(fnv1_hash("ratgdo_encoder"));
     RATGDOEncoderSettings saved;
     if (encoder_pref_.load(&saved)) {
-        enc_min_ = saved.min;
-        enc_max_ = saved.max;
-        enc_last_ = saved.last;
-        flags_.enc_min_cal = saved.min_calibrated;
-        flags_.enc_max_cal = saved.max_calibrated;
+        this->encoder_calibration_loaded(saved.min, saved.max, saved.last, saved.min_calibrated, saved.max_calibrated);
         ESP_LOGD(TAG, "Encoder: loaded cal min=%d max=%d last=%d min_cal=%d max_cal=%d",
-            enc_min_, enc_max_, enc_last_, flags_.enc_min_cal, flags_.enc_max_cal);
+            enc_min_, enc_max_, enc_last_, saved.min_calibrated, saved.max_calibrated);
     } else {
         ESP_LOGD(TAG, "Encoder: no saved calibration");
     }

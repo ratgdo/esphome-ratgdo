@@ -1,5 +1,5 @@
 #pragma once
-// Stand-in for esphome/core/helpers.h: only what DoorControl uses.
+// Stand-in for esphome/core/helpers.h: only what DoorControl and Secplus2Door use.
 #include <algorithm>
 
 namespace esphome {

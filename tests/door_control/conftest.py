@@ -3,27 +3,42 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import functools
 import os
 
 import pytest
 
-from .door import Door, build, compiler, load
+from .door import VARIANTS, Door, build, compiler, load
 
 
 @pytest.fixture(scope="session")
 def door_lib(
     tmp_path_factory: pytest.TempPathFactory,
-) -> Callable[[str], ctypes.CDLL]:
-    """Build each variant once per session, on first use."""
+) -> Iterator[Callable[[str], ctypes.CDLL]]:
+    """Build every variant at once on first use, and load each when a test needs it."""
     if compiler() is None:
         # In CI a lost toolchain must fail, not quietly skip the door coverage
         if os.environ.get("CI"):
             pytest.fail("no C++ compiler in CI")
         pytest.skip("no C++ compiler")
     out = tmp_path_factory.mktemp("door_control")
-    return functools.cache(lambda variant: load(build(variant, out), variant))
+    # Each build is a compiler subprocess, so threads run them in parallel
+    with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
+        builds = {variant: pool.submit(build, variant, out) for variant in VARIANTS}
+
+        @functools.cache
+        def get(variant: str) -> ctypes.CDLL:
+            # A future keeps its build error, so a broken variant compiles once
+            # and fails each of its tests with the compiler output
+            try:
+                lib = builds[variant].result()
+            except RuntimeError as err:
+                pytest.fail(str(err), pytrace=False)
+            return load(lib, variant)
+
+        yield get
 
 
 def _door(door_lib: Callable[[str], ctypes.CDLL], variant: str) -> Iterator[Door]:

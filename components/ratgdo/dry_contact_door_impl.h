@@ -49,7 +49,7 @@ void DryContactDoor<Host>::send_door_state()
         return;
     }
 
-    this->host_()->ratgdo_->received(this->host_()->door_state_);
+    this->parent_()->received(this->host_()->door_state_);
 }
 
 // While the door is closing, a check more than BEAM_BREAK_MARGIN below the learned pulse rate is a
@@ -69,7 +69,7 @@ template <typename Host>
 bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake)
 {
     Host* h = this->host_();
-    if (!awake || pulses == 0 || *h->ratgdo_->door_state != DoorState::CLOSING) {
+    if (!awake || pulses == 0 || *this->parent_()->door_state != DoorState::CLOSING) {
         // A sleeping or fully blocked sensor is left to the zero-pulse check
         this->clear_low_run_();
         if (!awake || pulses == 0) {
@@ -77,7 +77,7 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
         }
     }
     const float pulses_per_check = static_cast<float>(pulses) * OBSTRUCTION_CHECK_PERIOD / elapsed_ms;
-    if (*h->ratgdo_->door_state == DoorState::CLOSING && h->pulse_average_ > 0) {
+    if (*this->parent_()->door_state == DoorState::CLOSING && h->pulse_average_ > 0) {
         const float threshold = h->pulse_average_ - BEAM_BREAK_MARGIN;
         // A beam break holds until a check reads a pulse above the threshold, so a rate sitting on
         // the threshold does not report and clear on every other check
@@ -121,7 +121,7 @@ void DryContactDoor<Host>::door_action(DoorAction action)
     // so `limits_` is never updated. Instead, we rely on the derived `door_state`
     // which correctly reflects the software-calibrated limits.
 #ifdef RATGDO_USE_ENCODER
-    auto current_state = *this->host_()->ratgdo_->door_state;
+    auto current_state = *this->parent_()->door_state;
     if (action == DoorAction::OPEN && current_state == DoorState::OPEN) {
         ESP_LOGW(TAG, "The door is already fully open. Ignoring door action: %s", LOG_STR_ARG(DoorAction_to_string(action)));
         return;
@@ -145,20 +145,20 @@ void DryContactDoor<Host>::door_action(DoorAction action)
 
     if (action == DoorAction::OPEN && this->host_()->discrete_open_pin_ != nullptr) {
         this->host_()->discrete_open_pin_->digital_write(1);
-        this->host_()->ratgdo_->set_timeout(500, [this] {
+        this->parent_()->set_timeout(500, [this] {
             this->host_()->discrete_open_pin_->digital_write(0);
         });
     }
 
     if (action == DoorAction::CLOSE && this->host_()->discrete_close_pin_ != nullptr) {
         this->host_()->discrete_close_pin_->digital_write(1);
-        this->host_()->ratgdo_->set_timeout(500, [this] {
+        this->parent_()->set_timeout(500, [this] {
             this->host_()->discrete_close_pin_->digital_write(0);
         });
     }
 
     this->host_()->tx_pin_->digital_write(1); // Single button control
-    this->host_()->ratgdo_->set_timeout(500, [this] {
+    this->parent_()->set_timeout(500, [this] {
         this->host_()->tx_pin_->digital_write(0);
     });
 }
