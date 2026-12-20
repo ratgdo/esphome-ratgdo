@@ -67,6 +67,18 @@ A v3.2 config saved before this change has a plain `input_obst_pin: GPIO4`. It k
 
 The `obst_sleep_low` option is gone. Remove it from your config: v2.5 ESP32 boards that needed `obst_sleep_low: true` now read the pin correctly with a plain pin number.
 
+### Security+ 1.0 opener with no wall panel
+
+On a Security+ 1.0 opener, ratgdo listens for about 35 seconds after boot for a wall panel before it starts emulating one, so the door, light and lock states arrive late after every restart. If no wall panel is connected, skip that search:
+
+```yaml
+ratgdo:
+  id: ratgdov25
+  force_emulate: true
+```
+
+As above, the `id` must match your existing `ratgdo` component. Only use this when no wall panel is wired to the opener: with a panel attached, ratgdo and the panel both poll the opener and their messages can collide on the shared wire.
+
 ### Diagnostic log level
 
 Each device exposes a **Log level** diagnostic selector in the Web UI and Home Assistant:
