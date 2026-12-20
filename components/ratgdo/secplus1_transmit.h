@@ -1,0 +1,43 @@
+#pragma once
+
+#ifdef PROTOCOL_SECPLUSV1
+
+#include "esphome/core/optional.h"
+#include "secplus1_door.h"
+
+#include <cstdint>
+
+namespace esphome::ratgdo::secplus1 {
+
+struct TxCommand {
+    CommandType request;
+    uint32_t time;
+};
+
+struct FirstToSend {
+    bool operator()(const TxCommand l, const TxCommand r) const { return l.time > r.time; }
+};
+
+// The transmit queue of Secplus1: the bytes waiting to go out, ordered by due time, each press
+// followed by its release, and loop()'s sending of the earliest due one. Split out so unit tests
+// can build it against a fake host, as Secplus1Door is. Host is the class that derives from this
+// one (CRTP): Secplus1 on the device. The state still lives in Host. The definitions are in
+// secplus1_transmit_impl.h, compiled once in secplus1.cpp.
+template <typename Host>
+class Secplus1Transmit {
+protected:
+    void enqueue_transmit(CommandType cmd, uint32_t time = 0);
+    optional<CommandType> pending_tx();
+    optional<CommandType> pop_pending_tx();
+    bool do_transmit_if_pending();
+    void enqueue_command_pair(CommandType cmd);
+    // What loop() sends: the earliest due byte, more than 200 ms after the last byte sent
+    void transmit_if_due();
+    void toggle_lock();
+
+    Host* host_() { return static_cast<Host*>(this); }
+};
+
+} // namespace esphome::ratgdo::secplus1
+
+#endif // PROTOCOL_SECPLUSV1

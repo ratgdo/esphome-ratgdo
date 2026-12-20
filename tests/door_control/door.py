@@ -51,6 +51,8 @@ SECPLUS1_ONLY = {
     "dc_sp1_start_wall_panel_search",
     "dc_sp1_emulating",
     "dc_sp1_to_command_type",
+    "dc_sp1_toggle_lock",
+    "dc_sp1_run",
 }
 SECPLUS2_ONLY = {
     "dc_sp2_status",
@@ -169,6 +171,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_events": ([], ctypes.c_char_p),
         "dc_now": ([], ctypes.c_uint32),
         "dc_advance": ([h, ctypes.c_uint32], None),
+        "dc_set_now": ([ctypes.c_uint32], None),
         "dc_timer_pending": ([h, ctypes.c_char_p], ctypes.c_int),
         "dc_state_name": ([ctypes.c_int], ctypes.c_char_p),
         "dc_state": ([h], ctypes.c_int),
@@ -195,6 +198,8 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp1_rx": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_sp1_start_wall_panel_search": ([h], None),
         "dc_sp1_emulating": ([h], ctypes.c_int),
+        "dc_sp1_toggle_lock": ([h], None),
+        "dc_sp1_run": ([h, ctypes.c_uint32], None),
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
         "dc_sp2_buffer_status": ([h, ctypes.c_int], None),
         "dc_sp2_motor_on": ([h], None),
@@ -369,6 +374,12 @@ class Door:
     def wait(self, ms: int) -> Door:
         return self._call(self.lib.dc_advance, ms)
 
+    def set_now(self, now: int) -> Door:
+        """Set the clock, e.g. just before the millis() rollover at 2**32; the timers are not
+        moved, so call it before anything queues one."""
+        self.lib.dc_set_now(now)
+        return self
+
     def steps(self, n: int, direction: int, gap: int = 300) -> Door:
         """n encoder steps (+1 open, -1 close), `gap` ms apart, starting now."""
         for i in range(n):
@@ -420,6 +431,15 @@ class Door:
         """A wall panel that polls with 0x37, whose single status reports are not confirmed."""
         self.lib.dc_sp1_set_0x37_panel(self.h, 1)
         return self
+
+    def toggle_lock(self) -> Door:
+        """Security+ 1.0: a lock press, as Secplus1::lock_action() queues it."""
+        return self._call(self.lib.dc_sp1_toggle_lock)
+
+    def run(self, ms: int) -> Door:
+        """Security+ 1.0: ms of Secplus1::loop() with nothing read, which sends the queued bytes
+        as they come due (see sent())."""
+        return self._call(self.lib.dc_sp1_run, ms)
 
     def sp2_status(  # noqa: PLR0913
         self,
