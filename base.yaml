@@ -69,6 +69,23 @@ sensor:
     entity_category: diagnostic
     name: "Paired Devices"
     icon: mdi:remote
+  - platform: ratgdo
+    id: ${id_prefix}_ttc_limit
+    type: ttc_limit
+    entity_category: diagnostic
+    name: "Auto close limit"
+    device_class: duration
+    unit_of_measurement: "s"
+    accuracy_decimals: 0
+    icon: mdi:timer-cog-outline
+  - platform: ratgdo
+    id: ${id_prefix}_ttc_countdown
+    type: ttc_countdown
+    name: "Auto close countdown"
+    device_class: duration
+    unit_of_measurement: "s"
+    accuracy_decimals: 0
+    icon: mdi:timer-sand
 
 lock:
   - platform: ratgdo
@@ -79,6 +96,11 @@ select:
   - platform: ratgdo
     id: ${id_prefix}_log_level
     name: "Log level"
+  - platform: ratgdo
+    id: ${id_prefix}_ttc_limit_select
+    type: ttc_limit
+    name: "Auto close time"
+    icon: mdi:timer-cog-outline
 
 switch:
   - platform: gpio

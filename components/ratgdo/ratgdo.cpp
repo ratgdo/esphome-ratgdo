@@ -307,16 +307,27 @@ void RATGDOComponent::received(const PairedDeviceCount pdc)
     }
 }
 
-void RATGDOComponent::received(const TimeToClose ttc)
-{
-    ESP_LOGD(TAG, "Time to close (TTC): %ds", ttc.seconds);
-}
-
 // The TTC state sensor follows the opener's TTC_STATE broadcasts
 void RATGDOComponent::received(const TtcState state)
 {
     ESP_LOGD(TAG, "TTC state=%s", LOG_STR_ARG(TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN)));
     this->ttc_state = state;
+}
+
+// The limit sensor and the auto close time select follow the opener's limit
+void RATGDOComponent::received(const TtcLimit limit)
+{
+    ESP_LOGD(TAG, "TTC limit=%us", limit.seconds);
+    this->ttc_limit = limit.seconds;
+}
+
+// The countdown sensor: the opener's countdown while counting, unknown otherwise (Secplus2Door decides)
+void RATGDOComponent::received(const TtcCountdown countdown)
+{
+    if (countdown.seconds != TTC_SECONDS_UNKNOWN) {
+        ESP_LOGD(TAG, "TTC countdown=%us", countdown.seconds);
+    }
+    this->ttc_countdown = countdown.seconds;
 }
 
 void RATGDOComponent::received(const BatteryState battery_state)
@@ -648,6 +659,12 @@ void RATGDOComponent::lock_toggle()
 void RATGDOComponent::set_ttc_hold(bool hold)
 {
     this->protocol_.call(TtcHold { hold });
+}
+
+// Set the auto close limit (Security+ 2.0, see Secplus2Door::set_ttc_limit())
+void RATGDOComponent::set_ttc_limit(uint16_t seconds)
+{
+    this->protocol_.call(TtcSetLimit { seconds });
 }
 
 // Learn functions

@@ -18,6 +18,8 @@ CommandQueue::Kind CommandQueue::kind_of(const Command& cmd)
     case CommandType::GET_OPENINGS:
     case CommandType::GET_PAIRED_DEVICES:
     case CommandType::TTC_GET_STATE:
+    case CommandType::TTC_GET_LIMIT:
+    case CommandType::TTC_GET_COUNTDOWN:
         return Kind::QUERY;
     case CommandType::DOOR_ACTION:
     case CommandType::LIGHT:

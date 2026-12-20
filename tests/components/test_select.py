@@ -25,3 +25,14 @@ def test_duplicate_log_level_select_raises() -> None:
     validate_unique_select({})
     with pytest.raises(cv.Invalid, match="Only one ratgdo log level select"):
         validate_unique_select({})
+
+
+def test_duplicate_ttc_limit_select_raises() -> None:
+    validate_unique_select({"type": "ttc_limit"})
+    with pytest.raises(cv.Invalid, match="Only one ratgdo auto close time select"):
+        validate_unique_select({"type": "ttc_limit"})
+
+
+def test_log_level_and_ttc_limit_selects_together() -> None:
+    validate_unique_select({"type": "log_level"})
+    validate_unique_select({"type": "ttc_limit"})

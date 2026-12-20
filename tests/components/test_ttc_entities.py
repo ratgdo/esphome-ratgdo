@@ -1,4 +1,4 @@
-"""Tests for the Security+ 2.0 only TTC switch and text sensor validation."""
+"""Tests for the Security+ 2.0 only TTC switch, sensor, select and text sensor validation."""
 
 from collections.abc import Callable
 
@@ -9,6 +9,8 @@ import esphome.final_validate as fv
 from esphome.types import ConfigType
 import pytest
 
+from components.ratgdo.select import final_validate as select_validate
+from components.ratgdo.sensor import final_validate as sensor_validate
 from components.ratgdo.switch import final_validate as switch_validate
 from components.ratgdo.text_sensor import final_validate as text_sensor_validate
 
@@ -20,6 +22,19 @@ ENTITIES = [
     ),
     pytest.param(
         text_sensor_validate, {"type": "ttc_state", "ratgdo_id": "hub"}, id="ttc_state"
+    ),
+    pytest.param(
+        sensor_validate, {"type": "ttc_limit", "ratgdo_id": "hub"}, id="ttc_limit"
+    ),
+    pytest.param(
+        sensor_validate,
+        {"type": "ttc_countdown", "ratgdo_id": "hub"},
+        id="ttc_countdown",
+    ),
+    pytest.param(
+        select_validate,
+        {"type": "ttc_limit", "ratgdo_id": "hub"},
+        id="ttc_limit_select",
     ),
 ]
 
@@ -53,7 +68,18 @@ def test_rejected_with_other_protocols(
         _final_validate(validate, entity, {"id": "hub", "protocol": protocol})
 
 
+OTHER_TYPES = [
+    pytest.param(switch_validate, {"type": "learn", "ratgdo_id": "hub"}, id="learn"),
+    pytest.param(
+        sensor_validate, {"type": "openings", "ratgdo_id": "hub"}, id="openings"
+    ),
+    pytest.param(select_validate, {"type": "log_level"}, id="log_level"),
+]
+
+
 @pytest.mark.parametrize("protocol", ["secplusv1", "drycontact"])
-def test_other_switch_types_unaffected(protocol: str) -> None:
-    switch = {"type": "learn", "ratgdo_id": "hub"}
-    _final_validate(switch_validate, switch, {"id": "hub", "protocol": protocol})
+@pytest.mark.parametrize(("validate", "entity"), OTHER_TYPES)
+def test_other_types_unaffected(
+    validate: Callable[[ConfigType], None], entity: ConfigType, protocol: str
+) -> None:
+    _final_validate(validate, entity, {"id": "hub", "protocol": protocol})

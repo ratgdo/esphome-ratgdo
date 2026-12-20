@@ -13,9 +13,12 @@
 
 #pragma once
 #include "esphome/core/defines.h"
+#include "esphome/core/hal.h"
 #include "esphome/core/progmem.h"
 #include "macros.h"
+#include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 
 namespace esphome::ratgdo {
 
@@ -140,9 +143,55 @@ struct PairedDeviceCount {
     uint8_t count;
 };
 
-struct TimeToClose {
+// A Security+ 2.0 TTC limit or countdown in seconds; TTC_SECONDS_UNKNOWN until the opener reports one
+static constexpr uint16_t TTC_SECONDS_UNKNOWN = 0xffff;
+struct TtcLimit {
     uint16_t seconds;
 };
+struct TtcCountdown {
+    uint16_t seconds;
+};
+
+// The auto close times the "Auto close time" select offers, in minutes, in its option order (the
+// options in select/__init__.py). 0 is Off, which disables TTC. The only limits ratgdo sends
+static constexpr uint8_t TTC_LIMIT_OPTION_COUNT = 9;
+static const uint8_t TTC_LIMIT_OPTION_MINUTES[TTC_LIMIT_OPTION_COUNT] PROGMEM = { 0, 1, 5, 10, 15, 20, 30, 60, 90 };
+// An option's seconds; TTC_SECONDS_UNKNOWN past the last
+inline uint16_t ttc_limit_option_seconds(size_t index)
+{
+    return index < TTC_LIMIT_OPTION_COUNT ? static_cast<uint16_t>(progmem_read_byte(&TTC_LIMIT_OPTION_MINUTES[index]) * 60)
+                                          : TTC_SECONDS_UNKNOWN;
+}
+// The option of exactly these seconds, or TTC_LIMIT_OPTION_COUNT for none: what a set accepts
+inline size_t ttc_limit_option_exact(uint16_t seconds)
+{
+    size_t i = 0;
+    while (i < TTC_LIMIT_OPTION_COUNT && ttc_limit_option_seconds(i) != seconds) {
+        i++;
+    }
+    return i;
+}
+// The option the select shows for a limit the opener reports: Off for 0, otherwise the nearest
+// time (the shorter on a tie), so a custom limit set at a wall control shows close to what it is.
+// TTC_LIMIT_OPTION_COUNT while the limit is unknown
+inline size_t ttc_limit_option_nearest(uint16_t seconds)
+{
+    if (seconds == TTC_SECONDS_UNKNOWN) {
+        return TTC_LIMIT_OPTION_COUNT;
+    }
+    if (seconds == 0) {
+        return 0;
+    }
+    size_t best = 1;
+    for (size_t i = 2; i < TTC_LIMIT_OPTION_COUNT; i++) {
+        const int32_t d = std::abs(static_cast<int32_t>(ttc_limit_option_seconds(i)) - seconds);
+        const int32_t best_d = std::abs(static_cast<int32_t>(ttc_limit_option_seconds(best)) - seconds);
+        if (d < best_d) { // a tie keeps the shorter, found first
+            best = i;
+        }
+    }
+    return best;
+}
 
 // The byte1 of a Security+ 2.0 TTC_STATE message. Prefixed with TTC_
 // because plain names like DISABLED and UNKNOWN collide with #define

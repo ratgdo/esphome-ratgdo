@@ -66,6 +66,13 @@ SECPLUS2_ONLY = {
     "dc_sp2_command",
     "dc_sp2_ttc_state",
     "dc_sp2_ttc_hold",
+    "dc_sp2_ttc_set_limit",
+    "dc_sp2_ttc_limit",
+    "dc_sp2_ttc_countdown",
+    "dc_sp2_ttc_set_limit_seen",
+    "dc_ttc_limit_option_count",
+    "dc_ttc_limit_option_seconds",
+    "dc_ttc_limit_option_nearest",
     "dc_sp2_sync_ttc_state",
     "dc_sp2_sync_pass",
     "dc_sp2_sync_start",
@@ -218,6 +225,13 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         ),
         "dc_sp2_ttc_state": ([h, ctypes.c_int], None),
         "dc_sp2_ttc_hold": ([h, ctypes.c_int], None),
+        "dc_sp2_ttc_set_limit": ([h, ctypes.c_int], None),
+        "dc_sp2_ttc_limit": ([h, ctypes.c_int], None),
+        "dc_sp2_ttc_countdown": ([h, ctypes.c_int], None),
+        "dc_sp2_ttc_set_limit_seen": ([h, ctypes.c_int], None),
+        "dc_ttc_limit_option_count": ([], ctypes.c_int),
+        "dc_ttc_limit_option_seconds": ([ctypes.c_int], ctypes.c_int),
+        "dc_ttc_limit_option_nearest": ([ctypes.c_int], ctypes.c_int),
         "dc_sp2_sync_ttc_state": ([h], None),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
@@ -528,6 +542,22 @@ class Door:
         """Security+ 2.0: the hold auto close switch turned on or off."""
         return self._call(self.lib.dc_sp2_ttc_hold, int(hold))
 
+    def ttc_set_limit(self, seconds: int) -> Door:
+        """Security+ 2.0: the auto close time select set to these seconds (0 for Off)."""
+        return self._call(self.lib.dc_sp2_ttc_set_limit, seconds)
+
+    def ttc_limit(self, seconds: int) -> Door:
+        """Security+ 2.0: a TTC_LIMIT packet, the opener's auto close limit."""
+        return self._call(self.lib.dc_sp2_ttc_limit, seconds)
+
+    def ttc_countdown(self, seconds: int) -> Door:
+        """Security+ 2.0: a TTC_COUNTDOWN packet, the seconds left."""
+        return self._call(self.lib.dc_sp2_ttc_countdown, seconds)
+
+    def ttc_set_limit_seen(self, seconds: int) -> Door:
+        """Security+ 2.0: a TTC_SET_LIMIT another device (a wall control) sent."""
+        return self._call(self.lib.dc_sp2_ttc_set_limit_seen, seconds)
+
     def sync_ttc_state(self) -> Door:
         """Security+ 2.0: what Secplus2::sync() does for the TTC state after its first pass."""
         return self._call(self.lib.dc_sp2_sync_ttc_state)
@@ -671,7 +701,7 @@ DOOR_ACTION = 0x280
 LIGHT = 0x281
 GET_PAIRED_DEVICES = 0x307
 CLEAR_PAIRED_DEVICES = 0x30D
-SET_TTC = 0x402
+TTC_SET_LIMIT = 0x402
 GET_OPENINGS = 0x48B
 TTC_GET_STATE = 0x0A0
 TTC_ACTION = 0x408
@@ -693,7 +723,7 @@ SP2_CONSTANTS = {
     "LIGHT": LIGHT,
     "GET_PAIRED_DEVICES": GET_PAIRED_DEVICES,
     "CLEAR_PAIRED_DEVICES": CLEAR_PAIRED_DEVICES,
-    "SET_TTC": SET_TTC,
+    "TTC_SET_LIMIT": TTC_SET_LIMIT,
     "GET_OPENINGS": GET_OPENINGS,
     "TTC_GET_STATE": TTC_GET_STATE,
     "TTC_ACTION": TTC_ACTION,
@@ -750,12 +780,12 @@ def release_packet(action: int) -> str:
 
 
 def ttc_filler(value: int) -> tuple[int, int, int, int]:
-    """A SET_TTC command (type, nibble, byte1, byte2): never merged, to fill the queue with."""
-    return (SET_TTC, 0, 0, value)
+    """A TTC_SET_LIMIT command (type, nibble, byte1, byte2): never merged, to fill the queue with."""
+    return (TTC_SET_LIMIT, 0, 0, value)
 
 
 def queue_ttc(sp2: Door, seconds: range) -> None:
-    """One SET_TTC per value, queued through Secplus2Door."""
+    """One TTC_SET_LIMIT per value, queued through Secplus2Door."""
     for value in seconds:
         sp2.sp2_command(*ttc_filler(value))
 

@@ -82,6 +82,9 @@ struct ClearPairedDevices {
 struct TtcHold {
     bool hold;
 };
+struct TtcSetLimit {
+    uint16_t seconds; // 0 turns auto close off
+};
 
 // a poor man's sum-type, because C++
 SUM_TYPE(Args,
@@ -95,7 +98,8 @@ SUM_TYPE(Args,
     (QueryPairedDevices, query_paired_devices),
     (QueryPairedDevicesAll, query_paired_devices_all),
     (ClearPairedDevices, clear_paired_devices),
-    (TtcHold, ttc_hold), )
+    (TtcHold, ttc_hold),
+    (TtcSetLimit, ttc_set_limit), )
 
 struct RollingCodeCounter {
     single_observable<uint32_t>* value;

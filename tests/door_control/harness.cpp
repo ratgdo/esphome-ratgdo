@@ -253,10 +253,14 @@ namespace ratgdo {
         using Door::inactivate_learn;
         using Door::query_status;
         using Door::queue_command;
+        using Door::set_ttc_limit;
         using Door::status_received;
         using Door::sync_pass;
         using Door::sync_ttc_state;
         using Door::transmit_queued;
+        using Door::ttc_countdown_received;
+        using Door::ttc_limit_received;
+        using Door::ttc_set_limit_seen;
         using Door::ttc_state_received;
 
         // Secplus2::loop(): the send, then the oldest buffered packet read if the pass may read
@@ -287,6 +291,15 @@ namespace ratgdo {
                 break;
             case secplus2::CommandType::TTC_STATE:
                 this->ttc_state_received(cmd);
+                break;
+            case secplus2::CommandType::TTC_LIMIT:
+                this->ttc_limit_received(cmd);
+                break;
+            case secplus2::CommandType::TTC_COUNTDOWN:
+                this->ttc_countdown_received(cmd);
+                break;
+            case secplus2::CommandType::TTC_SET_LIMIT:
+                this->ttc_set_limit_seen(cmd);
                 break;
             default:
                 this->count_received(cmd);
@@ -354,6 +367,16 @@ namespace ratgdo {
             this->door_state.subscribe([](DoorState s) { event("state %s", DoorState_to_string(s)); });
 #ifdef PROTOCOL_SECPLUSV2
             this->ttc_state.subscribe([](TtcState s) { event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN))); });
+            // The limit sensor, and the select as publish_ttc_limit_option() shows it
+            this->ttc_limit.subscribe([](uint16_t s) {
+                event("publish limit %d", s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s));
+                const size_t i = ttc_limit_option_nearest(s);
+                if (i < TTC_LIMIT_OPTION_COUNT) {
+                    event("publish select %u", static_cast<unsigned>(ttc_limit_option_seconds(i) / 60));
+                }
+            });
+            this->ttc_countdown.subscribe(
+                [](uint16_t s) { event("publish countdown %d", s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s)); });
 #endif
 #ifdef RATGDO_USE_ENCODER
             this->encoder_sensor_ = &this->sensor_;
@@ -384,6 +407,8 @@ namespace ratgdo {
         // A CommandQueue on its own, for test_command_queue.py
         secplus2::CommandQueue queue;
         single_observable<TtcState> ttc_state { TtcState::TTC_UNKNOWN };
+        single_observable<uint16_t> ttc_limit { TTC_SECONDS_UNKNOWN };
+        single_observable<uint16_t> ttc_countdown { TTC_SECONDS_UNKNOWN };
 #endif
         observable<float, 0> door_position { DOOR_POSITION_UNKNOWN };
         observable<DoorActionDelayed, 0> door_action_delayed { DoorActionDelayed::NO };
@@ -555,6 +580,8 @@ namespace ratgdo {
             event("received ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
             this->ttc_state = s;
         }
+        void received(TtcLimit l) { this->ttc_limit = l.seconds; }
+        void received(TtcCountdown c) { this->ttc_countdown = c.seconds; }
         void received(PairedDeviceCount pdc)
         {
             // single_observable overloads operator& to read its value, hence std::addressof
@@ -839,7 +866,7 @@ int dc_const(const char* name)
         { "LIGHT", static_cast<int>(CommandType::LIGHT) },
         { "GET_PAIRED_DEVICES", static_cast<int>(CommandType::GET_PAIRED_DEVICES) },
         { "CLEAR_PAIRED_DEVICES", static_cast<int>(CommandType::CLEAR_PAIRED_DEVICES) },
-        { "SET_TTC", static_cast<int>(CommandType::SET_TTC) },
+        { "TTC_SET_LIMIT", static_cast<int>(CommandType::TTC_SET_LIMIT) },
         { "GET_OPENINGS", static_cast<int>(CommandType::GET_OPENINGS) },
         { "TTC_GET_STATE", static_cast<int>(CommandType::TTC_GET_STATE) },
         { "TTC_ACTION", static_cast<int>(CommandType::TTC_ACTION) },
@@ -967,6 +994,20 @@ void dc_sp2_ttc_state(FakeHost* h, int byte1)
 void dc_sp2_sync_ttc_state(FakeHost* h) { h->protocol_.sync_ttc_state(); }
 // The hold switch turned on or off
 void dc_sp2_ttc_hold(FakeHost* h, int hold) { h->protocol_.set_ttc_hold(hold != 0); }
+// The auto close time select, as RATGDOComponent::set_ttc_limit() passes it on
+void dc_sp2_ttc_set_limit(FakeHost* h, int seconds) { h->protocol_.set_ttc_limit(static_cast<uint16_t>(seconds)); }
+// A TTC_LIMIT, TTC_COUNTDOWN or (from another device) TTC_SET_LIMIT packet with these seconds
+static void sp2_ttc_seconds_(FakeHost* h, esphome::ratgdo::secplus2::CommandType type, int seconds)
+{
+    h->protocol_.arrive(esphome::ratgdo::secplus2::Command(type, 0, static_cast<uint8_t>(seconds >> 8), static_cast<uint8_t>(seconds)));
+}
+void dc_sp2_ttc_limit(FakeHost* h, int seconds) { sp2_ttc_seconds_(h, esphome::ratgdo::secplus2::CommandType::TTC_LIMIT, seconds); }
+void dc_sp2_ttc_countdown(FakeHost* h, int seconds) { sp2_ttc_seconds_(h, esphome::ratgdo::secplus2::CommandType::TTC_COUNTDOWN, seconds); }
+void dc_sp2_ttc_set_limit_seen(FakeHost* h, int seconds) { sp2_ttc_seconds_(h, esphome::ratgdo::secplus2::CommandType::TTC_SET_LIMIT, seconds); }
+// The select's options (ratgdo_state.h): an option's seconds, and the option shown for a limit
+int dc_ttc_limit_option_count() { return esphome::ratgdo::TTC_LIMIT_OPTION_COUNT; }
+int dc_ttc_limit_option_seconds(int index) { return esphome::ratgdo::ttc_limit_option_seconds(static_cast<size_t>(index)); }
+int dc_ttc_limit_option_nearest(int seconds) { return static_cast<int>(esphome::ratgdo::ttc_limit_option_nearest(static_cast<uint16_t>(seconds))); }
 // Any other command, by its CommandType value, as the rest of Secplus2 sends them
 void dc_sp2_command(FakeHost* h, int type, int nibble, int byte1, int byte2)
 {

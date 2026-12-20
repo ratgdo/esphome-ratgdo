@@ -8,6 +8,7 @@ from .. import (
     CONF_RATGDO_ID,
     OBSERVED_BY_TYPE,
     RATGDO_CLIENT_SCHMEA,
+    TTC_LIMIT_PUBLISHER,
     add_entity_dump,
     enable_distance,
     observe,
@@ -15,6 +16,7 @@ from .. import (
     register_ratgdo_child,
     subscribe_distance,
     unique_type_validator,
+    validate_hub_is_secplusv2,
 )
 
 CONF_DISTANCE = "distance"
@@ -40,13 +42,22 @@ TYPES = {
     "paired_devices_keypads": ("Paired Keypads", cg.uint8),
     "paired_devices_wall_controls": ("Paired Wall Controls", cg.uint8),
     "paired_devices_accessories": ("Paired Accessories", cg.uint8),
+    # Security+ 2.0: the opener's auto close limit and countdown in seconds, unknown (NAN) until
+    # reported; the countdown only while counting
+    "ttc_limit": ("TTC Limit", cg.uint16),
+    "ttc_countdown": ("TTC Countdown", cg.uint16),
 }
+TTC_TYPES = ("ttc_limit", "ttc_countdown")
 
-# One generated function per published type, subscribed through the hub's set_<type>_publisher()
+# One generated function per published type, subscribed through the hub's set_<type>_publisher().
+# The auto close time select adds to ttc_limit's as well
 PUBLISHERS = {
     key: cg.HubFunction(key, cg.void, [(value_type, "value")])
     for key, (_, value_type) in TYPES.items()
+    if key != "ttc_limit"
 }
+PUBLISHERS["ttc_limit"] = TTC_LIMIT_PUBLISHER
+publish_ttc_seconds = ratgdo_ns.publish_ttc_seconds
 
 
 VL53L4CXSensor = cg.esphome_ns.namespace("vl53l4cx").class_("VL53L4CXSensor")
@@ -86,6 +97,14 @@ CONFIG_SCHEMA = cv.All(
 )
 
 
+def final_validate(config: ConfigType) -> None:
+    if config[CONF_TYPE] in TTC_TYPES:
+        validate_hub_is_secplusv2(config, f"{config[CONF_TYPE]} sensor")
+
+
+FINAL_VALIDATE_SCHEMA = final_validate
+
+
 async def to_code(config):
     sensor_type = config[CONF_TYPE]
     if sensor_type not in TYPES:
@@ -106,6 +125,12 @@ async def to_code(config):
     var = await sensor.new_sensor(config)
     hub = await cg.get_variable(config[CONF_RATGDO_ID])
     publisher = PUBLISHERS[sensor_type]
-    publisher.add(hub, parent_ref(var).publish_state(publisher.param("value")))
+    value = publisher.param("value")
+    publisher.add(
+        hub,
+        publish_ttc_seconds(parent_ref(var), value)
+        if sensor_type in TTC_TYPES
+        else parent_ref(var).publish_state(value),
+    )
     observe(OBSERVED_BY_TYPE[sensor_type])
     add_entity_dump(hub, sensor.sensor_ns.log_sensor, TYPES[sensor_type][0], var)

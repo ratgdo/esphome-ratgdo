@@ -20,6 +20,8 @@ from .door import (
     release_packet,
 )
 
+LIMIT_QUERY = "TTC_GET_LIMIT nibble=1 byte1=0 byte2=0"
+COUNTDOWN_QUERY = "TTC_GET_COUNTDOWN nibble=1 byte1=0 byte2=0"
 UNDECODED = 0x05  # not a TtcState: logged and ignored, so the state stays unknown
 # A reply this long after the query went out
 REPLY_MS = 100
@@ -143,11 +145,14 @@ def test_hold_is_followed_by_a_quick_state_query(sp2: Door) -> None:
 
 
 def test_sync_ttc_query_retried_while_unanswered(sp2: Door) -> None:
-    """An opener without TTC never answers: three queries in all, without the sync waiting."""
+    """An opener without TTC never answers: three state queries in all, and the limit and the
+    countdown asked once each, without the sync waiting."""
     m, t0 = sp2.mark(), sp2.now
     sp2.sync_ttc_state().wait(60000)
     assert ttc_packets(sp2, m, t0) == [
         f"0 {QUERY}",
+        f"150 {LIMIT_QUERY}",
+        f"300 {COUNTDOWN_QUERY}",
         f"5000 {QUERY}",
         f"10000 {QUERY}",
     ]
@@ -159,14 +164,32 @@ def test_sync_ttc_query_retried_while_unanswered(sp2: Door) -> None:
 def test_sync_ttc_query_stops_once_answered(sp2: Door) -> None:
     m, t0 = sp2.mark(), sp2.now
     sp2.sync_ttc_state().wait(1000).ttc_state(COUNTING).wait(60000)
-    assert ttc_packets(sp2, m, t0) == [f"0 {QUERY}"]
+    assert ttc_packets(sp2, m, t0) == [
+        f"0 {QUERY}",
+        f"150 {LIMIT_QUERY}",
+        f"300 {COUNTDOWN_QUERY}",
+    ]
 
 
-def test_sync_sends_no_ttc_query_once_the_state_is_known(sp2: Door) -> None:
-    sp2.ttc_state(COUNTING)
+def test_sync_sends_no_ttc_query_once_all_is_known(sp2: Door) -> None:
+    sp2.ttc_state(READY).ttc_limit(600)
     m = sp2.mark()
     sp2.sync_ttc_state().wait(60000)
     assert sp2.transmits(m) == []
+
+
+def test_sync_asks_for_the_countdown_while_counting(sp2: Door) -> None:
+    sp2.ttc_state(COUNTING).ttc_limit(600)
+    m = sp2.mark()
+    sp2.sync_ttc_state().wait(60000)
+    assert sp2.transmits(m, codes=False) == [COUNTDOWN_QUERY]
+
+
+def test_sync_asks_for_the_limit_while_unknown(sp2: Door) -> None:
+    sp2.ttc_state(READY)
+    m = sp2.mark()
+    sp2.sync_ttc_state().wait(60000)
+    assert sp2.transmits(m, codes=False) == [LIMIT_QUERY]
 
 
 def test_ttc_state_counts_as_a_sync_reply(sp2: Door) -> None:

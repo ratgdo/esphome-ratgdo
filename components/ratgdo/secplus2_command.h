@@ -33,11 +33,12 @@ ENUM_SPARSE(CommandType, uint16_t,
     (PING, 0x392),
     (PING_RESP, 0x393),
 
-    (PAIR_2, 0x400),
-    (PAIR_2_RESP, 0x401),
-    (SET_TTC, 0x402), // ttc_in_seconds = (byte1<<8)+byte2
+    (TTC_GET_LIMIT, 0x400), // answered by TTC_LIMIT
+    (TTC_LIMIT, 0x401), // the auto close limit: seconds = (byte1<<8)+byte2
+    (TTC_SET_LIMIT, 0x402), // sets the limit: seconds = (byte1<<8)+byte2
     (TTC_ACTION, 0x408), // byte1 4 toggles hold, 5 disables TTC
-    (TTC, 0x40a), // Time to close
+    (TTC_GET_COUNTDOWN, 0x409), // answered by a TTC_COUNTDOWN
+    (TTC_COUNTDOWN, 0x40a), // seconds left = (byte1<<8)+byte2; broadcast about every 60 s while counting
     (GET_OPENINGS, 0x48b),
     (OPENINGS, 0x48c), // openings = (byte1<<8)+byte2
 )
@@ -102,6 +103,14 @@ inline Command clear_paired_command(PairedDevice kind)
 {
     return Command(CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(kind) - static_cast<uint8_t>(PairedDevice::REMOTE));
 }
+
+// TTC commands go out with nibble 1, as the wall control sends them
+static constexpr uint8_t TTC_NIBBLE = 1;
+// TTC_ACTION byte1: toggle hold (HOLD and REL on an 880LM wall control), or turn auto close off
+static constexpr uint8_t TTC_ACTION_TOGGLE_HOLD = 0x04;
+static constexpr uint8_t TTC_ACTION_DISABLE = 0x05;
+// The seconds in a TTC_LIMIT, TTC_SET_LIMIT or TTC_COUNTDOWN
+inline uint16_t ttc_seconds(const Command& cmd) { return static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2); }
 
 // LEARN nibbles, as the wall control's learn button sends them
 static constexpr uint8_t LEARN_NIBBLE_IDLE = 0;

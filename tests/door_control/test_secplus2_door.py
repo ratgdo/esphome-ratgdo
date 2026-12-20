@@ -1036,7 +1036,9 @@ def test_position_move_held_by_a_busy_line_times_its_stop_from_the_open(
 
 
 def _others(sp2: Door, m: int) -> list[str]:
-    return [t for t in sp2.transmits(m, codes=False) if not t.startswith("SET_TTC")]
+    return [
+        t for t in sp2.transmits(m, codes=False) if not t.startswith("TTC_SET_LIMIT")
+    ]
 
 
 @pytest.mark.parametrize(

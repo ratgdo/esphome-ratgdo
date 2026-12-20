@@ -1,14 +1,51 @@
+from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import select
 import esphome.config_validation as cv
-from esphome.const import ENTITY_CATEGORY_DIAGNOSTIC, ICON_BUG
+from esphome.const import (
+    CONF_TYPE,
+    ENTITY_CATEGORY_CONFIG,
+    ENTITY_CATEGORY_DIAGNOSTIC,
+    ICON_BUG,
+)
 from esphome.types import ConfigType
 
-from .. import is_distance_enabled, validate_unique
+from .. import (
+    CONF_RATGDO_ID,
+    RATGDO_CLIENT_SCHMEA,
+    TTC_LIMIT_PUBLISHER,
+    is_distance_enabled,
+    observe,
+    ratgdo_ns,
+    validate_hub_is_secplusv2,
+    validate_unique,
+)
 
 DEPENDENCIES = ["ratgdo"]
 
 LOG_LEVEL_OPTIONS = ["Normal", "Verbose", "Verbose with distance"]
+
+CONF_LOG_LEVEL = "log_level"
+# Security+ 2.0: the opener's auto close time. Setting it sends the limit (Off disables auto close);
+# the shown option follows the limit the opener reports
+CONF_TTC_LIMIT = "ttc_limit"
+
+# The auto close times in minutes, in option order; 0 is Off. TTC_LIMIT_OPTION_MINUTES in
+# ratgdo_state.h holds the same list for the C++ checks
+TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
+
+
+def _minutes_label(minutes: int) -> str:
+    if minutes == 0:
+        return "Off"
+    return f"{minutes} minute" if minutes == 1 else f"{minutes} minutes"
+
+
+TTC_LIMIT_OPTIONS = [_minutes_label(minutes) for minutes in TTC_LIMIT_MINUTES]
+
+_LABELS = {CONF_LOG_LEVEL: "log level", CONF_TTC_LIMIT: "auto close time"}
+
+publish_ttc_limit_option = ratgdo_ns.publish_ttc_limit_option
 
 
 def get_log_level_options() -> list[str]:
@@ -17,23 +54,63 @@ def get_log_level_options() -> list[str]:
 
 
 def validate_unique_select(config: ConfigType) -> ConfigType:
+    select_type = config.get(CONF_TYPE, CONF_LOG_LEVEL)
     validate_unique(
-        "select", "log_level", "Only one ratgdo log level select is allowed"
+        "select",
+        select_type,
+        f"Only one ratgdo {_LABELS[select_type]} select is allowed",
     )
     return config
 
 
 CONFIG_SCHEMA = cv.All(
-    select.select_schema(
-        select.ApplySelect,
-        entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
-        icon=ICON_BUG,
+    cv.typed_schema(
+        {
+            CONF_LOG_LEVEL: select.select_schema(
+                select.ApplySelect,
+                entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+                icon=ICON_BUG,
+            ),
+            CONF_TTC_LIMIT: select.select_schema(
+                select.ApplySelect, entity_category=ENTITY_CATEGORY_CONFIG
+            ).extend(RATGDO_CLIENT_SCHMEA),
+        },
+        key=CONF_TYPE,
+        default_type=CONF_LOG_LEVEL,
+        lower=True,
     ),
     validate_unique_select,
 )
 
 
+def final_validate(config: ConfigType) -> None:
+    if config[CONF_TYPE] == CONF_TTC_LIMIT:
+        validate_hub_is_secplusv2(config, "ttc_limit select")
+
+
+FINAL_VALIDATE_SCHEMA = final_validate
+
+
 async def to_code(config: ConfigType) -> None:
+    if config[CONF_TYPE] == CONF_TTC_LIMIT:
+        hub = await cg.get_variable(config[CONF_RATGDO_ID])
+        # No publish of its own: the select shows only what the opener reports, through the
+        # publisher below, so a refused or failed set leaves it on the opener's value
+        var = await select.sub_selects(config, parent=hub).create(
+            config,
+            None,
+            options=TTC_LIMIT_OPTIONS,
+            apply="set_ttc_limit_option(index)",
+        )
+        TTC_LIMIT_PUBLISHER.add(
+            hub,
+            publish_ttc_limit_option(
+                parent_ref(var), TTC_LIMIT_PUBLISHER.param("value")
+            ),
+        )
+        observe("ttc_limit")
+        return
+
     var = await select.sub_selects(config).create(
         config,
         None,

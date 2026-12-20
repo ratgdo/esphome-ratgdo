@@ -18,11 +18,11 @@ from .door import (
     OFF,
     ON,
     OPEN,
-    SET_TTC,
     STATUS_QUERY_PACKET,
     STOP,
     TOGGLE,
     TTC_GET_STATE,
+    TTC_SET_LIMIT,
     Door,
     press_nibble,
     press_packet,
@@ -167,7 +167,7 @@ QUERY_MEANINGS = [
     pytest.param(GET_OPENINGS, 0, 1, JUMP, id="GET_OPENINGS"),
     pytest.param(GET_PAIRED_DEVICES, 1, 1, JUMP, id="GET_PAIRED_DEVICES"),
     pytest.param(CLEAR_PAIRED_DEVICES, 0, 2, [], id="CLEAR_PAIRED_DEVICES"),
-    pytest.param(SET_TTC, 0, 2, [], id="SET_TTC"),
+    pytest.param(TTC_SET_LIMIT, 0, 2, [], id="TTC_SET_LIMIT"),
     # Merged, but an opener without TTC never answers it, so it is no sync probe
     pytest.param(TTC_GET_STATE, 1, 1, [], id="TTC_GET_STATE"),
     pytest.param(LIGHT, TOGGLE, 2, [], id="LIGHT_TOGGLE"),
@@ -206,9 +206,9 @@ def test_full_queue_drops_the_new_command(q: Queue) -> None:
     size = q.sp2.queue_size
     m = q.sp2.mark()
     q.ttc(range(size + 1))
-    assert q.sp2.log_texts("Queue full", m) == ["W Queue full, dropping SET_TTC"]
+    assert q.sp2.log_texts("Queue full", m) == ["W Queue full, dropping TTC_SET_LIMIT"]
     assert len(q.contents()) == size
-    assert q.contents()[-1] == f"SET_TTC nibble=0 byte1=0 byte2={size - 1}"
+    assert q.contents()[-1] == f"TTC_SET_LIMIT nibble=0 byte1=0 byte2={size - 1}"
     assert q.add(LIGHT, ON) == NO_DOOR_ACTION
 
 

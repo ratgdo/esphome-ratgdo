@@ -130,6 +130,8 @@ Result Secplus2::call(Args args)
         this->query_paired_devices();
     } else if (args.tag == Tag::ttc_hold) {
         this->set_ttc_hold(args.value.ttc_hold.hold);
+    } else if (args.tag == Tag::ttc_set_limit) {
+        this->set_ttc_limit(args.value.ttc_set_limit.seconds);
     } else if (args.tag == Tag::clear_paired_devices) {
         this->clear_paired_devices(args.value.clear_paired_devices.kind);
     } else if (args.tag == Tag::activate_learn) {
@@ -266,10 +268,14 @@ void Secplus2::handle_command(const Command& cmd)
         this->ratgdo_->received(MotionState::DETECTED);
     } else if (cmd.type() == CommandType::OPENINGS || cmd.type() == CommandType::PAIRED_DEVICES) {
         this->count_received(cmd);
-    } else if (cmd.type() == CommandType::SET_TTC) {
-        this->ratgdo_->received(TimeToClose { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2) });
+    } else if (cmd.type() == CommandType::TTC_SET_LIMIT) {
+        this->ttc_set_limit_seen(cmd);
     } else if (cmd.type() == CommandType::TTC_STATE) {
         this->ttc_state_received(cmd);
+    } else if (cmd.type() == CommandType::TTC_LIMIT) {
+        this->ttc_limit_received(cmd);
+    } else if (cmd.type() == CommandType::TTC_COUNTDOWN) {
+        this->ttc_countdown_received(cmd);
     } else if (cmd.type() == CommandType::BATTERY_STATUS) {
         this->ratgdo_->received(to_BatteryState(cmd.byte1, BatteryState::UNKNOWN));
     }
