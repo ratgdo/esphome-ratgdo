@@ -214,6 +214,7 @@ namespace ratgdo {
     // DryContact with the members its door handling uses
     struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
         friend class dry_contact::DryContactDoor<FakeProtocol>;
+        using dry_contact::DryContactDoor<FakeProtocol>::PULSE_AVERAGE_CHECKS;
 
         // An "action" event as well, when the action reached the opener (pulsed the button)
         void door_action(DoorAction action);
@@ -228,12 +229,6 @@ namespace ratgdo {
         FakePin* discrete_close_pin_ { nullptr };
         bool discrete_controls_ { false };
         DoorState door_state_ { DoorState::UNKNOWN };
-        float pulse_average_ { 0 };
-        float pulse_sum_ { 0 };
-        float low_sum_ { 0 };
-        uint32_t low_history_ { 0 };
-        uint8_t pulse_checks_ { 0 };
-        uint16_t low_checks_ { 0 };
         struct {
             uint8_t open_limit_reached : 1;
             uint8_t last_open_limit : 1;
@@ -915,6 +910,26 @@ void dc_dry_discrete_pins(FakeHost* h, int controls)
 int dc_dry_beam_break(FakeHost* h, uint32_t pulses, uint32_t elapsed_ms, int awake)
 {
     return h->protocol_.beam_break(pulses, elapsed_ms, awake);
+}
+// The value of a constant the dry contact tests use, from the build (door.py DRY_CONSTANTS); -1 if
+// unknown
+int dc_dry_const(const char* name)
+{
+    using namespace esphome::ratgdo;
+    struct Named {
+        const char* name;
+        int value;
+    };
+    static const Named NAMED[] = {
+        { "PULSE_AVERAGE_CHECKS", FakeProtocol::PULSE_AVERAGE_CHECKS },
+        { "OBSTRUCTION_PULSES_LOWER_LIMIT", static_cast<int>(OBSTRUCTION_PULSES_LOWER_LIMIT) },
+    };
+    for (const auto& n : NAMED) {
+        if (std::strcmp(n.name, name) == 0) {
+            return n.value;
+        }
+    }
+    return -1;
 }
 #endif
 

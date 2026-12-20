@@ -82,6 +82,7 @@ DRYCONTACT_ONLY = {
     "dc_dry_close_limit",
     "dc_dry_discrete_pins",
     "dc_dry_beam_break",
+    "dc_dry_const",
 }
 ENCODER_ONLY = {
     "dc_load_calibration",
@@ -215,6 +216,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
+        "dc_dry_const": ([ctypes.c_char_p], ctypes.c_int),
         "dc_dry_beam_break": (
             [h, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int],
             ctypes.c_int,
@@ -685,6 +687,17 @@ SP2_CONSTANTS = {
     "OFF": OFF,
     "ON": ON,
 }
+
+# Dry contact obstruction checks (DryContactDoor::beam_break()), checked against the build
+# (dc_dry_const())
+PULSE_AVERAGE_CHECKS = 40  # checks per learned block average of the pulse rate
+OBSTRUCTION_PULSES_LOWER_LIMIT = 3  # a check with no more pulses does not read clear
+DRY_CONSTANTS = {
+    "PULSE_AVERAGE_CHECKS": PULSE_AVERAGE_CHECKS,
+    "OBSTRUCTION_PULSES_LOWER_LIMIT": OBSTRUCTION_PULSES_LOWER_LIMIT,
+}
+# A sensor's pulses per 50 ms check, as measured on a Genie sensor (a test value, not a constant)
+OBSTRUCTION_RATE = 16
 
 
 # DoorControl::ENC_SAVED_*: RATGDOEncoderSettings::min_calibrated's direction bits
