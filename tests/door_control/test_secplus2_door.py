@@ -1081,3 +1081,17 @@ def test_line_busy_before_a_release_drops_the_release_and_the_close_since(
     assert sp2.log_texts("Line busy", m) == [
         "W Line busy for 5s, GDO connected? Dropping 2 queued commands"
     ]
+
+
+def test_toggle_held_by_the_closing_delay_replaces_an_open_queued_on_a_busy_line(
+    sp2_delay: Door,
+) -> None:
+    """The last press wins: the Open still queued when the line frees does not go out ahead of
+    the Toggle the closing delay holds back."""
+    sp2_delay.closing_delay(5).sp2_status("OPEN").line_busy()
+    m = sp2_delay.mark()
+    sp2_delay.open().wait(300).toggle().wait(1000).free_line(6000)
+    assert sp2_delay.transmits(m, codes=False) == [
+        "DOOR_ACTION nibble=2 byte1=1 byte2=1",
+        "DOOR_ACTION nibble=2 byte1=0 byte2=1",
+    ], sp2_delay.trace(m)

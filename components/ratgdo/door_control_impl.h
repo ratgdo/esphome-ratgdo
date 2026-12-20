@@ -718,6 +718,8 @@ void DoorControl<Host>::door_action(DoorAction action, bool closes)
 #ifdef RATGDO_USE_CLOSING_DELAY
     if (*this->host_()->closing_delay > 0 && (action == DoorAction::CLOSE || (action == DoorAction::TOGGLE && *this->host_()->door_state != DoorState::CLOSED))) {
         this->host_()->door_action_delayed = DoorActionDelayed::YES;
+        // The last press wins: a door command still queued must not go out ahead of this one
+        this->host_()->protocol_.cancel_queued_door_commands();
         this->host_()->set_timeout(TIMEOUT_DOOR_ACTION, *this->host_()->closing_delay * 1000, [this, action, closes] {
             this->host_()->door_action_delayed = DoorActionDelayed::NO;
             this->send_action_(action, closes);
