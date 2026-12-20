@@ -1464,8 +1464,7 @@ void DoorControl<Host>::pin_obstruction(const bool obstructed)
         this->host_()->flags_.obstruction_sensor_detected = true;
     }
 #ifdef PROTOCOL_SECPLUSV1
-    this->host_()->flags_.pin_obstructed = obstructed;
-    this->host_()->obstruction_state = obstruction_either_source(obstructed, this->host_()->flags_.opener_obstructed);
+    this->host_()->obstruction_state = this->host_()->obstruction_sources_.on_pin(obstructed, millis());
 #else
     this->host_()->obstruction_state = obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
 #endif
@@ -1475,38 +1474,19 @@ void DoorControl<Host>::pin_obstruction(const bool obstructed)
 template <typename Host>
 void DoorControl<Host>::received(const ObstructionState obstruction_state, const bool polled)
 {
-    const bool obstructed = polled && obstruction_state == ObstructionState::OBSTRUCTED;
-    if (obstructed) {
-        this->host_()->set_timeout(TIMEOUT_OPENER_OBSTRUCTION_EXPIRY, OPENER_OBSTRUCTION_EXPIRY_MS, [this]() {
-            ESP_LOGD(TAG, "Opener obstruction report expired");
-            this->opener_obstruction_gone_();
-        });
-    } else if (this->host_()->flags_.opener_obstructed) {
-        this->host_()->cancel_timeout(TIMEOUT_OPENER_OBSTRUCTION_EXPIRY);
-    }
-    this->host_()->flags_.opener_obstructed = obstructed;
+    const ObstructionState shown = this->host_()->obstruction_sources_.on_opener(obstruction_state, polled, millis());
     if (!this->host_()->flags_.obstruction_sensor_detected) {
         this->host_()->received(obstruction_state);
         return;
     }
-    this->host_()->obstruction_state = obstruction_either_source(this->host_()->flags_.pin_obstructed, obstructed);
+    this->host_()->obstruction_state = shown;
 }
 
 template <typename Host>
 void DoorControl<Host>::drop_opener_obstruction()
 {
-    if (this->host_()->flags_.opener_obstructed) {
-        this->host_()->cancel_timeout(TIMEOUT_OPENER_OBSTRUCTION_EXPIRY);
-        this->opener_obstruction_gone_();
-    }
-}
-
-template <typename Host>
-void DoorControl<Host>::opener_obstruction_gone_()
-{
-    this->host_()->flags_.opener_obstructed = false;
-    if (this->host_()->flags_.obstruction_sensor_detected) {
-        this->host_()->obstruction_state = obstruction_either_source(this->host_()->flags_.pin_obstructed, false);
+    if (this->host_()->obstruction_sources_.drop_opener() && this->host_()->flags_.obstruction_sensor_detected) {
+        this->host_()->obstruction_state = this->host_()->obstruction_sources_.shown();
     }
 }
 #endif

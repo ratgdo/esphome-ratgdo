@@ -46,7 +46,7 @@ CLOSING_DELAY_ONLY = {"dc_set_closing_delay"}
 SECPLUS1_ONLY = {
     "dc_sp1_status",
     "dc_sp1_set_0x37_panel",
-    "dc_sp1_opener_obstruction_expiry_ms",
+    "dc_sp1_opener_fresh_ms",
     "dc_sp1_door_moving",
     "dc_sp1_rx",
     "dc_sp1_start_wall_panel_search",
@@ -197,7 +197,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp1_status": ([h, ctypes.c_int], None),
         "dc_sp1_set_0x37_panel": ([h, ctypes.c_int], None),
-        "dc_sp1_opener_obstruction_expiry_ms": ([], ctypes.c_uint32),
+        "dc_sp1_opener_fresh_ms": ([], ctypes.c_uint32),
         "dc_sp1_door_moving": ([h], ctypes.c_int),
         "dc_sp1_rx": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_sp1_start_wall_panel_search": ([h], None),

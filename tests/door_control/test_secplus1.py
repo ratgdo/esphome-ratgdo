@@ -470,14 +470,30 @@ def test_wall_panel_booting_after_the_search_stops_emulation(sp1: Door) -> None:
 
 
 def test_emulated_panel_asks_for_obstruction_every_750ms(sp1_forced: Door) -> None:
-    """Once its startup burst is over, the emulated panel polls 38, 3A, 39 every 250 ms, so the
-    opener's obstruction answer is never more than 750 ms old."""
+    """Once its startup burst is over, the emulated panel polls 38, 3A, 39 every 250 ms: with
+    nothing queued, the opener answers 0x39 once a 750 ms poll cycle."""
     sp1_forced.start_wall_panel_search().wait(10000)
     m = sp1_forced.mark()
     sp1_forced.wait(3750)
     polls = [e.t for e in sp1_forced.since(m, "sent") if e.text == "39"]
     assert len(polls) >= 4
     assert {b - a for a, b in pairwise(polls)} == {750}
+
+
+def test_queued_toggle_delays_the_obstruction_poll_within_the_fresh_window(
+    sp1_forced: Door,
+) -> None:
+    """A door toggle's bytes (press, release, status query) take poll slots ahead of the 0x39
+    poll: the gap between two polls grows from 750 ms to 1500 ms, still inside OPENER_FRESH_MS,
+    so the opener's answer stays fresh across a toggle."""
+    fresh = sp1_forced.lib.dc_sp1_opener_fresh_ms()
+    sp1_forced.start_wall_panel_search().wait(10000).opener("CLOSED")
+    m = sp1_forced.mark()
+    sp1_forced.wait(1000).toggle().wait(6000)
+    polls = [e.t for e in sp1_forced.since(m, "sent") if e.text == "39"]
+    gaps = [b - a for a, b in pairwise(polls)]
+    assert max(gaps) == 1500, sp1_forced.trace(m)
+    assert max(gaps) < fresh
 
 
 def test_opener_obstruction_counts_while_the_pin_is_clear(sp1: Door) -> None:
@@ -531,36 +547,48 @@ def test_0x37_panel_obstruction_answer_is_a_fallback(sp1: Door) -> None:
 
 
 def test_opener_obstruction_expires_without_a_new_answer(sp1: Door) -> None:
-    """A wall panel that stops polling, or an opener that stops answering, leaves no stale
-    OBSTRUCTED: the opener's answer expires and the clear pin is shown."""
-    expiry = sp1.lib.dc_sp1_opener_obstruction_expiry_ms()
+    """A gap in the polls leaves no stale OBSTRUCTED: once the opener's answer is older than
+    OPENER_FRESH_MS the next pin reading drops it and the clear pin is shown."""
+    fresh = sp1.lib.dc_sp1_opener_fresh_ms()
     sp1.pin(False).rx(0x39, 0x01)
     m = sp1.mark()
-    sp1.wait(expiry - 1).pin(False)
+    sp1.wait(fresh - 1).pin(False)
     assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
-    sp1.wait(1)
+    sp1.wait(1).pin(False)
     assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
 
 
 def test_opener_obstruction_expiry_keeps_a_pin_break(sp1: Door) -> None:
     """The expiry only drops the opener's answer: a break the pin still reads stays shown."""
-    expiry = sp1.lib.dc_sp1_opener_obstruction_expiry_ms()
-    sp1.pin(False).rx(0x39, 0x01).pin(True)
+    fresh = sp1.lib.dc_sp1_opener_fresh_ms()
+    sp1.pin(False).rx(0x39, 0x01)
     m = sp1.mark()
-    sp1.wait(expiry)
-    assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
-    assert not sp1.timer_pending("opener_obstruction_expiry")
+    sp1.pin(True).wait(fresh).pin(True)
+    assert sp1.obstructions(m) == [], sp1.trace(m)
+    assert sp1.obstruction == "OBSTRUCTED"
 
 
 def test_each_opener_answer_renews_its_obstruction(sp1: Door) -> None:
-    """An answer every 750 ms poll cycle keeps the opener's OBSTRUCTED shown well past the expiry."""
-    expiry = sp1.lib.dc_sp1_opener_obstruction_expiry_ms()
+    """An answer every 750 ms poll cycle keeps the opener's OBSTRUCTED shown well past
+    OPENER_FRESH_MS, with the pin read clear every 50 ms in between."""
+    fresh = sp1.lib.dc_sp1_opener_fresh_ms()
     sp1.pin(False).rx(0x39, 0x01)
     m = sp1.mark()
-    for _ in range(3 * expiry // 750):
-        sp1.wait(750).rx(0x39, 0x01).pin(False)
+    for _ in range(3 * fresh // 750):
+        for _ in range(15):
+            sp1.wait(50).pin(False)
+        sp1.rx(0x39, 0x01)
     assert sp1.obstructions(m) == [], sp1.trace(m)
     assert sp1.obstruction == "OBSTRUCTED"
+
+
+def test_sync_drops_the_opener_obstruction(sp1: Door) -> None:
+    """A sync restarts the wall panel search, during which no 0x39 poll goes out: the opener's
+    OBSTRUCTED answer is dropped at once and the clear pin is shown."""
+    sp1.pin(False).rx(0x39, 0x01)
+    m = sp1.mark()
+    sp1.start_wall_panel_search().wait(50).pin(False)
+    assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
 
 
 def test_0x37_panel_drops_the_opener_obstruction(sp1: Door) -> None:
@@ -570,7 +598,6 @@ def test_0x37_panel_drops_the_opener_obstruction(sp1: Door) -> None:
     m = sp1.mark()
     sp1.rx(0x37)
     assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
-    assert not sp1.timer_pending("opener_obstruction_expiry")
 
 
 def test_0x37_panel_keeps_the_fallback_before_the_pin_is_detected(sp1: Door) -> None:

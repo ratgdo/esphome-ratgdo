@@ -439,10 +439,6 @@ protected:
         uint8_t obstruction_sensor_detected : 1;
         uint8_t move_to_position : 1; // door_pending_position_'s move waits to go out (door_sent_())
         uint8_t status_read_armed : 1; // query_status_unless_at_()'s read is still to come
-#ifdef PROTOCOL_SECPLUSV1
-        uint8_t pin_obstructed : 1; // the beam pin's last reading
-        uint8_t opener_obstructed : 1; // the opener's last polled 0x39 answer
-#endif
 #ifdef PROTOCOL_SECPLUSV2
         ClosedMark closed_mark : 2;
 #endif
@@ -463,6 +459,9 @@ protected:
 
     // What DoorControl waits for after it sent a STOP (door_control.h)
     DoorPending door_pending_ { DoorPending::NONE };
+#ifdef PROTOCOL_SECPLUSV1
+    ObstructionSources obstruction_sources_ { }; // packed, 5 bytes: here to fill padding
+#endif
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
     DoorState stopped_from_ { DoorState::UNKNOWN }; // limit-switch boards: the direction a STOP ended
 #endif
@@ -604,7 +603,6 @@ namespace scheduler_ids {
         TIMEOUT_DOOR_MOVING_EXPIRY, // Secplus1's door_moving (#723)
         TIMEOUT_DOOR_CONFIRM_STATE, // Security+ 2.0: reads an OPEN or CLOSED the opener did not report
         TIMEOUT_TTC_QUERY, // Secplus2's TTC state queries: at sync, and a hold request's
-        TIMEOUT_OPENER_OBSTRUCTION_EXPIRY, // Security+ 1.0: the opener's OBSTRUCTED answer to 0x39
     };
 } // namespace scheduler_ids
 

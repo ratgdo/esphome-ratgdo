@@ -193,6 +193,8 @@ void Secplus1Door<Host>::start_wall_panel_search()
     this->host_()->door_state = DoorState::UNKNOWN;
     this->host_()->light_state = LightState::UNKNOWN;
     this->host_()->scheduler_->cancel_timeout(this->parent_(), TIMEOUT_WALL_PANEL_EMULATION);
+    // No 0x39 poll goes out while the search runs, so the opener's answer would not be renewed
+    this->parent_()->drop_opener_obstruction();
     this->wall_panel_emulation();
 }
 

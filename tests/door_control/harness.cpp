@@ -122,7 +122,6 @@ namespace ratgdo {
             TIMEOUT_WALL_PANEL_EMULATION,
             TIMEOUT_DOOR_CONFIRM_STATE,
             TIMEOUT_TTC_QUERY,
-            TIMEOUT_OPENER_OBSTRUCTION_EXPIRY,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
     } // namespace scheduler_ids
@@ -155,8 +154,6 @@ namespace ratgdo {
             return "wall_panel_emulation";
         case TIMEOUT_TTC_QUERY:
             return "ttc_query";
-        case TIMEOUT_OPENER_OBSTRUCTION_EXPIRY:
-            return "opener_obstruction_expiry";
         default:
             return "anonymous";
         }
@@ -416,6 +413,9 @@ namespace ratgdo {
         float door_move_delta { DOOR_DELTA_UNKNOWN };
         single_observable<MotorState> motor_state { MotorState::UNKNOWN };
         DoorPending door_pending_ { DoorPending::NONE };
+#ifdef PROTOCOL_SECPLUSV1
+        ObstructionSources obstruction_sources_ { };
+#endif
 #ifdef PROTOCOL_SECPLUSV2
         DoorPressSent door_press_ { };
 #endif
@@ -429,10 +429,6 @@ namespace ratgdo {
             uint8_t obstruction_sensor_detected : 1;
             uint8_t move_to_position : 1;
             uint8_t status_read_armed : 1;
-#ifdef PROTOCOL_SECPLUSV1
-            uint8_t pin_obstructed : 1;
-            uint8_t opener_obstructed : 1;
-#endif
 #ifdef PROTOCOL_SECPLUSV2
             ClosedMark closed_mark : 2;
 #endif
@@ -826,7 +822,7 @@ const char* dc_obstruction(FakeHost* h) { return ObstructionState_to_string(*h->
 void dc_sp1_status(FakeHost* h, int resp) { h->protocol_.door_status_received(static_cast<uint8_t>(resp)); }
 void dc_sp1_set_0x37_panel(FakeHost* h, int on) { h->protocol_.flags_.is_0x37_panel = on; }
 // How long the opener's OBSTRUCTED answer to 0x39 counts without a new one
-uint32_t dc_sp1_opener_obstruction_expiry_ms() { return FakeHost::OPENER_OBSTRUCTION_EXPIRY_MS; }
+uint32_t dc_sp1_opener_fresh_ms() { return esphome::ratgdo::ObstructionSources::OPENER_FRESH_MS; }
 int dc_sp1_door_moving(FakeHost* h) { return h->protocol_.flags_.door_moving; }
 // A command read from the bus: a request byte and, for the queries, the opener's response
 void dc_sp1_rx(FakeHost* h, int req, int resp)
