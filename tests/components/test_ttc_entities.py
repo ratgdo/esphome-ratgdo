@@ -21,6 +21,9 @@ ENTITIES = [
         id="hold_auto_close",
     ),
     pytest.param(
+        switch_validate, {"type": "ttc_answer", "ratgdo_id": "hub"}, id="ttc_answer"
+    ),
+    pytest.param(
         text_sensor_validate, {"type": "ttc_state", "ratgdo_id": "hub"}, id="ttc_state"
     ),
     pytest.param(

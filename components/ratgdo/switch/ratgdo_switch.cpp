@@ -17,6 +17,9 @@ void RATGDOSwitch::dump_config()
     case SwitchType::RATGDO_REVERSE_ENCODER:
         ESP_LOGCONFIG(TAG, "  Type: Reverse Encoder");
         break;
+    case SwitchType::RATGDO_TTC_ANSWER:
+        ESP_LOGCONFIG(TAG, "  Type: Answer Auto Close Check");
+        break;
     default:
         break;
     }
@@ -46,6 +49,18 @@ void RATGDOSwitch::setup()
         }
         break;
 #endif
+#ifdef PROTOCOL_SECPLUSV2
+    case SwitchType::RATGDO_TTC_ANSWER:
+        // Off unless turned on and saved
+        this->pref_ = global_preferences->make_preference<bool>(fnv1_hash("ratgdo_ttc_answer"));
+        {
+            bool stored = false;
+            this->pref_.load(&stored);
+            this->parent_->set_ttc_answer(stored);
+            this->publish_state(stored);
+        }
+        break;
+#endif
     default:
         break;
     }
@@ -66,6 +81,16 @@ void RATGDOSwitch::write_state(bool state)
         }
         this->parent_->set_reverse_encoder(state);
         this->parent_->recalculate_encoder_state();
+        this->publish_state(state);
+        break;
+#endif
+#ifdef PROTOCOL_SECPLUSV2
+    case SwitchType::RATGDO_TTC_ANSWER:
+        if (!this->pref_.save(&state)) {
+            ESP_LOGW(TAG, "Failed to save ttc_answer preference.");
+            return;
+        }
+        this->parent_->set_ttc_answer(state);
         this->publish_state(state);
         break;
 #endif

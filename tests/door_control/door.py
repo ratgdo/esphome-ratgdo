@@ -66,6 +66,7 @@ SECPLUS2_ONLY = {
     "dc_sp2_command",
     "dc_sp2_arrive",
     "dc_sp2_ttc_hold",
+    "dc_sp2_ttc_answer",
     "dc_sp2_ttc_set_limit",
     "dc_ttc_limit_option_count",
     "dc_ttc_limit_option_seconds",
@@ -224,6 +225,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
             None,
         ),
         "dc_sp2_ttc_hold": ([h, ctypes.c_int], None),
+        "dc_sp2_ttc_answer": ([h, ctypes.c_int], None),
         "dc_sp2_ttc_set_limit": ([h, ctypes.c_int], None),
         "dc_ttc_limit_option_count": ([], ctypes.c_int),
         "dc_ttc_limit_option_seconds": ([ctypes.c_int], ctypes.c_int),
@@ -543,6 +545,14 @@ class Door:
         """Security+ 2.0: the hold auto close switch turned on or off."""
         return self._call(self.lib.dc_sp2_ttc_hold, int(hold))
 
+    def ttc_answer(self, answer: bool) -> Door:
+        """Security+ 2.0: the answer auto close check switch turned on or off."""
+        return self._call(self.lib.dc_sp2_ttc_answer, int(answer))
+
+    def ttc_check(self) -> Door:
+        """Security+ 2.0: the opener's own TTC_GET_STATE (nibble 1), as it sends before closing."""
+        return self.sp2_arrive(TTC_GET_STATE, 1)
+
     def ttc_set_limit(self, seconds: int) -> Door:
         """Security+ 2.0: the auto close time select set to these seconds (0 for Off)."""
         return self._call(self.lib.dc_sp2_ttc_set_limit, seconds)
@@ -718,6 +728,10 @@ TTC_INITIALIZING_ENABLED = 0x0D
 TTC_CLOSING_ALERT = 0x0B
 # Not a TtcState: logged and ignored, so the state stays unknown
 TTC_UNDECODED = 0x05
+# TTC_STATE byte1 a wall control answers the opener's TTC check with
+TTC_WALL_CONTROL_ACK = 0x01
+# A TTC_GET_STATE this soon after ratgdo's own is the opener passing it on
+TTC_RELAYED_QUERY_MS = 500
 # DoorAction, the nibble of a DOOR_ACTION press
 CLOSE, OPEN, TOGGLE, STOP, NO_DOOR_ACTION = 0, 1, 2, 3, 4
 # LightAction and LockAction: OFF and UNLOCK 0, ON and LOCK 1, TOGGLE 2
@@ -743,6 +757,8 @@ SP2_CONSTANTS = {
     "TTC_ENABLED_READY": TTC_ENABLED_READY,
     "TTC_INITIALIZING_ENABLED": TTC_INITIALIZING_ENABLED,
     "TTC_CLOSING_ALERT": TTC_CLOSING_ALERT,
+    "TTC_WALL_CONTROL_ACK": TTC_WALL_CONTROL_ACK,
+    "TTC_RELAYED_QUERY_MS": TTC_RELAYED_QUERY_MS,
     "CLOSE": CLOSE,
     "OPEN": OPEN,
     "TOGGLE": TOGGLE,

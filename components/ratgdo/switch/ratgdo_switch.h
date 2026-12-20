@@ -12,6 +12,7 @@ namespace esphome::ratgdo {
 enum SwitchType {
     RATGDO_LED,
     RATGDO_REVERSE_ENCODER,
+    RATGDO_TTC_ANSWER,
 };
 
 class RATGDOSwitch : public switch_::Switch, public RATGDOClient, public Component {

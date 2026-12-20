@@ -321,6 +321,10 @@ public:
     void set_ttc_limit(uint16_t seconds);
     // The "Auto close time" select's option
     void set_ttc_limit_option(size_t index) { this->set_ttc_limit(ttc_limit_option_seconds(index)); }
+#ifdef PROTOCOL_SECPLUSV2
+    // Whether ratgdo answers the opener's auto close check; see Secplus2Door::set_ttc_answer()
+    void set_ttc_answer(bool answer) { this->protocol_.set_ttc_answer(answer); }
+#endif
 
     // Learn & Paired
     void activate_learn();

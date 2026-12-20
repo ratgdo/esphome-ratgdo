@@ -290,6 +290,7 @@ namespace ratgdo {
             case secplus2::CommandType::TTC_LIMIT:
             case secplus2::CommandType::TTC_COUNTDOWN:
             case secplus2::CommandType::TTC_SET_LIMIT:
+            case secplus2::CommandType::TTC_GET_STATE:
                 this->ttc_received(cmd); // as Secplus2::handle_command() passes them on
                 break;
             default:
@@ -873,6 +874,8 @@ int dc_const(const char* name)
         { "TTC_GET_STATE", static_cast<int>(CommandType::TTC_GET_STATE) },
         { "TTC_ACTION", static_cast<int>(CommandType::TTC_ACTION) },
         { "TTC_STATE", static_cast<int>(CommandType::TTC_STATE) },
+        { "TTC_WALL_CONTROL_ACK", static_cast<int>(TTC_WALL_CONTROL_ACK) },
+        { "TTC_RELAYED_QUERY_MS", static_cast<int>(TTC_RELAYED_QUERY_MS) },
         { "TTC_LIMIT", static_cast<int>(CommandType::TTC_LIMIT) },
         { "TTC_COUNTDOWN", static_cast<int>(CommandType::TTC_COUNTDOWN) },
         { "TTC_ENABLED_COUNTING", static_cast<int>(TtcState::TTC_ENABLED_COUNTING) },
@@ -996,6 +999,8 @@ void dc_sp2_arrive(FakeHost* h, int type, int nibble, int byte1, int byte2) { h-
 void dc_sp2_sync_ttc(FakeHost* h) { h->protocol_.sync_ttc(); }
 // The hold switch turned on or off
 void dc_sp2_ttc_hold(FakeHost* h, int hold) { h->protocol_.set_ttc_hold(hold != 0); }
+// The "Answer auto close check" switch
+void dc_sp2_ttc_answer(FakeHost* h, int answer) { h->protocol_.set_ttc_answer(answer != 0); }
 // The auto close time select, as RATGDOComponent::set_ttc_limit() passes it on
 void dc_sp2_ttc_set_limit(FakeHost* h, int seconds) { h->protocol_.set_ttc_limit(static_cast<uint16_t>(seconds)); }
 // The select's options (ratgdo_state.h): how many, and an option's seconds

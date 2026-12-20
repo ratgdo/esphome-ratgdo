@@ -3,7 +3,7 @@ from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import switch
 import esphome.config_validation as cv
-from esphome.const import CONF_ID, CONF_PIN
+from esphome.const import CONF_ID, CONF_PIN, ENTITY_CATEGORY_CONFIG
 from esphome.types import ConfigType
 
 from .. import (
@@ -27,7 +27,10 @@ CONF_TYPE = "type"
 TYPES = {
     "led": SwitchType.RATGDO_LED,
     "reverse_encoder": SwitchType.RATGDO_REVERSE_ENCODER,
+    # Security+ 2.0: answer the opener's auto close check as a wall control (off by default)
+    "ttc_answer": SwitchType.RATGDO_TTC_ANSWER,
 }
+CONF_TTC_ANSWER = "ttc_answer"
 CONF_LEARN = "learn"
 # Security+ 2.0: on while the opener reports TTC holding; turning it on or off sends the hold toggle
 CONF_HOLD_AUTO_CLOSE = "hold_auto_close"
@@ -69,7 +72,12 @@ CONFIG_SCHEMA = cv.typed_schema(
             key: switch.switch_schema(switch.ApplySwitch).extend(RATGDO_CLIENT_SCHMEA)
             for key in _HUB_SWITCHES
         },
-        **{key: _RATGDO_SWITCH_SCHEMA for key in TYPES},
+        **{key: _RATGDO_SWITCH_SCHEMA for key in TYPES if key != CONF_TTC_ANSWER},
+        CONF_TTC_ANSWER: switch.switch_schema(
+            RATGDOSwitch,
+            entity_category=ENTITY_CATEGORY_CONFIG,
+            icon="mdi:timer-check-outline",
+        ).extend(RATGDO_CLIENT_SCHMEA),
     },
     key=CONF_TYPE,
     lower=True,
@@ -77,8 +85,8 @@ CONFIG_SCHEMA = cv.typed_schema(
 
 
 def final_validate(config: ConfigType) -> None:
-    if config[CONF_TYPE] == CONF_HOLD_AUTO_CLOSE:
-        validate_hub_is_secplusv2(config, "hold_auto_close switch")
+    if config[CONF_TYPE] in (CONF_HOLD_AUTO_CLOSE, CONF_TTC_ANSWER):
+        validate_hub_is_secplusv2(config, f"{config[CONF_TYPE]} switch")
 
 
 FINAL_VALIDATE_SCHEMA = final_validate

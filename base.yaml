@@ -122,6 +122,10 @@ switch:
     type: hold_auto_close
     name: "Hold auto close"
     icon: mdi:timer-pause-outline
+  - platform: ratgdo
+    id: "${id_prefix}_ttc_answer"
+    type: ttc_answer
+    name: "Answer auto close check"
 
 binary_sensor:
   - platform: ratgdo
