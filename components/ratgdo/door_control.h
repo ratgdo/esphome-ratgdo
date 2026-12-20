@@ -110,6 +110,14 @@ protected:
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
     bool supersede_unsent_();
+    // A press that sends nothing: a Security+ 1.0 toggle sequence still under way would move the
+    // door later. A press that sends something keeps it until door_action() replaces it
+    void sends_nothing_()
+    {
+#ifdef PROTOCOL_SECPLUSV1
+        this->host_()->protocol_.drop_sequence();
+#endif
+    }
     void query_status_unless_at_(DoorState end, float after_s);
     // Calls off query_status_unless_at_()'s read
     void cancel_status_read_();

@@ -677,6 +677,7 @@ void DoorControl<Host>::door_stop()
         if (!cancelled) {
             ESP_LOGW(TAG, "The door is not moving.");
         }
+        this->sends_nothing_();
         return; // calling off a held-back close or an unsent command is then the whole Stop
     }
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION); // its STOP would restart the door
@@ -976,6 +977,7 @@ void DoorControl<Host>::door_move_to_position(float position)
 
     if (delta == 0) {
         ESP_LOGD(TAG, "Door is already at position %.2f", position);
+        this->sends_nothing_();
         return;
     }
 
@@ -988,6 +990,7 @@ void DoorControl<Host>::door_move_to_position(float position)
     if (operation_time < MIN_POSITION_MOVE_MS) {
         // Its STOP would go out before the opener has taken the move, and the door would run to the end
         ESP_LOGD(TAG, "Door is already at position %.2f", position);
+        this->sends_nothing_();
         return;
     }
 
