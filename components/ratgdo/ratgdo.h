@@ -130,7 +130,7 @@ struct __attribute__((packed)) RATGDOEncoderSettings {
     int16_t min;
     int16_t max;
     int16_t last;
-    uint8_t min_calibrated;
+    uint8_t min_calibrated; // with the direction Security+ 2.0 learned (DoorControl::ENC_SAVED_*)
     uint8_t max_calibrated;
 };
 #endif
@@ -248,7 +248,6 @@ public:
 
     // door
     void ensure_door_action(DoorAction action, uint32_t delay = 1500);
-    void set_door_position(float door_position) { this->door_position = door_position; }
     void set_opening_duration(float duration);
     void set_closing_duration(float duration);
 #ifdef RATGDO_USE_CLOSING_DELAY
@@ -433,11 +432,19 @@ protected:
 
     // 4-byte members
     RATGDOStore isr_store_ { };
+#ifdef PROTOCOL_SECPLUSV2
+    DoorPressSent door_press_ { }; // the last door press sent, until a report answers it
+#endif
 
     // Bool members packed into bitfield
     struct {
         uint8_t obstruction_sensor_detected : 1;
         uint8_t obst_sleep_low : 1;
+        uint8_t move_to_position : 1; // door_pending_position_'s move waits to go out (door_sent_())
+        uint8_t status_read_armed : 1; // query_status_unless_at_()'s read is still to come
+#ifdef PROTOCOL_SECPLUSV2
+        ClosedMark closed_mark : 2;
+#endif
 #ifdef RATGDO_USE_VEHICLE_SENSORS
         uint8_t presence_detect_window_active : 1;
 #endif
@@ -447,6 +454,9 @@ protected:
         uint8_t enc_max_cal : 1;
         uint8_t enc_first_update : 1; // set in set_encoder_sensor(); flags_ zero-inits to 0
         uint8_t enc_position_stop_pending : 1;
+#ifdef PROTOCOL_SECPLUSV2
+        uint8_t enc_dir_known : 1; // reverse_encoder learned from a move, now or before the boot
+#endif
 #endif
     } flags_ { 0 };
 
@@ -591,8 +601,9 @@ namespace scheduler_ids {
         TIMEOUT_DOOR_PENDING_EXPIRY, // DoorControl; Secplus1 has TIMEOUT_DOOR_STATE_EXPIRY
         TIMEOUT_DIR_CORRECTION, // the wrong-direction correction's STOP
         TIMEOUT_DOOR_MOVING_EXPIRY, // Secplus1's door_moving (#723)
+        TIMEOUT_DOOR_CONFIRM_STATE, // Security+ 2.0: reads an OPEN or CLOSED the opener did not report
         TIMEOUT_TTC_STATE_QUERY, // Secplus2's TTC state query at sync and its retries
-        TIMEOUT_TTC_HOLD, // Secplus2's hold toggle waiting for the line, then its confirmation
+        TIMEOUT_TTC_HOLD, // Secplus2's hold request: its queries, then its confirmation
     };
 } // namespace scheduler_ids
 

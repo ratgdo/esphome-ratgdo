@@ -210,6 +210,7 @@ CONF_DRY_CONTACT_SENSOR_GROUP = "dry_contact_sensor_group"
 CONF_ENCODER_PIN_A = "encoder_pin_a"
 CONF_ENCODER_PIN_B = "encoder_pin_b"
 CONF_ENCODER_SENSOR = "encoder_sensor"
+CONF_FORCE_EMULATE = "force_emulate"
 
 
 def validate_protocol(config):
@@ -217,6 +218,12 @@ def validate_protocol(config):
     has_open = CONF_DRY_CONTACT_OPEN_SENSOR in config
     has_close = CONF_DRY_CONTACT_CLOSE_SENSOR in config
     has_encoder = CONF_ENCODER_SENSOR in config
+
+    if (
+        config.get(CONF_FORCE_EMULATE)
+        and config.get(CONF_PROTOCOL) != PROTOCOL_SECPLUSV1
+    ):
+        raise cv.Invalid("force_emulate is only valid with protocol secplusv1")
 
     if is_dry:
         has_limits = has_open and has_close
@@ -346,6 +353,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_PROTOCOL, default=PROTOCOL_SECPLUSV2): cv.All(
                 vol.In(SUPPORTED_PROTOCOLS)
             ),
+            cv.Optional(CONF_FORCE_EMULATE, default=False): cv.boolean,
             # cv.Inclusive(CONF_DRY_CONTACT_OPEN_SENSOR,CONF_DRY_CONTACT_SENSOR_GROUP): cv.use_id(binary_sensor.BinarySensor),
             # cv.Inclusive(CONF_DRY_CONTACT_CLOSE_SENSOR,CONF_DRY_CONTACT_SENSOR_GROUP): cv.use_id(binary_sensor.BinarySensor),
             cv.Optional(CONF_DRY_CONTACT_OPEN_SENSOR): cv.use_id(
@@ -505,6 +513,9 @@ async def to_code(config):
         cg.add_build_flag("-DPROTOCOL_SECPLUSV2")
     elif config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
         cg.add_build_flag("-DPROTOCOL_DRYCONTACT")
+
+    if config[CONF_FORCE_EMULATE]:
+        cg.add_define("RATGDO_FORCE_WALL_PANEL_EMULATION")
 
     # RATGDOComponent::setup() subscribes to door_state
     subscribe_door_state()
