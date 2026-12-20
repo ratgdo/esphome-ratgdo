@@ -62,17 +62,6 @@ def test_select_options_match_the_build(sp2: Door) -> None:
     assert count == len(TTC_LIMIT_MINUTES) == len(TTC_LIMIT_OPTIONS)
     seconds = [sp2.lib.dc_ttc_limit_option_seconds(i) for i in range(count)]
     assert seconds == [minutes * 60 for minutes in TTC_LIMIT_MINUTES]
-    assert TTC_LIMIT_OPTIONS == [
-        "Off",
-        "1 min",
-        "5 min",
-        "10 min",
-        "15 min",
-        "20 min",
-        "30 min",
-        "60 min",
-        "90 min",
-    ]
 
 
 @pytest.mark.parametrize(

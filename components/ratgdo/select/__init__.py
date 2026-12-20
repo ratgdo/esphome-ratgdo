@@ -15,6 +15,7 @@ from .. import (
     RATGDO_CLIENT_SCHMEA,
     TTC_LIMIT_PUBLISHER,
     TTC_STATE_PUBLISHER,
+    add_entity_dump,
     is_distance_enabled,
     observe,
     ratgdo_ns,
@@ -34,17 +35,8 @@ CONF_TTC_LIMIT = "ttc_limit"
 # The auto close times, in option order; the first is Off. TTC_LIMIT_OPTION_MINUTES in
 # ratgdo_state.cpp holds the same times for the C++ checks
 TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
-TTC_LIMIT_OPTIONS = [
-    "Off",
-    "1 min",
-    "5 min",
-    "10 min",
-    "15 min",
-    "20 min",
-    "30 min",
-    "60 min",
-    "90 min",
-]
+# Short labels: ESPHome keeps a select's options in RAM, and a select has no unit
+TTC_LIMIT_OPTIONS = ["Off", *(f"{minutes} min" for minutes in TTC_LIMIT_MINUTES[1:])]
 
 publish_ttc_limit_option = ratgdo_ns.publish_ttc_limit_option
 
@@ -102,6 +94,8 @@ async def to_code(config: ConfigType) -> None:
         TTC_STATE_PUBLISHER.add(hub, publish_ttc_limit_option(sel, hub, False))
         observe("ttc_limit")
         observe("ttc_state")
+        # ESPHome has no log_select() function; this is LOG_SELECT() without the icon
+        add_entity_dump(hub, cg.esphome_ns.log_entity_header, "Auto Close Time", var)
         return
 
     var = await select.sub_selects(config).create(

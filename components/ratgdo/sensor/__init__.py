@@ -1,3 +1,5 @@
+from typing import NamedTuple
+
 from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import sensor
@@ -34,30 +36,35 @@ RATGDOEncoderSensor = ratgdo_ns.class_(
 )
 
 CONF_TYPE = "type"
-# Sensor type -> (dump_config name, the hub value's C++ type; None for the types that keep a
-# component of their own)
-TYPES = {
-    "openings": ("Openings", cg.uint16),
-    "paired_devices_total": ("Paired Devices", cg.uint8),
-    "paired_devices_remotes": ("Paired Remotes", cg.uint8),
-    "paired_devices_keypads": ("Paired Keypads", cg.uint8),
-    "paired_devices_wall_controls": ("Paired Wall Controls", cg.uint8),
-    "paired_devices_accessories": ("Paired Accessories", cg.uint8),
-    # Security+ 2.0: the opener's auto close limit and countdown in seconds, unknown (NAN) until
-    # reported; the countdown only while counting
-    "ttc_limit": ("TTC Limit", cg.uint16),
-    "ttc_countdown": ("TTC Countdown", cg.uint16),
-}
-TTC_TYPES = ("ttc_limit", "ttc_countdown")
 
-# One generated function per published type, subscribed through the hub's set_<type>_publisher().
-# The auto close time select adds to ttc_limit's as well, so that one is shared
-PUBLISHERS = {
-    key: TTC_LIMIT_PUBLISHER
-    if key == "ttc_limit"
-    else cg.HubFunction(key, cg.void, [(value_type, "value")])
-    for key, (_, value_type) in TYPES.items()
+
+class _Type(NamedTuple):
+    label: str  # the dump_config name
+    value_type: cg.MockObj  # the hub value's C++ type
+    # Security+ 2.0 only, and unknown (NAN) until the opener reports it
+    ttc: bool = False
+
+
+# The sensor types published from a hub value; distance and encoder keep a component of their own
+TYPES = {
+    "openings": _Type("Openings", cg.uint16),
+    "paired_devices_total": _Type("Paired Devices", cg.uint8),
+    "paired_devices_remotes": _Type("Paired Remotes", cg.uint8),
+    "paired_devices_keypads": _Type("Paired Keypads", cg.uint8),
+    "paired_devices_wall_controls": _Type("Paired Wall Controls", cg.uint8),
+    "paired_devices_accessories": _Type("Paired Accessories", cg.uint8),
+    # The opener's auto close limit and countdown in seconds; the countdown only while counting
+    "ttc_limit": _Type("TTC Limit", cg.uint16, ttc=True),
+    "ttc_countdown": _Type("TTC Countdown", cg.uint16, ttc=True),
 }
+
+# One generated function per published type, subscribed through the hub's set_<type>_publisher()
+PUBLISHERS = {
+    key: cg.HubFunction(key, cg.void, [(sensor_type.value_type, "value")])
+    for key, sensor_type in TYPES.items()
+}
+# The auto close time select adds to ttc_limit's as well, so that one is shared
+PUBLISHERS["ttc_limit"] = TTC_LIMIT_PUBLISHER
 publish_ttc_seconds = ratgdo_ns.publish_ttc_seconds
 
 
@@ -115,7 +122,8 @@ CONFIG_SCHEMA = cv.All(
 
 
 def final_validate(config: ConfigType) -> None:
-    if config[CONF_TYPE] in TTC_TYPES:
+    sensor_type = TYPES.get(config[CONF_TYPE])
+    if sensor_type is not None and sensor_type.ttc:
         validate_hub_is_secplusv2(config, f"{config[CONF_TYPE]} sensor")
 
 
@@ -146,8 +154,8 @@ async def to_code(config):
     publisher.add(
         hub,
         publish_ttc_seconds(parent_ref(var), value)
-        if sensor_type in TTC_TYPES
+        if TYPES[sensor_type].ttc
         else parent_ref(var).publish_state(value),
     )
     observe(OBSERVED_BY_TYPE[sensor_type])
-    add_entity_dump(hub, sensor.sensor_ns.log_sensor, TYPES[sensor_type][0], var)
+    add_entity_dump(hub, sensor.sensor_ns.log_sensor, TYPES[sensor_type].label, var)
