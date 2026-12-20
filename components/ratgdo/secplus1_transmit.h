@@ -9,13 +9,18 @@
 
 namespace esphome::ratgdo::secplus1 {
 
+// A byte waiting in Secplus1's transmit queue, due at time (millis())
 struct TxCommand {
     CommandType request;
     uint32_t time;
 };
 
+// Due times compare as signed differences, so the order holds across the millis() rollover
+inline bool due_by(uint32_t time, uint32_t now) { return static_cast<int32_t>(now - time) >= 0; }
+
+// The queue's order: the earliest due goes out first
 struct FirstToSend {
-    bool operator()(const TxCommand l, const TxCommand r) const { return l.time > r.time; }
+    bool operator()(const TxCommand l, const TxCommand r) const { return static_cast<int32_t>(l.time - r.time) > 0; }
 };
 
 // The transmit queue of Secplus1: the bytes waiting to go out, ordered by due time, each press

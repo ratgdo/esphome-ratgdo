@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import Door
 
 LOCK_PRESS = "34"
 LOCK_RELEASE = "35"
@@ -32,9 +32,6 @@ def test_lock_release_due_before_the_rollover_waits_its_time(sp1: Door) -> None:
     assert _sent(sp1, m, start) == [(0, LOCK_PRESS), (3500, LOCK_RELEASE)], sp1.trace(m)
 
 
-@known_bug(
-    "the due time compares unsigned: a release due after the rollover counts as due at once"
-)
 @pytest.mark.parametrize("before_rollover", [300, 3000])
 def test_lock_release_due_after_the_rollover_waits_its_time(
     sp1: Door, before_rollover: int

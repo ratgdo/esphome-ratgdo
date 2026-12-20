@@ -30,7 +30,7 @@ optional<CommandType> Secplus1Transmit<Host>::pending_tx()
         return { };
     }
     auto cmd = this->host_()->pending_tx_.top();
-    if (cmd.time > millis()) {
+    if (!due_by(cmd.time, millis())) {
         return { };
     }
     return cmd.request;
