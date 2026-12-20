@@ -13,6 +13,7 @@
 #ifdef RATGDO_SECPLUS1_DOOR_IMPL
 
 #include "secplus1_door.h"
+#include "secplus1_transmit.h" // due_by()
 
 namespace esphome::ratgdo::secplus1 {
 
@@ -127,27 +128,23 @@ void Secplus1Door<Host>::light_action(LightAction action)
 {
     ESP_LOG1(TAG, "Light action: %s", LOG_STR_ARG(LightAction_to_string(action)));
     LightState& state = this->host_()->light_state;
-    if (action == LightAction::TOGGLE || (action == LightAction::ON && state == LightState::OFF) || (action == LightAction::OFF && state == LightState::ON)) {
-        if (state != LightState::UNKNOWN) {
-            state = state == LightState::ON ? LightState::OFF : LightState::ON;
-        }
-        if (!this->light_.press_queued) {
-            // Until the press goes out the polled status is the old state, however long the bus delays it
-            this->light_.press_queued = true;
-            // Not ahead of the previous press's releases: due LIGHT_PRESS_SPACING after the last light
-            // byte, or now if that is longer ago
-            uint32_t due = this->light_command_at_ + LIGHT_PRESS_SPACING;
-            if (this->light_.byte_sent && static_cast<int32_t>(due - millis()) > 0) {
-                this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS, due);
-            } else {
-                this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS);
-            }
-        } else {
-            // Last press wins: two presses back to back read as one held press, so an opposite request
-            // cancels the press still waiting, and the next one sends it after all
-            this->light_.press_cancelled = !this->light_.press_cancelled;
-        }
+    if (!(action == LightAction::TOGGLE || (action == LightAction::ON && state == LightState::OFF) || (action == LightAction::OFF && state == LightState::ON))) {
+        return;
     }
+    state = light_state_toggle(state);
+    if (this->light_.press_queued) {
+        // Last press wins: two presses back to back read as one held press, so an opposite request
+        // cancels the press still waiting, and the next one sends it after all
+        this->light_.press_cancelled = !this->light_.press_cancelled;
+        return;
+    }
+    // Until the press goes out the polled status is the old state, however long the bus delays it
+    this->light_.press_queued = true;
+    // Not ahead of the previous press's releases: due LIGHT_PRESS_SPACING after the last light byte,
+    // or now if that is longer ago
+    auto now = millis();
+    uint32_t due = this->light_command_at_ + LIGHT_PRESS_SPACING;
+    this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS, this->light_.byte_sent && !due_by(due, now) ? due : now);
 }
 
 template <typename Host>
@@ -278,45 +275,39 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
 }
 
 template <typename Host>
-bool Secplus1Door<Host>::prepare_send(CommandType cmd)
+bool Secplus1Door<Host>::on_send(CommandType cmd)
 {
-    if (cmd == CommandType::TOGGLE_LIGHT_PRESS) {
+    bool light_press = cmd == CommandType::TOGGLE_LIGHT_PRESS;
+    if (light_press) {
         this->light_.press_queued = false;
         if (this->light_.press_cancelled) {
             this->light_.press_cancelled = false;
             return false;
         }
+        this->light_.releases_due = LIGHT_RELEASES;
+    } else if (cmd == CommandType::TOGGLE_LIGHT_RELEASE && this->light_.releases_due != 0) {
+        this->light_.releases_due--;
     }
-    auto now = millis();
 #ifndef USE_ESP8266
-    // Only a light press has an echo to drop; any other byte going out clears it
-    this->light_.press_echo = false;
+    // Only a light press has an echo to drop (read before its release goes out); any other byte
+    // going out clears it
+    this->light_.press_echo = light_press;
 #endif
-    if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
-        this->host_()->enqueue_transmit(CommandType::TOGGLE_DOOR_RELEASE, now + 500);
-    } else if (cmd == CommandType::TOGGLE_LIGHT_PRESS) {
-        // Some openers turn the light back off (or on) about a second after a press with a single
-        // release; a wall panel keeps sending the release, so send it twice
-        this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_RELEASE, now + 250);
-        this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_RELEASE, now + 500);
-        this->light_.releases_due = 2;
-#ifndef USE_ESP8266
-        // Its echo is read before the release goes out
-        this->light_.press_echo = true;
-#endif
-        this->light_command_at_ = now;
+    if (light_press || cmd == CommandType::TOGGLE_LIGHT_RELEASE) {
+        // The settle window runs from the last light byte, however long a busy bus held it
+        this->light_command_at_ = millis();
         this->light_.byte_sent = true;
-    } else if (cmd == CommandType::TOGGLE_LIGHT_RELEASE) {
-        // The settle window runs from the last release, however long a busy bus held it
-        if (this->light_.releases_due != 0) {
-            this->light_.releases_due--;
-        }
-        this->light_command_at_ = now;
-        this->light_.byte_sent = true;
-    } else if (cmd == CommandType::TOGGLE_LOCK_PRESS) {
-        this->host_()->enqueue_transmit(CommandType::TOGGLE_LOCK_RELEASE, now + 3500);
     }
     return true;
+}
+
+template <typename Host>
+template <typename T>
+bool Secplus1Door<Host>::confirm_(T state, T& maybe, bool force)
+{
+    bool confirmed = force || this->host_()->flags_.is_0x37_panel || state == maybe;
+    maybe = state;
+    return confirmed;
 }
 
 template <typename Host>
@@ -349,18 +340,14 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
         LightState light_state = to_LightState((cmd.resp >> 2) & 1, LightState::UNKNOWN);
 
         // The first reading after a light settle window is published as is, then two polls confirm again
-        bool publish = !this->light_settling() && (this->light_.byte_sent || this->host_()->flags_.is_0x37_panel || light_state == this->host_()->maybe_light_state);
-        this->host_()->maybe_light_state = light_state;
-        if (publish) {
+        if (this->confirm_(light_state, this->host_()->maybe_light_state, this->light_.byte_sent) && !this->light_settling()) {
             this->light_.byte_sent = false;
             this->host_()->light_state = light_state;
             this->parent_()->received(light_state);
         }
 
         LockState lock_state = to_LockState((~cmd.resp >> 3) & 1, LockState::UNKNOWN);
-        if (!this->host_()->flags_.is_0x37_panel && lock_state != this->host_()->maybe_lock_state) {
-            this->host_()->maybe_lock_state = lock_state;
-        } else {
+        if (this->confirm_(lock_state, this->host_()->maybe_lock_state, false)) {
             this->host_()->lock_state = lock_state;
             this->parent_()->received(lock_state);
         }

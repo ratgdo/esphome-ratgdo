@@ -68,6 +68,9 @@ static constexpr uint32_t LIGHT_SETTLE_TIMEOUT = 2000;
 // reads as one held press or gets the single release some openers revert
 static constexpr uint32_t LIGHT_PRESS_SPACING = 750;
 
+// Releases Secplus1Transmit::enqueue_command_pair() queues after a light press
+static constexpr uint8_t LIGHT_RELEASES = 2;
+
 // The door command sequencing, door status, received command and wall panel emulation handling
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
@@ -86,10 +89,10 @@ public:
     void cancel_door_state_expiry();
     // Restart the wall panel search sync() runs after boot: emulation starts if no panel shows up
     void start_wall_panel_search();
-    // A command from the transmit queue is about to go out: queue its release, and after a light
-    // byte hold off the light status for LIGHT_SETTLE_TIMEOUT. False for a cancelled light press,
-    // which is dropped instead
-    bool prepare_send(CommandType cmd);
+    // A command from the transmit queue is about to go out: after a light byte, hold off the light
+    // status until LIGHT_SETTLE_TIMEOUT after the last of its releases. False for a cancelled light
+    // press, which is dropped instead
+    bool on_send(CommandType cmd);
 
     // Register a one-shot door state callback with automatic expiry. Opening from STOPPED chains
     // two: the first (wait for CLOSING) toggles and registers the second (wait for STOPPED), whose
@@ -119,6 +122,10 @@ protected:
     // A light press waits to go out (not one cancelled), its releases wait, or its settle window is
     // open: light_state is the state asked for
     bool light_settling();
+    // Two polls in a row with the same reading confirm it; one is enough behind a 0x37 wall panel,
+    // or with force. Keeps the reading in maybe for the next poll
+    template <typename T>
+    bool confirm_(T state, T& maybe, bool force);
 
     Host* host_() { return static_cast<Host*>(this); }
     // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)

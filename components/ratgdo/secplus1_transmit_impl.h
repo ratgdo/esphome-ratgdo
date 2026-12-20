@@ -6,7 +6,7 @@
 // millis().
 // Host supplies pending_tx_ (a priority_queue of TxCommand ordered by FirstToSend), last_tx_,
 // last_rx_, flags_.is_0x37_panel, wall_panel_emulation_state_, enqueue_transmit() (this one, or
-// one that calls it), prepare_send() and transmit_byte().
+// one that calls it), on_send() and transmit_byte().
 
 #ifdef RATGDO_SECPLUS1_TRANSMIT_IMPL
 
@@ -53,11 +53,36 @@ template <typename Host>
 bool Secplus1Transmit<Host>::do_transmit_if_pending()
 {
     auto cmd = this->host_()->pop_pending_tx();
-    if (!cmd || !this->host_()->prepare_send(cmd.value())) {
+    if (!cmd || !this->host_()->on_send(cmd.value())) {
         return false;
     }
+    this->host_()->enqueue_command_pair(cmd.value());
     this->host_()->transmit_byte(static_cast<uint32_t>(cmd.value()));
     return true;
+}
+
+template <typename Host>
+void Secplus1Transmit<Host>::enqueue_command_pair(CommandType cmd)
+{
+    auto now = millis();
+    CommandType release;
+    uint32_t delay;
+    if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
+        release = CommandType::TOGGLE_DOOR_RELEASE;
+        delay = 500;
+    } else if (cmd == CommandType::TOGGLE_LIGHT_PRESS) {
+        // Some openers turn the light back off (or on) about a second after a press with a single
+        // release; a wall panel keeps sending the release, so send it twice (LIGHT_RELEASES)
+        this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_RELEASE, now + 250);
+        release = CommandType::TOGGLE_LIGHT_RELEASE;
+        delay = 500;
+    } else if (cmd == CommandType::TOGGLE_LOCK_PRESS) {
+        release = CommandType::TOGGLE_LOCK_RELEASE;
+        delay = 3500;
+    } else {
+        return;
+    }
+    this->host_()->enqueue_transmit(release, now + delay);
 }
 
 template <typename Host>

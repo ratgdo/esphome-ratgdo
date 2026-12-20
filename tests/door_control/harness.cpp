@@ -218,7 +218,11 @@ namespace ratgdo {
         }
         void enqueue_transmit(secplus1::CommandType cmd, uint32_t time)
         {
-            event("tx %s in %u", secplus1::CommandType_to_string(cmd), time - g_now);
+            if (time == g_now) {
+                event("tx %s", secplus1::CommandType_to_string(cmd));
+            } else {
+                event("tx %s in %u", secplus1::CommandType_to_string(cmd), time - g_now);
+            }
             secplus1::Secplus1Transmit<FakeProtocol>::enqueue_transmit(cmd, time);
         }
     };

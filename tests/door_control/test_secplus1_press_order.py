@@ -4,7 +4,7 @@ command is lost.
 
 Secplus1Transmit keeps the bytes to send in pending_tx_, a priority queue ordered only by due time
 (FirstToSend), and loop() sends the earliest due byte more than 200 ms after the last one. A press
-is queued due now; its release is queued when the press goes out (prepare_send()), due
+is queued due now; its release is queued when the press goes out (enqueue_command_pair()), due
 500 ms later for the door and 3500 ms later for the lock. run() drives that real queue and loop().
 
 Tests marked known_bug are cases main gets wrong, written as the behaviour wanted.

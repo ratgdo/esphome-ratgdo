@@ -24,7 +24,7 @@ struct FirstToSend {
 };
 
 // The transmit queue of Secplus1: the bytes waiting to go out, ordered by due time, and loop()'s
-// sending of the earliest due one (Secplus1Door::prepare_send() queues each press's release).
+// sending of the earliest due one, with the release each press queues when it goes out.
 // Split out so unit tests can build it against a fake host, as Secplus1Door is. Host is the class
 // that derives from this one (CRTP): Secplus1 on the device. The state still lives in Host. The
 // definitions are in secplus1_transmit_impl.h, compiled once in secplus1.cpp.
@@ -38,6 +38,8 @@ protected:
     optional<CommandType> pending_tx();
     optional<CommandType> pop_pending_tx();
     bool do_transmit_if_pending();
+    // A press is going out: queue its release(s)
+    void enqueue_command_pair(CommandType cmd);
     // What loop() sends: the earliest due byte, more than 200 ms after the last byte sent
     void transmit_if_due();
     void toggle_lock();
