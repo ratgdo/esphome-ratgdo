@@ -70,40 +70,6 @@ void RATGDONumber::setup()
         }
     }
     this->control(value);
-
-    switch (this->number_type_) {
-    case RATGDO_ROLLING_CODE_COUNTER:
-        this->parent_->subscribe_rolling_code_counter([this](uint32_t value) {
-            this->update_state(value);
-        });
-        break;
-    case RATGDO_OPENING_DURATION:
-        this->parent_->subscribe_opening_duration([this](float value) {
-            this->update_state(value);
-        });
-        break;
-    case RATGDO_CLOSING_DURATION:
-        this->parent_->subscribe_closing_duration([this](float value) {
-            this->update_state(value);
-        });
-        break;
-#ifdef RATGDO_USE_CLOSING_DELAY
-    case RATGDO_CLOSING_DELAY:
-        this->parent_->subscribe_closing_delay([this](uint32_t value) {
-            this->update_state(value);
-        });
-        break;
-#endif
-#ifdef RATGDO_USE_DISTANCE_SENSOR
-    case RATGDO_TARGET_DISTANCE_MEASUREMENT:
-        // this->parent_->subscribe_target_distance_measurement([=](float value) {
-        //     this->update_state(value);
-        // });
-        break;
-#endif
-    default:
-        break;
-    }
 }
 
 void RATGDONumber::update_state(float value)

@@ -10,24 +10,24 @@ ESPHOME_LOG_TAG(TAG, "ratgdo.output");
 void RATGDOOutput::setup()
 {
     ESP_LOGD(TAG, "Output was setup");
+}
 
-    if (this->output_type_ == OutputType::RATGDO_BEEPER) {
 #ifdef RATGDO_USE_VEHICLE_SENSORS
-        this->parent_->subscribe_vehicle_arriving_state([this](VehicleArrivingState state) {
-            if (state == VehicleArrivingState::YES) {
-                this->play();
-            }
-        });
+void RATGDOOutput::on_vehicle_arriving(VehicleArrivingState state)
+{
+    if (state == VehicleArrivingState::YES) {
+        this->play();
+    }
+}
 #endif
 
-        this->parent_->subscribe_door_action_delayed([this](DoorActionDelayed state) {
-            if (state == DoorActionDelayed::YES) {
-                this->play();
-                this->repeat_ = true;
-            } else if (state == DoorActionDelayed::NO) {
-                this->repeat_ = false;
-            }
-        });
+void RATGDOOutput::on_door_action_delayed(DoorActionDelayed state)
+{
+    if (state == DoorActionDelayed::YES) {
+        this->play();
+        this->repeat_ = true;
+    } else if (state == DoorActionDelayed::NO) {
+        this->repeat_ = false;
     }
 }
 
