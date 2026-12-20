@@ -222,7 +222,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
             cmd.set_nibble(static_cast<uint8_t>(due));
         }
     }
-    const bool query = !this->door_flags_.release_pending && CommandQueue::kind_of(cmd) == CommandQueue::Kind::QUERY;
+    const bool query = CommandQueue::kind_of(cmd) == CommandQueue::Kind::QUERY; // a release is a DOOR_ACTION
     if (!this->host_()->transmit_packet(cmd, code)) {
         this->line_busy_(now);
         if (!this->door_flags_.collision_logged) {

@@ -104,7 +104,6 @@ protected:
     static constexpr size_t CLEAR_ONE_PACKETS = 3; // one clear, the status and its count
 
     Host* host_() { return static_cast<Host*>(this); }
-    const Host* host_() const { return static_cast<const Host*>(this); }
     // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
     auto* parent_() { return this->host_()->ratgdo_; }
 
