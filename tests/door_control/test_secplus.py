@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import CLOSE, Door, press_packet
+from .door import CLOSE, OPEN, STOP, Door, press_packet
 
 CLOSE_PRESS = press_packet(CLOSE)
 
@@ -357,6 +357,19 @@ def test_encoder_travel_off_the_bottom_lets_the_close_out(
     assert [t for t in d.transmits(m, codes=False) if " byte1=1 " in t] == pressed, (
         d.trace(m)
     )
+
+
+def test_encoder_recalculation_does_not_answer_a_press(sp2_enc: Door) -> None:
+    """An OPEN recalculated from the encoder count (the reverse switch) inside an Open's answer
+    window is not the opener's answer: a Close then still stops the Open first."""
+    d = sp2_enc.calibrated(at=100).obstruction_sensor()
+    d.received("STOPPED").wait(1000)
+    m = d.mark()
+    d.open().wait(300).recalculate().wait(100).close().wait(300)
+    assert [t for t in d.transmits(m, codes=False) if " byte1=1 " in t] == [
+        press_packet(OPEN),
+        press_packet(STOP),
+    ], d.trace(m)
 
 
 def test_security_plus_has_no_wrong_direction_correction(sp2_enc: Door) -> None:

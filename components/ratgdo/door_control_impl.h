@@ -55,7 +55,8 @@ void DoorControl<Host>::received(const DoorState reported, bool from_opener)
 #ifdef PROTOCOL_SECPLUSV2
     this->host_()->cancel_timeout(TIMEOUT_DOOR_CONFIRM_STATE); // the opener reported
 #endif
-    DoorState door_state = this->press_answered_(reported);
+    // Only the opener answers a press: a state from the encoder count is not its answer
+    DoorState door_state = from_opener ? this->press_answered_(reported) : reported;
 #ifdef PROTOCOL_SECPLUSV2
     // An opener stopped at the closed limit before its motor started reports STOPPED there, and
     // answers STOPPED until the next press: a door not seen leaving CLOSED is still closed. Only
