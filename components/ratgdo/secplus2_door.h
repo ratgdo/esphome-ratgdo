@@ -10,7 +10,8 @@
 namespace esphome::ratgdo::secplus2 {
 
 // TTC state queries: an unanswered one goes again this often, this many times in all. Openers
-// without TTC never answer, so nothing waits on them.
+// without TTC never answer, so nothing waits on them. A sync's queries and a hold request's share one
+// timer: sync asks only while the state is unknown, and a request needs an enabled state.
 static constexpr uint32_t TTC_QUERY_RETRY_MS = 5000;
 static constexpr uint8_t TTC_QUERY_TRIES = 3;
 // After a hold toggle went out the state is asked for this soon (and retried as above) until it
@@ -124,39 +125,43 @@ protected:
 
     void line_busy_(uint32_t now);
 
+    // transmit_queued()'s hook for a packet that went out, and line_busy_()'s once it dropped the queue
+    void packet_sent_(const Command& cmd);
+    void queue_flushed_();
+
+    void query_ttc_() { this->queue_command(Command(CommandType::TTC_GET_STATE, 1)); }
+    // Queries the TTC state, again every TTC_QUERY_RETRY_MS until ttc_state_received() ends it or the
+    // tries run out: a sync's while the state is unknown, or a hold request's before and after its toggle
     void query_ttc_state(uint8_t tries);
-    // Whether TTC is enabled and the reported state differs from the request (logs if not enabled)
-    bool ttc_toggle_needed_();
     // Whether the state shows the requested hold
-    bool ttc_shows_request_(TtcState state) const { return (state == TtcState::TTC_ENABLED_HOLDING) == this->ttc_flags_.hold_requested; }
-    // Ends the outstanding request; end_ttc_request_() also publishes the reported state again
+    bool ttc_shows_request_(TtcState state) const { return ttc_is_holding(state) == this->door_flags_.ttc_hold_requested; }
+    // Ends the request; end_ttc_request_() also publishes the reported state again
     void clear_ttc_request_();
     void end_ttc_request_();
     // Logs and returns false unless TTC is enabled
     static bool ttc_enabled_or_warn_(TtcState state);
-    // Asks for a fresh state before a hold toggle
-    void query_ttc_hold_(uint8_t tries);
     void queue_ttc_toggle_();
-    void confirm_ttc_hold_(uint8_t tries);
-    // transmit_queued()'s hook for a TTC packet that went out
-    void ttc_sent_(const Command& cmd);
 
-    // One byte of flags
+    // A hold request's progress
+    enum class TtcPhase : uint8_t {
+        IDLE, // no request
+        QUERYING, // its query is queued: a TTC_STATE now decides nothing
+        AWAITING_STATE, // its query went out: the next TTC_STATE decides the toggle
+        TOGGLE_QUEUED, // its toggle is queued, not yet sent
+        TOGGLE_SENT, // its toggle went out: TTC_STATE reports confirm it
+    };
+
+    // Two bytes of flags, with the last press's DoorAction
     struct DoorFlags {
-        bool release_pending : 1; // a press went out (press_code_, press_nibble_): its release is next
+        bool release_pending : 1; // a press went out (press_code_, press_nibble): its release is next
         bool line_busy : 1; // the line is busy since line_busy_since_ms_, for the 10 s flush
         bool sync_probe_unanswered : 1; // a query went out at sync_probe_ms_ and no reply came since
         bool sync_settled : 1; // this sync got a reply or moved the rolling code on: no jump now
         bool collision_logged : 1; // this wait for the line logged its first collision
-    };
-    // A hold request's progress, one byte
-    struct TtcFlags {
-        bool hold_requested : 1; // what the last hold switch change asked for
-        bool outstanding : 1; // a hold request waits for a reply, the line or its confirmation
-        bool awaiting_state : 1; // its query went out: the next TTC_STATE decides the toggle
-        bool toggle_queued : 1; // its toggle is queued, not yet sent
-        bool toggle_sent : 1; // its toggle went out: TTC_STATE reports confirm it
-        bool state_seen : 1; // a TTC_STATE arrived since the toggle went out
+        TtcPhase ttc_phase : 3;
+        uint8_t press_nibble : 4; // the last press's DoorAction, for its release
+        bool ttc_hold_requested : 1; // what the hold request asks for
+        bool ttc_state_seen : 1; // a TTC_STATE arrived since its toggle went out
     };
 
     // Largest first, so no padding is left between them
@@ -165,9 +170,7 @@ protected:
     uint32_t line_busy_since_ms_ { 0 };
     uint32_t press_code_ { 0 }; // the last press's rolling code, which its release keeps
     CommandQueue queue_;
-    uint8_t press_nibble_ { 0 }; // the last press's DoorAction, for its release
     DoorFlags door_flags_ { };
-    TtcFlags ttc_flags_ { };
 };
 
 } // namespace esphome::ratgdo::secplus2

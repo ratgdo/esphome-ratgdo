@@ -119,8 +119,7 @@ namespace ratgdo {
             INTERVAL_POSITION_SYNC,
             TIMEOUT_WALL_PANEL_EMULATION,
             TIMEOUT_DOOR_CONFIRM_STATE,
-            TIMEOUT_TTC_STATE_QUERY,
-            TIMEOUT_TTC_HOLD,
+            TIMEOUT_TTC_QUERY,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
     } // namespace scheduler_ids
@@ -151,10 +150,8 @@ namespace ratgdo {
             return "position_sync";
         case TIMEOUT_WALL_PANEL_EMULATION:
             return "wall_panel_emulation";
-        case TIMEOUT_TTC_STATE_QUERY:
-            return "ttc_state_query";
-        case TIMEOUT_TTC_HOLD:
-            return "ttc_hold";
+        case TIMEOUT_TTC_QUERY:
+            return "ttc_query";
         default:
             return "anonymous";
         }
@@ -331,7 +328,7 @@ namespace ratgdo {
             this->protocol_.ratgdo_ = this;
             this->door_state.subscribe([](DoorState s) { event("state %s", DoorState_to_string(s)); });
 #ifdef PROTOCOL_SECPLUSV2
-            this->ttc_state.subscribe([](TtcState s) { event("publish ttc %s", TtcState_to_string(s)); });
+            this->ttc_state.subscribe([](TtcState s) { event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN))); });
 #endif
 #ifdef RATGDO_USE_ENCODER
             this->encoder_sensor_ = &this->sensor_;
@@ -530,7 +527,7 @@ namespace ratgdo {
         }
         void received(TtcState s)
         {
-            event("received ttc %s", TtcState_to_string(s));
+            event("received ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
             this->ttc_state = s;
         }
         void received(PairedDeviceCount pdc)
@@ -796,6 +793,13 @@ int dc_const(const char* name)
         { "CLEAR_PAIRED_DEVICES", static_cast<int>(CommandType::CLEAR_PAIRED_DEVICES) },
         { "SET_TTC", static_cast<int>(CommandType::SET_TTC) },
         { "GET_OPENINGS", static_cast<int>(CommandType::GET_OPENINGS) },
+        { "TTC_GET_STATE", static_cast<int>(CommandType::TTC_GET_STATE) },
+        { "TTC_ACTION", static_cast<int>(CommandType::TTC_ACTION) },
+        { "TTC_ENABLED_COUNTING", static_cast<int>(TtcState::TTC_ENABLED_COUNTING) },
+        { "TTC_DISABLED", static_cast<int>(TtcState::TTC_DISABLED) },
+        { "TTC_ENABLED_HOLDING", static_cast<int>(TtcState::TTC_ENABLED_HOLDING) },
+        { "TTC_ENABLED_READY", static_cast<int>(TtcState::TTC_ENABLED_READY) },
+        { "TTC_INITIALIZING_ENABLED", static_cast<int>(TtcState::TTC_INITIALIZING_ENABLED) },
         { "CLOSE", static_cast<int>(DoorAction::CLOSE) },
         { "OPEN", static_cast<int>(DoorAction::OPEN) },
         { "TOGGLE", static_cast<int>(DoorAction::TOGGLE) },

@@ -602,8 +602,7 @@ namespace scheduler_ids {
         TIMEOUT_DIR_CORRECTION, // the wrong-direction correction's STOP
         TIMEOUT_DOOR_MOVING_EXPIRY, // Secplus1's door_moving (#723)
         TIMEOUT_DOOR_CONFIRM_STATE, // Security+ 2.0: reads an OPEN or CLOSED the opener did not report
-        TIMEOUT_TTC_STATE_QUERY, // Secplus2's TTC state query at sync and its retries
-        TIMEOUT_TTC_HOLD, // Secplus2's hold request: its queries, then its confirmation
+        TIMEOUT_TTC_QUERY, // Secplus2's TTC state queries: at sync, and a hold request's
     };
 } // namespace scheduler_ids
 

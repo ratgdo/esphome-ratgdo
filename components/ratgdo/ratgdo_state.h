@@ -13,6 +13,7 @@
 
 #pragma once
 #include "esphome/core/defines.h"
+#include "esphome/core/progmem.h"
 #include "macros.h"
 #include <cstdint>
 
@@ -146,22 +147,50 @@ struct TimeToClose {
 // The byte1 of a Security+ 2.0 TTC_STATE message. Prefixed with TTC_
 // because plain names like DISABLED and UNKNOWN collide with #define
 // macros in vendored Arduino core headers, and the preprocessor ignores
-// enum class scoping. A wall control acknowledges a broadcast with 0x01,
-// which is not a state and decodes as TTC_UNKNOWN.
-ENUM_SPARSE(TtcState, uint8_t,
-    (TTC_UNKNOWN, 0x00),
-    (TTC_ENABLED_COUNTING, 0x02),
-    (TTC_DISABLED, 0x09), // the limit is 0
-    (TTC_ENABLED_HOLDING, 0x0a),
-    (TTC_CLOSING_ALERT, 0x0b), // countdown ended; the lights flash and it beeps for about 8s before closing
-    (TTC_ENABLED_READY, 0x0c), // enabled, not counting
-    (TTC_INITIALIZING_ENABLED, 0x0d), // after an opener reboot, until the door opens
-    (TTC_INITIALIZING_DISABLED, 0x0e))
+// enum class scoping. Logged and published by TtcStateLabels below.
+enum class TtcState : uint8_t {
+    TTC_UNKNOWN = 0x00,
+    TTC_ENABLED_COUNTING = 0x02,
+    TTC_DISABLED = 0x09, // the limit is 0
+    TTC_ENABLED_HOLDING = 0x0a,
+    TTC_CLOSING_ALERT = 0x0b, // countdown ended; the lights flash and it beeps for about 8s before closing
+    TTC_ENABLED_READY = 0x0c, // enabled, not counting
+    TTC_INITIALIZING_ENABLED = 0x0d, // after an opener reboot, until the door opens
+    TTC_INITIALIZING_DISABLED = 0x0e,
+};
+
+// User-facing labels, indexed by the TtcState value, for the text sensor and the logs. The values
+// the opener never sends are empty.
+PROGMEM_STRING_TABLE(TtcStateLabels, "Unknown", "", "Counting", "", "", "", "", "", "", "Disabled", "Holding",
+    "Closing alert", "Ready", "Init (enabled)", "Init (disabled)");
+static_assert(TtcStateLabels::COUNT == static_cast<uint8_t>(TtcState::TTC_INITIALIZING_DISABLED) + 1,
+    "one label for each TtcState value up to the last");
+
+// The state in a TTC_STATE byte1, or unknown for any other value (a wall control acknowledges a
+// broadcast with 0x01, which is not a state)
+inline TtcState to_TtcState(uint8_t value, TtcState unknown)
+{
+    switch (static_cast<TtcState>(value)) {
+    case TtcState::TTC_UNKNOWN:
+    case TtcState::TTC_ENABLED_COUNTING:
+    case TtcState::TTC_DISABLED:
+    case TtcState::TTC_ENABLED_HOLDING:
+    case TtcState::TTC_CLOSING_ALERT:
+    case TtcState::TTC_ENABLED_READY:
+    case TtcState::TTC_INITIALIZING_ENABLED:
+    case TtcState::TTC_INITIALIZING_DISABLED:
+        return static_cast<TtcState>(value);
+    default:
+        return unknown;
+    }
+}
 
 // True in the states a hold/release toggle acts on
 inline constexpr bool ttc_is_enabled(TtcState state)
 {
     return state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_COUNTING || state == TtcState::TTC_ENABLED_HOLDING;
 }
+// The hold switch is on in this state only
+inline constexpr bool ttc_is_holding(TtcState state) { return state == TtcState::TTC_ENABLED_HOLDING; }
 
 } // namespace esphome::ratgdo

@@ -315,7 +315,7 @@ void RATGDOComponent::received(const TimeToClose ttc)
 // The TTC state sensor follows the opener's TTC_STATE broadcasts
 void RATGDOComponent::received(const TtcState state)
 {
-    ESP_LOGD(TAG, "TTC state=%s", LOG_STR_ARG(TtcState_to_string(state)));
+    ESP_LOGD(TAG, "TTC state=%s", LOG_STR_ARG(TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN)));
     this->ttc_state = state;
 }
 

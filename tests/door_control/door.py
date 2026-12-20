@@ -667,6 +667,14 @@ GET_PAIRED_DEVICES = 0x307
 CLEAR_PAIRED_DEVICES = 0x30D
 SET_TTC = 0x402
 GET_OPENINGS = 0x48B
+TTC_GET_STATE = 0x0A0
+TTC_ACTION = 0x408
+# TtcState (ratgdo_state.h), the byte1 of a TTC_STATE packet
+TTC_ENABLED_COUNTING = 0x02
+TTC_DISABLED = 0x09
+TTC_ENABLED_HOLDING = 0x0A
+TTC_ENABLED_READY = 0x0C
+TTC_INITIALIZING_ENABLED = 0x0D
 # DoorAction, the nibble of a DOOR_ACTION press
 CLOSE, OPEN, TOGGLE, STOP, NO_DOOR_ACTION = 0, 1, 2, 3, 4
 # LightAction and LockAction: OFF and UNLOCK 0, ON and LOCK 1, TOGGLE 2
@@ -681,6 +689,13 @@ SP2_CONSTANTS = {
     "CLEAR_PAIRED_DEVICES": CLEAR_PAIRED_DEVICES,
     "SET_TTC": SET_TTC,
     "GET_OPENINGS": GET_OPENINGS,
+    "TTC_GET_STATE": TTC_GET_STATE,
+    "TTC_ACTION": TTC_ACTION,
+    "TTC_ENABLED_COUNTING": TTC_ENABLED_COUNTING,
+    "TTC_DISABLED": TTC_DISABLED,
+    "TTC_ENABLED_HOLDING": TTC_ENABLED_HOLDING,
+    "TTC_ENABLED_READY": TTC_ENABLED_READY,
+    "TTC_INITIALIZING_ENABLED": TTC_INITIALIZING_ENABLED,
     "CLOSE": CLOSE,
     "OPEN": OPEN,
     "TOGGLE": TOGGLE,
@@ -708,6 +723,19 @@ def press_nibble(packet: str) -> int:
 
 # A status query as transmits(codes=False) shows it
 STATUS_QUERY_PACKET = "GET_STATUS nibble=0 byte1=0 byte2=0"
+# A TTC state query and the hold toggle (byte1 4, as an 880LM wall control sends HOLD and REL)
+TTC_QUERY_PACKET = "TTC_GET_STATE nibble=1 byte1=0 byte2=0"
+HOLD_TOGGLE_PACKET = "TTC_ACTION nibble=1 byte1=4 byte2=0"
+
+
+def ttc_packets(door: Door, mark: int, start: int) -> list[str]:
+    """The TTC packets sent since mark, as "<ms after start> <packet>" without the code."""
+    timed = (t.split(" ", 1) for t in door.timed_transmits(mark))
+    return [
+        f"{int(t) - start} {p.rsplit(' code=', 1)[0]}"
+        for t, p in timed
+        if p.startswith("TTC_")
+    ]
 
 
 def pressed(door: Door, mark: int = 0) -> list[str]:

@@ -189,11 +189,7 @@ void Secplus2Door<Host>::line_busy_(uint32_t now)
             this->host_()->increment_rolling_code_counter(1);
         }
         this->apply_(this->queue_.clear()); // nothing is left queued, so this frees the line
-        if (this->ttc_flags_.toggle_queued) {
-            // Its on-sent never comes: end the request (a dropped query is retried on its timer)
-            ESP_LOGW(TAG, "TTC hold toggle dropped");
-            this->end_ttc_request_();
-        }
+        this->queue_flushed_();
     }
 }
 
@@ -208,7 +204,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     uint32_t code;
     uint8_t intent = 0; // a press's DoorAction as queued, before DoorControl picked what goes out
     if (this->door_flags_.release_pending) {
-        cmd = door_release(this->press_nibble_);
+        cmd = door_release(this->door_flags_.press_nibble);
         code = this->press_code_;
     } else {
         cmd = this->queue_.next();
@@ -245,10 +241,10 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     } else {
         this->queue_.pop_next();
     }
-    this->ttc_sent_(cmd);
+    this->packet_sent_(cmd);
     if (cmd.is_door_press()) {
         this->door_flags_.release_pending = true;
-        this->press_nibble_ = cmd.nibble();
+        this->door_flags_.press_nibble = cmd.nibble();
         this->press_code_ = code;
         this->parent_()->door_press_sent(static_cast<DoorAction>(intent), now);
     } else {
@@ -283,24 +279,20 @@ void Secplus2Door<Host>::count_received(const Command& cmd)
 template <typename Host>
 void Secplus2Door<Host>::set_ttc_hold(bool hold)
 {
-    if (this->ttc_flags_.outstanding) {
+    if (this->door_flags_.ttc_phase != TtcPhase::IDLE) {
         // One request at a time: a second toggle before the first shows would undo it
         ESP_LOGW(TAG, "TTC hold not sent: the last request is not finished");
-        this->parent_()->ttc_state.notify();
+    } else if (ttc_enabled_or_warn_(*this->parent_()->ttc_state)) {
+        // The reported state can be stale (a HOLD or REL at the wall control is not broadcast at
+        // once), and a toggle sent on it could do the opposite of the request, so ask first and
+        // decide on the reply, even when the request seems to match already
+        this->door_flags_.ttc_hold_requested = hold;
+        this->door_flags_.ttc_phase = TtcPhase::QUERYING;
+        this->query_ttc_state(TTC_QUERY_TRIES);
         return;
     }
-    if (!ttc_enabled_or_warn_(*this->parent_()->ttc_state)) {
-        // Publish the reported state again so the switch goes back to it
-        this->parent_()->ttc_state.notify();
-        return;
-    }
-    // The reported state can be stale (a HOLD or REL at the wall control is not broadcast at once),
-    // and a toggle sent on it could do the opposite of the request, so ask first and decide on the
-    // reply, even when the request seems to match already
-    this->ttc_flags_ = TtcFlags { };
-    this->ttc_flags_.hold_requested = hold;
-    this->ttc_flags_.outstanding = true;
-    this->query_ttc_hold_(TTC_QUERY_TRIES);
+    // Refused: publish the reported state again so the switch goes back to it
+    this->parent_()->ttc_state.notify();
 }
 
 template <typename Host>
@@ -309,24 +301,17 @@ bool Secplus2Door<Host>::ttc_enabled_or_warn_(TtcState state)
     if (ttc_is_enabled(state)) {
         return true;
     }
-    ESP_LOGW(TAG, "TTC hold not sent: TTC state is %s", LOG_STR_ARG(TtcState_to_string(state)));
+    ESP_LOGW(TAG, "TTC hold not sent: TTC state is %s", LOG_STR_ARG(TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN)));
     return false;
-}
-
-template <typename Host>
-bool Secplus2Door<Host>::ttc_toggle_needed_()
-{
-    const TtcState state = *this->parent_()->ttc_state;
-    return ttc_enabled_or_warn_(state) && !this->ttc_shows_request_(state);
 }
 
 template <typename Host>
 void Secplus2Door<Host>::clear_ttc_request_()
 {
-    const bool hold = this->ttc_flags_.hold_requested;
-    this->ttc_flags_ = TtcFlags { };
-    this->ttc_flags_.hold_requested = hold;
-    this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_HOLD);
+    this->door_flags_.ttc_phase = TtcPhase::IDLE;
+    this->door_flags_.ttc_hold_requested = false;
+    this->door_flags_.ttc_state_seen = false;
+    this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_QUERY);
 }
 
 template <typename Host>
@@ -338,16 +323,30 @@ void Secplus2Door<Host>::end_ttc_request_()
 }
 
 template <typename Host>
-void Secplus2Door<Host>::query_ttc_hold_(uint8_t tries)
+void Secplus2Door<Host>::query_ttc_state(uint8_t tries)
 {
-    // ttc_state_received() goes on from here once a TTC_STATE read after a query arrives
-    if (tries == 0) {
-        ESP_LOGW(TAG, "TTC hold not sent: no TTC state reply");
-        this->end_ttc_request_();
+    if (tries > 0) {
+        this->query_ttc_();
+        this->parent_()->set_timeout(scheduler_ids::TIMEOUT_TTC_QUERY, TTC_QUERY_RETRY_MS, [this, tries] { this->query_ttc_state(tries - 1); });
         return;
     }
-    this->queue_command(Command(CommandType::TTC_GET_STATE, 1));
-    this->parent_()->set_timeout(scheduler_ids::TIMEOUT_TTC_HOLD, TTC_QUERY_RETRY_MS, [this, tries] { this->query_ttc_hold_(tries - 1); });
+    switch (this->door_flags_.ttc_phase) {
+    case TtcPhase::IDLE:
+        ESP_LOGD(TAG, "TTC state queries at sync went unanswered; the opener may not have TTC");
+        return;
+    case TtcPhase::TOGGLE_SENT:
+        if (!this->door_flags_.ttc_state_seen) {
+            ESP_LOGW(TAG, "TTC state queries after a hold toggle went unanswered");
+        } else {
+            ESP_LOGW(TAG, "TTC hold %s not confirmed: the opener reports %s", ONOFF(this->door_flags_.ttc_hold_requested),
+                LOG_STR_ARG(TtcStateLabels::get_log_str(*this->parent_()->ttc_state, TtcState::TTC_UNKNOWN)));
+        }
+        break;
+    default:
+        ESP_LOGW(TAG, "TTC hold not sent: no TTC state reply");
+        break;
+    }
+    this->end_ttc_request_();
 }
 
 template <typename Host>
@@ -355,63 +354,39 @@ void Secplus2Door<Host>::queue_ttc_toggle_()
 {
     // Decided on the fresh state just read. A full queue would drop the toggle without a word, and
     // the request would wait for it forever
-    if (!this->ttc_toggle_needed_() || !this->fits_(1)) {
+    const TtcState state = *this->parent_()->ttc_state;
+    if (!ttc_enabled_or_warn_(state) || this->ttc_shows_request_(state) || !this->fits_(1)) {
         this->end_ttc_request_();
         return;
     }
     // byte1 4 is what an 880LM wall control sends for both HOLD and REL, so it toggles (5 would
-    // disable TTC); nibble 1, as the wall control sends it. ttc_sent_() goes on once it is out
-    this->ttc_flags_.toggle_queued = true;
+    // disable TTC); nibble 1, as the wall control sends it. packet_sent_() goes on once it is out
+    this->door_flags_.ttc_phase = TtcPhase::TOGGLE_QUEUED;
     this->queue_command(Command(CommandType::TTC_ACTION, 1, 0x04));
 }
 
 template <typename Host>
-void Secplus2Door<Host>::ttc_sent_(const Command& cmd)
+void Secplus2Door<Host>::packet_sent_(const Command& cmd)
 {
-    if (!this->ttc_flags_.outstanding) {
-        return;
-    }
-    if (cmd.type() == CommandType::TTC_GET_STATE && !this->ttc_flags_.toggle_queued && !this->ttc_flags_.toggle_sent) {
+    if (cmd.type() == CommandType::TTC_GET_STATE && this->door_flags_.ttc_phase == TtcPhase::QUERYING) {
         // Only a TTC_STATE read after a query went out is fresh. loop() reads anything buffered
         // before it sends, so that is any read from now on
-        this->ttc_flags_.awaiting_state = true;
-    } else if (cmd.type() == CommandType::TTC_ACTION) {
+        this->door_flags_.ttc_phase = TtcPhase::AWAITING_STATE;
+    } else if (cmd.type() == CommandType::TTC_ACTION && this->door_flags_.ttc_phase == TtcPhase::TOGGLE_QUEUED) {
         // The switch follows only what the opener reports, so ask for the new state soon
-        this->ttc_flags_.toggle_queued = false;
-        this->ttc_flags_.toggle_sent = true;
-        this->ttc_flags_.state_seen = false;
-        this->parent_()->set_timeout(scheduler_ids::TIMEOUT_TTC_HOLD, TTC_TOGGLE_QUERY_MS, [this] { this->confirm_ttc_hold_(TTC_QUERY_TRIES); });
+        this->door_flags_.ttc_phase = TtcPhase::TOGGLE_SENT;
+        this->parent_()->set_timeout(scheduler_ids::TIMEOUT_TTC_QUERY, TTC_TOGGLE_QUERY_MS, [this] { this->query_ttc_state(TTC_QUERY_TRIES); });
     }
 }
 
 template <typename Host>
-void Secplus2Door<Host>::confirm_ttc_hold_(uint8_t tries)
+void Secplus2Door<Host>::queue_flushed_()
 {
-    // ttc_state_received() ends this once the state shows the request
-    if (tries == 0) {
-        if (!this->ttc_flags_.state_seen) {
-            ESP_LOGW(TAG, "TTC state queries after a hold toggle went unanswered");
-        } else {
-            ESP_LOGW(TAG, "TTC hold %s not confirmed: the opener reports %s", ONOFF(this->ttc_flags_.hold_requested),
-                LOG_STR_ARG(TtcState_to_string(*this->parent_()->ttc_state)));
-        }
+    if (this->door_flags_.ttc_phase == TtcPhase::TOGGLE_QUEUED) {
+        // The toggle never goes out: end the request (a dropped query is retried on its timer)
+        ESP_LOGW(TAG, "TTC hold toggle dropped");
         this->end_ttc_request_();
-        return;
     }
-    this->queue_command(Command(CommandType::TTC_GET_STATE, 1));
-    this->parent_()->set_timeout(scheduler_ids::TIMEOUT_TTC_HOLD, TTC_QUERY_RETRY_MS, [this, tries] { this->confirm_ttc_hold_(tries - 1); });
-}
-
-template <typename Host>
-void Secplus2Door<Host>::query_ttc_state(uint8_t tries)
-{
-    // ttc_state_received() ends this
-    if (tries == 0) {
-        ESP_LOGD(TAG, "TTC state queries at sync went unanswered; the opener may not have TTC");
-        return;
-    }
-    this->queue_command(Command(CommandType::TTC_GET_STATE, 1));
-    this->parent_()->set_timeout(scheduler_ids::TIMEOUT_TTC_STATE_QUERY, TTC_QUERY_RETRY_MS, [this, tries] { this->query_ttc_state(tries - 1); });
 }
 
 template <typename Host>
@@ -426,23 +401,26 @@ void Secplus2Door<Host>::ttc_state_received(const Command& cmd)
         return;
     }
     this->sync_reply_received();
-    this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_STATE_QUERY);
     this->parent_()->received(state);
-    if (this->ttc_flags_.awaiting_state) {
+    switch (this->door_flags_.ttc_phase) {
+    case TtcPhase::IDLE:
+        this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_QUERY); // the sync's queries
+        return;
+    case TtcPhase::AWAITING_STATE:
         // The fresh state a hold request waits for: toggle only if it still differs
-        this->ttc_flags_.awaiting_state = false;
-        this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_HOLD);
+        this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_QUERY);
         this->queue_ttc_toggle_();
         return;
-    }
-    if (!this->ttc_flags_.toggle_sent) {
-        return; // no request, or read before its query went out: it decides nothing
-    }
-    // An unchanged report can come before a toggle takes effect, so only the requested state ends
-    // the request
-    this->ttc_flags_.state_seen = true;
-    if (this->ttc_shows_request_(state)) {
-        this->clear_ttc_request_(); // received() has just published the state
+    case TtcPhase::TOGGLE_SENT:
+        // An unchanged report can come before a toggle takes effect, so only the requested state
+        // ends the request
+        this->door_flags_.ttc_state_seen = true;
+        if (this->ttc_shows_request_(state)) {
+            this->clear_ttc_request_(); // received() has just published the state
+        }
+        return;
+    default:
+        return; // read before the query went out, or while the toggle waits: it decides nothing
     }
 }
 
