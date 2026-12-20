@@ -1066,12 +1066,6 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
 
     if (delta == 0)
         return;
-#ifdef PROTOCOL_SECPLUSV2
-    // The encoder saw the door move: it left CLOSED, and a STOPPED shown CLOSED no longer holds
-    this->host_()->flags_.closed_not_left = false;
-    this->host_()->flags_.closed_from_stopped = false;
-#endif
-
     this->host_()->encoder_sensor_->publish_state(static_cast<float>(raw));
 
     // Track direction so check_encoder_stopped knows which boundary we hit.
@@ -1082,6 +1076,12 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
     // stopped watchdog. A first step, or one after a turn, is not a gap: the door may have paused.
     const uint32_t now = millis();
     if (this->host_()->enc_travel_dir_ != 0 && this->host_()->enc_last_dir_ == prev_dir) {
+#ifdef PROTOCOL_SECPLUSV2
+        // Two steps the same way are travel, not a one-step wobble at an end (the motor engaging):
+        // the door left CLOSED, and a STOPPED shown CLOSED no longer holds
+        this->host_()->flags_.closed_not_left = false;
+        this->host_()->flags_.closed_from_stopped = false;
+#endif
         const uint32_t gap = now - this->host_()->enc_last_step_ms_;
         if (gap <= ENC_STOPPED_WATCHDOG_MAX_MS) {
             this->host_()->enc_move_gap_ms_ = std::max<uint16_t>(this->host_()->enc_move_gap_ms_, gap);

@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door
+from .door import CLOSE, Door, press_packet
+
+CLOSE_PRESS = press_packet(CLOSE)
 
 
 def test_protocol_states_are_published(sp2: Door) -> None:
@@ -338,13 +340,21 @@ def test_reverse_switch_write_keeps_a_stopped_shown_closed(sp2_enc: Door) -> Non
     assert d.transmits(m) == [], d.trace(m)
 
 
-def test_manual_lift_seen_by_the_encoder_lets_the_close_out(sp2_enc: Door) -> None:
-    """The encoder saw the door lifted off the bottom and stop part way: a Close goes out."""
+@pytest.mark.parametrize(
+    ("steps", "pressed"),
+    [(1, []), (2, [CLOSE_PRESS]), (30, [CLOSE_PRESS])],
+    ids=["one_step_wobble", "two_steps", "manual_lift"],
+)
+def test_encoder_travel_off_the_bottom_lets_the_close_out(
+    sp2_enc: Door, steps: int, pressed: list[str]
+) -> None:
+    """Two steps the same way are travel: the door left the bottom, and a Close goes out. One
+    step is a wobble at the end (the motor engaging), and the STOPPED still shows CLOSED."""
     d = _stopped_shown_closed(sp2_enc)
-    d.steps(30, +1, 150).wait(5000)
+    d.steps(steps, +1, 150).wait(5000)
     m = d.mark()
     d.close().wait(1000)
-    assert "DOOR_ACTION nibble=0 byte1=1 byte2=1" in d.transmits(m, codes=False), (
+    assert [t for t in d.transmits(m, codes=False) if " byte1=1 " in t] == pressed, (
         d.trace(m)
     )
 
