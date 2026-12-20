@@ -100,9 +100,8 @@ static constexpr uint8_t LEARN_NIBBLE_ACTIVATE = 1;
 // A stamp up to this far after now is skew between two reads of the loop time, not age
 static constexpr uint32_t MAX_STAMP_SKEW_MS = 10000;
 // Milliseconds from then to now: 0 when then is a little after now (skew); any other difference is
-// the plain unsigned one, so a long idle reads as long. In 16 bits for a queued command's stamp
-template <typename T>
-inline T ms_since(T then, T now) { return static_cast<T>(then - now) <= MAX_STAMP_SKEW_MS ? 0 : static_cast<T>(now - then); }
+// the plain unsigned one, so a long idle reads as long
+inline uint32_t ms_since(uint32_t then, uint32_t now) { return then - now <= MAX_STAMP_SKEW_MS ? 0 : now - then; }
 
 } // namespace esphome::ratgdo::secplus2
 

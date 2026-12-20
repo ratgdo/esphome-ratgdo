@@ -27,7 +27,7 @@ public:
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
-    // When to warn about a busy line, as main does
+    // A line busy this long means the opener is gone: warn, as main does, and drop what is queued
     static constexpr uint16_t LINE_BUSY_WARN_MS = 5000;
     // A sync query unanswered this long counts as unanswered: the opener answers in about 1.1 s
     static constexpr uint16_t SYNC_ANSWER_WAIT_MS = 1500;
@@ -92,8 +92,7 @@ protected:
     // One byte of flags
     struct DoorFlags {
         bool release_pending : 1; // a press went out (press_code_, press_nibble_): its release is next
-        bool line_busy : 1; // the line is busy since line_busy_since_ms_, for the 5 s warning
-        bool line_warned : 1;
+        bool line_busy : 1; // the line is busy since line_busy_since_ms_, for the 5 s flush
         bool sync_probe_unanswered : 1; // a query went out at sync_probe_ms_ and no reply came since
         bool sync_settled : 1; // this sync got a reply or moved the rolling code on: no jump now
     };

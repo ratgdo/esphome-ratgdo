@@ -698,3 +698,52 @@ def test_last_stop_wins(
     assert mashed.opener.state not in ("OPENING", "CLOSING")
     assert sp2.state == mashed.opener.state
     mashed.check_wire()
+
+
+def lead_in(sp2: Door, opener: Opener, names: tuple[str, ...]) -> None:
+    """The presses before the one under test, each with 1.5 s of travel."""
+    for name in names:
+        getattr(sp2, name)()
+        opener.run(1500)
+
+
+@pytest.mark.parametrize(
+    ("start", "lead", "command", "end"),
+    [
+        pytest.param("CLOSED", (), "open", "OPEN", id="open"),
+        pytest.param("OPEN", (), "close", "CLOSED", id="close"),
+        pytest.param("CLOSED", ("open",), "stop", "STOPPED", id="stop"),
+    ],
+)
+def test_no_per_command_age_out_moves_the_door_after_4_9_s_busy(
+    sp2: Door, start: str, lead: tuple[str, ...], command: str, end: str
+) -> None:
+    """A stuck line flushes the whole queue and nothing ages out alone: the door still moves."""
+    opener, _ = setup_door(sp2, start, sensors=True, busy=False)
+    lead_in(sp2, opener, lead)
+    sp2.line_busy()
+    getattr(sp2, command)()
+    opener.run(4900)
+    sp2.line_busy(False)
+    opener.run(TRAVEL_MS + 5000)
+    assert opener.state == sp2.state == end
+
+
+def test_line_busy_5_s_drops_the_stop_and_the_close_behind_it(sp2: Door) -> None:
+    """Close while opening on a line gone for 5 s: neither its STOP nor its CLOSE goes out later,
+    and the next Close works once the line is back."""
+    opener, m = setup_door(sp2, "CLOSED", sensors=True, busy=False)
+    sp2.open()
+    opener.run(1500)
+    sp2.line_busy()
+    sp2.close()
+    opener.run(5100)
+    sp2.line_busy(False)
+    opener.run(TRAVEL_MS + 5000)
+    assert presses(sp2, m) == [OPEN]
+    assert opener.state == sp2.state == "OPEN"
+    assert len(sp2.logs("Line busy for 5s", m)) == 1
+    sp2.close()
+    opener.run(TRAVEL_MS + 5000)
+    assert presses(sp2, m) == [OPEN, CLOSE]
+    assert opener.state == sp2.state == "CLOSED"

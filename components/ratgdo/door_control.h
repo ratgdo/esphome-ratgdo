@@ -68,8 +68,7 @@ public:
     void door_close();
     void door_stop();
 #ifdef PROTOCOL_SECPLUSV2
-    // The protocol removed a door command before it went out, or held a STOP past
-    // DOOR_MAX_WAIT_MS: what waited behind the STOP is dropped
+    // The protocol removed a door command before it went out
     void door_command_removed();
 #endif
     // closes: a TOGGLE sent for a Close (see close_action_())
@@ -124,7 +123,6 @@ protected:
 #endif
     bool moving_(DoorState state);
     static bool at_rest_(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED; }
-    bool opens_(DoorPending pending);
     DoorState effective_state_();
 #ifdef RATGDO_USE_ENCODER
     void mark_stop_commanded_(DoorAction action);

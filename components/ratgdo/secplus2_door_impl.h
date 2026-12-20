@@ -158,8 +158,7 @@ void Secplus2Door<Host>::queue_command(const Command& cmd, bool closes)
     ESP_LOGV(TAG, "Send command: %s, data: %02X.%02X.%02X", LOG_STR_ARG(CommandType_to_string(cmd.type)), cmd.byte2, cmd.byte1,
         cmd.nibble);
     const bool was_idle = !this->has_queued_packet();
-    // The last command wins: a door command's age counts from the latest press
-    this->apply_(this->queue_.add(cmd, closes, this->host_()->loop_time()));
+    this->apply_(this->queue_.add(cmd, closes));
     if (was_idle) {
         // Only loop() sends: wake it rather than wait a loop interval
         this->host_()->wake_loop();
@@ -181,9 +180,12 @@ void Secplus2Door<Host>::line_busy_(uint32_t now)
         this->door_flags_.line_busy = true;
         this->line_busy_since_ms_ = now;
         ESP_LOGV(TAG, "Collision detected, waiting to send packet");
-    } else if (!this->door_flags_.line_warned && now - this->line_busy_since_ms_ >= LINE_BUSY_WARN_MS) {
-        this->door_flags_.line_warned = true;
-        ESP_LOGW(TAG, "Line busy for %us, GDO connected?", static_cast<unsigned>(LINE_BUSY_WARN_MS / 1000));
+    } else if (ms_since(this->line_busy_since_ms_, now) >= LINE_BUSY_WARN_MS) {
+        // The opener is gone: nothing queued is wanted by the time it is back, a STOP included
+        ESP_LOGW(TAG, "Line busy for %us, GDO connected? Dropping %u queued commands", static_cast<unsigned>(LINE_BUSY_WARN_MS / 1000),
+            static_cast<unsigned>(this->queue_.size() + this->queue_.has_door() + this->door_flags_.release_pending));
+        this->door_flags_.release_pending = false;
+        this->apply_(this->queue_.clear()); // nothing is left queued, so this frees the line
     }
 }
 
@@ -191,7 +193,6 @@ template <typename Host>
 void Secplus2Door<Host>::line_free_()
 {
     this->door_flags_.line_busy = false;
-    this->door_flags_.line_warned = false;
 }
 
 template <typename Host>
@@ -200,20 +201,11 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     if (ms_since(this->last_tx_ms_, now) < TX_MIN_GAP_MS) {
         return true;
     }
-    if (!this->door_flags_.release_pending) {
-        uint8_t change;
-        if (this->queue_.next().closes && *this->host_()->ratgdo_->door_state == DoorState::CLOSED) {
-            // A TOGGLE sent for a Close would open a door that closed while it waited
-            ESP_LOGV(TAG, "Door closed, not sending its TOGGLE");
-            change = this->queue_.cancel_door();
-        } else {
-            // A busy line must not move the door or the lock long after the press; a Stop still goes
-            change = this->queue_.drop_late(static_cast<uint16_t>(now));
-        }
-        if (change != 0) {
-            this->apply_(change);
-            return true;
-        }
+    if (!this->door_flags_.release_pending && this->queue_.next().closes && *this->host_()->ratgdo_->door_state == DoorState::CLOSED) {
+        // A TOGGLE sent for a Close would open a door that closed while it waited
+        ESP_LOGV(TAG, "Door closed, not sending its TOGGLE");
+        this->apply_(this->queue_.cancel_door());
+        return true;
     }
     // The release keeps the press's code: a sync can move the counter in between
     Command cmd;

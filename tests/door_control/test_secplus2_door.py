@@ -536,8 +536,8 @@ def test_release_waits_its_gap_when_the_loop_time_is_older(sp2: Door) -> None:
 def test_action_is_not_stale_when_the_loop_time_is_older(sp2: Door) -> None:
     sp2.line_busy()
     m = sp2.mark()
-    sp2.light(True).transmit_at(5)
-    assert sp2.logs("waited too long", m) == []
+    sp2.light(True).transmit().transmit_at(5)
+    assert sp2.logs("Line busy", m) == []
     sp2.free_line(1000)
     assert sp2.transmits(m, codes=False) == ["LIGHT nibble=1 byte1=0 byte2=0"]
 
@@ -546,7 +546,6 @@ def test_command_stamped_after_the_loop_time_keeps_its_gap(sp2: Door) -> None:
     """A stamp later than the loop time is neither stale nor past the 150 ms gap."""
     m = sp2.mark()
     sp2.light(True).transmit().lock(True).transmit_at(5).wait(1000)
-    assert sp2.logs("waited too long", m) == []
     assert sp2.timed_transmits(m) == [
         "1000 LIGHT nibble=1 byte1=0 byte2=0 code=0",
         "1150 LOCK nibble=1 byte1=0 byte2=0 code=1",
@@ -819,15 +818,6 @@ def test_full_queue_drops_a_light_and_still_sends_the_door_command(sp2: Door) ->
     assert not any(t.startswith("LIGHT") for t in sp2.transmits(m, codes=False))
 
 
-def test_open_replacing_a_close_on_a_busy_line_gets_its_own_5_s(sp2: Door) -> None:
-    """The last command wins: an Open replacing a Close 4.9 s later is not too old at 5.2 s."""
-    sp2.obstruction_sensor().sp2_status("STOPPED").line_busy()
-    m = sp2.mark()
-    sp2.close().wait(4900).open().wait(300).free_line(1000)
-    pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
-    assert pressed == ["DOOR_ACTION nibble=1 byte1=1 byte2=1"]
-
-
 def test_press_answered_at_1_15_s_is_answered(sp2: Door) -> None:
     """A single press is answered in about 1.1 s: the OPENING then is its answer, and Stop stops."""
     sp2.obstruction_sensor().sp2_status("CLOSED")
@@ -979,6 +969,8 @@ OPEN_PRESS = "DOOR_ACTION nibble=1 byte1=1 byte2=1"
 OPEN_RELEASE = "DOOR_ACTION nibble=1 byte1=0 byte2=1"
 STOP_PRESS = "DOOR_ACTION nibble=3 byte1=1 byte2=1"
 STOP_RELEASE = "DOOR_ACTION nibble=3 byte1=0 byte2=1"
+CLOSE_PRESS = "DOOR_ACTION nibble=0 byte1=1 byte2=1"
+CLOSE_RELEASE = "DOOR_ACTION nibble=0 byte1=0 byte2=1"
 
 
 Presses = tuple[tuple[str, tuple[str | bool, ...]], ...]
@@ -993,79 +985,82 @@ OPENING = ("sp2_status", ("OPENING",))
 CLOSED = ("sp2_status", ("CLOSED",))
 
 
-@pytest.mark.parametrize(
-    ("presses", "held_ms", "sent", "late"),
-    [
-        pytest.param(
-            (OPENING, ("stop", ())),
-            8000,
-            [STOP_PRESS, STOP_RELEASE],
-            [],
-            id="stop_8s_still_goes",
-        ),
-        pytest.param(
-            (OPENING, ("stop", ())),
-            35000,
-            [],
-            ["STOP"],
-            id="stop_35s_dropped_as_it_could_halt_a_door_started_since",
-        ),
-        pytest.param(
-            (CLOSED, ("open", ())), 8000, [], ["OPEN"], id="open_8s_dropped_by_name"
-        ),
-        pytest.param(
-            (CLOSED, ("open", ()), ("light", (True,))),
-            5100,
-            ["LIGHT nibble=1 byte1=0 byte2=0"],
-            ["OPEN"],
-            id="open_5.1s_dropped_the_light_behind_it_goes",
-        ),
-        pytest.param(
-            (CLOSED, ("open", ()), ("light", (True,))),
-            4800,
-            [OPEN_PRESS, OPEN_RELEASE, "LIGHT nibble=1 byte1=0 byte2=0"],
-            [],
-            id="open_4.8s_goes",
-        ),
-        pytest.param(
-            (("lock", (False,)),),
-            6000,
-            ["GET_STATUS nibble=0 byte1=0 byte2=0"],
-            ["LOCK"],
-            id="unlock_6s_dropped_and_read_back",
-        ),
-        pytest.param(
-            (("light", (False,)),),
-            6000,
-            ["LIGHT nibble=0 byte1=0 byte2=0"],
-            [],
-            id="light_6s_still_goes",
-        ),
-    ],
-)
-def test_command_held_by_a_busy_line(
-    sp2: Door, presses: Presses, held_ms: int, sent: list[str], late: list[str]
+LIGHT_ON = "LIGHT nibble=1 byte1=0 byte2=0"
+SENSORS = ("obstruction_sensor", ())
+BUSY_LINE_CASES = [
+    pytest.param((CLOSED, ("open", ())), 1, [OPEN_PRESS, OPEN_RELEASE], id="open"),
+    pytest.param(
+        (SENSORS, ("sp2_status", ("OPEN",)), ("close", ())),
+        1,
+        [CLOSE_PRESS, CLOSE_RELEASE],
+        id="close",
+    ),
+    pytest.param((OPENING, ("stop", ())), 1, [STOP_PRESS, STOP_RELEASE], id="stop"),
+    pytest.param(
+        (("lock", (False,)),), 1, ["LOCK nibble=0 byte1=0 byte2=0"], id="unlock"
+    ),
+    pytest.param((("light", (True,)),), 1, [LIGHT_ON], id="light"),
+    pytest.param(
+        (("query_status", ()),), 1, ["GET_STATUS nibble=0 byte1=0 byte2=0"], id="query"
+    ),
+    pytest.param(
+        (CLOSED, ("open", ()), ("light", (True,))),
+        2,
+        [OPEN_PRESS, OPEN_RELEASE, LIGHT_ON],
+        id="open_and_light",
+    ),
+]
+
+
+@pytest.mark.parametrize(("presses", "queued", "sent"), BUSY_LINE_CASES)
+def test_no_per_command_age_out_after_4_9_s_busy(
+    sp2: Door, presses: Presses, queued: int, sent: list[str]
 ) -> None:
-    """A door command or a lock pressed over 5 s ago is not wanted, a Stop up to 30 s; the light
-    and queries wait as long as it takes. The door state is reported first."""
+    """A stuck line flushes the whole queue and nothing ages out alone: 4.9 s busy, all of it goes."""
     sp2.line_busy()
     m = sp2.mark()
     press_all(sp2, presses)
-    sp2.wait(held_ms).free_line(1000)
+    sp2.wait(4900).free_line(1000)
     assert sp2.transmits(m, codes=False) == sent, sp2.trace(m)
-    assert sp2.log_texts("waited too long", m) == [
-        f"W Removing queued {name}: waited too long" for name in late
-    ]
+    assert sp2.logs("Line busy", m) == [], queued
 
 
-def test_close_behind_a_stop_held_8_s_by_a_busy_line_is_dropped(sp2: Door) -> None:
-    """The STOP still goes when the line frees; the Close does not run long after the press."""
-    sp2.obstruction_sensor().sp2_status("OPENING").line_busy()
+def test_no_per_command_age_out_on_a_slow_line(sp2: Door) -> None:
+    """A stuck line flushes the whole queue and nothing ages out alone: 14.9 s queued on a slow line."""
+    sp2.line_busy()
     m = sp2.mark()
-    sp2.close().wait(8000).free_line(1000).sp2_status("STOPPED").wait(1000)
-    pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
-    assert pressed == ["DOOR_ACTION nibble=3 byte1=1 byte2=1"], sp2.trace(m)
-    assert sp2.log_texts("waited too long", m) == [
-        "W Removing queued CLOSE: waited too long"
+    sp2.light(True).lock(True).query_status()
+    sp2.wait(4900).free_line(100).line_busy().wait(4900).free_line(100).line_busy()
+    sp2.wait(4900).free_line(1000)
+    assert sp2.transmits(m, codes=False) == [
+        LIGHT_ON,
+        "LOCK nibble=1 byte1=0 byte2=0",
+        "GET_STATUS nibble=0 byte1=0 byte2=0",
+    ], sp2.trace(m)
+    assert sp2.logs("Line busy", m) == []
+
+
+@pytest.mark.parametrize(("presses", "queued", "sent"), BUSY_LINE_CASES)
+def test_line_busy_5_s_drops_everything(
+    sp2: Door, presses: Presses, queued: int, sent: list[str]
+) -> None:
+    """A line busy 5 s means the opener is gone: everything queued is dropped, with one warning."""
+    sp2.line_busy()
+    m = sp2.mark()
+    press_all(sp2, presses)
+    sp2.wait(5100).free_line(1000)
+    assert sp2.transmits(m, codes=False) == [], sent
+    assert sp2.log_texts("Line busy", m) == [
+        f"W Line busy for 5s, GDO connected? Dropping {queued} queued commands"
     ]
-    assert sp2.logs("did not answer the STOP", m) == []
+
+
+def test_line_busy_5_s_drops_a_press_release_too(sp2: Door) -> None:
+    """The release waiting behind a press that went out is part of what a stuck line drops."""
+    sp2.sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.open().transmit().line_busy().wait(5300).free_line(1000)
+    assert sp2.transmits(m, codes=False) == [OPEN_PRESS], sp2.trace(m)
+    assert sp2.log_texts("Line busy", m) == [
+        "W Line busy for 5s, GDO connected? Dropping 1 queued commands"
+    ]

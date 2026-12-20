@@ -283,14 +283,6 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
     }
 }
 
-// What waits behind a STOP opens the door
-template <typename Host>
-bool DoorControl<Host>::opens_(DoorPending pending)
-{
-    return pending == DoorPending::OPEN || pending == DoorPending::RETRY_OPEN
-        || (pending == DoorPending::POSITION && this->host_()->door_pending_position_ > *this->host_()->door_position);
-}
-
 template <typename Host>
 void DoorControl<Host>::set_pending_(DoorPending pending)
 {
@@ -427,7 +419,7 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
     case DoorPending::RETRY_OPEN:
     case DoorPending::CLOSE:
     case DoorPending::RETRY_CLOSE: {
-        const bool open = this->opens_(pending);
+        const bool open = pending == DoorPending::OPEN || pending == DoorPending::RETRY_OPEN;
         const DoorAction action = open ? DoorAction::OPEN : DoorAction::CLOSE;
         if (door_state != (open ? DoorState::OPEN : DoorState::CLOSED)) {
             ESP_LOGD(TAG, "Door stopped, sending %s", LOG_STR_ARG(DoorAction_to_string(action)));
@@ -650,13 +642,8 @@ void DoorControl<Host>::door_stop()
 template <typename Host>
 void DoorControl<Host>::door_command_removed()
 {
-    // Only a STOP has something waiting behind it, and only a busy line holds it that long
-    const DoorPending pending = this->host_()->door_pending_;
+    // A STOP that never goes out is never answered: what waits behind it goes with it
     this->clear_pending_();
-    if (pending != DoorPending::NONE && pending != DoorPending::STOP) {
-        secplus2::CommandQueue::log_removed(DoorAction_to_string(this->opens_(pending) ? DoorAction::OPEN : DoorAction::CLOSE),
-            secplus2::CommandQueue::Removal::LATE);
-    }
     this->host_()->flags_.move_to_position = false;
 #ifdef RATGDO_USE_ENCODER
     if (!this->moving_(*this->host_()->door_state)) {

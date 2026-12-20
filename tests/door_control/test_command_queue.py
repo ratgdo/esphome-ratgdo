@@ -23,6 +23,7 @@ from .door import (
     STOP,
     TOGGLE,
     Door,
+    press_nibble,
 )
 
 
@@ -72,11 +73,6 @@ class Queue:
 @pytest.fixture
 def q(sp2: Door) -> Queue:
     return Queue(sp2)
-
-
-def press_nibble(entry: str) -> int:
-    """The nibble of a dumped entry, e.g. 1 for LIGHT nibble=1 byte1=0 byte2=0."""
-    return int(entry.split(" nibble=")[1].split(maxsplit=1)[0])
 
 
 def door_entry(action: int, *, closes: bool = False) -> str:

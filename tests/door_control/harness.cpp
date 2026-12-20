@@ -81,17 +81,6 @@ void test_log(char level, const char* tag, const char* format, ...)
     va_end(args);
 }
 
-void esp_log_printf_(int level, const char* tag, int line, const char* format, ...)
-{
-    (void)tag;
-    (void)line;
-    const char prefix[] = { 'l', 'o', 'g', ' ', level == ESPHOME_LOG_LEVEL_WARN ? 'W' : 'D', ' ', '\0' };
-    va_list args;
-    va_start(args, format);
-    vevent(prefix, format, args);
-    va_end(args);
-}
-
 namespace ratgdo {
 
     void log_observer_overflow() { event("log E observer overflow"); }
@@ -809,7 +798,7 @@ void dc_sp2_paired(FakeHost* h, int kind, int count)
 // replaced, 2 a door command dropped, 4 a read-back wanted
 int dc_cq_add(FakeHost* h, int type, int nibble, int byte1, int byte2, int closes)
 {
-    return h->queue.add(sp2_command_(type, nibble, byte1, byte2), closes != 0, 0);
+    return h->queue.add(sp2_command_(type, nibble, byte1, byte2), closes != 0);
 }
 int dc_cq_cancel_door(FakeHost* h) { return h->queue.cancel_door(); }
 int dc_cq_size() { return esphome::ratgdo::secplus2::CommandQueue::SIZE; }
