@@ -24,7 +24,7 @@ CONFIG_SCHEMA = (
     .extend(
         {
             cv.GenerateID(): cv.declare_id(RATGDOCover),
-            cv.Optional(CONF_ON_STATE_CHANGE): automation.validate_automation({}),
+            cv.Optional(CONF_ON_STATE_CHANGE): automation.validate_automation(),
         }
     )
     .extend(RATGDO_CLIENT_SCHMEA)
