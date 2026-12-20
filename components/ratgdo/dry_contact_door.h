@@ -9,7 +9,8 @@ namespace esphome::ratgdo::dry_contact {
 // The limit switch and door action handling of DryContact, split out so unit tests can build it
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
 // that derives from this one (CRTP): DryContact on the device. The state still lives in Host. The
-// definitions are in dry_contact_door_impl.h, compiled once in dry_contact.cpp.
+// definitions are in dry_contact_door_impl.h, compiled once in dry_contact.cpp. The limit and
+// door state still lives in Host; the obstruction rate learned by beam_break() lives here.
 template <typename Host>
 class DryContactDoor {
 public:
@@ -20,7 +21,7 @@ public:
     void set_close_limit(bool state);
     void send_door_state();
     // Whether an obstruction check (pulses counted over elapsed_ms; awake: the sensor has not read
-    // asleep for the last 700 ms) is a brief beam break, see dry_contact_door_impl.h
+    // asleep for the last ASLEEP_SETTLE_MS) is a brief beam break, see dry_contact_door_impl.h
     bool beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake);
     // Whether OPEN or CLOSE drives an opener input of its own (discrete_controls); otherwise it is
     // a press of the single button, which a stopped opener answers by reversing its last move.
@@ -43,21 +44,29 @@ protected:
 
     void clear_low_run_()
     {
-        this->host_()->low_history_ = 0;
-        this->host_()->low_sum_ = 0;
-        this->host_()->low_checks_ = 0;
+        this->low_history_ = 0;
+        this->low_sum_ = 0;
+        this->low_checks_ = 0;
     }
 
     // Starts a new block average from avg
-    void set_pulse_average(float avg)
+    void set_pulse_average_(float avg)
     {
-        this->host_()->pulse_average_ = avg;
-        this->host_()->pulse_sum_ = 0;
-        this->host_()->pulse_checks_ = 0;
+        this->pulse_average_ = avg;
+        this->pulse_sum_ = 0;
+        this->pulse_checks_ = 0;
     }
     Host* host_() { return static_cast<Host*>(this); }
     // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
     auto* parent_() { return this->host_()->ratgdo_; }
+
+    // Learned obstruction pulse rate, see beam_break()
+    float pulse_average_ { 0 }; // pulses per check period, 0 until learned
+    float pulse_sum_ { 0 };
+    float low_sum_ { 0 }; // of the checks since the latest run of beam breaks began
+    uint32_t low_history_ { 0 }; // one bit per recent closing check, set for a beam break
+    uint16_t low_checks_ { 0 };
+    uint8_t pulse_checks_ { 0 };
 };
 
 } // namespace esphome::ratgdo::dry_contact

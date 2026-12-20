@@ -72,15 +72,7 @@ protected:
     // Traits (likely aligned structure)
     Traits traits_;
 
-    // Learned obstruction pulse rate, see DryContactDoor::beam_break()
-    float pulse_average_ { 0 }; // pulses per check period, 0 until learned
-    float pulse_sum_ { 0 };
-    float low_sum_ { 0 }; // of the checks since the latest run of beam breaks began
-    uint32_t low_history_ { 0 }; // one bit per recent closing check, set for a beam break
-
     // Small members grouped at the end
-    uint8_t pulse_checks_ { 0 };
-    uint16_t low_checks_ { 0 };
     DoorState door_state_;
     struct {
         uint8_t open_limit_reached : 1;

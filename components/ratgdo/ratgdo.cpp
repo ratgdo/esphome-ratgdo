@@ -35,7 +35,6 @@ static constexpr int SYNC_DELAY = 1000;
 #ifndef PROTOCOL_SECPLUSV2
 static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
 #endif
-static constexpr uint32_t ASLEEP_SETTLE_MS = 700; // after the sensor last read asleep, before an obstruction is reported
 // A position move shorter than this is skipped: its STOP would go out before the opener has taken
 // the move (a Security+ 2.0 press is released after 150 ms, a dry contact pulse lasts 500 ms)
 static constexpr float MIN_POSITION_MOVE_MS = 1000;
@@ -472,9 +471,10 @@ void RATGDOComponent::obstruction_loop()
         //     OBSTRUCTION_PULSES_LOWER_LIMIT, current_millis - last_asleep
         // );
 
+        const uint32_t pulses = this->isr_store_.obstruction_low_count; // read the ISR's count once
         const bool awake = current_millis - last_asleep > ASLEEP_SETTLE_MS;
 #ifdef PROTOCOL_DRYCONTACT
-        const bool beam_break = this->protocol_.beam_break(this->isr_store_.obstruction_low_count, current_millis - last_millis, awake);
+        const bool beam_break = this->protocol_.beam_break(pulses, current_millis - last_millis, awake);
 #else
         constexpr bool beam_break = false;
 #endif
@@ -482,10 +482,10 @@ void RATGDOComponent::obstruction_loop()
         // a beam break first, then check to see if we got more then OBSTRUCTION_PULSES_LOWER_LIMIT pulses
         if (beam_break) {
             this->obstruction_state = ObstructionState::OBSTRUCTED;
-        } else if (this->isr_store_.obstruction_low_count > OBSTRUCTION_PULSES_LOWER_LIMIT) {
+        } else if (pulses > OBSTRUCTION_PULSES_LOWER_LIMIT) {
             this->obstruction_state = ObstructionState::CLEAR;
             this->flags_.obstruction_sensor_detected = true;
-        } else if (this->isr_store_.obstruction_low_count == 0) {
+        } else if (pulses == 0) {
             // if there have been no pulses the line is steady high or low
             if (this->input_obst_pin_->digital_read() != this->flags_.obst_sleep_low) {
                 // asleep
