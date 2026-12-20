@@ -887,6 +887,16 @@ def test_replacement_position_move_calls_off_the_old_ones_stop(sp2_delay: Door) 
     assert sp2_delay.actions(m) == ["CLOSE", "STOP"], sp2_delay.trace(m)
 
 
+def test_stop_while_the_motor_runs_goes_out_with_the_opening_report_lost(
+    sp2: Door,
+) -> None:
+    """MOTOR_ON after an Open, then no OPENING past the press window: the Stop still goes."""
+    sp2.sp2_status("CLOSED").open().wait(600).sp2_motor_on().wait(3000)
+    m = sp2.mark()
+    sp2.stop().wait(300)
+    assert sp2.actions(m) == ["STOP"], sp2.trace(m)
+
+
 def test_open_repeated_within_a_second_unanswered_goes_out_again(sp2: Door) -> None:
     """The opener never answers an OPEN at OPEN: the second one is sent like the first."""
     sp2.sp2_status("OPEN")

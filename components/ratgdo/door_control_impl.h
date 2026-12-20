@@ -659,9 +659,10 @@ void DoorControl<Host>::door_stop()
     if (this->host_()->door_pending_ != DoorPending::NONE) {
         // Drop what was queued behind the STOP on its way, and do not send a second pulse
         ESP_LOGD(TAG, "Stop already sent, waiting for the door to stop");
-    } else if (!this->moving_(this->effective_state_())) {
+    } else if (!this->moving_(this->effective_state_()) && *this->host_()->motor_state != MotorState::ON) {
         // A Toggle still unanswered moves the door one way or the other: the STOP goes. An Open at
-        // OPEN or a Close at CLOSED moves nothing
+        // OPEN or a Close at CLOSED moves nothing. A motor reported on moves the door, its
+        // direction report lost or late
         if (!cancelled) {
             ESP_LOGW(TAG, "The door is not moving.");
         }
