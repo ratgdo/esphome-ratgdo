@@ -49,7 +49,7 @@ void DryContactDoor<Host>::send_door_state()
         return;
     }
 
-    this->host_()->ratgdo_->received(this->host_()->door_state_);
+    this->parent_()->received(this->host_()->door_state_);
 }
 
 template <typename Host>
@@ -59,7 +59,7 @@ void DryContactDoor<Host>::door_action(DoorAction action)
     // so `limits_` is never updated. Instead, we rely on the derived `door_state`
     // which correctly reflects the software-calibrated limits.
 #ifdef RATGDO_USE_ENCODER
-    auto current_state = *this->host_()->ratgdo_->door_state;
+    auto current_state = *this->parent_()->door_state;
     if (action == DoorAction::OPEN && current_state == DoorState::OPEN) {
         ESP_LOGW(TAG, "The door is already fully open. Ignoring door action: %s", LOG_STR_ARG(DoorAction_to_string(action)));
         return;
@@ -83,20 +83,20 @@ void DryContactDoor<Host>::door_action(DoorAction action)
 
     if (action == DoorAction::OPEN && this->host_()->discrete_open_pin_ != nullptr) {
         this->host_()->discrete_open_pin_->digital_write(1);
-        this->host_()->ratgdo_->set_timeout(500, [this] {
+        this->parent_()->set_timeout(500, [this] {
             this->host_()->discrete_open_pin_->digital_write(0);
         });
     }
 
     if (action == DoorAction::CLOSE && this->host_()->discrete_close_pin_ != nullptr) {
         this->host_()->discrete_close_pin_->digital_write(1);
-        this->host_()->ratgdo_->set_timeout(500, [this] {
+        this->parent_()->set_timeout(500, [this] {
             this->host_()->discrete_close_pin_->digital_write(0);
         });
     }
 
     this->host_()->tx_pin_->digital_write(1); // Single button control
-    this->host_()->ratgdo_->set_timeout(500, [this] {
+    this->parent_()->set_timeout(500, [this] {
         this->host_()->tx_pin_->digital_write(0);
     });
 }
