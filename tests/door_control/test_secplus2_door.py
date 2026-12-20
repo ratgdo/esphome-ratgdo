@@ -769,6 +769,32 @@ def test_open_then_close_with_motor_on_before_the_stopped_stays_closed(
     assert sp2.state == "CLOSED"
 
 
+def test_motor_on_after_a_stop_whose_answer_was_lost_shows_the_door_left(
+    sp2: Door,
+) -> None:
+    """Our STOP's answer is lost; once its window passes, a wall move's MOTOR_ON (its OPENING
+    missed) shows the door left CLOSED: the STOPPED is shown as it is, and a Close goes out."""
+    sp2.obstruction_sensor().sp2_status("CLOSED")
+    sp2.open().wait(80).close().wait(5000)
+    m = sp2.mark()
+    sp2.sp2_motor_on().wait(1000).sp2_status("STOPPED").wait(500)
+    assert sp2.state == "STOPPED", sp2.trace(m)
+    sp2.close().wait(1000)
+    assert press_packet(CLOSE) in sp2.transmits(m, codes=False), sp2.trace(m)
+
+
+def test_open_reported_after_closed_shows_the_door_left(sp2: Door) -> None:
+    """An OPEN with its OPENING and MOTOR_ON missed shows the door left CLOSED: a STOPPED after
+    it is shown as it is, and a Close goes out."""
+    sp2.obstruction_sensor().sp2_status("CLOSED").wait(1000)
+    sp2.sp2_status("OPEN").wait(1000)
+    m = sp2.mark()
+    sp2.sp2_status("STOPPED").wait(500)
+    assert sp2.state == "STOPPED", sp2.trace(m)
+    sp2.close().wait(1000)
+    assert press_packet(CLOSE) in sp2.transmits(m, codes=False), sp2.trace(m)
+
+
 GET_STATUS = "GET_STATUS nibble=0 byte1=0 byte2=0"
 
 

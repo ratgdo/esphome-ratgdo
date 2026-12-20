@@ -58,7 +58,8 @@ static_assert(sizeof(DoorPressSent) == 8, "a 32-bit stamp and four bytes");
 template <typename Host>
 class DoorControl {
 public:
-    void received(const DoorState door_state);
+    // A door state from the opener, or (from_opener false) one the encoder count shows
+    void received(const DoorState door_state, bool from_opener = true);
     void set_resolved_door_state(const DoorState door_state);
 
     void door_toggle();
@@ -79,12 +80,11 @@ public:
     // A door press the protocol transmitted, as door_press_due() was given it; the expected
     // direction is DoorControl's from here
     void door_press_sent(DoorAction action, uint32_t now);
-    // A MOTOR_ON from the opener: the door left CLOSED, unless it came after our STOP went out
-    // (the motor can start just before the STOP lands, and the door does not move)
+    // A MOTOR_ON from the opener: the door left CLOSED, unless it came while our STOP waits for
+    // its answer (the motor can start just before the STOP lands, and the door does not move)
     void door_motor_on()
     {
-        const auto& press = this->host_()->door_press_;
-        if (!(press.unanswered && press.action == DoorAction::STOP)) {
+        if (!(this->press_unanswered_() && this->host_()->door_press_.action == DoorAction::STOP)) {
             this->host_()->flags_.closed_not_left = false;
         }
     }

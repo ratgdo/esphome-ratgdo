@@ -305,6 +305,21 @@ def test_end_recalculated_from_the_encoder_is_read_again(sp2_enc: Door) -> None:
     )
 
 
+def test_stopped_answering_the_read_of_an_encoder_closed_is_shown(
+    sp2_enc: Door,
+) -> None:
+    """A CLOSED from the encoder count is not the opener's: the opener's STOPPED answering the
+    read 3 s later is shown as it is, and a Close goes out."""
+    d = sp2_enc.calibrated(at=0).obstruction_sensor()
+    d.received("STOPPED")
+    d.recalculate().wait(3300)
+    m = d.mark()
+    d.received("STOPPED").wait(500)
+    assert d.state == "STOPPED", d.trace(m)
+    d.close().wait(1000)
+    assert "CLOSE" in d.actions(m), d.trace(m)
+
+
 def test_security_plus_has_no_wrong_direction_correction(sp2_enc: Door) -> None:
     """The opener reports its own direction, so the dry contact stop-and-retry is off."""
     d = sp2_enc.calibrated(at=50)

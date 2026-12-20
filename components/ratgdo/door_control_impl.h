@@ -50,7 +50,7 @@ static constexpr int8_t ENC_DIRECTION_CHANGE_THRESHOLD = 3; // Number of consecu
 #endif
 
 template <typename Host>
-void DoorControl<Host>::received(const DoorState reported)
+void DoorControl<Host>::received(const DoorState reported, bool from_opener)
 {
 #ifdef PROTOCOL_SECPLUSV2
     this->host_()->cancel_timeout(TIMEOUT_DOOR_CONFIRM_STATE); // the opener reported
@@ -59,16 +59,19 @@ void DoorControl<Host>::received(const DoorState reported)
 #ifdef PROTOCOL_SECPLUSV2
     // An opener stopped at the closed limit before its motor started reports STOPPED there, and
     // answers STOPPED until the next press: a door not seen leaving CLOSED is still closed. Only
-    // that STOPPED changes anything (closed_from_stopped)
+    // that STOPPED changes anything (closed_from_stopped). The encoder's ends are not the
+    // opener's: they neither set nor clear it, and its STOPPED is shown as it is
     this->host_()->flags_.closed_from_stopped = false;
-    if (door_state == DoorState::CLOSED) {
-        this->host_()->flags_.closed_not_left = true;
-    } else if (door_state == DoorState::OPENING || door_state == DoorState::CLOSING) {
-        this->host_()->flags_.closed_not_left = false;
-    } else if (door_state == DoorState::STOPPED && this->host_()->flags_.closed_not_left) {
-        ESP_LOGD(TAG, "Door never left CLOSED, showing its STOPPED as CLOSED");
-        this->host_()->flags_.closed_from_stopped = true;
-        door_state = DoorState::CLOSED;
+    if (from_opener) {
+        if (door_state == DoorState::CLOSED) {
+            this->host_()->flags_.closed_not_left = true;
+        } else if (door_state == DoorState::OPENING || door_state == DoorState::CLOSING || door_state == DoorState::OPEN) {
+            this->host_()->flags_.closed_not_left = false;
+        } else if (door_state == DoorState::STOPPED && this->host_()->flags_.closed_not_left) {
+            ESP_LOGD(TAG, "Door never left CLOSED, showing its STOPPED as CLOSED");
+            this->host_()->flags_.closed_from_stopped = true;
+            door_state = DoorState::CLOSED;
+        }
     }
 #endif
 #ifdef RATGDO_USE_ENCODER
@@ -1390,7 +1393,7 @@ void DoorControl<Host>::encoder_apply_state(int16_t raw)
     const DoorState state = dist_closed <= 1 && dist_closed <= dist_open ? DoorState::CLOSED
         : dist_open <= 1 && dist_open < dist_closed                      ? DoorState::OPEN
                                                                          : DoorState::STOPPED;
-    this->received(state);
+    this->received(state, false);
     this->confirm_inferred_end_(state);
 }
 
