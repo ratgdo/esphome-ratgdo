@@ -5,7 +5,7 @@ being released. Tests marked known_bug are cases main gets wrong, written as the
 
 from __future__ import annotations
 
-from .door import Door, known_bug
+from .door import PRESS_MS, PRESS_RELEASE_MS, Door, known_bug
 
 # How long the line must be low before the opener counts the next rise as a new press; on the
 # bench a Stop 50 ms after the previous press released counted
@@ -164,3 +164,85 @@ def test_close_alone_runs_the_door_stopped_mid_close_to_open(dry: Door) -> None:
     # The open limit went on when the modelled door arrived, not after the whole wait
     opened = [e.t for e in dry.since(m, "state") if e.text == "OPEN"]
     assert opened == [presses[0] + OPEN_ARRIVAL_MS], dry.trace(m)
+
+
+def tx_writes(d: Door, mark: int, start: int) -> list[tuple[int, str]]:
+    """The button output's writes since mark, as (ms after start, level)."""
+    return [
+        (e.t - start, e.text.split(" ")[1])
+        for e in d.pins(mark)
+        if e.text.startswith("tx ")
+    ]
+
+
+# When a press that waited for the one before it goes out: that press's release, then the gap
+NEXT_PRESS_MS = PRESS_MS + PRESS_RELEASE_MS
+
+
+@known_bug("#822 a command while a press is held merges into it")
+def test_command_while_a_press_is_held_goes_out_after_the_release(dry: Door) -> None:
+    """#822: a Stop 300 ms into the Close's press waits for the release, then goes out as a press
+    of its own once the button output has been low PRESS_RELEASE_MS.
+    """
+    stopped_mid_close(dry)
+    m = dry.mark()
+    start = dry.now
+    dry.close().wait(300).stop().wait(PRESSES_SETTLE_MS - 300)
+    assert dry.actions(m) == ["TOGGLE", "STOP"], dry.trace(m)
+    assert tx_writes(dry, m, start) == [
+        (0, "1"),
+        (PRESS_MS, "0"),
+        (NEXT_PRESS_MS, "1"),
+        (NEXT_PRESS_MS + PRESS_MS, "0"),
+    ], dry.trace(m)
+
+
+@known_bug("#822 commands while a press is held merge into it, not the last as a press")
+def test_three_commands_in_one_press_send_only_the_last(dry: Door) -> None:
+    """The last press wins: a Toggle while a Stop waits for the Close's press replaces the Stop,
+    so the opener sees the Close and the Toggle, not the whole sequence.
+    """
+    stopped_mid_close(dry)
+    m = dry.mark()
+    start = dry.now
+    dry.close().wait(100).stop().wait(100).toggle().wait(PRESSES_SETTLE_MS - 200)
+    assert dry.actions(m) == ["TOGGLE", "TOGGLE"], dry.trace(m)
+    assert tx_writes(dry, m, start) == [
+        (0, "1"),
+        (PRESS_MS, "0"),
+        (NEXT_PRESS_MS, "1"),
+        (NEXT_PRESS_MS + PRESS_MS, "0"),
+    ], dry.trace(m)
+
+
+@known_bug("#822 a press right after the release is too soon for the opener to count")
+def test_command_just_after_the_release_waits_for_the_gap(dry: Door) -> None:
+    """A Stop 20 ms after the Close's press released goes out once the output has been low
+    PRESS_RELEASE_MS, so the opener counts it as a new press.
+    """
+    stopped_mid_close(dry)
+    m = dry.mark()
+    start = dry.now
+    dry.close().wait(PRESS_MS + 20).stop().wait(PRESSES_SETTLE_MS)
+    assert dry.actions(m) == ["TOGGLE", "STOP"], dry.trace(m)
+    assert tx_writes(dry, m, start) == [
+        (0, "1"),
+        (PRESS_MS, "0"),
+        (NEXT_PRESS_MS, "1"),
+        (NEXT_PRESS_MS + PRESS_MS, "0"),
+    ], dry.trace(m)
+
+
+def test_command_after_the_release_goes_out_at_once(dry: Door) -> None:
+    """The control for #822: a Stop a second after the Close is pressed when it comes."""
+    stopped_mid_close(dry)
+    m = dry.mark()
+    start = dry.now
+    dry.close().wait(1000).stop().wait(PRESSES_SETTLE_MS)
+    assert dry.actions(m) == ["TOGGLE", "STOP"], dry.trace(m)
+    assert tx_writes(dry, m, start) == [
+        (0, "1"),
+        (PRESS_MS, "0"),
+        (1000, "1"),
+        (1000 + PRESS_MS, "0"),
+    ], dry.trace(m)

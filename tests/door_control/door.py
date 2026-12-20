@@ -752,6 +752,10 @@ SP2_CONSTANTS = {
 # (dc_dry_const())
 PULSE_AVERAGE_CHECKS = 40  # checks per learned block average of the pulse rate
 OBSTRUCTION_PULSES_LOWER_LIMIT = 3  # a check with no more pulses does not read clear
+# Dry contact presses (dry_contact_door.h): how long one holds the button output, and how long the
+# output then stays low before the next
+PRESS_MS = 500
+PRESS_RELEASE_MS = 50
 DRY_CONSTANTS = {
     "PULSE_AVERAGE_CHECKS": PULSE_AVERAGE_CHECKS,
     "OBSTRUCTION_PULSES_LOWER_LIMIT": OBSTRUCTION_PULSES_LOWER_LIMIT,
