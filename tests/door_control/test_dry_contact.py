@@ -587,3 +587,36 @@ def test_obstruction_with_an_encoder_cancels_the_position_stop(dc: Door) -> None
     dc.position(0.5).steps(50, -1, 180)
     dc.obstruction().steps(2, +1, 300).steps(10, +1, 180).wait(5000)
     assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+
+
+def test_obstruction_after_the_encoder_counts_the_reversal_is_not_corrected(
+    dc: Door,
+) -> None:
+    """A sensor slow to report: the encoder has already counted the reversal and armed the
+    wrong-way correction, which the late obstruction cancels, so the door runs up to OPEN.
+    """
+    dc.obstruction_sensor().calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(4, -1, 300).wait(300).steps(3, +1, 150)
+    assert dc.logs("Wrong direction detected (wanted close, got opening)", m), dc.trace(
+        m
+    )
+    dc.obstruction().wait(150).steps(45, +1, 150)
+    for gap in (300, 500, 800, 1300, 2000, 2600):
+        dc.wait(gap - 1).steps(1, +1)
+    dc.wait(6000)
+    assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+    assert dc.state == "OPEN", dc.trace(m)
+
+
+def test_obstruction_while_opening_with_an_encoder_changes_nothing(dc: Door) -> None:
+    """Only a closing door reverses: an Open runs on to OPEN through an obstruction."""
+    dc.obstruction_sensor().calibrated(at=50)
+    m = dc.mark()
+    dc.open().steps(10, +1, 150)
+    dc.obstruction().wait(150).steps(34, +1, 150)
+    for gap in (300, 500, 800, 1300, 2000, 2600):
+        dc.wait(gap - 1).steps(1, +1)
+    dc.wait(6000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+    assert dc.states(m) == ["OPENING", "OPEN"], dc.trace(m)

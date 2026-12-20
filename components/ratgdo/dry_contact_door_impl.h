@@ -119,7 +119,12 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
 template <typename Host>
 void DryContactDoor<Host>::on_obstruction_state(ObstructionState state)
 {
-    if (state == ObstructionState::OBSTRUCTED && *this->parent_()->door_state == DoorState::CLOSING) {
+    bool closing = *this->parent_()->door_state == DoorState::CLOSING;
+#ifdef RATGDO_USE_ENCODER
+    // A sensor slow to report: the encoder already counted the reversal as a wrong-way start
+    closing = closing || this->parent_()->correcting_a_close();
+#endif
+    if (state == ObstructionState::OBSTRUCTED && closing) {
         this->parent_()->opener_reversed();
 #ifndef RATGDO_USE_ENCODER
         // The limit switches only report the ends of travel: the reversal is reported here. An
