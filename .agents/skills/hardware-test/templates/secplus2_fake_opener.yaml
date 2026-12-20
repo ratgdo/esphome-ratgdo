@@ -71,9 +71,12 @@ api:
         spec: string
       then:
         - lambda: id(fake).play(spec);
+    # the driver's reset between cases: also ends a press still waiting for its release
     - action: cancel_plan
       then:
-        - lambda: id(fake).cancel_plan();
+        - lambda: |-
+            id(fake).cancel_plan();
+            id(fake).end_case();
     # Answer DOOR_ACTION releases like an opener (on at boot)
     - action: set_auto
       variables:

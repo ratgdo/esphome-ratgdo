@@ -53,6 +53,8 @@ public:
     // "1200:4,2100:M,3600:3": ms from now, then a door nibble or M (MOTOR_ON). Cancels the plan first
     void play(const std::string& spec);
     void cancel_plan();
+    // the case boundary: a press still held is never released
+    void end_case();
 
 protected:
     void read_();

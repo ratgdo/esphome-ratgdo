@@ -1,6 +1,6 @@
 """A Security+ 2.0 encoder build against templates/secplus2_fake_opener.yaml, case by case.
 
-  secplus2_encoder.py run DUT FAKE OUT CASE... [--key KEY] [--fake-key KEY]
+  secplus2_encoder.py run DUT FAKE OUT CASE... [--key KEY] [--fake-key KEY] [--old-firmware]
                       [--serial-port PORT --capture SERIAL_CAPTURE_PY]
   secplus2_encoder.py view OUT CASE [--last]
 
@@ -37,6 +37,7 @@ import time
 
 from _api import connect, execute, log_text
 from aioesphomeapi import (
+    APIConnectionError,
     BinarySensorInfo,
     ButtonInfo,
     CoverInfo,
@@ -174,15 +175,18 @@ def closed_end_of(cal: list[int], closed_dir: int) -> int:
     return cal[0] if closed_dir == 1 else cal[1]
 
 
-def known_min_cal(closed_dir: int) -> int:
-    """The min_cal byte ratgdo saves once calibrated with the direction learned."""
+def known_min_cal(closed_dir: int, old: bool = False) -> int:
+    """The min_cal byte ratgdo saves once calibrated with the direction learned (old: a pre-#802
+    control, which saves the end bit alone)."""
+    if old:
+        return CAL_END
     return CAL_END | CAL_DIR_KNOWN | (CAL_REVERSE if closed_dir == -1 else 0)
 
 
 # ratgdo received the opener's STOPPED
 STOPPED_RX = r"cmd=081 .*nibble=3"
-# ratgdo got a CLOSED report, or showed CLOSED
-CLOSED_RX = r"cmd=081 .*nibble=2|\[ratgdo:.*Door state=CLOSED"
+# ratgdo received the opener's CLOSED (a `Door state=CLOSED` can come from the encoder alone)
+CLOSED_RX = r"cmd=081 .*nibble=2"
 
 
 def count_after(start: int, n: int, direction: int) -> int:
@@ -233,6 +237,23 @@ def required_closed_dir(case: str) -> int | None:
     if m and int(m[1]) & CAL_DIR_KNOWN:
         return -1 if int(m[1]) & CAL_REVERSE else 1
     return None
+
+
+# the fake's `RX rc=.. id=.. DOOR OPEN release` line
+FAKE_RELEASE = re.compile(r"RX rc=(\d+) id=([0-9a-f]+) DOOR (\w+) release\b")
+
+
+def unreleased_presses(events: list, since: int = 0) -> list[str]:
+    """The fake's decoded door presses with no release of the same action and rolling code after them."""
+    held = []
+    for _, tag, _, text in events[since:]:
+        if tag != "B":
+            continue
+        if m := re.search(r"RX rc=(\d+) id=([0-9a-f]+) DOOR (\w+) press\b", text):
+            held.append(m.groups())
+        elif (m := FAKE_RELEASE.search(text)) and m.groups() in held:
+            held.remove(m.groups())
+    return [f"{action} rc={rc}" for rc, _, action in held]
 
 
 def unpaired(events: list, since: int = 0) -> bool:
@@ -327,6 +348,9 @@ def checked_verdict(
         )
     if unpaired(events, since):
         return False, " (UNPAIRED press / release at the fake)"
+    if held := unreleased_presses(events, since):
+        # the fake's own check waits out ratgdo's 10 s busy-line limit, past most verdicts
+        return False, f" (the fake never saw {', '.join(held)} released)"
     return ok, ""
 
 
@@ -360,19 +384,44 @@ def parse_saved_pref(text: str, verb: str = "saved") -> dict[str, int] | None:
 
 
 def saved_direction_problem(
-    saved: dict[str, int] | None, cal: list[int] | None, closed_dir: int
+    saved: dict[str, int] | None,
+    cal: list[int] | None,
+    closed_dir: int,
+    old: bool = False,
+    ends_only: bool = False,
 ) -> str | None:
-    """Why ratgdo's own save after a calibration lacks the ends or the direction calib asked for, or None."""
+    """Why ratgdo's own save lacks the ends, both calibrated ends or the direction calib asked for, or
+    None. old: a pre-#802 control; ends_only: a boot case wrote the bits."""
     if saved is None or not saved["ok"]:
         return f"ratgdo's saved calibration could not be read ({saved})"
     if [saved["min"], saved["max"]] != cal:
         return f"ratgdo saved ends {[saved['min'], saved['max']]}, not {cal}"
-    if saved["min_cal"] != known_min_cal(closed_dir):
+    if ends_only:
+        return None
+    if not saved["max_cal"] & CAL_END:
         return (
-            f"ratgdo saved min_cal {saved['min_cal']}, not {known_min_cal(closed_dir)}: "
-            "its reverse_encoder does not match the steps"
+            f"ratgdo saved max_cal {saved['max_cal']}: the upper end is not calibrated"
+        )
+    want = known_min_cal(closed_dir, old)
+    if saved["min_cal"] != want:
+        return f"ratgdo saved min_cal {saved['min_cal']}, not {want}: " + (
+            "not a pre-#802 save"
+            if old
+            else "its reverse_encoder does not match the steps"
         )
     return None
+
+
+def read_pref(events: list, since: int) -> dict[str, int] | None:
+    """The first `read encoder pref` line from the DUT since `since`."""
+    return next(
+        (
+            pref
+            for _, tg, _, x in events[since:]
+            if tg == "A" and (pref := parse_saved_pref(x, "read"))
+        ),
+        None,
+    )
 
 
 def parse_loaded_cal(lines: list[str]) -> dict[str, int] | None:
@@ -909,6 +958,8 @@ class Run:
         self.f = open(args.out, "a", buffering=1)  # noqa: SIM115 - open for the whole run
         self.events = []
         self.a = Dev(self, "A", args.dut, args.key)
+        # the DUT is a pre-#802 control: its saves carry no direction bits
+        self.old = bool(getattr(args, "old_firmware", False))
         self.b = Dev(self, "B", args.fake, args.fake_key)
         self.closed_dir = (
             1  # steps dir toward the closed end (count down); -1 after calibrev
@@ -963,6 +1014,27 @@ class Run:
             )
             return
         self.closed_end, self.closed_dir, self.cal = closed_end, closed_dir, cal
+
+    async def verify_cache(self) -> None:
+        """Drop the cached ends unless the DUT's saved calibration still matches them."""
+        if self.closed_end is None:
+            return
+        read_at = len(self.events)
+        await self.a.action("read_saved_encoder")
+        await self.wait_for("A", r"read encoder pref ", 5, since=read_at)
+        problem = saved_direction_problem(
+            read_pref(self.events, read_at),
+            self.cal,
+            self.closed_dir,
+            self.old,
+            ends_only=self.partial_cal,
+        )
+        if problem:
+            self.mark(
+                f"WARNING: the cached ends do not match the DUT ({problem}); rerun calib (or calibrev)"
+            )
+            self.closed_end, self.cal, self.bounds = None, None, None
+            self.save()
 
     def sync_bounds(self) -> None:
         """Take the ends ratgdo snapped or extended since calib, and keep them for later runs."""
@@ -1117,11 +1189,12 @@ class Run:
             raise SetupError("could not reset to CLOSED at the closed end")
 
     async def guarded(self, name: str, case) -> None:
-        """Run case(); a SetupError makes it INVALID (or is noted, when its verdict is already out)."""
+        """Run case(); a SetupError or an API error makes it INVALID (or is noted, when its verdict is
+        already out)."""
         m = len(self.events)
         try:
             await case()
-        except SetupError as err:
+        except (SetupError, APIConnectionError) as err:
             if self.has(m, "H", rf"VERDICT {re.escape(name)}[ :]"):
                 self.mark(f"{name}: setup failed after the verdict ({err})")
             else:
@@ -1129,6 +1202,11 @@ class Run:
                     # failed before the case's mark: `view OUT name` needs one
                     self.mark(f"CASE {name} setup failed")
                 self.verdict(name, m, None, f"({err})")
+            if isinstance(err, APIConnectionError):
+                # the command may have gone out: never resend it; later cases wait for the reconnect
+                await asyncio.sleep(2)
+                await self.a.wait_connected()
+                await self.b.wait_connected()
 
     def verdict(
         self,
@@ -1198,14 +1276,7 @@ class Run:
         read_at = len(self.events)
         await self.a.action("read_saved_encoder")
         await self.wait_for("A", r"read encoder pref ", 5, since=read_at)
-        saved = next(
-            (
-                pref
-                for _, tg, _, x in self.events[read_at:]
-                if tg == "A" and (pref := parse_saved_pref(x, "read"))
-            ),
-            None,
-        )
+        saved = read_pref(self.events, read_at)
         closed_dir = -1 if reverse else 1
         txt = " ".join(
             x
@@ -1216,7 +1287,7 @@ class Run:
         cal = [min(ends), max(ends)] if len(ends) == 2 else None
         at = self.enc()
         presses = self.presses(m)
-        problem = saved_direction_problem(saved, cal, closed_dir)
+        problem = saved_direction_problem(saved, cal, closed_dir, self.old)
         ok = (
             opened
             and closed
@@ -1341,8 +1412,10 @@ class Run:
         released = await self.wait_for("B", r"DOOR OPEN release", 3, since=m)
         if released:
             await self.b.action("play", spec=f"1500:{STOPPED}")
-        answered = released and await self.wait_for(
-            "B", r"STATUS door=STOPPED sent", 4, since=m
+        answered = (
+            released
+            and await self.wait_for("B", r"STATUS door=STOPPED sent", 4, since=m)
+            and await self.wait_for("A", STOPPED_RX, 2, since=m)
         )
         await asyncio.sleep(3.5)
         shown = self.last_state()
@@ -1360,7 +1433,7 @@ class Run:
                 "m1",
                 m,
                 None,
-                f"the Open never reached the fake or no STOPPED went out {note}",
+                f"the Open never reached the fake or ratgdo never received its STOPPED {note}",
             )
             return
         self.verdict("m1", m, m1_ok(shown, open_presses, close_presses), note)
@@ -1379,7 +1452,7 @@ class Run:
             await setup()
             since = len(self.events)
             await self.b.action("report", door=CLOSED)
-            got = await self.wait_for("A", r"cmd=081 .*nibble=2", 3, since=since)
+            got = await self.wait_for("A", CLOSED_RX, 3, since=since)
             await asyncio.sleep(2)
             base = self.enc()
             if not got or self.last_state() != "CLOSED" or base is None:
@@ -1531,7 +1604,7 @@ class Run:
                 name, m0, None, f"the count never reached {before} (at {self.enc()})"
             )
             return
-        if not await self.wait_for("A", r"cmd=081 .*nibble=2", 2, since=since):
+        if not await self.wait_for("A", CLOSED_RX, 2, since=since):
             self.verdict(name, m0, None, "ratgdo never received the CLOSED report")
             return
         at_closed = self.enc()
@@ -1902,6 +1975,7 @@ async def run_cases(r: Run, args: argparse.Namespace) -> None:
     if problem := beam_problem(r.a.st):
         raise SystemExit(problem)
     r.load()
+    await r.verify_cache()
     r.mark(f"START dut={args.dut} enc={r.enc()} cover={r.cover()} cases={args.cases}")
     for case in args.cases:
         await r.run_case(case)
@@ -1923,6 +1997,11 @@ def main() -> None:
         "--key", help="the ratgdo build's API encryption key, if it sets one"
     )
     p.add_argument("--fake-key", help="the fake opener's API encryption key")
+    p.add_argument(
+        "--old-firmware",
+        action="store_true",
+        help="the DUT is a pre-#802 control: calib accepts its save without direction bits",
+    )
     p.add_argument("--serial-port", help="the DUT's serial port, for boot cases")
     p.add_argument(
         "--capture",

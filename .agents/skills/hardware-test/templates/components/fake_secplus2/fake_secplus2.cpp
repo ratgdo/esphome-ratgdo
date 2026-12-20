@@ -19,8 +19,8 @@ static const char* const TAG = "fake_secplus2";
 static constexpr uart_port_t PORT = UART_NUM_1;
 // ratgdo's 1.3 ms preamble break reads as a 0x00 or two before each header
 static constexpr uint32_t RX_PREAMBLE_BYTES = 2;
-// ratgdo sends a press's release TX_MIN_GAP_MS (150 ms) later, more on a busy line
-static constexpr uint32_t RELEASE_WAIT_MS = 500;
+// ratgdo sends a press's release 150 ms later, or once a busy line frees; it drops its queue after 10 s busy
+static constexpr uint32_t RELEASE_WAIT_MS = 10500;
 static const char* const DOORS[] = { "UNKNOWN", "OPEN", "CLOSED", "STOPPED", "OPENING", "CLOSING", "?6", "?7" };
 static const char* const ACTIONS[] = { "CLOSE", "OPEN", "TOGGLE", "STOP" };
 
@@ -142,6 +142,15 @@ void FakeSecplus2::cancel_plan()
             ev.kind = EV_NONE;
     }
     this->pending_start_ = false;
+}
+
+void FakeSecplus2::end_case()
+{
+    if (!this->held_)
+        return;
+    ESP_LOGW(TAG, "UNPAIRED: DOOR %s press rc=%u never released by the case's end", ACTIONS[this->held_action_],
+        (unsigned)this->held_rolling_);
+    this->held_ = false;
 }
 
 bool FakeSecplus2::fire_(Ev& ev)

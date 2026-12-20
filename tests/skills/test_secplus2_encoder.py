@@ -29,6 +29,11 @@ FAKE_RX = {
     STOP_PRESS: "[I][fake_secplus2:292]: RX rc=886 id=00123456 DOOR STOP press",
     CLOSE_PRESS: "[I][fake_secplus2:292]: RX rc=887 id=00123456 DOOR CLOSE press",
 }
+# and its release line
+FAKE_REL = {
+    line: rx.replace(" press", " release").replace(":292]", ":293]")
+    for line, rx in FAKE_RX.items()
+}
 RX_STOPPED = "[D][ratgdo_secplus2:243]: cmd=081 (STATUS) byte2=02 byte1=00 nibble=3"
 RX_PAIRED = (
     "[D][ratgdo_secplus2:243]: cmd=308 (PAIRED_DEVICES) byte2=03 byte1=00 nibble=0"
@@ -43,6 +48,7 @@ def sent(run, line):
     """A press ratgdo logs and the fake decodes."""
     run.ev("A", "LOG", line)
     run.ev("B", "LOG", FAKE_RX[line])
+    run.ev("B", "LOG", FAKE_REL[line])
 
 
 def test_decode_tx_names_the_door_action_and_press():
@@ -146,6 +152,39 @@ def test_m1_needs_the_open_alone_closed_and_a_silent_close():
     assert not drv.m1_ok("CLOSED", ["OPEN", "STOP"], [])
     assert not drv.m1_ok("CLOSED", ["OPEN"], ["CLOSE"])
     assert not drv.m1_ok("CLOSED", ["OPEN"], ["TOGGLE"])
+
+
+@pytest.mark.parametrize(("received", "word"), [(True, "PASS"), (False, "INVALID")])
+def test_m1_needs_ratgdo_to_receive_the_stopped(
+    tmp_path, capsys, monkeypatch, received, word
+):
+    run = new_run(tmp_path)
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    async def cover(verb):
+        if verb == "open":
+            sent(run, OPEN_PRESS)
+            run.ev("A", "LOG", "[D][ratgdo:165]: Door state=CLOSED")
+
+    async def b_action(name, **_values):
+        if name == "play":
+            run.ev("B", "LOG", "[I][fake_secplus2:160]: STATUS door=STOPPED sent")
+            if received:
+                run.ev("A", "LOG", RX_STOPPED)
+
+    async def logged(tag, pat, _timeout, since=None):
+        return run.has(since or 0, tag, pat)
+
+    monkeypatch.setattr(drv.asyncio, "sleep", nothing)
+    monkeypatch.setattr(run, "reset_closed", nothing)
+    monkeypatch.setattr(run.a, "cover", cover)
+    monkeypatch.setattr(run.b, "action", b_action)
+    monkeypatch.setattr(run, "wait_for", logged)
+    asyncio.run(run.m1())
+    run.f.close()
+    assert f"VERDICT m1: {word}" in capsys.readouterr().out
 
 
 def test_boot_a80_needs_the_full_sequence_and_closed_at_the_end():
@@ -510,7 +549,11 @@ UNPAIRED = "[W][fake_secplus2:240]: UNPAIRED: DOOR OPEN rc=885 let go with no pr
 
 
 def test_checked_verdict():
-    clean = [ev("A", OPEN_PRESS), ev("B", FAKE_RX[OPEN_PRESS])]
+    clean = [
+        ev("A", OPEN_PRESS),
+        ev("B", FAKE_RX[OPEN_PRESS]),
+        ev("B", FAKE_REL[OPEN_PRESS]),
+    ]
     assert drv.checked_verdict(True, clean, 0, True) == (True, "")
     assert drv.checked_verdict(False, clean, 0, True) == (False, "")
     assert drv.checked_verdict(None, clean, 0, True) == (None, "")
@@ -528,7 +571,7 @@ def test_checked_verdict():
         False,
         " (UNPAIRED press / release at the fake)",
     )
-    assert drv.checked_verdict(True, bad, 3, True) == (True, "")
+    assert drv.checked_verdict(True, bad, 4, True) == (True, "")
     # a press the fake timed out waiting to see released fails the case it was sent in
     held = [
         *clean,
@@ -541,6 +584,16 @@ def test_checked_verdict():
         False,
         " (UNPAIRED press / release at the fake)",
     )
+    # a press the fake has not seen released by the verdict fails the case
+    unreleased = clean[:2]
+    assert drv.checked_verdict(True, unreleased, 0, True) == (
+        False,
+        " (the fake never saw OPEN rc=885 released)",
+    )
+    # a release of another rolling code does not count
+    other = [*unreleased, ev("B", FAKE_REL[STOP_PRESS])]
+    assert drv.unreleased_presses(other) == ["OPEN rc=885"]
+    assert drv.unreleased_presses(clean) == []
     garbled = [*bad, ev("B", "[W][fake_secplus2:260]: RX decode failed")]
     assert drv.checked_verdict(True, garbled, 0, True)[0] is None
     # a lost packet is INVALID with no UNPAIRED too
@@ -564,6 +617,7 @@ def test_a_dut_press_line_lost_makes_the_verdict_invalid():
         ),
         ev("A", STOP_PRESS),
         ev("B", FAKE_RX[STOP_PRESS]),
+        ev("B", FAKE_REL[STOP_PRESS]),
     ]
     assert drv.fake_presses(both) == ["OPEN", "STOP"]
     assert drv.checked_verdict(True, both, 0, True) == (True, "")
@@ -575,7 +629,7 @@ def test_a_dut_press_line_lost_makes_the_verdict_invalid():
         " (the DUT's and the fake's door presses differ: a log line was lost)",
     )
     # nor a fake line
-    assert drv.checked_verdict(False, both[:-1], 0, True)[0] is None
+    assert drv.checked_verdict(False, both[:-2], 0, True)[0] is None
 
 
 def test_presses_are_compared_once_the_restarted_dut_logs_again():
@@ -583,11 +637,13 @@ def test_presses_are_compared_once_the_restarted_dut_logs_again():
         ev("A", "restarting, reconnecting", "API"),
         # the DUT is offline: only the fake sees this press
         ev("B", FAKE_RX[OPEN_PRESS]),
+        ev("B", FAKE_REL[OPEN_PRESS]),
         ev("A", "sel:Log level Verbose", "ST"),
         ev("A", STOP_PRESS),
         ev("B", FAKE_RX[STOP_PRESS]),
+        ev("B", FAKE_REL[STOP_PRESS]),
     ]
-    assert drv.press_check_since(events, 0) == 3
+    assert drv.press_check_since(events, 0) == 4
     assert drv.checked_verdict(True, events, 0, True) == (True, "")
     # Verbose never came back: nothing to compare
     assert drv.press_check_since(events[:2], 0) is None
@@ -742,12 +798,118 @@ def test_only_a_valid_calibration_keeps_its_ends(
 def test_saved_direction_problem():
     saved = {"min": -120, "max": 0, "last": 0, "min_cal": 7, "max_cal": 1, "ok": 1}
     assert drv.saved_direction_problem(saved, [-120, 0], -1) is None
+    # the upper end never calibrated
+    assert "max_cal 0" in drv.saved_direction_problem(
+        {**saved, "max_cal": 0}, [-120, 0], -1
+    )
+    # a pre-#802 control saves the end bit alone; an #802 build must not
+    old = {**saved, "min_cal": 1}
+    assert drv.saved_direction_problem(old, [-120, 0], -1, old=True) is None
+    assert "pre-#802" in drv.saved_direction_problem(saved, [-120, 0], -1, old=True)
+    assert "reverse_encoder" in drv.saved_direction_problem(old, [-120, 0], -1)
+    # a boot case wrote the bits: only the ends are checked
+    assert drv.saved_direction_problem(old, [-120, 0], 1, ends_only=True) is None
+    assert "ends" in drv.saved_direction_problem(old, [-119, 0], 1, ends_only=True)
     assert "reverse_encoder" in drv.saved_direction_problem(saved, [-120, 0], 1)
     assert "ends" in drv.saved_direction_problem(saved, [-119, 0], -1)
     assert "could not be read" in drv.saved_direction_problem(None, [-120, 0], -1)
     assert "could not be read" in drv.saved_direction_problem(
         {**saved, "ok": 0}, [-120, 0], -1
     )
+
+
+def test_old_firmware_calib_accepts_the_end_bit_alone(tmp_path, capsys, monkeypatch):
+    run = calib_run(tmp_path, monkeypatch, min_cal=1)
+    run.old = True
+    asyncio.run(run.calib())
+    run.f.close()
+    assert "VERDICT calib: PASS" in capsys.readouterr().out
+    assert (run.closed_end, run.cal) == (0, [0, 120])
+
+
+def cache_run(tmp_path, monkeypatch, line):
+    """A run with cached ends [0, 120] whose DUT answers read_saved_encoder with `line`."""
+    run = new_run(tmp_path)
+    run.closed_end, run.closed_dir, run.cal = 0, 1, [0, 120]
+    run.save()
+    run.load()
+
+    async def action(name, **_values):
+        assert name == "read_saved_encoder"
+        if line:
+            run.ev("A", "LOG", line)
+
+    async def logged(tag, pat, _timeout, since=None):
+        return run.has(since or 0, tag, pat)
+
+    monkeypatch.setattr(run.a, "action", action)
+    monkeypatch.setattr(run, "wait_for", logged)
+    return run
+
+
+@pytest.mark.parametrize(
+    ("line", "kept"),
+    [
+        ("read encoder pref min=0 max=120 last=0 min_cal=3 max_cal=1 ok=1", True),
+        # the DUT was recalibrated or reflashed since the cache was written
+        ("read encoder pref min=-5 max=115 last=0 min_cal=3 max_cal=1 ok=1", False),
+        ("read encoder pref min=0 max=120 last=0 min_cal=7 max_cal=1 ok=1", False),
+        ("read encoder pref min=0 max=0 last=0 min_cal=0 max_cal=0 ok=0", False),
+        (None, False),
+    ],
+)
+def test_cached_ends_need_the_dut_s_saved_calibration(
+    tmp_path, capsys, monkeypatch, line, kept
+):
+    run = cache_run(
+        tmp_path, monkeypatch, f"[I][fakeenc:130]: {line}" if line else None
+    )
+    asyncio.run(run.verify_cache())
+    run.f.close()
+    if kept:
+        assert (run.closed_end, run.cal) == (0, [0, 120])
+    else:
+        assert (run.closed_end, run.cal) == (None, None)
+        assert "rerun calib" in capsys.readouterr().out
+        # the dropped ends stay dropped for the next run
+        run.load()
+        assert run.closed_end is None
+
+
+def test_an_api_error_makes_the_case_invalid_and_waits_for_the_reconnect(
+    tmp_path, capsys, monkeypatch
+):
+    run = new_run(tmp_path)
+    waited = []
+    sends = []
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    async def wait_connected(timeout=60):
+        waited.append(timeout)
+        return True
+
+    async def fails_mid_send():
+        sends.append("close")
+        raise drv.APIConnectionError("Connection is closed")
+
+    async def next_case():
+        run.verdict("c2", run.mark("CASE c2"), True)
+
+    monkeypatch.setattr(drv.asyncio, "sleep", nothing)
+    monkeypatch.setattr(run.a, "wait_connected", wait_connected)
+    monkeypatch.setattr(run.b, "wait_connected", wait_connected)
+    asyncio.run(run.guarded("c1", fails_mid_send))
+    asyncio.run(run.guarded("c2", next_case))
+    run.f.close()
+    out = capsys.readouterr().out
+    assert "VERDICT c1: INVALID" in out
+    assert "Connection is closed" in out
+    assert "VERDICT c2: PASS" in out
+    # sent once, never again; both devices awaited before the next case
+    assert sends == ["close"]
+    assert len(waited) == 2
 
 
 def test_sanity_with_no_door_state_is_invalid(tmp_path, capsys):
@@ -1191,10 +1353,11 @@ def test_ensure_closed_needs_ratgdo_to_get_the_closed_report(
     )
     assert asyncio.run(run.ensure_closed())
     run.f.close()
+    # CLOSED from the encoder alone (manual-operation detection): the opener's CLOSED never came
     run = ensure_closed_run(
         tmp_path, monkeypatch, seen=["[D][ratgdo:165]: Door state=CLOSED"]
     )
-    assert asyncio.run(run.ensure_closed())
+    assert not asyncio.run(run.ensure_closed())
     run.f.close()
     assert "CLOSED received=False" in capsys.readouterr().out
 
@@ -1242,6 +1405,7 @@ def test_a_boot_case_reboot_is_not_a_log_level_drop():
         ev("A", "sel:Log level Verbose", "ST"),
         ev("A", OPEN_PRESS),
         ev("B", FAKE_RX[OPEN_PRESS]),
+        ev("B", FAKE_REL[OPEN_PRESS]),
     ]
     assert drv.checked_verdict(True, events, 1, True) == (True, "")
     # once Verbose is back, a later drop counts
