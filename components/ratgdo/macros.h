@@ -45,6 +45,10 @@
         return type::name;
 #define FROM_INT_CASE(type, tuple) FROM_INT_CASE0 LPAREN type, TUPLE tuple)
 
+// Only the case label, so every valid value falls through to one shared return
+#define FROM_INT_LABEL0(type, name, val) case val:
+#define FROM_INT_LABEL(type, tuple) FROM_INT_LABEL0 LPAREN type, TUPLE tuple)
+
 // String blob helpers for packed enum-to-string lookup tables
 #define STR_BLOB_ENTRY0(type, name, val) #name "\0"
 #define STR_BLOB_ENTRY(type, tuple) STR_BLOB_ENTRY0 LPAREN type, TUPLE tuple)
@@ -120,24 +124,25 @@ namespace detail {
     }
 
 // ENUM_SPARSE: if-chain lookup (for non-contiguous enum values, avoids CSWTCH)
-#define ENUM_SPARSE(name, type, ...)                   \
-    enum class name : type {                           \
-        FOR_EACH(ENUM_VARIANT, name, __VA_ARGS__)      \
-    };                                                 \
-    inline ENUM_STR_RET                                \
-    name##_to_string(name _e)                          \
-    {                                                  \
-        FOR_EACH(TO_STRING_IF, name, __VA_ARGS__)      \
-        return ENUM_STR_UNKNOWN;                       \
-    }                                                  \
-    inline name                                        \
-    to_##name(type _t, name _unknown)                  \
-    {                                                  \
-        switch (_t) {                                  \
-            FOR_EACH(FROM_INT_CASE, name, __VA_ARGS__) \
-        default:                                       \
-            return _unknown;                           \
-        }                                              \
+#define ENUM_SPARSE(name, type, ...)                    \
+    enum class name : type {                            \
+        FOR_EACH(ENUM_VARIANT, name, __VA_ARGS__)       \
+    };                                                  \
+    inline ENUM_STR_RET                                 \
+    name##_to_string(name _e)                           \
+    {                                                   \
+        FOR_EACH(TO_STRING_IF, name, __VA_ARGS__)       \
+        return ENUM_STR_UNKNOWN;                        \
+    }                                                   \
+    inline name                                         \
+    to_##name(type _t, name _unknown)                   \
+    {                                                   \
+        switch (_t) {                                   \
+            FOR_EACH(FROM_INT_LABEL, name, __VA_ARGS__) \
+            return static_cast<name>(_t);               \
+        default:                                        \
+            return _unknown;                            \
+        }                                               \
     }
 
 #define SUM_TYPE_UNION_MEMBER0(type, var) type var;
