@@ -2,7 +2,6 @@
 
 #ifdef PROTOCOL_SECPLUSV2
 
-#include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 #include "secplus2_command.h"
 
@@ -27,38 +26,38 @@ public:
         QUERY, // asks for a value; asking twice in a row changes nothing
         ABSOLUTE, // a door, light or lock command that names the state it wants
         OTHER, // a toggle among them, which a newer command does not undo
-
     };
     static Kind kind_of(const Command& cmd);
 
     // What an operation returns: DoorControl's hook runs on it
     static constexpr uint8_t DOOR_REMOVED = 1; // a door command was removed
     // Room for commands other than the door's
-    size_t room() const { return SIZE - this->entries_.size(); }
+    size_t room() const { return SIZE - this->count_; }
 
     uint8_t add(const Command& cmd);
     uint8_t cancel_door() { return this->remove_door_(); }
     // Drops every command, the door's included; DOOR_REMOVED if there was one
     uint8_t clear()
     {
-        this->entries_.clear();
+        this->count_ = 0;
         return this->drop_door_();
     }
 
     bool has_door() const { return this->door_.type == CommandType::DOOR_ACTION; }
     const Command& door() const { return this->door_; }
-    bool empty() const { return !this->has_door() && this->entries_.empty(); }
+    bool empty() const { return !this->has_door() && this->count_ == 0; }
     // The command to send: the door's first
     const Command& next() const { return this->has_door() ? this->door_ : this->entries_[0]; }
     void pop_next();
     // The commands other than the door's
-    size_t size() const { return this->entries_.size(); }
+    size_t size() const { return this->count_; }
     const Command& operator[](size_t i) const { return this->entries_[i]; }
 
 protected:
     // Removes the queued commands of this type
     void remove_(CommandType type);
     uint8_t remove_door_();
+    void erase_at_(uint8_t i);
     uint8_t drop_door_()
     {
         if (!this->has_door()) {
@@ -68,8 +67,9 @@ protected:
         return DOOR_REMOVED;
     }
 
-    StaticVector<Command, SIZE> entries_;
+    Command entries_[SIZE];
     Command door_ { }; // type UNKNOWN when there is none
+    uint8_t count_ { 0 }; // of entries_
 };
 
 } // namespace esphome::ratgdo::secplus2

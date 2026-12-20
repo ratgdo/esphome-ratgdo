@@ -40,18 +40,20 @@ uint8_t CommandQueue::remove_door_()
     return this->drop_door_();
 }
 
+void CommandQueue::erase_at_(uint8_t i)
+{
+    std::copy(this->entries_ + i + 1, this->entries_ + this->count_, this->entries_ + i);
+    this->count_--;
+}
+
 void CommandQueue::remove_(CommandType type)
 {
-    size_t kept = 0;
-    for (size_t i = 0; i < this->entries_.size(); i++) {
-        const Command q = this->entries_[i];
-        if (q.type != type) {
-            this->entries_[kept++] = q;
-            continue;
+    for (uint8_t i = this->count_; i > 0; i--) {
+        if (this->entries_[i - 1].type == type) {
+            log_removed(CommandType_to_string(type));
+            this->erase_at_(i - 1);
         }
-        log_removed(CommandType_to_string(type));
     }
-    this->entries_.resize(kept);
 }
 
 uint8_t CommandQueue::add(const Command& added)
@@ -64,7 +66,7 @@ uint8_t CommandQueue::add(const Command& added)
     }
     if (kind == Kind::QUERY) {
         // Only among the queries at the tail: one behind another command reads what it changed
-        for (size_t i = this->entries_.size(); i > 0 && kind_of(this->entries_[i - 1]) == Kind::QUERY; i--) {
+        for (uint8_t i = this->count_; i > 0 && kind_of(this->entries_[i - 1]) == Kind::QUERY; i--) {
             if (this->entries_[i - 1] == added) {
                 return 0;
             }
@@ -72,25 +74,20 @@ uint8_t CommandQueue::add(const Command& added)
     } else if (kind == Kind::ABSOLUTE) {
         this->remove_(added.type);
     }
-    if (this->entries_.size() >= SIZE) {
+    if (this->count_ >= SIZE) {
         ESP_LOGW(TAG, "Queue full, dropping %s", LOG_STR_ARG(CommandType_to_string(added.type)));
         return 0;
     }
-    this->entries_.push_back(added);
+    this->entries_[this->count_++] = added;
     return 0;
 }
 
 void CommandQueue::pop_next()
 {
-    if (this->empty()) {
+    if (this->drop_door_() || this->count_ == 0) {
         return;
     }
-    if (this->has_door()) {
-        this->door_.type = CommandType::UNKNOWN;
-        return;
-    }
-    std::move(this->entries_.begin() + 1, this->entries_.end(), this->entries_.begin());
-    this->entries_.resize(this->entries_.size() - 1);
+    this->erase_at_(0);
 }
 
 } // namespace esphome::ratgdo::secplus2

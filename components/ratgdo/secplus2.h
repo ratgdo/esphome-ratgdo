@@ -74,9 +74,6 @@ protected:
     void sync_helper();
     void start_status_watchdog();
 
-    // 8-byte member first (may require 8-byte alignment on some 32-bit systems)
-    uint64_t client_id_ { 0x539 };
-
     // Pointers (4-byte aligned)
     InternalGPIOPin* tx_pin_;
     InternalGPIOPin* rx_pin_;
@@ -84,6 +81,7 @@ protected:
     Scheduler* scheduler_;
 
     // 4-byte members
+    uint32_t client_id_ { 0x539 }; // the fixed code's low 32 bits; set_client_id() keeps those
     uint32_t rx_msg_start_ { 0 };
     uint32_t rx_last_read_ { 0 };
     uint32_t last_status_ms_ { 0 };

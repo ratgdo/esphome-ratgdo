@@ -54,7 +54,7 @@ void Secplus2::dump_config()
 {
     ESP_LOGCONFIG(TAG,
         "  Rolling Code Counter: %" PRIu32 "\n"
-        "  Client ID: %" PRIu64 "\n"
+        "  Client ID: %" PRIu32 "\n"
         "  Protocol: SEC+ v2",
         *this->rolling_code_counter_, this->client_id_);
 }
@@ -227,7 +227,7 @@ optional<Command> Secplus2::decode_packet(const WirePacket& packet) const
     uint16_t cmd = ((fixed >> 24) & 0xf00) | (data & 0xff);
     data &= ~0xf000; // clear parity nibble
 
-    bool mine = (fixed & 0xFFFFFFFF) == this->client_id_;
+    bool mine = static_cast<uint32_t>(fixed) == this->client_id_;
     ESP_LOG1(TAG, "received%s rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, mine ? LOG_STR_LITERAL(" mine") : LOG_STR_LITERAL(""), rolling, fixed, data);
     if (mine) {
         return { };
@@ -332,7 +332,7 @@ void Secplus2::set_rolling_code_counter(uint32_t counter)
 
 void Secplus2::set_client_id(uint64_t client_id)
 {
-    this->client_id_ = client_id & 0xFFFFFFFF;
+    this->client_id_ = static_cast<uint32_t>(client_id);
 }
 
 } // namespace esphome::ratgdo::secplus2
