@@ -50,6 +50,7 @@ SECPLUS1_ONLY = {
     "dc_sp1_rx",
     "dc_sp1_start_wall_panel_search",
     "dc_sp1_emulating",
+    "dc_sp1_to_command_type",
 }
 SECPLUS2_ONLY = {
     "dc_sp2_status",
@@ -79,6 +80,7 @@ SECPLUS2_ONLY = {
     "dc_cq_size",
     "dc_cq_pop",
     "dc_cq_dump",
+    "dc_sp2_to_command_type",
 }
 DRYCONTACT_ONLY = {"dc_dry_open_limit", "dc_dry_close_limit", "dc_dry_discrete_pins"}
 ENCODER_ONLY = {
@@ -177,6 +179,9 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_move_to_position": ([h, ctypes.c_float], None),
         "dc_restore_position": ([h, ctypes.c_float], None),
         "dc_received": ([h, ctypes.c_int], None),
+        "dc_to_battery_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
+        "dc_sp1_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
+        "dc_sp2_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp1_status": ([h, ctypes.c_int], None),
         "dc_sp1_set_0x37_panel": ([h, ctypes.c_int], None),
         "dc_sp1_door_moving": ([h], ctypes.c_int),
