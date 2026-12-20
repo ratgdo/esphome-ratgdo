@@ -18,8 +18,8 @@ from .. import (
     is_distance_enabled,
     observe,
     ratgdo_ns,
+    unique_type_validator,
     validate_hub_is_secplusv2,
-    validate_unique,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -31,20 +31,20 @@ CONF_LOG_LEVEL = "log_level"
 # the shown option follows the limit the opener reports
 CONF_TTC_LIMIT = "ttc_limit"
 
-# The auto close times in minutes, in option order; 0 is Off. TTC_LIMIT_OPTION_MINUTES in
-# ratgdo_state.h holds the same list for the C++ checks
+# The auto close times, in option order; the first is Off. TTC_LIMIT_OPTION_MINUTES in
+# ratgdo_state.cpp holds the same times for the C++ checks
 TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
-
-
-def _minutes_label(minutes: int) -> str:
-    if minutes == 0:
-        return "Off"
-    return f"{minutes} minute" if minutes == 1 else f"{minutes} minutes"
-
-
-TTC_LIMIT_OPTIONS = [_minutes_label(minutes) for minutes in TTC_LIMIT_MINUTES]
-
-_LABELS = {CONF_LOG_LEVEL: "log level", CONF_TTC_LIMIT: "auto close time"}
+TTC_LIMIT_OPTIONS = [
+    "Off",
+    "1 minute",
+    "5 minutes",
+    "10 minutes",
+    "15 minutes",
+    "20 minutes",
+    "30 minutes",
+    "60 minutes",
+    "90 minutes",
+]
 
 publish_ttc_limit_option = ratgdo_ns.publish_ttc_limit_option
 
@@ -52,16 +52,6 @@ publish_ttc_limit_option = ratgdo_ns.publish_ttc_limit_option
 def get_log_level_options() -> list[str]:
     """Return log level options; the distance tier only when a ratgdo distance sensor is configured."""
     return LOG_LEVEL_OPTIONS if is_distance_enabled() else LOG_LEVEL_OPTIONS[:2]
-
-
-def validate_unique_select(config: ConfigType) -> ConfigType:
-    select_type = config.get(CONF_TYPE, CONF_LOG_LEVEL)
-    validate_unique(
-        "select",
-        select_type,
-        f"Only one ratgdo {_LABELS[select_type]} select is allowed",
-    )
-    return config
 
 
 CONFIG_SCHEMA = cv.All(
@@ -73,14 +63,16 @@ CONFIG_SCHEMA = cv.All(
                 icon=ICON_BUG,
             ),
             CONF_TTC_LIMIT: select.select_schema(
-                select.ApplySelect, entity_category=ENTITY_CATEGORY_CONFIG
+                select.ApplySelect,
+                entity_category=ENTITY_CATEGORY_CONFIG,
+                icon="mdi:timer-cog-outline",
             ).extend(RATGDO_CLIENT_SCHMEA),
         },
         key=CONF_TYPE,
         default_type=CONF_LOG_LEVEL,
         lower=True,
     ),
-    validate_unique_select,
+    unique_type_validator("select", "select"),
 )
 
 

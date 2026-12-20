@@ -2,6 +2,7 @@ from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import sensor
 import esphome.config_validation as cv
+from esphome.const import DEVICE_CLASS_DURATION, ENTITY_CATEGORY_DIAGNOSTIC, UNIT_SECOND
 from esphome.types import ConfigType
 
 from .. import (
@@ -50,13 +51,13 @@ TYPES = {
 TTC_TYPES = ("ttc_limit", "ttc_countdown")
 
 # One generated function per published type, subscribed through the hub's set_<type>_publisher().
-# The auto close time select adds to ttc_limit's as well
+# The auto close time select adds to ttc_limit's as well, so that one is shared
 PUBLISHERS = {
-    key: cg.HubFunction(key, cg.void, [(value_type, "value")])
+    key: TTC_LIMIT_PUBLISHER
+    if key == "ttc_limit"
+    else cg.HubFunction(key, cg.void, [(value_type, "value")])
     for key, (_, value_type) in TYPES.items()
-    if key != "ttc_limit"
 }
-PUBLISHERS["ttc_limit"] = TTC_LIMIT_PUBLISHER
 publish_ttc_seconds = ratgdo_ns.publish_ttc_seconds
 
 
@@ -64,6 +65,22 @@ VL53L4CXSensor = cg.esphome_ns.namespace("vl53l4cx").class_("VL53L4CXSensor")
 
 _BASE_SCHEMA = sensor.sensor_schema().extend(RATGDO_CLIENT_SCHMEA)
 _SCHEMAS = {sensor_type: _BASE_SCHEMA for sensor_type in TYPES}
+
+
+def _ttc_seconds_schema(icon: str, **kwargs) -> cv.Schema:
+    return sensor.sensor_schema(
+        unit_of_measurement=UNIT_SECOND,
+        device_class=DEVICE_CLASS_DURATION,
+        accuracy_decimals=0,
+        icon=icon,
+        **kwargs,
+    ).extend(RATGDO_CLIENT_SCHMEA)
+
+
+_SCHEMAS["ttc_limit"] = _ttc_seconds_schema(
+    "mdi:timer-cog-outline", entity_category=ENTITY_CATEGORY_DIAGNOSTIC
+)
+_SCHEMAS["ttc_countdown"] = _ttc_seconds_schema("mdi:timer-sand")
 # Distance and encoder have classes of their own
 _SCHEMAS[CONF_ENCODER] = sensor.sensor_schema(RATGDOEncoderSensor).extend(
     RATGDO_CLIENT_SCHMEA
