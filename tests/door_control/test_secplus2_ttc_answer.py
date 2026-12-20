@@ -208,9 +208,7 @@ def test_counting_ending_while_ours_waits_drops_it(sp2: Door, state: int) -> Non
     m = sp2.mark()
     answer_waiting(sp2).ttc_state(state).line_busy(False).wait(1000)
     assert ANSWER not in ttc_names(sp2, m)
-    assert sp2.log_texts("check answer", m) == [
-        "D Auto close check answer dropped: no longer needed"
-    ]
+    assert sp2.log_texts("Removing queued", m) == ["D Removing queued TTC_STATE"]
 
 
 def test_answer_waiting_while_still_counting_goes_out(sp2: Door) -> None:
@@ -272,3 +270,29 @@ def test_two_checks_behind_a_busy_line_send_one_answer(sp2: Door) -> None:
     sp2.line_busy().ttc_check().wait(DELAY_MS + 100).ttc_check().wait(DELAY_MS + 100)
     sp2.line_busy(False).wait(1000)
     assert ttc_names(sp2, m).count(ANSWER) == 1
+
+
+def answer_left_over_from_a_hold(door: Door) -> int:
+    """ratgdo's answer queued behind a busy line, then Holding and Counting again and a new check
+    from the opener, all before the line frees (at +100 ms). Returns when the new check came."""
+    answer_waiting(door).ttc_state(HOLDING).ttc_state(COUNTING)
+    t1 = door.now
+    door.ttc_check().wait(100).line_busy(False)
+    return t1
+
+
+def test_answer_queued_before_a_hold_does_not_answer_the_next_check(sp2: Door) -> None:
+    m = sp2.mark()
+    t1 = answer_left_over_from_a_hold(sp2)
+    sp2.wait(1000)
+    answers = [e.t - t1 for e in sp2.since(m, "tx") if e.text.startswith(ANSWER)]
+    assert answers == [DELAY_MS]
+
+
+def test_answer_queued_before_a_hold_leaves_the_next_check_to_a_wall_control(
+    sp2: Door,
+) -> None:
+    m = sp2.mark()
+    t1 = answer_left_over_from_a_hold(sp2)
+    sp2.wait(t1 + 167 - sp2.now).ttc_state(ACK).wait(1000)
+    assert ANSWER not in ttc_names(sp2, m)

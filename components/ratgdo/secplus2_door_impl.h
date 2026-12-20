@@ -585,6 +585,13 @@ void Secplus2Door<Host>::ttc_state_received(const Command& cmd)
         || (sync_answered && *this->parent_()->ttc_limit == TTC_SECONDS_UNKNOWN)) {
         this->query_ttc_limit_();
     }
+    if (was == TtcState::TTC_ENABLED_COUNTING && state != TtcState::TTC_ENABLED_COUNTING) {
+        // Counting ended: ratgdo's answer to its check, waiting or queued behind a busy line, is
+        // not needed, and must not answer a later check before that check's own wait
+        this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_ANSWER);
+        this->queue_.remove(CommandType::TTC_STATE);
+        this->clear_line_busy_if_idle_();
+    }
     if (state != TtcState::TTC_ENABLED_COUNTING) {
         // Only a countdown in progress is shown
         this->parent_()->received(TtcCountdown { TTC_SECONDS_UNKNOWN });
