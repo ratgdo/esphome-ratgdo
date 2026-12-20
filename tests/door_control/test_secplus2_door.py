@@ -1064,3 +1064,20 @@ def test_line_busy_5_s_drops_a_press_release_too(sp2: Door) -> None:
     assert sp2.log_texts("Line busy", m) == [
         "W Line busy for 5s, GDO connected? Dropping 1 queued commands"
     ]
+
+
+def test_line_busy_before_a_release_drops_the_release_and_the_close_since(
+    sp2: Door,
+) -> None:
+    """The 5 s clock runs whatever packet is blocked, a release too: a line gone for a minute
+    after an Open sends neither its release nor the STOP of a Close pressed since, and the CLOSE
+    that waited behind that STOP is not sent once the line is back. (An Open pressed again
+    while the first is unanswered queues nothing.)"""
+    sp2.obstruction_sensor().sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.open().transmit().line_busy().wait(300).close().wait(60000).free_line(1000)
+    sp2.sp2_status("STOPPED").wait(4000)
+    assert sp2.transmits(m, codes=False) == [OPEN_PRESS], sp2.trace(m)
+    assert sp2.log_texts("Line busy", m) == [
+        "W Line busy for 5s, GDO connected? Dropping 2 queued commands"
+    ]

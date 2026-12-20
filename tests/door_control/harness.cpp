@@ -795,7 +795,7 @@ void dc_sp2_paired(FakeHost* h, int kind, int count)
     *counts = static_cast<uint8_t>(count);
 }
 // CommandQueue on its own. Each operation returns its mask of what it removed: 1 a door command
-// replaced, 2 a door command dropped, 4 a read-back wanted
+// removed (DOOR_REMOVED), 2 a read-back wanted (READ_BACK)
 int dc_cq_add(FakeHost* h, int type, int nibble, int byte1, int byte2, int closes)
 {
     return h->queue.add(sp2_command_(type, nibble, byte1, byte2), closes != 0);
