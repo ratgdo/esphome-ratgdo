@@ -137,7 +137,7 @@ void Secplus1Door<Host>::light_action(LightAction action)
             // Not ahead of the previous press's releases: due LIGHT_PRESS_SPACING after the last light
             // byte, or now if that is longer ago
             uint32_t due = this->light_command_at_ + LIGHT_PRESS_SPACING;
-            if (this->light_command_at_ != 0 && static_cast<int32_t>(due - millis()) > 0) {
+            if (this->light_.byte_sent && static_cast<int32_t>(due - millis()) > 0) {
                 this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS, due);
             } else {
                 this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS);
@@ -153,7 +153,7 @@ void Secplus1Door<Host>::light_action(LightAction action)
 template <typename Host>
 bool Secplus1Door<Host>::light_settling()
 {
-    return (this->light_.press_queued && !this->light_.press_cancelled) || (this->light_command_at_ != 0 && millis() - this->light_command_at_ < LIGHT_SETTLE_TIMEOUT);
+    return (this->light_.press_queued && !this->light_.press_cancelled) || (this->light_.byte_sent && millis() - this->light_command_at_ < LIGHT_SETTLE_TIMEOUT);
 }
 
 template <typename Host>
@@ -304,8 +304,10 @@ bool Secplus1Door<Host>::prepare_send(CommandType cmd)
         this->light_.press_echo = true;
 #endif
         this->light_command_at_ = now;
+        this->light_.byte_sent = true;
     } else if (cmd == CommandType::TOGGLE_LIGHT_RELEASE) {
         this->light_command_at_ = now;
+        this->light_.byte_sent = true;
     } else if (cmd == CommandType::TOGGLE_LOCK_PRESS) {
         this->host_()->enqueue_transmit(CommandType::TOGGLE_LOCK_RELEASE, now + 3500);
     }
@@ -342,10 +344,10 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
         LightState light_state = to_LightState((cmd.resp >> 2) & 1, LightState::UNKNOWN);
 
         // The first reading after a light settle window is published as is, then two polls confirm again
-        bool publish = !this->light_settling() && (this->light_command_at_ != 0 || this->host_()->flags_.is_0x37_panel || light_state == this->host_()->maybe_light_state);
+        bool publish = !this->light_settling() && (this->light_.byte_sent || this->host_()->flags_.is_0x37_panel || light_state == this->host_()->maybe_light_state);
         this->host_()->maybe_light_state = light_state;
         if (publish) {
-            this->light_command_at_ = 0;
+            this->light_.byte_sent = false;
             this->host_()->light_state = light_state;
             this->parent_()->received(light_state);
         }

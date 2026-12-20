@@ -123,11 +123,14 @@ protected:
     // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
     auto* parent_() { return this->host_()->ratgdo_; }
 
-    uint32_t light_command_at_ { 0 }; // start of the light settle window, 0 for none
+    uint32_t light_command_at_ { 0 }; // when the last light byte went out, while light_.byte_sent
     struct {
         uint8_t press_queued : 1; // a light press waits in the transmit queue
         uint8_t press_cancelled : 1; // that press is dropped instead of sent
         uint8_t press_echo : 1; // ESP32: a light press went out and its echo is not read yet
+        // A light byte went out at light_command_at_, and no status after its settle window is
+        // published yet (a flag, as every millis() value, 0 too, is a valid time)
+        uint8_t byte_sent : 1;
     } light_ { };
 };
 
