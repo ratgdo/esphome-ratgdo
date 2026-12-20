@@ -20,11 +20,12 @@ static constexpr uint32_t TTC_READ_BACK_MS = 1500;
 // The opener passes on a TTC_GET_STATE it receives (with its own id) about 160 ms after it: one
 // this soon after ratgdo's own query is that, not the opener's own check
 static constexpr uint32_t TTC_RELAYED_QUERY_MS = 500;
-// While counting, the opener asks for the TTC state on its own (about 10 s before the countdown
-// ends) and turns auto close off instead of closing when no TTC wall control answers. ratgdo
-// answers as one does (TTC_STATE byte1 0x01), this long after the check and only if no wall control
-// answered meanwhile, so a wall control that is there answers, and one that is gone (unpaired
-// after a flash, or never installed) does not stop auto close
+// When counting starts the opener asks for the TTC state on its own (about 100 ms before it reports
+// Counting), asks again about 10 s before the countdown ends if nothing answered, and turns auto
+// close off instead of closing when still no TTC wall control answers. ratgdo answers as one does
+// (TTC_STATE byte1 0x01), this long after the check, while Counting, and only if no wall control
+// answered meanwhile (a paired 880LMW answered after 148 ms), so a wall control that is there
+// answers, and one that is gone (unpaired after a flash, or never installed) does not stop auto close
 static constexpr uint32_t TTC_ANSWER_DELAY_MS = 300;
 
 // Secplus2's commands, sending, sync and status decoding, split out for the host tests (CRTP; Secplus2

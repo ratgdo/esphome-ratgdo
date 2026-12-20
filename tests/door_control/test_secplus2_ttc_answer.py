@@ -1,8 +1,10 @@
-"""Security+ 2.0 auto close check with the real Secplus2Door: while counting, the opener asks for
-the TTC state on its own before it closes, and turns auto close off when no TTC wall control
-answers. ratgdo answers as a wall control does (TTC_STATE byte1 0x01), DELAY_MS after the check
-and only if no wall control answered meanwhile, only while Counting, and never to its own query
-passed on by the opener."""
+"""Security+ 2.0 auto close check with the real Secplus2Door: when counting starts the opener asks
+for the TTC state on its own (before it reports Counting), asks again about 10 s before the
+countdown ends if nothing answered, and turns auto close off when no TTC wall control answers.
+ratgdo answers as a wall control does (TTC_STATE byte1 0x01), DELAY_MS after the check and only
+if no wall control answered meanwhile, only while Counting, and never to its own query passed on
+by the opener. Timings are from a paired 880LMW: the opener's countdown at T, its check at
+T+77 ms, Counting at T+173 ms and the wall control's answer at T+225 ms."""
 
 from __future__ import annotations
 
@@ -25,11 +27,14 @@ from .door import (
 ANSWER = "TTC_STATE nibble=1 byte1=1 byte2=0"
 ANSWER_LOG = "I Answering the opener's auto close check as a wall control"
 PANEL_LOG = "I A wall control answered the opener's auto close check"
-# A wall control answers this soon after the check (30 ms seen for ratgdo's immediate answer)
-PANEL_MS = 30
+# After the opener's check: its Counting report, and a paired wall control's answer
+COUNTING_MS = 96
+PANEL_MS = 148
 
 
-def test_check_while_counting_is_answered(sp2: Door) -> None:
+def test_retry_check_near_zero_is_answered(sp2: Door) -> None:
+    """The opener's second check, about 10 s before the countdown ends, when the first went
+    unanswered."""
     ttc_report(sp2, COUNTING)
     m = sp2.mark()
     sp2.ttc_check().wait(1000)
@@ -79,12 +84,28 @@ def test_counting_ending_inside_the_window_answers_nothing(sp2: Door) -> None:
     assert sp2.transmits(m) == []
 
 
-@pytest.mark.parametrize("state", [READY, HOLDING, DISABLED])
+def test_ready_check_held_before_counting_answers_nothing(sp2: Door) -> None:
+    ttc_report(sp2, READY)
+    m = sp2.mark()
+    sp2.ttc_check().wait(COUNTING_MS).ttc_state(HOLDING).wait(1000)
+    assert sp2.transmits(m) == []
+
+
+@pytest.mark.parametrize("state", [HOLDING, DISABLED])
 def test_check_while_not_counting_is_not_answered(sp2: Door, state: int) -> None:
     ttc_report(sp2, state)
     m = sp2.mark()
     sp2.ttc_check().wait(1000)
     assert sp2.transmits(m) == []
+
+
+def test_check_when_hold_released_is_answered(sp2: Door) -> None:
+    """A check that came while Holding is answered when Counting follows inside the window:
+    counting starting is when the opener checks."""
+    ttc_report(sp2, HOLDING)
+    m = sp2.mark()
+    sp2.ttc_check().wait(COUNTING_MS).ttc_state(COUNTING).wait(1000)
+    assert ANSWER in ttc_names(sp2, m)
 
 
 def test_own_query_passed_on_is_not_answered(sp2: Door) -> None:
@@ -111,9 +132,37 @@ def test_wall_control_ack_is_not_a_state(sp2: Door) -> None:
     assert sp2.since(m, "publish") == []
 
 
-def test_check_before_counting_is_not_answered(sp2: Door) -> None:
-    """A check that came while Ready stays unanswered when Counting follows inside the window."""
+def countdown_start(door: Door) -> Door:
+    """The opener starting to count, as it does on the wire: the countdown, its check 77 ms later,
+    then Counting COUNTING_MS after the check."""
+    return (
+        door.ttc_countdown(60)
+        .wait(77)
+        .ttc_check()
+        .wait(COUNTING_MS)
+        .ttc_state(COUNTING)
+    )
+
+
+def test_countdown_start_check_is_answered(sp2: Door) -> None:
+    ttc_report(sp2, READY)
+    t0 = sp2.now
+    m = sp2.mark()
+    countdown_start(sp2).wait(1000)
+    answers = [e.t - t0 for e in sp2.since(m, "tx") if e.text.startswith(ANSWER)]
+    assert answers == [77 + DELAY_MS]
+
+
+def test_wall_control_answer_at_countdown_start_suppresses_ours(sp2: Door) -> None:
     ttc_report(sp2, READY)
     m = sp2.mark()
-    sp2.ttc_check().wait(100).ttc_state(COUNTING).wait(1000)
+    countdown_start(sp2).wait(PANEL_MS - COUNTING_MS).ttc_state(ACK).wait(60000)
     assert ANSWER not in ttc_names(sp2, m)
+    assert sp2.log_texts("auto close check", m) == [PANEL_LOG]
+
+
+def test_check_while_ready_without_counting_is_not_answered(sp2: Door) -> None:
+    ttc_report(sp2, READY)
+    m = sp2.mark()
+    sp2.ttc_check().wait(1000)
+    assert sp2.transmits(m) == []

@@ -637,13 +637,11 @@ void Secplus2Door<Host>::ttc_received(const Command& cmd)
 template <typename Host>
 void Secplus2Door<Host>::ttc_check_received()
 {
-    if (*this->parent_()->ttc_state != TtcState::TTC_ENABLED_COUNTING) {
-        return; // the opener checks before it closes, so only while counting
-    }
     if (this->host_()->loop_time() - this->ttc_query_sent_ms_ < TTC_RELAYED_QUERY_MS) {
         return; // ratgdo's own query, passed on by the opener
     }
-    // Later, so a wall control that is there answers first
+    // Later, so a wall control that is there answers first. The opener checks as counting starts,
+    // before it reports Counting, so the state is only checked when the answer is due
     this->door_flags_.ttc_wall_control_answered = false;
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_TTC_ANSWER, TTC_ANSWER_DELAY_MS, [this] {
         if (this->door_flags_.ttc_wall_control_answered) {
