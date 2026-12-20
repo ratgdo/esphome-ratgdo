@@ -91,3 +91,58 @@ def test_second_lock_toggle_waits_for_the_first_release(
         LOCK_PRESS,
         LOCK_RELEASE,
     ], sp1.trace(m)
+
+
+# A 0x37 wall panel polls the opener about every 250 ms
+PANEL_POLL = 250
+
+
+def _panel_polls(sp1: Door, ms: int) -> Door:
+    """ms of Secplus1::loop() with a 0x37 query read from the panel every PANEL_POLL ms."""
+    for _ in range(ms // PANEL_POLL):
+        sp1.run(PANEL_POLL).rx(0x37)
+    return sp1
+
+
+@known_bug(
+    "pending_tx_ orders by due time only: the second press is due before the first release"
+)
+@pytest.mark.parametrize("second_after", [100, 300])
+def test_0x37_panel_second_lock_toggle_waits_for_the_first_release(
+    sp1: Door, second_after: int
+) -> None:
+    """Behind a 0x37 panel a lock press goes out only in answer to the panel's 0x37 query
+    (handle_command()), not from loop(); the second press must still wait for the first
+    release."""
+    sp1.panel_0x37()
+    m = sp1.mark()
+    sp1.toggle_lock().rx(0x37).run(second_after).toggle_lock()
+    _panel_polls(sp1, 10000)
+    assert _presses(sp1, m) == [
+        LOCK_PRESS,
+        LOCK_RELEASE,
+        LOCK_PRESS,
+        LOCK_RELEASE,
+    ], sp1.trace(m)
+
+
+@known_bug(
+    "pending_tx_ orders by due time only: the second press is due before the first release"
+)
+@pytest.mark.parametrize("second_after", [100, 300])
+def test_0x37_panel_second_door_toggle_waits_for_the_first_release(
+    sp1: Door, second_after: int
+) -> None:
+    """Behind a 0x37 panel door presses go out from loop() between the panel's queries, and
+    each query while the door moves injects a status query; the second press must still wait
+    for the first release."""
+    sp1.panel_0x37().status(0x05)
+    m = sp1.mark()
+    sp1.toggle().run(second_after).toggle()
+    _panel_polls(sp1, 5000)
+    assert _presses(sp1, m) == [
+        DOOR_PRESS,
+        DOOR_RELEASE,
+        DOOR_PRESS,
+        DOOR_RELEASE,
+    ], sp1.trace(m)
