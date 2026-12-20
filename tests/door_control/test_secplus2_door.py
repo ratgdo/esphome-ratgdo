@@ -286,12 +286,12 @@ def test_stop_at_rest_calls_off_a_queued_move_to_position(sp2: Door) -> None:
 
 
 def test_busy_line_warning_starts_over_after_the_queue_empties(sp2: Door) -> None:
-    """A collision long after the queue emptied without sending is a new wait, not a 5 s one."""
+    """A collision long after the queue emptied without sending is a new wait, not a 10 s one."""
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
     sp2.open().wait(1000).stop().wait(10000)  # the Stop at rest calls the Open off
     sp2.light().wait(100)
-    assert sp2.logs("Line busy for 5s", m) == []
+    assert sp2.logs("Line busy for 10s", m) == []
     assert len(sp2.logs("Collision detected", m)) == 2
 
 
@@ -740,12 +740,12 @@ def test_stopped_at_closed_with_no_motor_on_is_closed(sp2: Door) -> None:
 
 
 def test_position_move_aged_out_calls_off_its_stop(sp2: Door) -> None:
-    """A move to a position dropped after 5 s on a busy line never times its STOP, nor a later Open's."""
+    """A move to a position dropped after 10 s on a busy line never times its STOP, nor a later Open's."""
     sp2.durations(60, 60).sp2_status("STOPPED").line_busy()
     m = sp2.mark()
     sp2.position(0.7)
     assert not sp2.timer_pending("move_to_position")  # timed from the OPEN going out
-    sp2.wait(5100).free_line(100)
+    sp2.wait(10100).free_line(100)
     assert sp2.transmits(m) == []
     sp2.open().wait(200)
     assert sp2.actions(m) == ["OPEN", "OPEN"], sp2.trace(m)
@@ -896,11 +896,12 @@ def test_close_right_after_an_open_sent_while_closing_stops_first(sp2: Door) -> 
 def test_door_command_dropped_while_a_position_move_runs_keeps_its_stop(
     sp2: Door,
 ) -> None:
-    """A queued door command aging out does not call off the move under way: it stops at 50%."""
-    sp2.durations(20, 20).sp2_status("CLOSED")
+    """A queued door command dropped by a stuck line does not call off the move under way: it
+    stops at 50%."""
+    sp2.durations(40, 40).sp2_status("CLOSED")
     m = sp2.mark()
     sp2.position(0.5).wait(300).sp2_status("OPENING").line_busy()
-    sp2.sp2_command(DOOR_ACTION, TOGGLE, 1, 1).wait(5500).free_line(6000)
+    sp2.sp2_command(DOOR_ACTION, TOGGLE, 1, 1).wait(10500).free_line(12000)
     pressed = [t for t in sp2.transmits(m, codes=False) if " byte1=1 " in t]
     assert pressed == [
         "DOOR_ACTION nibble=1 byte1=1 byte2=1",
@@ -1013,25 +1014,25 @@ BUSY_LINE_CASES = [
 
 
 @pytest.mark.parametrize(("presses", "queued", "sent"), BUSY_LINE_CASES)
-def test_no_per_command_age_out_after_4_9_s_busy(
+def test_no_per_command_age_out_after_9_9_s_busy(
     sp2: Door, presses: Presses, queued: int, sent: list[str]
 ) -> None:
-    """A stuck line flushes the whole queue and nothing ages out alone: 4.9 s busy, all of it goes."""
+    """A stuck line flushes the whole queue and nothing ages out alone: 9.9 s busy, all of it goes."""
     sp2.line_busy()
     m = sp2.mark()
     press_all(sp2, presses)
-    sp2.wait(4900).free_line(1000)
+    sp2.wait(9900).free_line(1000)
     assert sp2.transmits(m, codes=False) == sent, sp2.trace(m)
     assert sp2.logs("Line busy", m) == [], queued
 
 
 def test_no_per_command_age_out_on_a_slow_line(sp2: Door) -> None:
-    """A stuck line flushes the whole queue and nothing ages out alone: 14.9 s queued on a slow line."""
+    """A stuck line flushes the whole queue and nothing ages out alone: 29.9 s queued on a slow line."""
     sp2.line_busy()
     m = sp2.mark()
     sp2.light(True).lock(True).query_status()
-    sp2.wait(4900).free_line(100).line_busy().wait(4900).free_line(100).line_busy()
-    sp2.wait(4900).free_line(1000)
+    sp2.wait(9900).free_line(100).line_busy().wait(9900).free_line(100).line_busy()
+    sp2.wait(9900).free_line(1000)
     assert sp2.transmits(m, codes=False) == [
         LIGHT_ON,
         "LOCK nibble=1 byte1=0 byte2=0",
@@ -1041,35 +1042,35 @@ def test_no_per_command_age_out_on_a_slow_line(sp2: Door) -> None:
 
 
 @pytest.mark.parametrize(("presses", "queued", "sent"), BUSY_LINE_CASES)
-def test_line_busy_5_s_drops_everything(
+def test_line_busy_10_s_drops_everything(
     sp2: Door, presses: Presses, queued: int, sent: list[str]
 ) -> None:
-    """A line busy 5 s means the opener is gone: everything queued is dropped, with one warning."""
+    """A line busy 10 s means the opener is gone: everything queued is dropped, with one warning."""
     sp2.line_busy()
     m = sp2.mark()
     press_all(sp2, presses)
-    sp2.wait(5100).free_line(1000)
+    sp2.wait(10100).free_line(1000)
     assert sp2.transmits(m, codes=False) == [], sent
     assert sp2.log_texts("Line busy", m) == [
-        f"W Line busy for 5s, GDO connected? Dropping {queued} queued commands"
+        f"W Line busy for 10s, GDO connected? Dropping {queued} queued commands"
     ]
 
 
-def test_line_busy_5_s_drops_a_press_release_too(sp2: Door) -> None:
+def test_line_busy_10_s_drops_a_press_release_too(sp2: Door) -> None:
     """The release waiting behind a press that went out is part of what a stuck line drops."""
     sp2.sp2_status("CLOSED")
     m = sp2.mark()
-    sp2.open().transmit().line_busy().wait(5300).free_line(1000)
+    sp2.open().transmit().line_busy().wait(10300).free_line(1000)
     assert sp2.transmits(m, codes=False) == [OPEN_PRESS], sp2.trace(m)
     assert sp2.log_texts("Line busy", m) == [
-        "W Line busy for 5s, GDO connected? Dropping 1 queued commands"
+        "W Line busy for 10s, GDO connected? Dropping 1 queued commands"
     ]
 
 
 def test_line_busy_before_a_release_drops_the_release_and_the_close_since(
     sp2: Door,
 ) -> None:
-    """The 5 s clock runs whatever packet is blocked, a release too: a line gone for a minute
+    """The 10 s clock runs whatever packet is blocked, a release too: a line gone for a minute
     after an Open sends neither its release nor the STOP of a Close pressed since, and the CLOSE
     that waited behind that STOP is not sent once the line is back. (An Open pressed again
     while the first is unanswered queues nothing.)"""
@@ -1079,7 +1080,7 @@ def test_line_busy_before_a_release_drops_the_release_and_the_close_since(
     sp2.sp2_status("STOPPED").wait(4000)
     assert sp2.transmits(m, codes=False) == [OPEN_PRESS], sp2.trace(m)
     assert sp2.log_texts("Line busy", m) == [
-        "W Line busy for 5s, GDO connected? Dropping 2 queued commands"
+        "W Line busy for 10s, GDO connected? Dropping 2 queued commands"
     ]
 
 
@@ -1095,3 +1096,27 @@ def test_toggle_held_by_the_closing_delay_replaces_an_open_queued_on_a_busy_line
         "DOOR_ACTION nibble=2 byte1=1 byte2=1",
         "DOOR_ACTION nibble=2 byte1=0 byte2=1",
     ], sp2_delay.trace(m)
+
+
+def test_line_busy_10_s_drops_the_stop_and_the_close_behind_it(sp2: Door) -> None:
+    """Close while opening on a line gone for 10 s: neither its STOP nor its CLOSE goes out
+    later, and the next Close works once the line is back."""
+    sp2.obstruction_sensor().sp2_status("OPENING").line_busy()
+    m = sp2.mark()
+    sp2.close().wait(10100).free_line(100)
+    sp2.sp2_status("OPEN").wait(4000)
+    assert sp2.transmits(m, codes=False) == [], sp2.trace(m)
+    sp2.close().wait(500)
+    assert sp2.transmits(m, codes=False) == [CLOSE_PRESS, CLOSE_RELEASE], sp2.trace(m)
+
+
+def test_line_busy_warning_comes_again_for_each_wait(sp2: Door) -> None:
+    """The warning is not latched: each command that waits 10 s on a stuck line warns again, so
+    logs read hours later still show it."""
+    sp2.line_busy()
+    m = sp2.mark()
+    sp2.light(True).wait(10100).light(False).wait(10100)
+    assert (
+        sp2.log_texts("Line busy", m)
+        == ["W Line busy for 10s, GDO connected? Dropping 1 queued commands"] * 2
+    )

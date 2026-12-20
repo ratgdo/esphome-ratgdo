@@ -181,7 +181,8 @@ void Secplus2Door<Host>::line_busy_(uint32_t now)
         this->line_busy_since_ms_ = now;
         ESP_LOGV(TAG, "Collision detected, waiting to send packet");
     } else if (ms_since(this->line_busy_since_ms_, now) >= LINE_BUSY_WARN_MS) {
-        // The opener is gone: nothing queued is wanted by the time it is back, a STOP included
+        // The opener is gone: nothing queued is wanted by the time it is back, a STOP included.
+        // Not latched: each wait on a stuck line warns again, so logs read later still show it
         ESP_LOGW(TAG, "Line busy for %us, GDO connected? Dropping %u queued commands", static_cast<unsigned>(LINE_BUSY_WARN_MS / 1000),
             static_cast<unsigned>(this->queue_.size() + this->queue_.has_door() + this->door_flags_.release_pending));
         this->door_flags_.release_pending = false;
