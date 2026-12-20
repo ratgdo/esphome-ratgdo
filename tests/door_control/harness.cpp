@@ -816,13 +816,6 @@ void dc_sp1_rx(FakeHost* h, int req, int resp)
 }
 // A light command, as the light entity sends it: 0 off, 1 on, 2 toggle
 void dc_light(FakeHost* h, int action) { h->protocol_.light_action(static_cast<esphome::ratgdo::LightAction>(action)); }
-// A command byte from the transmit queue reaches the front: it goes out on the bus unless dropped
-void dc_sp1_sent(FakeHost* h, int cmd)
-{
-    if (h->protocol_.prepare_send(esphome::ratgdo::secplus1::to_CommandType(static_cast<uint8_t>(cmd), esphome::ratgdo::secplus1::CommandType::UNKNOWN))) {
-        h->protocol_.transmit_byte(cmd);
-    }
-}
 // to_CommandType() on a request byte, with def as the value for anything unknown
 int dc_sp1_to_command_type(int value, int def)
 {
@@ -842,6 +835,15 @@ void dc_sp1_toggle_lock(FakeHost* h) { h->protocol_.toggle_lock(); }
 void dc_sp1_run(FakeHost* h, uint32_t ms)
 {
     for (uint32_t i = 0; i < ms; i++) {
+        h->protocol_.transmit_if_due();
+        h->advance(1);
+    }
+}
+// ms of Secplus1::loop() on a busy bus: other traffic keeps arriving, so nothing may be sent
+void dc_sp1_run_busy(FakeHost* h, uint32_t ms)
+{
+    for (uint32_t i = 0; i < ms; i++) {
+        h->protocol_.last_rx_ = esphome::millis();
         h->protocol_.transmit_if_due();
         h->advance(1);
     }

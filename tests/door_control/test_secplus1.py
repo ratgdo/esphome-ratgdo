@@ -429,7 +429,6 @@ def test_0x37_poll_injects_a_status_query(sp1: Door) -> None:
 
 
 LIGHT_PRESS = 0x32
-LIGHT_RELEASE = 0x33
 # QUERY_OTHER_STATUS answers: bit 2 is the light
 LIGHT_OFF = 0x00
 LIGHT_ON = 0x04
@@ -453,25 +452,23 @@ PRESS_AND_RELEASES = [(0, "32"), (250, "33"), (500, "33")]
 def test_light_press_is_followed_by_two_releases(sp1: Door) -> None:
     """A single release lets some openers turn the light back about a second later; a wall panel
     keeps sending the release, so ratgdo sends it twice."""
-    m = sp1.mark()
-    sp1.transmitted(LIGHT_PRESS)
-    assert sp1.transmits(m) == [
-        "TOGGLE_LIGHT_RELEASE in 250",
-        "TOGGLE_LIGHT_RELEASE in 500",
-    ]
+    _light_polls(sp1, LIGHT_OFF)
+    m, start = sp1.mark(), sp1.now
+    sp1.light("ON").run(1000)
+    assert _sent_at(sp1, m, start) == PRESS_AND_RELEASES, sp1.trace(m)
 
 
 def test_light_status_settles_before_it_is_published(sp1: Door) -> None:
     """The opener's light status bounces while the light toggles. Polls within 2 s of the last
-    light byte are not published; the first one after it is, without waiting for a second."""
+    light byte (the second release, 500 ms after the press) are not published; the first one
+    after it is, without waiting for a second."""
     _light_polls(sp1, LIGHT_OFF)
     m = sp1.mark()
-    sp1.transmitted(LIGHT_PRESS).wait(250).transmitted(LIGHT_RELEASE)
-    sp1.wait(250).transmitted(LIGHT_RELEASE)
+    sp1.light("ON").run(501)
     for answer in (LIGHT_ON, LIGHT_ON, LIGHT_OFF, LIGHT_OFF, LIGHT_ON, LIGHT_ON):
-        sp1.wait(300).rx(0x3A, answer)
+        sp1.run(300).rx(0x3A, answer)
     assert sp1.reports(m, "light") == [], sp1.trace(m)
-    sp1.wait(300).rx(0x3A, LIGHT_ON)
+    sp1.run(300).rx(0x3A, LIGHT_ON)
     assert sp1.reports(m, "light") == ["light ON"], sp1.trace(m)
 
 
@@ -481,9 +478,9 @@ def test_light_command_while_settling(sp1: Door, second: str, presses: int) -> N
     light back off, and OFF right after ON turns it back off."""
     _light_polls(sp1, LIGHT_OFF)
     m = sp1.mark()
-    sp1.light("ON").transmitted(LIGHT_PRESS).wait(300).rx(0x3A, LIGHT_ON)
-    sp1.wait(700).light(second)
-    assert sp1.toggles(m, "TOGGLE_LIGHT_PRESS") == presses, sp1.trace(m)
+    sp1.light("ON").run(300).rx(0x3A, LIGHT_ON)
+    sp1.run(700).light(second).run(2000)
+    assert sp1.sent(m).count("32") == presses, sp1.trace(m)
 
 
 def test_light_on_then_off_before_the_press_goes_out_sends_nothing(sp1: Door) -> None:
@@ -568,7 +565,7 @@ def test_light_press_echo_is_not_motion(sp1: Door, before: int, action: str) -> 
     """On ESP32 ratgdo reads back its own light press; that is not a motion event."""
     _light_polls(sp1, before)
     m = sp1.mark()
-    sp1.light(action).transmitted(LIGHT_PRESS).rx(LIGHT_PRESS)
+    sp1.light(action).run(1).rx(LIGHT_PRESS)
     assert sp1.reports(m, "motion") == [], sp1.trace(m)
 
 
@@ -585,9 +582,7 @@ def test_panel_light_press_after_the_echo_is_motion(sp1: Door) -> None:
     light status is still settling, is motion."""
     _light_polls(sp1, LIGHT_ON)
     m = sp1.mark()
-    sp1.light("OFF").transmitted(LIGHT_PRESS).rx(LIGHT_PRESS)
-    sp1.wait(250).transmitted(LIGHT_RELEASE).wait(250).transmitted(LIGHT_RELEASE)
-    sp1.wait(500).rx(LIGHT_PRESS)
+    sp1.light("OFF").run(1).rx(LIGHT_PRESS).run(999).rx(LIGHT_PRESS)
     assert sp1.reports(m, "motion") == ["motion DETECTED"], sp1.trace(m)
 
 
@@ -596,27 +591,42 @@ def test_retried_light_on_while_the_press_waits_sends_one_toggle(sp1: Door) -> N
     undo the state asked for, or a retried ON queues a second press that turns the light back off."""
     _light_polls(sp1, LIGHT_OFF)
     m = sp1.mark()
-    sp1.light("ON").wait(2100).rx(0x3A, LIGHT_OFF).wait(300).rx(0x3A, LIGHT_OFF)
+    sp1.light("ON").run_busy(2100).rx(0x3A, LIGHT_OFF).run_busy(300).rx(0x3A, LIGHT_OFF)
     sp1.light("ON")
     assert sp1.toggles(m, "TOGGLE_LIGHT_PRESS") == 1, sp1.trace(m)
-    # The press goes out: its settle window starts then, and the opener's ON is published after it
-    sp1.transmitted(LIGHT_PRESS).wait(300).rx(0x3A, LIGHT_ON)
+    # The press and its releases go out; the settle window runs from the last release (500 ms
+    # after the press), and the opener's ON is published after it
+    sp1.run(300).rx(0x3A, LIGHT_ON)
     assert sp1.reports(m, "light") == [], sp1.trace(m)
-    sp1.wait(2000).rx(0x3A, LIGHT_ON)
+    sp1.run(2300).rx(0x3A, LIGHT_ON)
     assert sp1.reports(m, "light") == ["light ON"], sp1.trace(m)
+    assert sp1.sent(m) == ["32", "33", "33"], sp1.trace(m)
+
+
+def test_light_releases_held_by_a_busy_bus_keep_the_state_asked_for(sp1: Door) -> None:
+    """The press goes out but a busy bus holds its releases past 2 s: polls of the old state
+    meanwhile are still held, so a retried ON sends nothing and the light ends on."""
+    _light_polls(sp1, LIGHT_OFF)
+    m = sp1.mark()
+    sp1.light("ON").run(1).run_busy(2500)
+    _light_polls(sp1, LIGHT_OFF)
+    sp1.light("ON").run(2000)
+    assert sp1.reports(m, "light") == [], sp1.trace(m)
+    assert sp1.sent(m) == ["32", "33", "33"], sp1.trace(m)
 
 
 def test_first_light_status_after_settling_is_published(sp1: Door) -> None:
-    """A reading after the window that differs from the last held one is published at once."""
+    """A reading after the window that differs from the last held one is published at once. The
+    window runs 2 s from the second release, which goes out 500 ms after the press."""
     _light_polls(sp1, LIGHT_OFF)
     m = sp1.mark()
-    sp1.transmitted(LIGHT_PRESS).wait(1900).rx(0x3A, LIGHT_OFF)
-    sp1.wait(200).rx(0x3A, LIGHT_ON)
+    sp1.light("ON").run(2400).rx(0x3A, LIGHT_OFF)
+    sp1.run(200).rx(0x3A, LIGHT_ON)
     assert sp1.reports(m, "light") == ["light ON"], sp1.trace(m)
     # Back to two polls to confirm a change
-    sp1.wait(300).rx(0x3A, LIGHT_OFF)
+    sp1.run(300).rx(0x3A, LIGHT_OFF)
     assert sp1.reports(m, "light") == ["light ON"], sp1.trace(m)
-    sp1.wait(300).rx(0x3A, LIGHT_OFF)
+    sp1.run(300).rx(0x3A, LIGHT_OFF)
     assert sp1.reports(m, "light") == ["light ON", "light OFF"], sp1.trace(m)
 
 
