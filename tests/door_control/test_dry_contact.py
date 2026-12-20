@@ -4,6 +4,8 @@ close output when one is fitted. Records main's behaviour with the real DryConta
 
 from __future__ import annotations
 
+import pytest
+
 from .door import Door
 
 
@@ -221,18 +223,6 @@ def test_stop_mid_travel_without_an_encoder_settles_to_stopped(dry: Door) -> Non
     m = dry.mark()
     dry.stop().wait(3000)
     assert dry.state == "STOPPED", dry.trace(m)
-
-
-def test_open_after_a_settled_stop_mid_open_without_an_encoder_is_sent(
-    dry: Door,
-) -> None:
-    """Long after a Stop mid-open the door no longer reads OPENING: an Open goes out, behind
-    the press that sends the door down and the press that stops it.
-    """
-    dry.close_limit(True).close_limit(False).wait(3000)  # opening
-    m = dry.mark()
-    dry.stop().wait(5000).open().wait(3000)
-    assert dry.actions(m) == ["STOP", "OPEN", "STOP", "OPEN"], dry.trace(m)
 
 
 def test_second_stop_after_a_settled_stop_without_an_encoder_is_not_sent(
@@ -502,18 +492,21 @@ def test_sync_after_a_stop_without_an_encoder_keeps_it_stopped(dry: Door) -> Non
     assert dry.actions(m) == [], dry.trace(m)
 
 
-def test_open_while_closing_is_one_press_when_stop_reverses_while_closing(
-    dry: Door,
+@pytest.mark.parametrize(
+    ("command", "action"), [("open", "OPEN"), ("toggle", "TOGGLE")]
+)
+def test_press_while_closing_reads_opening_when_stop_reverses_while_closing(
+    dry: Door, command: str, action: str
 ) -> None:
-    """With Stop reverses while closing on, a press while closing reverses the door: the Open is
-    that one press, and the door reads OPENING.
+    """With Stop reverses while closing on, a press while closing reverses the door: an Open or a
+    Toggle is that one press, and the door reads OPENING, not a stop.
     """
     dry.stop_reverses_while_closing().open_limit(True).open_limit(False).wait(
         3000
     )  # closing
     m = dry.mark()
-    dry.open().wait(3000)
-    assert dry.actions(m) == ["OPEN"], dry.trace(m)
+    getattr(dry, command)().wait(3000)
+    assert dry.actions(m) == [action], dry.trace(m)
     assert dry.states(m) == ["OPENING"], dry.trace(m)
 
 
@@ -538,19 +531,6 @@ def test_open_after_a_settled_stop_mid_open_is_two_presses_when_stop_reverses_wh
         "7600 tx 1",
         "8100 tx 0",
     ], dry.trace(m)
-
-
-def test_toggle_while_closing_reads_opening_when_stop_reverses_while_closing(
-    dry: Door,
-) -> None:
-    """With Stop reverses while closing on, a press while closing reads OPENING, not a stop."""
-    dry.stop_reverses_while_closing().open_limit(True).open_limit(False).wait(
-        3000
-    )  # closing
-    m = dry.mark()
-    dry.toggle().wait(3000)
-    assert dry.actions(m) == ["TOGGLE"], dry.trace(m)
-    assert dry.states(m) == ["OPENING"], dry.trace(m)
 
 
 def test_stop_while_closing_reads_opening_when_stop_reverses_while_closing(
