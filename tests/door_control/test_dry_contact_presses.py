@@ -228,7 +228,7 @@ def test_command_just_after_the_release_waits_for_the_gap(dry: Door) -> None:
 
 
 def test_command_after_the_release_goes_out_at_once(dry: Door) -> None:
-    """Unchanged from before #822: a Stop a second after the Close is pressed when it comes."""
+    """The control for #822: a Stop a second after the Close is pressed when it comes."""
     stopped_mid_close(dry)
     m = dry.mark()
     start = dry.now

@@ -15,11 +15,14 @@
 namespace esphome::ratgdo::secplus1 {
 
 template <typename Host>
+void Secplus1Transmit<Host>::enqueue_transmit(CommandType cmd)
+{
+    this->host_()->pending_tx_.push(TxCommand { cmd, millis() });
+}
+
+template <typename Host>
 void Secplus1Transmit<Host>::enqueue_transmit(CommandType cmd, uint32_t time)
 {
-    if (time == 0) {
-        time = millis();
-    }
     this->host_()->pending_tx_.push(TxCommand { cmd, time });
 }
 
@@ -30,7 +33,7 @@ optional<CommandType> Secplus1Transmit<Host>::pending_tx()
         return { };
     }
     auto cmd = this->host_()->pending_tx_.top();
-    if (cmd.time > millis()) {
+    if (!due_by(cmd.time, millis())) {
         return { };
     }
     return cmd.request;
