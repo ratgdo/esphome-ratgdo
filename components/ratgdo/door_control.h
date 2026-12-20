@@ -69,13 +69,7 @@ public:
 #ifdef PROTOCOL_DRYCONTACT
     // The opener reversed the door on its own (an obstruction): a command waiting for a stop, or
     // a correction of a wrong-way start, no longer applies
-    void opener_reversed()
-    {
-        this->clear_pending_();
-#ifdef RATGDO_USE_ENCODER
-        this->host_()->enc_intended_dir_ = 0;
-#endif
-    }
+    void opener_reversed();
 #endif
     // The cover's saved position at boot. At 0 the door is taken as not seen leaving CLOSED: an
     // opener stopped at the limit before the restart answers STOPPED there
