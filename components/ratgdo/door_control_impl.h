@@ -360,6 +360,13 @@ void DoorControl<Host>::arm_pending_expiry_()
 #ifdef PROTOCOL_SECPLUSV2
         // Past the STOP's answer window: a report at rest from before it now counts
         const DoorState state = *this->host_()->door_state;
+        if (at_rest_(state) && this->press_unanswered_()) {
+            // Another door press went out after the STOP and supersedes what waited behind it;
+            // left pending, nothing would time it
+            ESP_LOGD(TAG, "A press went out after the STOP, dropping the pending command");
+            this->clear_pending_();
+            return;
+        }
         if (at_rest_(state)) {
             this->door_at_rest_(state);
             return;

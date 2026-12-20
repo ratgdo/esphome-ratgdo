@@ -880,6 +880,18 @@ def test_open_and_toggle_go_out_from_a_stopped_shown_closed(
     assert _pressed(sp2, m) == [press_packet(action)], sp2.trace(m)
 
 
+def test_press_after_the_stop_drops_what_waits_when_the_wait_ends(sp2: Door) -> None:
+    """Another door press goes out after the STOP while a Close waits behind it. When the wait
+    for the STOP's answer ends, that press is still unanswered: the Close is dropped, not left
+    waiting with no timer for a later report to send it."""
+    sp2.obstruction_sensor().sp2_status("STOPPED")
+    sp2.open().wait(80).close().wait(2200)
+    sp2.sp2_command(DOOR_ACTION, OPEN, 1, 1).wait(3000)
+    m = sp2.mark()
+    sp2.sp2_status("STOPPED").wait(1000)
+    assert "CLOSE" not in sp2.actions(m), sp2.trace(m)
+
+
 def test_stopped_at_closed_with_no_motor_on_is_closed(sp2: Door) -> None:
     """The Stop beat the motor: the door never left CLOSED, and nothing follows."""
     sp2.obstruction_sensor().sp2_status("CLOSED")
