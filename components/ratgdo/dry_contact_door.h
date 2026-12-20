@@ -62,6 +62,17 @@ protected:
     Host* host_() { return static_cast<Host*>(this); }
     // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
     auto* parent_() { return this->host_()->ratgdo_; }
+    // Whether the door closes, as far as an obstruction goes: with an encoder, also once it has
+    // counted the opener's reversal as a wrong-way start and the correction of the close waits
+    bool closing_()
+    {
+#ifdef RATGDO_USE_ENCODER
+        if (this->parent_()->correcting_a_close()) {
+            return true;
+        }
+#endif
+        return *this->parent_()->door_state == DoorState::CLOSING;
+    }
 
     // Learned obstruction pulse rate, see beam_break()
     float pulse_average_ { 0 }; // pulses per check period, 0 until learned

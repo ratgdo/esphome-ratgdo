@@ -303,3 +303,39 @@ def test_a_dip_in_an_encoder_reported_close_is_a_beam_break(dc: Door) -> None:
     dc.wait(5000)
     assert dc.state != "CLOSING"
     assert not dc.beam_break(10)
+
+
+def test_a_dip_after_the_encoder_counts_the_reversal_is_a_beam_break(dc: Door) -> None:
+    """The encoder counts the opener's reversal before the brief beam break ends: the dip still
+    reads as one, and its report cancels the wrong-way correction, so the door runs up to OPEN.
+    """
+    dc.obstruction_sensor().calibrated(at=50)
+    learn(dc)
+    m = dc.mark()
+    dc.close().steps(4, -1, 300).wait(300).steps(3, +1, 150)
+    assert dc.logs("Wrong direction detected (wanted close, got opening)", m), dc.trace(
+        m
+    )
+    assert dc.beam_break(10), dc.trace(m)
+    dc.obstruction()  # obstruction_loop() publishes the beam break
+    dc.wait(150).steps(45, +1, 150)
+    for gap in (300, 500, 800, 1300, 2000, 2600):
+        dc.wait(gap - 1).steps(1, +1)
+    dc.wait(6000)
+    assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+    assert dc.state == "OPEN", dc.trace(m)
+
+
+def test_a_dip_while_opening_with_an_encoder_is_not_a_beam_break(dc: Door) -> None:
+    """An Open runs on through the same dip: only a close, or its correction, reverses."""
+    dc.obstruction_sensor().calibrated(at=50)
+    learn(dc)
+    m = dc.mark()
+    dc.open().steps(10, +1, 150)
+    assert not dc.beam_break(10), dc.trace(m)
+    dc.wait(150).steps(34, +1, 150)
+    for gap in (300, 500, 800, 1300, 2000, 2600):
+        dc.wait(gap - 1).steps(1, +1)
+    dc.wait(6000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+    assert dc.states(m) == ["OPENING", "OPEN"], dc.trace(m)
