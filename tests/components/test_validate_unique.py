@@ -52,6 +52,11 @@ PLATFORM_TYPES = [
     ),
     ("number", "client_id", "Only one number of type 'client_id' is allowed"),
     ("sensor", "openings", "Only one sensor of type 'openings' is allowed"),
+    (
+        "text_sensor",
+        "ttc_state",
+        "Only one text_sensor of type 'ttc_state' is allowed",
+    ),
 ]
 
 

@@ -22,6 +22,7 @@ from .door import (
     STATUS_QUERY_PACKET,
     STOP,
     TOGGLE,
+    TTC_GET_STATE,
     Door,
     press_nibble,
     press_packet,
@@ -167,6 +168,8 @@ QUERY_MEANINGS = [
     pytest.param(GET_PAIRED_DEVICES, 1, 1, JUMP, id="GET_PAIRED_DEVICES"),
     pytest.param(CLEAR_PAIRED_DEVICES, 0, 2, [], id="CLEAR_PAIRED_DEVICES"),
     pytest.param(SET_TTC, 0, 2, [], id="SET_TTC"),
+    # Merged, but an opener without TTC never answers it, so it is no sync probe
+    pytest.param(TTC_GET_STATE, 1, 1, [], id="TTC_GET_STATE"),
     pytest.param(LIGHT, TOGGLE, 2, [], id="LIGHT_TOGGLE"),
 ]
 QUERY_MEANING_ARGS = ("type_", "nibble", "copies", "jump")
