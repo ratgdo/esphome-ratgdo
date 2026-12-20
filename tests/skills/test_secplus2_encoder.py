@@ -629,3 +629,163 @@ def test_c5_redoes_its_setup_and_needs_ratgdo_closed(tmp_path, capsys, monkeypat
     assert "VERDICT c5a-up3-before: INVALID" in out
     assert "VERDICT c5a-up3-after: INVALID" in out
     assert "ratgdo not CLOSED with a count after the reset" in out
+
+
+LOADED = "[D][ratgdo:729]: Encoder: loaded cal min=0 max=120 last=3 min_cal=3 max_cal=1"
+
+
+def test_parse_loaded_cal_reads_ratgdo_s_boot_line():
+    assert drv.parse_loaded_cal(["[I][app:100]: Running", LOADED]) == {
+        "min": 0,
+        "max": 120,
+        "last": 3,
+        "min_cal": 3,
+        "max_cal": 1,
+    }
+    neg = "[D][ratgdo:729]: Encoder: loaded cal min=-120 max=0 last=-3 min_cal=7 max_cal=1"
+    assert drv.parse_loaded_cal([LOADED, neg])["min"] == -120
+    assert (
+        drv.parse_loaded_cal(["[D][ratgdo:732]: Encoder: no saved calibration"]) is None
+    )
+
+
+def test_loaded_cal_problem_needs_the_line_and_the_written_values():
+    want = {"min": 0, "max": 120, "last": 3, "min_cal": 3, "max_cal": 1}
+    assert drv.loaded_cal_problem([LOADED], want) is None
+    assert drv.loaded_cal_problem([LOADED], None) is None
+    assert "no `Encoder: loaded cal`" in drv.loaded_cal_problem([], want)
+    assert "not the one written" in drv.loaded_cal_problem(
+        [LOADED], {**want, "last": 4}
+    )
+
+
+@pytest.mark.parametrize(
+    ("loaded", "verdict"),
+    [
+        (LOADED, "VERDICT c8b: PASS"),
+        (LOADED.replace("last=3", "last=0"), "VERDICT c8b: INVALID"),
+        ("[D][ratgdo:732]: Encoder: no saved calibration", "VERDICT c8b: INVALID"),
+    ],
+)
+def test_a_saved_boot_case_trusts_only_the_restored_calibration(
+    tmp_path, capsys, monkeypatch, loaded, verdict
+):
+    run = new_run(tmp_path)
+    run.closed_end, run.cal = 0, [0, 120]
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    async def seen(*_args, **_kwargs):
+        return True
+
+    async def a_action(name, **values):
+        if name == "set_saved_encoder":
+            run.ev(
+                "A",
+                "LOG",
+                f"[I][fakeenc:000]: saved encoder pref min={values['mn']} max={values['mx']} "
+                f"last={values['last']} min_cal={values['min_cal']} "
+                f"max_cal={values['max_cal']} ok=1",
+            )
+
+    async def capture_boot(_name):
+        return 0, [loaded, "[D][ratgdo:165]: Door state=STOPPED"]
+
+    monkeypatch.setattr(drv.asyncio, "sleep", nothing)
+    monkeypatch.setattr(run, "reset_closed", nothing)
+    monkeypatch.setattr(run, "wait_for", seen)
+    monkeypatch.setattr(run, "capture_boot", capture_boot)
+    monkeypatch.setattr(run.a, "action", a_action)
+    monkeypatch.setattr(run.b, "action", nothing)
+    asyncio.run(run.boot_case("c8b", **drv.boot_case_args("c8b")))
+    run.f.close()
+    assert verdict in capsys.readouterr().out
+
+
+class FakeClient:
+    def __init__(self, dev, drop_on_press=False):
+        self.dev, self.drop_on_press = dev, drop_on_press
+        self.pressed = []
+        self.disconnected = False
+
+    def button_command(self, key):
+        self.pressed.append((key, self.dev.closing))
+        if self.drop_on_press:
+            # the device drops the connection as it restarts, before restart() goes on
+            asyncio.get_running_loop().create_task(self.dev.on_stop(False))
+
+    async def disconnect(self):
+        self.disconnected = True
+
+
+def test_restart_marks_its_own_drop_before_pressing(tmp_path, monkeypatch):
+    run = new_run(tmp_path)
+    dev = run.a
+    opens = []
+
+    async def open_(tries=60):
+        opens.append(tries)
+        dev.closing = False
+        dev.connected = True
+
+    async def verbose(timeout=5):
+        return True
+
+    async def main():
+        old = FakeClient(dev, drop_on_press=True)
+        dev.c, dev.connected = old, True
+        dev.ent["btn:Restart"] = argparse.Namespace(key=9)
+        # a reopen task left over from an earlier drop must not race restart's own open()
+        stale = asyncio.get_running_loop().create_task(asyncio.sleep(3600))
+        dev.reopening = stale
+        await dev.restart()
+        return old, stale
+
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(dev, "open", open_)
+    monkeypatch.setattr(dev, "verbose", verbose)
+
+    async def short_sleep(*_args):
+        await real_sleep(0)
+
+    monkeypatch.setattr(drv.asyncio, "sleep", short_sleep)
+    old, stale = asyncio.run(main())
+    run.f.close()
+    assert old.pressed == [(9, True)]
+    assert old.disconnected
+    assert stale.cancelled()
+    assert opens == [60]
+    assert not dev.closing
+    assert not any("connection lost" in e[3] for e in run.events)
+
+
+def test_reopen_retries_when_the_select_fails_on_a_new_drop(tmp_path, monkeypatch):
+    run = new_run(tmp_path)
+    dev = run.a
+    opens = []
+    calls = []
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    async def open_(tries=60):
+        opens.append(tries)
+        dev.connected = True
+
+    async def verbose(timeout=5):
+        calls.append(1)
+        if len(calls) == 1:
+            dev.connected = False
+            raise ConnectionError("dropped before the select went out")
+        return True
+
+    monkeypatch.setattr(drv.asyncio, "sleep", nothing)
+    monkeypatch.setattr(dev, "open", open_)
+    monkeypatch.setattr(dev, "verbose", verbose)
+    asyncio.run(dev.reopen())
+    run.f.close()
+    texts = [e[3] for e in run.events]
+    assert len(opens) == 2
+    assert any("Log level select failed" in t for t in texts)
+    assert texts[-1] == "reconnected"

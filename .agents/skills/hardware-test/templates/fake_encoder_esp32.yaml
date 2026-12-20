@@ -5,7 +5,8 @@
 #   burst(n, dir): n cycles back to back (0.4 ms per phase), several steps inside one 100 ms read.
 #   set_saved_encoder(mn, mx, last, min_cal, max_cal): writes ratgdo's saved encoder calibration (same
 #   struct and key) and syncs it, for boot cases with a saved count off an end; ratgdo saves the count
-#   only when it learns or snaps an end. Restart right after: ratgdo saves over it at its next end.
+#   only when it learns or snaps an end. Restart right after: ratgdo saves over it at its next end. A
+#   static_assert pins the struct layout; the driver checks ratgdo's `Encoder: loaded cal` boot line.
 # It writes no preference unless set_saved_encoder is called. Never add this to a build for a board on a
 # real opener.
 switch:
@@ -109,7 +110,18 @@ api:
         max_cal: int
       then:
         - lambda: |-
-            auto pref = global_preferences->make_preference<esphome::ratgdo::RATGDOEncoderSettings>(fnv1_hash("ratgdo_encoder"));
-            esphome::ratgdo::RATGDOEncoderSettings s{(int16_t) mn, (int16_t) mx, (int16_t) last, (uint8_t) min_cal, (uint8_t) max_cal};
+            using Settings = esphome::ratgdo::RATGDOEncoderSettings;
+            // the layout in components/ratgdo/ratgdo.h; a change there must fail this build, not shift fields
+            static_assert(sizeof(Settings) == 8 && offsetof(Settings, min) == 0 && offsetof(Settings, max) == 2
+                    && offsetof(Settings, last) == 4 && offsetof(Settings, min_calibrated) == 6
+                    && offsetof(Settings, max_calibrated) == 7,
+                "RATGDOEncoderSettings changed: update set_saved_encoder");
+            auto pref = global_preferences->make_preference<Settings>(fnv1_hash("ratgdo_encoder"));
+            Settings s { };
+            s.min = (int16_t)mn;
+            s.max = (int16_t)mx;
+            s.last = (int16_t)last;
+            s.min_calibrated = (uint8_t)min_cal;
+            s.max_calibrated = (uint8_t)max_cal;
             bool ok = pref.save(&s) && global_preferences->sync();
             ESP_LOGI("fakeenc", "saved encoder pref min=%d max=%d last=%d min_cal=%d max_cal=%d ok=%d", (int) mn, (int) mx, (int) last, (int) min_cal, (int) max_cal, ok);

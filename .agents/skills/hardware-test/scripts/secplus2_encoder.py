@@ -112,6 +112,10 @@ BOOT_LINES = re.compile(
 SAVED_PREF = re.compile(
     r"saved encoder pref min=(-?\d+) max=(-?\d+) last=(-?\d+) min_cal=(\d+) max_cal=(\d+) ok=(\d)"
 )
+# ratgdo's set_encoder_sensor() boot line with the calibration it restored from preferences
+LOADED_CAL = re.compile(
+    r"Encoder: loaded cal min=(-?\d+) max=(-?\d+) last=(-?\d+) min_cal=(\d+) max_cal=(\d+)"
+)
 # ratgdo's `Encoder: CLOSED boundary snapped to 0 (min=0 max=119)` (or OPEN, or extended)
 BOUNDS = re.compile(
     r"boundary (?:snapped|extended) to -?\d+ \(min=(-?\d+) max=(-?\d+)\)"
@@ -287,6 +291,25 @@ def parse_saved_pref(text: str) -> dict[str, int] | None:
         return None
     keys = ("min", "max", "last", "min_cal", "max_cal", "ok")
     return dict(zip(keys, map(int, m.groups()), strict=True))
+
+
+def parse_loaded_cal(lines: list[str]) -> dict[str, int] | None:
+    """The last `Encoder: loaded cal min=.. max=.. last=.. min_cal=.. max_cal=..` in a boot capture."""
+    keys = ("min", "max", "last", "min_cal", "max_cal")
+    for line in reversed(lines):
+        if m := LOADED_CAL.search(line):
+            return dict(zip(keys, map(int, m.groups()), strict=True))
+    return None
+
+
+def loaded_cal_problem(lines: list[str], want: dict[str, int] | None) -> str | None:
+    """Why the boot did not restore a calibration (or not `want`, the values written), or None."""
+    got = parse_loaded_cal(lines)
+    if got is None:
+        return "no `Encoder: loaded cal` boot line: no saved calibration was restored"
+    if want is not None and got != want:
+        return f"restored calibration {got} is not the one written {want}"
+    return None
 
 
 def boot_states(lines: list[str]) -> list[str]:
@@ -540,7 +563,8 @@ class Dev:
             self.svc = {s.name: s for s in svcs}
             self.c.subscribe_states(self.on_state)
             self.c.subscribe_logs(self.on_log, log_level=LogLevel.LOG_LEVEL_VERBOSE)
-        except Exception:
+        # BaseException: a reopen task cancelled here must not leave a second subscribed client
+        except BaseException:
             self.closing = True
             with contextlib.suppress(Exception):
                 await self.c.disconnect()
@@ -561,6 +585,7 @@ class Dev:
 
     async def on_stop(self, _expected: bool) -> None:
         self.connected = False
+        # not `expected`: the device's own DisconnectRequest on a reboot sets it too, and that is followed
         if self.closing or (self.reopening and not self.reopening.done()):
             return
         # a Wi-Fi roam scan or a reboot drops the connection; follow the device back
@@ -583,7 +608,11 @@ class Dev:
                     )
                     return
                 continue
-            verbose = self.tag != "A" or await self.verbose()
+            try:
+                verbose = self.tag != "A" or await self.verbose()
+            except Exception as err:  # noqa: BLE001 - dropped before select_command went out
+                self.run.ev(self.tag, "API", f"Log level select failed: {err!r}")
+                verbose = False
             if not self.connected:
                 # dropped again while Verbose was set: on_stop left it to this task
                 self.run.ev(self.tag, "API", "connection lost again, reconnecting")
@@ -597,8 +626,14 @@ class Dev:
 
     async def restart(self) -> None:
         """Press Restart and connect again once the device is back."""
-        await self.button("Restart")
+        await self.require_connected("button Restart")
+        # the drop is this script's own: no reopen task may race the open() below
         self.closing = True
+        if self.reopening and not self.reopening.done():
+            self.reopening.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self.reopening
+        self.c.button_command(self.ent["btn:Restart"].key)
         await asyncio.sleep(3)
         with contextlib.suppress(Exception):
             await self.c.disconnect()
@@ -1341,7 +1376,9 @@ class Run:
             self.mark(
                 f"{name}: saved min={low} max={high} last={last} min_cal={min_cal}"
             )
+            written = {k: v for k, v in want.items() if k != "ok"}
         else:
+            written = None
             if off_steps:
                 await self.steps(off_steps, -self.closed_dir)
                 await asyncio.sleep(off_steps * 0.15 + 0.5)
@@ -1363,6 +1400,9 @@ class Run:
                 None,
                 f"serial capture failed / no boot lines (exit={returncode}, lines={len(lines)})",
             )
+            return
+        if problem := loaded_cal_problem(lines, written):
+            self.verdict(name, m, None, problem)
             return
         states = boot_states(lines)
         shown = states[-1]

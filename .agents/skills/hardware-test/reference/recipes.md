@@ -294,7 +294,9 @@ normal, 7 direction known reverse; ratgdo uses the closed end at boot only with 
 With bit 1 set the case needs the calibration its bit 2 names (3 after `calib`, 7 after `calibrev`), or it
 is INVALID: the saved direction would contradict the saved count. The
 boot cases read the boot over a 45 s serial capture and run their A80 3 s after it ends; the closed mark
-loaded at boot holds until the door moves, so the wait does not change the result. Utility cases:
+loaded at boot holds until the door moves, so the wait does not change the result. Every boot case needs
+ratgdo's `Encoder: loaded cal` line in the capture, with the values `set_saved_encoder` wrote when it wrote
+them, or the case is INVALID: a STOPPED with no calibration loaded proves nothing. Utility cases:
 `closed` (back to CLOSED at the closed end), `query`, `restart`, `sleep<S>`, `sanity`.
 
 Bench facts learned:
