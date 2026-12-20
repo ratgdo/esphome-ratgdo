@@ -1,0 +1,305 @@
+"""Dry contact obstruction checks: while the door closes, a check well below the sensor's learned
+pulse rate is a brief beam break (someone walking through it), which the opener reverses on but
+which still leaves a few pulses, so the zero-pulse obstructed check misses it."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+
+import pytest
+
+from .door import (
+    OBSTRUCTION_PULSES_LOWER_LIMIT,
+    OBSTRUCTION_RATE as RATE,
+    PULSE_AVERAGE_CHECKS as BLOCK,
+    Door,
+)
+
+
+def learn(d: Door, rate: int = RATE, checks: int = BLOCK) -> None:
+    for _ in range(checks):
+        assert not d.beam_break(rate)
+
+
+def closing(d: Door) -> Door:
+    """From the open limit, or from rest anywhere, the door starts to close."""
+    d.open_limit(True).open_limit(False)
+    assert d.state == "CLOSING"
+    return d
+
+
+def leave_open(d: Door) -> Door:
+    """From the open limit, the door starts to close."""
+    d.open_limit(False)
+    assert d.state == "CLOSING"
+    return d
+
+
+def next_close(d: Door) -> Door:
+    """From CLOSED, the door opens and starts the next close."""
+    return closing(d.close_limit(False).wait(10000))
+
+
+def sleep(d: Door) -> None:
+    """The sensor reads asleep, then wakes: checks within 700 ms of the last asleep reading."""
+    assert not d.beam_break(0, awake=False)
+
+
+def checks(d: Door, pulses: Iterable[int]) -> list[bool]:
+    """obstruction_loop() checks every 50 ms, one check for each pulse count."""
+    out = []
+    for count in pulses:
+        out.append(d.beam_break(count))
+        d.wait(50)
+    return out
+
+
+def test_no_beam_break_before_the_rate_is_learned(dry: Door) -> None:
+    closing(dry)
+    learn(dry, checks=BLOCK - 1)
+    assert not dry.beam_break(2)
+
+
+def test_a_dip_while_closing_is_a_beam_break(dry: Door) -> None:
+    closing(dry)
+    learn(dry)
+    assert not dry.beam_break(13)
+    assert dry.beam_break(10)
+    assert dry.beam_break(12)
+    # once reported, a check on the threshold holds it; one above clears it
+    assert dry.beam_break(13)
+    assert not dry.beam_break(14)
+
+
+@pytest.mark.parametrize(
+    ("move", "state"),
+    [
+        (lambda d: d.close_limit(True), "CLOSED"),
+        (lambda d: d.close_limit(True).close_limit(False), "OPENING"),
+    ],
+    ids=["at_rest", "opening"],
+)
+def test_a_dip_while_opening_or_at_rest_is_not_a_beam_break(
+    dry: Door, move: Callable[[Door], Door], state: str
+) -> None:
+    move(dry)
+    assert dry.state == state
+    learn(dry)
+    assert not dry.beam_break(10)
+
+
+@pytest.mark.parametrize(
+    ("pulses", "awake"),
+    [
+        (0, True),  # a sleeping or fully blocked sensor is left to the zero-pulse check
+        (
+            2,
+            False,
+        ),  # a sensor waking up pulses unevenly; the 700 ms settle time covers it
+    ],
+    ids=["no_pulses", "not_settled_awake"],
+)
+def test_a_check_with_no_pulses_or_not_settled_awake_is_not_a_beam_break(
+    dry: Door, pulses: int, awake: bool
+) -> None:
+    closing(dry)
+    learn(dry)
+    assert not dry.beam_break(pulses, awake=awake)
+
+
+def test_a_beam_break_does_not_hold_into_the_next_close(dry: Door) -> None:
+    """A check while the door is not closing ends a run of beam breaks, so a close that ended on
+    one starts the next close without it: a check on the threshold there reads clear."""
+    closing(dry)
+    learn(dry)
+    assert dry.beam_break(10)
+    dry.close_limit(True)
+    assert not dry.beam_break(RATE)
+    next_close(dry)
+    assert not dry.beam_break(13)
+
+
+def test_a_late_check_is_normalized(dry: Door) -> None:
+    """obstruction_loop() runs a check after more than 50 ms; a late one holds more pulses, and
+    only the rate counts."""
+    closing(dry)
+    learn(dry)
+    assert not dry.beam_break(16, elapsed_ms=51)
+    assert not dry.beam_break(19, elapsed_ms=60)
+    assert dry.beam_break(12, elapsed_ms=60)
+
+
+def test_the_rate_follows_a_slower_sensor_while_the_door_is_at_rest(dry: Door) -> None:
+    """A replaced or realigned sensor that pulses slower must not read as a beam break on every
+    close from then on: checks at rest feed the rate even when they are well below it."""
+    dry.close_limit(True)
+    learn(dry)
+    learn(dry, rate=8)
+    next_close(dry)
+    assert not dry.beam_break(8)
+    assert dry.beam_break(4)
+
+
+def test_beam_breaks_stay_out_of_the_rate(dry: Door) -> None:
+    """Walk-throughs, each a few checks long, never pull the rate down however many there are."""
+    closing(dry)
+    learn(dry)
+    for _ in range(BLOCK):
+        assert all(dry.beam_break(2) for _ in range(6))
+        assert not dry.beam_break(RATE)
+    assert dry.beam_break(10)
+
+
+def test_checks_too_sparse_to_read_clear_do_not_feed_the_rate(dry: Door) -> None:
+    dry.close_limit(True)
+    learn(dry)
+    for _ in range(BLOCK):
+        dry.beam_break(OBSTRUCTION_PULSES_LOWER_LIMIT)
+    closing(dry.close_limit(False))
+    assert dry.beam_break(10)
+
+
+def test_a_sensor_that_slept_keeps_its_rate_for_the_next_close(dry: Door) -> None:
+    """A sensor that sleeps while the opener is idle wakes at the start of every move: its rate
+    carries over, so a beam break early in the close is still reported."""
+    dry.close_limit(True)
+    dry.close_limit(False)  # opening, sensor awake
+    learn(dry)
+    dry.open_limit(True)
+    sleep(dry)
+    leave_open(dry)
+    assert dry.beam_break(4)
+
+
+def test_a_slower_sensor_that_sleeps_is_learned_while_the_door_opens(dry: Door) -> None:
+    """A sensor replaced or realigned to pulse slower, that sleeps at rest, gives checks to learn
+    from only while the door moves: the next open takes its rate, so closes after it are right."""
+    dry.close_limit(True)
+    dry.close_limit(False)
+    learn(dry)
+    dry.open_limit(True)
+    sleep(dry)
+    dry.open_limit(False).wait(10000).close_limit(True)
+    sleep(dry)
+    dry.close_limit(False)  # opening with the slower sensor
+    assert dry.state == "OPENING"
+    learn(dry, rate=8)
+    dry.open_limit(True)
+    sleep(dry)
+    leave_open(dry)
+    assert not dry.beam_break(8)
+    assert dry.beam_break(4)
+
+
+def test_a_300ms_dip_while_closing_is_reported_throughout_and_clears(dry: Door) -> None:
+    """A 200 Hz sensor (10 per check) dipping to 100 Hz for 300 ms while the door closes, as on
+    the bench."""
+    dry.open_limit(True)
+    learn(dry, rate=10)
+    leave_open(dry)
+    assert checks(dry, [10] * 20) == [False] * 20
+    assert checks(dry, [5] * 6) == [True] * 6
+    assert checks(dry, [10] * 10) == [False] * 10
+
+
+def test_a_sensor_slowing_just_before_a_close_clears_within_a_second(dry: Door) -> None:
+    """The bench case: a 200 Hz sensor (10 per check) drops to 120 Hz (6 per check) 1 s before a
+    close, too late for the 2 s average. Pulsing steadily below the rate for longer than anyone
+    takes to walk through the beam is a slower sensor, not a beam break: it is learned and the
+    rest of the 7 s close reads clear, not obstructed until the door reaches CLOSED."""
+    dry.open_limit(True)
+    learn(dry, rate=10)
+    checks(dry, [6] * 20)  # at rest, the rate drops
+    leave_open(dry)
+    reported = checks(dry, [6] * 140)
+    assert reported[:19] == [True] * 19, reported
+    assert not any(reported[19:]), reported
+    dry.close_limit(True)
+    assert dry.state == "CLOSED"
+    # the slower rate is the baseline now: a dip below it on the next close is still caught
+    next_close(dry)
+    assert dry.beam_break(2)
+
+
+@pytest.mark.parametrize("phase", [0, 1, 2])
+def test_a_sensor_slowing_to_the_threshold_reports_one_obstruction(
+    dry: Door, phase: int
+) -> None:
+    """The repeat bench run: a 200 Hz sensor (10 per check) drops to 120 Hz 1 s before a close,
+    and its checks count 5 to 7 against a threshold of 7. Those landing on 7 must neither restart
+    the relearn nor clear the report between the others: one obstruction at most, then the rate
+    is learned and the rest of the 7 s close reads clear."""
+    dry.open_limit(True)
+    learn(dry, rate=10)
+    pattern = ([5, 6, 7] * 200)[phase:]
+    checks(dry, pattern[:20])  # at rest, the rate drops
+    closing(dry.open_limit(False))
+    reported = checks(dry, pattern[20:160])
+    events = sum(1 for a, b in zip([False, *reported], reported) if b and not a)
+    assert events <= 1, reported
+    assert not any(reported[40:]), reported
+
+
+def test_a_slower_sensor_after_a_walk_through_is_learned_from_its_own_checks(
+    dry: Door,
+) -> None:
+    """Someone walks through the beam, then the sensor slows to 8 per check during the same
+    close. The rate is learned from the beam break checks only, not the clear checks between
+    them, so the close reads clear after the first relearn instead of a second one 1 s later."""
+    dry.open_limit(True)
+    learn(dry)
+    leave_open(dry)
+    assert checks(dry, [8]) == [True]
+    assert checks(dry, [RATE] * 28) == [False] * 28
+    reported = checks(dry, [8] * 60)
+    assert reported[:19] == [True] * 19, reported
+    assert not any(reported[19:]), reported
+
+
+def test_clear_checks_do_not_pull_a_relearned_rate_down(dry: Door) -> None:
+    """A brief beam break, clear checks, then a near blockage: the near blockage is not learned
+    (its checks alone are too few pulses), so the rate stays and a later dip is still caught."""
+    dry.open_limit(True)
+    learn(dry, rate=10)
+    leave_open(dry)
+    assert checks(dry, [2]) == [True]
+    assert checks(dry, [10] * 26) == [False] * 26
+    assert checks(dry, [2] * 20) == [True] * 20
+    assert checks(dry, [10] * 10) == [False] * 10
+    assert checks(dry, [5] * 6) == [True] * 6
+
+
+def test_a_dip_then_a_near_blockage_does_not_pull_the_rate_down(dry: Door) -> None:
+    """A six-check dip, clear checks, then a near blockage: the beam break checks alone are too
+    few pulses to learn, so the rate stays and a later dip is still caught."""
+    dry.open_limit(True)
+    learn(dry, rate=10)
+    leave_open(dry)
+    assert checks(dry, [5] * 6) == [True] * 6
+    assert checks(dry, [10] * 29) == [False] * 29
+    assert checks(dry, [2] * 20) == [True] * 20
+    assert checks(dry, [10] * 10) == [False] * 10
+    assert checks(dry, [5] * 6) == [True] * 6
+
+
+def test_a_near_blockage_held_while_closing_is_never_learned(dry: Door) -> None:
+    """A beam blocked all but a pulse or two for longer than 1 s keeps reading as a beam break:
+    learning a rate that low would leave no check that could read as one."""
+    dry.open_limit(True)
+    learn(dry, rate=10)
+    closing(dry.open_limit(False))
+    assert checks(dry, [2] * 60) == [True] * 60
+    assert checks(dry, [10] * 10) == [False] * 10
+    assert checks(dry, [5] * 6) == [True] * 6
+
+
+def test_a_dip_in_an_encoder_reported_close_is_a_beam_break(dc: Door) -> None:
+    """With an encoder the closing state comes from its steps, not a limit switch."""
+    learn(dc)
+    dc.steps(3, -1, gap=150)
+    assert dc.state == "CLOSING"
+    assert dc.beam_break(10)
+    assert not dc.beam_break(RATE)
+    dc.wait(5000)
+    assert dc.state != "CLOSING"
+    assert not dc.beam_break(10)
