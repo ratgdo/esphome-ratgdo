@@ -747,3 +747,25 @@ def test_line_busy_5_s_drops_the_stop_and_the_close_behind_it(sp2: Door) -> None
     opener.run(TRAVEL_MS + 5000)
     assert presses(sp2, m) == [OPEN, CLOSE]
     assert opener.state == sp2.state == "CLOSED"
+
+
+@pytest.mark.parametrize(
+    ("start", "command", "end"),
+    [
+        pytest.param("OPEN", "close", "CLOSED", id="toggle_while_closing_then_close"),
+        pytest.param("CLOSED", "open", "OPEN", id="toggle_while_opening_then_open"),
+    ],
+)
+def test_command_right_after_a_toggle_of_a_moving_door_goes_out(
+    sp2: Door, start: str, command: str, end: str
+) -> None:
+    """A Toggle stops a moving door: until the opener answers, the way it goes is unknown, so the
+    same command again still moves the door to where it asked."""
+    opener, _ = setup_door(sp2, start, sensors=True, busy=False)
+    getattr(sp2, command)()
+    opener.run(1500)
+    sp2.toggle()
+    opener.run(300)
+    getattr(sp2, command)()
+    opener.run(TRAVEL_MS + 5000)
+    assert opener.state == sp2.state == end

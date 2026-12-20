@@ -802,10 +802,11 @@ template <typename Host>
 DoorState DoorControl<Host>::effective_state_()
 {
 #ifdef PROTOCOL_SECPLUSV2
-    // The newest press unanswered goes ahead of a report from before it, a move included
-    const DoorState direction = this->host_()->door_press_.direction;
-    if (direction != DoorState::UNKNOWN && this->press_unanswered_()) {
-        return direction;
+    // The newest press unanswered goes ahead of a report from before it, a move included. A
+    // user's Toggle of a moving door leaves the way unknown: it stops or reverses it
+    const auto& press = this->host_()->door_press_;
+    if ((press.direction != DoorState::UNKNOWN || press.action == DoorAction::TOGGLE) && this->press_unanswered_()) {
+        return press.direction;
     }
 #endif
     return *this->host_()->door_state;
