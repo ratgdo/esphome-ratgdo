@@ -24,7 +24,8 @@ public:
     // and goes out as a press of its own once the line has been low PRESS_RELEASE_MS. The last
     // action to wait is the one sent
     void door_action(DoorAction action);
-    // DoorControl calls off a door command not yet sent; none waits here
+    // DoorControl calls off a door command not yet sent. A press waiting for the one before it
+    // (waiting_) is not called off here yet, see #836
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     void set_open_limit(bool state);
     void set_close_limit(bool state);
