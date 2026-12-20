@@ -52,14 +52,17 @@ void DryContactDoor<Host>::send_door_state()
     this->parent_()->received(this->host_()->door_state_);
 }
 
-// The limit switches only report the ends of travel: the reversal is reported here
 template <typename Host>
 void DryContactDoor<Host>::obstruction_changed(ObstructionState state)
 {
     if (state == ObstructionState::OBSTRUCTED && *this->parent_()->door_state == DoorState::CLOSING) {
-        this->parent_()->cancel_pending_on_obstruction();
+        this->parent_()->opener_reversed();
+#ifndef RATGDO_USE_ENCODER
+        // The limit switches only report the ends of travel: the reversal is reported here. An
+        // encoder counts it
         this->host_()->door_state_ = DoorState::OPENING;
         this->parent_()->received(this->host_()->door_state_);
+#endif
     }
 }
 

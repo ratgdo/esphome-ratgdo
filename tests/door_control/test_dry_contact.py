@@ -552,3 +552,15 @@ def test_obstruction_while_a_press_is_pending_stays_opening(
     assert dry.actions(m) == [], dry.trace(m)
     dry.open_limit(True)
     assert dry.state == "OPEN", dry.trace(m)
+
+
+def test_obstruction_reversal_with_an_encoder_is_not_corrected(dc: Door) -> None:
+    """The opener reverses the closing door: the encoder counts it up, and the board neither
+    stops it as a wrong-way start nor closes it again once it rests.
+    """
+    dc.obstruction_sensor().calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(4, -1, 300)
+    dc.obstruction().steps(6, +1, 300).wait(15000)
+    assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+    assert dc.door_position == 0.52, dc.trace(m)

@@ -529,11 +529,8 @@ async def to_code(config):
 
     # RATGDOComponent::setup() subscribes to door_state
     subscribe_door_state()
-    # DryContact::setup() subscribes to obstruction_state without an encoder
-    if (
-        config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT
-        and CONF_ENCODER_SENSOR not in config
-    ):
+    # DryContact::setup() subscribes to obstruction_state
+    if config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
         subscribe_obstruction_state()
 
     # Emit observable subscriber count defines after all children register
