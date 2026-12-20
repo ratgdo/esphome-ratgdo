@@ -105,16 +105,6 @@ _SCHEMAS[CONF_DISTANCE] = (
 )
 
 
-def _no_countdown(config: ConfigType) -> ConfigType:
-    """The countdown sensor (it only moved on the opener's minute broadcasts) is replaced."""
-    if isinstance(config, dict) and config.get(CONF_TYPE) == "ttc_countdown":
-        raise cv.Invalid(
-            "The ttc_countdown sensor is replaced by the ttc_close_at text sensor "
-            "(platform: ratgdo, type: ttc_close_at), which shows when auto close happens"
-        )
-    return config
-
-
 def _mark_distance(config: ConfigType) -> ConfigType:
     """Let the log level select offer the distance option when a distance sensor is configured."""
     if config[CONF_TYPE] == CONF_DISTANCE:
@@ -123,7 +113,6 @@ def _mark_distance(config: ConfigType) -> ConfigType:
 
 
 CONFIG_SCHEMA = cv.All(
-    _no_countdown,
     cv.typed_schema(_SCHEMAS, key=CONF_TYPE, lower=True),
     unique_type_validator("sensor", "sensor"),
     _mark_distance,

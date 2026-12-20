@@ -10,10 +10,7 @@ from esphome.types import ConfigType
 import pytest
 
 from components.ratgdo.select import final_validate as select_validate
-from components.ratgdo.sensor import (
-    CONFIG_SCHEMA as SENSOR_SCHEMA,
-    final_validate as sensor_validate,
-)
+from components.ratgdo.sensor import final_validate as sensor_validate
 from components.ratgdo.switch import final_validate as switch_validate
 from components.ratgdo.text_sensor import (
     CONFIG_SCHEMA as TEXT_SENSOR_SCHEMA,
@@ -108,11 +105,6 @@ def test_close_at_is_a_timestamp_on_the_time_component() -> None:
 
 def test_close_at_takes_a_time_id() -> None:
     assert _close_at(time_id="sntp_time")["time_id"].id == "sntp_time"
-
-
-def test_countdown_sensor_names_its_replacement() -> None:
-    with pytest.raises(cv.Invalid, match="type: ttc_close_at"):
-        SENSOR_SCHEMA({"type": "ttc_countdown", "name": "x", "ratgdo_id": "hub"})
 
 
 def test_state_is_diagnostic() -> None:
