@@ -949,8 +949,14 @@ void DoorControl<Host>::door_move_to_position(float position)
 {
     // The move replaces what was not sent yet; a position close is held back again
     this->supersede_unsent_();
-    // Moving, or a STOP on its way: (stop first, then) move once the door is at rest
-    if (this->moving_(*this->host_()->door_state) || this->host_()->door_pending_ != DoorPending::NONE) {
+    // Moving, or a STOP on its way: (stop first, then) move once the door is at rest. A press still
+    // unanswered counts as moving, unless it went the way this move goes: that press then goes out
+    // again, which also recovers a missed one
+    const DoorState state = this->effective_state_();
+    const bool again = state != *this->host_()->door_state
+        && ((state == DoorState::OPENING && position > *this->host_()->door_position)
+            || (state == DoorState::CLOSING && position < *this->host_()->door_position));
+    if ((this->moving_(state) && !again) || this->host_()->door_pending_ != DoorPending::NONE) {
         this->host_()->door_pending_position_ = position;
         this->stop_then_(DoorPending::POSITION);
         return;

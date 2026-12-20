@@ -861,6 +861,20 @@ def test_second_position_move_sends_its_open_again(sp2: Door) -> None:
     assert pressed == [press_packet(OPEN)] * 2
 
 
+@pytest.mark.parametrize("down", [0.0, 0.2], ids=["same", "lower"])
+def test_position_move_against_an_unanswered_press_stops_first(
+    sp2: Door, down: float
+) -> None:
+    """After an Open from part way, a move to the same position or a lower one before OPENING is
+    reported stops the door first."""
+    sp2.durations(20, 20).sp2_status("CLOSED").position(0.5).wait(300)
+    sp2.sp2_status("OPENING").wait(10000).sp2_status("STOPPED").wait(1000)
+    sp2.open().wait(300)
+    m = sp2.mark()
+    sp2.position(sp2.door_position - down).wait(300)
+    assert sp2.actions(m) == ["STOP"], sp2.trace(m)
+
+
 def test_open_repeated_within_a_second_unanswered_goes_out_again(sp2: Door) -> None:
     """The opener never answers an OPEN at OPEN: the second one is sent like the first."""
     sp2.sp2_status("OPEN")
