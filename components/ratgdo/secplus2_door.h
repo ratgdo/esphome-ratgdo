@@ -103,6 +103,8 @@ protected:
     }
 
     Host* host_() { return static_cast<Host*>(this); }
+    // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
+    auto* parent_() { return this->host_()->ratgdo_; }
 };
 
 } // namespace esphome::ratgdo::secplus2

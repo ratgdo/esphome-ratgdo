@@ -25,7 +25,7 @@ template <typename Host>
 void Secplus2Door<Host>::door_command(DoorAction action)
 {
     this->send_command(Command(CommandType::DOOR_ACTION, static_cast<uint8_t>(action), 1, 1), IncrementRollingCode::NO, [this, action]() {
-        this->host_()->ratgdo_->set_timeout(150, [this, action] {
+        this->parent_()->set_timeout(150, [this, action] {
             this->host_()->send_command(Command(CommandType::DOOR_ACTION, static_cast<uint8_t>(action), 0, 1));
         });
     });
@@ -34,11 +34,11 @@ void Secplus2Door<Host>::door_command(DoorAction action)
 template <typename Host>
 void Secplus2Door<Host>::status_received(const Command& cmd)
 {
-    this->host_()->ratgdo_->received(to_DoorState(cmd.nibble, DoorState::UNKNOWN));
-    this->host_()->ratgdo_->received(to_LightState((cmd.byte2 >> 1) & 1, LightState::UNKNOWN));
-    this->host_()->ratgdo_->received(to_LockState((cmd.byte2 & 1), LockState::UNKNOWN));
-    this->host_()->ratgdo_->received(to_ObstructionState((cmd.byte1 >> 6) & 1, ObstructionState::UNKNOWN));
-    this->host_()->ratgdo_->received(to_LearnState((cmd.byte2 >> 5) & 1, LearnState::UNKNOWN));
+    this->parent_()->received(to_DoorState(cmd.nibble, DoorState::UNKNOWN));
+    this->parent_()->received(to_LightState((cmd.byte2 >> 1) & 1, LightState::UNKNOWN));
+    this->parent_()->received(to_LockState((cmd.byte2 & 1), LockState::UNKNOWN));
+    this->parent_()->received(to_ObstructionState((cmd.byte1 >> 6) & 1, ObstructionState::UNKNOWN));
+    this->parent_()->received(to_LearnState((cmd.byte2 >> 5) & 1, LearnState::UNKNOWN));
 }
 
 } // namespace esphome::ratgdo::secplus2
