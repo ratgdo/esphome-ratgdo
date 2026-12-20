@@ -86,8 +86,11 @@ body:
     attributes:
       label: ratgdo board
       options:
-        - v2.0
-        - v2.5
+        - v2.0 (ESP8266 D1 Mini or D1 Mini lite)
+        - v2.0 (ESP32 D1 Mini)
+        - v2.0 (ESP32 Lolin S2 Mini)
+        - v2.5 (ESP8266 D1 Mini or D1 Mini lite)
+        - v2.5 (ESP32 D1 Mini)
         - v2.5i
         - v2.52i
         - v2.53i
@@ -112,7 +115,7 @@ body:
     attributes:
       label: Logs while pressing Open
       description: |
-        Set the **Log level** selector to Verbose (or build with the logger at DEBUG),
+        Set the **Log level** selector to Verbose (or build with the logger at VERBOSE),
         then press Open and paste the logs from a few seconds before until a few
         seconds after.
       render: text
