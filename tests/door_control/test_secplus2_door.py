@@ -1,6 +1,7 @@
 """Security+ 2.0 packets with the real Secplus2Door: a door command is a press packet, then a
 release packet 150 ms after the press went out, and a STATUS packet carries the door, light, lock,
-obstruction and learn states. Records main's behaviour; test_secplus.py covers DoorControl on top."""
+obstruction and learn states. Records main's behaviour; test_secplus.py covers DoorControl on top.
+Tests marked known_bug are cases main gets wrong, written as the behaviour wanted."""
 
 from __future__ import annotations
 
@@ -52,18 +53,17 @@ def test_release_follows_the_press_once_it_is_sent(sp2: Door) -> None:
     ]
 
 
-def test_command_while_a_packet_waits_is_dropped(sp2: Door) -> None:
-    """send_command() drops a door command while another packet is pending, without its release."""
+@known_bug("send_command() drops a door command while another packet waits")
+def test_toggle_while_a_stop_waits_replaces_it(sp2: Door) -> None:
+    """A toggle sent while a STOP waits on a busy line takes its place: the last press wins."""
     sp2.sp2_status("OPENING").line_busy()
     m = sp2.mark()
     sp2.stop().toggle()
     sp2.line_busy(False).transmit().wait(1000)
-    assert sp2.actions(m) == ["STOP", "TOGGLE"]
     assert sp2.transmits(m) == [
-        "DOOR_ACTION nibble=3 byte1=1 byte2=1 code=0",
-        "DOOR_ACTION nibble=3 byte1=0 byte2=1 code=0",
+        "DOOR_ACTION nibble=2 byte1=1 byte2=1 code=0",
+        "DOOR_ACTION nibble=2 byte1=0 byte2=1 code=0",
     ]
-    # The dropped TOGGLE used no rolling code: the next command gets the following one
     m = sp2.mark()
     sp2.sp2_status("STOPPED").open().wait(1000)
     assert [t.split(" ")[-1] for t in sp2.transmits(m)] == ["code=1", "code=1"]
@@ -140,3 +140,89 @@ def test_status_packet_clear_bits(sp2: Door) -> None:
         "obstruction CLEAR",
         "learn INACTIVE",
     ]
+
+
+@known_bug("send_command() drops a packet sent while another one waits")
+def test_commands_on_a_busy_line_all_go_out_in_order(sp2: Door) -> None:
+    """A light and a lock sent while the line is busy both go out, with consecutive codes."""
+    sp2.line_busy()
+    m = sp2.mark()
+    sp2.light().lock()
+    sp2.line_busy(False).transmit().wait(1000)
+    assert sp2.transmits(m) == [
+        "LIGHT nibble=1 byte1=0 byte2=0 code=0",
+        "LOCK nibble=1 byte1=0 byte2=0 code=1",
+    ]
+
+
+@known_bug("send_command() sends a packet as soon as the last one went out")
+def test_commands_sent_together_go_out_150_ms_apart(sp2: Door) -> None:
+    m = sp2.mark()
+    sp2.light().lock().wait(1000)
+    assert [f"{e.t} {e.text}" for e in sp2.since(m, "tx")] == [
+        "1000 LIGHT nibble=1 byte1=0 byte2=0 code=0",
+        "1150 LOCK nibble=1 byte1=0 byte2=0 code=1",
+    ]
+
+
+@known_bug("a door command sent while a light packet waits is dropped")
+def test_open_while_a_light_waits_goes_out(sp2: Door) -> None:
+    """The door press goes out first, its release 150 ms later, then the light."""
+    sp2.sp2_status("CLOSED").line_busy()
+    m = sp2.mark()
+    sp2.light().open()
+    sp2.line_busy(False).transmit().wait(1000)
+    assert sp2.transmits(m) == [
+        "DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
+        "DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
+        "LIGHT nibble=1 byte1=0 byte2=0 code=1",
+    ]
+
+
+@known_bug(
+    "a Stop sent while a light packet waits is dropped, so the door keeps moving"
+)
+def test_stop_while_a_light_waits_goes_out(sp2: Door) -> None:
+    sp2.sp2_status("OPENING").line_busy()
+    m = sp2.mark()
+    sp2.light().stop()
+    sp2.line_busy(False).transmit().wait(1000)
+    assert sp2.transmits(m) == [
+        "DOOR_ACTION nibble=3 byte1=1 byte2=1 code=0",
+        "DOOR_ACTION nibble=3 byte1=0 byte2=1 code=0",
+        "LIGHT nibble=1 byte1=0 byte2=0 code=1",
+    ]
+
+
+@known_bug(
+    "a Stop right after an Open logs that the door is not moving and sends nothing"
+)
+def test_stop_right_after_an_open_stops_the_door_after_its_release(sp2: Door) -> None:
+    """The door still reads CLOSED, but the Open went out: the Stop is a STOP."""
+    sp2.sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.open().wait(50).stop().wait(1000)
+    assert sp2.transmits(m) == [
+        "DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
+        "DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
+        "DOOR_ACTION nibble=3 byte1=1 byte2=1 code=1",
+        "DOOR_ACTION nibble=3 byte1=0 byte2=1 code=1",
+    ]
+    assert sp2.logs("not moving", m) == []
+
+
+@known_bug(
+    "a Stop before the opener reports OPENING is dropped, and the door opens fully"
+)
+def test_stop_before_the_opener_reports_opening_stops_the_door(sp2: Door) -> None:
+    """Open from CLOSED, then Stop 1 s later while the opener has not reported the move yet."""
+    sp2.sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.open().wait(1000).stop().wait(1000)
+    assert [f"{e.t} {e.text}" for e in sp2.since(m, "tx")] == [
+        "1000 DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
+        "1150 DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
+        "2000 DOOR_ACTION nibble=3 byte1=1 byte2=1 code=1",
+        "2150 DOOR_ACTION nibble=3 byte1=0 byte2=1 code=1",
+    ]
+    assert sp2.logs("not moving", m) == []
