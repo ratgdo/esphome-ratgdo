@@ -190,4 +190,9 @@ bool ttc_limit_is_option(uint16_t seconds);
 // limit is unknown
 size_t ttc_limit_option_shown(TtcState state, uint16_t seconds);
 
+// Obstruction sensor checks (obstruction_loop(), and the dry contact beam break check)
+static constexpr uint32_t OBSTRUCTION_CHECK_PERIOD = 50; // ms
+static constexpr uint32_t OBSTRUCTION_PULSES_LOWER_LIMIT = 3; // pulses in a check for an awake sensor
+static constexpr uint32_t ASLEEP_SETTLE_MS = 700; // after the sensor last read asleep, before an obstruction is reported
+
 } // namespace esphome::ratgdo
