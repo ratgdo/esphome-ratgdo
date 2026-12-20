@@ -18,6 +18,7 @@ from .door import (
     OFF,
     ON,
     OPEN,
+    SET_TTC,
     STATUS_QUERY_PACKET,
     STOP,
     TOGGLE,
@@ -154,6 +155,41 @@ def test_repeated_queries_merge_only_at_the_tail(q: Queue) -> None:
         "LIGHT nibble=1 byte1=0 byte2=0",
         STATUS_QUERY_PACKET,
     ]
+
+
+# Each command's two query meanings, kept apart: a repeat at the tail is dropped (CommandQueue's
+# Kind::QUERY, so one copy is left of two), and one left unanswered during a sync moves the rolling
+# code on (Secplus2Door::is_sync_probe_)
+JUMP = ["W Sync unanswered, rolling code +60"]
+QUERY_MEANINGS = [
+    pytest.param(GET_STATUS, 0, 1, JUMP, id="GET_STATUS"),
+    pytest.param(GET_OPENINGS, 0, 1, JUMP, id="GET_OPENINGS"),
+    pytest.param(GET_PAIRED_DEVICES, 1, 1, JUMP, id="GET_PAIRED_DEVICES"),
+    pytest.param(CLEAR_PAIRED_DEVICES, 0, 2, [], id="CLEAR_PAIRED_DEVICES"),
+    pytest.param(SET_TTC, 0, 2, [], id="SET_TTC"),
+    pytest.param(LIGHT, TOGGLE, 2, [], id="LIGHT_TOGGLE"),
+]
+QUERY_MEANING_ARGS = ("type_", "nibble", "copies", "jump")
+
+
+@pytest.mark.parametrize(QUERY_MEANING_ARGS, QUERY_MEANINGS)
+def test_repeat_merges_only_for_queries(
+    q: Queue, type_: int, nibble: int, copies: int, jump: list[str]
+) -> None:
+    q.add(type_, nibble)
+    q.add(type_, nibble)
+    assert len(q.contents()) == copies
+
+
+@pytest.mark.parametrize(QUERY_MEANING_ARGS, QUERY_MEANINGS)
+def test_only_an_unanswered_sync_probe_moves_the_code_on(
+    sp2: Door, type_: int, nibble: int, copies: int, jump: list[str]
+) -> None:
+    """Only a sync query left unanswered says the opener may be ignoring our code."""
+    sp2.sync_start().sp2_command(type_, nibble).wait(1500)
+    m = sp2.mark()
+    sp2.sync_pass()
+    assert sp2.log_texts("rolling code", m) == jump
 
 
 def test_query_after_a_clear_is_kept(q: Queue) -> None:
