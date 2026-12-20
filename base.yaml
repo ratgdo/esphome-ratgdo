@@ -26,6 +26,10 @@ text_sensor:
     type: ttc_state
     name: "Auto close state"
     icon: mdi:timer-outline
+  - platform: ratgdo
+    id: ${id_prefix}_ttc_close_at
+    type: ttc_close_at
+    name: "Auto close at"
 
 ratgdo:
   id: ${id_prefix}
@@ -69,10 +73,6 @@ sensor:
     entity_category: diagnostic
     name: "Paired Devices"
     icon: mdi:remote
-  - platform: ratgdo
-    id: ${id_prefix}_ttc_countdown
-    type: ttc_countdown
-    name: "Auto close countdown"
 
 lock:
   - platform: ratgdo
@@ -116,7 +116,7 @@ switch:
   - platform: ratgdo
     id: "${id_prefix}_hold_auto_close"
     type: hold_auto_close
-    name: "Hold auto close"
+    name: "Auto close hold"
     icon: mdi:timer-pause-outline
 
 binary_sensor:

@@ -53,9 +53,8 @@ TYPES = {
     "paired_devices_keypads": _Type("Paired Keypads", cg.uint8),
     "paired_devices_wall_controls": _Type("Paired Wall Controls", cg.uint8),
     "paired_devices_accessories": _Type("Paired Accessories", cg.uint8),
-    # The opener's auto close limit and countdown in seconds; the countdown only while counting
+    # The opener's auto close limit in seconds
     "ttc_limit": _Type("TTC Limit", cg.uint16, ttc=True),
-    "ttc_countdown": _Type("TTC Countdown", cg.uint16, ttc=True),
 }
 
 # One generated function per published type, subscribed through the hub's set_<type>_publisher()
@@ -87,7 +86,6 @@ def _ttc_seconds_schema(icon: str, **kwargs) -> cv.Schema:
 _SCHEMAS["ttc_limit"] = _ttc_seconds_schema(
     "mdi:timer-cog-outline", entity_category=ENTITY_CATEGORY_DIAGNOSTIC
 )
-_SCHEMAS["ttc_countdown"] = _ttc_seconds_schema("mdi:timer-sand")
 # Distance and encoder have classes of their own
 _SCHEMAS[CONF_ENCODER] = sensor.sensor_schema(RATGDOEncoderSensor).extend(
     RATGDO_CLIENT_SCHMEA
@@ -107,6 +105,16 @@ _SCHEMAS[CONF_DISTANCE] = (
 )
 
 
+def _no_countdown(config: ConfigType) -> ConfigType:
+    """The countdown sensor (it only moved on the opener's minute broadcasts) is replaced."""
+    if isinstance(config, dict) and config.get(CONF_TYPE) == "ttc_countdown":
+        raise cv.Invalid(
+            "The ttc_countdown sensor is replaced by the ttc_close_at text sensor "
+            "(platform: ratgdo, type: ttc_close_at), which shows when auto close happens"
+        )
+    return config
+
+
 def _mark_distance(config: ConfigType) -> ConfigType:
     """Let the log level select offer the distance option when a distance sensor is configured."""
     if config[CONF_TYPE] == CONF_DISTANCE:
@@ -115,6 +123,7 @@ def _mark_distance(config: ConfigType) -> ConfigType:
 
 
 CONFIG_SCHEMA = cv.All(
+    _no_countdown,
     cv.typed_schema(_SCHEMAS, key=CONF_TYPE, lower=True),
     unique_type_validator("sensor", "sensor"),
     _mark_distance,

@@ -291,7 +291,7 @@ public:
     void set_paired_devices_accessories_publisher(void (*fn)(uint8_t)) { this->subscribe_paired_accessories(fn); }
     // TTC state text sensor and hold switch, the same way
     void set_ttc_state_publisher(void (*fn)(TtcState)) { this->subscribe_ttc_state(fn); }
-    // TTC limit sensor and auto close time select, and the TTC countdown sensor, the same way
+    // TTC limit sensor and auto close time select, and the "Auto close at" text sensor, the same way
     void set_ttc_limit_publisher(void (*fn)(uint16_t)) { this->subscribe_ttc_limit(fn); }
     void set_ttc_countdown_publisher(void (*fn)(uint16_t)) { this->subscribe_ttc_countdown(fn); }
     // Lock, light and learn switch platforms, the same way. Like every subscribe_*(), these deliver from

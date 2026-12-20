@@ -196,6 +196,28 @@ bool ttc_limit_is_option(uint16_t seconds);
 // state is disabled
 size_t ttc_limit_option_shown(TtcState state, uint16_t seconds);
 
+// The "Auto close at" text sensor's value: when the opener will close, as its countdown and the
+// clock give it, in ISO 8601 UTC ("2026-12-20T21:45:13+00:00"), which Home Assistant shows as a
+// time (device_class timestamp). A numeric sensor would not do: it is a float32 on the API, about
+// 128 s steps for epoch seconds
+class TtcCloseAt {
+public:
+    // The text and its terminator
+    static constexpr size_t TEXT_SIZE = 26;
+    // A clock before this (2019-01-01) is not set yet
+    static constexpr uint32_t MIN_VALID_EPOCH = 1546300800;
+    // A countdown broadcast this close to the time shown moves nothing (the opener sends one about
+    // every 63 s, and the seconds it reports are rounded)
+    static constexpr uint32_t RESYNC_S = 2;
+    // A countdown (TTC_SECONDS_UNKNOWN when not counting) at clock now (epoch seconds; 0 when not
+    // set). Returns -1 when nothing changes, 0 for unknown (publish an empty text, which Home
+    // Assistant shows as unknown), otherwise the length of the time written to text
+    int update(uint16_t countdown, uint32_t now, char (&text)[TEXT_SIZE]);
+
+protected:
+    uint32_t epoch_ { 0 }; // the time shown; 0 for none
+};
+
 // Obstruction sensor checks (obstruction_loop(), and the dry contact beam break check)
 static constexpr uint32_t OBSTRUCTION_CHECK_PERIOD = 50; // ms
 static constexpr uint32_t OBSTRUCTION_PULSES_LOWER_LIMIT = 3; // pulses in a check for an awake sensor

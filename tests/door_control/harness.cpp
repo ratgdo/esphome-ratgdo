@@ -372,8 +372,16 @@ namespace ratgdo {
                 event("publish limit %d", s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s));
                 this->select_event_(true);
             });
-            this->ttc_countdown.subscribe(
-                [](uint16_t s) { event("publish countdown %d", s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s)); });
+            // The countdown sensor, and the "Auto close at" text sensor as RATGDOCloseAtTextSensor
+            // shows it from clock_ ("publish close_at <time>", or "unknown" for an empty text)
+            this->ttc_countdown.subscribe([this](uint16_t s) {
+                event("publish countdown %d", s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s));
+                char text[TtcCloseAt::TEXT_SIZE];
+                const int len = this->close_at_.update(s, this->clock_now_(), text);
+                if (len >= 0) {
+                    event("publish close_at %s", len == 0 ? "unknown" : text);
+                }
+            });
 #endif
 #ifdef RATGDO_USE_ENCODER
             this->encoder_sensor_ = &this->sensor_;
@@ -392,6 +400,12 @@ namespace ratgdo {
             }
         }
         size_t select_shown_ { TTC_LIMIT_OPTION_COUNT };
+        TtcCloseAt close_at_;
+        // The time component's clock: UTC epoch seconds when dc_set_clock() set it, moving on with
+        // the test's time; 0 until set
+        uint32_t clock_epoch_ { 0 };
+        uint32_t clock_set_ms_ { 0 };
+        uint32_t clock_now_() const { return this->clock_epoch_ == 0 ? 0 : this->clock_epoch_ + (millis() - this->clock_set_ms_) / 1000; }
 #endif
 
         // Members DoorControl reaches through host_(), as in RATGDOComponent
@@ -913,6 +927,12 @@ int dc_const(const char* name)
 void dc_sp2_motor_on(FakeHost* h)
 {
     h->motor_state = esphome::ratgdo::MotorState::ON;
+}
+// The time component's clock, in UTC epoch seconds (0: not set); it moves with the test's time
+void dc_set_clock(FakeHost* h, uint32_t epoch)
+{
+    h->clock_epoch_ = epoch;
+    h->clock_set_ms_ = esphome::millis();
 }
 // The line is busy: packets wait until dc_sp2_transmit()
 void dc_sp2_line_busy(FakeHost* h, int busy) { h->protocol_.line_busy = busy; }

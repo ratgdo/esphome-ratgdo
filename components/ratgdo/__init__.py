@@ -98,7 +98,6 @@ OBSERVED_BY_TYPE = {
     "paired_devices_wall_controls": "paired_wall_controls",
     "paired_devices_accessories": "paired_accessories",
     "ttc_limit": "ttc_limit",
-    "ttc_countdown": "ttc_countdown",
 }
 
 # Hub single_observables that only reserve a subscriber slot when an entity subscribes; each
@@ -113,6 +112,7 @@ OPTIONAL_OBSERVABLES = (
     "motion_state",
     "learn_state",
     "ttc_state",
+    "ttc_countdown",
 )
 
 
@@ -128,6 +128,10 @@ TtcState = ratgdo_ns.enum("TtcState", is_class=True)
 TTC_STATE_PUBLISHER = cg.HubFunction("ttc_state", cg.void, [(TtcState, "state")])
 # The same for ttc_limit, shared by the limit sensor and the auto close time select
 TTC_LIMIT_PUBLISHER = cg.HubFunction("ttc_limit", cg.void, [(cg.uint16, "value")])
+# And for ttc_countdown, which the "Auto close at" text sensor turns into a close time
+TTC_COUNTDOWN_PUBLISHER = cg.HubFunction(
+    "ttc_countdown", cg.void, [(cg.uint16, "value")]
+)
 
 
 def validate_unique(kind: str, value: str, message: str) -> None:
