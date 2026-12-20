@@ -964,17 +964,16 @@ void DoorControl<Host>::door_move_to_position(float position)
     // Moving, or a STOP on its way: (stop first, then) move once the door is at rest. A press still
     // unanswered counts as moving, unless it went the way this move goes: that press then goes out
     // again, which also recovers a missed one
+    const float delta = position - *this->host_()->door_position;
+    const DoorState way = delta > 0 ? DoorState::OPENING : (delta < 0 ? DoorState::CLOSING : DoorState::STOPPED);
     const DoorState state = this->effective_state_();
-    const bool again = state != *this->host_()->door_state
-        && ((state == DoorState::OPENING && position > *this->host_()->door_position)
-            || (state == DoorState::CLOSING && position < *this->host_()->door_position));
+    const bool again = state != *this->host_()->door_state && state == way;
     if ((this->moving_(state) && !again) || this->host_()->door_pending_ != DoorPending::NONE) {
         this->host_()->door_pending_position_ = position;
         this->stop_then_(DoorPending::POSITION);
         return;
     }
 
-    const float delta = position - *this->host_()->door_position;
     if (delta == 0) {
         ESP_LOGD(TAG, "Door is already at position %.2f", position);
         return;
