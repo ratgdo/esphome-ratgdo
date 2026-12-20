@@ -913,6 +913,7 @@ void dc_load_calibration(FakeHost* h, int min, int max, int last, int min_cal, i
     h->enc_last_ = last;
     h->flags_.enc_min_cal = min_cal;
     h->flags_.enc_max_cal = max_cal;
+    h->encoder_calibration_loaded();
 }
 void dc_set_reverse(FakeHost* h, int reverse) { h->flags_.reverse_encoder = reverse; }
 int dc_reverse(FakeHost* h) { return h->flags_.reverse_encoder; }

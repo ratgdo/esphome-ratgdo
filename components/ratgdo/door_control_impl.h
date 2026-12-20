@@ -1050,7 +1050,7 @@ void DoorControl<Host>::door_move_to_position(float position)
 template <typename Host>
 bool DoorControl<Host>::encoder_off_the_bottom_()
 {
-    if (!this->host_()->flags_.enc_min_cal || !this->host_()->flags_.enc_max_cal || this->host_()->enc_max_ == this->host_()->enc_min_) {
+    if (!this->encoder_calibrated_()) {
         return false; // not calibrated: the opener's reports alone
     }
     const int16_t target_closed = this->host_()->flags_.reverse_encoder ? this->host_()->enc_max_ : this->host_()->enc_min_;
@@ -1068,9 +1068,11 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
         return;
     this->host_()->encoder_sensor_->publish_state(static_cast<float>(raw));
 #ifdef PROTOCOL_SECPLUSV2
-    // The count, not the steps: a wobble or a settling step stays within a step of the closed end
+    // The count, not the steps: a wobble or a settling step stays within a step of the closed end.
+    // Only a step away from it: a door still settling after an early CLOSED has not left
     const ClosedMark mark = this->host_()->flags_.closed_mark;
-    if (mark != ClosedMark::LEFT && this->encoder_off_the_bottom_()) {
+    const bool away_from_closed = (delta > 0) != static_cast<bool>(this->host_()->flags_.reverse_encoder);
+    if (mark != ClosedMark::LEFT && away_from_closed && this->encoder_off_the_bottom_()) {
         this->host_()->flags_.closed_mark = ClosedMark::LEFT;
         if (mark == ClosedMark::STOPPED_SHOWN_CLOSED) {
             // The opener's STOPPED, no longer shown as CLOSED; not a new report from it
@@ -1408,8 +1410,20 @@ void DoorControl<Host>::encoder_apply_state(int16_t raw)
 template <typename Host>
 void DoorControl<Host>::recalculate_encoder_state()
 {
-    if (this->host_()->flags_.enc_min_cal && this->host_()->flags_.enc_max_cal && this->host_()->enc_max_ != this->host_()->enc_min_)
+    if (this->encoder_calibrated_())
         encoder_apply_state(this->host_()->enc_last_);
+}
+
+template <typename Host>
+void DoorControl<Host>::encoder_calibration_loaded()
+{
+#ifdef PROTOCOL_SECPLUSV2
+    // The count is read at the STOPPED (encoder_off_the_bottom_()), once the Encoder Reverse switch
+    // has restored which end is closed
+    if (this->encoder_calibrated_()) {
+        this->host_()->flags_.closed_mark = ClosedMark::CLOSED_REPORTED;
+    }
+#endif
 }
 #endif
 

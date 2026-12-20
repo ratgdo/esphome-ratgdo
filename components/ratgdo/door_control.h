@@ -105,6 +105,9 @@ public:
     void check_encoder_stopped();
     void recalculate_encoder_state();
     void encoder_apply_state(int16_t raw);
+    // The saved calibration, loaded at boot: with both ends, a STOPPED at the closed end is shown
+    // CLOSED, as after a CLOSED, since an opener stopped at the limit before the restart answers so
+    void encoder_calibration_loaded();
 #endif
 
 protected:
@@ -153,6 +156,7 @@ protected:
     DoorState effective_state_();
 #ifdef RATGDO_USE_ENCODER
     void mark_stop_commanded_(DoorAction action);
+    bool encoder_calibrated_() { return this->host_()->flags_.enc_min_cal && this->host_()->flags_.enc_max_cal && this->host_()->enc_max_ != this->host_()->enc_min_; }
 #endif
 #if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
     // The calibrated count is more than a step from the closed end (encoder_apply_state()'s tolerance)

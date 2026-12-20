@@ -314,9 +314,10 @@ def test_stopped_answering_the_read_of_an_encoder_closed_is_shown(
     sp2_enc: Door,
 ) -> None:
     """A CLOSED from the encoder count is not the opener's: the opener's STOPPED answering the
-    read 3 s later is shown as it is, and a Close goes out."""
+    read 3 s later is shown as it is, and a Close goes out. The opener reported a move since
+    the boot, so its STOPPED is not one held over at the bottom."""
     d = sp2_enc.calibrated(at=0).obstruction_sensor()
-    d.received("STOPPED")
+    d.received("OPENING").received("STOPPED")
     d.recalculate().wait(3300)
     m = d.mark()
     d.received("STOPPED").wait(500)
@@ -430,6 +431,89 @@ def test_uncalibrated_encoder_leaves_the_bottom_to_the_opener(sp2_enc: Door) -> 
     m = d.mark()
     d.close().wait(1000)
     assert press_packet(CLOSE) not in pressed(d, m), d.trace(m)
+
+
+# A board booting with the bench kit's saved calibration: ends -2 and 117, the closed end the
+# minimum, or with Encoder Reverse on, the maximum
+BOOT_MIN, BOOT_MAX = -2, 117
+
+
+@pytest.mark.parametrize(
+    ("reverse", "count"),
+    [
+        pytest.param(False, BOOT_MIN, id="at_min"),
+        pytest.param(False, BOOT_MIN + 1, id="a_step_above_min"),
+        pytest.param(True, BOOT_MAX, id="reverse_at_max"),
+        pytest.param(True, BOOT_MAX - 1, id="reverse_a_step_below_max"),
+    ],
+)
+def test_boot_at_the_calibrated_closed_end_answered_stopped_holds_the_close(
+    sp2_enc: Door, reverse: bool, count: int
+) -> None:
+    """A restart with the opener still answering STOPPED at the bottom: the saved count is within
+    a step of the closed end, so the STOPPED is shown CLOSED, and an Open then Close 80 ms sends
+    no CLOSE."""
+    # As on the board: the calibration loads before the Encoder Reverse switch restores
+    d = sp2_enc.load(BOOT_MIN, BOOT_MAX, count, True, True).reverse(reverse)
+    d.obstruction_sensor().sp2_status("STOPPED").wait(1000)
+    assert d.state == "CLOSED"
+    m = d.mark()
+    d.open().wait(80).close().wait(1440).sp2_status("STOPPED").wait(3000)
+    assert pressed(d, m) == [press_packet(OPEN), press_packet(STOP)], d.trace(m)
+    assert d.state == "CLOSED"
+
+
+@pytest.mark.parametrize(
+    ("reverse", "count"),
+    [
+        pytest.param(False, BOOT_MIN + 2, id="two_steps_above_min"),
+        pytest.param(True, BOOT_MAX - 2, id="reverse_two_steps_below_max"),
+    ],
+)
+def test_boot_two_steps_off_the_closed_end_shows_stopped_and_closes(
+    sp2_enc: Door, reverse: bool, count: int
+) -> None:
+    # As on the board: the calibration loads before the Encoder Reverse switch restores
+    d = sp2_enc.load(BOOT_MIN, BOOT_MAX, count, True, True).reverse(reverse)
+    d.obstruction_sensor().sp2_status("STOPPED").wait(1000)
+    assert d.state == "STOPPED"
+    m = d.mark()
+    d.close().wait(1000)
+    assert pressed(d, m) == [CLOSE_PRESS], d.trace(m)
+
+
+@pytest.mark.parametrize(
+    ("min_cal", "max_cal"), [(False, False), (True, False), (False, True)]
+)
+def test_boot_without_both_ends_calibrated_shows_stopped(
+    sp2_enc: Door, min_cal: bool, max_cal: bool
+) -> None:
+    """Without both ends the count says nothing of the bottom: the STOPPED is shown as it is."""
+    d = sp2_enc.load(BOOT_MIN, BOOT_MAX, BOOT_MIN, min_cal, max_cal)
+    d.obstruction_sensor().sp2_status("STOPPED").wait(1000)
+    assert d.state == "STOPPED"
+
+
+@pytest.mark.parametrize(
+    ("reverse", "direction"),
+    [pytest.param(False, -1, id="normal"), pytest.param(True, +1, id="reverse")],
+)
+def test_closed_above_the_end_then_settling_steps_keep_the_bottom(
+    sp2_enc: Door, reverse: bool, direction: int
+) -> None:
+    """The opener says CLOSED with the count 3 steps short of the closed end, then the door
+    settles the rest of the way in the soft stop, 300, 500 and 800 ms apart: steps toward the
+    closed end do not take the door off the bottom. A quick Open then Close answered STOPPED
+    sends no CLOSE."""
+    start = 80 if reverse else 20
+    d = sp2_enc.reverse(reverse).calibrated(at=start).obstruction_sensor()
+    d.received("CLOSING").steps(17, direction, 150).received("CLOSED")
+    d.wait(300).steps(1, direction).wait(500).steps(1, direction).wait(800)
+    d.steps(1, direction).wait(500)
+    m = d.mark()
+    d.open().wait(80).close().wait(1450).received("STOPPED").wait(3000)
+    assert pressed(d, m) == [press_packet(OPEN), press_packet(STOP)], d.trace(m)
+    assert d.state == "CLOSED"
 
 
 def test_reverse_switch_write_keeps_a_stopped_shown_closed(sp2_enc: Door) -> None:
