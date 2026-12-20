@@ -296,7 +296,8 @@ answer, `play("1200:4,2100:M,3600:3")` sends states (or M, MOTOR_ON) at those ms
 queue rejects the whole spec with an error, and the case is INVALID), `set_auto(false)` stops
 it answering door commands, and `set_travel_ms` / `set_react_ms` change the timing. Door nibbles: 1 OPEN,
 2 CLOSED, 3 STOPPED, 4 OPENING, 5 CLOSING. `report` and `set_door` reject any other value with an error, and the case
-is INVALID.
+is INVALID; so do `set_early_stop_reply` with anything but 2 or 3 and the timing setters outside 0 to
+600000 ms.
 
 An A80 is an Open, then a Close 80 ms later: the press pair that reaches a door at the bottom as an Open
 and a STOP. The verdicts are for builds with #802; on an older control read the presses and states, not
@@ -328,7 +329,7 @@ loaded at boot holds until the door moves, so the wait does not change the resul
 ratgdo's `Encoder: loaded cal` line in the capture, with the values `set_saved_encoder` wrote when it wrote
 them (ratgdo's own save: the count at the closed end, and for `bootold` no direction bit), and ratgdo's
 receipt of the fake's STOPPED, or the case is INVALID: a STOPPED with no calibration loaded proves nothing. Utility cases:
-`closed` (back to CLOSED at the closed end: PASS, or INVALID when the reset fails), `query`, `restart`, `sleep<S>`, `sanity`.
+`closed` (back to CLOSED at the closed end: PASS, or INVALID when the reset fails or no closed end is learned, since the count is then unchecked), `query`, `restart`, `sleep<S>`, `sanity`.
 
 Bench facts learned:
 

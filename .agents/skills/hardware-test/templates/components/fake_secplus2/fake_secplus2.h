@@ -46,10 +46,11 @@ public:
     void set_door(int door); // set the door silently: the next GET_STATUS answer
     void motor_on();
     void set_auto(bool on); // react to DOOR_ACTION releases like an opener (default on)
-    void set_early_stop_reply(int door) { this->early_stop_reply_ = door; }
-    void set_travel_ms(int ms) { this->travel_ms_ = ms; }
-    void set_react_ms(int ms) { this->react_ms_ = ms; }
-    void set_status_reply_ms(int ms) { this->status_reply_ms_ = ms; }
+    // each setter logs an error and keeps the old value when the new one is out of range
+    void set_early_stop_reply(int door); // 2 CLOSED or 3 STOPPED
+    void set_travel_ms(int ms); // the three timing setters: 0 to 600000 ms
+    void set_react_ms(int ms);
+    void set_status_reply_ms(int ms);
     // "1200:4,2100:M,3600:3": ms from now, then a door nibble or M (MOTOR_ON). Cancels the plan first
     void play(const std::string& spec);
     void cancel_plan();

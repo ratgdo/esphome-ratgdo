@@ -1486,6 +1486,134 @@ def test_a_skipped_recalibration_drops_the_learned_ends(tmp_path, capsys, monkey
     assert run.closed_end is None
 
 
+@pytest.mark.parametrize("fails_at", ["close", "restore", "recalibrate"])
+def test_a_flip_drops_the_ends_before_anything_can_raise(
+    tmp_path, capsys, monkeypatch, fails_at
+):
+    run = new_run(tmp_path)
+    run.closed_end, run.cal = 0, [0, 120]
+    run.save()
+    notes = []
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    async def a80_with_retry(name, label, reset):
+        m = run.mark(f"CASE {name}")
+        run.ev("A", "LOG", RX_STOPPED)
+        run.ev("A", "LOG", "[I][ratgdo:1]: Auto-calibrated encoder direction")
+        return m
+
+    async def seen(*_args, **_kwargs):
+        return True
+
+    async def cover(verb):
+        if fails_at == "close":
+            raise drv.SetupError("A not connected for cover close")
+
+    async def b_action(name, **values):
+        # only the restores in the finally fail
+        if fails_at == "restore" and values in ({"ms": 1000}, {"enabled": True}):
+            raise drv.APIConnectionError("Connection is closed")
+
+    async def ensure_closed():
+        # the recalibration starts with the old ends already gone
+        notes.append(run.closed_end)
+        return fails_at != "recalibrate"
+
+    async def calib(_reverse=False):
+        notes.append("calib")
+
+    monkeypatch.setattr(drv.asyncio, "sleep", nothing)
+    monkeypatch.setattr(run, "a80_with_retry", a80_with_retry)
+    monkeypatch.setattr(run, "wait_for", seen)
+    monkeypatch.setattr(run, "ensure_closed", ensure_closed)
+    monkeypatch.setattr(run, "calib", calib)
+    monkeypatch.setattr(run, "lost_steps", lambda *_args: "")
+    monkeypatch.setattr(run, "steps", nothing)
+    monkeypatch.setattr(run.a, "cover", cover)
+    monkeypatch.setattr(run.b, "action", b_action)
+    asyncio.run(run.guarded("c3", lambda: run.a80_case("c3", 3, False)))
+    run.f.close()
+    out = capsys.readouterr().out
+    assert (run.closed_end, run.cal) == (None, None)
+    run.load()
+    assert run.closed_end is None
+    if fails_at == "close":
+        # the case's own error, not a restore's, is what the verdict names
+        assert (
+            "c3: setup failed after the verdict (A not connected for cover close)"
+            in out
+        )
+        assert notes == []
+    elif fails_at == "restore":
+        assert "restoring the fake's set_react_ms" in out
+        assert "restoring the fake's set_auto" in out
+        assert notes == [None, "calib"]
+    else:
+        assert notes == [None]
+
+
+def test_a_failed_restore_keeps_the_original_error(tmp_path, capsys, monkeypatch):
+    run = new_run(tmp_path)
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    async def b_action(name, **values):
+        if name == "set_auto" and values["enabled"]:
+            raise drv.SetupError("B not connected for action set_auto")
+
+    async def open_fails(verb):
+        raise drv.APIConnectionError("Connection is closed")
+
+    monkeypatch.setattr(drv.asyncio, "sleep", nothing)
+    monkeypatch.setattr(run, "reset_closed", nothing)
+    monkeypatch.setattr(run.a, "wait_connected", nothing)
+    monkeypatch.setattr(run.b, "wait_connected", nothing)
+    monkeypatch.setattr(run.a, "cover", open_fails)
+    monkeypatch.setattr(run.b, "action", b_action)
+    asyncio.run(run.guarded("m1", run.m1))
+    run.f.close()
+    out = capsys.readouterr().out
+    assert (
+        "restoring the fake's set_auto {'enabled': True} failed: B not connected" in out
+    )
+    assert "VERDICT m1: INVALID" in out
+    assert "(Connection is closed)" in out
+
+
+@pytest.mark.parametrize(
+    ("name", "values", "ok"),
+    [
+        ("set_early_stop_reply", {"door": 2}, True),
+        ("set_early_stop_reply", {"door": 3}, True),
+        ("set_early_stop_reply", {"door": 1}, False),
+        ("set_travel_ms", {"ms": 0}, True),
+        ("set_travel_ms", {"ms": 600000}, True),
+        ("set_travel_ms", {"ms": 600001}, False),
+        ("set_react_ms", {"ms": -1}, False),
+        ("set_status_reply_ms", {"ms": 150}, True),
+        ("set_status_reply_ms", {"ms": 1.5}, False),
+        ("set_auto", {"enabled": True}, True),
+    ],
+)
+def test_fake_setters_take_only_their_range(name, values, ok):
+    assert (drv.bad_fake_value(name, values) is None) == ok
+
+
+def test_the_fake_s_rejected_setter_makes_the_case_invalid():
+    for line in (
+        "[E][fake_secplus2:30]: set_react_ms: -5 rejected",
+        "[E][fake_secplus2:38]: set_early_stop_reply: 4 rejected",
+        "[E][fake_secplus2:445]: report: door 9 rejected (1-5)",
+    ):
+        assert drv.fake_tx_lost([ev("B", line)])
+    assert not drv.fake_tx_lost(
+        [ev("B", "[I][fake_secplus2:1]: STATUS door=OPEN sent")]
+    )
+
+
 def test_reopen_gives_up_at_the_deadline_on_repeated_drops(tmp_path, monkeypatch):
     run = new_run(tmp_path)
     dev = run.a
@@ -1810,9 +1938,15 @@ def test_early_closed_puts_auto_back_on_every_exit(tmp_path, monkeypatch, capsys
     assert calls[-1] == ("set_auto", {"enabled": True})
 
 
-@pytest.mark.parametrize(("ok", "word"), [(True, "PASS"), (False, "INVALID")])
-def test_the_closed_case_gives_a_verdict(tmp_path, capsys, monkeypatch, ok, word):
+@pytest.mark.parametrize(
+    ("case", "word"),
+    [((True, True), "PASS"), ((False, True), "INVALID"), ((True, False), "INVALID")],
+)
+def test_the_closed_case_gives_a_verdict(tmp_path, capsys, monkeypatch, case, word):
+    ok, learned = case
     run = new_run(tmp_path)
+    if learned:
+        run.closed_end, run.cal = 0, [0, 120]
 
     async def ensure_closed():
         return ok
@@ -1822,5 +1956,7 @@ def test_the_closed_case_gives_a_verdict(tmp_path, capsys, monkeypatch, ok, word
     run.f.close()
     out = capsys.readouterr().out
     assert f"VERDICT closed: {word}" in out
+    # no closed end: the count was never checked
+    assert ("count unchecked" in out) == (not learned)
     lines = (tmp_path / "run.txt").read_text().splitlines()
     assert any("VERDICT closed" in line for line in drv.case_timeline(lines, "closed"))

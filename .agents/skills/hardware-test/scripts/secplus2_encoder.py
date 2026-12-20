@@ -66,6 +66,22 @@ DOOR = {0: "UNKNOWN", 1: "OPEN", 2: "CLOSED", 3: "STOPPED", 4: "OPENING", 5: "CL
 OPEN, CLOSED, STOPPED, OPENING, CLOSING = 1, 2, 3, 4, 5
 # the door nibbles report() and set_door() take
 DOOR_STATES = (OPEN, CLOSED, STOPPED, OPENING, CLOSING)
+# the fake's timing setters take 0 to this many ms
+MAX_MS = 600000
+
+
+def bad_fake_value(name: str, values: dict) -> str | None:
+    """Why a fake action's value is out of the range the fake takes, or None."""
+    if name in ("report", "set_door") and values.get("door") not in DOOR_STATES:
+        return f"{name}: door {values.get('door')!r} is not 1-5"
+    if name == "set_early_stop_reply" and values.get("door") not in (CLOSED, STOPPED):
+        return f"{name}: door {values.get('door')!r} is not 2 or 3"
+    if name.endswith("_ms") and not (
+        isinstance(values.get("ms"), int) and 0 <= values["ms"] <= MAX_MS
+    ):
+        return f"{name}: {values.get('ms')!r} is not 0 to {MAX_MS} ms"
+    return None
+
 
 # name: (steps off the bottom before the opener's STOPPED, steps after it, ratgdo keeps CLOSED)
 A80_CASES = {
@@ -131,6 +147,10 @@ CAL_END, CAL_DIR_KNOWN, CAL_REVERSE = 1, 2, 4
 FULL_TRAVEL = 120
 # DUT uptime (s) past safe_mode's boot-success preference save (60 s): bursts during it lose steps
 SETTLED_UPTIME = 70
+
+
+# restore_fake's step that turns the fake's door answers back on
+AUTO_ON = ("set_auto", {"enabled": True})
 
 
 class SetupError(Exception):
@@ -290,7 +310,7 @@ def fake_tx_lost(events: list, since: int = 0) -> bool:
             tag == "B"
             and re.search(
                 r"encode failed|TX failed|event queue full|held back \d+ ms by a busy line"
-                r"|spec rejected|door -?\d+ rejected",
+                r"|spec rejected|: (?:door )?-?\d+ rejected",
                 text,
             )
         )
@@ -931,8 +951,8 @@ class Dev:
             self.run.ev(self.tag, "ST", f"{name} {value}")
 
     async def action(self, name: str, **values) -> None:
-        if name in ("report", "set_door") and values.get("door") not in DOOR_STATES:
-            raise ValueError(f"{name}: door {values.get('door')!r} is not 1-5")
+        if bad := bad_fake_value(name, values):
+            raise ValueError(bad)
         await self.require_connected(f"action {name}")
         await execute(self.c, self.svc[name], values)
 
@@ -1042,8 +1062,20 @@ class Run:
             self.mark(
                 f"WARNING: the cached ends do not match the DUT ({problem}); rerun calib (or calibrev)"
             )
-            self.closed_end, self.cal, self.bounds = None, None, None
-            self.save()
+            self.drop_ends()
+
+    def drop_ends(self) -> None:
+        """Forget the learned ends: the cases that need them are INVALID until calib passes."""
+        self.closed_end, self.cal, self.bounds = None, None, None
+        self.save()
+
+    async def restore_fake(self, *actions: tuple[str, dict]) -> None:
+        """Put the fake's settings back; a failure is noted, so an error already raised keeps going."""
+        for name, values in actions:
+            try:
+                await self.b.action(name, **values)
+            except (SetupError, APIConnectionError) as err:
+                self.mark(f"restoring the fake's {name} {values} failed: {err}")
 
     def sync_bounds(self) -> None:
         """Take the ends ratgdo snapped or extended since calib, and keep them for later runs."""
@@ -1258,8 +1290,7 @@ class Run:
         # before the reset: an INVALID here leaves ratgdo's ends and the run's as they were
         await self.wait_settled()
         # the reset drops the learned ends: until this passes, the cases that need them are INVALID
-        self.closed_end, self.cal, self.bounds = None, None, None
-        self.save()
+        self.drop_ends()
         await self.b.action("set_auto", enabled=True)
         await self.b.action("set_react_ms", ms=1000)
         await self.b.action("set_travel_ms", ms=12000)
@@ -1390,6 +1421,8 @@ class Run:
             flipped = self.has(m, "A", r"Auto-calibrated encoder direction")
             if flipped:
                 note += " DIRECTION-FLIPPED"
+                # the ends are for the old direction: drop them before anything below can raise
+                self.drop_ends()
             if lost:
                 ok, note = None, f"{lost} {note}"
             self.verdict(name, m, ok, note)
@@ -1401,17 +1434,13 @@ class Run:
                 await asyncio.sleep(3)
                 self.mark(f"{name}: Close sent {self.presses(m2)}")
         finally:
-            await self.b.action("set_react_ms", ms=1000)
-            await self.b.action("set_auto", enabled=True)
+            await self.restore_fake(("set_react_ms", {"ms": 1000}), AUTO_ON)
         if flipped:
             self.mark(f"{name}: direction flipped during the case, recalibrating")
             if await self.ensure_closed():
                 await self.calib(self.closed_dir == -1)
             else:
                 self.mark(f"{name}: not recalibrated, the door did not reset to CLOSED")
-                # the learned ends are for the old direction: the cases that need them are INVALID
-                self.closed_end, self.cal, self.bounds = None, None, None
-                self.save()
 
     async def m1(self) -> None:
         """Open from Home Assistant; the opener answers STOPPED 1.5 s later with no move."""
@@ -1434,7 +1463,7 @@ class Run:
             await self.a.cover("close")
             await asyncio.sleep(3)
         finally:
-            await self.b.action("set_auto", enabled=True)
+            await self.restore_fake(AUTO_ON)
         open_presses = door_presses(self.events[:m2], m)
         close_presses = self.presses(m2)
         note = (
@@ -1499,7 +1528,7 @@ class Run:
             a80_presses = door_presses(self.events[:m2], m)
             presses = self.presses(m2)
         finally:
-            await self.b.action("set_react_ms", ms=1000)
+            await self.restore_fake(("set_react_ms", {"ms": 1000}))
         ok = uncalibrated_ok(a80_presses, shown, presses)
         off = self.has(m, "A", "Encoder shows the door off the bottom")
         note = f"shown={shown} a80_presses={a80_presses} close_presses={presses} off_bottom_log={off}"
@@ -1534,7 +1563,7 @@ class Run:
             await self.wait_for("A", r"boundary set|Encoder stopped", 15, since=m)
             await asyncio.sleep(3)
         finally:
-            await self.b.action("set_auto", enabled=True)
+            await self.restore_fake(AUTO_ON)
         txt = " ".join(
             x for _, tg, _, x in self.events[m:] if tg == "A" and "boundary" in x
         )
@@ -1612,7 +1641,7 @@ class Run:
             since = len(self.events)
             await self.b.action("report", door=CLOSED)
         finally:
-            await self.b.action("set_auto", enabled=True)
+            await self.restore_fake(AUTO_ON)
         if not reached:
             self.verdict(
                 name, m0, None, f"the count never reached {before} (at {self.enc()})"
@@ -1944,8 +1973,12 @@ class Run:
             await asyncio.sleep(40)
         elif case == "closed":
             m = self.mark("CASE closed")
+            learned = self.closed_end is not None
             ok = await self.ensure_closed()
-            note = "" if ok else "(could not reset to CLOSED at the closed end)"
+            if not learned:
+                ok, note = None, "(no closed end learned; count unchecked)"
+            else:
+                note = "" if ok else "(could not reset to CLOSED at the closed end)"
             self.verdict("closed", m, True if ok else None, note)
         elif case.startswith("sleep"):
             await asyncio.sleep(float(case[5:]))

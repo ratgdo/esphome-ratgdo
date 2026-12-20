@@ -437,6 +437,44 @@ void FakeSecplus2::door_action_(uint8_t action)
     this->start_move_(opening);
 }
 
+// the longest delay a timing setter takes (10 minutes)
+static constexpr int MAX_MS = 600000;
+
+static bool ms_ok(int ms, const char* what)
+{
+    if (ms >= 0 && ms <= MAX_MS)
+        return true;
+    ESP_LOGE(TAG, "%s: %d rejected", what, ms);
+    return false;
+}
+
+void FakeSecplus2::set_early_stop_reply(int door)
+{
+    if (door != 2 && door != 3) {
+        ESP_LOGE(TAG, "set_early_stop_reply: %d rejected", door);
+        return;
+    }
+    this->early_stop_reply_ = door;
+}
+
+void FakeSecplus2::set_travel_ms(int ms)
+{
+    if (ms_ok(ms, "set_travel_ms"))
+        this->travel_ms_ = ms;
+}
+
+void FakeSecplus2::set_react_ms(int ms)
+{
+    if (ms_ok(ms, "set_react_ms"))
+        this->react_ms_ = ms;
+}
+
+void FakeSecplus2::set_status_reply_ms(int ms)
+{
+    if (ms_ok(ms, "set_status_reply_ms"))
+        this->status_reply_ms_ = ms;
+}
+
 static bool door_ok(int door, const char* what)
 {
     if (door >= 1 && door <= 5)
