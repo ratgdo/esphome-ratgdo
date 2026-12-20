@@ -488,6 +488,9 @@ void Secplus2Door<Host>::queue_ttc_toggle_()
 template <typename Host>
 void Secplus2Door<Host>::packet_sent_(const Command& cmd)
 {
+    if (cmd.type() == CommandType::TTC_GET_STATE) {
+        this->ttc_query_sent_ms_ = this->last_tx_ms_; // the opener passes it on
+    }
     if (cmd.type() == CommandType::TTC_GET_STATE && this->door_flags_.ttc_phase == TtcPhase::QUERYING) {
         // Only a TTC_STATE read after a query went out is fresh. loop() reads anything buffered
         // before it sends, so that is any read from now on
@@ -536,8 +539,10 @@ void Secplus2Door<Host>::queue_flushed_()
 template <typename Host>
 void Secplus2Door<Host>::ttc_state_received(const Command& cmd)
 {
-    if (cmd.byte1 == 0x01) {
-        return; // a wall control acknowledging a broadcast, not a state
+    if (cmd.byte1 == TTC_WALL_CONTROL_ACK) {
+        // A wall control answering the opener's check, not a state: ratgdo does not answer it too
+        this->door_flags_.ttc_wall_control_answered = true;
+        return;
     }
     const TtcState state = to_TtcState(cmd.byte1, TtcState::TTC_UNKNOWN);
     // A limit request reading the state back: Off, or a time sent while Disabled whose limit matched
@@ -621,9 +626,33 @@ void Secplus2Door<Host>::ttc_received(const Command& cmd)
         ESP_LOGD(TAG, "TTC limit set to %us by another device", encode_uint16(cmd.byte1, cmd.byte2));
         this->queue_command(Command(CommandType::TTC_GET_LIMIT, TTC_NIBBLE));
         return;
+    case CommandType::TTC_GET_STATE:
+        this->ttc_check_received();
+        return;
     default:
         return;
     }
+}
+
+template <typename Host>
+void Secplus2Door<Host>::ttc_check_received()
+{
+    if (*this->parent_()->ttc_state != TtcState::TTC_ENABLED_COUNTING) {
+        return; // the opener checks before it closes, so only while counting
+    }
+    if (this->host_()->loop_time() - this->ttc_query_sent_ms_ < TTC_RELAYED_QUERY_MS) {
+        return; // ratgdo's own query, passed on by the opener
+    }
+    // Later, so a wall control that is there answers first
+    this->door_flags_.ttc_wall_control_answered = false;
+    this->parent_()->set_timeout(scheduler_ids::TIMEOUT_TTC_ANSWER, TTC_ANSWER_DELAY_MS, [this] {
+        if (this->door_flags_.ttc_wall_control_answered) {
+            ESP_LOGI(TAG, "A wall control answered the opener's auto close check");
+        } else if (*this->parent_()->ttc_state == TtcState::TTC_ENABLED_COUNTING) {
+            ESP_LOGI(TAG, "Answering the opener's auto close check as a wall control");
+            this->queue_command(Command(CommandType::TTC_STATE, TTC_NIBBLE, TTC_WALL_CONTROL_ACK));
+        }
+    });
 }
 
 template <typename Host>

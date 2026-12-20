@@ -17,6 +17,15 @@ static constexpr uint8_t TTC_QUERY_TRIES = 3;
 // After a hold toggle or a limit went out the state (or the limit) is asked for this soon (and
 // retried as above), so the entity does not wait up to 25s for the opener's own report
 static constexpr uint32_t TTC_READ_BACK_MS = 1500;
+// The opener passes on a TTC_GET_STATE it receives (with its own id) about 160 ms after it: one
+// this soon after ratgdo's own query is that, not the opener's own check
+static constexpr uint32_t TTC_RELAYED_QUERY_MS = 500;
+// While counting, the opener asks for the TTC state on its own (about 10 s before the countdown
+// ends) and turns auto close off instead of closing when no TTC wall control answers. ratgdo
+// answers as one does (TTC_STATE byte1 0x01), this long after the check and only if no wall control
+// answered meanwhile, so a wall control that is there answers, and one that is gone (unpaired
+// after a flash, or never installed) does not stop auto close
+static constexpr uint32_t TTC_ANSWER_DELAY_MS = 300;
 
 // Secplus2's commands, sending, sync and status decoding, split out for the host tests (CRTP; Secplus2
 // on the device; definitions in secplus2_door_impl.h). Commands go out of a CommandQueue one packet
@@ -95,6 +104,8 @@ protected:
     void ttc_state_received(const Command& cmd);
     void ttc_limit_received(uint16_t seconds);
     void ttc_countdown_received(uint16_t seconds);
+    // A TTC_GET_STATE from the opener: its auto close check (TTC_ANSWER_DELAY_MS)
+    void ttc_check_received();
 
     // The only way a command goes out
     void queue_command(const Command& cmd);
@@ -225,6 +236,7 @@ protected:
         bool ttc_query_limit : 1; // the request's queries ask for the limit, not the state
         bool ttc_sync_querying : 1; // the sync's state queries are unanswered
         bool ttc_read_back_due : 1; // a limit request's read-back query is queued, not yet sent
+        bool ttc_wall_control_answered : 1; // another device answered the opener's pending check
     };
 
     // Largest first, so no padding is left between them
@@ -232,6 +244,7 @@ protected:
     uint32_t sync_probe_ms_ { 0 };
     uint32_t line_busy_since_ms_ { 0 };
     uint32_t press_code_ { 0 }; // the last press's rolling code, which its release keeps
+    uint32_t ttc_query_sent_ms_ { 0 }; // when ratgdo's last TTC_GET_STATE went out
     CommandQueue queue_;
     DoorFlags door_flags_ { };
     uint16_t ttc_limit_seconds_ { 0 }; // what a limit request sends: one of the select's times, 0 for Off

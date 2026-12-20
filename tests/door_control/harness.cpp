@@ -120,6 +120,7 @@ namespace ratgdo {
             TIMEOUT_WALL_PANEL_EMULATION,
             TIMEOUT_DOOR_CONFIRM_STATE,
             TIMEOUT_TTC_QUERY,
+            TIMEOUT_TTC_ANSWER,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
     } // namespace scheduler_ids
@@ -152,6 +153,8 @@ namespace ratgdo {
             return "wall_panel_emulation";
         case TIMEOUT_TTC_QUERY:
             return "ttc_query";
+        case TIMEOUT_TTC_ANSWER:
+            return "ttc_answer";
         default:
             return "anonymous";
         }
@@ -290,6 +293,7 @@ namespace ratgdo {
             case secplus2::CommandType::TTC_LIMIT:
             case secplus2::CommandType::TTC_COUNTDOWN:
             case secplus2::CommandType::TTC_SET_LIMIT:
+            case secplus2::CommandType::TTC_GET_STATE:
                 this->ttc_received(cmd); // as Secplus2::handle_command() passes them on
                 break;
             default:
@@ -873,6 +877,9 @@ int dc_const(const char* name)
         { "TTC_GET_STATE", static_cast<int>(CommandType::TTC_GET_STATE) },
         { "TTC_ACTION", static_cast<int>(CommandType::TTC_ACTION) },
         { "TTC_STATE", static_cast<int>(CommandType::TTC_STATE) },
+        { "TTC_WALL_CONTROL_ACK", static_cast<int>(TTC_WALL_CONTROL_ACK) },
+        { "TTC_RELAYED_QUERY_MS", static_cast<int>(TTC_RELAYED_QUERY_MS) },
+        { "TTC_ANSWER_DELAY_MS", static_cast<int>(TTC_ANSWER_DELAY_MS) },
         { "TTC_LIMIT", static_cast<int>(CommandType::TTC_LIMIT) },
         { "TTC_COUNTDOWN", static_cast<int>(CommandType::TTC_COUNTDOWN) },
         { "TTC_ENABLED_COUNTING", static_cast<int>(TtcState::TTC_ENABLED_COUNTING) },
