@@ -72,7 +72,7 @@ void Secplus1Door<Host>::door_action(DoorAction action)
     if (action == DoorAction::TOGGLE) {
         this->toggle_door();
     } else if (action == DoorAction::OPEN) {
-        if (this->host_()->door_state == DoorState::CLOSED || this->host_()->door_state == DoorState::CLOSING) {
+        if (closing_or_closed(this->host_()->door_state)) {
             this->toggle_door();
         } else if (this->host_()->door_state == DoorState::STOPPED) {
             this->toggle_door(); // this starts closing door

@@ -71,6 +71,9 @@ class Secplus1Door {
 public:
     void door_action(DoorAction action);
     void light_action(LightAction action);
+    // DoorControl calls off a door command not yet sent; none waits here (a toggle sequence is dropped
+    // where it is stale)
+    DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     void drop_sequence();
     void set_door_moving(bool moving);
     void set_door_state_expiry();
