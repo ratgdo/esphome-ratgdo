@@ -458,7 +458,7 @@ void RATGDOComponent::obstruction_loop()
 {
     // Safe to use cached loop timestamp here because obstruction_loop()
     // runs before protocol_.loop() which contains the 1.3ms blocking
-    // transmit in secplus2. The 50ms CHECK_PERIOD has ample margin.
+    // transmit in secplus2. The 50ms OBSTRUCTION_CHECK_PERIOD has ample margin.
     const uint32_t current_millis = App.get_loop_component_start_time();
     static uint32_t last_millis = 0;
     static uint32_t last_asleep = 0;
@@ -471,21 +471,28 @@ void RATGDOComponent::obstruction_loop()
     // If more than 3 low pulses are counted within 50ms, the door is awake, not
     // obstructed and we don't have to check anything else
 
-    constexpr uint32_t CHECK_PERIOD = 50;
-    constexpr uint32_t PULSES_LOWER_LIMIT = 3;
-
-    if (current_millis - last_millis > CHECK_PERIOD) {
+    if (current_millis - last_millis > OBSTRUCTION_CHECK_PERIOD) {
         // ESP_LOGD(TAG, "%ld: Obstruction count: %d, expected: %d, since asleep:
         // %ld",
         //     current_millis, this->isr_store_.obstruction_low_count,
-        //     PULSES_LOWER_LIMIT, current_millis - last_asleep
+        //     OBSTRUCTION_PULSES_LOWER_LIMIT, current_millis - last_asleep
         // );
 
-        // check to see if we got more then PULSES_LOWER_LIMIT pulses
-        if (this->isr_store_.obstruction_low_count > PULSES_LOWER_LIMIT) {
+        const uint32_t pulses = this->isr_store_.obstruction_low_count; // read the ISR's count once
+        const bool awake = current_millis - last_asleep > ASLEEP_SETTLE_MS;
+#ifdef PROTOCOL_DRYCONTACT
+        const bool beam_break = this->protocol_.beam_break(pulses, current_millis - last_millis, awake);
+#else
+        constexpr bool beam_break = false;
+#endif
+
+        // a beam break first, then check to see if we got more then OBSTRUCTION_PULSES_LOWER_LIMIT pulses
+        if (beam_break) {
+            this->obstruction_state = ObstructionState::OBSTRUCTED;
+        } else if (pulses > OBSTRUCTION_PULSES_LOWER_LIMIT) {
             this->obstruction_state = ObstructionState::CLEAR;
             this->flags_.obstruction_sensor_detected = true;
-        } else if (this->isr_store_.obstruction_low_count == 0) {
+        } else if (pulses == 0) {
             // if there have been no pulses the line is steady high or low
             if (this->input_obst_pin_->digital_read() != this->flags_.obst_sleep_low) {
                 // asleep
@@ -493,7 +500,7 @@ void RATGDOComponent::obstruction_loop()
             } else {
                 // if the line is high and was last asleep more than 700ms ago, then
                 // there is an obstruction present
-                if (current_millis - last_asleep > 700) {
+                if (awake) {
                     this->obstruction_state = ObstructionState::OBSTRUCTED;
                 }
             }

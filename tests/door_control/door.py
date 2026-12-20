@@ -82,7 +82,13 @@ SECPLUS2_ONLY = {
     "dc_cq_dump",
     "dc_sp2_to_command_type",
 }
-DRYCONTACT_ONLY = {"dc_dry_open_limit", "dc_dry_close_limit", "dc_dry_discrete_pins"}
+DRYCONTACT_ONLY = {
+    "dc_dry_open_limit",
+    "dc_dry_close_limit",
+    "dc_dry_discrete_pins",
+    "dc_dry_beam_break",
+    "dc_dry_const",
+}
 ENCODER_ONLY = {
     "dc_load_calibration",
     "dc_set_reverse",
@@ -222,6 +228,11 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
+        "dc_dry_const": ([ctypes.c_char_p], ctypes.c_int),
+        "dc_dry_beam_break": (
+            [h, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int],
+            ctypes.c_int,
+        ),
         "dc_load_calibration": ([h] + [ctypes.c_int] * 5, None),
         "dc_set_reverse": ([h, ctypes.c_int], None),
         "dc_reverse": ([h], ctypes.c_int),
@@ -540,6 +551,12 @@ class Door:
         """The dry contact close limit switch input."""
         return self._call(self.lib.dc_dry_close_limit, int(reached))
 
+    def beam_break(self, pulses: int, elapsed_ms: int = 50, awake: bool = True) -> bool:
+        """Dry contact: an obstruction check, as obstruction_loop() passes it on (``awake``: the
+        sensor has not read asleep for 700 ms). True when it is a beam break.
+        """
+        return bool(self.lib.dc_dry_beam_break(self.h, pulses, elapsed_ms, int(awake)))
+
     def discrete_pins(self, controls: bool = True) -> Door:
         """Fit the optional discrete open and close outputs; with ``controls`` (discrete_controls)
         they are wired to the opener's own Open and Close inputs, otherwise only configured, as in
@@ -709,6 +726,17 @@ SP2_CONSTANTS = {
     "OFF": OFF,
     "ON": ON,
 }
+
+# Dry contact obstruction checks (DryContactDoor::beam_break()), checked against the build
+# (dc_dry_const())
+PULSE_AVERAGE_CHECKS = 40  # checks per learned block average of the pulse rate
+OBSTRUCTION_PULSES_LOWER_LIMIT = 3  # a check with no more pulses does not read clear
+DRY_CONSTANTS = {
+    "PULSE_AVERAGE_CHECKS": PULSE_AVERAGE_CHECKS,
+    "OBSTRUCTION_PULSES_LOWER_LIMIT": OBSTRUCTION_PULSES_LOWER_LIMIT,
+}
+# A sensor's pulses per 50 ms check, as measured on a Genie sensor (a test value, not a constant)
+OBSTRUCTION_RATE = 16
 
 
 # DoorControl::ENC_SAVED_*: RATGDOEncoderSettings::min_calibrated's direction bits
