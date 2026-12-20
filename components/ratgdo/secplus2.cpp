@@ -19,16 +19,6 @@ namespace esphome::ratgdo::secplus2 {
 
 using namespace scheduler_ids;
 
-// MAX_CODES_WITHOUT_FLASH_WRITE is a bit of a guess
-// since we write the flash at most every every 1min
-//
-// We want the rolling counter to be high enough that the
-// GDO will accept the command after an unexpected reboot
-// that did not save the counter to flash in time which
-// results in the rolling counter being behind what the GDO
-// expects.
-static const uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
-
 ESPHOME_LOG_TAG(TAG, "ratgdo_secplus2");
 
 void Secplus2::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
@@ -45,18 +35,17 @@ void Secplus2::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIO
 #endif
 
     this->traits_.set_features(Traits::all());
-    this->last_status_ms_ = App.get_loop_component_start_time();
+    this->last_status_ms_ = this->loop_time();
     this->start_status_watchdog();
 }
 
-void Secplus2::loop()
+void Secplus2::wake_loop()
 {
-    if (this->flags_.transmit_pending) {
-        if (!this->transmit_packet()) {
-            return;
-        }
-    }
+    App.wake_loop_threadsafe();
+}
 
+void Secplus2::receive_()
+{
     auto cmd = this->read_command();
     if (cmd) {
         this->handle_command(*cmd);
@@ -67,7 +56,7 @@ void Secplus2::dump_config()
 {
     ESP_LOGCONFIG(TAG,
         "  Rolling Code Counter: %" PRIu32 "\n"
-        "  Client ID: %" PRIu64 "\n"
+        "  Client ID: %" PRIu32 "\n"
         "  Protocol: SEC+ v2",
         *this->rolling_code_counter_, this->client_id_);
 }
@@ -79,43 +68,9 @@ void Secplus2::on_shutdown()
 
 void Secplus2::sync_helper()
 {
-    bool synced = true;
-    if (*this->ratgdo_->door_state == DoorState::UNKNOWN) {
-        this->query_status();
-        synced = false;
-    }
-    if (*this->ratgdo_->openings == 0) {
-        this->query_openings();
-        synced = false;
-    }
-    if (*this->ratgdo_->paired_total == PAIRED_DEVICES_UNKNOWN) {
-        this->query_paired_devices(PairedDevice::ALL);
-        synced = false;
-    }
-    if (*this->ratgdo_->paired_remotes == PAIRED_DEVICES_UNKNOWN) {
-        this->query_paired_devices(PairedDevice::REMOTE);
-        synced = false;
-    }
-    if (*this->ratgdo_->paired_keypads == PAIRED_DEVICES_UNKNOWN) {
-        this->query_paired_devices(PairedDevice::KEYPAD);
-        synced = false;
-    }
-    if (*this->ratgdo_->paired_wall_controls == PAIRED_DEVICES_UNKNOWN) {
-        this->query_paired_devices(PairedDevice::WALL_CONTROL);
-        synced = false;
-    }
-    if (*this->ratgdo_->paired_accessories == PAIRED_DEVICES_UNKNOWN) {
-        this->query_paired_devices(PairedDevice::ACCESSORY);
-        synced = false;
-    }
-
-    if (synced) {
+    // Queues a query for every value still unknown
+    if (!this->sync_pass()) {
         return;
-    }
-
-    if (this->sync_tries_ == 2) { // made a few attempts and no progress
-        // increment rolling code counter by some amount in case we crashed without writing to flash the latest value
-        this->increment_rolling_code_counter(MAX_CODES_WITHOUT_FLASH_WRITE);
     }
 
     // not sync-ed after 30s, notify failure
@@ -138,6 +93,7 @@ void Secplus2::sync()
     this->sync_start_ = millis();
     this->sync_delay_ = 500;
     this->sync_tries_ = 0;
+    this->sync_started();
     this->sync_helper();
 }
 
@@ -145,7 +101,7 @@ void Secplus2::start_status_watchdog()
 {
     this->ratgdo_->set_interval(INTERVAL_STATUS_WATCHDOG, STATUS_WATCHDOG_POLL, [this]() {
         // Rollover-safe: unsigned subtraction wraps correctly across millis() overflow.
-        const uint32_t now = App.get_loop_component_start_time();
+        const uint32_t now = this->loop_time();
         if (static_cast<uint32_t>(now - this->last_status_ms_) > STATUS_WATCHDOG_TIMEOUT) {
             ESP_LOGW(TAG, "No status received in 6 minutes, querying status");
             this->query_status();
@@ -154,29 +110,13 @@ void Secplus2::start_status_watchdog()
     });
 }
 
-void Secplus2::light_action(LightAction action)
-{
-    if (action == LightAction::UNKNOWN) {
-        return;
-    }
-    this->send_command(Command(CommandType::LIGHT, static_cast<uint8_t>(action)));
-}
-
-void Secplus2::lock_action(LockAction action)
-{
-    if (action == LockAction::UNKNOWN) {
-        return;
-    }
-    this->send_command(Command(CommandType::LOCK, static_cast<uint8_t>(action)));
-}
-
 Result Secplus2::call(Args args)
 {
     using Tag = Args::Tag;
     if (args.tag == Tag::query_status) {
-        this->send_command(CommandType::GET_STATUS);
+        this->query_status();
     } else if (args.tag == Tag::query_openings) {
-        this->send_command(CommandType::GET_OPENINGS);
+        this->query_openings();
     } else if (args.tag == Tag::get_rolling_code_counter) {
         return Result(RollingCodeCounter { std::addressof(this->rolling_code_counter_) });
     } else if (args.tag == Tag::set_rolling_code_counter) {
@@ -195,76 +135,6 @@ Result Secplus2::call(Args args)
         this->inactivate_learn();
     }
     return { };
-}
-
-void Secplus2::query_status()
-{
-    this->send_command(CommandType::GET_STATUS);
-}
-
-void Secplus2::query_openings()
-{
-    this->send_command(CommandType::GET_OPENINGS);
-}
-
-void Secplus2::query_paired_devices()
-{
-    // A counted loop keeps an initializer list out of RAM on ESP8266
-    static_assert(static_cast<uint8_t>(PairedDevice::ALL) == 0 && static_cast<uint8_t>(PairedDevice::REMOTE) == 1
-            && static_cast<uint8_t>(PairedDevice::KEYPAD) == 2 && static_cast<uint8_t>(PairedDevice::WALL_CONTROL) == 3
-            && static_cast<uint8_t>(PairedDevice::ACCESSORY) == 4,
-        "the loop below queries ALL through ACCESSORY as 0 to 4");
-    uint32_t timeout = 0;
-    for (uint8_t i = static_cast<uint8_t>(PairedDevice::ALL); i <= static_cast<uint8_t>(PairedDevice::ACCESSORY); i++) {
-        timeout += 200;
-        auto kind = static_cast<PairedDevice>(i);
-        this->ratgdo_->set_timeout(timeout, [this, kind] { this->query_paired_devices(kind); });
-    }
-}
-
-void Secplus2::query_paired_devices(PairedDevice kind)
-{
-    ESP_LOGD(TAG, "Query paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
-    this->send_command(Command { CommandType::GET_PAIRED_DEVICES, static_cast<uint8_t>(kind) });
-}
-
-// wipe devices from memory based on get paired devices nibble values
-void Secplus2::clear_paired_devices(PairedDevice kind)
-{
-    if (kind == PairedDevice::UNKNOWN) {
-        return;
-    }
-    ESP_LOGW(TAG, "Clear paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
-    if (kind == PairedDevice::ALL) {
-        this->ratgdo_->set_timeout(200, [this] { this->send_command(Command { CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(PairedDevice::REMOTE) - 1 }); }); // wireless
-        this->ratgdo_->set_timeout(400, [this] { this->send_command(Command { CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(PairedDevice::KEYPAD) - 1 }); }); // keypads
-        this->ratgdo_->set_timeout(600, [this] { this->send_command(Command { CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(PairedDevice::WALL_CONTROL) - 1 }); }); // wall controls
-        this->ratgdo_->set_timeout(800, [this] { this->send_command(Command { CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(PairedDevice::ACCESSORY) - 1 }); }); // accessories
-        this->ratgdo_->set_timeout(1000, [this] { this->query_status(); });
-        this->ratgdo_->set_timeout(1200, [this] { this->query_paired_devices(); });
-    } else {
-        uint8_t dev_kind = static_cast<uint8_t>(kind) - 1;
-        this->send_command(Command { CommandType::CLEAR_PAIRED_DEVICES, dev_kind }); // just requested device
-        this->ratgdo_->set_timeout(200, [this] { this->query_status(); });
-        this->ratgdo_->set_timeout(400, [this, kind] { this->query_paired_devices(kind); });
-    }
-}
-
-// Learn functions
-void Secplus2::activate_learn()
-{
-    // Send LEARN with nibble = 0 then nibble = 1 to mimic wall control learn button
-    this->send_command(Command { CommandType::LEARN, 0 });
-    this->ratgdo_->set_timeout(150, [this] { this->send_command(Command { CommandType::LEARN, 1 }); });
-    this->ratgdo_->set_timeout(500, [this] { this->query_status(); });
-}
-
-void Secplus2::inactivate_learn()
-{
-    // Send LEARN twice with nibble = 0 to inactivate learn and get status to update switch state
-    this->send_command(Command { CommandType::LEARN, 0 });
-    this->ratgdo_->set_timeout(150, [this] { this->send_command(Command { CommandType::LEARN, 0 }); });
-    this->ratgdo_->set_timeout(500, [this] { this->query_status(); });
 }
 
 optional<Command> Secplus2::read_command()
@@ -359,7 +229,7 @@ optional<Command> Secplus2::decode_packet(const WirePacket& packet) const
     uint16_t cmd = ((fixed >> 24) & 0xf00) | (data & 0xff);
     data &= ~0xf000; // clear parity nibble
 
-    bool mine = (fixed & 0xFFFFFFFF) == this->client_id_;
+    bool mine = static_cast<uint32_t>(fixed) == this->client_id_;
     ESP_LOG1(TAG, "received%s rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, mine ? LOG_STR_LITERAL(" mine") : LOG_STR_LITERAL(""), rolling, fixed, data);
     if (mine) {
         return { };
@@ -377,107 +247,59 @@ optional<Command> Secplus2::decode_packet(const WirePacket& packet) const
 
 void Secplus2::handle_command(const Command& cmd)
 {
-    ESP_LOG1(TAG, "Handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type)));
+    ESP_LOG1(TAG, "Handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type())));
 
-    if (cmd.type == CommandType::STATUS) {
-        this->last_status_ms_ = App.get_loop_component_start_time();
+    if (cmd.type() == CommandType::STATUS) {
+        this->last_status_ms_ = this->loop_time();
         this->status_received(cmd);
-    } else if (cmd.type == CommandType::LIGHT) {
-        this->ratgdo_->received(to_LightAction(cmd.nibble, LightAction::UNKNOWN));
-    } else if (cmd.type == CommandType::MOTOR_ON) {
+    } else if (cmd.type() == CommandType::LIGHT) {
+        this->ratgdo_->received(to_LightAction(cmd.nibble(), LightAction::UNKNOWN));
+    } else if (cmd.type() == CommandType::MOTOR_ON) {
         this->ratgdo_->received(MotorState::ON);
-    } else if (cmd.type == CommandType::DOOR_ACTION) {
+    } else if (cmd.type() == CommandType::DOOR_ACTION) {
         auto button_state = (cmd.byte1 & 1) == 1 ? ButtonState::PRESSED : ButtonState::RELEASED;
         this->ratgdo_->received(button_state);
-    } else if (cmd.type == CommandType::MOTION) {
+    } else if (cmd.type() == CommandType::MOTION) {
         this->ratgdo_->received(MotionState::DETECTED);
-    } else if (cmd.type == CommandType::OPENINGS) {
-        this->ratgdo_->received(Openings { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2), cmd.nibble });
-    } else if (cmd.type == CommandType::SET_TTC) {
+    } else if (cmd.type() == CommandType::OPENINGS || cmd.type() == CommandType::PAIRED_DEVICES) {
+        this->count_received(cmd);
+    } else if (cmd.type() == CommandType::SET_TTC) {
         this->ratgdo_->received(TimeToClose { static_cast<uint16_t>((cmd.byte1 << 8) | cmd.byte2) });
-    } else if (cmd.type == CommandType::PAIRED_DEVICES) {
-        PairedDeviceCount pdc;
-        pdc.kind = to_PairedDevice(cmd.nibble, PairedDevice::UNKNOWN);
-        if (pdc.kind == PairedDevice::ALL) {
-            pdc.count = cmd.byte2;
-        } else if (pdc.kind == PairedDevice::REMOTE) {
-            pdc.count = cmd.byte2;
-        } else if (pdc.kind == PairedDevice::KEYPAD) {
-            pdc.count = cmd.byte2;
-        } else if (pdc.kind == PairedDevice::WALL_CONTROL) {
-            pdc.count = cmd.byte2;
-        } else if (pdc.kind == PairedDevice::ACCESSORY) {
-            pdc.count = cmd.byte2;
-        }
-        this->ratgdo_->received(pdc);
-    } else if (cmd.type == CommandType::BATTERY_STATUS) {
+    } else if (cmd.type() == CommandType::BATTERY_STATUS) {
         this->ratgdo_->received(to_BatteryState(cmd.byte1, BatteryState::UNKNOWN));
     }
 
-    ESP_LOG1(TAG, "Done handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type)));
+    ESP_LOG1(TAG, "Done handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type())));
 }
 
-void Secplus2::send_command(Command command, IncrementRollingCode increment)
+void Secplus2::encode_packet(Command command, uint32_t rolling_code, WirePacket& packet)
 {
-    {
-        uint8_t data[] = { command.byte2, command.byte1, command.nibble };
-        constexpr size_t hex_size = format_hex_pretty_size(3);
-        char hex[hex_size];
-        ESP_LOGD(TAG, "Send command: %s, data: %s", LOG_STR_ARG(CommandType_to_string(command.type)), format_hex_pretty_to(hex, data, 3));
-    }
-    if (!this->flags_.transmit_pending) { // have an untransmitted packet
-        this->encode_packet(command, this->tx_packet_);
-        if (increment == IncrementRollingCode::YES) {
-            this->increment_rolling_code_counter();
-        }
-    } else {
-        // unlikely this would happed (unless not connected to GDO), we're ensuring any pending packet
-        // is transmitted each loop before doing anyting else
-        if (this->transmit_pending_start_ > 0) {
-            ESP_LOGW(TAG, "Have untransmitted packet, ignoring command: %s", LOG_STR_ARG(CommandType_to_string(command.type)));
-        } else {
-            ESP_LOGW(TAG, "Not connected to GDO, ignoring command: %s", LOG_STR_ARG(CommandType_to_string(command.type)));
-        }
-    }
-    this->transmit_packet();
-}
-
-void Secplus2::encode_packet(Command command, WirePacket& packet)
-{
-    auto cmd = static_cast<uint64_t>(command.type);
+    auto cmd = static_cast<uint64_t>(command.type());
     uint64_t fixed = ((cmd & ~0xff) << 24) | this->client_id_;
-    uint32_t data = (static_cast<uint32_t>(command.byte2) << 24) | (static_cast<uint32_t>(command.byte1) << 16) | (static_cast<uint32_t>(command.nibble) << 8) | (static_cast<uint32_t>(cmd) & 0xff);
+    uint32_t data = (static_cast<uint32_t>(command.byte2) << 24) | (static_cast<uint32_t>(command.byte1) << 16) | (static_cast<uint32_t>(command.nibble()) << 8) | (static_cast<uint32_t>(cmd) & 0xff);
 
-    ESP_LOG1(TAG, "Encode rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, *this->rolling_code_counter_, fixed, data);
-    encode_wireline(*this->rolling_code_counter_, fixed, data, packet);
+    ESP_LOG1(TAG, "Encode rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, rolling_code, fixed, data);
+    encode_wireline(rolling_code, fixed, data, packet);
 }
 
-bool Secplus2::transmit_packet()
+bool Secplus2::transmit_packet(const Command& cmd, uint32_t rolling_code)
 {
     auto now = micros();
 
     while (micros() - now < 1300) {
         if (this->rx_pin_->digital_read()) {
-            if (!this->flags_.transmit_pending) {
-                this->flags_.transmit_pending = true;
-                this->transmit_pending_start_ = millis();
-                ESP_LOGD(TAG, "Collision detected, waiting to send packet");
-            } else if (millis() - this->transmit_pending_start_ >= 5000) {
-                this->transmit_pending_start_ = 0; // to indicate GDO not connected state
-            }
-            return false;
+            return false; // a collision: Secplus2Door retries on a later loop()
         }
         delayMicroseconds(100);
     }
 
-    this->print_packet(LOG_STR("Sending packet"), this->tx_packet_);
+    // Encoded now, with the code Secplus2Door picked as it goes out
+    WirePacket packet;
+    this->encode_packet(cmd, rolling_code, packet);
+    this->print_packet(LOG_STR("Sending packet"), packet);
 
     this->uart_.transmit_secplus2_preamble();
-    this->uart_.write(this->tx_packet_, PACKET_LENGTH);
-
-    this->flags_.transmit_pending = false;
-    this->transmit_pending_start_ = 0;
-    this->on_command_sent_.trigger();
+    this->uart_.write(packet, PACKET_LENGTH);
     return true;
 }
 
@@ -494,12 +316,15 @@ void Secplus2::set_rolling_code_counter(uint32_t counter)
 
 void Secplus2::set_client_id(uint64_t client_id)
 {
-    this->client_id_ = client_id & 0xFFFFFFFF;
+    this->client_id_ = static_cast<uint32_t>(client_id);
 }
 
 } // namespace esphome::ratgdo::secplus2
 
-// Secplus2's door commands and status decoding (secplus2_door.h); it uses TAG above
+// Secplus2's command queue, door commands and status decoding (secplus2_command_queue.h,
+// secplus2_door.h); they use TAG above
+#define RATGDO_SECPLUS2_COMMAND_QUEUE_IMPL
+#include "secplus2_command_queue_impl.h"
 #define RATGDO_SECPLUS2_DOOR_IMPL
 #include "secplus2_door_impl.h"
 

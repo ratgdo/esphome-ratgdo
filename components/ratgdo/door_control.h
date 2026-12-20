@@ -39,6 +39,23 @@ enum class DoorPending : uint8_t {
     RETRY_CLOSE,
 };
 
+// Security+ 2.0: whether the door was seen leaving CLOSED. An opener stopped at the closed limit
+// before its motor started reports STOPPED there, and opens on a CLOSE in that state
+enum class ClosedMark : uint8_t {
+    LEFT, // seen leaving CLOSED, or not known to be there
+    CLOSED_REPORTED, // the opener reported CLOSED (or the cover restored 0), not left since
+    STOPPED_SHOWN_CLOSED, // as CLOSED_REPORTED, and the CLOSED shown is the opener's STOPPED
+};
+
+// The last door press sent, until a report answers it (Security+ 2.0, door_press_sent())
+struct DoorPressSent {
+    uint32_t ms; // when it went out
+    DoorState before; // the reported door state then
+    DoorState direction; // where it sends the door (press_direction_())
+    bool unanswered; // no report has shown its effect yet
+};
+static_assert(sizeof(DoorPressSent) == 8, "a 32-bit stamp, three bytes and padding");
+
 // The door command and encoder handling of RATGDOComponent, split out so unit tests can build it
 // against a fake host instead of ESPHome. Host is the class that derives from this one (CRTP), so
 // the calls into it are resolved at compile time: RATGDOComponent on the device. The state still
@@ -46,15 +63,40 @@ enum class DoorPending : uint8_t {
 template <typename Host>
 class DoorControl {
 public:
-    void received(const DoorState door_state);
+    // A door state from the opener, or (from_opener false) one the encoder count shows
+    void received(const DoorState door_state, bool from_opener = true);
     void set_resolved_door_state(const DoorState door_state);
+    // The cover's saved position at boot. At 0 the door is taken as not seen leaving CLOSED: an
+    // opener stopped at the limit before the restart answers STOPPED there
+    void door_position_restored(float position)
+    {
+        this->host_()->door_position = position;
+#if defined(PROTOCOL_SECPLUSV2) && !defined(RATGDO_USE_ENCODER)
+        this->host_()->flags_.closed_mark = position == 0.0f ? ClosedMark::CLOSED_REPORTED : ClosedMark::LEFT;
+#endif
+    }
 
     void door_toggle();
     void door_open();
     void door_close();
     void door_stop();
+#ifdef PROTOCOL_SECPLUSV2
+    // The protocol removed a door command before it went out
+    void door_command_removed(DoorAction removed);
+#endif
     void door_action(DoorAction action);
     void door_move_to_position(float position);
+#ifdef PROTOCOL_SECPLUSV2
+    // The door press about to go out: a Close becomes its TOGGLE fallback without obstruction
+    // sensors, or UNKNOWN (dropped) where it would open or stop the door
+    DoorAction door_press_due(DoorAction action);
+    // A door press the protocol transmitted, as door_press_due() was given it
+    void door_press_sent(DoorAction action, uint32_t now);
+    // How long a press counts as unanswered: a press and a STOP behind it take up to 2.2 s
+    static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
+    // How long what waits behind a STOP waits for the door to rest: past the STOP's answer window
+    static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
+#endif
 
 #ifdef RATGDO_USE_ENCODER
     void encoder_received(const DoorState door_state);
@@ -63,16 +105,47 @@ public:
     void check_encoder_stopped();
     void recalculate_encoder_state();
     void encoder_apply_state(int16_t raw);
+    // The saved calibration (RATGDOEncoderSettings), loaded at boot. On Security+ 2.0, with both
+    // ends and the direction known, a STOPPED at the closed end is shown CLOSED, as after a CLOSED,
+    // since an opener stopped at the limit before the restart answers so
+    void encoder_calibration_loaded(int16_t min, int16_t max, int16_t last, uint8_t min_calibrated, uint8_t max_calibrated);
+    // RATGDOEncoderSettings::min_calibrated: bit 0 the end, bits 1 and 2 the direction Security+ 2.0
+    // learned (dry contact boards restore theirs from the Encoder Reverse switch). A calibration
+    // saved before had 0 or 1 there: the direction unknown
+    static constexpr uint8_t ENC_SAVED_CALIBRATED = 1 << 0;
+    static constexpr uint8_t ENC_SAVED_DIRECTION_KNOWN = 1 << 1;
+    static constexpr uint8_t ENC_SAVED_REVERSE = 1 << 2;
 #endif
 
 protected:
     void set_pending_(DoorPending pending);
     void clear_pending_();
+    // The door came to rest at door_state: runs what waited behind the STOP
     void door_at_rest_(DoorState door_state);
+    void arm_pending_expiry_();
+    void door_sent_(DoorAction action);
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
+    bool supersede_unsent_();
+    // A press that sends nothing: drop a Security+ 1.0 toggle sequence still under way
+    void sends_nothing_()
+    {
+#ifdef PROTOCOL_SECPLUSV1
+        this->host_()->protocol_.drop_sequence();
+#endif
+    }
     void query_status_unless_at_(DoorState end, float after_s);
+    // Calls off query_status_unless_at_()'s read
+    void cancel_status_read_();
+    // Security+ 2.0 encoder boards: read the status after an end the encoder shows that the opener
+    // did not report, unless a report comes first
+#if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
+    void confirm_inferred_end_(DoorState state);
+#else
+    void confirm_inferred_end_(DoorState) { }
+#endif
     void send_action_(DoorAction action);
+    void send_close_();
     DoorAction close_action_();
 #ifdef RATGDO_USE_CLOSING_DELAY
     bool cancel_delayed_action_();
@@ -85,6 +158,33 @@ protected:
     void warn_if_press_reverses_(DoorAction action);
 #endif
     bool moving_(DoorState state);
+    float move_ms_(float delta);
+    static bool at_rest_(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED; }
+    DoorState effective_state_();
+#ifdef RATGDO_USE_ENCODER
+    void mark_stop_commanded_(DoorAction action);
+    bool encoder_calibrated_() { return this->host_()->flags_.enc_min_cal && this->host_()->flags_.enc_max_cal && this->host_()->enc_max_ != this->host_()->enc_min_; }
+    void encoder_save_();
+#endif
+#if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
+    // The calibrated count is more than a step from the closed end (encoder_apply_state()'s tolerance);
+    // false while the direction is not known, which end is closed being a guess
+    bool encoder_off_the_bottom_();
+#else
+    bool encoder_off_the_bottom_() { return false; }
+#endif
+#ifdef PROTOCOL_SECPLUSV2
+    bool press_unanswered_();
+    // The helpers below have few callers and are inlined into them: a function costs more flash
+    // Where a press sends a door headed `from`; UNKNOWN for a Toggle that can go either way
+    inline DoorState press_direction_(DoorAction action, DoorState from) __attribute__((always_inline));
+    // Whether a state the opener reported answers the last press
+    inline void press_answered_(DoorState door_state) __attribute__((always_inline));
+#else
+    // Only Security+ 2.0 reports the presses it sends; the others act on the reported state
+    bool press_unanswered_() { return false; }
+    void press_answered_(DoorState) { }
+#endif
 #ifdef RATGDO_USE_ENCODER
     uint32_t encoder_stopped_ms_();
 #endif
