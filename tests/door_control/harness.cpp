@@ -743,6 +743,9 @@ const char* dc_events()
 
 uint32_t dc_now() { return esphome::g_now; }
 void dc_advance(FakeHost* h, uint32_t ms) { h->advance(ms); }
+// Sets the clock, for a test near the millis() rollover; the timers are not moved, so set it
+// before any are queued
+void dc_set_now(uint32_t now) { esphome::g_now = now; }
 int dc_timer_pending(FakeHost* h, const char* name) { return h->timer_pending(name); }
 
 // DoorState names by value, so Python does not copy the enum order
