@@ -50,7 +50,13 @@ void RATGDOOutput::play()
 void RATGDOOutput::finished_playback()
 {
     if (this->repeat_) {
-        this->set_timeout(TIMEOUT_REPEAT, REPEAT_GAP_MS, [this]() { this->play(); });
+        this->set_timeout(TIMEOUT_REPEAT, REPEAT_GAP_MS, [this]() {
+            // The hub defers our door_action_delayed notification, so check its own state:
+            // the delay may have ended earlier in this scheduler pass
+            if (*this->parent_->door_action_delayed == DoorActionDelayed::YES) {
+                this->play();
+            }
+        });
     }
 }
 
