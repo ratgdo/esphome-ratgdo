@@ -280,6 +280,19 @@ public:
     void set_vehicle_arriving_publisher(void (*fn)(VehicleArrivingState)) { this->subscribe_vehicle_arriving_state(fn); }
     void set_vehicle_leaving_publisher(void (*fn)(VehicleLeavingState)) { this->subscribe_vehicle_leaving_state(fn); }
 #endif
+    // Beeper output, the same way
+    void set_door_action_delayed_publisher(void (*fn)(DoorActionDelayed)) { this->subscribe_door_action_delayed(fn); }
+    // Number platform, the same way
+    void set_rolling_code_counter_publisher(void (*fn)(uint32_t)) { this->subscribe_rolling_code_counter(fn); }
+    void set_opening_duration_publisher(void (*fn)(float)) { this->subscribe_opening_duration(fn); }
+    void set_closing_duration_publisher(void (*fn)(float)) { this->subscribe_closing_duration(fn); }
+#ifdef RATGDO_USE_CLOSING_DELAY
+    void set_closing_delay_publisher(void (*fn)(uint32_t)) { this->subscribe_closing_delay(fn); }
+#endif
+#ifdef RATGDO_USE_DISTANCE_SENSOR
+    // Distance sensor, the same way
+    void set_distance_publisher(void (*fn)(int16_t)) { this->subscribe_distance_measurement(fn); }
+#endif
     // Sensor platform, the same way
     void set_openings_publisher(void (*fn)(uint16_t)) { this->subscribe_openings(fn); }
     void set_paired_devices_total_publisher(void (*fn)(uint8_t)) { this->subscribe_paired_devices_total(fn); }
