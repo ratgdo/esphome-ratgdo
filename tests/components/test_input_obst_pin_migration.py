@@ -13,12 +13,14 @@ on the same line level and the pull-up matches.
 
 from collections.abc import Callable
 import logging
+from pathlib import Path
 import textwrap
 from typing import Any, NamedTuple
 
 from esphome.components import esp32, esp8266
 from esphome.const import PlatformFramework
 from esphome.core import CORE
+from esphome.yaml_util import load_yaml
 import pytest
 import yaml
 
@@ -28,6 +30,7 @@ DEPRECATED = "obst_sleep_low is deprecated"
 GPIO4_FALLBACK = "GPIO4 on a v3.2 board needs"
 ESP32_POLARITY = "ESP32 boards now read the obstruction sensor as asleep when LOW"
 WARNINGS = (DEPRECATED, GPIO4_FALLBACK, ESP32_POLARITY)
+STATIC = Path(__file__).parent.parent.parent / "static"
 
 D1_MINI32 = {esp32.KEY_VARIANT: "ESP32", esp32.KEY_BOARD: "wemos_d1_mini32"}
 ESP32DEV = {esp32.KEY_VARIANT: "ESP32", esp32.KEY_BOARD: "esp32dev"}
@@ -175,3 +178,36 @@ def test_old_config_keeps_validating(
     assert pin["inverted"] is expected.inverted
     assert pin["mode"]["pullup"] is expected.pullup
     assert [w for w in WARNINGS if w in caplog.text] == expected.warnings
+
+
+@pytest.mark.parametrize(
+    ("board_yaml", "board"),
+    [
+        ("v25board_esp32_d1_mini.yaml", D1_MINI32),
+        ("v25board_esp32_d1_mini_secplusv1.yaml", D1_MINI32),
+        ("v2board_esp32_d1_mini.yaml", D1_MINI32),
+        ("v2board_esp32_lolin_s2_mini.yaml", LOLIN_S2),
+    ],
+)
+def test_shipped_esp32_config_reads_the_pin_as_is_without_a_warning(
+    set_core_config: Callable[..., None],
+    caplog: pytest.LogCaptureFixture,
+    board_yaml: str,
+    board: dict[str, Any],
+) -> None:
+    """The shipped ESP32 board configs set inverted: false, so fresh copies stay quiet."""
+    subs = load_yaml(STATIC / board_yaml)["substitutions"]
+    set_core_config(ESP32, platform_data=board)
+    with caplog.at_level(logging.WARNING):
+        config = CONFIG_SCHEMA(
+            {
+                "id": subs["id_prefix"],
+                "input_gdo_pin": subs["uart_rx_pin"],
+                "output_gdo_pin": subs["uart_tx_pin"],
+                "input_obst_pin": subs["input_obst_pin"],
+            }
+        )
+    pin = config["input_obst_pin"]
+    assert pin["inverted"] is False
+    assert pin["mode"]["pullup"] is False
+    assert [w for w in WARNINGS if w in caplog.text] == []

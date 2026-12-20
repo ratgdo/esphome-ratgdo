@@ -4,7 +4,9 @@ substitutions:
   friendly_name: "RATGDOv2"
   uart_tx_pin: "16"
   uart_rx_pin: "33"
-  input_obst_pin: "11"
+  input_obst_pin:
+    number: "11"
+    inverted: false
   status_door_pin: "5"
   status_obstruction_pin: "12"
   dry_contact_open_pin: "7"
