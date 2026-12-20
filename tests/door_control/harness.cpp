@@ -788,7 +788,6 @@ int dc_const(const char* name)
 // A MOTOR_ON packet from the opener, as Secplus2 handles it
 void dc_sp2_motor_on(FakeHost* h)
 {
-    h->door_motor_on();
     h->motor_state = esphome::ratgdo::MotorState::ON;
 }
 // The line is busy: packets wait until dc_sp2_transmit()

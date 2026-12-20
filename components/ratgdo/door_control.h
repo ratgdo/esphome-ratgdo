@@ -80,15 +80,6 @@ public:
     // A door press the protocol transmitted, as door_press_due() was given it; the expected
     // direction is DoorControl's from here
     void door_press_sent(DoorAction action, uint32_t now);
-    // A MOTOR_ON from the opener: the door left CLOSED, unless it came while our STOP waits for
-    // its answer (the motor can start just before the STOP lands, and the door does not move)
-    void door_motor_on()
-    {
-        if (!(this->press_unanswered_() && this->host_()->door_press_.action == DoorAction::STOP)) {
-            this->host_()->flags_.closed_not_left = false;
-        }
-    }
-
     // How long a press counts as in flight, from the last one sent: the opener answers a single
     // press in about 1.1 s, a press and a STOP behind it in up to 2.2 s
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
