@@ -339,3 +339,32 @@ def test_a_dip_while_opening_with_an_encoder_is_not_a_beam_break(dc: Door) -> No
     dc.wait(6000)
     assert dc.actions(m) == ["OPEN"], dc.trace(m)
     assert dc.states(m) == ["OPENING", "OPEN"], dc.trace(m)
+
+
+def test_a_beam_break_holds_after_the_reversal_reads_opening(dry: Door) -> None:
+    """The report turns the door to OPENING: the break still holds until a check reads clear, and
+    its low checks stay out of the learned rate, so a later dip is still caught."""
+    dry.open_limit(True)
+    learn(dry)
+    leave_open(dry)
+    assert checks(dry, [10]) == [True]
+    dry.obstruction()  # obstruction_loop() publishes the beam break
+    assert dry.state == "OPENING"
+    assert checks(dry, [10] * 15) == [True] * 15
+    assert checks(dry, [RATE] * 40) == [False] * 40
+    leave_open(dry.open_limit(True))
+    assert checks(dry, [12]) == [True]
+
+
+def test_a_beam_break_holds_after_the_encoder_counts_the_reversal(dc: Door) -> None:
+    """With an encoder the reversal reads OPENING once its steps count it: the break holds too."""
+    dc.obstruction_sensor().calibrated(at=50)
+    learn(dc)
+    m = dc.mark()
+    dc.close().steps(4, -1, 300)
+    assert checks(dc, [10]) == [True]
+    dc.obstruction()  # obstruction_loop() publishes the beam break
+    dc.steps(3, +1, 150)
+    assert dc.state == "OPENING", dc.trace(m)
+    assert checks(dc, [10] * 10) == [True] * 10
+    assert checks(dc, [RATE]) == [False]

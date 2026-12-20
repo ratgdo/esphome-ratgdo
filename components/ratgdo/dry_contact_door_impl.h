@@ -73,7 +73,9 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
         this->clear_low_run_();
         return false;
     }
-    const bool closing = this->closing_();
+    // A reported beam break holds until a check reads clear, though its report turned the door to
+    // OPENING
+    const bool closing = this->closing_() || (this->low_history_ & 1);
     if (!closing) {
         this->clear_low_run_();
     }
