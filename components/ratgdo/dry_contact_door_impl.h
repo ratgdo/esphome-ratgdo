@@ -19,6 +19,7 @@ void DryContactDoor<Host>::set_open_limit(bool state)
     this->host_()->limits_.last_open_limit = this->host_()->limits_.open_limit_reached;
     this->host_()->limits_.last_close_limit = false;
     this->host_()->limits_.open_limit_reached = state;
+    this->drop_waiting_stop_(state);
     this->send_door_state();
 }
 
@@ -29,6 +30,7 @@ void DryContactDoor<Host>::set_close_limit(bool state)
     this->host_()->limits_.last_close_limit = this->host_()->limits_.close_limit_reached;
     this->host_()->limits_.last_open_limit = false;
     this->host_()->limits_.close_limit_reached = state;
+    this->drop_waiting_stop_(state);
     this->send_door_state();
 }
 
