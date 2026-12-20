@@ -9,7 +9,6 @@ from .door import (
     CLEAR_PAIRED_DEVICES,
     CLOSE,
     DOOR_ACTION,
-    DOOR_REMOVED,
     GET_OPENINGS,
     GET_PAIRED_DEVICES,
     GET_STATUS,
@@ -41,22 +40,22 @@ class Queue:
         nibble: int = 0,
         byte1: int = 0,
         byte2: int = 0,
-    ) -> int:
-        change = int(self.lib.dc_cq_add(self.h, type_, nibble, byte1, byte2))
+    ) -> bool:
+        door_removed = bool(self.lib.dc_cq_add(self.h, type_, nibble, byte1, byte2))
         self.sp2._collect()  # noqa: SLF001
-        return change
+        return door_removed
 
-    def door(self, action: int) -> int:
+    def door(self, action: int) -> bool:
         return self.add(DOOR_ACTION, action, 1, 1)
 
     def ttc(self, seconds: range) -> None:
         for value in seconds:
             self.add(*ttc_filler(value))
 
-    def call(self, name: str) -> int:
-        change = getattr(self.lib, f"dc_cq_{name}")(self.h)
+    def call(self, name: str) -> bool:
+        door_removed = getattr(self.lib, f"dc_cq_{name}")(self.h)
         self.sp2._collect()  # noqa: SLF001
-        return int(change or 0)
+        return bool(door_removed)
 
     def contents(self) -> list[str]:
         mark = self.sp2.mark()
@@ -92,30 +91,30 @@ def test_newer_absolute_command_replaces_queued_ones(
 ) -> None:
     m = q.sp2.mark()
     q.add(type_, ON)
-    assert q.add(type_, OFF) == 0
+    assert q.add(type_, OFF) is False
     assert [press_nibble(c) for c in q.contents()] == [OFF]
     assert q.logs("Removing queued", m) == [f"D Removing queued {name}"]
 
 
 def test_newer_door_command_replaces_queued_ones_and_reports_it(q: Queue) -> None:
     q.door(OPEN)
-    assert q.door(CLOSE) == DOOR_REMOVED
+    assert q.door(CLOSE) is True
     assert q.contents() == [press_packet(CLOSE)]
 
 
 @pytest.mark.parametrize("type_", [LIGHT, LOCK])
 def test_toggles_of_an_unknown_state_all_queue(q: Queue, type_: int) -> None:
     """Toggles only reach the queue while the state is unknown: each one goes out."""
-    assert q.add(type_, TOGGLE) == 0
-    assert q.add(type_, TOGGLE) == 0
+    assert q.add(type_, TOGGLE) is False
+    assert q.add(type_, TOGGLE) is False
     assert [press_nibble(e) for e in q.contents()] == [TOGGLE, TOGGLE]
 
 
 def test_door_toggle_replaces_a_queued_door_toggle(q: Queue) -> None:
     """DoorControl calls off a Toggle not yet sent before it queues another; the queue only
     keeps the last door command."""
-    assert q.door(TOGGLE) == 0
-    assert q.door(TOGGLE) == DOOR_REMOVED
+    assert q.door(TOGGLE) is False
+    assert q.door(TOGGLE) is True
     assert q.contents() == [press_packet(TOGGLE)]
 
 
@@ -130,7 +129,7 @@ def test_toggle_queues_behind_an_absolute_command(q: Queue, type_: int) -> None:
 def test_door_toggle_replaces_a_queued_absolute_command(q: Queue) -> None:
     """One door command waits: the last one pressed."""
     q.door(OPEN)
-    assert q.door(TOGGLE) == DOOR_REMOVED
+    assert q.door(TOGGLE) is True
     assert q.contents() == [press_packet(TOGGLE)]
 
 
@@ -171,7 +170,7 @@ def test_full_queue_drops_the_new_command(q: Queue) -> None:
     assert q.logs("Queue full", m) == ["W Queue full, dropping SET_TTC"]
     assert len(q.contents()) == size
     assert q.contents()[-1] == f"SET_TTC nibble=0 byte1=0 byte2={size - 1}"
-    assert q.add(LIGHT, ON) == 0
+    assert q.add(LIGHT, ON) is False
 
 
 def test_door_command_fits_a_full_queue(q: Queue) -> None:
@@ -179,7 +178,7 @@ def test_door_command_fits_a_full_queue(q: Queue) -> None:
     size = q.sp2.queue_size
     q.ttc(range(size))
     m = q.sp2.mark()
-    assert q.door(STOP) == 0
+    assert q.door(STOP) is False
     assert q.logs("Queue full", m) == []
     assert q.contents()[0] == press_packet(STOP)
     assert len(q.contents()) == size + 1
@@ -188,8 +187,8 @@ def test_door_command_fits_a_full_queue(q: Queue) -> None:
 def test_cancel_door_leaves_the_rest(q: Queue) -> None:
     q.door(OPEN)
     q.add(LIGHT, ON)
-    assert q.call("cancel_door") == DOOR_REMOVED
-    assert q.call("cancel_door") == 0
+    assert q.call("cancel_door") is True
+    assert q.call("cancel_door") is False
     assert q.contents() == ["LIGHT nibble=1 byte1=0 byte2=0"]
 
 

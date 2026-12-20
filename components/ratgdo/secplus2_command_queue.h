@@ -26,15 +26,15 @@ public:
     };
     static Kind kind_of(const Command& cmd);
 
-    // What an operation returns: DoorControl's hook runs on it
-    static constexpr uint8_t DOOR_REMOVED = 1; // a door command was removed
     // Room for commands other than the door's
     size_t room() const { return SIZE - this->count_; }
 
-    uint8_t add(const Command& cmd);
-    uint8_t cancel_door() { return this->remove_door_(); }
-    // Drops every command, the door's included; DOOR_REMOVED if there was one
-    uint8_t clear()
+    // Each operation below returns whether it removed a door command: DoorControl's hook runs on it
+    bool add(const Command& cmd);
+    // Removes the door command, with a log line
+    bool cancel_door();
+    // Drops every command, the door's included
+    bool clear()
     {
         this->count_ = 0;
         return this->drop_door_();
@@ -53,15 +53,14 @@ public:
 protected:
     // Removes the queued commands of this type
     void remove_(CommandType type);
-    uint8_t remove_door_();
     void erase_at_(uint8_t i);
-    uint8_t drop_door_()
+    bool drop_door_()
     {
         if (!this->has_door()) {
-            return 0;
+            return false;
         }
         this->door_ = Command();
-        return DOOR_REMOVED;
+        return true;
     }
 
     Command entries_[SIZE];

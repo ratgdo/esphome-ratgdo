@@ -778,7 +778,6 @@ int dc_const(const char* name)
         { "STOP", static_cast<int>(DoorAction::STOP) },
         { "OFF", static_cast<int>(LightAction::OFF) },
         { "ON", static_cast<int>(LightAction::ON) },
-        { "DOOR_REMOVED", CommandQueue::DOOR_REMOVED },
     };
     for (const auto& n : NAMED) {
         if (std::strcmp(n.name, name) == 0) {
@@ -858,13 +857,12 @@ int dc_sp2_counts(FakeHost* h, int which)
         *h->paired_accessories };
     return which < 5 ? counts[which] : *h->openings;
 }
-// CommandQueue on its own. Each operation returns 1 (DOOR_REMOVED) when it removed a door
-// command, else 0
-int dc_cq_add(FakeHost* h, int type, int nibble, int byte1, int byte2)
+// CommandQueue on its own. Each operation returns whether it removed a door command
+bool dc_cq_add(FakeHost* h, int type, int nibble, int byte1, int byte2)
 {
     return h->queue.add(sp2_command_(type, nibble, byte1, byte2));
 }
-int dc_cq_cancel_door(FakeHost* h) { return h->queue.cancel_door(); }
+bool dc_cq_cancel_door(FakeHost* h) { return h->queue.cancel_door(); }
 int dc_cq_size() { return esphome::ratgdo::secplus2::CommandQueue::SIZE; }
 void dc_cq_pop(FakeHost* h) { h->queue.pop_next(); }
 static void cq_event_(const esphome::ratgdo::secplus2::Command& q)

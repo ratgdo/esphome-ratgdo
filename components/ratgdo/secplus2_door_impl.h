@@ -141,9 +141,9 @@ bool Secplus2Door<Host>::sync_paired_(uint8_t count, PairedDevice kind)
 }
 
 template <typename Host>
-void Secplus2Door<Host>::apply_(uint8_t change)
+void Secplus2Door<Host>::apply_(bool door_removed)
 {
-    if (change & CommandQueue::DOOR_REMOVED) {
+    if (door_removed) {
         this->parent_()->door_command_removed();
     }
     if (!this->has_queued_packet()) {

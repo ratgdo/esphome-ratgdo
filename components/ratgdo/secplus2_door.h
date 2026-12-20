@@ -96,8 +96,8 @@ protected:
     }
 
     bool has_queued_packet() const { return !this->queue_.empty() || this->door_flags_.release_pending; }
-    // DoorControl's hook for a door command the queue removed (CommandQueue's mask)
-    void apply_(uint8_t change);
+    // DoorControl's hook for a door command the queue removed (what CommandQueue returns)
+    void apply_(bool door_removed);
     bool fits_(size_t packets);
     static constexpr size_t LEARN_PACKETS = 3; // two LEARN and the status
     static constexpr size_t CLEAR_ALL_PACKETS = 10; // four clears, the status and five counts
