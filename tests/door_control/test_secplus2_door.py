@@ -772,6 +772,15 @@ def test_stopped_shown_as_closed_is_not_read_again(sp2: Door) -> None:
     assert sp2.state == "CLOSED"
 
 
+def test_stopped_again_after_a_stopped_shown_closed_still_shows_closed(
+    sp2: Door,
+) -> None:
+    """The opener answers STOPPED to every later query there: each one keeps showing CLOSED."""
+    _stopped_taken_for_closed(sp2)
+    sp2.wait(4000).sp2_status("STOPPED").wait(1000).sp2_status("STOPPED").wait(1000)
+    assert sp2.state == "CLOSED"
+
+
 def test_no_motor_on_interrupted_open_answered_stopped_drops_the_close(
     sp2: Door,
 ) -> None:
