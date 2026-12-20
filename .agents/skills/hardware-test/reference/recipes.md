@@ -246,7 +246,8 @@ and the encoder path of the "door never left CLOSED" mark (ratgdo/esphome-ratgdo
   client id and rolling code, and sends the 1.3 ms preamble ratgdo sends. It logs every packet it
   decodes: `RX rc=<rolling> id=<client> DOOR OPEN press` or `cmd=080 ...`, and `STATUS door=CLOSED sent`.
 - **Check the line** after both boot: the fake answers ratgdo's boot queries (GET_STATUS, GET_OPENINGS,
-  four GET_PAIRED_DEVICES), and no `RX decode failed` or `RX partial packet dropped` appears.
+  four GET_PAIRED_DEVICES), and no `RX decode failed`, `RX partial packet dropped`, `RX overflow` or
+  `RX skipped` of 8 bytes or more appears.
 - **Run** `scripts/secplus2_encoder.py run DUT FAKE OUT calib c1 c2 ...`. It sets ratgdo's Log level to
   Verbose, decodes ratgdo's own `Encode` and `cmd=` lines inline (`=> TX rc=2181 DOOR OPEN press`,
   `=> RX STATUS door=STOPPED`), and prints a `VERDICT` line per case. The boot cases also need
@@ -265,8 +266,9 @@ that fails to encode or write is logged as an error and dropped, with no `sent` 
 release acts only on the press just before it (same action, rolling code and client id); a release with
 no matching press, a press while another is held, or any other packet between a press and its release
 logs an `UNPAIRED` warning and the press or release is ignored, and the driver fails the case on it. A
-packet the fake could not decode makes the case INVALID, and so does one it could not encode, write or
-queue, one a busy line held back over 500 ms, or an `[E][obstfake` line from the DUT. A full event queue
+packet the fake could not decode makes the case INVALID, and so do an `RX overflow`, an `RX skipped N
+bytes` with N of 8 or more (a lost header; the preamble and reset noise stay under that), and a packet
+it could not encode, write or queue, one a busy line held back over 500 ms, or an `[E][obstfake` line from the DUT. A full event queue
 drops the whole door plan it was building, with an error naming the command. Its actions:
 `report(door)` sends a STATUS now and cancels the plan, `set_door(door)` changes only the next query's
 answer, `play("1200:4,2100:M,3600:3")` sends states (or M, MOTOR_ON) at those ms, `set_auto(false)` stops

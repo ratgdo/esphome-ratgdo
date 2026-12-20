@@ -236,12 +236,22 @@ def unpaired(events: list, since: int = 0) -> bool:
     return any(tag == "B" and "UNPAIRED" in text for _, tag, _, text in events[since:])
 
 
+# the fake logs skips over its 2-byte preamble allowance; reset noise stays under this, a lost header
+# leaves the packet's other 16 bytes
+RX_SKIP_LOST = 8
+
+
 def fake_rx_lost(events: list, since: int = 0) -> bool:
-    """Did the fake drop a packet it could not decode?"""
-    return any(
-        tag == "B" and re.search(r"RX decode failed|RX partial packet", text)
-        for _, tag, _, text in events[since:]
-    )
+    """Did the fake drop a packet it could not decode, lose a header or overflow its RX buffer?"""
+    for _, tag, _, text in events[since:]:
+        if tag != "B":
+            continue
+        if re.search(r"RX decode failed|RX partial packet|RX overflow", text):
+            return True
+        m = re.search(r"RX skipped (\d+) bytes", text)
+        if m and int(m[1]) >= RX_SKIP_LOST:
+            return True
+    return False
 
 
 def fake_tx_lost(events: list, since: int = 0) -> bool:
@@ -409,16 +419,32 @@ def door_states(events: list, since: int = 0) -> list[str]:
 
 
 def last_door_state(events: list, since: int, cover: str) -> str | None:
-    """ratgdo's last `Door state=` since `since` (the last restart or reconnect), else the cover's."""
+    """ratgdo's last `Door state=` since `since` (the last restart or reconnect), else the cover's
+    OPEN. None at the closed end: the cover shows STOPPED there the same as CLOSED."""
     states = door_states(events, since)
     if states:
         return states[-1]
-    # no change logged since the driver connected: the cover shows it
-    if cover.startswith("pos=0.000 op=IDLE"):
-        return "CLOSED"
     if cover.startswith("pos=1.000 op=IDLE"):
         return "OPEN"
     return None
+
+
+def closed_after_report(
+    events: list, state_since: int, since: int, cover: str, received: bool
+) -> bool:
+    """Is ratgdo CLOSED after the fake's CLOSED report at `since`? ratgdo logs only changes, so with no
+    `Door state=` since a reconnect, a received report it did not drop leaves it CLOSED."""
+    state = last_door_state(events, state_since, cover)
+    if state is not None:
+        return state == "CLOSED"
+    return (
+        received
+        and cover.startswith("pos=0.000 op=IDLE")
+        and not any(
+            tag == "A" and "Dropping protocol state" in text
+            for _, tag, _, text in events[since:]
+        )
+    )
 
 
 def a80_ok(
@@ -985,15 +1011,18 @@ class Run:
             await asyncio.sleep(n * 0.1 + 0.5)
         since = len(self.events)
         await self.b.action("report", door=CLOSED)
-        stopped = await self.wait_for(
-            "A", r"Encoder stopped", 12, since=since if moved_at is None else moved_at
+        # nothing moved: no `Encoder stopped` to wait for
+        stopped = moved_at is None or await self.wait_for(
+            "A", r"Encoder stopped", 12, since=moved_at
         )
         await asyncio.sleep(2)
         received = await self.wait_for("A", CLOSED_RX, 3, since=since)
         ok = (
             received
-            and (stopped or moved_at is None)
-            and self.last_state() == "CLOSED"
+            and stopped
+            and closed_after_report(
+                self.events, self.state_since, since, self.cover(), received
+            )
             and (target is None or self.enc() == target)
         )
         self.mark(

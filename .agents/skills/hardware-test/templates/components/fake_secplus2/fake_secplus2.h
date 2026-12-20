@@ -2,6 +2,8 @@
 // Test-only fake Security+ 2.0 opener: hears ratgdo's wireline packets and answers as an opener does.
 #include "esphome/core/component.h"
 #include <cstdint>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
 #include <string>
 
 namespace esphome::fake_secplus2 {
@@ -91,6 +93,8 @@ protected:
     int rx_n_ { 0 };
     uint32_t rx_sync_ { 0 };
     uint32_t rx_last_ms_ { 0 };
+    uint32_t rx_skip_ { 0 }; // bytes read while hunting for a header
+    QueueHandle_t rx_events_ { nullptr };
     bool line_was_busy_ { false }; // the last send_() found the line busy
     // the DOOR_ACTION press waiting for its release
     bool held_ { false };

@@ -17,6 +17,8 @@ namespace esphome::fake_secplus2 {
 
 static const char* const TAG = "fake_secplus2";
 static constexpr uart_port_t PORT = UART_NUM_1;
+// ratgdo's 1.3 ms preamble break reads as a 0x00 or two before each header
+static constexpr uint32_t RX_PREAMBLE_BYTES = 2;
 static const char* const DOORS[] = { "UNKNOWN", "OPEN", "CLOSED", "STOPPED", "OPENING", "CLOSING", "?6", "?7" };
 static const char* const ACTIONS[] = { "CLOSE", "OPEN", "TOGGLE", "STOP" };
 
@@ -33,7 +35,7 @@ void FakeSecplus2::setup()
     cfg.stop_bits = UART_STOP_BITS_1;
     cfg.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
     cfg.source_clk = UART_SCLK_DEFAULT;
-    ESP_ERROR_CHECK(uart_driver_install(PORT, 512, 0, 0, nullptr, 0));
+    ESP_ERROR_CHECK(uart_driver_install(PORT, 512, 0, 16, &this->rx_events_, 0));
     ESP_ERROR_CHECK(uart_param_config(PORT, &cfg));
     // ratgdo inverts its line (a transistor on the real board), so the fake does too: idle pads read low
     ESP_ERROR_CHECK(uart_set_line_inverse(PORT, UART_SIGNAL_TXD_INV | UART_SIGNAL_RXD_INV));
@@ -226,12 +228,23 @@ void FakeSecplus2::loop()
 
 void FakeSecplus2::read_()
 {
+    uart_event_t ev;
+    while (xQueueReceive(this->rx_events_, &ev, 0) == pdTRUE) {
+        // the driver drops the bytes; the parser resyncs on its own
+        if (ev.type == UART_FIFO_OVF || ev.type == UART_BUFFER_FULL)
+            ESP_LOGW(TAG, "RX overflow (event %d), bytes lost", (int)ev.type);
+    }
     uint8_t b;
     while (uart_read_bytes(PORT, &b, 1, 0) == 1) {
         this->rx_last_ms_ = millis();
         if (this->rx_n_ == 0) {
+            this->rx_skip_++;
             this->rx_sync_ = ((this->rx_sync_ << 8) | b) & 0xffffff;
             if (this->rx_sync_ == 0x550100) {
+                const uint32_t skipped = this->rx_skip_ - 3;
+                if (skipped > RX_PREAMBLE_BYTES)
+                    ESP_LOGW(TAG, "RX skipped %u bytes before sync", (unsigned)skipped);
+                this->rx_skip_ = 0;
                 this->rx_buf_[0] = 0x55;
                 this->rx_buf_[1] = 0x01;
                 this->rx_buf_[2] = 0x00;
@@ -252,9 +265,17 @@ void FakeSecplus2::read_()
             this->handle_(rolling, fixed, data);
         }
     }
-    if (this->rx_n_ > 0 && millis() - this->rx_last_ms_ > 100) {
-        ESP_LOGW(TAG, "RX partial packet dropped (%d bytes)", this->rx_n_);
-        this->rx_n_ = 0;
+    if (millis() - this->rx_last_ms_ > 100) {
+        if (this->rx_n_ > 0) {
+            ESP_LOGW(TAG, "RX partial packet dropped (%d bytes)", this->rx_n_);
+            this->rx_n_ = 0;
+        } else if (this->rx_skip_ > 0) {
+            // one report per idle gap, not per byte: a packet whose header was lost lands here
+            if (this->rx_skip_ > RX_PREAMBLE_BYTES)
+                ESP_LOGW(TAG, "RX skipped %u bytes with no sync", (unsigned)this->rx_skip_);
+            this->rx_skip_ = 0;
+            this->rx_sync_ = 0;
+        }
     }
 }
 

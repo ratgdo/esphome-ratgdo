@@ -527,6 +527,23 @@ def test_checked_verdict():
     assert drv.checked_verdict(True, partial, 0, True)[0] is None
 
 
+def test_fake_rx_lost_counts_skips_overflows_and_only_from_since():
+    def skip(n, how="before sync"):
+        return ev("B", f"[W][fake_secplus2:246]: RX skipped {n} bytes {how}")
+
+    # reset noise before the header is normal
+    assert not drv.fake_rx_lost([skip(3), skip(7, "with no sync")])
+    # a lost header leaves the rest of its packet
+    assert drv.fake_rx_lost([skip(8)])
+    assert drv.fake_rx_lost([skip(17, "with no sync")])
+    overflow = ev("B", "[W][fake_secplus2:235]: RX overflow (event 2), bytes lost")
+    assert drv.fake_rx_lost([overflow])
+    # before the case started: not the case's
+    assert not drv.fake_rx_lost([skip(40), overflow], since=2)
+    # the DUT's own lines never count
+    assert not drv.fake_rx_lost([ev("A", "RX skipped 40 bytes before sync")])
+
+
 def test_a_dut_not_at_verbose_makes_later_verdicts_invalid(tmp_path, capsys):
     run = new_run(tmp_path)
     run.a.keys = {1: "sel:Log level"}
@@ -592,6 +609,7 @@ def test_only_a_valid_calibration_keeps_its_ends(tmp_path, capsys, monkeypatch, 
             return
         run.a.st["sensor:Encoder"] = "0.0"
         run.a.st["cover:Door"] = "pos=0.000 op=IDLE"
+        run.ev("A", "LOG", "[D][ratgdo:165]: Door state=CLOSED")
         run.ev(
             "A",
             "LOG",
@@ -891,8 +909,9 @@ def test_fake_tx_lost_ignores_info_and_late_sends():
 def test_last_door_state_reads_only_from_the_restart_on():
     events = [ev("A", "[D][ratgdo:165]: Door state=OPEN")]
     assert drv.last_door_state(events, 0, "?") == "OPEN"
-    # the restart's boot had no capture: the cover is the only witness
-    assert drv.last_door_state(events, 1, "pos=0.000 op=IDLE") == "CLOSED"
+    # the restart's boot had no capture: the cover is the only witness, and at the closed end it
+    # shows STOPPED the same as CLOSED
+    assert drv.last_door_state(events, 1, "pos=0.000 op=IDLE") is None
     assert drv.last_door_state(events, 1, "pos=1.000 op=IDLE") == "OPEN"
     assert drv.last_door_state(events, 1, "pos=0.500 op=IDLE") is None
     events.append(ev("A", "[D][ratgdo:165]: Door state=STOPPED"))
@@ -907,8 +926,8 @@ def test_a_dut_drop_moves_the_state_window(tmp_path):
     asyncio.run(run.a.on_stop(False))
     assert run.state_since == 1
     assert run.last_state() is None
-    run.a.st["cover:Door"] = "pos=0.000 op=IDLE"
-    assert run.last_state() == "CLOSED"
+    run.a.st["cover:Door"] = "pos=1.000 op=IDLE"
+    assert run.last_state() == "OPEN"
     # the fake's drops do not touch the DUT's window
     run.b.closing = True
     run.ev("A", "LOG", "[D][ratgdo:165]: Door state=STOPPED")
@@ -917,7 +936,28 @@ def test_a_dut_drop_moves_the_state_window(tmp_path):
     run.f.close()
 
 
-def ensure_closed_run(tmp_path, monkeypatch, connected=True, seen=()):
+def test_closed_after_report():
+    rx = ev(
+        "A", "[D][ratgdo_secplus2:243]: cmd=081 (STATUS) byte2=02 byte1=40 nibble=2"
+    )
+    at_rest = "pos=0.000 op=IDLE"
+    # a logged state wins
+    stopped = [ev("A", "[D][ratgdo:165]: Door state=STOPPED"), rx]
+    assert not drv.closed_after_report(stopped, 0, 1, at_rest, True)
+    closed = [ev("A", "[D][ratgdo:165]: Door state=CLOSED")]
+    assert drv.closed_after_report(closed, 0, 0, at_rest, True)
+    # no change logged since the reconnect: the received report left it CLOSED
+    assert drv.closed_after_report([rx], 0, 0, at_rest, True)
+    assert not drv.closed_after_report([rx], 0, 0, at_rest, False)
+    assert not drv.closed_after_report([rx], 0, 0, "pos=0.400 op=IDLE", True)
+    dropped = [
+        rx,
+        ev("A", "[W][ratgdo:99]: Dropping protocol state CLOSED due to latched manual"),
+    ]
+    assert not drv.closed_after_report(dropped, 0, 0, at_rest, True)
+
+
+def ensure_closed_run(tmp_path, monkeypatch, connected=True, seen=(), waits=None):
     run = new_run(tmp_path)
 
     async def nothing(*_args, **_kwargs):
@@ -927,6 +967,8 @@ def ensure_closed_run(tmp_path, monkeypatch, connected=True, seen=()):
         return connected
 
     async def wait_for(tag, pat, timeout, since=None):
+        if waits is not None:
+            waits.append(pat)
         return any(re.search(pat, line) for line in seen)
 
     monkeypatch.setattr(drv.asyncio, "sleep", nothing)
@@ -964,6 +1006,29 @@ def test_ensure_closed_needs_ratgdo_to_get_the_closed_report(
     assert asyncio.run(run.ensure_closed())
     run.f.close()
     assert "CLOSED received=False" in capsys.readouterr().out
+
+
+def test_ensure_closed_waits_for_the_encoder_only_after_steps(tmp_path, monkeypatch):
+    rx = "[D][ratgdo_secplus2:243]: cmd=081 (STATUS) byte2=02 byte1=40 nibble=2"
+    waits = []
+    run = ensure_closed_run(tmp_path, monkeypatch, seen=[rx], waits=waits)
+    assert asyncio.run(run.ensure_closed())
+    run.f.close()
+    assert "Encoder stopped" not in waits
+
+    waits = []
+    run = ensure_closed_run(tmp_path, monkeypatch, seen=[rx], waits=waits)
+    run.closed_end = 0
+    run.a.st["sensor:Encoder"] = "3"
+
+    async def steps(n, direction, period=150):
+        run.a.st["sensor:Encoder"] = "0"
+
+    monkeypatch.setattr(run, "steps", steps)
+    # stepped back but never logged the stop
+    assert not asyncio.run(run.ensure_closed())
+    run.f.close()
+    assert "Encoder stopped" in waits
 
 
 def test_a_log_level_drop_mid_case_makes_the_verdict_invalid():
