@@ -61,8 +61,8 @@ void DoorControl<Host>::received(const DoorState reported, bool from_opener)
     // answers STOPPED until the next press: a door not seen leaving CLOSED is still closed. Only
     // that STOPPED changes anything (closed_from_stopped). The encoder's ends are not the
     // opener's: they neither set nor clear it, and its STOPPED is shown as it is
-    this->host_()->flags_.closed_from_stopped = false;
     if (from_opener) {
+        this->host_()->flags_.closed_from_stopped = false;
         if (door_state == DoorState::CLOSED) {
             this->host_()->flags_.closed_not_left = true;
         } else if (door_state == DoorState::OPENING || door_state == DoorState::CLOSING || door_state == DoorState::OPEN) {
@@ -1067,7 +1067,9 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
     if (delta == 0)
         return;
 #ifdef PROTOCOL_SECPLUSV2
-    this->host_()->flags_.closed_not_left = false; // the encoder saw the door move
+    // The encoder saw the door move: it left CLOSED, and a STOPPED shown CLOSED no longer holds
+    this->host_()->flags_.closed_not_left = false;
+    this->host_()->flags_.closed_from_stopped = false;
 #endif
 
     this->host_()->encoder_sensor_->publish_state(static_cast<float>(raw));

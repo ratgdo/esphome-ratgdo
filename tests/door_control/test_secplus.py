@@ -320,6 +320,35 @@ def test_stopped_answering_the_read_of_an_encoder_closed_is_shown(
     assert "CLOSE" in d.actions(m), d.trace(m)
 
 
+def _stopped_shown_closed(sp2_enc: Door) -> Door:
+    """At the bottom, the opener's STOPPED after its CLOSED is shown CLOSED."""
+    d = sp2_enc.calibrated(at=0).obstruction_sensor()
+    d.received("CLOSED").wait(1000).received("STOPPED").wait(1000)
+    assert d.state == "CLOSED"
+    return d
+
+
+def test_reverse_switch_write_keeps_a_stopped_shown_closed(sp2_enc: Door) -> None:
+    """A recalculation moves nothing: the opener still answers STOPPED at the bottom, and a
+    Close there would open the door."""
+    d = _stopped_shown_closed(sp2_enc)
+    d.recalculate().wait(1000)
+    m = d.mark()
+    d.close().wait(1000)
+    assert d.transmits(m) == [], d.trace(m)
+
+
+def test_manual_lift_seen_by_the_encoder_lets_the_close_out(sp2_enc: Door) -> None:
+    """The encoder saw the door lifted off the bottom and stop part way: a Close goes out."""
+    d = _stopped_shown_closed(sp2_enc)
+    d.steps(30, +1, 150).wait(5000)
+    m = d.mark()
+    d.close().wait(1000)
+    assert "DOOR_ACTION nibble=0 byte1=1 byte2=1" in d.transmits(m, codes=False), (
+        d.trace(m)
+    )
+
+
 def test_security_plus_has_no_wrong_direction_correction(sp2_enc: Door) -> None:
     """The opener reports its own direction, so the dry contact stop-and-retry is off."""
     d = sp2_enc.calibrated(at=50)
