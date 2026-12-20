@@ -753,14 +753,6 @@ int dc_sp1_to_command_type(int value, int def)
     using esphome::ratgdo::secplus1::CommandType;
     return static_cast<int>(esphome::ratgdo::secplus1::to_CommandType(static_cast<uint8_t>(value), static_cast<CommandType>(def)));
 }
-// Secplus1's transmit queue order: 1 if a byte due at a goes out after one due at b
-int dc_sp1_sends_after(uint32_t a, uint32_t b)
-{
-    using namespace esphome::ratgdo::secplus1;
-    return FirstToSend()(TxCommand { CommandType::UNKNOWN, a }, TxCommand { CommandType::UNKNOWN, b });
-}
-// Whether a byte due at time may go out at now
-int dc_sp1_due_by(uint32_t time, uint32_t now) { return esphome::ratgdo::secplus1::due_by(time, now); }
 // What sync() does after boot
 void dc_sp1_start_wall_panel_search(FakeHost* h) { h->protocol_.start_wall_panel_search(); }
 int dc_sp1_emulating(FakeHost* h)

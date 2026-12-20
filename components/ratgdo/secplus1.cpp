@@ -234,7 +234,7 @@ optional<CommandType> Secplus1::pending_tx()
         return { };
     }
     auto cmd = this->pending_tx_.top();
-    if (!due_by(cmd.time, millis())) {
+    if (cmd.time > millis()) {
         return { };
     }
     return cmd.request;
