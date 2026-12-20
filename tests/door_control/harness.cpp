@@ -543,6 +543,31 @@ namespace ratgdo {
             g_now = target;
         }
 
+        // A main loop late by ms: the clock jumps, then every timer due by then runs at that late
+        // time, in the order they were due, as ESPHome's scheduler runs them once the loop is back
+        void stall(uint32_t ms)
+        {
+            g_now += ms;
+            for (;;) {
+                auto next = std::min_element(this->timers_.begin(), this->timers_.end(),
+                    [](const Timer& a, const Timer& b) { return std::tie(a.due, a.seq) < std::tie(b.due, b.seq); });
+                if (next == this->timers_.end() || next->due > g_now) {
+                    break;
+                }
+                if (next->period != 0) {
+                    next->due += next->period;
+                    next->seq = this->seq_++;
+                    auto fn = next->fn;
+                    fn();
+                    continue;
+                }
+                Timer t = std::move(*next);
+                this->timers_.erase(next);
+                event("timer %s", timer_name(t.id));
+                t.fn();
+            }
+        }
+
         // The other states a Security+ 2.0 STATUS packet carries
         using DoorControl<FakeHost>::received;
         void received(LightState s)
@@ -750,6 +775,7 @@ const char* dc_events()
 
 uint32_t dc_now() { return esphome::g_now; }
 void dc_advance(FakeHost* h, uint32_t ms) { h->advance(ms); }
+void dc_stall(FakeHost* h, uint32_t ms) { h->stall(ms); }
 // Sets the clock, for a test near the millis() rollover; the timers are not moved, so set it
 // before any are queued. On Security+ 1.0 the last byte read and sent move with it, to 1 s
 // before, as on a bus that has been running

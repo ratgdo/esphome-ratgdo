@@ -28,12 +28,6 @@ namespace esphome::ratgdo {
 // If movement continues without an opener update beyond this threshold, it is attributed to manual operation.
 static constexpr uint32_t PROTOCOL_STALE_MS = 500;
 
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-// A second press before the button is released reaches the opener as the same press: a command
-// run again after a press waits this long
-static constexpr uint32_t PRESS_SPACING_MS = dry_contact::PRESS_MS + 100;
-#endif
-
 // Status read delay after an Open at OPEN or a Close at CLOSED (#298: answered CLOSING only)
 static constexpr float AT_END_STATUS_READ_S = 2;
 #if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
@@ -637,12 +631,17 @@ bool DoorControl<Host>::start_multi_press_(DoorAction command, DoorAction press)
     }
     ESP_LOGD(TAG, "One press reverses the door's last move; %s again once it moves", LOG_STR_ARG(DoorAction_to_string(command)));
     this->send_action_(press);
-    this->host_()->set_timeout(TIMEOUT_COMMAND_RERUN, PRESS_SPACING_MS, [this, command]() {
-        if (command == DoorAction::OPEN) {
-            this->door_open();
-        } else {
-            this->door_close();
-        }
+    // A second press before the button is released reaches the opener as the same press: the
+    // command runs again once the press's release has run (due at the same time, queued before
+    // this) and the output has been low PRESS_RELEASE_MS, however late the loop gets to it
+    this->host_()->set_timeout(TIMEOUT_COMMAND_RERUN, dry_contact::PRESS_MS, [this, command]() {
+        this->host_()->set_timeout(TIMEOUT_COMMAND_RERUN, dry_contact::PRESS_RELEASE_MS, [this, command]() {
+            if (command == DoorAction::OPEN) {
+                this->door_open();
+            } else {
+                this->door_close();
+            }
+        });
     });
     return true;
 }
