@@ -8,15 +8,11 @@ from .. import (
     ENTITY_SETUP,
     RATGDO_CLIENT_SCHMEA,
     VEHICLE_ARRIVING_PUBLISHER,
-    VEHICLE_SENSOR_TYPES,
     add_entity_dump,
     observe,
     ratgdo_ns,
-    subscribe_manually_operated,
-    subscribe_vehicle_arriving,
-    subscribe_vehicle_detected,
-    subscribe_vehicle_leaving,
     unique_type_validator,
+    use_publisher,
     validate_hub_has_encoder,
 )
 
@@ -56,12 +52,12 @@ _OBSERVED = {
     "motor": "motor_state",
     "button": "button_state",
 }
-# Types whose hub observable is sized by its subscriber count
-_SUBSCRIBE = {
-    "manually_operated": subscribe_manually_operated,
-    "vehicle_detected": subscribe_vehicle_detected,
-    "vehicle_arriving": subscribe_vehicle_arriving,
-    "vehicle_leaving": subscribe_vehicle_leaving,
+# Types whose hub observable is counted (see COUNTED_OBSERVABLES); the type is its name
+_COUNTED = {
+    "manually_operated",
+    "vehicle_detected",
+    "vehicle_arriving",
+    "vehicle_leaving",
 }
 
 
@@ -107,9 +103,7 @@ async def to_code(config):
         var,
     )
 
-    if sensor_type in VEHICLE_SENSOR_TYPES:
-        cg.add_define("RATGDO_USE_VEHICLE_SENSORS")
-    if (subscribe := _SUBSCRIBE.get(sensor_type)) is not None:
-        subscribe()
+    if sensor_type in _COUNTED:
+        use_publisher(sensor_type)
     if (observed := _OBSERVED.get(sensor_type)) is not None:
         observe(observed)

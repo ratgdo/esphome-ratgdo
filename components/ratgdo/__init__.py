@@ -49,6 +49,8 @@ class RATGDOData:
     vehicle_detected: int = 0
     vehicle_arriving: int = 0
     vehicle_leaving: int = 0
+    # Counted observables a generated hub function subscribes to (one slot, however many entities)
+    published: set[str] = field(default_factory=set)
     observed: set[str] = field(default_factory=set)
     used_types: dict[str, set[str]] = field(default_factory=dict)
 
@@ -59,13 +61,39 @@ def _get_data() -> RATGDOData:
     return CORE.data[DOMAIN]
 
 
+# Counted observables (observable<T, N>) and the define that sizes each. N is one slot for the
+# generated hub function when any entity adds to it (use_publisher()), plus one per hand-written
+# C++ subscriber (subscribe_<name>()).
+COUNTED_OBSERVABLES = {
+    "door_state": "RATGDO_MAX_DOOR_STATE_SUBSCRIBERS",
+    "door_action_delayed": "RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS",
+    "manually_operated": "RATGDO_MAX_MANUALLY_OPERATED_SUBSCRIBERS",
+    "distance": "RATGDO_MAX_DISTANCE_SUBSCRIBERS",
+    "vehicle_detected": "RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS",
+    "vehicle_arriving": "RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS",
+    "vehicle_leaving": "RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS",
+}
+
+
+def use_publisher(name: str) -> None:
+    """Reserve the slot of the generated hub function that feeds entities from ``name``."""
+    assert name in COUNTED_OBSERVABLES, name
+    _get_data().published.add(name)
+
+
+def subscriber_count(name: str) -> int:
+    """The slots observable ``name`` needs: its hub function, if used, plus direct subscribers."""
+    data = _get_data()
+    return int(name in data.published) + getattr(data, name)
+
+
+# One per hand-written C++ subscribe_*() call; entities fed by a hub function call use_publisher()
 def subscribe_door_state() -> None:
     _get_data().door_state += 1
 
 
 def subscribe_door_action_delayed() -> None:
-    # Every beeper adds to one generated function, which takes a single subscriber slot
-    _get_data().door_action_delayed = 1
+    _get_data().door_action_delayed += 1
 
 
 def subscribe_manually_operated() -> None:
@@ -89,8 +117,7 @@ def subscribe_vehicle_detected() -> None:
 
 
 def subscribe_vehicle_arriving() -> None:
-    # The binary sensor, LED switch and beeper all add to VEHICLE_ARRIVING_PUBLISHER, one slot
-    _get_data().vehicle_arriving = 1
+    _get_data().vehicle_arriving += 1
 
 
 def subscribe_vehicle_leaving() -> None:
@@ -190,15 +217,8 @@ def unique_type_validator(
 async def _emit_subscriber_defines():
     """Emit observable subscriber count defines after all children have registered."""
     data = _get_data()
-    cg.add_define("RATGDO_MAX_DOOR_STATE_SUBSCRIBERS", data.door_state)
-    cg.add_define(
-        "RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS", data.door_action_delayed
-    )
-    cg.add_define("RATGDO_MAX_MANUALLY_OPERATED_SUBSCRIBERS", data.manually_operated)
-    cg.add_define("RATGDO_MAX_DISTANCE_SUBSCRIBERS", data.distance)
-    cg.add_define("RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS", data.vehicle_detected)
-    cg.add_define("RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS", data.vehicle_arriving)
-    cg.add_define("RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS", data.vehicle_leaving)
+    for name, define in COUNTED_OBSERVABLES.items():
+        cg.add_define(define, subscriber_count(name))
     for name in OPTIONAL_OBSERVABLES:
         cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", int(name in data.observed))
 
@@ -646,6 +666,11 @@ async def to_code(config):
 
     # RATGDOComponent::setup() subscribes to door_state
     subscribe_door_state()
+
+    # The one place the vehicle sensor code is compiled in; the LED switch and the beeper check
+    # the same has_vehicle_sensors() before they add to vehicle_arriving
+    if has_vehicle_sensors():
+        cg.add_define("RATGDO_USE_VEHICLE_SENSORS")
 
     # Emit observable subscriber count defines after all children register
     CORE.add_job(_emit_subscriber_defines)

@@ -17,7 +17,7 @@ from .. import (
     observe,
     ratgdo_ns,
     register_ratgdo_child,
-    subscribe_vehicle_arriving,
+    use_publisher,
     validate_hub_is_secplusv2,
 )
 
@@ -115,4 +115,4 @@ async def to_code(config: ConfigType) -> None:
         VEHICLE_ARRIVING_PUBLISHER.add(
             hub, parent_ref(var).write_state(state == VehicleArrivingState.YES)
         )
-        subscribe_vehicle_arriving()
+        use_publisher("vehicle_arriving")
