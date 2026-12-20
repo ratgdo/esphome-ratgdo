@@ -73,22 +73,14 @@ size_t ttc_limit_option_shown(TtcState state, uint16_t seconds)
         return 0;
     }
     if (state == TtcState::TTC_UNKNOWN || seconds == TTC_SECONDS_UNKNOWN) {
-        return TTC_LIMIT_OPTION_COUNT;
+        return TTC_LIMIT_OPTION_NONE;
     }
-    if (seconds == 0) {
-        return 0;
-    }
-    // The nearest time; a later one only wins when strictly nearer, so a tie keeps the shorter
-    size_t best = 1;
-    int32_t best_d = std::abs(static_cast<int32_t>(ttc_limit_option_seconds(best)) - seconds);
-    for (size_t i = 2; i < TTC_LIMIT_OPTION_COUNT; i++) {
-        const int32_t d = std::abs(static_cast<int32_t>(ttc_limit_option_seconds(i)) - seconds);
-        if (d < best_d) {
-            best = i;
-            best_d = d;
+    for (size_t i = 0; i < TTC_LIMIT_OPTION_COUNT; i++) {
+        if (ttc_limit_option_seconds(i) == seconds) {
+            return i;
         }
     }
-    return best;
+    return TTC_LIMIT_OPTION_OTHER;
 }
 
 // Two digits of v at p

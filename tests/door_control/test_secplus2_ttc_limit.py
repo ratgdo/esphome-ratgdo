@@ -1,7 +1,6 @@
 """Security+ 2.0 auto close limit with the real Secplus2Door: the limit sensor, the "Auto close
-time" select, which shows the option nearest the opener's
-limit, and the guarded set, which sends only the select's times, only with the door closed and
-still and TTC idle, one request at a time, and reads the limit back without ever resending."""
+time" select, which shows the opener's limit as one of its times or Other, and the guarded set,
+which sends only the select's times, only with the door closed and still and TTC idle, one request at a time, and reads the limit back without ever resending."""
 
 from __future__ import annotations
 
@@ -57,9 +56,11 @@ def set_and_read_back(door: Door, seconds: int, reply: int) -> Door:
 
 
 def test_select_options_match_the_build(sp2: Door) -> None:
-    """The select's options (Python) and the times the C++ accepts are the same list."""
+    """The select's options (Python) and the times the C++ accepts are the same list, with Other
+    last."""
     count = sp2.lib.dc_ttc_limit_option_count()
-    assert count == len(TTC_LIMIT_MINUTES) == len(TTC_LIMIT_OPTIONS)
+    assert count == len(TTC_LIMIT_MINUTES) == len(TTC_LIMIT_OPTIONS) - 1
+    assert TTC_LIMIT_OPTIONS[-1] == "Other"
     seconds = [sp2.lib.dc_ttc_limit_option_seconds(i) for i in range(count)]
     assert seconds == [minutes * 60 for minutes in TTC_LIMIT_MINUTES]
 
@@ -67,29 +68,55 @@ def test_select_options_match_the_build(sp2: Door) -> None:
 @pytest.mark.parametrize(
     ("seconds", "minutes"),
     [
-        pytest.param(60, 1, id="exact-1"),
-        pytest.param(300, 5, id="exact-5"),
-        pytest.param(3600, 60, id="exact-60"),
-        pytest.param(5400, 90, id="exact-90"),
-        # Set at a wall control, not offered by the select: the nearest time
-        pytest.param(420, 5, id="custom-7min"),
-        pytest.param(3000, 60, id="custom-50min"),
-        pytest.param(20, 1, id="custom-under-a-minute"),  # still on, so not Off
-        pytest.param(10800, 90, id="custom-3h"),
-        # As near one time as the next: the shorter
-        pytest.param(2700, 30, id="tie-45min"),
-        pytest.param(180, 1, id="tie-3min"),
-        pytest.param(4500, 60, id="tie-75min"),
+        pytest.param(60, 1, id="1min"),
+        pytest.param(300, 5, id="5min"),
+        pytest.param(3600, 60, id="60min"),
+        pytest.param(5400, 90, id="90min"),
     ],
 )
-def test_limit_shows_the_nearest_option(sp2: Door, seconds: int, minutes: int) -> None:
-    """A TTC_LIMIT: the sensor shows the seconds exactly, the select the nearest time, and
-    nothing is sent."""
+def test_limit_that_is_a_time_shows_it(sp2: Door, seconds: int, minutes: int) -> None:
+    """A TTC_LIMIT: the sensor shows the seconds, the select that time, and nothing is sent."""
     sp2.sp2_status("CLOSED").ttc_state(READY)
     m = sp2.mark()
     sp2.ttc_limit(seconds).wait(60000)
     assert sp2.published(m) == [f"limit {seconds}", f"select {minutes}"]
     assert sp2.transmits(m) == []
+
+
+@pytest.mark.parametrize(
+    "seconds",
+    [
+        pytest.param(20, id="under-a-minute"),  # still on, so not Off
+        pytest.param(180, id="3min"),
+        pytest.param(420, id="7min"),
+        pytest.param(2700, id="45min"),
+        pytest.param(3000, id="50min"),
+        pytest.param(10800, id="3h"),
+    ],
+)
+def test_limit_set_elsewhere_shows_other(sp2: Door, seconds: int) -> None:
+    """A limit set at a wall control that is none of the times shows Other, never a time the
+    opener does not have (20 s is not 1 min, 50 min is not 60 min)."""
+    sp2.sp2_status("CLOSED").ttc_state(READY)
+    m = sp2.mark()
+    sp2.ttc_limit(seconds).wait(60000)
+    assert sp2.published(m) == [f"limit {seconds}", "select Other"]
+    assert sp2.transmits(m) == []
+
+
+def test_picking_other_sends_nothing(sp2: Door) -> None:
+    """Other only shows a limit set elsewhere: picking it logs, sends nothing and puts the select
+    back."""
+    idle(sp2)
+    m = sp2.mark()
+    sp2.ttc_set_limit(sp2.lib.dc_ttc_limit_option_seconds(len(TTC_LIMIT_MINUTES))).wait(
+        60000
+    )
+    assert sp2.transmits(m) == []
+    assert sp2.log_texts("TTC limit not sent", m) == [
+        "I TTC limit not sent: Other only shows a limit set elsewhere"
+    ]
+    assert sp2.published(m) == [f"limit {BEFORE}", "select 10"]
 
 
 @pytest.mark.parametrize(("state", "label"), DISABLED_STATES)
@@ -181,14 +208,14 @@ def test_set_confirmed_by_a_matching_read_back(sp2: Door) -> None:
 
 
 @pytest.mark.parametrize(
-    ("reply", "minutes"),
+    ("reply", "shown"),
     [
-        (600, 10),  # unchanged: the opener did not take it
-        (420, 5),  # custom: shown as 5 minutes, but not the 300 s sent
+        (600, "10"),  # unchanged: the opener did not take it
+        (420, "Other"),  # a limit none of the times: not the 300 s sent
     ],
 )
 def test_set_mismatched_read_back_snaps_back_without_resend(
-    sp2: Door, reply: int, minutes: int
+    sp2: Door, reply: int, shown: str
 ) -> None:
     """The read-back compares exact seconds, not the option shown: warn, put the select on
     the opener's value, and never send again."""
@@ -202,7 +229,7 @@ def test_set_mismatched_read_back_snaps_back_without_resend(
     assert sp2.log_texts("not confirmed", m) == [
         f"W TTC limit 300s not confirmed: the opener reports {reply}s"
     ]
-    assert sp2.published(m)[-1] == f"select {minutes}"
+    assert sp2.published(m)[-1] == f"select {shown}"
 
 
 def test_set_without_a_read_back_snaps_back(sp2: Door) -> None:

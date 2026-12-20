@@ -289,7 +289,10 @@ void Secplus2Door<Host>::set_ttc_hold(bool hold)
 template <typename Host>
 void Secplus2Door<Host>::set_ttc_limit(uint16_t seconds)
 {
-    if (!ttc_limit_is_option(seconds)) {
+    if (seconds == TTC_SECONDS_UNKNOWN) {
+        // The select's Other (ttc_limit_option_seconds() past the times)
+        ESP_LOGI(TAG, "TTC limit not sent: Other only shows a limit set elsewhere");
+    } else if (!ttc_limit_is_option(seconds)) {
         ESP_LOGW(TAG, "TTC limit not sent: %us is not an allowed value", seconds);
     } else if (this->ttc_limit_allowed_or_warn_()) {
         // Off is the disable action proven on the wire; a time is sent as the wall control sets it.

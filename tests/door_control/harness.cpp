@@ -393,12 +393,17 @@ namespace ratgdo {
         void select_event_(bool always)
         {
             const size_t i = ttc_limit_option_shown(*this->ttc_state, *this->ttc_limit);
-            if (i < TTC_LIMIT_OPTION_COUNT && (always || i != this->select_shown_)) {
-                this->select_shown_ = i;
+            if (i == TTC_LIMIT_OPTION_NONE || (!always && i == this->select_shown_)) {
+                return;
+            }
+            this->select_shown_ = i;
+            if (i == TTC_LIMIT_OPTION_OTHER) {
+                event("publish select Other");
+            } else {
                 event("publish select %u", static_cast<unsigned>(ttc_limit_option_seconds(i) / 60));
             }
         }
-        size_t select_shown_ { TTC_LIMIT_OPTION_COUNT };
+        size_t select_shown_ { TTC_LIMIT_OPTION_NONE };
         TtcCloseAt close_at_;
         // The time component's clock: UTC epoch seconds when dc_set_clock() set it, moving on with
         // the test's time; 0 until set

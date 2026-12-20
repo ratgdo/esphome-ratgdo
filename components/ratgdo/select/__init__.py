@@ -35,8 +35,14 @@ CONF_TTC_LIMIT = "ttc_limit"
 # The auto close times, in option order; the first is Off. TTC_LIMIT_OPTION_MINUTES in
 # ratgdo_state.cpp holds the same times for the C++ checks
 TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
-# Short labels: ESPHome keeps a select's options in RAM, and a select has no unit
-TTC_LIMIT_OPTIONS = ["Off", *(f"{minutes} min" for minutes in TTC_LIMIT_MINUTES[1:])]
+# Short labels: ESPHome keeps a select's options in RAM, and a select has no unit. Other, last,
+# shows a limit set elsewhere that is none of the times (TTC_LIMIT_OPTION_OTHER); picking it sends
+# nothing
+TTC_LIMIT_OPTIONS = [
+    "Off",
+    *(f"{minutes} min" for minutes in TTC_LIMIT_MINUTES[1:]),
+    "Other",
+]
 
 publish_ttc_limit_option = ratgdo_ns.publish_ttc_limit_option
 

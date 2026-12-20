@@ -194,15 +194,20 @@ inline constexpr bool ttc_countdown_shown(TtcState state, uint16_t seconds)
 // select/__init__.py; TTC_LIMIT_OPTION_MINUTES in ratgdo_state.cpp). The first is Off, which
 // disables TTC. These are the only limits ratgdo sends
 static constexpr uint8_t TTC_LIMIT_OPTION_COUNT = 9;
+// The select's last option, "Other": shown for a limit set elsewhere (a wall control) that is
+// none of the times, so the select never shows a time the opener does not have. Picking it sends
+// nothing
+static constexpr uint8_t TTC_LIMIT_OPTION_OTHER = TTC_LIMIT_OPTION_COUNT;
+// ttc_limit_option_shown(): nothing to show yet
+static constexpr uint8_t TTC_LIMIT_OPTION_NONE = TTC_LIMIT_OPTION_OTHER + 1;
 // An option's seconds; TTC_SECONDS_UNKNOWN past the last
 uint16_t ttc_limit_option_seconds(size_t index);
 // Whether these seconds are one of the options
 bool ttc_limit_is_option(uint16_t seconds);
 // The option the select shows: Off whenever TTC is disabled (either disabled state; the opener can
-// keep a limit while disabled) or the limit is 0, otherwise the time nearest the limit (the shorter
-// on a tie), so a custom limit set at a wall control shows close to what it is.
-// TTC_LIMIT_OPTION_COUNT (nothing shown) until both the state and the limit are known, unless the
-// state is disabled
+// keep a limit while disabled) or the limit is 0, the time that is exactly the limit, otherwise
+// TTC_LIMIT_OPTION_OTHER. TTC_LIMIT_OPTION_NONE (nothing shown) until both the state and the limit
+// are known, unless the state is disabled
 size_t ttc_limit_option_shown(TtcState state, uint16_t seconds);
 
 // The "Auto close at" text sensor's value: when the opener will close, as its countdown and the
