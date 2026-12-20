@@ -7,6 +7,7 @@ from esphome.types import ConfigType
 
 from .. import (
     CONF_RATGDO_ID,
+    ENTITY_SETUP,
     RATGDO_CLIENT_SCHMEA,
     TTC_COUNTDOWN_PUBLISHER,
     TTC_STATE_PUBLISHER,
@@ -87,6 +88,12 @@ async def to_code(config: ConfigType) -> None:
         TTC_STATE_FIELD,
         table=TtcStateLabels,
         fallback=0,
+    )
+    # Unknown at boot, so the web server and logs show a state before the first report; the first
+    # report still publishes, since the change tracker starts unset
+    ENTITY_SETUP.add(
+        hub,
+        sensor.publish_state(cg.RawExpression(f"{TtcStateLabels}::get_progmem_str(0)")),
     )
     observe("ttc_state")
     add_entity_dump(hub, text_sensor.text_sensor_ns.log_text_sensor, "TTC State", var)
