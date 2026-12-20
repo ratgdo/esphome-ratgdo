@@ -75,7 +75,7 @@ public:
 #ifdef PROTOCOL_SECPLUSV2
     // The door press the protocol is about to send: a Close as its TOGGLE fallback when no
     // obstruction sensor is detected (not a move to a position's), and UNKNOWN (drop it) when that
-    // TOGGLE would open a closed door
+    // TOGGLE would open a closed door or stop a closing one
     DoorAction door_press_due(DoorAction action);
     // A door press the protocol transmitted, as door_press_due() was given it; the expected
     // direction is DoorControl's from here

@@ -681,12 +681,15 @@ def test_close_replacing_a_queued_position_move_tracks_the_closing(sp2: Door) ->
     assert sp2.door_position < 0.5
 
 
-def test_toggle_for_a_close_is_dropped_if_the_door_closes_first(sp2: Door) -> None:
-    """A Close sent as TOGGLE never goes out to a door that reports CLOSED before it is sent."""
+@pytest.mark.parametrize("state", ["CLOSED", "CLOSING"])
+def test_toggle_for_a_close_is_dropped_once_the_door_closes_without_it(
+    sp2: Door, state: str
+) -> None:
+    """A Close's TOGGLE would stop a door already closing from the wall while it waited."""
     sp2.sp2_status("OPEN").line_busy()
     m = sp2.mark()
     sp2.close()
-    sp2.sp2_status("CLOSED").free_line(1000)
+    sp2.sp2_status(state).free_line(1000)
     assert sp2.transmits(m) == []
     assert len(sp2.logs("not sending its TOGGLE", m)) == 1
 

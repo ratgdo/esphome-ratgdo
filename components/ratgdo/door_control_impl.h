@@ -626,9 +626,11 @@ DoorAction DoorControl<Host>::door_press_due(DoorAction action)
     if (action != DoorAction::CLOSE || this->close_action_() == DoorAction::CLOSE || this->host_()->flags_.move_to_position) {
         return action;
     }
-    if (*this->host_()->door_state == DoorState::CLOSED) {
-        // A TOGGLE sent for a Close would open a door that closed while it waited
-        ESP_LOGV(TAG, "Door closed, not sending its TOGGLE");
+    const DoorState state = *this->host_()->door_state;
+    if (state == DoorState::CLOSED || state == DoorState::CLOSING) {
+        // A TOGGLE sent for a Close would open a door that closed while it waited, or stop one
+        // closing from the wall
+        ESP_LOGV(TAG, "Door closed or closing, not sending its TOGGLE");
         return DoorAction::UNKNOWN;
     }
     return DoorAction::TOGGLE;
