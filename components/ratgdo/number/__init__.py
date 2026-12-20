@@ -2,9 +2,13 @@ import esphome.codegen as cg
 from esphome.components import number
 import esphome.config_validation as cv
 from esphome.const import CONF_ID
-from esphome.types import ConfigType
 
-from .. import RATGDO_CLIENT_SCHMEA, ratgdo_ns, register_ratgdo_child, validate_unique
+from .. import (
+    RATGDO_CLIENT_SCHMEA,
+    ratgdo_ns,
+    register_ratgdo_child,
+    unique_type_validator,
+)
 
 DEPENDENCIES = ["ratgdo"]
 
@@ -29,15 +33,6 @@ NUMBER_TYPES = {
 TYPES = {name: entry[0] for name, entry in NUMBER_TYPES.items()}
 
 
-def validate_unique_type(config: ConfigType) -> ConfigType:
-    """Validate that each number type is only used once."""
-    number_type = config[CONF_TYPE]
-    validate_unique(
-        "number", number_type, f"Only one number of type '{number_type}' is allowed"
-    )
-    return config
-
-
 CONFIG_SCHEMA = cv.All(
     number.number_schema(RATGDONumber)
     .extend(
@@ -46,7 +41,7 @@ CONFIG_SCHEMA = cv.All(
         }
     )
     .extend(RATGDO_CLIENT_SCHMEA),
-    validate_unique_type,
+    unique_type_validator("number", "number"),
 )
 
 
