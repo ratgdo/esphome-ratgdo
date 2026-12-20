@@ -29,6 +29,8 @@ BEFORE = 600
 REPLY_MS = 100
 # A limit request reads the limit back this long after its packet went out
 CONFIRM_MS = 1500
+# Packets go out at least this far apart (Secplus2Door::TX_MIN_GAP_MS)
+GAP_MS = 150
 
 
 def set_packet(seconds: int) -> str:
@@ -128,11 +130,29 @@ def test_custom_limit_tie_shows_the_shorter_option(
 
 
 def test_disabled_state_shows_off(sp2: Door) -> None:
-    """TTC disabled has no limit: the sensor shows 0 and the select Off."""
+    """TTC disabled: the select shows Off; the sensor keeps the limit the opener reported."""
     sp2.ttc_state(READY).ttc_limit(BEFORE)
     m = sp2.mark()
     sp2.ttc_state(DISABLED)
-    assert published(sp2, m) == ["ttc Disabled", "limit 0", "select 0"]
+    assert published(sp2, m) == ["ttc Disabled", "select 0"]
+
+
+def test_limit_while_disabled_keeps_the_select_off(sp2: Door) -> None:
+    """The opener can keep a limit while disabled (a sync reads the state, then the limit): the
+    sensor shows it, the select stays Off."""
+    sp2.ttc_state(DISABLED)
+    m = sp2.mark()
+    sp2.ttc_limit(BEFORE)
+    assert published(sp2, m) == [f"limit {BEFORE}", "select 0"]
+
+
+def test_limit_read_again_when_ttc_comes_back_on(sp2: Door) -> None:
+    """Auto close turned on without a TTC_SET_LIMIT on the line: read the limit it runs with."""
+    sp2.ttc_state(DISABLED).ttc_limit(BEFORE)
+    m = sp2.mark()
+    sp2.ttc_state(READY).wait(1000)
+    assert sp2.transmits(m, codes=False) == [LIMIT_QUERY]
+    assert published(sp2, m) == ["ttc Ready", "select 10"]
 
 
 def test_countdown_published_while_counting(sp2: Door) -> None:
@@ -280,7 +300,45 @@ def test_off_sends_disable_and_is_confirmed_by_the_disabled_state(sp2: Door) -> 
         "D Set TTC limit: 0s",
         "D TTC limit 0s confirmed",
     ]
-    assert published(sp2, m) == ["ttc Disabled", "limit 0", "select 0"]
+    assert published(sp2, m) == ["ttc Disabled", "select 0"]
+
+
+def test_set_from_disabled_needs_ttc_back_on(sp2: Door) -> None:
+    """A time sent while Disabled reads the limit back, then the state: the limit alone does not
+    show auto close is on again."""
+    idle(sp2, DISABLED)
+    m, t0 = sp2.mark(), sp2.now
+    set_and_read_back(sp2, 300, 300).wait(REPLY_MS).ttc_state(READY).wait(60000)
+    assert ttc_packets(sp2, m, t0) == [
+        f"0 {set_packet(300)}",
+        f"{CONFIRM_MS} {LIMIT_QUERY}",
+        f"{CONFIRM_MS + GAP_MS} {STATE_QUERY}",
+        # TTC back on: the limit it runs with is read again
+        f"{CONFIRM_MS + 2 * GAP_MS} {LIMIT_QUERY}",
+    ]
+    assert sp2.log_texts(" TTC limit", m) == [
+        "D Set TTC limit: 300s",
+        "D TTC limit 300s read back; reading the TTC state",
+        "D TTC limit 300s confirmed",
+    ]
+    assert published(sp2, m)[-1] == "select 5"
+
+
+def test_set_from_disabled_that_stays_disabled_snaps_back(sp2: Door) -> None:
+    """The limit reads back but auto close stays off: warn, the select goes back to Off, and
+    nothing is sent again."""
+    idle(sp2, DISABLED)
+    m, t0 = sp2.mark(), sp2.now
+    set_and_read_back(sp2, 300, 300).wait(REPLY_MS).ttc_state(DISABLED).wait(60000)
+    assert ttc_packets(sp2, m, t0) == [
+        f"0 {set_packet(300)}",
+        f"{CONFIRM_MS} {LIMIT_QUERY}",
+        f"{CONFIRM_MS + GAP_MS} {STATE_QUERY}",
+    ]
+    assert sp2.log_texts("not confirmed", m) == [
+        "W TTC limit 300s not confirmed: the opener reports TTC Disabled"
+    ]
+    assert published(sp2, m)[-1] == "select 0"
 
 
 def test_off_not_confirmed_snaps_back_without_resend(sp2: Door) -> None:

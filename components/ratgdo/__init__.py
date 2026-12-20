@@ -122,8 +122,8 @@ def observe(name: str) -> None:
     _get_data().observed.add(name)
 
 
-# The TTC state text sensor and the hold switch both add to this one generated function, so
-# ttc_state needs a single subscriber slot. Security+ 2.0 only.
+# The TTC state text sensor, the hold switch and the auto close time select all add to this one
+# generated function, so ttc_state needs a single subscriber slot. Security+ 2.0 only.
 TtcState = ratgdo_ns.enum("TtcState", is_class=True)
 TTC_STATE_PUBLISHER = cg.HubFunction("ttc_state", cg.void, [(TtcState, "state")])
 # The same for ttc_limit, shared by the limit sensor and the auto close time select

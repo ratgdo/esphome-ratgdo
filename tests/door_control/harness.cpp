@@ -366,14 +366,15 @@ namespace ratgdo {
             this->protocol_.ratgdo_ = this;
             this->door_state.subscribe([](DoorState s) { event("state %s", DoorState_to_string(s)); });
 #ifdef PROTOCOL_SECPLUSV2
-            this->ttc_state.subscribe([](TtcState s) { event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN))); });
-            // The limit sensor, and the select as publish_ttc_limit_option() shows it
-            this->ttc_limit.subscribe([](uint16_t s) {
+            // The state text sensor, the limit sensor and the select, which follows both as
+            // publish_ttc_limit_option() shows it ("publish select <minutes>", 0 for Off)
+            this->ttc_state.subscribe([this](TtcState s) {
+                event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
+                select_event_(s, *this->ttc_limit);
+            });
+            this->ttc_limit.subscribe([this](uint16_t s) {
                 event("publish limit %d", s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s));
-                const size_t i = ttc_limit_option_nearest(s);
-                if (i < TTC_LIMIT_OPTION_COUNT) {
-                    event("publish select %u", static_cast<unsigned>(ttc_limit_option_seconds(i) / 60));
-                }
+                select_event_(*this->ttc_state, s);
             });
             this->ttc_countdown.subscribe(
                 [](uint16_t s) { event("publish countdown %d", s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s)); });
@@ -383,6 +384,16 @@ namespace ratgdo {
             this->flags_.enc_first_update = 1;
 #endif
         }
+
+#ifdef PROTOCOL_SECPLUSV2
+        static void select_event_(TtcState state, uint16_t seconds)
+        {
+            const size_t i = ttc_limit_option_shown(state, seconds);
+            if (i < TTC_LIMIT_OPTION_COUNT) {
+                event("publish select %u", static_cast<unsigned>(ttc_limit_option_seconds(i) / 60));
+            }
+        }
+#endif
 
         // Members DoorControl reaches through host_(), as in RATGDOComponent
         float start_opening { -1 };

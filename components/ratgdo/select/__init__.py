@@ -14,6 +14,7 @@ from .. import (
     CONF_RATGDO_ID,
     RATGDO_CLIENT_SCHMEA,
     TTC_LIMIT_PUBLISHER,
+    TTC_STATE_PUBLISHER,
     is_distance_enabled,
     observe,
     ratgdo_ns,
@@ -102,13 +103,26 @@ async def to_code(config: ConfigType) -> None:
             options=TTC_LIMIT_OPTIONS,
             apply="set_ttc_limit_option(index)",
         )
+        # Off whenever TTC is Disabled, so it follows the state as well as the limit
+        sel = parent_ref(var)
         TTC_LIMIT_PUBLISHER.add(
             hub,
             publish_ttc_limit_option(
-                parent_ref(var), TTC_LIMIT_PUBLISHER.param("value")
+                sel,
+                cg.RawExpression(f"*{hub}->ttc_state"),
+                TTC_LIMIT_PUBLISHER.param("value"),
+            ),
+        )
+        TTC_STATE_PUBLISHER.add(
+            hub,
+            publish_ttc_limit_option(
+                sel,
+                TTC_STATE_PUBLISHER.param("state"),
+                cg.RawExpression(f"*{hub}->ttc_limit"),
             ),
         )
         observe("ttc_limit")
+        observe("ttc_state")
         return
 
     var = await select.sub_selects(config).create(

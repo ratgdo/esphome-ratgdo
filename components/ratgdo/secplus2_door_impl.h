@@ -306,6 +306,7 @@ void Secplus2Door<Host>::set_ttc_limit(uint16_t seconds)
         // packet_sent_() goes on once it is out
         ESP_LOGD(TAG, "Set TTC limit: %us", seconds);
         this->ttc_limit_option_ = option;
+        this->door_flags_.ttc_limit_matched = false;
         this->door_flags_.ttc_phase = TtcPhase::LIMIT_QUEUED;
         if (seconds == 0) {
             this->queue_command(Command(CommandType::TTC_ACTION, TTC_NIBBLE, TTC_ACTION_DISABLE));
@@ -387,6 +388,7 @@ void Secplus2Door<Host>::query_ttc_(uint8_t tries)
     }
     switch (this->door_flags_.ttc_phase) {
     case TtcPhase::IDLE:
+        this->door_flags_.ttc_sync_querying = false;
         ESP_LOGD(TAG, "TTC state queries at sync went unanswered; the opener may not have TTC");
         return;
     case TtcPhase::TOGGLE_SENT:
@@ -484,10 +486,11 @@ void Secplus2Door<Host>::ttc_state_received(const Command& cmd)
         return; // a wall control acknowledging a broadcast, not a state
     }
     const TtcState state = to_TtcState(cmd.byte1, TtcState::TTC_UNKNOWN);
-    const bool off_confirming = this->door_flags_.ttc_phase == TtcPhase::LIMIT_CONFIRMING && this->ttc_limit_option_ == 0;
+    // A limit request reading the state back: Off, or a time sent while Disabled whose limit matched
+    const bool state_confirming = this->door_flags_.ttc_phase == TtcPhase::LIMIT_CONFIRMING && this->ttc_query_type_() == CommandType::TTC_GET_STATE;
     if (state == TtcState::TTC_UNKNOWN) {
         const TtcPhase phase = this->door_flags_.ttc_phase;
-        if (off_confirming) {
+        if (state_confirming) {
             ESP_LOGW(TAG, "TTC limit request ended: unknown TTC state 0x%02x", cmd.byte1);
             this->end_ttc_request_();
         } else if (phase == TtcPhase::AWAITING_STATE || phase == TtcPhase::TOGGLE_SENT) {
@@ -502,16 +505,23 @@ void Secplus2Door<Host>::ttc_state_received(const Command& cmd)
         return;
     }
     this->sync_reply_received();
+    const TtcState was = *this->parent_()->ttc_state;
     this->parent_()->received(state);
+    // Read the limit again when TTC comes back on (it can be turned on without a TTC_SET_LIMIT on the
+    // line), and once more when the sync's state query is answered but its one limit query was not
+    const bool sync_answered = this->door_flags_.ttc_sync_querying;
+    this->door_flags_.ttc_sync_querying = false;
+    if ((was == TtcState::TTC_DISABLED && state != TtcState::TTC_DISABLED)
+        || (sync_answered && *this->parent_()->ttc_limit == TTC_SECONDS_UNKNOWN)) {
+        this->queue_command(Command(CommandType::TTC_GET_LIMIT, TTC_NIBBLE));
+    }
     if (state != TtcState::TTC_ENABLED_COUNTING) {
         // Only a countdown in progress is shown
         this->parent_()->received(TtcCountdown { TTC_SECONDS_UNKNOWN });
     }
-    if (state == TtcState::TTC_DISABLED) {
-        this->parent_()->received(TtcLimit { 0 }); // the select shows Off
-    }
-    if (off_confirming) {
-        this->ttc_limit_checked_(state == TtcState::TTC_DISABLED, TTC_SECONDS_UNKNOWN);
+    if (state_confirming) {
+        // Off must show Disabled; a time must show TTC on again
+        this->ttc_limit_checked_((state == TtcState::TTC_DISABLED) == (this->ttc_limit_option_ == 0), TTC_SECONDS_UNKNOWN);
         return;
     }
     switch (this->door_flags_.ttc_phase) {
@@ -542,10 +552,22 @@ void Secplus2Door<Host>::ttc_limit_received(const Command& cmd)
     this->sync_reply_received();
     const uint16_t seconds = ttc_seconds(cmd);
     this->parent_()->received(TtcLimit { seconds });
-    if (this->door_flags_.ttc_phase == TtcPhase::LIMIT_CONFIRMING && this->ttc_limit_option_ != 0) {
-        // Exactly what was sent; the option the select shows for it is not enough
-        this->ttc_limit_checked_(seconds == ttc_limit_option_seconds(this->ttc_limit_option_), seconds);
+    if (this->door_flags_.ttc_phase != TtcPhase::LIMIT_CONFIRMING || this->ttc_query_type_() != CommandType::TTC_GET_LIMIT) {
+        return;
     }
+    // Exactly what was sent; the option the select shows for it is not enough
+    const bool matched = seconds == ttc_limit_option_seconds(this->ttc_limit_option_);
+    if (matched && *this->parent_()->ttc_state == TtcState::TTC_DISABLED) {
+        // Sent while Disabled, and no report since shows TTC on: the opener may store a limit and stay
+        // Disabled, so confirmed only once the state shows TTC on. Only a state read after this query
+        // goes out decides (packet_sent_())
+        ESP_LOGD(TAG, "TTC limit %us read back; reading the TTC state", seconds);
+        this->door_flags_.ttc_limit_matched = true;
+        this->door_flags_.ttc_phase = TtcPhase::LIMIT_SENT;
+        this->query_ttc_(TTC_QUERY_TRIES);
+        return;
+    }
+    this->ttc_limit_checked_(matched, seconds);
 }
 
 template <typename Host>

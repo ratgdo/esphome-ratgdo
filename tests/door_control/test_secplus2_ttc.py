@@ -42,7 +42,8 @@ def names(door: Door, mark: int) -> list[str]:
 
 
 def published(door: Door, mark: int) -> list[str]:
-    return [e.text for e in door.since(mark, "publish")]
+    """The state text sensor's publishes (the hold switch follows the same state)."""
+    return [e.text for e in door.since(mark, "publish") if e.text.startswith("ttc ")]
 
 
 def hold(door: Door, on: bool, reply: int) -> Door:
@@ -162,13 +163,34 @@ def test_sync_ttc_query_retried_while_unanswered(sp2: Door) -> None:
 
 
 def test_sync_ttc_query_stops_once_answered(sp2: Door) -> None:
+    """The state reply ends the state queries. The limit query went unanswered, so it goes once
+    more now that the opener has shown it has TTC."""
     m, t0 = sp2.mark(), sp2.now
     sp2.sync_ttc_state().wait(1000).ttc_state(COUNTING).wait(60000)
     assert ttc_packets(sp2, m, t0) == [
         f"0 {QUERY}",
         f"150 {LIMIT_QUERY}",
         f"300 {COUNTDOWN_QUERY}",
+        f"1000 {LIMIT_QUERY}",
     ]
+
+
+def test_sync_limit_answered_is_not_asked_again(sp2: Door) -> None:
+    m, t0 = sp2.mark(), sp2.now
+    sp2.sync_ttc_state().wait(500).ttc_limit(600).wait(500).ttc_state(COUNTING)
+    sp2.wait(60000)
+    assert ttc_packets(sp2, m, t0) == [
+        f"0 {QUERY}",
+        f"150 {LIMIT_QUERY}",
+        f"300 {COUNTDOWN_QUERY}",
+    ]
+
+
+def test_state_report_outside_a_sync_asks_for_no_limit(sp2: Door) -> None:
+    """Only the sync's state reply retries the limit query."""
+    m = sp2.mark()
+    sp2.ttc_state(COUNTING).wait(60000)
+    assert sp2.transmits(m) == []
 
 
 def test_sync_sends_no_ttc_query_once_all_is_known(sp2: Door) -> None:

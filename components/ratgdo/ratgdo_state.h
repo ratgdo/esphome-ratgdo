@@ -219,4 +219,11 @@ static_assert(TtcStateLabels::COUNT == static_cast<uint8_t>(TtcState::TTC_INITIA
 // The hold switch is on in this state only
 inline constexpr bool ttc_is_holding(TtcState state) { return state == TtcState::TTC_ENABLED_HOLDING; }
 
+// The option the auto close time select shows: Off whenever TTC is Disabled (the opener can keep a
+// limit while disabled), otherwise the one nearest the limit; TTC_LIMIT_OPTION_COUNT for none
+inline size_t ttc_limit_option_shown(TtcState state, uint16_t seconds)
+{
+    return state == TtcState::TTC_DISABLED ? 0 : ttc_limit_option_nearest(seconds);
+}
+
 } // namespace esphome::ratgdo

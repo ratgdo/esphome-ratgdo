@@ -67,6 +67,7 @@ public:
         const auto* ratgdo = this->parent_();
         const TtcState state = *ratgdo->ttc_state;
         if (state == TtcState::TTC_UNKNOWN) {
+            this->door_flags_.ttc_sync_querying = true;
             this->query_ttc_(TTC_QUERY_TRIES);
         }
         if (*ratgdo->ttc_limit == TTC_SECONDS_UNKNOWN) {
@@ -168,10 +169,12 @@ protected:
     // limit request's after its packet went out (the limit, or the state for Off)
     void query_ttc_(uint8_t tries);
     bool ttc_limit_phase_() const { return this->door_flags_.ttc_phase >= TtcPhase::LIMIT_QUEUED; }
-    // What a request's queries ask for: a limit request's for a time reads the limit back
+    // What a request's queries ask for: a limit request's for a time reads the limit back, then
+    // (sent while Disabled) the state; Off reads the state
     CommandType ttc_query_type_() const
     {
-        return this->ttc_limit_phase_() && this->ttc_limit_option_ != 0 ? CommandType::TTC_GET_LIMIT : CommandType::TTC_GET_STATE;
+        return this->ttc_limit_phase_() && this->ttc_limit_option_ != 0 && !this->door_flags_.ttc_limit_matched ? CommandType::TTC_GET_LIMIT
+                                                                                                                : CommandType::TTC_GET_STATE;
     }
     // Ends a limit request on its read-back: confirmed, or the select goes back to the opener's value
     void ttc_limit_checked_(bool confirmed, uint16_t reported);
@@ -197,6 +200,7 @@ protected:
         LIMIT_SENT, // it went out; its read-back query waits for TTC_TOGGLE_QUERY_MS or the line
         LIMIT_CONFIRMING, // its read-back query went out: the next TTC_LIMIT (TTC_STATE for Off) decides
     };
+    static_assert(static_cast<uint8_t>(TtcPhase::LIMIT_CONFIRMING) < (1 << 3), "every TtcPhase fits DoorFlags::ttc_phase (3 bits)");
 
     // Two bytes of flags, with the last press's DoorAction
     struct DoorFlags {
@@ -209,6 +213,8 @@ protected:
         uint8_t press_nibble : 4; // the last press's DoorAction, for its release
         bool ttc_hold_requested : 1; // what the hold request asks for
         bool ttc_state_seen : 1; // a TTC_STATE arrived since its toggle went out
+        bool ttc_limit_matched : 1; // a limit sent while Disabled read back; the state must show TTC on
+        bool ttc_sync_querying : 1; // the sync's state queries are unanswered
     };
 
     // Largest first, so no padding is left between them
