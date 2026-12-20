@@ -60,6 +60,13 @@ ENUM(ObstructionState, uint8_t,
     (CLEAR, 1),
     (UNKNOWN, 2))
 
+/// Security+ 1.0 counts the opener's answer to each 0x39 poll alongside the beam pin: OBSTRUCTED
+/// from either one wins, and CLEAR needs both
+constexpr ObstructionState obstruction_either_source(bool pin_obstructed, bool opener_obstructed)
+{
+    return pin_obstructed || opener_obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
+}
+
 /// Enum for all states a the motor can be in.
 ENUM(MotorState, uint8_t,
     (OFF, 0),

@@ -181,6 +181,10 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_received": ([h, ctypes.c_int], None),
         "dc_to_battery_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_to_ttc_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
+        "dc_obstruction_either_source": (
+            [ctypes.c_int, ctypes.c_int],
+            ctypes.c_char_p,
+        ),
         "dc_sp1_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp2_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp1_status": ([h, ctypes.c_int], None),
@@ -651,6 +655,12 @@ class Door:
 
     def logs(self, needle: str, mark: int = 0) -> list[Event]:
         return [e for e in self.since(mark, "log") if needle in e.text]
+
+    def either_source(self, pin: str, opener: str) -> str:
+        """What Security+ 1.0 reports for the beam pin's and the opener's obstruction states."""
+        return self.lib.dc_obstruction_either_source(
+            pin == "OBSTRUCTED", opener == "OBSTRUCTED"
+        ).decode()
 
     def obstruction_reports(self, mark: int = 0) -> list[str]:
         """The obstruction reports the protocol passed to ratgdo, e.g. OBSTRUCTED polled."""

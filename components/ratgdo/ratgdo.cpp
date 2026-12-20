@@ -237,6 +237,32 @@ void RATGDOComponent::received(const ObstructionState obstruction_state)
     }
 }
 
+#ifdef PROTOCOL_SECPLUSV1
+// The opener's answer to a 0x39 poll. A polled answer comes every wall panel cycle (750 ms when
+// ratgdo emulates the panel), so it is never stale and counts alongside the beam pin. Behind a
+// 0x37 panel, which is not known to poll 0x39, it stays a fallback until the pin is detected.
+void RATGDOComponent::received(const ObstructionState obstruction_state, const bool polled)
+{
+    this->flags_.opener_obstructed = polled && obstruction_state == ObstructionState::OBSTRUCTED;
+    if (!this->flags_.obstruction_sensor_detected) {
+        this->received(obstruction_state);
+        return;
+    }
+    this->obstruction_state = obstruction_either_source(this->flags_.pin_obstructed, this->flags_.opener_obstructed);
+}
+#endif
+
+// The beam pin's reading; on Security+ 1.0 the opener's polled answer counts as well
+void RATGDOComponent::pin_obstruction_(const bool obstructed)
+{
+#ifdef PROTOCOL_SECPLUSV1
+    this->flags_.pin_obstructed = obstructed;
+    this->obstruction_state = obstruction_either_source(obstructed, this->flags_.opener_obstructed);
+#else
+    this->obstruction_state = obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
+#endif
+}
+
 void RATGDOComponent::received(const MotorState motor_state)
 {
     ESP_LOGD(TAG, "Motor: state=%s",
@@ -483,8 +509,8 @@ void RATGDOComponent::obstruction_loop()
 
         // check to see if we got more then PULSES_LOWER_LIMIT pulses
         if (this->isr_store_.obstruction_low_count > PULSES_LOWER_LIMIT) {
-            this->obstruction_state = ObstructionState::CLEAR;
             this->flags_.obstruction_sensor_detected = true;
+            this->pin_obstruction_(false);
         } else if (this->isr_store_.obstruction_low_count == 0) {
             // if there have been no pulses the line is steady high or low
             if (this->input_obst_pin_->digital_read() != this->flags_.obst_sleep_low) {
@@ -494,7 +520,7 @@ void RATGDOComponent::obstruction_loop()
                 // if the line is high and was last asleep more than 700ms ago, then
                 // there is an obstruction present
                 if (current_millis - last_asleep > 700) {
-                    this->obstruction_state = ObstructionState::OBSTRUCTED;
+                    this->pin_obstruction_(true);
                 }
             }
         }

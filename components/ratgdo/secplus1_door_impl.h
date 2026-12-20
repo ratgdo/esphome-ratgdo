@@ -286,7 +286,7 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
         }
     } else if (cmd.req == CommandType::OBSTRUCTION) {
         ObstructionState obstruction_state = cmd.resp == 0 ? ObstructionState::CLEAR : ObstructionState::OBSTRUCTED;
-        this->parent_()->received(obstruction_state);
+        this->parent_()->received(obstruction_state, !this->host_()->flags_.is_0x37_panel);
     } else if (cmd.req == CommandType::TOGGLE_LIGHT_PRESS) {
         // motion was detected, or the light toggle button was pressed
         // either way it's ok to trigger motion detection

@@ -469,7 +469,6 @@ def test_wall_panel_booting_after_the_search_stops_emulation(sp1: Door) -> None:
     assert sp1.sent(m) == [], sp1.trace(m)
 
 
-@known_bug("the opener's obstruction report is ignored once the beam pin is detected")
 def test_obstruction_answer_is_a_polled_report(sp1: Door) -> None:
     """The wall panel asks the opener with 0x39 every poll cycle, so its answer stays fresh and
     ratgdo counts it alongside the beam pin: OBSTRUCTED from either one wins."""
@@ -495,3 +494,26 @@ def test_emulated_panel_asks_for_obstruction_every_750ms(sp1_forced: Door) -> No
     polls = [e.t for e in sp1_forced.since(m, "sent") if e.text == "39"]
     assert len(polls) >= 4
     assert {b - a for a, b in pairwise(polls)} == {750}
+
+
+@pytest.mark.parametrize(
+    ("pin", "opener", "reported"),
+    [
+        ("CLEAR", "OBSTRUCTED", "OBSTRUCTED"),
+        ("OBSTRUCTED", "CLEAR", "OBSTRUCTED"),
+        ("OBSTRUCTED", "OBSTRUCTED", "OBSTRUCTED"),
+        ("CLEAR", "CLEAR", "CLEAR"),
+    ],
+)
+def test_obstruction_from_either_source(
+    sp1: Door, pin: str, opener: str, reported: str
+) -> None:
+    """A brief or partial break the pin misses but the opener sees is still reported."""
+    assert sp1.either_source(pin, opener) == reported
+
+
+def test_obstruction_clears_once_the_opener_clears_after_the_pin(sp1: Door) -> None:
+    """The opener's answer can trail the pin by up to a poll cycle: the state stays OBSTRUCTED
+    until both are clear."""
+    assert sp1.either_source("CLEAR", "OBSTRUCTED") == "OBSTRUCTED"
+    assert sp1.either_source("CLEAR", "CLEAR") == "CLEAR"

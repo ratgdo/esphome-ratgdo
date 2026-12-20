@@ -764,6 +764,11 @@ int dc_to_battery_state(int value, int def)
     using esphome::ratgdo::BatteryState;
     return static_cast<int>(esphome::ratgdo::to_BatteryState(static_cast<uint8_t>(value), static_cast<BatteryState>(def)));
 }
+// What Security+ 1.0 reports from the beam pin's reading and the opener's polled 0x39 answer
+const char* dc_obstruction_either_source(int pin_obstructed, int opener_obstructed)
+{
+    return esphome::ratgdo::ObstructionState_to_string(esphome::ratgdo::obstruction_either_source(pin_obstructed, opener_obstructed));
+}
 // to_TtcState() on a TTC_STATE byte1, the same way
 int dc_to_ttc_state(int value, int def)
 {

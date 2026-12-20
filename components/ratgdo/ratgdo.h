@@ -235,6 +235,9 @@ public:
     void received(const LightState light_state);
     void received(const LockState lock_state);
     void received(const ObstructionState obstruction_state);
+#ifdef PROTOCOL_SECPLUSV1
+    void received(const ObstructionState obstruction_state, bool polled);
+#endif
     void received(const LightAction light_action);
     void received(const MotorState motor_state);
     void received(const ButtonState button_state);
@@ -419,6 +422,8 @@ public:
 #endif
 
 protected:
+    void pin_obstruction_(bool obstructed);
+
     // The protocol the build selected, then pointers (4-byte aligned)
     ProtocolImpl protocol_;
     InternalGPIOPin* output_gdo_pin_;
@@ -442,6 +447,10 @@ protected:
         uint8_t obst_sleep_low : 1;
         uint8_t move_to_position : 1; // door_pending_position_'s move waits to go out (door_sent_())
         uint8_t status_read_armed : 1; // query_status_unless_at_()'s read is still to come
+#ifdef PROTOCOL_SECPLUSV1
+        uint8_t pin_obstructed : 1; // the beam pin's last reading
+        uint8_t opener_obstructed : 1; // the opener's last polled 0x39 answer
+#endif
 #ifdef PROTOCOL_SECPLUSV2
         ClosedMark closed_mark : 2;
 #endif
