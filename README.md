@@ -63,7 +63,7 @@ substitutions:
     inverted: true
 ```
 
-A v3.2 config saved before this change has a plain `input_obst_pin: GPIO4`. It keeps working: on an ESP32 with the obstruction pin on GPIO4 and neither `mode` nor `inverted` set, the pull-up and inversion are applied and a warning asks you to set them in the config. You can also re-import the board config from the [web installer](https://ratgdo.github.io/esphome-ratgdo/).
+An older v3.2 config with a plain `input_obst_pin: GPIO4` keeps working: on an ESP32 with the obstruction pin on GPIO4 and neither `mode` nor `inverted` set, the pull-up and inversion are applied and a warning asks you to set them in the config. You can also re-import the board config from the [web installer](https://ratgdo.github.io/esphome-ratgdo/).
 
 The `obst_sleep_low` option is gone. Remove it from your config: v2.5 ESP32 boards that needed `obst_sleep_low: true` now read the pin correctly with a plain pin number.
 
