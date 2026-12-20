@@ -31,7 +31,10 @@ struct FirstToSend {
 template <typename Host>
 class Secplus1Transmit {
 protected:
-    void enqueue_transmit(CommandType cmd, uint32_t time = 0);
+    // Queues a byte due now
+    void enqueue_transmit(CommandType cmd);
+    // Queues a byte due at time; any value, 0 included, is a due time (the clock wraps to 0)
+    void enqueue_transmit(CommandType cmd, uint32_t time);
     optional<CommandType> pending_tx();
     optional<CommandType> pop_pending_tx();
     bool do_transmit_if_pending();

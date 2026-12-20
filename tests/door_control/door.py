@@ -171,7 +171,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_events": ([], ctypes.c_char_p),
         "dc_now": ([], ctypes.c_uint32),
         "dc_advance": ([h, ctypes.c_uint32], None),
-        "dc_set_now": ([ctypes.c_uint32], None),
+        "dc_set_now": ([h, ctypes.c_uint32], None),
         "dc_timer_pending": ([h, ctypes.c_char_p], ctypes.c_int),
         "dc_state_name": ([ctypes.c_int], ctypes.c_char_p),
         "dc_state": ([h], ctypes.c_int),
@@ -376,8 +376,9 @@ class Door:
 
     def set_now(self, now: int) -> Door:
         """Set the clock, e.g. just before the millis() rollover at 2**32; the timers are not
-        moved, so call it before anything queues one."""
-        self.lib.dc_set_now(now)
+        moved, so call it before anything queues one. On Security+ 1.0 the last byte read and
+        sent are set to 1 s before it."""
+        self.lib.dc_set_now(self.h, now)
         return self
 
     def steps(self, n: int, direction: int, gap: int = 300) -> Door:
