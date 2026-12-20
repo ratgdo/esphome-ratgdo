@@ -323,7 +323,8 @@ Bench facts learned:
   the fake's answer to the next Close for 3 s and recalibrate if a flip shows.
 - A Wi-Fi roam scan can drop the API connection mid case; the driver reconnects and marks that case
   INVALID (its log has a gap), so rerun it. If the Log level does not go back to Verbose, every later
-  verdict is INVALID.
+  verdict is INVALID. A case whose Log level leaves Verbose while connected is INVALID too; a reboot's
+  own state before the driver restores Verbose is not counted.
 - The driver checks that each case's encoder steps landed where the case says, from ratgdo's
   `Encoder: step=` lines: the steps off the bottom before ratgdo receives the STOPPED, the steps after
   it after. A lost or late step makes the case INVALID.
@@ -332,6 +333,8 @@ Bench facts learned:
   snaps or extends (`boundary snapped to ... (min=.. max=..)`) and keeps them in the state file.
 - The run stops at the start if the DUT has no Log level select or it does not go to Verbose: without
   ratgdo's `Encode` lines no press can be read.
+- It also stops when the DUT's `Beam clear` switch is off or ratgdo's Obstruction sensor is not clear:
+  the obstruction fake logs its boot errors before the API connects.
 
 Limits against a real opener:
 

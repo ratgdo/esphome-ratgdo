@@ -964,3 +964,147 @@ def test_ensure_closed_needs_ratgdo_to_get_the_closed_report(
     assert asyncio.run(run.ensure_closed())
     run.f.close()
     assert "CLOSED received=False" in capsys.readouterr().out
+
+
+def test_a_log_level_drop_mid_case_makes_the_verdict_invalid():
+    verbose = ev("A", "sel:Log level Verbose", "ST")
+    debug = ev("A", "sel:Log level Debug", "ST")
+    # dropped out of Verbose and back while connected: presses may be missing
+    events = [verbose, ev("H", "CASE c1", "MARK"), debug, ev("A", OPEN_PRESS), verbose]
+    assert drv.checked_verdict(True, events, 1, True)[0] is None
+    # a drop before the case is not this case's
+    assert drv.checked_verdict(True, events, 4, True) == (True, "")
+
+
+def test_a_boot_case_reboot_is_not_a_log_level_drop():
+    events = [
+        ev("A", "sel:Log level Verbose", "ST"),
+        ev("H", "CASE boot3a restart", "MARK"),
+        ev("A", "restarting, reconnecting", "API"),
+        # the rebooted device's own state, before the driver sets Verbose again
+        ev("A", "sel:Log level Debug", "ST"),
+        ev("A", "sel:Log level Verbose", "ST"),
+        ev("A", OPEN_PRESS),
+    ]
+    assert drv.checked_verdict(True, events, 1, True) == (True, "")
+    # once Verbose is back, a later drop counts
+    events.append(ev("A", "sel:Log level Info", "ST"))
+    assert drv.checked_verdict(True, events, 1, True)[0] is None
+
+
+def test_a_failed_saved_boot_keeps_partial_cal(tmp_path, capsys, monkeypatch):
+    run = new_run(tmp_path)
+    run.closed_end, run.cal = 0, [0, 120]
+    run.partial_cal = True  # an earlier boot1x
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(drv.asyncio, "sleep", nothing)
+    monkeypatch.setattr(run, "reset_closed", nothing)
+    monkeypatch.setattr(run, "wait_for", nothing)
+    monkeypatch.setattr(run.a, "action", nothing)  # set_saved_encoder never confirms
+    monkeypatch.setattr(run.b, "action", nothing)
+    asyncio.run(run.boot_case("boot3a", **drv.boot_case_args("boot3a")))
+    run.f.close()
+    assert "VERDICT boot3a: INVALID" in capsys.readouterr().out
+    run.load()
+    assert run.partial_cal
+
+
+@pytest.mark.parametrize(
+    ("st", "ok"),
+    [
+        ({"switch:Beam clear": "True", "bin:Obstruction": "False"}, True),
+        ({"switch:Beam clear": "False", "bin:Obstruction": "False"}, False),
+        ({"switch:Beam clear": "True", "bin:Obstruction": "True"}, False),
+        ({"bin:Obstruction": "False"}, False),
+    ],
+)
+def test_beam_problem_needs_the_switch_on_and_the_sensor_clear(st, ok):
+    assert (drv.beam_problem(st) is None) == ok
+
+
+def test_a_skipped_recalibration_drops_the_learned_ends(tmp_path, capsys, monkeypatch):
+    run = new_run(tmp_path)
+    run.closed_end, run.cal = 0, [0, 120]
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    async def a80_with_retry(name, label, reset):
+        m = run.mark(f"CASE {name}")
+        run.ev("A", "LOG", RX_STOPPED)
+        run.ev("A", "LOG", "[I][ratgdo:1]: Auto-calibrated encoder direction")
+        return m
+
+    async def seen(*_args, **_kwargs):
+        return True
+
+    async def not_closed():
+        return False
+
+    monkeypatch.setattr(drv.asyncio, "sleep", nothing)
+    monkeypatch.setattr(run, "a80_with_retry", a80_with_retry)
+    monkeypatch.setattr(run, "wait_for", seen)
+    monkeypatch.setattr(run, "ensure_closed", not_closed)
+    monkeypatch.setattr(run.a, "cover", nothing)
+    monkeypatch.setattr(run.b, "action", nothing)
+    asyncio.run(run.a80_case("c1", 0, True))
+    run.f.close()
+    assert "not recalibrated" in capsys.readouterr().out
+    assert (run.closed_end, run.cal) == (None, None)
+    run.load()
+    assert run.closed_end is None
+
+
+def test_reopen_gives_up_at_the_deadline_on_repeated_drops(tmp_path, monkeypatch):
+    run = new_run(tmp_path)
+    dev = run.a
+    opens = []
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    async def open_(tries=60):
+        opens.append(tries)
+        dev.connected = True
+
+    async def verbose(timeout=5):
+        dev.connected = False  # drops again every time
+        return True
+
+    monkeypatch.setattr(drv.asyncio, "sleep", nothing)
+    monkeypatch.setattr(dev, "open", open_)
+    monkeypatch.setattr(dev, "verbose", verbose)
+    asyncio.run(dev.reopen(timeout=0))
+    run.f.close()
+    assert len(opens) == 1
+    assert "gave up reconnecting" in run.events[-1][3]
+
+
+def test_c6_view_keeps_its_subcases_across_the_resets(tmp_path, capsys, monkeypatch):
+    run = new_run(tmp_path)
+    run.closed_end, run.closed_dir, run.cal = 120, -1, [0, 120]
+
+    async def a80_case(name, *_args):
+        run.mark("ensure_closed: state=CLOSED enc=120 ok=True")
+        m = run.mark(f"CASE {name} up=1 try=0")
+        run.verdict(name, m, True)
+
+    monkeypatch.setattr(run, "a80_case", a80_case)
+    asyncio.run(run.run_case("c6"))
+    run.mark("ensure_closed: state=CLOSED")
+    run.mark("CASE c1 up=0 after=0 closed_dir=-1 try=0")
+    run.f.close()
+    lines = (tmp_path / "run.txt").read_text().splitlines()
+    out = drv.case_timeline(lines, "c6")
+    assert out[0].endswith("== CASE c6")
+    assert [
+        line.split("== ")[1].split(":")[0] for line in out if "VERDICT" in line
+    ] == [
+        "VERDICT c6-2",
+        "VERDICT c6-4",
+        "VERDICT c6-3",
+    ]
+    assert not any("c1" in line for line in out)

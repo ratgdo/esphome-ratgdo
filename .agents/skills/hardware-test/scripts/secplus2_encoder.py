@@ -43,6 +43,7 @@ from aioesphomeapi import (
     LogLevel,
     SelectInfo,
     SensorInfo,
+    SwitchInfo,
 )
 
 NAMES = {
@@ -259,6 +260,23 @@ def fake_tx_lost(events: list, since: int = 0) -> bool:
     )
 
 
+def log_level_dropped(events: list, since: int = 0) -> bool:
+    """Did the DUT's Log level leave Verbose after `since` while its connection was settled? States
+    from a drop or restart until the driver's Verbose restore belong to the reboot, not a drop."""
+    settled = True
+    for i, (_, tag, kind, text) in enumerate(events):
+        if tag != "A":
+            continue
+        if kind == "API" and text.startswith(("connection lost", "restarting")):
+            settled = False
+        elif kind == "ST" and text.startswith("sel:Log level "):
+            if text == "sel:Log level Verbose":
+                settled = True
+            elif settled and i >= since:
+                return True
+    return False
+
+
 def checked_verdict(
     ok: bool | None, events: list, since: int, dut_verbose: bool
 ) -> tuple[bool | None, str]:
@@ -272,6 +290,11 @@ def checked_verdict(
         return (
             None,
             " (the DUT's Log level was not Verbose: its presses are not logged)",
+        )
+    if log_level_dropped(events, since):
+        return (
+            None,
+            " (the DUT's Log level left Verbose during the case: presses may be missing)",
         )
     if fake_rx_lost(events, since):
         # a lost press or release: the fake's answers and the pairing prove nothing
@@ -500,6 +523,16 @@ def saved_count(
     return low, high, last
 
 
+def beam_problem(st: dict[str, str]) -> str | None:
+    """Why the DUT's beam is not clear at the run's start (the obstruction fake's boot errors are
+    logged before the API connects), or None."""
+    if st.get("switch:Beam clear") != "True":
+        return f"the DUT's Beam clear switch is {st.get('switch:Beam clear')}, not on (templates/obstruction_fake_esp32.yaml)"
+    if st.get("bin:Obstruction") != "False":
+        return f"ratgdo's Obstruction sensor reads {st.get('bin:Obstruction')}, not clear: check the obstruction fake's boot log"
+    return None
+
+
 def check_cases(cases: list[str], serial: bool) -> None:
     """Stop before anything runs when a case name is unknown or a boot case has no serial capture."""
     for case in cases:
@@ -549,10 +582,18 @@ def case_timeline(lines: list[str], case: str, last: bool = False) -> list[str]:
         )
         return b, c
 
+    def next_case(i: int) -> int:
+        """The next CASE mark from line i, past the ensure_closed resets before it."""
+        while i < len(lines) and " H MARK CASE" not in lines[i]:
+            i += 1
+        return i
+
     b, c = end_after(a)
-    # a subcase that follows belongs to the case
-    while c < len(lines) and re.search(rf"H MARK CASE {re.escape(case)}-", lines[c]):
-        b, c = end_after(c)
+    # a subcase that follows belongs to the case, with the reset before it
+    while (n := next_case(c)) < len(lines) and re.search(
+        rf"H MARK CASE {re.escape(case)}-", lines[n]
+    ):
+        b, c = end_after(n)
     t0 = float(lines[a].split()[0])
     out = []
     for line in lines[a:c]:
@@ -597,6 +638,7 @@ class Dev:
         SelectInfo: "sel",
         SensorInfo: "sensor",
         BinarySensorInfo: "bin",
+        SwitchInfo: "switch",
     }
 
     def __init__(self, run: "Run", tag: str, host: str, key: str | None):
@@ -679,6 +721,11 @@ class Dev:
             if not self.connected:
                 # dropped again while Verbose was set: on_stop left it to this task
                 self.run.ev(self.tag, "API", "connection lost again, reconnecting")
+                if time.time() >= end:
+                    self.run.mark(
+                        f"{self.tag}: gave up reconnecting after {timeout:.0f} s"
+                    )
+                    return
                 continue
             if not verbose:
                 # log_ok is False: every verdict from here is INVALID
@@ -696,6 +743,8 @@ class Dev:
             self.reopening.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self.reopening
+        # until verbose() below, Log level states are the reboot's (log_level_dropped)
+        self.run.ev(self.tag, "API", "restarting, reconnecting")
         self.c.button_command(self.ent["btn:Restart"].key)
         if self.tag == "A":
             self.run.state_since = len(self.run.events)
@@ -1131,6 +1180,9 @@ class Run:
                 await self.calib(self.closed_dir == -1)
             else:
                 self.mark(f"{name}: not recalibrated, the door did not reset to CLOSED")
+                # the learned ends are for the old direction: the cases that need them are INVALID
+                self.closed_end, self.cal, self.bounds = None, None, None
+                self.save()
 
     async def m1(self) -> None:
         """Open from Home Assistant; the opener answers STOPPED 1.5 s later with no move."""
@@ -1439,8 +1491,8 @@ class Run:
             if min_cal is None:
                 min_cal = known_min_cal(self.closed_dir)
             low, high, last = saved_count(self.cal, self.closed_dir, off_steps)
-            # ratgdo boots with these bits: other bits leave it unfit for the cases calib sets up
-            self.partial_cal = min_cal != known_min_cal(self.closed_dir)
+            # unknown bits on the DUT until the write and the boot that loads it are confirmed
+            self.partial_cal = True
             self.save()
             await self.b.action("set_door", door=STOPPED)
             since = len(self.events)
@@ -1511,6 +1563,10 @@ class Run:
         if problem := loaded_cal_problem(lines, written, own, name == "bootold"):
             self.verdict(name, m, None, problem)
             return
+        if saved:
+            # ratgdo booted with these bits: other bits leave it unfit for the cases calib sets up
+            self.partial_cal = min_cal != known_min_cal(self.closed_dir)
+            self.save()
         if not any(re.search(STOPPED_RX, line) for line in lines):
             self.verdict(
                 name, m, None, "ratgdo never received the fake's STOPPED at boot"
@@ -1570,6 +1626,9 @@ class Run:
             )
         elif self.partial_cal and needs_full_cal(case):
             why = "(a boot case left ratgdo a calibration without the direction bits: run calib or calibrev first)"
+        if case == "c6":
+            # the parent mark `view OUT c6` finds; the subcases carry the verdicts
+            self.mark("CASE c6")
         if why:
             for name in [c[0] for c in C6] if case == "c6" else [case]:
                 self.verdict(name, self.mark(f"CASE {name}"), None, why)
@@ -1641,6 +1700,8 @@ async def run_cases(r: Run, args: argparse.Namespace) -> None:
     if not await r.a.verbose():
         raise SystemExit("the DUT's Log level select did not go to Verbose")
     await asyncio.sleep(2)
+    if problem := beam_problem(r.a.st):
+        raise SystemExit(problem)
     r.load()
     r.mark(f"START dut={args.dut} enc={r.enc()} cover={r.cover()} cases={args.cases}")
     for case in args.cases:
