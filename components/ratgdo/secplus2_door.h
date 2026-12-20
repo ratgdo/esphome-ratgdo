@@ -142,7 +142,6 @@ protected:
     void packet_sent_(const Command& cmd);
     void queue_flushed_();
 
-    void query_ttc_() { this->queue_command(Command(CommandType::TTC_GET_STATE, 1)); }
     // Queries the TTC state, again every TTC_QUERY_RETRY_MS until ttc_state_received() ends it or the
     // tries run out: a sync's while the state is unknown, or a hold request's before and after its toggle
     void query_ttc_state(uint8_t tries);

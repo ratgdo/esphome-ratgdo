@@ -298,7 +298,8 @@ void Secplus2Door<Host>::set_ttc_hold(bool hold)
 template <typename Host>
 bool Secplus2Door<Host>::ttc_enabled_or_warn_(TtcState state)
 {
-    if (ttc_is_enabled(state)) {
+    // The states a hold/release toggle acts on
+    if (state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_COUNTING || state == TtcState::TTC_ENABLED_HOLDING) {
         return true;
     }
     ESP_LOGW(TAG, "TTC hold not sent: TTC state is %s", LOG_STR_ARG(TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN)));
@@ -309,7 +310,6 @@ template <typename Host>
 void Secplus2Door<Host>::clear_ttc_request_()
 {
     this->door_flags_.ttc_phase = TtcPhase::IDLE;
-    this->door_flags_.ttc_hold_requested = false;
     this->door_flags_.ttc_state_seen = false;
     this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_QUERY);
 }
@@ -326,7 +326,7 @@ template <typename Host>
 void Secplus2Door<Host>::query_ttc_state(uint8_t tries)
 {
     if (tries > 0) {
-        this->query_ttc_();
+        this->queue_command(Command(CommandType::TTC_GET_STATE, 1));
         this->parent_()->set_timeout(scheduler_ids::TIMEOUT_TTC_QUERY, TTC_QUERY_RETRY_MS, [this, tries] { this->query_ttc_state(tries - 1); });
         return;
     }
