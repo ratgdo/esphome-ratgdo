@@ -324,3 +324,25 @@ def test_hold_toggle_waits_for_the_door_release(sp2: Door) -> None:
         f"{release_packet(OPEN)} code={code}",
         f"{HOLD_TOGGLE} code={int(code) + 1}",
     ]
+
+
+@pytest.mark.parametrize(
+    ("lead", "lead_ms"),
+    [
+        (0x01, 0),  # AWAITING_STATE: only a wall control's ack since the query went out
+        (COUNTING, 1000),  # TOGGLE_SENT: the reply queued the toggle, which went out
+    ],
+)
+def test_undecoded_reply_ends_the_hold_request(
+    sp2: Door, lead: int, lead_ms: int
+) -> None:
+    """A byte the request cannot read ends it at once, naming the byte, instead of a later
+    warning that blames the opener for not answering."""
+    sp2.ttc_state(COUNTING)
+    sp2.ttc_hold(True).wait(REPLY_MS)
+    m = sp2.mark()
+    sp2.ttc_state(lead).wait(lead_ms).ttc_state(UNDECODED).wait(60000)
+    assert sp2.log_texts(" TTC ", m) == [
+        "W TTC hold request ended: unknown TTC state 0x05"
+    ]
+    assert published(sp2, m) == ["ttc Counting"]
