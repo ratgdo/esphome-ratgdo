@@ -70,10 +70,6 @@ sensor:
     name: "Paired Devices"
     icon: mdi:remote
   - platform: ratgdo
-    id: ${id_prefix}_ttc_limit
-    type: ttc_limit
-    name: "Auto close limit"
-  - platform: ratgdo
     id: ${id_prefix}_ttc_countdown
     type: ttc_countdown
     name: "Auto close countdown"
