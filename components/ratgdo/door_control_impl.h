@@ -71,12 +71,14 @@ void DoorControl<Host>::received(const DoorState reported, bool from_opener)
             mark = ClosedMark::CLOSED_REPORTED;
         } else if (opening_or_open(door_state) || door_state == DoorState::CLOSING) {
             mark = ClosedMark::LEFT;
-        } else if (door_state == DoorState::STOPPED && mark != ClosedMark::LEFT && !this->encoder_off_the_bottom_()) {
-            ESP_LOGD(TAG, "Door never left CLOSED, showing its STOPPED as CLOSED");
-            mark = ClosedMark::STOPPED_SHOWN_CLOSED;
-            door_state = DoorState::CLOSED;
-        } else if (door_state == DoorState::STOPPED) {
-            mark = ClosedMark::LEFT; // the encoder shows the door off the bottom
+        } else if (door_state == DoorState::STOPPED && mark != ClosedMark::LEFT) {
+            if (this->encoder_off_the_bottom_()) {
+                mark = ClosedMark::LEFT;
+            } else {
+                ESP_LOGD(TAG, "Door never left CLOSED, showing its STOPPED as CLOSED");
+                mark = ClosedMark::STOPPED_SHOWN_CLOSED;
+                door_state = DoorState::CLOSED;
+            }
         } else if (mark == ClosedMark::STOPPED_SHOWN_CLOSED) {
             mark = ClosedMark::CLOSED_REPORTED; // an UNKNOWN: the state shown is no longer the STOPPED
         }
