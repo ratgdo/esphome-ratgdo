@@ -21,6 +21,9 @@ OPEN_ARRIVAL_MS = round((1 - STOPPED_AT) * TRAVEL_MS) + SOFT_STOP_MS
 # How long after the first press a test waits for the rest of the command's presses, before
 # running the model: past any spacing between presses, well short of the door's arrival
 PRESSES_SETTLE_MS = 2000
+# The same for Close at a door stopped mid-close, which presses up, stop and then down once the
+# stopped door has settled
+CLOSE_PLAN_SETTLE_MS = 6000
 
 
 def opener_presses(d: Door, mark: int) -> list[int]:
@@ -146,24 +149,32 @@ def test_stop_after_the_close_press_released_stops_the_door(dry: Door) -> None:
     assert dry.state == "STOPPED", dry.trace(m)
 
 
-def test_close_alone_runs_the_door_stopped_mid_close_to_open(dry: Door) -> None:
-    """The model's other end: with no second press, the reversed door reaches the open limit."""
+@known_bug(
+    "#806 Close at a door stopped mid-close is one press, and the door reaches the open limit"
+)
+def test_close_runs_the_door_stopped_mid_close_to_closed(dry: Door) -> None:
+    """The model's other end: Close at a door stopped mid-close is three presses, up, stop and
+    down, and the door reaches the closed limit.
+    """
     stopped_mid_close(dry)
     m = dry.mark()
-    dry.close().wait(PRESSES_SETTLE_MS)
+    dry.close().wait(CLOSE_PLAN_SETTLE_MS)
     presses = opener_presses(dry, m)
-    assert len(presses) == 1, dry.trace(m)
-    until = presses[0] + OPEN_ARRIVAL_MS + 1000
+    assert len(presses) == 3, dry.trace(m)
+    # Past the longest close, from the open limit
+    until = presses[2] + TRAVEL_MS + SOFT_STOP_MS + 1000
     moves = single_button_opener(presses, until=until)
-    assert moves == [
-        (presses[0], "OPENING"),
-        (presses[0] + OPEN_ARRIVAL_MS, "OPEN"),
+    assert [state for _, state in moves] == [
+        "OPENING",
+        "STOPPED",
+        "CLOSING",
+        "CLOSED",
     ], dry.trace(m)
     drive_limits(dry, moves, until)
-    assert dry.state == "OPEN", dry.trace(m)
-    # The open limit went on when the modelled door arrived, not after the whole wait
-    opened = [e.t for e in dry.since(m, "state") if e.text == "OPEN"]
-    assert opened == [presses[0] + OPEN_ARRIVAL_MS], dry.trace(m)
+    assert dry.state == "CLOSED", dry.trace(m)
+    # The close limit went on when the modelled door arrived, not after the whole wait
+    closed = [e.t for e in dry.since(m, "state") if e.text == "CLOSED"]
+    assert closed == [moves[-1][0]], dry.trace(m)
 
 
 def tx_writes(d: Door, mark: int, start: int) -> list[tuple[int, str]]:
@@ -236,12 +247,14 @@ def test_command_just_after_the_release_waits_for_the_gap(dry: Door) -> None:
 
 
 def test_command_after_the_release_goes_out_at_once(dry: Door) -> None:
-    """The control for #822: a Stop a second after the Close is pressed when it comes."""
+    """The control for #822: a Stop a second after the Open is pressed when it comes. Open, as
+    Close at a door stopped mid-close is to press its own stop by then (#806).
+    """
     stopped_mid_close(dry)
     m = dry.mark()
     start = dry.now
-    dry.close().wait(1000).stop().wait(PRESSES_SETTLE_MS)
-    assert dry.actions(m) == ["TOGGLE", "STOP"], dry.trace(m)
+    dry.open().wait(1000).stop().wait(PRESSES_SETTLE_MS)
+    assert dry.actions(m) == ["OPEN", "STOP"], dry.trace(m)
     assert tx_writes(dry, m, start) == [
         (0, "1"),
         (PRESS_MS, "0"),
