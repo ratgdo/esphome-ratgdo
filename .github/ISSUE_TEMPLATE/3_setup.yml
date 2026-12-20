@@ -99,7 +99,6 @@ body:
       label: The exact error
       description: |
         The exact error message, a screenshot of it, or the install or compile output.
-      render: text
     validations:
       required: true
 
