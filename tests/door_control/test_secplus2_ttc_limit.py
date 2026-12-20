@@ -177,17 +177,16 @@ def test_countdown_unknown_once_counting_ends(sp2: Door) -> None:
     assert sp2.published(m) == ["ttc Holding", "countdown -1"]
 
 
-def test_countdown_while_holding_queries_the_state(sp2: Door) -> None:
-    """The opener does not count while holding: the state shown is stale. Warn and ask, without
-    setting the state or showing the countdown."""
+def test_countdown_while_holding_is_counting_starting(sp2: Door) -> None:
+    """The opener does not count while holding, so the hold ended (a wall control released it):
+    the countdown is shown as when Ready, with no warning and no state query, which would go out
+    just before the opener's own check."""
     ttc_report(sp2, HOLDING)
     m = sp2.mark()
     sp2.ttc_countdown(240).wait(1000)
-    assert sp2.log_texts(" TTC ", m) == [
-        "W TTC countdown 240s while the state is Holding: querying the state"
-    ]
-    assert sp2.transmits(m, codes=False) == [STATE_QUERY]
-    assert sp2.published(m) == []
+    assert sp2.log_texts(" TTC ", m) == []
+    assert sp2.transmits(m) == []
+    assert sp2.published(m) == ["countdown 240"]
 
 
 def test_countdown_zero_while_ready_is_ignored(sp2: Door) -> None:

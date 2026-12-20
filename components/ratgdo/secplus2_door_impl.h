@@ -208,7 +208,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     } else {
         cmd = this->queue_.next();
         code = this->host_()->rolling_code();
-        if (!this->ttc_limit_still_safe_(cmd)) {
+        if (!this->ttc_limit_still_safe_(cmd) || !this->ttc_answer_still_due_(cmd)) {
             return true;
         }
         if (cmd.type() == CommandType::DOOR_ACTION) {
@@ -343,6 +343,19 @@ bool Secplus2Door<Host>::ttc_limit_still_safe_(const Command& cmd)
 }
 
 template <typename Host>
+bool Secplus2Door<Host>::ttc_answer_still_due_(const Command& cmd)
+{
+    if (cmd.type() != CommandType::TTC_STATE
+        || (this->door_flags_.ttc_answer_due && *this->parent_()->ttc_state == TtcState::TTC_ENABLED_COUNTING)) {
+        return true;
+    }
+    ESP_LOGD(TAG, "Auto close check answer dropped: no longer needed");
+    this->queue_.pop_next();
+    this->clear_line_busy_if_idle_();
+    return false;
+}
+
+template <typename Host>
 bool Secplus2Door<Host>::ttc_limit_safe_or_warn_()
 {
     // A new limit takes effect on the next countdown: with the door closed and still there is none,
@@ -464,6 +477,8 @@ void Secplus2Door<Host>::packet_sent_(const Command& cmd)
 {
     if (cmd.type() == CommandType::TTC_GET_STATE) {
         this->ttc_query_sent_ms_ = this->last_tx_ms_; // the opener passes it on
+    } else if (cmd.type() == CommandType::TTC_STATE) {
+        this->door_flags_.ttc_answer_due = false; // answered; a second one still queued is dropped
     }
     if (cmd.type() == CommandType::TTC_GET_STATE && this->door_flags_.ttc_phase == TtcPhase::QUERYING) {
         // Only a TTC_STATE read after a query went out is fresh. loop() reads anything buffered
@@ -514,7 +529,9 @@ template <typename Host>
 void Secplus2Door<Host>::ttc_state_received(const Command& cmd)
 {
     if (cmd.byte1 == TTC_WALL_CONTROL_ACK) {
-        // A wall control answering the opener's check, not a state: ratgdo's answer is not needed
+        // A wall control answering the opener's check, not a state: ratgdo's answer is not needed,
+        // whether it is still waiting to be queued or already queued behind a busy line
+        this->door_flags_.ttc_answer_due = false;
         if (this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_ANSWER)) {
             ESP_LOGI(TAG, "A wall control answered the opener's auto close check");
         }
@@ -625,6 +642,8 @@ void Secplus2Door<Host>::ttc_check_received()
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_TTC_ANSWER, TTC_ANSWER_DELAY_MS, [this] {
         if (*this->parent_()->ttc_state == TtcState::TTC_ENABLED_COUNTING) {
             ESP_LOGI(TAG, "Answering the opener's auto close check as a wall control");
+            // Checked again just before it goes out (ttc_answer_still_due_())
+            this->door_flags_.ttc_answer_due = true;
             this->queue_command(ttc_command(CommandType::TTC_STATE, TTC_WALL_CONTROL_ACK));
         }
     });
@@ -661,17 +680,12 @@ void Secplus2Door<Host>::ttc_countdown_received(uint16_t seconds)
     this->sync_reply_received();
     const TtcState state = *this->parent_()->ttc_state;
     // The opener sends the first countdown about 0.2 s before it reports Counting: a nonzero one
-    // while Ready is counting starting, and the state follows on its own
-    if (state == TtcState::TTC_ENABLED_COUNTING || (seconds != 0 && state == TtcState::TTC_ENABLED_READY)) {
+    // while Ready is counting starting, and the state follows on its own. The same while Holding:
+    // the opener does not count while holding, so the hold has ended. No state query here, which
+    // would go out just before the opener's own check and make that look like it passed ours on
+    if (state == TtcState::TTC_ENABLED_COUNTING
+        || (seconds != 0 && (state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_HOLDING))) {
         this->parent_()->received(TtcCountdown { seconds });
-        return;
-    }
-    if (seconds != 0 && state == TtcState::TTC_ENABLED_HOLDING) {
-        // The opener does not count while holding: the state shown is stale. Ask, and let the
-        // reply set it rather than guess
-        ESP_LOGW(TAG, "TTC countdown %us while the state is %s: querying the state", seconds,
-            LOG_STR_ARG(TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN)));
-        this->queue_command(ttc_command(CommandType::TTC_GET_STATE));
         return;
     }
     ESP_LOGD(TAG, "TTC countdown %us ignored: the state is %s", seconds, LOG_STR_ARG(TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN)));

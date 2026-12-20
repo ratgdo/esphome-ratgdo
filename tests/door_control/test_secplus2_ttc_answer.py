@@ -175,3 +175,47 @@ def test_wall_control_answer_at_countdown_start_suppresses_ours(sp2: Door) -> No
     countdown_start(sp2).wait(PANEL_MS - COUNTING_MS).ttc_state(ACK).wait(60000)
     assert ANSWER not in ttc_names(sp2, m)
     assert sp2.log_texts("auto close check", m) == [PANEL_LOG]
+
+
+def test_countdown_start_after_a_hold_release_is_answered(sp2: Door) -> None:
+    """A wall control released the hold, so ratgdo still shows Holding when the opener starts
+    counting: the countdown, the opener's check 77 ms later, then Counting. No state query of
+    ratgdo's goes out in between, so the check is not taken for that query passed on."""
+    ttc_report(sp2, HOLDING)
+    t0 = sp2.now
+    m = sp2.mark()
+    countdown_start(sp2).wait(1000)
+    answers = [e.t - t0 for e in sp2.since(m, "tx") if e.text.startswith(ANSWER)]
+    assert answers == [77 + DELAY_MS]
+    assert STATE_QUERY not in ttc_names(sp2, m)
+
+
+def answer_waiting(door: Door) -> Door:
+    """ratgdo's answer queued DELAY_MS after the opener's check, behind a busy line."""
+    ttc_report(door, COUNTING)
+    return door.line_busy().ttc_check().wait(DELAY_MS + 50)
+
+
+def test_wall_control_answer_while_ours_waits_drops_ours(sp2: Door) -> None:
+    m = sp2.mark()
+    answer_waiting(sp2).ttc_state(ACK).line_busy(False).wait(1000)
+    assert ANSWER not in ttc_names(sp2, m)
+    assert sp2.log_texts("check answer", m) == [
+        "D Auto close check answer dropped: no longer needed"
+    ]
+
+
+@pytest.mark.parametrize("state", [HOLDING, DISABLED])
+def test_counting_ending_while_ours_waits_drops_it(sp2: Door, state: int) -> None:
+    m = sp2.mark()
+    answer_waiting(sp2).ttc_state(state).line_busy(False).wait(1000)
+    assert ANSWER not in ttc_names(sp2, m)
+    assert sp2.log_texts("check answer", m) == [
+        "D Auto close check answer dropped: no longer needed"
+    ]
+
+
+def test_answer_waiting_while_still_counting_goes_out(sp2: Door) -> None:
+    m = sp2.mark()
+    answer_waiting(sp2).wait(2000).line_busy(False).wait(1000)
+    assert ttc_names(sp2, m).count(ANSWER) == 1

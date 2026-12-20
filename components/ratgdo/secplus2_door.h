@@ -239,6 +239,9 @@ protected:
     bool ttc_limit_safe_or_warn_();
     // transmit_queued()'s check of a limit request's packet about to go out: false if it was dropped
     bool ttc_limit_still_safe_(const Command& cmd);
+    // transmit_queued()'s check of ratgdo's answer to the opener's auto close check about to go
+    // out: false if it was dropped, since TTC left Counting or a wall control answered meanwhile
+    bool ttc_answer_still_due_(const Command& cmd);
     void queue_ttc_toggle_();
 
     // A hold or limit request's progress. The limit phases are last (ttc_limit_phase_())
@@ -254,7 +257,7 @@ protected:
     };
     static_assert(static_cast<uint8_t>(TtcPhase::LIMIT_CONFIRMING) < (1 << 3), "every TtcPhase fits DoorFlags::ttc_phase (3 bits)");
 
-    // Two bytes of flags, with the last press's DoorAction
+    // The flags, with the last press's DoorAction
     struct DoorFlags {
         bool release_pending : 1; // a press went out (press_code_, press_nibble): its release is next
         bool line_busy : 1; // the line is busy since line_busy_since_ms_, for the 10 s flush
@@ -268,6 +271,7 @@ protected:
         bool ttc_read_back_limit : 1; // a limit request's read-back asks for the limit, not the state
         bool ttc_sync_querying : 1; // the sync's state queries are unanswered
         bool ttc_read_back_due : 1; // a limit request's read-back query is queued, not yet sent
+        bool ttc_answer_due : 1; // ratgdo's answer to the opener's check is queued and still wanted
     };
 
     // Largest first, so no padding is left between them
