@@ -909,6 +909,23 @@ def test_stop_while_the_motor_runs_goes_out_with_the_opening_report_lost(
     assert sp2.actions(m) == ["STOP"], sp2.trace(m)
 
 
+@pytest.mark.parametrize(
+    ("gap_ms", "sent"),
+    [(300, ["OPEN"]), (2000, ["OPEN"]), (2700, ["OPEN", "OPEN"])],
+    ids=["within_the_window", "late_in_the_window", "after_the_window"],
+)
+def test_open_repeated_at_closed_merges_until_the_answer_window_ends(
+    sp2: Door, gap_ms: int, sent: list[str]
+) -> None:
+    """The opener starts its motor up to 600 ms after an OPEN and reports nothing before then: a
+    repeat while the OPEN is unanswered is merged into it. After the 2.5 s window, with the door
+    still reported CLOSED, the repeat goes out again: a missed OPEN is recovered."""
+    sp2.sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.open().wait(gap_ms).open().wait(400)
+    assert sp2.actions(m) == sent, sp2.trace(m)
+
+
 def test_open_repeated_within_a_second_unanswered_goes_out_again(sp2: Door) -> None:
     """The opener never answers an OPEN at OPEN: the second one is sent like the first."""
     sp2.sp2_status("OPEN")
