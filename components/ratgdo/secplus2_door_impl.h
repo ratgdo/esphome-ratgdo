@@ -397,13 +397,15 @@ void Secplus2Door<Host>::ttc_state_received(const Command& cmd)
     }
     const TtcState state = to_TtcState(cmd.byte1, TtcState::TTC_UNKNOWN);
     if (state == TtcState::TTC_UNKNOWN) {
-        if (this->door_flags_.ttc_phase == TtcPhase::IDLE) {
-            ESP_LOGD(TAG, "Unknown TTC state 0x%02x", cmd.byte1);
-        } else {
-            // The opener did answer, with nothing the request can act on: say so now rather than
-            // later blame it for not answering
+        const TtcPhase phase = this->door_flags_.ttc_phase;
+        if (phase == TtcPhase::AWAITING_STATE || phase == TtcPhase::TOGGLE_SENT) {
+            // The opener answered the request with nothing it can act on: say so now rather than
+            // later blame the opener for not answering
             ESP_LOGW(TAG, "TTC hold request ended: unknown TTC state 0x%02x", cmd.byte1);
             this->end_ttc_request_();
+        } else {
+            // No request, or one whose query or toggle still waits to go out: it decides nothing
+            ESP_LOGD(TAG, "Unknown TTC state 0x%02x", cmd.byte1);
         }
         return;
     }

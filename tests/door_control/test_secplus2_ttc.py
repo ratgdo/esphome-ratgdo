@@ -346,3 +346,27 @@ def test_undecoded_reply_ends_the_hold_request(
         "W TTC hold request ended: unknown TTC state 0x05"
     ]
     assert published(sp2, m) == ["ttc Counting"]
+
+
+@pytest.mark.parametrize(
+    ("busy_at_hold", "lead", "sent"),
+    [
+        # QUERYING: the query still waits for the line
+        (True, 0x01, [QUERY, HOLD_TOGGLE, QUERY]),
+        # TOGGLE_QUEUED: the reply queued the toggle, which waits for the line
+        (False, COUNTING, [HOLD_TOGGLE, QUERY]),
+    ],
+)
+def test_undecoded_byte_while_a_packet_waits_keeps_the_request(
+    sp2: Door, busy_at_hold: bool, lead: int, sent: list[str]
+) -> None:
+    """Before the query or the toggle goes out, a byte the request cannot read decides nothing,
+    as any report then does: the request goes on, so a queued toggle is still tracked."""
+    sp2.ttc_state(COUNTING)
+    sp2.line_busy(busy_at_hold).ttc_hold(True).wait(REPLY_MS).ttc_state(lead)
+    sp2.line_busy()
+    m = sp2.mark()
+    sp2.ttc_state(UNDECODED).line_busy(False).wait(REPLY_MS).ttc_state(COUNTING)
+    sp2.wait(1600)
+    assert names(sp2, m) == sent
+    assert sp2.log_texts(" TTC ", m) == ["D Unknown TTC state 0x05"]
