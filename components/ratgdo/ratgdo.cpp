@@ -321,7 +321,7 @@ void RATGDOComponent::received(const TtcLimit limit)
     this->ttc_limit = limit.seconds;
 }
 
-// The countdown sensor: the opener's countdown while counting, unknown otherwise (Secplus2Door decides)
+// The opener's countdown while counting, unknown otherwise (Secplus2Door decides), for "Auto close at"
 void RATGDOComponent::received(const TtcCountdown countdown)
 {
     if (countdown.seconds != TTC_SECONDS_UNKNOWN) {

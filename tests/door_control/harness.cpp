@@ -372,8 +372,8 @@ namespace ratgdo {
                 event("publish limit %d", s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s));
                 this->select_event_(true);
             });
-            // The countdown sensor, and the "Auto close at" text sensor as RATGDOCloseAtTextSensor
-            // shows it from clock_ ("publish close_at <time>", or "unknown" for an empty text)
+            // The hub's countdown, and "Auto close at" as publish_ttc_close_at() shows it from the
+            // test's clock ("publish close_at <time>", or "unknown" for an empty text)
             this->ttc_countdown.subscribe([this](uint16_t s) {
                 event("publish countdown %d", s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s));
                 char text[TtcCloseAt::TEXT_SIZE];

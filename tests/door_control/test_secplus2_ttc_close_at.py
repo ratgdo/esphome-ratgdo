@@ -14,10 +14,12 @@ from .door import (
     TTC_CLOSING_ALERT as CLOSING_ALERT,
     TTC_COUNT_S_DEN as COUNT_S_DEN,
     TTC_COUNT_S_NUM as COUNT_S_NUM,
+    TTC_COUNTDOWN_QUERY_PACKET as COUNTDOWN_QUERY,
     TTC_DISABLED as DISABLED,
     TTC_ENABLED_COUNTING as COUNTING,
     TTC_ENABLED_HOLDING as HOLDING,
     TTC_ENABLED_READY as READY,
+    TTC_REPLY_MS as REPLY_MS,
     Door,
     ttc_report,
 )
@@ -128,3 +130,67 @@ def test_close_time_format(sp2: Door, when: datetime) -> None:
     m = sp2.mark()
     sp2.ttc_countdown(60)  # 64 s
     assert close_at(sp2, m) == [f"close_at {when.isoformat()}"]
+
+
+# The countdown "Auto close at" is computed from, as the hub holds it ("publish countdown")
+
+
+def test_countdown_published_while_counting(sp2: Door) -> None:
+    ttc_report(sp2, COUNTING)
+    m = sp2.mark()
+    sp2.ttc_countdown(180).wait(60000).ttc_countdown(120)
+    assert sp2.published(m) == ["countdown 180", "countdown 120"]
+    assert sp2.transmits(m) == []
+
+
+def test_counting_asks_for_an_unknown_countdown(sp2: Door) -> None:
+    """Counting with no countdown known (it was read before the state, or never): ask once
+    rather than wait up to a minute for the opener's next broadcast."""
+    ttc_report(sp2, READY)
+    m = sp2.mark()
+    sp2.ttc_state(COUNTING).wait(REPLY_MS).ttc_countdown(240).wait(60000)
+    sp2.ttc_state(COUNTING).wait(1000)
+    assert sp2.transmits(m, codes=False) == [COUNTDOWN_QUERY]
+    assert sp2.published(m) == ["ttc Counting", "countdown 240"]
+
+
+def test_countdown_before_counting_is_counting_starting(sp2: Door) -> None:
+    """The opener sends its first countdown about 0.2 s before it reports Counting: shown at
+    once, with no warning and no query, and the Counting report then asks for nothing."""
+    ttc_report(sp2, READY)
+    m = sp2.mark()
+    sp2.ttc_countdown(300).wait(200).ttc_state(COUNTING).wait(1000)
+    assert sp2.published(m) == ["countdown 300", "ttc Counting"]
+    assert sp2.log_texts(" TTC ", m) == []
+    assert sp2.transmits(m) == []
+
+
+def test_countdown_unknown_once_counting_ends(sp2: Door) -> None:
+    sp2.ttc_state(COUNTING).ttc_countdown(240)
+    m = sp2.mark()
+    sp2.ttc_state(HOLDING)
+    assert sp2.published(m) == ["ttc Holding", "countdown -1"]
+
+
+def test_countdown_while_holding_is_counting_starting(sp2: Door) -> None:
+    """The opener does not count while holding, so the hold ended (a wall control released it):
+    the countdown is shown as when Ready, with no warning and no state query, which would go out
+    just before the opener's own check."""
+    ttc_report(sp2, HOLDING)
+    m = sp2.mark()
+    sp2.ttc_countdown(240).wait(1000)
+    assert sp2.log_texts(" TTC ", m) == []
+    assert sp2.transmits(m) == []
+    assert sp2.published(m) == ["countdown 240"]
+
+
+def test_countdown_zero_while_ready_is_ignored(sp2: Door) -> None:
+    """A zero countdown says nothing is counting: no warning and no query."""
+    sp2.ttc_state(READY)
+    m = sp2.mark()
+    sp2.ttc_countdown(0).wait(1000)
+    assert sp2.log_texts(" TTC ", m) == [
+        "D TTC countdown 0s ignored: the state is Ready"
+    ]
+    assert sp2.transmits(m) == []
+    assert sp2.published(m) == []

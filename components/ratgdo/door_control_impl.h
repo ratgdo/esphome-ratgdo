@@ -900,7 +900,7 @@ DoorState DoorControl<Host>::effective_state_()
 
 #ifdef PROTOCOL_SECPLUSV2
 template <typename Host>
-const LogString* DoorControl<Host>::door_not_idle_reason(const LogString** door)
+const LogString* DoorControl<Host>::door_not_idle_reason(const LogString** door, bool command_in_flight)
 {
     const DoorState state = this->effective_state_();
     if (state != DoorState::CLOSED) {
@@ -908,7 +908,7 @@ const LogString* DoorControl<Host>::door_not_idle_reason(const LogString** door)
         *door = reinterpret_cast<const LogString*>(DoorState_to_string(state));
         return LOG_STR("the door is ");
     }
-    if (this->host_()->door_pending_ != DoorPending::NONE) {
+    if (this->host_()->door_pending_ != DoorPending::NONE || command_in_flight) {
         return LOG_STR("a door command is waiting to go out");
     }
     if (*this->host_()->motor_state == MotorState::ON) {

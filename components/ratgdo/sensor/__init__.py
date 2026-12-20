@@ -36,13 +36,12 @@ RATGDOEncoderSensor = ratgdo_ns.class_(
 )
 
 CONF_TYPE = "type"
+CONF_TTC_LIMIT = "ttc_limit"
 
 
 class _Type(NamedTuple):
     label: str  # the dump_config name
     value_type: cg.MockObj  # the hub value's C++ type
-    # Security+ 2.0 only, and unknown (NAN) until the opener reports it
-    ttc: bool = False
 
 
 # The sensor types published from a hub value; distance and encoder keep a component of their own
@@ -53,8 +52,9 @@ TYPES = {
     "paired_devices_keypads": _Type("Paired Keypads", cg.uint8),
     "paired_devices_wall_controls": _Type("Paired Wall Controls", cg.uint8),
     "paired_devices_accessories": _Type("Paired Accessories", cg.uint8),
-    # The opener's auto close limit in seconds
-    "ttc_limit": _Type("TTC Limit", cg.uint16, ttc=True),
+    # The opener's auto close limit in seconds: Security+ 2.0 only, and unknown (NAN) until the
+    # opener reports it
+    CONF_TTC_LIMIT: _Type("TTC Limit", cg.uint16),
 }
 
 # One generated function per published type, subscribed through the hub's set_<type>_publisher()
@@ -63,29 +63,20 @@ PUBLISHERS = {
     for key, sensor_type in TYPES.items()
 }
 # The auto close time select adds to ttc_limit's as well, so that one is shared
-PUBLISHERS["ttc_limit"] = TTC_LIMIT_PUBLISHER
-publish_ttc_seconds = ratgdo_ns.publish_ttc_seconds
+PUBLISHERS[CONF_TTC_LIMIT] = TTC_LIMIT_PUBLISHER
 
 
 VL53L4CXSensor = cg.esphome_ns.namespace("vl53l4cx").class_("VL53L4CXSensor")
 
 _BASE_SCHEMA = sensor.sensor_schema().extend(RATGDO_CLIENT_SCHMEA)
 _SCHEMAS = {sensor_type: _BASE_SCHEMA for sensor_type in TYPES}
-
-
-def _ttc_seconds_schema(icon: str, **kwargs) -> cv.Schema:
-    return sensor.sensor_schema(
-        unit_of_measurement=UNIT_SECOND,
-        device_class=DEVICE_CLASS_DURATION,
-        accuracy_decimals=0,
-        icon=icon,
-        **kwargs,
-    ).extend(RATGDO_CLIENT_SCHMEA)
-
-
-_SCHEMAS["ttc_limit"] = _ttc_seconds_schema(
-    "mdi:timer-cog-outline", entity_category=ENTITY_CATEGORY_DIAGNOSTIC
-)
+_SCHEMAS[CONF_TTC_LIMIT] = sensor.sensor_schema(
+    unit_of_measurement=UNIT_SECOND,
+    device_class=DEVICE_CLASS_DURATION,
+    accuracy_decimals=0,
+    icon="mdi:timer-cog-outline",
+    entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+).extend(RATGDO_CLIENT_SCHMEA)
 # Distance and encoder have classes of their own
 _SCHEMAS[CONF_ENCODER] = sensor.sensor_schema(RATGDOEncoderSensor).extend(
     RATGDO_CLIENT_SCHMEA
@@ -120,9 +111,8 @@ CONFIG_SCHEMA = cv.All(
 
 
 def final_validate(config: ConfigType) -> None:
-    sensor_type = TYPES.get(config[CONF_TYPE])
-    if sensor_type is not None and sensor_type.ttc:
-        validate_hub_is_secplusv2(config, f"{config[CONF_TYPE]} sensor")
+    if config[CONF_TYPE] == CONF_TTC_LIMIT:
+        validate_hub_is_secplusv2(config, f"{CONF_TTC_LIMIT} sensor")
 
 
 FINAL_VALIDATE_SCHEMA = final_validate
@@ -149,11 +139,11 @@ async def to_code(config):
     hub = await cg.get_variable(config[CONF_RATGDO_ID])
     publisher = PUBLISHERS[sensor_type]
     value = publisher.param("value")
-    publisher.add(
-        hub,
-        publish_ttc_seconds(parent_ref(var), value)
-        if TYPES[sensor_type].ttc
-        else parent_ref(var).publish_state(value),
-    )
+    if sensor_type == CONF_TTC_LIMIT:
+        # Unknown (NAN) until the opener reports it
+        value = cg.RawExpression(
+            f"{value} == ratgdo::TTC_SECONDS_UNKNOWN ? NAN : static_cast<float>({value})"
+        )
+    publisher.add(hub, parent_ref(var).publish_state(value))
     observe(OBSERVED_BY_TYPE[sensor_type])
     add_entity_dump(hub, sensor.sensor_ns.log_sensor, TYPES[sensor_type].label, var)

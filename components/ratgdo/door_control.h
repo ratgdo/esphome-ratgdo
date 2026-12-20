@@ -96,8 +96,8 @@ public:
     // door is CLOSED and idle: the newest press still unanswered goes ahead of the report (an Open
     // that went out reads OPENING), nothing waits behind a STOP, and the motor is not reported
     // running (not every opener sends MOTOR_ON, so that only adds to the rest). When the door's
-    // state is why, it goes in *door
-    const LogString* door_not_idle_reason(const LogString** door);
+    // state is why, it goes in *door. command_in_flight: the protocol has a door packet waiting
+    const LogString* door_not_idle_reason(const LogString** door, bool command_in_flight);
     // How long a press counts as unanswered: a press and a STOP behind it take up to 2.2 s
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
     // How long what waits behind a STOP waits for the door to rest: past the STOP's answer window

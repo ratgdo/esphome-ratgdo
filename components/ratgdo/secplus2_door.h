@@ -239,6 +239,10 @@ protected:
     bool ttc_limit_safe_or_warn_();
     // transmit_queued()'s check of a limit request's packet about to go out: false if it was dropped
     bool ttc_limit_still_safe_(const Command& cmd);
+    // Warn that the limit request is not confirmed (why, then detail when not nullptr) and end it
+    void ttc_limit_not_confirmed_(const LogString* why, const LogString* detail);
+    // Warn that a queued hold toggle or limit was dropped and end the request
+    void ttc_request_dropped_(const LogString* what);
     // transmit_queued()'s check of ratgdo's answer to the opener's auto close check about to go
     // out: false if it was dropped, since TTC left Counting or a wall control answered meanwhile
     bool ttc_answer_still_due_(const Command& cmd);
