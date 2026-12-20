@@ -373,3 +373,22 @@ def test_undecoded_byte_while_a_packet_waits_keeps_the_request(
     sp2.wait(1600)
     assert names(sp2, m) == sent
     assert sp2.log_texts(" TTC ", m) == ["D Unknown TTC state 0x05"]
+
+
+def test_report_waits_unread_while_a_release_waits_for_the_line(sp2: Door) -> None:
+    """Secplus2::loop() reads nothing while a door press's release waits for a busy line, so a
+    reply that arrives then decides the hold request only once the release has gone out."""
+    sp2.sp2_status("CLOSED").ttc_state(COUNTING)
+    m = sp2.mark()
+    sp2.ttc_hold(True).wait(200).open().wait(50).line_busy().wait(200)
+    sp2.ttc_state(COUNTING).wait(100)
+    assert sp2.since(m, "received") == []
+    assert sp2.transmits(m, codes=False) == [QUERY, press_packet(OPEN)]
+    sp2.line_busy(False).wait(500)
+    assert [e.text for e in sp2.since(m, "received")] == ["ttc Counting"]
+    assert sp2.transmits(m, codes=False) == [
+        QUERY,
+        press_packet(OPEN),
+        release_packet(OPEN),
+        HOLD_TOGGLE,
+    ]
