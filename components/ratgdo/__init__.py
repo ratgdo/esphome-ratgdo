@@ -193,12 +193,24 @@ def validate_input_obst_pin(value: str | int | ConfigType) -> ConfigType:
 
     The v3.2 boards (ratgdo32 and disco) are the only ESP32 boards with the obstruction
     sensor on GPIO4, and they need the pin pulled up and inverted. Their configs used
-    to set a bare GPIO4 and rely on the C++ code for both.
+    to set a bare GPIO4 and rely on the C++ code for both. Any other plain pin on ESP32
+    is read as is, which flips the old asleep level, so it gets a warning.
     """
     if isinstance(value, dict) and (CONF_INVERTED in value or CONF_MODE in value):
         return pins.gpio_input_pin_schema(value)
     value = pins.gpio_input_pin_schema(value)
-    if not CORE.is_esp32 or value[CONF_NUMBER] != 4:
+    if not CORE.is_esp32:
+        return value
+    if value[CONF_NUMBER] != 4:
+        # Remove after December 2027, with the ESP32 polarity note in the README.
+        _LOGGER.warning(
+            "%s GPIO%s: ESP32 boards now read the obstruction sensor as asleep when LOW "
+            "without a pull-up, like the ESP8266 boards; to keep the old behaviour set "
+            "inverted: true and mode: INPUT_PULLUP, or set inverted: false to keep the "
+            "new one and silence this (see Troubleshooting in the README)",
+            CONF_INPUT_OBST,
+            value[CONF_NUMBER],
+        )
         return value
     # Remove once saved v3.2 configs have had a release cycle to add mode and inverted
     _LOGGER.warning(
@@ -212,7 +224,7 @@ def validate_input_obst_pin(value: str | int | ConfigType) -> ConfigType:
     return value
 
 
-# Remove after June 2027, with the obst_sleep_low notes in the README.
+# Remove after December 2027, with the obst_sleep_low notes in the README.
 CONF_OBST_SLEEP_LOW = "obst_sleep_low"
 
 
@@ -246,7 +258,7 @@ def translate_obst_sleep_low(config: ConfigType) -> ConfigType:
         applied += ", mode: INPUT_PULLUP"
     config[CONF_INPUT_OBST] = pin
     _LOGGER.warning(
-        "%s is deprecated and will be removed after June 2027; applied it as %s on "
+        "%s is deprecated and works until the end of 2027; applied it as %s on "
         "%s. Set that on %s and remove %s (see Troubleshooting in the README)",
         CONF_OBST_SLEEP_LOW,
         applied,
