@@ -7,6 +7,11 @@ namespace esphome::ratgdo {
 
 ESPHOME_LOG_TAG(TAG, "ratgdo.output");
 
+// rtttl calls finished_playback() from inside its own stop handling, so a
+// song started there is cut off at once; replay after a short gap instead.
+static constexpr uint32_t TIMEOUT_REPEAT = 0;
+static constexpr uint32_t REPEAT_GAP_MS = 500;
+
 void RATGDOOutput::setup()
 {
     ESP_LOGD(TAG, "Output was setup");
@@ -26,6 +31,7 @@ void RATGDOOutput::setup()
                 this->repeat_ = true;
             } else if (state == DoorActionDelayed::NO) {
                 this->repeat_ = false;
+                this->cancel_timeout(TIMEOUT_REPEAT);
             }
         });
     }
@@ -38,8 +44,9 @@ void RATGDOOutput::play()
 
 void RATGDOOutput::finished_playback()
 {
-    if (this->repeat_)
-        this->play();
+    if (this->repeat_) {
+        this->set_timeout(TIMEOUT_REPEAT, REPEAT_GAP_MS, [this]() { this->play(); });
+    }
 }
 
 void RATGDOOutput::dump_config()
