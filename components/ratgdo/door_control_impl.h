@@ -434,7 +434,7 @@ void DoorControl<Host>::stop_then_(DoorPending next)
             // The press reversed the door (send_action_ recorded where it goes): nothing comes to
             // rest for a command to wait behind
             if (next == DoorPending::POSITION) {
-                ESP_LOGW(TAG, "A press would move the door the other way; not moving to position %.2f", this->host_()->door_pending_position_);
+                this->warn_press_reverses_move_(this->host_()->door_pending_position_);
             }
             return;
         }
@@ -521,6 +521,7 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
 template <typename Host>
 bool DoorControl<Host>::supersede_unsent_()
 {
+    this->cancel_rerun_();
     const bool delayed = this->cancel_delayed_action_();
     return this->host_()->protocol_.cancel_queued_door_commands() != DoorAction::UNKNOWN || delayed;
 }
@@ -551,7 +552,6 @@ bool DoorControl<Host>::cancel_delayed_action_()
 template <typename Host>
 void DoorControl<Host>::door_open()
 {
-    this->host_()->cancel_timeout(TIMEOUT_COMMAND_RERUN);
     this->supersede_unsent_(); // then open as asked: at OPEN that sends nothing more
     if (this->effective_state_() == DoorState::OPENING || this->host_()->door_pending_ != DoorPending::NONE) {
         // Ignored by the opener while opening; behind a STOP on its way a pulse now could restart
@@ -626,7 +626,6 @@ bool DoorControl<Host>::start_multi_press_(DoorAction command, DoorAction press)
         return true;
     }
     ESP_LOGD(TAG, "One press reverses the door's last move; %s again once it moves", LOG_STR_ARG(DoorAction_to_string(command)));
-    this->cancel_delayed_action_(); // the press replaces a held one, as door_action's would
     this->send_action_(press);
     this->host_()->set_timeout(TIMEOUT_COMMAND_RERUN, PRESS_SPACING_MS, [this, command]() {
         if (command == DoorAction::OPEN) {
@@ -636,6 +635,19 @@ bool DoorControl<Host>::start_multi_press_(DoorAction command, DoorAction press)
         }
     });
     return true;
+}
+
+// Every command calls off an Open or Close waiting to run again
+template <typename Host>
+void DoorControl<Host>::cancel_rerun_()
+{
+    this->host_()->cancel_timeout(TIMEOUT_COMMAND_RERUN);
+}
+
+template <typename Host>
+void DoorControl<Host>::warn_press_reverses_move_(float position)
+{
+    ESP_LOGW(TAG, "A press would move the door the other way; not moving to position %.2f", position);
 }
 #endif
 
@@ -658,7 +670,6 @@ DoorAction DoorControl<Host>::close_action_()
 template <typename Host>
 void DoorControl<Host>::door_close()
 {
-    this->host_()->cancel_timeout(TIMEOUT_COMMAND_RERUN);
     this->supersede_unsent_();
     const DoorState state = this->effective_state_();
     if (state == DoorState::CLOSING) {
@@ -764,7 +775,6 @@ void DoorControl<Host>::query_status_unless_at_(DoorState end, float after_s)
 template <typename Host>
 void DoorControl<Host>::door_stop()
 {
-    this->host_()->cancel_timeout(TIMEOUT_COMMAND_RERUN);
     const bool cancelled = this->supersede_unsent_();
     // A STOP on its way means the door moves, even while its state still reads at rest (a
     // correction caught early): the Stop then replaces what waited behind it. On a limit-switch
@@ -840,9 +850,9 @@ void DoorControl<Host>::door_sent_(DoorAction action)
 template <typename Host>
 void DoorControl<Host>::door_toggle()
 {
-    this->host_()->cancel_timeout(TIMEOUT_COMMAND_RERUN);
     // A second press calls the first off; at CLOSED a held-back Toggle opens the door
     // As supersede_unsent_(), which does not say what it called off
+    this->cancel_rerun_();
     const bool delayed = this->cancel_delayed_action_();
     if (this->host_()->protocol_.cancel_queued_door_commands() == DoorAction::TOGGLE
         || (delayed && *this->host_()->door_state != DoorState::CLOSED)) {
@@ -1053,7 +1063,6 @@ float DoorControl<Host>::move_ms_(float delta)
 template <typename Host>
 void DoorControl<Host>::door_move_to_position(float position)
 {
-    this->host_()->cancel_timeout(TIMEOUT_COMMAND_RERUN);
     // The move replaces what was not sent yet; a position close is held back again
     this->supersede_unsent_();
     // Moving, or a STOP on its way: stop first, then move. An unanswered press the same way goes out
@@ -1089,7 +1098,7 @@ void DoorControl<Host>::door_move_to_position(float position)
 
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
     if (this->press_reverses_(delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE)) {
-        ESP_LOGW(TAG, "A press would move the door the other way; not moving to position %.2f", position);
+        this->warn_press_reverses_move_(position);
         return;
     }
 #endif

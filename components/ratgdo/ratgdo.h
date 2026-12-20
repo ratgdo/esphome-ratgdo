@@ -596,7 +596,7 @@ namespace scheduler_ids {
         TIMEOUT_DIR_CORRECTION, // the wrong-direction correction's STOP
         TIMEOUT_DOOR_MOVING_EXPIRY, // Secplus1's door_moving (#723)
         TIMEOUT_DOOR_CONFIRM_STATE, // Security+ 2.0: reads an OPEN or CLOSED the opener did not report
-        TIMEOUT_COMMAND_RERUN, // DoorControl: a single-button Open or Close again after a press that reversed the door's last move; every command cancels it
+        TIMEOUT_COMMAND_RERUN, // DoorControl: a single-button Open or Close run again after a reversing press
     };
 } // namespace scheduler_ids
 
