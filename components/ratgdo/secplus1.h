@@ -36,15 +36,6 @@ static const TxPacket toggle_door = { 0x30, 0x31 };
 static const TxPacket toggle_light = { 0x32, 0x33 };
 static const TxPacket toggle_lock = { 0x34, 0x35 };
 
-struct TxCommand {
-    CommandType request;
-    uint32_t time;
-};
-
-struct FirstToSend {
-    bool operator()(const TxCommand l, const TxCommand r) const { return l.time > r.time; }
-};
-
 class Secplus1 final : public Secplus1Door<Secplus1> {
     friend class Secplus1Door<Secplus1>;
 

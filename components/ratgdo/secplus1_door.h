@@ -67,6 +67,20 @@ static constexpr uint32_t LIGHT_SETTLE_TIMEOUT = 2000;
 // reads as one held press or gets the single release some openers revert
 static constexpr uint32_t LIGHT_PRESS_SPACING = 750;
 
+// A byte waiting in Secplus1's transmit queue, due at time (millis())
+struct TxCommand {
+    CommandType request;
+    uint32_t time;
+};
+
+// Due times compare as signed differences, so the order holds across the millis() rollover
+inline bool due_by(uint32_t time, uint32_t now) { return static_cast<int32_t>(now - time) >= 0; }
+
+// The queue's order: the earliest due goes out first
+struct FirstToSend {
+    bool operator()(const TxCommand l, const TxCommand r) const { return static_cast<int32_t>(l.time - r.time) > 0; }
+};
+
 // The door command sequencing, door status, received command and wall panel emulation handling
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
