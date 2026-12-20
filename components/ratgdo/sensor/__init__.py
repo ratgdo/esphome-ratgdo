@@ -14,7 +14,7 @@ from .. import (
     ratgdo_ns,
     register_ratgdo_child,
     subscribe_distance,
-    validate_unique,
+    unique_type_validator,
 )
 
 CONF_DISTANCE = "distance"
@@ -49,15 +49,6 @@ PUBLISHERS = {
 }
 
 
-def validate_unique_type(config: ConfigType) -> ConfigType:
-    """Validate that each sensor type is only used once."""
-    sensor_type = config[CONF_TYPE]
-    validate_unique(
-        "sensor", sensor_type, f"Only one sensor of type '{sensor_type}' is allowed"
-    )
-    return config
-
-
 VL53L4CXSensor = cg.esphome_ns.namespace("vl53l4cx").class_("VL53L4CXSensor")
 
 _BASE_SCHEMA = sensor.sensor_schema().extend(RATGDO_CLIENT_SCHMEA)
@@ -90,7 +81,7 @@ def _mark_distance(config: ConfigType) -> ConfigType:
 
 CONFIG_SCHEMA = cv.All(
     cv.typed_schema(_SCHEMAS, key=CONF_TYPE, lower=True),
-    validate_unique_type,
+    unique_type_validator("sensor", "sensor"),
     _mark_distance,
 )
 
