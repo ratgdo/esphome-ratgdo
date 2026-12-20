@@ -575,8 +575,8 @@ void DoorControl<Host>::door_close()
         return;
     }
 
-    if (state == DoorState::OPENING || this->toggle_unanswered_()) {
-        // have to stop door first, otherwise close command is ignored; a Toggle from STOPPED may
+    if (this->moving_(state)) {
+        // have to stop door first, otherwise close command is ignored; an unanswered Toggle may
         // have started it either way
         this->stop_then_(DoorPending::CLOSE_AFTER_STOP);
         return;
@@ -629,10 +629,9 @@ void DoorControl<Host>::door_stop()
     if (this->host_()->door_pending_ != DoorPending::NONE) {
         // Drop what was queued behind the STOP on its way, and do not send a second pulse
         ESP_LOGD(TAG, "Stop already sent, waiting for the door to stop");
-    } else if (!this->moving_(this->effective_state_())
-        && !this->toggle_unanswered_()) {
-        // A Toggle still unanswered moves the door one way or the other (from STOPPED): the STOP
-        // goes. An Open at OPEN or a Close at CLOSED moves nothing
+    } else if (!this->moving_(this->effective_state_())) {
+        // A Toggle still unanswered moves the door one way or the other: the STOP goes. An Open at
+        // OPEN or a Close at CLOSED moves nothing
         if (!cancelled) {
             ESP_LOGW(TAG, "The door is not moving.");
         }
@@ -801,11 +800,9 @@ template <typename Host>
 DoorState DoorControl<Host>::effective_state_()
 {
 #ifdef PROTOCOL_SECPLUSV2
-    // The newest press unanswered goes ahead of a report from before it, a move included. A
-    // user's Toggle of a moving door leaves the way unknown: it stops or reverses it
-    const auto& press = this->host_()->door_press_;
-    if ((press.direction != DoorState::UNKNOWN || press.action == DoorAction::TOGGLE) && this->press_unanswered_()) {
-        return press.direction;
+    // The newest press unanswered goes ahead of a report from before it, a move included
+    if (this->press_unanswered_()) {
+        return this->host_()->door_press_.direction;
     }
 #endif
     return *this->host_()->door_state;
@@ -844,28 +841,22 @@ bool DoorControl<Host>::press_unanswered_()
 }
 
 template <typename Host>
-bool DoorControl<Host>::toggle_unanswered_()
-{
-    return this->press_unanswered_() && this->host_()->door_press_.action == DoorAction::TOGGLE;
-}
-
-template <typename Host>
 DoorState DoorControl<Host>::press_direction_(DoorAction action, bool closes, DoorState from)
 {
     switch (action) {
     case DoorAction::OPEN:
-        return from == DoorState::OPEN ? DoorState::UNKNOWN : DoorState::OPENING;
+        return from == DoorState::OPEN ? DoorState::OPEN : DoorState::OPENING;
     case DoorAction::CLOSE:
-        return from == DoorState::CLOSED ? DoorState::UNKNOWN : DoorState::CLOSING;
+        return from == DoorState::CLOSED ? DoorState::CLOSED : DoorState::CLOSING;
     case DoorAction::TOGGLE:
         // A TOGGLE for a Close is only sent to a door that is not closed. A user's toggle: from an
-        // end it goes the other way, from STOPPED either way
+        // end it goes the other way; from STOPPED, or a door moving, either way
         if (closes || from == DoorState::OPEN) {
             return DoorState::CLOSING;
         }
         return from == DoorState::CLOSED ? DoorState::OPENING : DoorState::UNKNOWN;
     default:
-        return DoorState::UNKNOWN; // a STOP
+        return DoorState::STOPPED; // a STOP
     }
 }
 
@@ -908,7 +899,10 @@ bool DoorControl<Host>::moving_(DoorState state)
     if (state == DoorState::OPENING || state == DoorState::CLOSING) {
         return true;
     }
-#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
+#ifdef PROTOCOL_SECPLUSV2
+    // An unanswered Toggle moves the door one way or the other (effective_state_())
+    return state == DoorState::UNKNOWN && this->press_unanswered_();
+#elif defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
     // A move's first steps, before the door reads moving: two steps the same way, not a
     // one-step wobble at an end
     return this->host_()->enc_travel_dir_ != 0 && millis() - this->host_()->enc_last_step_ms_ < ENC_STOPPED_WATCHDOG_MS

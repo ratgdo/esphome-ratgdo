@@ -1098,3 +1098,27 @@ def test_line_busy_warning_comes_again_for_each_wait(sp2: Door) -> None:
         sp2.log_texts("Line busy", m)
         == ["W Line busy for 10s, GDO connected? Dropping 1 queued commands"] * 2
     )
+
+
+@pytest.mark.parametrize(
+    ("presses", "sent"),
+    [
+        pytest.param(
+            (("sp2_status", ("OPEN",)), ("open", ())), "OPEN", id="open_at_open"
+        ),
+        pytest.param(
+            (SENSORS, ("sp2_status", ("CLOSED",)), ("close", ())),
+            "CLOSE",
+            id="close_at_closed",
+        ),
+    ],
+)
+def test_stop_after_a_press_that_moves_nothing_sends_no_stop(
+    sp2: Door, presses: Presses, sent: str
+) -> None:
+    """An Open at OPEN or a Close at CLOSED, still unanswered, leaves the door at its end."""
+    m = sp2.mark()
+    press_all(sp2, presses)
+    sp2.wait(300).stop().wait(1000)
+    assert sp2.actions(m) == [sent], sp2.trace(m)
+    assert len(sp2.logs("The door is not moving", m)) == 1

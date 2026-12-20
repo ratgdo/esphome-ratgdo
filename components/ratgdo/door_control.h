@@ -44,7 +44,7 @@ enum class DoorPending : uint8_t {
 struct DoorPressSent {
     uint32_t ms; // when it went out
     DoorState before; // the reported door state then
-    DoorState direction; // which way it moves the door, from where it was headed then; UNKNOWN for a STOP
+    DoorState direction; // where it sends the door, from where it was headed then (press_direction_())
     // One byte: the struct is 8 bytes, not 12
     DoorAction action : 3;
     bool closes : 1; // a TOGGLE sent for a Close
@@ -129,9 +129,8 @@ protected:
 #ifdef PROTOCOL_SECPLUSV2
     bool press_unanswered_();
     // The helpers below have few callers and are inlined into them: a function costs more flash
-    // A user's Toggle unanswered: it moves the door one way or the other
-    inline bool toggle_unanswered_() __attribute__((always_inline));
-    // Which way a press moves the door headed `from`; UNKNOWN for a STOP
+    // Where a press sends the door headed `from`: the way it moves it, the end it is already at, or
+    // STOPPED; UNKNOWN for a Toggle of a door moving or stopped, which goes either way
     inline DoorState press_direction_(DoorAction action, bool closes, DoorState from) __attribute__((always_inline));
     // A reported door state: answers the last press, and resolves a STOPPED from a door that
     // never left the closed limit to CLOSED
@@ -139,7 +138,6 @@ protected:
 #else
     // Only Security+ 2.0 reports the presses it sends; the others act on the reported state
     bool press_unanswered_() { return false; }
-    bool toggle_unanswered_() { return false; }
     DoorState press_answered_(DoorState door_state) { return door_state; }
 #endif
 #ifdef RATGDO_USE_ENCODER
