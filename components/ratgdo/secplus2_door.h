@@ -237,15 +237,15 @@ protected:
     // Logs and returns false unless the door and TTC are safe for a limit: checked when it is asked
     // for and again just before it goes out, since a door command can overtake it in the queue
     bool ttc_limit_safe_or_warn_();
-    // transmit_queued()'s check of a limit request's packet about to go out: false if it was dropped
-    bool ttc_limit_still_safe_(const Command& cmd);
     // Warn that the limit request is not confirmed (why, then detail when not nullptr) and end it
     void ttc_limit_not_confirmed_(const LogString* why, const LogString* detail);
     // Warn that a queued hold toggle or limit was dropped and end the request
     void ttc_request_dropped_(const LogString* what);
-    // transmit_queued()'s check of ratgdo's answer to the opener's auto close check about to go
-    // out: false if it was dropped, since TTC left Counting or a wall control answered meanwhile
-    bool ttc_answer_still_due_(const Command& cmd);
+    // transmit_queued()'s check of the queued packet about to go out, whose state may have moved
+    // on since it was queued: false if it was dropped. A door press gets the DoorAction DoorControl
+    // picks (its queued one in intent); a limit request's packet must still be safe; ratgdo's
+    // answer to the opener's auto close check must still be wanted
+    bool send_due_(Command& cmd, uint8_t& intent);
     void queue_ttc_toggle_();
 
     // A hold or limit request's progress. The limit phases are last (ttc_limit_phase_())

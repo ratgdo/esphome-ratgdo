@@ -208,17 +208,8 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     } else {
         cmd = this->queue_.next();
         code = this->host_()->rolling_code();
-        if (!this->ttc_limit_still_safe_(cmd) || !this->ttc_answer_still_due_(cmd)) {
+        if (!this->send_due_(cmd, intent)) {
             return true;
-        }
-        if (cmd.type() == CommandType::DOOR_ACTION) {
-            intent = cmd.nibble();
-            const DoorAction due = this->parent_()->door_press_due(static_cast<DoorAction>(intent));
-            if (due == DoorAction::UNKNOWN) {
-                this->apply_(this->queue_.cancel_door());
-                return true;
-            }
-            cmd.set_nibble(static_cast<uint8_t>(due));
         }
     }
     const bool probe = is_sync_probe_(cmd); // a release is a DOOR_ACTION
@@ -330,26 +321,40 @@ bool Secplus2Door<Host>::ttc_limit_allowed_or_warn_()
 }
 
 template <typename Host>
-bool Secplus2Door<Host>::ttc_limit_still_safe_(const Command& cmd)
+bool Secplus2Door<Host>::send_due_(Command& cmd, uint8_t& intent)
 {
-    if (this->door_flags_.ttc_phase != TtcPhase::LIMIT_QUEUED || !is_ttc_limit_packet_(cmd) || this->ttc_limit_safe_or_warn_()) {
+    switch (cmd.type()) {
+    case CommandType::DOOR_ACTION: {
+        // DoorControl picks what goes out, or cancels it
+        intent = cmd.nibble();
+        const DoorAction due = this->parent_()->door_press_due(static_cast<DoorAction>(intent));
+        if (due != DoorAction::UNKNOWN) {
+            cmd.set_nibble(static_cast<uint8_t>(due));
+            return true;
+        }
+        this->apply_(this->queue_.cancel_door());
+        return false;
+    }
+    case CommandType::TTC_SET_LIMIT:
+    case CommandType::TTC_ACTION:
+        // A limit request's packet: still safe, since a door command can overtake it in the queue
+        if (this->door_flags_.ttc_phase != TtcPhase::LIMIT_QUEUED || !is_ttc_limit_packet_(cmd) || this->ttc_limit_safe_or_warn_()) {
+            return true;
+        }
+        // Only this request is dropped, never resent; the select goes back to the opener's value
+        this->end_ttc_request_();
+        break;
+    case CommandType::TTC_STATE:
+        // ratgdo's answer to the opener's auto close check: only while still counting, and only if
+        // no wall control answered meanwhile
+        if (this->door_flags_.ttc_answer_due && *this->parent_()->ttc_state == TtcState::TTC_ENABLED_COUNTING) {
+            return true;
+        }
+        ESP_LOGD(TAG, "Auto close check answer dropped: no longer needed");
+        break;
+    default:
         return true;
     }
-    // Only this request is dropped, never resent; the select goes back to the opener's value
-    this->queue_.pop_next();
-    this->clear_line_busy_if_idle_();
-    this->end_ttc_request_();
-    return false;
-}
-
-template <typename Host>
-bool Secplus2Door<Host>::ttc_answer_still_due_(const Command& cmd)
-{
-    if (cmd.type() != CommandType::TTC_STATE
-        || (this->door_flags_.ttc_answer_due && *this->parent_()->ttc_state == TtcState::TTC_ENABLED_COUNTING)) {
-        return true;
-    }
-    ESP_LOGD(TAG, "Auto close check answer dropped: no longer needed");
     this->queue_.pop_next();
     this->clear_line_busy_if_idle_();
     return false;
