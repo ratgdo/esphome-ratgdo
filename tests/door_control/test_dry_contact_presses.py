@@ -261,3 +261,42 @@ def test_waiting_stop_is_dropped_when_the_door_reaches_the_limit(dry: Door) -> N
     dry.close().wait(100).stop().wait(200).open_limit(True).wait(PRESSES_SETTLE_MS)
     assert opener_presses(dry, m) == [start], dry.trace(m)
     assert dry.state == "OPEN", dry.trace(m)
+
+
+def test_waiting_open_is_dropped_when_the_open_limit_turns_on(dry: Door) -> None:
+    """An Open waiting behind a Close's press goes through the limit check again when it would go
+    out: with the open limit on by then it sends nothing, and the line is free, so a later Close
+    goes out when it comes.
+    """
+    dry.discrete_pins().durations(10, 10).close_limit(True).wait(1000).open().wait(200)
+    dry.close_limit(False).wait(9600).stop().wait(3000)
+    m = dry.mark()
+    start = dry.now
+    dry.close().wait(100).open().wait(200).open_limit(True).wait(
+        PRESSES_SETTLE_MS - 300
+    )
+    assert tx_writes(dry, m, start) == [(0, "1"), (PRESS_MS, "0")], dry.trace(m)
+    m = dry.mark()
+    later = dry.now
+    dry.close().wait(PRESSES_SETTLE_MS)
+    assert tx_writes(dry, m, later) == [(0, "1"), (PRESS_MS, "0")], dry.trace(m)
+
+
+def test_waiting_press_switches_the_discrete_outputs(dry: Door) -> None:
+    """With the discrete outputs fitted, a Close waiting behind an Open's press releases the open
+    output with tx at PRESS_MS, then drives the close output with tx after the gap.
+    """
+    dry.discrete_pins()
+    m = dry.mark()
+    start = dry.now
+    dry.open().wait(100).close().wait(PRESSES_SETTLE_MS)
+    assert [(e.t - start, e.text) for e in dry.pins(m)] == [
+        (0, "open 1"),
+        (0, "tx 1"),
+        (PRESS_MS, "open 0"),
+        (PRESS_MS, "tx 0"),
+        (NEXT_PRESS_MS, "close 1"),
+        (NEXT_PRESS_MS, "tx 1"),
+        (NEXT_PRESS_MS + PRESS_MS, "close 0"),
+        (NEXT_PRESS_MS + PRESS_MS, "tx 0"),
+    ], dry.trace(m)
