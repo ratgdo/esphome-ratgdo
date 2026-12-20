@@ -271,7 +271,8 @@ bytes` with N of 8 or more (a lost header; the preamble and reset noise stay und
 it could not encode, write or queue, one a busy line held back over 500 ms, or an `[E][obstfake` line from the DUT. A full event queue
 drops the whole door plan it was building, with an error naming the command. Its actions:
 `report(door)` sends a STATUS now and cancels the plan, `set_door(door)` changes only the next query's
-answer, `play("1200:4,2100:M,3600:3")` sends states (or M, MOTOR_ON) at those ms, `set_auto(false)` stops
+answer, `play("1200:4,2100:M,3600:3")` sends states (or M, MOTOR_ON) at those ms (a bad token or a full
+queue rejects the whole spec with an error, and the case is INVALID), `set_auto(false)` stops
 it answering door commands, and `set_travel_ms` / `set_react_ms` change the timing. Door nibbles: 1 OPEN,
 2 CLOSED, 3 STOPPED, 4 OPENING, 5 CLOSING.
 
@@ -326,7 +327,9 @@ Bench facts learned:
 - A Wi-Fi roam scan can drop the API connection mid case; the driver reconnects and marks that case
   INVALID (its log has a gap), so rerun it. If the Log level does not go back to Verbose, every later
   verdict is INVALID. A case whose Log level leaves Verbose while connected is INVALID too; a reboot's
-  own state before the driver restores Verbose is not counted.
+  own state before the driver restores Verbose is not counted. The DUT's door presses must match the
+  door presses the fake decoded (`RX rc=.. DOOR X press`), from the restored Verbose after a restart, or
+  the case is INVALID: a lost log line would read as a press never sent.
 - The driver checks that each case's encoder steps landed where the case says, from ratgdo's
   `Encoder: step=` lines: the steps off the bottom before ratgdo receives the STOPPED, the steps after
   it after. A lost or late step makes the case INVALID.

@@ -444,47 +444,64 @@ void FakeSecplus2::set_auto(bool on)
     ESP_LOGI(TAG, "auto %s", on ? "on" : "off");
 }
 
+// A spec goes in whole or not at all: parsed and checked first, then planned through plan_ok_
 void FakeSecplus2::play(const std::string& spec)
 {
     this->cancel_plan();
+    struct Step {
+        uint32_t ms;
+        EvKind kind;
+        uint8_t door;
+    };
+    Step steps[sizeof(this->evs_) / sizeof(this->evs_[0])];
+    size_t n = 0;
     const char* const start = spec.c_str();
     const char* p = start;
-    std::string scheduled;
-    while (*p) {
+    const char* error = nullptr;
+    while (*p && !error) {
         const char* token = p;
         char* end;
         long ms = strtol(p, &end, 10);
         if (end == p || *end != ':' || ms < 0) {
-            ESP_LOGW(TAG, "play: malformed token at offset %d in '%s', stopped there", (int)(token - start), start);
+            error = "malformed token";
             break;
         }
         p = end + 1;
+        Step step { (uint32_t)ms, EV_MOTOR, 0 };
         if (*p == 'M') {
             p++;
-            if (this->schedule_(ms, EV_MOTOR, 0, 0, true))
-                scheduled.append(token, p - token).append(",");
         } else {
             long d = strtol(p, &end, 10);
-            if (end == p) {
-                ESP_LOGW(TAG, "play: no door nibble at offset %d in '%s', stopped there", (int)(p - start), start);
+            if (end == p || d < 1 || d > 5) {
+                error = "door nibble not 1-5";
+                p = token;
                 break;
             }
             p = end;
-            if (d < 1 || d > 5)
-                ESP_LOGW(TAG, "play: door nibble %ld at offset %d is not 1-5, skipped", d, (int)(token - start));
-            else if (this->schedule_(ms, EV_STATUS, (uint8_t)d, 0, true))
-                scheduled.append(token, p - token).append(",");
+            step.kind = EV_STATUS;
+            step.door = (uint8_t)d;
         }
-        if (*p == ',') {
-            p++;
-        } else if (*p) {
-            ESP_LOGW(TAG, "play: expected ',' at offset %d in '%s', stopped there", (int)(p - start), start);
-            break;
+        if (n == sizeof(steps) / sizeof(steps[0])) {
+            error = "more steps than the event queue holds";
+            p = token;
+        } else if (*p && *p != ',') {
+            error = "expected ','";
+        } else {
+            steps[n++] = step;
+            if (*p)
+                p++;
         }
     }
-    if (!scheduled.empty())
-        scheduled.pop_back();
-    ESP_LOGI(TAG, "play scheduled '%s'", scheduled.c_str());
+    if (error) {
+        ESP_LOGE(TAG, "play: %s at offset %d in '%s'; spec rejected, nothing scheduled", error, (int)(p - start),
+            start);
+        return;
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (!this->plan_ok_(this->schedule_(steps[i].ms, steps[i].kind, steps[i].door, 0, true), "play"))
+            return;
+    }
+    ESP_LOGI(TAG, "play scheduled '%s'", start);
 }
 
 } // namespace esphome::fake_secplus2

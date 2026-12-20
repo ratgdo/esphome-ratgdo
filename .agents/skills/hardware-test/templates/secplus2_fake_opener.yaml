@@ -64,7 +64,8 @@ api:
     - action: motor_on
       then:
         - lambda: id(fake).motor_on();
-    # "1200:4,2100:M,3600:3": ms from now, then a door nibble or M (MOTOR_ON); cancels the plan first
+    # "1200:4,2100:M,3600:3": ms from now, then a door nibble or M (MOTOR_ON); cancels the plan first,
+    # then plans the whole spec or, on a bad token or a full queue, nothing
     - action: play
       variables:
         spec: string

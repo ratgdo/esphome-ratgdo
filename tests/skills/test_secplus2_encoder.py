@@ -23,6 +23,12 @@ CLOSE_PRESS = (
 GET_STATUS = (
     "[D][ratgdo_secplus2:281]: Encode rolling=0000888 fixed=0000123456 data=00000080"
 )
+# the fake's line for each door press it decodes
+FAKE_RX = {
+    OPEN_PRESS: "[I][fake_secplus2:292]: RX rc=885 id=00123456 DOOR OPEN press",
+    STOP_PRESS: "[I][fake_secplus2:292]: RX rc=886 id=00123456 DOOR STOP press",
+    CLOSE_PRESS: "[I][fake_secplus2:292]: RX rc=887 id=00123456 DOOR CLOSE press",
+}
 RX_STOPPED = "[D][ratgdo_secplus2:243]: cmd=081 (STATUS) byte2=02 byte1=00 nibble=3"
 RX_PAIRED = (
     "[D][ratgdo_secplus2:243]: cmd=308 (PAIRED_DEVICES) byte2=03 byte1=00 nibble=0"
@@ -31,6 +37,12 @@ RX_PAIRED = (
 
 def ev(tag, text, kind="LOG", t=0.0):
     return (t, tag, kind, text)
+
+
+def sent(run, line):
+    """A press ratgdo logs and the fake decodes."""
+    run.ev("A", "LOG", line)
+    run.ev("B", "LOG", FAKE_RX[line])
 
 
 def test_decode_tx_names_the_door_action_and_press():
@@ -498,7 +510,7 @@ UNPAIRED = "[W][fake_secplus2:240]: UNPAIRED: DOOR OPEN rc=885 let go with no pr
 
 
 def test_checked_verdict():
-    clean = [ev("A", OPEN_PRESS)]
+    clean = [ev("A", OPEN_PRESS), ev("B", FAKE_RX[OPEN_PRESS])]
     assert drv.checked_verdict(True, clean, 0, True) == (True, "")
     assert drv.checked_verdict(False, clean, 0, True) == (False, "")
     assert drv.checked_verdict(None, clean, 0, True) == (None, "")
@@ -512,11 +524,11 @@ def test_checked_verdict():
         False,
         " (UNPAIRED press / release at the fake)",
     )
-    assert drv.checked_verdict(True, bad, 1, True) == (
+    assert drv.checked_verdict(True, bad, 2, True) == (
         False,
         " (UNPAIRED press / release at the fake)",
     )
-    assert drv.checked_verdict(True, bad, 2, True) == (True, "")
+    assert drv.checked_verdict(True, bad, 3, True) == (True, "")
     garbled = [*bad, ev("B", "[W][fake_secplus2:260]: RX decode failed")]
     assert drv.checked_verdict(True, garbled, 0, True)[0] is None
     # a lost packet is INVALID with no UNPAIRED too
@@ -525,6 +537,48 @@ def test_checked_verdict():
         ev("B", "[W][fake_secplus2:256]: RX partial packet dropped (7 bytes)"),
     ]
     assert drv.checked_verdict(True, partial, 0, True)[0] is None
+
+
+def test_a_dut_press_line_lost_makes_the_verdict_invalid():
+    both = [
+        ev("A", OPEN_PRESS),
+        ev("A", OPEN_RELEASE),
+        ev("B", FAKE_RX[OPEN_PRESS]),
+        ev("B", "[I][fake_secplus2:292]: RX rc=885 id=00123456 DOOR OPEN release"),
+        ev("A", GET_STATUS),
+        ev(
+            "B",
+            "[I][fake_secplus2:319]: RX rc=888 id=00123456 cmd=080 nib=0 b1=00 b2=00",
+        ),
+        ev("A", STOP_PRESS),
+        ev("B", FAKE_RX[STOP_PRESS]),
+    ]
+    assert drv.fake_presses(both) == ["OPEN", "STOP"]
+    assert drv.checked_verdict(True, both, 0, True) == (True, "")
+    assert drv.checked_verdict(False, both, 0, True) == (False, "")
+    # the DUT's STOP line never arrived: "no STOP sent" is not proven
+    missing = [e for e in both if e[3] != STOP_PRESS]
+    assert drv.checked_verdict(True, missing, 0, True) == (
+        None,
+        " (the DUT's and the fake's door presses differ: a log line was lost)",
+    )
+    # nor a fake line
+    assert drv.checked_verdict(False, both[:-1], 0, True)[0] is None
+
+
+def test_presses_are_compared_once_the_restarted_dut_logs_again():
+    events = [
+        ev("A", "restarting, reconnecting", "API"),
+        # the DUT is offline: only the fake sees this press
+        ev("B", FAKE_RX[OPEN_PRESS]),
+        ev("A", "sel:Log level Verbose", "ST"),
+        ev("A", STOP_PRESS),
+        ev("B", FAKE_RX[STOP_PRESS]),
+    ]
+    assert drv.press_check_since(events, 0) == 3
+    assert drv.checked_verdict(True, events, 0, True) == (True, "")
+    # Verbose never came back: nothing to compare
+    assert drv.press_check_since(events[:2], 0) is None
 
 
 def test_fake_rx_lost_counts_skips_overflows_and_only_from_since():
@@ -606,12 +660,12 @@ def calib_run(tmp_path, monkeypatch, *, drop=False, low=0, min_cal=3, opens=True
 
     async def cover(verb):
         if verb == "open":
-            run.ev("A", "LOG", OPEN_PRESS)
+            sent(run, OPEN_PRESS)
             if opens:
                 run.ev("A", "LOG", "[D][ratgdo:165]: Door state=OPEN")
             return
         # the full close: both ends learned, at rest at the closed end
-        run.ev("A", "LOG", CLOSE_PRESS)
+        sent(run, CLOSE_PRESS)
         run.a.st["sensor:Encoder"] = f"{low}.0"
         run.a.st["cover:Door"] = "pos=0.000 op=IDLE"
         run.ev("A", "LOG", "[D][ratgdo:165]: Door state=CLOSED")
@@ -991,6 +1045,12 @@ def test_reopen_retries_when_the_select_fails_on_a_new_drop(tmp_path, monkeypatc
         ),
         ("B", "[W][fake_secplus2:130]: event queue full"),
         ("B", "[E][fake_secplus2:350]: model: OPEN plan dropped (event queue full)"),
+        (
+            "B",
+            "[E][fake_secplus2:496]: play: door nibble not 1-5 at offset 7 in "
+            "'1500:3,900:7'; spec rejected, nothing scheduled",
+        ),
+        ("B", "[E][fake_secplus2:359]: model: play plan dropped (event queue full)"),
         ("B", "[W][fake_secplus2:207]: event 1 (a=2) held back 512 ms by a busy line"),
         ("A", "[E][obstfake:42]: could not start the 7 ms pulse (ESP_FAIL)"),
     ],
@@ -1169,11 +1229,19 @@ def test_a_boot_case_reboot_is_not_a_log_level_drop():
         ev("A", "sel:Log level Debug", "ST"),
         ev("A", "sel:Log level Verbose", "ST"),
         ev("A", OPEN_PRESS),
+        ev("B", FAKE_RX[OPEN_PRESS]),
     ]
     assert drv.checked_verdict(True, events, 1, True) == (True, "")
     # once Verbose is back, a later drop counts
     events.append(ev("A", "sel:Log level Info", "ST"))
     assert drv.checked_verdict(True, events, 1, True)[0] is None
+
+
+def test_an_unsaved_boot_case_takes_no_count_off_the_end(tmp_path):
+    run = new_run(tmp_path)
+    with pytest.raises(drv.SetupError, match="only at an end"):
+        asyncio.run(run.boot_case("c8a", off_steps=2, want_closed=True))
+    run.f.close()
 
 
 def test_a_failed_saved_boot_keeps_partial_cal(tmp_path, capsys, monkeypatch):
@@ -1367,7 +1435,7 @@ def test_boot_lines_keep_their_place_in_time(tmp_path, monkeypatch):
 def test_a_boot_a80_retry_needs_the_boot_state_back(
     tmp_path, capsys, monkeypatch, case
 ):
-    sent, state, verdict = case
+    sent_first, state, verdict = case
     run = new_run(tmp_path)
     tries = []
 
@@ -1377,11 +1445,11 @@ def test_a_boot_a80_retry_needs_the_boot_state_back(
     async def a80():
         tries.append(1)
         if len(tries) == 1:
-            for line in sent:
-                run.ev("A", "LOG", line)
+            for line in sent_first:
+                sent(run, line)
             return False
-        run.ev("A", "LOG", OPEN_PRESS)
-        run.ev("A", "LOG", STOP_PRESS)
+        sent(run, OPEN_PRESS)
+        sent(run, STOP_PRESS)
         run.ev("A", "LOG", RX_STOPPED)
         return True
 

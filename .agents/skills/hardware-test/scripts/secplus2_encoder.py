@@ -266,7 +266,8 @@ def fake_tx_lost(events: list, since: int = 0) -> bool:
         (
             tag == "B"
             and re.search(
-                r"encode failed|TX failed|event queue full|held back \d+ ms by a busy line",
+                r"encode failed|TX failed|event queue full|held back \d+ ms by a busy line"
+                r"|spec rejected",
                 text,
             )
         )
@@ -317,6 +318,13 @@ def checked_verdict(
     if fake_tx_lost(events, since):
         # the fake's side of the exchange did not go out as planned
         return None, " (the fake could not send or schedule a packet on time)"
+    both = press_check_since(events, since)
+    if both is not None and door_presses(events, both) != fake_presses(events, both):
+        # a DUT log line lost with the connection up: a missing press would read as none sent
+        return (
+            None,
+            " (the DUT's and the fake's door presses differ: a log line was lost)",
+        )
     if unpaired(events, since):
         return False, " (UNPAIRED press / release at the fake)"
     return ok, ""
@@ -428,6 +436,33 @@ def door_presses(events: list, since: int = 0) -> list[str]:
             if " DOOR " in decoded and decoded.endswith(" press"):
                 out.append(decoded.split("DOOR ")[1].split()[0])
     return out
+
+
+# the fake's `RX rc=.. id=.. DOOR OPEN press` line for each door press it decoded
+FAKE_PRESS = re.compile(r"RX rc=\d+ id=[0-9a-f]+ DOOR (\w+) press\b")
+
+
+def fake_presses(events: list, since: int = 0) -> list[str]:
+    """The door actions the fake decoded (each press once), to check door_presses against."""
+    return [
+        m[1]
+        for _, tag, _, text in events[since:]
+        if tag == "B" and (m := FAKE_PRESS.search(text))
+    ]
+
+
+def press_check_since(events: list, since: int) -> int | None:
+    """Where the DUT's and the fake's press lists cover the same time: `since`, or after a restart in the
+    window the DUT's Log level back at Verbose (None if it never came back)."""
+    start = since
+    for i, (_, tag, kind, text) in enumerate(events[since:], since):
+        if tag != "A":
+            continue
+        if kind == "API" and text.startswith("restarting"):
+            start = None
+        elif start is None and kind == "ST" and text == "sel:Log level Verbose":
+            start = i + 1
+    return start
 
 
 def door_states(events: list, since: int = 0) -> list[str]:
@@ -1615,6 +1650,10 @@ class Run:
         """The fake holds STOPPED silently; the DUT restarts and syncs onto it with the count `off_steps`
         from the closed end: saved by ratgdo itself, or written by set_saved_encoder with `saved`
         (min_cal None: the bits of the run's calibration, the direction known)."""
+        if not saved and off_steps:
+            raise SetupError(
+                f"{name}: ratgdo saves its count only at an end, not {off_steps} off"
+            )
         await self.reset_closed()
         self.mark(f"CASE {name} setup off_steps={off_steps} saved={saved}")
         if saved:
@@ -1672,11 +1711,6 @@ class Run:
                 # a save from before #802 boots without the direction bits
                 self.partial_cal = True
                 self.save()
-            if off_steps:
-                await self.steps(off_steps, -self.closed_dir)
-                await asyncio.sleep(off_steps * 0.15 + 0.5)
-                await self.b.action("report", door=STOPPED)
-                await self.wait_for("A", r"Encoder stopped", 12)
             await self.b.action("set_door", door=STOPPED)
             # base_enc.yaml writes preferences once a minute
             self.mark(
