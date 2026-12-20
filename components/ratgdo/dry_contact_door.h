@@ -6,6 +6,9 @@
 
 namespace esphome::ratgdo::dry_contact {
 
+// How long door_action() holds an output: a press of the single button, or of the open or close input
+static constexpr uint32_t PRESS_MS = 500;
+
 // The limit switch and door action handling of DryContact, split out so unit tests can build it
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
 // that derives from this one (CRTP): DryContact on the device. The state still lives in Host. The

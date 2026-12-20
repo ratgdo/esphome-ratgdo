@@ -83,20 +83,20 @@ void DryContactDoor<Host>::door_action(DoorAction action)
 
     if (action == DoorAction::OPEN && this->host_()->discrete_open_pin_ != nullptr) {
         this->host_()->discrete_open_pin_->digital_write(1);
-        this->parent_()->set_timeout(500, [this] {
+        this->parent_()->set_timeout(PRESS_MS, [this] {
             this->host_()->discrete_open_pin_->digital_write(0);
         });
     }
 
     if (action == DoorAction::CLOSE && this->host_()->discrete_close_pin_ != nullptr) {
         this->host_()->discrete_close_pin_->digital_write(1);
-        this->parent_()->set_timeout(500, [this] {
+        this->parent_()->set_timeout(PRESS_MS, [this] {
             this->host_()->discrete_close_pin_->digital_write(0);
         });
     }
 
     this->host_()->tx_pin_->digital_write(1); // Single button control
-    this->parent_()->set_timeout(500, [this] {
+    this->parent_()->set_timeout(PRESS_MS, [this] {
         this->host_()->tx_pin_->digital_write(0);
     });
 }

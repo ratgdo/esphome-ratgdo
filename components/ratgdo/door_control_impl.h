@@ -29,9 +29,9 @@ namespace esphome::ratgdo {
 static constexpr uint32_t PROTOCOL_STALE_MS = 500;
 
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-// A press holds the single button for 500 ms, and a second press before the button is released
-// reaches the opener as the same press: a command run again after a press waits this long
-static constexpr uint32_t PRESS_SPACING_MS = 600;
+// A second press before the button is released reaches the opener as the same press: a command
+// run again after a press waits this long
+static constexpr uint32_t PRESS_SPACING_MS = dry_contact::PRESS_MS + 100;
 #endif
 
 // Status read delay after an Open at OPEN or a Close at CLOSED (#298: answered CLOSING only)
@@ -578,8 +578,10 @@ void DoorControl<Host>::door_open()
 }
 
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-// Where a pulse sends a door stopped mid-travel: OPEN or CLOSE with an output of its own goes that
-// way; otherwise it is a press of the single button, and the opener reverses its last move
+// Where a pulse sends the door: OPEN or CLOSE with an output of its own goes that way; otherwise it
+// is a press of the single button. A door stopped mid-travel reverses its last move, an opening
+// door stops, and a closing door reverses with Stop reverses while closing on and stops otherwise
+// (start_multi_press_() plans no press made while closing until the setting says which)
 template <typename Host>
 DoorState DoorControl<Host>::state_after_press_(DoorAction action)
 {
@@ -620,6 +622,14 @@ bool DoorControl<Host>::start_multi_press_(DoorAction command, DoorAction press)
     const DoorState after = this->state_after_press_(press);
     if (after == (command == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING)) {
         return false; // one press does it
+    }
+    if (!this->host_()->flags_.stop_reverses_while_closing && (state == DoorState::CLOSING || after == DoorState::CLOSING)) {
+        // The plan needs a press while closing, which stops some openers and reverses others: one
+        // press until the setting says which (issue #775)
+        if (this->press_reverses_(press)) {
+            ESP_LOGW(TAG, "One button press reverses the stopped door's last move: it goes the other way");
+        }
+        return false;
     }
     if (after == DoorState::STOPPED) {
         this->stop_then_(command == DoorAction::OPEN ? DoorPending::OPEN : DoorPending::CLOSE_AFTER_STOP);
