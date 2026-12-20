@@ -1,5 +1,6 @@
 #include "ratgdo_state.h"
 #include "esphome/core/hal.h"
+#include "esphome/core/time.h"
 
 #include <cstdlib>
 
@@ -97,55 +98,46 @@ static void put_2_digits(char* p, uint32_t v)
     p[1] = static_cast<char>('0' + v % 10);
 }
 
-int TtcCloseAt::update(uint16_t countdown, uint32_t now, char (&text)[TEXT_SIZE])
+bool TtcCloseAt::update(uint16_t countdown, time_t now, char (&text)[TEXT_SIZE])
 {
     if (countdown == TTC_SECONDS_UNKNOWN) {
         if (this->epoch_ == 0) {
-            return -1;
+            return false;
         }
         this->epoch_ = 0;
         text[0] = '\0';
-        return 0;
+        return true;
     }
-    if (now < MIN_VALID_EPOCH) {
-        return -1; // no time to give yet
+    if (now < internal::MIN_VALID_EPOCH) {
+        return false; // no time to give yet
     }
-    const uint32_t epoch = now + (countdown * COUNT_S_NUM + COUNT_S_DEN / 2) / COUNT_S_DEN;
+    const uint32_t epoch = static_cast<uint32_t>(now) + (countdown * COUNT_S_NUM + COUNT_S_DEN / 2) / COUNT_S_DEN;
     const uint32_t moved = epoch > this->epoch_ ? epoch - this->epoch_ : this->epoch_ - epoch;
     if (this->epoch_ != 0 && moved <= RESYNC_S) {
-        return -1;
+        return false;
     }
     this->epoch_ = epoch;
-    // The civil date of the day count (Howard Hinnant's civil_from_days), without libc's time
-    // functions or a format string, which would sit in RAM on ESP8266
-    const uint32_t secs = epoch % 86400;
-    const uint32_t z = epoch / 86400 + 719468;
-    const uint32_t era = z / 146097;
-    const uint32_t doe = z - era * 146097;
-    const uint32_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    const uint32_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    const uint32_t mp = (5 * doy + 2) / 153;
-    const uint32_t day = doy - (153 * mp + 2) / 5 + 1;
-    const uint32_t month = mp < 10 ? mp + 3 : mp - 9;
-    const uint32_t year = yoe + era * 400 + (month <= 2 ? 1 : 0);
-    put_2_digits(text, year / 100);
-    put_2_digits(text + 2, year % 100);
+    // ESPHome's own calendar math; the digits are written here, as a format string would sit in
+    // RAM on ESP8266
+    const ESPTime t = ESPTime::from_epoch_utc(epoch);
+    put_2_digits(text, t.year / 100);
+    put_2_digits(text + 2, t.year % 100);
     text[4] = '-';
-    put_2_digits(text + 5, month);
+    put_2_digits(text + 5, t.month);
     text[7] = '-';
-    put_2_digits(text + 8, day);
+    put_2_digits(text + 8, t.day_of_month);
     text[10] = 'T';
-    put_2_digits(text + 11, secs / 3600);
+    put_2_digits(text + 11, t.hour);
     text[13] = ':';
-    put_2_digits(text + 14, secs / 60 % 60);
+    put_2_digits(text + 14, t.minute);
     text[16] = ':';
-    put_2_digits(text + 17, secs % 60);
+    put_2_digits(text + 17, t.second);
     text[19] = '+';
     put_2_digits(text + 20, 0);
     text[22] = ':';
     put_2_digits(text + 23, 0);
     text[25] = '\0';
-    return TEXT_SIZE - 1;
+    return true;
 }
 
 } // namespace esphome::ratgdo

@@ -15,8 +15,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 COMPONENT = ROOT / "components" / "ratgdo"
 HERE = Path(__file__).resolve().parent
-# The installed esphome package's progmem.h, the one real ESPHome header the tests build with
-ESPHOME_PROGMEM = Path(esphome.__file__).resolve().parent / "core" / "progmem.h"
+# The installed esphome package's core files the tests build with: progmem.h, and the calendar
+# math in time.cpp that "Auto close at" formats its time with
+ESPHOME_CORE = Path(esphome.__file__).resolve().parent / "core"
+ESPHOME_REAL = ("progmem.h", "time.h", "time_utc.h", "time.cpp")
 
 # Build variants: the switches a board YAML selects
 DRYCONTACT_ENC = ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_ENCODER"]
@@ -127,15 +129,16 @@ _REAL_HEADERS_LOCK = threading.Lock()
 
 
 def real_headers(out_dir: Path) -> Path:
-    """The include folder with only progmem.h, copied once however many builds run in parallel,
-    so no compiler reads it while another build rewrites it. Any other header the stubs lack
-    fails as not found."""
+    """The include folder with only ESPHOME_REAL, copied once however many builds run in
+    parallel, so no compiler reads it while another build rewrites it. Any other header the stubs
+    lack fails as not found."""
     real = out_dir / "esphome_real"
-    header = real / "esphome" / "core" / "progmem.h"
+    core = real / "esphome" / "core"
     with _REAL_HEADERS_LOCK:
-        if not header.exists():
-            header.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ESPHOME_PROGMEM, header)
+        if not (core / ESPHOME_REAL[-1]).exists():
+            core.mkdir(parents=True, exist_ok=True)
+            for name in ESPHOME_REAL:
+                shutil.copyfile(ESPHOME_CORE / name, core / name)
     return real
 
 
@@ -156,10 +159,13 @@ def build(variant: str, out_dir: Path) -> Path:
         "-fPIC",
         *VARIANTS[variant],
         f"-I{HERE / 'stubs'}",
+        # time.cpp's own "hal.h" and "helpers.h": the stubs
+        f"-iquote{HERE / 'stubs' / 'esphome' / 'core'}",
         f"-I{COMPONENT}",
         f"-I{real}",
         str(HERE / "harness.cpp"),
         str(COMPONENT / "ratgdo_state.cpp"),
+        str(real / "esphome" / "core" / "time.cpp"),
         "-o",
         str(lib),
     ]

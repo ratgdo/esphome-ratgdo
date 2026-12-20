@@ -1,12 +1,8 @@
 from esphome.automation import parent_ref
 import esphome.codegen as cg
-from esphome.components import text_sensor, time
+from esphome.components import text_sensor
 import esphome.config_validation as cv
-from esphome.const import (
-    CONF_TIME_ID,
-    DEVICE_CLASS_TIMESTAMP,
-    ENTITY_CATEGORY_DIAGNOSTIC,
-)
+from esphome.const import DEVICE_CLASS_TIMESTAMP, ENTITY_CATEGORY_DIAGNOSTIC
 from esphome.types import ConfigType
 
 from .. import (
@@ -26,13 +22,14 @@ from .. import (
 DEPENDENCIES = ["ratgdo"]
 
 CONF_TYPE = "type"
-# Security+ 2.0: when the opener will auto close, from its countdown and the clock, as a UTC
-# timestamp Home Assistant shows as a time; unknown while it is not counting
+# Security+ 2.0: when the opener will auto close, from its countdown and the system clock (set by
+# a time component), as a UTC timestamp Home Assistant shows as a time; unknown while it is not
+# counting, and without a time component
 CONF_TTC_CLOSE_AT = "ttc_close_at"
 publish_ttc_state = ratgdo_ns.publish_ttc_state
-RATGDOCloseAtTextSensor = ratgdo_ns.class_(
-    "RATGDOCloseAtTextSensor", text_sensor.TextSensor
-)
+CONF_CLOSE_AT_ID = "close_at_id"
+publish_ttc_close_at = ratgdo_ns.publish_ttc_close_at
+TtcCloseAt = ratgdo_ns.class_("TtcCloseAt")
 
 
 CONFIG_SCHEMA = cv.All(
@@ -42,11 +39,10 @@ CONFIG_SCHEMA = cv.All(
                 entity_category=ENTITY_CATEGORY_DIAGNOSTIC
             ).extend(RATGDO_CLIENT_SCHMEA),
             CONF_TTC_CLOSE_AT: text_sensor.text_sensor_schema(
-                RATGDOCloseAtTextSensor,
                 device_class=DEVICE_CLASS_TIMESTAMP,
                 icon="mdi:timer-sand",
             )
-            .extend({cv.GenerateID(CONF_TIME_ID): cv.use_id(time.RealTimeClock)})
+            .extend({cv.GenerateID(CONF_CLOSE_AT_ID): cv.declare_id(TtcCloseAt)})
             .extend(RATGDO_CLIENT_SCHMEA),
         },
         key=CONF_TYPE,
@@ -68,9 +64,12 @@ async def to_code(config: ConfigType) -> None:
     hub = await cg.get_variable(config[CONF_RATGDO_ID])
     sensor = parent_ref(var)
     if config[CONF_TYPE] == CONF_TTC_CLOSE_AT:
-        await cg.add_variable(var.set_time, config[CONF_TIME_ID])
+        close_at = cg.new_Pvariable(config[CONF_CLOSE_AT_ID])
         TTC_COUNTDOWN_PUBLISHER.add(
-            hub, sensor.countdown(TTC_COUNTDOWN_PUBLISHER.param("value"))
+            hub,
+            publish_ttc_close_at(
+                sensor, close_at, TTC_COUNTDOWN_PUBLISHER.param("value")
+            ),
         )
         observe("ttc_countdown")
         add_entity_dump(

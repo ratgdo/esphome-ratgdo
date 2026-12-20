@@ -17,6 +17,7 @@
 #include "macros.h"
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 
 namespace esphome::ratgdo {
 
@@ -204,8 +205,6 @@ class TtcCloseAt {
 public:
     // The text and its terminator
     static constexpr size_t TEXT_SIZE = 26;
-    // A clock before this (2019-01-01) is not set yet
-    static constexpr uint32_t MIN_VALID_EPOCH = 1546300800;
     // A countdown broadcast this close to the time shown moves nothing (the opener sends one about
     // every 63 s, and the seconds it reports are rounded)
     static constexpr uint32_t RESYNC_S = 2;
@@ -215,10 +214,10 @@ public:
     // broadcasts after it stay within RESYNC_S: seconds = counts * COUNT_S_NUM / COUNT_S_DEN
     static constexpr uint32_t COUNT_S_NUM = 127; // 63.5 s
     static constexpr uint32_t COUNT_S_DEN = 120; // per 60 counts
-    // A countdown (TTC_SECONDS_UNKNOWN when not counting) at clock now (epoch seconds; 0 when not
-    // set). Returns -1 when nothing changes, 0 for unknown (publish an empty text, which Home
-    // Assistant shows as unknown), otherwise the length of the time written to text
-    int update(uint16_t countdown, uint32_t now, char (&text)[TEXT_SIZE]);
+    // A countdown (TTC_SECONDS_UNKNOWN when not counting) at clock now (the system clock, which a
+    // time component sets; before that it reads 1970). True when text has something to publish:
+    // the close time, or an empty text for unknown, which Home Assistant shows as unknown
+    bool update(uint16_t countdown, time_t now, char (&text)[TEXT_SIZE]);
 
 protected:
     uint32_t epoch_ { 0 }; // the time shown; 0 for none

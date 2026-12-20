@@ -1,4 +1,5 @@
 #include "ratgdo_text_sensor.h"
+#include <cstring>
 
 namespace esphome::ratgdo {
 
@@ -7,16 +8,13 @@ void publish_ttc_state(text_sensor::TextSensor* sensor, TtcState state)
     sensor->publish_state(TtcStateLabels::get_progmem_str(state, TtcState::TTC_UNKNOWN));
 }
 
-#ifdef USE_TIME
-void RATGDOCloseAtTextSensor::countdown(uint16_t seconds)
+void publish_ttc_close_at(text_sensor::TextSensor* sensor, TtcCloseAt* close_at, uint16_t countdown)
 {
-    const ESPTime now = this->clock_->utcnow();
     char text[TtcCloseAt::TEXT_SIZE];
-    const int len = this->close_at_.update(seconds, now.is_valid() ? static_cast<uint32_t>(now.timestamp) : 0, text);
-    if (len >= 0) {
-        this->publish_state(text, static_cast<size_t>(len));
+    // What a time component's timestamp_now() reads
+    if (close_at->update(countdown, ::time(nullptr), text)) {
+        sensor->publish_state(text, std::strlen(text));
     }
 }
-#endif
 
 } // namespace esphome::ratgdo

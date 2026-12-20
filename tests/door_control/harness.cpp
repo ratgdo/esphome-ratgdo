@@ -377,9 +377,8 @@ namespace ratgdo {
             this->ttc_countdown.subscribe([this](uint16_t s) {
                 event("publish countdown %d", s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s));
                 char text[TtcCloseAt::TEXT_SIZE];
-                const int len = this->close_at_.update(s, this->clock_now_(), text);
-                if (len >= 0) {
-                    event("publish close_at %s", len == 0 ? "unknown" : text);
+                if (this->close_at_.update(s, this->clock_now_(), text)) {
+                    event("publish close_at %s", text[0] == '\0' ? "unknown" : text);
                 }
             });
 #endif
@@ -405,7 +404,7 @@ namespace ratgdo {
         // the test's time; 0 until set
         uint32_t clock_epoch_ { 0 };
         uint32_t clock_set_ms_ { 0 };
-        uint32_t clock_now_() const { return this->clock_epoch_ == 0 ? 0 : this->clock_epoch_ + (millis() - this->clock_set_ms_) / 1000; }
+        time_t clock_now_() const { return this->clock_epoch_ == 0 ? 0 : this->clock_epoch_ + (millis() - this->clock_set_ms_) / 1000; }
 #endif
 
         // Members DoorControl reaches through host_(), as in RATGDOComponent

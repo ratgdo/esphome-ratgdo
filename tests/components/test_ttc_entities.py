@@ -88,23 +88,14 @@ def test_other_types_unaffected(
     _final_validate(validate, entity, {"id": "hub", "protocol": protocol})
 
 
-def _close_at(**extra: str) -> ConfigType:
-    return TEXT_SENSOR_SCHEMA(
-        {"type": "ttc_close_at", "name": "Auto close at", "ratgdo_id": "hub", **extra}
+def test_close_at_is_a_timestamp() -> None:
+    """Home Assistant shows a timestamp text sensor as a time. It takes no time_id: it reads the
+    system clock, which a time component sets."""
+    config = TEXT_SENSOR_SCHEMA(
+        {"type": "ttc_close_at", "name": "Auto close at", "ratgdo_id": "hub"}
     )
-
-
-def test_close_at_is_a_timestamp_on_the_time_component() -> None:
-    """Home Assistant shows a timestamp text sensor as a time; the clock is the one time
-    component unless time_id names another."""
-    config = _close_at()
     assert config["device_class"] == "timestamp"
-    assert str(config["time_id"].type) == "time::RealTimeClock"
-    assert config["time_id"].id is None  # resolved to the configured clock
-
-
-def test_close_at_takes_a_time_id() -> None:
-    assert _close_at(time_id="sntp_time")["time_id"].id == "sntp_time"
+    assert "time_id" not in config
 
 
 def test_state_is_diagnostic() -> None:
