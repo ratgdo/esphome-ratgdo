@@ -62,7 +62,7 @@ void DryContactDoor<Host>::send_door_state()
 // over a sleep, so a sensor that sleeps between moves is checked once it settles awake in a close;
 // one that now pulses slower is learned while the door opens, or at rest if it stays awake. One
 // that slows down just before a close reads as a beam break for SLOWER_SENSOR_CHECKS (about 1 s),
-// then its rate is taken from those checks. A partial blockage held that long looks the same and
+// then its rate is taken from those checks alone. A partial blockage held that long looks the same and
 // is learned too, so its report clears after about 1 s, but never as a rate so low that no later
 // check could read as a beam break: those runs keep reading as one.
 template <typename Host>
@@ -87,16 +87,16 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
             // no beam break in the window: the run, if any, is over
             this->low_sum_ = 0;
             this->low_checks_ = 0;
-        } else {
-            this->low_sum_ += pulses_per_check;
-            this->low_checks_++;
         }
         if (low) {
+            this->low_sum_ += pulses_per_check;
+            this->low_checks_++;
             if (__builtin_popcount(this->low_history_) < SLOWER_SENSOR_CHECKS) {
                 return true;
             }
             // Below the rate for longer than anyone takes to walk through the beam: the sensor
-            // pulses slower than the rate learned at rest, so take its rate from these checks
+            // pulses slower than the rate learned at rest, so take its rate from the beam break
+            // checks of this run, leaving out the clear checks between them
             const float slower = this->low_sum_ / this->low_checks_;
             this->clear_low_run_();
             if (slower < OBSTRUCTION_PULSES_LOWER_LIMIT + BEAM_BREAK_MARGIN) {

@@ -240,6 +240,35 @@ def test_a_sensor_slowing_to_the_threshold_reports_one_obstruction(
     assert not any(reported[40:]), reported
 
 
+def test_a_slower_sensor_after_a_walk_through_is_learned_from_its_own_checks(
+    dry: Door,
+) -> None:
+    """Someone walks through the beam, then the sensor slows to 8 per check during the same
+    close. The rate is learned from the beam break checks only, not the clear checks between
+    them, so the close reads clear after the first relearn instead of a second one 1 s later."""
+    dry.open_limit(True)
+    learn(dry)
+    leave_open(dry)
+    assert checks(dry, [8]) == [True]
+    assert checks(dry, [RATE] * 28) == [False] * 28
+    reported = checks(dry, [8] * 60)
+    assert reported[:19] == [True] * 19, reported
+    assert not any(reported[19:]), reported
+
+
+def test_clear_checks_do_not_pull_a_relearned_rate_down(dry: Door) -> None:
+    """A brief beam break, clear checks, then a near blockage: the near blockage is not learned
+    (its checks alone are too few pulses), so the rate stays and a later dip is still caught."""
+    dry.open_limit(True)
+    learn(dry, rate=10)
+    leave_open(dry)
+    assert checks(dry, [2]) == [True]
+    assert checks(dry, [10] * 26) == [False] * 26
+    assert checks(dry, [2] * 20) == [True] * 20
+    assert checks(dry, [10] * 10) == [False] * 10
+    assert checks(dry, [5] * 6) == [True] * 6
+
+
 def test_a_near_blockage_held_while_closing_is_never_learned(dry: Door) -> None:
     """A beam blocked all but a pulse or two for longer than 1 s keeps reading as a beam break:
     learning a rate that low would leave no check that could read as one."""
