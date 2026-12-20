@@ -1,27 +1,10 @@
 """Tests for the ratgdo log level select."""
 
-from collections.abc import Generator
-from pathlib import Path
-import sys
-
+import esphome.config_validation as cv
 import pytest
 
-# Add repo root to path so components.ratgdo is importable
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
-
-import esphome.config_validation as cv  # noqa: E402
-from esphome.core import CORE  # noqa: E402
-
-from components.ratgdo.select import get_log_level_options, validate_unique_select  # noqa: E402
-from components.ratgdo.sensor import _mark_distance  # noqa: E402
-
-
-@pytest.fixture(autouse=True)
-def reset_core() -> Generator[None, None, None]:
-    """Start and leave each test with clean per-run state."""
-    CORE.reset()
-    yield
-    CORE.reset()
+from components.ratgdo.select import get_log_level_options, validate_unique_select
+from components.ratgdo.sensor import _mark_distance
 
 
 @pytest.mark.parametrize(

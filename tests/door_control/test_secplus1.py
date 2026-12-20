@@ -95,6 +95,25 @@ def test_close_right_after_a_stop_while_closing_keeps_the_stop_sequence(
     assert sp1.toggles(m) == 3, sp1.trace(m)
 
 
+def test_stop_at_rest_drops_the_rest_of_an_open_sequence(sp1: Door) -> None:
+    """A Stop while the door still reads STOPPED sends nothing, and calls off the Open's later
+    toggles: none of them goes out when the door reports CLOSING."""
+    sp1.opener("STOPPED")
+    m = sp1.mark()
+    sp1.open().stop().wait(600).opener("CLOSING").wait(3000)
+    assert sp1.toggles(m) == 1, sp1.trace(m)
+
+
+def test_move_to_the_current_position_drops_the_rest_of_an_open_sequence(
+    sp1: Door,
+) -> None:
+    """A move to where the door reads sends nothing, and calls off the Open's later toggles."""
+    sp1.durations(20, 20).opener("STOPPED")
+    m = sp1.mark()
+    sp1.open().position(sp1.door_position).wait(600).opener("CLOSING").wait(3000)
+    assert sp1.toggles(m) == 1, sp1.trace(m)
+
+
 def test_stop_while_closing_toggles_again_once_it_reverses(sp1: Door) -> None:
     """A toggle while closing reverses the door; the second toggle stops it."""
     sp1.opener("OPEN").close().wait(600).opener("CLOSING")
@@ -362,6 +381,17 @@ def test_wall_panel_emulation_starts_when_no_panel_shows_up(sp1: Door) -> None:
     assert sp1.sent(m) == []
     sp1.wait(2000 + 250 * 20)
     assert sp1.sent(m) == EMULATION_BURST + EMULATION_POLLS * 2, sp1.trace(m)
+
+
+def test_forced_wall_panel_emulation_skips_the_search(sp1_forced: Door) -> None:
+    """force_emulate starts emulating at once instead of after the 35 s search."""
+    m = sp1_forced.mark()
+    sp1_forced.start_wall_panel_search()
+    assert sp1_forced.emulating
+    sp1_forced.wait(2000 + 250 * 20)
+    assert sp1_forced.sent(m) == EMULATION_BURST + EMULATION_POLLS * 2, (
+        sp1_forced.trace(m)
+    )
 
 
 def test_wall_panel_polls_are_found_without_emulation(sp1: Door) -> None:

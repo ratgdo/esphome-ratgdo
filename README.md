@@ -51,19 +51,54 @@ ESP8266 boards continue to use the Arduino framework as ESPHome requires it on t
 
 ## Troubleshooting
 
-### False obstruction events on ESP32 v2.5 boards
+### False obstruction events
 
-Some v2.5 boards using ESP32 D1 Mini controllers may report spurious obstruction events. This is caused by the obstruction sensor "asleep" detection logic being inverted on these boards.
+The v3.2 boards (ratgdo32 and ratgdo32 disco) invert the obstruction sensor signal, so their obstruction pin needs the internal pull-up and `inverted: true`. Older boards use the pin as is. The board configs in this repository set this explicitly; a custom config should too:
 
-To fix this, add the following to your ESPHome config:
+```yaml
+substitutions:
+  input_obst_pin:
+    number: GPIO4
+    mode: INPUT_PULLUP
+    inverted: true
+```
+
+An older v3.2 config with a plain `input_obst_pin: GPIO4` keeps working: on an ESP32 with the obstruction pin on GPIO4 and neither `mode` nor `inverted` set, the pull-up and inversion are applied and a warning asks you to set them in the config. You can also re-import the board config from the [web installer](https://ratgdo.github.io/esphome-ratgdo/).
+
+The `obst_sleep_low` option is deprecated. It still works with a warning until the end of 2027 when `input_obst_pin` is a plain pin: `obst_sleep_low: true` is applied as `inverted: false`, and `false` as `inverted: true` with the pull-up on ESP32. Set these on the pin instead and remove the option; for a v2.5 ESP32 board that used `obst_sleep_low: true`:
+
+```yaml
+substitutions:
+  input_obst_pin:
+    number: D7
+    inverted: false
+```
+
+This matches the v2.5 ESP32 board config, which sets the same `inverted: false` and reads the pin as is without the pull-up. With no obstruction sensor connected, the pin then has no pull-up, so its idle level depends on the board. If `input_obst_pin` already sets `mode` or `inverted`, `obst_sleep_low` is ignored with a warning.
+
+ESP32 boards with the obstruction sensor on a pin other than GPIO4 (the v2 and v2.5 ESP32 boards) now read it as asleep when LOW without a pull-up, like the ESP8266 boards. Until the end of 2027, a plain pin there logs a warning. To keep the old behaviour, set it on the pin:
+
+```yaml
+substitutions:
+  input_obst_pin:
+    number: D7
+    mode: INPUT_PULLUP
+    inverted: true
+```
+
+To keep the new behaviour and silence the warning, leave out `mode` and set `inverted: false`, as in the `obst_sleep_low` example above.
+
+### Security+ 1.0 opener with no wall panel
+
+On a Security+ 1.0 opener, ratgdo listens for about 35 seconds after boot for a wall panel before it starts emulating one, so the door, light and lock states arrive late after every restart. If no wall panel is connected, skip that search:
 
 ```yaml
 ratgdo:
   id: ratgdov25
-  obst_sleep_low: true
+  force_emulate: true
 ```
 
-The `id` must match the `id` of the existing `ratgdo` component in your config (e.g. `ratgdov25` for v2.5 boards). This setting tells the obstruction sensor to treat LOW as the "asleep" state instead of the ESP32 default of HIGH.
+As above, the `id` must match your existing `ratgdo` component. Only use this when no wall panel is wired to the opener: with a panel attached, ratgdo and the panel both poll the opener and their messages can collide on the shared wire.
 
 ### Diagnostic log level
 
@@ -76,3 +111,9 @@ Each device exposes a **Log level** diagnostic selector in the Web UI and Home A
 These levels apply to the default `DEBUG` logger level. A build with the logger set to `VERBOSE` or above logs all of these lines whatever the selection.
 
 The selected log level is not saved to flash and resets to `Normal` on reboot.
+
+### Motion sensor never turns on (Security+ 2.0)
+
+Neither the ratgdo nor the garage door opener has a motion sensor of its own; the sensor is in the wall panel. When a motion-detecting Security+ 2.0 wall panel (such as the LiftMaster 880LMW, 881LMW or 886LMW) sees motion, it sends a motion packet so the opener turns on its light, and the ratgdo reports that packet as motion. If the wall panel's motion sensor is turned off, or the wall panel has none, no motion packets are sent and the sensor stays clear.
+
+To fix this, turn the motion sensor on in the wall panel's settings (see its manual). On the 880LMW it is under LIGHT SETTINGS in the Settings menu. Each detection shows as a short pulse of about 3 seconds. Turning the motion sensor on also makes the opener light come on whenever the wall panel detects motion; the motion sensor cannot be used without that.

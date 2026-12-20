@@ -13,6 +13,7 @@
 
 #pragma once
 #include "esphome/core/defines.h"
+#include "esphome/core/progmem.h"
 #include "macros.h"
 #include <cstdint>
 
@@ -25,6 +26,9 @@ ENUM(DoorState, uint8_t,
     (STOPPED, 3),
     (OPENING, 4),
     (CLOSING, 5))
+// A door at an end or on its way there
+inline bool opening_or_open(DoorState state) { return state == DoorState::OPENING || state == DoorState::OPEN; }
+inline bool closing_or_closed(DoorState state) { return state == DoorState::CLOSING || state == DoorState::CLOSED; }
 
 ENUM(DoorActionDelayed, uint8_t,
     (NO, 0),
@@ -139,5 +143,36 @@ struct PairedDeviceCount {
 struct TimeToClose {
     uint16_t seconds;
 };
+
+// The byte1 of a Security+ 2.0 TTC_STATE message. Prefixed with TTC_
+// because plain names like DISABLED and UNKNOWN collide with #define
+// macros in vendored Arduino core headers, and the preprocessor ignores
+// enum class scoping. Logged and published by TtcStateLabels below. A
+// wall control acknowledges a broadcast with 0x01, which is not a state:
+// to_TtcState() gives the default for it, as for any value not listed.
+ENUM_SPARSE(TtcState, uint8_t,
+    (TTC_UNKNOWN, 0x00),
+    (TTC_ENABLED_COUNTING, 0x02),
+    (TTC_DISABLED, 0x09), // the limit is 0
+    (TTC_ENABLED_HOLDING, 0x0a),
+    (TTC_CLOSING_ALERT, 0x0b), // countdown ended; the lights flash and it beeps for about 8s before closing
+    (TTC_ENABLED_READY, 0x0c), // enabled, not counting
+    (TTC_INITIALIZING_ENABLED, 0x0d), // after an opener reboot, until the door opens
+    (TTC_INITIALIZING_DISABLED, 0x0e))
+
+// User-facing labels, indexed by the TtcState value, for the text sensor and the logs. The values
+// the opener never sends are empty.
+PROGMEM_STRING_TABLE(TtcStateLabels, "Unknown", "", "Counting", "", "", "", "", "", "", "Disabled", "Holding",
+    "Closing alert", "Ready", "Init (enabled)", "Init (disabled)");
+static_assert(TtcStateLabels::COUNT == static_cast<uint8_t>(TtcState::TTC_INITIALIZING_DISABLED) + 1,
+    "one label for each TtcState value up to the last");
+
+// The hold switch is on in this state only
+inline constexpr bool ttc_is_holding(TtcState state) { return state == TtcState::TTC_ENABLED_HOLDING; }
+
+// Obstruction sensor checks (obstruction_loop(), and the dry contact beam break check)
+static constexpr uint32_t OBSTRUCTION_CHECK_PERIOD = 50; // ms
+static constexpr uint32_t OBSTRUCTION_PULSES_LOWER_LIMIT = 3; // pulses in a check for an awake sensor
+static constexpr uint32_t ASLEEP_SETTLE_MS = 700; // after the sensor last read asleep, before an obstruction is reported
 
 } // namespace esphome::ratgdo

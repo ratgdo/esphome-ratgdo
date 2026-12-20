@@ -21,6 +21,11 @@ text_sensor:
   - platform: version
     id: ${id_prefix}_firmware_version
     name: "Firmware Version"
+  - platform: ratgdo
+    id: ${id_prefix}_ttc_state
+    type: ttc_state
+    name: "Auto close state"
+    icon: mdi:timer-outline
 
 ratgdo:
   id: ${id_prefix}
@@ -118,6 +123,11 @@ switch:
     name: "Learn"
     icon: mdi:plus-box
     entity_category: config
+  - platform: ratgdo
+    id: "${id_prefix}_hold_auto_close"
+    type: hold_auto_close
+    name: "Hold auto close"
+    icon: mdi:timer-pause-outline
 
 binary_sensor:
   - platform: ratgdo

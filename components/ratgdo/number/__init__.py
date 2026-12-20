@@ -1,10 +1,15 @@
+from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import number
 import esphome.config_validation as cv
 from esphome.const import CONF_ID
-from esphome.types import ConfigType
 
-from .. import RATGDO_CLIENT_SCHMEA, ratgdo_ns, register_ratgdo_child, validate_unique
+from .. import (
+    RATGDO_CLIENT_SCHMEA,
+    ratgdo_ns,
+    register_ratgdo_child,
+    unique_type_validator,
+)
 
 DEPENDENCIES = ["ratgdo"]
 
@@ -28,14 +33,17 @@ NUMBER_TYPES = {
 }
 TYPES = {name: entry[0] for name, entry in NUMBER_TYPES.items()}
 
-
-def validate_unique_type(config: ConfigType) -> ConfigType:
-    """Validate that each number type is only used once."""
-    number_type = config[CONF_TYPE]
-    validate_unique(
-        "number", number_type, f"Only one number of type '{number_type}' is allowed"
+# Types the hub feeds back, each through one generated function passed to the hub's
+# set_<type>_publisher(); the others only set the hub
+PUBLISHERS = {
+    key: cg.HubFunction(key, cg.void, [(value_type, "value")])
+    for key, value_type in (
+        ("rolling_code_counter", cg.uint32),
+        ("opening_duration", cg.float_),
+        ("closing_duration", cg.float_),
+        ("closing_delay", cg.uint32),
     )
-    return config
+}
 
 
 CONFIG_SCHEMA = cv.All(
@@ -46,7 +54,7 @@ CONFIG_SCHEMA = cv.All(
         }
     )
     .extend(RATGDO_CLIENT_SCHMEA),
-    validate_unique_type,
+    unique_type_validator("number", "number"),
 )
 
 
@@ -58,7 +66,9 @@ async def to_code(config):
     )
     await cg.register_component(var, config)
     cg.add(var.set_number_type(config[CONF_TYPE]))
-    await register_ratgdo_child(var, config)
+    hub = await register_ratgdo_child(var, config)
+    if (publisher := PUBLISHERS.get(config[CONF_TYPE])) is not None:
+        publisher.add(hub, parent_ref(var).update_state(publisher.param("value")))
 
     # Add defines for enabled features
     # sensor will add the define for the distance sensor

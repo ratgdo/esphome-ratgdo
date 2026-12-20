@@ -8,15 +8,21 @@ namespace esphome::ratgdo::dry_contact {
 
 // The limit switch and door action handling of DryContact, split out so unit tests can build it
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
-// that derives from this one (CRTP): DryContact on the device. The state still lives in Host. The
-// definitions are in dry_contact_door_impl.h, compiled once in dry_contact.cpp.
+// that derives from this one (CRTP): DryContact on the device. The definitions are in
+// dry_contact_door_impl.h, compiled once in dry_contact.cpp. The limit and door state still lives
+// in Host; the obstruction rate learned by beam_break() lives here.
 template <typename Host>
 class DryContactDoor {
 public:
     void door_action(DoorAction action);
+    // DoorControl calls off a door command not yet sent; none waits here
+    DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     void set_open_limit(bool state);
     void set_close_limit(bool state);
     void send_door_state();
+    // Whether an obstruction check (pulses counted over elapsed_ms; awake: the sensor has not read
+    // asleep for the last ASLEEP_SETTLE_MS) is a brief beam break, see dry_contact_door_impl.h
+    bool beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake);
     // Whether OPEN or CLOSE drives an opener input of its own (discrete_controls); otherwise it is
     // a press of the single button, which a stopped opener answers by reversing its last move.
     // The board's discrete outputs are configured either way, so a pin alone does not say
@@ -28,7 +34,39 @@ public:
     }
 
 protected:
+    static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate
+    static constexpr uint8_t PULSE_AVERAGE_CHECKS = 40; // checks per block average, about 2 s
+    // Beam break checks, about 1 s of them, after which the sensor is taken to pulse slower
+    static constexpr uint8_t SLOWER_SENSOR_CHECKS = 20;
+    // ...out of this many recent checks: a sensor whose rate sits on the threshold still counts
+    // below it two checks in three, while one walking through the beam is gone within 20 checks
+    static constexpr uint8_t SLOWER_SENSOR_WINDOW = 30;
+
+    void clear_low_run_()
+    {
+        this->low_history_ = 0;
+        this->low_sum_ = 0;
+        this->low_checks_ = 0;
+    }
+
+    // Starts a new block average from avg
+    void set_pulse_average_(float avg)
+    {
+        this->pulse_average_ = avg;
+        this->pulse_sum_ = 0;
+        this->pulse_checks_ = 0;
+    }
     Host* host_() { return static_cast<Host*>(this); }
+    // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
+    auto* parent_() { return this->host_()->ratgdo_; }
+
+    // Learned obstruction pulse rate, see beam_break()
+    float pulse_average_ { 0 }; // pulses per check period, 0 until learned
+    float pulse_sum_ { 0 };
+    float low_sum_ { 0 }; // of the beam break checks since the latest run of them began
+    uint32_t low_history_ { 0 }; // one bit per recent closing check, set for a beam break
+    uint16_t low_checks_ { 0 };
+    uint8_t pulse_checks_ { 0 };
 };
 
 } // namespace esphome::ratgdo::dry_contact

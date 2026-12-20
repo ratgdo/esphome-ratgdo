@@ -32,7 +32,9 @@ static constexpr int SYNC_DELAY = 1000;
 // How long a command queued behind a STOP waits for the door to report it stopped
 // (Security+ 1.0 has its own). Status updates arrive every
 // ~200-400 ms during movement, so 2 seconds gives ample margin.
+#ifndef PROTOCOL_SECPLUSV2
 static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
+#endif
 // A position move shorter than this is skipped: its STOP would go out before the opener has taken
 // the move (a Security+ 2.0 press is released after 150 ms, a dry contact pulse lasts 500 ms)
 static constexpr float MIN_POSITION_MOVE_MS = 1000;
@@ -80,12 +82,8 @@ void RATGDOComponent::setup()
     this->input_gdo_pin_->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
 #endif
 
+    // Pull-up and inversion come from the pin config, so the interrupt edge follows it too
     this->input_obst_pin_->setup();
-#ifdef USE_ESP32
-    this->input_obst_pin_->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
-#else
-    this->input_obst_pin_->pin_mode(gpio::FLAG_INPUT);
-#endif
     this->input_obst_pin_->attach_interrupt(RATGDOStore::isr_obstruction,
         &this->isr_store_,
         gpio::INTERRUPT_FALLING_EDGE);
@@ -310,6 +308,13 @@ void RATGDOComponent::received(const TimeToClose ttc)
     ESP_LOGD(TAG, "Time to close (TTC): %ds", ttc.seconds);
 }
 
+// The TTC state sensor follows the opener's TTC_STATE broadcasts
+void RATGDOComponent::received(const TtcState state)
+{
+    ESP_LOGD(TAG, "TTC state=%s", LOG_STR_ARG(TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN)));
+    this->ttc_state = state;
+}
+
 void RATGDOComponent::received(const BatteryState battery_state)
 {
     ESP_LOGD(TAG, "Battery state=%s",
@@ -449,7 +454,7 @@ void RATGDOComponent::obstruction_loop()
 {
     // Safe to use cached loop timestamp here because obstruction_loop()
     // runs before protocol_.loop() which contains the 1.3ms blocking
-    // transmit in secplus2. The 50ms CHECK_PERIOD has ample margin.
+    // transmit in secplus2. The 50ms OBSTRUCTION_CHECK_PERIOD has ample margin.
     const uint32_t current_millis = App.get_loop_component_start_time();
     static uint32_t last_millis = 0;
     static uint32_t last_asleep = 0;
@@ -459,32 +464,39 @@ void RATGDOComponent::obstruction_loop()
     // are tricky because the voltage drops slowly when falling asleep and is high
     // without pulses when waking up
 
-    // If at least 3 low pulses are counted within 50ms, the door is awake, not
+    // If more than 3 low pulses are counted within 50ms, the door is awake, not
     // obstructed and we don't have to check anything else
 
-    constexpr uint32_t CHECK_PERIOD = 50;
-    constexpr uint32_t PULSES_LOWER_LIMIT = 3;
-
-    if (current_millis - last_millis > CHECK_PERIOD) {
+    if (current_millis - last_millis > OBSTRUCTION_CHECK_PERIOD) {
         // ESP_LOGD(TAG, "%ld: Obstruction count: %d, expected: %d, since asleep:
         // %ld",
         //     current_millis, this->isr_store_.obstruction_low_count,
-        //     PULSES_LOWER_LIMIT, current_millis - last_asleep
+        //     OBSTRUCTION_PULSES_LOWER_LIMIT, current_millis - last_asleep
         // );
 
-        // check to see if we got more then PULSES_LOWER_LIMIT pulses
-        if (this->isr_store_.obstruction_low_count > PULSES_LOWER_LIMIT) {
+        const uint32_t pulses = this->isr_store_.obstruction_low_count; // read the ISR's count once
+        const bool awake = current_millis - last_asleep > ASLEEP_SETTLE_MS;
+#ifdef PROTOCOL_DRYCONTACT
+        const bool beam_break = this->protocol_.beam_break(pulses, current_millis - last_millis, awake);
+#else
+        constexpr bool beam_break = false;
+#endif
+
+        // a beam break first, then check to see if we got more then OBSTRUCTION_PULSES_LOWER_LIMIT pulses
+        if (beam_break) {
+            this->obstruction_state = ObstructionState::OBSTRUCTED;
+        } else if (pulses > OBSTRUCTION_PULSES_LOWER_LIMIT) {
             this->obstruction_state = ObstructionState::CLEAR;
             this->flags_.obstruction_sensor_detected = true;
-        } else if (this->isr_store_.obstruction_low_count == 0) {
+        } else if (pulses == 0) {
             // if there have been no pulses the line is steady high or low
-            if (this->input_obst_pin_->digital_read() != this->flags_.obst_sleep_low) {
+            if (!this->input_obst_pin_->digital_read()) {
                 // asleep
                 last_asleep = current_millis;
             } else {
                 // if the line is high and was last asleep more than 700ms ago, then
                 // there is an obstruction present
-                if (current_millis - last_asleep > 700) {
+                if (awake) {
                     this->obstruction_state = ObstructionState::OBSTRUCTED;
                 }
             }
@@ -635,6 +647,12 @@ void RATGDOComponent::lock_toggle()
     this->protocol_.lock_action(LockAction::TOGGLE);
 }
 
+// Hold or release TTC (Security+ 2.0, see Secplus2Door::set_ttc_hold())
+void RATGDOComponent::set_ttc_hold(bool hold)
+{
+    this->protocol_.call(TtcHold { hold });
+}
+
 // Learn functions
 void RATGDOComponent::activate_learn()
 {
@@ -723,13 +741,9 @@ void RATGDOComponent::set_encoder_sensor(esphome::sensor::Sensor* s)
     encoder_pref_ = global_preferences->make_preference<RATGDOEncoderSettings>(fnv1_hash("ratgdo_encoder"));
     RATGDOEncoderSettings saved;
     if (encoder_pref_.load(&saved)) {
-        enc_min_ = saved.min;
-        enc_max_ = saved.max;
-        enc_last_ = saved.last;
-        flags_.enc_min_cal = saved.min_calibrated;
-        flags_.enc_max_cal = saved.max_calibrated;
+        this->encoder_calibration_loaded(saved.min, saved.max, saved.last, saved.min_calibrated, saved.max_calibrated);
         ESP_LOGD(TAG, "Encoder: loaded cal min=%d max=%d last=%d min_cal=%d max_cal=%d",
-            enc_min_, enc_max_, enc_last_, flags_.enc_min_cal, flags_.enc_max_cal);
+            enc_min_, enc_max_, enc_last_, saved.min_calibrated, saved.max_calibrated);
     } else {
         ESP_LOGD(TAG, "Encoder: no saved calibration");
     }

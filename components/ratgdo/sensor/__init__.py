@@ -13,8 +13,8 @@ from .. import (
     observe,
     ratgdo_ns,
     register_ratgdo_child,
-    subscribe_distance,
-    validate_unique,
+    unique_type_validator,
+    use_publisher,
 )
 
 CONF_DISTANCE = "distance"
@@ -47,15 +47,8 @@ PUBLISHERS = {
     key: cg.HubFunction(key, cg.void, [(value_type, "value")])
     for key, (_, value_type) in TYPES.items()
 }
-
-
-def validate_unique_type(config: ConfigType) -> ConfigType:
-    """Validate that each sensor type is only used once."""
-    sensor_type = config[CONF_TYPE]
-    validate_unique(
-        "sensor", sensor_type, f"Only one sensor of type '{sensor_type}' is allowed"
-    )
-    return config
+# The distance sensor keeps its class (it reads the vl53l4cx in setup()) and is fed the same way
+PUBLISHERS[CONF_DISTANCE] = cg.HubFunction("distance", cg.void, [(cg.int16, "value")])
 
 
 VL53L4CXSensor = cg.esphome_ns.namespace("vl53l4cx").class_("VL53L4CXSensor")
@@ -90,31 +83,32 @@ def _mark_distance(config: ConfigType) -> ConfigType:
 
 CONFIG_SCHEMA = cv.All(
     cv.typed_schema(_SCHEMAS, key=CONF_TYPE, lower=True),
-    validate_unique_type,
+    unique_type_validator("sensor", "sensor"),
     _mark_distance,
 )
 
 
 async def to_code(config):
     sensor_type = config[CONF_TYPE]
-    if sensor_type not in TYPES:
-        # Distance and encoder stay components (the encoder for its place in the setup order,
-        # see ratgdo_encoder_sensor.h)
-        args = []
-        if sensor_type == CONF_DISTANCE:
-            args.append(await cg.get_variable(config[CONF_DISTANCE_SENSOR_ID]))
-            cg.add_define("RATGDO_USE_DISTANCE_SENSOR")
-            subscribe_distance()
-        else:
-            cg.add_define("RATGDO_USE_ENCODER")
-        var = await sensor.new_sensor(config, *args)
+    if sensor_type == CONF_ENCODER:
+        # Stays a component for its place in the setup order, see ratgdo_encoder_sensor.h
+        cg.add_define("RATGDO_USE_ENCODER")
+        var = await sensor.new_sensor(config)
         await cg.register_component(var, config)
         await register_ratgdo_child(var, config)
         return
 
-    var = await sensor.new_sensor(config)
-    hub = await cg.get_variable(config[CONF_RATGDO_ID])
+    if sensor_type == CONF_DISTANCE:
+        cg.add_define("RATGDO_USE_DISTANCE_SENSOR")
+        use_publisher(CONF_DISTANCE)
+        source = await cg.get_variable(config[CONF_DISTANCE_SENSOR_ID])
+        var = await sensor.new_sensor(config, source)
+        await cg.register_component(var, config)
+        hub = await register_ratgdo_child(var, config)
+    else:
+        var = await sensor.new_sensor(config)
+        hub = await cg.get_variable(config[CONF_RATGDO_ID])
+        observe(OBSERVED_BY_TYPE[sensor_type])
+        add_entity_dump(hub, sensor.sensor_ns.log_sensor, TYPES[sensor_type][0], var)
     publisher = PUBLISHERS[sensor_type]
     publisher.add(hub, parent_ref(var).publish_state(publisher.param("value")))
-    observe(OBSERVED_BY_TYPE[sensor_type])
-    add_entity_dump(hub, sensor.sensor_ns.log_sensor, TYPES[sensor_type][0], var)

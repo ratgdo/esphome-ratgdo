@@ -79,6 +79,7 @@ Useful entry points:
 | `components/ratgdo/door_control{,_impl}.h`      | door commands and encoder handling, split from `RATGDOComponent` for unit tests      |
 | `components/ratgdo/secplus1.{h,cpp}`            | Security+ 1.0 protocol state machine                                                |
 | `components/ratgdo/secplus1_door{,_impl}.h`     | Security+ 1.0 toggle sequences and door status, split from `Secplus1` for unit tests |
+| `components/ratgdo/secplus1_transmit{,_impl}.h` | Security+ 1.0 transmit queue (press/release pairing, sending order), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus2.{h,cpp}`            | Security+ 2.0 protocol state machine                                                |
 | `components/ratgdo/secplus2_door{,_impl}.h`     | Security+ 2.0 door packets and status decoding, split from `Secplus2` for unit tests |
 | `components/ratgdo/dry_contact.{h,cpp}`         | dry-contact (non-Sec+) implementation                                               |
@@ -125,14 +126,19 @@ to the C++ side. This is so `observable<T, N>` can stack-allocate
 its subscriber array at compile time and avoid heap churn on
 small MCUs.
 
-If you add a new platform that subscribes to one of these
-observables, you **must** call the matching
-`subscribe_<thing>()` helper from that platform's Python
-codegen. If you add a new observable, you must add a new
-counter field and a `subscribe_*` helper, and thread the
-template parameter through to the C++ class. Skipping this
-step manifests as silently-dropped callbacks at runtime, not
-as a compile error — easy to miss in review.
+Entities are fed through generated hub functions
+(`cg.HubFunction`): an entity adds its item to the function
+and calls `use_publisher("<thing>")`, which reserves one slot
+however many entities share the function. A hand-written C++
+subscriber (a `subscribe_*()` call with a lambda) instead
+calls the matching `subscribe_<thing>()` helper, which adds
+one slot per call. The size is the publisher slot plus the
+direct subscribers. If you add a new counted observable, add
+it to `COUNTED_OBSERVABLES` with a counter field and a
+`subscribe_*` helper, and thread the template parameter
+through to the C++ class. Skipping this step manifests as
+silently-dropped callbacks at runtime, not as a compile
+error, so it is easy to miss in review.
 
 ## Pull request rules
 
@@ -275,7 +281,7 @@ and the firmware build matrix is gated on it passing.
 
 `tests/door_control/` builds the door command and encoder code
 (`components/ratgdo/door_control*.h`, plus the protocol's
-`secplus1_door*.h`, `secplus2_door*.h` or `dry_contact_door*.h`)
+`secplus1_door*.h`, `secplus1_transmit*.h`, `secplus2_door*.h` or `dry_contact_door*.h`)
 on the host against a fake
 `RATGDOComponent` (`harness.cpp`, with stand-ins for the few
 ESPHome headers it needs) and drives it from pytest through
@@ -346,9 +352,9 @@ update the `static/` mirror and the matrix in
   have been moved to ESP-IDF. The ESP8266 builds are the
   only place Arduino still belongs.
 - Do not add a new observable subscription from a platform
-  without bumping the corresponding `RATGDOData` counter in
-  `components/ratgdo/__init__.py`; the C++ side relies on it
-  for compile-time sizing.
+  without calling `use_publisher()` or the matching
+  `subscribe_*()` helper in `components/ratgdo/__init__.py`;
+  the C++ side relies on it for compile-time sizing.
 - Do not add a new top-level YAML without also adding it to
   the `firmware` matrix in `.github/workflows/build.yml` and
   mirroring it under `static/`.

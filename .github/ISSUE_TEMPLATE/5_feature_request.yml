@@ -1,0 +1,49 @@
+name: 💡 Feature request
+description: Suggest a new feature or an improvement to the ratgdo firmware.
+title: "[Feature] "
+type: "Feature"
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Use this form for **new features or improvements**. If something that
+        should already work does not, use one of the bug or help forms instead.
+        Please check the
+        [open feature requests](https://github.com/ratgdo/esphome-ratgdo/issues?q=is%3Aissue+is%3Aopen+type%3AFeature)
+        first.
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like?
+      description: Describe the feature or change you have in mind.
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: Why do you need it?
+      description: The problem it solves or what it would let you do.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: protocol
+    attributes:
+      label: Opener protocol
+      description: Which opener protocol this applies to.
+      options:
+        - All protocols
+        - Security+ 2.0
+        - Security+ 1.0
+        - Dry contact
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Anything else, such as how other firmware or apps handle it.

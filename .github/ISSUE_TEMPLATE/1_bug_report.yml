@@ -1,0 +1,159 @@
+name: 🪲 Firmware bug
+description: The ratgdo firmware does the wrong thing, for example a wrong door state or a crash.
+title: "[Bug] "
+type: "Bug"
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Use this form when the **firmware itself does the wrong thing**: the
+        door state is wrong, a command does the wrong thing, the device
+        crashes or reboots, or a setting has no effect.
+
+
+        **Not a firmware bug?** Pick a more specific form instead:
+
+
+        - the door state shows but **Open / Close do nothing**: use
+        "Status works but commands do nothing";
+
+        - **installing, flashing or Wi-Fi** problems: use
+        "Install, flashing or Wi-Fi";
+
+        - the **obstruction sensor** reads wrong: use
+        "Obstruction sensor reads wrong";
+
+        - compile errors or problems in ESPHome itself belong in the
+        [esphome repo](https://github.com/esphome/esphome/issues/new/choose).
+
+
+        Also check the
+        [Troubleshooting](https://github.com/ratgdo/esphome-ratgdo#troubleshooting)
+        section of the README and the
+        [open issues](https://github.com/ratgdo/esphome-ratgdo/issues) first.
+
+  - type: markdown
+    attributes:
+      value: |
+        ## Use of AI in bug reports
+
+        AI tools are good at carrying out well-defined tasks, but they are not good at troubleshooting.
+        Please do NOT paste an AI-generated wall of text into this form; if the AI hasn't solved
+        your problem, its guesses are not likely to help.
+
+        Please DO include your own words and observations, logs from around the event, and
+        your YAML configuration if you build your own.
+
+        It is fine to use AI to translate your *own* report if you aren't comfortable writing in English.
+        If you really think an AI's analysis will be useful, wrap it in a `<details>` block so it is
+        collapsed by default.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: |
+        What you did and what the firmware did. "I pressed X, expected Y, got Z" is ideal.
+      placeholder: |
+        1. Door fully closed
+        2. Pressed Open in Home Assistant
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: board
+    attributes:
+      label: ratgdo board
+      options:
+        - v2.0 (ESP8266 D1 Mini or D1 Mini lite)
+        - v2.0 (ESP32 D1 Mini)
+        - v2.0 (ESP32 Lolin S2 Mini)
+        - v2.5 (ESP8266 D1 Mini or D1 Mini lite)
+        - v2.5 (ESP32 D1 Mini)
+        - v2.5i
+        - v2.52i
+        - v2.53i
+        - v3.2 / ratgdo32
+        - ratgdo32 disco
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: protocol
+    attributes:
+      label: Opener protocol
+      options:
+        - Security+ 2.0
+        - Security+ 1.0
+        - Dry contact
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: opener
+    attributes:
+      label: Opener make and model
+      placeholder: "e.g. LiftMaster 8500W"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Firmware version and ESPHome version
+      description: |
+        The ratgdo firmware version (or the git ref you build from) and the ESPHome version.
+      placeholder: "e.g. v2026.12.0, ESPHome 2026.12.1"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: How did you install it?
+      options:
+        - Web Installer
+        - ESPHome Builder / own YAML
+    validations:
+      required: true
+
+  - type: textarea
+    id: config
+    attributes:
+      label: YAML config
+      description: |
+        If you build your own firmware, paste the whole YAML with secrets redacted
+        (Wi-Fi credentials, API encryption key, OTA password).
+      render: yaml
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Update to the newest firmware first, then set the **Log level** select in the
+        device's web page or Home Assistant (see [Diagnostic log level](https://github.com/ratgdo/esphome-ratgdo#diagnostic-log-level)):
+        **Verbose** for door, light, lock and protocol problems, or **Verbose with distance**
+        for distance sensor and vehicle detection problems on boards with a distance
+        sensor (v3.2 Disco). The select resets to Normal on reboot, so set it again after
+        a restart. If you cannot use the select, build with the logger at VERBOSE.
+        Paste the logs from a little before the event until a little after it.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots, recordings, or anything else that might help reproduce it.

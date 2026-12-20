@@ -189,8 +189,15 @@ int RatgdoUART::available()
     size_t length = 0;
     uart_get_buffered_data_len((uart_port_t)this->uart_num_, &length);
 
-    if (length >= UART_RX_BUFFER_SIZE) {
-        ESP_LOGD(TAG, "UART buffer overflow detected!");
+    // Warn at 3/4 full, before bytes are lost. Callers read a byte after each call, so warn once
+    // and again only after the buffer has drained below 1/4.
+    if (length >= UART_RX_BUFFER_SIZE * 3 / 4) {
+        if (!this->rx_high_) {
+            ESP_LOGW(TAG, "UART RX buffer high: %u/%u bytes", (unsigned)length, (unsigned)UART_RX_BUFFER_SIZE);
+            this->rx_high_ = true;
+        }
+    } else if (length < UART_RX_BUFFER_SIZE / 4) {
+        this->rx_high_ = false;
     }
 
     return length;

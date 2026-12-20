@@ -66,6 +66,9 @@ template <typename Host>
 class Secplus1Door {
 public:
     void door_action(DoorAction action);
+    // DoorControl calls off a door command not yet sent; none waits here (a toggle sequence is dropped
+    // where it is stale)
+    DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     void drop_sequence();
     void set_door_moving(bool moving);
     void set_door_state_expiry();
@@ -100,6 +103,8 @@ protected:
     void wall_panel_emulation(size_t index = 0);
 
     Host* host_() { return static_cast<Host*>(this); }
+    // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
+    auto* parent_() { return this->host_()->ratgdo_; }
 };
 
 } // namespace esphome::ratgdo::secplus1
