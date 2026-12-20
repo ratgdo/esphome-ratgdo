@@ -45,11 +45,9 @@ struct DoorPressSent {
     uint32_t ms; // when it went out
     DoorState before; // the reported door state then
     DoorState direction; // where it sends the door, from where it was headed then (press_direction_())
-    // One byte: the struct is 8 bytes, not 12
-    DoorAction action : 3;
-    bool unanswered : 1;
+    bool unanswered; // no report has shown its effect yet
 };
-static_assert(sizeof(DoorPressSent) == 8, "a 32-bit stamp and four bytes");
+static_assert(sizeof(DoorPressSent) == 8, "a 32-bit stamp, three bytes and padding");
 
 // The door command and encoder handling of RATGDOComponent, split out so unit tests can build it
 // against a fake host instead of ESPHome. Host is the class that derives from this one (CRTP), so
