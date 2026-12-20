@@ -18,6 +18,9 @@ STOPPED_AT = 0.7
 # From there to the open limit: 3 s at full speed, then the slowdown (the bench door arrives about
 # 5 s after the press)
 OPEN_ARRIVAL_MS = round((1 - STOPPED_AT) * TRAVEL_MS) + SOFT_STOP_MS
+# How long after the first press a test waits for the rest of the command's presses, before
+# running the model: past any spacing between presses, well short of the door's arrival
+PRESSES_SETTLE_MS = 2000
 
 
 def opener_presses(d: Door, mark: int) -> list[int]:
@@ -71,13 +74,21 @@ def single_button_opener(
     return moves
 
 
-def drive_limits(d: Door, moves: list[tuple[int, str]]) -> None:
-    """Set the limit switches as the opener's moves did, in order, after the fact."""
-    for _, state in moves:
-        if state in ("OPEN", "CLOSED"):
+def drive_limits(d: Door, moves: list[tuple[int, str]], until: int) -> None:
+    """Run the harness clock to `until`, setting each limit switch at the time the modelled door
+    reaches it, and releasing it when the door leaves, so the harness and the model agree.
+    """
+    for t, state in moves:
+        at_limit = state in ("OPEN", "CLOSED")
+        assert not at_limit or t >= d.now, (
+            f"arrival at {t} ms is already past ({d.now} ms)"
+        )
+        d.wait(max(t - d.now, 0))
+        if at_limit:
             (d.open_limit if state == "OPEN" else d.close_limit)(True)
-        if state in ("OPENING", "CLOSING"):
+        if state in ("OPENING", "CLOSING") and d.state in ("OPEN", "CLOSED"):
             d.open_limit(False).close_limit(False)
+    d.wait(until - d.now)
 
 
 def stopped_mid_close(d: Door) -> Door:
@@ -107,13 +118,14 @@ def test_stop_while_the_close_press_is_held_stops_the_door(dry: Door) -> None:
     """
     assert stopped_mid_close(dry).state == "STOPPED"
     m = dry.mark()
-    dry.close().wait(300).stop().wait(OPEN_ARRIVAL_MS + 1000)
+    dry.close().wait(300).stop().wait(PRESSES_SETTLE_MS - 300)
     presses = opener_presses(dry, m)
     assert len(presses) == 2, dry.trace(m)
     assert presses[1] - presses[0] < OPEN_ARRIVAL_MS, dry.trace(m)
-    moves = single_button_opener(presses, until=dry.now)
+    until = presses[0] + OPEN_ARRIVAL_MS + 1000
+    moves = single_button_opener(presses, until=until)
     assert moves == [(presses[0], "OPENING"), (presses[1], "STOPPED")], dry.trace(m)
-    drive_limits(dry, moves)
+    drive_limits(dry, moves, until)
     assert dry.state == "STOPPED", dry.trace(m)
 
 
@@ -123,13 +135,14 @@ def test_stop_after_the_close_press_released_stops_the_door(dry: Door) -> None:
     """
     stopped_mid_close(dry)
     m = dry.mark()
-    dry.close().wait(550).stop().wait(OPEN_ARRIVAL_MS + 1000)
+    dry.close().wait(550).stop().wait(PRESSES_SETTLE_MS - 550)
     presses = opener_presses(dry, m)
     assert len(presses) == 2, dry.trace(m)
     assert presses[1] - presses[0] < OPEN_ARRIVAL_MS, dry.trace(m)
-    moves = single_button_opener(presses, until=dry.now)
+    until = presses[0] + OPEN_ARRIVAL_MS + 1000
+    moves = single_button_opener(presses, until=until)
     assert moves == [(presses[0], "OPENING"), (presses[1], "STOPPED")], dry.trace(m)
-    drive_limits(dry, moves)
+    drive_limits(dry, moves, until)
     assert dry.state == "STOPPED", dry.trace(m)
 
 
@@ -137,13 +150,17 @@ def test_close_alone_runs_the_door_stopped_mid_close_to_open(dry: Door) -> None:
     """The model's other end: with no second press, the reversed door reaches the open limit."""
     stopped_mid_close(dry)
     m = dry.mark()
-    dry.close().wait(OPEN_ARRIVAL_MS + 1000)
+    dry.close().wait(PRESSES_SETTLE_MS)
     presses = opener_presses(dry, m)
     assert len(presses) == 1, dry.trace(m)
-    moves = single_button_opener(presses, until=dry.now)
+    until = presses[0] + OPEN_ARRIVAL_MS + 1000
+    moves = single_button_opener(presses, until=until)
     assert moves == [
         (presses[0], "OPENING"),
         (presses[0] + OPEN_ARRIVAL_MS, "OPEN"),
     ], dry.trace(m)
-    drive_limits(dry, moves)
+    drive_limits(dry, moves, until)
     assert dry.state == "OPEN", dry.trace(m)
+    # The open limit went on when the modelled door arrived, not after the whole wait
+    opened = [e.t for e in dry.since(m, "state") if e.text == "OPEN"]
+    assert opened == [presses[0] + OPEN_ARRIVAL_MS], dry.trace(m)
