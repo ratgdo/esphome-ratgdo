@@ -160,13 +160,12 @@ protected:
     // Where a press sends the door headed `from`: the way it moves it, the end it is already at, or
     // STOPPED; UNKNOWN for a Toggle of a door moving or stopped, which goes either way
     inline DoorState press_direction_(DoorAction action, DoorState from) __attribute__((always_inline));
-    // A reported door state: answers the last press, and resolves a STOPPED from a door that
-    // never left the closed limit to CLOSED
-    inline DoorState press_answered_(DoorState door_state) __attribute__((always_inline));
+    // Whether a state the opener reported answers the last press
+    inline void press_answered_(DoorState door_state) __attribute__((always_inline));
 #else
     // Only Security+ 2.0 reports the presses it sends; the others act on the reported state
     bool press_unanswered_() { return false; }
-    DoorState press_answered_(DoorState door_state) { return door_state; }
+    void press_answered_(DoorState) { }
 #endif
 #ifdef RATGDO_USE_ENCODER
     uint32_t encoder_stopped_ms_();

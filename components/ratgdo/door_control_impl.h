@@ -55,8 +55,10 @@ void DoorControl<Host>::received(const DoorState reported, bool from_opener)
 #ifdef PROTOCOL_SECPLUSV2
     this->host_()->cancel_timeout(TIMEOUT_DOOR_CONFIRM_STATE); // the opener reported
 #endif
-    // Only the opener answers a press: a state from the encoder count is not its answer
-    DoorState door_state = from_opener ? this->press_answered_(reported) : reported;
+    DoorState door_state = reported;
+    if (from_opener) {
+        this->press_answered_(reported); // a state from the encoder count is not the opener's answer
+    }
 #ifdef PROTOCOL_SECPLUSV2
     // An opener stopped at the closed limit before its motor started reports STOPPED there, and
     // answers STOPPED until the next press: a door not seen leaving CLOSED is still closed. Only
@@ -948,7 +950,7 @@ DoorState DoorControl<Host>::press_direction_(DoorAction action, DoorState from)
 }
 
 template <typename Host>
-DoorState DoorControl<Host>::press_answered_(DoorState door_state)
+void DoorControl<Host>::press_answered_(DoorState door_state)
 {
     auto& press = this->host_()->door_press_;
     // A report answers the last press if it shows the press's effect: a move its way or its end,
@@ -969,7 +971,6 @@ DoorState DoorControl<Host>::press_answered_(DoorState door_state)
     if (answers || (door_state == DoorState::STOPPED && press.before != DoorState::STOPPED)) {
         press.unanswered = false;
     }
-    return door_state;
 }
 #endif
 
