@@ -197,8 +197,8 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_openings": ([h, ctypes.c_int], None),
         "dc_sp2_paired": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_sp2_counts": ([h, ctypes.c_int], ctypes.c_int),
-        "dc_cq_add": ([h] + [ctypes.c_int] * 4, ctypes.c_bool),
-        "dc_cq_cancel_door": ([h], ctypes.c_bool),
+        "dc_cq_add": ([h] + [ctypes.c_int] * 4, ctypes.c_int),
+        "dc_cq_cancel_door": ([h], ctypes.c_int),
         "dc_cq_size": ([], ctypes.c_int),
         "dc_cq_pop": ([h], None),
         "dc_cq_dump": ([h], None),
@@ -625,7 +625,7 @@ CLEAR_PAIRED_DEVICES = 0x30D
 SET_TTC = 0x402
 GET_OPENINGS = 0x48B
 # DoorAction, the nibble of a DOOR_ACTION press
-CLOSE, OPEN, TOGGLE, STOP = 0, 1, 2, 3
+CLOSE, OPEN, TOGGLE, STOP, NO_DOOR_ACTION = 0, 1, 2, 3, 4
 # LightAction and LockAction: OFF and UNLOCK 0, ON and LOCK 1, TOGGLE 2
 OFF, ON = 0, 1
 SP2_CONSTANTS = {

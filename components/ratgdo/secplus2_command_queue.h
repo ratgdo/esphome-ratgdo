@@ -29,12 +29,13 @@ public:
     // Room for commands other than the door's
     size_t room() const { return SIZE - this->count_; }
 
-    // Each operation below returns whether it removed a door command: DoorControl's hook runs on it
-    bool add(const Command& cmd);
+    // Each operation below returns the door command it removed, UNKNOWN for none: DoorControl's
+    // hook runs on it
+    DoorAction add(const Command& cmd);
     // Removes the door command, with a log line
-    bool cancel_door();
+    DoorAction cancel_door();
     // Drops every command, the door's included
-    bool clear()
+    DoorAction clear()
     {
         this->count_ = 0;
         return this->drop_door_();
@@ -54,13 +55,14 @@ protected:
     // Removes the queued commands of this type
     void remove_(CommandType type);
     void erase_at_(uint8_t i);
-    bool drop_door_()
+    DoorAction drop_door_()
     {
         if (!this->has_door()) {
-            return false;
+            return DoorAction::UNKNOWN;
         }
+        const auto removed = static_cast<DoorAction>(this->door_.nibble());
         this->door_ = Command();
-        return true;
+        return removed;
     }
 
     Command entries_[SIZE];

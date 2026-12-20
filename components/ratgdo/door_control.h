@@ -85,7 +85,7 @@ public:
     void door_stop();
 #ifdef PROTOCOL_SECPLUSV2
     // The protocol removed a door command before it went out
-    void door_command_removed();
+    void door_command_removed(DoorAction removed);
 #endif
     void door_action(DoorAction action);
     void door_move_to_position(float position);

@@ -141,10 +141,10 @@ bool Secplus2Door<Host>::sync_paired_(uint8_t count, PairedDevice kind)
 }
 
 template <typename Host>
-void Secplus2Door<Host>::apply_(bool door_removed)
+void Secplus2Door<Host>::apply_(DoorAction removed)
 {
-    if (door_removed) {
-        this->parent_()->door_command_removed();
+    if (removed != DoorAction::UNKNOWN) {
+        this->parent_()->door_command_removed(removed);
     }
     if (!this->has_queued_packet()) {
         this->door_flags_.line_busy = false; // nothing left to wait for the line
@@ -167,12 +167,9 @@ void Secplus2Door<Host>::queue_command(const Command& cmd)
 template <typename Host>
 DoorAction Secplus2Door<Host>::cancel_queued_door_commands()
 {
-    if (!this->queue_.has_door()) {
-        return DoorAction::UNKNOWN;
-    }
-    const auto action = static_cast<DoorAction>(this->queue_.door().nibble());
-    this->apply_(this->queue_.cancel_door());
-    return action;
+    const DoorAction removed = this->queue_.cancel_door();
+    this->apply_(removed);
+    return removed;
 }
 
 template <typename Host>

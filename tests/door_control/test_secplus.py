@@ -392,6 +392,24 @@ def test_encoder_recalculation_does_not_answer_a_press(sp2_enc: Door) -> None:
     ], d.trace(m)
 
 
+def test_open_replacing_an_unsent_position_stop_still_snaps_the_end(
+    sp2_enc: Door,
+) -> None:
+    """A move to 50% times its STOP on a busy line, and an Open calls off the unsent STOP: the
+    door runs to the top, and the end it reaches snaps the OPEN boundary as any full move does."""
+    d = sp2_enc.calibrated(at=0).obstruction_sensor().durations(20, 20)
+    d.received("CLOSED").wait(1000)
+    d.position(0.5).wait(300).received("OPENING")
+    d.steps(48, +1, 200).line_busy().wait(1000)
+    d.open().free_line(100)
+    m = d.mark()
+    d.steps(52, +1, 200).received("OPEN").wait(12000)
+    assert d.log_texts("OPEN boundary", m) == [
+        "I Encoder: OPEN boundary snapped to 100 (min=0 max=100)"
+    ], d.trace(m)
+    assert d.state == "OPEN"
+
+
 def test_security_plus_has_no_wrong_direction_correction(sp2_enc: Door) -> None:
     """The opener reports its own direction, so the dry contact stop-and-retry is off."""
     d = sp2_enc.calibrated(at=50)

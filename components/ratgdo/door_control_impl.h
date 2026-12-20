@@ -740,12 +740,16 @@ void DoorControl<Host>::door_stop()
 
 #ifdef PROTOCOL_SECPLUSV2
 template <typename Host>
-void DoorControl<Host>::door_command_removed()
+void DoorControl<Host>::door_command_removed(DoorAction removed)
 {
     // A STOP that never goes out is never answered: what waits behind it goes with it
     this->clear_pending_();
     this->host_()->flags_.move_to_position = false;
 #ifdef RATGDO_USE_ENCODER
+    if (removed == DoorAction::STOP) {
+        // Nor does it stop a move to a position: the end the door reaches is a real one
+        this->host_()->flags_.enc_position_stop_pending = false;
+    }
     if (!this->moving_(*this->host_()->door_state)) {
         this->host_()->enc_intended_dir_ = 0; // no move under way to correct
     }

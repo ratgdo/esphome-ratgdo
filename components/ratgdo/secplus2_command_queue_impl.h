@@ -29,7 +29,7 @@ CommandQueue::Kind CommandQueue::kind_of(const Command& cmd)
 
 static void log_removed(ENUM_STR_RET name) { ESP_LOGD(TAG, "Removing queued %s", LOG_STR_ARG(name)); }
 
-bool CommandQueue::cancel_door()
+DoorAction CommandQueue::cancel_door()
 {
     if (this->has_door()) {
         log_removed(DoorAction_to_string(static_cast<DoorAction>(this->door_.nibble())));
@@ -53,19 +53,19 @@ void CommandQueue::remove_(CommandType type)
     }
 }
 
-bool CommandQueue::add(const Command& added)
+DoorAction CommandQueue::add(const Command& added)
 {
     const Kind kind = kind_of(added);
     if (added.type() == CommandType::DOOR_ACTION) {
-        const bool door_removed = this->cancel_door();
+        const DoorAction removed = this->cancel_door();
         this->door_ = added;
-        return door_removed;
+        return removed;
     }
     if (kind == Kind::QUERY) {
         // Only among the queries at the tail: one behind another command reads what it changed
         for (uint8_t i = this->count_; i > 0 && kind_of(this->entries_[i - 1]) == Kind::QUERY; i--) {
             if (this->entries_[i - 1] == added) {
-                return false;
+                return DoorAction::UNKNOWN;
             }
         }
     } else if (kind == Kind::ABSOLUTE) {
@@ -73,15 +73,15 @@ bool CommandQueue::add(const Command& added)
     }
     if (this->count_ >= SIZE) {
         ESP_LOGW(TAG, "Queue full, dropping %s", LOG_STR_ARG(CommandType_to_string(added.type())));
-        return false;
+        return DoorAction::UNKNOWN;
     }
     this->entries_[this->count_++] = added;
-    return false;
+    return DoorAction::UNKNOWN;
 }
 
 void CommandQueue::pop_next()
 {
-    if (this->drop_door_() || this->count_ == 0) {
+    if (this->drop_door_() != DoorAction::UNKNOWN || this->count_ == 0) {
         return;
     }
     this->erase_at_(0);
