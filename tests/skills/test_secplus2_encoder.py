@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import re
 
 import pytest
 import secplus2_encoder as drv  # the path comes from conftest.py
@@ -849,3 +850,117 @@ def test_reopen_retries_when_the_select_fails_on_a_new_drop(tmp_path, monkeypatc
     assert len(opens) == 2
     assert any("Log level select failed" in t for t in texts)
     assert texts[-1] == "reconnected"
+
+
+@pytest.mark.parametrize(
+    ("tag", "line"),
+    [
+        ("B", "[E][fake_secplus2:69]: encode failed: cmd=081 not sent"),
+        (
+            "B",
+            "[E][fake_secplus2:82]: TX failed: cmd=081 wrote 0 of 19 bytes, ESP_FAIL",
+        ),
+        ("B", "[W][fake_secplus2:130]: event queue full"),
+        ("B", "[E][fake_secplus2:350]: model: OPEN plan dropped (event queue full)"),
+        ("B", "[W][fake_secplus2:207]: event 1 (a=2) held back 512 ms by a busy line"),
+        ("A", "[E][obstfake:42]: could not start the 7 ms pulse (ESP_FAIL)"),
+    ],
+)
+def test_a_fake_send_failure_makes_the_verdict_invalid(tag, line):
+    events = [ev("A", OPEN_PRESS), ev(tag, line)]
+    assert drv.fake_tx_lost(events)
+    assert not drv.fake_tx_lost(events, 2)
+    assert drv.checked_verdict(True, events, 0, True) == (
+        None,
+        " (the fake could not send or schedule a packet on time)",
+    )
+
+
+def test_fake_tx_lost_ignores_info_and_late_sends():
+    events = [
+        ev("A", "[I][obstfake:46]: pulsing D7 every 7 ms (beam clear)"),
+        ev(
+            "B",
+            "[W][fake_secplus2:213]: event 1 (a=2) went out after 600 ms on a busy line",
+        ),
+        ev("B", "[I][fake_secplus2:86]: TX rc=1 cmd=081 nib=2 b1=40 b2=02"),
+    ]
+    assert not drv.fake_tx_lost(events)
+
+
+def test_last_door_state_reads_only_from_the_restart_on():
+    events = [ev("A", "[D][ratgdo:165]: Door state=OPEN")]
+    assert drv.last_door_state(events, 0, "?") == "OPEN"
+    # the restart's boot had no capture: the cover is the only witness
+    assert drv.last_door_state(events, 1, "pos=0.000 op=IDLE") == "CLOSED"
+    assert drv.last_door_state(events, 1, "pos=1.000 op=IDLE") == "OPEN"
+    assert drv.last_door_state(events, 1, "pos=0.500 op=IDLE") is None
+    events.append(ev("A", "[D][ratgdo:165]: Door state=STOPPED"))
+    assert drv.last_door_state(events, 1, "pos=0.000 op=IDLE") == "STOPPED"
+
+
+def test_a_dut_drop_moves_the_state_window(tmp_path):
+    run = new_run(tmp_path)
+    run.ev("A", "LOG", "[D][ratgdo:165]: Door state=OPEN")
+    assert run.last_state() == "OPEN"
+    run.a.closing = True  # no reopen task
+    asyncio.run(run.a.on_stop(False))
+    assert run.state_since == 1
+    assert run.last_state() is None
+    run.a.st["cover:Door"] = "pos=0.000 op=IDLE"
+    assert run.last_state() == "CLOSED"
+    # the fake's drops do not touch the DUT's window
+    run.b.closing = True
+    run.ev("A", "LOG", "[D][ratgdo:165]: Door state=STOPPED")
+    asyncio.run(run.b.on_stop(False))
+    assert run.last_state() == "STOPPED"
+    run.f.close()
+
+
+def ensure_closed_run(tmp_path, monkeypatch, connected=True, seen=()):
+    run = new_run(tmp_path)
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    async def wait_connected(*_args, **_kwargs):
+        return connected
+
+    async def wait_for(tag, pat, timeout, since=None):
+        return any(re.search(pat, line) for line in seen)
+
+    monkeypatch.setattr(drv.asyncio, "sleep", nothing)
+    monkeypatch.setattr(run.a, "wait_connected", wait_connected)
+    monkeypatch.setattr(run.b, "action", nothing)
+    monkeypatch.setattr(run, "wait_for", wait_for)
+    run.a.st["cover:Door"] = "pos=0.000 op=IDLE"
+    return run
+
+
+def test_ensure_closed_needs_the_dut_connected(tmp_path, monkeypatch, capsys):
+    run = ensure_closed_run(tmp_path, monkeypatch, connected=False)
+    assert not asyncio.run(run.ensure_closed())
+    run.f.close()
+    assert "ensure_closed: A not connected ok=False" in capsys.readouterr().out
+
+
+def test_ensure_closed_needs_ratgdo_to_get_the_closed_report(
+    tmp_path, monkeypatch, capsys
+):
+    # no closed end and a CLOSED-looking cover: the stale state alone is not enough
+    run = ensure_closed_run(tmp_path, monkeypatch)
+    assert not asyncio.run(run.ensure_closed())
+    run.f.close()
+    run = ensure_closed_run(
+        tmp_path,
+        monkeypatch,
+        seen=["[D][ratgdo_secplus2:243]: cmd=081 (STATUS) byte2=02 byte1=40 nibble=2"],
+    )
+    assert asyncio.run(run.ensure_closed())
+    run.f.close()
+    run = ensure_closed_run(
+        tmp_path, monkeypatch, seen=["[D][ratgdo:165]: Door state=CLOSED"]
+    )
+    assert asyncio.run(run.ensure_closed())
+    run.f.close()
+    assert "CLOSED received=False" in capsys.readouterr().out

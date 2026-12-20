@@ -175,6 +175,8 @@ def known_min_cal(closed_dir: int) -> int:
 
 # ratgdo received the opener's STOPPED
 STOPPED_RX = r"cmd=081 .*nibble=3"
+# ratgdo got a CLOSED report, or showed CLOSED
+CLOSED_RX = r"cmd=081 .*nibble=2|\[ratgdo:.*Door state=CLOSED"
 
 
 def count_after(start: int, n: int, direction: int) -> int:
@@ -241,6 +243,22 @@ def fake_rx_lost(events: list, since: int = 0) -> bool:
     )
 
 
+def fake_tx_lost(events: list, since: int = 0) -> bool:
+    """Did the fake fail to send or schedule a packet, hold one back on a busy line, or the DUT's
+    obstruction fake log an error?"""
+    return any(
+        (
+            tag == "B"
+            and re.search(
+                r"encode failed|TX failed|event queue full|held back \d+ ms by a busy line",
+                text,
+            )
+        )
+        or (tag == "A" and "[E][obstfake" in text)
+        for _, tag, _, text in events[since:]
+    )
+
+
 def checked_verdict(
     ok: bool | None, events: list, since: int, dut_verbose: bool
 ) -> tuple[bool | None, str]:
@@ -258,6 +276,9 @@ def checked_verdict(
     if fake_rx_lost(events, since):
         # a lost press or release: the fake's answers and the pairing prove nothing
         return None, " (the fake lost a packet it could not decode)"
+    if fake_tx_lost(events, since):
+        # the fake's side of the exchange did not go out as planned
+        return None, " (the fake could not send or schedule a packet on time)"
     if unpaired(events, since):
         return False, " (UNPAIRED press / release at the fake)"
     return ok, ""
@@ -362,6 +383,19 @@ def door_states(events: list, since: int = 0) -> list[str]:
         for _, tag, _, text in events[since:]
         if tag == "A" and "Door state=" in text and "[ratgdo:" in text
     ]
+
+
+def last_door_state(events: list, since: int, cover: str) -> str | None:
+    """ratgdo's last `Door state=` since `since` (the last restart or reconnect), else the cover's."""
+    states = door_states(events, since)
+    if states:
+        return states[-1]
+    # no change logged since the driver connected: the cover shows it
+    if cover.startswith("pos=0.000 op=IDLE"):
+        return "CLOSED"
+    if cover.startswith("pos=1.000 op=IDLE"):
+        return "OPEN"
+    return None
 
 
 def a80_ok(
@@ -612,6 +646,8 @@ class Dev:
 
     async def on_stop(self, _expected: bool) -> None:
         self.connected = False
+        if self.tag == "A":
+            self.run.state_since = len(self.run.events)
         # not `expected`: the device's own DisconnectRequest on a reboot sets it too, and that is followed
         if self.closing or (self.reopening and not self.reopening.done()):
             return
@@ -661,6 +697,8 @@ class Dev:
             with contextlib.suppress(asyncio.CancelledError):
                 await self.reopening
         self.c.button_command(self.ent["btn:Restart"].key)
+        if self.tag == "A":
+            self.run.state_since = len(self.run.events)
         await asyncio.sleep(3)
         with contextlib.suppress(Exception):
             await self.c.disconnect()
@@ -748,6 +786,8 @@ class Run:
         # a boot case wrote a calibration without the direction bits calib leaves
         self.partial_cal = False
         self.waiters = []
+        # events index of the DUT's last restart or reconnect: earlier door states are stale
+        self.state_since = 0
 
     def ev(self, tag: str, kind: str, text: str) -> None:
         t = time.time()
@@ -848,16 +888,7 @@ class Run:
         return self.a.st.get("cover:Door", "?")
 
     def last_state(self) -> str | None:
-        states = door_states(self.events)
-        if states:
-            return states[-1]
-        # no change logged since the driver connected: the cover shows it
-        cover = self.cover()
-        if cover.startswith("pos=0.000 op=IDLE"):
-            return "CLOSED"
-        if cover.startswith("pos=1.000 op=IDLE"):
-            return "OPEN"
-        return None
+        return last_door_state(self.events, self.state_since, self.cover())
 
     # ---- primitives
     async def steps(self, n: int, direction: int, period: int = 150) -> None:
@@ -881,29 +912,44 @@ class Run:
     async def ensure_closed(self) -> bool:
         """Back to a door at rest at the closed end: the count there, the fake CLOSED, ratgdo CLOSED."""
         await asyncio.sleep(1)
-        await self.a.wait_connected()
+        if not await self.a.wait_connected():
+            self.mark("ensure_closed: A not connected ok=False")
+            return False
         await self.b.action("cancel_plan")
         await self.b.action("set_auto", enabled=True)
         await self.b.action("set_react_ms", ms=1000)
         target = self.closed_end
+        moved_at = None  # events index before the last steps burst
         e = self.enc()
         if e is None and target is not None:
             # the sensor publishes only on a change (nan after a boot): a step out and back shows the count
             await self.steps(1, -self.closed_dir)
             await asyncio.sleep(0.5)
+            moved_at = len(self.events)
             await self.steps(1, self.closed_dir)
             await asyncio.sleep(0.6)
             e = self.enc()
         if e is not None and target is not None and e != target:
             n = abs(e - target)
+            moved_at = len(self.events)
             await self.steps(n, 1 if e > target else -1, 100)
             await asyncio.sleep(n * 0.1 + 0.5)
+        since = len(self.events)
         await self.b.action("report", door=CLOSED)
-        await self.wait_for("A", r"Encoder stopped", 12)
+        stopped = await self.wait_for(
+            "A", r"Encoder stopped", 12, since=since if moved_at is None else moved_at
+        )
         await asyncio.sleep(2)
-        ok = self.last_state() == "CLOSED" and (target is None or self.enc() == target)
+        received = await self.wait_for("A", CLOSED_RX, 3, since=since)
+        ok = (
+            received
+            and (stopped or moved_at is None)
+            and self.last_state() == "CLOSED"
+            and (target is None or self.enc() == target)
+        )
         self.mark(
-            f"ensure_closed: state={self.last_state()} enc={self.enc()} cover={self.cover()} ok={ok}"
+            f"ensure_closed: state={self.last_state()} enc={self.enc()} cover={self.cover()} "
+            f"CLOSED received={received} stopped={stopped} ok={ok}"
         )
         return ok
 

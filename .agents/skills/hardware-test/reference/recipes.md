@@ -265,7 +265,9 @@ that fails to encode or write is logged as an error and dropped, with no `sent` 
 release acts only on the press just before it (same action, rolling code and client id); a release with
 no matching press, a press while another is held, or any other packet between a press and its release
 logs an `UNPAIRED` warning and the press or release is ignored, and the driver fails the case on it. A
-packet the fake could not decode makes the case INVALID. Its actions:
+packet the fake could not decode makes the case INVALID, and so does one it could not encode, write or
+queue, one a busy line held back over 500 ms, or an `[E][obstfake` line from the DUT. A full event queue
+drops the whole door plan it was building, with an error naming the command. Its actions:
 `report(door)` sends a STATUS now and cancels the plan, `set_door(door)` changes only the next query's
 answer, `play("1200:4,2100:M,3600:3")` sends states (or M, MOTOR_ON) at those ms, `set_auto(false)` stops
 it answering door commands, and `set_travel_ms` / `set_react_ms` change the timing. Door nibbles: 1 OPEN,

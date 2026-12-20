@@ -303,27 +303,40 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data)
             ACTIONS[this->held_action_], (unsigned)this->held_rolling_);
         this->held_ = false;
     }
+    bool queued = true;
     switch (cmd) {
     case 0x080: // GET_STATUS
-        this->schedule_(this->status_reply_ms_, EV_STATUS, 0xff, 0, false);
+        queued = this->schedule_(this->status_reply_ms_, EV_STATUS, 0xff, 0, false);
         break;
     case 0x48b: // GET_OPENINGS
-        this->schedule_(170, EV_OPENINGS, 0, 0, false);
+        queued = this->schedule_(170, EV_OPENINGS, 0, 0, false);
         break;
     case 0x307: // GET_PAIRED_DEVICES
-        this->schedule_(150, EV_PAIRED, nibble, 0, false);
+        queued = this->schedule_(150, EV_PAIRED, nibble, 0, false);
         break;
     case 0x281: // LIGHT
         this->light_ = nibble == 2 ? !this->light_ : (nibble & 1);
-        this->schedule_(300, EV_STATUS, 0xff, 0, false);
+        queued = this->schedule_(300, EV_STATUS, 0xff, 0, false);
         break;
     case 0x18c: // LOCK
         this->lock_ = nibble == 2 ? !this->lock_ : (nibble & 1);
-        this->schedule_(300, EV_STATUS, 0xff, 0, false);
+        queued = this->schedule_(300, EV_STATUS, 0xff, 0, false);
         break;
     default:
         break;
     }
+    if (!queued)
+        ESP_LOGE(TAG, "reply to cmd=%03x dropped (event queue full)", cmd);
+}
+
+// A plan goes in whole or not at all
+bool FakeSecplus2::plan_ok_(bool queued, const char* what)
+{
+    if (queued)
+        return true;
+    this->cancel_plan();
+    ESP_LOGE(TAG, "model: %s plan dropped (event queue full)", what);
+    return false;
 }
 
 void FakeSecplus2::start_move_(bool opening)
@@ -333,9 +346,11 @@ void FakeSecplus2::start_move_(bool opening)
     const int32_t pos = this->pos_now_();
     const uint32_t r = this->react_ms_;
     const int32_t left = opening ? this->travel_ms_ - pos : pos;
-    this->schedule_(r, EV_STATUS, opening ? 4 : 5, 0, true);
-    this->schedule_(r + (opening ? 900 : 6200), EV_MOTOR, 1, 0, true);
-    this->schedule_(r + std::max<int32_t>(left, 500), EV_ARRIVE, opening ? 1 : 2, 0, true);
+    const bool queued = this->schedule_(r, EV_STATUS, opening ? 4 : 5, 0, true)
+        && this->schedule_(r + (opening ? 900 : 6200), EV_MOTOR, 1, 0, true)
+        && this->schedule_(r + std::max<int32_t>(left, 500), EV_ARRIVE, opening ? 1 : 2, 0, true);
+    if (!this->plan_ok_(queued, opening ? "OPEN" : "CLOSE"))
+        return;
     if (opening && this->door_ == 2)
         this->openings_++;
     ESP_LOGI(TAG, "model: %s from pos %d ms", opening ? "opening" : "closing", (int)pos);
@@ -360,14 +375,17 @@ void FakeSecplus2::door_action_(uint8_t action)
         if (this->pending_start_ && this->moving_ == 0) {
             // the press before it never got the motor going: the opener answers at the limit
             this->cancel_plan();
-            this->schedule_(this->react_ms_, EV_STATUS, this->early_stop_reply_, 0, true);
+            if (!this->plan_ok_(this->schedule_(this->react_ms_, EV_STATUS, this->early_stop_reply_, 0, true), "STOP"))
+                return;
             ESP_LOGI(TAG, "model: STOP before the motor started, answering %s", door_name(this->early_stop_reply_));
         } else if (this->moving_ != 0) {
             this->cancel_plan();
-            this->schedule_(this->react_ms_, EV_STATUS, 3, 0, true);
+            if (!this->plan_ok_(this->schedule_(this->react_ms_, EV_STATUS, 3, 0, true), "STOP"))
+                return;
             ESP_LOGI(TAG, "model: STOP while moving at pos %d ms", (int)this->pos_now_());
         } else {
-            this->schedule_(this->react_ms_, EV_STATUS, 0xff, 0, true);
+            if (!this->plan_ok_(this->schedule_(this->react_ms_, EV_STATUS, 0xff, 0, true), "STOP"))
+                return;
             ESP_LOGI(TAG, "model: STOP at rest, repeating %s", door_name(this->door_));
         }
         return;
@@ -383,7 +401,7 @@ void FakeSecplus2::door_action_(uint8_t action)
 void FakeSecplus2::report(int door)
 {
     this->cancel_plan();
-    this->schedule_(0, EV_STATUS, door, 0, true);
+    this->plan_ok_(this->schedule_(0, EV_STATUS, door, 0, true), "report");
 }
 
 void FakeSecplus2::set_door(int door)
@@ -393,7 +411,11 @@ void FakeSecplus2::set_door(int door)
     ESP_LOGI(TAG, "door set to %s (silent)", door_name(door));
 }
 
-void FakeSecplus2::motor_on() { this->schedule_(0, EV_MOTOR, 0, 0, false); }
+void FakeSecplus2::motor_on()
+{
+    if (!this->schedule_(0, EV_MOTOR, 0, 0, false))
+        ESP_LOGE(TAG, "motor_on dropped (event queue full)");
+}
 
 void FakeSecplus2::set_auto(bool on)
 {

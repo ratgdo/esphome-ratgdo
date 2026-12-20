@@ -58,6 +58,7 @@ protected:
     void door_action_(uint8_t action);
     void start_move_(bool opening);
     bool schedule_(uint32_t delay, EvKind kind, uint8_t a, uint8_t b, bool door);
+    bool plan_ok_(bool queued, const char* what);
     bool fire_(Ev& ev);
     Sent send_(uint16_t cmd, uint8_t nibble, uint8_t byte1, uint8_t byte2);
     Sent send_status_(uint8_t door);
