@@ -667,7 +667,7 @@ DoorAction DoorControl<Host>::door_press_due(DoorAction action)
     if (state == DoorState::CLOSED || state == DoorState::CLOSING) {
         // A TOGGLE sent for a Close would open a door that closed while it waited, or stop one
         // closing from the wall
-        ESP_LOGV(TAG, "Door closed or closing, not sending its TOGGLE");
+        ESP_LOGD(TAG, "Door closed or closing, not sending its TOGGLE");
         return DoorAction::UNKNOWN;
     }
     return DoorAction::TOGGLE;

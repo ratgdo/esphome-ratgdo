@@ -116,6 +116,7 @@ protected:
         bool line_busy : 1; // the line is busy since line_busy_since_ms_, for the 10 s flush
         bool sync_probe_unanswered : 1; // a query went out at sync_probe_ms_ and no reply came since
         bool sync_settled : 1; // this sync got a reply or moved the rolling code on: no jump now
+        bool collision_logged : 1; // this wait for the line logged its first collision
     };
 
     // Largest first, so no padding is left between them

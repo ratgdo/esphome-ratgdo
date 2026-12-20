@@ -308,6 +308,25 @@ def test_stop_at_rest_calls_off_a_queued_move_to_position(sp2: Door) -> None:
     ]
 
 
+def test_busy_line_wait_is_logged_once_at_debug(sp2: Door) -> None:
+    """Each retry on a busy line is not logged: the wait's start is, once."""
+    sp2.sp2_status("CLOSED").line_busy()
+    m = sp2.mark()
+    sp2.open().wait(3000)
+    assert sp2.log_texts("Collision detected", m) == [
+        "D Collision detected, waiting to send packet"
+    ]
+
+
+def test_wait_to_read_is_not_logged_as_a_collision(sp2: Door) -> None:
+    """A packet waiting while received data is read first is no collision."""
+    sp2.sp2_status("CLOSED").sp2_rx_flood("CLOSED")
+    m = sp2.mark()
+    sp2.open().wait(1000)
+    sp2.sp2_rx_flood(None).wait(500)
+    assert sp2.logs("Collision detected", m) == []
+
+
 def test_busy_line_warning_starts_over_after_the_queue_empties(sp2: Door) -> None:
     """A collision long after the queue emptied without sending is a new wait, not a 10 s one."""
     sp2.sp2_status("CLOSED").line_busy()
@@ -714,7 +733,9 @@ def test_toggle_for_a_close_is_dropped_once_the_door_closes_without_it(
     sp2.close()
     sp2.sp2_status(state).free_line(1000)
     assert sp2.transmits(m) == []
-    assert len(sp2.logs("not sending its TOGGLE", m)) == 1
+    assert sp2.log_texts("not sending its TOGGLE", m) == [
+        "D Door closed or closing, not sending its TOGGLE"
+    ]
 
 
 def test_stopped_at_closed_after_a_motor_on_still_closes(sp2: Door) -> None:

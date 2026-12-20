@@ -180,8 +180,8 @@ void Secplus2Door<Host>::line_busy_(uint32_t now)
 {
     if (!this->door_flags_.line_busy) {
         this->door_flags_.line_busy = true;
+        this->door_flags_.collision_logged = false;
         this->line_busy_since_ms_ = now;
-        ESP_LOGV(TAG, "Collision detected, waiting to send packet");
     } else if (now - this->line_busy_since_ms_ >= LINE_BUSY_WARN_MS) {
         // The opener is gone: nothing queued is wanted by the time it is back, a STOP included.
         // Not latched: each wait on a stuck line warns again, so logs read later still show it
@@ -225,6 +225,11 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     const bool query = !this->door_flags_.release_pending && CommandQueue::kind_of(cmd) == CommandQueue::Kind::QUERY;
     if (!this->host_()->transmit_packet(cmd, code)) {
         this->line_busy_(now);
+        if (!this->door_flags_.collision_logged) {
+            // Once per wait, as main logs it; a wait to read first is no collision
+            this->door_flags_.collision_logged = true;
+            ESP_LOGD(TAG, "Collision detected, waiting to send packet");
+        }
         return false;
     }
     this->last_tx_ms_ = now;
