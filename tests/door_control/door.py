@@ -55,7 +55,12 @@ SECPLUS2_ONLY = {
     "dc_sp2_lock",
     "dc_sp2_query_status",
 }
-DRYCONTACT_ONLY = {"dc_dry_open_limit", "dc_dry_close_limit", "dc_dry_discrete_pins"}
+DRYCONTACT_ONLY = {
+    "dc_dry_open_limit",
+    "dc_dry_close_limit",
+    "dc_dry_discrete_pins",
+    "dc_dry_stop_reverses_while_closing",
+}
 ENCODER_ONLY = {
     "dc_load_calibration",
     "dc_set_reverse",
@@ -147,6 +152,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
+        "dc_dry_stop_reverses_while_closing": ([h, ctypes.c_int], None),
         "dc_load_calibration": ([h] + [ctypes.c_int] * 5, None),
         "dc_set_reverse": ([h, ctypes.c_int], None),
         "dc_reverse": ([h], ctypes.c_int),
@@ -365,6 +371,13 @@ class Door:
         every shipped config.
         """
         self.lib.dc_dry_discrete_pins(self.h, int(controls))
+        return self
+
+    def stop_reverses_while_closing(self, on: bool = True) -> Door:
+        """Stop reverses while closing (a planned configuration switch): a press while closing
+        reverses the door.
+        """
+        self.lib.dc_dry_stop_reverses_while_closing(self.h, int(on))
         return self
 
     def recalculate(self) -> Door:

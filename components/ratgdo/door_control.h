@@ -82,7 +82,7 @@ protected:
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
     DoorState state_after_press_(DoorAction action);
     bool press_reverses_(DoorAction action);
-    void warn_if_press_reverses_(DoorAction action);
+    bool start_multi_press_(DoorAction command, DoorAction press);
 #endif
     bool moving_(DoorState state);
 #ifdef RATGDO_USE_ENCODER

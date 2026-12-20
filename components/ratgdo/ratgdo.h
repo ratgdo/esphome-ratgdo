@@ -438,6 +438,11 @@ protected:
         uint8_t enc_first_update : 1; // set in set_encoder_sensor(); flags_ zero-inits to 0
         uint8_t enc_position_stop_pending : 1;
 #endif
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+        // Stop reverses while closing: a Stop, or any press, while closing reverses the door
+        // instead of stopping it. Default off; the planned configuration switch makes it settable
+        uint8_t stop_reverses_while_closing : 1;
+#endif
     } flags_ { 0 };
 
     // What DoorControl waits for after it sent a STOP (door_control.h)
@@ -580,6 +585,7 @@ namespace scheduler_ids {
         TIMEOUT_DOOR_PENDING_EXPIRY, // DoorControl; Secplus1 has TIMEOUT_DOOR_STATE_EXPIRY
         TIMEOUT_DIR_CORRECTION, // the wrong-direction correction's STOP
         TIMEOUT_DOOR_MOVING_EXPIRY, // Secplus1's door_moving (#723)
+        TIMEOUT_COMMAND_RERUN, // DoorControl: a single-button Open or Close again after a press that reversed the door's last move; every command cancels it
     };
 } // namespace scheduler_ids
 
