@@ -131,7 +131,11 @@ protected:
     // operation latched, a recalculation) has its status read CONFIRM_STATE_MS later, unless a
     // report comes first (received()). Not a STOPPED shown as CLOSED: the opener answers STOPPED
     // there until the next press
+#if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
     void confirm_inferred_end_(DoorState state);
+#else
+    void confirm_inferred_end_(DoorState) { }
+#endif
     void send_action_(DoorAction action);
     void send_close_();
     DoorAction close_action_();

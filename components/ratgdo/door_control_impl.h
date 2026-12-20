@@ -31,9 +31,11 @@ static constexpr uint32_t PROTOCOL_STALE_MS = 500;
 // When to read the status after an Open at OPEN or a Close at CLOSED goes out, plus the 2 s every
 // read waits (#298: a CLOSE at CLOSED is answered CLOSING and nothing after)
 static constexpr float AT_END_STATUS_READ_S = 2;
+#if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
 // The opener answers a query in about 1.1 s, and a report it sends on its own comes sooner: 3 s
 // lets either land first, and shows an unconfirmed end for no longer than that
 static constexpr uint32_t CONFIRM_STATE_MS = 3000;
+#endif
 
 #ifdef RATGDO_USE_ENCODER
 // The door is declared stopped when no pulse arrives for twice the largest gap between pulses of
@@ -52,8 +54,8 @@ static constexpr int8_t ENC_DIRECTION_CHANGE_THRESHOLD = 3; // Number of consecu
 template <typename Host>
 void DoorControl<Host>::received(const DoorState reported, bool from_opener)
 {
-#ifdef PROTOCOL_SECPLUSV2
-    this->host_()->cancel_timeout(TIMEOUT_DOOR_CONFIRM_STATE); // the opener reported
+#if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
+    this->host_()->cancel_timeout(TIMEOUT_DOOR_CONFIRM_STATE); // a report came first
 #endif
     DoorState door_state = reported;
     if (from_opener) {
@@ -680,15 +682,15 @@ DoorAction DoorControl<Host>::door_press_due(DoorAction action)
 }
 #endif
 
+#if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
 template <typename Host>
 void DoorControl<Host>::confirm_inferred_end_(DoorState state)
 {
-#ifdef PROTOCOL_SECPLUSV2
     if (state == DoorState::OPEN || state == DoorState::CLOSED) {
         this->host_()->set_timeout(TIMEOUT_DOOR_CONFIRM_STATE, CONFIRM_STATE_MS, [this] { this->host_()->query_status(); });
     }
-#endif
 }
+#endif
 
 template <typename Host>
 void DoorControl<Host>::cancel_status_read_()
