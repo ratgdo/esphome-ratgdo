@@ -190,6 +190,52 @@ def test_countdown_start_after_a_hold_release_is_answered(sp2: Door) -> None:
     assert STATE_QUERY not in ttc_names(sp2, m)
 
 
+@pytest.mark.parametrize("state", [READY, HOLDING])
+def test_check_answered_when_the_counting_report_is_lost(sp2: Door, state: int) -> None:
+    """On the bench the opener's Counting report was lost in garbage on the line just after its
+    check: the countdown before the check says counting started, so the check is still answered
+    and the opener does not turn auto close off at zero."""
+    ttc_report(sp2, state)
+    t0 = sp2.now
+    m = sp2.mark()
+    sp2.ttc_countdown(60).wait(77).ttc_check().wait(1000)
+    answers = [e.t - t0 for e in sp2.since(m, "tx") if e.text.startswith(ANSWER)]
+    assert answers == [77 + DELAY_MS]
+    assert sp2.published(m)[0] == "ttc Counting"
+
+
+def test_check_answered_near_zero_when_the_counting_report_is_lost(sp2: Door) -> None:
+    """The opener's second check, about 10 s before zero, is answered too."""
+    ttc_report(sp2, READY)
+    sp2.ttc_countdown(60).wait(77).ttc_check().wait(DELAY_MS + 10).wait(50000)
+    m = sp2.mark()
+    sp2.ttc_check().wait(1000)
+    assert ttc_names(sp2, m) == [ANSWER]
+
+
+def test_zero_countdown_while_ready_answers_nothing(sp2: Door) -> None:
+    """A zero countdown is no counting start: Ready stays, and a check after it is not answered."""
+    ttc_report(sp2, READY)
+    m = sp2.mark()
+    sp2.ttc_countdown(0).wait(77).ttc_check().wait(1000)
+    assert sp2.transmits(m) == []
+    assert "ttc Counting" not in sp2.published(m)
+
+
+@pytest.mark.parametrize(
+    ("state", "label"), [(READY, "Ready"), (HOLDING, "Holding"), (DISABLED, "Disabled")]
+)
+def test_unanswered_check_warns(sp2: Door, state: int, label: str) -> None:
+    """A check left unanswered because ratgdo does not show Counting says so: unanswered, the
+    opener turns auto close off at zero."""
+    ttc_report(sp2, state)
+    m = sp2.mark()
+    sp2.ttc_check().wait(1000)
+    assert sp2.log_texts("Auto close check not answered", m) == [
+        f"W Auto close check not answered: the state is {label}"
+    ]
+
+
 def answer_waiting(door: Door) -> Door:
     """ratgdo's answer queued DELAY_MS after the opener's check, behind a busy line."""
     ttc_report(door, COUNTING)

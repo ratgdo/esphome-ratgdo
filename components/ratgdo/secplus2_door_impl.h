@@ -666,10 +666,14 @@ void Secplus2Door<Host>::ttc_check_received()
     // Later, so a wall control that is there answers first (its answer cancels this). The opener
     // checks as counting starts, before it reports Counting, so the state is checked when it is due
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_TTC_ANSWER, TTC_ANSWER_DELAY_MS, [this] {
-        if (*this->parent_()->ttc_state == TtcState::TTC_ENABLED_COUNTING) {
+        const TtcState state = *this->parent_()->ttc_state;
+        if (state == TtcState::TTC_ENABLED_COUNTING) {
             ESP_LOGI(TAG, "Answering the opener's auto close check as a wall control");
             // Checked again just before it goes out (send_due_())
             this->queue_command(ttc_command(CommandType::TTC_STATE, TTC_WALL_CONTROL_ACK));
+        } else {
+            // Unanswered, the opener turns auto close off at zero: say why
+            ESP_LOGW(TAG, "Auto close check not answered: the state is %s", LOG_STR_ARG(TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN)));
         }
     });
 }
@@ -716,6 +720,9 @@ void Secplus2Door<Host>::ttc_countdown_received(uint16_t seconds)
         // query and the opener passing it on. No state query here either, which would go out just
         // before the opener's check and make that look like ratgdo's query passed on
         this->ttc_query_sent_ms_ = this->host_()->loop_time() - TTC_RELAYED_QUERY_MS;
+        // Counting, without waiting for the opener's report: that report can be lost (on the bench,
+        // in garbage on the line just after the check), and the answer to the check needs Counting
+        this->parent_()->received(TtcState::TTC_ENABLED_COUNTING);
     }
     this->parent_()->received(TtcCountdown { seconds });
 }

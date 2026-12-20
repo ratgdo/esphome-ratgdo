@@ -59,6 +59,25 @@ def test_counting_start_publishes_the_close_time(sp2: Door) -> None:
     assert close_at(sp2, m) == [f"close_at {iso(NOW + 1 + 635)}"]
 
 
+def test_lost_counting_report_publishes_counting_and_the_close_time(sp2: Door) -> None:
+    """The opener's Counting report lost on the line: the countdown alone shows Counting and the
+    close time, the next broadcast republishes neither, and leaving Counting clears it."""
+    ttc_report(sp2.set_clock(NOW), READY)  # a second passes
+    m = sp2.mark()
+    sp2.ttc_countdown(600)
+    assert sp2.published(m) == [
+        "ttc Counting",
+        "countdown 600",
+        f"close_at {iso(NOW + 1 + 635)}",
+    ]
+    m = sp2.mark()
+    sp2.wait(63500).ttc_countdown(540)
+    assert sp2.published(m) == ["countdown 540"]
+    m = sp2.mark()
+    sp2.ttc_state(READY)
+    assert sp2.published(m) == ["ttc Ready", "countdown -1", "close_at unknown"]
+
+
 def test_measured_countdown_publishes_once_and_on_time(sp2: Door) -> None:
     """The first value is within RESYNC_S of when the count reached 0, and no broadcast after it
     moves it by more."""
@@ -157,12 +176,13 @@ def test_counting_asks_for_an_unknown_countdown(sp2: Door) -> None:
 
 
 def test_countdown_before_counting_is_counting_starting(sp2: Door) -> None:
-    """The opener sends its first countdown about 0.2 s before it reports Counting: shown at
-    once, with no warning and no query, and the Counting report then asks for nothing."""
+    """The opener sends its first countdown about 0.2 s before it reports Counting: Counting and
+    the countdown shown at once, with no warning and no query, and the Counting report then
+    changes and asks for nothing."""
     ttc_report(sp2, READY)
     m = sp2.mark()
     sp2.ttc_countdown(300).wait(200).ttc_state(COUNTING).wait(1000)
-    assert sp2.published(m) == ["countdown 300", "ttc Counting"]
+    assert sp2.published(m) == ["ttc Counting", "countdown 300"]
     assert sp2.log_texts(" TTC ", m) == []
     assert sp2.transmits(m) == []
 
@@ -176,14 +196,14 @@ def test_countdown_unknown_once_counting_ends(sp2: Door) -> None:
 
 def test_countdown_while_holding_is_counting_starting(sp2: Door) -> None:
     """The opener does not count while holding, so the hold ended (a wall control released it):
-    the countdown is shown as when Ready, with no warning and no state query, which would go out
-    just before the opener's own check."""
+    Counting and the countdown are shown as when Ready, with no warning and no state query, which
+    would go out just before the opener's own check."""
     ttc_report(sp2, HOLDING)
     m = sp2.mark()
     sp2.ttc_countdown(240).wait(1000)
     assert sp2.log_texts(" TTC ", m) == []
     assert sp2.transmits(m) == []
-    assert sp2.published(m) == ["countdown 240"]
+    assert sp2.published(m) == ["ttc Counting", "countdown 240"]
 
 
 def test_countdown_zero_while_ready_is_ignored(sp2: Door) -> None:
