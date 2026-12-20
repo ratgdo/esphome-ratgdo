@@ -88,6 +88,10 @@ single-wire bus and anything only a real opener reports must be tested on a real
 
 1. **Record the heads** (`git ls-remote origin refs/pull/<n>/head`) and the `main` commit used as the
    control. Re-check just before posting; if the head moved, compare the new diff and rerun what it touches.
+   If the PR merges `main` mid test, the new merge base is the control. Compare the PR's own
+   `components` diff (merge base to head) with the old head's to decide whether earlier rows still
+   stand: `git diff $(git merge-base origin/main OLD) OLD -- components` against the same for NEW. A
+   "tests only" merge can still bring `main`'s firmware in (`git diff --stat OLD NEW -- components`).
 2. **Write the cases first**: each with the stimulus, the expected result on the PR, and the result on
    `main` (what the PR fixes). `reference/recipes.md` has the cases used so far; reuse their letters.
 3. **Build both**, flash the control, run every case, flash the PR, run the same cases. Keep a serial
@@ -153,6 +157,10 @@ but the change itself needs a look; name it) or UNCLEAR (the run could not decid
 Then a table with one row per case and a column per build, short bullets for findings (anything already
 on `main` is marked as such and is not a caveat), and the setup and exact plans in a collapsed
 `<details>` block. Name every head the results cover, and which cases were not rerun on a later head.
+
+Some paths cannot be reached on a real opener: `millis()` rollover, and guards that need an impossible
+order of states (the motor on while the door already reads CLOSED, when ratgdo records the motor off in
+the same step as CLOSED). Say they were not tested; do not let the verdict imply they passed.
 
 ## Scripts and templates
 
