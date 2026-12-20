@@ -469,23 +469,10 @@ void RATGDOComponent::obstruction_loop()
         constexpr bool beam_break = false;
 #endif
 
-        // a beam break first, then check to see if we got more then OBSTRUCTION_PULSES_LOWER_LIMIT pulses
-        if (beam_break) {
-            this->pin_obstruction(true);
-        } else if (pulses > OBSTRUCTION_PULSES_LOWER_LIMIT) {
-            this->pin_obstruction(false); // detects the sensor
-        } else if (pulses == 0) {
-            // if there have been no pulses the line is steady high or low
-            if (!this->input_obst_pin_->digital_read()) {
-                // asleep
-                last_asleep = current_millis;
-            } else {
-                // if the line is high and was last asleep more than 700ms ago, then
-                // there is an obstruction present
-                if (awake) {
-                    this->pin_obstruction(true);
-                }
-            }
+        // a beam break first, then more than OBSTRUCTION_PULSES_LOWER_LIMIT pulses (clear), then a
+        // steady line: low asleep, high obstructed
+        if (this->obstruction_check(beam_break, pulses, awake, [this]() { return this->input_obst_pin_->digital_read(); })) {
+            last_asleep = current_millis;
         }
         last_millis = current_millis;
         this->isr_store_.obstruction_low_count = 0;

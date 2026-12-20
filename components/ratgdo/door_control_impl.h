@@ -1483,6 +1483,14 @@ void DoorControl<Host>::received(const ObstructionState obstruction_state, const
 }
 
 template <typename Host>
+void DoorControl<Host>::age_opener_obstruction_()
+{
+    if (this->host_()->obstruction_sources_.expire(millis()) && this->host_()->flags_.obstruction_sensor_detected) {
+        this->host_()->obstruction_state = this->host_()->obstruction_sources_.shown();
+    }
+}
+
+template <typename Host>
 void DoorControl<Host>::drop_opener_obstruction()
 {
     if (this->host_()->obstruction_sources_.drop_opener() && this->host_()->flags_.obstruction_sensor_detected) {

@@ -814,6 +814,12 @@ void dc_received(FakeHost* h, int state)
 }
 // A beam pin reading, as obstruction_loop() passes it on
 void dc_pin_obstruction(FakeHost* h, int obstructed) { h->pin_obstruction(obstructed); }
+// One obstruction check, as obstruction_loop() makes it every 50 ms: line_high is what the line
+// reads when no pulse came. Whether the sensor read asleep
+int dc_obstruction_check(FakeHost* h, int beam_break, uint32_t pulses, int awake, int line_high)
+{
+    return h->obstruction_check(beam_break, pulses, awake, [line_high]() { return line_high != 0; });
+}
 // The obstruction state shown
 const char* dc_obstruction(FakeHost* h) { return ObstructionState_to_string(*h->obstruction_state); }
 

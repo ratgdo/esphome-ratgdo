@@ -79,8 +79,31 @@ public:
 
     // An obstruction state the opener reported: shown only until the beam pin is detected
     void received(const ObstructionState obstruction_state);
-    // A beam pin reading from obstruction_loop(); a clear one (pulses) shows the sensor is wired
+    // A beam pin reading; a clear one (pulses) shows the sensor is wired
     void pin_obstruction(bool obstructed);
+    // One obstruction check from obstruction_loop(), every OBSTRUCTION_CHECK_PERIOD: what the beam
+    // pin shows from the pulses counted. beam_break is dry contact's rate check; line_high reads
+    // the line, only when no pulse came. Returns whether the sensor read asleep
+    template <typename ReadLine>
+    bool obstruction_check(bool beam_break, uint32_t pulses, bool awake, ReadLine&& line_high)
+    {
+        bool asleep = false;
+        if (beam_break) {
+            this->pin_obstruction(true);
+        } else if (pulses > OBSTRUCTION_PULSES_LOWER_LIMIT) {
+            this->pin_obstruction(false);
+        } else if (pulses == 0) {
+            // no pulses: the line is steady, low while asleep, high while obstructed (once the
+            // sensor has been awake ASLEEP_SETTLE_MS)
+            if (!line_high()) {
+                asleep = true;
+            } else if (awake) {
+                this->pin_obstruction(true);
+            }
+        }
+        this->age_opener_obstruction_();
+        return asleep;
+    }
 #ifdef PROTOCOL_SECPLUSV1
     // The opener's answer to a 0x39 poll. Polled: the wall panel asks every poll cycle, so the
     // answer counts alongside the beam pin while fresh (ObstructionSources)
@@ -132,6 +155,12 @@ public:
 #endif
 
 protected:
+#ifdef PROTOCOL_SECPLUSV1
+    // On every obstruction check, a pin reading or not: the opener's answer ages out
+    void age_opener_obstruction_();
+#else
+    void age_opener_obstruction_() { }
+#endif
     void set_pending_(DoorPending pending);
     void clear_pending_();
     // The door came to rest at door_state: runs what waited behind the STOP

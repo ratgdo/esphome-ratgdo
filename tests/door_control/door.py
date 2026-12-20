@@ -193,6 +193,10 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_to_ttc_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_pin_obstruction": ([h, ctypes.c_int], None),
         "dc_obstruction": ([h], ctypes.c_char_p),
+        "dc_obstruction_check": (
+            [h, ctypes.c_int, ctypes.c_uint32, ctypes.c_int, ctypes.c_int],
+            ctypes.c_int,
+        ),
         "dc_sp1_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp2_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp1_status": ([h, ctypes.c_int], None),
@@ -431,6 +435,18 @@ class Door:
     def pin(self, obstructed: bool) -> Door:
         """A beam pin reading, as obstruction_loop() passes it on: a clear one detects the sensor."""
         return self._call(self.lib.dc_pin_obstruction, int(obstructed))
+
+    def obstruction_checks(
+        self, ms: int, pulses: int, line_high: bool = False, awake: bool = True
+    ) -> Door:
+        """obstruction_loop()'s checks for ms, one every 50 ms, each counting `pulses`; with no
+        pulses the line reads `line_high` (low: the sensor is asleep)."""
+        for _ in range(ms // 50):
+            self.wait(50)
+            self._call(
+                self.lib.dc_obstruction_check, 0, pulses, int(awake), int(line_high)
+            )
+        return self
 
     def start_wall_panel_search(self) -> Door:
         """What Secplus1::sync() does after boot: look for a wall panel, else emulate one."""

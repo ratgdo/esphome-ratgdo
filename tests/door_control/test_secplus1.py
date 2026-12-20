@@ -558,6 +558,31 @@ def test_opener_obstruction_expires_without_a_new_answer(sp1: Door) -> None:
     assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
 
 
+def test_opener_obstruction_expires_while_the_sensor_sleeps(sp1: Door) -> None:
+    """With the sensor asleep there is no pin reading, yet an opener that stops answering still
+    leaves no stale OBSTRUCTED: every obstruction check ages the answer, and the pin's last clear
+    reading is shown once it is too old."""
+    fresh = sp1.lib.dc_sp1_opener_fresh_ms()
+    sp1.pin(False).rx(0x39, 0x01)
+    m = sp1.mark()
+    sp1.obstruction_checks(fresh - 50, pulses=0, line_high=False)
+    assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
+    sp1.obstruction_checks(50, pulses=0, line_high=False)
+    assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
+
+
+def test_opener_obstruction_expires_on_checks_with_too_few_pulses(sp1: Door) -> None:
+    """A check with 1 to OBSTRUCTION_PULSES_LOWER_LIMIT pulses is no pin reading either; the
+    opener's answer still ages out on it."""
+    fresh = sp1.lib.dc_sp1_opener_fresh_ms()
+    sp1.pin(False).rx(0x39, 0x01)
+    m = sp1.mark()
+    sp1.obstruction_checks(fresh - 50, pulses=2)
+    assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
+    sp1.obstruction_checks(50, pulses=2)
+    assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
+
+
 def test_opener_obstruction_expiry_keeps_a_pin_break(sp1: Door) -> None:
     """The expiry only drops the opener's answer: a break the pin still reads stays shown."""
     fresh = sp1.lib.dc_sp1_opener_fresh_ms()
