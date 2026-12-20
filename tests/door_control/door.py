@@ -795,6 +795,16 @@ def ttc_names(door: Door, mark: int) -> list[str]:
     return [p for p in door.transmits(mark, codes=False) if p.startswith("TTC_")]
 
 
+def ttc_report(door: Door, state: int) -> Door:
+    """The opener reports this TTC state. A Counting report asks for the countdown, so the opener
+    answers that too (4 minutes left), and later Counting reports ask nothing. Then the line is
+    left quiet for a second."""
+    door.ttc_state(state).wait(TTC_REPLY_MS)
+    if state == TTC_ENABLED_COUNTING:
+        door.ttc_countdown(240)
+    return door.wait(1000)
+
+
 def ttc_published(door: Door, mark: int) -> list[str]:
     """The TTC entities' publishes since mark: "ttc <state>" (the text sensor and hold switch),
     "limit <s>", "countdown <s>" and "select <minutes>" (0 for Off)."""

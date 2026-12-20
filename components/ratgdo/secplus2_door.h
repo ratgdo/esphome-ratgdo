@@ -42,8 +42,9 @@ public:
     void set_ttc_hold(bool hold);
     // The "Auto close time" select: sets the auto close limit, or turns auto close off for 0. Only
     // the select's times (ttc_limit_is_option()), only with the door closed and still and TTC
-    // Ready, Holding or Disabled, and one request at a time, the hold switch's included. The limit
-    // is then read back: a reply that differs, or none, puts the select back. Never resent.
+    // Ready or Disabled (a limit releases a hold), and one request at a time, the hold switch's
+    // included; the door and TTC are checked again just before it goes out. The limit is then
+    // read back: a reply that differs, or none, puts the select back. Never resent.
     void set_ttc_limit(uint16_t seconds);
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
@@ -166,13 +167,12 @@ protected:
     // limit request's after its packet went out (the limit, or the state for Off)
     void query_ttc_(uint8_t tries);
     bool ttc_limit_phase_() const { return this->door_flags_.ttc_phase >= TtcPhase::LIMIT_QUEUED; }
-    // What a request's queries ask for: a limit request's for a time reads the limit back, then
-    // (sent while Disabled) the state; Off reads the state
-    CommandType ttc_query_type_() const
-    {
-        return this->ttc_limit_phase_() && this->ttc_limit_seconds_ != 0 && !this->door_flags_.ttc_limit_matched ? CommandType::TTC_GET_LIMIT
-                                                                                                                 : CommandType::TTC_GET_STATE;
-    }
+    // What a request's queries ask for, bound when they are scheduled (ttc_query_limit): a limit
+    // request's for a time reads the limit back, then (sent while Disabled) the state; Off, a hold
+    // request and a sync read the state
+    CommandType ttc_query_type_() const { return this->door_flags_.ttc_query_limit ? CommandType::TTC_GET_LIMIT : CommandType::TTC_GET_STATE; }
+    // Schedules a limit request's read-back query of this type
+    void ttc_read_back_(bool limit, uint32_t delay_ms);
     // A limit request whose read-back query (of this type) went out: the next reply to it decides
     bool ttc_confirming_with_(CommandType query) const
     {
@@ -191,6 +191,11 @@ protected:
     static bool ttc_enabled_or_warn_(TtcState state);
     // Logs and returns false unless a limit may be sent now
     bool ttc_limit_allowed_or_warn_();
+    // Logs and returns false unless the door and TTC are safe for a limit: checked when it is asked
+    // for and again just before it goes out, since a door command can overtake it in the queue
+    bool ttc_limit_safe_or_warn_();
+    // transmit_queued()'s check of a limit request's packet about to go out: false if it was dropped
+    bool ttc_limit_still_safe_(const Command& cmd);
     void queue_ttc_toggle_();
 
     // A hold or limit request's progress. The limit phases are last (ttc_limit_phase_())
@@ -217,8 +222,9 @@ protected:
         uint8_t press_nibble : 4; // the last press's DoorAction, for its release
         bool ttc_hold_requested : 1; // what the hold request asks for
         bool ttc_state_seen : 1; // a TTC_STATE arrived since its toggle went out
-        bool ttc_limit_matched : 1; // a limit sent while Disabled read back; the state must show TTC on
+        bool ttc_query_limit : 1; // the request's queries ask for the limit, not the state
         bool ttc_sync_querying : 1; // the sync's state queries are unanswered
+        bool ttc_read_back_due : 1; // a limit request's read-back query is queued, not yet sent
     };
 
     // Largest first, so no padding is left between them
