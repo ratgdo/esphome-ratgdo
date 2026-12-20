@@ -542,7 +542,6 @@ void DoorControl<Host>::opener_reversed()
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
 #ifdef RATGDO_USE_ENCODER
     this->host_()->enc_intended_dir_ = 0;
-    this->host_()->flags_.enc_position_stop_pending = false;
 #endif
 }
 #endif

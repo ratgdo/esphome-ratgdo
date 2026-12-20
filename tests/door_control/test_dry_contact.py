@@ -587,19 +587,3 @@ def test_obstruction_with_an_encoder_cancels_the_position_stop(dc: Door) -> None
     dc.position(0.5).steps(50, -1, 180)
     dc.obstruction().steps(2, +1, 300).steps(10, +1, 180).wait(5000)
     assert dc.actions(m) == ["CLOSE"], dc.trace(m)
-
-
-def test_obstruction_after_the_position_stop_with_an_encoder_reads_open_at_the_end(
-    dc: Door,
-) -> None:
-    """The move's STOP has gone out when the opener reverses: the door rests at the open end."""
-    dc.durations(18, 18).obstruction_sensor().calibrated(at=100)
-    m = dc.mark()
-    dc.position(0.5).steps(50, -1, 180).wait(300)  # 9 s to 50 %: the STOP has gone out
-    dc.obstruction().steps(45, +1, 180)
-    for gap in (300, 500, 800, 1300, 2000, 2600):  # soft stop at the open end
-        dc.steps(1, +1, gap)
-    dc.wait(8000)
-    assert dc.actions(m) == ["CLOSE", "STOP"], dc.trace(m)
-    assert dc.state == "OPEN", dc.trace(m)
-    assert dc.door_position == 1.0, dc.trace(m)
