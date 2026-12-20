@@ -1710,7 +1710,10 @@ def test_a80_cases_put_react_ms_back_when_they_end_early(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "a80_with_retry", a80_with_retry)
     monkeypatch.setattr(run, "lost_steps", boom)
     asyncio.run(run.guarded("c1", lambda: run.a80_case("c1", 0, True)))
-    assert calls[-1] == ("set_react_ms", {"ms": 1000})
+    assert calls[-2:] == [
+        ("set_react_ms", {"ms": 1000}),
+        ("set_auto", {"enabled": True}),
+    ]
     calls.clear()
     monkeypatch.setattr(run.a, "cover", boom)
     asyncio.run(
@@ -1722,6 +1725,70 @@ def test_a80_cases_put_react_ms_back_when_they_end_early(tmp_path, monkeypatch):
     run.f.close()
     assert ("set_react_ms", {"ms": 3000}) in calls
     assert calls[-1] == ("set_react_ms", {"ms": 1000})
+
+
+def test_a80_close_m1_and_one_end_put_auto_back_on_error(tmp_path, monkeypatch):
+    run, calls = recording_run(tmp_path, monkeypatch)
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    async def fails(*_args, **_kwargs):
+        raise drv.SetupError("A not connected")
+
+    async def a80_with_retry(name, label, reset):
+        return run.mark(f"CASE {name}")
+
+    async def close_fails(verb):
+        if verb == "close":
+            raise drv.SetupError("A not connected for cover close")
+
+    monkeypatch.setattr(run, "reset_closed", nothing)
+    monkeypatch.setattr(run, "calibration_reset", nothing)
+    monkeypatch.setattr(run, "lost_steps", lambda *_args: "")
+    monkeypatch.setattr(run, "a80_with_retry", a80_with_retry)
+    # c3's HA Close after the verdict turns auto off, then the send fails
+    monkeypatch.setattr(run.a, "cover", close_fails)
+    asyncio.run(run.guarded("c3", lambda: run.a80_case("c3", 3, False)))
+    assert ("set_auto", {"enabled": False}) in calls
+    assert calls[-1] == ("set_auto", {"enabled": True})
+    calls.clear()
+    monkeypatch.setattr(run.a, "cover", fails)
+    asyncio.run(run.guarded("m1", run.m1))
+    assert calls[-1] == ("set_auto", {"enabled": True})
+    calls.clear()
+    monkeypatch.setattr(run.a, "button", fails)
+    asyncio.run(run.guarded("c5b", run.one_end))
+    run.f.close()
+    assert ("set_auto", {"enabled": False}) in calls
+    assert calls[-1] == ("set_auto", {"enabled": True})
+
+
+def test_close_cancels_a_pending_reopen(tmp_path):
+    run = new_run(tmp_path)
+
+    async def main():
+        run.b.c = FakeClient(run.b)
+        run.b.reopening = asyncio.get_running_loop().create_task(asyncio.sleep(60))
+        await run.b.close()
+        return run.b.reopening
+
+    task = asyncio.run(main())
+    run.f.close()
+    assert task.cancelled()
+
+
+@pytest.mark.parametrize("door", [0, 6, -1, None])
+def test_report_and_set_door_reject_doors_outside_1_to_5(tmp_path, door):
+    run = new_run(tmp_path)
+    for name in ("report", "set_door"):
+        with pytest.raises(ValueError, match="not 1-5"):
+            asyncio.run(run.b.action(name, door=door))
+    run.f.close()
+    # the fake's own rejection makes the case INVALID
+    assert drv.fake_tx_lost(
+        [ev("B", "[E][fake_secplus2:445]: report: door 9 rejected (1-5)")]
+    )
 
 
 def test_early_closed_puts_auto_back_on_every_exit(tmp_path, monkeypatch, capsys):

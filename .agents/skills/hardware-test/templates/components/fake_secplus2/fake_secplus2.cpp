@@ -437,14 +437,26 @@ void FakeSecplus2::door_action_(uint8_t action)
     this->start_move_(opening);
 }
 
+static bool door_ok(int door, const char* what)
+{
+    if (door >= 1 && door <= 5)
+        return true;
+    ESP_LOGE(TAG, "%s: door %d rejected (1-5)", what, door);
+    return false;
+}
+
 void FakeSecplus2::report(int door)
 {
+    if (!door_ok(door, "report"))
+        return;
     this->cancel_plan();
     this->plan_ok_(this->schedule_(0, EV_STATUS, door, 0, true), "report");
 }
 
 void FakeSecplus2::set_door(int door)
 {
+    if (!door_ok(door, "set_door"))
+        return;
     this->cancel_plan();
     this->apply_door_(door);
     ESP_LOGI(TAG, "door set to %s (silent)", door_name(door));

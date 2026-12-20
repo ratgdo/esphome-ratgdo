@@ -295,7 +295,8 @@ noise stay under that), and a packet it could not encode, write or queue, one a 
 answer, `play("1200:4,2100:M,3600:3")` sends states (or M, MOTOR_ON) at those ms (a bad token or a full
 queue rejects the whole spec with an error, and the case is INVALID), `set_auto(false)` stops
 it answering door commands, and `set_travel_ms` / `set_react_ms` change the timing. Door nibbles: 1 OPEN,
-2 CLOSED, 3 STOPPED, 4 OPENING, 5 CLOSING.
+2 CLOSED, 3 STOPPED, 4 OPENING, 5 CLOSING. `report` and `set_door` reject any other value with an error, and the case
+is INVALID.
 
 An A80 is an Open, then a Close 80 ms later: the press pair that reaches a door at the bottom as an Open
 and a STOP. The verdicts are for builds with #802; on an older control read the presses and states, not

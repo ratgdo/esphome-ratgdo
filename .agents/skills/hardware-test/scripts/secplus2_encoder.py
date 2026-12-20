@@ -64,6 +64,8 @@ DOOR_ACTION = {0: "CLOSE", 1: "OPEN", 2: "TOGGLE", 3: "STOP"}
 # Door nibbles, as the fake's actions take them
 DOOR = {0: "UNKNOWN", 1: "OPEN", 2: "CLOSED", 3: "STOPPED", 4: "OPENING", 5: "CLOSING"}
 OPEN, CLOSED, STOPPED, OPENING, CLOSING = 1, 2, 3, 4, 5
+# the door nibbles report() and set_door() take
+DOOR_STATES = (OPEN, CLOSED, STOPPED, OPENING, CLOSING)
 
 # name: (steps off the bottom before the opener's STOPPED, steps after it, ratgdo keeps CLOSED)
 A80_CASES = {
@@ -288,7 +290,7 @@ def fake_tx_lost(events: list, since: int = 0) -> bool:
             tag == "B"
             and re.search(
                 r"encode failed|TX failed|event queue full|held back \d+ ms by a busy line"
-                r"|spec rejected",
+                r"|spec rejected|door -?\d+ rejected",
                 text,
             )
         )
@@ -929,6 +931,8 @@ class Dev:
             self.run.ev(self.tag, "ST", f"{name} {value}")
 
     async def action(self, name: str, **values) -> None:
+        if name in ("report", "set_door") and values.get("door") not in DOOR_STATES:
+            raise ValueError(f"{name}: door {values.get('door')!r} is not 1-5")
         await self.require_connected(f"action {name}")
         await execute(self.c, self.svc[name], values)
 
@@ -948,6 +952,11 @@ class Dev:
 
     async def close(self) -> None:
         self.closing = True
+        # a reopen started by on_stop must not connect again after the run ends
+        if self.reopening and not self.reopening.done():
+            self.reopening.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self.reopening
         with contextlib.suppress(Exception):
             await self.c.disconnect()
 
@@ -1393,6 +1402,7 @@ class Run:
                 self.mark(f"{name}: Close sent {self.presses(m2)}")
         finally:
             await self.b.action("set_react_ms", ms=1000)
+            await self.b.action("set_auto", enabled=True)
         if flipped:
             self.mark(f"{name}: direction flipped during the case, recalibrating")
             if await self.ensure_closed():
@@ -1408,21 +1418,23 @@ class Run:
         await self.reset_closed()
         m = self.mark("CASE m1 HA Open answered STOPPED at the bottom")
         await self.b.action("set_auto", enabled=False)
-        await self.a.cover("open")
-        released = await self.wait_for("B", r"DOOR OPEN release", 3, since=m)
-        if released:
-            await self.b.action("play", spec=f"1500:{STOPPED}")
-        answered = (
-            released
-            and await self.wait_for("B", r"STATUS door=STOPPED sent", 4, since=m)
-            and await self.wait_for("A", STOPPED_RX, 2, since=m)
-        )
-        await asyncio.sleep(3.5)
-        shown = self.last_state()
-        m2 = self.mark("m1: HA Close")
-        await self.a.cover("close")
-        await asyncio.sleep(3)
-        await self.b.action("set_auto", enabled=True)
+        try:
+            await self.a.cover("open")
+            released = await self.wait_for("B", r"DOOR OPEN release", 3, since=m)
+            if released:
+                await self.b.action("play", spec=f"1500:{STOPPED}")
+            answered = (
+                released
+                and await self.wait_for("B", r"STATUS door=STOPPED sent", 4, since=m)
+                and await self.wait_for("A", STOPPED_RX, 2, since=m)
+            )
+            await asyncio.sleep(3.5)
+            shown = self.last_state()
+            m2 = self.mark("m1: HA Close")
+            await self.a.cover("close")
+            await asyncio.sleep(3)
+        finally:
+            await self.b.action("set_auto", enabled=True)
         open_presses = door_presses(self.events[:m2], m)
         close_presses = self.presses(m2)
         note = (
@@ -1512,15 +1524,17 @@ class Run:
         m = self.mark("c5b setup: one end")
         await self.calibration_reset()
         await self.b.action("set_auto", enabled=False)
-        await self.b.action("report", door=CLOSING)
-        await asyncio.sleep(0.5)
-        # toward the closed end in the direction ratgdo kept: count down, or up after calibrev
-        await self.a.button("Enc fwd" if self.closed_dir == 1 else "Enc back")
-        await asyncio.sleep(9)
-        await self.b.action("report", door=CLOSED)
-        await self.wait_for("A", r"boundary set|Encoder stopped", 15, since=m)
-        await asyncio.sleep(3)
-        await self.b.action("set_auto", enabled=True)
+        try:
+            await self.b.action("report", door=CLOSING)
+            await asyncio.sleep(0.5)
+            # toward the closed end in the direction ratgdo kept: count down, or up after calibrev
+            await self.a.button("Enc fwd" if self.closed_dir == 1 else "Enc back")
+            await asyncio.sleep(9)
+            await self.b.action("report", door=CLOSED)
+            await self.wait_for("A", r"boundary set|Encoder stopped", 15, since=m)
+            await asyncio.sleep(3)
+        finally:
+            await self.b.action("set_auto", enabled=True)
         txt = " ".join(
             x for _, tg, _, x in self.events[m:] if tg == "A" and "boundary" in x
         )
