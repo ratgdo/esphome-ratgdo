@@ -69,7 +69,7 @@ void DoorControl<Host>::received(const DoorState reported, bool from_opener)
         ClosedMark mark = this->host_()->flags_.closed_mark;
         if (door_state == DoorState::CLOSED) {
             mark = ClosedMark::CLOSED_REPORTED;
-        } else if (door_state == DoorState::OPENING || door_state == DoorState::CLOSING || door_state == DoorState::OPEN) {
+        } else if (opening_or_open(door_state) || door_state == DoorState::CLOSING) {
             mark = ClosedMark::LEFT;
         } else if (door_state == DoorState::STOPPED && mark != ClosedMark::LEFT) {
             ESP_LOGD(TAG, "Door never left CLOSED, showing its STOPPED as CLOSED");
@@ -672,7 +672,7 @@ DoorAction DoorControl<Host>::door_press_due(DoorAction action)
     // door that closed while it waited, which would open it, or one closing from the wall, which
     // would stop it
     if (this->host_()->flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED
-        || (toggle && (state == DoorState::CLOSED || state == DoorState::CLOSING))) {
+        || (toggle && closing_or_closed(state))) {
         ESP_LOGD(TAG, "Door closed or closing, not sending the Close");
         return DoorAction::UNKNOWN;
     }
@@ -960,10 +960,10 @@ void DoorControl<Host>::press_answered_(DoorState door_state)
     bool answers;
     switch (press.direction) {
     case DoorState::OPENING:
-        answers = door_state == DoorState::OPENING || door_state == DoorState::OPEN;
+        answers = opening_or_open(door_state);
         break;
     case DoorState::CLOSING:
-        answers = door_state == DoorState::CLOSING || door_state == DoorState::CLOSED;
+        answers = closing_or_closed(door_state);
         break;
     default:
         answers = door_state != press.before;
