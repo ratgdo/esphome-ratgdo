@@ -36,14 +36,14 @@ CONF_TTC_LIMIT = "ttc_limit"
 TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
 TTC_LIMIT_OPTIONS = [
     "Off",
-    "1 minute",
-    "5 minutes",
-    "10 minutes",
-    "15 minutes",
-    "20 minutes",
-    "30 minutes",
-    "60 minutes",
-    "90 minutes",
+    "1 min",
+    "5 min",
+    "10 min",
+    "15 min",
+    "20 min",
+    "30 min",
+    "60 min",
+    "90 min",
 ]
 
 publish_ttc_limit_option = ratgdo_ns.publish_ttc_limit_option

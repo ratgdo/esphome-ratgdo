@@ -58,14 +58,14 @@ def test_select_options_match_the_build(sp2: Door) -> None:
     assert seconds == [minutes * 60 for minutes in TTC_LIMIT_MINUTES]
     assert TTC_LIMIT_OPTIONS == [
         "Off",
-        "1 minute",
-        "5 minutes",
-        "10 minutes",
-        "15 minutes",
-        "20 minutes",
-        "30 minutes",
-        "60 minutes",
-        "90 minutes",
+        "1 min",
+        "5 min",
+        "10 min",
+        "15 min",
+        "20 min",
+        "30 min",
+        "60 min",
+        "90 min",
     ]
 
 
