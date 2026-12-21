@@ -112,41 +112,44 @@ def test_secplus2_command_type_unknown(sp2: Door, value: int) -> None:
     assert sp2.lib.dc_sp2_to_command_type(value, DEFAULT) == DEFAULT
 
 
-@pytest.mark.parametrize(("value", "name"), BATTERY_STATE.items())
-def test_battery_state_name(sp2: Door, value: int, name: str) -> None:
-    assert sp2.lib.dc_battery_state_name(value).decode() == name
+# Rows of (enum, value, name) for each build the enums are in; dc_enum_name() keys them by type
+SP2_NAMED = [
+    *(("BatteryState", value, name) for value, name in BATTERY_STATE.items()),
+    *(("TtcState", value, name) for value, name in TTC_STATE.items()),
+    *(
+        ("secplus2::CommandType", value, name)
+        for value, name in SECPLUS2_COMMAND_TYPE.items()
+    ),
+]
+SP2_UNLISTED = [
+    *(("BatteryState", value) for value in BATTERY_STATE_UNLISTED),
+    *(("TtcState", value) for value in TTC_STATE_UNLISTED),
+    *(("secplus2::CommandType", value) for value in SECPLUS2_COMMAND_TYPE_UNLISTED),
+]
+SP1_NAMED = [
+    ("secplus1::CommandType", value, name)
+    for value, name in SECPLUS1_COMMAND_TYPE.items()
+]
+SP1_UNLISTED = [
+    ("secplus1::CommandType", value) for value in SECPLUS1_COMMAND_TYPE_UNLISTED
+]
 
 
-@pytest.mark.parametrize("value", BATTERY_STATE_UNLISTED)
-def test_battery_state_name_unlisted(sp2: Door, value: int) -> None:
-    assert sp2.lib.dc_battery_state_name(value).decode() == "UNKNOWN"
+@pytest.mark.parametrize(("enum", "value", "name"), SP2_NAMED)
+def test_name(sp2: Door, enum: str, value: int, name: str) -> None:
+    assert sp2.lib.dc_enum_name(enum.encode(), value).decode() == name
 
 
-@pytest.mark.parametrize(("value", "name"), TTC_STATE.items())
-def test_ttc_state_name(sp2: Door, value: int, name: str) -> None:
-    assert sp2.lib.dc_ttc_state_name(value).decode() == name
+@pytest.mark.parametrize(("enum", "value"), SP2_UNLISTED)
+def test_name_unlisted(sp2: Door, enum: str, value: int) -> None:
+    assert sp2.lib.dc_enum_name(enum.encode(), value).decode() == "UNKNOWN"
 
 
-@pytest.mark.parametrize("value", TTC_STATE_UNLISTED)
-def test_ttc_state_name_unlisted(sp2: Door, value: int) -> None:
-    assert sp2.lib.dc_ttc_state_name(value).decode() == "UNKNOWN"
+@pytest.mark.parametrize(("enum", "value", "name"), SP1_NAMED)
+def test_secplus1_name(sp1: Door, enum: str, value: int, name: str) -> None:
+    assert sp1.lib.dc_enum_name(enum.encode(), value).decode() == name
 
 
-@pytest.mark.parametrize(("value", "name"), SECPLUS1_COMMAND_TYPE.items())
-def test_secplus1_command_type_name(sp1: Door, value: int, name: str) -> None:
-    assert sp1.lib.dc_sp1_command_type_name(value).decode() == name
-
-
-@pytest.mark.parametrize("value", SECPLUS1_COMMAND_TYPE_UNLISTED)
-def test_secplus1_command_type_name_unlisted(sp1: Door, value: int) -> None:
-    assert sp1.lib.dc_sp1_command_type_name(value).decode() == "UNKNOWN"
-
-
-@pytest.mark.parametrize(("value", "name"), SECPLUS2_COMMAND_TYPE.items())
-def test_secplus2_command_type_name(sp2: Door, value: int, name: str) -> None:
-    assert sp2.lib.dc_sp2_command_type_name(value).decode() == name
-
-
-@pytest.mark.parametrize("value", SECPLUS2_COMMAND_TYPE_UNLISTED)
-def test_secplus2_command_type_name_unlisted(sp2: Door, value: int) -> None:
-    assert sp2.lib.dc_sp2_command_type_name(value).decode() == "UNKNOWN"
+@pytest.mark.parametrize(("enum", "value"), SP1_UNLISTED)
+def test_secplus1_name_unlisted(sp1: Door, enum: str, value: int) -> None:
+    assert sp1.lib.dc_enum_name(enum.encode(), value).decode() == "UNKNOWN"

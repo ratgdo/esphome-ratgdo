@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
@@ -65,6 +66,21 @@
 namespace esphome::ratgdo {
 namespace detail {
 
+    // Whether values run 0, 1, 2, ... so each one is its own index into the names; the last may be
+    // any larger value, a sentinel such as UNKNOWN = 0xff, which still gets the last name
+    constexpr bool enum_is_dense(std::initializer_list<int> values)
+    {
+        int index = 0;
+        const int last = static_cast<int>(values.size()) - 1;
+        for (int value : values) {
+            if (value != index && !(index == last && value > last)) {
+                return false;
+            }
+            ++index;
+        }
+        return true;
+    }
+
     // Name index of names, which holds count names, or UNKNOWN if index is past the end. Out of
     // line, so every ENUM and ENUM_SPARSE shares one copy of the walk.
     __attribute__((noinline)) inline ENUM_STR_RET enum_string(const char* names, uint8_t count, uint8_t index)
@@ -96,6 +112,9 @@ namespace detail {
         FOR_EACH(ENUM_VARIANT, name, __VA_ARGS__)                                                        \
     };                                                                                                   \
     static_assert(sizeof(type) == 1, "ENUM() requires uint8_t type; use ENUM_SPARSE() for wider types"); \
+    static_assert(::esphome::ratgdo::detail::enum_is_dense(                                              \
+                      { FOR_EACH(VALUE_ENTRY, name, __VA_ARGS__) }),                                     \
+        #name ": ENUM() values must run 0, 1, 2, ... (the last may be larger); use ENUM_SPARSE()");      \
     inline ENUM_STR_RET                                                                                  \
     name##_to_string(name _e)                                                                            \
     {                                                                                                    \
