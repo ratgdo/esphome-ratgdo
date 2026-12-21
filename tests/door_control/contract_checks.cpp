@@ -1,6 +1,7 @@
 // Compile-time checks that DoorProtocolContract (door_protocol.h) rejects what it is meant to: each
 // probe below breaks one requirement of an otherwise valid protocol, so a contract weakened by an
-// edit fails this file's build in every door_control variant.
+// edit fails this file's build in every door_control variant. A hook added to the contract is added to
+// Probe, with a check for each way of getting it wrong.
 // Nothing here is called at run time.
 
 #include "door_protocol.h"
@@ -15,148 +16,42 @@ struct ProbeDoor { };
 template <typename T>
 constexpr bool valid = DoorProtocolContract<T, ProbeDoor>;
 
-// Every hook function, valid: one struct each, so a probe can leave one out
-struct PressSkipped {
-    void door_press_skipped() { }
-};
-struct OutputFor {
-    static constexpr bool has_output_for(DoorAction) { return false; }
-};
-struct PressUnanswered {
-    template <typename Door>
-    static bool press_unanswered(Door&) { return false; }
-};
-struct StateAhead {
-    template <typename Door>
-    static DoorState door_state_ahead(Door&) { return DoorState::UNKNOWN; }
-};
-struct StateReceived {
-    template <typename Door>
-    static void door_state_received(Door&, DoorState, bool) { }
-};
-struct EndInferred {
-    template <typename Door>
-    static void encoder_end_inferred(Door&, DoorState) { }
-};
-struct MultiPress {
-    template <typename Door>
-    static bool multi_press(Door&, DoorAction, DoorAction) { return false; }
-};
-struct CancelRerun {
-    template <typename Door>
-    static void cancel_rerun(Door&) { }
-};
-struct MovePressReverses {
-    template <typename Door>
-    static bool move_press_reverses(Door&, float, float) { return false; }
-};
-struct StopPressReversed {
-    template <typename Door>
-    static bool stop_press_reversed(Door&, DoorState, DoorPending) { return false; }
-};
-struct StopWaitOnEncoder {
-    template <typename Door>
-    static bool stop_wait_on_encoder(Door&, uint32_t&) { return false; }
-};
-struct CorrectionDirSet {
-    template <typename Door>
-    static void correction_dir_set(Door&, DoorPending) { }
-};
-struct PressCalledOff {
-    template <typename Door>
-    static void press_called_off_moving(Door&) { }
-};
-struct CloseAfterStop {
-    template <typename Door>
-    static bool close_after_stop(Door&) { return false; }
-};
-struct MoveStarted {
-    template <typename Door>
-    static void encoder_move_started(Door&) { }
-};
-struct EncoderStopped {
-    template <typename Door>
-    static void encoder_stopped(Door&) { }
-};
-struct StateFirst {
-    template <typename Door>
-    static void encoder_state_first(Door&, DoorState) { }
-};
-struct OwnsEnds {
-    template <typename Door>
-    static bool encoder_owns_ends(Door&) { return false; }
-};
-struct ReportsMotion {
-    template <typename Door>
-    static bool encoder_reports_motion(Door&, bool) { return false; }
-};
-struct ArrivedMs {
-    template <typename Door>
-    static uint32_t move_arrived_ms(Door&, uint32_t) { return 0; }
-};
-struct StartedMs {
-    template <typename Door>
-    static uint32_t move_started_ms(Door&, uint32_t) { return 0; }
-};
-struct FirstSteps {
-    template <typename Door>
-    static bool move_first_steps(Door&) { return false; }
-};
-struct TogglePending {
-    template <typename Door>
-    static bool toggle_pending(Door&) { return false; }
-};
-struct DirLearned {
-    template <typename Door>
-    static void encoder_direction_learned(Door&, bool) { }
-};
-struct DirKnown {
-    template <typename Door>
-    static bool encoder_direction_known(Door&) { return false; }
-};
-struct DirLoaded {
-    template <typename Door>
-    static void encoder_direction_loaded(Door&, uint8_t) { }
-};
-struct OffBottom {
-    template <typename Door>
-    static bool encoder_off_the_bottom(Door&) { return false; }
-};
-struct CorrectionGoesWay {
-    template <typename Door>
-    static bool correction_goes_way(Door&, DoorPending, DoorAction) { return false; }
-};
-struct CorrectionCalledOff {
-    template <typename Door>
-    static void correction_called_off(Door&) { }
-};
-struct CorrectDirection {
-    template <typename Door>
-    static void correct_direction(Door&, DoorState, int8_t, bool) { }
-};
-struct ObstructionChecked {
-    template <typename Door>
-    static void obstruction_checked(Door&, uint32_t) { }
-};
-struct PinObstructionState {
-    template <typename Door>
-    static ObstructionState pin_obstruction_state(Door&, bool) { return ObstructionState::UNKNOWN; }
-};
-struct Hooks : PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-
-// Every flag, valid for this build
-struct Flags {
-    static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-    static constexpr bool REPORTS_PRESS_SENT = true;
-    static constexpr bool STOP_WAIT_FROM_SEND = false;
-    static constexpr bool REPORTS_STOPS = true;
-    static constexpr bool LEARNS_ENCODER_DIRECTION = true;
-    static constexpr bool CLOSED_MARK = false;
-};
-
-// A valid protocol for this build, its flags given as template arguments: each probe changes one
+// A valid protocol for this build: every hook and flag. Each check below derives from it and declares
+// one member again, which hides the valid one; two flags the contract ties together are arguments
 template <bool STOP_FROM_SEND = false, bool REPORTS_SENT = true>
-struct Probe : Hooks {
+struct Probe {
+    void door_press_skipped() { }
+    static constexpr bool has_output_for(DoorAction) { return false; }
+    static bool press_unanswered(auto&) { return false; }
+    static DoorState door_state_ahead(auto&) { return DoorState::UNKNOWN; }
+    static void door_state_received(auto&, DoorState, bool) { }
+    static void encoder_end_inferred(auto&, DoorState) { }
+    static bool multi_press(auto&, DoorAction, DoorAction) { return false; }
+    static void cancel_rerun(auto&) { }
+    static bool move_press_reverses(auto&, float, float) { return false; }
+    static bool stop_press_reversed(auto&, DoorState, DoorPending) { return false; }
+    static bool stop_wait_on_encoder(auto&, uint32_t&) { return false; }
+    static void correction_dir_set(auto&, DoorPending) { }
+    static void press_called_off_moving(auto&) { }
+    static bool close_after_stop(auto&) { return false; }
+    static void encoder_move_started(auto&) { }
+    static void encoder_stopped(auto&) { }
+    static void encoder_state_first(auto&, DoorState) { }
+    static bool encoder_owns_ends(auto&) { return false; }
+    static bool encoder_reports_motion(auto&, bool) { return false; }
+    static uint32_t move_arrived_ms(auto&, uint32_t) { return 0; }
+    static uint32_t move_started_ms(auto&, uint32_t) { return 0; }
+    static bool move_first_steps(auto&) { return false; }
+    static bool toggle_pending(auto&) { return false; }
+    static void encoder_direction_learned(auto&, bool) { }
+    static bool encoder_direction_known(auto&) { return false; }
+    static void encoder_direction_loaded(auto&, uint8_t) { }
+    static bool encoder_off_the_bottom(auto&) { return false; }
+    static bool correction_goes_way(auto&, DoorPending, DoorAction) { return false; }
+    static void correction_called_off(auto&) { }
+    static void correct_direction(auto&, DoorState, int8_t, bool) { }
+    static void obstruction_checked(auto&, uint32_t) { }
+    static ObstructionState pin_obstruction_state(auto&, bool) { return ObstructionState::UNKNOWN; }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
     static constexpr bool REPORTS_PRESS_SENT = REPORTS_SENT;
     static constexpr bool STOP_WAIT_FROM_SEND = STOP_FROM_SEND;
@@ -166,697 +61,193 @@ struct Probe : Hooks {
     static constexpr uint32_t STOP_ANSWER_WAIT_MS = 3000;
 };
 
-// The positive controls: the baseline passes, so each probe below fails for its own reason
-static_assert(valid<Probe<>>, "a protocol with every hook satisfies the contract");
-struct AllHooksAndFlags : Hooks, Flags { };
-static_assert(valid<AllHooksAndFlags>, "the hooks and flags above satisfy the contract");
+// A protocol valid but for the members given, which must fail the contract; why is the rule it breaks
+#define REJECTS(name, why, ...) \
+    struct name : Probe<> {     \
+        __VA_ARGS__             \
+    };                          \
+    static_assert(!valid<name>, why)
+// The same with a hook or a flag left out: no default stands in for it
+#define REJECTS_MISSING(member) REJECTS(Missing_##member, "a missing " #member " must fail the contract", static void member() = delete;)
+
+// The positive controls: the baseline passes, so each check below fails for its own reason
+static_assert(valid<Probe<>>, "a protocol with every hook and flag satisfies the contract");
 // Waiting from the send, with its constant and the presses reported, is valid
 static_assert(valid<Probe<true>>, "waiting from the send with presses reported satisfies the contract");
+// The constant is needed only when waiting from the send
+struct NoWaitConstant : Probe<> {
+    static void STOP_ANSWER_WAIT_MS() = delete;
+};
+static_assert(valid<NoWaitConstant>, "without waiting from the send, STOP_ANSWER_WAIT_MS is not needed");
 
-// A hook function left out: no default stands in for it
-struct NoPressSkipped : Flags, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoPressSkipped>, "a missing door_press_skipped() must fail the contract");
-struct NoOutputFor : Flags, PressSkipped, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoOutputFor>, "a missing has_output_for() must fail the contract");
-struct NoPressUnanswered : Flags, PressSkipped, OutputFor, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoPressUnanswered>, "a missing press_unanswered() must fail the contract");
-struct NoStateAhead : Flags, PressSkipped, OutputFor, PressUnanswered, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoStateAhead>, "a missing door_state_ahead() must fail the contract");
-struct NoStateReceived : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoStateReceived>, "a missing door_state_received() must fail the contract");
-struct NoEndInferred : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoEndInferred>, "a missing encoder_end_inferred() must fail the contract");
-struct NoMultiPress : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoMultiPress>, "a missing multi_press() must fail the contract");
-struct NoCancelRerun : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoCancelRerun>, "a missing cancel_rerun() must fail the contract");
-struct NoMovePressReverses : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoMovePressReverses>, "a missing move_press_reverses() must fail the contract");
-struct NoStopPressReversed : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoStopPressReversed>, "a missing stop_press_reversed() must fail the contract");
-struct NoStopWaitOnEncoder : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoStopWaitOnEncoder>, "a missing stop_wait_on_encoder() must fail the contract");
-struct NoCorrectionDirSet : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoCorrectionDirSet>, "a missing correction_dir_set() must fail the contract");
-struct NoPressCalledOff : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoPressCalledOff>, "a missing press_called_off_moving() must fail the contract");
-struct NoCloseAfterStop : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoCloseAfterStop>, "a missing close_after_stop() must fail the contract");
-struct NoMoveStarted : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoMoveStarted>, "a missing encoder_move_started() must fail the contract");
-struct NoEncoderStopped : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoEncoderStopped>, "a missing encoder_stopped() must fail the contract");
-struct NoStateFirst : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoStateFirst>, "a missing encoder_state_first() must fail the contract");
-struct NoOwnsEnds : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoOwnsEnds>, "a missing encoder_owns_ends() must fail the contract");
-struct NoReportsMotion : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoReportsMotion>, "a missing encoder_reports_motion() must fail the contract");
-struct NoArrivedMs : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoArrivedMs>, "a missing move_arrived_ms() must fail the contract");
-struct NoStartedMs : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoStartedMs>, "a missing move_started_ms() must fail the contract");
-struct NoFirstSteps : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoFirstSteps>, "a missing move_first_steps() must fail the contract");
-struct NoTogglePending : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoTogglePending>, "a missing toggle_pending() must fail the contract");
-struct NoDirLearned : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoDirLearned>, "a missing encoder_direction_learned() must fail the contract");
-struct NoDirKnown : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoDirKnown>, "a missing encoder_direction_known() must fail the contract");
-struct NoDirLoaded : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoDirLoaded>, "a missing encoder_direction_loaded() must fail the contract");
-struct NoOffBottom : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoOffBottom>, "a missing encoder_off_the_bottom() must fail the contract");
-struct NoCorrectionGoesWay : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionCalledOff, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoCorrectionGoesWay>, "a missing correction_goes_way() must fail the contract");
-struct NoCorrectionCalledOff : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectDirection, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoCorrectionCalledOff>, "a missing correction_called_off() must fail the contract");
-struct NoCorrectDirection : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, ObstructionChecked, PinObstructionState { };
-static_assert(!valid<NoCorrectDirection>, "a missing correct_direction() must fail the contract");
-struct NoObstructionChecked : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, PinObstructionState { };
-static_assert(!valid<NoObstructionChecked>, "a missing obstruction_checked() must fail the contract");
-struct NoPinObstructionState : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection, ObstructionChecked { };
-static_assert(!valid<NoPinObstructionState>, "a missing pin_obstruction_state() must fail the contract");
+// A hook function left out
+REJECTS_MISSING(door_press_skipped);
+REJECTS_MISSING(has_output_for);
+REJECTS_MISSING(press_unanswered);
+REJECTS_MISSING(door_state_ahead);
+REJECTS_MISSING(door_state_received);
+REJECTS_MISSING(encoder_end_inferred);
+REJECTS_MISSING(multi_press);
+REJECTS_MISSING(cancel_rerun);
+REJECTS_MISSING(move_press_reverses);
+REJECTS_MISSING(stop_press_reversed);
+REJECTS_MISSING(stop_wait_on_encoder);
+REJECTS_MISSING(correction_dir_set);
+REJECTS_MISSING(press_called_off_moving);
+REJECTS_MISSING(close_after_stop);
+REJECTS_MISSING(encoder_move_started);
+REJECTS_MISSING(encoder_stopped);
+REJECTS_MISSING(encoder_state_first);
+REJECTS_MISSING(encoder_owns_ends);
+REJECTS_MISSING(encoder_reports_motion);
+REJECTS_MISSING(move_arrived_ms);
+REJECTS_MISSING(move_started_ms);
+REJECTS_MISSING(move_first_steps);
+REJECTS_MISSING(toggle_pending);
+REJECTS_MISSING(encoder_direction_learned);
+REJECTS_MISSING(encoder_direction_known);
+REJECTS_MISSING(encoder_direction_loaded);
+REJECTS_MISSING(encoder_off_the_bottom);
+REJECTS_MISSING(correction_goes_way);
+REJECTS_MISSING(correction_called_off);
+REJECTS_MISSING(correct_direction);
+REJECTS_MISSING(obstruction_checked);
+REJECTS_MISSING(pin_obstruction_state);
 
 // A hook function with the wrong result
-struct OutputForNotBool : Probe<> {
-    static constexpr int has_output_for(DoorAction) { return 0; }
-};
-static_assert(!valid<OutputForNotBool>, "has_output_for() must return bool");
-struct UnansweredNotBool : Probe<> {
-    template <typename Door>
-    static int press_unanswered(Door&) { return 0; }
-};
-static_assert(!valid<UnansweredNotBool>, "press_unanswered() must return bool");
-struct StateAheadNotState : Probe<> {
-    template <typename Door>
-    static int door_state_ahead(Door&) { return 0; }
-};
-static_assert(!valid<StateAheadNotState>, "door_state_ahead() must return a DoorState");
-struct ReceivedNotVoid : Probe<> {
-    template <typename Door>
-    static bool door_state_received(Door&, DoorState, bool) { return false; }
-};
-static_assert(!valid<ReceivedNotVoid>, "door_state_received() must return void");
-struct InferredNotVoid : Probe<> {
-    template <typename Door>
-    static bool encoder_end_inferred(Door&, DoorState) { return false; }
-};
-static_assert(!valid<InferredNotVoid>, "encoder_end_inferred() must return void");
-struct MultiPressNotBool : Probe<> {
-    template <typename Door>
-    static int multi_press(Door&, DoorAction, DoorAction) { return 0; }
-};
-static_assert(!valid<MultiPressNotBool>, "multi_press() must return bool");
-struct MovePressNotBool : Probe<> {
-    template <typename Door>
-    static int move_press_reverses(Door&, float, float) { return 0; }
-};
-static_assert(!valid<MovePressNotBool>, "move_press_reverses() must return bool");
-struct StopPressNotBool : Probe<> {
-    template <typename Door>
-    static int stop_press_reversed(Door&, DoorState, DoorPending) { return 0; }
-};
-static_assert(!valid<StopPressNotBool>, "stop_press_reversed() must return bool");
-struct CancelRerunNotVoid : Probe<> {
-    template <typename Door>
-    static bool cancel_rerun(Door&) { return false; }
-};
-static_assert(!valid<CancelRerunNotVoid>, "cancel_rerun() must return void");
-struct DirLearnedWrongResult : Probe<> {
-    template <typename Door>
-    static bool encoder_direction_learned(Door&, bool) { return false; }
-};
-static_assert(!valid<DirLearnedWrongResult>, "encoder_direction_learned() must return void");
-struct DirKnownWrongResult : Probe<> {
-    template <typename Door>
-    static int encoder_direction_known(Door&) { return 0; }
-};
-static_assert(!valid<DirKnownWrongResult>, "encoder_direction_known() must return bool");
-struct DirLoadedWrongResult : Probe<> {
-    template <typename Door>
-    static bool encoder_direction_loaded(Door&, uint8_t) { return false; }
-};
-static_assert(!valid<DirLoadedWrongResult>, "encoder_direction_loaded() must return void");
-struct OffBottomWrongResult : Probe<> {
-    template <typename Door>
-    static int encoder_off_the_bottom(Door&) { return 0; }
-};
-static_assert(!valid<OffBottomWrongResult>, "encoder_off_the_bottom() must return bool");
-struct StateFirstWrongResult : Probe<> {
-    template <typename Door>
-    static bool encoder_state_first(Door&, DoorState) { return false; }
-};
-static_assert(!valid<StateFirstWrongResult>, "encoder_state_first() must return void");
-struct OwnsEndsWrongResult : Probe<> {
-    template <typename Door>
-    static int encoder_owns_ends(Door&) { return 0; }
-};
-static_assert(!valid<OwnsEndsWrongResult>, "encoder_owns_ends() must return bool");
-struct ReportsMotionWrongResult : Probe<> {
-    template <typename Door>
-    static int encoder_reports_motion(Door&, bool) { return 0; }
-};
-static_assert(!valid<ReportsMotionWrongResult>, "encoder_reports_motion() must return bool");
-struct ArrivedMsWrongResult : Probe<> {
-    template <typename Door>
-    static bool move_arrived_ms(Door&, uint32_t) { return false; }
-};
-static_assert(!valid<ArrivedMsWrongResult>, "move_arrived_ms() must return uint32_t");
-struct StartedMsWrongResult : Probe<> {
-    template <typename Door>
-    static bool move_started_ms(Door&, uint32_t) { return false; }
-};
-static_assert(!valid<StartedMsWrongResult>, "move_started_ms() must return uint32_t");
-struct FirstStepsWrongResult : Probe<> {
-    template <typename Door>
-    static int move_first_steps(Door&) { return 0; }
-};
-static_assert(!valid<FirstStepsWrongResult>, "move_first_steps() must return bool");
-struct TogglePendingWrongResult : Probe<> {
-    template <typename Door>
-    static int toggle_pending(Door&) { return 0; }
-};
-static_assert(!valid<TogglePendingWrongResult>, "toggle_pending() must return bool");
-struct StopWaitOnEncoderWrongResult : Probe<> {
-    template <typename Door>
-    static int stop_wait_on_encoder(Door&, uint32_t&) { return 0; }
-};
-static_assert(!valid<StopWaitOnEncoderWrongResult>, "stop_wait_on_encoder() must return bool");
-struct CorrectionDirSetWrongResult : Probe<> {
-    template <typename Door>
-    static bool correction_dir_set(Door&, DoorPending) { return false; }
-};
-static_assert(!valid<CorrectionDirSetWrongResult>, "correction_dir_set() must return void");
-struct PressCalledOffWrongResult : Probe<> {
-    template <typename Door>
-    static bool press_called_off_moving(Door&) { return false; }
-};
-static_assert(!valid<PressCalledOffWrongResult>, "press_called_off_moving() must return void");
-struct CloseAfterStopWrongResult : Probe<> {
-    template <typename Door>
-    static int close_after_stop(Door&) { return 0; }
-};
-static_assert(!valid<CloseAfterStopWrongResult>, "close_after_stop() must return bool");
-struct MoveStartedWrongResult : Probe<> {
-    template <typename Door>
-    static bool encoder_move_started(Door&) { return false; }
-};
-static_assert(!valid<MoveStartedWrongResult>, "encoder_move_started() must return void");
-struct EncoderStoppedWrongResult : Probe<> {
-    template <typename Door>
-    static bool encoder_stopped(Door&) { return false; }
-};
-static_assert(!valid<EncoderStoppedWrongResult>, "encoder_stopped() must return void");
-struct CorrectionGoesWayWrongResult : Probe<> {
-    template <typename Door>
-    static int correction_goes_way(Door&, DoorPending, DoorAction) { return 0; }
-};
-static_assert(!valid<CorrectionGoesWayWrongResult>, "correction_goes_way() must return bool");
-struct CorrectionCalledOffWrongResult : Probe<> {
-    template <typename Door>
-    static bool correction_called_off(Door&) { return false; }
-};
-static_assert(!valid<CorrectionCalledOffWrongResult>, "correction_called_off() must return void");
-struct CorrectDirectionWrongResult : Probe<> {
-    template <typename Door>
-    static bool correct_direction(Door&, DoorState, int8_t, bool) { return false; }
-};
-static_assert(!valid<CorrectDirectionWrongResult>, "correct_direction() must return void");
-struct ObstructionCheckedWrongResult : Probe<> {
-    template <typename Door>
-    static bool obstruction_checked(Door&, uint32_t) { return false; }
-};
-static_assert(!valid<ObstructionCheckedWrongResult>, "obstruction_checked() must return void");
-struct PinObstructionStateWrongResult : Probe<> {
-    template <typename Door>
-    static int pin_obstruction_state(Door&, bool) { return 0; }
-};
-static_assert(!valid<PinObstructionStateWrongResult>, "pin_obstruction_state() must return ObstructionState");
+REJECTS(OutputForNotBool, "has_output_for() must return bool", static constexpr int has_output_for(DoorAction) { return 0; });
+REJECTS(UnansweredNotBool, "press_unanswered() must return bool", static int press_unanswered(auto&) { return 0; });
+REJECTS(StateAheadNotState, "door_state_ahead() must return a DoorState", static int door_state_ahead(auto&) { return 0; });
+REJECTS(ReceivedNotVoid, "door_state_received() must return void", static bool door_state_received(auto&, DoorState, bool) { return false; });
+REJECTS(InferredNotVoid, "encoder_end_inferred() must return void", static bool encoder_end_inferred(auto&, DoorState) { return false; });
+REJECTS(MultiPressNotBool, "multi_press() must return bool", static int multi_press(auto&, DoorAction, DoorAction) { return 0; });
+REJECTS(MovePressNotBool, "move_press_reverses() must return bool", static int move_press_reverses(auto&, float, float) { return 0; });
+REJECTS(StopPressNotBool, "stop_press_reversed() must return bool", static int stop_press_reversed(auto&, DoorState, DoorPending) { return 0; });
+REJECTS(CancelRerunNotVoid, "cancel_rerun() must return void", static bool cancel_rerun(auto&) { return false; });
+REJECTS(DirLearnedWrongResult, "encoder_direction_learned() must return void", static bool encoder_direction_learned(auto&, bool) { return false; });
+REJECTS(DirKnownWrongResult, "encoder_direction_known() must return bool", static int encoder_direction_known(auto&) { return 0; });
+REJECTS(DirLoadedWrongResult, "encoder_direction_loaded() must return void", static bool encoder_direction_loaded(auto&, uint8_t) { return false; });
+REJECTS(OffBottomWrongResult, "encoder_off_the_bottom() must return bool", static int encoder_off_the_bottom(auto&) { return 0; });
+REJECTS(StateFirstWrongResult, "encoder_state_first() must return void", static bool encoder_state_first(auto&, DoorState) { return false; });
+REJECTS(OwnsEndsWrongResult, "encoder_owns_ends() must return bool", static int encoder_owns_ends(auto&) { return 0; });
+REJECTS(ReportsMotionWrongResult, "encoder_reports_motion() must return bool", static int encoder_reports_motion(auto&, bool) { return 0; });
+REJECTS(ArrivedMsWrongResult, "move_arrived_ms() must return uint32_t", static bool move_arrived_ms(auto&, uint32_t) { return false; });
+REJECTS(StartedMsWrongResult, "move_started_ms() must return uint32_t", static bool move_started_ms(auto&, uint32_t) { return false; });
+REJECTS(FirstStepsWrongResult, "move_first_steps() must return bool", static int move_first_steps(auto&) { return 0; });
+REJECTS(TogglePendingWrongResult, "toggle_pending() must return bool", static int toggle_pending(auto&) { return 0; });
+REJECTS(StopWaitOnEncoderWrongResult, "stop_wait_on_encoder() must return bool", static int stop_wait_on_encoder(auto&, uint32_t&) { return 0; });
+REJECTS(CorrectionDirSetWrongResult, "correction_dir_set() must return void", static bool correction_dir_set(auto&, DoorPending) { return false; });
+REJECTS(PressCalledOffWrongResult, "press_called_off_moving() must return void", static bool press_called_off_moving(auto&) { return false; });
+REJECTS(CloseAfterStopWrongResult, "close_after_stop() must return bool", static int close_after_stop(auto&) { return 0; });
+REJECTS(MoveStartedWrongResult, "encoder_move_started() must return void", static bool encoder_move_started(auto&) { return false; });
+REJECTS(EncoderStoppedWrongResult, "encoder_stopped() must return void", static bool encoder_stopped(auto&) { return false; });
+REJECTS(CorrectionGoesWayWrongResult, "correction_goes_way() must return bool", static int correction_goes_way(auto&, DoorPending, DoorAction) { return 0; });
+REJECTS(CorrectionCalledOffWrongResult, "correction_called_off() must return void", static bool correction_called_off(auto&) { return false; });
+REJECTS(CorrectDirectionWrongResult, "correct_direction() must return void", static bool correct_direction(auto&, DoorState, int8_t, bool) { return false; });
+REJECTS(ObstructionCheckedWrongResult, "obstruction_checked() must return void", static bool obstruction_checked(auto&, uint32_t) { return false; });
+REJECTS(PinObstructionStateWrongResult, "pin_obstruction_state() must return ObstructionState", static int pin_obstruction_state(auto&, bool) { return 0; });
 
 // A hook without the arguments DoorControl gives it
-struct StateReceivedNoSource : Probe<> {
-    template <typename Door>
-    static void door_state_received(Door&, DoorState) { }
-};
-static_assert(!valid<StateReceivedNoSource>, "door_state_received() must take whether the state came from the opener");
-struct MultiPressNoPress : Probe<> {
-    template <typename Door>
-    static bool multi_press(Door&, DoorAction) { return false; }
-};
-static_assert(!valid<MultiPressNoPress>, "multi_press() must take the press as well as the command");
-struct StopPressNoNext : Probe<> {
-    template <typename Door>
-    static bool stop_press_reversed(Door&, DoorState) { return false; }
-};
-static_assert(!valid<StopPressNoNext>, "stop_press_reversed() must take what waits behind the STOP");
-struct MovePressNoPosition : Probe<> {
-    template <typename Door>
-    static bool move_press_reverses(Door&, float) { return false; }
-};
-static_assert(!valid<MovePressNoPosition>, "move_press_reverses() must take the position as well as the delta");
-struct CancelRerunExtraArg : Probe<> {
-    template <typename Door>
-    static void cancel_rerun(Door&, DoorAction) { }
-};
-static_assert(!valid<CancelRerunExtraArg>, "cancel_rerun() must take only the door");
-struct DirLearnedWrongArgs : Probe<> {
-    template <typename Door>
-    static void encoder_direction_learned(Door&) { }
-};
-static_assert(!valid<DirLearnedWrongArgs>, "encoder_direction_learned() must take (Door&, bool)");
-struct DirKnownWrongArgs : Probe<> {
-    template <typename Door>
-    static bool encoder_direction_known(Door&, DoorState) { return false; }
-};
-static_assert(!valid<DirKnownWrongArgs>, "encoder_direction_known() must take (Door&)");
-struct DirLoadedWrongArgs : Probe<> {
-    template <typename Door>
-    static void encoder_direction_loaded(Door&) { }
-};
-static_assert(!valid<DirLoadedWrongArgs>, "encoder_direction_loaded() must take (Door&, uint8_t)");
-struct OffBottomWrongArgs : Probe<> {
-    template <typename Door>
-    static bool encoder_off_the_bottom(Door&, DoorState) { return false; }
-};
-static_assert(!valid<OffBottomWrongArgs>, "encoder_off_the_bottom() must take (Door&)");
-struct StateFirstWrongArgs : Probe<> {
-    template <typename Door>
-    static void encoder_state_first(Door&) { }
-};
-static_assert(!valid<StateFirstWrongArgs>, "encoder_state_first() must take (Door&, DoorState)");
-struct OwnsEndsWrongArgs : Probe<> {
-    template <typename Door>
-    static bool encoder_owns_ends(Door&, DoorState) { return false; }
-};
-static_assert(!valid<OwnsEndsWrongArgs>, "encoder_owns_ends() must take (Door&)");
-struct ReportsMotionWrongArgs : Probe<> {
-    template <typename Door>
-    static bool encoder_reports_motion(Door&) { return false; }
-};
-static_assert(!valid<ReportsMotionWrongArgs>, "encoder_reports_motion() must take whether the count is calibrated");
-struct ArrivedMsWrongArgs : Probe<> {
-    template <typename Door>
-    static uint32_t move_arrived_ms(Door&) { return 0; }
-};
-static_assert(!valid<ArrivedMsWrongArgs>, "move_arrived_ms() must take (Door&, uint32_t)");
-struct StartedMsWrongArgs : Probe<> {
-    template <typename Door>
-    static uint32_t move_started_ms(Door&) { return 0; }
-};
-static_assert(!valid<StartedMsWrongArgs>, "move_started_ms() must take (Door&, uint32_t)");
-struct FirstStepsWrongArgs : Probe<> {
-    template <typename Door>
-    static bool move_first_steps(Door&, DoorState) { return false; }
-};
-static_assert(!valid<FirstStepsWrongArgs>, "move_first_steps() must take (Door&)");
-struct TogglePendingWrongArgs : Probe<> {
-    template <typename Door>
-    static bool toggle_pending(Door&, DoorState) { return false; }
-};
-static_assert(!valid<TogglePendingWrongArgs>, "toggle_pending() must take (Door&)");
-struct StopWaitOnEncoderNoExpiry : Probe<> {
-    template <typename Door>
-    static bool stop_wait_on_encoder(Door&) { return false; }
-};
-static_assert(!valid<StopWaitOnEncoderNoExpiry>, "stop_wait_on_encoder() must take the expiry to lengthen");
-struct StopWaitOnEncoderExpiryByValue : Probe<> {
-    template <typename Door>
-    static bool stop_wait_on_encoder(Door&, uint32_t) { return false; }
-};
-static_assert(!valid<StopWaitOnEncoderExpiryByValue>, "stop_wait_on_encoder() must take the expiry by reference");
-struct ReportsMotionMutableRef : Probe<> {
-    template <typename Door>
-    static bool encoder_reports_motion(Door&, bool&) { return false; }
-};
-static_assert(!valid<ReportsMotionMutableRef>, "encoder_reports_motion() must take calibrated by value or const reference");
-struct ArrivedMsMutableRef : Probe<> {
-    template <typename Door>
-    static uint32_t move_arrived_ms(Door&, uint32_t&) { return 0; }
-};
-static_assert(!valid<ArrivedMsMutableRef>, "move_arrived_ms() must take now by value or const reference");
-struct StartedMsMutableRef : Probe<> {
-    template <typename Door>
-    static uint32_t move_started_ms(Door&, uint32_t&) { return 0; }
-};
-static_assert(!valid<StartedMsMutableRef>, "move_started_ms() must take now by value or const reference");
-struct StateFirstMutableRef : Probe<> {
-    template <typename Door>
-    static void encoder_state_first(Door&, DoorState&) { }
-};
-static_assert(!valid<StateFirstMutableRef>, "encoder_state_first() must take the state by value or const reference");
-struct StateReceivedStateMutableRef : Probe<> {
-    template <typename Door>
-    static void door_state_received(Door&, DoorState&, bool) { }
-};
-static_assert(!valid<StateReceivedStateMutableRef>, "door_state_received() must take the state by value or const reference");
-struct StateReceivedFromOpenerMutableRef : Probe<> {
-    template <typename Door>
-    static void door_state_received(Door&, DoorState, bool&) { }
-};
-static_assert(!valid<StateReceivedFromOpenerMutableRef>, "door_state_received() must take from_opener by value or const reference");
-struct EndInferredMutableRef : Probe<> {
-    template <typename Door>
-    static void encoder_end_inferred(Door&, DoorState&) { }
-};
-static_assert(!valid<EndInferredMutableRef>, "encoder_end_inferred() must take the state by value or const reference");
-struct OutputForMutableRef : Probe<> {
-    static bool has_output_for(DoorAction&) { return false; }
-};
-static_assert(!valid<OutputForMutableRef>, "has_output_for() must take the action by value or const reference");
-struct MultiPressMutableRef : Probe<> {
-    template <typename Door>
-    static bool multi_press(Door&, DoorAction&, DoorAction) { return false; }
-};
-static_assert(!valid<MultiPressMutableRef>, "multi_press() must take the command by value or const reference");
-struct MultiPressPressMutableRef : Probe<> {
-    template <typename Door>
-    static bool multi_press(Door&, DoorAction, DoorAction&) { return false; }
-};
-static_assert(!valid<MultiPressPressMutableRef>, "multi_press() must take the press by value or const reference");
-struct MovePressReversesMutableRef : Probe<> {
-    template <typename Door>
-    static bool move_press_reverses(Door&, float&, float) { return false; }
-};
-static_assert(!valid<MovePressReversesMutableRef>, "move_press_reverses() must take delta by value or const reference");
-struct MovePressReversesPositionMutableRef : Probe<> {
-    template <typename Door>
-    static bool move_press_reverses(Door&, float, float&) { return false; }
-};
-static_assert(!valid<MovePressReversesPositionMutableRef>, "move_press_reverses() must take the position by value or const reference");
-struct StopPressReversedBeforeMutableRef : Probe<> {
-    template <typename Door>
-    static bool stop_press_reversed(Door&, DoorState&, DoorPending) { return false; }
-};
-static_assert(!valid<StopPressReversedBeforeMutableRef>, "stop_press_reversed() must take the state before by value or const reference");
-struct StopPressReversedMutableRef : Probe<> {
-    template <typename Door>
-    static bool stop_press_reversed(Door&, DoorState, DoorPending&) { return false; }
-};
-static_assert(!valid<StopPressReversedMutableRef>, "stop_press_reversed() must take the pending action by value or const reference");
-struct DirLearnedMutableRef : Probe<> {
-    template <typename Door>
-    static void encoder_direction_learned(Door&, bool&) { }
-};
-static_assert(!valid<DirLearnedMutableRef>, "encoder_direction_learned() must take flipped by value or const reference");
-struct DirLoadedMutableRef : Probe<> {
-    template <typename Door>
-    static void encoder_direction_loaded(Door&, uint8_t&) { }
-};
-static_assert(!valid<DirLoadedMutableRef>, "encoder_direction_loaded() must take the saved bits by value or const reference");
-struct CorrectionDirSetWrongArgs : Probe<> {
-    template <typename Door>
-    static void correction_dir_set(Door&) { }
-};
-static_assert(!valid<CorrectionDirSetWrongArgs>, "correction_dir_set() must take (Door&, DoorPending)");
-struct CorrectionDirSetMutableRef : Probe<> {
-    template <typename Door>
-    static void correction_dir_set(Door&, DoorPending&) { }
-};
-static_assert(!valid<CorrectionDirSetMutableRef>, "correction_dir_set() must take its DoorPending by value or const reference");
-struct PressCalledOffExtraArg : Probe<> {
-    template <typename Door>
-    static void press_called_off_moving(Door&, DoorState) { }
-};
-static_assert(!valid<PressCalledOffExtraArg>, "press_called_off_moving() must take only the door");
-struct CloseAfterStopExtraArg : Probe<> {
-    template <typename Door>
-    static bool close_after_stop(Door&, DoorState) { return false; }
-};
-static_assert(!valid<CloseAfterStopExtraArg>, "close_after_stop() must take only the door");
-struct MoveStartedExtraArg : Probe<> {
-    template <typename Door>
-    static void encoder_move_started(Door&, DoorState) { }
-};
-static_assert(!valid<MoveStartedExtraArg>, "encoder_move_started() must take only the door");
-struct EncoderStoppedExtraArg : Probe<> {
-    template <typename Door>
-    static void encoder_stopped(Door&, DoorState) { }
-};
-static_assert(!valid<EncoderStoppedExtraArg>, "encoder_stopped() must take only the door");
-struct CorrectionGoesWayWrongArgs : Probe<> {
-    template <typename Door>
-    static bool correction_goes_way(Door&, DoorPending) { return false; }
-};
-static_assert(!valid<CorrectionGoesWayWrongArgs>, "correction_goes_way() must take (Door&, DoorPending, DoorAction)");
-struct CorrectionGoesWay1MutableRef : Probe<> {
-    template <typename Door>
-    static bool correction_goes_way(Door&, DoorPending&, DoorAction) { return false; }
-};
-static_assert(!valid<CorrectionGoesWay1MutableRef>, "correction_goes_way() must take its DoorPending by value or const reference");
-struct CorrectionGoesWay2MutableRef : Probe<> {
-    template <typename Door>
-    static bool correction_goes_way(Door&, DoorPending, DoorAction&) { return false; }
-};
-static_assert(!valid<CorrectionGoesWay2MutableRef>, "correction_goes_way() must take its DoorAction by value or const reference");
-struct CorrectionCalledOffWrongArgs : Probe<> {
-    template <typename Door>
-    static void correction_called_off(Door&, DoorState) { }
-};
-static_assert(!valid<CorrectionCalledOffWrongArgs>, "correction_called_off() must take (Door&)");
-struct CorrectDirectionWrongArgs : Probe<> {
-    template <typename Door>
-    static void correct_direction(Door&, DoorState, int8_t) { }
-};
-static_assert(!valid<CorrectDirectionWrongArgs>, "correct_direction() must take (Door&, DoorState, int8_t, bool)");
-struct CorrectDirection1MutableRef : Probe<> {
-    template <typename Door>
-    static void correct_direction(Door&, DoorState&, int8_t, bool) { }
-};
-static_assert(!valid<CorrectDirection1MutableRef>, "correct_direction() must take its DoorState by value or const reference");
-struct CorrectDirection2MutableRef : Probe<> {
-    template <typename Door>
-    static void correct_direction(Door&, DoorState, int8_t&, bool) { }
-};
-static_assert(!valid<CorrectDirection2MutableRef>, "correct_direction() must take its int8_t by value or const reference");
-struct CorrectDirection3MutableRef : Probe<> {
-    template <typename Door>
-    static void correct_direction(Door&, DoorState, int8_t, bool&) { }
-};
-static_assert(!valid<CorrectDirection3MutableRef>, "correct_direction() must take its bool by value or const reference");
-struct ObstructionCheckedWrongArgs : Probe<> {
-    template <typename Door>
-    static void obstruction_checked(Door&) { }
-};
-static_assert(!valid<ObstructionCheckedWrongArgs>, "obstruction_checked() must take (Door&, uint32_t)");
-struct ObstructionCheckedMutableRef : Probe<> {
-    template <typename Door>
-    static void obstruction_checked(Door&, uint32_t&) { }
-};
-static_assert(!valid<ObstructionCheckedMutableRef>, "obstruction_checked() must take its uint32_t by value or const reference");
-struct PinObstructionStateWrongArgs : Probe<> {
-    template <typename Door>
-    static ObstructionState pin_obstruction_state(Door&) { return ObstructionState::UNKNOWN; }
-};
-static_assert(!valid<PinObstructionStateWrongArgs>, "pin_obstruction_state() must take (Door&, bool)");
-struct PinObstructionStateMutableRef : Probe<> {
-    template <typename Door>
-    static ObstructionState pin_obstruction_state(Door&, bool&) { return ObstructionState::UNKNOWN; }
-};
-static_assert(!valid<PinObstructionStateMutableRef>, "pin_obstruction_state() must take its bool by value or const reference");
+REJECTS(StateReceivedNoSource, "door_state_received() must take whether the state came from the opener", static void door_state_received(auto&, DoorState) { });
+REJECTS(MultiPressNoPress, "multi_press() must take the press as well as the command", static bool multi_press(auto&, DoorAction) { return false; });
+REJECTS(StopPressNoNext, "stop_press_reversed() must take what waits behind the STOP", static bool stop_press_reversed(auto&, DoorState) { return false; });
+REJECTS(MovePressNoPosition, "move_press_reverses() must take the position as well as the delta", static bool move_press_reverses(auto&, float) { return false; });
+REJECTS(CancelRerunExtraArg, "cancel_rerun() must take only the door", static void cancel_rerun(auto&, DoorAction) { });
+REJECTS(DirLearnedWrongArgs, "encoder_direction_learned() must take (Door&, bool)", static void encoder_direction_learned(auto&) { });
+REJECTS(DirKnownWrongArgs, "encoder_direction_known() must take (Door&)", static bool encoder_direction_known(auto&, DoorState) { return false; });
+REJECTS(DirLoadedWrongArgs, "encoder_direction_loaded() must take (Door&, uint8_t)", static void encoder_direction_loaded(auto&) { });
+REJECTS(OffBottomWrongArgs, "encoder_off_the_bottom() must take (Door&)", static bool encoder_off_the_bottom(auto&, DoorState) { return false; });
+REJECTS(StateFirstWrongArgs, "encoder_state_first() must take (Door&, DoorState)", static void encoder_state_first(auto&) { });
+REJECTS(OwnsEndsWrongArgs, "encoder_owns_ends() must take (Door&)", static bool encoder_owns_ends(auto&, DoorState) { return false; });
+REJECTS(ReportsMotionWrongArgs, "encoder_reports_motion() must take whether the count is calibrated", static bool encoder_reports_motion(auto&) { return false; });
+REJECTS(ArrivedMsWrongArgs, "move_arrived_ms() must take (Door&, uint32_t)", static uint32_t move_arrived_ms(auto&) { return 0; });
+REJECTS(StartedMsWrongArgs, "move_started_ms() must take (Door&, uint32_t)", static uint32_t move_started_ms(auto&) { return 0; });
+REJECTS(FirstStepsWrongArgs, "move_first_steps() must take (Door&)", static bool move_first_steps(auto&, DoorState) { return false; });
+REJECTS(TogglePendingWrongArgs, "toggle_pending() must take (Door&)", static bool toggle_pending(auto&, DoorState) { return false; });
+REJECTS(StopWaitOnEncoderNoExpiry, "stop_wait_on_encoder() must take the expiry to lengthen", static bool stop_wait_on_encoder(auto&) { return false; });
+REJECTS(StopWaitOnEncoderExpiryByValue, "stop_wait_on_encoder() must take the expiry by reference", static bool stop_wait_on_encoder(auto&, uint32_t) { return false; });
+REJECTS(ReportsMotionMutableRef, "encoder_reports_motion() must take calibrated by value or const reference", static bool encoder_reports_motion(auto&, bool&) { return false; });
+REJECTS(ArrivedMsMutableRef, "move_arrived_ms() must take now by value or const reference", static uint32_t move_arrived_ms(auto&, uint32_t&) { return 0; });
+REJECTS(StartedMsMutableRef, "move_started_ms() must take now by value or const reference", static uint32_t move_started_ms(auto&, uint32_t&) { return 0; });
+REJECTS(StateFirstMutableRef, "encoder_state_first() must take the state by value or const reference", static void encoder_state_first(auto&, DoorState&) { });
+REJECTS(StateReceivedStateMutableRef, "door_state_received() must take the state by value or const reference", static void door_state_received(auto&, DoorState&, bool) { });
+REJECTS(StateReceivedFromOpenerMutableRef, "door_state_received() must take from_opener by value or const reference", static void door_state_received(auto&, DoorState, bool&) { });
+REJECTS(EndInferredMutableRef, "encoder_end_inferred() must take the state by value or const reference", static void encoder_end_inferred(auto&, DoorState&) { });
+REJECTS(OutputForMutableRef, "has_output_for() must take the action by value or const reference", static bool has_output_for(DoorAction&) { return false; });
+REJECTS(MultiPressMutableRef, "multi_press() must take the command by value or const reference", static bool multi_press(auto&, DoorAction&, DoorAction) { return false; });
+REJECTS(MultiPressPressMutableRef, "multi_press() must take the press by value or const reference", static bool multi_press(auto&, DoorAction, DoorAction&) { return false; });
+REJECTS(MovePressReversesMutableRef, "move_press_reverses() must take delta by value or const reference", static bool move_press_reverses(auto&, float&, float) { return false; });
+REJECTS(MovePressReversesPositionMutableRef, "move_press_reverses() must take the position by value or const reference", static bool move_press_reverses(auto&, float, float&) { return false; });
+REJECTS(StopPressReversedBeforeMutableRef, "stop_press_reversed() must take the state before by value or const reference", static bool stop_press_reversed(auto&, DoorState&, DoorPending) { return false; });
+REJECTS(StopPressReversedMutableRef, "stop_press_reversed() must take the pending action by value or const reference", static bool stop_press_reversed(auto&, DoorState, DoorPending&) { return false; });
+REJECTS(DirLearnedMutableRef, "encoder_direction_learned() must take flipped by value or const reference", static void encoder_direction_learned(auto&, bool&) { });
+REJECTS(DirLoadedMutableRef, "encoder_direction_loaded() must take the saved bits by value or const reference", static void encoder_direction_loaded(auto&, uint8_t&) { });
+REJECTS(CorrectionDirSetWrongArgs, "correction_dir_set() must take (Door&, DoorPending)", static void correction_dir_set(auto&) { });
+REJECTS(CorrectionDirSetMutableRef, "correction_dir_set() must take its DoorPending by value or const reference", static void correction_dir_set(auto&, DoorPending&) { });
+REJECTS(PressCalledOffExtraArg, "press_called_off_moving() must take only the door", static void press_called_off_moving(auto&, DoorState) { });
+REJECTS(CloseAfterStopExtraArg, "close_after_stop() must take only the door", static bool close_after_stop(auto&, DoorState) { return false; });
+REJECTS(MoveStartedExtraArg, "encoder_move_started() must take only the door", static void encoder_move_started(auto&, DoorState) { });
+REJECTS(EncoderStoppedExtraArg, "encoder_stopped() must take only the door", static void encoder_stopped(auto&, DoorState) { });
+REJECTS(CorrectionGoesWayWrongArgs, "correction_goes_way() must take (Door&, DoorPending, DoorAction)", static bool correction_goes_way(auto&, DoorPending) { return false; });
+REJECTS(CorrectionGoesWay1MutableRef, "correction_goes_way() must take its DoorPending by value or const reference", static bool correction_goes_way(auto&, DoorPending&, DoorAction) { return false; });
+REJECTS(CorrectionGoesWay2MutableRef, "correction_goes_way() must take its DoorAction by value or const reference", static bool correction_goes_way(auto&, DoorPending, DoorAction&) { return false; });
+REJECTS(CorrectionCalledOffWrongArgs, "correction_called_off() must take (Door&)", static void correction_called_off(auto&, DoorState) { });
+REJECTS(CorrectDirectionWrongArgs, "correct_direction() must take (Door&, DoorState, int8_t, bool)", static void correct_direction(auto&, DoorState, int8_t) { });
+REJECTS(CorrectDirection1MutableRef, "correct_direction() must take its DoorState by value or const reference", static void correct_direction(auto&, DoorState&, int8_t, bool) { });
+REJECTS(CorrectDirection2MutableRef, "correct_direction() must take its int8_t by value or const reference", static void correct_direction(auto&, DoorState, int8_t&, bool) { });
+REJECTS(CorrectDirection3MutableRef, "correct_direction() must take its bool by value or const reference", static void correct_direction(auto&, DoorState, int8_t, bool&) { });
+REJECTS(ObstructionCheckedWrongArgs, "obstruction_checked() must take (Door&, uint32_t)", static void obstruction_checked(auto&) { });
+REJECTS(ObstructionCheckedMutableRef, "obstruction_checked() must take its uint32_t by value or const reference", static void obstruction_checked(auto&, uint32_t&) { });
+REJECTS(PinObstructionStateWrongArgs, "pin_obstruction_state() must take (Door&, bool)", static ObstructionState pin_obstruction_state(auto&) { return ObstructionState::UNKNOWN; });
+REJECTS(PinObstructionStateMutableRef, "pin_obstruction_state() must take its bool by value or const reference", static ObstructionState pin_obstruction_state(auto&, bool&) { return ObstructionState::UNKNOWN; });
 
 // A hook DoorControl calls on the class that needs an object: it must be static
-struct UnansweredNotStatic : Probe<> {
-    template <typename Door>
-    bool press_unanswered(Door&) { return false; }
-};
-static_assert(!valid<UnansweredNotStatic>, "press_unanswered() must be static");
-struct StateAheadNotStatic : Probe<> {
-    template <typename Door>
-    DoorState door_state_ahead(Door&) { return DoorState::UNKNOWN; }
-};
-static_assert(!valid<StateAheadNotStatic>, "door_state_ahead() must be static");
-struct ReceivedNotStatic : Probe<> {
-    template <typename Door>
-    void door_state_received(Door&, DoorState, bool) { }
-};
-static_assert(!valid<ReceivedNotStatic>, "door_state_received() must be static");
-struct InferredNotStatic : Probe<> {
-    template <typename Door>
-    void encoder_end_inferred(Door&, DoorState) { }
-};
-static_assert(!valid<InferredNotStatic>, "encoder_end_inferred() must be static");
-struct MultiPressNotStatic : Probe<> {
-    template <typename Door>
-    bool multi_press(Door&, DoorAction, DoorAction) { return false; }
-};
-static_assert(!valid<MultiPressNotStatic>, "multi_press() must be static");
-struct CancelRerunNotStatic : Probe<> {
-    template <typename Door>
-    void cancel_rerun(Door&) { }
-};
-static_assert(!valid<CancelRerunNotStatic>, "cancel_rerun() must be static");
-struct MovePressNotStatic : Probe<> {
-    template <typename Door>
-    bool move_press_reverses(Door&, float, float) { return false; }
-};
-static_assert(!valid<MovePressNotStatic>, "move_press_reverses() must be static");
-struct StopPressNotStatic : Probe<> {
-    template <typename Door>
-    bool stop_press_reversed(Door&, DoorState, DoorPending) { return false; }
-};
-static_assert(!valid<StopPressNotStatic>, "stop_press_reversed() must be static");
-struct DirLearnedNotStatic : Probe<> {
-    template <typename Door>
-    void encoder_direction_learned(Door&, bool) { }
-};
-static_assert(!valid<DirLearnedNotStatic>, "encoder_direction_learned() must be static");
-struct DirKnownNotStatic : Probe<> {
-    template <typename Door>
-    bool encoder_direction_known(Door&) { return false; }
-};
-static_assert(!valid<DirKnownNotStatic>, "encoder_direction_known() must be static");
-struct DirLoadedNotStatic : Probe<> {
-    template <typename Door>
-    void encoder_direction_loaded(Door&, uint8_t) { }
-};
-static_assert(!valid<DirLoadedNotStatic>, "encoder_direction_loaded() must be static");
-struct OffBottomNotStatic : Probe<> {
-    template <typename Door>
-    bool encoder_off_the_bottom(Door&) { return false; }
-};
-static_assert(!valid<OffBottomNotStatic>, "encoder_off_the_bottom() must be static");
-struct StateFirstNotStatic : Probe<> {
-    template <typename Door>
-    void encoder_state_first(Door&, DoorState) { }
-};
-static_assert(!valid<StateFirstNotStatic>, "encoder_state_first() must be static");
-struct OwnsEndsNotStatic : Probe<> {
-    template <typename Door>
-    bool encoder_owns_ends(Door&) { return false; }
-};
-static_assert(!valid<OwnsEndsNotStatic>, "encoder_owns_ends() must be static");
-struct ReportsMotionNotStatic : Probe<> {
-    template <typename Door>
-    bool encoder_reports_motion(Door&, bool) { return false; }
-};
-static_assert(!valid<ReportsMotionNotStatic>, "encoder_reports_motion() must be static");
-struct ArrivedMsNotStatic : Probe<> {
-    template <typename Door>
-    uint32_t move_arrived_ms(Door&, uint32_t) { return 0; }
-};
-static_assert(!valid<ArrivedMsNotStatic>, "move_arrived_ms() must be static");
-struct StartedMsNotStatic : Probe<> {
-    template <typename Door>
-    uint32_t move_started_ms(Door&, uint32_t) { return 0; }
-};
-static_assert(!valid<StartedMsNotStatic>, "move_started_ms() must be static");
-struct FirstStepsNotStatic : Probe<> {
-    template <typename Door>
-    bool move_first_steps(Door&) { return false; }
-};
-static_assert(!valid<FirstStepsNotStatic>, "move_first_steps() must be static");
-struct TogglePendingNotStatic : Probe<> {
-    template <typename Door>
-    bool toggle_pending(Door&) { return false; }
-};
-static_assert(!valid<TogglePendingNotStatic>, "toggle_pending() must be static");
-struct StopWaitOnEncoderNotStatic : Probe<> {
-    template <typename Door>
-    bool stop_wait_on_encoder(Door&, uint32_t&) { return false; }
-};
-static_assert(!valid<StopWaitOnEncoderNotStatic>, "stop_wait_on_encoder() must be static");
-struct CorrectionDirSetNotStatic : Probe<> {
-    template <typename Door>
-    void correction_dir_set(Door&, DoorPending) { }
-};
-static_assert(!valid<CorrectionDirSetNotStatic>, "correction_dir_set() must be static");
-struct PressCalledOffNotStatic : Probe<> {
-    template <typename Door>
-    void press_called_off_moving(Door&) { }
-};
-static_assert(!valid<PressCalledOffNotStatic>, "press_called_off_moving() must be static");
-struct CloseAfterStopNotStatic : Probe<> {
-    template <typename Door>
-    bool close_after_stop(Door&) { return false; }
-};
-static_assert(!valid<CloseAfterStopNotStatic>, "close_after_stop() must be static");
-struct MoveStartedNotStatic : Probe<> {
-    template <typename Door>
-    void encoder_move_started(Door&) { }
-};
-static_assert(!valid<MoveStartedNotStatic>, "encoder_move_started() must be static");
-struct EncoderStoppedNotStatic : Probe<> {
-    template <typename Door>
-    void encoder_stopped(Door&) { }
-};
-static_assert(!valid<EncoderStoppedNotStatic>, "encoder_stopped() must be static");
-struct CorrectionGoesWayNotStatic : Probe<> {
-    template <typename Door>
-    bool correction_goes_way(Door&, DoorPending, DoorAction) { return false; }
-};
-static_assert(!valid<CorrectionGoesWayNotStatic>, "correction_goes_way() must be static");
-struct CorrectionCalledOffNotStatic : Probe<> {
-    template <typename Door>
-    void correction_called_off(Door&) { }
-};
-static_assert(!valid<CorrectionCalledOffNotStatic>, "correction_called_off() must be static");
-struct CorrectDirectionNotStatic : Probe<> {
-    template <typename Door>
-    void correct_direction(Door&, DoorState, int8_t, bool) { }
-};
-static_assert(!valid<CorrectDirectionNotStatic>, "correct_direction() must be static");
-struct ObstructionCheckedNotStatic : Probe<> {
-    template <typename Door>
-    void obstruction_checked(Door&, uint32_t) { }
-};
-static_assert(!valid<ObstructionCheckedNotStatic>, "obstruction_checked() must be static");
-struct PinObstructionStateNotStatic : Probe<> {
-    template <typename Door>
-    ObstructionState pin_obstruction_state(Door&, bool) { return ObstructionState::UNKNOWN; }
-};
-static_assert(!valid<PinObstructionStateNotStatic>, "pin_obstruction_state() must be static");
+REJECTS(UnansweredNotStatic, "press_unanswered() must be static", bool press_unanswered(auto&) { return false; });
+REJECTS(StateAheadNotStatic, "door_state_ahead() must be static", DoorState door_state_ahead(auto&) { return DoorState::UNKNOWN; });
+REJECTS(ReceivedNotStatic, "door_state_received() must be static", void door_state_received(auto&, DoorState, bool) { });
+REJECTS(InferredNotStatic, "encoder_end_inferred() must be static", void encoder_end_inferred(auto&, DoorState) { });
+REJECTS(MultiPressNotStatic, "multi_press() must be static", bool multi_press(auto&, DoorAction, DoorAction) { return false; });
+REJECTS(CancelRerunNotStatic, "cancel_rerun() must be static", void cancel_rerun(auto&) { });
+REJECTS(MovePressNotStatic, "move_press_reverses() must be static", bool move_press_reverses(auto&, float, float) { return false; });
+REJECTS(StopPressNotStatic, "stop_press_reversed() must be static", bool stop_press_reversed(auto&, DoorState, DoorPending) { return false; });
+REJECTS(DirLearnedNotStatic, "encoder_direction_learned() must be static", void encoder_direction_learned(auto&, bool) { });
+REJECTS(DirKnownNotStatic, "encoder_direction_known() must be static", bool encoder_direction_known(auto&) { return false; });
+REJECTS(DirLoadedNotStatic, "encoder_direction_loaded() must be static", void encoder_direction_loaded(auto&, uint8_t) { });
+REJECTS(OffBottomNotStatic, "encoder_off_the_bottom() must be static", bool encoder_off_the_bottom(auto&) { return false; });
+REJECTS(StateFirstNotStatic, "encoder_state_first() must be static", void encoder_state_first(auto&, DoorState) { });
+REJECTS(OwnsEndsNotStatic, "encoder_owns_ends() must be static", bool encoder_owns_ends(auto&) { return false; });
+REJECTS(ReportsMotionNotStatic, "encoder_reports_motion() must be static", bool encoder_reports_motion(auto&, bool) { return false; });
+REJECTS(ArrivedMsNotStatic, "move_arrived_ms() must be static", uint32_t move_arrived_ms(auto&, uint32_t) { return 0; });
+REJECTS(StartedMsNotStatic, "move_started_ms() must be static", uint32_t move_started_ms(auto&, uint32_t) { return 0; });
+REJECTS(FirstStepsNotStatic, "move_first_steps() must be static", bool move_first_steps(auto&) { return false; });
+REJECTS(TogglePendingNotStatic, "toggle_pending() must be static", bool toggle_pending(auto&) { return false; });
+REJECTS(StopWaitOnEncoderNotStatic, "stop_wait_on_encoder() must be static", bool stop_wait_on_encoder(auto&, uint32_t&) { return false; });
+REJECTS(CorrectionDirSetNotStatic, "correction_dir_set() must be static", void correction_dir_set(auto&, DoorPending) { });
+REJECTS(PressCalledOffNotStatic, "press_called_off_moving() must be static", void press_called_off_moving(auto&) { });
+REJECTS(CloseAfterStopNotStatic, "close_after_stop() must be static", bool close_after_stop(auto&) { return false; });
+REJECTS(MoveStartedNotStatic, "encoder_move_started() must be static", void encoder_move_started(auto&) { });
+REJECTS(EncoderStoppedNotStatic, "encoder_stopped() must be static", void encoder_stopped(auto&) { });
+REJECTS(CorrectionGoesWayNotStatic, "correction_goes_way() must be static", bool correction_goes_way(auto&, DoorPending, DoorAction) { return false; });
+REJECTS(CorrectionCalledOffNotStatic, "correction_called_off() must be static", void correction_called_off(auto&) { });
+REJECTS(CorrectDirectionNotStatic, "correct_direction() must be static", void correct_direction(auto&, DoorState, int8_t, bool) { });
+REJECTS(ObstructionCheckedNotStatic, "obstruction_checked() must be static", void obstruction_checked(auto&, uint32_t) { });
+REJECTS(PinObstructionStateNotStatic, "pin_obstruction_state() must be static", ObstructionState pin_obstruction_state(auto&, bool) { return ObstructionState::UNKNOWN; });
 
-// A flag left out: no default stands in for it
-struct NoReportsPressSent : Hooks {
-    static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-    static constexpr bool STOP_WAIT_FROM_SEND = false;
-    static constexpr bool REPORTS_STOPS = true;
-    static constexpr bool LEARNS_ENCODER_DIRECTION = true;
-    static constexpr bool CLOSED_MARK = false;
-};
-static_assert(!valid<NoReportsPressSent>, "a missing REPORTS_PRESS_SENT must fail the contract");
-struct NoReportsStops : Hooks {
-    static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-    static constexpr bool REPORTS_PRESS_SENT = true;
-    static constexpr bool STOP_WAIT_FROM_SEND = false;
-    static constexpr bool LEARNS_ENCODER_DIRECTION = true;
-    static constexpr bool CLOSED_MARK = false;
-};
-static_assert(!valid<NoReportsStops>, "a missing REPORTS_STOPS must fail the contract");
-struct NoLearnsDirection : Hooks {
-    static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-    static constexpr bool REPORTS_PRESS_SENT = true;
-    static constexpr bool STOP_WAIT_FROM_SEND = false;
-    static constexpr bool REPORTS_STOPS = true;
-    static constexpr bool CLOSED_MARK = false;
-};
-static_assert(!valid<NoLearnsDirection>, "a missing LEARNS_ENCODER_DIRECTION must fail the contract");
-struct NoClosedMark : Hooks {
-    static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-    static constexpr bool REPORTS_PRESS_SENT = true;
-    static constexpr bool STOP_WAIT_FROM_SEND = false;
-    static constexpr bool REPORTS_STOPS = true;
-    static constexpr bool LEARNS_ENCODER_DIRECTION = true;
-};
-static_assert(!valid<NoClosedMark>, "a missing CLOSED_MARK must fail the contract");
+// A flag left out
+REJECTS_MISSING(REPORTS_PRESS_SENT);
+REJECTS_MISSING(REPORTS_STOPS);
+REJECTS_MISSING(LEARNS_ENCODER_DIRECTION);
+REJECTS_MISSING(CLOSED_MARK);
 
 // A flag that is not a constant: if constexpr cannot read it
-struct RuntimeFlag : Probe<> {
-    static bool CLOSE_FALLBACK_AS_SENT;
-};
-static_assert(!valid<RuntimeFlag>, "a flag that is not constexpr must fail the contract");
+REJECTS(RuntimeFlag, "a flag that is not constexpr must fail the contract", static bool CLOSE_FALLBACK_AS_SENT;);
 
 // A flag of the wrong type
-struct IntFlag : Probe<> {
-    static constexpr int REPORTS_PRESS_SENT = 1;
-};
-static_assert(!valid<IntFlag>, "a flag that is not a bool must fail the contract");
+REJECTS(IntFlag, "a flag that is not a bool must fail the contract", static constexpr int REPORTS_PRESS_SENT = 1;);
 
 // Waiting from the send without STOP_ANSWER_WAIT_MS
-struct NoStopAnswerWait : Hooks, Flags {
-    static constexpr bool STOP_WAIT_FROM_SEND = true;
+struct NoStopAnswerWait : Probe<true> {
+    static void STOP_ANSWER_WAIT_MS() = delete;
 };
 static_assert(!valid<NoStopAnswerWait>, "waiting from the send without STOP_ANSWER_WAIT_MS must fail the contract");
 
