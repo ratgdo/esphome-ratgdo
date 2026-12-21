@@ -1286,6 +1286,13 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
         // last move's direction when the next move starts
         if (calibrated && this->host_()->enc_intended_dir_ != 0 && this->host_()->enc_last_dir_ == effective_dir) {
             bool correct = (in_motion == DoorState::OPENING) == (this->host_()->enc_intended_dir_ > 0);
+#ifdef PROTOCOL_DRYCONTACT
+            if (!correct && this->host_()->enc_intended_dir_ < 0 && *this->host_()->obstruction_state == ObstructionState::OBSTRUCTED) {
+                // The opener reverses a close for its blocked beam: no retry while it stays blocked
+                this->opener_reversed();
+                correct = true;
+            }
+#endif
             if (!correct) {
                 int8_t intended = this->host_()->enc_intended_dir_;
                 this->host_()->enc_intended_dir_ = 0; // clear — correction is firing
