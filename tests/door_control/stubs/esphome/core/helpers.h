@@ -1,10 +1,22 @@
 #pragma once
 // Stand-in for esphome/core/helpers.h: only what DoorControl and Secplus2Door use.
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <cstdio>
 
 namespace esphome {
 template <typename T>
 T clamp(T value, T min, T max) { return std::clamp(value, min, max); }
 constexpr uint16_t encode_uint16(uint8_t msb, uint8_t lsb) { return (static_cast<uint16_t>(msb) << 8) | lsb; }
+// ESPHome's, over snprintf: appends at pos, returns the new position capped at size
+template <typename... Args>
+inline size_t buf_append_printf(char* buf, size_t size, size_t pos, const char* fmt, Args... args)
+{
+    if (pos >= size) {
+        return size;
+    }
+    const int written = std::snprintf(buf + pos, size - pos, fmt, args...);
+    return written < 0 ? pos : std::min(pos + static_cast<size_t>(written), size);
+}
 } // namespace esphome

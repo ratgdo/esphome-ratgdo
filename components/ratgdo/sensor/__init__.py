@@ -9,6 +9,7 @@ from esphome.types import ConfigType
 
 from .. import (
     CONF_RATGDO_ID,
+    CONF_TTC_LIMIT,
     OBSERVED_BY_TYPE,
     RATGDO_CLIENT_SCHMEA,
     TTC_LIMIT_PUBLISHER,
@@ -36,7 +37,7 @@ RATGDOEncoderSensor = ratgdo_ns.class_(
 )
 
 CONF_TYPE = "type"
-CONF_TTC_LIMIT = "ttc_limit"
+ttc_seconds_float = ratgdo_ns.ttc_seconds_float
 
 
 class _Type(NamedTuple):
@@ -56,12 +57,13 @@ TYPES = {
     CONF_TTC_LIMIT: _Type("TTC Limit", cg.uint16),
 }
 
-# One generated function per published type, subscribed through the hub's set_<type>_publisher()
+# One generated function per published type, subscribed through the hub's set_<type>_publisher();
+# the limit's is shared with the auto close time select
 PUBLISHERS = {
     key: cg.HubFunction(key, cg.void, [(sensor_type.value_type, "value")])
     for key, sensor_type in TYPES.items()
+    if key != CONF_TTC_LIMIT
 }
-# Shared with the auto close time select
 PUBLISHERS[CONF_TTC_LIMIT] = TTC_LIMIT_PUBLISHER
 # The distance sensor keeps its class (it reads the vl53l4cx in setup()) and is fed the same way
 PUBLISHERS[CONF_DISTANCE] = cg.HubFunction("distance", cg.void, [(cg.int16, "value")])
@@ -144,8 +146,5 @@ async def to_code(config):
     publisher = PUBLISHERS[sensor_type]
     value = publisher.param("value")
     if sensor_type == CONF_TTC_LIMIT:
-        # Unknown (NAN) until the opener reports it
-        value = cg.RawExpression(
-            f"{value} == ratgdo::TTC_SECONDS_UNKNOWN ? NAN : static_cast<float>({value})"
-        )
+        value = ttc_seconds_float(value)
     publisher.add(hub, parent_ref(var).publish_state(value))

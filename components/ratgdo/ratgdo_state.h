@@ -16,6 +16,7 @@
 #include "esphome/core/optional.h"
 #include "esphome/core/progmem.h"
 #include "macros.h"
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -184,18 +185,21 @@ inline constexpr bool ttc_is_disabled(TtcState state)
     return state == TtcState::TTC_DISABLED || state == TtcState::TTC_INITIALIZING_DISABLED;
 }
 // The opener's first countdown comes about 0.2 s before it reports Counting; one while Holding ends the hold
+// The TTC limit sensor's value: NAN (unknown) until the opener reports it
+inline float ttc_seconds_float(uint16_t seconds) { return seconds == TTC_SECONDS_UNKNOWN ? NAN : static_cast<float>(seconds); }
+
 inline constexpr bool ttc_countdown_shown(TtcState state, uint16_t seconds)
 {
     return state == TtcState::TTC_ENABLED_COUNTING
         || (seconds != 0 && (state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_HOLDING));
 }
 
-// The select's times, Off first, as in select/__init__.py: the only limits ratgdo sends
-static constexpr uint8_t TTC_LIMIT_OPTION_COUNT = 9;
+// The select's times, Off first, generated from TTC_LIMIT_MINUTES: the only limits ratgdo sends
+static constexpr uint8_t TTC_LIMIT_OPTION_COUNT = RATGDO_TTC_LIMIT_OPTION_COUNT;
 // "Other", last: a limit set elsewhere that is none of the times; picking it sends nothing
 static constexpr uint8_t TTC_LIMIT_OPTION_OTHER = TTC_LIMIT_OPTION_COUNT;
 static constexpr uint8_t TTC_LIMIT_OPTION_NONE = TTC_LIMIT_OPTION_OTHER + 1;
-// An option's seconds; TTC_SECONDS_UNKNOWN past the last
+// An option's seconds, index below TTC_LIMIT_OPTION_COUNT
 uint16_t ttc_limit_option_seconds(size_t index);
 // The option that is exactly these seconds, TTC_LIMIT_OPTION_OTHER for none
 size_t ttc_limit_option_index(uint16_t seconds);
@@ -204,23 +208,6 @@ size_t ttc_limit_option_shown(TtcState state, uint16_t seconds);
 // The option to publish, TTC_LIMIT_OPTION_NONE for none: a limit report republishes an unchanged
 // option (always), so a refused set goes back
 size_t ttc_limit_option_to_publish(TtcState state, uint16_t seconds, optional<size_t> shown, bool always);
-
-// "Auto close at" in ISO 8601 UTC for a timestamp text sensor; a numeric sensor's float32 would
-// round epoch seconds to 128 s steps
-class TtcCloseAt {
-public:
-    static constexpr size_t TEXT_SIZE = 26;
-    // A broadcast this close to the time shown republishes nothing
-    static constexpr uint32_t RESYNC_S = 2;
-    // The opener's count runs slow: a 5 minute countdown took 317 s (broadcasts 63 to 64 s apart)
-    static constexpr uint32_t COUNT_S_NUM = 127; // 63.5 s
-    static constexpr uint32_t COUNT_S_DEN = 120; // per 60 counts
-    // True when text has something to publish: the close time, or empty (unknown) when not counting
-    bool update(uint16_t countdown, time_t now, char (&text)[TEXT_SIZE]);
-
-protected:
-    uint32_t epoch_ { 0 }; // the time shown; 0 for none
-};
 
 // Obstruction sensor checks (obstruction_loop(), and the dry contact beam break check)
 static constexpr uint32_t OBSTRUCTION_CHECK_PERIOD = 50; // ms

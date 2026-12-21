@@ -125,6 +125,11 @@ def subscribe_vehicle_leaving() -> None:
 
 
 # The hub state each published sensor type subscribes to
+# Security+ 2.0: the opener's auto close time, a sensor and a select type
+CONF_TTC_LIMIT = "ttc_limit"
+# The select's times in minutes, Off first; the C++ table is generated from it
+TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
+
 OBSERVED_BY_TYPE = {
     "openings": "openings",
     "paired_devices_total": "paired_total",
@@ -132,7 +137,7 @@ OBSERVED_BY_TYPE = {
     "paired_devices_keypads": "paired_keypads",
     "paired_devices_wall_controls": "paired_wall_controls",
     "paired_devices_accessories": "paired_accessories",
-    "ttc_limit": "ttc_limit",
+    CONF_TTC_LIMIT: "ttc_limit",
 }
 
 # Hub single_observables that only reserve a subscriber slot when an entity subscribes; each
@@ -669,6 +674,10 @@ async def to_code(config):
 
     if config[CONF_FORCE_EMULATE]:
         cg.add_define("RATGDO_FORCE_WALL_PANEL_EMULATION")
+
+    # The auto close time select's times, for ttc_limit_option_seconds()
+    cg.add_define("RATGDO_TTC_LIMIT_MINUTES", cg.ArrayInitializer(*TTC_LIMIT_MINUTES))
+    cg.add_define("RATGDO_TTC_LIMIT_OPTION_COUNT", len(TTC_LIMIT_MINUTES))
 
     # RATGDOComponent::setup() subscribes to door_state
     subscribe_door_state()

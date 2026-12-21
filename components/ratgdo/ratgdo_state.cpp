@@ -1,8 +1,4 @@
 #include "ratgdo_state.h"
-#include "esphome/core/hal.h"
-#include "esphome/core/time.h"
-
-#include <cstdlib>
 
 namespace esphome::ratgdo {
 
@@ -49,7 +45,8 @@ LearnState learn_state_toggle(LearnState state)
 }
 
 // In minutes; here, not in the header, so the firmware has one copy
-static const uint8_t TTC_LIMIT_OPTION_MINUTES[TTC_LIMIT_OPTION_COUNT] PROGMEM = { 0, 1, 5, 10, 15, 20, 30, 60, 90 };
+static const uint8_t TTC_LIMIT_OPTION_MINUTES[] PROGMEM = RATGDO_TTC_LIMIT_MINUTES;
+static_assert(sizeof(TTC_LIMIT_OPTION_MINUTES) == TTC_LIMIT_OPTION_COUNT);
 
 uint16_t ttc_limit_option_seconds(size_t index)
 {
@@ -84,53 +81,6 @@ size_t ttc_limit_option_to_publish(TtcState state, uint16_t seconds, optional<si
         return index;
     }
     return TTC_LIMIT_OPTION_NONE;
-}
-
-static void put_2_digits(char* p, uint32_t v)
-{
-    p[0] = static_cast<char>('0' + v / 10);
-    p[1] = static_cast<char>('0' + v % 10);
-}
-
-bool TtcCloseAt::update(uint16_t countdown, time_t now, char (&text)[TEXT_SIZE])
-{
-    if (countdown == TTC_SECONDS_UNKNOWN) {
-        if (this->epoch_ == 0) {
-            return false;
-        }
-        this->epoch_ = 0;
-        text[0] = '\0';
-        return true;
-    }
-    if (now < internal::MIN_VALID_EPOCH) {
-        return false; // no time to give yet
-    }
-    const uint32_t epoch = static_cast<uint32_t>(now) + (countdown * COUNT_S_NUM + COUNT_S_DEN / 2) / COUNT_S_DEN;
-    const uint32_t moved = epoch > this->epoch_ ? epoch - this->epoch_ : this->epoch_ - epoch;
-    if (this->epoch_ != 0 && moved <= RESYNC_S) {
-        return false;
-    }
-    this->epoch_ = epoch;
-    // Digits written by hand: a format string would sit in RAM on ESP8266
-    const ESPTime t = ESPTime::from_epoch_utc(epoch);
-    put_2_digits(text, t.year / 100);
-    put_2_digits(text + 2, t.year % 100);
-    text[4] = '-';
-    put_2_digits(text + 5, t.month);
-    text[7] = '-';
-    put_2_digits(text + 8, t.day_of_month);
-    text[10] = 'T';
-    put_2_digits(text + 11, t.hour);
-    text[13] = ':';
-    put_2_digits(text + 14, t.minute);
-    text[16] = ':';
-    put_2_digits(text + 17, t.second);
-    text[19] = '+';
-    put_2_digits(text + 20, 0);
-    text[22] = ':';
-    put_2_digits(text + 23, 0);
-    text[25] = '\0';
-    return true;
 }
 
 } // namespace esphome::ratgdo

@@ -41,6 +41,7 @@
 #include "door_control.h"
 #include "observable.h"
 #include "ratgdo_state.h"
+#include "text_sensor/ttc_close_at.h"
 #ifdef PROTOCOL_SECPLUSV1
 #include "secplus1_door.h"
 #include "secplus1_transmit.h"
@@ -398,8 +399,8 @@ namespace ratgdo {
             // The hub's countdown, and "Auto close at" from the test's clock
             this->ttc_countdown.subscribe([this](uint16_t s) {
                 event("publish countdown %d", s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s));
-                char text[TtcCloseAt::TEXT_SIZE];
-                if (this->close_at_.update(s, this->clock_now_(), text)) {
+                char text[TTC_CLOSE_AT_TEXT_SIZE];
+                if (ttc_close_at_update(this->close_at_epoch_, s, this->clock_now_(), text)) {
                     event("publish close_at %s", text[0] == '\0' ? "unknown" : text);
                 }
             });
@@ -427,7 +428,7 @@ namespace ratgdo {
             }
         }
         size_t select_shown_ { TTC_LIMIT_OPTION_NONE };
-        TtcCloseAt close_at_;
+        uint32_t close_at_epoch_ { 0 };
         // UTC epoch seconds, moving with the test's time; 0 until dc_set_clock()
         uint32_t clock_epoch_ { 0 };
         uint32_t clock_set_ms_ { 0 };
@@ -956,9 +957,9 @@ int dc_const(const char* name)
         { "TTC_COUNTING_CHECK_MS", static_cast<int>(TTC_COUNTING_CHECK_MS) },
         { "TTC_COUNTDOWN_RECENT_MS", static_cast<int>(TTC_COUNTDOWN_RECENT_MS) },
         { "TTC_READ_BACK_MS", static_cast<int>(TTC_READ_BACK_MS) },
-        { "TTC_CLOSE_AT_RESYNC_S", static_cast<int>(TtcCloseAt::RESYNC_S) },
-        { "TTC_COUNT_S_NUM", static_cast<int>(TtcCloseAt::COUNT_S_NUM) },
-        { "TTC_COUNT_S_DEN", static_cast<int>(TtcCloseAt::COUNT_S_DEN) },
+        { "TTC_CLOSE_AT_RESYNC_S", static_cast<int>(TTC_CLOSE_AT_RESYNC_S) },
+        { "TTC_COUNT_S_NUM", static_cast<int>(TTC_COUNT_S_NUM) },
+        { "TTC_COUNT_S_DEN", static_cast<int>(TTC_COUNT_S_DEN) },
         { "TX_MIN_GAP_MS", static_cast<int>(FakeProtocol::TX_MIN_GAP_MS) },
         { "TTC_LIMIT", static_cast<int>(CommandType::TTC_LIMIT) },
         { "TTC_COUNTDOWN", static_cast<int>(CommandType::TTC_COUNTDOWN) },

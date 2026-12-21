@@ -12,6 +12,8 @@ import threading
 import esphome
 import pytest
 
+from components.ratgdo import TTC_LIMIT_MINUTES
+
 ROOT = Path(__file__).resolve().parents[2]
 COMPONENT = ROOT / "components" / "ratgdo"
 HERE = Path(__file__).resolve().parent
@@ -160,12 +162,16 @@ def build(variant: str, out_dir: Path) -> Path:
         "-fPIC",
         *VARIANTS[variant],
         f"-I{HERE / 'stubs'}",
+        # What the hub's codegen defines from TTC_LIMIT_MINUTES
+        f"-DRATGDO_TTC_LIMIT_MINUTES={{{', '.join(map(str, TTC_LIMIT_MINUTES))}}}",
+        f"-DRATGDO_TTC_LIMIT_OPTION_COUNT={len(TTC_LIMIT_MINUTES)}",
         # time.cpp's own "hal.h" and "helpers.h": the stubs
         f"-iquote{HERE / 'stubs' / 'esphome' / 'core'}",
         f"-I{COMPONENT}",
         f"-I{real}",
         str(HERE / "harness.cpp"),
         str(COMPONENT / "ratgdo_state.cpp"),
+        str(COMPONENT / "text_sensor" / "ttc_close_at.cpp"),
         str(real / "esphome" / "core" / "time.cpp"),
         "-o",
         str(lib),
@@ -806,7 +812,7 @@ TTC_COUNTING_CHECK_MS = 800
 TTC_COUNTDOWN_RECENT_MS = 70000
 # A limit request reads the limit back this long after its packet went out
 TTC_READ_BACK_MS = 1500
-# TtcCloseAt: the republish threshold, and seconds = counts * NUM / DEN
+# ttc_close_at_update(): the republish threshold, and seconds = counts * NUM / DEN
 TTC_CLOSE_AT_RESYNC_S = 2
 TTC_COUNT_S_NUM = 127
 TTC_COUNT_S_DEN = 120

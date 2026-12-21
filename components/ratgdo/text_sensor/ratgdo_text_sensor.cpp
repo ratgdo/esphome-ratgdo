@@ -1,13 +1,17 @@
 #include "ratgdo_text_sensor.h"
+#include "ttc_close_at.h"
 #include <cstring>
 
 namespace esphome::ratgdo {
 
-void publish_ttc_close_at(text_sensor::TextSensor* sensor, TtcCloseAt* close_at, uint16_t countdown)
+// The close time shown, 0 for none; one "Auto close at" sensor per build
+static uint32_t close_at_epoch = 0;
+
+void publish_ttc_close_at(text_sensor::TextSensor* sensor, uint16_t countdown)
 {
-    char text[TtcCloseAt::TEXT_SIZE];
+    char text[TTC_CLOSE_AT_TEXT_SIZE];
     // What a time component's timestamp_now() reads
-    if (close_at->update(countdown, ::time(nullptr), text)) {
+    if (ttc_close_at_update(close_at_epoch, countdown, ::time(nullptr), text)) {
         sensor->publish_state(text, std::strlen(text));
     }
 }

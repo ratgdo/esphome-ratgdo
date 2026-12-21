@@ -24,11 +24,11 @@ CONF_TYPE = "type"
 # Security+ 2.0: when the opener will auto close; unknown while not counting or without a clock
 CONF_TTC_CLOSE_AT = "ttc_close_at"
 TtcStateLabels = ratgdo_ns.TtcStateLabels
+ttc_state_bytes = ratgdo_ns.ttc_state_bytes
+publish_ttc_state_unknown = ratgdo_ns.publish_ttc_state_unknown
 # The whole TtcState byte; anything past the table shows Unknown
 TTC_STATE_FIELD = cg.RegisterField(register=0, mask=0x0F, on=())
-CONF_CLOSE_AT_ID = "close_at_id"
 publish_ttc_close_at = ratgdo_ns.publish_ttc_close_at
-TtcCloseAt = ratgdo_ns.class_("TtcCloseAt")
 
 
 CONFIG_SCHEMA = cv.All(
@@ -40,9 +40,7 @@ CONFIG_SCHEMA = cv.All(
             CONF_TTC_CLOSE_AT: text_sensor.text_sensor_schema(
                 device_class=DEVICE_CLASS_TIMESTAMP,
                 icon="mdi:timer-sand",
-            )
-            .extend({cv.GenerateID(CONF_CLOSE_AT_ID): cv.declare_id(TtcCloseAt)})
-            .extend(RATGDO_CLIENT_SCHMEA),
+            ).extend(RATGDO_CLIENT_SCHMEA),
         },
         key=CONF_TYPE,
         lower=True,
@@ -63,12 +61,8 @@ async def to_code(config: ConfigType) -> None:
     hub = await cg.get_variable(config[CONF_RATGDO_ID])
     sensor = parent_ref(var)
     if config[CONF_TYPE] == CONF_TTC_CLOSE_AT:
-        close_at = cg.new_Pvariable(config[CONF_CLOSE_AT_ID])
         TTC_COUNTDOWN_PUBLISHER.add(
-            hub,
-            publish_ttc_close_at(
-                sensor, close_at, TTC_COUNTDOWN_PUBLISHER.param("value")
-            ),
+            hub, publish_ttc_close_at(sensor, TTC_COUNTDOWN_PUBLISHER.param("value"))
         )
         observe("ttc_countdown")
         add_entity_dump(
@@ -81,15 +75,12 @@ async def to_code(config: ConfigType) -> None:
         TTC_STATE_PUBLISHER,
         hub,
         var,
-        cg.MockObj(f"std::array<uint8_t, 1>{{static_cast<uint8_t>({state})}}"),
+        ttc_state_bytes(state),
         TTC_STATE_FIELD,
         table=TtcStateLabels,
         fallback=0,
     )
     # Unknown at boot; the first report still publishes, the change tracker starts unset
-    ENTITY_SETUP.add(
-        hub,
-        sensor.publish_state(cg.RawExpression(f"{TtcStateLabels}::get_progmem_str(0)")),
-    )
+    ENTITY_SETUP.add(hub, publish_ttc_state_unknown(sensor))
     observe("ttc_state")
     add_entity_dump(hub, text_sensor.text_sensor_ns.log_text_sensor, "TTC State", var)

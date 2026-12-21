@@ -32,12 +32,12 @@ MEASURED_5_MIN = [(300, 0), (240, 63), (180, 126), (120, 190), (60, 253), (0, 31
 
 
 def seconds(counts: int) -> int:
-    """The opener's counts in seconds, rounded, as TtcCloseAt takes them."""
+    """The opener's counts in seconds, rounded, as ttc_close_at_update() takes them."""
     return (counts * COUNT_S_NUM + COUNT_S_DEN // 2) // COUNT_S_DEN
 
 
 def iso(epoch: int) -> str:
-    return datetime.fromtimestamp(epoch, UTC).isoformat()
+    return datetime.fromtimestamp(epoch, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def close_at(door: Door, mark: int) -> list[str]:
@@ -141,12 +141,12 @@ def test_clock_set_while_counting_publishes_on_the_next_broadcast(sp2: Door) -> 
     ],
 )
 def test_close_time_format(sp2: Door, when: datetime) -> None:
-    """Exactly Python's isoformat() of the UTC time, e.g. 2026-12-20T21:50:13+00:00."""
+    """The UTC time to the second ending in Z, e.g. 2026-12-20T21:50:13Z."""
     epoch = int(when.timestamp())
     ttc_report(sp2.set_clock(epoch - 64 - 1), READY)  # a second passes
     m = sp2.mark()
     sp2.ttc_countdown(60)  # 64 s
-    assert close_at(sp2, m) == [f"close_at {when.isoformat()}"]
+    assert close_at(sp2, m) == [f"close_at {iso(int(when.timestamp()))}"]
 
 
 # The countdown "Auto close at" is computed from, as the hub holds it ("publish countdown")

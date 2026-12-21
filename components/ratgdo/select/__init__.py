@@ -12,7 +12,9 @@ from esphome.types import ConfigType
 
 from .. import (
     CONF_RATGDO_ID,
+    CONF_TTC_LIMIT,
     RATGDO_CLIENT_SCHMEA,
+    TTC_LIMIT_MINUTES,
     TTC_LIMIT_PUBLISHER,
     TTC_STATE_PUBLISHER,
     add_entity_dump,
@@ -28,11 +30,6 @@ DEPENDENCIES = ["ratgdo"]
 LOG_LEVEL_OPTIONS = ["Normal", "Verbose", "Verbose with distance"]
 
 CONF_LOG_LEVEL = "log_level"
-# Security+ 2.0: the opener's auto close time
-CONF_TTC_LIMIT = "ttc_limit"
-
-# Off first; TTC_LIMIT_OPTION_MINUTES in ratgdo_state.cpp holds the same times
-TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
 # Short labels: a select's options sit in RAM. Other shows a limit set elsewhere and sends nothing
 TTC_LIMIT_OPTIONS = [
     "Off",
