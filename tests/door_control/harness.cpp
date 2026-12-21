@@ -8,8 +8,8 @@
 //   the duration setters                                               ratgdo.cpp
 // The protocol is the real Secplus1Door (secplus1_door*.h) on Security+ 1.0 builds, where every byte
 // it would send to the opener is an event, and the real DryContactDoor (dry_contact_door*.h) on dry
-// contact builds, where every pin it drives is an event, and the real Secplus2Door
-// (secplus2_door*.h) on Security+ 2.0 builds, where every packet it sends is an event.
+// contact builds, where every pin it drives is an event, and the real Secplus2Door with Secplus2Ttc
+// (secplus2_door*.h, secplus2_ttc*.h) on Security+ 2.0 builds, where every packet it sends is an event.
 // Time only moves when the test calls dc_advance().
 
 // Codegen sets these from the entities a board has; the harness shows both unless a variant says
