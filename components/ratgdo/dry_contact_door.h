@@ -56,6 +56,16 @@ public:
     // With an encoder fitted it is the only door state source (no limit switches): its stopped
     // watchdog ends every move
     static constexpr bool ENCODER_ONLY_SOURCE = true;
+#ifdef RATGDO_USE_ENCODER
+    // The encoder's stopped watchdog reports a door that stopped mid-travel
+    static constexpr bool REPORTS_STOPS = true;
+#else
+    // Limit switches report only the ends: DoorControl takes the door as stopped when the wait
+    // behind a STOP ends
+    static constexpr bool REPORTS_STOPS = false;
+#endif
+    // Presses are not matched to the reports that answer them
+    static constexpr bool TRACKS_PRESS_ANSWERS = false;
 
 protected:
     static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate

@@ -355,39 +355,39 @@ void DoorControl<Host>::arm_pending_expiry_()
     }
 #endif
     this->host_()->set_timeout(TIMEOUT_DOOR_PENDING_EXPIRY, expiry_ms, [this]() {
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-        // Limit switches report no stop mid-travel, so the wait always ends here: the STOP pulse
-        // has settled, and the door is at rest. That runs what waited behind the STOP
-        const DoorState moving = *this->host_()->door_state;
-        if (moving == DoorState::OPENING || moving == DoorState::CLOSING) {
-            ESP_LOGD(TAG, "No stop report on this board; the door stopped");
-            this->host_()->stopped_from_ = moving;
-            this->set_resolved_door_state(DoorState::STOPPED);
-        } else {
-            this->door_at_rest_(moving);
-        }
-#else
-#ifdef PROTOCOL_SECPLUSV2
-        // Past the STOP's answer window: a report at rest from before it now counts
-        const DoorState state = *this->host_()->door_state;
-        if (at_rest_(state)) {
-            if (this->press_unanswered_()) {
-                // A later press superseded it; left pending, nothing would time it
-                ESP_LOGD(TAG, "A press went out after the STOP, dropping the pending command");
-                this->clear_pending_();
+        if constexpr (!protocol_t<>::REPORTS_STOPS) {
+            // Limit switches report no stop mid-travel, so the wait always ends here: the STOP pulse
+            // has settled, and the door is at rest. That runs what waited behind the STOP
+            const DoorState moving = *this->host_()->door_state;
+            if (moving == DoorState::OPENING || moving == DoorState::CLOSING) {
+                ESP_LOGD(TAG, "No stop report on this board; the door stopped");
+                this->host_()->stopped_from_ = moving;
+                this->set_resolved_door_state(DoorState::STOPPED);
             } else {
-                this->door_at_rest_(state);
+                this->door_at_rest_(moving);
             }
-            return;
-        }
-#endif
-        if (this->host_()->door_pending_ == DoorPending::STOP) {
-            ESP_LOGD(TAG, "No stop report yet; nothing waits behind the STOP"); // a slow coast, or a missed report
         } else {
-            ESP_LOGW(TAG, "The door did not answer the STOP, dropping the pending command");
+            if constexpr (protocol_t<>::TRACKS_PRESS_ANSWERS) {
+                // Past the STOP's answer window: a report at rest from before it now counts
+                const DoorState state = *this->host_()->door_state;
+                if (at_rest_(state)) {
+                    if (this->press_unanswered_()) {
+                        // A later press superseded it; left pending, nothing would time it
+                        ESP_LOGD(TAG, "A press went out after the STOP, dropping the pending command");
+                        this->clear_pending_();
+                    } else {
+                        this->door_at_rest_(state);
+                    }
+                    return;
+                }
+            }
+            if (this->host_()->door_pending_ == DoorPending::STOP) {
+                ESP_LOGD(TAG, "No stop report yet; nothing waits behind the STOP"); // a slow coast, or a missed report
+            } else {
+                ESP_LOGW(TAG, "The door did not answer the STOP, dropping the pending command");
+            }
+            this->host_()->door_pending_ = DoorPending::NONE;
         }
-        this->host_()->door_pending_ = DoorPending::NONE;
-#endif
     });
 }
 

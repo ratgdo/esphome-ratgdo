@@ -47,6 +47,10 @@ public:
     static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
     // The opener reports the door's state; an encoder only adds the count
     static constexpr bool ENCODER_ONLY_SOURCE = false;
+    // The opener reports a door that stopped mid-travel
+    static constexpr bool REPORTS_STOPS = true;
+    // DoorControl matches each press sent to the report that answers it (press_unanswered_())
+    static constexpr bool TRACKS_PRESS_ANSWERS = true;
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
