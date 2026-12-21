@@ -7,6 +7,7 @@
 #include "door_protocol.h"
 
 #include <cstdint>
+#include <type_traits>
 
 namespace esphome::ratgdo::contract_checks {
 
@@ -60,6 +61,10 @@ struct Probe {
     static_assert(!valid<name>, why)
 // The same with a hook or a flag left out: no default stands in for it
 #define REJECTS_MISSING(member) REJECTS(Missing_##member, "a missing " #member " must fail the contract", static void member() = delete;)
+// The same with a flag that converts to the valid one's value as a constant, but is not a bool
+#define REJECTS_NOT_BOOL(flag) REJECTS(NotBool_##flag, #flag " must be a bool", static constexpr std::bool_constant<Probe<>::flag> flag { };)
+// The same with a flag that is a const bool, but whose value if constexpr cannot read
+#define REJECTS_NOT_CONSTANT(flag) REJECTS(NotConstant_##flag, #flag " must be a constant expression", static const bool flag;)
 
 // The positive controls: the baseline passes, so each check below fails for its own reason
 static_assert(valid<Probe<>>, "a protocol with every hook and flag satisfies the contract");
@@ -98,6 +103,7 @@ REJECTS_MISSING(obstruction_checked);
 REJECTS_MISSING(pin_obstruction_state);
 
 // A hook function with the wrong result
+REJECTS(PressSkippedNotVoid, "door_press_skipped() must return void", bool door_press_skipped() { return false; });
 REJECTS(OutputForNotBool, "has_output_for() must return bool", static constexpr int has_output_for(DoorAction) { return 0; });
 REJECTS(UnansweredNotBool, "press_unanswered() must return bool", static int press_unanswered(auto&) { return 0; });
 REJECTS(StateAheadNotState, "door_state_ahead() must return a DoorState", static int door_state_ahead(auto&) { return 0; });
@@ -197,11 +203,19 @@ REJECTS_MISSING(STOP_WAIT_FROM_SEND);
 REJECTS_MISSING(ENCODER_IS_ONLY_DOOR_SOURCE);
 REJECTS_MISSING(REPORTS_STOPS);
 
-// A flag that is not a constant: if constexpr cannot read it
-REJECTS(RuntimeFlag, "a flag that is not constexpr must fail the contract", static bool CLOSE_FALLBACK_AS_SENT;);
-
 // A flag of the wrong type
-REJECTS(IntFlag, "a flag that is not a bool must fail the contract", static constexpr int REPORTS_PRESS_SENT = 1;);
+REJECTS_NOT_BOOL(CLOSE_FALLBACK_AS_SENT);
+REJECTS_NOT_BOOL(REPORTS_PRESS_SENT);
+REJECTS_NOT_BOOL(STOP_WAIT_FROM_SEND);
+REJECTS_NOT_BOOL(ENCODER_IS_ONLY_DOOR_SOURCE);
+REJECTS_NOT_BOOL(REPORTS_STOPS);
+
+// A flag that is not a constant
+REJECTS_NOT_CONSTANT(CLOSE_FALLBACK_AS_SENT);
+REJECTS_NOT_CONSTANT(REPORTS_PRESS_SENT);
+REJECTS_NOT_CONSTANT(STOP_WAIT_FROM_SEND);
+REJECTS_NOT_CONSTANT(ENCODER_IS_ONLY_DOOR_SOURCE);
+REJECTS_NOT_CONSTANT(REPORTS_STOPS);
 
 // Waiting from the send without STOP_ANSWER_WAIT_MS
 struct NoStopAnswerWait : Probe<true> {
