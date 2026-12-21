@@ -83,7 +83,8 @@ template <typename Host>
 template <typename Door>
 ObstructionState Secplus1Door<Host>::obstruction_shown_(Door& door)
 {
-    return door.flags_.obstruction_pin || door.flags_.obstruction_opener ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
+    const bool pin = door.flags_.obstruction_pin;
+    return pin || door.flags_.obstruction_opener ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
 }
 
 template <typename Host>
