@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from .door import Door, known_bug
+from .door import SECPLUS1_STATUS, Door, known_bug
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -979,6 +979,126 @@ def test_each_opener_answer_renews_its_obstruction(sp1: Door) -> None:
         sp1.rx(0x39, 0x01)
     assert sp1.obstructions(m) == [], sp1.trace(m)
     assert sp1.obstruction == "OBSTRUCTED"
+
+
+# What each toggle press does to a moving or resting Security+ 1.0 door
+NEXT_DOOR_STATE = {
+    "OPEN": "CLOSING",
+    "CLOSING": "OPENING",
+    "OPENING": "STOPPED",
+    "STOPPED": "CLOSING",
+    "CLOSED": "OPENING",
+}
+# A full move: steady travel, then the soft stop's slowing steps before the limit
+TRAVEL_MS = 9000 + sum((300, 500, 800, 1300, 2000, 2600))
+
+
+class ObstructedOpener:
+    """A Security+ 1.0 opener behind ratgdo's emulated wall panel, with something in the beam
+    that only the opener sees: it answers each 0x39 poll OBSTRUCTED while ratgdo's beam pin
+    pulses clear at each 50 ms obstruction check, the opener's answer following the check that
+    sees the poll go out. Its door moves on each toggle press and reaches the limit only
+    after a full move with its soft stop. answering: whether it still answers 0x39."""
+
+    def __init__(self, sp1: Door, door: str) -> None:
+        self.sp1, self.door, self.answering = sp1, door, True
+        self.arrives = sp1.now + TRAVEL_MS
+        self.polls: list[int] = []
+
+    def run(self, ms: int) -> ObstructedOpener:
+        for _ in range(ms // 50):
+            self.tick()
+        return self
+
+    def until_poll(self) -> ObstructedOpener:
+        """Run until just after a 0x39 poll is answered: a burst starts the longest gap."""
+        count = len(self.polls)
+        while len(self.polls) == count:
+            self.tick()
+        return self
+
+    def tick(self) -> None:
+        m = self.sp1.mark()
+        self.sp1.obstruction_checks(50, pulses=5)
+        if self.door in ("OPENING", "CLOSING") and self.sp1.now >= self.arrives:
+            self.door = "OPEN" if self.door == "OPENING" else "CLOSED"
+        for byte in self.sp1.sent(m):
+            self.answer(byte)
+
+    def answer(self, byte: str) -> None:
+        if byte == "39":
+            self.polls.append(self.sp1.now)
+            if self.answering:
+                self.sp1.rx(0x39, 0x01)
+        elif byte == "38":
+            self.sp1.rx(0x38, SECPLUS1_STATUS[self.door])
+        elif byte == "3A":
+            self.sp1.rx(QUERY_OTHER_STATUS, LIGHT_OFF)
+        elif byte == "30":
+            self.door = NEXT_DOOR_STATE[self.door]
+            self.arrives = self.sp1.now + TRAVEL_MS
+
+
+def _obstructed_opener(sp1: Door, door: str) -> ObstructedOpener:
+    """Emulation running, the pin detected and clear, the opener answering OBSTRUCTED, the
+    door confirmed at `door`; returns just after a 0x39 poll was answered."""
+    sp1.start_wall_panel_search().wait(10000)
+    opener = ObstructedOpener(sp1, door).run(3000)
+    assert sp1.obstruction == "OBSTRUCTED"
+    return opener.until_poll()
+
+
+def _longest_poll_gap(opener: ObstructedOpener) -> int:
+    return max(b - a for a, b in pairwise(opener.polls))
+
+
+def test_opener_obstruction_held_through_a_close_while_opening_with_light_and_lock(
+    sp1_forced: Door,
+) -> None:
+    """A Close while the door opens (its STOP toggle first), a light press and a lock press take
+    the emulation slots ahead of the 0x39 poll and hold it off past OPENER_FRESH_MS: the opener's
+    OBSTRUCTED answer stays shown, since it does not age while the queue holds the poll."""
+    opener = _obstructed_opener(sp1_forced, "OPENING")
+    m = sp1_forced.mark()
+    sp1_forced.close().light("TOGGLE").toggle_lock()
+    opener.run(8000)
+    assert _longest_poll_gap(opener) > sp1_forced.opener_fresh_ms, sp1_forced.trace(m)
+    assert sp1_forced.obstructions(m) == [], sp1_forced.trace(m)
+    assert sp1_forced.obstruction == "OBSTRUCTED"
+
+
+def test_opener_obstruction_held_through_a_toggle_and_a_light_press(
+    sp1_forced: Door,
+) -> None:
+    """A door toggle and a light press together take six slots: the 0x39 poll comes 2250 ms
+    after the last, and the opener's OBSTRUCTED answer stays shown throughout."""
+    opener = _obstructed_opener(sp1_forced, "OPEN")
+    m = sp1_forced.mark()
+    sp1_forced.toggle().light("TOGGLE")
+    opener.run(8000)
+    assert _longest_poll_gap(opener) > sp1_forced.opener_fresh_ms, sp1_forced.trace(m)
+    assert sp1_forced.obstructions(m) == [], sp1_forced.trace(m)
+    assert sp1_forced.obstruction == "OBSTRUCTED"
+
+
+def test_opener_obstruction_expires_once_polls_go_unanswered_after_a_burst(
+    sp1_forced: Door,
+) -> None:
+    """Holding the answer while the queue holds the poll does not keep it past the polls: once the
+    burst is out, a 0x39 poll the opener no longer answers leaves it to expire within
+    OPENER_FRESH_MS, and the pin's clear reading is shown."""
+    opener = _obstructed_opener(sp1_forced, "OPEN")
+    opener.answering = False
+    m = sp1_forced.mark()
+    sp1_forced.toggle().light("TOGGLE")
+    opener.until_poll()
+    first_unanswered = opener.polls[-1]
+    opener.run(sp1_forced.opener_fresh_ms + 1000)
+    cleared = [e.t for e in sp1_forced.since(m, "obstruction")]
+    assert sp1_forced.obstructions(m) == ["CLEAR"], sp1_forced.trace(m)
+    assert cleared[0] - first_unanswered < sp1_forced.opener_fresh_ms, sp1_forced.trace(
+        m
+    )
 
 
 def test_sync_drops_the_opener_obstruction(sp1: Door) -> None:
