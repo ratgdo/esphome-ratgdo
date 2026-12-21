@@ -36,6 +36,7 @@ optional<Command> Secplus2Receive<Host>::read_command()
                     ESP_LOG1(TAG, "Ignoring byte (%d): %s", this->host_()->rx_byte_count_, format_hex_pretty_to(hex, &ser_byte, 1));
                 }
                 this->host_()->rx_byte_count_ = 0;
+                this->host_()->rx_msg_start_ = 0; // the bytes of a sync sequence come one after another
                 continue;
             }
             this->host_()->rx_msg_start_ = ((this->host_()->rx_msg_start_ << 8) | ser_byte) & 0xffffff;

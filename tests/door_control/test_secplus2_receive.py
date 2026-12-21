@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import Door
 
 SYNC = (0x55, 0x01, 0x00)
 # How long a partial packet waits for its next byte
@@ -118,7 +118,28 @@ def test_partial_packet_waits_across_the_clock_rollover(sp2: Door) -> None:
     assert sp2.uart(*A[10:]).read() == _hex(A)
 
 
-@known_bug("a byte ignored between 55 01 and 00 does not break the sync sequence")
 def test_junk_inside_the_sync_sequence_breaks_it(sp2: Door) -> None:
     """55 01 FF 00 is not the start of a packet."""
     assert sp2.uart(0x55, 0x01, 0xFF, 0x00, *A[3:]).read() is None
+
+
+@pytest.mark.parametrize(
+    "noise",
+    [(0x55, 0x01, 0xFF, 0x00), (0x55, 0xFF, 0x01, 0x00), (0x55, 0x01, 0xFF)],
+    ids=["55-01-ff-00", "55-ff-01-00", "55-01-ff"],
+)
+def test_packet_right_after_a_broken_sync_sequence_is_read(
+    sp2: Door, noise: tuple[int, ...]
+) -> None:
+    """The packet starts at its own 55, with nothing dropped to get there."""
+    assert sp2.uart(*noise, *A).read() == _hex(A)
+    assert not sp2.logs("Sync sequence"), sp2.trace()
+    assert sp2.read() is None
+
+
+def test_bytes_left_from_the_last_packet_do_not_start_one(sp2: Door) -> None:
+    """The last packet ends in 55 01; noise and a 00 after it are not a sync sequence."""
+    packet = (*A[:17], 0x55, 0x01)
+    assert sp2.uart(*packet).read() == _hex(packet)
+    assert sp2.uart(0xFF, 0x00, *B[3:]).read() is None
+    assert sp2.uart(*B).read() == _hex(B)
