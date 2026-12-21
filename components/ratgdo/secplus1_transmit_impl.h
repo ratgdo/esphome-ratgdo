@@ -53,7 +53,11 @@ template <typename Host>
 bool Secplus1Transmit<Host>::do_transmit_if_pending()
 {
     auto cmd = this->host_()->pop_pending_tx();
-    if (!cmd || !this->host_()->on_send(cmd.value())) {
+    // A dropped byte (a cancelled light press) does not take the turn: the next due one goes now
+    while (cmd && !this->host_()->on_send(cmd.value())) {
+        cmd = this->host_()->pop_pending_tx();
+    }
+    if (!cmd) {
         return false;
     }
     this->host_()->enqueue_command_pair(cmd.value());

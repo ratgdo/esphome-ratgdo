@@ -656,6 +656,27 @@ def test_light_press_cancelled_before_its_emulation_slot(
     assert light_bytes == ["32", "33", "33"] * presses, sp1.trace(m)
 
 
+def _light_off(sp1: Door) -> Door:
+    """A wall panel polling, with the light off: queued bytes go out as soon as the bus allows."""
+    return _light_polls(sp1, LIGHT_OFF)
+
+
+@pytest.mark.parametrize("panel", [_emulated_panel, _light_off])
+def test_cancelled_light_press_does_not_delay_a_door_press(
+    sp1: Door, panel: Callable[[Door], Door]
+) -> None:
+    """A light press cancelled before it goes out is dropped without taking its turn: the door
+    press queued behind it goes out first, in the same emulation slot (250 ms apart) or at once,
+    not a slot later."""
+    panel(sp1)
+    m, start = sp1.mark(), sp1.now
+    sp1.light("ON").light("OFF").toggle().run(1000)
+    first_time, first_byte = _sent_at(sp1, m, start)[0]
+    assert first_byte == "30", sp1.trace(m)
+    assert first_time < 250, sp1.trace(m)
+    assert "32" not in sp1.sent(m), sp1.trace(m)
+
+
 @pytest.mark.parametrize("panel", [_emulated_panel, _panel_0x37])
 def test_light_status_settles_with_no_panel_or_a_0x37_panel(
     sp1: Door, panel: Callable[[Door], Door]
