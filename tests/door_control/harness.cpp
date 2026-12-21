@@ -399,6 +399,9 @@ namespace ratgdo {
 #ifdef PROTOCOL_SECPLUSV2
         friend class secplus2::Secplus2Door<FakeProtocol>; // its press tracking (secplus2_press_impl.h)
 #endif
+#ifdef PROTOCOL_DRYCONTACT
+        friend class dry_contact::DryContactDoor<FakeProtocol>; // its presses (dry_contact_presses_impl.h)
+#endif
 
     public:
         int stop_on_state { -1 }; // dc_stop_on_state()
@@ -829,6 +832,8 @@ template class DoorControl<FakeHost>;
 #ifdef PROTOCOL_DRYCONTACT
 #define RATGDO_DRY_CONTACT_DOOR_IMPL
 #include "dry_contact_door_impl.h"
+#define RATGDO_DRY_CONTACT_PRESSES_IMPL
+#include "dry_contact_presses_impl.h"
 
 namespace esphome::ratgdo::dry_contact {
 template class DryContactDoor<FakeProtocol>;

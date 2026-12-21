@@ -17,19 +17,46 @@ struct ProbeDoor { };
 template <typename T>
 constexpr bool valid = DoorProtocolContract<T, ProbeDoor>;
 
-// Every hook function, valid
-struct Hooks {
+// Every hook function, valid: one struct each, so a probe can leave one out
+struct PressSkipped {
     void door_press_skipped() { }
+};
+struct OutputFor {
     static constexpr bool has_output_for(DoorAction) { return false; }
+};
+struct PressUnanswered {
     template <typename Door>
     static bool press_unanswered(Door&) { return false; }
+};
+struct StateAhead {
     template <typename Door>
     static DoorState door_state_ahead(Door&) { return DoorState::UNKNOWN; }
+};
+struct StateReceived {
     template <typename Door>
     static void door_state_received(Door&, DoorState, bool) { }
+};
+struct EndInferred {
     template <typename Door>
     static void encoder_end_inferred(Door&, DoorState) { }
 };
+struct MultiPress {
+    template <typename Door>
+    static bool multi_press(Door&, DoorAction, DoorAction) { return false; }
+};
+struct CancelRerun {
+    template <typename Door>
+    static void cancel_rerun(Door&) { }
+};
+struct MovePressReverses {
+    template <typename Door>
+    static bool move_press_reverses(Door&, float, float) { return false; }
+};
+struct StopPressReversed {
+    template <typename Door>
+    static bool stop_press_reversed(Door&, DoorState, DoorPending) { return false; }
+};
+struct Hooks : PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed { };
 
 // Every flag, valid for this build
 struct Flags {
@@ -64,62 +91,26 @@ static_assert(valid<Probe<true>>, "waiting from the send with presses reported s
 static_assert(valid<Probe<false, true, true, true>>, "an encoder that is the only source and reports stops satisfies the contract");
 
 // A hook function left out: no default stands in for it
-struct NoPressSkipped : Flags {
-    static constexpr bool has_output_for(DoorAction) { return false; }
-    template <typename Door>
-    static bool press_unanswered(Door&) { return false; }
-    template <typename Door>
-    static DoorState door_state_ahead(Door&) { return DoorState::UNKNOWN; }
-    template <typename Door>
-    static void door_state_received(Door&, DoorState, bool) { }
-    template <typename Door>
-    static void encoder_end_inferred(Door&, DoorState) { }
-};
+struct NoPressSkipped : Flags, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed { };
 static_assert(!valid<NoPressSkipped>, "a missing door_press_skipped() must fail the contract");
-struct NoPressUnanswered : Flags {
-    void door_press_skipped() { }
-    static constexpr bool has_output_for(DoorAction) { return false; }
-    template <typename Door>
-    static DoorState door_state_ahead(Door&) { return DoorState::UNKNOWN; }
-    template <typename Door>
-    static void door_state_received(Door&, DoorState, bool) { }
-    template <typename Door>
-    static void encoder_end_inferred(Door&, DoorState) { }
-};
+struct NoOutputFor : Flags, PressSkipped, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed { };
+static_assert(!valid<NoOutputFor>, "a missing has_output_for() must fail the contract");
+struct NoPressUnanswered : Flags, PressSkipped, OutputFor, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed { };
 static_assert(!valid<NoPressUnanswered>, "a missing press_unanswered() must fail the contract");
-struct NoDoorStateAhead : Flags {
-    void door_press_skipped() { }
-    static constexpr bool has_output_for(DoorAction) { return false; }
-    template <typename Door>
-    static bool press_unanswered(Door&) { return false; }
-    template <typename Door>
-    static void door_state_received(Door&, DoorState, bool) { }
-    template <typename Door>
-    static void encoder_end_inferred(Door&, DoorState) { }
-};
-static_assert(!valid<NoDoorStateAhead>, "a missing door_state_ahead() must fail the contract");
-struct NoDoorStateReceived : Flags {
-    void door_press_skipped() { }
-    static constexpr bool has_output_for(DoorAction) { return false; }
-    template <typename Door>
-    static bool press_unanswered(Door&) { return false; }
-    template <typename Door>
-    static DoorState door_state_ahead(Door&) { return DoorState::UNKNOWN; }
-    template <typename Door>
-    static void encoder_end_inferred(Door&, DoorState) { }
-};
-static_assert(!valid<NoDoorStateReceived>, "a missing door_state_received() must fail the contract");
-struct NoEncoderEndInferred : Flags {
-    void door_press_skipped() { }
-    static constexpr bool has_output_for(DoorAction) { return false; }
-    template <typename Door>
-    static bool press_unanswered(Door&) { return false; }
-    template <typename Door>
-    static DoorState door_state_ahead(Door&) { return DoorState::UNKNOWN; }
-    template <typename Door>
-    static void door_state_received(Door&, DoorState, bool) { }
-};
-static_assert(!valid<NoEncoderEndInferred>, "a missing encoder_end_inferred() must fail the contract");
+struct NoStateAhead : Flags, PressSkipped, OutputFor, PressUnanswered, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed { };
+static_assert(!valid<NoStateAhead>, "a missing door_state_ahead() must fail the contract");
+struct NoStateReceived : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed { };
+static_assert(!valid<NoStateReceived>, "a missing door_state_received() must fail the contract");
+struct NoEndInferred : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, MultiPress, CancelRerun, MovePressReverses, StopPressReversed { };
+static_assert(!valid<NoEndInferred>, "a missing encoder_end_inferred() must fail the contract");
+struct NoMultiPress : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, CancelRerun, MovePressReverses, StopPressReversed { };
+static_assert(!valid<NoMultiPress>, "a missing multi_press() must fail the contract");
+struct NoCancelRerun : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, MovePressReverses, StopPressReversed { };
+static_assert(!valid<NoCancelRerun>, "a missing cancel_rerun() must fail the contract");
+struct NoMovePressReverses : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, StopPressReversed { };
+static_assert(!valid<NoMovePressReverses>, "a missing move_press_reverses() must fail the contract");
+struct NoStopPressReversed : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses { };
+static_assert(!valid<NoStopPressReversed>, "a missing stop_press_reversed() must fail the contract");
 
 // A hook function with the wrong result
 struct OutputForNotBool : Probe<> {
@@ -146,6 +137,26 @@ struct InferredNotVoid : Probe<> {
     static bool encoder_end_inferred(Door&, DoorState) { return false; }
 };
 static_assert(!valid<InferredNotVoid>, "encoder_end_inferred() must return void");
+struct MultiPressNotBool : Probe<> {
+    template <typename Door>
+    static int multi_press(Door&, DoorAction, DoorAction) { return 0; }
+};
+static_assert(!valid<MultiPressNotBool>, "multi_press() must return bool");
+struct MovePressNotBool : Probe<> {
+    template <typename Door>
+    static int move_press_reverses(Door&, float, float) { return 0; }
+};
+static_assert(!valid<MovePressNotBool>, "move_press_reverses() must return bool");
+struct StopPressNotBool : Probe<> {
+    template <typename Door>
+    static int stop_press_reversed(Door&, DoorState, DoorPending) { return 0; }
+};
+static_assert(!valid<StopPressNotBool>, "stop_press_reversed() must return bool");
+struct CancelRerunNotVoid : Probe<> {
+    template <typename Door>
+    static bool cancel_rerun(Door&) { return false; }
+};
+static_assert(!valid<CancelRerunNotVoid>, "cancel_rerun() must return void");
 
 // A hook without the arguments DoorControl gives it
 struct StateReceivedNoSource : Probe<> {
@@ -153,6 +164,26 @@ struct StateReceivedNoSource : Probe<> {
     static void door_state_received(Door&, DoorState) { }
 };
 static_assert(!valid<StateReceivedNoSource>, "door_state_received() must take whether the state came from the opener");
+struct MultiPressNoPress : Probe<> {
+    template <typename Door>
+    static bool multi_press(Door&, DoorAction) { return false; }
+};
+static_assert(!valid<MultiPressNoPress>, "multi_press() must take the press as well as the command");
+struct StopPressNoNext : Probe<> {
+    template <typename Door>
+    static bool stop_press_reversed(Door&, DoorState) { return false; }
+};
+static_assert(!valid<StopPressNoNext>, "stop_press_reversed() must take what waits behind the STOP");
+struct MovePressNoPosition : Probe<> {
+    template <typename Door>
+    static bool move_press_reverses(Door&, float) { return false; }
+};
+static_assert(!valid<MovePressNoPosition>, "move_press_reverses() must take the position as well as the delta");
+struct CancelRerunExtraArg : Probe<> {
+    template <typename Door>
+    static void cancel_rerun(Door&, DoorAction) { }
+};
+static_assert(!valid<CancelRerunExtraArg>, "cancel_rerun() must take only the door");
 
 // A hook DoorControl calls on the class that needs an object: it must be static
 struct UnansweredNotStatic : Probe<> {
@@ -175,6 +206,26 @@ struct InferredNotStatic : Probe<> {
     void encoder_end_inferred(Door&, DoorState) { }
 };
 static_assert(!valid<InferredNotStatic>, "encoder_end_inferred() must be static");
+struct MultiPressNotStatic : Probe<> {
+    template <typename Door>
+    bool multi_press(Door&, DoorAction, DoorAction) { return false; }
+};
+static_assert(!valid<MultiPressNotStatic>, "multi_press() must be static");
+struct CancelRerunNotStatic : Probe<> {
+    template <typename Door>
+    void cancel_rerun(Door&) { }
+};
+static_assert(!valid<CancelRerunNotStatic>, "cancel_rerun() must be static");
+struct MovePressNotStatic : Probe<> {
+    template <typename Door>
+    bool move_press_reverses(Door&, float, float) { return false; }
+};
+static_assert(!valid<MovePressNotStatic>, "move_press_reverses() must be static");
+struct StopPressNotStatic : Probe<> {
+    template <typename Door>
+    bool stop_press_reversed(Door&, DoorState, DoorPending) { return false; }
+};
+static_assert(!valid<StopPressNotStatic>, "stop_press_reversed() must be static");
 
 // A flag left out: no default stands in for it
 struct NoReportsStops : Hooks {

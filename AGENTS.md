@@ -93,6 +93,7 @@ Useful entry points:
 | `components/ratgdo/secplus2_ttc{,_impl}.h`      | Security+ 2.0 auto close (TTC): hold and limit requests, the sync's TTC queries and the answer to the opener's check, split from `Secplus2` for unit tests |
 | `components/ratgdo/dry_contact.{h,cpp}`         | dry-contact (non-Sec+) implementation                                               |
 | `components/ratgdo/dry_contact_door{,_impl}.h`  | dry contact limit switches and button pulses, split from `DryContact` for unit tests |
+| `components/ratgdo/dry_contact_presses_impl.h`  | dry contact presses without an encoder (multi-press Open and Close, a press that would reverse the door) and the press going out; compiled with DoorControl by `ratgdo.cpp` |
 | `components/ratgdo/ratgdo_uart_esp32.{h,cpp}`   | ESP-IDF UART + RMT driver (replaces Arduino SoftwareSerial on ESP32)                |
 | `components/ratgdo/ratgdo_uart_esp8266.h`       | ESP8266 wrapper over ESPHome's software UART (`uart:` block in the board YAML)      |
 | `components/ratgdo/observable.{h,cpp}`          | minimal observer template used for sensor fan-out; sized at compile time            |
@@ -321,7 +322,7 @@ and the firmware build matrix is gated on it passing.
 
 `tests/door_control/` builds the door command and encoder code
 (`components/ratgdo/door_control*.h`, plus the protocol's
-`secplus1_door*.h`, `secplus1_transmit*.h`, `secplus2_door*.h` with `secplus2_ttc*.h` and `secplus2_press_impl.h`, or `dry_contact_door*.h`)
+`secplus1_door*.h`, `secplus1_transmit*.h`, `secplus2_door*.h` with `secplus2_ttc*.h` and `secplus2_press_impl.h`, or `dry_contact_door*.h` with `dry_contact_presses_impl.h`)
 on the host against a fake
 `RATGDOComponent` (`harness.cpp`, with stand-ins for the few
 ESPHome headers it needs) and drives it from pytest through

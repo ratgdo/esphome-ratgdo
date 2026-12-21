@@ -50,7 +50,7 @@ public:
     void door_press_skipped() { }
     // A Close goes out as close_action_() picks it: the close output, CLOSE or the TOGGLE fallback
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-    // DryContact calls DoorControl::door_press_out() when a press goes out
+    // DryContact calls door_press_out() when a press goes out
     static constexpr bool REPORTS_PRESS_SENT = true;
     // The wait behind a STOP starts when DoorControl queues what waits
     static constexpr bool STOP_WAIT_FROM_SEND = false;
@@ -73,8 +73,72 @@ public:
     // Nothing to read back after an end only the encoder shows
     template <typename Door>
     static void encoder_end_inferred(Door&, DoorState) { }
+    // Without an encoder nothing shows what a press does, so the press is planned from the last
+    // state (definitions in dry_contact_presses_impl.h, compiled with DoorControl's by ratgdo.cpp).
+    // An Open or a Close that takes more than one press: true when the presses are under way
+    template <typename Door>
+    [[gnu::always_inline]] static inline bool multi_press(Door& door, DoorAction command, DoorAction press)
+    {
+        if constexpr (ENCODER_FITTED) {
+            return false; // the encoder sees where a press sends the door
+        } else {
+            return start_multi_press_(door, command, press);
+        }
+    }
+    // Every command calls off an Open or Close waiting to run again
+    template <typename Door>
+    [[gnu::always_inline]] static inline void cancel_rerun(Door& door)
+    {
+        if constexpr (!ENCODER_FITTED) {
+            cancel_rerun_(door);
+        }
+    }
+    // A move to a position (delta from where the door is) whose press would send a door stopped
+    // mid-travel the other way: not sent
+    template <typename Door>
+    [[gnu::always_inline]] static inline bool move_press_reverses(Door& door, float delta, float position)
+    {
+        if constexpr (!ENCODER_FITTED) {
+            if (press_reverses_(door, delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE)) {
+                warn_press_reverses_move_(door, position);
+                return true;
+            }
+        }
+        return false;
+    }
+    // A STOP that went out at once and reversed the door (its state no longer `before`): nothing
+    // comes to rest for a command to wait behind (door_press_out() drops one waiting behind a STOP
+    // sent later)
+    template <typename Door>
+    [[gnu::always_inline]] static inline bool stop_press_reversed(Door& door, DoorState before, DoorPending next)
+    {
+        if constexpr (!ENCODER_FITTED) {
+            if (*door.door_state != before) {
+                if (next == DoorPending::POSITION) {
+                    warn_press_reverses_move_(door, door.door_pending_position_);
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+    // A press went out, at once or once the one before it released: what it does to the door is
+    // recorded and its timers start now, so one called off unsent leaves nothing to undo
+    template <typename Door>
+    static void door_press_out(Door& door, DoorAction action);
 
 protected:
+    // Where a pulse sends the door, and whether it reverses a door stopped mid-travel
+    template <typename Door>
+    static DoorState state_after_press_(Door& door, DoorAction action);
+    template <typename Door>
+    static bool press_reverses_(Door& door, DoorAction action);
+    template <typename Door>
+    static bool start_multi_press_(Door& door, DoorAction command, DoorAction press);
+    template <typename Door>
+    static void cancel_rerun_(Door& door);
+    template <typename Door>
+    static void warn_press_reverses_move_(Door& door, float position);
     static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate
     static constexpr uint8_t PULSE_AVERAGE_CHECKS = 40; // checks per block average, about 2 s
     // Beam break checks, about 1 s of them, after which the sensor is taken to pulse slower

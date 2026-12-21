@@ -223,7 +223,7 @@ namespace scheduler_ids {
         TIMEOUT_TTC_QUERY, // Secplus2's TTC queries: the state at sync, and a hold or limit request's
         TIMEOUT_TTC_ANSWER, // Secplus2's deferred answer to the opener's auto close check
         TIMEOUT_TTC_COUNTING_CHECK, // Secplus2's read-back of Counting taken from a countdown
-        TIMEOUT_COMMAND_RERUN, // DoorControl: a single-button Open or Close run again after a reversing press
+        TIMEOUT_COMMAND_RERUN, // DryContactDoor: a single-button Open or Close run again after a reversing press
         TIMEOUT_DRY_CONTACT_PRESS, // DryContactDoor: a press's release, then the gap before the next
     };
 } // namespace scheduler_ids
@@ -235,6 +235,9 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
     friend class DoorControl<RATGDOComponent>;
 #ifdef PROTOCOL_SECPLUSV2
     friend class secplus2::Secplus2Door<ProtocolImpl>; // its press tracking (secplus2_press_impl.h)
+#endif
+#ifdef PROTOCOL_DRYCONTACT
+    friend class dry_contact::DryContactDoor<ProtocolImpl>; // its presses (dry_contact_presses_impl.h)
 #endif
 
 public:
