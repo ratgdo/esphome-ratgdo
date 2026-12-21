@@ -193,6 +193,10 @@ or the `_impl.h` compiled with it) and call it through a hook:
   every protocol states its answer.
 - An answer both Security+ protocols share goes in
   `SecplusSharedHooks` (`secplus_door.h`).
+- A flag may select code in `DoorControl` with `if constexpr` when
+  it is named for a behaviour any protocol could have
+  (`ENCODER_IS_ONLY_DOOR_SOURCE`), not for a protocol, and the code
+  reads only state every host has in that build.
 - Add the probes to `tests/door_control/contract_checks.cpp`: the
   hook missing, with the wrong result, with the wrong arguments,
   not static, and taking a value by mutable reference.
