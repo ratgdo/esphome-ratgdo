@@ -7,6 +7,8 @@ gets wrong, written as the behaviour wanted.
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 import pytest
 
 from .door import Door, known_bug
@@ -108,8 +110,12 @@ def test_one_step_wobble_at_closed_stays_closed(dc: Door) -> None:
 
 def test_one_step_away_from_closed_stays_closed(dc: Door) -> None:
     dc.calibrated(at=0)
+    m = dc.mark()
     dc.steps(1, +1).wait(3000)
     assert dc.state == "CLOSED"
+    # Moving away from the end keeps it
+    assert dc.calibration[:2] == (0, 100)
+    assert dc.log_texts("boundary", m) == []
 
 
 def test_reverse_encoder_swaps_the_ends(dc: Door) -> None:
@@ -582,3 +588,115 @@ def test_toggle_calling_off_a_waiting_toggle_keeps_the_close_direction(
         m
     )
     assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+
+
+def soft_stop_move(d: Door, n: int, direction: int) -> Door:
+    """n steps by hand at a real door's pace: 150 ms apart, then the soft-stop slowdown into the
+    end, then long enough for the stopped watchdog."""
+    d.steps(n - 6, direction, 150)
+    for gap in (300, 500, 800, 1300, 2000, 2600):
+        d.wait(gap).steps(1, direction)
+    return d.wait(6000)
+
+
+class EndStop(NamedTuple):
+    """A move by hand from `at` that stops by itself at `last`, the calibrated range it leaves and
+    the boundary line it logs."""
+
+    reverse: bool
+    at: int
+    last: int
+    state: str
+    ends: tuple[int, int]
+    log: str
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            EndStop(False, 40, 1, "CLOSED", (1, 100), "CLOSED boundary snapped to 1"),
+            id="closed-snapped-decreasing",
+        ),
+        pytest.param(
+            EndStop(
+                False, 40, -3, "CLOSED", (-3, 100), "CLOSED boundary extended to -3"
+            ),
+            id="closed-extended-decreasing",
+        ),
+        pytest.param(
+            EndStop(False, 60, 99, "OPEN", (0, 99), "OPEN boundary snapped to 99"),
+            id="open-snapped-increasing",
+        ),
+        pytest.param(
+            EndStop(False, 60, 103, "OPEN", (0, 103), "OPEN boundary extended to 103"),
+            id="open-extended-increasing",
+        ),
+        pytest.param(
+            EndStop(True, 60, 99, "CLOSED", (0, 99), "CLOSED boundary snapped to 99"),
+            id="closed-snapped-increasing-reversed",
+        ),
+        pytest.param(
+            EndStop(
+                True, 60, 103, "CLOSED", (0, 103), "CLOSED boundary extended to 103"
+            ),
+            id="closed-extended-increasing-reversed",
+        ),
+        pytest.param(
+            EndStop(True, 40, 1, "OPEN", (1, 100), "OPEN boundary snapped to 1"),
+            id="open-snapped-decreasing-reversed",
+        ),
+        pytest.param(
+            EndStop(True, 40, -3, "OPEN", (-3, 100), "OPEN boundary extended to -3"),
+            id="open-extended-decreasing-reversed",
+        ),
+    ],
+)
+def test_stop_at_an_end_moves_its_boundary(dc: Door, case: EndStop) -> None:
+    """A door that stops by itself within a step of an end, or past it, moves that end to where
+    it stopped, reports the end and saves the new range."""
+    dc.reverse(case.reverse)
+    dc.calibrated(at=case.at)
+    m = dc.mark()
+    move = case.last - case.at
+    soft_stop_move(dc, abs(move), 1 if move > 0 else -1)
+    lo, hi = case.ends
+    assert dc.state == case.state, dc.trace(m)
+    assert dc.calibration == (lo, hi, case.last, True, True), dc.trace(m)
+    assert dc.log_texts("boundary", m) == [f"I Encoder: {case.log} (min={lo} max={hi})"]
+    assert dc.since(m, "save")[-1].text.startswith(
+        f"min={lo} max={hi} last={case.last}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("direction", "min_cal", "calibration", "log"),
+    [
+        (
+            -1,
+            True,
+            (-11, 0, -11, True, False),
+            "D Encoder: re-set lower(min) boundary to -11",
+        ),
+        (
+            +1,
+            False,
+            (0, 11, 11, False, True),
+            "D Encoder: re-set upper(max) boundary to 11",
+        ),
+    ],
+    ids=["lower", "upper"],
+)
+def test_calibration_stop_at_the_learned_end_again_resets_it(
+    dc: Door,
+    direction: int,
+    min_cal: bool,
+    calibration: tuple[int, int, int, bool, bool],
+    log: str,
+) -> None:
+    """Before the other end is seen, a stop at the end already learned learns it again."""
+    dc.load(0, 0, 0, min_cal, not min_cal)
+    m = dc.mark()
+    soft_stop_move(dc, 11, direction)
+    assert dc.calibration == calibration, dc.trace(m)
+    assert dc.log_texts("boundary", m) == [log]
