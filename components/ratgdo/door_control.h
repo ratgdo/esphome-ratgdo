@@ -179,12 +179,14 @@ protected:
     void cancel_rerun_() { }
 #endif
     bool moving_(DoorState state);
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
     // Settle the position estimate where the door is now and stop it running on
     void freeze_estimate_()
     {
         this->host_()->door_position_update();
         this->host_()->cancel_position_sync_callbacks();
     }
+#endif
     float move_ms_(float delta);
     static bool at_rest_(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED; }
     DoorState effective_state_();
