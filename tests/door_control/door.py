@@ -877,7 +877,7 @@ OBSTRUCTION_PULSES_LOWER_LIMIT = 3  # a check with no more pulses does not read 
 # Dry contact presses (dry_contact_door.h): how long one holds the button output, and how long the
 # output then stays low before the next
 PRESS_MS = 500
-PRESS_RELEASE_MS = 50
+PRESS_RELEASE_MS = 100
 DRY_CONSTANTS = {
     "PULSE_AVERAGE_CHECKS": PULSE_AVERAGE_CHECKS,
     "OBSTRUCTION_PULSES_LOWER_LIMIT": OBSTRUCTION_PULSES_LOWER_LIMIT,
@@ -887,9 +887,9 @@ DRY_CONSTANTS = {
 # A sensor's pulses per 50 ms check, as measured on a Genie sensor (a test value, not a constant)
 OBSTRUCTION_RATE = 16
 
-# How long the line must be low before the opener counts the next rise as a new press; on the
-# bench a Stop 50 ms after the previous press released counted
-OPENER_RELEASE_MS = 50
+# How long the line must be low before the opener counts the next rise as a new press: a Genie
+# CM7600IC missed a press 50 ms after the previous one released, and counted one after 100 ms
+OPENER_RELEASE_MS = 100
 # Close at a single-button door stopped mid-close (#806), which presses up, stop and then down
 # once the stopped door has settled: how long a test waits for those presses to go out, and how
 # soon the stop press must follow the press that sends the door up (no long move the wrong way)
