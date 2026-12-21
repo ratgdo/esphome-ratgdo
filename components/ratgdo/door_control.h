@@ -171,7 +171,7 @@ protected:
     static bool at_rest_(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED; }
     DoorState effective_state_();
     // Settle the position estimate where the door is now, and run it on no further
-    void freeze_estimate_()
+    inline void freeze_estimate_() __attribute__((always_inline))
     {
         this->host_()->door_position_update();
         this->host_()->cancel_position_sync_callbacks();
