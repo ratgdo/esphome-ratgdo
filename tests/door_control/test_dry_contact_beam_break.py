@@ -13,6 +13,7 @@ from .door import (
     OBSTRUCTION_RATE as RATE,
     PULSE_AVERAGE_CHECKS as BLOCK,
     Door,
+    known_bug,
 )
 
 
@@ -795,3 +796,41 @@ def test_a_reversal_from_a_beam_already_blocked_is_not_corrected(dc: Door) -> No
     assert dc.obstructions(m) == ["CLEAR", "OBSTRUCTED"], dc.trace(m)
     assert dc.actions(m) == ["CLOSE"], dc.trace(m)
     assert dc.state == "OPEN", dc.trace(m)
+
+
+@known_bug(
+    "a position STOP waiting when the opener reverses for a beam already blocked still goes out"
+)
+def test_a_reversal_from_a_beam_already_blocked_drops_a_waiting_stop(dc: Door) -> None:
+    """A move to 39 % asked while the Close press holds goes out after it, and its deadline STOP
+    waits for its own press; the opener then reverses for the beam blocked before the Close. The
+    reversal should call the STOP off, as when the beam breaks during the close: it halts the
+    reversal. The STOP has already cleared the move's direction, so no wrong-way check reads the
+    reversal, and OBSTRUCTED never turns on during the close."""
+    dc.discrete_pins().durations(10, 10).obstruction_sensor().calibrated(at=50)
+    m = dc.mark()
+    dc.sensor_checks([RATE] * BLOCK).sensor_checks([0] * 5)
+    dc.close().wait(50).position(0.39)
+    dc.wait(50).steps(11, -1, 100).wait(20)  # the position STOP waits for the release
+    dc.steps(4, +1, 20).sensor_checks([0] * 3)
+    dc.steps(51, +1, 150).soft_stop(+1).wait(6000)
+    assert dc.actions(m) == ["CLOSE", "CLOSE"], dc.trace(m)
+    assert dc.states(m) == ["CLOSING", "OPENING", "OPEN"], dc.trace(m)
+
+
+def test_a_reversal_from_a_beam_already_blocked_holds_a_partial_blockage(
+    dc: Door,
+) -> None:
+    """As above, the beam then only partly blocked (10 pulses a check against 16) while the
+    reversal opens: the checks are held as the beam break, OBSTRUCTED showing until the beam is
+    restored, not learned as the sensor's rate."""
+    dc.obstruction_sensor().calibrated(at=50)
+    m = dc.mark()
+    dc.sensor_checks([RATE] * BLOCK).sensor_checks([0] * 5)
+    dc.close().steps(4, -1, 300).wait(300).steps(4, +1, 150)
+    for _ in range(14):  # opening, the beam partly blocked for 2.1 s
+        dc.sensor_checks([10] * 3).steps(1, +1)
+    assert dc.obstructions(m) == ["CLEAR", "OBSTRUCTED"], dc.trace(m)
+    dc.sensor_checks([RATE] * 5)
+    assert dc.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], dc.trace(m)
+    assert dc.actions(m) == ["CLOSE"], dc.trace(m)

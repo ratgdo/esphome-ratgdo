@@ -111,8 +111,7 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
             if (this->held_) {
                 // A blockage that outlasts the reversal, or the opener's pause before it, is no
                 // slower sensor (one is learned at rest): its checks start no run toward one
-                this->low_sum_ = 0;
-                this->low_checks_ = 0;
+                this->clear_low_run_();
                 this->low_history_ = 1;
                 return true;
             }

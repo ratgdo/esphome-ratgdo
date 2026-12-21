@@ -252,8 +252,7 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
         // Straight from the other direction is a reversal: rebase from the position reached
         const DoorState reversed_from = opens ? DoorState::CLOSING : DoorState::OPENING;
         if (prev_door_state == reversed_from) {
-            this->host_()->door_position_update();
-            this->host_()->cancel_position_sync_callbacks();
+            this->freeze_estimate_();
             this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
         }
         this->host_()->door_start_moving = now;
@@ -537,8 +536,7 @@ template <typename Host>
 void DoorControl<Host>::opener_reversed()
 {
     this->clear_pending_();
-    this->cancel_delayed_action_();
-    this->cancel_rerun_();
+    this->supersede_unsent_();
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
 #ifdef RATGDO_USE_ENCODER
     this->host_()->enc_intended_dir_ = 0;
@@ -1288,8 +1286,9 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
             bool correct = (in_motion == DoorState::OPENING) == (this->host_()->enc_intended_dir_ > 0);
 #ifdef PROTOCOL_DRYCONTACT
             if (!correct && this->host_()->enc_intended_dir_ < 0 && *this->host_()->obstruction_state == ObstructionState::OBSTRUCTED) {
-                // The opener reverses a close for its blocked beam: no retry while it stays blocked
-                this->opener_reversed();
+                // The opener reverses a close for its blocked beam: no retry while it stays blocked.
+                // The door still reads CLOSING, so the protocol handles it as any reversal
+                this->host_()->protocol_.on_obstructed();
                 correct = true;
             }
 #endif
