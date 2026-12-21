@@ -543,6 +543,141 @@ def test_a_blockage_held_through_an_undrained_step_a_coast_and_a_slow_reversal(
     assert dc.state == "OPEN", dc.trace(m)
 
 
+@pytest.mark.parametrize(
+    ("pause", "states"),
+    [
+        pytest.param(1000, ["OPENING"], id="1.0s"),
+        pytest.param(1300, ["STOPPED", "OPENING"], id="1.3s"),
+        pytest.param(1500, ["STOPPED", "OPENING"], id="1.5s"),
+    ],
+)
+def test_a_blockage_held_through_the_openers_pause_before_it_reverses(
+    dc: Door, pause: int, states: list[str]
+) -> None:
+    """A partial blockage 750 ms after the door's last closing step: the opener stops for it and
+    pauses before it reverses, and from 1.3 s on the stop watchdog (2 s after that step) reports
+    the door STOPPED first. The blockage holds through the pause and the slow reversal, never
+    learned as the sensor's rate at rest, until the beam recovers."""
+    dc.obstruction_sensor().calibrated(at=50)
+    learn(dc)
+    m = dc.mark()
+    dc.close().steps(4, -1, 300)
+    assert checks(dc, [RATE] * 15) == [False] * 15
+    assert checks(dc, [10]) == [True]
+    dc.trip_obstruction()  # obstruction_loop() publishes the beam break
+    reported = dc.mark()
+    held = checks(dc, [10] * (pause // 50))  # the opener pauses
+    for _ in range(3):  # then one step up every 450 ms
+        dc.steps(1, +1)
+        held += checks(dc, [10] * 9)
+    assert dc.states(reported) == states, dc.trace(m)
+    assert held == [True] * (pause // 50 + 27), dc.trace(m)
+    assert checks(dc, [RATE]) == [False]
+    dc.steps(45, +1, 150).soft_stop(+1).wait(6000)
+    assert dc.state == "OPEN", dc.trace(m)
+    dc.close().steps(4, -1, 300)
+    assert checks(dc, [10]) == [True]
+
+
+def test_a_blockage_held_while_the_door_rests_stopped_ends_after_30s(dc: Door) -> None:
+    """The opener never reverses: the door rests STOPPED with the sensor at 10 pulses a check.
+    The hold ends STOPPED_HOLD_CHECKS (30 s) into the rest, and the rate is then learned there,
+    so the next close reads 10 as clear and a dip below it as a beam break."""
+    dc.obstruction_sensor().calibrated(at=50)
+    learn(dc)
+    m = dc.mark()
+    dc.close().steps(4, -1, 300)
+    assert checks(dc, [10]) == [True]
+    dc.trip_obstruction()  # obstruction_loop() publishes the beam break
+    held = checks(dc, [10] * 40)  # past the stop watchdog, 2 s after the last step
+    assert dc.state == "STOPPED", dc.trace(m)
+    held += checks(dc, [10] * 620)  # 31 s more at rest
+    assert held[:600] == [True] * 600, dc.trace(m)  # 30 s held
+    assert held[-20:] == [False] * 20, dc.trace(m)
+    learn(dc, rate=10)
+    dc.close().steps(4, -1, 300)
+    assert dc.state == "CLOSING", dc.trace(m)
+    assert checks(dc, [10, 6]) == [False, True]
+
+
+def test_a_slower_sensor_is_learned_at_rest_stopped_without_an_obstruction(
+    dry: Door,
+) -> None:
+    """With no beam break reported, a door stopped mid-travel is at rest as at an end: a sensor
+    that now pulses slower is learned there, and the next close reads its rate as clear."""
+    dry.discrete_pins().open_limit(True)
+    learn(dry)
+    leave_open(dry).wait(3000).stop().wait(3000)
+    assert dry.state == "STOPPED"
+    learn(dry, rate=8)
+    dry.close()
+    assert dry.state == "CLOSING"
+    assert not dry.beam_break(8)
+    assert dry.beam_break(4)
+
+
+def test_partial_blockages_end_to_end_without_an_encoder(dry: Door) -> None:
+    """obstruction_loop()'s whole path: the rate learned at rest, a dip below it while closing to
+    a position shows OBSTRUCTED, the subscription reports the reversal and calls off the move's
+    STOP, the blockage holds 1.5 s into it and CLEAR shows once the beam recovers; the next close
+    to a position reads a second break the same way."""
+    dry.durations(10, 10).open_limit(True)
+    m = dry.mark()
+    dry.sensor_checks([RATE] * BLOCK)  # learned at rest
+    for _ in range(2):
+        dry.position(0.25).wait(100).open_limit(False)
+        dry.sensor_checks([RATE] * 20).sensor_checks([10] * 30)  # a 1.5 s blockage
+        assert dry.state == "OPENING", dry.trace(m)
+        dry.sensor_checks([RATE] * 10).wait(10000).open_limit(True)
+    assert dry.obstructions(m) == [
+        "CLEAR",
+        "OBSTRUCTED",
+        "CLEAR",
+        "OBSTRUCTED",
+        "CLEAR",
+    ], dry.trace(m)
+    assert dry.states(m) == ["CLOSING", "OPENING", "OPEN"] * 2, dry.trace(m)
+    assert dry.actions(m) == ["CLOSE", "CLOSE"], dry.trace(m)
+
+
+def test_partial_blockages_end_to_end_with_an_encoder(dc: Door) -> None:
+    """The encoder twin, with the opener pausing 1.5 s before it reverses the first time, long
+    enough for the stop watchdog to report STOPPED: OBSTRUCTED holds through the pause and the
+    slow reversal, no wrong-way correction follows, and CLEAR shows once the beam recovers; the
+    next close reads a second break the same way."""
+    dc.obstruction_sensor().calibrated(at=50)
+    m = dc.mark()
+    dc.sensor_checks([RATE] * BLOCK)  # learned at rest
+    dc.close().steps(4, -1, 300)
+    dc.sensor_checks([RATE] * 15).sensor_checks(
+        [10] * 30
+    )  # blocked; the opener pauses 1.5 s
+    for _ in range(3):  # then one step up every 450 ms
+        dc.steps(1, +1).sensor_checks([10] * 9)
+    assert dc.obstructions(m) == ["CLEAR", "OBSTRUCTED"], dc.trace(m)
+    dc.sensor_checks([RATE] * 10)
+    dc.steps(45, +1, 150).soft_stop(+1).wait(6000)
+    assert dc.state == "OPEN", dc.trace(m)
+    dc.close().steps(4, -1, 300).sensor_checks([10] * 2)  # a second break
+    dc.steps(3, +1, 150).sensor_checks([RATE] * 10)
+    assert dc.obstructions(m) == [
+        "CLEAR",
+        "OBSTRUCTED",
+        "CLEAR",
+        "OBSTRUCTED",
+        "CLEAR",
+    ], dc.trace(m)
+    assert dc.states(m) == [
+        "CLOSING",
+        "STOPPED",
+        "OPENING",
+        "OPEN",
+        "CLOSING",
+        "OPENING",
+    ], dc.trace(m)
+    assert dc.actions(m) == ["CLOSE", "CLOSE"], dc.trace(m)
+
+
 UNCALIBRATED = [
     pytest.param((False, False), id="no_end"),
     pytest.param((True, False), id="closed_end_only"),

@@ -112,6 +112,7 @@ DRYCONTACT_ONLY = {
     "dc_dry_discrete_pins",
     "dc_dry_stop_reverses_while_closing",
     "dc_dry_beam_break",
+    "dc_dry_sensor_check",
     "dc_dry_const",
 }
 ENCODER_ONLY = {
@@ -281,6 +282,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
         "dc_dry_stop_reverses_while_closing": ([h, ctypes.c_int], None),
         "dc_dry_const": ([ctypes.c_char_p], ctypes.c_int),
+        "dc_dry_sensor_check": ([h, ctypes.c_uint32], None),
         "dc_dry_beam_break": (
             [h, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int],
             ctypes.c_int,
@@ -730,6 +732,15 @@ class Door:
         sensor has not read asleep for 700 ms). True when it is a beam break.
         """
         return bool(self.lib.dc_dry_beam_break(self.h, pulses, elapsed_ms, int(awake)))
+
+    def sensor_checks(self, pulses: list[int]) -> Door:
+        """Dry contact: obstruction_loop()'s checks, one every 50 ms for each pulse count, from the
+        beam break rate check through the obstruction state shown, and so to the door's
+        subscription to it."""
+        for count in pulses:
+            self.wait(50)
+            self._call(self.lib.dc_dry_sensor_check, count)
+        return self
 
     def discrete_pins(self, controls: bool = True) -> Door:
         """Fit the optional discrete open and close outputs; with ``controls`` (discrete_controls)
