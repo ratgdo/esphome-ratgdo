@@ -254,6 +254,22 @@ def test_stop_after_a_settle_step_and_back_is_not_sent(dc: Door, case: EndStep) 
     assert dc.actions(m) == [], dc.trace(m)
 
 
+@pytest.mark.parametrize("case", END_STEPS)
+def test_stop_after_a_bounce_at_an_end_shown_reached_is_not_sent(
+    dc: Door, case: EndStep
+) -> None:
+    """A full move that slows into the end, shown there, then a one-step bounce back and a Stop
+    500 ms later: the door is at rest, and a press would start a single-button opener. (A Stop
+    before the end is shown still goes out: #879.)"""
+    dc.reverse(case.reverse)
+    dc.calibrated(at=100 - case.at)
+    dc.soft_stop_steps(100, -case.away).wait(6000)
+    assert dc.state == case.end, dc.trace()
+    m = dc.mark()
+    dc.steps(1, case.away).wait(500).stop()
+    assert dc.actions(m) == [], dc.trace(m)
+
+
 @pytest.mark.parametrize("pattern", [(1, 1, -1), (1, 1, 1, -1)], ids=["2-1", "3-1"])
 @pytest.mark.parametrize("case", END_STEPS)
 def test_jittering_wall_button_move_from_an_end_reports_it(
