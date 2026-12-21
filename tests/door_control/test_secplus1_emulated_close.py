@@ -7,15 +7,14 @@ per 250 ms slot, and a queued byte (a press, a release, a status query) takes a 
 light or lock press sent with the Close pushes the confirming poll back.
 
 FakeOpener answers ratgdo's polls on the bus from a door that soft stops: steady steps,
-then growing gaps near each end. Tests marked known_bug are cases main gets wrong, written as the
-behaviour wanted.
+then growing gaps near each end.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from .door import SECPLUS1_STATUS, SOFT_STOP_GAPS, Door, known_bug
+from .door import SECPLUS1_STATUS, SOFT_STOP_GAPS, Door
 
 # Step gaps of a full move: steady steps, then the opener slows down to arrive quietly
 TRAVEL_GAPS = [150] * 40 + list(SOFT_STOP_GAPS)
@@ -132,17 +131,6 @@ def _closed_after_the_close(sp1: Door, opener: FakeOpener, mark: int) -> None:
 
 # Where in the 750 ms poll cycle the burst starts, in 10 ms steps
 PHASES = range(0, 750, 10)
-QUEUE_AGES_THE_STOP = known_bug(
-    "the queued bytes hold back the polls that confirm STOPPED past the 2 s expiry (#868)"
-)
-
-
-def _phases(fails_on_main: range) -> list[object]:
-    """PHASES, those in fails_on_main marked known_bug."""
-    return [
-        pytest.param(p, marks=QUEUE_AGES_THE_STOP) if p in fails_on_main else p
-        for p in PHASES
-    ]
 
 
 @pytest.mark.parametrize("phase", PHASES)
@@ -154,7 +142,7 @@ def test_close_alone_stops_then_closes(sp1_forced: Door, phase: int) -> None:
     _closed_after_the_close(sp1_forced, opener, m)
 
 
-@pytest.mark.parametrize("phase", _phases(range(0, 260, 10)))
+@pytest.mark.parametrize("phase", PHASES)
 def test_close_and_light_stops_then_closes(sp1_forced: Door, phase: int) -> None:
     """The light press and its two releases take three slots after the STOP toggle; the Close
     still goes out once the door reports STOPPED."""
@@ -164,7 +152,7 @@ def test_close_and_light_stops_then_closes(sp1_forced: Door, phase: int) -> None
     _closed_after_the_close(sp1_forced, opener, m)
 
 
-@pytest.mark.parametrize("phase", _phases(range(0, 510, 10)))
+@pytest.mark.parametrize("phase", PHASES)
 def test_close_light_and_lock_stops_then_closes(sp1_forced: Door, phase: int) -> None:
     """The lock press takes one more slot; the Close still goes out once the door reports
     STOPPED."""
@@ -210,4 +198,69 @@ def test_unanswered_stop_still_expires(sp1_forced: Door, phase: int) -> None:
     assert opener.state == "OPENING", sp1_forced.trace(m)
     opener.bus(AFTER_BURST)
     assert opener.state == "OPEN", sp1_forced.trace(m)
+    assert sp1_forced.toggles(m) == 1, sp1_forced.trace(m)
+
+
+@pytest.mark.parametrize("phase", PHASES)
+def test_unanswered_bare_stop_keeps_its_first_expiry(
+    sp1_forced: Door, phase: int
+) -> None:
+    """A Stop with nothing behind it keeps the expiry it got when pressed: light and lock bytes
+    after it do not restart it, so a Stop pressed again later is not swallowed for longer."""
+    opener = _opening(sp1_forced, phase)
+    opener.deaf = True
+    m, start = sp1_forced.mark(), sp1_forced.now
+    sp1_forced.stop().light("TOGGLE").toggle_lock()
+    opener.bus(UNANSWERED_BY)
+    expired = sp1_forced.logs("nothing waits behind the STOP", m)
+    assert [e.t - start for e in expired] == [2000], sp1_forced.trace(m)
+
+
+# A light press every this many ms: the light bytes take every emulation slot
+MASH_EVERY = 300
+MASH_FOR = 5000
+# After the last press the queue drains: that press waits up to LIGHT_PRESS_SPACING (750 ms)
+# and a slot, then its two releases take 500 ms; then the 2 s wait runs
+DRAINED_AND_EXPIRED = 750 + 250 + 500 + 2000
+
+
+def _mash_light(sp1: Door, opener: FakeOpener) -> None:
+    """The light toggled every MASH_EVERY ms for MASH_FOR ms."""
+    for _ in range(MASH_FOR // MASH_EVERY):
+        sp1.light("TOGGLE")
+        opener.bus(MASH_EVERY)
+
+
+@pytest.mark.parametrize("phase", PHASES)
+def test_close_then_light_mashed_still_closes(sp1_forced: Door, phase: int) -> None:
+    """The light toggled every 300 ms after a Close while opening: the light bytes keep the
+    polls back and the wait behind the STOP with them, and once the presses stop the polls
+    confirm STOPPED and the Close goes out."""
+    opener = _opening(sp1_forced, phase)
+    m = sp1_forced.mark()
+    sp1_forced.close()
+    _mash_light(sp1_forced, opener)
+    _closed_after_the_close(sp1_forced, opener, m)
+
+
+@pytest.mark.parametrize("phase", PHASES)
+def test_unanswered_stop_with_light_mashed_expires_once_the_presses_stop(
+    sp1_forced: Door, phase: int
+) -> None:
+    """The same with an opener that ignores the STOP: the wait lasts while the presses keep
+    coming, then ends with the Close dropped; no second toggle goes out and the door finishes
+    its travel."""
+    opener = _opening(sp1_forced, phase)
+    opener.deaf = True
+    m = sp1_forced.mark()
+    sp1_forced.close()
+    _mash_light(sp1_forced, opener)
+    presses_end = sp1_forced.now
+    opener.bus(DRAINED_AND_EXPIRED)
+    expired = sp1_forced.logs("did not answer the STOP", m)
+    assert [e.t > presses_end for e in expired] == [True], sp1_forced.trace(m)
+    assert opener.state == "OPENING", sp1_forced.trace(m)
+    opener.bus(AFTER_BURST)
+    assert opener.state == "OPEN", sp1_forced.trace(m)
+    assert sp1_forced.state == "OPEN", sp1_forced.trace(m)
     assert sp1_forced.toggles(m) == 1, sp1_forced.trace(m)
