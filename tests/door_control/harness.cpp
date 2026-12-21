@@ -371,7 +371,7 @@ namespace ratgdo {
 #else
 #error "no protocol selected"
 #endif
-    static_assert(DoorProtocolContract<FakeProtocol>, "The protocol's door class must provide every DoorControl hook (door_protocol.h)");
+    static_assert(DoorProtocolContract<FakeProtocol, FakeHost>, "The protocol's door class must provide every DoorControl hook (door_protocol.h)");
 
     struct FakeSensor {
         void publish_state(float) { }
@@ -396,6 +396,9 @@ namespace ratgdo {
 
     class FakeHost : public DoorControl<FakeHost> {
         friend class DoorControl<FakeHost>;
+#ifdef PROTOCOL_SECPLUSV2
+        friend class secplus2::Secplus2Door<FakeProtocol>; // its press tracking (secplus2_press_impl.h)
+#endif
 
     public:
         int stop_on_state { -1 }; // dc_stop_on_state()
@@ -504,7 +507,7 @@ namespace ratgdo {
         uint16_t obstruction_opener_ms_ { 0 };
 #endif
 #ifdef PROTOCOL_SECPLUSV2
-        DoorPressSent door_press_ { };
+        secplus2::DoorPressSent door_press_ { };
 #endif
         DoorState stopped_from_ { DoorState::UNKNOWN };
         float door_pending_position_ { 0 };
@@ -821,20 +824,6 @@ using namespace scheduler_ids;
 
 namespace esphome::ratgdo {
 template class DoorControl<FakeHost>;
-// Each press tracking entry point exists only for a protocol that tracks press answers
-template <typename Door>
-concept PressDue = requires(Door& door) { door.door_press_due(DoorAction::CLOSE); };
-template <typename Door>
-concept PressSent = requires(Door& door) { door.door_press_sent(DoorAction::CLOSE, 0u); };
-template <typename Door>
-concept EffectiveState = requires(Door& door) { door.effective_door_state(); };
-template <typename Door>
-concept CommandPending = requires(Door& door) { door.door_command_pending(); };
-static_assert(PressDue<DoorControl<FakeHost>> == DOOR_CONTROL_TRACKS_PRESSES
-        && PressSent<DoorControl<FakeHost>> == DOOR_CONTROL_TRACKS_PRESSES
-        && EffectiveState<DoorControl<FakeHost>> == DOOR_CONTROL_TRACKS_PRESSES
-        && CommandPending<DoorControl<FakeHost>> == DOOR_CONTROL_TRACKS_PRESSES,
-    "DoorControl's press tracking must follow TRACKS_PRESS_ANSWERS");
 }
 
 #ifdef PROTOCOL_DRYCONTACT
@@ -853,6 +842,8 @@ template class DryContactDoor<FakeProtocol>;
 #include "secplus2_door_impl.h"
 #define RATGDO_SECPLUS2_TTC_IMPL
 #include "secplus2_ttc_impl.h"
+#define RATGDO_SECPLUS2_PRESS_IMPL
+#include "secplus2_press_impl.h"
 
 namespace esphome::ratgdo::secplus2 {
 template class Secplus2Door<FakeProtocol>;

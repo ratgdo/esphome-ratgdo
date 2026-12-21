@@ -738,3 +738,17 @@ void RATGDOComponent::set_encoder_sensor(esphome::sensor::Sensor* s)
 #endif
 
 } // namespace esphome::ratgdo
+
+// Secplus2Door's press tracking, compiled here with DoorControl, which it calls (secplus2_press_impl.h).
+// At the end so it moves no log line above
+#ifdef PROTOCOL_SECPLUSV2
+#define RATGDO_SECPLUS2_PRESS_IMPL
+#include "secplus2_press_impl.h"
+
+namespace esphome::ratgdo {
+// secplus2.cpp calls these two (send_due_(), transmit_queued()); every other press function is used
+// only here, so only these need an explicit instantiation
+template DoorAction secplus2::Secplus2Door<ProtocolImpl>::door_press_due(RATGDOComponent&, DoorAction);
+template void secplus2::Secplus2Door<ProtocolImpl>::door_press_sent(RATGDOComponent&, DoorAction, uint32_t);
+} // namespace esphome::ratgdo
+#endif

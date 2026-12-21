@@ -54,7 +54,8 @@ using ProtocolImpl = dry_contact::DryContact;
 #error "No ratgdo protocol selected"
 #endif
 namespace esphome::ratgdo {
-static_assert(DoorProtocolContract<ProtocolImpl>, "The protocol's door class must provide every DoorControl hook (door_protocol.h)");
+class RATGDOComponent;
+static_assert(DoorProtocolContract<ProtocolImpl, RATGDOComponent>, "The protocol's door class must provide every DoorControl hook (door_protocol.h)");
 }
 
 // Observable subscriber counts — set by Python codegen via cg.add_define().
@@ -232,6 +233,9 @@ using protocol::Result;
 
 class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
     friend class DoorControl<RATGDOComponent>;
+#ifdef PROTOCOL_SECPLUSV2
+    friend class secplus2::Secplus2Door<ProtocolImpl>; // its press tracking (secplus2_press_impl.h)
+#endif
 
 public:
     RATGDOComponent()
@@ -498,7 +502,7 @@ protected:
     // 4-byte members
     RATGDOStore isr_store_ { };
 #ifdef PROTOCOL_SECPLUSV2
-    DoorPressSent door_press_ { }; // the last door press sent, until a report answers it
+    secplus2::DoorPressSent door_press_ { }; // the last door press sent, until a report answers it
 #endif
 
     // Bool members packed into bitfield

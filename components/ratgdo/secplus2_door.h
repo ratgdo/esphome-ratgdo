@@ -9,6 +9,16 @@
 
 namespace esphome::ratgdo::secplus2 {
 
+// The last door press sent, until a report answers it (Secplus2Door::door_press_sent()); the host
+// keeps it as door_press_
+struct DoorPressSent {
+    uint32_t ms; // when it went out
+    DoorState before; // the reported door state then
+    DoorState direction; // where it sends the door (press_direction_())
+    bool unanswered; // no report has shown its effect yet
+};
+static_assert(sizeof(DoorPressSent) == 8, "a 32-bit stamp, three bytes and padding");
+
 // Secplus2's commands, sending, sync and status decoding, split out for the host tests (CRTP; Secplus2
 // on the device; definitions in secplus2_door_impl.h). Commands go out of a CommandQueue one packet
 // per loop() pass, TX_MIN_GAP_MS apart; a press's release is always next, with the press's code.
@@ -17,7 +27,7 @@ namespace esphome::ratgdo::secplus2 {
 template <typename Host>
 class Secplus2Door {
 public:
-    // A Close is queued as CLOSE: DoorControl picks its TOGGLE fallback as it goes out
+    // A Close is queued as CLOSE: door_press_due() picks its TOGGLE fallback as it goes out
     void door_action(DoorAction action);
     void light_action(LightAction action)
     {
@@ -35,9 +45,9 @@ public:
     void door_press_skipped() { }
     // No OPEN or CLOSE input of its own: presses are packets
     static constexpr bool has_output_for(DoorAction) { return false; }
-    // A Close is queued as CLOSE, and DoorControl::door_press_due() picks its TOGGLE fallback as it goes out
+    // A Close is queued as CLOSE, and door_press_due() picks its TOGGLE fallback as it goes out
     static constexpr bool CLOSE_FALLBACK_AS_SENT = true;
-    // Secplus2 calls DoorControl::door_press_sent() when a press goes out
+    // door_press_sent() tells DoorControl when a press goes out (door_sent_())
     static constexpr bool REPORTS_PRESS_SENT = true;
     // The wait behind a STOP starts when the STOP goes out (door_press_sent()): a busy line can hold it
     static constexpr bool STOP_WAIT_FROM_SEND = true;
@@ -49,12 +59,21 @@ public:
     static constexpr bool ENCODER_ONLY_SOURCE = false;
     // The opener reports a door that stopped mid-travel
     static constexpr bool REPORTS_STOPS = true;
-    // DoorControl matches each press sent to the report that answers it (press_unanswered_())
-    static constexpr bool TRACKS_PRESS_ANSWERS = true;
     // An opener stopped at the closed limit before its motor started answers STOPPED there until
     // the next press: DoorControl marks whether the door was seen leaving CLOSED (flags_.closed_mark)
     // and shows that STOPPED as CLOSED
     static constexpr bool CLOSED_MARK = true;
+    // Each press sent is matched to the report that answers it (definitions in secplus2_press_impl.h,
+    // compiled with DoorControl's by ratgdo.cpp). A door press, STOP included, sent at most
+    // PRESS_ANSWER_WAIT_MS ago that no report answered yet
+    template <typename Door>
+    static bool press_unanswered(Door& door);
+    // The door state DoorControl acts on: an unanswered press's direction goes ahead of the report
+    template <typename Door>
+    [[gnu::always_inline]] static inline DoorState door_state_ahead(Door& door);
+    // A state the opener reported: whether it answers the last press
+    template <typename Door>
+    [[gnu::always_inline]] static inline void press_answered(Door& door, DoorState door_state);
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
@@ -75,6 +94,17 @@ public:
     }
 
 protected:
+    // The door press about to go out: a Close becomes its TOGGLE fallback without obstruction
+    // sensors, or UNKNOWN (dropped) where it would open or stop the door
+    template <typename Door>
+    static DoorAction door_press_due(Door& door, DoorAction action);
+    // A door press transmitted, as door_press_due() gave it: recorded until a report answers it
+    template <typename Door>
+    static void door_press_sent(Door& door, DoorAction action, uint32_t now);
+    // Where a press sends a door headed `from`; UNKNOWN for a Toggle that can go either way. Few
+    // callers, inlined into them: a function costs more flash
+    [[gnu::always_inline]] static inline DoorState press_direction_(DoorAction action, DoorState from);
+
     // The door, light, lock, obstruction and learn states in a STATUS packet
     void status_received(const Command& cmd);
     // An OPENINGS or PAIRED_DEVICES reply, which a sync waits for
