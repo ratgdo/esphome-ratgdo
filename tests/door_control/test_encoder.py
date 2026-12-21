@@ -553,9 +553,6 @@ def test_close_calling_off_a_corrective_stop_keeps_closing(dc: Door) -> None:
     assert dc.state == "CLOSED", dc.trace(m)
 
 
-@known_bug(
-    "a Toggle calling off a waiting Toggle leaves no direction to correct the Close's move"
-)
 def test_toggle_calling_off_a_waiting_toggle_keeps_the_close_direction(
     dc: Door,
 ) -> None:
