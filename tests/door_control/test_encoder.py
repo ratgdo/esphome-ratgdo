@@ -216,6 +216,37 @@ def test_stop_right_after_a_step_back_at_the_start_of_a_move_is_not_sent(
 
 
 @pytest.mark.parametrize("case", END_STEPS)
+def test_stop_after_a_step_off_an_end_and_two_back_is_not_sent(
+    dc: Door, case: EndStep
+) -> None:
+    """One step off the end and two back toward it, 150 ms apart, then a Stop: the latest steps
+    went against the move's first, so the door may be at rest, and a press would start it."""
+    dc.reverse(case.reverse)
+    dc.calibrated(at=case.at)
+    m = dc.mark()
+    for direction in (case.away, -case.away, -case.away):
+        dc.steps(1, direction).wait(150)
+    dc.stop()
+    assert dc.actions(m) == [], dc.trace(m)
+
+
+@pytest.mark.parametrize("first", [+1, -1], ids=["up-then-down", "down-then-up"])
+@pytest.mark.parametrize("reverse", [False, True], ids=["normal", "reversed"])
+def test_stop_after_a_confirmed_reversal_mid_travel_goes_out(
+    dc: Door, reverse: bool, first: int
+) -> None:
+    """From STOPPED mid travel, three steps one way and three back, 100 ms apart: a reversal the
+    encoder confirmed, the door moving, not yet shown so. A Stop goes out, though the count is
+    back where the door sat."""
+    dc.reverse(reverse)
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.steps(3, first, 100).wait(100).steps(3, -first, 100)
+    dc.stop()
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+
+
+@pytest.mark.parametrize("case", END_STEPS)
 def test_stop_after_a_step_back_and_a_pause_is_not_sent(
     dc: Door, case: EndStep
 ) -> None:
