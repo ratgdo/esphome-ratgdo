@@ -138,6 +138,17 @@ single-wire bus and anything only a real opener reports must be tested on a real
   generator can stall 28 to 44 ms. Log its stalls before blaming the firmware.
 - Auto close (TTC) results read after a reflash that left the opener's TTC wall control unpaired. Check
   the wall control still sends on the bus first (recipes.md, "Auto close (TTC) and wall controls").
+- Commands a monitor or driver queued while the board was being flashed, sent on reconnect against the
+  old state (a limit set and an Open went out back to back). Clear queued commands after a flash and wait
+  for the new build time in `device_info` before sending anything.
+- An encoder run that started from another build's saved calibration (the fake door at OPEN while the
+  saved range said otherwise, so every case ended half open). Erase the flash before each encoder run.
+- Security+ 1.0 toggles with no panel or a standard panel run right after a panel phase without a
+  restart: ratgdo still counts the earlier panel as found and never polls. Restart between bus modes.
+- A sensor blip that lines up with the kit's own loop stall (`took a long time ... 188 ms` while it
+  writes an encoder burst). Check the kit's stall lines and rerun before calling it a firmware finding.
+- A stimulus triggered from the driver that arrived 0.6 to 1.2 s late (a busy bus meant to start with a
+  press). Trigger time-critical stimuli inside the fake, from the byte it reacts to.
 
 ## Reporting
 
@@ -157,6 +168,15 @@ but the change itself needs a look; name it) or UNCLEAR (the run could not decid
 Then a table with one row per case and a column per build, short bullets for findings (anything already
 on `main` is marked as such and is not a caveat), and the setup and exact plans in a collapsed
 `<details>` block. Name every head the results cover, and which cases were not rerun on a later head.
+
+Measure flash and RAM against the PR's merge base. When `main` has moved since and its size differs
+(it got smaller once), give the change against both. A new head that only changes tests or code
+generation: compare the generated `main.cpp` and `defines.h` with the tested head's; when they match
+apart from paths, the results stand without a reflash, and the comment says so.
+
+Times from the API log are when the client received each line; lines arrive in batches, so gaps under
+about a second are approximate. Say so when a result depends on them, or use the device's own
+timestamps. A state published during setup (before the API connects) cannot be seen over the API.
 
 Some paths cannot be reached on a real opener: `millis()` rollover, and guards that need an impossible
 order of states (the motor on while the door already reads CLOSED, when ratgdo records the motor off in

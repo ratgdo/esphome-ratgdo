@@ -119,6 +119,9 @@ On a limit switch build, right after a boot and until the open limit has been se
 publishes CLOSING, so a first case that judges a close is INVALID. Do one full move before the first
 judged case.
 
+Limit inputs are filtered for 500 ms. To land a limit report at a set time after a command, drive the
+input 500 ms before that time (low 200 ms before the Close for a report at +300 ms).
+
 ## Saved settings and reboots
 
 - **Reading a reboot**: `restart` is the last token of a plan, because the connection ends with it. The boot
@@ -242,6 +245,9 @@ emulation should start. Do not model a panel that only polls 0x37, or one that g
 while ratgdo runs: neither shows up in the reports.
 
 Back to the 0x37 panel:
+
+- The fake 0x37 panel reads the door status only every 11.6 s, so wait at least 14 s for a door state
+  behind it.
 
 - A toggle sets "door moving" only from a known STOPPED, OPEN or CLOSED state. With a panel that never
   answers from boot the state stays unknown and a Home Assistant toggle changes nothing. Turn
@@ -433,6 +439,19 @@ Seen on real Security+ 2.0 openers:
   still appear before reading TTC results. Some wall controls cannot be unpaired by hand, so the
   no-wall-control path can only be tested when a flash happens to drop it: check the bus for the wall
   control's ids after every flash, and say in the results when that path could not be tested.
+- **Why flashing drops it**: on a ratgdo v2.0 the D4 pin glitches at boot, and any flash or reboot can
+  unpair a paired wall control (fixed in hardware on v2.5 boards). Flash first, have the wall control
+  paired again, then check it answers the countdown-start 0x0a0 before the paired rows. Not every wall
+  control uses the 0x70 family: one answered from `90 44548908`.
+- **A lost Counting report**: the opener's 0x0a1 Counting can arrive garbled (unreadable bytes about
+  70 ms after its 0x0a0). Firmware that answers only once it has seen Counting then stays quiet, and the
+  opener disables auto close with the door left open. Treat a countdown while Ready or Holding as the
+  start of counting.
+- **Settings guard order**: a time change is checked against the door state before the hold, so with
+  the door open the "release the hold first" refusal cannot be reached. Turn the hold on with the door
+  CLOSED to test it.
+- **Reboot while Holding**: the boot sync reads Holding back; there must be no Counting until the hold
+  is released.
 
 ### Vehicle distance sensor
 
@@ -444,3 +463,20 @@ On a v3.2 board with the VL53L4CX distance sensor:
 - Drive arrivals and departures by changing the "Vehicle distance target" number over the API; it feeds
   the real in-range and presence path. For a real target, lower the target so the car reads absent and
   hold a flat board under the sensor, or move the car.
+- Arriving and leaving are only reported in the presence window that a door move opens: open the door,
+  then move the car out (leaving) and back in (arriving). Arriving plays the beeper's alert and turns
+  both LED switches on in the same publish; all three clear together.
+- Another remote can move the door during a case (a car's built-in opener remote closed it once). The
+  log then shows the opener's state change with no command from ratgdo; say so rather than reading it
+  as a ratgdo action.
+- Beeper during a closing delay: the song repeats until the delayed action goes out. Count the
+  `Playing song` lines per second; on `main` before ratgdo/esphome-ratgdo#843 a repeat started from
+  `on_finished_playback` was cut off at once and the song restarted about 40 times a second (each
+  `Playing song` logged before the `Playback finished` it follows from).
+
+### Cover triggers
+
+Add `logger.log` lines under `on_opening`, `on_closing` and `on_state_change` on the cover and count
+them per move (full open, full close, an open stopped mid-travel, the restart). Since
+ratgdo/esphome-ratgdo#845, opening and closing fire once per move start; before it they also fired on
+every position publish (about 29 on a full open). `on_state_change` fires once per publish on both.
