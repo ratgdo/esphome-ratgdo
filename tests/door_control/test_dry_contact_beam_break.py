@@ -514,6 +514,35 @@ def test_a_blockage_held_through_a_coast_and_a_slow_reversal(
     assert checks(dc, [10]) == [True]
 
 
+def test_a_blockage_held_through_an_undrained_step_a_coast_and_a_slow_reversal(
+    dc: Door,
+) -> None:
+    """The loop reports the obstruction before it drains the encoder: a closing step the
+    interrupt has counted is still pending then. With two coast steps after it the door is three
+    steps below the drained count at the report, yet only two below where it was: the hold
+    lasts through the slow reversal until the beam recovers."""
+    dc.obstruction_sensor().calibrated(at=50)
+    learn(dc)
+    m = dc.mark()
+    dc.close().steps(4, -1, 300).wait(150).step_pending(-1)
+    assert checks(dc, [10]) == [True]
+    dc.trip_obstruction()  # obstruction_loop() publishes the beam break
+    held = []
+    for _ in range(
+        2
+    ):  # coasting down, a step every 150 ms; the first drains the pending one
+        held += checks(dc, [10] * 3)
+        dc.steps(1, -1)
+    for _ in range(3):  # then one step up every 450 ms
+        held += checks(dc, [10] * 9)
+        dc.steps(1, +1)
+    assert dc.state == "OPENING", dc.trace(m)
+    assert held == [True] * 33, dc.trace(m)
+    assert checks(dc, [RATE]) == [False]
+    dc.steps(48, +1, 150).soft_stop(+1).wait(6000)
+    assert dc.state == "OPEN", dc.trace(m)
+
+
 UNCALIBRATED = [
     pytest.param((False, False), id="no_end"),
     pytest.param((True, False), id="closed_end_only"),

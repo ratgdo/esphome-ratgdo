@@ -544,6 +544,9 @@ namespace ratgdo {
         int16_t enc_min_ { 0 };
         int16_t enc_max_ { 0 };
         int16_t enc_last_ { 0 };
+        // Steps the encoder interrupt counted that loop() has not drained into enc_last_ yet
+        int16_t enc_pending_ { 0 };
+        int16_t enc_pending_steps() { return this->enc_pending_; }
         int8_t enc_last_dir_ { 0 };
         int8_t enc_travel_dir_ { 0 };
         int8_t enc_reverse_count_ { 0 };
@@ -1284,8 +1287,16 @@ void dc_load_calibration(FakeHost* h, int min, int max, int last, int min_cal, i
 }
 void dc_set_reverse(FakeHost* h, int reverse) { h->flags_.reverse_encoder = reverse; }
 int dc_reverse(FakeHost* h) { return h->flags_.reverse_encoder; }
-// What RATGDOComponent::loop() does with the counts the encoder interrupt collected
-void dc_step(FakeHost* h, int delta) { h->on_encoder_update(h->enc_last_ + delta); }
+// What RATGDOComponent::loop() does with the counts the encoder interrupt collected: delta more,
+// drained with any still pending
+void dc_step(FakeHost* h, int delta)
+{
+    const int16_t pending = h->enc_pending_;
+    h->enc_pending_ = 0;
+    h->on_encoder_update(h->enc_last_ + pending + delta);
+}
+// The encoder interrupt counts a step that loop() has not drained yet
+void dc_step_pending(FakeHost* h, int delta) { h->enc_pending_ += delta; }
 void dc_recalculate(FakeHost* h) { h->recalculate_encoder_state(); }
 void dc_reset_calibration(FakeHost* h) { h->reset_encoder_calibration(); }
 int dc_enc_min(FakeHost* h) { return h->enc_min_; }
