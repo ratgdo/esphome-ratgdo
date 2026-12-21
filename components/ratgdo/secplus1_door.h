@@ -3,9 +3,9 @@
 #ifdef PROTOCOL_SECPLUSV1
 
 #include "door_control.h"
-#include "door_protocol.h"
 #include "esphome/core/hal.h"
 #include "ratgdo_state.h"
+#include "secplus_door.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -139,7 +139,7 @@ public:
     static void encoder_move_started(Door&) { }
     template <typename Door>
     static void encoder_stopped(Door&) { }
-    // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusEncoderDefaults (door_protocol.h)
+    // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusEncoderDefaults (secplus_door.h)
 
     void set_door_moving(bool moving);
     void set_door_state_expiry();

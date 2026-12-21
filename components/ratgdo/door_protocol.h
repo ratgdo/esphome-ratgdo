@@ -15,28 +15,6 @@ template <typename T>
 concept DoorProtocolWaits
     = !T::STOP_WAIT_FROM_SEND || requires { requires std::same_as<decltype(T::STOP_ANSWER_WAIT_MS), const uint32_t>; };
 
-// The encoder and Toggle hooks Security+ 1.0 and 2.0 answer alike, inherited by Secplus1Door and
-// Secplus2Door. The opener reports its own ends, the encoder's count only once manual operation
-// latched, and only a calibrated count reports motion
-struct SecplusEncoderDefaults {
-    template <typename Door>
-    static bool encoder_owns_ends(Door& door) { return *door.manually_operated_state == ManuallyOperatedState::YES; }
-    template <typename Door>
-    static constexpr bool encoder_reports_motion(Door&, bool calibrated) { return calibrated; }
-    // No encoder state is taken before the opener's; a move's times are when its states arrive
-    template <typename Door>
-    static void encoder_state_first(Door&, DoorState) { }
-    template <typename Door>
-    static constexpr uint32_t move_arrived_ms(Door&, uint32_t now) { return now; }
-    template <typename Door>
-    static constexpr uint32_t move_started_ms(Door&, uint32_t now) { return now; }
-    template <typename Door>
-    static constexpr bool move_first_steps(Door&) { return false; }
-    // A Toggle drops what was pending
-    template <typename Door>
-    static constexpr bool toggle_pending(Door&) { return false; }
-};
-
 // The hooks DoorControl's shared code asks of the protocol, given const where DoorControl passes a
 // value, so a hook taking one by mutable reference fails here and not at the call site; asserted on
 // the protocol class each host binds (ProtocolImpl in ratgdo.h, FakeProtocol in the tests'

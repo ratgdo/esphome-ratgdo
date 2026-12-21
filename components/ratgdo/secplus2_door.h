@@ -3,9 +3,9 @@
 #ifdef PROTOCOL_SECPLUSV2
 
 #include "door_control.h"
-#include "door_protocol.h"
 #include "ratgdo_state.h"
 #include "secplus2_command_queue.h"
+#include "secplus_door.h"
 
 #include <cstdint>
 
@@ -104,7 +104,7 @@ public:
     static void encoder_move_started(Door&) { }
     template <typename Door>
     static void encoder_stopped(Door&) { }
-    // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusEncoderDefaults (door_protocol.h)
+    // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusEncoderDefaults (secplus_door.h)
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
