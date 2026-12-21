@@ -1044,3 +1044,24 @@ def test_stop_then_open_after_the_correction_stop_went_out_opens_once_at_rest(
     stopped = dc.logs("Encoder stopped", m)
     assert stopped, dc.trace(m)
     assert acts[2].t >= stopped[0].t, dc.trace(m)
+
+
+def test_open_after_a_toggle_waiting_behind_a_sent_stop_opens_once_at_rest(
+    dc: Door,
+) -> None:
+    """The door opens, and a Stop goes out while it still reads OPENING. A Toggle at 300 ms waits
+    behind the Stop's press, and an Open at 550 ms calls the Toggle off. The Stop already reached
+    the opener, so the Open waits for the door to stop, then goes out.
+    """
+    dc.calibrated(at=20)
+    dc.open().steps(20, +1, 150)
+    assert dc.state == "OPENING", dc.trace()
+    m = dc.mark()
+    dc.stop().steps(3, +1, 150).toggle().wait(150).steps(1, +1).wait(100).open()
+    # The door coasts to a stop after the Stop
+    dc.wait(4000)
+    acts = dc.since(m, "action")
+    assert [e.text for e in acts] == ["STOP", "OPEN"], dc.trace(m)
+    stopped = dc.logs("Encoder stopped", m)
+    assert stopped, dc.trace(m)
+    assert acts[1].t >= stopped[0].t, dc.trace(m)

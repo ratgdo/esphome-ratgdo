@@ -527,3 +527,20 @@ def test_waiting_position_stop_that_reverses_drops_the_move(dry: Door) -> None:
     assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)
     assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
     assert dry.logs("not moving to position 0.20", m), dry.trace(m)
+
+
+def test_stop_sent_when_a_reversing_stop_reads_opening_stops_the_door(
+    dry: Door,
+) -> None:
+    """Stop reverses while closing on, a 10 s door closing from the open limit: a Stop reverses
+    it, and a subscriber sends another Stop as it reads OPENING. That Stop waits for the first's
+    release, goes out, and the door settles to STOPPED.
+    """
+    dry.durations(10, 10).stop_reverses_while_closing()
+    dry.open_limit(True).open_limit(False).wait(3000)  # closing, about 70 %
+    m = dry.mark()
+    dry.stop_on("OPENING").stop().wait(4000)
+    acts = dry.since(m, "action")
+    assert [e.text for e in acts] == ["STOP", "STOP"], dry.trace(m)
+    assert acts[1].t - acts[0].t == NEXT_PRESS_MS, dry.trace(m)
+    assert dry.states(m) == ["OPENING", "STOPPED"], dry.trace(m)

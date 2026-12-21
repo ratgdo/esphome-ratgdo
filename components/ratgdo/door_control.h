@@ -188,7 +188,7 @@ protected:
     void door_sent_(DoorAction action);
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
-    bool supersede_unsent_();
+    DoorAction supersede_unsent_();
     // A press that sends nothing: drop a Security+ 1.0 toggle sequence still under way
     void sends_nothing_()
     {
@@ -236,7 +236,7 @@ protected:
 #ifdef RATGDO_USE_ENCODER
     void mark_stop_commanded_(DoorAction action);
 #if ENC_DIRECTION_CORRECTION_ENABLED
-    bool correction_goes_way_(DoorPending next, DoorPending before);
+    bool correction_goes_way_(DoorPending next, DoorAction cancelled);
 #endif
     bool encoder_calibrated_() { return this->host_()->flags_.enc_min_cal && this->host_()->flags_.enc_max_cal && this->host_()->enc_max_ != this->host_()->enc_min_; }
     void encoder_save_();
