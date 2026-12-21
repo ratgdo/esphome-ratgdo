@@ -40,7 +40,4 @@ inline void publish_light_state(RATGDOLightOutput* output, LightState state)
     }
 }
 
-// Logs the light's config from the hub's dump_config()
-void log_ratgdo_light(const char* TAG);
-
 } // namespace esphome::ratgdo

@@ -1,14 +1,8 @@
 #include "ratgdo_light_output.h"
-#include "esphome/core/log.h"
 
 namespace esphome::ratgdo {
 
 using namespace esphome::light;
-
-void log_ratgdo_light(const char* TAG)
-{
-    ESP_LOGCONFIG(TAG, "  RATGDO Light");
-}
 
 void RATGDOLightOutput::setup_state(light::LightState* light_state)
 {

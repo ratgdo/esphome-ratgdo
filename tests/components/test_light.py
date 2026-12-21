@@ -22,7 +22,10 @@ light:
             "ratgdo::publish_light_state(::ratgdo_ratgdolightoutput_id, esphome__arg_state);",
             id="publishes",
         ),
-        pytest.param("ratgdo::log_ratgdo_light(esphome__arg_log_tag);", id="dumps"),
+        pytest.param(
+            'log_entity_header(esphome__arg_log_tag, "  ", LOG_STR_LITERAL("RATGDO Light"), ::garage_light);',
+            id="dumps",
+        ),
     ],
 )
 def test_light_generates_call(tmp_path: Path, call: str) -> None:
