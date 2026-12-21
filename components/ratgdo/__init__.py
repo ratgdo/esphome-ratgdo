@@ -125,6 +125,11 @@ def subscribe_vehicle_leaving() -> None:
 
 
 # The hub state each published sensor type subscribes to
+# Security+ 2.0: the opener's auto close time, a sensor and a select type
+CONF_TTC_LIMIT = "ttc_limit"
+# The select's times in minutes, Off first; the C++ table is generated from it
+TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
+
 OBSERVED_BY_TYPE = {
     "openings": "openings",
     "paired_devices_total": "paired_total",
@@ -132,6 +137,7 @@ OBSERVED_BY_TYPE = {
     "paired_devices_keypads": "paired_keypads",
     "paired_devices_wall_controls": "paired_wall_controls",
     "paired_devices_accessories": "paired_accessories",
+    CONF_TTC_LIMIT: "ttc_limit",
 }
 
 # Hub single_observables that only reserve a subscriber slot when an entity subscribes; each
@@ -146,6 +152,7 @@ OPTIONAL_OBSERVABLES = (
     "motion_state",
     "learn_state",
     "ttc_state",
+    "ttc_countdown",
 )
 
 
@@ -155,10 +162,14 @@ def observe(name: str) -> None:
     _get_data().observed.add(name)
 
 
-# The TTC state text sensor and the hold switch both add to this one generated function, so
-# ttc_state needs a single subscriber slot. Security+ 2.0 only.
+# Shared by every entity that shows ttc_state, so it needs one subscriber slot. Security+ 2.0 only.
 TtcState = ratgdo_ns.enum("TtcState", is_class=True)
 TTC_STATE_PUBLISHER = cg.HubFunction("ttc_state", cg.void, [(TtcState, "state")])
+# The same for ttc_limit and ttc_countdown
+TTC_LIMIT_PUBLISHER = cg.HubFunction("ttc_limit", cg.void, [(cg.uint16, "value")])
+TTC_COUNTDOWN_PUBLISHER = cg.HubFunction(
+    "ttc_countdown", cg.void, [(cg.uint16, "value")]
+)
 
 
 # The vehicle_arriving binary sensor, the LED switch and the beeper output all add to this one
@@ -334,9 +345,9 @@ PROTOCOL_DRYCONTACT = "drycontact"
 SUPPORTED_PROTOCOLS = [PROTOCOL_SECPLUSV1, PROTOCOL_SECPLUSV2, PROTOCOL_DRYCONTACT]
 
 _PROTOCOL_SOURCE_FILES = {
-    PROTOCOL_SECPLUSV1: "secplus1.cpp",
-    PROTOCOL_SECPLUSV2: "secplus2.cpp",
-    PROTOCOL_DRYCONTACT: "dry_contact.cpp",
+    PROTOCOL_SECPLUSV1: ("secplus1.cpp",),
+    PROTOCOL_SECPLUSV2: ("secplus2.cpp", "ttc_limit_options.cpp"),
+    PROTOCOL_DRYCONTACT: ("dry_contact.cpp",),
 }
 
 
@@ -345,12 +356,22 @@ def FILTER_SOURCE_FILES() -> list[str]:
     selected = CORE.config.get(DOMAIN, {}).get(CONF_PROTOCOL, PROTOCOL_SECPLUSV2)
     excluded = [
         source
-        for protocol, source in _PROTOCOL_SOURCE_FILES.items()
+        for protocol, sources in _PROTOCOL_SOURCE_FILES.items()
         if protocol != selected
+        for source in sources
     ]
     if not CORE.is_esp32:
         excluded.append("ratgdo_uart_esp32.cpp")
     return excluded
+
+
+def configured_types(domain: str) -> set[str]:
+    """The types of the ratgdo entities of this domain (text_sensor, select, ...) in the config."""
+    return {
+        entity[CONF_TYPE]
+        for entity in CORE.config.get(domain, [])
+        if entity.get(CONF_PLATFORM) == DOMAIN and CONF_TYPE in entity
+    }
 
 
 CONF_DRY_CONTACT_OPEN_SENSOR = "dry_contact_open_sensor"
@@ -658,6 +679,11 @@ async def to_code(config):
         cg.add_build_flag("-DPROTOCOL_SECPLUSV1")
     elif config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV2:
         cg.add_build_flag("-DPROTOCOL_SECPLUSV2")
+        # The auto close time select's times, for ttc_limit_option_seconds()
+        cg.add_define(
+            "RATGDO_TTC_LIMIT_MINUTES", cg.ArrayInitializer(*TTC_LIMIT_MINUTES)
+        )
+        cg.add_define("RATGDO_TTC_LIMIT_OPTION_COUNT", len(TTC_LIMIT_MINUTES))
     elif config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
         cg.add_build_flag("-DPROTOCOL_DRYCONTACT")
 

@@ -8,9 +8,17 @@
 //   the duration setters                                               ratgdo.cpp
 // The protocol is the real Secplus1Door (secplus1_door*.h) on Security+ 1.0 builds, where every byte
 // it would send to the opener is an event, and the real DryContactDoor (dry_contact_door*.h) on dry
-// contact builds, where every pin it drives is an event, and the real Secplus2Door
-// (secplus2_door*.h) on Security+ 2.0 builds, where every packet it sends is an event.
+// contact builds, where every pin it drives is an event, and the real Secplus2Door with Secplus2Ttc
+// (secplus2_door*.h, secplus2_ttc*.h) on Security+ 2.0 builds, where every packet it sends is an event.
 // Time only moves when the test calls dc_advance().
+
+// Codegen sets these from the entities a board has; the harness shows both unless a variant says
+#ifndef RATGDO_TTC_LIMIT_OBSERVED
+#define RATGDO_TTC_LIMIT_OBSERVED 1
+#endif
+#ifndef RATGDO_TTC_COUNTDOWN_OBSERVED
+#define RATGDO_TTC_COUNTDOWN_OBSERVED 1
+#endif
 
 #include <algorithm>
 #include <array>
@@ -33,6 +41,7 @@
 #include "door_control.h"
 #include "observable.h"
 #include "ratgdo_state.h"
+#include "text_sensor/ttc_close_at.h"
 #ifdef PROTOCOL_SECPLUSV1
 #include "secplus1_door.h"
 #include "secplus1_transmit.h"
@@ -43,6 +52,7 @@
 #endif
 #ifdef PROTOCOL_SECPLUSV2
 #include "secplus2_door.h"
+#include "secplus2_ttc.h"
 #endif
 
 namespace esphome {
@@ -122,6 +132,8 @@ namespace ratgdo {
             TIMEOUT_WALL_PANEL_EMULATION,
             TIMEOUT_DOOR_CONFIRM_STATE,
             TIMEOUT_TTC_QUERY,
+            TIMEOUT_TTC_ANSWER,
+            TIMEOUT_TTC_COUNTING_CHECK,
             TIMEOUT_DRY_CONTACT_PRESS,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
@@ -155,6 +167,10 @@ namespace ratgdo {
             return "wall_panel_emulation";
         case TIMEOUT_TTC_QUERY:
             return "ttc_query";
+        case TIMEOUT_TTC_ANSWER:
+            return "ttc_answer";
+        case TIMEOUT_TTC_COUNTING_CHECK:
+            return "ttc_counting_check";
         case TIMEOUT_DRY_CONTACT_PRESS:
             return "dry_contact_press";
         default:
@@ -261,9 +277,11 @@ namespace ratgdo {
     // Secplus2 with the members its door commands, command queue and sync use. transmit_packet()
     // stands in for Secplus2::transmit_packet(): it fails while the line is busy (a collision, or no
     // opener), and otherwise records the packet with the code Secplus2Door gives it.
-    struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol> {
+    struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>, public secplus2::Secplus2Ttc<FakeProtocol> {
         friend class secplus2::Secplus2Door<FakeProtocol>;
+        friend class secplus2::Secplus2Ttc<FakeProtocol>;
         using Door = secplus2::Secplus2Door<FakeProtocol>;
+        using Ttc = secplus2::Secplus2Ttc<FakeProtocol>;
         using Door::activate_learn;
         using Door::clear_paired_devices;
         using Door::count_received;
@@ -273,9 +291,14 @@ namespace ratgdo {
         using Door::queue_command;
         using Door::status_received;
         using Door::sync_pass;
-        using Door::sync_ttc_state;
         using Door::transmit_queued;
-        using Door::ttc_state_received;
+        using Ttc::set_ttc_limit_option;
+        // Secplus2Door's hooks, as Secplus2 forwards them
+        bool packet_due(const secplus2::Command& cmd) { return this->ttc_send_due(cmd); }
+        void packet_sent(const secplus2::Command& cmd) { this->ttc_packet_sent(cmd); }
+        void queue_flushed() { this->ttc_queue_flushed(); }
+        using Ttc::sync_ttc;
+        using Ttc::ttc_received;
 
         // Secplus2::loop(): the send, then the oldest buffered packet read if the pass may read
         void loop_pass(uint32_t now)
@@ -304,12 +327,16 @@ namespace ratgdo {
             case secplus2::CommandType::STATUS:
                 this->status_received(cmd);
                 break;
-            case secplus2::CommandType::TTC_STATE:
-                this->ttc_state_received(cmd);
-                break;
             case secplus2::CommandType::OPENINGS:
             case secplus2::CommandType::PAIRED_DEVICES:
                 this->count_received(cmd);
+                break;
+            case secplus2::CommandType::TTC_STATE:
+            case secplus2::CommandType::TTC_LIMIT:
+            case secplus2::CommandType::TTC_COUNTDOWN:
+            case secplus2::CommandType::TTC_SET_LIMIT:
+            case secplus2::CommandType::TTC_GET_STATE:
+                this->ttc_received(cmd); // as Secplus2::handle_command() passes the rest on
                 break;
             default:
                 event("unhandled %s", secplus2::CommandType_to_string(cmd.type()));
@@ -376,13 +403,54 @@ namespace ratgdo {
             this->protocol_.ratgdo_ = this;
             this->door_state.subscribe([](DoorState s) { event("state %s", DoorState_to_string(s)); });
 #ifdef PROTOCOL_SECPLUSV2
-            this->ttc_state.subscribe([](TtcState s) { event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN))); });
+            // Seconds as published: -1 for unknown
+            auto seconds_or_minus_one = [](uint16_t s) { return s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s); };
+            // The state text sensor, the limit sensor and the select
+            this->ttc_state.subscribe([this](TtcState s) {
+                event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
+                this->select_event_(false);
+            });
+            this->ttc_limit.subscribe([this, seconds_or_minus_one](uint16_t s) {
+                event("publish limit %d", seconds_or_minus_one(s));
+                this->select_event_(true);
+            });
+            // The hub's countdown, and "Auto close at" from the test's clock
+            this->ttc_countdown.subscribe([this, seconds_or_minus_one](uint16_t s) {
+                event("publish countdown %d", seconds_or_minus_one(s));
+                char text[TTC_CLOSE_AT_TEXT_SIZE];
+                if (ttc_close_at_update(this->close_at_epoch_, s, this->clock_now_(), text)) {
+                    event("publish close_at %s", text[0] == '\0' ? "unknown" : text);
+                }
+            });
 #endif
 #ifdef RATGDO_USE_ENCODER
             this->encoder_sensor_ = &this->sensor_;
             this->flags_.enc_first_update = 1;
 #endif
         }
+
+#ifdef PROTOCOL_SECPLUSV2
+        // As publish_ttc_limit_option() decides, with select_shown_ for the select's active index
+        void select_event_(bool always)
+        {
+            const size_t i = ttc_limit_option_to_publish(*this->ttc_state, *this->ttc_limit, this->select_shown_, always);
+            if (i == TTC_LIMIT_OPTION_NONE) {
+                return;
+            }
+            this->select_shown_ = i;
+            if (i == TTC_LIMIT_OPTION_OTHER) {
+                event("publish select Other");
+            } else {
+                event("publish select %u", static_cast<unsigned>(ttc_limit_option_seconds(i) / 60));
+            }
+        }
+        optional<size_t> select_shown_ { }; // none until the first publish
+        uint32_t close_at_epoch_ { 0 };
+        // UTC epoch seconds, moving with the test's time; 0 until dc_set_clock()
+        uint32_t clock_epoch_ { 0 };
+        uint32_t clock_set_ms_ { 0 };
+        time_t clock_now_() const { return this->clock_epoch_ == 0 ? 0 : this->clock_epoch_ + (millis() - this->clock_set_ms_) / 1000; }
+#endif
 
         // Members DoorControl reaches through host_(), as in RATGDOComponent
         float start_opening { -1 };
@@ -407,6 +475,8 @@ namespace ratgdo {
         // A CommandQueue on its own, for test_command_queue.py
         secplus2::CommandQueue queue;
         single_observable<TtcState> ttc_state { TtcState::TTC_UNKNOWN };
+        single_observable<uint16_t> ttc_limit { TTC_SECONDS_UNKNOWN };
+        single_observable<uint16_t> ttc_countdown { TTC_SECONDS_UNKNOWN };
 #endif
         observable<float, 0> door_position { DOOR_POSITION_UNKNOWN };
         observable<DoorActionDelayed, 0> door_action_delayed { DoorActionDelayed::NO };
@@ -585,6 +655,8 @@ namespace ratgdo {
             event("received ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
             this->ttc_state = s;
         }
+        void received(TtcLimit l) { this->ttc_limit = l.seconds; }
+        void received(TtcCountdown c) { this->ttc_countdown = c.seconds; }
         void received(PairedDeviceCount pdc)
         {
             // single_observable overloads operator& to read its value, hence std::addressof
@@ -716,9 +788,12 @@ template class DryContactDoor<FakeProtocol>;
 #include "secplus2_command_queue_impl.h"
 #define RATGDO_SECPLUS2_DOOR_IMPL
 #include "secplus2_door_impl.h"
+#define RATGDO_SECPLUS2_TTC_IMPL
+#include "secplus2_ttc_impl.h"
 
 namespace esphome::ratgdo::secplus2 {
 template class Secplus2Door<FakeProtocol>;
+template class Secplus2Ttc<FakeProtocol>;
 }
 #endif
 
@@ -895,15 +970,30 @@ int dc_const(const char* name)
         { "LIGHT", static_cast<int>(CommandType::LIGHT) },
         { "GET_PAIRED_DEVICES", static_cast<int>(CommandType::GET_PAIRED_DEVICES) },
         { "CLEAR_PAIRED_DEVICES", static_cast<int>(CommandType::CLEAR_PAIRED_DEVICES) },
-        { "SET_TTC", static_cast<int>(CommandType::SET_TTC) },
+        { "TTC_SET_LIMIT", static_cast<int>(CommandType::TTC_SET_LIMIT) },
         { "GET_OPENINGS", static_cast<int>(CommandType::GET_OPENINGS) },
         { "TTC_GET_STATE", static_cast<int>(CommandType::TTC_GET_STATE) },
         { "TTC_ACTION", static_cast<int>(CommandType::TTC_ACTION) },
+        { "TTC_STATE", static_cast<int>(CommandType::TTC_STATE) },
+        { "TTC_WALL_CONTROL_ACK", static_cast<int>(TTC_WALL_CONTROL_ACK) },
+        { "TTC_RELAYED_QUERY_MS", static_cast<int>(TTC_RELAYED_QUERY_MS) },
+        { "TTC_ANSWER_DELAY_MS", static_cast<int>(TTC_ANSWER_DELAY_MS) },
+        { "TTC_COUNTING_CHECK_MS", static_cast<int>(TTC_COUNTING_CHECK_MS) },
+        { "TTC_COUNTDOWN_RECENT_MS", static_cast<int>(TTC_COUNTDOWN_RECENT_MS) },
+        { "TTC_READ_BACK_MS", static_cast<int>(TTC_READ_BACK_MS) },
+        { "TTC_CLOSE_AT_RESYNC_S", static_cast<int>(TTC_CLOSE_AT_RESYNC_S) },
+        { "TTC_COUNT_S_NUM", static_cast<int>(TTC_COUNT_S_NUM) },
+        { "TTC_COUNT_S_DEN", static_cast<int>(TTC_COUNT_S_DEN) },
+        { "TX_MIN_GAP_MS", static_cast<int>(FakeProtocol::TX_MIN_GAP_MS) },
+        { "TTC_LIMIT", static_cast<int>(CommandType::TTC_LIMIT) },
+        { "TTC_COUNTDOWN", static_cast<int>(CommandType::TTC_COUNTDOWN) },
         { "TTC_ENABLED_COUNTING", static_cast<int>(TtcState::TTC_ENABLED_COUNTING) },
         { "TTC_DISABLED", static_cast<int>(TtcState::TTC_DISABLED) },
         { "TTC_ENABLED_HOLDING", static_cast<int>(TtcState::TTC_ENABLED_HOLDING) },
         { "TTC_ENABLED_READY", static_cast<int>(TtcState::TTC_ENABLED_READY) },
         { "TTC_INITIALIZING_ENABLED", static_cast<int>(TtcState::TTC_INITIALIZING_ENABLED) },
+        { "TTC_INITIALIZING_DISABLED", static_cast<int>(TtcState::TTC_INITIALIZING_DISABLED) },
+        { "TTC_CLOSING_ALERT", static_cast<int>(TtcState::TTC_CLOSING_ALERT) },
         { "CLOSE", static_cast<int>(DoorAction::CLOSE) },
         { "OPEN", static_cast<int>(DoorAction::OPEN) },
         { "TOGGLE", static_cast<int>(DoorAction::TOGGLE) },
@@ -922,6 +1012,17 @@ int dc_const(const char* name)
 void dc_sp2_motor_on(FakeHost* h)
 {
     h->motor_state = esphome::ratgdo::MotorState::ON;
+}
+// ttc_countdown_shown(): 1 when the hub shows this countdown in this TtcState
+int dc_ttc_countdown_shown(int state, int seconds)
+{
+    return esphome::ratgdo::ttc_countdown_shown(static_cast<esphome::ratgdo::TtcState>(state), static_cast<uint16_t>(seconds));
+}
+// The time component's clock, in UTC epoch seconds (0: not set); it moves with the test's time
+void dc_set_clock(FakeHost* h, uint32_t epoch)
+{
+    h->clock_epoch_ = epoch;
+    h->clock_set_ms_ = esphome::millis();
 }
 // The line is busy: packets wait until dc_sp2_transmit()
 void dc_sp2_line_busy(FakeHost* h, int busy) { h->protocol_.line_busy = busy; }
@@ -1013,12 +1114,16 @@ void dc_cq_dump(FakeHost* h)
         cq_event_(h->queue[i]);
     }
 }
-// What Secplus2::sync() does for the TTC state after its first pass
-void dc_sp2_sync_ttc_state(FakeHost* h) { h->protocol_.sync_ttc_state(); }
-// The hold switch turned on or off
-void dc_sp2_ttc_hold(FakeHost* h, int hold) { h->protocol_.set_ttc_hold(hold != 0); }
 // A packet from the opener, by its CommandType value: it waits behind any before it
 void dc_sp2_arrive(FakeHost* h, int type, int nibble, int byte1, int byte2) { h->protocol_.arrive(sp2_command_(type, nibble, byte1, byte2)); }
+// What Secplus2::sync() does for the TTC state after its first pass
+void dc_sp2_sync_ttc(FakeHost* h) { h->protocol_.sync_ttc(); }
+// The hold switch turned on or off
+void dc_sp2_ttc_hold(FakeHost* h, int hold) { h->protocol_.set_ttc_hold(hold != 0); }
+void dc_sp2_ttc_set_limit_option(FakeHost* h, int index) { h->protocol_.set_ttc_limit_option(static_cast<size_t>(index)); }
+// The select's options (ttc_limit_options.h): how many, and an option's seconds
+int dc_ttc_limit_option_count() { return esphome::ratgdo::TTC_LIMIT_OPTION_COUNT; }
+int dc_ttc_limit_option_seconds(int index) { return esphome::ratgdo::ttc_limit_option_seconds(static_cast<size_t>(index)); }
 // Any other command, by its CommandType value, as the rest of Secplus2 sends them
 void dc_sp2_command(FakeHost* h, int type, int nibble, int byte1, int byte2)
 {
