@@ -128,7 +128,8 @@ void DoorControl<Host>::encoder_received(const DoorState door_state)
         if (this->host_()->encoder_motion_onset_ms_ == 0) {
             this->host_()->encoder_motion_onset_ms_ = millis();
         } else if (millis() - this->host_()->encoder_motion_onset_ms_ > PROTOCOL_STALE_MS
-            && std::abs(this->host_()->enc_last_ - this->host_()->enc_rest_count_) >= ENC_MOTION_MIN_STEPS) {
+            && (!at_rest_(*this->host_()->door_state)
+                || std::abs(this->host_()->enc_last_ - this->host_()->enc_rest_count_) >= ENC_MOTION_MIN_STEPS)) {
             if (*this->host_()->manually_operated_state != ManuallyOperatedState::YES) {
                 this->host_()->manually_operated_state = ManuallyOperatedState::YES;
             }
@@ -1035,10 +1036,10 @@ bool DoorControl<Host>::moving_(DoorState state)
     // An unanswered Toggle moves the door one way or the other (effective_state_())
     return state == DoorState::UNKNOWN && this->press_unanswered_();
 #elif defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
-    // A move's first steps, before the door reads moving: two steps the same way, not a
-    // one-step wobble at an end
+    // A move's first steps, before the door reads moving: two steps the same way (a step back
+    // after them is jitter, the door still moves), not a one-step wobble at an end
     return this->host_()->enc_travel_dir_ != 0 && millis() - this->host_()->enc_last_step_ms_ < ENC_STOPPED_WATCHDOG_MS
-        && this->host_()->enc_move_gaps_ != 0 && this->host_()->enc_last_dir_ == this->host_()->enc_travel_dir_;
+        && this->host_()->enc_move_gaps_ != 0;
 #else
     return false;
 #endif
