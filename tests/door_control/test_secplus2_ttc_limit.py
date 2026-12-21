@@ -64,40 +64,27 @@ def test_select_options_match_the_build(sp2: Door) -> None:
 
 
 @pytest.mark.parametrize(
-    ("seconds", "minutes"),
+    ("seconds", "shown"),
     [
-        pytest.param(60, 1, id="1min"),
-        pytest.param(300, 5, id="5min"),
-        pytest.param(3600, 60, id="60min"),
-        pytest.param(5400, 90, id="90min"),
+        pytest.param(60, "1", id="1min"),
+        pytest.param(300, "5", id="5min"),
+        pytest.param(3600, "60", id="60min"),
+        pytest.param(5400, "90", id="90min"),
+        # Set elsewhere, none of the times
+        pytest.param(20, "Other", id="under-a-minute"),  # still on, so not Off
+        pytest.param(180, "Other", id="3min"),
+        pytest.param(420, "Other", id="7min"),
+        pytest.param(2700, "Other", id="45min"),
+        pytest.param(3000, "Other", id="50min"),
+        pytest.param(10800, "Other", id="3h"),
     ],
 )
-def test_limit_that_is_a_time_shows_it(sp2: Door, seconds: int, minutes: int) -> None:
-    """A TTC_LIMIT: the sensor shows the seconds, the select that time, and nothing is sent."""
+def test_limit_report_shows_its_option(sp2: Door, seconds: int, shown: str) -> None:
+    """A TTC_LIMIT: the sensor shows the seconds, the select that time or Other, and nothing is sent."""
     ttc_report(sp2.sp2_status("CLOSED"), READY)
     m = sp2.mark()
     sp2.ttc_limit(seconds).wait(60000)
-    assert sp2.published(m) == [f"limit {seconds}", f"select {minutes}"]
-    assert sp2.transmits(m) == []
-
-
-@pytest.mark.parametrize(
-    "seconds",
-    [
-        pytest.param(20, id="under-a-minute"),  # still on, so not Off
-        pytest.param(180, id="3min"),
-        pytest.param(420, id="7min"),
-        pytest.param(2700, id="45min"),
-        pytest.param(3000, id="50min"),
-        pytest.param(10800, id="3h"),
-    ],
-)
-def test_limit_set_elsewhere_shows_other(sp2: Door, seconds: int) -> None:
-    """A limit that is none of the times shows Other."""
-    ttc_report(sp2.sp2_status("CLOSED"), READY)
-    m = sp2.mark()
-    sp2.ttc_limit(seconds).wait(60000)
-    assert sp2.published(m) == [f"limit {seconds}", "select Other"]
+    assert sp2.published(m) == [f"limit {seconds}", f"select {shown}"]
     assert sp2.transmits(m) == []
 
 
@@ -264,9 +251,10 @@ def test_off_sends_disable_and_is_confirmed_by_a_disabled_state(
     assert sp2.published(m) == [f"ttc {label}", "select 0"]
 
 
-def test_set_from_disabled_needs_ttc_back_on(sp2: Door) -> None:
-    """A time sent while Disabled reads back the limit, then the state."""
-    idle(sp2, DISABLED)
+@pytest.mark.parametrize(("state", "label"), DISABLED_STATES)
+def test_set_from_disabled_needs_ttc_back_on(sp2: Door, state: int, label: str) -> None:
+    """A time sent while disabled reads back the limit, then the state."""
+    idle(sp2, state)
     m, t0 = sp2.mark(), sp2.now
     set_and_read_back(sp2, 300, 300).wait(REPLY_MS).ttc_state(READY).wait(60000)
     assert ttc_packets(sp2, m, t0) == [
@@ -301,21 +289,6 @@ def test_set_from_disabled_that_stays_disabled_snaps_back(
         f"W TTC limit 300s not confirmed: the opener reports TTC {label}"
     ]
     assert sp2.published(m)[-1] == "select 0"
-
-
-def test_set_from_init_disabled_needs_ttc_back_on(sp2: Door) -> None:
-    """A matching limit read back while Init (disabled) is cached reads the state next."""
-    idle(sp2, INIT_DISABLED)
-    m, t0 = sp2.mark(), sp2.now
-    set_and_read_back(sp2, 300, 300).wait(60000)
-    assert ttc_packets(sp2, m, t0)[:3] == [
-        f"0 {set_packet(300)}",
-        f"{CONFIRM_MS} {LIMIT_QUERY}",
-        f"{CONFIRM_MS + GAP_MS} {STATE_QUERY}",
-    ]
-    assert "D TTC limit 300s read back; reading the TTC state" in sp2.log_texts(
-        " TTC limit", m
-    )
 
 
 def test_off_not_confirmed_snaps_back_without_resend(sp2: Door) -> None:

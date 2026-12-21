@@ -4,6 +4,8 @@ through the command queue, so it waits behind a door press's release and on a bu
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 
 from .door import (
@@ -196,25 +198,26 @@ def test_known_limit_is_not_asked_on_a_state_report(sp2: Door) -> None:
     assert sp2.transmits(m) == []
 
 
-def test_sync_sends_no_ttc_query_once_all_is_known(sp2: Door) -> None:
-    ttc_report(sp2, READY).ttc_limit(600)
+@pytest.mark.parametrize(
+    ("known", "sent"),
+    [
+        pytest.param(lambda d: ttc_report(d, READY).ttc_limit(600), [], id="all-known"),
+        pytest.param(
+            lambda d: ttc_report(d, COUNTING).ttc_limit(600),
+            [COUNTDOWN_QUERY],
+            id="counting",
+        ),
+        pytest.param(lambda d: ttc_report(d, READY), [LIMIT_QUERY], id="limit-unknown"),
+    ],
+)
+def test_sync_asks_only_for_what_is_missing(
+    sp2: Door, known: Callable[[Door], Door], sent: list[str]
+) -> None:
+    """With the state known, a sync asks for the countdown while counting and an unknown limit."""
+    known(sp2)
     m = sp2.mark()
     sp2.sync_ttc().wait(60000)
-    assert sp2.transmits(m) == []
-
-
-def test_sync_asks_for_the_countdown_while_counting(sp2: Door) -> None:
-    ttc_report(sp2, COUNTING).ttc_limit(600)
-    m = sp2.mark()
-    sp2.sync_ttc().wait(60000)
-    assert sp2.transmits(m, codes=False) == [COUNTDOWN_QUERY]
-
-
-def test_sync_asks_for_the_limit_while_unknown(sp2: Door) -> None:
-    ttc_report(sp2, READY)
-    m = sp2.mark()
-    sp2.sync_ttc().wait(60000)
-    assert sp2.transmits(m, codes=False) == [LIMIT_QUERY]
+    assert sp2.transmits(m, codes=False) == sent
 
 
 def test_ttc_state_counts_as_a_sync_reply(sp2: Door) -> None:

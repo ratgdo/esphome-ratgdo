@@ -807,7 +807,7 @@ TTC_RELAYED_QUERY_MS = 500
 # ratgdo answers the opener's auto close check this long after it
 TTC_ANSWER_DELAY_MS = 300
 # Counting taken from a countdown is read back this long after it or the check
-TTC_COUNTING_CHECK_MS = 800
+TTC_COUNTING_CHECK_MS = TTC_ANSWER_DELAY_MS + TTC_RELAYED_QUERY_MS
 # A check left unanswered this soon after a countdown warns
 TTC_COUNTDOWN_RECENT_MS = 70000
 # A limit request reads the limit back this long after its packet went out
@@ -946,18 +946,35 @@ def ttc_set_limit_packet(seconds: int) -> str:
     return f"TTC_SET_LIMIT nibble=1 byte1={byte1} byte2={byte2}"
 
 
+def is_ttc_packet(packet: str) -> bool:
+    return packet.startswith("TTC_")
+
+
 def ttc_packets(door: Door, mark: int, start: int) -> list[str]:
     """The TTC packets sent since mark, as "<ms after start> <packet>" without the code."""
     return [
         p
         for p in door.timed_transmits(mark, codes=False, start=start)
-        if p.split(" ", 1)[1].startswith("TTC_")
+        if is_ttc_packet(p.split(" ", 1)[1])
     ]
 
 
 def ttc_names(door: Door, mark: int) -> list[str]:
     """The TTC packets sent since mark, without their times."""
-    return [p for p in door.transmits(mark, codes=False) if p.startswith("TTC_")]
+    return [p for p in door.transmits(mark, codes=False) if is_ttc_packet(p)]
+
+
+# ratgdo's answer to the opener's auto close check, as a wall control's
+TTC_ANSWER_PACKET = "TTC_STATE nibble=1 byte1=1 byte2=0"
+
+
+def answer_times(door: Door, mark: int, start: int) -> list[int]:
+    """When ratgdo's answers went out since mark, in ms after start."""
+    return [
+        e.t - start
+        for e in door.since(mark, "tx")
+        if e.text.startswith(TTC_ANSWER_PACKET)
+    ]
 
 
 def ttc_report(door: Door, state: int) -> Door:

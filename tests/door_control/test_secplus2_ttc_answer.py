@@ -8,6 +8,7 @@ import pytest
 
 from .door import (
     TTC_ANSWER_DELAY_MS as DELAY_MS,
+    TTC_ANSWER_PACKET as ANSWER,
     TTC_COUNTDOWN_RECENT_MS as COUNTDOWN_RECENT_MS,
     TTC_COUNTING_CHECK_MS as COUNTING_CHECK_MS,
     TTC_DISABLED as DISABLED,
@@ -19,12 +20,12 @@ from .door import (
     TTC_REPLY_MS as REPLY_MS,
     TTC_WALL_CONTROL_ACK as ACK,
     Door,
+    answer_times,
     ttc_names,
     ttc_packets,
     ttc_report,
 )
 
-ANSWER = "TTC_STATE nibble=1 byte1=1 byte2=0"
 ANSWER_LOG = "I Answering the opener's auto close check as a wall control"
 PANEL_LOG = "I A wall control answered the opener's auto close check"
 # After the opener's check: its Counting report, and a paired wall control's answer
@@ -32,22 +33,16 @@ COUNTING_MS = 96
 PANEL_MS = 148
 
 
-def test_retry_check_near_zero_is_answered(sp2: Door) -> None:
-    """The opener's second check, about 10 s before zero, is answered."""
-    ttc_report(sp2, COUNTING)
-    m = sp2.mark()
-    sp2.ttc_check().wait(1000)
-    assert ttc_names(sp2, m) == [ANSWER]
-    assert sp2.log_texts("auto close check", m) == [ANSWER_LOG]
-
-
-def test_answer_goes_out_after_the_window(sp2: Door) -> None:
-    """DELAY_MS after the check, so a wall control that is there answers first."""
+def test_retry_check_near_zero_is_answered_after_the_window(sp2: Door) -> None:
+    """The opener's second check, about 10 s before zero, is answered DELAY_MS after it, so a
+    wall control that is there answers first."""
     ttc_report(sp2, COUNTING)
     t0 = sp2.now
     m = sp2.mark()
     sp2.ttc_check().wait(1000)
-    assert [e.t - t0 for e in sp2.since(m, "tx")] == [DELAY_MS]
+    assert ttc_names(sp2, m) == [ANSWER]
+    assert answer_times(sp2, m, t0) == [DELAY_MS]
+    assert sp2.log_texts("auto close check", m) == [ANSWER_LOG]
 
 
 def test_wall_control_answer_inside_the_window_suppresses_ours(sp2: Door) -> None:
@@ -112,6 +107,9 @@ def test_own_query_passed_on_is_not_answered(sp2: Door) -> None:
     m = sp2.mark()
     sp2.ttc_hold(False).wait(160).ttc_check().wait(35).ttc_state(COUNTING).wait(60000)
     assert ttc_names(sp2, m) == [STATE_QUERY]
+    assert sp2.log_texts("check ignored", m) == [
+        "D Auto close check ignored: our own query passed on"
+    ]
 
 
 @pytest.mark.parametrize("wraps", [1, 2, 3])
@@ -159,7 +157,7 @@ def test_countdown_start_check_is_answered(sp2: Door) -> None:
     t0 = sp2.now
     m = sp2.mark()
     countdown_start(sp2).wait(1000)
-    answers = [e.t - t0 for e in sp2.since(m, "tx") if e.text.startswith(ANSWER)]
+    answers = answer_times(sp2, m, t0)
     assert answers == [77 + DELAY_MS]
 
 
@@ -177,7 +175,7 @@ def test_countdown_start_after_a_hold_release_is_answered(sp2: Door) -> None:
     t0 = sp2.now
     m = sp2.mark()
     countdown_start(sp2).wait(1000)
-    answers = [e.t - t0 for e in sp2.since(m, "tx") if e.text.startswith(ANSWER)]
+    answers = answer_times(sp2, m, t0)
     assert answers == [77 + DELAY_MS]
     assert STATE_QUERY not in ttc_names(sp2, m)
 
@@ -189,7 +187,7 @@ def test_check_answered_when_the_counting_report_is_lost(sp2: Door, state: int) 
     t0 = sp2.now
     m = sp2.mark()
     sp2.ttc_countdown(60).wait(77).ttc_check().wait(1000)
-    answers = [e.t - t0 for e in sp2.since(m, "tx") if e.text.startswith(ANSWER)]
+    answers = answer_times(sp2, m, t0)
     assert answers == [77 + DELAY_MS]
     assert sp2.published(m)[0] == "ttc Counting"
 
@@ -300,25 +298,23 @@ def test_unanswered_check_with_no_countdown_logs_at_debug(
     ]
 
 
-def test_unanswered_check_long_after_a_countdown_logs_at_debug(sp2: Door) -> None:
-    ttc_report(sp2, COUNTING).ttc_countdown(240).wait(1000)
-    ttc_report(sp2, READY).wait(COUNTDOWN_RECENT_MS)
-    m = sp2.mark()
-    sp2.ttc_check().wait(1000)
-    assert sp2.log_texts("Auto close check not answered", m) == [
-        "D Auto close check not answered: the state is Ready"
-    ]
-
-
-def test_unanswered_check_while_disabled_after_a_countdown_logs_at_debug(
-    sp2: Door,
+@pytest.mark.parametrize(
+    ("state", "wait_ms", "label"),
+    [
+        pytest.param(READY, COUNTDOWN_RECENT_MS, "Ready", id="long-after"),
+        pytest.param(DISABLED, 1000, "Disabled", id="disabled"),
+    ],
+)
+def test_unanswered_check_after_a_countdown_logs_at_debug(
+    sp2: Door, state: int, wait_ms: int, label: str
 ) -> None:
+    """Long after the countdown, or with TTC turned off, the check is no lost Counting."""
     ttc_report(sp2, COUNTING).ttc_countdown(240).wait(1000)
-    ttc_report(sp2, DISABLED).wait(1000)
+    ttc_report(sp2, state).wait(wait_ms)
     m = sp2.mark()
     sp2.ttc_check().wait(1000)
     assert sp2.log_texts("Auto close check not answered", m) == [
-        "D Auto close check not answered: the state is Disabled"
+        f"D Auto close check not answered: the state is {label}"
     ]
 
 
@@ -364,17 +360,8 @@ def test_check_after_a_countdown_inside_the_relay_window_is_answered(sp2: Door) 
     sp2.wait(t0 + 401 - sp2.now)
     m = sp2.mark()
     sp2.ttc_check().wait(t0 + 475 - sp2.now).ttc_state(COUNTING).wait(1000)
-    answers = [e.t - t0 for e in sp2.since(m, "tx") if e.text.startswith(ANSWER)]
+    answers = answer_times(sp2, m, t0)
     assert answers == [401 + DELAY_MS]
-
-
-def test_relayed_query_is_logged(sp2: Door) -> None:
-    ttc_report(sp2, COUNTING)
-    m = sp2.mark()
-    sp2.ttc_hold(False).wait(160).ttc_check()
-    assert sp2.log_texts("check ignored", m) == [
-        "D Auto close check ignored: our own query passed on"
-    ]
 
 
 def test_broadcast_between_our_query_and_its_relay_keeps_the_window(sp2: Door) -> None:
