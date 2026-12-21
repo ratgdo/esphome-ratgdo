@@ -37,14 +37,15 @@ struct SecplusEncoderDefaults {
     static constexpr bool toggle_pending(Door&) { return false; }
 };
 
-// The hooks DoorControl's shared code asks of the protocol, given const where DoorControl passes
-// a value, so a hook taking one by mutable reference fails here and not at the call site; asserted on the protocol class each
-// host binds (ProtocolImpl in ratgdo.h, FakeProtocol in the tests' harness). The hooks live in the
-// "DoorControl hooks" block of Secplus1Door, Secplus2Door and DryContactDoor; DoorControl reaches
-// them through protocol_t<> and selects code with if constexpr, so every flag must be a constant
-// expression. There are no defaults: a protocol states every flag, so a new one cannot pick up
-// another's behaviour by leaving one out. A new hook in DoorControl is added here as well. Door is
-// the host DoorControl runs in (RATGDOComponent, the harness's FakeHost), which some hooks are given.
+// The hooks DoorControl's shared code asks of the protocol, given const where DoorControl passes a
+// value, so a hook taking one by mutable reference fails here and not at the call site; asserted on
+// the protocol class each host binds (ProtocolImpl in ratgdo.h, FakeProtocol in the tests'
+// harness). The hooks live in the "DoorControl hooks" block of Secplus1Door, Secplus2Door and
+// DryContactDoor; DoorControl reaches them through protocol_t<> and selects code with if constexpr,
+// so every flag must be a constant expression. There are no defaults: a protocol states every flag,
+// so a new one cannot pick up another's behaviour by leaving one out. A new hook in DoorControl is
+// added here as well. Door is the host DoorControl runs in (RATGDOComponent, the harness's
+// FakeHost), which some hooks are given.
 template <typename T, typename Door>
 concept DoorProtocolContract = requires(T protocol, const DoorAction action, Door& door, const DoorState state, const bool from_opener, const DoorPending next,
                                    const float position, const bool calibrated, const uint32_t now_ms, uint32_t& expiry_ms) {
