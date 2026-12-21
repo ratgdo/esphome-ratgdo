@@ -16,9 +16,10 @@ template <typename Host>
 void DryContactDoor<Host>::set_open_limit(bool state)
 {
     ESP_LOGD(TAG, "Set open_limit_reached to %d", state);
-    this->host_()->limits_.last_open_limit = this->host_()->limits_.open_limit_reached;
-    this->host_()->limits_.last_close_limit = false;
-    this->host_()->limits_.open_limit_reached = state;
+    auto& limits = this->host_()->limits_;
+    limits.last_open_limit = limits.open_limit_reached;
+    limits.last_close_limit = false;
+    limits.open_limit_reached = state;
     this->drop_waiting_stop_(state);
     this->send_door_state();
 }
@@ -27,9 +28,10 @@ template <typename Host>
 void DryContactDoor<Host>::set_close_limit(bool state)
 {
     ESP_LOGD(TAG, "Set close_limit_reached to %d", state);
-    this->host_()->limits_.last_close_limit = this->host_()->limits_.close_limit_reached;
-    this->host_()->limits_.last_open_limit = false;
-    this->host_()->limits_.close_limit_reached = state;
+    auto& limits = this->host_()->limits_;
+    limits.last_close_limit = limits.close_limit_reached;
+    limits.last_open_limit = false;
+    limits.close_limit_reached = state;
     this->drop_waiting_stop_(state);
     this->send_door_state();
 }
@@ -37,13 +39,14 @@ void DryContactDoor<Host>::set_close_limit(bool state)
 template <typename Host>
 void DryContactDoor<Host>::send_door_state()
 {
-    if (this->host_()->limits_.open_limit_reached) {
+    const auto& limits = this->host_()->limits_;
+    if (limits.open_limit_reached) {
         this->host_()->door_state_ = DoorState::OPEN;
-    } else if (this->host_()->limits_.close_limit_reached) {
+    } else if (limits.close_limit_reached) {
         this->host_()->door_state_ = DoorState::CLOSED;
-    } else if (this->host_()->limits_.last_close_limit) {
+    } else if (limits.last_close_limit) {
         this->host_()->door_state_ = DoorState::OPENING;
-    } else if (this->host_()->limits_.last_open_limit) {
+    } else if (limits.last_open_limit) {
         this->host_()->door_state_ = DoorState::CLOSING;
     } else if (this->host_()->door_state_ != DoorState::UNKNOWN) {
         // Neither limit is reached and neither just changed (a sync rereads them): nothing new,
