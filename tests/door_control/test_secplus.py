@@ -279,6 +279,20 @@ def test_manual_move_end_is_reported_by_the_encoder(sp2_enc: Door) -> None:
     assert d.state == "OPEN", d.trace(m)
 
 
+def test_encoder_end_before_the_opener_reports_it_is_not_shown(sp2_enc: Door) -> None:
+    """The opener reported the move, so manual operation is not latched: the door the encoder
+    shows stopped at the calibrated open end still reads OPENING until the opener reports OPEN."""
+    d = sp2_enc.calibrated(at=0)
+    d.received("CLOSED")
+    m = d.mark()
+    d.received("OPENING").soft_stop_steps(100, +1).wait(12000)
+    assert d.logs("Encoder stopped: step=100", m), d.trace(m)
+    assert not d.manually_operated, d.trace(m)
+    assert d.states(m) == ["OPENING"], d.trace(m)
+    d.received("OPEN")
+    assert d.states(m) == ["OPENING", "OPEN"], d.trace(m)
+
+
 def test_manual_move_end_from_the_encoder_is_read_again(sp2_enc: Door) -> None:
     """The OPEN the encoder reports while the manual latch is set is not the opener's: its
     status is read 3 s later."""

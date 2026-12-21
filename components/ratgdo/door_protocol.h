@@ -15,15 +15,18 @@ template <typename T>
 concept DoorProtocolWaits
     = !T::STOP_WAIT_FROM_SEND || requires { requires std::same_as<decltype(T::STOP_ANSWER_WAIT_MS), const uint32_t>; };
 
-// The hooks DoorControl's shared code asks of the protocol, asserted on the protocol class each
-// host binds (ProtocolImpl in ratgdo.h, FakeProtocol in the tests' harness). The hooks live in the
-// "DoorControl hooks" block of Secplus1Door, Secplus2Door and DryContactDoor; DoorControl reaches
-// them through protocol_t<> and selects code with if constexpr, so every flag must be a constant
-// expression. There are no defaults: a protocol states every flag, so a new one cannot pick up
-// another's behaviour by leaving one out. A new hook in DoorControl is added here as well. Door is
-// the host DoorControl runs in (RATGDOComponent, the harness's FakeHost), which some hooks are given.
+// The hooks DoorControl's shared code asks of the protocol, given const where DoorControl passes a
+// value, so a hook taking one by mutable reference fails here and not at the call site; asserted on
+// the protocol class each host binds (ProtocolImpl in ratgdo.h, FakeProtocol in the tests'
+// harness). The hooks live in the "DoorControl hooks" block of Secplus1Door, Secplus2Door and
+// DryContactDoor; DoorControl reaches them through protocol_t<> and selects code with if constexpr,
+// so every flag must be a constant expression. There are no defaults: a protocol states every flag,
+// so a new one cannot pick up another's behaviour by leaving one out. A new hook in DoorControl is
+// added here as well. Door is the host DoorControl runs in (RATGDOComponent, the harness's
+// FakeHost), which some hooks are given.
 template <typename T, typename Door>
-concept DoorProtocolContract = requires(T protocol, DoorAction action, Door& door, DoorState state, bool from_opener, DoorPending next, float position, uint32_t& expiry_ms) {
+concept DoorProtocolContract = requires(T protocol, const DoorAction action, Door& door, const DoorState state, const bool from_opener, const DoorPending next,
+                                   const float position, const bool calibrated, const uint32_t now_ms, uint32_t& expiry_ms) {
     // A press that sends nothing: the protocol drops what an earlier press left under way
     { protocol.door_press_skipped() } -> std::same_as<void>;
     // Whether OPEN or CLOSE drives an opener input of its own; otherwise a press is the one button
@@ -66,6 +69,20 @@ concept DoorProtocolContract = requires(T protocol, DoorAction action, Door& doo
     // The encoder's first step of a move, and its stopped watchdog firing
     { T::encoder_move_started(door) } -> std::same_as<void>;
     { T::encoder_stopped(door) } -> std::same_as<void>;
+    // The encoder count's first state, before the door's state is known
+    { T::encoder_state_first(door, state) } -> std::same_as<void>;
+    // An end the encoder shows is the door's
+    { T::encoder_owns_ends(door) } -> std::same_as<bool>;
+    // The encoder reports motion, given whether its count is calibrated
+    { T::encoder_reports_motion(door, calibrated) } -> std::same_as<bool>;
+    // When a move that reached its end (now) arrived and began, for the learned durations
+    { T::move_arrived_ms(door, now_ms) } -> std::same_as<uint32_t>;
+    { T::move_started_ms(door, now_ms) } -> std::same_as<uint32_t>;
+    // A move's first steps, before the door reads moving
+    { T::move_first_steps(door) } -> std::same_as<bool>;
+    // A Toggle sent with an action pending: true when the protocol dealt with it, otherwise
+    // DoorControl drops it
+    { T::toggle_pending(door) } -> std::same_as<bool>;
 
     // A Close is sent as CLOSE, and the protocol picks its TOGGLE fallback as it goes out
     // (Secplus2Door::door_press_due()); otherwise close_action_() picks it before it is sent
