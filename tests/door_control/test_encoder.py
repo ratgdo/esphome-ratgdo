@@ -717,8 +717,8 @@ def test_stop_then_close_after_a_close_starts_the_door_opening_closes_it(
     """
     dc.calibrated(at=50)
     m = dc.mark()
-    dc.close().steps(2, +1, 60).wait(30).stop()
-    dc.steps(2, +1, 60).wait(30).close()
+    dc.close().steps(2, +1, 60).wait(90).stop()
+    dc.steps(2, +1, 60).wait(90).close()
     # The door runs on until the Stop's press goes out after the Close's, then stops
     dc.steps(6, +1, 60).wait(4000)
     acts = dc.since(m, "action")
