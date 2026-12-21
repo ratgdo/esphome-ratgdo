@@ -1239,21 +1239,10 @@ void DoorControl<Host>::check_encoder_stopped()
         this->host_()->flags_.enc_position_stop_pending = false;
         update_pref = true;
         this->encoder_received(DoorState::STOPPED);
-    } else if ((!this->host_()->flags_.enc_min_cal && decreasing) || (!this->host_()->flags_.enc_max_cal && !decreasing)) {
-        // First time seeing this boundary direction — calibrate it.
-        if (decreasing) {
-            this->host_()->enc_min_ = this->host_()->enc_last_;
-            this->host_()->flags_.enc_min_cal = true;
-        } else {
-            this->host_()->enc_max_ = this->host_()->enc_last_;
-            this->host_()->flags_.enc_max_cal = true;
-        }
-        update_pref = true;
-        this->encoder_received(boundary_state);
-        ESP_LOGD(TAG, "Encoder: initial %s boundary set to %d",
-            decreasing ? "lower(min)" : "upper(max)", this->host_()->enc_last_);
     } else if (!this->host_()->flags_.enc_min_cal || !this->host_()->flags_.enc_max_cal) {
-        // Hit the same direction twice before the other end was seen — update this end.
+        // Calibrating: the first stop at this end learns it; a later one, before the other end
+        // was seen, learns it again
+        const bool first = decreasing ? !this->host_()->flags_.enc_min_cal : !this->host_()->flags_.enc_max_cal;
         if (decreasing) {
             this->host_()->enc_min_ = this->host_()->enc_last_;
             this->host_()->flags_.enc_min_cal = true;
@@ -1263,8 +1252,13 @@ void DoorControl<Host>::check_encoder_stopped()
         }
         update_pref = true;
         this->encoder_received(boundary_state);
-        ESP_LOGD(TAG, "Encoder: re-set %s boundary to %d",
-            decreasing ? "lower(min)" : "upper(max)", this->host_()->enc_last_);
+        if (first) {
+            ESP_LOGD(TAG, "Encoder: initial %s boundary set to %d",
+                decreasing ? "lower(min)" : "upper(max)", this->host_()->enc_last_);
+        } else {
+            ESP_LOGD(TAG, "Encoder: re-set %s boundary to %d",
+                decreasing ? "lower(min)" : "upper(max)", this->host_()->enc_last_);
+        }
     } else {
         // Both boundaries calibrated. If this stop was triggered by TIMEOUT_MOVE_TO_POSITION
         // (a mid-travel position command) the door may have landed within 1 step of a
@@ -1284,53 +1278,42 @@ void DoorControl<Host>::check_encoder_stopped()
         const bool beyond_open = approaching_open && (decreasing ? (this->host_()->enc_last_ < this->host_()->enc_min_) : (this->host_()->enc_last_ > this->host_()->enc_max_));
         const bool beyond_closed = approaching_closed && (decreasing ? (this->host_()->enc_last_ < this->host_()->enc_min_) : (this->host_()->enc_last_ > this->host_()->enc_max_));
 
+        // The end the door is at, and how its boundary moves there (nullptr: it is kept)
+        DoorState at_end = DoorState::STOPPED;
+        const LogString* boundary_moved = nullptr;
         if (this->host_()->flags_.enc_position_stop_pending) {
             this->host_()->flags_.enc_position_stop_pending = false;
-            this->encoder_received(DoorState::STOPPED);
         } else if (dist_closed <= 1 && dist_closed <= dist_open) {
             // Snap the CLOSED boundary only when approaching CLOSED; a wobble that last moved away
             // from it is still at rest there, and the end is kept
-            if (approaching_closed) {
-                if (decreasing)
-                    this->host_()->enc_min_ = this->host_()->enc_last_;
-                else
-                    this->host_()->enc_max_ = this->host_()->enc_last_;
-                update_pref = true;
-                ESP_LOGI(TAG, "Encoder: CLOSED boundary snapped to %d (min=%d max=%d)", this->host_()->enc_last_, this->host_()->enc_min_, this->host_()->enc_max_);
-            }
-            this->encoder_received(DoorState::CLOSED);
+            at_end = DoorState::CLOSED;
+            if (approaching_closed)
+                boundary_moved = LOG_STR("snapped");
         } else if (dist_open <= 1 && dist_open < dist_closed) {
             // The same at OPEN
-            if (approaching_open) {
-                if (decreasing)
-                    this->host_()->enc_min_ = this->host_()->enc_last_;
-                else
-                    this->host_()->enc_max_ = this->host_()->enc_last_;
-                update_pref = true;
-                ESP_LOGI(TAG, "Encoder: OPEN boundary snapped to %d (min=%d max=%d)", this->host_()->enc_last_, this->host_()->enc_min_, this->host_()->enc_max_);
-            }
-            this->encoder_received(DoorState::OPEN);
+            at_end = DoorState::OPEN;
+            if (approaching_open)
+                boundary_moved = LOG_STR("snapped");
         } else if (beyond_open) {
-            // Door stopped past the known OPEN boundary — extend it and snap OPEN.
-            if (decreasing)
-                this->host_()->enc_min_ = this->host_()->enc_last_;
-            else
-                this->host_()->enc_max_ = this->host_()->enc_last_;
-            update_pref = true;
-            ESP_LOGI(TAG, "Encoder: OPEN boundary extended to %d (min=%d max=%d)", this->host_()->enc_last_, this->host_()->enc_min_, this->host_()->enc_max_);
-            this->encoder_received(DoorState::OPEN);
+            // Door stopped past the known OPEN boundary: extend it and snap OPEN
+            at_end = DoorState::OPEN;
+            boundary_moved = LOG_STR("extended");
         } else if (beyond_closed) {
-            // Door stopped past the known CLOSED boundary — extend it and snap CLOSED.
+            // Door stopped past the known CLOSED boundary: extend it and snap CLOSED
+            at_end = DoorState::CLOSED;
+            boundary_moved = LOG_STR("extended");
+        }
+        if (boundary_moved != nullptr) {
+            // Only set when approaching at_end, so the end the door moved towards is at_end's
             if (decreasing)
                 this->host_()->enc_min_ = this->host_()->enc_last_;
             else
                 this->host_()->enc_max_ = this->host_()->enc_last_;
             update_pref = true;
-            ESP_LOGI(TAG, "Encoder: CLOSED boundary extended to %d (min=%d max=%d)", this->host_()->enc_last_, this->host_()->enc_min_, this->host_()->enc_max_);
-            this->encoder_received(DoorState::CLOSED);
-        } else {
-            this->encoder_received(DoorState::STOPPED);
+            ESP_LOGI(TAG, "Encoder: %s boundary %s to %d (min=%d max=%d)", LOG_STR_ARG(DoorState_to_string(at_end)), LOG_STR_ARG(boundary_moved),
+                this->host_()->enc_last_, this->host_()->enc_min_, this->host_()->enc_max_);
         }
+        this->encoder_received(at_end);
     }
 
     if (update_pref) {
