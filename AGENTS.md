@@ -141,6 +141,26 @@ through to the C++ class. Skipping this step manifests as
 silently-dropped callbacks at runtime, not as a compile
 error, so it is easy to miss in review.
 
+## Door commands: the last press wins
+
+A door command (Open, Close, Stop, Toggle) that arrives before
+the previous one has gone out replaces it, on every protocol.
+There is no defined meaning for a sequence like "Open, then
+Toggle", so ratgdo never queues two door commands to replay
+them in order; it sends the last one. Two cases are already
+decided; they follow from the rule and are not exceptions to
+it, so do not add more:
+
+- A second Toggle calls off an unsent first one, so the two
+  cancel each other. At CLOSED, a second Toggle replaces one
+  held back by the closing delay and goes out, opening the door
+  (`door_toggle()`).
+- A Stop followed by a direction while the door moves is
+  DoorControl's pending action (stop, then go), not a queue.
+
+Code, tests and bench plans follow this rule; decline review
+findings that want two door commands kept in order.
+
 ## Pull request rules
 
 These are the rules agents most often violate. Treat them as
