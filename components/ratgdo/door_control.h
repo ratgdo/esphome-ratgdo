@@ -76,6 +76,48 @@ public:
 #endif
     }
 
+    // An obstruction state the opener reported: shown only until the beam pin is detected
+    void received(const ObstructionState obstruction_state);
+    // A beam pin reading; a clear one (pulses) shows the sensor is wired
+    void pin_obstruction(bool obstructed);
+    // One obstruction check from obstruction_loop() at now: beam_break is dry contact's rate check,
+    // line_high reads the line when no pulse came. Returns whether the sensor read asleep
+    template <typename ReadLine>
+    bool obstruction_check(bool beam_break, uint32_t pulses, bool awake, uint32_t now, ReadLine&& line_high)
+    {
+#ifdef PROTOCOL_SECPLUSV1
+        this->age_opener_obstruction_(now);
+#endif
+        bool asleep = false;
+        if (beam_break) {
+            this->pin_obstruction(true);
+        } else if (pulses > OBSTRUCTION_PULSES_LOWER_LIMIT) {
+            this->pin_obstruction(false);
+        } else if (pulses == 0) {
+            // no pulses: the line is steady, low while asleep, high while obstructed (once the
+            // sensor has been awake ASLEEP_SETTLE_MS)
+            if (!line_high()) {
+                asleep = true;
+            } else if (awake) {
+                this->pin_obstruction(true);
+            }
+        }
+        return asleep;
+    }
+#ifdef PROTOCOL_SECPLUSV1
+    // How long the opener's OBSTRUCTED answer counts once its polls stop: polls come every 750 ms,
+    // and a queued byte holding one off renews it (opener_poll_deferred())
+    static constexpr uint16_t OPENER_FRESH_MS = 2000;
+    // The opener's answer to the wall panel's 0x39 poll, asked every poll cycle. Security+ 1.0
+    // shows OBSTRUCTED when the beam pin or the opener's fresh answer says so, CLEAR when both clear
+    void opener_obstruction(const ObstructionState obstruction_state);
+    // The polls that renew the opener's answer stopped (a sync, or a 0x37 panel took over): forget it
+    void drop_opener_obstruction();
+    // The emulated panel sent a queued byte in the 0x39 poll's place: the answer stays fresh
+    // until the poll goes out, however many bytes the queue holds it behind
+    void opener_poll_deferred();
+#endif
+
     void door_toggle();
     void door_open();
     void door_close();
@@ -122,6 +164,17 @@ public:
 #endif
 
 protected:
+#ifdef PROTOCOL_SECPLUSV1
+    // On every obstruction check, a pin reading or not: the opener's answer ages out
+    void age_opener_obstruction_(uint32_t now);
+    // What the beam pin and the opener's answer say together
+    ObstructionState obstruction_shown_()
+    {
+        return this->host_()->flags_.obstruction_pin || this->host_()->flags_.obstruction_opener ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
+    }
+    // Once the pin is detected, show obstruction_shown_()
+    void publish_obstruction_sources_();
+#endif
     void set_pending_(DoorPending pending);
     void clear_pending_();
     // The door came to rest at door_state: runs what waited behind the STOP
@@ -173,6 +226,7 @@ protected:
     void mark_stop_commanded_(DoorAction action);
     bool encoder_calibrated_() { return this->host_()->flags_.enc_min_cal && this->host_()->flags_.enc_max_cal && this->host_()->enc_max_ != this->host_()->enc_min_; }
     void encoder_save_();
+    void learn_end_(bool decreasing);
 #endif
 #if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
     // The calibrated count is more than a step from the closed end (encoder_apply_state()'s tolerance);

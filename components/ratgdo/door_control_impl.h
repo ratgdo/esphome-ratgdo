@@ -6,9 +6,11 @@
 //
 // Besides Host, the code uses these names from outside it, which a unit test has to supply:
 // TAG, the scheduler_ids timeouts, ESP_LOG*, LOG_STR_ARG, DoorState_to_string, DoorAction_to_string,
+// ObstructionState_to_string,
 // millis(), clamp(), round(), DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN, DOOR_STATE_CALLBACK_TIMEOUT, MIN_POSITION_MOVE_MS
 // and RATGDOEncoderSettings. Through Host it also calls ESPHome-shaped members:
-// encoder_sensor_->publish_state(), encoder_pref_.save(), set_timeout() and cancel_timeout().
+// encoder_sensor_->publish_state(), encoder_pref_.save(), set_timeout(), cancel_timeout() and
+// obstruction_state (Security+ 1.0: obstruction_opener_ms_ and two flags_ bits too).
 //
 // The build switches select the code as on the device: one of PROTOCOL_SECPLUSV2,
 // PROTOCOL_SECPLUSV1 or PROTOCOL_DRYCONTACT, plus RATGDO_USE_ENCODER and RATGDO_USE_CLOSING_DELAY
@@ -1316,38 +1318,27 @@ void DoorControl<Host>::check_encoder_stopped()
         ? (this->host_()->flags_.reverse_encoder ? DoorState::OPEN : DoorState::CLOSED)
         : (this->host_()->flags_.reverse_encoder ? DoorState::CLOSED : DoorState::OPEN);
 
-    if (stop_commanded && (!this->host_()->flags_.enc_min_cal || !this->host_()->flags_.enc_max_cal)) {
+    const bool calibrating = !this->host_()->flags_.enc_min_cal || !this->host_()->flags_.enc_max_cal;
+    if (stop_commanded && calibrating) {
         // Calibrating: an end is only learned where the door stopped by itself. The count is
         // saved, so a reboot resumes from where the door is
         this->host_()->flags_.enc_position_stop_pending = false;
         update_pref = true;
         this->encoder_received(DoorState::STOPPED);
-    } else if ((!this->host_()->flags_.enc_min_cal && decreasing) || (!this->host_()->flags_.enc_max_cal && !decreasing)) {
-        // First time seeing this boundary direction — calibrate it.
-        if (decreasing) {
-            this->host_()->enc_min_ = this->host_()->enc_last_;
-            this->host_()->flags_.enc_min_cal = true;
-        } else {
-            this->host_()->enc_max_ = this->host_()->enc_last_;
-            this->host_()->flags_.enc_max_cal = true;
-        }
+    } else if (calibrating) {
+        // Calibrating: the first stop at this end learns it; a later one, before the other end
+        // was seen, learns it again
+        const bool first = decreasing ? !this->host_()->flags_.enc_min_cal : !this->host_()->flags_.enc_max_cal;
+        this->learn_end_(decreasing);
         update_pref = true;
         this->encoder_received(boundary_state);
-        ESP_LOGD(TAG, "Encoder: initial %s boundary set to %d",
-            decreasing ? "lower(min)" : "upper(max)", this->host_()->enc_last_);
-    } else if (!this->host_()->flags_.enc_min_cal || !this->host_()->flags_.enc_max_cal) {
-        // Hit the same direction twice before the other end was seen — update this end.
-        if (decreasing) {
-            this->host_()->enc_min_ = this->host_()->enc_last_;
-            this->host_()->flags_.enc_min_cal = true;
+        if (first) {
+            ESP_LOGD(TAG, "Encoder: initial %s boundary set to %d",
+                LOG_STR_ARG(decreasing ? LOG_STR("lower(min)") : LOG_STR("upper(max)")), this->host_()->enc_last_);
         } else {
-            this->host_()->enc_max_ = this->host_()->enc_last_;
-            this->host_()->flags_.enc_max_cal = true;
+            ESP_LOGD(TAG, "Encoder: re-set %s boundary to %d",
+                LOG_STR_ARG(decreasing ? LOG_STR("lower(min)") : LOG_STR("upper(max)")), this->host_()->enc_last_);
         }
-        update_pref = true;
-        this->encoder_received(boundary_state);
-        ESP_LOGD(TAG, "Encoder: re-set %s boundary to %d",
-            decreasing ? "lower(min)" : "upper(max)", this->host_()->enc_last_);
     } else {
         // Both boundaries calibrated. If this stop was triggered by TIMEOUT_MOVE_TO_POSITION
         // (a mid-travel position command) the door may have landed within 1 step of a
@@ -1358,66 +1349,47 @@ void DoorControl<Host>::check_encoder_stopped()
         int16_t dist_closed = static_cast<int16_t>(std::abs(this->host_()->enc_last_ - target_closed));
         int16_t dist_open = static_cast<int16_t>(std::abs(this->host_()->enc_last_ - target_open));
 
-        // Define approaching flags dynamically
-        const bool approaching_closed = (decreasing == !this->host_()->flags_.reverse_encoder);
-        const bool approaching_open = (decreasing == this->host_()->flags_.reverse_encoder);
+        // Past the end the door was moving towards (boundary_state)
+        const bool beyond = decreasing ? (this->host_()->enc_last_ < this->host_()->enc_min_) : (this->host_()->enc_last_ > this->host_()->enc_max_);
 
-        // A door moving 'beyond' a limit is just moving towards it and overshooting.
-        // So beyond_open means it is approaching OPEN and overshot.
-        const bool beyond_open = approaching_open && (decreasing ? (this->host_()->enc_last_ < this->host_()->enc_min_) : (this->host_()->enc_last_ > this->host_()->enc_max_));
-        const bool beyond_closed = approaching_closed && (decreasing ? (this->host_()->enc_last_ < this->host_()->enc_min_) : (this->host_()->enc_last_ > this->host_()->enc_max_));
-
+        // The end the door is at, and whether it stopped past it
+        DoorState at_end = DoorState::STOPPED;
+        bool extended = false;
         if (this->host_()->flags_.enc_position_stop_pending) {
             this->host_()->flags_.enc_position_stop_pending = false;
-            this->encoder_received(DoorState::STOPPED);
         } else if (dist_closed <= 1 && dist_closed <= dist_open) {
-            // Snap the CLOSED boundary only when approaching CLOSED; a wobble that last moved away
-            // from it is still at rest there, and the end is kept
-            if (approaching_closed) {
-                if (decreasing)
-                    this->host_()->enc_min_ = this->host_()->enc_last_;
-                else
-                    this->host_()->enc_max_ = this->host_()->enc_last_;
-                update_pref = true;
-                ESP_LOGI(TAG, "Encoder: CLOSED boundary snapped to %d (min=%d max=%d)", this->host_()->enc_last_, this->host_()->enc_min_, this->host_()->enc_max_);
-            }
-            this->encoder_received(DoorState::CLOSED);
+            at_end = DoorState::CLOSED;
         } else if (dist_open <= 1 && dist_open < dist_closed) {
-            // The same at OPEN
-            if (approaching_open) {
-                if (decreasing)
-                    this->host_()->enc_min_ = this->host_()->enc_last_;
-                else
-                    this->host_()->enc_max_ = this->host_()->enc_last_;
-                update_pref = true;
-                ESP_LOGI(TAG, "Encoder: OPEN boundary snapped to %d (min=%d max=%d)", this->host_()->enc_last_, this->host_()->enc_min_, this->host_()->enc_max_);
-            }
-            this->encoder_received(DoorState::OPEN);
-        } else if (beyond_open) {
-            // Door stopped past the known OPEN boundary — extend it and snap OPEN.
-            if (decreasing)
-                this->host_()->enc_min_ = this->host_()->enc_last_;
-            else
-                this->host_()->enc_max_ = this->host_()->enc_last_;
-            update_pref = true;
-            ESP_LOGI(TAG, "Encoder: OPEN boundary extended to %d (min=%d max=%d)", this->host_()->enc_last_, this->host_()->enc_min_, this->host_()->enc_max_);
-            this->encoder_received(DoorState::OPEN);
-        } else if (beyond_closed) {
-            // Door stopped past the known CLOSED boundary — extend it and snap CLOSED.
-            if (decreasing)
-                this->host_()->enc_min_ = this->host_()->enc_last_;
-            else
-                this->host_()->enc_max_ = this->host_()->enc_last_;
-            update_pref = true;
-            ESP_LOGI(TAG, "Encoder: CLOSED boundary extended to %d (min=%d max=%d)", this->host_()->enc_last_, this->host_()->enc_min_, this->host_()->enc_max_);
-            this->encoder_received(DoorState::CLOSED);
-        } else {
-            this->encoder_received(DoorState::STOPPED);
+            at_end = DoorState::OPEN;
+        } else if (beyond) {
+            at_end = boundary_state;
+            extended = true;
         }
+        // The end moves only when the door stopped there moving towards it; a wobble that last
+        // moved away from it is still at rest there, and the end is kept
+        if (at_end == boundary_state) {
+            this->learn_end_(decreasing);
+            update_pref = true;
+            ESP_LOGI(TAG, "Encoder: %s boundary %s to %d (min=%d max=%d)", LOG_STR_ARG(DoorState_to_string(at_end)), LOG_STR_ARG(extended ? LOG_STR("extended") : LOG_STR("snapped")),
+                this->host_()->enc_last_, this->host_()->enc_min_, this->host_()->enc_max_);
+        }
+        this->encoder_received(at_end);
     }
 
     if (update_pref) {
         this->encoder_save_();
+    }
+}
+
+template <typename Host>
+void DoorControl<Host>::learn_end_(bool decreasing)
+{
+    if (decreasing) {
+        this->host_()->enc_min_ = this->host_()->enc_last_;
+        this->host_()->flags_.enc_min_cal = true;
+    } else {
+        this->host_()->enc_max_ = this->host_()->enc_last_;
+        this->host_()->flags_.enc_max_cal = true;
     }
 }
 
@@ -1500,6 +1472,78 @@ void DoorControl<Host>::encoder_calibration_loaded(int16_t min, int16_t max, int
         this->host_()->flags_.closed_mark = ClosedMark::CLOSED_REPORTED;
     }
 #endif
+}
+#endif
+
+template <typename Host>
+void DoorControl<Host>::received(const ObstructionState obstruction_state)
+{
+    if (!this->host_()->flags_.obstruction_sensor_detected) {
+        ESP_LOGD(TAG, "Obstruction: state=%s", LOG_STR_ARG(ObstructionState_to_string(obstruction_state)));
+        // Not fast to update, but better than nothing when the obstruction sensor is not wired up
+        this->host_()->obstruction_state = obstruction_state;
+    }
+}
+
+template <typename Host>
+void DoorControl<Host>::pin_obstruction(const bool obstructed)
+{
+    if (!obstructed) {
+        this->host_()->flags_.obstruction_sensor_detected = true;
+    }
+#ifdef PROTOCOL_SECPLUSV1
+    this->host_()->flags_.obstruction_pin = obstructed;
+    this->host_()->obstruction_state = this->obstruction_shown_();
+#else
+    this->host_()->obstruction_state = obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
+#endif
+}
+
+#ifdef PROTOCOL_SECPLUSV1
+template <typename Host>
+void DoorControl<Host>::opener_obstruction(const ObstructionState obstruction_state)
+{
+    this->host_()->flags_.obstruction_opener = obstruction_state == ObstructionState::OBSTRUCTED;
+    this->host_()->obstruction_opener_ms_ = static_cast<uint16_t>(millis());
+    if (!this->host_()->flags_.obstruction_sensor_detected) {
+        this->host_()->received(obstruction_state);
+    }
+    this->publish_obstruction_sources_();
+}
+
+template <typename Host>
+void DoorControl<Host>::age_opener_obstruction_(const uint32_t now)
+{
+    // 16 bits wrap after 65 s; checked every OBSTRUCTION_CHECK_PERIOD, long before
+    if (this->host_()->flags_.obstruction_opener && static_cast<uint16_t>(now - this->host_()->obstruction_opener_ms_) >= OPENER_FRESH_MS) {
+        this->host_()->flags_.obstruction_opener = false;
+        this->publish_obstruction_sources_();
+    }
+}
+
+template <typename Host>
+void DoorControl<Host>::drop_opener_obstruction()
+{
+    if (this->host_()->flags_.obstruction_opener) {
+        this->host_()->flags_.obstruction_opener = false;
+        this->publish_obstruction_sources_();
+    }
+}
+
+template <typename Host>
+void DoorControl<Host>::opener_poll_deferred()
+{
+    if (this->host_()->flags_.obstruction_opener) {
+        this->host_()->obstruction_opener_ms_ = static_cast<uint16_t>(millis());
+    }
+}
+
+template <typename Host>
+void DoorControl<Host>::publish_obstruction_sources_()
+{
+    if (this->host_()->flags_.obstruction_sensor_detected) {
+        this->host_()->obstruction_state = this->obstruction_shown_();
+    }
 }
 #endif
 
