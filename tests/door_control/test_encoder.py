@@ -880,3 +880,71 @@ def test_reverse_encoder_one_step_from_closed_after_a_calibrated_boot_stays_clos
     dc.steps(1, -1).wait(12000)
     assert dc.states(m) == [], dc.trace(m)
     assert dc.state == "CLOSED"
+
+
+@pytest.mark.parametrize("open_at", [450, 550, 590])
+def test_stop_then_open_in_the_release_gap_keeps_the_door_opening(
+    dc: Door, open_at: int
+) -> None:
+    """Close at a door stopped mid-travel starts it opening, and a Stop at 150 ms waits behind the
+    Close's press. The correction's Stop is armed, then queued at 500 ms; an Open before it goes
+    out at 600 ms asks for the way the door already goes: it calls the Stop off and sends nothing,
+    so the door runs to the open end on the one Close press.
+    """
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(1, +1).wait(150).stop()
+    dc.wait(50).steps(2, +1, 200)
+    dc.wait(open_at - 400).open()
+    dc.wait(600 - open_at).steps(41, +1, 200)
+    for gap in SOFT_STOP_GAPS:
+        dc.wait(gap).steps(1, +1)
+    # Past the stopped watchdog, which waits longer after the slowdown's long gaps
+    dc.wait(6000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+    assert dc.state == "OPEN", dc.trace(m)
+
+
+@pytest.mark.parametrize("close_at", [450, 550, 590])
+def test_stop_then_close_in_the_release_gap_keeps_the_door_closing(
+    dc: Door, close_at: int
+) -> None:
+    """Open at a door stopped mid-travel starts it closing, and a Stop at 150 ms waits behind the
+    Open's press. The correction's Stop is armed, then queued at 500 ms; a Close before it goes
+    out at 600 ms asks for the way the door already goes: it calls the Stop off and sends nothing,
+    so the door runs to the closed end on the one Open press.
+    """
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.open().steps(1, -1).wait(150).stop()
+    dc.wait(50).steps(2, -1, 200)
+    dc.wait(close_at - 400).close()
+    dc.wait(600 - close_at).steps(41, -1, 200)
+    for gap in SOFT_STOP_GAPS:
+        dc.wait(gap).steps(1, -1)
+    # Past the stopped watchdog, which waits longer after the slowdown's long gaps
+    dc.wait(6000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+    assert dc.state == "CLOSED", dc.trace(m)
+
+
+def test_stop_then_open_after_the_correction_stop_went_out_opens_once_at_rest(
+    dc: Door,
+) -> None:
+    """Close at a door stopped mid-travel starts it opening, a Stop at 150 ms waits behind the
+    Close's press, and the correction's Stop goes out at 600 ms. An Open at 650 ms comes too late
+    to keep the door going: the Stop that went out stays, and the Open goes out once the door has
+    stopped.
+    """
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(1, +1).wait(150).stop()
+    dc.wait(50).steps(3, +1, 200).wait(50).open()
+    # The door coasts to a stop after the Stop
+    dc.wait(50).steps(1, +1).wait(4000)
+    acts = dc.since(m, "action")
+    assert [e.text for e in acts] == ["TOGGLE", "STOP", "OPEN"], dc.trace(m)
+    assert acts[1].t - acts[0].t == PRESS_MS + PRESS_RELEASE_MS, dc.trace(m)
+    stopped = dc.logs("Encoder stopped", m)
+    assert stopped, dc.trace(m)
+    assert acts[2].t >= stopped[0].t, dc.trace(m)

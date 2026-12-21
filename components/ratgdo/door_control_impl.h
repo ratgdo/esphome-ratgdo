@@ -428,10 +428,11 @@ bool DoorControl<Host>::correction_goes_way_(DoorPending next, DoorPending befor
         return false;
     }
     // The correction's STOP is still to go out: its timer armed, or the STOP queued behind a press
-    // and just called off, which took the retry with it
+    // and just called off, which took the retry, or a Stop pressed since, with it. A STOP that went
+    // out is not called off, and leaves its pending action in place
     const DoorPending retry = next == DoorPending::OPEN ? DoorPending::RETRY_CLOSE : DoorPending::RETRY_OPEN;
     if (!this->host_()->cancel_timeout(TIMEOUT_DIR_CORRECTION)
-        && !(before == retry && this->host_()->door_pending_ == DoorPending::NONE)) {
+        && !((before == retry || before == DoorPending::STOP) && this->host_()->door_pending_ == DoorPending::NONE)) {
         return false;
     }
     this->clear_pending_();
