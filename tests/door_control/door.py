@@ -23,6 +23,12 @@ ESPHOME_REAL = ("progmem.h", "time.h", "time_utc.h", "time.cpp")
 
 # Build variants: the switches a board YAML selects
 DRYCONTACT_ENC = ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_ENCODER"]
+# What the hub's codegen always defines, for any build that includes ratgdo_state.h
+HUB_DEFINES = [
+    f"-DRATGDO_TTC_LIMIT_MINUTES={{{', '.join(map(str, TTC_LIMIT_MINUTES))}}}",
+    f"-DRATGDO_TTC_LIMIT_OPTION_COUNT={len(TTC_LIMIT_MINUTES)}",
+]
+
 VARIANTS = {
     "drycontact_enc": DRYCONTACT_ENC,
     "drycontact_enc_delay": [*DRYCONTACT_ENC, "-DRATGDO_USE_CLOSING_DELAY"],
@@ -162,9 +168,7 @@ def build(variant: str, out_dir: Path) -> Path:
         "-fPIC",
         *VARIANTS[variant],
         f"-I{HERE / 'stubs'}",
-        # What the hub's codegen defines from TTC_LIMIT_MINUTES
-        f"-DRATGDO_TTC_LIMIT_MINUTES={{{', '.join(map(str, TTC_LIMIT_MINUTES))}}}",
-        f"-DRATGDO_TTC_LIMIT_OPTION_COUNT={len(TTC_LIMIT_MINUTES)}",
+        *HUB_DEFINES,
         # time.cpp's own "hal.h" and "helpers.h": the stubs
         f"-iquote{HERE / 'stubs' / 'esphome' / 'core'}",
         f"-I{COMPONENT}",
