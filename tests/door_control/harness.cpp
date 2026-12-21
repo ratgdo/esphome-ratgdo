@@ -578,7 +578,7 @@ namespace ratgdo {
             uint8_t enc_dir_known : 1;
 #endif
 #ifndef PROTOCOL_DRYCONTACT
-            int8_t enc_reported_dir : 2;
+            uint8_t enc_dir_new : 1;
 #endif
 #ifdef PROTOCOL_DRYCONTACT
             int8_t enc_sent_dir : 2;
