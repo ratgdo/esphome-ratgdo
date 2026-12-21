@@ -49,7 +49,6 @@ public:
 
     void sync();
 
-    void light_action(LightAction action);
     void lock_action(LockAction action);
 
     Result call(Args args);
@@ -75,10 +74,19 @@ protected:
     bool is_echo_(uint8_t ser_byte);
 #endif
 
-    void toggle_light();
     void query_status();
 
-    // Pointers first (4-byte aligned)
+    // Two 1-byte members first: they fill the padding after Secplus1Door's light fields
+    WallPanelEmulationState wall_panel_emulation_state_ { WallPanelEmulationState::WAITING };
+    struct {
+        uint8_t door_moving : 1;
+        uint8_t wall_panel_starting : 1;
+        uint8_t is_0x37_panel : 1;
+        uint8_t rx_reading_msg : 1;
+        uint8_t reserved : 4; // Reserved for future use
+    } flags_ { 0 };
+
+    // Pointers (4-byte aligned)
     InternalGPIOPin* tx_pin_;
     InternalGPIOPin* rx_pin_;
     RATGDOComponent* ratgdo_;
@@ -111,14 +119,6 @@ protected:
     LightState maybe_light_state { LightState::UNKNOWN };
     LockState maybe_lock_state { LockState::UNKNOWN };
     DoorState maybe_door_state { DoorState::UNKNOWN };
-    WallPanelEmulationState wall_panel_emulation_state_ { WallPanelEmulationState::WAITING };
-    struct {
-        uint8_t door_moving : 1;
-        uint8_t wall_panel_starting : 1;
-        uint8_t is_0x37_panel : 1;
-        uint8_t rx_reading_msg : 1;
-        uint8_t reserved : 4; // Reserved for future use
-    } flags_ { 0 };
 };
 
 } // namespace esphome::ratgdo::secplus1

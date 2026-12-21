@@ -23,11 +23,11 @@ struct FirstToSend {
     bool operator()(const TxCommand l, const TxCommand r) const { return static_cast<int32_t>(l.time - r.time) > 0; }
 };
 
-// The transmit queue of Secplus1: the bytes waiting to go out, ordered by due time, each press
-// followed by its release, and loop()'s sending of the earliest due one. Split out so unit tests
-// can build it against a fake host, as Secplus1Door is. Host is the class that derives from this
-// one (CRTP): Secplus1 on the device. The state still lives in Host. The definitions are in
-// secplus1_transmit_impl.h, compiled once in secplus1.cpp.
+// The transmit queue of Secplus1: the bytes waiting to go out, ordered by due time, and loop()'s
+// sending of the earliest due one, with the release each press queues when it goes out.
+// Split out so unit tests can build it against a fake host, as Secplus1Door is. Host is the class
+// that derives from this one (CRTP): Secplus1 on the device. The state still lives in Host. The
+// definitions are in secplus1_transmit_impl.h, compiled once in secplus1.cpp.
 template <typename Host>
 class Secplus1Transmit {
 protected:
@@ -38,6 +38,11 @@ protected:
     optional<CommandType> pending_tx();
     optional<CommandType> pop_pending_tx();
     bool do_transmit_if_pending();
+    // A cancelled light press due at the front leaves the queue without going out, so the send
+    // checks see the byte after it, and it does not take that byte's turn: before transmit_if_due()'s
+    // and the 0x37 poll's checks, and before an emulation slot sends
+    void drop_cancelled_();
+    // A press is going out: queue its release(s)
     void enqueue_command_pair(CommandType cmd);
     // What loop() sends: the earliest due byte, more than 200 ms after the last byte sent
     void transmit_if_due();

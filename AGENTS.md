@@ -20,11 +20,18 @@ proven test cases and how to report results on the PR.
 
 The bar for "it works" is correspondingly high:
 
-- **Every LLM-authored PR must be tested on a real ratgdo
-  board by the human operator before it leaves draft.** No
+- **Every PR that changes firmware must be tested on a real
+  ratgdo board by a human before it leaves draft.** No
   exceptions. The agent itself almost certainly cannot do
   this; the operator running the agent must. See
   _Pull request rules → Open the PR as a draft_ below.
+- Firmware is anything that changes the built binary: the
+  component's C++ and Python codegen, and the board and base
+  YAMLs. A PR that changes none of it (only tests, docs, CI,
+  helper scripts or agent skills) has nothing to flash. Its
+  proof is the host test suite, and its Testing section says
+  "No firmware change, nothing to flash" instead of reporting a
+  board test.
 - Python codegen changes (under `components/ratgdo/`) must
   `esphome config <yaml>` cleanly for every affected board YAML,
   not just one. Schema mistakes only surface during config
@@ -82,6 +89,7 @@ Useful entry points:
 | `components/ratgdo/secplus1_transmit{,_impl}.h` | Security+ 1.0 transmit queue (press/release pairing, sending order), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus2.{h,cpp}`            | Security+ 2.0 protocol state machine                                                |
 | `components/ratgdo/secplus2_door{,_impl}.h`     | Security+ 2.0 door packets and status decoding, split from `Secplus2` for unit tests |
+| `components/ratgdo/secplus2_ttc{,_impl}.h`      | Security+ 2.0 auto close (TTC): hold and limit requests, the sync's TTC queries and the answer to the opener's check, split from `Secplus2` for unit tests |
 | `components/ratgdo/dry_contact.{h,cpp}`         | dry-contact (non-Sec+) implementation                                               |
 | `components/ratgdo/dry_contact_door{,_impl}.h`  | dry contact limit switches and button pulses, split from `DryContact` for unit tests |
 | `components/ratgdo/ratgdo_uart_esp32.{h,cpp}`   | ESP-IDF UART + RMT driver (replaces Arduino SoftwareSerial on ESP32)                |
@@ -140,6 +148,26 @@ through to the C++ class. Skipping this step manifests as
 silently-dropped callbacks at runtime, not as a compile
 error, so it is easy to miss in review.
 
+## Door commands: the last press wins
+
+A door command (Open, Close, Stop, Toggle) that arrives before
+the previous one has gone out replaces it, on every protocol.
+There is no defined meaning for a sequence like "Open, then
+Toggle", so ratgdo never queues two door commands to replay
+them in order; it sends the last one. Two cases are already
+decided; they follow from the rule and are not exceptions to
+it, so do not add more:
+
+- A second Toggle calls off an unsent first one, so the two
+  cancel each other. At CLOSED, a second Toggle replaces one
+  held back by the closing delay and goes out, opening the door
+  (`door_toggle()`).
+- A Stop followed by a direction while the door moves is
+  DoorControl's pending action (stop, then go), not a queue.
+
+Code, tests and bench plans follow this rule; decline review
+findings that want two door commands kept in order.
+
 ## Pull request rules
 
 These are the rules agents most often violate. Treat them as
@@ -184,8 +212,8 @@ not the style here.
 
 ### 2. Open the PR as a draft, and leave it that way
 
-Use `gh pr create --draft`. **Every LLM-authored submission
-must be fully reviewed by a human AND tested on real ratgdo
+Use `gh pr create --draft`. **Every PR must be fully reviewed
+by a human AND, if it changes firmware, tested on real ratgdo
 hardware before it is marked ready out of draft, with no
 exceptions.** This repo ships firmware to physical garage door
 openers; "the code looks right" and "CI builds pass" are not
@@ -195,12 +223,16 @@ hardware test are the responsibility of the person running the
 agent, not of the project maintainers; do not shift either
 burden onto them.
 
+A PR that changes no firmware leaves draft after the human
+review and a passing host test suite (see _Rule zero_).
+
 Do not mark the PR ready yourself, and do not request
 reviewers from the agent session. The human who reviewed the
-change, flashed it to a board, confirmed it behaves correctly,
-and then flipped the PR out of draft is the one who routes
-it. If the operator has not yet completed the hardware test,
-the PR stays in draft, full stop.
+change, flashed it to a board when it changes firmware,
+confirmed it behaves correctly, and then flipped the PR out of
+draft is the one who routes it. If a PR changes firmware and the
+operator has not yet completed the hardware test, the PR stays
+in draft, full stop.
 
 ### 3. Disclose the agent, do not advertise it
 
@@ -282,7 +314,7 @@ and the firmware build matrix is gated on it passing.
 
 `tests/door_control/` builds the door command and encoder code
 (`components/ratgdo/door_control*.h`, plus the protocol's
-`secplus1_door*.h`, `secplus1_transmit*.h`, `secplus2_door*.h` or `dry_contact_door*.h`)
+`secplus1_door*.h`, `secplus1_transmit*.h`, `secplus2_door*.h` with `secplus2_ttc*.h`, or `dry_contact_door*.h`)
 on the host against a fake
 `RATGDOComponent` (`harness.cpp`, with stand-ins for the few
 ESPHome headers it needs) and drives it from pytest through

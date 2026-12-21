@@ -46,7 +46,7 @@ struct RxCommand {
     }
 };
 
-enum class WallPanelEmulationState {
+enum class WallPanelEmulationState : uint8_t {
     WAITING,
     RUNNING,
 };
@@ -58,14 +58,32 @@ static const uint8_t secplus1_states[] PROGMEM = { 0x35, 0x35, 0x35, 0x35, 0x33,
 // without a status showing the door at rest (#723)
 static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
 
+// The opener's light status can lag a light toggle and bounce on/off/on while it settles, so polled
+// light status is ignored while a light press or its releases wait to go out, and this long after
+// the last light byte goes out
+static constexpr uint32_t LIGHT_SETTLE_TIMEOUT = 2000;
+
+// Releases Secplus1Transmit::enqueue_command_pair() queues after a light press, this far apart (the
+// first this long after the press)
+static constexpr uint8_t LIGHT_RELEASES = 2;
+static constexpr uint32_t LIGHT_RELEASE_SPACING = 250;
+static_assert(LIGHT_RELEASES >= 1 && LIGHT_RELEASES <= 3, "LIGHT_RELEASES must fit light_.releases_due (2 bits)");
+
+// A light press goes out no sooner than this after the last light byte, so after the previous press's
+// last release (500 ms after it): the queue sends by due time, and a press ahead of those releases
+// reads as one held press or gets the single release some openers revert
+static constexpr uint32_t LIGHT_PRESS_SPACING = 750;
+static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING, "a light press must follow the last release");
+
 // The door command sequencing, door status, received command and wall panel emulation handling
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
-// Secplus1 on the device. The state still lives in Host. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp.
+// Secplus1 on the device. The state still lives in Host, apart from the light settle state. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp.
 template <typename Host>
 class Secplus1Door {
 public:
     void door_action(DoorAction action);
+    void light_action(LightAction action);
     // DoorControl calls off a door command not yet sent; none waits here (a toggle sequence is dropped
     // where it is stale)
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
@@ -75,6 +93,19 @@ public:
     void cancel_door_state_expiry();
     // Restart the wall panel search sync() runs after boot: emulation starts if no panel shows up
     void start_wall_panel_search();
+    // A command from the transmit queue is about to go out: after a light byte, hold off the light
+    // status until LIGHT_SETTLE_TIMEOUT after the last of its releases. False for a cancelled light
+    // press, which is dropped instead
+    bool on_send(CommandType cmd);
+    // on_send() drops cmd instead of sending it: a cancelled light press
+    bool send_cancelled(CommandType cmd) { return cmd == CommandType::TOGGLE_LIGHT_PRESS && this->light_.press_cancelled; }
+    // From loop(): ends the light byte timing once its settle window has passed
+    void light_loop()
+    {
+        if (this->light_.timing && millis() - this->light_command_at_ >= LIGHT_SETTLE_TIMEOUT) {
+            this->light_.timing = false;
+        }
+    }
 
     // Register a one-shot door state callback with automatic expiry. Opening from STOPPED chains
     // two: the first (wait for CLOSING) toggles and registers the second (wait for STOPPED), whose
@@ -101,10 +132,31 @@ protected:
     // A command read from the bus, sent by the opener or the wall panel
     void handle_command(const RxCommand& cmd);
     void wall_panel_emulation(size_t index = 0);
+    // A light press waits to go out (not one cancelled), its releases wait, or its settle window is
+    // open: light_state is the state asked for
+    bool light_settling();
+    // Two polls in a row with the same reading confirm it; one is enough behind a 0x37 wall panel,
+    // or with force. Keeps the reading in maybe for the next poll
+    template <typename T>
+    bool confirm_(T state, T& maybe, bool force);
 
     Host* host_() { return static_cast<Host*>(this); }
     // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
     auto* parent_() { return this->host_()->ratgdo_; }
+
+    uint32_t light_command_at_ { 0 }; // when the last light byte went out, while light_.timing
+    struct {
+        uint8_t press_queued : 1; // a light press waits in the transmit queue
+        uint8_t press_cancelled : 1; // that press is dropped instead of sent
+        uint8_t press_echo : 1; // ESP32: a light press went out and its echo is not read yet
+        // A light byte went out at light_command_at_, and no status after its settle window is
+        // published yet (a flag, as every millis() value, 0 too, is a valid time)
+        uint8_t byte_sent : 1;
+        uint8_t releases_due : 2; // releases of the last light press not sent yet
+        // light_command_at_ is within LIGHT_SETTLE_TIMEOUT; loop() clears it after, so the time
+        // since cannot wrap back into the spacing or settle window ~49.7 days later
+        uint8_t timing : 1;
+    } light_ { };
 };
 
 } // namespace esphome::ratgdo::secplus1

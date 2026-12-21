@@ -15,6 +15,8 @@
 #include "esphome/core/defines.h"
 #include "esphome/core/progmem.h"
 #include "macros.h"
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 namespace esphome::ratgdo {
@@ -147,7 +149,12 @@ struct PairedDeviceCount {
     uint8_t count;
 };
 
-struct TimeToClose {
+// A Security+ 2.0 TTC limit or countdown in seconds; TTC_SECONDS_UNKNOWN until the opener reports one
+static constexpr uint16_t TTC_SECONDS_UNKNOWN = 0xffff;
+struct TtcLimit {
+    uint16_t seconds;
+};
+struct TtcCountdown {
     uint16_t seconds;
 };
 
@@ -174,8 +181,23 @@ PROGMEM_STRING_TABLE(TtcStateLabels, "Unknown", "", "Counting", "", "", "", "", 
 static_assert(TtcStateLabels::COUNT == static_cast<uint8_t>(TtcState::TTC_INITIALIZING_DISABLED) + 1,
     "one label for each TtcState value up to the last");
 
+inline const LogString* ttc_state_log_str(TtcState state) { return TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN); }
 // The hold switch is on in this state only
 inline constexpr bool ttc_is_holding(TtcState state) { return state == TtcState::TTC_ENABLED_HOLDING; }
+// Auto close is off: Disabled, or Init (disabled) after an opener reboot
+inline constexpr bool ttc_is_disabled(TtcState state)
+{
+    return state == TtcState::TTC_DISABLED || state == TtcState::TTC_INITIALIZING_DISABLED;
+}
+// The TTC limit sensor's value: NAN (unknown) until the opener reports it
+inline float ttc_seconds_float(uint16_t seconds) { return seconds == TTC_SECONDS_UNKNOWN ? NAN : static_cast<float>(seconds); }
+
+// The opener's first countdown comes about 0.2 s before it reports Counting; one while Holding ends the hold
+inline constexpr bool ttc_countdown_shown(TtcState state, uint16_t seconds)
+{
+    return state == TtcState::TTC_ENABLED_COUNTING
+        || (seconds != 0 && (state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_HOLDING));
+}
 
 // Obstruction sensor checks (obstruction_loop(), and the dry contact beam break check)
 static constexpr uint32_t OBSTRUCTION_CHECK_PERIOD = 50; // ms
