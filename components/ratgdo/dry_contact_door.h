@@ -67,6 +67,8 @@ protected:
         this->pulse_sum_ = 0;
         this->pulse_checks_ = 0;
     }
+    // One limit input changed: record it (and which limit changed last), then report the state
+    void set_limit_(bool open, bool state);
     // A limit turned on (reached): the door is at rest there, and a Stop still waiting for the
     // press before it would start it again
     void drop_waiting_stop_(bool reached)

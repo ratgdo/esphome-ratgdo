@@ -15,23 +15,29 @@ namespace esphome::ratgdo::dry_contact {
 template <typename Host>
 void DryContactDoor<Host>::set_open_limit(bool state)
 {
-    ESP_LOGD(TAG, "Set open_limit_reached to %d", state);
-    auto& limits = this->host_()->limits_;
-    limits.last_open_limit = limits.open_limit_reached;
-    limits.last_close_limit = false;
-    limits.open_limit_reached = state;
-    this->drop_waiting_stop_(state);
-    this->send_door_state();
+    this->set_limit_(true, state);
 }
 
 template <typename Host>
 void DryContactDoor<Host>::set_close_limit(bool state)
 {
-    ESP_LOGD(TAG, "Set close_limit_reached to %d", state);
+    this->set_limit_(false, state);
+}
+
+template <typename Host>
+void DryContactDoor<Host>::set_limit_(bool open, bool state)
+{
+    ESP_LOGD(TAG, "Set %s_limit_reached to %d", open ? LOG_STR_LITERAL("open") : LOG_STR_LITERAL("close"), state);
     auto& limits = this->host_()->limits_;
-    limits.last_close_limit = limits.close_limit_reached;
-    limits.last_open_limit = false;
-    limits.close_limit_reached = state;
+    if (open) {
+        limits.last_open_limit = limits.open_limit_reached;
+        limits.last_close_limit = false;
+        limits.open_limit_reached = state;
+    } else {
+        limits.last_close_limit = limits.close_limit_reached;
+        limits.last_open_limit = false;
+        limits.close_limit_reached = state;
+    }
     this->drop_waiting_stop_(state);
     this->send_door_state();
 }
