@@ -1,40 +1,13 @@
 #include "ratgdo_light_output.h"
-#include "../common.h"
-#include "../ratgdo_state.h"
-#include "esphome/core/log.h"
 
 namespace esphome::ratgdo {
 
 using namespace esphome::light;
 
-ESPHOME_LOG_TAG(TAG, "ratgdo.light");
-
-void RATGDOLightOutput::dump_child_config()
-{
-    ESP_LOGCONFIG(TAG, "  RATGDO Light");
-}
-
-void RATGDOLightOutput::on_light_state(esphome::ratgdo::LightState state)
-{
-    if (this->light_state_) {
-        this->has_initial_state_ = true;
-        set_state(state);
-    }
-}
-
-void RATGDOLightOutput::set_state(esphome::ratgdo::LightState state)
-{
-    bool is_on = state == LightState::ON;
-    this->light_state_->current_values.set_state(is_on);
-    this->light_state_->remote_values.set_state(is_on);
-    this->light_state_->publish_state();
-}
-
 void RATGDOLightOutput::setup_state(light::LightState* light_state)
 {
-    esphome::ratgdo::LightState state = this->parent_->get_light_state();
     this->light_state_ = light_state;
-    this->set_state(state);
+    set_light_values(light_state, this->parent_->get_light_state());
 }
 
 LightTraits RATGDOLightOutput::get_traits()
