@@ -308,6 +308,13 @@ static void tick(esphome::cover::Cover* c)
             ESP_LOGI(TAG, "[%u] PRESS end, length %u ms", now, now - g_press_start);
         }
     }
+    // the ring holds 16; g_late counts every stall, so a flood is reported once instead of overrun
+    const uint8_t queued = (uint8_t)(g_gh - g_gt);
+    if (queued > 16) {
+        ESP_LOGI(TAG, "[%u] GEN STALL overflow: %u not logged, %u stalls in this segment", now,
+            (unsigned)(queued - 16), (unsigned)g_late);
+        g_gt = g_gh - 16;
+    }
     while (g_gt != g_gh) {
         ESP_LOGI(TAG, "[%u] GEN STALL gap %u us ending at %u", now, (unsigned)g_gap_us[g_gt & 15],
             (unsigned)g_gap_ms[g_gt & 15]);

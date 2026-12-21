@@ -5,7 +5,8 @@
 # board on a real opener.
 #
 # For a dry contact + encoder build add the fake encoder and set `fk::g_enc_burst = fake_encoder_burst;` in
-# on_boot: the model then drives the encoder instead of the limits. On a D1 mini that is fake_encoder.yaml
+# on_boot before `fk::door_init()` (the limit pins are the encoder pins on a D1 mini): the model then drives
+# the encoder instead of the limits. On a D1 mini that is fake_encoder.yaml
 # (Arduino). On an ESP32 (ESP-IDF) use fake_encoder_esp32.yaml instead, and set FAKE_ENC_A / FAKE_ENC_B in
 # fake_encoder_esp32.h to the build's encoder pins: it defaults to GPIO18/19, while
 # v32board_drycontact_enc reads GPIO13/14. For an opener
@@ -20,6 +21,7 @@ esphome:
     priority: -100
     then:
       - lambda: |-
+          // _enc build: fk::g_enc_burst = fake_encoder_burst; here, before door_init()
           fk::door_init(1000);
           fk::beam_rate(16, "steady16");
 
