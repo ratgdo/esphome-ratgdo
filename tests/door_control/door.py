@@ -45,6 +45,7 @@ VARIANTS = {
     ],
     "secplus2_delay": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus1": ["-DPROTOCOL_SECPLUSV1"],
+    "secplus1_enc": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_USE_ENCODER"],
     "secplus1_forced": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_FORCE_WALL_PANEL_EMULATION"],
 }
 

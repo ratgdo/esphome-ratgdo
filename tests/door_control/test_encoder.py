@@ -471,6 +471,117 @@ def test_calibration_reset_clears_and_saves(dc: Door) -> None:
     assert dc.since(m, "save")[-1].text == "min=0 max=0 last=0 min_cal=0 max_cal=0"
 
 
+def test_calibration_reset_at_rest_keeps_the_state(dc: Door) -> None:
+    dc.calibrated(at=0)
+    m = dc.mark()
+    dc.reset_calibration().wait(12000)
+    assert dc.states(m) == [], dc.trace(m)
+    assert dc.state == "CLOSED"
+    assert dc.calibration == (0, 0, 0, False, False)
+
+
+class CountingDown(NamedTuple):
+    """A move whose steps count down, from the end it leaves to the one it reaches."""
+
+    reverse: bool
+    moving: str
+    end: str
+
+
+COUNTING_DOWN = [
+    pytest.param(CountingDown(False, "CLOSING", "CLOSED"), id="closing"),
+    pytest.param(CountingDown(True, "OPENING", "OPEN"), id="reversed_opening"),
+]
+
+
+@pytest.mark.parametrize("move", COUNTING_DOWN)
+def test_calibration_reset_just_after_landing_learns_that_end(
+    dc: Door, move: CountingDown
+) -> None:
+    """The door has landed, and its stopped watchdog has yet to say so."""
+    dc.reverse(move.reverse)
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.soft_stop_steps(100, -1).wait(1000).reset_calibration().wait(12000)
+    assert dc.states(m) == [move.moving, move.end], dc.trace(m)
+    assert dc.calibration == (0, 0, 0, True, False)
+
+
+def test_calibration_reset_then_settling_back_a_step_learns_the_end(dc: Door) -> None:
+    """The step back after the reset is the landed door settling, not a move of its own."""
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.soft_stop_steps(100, -1).wait(500).reset_calibration()
+    dc.wait(500).steps(1, +1).wait(12000)
+    assert dc.states(m) == ["CLOSING", "CLOSED"], dc.trace(m)
+    assert dc.calibration == (1, 0, 1, True, False)
+
+
+@pytest.mark.parametrize("move", COUNTING_DOWN)
+def test_calibration_reset_mid_move_with_no_more_steps(
+    dc: Door, move: CountingDown
+) -> None:
+    """Stopped by itself there, as in any calibration: the end it was moving towards, learned
+    again when a later move goes further, and never the one it came from."""
+    dc.reverse(move.reverse)
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.steps(4, -1, 300).reset_calibration().wait(12000)
+    assert dc.states(m) == [move.moving, move.end], dc.trace(m)
+    assert dc.calibration == (0, 0, 0, True, False)
+    dc.soft_stop_steps(96, -1).wait(12000)
+    assert dc.state == move.end
+    assert dc.calibration == (-96, 0, -96, True, False)
+
+
+@pytest.mark.parametrize("before", range(len(SOFT_STOP_GAPS)))
+def test_calibration_reset_during_the_soft_stop_learns_the_end(
+    dc: Door, before: int
+) -> None:
+    """Reset halfway through each gap of the slowdown: the move is one move to its last step."""
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.steps(94, -1, 150)
+    for gap in SOFT_STOP_GAPS[:before]:
+        dc.wait(gap).steps(1, -1)
+    half = SOFT_STOP_GAPS[before] // 2
+    dc.wait(half).reset_calibration().wait(half).steps(1, -1)
+    for gap in SOFT_STOP_GAPS[before + 1 :]:
+        dc.wait(gap).steps(1, -1)
+    dc.wait(12000)
+    assert dc.states(m) == ["CLOSING", "CLOSED"], dc.trace(m)
+    assert len(dc.logs("Encoder stopped", m)) == 1, dc.trace(m)
+    assert dc.calibration[2:] == (before - len(SOFT_STOP_GAPS), True, False)
+
+
+def test_calibration_reset_after_a_stop_runs_what_waits(dc: Door) -> None:
+    """An Open waits for the closing door to stop: it goes out, and no end is learned there."""
+    dc.calibrated(at=100)
+    dc.steps(10, -1, 300).stop().wait(100).open()
+    m = dc.mark()
+    dc.reset_calibration().wait(12000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+    assert dc.states(m)[:1] == ["STOPPED"], dc.trace(m)
+    assert dc.calibration == (0, 0, 0, False, False)
+
+
+def _security_plus_reset_after_landing(door: Door) -> None:
+    door.calibrated(at=100).received("CLOSING")
+    m = door.mark()
+    door.soft_stop_steps(100, -1).wait(500).reset_calibration()
+    door.received("CLOSED").wait(12000)
+    assert door.states(m) == ["CLOSED"], door.trace(m)
+    assert door.calibration == (0, 0, 0, True, False)
+
+
+def test_calibration_reset_after_landing_security_plus_2(sp2_enc: Door) -> None:
+    _security_plus_reset_after_landing(sp2_enc)
+
+
+def test_calibration_reset_after_landing_security_plus_1(sp1_enc: Door) -> None:
+    _security_plus_reset_after_landing(sp1_enc)
+
+
 def test_slow_opener_is_one_move(dc: Door) -> None:
     """A slow jackshaft opener steps every 2.5 s; the door is moving the whole time."""
     dc.calibrated(at=0)

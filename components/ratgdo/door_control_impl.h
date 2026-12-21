@@ -1066,8 +1066,8 @@ void DoorControl<Host>::reset_encoder_calibration()
 {
     this->host_()->enc_min_ = this->host_()->enc_max_ = this->host_()->enc_last_ = 0;
     this->host_()->flags_.enc_min_cal = this->host_()->flags_.enc_max_cal = false;
-    this->host_()->enc_travel_dir_ = 0;
-    this->host_()->enc_reverse_count_ = 0;
+    // A move under way keeps its direction: the stopped watchdog still ends it, and learns the end the
+    // door was moving towards. At rest there is none to keep
     this->encoder_save_(); // the direction learned stays: it is not part of the calibration
     if (this->host_()->encoder_sensor_ != nullptr)
         this->host_()->encoder_sensor_->publish_state(0.0f);
