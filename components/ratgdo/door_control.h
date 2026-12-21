@@ -189,7 +189,7 @@ protected:
     }
 #ifdef RATGDO_USE_ENCODER
     void mark_stop_commanded_(DoorAction action);
-    bool encoder_calibrated_() { return this->host_()->flags_.enc_min_cal && this->host_()->flags_.enc_max_cal && this->host_()->enc_max_ != this->host_()->enc_min_; }
+    inline bool ESPHOME_ALWAYS_INLINE encoder_calibrated_() { return this->host_()->flags_.enc_min_cal && this->host_()->flags_.enc_max_cal && this->host_()->enc_max_ != this->host_()->enc_min_; }
     // With both ends calibrated, where the count puts the door (inline: few callers, and a function
     // costs more flash):
     // the steps from an end (CLOSED or OPEN)
