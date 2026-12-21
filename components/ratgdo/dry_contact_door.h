@@ -28,8 +28,8 @@ public:
     // DoorControl calls off the action waiting for the press before it, if any, and is told
     // (door_command_removed()) so it stops expecting it; returns the action called off
     DoorAction cancel_queued_door_commands();
-    void set_open_limit(bool state);
-    void set_close_limit(bool state);
+    void set_open_limit(bool state) { this->set_limit_(true, state); }
+    void set_close_limit(bool state) { this->set_limit_(false, state); }
     void send_door_state();
     // Whether an obstruction check (pulses counted over elapsed_ms; awake: the sensor has not read
     // asleep for the last ASLEEP_SETTLE_MS) is a brief beam break, see dry_contact_door_impl.h
@@ -67,6 +67,9 @@ protected:
         this->pulse_sum_ = 0;
         this->pulse_checks_ = 0;
     }
+    // Records one limit input (also on a sync reread) and whether the door was at that limit just
+    // before, then reports the state
+    void set_limit_(bool open, bool state);
     // A limit turned on (reached): the door is at rest there, and a Stop still waiting for the
     // press before it would start it again
     void drop_waiting_stop_(bool reached)
@@ -96,6 +99,18 @@ protected:
     DoorAction pressed_ { DoorAction::UNKNOWN };
     // The action waiting for that press to end, UNKNOWN for none
     DoorAction waiting_ { DoorAction::UNKNOWN };
+    // The door state the limits last showed, reported to the parent
+    DoorState door_state_ { DoorState::UNKNOWN };
+    // One limit switch input: reached, and whether the door was at that limit just before its
+    // latest update
+    struct Limit {
+        uint8_t reached : 1;
+        uint8_t last : 1;
+    };
+    struct {
+        Limit open;
+        Limit close;
+    } limits_ { };
 };
 
 } // namespace esphome::ratgdo::dry_contact

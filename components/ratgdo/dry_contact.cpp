@@ -18,12 +18,6 @@ void DryContact::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGP
     this->scheduler_ = scheduler;
     this->tx_pin_ = tx_pin;
     this->rx_pin_ = rx_pin;
-
-    this->limits_.open_limit_reached = 0;
-    this->limits_.last_open_limit = 0;
-    this->limits_.close_limit_reached = 0;
-    this->limits_.last_close_limit = 0;
-    this->door_state_ = DoorState::UNKNOWN;
 }
 
 void DryContact::loop()

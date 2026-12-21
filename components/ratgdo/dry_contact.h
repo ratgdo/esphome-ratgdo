@@ -73,14 +73,6 @@ protected:
     Traits traits_;
 
     // Small members grouped at the end
-    DoorState door_state_;
-    struct {
-        uint8_t open_limit_reached : 1;
-        uint8_t last_open_limit : 1;
-        uint8_t close_limit_reached : 1;
-        uint8_t last_close_limit : 1;
-        uint8_t reserved : 4; // Reserved for future use
-    } limits_;
     bool discrete_controls_ { false };
 };
 
