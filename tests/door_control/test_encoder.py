@@ -551,3 +551,26 @@ def test_close_calling_off_a_corrective_stop_keeps_closing(dc: Door) -> None:
     assert dc.actions(m) == ["OPEN"], dc.trace(m)
     assert len(dc.logs("Wrong direction detected", m)) == 1, dc.trace(m)
     assert dc.state == "CLOSED", dc.trace(m)
+
+
+@known_bug(
+    "a Toggle calling off a waiting Toggle leaves no direction to correct the Close's move"
+)
+def test_toggle_calling_off_a_waiting_toggle_keeps_the_close_direction(
+    dc: Door,
+) -> None:
+    """A Close starts the door closing, and two Toggles come inside its press: the second calls
+    the waiting first off, so only the Close reached the opener. When the door then turns and
+    opens, it is corrected as after the Close alone: a Stop goes out.
+    """
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(7, -1, 85)
+    assert dc.state == "CLOSING", dc.trace(m)
+    dc.wait(10).toggle().wait(20).toggle()
+    dc.wait(60).steps(5, -1, 150)
+    dc.wait(150).steps(6, +1, 150).wait(600)
+    assert dc.logs("Wrong direction detected (wanted close, got opening)", m), dc.trace(
+        m
+    )
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
