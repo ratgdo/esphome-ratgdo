@@ -331,20 +331,9 @@ void DoorControl<Host>::arm_pending_expiry_()
     } else {
         expiry_ms = DOOR_STATE_CALLBACK_TIMEOUT;
     }
-#ifdef RATGDO_USE_ENCODER
-    if constexpr (protocol_t<>::ENCODER_ONLY_SOURCE) {
-        if (this->host_()->encoder_sensor_ != nullptr) {
-            if (this->host_()->door_pending_ != DoorPending::STOP && this->host_()->enc_travel_dir_ != 0) {
-                // The stopped watchdog always ends a move, however long the door coasts. With no move
-                // under way (the opener ignored the command) nothing will fire it: keep the expiry
-                this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
-                return;
-            }
-            // Not re-armed by later steps: a door restarted from the wall can be stopped again
-            expiry_ms += this->encoder_stopped_ms_();
-        }
+    if (protocol_t<>::stop_wait_on_encoder(*this->host_(), expiry_ms)) {
+        return;
     }
-#endif
     this->host_()->set_timeout(TIMEOUT_DOOR_PENDING_EXPIRY, expiry_ms, [this]() {
         if constexpr (!protocol_t<>::REPORTS_STOPS) {
             // Limit switches report no stop mid-travel, so the wait always ends here: the STOP pulse
@@ -453,10 +442,7 @@ void DoorControl<Host>::keep_moving_(DoorPending next)
         // The last press wins: the way it asked is the way to correct to, whatever an earlier
         // press called off left behind
         this->host_()->enc_intended_dir_ = next == DoorPending::OPEN ? 1 : -1;
-#ifdef PROTOCOL_DRYCONTACT
-        // and the way a waiting press called off later goes back to (door_command_removed())
-        this->host_()->flags_.enc_sent_dir = this->host_()->enc_intended_dir_;
-#endif
+        protocol_t<>::correction_dir_set(*this->host_());
 #endif
         this->sends_nothing_();
     }
@@ -501,13 +487,11 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
 #ifdef RATGDO_USE_ENCODER
             this->host_()->enc_intended_dir_ = -1;
 #endif
-#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
-            this->door_action(DoorAction::CLOSE); // the same button pulse as a toggle
-#else
-            // As a Close from STOPPED: openers without obstruction sensors ignore CLOSE, so TOGGLE,
-            // and on limit-switch boards the one button unless a close output is fitted
-            this->send_close_();
-#endif
+            if (!protocol_t<>::close_after_stop(*this->host_())) {
+                // As a Close from STOPPED: openers without obstruction sensors ignore CLOSE, so
+                // TOGGLE, and on limit-switch boards the one button unless a close output is fitted
+                this->send_close_();
+            }
         }
         break;
     case DoorPending::POSITION:
@@ -719,15 +703,9 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
 #ifdef RATGDO_USE_ENCODER
     if (!this->moving_(*this->host_()->door_state)) {
         this->host_()->enc_intended_dir_ = 0; // no move under way to correct
+    } else {
+        protocol_t<>::press_called_off_moving(*this->host_());
     }
-#ifdef PROTOCOL_DRYCONTACT
-    else {
-        // (Any pending action went with clear_pending_() above.) The press called off set its own
-        // direction: the door goes the way the last press sent it, so a correction never retries a
-        // press that did not go out
-        this->host_()->enc_intended_dir_ = this->host_()->flags_.enc_sent_dir;
-    }
-#endif
 #endif
 }
 #endif
@@ -996,13 +974,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
     if (this->host_()->enc_travel_dir_ == 0) {
         this->host_()->enc_travel_dir_ = this->host_()->enc_last_dir_; // first step of a new move
         this->host_()->enc_reverse_count_ = 0;
-#ifdef PROTOCOL_DRYCONTACT
-        if (this->host_()->door_pending_ != DoorPending::NONE && this->host_()->door_pending_ != DoorPending::STOP) {
-            // A command queued while the door was at rest kept a bounded expiry; now that the door
-            // moves (a STOP pulse can start a resting door), the stopped watchdog ends the move
-            this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
-        }
-#endif
+        protocol_t<>::encoder_move_started(*this->host_());
     } else if (this->host_()->enc_last_dir_ != this->host_()->enc_travel_dir_) {
         if (++this->host_()->enc_reverse_count_ >= ENC_DIRECTION_CHANGE_THRESHOLD) {
             this->host_()->enc_travel_dir_ = this->host_()->enc_last_dir_; // confirmed real reversal
@@ -1110,11 +1082,7 @@ template <typename Host>
 void DoorControl<Host>::check_encoder_stopped()
 {
     ESP_LOGI(TAG, "Encoder stopped: step=%d min=%d max=%d dir=%d", this->host_()->enc_last_, this->host_()->enc_min_, this->host_()->enc_max_, this->host_()->enc_travel_dir_);
-#ifdef PROTOCOL_DRYCONTACT
-    // The door is at rest, however it stopped (the wall button, even in a move's first steps): a
-    // move's timer would now restart it. A move queued behind a STOP arms its own below
-    this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
-#endif
+    protocol_t<>::encoder_stopped(*this->host_());
     bool update_pref = false;
 
     // Use the latched travel direction rather than enc_last_dir_ so that

@@ -153,6 +153,78 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
     return true;
 }
 
+template <typename Host>
+template <typename Door>
+bool DryContactDoor<Host>::stop_wait_on_encoder(Door& door, uint32_t& expiry_ms)
+{
+    if constexpr (ENCODER_FITTED) {
+        if (door.encoder_sensor_ != nullptr) {
+            if (door.door_pending_ != DoorPending::STOP && door.enc_travel_dir_ != 0) {
+                // The stopped watchdog always ends a move, however long the door coasts. With no move
+                // under way (the opener ignored the command) nothing will fire it: keep the expiry
+                door.cancel_timeout(scheduler_ids::TIMEOUT_DOOR_PENDING_EXPIRY);
+                return true;
+            }
+            // Not re-armed by later steps: a door restarted from the wall can be stopped again
+            expiry_ms += door.encoder_stopped_ms_();
+        }
+    }
+    return false;
+}
+
+template <typename Host>
+template <typename Door>
+void DryContactDoor<Host>::correction_dir_set(Door& door)
+{
+    if constexpr (ENCODER_FITTED) {
+        // and the way a waiting press called off later goes back to (door_command_removed())
+        door.flags_.enc_sent_dir = door.enc_intended_dir_;
+    }
+}
+
+template <typename Host>
+template <typename Door>
+void DryContactDoor<Host>::press_called_off_moving(Door& door)
+{
+    if constexpr (ENCODER_FITTED) {
+        // (Any pending action went with clear_pending_() above.) The press called off set its own
+        // direction: the door goes the way the last press sent it, so a correction never retries a
+        // press that did not go out
+        door.enc_intended_dir_ = door.flags_.enc_sent_dir;
+    }
+}
+
+template <typename Host>
+template <typename Door>
+bool DryContactDoor<Host>::close_after_stop(Door& door)
+{
+    if constexpr (ENCODER_FITTED) {
+        door.door_action(DoorAction::CLOSE); // the same button pulse as a toggle
+        return true;
+    }
+    return false;
+}
+
+template <typename Host>
+template <typename Door>
+void DryContactDoor<Host>::encoder_move_started(Door& door)
+{
+    if (door.door_pending_ != DoorPending::NONE && door.door_pending_ != DoorPending::STOP) {
+        // A command queued while the door was at rest kept a bounded expiry; now that the door
+        // moves (a STOP pulse can start a resting door), the stopped watchdog ends the move
+        door.cancel_timeout(scheduler_ids::TIMEOUT_DOOR_PENDING_EXPIRY);
+    }
+}
+
+template <typename Host>
+template <typename Door>
+void DryContactDoor<Host>::encoder_stopped(Door& door)
+{
+    // The door is at rest, however it stopped (the wall button, even in a move's first steps): a
+    // move's timer would now restart it. A move queued behind a STOP arms its own below
+    door.cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
+}
+
 } // namespace esphome::ratgdo::dry_contact
 
 #endif // RATGDO_DRY_CONTACT_PRESSES_IMPL

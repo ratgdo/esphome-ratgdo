@@ -101,8 +101,6 @@ public:
     static constexpr bool REPORTS_PRESS_SENT = false;
     // The wait behind a STOP starts when DoorControl queues what waits (the STOP went out first)
     static constexpr bool STOP_WAIT_FROM_SEND = false;
-    // The opener reports the door's state; an encoder only adds the count
-    static constexpr bool ENCODER_ONLY_SOURCE = false;
     // The opener reports a door that stopped mid-travel
     static constexpr bool REPORTS_STOPS = true;
     // The opener reports CLOSED at the closed limit: no mark of whether the door left it
@@ -126,6 +124,20 @@ public:
     static constexpr bool move_press_reverses(Door&, float, float) { return false; }
     template <typename Door>
     static constexpr bool stop_press_reversed(Door&, DoorState, DoorPending) { return false; }
+    // Nothing of dry contact's: the opener reports its stops, and there is no press direction to
+    // keep for the encoder
+    template <typename Door>
+    static constexpr bool stop_wait_on_encoder(Door&, uint32_t&) { return false; }
+    template <typename Door>
+    static void correction_dir_set(Door&) { }
+    template <typename Door>
+    static void press_called_off_moving(Door&) { }
+    template <typename Door>
+    static constexpr bool close_after_stop(Door&) { return false; }
+    template <typename Door>
+    static void encoder_move_started(Door&) { }
+    template <typename Door>
+    static void encoder_stopped(Door&) { }
 
     void set_door_moving(bool moving);
     void set_door_state_expiry();
