@@ -26,9 +26,9 @@ concept DoorProtocolWaits
 // added here as well. Door is the host DoorControl runs in (RATGDOComponent, the harness's
 // FakeHost), which some hooks are given.
 template <typename T, typename Door>
-concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction action, const DoorAction command, const DoorAction press, const DoorState state,
-                                   const DoorState before, const DoorPending next, const bool from_opener, const bool calibrated, const bool flipped, const float delta,
-                                   const float position, const uint32_t now_ms, uint32_t& expiry_ms, const uint8_t min_calibrated) {
+concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction action, const DoorAction command, const DoorAction press, const DoorAction cancelled,
+                                   const DoorState state, const DoorState before, const DoorState in_motion, const DoorPending next, const bool from_opener, const bool calibrated, const bool flipped, const float delta,
+                                   const float position, const uint32_t now_ms, uint32_t& expiry_ms, const uint8_t min_calibrated, const int8_t effective_dir) {
     // A press that sends nothing: the protocol drops what an earlier press left under way
     { protocol.door_press_skipped() } -> std::same_as<void>;
     // Whether OPEN or CLOSE drives an opener input of its own; otherwise a press is the one button
@@ -62,8 +62,17 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     { T::stop_wait_on_encoder(door, expiry_ms) } -> std::same_as<bool>;
     // by reference: a copy would lose the lengthening
     requires !requires(const uint32_t& fixed_ms) { T::stop_wait_on_encoder(door, fixed_ms); };
-    // A command already moving the door its way set the direction to correct to
-    { T::correction_dir_set(door) } -> std::same_as<void>;
+    // The wrong-direction correction, which stops a door that goes the other way from the command
+    // and sends it again. An Open or a Close (next) while the door already moves its way: the
+    // direction to correct to
+    { T::correction_dir_set(door, next) } -> std::same_as<void>;
+    // An Open or a Close (next), after what it called off unsent (cancelled): true when the correction
+    // was about to stop a door going that way, and is called off instead
+    { T::correction_goes_way(door, next, cancelled) } -> std::same_as<bool>;
+    // The pending action was dropped, and the correction's STOP with it
+    { T::correction_called_off(door) } -> std::same_as<void>;
+    // The encoder shows the door moving (in_motion), counting effective_dir
+    { T::correct_direction(door, in_motion, effective_dir, calibrated) } -> std::same_as<void>;
     // A press called off unsent while the door moves
     { T::press_called_off_moving(door) } -> std::same_as<void>;
     // The door stopped with a Close waiting behind the STOP: true when the protocol sent the Close

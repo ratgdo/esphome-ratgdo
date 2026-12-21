@@ -130,8 +130,6 @@ public:
     template <typename Door>
     static constexpr bool stop_wait_on_encoder(Door&, uint32_t&) { return false; }
     template <typename Door>
-    static void correction_dir_set(Door&) { }
-    template <typename Door>
     static void press_called_off_moving(Door&) { }
     template <typename Door>
     static constexpr bool close_after_stop(Door&) { return false; }

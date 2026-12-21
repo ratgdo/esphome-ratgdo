@@ -1,13 +1,5 @@
 #pragma once
 
-#ifndef ENC_DIRECTION_CORRECTION_ENABLED
-#if defined(PROTOCOL_DRYCONTACT)
-#define ENC_DIRECTION_CORRECTION_ENABLED 1 // Set to 0 to disable the wrong-direction stop-and-retry logic
-#else
-#define ENC_DIRECTION_CORRECTION_ENABLED 0
-#endif
-#endif
-
 #include "ratgdo_state.h"
 
 #include <cstdint>
@@ -191,7 +183,7 @@ protected:
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
     // What supersede_unsent_() returns for a close or toggle the closing delay held back, which it
-    // does not keep: never a STOP, so correction_goes_way_() does not take it for one
+    // does not keep: never a STOP, so correction_goes_way() does not take it for one
     static constexpr DoorAction HELD_BACK_CALLED_OFF = DoorAction::CLOSE;
     DoorAction supersede_unsent_();
     // A press that sends nothing: the protocol drops what an earlier press left under way
@@ -219,9 +211,6 @@ protected:
     }
 #ifdef RATGDO_USE_ENCODER
     void mark_stop_commanded_(DoorAction action);
-#if ENC_DIRECTION_CORRECTION_ENABLED
-    bool correction_goes_way_(DoorPending next, DoorAction cancelled);
-#endif
     bool encoder_calibrated_() { return this->host_()->flags_.enc_min_cal && this->host_()->flags_.enc_max_cal && this->host_()->enc_max_ != this->host_()->enc_min_; }
     void encoder_save_();
     void learn_end_(bool decreasing);

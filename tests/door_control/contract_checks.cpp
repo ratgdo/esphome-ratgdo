@@ -62,7 +62,7 @@ struct StopWaitOnEncoder {
 };
 struct CorrectionDirSet {
     template <typename Door>
-    static void correction_dir_set(Door&) { }
+    static void correction_dir_set(Door&, DoorPending) { }
 };
 struct PressCalledOff {
     template <typename Door>
@@ -124,7 +124,19 @@ struct OffBottom {
     template <typename Door>
     static bool encoder_off_the_bottom(Door&) { return false; }
 };
-struct Hooks : PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct CorrectionGoesWay {
+    template <typename Door>
+    static bool correction_goes_way(Door&, DoorPending, DoorAction) { return false; }
+};
+struct CorrectionCalledOff {
+    template <typename Door>
+    static void correction_called_off(Door&) { }
+};
+struct CorrectDirection {
+    template <typename Door>
+    static void correct_direction(Door&, DoorState, int8_t, bool) { }
+};
+struct Hooks : PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 
 // Every flag, valid for this build
 struct Flags {
@@ -156,60 +168,66 @@ static_assert(valid<AllHooksAndFlags>, "the hooks and flags above satisfy the co
 static_assert(valid<Probe<true>>, "waiting from the send with presses reported satisfies the contract");
 
 // A hook function left out: no default stands in for it
-struct NoPressSkipped : Flags, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoPressSkipped : Flags, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoPressSkipped>, "a missing door_press_skipped() must fail the contract");
-struct NoOutputFor : Flags, PressSkipped, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoOutputFor : Flags, PressSkipped, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoOutputFor>, "a missing has_output_for() must fail the contract");
-struct NoPressUnanswered : Flags, PressSkipped, OutputFor, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoPressUnanswered : Flags, PressSkipped, OutputFor, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoPressUnanswered>, "a missing press_unanswered() must fail the contract");
-struct NoStateAhead : Flags, PressSkipped, OutputFor, PressUnanswered, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoStateAhead : Flags, PressSkipped, OutputFor, PressUnanswered, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoStateAhead>, "a missing door_state_ahead() must fail the contract");
-struct NoStateReceived : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoStateReceived : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoStateReceived>, "a missing door_state_received() must fail the contract");
-struct NoEndInferred : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoEndInferred : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoEndInferred>, "a missing encoder_end_inferred() must fail the contract");
-struct NoMultiPress : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoMultiPress : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoMultiPress>, "a missing multi_press() must fail the contract");
-struct NoCancelRerun : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoCancelRerun : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoCancelRerun>, "a missing cancel_rerun() must fail the contract");
-struct NoMovePressReverses : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoMovePressReverses : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoMovePressReverses>, "a missing move_press_reverses() must fail the contract");
-struct NoStopPressReversed : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoStopPressReversed : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoStopPressReversed>, "a missing stop_press_reversed() must fail the contract");
-struct NoStopWaitOnEncoder : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoStopWaitOnEncoder : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoStopWaitOnEncoder>, "a missing stop_wait_on_encoder() must fail the contract");
-struct NoCorrectionDirSet : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoCorrectionDirSet : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoCorrectionDirSet>, "a missing correction_dir_set() must fail the contract");
-struct NoPressCalledOff : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoPressCalledOff : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoPressCalledOff>, "a missing press_called_off_moving() must fail the contract");
-struct NoCloseAfterStop : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoCloseAfterStop : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoCloseAfterStop>, "a missing close_after_stop() must fail the contract");
-struct NoMoveStarted : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoMoveStarted : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoMoveStarted>, "a missing encoder_move_started() must fail the contract");
-struct NoEncoderStopped : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoEncoderStopped : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoEncoderStopped>, "a missing encoder_stopped() must fail the contract");
-struct NoStateFirst : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoStateFirst : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoStateFirst>, "a missing encoder_state_first() must fail the contract");
-struct NoOwnsEnds : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoOwnsEnds : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoOwnsEnds>, "a missing encoder_owns_ends() must fail the contract");
-struct NoReportsMotion : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoReportsMotion : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoReportsMotion>, "a missing encoder_reports_motion() must fail the contract");
-struct NoArrivedMs : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoArrivedMs : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoArrivedMs>, "a missing move_arrived_ms() must fail the contract");
-struct NoStartedMs : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoStartedMs : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoStartedMs>, "a missing move_started_ms() must fail the contract");
-struct NoFirstSteps : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoFirstSteps : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoFirstSteps>, "a missing move_first_steps() must fail the contract");
-struct NoTogglePending : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, DirLearned, DirKnown, DirLoaded, OffBottom { };
+struct NoTogglePending : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoTogglePending>, "a missing toggle_pending() must fail the contract");
-struct NoDirLearned : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirKnown, DirLoaded, OffBottom { };
+struct NoDirLearned : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoDirLearned>, "a missing encoder_direction_learned() must fail the contract");
-struct NoDirKnown : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirLoaded, OffBottom { };
+struct NoDirKnown : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoDirKnown>, "a missing encoder_direction_known() must fail the contract");
-struct NoDirLoaded : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, OffBottom { };
+struct NoDirLoaded : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, OffBottom, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoDirLoaded>, "a missing encoder_direction_loaded() must fail the contract");
-struct NoOffBottom : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded { };
+struct NoOffBottom : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, CorrectionGoesWay, CorrectionCalledOff, CorrectDirection { };
 static_assert(!valid<NoOffBottom>, "a missing encoder_off_the_bottom() must fail the contract");
+struct NoCorrectionGoesWay : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionCalledOff, CorrectDirection { };
+static_assert(!valid<NoCorrectionGoesWay>, "a missing correction_goes_way() must fail the contract");
+struct NoCorrectionCalledOff : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectDirection { };
+static_assert(!valid<NoCorrectionCalledOff>, "a missing correction_called_off() must fail the contract");
+struct NoCorrectDirection : Flags, PressSkipped, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped, StateFirst, OwnsEnds, ReportsMotion, ArrivedMs, StartedMs, FirstSteps, TogglePending, DirLearned, DirKnown, DirLoaded, OffBottom, CorrectionGoesWay, CorrectionCalledOff { };
+static_assert(!valid<NoCorrectDirection>, "a missing correct_direction() must fail the contract");
 
 // A hook function with the wrong result
 struct OutputForNotBool : Probe<> {
@@ -318,7 +336,7 @@ struct StopWaitOnEncoderWrongResult : Probe<> {
 static_assert(!valid<StopWaitOnEncoderWrongResult>, "stop_wait_on_encoder() must return bool");
 struct CorrectionDirSetWrongResult : Probe<> {
     template <typename Door>
-    static bool correction_dir_set(Door&) { return false; }
+    static bool correction_dir_set(Door&, DoorPending) { return false; }
 };
 static_assert(!valid<CorrectionDirSetWrongResult>, "correction_dir_set() must return void");
 struct PressCalledOffWrongResult : Probe<> {
@@ -341,6 +359,21 @@ struct EncoderStoppedWrongResult : Probe<> {
     static bool encoder_stopped(Door&) { return false; }
 };
 static_assert(!valid<EncoderStoppedWrongResult>, "encoder_stopped() must return void");
+struct CorrectionGoesWayWrongResult : Probe<> {
+    template <typename Door>
+    static int correction_goes_way(Door&, DoorPending, DoorAction) { return 0; }
+};
+static_assert(!valid<CorrectionGoesWayWrongResult>, "correction_goes_way() must return bool");
+struct CorrectionCalledOffWrongResult : Probe<> {
+    template <typename Door>
+    static bool correction_called_off(Door&) { return false; }
+};
+static_assert(!valid<CorrectionCalledOffWrongResult>, "correction_called_off() must return void");
+struct CorrectDirectionWrongResult : Probe<> {
+    template <typename Door>
+    static bool correct_direction(Door&, DoorState, int8_t, bool) { return false; }
+};
+static_assert(!valid<CorrectDirectionWrongResult>, "correct_direction() must return void");
 
 // A hook without the arguments DoorControl gives it
 struct StateReceivedNoSource : Probe<> {
@@ -512,11 +545,16 @@ struct DirLoadedMutableRef : Probe<> {
     static void encoder_direction_loaded(Door&, uint8_t&) { }
 };
 static_assert(!valid<DirLoadedMutableRef>, "encoder_direction_loaded() must take the saved bits by value or const reference");
-struct CorrectionDirSetExtraArg : Probe<> {
+struct CorrectionDirSetWrongArgs : Probe<> {
     template <typename Door>
-    static void correction_dir_set(Door&, DoorState) { }
+    static void correction_dir_set(Door&) { }
 };
-static_assert(!valid<CorrectionDirSetExtraArg>, "correction_dir_set() must take only the door");
+static_assert(!valid<CorrectionDirSetWrongArgs>, "correction_dir_set() must take (Door&, DoorPending)");
+struct CorrectionDirSetMutableRef : Probe<> {
+    template <typename Door>
+    static void correction_dir_set(Door&, DoorPending&) { }
+};
+static_assert(!valid<CorrectionDirSetMutableRef>, "correction_dir_set() must take its DoorPending by value or const reference");
 struct PressCalledOffExtraArg : Probe<> {
     template <typename Door>
     static void press_called_off_moving(Door&, DoorState) { }
@@ -537,6 +575,46 @@ struct EncoderStoppedExtraArg : Probe<> {
     static void encoder_stopped(Door&, DoorState) { }
 };
 static_assert(!valid<EncoderStoppedExtraArg>, "encoder_stopped() must take only the door");
+struct CorrectionGoesWayWrongArgs : Probe<> {
+    template <typename Door>
+    static bool correction_goes_way(Door&, DoorPending) { return false; }
+};
+static_assert(!valid<CorrectionGoesWayWrongArgs>, "correction_goes_way() must take (Door&, DoorPending, DoorAction)");
+struct CorrectionGoesWay1MutableRef : Probe<> {
+    template <typename Door>
+    static bool correction_goes_way(Door&, DoorPending&, DoorAction) { return false; }
+};
+static_assert(!valid<CorrectionGoesWay1MutableRef>, "correction_goes_way() must take its DoorPending by value or const reference");
+struct CorrectionGoesWay2MutableRef : Probe<> {
+    template <typename Door>
+    static bool correction_goes_way(Door&, DoorPending, DoorAction&) { return false; }
+};
+static_assert(!valid<CorrectionGoesWay2MutableRef>, "correction_goes_way() must take its DoorAction by value or const reference");
+struct CorrectionCalledOffWrongArgs : Probe<> {
+    template <typename Door>
+    static void correction_called_off(Door&, DoorState) { }
+};
+static_assert(!valid<CorrectionCalledOffWrongArgs>, "correction_called_off() must take (Door&)");
+struct CorrectDirectionWrongArgs : Probe<> {
+    template <typename Door>
+    static void correct_direction(Door&, DoorState, int8_t) { }
+};
+static_assert(!valid<CorrectDirectionWrongArgs>, "correct_direction() must take (Door&, DoorState, int8_t, bool)");
+struct CorrectDirection1MutableRef : Probe<> {
+    template <typename Door>
+    static void correct_direction(Door&, DoorState&, int8_t, bool) { }
+};
+static_assert(!valid<CorrectDirection1MutableRef>, "correct_direction() must take its DoorState by value or const reference");
+struct CorrectDirection2MutableRef : Probe<> {
+    template <typename Door>
+    static void correct_direction(Door&, DoorState, int8_t&, bool) { }
+};
+static_assert(!valid<CorrectDirection2MutableRef>, "correct_direction() must take its int8_t by value or const reference");
+struct CorrectDirection3MutableRef : Probe<> {
+    template <typename Door>
+    static void correct_direction(Door&, DoorState, int8_t, bool&) { }
+};
+static_assert(!valid<CorrectDirection3MutableRef>, "correct_direction() must take its bool by value or const reference");
 
 // A hook DoorControl calls on the class that needs an object: it must be static
 struct UnansweredNotStatic : Probe<> {
@@ -641,7 +719,7 @@ struct StopWaitOnEncoderNotStatic : Probe<> {
 static_assert(!valid<StopWaitOnEncoderNotStatic>, "stop_wait_on_encoder() must be static");
 struct CorrectionDirSetNotStatic : Probe<> {
     template <typename Door>
-    void correction_dir_set(Door&) { }
+    void correction_dir_set(Door&, DoorPending) { }
 };
 static_assert(!valid<CorrectionDirSetNotStatic>, "correction_dir_set() must be static");
 struct PressCalledOffNotStatic : Probe<> {
@@ -664,6 +742,21 @@ struct EncoderStoppedNotStatic : Probe<> {
     void encoder_stopped(Door&) { }
 };
 static_assert(!valid<EncoderStoppedNotStatic>, "encoder_stopped() must be static");
+struct CorrectionGoesWayNotStatic : Probe<> {
+    template <typename Door>
+    bool correction_goes_way(Door&, DoorPending, DoorAction) { return false; }
+};
+static_assert(!valid<CorrectionGoesWayNotStatic>, "correction_goes_way() must be static");
+struct CorrectionCalledOffNotStatic : Probe<> {
+    template <typename Door>
+    void correction_called_off(Door&) { }
+};
+static_assert(!valid<CorrectionCalledOffNotStatic>, "correction_called_off() must be static");
+struct CorrectDirectionNotStatic : Probe<> {
+    template <typename Door>
+    void correct_direction(Door&, DoorState, int8_t, bool) { }
+};
+static_assert(!valid<CorrectDirectionNotStatic>, "correct_direction() must be static");
 
 // A flag left out: no default stands in for it
 struct NoReportsPressSent : Hooks {

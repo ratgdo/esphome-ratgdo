@@ -14,8 +14,7 @@
 //
 // The build switches select the code as on the device: one of PROTOCOL_SECPLUSV2,
 // PROTOCOL_SECPLUSV1 or PROTOCOL_DRYCONTACT, plus RATGDO_USE_ENCODER and RATGDO_USE_CLOSING_DELAY
-// where used. ENC_DIRECTION_CORRECTION_ENABLED defaults from the protocol in door_control.h (on
-// for dry contact), so define the protocol before including it.
+// where used.
 #ifdef RATGDO_DOOR_CONTROL_IMPL
 
 #include "door_control.h"
@@ -351,9 +350,7 @@ void DoorControl<Host>::clear_pending_()
     if (this->host_()->door_pending_ != DoorPending::NONE) {
         this->host_()->door_pending_ = DoorPending::NONE;
         this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
-#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
-        this->host_()->cancel_timeout(TIMEOUT_DIR_CORRECTION);
-#endif
+        protocol_t<>::correction_called_off(*this->host_());
     }
 }
 
@@ -376,32 +373,6 @@ void DoorControl<Host>::stop_then_(DoorPending next)
     this->set_pending_(next);
 }
 
-#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
-// An Open or Close while the wrong-direction correction waits to stop the door going the way it
-// asks: the last press wins, so the correction is dropped before its STOP goes out, with its retry
-// or a Stop pressed since, which counted on that STOP. `cancelled` is what the press called off
-// unsent (supersede_unsent_())
-template <typename Host>
-bool DoorControl<Host>::correction_goes_way_(DoorPending next, DoorAction cancelled)
-{
-    // The way the door goes, as the correction saw it: the reported state may still read STOPPED
-    const int8_t dir = this->host_()->enc_travel_dir_ != 0 ? this->host_()->enc_travel_dir_ : this->host_()->enc_last_dir_;
-    const bool opening = (dir > 0) != this->host_()->flags_.reverse_encoder;
-    if (opening != (next == DoorPending::OPEN)) {
-        return false;
-    }
-    // The correction's STOP is still to go out: its timer armed, or the STOP queued behind a press
-    // and just called off (`cancelled`), which took the retry, or a Stop pressed since, with it. A
-    // STOP that went out is not called off, and what waits behind it stays: another press called
-    // off then is not the STOP
-    if (!this->host_()->cancel_timeout(TIMEOUT_DIR_CORRECTION) && cancelled != DoorAction::STOP) {
-        return false;
-    }
-    this->clear_pending_();
-    return true;
-}
-#endif
-
 // Open while opening, or Close while closing: wait behind a STOP on its way, or else let a move
 // to a position run to the end
 template <typename Host>
@@ -412,12 +383,7 @@ void DoorControl<Host>::keep_moving_(DoorPending next)
         this->set_pending_(next); // behind a STOP on its way, whose second toggle is still to go
     } else {
         // Already moving as asked: a queued Security+ 1.0 toggle would turn it
-#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
-        // The last press wins: the way it asked is the way to correct to, whatever an earlier
-        // press called off left behind
-        this->host_()->enc_intended_dir_ = next == DoorPending::OPEN ? 1 : -1;
-        protocol_t<>::correction_dir_set(*this->host_());
-#endif
+        protocol_t<>::correction_dir_set(*this->host_(), next);
         this->sends_nothing_();
     }
 }
@@ -515,13 +481,11 @@ template <typename Host>
 void DoorControl<Host>::door_open()
 {
     // then open as asked: at OPEN that sends nothing more
-    [[maybe_unused]] const DoorAction cancelled = this->supersede_unsent_();
-#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
-    if (this->correction_goes_way_(DoorPending::OPEN, cancelled)) {
+    const DoorAction cancelled = this->supersede_unsent_();
+    if (protocol_t<>::correction_goes_way(*this->host_(), DoorPending::OPEN, cancelled)) {
         this->keep_moving_(DoorPending::OPEN);
         return;
     }
-#endif
     if (this->effective_state_() == DoorState::OPENING || this->host_()->door_pending_ != DoorPending::NONE) {
         // Ignored by the opener while opening; behind a STOP on its way a pulse now could restart
         // the door, so open once it is at rest
@@ -561,14 +525,12 @@ DoorAction DoorControl<Host>::close_action_()
 template <typename Host>
 void DoorControl<Host>::door_close()
 {
-    [[maybe_unused]] const DoorAction cancelled = this->supersede_unsent_();
+    const DoorAction cancelled = this->supersede_unsent_();
     const DoorState state = this->effective_state_();
-#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
-    if (this->correction_goes_way_(DoorPending::CLOSE, cancelled)) {
+    if (protocol_t<>::correction_goes_way(*this->host_(), DoorPending::CLOSE, cancelled)) {
         this->keep_moving_(DoorPending::CLOSE);
         return;
     }
-#endif
     if (state == DoorState::CLOSING) {
         this->keep_moving_(DoorPending::CLOSE);
         return;
@@ -959,33 +921,8 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
             ? (this->host_()->flags_.reverse_encoder ? DoorState::CLOSING : DoorState::OPENING)
             : (this->host_()->flags_.reverse_encoder ? DoorState::OPENING : DoorState::CLOSING);
 
-        // Check if the door moved in the opposite direction from what was commanded.
-#if ENC_DIRECTION_CORRECTION_ENABLED
-        // Only once the latest step agrees with the latch: a slow door's latch can still hold the
-        // last move's direction when the next move starts
-        if (calibrated && this->host_()->enc_intended_dir_ != 0 && this->host_()->enc_last_dir_ == effective_dir) {
-            bool correct = (in_motion == DoorState::OPENING) == (this->host_()->enc_intended_dir_ > 0);
-            if (!correct) {
-                int8_t intended = this->host_()->enc_intended_dir_;
-                this->host_()->enc_intended_dir_ = 0; // clear — correction is firing
-                ESP_LOGD(TAG, "Wrong direction detected (wanted %s, got %s); stopping to correct",
-                    intended > 0 ? "open" : "close",
-                    in_motion == DoorState::OPENING ? "opening" : "closing");
-                // Cancelled with the pending command (a Toggle): it would restart the door the
-                // Toggle stopped. A Stop, Open or Close replaces the retry and counts on this STOP
-                this->host_()->set_timeout(TIMEOUT_DIR_CORRECTION, 500, [this] { this->door_action(DoorAction::STOP); });
-                // Cancel the door_open/door_close query-state safety timer so it
-                // doesn't fire a spurious OPEN/CLOSED state after the correction cycle.
-                this->cancel_status_read_();
-                // Retry once the encoder reports the door stopped
-                this->set_pending_(intended > 0 ? DoorPending::RETRY_OPEN : DoorPending::RETRY_CLOSE);
-            }
-            // If correct direction: do NOT clear enc_intended_dir_ here.
-            // It stays set so a mid-travel reversal (confirmed after
-            // ENC_DIRECTION_CHANGE_THRESHOLD opposite ticks) can still trigger
-            // the correction. check_encoder_stopped() clears it when the move ends.
-        }
-#endif // ENC_DIRECTION_CORRECTION_ENABLED
+        // Check if the door moved in the opposite direction from what was commanded
+        protocol_t<>::correct_direction(*this->host_(), in_motion, effective_dir, calibrated);
         this->encoder_received(in_motion);
     }
     // Back where the door sat, still shown at rest: the wait ends, so a move after it times from
