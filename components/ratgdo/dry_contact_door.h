@@ -99,12 +99,15 @@ protected:
     DoorAction pressed_ { DoorAction::UNKNOWN };
     // The action waiting for that press to end, UNKNOWN for none
     DoorAction waiting_ { DoorAction::UNKNOWN };
-    // The limit switch inputs, and whether the door was at each just before its latest update
+    // One limit switch input: reached, and whether the door was at that limit just before its
+    // latest update
+    struct Limit {
+        uint8_t reached : 1;
+        uint8_t last : 1;
+    };
     struct {
-        uint8_t open_limit_reached : 1;
-        uint8_t last_open_limit : 1;
-        uint8_t close_limit_reached : 1;
-        uint8_t last_close_limit : 1;
+        Limit open;
+        Limit close;
     } limits_ { };
 };
 

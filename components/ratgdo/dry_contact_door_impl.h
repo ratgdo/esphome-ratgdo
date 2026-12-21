@@ -3,7 +3,7 @@
 // Definitions for DryContactDoor (dry_contact_door.h). dry_contact.cpp defines
 // RATGDO_DRY_CONTACT_DOOR_IMPL and includes this once; the guard keeps it out of the main.cpp
 // ESPHome generates, which includes every header in the component. The including file supplies TAG
-// and the ESP_LOG macros. Host supplies limits_, door_state_, ratgdo_ (door_state, received(),
+// and the ESP_LOG macros. Host supplies door_state_, ratgdo_ (door_state, received(),
 // set_timeout()), tx_pin_, discrete_open_pin_ and discrete_close_pin_ (digital_write()).
 
 #ifdef RATGDO_DRY_CONTACT_DOOR_IMPL
@@ -27,14 +27,12 @@ void DryContactDoor<Host>::set_close_limit(bool state)
 template <typename Host>
 void DryContactDoor<Host>::set_limit_(bool open, bool state)
 {
-    ESP_LOGD(TAG, "Set %s_limit_reached to %d", LOG_STR_ARG(open ? LOG_STR("open") : LOG_STR("close")), state);
-    this->limits_.last_open_limit = open && this->limits_.open_limit_reached;
-    this->limits_.last_close_limit = !open && this->limits_.close_limit_reached;
-    if (open) {
-        this->limits_.open_limit_reached = state;
-    } else {
-        this->limits_.close_limit_reached = state;
-    }
+    ESP_LOGD(TAG, "Set %s limit to %d", LOG_STR_ARG(open ? LOG_STR("open") : LOG_STR("close")), state);
+    Limit& limit = open ? this->limits_.open : this->limits_.close;
+    Limit& other = open ? this->limits_.close : this->limits_.open;
+    limit.last = limit.reached;
+    other.last = false;
+    limit.reached = state;
     this->drop_waiting_stop_(state);
     this->send_door_state();
 }
@@ -42,13 +40,13 @@ void DryContactDoor<Host>::set_limit_(bool open, bool state)
 template <typename Host>
 void DryContactDoor<Host>::send_door_state()
 {
-    if (this->limits_.open_limit_reached) {
+    if (this->limits_.open.reached) {
         this->host_()->door_state_ = DoorState::OPEN;
-    } else if (this->limits_.close_limit_reached) {
+    } else if (this->limits_.close.reached) {
         this->host_()->door_state_ = DoorState::CLOSED;
-    } else if (this->limits_.last_close_limit) {
+    } else if (this->limits_.close.last) {
         this->host_()->door_state_ = DoorState::OPENING;
-    } else if (this->limits_.last_open_limit) {
+    } else if (this->limits_.open.last) {
         this->host_()->door_state_ = DoorState::CLOSING;
     } else if (this->host_()->door_state_ != DoorState::UNKNOWN) {
         // Neither limit is reached and neither just changed (a sync rereads them): nothing new,
@@ -133,8 +131,8 @@ void DryContactDoor<Host>::door_action(DoorAction action)
     const bool at_open = current_state == DoorState::OPEN;
     const bool at_closed = current_state == DoorState::CLOSED;
 #else
-    const bool at_open = this->limits_.open_limit_reached;
-    const bool at_closed = this->limits_.close_limit_reached;
+    const bool at_open = this->limits_.open.reached;
+    const bool at_closed = this->limits_.close.reached;
 #endif
     if ((action == DoorAction::OPEN && at_open) || (action == DoorAction::CLOSE && at_closed)) {
         ESP_LOGW(TAG, "The door is already fully %s. Ignoring door action: %s", LOG_STR_ARG(at_open ? LOG_STR("open") : LOG_STR("closed")), LOG_STR_ARG(DoorAction_to_string(action)));
