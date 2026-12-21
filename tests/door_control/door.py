@@ -61,6 +61,7 @@ CLOSING_DELAY_ONLY = {"dc_set_closing_delay"}
 SECPLUS1_ONLY = {
     "dc_sp1_status",
     "dc_sp1_set_0x37_panel",
+    "dc_sp1_opener_fresh_ms",
     "dc_sp1_door_moving",
     "dc_sp1_rx",
     "dc_sp1_start_wall_panel_search",
@@ -217,10 +218,17 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_received": ([h, ctypes.c_int], None),
         "dc_to_battery_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_to_ttc_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
+        "dc_pin_obstruction": ([h, ctypes.c_int], None),
+        "dc_obstruction": ([h], ctypes.c_char_p),
+        "dc_obstruction_check": (
+            [h, ctypes.c_int, ctypes.c_uint32, ctypes.c_int, ctypes.c_int],
+            ctypes.c_int,
+        ),
         "dc_sp1_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp2_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp1_status": ([h, ctypes.c_int], None),
         "dc_sp1_set_0x37_panel": ([h, ctypes.c_int], None),
+        "dc_sp1_opener_fresh_ms": ([], ctypes.c_uint32),
         "dc_sp1_door_moving": ([h], ctypes.c_int),
         "dc_sp1_rx": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_light": ([h, ctypes.c_int], None),
@@ -483,6 +491,22 @@ class Door:
         """A Security+ 1.0 command read from the bus: a request byte and its response, if any."""
         return self._call(self.lib.dc_sp1_rx, req, resp)
 
+    def pin(self, obstructed: bool) -> Door:
+        """A beam pin reading, as obstruction_loop() passes it on: a clear one detects the sensor."""
+        return self._call(self.lib.dc_pin_obstruction, int(obstructed))
+
+    def obstruction_checks(
+        self, ms: int, pulses: int, line_high: bool = False, awake: bool = True
+    ) -> Door:
+        """obstruction_loop()'s checks for ms, one every 50 ms, each counting `pulses`; with no
+        pulses the line reads `line_high` (low: the sensor is asleep)."""
+        for _ in range(ms // 50):
+            self.wait(50)
+            self._call(
+                self.lib.dc_obstruction_check, 0, pulses, int(awake), int(line_high)
+            )
+        return self
+
     def start_wall_panel_search(self) -> Door:
         """What Secplus1::sync() does after boot: look for a wall panel, else emulate one."""
         return self._call(self.lib.dc_sp1_start_wall_panel_search)
@@ -708,6 +732,16 @@ class Door:
         return self.state_names[self.lib.dc_state(self.h)]
 
     @property
+    def opener_fresh_ms(self) -> int:
+        """Security+ 1.0: how long the opener's OBSTRUCTED answer to 0x39 counts."""
+        return self.lib.dc_sp1_opener_fresh_ms()
+
+    @property
+    def obstruction(self) -> str:
+        """The obstruction state shown."""
+        return self.lib.dc_obstruction(self.h).decode()
+
+    @property
     def door_moving(self) -> bool:
         """Security+ 1.0: whether ratgdo still polls the door status as if it were moving."""
         return bool(self.lib.dc_sp1_door_moving(self.h))
@@ -813,6 +847,10 @@ class Door:
 
     def logs(self, needle: str, mark: int = 0) -> list[Event]:
         return [e for e in self.since(mark, "log") if needle in e.text]
+
+    def obstructions(self, mark: int = 0) -> list[str]:
+        """Each obstruction state shown, in order."""
+        return [e.text for e in self.since(mark, "obstruction")]
 
     def log_texts(self, needle: str, mark: int = 0) -> list[str]:
         """The text of each log line with needle in it, level letter first."""
