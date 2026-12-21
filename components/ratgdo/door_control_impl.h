@@ -884,6 +884,11 @@ void DoorControl<Host>::send_action_(DoorAction action)
         // The press stops the door rather than moving it the named way: its coast is not a wrong way
         this->host_()->enc_intended_dir_ = 0;
     }
+    // A press that waits for the one before it is marked when it goes out (waited_press_out()):
+    // one called off before then stops nothing
+    if (!this->host_()->protocol_.press_waits()) {
+        this->mark_stop_commanded_(action);
+    }
 #else
     if (action != DoorAction::STOP && state == DoorState::STOPPED) {
         // A pulse from a stop mid-travel starts the door again, and nothing reports it: record
@@ -902,13 +907,6 @@ void DoorControl<Host>::send_action_(DoorAction action)
         this->set_resolved_door_state(action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING);
     }
 #endif
-#endif
-#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
-    // A press that waits for the one before it is marked when it goes out (waited_press_out()):
-    // one called off before then stops nothing
-    if (!this->host_()->protocol_.press_waits()) {
-        this->mark_stop_commanded_(action);
-    }
 #endif
     this->host_()->protocol_.door_action(action);
 #ifndef PROTOCOL_SECPLUSV2

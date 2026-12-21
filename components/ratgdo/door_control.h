@@ -73,10 +73,10 @@ public:
     // A press that waited for the one before it to release went out: what a press sent at once
     // records when it is sent (send_action_()) is recorded now
     void waited_press_out(DoorAction action);
-#endif
-#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
+#ifdef RATGDO_USE_ENCODER
     // The wrong-way correction of a close waits to stop the door and close it again
     bool correcting_a_close() { return this->host_()->door_pending_ == DoorPending::RETRY_CLOSE; }
+#endif
 #endif
     // The cover's saved position at boot. At 0 the door is taken as not seen leaving CLOSED: an
     // opener stopped at the limit before the restart answers STOPPED there
