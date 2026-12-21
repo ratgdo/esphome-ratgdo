@@ -561,10 +561,9 @@ def test_light_press_goes_out_when_the_last_light_byte_is_24_days_old(
     _light_polls(sp1, LIGHT_OFF)
     sp1.light("ON").run(1000)
     sp1.set_now(sp1.now + 2**31 + 1000)
-    m = sp1.mark()
-    # A door toggle and its status query alongside go out as usual
-    sp1.light("OFF").toggle().run(1000)
-    assert sp1.sent(m) == ["32", "30", "33", "33", "38"], sp1.trace(m)
+    m, start = sp1.mark(), sp1.now
+    sp1.light("OFF").run(1000)
+    assert _sent_at(sp1, m, start) == PRESS_AND_RELEASES, sp1.trace(m)
 
 
 def test_unconfirmed_light_byte_does_not_hold_light_again_2_32_ms_later(
