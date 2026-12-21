@@ -76,7 +76,7 @@ def test_closed_end_snaps_within_one_step(dc: Door) -> None:
     dc.steps(9, -1, 300).wait(3000)
     assert dc.state == "CLOSED"
     assert dc.calibration[:3] == (1, 100, 1)
-    assert dc.logs("snapped", m)
+    assert dc.logs("CLOSED boundary snapped to 1", m)
 
 
 def test_stop_past_the_closed_end_widens_it(dc: Door) -> None:
@@ -85,7 +85,7 @@ def test_stop_past_the_closed_end_widens_it(dc: Door) -> None:
     dc.steps(12, -1, 300).wait(3000)
     assert dc.state == "CLOSED"
     assert dc.calibration[:3] == (-2, 100, -2)
-    assert dc.logs("extended", m)
+    assert dc.logs("CLOSED boundary extended to -2", m)
     assert dc.since(m, "save")[-1].text.startswith("min=-2 max=100 last=-2")
 
 
