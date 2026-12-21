@@ -392,3 +392,49 @@ def test_a_held_beam_break_ends_when_the_door_rests_so_a_slower_sensor_is_learne
     assert checks(dry, [1]) == [True]
     dry.obstruction()
     assert dry.states(m) == ["OPENING"], dry.trace(m)
+
+
+def test_a_blockage_held_through_the_reversal_stays_obstructed_until_the_beam_recovers(
+    dry: Door,
+) -> None:
+    """A partial blockage drops the sensor from 16 to 10 pulses a check and stays there after the
+    reversal reads OPENING, longer than SLOWER_SENSOR_CHECKS. It is not learned as a slower
+    sensor while the door reverses: the break holds until the beam recovers, and a later 10-pulse
+    dip still reads as a beam break."""
+    dry.open_limit(True)
+    learn(dry)
+    leave_open(dry)
+    assert checks(dry, [10]) == [True]
+    dry.obstruction()  # obstruction_loop() publishes the beam break
+    assert dry.state == "OPENING"
+    assert checks(dry, [10] * 30) == [True] * 30
+    assert checks(dry, [RATE]) == [False]
+    leave_open(dry.open_limit(True))
+    assert checks(dry, [10]) == [True]
+
+
+def test_a_blockage_held_through_an_encoder_counted_reversal_stays_obstructed(
+    dc: Door,
+) -> None:
+    """The encoder twin: the blockage holds while the door reverses, past SLOWER_SENSOR_CHECKS,
+    until the beam recovers; the door then runs up to the open end, slowing into it, and the
+    next close still reads a 10-pulse dip as a beam break."""
+    dc.obstruction_sensor().calibrated(at=50)
+    learn(dc)
+    m = dc.mark()
+    dc.close().steps(4, -1, 300)
+    assert checks(dc, [10]) == [True]
+    dc.obstruction()  # obstruction_loop() publishes the beam break
+    dc.steps(3, +1, 150)
+    assert dc.state == "OPENING", dc.trace(m)
+    held = []
+    for _ in range(8):  # 24 checks over 1.2 s, the door stepping up every 150 ms
+        held += checks(dc, [10] * 3)
+        dc.steps(1, +1)
+    assert held == [True] * 24, dc.trace(m)
+    assert checks(dc, [RATE]) == [False]
+    dc.steps(38, +1, 150).soft_stop(+1).wait(6000)
+    assert dc.state == "OPEN", dc.trace(m)
+    dc.close().steps(4, -1, 300)
+    assert dc.state == "CLOSING", dc.trace(m)
+    assert checks(dc, [10]) == [True]

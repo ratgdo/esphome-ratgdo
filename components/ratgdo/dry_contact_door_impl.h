@@ -67,8 +67,8 @@ void DryContactDoor<Host>::send_door_state()
 // then its rate is taken from those checks alone. A partial blockage held that long looks the same and
 // is learned too, so its report clears after about 1 s, but never as a rate so low that no later
 // check could read as a beam break: those runs keep reading as one. A reported beam break holds
-// through its reversal's OPENING checks until one reads clear, and a sensor that slowed down
-// during the close is learned at rest.
+// through its reversal's OPENING checks until one reads clear, however long that takes, and a
+// sensor that slowed down during the close is learned at rest.
 template <typename Host>
 bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake)
 {
@@ -79,8 +79,8 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
     }
     // A reported beam break holds while its reversal reads OPENING, until a check reads clear. Not
     // at rest: a sensor too slow to learn while closing is learned there
-    const bool closing = this->closing_()
-        || ((this->low_history_ & 1) && *this->parent_()->door_state == DoorState::OPENING);
+    const bool holding = !this->closing_() && (this->low_history_ & 1) && *this->parent_()->door_state == DoorState::OPENING;
+    const bool closing = holding || this->closing_();
     if (!closing) {
         this->clear_low_run_();
     }
@@ -96,6 +96,13 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
             this->low_checks_ = 0;
         }
         if (low) {
+            if (holding) {
+                // A blockage that outlasts the reversal is no slower sensor (one is learned at
+                // rest): the beam break holds, and its checks start no run toward learning one
+                this->clear_low_run_();
+                this->low_history_ = 1;
+                return true;
+            }
             this->low_sum_ += pulses_per_check;
             this->low_checks_++;
             if (__builtin_popcount(this->low_history_) < SLOWER_SENSOR_CHECKS) {
