@@ -132,6 +132,11 @@ struct ReceivedNotVoid : Probe<> {
     static bool door_state_received(Door&, DoorState, bool) { return false; }
 };
 static_assert(!valid<ReceivedNotVoid>, "door_state_received() must return void");
+struct InferredNotVoid : Probe<> {
+    template <typename Door>
+    static bool encoder_end_inferred(Door&, DoorState) { return false; }
+};
+static_assert(!valid<InferredNotVoid>, "encoder_end_inferred() must return void");
 struct MultiPressNotBool : Probe<> {
     template <typename Door>
     static int multi_press(Door&, DoorAction, DoorAction) { return 0; }
@@ -196,6 +201,11 @@ struct ReceivedNotStatic : Probe<> {
     void door_state_received(Door&, DoorState, bool) { }
 };
 static_assert(!valid<ReceivedNotStatic>, "door_state_received() must be static");
+struct InferredNotStatic : Probe<> {
+    template <typename Door>
+    void encoder_end_inferred(Door&, DoorState) { }
+};
+static_assert(!valid<InferredNotStatic>, "encoder_end_inferred() must be static");
 struct MultiPressNotStatic : Probe<> {
     template <typename Door>
     bool multi_press(Door&, DoorAction, DoorAction) { return false; }
