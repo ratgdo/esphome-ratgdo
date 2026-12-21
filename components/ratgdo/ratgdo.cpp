@@ -487,6 +487,7 @@ void RATGDOComponent::obstruction_loop()
         const bool awake = current_millis - last_asleep > ASLEEP_SETTLE_MS;
 #ifdef PROTOCOL_DRYCONTACT
         const bool beam_break = this->protocol_.beam_break(pulses, current_millis - last_millis, awake);
+        const ObstructionState before = *this->obstruction_state;
 #else
         constexpr bool beam_break = false;
 #endif
@@ -510,6 +511,12 @@ void RATGDOComponent::obstruction_loop()
                 }
             }
         }
+#ifdef PROTOCOL_DRYCONTACT
+        // The door code reacts to a change, as a subscriber would
+        if (*this->obstruction_state != before) {
+            this->protocol_.on_obstruction_state(*this->obstruction_state);
+        }
+#endif
         last_millis = current_millis;
         this->isr_store_.obstruction_low_count = 0;
     }

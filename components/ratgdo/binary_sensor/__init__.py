@@ -48,16 +48,16 @@ PUBLISHERS["vehicle_arriving"] = VEHICLE_ARRIVING_PUBLISHER
 # Types whose hub state is an optional single_observable (see OPTIONAL_OBSERVABLES)
 _OBSERVED = {
     "motion": "motion_state",
+    "obstruction": "obstruction_state",
     "motor": "motor_state",
     "button": "button_state",
 }
-# Types whose hub observable is counted (see COUNTED_OBSERVABLES), and that observable
+# Types whose hub observable is counted (see COUNTED_OBSERVABLES); the type is its name
 _COUNTED = {
-    "manually_operated": "manually_operated",
-    "obstruction": "obstruction_state",
-    "vehicle_detected": "vehicle_detected",
-    "vehicle_arriving": "vehicle_arriving",
-    "vehicle_leaving": "vehicle_leaving",
+    "manually_operated",
+    "vehicle_detected",
+    "vehicle_arriving",
+    "vehicle_leaving",
 }
 
 
@@ -103,7 +103,7 @@ async def to_code(config):
         var,
     )
 
-    if (counted := _COUNTED.get(sensor_type)) is not None:
-        use_publisher(counted)
+    if sensor_type in _COUNTED:
+        use_publisher(sensor_type)
     if (observed := _OBSERVED.get(sensor_type)) is not None:
         observe(observed)
