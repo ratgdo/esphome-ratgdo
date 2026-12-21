@@ -83,6 +83,7 @@ template <typename Host>
 template <typename Door>
 ObstructionState Secplus1Door<Host>::obstruction_shown_(Door& door)
 {
+    // Read on its own: in one expression GCC loads the two flags as a word instead of a byte on ESP8266
     const bool pin = door.flags_.obstruction_pin;
     return pin || door.flags_.obstruction_opener ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
 }
