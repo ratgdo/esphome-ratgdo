@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import Door
 
 
 def test_boot_restores_state_from_calibration(dc: Door) -> None:
@@ -490,7 +490,6 @@ def test_stop_called_off_before_it_went_out_learns_the_end(dc: Door) -> None:
     assert dc.state == "OPEN", dc.trace(m)
 
 
-@known_bug("an Open called off unsent keeps its direction, so a correction retries it")
 def test_open_called_off_before_it_went_out_is_not_corrected(dc: Door) -> None:
     """Discrete outputs: the door starts closing just before a Close, and once it reads CLOSING
     an Open and a Close come inside the Close's press. The second Close calls the waiting Open

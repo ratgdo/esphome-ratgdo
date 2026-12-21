@@ -442,6 +442,9 @@ namespace ratgdo {
 #ifdef PROTOCOL_SECPLUSV2
             uint8_t enc_dir_known : 1;
 #endif
+#ifdef PROTOCOL_DRYCONTACT
+            int8_t enc_sent_dir : 2;
+#endif
 #endif
         } flags_ { 0 };
 

@@ -775,6 +775,13 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
     if (!this->moving_(*this->host_()->door_state)) {
         this->host_()->enc_intended_dir_ = 0; // no move under way to correct
     }
+#ifdef PROTOCOL_DRYCONTACT
+    else if (this->host_()->door_pending_ == DoorPending::NONE) {
+        // The press called off set its own direction: the door goes the way the last press sent
+        // it, so a correction never retries a press that did not go out
+        this->host_()->enc_intended_dir_ = this->host_()->flags_.enc_sent_dir;
+    }
+#endif
 #endif
 }
 #endif

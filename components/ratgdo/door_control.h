@@ -86,7 +86,11 @@ public:
 #if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
     // A press went out, after any wait for the previous one to release: one called off unsent is
     // no stop
-    void door_press_out(DoorAction action) { this->mark_stop_commanded_(action); }
+    void door_press_out(DoorAction action)
+    {
+        this->mark_stop_commanded_(action);
+        this->host_()->flags_.enc_sent_dir = this->host_()->enc_intended_dir_;
+    }
 #endif
 #endif
     void door_action(DoorAction action);
