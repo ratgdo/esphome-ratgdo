@@ -656,6 +656,67 @@ def test_security_plus_has_no_wrong_direction_correction(sp2_enc: Door) -> None:
     assert "STOP" not in d.actions(m), d.trace(m)
 
 
+# The gaps between the last encoder steps as the opener slows into the end
+SOFT_STOP_GAPS = (300, 500, 800, 1300, 2000, 2600)
+# By travel direction: the state while moving, and the end it reaches
+DOOR_STATES = {+1: ("OPENING", "OPEN"), -1: ("CLOSING", "CLOSED")}
+
+
+@pytest.mark.parametrize(
+    ("start", "direction", "presses", "queued"),
+    [
+        # A Close while opening queues its STOP first; the Open calls it off
+        pytest.param(0, +1, ("close", "open"), ["STOP"], id="close_replaced_by_open"),
+        # An Open while closing reverses the door; the Close calls it off
+        pytest.param(100, -1, ("open", "close"), ["OPEN"], id="open_replaced_by_close"),
+        pytest.param(100, -1, ("stop", "close"), ["STOP"], id="stop_replaced_by_close"),
+        pytest.param(
+            100,
+            -1,
+            ("open", "close", "open", "close"),
+            ["OPEN", "OPEN"],
+            id="open_and_close_twice",
+        ),
+        pytest.param(
+            100, -1, ("toggle", "toggle"), ["TOGGLE"], id="toggle_calls_off_a_toggle"
+        ),
+    ],
+)
+def test_press_called_off_unsent_sends_nothing_extra(
+    sp2_enc: Door,
+    start: int,
+    direction: int,
+    presses: tuple[str, ...],
+    queued: list[str],
+) -> None:
+    """A press out of the end starts the door; while it moves, presses wait on a busy line (a
+    collision: another device talking), 150 ms apart, each replacing the one before it (the last
+    press wins), until the line frees. The door steps every 150 ms, 100 steps in all, the last six
+    slowing into the end (soft stop). A called-off press leaves its direction behind, but the
+    wrong-direction stop-and-retry that reads it is dry contact only (#836 is the dry contact
+    case): on Security+ 2.0 a cancelled press sends nothing extra, and the door runs to the end
+    with its calibration kept."""
+    d = sp2_enc.calibrated(at=start).obstruction_sensor()
+    at_rest, moving, end = d.state, *DOOR_STATES[direction]
+    d.sp2_status(at_rest).wait(1000)
+    getattr(d, presses[-1])().wait(400)
+    d.sp2_status(moving).steps(20, direction, 150)
+    m = d.mark()
+    d.line_busy()
+    for press in presses:
+        getattr(d, press)().steps(1, direction).wait(150)
+    # The presses that reached the queue on the busy line, each called off by the next
+    assert d.actions(m) == queued, d.trace(m)
+    d.free_line(150).steps(74 - len(presses), direction, 150)
+    for gap in SOFT_STOP_GAPS:
+        d.wait(gap).steps(1, direction)
+    d.sp2_status(end).wait(8000)
+    assert pressed(d, m) == [], d.trace(m)
+    assert not d.logs("Wrong direction", m), d.trace(m)
+    assert d.state == end, d.trace(m)
+    assert d.calibration[:2] == (0, 100), d.trace(m)
+
+
 def test_close_from_stopped_toggles_without_obstruction_sensor(sp2: Door) -> None:
     """#598: openers without obstruction sensors ignore CLOSE, so a Close at STOPPED is a TOGGLE."""
     sp2.received("STOPPED")
