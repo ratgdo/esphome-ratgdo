@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import SOFT_STOP_GAPS, Door, known_bug
 
 
 def test_boot_restores_state_from_calibration(dc: Door) -> None:
@@ -691,18 +691,24 @@ def test_toggles_cancelling_after_a_close_kept_the_door_closing_keep_it_closing(
 
 def _soft_stop_move(d: Door, steps: int, direction: int) -> None:
     """A full move: 150 ms steps, the soft-stop slowdown into the end, then past the watchdog."""
-    d.steps(steps - 6, direction, 150)
-    for gap in (300, 500, 800, 1300, 2000, 2600):
+    d.steps(steps - len(SOFT_STOP_GAPS), direction, 150)
+    for gap in SOFT_STOP_GAPS:
         d.wait(gap).steps(1, direction)
     d.wait(6000)
 
 
-def _calibrate_this_boot(d: Door, first: int, reverse: bool) -> None:
-    """Boot uncalibrated and learn both ends with two full moves, `first` the first move's step."""
+def _calibrate_this_boot(d: Door, first: int, reverse: bool, end: str) -> None:
+    """Boot uncalibrated and learn both ends with two full moves, `first` the first move's step,
+    to rest at `end`. A setup that goes wrong raises RuntimeError, not AssertionError, so a strict
+    known_bug cannot pass it off as the bug."""
     d.reverse(reverse)
     d.load(0, 0, 0, False, False)
     _soft_stop_move(d, 120, first)
     _soft_stop_move(d, 120, -first)
+    if d.calibration[3:] != (True, True) or d.state != end:
+        raise RuntimeError(
+            f"calibration did not end at {end}: {d.calibration}\n{d.trace()}"
+        )
     d.events.clear()
 
 
@@ -710,8 +716,7 @@ def _calibrate_this_boot(d: Door, first: int, reverse: bool) -> None:
     "a step from an end after calibrating this boot shows CLOSING until it stops"
 )
 def test_one_step_from_open_after_calibrating_stays_open(dc: Door) -> None:
-    _calibrate_this_boot(dc, -1, reverse=False)
-    assert dc.state == "OPEN"
+    _calibrate_this_boot(dc, -1, reverse=False, end="OPEN")
     m = dc.mark()
     dc.steps(1, -1).wait(12000)
     assert dc.states(m) == [], dc.trace(m)
@@ -722,8 +727,7 @@ def test_one_step_from_open_after_calibrating_stays_open(dc: Door) -> None:
     "a step from an end after calibrating this boot shows OPENING until it stops"
 )
 def test_one_step_from_closed_after_calibrating_stays_closed(dc: Door) -> None:
-    _calibrate_this_boot(dc, +1, reverse=False)
-    assert dc.state == "CLOSED"
+    _calibrate_this_boot(dc, +1, reverse=False, end="CLOSED")
     m = dc.mark()
     dc.steps(1, +1).wait(12000)
     assert dc.states(m) == [], dc.trace(m)
@@ -736,8 +740,7 @@ def test_one_step_from_closed_after_calibrating_stays_closed(dc: Door) -> None:
 def test_reverse_encoder_one_step_from_open_after_calibrating_stays_open(
     dc: Door,
 ) -> None:
-    _calibrate_this_boot(dc, +1, reverse=True)
-    assert dc.state == "OPEN"
+    _calibrate_this_boot(dc, +1, reverse=True, end="OPEN")
     m = dc.mark()
     dc.steps(1, +1).wait(12000)
     assert dc.states(m) == [], dc.trace(m)
@@ -750,8 +753,7 @@ def test_reverse_encoder_one_step_from_open_after_calibrating_stays_open(
 def test_reverse_encoder_one_step_from_closed_after_calibrating_stays_closed(
     dc: Door,
 ) -> None:
-    _calibrate_this_boot(dc, -1, reverse=True)
-    assert dc.state == "CLOSED"
+    _calibrate_this_boot(dc, -1, reverse=True, end="CLOSED")
     m = dc.mark()
     dc.steps(1, -1).wait(12000)
     assert dc.states(m) == [], dc.trace(m)
