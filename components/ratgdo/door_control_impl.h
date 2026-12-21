@@ -922,7 +922,6 @@ void DoorControl<Host>::check_encoder_stopped()
         // move's timer would now restart it. A move queued behind a STOP arms its own below
         this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
     }
-    bool update_pref = false;
 
     // Use the latched travel direction rather than enc_last_dir_ so that
     // magnet-hover oscillations at a limit do not corrupt boundary classification.
@@ -962,14 +961,12 @@ void DoorControl<Host>::check_encoder_stopped()
         // at rest, still where it is shown. The count is saved, so a reboot resumes from where the
         // door is
         this->host_()->flags_.enc_position_stop_pending = false;
-        update_pref = true;
         this->encoder_received(moved ? DoorState::STOPPED : *this->host_()->door_state);
     } else if (calibrating) {
         // Calibrating: the first stop at this end learns it; a later one, before the other end
         // was seen, learns it again
         const bool first = decreasing ? !this->host_()->flags_.enc_min_cal : !this->host_()->flags_.enc_max_cal;
         this->learn_end_(decreasing);
-        update_pref = true;
         this->encoder_received(boundary_state);
         if (first) {
             ESP_LOGD(TAG, "Encoder: initial %s boundary set to %d",
@@ -1008,16 +1005,14 @@ void DoorControl<Host>::check_encoder_stopped()
         // moved away from it is still at rest there, and the end is kept
         if (at_end == boundary_state) {
             this->learn_end_(decreasing);
-            update_pref = true;
             ESP_LOGI(TAG, "Encoder: %s boundary %s to %d (min=%d max=%d)", LOG_STR_ARG(DoorState_to_string(at_end)), LOG_STR_ARG(extended ? LOG_STR("extended") : LOG_STR("snapped")),
                 this->host_()->enc_last_, this->host_()->enc_min_, this->host_()->enc_max_);
         }
         this->encoder_received(at_end);
     }
 
-    if (update_pref) {
-        this->encoder_save_();
-    }
+    // Wherever the door stopped: a restart begins from the count saved
+    this->encoder_save_();
 }
 
 template <typename Host>
