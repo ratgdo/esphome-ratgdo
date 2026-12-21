@@ -619,7 +619,11 @@ def test_open_after_the_correction_stop_went_out_opens_once_at_rest(dc: Door) ->
     dc.calibrated(at=50)
     m = dc.mark()
     dc.close().steps(11, +1, 60).wait(200).open().wait(4000)
-    assert dc.actions(m) == ["TOGGLE", "STOP", "OPEN"], dc.trace(m)
+    acts = dc.since(m, "action")
+    assert [e.text for e in acts] == ["TOGGLE", "STOP", "OPEN"], dc.trace(m)
+    stopped = dc.logs("Encoder stopped", m)
+    assert stopped, dc.trace(m)
+    assert acts[2].t >= stopped[0].t, dc.trace(m)
 
 
 def test_toggles_cancelling_after_an_open_kept_the_door_opening_keep_it_opening(
