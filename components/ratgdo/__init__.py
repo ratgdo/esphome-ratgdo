@@ -690,13 +690,12 @@ async def to_code(config):
     if config[CONF_FORCE_EMULATE]:
         cg.add_define("RATGDO_FORCE_WALL_PANEL_EMULATION")
 
-    # RATGDOComponent::setup() subscribes to door_state
-    subscribe_door_state()
-
     # The one place the vehicle sensor code is compiled in; the LED switch and the beeper check
     # the same has_vehicle_sensors() before they add to vehicle_arriving
     if has_vehicle_sensors():
         cg.add_define("RATGDO_USE_VEHICLE_SENSORS")
+        # RATGDOComponent::setup() subscribes to door_state for them
+        subscribe_door_state()
 
     # Emit observable subscriber count defines after all children register
     CORE.add_job(_emit_subscriber_defines)

@@ -9,19 +9,15 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
-#include "esphome/core/scheduler.h"
 
 namespace esphome::ratgdo::secplus1 {
 
 using namespace scheduler_ids;
 ESPHOME_LOG_TAG(TAG, "ratgdo_secplus1");
 
-void Secplus1::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
+void Secplus1::setup(RATGDOComponent* ratgdo, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
 {
     this->ratgdo_ = ratgdo;
-    this->scheduler_ = scheduler;
-    this->tx_pin_ = tx_pin;
-    this->rx_pin_ = rx_pin;
 
 #ifdef USE_ESP8266
     this->uart_.begin(ratgdo->get_uart(), rx_pin, tx_pin);
@@ -32,8 +28,6 @@ void Secplus1::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIO
     // The bus may be mid-message when ratgdo starts listening; count the start as a byte heard,
     // so the first transmit also waits for the bus to go quiet
     this->last_rx_ = millis();
-
-    this->traits_.set_features(HAS_DOOR_STATUS | HAS_LIGHT_TOGGLE | HAS_LOCK_TOGGLE);
 }
 
 void Secplus1::loop()
@@ -176,13 +170,6 @@ void Secplus1::print_rx_packet(const RxPacket& packet) const
     constexpr size_t hex_size = format_hex_pretty_size(RX_LENGTH);
     char hex[hex_size];
     ESP_LOG1(TAG, "Received packet: [%s]", format_hex_pretty_to(hex, packet, RX_LENGTH));
-}
-
-void Secplus1::print_tx_packet(const TxPacket& packet) const
-{
-    constexpr size_t hex_size = format_hex_pretty_size(TX_LENGTH);
-    char hex[hex_size];
-    ESP_LOG1(TAG, "Sending packet: [%s]", format_hex_pretty_to(hex, packet, TX_LENGTH));
 }
 
 optional<RxCommand> Secplus1::decode_packet(const RxPacket& packet) const
