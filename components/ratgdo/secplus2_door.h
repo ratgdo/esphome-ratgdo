@@ -104,6 +104,20 @@ public:
     static void encoder_move_started(Door&) { }
     template <typename Door>
     static void encoder_stopped(Door&) { }
+    // The encoder direction the opener's reports teach (LEARNS_ENCODER_DIRECTION, secplus_door.h):
+    // saved with the calibration once learned or changed (flipped), so the next boot knows
+    // which end is closed; definitions in secplus2_press_impl.h
+    template <typename Door>
+    [[gnu::always_inline]] static inline void encoder_direction_learned(Door& door, bool flipped);
+    // The direction is known (learned now or before the boot), so encoder_save_() saves it
+    template <typename Door>
+    static bool encoder_direction_known(Door& door) { return door.flags_.enc_dir_known; }
+    template <typename Door>
+    [[gnu::always_inline]] static inline void encoder_direction_loaded(Door& door, uint8_t min_calibrated);
+    // The calibrated count is more than a step from the closed end (encoder_apply_state()'s
+    // tolerance); false while the direction is not known, which end is closed being a guess
+    template <typename Door>
+    static bool encoder_off_the_bottom(Door& door);
     // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusSharedHooks (secplus_door.h)
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones

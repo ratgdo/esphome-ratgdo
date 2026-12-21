@@ -139,6 +139,16 @@ public:
     static void encoder_move_started(Door&) { }
     template <typename Door>
     static void encoder_stopped(Door&) { }
+    // The encoder direction the opener's reports teach (LEARNS_ENCODER_DIRECTION, secplus_door.h) is
+    // not saved, and no closed end is read from the count
+    template <typename Door>
+    static void encoder_direction_learned(Door&, bool) { }
+    template <typename Door>
+    static bool encoder_direction_known(Door&) { return false; }
+    template <typename Door>
+    static void encoder_direction_loaded(Door&, uint8_t) { }
+    template <typename Door>
+    static bool encoder_off_the_bottom(Door&) { return false; }
     // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusSharedHooks (secplus_door.h)
 
     void set_door_moving(bool moving);

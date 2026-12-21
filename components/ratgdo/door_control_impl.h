@@ -66,7 +66,7 @@ void DoorControl<Host>::received(const DoorState reported, bool from_opener)
             } else if (opening_or_open(door_state) || door_state == DoorState::CLOSING) {
                 mark = ClosedMark::LEFT;
             } else if (door_state == DoorState::STOPPED && mark != ClosedMark::LEFT) {
-                if (this->encoder_off_the_bottom_()) {
+                if (protocol_t<>::encoder_off_the_bottom(*this->host_())) {
                     mark = ClosedMark::LEFT;
                 } else {
                     ESP_LOGD(TAG, "Door never left CLOSED, showing its STOPPED as CLOSED");
@@ -160,36 +160,30 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
 
 #ifdef RATGDO_USE_ENCODER
     // Auto-calibration logic
-#ifndef PROTOCOL_DRYCONTACT
-    if (this->host_()->encoder_sensor_ != nullptr) {
-        if (door_state == DoorState::OPENING || door_state == DoorState::CLOSING) {
-            // Only a direction from this move counts: the stopped watchdog can wait longer than the
-            // pause before the next move, so the last move's direction may still be latched, and the
-            // first steps of a reversal do not flip the latch yet
-            if (this->host_()->enc_travel_dir_ != 0 && this->host_()->enc_last_dir_ == this->host_()->enc_travel_dir_
-                && now - this->host_()->enc_last_step_ms_ <= ENC_STOPPED_WATCHDOG_MS) {
-                bool enc_is_opening = (this->host_()->enc_travel_dir_ > 0) ? !this->host_()->flags_.reverse_encoder : this->host_()->flags_.reverse_encoder;
-                bool proto_is_opening = (door_state == DoorState::OPENING);
-                if (enc_is_opening != proto_is_opening) {
-                    this->host_()->flags_.reverse_encoder = !this->host_()->flags_.reverse_encoder;
-                    ESP_LOGI(TAG, "Auto-calibrated encoder direction: reverse_encoder=%d", this->host_()->flags_.reverse_encoder);
+    if constexpr (protocol_t<>::LEARNS_ENCODER_DIRECTION) {
+        if (this->host_()->encoder_sensor_ != nullptr) {
+            if (door_state == DoorState::OPENING || door_state == DoorState::CLOSING) {
+                // Only a direction from this move counts: the stopped watchdog can wait longer than the
+                // pause before the next move, so the last move's direction may still be latched, and the
+                // first steps of a reversal do not flip the latch yet
+                if (this->host_()->enc_travel_dir_ != 0 && this->host_()->enc_last_dir_ == this->host_()->enc_travel_dir_
+                    && now - this->host_()->enc_last_step_ms_ <= ENC_STOPPED_WATCHDOG_MS) {
+                    bool enc_is_opening = (this->host_()->enc_travel_dir_ > 0) ? !this->host_()->flags_.reverse_encoder : this->host_()->flags_.reverse_encoder;
+                    bool proto_is_opening = (door_state == DoorState::OPENING);
+                    if (enc_is_opening != proto_is_opening) {
+                        this->host_()->flags_.reverse_encoder = !this->host_()->flags_.reverse_encoder;
+                        ESP_LOGI(TAG, "Auto-calibrated encoder direction: reverse_encoder=%d", this->host_()->flags_.reverse_encoder);
 
-                    if (this->host_()->encoder_door_state_ == DoorState::OPENING)
-                        this->host_()->encoder_door_state_ = DoorState::CLOSING;
-                    else if (this->host_()->encoder_door_state_ == DoorState::CLOSING)
-                        this->host_()->encoder_door_state_ = DoorState::OPENING;
+                        if (this->host_()->encoder_door_state_ == DoorState::OPENING)
+                            this->host_()->encoder_door_state_ = DoorState::CLOSING;
+                        else if (this->host_()->encoder_door_state_ == DoorState::CLOSING)
+                            this->host_()->encoder_door_state_ = DoorState::OPENING;
+                    }
+                    protocol_t<>::encoder_direction_learned(*this->host_(), enc_is_opening != proto_is_opening);
                 }
-#ifdef PROTOCOL_SECPLUSV2
-                // Saved with the calibration, so the next boot knows which end is closed
-                if (enc_is_opening != proto_is_opening || !this->host_()->flags_.enc_dir_known) {
-                    this->host_()->flags_.enc_dir_known = true;
-                    this->encoder_save_();
-                }
-#endif
             }
         }
     }
-#endif // PROTOCOL_DRYCONTACT
 #endif
 
     const uint32_t arrived_ms = protocol_t<>::move_arrived_ms(*this->host_(), now);
@@ -870,17 +864,6 @@ void DoorControl<Host>::door_move_to_position(float position)
 }
 
 #ifdef RATGDO_USE_ENCODER
-#ifdef PROTOCOL_SECPLUSV2
-template <typename Host>
-bool DoorControl<Host>::encoder_off_the_bottom_()
-{
-    if (!this->encoder_calibrated_() || !this->host_()->flags_.enc_dir_known) {
-        return false; // not calibrated, or the closed end unknown: the opener's reports alone
-    }
-    const int16_t target_closed = this->host_()->flags_.reverse_encoder ? this->host_()->enc_max_ : this->host_()->enc_min_;
-    return std::abs(this->host_()->enc_last_ - target_closed) > 1;
-}
-#endif
 
 template <typename Host>
 void DoorControl<Host>::on_encoder_update(int16_t raw)
@@ -896,7 +879,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
         // Only a step away from it: a door still settling after an early CLOSED has not left
         const ClosedMark mark = this->host_()->flags_.closed_mark;
         const bool away_from_closed = (delta > 0) != static_cast<bool>(this->host_()->flags_.reverse_encoder);
-        if (mark != ClosedMark::LEFT && away_from_closed && this->encoder_off_the_bottom_()) {
+        if (mark != ClosedMark::LEFT && away_from_closed && protocol_t<>::encoder_off_the_bottom(*this->host_())) {
             this->host_()->flags_.closed_mark = ClosedMark::LEFT;
             if (mark == ClosedMark::STOPPED_SHOWN_CLOSED) {
                 // The opener's STOPPED, no longer shown as CLOSED; not a new report from it
@@ -1150,11 +1133,9 @@ void DoorControl<Host>::encoder_save_()
     s.max = this->host_()->enc_max_;
     s.last = this->host_()->enc_last_;
     s.min_calibrated = this->host_()->flags_.enc_min_cal;
-#ifdef PROTOCOL_SECPLUSV2
-    if (this->host_()->flags_.enc_dir_known) {
+    if (protocol_t<>::encoder_direction_known(*this->host_())) {
         s.min_calibrated |= ENC_SAVED_DIRECTION_KNOWN | (this->host_()->flags_.reverse_encoder ? ENC_SAVED_REVERSE : 0);
     }
-#endif
     s.max_calibrated = this->host_()->flags_.enc_max_cal;
     this->host_()->encoder_pref_.save(&s);
 }
@@ -1213,14 +1194,7 @@ void DoorControl<Host>::encoder_calibration_loaded(int16_t min, int16_t max, int
     this->host_()->enc_last_ = last;
     this->host_()->flags_.enc_min_cal = (min_calibrated & ENC_SAVED_CALIBRATED) != 0;
     this->host_()->flags_.enc_max_cal = (max_calibrated & ENC_SAVED_CALIBRATED) != 0;
-#ifdef PROTOCOL_SECPLUSV2
-    this->host_()->flags_.enc_dir_known = (min_calibrated & ENC_SAVED_DIRECTION_KNOWN) != 0;
-    this->host_()->flags_.reverse_encoder = (min_calibrated & ENC_SAVED_REVERSE) != 0;
-    // The count is read at the STOPPED (encoder_off_the_bottom_())
-    if (this->encoder_calibrated_() && this->host_()->flags_.enc_dir_known) {
-        this->host_()->flags_.closed_mark = ClosedMark::CLOSED_REPORTED;
-    }
-#endif
+    protocol_t<>::encoder_direction_loaded(*this->host_(), min_calibrated);
 }
 #endif
 

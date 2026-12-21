@@ -137,6 +137,48 @@ DoorAction Secplus2Door<Host>::door_press_due(Door& door, DoorAction action)
     return toggle ? DoorAction::TOGGLE : DoorAction::CLOSE;
 }
 
+template <typename Host>
+template <typename Door>
+void Secplus2Door<Host>::encoder_direction_learned(Door& door, bool flipped)
+{
+    if constexpr (ENCODER_FITTED) {
+        // Saved with the calibration, so the next boot knows which end is closed
+        if (flipped || !door.flags_.enc_dir_known) {
+            door.flags_.enc_dir_known = true;
+            door.encoder_save_();
+        }
+    }
+}
+
+template <typename Host>
+template <typename Door>
+void Secplus2Door<Host>::encoder_direction_loaded(Door& door, uint8_t min_calibrated)
+{
+    if constexpr (ENCODER_FITTED) {
+        door.flags_.enc_dir_known = (min_calibrated & Door::ENC_SAVED_DIRECTION_KNOWN) != 0;
+        door.flags_.reverse_encoder = (min_calibrated & Door::ENC_SAVED_REVERSE) != 0;
+        // The count is read at the STOPPED (encoder_off_the_bottom())
+        if (door.encoder_calibrated_() && door.flags_.enc_dir_known) {
+            door.flags_.closed_mark = ClosedMark::CLOSED_REPORTED;
+        }
+    }
+}
+
+template <typename Host>
+template <typename Door>
+bool Secplus2Door<Host>::encoder_off_the_bottom(Door& door)
+{
+    if constexpr (ENCODER_FITTED) {
+        if (!door.encoder_calibrated_() || !door.flags_.enc_dir_known) {
+            return false; // not calibrated, or the closed end unknown: the opener's reports alone
+        }
+        const int16_t target_closed = door.flags_.reverse_encoder ? door.enc_max_ : door.enc_min_;
+        return std::abs(door.enc_last_ - target_closed) > 1;
+    } else {
+        return false;
+    }
+}
+
 } // namespace esphome::ratgdo::secplus2
 
 #endif // RATGDO_SECPLUS2_PRESS_IMPL

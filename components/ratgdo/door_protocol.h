@@ -19,14 +19,16 @@ concept DoorProtocolWaits
 // value, so a hook taking one by mutable reference fails here and not at the call site; asserted on
 // the protocol class each host binds (ProtocolImpl in ratgdo.h, FakeProtocol in the tests'
 // harness). The hooks live in the "DoorControl hooks" block of Secplus1Door, Secplus2Door and
-// DryContactDoor; DoorControl reaches them through protocol_t<> and selects code with if constexpr,
+// DryContactDoor, and those both Security+ protocols answer alike in SecplusSharedHooks
+// (secplus_door.h); DoorControl reaches them through protocol_t<> and selects code with if constexpr,
 // so every flag must be a constant expression. There are no defaults: a protocol states every flag,
 // so a new one cannot pick up another's behaviour by leaving one out. A new hook in DoorControl is
 // added here as well. Door is the host DoorControl runs in (RATGDOComponent, the harness's
 // FakeHost), which some hooks are given.
 template <typename T, typename Door>
-concept DoorProtocolContract = requires(T protocol, const DoorAction action, Door& door, const DoorState state, const bool from_opener, const DoorPending next,
-                                   const float position, const bool calibrated, const uint32_t now_ms, uint32_t& expiry_ms) {
+concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction action, const DoorAction command, const DoorAction press, const DoorState state,
+                                   const DoorState before, const DoorPending next, const bool from_opener, const bool calibrated, const bool flipped, const float delta,
+                                   const float position, const uint32_t now_ms, uint32_t& expiry_ms, const uint8_t min_calibrated) {
     // A press that sends nothing: the protocol drops what an earlier press left under way
     { protocol.door_press_skipped() } -> std::same_as<void>;
     // Whether OPEN or CLOSE drives an opener input of its own; otherwise a press is the one button
@@ -44,17 +46,17 @@ concept DoorProtocolContract = requires(T protocol, const DoorAction action, Doo
     { T::door_state_received(door, state, from_opener) } -> std::same_as<void>;
     // On encoder boards, an end the encoder shows that the opener did not report
     { T::encoder_end_inferred(door, state) } -> std::same_as<void>;
-    // An Open or a Close (action) that takes more than one press (action): true when the protocol
-    // has the presses under way, and DoorControl sends nothing itself
-    { T::multi_press(door, action, action) } -> std::same_as<bool>;
+    // An Open or a Close (command) that takes more than one press (the first is press): true when the
+    // protocol has the presses under way, and DoorControl sends nothing itself
+    { T::multi_press(door, command, press) } -> std::same_as<bool>;
     // A new command calls off an Open or Close the protocol waits to run again
     { T::cancel_rerun(door) } -> std::same_as<void>;
-    // A move to a position (its delta from where the door is) whose press would send the door the
+    // A move to a position (delta from where the door is) whose press would send the door the
     // other way: true when it is not sent
-    { T::move_press_reverses(door, position, position) } -> std::same_as<bool>;
+    { T::move_press_reverses(door, delta, position) } -> std::same_as<bool>;
     // The STOP DoorControl sent for a command to wait behind reversed the door at once (its state
-    // no longer `state`): true when nothing waits behind it
-    { T::stop_press_reversed(door, state, next) } -> std::same_as<bool>;
+    // no longer the one before): true when nothing waits behind it
+    { T::stop_press_reversed(door, before, next) } -> std::same_as<bool>;
     // Before DoorControl arms the wait behind a STOP (its expiry in ms, which the protocol may
     // lengthen): true when the protocol ends the wait itself and no expiry is armed
     { T::stop_wait_on_encoder(door, expiry_ms) } -> std::same_as<bool>;
@@ -83,6 +85,13 @@ concept DoorProtocolContract = requires(T protocol, const DoorAction action, Doo
     // A Toggle sent with an action pending: true when the protocol dealt with it, otherwise
     // DoorControl drops it
     { T::toggle_pending(door) } -> std::same_as<bool>;
+    // The encoder direction an opener's report confirmed or flipped (flipped), saved with the
+    // calibration (min_calibrated's direction bits), loaded at boot, and the closed end read
+    // from the count
+    { T::encoder_direction_learned(door, flipped) } -> std::same_as<void>;
+    { T::encoder_direction_known(door) } -> std::same_as<bool>;
+    { T::encoder_direction_loaded(door, min_calibrated) } -> std::same_as<void>;
+    { T::encoder_off_the_bottom(door) } -> std::same_as<bool>;
 
     // A Close is sent as CLOSE, and the protocol picks its TOGGLE fallback as it goes out
     // (Secplus2Door::door_press_due()); otherwise close_action_() picks it before it is sent
@@ -103,6 +112,9 @@ concept DoorProtocolContract = requires(T protocol, const DoorAction action, Doo
     // the wait behind a STOP takes the door as stopped
     requires std::same_as<decltype(T::REPORTS_STOPS), const bool>;
     typename std::bool_constant<T::REPORTS_STOPS>;
+    // The opener's reports teach the encoder's direction (set_resolved_door_state())
+    requires std::same_as<decltype(T::LEARNS_ENCODER_DIRECTION), const bool>;
+    typename std::bool_constant<T::LEARNS_ENCODER_DIRECTION>;
     // DoorControl marks whether the door was seen leaving CLOSED (flags_.closed_mark), and shows a
     // STOPPED the opener reports at the closed limit, never left, as CLOSED
     requires std::same_as<decltype(T::CLOSED_MARK), const bool>;
