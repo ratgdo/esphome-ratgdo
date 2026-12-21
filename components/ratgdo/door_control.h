@@ -170,6 +170,12 @@ protected:
     float move_ms_(float delta);
     static bool at_rest_(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED; }
     DoorState effective_state_();
+    // Settle the position estimate where the door is now, and run it on no further
+    void freeze_estimate_()
+    {
+        this->host_()->door_position_update();
+        this->host_()->cancel_position_sync_callbacks();
+    }
 #ifdef RATGDO_USE_ENCODER
     void mark_stop_commanded_(DoorAction action);
 #if ENC_DIRECTION_CORRECTION_ENABLED
