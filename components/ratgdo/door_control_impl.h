@@ -52,31 +52,7 @@ static constexpr int8_t ENC_DIRECTION_CHANGE_THRESHOLD = 3; // Number of consecu
 template <typename Host>
 void DoorControl<Host>::received(const DoorState reported, bool from_opener)
 {
-    protocol_t<>::door_state_received(*this->host_(), reported, from_opener);
-    DoorState door_state = reported;
-    if constexpr (protocol_t<>::CLOSED_MARK) {
-        // An opener stopped at the closed limit before its motor started answers STOPPED there until
-        // the next press: a door not seen leaving CLOSED is shown CLOSED
-        if (from_opener) {
-            ClosedMark mark = this->host_()->flags_.closed_mark;
-            if (door_state == DoorState::CLOSED) {
-                mark = ClosedMark::CLOSED_REPORTED;
-            } else if (opening_or_open(door_state) || door_state == DoorState::CLOSING) {
-                mark = ClosedMark::LEFT;
-            } else if (door_state == DoorState::STOPPED && mark != ClosedMark::LEFT) {
-                if (protocol_t<>::encoder_off_the_bottom(*this->host_())) {
-                    mark = ClosedMark::LEFT;
-                } else {
-                    ESP_LOGD(TAG, "Door never left CLOSED, showing its STOPPED as CLOSED");
-                    mark = ClosedMark::STOPPED_SHOWN_CLOSED;
-                    door_state = DoorState::CLOSED;
-                }
-            } else if (mark == ClosedMark::STOPPED_SHOWN_CLOSED) {
-                mark = ClosedMark::CLOSED_REPORTED; // an UNKNOWN: the state shown is no longer the STOPPED
-            }
-            this->host_()->flags_.closed_mark = mark;
-        }
-    }
+    const DoorState door_state = protocol_t<>::door_state_received(*this->host_(), reported, from_opener);
 #ifdef RATGDO_USE_ENCODER
     bool protocol_state_changed = false;
     if (this->host_()->protocol_door_state_ != door_state) {
@@ -833,20 +809,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
     if (delta == 0)
         return;
     this->host_()->encoder_sensor_->publish_state(static_cast<float>(raw));
-    if constexpr (protocol_t<>::CLOSED_MARK) {
-        // The count, not the steps: a wobble or a settling step stays within a step of the closed end.
-        // Only a step away from it: a door still settling after an early CLOSED has not left
-        const ClosedMark mark = this->host_()->flags_.closed_mark;
-        const bool away_from_closed = (delta > 0) != static_cast<bool>(this->host_()->flags_.reverse_encoder);
-        if (mark != ClosedMark::LEFT && away_from_closed && protocol_t<>::encoder_off_the_bottom(*this->host_())) {
-            this->host_()->flags_.closed_mark = ClosedMark::LEFT;
-            if (mark == ClosedMark::STOPPED_SHOWN_CLOSED) {
-                // The opener's STOPPED, no longer shown as CLOSED; not a new report from it
-                ESP_LOGD(TAG, "Encoder shows the door off the bottom, showing its STOPPED");
-                this->received(DoorState::STOPPED, false);
-            }
-        }
-    }
+    protocol_t<>::encoder_step(*this->host_(), delta);
 
     // Track direction so check_encoder_stopped knows which boundary we hit.
     const int8_t prev_dir = this->host_()->enc_last_dir_;

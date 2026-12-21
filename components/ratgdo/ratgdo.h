@@ -521,7 +521,7 @@ protected:
         uint8_t obstruction_opener : 1; // the opener's last fresh 0x39 answer was OBSTRUCTED
 #endif
 #ifdef PROTOCOL_SECPLUSV2
-        ClosedMark closed_mark : 2;
+        secplus2::ClosedMark closed_mark : 2; // the door was seen leaving CLOSED, or not
 #endif
 #ifdef RATGDO_USE_VEHICLE_SENSORS
         uint8_t presence_detect_window_active : 1;

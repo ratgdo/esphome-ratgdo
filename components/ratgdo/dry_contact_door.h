@@ -63,15 +63,18 @@ public:
     // watchdog reports a door that stopped mid-travel. Without one, limit switches report only the
     // ends: DoorControl takes the door as stopped when the wait behind a STOP ends
     static constexpr bool REPORTS_STOPS = ENCODER_FITTED;
-    // The closed limit or the encoder shows CLOSED: no mark of whether the door left it
-    static constexpr bool CLOSED_MARK = false;
     // No press is matched to the report that answers it: DoorControl acts on the reported state
     template <typename Door>
     static constexpr bool press_unanswered(Door&) { return false; }
     template <typename Door>
     static DoorState door_state_ahead(Door& door) { return *door.door_state; }
+    // The closed limit or the encoder shows CLOSED: no mark is kept of whether the door left it
     template <typename Door>
-    static void door_state_received(Door&, DoorState, bool) { }
+    static DoorState door_state_received(Door&, DoorState reported, bool) { return reported; }
+    template <typename Door>
+    static void door_position_restored(Door&, float) { }
+    template <typename Door>
+    static void encoder_step(Door&, int16_t) { }
     // Nothing to read back after an end only the encoder shows
     template <typename Door>
     static void encoder_end_inferred(Door&, DoorState) { }
@@ -196,8 +199,6 @@ public:
     static bool encoder_direction_known(Door&) { return false; }
     template <typename Door>
     static void encoder_direction_loaded(Door&, uint8_t) { }
-    template <typename Door>
-    static bool encoder_off_the_bottom(Door&) { return false; }
     // A press went out, at once or once the one before it released: what it does to the door is
     // recorded and its timers start now, so one called off unsent leaves nothing to undo
     template <typename Door>

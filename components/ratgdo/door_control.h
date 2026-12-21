@@ -40,15 +40,6 @@ enum class DoorPending : uint8_t {
     RETRY_CLOSE,
 };
 
-// Whether the door was seen leaving CLOSED, where the protocol keeps the mark (CLOSED_MARK,
-// Security+ 2.0). An opener stopped at the closed limit
-// before its motor started reports STOPPED there, and opens on a CLOSE in that state
-enum class ClosedMark : uint8_t {
-    LEFT, // seen leaving CLOSED, or not known to be there
-    CLOSED_REPORTED, // the opener reported CLOSED (or the cover restored 0), not left since
-    STOPPED_SHOWN_CLOSED, // as CLOSED_REPORTED, and the CLOSED shown is the opener's STOPPED
-};
-
 // The door command and encoder handling of RATGDOComponent, split out so unit tests can build it
 // against a fake host instead of ESPHome. Host is the class that derives from this one (CRTP), so
 // the calls into it are resolved at compile time: RATGDOComponent on the device. The state still
@@ -67,15 +58,11 @@ public:
     // A door state from the opener, or (from_opener false) one the encoder count shows
     void received(const DoorState door_state, bool from_opener = true);
     void set_resolved_door_state(const DoorState door_state);
-    // The cover's saved position at boot. At 0 the door is taken as not seen leaving CLOSED: an
-    // opener stopped at the limit before the restart answers STOPPED there
+    // The cover's saved position at boot
     void door_position_restored(float position)
     {
         this->host_()->door_position = position;
-        // An encoder board takes the mark from its saved calibration (encoder_calibration_loaded())
-        if constexpr (protocol_t<>::CLOSED_MARK && !ENCODER_FITTED) {
-            this->host_()->flags_.closed_mark = position == 0.0f ? ClosedMark::CLOSED_REPORTED : ClosedMark::LEFT;
-        }
+        protocol_t<>::door_position_restored(*this->host_(), position);
     }
 
     // An obstruction state the opener reported: shown only until the beam pin is detected

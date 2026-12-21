@@ -28,7 +28,7 @@ concept DoorProtocolWaits
 template <typename T, typename Door>
 concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction action, const DoorAction command, const DoorAction press, const DoorAction cancelled,
                                    const DoorState state, const DoorState before, const DoorState in_motion, const DoorPending next, const bool from_opener, const bool calibrated, const bool flipped, const float delta,
-                                   const float position, const uint32_t now_ms, uint32_t& expiry_ms, const uint8_t min_calibrated, const int8_t effective_dir, const bool obstructed) {
+                                   const float position, const uint32_t now_ms, uint32_t& expiry_ms, const uint8_t min_calibrated, const int8_t effective_dir, const int16_t steps, const bool obstructed) {
     // A press that sends nothing: the protocol drops what an earlier press left under way
     { protocol.door_press_skipped() } -> std::same_as<void>;
     // Whether OPEN or CLOSE drives an opener input of its own; otherwise a press is the one button
@@ -41,9 +41,11 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // The door state DoorControl acts on (effective_state_()): the reported one, or where an
     // unanswered press sends the door
     { T::door_state_ahead(door) } -> std::same_as<DoorState>;
-    // A door state arrived, from the opener or (from_opener false) the encoder count: the opener's
-    // may answer the last press
-    { T::door_state_received(door, state, from_opener) } -> std::same_as<void>;
+    // A door state arrived, from the opener or (from_opener false) the encoder count: the state to
+    // show for it. The opener's may answer the last press
+    { T::door_state_received(door, state, from_opener) } -> std::same_as<DoorState>;
+    // The cover's saved position was restored at boot
+    { T::door_position_restored(door, position) } -> std::same_as<void>;
     // On encoder boards, an end the encoder shows that the opener did not report
     { T::encoder_end_inferred(door, state) } -> std::same_as<void>;
     // An Open or a Close (command) that takes more than one press (the first is press): true when the
@@ -77,6 +79,8 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     { T::press_called_off_moving(door) } -> std::same_as<void>;
     // The door stopped with a Close waiting behind the STOP: true when the protocol sent the Close
     { T::close_after_stop(door) } -> std::same_as<bool>;
+    // The encoder count changed (by steps), before DoorControl takes the step in
+    { T::encoder_step(door, steps) } -> std::same_as<void>;
     // The encoder's first step of a move, and its stopped watchdog firing
     { T::encoder_move_started(door) } -> std::same_as<void>;
     { T::encoder_stopped(door) } -> std::same_as<void>;
@@ -95,12 +99,10 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // DoorControl drops it
     { T::toggle_pending(door) } -> std::same_as<bool>;
     // The encoder direction an opener's report confirmed or flipped (flipped), saved with the
-    // calibration (min_calibrated's direction bits), loaded at boot, and the closed end read
-    // from the count
+    // calibration (min_calibrated's direction bits), and loaded at boot
     { T::encoder_direction_learned(door, flipped) } -> std::same_as<void>;
     { T::encoder_direction_known(door) } -> std::same_as<bool>;
     { T::encoder_direction_loaded(door, min_calibrated) } -> std::same_as<void>;
-    { T::encoder_off_the_bottom(door) } -> std::same_as<bool>;
 
     // The obstruction sensor on the beam pin, checked every OBSTRUCTION_CHECK_PERIOD. Each check, a
     // pin reading or not (now)
@@ -130,11 +132,6 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // The opener's reports teach the encoder's direction (set_resolved_door_state())
     requires std::same_as<decltype(T::LEARNS_ENCODER_DIRECTION), const bool>;
     typename std::bool_constant<T::LEARNS_ENCODER_DIRECTION>;
-    // DoorControl marks whether the door was seen leaving CLOSED (flags_.closed_mark), and shows a
-    // STOPPED the opener reports at the closed limit, never left, as CLOSED
-    // A protocol that sets it needs the host to declare flags_.closed_mark (ratgdo.h, the tests' harness)
-    requires std::same_as<decltype(T::CLOSED_MARK), const bool>;
-    typename std::bool_constant<T::CLOSED_MARK>;
 
     // How the hooks depend on each other:
     // The wait behind a STOP is armed as the STOP goes out, by the protocol as it reports the press

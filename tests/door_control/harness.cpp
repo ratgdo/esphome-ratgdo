@@ -530,7 +530,7 @@ namespace ratgdo {
             uint8_t obstruction_opener : 1;
 #endif
 #ifdef PROTOCOL_SECPLUSV2
-            ClosedMark closed_mark : 2;
+            secplus2::ClosedMark closed_mark : 2;
 #endif
 #ifdef RATGDO_USE_ENCODER
             uint8_t reverse_encoder : 1;
