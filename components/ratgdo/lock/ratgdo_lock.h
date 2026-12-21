@@ -11,18 +11,20 @@ public:
     void control(const lock::LockCall& call) override
     {
         // LockCall::perform() clears a state the traits do not support and still calls control()
-        if (!call.get_state().has_value()) {
+        const auto& state = call.get_state();
+        if (!state.has_value()) {
             return;
         }
-        auto state = *call.get_state();
 
-        if (state == lock::LockState::LOCK_STATE_LOCKED) {
+        if (*state == lock::LockState::LOCK_STATE_LOCKED) {
             this->parent_->lock();
-        } else if (state == lock::LockState::LOCK_STATE_UNLOCKED) {
+        } else if (*state == lock::LockState::LOCK_STATE_UNLOCKED) {
             this->parent_->unlock();
+        } else {
+            return;
         }
 
-        this->publish_state(state);
+        this->publish_state(*state);
     }
 };
 

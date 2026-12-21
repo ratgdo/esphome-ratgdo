@@ -14,24 +14,15 @@ lock:
 """
 
 
-@pytest.mark.parametrize(
-    "call",
-    [
-        pytest.param(
-            "ratgdo::publish_lock_state(::door_lock, esphome__arg_state);",
-            id="publisher",
-        ),
-        pytest.param(
-            'log_entity_header(esphome__arg_log_tag, "  ", LOG_STR_LITERAL("RATGDO Lock"), ::door_lock);',
-            id="dump",
-        ),
-    ],
-)
-def test_lock_calls(tmp_path: Path, call: str) -> None:
+def test_lock_calls(tmp_path: Path) -> None:
     """The hub's generated publisher and dump call publish_lock_state() and log_entity_header()."""
     main = generate_cpp(tmp_path, HUB_YAML + LOCK_YAML)
     assert "hub->set_lock_publisher(esphome__hub__lock_fn);" in main
-    assert call in main
+    assert "ratgdo::publish_lock_state(::door_lock, esphome__arg_state);" in main
+    assert (
+        'log_entity_header(esphome__arg_log_tag, "  ", '
+        'LOG_STR_LITERAL("RATGDO Lock"), ::door_lock);'
+    ) in main
 
 
 @pytest.mark.parametrize(

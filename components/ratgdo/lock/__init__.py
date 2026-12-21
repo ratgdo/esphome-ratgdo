@@ -47,8 +47,9 @@ async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await lock.register_lock(var, config)
     hub = await register_ratgdo_child(var, config)
-    lock_ref = parent_ref(var)
-    LOCK_PUBLISHER.add(hub, publish_lock_state(lock_ref, LOCK_PUBLISHER.param("state")))
+    LOCK_PUBLISHER.add(
+        hub, publish_lock_state(parent_ref(var), LOCK_PUBLISHER.param("state"))
+    )
     # ESPHome has no log_lock() helper; the generic entity header logs the name
     add_entity_dump(hub, cg.esphome_ns.log_entity_header, "Lock", var)
     observe("lock_state")
