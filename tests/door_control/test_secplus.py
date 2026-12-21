@@ -12,7 +12,6 @@ import pytest
 from .door import (
     CLOSE,
     OPEN,
-    SOFT_STOP_GAPS,
     STATUS_QUERY_PACKET,
     STOP,
     TOGGLE,
@@ -706,9 +705,7 @@ def test_press_called_off_unsent_sends_nothing_extra(
         getattr(d, press)().steps(1, direction).wait(150)
     # The presses that reached the queue on the busy line, each called off by the next
     assert d.actions(m) == queued, d.trace(m)
-    d.free_line(150).steps(74 - len(presses), direction, 150)
-    for gap in SOFT_STOP_GAPS:
-        d.wait(gap).steps(1, direction)
+    d.free_line(150).soft_stop_steps(80 - len(presses), direction)
     d.sp2_status(end).wait(8000)
     assert pressed(d, m) == [], d.trace(m)
     assert not d.logs("Wrong direction", m), d.trace(m)
