@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door
+from .door import Door, known_bug
 
 
 def test_boot_restores_state_from_calibration(dc: Door) -> None:
@@ -470,3 +470,44 @@ def test_unanswered_close_is_not_assumed_closed(dc: Door) -> None:
     assert dc.state == "OPEN", dc.trace(m)
     assert dc.states(m) == [], dc.trace(m)
     assert len(dc.since(m, "query_status")) == 1, dc.trace(m)
+
+
+@known_bug("a Stop called off unsent still counts as a stop, so the end is not learned")
+def test_stop_called_off_before_it_went_out_learns_the_end(dc: Door) -> None:
+    """Open, then Stop and Open inside the Open's press: the second Open calls the waiting Stop
+    off, so no Stop reaches the opener. The door slows into the open end within the coast a Stop
+    would have had, and that end is learned.
+    """
+    dc.load(0, 0, 0, True, False)
+    m = dc.mark()
+    dc.open().steps(3, +1, 150)
+    dc.wait(50).stop().wait(50).open()
+    # The soft-stop slowdown into the open end
+    for gap in (150, 300, 500, 800):
+        dc.wait(gap).steps(1, +1)
+    dc.wait(3000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+    assert dc.calibration == (0, 7, 7, True, True), dc.trace(m)
+    assert dc.state == "OPEN", dc.trace(m)
+
+
+@known_bug("an Open called off unsent keeps its direction, so a correction retries it")
+def test_open_called_off_before_it_went_out_is_not_corrected(dc: Door) -> None:
+    """Discrete outputs: the door starts closing just before a Close, and once it reads CLOSING
+    an Open and a Close come inside the Close's press. The second Close calls the waiting Open
+    off, so no Open reaches the opener and the door closing on is the right way: no corrective
+    Stop and no retried Open.
+    """
+    dc.calibrated(at=20).discrete_pins()
+    m = dc.mark()
+    dc.steps(1, -1).wait(100).close().steps(6, -1, 100)
+    assert dc.state == "CLOSING", dc.trace(m)
+    dc.wait(10).open().wait(20).close()
+    dc.wait(70).steps(8, -1, 150)
+    # The soft-stop slowdown into the closed end
+    for gap in (300, 500, 800, 1300):
+        dc.wait(gap).steps(1, -1)
+    dc.wait(3000)
+    assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+    assert not dc.logs("Wrong direction detected", m), dc.trace(m)
+    assert dc.state == "CLOSED", dc.trace(m)

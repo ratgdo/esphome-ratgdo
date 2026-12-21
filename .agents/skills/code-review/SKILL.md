@@ -86,7 +86,8 @@ because a real opener needed them. Do not suggest removing them as simplificatio
 removes one without saying why it is safe.
 
 **Door commands.** The last door command wins: a new press always replaces an unsent one, with no
-exceptions and no replay of earlier presses. MOTOR_ON is optional; some Security+ 2.0 openers never send
+replay of earlier presses (see _Door commands: the last press wins_ in `AGENTS.md` for the two decided
+cases, two Toggles and a Stop then a direction). MOTOR_ON is optional; some Security+ 2.0 openers never send
 it, so no logic may depend on it, and tests must cover the path without it.
 
 **Security+ 2.0 queue.** A line that stays busy for 10 s flushes the whole queue. There is no
