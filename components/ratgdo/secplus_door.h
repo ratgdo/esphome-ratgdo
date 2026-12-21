@@ -7,9 +7,10 @@
 namespace esphome::ratgdo {
 
 // The encoder and Toggle hooks Security+ 1.0 and 2.0 answer alike, inherited by Secplus1Door and
-// Secplus2Door. The opener reports its own ends, the encoder's count only once manual operation
+// Secplus2Door only: Security+'s answers, not defaults for another protocol (DoorProtocolContract
+// has none). The opener reports its own ends, the encoder's count only once manual operation
 // latched, and only a calibrated count reports motion
-struct SecplusEncoderDefaults {
+struct SecplusSharedHooks {
     template <typename Door>
     static bool encoder_owns_ends(Door& door) { return *door.manually_operated_state == ManuallyOperatedState::YES; }
     template <typename Door>
