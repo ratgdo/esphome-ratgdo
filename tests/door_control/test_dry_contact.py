@@ -8,6 +8,8 @@ import pytest
 
 from .door import (
     CLOSE_PLAN_SETTLE_MS,
+    PRESS_MS,
+    PRESS_RELEASE_MS,
     WRONG_WAY_MAX_MS,
     Door,
     known_bug,
@@ -17,6 +19,15 @@ from .door import (
 
 def pulses(d: Door, mark: int = 0) -> list[str]:
     return [f"{e.t} {e.text}" for e in d.pins(mark)]
+
+
+def press(t: int) -> list[str]:
+    """One press of the single button output at t, as pulses() lists it."""
+    return [f"{t} tx 1", f"{t + PRESS_MS} tx 0"]
+
+
+# When a command that runs again after a reversing press goes out: the press, then the gap
+RERUN_MS = PRESS_MS + PRESS_RELEASE_MS
 
 
 def test_limit_switches_set_the_end_states(dry: Door) -> None:
@@ -477,14 +488,11 @@ def test_close_after_a_settled_stop_mid_close_holds_back_only_the_closing_press_
         dry_delay.trace(m)
     )
     assert pulses(dry_delay, m) == [
-        "6000 tx 1",
-        "6500 tx 0",
-        "9000 tx 1",
-        "9500 tx 0",
-        "9550 tx 1",
-        "10050 tx 0",
-        "14550 tx 1",
-        "15050 tx 0",
+        *press(6000),
+        *press(9000),
+        *press(9000 + RERUN_MS),
+        # the Stop's 2 s settle, then the 3 s closing delay
+        *press(9000 + RERUN_MS + 5000),
     ], dry_delay.trace(m)
 
 
@@ -518,12 +526,10 @@ def test_close_after_a_held_toggle_replaces_it_timeline(dry_delay: Door) -> None
     assert dry_delay.actions(m) == ["TOGGLE", "STOP", "TOGGLE"], dry_delay.trace(m)
     assert dry_delay.states(m) == ["OPENING", "STOPPED", "CLOSING"], dry_delay.trace(m)
     assert pulses(dry_delay, m) == [
-        "8000 tx 1",
-        "8500 tx 0",
-        "8550 tx 1",
-        "9050 tx 0",
-        "13550 tx 1",
-        "14050 tx 0",
+        *press(8000),
+        *press(8000 + RERUN_MS),
+        # the Stop's 2 s settle, then the 3 s closing delay
+        *press(8000 + RERUN_MS + 5000),
     ], dry_delay.trace(m)
 
 
@@ -628,14 +634,9 @@ def test_open_after_a_settled_stop_mid_open_is_two_presses_when_stop_reverses_wh
     dry.stop().wait(3000).open().wait(4000)
     assert dry.actions(m) == ["STOP", "OPEN", "OPEN"], dry.trace(m)
     assert dry.states(m) == ["STOPPED", "CLOSING", "OPENING"], dry.trace(m)
-    assert pulses(dry, m) == [
-        "4000 tx 1",
-        "4500 tx 0",
-        "7000 tx 1",
-        "7500 tx 0",
-        "7550 tx 1",
-        "8050 tx 0",
-    ], dry.trace(m)
+    assert pulses(dry, m) == [*press(4000), *press(7000), *press(7000 + RERUN_MS)], (
+        dry.trace(m)
+    )
 
 
 def test_stop_while_closing_reads_opening_when_stop_reverses_while_closing(
@@ -696,12 +697,9 @@ def test_open_after_a_settled_stop_mid_open_is_not_held_back_by_the_closing_dela
     m = dry_delay.mark()
     dry_delay.open().wait(5000)
     assert dry_delay.actions(m) == ["OPEN", "OPEN"], dry_delay.trace(m)
-    assert pulses(dry_delay, m) == [
-        "7000 tx 1",
-        "7500 tx 0",
-        "7550 tx 1",
-        "8050 tx 0",
-    ], dry_delay.trace(m)
+    assert pulses(dry_delay, m) == [*press(7000), *press(7000 + RERUN_MS)], (
+        dry_delay.trace(m)
+    )
 
 
 def test_position_whose_stop_reverses_a_timed_move_calls_off_its_stop(
