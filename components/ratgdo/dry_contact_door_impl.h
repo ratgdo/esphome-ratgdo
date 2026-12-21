@@ -19,6 +19,7 @@ void DryContactDoor<Host>::set_open_limit(bool state)
     this->host_()->limits_.last_open_limit = this->host_()->limits_.open_limit_reached;
     this->host_()->limits_.last_close_limit = false;
     this->host_()->limits_.open_limit_reached = state;
+    this->drop_waiting_stop_(state);
     this->send_door_state();
 }
 
@@ -29,6 +30,7 @@ void DryContactDoor<Host>::set_close_limit(bool state)
     this->host_()->limits_.last_close_limit = this->host_()->limits_.close_limit_reached;
     this->host_()->limits_.last_open_limit = false;
     this->host_()->limits_.close_limit_reached = state;
+    this->drop_waiting_stop_(state);
     this->send_door_state();
 }
 
@@ -159,26 +161,47 @@ void DryContactDoor<Host>::door_action(DoorAction action)
     }
 #endif
 
+    if (this->pressed_ != DoorAction::UNKNOWN) {
+        // A press holds the line, or released it too recently for the opener to count another:
+        // this one goes out after it, replacing any still waiting (the last press wins)
+        ESP_LOGD(TAG, "Door action %s waits for the previous press to release", LOG_STR_ARG(DoorAction_to_string(action)));
+        this->waiting_ = action;
+        return;
+    }
+
     ESP_LOG1(TAG, "Door action: %s", LOG_STR_ARG(DoorAction_to_string(action)));
+    this->press_(action);
+}
 
-    if (action == DoorAction::OPEN && this->host_()->discrete_open_pin_ != nullptr) {
-        this->host_()->discrete_open_pin_->digital_write(1);
-        this->parent_()->set_timeout(500, [this] {
-            this->host_()->discrete_open_pin_->digital_write(0);
+template <typename Host>
+void DryContactDoor<Host>::press_(DoorAction action)
+{
+    this->pressed_ = action;
+    this->write_outputs_(action, true);
+    this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_MS, [this] {
+        this->write_outputs_(this->pressed_, false);
+        this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_RELEASE_MS, [this] {
+            this->pressed_ = DoorAction::UNKNOWN;
+            const DoorAction waiting = this->waiting_;
+            if (waiting != DoorAction::UNKNOWN) {
+                this->waiting_ = DoorAction::UNKNOWN;
+                // Through the host, so the limit checks see the door as it is now
+                this->host_()->door_action(waiting);
+            }
         });
-    }
-
-    if (action == DoorAction::CLOSE && this->host_()->discrete_close_pin_ != nullptr) {
-        this->host_()->discrete_close_pin_->digital_write(1);
-        this->parent_()->set_timeout(500, [this] {
-            this->host_()->discrete_close_pin_->digital_write(0);
-        });
-    }
-
-    this->host_()->tx_pin_->digital_write(1); // Single button control
-    this->parent_()->set_timeout(500, [this] {
-        this->host_()->tx_pin_->digital_write(0);
     });
+}
+
+template <typename Host>
+void DryContactDoor<Host>::write_outputs_(DoorAction action, bool level)
+{
+    if (action == DoorAction::OPEN && this->host_()->discrete_open_pin_ != nullptr) {
+        this->host_()->discrete_open_pin_->digital_write(level);
+    }
+    if (action == DoorAction::CLOSE && this->host_()->discrete_close_pin_ != nullptr) {
+        this->host_()->discrete_close_pin_->digital_write(level);
+    }
+    this->host_()->tx_pin_->digital_write(level); // Single button control
 }
 
 } // namespace esphome::ratgdo::dry_contact
