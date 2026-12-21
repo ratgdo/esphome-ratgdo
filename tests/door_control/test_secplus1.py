@@ -676,6 +676,18 @@ def test_cancelled_light_press_does_not_delay_a_door_press(
     assert "32" not in sp1.sent(m), sp1.trace(m)
 
 
+def test_cancelled_light_press_does_not_take_an_emulation_slot_before_loop(
+    sp1: Door,
+) -> None:
+    """The emulation's slot timer can fire before loop() has run since the light press was
+    cancelled: the slot still drops it and sends the door press queued behind it."""
+    _emulated_panel(sp1)
+    m = sp1.mark()
+    # wait() runs the timers but not loop()
+    sp1.light("ON").light("OFF").toggle().wait(250)
+    assert sp1.sent(m) == ["30"], sp1.trace(m)
+
+
 @pytest.mark.parametrize("loop_ms", [0, 100])
 def test_cancelled_light_press_keeps_the_0x37_lock_press_gate(
     sp1: Door, loop_ms: int

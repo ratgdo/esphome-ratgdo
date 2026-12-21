@@ -39,8 +39,8 @@ protected:
     optional<CommandType> pop_pending_tx();
     bool do_transmit_if_pending();
     // A cancelled light press due at the front leaves the queue without going out, so the send
-    // checks see the byte after it, and it does not take that byte's turn. loop() runs it before
-    // each send check, so the emulation's slots see the next byte too
+    // checks see the byte after it, and it does not take that byte's turn: before transmit_if_due()'s
+    // and the 0x37 poll's checks, and before an emulation slot sends
     void drop_cancelled_();
     // A press is going out: queue its release(s)
     void enqueue_command_pair(CommandType cmd);
