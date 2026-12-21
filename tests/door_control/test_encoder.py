@@ -42,6 +42,49 @@ def test_boot_within_one_step_of_an_end_is_that_end(dc: Door) -> None:
     assert dc.calibrated(at=1).state == "CLOSED"
 
 
+class Counted(NamedTuple):
+    """Where a saved count puts the door between the ends 10 and 110. Within a step of an end it is
+    at that end."""
+
+    at: int
+    reverse: bool
+    state: str
+    position: float
+
+
+COUNTED = [
+    pytest.param(Counted(10, False, "CLOSED", 0.0), id="min"),
+    pytest.param(Counted(11, False, "CLOSED", 0.0), id="min+1"),
+    pytest.param(Counted(12, False, "STOPPED", 0.02), id="min+2"),
+    pytest.param(Counted(35, False, "STOPPED", 0.25), id="quarter"),
+    pytest.param(Counted(108, False, "STOPPED", 0.98), id="max-2"),
+    pytest.param(Counted(109, False, "OPEN", 1.0), id="max-1"),
+    pytest.param(Counted(110, False, "OPEN", 1.0), id="max"),
+    pytest.param(Counted(10, True, "OPEN", 1.0), id="reversed-min"),
+    pytest.param(Counted(11, True, "OPEN", 1.0), id="reversed-min+1"),
+    pytest.param(Counted(12, True, "STOPPED", 0.98), id="reversed-min+2"),
+    pytest.param(Counted(35, True, "STOPPED", 0.75), id="reversed-quarter"),
+    pytest.param(Counted(108, True, "STOPPED", 0.02), id="reversed-max-2"),
+    pytest.param(Counted(109, True, "CLOSED", 0.0), id="reversed-max-1"),
+    pytest.param(Counted(110, True, "CLOSED", 0.0), id="reversed-max"),
+]
+
+
+@pytest.mark.parametrize("case", COUNTED)
+def test_a_loaded_calibration_puts_the_door_where_the_count_is(
+    dc: Door, case: Counted
+) -> None:
+    dc.reverse(case.reverse).load(10, 110, case.at, True, True)
+    assert dc.state == case.state, dc.trace()
+    assert dc.door_position == case.position
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_within_a_step_of_both_ends_is_closed(dc: Door, reverse: bool) -> None:
+    dc.reverse(reverse).load(0, 2, 1, True, True)
+    assert dc.state == "CLOSED"
+
+
 def test_full_open_and_close(dc: Door) -> None:
     dc.calibrated(at=0)
     m = dc.mark()
