@@ -656,8 +656,6 @@ def test_security_plus_has_no_wrong_direction_correction(sp2_enc: Door) -> None:
     assert "STOP" not in d.actions(m), d.trace(m)
 
 
-# The gaps between the last encoder steps as the opener slows into the end
-SOFT_STOP_GAPS = (300, 500, 800, 1300, 2000, 2600)
 # By travel direction: the state while moving, and the end it reaches
 DOOR_STATES = {+1: ("OPENING", "OPEN"), -1: ("CLOSING", "CLOSED")}
 
@@ -708,8 +706,7 @@ def test_press_called_off_unsent_sends_nothing_extra(
     # The presses that reached the queue on the busy line, each called off by the next
     assert d.actions(m) == queued, d.trace(m)
     d.free_line(150).steps(74 - len(presses), direction, 150)
-    for gap in SOFT_STOP_GAPS:
-        d.wait(gap).steps(1, direction)
+    d.soft_stop(direction)
     d.sp2_status(end).wait(8000)
     assert pressed(d, m) == [], d.trace(m)
     assert not d.logs("Wrong direction", m), d.trace(m)

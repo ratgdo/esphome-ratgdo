@@ -1138,12 +1138,8 @@ void dc_sp2_command(FakeHost* h, int type, int nibble, int byte1, int byte2)
 // The limit switch inputs, as RATGDOComponent passes them on
 void dc_dry_open_limit(FakeHost* h, int state) { h->protocol_.set_open_limit(state); }
 void dc_dry_close_limit(FakeHost* h, int state) { h->protocol_.set_close_limit(state); }
-// The obstruction sensor, as the obstruction_state subscription passes it on
-void dc_dry_obstruction(FakeHost* h, int obstructed)
-{
-    using esphome::ratgdo::ObstructionState;
-    h->protocol_.on_obstruction_state(obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR);
-}
+// The obstruction sensor trips, as the obstruction_state subscription passes it on
+void dc_dry_obstruction(FakeHost* h) { h->protocol_.on_obstructed(); }
 // The optional discrete open and close outputs
 void dc_dry_discrete_pins(FakeHost* h, int controls)
 {

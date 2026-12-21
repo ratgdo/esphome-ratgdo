@@ -21,6 +21,11 @@ def pulses(d: Door, mark: int = 0) -> list[str]:
     return [f"{e.t} {e.text}" for e in d.pins(mark)]
 
 
+def pulse_texts(d: Door, mark: int = 0) -> list[str]:
+    """The output pin changes, without their times."""
+    return [e.text for e in d.pins(mark)]
+
+
 def test_limit_switches_set_the_end_states(dry: Door) -> None:
     dry.close_limit(True)
     assert dry.state == "CLOSED"
@@ -546,12 +551,11 @@ def test_obstruction_while_closing_counts_the_position_up(dry: Door) -> None:
 
 
 @pytest.mark.parametrize(
-    ("setup", "obstructed", "state"),
+    ("setup", "state"),
     [
-        pytest.param(lambda d: d.close_limit(True), True, "CLOSED", id="closed"),
+        pytest.param(lambda d: d.close_limit(True), "CLOSED", id="closed"),
         pytest.param(
             lambda d: d.close_limit(True).close_limit(False).wait(2000),
-            True,
             "OPENING",
             id="opening",
         ),
@@ -559,29 +563,22 @@ def test_obstruction_while_closing_counts_the_position_up(dry: Door) -> None:
             lambda d: (
                 d.close_limit(True).close_limit(False).wait(2000).stop().wait(3000)
             ),
-            True,
             "STOPPED",
             id="stopped",
         ),
-        pytest.param(lambda d: d.open_limit(True), True, "OPEN", id="open"),
-        pytest.param(
-            lambda d: d.open_limit(True).open_limit(False).wait(1000),
-            False,
-            "CLOSING",
-            id="closing_sensor_clear",
-        ),
+        pytest.param(lambda d: d.open_limit(True), "OPEN", id="open"),
     ],
 )
 def test_obstruction_while_not_closing_changes_nothing(
-    dry: Door, setup: Callable[[Door], Door], obstructed: bool, state: str
+    dry: Door, setup: Callable[[Door], Door], state: str
 ) -> None:
     """Only a closing door reverses: at an end, opening or stopped, an obstruction is reported
-    by the sensor alone, and a clear sensor while closing changes nothing.
+    by the sensor alone.
     """
     setup(dry.durations(10, 10))
     assert dry.state == state, dry.trace()
     m = dry.mark()
-    dry.obstruction(obstructed)
+    dry.obstruction()
     assert dry.state == state, dry.trace(m)
     assert dry.states(m) == [], dry.trace(m)
     assert dry.actions(m) == [], dry.trace(m)
@@ -668,8 +665,7 @@ def test_obstruction_after_the_encoder_counts_the_reversal_is_not_corrected(
         m
     )
     dc.obstruction().wait(150).steps(45, +1, 150)
-    for gap in (300, 500, 800, 1300, 2000, 2600):
-        dc.wait(gap - 1).steps(1, +1)
+    dc.soft_stop(+1, early=1)
     dc.wait(6000)
     assert dc.actions(m) == ["CLOSE"], dc.trace(m)
     assert dc.state == "OPEN", dc.trace(m)
@@ -681,8 +677,7 @@ def test_obstruction_while_opening_with_an_encoder_changes_nothing(dc: Door) -> 
     m = dc.mark()
     dc.open().steps(10, +1, 150)
     dc.obstruction().wait(150).steps(34, +1, 150)
-    for gap in (300, 500, 800, 1300, 2000, 2600):
-        dc.wait(gap - 1).steps(1, +1)
+    dc.soft_stop(+1, early=1)
     dc.wait(6000)
     assert dc.actions(m) == ["OPEN"], dc.trace(m)
     assert dc.states(m) == ["OPENING", "OPEN"], dc.trace(m)
@@ -734,6 +729,12 @@ def test_position_from_open_that_returns_to_the_open_limit_sends_no_stop(
     assert dry.state == "OPEN", dry.trace(m)
 
 
+def closing_in_the_release_gap(dc: Door) -> Door:
+    """Close from a count of 10 or more: the encoder counts CLOSING 50 ms into the 100 ms gap
+    after the Close press releases, and a Stop 10 ms later waits out the rest of it."""
+    return dc.close().steps(6, -1, 100).wait(50).steps(1, -1).wait(10).stop()
+
+
 def test_obstruction_calls_off_a_stop_waiting_for_the_close_press(dry: Door) -> None:
     """A Stop pressed while the Close still holds the button waits for its release and the
     100 ms gap after it; the opener reverses for the beam in that gap, so the Stop is not sent:
@@ -744,9 +745,7 @@ def test_obstruction_calls_off_a_stop_waiting_for_the_close_press(dry: Door) -> 
     dry.close().wait(300).open_limit(False).wait(100).stop()  # 400 ms into the press
     dry.wait(150).obstruction()  # 50 ms into the release gap
     dry.wait(6000).open_limit(True)
-    assert [p.split(" ", 1)[1] for p in pulses(dry, m)] == ["tx 1", "tx 0"], dry.trace(
-        m
-    )
+    assert pulse_texts(dry, m) == ["tx 1", "tx 0"], dry.trace(m)
     assert dry.states(m) == ["CLOSING", "OPENING", "OPEN"], dry.trace(m)
 
 
@@ -757,13 +756,11 @@ def test_obstruction_with_an_encoder_calls_off_a_stop_waiting_for_the_close_pres
     100 ms gap, and the beam breaks inside it. The encoder counts the door up to OPEN."""
     dc.obstruction_sensor().calibrated(at=50)
     m = dc.mark()
-    dc.close().steps(6, -1, 100).wait(50).steps(1, -1)  # CLOSING 50 ms into the gap
-    dc.wait(10).stop().wait(20).obstruction()
+    closing_in_the_release_gap(dc).wait(20).obstruction()
     dc.wait(30).steps(51, +1, 150)
-    for gap in (300, 500, 800, 1300, 2000, 2600):
-        dc.wait(gap - 1).steps(1, +1)
+    dc.soft_stop(+1, early=1)
     dc.wait(6000)
-    assert [p.split(" ", 1)[1] for p in pulses(dc, m)] == ["tx 1", "tx 0"], dc.trace(m)
+    assert pulse_texts(dc, m) == ["tx 1", "tx 0"], dc.trace(m)
     assert dc.state == "OPEN", dc.trace(m)
 
 
@@ -802,10 +799,7 @@ def test_a_reversal_that_calls_off_a_stop_still_learns_the_open_end(dc: Door) ->
     dc.load(0, 0, 10, True, False)
     dc.obstruction_sensor()
     m = dc.mark()
-    dc.close().steps(6, -1, 100).wait(50).steps(
-        1, -1
-    )  # CLOSING 50 ms into the release gap
-    dc.wait(10).stop().wait(20).obstruction()
+    closing_in_the_release_gap(dc).wait(20).obstruction()
     dc.wait(30).steps(4, +1, 150)
     for gap in (300, 500):
         dc.wait(gap - 1).steps(1, +1)
@@ -819,9 +813,6 @@ def test_a_stop_waiting_for_the_close_press_still_stops_calibration(dc: Door) ->
     dc.load(0, 0, 10, True, False)
     dc.obstruction_sensor()
     m = dc.mark()
-    dc.close().steps(6, -1, 100).wait(50).steps(
-        1, -1
-    )  # CLOSING 50 ms into the release gap
-    dc.wait(10).stop().wait(100).steps(1, -1).wait(6000)
+    closing_in_the_release_gap(dc).wait(100).steps(1, -1).wait(6000)
     assert dc.calibration == (0, 0, 2, True, False), dc.trace(m)
     assert dc.states(m)[-1] == "STOPPED", dc.trace(m)

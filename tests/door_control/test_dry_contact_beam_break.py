@@ -319,8 +319,7 @@ def test_a_dip_after_the_encoder_counts_the_reversal_is_a_beam_break(dc: Door) -
     assert dc.beam_break(10), dc.trace(m)
     dc.obstruction()  # obstruction_loop() publishes the beam break
     dc.wait(150).steps(45, +1, 150)
-    for gap in (300, 500, 800, 1300, 2000, 2600):
-        dc.wait(gap - 1).steps(1, +1)
+    dc.soft_stop(+1, early=1)
     dc.wait(6000)
     assert dc.actions(m) == ["CLOSE"], dc.trace(m)
     assert dc.state == "OPEN", dc.trace(m)
@@ -334,8 +333,7 @@ def test_a_dip_while_opening_with_an_encoder_is_not_a_beam_break(dc: Door) -> No
     dc.open().steps(10, +1, 150)
     assert not dc.beam_break(10), dc.trace(m)
     dc.wait(150).steps(34, +1, 150)
-    for gap in (300, 500, 800, 1300, 2000, 2600):
-        dc.wait(gap - 1).steps(1, +1)
+    dc.soft_stop(+1, early=1)
     dc.wait(6000)
     assert dc.actions(m) == ["OPEN"], dc.trace(m)
     assert dc.states(m) == ["OPENING", "OPEN"], dc.trace(m)
@@ -388,7 +386,6 @@ def test_a_held_beam_break_ends_when_the_door_rests_so_a_slower_sensor_is_learne
     dry.open_limit(True)
     assert dry.state == "OPEN", dry.trace(m)
     assert checks(dry, [5]) == [False]
-    dry.obstruction(False)  # obstruction_loop() publishes CLEAR
     learn(dry, rate=5)
     leave_open(dry)
     m = dry.mark()

@@ -124,9 +124,9 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
 }
 
 template <typename Host>
-void DryContactDoor<Host>::on_obstruction_state(ObstructionState state)
+void DryContactDoor<Host>::on_obstructed()
 {
-    if (state == ObstructionState::OBSTRUCTED && this->closing_()) {
+    if (this->closing_()) {
         // A press waiting for the one before it to release would halt the reversal; the press
         // that holds the line still releases
         this->waiting_ = DoorAction::UNKNOWN;

@@ -31,9 +31,9 @@ public:
     void set_open_limit(bool state);
     void set_close_limit(bool state);
     void send_door_state();
-    // The obstruction_state subscription: an opener reverses a closing door when its obstruction
-    // sensor trips
-    void on_obstruction_state(ObstructionState state);
+    // obstruction_state turned OBSTRUCTED (DryContact::setup() subscribes): an opener reverses a
+    // closing door when its obstruction sensor trips
+    void on_obstructed();
     // Whether an obstruction check (pulses counted over elapsed_ms; awake: the sensor has not read
     // asleep for the last ASLEEP_SETTLE_MS) is a brief beam break, see dry_contact_door_impl.h
     bool beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake);

@@ -243,8 +243,7 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
         // Straight from the other direction is a reversal: rebase from the position reached
         const DoorState reversed_from = opens ? DoorState::CLOSING : DoorState::OPENING;
         if (prev_door_state == reversed_from) {
-            this->host_()->door_position_update();
-            this->host_()->cancel_position_sync_callbacks();
+            this->freeze_estimate_();
             this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
         }
         this->host_()->door_start_moving = now;
@@ -405,8 +404,7 @@ void DoorControl<Host>::stop_then_(DoorPending next)
         // behind it is timed from there. A STOP waiting for the press before it freezes it when
         // it goes out (waited_press_out()): until then the door keeps moving
         if (!waits) {
-            this->host_()->door_position_update();
-            this->host_()->cancel_position_sync_callbacks();
+            this->freeze_estimate_();
         }
 #endif
     }
@@ -536,8 +534,7 @@ void DoorControl<Host>::waited_press_out(DoorAction action)
     // where it stops, as one sent at once does (stop_then_(), send_action_())
     if (this->host_()->door_pending_ != DoorPending::NONE && this->moving_(*this->host_()->door_state)
         && (action == DoorAction::STOP || !this->host_()->protocol_.has_output_for(action))) {
-        this->host_()->door_position_update();
-        this->host_()->cancel_position_sync_callbacks();
+        this->freeze_estimate_();
     }
 #endif
 }
@@ -873,8 +870,7 @@ void DoorControl<Host>::send_action_(DoorAction action)
         // Nothing reports the stop: settle it as a STOP would, from where the press caught it
         // (when it goes out, if it waits for the press before it: waited_press_out())
         if (!this->host_()->protocol_.press_waits()) {
-            this->host_()->door_position_update();
-            this->host_()->cancel_position_sync_callbacks();
+            this->freeze_estimate_();
         }
         this->set_pending_(DoorPending::STOP);
     } else if (action != DoorAction::STOP && (state == DoorState::OPENING || state == DoorState::CLOSING)) {

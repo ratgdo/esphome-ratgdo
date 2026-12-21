@@ -174,6 +174,12 @@ protected:
     void warn_if_press_reverses_(DoorAction action);
 #endif
     bool moving_(DoorState state);
+    // Settle the position estimate where the door is now and stop it running on
+    void freeze_estimate_()
+    {
+        this->host_()->door_position_update();
+        this->host_()->cancel_position_sync_callbacks();
+    }
     float move_ms_(float delta);
     static bool at_rest_(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED; }
     DoorState effective_state_();

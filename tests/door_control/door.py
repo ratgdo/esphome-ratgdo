@@ -58,6 +58,8 @@ SECPLUS1_STATUS = {
 
 # Only present in builds with the matching switch
 CLOSING_DELAY_ONLY = {"dc_set_closing_delay"}
+# The gaps between the last encoder steps as the opener slows into the end (Door.soft_stop())
+SOFT_STOP_GAPS = (300, 500, 800, 1300, 2000, 2600)
 SECPLUS1_ONLY = {
     "dc_sp1_status",
     "dc_sp1_set_0x37_panel",
@@ -265,7 +267,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_sync_ttc": ([h], None),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
-        "dc_dry_obstruction": ([h, ctypes.c_int], None),
+        "dc_dry_obstruction": ([h], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
         "dc_dry_const": ([ctypes.c_char_p], ctypes.c_int),
         "dc_dry_beam_break": (
@@ -428,6 +430,13 @@ class Door:
             if i:
                 self.wait(gap)
             self._call(self.lib.dc_step, direction)
+        return self
+
+    def soft_stop(self, direction: int, early: int = 0) -> Door:
+        """The last encoder steps as the opener slows into the end: one after each of
+        SOFT_STOP_GAPS, `early` ms before the gap is up."""
+        for gap in SOFT_STOP_GAPS:
+            self.wait(gap - early).steps(1, direction)
         return self
 
     def open(self) -> Door:
@@ -657,9 +666,9 @@ class Door:
         """The dry contact close limit switch input."""
         return self._call(self.lib.dc_dry_close_limit, int(reached))
 
-    def obstruction(self, obstructed: bool = True) -> Door:
-        """The dry contact obstruction sensor: obstructed or clear."""
-        return self._call(self.lib.dc_dry_obstruction, int(obstructed))
+    def obstruction(self) -> Door:
+        """The dry contact obstruction sensor trips."""
+        return self._call(self.lib.dc_dry_obstruction)
 
     def beam_break(self, pulses: int, elapsed_ms: int = 50, awake: bool = True) -> bool:
         """Dry contact: an obstruction check, as obstruction_loop() passes it on (``awake``: the
