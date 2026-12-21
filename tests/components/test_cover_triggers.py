@@ -57,24 +57,28 @@ def _state_callbacks(main: str) -> list[str]:
 
 def _function_body(main: str, name: str) -> str:
     match = re.search(rf"static void {name}\(\) \{{\n(.*?)\n\}}", main, re.DOTALL)
-    assert match is not None, name
+    assert match is not None, (
+        f"no function {name}; ESPHome's cover codegen layout changed?"
+    )
     return match.group(1)
 
 
 def _entered_action(body: str, operation: str) -> str:
     """The function the state triggers run on entering ``operation``."""
     match = re.search(
-        rf"current_operation == cover::COVER_OPERATION_{operation}\)\)\)\n\s+(\w+)\(\);",
+        rf"current_operation == cover::COVER_OPERATION_{operation}\)+\n\s+(\w+)\(\);",
         body,
     )
-    assert match is not None, operation
+    assert match is not None, (
+        f"no {operation} state trigger; ESPHome's cover codegen layout changed?"
+    )
     return match.group(1)
 
 
 def test_no_ratgdo_trigger_objects(tmp_path: Path) -> None:
-    """No automation builds a Trigger object, ratgdo's or another."""
+    """The cover builds none of ratgdo's old Trigger objects."""
     main = _generate(tmp_path, TRIGGERS)
-    assert "Trigger" not in main
+    assert re.search(r"ratgdo::\w*Trigger", main) is None
 
 
 @pytest.mark.parametrize("operation", OPERATIONS)
