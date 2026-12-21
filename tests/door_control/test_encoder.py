@@ -511,3 +511,51 @@ def test_open_called_off_before_it_went_out_is_not_corrected(dc: Door) -> None:
     assert dc.actions(m) == ["CLOSE"], dc.trace(m)
     assert not dc.logs("Wrong direction detected", m), dc.trace(m)
     assert dc.state == "CLOSED", dc.trace(m)
+
+
+@known_bug(
+    "an Open in the release gap leaves the waiting corrective Stop, which still goes out"
+)
+def test_open_calling_off_a_corrective_stop_keeps_opening(dc: Door) -> None:
+    """Close at a door stopped mid-travel starts it opening, so a corrective Stop waits behind the
+    Close's press. An Open in the release gap calls the Stop off: the door opening on is what the
+    last press asked for, so no second correction stops it, and it runs to the open end.
+    """
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(7, +1, 85)
+    assert dc.state == "OPENING", dc.trace(m)
+    dc.wait(30).open()
+    dc.wait(60).steps(37, +1, 150)
+    # The soft-stop slowdown into the open end
+    for gap in (300, 500, 800, 1300, 2000, 2600):
+        dc.wait(gap).steps(1, +1)
+    # Past the stopped watchdog, which waits longer after the slowdown's long gaps
+    dc.wait(6000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+    assert len(dc.logs("Wrong direction detected", m)) == 1, dc.trace(m)
+    assert dc.state == "OPEN", dc.trace(m)
+
+
+@known_bug(
+    "a Close in the release gap leaves the waiting corrective Stop, which still goes out"
+)
+def test_close_calling_off_a_corrective_stop_keeps_closing(dc: Door) -> None:
+    """Open at a door stopped mid-travel starts it closing, so a corrective Stop waits behind the
+    Open's press. A Close in the release gap calls the Stop off: the door closing on is what the
+    last press asked for, so no second correction stops it, and it runs to the closed end.
+    """
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.open().steps(7, -1, 85)
+    assert dc.state == "CLOSING", dc.trace(m)
+    dc.wait(30).close()
+    dc.wait(60).steps(37, -1, 150)
+    # The soft-stop slowdown into the closed end
+    for gap in (300, 500, 800, 1300, 2000, 2600):
+        dc.wait(gap).steps(1, -1)
+    # Past the stopped watchdog, which waits longer after the slowdown's long gaps
+    dc.wait(6000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+    assert len(dc.logs("Wrong direction detected", m)) == 1, dc.trace(m)
+    assert dc.state == "CLOSED", dc.trace(m)
