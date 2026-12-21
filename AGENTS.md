@@ -147,7 +147,8 @@ the previous one has gone out replaces it, on every protocol.
 There is no defined meaning for a sequence like "Open, then
 Toggle", so ratgdo never queues two door commands to replay
 them in order; it sends the last one. Two cases are already
-decided and are not exceptions to argue for more of:
+decided; they follow from the rule and are not exceptions to
+it, so do not add more:
 
 - A second Toggle calls off an unsent first one, so the two
   cancel each other. At CLOSED, a second Toggle replaces one
