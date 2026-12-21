@@ -9,8 +9,9 @@ namespace esphome::ratgdo::dry_contact {
 // How long door_action() holds an output: a press of the single button, or of the open or close input
 static constexpr uint32_t PRESS_MS = 500;
 // How long the outputs stay released after a press before the next one: an opener counts a rise as
-// a new press only after the line has been low a while (50 ms counted on the bench)
-static constexpr uint32_t PRESS_RELEASE_MS = 50;
+// a new press only after the line has been low a while (a Genie CM7600IC missed one after 50 ms,
+// and counted it after 100 ms)
+static constexpr uint32_t PRESS_RELEASE_MS = 100;
 
 // The limit switch and door action handling of DryContact, split out so unit tests can build it
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
