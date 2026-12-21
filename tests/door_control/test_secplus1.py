@@ -548,6 +548,20 @@ def test_light_press_goes_out_after_24_days_of_uptime(sp1: Door) -> None:
     assert _sent_at(sp1, m, start) == PRESS_AND_RELEASES, sp1.trace(m)
 
 
+def test_light_press_goes_out_when_the_last_light_byte_is_24_days_old(
+    sp1: Door,
+) -> None:
+    """A light byte whose status never confirmed is still the last one sent: 2**31 ms (about 24.8
+    days) later the next press goes out at once, not queued about 24.8 days ahead."""
+    _light_polls(sp1, LIGHT_OFF)
+    sp1.light("ON").run(1000)
+    sp1.set_now(sp1.now + 2**31 + 1000)
+    m = sp1.mark()
+    # A door toggle and its status query alongside go out as usual
+    sp1.light("OFF").toggle().run(1000)
+    assert sp1.sent(m) == ["32", "30", "33", "33", "38"], sp1.trace(m)
+
+
 def test_light_press_sent_at_millis_zero_still_spaces_the_next(sp1: Door) -> None:
     """A light press that goes out at millis() 0, just after the rollover, is still a light byte
     sent: OFF 100 ms later waits LIGHT_PRESS_SPACING for its releases like any other."""

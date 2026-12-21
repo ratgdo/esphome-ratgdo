@@ -13,7 +13,6 @@
 #ifdef RATGDO_SECPLUS1_DOOR_IMPL
 
 #include "secplus1_door.h"
-#include "secplus1_transmit.h" // due_by()
 
 namespace esphome::ratgdo::secplus1 {
 
@@ -141,10 +140,11 @@ void Secplus1Door<Host>::light_action(LightAction action)
     // Until the press goes out the polled status is the old state, however long the bus delays it
     this->light_.press_queued = true;
     // Not ahead of the previous press's releases: due LIGHT_PRESS_SPACING after the last light byte,
-    // or now if that is longer ago
+    // or now if that is longer ago. Compared as time elapsed, so a light byte whose status never
+    // confirmed still reads as long ago after 2^31 ms, instead of as a press due weeks ahead
     auto now = millis();
-    uint32_t due = this->light_command_at_ + LIGHT_PRESS_SPACING;
-    this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS, this->light_.byte_sent && !due_by(due, now) ? due : now);
+    bool spaced = this->light_.byte_sent && now - this->light_command_at_ < LIGHT_PRESS_SPACING;
+    this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS, spaced ? this->light_command_at_ + LIGHT_PRESS_SPACING : now);
 }
 
 template <typename Host>
