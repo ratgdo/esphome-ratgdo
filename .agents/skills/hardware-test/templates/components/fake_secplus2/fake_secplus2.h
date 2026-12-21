@@ -31,6 +31,7 @@ struct Ev {
     uint32_t blocked_since; // when a busy line first held this event back (0: not held)
     bool blocked_warned;
     uint16_t cmd; // EV_PACKET
+    uint8_t gen; // the auto close count that sent it (0: not a count event); dropped once that count ends
 };
 
 // Auto close (TTC) states the opener reports in TTC_STATE byte1
@@ -89,6 +90,9 @@ protected:
     bool plan_ok_(bool queued, const char* what);
     bool fire_(Ev& ev);
     bool schedule_packet_(uint32_t delay, uint16_t cmd, uint8_t byte1, uint8_t byte2);
+    bool ttc_count_ev_(uint32_t delay, EvKind kind, uint16_t cmd, uint8_t a, uint8_t b); // tagged with ttc_gen_
+    void ttc_end_count_(); // phase 0, and the count's queued events go stale
+    bool ttc_set_reported_(int seconds); // set the limit, then report TTC_LIMIT and the state
     void handle_ttc_(uint32_t id, uint16_t cmd, uint8_t byte1, uint8_t byte2);
     bool ttc_on_() const { return this->ttc_limit_ != 0 && !this->ttc_disabled_; }
     uint8_t ttc_state_() const;
@@ -143,6 +147,7 @@ protected:
     bool ttc_disabled_ { false };
     bool ttc_hold_ { false };
     uint8_t ttc_phase_ { 0 }; // 0 idle, 1 counting, 2 closing alert
+    uint8_t ttc_gen_ { 1 }; // the current count's generation, never 0
     uint32_t ttc_zero_ms_ { 0 }; // when the count reaches zero
     uint32_t ttc_next_ms_ { 0 }; // the next countdown broadcast
     uint16_t ttc_next_value_ { 0 };

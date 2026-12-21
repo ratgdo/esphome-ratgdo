@@ -138,7 +138,7 @@ Ev* FakeSecplus2::schedule_(uint32_t delay, EvKind kind, uint8_t a, uint8_t b, b
 {
     for (auto& ev : this->evs_) {
         if (ev.kind == EV_NONE) {
-            ev = Ev { millis() + delay, kind, a, b, door, 0, false, 0 };
+            ev = Ev { millis() + delay, kind, a, b, door, 0, false, 0, 0 };
             return &ev;
         }
     }
@@ -152,6 +152,23 @@ bool FakeSecplus2::schedule_packet_(uint32_t delay, uint16_t cmd, uint8_t byte1,
     if (ev != nullptr)
         ev->cmd = cmd;
     return ev != nullptr;
+}
+
+bool FakeSecplus2::ttc_count_ev_(uint32_t delay, EvKind kind, uint16_t cmd, uint8_t a, uint8_t b)
+{
+    Ev* ev = this->schedule_(delay, kind, a, b, false);
+    if (ev == nullptr)
+        return false;
+    ev->cmd = cmd;
+    ev->gen = this->ttc_gen_;
+    return true;
+}
+
+void FakeSecplus2::ttc_end_count_()
+{
+    this->ttc_phase_ = 0;
+    if (++this->ttc_gen_ == 0)
+        this->ttc_gen_ = 1;
 }
 
 void FakeSecplus2::cancel_plan()
@@ -174,6 +191,10 @@ void FakeSecplus2::end_case()
 
 bool FakeSecplus2::fire_(Ev& ev)
 {
+    if (ev.gen != 0 && ev.gen != this->ttc_gen_) {
+        ESP_LOGI(TAG, "ttc: event %u (a=%02x) dropped: its count ended", ev.kind, ev.a);
+        return true;
+    }
     switch (ev.kind) {
     case EV_STATUS: {
         uint8_t door = ev.a == 0xff ? this->door_ : ev.a;
@@ -467,11 +488,16 @@ void FakeSecplus2::door_action_(uint8_t action)
                 return;
             ESP_LOGI(TAG, "model: STOP at rest, repeating %s", door_name(this->door_));
         }
+        // a press ends the closing alert; a stopped move ends a count started just before OPEN
+        if (this->ttc_phase_ == 2 || (moving && this->ttc_phase_ != 0))
+            this->ttc_stop_(TTC_READY, 0);
         return;
     }
     const bool opening = action == 1;
     if ((opening && (this->door_ == 1 || this->moving_ > 0)) || (!opening && (this->door_ == 2 || this->moving_ < 0))) {
         ESP_LOGI(TAG, "model: %s ignored (door %s)", ACTIONS[action], door_name(this->door_));
+        if (this->ttc_phase_ == 2)
+            this->ttc_stop_(TTC_READY, 0);
         return;
     }
     this->start_move_(opening);
@@ -497,16 +523,17 @@ bool FakeSecplus2::ttc_answered_() const
 void FakeSecplus2::ttc_start_(uint32_t delay)
 {
     const uint32_t t0 = millis() + delay;
+    this->ttc_end_count_(); // a new count: anything left from the last one is stale
     this->ttc_phase_ = 1;
     this->ttc_wall_answered_ = false;
     this->ttc_near_check_ = false;
     this->ttc_zero_ms_ = t0 + (uint32_t)this->ttc_limit_ * TTC_MINUTE_MS / 60;
     this->ttc_next_ms_ = t0 + TTC_MINUTE_MS;
     this->ttc_next_value_ = this->ttc_limit_ > 60 ? this->ttc_limit_ - 60 : 0;
-    bool queued = this->schedule_packet_(delay, 0x40a, this->ttc_limit_ >> 8, this->ttc_limit_ & 0xff)
-        && this->schedule_packet_(delay + TTC_CHECK_MS, 0x0a0, 0, 0);
+    bool queued = this->ttc_count_ev_(delay, EV_PACKET, 0x40a, this->ttc_limit_ >> 8, this->ttc_limit_ & 0xff)
+        && this->ttc_count_ev_(delay + TTC_CHECK_MS, EV_PACKET, 0x0a0, 0, 0);
     if (queued && !this->ttc_skip_counting_report_)
-        queued = this->schedule_(delay + TTC_COUNTING_MS, EV_TTC_STATE, TTC_COUNTING, 0, false);
+        queued = this->ttc_count_ev_(delay + TTC_COUNTING_MS, EV_TTC_STATE, 0, TTC_COUNTING, 0);
     if (!queued)
         ESP_LOGE(TAG, "ttc: countdown start dropped (event queue full)");
     ESP_LOGI(TAG, "ttc: counting %us, zero in %u ms%s", this->ttc_limit_, (unsigned)(this->ttc_zero_ms_ - millis()),
@@ -516,7 +543,7 @@ void FakeSecplus2::ttc_start_(uint32_t delay)
 // The count ends without a close: report the state after it
 void FakeSecplus2::ttc_stop_(uint8_t report, uint32_t delay)
 {
-    this->ttc_phase_ = 0;
+    this->ttc_end_count_();
     if (!this->schedule_(delay, EV_TTC_STATE, report, 0, false))
         ESP_LOGE(TAG, "ttc: state report dropped (event queue full)");
 }
@@ -538,29 +565,32 @@ void FakeSecplus2::ttc_loop_(uint32_t now)
     if (this->ttc_phase_ != 1)
         return;
     if (this->ttc_next_value_ != 0 && (int32_t)(now - this->ttc_next_ms_) >= 0) {
-        if (!this->schedule_packet_(0, 0x40a, this->ttc_next_value_ >> 8, this->ttc_next_value_ & 0xff))
+        if (!this->ttc_count_ev_(0, EV_PACKET, 0x40a, this->ttc_next_value_ >> 8, this->ttc_next_value_ & 0xff))
             ESP_LOGE(TAG, "ttc: countdown dropped (event queue full)");
         this->ttc_next_value_ = this->ttc_next_value_ > 60 ? this->ttc_next_value_ - 60 : 0;
         this->ttc_next_ms_ += TTC_MINUTE_MS;
     }
     if (!this->ttc_near_check_ && !this->ttc_answered_() && (int32_t)(now - (this->ttc_zero_ms_ - TTC_NEAR_CHECK_MS)) >= 0) {
         this->ttc_near_check_ = true;
-        if (!this->schedule_packet_(0, 0x0a0, 0, 0))
+        if (!this->ttc_count_ev_(0, EV_PACKET, 0x0a0, 0, 0))
             ESP_LOGE(TAG, "ttc: check dropped (event queue full)");
         ESP_LOGI(TAG, "ttc: check again before zero (not answered yet)");
     }
     if ((int32_t)(now - this->ttc_zero_ms_) < 0)
         return;
     // zero: the countdown twice, then the closing alert, or Disabled if no wall control answered
-    bool queued = this->schedule_packet_(0, 0x40a, 0, 0) && this->schedule_packet_(80, 0x40a, 0, 0);
-    if (this->ttc_answered_()) {
+    const bool answered = this->ttc_answered_();
+    if (!answered) {
+        this->ttc_disabled_ = true;
+        this->ttc_stop_(TTC_DISABLED, 155); // first: the zeros below belong to the count after it
+    }
+    bool queued = this->ttc_count_ev_(0, EV_PACKET, 0x40a, 0, 0) && this->ttc_count_ev_(80, EV_PACKET, 0x40a, 0, 0);
+    if (answered) {
         this->ttc_phase_ = 2;
         this->ttc_alert_end_ms_ = now + 155 + TTC_ALERT_MS;
-        queued = queued && this->schedule_(155, EV_TTC_STATE, TTC_CLOSING_ALERT, 0, false);
+        queued = queued && this->ttc_count_ev_(155, EV_TTC_STATE, 0, TTC_CLOSING_ALERT, 0);
         ESP_LOGI(TAG, "ttc: zero, answered: closing alert then close");
     } else {
-        this->ttc_disabled_ = true;
-        this->ttc_stop_(TTC_DISABLED, 155);
         ESP_LOGI(TAG, "ttc: zero, never answered: auto close disabled, the door stays open");
     }
     if (!queued)
@@ -588,9 +618,8 @@ void FakeSecplus2::handle_ttc_(uint32_t id, uint16_t cmd, uint8_t byte1, uint8_t
     case 0x400: // TTC_GET_LIMIT
         queued = this->ttc_limit_reply_();
         break;
-    case 0x402: // TTC_SET_LIMIT: the limit, then the state
-        this->set_ttc_limit((byte1 << 8) | byte2);
-        queued = this->ttc_limit_reply_() && this->schedule_(TTC_REPLY_MS + 60, EV_TTC_STATE, 0, 0, false);
+    case 0x402: // TTC_SET_LIMIT
+        queued = this->ttc_set_reported_((byte1 << 8) | byte2);
         break;
     case 0x408: // TTC_ACTION: 4 toggles hold, 5 turns auto close off
         if (byte1 == 0x05) {
@@ -638,17 +667,23 @@ void FakeSecplus2::set_ttc_limit(int seconds)
     ESP_LOGI(TAG, "ttc: limit %us", (unsigned)this->ttc_limit_);
     // Off ends a running count or alert; a new nonzero limit applies to the next count
     if (this->ttc_disabled_ && this->ttc_phase_ != 0) {
-        this->ttc_phase_ = 0;
+        this->ttc_end_count_();
         ESP_LOGI(TAG, "ttc: count ended by limit 0");
     }
 }
 
-// A limit set at the opener (the API action): report the state, as after TTC_SET_LIMIT
-void FakeSecplus2::set_ttc_limit_from_wall(int seconds)
+// The limit, then TTC_LIMIT and the state, as the opener answers TTC_SET_LIMIT
+bool FakeSecplus2::ttc_set_reported_(int seconds)
 {
     this->set_ttc_limit(seconds);
-    if (!this->schedule_(TTC_REPLY_MS, EV_TTC_STATE, 0, 0, false))
-        ESP_LOGE(TAG, "ttc: state report dropped (event queue full)");
+    return this->ttc_limit_reply_() && this->schedule_(TTC_REPLY_MS + 60, EV_TTC_STATE, 0, 0, false);
+}
+
+// A limit set at the opener (the API action): reported as after TTC_SET_LIMIT
+void FakeSecplus2::set_ttc_limit_from_wall(int seconds)
+{
+    if (!this->ttc_set_reported_(seconds))
+        ESP_LOGE(TAG, "ttc: limit and state reports dropped (event queue full)");
 }
 
 // Hold stops a count (Holding); releasing it with the door open starts a new count
