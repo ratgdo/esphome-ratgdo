@@ -909,10 +909,12 @@ def test_position_from_open_that_returns_to_the_open_limit_sends_no_stop(
     assert dry.state == "OPEN", dry.trace(m)
 
 
-def closing_in_the_release_gap(dc: Door) -> Door:
+def closing_in_the_release_gap(dc: Door, press: str = "stop") -> Door:
     """Close from a count of 10 or more: the encoder counts CLOSING 50 ms into the 100 ms gap
-    after the Close press releases, and a Stop 10 ms later waits out the rest of it."""
-    return dc.close().steps(6, -1, 100).wait(50).steps(1, -1).wait(10).stop()
+    after the Close press releases, and a `press` (a Door method) 10 ms later waits out the rest
+    of it."""
+    dc.close().steps(6, -1, 100).wait(50).steps(1, -1).wait(10)
+    return getattr(dc, press)()
 
 
 def test_obstruction_calls_off_a_stop_waiting_for_the_close_press(dry: Door) -> None:
@@ -964,9 +966,8 @@ def test_obstruction_at_the_closed_limit_leaves_a_waiting_open(dry: Door) -> Non
     so a beam break in the release gap reverses nothing. It reads CLOSED, and the Open goes out.
     """
     dry.discrete_pins().durations(10, 10).obstruction_sensor().open_limit(True)
-    dry.open_limit(False).wait(9700).stop().wait(
-        3000
-    )  # stopped just above the closed end
+    # stopped just above the closed end
+    dry.open_limit(False).wait(9700).stop().wait(3000)
     m = dry.mark()
     dry.close().wait(100).open()  # the Open waits for the Close press
     dry.wait(200).close_limit(True)
@@ -1040,7 +1041,7 @@ def test_a_reversal_that_calls_off_a_waiting_open_still_learns_the_open_end(
     dc.load(0, 0, 10, True, False)
     dc.obstruction_sensor().discrete_pins(controls)
     m = dc.mark()
-    dc.close().steps(6, -1, 100).wait(50).steps(1, -1).wait(10).open()
+    closing_in_the_release_gap(dc, "open")
     dc.wait(20).trip_obstruction()
     dc.wait(30).steps(4, +1, 150)
     for gap in (300, 500):
@@ -1061,7 +1062,7 @@ def test_an_open_waiting_for_the_close_press_reverses_and_learns_the_open_end(
     dc.load(0, 0, 60, True, False)
     dc.obstruction_sensor().discrete_pins()
     m = dc.mark()
-    dc.close().steps(6, -1, 100).wait(50).steps(1, -1).wait(10).open()
+    closing_in_the_release_gap(dc, "open")
     dc.wait(300).steps(40, +1, 150).soft_stop(+1).wait(6000)
     assert dc.actions(m) == ["CLOSE", "OPEN"], dc.trace(m)
     assert dc.calibration == (0, 99, 99, True, True), dc.trace(m)
@@ -1099,10 +1100,9 @@ def test_obstruction_calls_off_an_open_waiting_to_run_again(dry: Door) -> None:
     and runs again once that press releases. The beam breaks before then: the opener reverses
     the door up itself, so the Open's second press would only stop it. It is called off.
     """
-    dry.durations(10, 10).obstruction_sensor()
-    dry.stop_reverses_while_closing().close_limit(True).close_limit(False).wait(
-        3000
-    )  # opening
+    dry.durations(10, 10).obstruction_sensor().stop_reverses_while_closing()
+    # opening
+    dry.close_limit(True).close_limit(False).wait(3000)
     m = dry.mark()
     dry.stop().wait(3000).open().wait(300)
     assert dry.state == "CLOSING", dry.trace(m)

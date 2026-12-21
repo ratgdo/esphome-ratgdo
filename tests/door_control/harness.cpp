@@ -1249,14 +1249,6 @@ void dc_dry_stop_reverses_while_closing(FakeHost* h, int on)
     h->flags_.stop_reverses_while_closing = on != 0;
 #endif
 }
-// obstruction_loop()'s whole check of a dry contact sensor that counted pulses in the last 50 ms:
-// the beam break rate check, then the obstruction state it shows (the line reads high, obstructed,
-// when no pulse came)
-void dc_dry_sensor_check(FakeHost* h, uint32_t pulses)
-{
-    const bool beam_break = h->protocol_.beam_break(pulses, 50, true);
-    h->obstruction_check(beam_break, pulses, true, esphome::millis(), []() { return true; });
-}
 // An obstruction check, as obstruction_loop() passes it on
 int dc_dry_beam_break(FakeHost* h, uint32_t pulses, uint32_t elapsed_ms, int awake)
 {

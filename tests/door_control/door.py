@@ -112,7 +112,6 @@ DRYCONTACT_ONLY = {
     "dc_dry_discrete_pins",
     "dc_dry_stop_reverses_while_closing",
     "dc_dry_beam_break",
-    "dc_dry_sensor_check",
     "dc_dry_const",
 }
 ENCODER_ONLY = {
@@ -282,7 +281,6 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
         "dc_dry_stop_reverses_while_closing": ([h, ctypes.c_int], None),
         "dc_dry_const": ([ctypes.c_char_p], ctypes.c_int),
-        "dc_dry_sensor_check": ([h, ctypes.c_uint32], None),
         "dc_dry_beam_break": (
             [h, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int],
             ctypes.c_int,
@@ -482,10 +480,7 @@ class Door:
     def soft_stop_steps(self, n: int, direction: int) -> Door:
         """n steps at a real door's pace: 150 ms apart, then the soft-stop slowdown into the end
         (SOFT_STOP_GAPS), starting now."""
-        self.steps(n - len(SOFT_STOP_GAPS), direction, 150)
-        for gap in SOFT_STOP_GAPS:
-            self.wait(gap).steps(1, direction)
-        return self
+        return self.steps(n - len(SOFT_STOP_GAPS), direction, 150).soft_stop(direction)
 
     def open(self) -> Door:
         return self._call(self.lib.dc_open)
@@ -747,7 +742,9 @@ class Door:
         the door (DoorControl::pin_obstruction())."""
         for count in pulses:
             self.wait(50)
-            self._call(self.lib.dc_dry_sensor_check, count)
+            # the line reads high (obstructed) when no pulse came
+            beam_break = self.beam_break(count)
+            self._call(self.lib.dc_obstruction_check, int(beam_break), count, 1, 1)
         return self
 
     def discrete_pins(self, controls: bool = True) -> Door:
