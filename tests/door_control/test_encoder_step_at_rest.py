@@ -142,6 +142,31 @@ def test_stop_in_the_first_steps_after_a_reset_shows_a_stop(
     assert dc.calibration[3:] == (False, False), dc.trace(m)
 
 
+@CASES
+def test_three_quick_steps_into_an_end_learn_it_on_the_next_full_move(
+    dc: Door, case: EndStep
+) -> None:
+    """Stopped three steps short of an end not learned yet, and then moved on into it: too short to
+    tell from a wobble, so it teaches nothing. A full move into that end does."""
+    _reset_at_rest(dc, case)
+    dc.steps(97, case.away, 150).stop().wait(AT_REST_MS)
+    assert dc.state == "STOPPED"
+    m = dc.mark()
+    dc.steps(3, case.away, 100).wait(AT_REST_MS)
+    assert dc.states(m) == [], dc.trace(m)
+    assert dc.calibration[3:] == (False, False), dc.trace(m)
+    dc.soft_stop_steps(100, -case.away).wait(AT_REST_MS)
+    dc.soft_stop_steps(100, case.away).wait(AT_REST_MS)
+    assert dc.state == case.other, dc.trace(m)
+    assert dc.calibration == (
+        min(0, 100 * case.away),
+        max(0, 100 * case.away),
+        100 * case.away,
+        True,
+        True,
+    )
+
+
 def test_first_step_ever_learns_no_end(dc: Door) -> None:
     """A new board knows no state and no end."""
     dc.load(0, 0, 0, False, False)

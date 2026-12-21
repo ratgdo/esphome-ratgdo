@@ -986,7 +986,8 @@ int dc_read_command(FakeHost* h) { return h->protocol_.read_command().has_value(
 // What Secplus1::transmit_byte() leaves behind: byte was sent, with the bytes now unread ahead of its echo
 void dc_sp1_expect_echo(FakeHost* h, int byte)
 {
-    h->protocol_.echo_after_ = static_cast<uint8_t>(h->protocol_.uart_.available());
+    const int waiting = h->protocol_.uart_.available();
+    h->protocol_.echo_after_ = waiting > UINT8_MAX ? UINT8_MAX : waiting;
     h->protocol_.echo_byte_ = static_cast<uint8_t>(byte);
 }
 #endif

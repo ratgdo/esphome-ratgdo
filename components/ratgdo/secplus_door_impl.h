@@ -19,12 +19,11 @@ void SecplusSharedHooks::door_state_changing(Door& door, DoorState state, uint32
     if (door.encoder_sensor_ != nullptr) {
         const bool moving = state == DoorState::OPENING || state == DoorState::CLOSING;
         if (moving) {
-            // Only a direction from this move counts. The opener can report a move before its first
-            // step, and the direction latched is then the last move's: the one it reversed, or the one
-            // that brought the door to rest, as the stopped watchdog can wait longer than the pause
-            // before the next move. The first steps of a reversal do not flip the latch yet either
-            const int8_t reported = door.encoder_.reported_dir;
-            if (reported != ENC_DIR_MOVING && door.encoder_.travel_dir != reported && door.encoder_.travel_dir != 0
+            // Only a direction from this move counts (encoder_direction_reported()). The opener can report
+            // a move before its first step, and the direction latched is then the last move's: the one
+            // it reversed, or the one that brought the door to rest, as the stopped watchdog can wait
+            // longer than the pause before the next move
+            if (door.encoder_.dir_new && door.encoder_.travel_dir != 0
                 && door.encoder_.last_dir == door.encoder_.travel_dir && now - door.encoder_.last_step_ms <= ENC_STOPPED_WATCHDOG_MS) {
                 bool enc_is_opening = (door.encoder_.travel_dir > 0) ? !door.encoder_.reverse : door.encoder_.reverse;
                 bool proto_is_opening = (state == DoorState::OPENING);
@@ -40,11 +39,21 @@ void SecplusSharedHooks::door_state_changing(Door& door, DoorState state, uint32
                 decltype(door.protocol_)::encoder_direction_learned(door, enc_is_opening != proto_is_opening);
             }
         }
-        // Not for a state only the encoder shows (the door moved by hand): the opener's report of that
-        // move can still come, and teach the direction
-        if (state == door.protocol_door_state_) {
-            door.encoder_.reported_dir = moving ? ENC_DIR_MOVING : door.encoder_.travel_dir;
-        }
+    }
+#endif
+}
+
+template <typename Door>
+void SecplusSharedHooks::encoder_direction_reported(Door& door, DoorState state)
+{
+#ifdef RATGDO_USE_ENCODER
+    // protocol_door_state_ still has the opener's last report. The direction stays new only for a move
+    // from rest: one latched before a report at rest is the ended move's, and in a reversal it can be
+    // either move's, as its first steps do not flip the latch yet
+    const DoorState last = door.protocol_door_state_;
+    const auto moving = [](DoorState s) { return s == DoorState::OPENING || s == DoorState::CLOSING; };
+    if (state != last && (!moving(state) || moving(last))) {
+        door.encoder_.dir_new = false;
     }
 #endif
 }

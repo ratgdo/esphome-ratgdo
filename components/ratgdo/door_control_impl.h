@@ -828,6 +828,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
     if (this->host_()->encoder_.travel_dir == 0) {
         this->host_()->encoder_.travel_dir = this->host_()->encoder_.last_dir; // first step of a new move
         this->host_()->encoder_.reverse_count = 0;
+        protocol_t<>::encoder_direction_latched(*this->host_());
         if constexpr (protocol_t<>::ENCODER_IS_ONLY_DOOR_SOURCE) {
             if (this->host_()->door_pending_ != DoorPending::NONE && this->host_()->door_pending_ != DoorPending::STOP) {
                 // A command queued while the door was at rest kept a bounded expiry; now that the door
@@ -839,6 +840,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
         if (++this->host_()->encoder_.reverse_count >= ENC_DIRECTION_CHANGE_THRESHOLD) {
             this->host_()->encoder_.travel_dir = this->host_()->encoder_.last_dir; // confirmed real reversal
             this->host_()->encoder_.reverse_count = 0;
+            protocol_t<>::encoder_direction_latched(*this->host_());
         }
     } else {
         this->host_()->encoder_.reverse_count = 0; // step agrees with dominant direction; reset counter
@@ -929,7 +931,8 @@ void DoorControl<Host>::check_encoder_stopped()
 
     // How long this move's door can coast after a STOP: the watchdog's own wait, before it resets
     const uint32_t coast_ms = this->encoder_stopped_ms_();
-    // A real move's largest gap times the next move's first step; a wobble's few quick steps do not
+    // A real move's largest gap times the next move's first step; a wobble's few steps do not, and while
+    // calibrating they learn no end
     const bool wobble = this->host_()->encoder_.move_gaps < ENC_MIN_MOVE_GAPS;
     if (!wobble) {
         this->host_()->encoder_.last_move_gap_ms = this->host_()->encoder_.move_gap_ms;

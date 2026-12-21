@@ -69,6 +69,7 @@ optional<Command> Secplus2Receive<Host>::read_command()
             if (this->host_()->rx_byte_count_ == PACKET_LENGTH) {
                 this->host_()->flags_.rx_reading_msg = false;
                 this->host_()->rx_byte_count_ = 0;
+                this->host_()->rx_msg_start_ = 0;
                 this->host_()->print_packet(LOG_STR("Received packet"), this->host_()->rx_packet_);
                 return this->host_()->decode_packet(this->host_()->rx_packet_);
             }
@@ -81,6 +82,7 @@ optional<Command> Secplus2Receive<Host>::read_command()
             ESP_LOGW(TAG, "Discard incomplete packet, length: %d", this->host_()->rx_byte_count_);
             this->host_()->flags_.rx_reading_msg = false;
             this->host_()->rx_byte_count_ = 0;
+            this->host_()->rx_msg_start_ = 0;
         }
     }
 

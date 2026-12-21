@@ -110,7 +110,8 @@ DoorState Secplus2Door<Host>::door_state_received(Door& door, DoorState door_sta
     }
     if (from_opener) {
         press_answered_(door, door_state); // a state from the encoder count is not the opener's answer
-        return closed_mark_shown_(door, door_state);
+        door_state = closed_mark_shown_(door, door_state);
+        encoder_direction_reported(door, door_state);
     }
     return door_state;
 }

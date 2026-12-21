@@ -37,8 +37,7 @@ struct EncoderTracker {
     uint8_t dir_known : 1 { 0 }; // reverse learned from a move, now or before the boot
 #endif
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
-    // travel_dir as the opener last reported the door at rest, or SecplusSharedHooks::ENC_DIR_MOVING
-    int8_t reported_dir : 2 { 0 };
+    uint8_t dir_new : 1 { 0 }; // travel_dir was latched since the opener's last report
 #endif
 #ifdef PROTOCOL_DRYCONTACT
     // intended_dir as the last press went out: a waiting press called off leaves it so
