@@ -10,7 +10,7 @@
 // millis(), clamp(), round(), DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN, DOOR_STATE_CALLBACK_TIMEOUT, MIN_POSITION_MOVE_MS
 // and RATGDOEncoderSettings. Through Host it also calls ESPHome-shaped members:
 // encoder_sensor_->publish_state(), encoder_pref_.save(), set_timeout(), cancel_timeout() and
-// obstruction_state (Security+ 1.0: obstruction_opener_ms_ and two flags_ bits too).
+// obstruction_state.
 //
 // The build switches select the code as on the device: one of PROTOCOL_SECPLUSV2,
 // PROTOCOL_SECPLUSV1 or PROTOCOL_DRYCONTACT, plus RATGDO_USE_ENCODER and RATGDO_USE_CLOSING_DELAY
@@ -1151,71 +1151,8 @@ void DoorControl<Host>::pin_obstruction(const bool obstructed)
     if (!obstructed) {
         this->host_()->flags_.obstruction_sensor_detected = true;
     }
-#ifdef PROTOCOL_SECPLUSV1
-    this->host_()->flags_.obstruction_pin = obstructed;
-    this->host_()->obstruction_state = this->obstruction_shown_();
-#else
-    this->host_()->obstruction_state = obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
-#endif
+    this->host_()->obstruction_state = protocol_t<>::pin_obstruction_state(*this->host_(), obstructed);
 }
-
-#ifdef PROTOCOL_SECPLUSV1
-template <typename Host>
-void DoorControl<Host>::opener_obstruction(const ObstructionState obstruction_state)
-{
-    this->host_()->flags_.obstruction_opener = obstruction_state == ObstructionState::OBSTRUCTED;
-    this->host_()->obstruction_opener_ms_ = static_cast<uint16_t>(millis());
-    if (!this->host_()->flags_.obstruction_sensor_detected) {
-        this->host_()->received(obstruction_state);
-    }
-    this->publish_obstruction_sources_();
-}
-
-template <typename Host>
-void DoorControl<Host>::age_opener_obstruction_(const uint32_t now)
-{
-    // 16 bits wrap after 65 s; checked every OBSTRUCTION_CHECK_PERIOD, long before
-    if (this->host_()->flags_.obstruction_opener && static_cast<uint16_t>(now - this->host_()->obstruction_opener_ms_) >= OPENER_FRESH_MS) {
-        this->host_()->flags_.obstruction_opener = false;
-        this->publish_obstruction_sources_();
-    }
-}
-
-template <typename Host>
-void DoorControl<Host>::drop_opener_obstruction()
-{
-    if (this->host_()->flags_.obstruction_opener) {
-        this->host_()->flags_.obstruction_opener = false;
-        this->publish_obstruction_sources_();
-    }
-}
-
-// The wait behind a STOP restarts rather than moving back by the slot (the scheduler gives no time
-// left, and a deadline would cost RAM): it ends DOOR_STATE_CALLBACK_TIMEOUT after the last byte the
-// queue put in a poll's place, which leaves time for two polls once the queue drains. Only a byte
-// sent restarts it, and bytes come only from presses, so it outlasts that only while presses keep
-// coming; the queue drains a few slots after they stop. A bare STOP keeps its first expiry, as in
-// set_pending_()
-template <typename Host>
-void DoorControl<Host>::poll_slot_taken()
-{
-    const DoorPending pending = this->host_()->door_pending_;
-    if (pending != DoorPending::NONE && pending != DoorPending::STOP) {
-        this->arm_pending_expiry_();
-    }
-    if (this->host_()->flags_.obstruction_opener) {
-        this->host_()->obstruction_opener_ms_ = static_cast<uint16_t>(millis());
-    }
-}
-
-template <typename Host>
-void DoorControl<Host>::publish_obstruction_sources_()
-{
-    if (this->host_()->flags_.obstruction_sensor_detected) {
-        this->host_()->obstruction_state = this->obstruction_shown_();
-    }
-}
-#endif
 
 } // namespace esphome::ratgdo
 

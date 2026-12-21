@@ -777,3 +777,20 @@ template bool dry_contact::DryContactDoor<ProtocolImpl>::correction_goes_way(RAT
 #endif
 } // namespace esphome::ratgdo
 #endif
+
+// Secplus1Door's obstruction sources, compiled here with DoorControl, which they call
+// (secplus1_obstruction_impl.h)
+#ifdef PROTOCOL_SECPLUSV1
+#define RATGDO_SECPLUS1_OBSTRUCTION_IMPL
+#include "secplus1_obstruction_impl.h"
+
+namespace esphome::ratgdo {
+// secplus1.cpp calls the first three; the others stay out of line, as when they were DoorControl's
+template void secplus1::Secplus1Door<ProtocolImpl>::opener_obstruction(RATGDOComponent&, ObstructionState);
+template void secplus1::Secplus1Door<ProtocolImpl>::drop_opener_obstruction(RATGDOComponent&);
+template void secplus1::Secplus1Door<ProtocolImpl>::poll_slot_taken(RATGDOComponent&);
+template void secplus1::Secplus1Door<ProtocolImpl>::age_opener_obstruction_(RATGDOComponent&, uint32_t);
+template ObstructionState secplus1::Secplus1Door<ProtocolImpl>::obstruction_shown_(RATGDOComponent&);
+template void secplus1::Secplus1Door<ProtocolImpl>::publish_obstruction_sources_(RATGDOComponent&);
+} // namespace esphome::ratgdo
+#endif

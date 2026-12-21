@@ -117,6 +117,11 @@ public:
     template <typename Door>
     static bool encoder_off_the_bottom(Door& door);
     // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusSharedHooks (secplus_door.h)
+    // A beam pin reading is shown as it is: no other source counts with it, and none ages out
+    template <typename Door>
+    static void obstruction_checked(Door&, uint32_t) { }
+    template <typename Door>
+    static ObstructionState pin_obstruction_state(Door&, bool obstructed) { return obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR; }
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;

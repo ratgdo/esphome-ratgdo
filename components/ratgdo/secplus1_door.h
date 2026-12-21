@@ -80,7 +80,8 @@ static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING, "a l
 // The door command sequencing, door status, received command and wall panel emulation handling
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
-// Secplus1 on the device. The state still lives in Host, apart from the light settle state. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp.
+// Secplus1 on the device. The state still lives in Host, apart from the light settle state. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp;
+// the obstruction sources' are in secplus1_obstruction_impl.h, compiled once in ratgdo.cpp.
 template <typename Host>
 class Secplus1Door : public SecplusSharedHooks {
 public:
@@ -148,6 +149,29 @@ public:
     template <typename Door>
     static bool encoder_off_the_bottom(Door&) { return false; }
     // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusSharedHooks (secplus_door.h)
+    // Security+ 1.0 shows OBSTRUCTED when the beam pin or the opener's fresh answer to the wall
+    // panel's 0x39 poll says so, CLEAR when both clear (secplus1_obstruction_impl.h)
+    // On every obstruction check, a pin reading or not: the opener's answer ages out
+    template <typename Door>
+    [[gnu::always_inline]] static inline void obstruction_checked(Door& door, uint32_t now);
+    // A pin reading: what it and the opener's answer say together
+    template <typename Door>
+    [[gnu::always_inline]] static inline ObstructionState pin_obstruction_state(Door& door, bool obstructed);
+
+    // How long the opener's OBSTRUCTED answer counts once its polls stop: polls come every 750 ms,
+    // and a queued byte holding one off renews it (poll_slot_taken())
+    static constexpr uint16_t OPENER_FRESH_MS = 2000;
+    // The opener's answer to the 0x39 poll, asked every poll cycle
+    template <typename Door>
+    static void opener_obstruction(Door& door, ObstructionState obstruction_state);
+    // The polls that renew the opener's answer stopped (a sync, or a 0x37 panel took over): forget it
+    template <typename Door>
+    static void drop_opener_obstruction(Door& door);
+    // The emulated panel sent a queued byte in a poll's place, so the polls come a slot later: what
+    // waits behind a STOP waits from this slot for the polls that confirm its answer, and the
+    // opener's 0x39 answer stays fresh until its poll goes out
+    template <typename Door>
+    static void poll_slot_taken(Door& door);
 
     void set_door_moving(bool moving);
     void set_door_state_expiry();
@@ -187,6 +211,14 @@ public:
     }
 
 protected:
+    template <typename Door>
+    static void age_opener_obstruction_(Door& door, uint32_t now);
+    // What the beam pin and the opener's answer say together
+    template <typename Door>
+    static ObstructionState obstruction_shown_(Door& door);
+    // Once the pin is detected, show obstruction_shown_()
+    template <typename Door>
+    static void publish_obstruction_sources_(Door& door);
     void toggle_door();
     // A QUERY_DOOR_STATUS response from the opener
     void door_status_received(uint8_t resp);

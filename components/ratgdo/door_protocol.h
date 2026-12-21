@@ -28,7 +28,7 @@ concept DoorProtocolWaits
 template <typename T, typename Door>
 concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction action, const DoorAction command, const DoorAction press, const DoorAction cancelled,
                                    const DoorState state, const DoorState before, const DoorState in_motion, const DoorPending next, const bool from_opener, const bool calibrated, const bool flipped, const float delta,
-                                   const float position, const uint32_t now_ms, uint32_t& expiry_ms, const uint8_t min_calibrated, const int8_t effective_dir) {
+                                   const float position, const uint32_t now_ms, uint32_t& expiry_ms, const uint8_t min_calibrated, const int8_t effective_dir, const bool obstructed) {
     // A press that sends nothing: the protocol drops what an earlier press left under way
     { protocol.door_press_skipped() } -> std::same_as<void>;
     // Whether OPEN or CLOSE drives an opener input of its own; otherwise a press is the one button
@@ -101,6 +101,12 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     { T::encoder_direction_known(door) } -> std::same_as<bool>;
     { T::encoder_direction_loaded(door, min_calibrated) } -> std::same_as<void>;
     { T::encoder_off_the_bottom(door) } -> std::same_as<bool>;
+
+    // The obstruction sensor on the beam pin, checked every OBSTRUCTION_CHECK_PERIOD. Each check, a
+    // pin reading or not (now)
+    { T::obstruction_checked(door, now_ms) } -> std::same_as<void>;
+    // A pin reading, broken (obstructed) or clear: the state to show
+    { T::pin_obstruction_state(door, obstructed) } -> std::same_as<ObstructionState>;
 
     // A Close is sent as CLOSE, and the protocol picks its TOGGLE fallback as it goes out
     // (Secplus2Door::door_press_due()); otherwise close_action_() picks it before it is sent

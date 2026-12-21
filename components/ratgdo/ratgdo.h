@@ -233,6 +233,9 @@ using protocol::Result;
 
 class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
     friend class DoorControl<RATGDOComponent>;
+#ifdef PROTOCOL_SECPLUSV1
+    friend class secplus1::Secplus1Door<ProtocolImpl>; // its obstruction sources (secplus1_obstruction_impl.h)
+#endif
 #ifdef PROTOCOL_SECPLUSV2
     friend class secplus2::Secplus2Door<ProtocolImpl>; // its press tracking (secplus2_press_impl.h)
 #endif

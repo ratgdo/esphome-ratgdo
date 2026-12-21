@@ -184,6 +184,11 @@ public:
     [[gnu::always_inline]] static inline bool toggle_pending(Door& door);
     // No opener reports a direction: the Encoder Reverse switch sets it, and nothing more is saved
     static constexpr bool LEARNS_ENCODER_DIRECTION = false;
+    // A beam pin reading is shown as it is: no other source counts with it, and none ages out
+    template <typename Door>
+    static void obstruction_checked(Door&, uint32_t) { }
+    template <typename Door>
+    static ObstructionState pin_obstruction_state(Door&, bool obstructed) { return obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR; }
     template <typename Door>
     static void encoder_direction_learned(Door&, bool) { }
     template <typename Door>
