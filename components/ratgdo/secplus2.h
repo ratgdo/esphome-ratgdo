@@ -10,6 +10,7 @@
 #include "observable.h"
 #include "ratgdo_state.h"
 #include "secplus2_door.h"
+#include "secplus2_receive.h"
 #include "secplus2_ttc.h"
 
 namespace esphome::ratgdo {
@@ -18,13 +19,12 @@ class RATGDOComponent;
 
 namespace esphome::ratgdo::secplus2 {
 
-static const uint8_t PACKET_LENGTH = 19;
 static constexpr uint32_t STATUS_WATCHDOG_TIMEOUT = 360000; // 6 min. status updates are normally every ~5 min
 static constexpr uint32_t STATUS_WATCHDOG_POLL = 60000; // check once per minute
-typedef uint8_t WirePacket[PACKET_LENGTH];
 
-class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Ttc<Secplus2> {
+class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Receive<Secplus2>, public Secplus2Ttc<Secplus2> {
     friend class Secplus2Door<Secplus2>;
+    friend class Secplus2Receive<Secplus2>;
     friend class Secplus2Ttc<Secplus2>;
 
 public:
@@ -63,8 +63,6 @@ protected:
     void increment_rolling_code_counter(int delta = 1);
 
     void receive_();
-    optional<Command> read_command();
-    void start_rx_packet_(); // the sync sequence just read is the packet's first three bytes
     void handle_command(const Command& cmd);
 
     void encode_packet(Command cmd, uint32_t rolling_code, WirePacket& packet);

@@ -107,77 +107,6 @@ void Secplus2::start_status_watchdog()
     });
 }
 
-void Secplus2::start_rx_packet_()
-{
-    this->rx_packet_[0] = 0x55;
-    this->rx_packet_[1] = 0x01;
-    this->rx_packet_[2] = 0x00;
-    this->rx_byte_count_ = 3;
-}
-
-optional<Command> Secplus2::read_command()
-{
-    if (!this->flags_.rx_reading_msg) {
-        while (this->uart_.available()) {
-            uint8_t ser_byte = this->uart_.read();
-            this->rx_last_read_ = millis();
-
-            if (ser_byte != 0x55 && ser_byte != 0x01 && ser_byte != 0x00) {
-                {
-                    char hex[format_hex_pretty_size(1)];
-                    ESP_LOG1(TAG, "Ignoring byte (%d): %s", this->rx_byte_count_, format_hex_pretty_to(hex, &ser_byte, 1));
-                }
-                this->rx_byte_count_ = 0;
-                continue;
-            }
-            this->rx_msg_start_ = ((this->rx_msg_start_ << 8) | ser_byte) & 0xffffff;
-            this->rx_byte_count_++;
-
-            // if we are at the start of a message, capture the next 16 bytes
-            if (this->rx_msg_start_ == 0x550100) {
-                this->start_rx_packet_();
-                this->flags_.rx_reading_msg = true;
-                break;
-            }
-        }
-    }
-    if (this->flags_.rx_reading_msg) {
-        while (this->uart_.available()) {
-            uint8_t ser_byte = this->uart_.read();
-            this->rx_last_read_ = millis();
-            this->rx_packet_[this->rx_byte_count_] = ser_byte;
-            this->rx_byte_count_++;
-
-            this->rx_msg_start_ = ((this->rx_msg_start_ << 8) | ser_byte) & 0xffffff;
-            if (this->rx_msg_start_ == 0x550100) {
-                ESP_LOGD(TAG, "Sync sequence found mid-packet. Discarding %d bytes and restarting.", this->rx_byte_count_ - 3);
-                this->start_rx_packet_();
-                continue;
-            }
-
-            // ESP_LOG1(TAG, "Received byte (%d): %02X", this->rx_byte_count_, ser_byte);
-
-            if (this->rx_byte_count_ == PACKET_LENGTH) {
-                this->flags_.rx_reading_msg = false;
-                this->rx_byte_count_ = 0;
-                this->print_packet(LOG_STR("Received packet"), this->rx_packet_);
-                return this->decode_packet(this->rx_packet_);
-            }
-        }
-
-        if (millis() - this->rx_last_read_ > 100) {
-            // if we have a partial packet and it's been over 100ms since last byte was read,
-            // the rest is not coming (a full packet should be received in ~20ms),
-            // discard it so we can read the following packet correctly
-            ESP_LOGW(TAG, "Discard incomplete packet, length: %d", this->rx_byte_count_);
-            this->flags_.rx_reading_msg = false;
-            this->rx_byte_count_ = 0;
-        }
-    }
-
-    return { };
-}
-
 void Secplus2::print_packet(const esphome::LogString* prefix, const WirePacket& packet) const
 {
     constexpr size_t hex_size = format_hex_pretty_size(PACKET_LENGTH);
@@ -298,11 +227,15 @@ void Secplus2::set_client_id(uint32_t client_id)
 #include "secplus2_command_queue_impl.h"
 #define RATGDO_SECPLUS2_DOOR_IMPL
 #include "secplus2_door_impl.h"
+// Secplus2's packet reader (secplus2_receive.h)
+#define RATGDO_SECPLUS2_RECEIVE_IMPL
+#include "secplus2_receive_impl.h"
 #define RATGDO_SECPLUS2_TTC_IMPL
 #include "secplus2_ttc_impl.h"
 
 namespace esphome::ratgdo::secplus2 {
 template class Secplus2Door<Secplus2>;
+template class Secplus2Receive<Secplus2>;
 template class Secplus2Ttc<Secplus2>;
 } // namespace esphome::ratgdo::secplus2
 

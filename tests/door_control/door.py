@@ -46,6 +46,8 @@ VARIANTS = {
     "secplus2_delay": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus1": ["-DPROTOCOL_SECPLUSV1"],
     "secplus1_enc": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_USE_ENCODER"],
+    # The packet reader as on an ESP8266, whose software UART hears the bytes ratgdo sends
+    "secplus1_echo": ["-DPROTOCOL_SECPLUSV1", "-DECHO_HANDLING"],
     "secplus1_forced": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_FORCE_WALL_PANEL_EMULATION"],
 }
 
@@ -60,6 +62,8 @@ SECPLUS1_STATUS = {
 
 # Only present in builds with the matching switch
 CLOSING_DELAY_ONLY = {"dc_set_closing_delay"}
+ECHO_ONLY = {"dc_sp1_expect_echo"}
+SECPLUS_ONLY = {"dc_uart_rx", "dc_uart_unread", "dc_read_command"}
 SECPLUS1_ONLY = {
     "dc_sp1_status",
     "dc_sp1_set_0x37_panel",
@@ -227,6 +231,10 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
             [h, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int, ctypes.c_int],
             ctypes.c_int,
         ),
+        "dc_uart_rx": ([h, ctypes.c_int], None),
+        "dc_uart_unread": ([h], ctypes.c_int),
+        "dc_read_command": ([h], ctypes.c_int),
+        "dc_sp1_expect_echo": ([h, ctypes.c_int], None),
         "dc_sp1_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp2_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp1_status": ([h, ctypes.c_int], None),
@@ -309,7 +317,10 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
     if "-DPROTOCOL_DRYCONTACT" not in flags:
         absent |= DRYCONTACT_ONLY
     else:
+        absent |= SECPLUS_ONLY
         absent.add("dc_light")  # Security+ 1.0 and 2.0 build it; dry contact does not
+    if "-DECHO_HANDLING" not in flags:
+        absent |= ECHO_ONLY
     if "-DPROTOCOL_SECPLUSV2" not in flags:
         absent |= SECPLUS2_ONLY
     for name, (args, res) in sigs.items():
@@ -462,6 +473,31 @@ class Door:
         for gap in SOFT_STOP_GAPS:
             self.wait(gap).steps(1, direction)
         return self
+
+    # the packet readers
+    def uart(self, *data: int) -> Door:
+        """Bytes the UART receives, unread until read()."""
+        for byte in data:
+            self.lib.dc_uart_rx(self.h, byte)
+        return self
+
+    def read(self) -> str | None:
+        """One Secplus1 or Secplus2 read_command() call: the packet it returned, as hex, or None."""
+        mark = self.mark()
+        returned = self.lib.dc_read_command(self.h)
+        self._collect()
+        packets = [e.text for e in self.since(mark, "packet")]
+        assert len(packets) == returned
+        return packets[0] if packets else None
+
+    @property
+    def unread(self) -> int:
+        """Bytes still in the UART."""
+        return self.lib.dc_uart_unread(self.h)
+
+    def expect_echo(self, byte: int) -> Door:
+        """ESP8266, Security+ 1.0: ratgdo sent this byte, whose echo follows the bytes unread."""
+        return self._call(self.lib.dc_sp1_expect_echo, byte)
 
     def open(self) -> Door:
         return self._call(self.lib.dc_open)

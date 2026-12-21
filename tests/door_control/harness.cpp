@@ -4,6 +4,7 @@
 // it would send to the opener is an event, and the real DryContactDoor (dry_contact_door*.h) on dry
 // contact builds, where every pin it drives is an event, and the real Secplus2Door with Secplus2Ttc
 // (secplus2_door*.h, secplus2_ttc*.h) on Security+ 2.0 builds, where every packet it sends is an event.
+// The packet readers (secplus1_receive*.h, secplus2_receive*.h) read a fake UART the test feeds bytes.
 // Time only moves when the test calls dc_advance().
 
 // Codegen sets these from the entities a board has; the harness shows both unless a variant says
@@ -19,6 +20,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -40,6 +42,11 @@
 #include "text_sensor/ttc_close_at.h"
 #ifdef PROTOCOL_SECPLUSV1
 #include "secplus1_door.h"
+#ifdef ECHO_HANDLING // the reader as an ESP8266 has it; the rest of the build is not an ESP8266's
+#define USE_ESP8266
+#endif
+#include "secplus1_receive.h"
+#undef USE_ESP8266
 #include "secplus1_transmit.h"
 #include <queue>
 #endif
@@ -48,6 +55,7 @@
 #endif
 #ifdef PROTOCOL_SECPLUSV2
 #include "secplus2_door.h"
+#include "secplus2_receive.h"
 #include "secplus2_ttc.h"
 #endif
 
@@ -162,12 +170,35 @@ namespace ratgdo {
 
     class FakeHost;
 
+#ifndef PROTOCOL_DRYCONTACT
+    // What the packet reader uses of RatgdoUART: the bytes received and not read yet
+    struct FakeUart {
+        std::deque<uint8_t> rx;
+        int available() const { return static_cast<int>(this->rx.size()); }
+        uint8_t read()
+        {
+            const uint8_t byte = this->rx.front();
+            this->rx.pop_front();
+            return byte;
+        }
+    };
+    // A packet the reader completed is an event
+    template <size_t N>
+    void packet_event(const uint8_t (&packet)[N])
+    {
+        char hex[format_hex_pretty_size(N)];
+        event("packet %s", format_hex_pretty_to(hex, packet, N));
+    }
+#endif
+
 #ifdef PROTOCOL_SECPLUSV1
     // Secplus1 with the members its door sequencing, command handling, wall panel emulation and
-    // transmit queue use; the UART is a recorder
-    struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>, public secplus1::Secplus1Transmit<FakeProtocol> {
+    // transmit queue use, and its packet reader; bytes sent are recorded
+    struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>, public secplus1::Secplus1Receive<FakeProtocol>, public secplus1::Secplus1Transmit<FakeProtocol> {
         friend class secplus1::Secplus1Door<FakeProtocol>;
+        friend class secplus1::Secplus1Receive<FakeProtocol>;
         friend class secplus1::Secplus1Transmit<FakeProtocol>;
+        using secplus1::Secplus1Receive<FakeProtocol>::read_command;
         using secplus1::Secplus1Transmit<FakeProtocol>::toggle_lock;
         using secplus1::Secplus1Transmit<FakeProtocol>::transmit_if_due;
         using secplus1::Secplus1Door<FakeProtocol>::door_status_received;
@@ -189,7 +220,21 @@ namespace ratgdo {
             uint8_t door_moving : 1;
             uint8_t wall_panel_starting : 1;
             uint8_t is_0x37_panel : 1;
+            uint8_t rx_reading_msg : 1;
         } flags_ { };
+        FakeUart uart_;
+        secplus1::RxPacket rx_packet_ { };
+        uint16_t rx_byte_count_ { 0 };
+#ifdef ECHO_HANDLING
+        uint8_t echo_byte_ { 0 };
+        uint8_t echo_after_ { 0 };
+#endif
+        void print_rx_packet(const secplus1::RxPacket&) const { }
+        optional<secplus1::RxCommand> decode_packet(const secplus1::RxPacket& packet) const
+        {
+            packet_event(packet);
+            return secplus1::RxCommand { secplus1::to_CommandType(packet[0], secplus1::CommandType::UNKNOWN), packet[1] };
+        }
 
         uint32_t last_rx_ { 0 };
         uint32_t last_tx_ { 0 };
@@ -247,9 +292,11 @@ namespace ratgdo {
     // Secplus2 with the members its door commands, command queue and sync use. transmit_packet()
     // stands in for Secplus2::transmit_packet(): it fails while the line is busy (a collision, or no
     // opener), and otherwise records the packet with the code Secplus2Door gives it.
-    struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>, public secplus2::Secplus2Ttc<FakeProtocol> {
+    struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>, public secplus2::Secplus2Receive<FakeProtocol>, public secplus2::Secplus2Ttc<FakeProtocol> {
         friend class secplus2::Secplus2Door<FakeProtocol>;
+        friend class secplus2::Secplus2Receive<FakeProtocol>;
         friend class secplus2::Secplus2Ttc<FakeProtocol>;
+        using secplus2::Secplus2Receive<FakeProtocol>::read_command;
         using Door = secplus2::Secplus2Door<FakeProtocol>;
         using Ttc = secplus2::Secplus2Ttc<FakeProtocol>;
         using Door::count_received;
@@ -332,6 +379,23 @@ namespace ratgdo {
         std::vector<secplus2::Command> rx_waiting; // packets unread in the UART, oldest first
         bool rx_flood { false }; // each packet read is buffered again
         uint32_t rolling_code_ { 0 };
+
+        // The packet reader's
+        FakeUart uart_;
+        secplus2::WirePacket rx_packet_ { };
+        uint16_t rx_byte_count_ { 0 };
+        uint32_t rx_msg_start_ { 0 };
+        uint32_t rx_last_read_ { 0 };
+        struct {
+            uint8_t rx_reading_msg : 1;
+        } flags_ { };
+        void print_packet(const LogString*, const secplus2::WirePacket&) const { }
+        // Not decoded: any command tells the caller that a packet was read
+        optional<secplus2::Command> decode_packet(const secplus2::WirePacket& packet) const
+        {
+            packet_event(packet);
+            return secplus2::Command { secplus2::CommandType::GET_STATUS };
+        }
     };
 #else
 #error "no protocol selected"
@@ -770,6 +834,8 @@ template class DryContactDoor<FakeProtocol>;
 #ifdef PROTOCOL_SECPLUSV2
 #define RATGDO_SECPLUS2_COMMAND_QUEUE_IMPL
 #include "secplus2_command_queue_impl.h"
+#define RATGDO_SECPLUS2_RECEIVE_IMPL
+#include "secplus2_receive_impl.h"
 #define RATGDO_SECPLUS2_DOOR_IMPL
 #include "secplus2_door_impl.h"
 #define RATGDO_SECPLUS2_TTC_IMPL
@@ -779,11 +845,18 @@ template class DryContactDoor<FakeProtocol>;
 
 namespace esphome::ratgdo::secplus2 {
 template class Secplus2Door<FakeProtocol>;
+template class Secplus2Receive<FakeProtocol>;
 template class Secplus2Ttc<FakeProtocol>;
 }
 #endif
 
 #ifdef PROTOCOL_SECPLUSV1
+#define RATGDO_SECPLUS1_RECEIVE_IMPL
+#ifdef ECHO_HANDLING
+#define USE_ESP8266
+#endif
+#include "secplus1_receive_impl.h"
+#undef USE_ESP8266
 #define RATGDO_SECPLUS1_DOOR_IMPL
 #include "secplus1_door_impl.h"
 #define RATGDO_SECPLUS1_OBSTRUCTION_IMPL
@@ -794,6 +867,7 @@ template class Secplus2Ttc<FakeProtocol>;
 
 namespace esphome::ratgdo::secplus1 {
 template class Secplus1Door<FakeProtocol>;
+template class Secplus1Receive<FakeProtocol>;
 template class Secplus1Transmit<FakeProtocol>;
 }
 #endif
@@ -925,7 +999,23 @@ int dc_obstruction_check(FakeHost* h, uint32_t pulses, uint32_t elapsed_ms, int 
 // The obstruction state shown
 const char* dc_obstruction(FakeHost* h) { return ObstructionState_to_string(*h->obstruction_state); }
 
+#ifndef PROTOCOL_DRYCONTACT
+// A byte the UART received, waiting to be read
+void dc_uart_rx(FakeHost* h, int byte) { h->protocol_.uart_.rx.push_back(static_cast<uint8_t>(byte)); }
+int dc_uart_unread(FakeHost* h) { return h->protocol_.uart_.available(); }
+// One read_command() call: whether it returned a command
+int dc_read_command(FakeHost* h) { return h->protocol_.read_command().has_value(); }
+#endif
+
 #ifdef PROTOCOL_SECPLUSV1
+#ifdef ECHO_HANDLING
+// What Secplus1::transmit_byte() leaves behind: byte was sent, with the bytes now unread ahead of its echo
+void dc_sp1_expect_echo(FakeHost* h, int byte)
+{
+    h->protocol_.echo_after_ = static_cast<uint8_t>(h->protocol_.uart_.available());
+    h->protocol_.echo_byte_ = static_cast<uint8_t>(byte);
+}
+#endif
 // A QUERY_DOOR_STATUS response from a Security+ 1.0 opener
 void dc_sp1_status(FakeHost* h, int resp) { h->protocol_.door_status_received(static_cast<uint8_t>(resp)); }
 void dc_sp1_set_0x37_panel(FakeHost* h, int on) { h->protocol_.flags_.is_0x37_panel = on; }
