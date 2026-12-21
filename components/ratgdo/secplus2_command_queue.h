@@ -20,7 +20,7 @@ public:
         // Asks for a value; asking twice in a row changes nothing, so a repeat is dropped. Whether
         // it counts toward the sync is Secplus2Door::is_sync_probe_
         QUERY,
-        ABSOLUTE, // a door, light or lock command that names the state it wants
+        ABSOLUTE, // a door, light or lock command that names the state it wants, or ratgdo's TTC answer
         OTHER, // a toggle among them, which a newer command does not undo
     };
     static Kind kind_of(const Command& cmd);
@@ -49,10 +49,10 @@ public:
     // The commands other than the door's
     size_t size() const { return this->count_; }
     const Command& operator[](size_t i) const { return this->entries_[i]; }
+    // Removes the queued commands of this type, with a log line each
+    void remove(CommandType type);
 
 protected:
-    // Removes the queued commands of this type
-    void remove_(CommandType type);
     void erase_at_(uint8_t i);
     DoorAction drop_door_()
     {

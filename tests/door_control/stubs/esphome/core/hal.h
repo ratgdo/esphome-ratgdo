@@ -8,4 +8,5 @@
 namespace esphome {
 uint32_t millis();
 inline uint8_t progmem_read_byte(const uint8_t* addr) { return *addr; }
+inline void progmem_memcpy(void* dst, const void* src, size_t len) { std::memcpy(dst, src, len); }
 } // namespace esphome
