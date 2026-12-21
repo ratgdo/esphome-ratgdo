@@ -132,6 +132,7 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     typename std::bool_constant<T::LEARNS_ENCODER_DIRECTION>;
     // DoorControl marks whether the door was seen leaving CLOSED (flags_.closed_mark), and shows a
     // STOPPED the opener reports at the closed limit, never left, as CLOSED
+    // A protocol that sets it needs the host to declare flags_.closed_mark (ratgdo.h, the tests' harness)
     requires std::same_as<decltype(T::CLOSED_MARK), const bool>;
     typename std::bool_constant<T::CLOSED_MARK>;
 
