@@ -69,7 +69,7 @@ void DryContactDoor<Host>::send_door_state()
 // check could read as a beam break: those runs keep reading as one. A reported beam break holds
 // through its reversal's OPENING checks (with an encoder, also before it counts the reversal) until
 // one reads clear, however long that takes, and through a pause the door rests STOPPED in before it
-// reverses, for up to STOPPED_HOLD_MS. A sensor that slowed down during the close is learned at
+// reverses, or closes on, for up to STOPPED_HOLD_MS from the rest. A sensor that slowed down during the close is learned at
 // rest at an end, or once that bound is up.
 template <typename Host>
 bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake)
@@ -80,7 +80,7 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
         return false;
     }
     // A reported beam break holds while its reversal reads OPENING, or the door rests STOPPED before
-    // it reverses, until a check reads clear. Not at an end: a sensor too slow to learn while closing
+    // it reverses or closes on, until a check reads clear. Not at an end: a sensor too slow to learn while closing
     // is learned there
 #ifdef RATGDO_USE_ENCODER
     // A reported reversal the encoder has not counted yet: it reads CLOSING until three steps up.
@@ -96,9 +96,16 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
     constexpr bool uncounted = false;
 #endif
     const bool stopped = state == DoorState::STOPPED;
+    // A hold that rested STOPPED carries into a close the opener then makes on its own, until a
+    // check reads clear or the same STOPPED_HOLD_MS is up
+    const bool carried = this->stopped_hold_ms_ != 0 && this->closing_();
     const bool holding = uncounted
-        || (!this->closing_() && (this->low_history_ & 1)
-            && (state == DoorState::OPENING || (stopped && this->stopped_hold_ms_ < STOPPED_HOLD_MS)));
+        || ((this->low_history_ & 1)
+            && ((!this->closing_() && state == DoorState::OPENING)
+                || ((carried || (stopped && !this->closing_())) && this->stopped_hold_ms_ < STOPPED_HOLD_MS)));
+    if (!holding) {
+        this->stopped_hold_ms_ = 0;
+    }
     const bool closing = holding || this->closing_();
     if (!closing) {
         this->clear_low_run_();
@@ -119,11 +126,12 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
             if (holding) {
                 // A blockage that outlasts the reversal, or the opener's pause before it, is no
                 // slower sensor (one is learned at rest): the beam break holds, and its checks
-                // start no run toward learning one. The time it holds at rest STOPPED is counted
+                // start no run toward learning one. The time it holds from a rest STOPPED on, also
+                // in a close that follows, is counted
                 this->low_sum_ = 0;
                 this->low_checks_ = 0;
                 const uint32_t held_ms = this->stopped_hold_ms_ + elapsed_ms;
-                this->stopped_hold_ms_ = !stopped ? 0 : (held_ms < STOPPED_HOLD_MS ? held_ms : STOPPED_HOLD_MS);
+                this->stopped_hold_ms_ = !(stopped || carried) ? 0 : (held_ms < STOPPED_HOLD_MS ? held_ms : STOPPED_HOLD_MS);
                 this->low_history_ = 1;
                 return true;
             }

@@ -60,7 +60,7 @@ protected:
     // below it two checks in three, while one walking through the beam is gone within 20 checks
     static constexpr uint8_t SLOWER_SENSOR_WINDOW = 30;
     // A beam break held while the door rests STOPPED (an opener pausing before it reverses, a
-    // second or two) ends after this long, however often the checks come: a sensor that now
+    // second or two), and through a close the opener makes from there, ends after this long, however often the checks come: a sensor that now
     // pulses slower is then learned at rest
     static constexpr uint16_t STOPPED_HOLD_MS = 30000;
 
@@ -132,7 +132,7 @@ protected:
     float low_sum_ { 0 }; // of the beam break checks since the latest run of them began
     uint32_t low_history_ { 0 }; // one bit per recent closing check, set for a beam break
     uint16_t low_checks_ { 0 };
-    uint16_t stopped_hold_ms_ { 0 }; // how long a held beam break has held STOPPED, to STOPPED_HOLD_MS
+    uint16_t stopped_hold_ms_ { 0 }; // how long a held beam break has held since a rest STOPPED, to STOPPED_HOLD_MS
     uint8_t pulse_checks_ { 0 };
     // The action whose press holds the outputs or has just released them (TIMEOUT_DRY_CONTACT_PRESS
     // pending); UNKNOWN once the line is free

@@ -607,26 +607,69 @@ def test_a_blockage_held_while_the_door_rests_stopped_ends_after_30s(
     assert checks(dc, [10, 6]) == [False, True]
 
 
-def test_a_blockage_held_stopped_then_closing_again_learns_only_its_closing_checks(
-    dc: Door,
-) -> None:
-    """The opener rests STOPPED briefly after the beam break, then closes on instead of
-    reversing, with the sensor still at 10: that close learns 10 as the rate from its own checks
-    alone (the checks held at rest stay out of it), so a dip to 6 is still a beam break."""
+def held_then_stopped(dc: Door, blocked: int) -> Door:
+    """A partial blockage at `blocked` pulses a check, reported 750 ms after the door's last
+    closing step, held until the stop watchdog reports the door STOPPED, then 0.5 s more."""
     dc.obstruction_sensor().calibrated(at=50)
     learn(dc)
-    m = dc.mark()
     dc.close().steps(4, -1, 300)
     assert checks(dc, [RATE] * 15) == [False] * 15
-    assert checks(dc, [10]) == [True]
+    assert checks(dc, [blocked]) == [True]
     dc.trip_obstruction()  # obstruction_loop() publishes the beam break
-    assert checks(dc, [10] * 26) == [True] * 26  # past the stop watchdog
-    assert dc.state == "STOPPED", dc.trace(m)
-    assert checks(dc, [10] * 5) == [True] * 5
-    dc.steps(6, -1, 150)
+    assert checks(dc, [blocked] * 26) == [True] * 26  # past the stop watchdog
+    assert dc.state == "STOPPED", dc.trace()
+    assert checks(dc, [blocked] * 10) == [True] * 10
+    return dc
+
+
+def test_a_blockage_held_stopped_holds_while_the_opener_closes_on(dc: Door) -> None:
+    """The opener closes on by itself after the pause, the beam still partly blocked (8 pulses a
+    check against 16): the beam break holds through the close until the beam recovers, nothing
+    learned from it, so the next dip is caught at once."""
+    held_then_stopped(dc, 8)
+    m = dc.mark()
+    dc.steps(8, -1, 150)
     assert dc.state == "CLOSING", dc.trace(m)
-    learned = checks(dc, [10] * 30)
-    assert learned[-1] is False, dc.trace(m)  # learned as the rate
+    held, clear = [], []
+    for _ in range(10):  # 1.5 s more, closing a step every 150 ms
+        held += checks(dc, [8] * 3)
+        dc.steps(1, -1)
+    for _ in range(6):  # recovered for 0.9 s
+        clear += checks(dc, [RATE] * 3)
+        dc.steps(1, -1)
+    assert dc.state == "CLOSING", dc.trace(m)
+    assert held == [True] * 30, dc.trace(m)
+    assert clear == [False] * 18, dc.trace(m)
+    assert checks(dc, [8, 8]) == [True, True], dc.trace(m)
+
+
+def test_a_blockage_that_recovers_as_the_opener_closes_on_clears(dc: Door) -> None:
+    """As above, but the beam recovers as the opener closes on: it reads clear at once, and a new
+    dip in that close is caught at once."""
+    held_then_stopped(dc, 8)
+    m = dc.mark()
+    dc.steps(8, -1, 150)
+    assert dc.state == "CLOSING", dc.trace(m)
+    assert checks(dc, [RATE] * 10) == [False] * 10
+    assert checks(dc, [8]) == [True], dc.trace(m)
+
+
+def test_a_blockage_carried_into_a_close_ends_30s_after_the_hold_began(
+    dc: Door,
+) -> None:
+    """The opener closes on slowly, a step a second, with the sensor at 10 pulses a check against
+    16 throughout: the hold carried into the close still ends 30 s (STOPPED_HOLD_MS) after it began
+    at rest, and that close then learns 10 as the sensor's rate from its own checks, so 10 reads
+    clear and a dip to 6 is a beam break."""
+    held_then_stopped(dc, 10)
+    m = dc.mark()
+    held = []
+    for _ in range(33):  # 33 s of closing
+        dc.steps(1, -1)
+        held += checks(dc, [10] * 20)
+    assert dc.state == "CLOSING", dc.trace(m)
+    assert held[:500] == [True] * 500, dc.trace(m)  # held 25 s into the close
+    assert held[-20:] == [False] * 20, dc.trace(m)  # learned
     assert checks(dc, [10, 6]) == [False, True], dc.trace(m)
 
 
