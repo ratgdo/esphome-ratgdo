@@ -1,4 +1,5 @@
-"""Encoder handling on dry contact boards: calibration, end detection and wobble.
+"""Encoder handling: calibration, end detection and wobble, on dry contact boards unless a test names
+Security+.
 
 The calibrated range in these tests is 0 (CLOSED) to 100 (OPEN), Encoder Reverse off, so an open
 step is +1. The stopped watchdog is 2 s after the last step. Tests marked known_bug are cases main
@@ -585,6 +586,95 @@ def test_calibration_reset_after_a_stop_with_no_coast_learns_no_end(dc: Door) ->
     assert dc.calibration == (0, 0, 0, False, False)
 
 
+class Wobble(NamedTuple):
+    """A door at rest at an end of 0 to 100 that settles a step off it."""
+
+    at: int
+    step: int
+    reverse: bool
+    end: str
+
+
+WOBBLES = [
+    pytest.param(Wobble(100, -1, False, "OPEN"), id="open"),
+    pytest.param(Wobble(0, +1, False, "CLOSED"), id="closed"),
+    pytest.param(Wobble(0, +1, True, "OPEN"), id="reversed_open"),
+    pytest.param(Wobble(100, -1, True, "CLOSED"), id="reversed_closed"),
+]
+
+
+@pytest.mark.parametrize("wobble", WOBBLES)
+@pytest.mark.parametrize("wait", [500, 1500])
+def test_calibration_reset_after_a_wobble_at_rest_learns_no_end(
+    dc: Door, wobble: Wobble, wait: int
+) -> None:
+    """The step off the end is not a move towards the other one: the door stays as shown."""
+    dc.reverse(wobble.reverse)
+    dc.calibrated(at=wobble.at)
+    m = dc.mark()
+    dc.steps(1, wobble.step).wait(wait).reset_calibration().wait(12000)
+    assert dc.states(m) == [], dc.trace(m)
+    assert dc.state == wobble.end
+    assert dc.calibration == (0, 0, 0, False, False)
+
+
+def test_close_after_a_wobble_and_a_calibration_reset(dc: Door) -> None:
+    dc.calibrated(at=100).steps(1, -1).wait(500).reset_calibration().wait(12000)
+    m = dc.mark()
+    dc.close()
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+
+
+def test_calibration_reset_between_the_steps_of_a_wobble(dc: Door) -> None:
+    """Off the end and back again after the reset, slower than PROTOCOL_STALE_MS: no motion shown."""
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.steps(1, -1).wait(400).reset_calibration().wait(400).steps(1, +1).wait(12000)
+    assert dc.states(m) == [], dc.trace(m)
+    assert dc.state == "OPEN"
+
+
+@pytest.mark.parametrize("move", COUNTING_DOWN)
+@pytest.mark.parametrize("before", [1, 2, 3])
+def test_calibration_reset_before_a_new_move_is_shown(
+    dc: Door, move: CountingDown, before: int
+) -> None:
+    """The door has started, and still reads at rest: the rest of the move, its slowdown included,
+    ends and is learned as one move, and so is the way back."""
+    dc.reverse(move.reverse)
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.steps(before, -1, 150).wait(50).reset_calibration()
+    assert dc.states(m) == [], dc.trace(m)
+    dc.wait(100).soft_stop_steps(100 - before, -1).wait(12000)
+    assert dc.states(m) == [move.moving, move.end], dc.trace(m)
+    assert len(dc.logs("Encoder stopped", m)) == 1, dc.trace(m)
+    assert dc.calibration == (before - 100, 0, before - 100, True, False)
+    dc.soft_stop_steps(100, +1).wait(12000)
+    assert dc.calibration == (before - 100, before, before, True, True)
+
+
+def test_calibration_reset_after_a_wobble_leaves_nothing_for_the_next_move(
+    dc: Door,
+) -> None:
+    """A Stop in the first steps of a move marks it stopped by ratgdo; the next move is not."""
+    dc.calibrated(at=100).steps(2, -1, 150).stop().reset_calibration().wait(12000)
+    assert dc.state == "OPEN"
+    m = dc.mark()
+    dc.soft_stop_steps(98, -1).wait(12000)
+    assert dc.states(m) == ["CLOSING", "CLOSED"], dc.trace(m)
+    assert dc.calibration == (-98, 0, -98, True, False)
+
+
+def test_calibration_reset_runs_what_waits_for_the_door_to_settle(dc: Door) -> None:
+    """A Close waits behind a Stop in a move's first steps, and only the stopped watchdog ends that
+    wait: it still does after the reset."""
+    dc.calibrated(at=100).steps(2, -1, 150).stop().close()
+    m = dc.mark()
+    dc.reset_calibration().wait(12000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+
+
 def _security_plus_reset_after_landing(door: Door) -> None:
     door.calibrated(at=100).received("CLOSING")
     m = door.mark()
@@ -600,6 +690,34 @@ def test_calibration_reset_after_landing_security_plus_2(sp2_enc: Door) -> None:
 
 def test_calibration_reset_after_landing_security_plus_1(sp1_enc: Door) -> None:
     _security_plus_reset_after_landing(sp1_enc)
+
+
+def _security_plus_reset_after_closed_is_reported(door: Door) -> None:
+    """CLOSED came while the last steps settled: the reset is at rest, so the end is learned by the
+    next full moves."""
+    door.calibrated(at=100).received("CLOSING")
+    m = door.mark()
+    door.soft_stop_steps(99, -1).received("CLOSED").wait(300).steps(1, -1)
+    door.wait(500).reset_calibration().wait(12000)
+    assert door.states(m) == ["CLOSED"], door.trace(m)
+    assert door.calibration == (0, 0, 0, False, False)
+    door.received("OPENING").soft_stop_steps(100, +1).received("OPEN").wait(12000)
+    assert door.calibration == (0, 100, 100, False, True)
+    door.received("CLOSING").soft_stop_steps(100, -1).received("CLOSED").wait(12000)
+    assert door.calibration == (0, 100, 0, True, True)
+    assert door.state == "CLOSED"
+
+
+def test_calibration_reset_after_closed_is_reported_security_plus_2(
+    sp2_enc: Door,
+) -> None:
+    _security_plus_reset_after_closed_is_reported(sp2_enc)
+
+
+def test_calibration_reset_after_closed_is_reported_security_plus_1(
+    sp1_enc: Door,
+) -> None:
+    _security_plus_reset_after_closed_is_reported(sp1_enc)
 
 
 def test_slow_opener_is_one_move(dc: Door) -> None:
