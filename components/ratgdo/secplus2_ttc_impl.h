@@ -399,6 +399,7 @@ template <typename Host>
 void Secplus2Ttc<Host>::ttc_limit_received(uint16_t seconds)
 {
     this->host_()->sync_reply_received();
+    this->ttc_flags_.limit_owed = false;
     this->parent_()->received(TtcLimit { seconds });
     if (!this->ttc_confirming_with_(CommandType::TTC_GET_LIMIT)) {
         return;

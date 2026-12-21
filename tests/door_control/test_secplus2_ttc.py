@@ -214,6 +214,27 @@ def test_ttc_back_on_asks_for_the_limit_again(sp2: Door) -> None:
     assert sp2.transmits(m, codes=False) == [LIMIT_QUERY]
 
 
+@pytest.mark.parametrize(
+    "refresh",
+    [
+        pytest.param(
+            lambda d: d.ttc_state(TTC_DISABLED).ttc_state(READY), id="back-on"
+        ),
+        pytest.param(lambda d: d.ttc_set_limit_seen(300), id="set-elsewhere"),
+    ],
+)
+def test_lost_limit_refresh_is_asked_again_on_the_next_state_report(
+    sp2: Door, refresh: Callable[[Door], Door]
+) -> None:
+    """A refresh of a known limit whose reply is lost is asked once more at the next report."""
+    ttc_report(sp2, READY).ttc_limit(600)
+    refresh(sp2).wait(1000)  # the limit query goes out; its reply is lost
+    m = sp2.mark()
+    sp2.ttc_state(READY).wait(REPLY_MS).ttc_limit(300).wait(60000)
+    assert sp2.transmits(m, codes=False) == [LIMIT_QUERY]
+    assert sp2.published(m)[-2:] == ["limit 300", "select 5"]
+
+
 def test_known_limit_is_not_asked_on_a_state_report(sp2: Door) -> None:
     ttc_report(sp2, READY).ttc_limit(600)
     m = sp2.mark()

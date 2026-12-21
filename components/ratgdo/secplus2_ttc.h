@@ -67,10 +67,12 @@ protected:
     void schedule_counting_check_();
     void ttc_check_received();
     // The limit and the countdown, only when an entity shows them; a limit request's read-back uses
-    // query_ttc_(). One limit query at a time: a full queue leaves it to the next state report
+    // query_ttc_(). One limit query at a time; owed until a TTC_LIMIT arrives, so a full queue or a
+    // lost reply leaves it to the next state report
     void query_limit_once_()
     {
         if constexpr (RATGDO_TTC_LIMIT_OBSERVED) {
+            this->ttc_flags_.limit_owed = true;
             if (this->host_()->fits_(1)) {
                 this->ttc_flags_.limit_query_queued = true;
                 this->host_()->queue_command(ttc_command(CommandType::TTC_GET_LIMIT));
@@ -83,14 +85,15 @@ protected:
             this->host_()->queue_command(ttc_command(CommandType::TTC_GET_COUNTDOWN));
         }
     }
-    // What the sync and a state report ask for: the limit while unknown (or limit_stale), and while
-    // Counting the countdown while unknown (or countdown_stale). A limit query that went out with no
-    // TTC_LIMIT before the next report was lost, so that report asks again; a limit query brings no
-    // state report, so an opener that never answers one gets at most one per report
+    // What the sync and a state report ask for: the limit while unknown, owed or limit_stale, and
+    // while Counting the countdown while unknown (or countdown_stale). A limit query that went out
+    // with no TTC_LIMIT before the next report was lost, so that report asks again; a limit query
+    // brings no state report, so an opener that never answers one gets at most one per report
     void query_missing_(TtcState state, bool limit_stale, bool countdown_stale)
     {
         const auto* ratgdo = this->parent_();
-        if (!this->ttc_flags_.limit_query_queued && (limit_stale || *ratgdo->ttc_limit == TTC_SECONDS_UNKNOWN)) {
+        if (!this->ttc_flags_.limit_query_queued
+            && (limit_stale || this->ttc_flags_.limit_owed || *ratgdo->ttc_limit == TTC_SECONDS_UNKNOWN)) {
             this->query_limit_once_();
         }
         if (state == TtcState::TTC_ENABLED_COUNTING && (countdown_stale || *ratgdo->ttc_countdown == TTC_SECONDS_UNKNOWN)) {
@@ -161,8 +164,9 @@ protected:
         bool state_seen : 1; // a TTC_STATE arrived since its toggle went out
         bool read_back_limit : 1; // a limit request's read-back asks for the limit, not the state
         bool limit_query_queued : 1; // query_limit_once_()'s query waits to go out
+        bool limit_owed : 1; // query_limit_once_() asked and no TTC_LIMIT has arrived since
     };
-    static_assert(sizeof(TtcFlags) == 1, "TtcFlags packs into one byte");
+    static_assert(sizeof(TtcFlags) == 2, "TtcFlags packs into two bytes, beside ttc_limit_seconds_");
 
     // When ratgdo's last TTC_GET_STATE went out; 16 bits would wrap every 65.5 s
     uint32_t ttc_query_sent_ms_ { 0 };
