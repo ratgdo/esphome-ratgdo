@@ -21,11 +21,12 @@ proven test cases and how to report results on the PR.
 The bar for "it works" is correspondingly high:
 
 - **Every PR that changes firmware must be tested on a real
-  ratgdo board by a human before it leaves draft.** No exceptions. The agent itself almost certainly cannot do
+  ratgdo board by a human before it leaves draft.** No
+  exceptions. The agent itself almost certainly cannot do
   this; the operator running the agent must. See
   _Pull request rules → Open the PR as a draft_ below.
-- A PR that changes no firmware (only tests, docs, CI or
-  agent skills) has nothing to flash. Its proof is the host test
+- A PR that changes no firmware (only tests, docs, CI or agent
+  skills) has nothing to flash. Its proof is the host test
   suite, and its Testing section says "No firmware change,
   nothing to flash" instead of reporting a board test.
 - Python codegen changes (under `components/ratgdo/`) must
@@ -207,9 +208,10 @@ not the style here.
 
 ### 2. Open the PR as a draft, and leave it that way
 
-Use `gh pr create --draft`. **Every PR must be fully reviewed by a human AND, if it changes firmware,
-tested on real ratgdo hardware before it is marked ready out of
-draft, with no exceptions.** This repo ships firmware to physical garage door
+Use `gh pr create --draft`. **Every PR must be fully reviewed
+by a human AND, if it changes firmware, tested on real ratgdo
+hardware before it is marked ready out of draft, with no
+exceptions.** This repo ships firmware to physical garage door
 openers; "the code looks right" and "CI builds pass" are not
 acceptable substitutes for flashing the change to a real board
 and exercising the affected path. That review and that
@@ -217,8 +219,8 @@ hardware test are the responsibility of the person running the
 agent, not of the project maintainers; do not shift either
 burden onto them.
 
-A PR that changes no firmware leaves draft after the human review
-and a passing host test suite (see _Rule zero_).
+A PR that changes no firmware leaves draft after the human
+review and a passing host test suite (see _Rule zero_).
 
 Do not mark the PR ready yourself, and do not request
 reviewers from the agent session. The human who reviewed the
