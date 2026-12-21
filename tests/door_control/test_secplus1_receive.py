@@ -127,6 +127,16 @@ def test_bytes_waiting_when_ratgdo_sends_are_read_before_the_echo(
     assert sp1_echo.read() is None
 
 
+def test_more_bytes_waiting_than_the_echo_count_holds_are_all_read(
+    sp1_echo: Door,
+) -> None:
+    """The count stops at 255: the first byte is not taken for the echo, though it reads the same."""
+    sp1_echo.uart(0x30, *[0x31] * 255).expect_echo(0x30)
+    packets = [sp1_echo.read() for _ in range(256)]
+    assert packets == ["30.00", *["31.00"] * 255]
+    assert sp1_echo.unread == 0
+
+
 def test_another_byte_where_the_echo_was_due_is_kept(sp1_echo: Door) -> None:
     """A collision: the byte read is not the one sent. It is a packet, and nothing more is
     dropped after it."""
