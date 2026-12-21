@@ -305,10 +305,18 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
     return lib
 
 
+def enum_name(lib: ctypes.CDLL, enum: str, value: int) -> str:
+    """The log name of value in the ENUM or ENUM_SPARSE enum called enum, from the build."""
+    name = lib.dc_enum_name(enum.encode(), value)
+    if name is None:
+        raise ValueError(f"dc_enum_name() does not list {enum}")
+    return name.decode()
+
+
 def state_names(lib: ctypes.CDLL) -> list[str]:
     """DoorState names by value, read from the build so the enum order is not copied here."""
     names = ["UNKNOWN"]
-    while (name := lib.dc_enum_name(b"DoorState", len(names)).decode()) != "UNKNOWN":
+    while (name := enum_name(lib, "DoorState", len(names))) != "UNKNOWN":
         names.append(name)
     return names
 

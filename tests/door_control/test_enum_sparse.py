@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door
+from .door import Door, enum_name
 
 # A default no enum below lists and no test feeds in, so only a value that falls through to it matches
 DEFAULT = 0x7E
@@ -137,19 +137,19 @@ SP1_UNLISTED = [
 
 @pytest.mark.parametrize(("enum", "value", "name"), SP2_NAMED)
 def test_name(sp2: Door, enum: str, value: int, name: str) -> None:
-    assert sp2.lib.dc_enum_name(enum.encode(), value).decode() == name
+    assert enum_name(sp2.lib, enum, value) == name
 
 
 @pytest.mark.parametrize(("enum", "value"), SP2_UNLISTED)
 def test_name_unlisted(sp2: Door, enum: str, value: int) -> None:
-    assert sp2.lib.dc_enum_name(enum.encode(), value).decode() == "UNKNOWN"
+    assert enum_name(sp2.lib, enum, value) == "UNKNOWN"
 
 
 @pytest.mark.parametrize(("enum", "value", "name"), SP1_NAMED)
 def test_secplus1_name(sp1: Door, enum: str, value: int, name: str) -> None:
-    assert sp1.lib.dc_enum_name(enum.encode(), value).decode() == name
+    assert enum_name(sp1.lib, enum, value) == name
 
 
 @pytest.mark.parametrize(("enum", "value"), SP1_UNLISTED)
 def test_secplus1_name_unlisted(sp1: Door, enum: str, value: int) -> None:
-    assert sp1.lib.dc_enum_name(enum.encode(), value).decode() == "UNKNOWN"
+    assert enum_name(sp1.lib, enum, value) == "UNKNOWN"

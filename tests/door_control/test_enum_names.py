@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door
+from .door import Door, enum_name
 
 # The names of each ENUM() enum in ratgdo_state.h, in value order from 0; the vehicle sensor enums
 # are left out because the harness builds without RATGDO_USE_VEHICLE_SENSORS. PairedDevice::UNKNOWN is
@@ -38,9 +38,9 @@ PAST_THE_END = [
 
 @pytest.mark.parametrize(("enum", "value", "name"), NAMED)
 def test_enum_name(sp2: Door, enum: str, value: int, name: str) -> None:
-    assert sp2.lib.dc_enum_name(enum.encode(), value).decode() == name
+    assert enum_name(sp2.lib, enum, value) == name
 
 
 @pytest.mark.parametrize(("enum", "value"), PAST_THE_END)
 def test_enum_name_past_the_end(sp2: Door, enum: str, value: int) -> None:
-    assert sp2.lib.dc_enum_name(enum.encode(), value).decode() == "UNKNOWN"
+    assert enum_name(sp2.lib, enum, value) == "UNKNOWN"

@@ -66,14 +66,32 @@
 namespace esphome::ratgdo {
 namespace detail {
 
-    // Whether values run 0, 1, 2, ... so each one is its own index into the names; the last may be
-    // any larger value, a sentinel such as UNKNOWN = 0xff, which still gets the last name
-    constexpr bool enum_is_dense(std::initializer_list<int> values)
+    // Whether the last of the packed names (each ends in a NUL, then the literal's own) is UNKNOWN
+    template <size_t N>
+    constexpr bool last_name_is_unknown(const char (&names)[N])
+    {
+        constexpr char unknown[] = "UNKNOWN";
+        constexpr size_t len = sizeof(unknown) - 1;
+        if (N < len + 2 || (N > len + 2 && names[N - len - 3] != '\0')) {
+            return false;
+        }
+        for (size_t i = 0; i < len; ++i) {
+            if (names[N - len - 2 + i] != unknown[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Whether values run 0, 1, 2, ... so each one is its own index into names; a larger last value
+    // must be the UNKNOWN sentinel (as PairedDevice::UNKNOWN = 0xff); it logs UNKNOWN
+    template <size_t N>
+    constexpr bool enum_is_dense(std::initializer_list<int> values, const char (&names)[N])
     {
         int index = 0;
         const int last = static_cast<int>(values.size()) - 1;
         for (int value : values) {
-            if (value != index && !(index == last && value > last)) {
+            if (value != index && !(index == last && value > last && last_name_is_unknown(names))) {
                 return false;
             }
             ++index;
@@ -113,8 +131,9 @@ namespace detail {
     };                                                                                                   \
     static_assert(sizeof(type) == 1, "ENUM() requires uint8_t type; use ENUM_SPARSE() for wider types"); \
     static_assert(::esphome::ratgdo::detail::enum_is_dense(                                              \
-                      { FOR_EACH(VALUE_ENTRY, name, __VA_ARGS__) }),                                     \
-        #name ": ENUM() values must run 0, 1, 2, ... (the last may be larger); use ENUM_SPARSE()");      \
+                      { FOR_EACH(VALUE_ENTRY, name, __VA_ARGS__) },                                      \
+                      FOR_EACH(STR_BLOB_ENTRY, name, __VA_ARGS__)),                                      \
+        #name ": ENUM() values must run 0, 1, 2, ... (or a last UNKNOWN); use ENUM_SPARSE()");           \
     inline ENUM_STR_RET                                                                                  \
     name##_to_string(name _e)                                                                            \
     {                                                                                                    \
