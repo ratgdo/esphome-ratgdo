@@ -61,7 +61,20 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
   a match proves the build used that tree. A grep for one changed line is not enough: a base file whose
   `path:` still named another worktree once built the wrong commit's code under the right label.
 - Give the A and B builds different `build_path:` values, or one upload flashes the other's binary.
+- Write each compile to a new log name, and check the image after every flash: the boot banner's
+  `ESPHome version ... compiled on <time>` (or `compilation_time` from `snapshot.py`) must fall just
+  before that compile log ended. A queue that waited for "build done" by grepping an old log with the
+  same config name once flashed an image from an earlier tree.
+- PlatformIO libraries come from its registry even on native ESP-IDF and ESP8266 builds, and the
+  registry answers a burst of fresh build directories with HTTP 429. Seed a new config's
+  `.esphome/pio_components` from a built config of the same chip that has every library the new one
+  needs (a copy only helps for the libraries it holds), and retry a compile that failed on a 429 after a
+  couple of minutes.
 - Build A and B with the same ESPHome version; note it in the results.
+- Same firmware: an empty `git diff A B -- components/` is not enough, since the base and board yamls in
+  the repo root also set pins, defines and features. Diff those too (`git diff A B -- components/ '*.yaml'`),
+  and to be sure compare the builds: two `firmware.bin` files of one config that differ only in the build
+  time and the checksum over it are the same code.
 - Test-only packages (fake encoder, fake beam, a `type: sync` button, a `restart` button) go in both builds
   identically and save no preferences, so the only difference between A and B is the PR.
 - On ESP8266, saved settings are matched by the order preferences are created
@@ -92,10 +105,15 @@ single-wire bus and anything only a real opener reports must be tested on a real
    `components` diff (merge base to head) with the old head's to decide whether earlier rows still
    stand: `git diff $(git merge-base origin/main OLD) OLD -- components` against the same for NEW. A
    "tests only" merge can still bring `main`'s firmware in (`git diff --stat OLD NEW -- components`).
+   Comment-only and test-only pushes change no firmware. A `main` merge can, through other merged PRs:
+   check whether the merged code is compiled into the board's build before choosing a full rerun or a
+   smoke test (encoder code is not in a Security+ 1.0 build without an encoder).
 2. **Write the cases first**: each with the stimulus, the expected result on the PR, and the result on
    `main` (what the PR fixes). `reference/recipes.md` has the cases used so far; reuse their letters.
 3. **Build both**, flash the control, run every case, flash the PR, run the same cases. Keep a serial
-   capture running across the whole run so boot lines and reboots are recorded.
+   capture running across the whole run so boot lines and reboots are recorded. Run one queue per board.
+   Before starting a new queue, stop your own earlier captures by their pid: a chain killed mid run can
+   leave its capture holding the port, and the next flash fails with "the port is busy".
 4. **Wait for the board to settle after a flash or reboot**: wait for the `Boot seems successful` log line
    (safe_mode, about 60 s after boot), then a few seconds more, before calibrating. Encoder bursts sent
    during the preference save that follows lose steps, so the calibration learns a range of a few steps
@@ -150,6 +168,21 @@ single-wire bus and anything only a real opener reports must be tested on a real
   counts the earlier panel as found and never polls. Restart (or sync) between bus modes.
 - A time-critical stimulus sent from the driver can arrive 0.6 to 1.2 s late; trigger it inside the
   fake, from the byte it reacts to.
+- Encoder steps driven over the API, one call per step or per short train: a Wi-Fi gap (3.1 s seen)
+  longer than the encoder stop wait ends the move early and a different boundary is learned. Generate
+  step trains on the device (the fake encoder's `steps` action, or an on-device script).
+- A fake beam whose stall check kept an older, shorter period after a rate change: on an ESP32 at 8
+  pulses per check it logged a `GEN STALL` line for every pulse (over 10,000), starved loopTask, tripped
+  the task watchdog and stretched the row script's own delays. A generator must take its new period
+  with the rate (`templates/drycontact_opener_fake.h` does); count its stall lines before reading a row.
+- An encoder kit with A and B swapped counts the other way, so every direction case reads backwards.
+  Check the direction with one known move (a closing burst counts down with Encoder Reverse off) before
+  trusting a run.
+- An Encoder Reverse run that inherited the direction of the run before: an unexpected
+  `Auto-calibrated encoder direction` line at the next calibration shows it. Reset the calibration and
+  set the direction back between runs.
+- A Security+ 1.0 row run inside the 35 s wall panel search after a flash, a boot or a Sync: ratgdo
+  has not started emulating the panel yet, so nothing is polled. Wait it out.
 
 ## Reporting
 
@@ -170,7 +203,8 @@ Then a table with one row per case and a column per build, short bullets for fin
 on `main` is marked as such and is not a caveat), and the setup and exact plans in a collapsed
 `<details>` block. Name every head the results cover, and which cases were not rerun on a later head.
 
-Measure flash and RAM against the PR's merge base. When `main` has moved since and its size differs
+Measure flash and RAM against the PR's merge base. On ESP8266 report `.data`, `.rodata` and `.bss`, since
+`.rodata` lives in RAM there. When `main` has moved since and its size differs
 give the change against both. A new head that only changes tests or code
 generation: compare the generated `main.cpp` and `defines.h` with the tested head's; when they match
 apart from paths, the results stand without a reflash, and the comment says so.
@@ -208,4 +242,7 @@ the same step as CLOSED). Say they were not tested; do not let the verdict imply
   `templates/encoder_reverse_switch.yaml` adds the Encoder Reverse switch base_enc.yaml lacks.
 - `templates/closing_delay.yaml`: the Closing delay number, for PRs that touch the delay (`cdelay=S`).
 - `templates/limit_switch_fake.yaml`: fake open and close limit switches for a `base_drycontact.yaml` build.
+- `templates/drycontact_opener_fake.yaml` + `drycontact_opener_fake.h`: a single-button opener on the
+  board itself for dry contact builds, with limits or the fake encoder, a beam and on-device row scripts
+  (recipes.md, "Dry contact with a simulated opener").
 - `reference/recipes.md`: the proven cases, with plans and what each result looks like.
