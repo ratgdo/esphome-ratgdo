@@ -89,7 +89,8 @@ struct OwnsEnds {
     static bool encoder_owns_ends(Door&) { return false; }
 };
 struct ReportsMotion {
-    static bool encoder_reports_motion(bool) { return false; }
+    template <typename Door>
+    static bool encoder_reports_motion(Door&, bool) { return false; }
 };
 struct ArrivedMs {
     template <typename Door>
@@ -241,7 +242,8 @@ struct OwnsEndsWrongResult : Probe<> {
 };
 static_assert(!valid<OwnsEndsWrongResult>, "encoder_owns_ends() must return bool");
 struct ReportsMotionWrongResult : Probe<> {
-    static int encoder_reports_motion(bool) { return 0; }
+    template <typename Door>
+    static int encoder_reports_motion(Door&, bool) { return 0; }
 };
 static_assert(!valid<ReportsMotionWrongResult>, "encoder_reports_motion() must return bool");
 struct ArrivedMsWrongResult : Probe<> {
@@ -332,9 +334,10 @@ struct OwnsEndsWrongArgs : Probe<> {
 };
 static_assert(!valid<OwnsEndsWrongArgs>, "encoder_owns_ends() must take (Door&)");
 struct ReportsMotionWrongArgs : Probe<> {
-    static bool encoder_reports_motion(bool, bool) { return false; }
+    template <typename Door>
+    static bool encoder_reports_motion(Door&) { return false; }
 };
-static_assert(!valid<ReportsMotionWrongArgs>, "encoder_reports_motion() must take (bool)");
+static_assert(!valid<ReportsMotionWrongArgs>, "encoder_reports_motion() must take whether the count is calibrated");
 struct ArrivedMsWrongArgs : Probe<> {
     template <typename Door>
     static uint32_t move_arrived_ms(Door&) { return 0; }
@@ -443,7 +446,8 @@ struct OwnsEndsNotStatic : Probe<> {
 };
 static_assert(!valid<OwnsEndsNotStatic>, "encoder_owns_ends() must be static");
 struct ReportsMotionNotStatic : Probe<> {
-    bool encoder_reports_motion(bool) { return false; }
+    template <typename Door>
+    bool encoder_reports_motion(Door&, bool) { return false; }
 };
 static_assert(!valid<ReportsMotionNotStatic>, "encoder_reports_motion() must be static");
 struct ArrivedMsNotStatic : Probe<> {

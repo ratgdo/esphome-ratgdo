@@ -150,7 +150,8 @@ public:
     template <typename Door>
     static constexpr bool encoder_owns_ends(Door&) { return true; }
     // ... and a calibration move reports motion too, so a Stop is accepted
-    static constexpr bool encoder_reports_motion(bool) { return true; }
+    template <typename Door>
+    static constexpr bool encoder_reports_motion(Door&, bool) { return true; }
     // When a move ended and began, for the learned durations: with an encoder, at its last and first
     // steps; otherwise now
     template <typename Door>

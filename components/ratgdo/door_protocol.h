@@ -71,7 +71,7 @@ concept DoorProtocolContract = requires(T protocol, DoorAction action, Door& doo
     // An end the encoder shows is the door's
     { T::encoder_owns_ends(door) } -> std::same_as<bool>;
     // The encoder reports motion, given whether its count is calibrated
-    { T::encoder_reports_motion(from_opener) } -> std::same_as<bool>;
+    { T::encoder_reports_motion(door, from_opener) } -> std::same_as<bool>;
     // When a move that reached its end (now) arrived and began, for the learned durations
     { T::move_arrived_ms(door, expiry_ms) } -> std::same_as<uint32_t>;
     { T::move_started_ms(door, expiry_ms) } -> std::same_as<uint32_t>;

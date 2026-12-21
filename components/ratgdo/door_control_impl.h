@@ -960,7 +960,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
         this->host_()->door_position = clamp(pos, 0.0f, 1.0f);
     }
 
-    const bool report_motion = protocol_t<>::encoder_reports_motion(calibrated);
+    const bool report_motion = protocol_t<>::encoder_reports_motion(*this->host_(), calibrated);
     // A step that arms the motion wait records where the door sat before it
     if (this->host_()->encoder_motion_onset_ms_ == 0) {
         this->host_()->enc_rest_count_ = static_cast<int16_t>(raw - delta);

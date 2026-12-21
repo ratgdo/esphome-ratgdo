@@ -107,7 +107,8 @@ public:
     template <typename Door>
     static bool encoder_owns_ends(Door& door) { return *door.manually_operated_state == ManuallyOperatedState::YES; }
     // ... and only a calibrated count reports motion
-    static constexpr bool encoder_reports_motion(bool calibrated) { return calibrated; }
+    template <typename Door>
+    static constexpr bool encoder_reports_motion(Door&, bool calibrated) { return calibrated; }
     // No encoder state is taken before the opener's; a move's times are when its states arrive
     template <typename Door>
     static void encoder_state_first(Door&, DoorState) { }
