@@ -1358,7 +1358,8 @@ class Run:
         ok = None if state is None else state == "CLOSED"
         note = f"state={state} rx_status={self.has(0, 'A', 'STATUS')}"
         if state is None:
-            note += " (no Door state logged since connect; run `closed` first)"
+            # `restart` reconnects about 5 s after the press and can miss the boot's report
+            note += " (no Door state logged since connect, and ratgdo logs one only on a change: a door move after connect logs one, so run `calib` or another door case first)"
         self.verdict("sanity", m, ok, note)
 
     def lost_steps(self, m: int, up_at: int, up: int, after: int) -> str:

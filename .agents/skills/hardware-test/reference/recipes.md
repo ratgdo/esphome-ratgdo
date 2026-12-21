@@ -392,7 +392,37 @@ Limits against a real opener:
 - The door's timings are fixed averages; a real opener varies its query answers by 0.1 to 0.6 s.
 - The driver injects the encoder steps, not the fake's door, so their timing against the opener's reports
   is scripted. No soft stop at the bottom unless the case adds one.
-- No wall panel, no light, motion or obstruction reports from the fake, no TTC, no learn or pairing.
+- No wall panel, no light, motion or obstruction reports from the fake, no learn or pairing.
+
+### Auto close (TTC) on the fake opener
+
+The fake runs auto close as the real opener in "Auto close (TTC) and wall controls" below does, timed
+from its captures. It is off at boot: ratgdo's TTC_SET_LIMIT (0x402) or the `set_ttc_limit` action sets
+the limit, and TTC_ACTION (0x408) 4 toggles hold, 5 turns it off. TTC_GET_LIMIT, TTC_GET_COUNTDOWN and
+TTC_GET_STATE are answered about 160 ms later; a TTC_GET_STATE from ratgdo is first passed on (sent
+back from the fake's id 20 ms later), as the real opener passes it on.
+
+- **Counting**: about 1 s before it reports OPEN, the fake sends TTC_COUNTDOWN with the limit, its own
+  TTC_GET_STATE 80 ms later and TTC_STATE Counting 75 ms after that, then a countdown every 63.5 s (the
+  opener's slow minute). A hold ended with the door open starts the same sequence.
+- **The check**: an answer is a TTC_STATE with byte1 0x01 from another id (`ttc: check answered`).
+  Unanswered, the fake checks again 10.6 s before zero. At zero it sends the countdown 0 twice, then
+  Closing alert and, 8.3 s later, Ready and the close; or, never answered, Disabled, and the door stays
+  open.
+- **Hold**: Holding while hold is on, Ready while idle, and Counting to Holding when hold turns on
+  during a count. A close started during a count ends it with Ready.
+- **Ending a count**: limit 0 (TTC_SET_LIMIT or the action) ends a count or closing alert with Disabled;
+  a new nonzero limit applies to the next count and leaves hold as it is. Any door press during the
+  closing alert (STOP, or an OPEN or CLOSE the door ignores, included) ends it with Ready, and the alert
+  closes only a door that is open and still. A STOP in the last second of an opening, after the count
+  started, ends it with Ready. A count's countdowns, checks and Counting still queued when it ends are
+  dropped (`ttc: event .. dropped: its count ended`); replies to ratgdo's queries are not. Releasing a
+  hold that is already off does nothing. The `set_ttc_limit` action reports TTC_LIMIT and the state after
+  it, as TTC_SET_LIMIT does.
+- **Knobs**: `TTC skip counting report` drops the Counting after the countdown (a lost report),
+  `TTC read-back reply state` answers ratgdo's next TTC_GET_STATE once with that state byte (10
+  Holding), `TTC check answer` (auto, answered, unanswered) overrides whether the check counts as
+  answered, and the `TTC drop next limit reply` button loses the next TTC_LIMIT once.
 
 ## Real opener cases (Security+ 2.0)
 

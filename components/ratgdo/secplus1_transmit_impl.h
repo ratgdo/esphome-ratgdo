@@ -6,7 +6,7 @@
 // millis().
 // Host supplies pending_tx_ (a priority_queue of TxCommand ordered by FirstToSend), last_tx_,
 // last_rx_, flags_.is_0x37_panel, wall_panel_emulation_state_, enqueue_transmit() (this one, or
-// one that calls it) and transmit_byte().
+// one that calls it), on_send() and transmit_byte().
 
 #ifdef RATGDO_SECPLUS1_TRANSMIT_IMPL
 
@@ -52,30 +52,57 @@ optional<CommandType> Secplus1Transmit<Host>::pop_pending_tx()
 template <typename Host>
 bool Secplus1Transmit<Host>::do_transmit_if_pending()
 {
+    // The emulation's slot timer can run before loop() has dropped a cancelled light press
+    this->drop_cancelled_();
     auto cmd = this->host_()->pop_pending_tx();
-    if (cmd) {
-        this->host_()->enqueue_command_pair(cmd.value());
-        this->host_()->transmit_byte(static_cast<uint32_t>(cmd.value()));
+    if (!cmd || !this->host_()->on_send(cmd.value())) {
+        return false;
     }
-    return cmd.has_value();
+    this->host_()->enqueue_command_pair(cmd.value());
+    this->host_()->transmit_byte(static_cast<uint32_t>(cmd.value()));
+    return true;
 }
 
 template <typename Host>
 void Secplus1Transmit<Host>::enqueue_command_pair(CommandType cmd)
 {
     auto now = millis();
+    CommandType release;
+    uint32_t delay;
     if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
-        this->host_()->enqueue_transmit(CommandType::TOGGLE_DOOR_RELEASE, now + 500);
+        release = CommandType::TOGGLE_DOOR_RELEASE;
+        delay = 500;
     } else if (cmd == CommandType::TOGGLE_LIGHT_PRESS) {
-        this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_RELEASE, now + 500);
+        // Some openers turn the light back off (or on) about a second after a press with a single
+        // release; a wall panel keeps sending the release, so send it LIGHT_RELEASES times
+        release = CommandType::TOGGLE_LIGHT_RELEASE;
+        delay = LIGHT_RELEASES * LIGHT_RELEASE_SPACING;
+        for (uint32_t at = LIGHT_RELEASE_SPACING; at < delay; at += LIGHT_RELEASE_SPACING) {
+            this->host_()->enqueue_transmit(release, now + at);
+        }
     } else if (cmd == CommandType::TOGGLE_LOCK_PRESS) {
-        this->host_()->enqueue_transmit(CommandType::TOGGLE_LOCK_RELEASE, now + 3500);
-    };
+        release = CommandType::TOGGLE_LOCK_RELEASE;
+        delay = 3500;
+    } else {
+        return;
+    }
+    this->host_()->enqueue_transmit(release, now + delay);
+}
+
+template <typename Host>
+void Secplus1Transmit<Host>::drop_cancelled_()
+{
+    auto cmd = this->host_()->pending_tx();
+    if (cmd && this->host_()->send_cancelled(cmd.value())) {
+        this->host_()->pending_tx_.pop();
+        this->host_()->on_send(cmd.value());
+    }
 }
 
 template <typename Host>
 void Secplus1Transmit<Host>::transmit_if_due()
 {
+    this->drop_cancelled_();
     auto tx_cmd = this->host_()->pending_tx();
     if (
         (millis() - this->host_()->last_tx_) > 200 && // don't send twice in a period

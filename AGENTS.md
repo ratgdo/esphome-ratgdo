@@ -20,11 +20,18 @@ proven test cases and how to report results on the PR.
 
 The bar for "it works" is correspondingly high:
 
-- **Every LLM-authored PR must be tested on a real ratgdo
-  board by the human operator before it leaves draft.** No
+- **Every PR that changes firmware must be tested on a real
+  ratgdo board by a human before it leaves draft.** No
   exceptions. The agent itself almost certainly cannot do
   this; the operator running the agent must. See
   _Pull request rules → Open the PR as a draft_ below.
+- Firmware is anything that changes the built binary: the
+  component's C++ and Python codegen, and the board and base
+  YAMLs. A PR that changes none of it (only tests, docs, CI,
+  helper scripts or agent skills) has nothing to flash. Its
+  proof is the host test suite, and its Testing section says
+  "No firmware change, nothing to flash" instead of reporting a
+  board test.
 - Python codegen changes (under `components/ratgdo/`) must
   `esphome config <yaml>` cleanly for every affected board YAML,
   not just one. Schema mistakes only surface during config
@@ -130,12 +137,18 @@ small MCUs.
 Entities are fed through generated hub functions
 (`cg.HubFunction`): an entity adds its item to the function
 and calls `use_publisher("<thing>")`, which reserves one slot
-however many entities share the function. A hand-written C++
-subscriber (a `subscribe_*()` call with a lambda) instead
-calls the matching `subscribe_<thing>()` helper, which adds
-one slot per call. The size is the publisher slot plus the
-direct subscribers. If you add a new counted observable, add
-it to `COUNTED_OBSERVABLES` with a counter field and a
+however many entities share the function. The hub function
+reaches the C++ side through `set_<thing>_publisher()`, which
+subscribes it with `subscribe_deferred_()`, so each value is
+delivered from the main loop and only the last of several
+changes in one loop iteration goes out. The only hand-written
+C++ subscribe methods left are `subscribe_door_state()` and
+`subscribe_sync_failed()`. A hand-written C++ subscriber to a
+counted observable calls the matching Python
+`subscribe_<thing>()` helper, which adds one slot per call.
+The size is the publisher slot plus the direct subscribers.
+If you add a new counted observable, add it to
+`COUNTED_OBSERVABLES` with a counter field and a
 `subscribe_*` helper, and thread the template parameter
 through to the C++ class. Skipping this step manifests as
 silently-dropped callbacks at runtime, not as a compile
@@ -205,8 +218,8 @@ not the style here.
 
 ### 2. Open the PR as a draft, and leave it that way
 
-Use `gh pr create --draft`. **Every LLM-authored submission
-must be fully reviewed by a human AND tested on real ratgdo
+Use `gh pr create --draft`. **Every PR must be fully reviewed
+by a human AND, if it changes firmware, tested on real ratgdo
 hardware before it is marked ready out of draft, with no
 exceptions.** This repo ships firmware to physical garage door
 openers; "the code looks right" and "CI builds pass" are not
@@ -216,12 +229,16 @@ hardware test are the responsibility of the person running the
 agent, not of the project maintainers; do not shift either
 burden onto them.
 
+A PR that changes no firmware leaves draft after the human
+review and a passing host test suite (see _Rule zero_).
+
 Do not mark the PR ready yourself, and do not request
 reviewers from the agent session. The human who reviewed the
-change, flashed it to a board, confirmed it behaves correctly,
-and then flipped the PR out of draft is the one who routes
-it. If the operator has not yet completed the hardware test,
-the PR stays in draft, full stop.
+change, flashed it to a board when it changes firmware,
+confirmed it behaves correctly, and then flipped the PR out of
+draft is the one who routes it. If a PR changes firmware and the
+operator has not yet completed the hardware test, the PR stays
+in draft, full stop.
 
 ### 3. Disclose the agent, do not advertise it
 
