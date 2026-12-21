@@ -59,6 +59,12 @@ def test_two_one_byte_packets_are_read_one_per_call(sp1: Door) -> None:
     assert sp1.read() is None
 
 
+def test_junk_after_a_packet_is_not_a_packet(sp1: Door) -> None:
+    sp1.uart(0x38, 0x02, 0xFF, 0xFF)
+    assert sp1.read() == "38.02"
+    assert sp1.read() is None
+
+
 def test_query_in_place_of_a_response_starts_its_own_packet(sp1: Door) -> None:
     assert sp1.uart(0x38, 0x39, 0x04).read() == "39.04"
     assert sp1.logs("Discard incomplete packet: [38 ...]"), sp1.trace()
