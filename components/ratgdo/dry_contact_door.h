@@ -74,6 +74,17 @@ protected:
     }
     // A limit turned on (reached): the door is at rest there, and a Stop still waiting for the
     // press before it would start it again
+    // The last press wins: a press waiting for the one before it is replaced by action, or
+    // called off for UNKNOWN. A STOP replaced so is never sent
+    void replace_waiting_(DoorAction action)
+    {
+#ifdef RATGDO_USE_ENCODER
+        if (this->waiting_ == DoorAction::STOP && action != DoorAction::STOP) {
+            this->parent_()->unsent_stop_dropped();
+        }
+#endif
+        this->waiting_ = action;
+    }
     void drop_waiting_stop_(bool reached)
     {
         if (reached && this->waiting_ == DoorAction::STOP) {
@@ -113,10 +124,13 @@ protected:
     // The action waiting for that press to end, UNKNOWN for none
     DoorAction waiting_ { DoorAction::UNKNOWN };
 #ifdef RATGDO_USE_ENCODER
-    // The door position when an obstruction reversal was reported while the encoder still counted
-    // the door closing, REPORTED_NONE once it counts the reversal or the door closing on
-    static constexpr float REPORTED_NONE = -1;
-    float reported_at_ { REPORTED_NONE };
+    // An obstruction reversal was reported while the encoder still counted the door closing, at
+    // this count (count_toward_open()); cleared once it counts the reversal or the door closing on
+    int16_t reported_count_ { 0 };
+    bool reported_ { false };
+    // Steps the door may still be counted further down after the report, coasting before it
+    // reverses: as many as the encoder takes to count a change of direction
+    static constexpr int16_t REPORTED_COAST_STEPS = 3;
 #endif
 };
 

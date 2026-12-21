@@ -1018,3 +1018,19 @@ def test_obstruction_calls_off_an_open_waiting_to_run_again(dry: Door) -> None:
     assert dry.actions(m) == ["STOP", "OPEN"], dry.trace(m)
     assert pulses(dry, m) == [*press(4000), *press(7000)], dry.trace(m)
     assert dry.states(m) == ["STOPPED", "CLOSING", "OPENING"], dry.trace(m)
+
+
+def test_obstruction_after_a_toggle_replaces_a_waiting_position_stop_reads_open(
+    dc: Door,
+) -> None:
+    """As above, but a Toggle replaces the waiting position STOP before the beam breaks (the last
+    press wins), and the reversal calls the Toggle off: neither went out, so the reversal that
+    runs up to the open end still reads OPEN."""
+    dc.discrete_pins().durations(10, 10).obstruction_sensor().calibrated(at=100)
+    m = dc.mark()
+    dc.close().wait(50).position(0.9)
+    dc.wait(50).steps(11, -1, 100).wait(10)  # the position STOP waits for the release
+    dc.toggle().wait(10).obstruction()
+    dc.wait(30).steps(14, +1, 150).soft_stop(+1).wait(6000)
+    assert dc.actions(m) == ["CLOSE", "CLOSE"], dc.trace(m)
+    assert dc.states(m) == ["CLOSING", "OPENING", "OPEN"], dc.trace(m)

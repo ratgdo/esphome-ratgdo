@@ -468,8 +468,9 @@ def test_a_blockage_held_while_the_encoder_is_slow_to_count_the_reversal(
 def test_a_slower_sensor_is_learned_while_the_encoder_counts_the_door_still_closing(
     dc: Door,
 ) -> None:
-    """The opener did not reverse for the report: the encoder keeps counting the door down, so a
-    sensor that now pulses 10 a check is learned as its rate within about 1 s, as in any close."""
+    """The opener did not reverse for the report: the encoder keeps counting the door down, past
+    a coast of two steps, so a sensor that now pulses 10 a check is learned as its rate about 1 s
+    later, as in any close."""
     dc.obstruction_sensor().calibrated(at=50)
     learn(dc)
     m = dc.mark()
@@ -477,7 +478,85 @@ def test_a_slower_sensor_is_learned_while_the_encoder_counts_the_door_still_clos
     assert checks(dc, [10]) == [True]
     dc.obstruction()  # obstruction_loop() publishes the beam break
     held = []
-    for _ in range(9):  # still closing, a step every 150 ms
+    for _ in range(12):  # still closing, a step every 150 ms
+        held += checks(dc, [10] * 3)
+        dc.steps(1, -1)
+    assert dc.state == "CLOSING", dc.trace(m)
+    assert held[-1] is False, dc.trace(m)
+
+
+@pytest.mark.parametrize("coast", [1, 2])
+def test_a_blockage_held_through_a_coast_and_a_slow_reversal(
+    dc: Door, coast: int
+) -> None:
+    """The opener coasts a step or two further down after the report before the reversal,
+    which then takes over 1 s to count: the coast does not end the hold, so the blockage is not
+    learned as the rate, and the next close still reads a 10-pulse dip as a beam break."""
+    dc.obstruction_sensor().calibrated(at=50)
+    learn(dc)
+    m = dc.mark()
+    dc.close().steps(4, -1, 300)
+    assert checks(dc, [10]) == [True]
+    dc.obstruction()  # obstruction_loop() publishes the beam break
+    held = []
+    for _ in range(coast):  # coasting down, a step every 150 ms
+        held += checks(dc, [10] * 3)
+        dc.steps(1, -1)
+    for _ in range(3):  # then one step up every 450 ms
+        held += checks(dc, [10] * 9)
+        dc.steps(1, +1)
+    assert dc.state == "OPENING", dc.trace(m)
+    assert held == [True] * (3 * coast + 27), dc.trace(m)
+    assert checks(dc, [RATE]) == [False]
+    dc.steps(45 + coast, +1, 150).soft_stop(+1).wait(6000)
+    assert dc.state == "OPEN", dc.trace(m)
+    dc.close().steps(4, -1, 300)
+    assert checks(dc, [10]) == [True]
+
+
+UNCALIBRATED = [
+    pytest.param((False, False), id="no_end"),
+    pytest.param((True, False), id="closed_end_only"),
+]
+
+
+@pytest.mark.parametrize("ends", UNCALIBRATED)
+def test_a_blockage_held_while_an_uncalibrated_encoder_is_slow_to_count_the_reversal(
+    dc: Door, ends: tuple[bool, bool]
+) -> None:
+    """Before both ends are learned the door position is unknown, yet the encoder still counts
+    the steps: the hold covers the slow reversal there too."""
+    dc.load(0, 0, 50, *ends)
+    dc.obstruction_sensor()
+    learn(dc)
+    m = dc.mark()
+    dc.close().steps(4, -1, 300)
+    assert checks(dc, [10]) == [True]
+    dc.obstruction()  # obstruction_loop() publishes the beam break
+    held = []
+    for _ in range(3):  # one opposite step every 450 ms
+        held += checks(dc, [10] * 9)
+        dc.steps(1, +1)
+    assert dc.state == "OPENING", dc.trace(m)
+    assert held == [True] * 27, dc.trace(m)
+    assert checks(dc, [RATE]) == [False]
+
+
+@pytest.mark.parametrize("ends", UNCALIBRATED)
+def test_a_slower_sensor_is_learned_while_an_uncalibrated_encoder_counts_the_door_closing(
+    dc: Door, ends: tuple[bool, bool]
+) -> None:
+    """The opener did not reverse: the encoder counts the door on down, so the sensor's slower
+    rate is learned as in any close, ends learned or not."""
+    dc.load(0, 0, 50, *ends)
+    dc.obstruction_sensor()
+    learn(dc)
+    m = dc.mark()
+    dc.close().steps(4, -1, 300)
+    assert checks(dc, [10]) == [True]
+    dc.obstruction()  # obstruction_loop() publishes the beam break
+    held = []
+    for _ in range(12):  # still closing, a step every 150 ms
         held += checks(dc, [10] * 3)
         dc.steps(1, -1)
     assert dc.state == "CLOSING", dc.trace(m)

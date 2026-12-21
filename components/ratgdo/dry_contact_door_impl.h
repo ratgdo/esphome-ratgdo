@@ -81,12 +81,14 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
     // A reported beam break holds while its reversal reads OPENING, until a check reads clear. Not
     // at rest: a sensor too slow to learn while closing is learned there
 #ifdef RATGDO_USE_ENCODER
-    // A reported reversal the encoder has not counted yet: it reads CLOSING until three steps up,
-    // and only steps down past where the report found the door show it still closing
-    if (*this->parent_()->door_state != DoorState::CLOSING || *this->parent_()->door_position < this->reported_at_) {
-        this->reported_at_ = REPORTED_NONE;
+    // A reported reversal the encoder has not counted yet: it reads CLOSING until three steps up.
+    // The opener may coast a step or two further down first; REPORTED_COAST_STEPS down from where
+    // the report found the door show it still closing
+    if (*this->parent_()->door_state != DoorState::CLOSING
+        || this->parent_()->count_toward_open() <= this->reported_count_ - REPORTED_COAST_STEPS) {
+        this->reported_ = false;
     }
-    const bool uncounted = this->reported_at_ != REPORTED_NONE;
+    const bool uncounted = this->reported_;
 #else
     constexpr bool uncounted = false;
 #endif
@@ -148,12 +150,12 @@ void DryContactDoor<Host>::on_obstructed()
     if (this->closing_()) {
         // A press waiting for the one before it to release would halt the reversal; the press
         // that holds the line still releases
-        const DoorAction called_off = this->waiting_;
-        this->waiting_ = DoorAction::UNKNOWN;
-        this->parent_()->opener_reversed(called_off);
+        this->replace_waiting_(DoorAction::UNKNOWN);
+        this->parent_()->opener_reversed();
 #ifdef RATGDO_USE_ENCODER
         // The encoder counts the reversal once it sees three steps up; until then it reads CLOSING
-        this->reported_at_ = *this->parent_()->door_position;
+        this->reported_count_ = this->parent_()->count_toward_open();
+        this->reported_ = true;
 #else
         // The limit switches only report the ends of travel: the reversal is reported here. An
         // encoder counts it
@@ -194,7 +196,7 @@ void DryContactDoor<Host>::door_action(DoorAction action)
         // A press holds the line, or released it too recently for the opener to count another:
         // this one goes out after it, replacing any still waiting (the last press wins)
         ESP_LOGD(TAG, "Door action %s waits for the previous press to release", LOG_STR_ARG(DoorAction_to_string(action)));
-        this->waiting_ = action;
+        this->replace_waiting_(action);
         return;
     }
 

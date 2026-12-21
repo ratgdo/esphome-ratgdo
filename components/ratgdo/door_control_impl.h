@@ -525,18 +525,13 @@ bool DoorControl<Host>::cancel_delayed_action_()
 
 #ifdef PROTOCOL_DRYCONTACT
 template <typename Host>
-void DoorControl<Host>::opener_reversed(DoorAction called_off)
+void DoorControl<Host>::opener_reversed()
 {
     this->clear_pending_();
     this->cancel_delayed_action_();
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
 #ifdef RATGDO_USE_ENCODER
     this->host_()->enc_intended_dir_ = 0;
-    if (called_off == DoorAction::STOP) {
-        // Nor does a STOP that never went out stop a move to a position: the end the door
-        // reaches is a real one
-        this->host_()->flags_.enc_position_stop_pending = false;
-    }
 #endif
 }
 
