@@ -119,8 +119,9 @@ On a limit switch build, right after a boot and until the open limit has been se
 publishes CLOSING, so a first case that judges a close is INVALID. Do one full move before the first
 judged case.
 
-Limit inputs are filtered for 500 ms. To land a limit report at a set time after a command, drive the
-input 500 ms before that time (low 200 ms before the Close for a report at +300 ms).
+Limit inputs are filtered by `delayed_on_off: 500ms` and are active low (low means the limit is on). To
+land a limit report at a set time after a command, drive the input 500 ms before that time (low 200 ms
+before the Close for a report at +300 ms).
 
 ## Saved settings and reboots
 
@@ -222,7 +223,8 @@ ratgdo/esphome-ratgdo#723: `37 40 53 3A 39` every 1.3 s with the opener's answer
 the panel from the light state in the `3A` answer, so no emulation starts. The door state never
 decodes, since the opener does not answer 0x38 behind such a panel (#723), so `Discard incomplete
 packet: [38 ...]` every 10 s and `Triggering sync failed actions.` about 50 s after boot are expected;
-turn `set_panel_answers` on when a case needs the door state. After every 0x37 ratgdo
+turn `set_panel_answers` on when a case needs the door state, and then wait at least 14 s for it
+(ratgdo's idle 0x38 lands on the fake's 1.29 s cycle about every 11.6 s). After every 0x37 ratgdo
 injects a 0x38 while it thinks the door moves, otherwise about every 10 s, so count the `rx 0x38`
 lines per 20 s to see the rate.
 
@@ -246,8 +248,6 @@ while ratgdo runs: neither shows up in the reports.
 
 Back to the 0x37 panel:
 
-- The fake 0x37 panel reads the door status only every 11.6 s, so wait at least 14 s for a door state
-  behind it.
 - A toggle sets "door moving" only from a known STOPPED, OPEN or CLOSED state. With a panel that never
   answers from boot the state stays unknown and a Home Assistant toggle changes nothing. Turn
   `set_panel_answers` on for about a minute after boot so ratgdo reads the state, then off before the
@@ -402,6 +402,8 @@ Limits against a real opener:
 - **Plan from the learned durations**: read `opening_duration` and `closing_duration` before a position
   case. They differ (a door that opens in 12 s can take 16 s to close).
 - **Leave it as found**: end at CLOSED and set the closing delay back to 0 if the case changed it.
+- **Moves from another remote**: a door move with no ratgdo command came from another remote; say so
+  rather than reading it as a ratgdo action.
 
 - **Door timers (closing delay, query status)**: open and close from Home Assistant and read CLOSED /
   OPEN timing from the cover state; with the operator, a wall button reversal mid close.
@@ -433,25 +435,23 @@ Seen on real Security+ 2.0 openers:
 - **Settings**: 0x402 sets the time (seconds low, high, then 01); 0x408 (00.05.01) turns it off and the
   opener answers 0x09 Disabled. A set from Disabled turns it on again.
 - **Wall controls on the bus**: each sends from its own fixed id family (three prefixes, like the
-  opener's 0x20 / 0x22 / 0x24; commonly 0x70 / 0x72 / 0x74). Reflashing the ratgdo can leave the wall control unpaired (offline):
+  opener's 0x20 / 0x22 / 0x24; some answer from another family). Reflashing the ratgdo can leave the
+  wall control unpaired (offline; on a v2.0 board the D4 pin glitches at boot, fixed in hardware on v2.5):
   after any flash on an install with one, check that packets from a fixed id other than the opener's
   still appear before reading TTC results. Some wall controls cannot be unpaired by hand, so the
   no-wall-control path can only be tested when a flash happens to drop it: check the bus for the wall
   control's ids after every flash, and say in the results when that path could not be tested.
-- **Why flashing drops it**: on a ratgdo v2.0 the D4 pin glitches at boot, and any flash or reboot can
-  unpair a paired wall control (fixed in hardware on v2.5 boards). Flash first, have the wall control
-  paired again, then check it answers the countdown-start 0x0a0 before the paired rows. Not every wall
-  control sends from the 0x70 family: one answered from `90 44548908`, so look for any fixed id other
-  than the opener's.
+- **After a flash that dropped it**: flash first, have the wall control paired again, then check it
+  answers the countdown-start 0x0a0 before the paired rows.
 - **A lost Counting report**: the opener's 0x0a1 Counting can arrive garbled (unreadable bytes about
-  70 ms after its 0x0a0). Firmware that answers only once it has seen Counting then stays quiet, and the
-  opener disables auto close with the door left open. Treat a countdown while Ready or Holding as the
-  start of counting.
-- **Settings guard order**: a time change is checked against the door state before the hold, so with
-  the door open the "release the hold first" refusal cannot be reached. Turn the hold on with the door
-  CLOSED to test it.
-- **Reboot while Holding**: the boot sync reads Holding back; there must be no Counting until the hold
-  is released.
+  70 ms after its 0x0a0). Check what the firmware does then: whether it still answers the check, and
+  whether the door closes at zero.
+- With ratgdo/esphome-ratgdo#821:
+  - test the "release the hold first" refusal with the door CLOSED; a time change is checked against the
+    door state first, so with the door open that refusal is not reached;
+  - test a countdown that arrives while Ready or Holding (counting should start);
+  - test a reboot while Holding: the boot sync should read Holding back, with no Counting until the
+    hold is released.
 
 ### Vehicle distance sensor
 
@@ -466,9 +466,6 @@ On a v3.2 board with the VL53L4CX distance sensor:
 - Arriving and leaving are only reported in the presence window that a door move opens: open the door,
   then move the car out (leaving) and back in (arriving). Arriving plays the beeper's alert and turns
   both LED switches on in the same publish; all three clear together.
-- Another remote can move the door during a case (a car's built-in opener remote closed it once). The
-  log then shows the opener's state change with no command from ratgdo; say so rather than reading it
-  as a ratgdo action.
 - Beeper during a closing delay: the song repeats until the delayed action goes out. Count the
   `Playing song` lines per second; on `main` before ratgdo/esphome-ratgdo#843 a repeat started from
   `on_finished_playback` was cut off at once and the song restarted about 40 times a second (each
