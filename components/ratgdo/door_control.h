@@ -81,12 +81,14 @@ public:
     void received(const ObstructionState obstruction_state);
     // A beam pin reading; a clear one (pulses) shows the sensor is wired
     void pin_obstruction(bool obstructed);
-    // One obstruction check from obstruction_loop(), every OBSTRUCTION_CHECK_PERIOD: what the beam
-    // pin shows from the pulses counted. beam_break is dry contact's rate check; line_high reads
-    // the line, only when no pulse came. Returns whether the sensor read asleep
+    // One obstruction check from obstruction_loop() at now: beam_break is dry contact's rate check,
+    // line_high reads the line when no pulse came. Returns whether the sensor read asleep
     template <typename ReadLine>
-    bool obstruction_check(bool beam_break, uint32_t pulses, bool awake, ReadLine&& line_high)
+    bool obstruction_check(bool beam_break, uint32_t pulses, bool awake, uint32_t now, ReadLine&& line_high)
     {
+#ifdef PROTOCOL_SECPLUSV1
+        this->age_opener_obstruction_(now);
+#endif
         bool asleep = false;
         if (beam_break) {
             this->pin_obstruction(true);
@@ -101,15 +103,13 @@ public:
                 this->pin_obstruction(true);
             }
         }
-        this->age_opener_obstruction_();
         return asleep;
     }
 #ifdef PROTOCOL_SECPLUSV1
-    // The opener's answer to a 0x39 poll. Polled: the wall panel asks every poll cycle, so the
-    // answer counts alongside the beam pin while fresh (ObstructionSources)
-    void received(const ObstructionState obstruction_state, bool polled);
-    // Forget the opener's last answer: the polls that renew it stopped (a sync restarted the wall
-    // panel search, or a 0x37 panel took over, which is not known to poll 0x39 every cycle)
+    // The opener's answer to the wall panel's 0x39 poll, asked every poll cycle: counts alongside
+    // the beam pin while fresh (ObstructionSources)
+    void opener_obstruction(const ObstructionState obstruction_state);
+    // The polls that renew the opener's answer stopped (a sync, or a 0x37 panel took over): forget it
     void drop_opener_obstruction();
 #endif
 
@@ -161,9 +161,9 @@ public:
 protected:
 #ifdef PROTOCOL_SECPLUSV1
     // On every obstruction check, a pin reading or not: the opener's answer ages out
-    void age_opener_obstruction_();
-#else
-    void age_opener_obstruction_() { }
+    void age_opener_obstruction_(uint32_t now);
+    // Once the pin is detected, show what the pin and the opener's answer say together
+    void publish_obstruction_sources_();
 #endif
     void set_pending_(DoorPending pending);
     void clear_pending_();

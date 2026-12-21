@@ -361,7 +361,12 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
         }
     } else if (cmd.req == CommandType::OBSTRUCTION) {
         ObstructionState obstruction_state = cmd.resp == 0 ? ObstructionState::CLEAR : ObstructionState::OBSTRUCTED;
-        this->parent_()->received(obstruction_state, !this->host_()->flags_.is_0x37_panel);
+        if (this->host_()->flags_.is_0x37_panel) {
+            // not known to poll 0x39 every cycle: a fallback until the beam pin is detected
+            this->parent_()->received(obstruction_state);
+        } else {
+            this->parent_()->opener_obstruction(obstruction_state);
+        }
     } else if (cmd.req == CommandType::TOGGLE_LIGHT_PRESS) {
 #ifndef USE_ESP8266
         // The ESP32 UART reads back ratgdo's own press (the ESP8266 drops its echoes in read_command())

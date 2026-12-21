@@ -916,13 +916,13 @@ def test_0x37_panel_obstruction_answer_is_a_fallback(sp1: Door) -> None:
 
 def test_opener_obstruction_expires_without_a_new_answer(sp1: Door) -> None:
     """A gap in the polls leaves no stale OBSTRUCTED: once the opener's answer is older than
-    OPENER_FRESH_MS the next pin reading drops it and the clear pin is shown."""
+    OPENER_FRESH_MS the next obstruction check drops it and the clear pin is shown."""
     fresh = sp1.lib.dc_sp1_opener_fresh_ms()
     sp1.pin(False).rx(0x39, 0x01)
     m = sp1.mark()
-    sp1.wait(fresh - 1).pin(False)
+    sp1.obstruction_checks(fresh - 50, pulses=5)
     assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
-    sp1.wait(1).pin(False)
+    sp1.obstruction_checks(50, pulses=5)
     assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
 
 
@@ -956,7 +956,7 @@ def test_opener_obstruction_expiry_keeps_a_pin_break(sp1: Door) -> None:
     fresh = sp1.lib.dc_sp1_opener_fresh_ms()
     sp1.pin(False).rx(0x39, 0x01)
     m = sp1.mark()
-    sp1.pin(True).wait(fresh).pin(True)
+    sp1.pin(True).obstruction_checks(fresh, pulses=0, line_high=True)
     assert sp1.obstructions(m) == [], sp1.trace(m)
     assert sp1.obstruction == "OBSTRUCTED"
 

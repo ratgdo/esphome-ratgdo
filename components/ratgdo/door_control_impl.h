@@ -1464,7 +1464,7 @@ void DoorControl<Host>::pin_obstruction(const bool obstructed)
         this->host_()->flags_.obstruction_sensor_detected = true;
     }
 #ifdef PROTOCOL_SECPLUSV1
-    this->host_()->obstruction_state = this->host_()->obstruction_sources_.on_pin(obstructed, millis());
+    this->host_()->obstruction_state = this->host_()->obstruction_sources_.on_pin(obstructed);
 #else
     this->host_()->obstruction_state = obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
 #endif
@@ -1472,28 +1472,35 @@ void DoorControl<Host>::pin_obstruction(const bool obstructed)
 
 #ifdef PROTOCOL_SECPLUSV1
 template <typename Host>
-void DoorControl<Host>::received(const ObstructionState obstruction_state, const bool polled)
+void DoorControl<Host>::opener_obstruction(const ObstructionState obstruction_state)
 {
-    const ObstructionState shown = this->host_()->obstruction_sources_.on_opener(obstruction_state, polled, millis());
+    this->host_()->obstruction_sources_.on_opener(obstruction_state, millis());
     if (!this->host_()->flags_.obstruction_sensor_detected) {
         this->host_()->received(obstruction_state);
-        return;
     }
-    this->host_()->obstruction_state = shown;
+    this->publish_obstruction_sources_();
 }
 
 template <typename Host>
-void DoorControl<Host>::age_opener_obstruction_()
+void DoorControl<Host>::age_opener_obstruction_(const uint32_t now)
 {
-    if (this->host_()->obstruction_sources_.expire(millis()) && this->host_()->flags_.obstruction_sensor_detected) {
-        this->host_()->obstruction_state = this->host_()->obstruction_sources_.shown();
+    if (this->host_()->obstruction_sources_.expire(now)) {
+        this->publish_obstruction_sources_();
     }
 }
 
 template <typename Host>
 void DoorControl<Host>::drop_opener_obstruction()
 {
-    if (this->host_()->obstruction_sources_.drop_opener() && this->host_()->flags_.obstruction_sensor_detected) {
+    if (this->host_()->obstruction_sources_.drop_opener()) {
+        this->publish_obstruction_sources_();
+    }
+}
+
+template <typename Host>
+void DoorControl<Host>::publish_obstruction_sources_()
+{
+    if (this->host_()->flags_.obstruction_sensor_detected) {
         this->host_()->obstruction_state = this->host_()->obstruction_sources_.shown();
     }
 }

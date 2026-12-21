@@ -480,7 +480,7 @@ void RATGDOComponent::obstruction_loop()
 
         // a beam break first, then more than OBSTRUCTION_PULSES_LOWER_LIMIT pulses (clear), then a
         // steady line: low asleep, high obstructed
-        if (this->obstruction_check(beam_break, pulses, awake, [this]() { return this->input_obst_pin_->digital_read(); })) {
+        if (this->obstruction_check(beam_break, pulses, awake, current_millis, [this]() { return this->input_obst_pin_->digital_read(); })) {
             last_asleep = current_millis;
         }
         last_millis = current_millis;
