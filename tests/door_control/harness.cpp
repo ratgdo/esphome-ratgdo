@@ -319,42 +319,56 @@ namespace ratgdo {
             this->rx_waiting.push_back(cmd);
             this->loop_pass(millis());
         }
-        // Secplus2::handle_command() for the reports the tests send
+        // Secplus2::handle_command() for the reports the harness models; Door.sp2_arrive() refuses
+        // any other type, so a packet the real code would handle is never counted by mistake
         void handle_(const secplus2::Command& cmd)
         {
-            if (cmd.type() == secplus2::CommandType::STATUS) {
+            switch (cmd.type()) {
+            case secplus2::CommandType::STATUS:
                 this->status_received(cmd);
-            } else if (cmd.type() == secplus2::CommandType::OPENINGS || cmd.type() == secplus2::CommandType::PAIRED_DEVICES) {
+                break;
+            case secplus2::CommandType::OPENINGS:
+            case secplus2::CommandType::PAIRED_DEVICES:
                 this->count_received(cmd);
-            } else {
+                break;
+            case secplus2::CommandType::TTC_STATE:
+            case secplus2::CommandType::TTC_LIMIT:
+            case secplus2::CommandType::TTC_COUNTDOWN:
+            case secplus2::CommandType::TTC_SET_LIMIT:
+            case secplus2::CommandType::TTC_GET_STATE:
                 this->ttc_received(cmd); // as Secplus2::handle_command() passes the rest on
+                break;
+            default:
+                event("unhandled %s", secplus2::CommandType_to_string(cmd.type()));
+                break;
             }
         }
+    }
 
-        // An "action" event as well, before the packets
-        void door_action(DoorAction action);
+    // An "action" event as well, before the packets
+    void door_action(DoorAction action);
 
-        bool transmit_packet(const secplus2::Command& p, uint32_t code)
-        {
-            if (this->line_busy) {
-                return false;
-            }
-            event("tx %s nibble=%u byte1=%u byte2=%u code=%u", secplus2::CommandType_to_string(p.type()), p.nibble(), p.byte1, p.byte2,
-                static_cast<unsigned>(code));
-            return true;
+    bool transmit_packet(const secplus2::Command& p, uint32_t code)
+    {
+        if (this->line_busy) {
+            return false;
         }
-        uint32_t rolling_code() const { return this->rolling_code_; }
-        void wake_loop() { }
-        uint32_t loop_time() const { return millis(); }
-        void increment_rolling_code_counter(int delta) { this->rolling_code_ += delta; }
+        event("tx %s nibble=%u byte1=%u byte2=%u code=%u", secplus2::CommandType_to_string(p.type()), p.nibble(), p.byte1, p.byte2,
+            static_cast<unsigned>(code));
+        return true;
+    }
+    uint32_t rolling_code() const { return this->rolling_code_; }
+    void wake_loop() { }
+    uint32_t loop_time() const { return millis(); }
+    void increment_rolling_code_counter(int delta) { this->rolling_code_ += delta; }
 
-        FakeHost* host { nullptr };
-        FakeHost* ratgdo_ { nullptr };
-        bool line_busy { false };
-        std::vector<secplus2::Command> rx_waiting; // packets unread in the UART, oldest first
-        bool rx_flood { false }; // each packet read is buffered again
-        uint32_t rolling_code_ { 0 };
-    };
+    FakeHost* host { nullptr };
+    FakeHost* ratgdo_ { nullptr };
+    bool line_busy { false };
+    std::vector<secplus2::Command> rx_waiting; // packets unread in the UART, oldest first
+    bool rx_flood { false }; // each packet read is buffered again
+    uint32_t rolling_code_ { 0 };
+};
 #else
 #error "no protocol selected"
 #endif
@@ -730,15 +744,15 @@ namespace ratgdo {
         }
     }
 #elif defined(PROTOCOL_SECPLUSV2)
-    void FakeProtocol::door_action(DoorAction action)
-    {
-        // Named as it goes out: a Close queues as CLOSE, and DoorControl sends its TOGGLE fallback
-        // when no obstruction sensor is detected, except for a move to a position (door_press_due())
-        const bool toggles = action == DoorAction::CLOSE && !this->host->flags_.obstruction_sensor_detected
-            && !this->host->flags_.move_to_position;
-        event("action %s", DoorAction_to_string(toggles ? DoorAction::TOGGLE : action));
-        secplus2::Secplus2Door<FakeProtocol>::door_action(action);
-    }
+void FakeProtocol::door_action(DoorAction action)
+{
+    // Named as it goes out: a Close queues as CLOSE, and DoorControl sends its TOGGLE fallback
+    // when no obstruction sensor is detected, except for a move to a position (door_press_due())
+    const bool toggles = action == DoorAction::CLOSE && !this->host->flags_.obstruction_sensor_detected
+        && !this->host->flags_.move_to_position;
+    event("action %s", DoorAction_to_string(toggles ? DoorAction::TOGGLE : action));
+    secplus2::Secplus2Door<FakeProtocol>::door_action(action);
+}
 #endif
 
 } // namespace ratgdo
@@ -1101,7 +1115,7 @@ void dc_sp2_sync_ttc(FakeHost* h) { h->protocol_.sync_ttc(); }
 // The hold switch turned on or off
 void dc_sp2_ttc_hold(FakeHost* h, int hold) { h->protocol_.set_ttc_hold(hold != 0); }
 void dc_sp2_ttc_set_limit_option(FakeHost* h, int index) { h->protocol_.set_ttc_limit_option(static_cast<size_t>(index)); }
-// The select's options (ratgdo_state.h): how many, and an option's seconds
+// The select's options (ttc_limit_options.h): how many, and an option's seconds
 int dc_ttc_limit_option_count() { return esphome::ratgdo::TTC_LIMIT_OPTION_COUNT; }
 int dc_ttc_limit_option_seconds(int index) { return esphome::ratgdo::ttc_limit_option_seconds(static_cast<size_t>(index)); }
 // Any other command, by its CommandType value, as the rest of Secplus2 sends them

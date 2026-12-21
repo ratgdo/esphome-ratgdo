@@ -9,6 +9,7 @@ from collections.abc import Callable
 import pytest
 
 from .door import (
+    GET_OPENINGS,
     HOLD_TOGGLE_PACKET as HOLD_TOGGLE,
     OPEN,
     TTC_COUNTDOWN_QUERY_PACKET as COUNTDOWN_QUERY,
@@ -518,3 +519,8 @@ def test_limit_query_a_full_queue_refuses_is_asked_at_the_next_state_report(
     m = sp2.mark()
     sp2.ttc_state(READY).wait(60000)
     assert sp2.transmits(m, codes=False) == [LIMIT_QUERY]
+
+
+def test_sp2_arrive_refuses_a_type_the_harness_does_not_model(sp2: Door) -> None:
+    with pytest.raises(ValueError, match="does not model"):
+        sp2.sp2_arrive(GET_OPENINGS)
