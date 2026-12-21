@@ -827,7 +827,7 @@ def test_reverse_encoder_one_step_from_closed_after_a_calibrated_boot_stays_clos
 def test_wall_button_move_after_calibrating_reports_closing(dc: Door) -> None:
     """Motion from an end is reported once it lasts 500 ms, as after a calibrated boot: by the
     fifth 150 ms step."""
-    _calibrate_this_boot(dc, -1, reverse=False)
+    _calibrate_this_boot(dc, -1, reverse=False, end="OPEN")
     m = dc.mark()
     dc.steps(4, -1, 150)
     assert dc.states(m) == [], dc.trace(m)
@@ -838,7 +838,7 @@ def test_wall_button_move_after_calibrating_reports_closing(dc: Door) -> None:
 def test_reverse_encoder_wall_button_move_after_calibrating_reports_opening(
     dc: Door,
 ) -> None:
-    _calibrate_this_boot(dc, +1, reverse=True)
+    _calibrate_this_boot(dc, +1, reverse=True, end="OPEN")
     dc.close()
     _soft_stop_move(dc, 120, +1)
     m = dc.mark()
@@ -849,16 +849,43 @@ def test_reverse_encoder_wall_button_move_after_calibrating_reports_opening(
 
 
 def test_close_after_calibrating_reports_closing(dc: Door) -> None:
-    _calibrate_this_boot(dc, -1, reverse=False)
+    _calibrate_this_boot(dc, -1, reverse=False, end="OPEN")
     m = dc.mark()
     dc.close().steps(5, -1, 150)
     assert dc.states(m) == ["CLOSING"], dc.trace(m)
 
 
 def test_reverse_encoder_open_after_calibrating_reports_opening(dc: Door) -> None:
-    _calibrate_this_boot(dc, +1, reverse=True)
+    _calibrate_this_boot(dc, +1, reverse=True, end="OPEN")
     dc.close()
     _soft_stop_move(dc, 120, +1)
     m = dc.mark()
     dc.open().steps(5, -1, 150)
+    assert dc.states(m) == ["OPENING"], dc.trace(m)
+
+
+def test_wall_button_move_from_mid_travel_after_calibrating_reports_opening(
+    dc: Door,
+) -> None:
+    """Steps from a door stopped mid travel also wait 500 ms, as after a calibrated boot."""
+    _calibrate_this_boot(dc, -1, reverse=False, end="OPEN")
+    dc.close().steps(40, -1, 150).stop().wait(6000)
+    assert dc.state == "STOPPED", dc.trace()
+    m = dc.mark()
+    dc.steps(4, +1, 150)
+    assert dc.states(m) == [], dc.trace(m)
+    dc.wait(150).steps(1, +1)
+    assert dc.states(m) == ["OPENING"], dc.trace(m)
+
+
+def test_reverse_encoder_wall_button_move_from_mid_travel_after_calibrating_reports_opening(
+    dc: Door,
+) -> None:
+    _calibrate_this_boot(dc, +1, reverse=True, end="OPEN")
+    dc.close().steps(40, +1, 150).stop().wait(6000)
+    assert dc.state == "STOPPED", dc.trace()
+    m = dc.mark()
+    dc.steps(4, -1, 150)
+    assert dc.states(m) == [], dc.trace(m)
+    dc.wait(150).steps(1, -1)
     assert dc.states(m) == ["OPENING"], dc.trace(m)
