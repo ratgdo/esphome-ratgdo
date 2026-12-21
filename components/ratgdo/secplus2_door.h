@@ -82,27 +82,6 @@ public:
     static void encoder_end_inferred(Door& door, DoorState state);
     // Long enough for the opener's answer to a query, or its own report, to land first
     static constexpr uint32_t CONFIRM_STATE_MS = 3000;
-    // No dry contact multi-press planning: DoorControl sends the command, and nothing is run again
-    template <typename Door>
-    static constexpr bool multi_press(Door&, DoorAction, DoorAction) { return false; }
-    template <typename Door>
-    static void cancel_rerun(Door&) { }
-    template <typename Door>
-    static constexpr bool move_press_reverses(Door&, float, float) { return false; }
-    template <typename Door>
-    static constexpr bool stop_press_reversed(Door&, DoorState, DoorPending) { return false; }
-    // Nothing of dry contact's: the opener reports its stops, and there is no press direction to
-    // keep for the encoder
-    template <typename Door>
-    static constexpr bool stop_wait_on_encoder(Door&, uint32_t&) { return false; }
-    template <typename Door>
-    static void press_called_off_moving(Door&) { }
-    template <typename Door>
-    static constexpr bool close_after_stop(Door&) { return false; }
-    template <typename Door>
-    static void encoder_move_started(Door&) { }
-    template <typename Door>
-    static void encoder_stopped(Door&) { }
     // The encoder direction the opener's reports teach (LEARNS_ENCODER_DIRECTION, secplus_door.h):
     // saved with the calibration once learned or changed (flipped), so the next boot knows
     // which end is closed; definitions in secplus2_press_impl.h
@@ -117,7 +96,7 @@ public:
     // tolerance); false while the direction is not known, which end is closed being a guess
     template <typename Door>
     static bool encoder_off_the_bottom(Door& door);
-    // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusSharedHooks (secplus_door.h)
+    // The hooks Security+ 1.0 and 2.0 answer alike: SecplusSharedHooks (secplus_door.h)
     // A beam pin reading is shown as it is: no other source counts with it, and none ages out
     template <typename Door>
     static void obstruction_checked(Door&, uint32_t) { }
