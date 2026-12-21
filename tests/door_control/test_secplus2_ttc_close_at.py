@@ -40,10 +40,6 @@ def iso(epoch: int) -> str:
     return datetime.fromtimestamp(epoch, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def close_at(door: Door, mark: int) -> list[str]:
-    return [p for p in door.published(mark) if p.startswith("close_at ")]
-
-
 def counting_start(door: Door) -> Door:
     """The clock set, TTC Ready (a second passes), then a 600 count and Counting."""
     ttc_report(door.set_clock(NOW), READY)
@@ -54,7 +50,7 @@ def test_counting_start_publishes_the_close_time(sp2: Door) -> None:
     ttc_report(sp2.set_clock(NOW), READY)  # a second passes
     m = sp2.mark()
     sp2.ttc_countdown(600)
-    assert close_at(sp2, m) == [f"close_at {iso(NOW + 1 + 635)}"]
+    assert sp2.published(m, "close_at ") == [f"close_at {iso(NOW + 1 + 635)}"]
 
 
 def test_lost_counting_report_publishes_counting_and_the_close_time(sp2: Door) -> None:
@@ -84,7 +80,7 @@ def test_measured_countdown_publishes_once_and_on_time(sp2: Door) -> None:
     sp2.ttc_countdown(300).wait(200).ttc_state(COUNTING)
     for count, at in MEASURED_5_MIN[1:]:
         sp2.wait(t0 + at * 1000 - sp2.now).ttc_countdown(count)
-    published = close_at(sp2, m)
+    published = sp2.published(m, "close_at ")
     assert len(published) == 1
     shown = datetime.fromisoformat(published[0].removeprefix("close_at ")).timestamp()
     assert abs(shown - (NOW + 317)) <= RESYNC_S
@@ -95,7 +91,7 @@ def test_one_minute_count_closes_about_63_s_later(sp2: Door) -> None:
     ttc_report(sp2.set_clock(NOW - 1), READY)
     m = sp2.mark()
     sp2.ttc_countdown(60)
-    assert close_at(sp2, m) == [f"close_at {iso(NOW + 64)}"]
+    assert sp2.published(m, "close_at ") == [f"close_at {iso(NOW + 64)}"]
 
 
 @pytest.mark.parametrize("off_by", [-RESYNC_S - 1, RESYNC_S + 1])
@@ -105,7 +101,9 @@ def test_broadcast_that_drifted_republishes(sp2: Door, off_by: int) -> None:
     m = sp2.mark()
     sp2.wait(63500 - 200).ttc_countdown(540 + off_by)
     # The clock read 63 s on (whole seconds) after NOW + 1
-    assert close_at(sp2, m) == [f"close_at {iso(NOW + 1 + 63 + seconds(540 + off_by))}"]
+    assert sp2.published(m, "close_at ") == [
+        f"close_at {iso(NOW + 1 + 63 + seconds(540 + off_by))}"
+    ]
 
 
 @pytest.mark.parametrize("state", [READY, HOLDING, DISABLED, CLOSING_ALERT])
@@ -113,14 +111,14 @@ def test_leaving_counting_publishes_unknown(sp2: Door, state: int) -> None:
     counting_start(sp2)
     m = sp2.mark()
     sp2.ttc_state(state)
-    assert close_at(sp2, m) == ["close_at unknown"]
+    assert sp2.published(m, "close_at ") == ["close_at unknown"]
 
 
 def test_no_clock_publishes_nothing(sp2: Door) -> None:
     m = sp2.mark()
     ttc_report(sp2, READY)
     sp2.ttc_countdown(600).wait(200).ttc_state(COUNTING).wait(1000).ttc_state(READY)
-    assert close_at(sp2, m) == []
+    assert sp2.published(m, "close_at ") == []
 
 
 def test_clock_set_while_counting_publishes_on_the_next_broadcast(sp2: Door) -> None:
@@ -128,7 +126,7 @@ def test_clock_set_while_counting_publishes_on_the_next_broadcast(sp2: Door) -> 
     sp2.ttc_countdown(600).wait(200).ttc_state(COUNTING)
     m = sp2.mark()
     sp2.set_clock(NOW).wait(63000).ttc_countdown(540)
-    assert close_at(sp2, m) == [f"close_at {iso(NOW + 63 + seconds(540))}"]
+    assert sp2.published(m, "close_at ") == [f"close_at {iso(NOW + 63 + seconds(540))}"]
 
 
 @pytest.mark.parametrize(
@@ -146,7 +144,7 @@ def test_close_time_format(sp2: Door, when: datetime) -> None:
     ttc_report(sp2.set_clock(epoch - 64 - 1), READY)  # a second passes
     m = sp2.mark()
     sp2.ttc_countdown(60)  # 64 s
-    assert close_at(sp2, m) == [f"close_at {iso(int(when.timestamp()))}"]
+    assert sp2.published(m, "close_at ") == [f"close_at {iso(int(when.timestamp()))}"]
 
 
 # The countdown "Auto close at" is computed from, as the hub holds it ("publish countdown")
