@@ -11,7 +11,6 @@ from .door import (
     PRESS_RELEASE_MS,
     WRONG_WAY_MAX_MS,
     Door,
-    known_bug,
     opener_presses,
 )
 
@@ -98,9 +97,6 @@ def test_opener_model_reverses_at_the_limit() -> None:
     ]
 
 
-@known_bug(
-    "a Stop while the previous press still holds the button is no press of its own (#822)"
-)
 def test_stop_while_the_close_press_is_held_stops_the_door(dry: Door) -> None:
     """#822: the Close reverses a door stopped mid-close, and a Stop 300 ms later, while the
     Close's 500 ms pulse still holds tx high, must reach the opener as a second press, before
@@ -201,7 +197,6 @@ def tx_writes(d: Door, mark: int, start: int) -> list[tuple[int, str]]:
 NEXT_PRESS_MS = PRESS_MS + PRESS_RELEASE_MS
 
 
-@known_bug("#822 a command while a press is held merges into it")
 def test_command_while_a_press_is_held_goes_out_after_the_release(dry: Door) -> None:
     """#822: a Stop 300 ms into the Close's press waits for the release, then goes out as a press
     of its own once the button output has been low PRESS_RELEASE_MS.
@@ -219,7 +214,6 @@ def test_command_while_a_press_is_held_goes_out_after_the_release(dry: Door) -> 
     ], dry.trace(m)
 
 
-@known_bug("#822 commands while a press is held merge into it, not the last as a press")
 def test_three_commands_in_one_press_send_only_the_last(dry: Door) -> None:
     """The last press wins: a Toggle while a Stop waits for the Close's press replaces the Stop,
     so the opener sees the Close and the Toggle, not the whole sequence.
@@ -237,7 +231,6 @@ def test_three_commands_in_one_press_send_only_the_last(dry: Door) -> None:
     ], dry.trace(m)
 
 
-@known_bug("#822 a press right after the release is too soon for the opener to count")
 def test_command_just_after_the_release_waits_for_the_gap(dry: Door) -> None:
     """A Stop 20 ms after the Close's press released goes out once the output has been low
     PRESS_RELEASE_MS, so the opener counts it as a new press.
@@ -294,4 +287,62 @@ def test_close_plan_press_after_a_late_release_waits_for_the_gap(dry: Door) -> N
     assert opener_presses(dry, m) == [
         start,
         start + released + PRESS_RELEASE_MS,
+    ], dry.trace(m)
+
+
+def stopped_near_open(d: Door) -> Door:
+    """A 10 s door closing from the open limit, stopped 200 ms later (98 % open) and settled."""
+    d.durations(10, 10).open_limit(True).open_limit(False).wait(200)
+    return d.stop().wait(3000)
+
+
+def test_waiting_stop_is_dropped_when_the_door_reaches_the_limit(dry: Door) -> None:
+    """A Stop waiting behind the Close's press is dropped when the open limit turns on before it
+    goes out: the door is at rest, and a press now would start it closing.
+    """
+    assert stopped_near_open(dry).state == "STOPPED"
+    m = dry.mark()
+    start = dry.now
+    # The Close reverses the door, 2 % from the top: it reaches the open limit in its slowdown
+    dry.close().wait(100).stop().wait(200).open_limit(True).wait(PRESSES_SETTLE_MS)
+    assert opener_presses(dry, m) == [start], dry.trace(m)
+    assert dry.state == "OPEN", dry.trace(m)
+
+
+def test_waiting_open_is_dropped_when_the_open_limit_turns_on(dry: Door) -> None:
+    """An Open waiting behind a Close's press goes through the limit check again when it would go
+    out: with the open limit on by then it sends nothing, and the line is free, so a later Close
+    goes out when it comes.
+    """
+    dry.discrete_pins().durations(10, 10).close_limit(True).wait(1000).open().wait(200)
+    dry.close_limit(False).wait(9600).stop().wait(3000)
+    m = dry.mark()
+    start = dry.now
+    dry.close().wait(100).open().wait(200).open_limit(True).wait(
+        PRESSES_SETTLE_MS - 300
+    )
+    assert tx_writes(dry, m, start) == [(0, "1"), (PRESS_MS, "0")], dry.trace(m)
+    m = dry.mark()
+    later = dry.now
+    dry.close().wait(PRESSES_SETTLE_MS)
+    assert tx_writes(dry, m, later) == [(0, "1"), (PRESS_MS, "0")], dry.trace(m)
+
+
+def test_waiting_press_switches_the_discrete_outputs(dry: Door) -> None:
+    """With the discrete outputs fitted, a Close waiting behind an Open's press releases the open
+    output with tx at PRESS_MS, then drives the close output with tx after the gap.
+    """
+    dry.discrete_pins()
+    m = dry.mark()
+    start = dry.now
+    dry.open().wait(100).close().wait(PRESSES_SETTLE_MS)
+    assert [(e.t - start, e.text) for e in dry.pins(m)] == [
+        (0, "open 1"),
+        (0, "tx 1"),
+        (PRESS_MS, "open 0"),
+        (PRESS_MS, "tx 0"),
+        (NEXT_PRESS_MS, "close 1"),
+        (NEXT_PRESS_MS, "tx 1"),
+        (NEXT_PRESS_MS + PRESS_MS, "close 0"),
+        (NEXT_PRESS_MS + PRESS_MS, "tx 0"),
     ], dry.trace(m)
