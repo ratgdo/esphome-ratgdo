@@ -51,6 +51,10 @@ public:
     static constexpr bool REPORTS_STOPS = true;
     // DoorControl matches each press sent to the report that answers it (press_unanswered_())
     static constexpr bool TRACKS_PRESS_ANSWERS = true;
+    // An opener stopped at the closed limit before its motor started answers STOPPED there until
+    // the next press: DoorControl marks whether the door was seen leaving CLOSED (flags_.closed_mark)
+    // and shows that STOPPED as CLOSED
+    static constexpr bool CLOSED_MARK = true;
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
