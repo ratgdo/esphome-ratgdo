@@ -668,3 +668,41 @@ def test_toggles_cancelling_after_a_close_kept_the_door_closing_keep_it_closing(
     dc.wait(6000)
     assert dc.actions(m) == ["OPEN"], dc.trace(m)
     assert dc.state == "CLOSED", dc.trace(m)
+
+
+@known_bug("a Stop while the correction waits leaves the correction's Stop to go out")
+def test_stop_then_open_after_a_close_starts_the_door_opening_keeps_it_opening(
+    dc: Door,
+) -> None:
+    """Close at a door stopped mid-travel starts it opening, and the correction for the wrong way
+    waits to stop it. A Stop at 150 ms is the user's own press and calls the correction off; an
+    Open at 300 ms then replaces the waiting Stop and asks for the way the door already goes. Only
+    the Close press goes out, and the door runs to the open end.
+    """
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(2, +1, 60).wait(30).stop()
+    dc.steps(2, +1, 60).wait(30).open()
+    dc.steps(40, +1, 150)
+    # The soft-stop slowdown into the open end
+    for gap in (300, 500, 800, 1300, 2000, 2600):
+        dc.wait(gap).steps(1, +1)
+    # Past the stopped watchdog, which waits longer after the slowdown's long gaps
+    dc.wait(6000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+    assert dc.state == "OPEN", dc.trace(m)
+
+
+def test_stop_after_a_close_starts_the_door_opening_stops_it_once(dc: Door) -> None:
+    """Close at a door stopped mid-travel starts it opening, and the correction for the wrong way
+    waits to stop it. A Stop at 150 ms is the user's own press and calls the correction off: the
+    Stop goes out once the Close's press ends, the door stays stopped, and nothing retries the
+    Close.
+    """
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(2, +1, 60).wait(30).stop()
+    # The door runs on until the Stop's press goes out after the Close's, then stops
+    dc.steps(8, +1, 60).wait(6000)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+    assert dc.state == "STOPPED", dc.trace(m)
