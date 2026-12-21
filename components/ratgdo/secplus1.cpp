@@ -77,11 +77,6 @@ void Secplus1::lock_action(LockAction action)
     }
 }
 
-Result Secplus1::call(Args args)
-{
-    return { };
-}
-
 optional<RxCommand> Secplus1::end_rx_packet_()
 {
     this->flags_.rx_reading_msg = false;

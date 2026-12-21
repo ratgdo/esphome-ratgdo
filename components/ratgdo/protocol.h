@@ -9,61 +9,18 @@ namespace esphome::ratgdo {
 
 class RATGDOComponent;
 
+// The requests only Security+ 2.0 sends. The shared code and the button, switch and number entities
+// make them on any protocol; on Security+ 1.0 and dry contact, which inherit these, they do nothing
+struct NoSecplus2Requests {
+    void query_status() { }
+    void query_openings() { }
+    void query_paired_devices() { }
+    void query_paired_devices(PairedDevice kind) { }
+    void clear_paired_devices(PairedDevice kind) { }
+    void activate_learn() { }
+    void inactivate_learn() { }
+    void set_rolling_code_counter(uint32_t counter) { }
+    void set_client_id(uint32_t client_id) { }
+};
+
 } // namespace esphome::ratgdo
-
-namespace esphome::ratgdo::protocol {
-
-struct SetRollingCodeCounter {
-    uint32_t counter;
-};
-struct GetRollingCodeCounter {
-};
-struct SetClientID {
-    uint64_t client_id;
-};
-struct QueryStatus {
-};
-struct QueryOpenings {
-};
-struct ActivateLearn {
-};
-struct InactivateLearn {
-};
-struct QueryPairedDevices {
-    PairedDevice kind;
-};
-struct QueryPairedDevicesAll {
-};
-struct ClearPairedDevices {
-    PairedDevice kind;
-};
-struct TtcHold {
-    bool hold;
-};
-struct TtcSetLimit {
-    uint8_t option; // the "Auto close time" select's index
-};
-
-// a poor man's sum-type, because C++
-SUM_TYPE(Args,
-    (SetRollingCodeCounter, set_rolling_code_counter),
-    (GetRollingCodeCounter, get_rolling_code_counter),
-    (SetClientID, set_client_id),
-    (QueryStatus, query_status),
-    (QueryOpenings, query_openings),
-    (ActivateLearn, activate_learn),
-    (InactivateLearn, inactivate_learn),
-    (QueryPairedDevices, query_paired_devices),
-    (QueryPairedDevicesAll, query_paired_devices_all),
-    (ClearPairedDevices, clear_paired_devices),
-    (TtcHold, ttc_hold),
-    (TtcSetLimit, ttc_set_limit), )
-
-struct RollingCodeCounter {
-    single_observable<uint32_t>* value;
-};
-
-SUM_TYPE(Result,
-    (RollingCodeCounter, rolling_code_counter), )
-
-} // namespace esphome::ratgdo::protocol
