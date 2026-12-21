@@ -108,9 +108,9 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     requires std::same_as<decltype(T::REPORTS_PRESS_SENT), const bool>;
     typename std::bool_constant<T::REPORTS_PRESS_SENT>;
     // The wait behind a STOP starts when the STOP goes out: the protocol calls arm_pending_expiry_()
-    // then (Secplus2Door::door_press_sent()). It runs STOP_ANSWER_WAIT_MS; at its end a report at rest from before it counts, unless a later
-    // press is unanswered. Otherwise it starts when DoorControl queues what waits and runs
-    // DOOR_STATE_CALLBACK_TIMEOUT
+    // then (Secplus2Door::door_press_sent()). It runs STOP_ANSWER_WAIT_MS; at its end a report at rest
+    // from before it counts, unless a later press is unanswered. Otherwise it starts when DoorControl
+    // queues what waits and runs DOOR_STATE_CALLBACK_TIMEOUT
     requires std::same_as<decltype(T::STOP_WAIT_FROM_SEND), const bool>;
     typename std::bool_constant<T::STOP_WAIT_FROM_SEND>;
     // On encoder boards, the encoder's count is the only source of the door's state: DoorControl

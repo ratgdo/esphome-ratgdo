@@ -239,8 +239,8 @@ template <typename Door>
 void DryContactDoor<Host>::press_called_off_moving(Door& door)
 {
     if constexpr (ENCODER_FITTED) {
-        // The press called off set its own direction: the door goes the way the last press sent it, so a correction never retries a
-        // press that did not go out
+        // The press called off set its own direction: the door goes the way the last press sent it, so
+        // a correction never retries a press that did not go out
         door.enc_intended_dir_ = door.flags_.enc_sent_dir;
     }
 }
