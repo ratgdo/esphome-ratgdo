@@ -5,11 +5,8 @@ being released. Tests marked known_bug are cases main gets wrong, written as the
 
 from __future__ import annotations
 
-from .door import PRESS_MS, PRESS_RELEASE_MS, Door, known_bug
+from .door import PRESS_MS, PRESS_RELEASE_MS, Door, known_bug, opener_presses
 
-# How long the line must be low before the opener counts the next rise as a new press; on the
-# bench a Stop 50 ms after the previous press released counted
-OPENER_RELEASE_MS = 50
 # Full travel at full speed, and the soft-stop slowdown into either limit on top of it
 TRAVEL_MS = 10000
 SOFT_STOP_MS = 2000
@@ -28,23 +25,6 @@ CLOSE_PLAN_SETTLE_MS = 10000
 WRONG_WAY_MAX_MS = 2000
 # The longest move: from the open limit to the closed one, slowdown included
 FULL_CLOSE_MS = TRAVEL_MS + SOFT_STOP_MS
-
-
-def opener_presses(d: Door, mark: int) -> list[int]:
-    """When the opener saw a press: tx rising after being low for OPENER_RELEASE_MS."""
-    presses: list[int] = []
-    high = False
-    released_at = -OPENER_RELEASE_MS
-    for e in d.pins(mark):
-        pin, level = e.text.split(" ")
-        if pin != "tx":
-            continue
-        if level == "1" and not high and e.t - released_at >= OPENER_RELEASE_MS:
-            presses.append(e.t)
-        if level == "0" and high:
-            released_at = e.t
-        high = level == "1"
-    return presses
 
 
 def single_button_opener(

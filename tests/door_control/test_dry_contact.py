@@ -4,7 +4,7 @@ close output when one is fitted. Records main's behaviour with the real DryConta
 
 from __future__ import annotations
 
-from .door import Door, known_bug
+from .door import Door, known_bug, opener_presses
 
 
 def pulses(d: Door, mark: int = 0) -> list[str]:
@@ -378,11 +378,6 @@ CLOSING_DELAY_S = 3
 ONE_PRESS_WARNING = "One button press reverses the stopped door's last move"
 
 
-def presses(d: Door, mark: int = 0) -> list[int]:
-    """When the single button output went high since mark."""
-    return [e.t for e in d.pins(mark) if e.text == "tx 1"]
-
-
 def stopped_mid_close(d: Door) -> Door:
     """Closing from the open limit for 3 s, then stopped and settled to STOPPED."""
     return d.open_limit(True).open_limit(False).wait(3000).stop().wait(3000)
@@ -397,7 +392,7 @@ def test_close_after_a_settled_stop_mid_close_with_one_button_closes(dry: Door) 
     m = dry.mark()
     start = dry.now
     dry.close().wait(CLOSE_PLAN_SETTLE_MS)
-    sent = presses(dry, m)
+    sent = opener_presses(dry, m)
     assert len(sent) == 3, dry.trace(m)
     assert sent[0] == start, dry.trace(m)
     assert sent[1] - sent[0] <= WRONG_WAY_MAX_MS, dry.trace(m)
@@ -418,7 +413,7 @@ def test_close_after_a_settled_stop_mid_close_holds_back_only_the_closing_press(
     m = dry_delay.mark()
     start = dry_delay.now
     dry_delay.close().wait(CLOSE_PLAN_SETTLE_MS)
-    sent = presses(dry_delay, m)
+    sent = opener_presses(dry_delay, m)
     assert len(sent) == 3, dry_delay.trace(m)
     assert sent[0] == start, dry_delay.trace(m)
     assert sent[1] - sent[0] <= WRONG_WAY_MAX_MS, dry_delay.trace(m)
@@ -439,7 +434,7 @@ def test_close_after_a_held_toggle_replaces_it(dry_delay: Door) -> None:
     dry_delay.toggle().wait(1000)
     start = dry_delay.now
     dry_delay.close().wait(CLOSE_PLAN_SETTLE_MS)
-    sent = presses(dry_delay, m)
+    sent = opener_presses(dry_delay, m)
     assert len(sent) == 3, dry_delay.trace(m)
     assert sent[0] == start, dry_delay.trace(m)
     assert sent[1] - sent[0] <= WRONG_WAY_MAX_MS, dry_delay.trace(m)
