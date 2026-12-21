@@ -189,7 +189,8 @@ Security+ 1.0 and 2.0, each with and without an encoder, on an ESP8266 and an ES
 1. Build both sides from the same ESPHome and the same yamls. When the base lacks a yaml change the PR's
    branch already has, use the PR's yamls on both sides. Compare a stacked PR with its parent's head.
 2. `scripts/compare_code.py A B`. "identical" ends it for that variant.
-3. Otherwise `scripts/function_diff.py A B`, and read every function it lists as `code` with `--show`.
+3. Otherwise `scripts/function_diff.py A B`, and read every function it lists with `--show`. Explain each
+   changed value under `constants` too: most are log line numbers, but a timeout or a command looks the same.
    Pair a function that moved to another class with `--moved` (part of the mangled name, old=new), so
    its body is compared instead of listed as removed and added.
 4. Write "identical" only when nothing but log line numbers differs. Swapped tests, another instruction
@@ -214,9 +215,9 @@ Security+ 1.0 and 2.0, each with and without an encoder, on an ESP8266 and an ES
   after the boot sync.
 - **Reboot at CLOSED / mid travel**: `restart` and read the boot as above: `loaded cal min max last`, the
   `Encoder: step=... dist_closed=... dist_open=...` line from the boot sync, and the published state.
-- Only some stops save the count (end stops, and stops ratgdo commanded). A stop with no ratgdo command
-  mid travel may not save it, so a reboot restores the last saved count; record which kind of stop the
-  case used.
+- Only some stops save the count: end stops, and while calibrating also stops ratgdo commanded. With both
+  ends learned a stop mid travel is not saved, so a reboot shows the last saved end
+  (ratgdo/esphome-ratgdo#925); such a case does not test restoring a count between the ends.
 - **Calibration preferences across an upgrade**: calibrate on `main`, flash the PR without erasing, check
   `loaded cal` matches. Repeat with the reverse switch on.
 - **Moved while powered off**: a saved count outside the calibrated range at boot clears the calibration
