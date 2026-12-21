@@ -368,3 +368,30 @@ def test_a_beam_break_holds_after_the_encoder_counts_the_reversal(dc: Door) -> N
     assert dc.state == "OPENING", dc.trace(m)
     assert checks(dc, [10] * 10) == [True] * 10
     assert checks(dc, [RATE]) == [False]
+
+
+def test_a_held_beam_break_ends_when_the_door_rests_so_a_slower_sensor_is_learned(
+    dry: Door,
+) -> None:
+    """The sensor drops from 10 to 5 pulses a check during a close: too few to take as its new
+    rate there, so the close reads a beam break and reverses. The hold lasts while the door
+    opens, but not once it rests at OPEN: the sensor reads clear and its rate is learned, so a
+    later beam break still turns the next close round.
+    """
+    dry.open_limit(True)
+    learn(dry, rate=10)
+    leave_open(dry)
+    assert checks(dry, [5]) == [True]
+    dry.obstruction()  # obstruction_loop() publishes the beam break
+    assert checks(dry, [5] * 5) == [True] * 5
+    m = dry.mark()
+    dry.open_limit(True)
+    assert dry.state == "OPEN", dry.trace(m)
+    assert checks(dry, [5]) == [False]
+    dry.obstruction(False)  # obstruction_loop() publishes CLEAR
+    learn(dry, rate=5)
+    leave_open(dry)
+    m = dry.mark()
+    assert checks(dry, [1]) == [True]
+    dry.obstruction()
+    assert dry.states(m) == ["OPENING"], dry.trace(m)

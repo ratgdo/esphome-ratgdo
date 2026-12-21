@@ -75,9 +75,10 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
         this->clear_low_run_();
         return false;
     }
-    // A reported beam break holds until a check reads clear, though its report turned the door to
-    // OPENING
-    const bool closing = this->closing_() || (this->low_history_ & 1);
+    // A reported beam break holds while its reversal reads OPENING, until a check reads clear. Not
+    // at rest: a sensor too slow to learn while closing is learned there
+    const bool closing = this->closing_()
+        || ((this->low_history_ & 1) && *this->parent_()->door_state == DoorState::OPENING);
     if (!closing) {
         this->clear_low_run_();
     }
