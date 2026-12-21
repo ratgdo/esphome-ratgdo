@@ -931,7 +931,8 @@ void DoorControl<Host>::check_encoder_stopped()
 
     // How long this move's door can coast after a STOP: the watchdog's own wait, before it resets
     const uint32_t coast_ms = this->encoder_stopped_ms_();
-    // A real move's largest gap times the next move's first step; a wobble's few quick steps do not
+    // A real move's largest gap times the next move's first step; a wobble's few steps do not, and while
+    // calibrating they learn no end
     const bool wobble = this->host_()->enc_move_gaps_ < ENC_MIN_MOVE_GAPS;
     if (!wobble) {
         this->host_()->enc_last_move_gap_ms_ = this->host_()->enc_move_gap_ms_;
