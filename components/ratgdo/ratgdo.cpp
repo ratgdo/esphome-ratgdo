@@ -412,15 +412,10 @@ void RATGDOComponent::obstruction_loop()
 
         const uint32_t pulses = this->isr_store_.obstruction_low_count; // read the ISR's count once
         const bool awake = current_millis - last_asleep > ASLEEP_SETTLE_MS;
-#ifdef PROTOCOL_DRYCONTACT
-        const bool beam_break = this->protocol_.beam_break(pulses, current_millis - last_millis, awake);
-#else
-        constexpr bool beam_break = false;
-#endif
 
         // a beam break first, then more than OBSTRUCTION_PULSES_LOWER_LIMIT pulses (clear), then a
         // steady line: low asleep, high obstructed
-        if (this->obstruction_check(beam_break, pulses, awake, current_millis, [this]() { return this->input_obst_pin_->digital_read(); })) {
+        if (this->obstruction_check(pulses, current_millis - last_millis, awake, current_millis, [this]() { return this->input_obst_pin_->digital_read(); })) {
             last_asleep = current_millis;
         }
         last_millis = current_millis;
@@ -648,14 +643,13 @@ void RATGDOComponent::set_encoder_sensor(esphome::sensor::Sensor* s)
 } // namespace esphome::ratgdo
 
 // What both Security+ protocols share, compiled here with DoorControl, which calls it
-// (secplus_door_impl.h). At the end so it moves no log line above
+// (secplus_door_impl.h)
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
 #define RATGDO_SECPLUS_DOOR_IMPL
 #include "secplus_door_impl.h"
 #endif
 
-// Secplus2Door's press tracking, compiled here with DoorControl, which it calls (secplus2_press_impl.h).
-// At the end so it moves no log line above
+// Secplus2Door's press tracking, compiled here with DoorControl, which it calls (secplus2_press_impl.h)
 #ifdef PROTOCOL_SECPLUSV2
 #define RATGDO_SECPLUS2_PRESS_IMPL
 #include "secplus2_press_impl.h"
@@ -672,8 +666,7 @@ template bool secplus2::Secplus2Door<ProtocolImpl>::encoder_off_the_bottom_(RATG
 } // namespace esphome::ratgdo
 #endif
 
-// DryContactDoor's presses, compiled here with DoorControl, which they call (dry_contact_presses_impl.h).
-// At the end so they move no log line above
+// DryContactDoor's presses, compiled here with DoorControl, which they call (dry_contact_presses_impl.h)
 #ifdef PROTOCOL_DRYCONTACT
 #define RATGDO_DRY_CONTACT_PRESSES_IMPL
 #include "dry_contact_presses_impl.h"
@@ -704,7 +697,6 @@ namespace esphome::ratgdo {
 template void secplus1::Secplus1Door<ProtocolImpl>::opener_obstruction(RATGDOComponent&, ObstructionState);
 template void secplus1::Secplus1Door<ProtocolImpl>::drop_opener_obstruction(RATGDOComponent&);
 template void secplus1::Secplus1Door<ProtocolImpl>::poll_slot_taken(RATGDOComponent&);
-template void secplus1::Secplus1Door<ProtocolImpl>::age_opener_obstruction_(RATGDOComponent&, uint32_t);
 template ObstructionState secplus1::Secplus1Door<ProtocolImpl>::obstruction_shown_(RATGDOComponent&);
 template void secplus1::Secplus1Door<ProtocolImpl>::publish_obstruction_sources_(RATGDOComponent&);
 } // namespace esphome::ratgdo

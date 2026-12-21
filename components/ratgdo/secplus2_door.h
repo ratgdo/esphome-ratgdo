@@ -54,8 +54,6 @@ public:
     // DoorControl hooks: what DoorControl's shared code asks the protocol (door_control.h)
     // A press that sends nothing leaves nothing under way to drop
     void door_press_skipped() { }
-    // No OPEN or CLOSE input of its own: presses are packets
-    static constexpr bool has_output_for(DoorAction) { return false; }
     // A Close is queued as CLOSE, and door_press_due() picks its TOGGLE fallback as it goes out
     static constexpr bool CLOSE_FALLBACK_AS_SENT = true;
     // door_press_sent() tells DoorControl when a press goes out (door_sent_())
@@ -66,8 +64,6 @@ public:
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
     // How long what waits behind a STOP waits for the door to rest: past the STOP's answer window
     static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
-    // The opener reports a door that stopped mid-travel
-    static constexpr bool REPORTS_STOPS = true;
     // Each press sent is matched to the report that answers it (definitions in secplus2_press_impl.h,
     // compiled with DoorControl's by ratgdo.cpp). A door press, STOP included, sent at most
     // PRESS_ANSWER_WAIT_MS ago that no report answered yet

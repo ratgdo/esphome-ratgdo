@@ -129,6 +129,14 @@ public:
         }
         return false;
     }
+    // The way a command means the door to go, for the correction below
+    template <typename Door>
+    static inline void ESPHOME_ALWAYS_INLINE direction_intended(Door& door, int8_t dir)
+    {
+        if constexpr (ENCODER_FITTED) {
+            door.enc_intended_dir_ = dir;
+        }
+    }
     static constexpr bool CORRECTS_DIRECTION = ENCODER_FITTED && ENC_DIRECTION_CORRECTION_ENABLED;
     // The wrong-direction correction: with one button the opener picks the way, so a door that goes
     // the other way from the command is stopped and the command sent again. An Open or a Close while
@@ -144,7 +152,7 @@ public:
     static inline void ESPHOME_ALWAYS_INLINE correction_called_off(Door& door);
     // The encoder shows the door moving: stop it if it goes the wrong way, and send the command again
     template <typename Door>
-    static inline void ESPHOME_ALWAYS_INLINE correct_direction(Door& door, DoorState in_motion, int8_t effective_dir, bool calibrated);
+    static inline void ESPHOME_ALWAYS_INLINE correct_direction(Door& door, DoorState in_motion);
     // A press called off unsent while the door moves
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE press_called_off_moving(Door& door);
@@ -155,14 +163,24 @@ public:
     // drops it)
     template <typename Door>
     static inline bool ESPHOME_ALWAYS_INLINE toggle_pending(Door& door);
-    // No opener reports a direction: the Encoder Reverse switch sets it, and nothing more is saved
+    // Without an encoder, the direction the door stopped from: the next press reverses it
+    // (state_after_press_())
     template <typename Door>
-    static void door_state_changing(Door&, DoorState, uint32_t) { }
+    static inline void ESPHOME_ALWAYS_INLINE door_state_changing(Door& door, DoorState state, uint32_t)
+    {
+        if constexpr (!ENCODER_FITTED) {
+            const DoorState from = *door.door_state;
+            if (state == DoorState::STOPPED && (from == DoorState::OPENING || from == DoorState::CLOSING)) {
+                door.stopped_from_ = from;
+            }
+        }
+    }
     // A beam pin reading is shown as it is: no other source counts with it, and none ages out
     template <typename Door>
     static void obstruction_checked(Door&, uint32_t) { }
     template <typename Door>
     static ObstructionState pin_obstruction_state(Door&, bool obstructed) { return obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR; }
+    // No opener reports a direction: the Encoder Reverse switch sets it, and nothing more is saved
     template <typename Door>
     static bool encoder_direction_known(Door&) { return false; }
     template <typename Door>

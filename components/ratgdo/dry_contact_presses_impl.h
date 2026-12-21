@@ -4,8 +4,7 @@
 // (the multi-press Open and Close, a press that would reverse a stopped door) and the press going
 // out, and with an encoder the correction of a door that goes the wrong way. Compiled once, with
 // DoorControl's definitions, by ratgdo.cpp, which defines RATGDO_DRY_CONTACT_PRESSES_IMPL and supplies
-// TAG (the guard keeps them out of ESPHome's main.cpp). The functions that log come after line 95: a
-// log line number above it keeps the long encoding it had in door_control_impl.h.
+// TAG (the guard keeps them out of ESPHome's main.cpp).
 // Door is the RATGDOComponent the press belongs to (the tests' FakeHost), reached as
 // DryContactDoor is its friend.
 
@@ -205,12 +204,12 @@ void DryContactDoor<Host>::correction_called_off(Door& door)
 
 template <typename Host>
 template <typename Door>
-void DryContactDoor<Host>::correct_direction(Door& door, DoorState in_motion, int8_t effective_dir, bool calibrated)
+void DryContactDoor<Host>::correct_direction(Door& door, DoorState in_motion)
 {
     if constexpr (CORRECTS_DIRECTION) {
         // Only once the latest step agrees with the latch: a slow door's latch can still hold the
         // last move's direction when the next move starts
-        if (calibrated && door.enc_intended_dir_ != 0 && door.enc_last_dir_ == effective_dir) {
+        if (door.enc_intended_dir_ != 0 && door.enc_last_dir_ == door.enc_travel_dir_ && door.encoder_calibrated_()) {
             bool correct = (in_motion == DoorState::OPENING) == (door.enc_intended_dir_ > 0);
             if (!correct) {
                 int8_t intended = door.enc_intended_dir_;
@@ -240,8 +239,7 @@ template <typename Door>
 void DryContactDoor<Host>::press_called_off_moving(Door& door)
 {
     if constexpr (ENCODER_FITTED) {
-        // (Any pending action went with clear_pending_() above.) The press called off set its own
-        // direction: the door goes the way the last press sent it, so a correction never retries a
+        // The press called off set its own direction: the door goes the way the last press sent it, so a correction never retries a
         // press that did not go out
         door.enc_intended_dir_ = door.flags_.enc_sent_dir;
     }
@@ -263,7 +261,7 @@ template <typename Door>
 bool DryContactDoor<Host>::toggle_pending(Door& door)
 {
     if constexpr (ENCODER_FITTED) {
-        // A STOP pending here went out (one unsent was called off above): the door still comes to
+        // A STOP pending here went out (door_toggle() called off one unsent): the door still comes to
         // rest, and a later press called off this Toggle waits for that
         if (door.door_pending_ != DoorPending::STOP) {
             door.clear_pending_();
@@ -275,7 +273,6 @@ bool DryContactDoor<Host>::toggle_pending(Door& door)
         const bool settling = door.door_pending_ != DoorPending::NONE && (moving == DoorState::OPENING || moving == DoorState::CLOSING);
         door.clear_pending_();
         if (settling) {
-            door.stopped_from_ = moving;
             door.set_resolved_door_state(DoorState::STOPPED);
         }
     }

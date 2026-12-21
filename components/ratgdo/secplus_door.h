@@ -17,7 +17,15 @@ struct SecplusSharedHooks {
     // protocol's encoder_direction_learned() (secplus_door_impl.h)
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE door_state_changing(Door& door, DoorState state, uint32_t now);
+    // The opener reports a door that stopped mid-travel
+    static constexpr bool REPORTS_STOPS = true;
+    // No OPEN or CLOSE input of its own: a press is a toggle byte or a packet
+    static constexpr bool has_output_for(DoorAction) { return false; }
+    // A brief beam break is not looked for: the opener reports the reversal it causes
+    static constexpr bool beam_break(uint32_t, uint32_t, bool) { return false; }
     // The wrong-direction correction is dry contact's
+    template <typename Door>
+    static void direction_intended(Door&, int8_t) { }
     template <typename Door>
     static void correction_dir_set(Door&, DoorPending) { }
     template <typename Door>
@@ -25,7 +33,7 @@ struct SecplusSharedHooks {
     template <typename Door>
     static void correction_called_off(Door&) { }
     template <typename Door>
-    static void correct_direction(Door&, DoorState, int8_t, bool) { }
+    static void correct_direction(Door&, DoorState) { }
     // A Toggle drops what was pending
     template <typename Door>
     static constexpr bool toggle_pending(Door&) { return false; }
