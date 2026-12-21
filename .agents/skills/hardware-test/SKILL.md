@@ -134,10 +134,22 @@ single-wire bus and anything only a real opener reports must be tested on a real
   tests the expiry, not the sequence.
 - A beam break checked with a Security+ 2.0 door closed: its safety eyes sleep then, so nothing changes.
   Check with the door open and still.
-- A short obstruction while a dry contact door closes that came from the fake beam: an ESP8266 beam
-  generator can stall 28 to 44 ms. Log its stalls before blaming the firmware.
+- A blip that lines up with a fake's own stall: an ESP8266 beam generator can stall 28 to 44 ms (a short
+  obstruction while a dry contact door closes), and an encoder kit logs `took a long time` while it
+  writes a step burst. Log the fake's stalls and rerun before blaming the firmware.
 - Auto close (TTC) results read after a reflash that left the opener's TTC wall control unpaired. Check
   the wall control still sends on the bus first (recipes.md, "Auto close (TTC) and wall controls").
+- Commands a monitor or driver queued while the board was being flashed, sent on reconnect against the
+  old state. Clear queued commands after a flash and wait for the new `compilation_time` from
+  `device_info` (`snapshot.py` prints it) before sending anything.
+- An encoder run that started from another build's saved calibration (the saved range did not match the
+  fake door, so every case ended half open). Erase the flash before an encoder run, unless the case is
+  about settings saved across an upgrade; `secplus2_encoder.py` checks ratgdo's saved ends against its
+  own calibration.
+- Security+ 1.0 toggles with no panel or a standard panel run right after a panel phase: ratgdo still
+  counts the earlier panel as found and never polls. Restart (or sync) between bus modes.
+- A time-critical stimulus sent from the driver can arrive 0.6 to 1.2 s late; trigger it inside the
+  fake, from the byte it reacts to.
 
 ## Reporting
 
@@ -157,6 +169,16 @@ but the change itself needs a look; name it) or UNCLEAR (the run could not decid
 Then a table with one row per case and a column per build, short bullets for findings (anything already
 on `main` is marked as such and is not a caveat), and the setup and exact plans in a collapsed
 `<details>` block. Name every head the results cover, and which cases were not rerun on a later head.
+
+Measure flash and RAM against the PR's merge base. When `main` has moved since and its size differs
+give the change against both. A new head that only changes tests or code
+generation: compare the generated `main.cpp` and `defines.h` with the tested head's; when they match
+apart from paths, the results stand without a reflash, and the comment says so.
+
+Times from the API log are when the client received each line; lines arrive in batches, so gaps under
+about a second are approximate (on a classic ESP32 set `power_save_mode: none`, recipes.md). Say so
+when a result depends on them, or use the device's own timestamps. Boot states are read from serial
+(recipes.md, "Reading a reboot").
 
 Some paths cannot be reached on a real opener: `millis()` rollover, and guards that need an impossible
 order of states (the motor on while the door already reads CLOSED, when ratgdo records the motor off in
