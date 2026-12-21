@@ -11,7 +11,6 @@ from .door import (
     PRESS_RELEASE_MS,
     WRONG_WAY_MAX_MS,
     Door,
-    known_bug,
     opener_presses,
 )
 
@@ -144,9 +143,6 @@ def test_stop_after_the_close_press_released_stops_the_door(dry: Door) -> None:
     assert dry.state == "STOPPED", dry.trace(m)
 
 
-@known_bug(
-    "#806 Close at a door stopped mid-close is one press, and the door reaches the open limit"
-)
 def test_close_runs_the_door_stopped_mid_close_to_closed(dry: Door) -> None:
     """The model's other end: Close at a door stopped mid-close is three presses, up, stop and
     down, and the door reaches the closed limit.
@@ -251,6 +247,28 @@ def test_command_after_the_release_goes_out_at_once(dry: Door) -> None:
         (PRESS_MS, "0"),
         (1000, "1"),
         (1000 + PRESS_MS, "0"),
+    ], dry.trace(m)
+
+
+def test_close_plan_press_after_a_late_release_waits_for_the_gap(dry: Door) -> None:
+    """Close at a door stopped mid-close: when the main loop runs late and the first press is
+    released only at 699 ms, the plan's next press still waits until the output has been low
+    PRESS_RELEASE_MS, so the opener counts it.
+    """
+    stopped_mid_close(dry)
+    m = dry.mark()
+    start = dry.now
+    dry.close().wait(PRESS_MS - 1).stall(200).wait(PRESSES_SETTLE_MS)
+    released = PRESS_MS + 199
+    assert tx_writes(dry, m, start)[:4] == [
+        (0, "1"),
+        (released, "0"),
+        (released + PRESS_RELEASE_MS, "1"),
+        (released + PRESS_RELEASE_MS + PRESS_MS, "0"),
+    ], dry.trace(m)
+    assert opener_presses(dry, m) == [
+        start,
+        start + released + PRESS_RELEASE_MS,
     ], dry.trace(m)
 
 
