@@ -3,6 +3,7 @@
 #ifdef PROTOCOL_SECPLUSV1
 
 #include "door_control.h"
+#include "door_protocol.h"
 #include "esphome/core/hal.h"
 #include "ratgdo_state.h"
 
@@ -81,7 +82,7 @@ static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING, "a l
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
 // Secplus1 on the device. The state still lives in Host, apart from the light settle state. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp.
 template <typename Host>
-class Secplus1Door {
+class Secplus1Door : public SecplusEncoderDefaults {
 public:
     void door_action(DoorAction action);
     void light_action(LightAction action);
@@ -138,24 +139,7 @@ public:
     static void encoder_move_started(Door&) { }
     template <typename Door>
     static void encoder_stopped(Door&) { }
-    // The opener reports its own ends; the encoder's count only once manual operation latched
-    template <typename Door>
-    static bool encoder_owns_ends(Door& door) { return *door.manually_operated_state == ManuallyOperatedState::YES; }
-    // ... and only a calibrated count reports motion
-    template <typename Door>
-    static constexpr bool encoder_reports_motion(Door&, bool calibrated) { return calibrated; }
-    // No encoder state is taken before the opener's; a move's times are when its states arrive
-    template <typename Door>
-    static void encoder_state_first(Door&, DoorState) { }
-    template <typename Door>
-    static constexpr uint32_t move_arrived_ms(Door&, uint32_t now) { return now; }
-    template <typename Door>
-    static constexpr uint32_t move_started_ms(Door&, uint32_t now) { return now; }
-    template <typename Door>
-    static constexpr bool move_first_steps(Door&) { return false; }
-    // A Toggle drops what was pending
-    template <typename Door>
-    static constexpr bool toggle_pending(Door&) { return false; }
+    // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusEncoderDefaults (door_protocol.h)
 
     void set_door_moving(bool moving);
     void set_door_state_expiry();

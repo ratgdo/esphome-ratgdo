@@ -3,6 +3,7 @@
 #ifdef PROTOCOL_SECPLUSV2
 
 #include "door_control.h"
+#include "door_protocol.h"
 #include "ratgdo_state.h"
 #include "secplus2_command_queue.h"
 
@@ -26,7 +27,7 @@ static_assert(sizeof(DoorPressSent) == 8, "a 32-bit stamp, three bytes and paddi
 // The Host's hooks: packet_due(cmd) (false drops a queued packet about to go out), packet_sent(cmd)
 // and queue_flushed().
 template <typename Host>
-class Secplus2Door {
+class Secplus2Door : public SecplusEncoderDefaults {
 public:
     // A Close is queued as CLOSE: door_press_due() picks its TOGGLE fallback as it goes out
     void door_action(DoorAction action);
@@ -103,24 +104,7 @@ public:
     static void encoder_move_started(Door&) { }
     template <typename Door>
     static void encoder_stopped(Door&) { }
-    // The opener reports its own ends; the encoder's count only once manual operation latched
-    template <typename Door>
-    static bool encoder_owns_ends(Door& door) { return *door.manually_operated_state == ManuallyOperatedState::YES; }
-    // ... and only a calibrated count reports motion
-    template <typename Door>
-    static constexpr bool encoder_reports_motion(Door&, bool calibrated) { return calibrated; }
-    // No encoder state is taken before the opener's; a move's times are when its states arrive
-    template <typename Door>
-    static void encoder_state_first(Door&, DoorState) { }
-    template <typename Door>
-    static constexpr uint32_t move_arrived_ms(Door&, uint32_t now) { return now; }
-    template <typename Door>
-    static constexpr uint32_t move_started_ms(Door&, uint32_t now) { return now; }
-    template <typename Door>
-    static constexpr bool move_first_steps(Door&) { return false; }
-    // A Toggle drops what was pending
-    template <typename Door>
-    static constexpr bool toggle_pending(Door&) { return false; }
+    // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusEncoderDefaults (door_protocol.h)
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
