@@ -130,6 +130,18 @@ def test_settling_back_at_the_landing_still_learns_the_end(
     assert dc.calibration[3] != dc.calibration[4], dc.trace(m)
 
 
+@CASES
+def test_stop_in_the_first_steps_after_a_reset_shows_a_stop(
+    dc: Door, case: EndStep
+) -> None:
+    """Four quick steps are a move, though not shown yet: a Stop goes out and stops it."""
+    m = _reset_at_rest(dc, case)
+    dc.steps(4, case.away, 100).stop().wait(AT_REST_MS)
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+    assert dc.states(m) == ["STOPPED"], dc.trace(m)
+    assert dc.calibration[3:] == (False, False), dc.trace(m)
+
+
 def test_first_step_ever_learns_no_end(dc: Door) -> None:
     """A new board knows no state and no end."""
     dc.load(0, 0, 0, False, False)
