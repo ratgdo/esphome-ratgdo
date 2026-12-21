@@ -67,6 +67,9 @@ using ProtocolImpl = dry_contact::DryContact;
 #ifndef RATGDO_MAX_DISTANCE_SUBSCRIBERS
 #error "RATGDO_MAX_DISTANCE_SUBSCRIBERS must be defined by codegen"
 #endif
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_MAX_OBSTRUCTION_STATE_SUBSCRIBERS)
+#error "RATGDO_MAX_OBSTRUCTION_STATE_SUBSCRIBERS must be defined by codegen"
+#endif
 #ifndef RATGDO_PAIRED_REMOTES_OBSERVED
 #error "RATGDO_PAIRED_REMOTES_OBSERVED must be defined by codegen"
 #endif
@@ -280,7 +283,7 @@ public:
     single_observable<LockState, RATGDO_LOCK_STATE_OBSERVED> lock_state { LockState::UNKNOWN };
 #ifdef PROTOCOL_DRYCONTACT
     // The dry contact door code subscribes too (DryContact::setup())
-    observable<ObstructionState, RATGDO_OBSTRUCTION_STATE_OBSERVED + 1> obstruction_state { ObstructionState::UNKNOWN };
+    observable<ObstructionState, RATGDO_MAX_OBSTRUCTION_STATE_SUBSCRIBERS> obstruction_state { ObstructionState::UNKNOWN };
 #else
     single_observable<ObstructionState, RATGDO_OBSTRUCTION_STATE_OBSERVED> obstruction_state { ObstructionState::UNKNOWN };
 #endif
