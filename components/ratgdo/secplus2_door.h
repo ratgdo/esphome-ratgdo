@@ -12,13 +12,10 @@ namespace esphome::ratgdo::secplus2 {
 // Secplus2's commands, sending, sync and status decoding, split out for the host tests (CRTP; Secplus2
 // on the device; definitions in secplus2_door_impl.h). Commands go out of a CommandQueue one packet
 // per loop() pass, TX_MIN_GAP_MS apart; a press's release is always next, with the press's code.
-template <typename Host>
-class Secplus2Ttc;
-
+// The Host's hooks: packet_due(cmd) (false drops a queued packet about to go out), packet_sent(cmd)
+// and queue_flushed().
 template <typename Host>
 class Secplus2Door {
-    friend class Secplus2Ttc<Host>;
-
 public:
     // A Close is queued as CLOSE: DoorControl picks its TOGGLE fallback as it goes out
     void door_action(DoorAction action);
@@ -107,6 +104,8 @@ protected:
 
     bool has_queued_packet() const { return !this->queue_.empty() || this->door_flags_.release_pending; }
     bool door_command_in_flight_() const { return this->queue_.has_door() || this->door_flags_.release_pending; }
+    // A door command waits: DoorControl's, one queued, or a press's release
+    bool door_busy() { return this->parent_()->door_command_pending() || this->door_command_in_flight_(); }
     // DoorControl's hook for a door command the queue removed (what CommandQueue returns)
     void apply_(DoorAction removed);
     void clear_line_busy_if_idle_()

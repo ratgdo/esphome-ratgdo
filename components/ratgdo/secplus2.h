@@ -54,6 +54,11 @@ public:
     void set_discrete_controls(bool discrete) { }
 
 protected:
+    // Secplus2Door's hooks
+    bool packet_due(const Command& cmd) { return this->ttc_send_due(cmd); }
+    void packet_sent(const Command& cmd) { this->ttc_packet_sent(cmd); }
+    void queue_flushed() { this->ttc_queue_flushed(); }
+
     void increment_rolling_code_counter(int delta = 1);
     void set_rolling_code_counter(uint32_t counter);
     void set_client_id(uint64_t client_id);

@@ -333,14 +333,6 @@ def assert_refused(
     assert door.published(mark) == [f"limit {BEFORE}", "select 10"]
 
 
-@pytest.mark.parametrize("seconds", [30, 120, 2700, 7200])
-def test_set_refuses_a_value_not_offered(sp2: Door, seconds: int) -> None:
-    idle(sp2)
-    m = sp2.mark()
-    sp2.ttc_set_limit(seconds)
-    assert_refused(sp2, m, f"W TTC limit not sent: {seconds}s is not an allowed value")
-
-
 @pytest.mark.parametrize(
     ("before", "door"),
     [
@@ -372,18 +364,20 @@ def test_set_refused_while_a_door_command_waits(sp2: Door) -> None:
 
 
 @pytest.mark.parametrize(
-    ("state", "label"),
+    ("state", "why"),
     [
-        (COUNTING, "Counting"),
-        (CLOSING_ALERT, "Closing alert"),
-        (TTC_INITIALIZING_ENABLED, "Init (enabled)"),
+        (COUNTING, "TTC state is Counting"),
+        (CLOSING_ALERT, "TTC state is Closing alert"),
+        (TTC_INITIALIZING_ENABLED, "TTC state is Init (enabled)"),
+        # A limit sent while holding releases the hold on the opener (seen on hardware)
+        (HOLDING, "release the hold first"),
     ],
 )
-def test_set_refused_unless_ttc_is_idle(sp2: Door, state: int, label: str) -> None:
+def test_set_refused_unless_ttc_is_idle(sp2: Door, state: int, why: str) -> None:
     idle(sp2, state)
     m = sp2.mark()
     sp2.ttc_set_limit(300)
-    assert_refused(sp2, m, f"W TTC limit not sent: TTC state is {label}")
+    assert_refused(sp2, m, f"W TTC limit not sent: {why}")
 
 
 def test_set_refused_while_the_ttc_state_is_unknown(sp2: Door) -> None:
@@ -404,14 +398,6 @@ def test_set_refused_while_the_motor_runs(sp2: Door) -> None:
     m = sp2.mark()
     sp2.ttc_set_limit(300)
     assert_refused(sp2, m, "W TTC limit not sent: the motor is running")
-
-
-def test_set_refused_while_holding(sp2: Door) -> None:
-    """A limit sent while holding releases the hold on the opener (seen on hardware)."""
-    idle(sp2, HOLDING)
-    m = sp2.mark()
-    sp2.ttc_set_limit(300)
-    assert_refused(sp2, m, "W TTC limit not sent: release the hold first")
 
 
 def test_set_refused_once_an_open_went_out(sp2: Door) -> None:

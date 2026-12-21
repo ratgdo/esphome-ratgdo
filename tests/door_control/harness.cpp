@@ -292,8 +292,11 @@ namespace ratgdo {
         using Door::status_received;
         using Door::sync_pass;
         using Door::transmit_queued;
-        using Ttc::set_ttc_limit;
         using Ttc::set_ttc_limit_option;
+        // Secplus2Door's hooks, as Secplus2 forwards them
+        bool packet_due(const secplus2::Command& cmd) { return this->ttc_send_due(cmd); }
+        void packet_sent(const secplus2::Command& cmd) { this->ttc_packet_sent(cmd); }
+        void queue_flushed() { this->ttc_queue_flushed(); }
         using Ttc::sync_ttc;
         using Ttc::ttc_received;
 
@@ -1096,8 +1099,6 @@ void dc_sp2_arrive(FakeHost* h, int type, int nibble, int byte1, int byte2) { h-
 void dc_sp2_sync_ttc(FakeHost* h) { h->protocol_.sync_ttc(); }
 // The hold switch turned on or off
 void dc_sp2_ttc_hold(FakeHost* h, int hold) { h->protocol_.set_ttc_hold(hold != 0); }
-// The auto close time select, as RATGDOComponent::set_ttc_limit() passes it on
-void dc_sp2_ttc_set_limit(FakeHost* h, int seconds) { h->protocol_.set_ttc_limit(static_cast<uint16_t>(seconds)); }
 void dc_sp2_ttc_set_limit_option(FakeHost* h, int index) { h->protocol_.set_ttc_limit_option(static_cast<size_t>(index)); }
 // The select's options (ratgdo_state.h): how many, and an option's seconds
 int dc_ttc_limit_option_count() { return esphome::ratgdo::TTC_LIMIT_OPTION_COUNT; }

@@ -188,7 +188,7 @@ void Secplus2Door<Host>::line_busy_(uint32_t now)
             this->host_()->increment_rolling_code_counter(1);
         }
         this->apply_(this->queue_.clear()); // nothing is left queued, so this frees the line
-        this->host_()->ttc_queue_flushed();
+        this->host_()->queue_flushed();
     }
 }
 
@@ -234,7 +234,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
     } else {
         this->queue_.pop_next();
     }
-    this->host_()->ttc_packet_sent(cmd);
+    this->host_()->packet_sent(cmd);
     if (cmd.is_door_press()) {
         this->door_flags_.release_pending = true;
         this->door_flags_.press_nibble = cmd.nibble();
@@ -283,7 +283,7 @@ bool Secplus2Door<Host>::send_due_(Command& cmd, uint8_t& intent)
         this->apply_(this->queue_.cancel_door());
         return false;
     }
-    if (this->host_()->ttc_send_due(cmd)) {
+    if (this->host_()->packet_due(cmd)) {
         return true;
     }
     this->queue_.pop_next();

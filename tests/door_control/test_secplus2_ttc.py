@@ -23,6 +23,7 @@ from .door import (
     TTC_UNDECODED as UNDECODED,
     Door,
     press_packet,
+    queue_ttc,
     release_packet,
     ttc_names as names,
     ttc_packets,
@@ -502,3 +503,18 @@ def test_limit_set_elsewhere_without_ttc_values_asks_nothing(
     m = door.mark()
     door.ttc_set_limit_seen(300).wait(60000)
     assert door.transmits(m) == []
+
+
+def test_limit_query_a_full_queue_refuses_is_asked_at_the_next_state_report(
+    sp2: Door,
+) -> None:
+    """A limit query that does not fit is not taken as queued, so the next report asks."""
+    sp2.line_busy()
+    queue_ttc(sp2, range(sp2.queue_size))
+    m = sp2.mark()
+    sp2.ttc_state(READY)
+    assert sp2.log_texts("too full", m) == ["W Queue too full for 1 commands"]
+    sp2.free_line(5000)
+    m = sp2.mark()
+    sp2.ttc_state(READY).wait(60000)
+    assert sp2.transmits(m, codes=False) == [LIMIT_QUERY]

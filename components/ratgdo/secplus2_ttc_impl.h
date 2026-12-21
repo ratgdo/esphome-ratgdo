@@ -15,12 +15,19 @@ bool Secplus2Ttc<Host>::ttc_send_due(const Command& cmd)
 {
     switch (cmd.type()) {
     case CommandType::TTC_SET_LIMIT:
-    case CommandType::TTC_ACTION:
-        if (this->ttc_flags_.phase != TtcPhase::LIMIT_QUEUED || !is_ttc_limit_packet_(cmd) || this->ttc_limit_safe_or_warn_()) {
+    case CommandType::TTC_ACTION: {
+        if (this->ttc_flags_.phase != TtcPhase::LIMIT_QUEUED || !is_ttc_limit_packet_(cmd)) {
             return true;
         }
+        const char* detail = "";
+        const LogString* why = this->ttc_limit_refusal_(&detail);
+        if (why == nullptr) {
+            return true;
+        }
+        warn_not_sent_(LOG_STR("limit"), why, detail);
         this->end_ttc_request_();
         return false;
+    }
     case CommandType::TTC_STATE:
         // ratgdo's answer: only while still counting
         if (*this->parent_()->ttc_state == TtcState::TTC_ENABLED_COUNTING) {
@@ -53,29 +60,31 @@ void Secplus2Ttc<Host>::set_ttc_hold(bool hold)
 template <typename Host>
 void Secplus2Ttc<Host>::set_ttc_limit_option(size_t index)
 {
-    if (index < TTC_LIMIT_OPTION_COUNT) {
-        this->set_ttc_limit(ttc_limit_option_seconds(index));
-        return;
+    if (index >= TTC_LIMIT_OPTION_COUNT) {
+        ESP_LOGI(TAG, "TTC limit not sent: Other only shows a limit set elsewhere");
+    } else if (this->ttc_idle_or_warn_(LOG_STR("limit"))) {
+        const char* detail = "";
+        const LogString* why = this->ttc_limit_refusal_(&detail);
+        if (why != nullptr) {
+            warn_not_sent_(LOG_STR("limit"), why, detail);
+        } else if (this->host_()->fits_(1)) {
+            // Off is the disable action proven on the wire; a time is sent as the wall control sets it
+            const uint16_t seconds = ttc_limit_option_seconds(index);
+            ESP_LOGD(TAG, "Set TTC limit: %us", seconds);
+            this->ttc_limit_seconds_ = seconds;
+            this->ttc_flags_.phase = TtcPhase::LIMIT_QUEUED;
+            this->host_()->queue_command(seconds == 0 ? ttc_command(CommandType::TTC_ACTION, TTC_ACTION_DISABLE) : ttc_set_limit_command(seconds));
+            return;
+        }
     }
-    ESP_LOGI(TAG, "TTC limit not sent: Other only shows a limit set elsewhere");
+    // Refused: the select goes back to the opener's limit
     this->parent_()->ttc_limit.notify();
 }
 
 template <typename Host>
-void Secplus2Ttc<Host>::set_ttc_limit(uint16_t seconds)
+void Secplus2Ttc<Host>::warn_not_sent_(const LogString* what, const LogString* why, const char* detail)
 {
-    if (ttc_limit_option_index(seconds) == TTC_LIMIT_OPTION_OTHER) {
-        ESP_LOGW(TAG, "TTC limit not sent: %us is not an allowed value", seconds);
-    } else if (this->ttc_idle_or_warn_(LOG_STR("limit")) && this->ttc_limit_safe_or_warn_() && this->host_()->fits_(1)) {
-        // Off is the disable action proven on the wire; a time is sent as the wall control sets it
-        ESP_LOGD(TAG, "Set TTC limit: %us", seconds);
-        this->ttc_limit_seconds_ = seconds;
-        this->ttc_flags_.phase = TtcPhase::LIMIT_QUEUED;
-        this->host_()->queue_command(seconds == 0 ? ttc_command(CommandType::TTC_ACTION, TTC_ACTION_DISABLE) : ttc_set_limit_command(seconds));
-        return;
-    }
-    // Refused: the select goes back to the opener's limit
-    this->parent_()->ttc_limit.notify();
+    ESP_LOGW(TAG, "TTC %s not sent: %s%s", LOG_STR_ARG(what), LOG_STR_ARG(why), detail);
 }
 
 template <typename Host>
@@ -84,12 +93,12 @@ bool Secplus2Ttc<Host>::ttc_idle_or_warn_(const LogString* what) const
     if (this->ttc_flags_.phase == TtcPhase::IDLE) {
         return true;
     }
-    ESP_LOGW(TAG, "TTC %s not sent: the last TTC request is not finished", LOG_STR_ARG(what));
+    warn_not_sent_(what, LOG_STR("the last TTC request is not finished"));
     return false;
 }
 
 template <typename Host>
-bool Secplus2Ttc<Host>::ttc_limit_safe_or_warn_()
+const LogString* Secplus2Ttc<Host>::ttc_limit_refusal_(const char** detail)
 {
     // A new limit takes effect on the next countdown: with the door closed and still there is none,
     // so a shorter limit cannot close an open door at once
@@ -97,21 +106,24 @@ bool Secplus2Ttc<Host>::ttc_limit_safe_or_warn_()
     const DoorState door = ratgdo->effective_door_state();
     const TtcState state = *ratgdo->ttc_state;
     if (door != DoorState::CLOSED) {
-        ESP_LOGW(TAG, "TTC limit not sent: the door is %s", LOG_STR_ARG(DoorState_to_string(door)));
-    } else if (ratgdo->door_command_pending() || this->host_()->door_command_in_flight_()) {
-        // An unanswered press counts ahead of the report
-        ESP_LOGW(TAG, "TTC limit not sent: a door command is waiting to go out");
-    } else if (*ratgdo->motor_state == MotorState::ON) {
-        // Only adds to the rest: not every opener sends MOTOR_ON
-        ESP_LOGW(TAG, "TTC limit not sent: the motor is running");
-    } else if (state == TtcState::TTC_ENABLED_HOLDING) {
-        ESP_LOGW(TAG, "TTC limit not sent: release the hold first"); // a limit sent while holding releases the hold
-    } else if (state != TtcState::TTC_ENABLED_READY && !ttc_is_disabled(state)) {
-        ESP_LOGW(TAG, "TTC limit not sent: TTC state is %s", LOG_STR_ARG(ttc_state_log_str(state)));
-    } else {
-        return true;
+        *detail = LOG_STR_ARG(DoorState_to_string(door));
+        return LOG_STR("the door is ");
     }
-    return false;
+    if (this->host_()->door_busy()) {
+        return LOG_STR("a door command is waiting to go out");
+    }
+    if (*ratgdo->motor_state == MotorState::ON) {
+        // Only adds to the rest: not every opener sends MOTOR_ON
+        return LOG_STR("the motor is running");
+    }
+    if (state == TtcState::TTC_ENABLED_HOLDING) {
+        return LOG_STR("release the hold first"); // a limit sent while holding releases the hold
+    }
+    if (state != TtcState::TTC_ENABLED_READY && !ttc_is_disabled(state)) {
+        *detail = LOG_STR_ARG(ttc_state_log_str(state));
+        return LOG_STR("TTC state is ");
+    }
+    return nullptr;
 }
 
 template <typename Host>
@@ -121,7 +133,7 @@ bool Secplus2Ttc<Host>::ttc_enabled_or_warn_(TtcState state)
     if (state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_COUNTING || state == TtcState::TTC_ENABLED_HOLDING) {
         return true;
     }
-    ESP_LOGW(TAG, "TTC hold not sent: TTC state is %s", LOG_STR_ARG(ttc_state_log_str(state)));
+    warn_not_sent_(LOG_STR("hold"), LOG_STR("TTC state is "), LOG_STR_ARG(ttc_state_log_str(state)));
     return false;
 }
 
@@ -155,7 +167,8 @@ void Secplus2Ttc<Host>::query_ttc_(CommandType type, uint8_t tries)
         return;
     }
     if (this->ttc_limit_phase_()) {
-        this->ttc_limit_not_confirmed_(LOG_STR("no reply"), nullptr);
+        ESP_LOGW(TAG, "TTC limit %us not confirmed: no reply", this->ttc_limit_seconds_);
+        this->end_ttc_request_();
         return;
     }
     switch (this->ttc_flags_.phase) {
@@ -173,7 +186,7 @@ void Secplus2Ttc<Host>::query_ttc_(CommandType type, uint8_t tries)
     case TtcPhase::QUERYING:
     case TtcPhase::AWAITING_STATE:
     case TtcPhase::TOGGLE_QUEUED:
-        ESP_LOGW(TAG, "TTC hold not sent: no TTC state reply");
+        warn_not_sent_(LOG_STR("hold"), LOG_STR("no TTC state reply"));
         break;
     default:
         break;
@@ -207,8 +220,8 @@ void Secplus2Ttc<Host>::queue_ttc_toggle_()
 template <typename Host>
 void Secplus2Ttc<Host>::ttc_packet_sent(const Command& cmd)
 {
-    if (cmd.type() == CommandType::TTC_GET_LIMIT && this->ttc_flags_.limit_query == LimitQuery::QUEUED) {
-        this->ttc_flags_.limit_query = LimitQuery::SENT;
+    if (cmd.type() == CommandType::TTC_GET_LIMIT) {
+        this->ttc_flags_.limit_query_queued = false;
     }
     if (cmd.type() == CommandType::TTC_GET_STATE) {
         this->ttc_query_sent_ms_ = this->host_()->last_tx_ms_; // the opener passes it on
@@ -244,28 +257,14 @@ void Secplus2Ttc<Host>::ttc_read_back_(bool limit, uint32_t delay_ms)
 }
 
 template <typename Host>
-void Secplus2Ttc<Host>::ttc_limit_not_confirmed_(const LogString* why, const LogString* detail)
-{
-    ESP_LOGW(TAG, "TTC limit %us not confirmed: %s%s", this->ttc_limit_seconds_, LOG_STR_ARG(why), detail == nullptr ? "" : LOG_STR_ARG(detail));
-    this->end_ttc_request_();
-}
-
-template <typename Host>
-void Secplus2Ttc<Host>::ttc_request_dropped_(const LogString* what)
-{
-    ESP_LOGW(TAG, "TTC %s dropped", LOG_STR_ARG(what));
-    this->end_ttc_request_();
-}
-
-template <typename Host>
 void Secplus2Ttc<Host>::ttc_queue_flushed()
 {
-    this->ttc_flags_.limit_query = LimitQuery::NONE; // a queued limit query is gone
-    if (this->ttc_flags_.phase == TtcPhase::TOGGLE_QUEUED) {
-        // The toggle never goes out: end the request (a dropped query is retried on its timer)
-        this->ttc_request_dropped_(LOG_STR("hold toggle"));
-    } else if (this->ttc_flags_.phase == TtcPhase::LIMIT_QUEUED) {
-        this->ttc_request_dropped_(LOG_STR("limit"));
+    this->ttc_flags_.limit_query_queued = false; // it is gone
+    const TtcPhase phase = this->ttc_flags_.phase;
+    if (phase == TtcPhase::TOGGLE_QUEUED || phase == TtcPhase::LIMIT_QUEUED) {
+        // It never goes out: end the request (a dropped query is retried on its timer)
+        ESP_LOGW(TAG, "TTC %s dropped", LOG_STR_ARG(phase == TtcPhase::LIMIT_QUEUED ? LOG_STR("limit") : LOG_STR("hold toggle")));
+        this->end_ttc_request_();
     }
 }
 
@@ -304,30 +303,21 @@ void Secplus2Ttc<Host>::ttc_state_received(const Command& cmd)
         // With no request, TIMEOUT_TTC_QUERY retries the sync's state query: answered
         this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_QUERY);
     }
-    if (this->ttc_flags_.limit_query == LimitQuery::SENT) {
-        // Its TTC_LIMIT was lost: ask again below. A limit query brings no TTC_STATE, so an opener
-        // that never answers one gets at most one per state report
-        this->ttc_flags_.limit_query = LimitQuery::NONE;
-    }
-    // The limit while unknown, and again when TTC comes back on (it can be turned on without a
-    // TTC_SET_LIMIT); one query at a time
-    if (this->ttc_flags_.limit_query == LimitQuery::NONE
-        && (*this->parent_()->ttc_limit == TTC_SECONDS_UNKNOWN || (ttc_is_disabled(was) && !ttc_is_disabled(state)))) {
-        this->query_ttc_once_(CommandType::TTC_GET_LIMIT, RATGDO_TTC_LIMIT_OBSERVED);
-    }
     if (state != TtcState::TTC_ENABLED_COUNTING) {
         this->host_()->drop_queued_(CommandType::TTC_STATE); // ratgdo's answer is no longer needed
         this->parent_()->received(TtcCountdown { TTC_SECONDS_UNKNOWN });
-    } else if (*this->parent_()->ttc_countdown == TTC_SECONDS_UNKNOWN) {
-        // Ask rather than wait up to a minute for the next broadcast
-        this->query_ttc_once_(CommandType::TTC_GET_COUNTDOWN, RATGDO_TTC_COUNTDOWN_OBSERVED);
     }
+    // The limit again when TTC comes back on (it can be turned on without a TTC_SET_LIMIT); the
+    // countdown rather than wait up to a minute for the next broadcast
+    this->query_missing_(state, ttc_is_disabled(was) && !ttc_is_disabled(state), false);
     if (state_confirming) {
         // Off must show a disabled state; a time must show TTC on again
         if (ttc_is_disabled(state) == (this->ttc_limit_seconds_ == 0)) {
             this->ttc_limit_confirmed_();
         } else {
-            this->ttc_limit_not_confirmed_(LOG_STR("the opener reports TTC "), ttc_state_log_str(state));
+            ESP_LOGW(TAG, "TTC limit %us not confirmed: the opener reports TTC %s", this->ttc_limit_seconds_,
+                LOG_STR_ARG(ttc_state_log_str(state)));
+            this->end_ttc_request_();
         }
         return;
     }
@@ -365,7 +355,7 @@ void Secplus2Ttc<Host>::ttc_received(const Command& cmd)
         return;
     case CommandType::TTC_SET_LIMIT:
         ESP_LOGD(TAG, "TTC limit set to %us by another device", encode_uint16(cmd.byte1, cmd.byte2));
-        this->query_ttc_once_(CommandType::TTC_GET_LIMIT, RATGDO_TTC_LIMIT_OBSERVED);
+        this->query_limit_once_();
         return;
     case CommandType::TTC_GET_STATE:
         this->ttc_check_received();
@@ -408,7 +398,6 @@ void Secplus2Ttc<Host>::ttc_check_received()
 template <typename Host>
 void Secplus2Ttc<Host>::ttc_limit_received(uint16_t seconds)
 {
-    this->ttc_flags_.limit_query = LimitQuery::NONE;
     this->host_()->sync_reply_received();
     this->parent_()->received(TtcLimit { seconds });
     if (!this->ttc_confirming_with_(CommandType::TTC_GET_LIMIT)) {

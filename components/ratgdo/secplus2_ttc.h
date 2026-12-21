@@ -29,23 +29,18 @@ static constexpr uint32_t TTC_COUNTDOWN_RECENT_MS = 70000;
 
 // Security+ 2.0 auto close (TTC): the hold and limit requests, the sync's TTC queries, and the answer
 // to the opener's auto close check (CRTP, mixed into Secplus2 next to Secplus2Door; definitions in
-// secplus2_ttc_impl.h). Secplus2Door calls ttc_send_due(), ttc_packet_sent() and ttc_queue_flushed()
-template <typename Host>
-class Secplus2Door;
-
+// secplus2_ttc_impl.h). The Host, a friend, forwards Secplus2Door's packet_due(), packet_sent() and
+// queue_flushed() hooks to ttc_send_due(), ttc_packet_sent() and ttc_queue_flushed()
 template <typename Host>
 class Secplus2Ttc {
-    friend class Secplus2Door<Host>;
-
 public:
     // The hold switch: toggles hold, as the wall control's HOLD/REL key does, when the reported state
     // differs from the request and is one the opener acts on, in a fresh reply to a state query. One
     // request at a time: others are refused until it is confirmed or given up on.
     void set_ttc_hold(bool hold);
-    // Sets the auto close limit (0 turns it off): only the select's times, door closed and still, TTC
-    // Ready or Disabled, one request at a time; checked again at send, read back, never resent
-    void set_ttc_limit(uint16_t seconds);
-    // The select's option: a time, or Other, which sends nothing and puts the select back
+    // The select's option: one of its times (Off turns auto close off), or Other, which sends nothing
+    // and puts the select back. Only with the door closed and still and TTC Ready or Disabled, one
+    // request at a time; checked again at send, read back, never resent
     void set_ttc_limit_option(size_t index);
     // Secplus2::sync() calls this after its first sync_pass(), so the queries a sync waits for go
     // first. Not every Security+ 2.0 opener has TTC, so the sync does not wait for its state: one
@@ -54,18 +49,13 @@ public:
     {
         const auto* ratgdo = this->parent_();
         const TtcState state = *ratgdo->ttc_state;
-        this->ttc_flags_.limit_query = LimitQuery::NONE;
+        this->ttc_flags_.limit_query_queued = false;
         if (state == TtcState::TTC_UNKNOWN) {
             // Only the state: its reply asks for the rest, so an opener without TTC gets nothing more
             this->query_ttc_(CommandType::TTC_GET_STATE, TTC_QUERY_TRIES);
             return;
         }
-        if (*ratgdo->ttc_limit == TTC_SECONDS_UNKNOWN) {
-            this->query_ttc_once_(CommandType::TTC_GET_LIMIT, RATGDO_TTC_LIMIT_OBSERVED);
-        }
-        if (state == TtcState::TTC_ENABLED_COUNTING) {
-            this->query_ttc_once_(CommandType::TTC_GET_COUNTDOWN, RATGDO_TTC_COUNTDOWN_OBSERVED);
-        }
+        this->query_missing_(state, false, true);
     }
 
 protected:
@@ -76,16 +66,36 @@ protected:
     void ttc_countdown_received(uint16_t seconds);
     void schedule_counting_check_();
     void ttc_check_received();
-    // The limit or the countdown, only when an entity shows it; a limit request's read-back uses query_ttc_()
-    void query_ttc_once_(CommandType type, bool shown)
+    // The limit and the countdown, only when an entity shows them; a limit request's read-back uses
+    // query_ttc_(). One limit query at a time: a full queue leaves it to the next state report
+    void query_limit_once_()
     {
-        if (!shown) {
-            return;
+        if constexpr (RATGDO_TTC_LIMIT_OBSERVED) {
+            if (this->host_()->fits_(1)) {
+                this->ttc_flags_.limit_query_queued = true;
+                this->host_()->queue_command(ttc_command(CommandType::TTC_GET_LIMIT));
+            }
         }
-        if (type == CommandType::TTC_GET_LIMIT) {
-            this->ttc_flags_.limit_query = LimitQuery::QUEUED;
+    }
+    void query_countdown_once_()
+    {
+        if constexpr (RATGDO_TTC_COUNTDOWN_OBSERVED) {
+            this->host_()->queue_command(ttc_command(CommandType::TTC_GET_COUNTDOWN));
         }
-        this->host_()->queue_command(ttc_command(type));
+    }
+    // What the sync and a state report ask for: the limit while unknown (or limit_stale), and while
+    // Counting the countdown while unknown (or countdown_stale). A limit query that went out with no
+    // TTC_LIMIT before the next report was lost, so that report asks again; a limit query brings no
+    // state report, so an opener that never answers one gets at most one per report
+    void query_missing_(TtcState state, bool limit_stale, bool countdown_stale)
+    {
+        const auto* ratgdo = this->parent_();
+        if (!this->ttc_flags_.limit_query_queued && (limit_stale || *ratgdo->ttc_limit == TTC_SECONDS_UNKNOWN)) {
+            this->query_limit_once_();
+        }
+        if (state == TtcState::TTC_ENABLED_COUNTING && (countdown_stale || *ratgdo->ttc_countdown == TTC_SECONDS_UNKNOWN)) {
+            this->query_countdown_once_();
+        }
     }
     // Whether a queued TTC packet about to go out is still wanted; false: Secplus2Door drops it
     bool ttc_send_due(const Command& cmd);
@@ -116,14 +126,15 @@ protected:
     // Ends the request; end_ttc_request_() also publishes the reported state (or limit) again
     void clear_ttc_request_();
     void end_ttc_request_();
+    // "TTC <what> not sent: <why><detail>", what being hold or limit
+    static void warn_not_sent_(const LogString* what, const LogString* why, const char* detail = "");
     // One TTC request at a time, hold or limit
     bool ttc_idle_or_warn_(const LogString* what) const;
     // Logs and returns false unless TTC is enabled
     static bool ttc_enabled_or_warn_(TtcState state);
+    // Why a limit may not go out now (detail: the door or TTC state named), nullptr when it may.
     // Checked again just before it goes out: a door command can overtake it in the queue
-    bool ttc_limit_safe_or_warn_();
-    void ttc_limit_not_confirmed_(const LogString* why, const LogString* detail);
-    void ttc_request_dropped_(const LogString* what);
+    const LogString* ttc_limit_refusal_(const char** detail);
     void queue_ttc_toggle_();
 
     Host* host_() { return static_cast<Host*>(this); }
@@ -144,22 +155,14 @@ protected:
     };
     static_assert(static_cast<uint8_t>(TtcPhase::LIMIT_CONFIRMING) < (1 << 4), "every TtcPhase fits TtcFlags::phase (4 bits)");
 
-    // ratgdo's own limit query (not a limit request's read-back), until a TTC_LIMIT answers it
-    enum class LimitQuery : uint8_t {
-        NONE,
-        QUEUED,
-        SENT, // a TTC_STATE after it with no TTC_LIMIT between means the reply was lost
-    };
-
     struct TtcFlags {
         TtcPhase phase : 4;
         bool hold_requested : 1; // what the hold request asks for
         bool state_seen : 1; // a TTC_STATE arrived since its toggle went out
         bool read_back_limit : 1; // a limit request's read-back asks for the limit, not the state
-        LimitQuery limit_query : 2;
+        bool limit_query_queued : 1; // query_limit_once_()'s query waits to go out
     };
-    // In the padding after ttc_limit_seconds_
-    static_assert(sizeof(TtcFlags) == 2, "TtcFlags packs into two bytes");
+    static_assert(sizeof(TtcFlags) == 1, "TtcFlags packs into one byte");
 
     // When ratgdo's last TTC_GET_STATE went out; 16 bits would wrap every 65.5 s
     uint32_t ttc_query_sent_ms_ { 0 };
