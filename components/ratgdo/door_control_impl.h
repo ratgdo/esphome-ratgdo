@@ -1037,9 +1037,10 @@ bool DoorControl<Host>::moving_(DoorState state)
     return state == DoorState::UNKNOWN && this->press_unanswered_();
 #elif defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
     // A move's first steps, before the door reads moving: two steps the same way (a step back
-    // after them is jitter, the door still moves), not a one-step wobble at an end
+    // after them is jitter, the door still moves), not a one-step wobble at an end, and not back
+    // where the door sat
     return this->host_()->enc_travel_dir_ != 0 && millis() - this->host_()->enc_last_step_ms_ < ENC_STOPPED_WATCHDOG_MS
-        && this->host_()->enc_move_gaps_ != 0;
+        && this->host_()->enc_move_gaps_ != 0 && this->host_()->enc_last_ != this->host_()->enc_rest_count_;
 #else
     return false;
 #endif

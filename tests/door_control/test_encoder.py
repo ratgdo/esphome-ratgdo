@@ -214,6 +214,54 @@ def test_stop_after_a_jitter_step_at_the_start_of_a_move_goes_out(
     assert dc.actions(m) == ["STOP"], dc.trace(m)
 
 
+def _full_return(d: Door, case: EndStep) -> None:
+    """Two steps away and two back, 150 ms apart: the door is back where it sat."""
+    d.reverse(case.reverse)
+    d.calibrated(at=case.at)
+    for direction in (case.away, case.away, -case.away, -case.away):
+        d.steps(1, direction).wait(150)
+
+
+@pytest.mark.parametrize("case", END_STEPS)
+def test_stop_after_a_full_return_to_an_end_is_not_sent(
+    dc: Door, case: EndStep
+) -> None:
+    """Back where the door sat, at rest: a Stop sends nothing, as a press would start it."""
+    _full_return(dc, case)
+    m = dc.mark()
+    dc.stop()
+    assert dc.actions(m) == [], dc.trace(m)
+
+
+@pytest.mark.parametrize("case", END_STEPS)
+def test_move_after_a_full_return_to_an_end_goes_out_at_once(
+    dc: Door, case: EndStep
+) -> None:
+    """A Close (or Open) to the other end from where the door sat goes out as one press, with no
+    Stop ahead of it (a Close goes out as a toggle without an obstruction sensor)."""
+    _full_return(dc, case)
+    m = dc.mark()
+    {"CLOSED": dc.close, "OPEN": dc.open}[case.other]()
+    dc.wait(3000)
+    assert dc.actions(m) == [{"CLOSED": "TOGGLE", "OPEN": "OPEN"}[case.other]], (
+        dc.trace(m)
+    )
+
+
+@pytest.mark.parametrize("case", END_STEPS)
+def test_position_after_a_full_return_to_an_end_goes_out_at_once(
+    dc: Door, case: EndStep
+) -> None:
+    """A move to the middle from where the door sat goes out as one press, with no Stop first."""
+    _full_return(dc, case)
+    dc.durations(10, 10)
+    m = dc.mark()
+    dc.position(0.5).wait(100)
+    assert dc.actions(m) == [{"CLOSED": "CLOSE", "OPEN": "OPEN"}[case.other]], dc.trace(
+        m
+    )
+
+
 @pytest.mark.parametrize("case", END_STEPS)
 def test_stop_after_a_settle_step_and_back_is_not_sent(dc: Door, case: EndStep) -> None:
     """A door settling a step at the end and back has not moved: a Stop sends nothing."""
