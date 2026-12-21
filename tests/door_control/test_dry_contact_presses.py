@@ -247,6 +247,69 @@ def test_command_after_the_release_goes_out_at_once(dry: Door) -> None:
     ], dry.trace(m)
 
 
+def run_to_rest(d: Door, mark: int) -> list[tuple[int, str]]:
+    """Run the modelled opener on the presses since mark, until a second past the open arrival of
+    the first, driving the limit switches; returns the model's moves.
+    """
+    presses = opener_presses(d, mark)
+    until = presses[0] + OPEN_ARRIVAL_MS + 1000
+    moves = single_button_opener(presses, until=until)
+    drive_limits(d, moves, until)
+    return moves
+
+
+@known_bug(
+    "a Toggle replacing a waiting Stop is modelled as both, so the door reads CLOSING"
+)
+def test_toggle_replacing_a_waiting_stop_tracks_the_door(dry: Door) -> None:
+    """Close, Stop and Toggle inside the Close's press: the Toggle replaces the waiting Stop, so
+    the opener sees two presses and stops the door; ratgdo reports what the door did.
+    """
+    stopped_mid_close(dry)
+    m = dry.mark()
+    dry.close().wait(100).stop().wait(100).toggle().wait(PRESSES_SETTLE_MS - 200)
+    moves = run_to_rest(dry, m)
+    assert [state for _, state in moves] == ["OPENING", "STOPPED"], dry.trace(m)
+    assert dry.states(m) == ["OPENING", "STOPPED"], dry.trace(m)
+
+
+@known_bug("three Toggles in one press read STOPPED while the door runs to OPEN")
+def test_toggle_calling_off_a_waiting_toggle_tracks_the_door(dry: Door) -> None:
+    """Three Toggles inside the first one's press: the third calls the waiting second off, so the
+    opener sees one press and the door runs to the open limit, as ratgdo reports.
+    """
+    stopped_mid_close(dry)
+    m = dry.mark()
+    dry.toggle().wait(100).toggle().wait(100).toggle().wait(PRESSES_SETTLE_MS - 200)
+    moves = run_to_rest(dry, m)
+    assert [state for _, state in moves] == ["OPENING", "OPEN"], dry.trace(m)
+    assert dry.states(m) == ["OPENING", "OPEN"], dry.trace(m)
+
+
+@known_bug("an Open replacing a waiting Stop reads STOPPED while the door runs to OPEN")
+def test_open_replacing_a_waiting_stop_tracks_the_door(dry: Door) -> None:
+    """Close, Stop and Open inside the Close's press: the Open calls the waiting Stop off and the
+    door, already opening, runs on to the open limit with no further press.
+    """
+    stopped_mid_close(dry)
+    m = dry.mark()
+    dry.close().wait(100).stop().wait(100).open().wait(PRESSES_SETTLE_MS - 200)
+    moves = run_to_rest(dry, m)
+    assert [state for _, state in moves] == ["OPENING", "OPEN"], dry.trace(m)
+    assert dry.states(m) == ["OPENING", "OPEN"], dry.trace(m)
+
+
+@known_bug("a Stop called off unsent leaves the position estimate frozen")
+def test_called_off_stop_keeps_the_position_estimate_moving(dry: Door) -> None:
+    """A Stop called off before it went out never stopped the door: the position estimate keeps
+    following the move. At the estimate's update 1.2 s after the Close, a 10 s door that left 70 %
+    open is at 82 %; the estimate lags only by the 100 ms it was frozen.
+    """
+    stopped_mid_close(dry)
+    dry.close().wait(100).stop().wait(100).open().wait(1000)
+    assert abs(dry.door_position - 0.82) <= 0.011, dry.trace()
+
+
 def stopped_near_open(d: Door) -> Door:
     """A 10 s door closing from the open limit, stopped 200 ms later (98 % open) and settled."""
     d.durations(10, 10).open_limit(True).open_limit(False).wait(200)
@@ -303,3 +366,31 @@ def test_waiting_press_switches_the_discrete_outputs(dry: Door) -> None:
         (NEXT_PRESS_MS + PRESS_MS, "close 0"),
         (NEXT_PRESS_MS + PRESS_MS, "tx 0"),
     ], dry.trace(m)
+
+
+@known_bug("a Toggle calling off a waiting Toggle still goes out as a press")
+def test_called_off_press_from_a_stop_leaves_the_door_stopped(dry: Door) -> None:
+    """A closing door: Stop, then Toggle and Toggle inside the Stop's press. The first Toggle
+    would restart the stopped door, the second calls it off, so only the Stop reaches the opener:
+    the door stops at 70 % open, and ratgdo reports it stopped there.
+    """
+    dry.durations(10, 10).open_limit(True).open_limit(False).wait(3000)
+    m = dry.mark()
+    start = dry.now
+    dry.stop().wait(100).toggle().wait(100).toggle().wait(PRESSES_SETTLE_MS + 1000)
+    assert opener_presses(dry, m) == [start], dry.trace(m)
+    assert dry.state == "STOPPED", dry.trace(m)
+    assert dry.door_position == 0.7, dry.trace(m)
+
+
+@known_bug("a reversal called off unsent restores the position run on its way")
+def test_called_off_discrete_reversal_restores_the_saved_position(dry: Door) -> None:
+    """Discrete outputs, a 10 s door stopped at 70 %: Close, Open 100 ms later inside the Close's
+    press, then Close 390 ms after that. The Close calls the waiting Open off, so the door goes on
+    closing from the 69 % the Open's estimate began at, not from an estimate run the Open's way.
+    """
+    stopped_mid_close(dry.discrete_pins())
+    m = dry.mark()
+    dry.close().wait(100).open().wait(390).close()
+    assert dry.state == "CLOSING", dry.trace(m)
+    assert abs(dry.door_position - 0.69) <= 0.001, dry.trace(m)
