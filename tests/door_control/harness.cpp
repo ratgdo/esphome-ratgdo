@@ -1002,16 +1002,13 @@ void dc_cq_dump(FakeHost* h)
     }
 }
 // A TTC_STATE packet with this byte1
-void dc_sp2_ttc_state(FakeHost* h, int byte1)
-{
-    using namespace esphome::ratgdo::secplus2;
-    h->protocol_.arrive(Command(CommandType::TTC_STATE, 0, static_cast<uint8_t>(byte1)));
-}
 // What Secplus2::sync() does for the TTC state after its first pass
 void dc_sp2_sync_ttc_state(FakeHost* h) { h->protocol_.sync_ttc_state(); }
 // The hold switch turned on or off
 void dc_sp2_ttc_hold(FakeHost* h, int hold) { h->protocol_.set_ttc_hold(hold != 0); }
 // Any other command, by its CommandType value, as the rest of Secplus2 sends them
+// A packet from the opener, by its CommandType value: it waits behind any before it
+void dc_sp2_arrive(FakeHost* h, int type, int nibble, int byte1, int byte2) { h->protocol_.arrive(sp2_command_(type, nibble, byte1, byte2)); }
 void dc_sp2_command(FakeHost* h, int type, int nibble, int byte1, int byte2)
 {
     h->protocol_.queue_command(sp2_command_(type, nibble, byte1, byte2));

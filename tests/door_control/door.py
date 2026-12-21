@@ -66,7 +66,7 @@ SECPLUS2_ONLY = {
     "dc_sp2_lock",
     "dc_sp2_query_status",
     "dc_sp2_command",
-    "dc_sp2_ttc_state",
+    "dc_sp2_arrive",
     "dc_sp2_ttc_hold",
     "dc_sp2_sync_ttc_state",
     "dc_sp2_sync_pass",
@@ -227,7 +227,10 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
             [h, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int],
             None,
         ),
-        "dc_sp2_ttc_state": ([h, ctypes.c_int], None),
+        "dc_sp2_arrive": (
+            [h, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int],
+            None,
+        ),
         "dc_sp2_ttc_hold": ([h, ctypes.c_int], None),
         "dc_sp2_sync_ttc_state": ([h], None),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
@@ -290,6 +293,11 @@ class Event:
 
     def __str__(self) -> str:
         return f"{self.t} {self.kind} {self.text}"
+
+
+def _tx_text(event: Event, codes: bool) -> str:
+    """A "tx" event's packet, without its rolling code unless codes is True."""
+    return event.text if codes else event.text.rsplit(" code=", 1)[0]
 
 
 class Door:
@@ -554,7 +562,13 @@ class Door:
 
     def ttc_state(self, byte1: int) -> Door:
         """Security+ 2.0: a TTC_STATE packet, the state in byte1 (0x02 counting, 0x0a holding)."""
-        return self._call(self.lib.dc_sp2_ttc_state, byte1)
+        return self.sp2_arrive(TTC_STATE, 0, byte1)
+
+    def sp2_arrive(
+        self, command_type: int, nibble: int = 0, byte1: int = 0, byte2: int = 0
+    ) -> Door:
+        """Security+ 2.0: a packet from the opener, by its CommandType value."""
+        return self._call(self.lib.dc_sp2_arrive, command_type, nibble, byte1, byte2)
 
     def ttc_hold(self, hold: bool) -> Door:
         """Security+ 2.0: the hold auto close switch turned on or off."""
@@ -670,12 +684,20 @@ class Door:
         """What went to the opener: Security+ 1.0 bytes by name (e.g. TOGGLE_DOOR_PRESS), or
         Security+ 2.0 packets (e.g. LIGHT nibble=1 byte1=0 byte2=0 code=0), without the rolling
         code if codes is False."""
-        sent = [e.text for e in self.since(mark, "tx")]
-        return sent if codes else [t.rsplit(" code=", 1)[0] for t in sent]
+        return [_tx_text(e, codes) for e in self.since(mark, "tx")]
 
-    def timed_transmits(self, mark: int = 0) -> list[str]:
-        """transmits(), each with the time it went out."""
-        return [f"{e.t} {e.text}" for e in self.since(mark, "tx")]
+    def timed_transmits(
+        self, mark: int = 0, codes: bool = True, start: int = 0
+    ) -> list[str]:
+        """transmits(), each with the time it went out (ms after start)."""
+        return [f"{e.t - start} {_tx_text(e, codes)}" for e in self.since(mark, "tx")]
+
+    def published(self, mark: int = 0, prefix: str = "") -> list[str]:
+        """What the entities published since mark, e.g. "ttc Counting"; only those starting
+        with prefix when one is given."""
+        return [
+            e.text for e in self.since(mark, "publish") if e.text.startswith(prefix)
+        ]
 
     def sent(self, mark: int = 0) -> list[str]:
         """Bytes Security+ 1.0 wrote to the bus, as hex, e.g. 38."""
@@ -712,6 +734,7 @@ CLEAR_PAIRED_DEVICES = 0x30D
 SET_TTC = 0x402
 GET_OPENINGS = 0x48B
 TTC_GET_STATE = 0x0A0
+TTC_STATE = 0x0A1
 TTC_ACTION = 0x408
 # TtcState (ratgdo_state.h), the byte1 of a TTC_STATE packet
 TTC_ENABLED_COUNTING = 0x02

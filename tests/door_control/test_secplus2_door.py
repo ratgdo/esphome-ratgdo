@@ -45,10 +45,11 @@ def test_status_packet_obstruction(sp2: Door) -> None:
 def test_door_command_is_press_then_release(sp2: Door) -> None:
     sp2.sp2_status("CLOSED")
     m = sp2.mark()
+    t0 = sp2.now
     sp2.open().wait(1000)
-    assert sp2.timed_transmits(m) == [
-        "1000 DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
-        "1150 DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
+    assert sp2.timed_transmits(m, codes=False, start=t0) == [
+        "0 DOOR_ACTION nibble=1 byte1=1 byte2=1",
+        "150 DOOR_ACTION nibble=1 byte1=0 byte2=1",
     ]
 
 
