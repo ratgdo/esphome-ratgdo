@@ -15,10 +15,9 @@
 
 namespace esphome::ratgdo::dry_contact {
 
-using namespace esphome::ratgdo::protocol;
 using namespace esphome::gpio;
 
-class DryContact final : public DryContactDoor<DryContact> {
+class DryContact final : public DryContactDoor<DryContact>, public NoSecplus2Requests {
     friend class DryContactDoor<DryContact>;
 
 public:
@@ -48,8 +47,6 @@ public:
 
     // The opener has separate Open and Close terminals wired to the discrete outputs
     void set_discrete_controls(bool discrete) { this->discrete_controls_ = discrete; }
-
-    Result call(Args args);
 
 protected:
     // Pointers first (4-byte aligned)

@@ -252,17 +252,12 @@ namespace ratgdo {
         friend class secplus2::Secplus2Ttc<FakeProtocol>;
         using Door = secplus2::Secplus2Door<FakeProtocol>;
         using Ttc = secplus2::Secplus2Ttc<FakeProtocol>;
-        using Door::activate_learn;
-        using Door::clear_paired_devices;
         using Door::count_received;
         using Door::has_queued_packet;
-        using Door::inactivate_learn;
-        using Door::query_status;
         using Door::queue_command;
         using Door::status_received;
         using Door::sync_pass;
         using Door::transmit_queued;
-        using Ttc::set_ttc_limit_option;
         // Secplus2Door's hooks, as Secplus2 forwards them
         bool packet_due(const secplus2::Command& cmd) { return this->ttc_send_due(cmd); }
         void packet_sent(const secplus2::Command& cmd) { this->ttc_packet_sent(cmd); }
@@ -1107,7 +1102,7 @@ void dc_sp2_advance_code(FakeHost* h, int delta) { h->protocol_.increment_rollin
 // something is still unknown
 void dc_sp2_sync_start(FakeHost* h) { h->protocol_.sync_started(); }
 int dc_sp2_sync_pass(FakeHost* h) { return h->protocol_.sync_pass(); }
-// Secplus2::call()'s clear_paired_devices (by PairedDevice), activate_learn and inactivate_learn
+// Paired devices cleared by PairedDevice, and learn turned on or off
 void dc_sp2_clear_paired(FakeHost* h, int kind) { h->protocol_.clear_paired_devices(static_cast<esphome::ratgdo::PairedDevice>(kind)); }
 void dc_sp2_learn(FakeHost* h, int on)
 {

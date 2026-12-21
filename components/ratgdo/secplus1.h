@@ -19,12 +19,10 @@
 
 namespace esphome::ratgdo::secplus1 {
 
-using namespace esphome::ratgdo::protocol;
-
 static const uint8_t RX_LENGTH = 2;
 typedef uint8_t RxPacket[RX_LENGTH];
 
-class Secplus1 final : public Secplus1Door<Secplus1>, public Secplus1Transmit<Secplus1> {
+class Secplus1 final : public Secplus1Door<Secplus1>, public Secplus1Transmit<Secplus1>, public NoSecplus2Requests {
     friend class Secplus1Door<Secplus1>;
     friend class Secplus1Transmit<Secplus1>;
 
@@ -37,8 +35,6 @@ public:
     void sync();
 
     void lock_action(LockAction action);
-
-    Result call(Args args);
 
     // methods not used by secplus1
     void set_open_limit(bool state) { }
