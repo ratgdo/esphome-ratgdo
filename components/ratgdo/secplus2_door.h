@@ -9,18 +9,11 @@
 
 namespace esphome::ratgdo::secplus2 {
 
-// TTC state queries: an unanswered one goes again this often, this many times in all. Openers
-// without TTC never answer, so nothing waits on them. A sync's queries and a hold request's share one
-// timer: sync asks only while the state is unknown, and a request needs an enabled state.
-static constexpr uint32_t TTC_QUERY_RETRY_MS = 5000;
-static constexpr uint8_t TTC_QUERY_TRIES = 3;
-// After a hold toggle went out the state is asked for this soon (and retried as above) until it
-// shows the request, so the switch does not wait up to 25s for the opener's own report
-static constexpr uint32_t TTC_TOGGLE_QUERY_MS = 1500;
-
 // Secplus2's commands, sending, sync and status decoding, split out for the host tests (CRTP; Secplus2
 // on the device; definitions in secplus2_door_impl.h). Commands go out of a CommandQueue one packet
 // per loop() pass, TX_MIN_GAP_MS apart; a press's release is always next, with the press's code.
+// The Host's hooks: packet_due(cmd) (false drops a queued packet about to go out), packet_sent(cmd)
+// and queue_flushed().
 template <typename Host>
 class Secplus2Door {
 public:
@@ -36,10 +29,6 @@ public:
     }
     // Drops the door command not yet sent: which it was, or UNKNOWN
     DoorAction cancel_queued_door_commands();
-    // The hold switch: toggles hold, as the wall control's HOLD/REL key does, when the reported state
-    // differs from the request and is one the opener acts on, in a fresh reply to a state query. One
-    // request at a time: others are refused until it is confirmed or given up on.
-    void set_ttc_hold(bool hold);
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
@@ -52,15 +41,6 @@ public:
 
     // Secplus2::sync() calls this before its first sync_pass()
     void sync_started() { this->door_flags_.sync_probe_unanswered = this->door_flags_.sync_settled = false; }
-    // Secplus2::sync() calls this after its first sync_pass(), so the queries a sync waits for go
-    // first. Not every Security+ 2.0 opener has TTC, so the sync does not wait for its state: one
-    // query while it is unknown, retried on its own timer
-    void sync_ttc_state()
-    {
-        if (*this->parent_()->ttc_state == TtcState::TTC_UNKNOWN) {
-            this->query_ttc_state(TTC_QUERY_TRIES);
-        }
-    }
     // A reply to a sync query: the opener accepts the code, so no jump for the rest of the sync
     void sync_reply_received()
     {
@@ -73,8 +53,6 @@ protected:
     void status_received(const Command& cmd);
     // An OPENINGS or PAIRED_DEVICES reply, which a sync waits for
     void count_received(const Command& cmd);
-    // A TTC_STATE broadcast or reply
-    void ttc_state_received(const Command& cmd);
 
     // The only way a command goes out
     void queue_command(const Command& cmd);
@@ -125,8 +103,22 @@ protected:
     }
 
     bool has_queued_packet() const { return !this->queue_.empty() || this->door_flags_.release_pending; }
+    bool door_command_in_flight_() const { return this->queue_.has_door() || this->door_flags_.release_pending; }
+    // A door command waits: DoorControl's, one queued, or a press's release
+    bool door_busy() { return this->parent_()->door_command_pending() || this->door_command_in_flight_(); }
     // DoorControl's hook for a door command the queue removed (what CommandQueue returns)
     void apply_(DoorAction removed);
+    void clear_line_busy_if_idle_()
+    {
+        if (!this->has_queued_packet()) {
+            this->door_flags_.line_busy = false;
+        }
+    }
+    void drop_queued_(CommandType type)
+    {
+        this->queue_.remove(type);
+        this->clear_line_busy_if_idle_();
+    }
     bool fits_(size_t packets);
     static constexpr size_t LEARN_PACKETS = 3; // two LEARN and the status
     static constexpr size_t CLEAR_ALL_PACKETS = 10; // four clears, the status and five counts
@@ -138,43 +130,18 @@ protected:
 
     void line_busy_(uint32_t now);
 
-    // transmit_queued()'s hook for a packet that went out, and line_busy_()'s once it dropped the queue
-    void packet_sent_(const Command& cmd);
-    void queue_flushed_();
-
-    // Queries the TTC state, again every TTC_QUERY_RETRY_MS until ttc_state_received() ends it or the
-    // tries run out: a sync's while the state is unknown, or a hold request's before and after its toggle
-    void query_ttc_state(uint8_t tries);
-    // Whether the state shows the requested hold
-    bool ttc_shows_request_(TtcState state) const { return ttc_is_holding(state) == this->door_flags_.ttc_hold_requested; }
-    // Ends the request; end_ttc_request_() also publishes the reported state again
-    void clear_ttc_request_();
-    void end_ttc_request_();
-    // Logs and returns false unless TTC is enabled
-    static bool ttc_enabled_or_warn_(TtcState state);
-    void queue_ttc_toggle_();
-
-    // A hold request's progress
-    enum class TtcPhase : uint8_t {
-        IDLE, // no request
-        QUERYING, // its query is queued: a TTC_STATE now decides nothing
-        AWAITING_STATE, // its query went out: the next TTC_STATE decides the toggle
-        TOGGLE_QUEUED, // its toggle is queued, not yet sent
-        TOGGLE_SENT, // its toggle went out: TTC_STATE reports confirm it
-    };
-
-    // Two bytes of flags, with the last press's DoorAction
+    // Whether the next queued packet is still wanted (false: dropped); a door press gets DoorControl's action
+    bool send_due_(Command& cmd, uint8_t& intent);
+    // Two bytes of flags
     struct DoorFlags {
+        uint8_t press_nibble : 4; // the last press's DoorAction, for its release
         bool release_pending : 1; // a press went out (press_code_, press_nibble): its release is next
         bool line_busy : 1; // the line is busy since line_busy_since_ms_, for the 10 s flush
         bool sync_probe_unanswered : 1; // a sync query went out at sync_probe_ms_ and no reply came since
         bool sync_settled : 1; // this sync got a reply or moved the rolling code on: no jump now
         bool collision_logged : 1; // this wait for the line logged its first collision
-        TtcPhase ttc_phase : 3;
-        uint8_t press_nibble : 4; // the last press's DoorAction, for its release
-        bool ttc_hold_requested : 1; // what the hold request asks for
-        bool ttc_state_seen : 1; // a TTC_STATE arrived since its toggle went out
     };
+    static_assert(sizeof(DoorFlags) == 2, "DoorFlags packs into two bytes");
 
     // Largest first, so no padding is left between them
     uint32_t last_tx_ms_ { 0 };

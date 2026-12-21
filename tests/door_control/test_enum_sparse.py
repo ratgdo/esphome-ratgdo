@@ -49,6 +49,7 @@ SECPLUS2_COMMAND_TYPE = [
     0x401,
     0x402,
     0x408,
+    0x409,
     0x40A,
     0x48B,
     0x48C,
@@ -91,6 +92,6 @@ def test_secplus2_command_type_known(sp2: Door, value: int) -> None:
     assert sp2.lib.dc_sp2_to_command_type(value, DEFAULT) == value
 
 
-@pytest.mark.parametrize("value", [0x001, 0x07F, 0x082, 0x30E, 0x409, 0x48D, 0xFFF])
+@pytest.mark.parametrize("value", [0x001, 0x07F, 0x082, 0x30E, 0x40B, 0x48D, 0xFFF])
 def test_secplus2_command_type_unknown(sp2: Door, value: int) -> None:
     assert sp2.lib.dc_sp2_to_command_type(value, DEFAULT) == DEFAULT

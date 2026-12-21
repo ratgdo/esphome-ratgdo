@@ -12,14 +12,23 @@ import threading
 import esphome
 import pytest
 
+from components.ratgdo import TTC_LIMIT_MINUTES
+
 ROOT = Path(__file__).resolve().parents[2]
 COMPONENT = ROOT / "components" / "ratgdo"
 HERE = Path(__file__).resolve().parent
-# The installed esphome package's progmem.h, the one real ESPHome header the tests build with
-ESPHOME_PROGMEM = Path(esphome.__file__).resolve().parent / "core" / "progmem.h"
+# The installed esphome package's core files the tests build with
+ESPHOME_CORE = Path(esphome.__file__).resolve().parent / "core"
+ESPHOME_REAL = ("progmem.h", "time.h", "time_utc.h", "time.cpp")
 
 # Build variants: the switches a board YAML selects
 DRYCONTACT_ENC = ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_ENCODER"]
+# What the hub's codegen defines for Security+ 2.0, for ttc_limit_options.h
+SECPLUS2_DEFINES = [
+    f"-DRATGDO_TTC_LIMIT_MINUTES={{{', '.join(map(str, TTC_LIMIT_MINUTES))}}}",
+    f"-DRATGDO_TTC_LIMIT_OPTION_COUNT={len(TTC_LIMIT_MINUTES)}",
+]
+
 VARIANTS = {
     "drycontact_enc": DRYCONTACT_ENC,
     "drycontact_enc_delay": [*DRYCONTACT_ENC, "-DRATGDO_USE_CLOSING_DELAY"],
@@ -27,6 +36,12 @@ VARIANTS = {
     "drycontact_delay": ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus2_enc": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_ENCODER"],
     "secplus2": ["-DPROTOCOL_SECPLUSV2"],
+    # No entity shows the auto close limit or countdown (the select shows the limit)
+    "secplus2_no_ttc_values": [
+        "-DPROTOCOL_SECPLUSV2",
+        "-DRATGDO_TTC_LIMIT_OBSERVED=0",
+        "-DRATGDO_TTC_COUNTDOWN_OBSERVED=0",
+    ],
     "secplus2_delay": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus1": ["-DPROTOCOL_SECPLUSV1"],
     "secplus1_forced": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_FORCE_WALL_PANEL_EMULATION"],
@@ -59,6 +74,8 @@ SECPLUS2_ONLY = {
     "dc_sp2_buffer_status",
     "dc_sp2_line_busy",
     "dc_sp2_motor_on",
+    "dc_set_clock",
+    "dc_ttc_countdown_shown",
     "dc_sp2_rx_flood",
     "dc_const",
     "dc_sp2_transmit",
@@ -68,7 +85,10 @@ SECPLUS2_ONLY = {
     "dc_sp2_command",
     "dc_sp2_arrive",
     "dc_sp2_ttc_hold",
-    "dc_sp2_sync_ttc_state",
+    "dc_sp2_ttc_set_limit_option",
+    "dc_ttc_limit_option_count",
+    "dc_ttc_limit_option_seconds",
+    "dc_sp2_sync_ttc",
     "dc_sp2_sync_pass",
     "dc_sp2_sync_start",
     "dc_sp2_clear_paired",
@@ -119,15 +139,14 @@ _REAL_HEADERS_LOCK = threading.Lock()
 
 
 def real_headers(out_dir: Path) -> Path:
-    """The include folder with only progmem.h, copied once however many builds run in parallel,
-    so no compiler reads it while another build rewrites it. Any other header the stubs lack
-    fails as not found."""
+    """The ESPHOME_REAL headers, copied once so parallel builds never read a half-written one."""
     real = out_dir / "esphome_real"
-    header = real / "esphome" / "core" / "progmem.h"
+    core = real / "esphome" / "core"
     with _REAL_HEADERS_LOCK:
-        if not header.exists():
-            header.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ESPHOME_PROGMEM, header)
+        if not (core / ESPHOME_REAL[-1]).exists():
+            core.mkdir(parents=True, exist_ok=True)
+            for name in ESPHOME_REAL:
+                shutil.copyfile(ESPHOME_CORE / name, core / name)
     return real
 
 
@@ -148,10 +167,16 @@ def build(variant: str, out_dir: Path) -> Path:
         "-fPIC",
         *VARIANTS[variant],
         f"-I{HERE / 'stubs'}",
+        *SECPLUS2_DEFINES,
+        # time.cpp's own "hal.h" and "helpers.h": the stubs
+        f"-iquote{HERE / 'stubs' / 'esphome' / 'core'}",
         f"-I{COMPONENT}",
         f"-I{real}",
         str(HERE / "harness.cpp"),
         str(COMPONENT / "ratgdo_state.cpp"),
+        str(COMPONENT / "ttc_limit_options.cpp"),
+        str(COMPONENT / "text_sensor" / "ttc_close_at.cpp"),
+        str(real / "esphome" / "core" / "time.cpp"),
         "-o",
         str(lib),
     ]
@@ -203,6 +228,8 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
         "dc_sp2_buffer_status": ([h, ctypes.c_int], None),
         "dc_sp2_motor_on": ([h], None),
+        "dc_set_clock": ([h, ctypes.c_uint32], None),
+        "dc_ttc_countdown_shown": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp2_rx_flood": ([h, ctypes.c_int], None),
         "dc_const": ([ctypes.c_char_p], ctypes.c_int),
         "dc_sp2_line_busy": ([h, ctypes.c_int], None),
@@ -232,7 +259,10 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
             None,
         ),
         "dc_sp2_ttc_hold": ([h, ctypes.c_int], None),
-        "dc_sp2_sync_ttc_state": ([h], None),
+        "dc_sp2_ttc_set_limit_option": ([h, ctypes.c_int], None),
+        "dc_ttc_limit_option_count": ([], ctypes.c_int),
+        "dc_ttc_limit_option_seconds": ([ctypes.c_int], ctypes.c_int),
+        "dc_sp2_sync_ttc": ([h], None),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
@@ -483,6 +513,10 @@ class Door:
         self.lib.dc_sp2_rx_flood(self.h, state is not None)
         return self
 
+    def set_clock(self, epoch: int) -> Door:
+        """Security+ 2.0: the time component's clock set to these UTC epoch seconds."""
+        return self._call(self.lib.dc_set_clock, epoch)
+
     def sp2_motor_on(self) -> Door:
         """A Security+ 2.0 MOTOR_ON packet: the opener's motor started."""
         self.lib.dc_sp2_motor_on(self.h)
@@ -560,10 +594,6 @@ class Door:
         """Security+ 2.0: any other command, by its CommandType value (secplus2_door.h)."""
         return self._call(self.lib.dc_sp2_command, command_type, nibble, byte1, byte2)
 
-    def ttc_state(self, byte1: int) -> Door:
-        """Security+ 2.0: a TTC_STATE packet, the state in byte1 (0x02 counting, 0x0a holding)."""
-        return self.sp2_arrive(TTC_STATE, 0, byte1)
-
     def sp2_arrive(
         self, command_type: int, nibble: int = 0, byte1: int = 0, byte2: int = 0
     ) -> Door:
@@ -577,13 +607,43 @@ class Door:
             raise ValueError(msg)
         return self._call(self.lib.dc_sp2_arrive, command_type, nibble, byte1, byte2)
 
+    def ttc_state(self, byte1: int) -> Door:
+        """Security+ 2.0: a TTC_STATE packet, the state in byte1 (0x02 counting, 0x0a holding)."""
+        return self.sp2_arrive(TTC_STATE, 0, byte1)
+
     def ttc_hold(self, hold: bool) -> Door:
         """Security+ 2.0: the hold auto close switch turned on or off."""
         return self._call(self.lib.dc_sp2_ttc_hold, int(hold))
 
-    def sync_ttc_state(self) -> Door:
+    def ttc_check(self) -> Door:
+        """Security+ 2.0: the opener's own TTC_GET_STATE (nibble 1), as it sends before closing."""
+        return self.sp2_arrive(TTC_GET_STATE, 1)
+
+    def ttc_set_limit(self, seconds: int) -> Door:
+        """Security+ 2.0: the auto close time select set to the option of these seconds (0 for Off)."""
+        minutes, rest = divmod(seconds, 60)
+        assert rest == 0, seconds
+        return self.ttc_set_limit_option(TTC_LIMIT_MINUTES.index(minutes))
+
+    def ttc_set_limit_option(self, index: int) -> Door:
+        """Security+ 2.0: the auto close time select set to this option (the last is Other)."""
+        return self._call(self.lib.dc_sp2_ttc_set_limit_option, index)
+
+    def ttc_limit(self, seconds: int) -> Door:
+        """Security+ 2.0: a TTC_LIMIT packet, the opener's auto close limit."""
+        return self.sp2_arrive(TTC_LIMIT, 0, *seconds_bytes(seconds))
+
+    def ttc_countdown(self, seconds: int) -> Door:
+        """Security+ 2.0: a TTC_COUNTDOWN packet, the seconds left."""
+        return self.sp2_arrive(TTC_COUNTDOWN, 0, *seconds_bytes(seconds))
+
+    def ttc_set_limit_seen(self, seconds: int) -> Door:
+        """Security+ 2.0: a TTC_SET_LIMIT another device (a wall control) sent."""
+        return self.sp2_arrive(TTC_SET_LIMIT, 0, *seconds_bytes(seconds))
+
+    def sync_ttc(self) -> Door:
         """Security+ 2.0: what Secplus2::sync() does for the TTC state after its first pass."""
-        return self._call(self.lib.dc_sp2_sync_ttc_state)
+        return self._call(self.lib.dc_sp2_sync_ttc)
 
     def open_limit(self, reached: bool) -> Door:
         """The dry contact open limit switch input."""
@@ -699,9 +759,12 @@ class Door:
         """transmits(), each with the time it went out (ms after start)."""
         return [f"{e.t - start} {_tx_text(e, codes)}" for e in self.since(mark, "tx")]
 
-    def published(self, mark: int = 0) -> list[str]:
-        """What the entities published since mark, e.g. "ttc Counting"."""
-        return [e.text for e in self.since(mark, "publish")]
+    def published(self, mark: int = 0, prefix: str = "") -> list[str]:
+        """What the entities published since mark, e.g. "ttc Counting"; only those starting
+        with prefix when one is given."""
+        return [
+            e.text for e in self.since(mark, "publish") if e.text.startswith(prefix)
+        ]
 
     def sent(self, mark: int = 0) -> list[str]:
         """Bytes Security+ 1.0 wrote to the bus, as hex, e.g. 38."""
@@ -735,19 +798,45 @@ DOOR_ACTION = 0x280
 LIGHT = 0x281
 GET_PAIRED_DEVICES = 0x307
 CLEAR_PAIRED_DEVICES = 0x30D
-SET_TTC = 0x402
+TTC_SET_LIMIT = 0x402
 GET_OPENINGS = 0x48B
 TTC_GET_STATE = 0x0A0
-TTC_STATE = 0x0A1
 TTC_ACTION = 0x408
+TTC_STATE = 0x0A1
+TTC_LIMIT = 0x401
+TTC_COUNTDOWN = 0x40A
 # The types Door.sp2_arrive() accepts: those the harness passes on as Secplus2 would
-SP2_ARRIVE_TYPES = frozenset({TTC_STATE})
+SP2_ARRIVE_TYPES = frozenset(
+    {TTC_STATE, TTC_LIMIT, TTC_COUNTDOWN, TTC_SET_LIMIT, TTC_GET_STATE}
+)
 # TtcState (ratgdo_state.h), the byte1 of a TTC_STATE packet
 TTC_ENABLED_COUNTING = 0x02
 TTC_DISABLED = 0x09
 TTC_ENABLED_HOLDING = 0x0A
 TTC_ENABLED_READY = 0x0C
 TTC_INITIALIZING_ENABLED = 0x0D
+TTC_INITIALIZING_DISABLED = 0x0E
+TTC_CLOSING_ALERT = 0x0B
+# Not a TtcState: logged and ignored, so the state stays unknown
+TTC_UNDECODED = 0x05
+# TTC_STATE byte1 a wall control answers the opener's TTC check with
+TTC_WALL_CONTROL_ACK = 0x01
+# A TTC_GET_STATE this soon after ratgdo's own is the opener passing it on
+TTC_RELAYED_QUERY_MS = 500
+# ratgdo answers the opener's auto close check this long after it
+TTC_ANSWER_DELAY_MS = 300
+# Counting taken from a countdown is read back this long after it or the check
+TTC_COUNTING_CHECK_MS = TTC_ANSWER_DELAY_MS + TTC_RELAYED_QUERY_MS
+# A check left unanswered this soon after a countdown warns
+TTC_COUNTDOWN_RECENT_MS = 70000
+# A limit request reads the limit back this long after its packet went out
+TTC_READ_BACK_MS = 1500
+# ttc_close_at_update(): the republish threshold, and seconds = counts * NUM / DEN
+TTC_CLOSE_AT_RESYNC_S = 2
+TTC_COUNT_S_NUM = 127
+TTC_COUNT_S_DEN = 120
+# Security+ 2.0 packets go out at least this far apart
+TX_MIN_GAP_MS = 150
 # DoorAction, the nibble of a DOOR_ACTION press
 CLOSE, OPEN, TOGGLE, STOP, NO_DOOR_ACTION = 0, 1, 2, 3, 4
 # LightAction and LockAction: OFF and UNLOCK 0, ON and LOCK 1, TOGGLE 2
@@ -760,15 +849,30 @@ SP2_CONSTANTS = {
     "LIGHT": LIGHT,
     "GET_PAIRED_DEVICES": GET_PAIRED_DEVICES,
     "CLEAR_PAIRED_DEVICES": CLEAR_PAIRED_DEVICES,
-    "SET_TTC": SET_TTC,
+    "TTC_SET_LIMIT": TTC_SET_LIMIT,
     "GET_OPENINGS": GET_OPENINGS,
     "TTC_GET_STATE": TTC_GET_STATE,
     "TTC_ACTION": TTC_ACTION,
+    "TTC_STATE": TTC_STATE,
+    "TTC_LIMIT": TTC_LIMIT,
+    "TTC_COUNTDOWN": TTC_COUNTDOWN,
     "TTC_ENABLED_COUNTING": TTC_ENABLED_COUNTING,
     "TTC_DISABLED": TTC_DISABLED,
     "TTC_ENABLED_HOLDING": TTC_ENABLED_HOLDING,
     "TTC_ENABLED_READY": TTC_ENABLED_READY,
     "TTC_INITIALIZING_ENABLED": TTC_INITIALIZING_ENABLED,
+    "TTC_INITIALIZING_DISABLED": TTC_INITIALIZING_DISABLED,
+    "TTC_CLOSING_ALERT": TTC_CLOSING_ALERT,
+    "TTC_WALL_CONTROL_ACK": TTC_WALL_CONTROL_ACK,
+    "TTC_RELAYED_QUERY_MS": TTC_RELAYED_QUERY_MS,
+    "TTC_ANSWER_DELAY_MS": TTC_ANSWER_DELAY_MS,
+    "TTC_COUNTING_CHECK_MS": TTC_COUNTING_CHECK_MS,
+    "TTC_COUNTDOWN_RECENT_MS": TTC_COUNTDOWN_RECENT_MS,
+    "TTC_READ_BACK_MS": TTC_READ_BACK_MS,
+    "TTC_CLOSE_AT_RESYNC_S": TTC_CLOSE_AT_RESYNC_S,
+    "TTC_COUNT_S_NUM": TTC_COUNT_S_NUM,
+    "TTC_COUNT_S_DEN": TTC_COUNT_S_DEN,
+    "TX_MIN_GAP_MS": TX_MIN_GAP_MS,
     "CLOSE": CLOSE,
     "OPEN": OPEN,
     "TOGGLE": TOGGLE,
@@ -842,6 +946,67 @@ STATUS_QUERY_PACKET = "GET_STATUS nibble=0 byte1=0 byte2=0"
 # A TTC state query and the hold toggle (byte1 4, as an 880LM wall control sends HOLD and REL)
 TTC_QUERY_PACKET = "TTC_GET_STATE nibble=1 byte1=0 byte2=0"
 HOLD_TOGGLE_PACKET = "TTC_ACTION nibble=1 byte1=4 byte2=0"
+# The limit and countdown queries, and auto close turned off (byte1 5)
+TTC_LIMIT_QUERY_PACKET = "TTC_GET_LIMIT nibble=1 byte1=0 byte2=0"
+TTC_COUNTDOWN_QUERY_PACKET = "TTC_GET_COUNTDOWN nibble=1 byte1=0 byte2=0"
+TTC_DISABLE_PACKET = "TTC_ACTION nibble=1 byte1=5 byte2=0"
+# A TTC reply this long after its query went out
+TTC_REPLY_MS = 100
+
+
+def seconds_bytes(seconds: int) -> tuple[int, int]:
+    """A TTC limit or countdown's byte1 and byte2: the seconds, high byte first."""
+    return seconds >> 8, seconds & 0xFF
+
+
+def ttc_set_limit_packet(seconds: int) -> str:
+    """A TTC_SET_LIMIT as transmits(codes=False) shows it."""
+    byte1, byte2 = seconds_bytes(seconds)
+    return f"TTC_SET_LIMIT nibble=1 byte1={byte1} byte2={byte2}"
+
+
+def is_ttc_packet(packet: str) -> bool:
+    return packet.startswith("TTC_")
+
+
+def ttc_packets(door: Door, mark: int, start: int) -> list[str]:
+    """The TTC packets sent since mark, as "<ms after start> <packet>" without the code."""
+    return [
+        p
+        for p in door.timed_transmits(mark, codes=False, start=start)
+        if is_ttc_packet(p.split(" ", 1)[1])
+    ]
+
+
+def ttc_names(door: Door, mark: int) -> list[str]:
+    """The TTC packets sent since mark, without their times."""
+    return [p for p in door.transmits(mark, codes=False) if is_ttc_packet(p)]
+
+
+# ratgdo's answer to the opener's auto close check, as a wall control's
+TTC_ANSWER_PACKET = "TTC_STATE nibble=1 byte1=1 byte2=0"
+
+
+def answer_times(door: Door, mark: int, start: int) -> list[int]:
+    """When ratgdo's answers went out since mark, in ms after start."""
+    return [
+        e.t - start
+        for e in door.since(mark, "tx")
+        if e.text.startswith(TTC_ANSWER_PACKET)
+    ]
+
+
+# The limit ttc_report() answers ratgdo's limit query with (10 min)
+TTC_REPORT_LIMIT = 600
+
+
+def ttc_report(door: Door, state: int) -> Door:
+    """The opener reports this TTC state and answers the queries it brings: the limit while
+    unknown, and the countdown while Counting; then a quiet second."""
+    door.ttc_state(state).wait(TTC_REPLY_MS).ttc_limit(TTC_REPORT_LIMIT)
+    if state == TTC_ENABLED_COUNTING:
+        door.wait(TTC_REPLY_MS).ttc_countdown(240)
+    return door.wait(1000)
 
 
 def pressed(door: Door, mark: int = 0) -> list[str]:
@@ -860,12 +1025,12 @@ def release_packet(action: int) -> str:
 
 
 def ttc_filler(value: int) -> tuple[int, int, int, int]:
-    """A SET_TTC command (type, nibble, byte1, byte2): never merged, to fill the queue with."""
-    return (SET_TTC, 0, 0, value)
+    """A TTC_SET_LIMIT command (type, nibble, byte1, byte2): never merged, to fill the queue with."""
+    return (TTC_SET_LIMIT, 0, 0, value)
 
 
 def queue_ttc(sp2: Door, seconds: range) -> None:
-    """One SET_TTC per value, queued through Secplus2Door."""
+    """One TTC_SET_LIMIT per value, queued through Secplus2Door."""
     for value in seconds:
         sp2.sp2_command(*ttc_filler(value))
 
