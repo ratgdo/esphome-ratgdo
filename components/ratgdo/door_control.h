@@ -188,6 +188,9 @@ protected:
     void door_sent_(DoorAction action);
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
+    // What supersede_unsent_() returns for a close or toggle the closing delay held back, which it
+    // does not keep: never a STOP, so correction_goes_way_() does not take it for one
+    static constexpr DoorAction HELD_BACK_CALLED_OFF = DoorAction::CLOSE;
     DoorAction supersede_unsent_();
     // A press that sends nothing: drop a Security+ 1.0 toggle sequence still under way
     void sends_nothing_()

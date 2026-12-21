@@ -519,14 +519,15 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
 }
 
 // The last press wins: calls off the unsent door command, held back by the closing delay or queued.
-// Returns the queued one called off, else CLOSE for a held-back one, else UNKNOWN
+// Returns the queued press called off, else HELD_BACK_CALLED_OFF for a close or toggle the delay
+// held back, else UNKNOWN
 template <typename Host>
 DoorAction DoorControl<Host>::supersede_unsent_()
 {
     this->cancel_rerun_();
     const bool delayed = this->cancel_delayed_action_();
     const DoorAction queued = this->host_()->protocol_.cancel_queued_door_commands();
-    return queued == DoorAction::UNKNOWN && delayed ? DoorAction::CLOSE : queued;
+    return queued == DoorAction::UNKNOWN && delayed ? HELD_BACK_CALLED_OFF : queued;
 }
 
 #ifdef RATGDO_USE_CLOSING_DELAY
@@ -940,7 +941,8 @@ template <typename Host>
 void DoorControl<Host>::door_toggle()
 {
     // A second press calls the first off; at CLOSED a held-back Toggle opens the door
-    // As supersede_unsent_(), which does not say what it called off
+    // As supersede_unsent_(), spelled out: a Toggle needs the queued press and the held-back one
+    // apart, to tell a second Toggle from a first press after a Close
     this->cancel_rerun_();
     const bool delayed = this->cancel_delayed_action_();
     if (this->host_()->protocol_.cancel_queued_door_commands() == DoorAction::TOGGLE
