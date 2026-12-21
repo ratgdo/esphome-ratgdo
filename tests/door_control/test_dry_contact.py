@@ -4,7 +4,13 @@ close output when one is fitted. Records main's behaviour with the real DryConta
 
 from __future__ import annotations
 
-from .door import Door, known_bug, opener_presses
+from .door import (
+    CLOSE_PLAN_SETTLE_MS,
+    WRONG_WAY_MAX_MS,
+    Door,
+    known_bug,
+    opener_presses,
+)
 
 
 def pulses(d: Door, mark: int = 0) -> list[str]:
@@ -368,11 +374,7 @@ def test_open_while_closing_with_an_open_output_reads_opening(dry: Door) -> None
     assert dry.actions(m) == ["OPEN", "STOP"], dry.trace(m)
 
 
-# Close at a single-button door stopped mid-close (#806): how long the presses get to go out, how
-# soon the stop press must follow the press that sends the door up (no long move the wrong way),
-# and the closing delay the dry_delay tests set
-CLOSE_PLAN_SETTLE_MS = 10000
-WRONG_WAY_MAX_MS = 2000
+# The closing delay the dry_delay tests set
 CLOSING_DELAY_S = 3
 # main's warning that one press sends the door the other way
 ONE_PRESS_WARNING = "One button press reverses the stopped door's last move"

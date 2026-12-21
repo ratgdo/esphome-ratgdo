@@ -5,7 +5,15 @@ being released. Tests marked known_bug are cases main gets wrong, written as the
 
 from __future__ import annotations
 
-from .door import PRESS_MS, PRESS_RELEASE_MS, Door, known_bug, opener_presses
+from .door import (
+    CLOSE_PLAN_SETTLE_MS,
+    PRESS_MS,
+    PRESS_RELEASE_MS,
+    WRONG_WAY_MAX_MS,
+    Door,
+    known_bug,
+    opener_presses,
+)
 
 # Full travel at full speed, and the soft-stop slowdown into either limit on top of it
 TRAVEL_MS = 10000
@@ -18,11 +26,6 @@ OPEN_ARRIVAL_MS = round((1 - STOPPED_AT) * TRAVEL_MS) + SOFT_STOP_MS
 # How long after the first press a test waits for the rest of the command's presses, before
 # running the model: past any spacing between presses, well short of the door's arrival
 PRESSES_SETTLE_MS = 2000
-# The same for Close at a door stopped mid-close, which presses up, stop and then down once the
-# stopped door has settled
-CLOSE_PLAN_SETTLE_MS = 10000
-# How soon that stop press must follow the press that sends the door up: no long move the wrong way
-WRONG_WAY_MAX_MS = 2000
 # The longest move: from the open limit to the closed one, slowdown included
 FULL_CLOSE_MS = TRAVEL_MS + SOFT_STOP_MS
 

@@ -766,6 +766,11 @@ OBSTRUCTION_RATE = 16
 # How long the line must be low before the opener counts the next rise as a new press; on the
 # bench a Stop 50 ms after the previous press released counted
 OPENER_RELEASE_MS = 50
+# Close at a single-button door stopped mid-close (#806), which presses up, stop and then down
+# once the stopped door has settled: how long a test waits for those presses to go out, and how
+# soon the stop press must follow the press that sends the door up (no long move the wrong way)
+CLOSE_PLAN_SETTLE_MS = 10000
+WRONG_WAY_MAX_MS = 2000
 
 
 def opener_presses(d: Door, mark: int) -> list[int]:
