@@ -51,6 +51,8 @@ PLATFORM_TYPES = [
         "Only one binary sensor of type 'openings' is allowed",
     ),
     ("number", "client_id", "Only one number of type 'client_id' is allowed"),
+    ("select", "log_level", "Only one select of type 'log_level' is allowed"),
+    ("select", "ttc_limit", "Only one select of type 'ttc_limit' is allowed"),
     ("sensor", "openings", "Only one sensor of type 'openings' is allowed"),
     (
         "text_sensor",

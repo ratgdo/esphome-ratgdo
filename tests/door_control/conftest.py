@@ -84,6 +84,12 @@ def sp2(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
 
 
 @pytest.fixture
+def sp2_no_ttc_values(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
+    """Security+ 2.0 with no entity showing the auto close limit or countdown."""
+    yield from _door(door_lib, "secplus2_no_ttc_values")
+
+
+@pytest.fixture
 def sp2_delay(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
     """Security+ 2.0 with a closing delay (v32disco)."""
     yield from _door(door_lib, "secplus2_delay")

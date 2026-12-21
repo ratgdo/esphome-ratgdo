@@ -18,11 +18,15 @@ CommandQueue::Kind CommandQueue::kind_of(const Command& cmd)
     case CommandType::GET_OPENINGS:
     case CommandType::GET_PAIRED_DEVICES:
     case CommandType::TTC_GET_STATE:
+    case CommandType::TTC_GET_LIMIT:
+    case CommandType::TTC_GET_COUNTDOWN:
         return Kind::QUERY;
     case CommandType::DOOR_ACTION:
     case CommandType::LIGHT:
     case CommandType::LOCK:
         return cmd.nibble() == TOGGLE_NIBBLE ? Kind::OTHER : Kind::ABSOLUTE;
+    case CommandType::TTC_STATE:
+        return Kind::ABSOLUTE; // ratgdo's answer: a newer one replaces the queued one
     default:
         return Kind::OTHER;
     }
@@ -44,7 +48,7 @@ void CommandQueue::erase_at_(uint8_t i)
     this->count_--;
 }
 
-void CommandQueue::remove_(CommandType type)
+void CommandQueue::remove(CommandType type)
 {
     for (uint8_t i = this->count_; i > 0; i--) {
         if (this->entries_[i - 1].type() == type) {
@@ -70,7 +74,7 @@ DoorAction CommandQueue::add(const Command& added)
             }
         }
     } else if (kind == Kind::ABSOLUTE) {
-        this->remove_(added.type());
+        this->remove(added.type());
     }
     if (this->count_ >= SIZE) {
         ESP_LOGW(TAG, "Queue full, dropping %s", LOG_STR_ARG(CommandType_to_string(added.type())));
