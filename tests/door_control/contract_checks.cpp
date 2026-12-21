@@ -136,6 +136,11 @@ struct StateAheadNotState : Probe<> {
     static int door_state_ahead(Door&) { return 0; }
 };
 static_assert(!valid<StateAheadNotState>, "door_state_ahead() must return a DoorState");
+struct AnsweredNotVoid : Probe<> {
+    template <typename Door>
+    static bool press_answered(Door&, DoorState) { return false; }
+};
+static_assert(!valid<AnsweredNotVoid>, "press_answered() must return void");
 
 // A hook without the arguments DoorControl gives it
 struct StateReceivedNoSource : Probe<> {
@@ -150,6 +155,16 @@ struct UnansweredNotStatic : Probe<> {
     bool press_unanswered(Door&) { return false; }
 };
 static_assert(!valid<UnansweredNotStatic>, "press_unanswered() must be static");
+struct StateAheadNotStatic : Probe<> {
+    template <typename Door>
+    DoorState door_state_ahead(Door&) { return DoorState::UNKNOWN; }
+};
+static_assert(!valid<StateAheadNotStatic>, "door_state_ahead() must be static");
+struct AnsweredNotStatic : Probe<> {
+    template <typename Door>
+    void press_answered(Door&, DoorState) { }
+};
+static_assert(!valid<AnsweredNotStatic>, "press_answered() must be static");
 
 // A flag left out: no default stands in for it
 struct NoReportsStops : Hooks {
