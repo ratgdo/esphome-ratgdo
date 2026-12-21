@@ -201,3 +201,68 @@ def test_unanswered_stop_still_expires(sp1_forced: Door, phase: int) -> None:
     opener.bus(AFTER_BURST)
     assert opener.state == "OPEN", sp1_forced.trace(m)
     assert sp1_forced.toggles(m) == 1, sp1_forced.trace(m)
+
+
+@pytest.mark.parametrize("phase", PHASES)
+def test_unanswered_bare_stop_keeps_its_first_expiry(
+    sp1_forced: Door, phase: int
+) -> None:
+    """A Stop with nothing behind it keeps the expiry it got when pressed: light and lock bytes
+    after it do not restart it, so a Stop pressed again later is not swallowed for longer."""
+    opener = _opening(sp1_forced, phase)
+    opener.deaf = True
+    m, start = sp1_forced.mark(), sp1_forced.now
+    sp1_forced.stop().light("TOGGLE").toggle_lock()
+    opener.bus(UNANSWERED_BY)
+    expired = sp1_forced.logs("nothing waits behind the STOP", m)
+    assert [e.t - start for e in expired] == [2000], sp1_forced.trace(m)
+
+
+# A light press every this many ms: the light bytes take every emulation slot
+MASH_EVERY = 300
+MASH_FOR = 5000
+# After the last press the queue drains: that press waits up to LIGHT_PRESS_SPACING (750 ms)
+# and a slot, then its two releases take 500 ms; then the 2 s wait runs
+DRAINED_AND_EXPIRED = 750 + 250 + 500 + 2000
+
+
+def _mash_light(sp1: Door, opener: FakeOpener) -> None:
+    """The light toggled every MASH_EVERY ms for MASH_FOR ms."""
+    for _ in range(MASH_FOR // MASH_EVERY):
+        sp1.light("TOGGLE")
+        opener.bus(MASH_EVERY)
+
+
+@pytest.mark.parametrize("phase", PHASES)
+def test_close_then_light_mashed_still_closes(sp1_forced: Door, phase: int) -> None:
+    """The light toggled every 300 ms after a Close while opening: the light bytes keep the
+    polls back and the wait behind the STOP with them, and once the presses stop the polls
+    confirm STOPPED and the Close goes out."""
+    opener = _opening(sp1_forced, phase)
+    m = sp1_forced.mark()
+    sp1_forced.close()
+    _mash_light(sp1_forced, opener)
+    _closed_after_the_close(sp1_forced, opener, m)
+
+
+@pytest.mark.parametrize("phase", PHASES)
+def test_unanswered_stop_with_light_mashed_expires_once_the_presses_stop(
+    sp1_forced: Door, phase: int
+) -> None:
+    """The same with an opener that ignores the STOP: the wait lasts while the presses keep
+    coming, then ends with the Close dropped; no second toggle goes out and the door finishes
+    its travel."""
+    opener = _opening(sp1_forced, phase)
+    opener.deaf = True
+    m = sp1_forced.mark()
+    sp1_forced.close()
+    _mash_light(sp1_forced, opener)
+    presses_end = sp1_forced.now
+    opener.bus(DRAINED_AND_EXPIRED)
+    expired = sp1_forced.logs("did not answer the STOP", m)
+    assert [e.t > presses_end for e in expired] == [True], sp1_forced.trace(m)
+    assert opener.state == "OPENING", sp1_forced.trace(m)
+    opener.bus(AFTER_BURST)
+    assert opener.state == "OPEN", sp1_forced.trace(m)
+    assert sp1_forced.state == "OPEN", sp1_forced.trace(m)
+    assert sp1_forced.toggles(m) == 1, sp1_forced.trace(m)
