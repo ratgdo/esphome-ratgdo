@@ -1,5 +1,6 @@
 #pragma once
 
+#include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 
 #include <cstdint>
@@ -167,7 +168,7 @@ protected:
     static bool at_rest_(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED; }
     DoorState effective_state_();
     // Settle the position estimate where the door is now, and run it on no further
-    inline void freeze_estimate_() __attribute__((always_inline))
+    inline void ESPHOME_ALWAYS_INLINE freeze_estimate_()
     {
         this->host_()->door_position_update();
         this->host_()->cancel_position_sync_callbacks();

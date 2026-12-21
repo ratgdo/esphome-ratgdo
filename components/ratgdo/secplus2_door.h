@@ -3,6 +3,7 @@
 #ifdef PROTOCOL_SECPLUSV2
 
 #include "door_control.h"
+#include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 #include "secplus2_command_queue.h"
 #include "secplus_door.h"
@@ -70,11 +71,11 @@ public:
     static bool press_unanswered(Door& door);
     // The door state DoorControl acts on: an unanswered press's direction goes ahead of the report
     template <typename Door>
-    [[gnu::always_inline]] static inline DoorState door_state_ahead(Door& door);
+    static inline DoorState ESPHOME_ALWAYS_INLINE door_state_ahead(Door& door);
     // A door state arrived (from_opener false: the encoder count's): a pending read of an end only
     // the encoder showed is called off, and the opener's own report may answer the last press
     template <typename Door>
-    [[gnu::always_inline]] static inline void door_state_received(Door& door, DoorState door_state, bool from_opener);
+    static inline void ESPHOME_ALWAYS_INLINE door_state_received(Door& door, DoorState door_state, bool from_opener);
     // On encoder boards, an end the encoder shows that the opener did not report: the status is
     // read CONFIRM_STATE_MS later, unless a report comes first
     template <typename Door>
@@ -106,12 +107,12 @@ public:
     // saved with the calibration once learned or changed (flipped), so the next boot knows
     // which end is closed; definitions in secplus2_press_impl.h
     template <typename Door>
-    [[gnu::always_inline]] static inline void encoder_direction_learned(Door& door, bool flipped);
+    static inline void ESPHOME_ALWAYS_INLINE encoder_direction_learned(Door& door, bool flipped);
     // The direction is known (learned now or before the boot), so encoder_save_() saves it
     template <typename Door>
     static bool encoder_direction_known(Door& door) { return door.flags_.enc_dir_known; }
     template <typename Door>
-    [[gnu::always_inline]] static inline void encoder_direction_loaded(Door& door, uint8_t min_calibrated);
+    static inline void ESPHOME_ALWAYS_INLINE encoder_direction_loaded(Door& door, uint8_t min_calibrated);
     // The calibrated count is more than a step from the closed end (encoder_apply_state()'s
     // tolerance); false while the direction is not known, which end is closed being a guess
     template <typename Door>
@@ -151,10 +152,10 @@ protected:
     static void door_press_sent(Door& door, DoorAction action, uint32_t now);
     // Where a press sends a door headed `from`; UNKNOWN for a Toggle that can go either way. Few
     // callers, inlined into them: a function costs more flash
-    [[gnu::always_inline]] static inline DoorState press_direction_(DoorAction action, DoorState from);
+    static inline DoorState ESPHOME_ALWAYS_INLINE press_direction_(DoorAction action, DoorState from);
     // Whether a state the opener reported answers the last press
     template <typename Door>
-    [[gnu::always_inline]] static inline void press_answered_(Door& door, DoorState door_state);
+    static inline void ESPHOME_ALWAYS_INLINE press_answered_(Door& door, DoorState door_state);
 
     // The door, light, lock, obstruction and learn states in a STATUS packet
     void status_received(const Command& cmd);

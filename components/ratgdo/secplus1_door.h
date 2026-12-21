@@ -4,6 +4,7 @@
 
 #include "door_control.h"
 #include "esphome/core/hal.h"
+#include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 #include "secplus_door.h"
 
@@ -153,10 +154,10 @@ public:
     // panel's 0x39 poll says so, CLEAR when both clear (secplus1_obstruction_impl.h)
     // On every obstruction check, a pin reading or not: the opener's answer ages out
     template <typename Door>
-    [[gnu::always_inline]] static inline void obstruction_checked(Door& door, uint32_t now);
+    static inline void ESPHOME_ALWAYS_INLINE obstruction_checked(Door& door, uint32_t now);
     // A pin reading: what it and the opener's answer say together
     template <typename Door>
-    [[gnu::always_inline]] static inline ObstructionState pin_obstruction_state(Door& door, bool obstructed);
+    static inline ObstructionState ESPHOME_ALWAYS_INLINE pin_obstruction_state(Door& door, bool obstructed);
 
     // How long the opener's OBSTRUCTED answer counts once its polls stop: polls come every 750 ms,
     // and a queued byte holding one off renews it (poll_slot_taken())
