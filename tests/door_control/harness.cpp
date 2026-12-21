@@ -24,6 +24,7 @@
 #include <array>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -128,6 +129,7 @@ namespace ratgdo {
             TIMEOUT_ENCODER_STOPPED,
             TIMEOUT_DOOR_PENDING_EXPIRY,
             TIMEOUT_DIR_CORRECTION,
+            TIMEOUT_COMMAND_RERUN,
             INTERVAL_POSITION_SYNC,
             TIMEOUT_WALL_PANEL_EMULATION,
             TIMEOUT_DOOR_CONFIRM_STATE,
@@ -161,6 +163,8 @@ namespace ratgdo {
             return "door_control_expiry";
         case TIMEOUT_DIR_CORRECTION:
             return "dir_correction";
+        case TIMEOUT_COMMAND_RERUN:
+            return "command_rerun";
         case INTERVAL_POSITION_SYNC:
             return "position_sync";
         case TIMEOUT_WALL_PANEL_EMULATION:
@@ -518,6 +522,9 @@ namespace ratgdo {
             uint8_t enc_dir_known : 1;
 #endif
 #endif
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+            uint8_t stop_reverses_while_closing : 1;
+#endif
         } flags_ { 0 };
 
 #ifdef RATGDO_USE_ENCODER
@@ -617,6 +624,31 @@ namespace ratgdo {
                 t.fn();
             }
             g_now = target;
+        }
+
+        // A main loop late by ms: the clock jumps, then every timer due by then runs at that late
+        // time, in the order they were due, as ESPHome's scheduler runs them once the loop is back
+        void stall(uint32_t ms)
+        {
+            g_now += ms;
+            for (;;) {
+                auto next = std::min_element(this->timers_.begin(), this->timers_.end(),
+                    [](const Timer& a, const Timer& b) { return std::tie(a.due, a.seq) < std::tie(b.due, b.seq); });
+                if (next == this->timers_.end() || next->due > g_now) {
+                    break;
+                }
+                if (next->period != 0) {
+                    next->due += next->period;
+                    next->seq = this->seq_++;
+                    auto fn = next->fn;
+                    fn();
+                    continue;
+                }
+                Timer t = std::move(*next);
+                this->timers_.erase(next);
+                event("timer %s", timer_name(t.id));
+                t.fn();
+            }
         }
 
         // The other states a Security+ 2.0 STATUS packet carries
@@ -831,6 +863,7 @@ const char* dc_events()
 
 uint32_t dc_now() { return esphome::g_now; }
 void dc_advance(FakeHost* h, uint32_t ms) { h->advance(ms); }
+void dc_stall(FakeHost* h, uint32_t ms) { h->stall(ms); }
 // Sets the clock, for a test near the millis() rollover; the timers are not moved, so set it
 // before any are queued. On Security+ 1.0 the last byte read and sent move with it, to 1 s
 // before, as on a bus that has been running
@@ -844,8 +877,40 @@ void dc_set_now(FakeHost* h, uint32_t now)
 }
 int dc_timer_pending(FakeHost* h, const char* name) { return h->timer_pending(name); }
 
-// DoorState names by value, so Python does not copy the enum order
-const char* dc_state_name(int state) { return DoorState_to_string(static_cast<DoorState>(state)); }
+// The log name of value in the ENUM or ENUM_SPARSE enum called type, or nullptr for a type not
+// listed here; DoorState names by value let Python read the enum order instead of copying it
+const char* dc_enum_name(const char* type, int value)
+{
+    using namespace esphome::ratgdo;
+#define DC_ENUM_NAME(T)                              \
+    if (std::strcmp(type, #T) == 0) {                \
+        return T##_to_string(static_cast<T>(value)); \
+    }
+    DC_ENUM_NAME(DoorState)
+    DC_ENUM_NAME(DoorActionDelayed)
+    DC_ENUM_NAME(LightState)
+    DC_ENUM_NAME(LockState)
+    DC_ENUM_NAME(MotionState)
+    DC_ENUM_NAME(ObstructionState)
+    DC_ENUM_NAME(MotorState)
+    DC_ENUM_NAME(ManuallyOperatedState)
+    DC_ENUM_NAME(ButtonState)
+    DC_ENUM_NAME(LearnState)
+    DC_ENUM_NAME(PairedDevice)
+    DC_ENUM_NAME(LightAction)
+    DC_ENUM_NAME(LockAction)
+    DC_ENUM_NAME(DoorAction)
+    DC_ENUM_NAME(BatteryState)
+    DC_ENUM_NAME(TtcState)
+#ifdef PROTOCOL_SECPLUSV1
+    DC_ENUM_NAME(secplus1::CommandType)
+#endif
+#ifdef PROTOCOL_SECPLUSV2
+    DC_ENUM_NAME(secplus2::CommandType)
+#endif
+#undef DC_ENUM_NAME
+    return nullptr;
+}
 int dc_state(FakeHost* h) { return static_cast<int>(*h->door_state); }
 float dc_position(FakeHost* h) { return *h->door_position; }
 // The motor sensor: 1 while it shows the motor on
@@ -1144,6 +1209,13 @@ void dc_dry_discrete_pins(FakeHost* h, int controls)
     h->protocol_.discrete_open_pin_ = &h->protocol_.open_pin;
     h->protocol_.discrete_close_pin_ = &h->protocol_.close_pin;
     h->protocol_.discrete_controls_ = controls != 0; // wired to the opener's Open and Close terminals
+}
+// Stop reverses while closing: a press while closing reverses the door
+void dc_dry_stop_reverses_while_closing(FakeHost* h, int on)
+{
+#ifndef RATGDO_USE_ENCODER
+    h->flags_.stop_reverses_while_closing = on != 0;
+#endif
 }
 // An obstruction check, as obstruction_loop() passes it on
 int dc_dry_beam_break(FakeHost* h, uint32_t pulses, uint32_t elapsed_ms, int awake)
