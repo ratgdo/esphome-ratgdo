@@ -240,7 +240,9 @@ REJECTS(ObstructionCheckedNotStatic, "obstruction_checked() must be static", voi
 REJECTS(PinObstructionStateNotStatic, "pin_obstruction_state() must be static", ObstructionState pin_obstruction_state(auto&, bool) { return ObstructionState::UNKNOWN; });
 
 // A flag left out
+REJECTS_MISSING(CLOSE_FALLBACK_AS_SENT);
 REJECTS_MISSING(REPORTS_PRESS_SENT);
+REJECTS_MISSING(STOP_WAIT_FROM_SEND);
 REJECTS_MISSING(REPORTS_STOPS);
 REJECTS_MISSING(LEARNS_ENCODER_DIRECTION);
 
