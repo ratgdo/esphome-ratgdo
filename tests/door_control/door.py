@@ -108,7 +108,6 @@ SECPLUS2_ONLY = {
 DRYCONTACT_ONLY = {
     "dc_dry_open_limit",
     "dc_dry_close_limit",
-    "dc_dry_obstruction",
     "dc_dry_discrete_pins",
     "dc_dry_stop_reverses_while_closing",
     "dc_dry_beam_break",
@@ -276,7 +275,6 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_sync_ttc": ([h], None),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
-        "dc_dry_obstruction": ([h], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
         "dc_dry_stop_reverses_while_closing": ([h, ctypes.c_int], None),
         "dc_dry_const": ([ctypes.c_char_p], ctypes.c_int),
@@ -514,10 +512,24 @@ class Door:
         return self._call(self.lib.dc_pin_obstruction, int(obstructed))
 
     def obstruction_checks(
-        self, ms: int, pulses: int, line_high: bool = False, awake: bool = True
+        self,
+        ms: int = 0,
+        pulses: int | list[int] = 0,
+        line_high: bool = False,
+        awake: bool = True,
     ) -> Door:
         """obstruction_loop()'s checks for ms, one every 50 ms, each counting `pulses`; with no
-        pulses the line reads `line_high` (low: the sensor is asleep)."""
+        pulses the line reads `line_high` (low: the sensor is asleep).
+
+        Dry contact, `pulses` a list: one check every 50 ms for each count, from the beam break
+        rate check through the obstruction state shown (the line high when no pulse came), which
+        passes OBSTRUCTED on to the door (DoorControl::pin_obstruction())."""
+        if isinstance(pulses, list):
+            for count in pulses:
+                self.wait(50)
+                beam_break = self.beam_break(count)
+                self._call(self.lib.dc_obstruction_check, int(beam_break), count, 1, 1)
+            return self
         for _ in range(ms // 50):
             self.wait(50)
             self._call(
@@ -717,27 +729,11 @@ class Door:
         """The dry contact close limit switch input."""
         return self._call(self.lib.dc_dry_close_limit, int(reached))
 
-    def trip_obstruction(self) -> Door:
-        """The dry contact obstruction sensor trips, as DoorControl::pin_obstruction() passes it
-        on."""
-        return self._call(self.lib.dc_dry_obstruction)
-
     def beam_break(self, pulses: int, elapsed_ms: int = 50, awake: bool = True) -> bool:
         """Dry contact: an obstruction check, as obstruction_loop() passes it on (``awake``: the
         sensor has not read asleep for 700 ms). True when it is a beam break.
         """
         return bool(self.lib.dc_dry_beam_break(self.h, pulses, elapsed_ms, int(awake)))
-
-    def sensor_checks(self, pulses: list[int]) -> Door:
-        """Dry contact: obstruction_loop()'s checks, one every 50 ms for each pulse count, from the
-        beam break rate check through the obstruction state shown, which passes OBSTRUCTED on to
-        the door (DoorControl::pin_obstruction())."""
-        for count in pulses:
-            self.wait(50)
-            # the line reads high (obstructed) when no pulse came
-            beam_break = self.beam_break(count)
-            self._call(self.lib.dc_obstruction_check, int(beam_break), count, 1, 1)
-        return self
 
     def discrete_pins(self, controls: bool = True) -> Door:
         """Fit the optional discrete open and close outputs; with ``controls`` (discrete_controls)
