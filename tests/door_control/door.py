@@ -66,6 +66,7 @@ SECPLUS1_ONLY = {
     "dc_sp1_start_wall_panel_search",
     "dc_sp1_emulating",
     "dc_sp1_to_command_type",
+    "dc_sp1_command_type_name",
     "dc_sp1_toggle_lock",
     "dc_sp1_run",
 }
@@ -102,6 +103,7 @@ SECPLUS2_ONLY = {
     "dc_cq_pop",
     "dc_cq_dump",
     "dc_sp2_to_command_type",
+    "dc_sp2_command_type_name",
 }
 DRYCONTACT_ONLY = {
     "dc_dry_open_limit",
@@ -216,6 +218,10 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_to_ttc_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp1_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp2_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
+        "dc_battery_state_name": ([ctypes.c_int], ctypes.c_char_p),
+        "dc_ttc_state_name": ([ctypes.c_int], ctypes.c_char_p),
+        "dc_sp1_command_type_name": ([ctypes.c_int], ctypes.c_char_p),
+        "dc_sp2_command_type_name": ([ctypes.c_int], ctypes.c_char_p),
         "dc_sp1_status": ([h, ctypes.c_int], None),
         "dc_sp1_set_0x37_panel": ([h, ctypes.c_int], None),
         "dc_sp1_door_moving": ([h], ctypes.c_int),

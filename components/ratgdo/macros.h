@@ -5,6 +5,7 @@
 
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
+#include "esphome/core/progmem.h"
 
 #define PARENS ()
 
@@ -29,17 +30,6 @@
 
 #define LPAREN (
 
-#ifdef USE_ESP8266
-#define TO_STRING_IF0(type, name, val) \
-    if (_e == type::name)              \
-        return LOG_STR(#name);
-#else
-#define TO_STRING_IF0(type, name, val) \
-    if (_e == type::name)              \
-        return #name;
-#endif
-#define TO_STRING_IF(type, tuple) TO_STRING_IF0 LPAREN type, TUPLE tuple)
-
 #define FROM_INT_CASE0(type, name, val) \
     case val:                           \
         return type::name;
@@ -52,6 +42,9 @@
 // String blob helpers for packed enum-to-string lookup tables
 #define STR_BLOB_ENTRY0(type, name, val) #name "\0"
 #define STR_BLOB_ENTRY(type, tuple) STR_BLOB_ENTRY0 LPAREN type, TUPLE tuple)
+
+#define VALUE_ENTRY0(type, name, val) val,
+#define VALUE_ENTRY(type, tuple) VALUE_ENTRY0 LPAREN type, TUPLE tuple)
 
 #define COUNT_ONE0(type, name, val) +1
 #define COUNT_ONE(name, tuple) COUNT_ONE0 LPAREN name, TUPLE tuple)
@@ -78,6 +71,19 @@ namespace detail {
         return result;
     }
 
+    // The name of value in names, which holds one name for each of the count values, or nullptr if
+    // value is not listed. Out of line, so every ENUM_SPARSE shares one copy of the scan.
+    __attribute__((noinline)) inline const char* sparse_enum_string(
+        const uint16_t* values, uint8_t count, const char* names, uint16_t value)
+    {
+        for (uint8_t i = 0; i < count; ++i) {
+            if (::esphome::progmem_read_uint16(&values[i]) == value) {
+                return ::esphome::progmem_skip_strings(names, i);
+            }
+        }
+        return nullptr;
+    }
+
 } // namespace detail
 } // namespace esphome::ratgdo
 
@@ -86,12 +92,12 @@ namespace detail {
 #define ENUM_STR_RET const esphome::LogString*
 #define ENUM_STR_UNKNOWN LOG_STR("UNKNOWN")
 #define ENUM_BLOB_ATTR PROGMEM
-#define ENUM_BLOB_RETURN(blob, offset) reinterpret_cast<const esphome::LogString*>(&(blob)[offset])
+#define ENUM_STR_CAST(str) reinterpret_cast<const esphome::LogString*>(str)
 #else
 #define ENUM_STR_RET const char*
 #define ENUM_STR_UNKNOWN "UNKNOWN"
 #define ENUM_BLOB_ATTR
-#define ENUM_BLOB_RETURN(blob, offset) (&(blob)[offset])
+#define ENUM_STR_CAST(str) (str)
 #endif
 
 // ENUM: packed string blob with O(1) offset lookup (for contiguous 0-based enums with uint8_t type)
@@ -111,7 +117,7 @@ namespace detail {
         auto _i = static_cast<uint8_t>(_e);                                                                   \
         if (_i >= _n)                                                                                         \
             return ENUM_STR_UNKNOWN;                                                                          \
-        return ENUM_BLOB_RETURN(_b, ::esphome::progmem_read_byte(&_o.data[_i]));                              \
+        return ENUM_STR_CAST(&_b[::esphome::progmem_read_byte(&_o.data[_i])]);                                \
     }                                                                                                         \
     inline name                                                                                               \
     to_##name(type _t, name _unknown)                                                                         \
@@ -123,27 +129,37 @@ namespace detail {
         }                                                                                                     \
     }
 
-// ENUM_SPARSE: for non-contiguous enum values. _to_string() is an if-chain (avoids CSWTCH);
+// ENUM_SPARSE: for non-contiguous enum values. _to_string() scans a value table for the index into
+// a packed string blob, both in flash, which costs less than an if-chain or a switch (CSWTCH);
+// the table is uint16_t for every enum so all of them share one sparse_enum_string();
 // to_<name>() lists every value as a grouped case label falling through to one return
-#define ENUM_SPARSE(name, type, ...)                    \
-    enum class name : type {                            \
-        FOR_EACH(ENUM_VARIANT, name, __VA_ARGS__)       \
-    };                                                  \
-    inline ENUM_STR_RET                                 \
-    name##_to_string(name _e)                           \
-    {                                                   \
-        FOR_EACH(TO_STRING_IF, name, __VA_ARGS__)       \
-        return ENUM_STR_UNKNOWN;                        \
-    }                                                   \
-    inline name                                         \
-    to_##name(type _t, name _unknown)                   \
-    {                                                   \
-        switch (_t) {                                   \
-            FOR_EACH(FROM_INT_LABEL, name, __VA_ARGS__) \
-            return static_cast<name>(_t);               \
-        default:                                        \
-            return _unknown;                            \
-        }                                               \
+#define ENUM_SPARSE(name, type, ...)                                                                \
+    enum class name : type {                                                                        \
+        FOR_EACH(ENUM_VARIANT, name, __VA_ARGS__)                                                   \
+    };                                                                                              \
+    inline ENUM_STR_RET                                                                             \
+    name##_to_string(name _e)                                                                       \
+    {                                                                                               \
+        static constexpr size_t _n = (0 FOR_EACH(COUNT_ONE, name, __VA_ARGS__));                    \
+        static_assert(_n <= 255, "ENUM_SPARSE() supports at most 255 values");                      \
+        static_assert(sizeof(type) <= 2, "ENUM_SPARSE() supports at most 16 bit values");           \
+        static const uint16_t _v[_n] ENUM_BLOB_ATTR = { FOR_EACH(VALUE_ENTRY, name, __VA_ARGS__) }; \
+        static const char _b[] ENUM_BLOB_ATTR = FOR_EACH(STR_BLOB_ENTRY, name, __VA_ARGS__);        \
+        const char* _s = ::esphome::ratgdo::detail::sparse_enum_string(                             \
+            _v, _n, _b, static_cast<uint16_t>(_e));                                                 \
+        if (_s == nullptr)                                                                          \
+            return ENUM_STR_UNKNOWN;                                                                \
+        return ENUM_STR_CAST(_s);                                                                   \
+    }                                                                                               \
+    inline name                                                                                     \
+    to_##name(type _t, name _unknown)                                                               \
+    {                                                                                               \
+        switch (_t) {                                                                               \
+            FOR_EACH(FROM_INT_LABEL, name, __VA_ARGS__)                                             \
+            return static_cast<name>(_t);                                                           \
+        default:                                                                                    \
+            return _unknown;                                                                        \
+        }                                                                                           \
     }
 
 #define SUM_TYPE_UNION_MEMBER0(type, var) type var;
