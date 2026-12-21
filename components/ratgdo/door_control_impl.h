@@ -1503,6 +1503,14 @@ void DoorControl<Host>::drop_opener_obstruction()
 }
 
 template <typename Host>
+void DoorControl<Host>::opener_poll_deferred()
+{
+    if (this->host_()->flags_.obstruction_opener) {
+        this->host_()->obstruction_opener_ms_ = static_cast<uint16_t>(millis());
+    }
+}
+
+template <typename Host>
 void DoorControl<Host>::publish_obstruction_sources_()
 {
     if (this->host_()->flags_.obstruction_sensor_detected) {

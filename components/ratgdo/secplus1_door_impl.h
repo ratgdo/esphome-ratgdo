@@ -259,7 +259,10 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
         });
         return;
     } else if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
-        if (index < 15 || !this->host_()->do_transmit_if_pending()) {
+        if (index >= 15 && this->host_()->do_transmit_if_pending()) {
+            // A queued byte took the poll's slot: the opener's last 0x39 answer counts until the poll goes out
+            this->parent_()->opener_poll_deferred();
+        } else {
 #ifdef USE_ESP8266
             this->host_()->transmit_byte(progmem_read_byte(&secplus1_states[index]));
 #else
