@@ -30,6 +30,16 @@ public:
     // Drops the door command not yet sent: which it was, or UNKNOWN
     DoorAction cancel_queued_door_commands();
 
+    // DoorControl hooks: what DoorControl's shared code asks the protocol (door_control.h)
+    // A press that sends nothing leaves nothing under way to drop
+    void door_press_skipped() { }
+    // No OPEN or CLOSE input of its own: presses are packets
+    static constexpr bool has_output_for(DoorAction) { return false; }
+    // A Close is queued as CLOSE, and DoorControl::door_press_due() picks its TOGGLE fallback as it goes out
+    static constexpr bool CLOSE_FALLBACK_AS_SENT = true;
+    // Secplus2 calls DoorControl::door_press_sent() when a press goes out
+    static constexpr bool REPORTS_PRESS_SENT = true;
+
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
     // A line busy this long means the opener is gone: warn, as main does, and drop what is queued

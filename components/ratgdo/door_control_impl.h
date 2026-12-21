@@ -697,12 +697,10 @@ DoorAction DoorControl<Host>::close_action_()
     // As a compromise, when STOPPED we fallback to TOGGLE. The GDO will typically
     // reverse its last direction, so we cannot guarantee it will actually
     // close instead of opening, but it is better than silently failing.
-#ifdef PROTOCOL_DRYCONTACT
-    // A fitted close output closes the door whatever it did last
+    // A fitted close output (dry contact) closes the door whatever it did last
     if (this->host_()->protocol_.has_output_for(DoorAction::CLOSE)) {
         return DoorAction::CLOSE;
     }
-#endif
     return this->host_()->flags_.obstruction_sensor_detected ? DoorAction::CLOSE : DoorAction::TOGGLE;
 }
 
@@ -755,15 +753,16 @@ void DoorControl<Host>::door_close()
     }
 }
 
-// Security+ 2.0 picks a Close's TOGGLE fallback as it goes out (door_press_due())
+// A protocol that picks a Close's TOGGLE fallback as it goes out (Security+ 2.0, door_press_due())
+// is given the CLOSE
 template <typename Host>
 void DoorControl<Host>::send_close_()
 {
-#ifdef PROTOCOL_SECPLUSV2
-    this->door_action(DoorAction::CLOSE);
-#else
-    this->door_action(this->close_action_());
-#endif
+    if constexpr (protocol_t<>::CLOSE_FALLBACK_AS_SENT) {
+        this->door_action(DoorAction::CLOSE);
+    } else {
+        this->door_action(this->close_action_());
+    }
 }
 
 #ifdef PROTOCOL_SECPLUSV2
@@ -1007,10 +1006,11 @@ void DoorControl<Host>::door_action(DoorAction action)
 template <typename Host>
 void DoorControl<Host>::send_action_(DoorAction action)
 {
-    this->host_()->protocol_.door_action(action); // dry contact records it in door_press_out()
-#ifdef PROTOCOL_SECPLUSV1
-    this->door_sent_(action); // Security+ 2.0 calls door_press_sent(), dry contact door_press_out()
-#endif
+    this->host_()->protocol_.door_action(action);
+    // Security+ 2.0 calls door_press_sent() and dry contact door_press_out() once the press goes out
+    if constexpr (!protocol_t<>::REPORTS_PRESS_SENT) {
+        this->door_sent_(action);
+    }
 }
 
 #ifdef RATGDO_USE_ENCODER
