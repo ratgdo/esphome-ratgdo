@@ -416,12 +416,15 @@ void DoorControl<Host>::stop_then_(DoorPending next)
 
 #ifdef RATGDO_USE_ENCODER
 // An Open or Close while the wrong-direction correction waits to stop the door going the way it
-// asks: the last press wins, so the correction is dropped before its STOP goes out
+// asks: the last press wins, so the correction is dropped before its STOP goes out, with its retry
+// or a Stop pressed since, which counted on that STOP
 template <typename Host>
 bool DoorControl<Host>::correction_goes_way_(DoorPending next)
 {
-    const DoorPending retry = next == DoorPending::OPEN ? DoorPending::RETRY_CLOSE : DoorPending::RETRY_OPEN;
-    if (!this->host_()->flags_.enc_correction_due || this->host_()->door_pending_ != retry) {
+    // The way the door goes, as the correction saw it
+    const int8_t dir = this->host_()->enc_travel_dir_ != 0 ? this->host_()->enc_travel_dir_ : this->host_()->enc_last_dir_;
+    const bool opening = (dir > 0) != this->host_()->flags_.reverse_encoder;
+    if (!this->host_()->flags_.enc_correction_due || opening != (next == DoorPending::OPEN)) {
         return false;
     }
     this->clear_pending_();

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door
+from .door import PRESS_MS, PRESS_RELEASE_MS, Door
 
 
 def test_boot_restores_state_from_calibration(dc: Door) -> None:
@@ -670,7 +670,6 @@ def test_toggles_cancelling_after_a_close_kept_the_door_closing_keep_it_closing(
     assert dc.state == "CLOSED", dc.trace(m)
 
 
-@known_bug("a Stop while the correction waits leaves the correction's Stop to go out")
 def test_stop_then_open_after_a_close_starts_the_door_opening_keeps_it_opening(
     dc: Door,
 ) -> None:
@@ -706,3 +705,27 @@ def test_stop_after_a_close_starts_the_door_opening_stops_it_once(dc: Door) -> N
     dc.steps(8, +1, 60).wait(6000)
     assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
     assert dc.state == "STOPPED", dc.trace(m)
+
+
+def test_stop_then_close_after_a_close_starts_the_door_opening_closes_it(
+    dc: Door,
+) -> None:
+    """Close at a door stopped mid-travel starts it opening, and the correction for the wrong way
+    waits to stop it. A Stop and then a Close again do not ask for the way the door goes: the
+    correction stays, its Stop goes out after the Close's press, and the Close goes out once the
+    door has stopped.
+    """
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(2, +1, 60).wait(30).stop()
+    dc.steps(2, +1, 60).wait(30).close()
+    # The door runs on until the Stop's press goes out after the Close's, then stops
+    dc.steps(6, +1, 60).wait(4000)
+    acts = dc.since(m, "action")
+    assert [e.text for e in acts[:2]] == ["TOGGLE", "STOP"], dc.trace(m)
+    assert len(acts) == 3, dc.trace(m)
+    # The correction's own Stop, out as soon as the Close's press releases
+    assert acts[1].t - acts[0].t == PRESS_MS + PRESS_RELEASE_MS, dc.trace(m)
+    stopped = dc.logs("Encoder stopped", m)
+    assert stopped, dc.trace(m)
+    assert acts[2].t >= stopped[0].t, dc.trace(m)
