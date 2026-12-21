@@ -727,3 +727,55 @@ def test_partial_blockages_end_to_end_with_an_encoder(dc: Door) -> None:
         "OPENING",
     ], dc.trace(m)
     assert dc.actions(m) == ["CLOSE", "CLOSE"], dc.trace(m)
+
+
+def test_a_beam_break_held_while_opening_ends_30s_after_the_report(dry: Door) -> None:
+    """The reversal opens for longer than 30 s with the beam still partly blocked (10 pulses a
+    check against 16): the hold lasts 30 s (HOLD_MS) from the report, not less, then ends while
+    the door still opens, and the sensor's rate is learned there, so the next close reads 10 as
+    clear and a dip to 6 as a beam break."""
+    dry.open_limit(True)
+    learn(dry)
+    leave_open(dry)
+    assert checks(dry, [10]) == [True]
+    dry.trip_obstruction()
+    held = checks(dry, [10] * 620)  # 31 s
+    assert dry.state == "OPENING", dry.trace()
+    assert held[:600] == [True] * 600, dry.trace()
+    assert held[600:] == [False] * 20, dry.trace()
+    learn(dry, rate=10)
+    leave_open(dry.open_limit(True))
+    assert checks(dry, [10, 6]) == [False, True]
+
+
+def test_a_full_block_mid_hold_without_an_encoder_stays_obstructed(dry: Door) -> None:
+    """End to end: a partial blockage reverses the door, the beam is then blocked fully (no
+    pulses) for 0.5 s, partly again for 1.5 s, and then restored. OBSTRUCTED shows throughout,
+    the partial checks after the full block still held, and CLEAR only once the beam is back."""
+    dry.durations(10, 10).open_limit(True)
+    m = dry.mark()
+    dry.sensor_checks([RATE] * BLOCK)  # learned at rest
+    dry.open_limit(False).sensor_checks([RATE] * 10).sensor_checks([10] * 2)
+    assert dry.state == "OPENING", dry.trace(m)
+    dry.sensor_checks([0] * 10).sensor_checks([10] * 30)
+    assert dry.obstructions(m) == ["CLEAR", "OBSTRUCTED"], dry.trace(m)
+    dry.sensor_checks([RATE] * 5)
+    assert dry.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], dry.trace(m)
+    assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
+
+
+def test_a_full_block_mid_hold_with_an_encoder_stays_obstructed(dc: Door) -> None:
+    """The encoder twin: the full block comes before the encoder counts the slow reversal, and
+    the partial blockage lasts through it."""
+    dc.obstruction_sensor().calibrated(at=50)
+    m = dc.mark()
+    dc.sensor_checks([RATE] * BLOCK)  # learned at rest
+    dc.close().steps(4, -1, 300).sensor_checks([10] * 2)
+    dc.sensor_checks([0] * 10)
+    for _ in range(3):  # then one step up every 450 ms, the beam partly blocked
+        dc.sensor_checks([10] * 9).steps(1, +1)
+    assert dc.state == "OPENING", dc.trace(m)
+    assert dc.obstructions(m) == ["CLEAR", "OBSTRUCTED"], dc.trace(m)
+    dc.sensor_checks([RATE] * 5)
+    assert dc.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], dc.trace(m)
+    assert dc.states(m) == ["CLOSING", "OPENING"], dc.trace(m)
