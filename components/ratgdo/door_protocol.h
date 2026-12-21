@@ -1,5 +1,6 @@
 #pragma once
 
+#include "door_control.h"
 #include "ratgdo_state.h"
 
 #include <concepts>
@@ -7,6 +8,14 @@
 #include <type_traits>
 
 namespace esphome::ratgdo {
+
+// Whether the board has a door encoder (RATGDO_USE_ENCODER, set by codegen), for the protocol hooks
+// that depend on it
+#ifdef RATGDO_USE_ENCODER
+inline constexpr bool ENCODER_FITTED = true;
+#else
+inline constexpr bool ENCODER_FITTED = false;
+#endif
 
 // The wait constants DoorControl reads where a protocol's flags say it does: STOP_ANSWER_WAIT_MS,
 // how long the wait behind a STOP runs from the STOP going out (STOP_WAIT_FROM_SEND), and
@@ -44,7 +53,8 @@ concept DoorProtocolContract = requires(T protocol, DoorAction action) {
     requires std::same_as<decltype(T::STOP_WAIT_FROM_SEND), const bool>;
     typename std::bool_constant<T::STOP_WAIT_FROM_SEND>;
     // With an encoder fitted it is the only door state source, so its stopped watchdog ends
-    // every move and the wait behind a STOP lasts as long as the door can coast
+    // every move and the wait behind a STOP lasts as long as the door can coast. Read only on
+    // encoder builds
     requires std::same_as<decltype(T::ENCODER_ONLY_SOURCE), const bool>;
     typename std::bool_constant<T::ENCODER_ONLY_SOURCE>;
     // Something reports a door that stopped mid-travel; otherwise (limit switches) the end of
@@ -55,6 +65,17 @@ concept DoorProtocolContract = requires(T protocol, DoorAction action) {
     // within PRESS_ANSWER_WAIT_MS
     requires std::same_as<decltype(T::TRACKS_PRESS_ANSWERS), const bool>;
     typename std::bool_constant<T::TRACKS_PRESS_ANSWERS>;
+
+    // How the hooks depend on each other:
+    // Press tracking (door_press_sent(), press_unanswered_()) is still built by PROTOCOL_SECPLUSV2
+    // in door_control.h, so a protocol tracks press answers exactly when that code is there
+    requires T::TRACKS_PRESS_ANSWERS == DOOR_CONTROL_TRACKS_PRESSES;
+    // The wait behind a STOP is armed as the STOP goes out only from door_press_sent(): a protocol
+    // that waits from the send must report the presses it sends there, with their answers tracked
+    requires !T::STOP_WAIT_FROM_SEND || (T::REPORTS_PRESS_SENT && T::TRACKS_PRESS_ANSWERS);
+    // A door that stops mid-travel with nothing to report it can only be a dry contact board
+    // without an encoder; with an encoder fitted it is the only source, and it reports stops
+    requires !T::ENCODER_ONLY_SOURCE || !ENCODER_FITTED || T::REPORTS_STOPS;
 } && DoorProtocolWaits<T>;
 
 } // namespace esphome::ratgdo

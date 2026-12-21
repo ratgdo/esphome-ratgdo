@@ -14,6 +14,15 @@
 
 namespace esphome::ratgdo {
 
+// Whether DoorControl's press tracking (door_press_sent(), the real press_unanswered_()) is built:
+// it still follows PROTOCOL_SECPLUSV2 below until #866 moves it, and the protocol contract
+// (door_protocol.h) ties TRACKS_PRESS_ANSWERS to it
+#ifdef PROTOCOL_SECPLUSV2
+inline constexpr bool DOOR_CONTROL_TRACKS_PRESSES = true;
+#else
+inline constexpr bool DOOR_CONTROL_TRACKS_PRESSES = false;
+#endif
+
 // What DoorControl waits for after it sent a STOP. A STOP is only answered when the door reports
 // its next state (on encoder builds, when the stopped watchdog fires); until then:
 //   STOP      another Stop is dropped: on single-button openers a second pulse restarts the door
