@@ -143,3 +143,24 @@ def test_bytes_left_from_the_last_packet_do_not_start_one(sp2: Door) -> None:
     assert sp2.uart(*packet).read() == _hex(packet)
     assert sp2.uart(0xFF, 0x00, *B[3:]).read() is None
     assert sp2.uart(*B).read() == _hex(B)
+
+
+def test_zero_right_after_a_packet_ending_in_55_01_does_not_start_one(
+    sp2: Door,
+) -> None:
+    packet = (*A[:17], 0x55, 0x01)
+    assert sp2.uart(*packet).read() == _hex(packet)
+    assert sp2.uart(0x00, *B[3:]).read() is None
+    assert sp2.uart(*B).read() == _hex(B)
+    assert not sp2.logs("Sync sequence"), sp2.trace()
+
+
+def test_zero_after_a_dropped_packet_ending_in_55_01_does_not_start_one(
+    sp2: Door,
+) -> None:
+    assert sp2.uart(*A[:8], 0x55, 0x01).read() is None
+    assert sp2.wait(INCOMPLETE_MS + 1).read() is None
+    assert sp2.log_texts("Discard") == ["W Discard incomplete packet, length: 10"]
+    assert sp2.uart(0x00, *B[3:]).read() is None
+    assert sp2.uart(*B).read() == _hex(B)
+    assert not sp2.logs("Sync sequence"), sp2.trace()
