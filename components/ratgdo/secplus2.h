@@ -8,10 +8,13 @@
 
 #include "common.h"
 #include "observable.h"
-#include "protocol.h"
 #include "ratgdo_state.h"
 #include "secplus2_door.h"
 #include "secplus2_ttc.h"
+
+namespace esphome::ratgdo {
+class RATGDOComponent;
+}
 
 namespace esphome::ratgdo::secplus2 {
 
