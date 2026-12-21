@@ -118,27 +118,6 @@ public:
     // Nothing to read back after an end only the encoder shows
     template <typename Door>
     static void encoder_end_inferred(Door&, DoorState) { }
-    // No dry contact multi-press planning: DoorControl sends the command, and nothing is run again
-    template <typename Door>
-    static constexpr bool multi_press(Door&, DoorAction, DoorAction) { return false; }
-    template <typename Door>
-    static void cancel_rerun(Door&) { }
-    template <typename Door>
-    static constexpr bool move_press_reverses(Door&, float, float) { return false; }
-    template <typename Door>
-    static constexpr bool stop_press_reversed(Door&, DoorState, DoorPending) { return false; }
-    // Nothing of dry contact's: the opener reports its stops, and there is no press direction to
-    // keep for the encoder
-    template <typename Door>
-    static constexpr bool stop_wait_on_encoder(Door&, uint32_t&) { return false; }
-    template <typename Door>
-    static void press_called_off_moving(Door&) { }
-    template <typename Door>
-    static constexpr bool close_after_stop(Door&) { return false; }
-    template <typename Door>
-    static void encoder_move_started(Door&) { }
-    template <typename Door>
-    static void encoder_stopped(Door&) { }
     // The encoder direction the opener's reports teach (LEARNS_ENCODER_DIRECTION, secplus_door.h) is
     // not saved, and no closed end is read from the count
     template <typename Door>
@@ -149,7 +128,7 @@ public:
     static void encoder_direction_loaded(Door&, uint8_t) { }
     template <typename Door>
     static bool encoder_off_the_bottom(Door&) { return false; }
-    // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusSharedHooks (secplus_door.h)
+    // The hooks Security+ 1.0 and 2.0 answer alike: SecplusSharedHooks (secplus_door.h)
     // Security+ 1.0 shows OBSTRUCTED when the beam pin or the opener's fresh answer to the wall
     // panel's 0x39 poll says so, CLEAR when both clear (secplus1_obstruction_impl.h)
     // On every obstruction check, a pin reading or not: the opener's answer ages out
