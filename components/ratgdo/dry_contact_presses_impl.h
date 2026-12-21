@@ -209,7 +209,7 @@ void DryContactDoor<Host>::correct_direction(Door& door, DoorState in_motion)
     if constexpr (CORRECTS_DIRECTION) {
         // Only once the latest step agrees with the latch: a slow door's latch can still hold the
         // last move's direction when the next move starts
-        if (door.encoder_.intended_dir != 0 && door.encoder_.last_dir == door.encoder_.travel_dir && door.encoder_calibrated_()) {
+        if (door.encoder_.intended_dir != 0 && door.encoder_.steady() && door.encoder_calibrated_()) {
             bool correct = (in_motion == DoorState::OPENING) == (door.encoder_.intended_dir > 0);
             if (!correct) {
                 int8_t intended = door.encoder_.intended_dir;
@@ -228,7 +228,7 @@ void DryContactDoor<Host>::correct_direction(Door& door, DoorState in_motion)
             }
             // If correct direction: do NOT clear encoder_.intended_dir here.
             // It stays set so a mid-travel reversal (confirmed after
-            // ENC_DIRECTION_CHANGE_THRESHOLD opposite ticks) can still trigger
+            // EncoderTracker::REVERSAL_STEPS opposite ticks) can still trigger
             // the correction. check_encoder_stopped() clears it when the move ends.
         }
     }

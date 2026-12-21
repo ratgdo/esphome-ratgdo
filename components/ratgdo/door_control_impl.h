@@ -39,21 +39,9 @@ static constexpr float MIN_POSITION_MOVE_MS = 1000;
 static constexpr float AT_END_STATUS_READ_S = 2;
 
 #ifdef RATGDO_USE_ENCODER
-// The door is declared stopped when no pulse arrives for twice the largest gap between pulses of
-// this move, but at least ENC_STOPPED_WATCHDOG_MS and at most ENC_STOPPED_WATCHDOG_MAX_MS. Before
-// the move has a gap of its own, the last real move's (one with ENC_MIN_MOVE_GAPS gaps, not a
-// wobble) times it, or the maximum until one is known after boot, so a slow door (one step every
-// 2 s or more) is not declared stopped between steps.
-static constexpr uint32_t ENC_STOPPED_WATCHDOG_MS = 2000;
-static constexpr uint32_t ENC_STOPPED_WATCHDOG_MAX_MS = 10000;
-static constexpr uint8_t ENC_MIN_MOVE_GAPS = 3;
-
 // Motion from rest is shown once it lasted PROTOCOL_STALE_MS and the count is this many steps from
 // where the door sat: a door settling a step at an end, and back, has not moved
 static constexpr int16_t ENC_MOTION_MIN_STEPS = 2;
-
-static constexpr int8_t ENC_DIRECTION_CHANGE_THRESHOLD = 3; // Number of consecutive ISR pulses in the opposite direction
-                                                            // required to confirm a real direction reversal mid-travel.
 #endif
 
 template <typename Host>
@@ -281,14 +269,14 @@ void DoorControl<Host>::arm_pending_expiry_()
 #ifdef RATGDO_USE_ENCODER
     if constexpr (protocol_t<>::ENCODER_IS_ONLY_DOOR_SOURCE) {
         if (this->host_()->encoder_sensor_ != nullptr) {
-            if (this->host_()->door_pending_ != DoorPending::STOP && this->host_()->encoder_.travel_dir != 0) {
+            if (this->host_()->door_pending_ != DoorPending::STOP && this->host_()->encoder_.moving()) {
                 // The stopped watchdog always ends a move, however long the door coasts. With no move
                 // under way (the opener ignored the command) nothing will fire it: keep the expiry
                 this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
                 return;
             }
             // Not re-armed by later steps: a door restarted from the wall can be stopped again
-            expiry_ms += this->encoder_stopped_ms_();
+            expiry_ms += this->host_()->encoder_.stopped_wait_ms();
         }
     }
 #endif
@@ -698,7 +686,7 @@ void DoorControl<Host>::mark_stop_commanded_(DoorAction action)
     const uint32_t now = millis();
     const DoorState state = *this->host_()->door_state;
     const bool moving = state == DoorState::OPENING || state == DoorState::CLOSING
-        || (this->host_()->encoder_.travel_dir != 0 && now - this->host_()->encoder_.last_step_ms < ENC_STOPPED_WATCHDOG_MS);
+        || this->host_()->encoder_.moving_at(now);
     if (action == DoorAction::STOP || moving) {
         this->host_()->encoder_.stop_commanded_ms = std::max<uint32_t>(now, 1);
     }
@@ -724,8 +712,7 @@ bool DoorControl<Host>::moving_(DoorState state)
     if constexpr (protocol_t<>::ENCODER_IS_ONLY_DOOR_SOURCE) {
         // A move's first steps, before the door reads moving: two steps the same way, not a
         // one-step wobble at an end
-        return this->host_()->encoder_.travel_dir != 0 && millis() - this->host_()->encoder_.last_step_ms < ENC_STOPPED_WATCHDOG_MS
-            && this->host_()->encoder_.move_gaps != 0 && this->host_()->encoder_.last_dir == this->host_()->encoder_.travel_dir;
+        return this->host_()->encoder_.moving_at(millis()) && this->host_()->encoder_.move_gaps != 0 && this->host_()->encoder_.steady();
     }
 #endif
     return false;
@@ -803,32 +790,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
     this->host_()->encoder_sensor_->publish_state(static_cast<float>(raw));
     protocol_t<>::encoder_step(*this->host_(), delta);
 
-    // Track direction so check_encoder_stopped knows which boundary we hit.
-    const int8_t prev_dir = this->host_()->encoder_.last_dir;
-    this->host_()->encoder_.last_dir = (delta > 0) ? 1 : -1;
-
-    // The largest gap between steps that carry on in the same direction within this move times the
-    // stopped watchdog. A first step, or one after a turn, is not a gap: the door may have paused.
-    const uint32_t now = millis();
-    if (this->host_()->encoder_.travel_dir != 0 && this->host_()->encoder_.last_dir == prev_dir) {
-        const uint32_t gap = now - this->host_()->encoder_.last_step_ms;
-        if (gap <= ENC_STOPPED_WATCHDOG_MAX_MS) {
-            this->host_()->encoder_.move_gap_ms = std::max<uint16_t>(this->host_()->encoder_.move_gap_ms, gap);
-            if (this->host_()->encoder_.move_gaps < UINT8_MAX) {
-                this->host_()->encoder_.move_gaps++;
-            }
-        }
-    }
-    this->host_()->encoder_.last_step_ms = now;
-
-    // Latch the travel direction from the first step of each move.
-    // Subsequent steps opposite to the dominant direction are counted; only after
-    // ENC_DIRECTION_CHANGE_THRESHOLD consecutive opposite steps is encoder_.travel_dir
-    // updated, filtering oscillations
-    if (this->host_()->encoder_.travel_dir == 0) {
-        this->host_()->encoder_.travel_dir = this->host_()->encoder_.last_dir; // first step of a new move
-        this->host_()->encoder_.reverse_count = 0;
-        protocol_t<>::encoder_direction_latched(*this->host_());
+    if (this->host_()->encoder_.step(delta, millis())) {
         if constexpr (protocol_t<>::ENCODER_IS_ONLY_DOOR_SOURCE) {
             if (this->host_()->door_pending_ != DoorPending::NONE && this->host_()->door_pending_ != DoorPending::STOP) {
                 // A command queued while the door was at rest kept a bounded expiry; now that the door
@@ -836,14 +798,6 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
                 this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
             }
         }
-    } else if (this->host_()->encoder_.last_dir != this->host_()->encoder_.travel_dir) {
-        if (++this->host_()->encoder_.reverse_count >= ENC_DIRECTION_CHANGE_THRESHOLD) {
-            this->host_()->encoder_.travel_dir = this->host_()->encoder_.last_dir; // confirmed real reversal
-            this->host_()->encoder_.reverse_count = 0;
-            protocol_t<>::encoder_direction_latched(*this->host_());
-        }
-    } else {
-        this->host_()->encoder_.reverse_count = 0; // step agrees with dominant direction; reset counter
     }
 
     ESP_LOGD(TAG, "Encoder: step=%d min=%d max=%d", raw, this->host_()->encoder_.min, this->host_()->encoder_.max);
@@ -870,14 +824,9 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
         this->host_()->encoder_.rest_count = static_cast<int16_t>(raw - delta);
     }
     if (report_motion) {
-        // Derive in_motion from encoder_.travel_dir (the confirmed dominant direction)
-        // rather than encoder_.last_dir so that oscillation noise does not flip the
-        // reported door state or cancel the move-to-position timer.
-        // encoder_.travel_dir only changes after ENC_DIRECTION_CHANGE_THRESHOLD
-        // consecutive opposite steps.
-        DoorState in_motion = (this->host_()->encoder_.travel_dir > 0)
-            ? (this->host_()->encoder_.reverse ? DoorState::CLOSING : DoorState::OPENING)
-            : (this->host_()->encoder_.reverse ? DoorState::OPENING : DoorState::CLOSING);
+        // The way of the move, not of the latest step, so that oscillation noise does not flip the
+        // reported door state or cancel the move-to-position timer
+        const DoorState in_motion = this->host_()->encoder_.opening() ? DoorState::OPENING : DoorState::CLOSING;
 
         // Check if the door moved in the opposite direction from what was commanded
         protocol_t<>::correct_direction(*this->host_(), in_motion);
@@ -890,7 +839,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
     }
 
     // Re-arm the stopped watchdog after the last pulse
-    this->host_()->set_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED, this->encoder_stopped_ms_(),
+    this->host_()->set_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED, this->host_()->encoder_.stopped_wait_ms(),
         [this] { this->check_encoder_stopped(); });
 }
 
@@ -899,20 +848,6 @@ float DoorControl<Host>::encoder_position_()
 {
     const float pos = (float)(this->host_()->encoder_.last - this->host_()->encoder_.min) / (float)(this->host_()->encoder_.max - this->host_()->encoder_.min);
     return clamp(this->host_()->encoder_.reverse ? 1.0f - pos : pos, 0.0f, 1.0f);
-}
-
-template <typename Host>
-uint32_t DoorControl<Host>::encoder_stopped_ms_()
-{
-    // Openers slow down near the limit to arrive quietly (soft stop), so the gaps grow at the end of
-    // every move: the largest one sets the watchdog, never a fixed time or the first gap.
-    // This move's gaps once it has one, so a fast move after a slow one is not held; until then the
-    // last real move's, or the longest watchdog before any is known
-    const uint32_t gap = this->host_()->encoder_.move_gap_ms != 0 ? this->host_()->encoder_.move_gap_ms : this->host_()->encoder_.last_move_gap_ms;
-    if (gap == 0) {
-        return ENC_STOPPED_WATCHDOG_MAX_MS;
-    }
-    return clamp(2 * gap, ENC_STOPPED_WATCHDOG_MS, ENC_STOPPED_WATCHDOG_MAX_MS);
 }
 
 template <typename Host>
@@ -925,20 +860,16 @@ void DoorControl<Host>::check_encoder_stopped()
         this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
     }
 
-    // Use the latched travel direction rather than encoder_.last_dir so that
+    // Use the direction of the move rather than of its last step, so that
     // magnet-hover oscillations at a limit do not corrupt boundary classification.
     const bool decreasing = (this->host_()->encoder_.travel_dir < 0);
 
     // How long this move's door can coast after a STOP: the watchdog's own wait, before it resets
-    const uint32_t coast_ms = this->encoder_stopped_ms_();
-    // A real move's largest gap times the next move's first step; a wobble's few steps do not, and while
-    // calibrating they learn no end
-    const bool wobble = this->host_()->encoder_.move_gaps < ENC_MIN_MOVE_GAPS;
-    if (!wobble) {
-        this->host_()->encoder_.last_move_gap_ms = this->host_()->encoder_.move_gap_ms;
-    }
-    this->host_()->encoder_.move_gap_ms = 0;
-    this->host_()->encoder_.move_gaps = 0;
+    const uint32_t coast_ms = this->host_()->encoder_.stopped_wait_ms();
+    // None: the calibration was reset with the door at rest (reset_encoder_calibration())
+    const bool moved = this->host_()->encoder_.moving();
+    // While calibrating, a wobble's few steps learn no end
+    const bool wobble = !this->host_()->encoder_.end_move();
     // A stop ratgdo sent (Stop, a pulse while the door moves, a position timer, a correction) is
     // mid-travel, unless the door kept going past its coast (the wall button restarted it, or it
     // reversed) and stopped by itself later
@@ -947,11 +878,6 @@ void DoorControl<Host>::check_encoder_stopped()
     const bool stop_commanded = stop_ms != 0 && static_cast<int32_t>(this->host_()->encoder_.last_step_ms - stop_ms) <= static_cast<int32_t>(coast_ms);
     this->host_()->encoder_.stop_commanded_ms = 0;
 
-    // None: the calibration was reset with the door at rest (reset_encoder_calibration())
-    const bool moved = this->host_()->encoder_.travel_dir != 0;
-    // Clear encoder_.travel_dir now so the next move starts with a fresh latch.
-    this->host_()->encoder_.travel_dir = 0;
-    this->host_()->encoder_.reverse_count = 0;
     // A stale intent from a previous ratgdo command must not trigger the wrong-direction correction
     // on a subsequent wall-control command
     protocol_t<>::direction_intended(*this->host_(), 0);

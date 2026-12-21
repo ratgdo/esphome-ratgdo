@@ -39,7 +39,6 @@ struct Probe {
     static bool close_after_stop(auto&) { return false; }
     static void encoder_step(auto&, int16_t) { }
     static bool toggle_pending(auto&) { return false; }
-    static void encoder_direction_latched(auto&) { }
     static bool encoder_direction_known(auto&) { return false; }
     static void encoder_direction_loaded(auto&, uint8_t) { }
     static bool correction_goes_way(auto&, DoorPending, DoorAction) { return false; }
@@ -98,7 +97,6 @@ REJECTS_MISSING(press_called_off_moving);
 REJECTS_MISSING(close_after_stop);
 REJECTS_MISSING(encoder_step);
 REJECTS_MISSING(toggle_pending);
-REJECTS_MISSING(encoder_direction_latched);
 REJECTS_MISSING(encoder_direction_known);
 REJECTS_MISSING(encoder_direction_loaded);
 REJECTS_MISSING(correction_goes_way);
@@ -121,7 +119,6 @@ REJECTS(MultiPressNotBool, "multi_press() must return bool", static int multi_pr
 REJECTS(MovePressNotBool, "move_press_reverses() must return bool", static int move_press_reverses(auto&, float, float) { return 0; });
 REJECTS(StopPressNotBool, "stop_press_reversed() must return bool", static int stop_press_reversed(auto&, DoorState, DoorPending) { return 0; });
 REJECTS(CancelRerunNotVoid, "cancel_rerun() must return void", static bool cancel_rerun(auto&) { return false; });
-REJECTS(DirLatchedWrongResult, "encoder_direction_latched() must return void", static bool encoder_direction_latched(auto&) { return false; });
 REJECTS(DirKnownWrongResult, "encoder_direction_known() must return bool", static int encoder_direction_known(auto&) { return 0; });
 REJECTS(DirLoadedWrongResult, "encoder_direction_loaded() must return void", static bool encoder_direction_loaded(auto&, uint8_t) { return false; });
 REJECTS(TogglePendingWrongResult, "toggle_pending() must return bool", static int toggle_pending(auto&) { return 0; });
@@ -143,7 +140,6 @@ REJECTS(MultiPressNoPress, "multi_press() must take the press as well as the com
 REJECTS(StopPressNoNext, "stop_press_reversed() must take what waits behind the STOP", static bool stop_press_reversed(auto&, DoorState) { return false; });
 REJECTS(MovePressNoPosition, "move_press_reverses() must take the position as well as the delta", static bool move_press_reverses(auto&, float) { return false; });
 REJECTS(CancelRerunExtraArg, "cancel_rerun() must take only the door", static void cancel_rerun(auto&, DoorAction) { });
-REJECTS(DirLatchedWrongArgs, "encoder_direction_latched() must take (Door&)", static void encoder_direction_latched(auto&, int8_t) { });
 REJECTS(DirKnownWrongArgs, "encoder_direction_known() must take (Door&)", static bool encoder_direction_known(auto&, DoorState) { return false; });
 REJECTS(DirLoadedWrongArgs, "encoder_direction_loaded() must take (Door&, uint8_t)", static void encoder_direction_loaded(auto&) { });
 REJECTS(TogglePendingWrongArgs, "toggle_pending() must take (Door&)", static bool toggle_pending(auto&, DoorState) { return false; });
@@ -197,7 +193,6 @@ REJECTS(MultiPressNotStatic, "multi_press() must be static", bool multi_press(au
 REJECTS(CancelRerunNotStatic, "cancel_rerun() must be static", void cancel_rerun(auto&) { });
 REJECTS(MovePressNotStatic, "move_press_reverses() must be static", bool move_press_reverses(auto&, float, float) { return false; });
 REJECTS(StopPressNotStatic, "stop_press_reversed() must be static", bool stop_press_reversed(auto&, DoorState, DoorPending) { return false; });
-REJECTS(DirLatchedNotStatic, "encoder_direction_latched() must be static", void encoder_direction_latched(auto&) { });
 REJECTS(DirKnownNotStatic, "encoder_direction_known() must be static", bool encoder_direction_known(auto&) { return false; });
 REJECTS(DirLoadedNotStatic, "encoder_direction_loaded() must be static", void encoder_direction_loaded(auto&, uint8_t) { });
 REJECTS(TogglePendingNotStatic, "toggle_pending() must be static", bool toggle_pending(auto&) { return false; });

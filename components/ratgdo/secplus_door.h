@@ -17,14 +17,6 @@ struct SecplusSharedHooks {
     // protocol's encoder_direction_learned() (secplus_door_impl.h)
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE door_state_changing(Door& door, DoorState state, uint32_t now);
-    // The encoder latched a direction: a new move's, until the opener reports what it was
-    template <typename Door>
-    static void encoder_direction_latched(Door& door)
-    {
-        if constexpr (ENCODER_FITTED) {
-            door.encoder_.dir_new = true;
-        }
-    }
     // Each state the opener reports, shown or not (door_state_received()): whether the direction
     // latched can still be a new move's
     template <typename Door>
