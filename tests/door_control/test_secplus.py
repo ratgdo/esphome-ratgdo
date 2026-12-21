@@ -812,6 +812,17 @@ def test_open_fallback_queries_a_door_still_opening(sp2: Door) -> None:
     assert "OPEN" not in sp2.states(m), sp2.trace(m)
 
 
+def test_open_fallback_is_kept_through_a_reversal(sp2: Door) -> None:
+    """#701: an open that reverses partway keeps the query its Open armed and stays CLOSING."""
+    sp2.received("CLOSED").durations(10, 10)
+    sp2.open().received("OPENING").wait(6000).received("CLOSING")
+    m = sp2.mark()
+    sp2.wait(7000)
+    assert len(sp2.since(m, "query_status")) == 1, sp2.trace(m)
+    assert sp2.state == "CLOSING", sp2.trace(m)
+    assert sp2.states(m) == [], sp2.trace(m)
+
+
 def test_stop_sends_stop_in_both_directions(sp2: Door) -> None:
     """#16: Stop sends the STOP action, not a TOGGLE, so a closing door stops instead of reversing."""
     sp2.received("CLOSED").open().received("OPENING")
@@ -889,6 +900,15 @@ def test_reversal_without_a_stop_rebases_the_estimate(sp2: Door) -> None:
     assert sp2.door_position == 0.425
     sp2.wait(2000)
     assert sp2.door_position == 0.225
+
+
+def test_reversal_while_closing_rebases_the_estimate(sp2: Door) -> None:
+    """#61: CLOSING straight to OPENING takes the position at the reversal and counts up from it."""
+    sp2.durations(10, 10).received("OPEN").received("CLOSING").wait(4250)
+    sp2.received("OPENING")
+    assert sp2.door_position == 0.575
+    sp2.wait(2000)
+    assert sp2.door_position == 0.775
 
 
 def test_stop_at_an_unknown_position_guesses_half(sp2: Door) -> None:
