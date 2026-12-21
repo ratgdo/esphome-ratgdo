@@ -6,9 +6,14 @@ Tests marked known_bug are cases main gets wrong, written as the behaviour wante
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 
 from .door import Door, known_bug
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def test_status_is_published_once_confirmed(sp1: Door) -> None:
@@ -398,8 +403,8 @@ def test_wall_panel_polls_are_found_without_emulation(sp1: Door) -> None:
     """A panel's polls give ratgdo the light state from the opener's answers, so no emulation."""
     m = sp1.mark()
     sp1.start_wall_panel_search().wait(5000)
-    sp1.rx(0x3A, 0x04).rx(0x3A, 0x04)
-    assert sp1.since(m, "received") and "light ON" in sp1.trace(m)
+    _light_polls(sp1, LIGHT_ON)
+    assert sp1.reports(m, "light") == ["light ON"], sp1.trace(m)
     sp1.wait(60000)
     assert not sp1.emulating
     assert sp1.sent(m) == []
@@ -426,6 +431,370 @@ def test_0x37_poll_injects_a_status_query(sp1: Door) -> None:
     assert sp1.sent(m) == ["38"]
     sp1.wait(9500).rx(0x37)
     assert sp1.sent(m) == ["38", "38"]
+
+
+LIGHT_PRESS = 0x32
+QUERY_OTHER_STATUS = 0x3A
+# QUERY_OTHER_STATUS answers: bit 2 is the light
+LIGHT_OFF = 0x00
+LIGHT_ON = 0x04
+
+
+def _light_polls(sp1: Door, answer: int) -> Door:
+    """Two QUERY_OTHER_STATUS polls with the same answer, which confirm the light state."""
+    return sp1.rx(QUERY_OTHER_STATUS, answer).rx(QUERY_OTHER_STATUS, answer)
+
+
+def _sent_at(sp1: Door, mark: int, start: int) -> list[tuple[int, str]]:
+    """Each byte the real transmit queue wrote to the bus since mark (see run()), with when it
+    went out, from start, counted across the millis() rollover."""
+    return [((e.t - start) % 2**32, e.text) for e in sp1.since(mark, "sent")]
+
+
+# A light press and its two releases, 250 and 500 ms after it
+PRESS_AND_RELEASES = [(0, "32"), (250, "33"), (500, "33")]
+# Two of them, the second press LIGHT_PRESS_SPACING (750 ms) after the first
+TWO_PRESSES = [
+    *PRESS_AND_RELEASES,
+    *[(t + 750, byte) for t, byte in PRESS_AND_RELEASES],
+]
+
+
+def test_light_press_is_followed_by_two_releases(sp1: Door) -> None:
+    """A single release lets some openers turn the light back about a second later; a wall panel
+    keeps sending the release, so ratgdo sends it twice."""
+    _light_polls(sp1, LIGHT_OFF)
+    m, start = sp1.mark(), sp1.now
+    sp1.light("ON").run(1000)
+    assert _sent_at(sp1, m, start) == PRESS_AND_RELEASES, sp1.trace(m)
+
+
+def test_light_status_settles_before_it_is_published(sp1: Door) -> None:
+    """The opener's light status bounces while the light toggles. Polls within 2 s of the last
+    light byte (the second release, 500 ms after the press) are not published; the first one
+    after it is, without waiting for a second."""
+    _light_polls(sp1, LIGHT_OFF)
+    m = sp1.mark()
+    sp1.light("ON").run(501)
+    for answer in (LIGHT_ON, LIGHT_ON, LIGHT_OFF, LIGHT_OFF, LIGHT_ON, LIGHT_ON):
+        sp1.run(300).rx(QUERY_OTHER_STATUS, answer)
+    assert sp1.reports(m, "light") == [], sp1.trace(m)
+    sp1.run(300).rx(QUERY_OTHER_STATUS, LIGHT_ON)
+    assert sp1.reports(m, "light") == ["light ON"], sp1.trace(m)
+
+
+@pytest.mark.parametrize(("second", "presses"), [("ON", 1), ("OFF", 2)])
+def test_light_command_while_settling(sp1: Door, second: str, presses: int) -> None:
+    """Inside the settle window the state asked for counts: a retried ON must not toggle the
+    light back off, and OFF right after ON turns it back off."""
+    _light_polls(sp1, LIGHT_OFF)
+    m = sp1.mark()
+    sp1.light("ON").run(300).rx(QUERY_OTHER_STATUS, LIGHT_ON)
+    sp1.run(700).light(second).run(2000)
+    assert sp1.sent(m).count("32") == presses, sp1.trace(m)
+
+
+def test_light_on_then_off_before_the_press_goes_out_sends_nothing(sp1: Door) -> None:
+    """Last press wins: OFF while ON's press waits cancels it, since two presses back to back read
+    as one held press and leave the light on. The light stays off, so another OFF sends nothing."""
+    _light_polls(sp1, LIGHT_OFF)
+    m = sp1.mark()
+    sp1.light("ON").light("OFF").run(1000).light("OFF").run(1000)
+    assert sp1.transmits(m) == ["TOGGLE_LIGHT_PRESS"], sp1.trace(m)
+    assert sp1.sent(m) == [], sp1.trace(m)
+
+
+def test_light_status_after_a_cancelled_press_is_not_held(sp1: Door) -> None:
+    """A cancelled press goes nowhere, so the polls while it waits for its slot are not held: a
+    wall button press meanwhile is published once two polls confirm it."""
+    _light_polls(sp1, LIGHT_OFF)
+    m = sp1.mark()
+    sp1.light("ON").light("OFF").wait(300)
+    _light_polls(sp1, LIGHT_ON)
+    assert sp1.reports(m, "light") == ["light ON"], sp1.trace(m)
+
+
+def test_light_on_off_on_before_the_press_goes_out_sends_one_press(sp1: Door) -> None:
+    """A third request before the press goes out sends the press after all, with its releases."""
+    _light_polls(sp1, LIGHT_OFF)
+    m, start = sp1.mark(), sp1.now
+    sp1.light("ON").light("OFF").light("ON").run(1000)
+    assert _sent_at(sp1, m, start) == PRESS_AND_RELEASES, sp1.trace(m)
+
+
+def test_light_off_after_the_on_press_went_out_sends_a_second_press(sp1: Door) -> None:
+    """Only a press still waiting is cancelled: once ON's press is out, OFF is a press of its own,
+    due LIGHT_PRESS_SPACING (750 ms) after the first press, after its releases."""
+    _light_polls(sp1, LIGHT_OFF)
+    m, start = sp1.mark(), sp1.now
+    sp1.light("ON").run(100).light("OFF").run(2000)
+    assert _sent_at(sp1, m, start) == TWO_PRESSES, sp1.trace(m)
+
+
+@pytest.mark.parametrize("off_after", [100, 300])
+def test_light_off_soon_after_on_waits_for_the_on_releases(
+    sp1: Door, off_after: int
+) -> None:
+    """The queue sends by due time: OFF's press must not go out ahead of ON's two releases, or the
+    opener sees two presses back to back, or a press with the single release some openers revert."""
+    _light_polls(sp1, LIGHT_OFF)
+    m = sp1.mark()
+    sp1.light("ON").run(off_after).light("OFF").run(3000)
+    assert sp1.sent(m) == ["32", "33", "33", "32", "33", "33"], sp1.trace(m)
+
+
+def test_light_press_goes_out_after_24_days_of_uptime(sp1: Door) -> None:
+    """A light press is queued due now: past 2**31 ms (about 24.8 days) of uptime a due time of 0
+    reads as the future, and the press would wait weeks."""
+    sp1.set_now(2**31 + 1000)
+    _light_polls(sp1, LIGHT_OFF)
+    m, start = sp1.mark(), sp1.now
+    sp1.light("ON").run(1000)
+    assert _sent_at(sp1, m, start) == PRESS_AND_RELEASES, sp1.trace(m)
+
+
+def test_light_press_goes_out_when_the_last_light_byte_is_24_days_old(
+    sp1: Door,
+) -> None:
+    """A light byte whose status never confirmed is still the last one sent: 2**31 ms (about 24.8
+    days) later the next press goes out at once, not queued about 24.8 days ahead."""
+    _light_polls(sp1, LIGHT_OFF)
+    sp1.light("ON").run(1000)
+    sp1.set_now(sp1.now + 2**31 + 1000)
+    m, start = sp1.mark(), sp1.now
+    sp1.light("OFF").run(1000)
+    assert _sent_at(sp1, m, start) == PRESS_AND_RELEASES, sp1.trace(m)
+
+
+def test_unconfirmed_light_byte_does_not_hold_light_again_2_32_ms_later(
+    sp1: Door,
+) -> None:
+    """The time since a light byte whose status never confirmed wraps back to 0 every 2**32 ms
+    (about 49.7 days). Once its settle window has passed it is over: 100 ms past the wrap a poll
+    is published, and a new press goes out at once instead of LIGHT_PRESS_SPACING after it."""
+    _light_polls(sp1, LIGHT_OFF)
+    start = sp1.now
+    sp1.light("ON").run(3000)
+    # 2**32 ms on, 100 ms after the last release (sent 500 ms after the press)
+    sp1.set_now((start + 500 + 100 + 2**32) % 2**32)
+    m, at = sp1.mark(), sp1.now
+    sp1.rx(QUERY_OTHER_STATUS, LIGHT_OFF)
+    assert sp1.reports(m, "light") == ["light OFF"], sp1.trace(m)
+    sp1.light("ON").run(1000)
+    assert _sent_at(sp1, m, at) == PRESS_AND_RELEASES, sp1.trace(m)
+
+
+def test_unconfirmed_light_byte_does_not_space_a_press_again_2_32_ms_later(
+    sp1: Door,
+) -> None:
+    """Nor does it space the next press: 100 ms past the wrap, with no poll between, a press goes
+    out at once instead of LIGHT_PRESS_SPACING after the old light byte."""
+    _light_polls(sp1, LIGHT_OFF)
+    start = sp1.now
+    sp1.light("ON").run(3000)
+    # 2**32 ms on, 100 ms after the last release (sent 500 ms after the press)
+    sp1.set_now((start + 500 + 100 + 2**32) % 2**32)
+    m, at = sp1.mark(), sp1.now
+    sp1.light("OFF").run(1000)
+    assert _sent_at(sp1, m, at) == PRESS_AND_RELEASES, sp1.trace(m)
+
+
+def test_light_press_sent_at_millis_zero_still_spaces_the_next(sp1: Door) -> None:
+    """A light press that goes out at millis() 0, just after the rollover, is still a light byte
+    sent: OFF 100 ms later waits LIGHT_PRESS_SPACING for its releases like any other."""
+    sp1.set_now(2**32 - 1000)
+    _light_polls(sp1, LIGHT_OFF)
+    sp1.wait(1000)
+    m, start = sp1.mark(), sp1.now
+    sp1.light("ON").run(100).light("OFF").run(2000)
+    assert start == 0
+    assert _sent_at(sp1, m, start) == TWO_PRESSES, sp1.trace(m)
+
+
+def _emulated_panel(sp1: Door) -> Door:
+    """No wall panel: the 35 s search ends in emulation, which sends its startup burst; the opener
+    then answers a light poll with the light off. Queued bytes go out only in emulation slots."""
+    sp1.start_wall_panel_search().run(36000 + 2000 + 250 * len(EMULATION_BURST) + 10)
+    assert sp1.emulating
+    return _light_polls(sp1, LIGHT_OFF)
+
+
+def _panel_0x37(sp1: Door) -> Door:
+    """A 0x37 wall panel, whose single status reports are taken, with the light off."""
+    return _light_polls(sp1.panel_0x37(), LIGHT_OFF)
+
+
+def test_light_press_and_releases_go_out_in_emulation_slots(sp1: Door) -> None:
+    """While ratgdo emulates the wall panel, the light press and its two releases go out in the
+    emulation's 250 ms slots in place of a poll, 250 and 500 ms apart, and nothing between them."""
+    _emulated_panel(sp1)
+    m, start = sp1.mark(), sp1.now
+    sp1.light("ON").run(2000)
+    sent = _sent_at(sp1, m, start)
+    first = sent[0][0]
+    assert [(t - first, byte) for t, byte in sent[:3]] == PRESS_AND_RELEASES, sp1.trace(
+        m
+    )
+    assert [(t - first) % 250 for t, _ in sent] == [0] * len(sent), sp1.trace(m)
+
+
+@pytest.mark.parametrize(
+    ("actions", "presses"), [(("ON", "OFF"), 0), (("ON", "OFF", "ON"), 1)]
+)
+def test_light_press_cancelled_before_its_emulation_slot(
+    sp1: Door, actions: tuple[str, ...], presses: int
+) -> None:
+    """Last press wins under emulation too: ON then OFF before the next slot sends nothing, and a
+    third request sends the one press after all, with its two releases."""
+    _emulated_panel(sp1)
+    m = sp1.mark()
+    for action in actions:
+        sp1.light(action).run(10)
+    sp1.run(3000)
+    light_bytes = [b for b in sp1.sent(m) if b in ("32", "33")]
+    assert light_bytes == ["32", "33", "33"] * presses, sp1.trace(m)
+
+
+def _light_off(sp1: Door) -> Door:
+    """A wall panel polling, with the light off: queued bytes go out as soon as the bus allows."""
+    return _light_polls(sp1, LIGHT_OFF)
+
+
+@pytest.mark.parametrize("panel", [_emulated_panel, _light_off])
+def test_cancelled_light_press_does_not_delay_a_door_press(
+    sp1: Door, panel: Callable[[Door], Door]
+) -> None:
+    """A light press cancelled before it goes out is dropped without taking its turn: the door
+    press queued behind it goes out first, in the same emulation slot (250 ms apart) or at once,
+    not a slot later."""
+    panel(sp1)
+    m, start = sp1.mark(), sp1.now
+    sp1.light("ON").light("OFF").toggle().run(1000)
+    first_time, first_byte = _sent_at(sp1, m, start)[0]
+    assert first_byte == "30", sp1.trace(m)
+    assert first_time < 250, sp1.trace(m)
+    assert "32" not in sp1.sent(m), sp1.trace(m)
+
+
+def test_cancelled_light_press_does_not_take_an_emulation_slot_before_loop(
+    sp1: Door,
+) -> None:
+    """The emulation's slot timer can fire before loop() has run since the light press was
+    cancelled: the slot still drops it and sends the door press queued behind it."""
+    _emulated_panel(sp1)
+    m = sp1.mark()
+    # wait() runs the timers but not loop()
+    sp1.light("ON").light("OFF").toggle().wait(250)
+    assert sp1.sent(m) == ["30"], sp1.trace(m)
+
+
+@pytest.mark.parametrize("loop_ms", [0, 100])
+def test_cancelled_light_press_keeps_the_0x37_lock_press_gate(
+    sp1: Door, loop_ms: int
+) -> None:
+    """Behind a 0x37 panel a lock press goes out only in answer to the panel's 0x37 poll. A
+    light press cancelled ahead of it sends nothing and does not hide it: loop() does not send
+    the lock press between polls, and the next 0x37 poll sends it, not a door status query."""
+    _panel_0x37(sp1)
+    m = sp1.mark()
+    sp1.light("ON").light("OFF").toggle_lock().run(loop_ms)
+    assert sp1.sent(m) == [], sp1.trace(m)
+    sp1.rx(0x37)
+    assert sp1.sent(m) == ["34"], sp1.trace(m)
+
+
+@pytest.mark.parametrize("panel", [_emulated_panel, _panel_0x37])
+def test_light_status_settles_with_no_panel_or_a_0x37_panel(
+    sp1: Door, panel: Callable[[Door], Door]
+) -> None:
+    """Polled light status bouncing in the settle window does not flip the light, emulating the
+    wall panel or behind a 0x37 panel; the first reading after it is published."""
+    panel(sp1)
+    m = sp1.mark()
+    sp1.light("ON").run(100)
+    for answer in (LIGHT_OFF, LIGHT_ON, LIGHT_OFF, LIGHT_ON, LIGHT_OFF, LIGHT_OFF):
+        sp1.run(300).rx(QUERY_OTHER_STATUS, answer)
+    assert sp1.reports(m, "light") == [], sp1.trace(m)
+    sp1.run(1000).rx(QUERY_OTHER_STATUS, LIGHT_ON)
+    assert sp1.reports(m, "light") == ["light ON"], sp1.trace(m)
+
+
+@pytest.mark.parametrize(("before", "action"), [(LIGHT_ON, "OFF"), (LIGHT_OFF, "ON")])
+def test_light_press_echo_is_not_motion(sp1: Door, before: int, action: str) -> None:
+    """On ESP32 ratgdo reads back its own light press; that is not a motion event."""
+    _light_polls(sp1, before)
+    m = sp1.mark()
+    sp1.light(action).run(1).rx(LIGHT_PRESS)
+    assert sp1.reports(m, "motion") == [], sp1.trace(m)
+
+
+def test_light_press_from_the_panel_is_motion(sp1: Door) -> None:
+    """A light press ratgdo did not send, with the light off, is motion (or the panel button)."""
+    _light_polls(sp1, LIGHT_OFF)
+    m = sp1.mark()
+    sp1.rx(LIGHT_PRESS)
+    assert sp1.reports(m, "motion") == ["motion DETECTED"], sp1.trace(m)
+
+
+def test_panel_light_press_after_the_echo_is_motion(sp1: Door) -> None:
+    """Only the echo of ratgdo's own press is dropped: a panel press read after it, while the
+    light status is still settling, is motion."""
+    _light_polls(sp1, LIGHT_ON)
+    m = sp1.mark()
+    sp1.light("OFF").run(1).rx(LIGHT_PRESS).run(999).rx(LIGHT_PRESS)
+    assert sp1.reports(m, "motion") == ["motion DETECTED"], sp1.trace(m)
+
+
+def test_retried_light_on_while_the_press_waits_sends_one_toggle(sp1: Door) -> None:
+    """A busy bus holds the press past the settle window: the old state polled meanwhile must not
+    undo the state asked for, or a retried ON queues a second press that turns the light back off."""
+    _light_polls(sp1, LIGHT_OFF)
+    m = sp1.mark()
+    sp1.light("ON").run(2100, busy=True).rx(QUERY_OTHER_STATUS, LIGHT_OFF).run(
+        300, busy=True
+    ).rx(QUERY_OTHER_STATUS, LIGHT_OFF)
+    sp1.light("ON")
+    # One press and its releases go out; the settle window runs from the last release (500 ms
+    # after the press), and the opener's ON is published after it
+    sp1.run(300).rx(QUERY_OTHER_STATUS, LIGHT_ON)
+    assert sp1.reports(m, "light") == [], sp1.trace(m)
+    sp1.run(2300).rx(QUERY_OTHER_STATUS, LIGHT_ON)
+    assert sp1.reports(m, "light") == ["light ON"], sp1.trace(m)
+    assert sp1.sent(m) == ["32", "33", "33"], sp1.trace(m)
+
+
+def test_light_releases_held_by_a_busy_bus_keep_the_state_asked_for(sp1: Door) -> None:
+    """The press goes out but a busy bus holds its releases past 2 s: polls of the old state
+    meanwhile are still held, so a retried ON sends nothing and the light ends on."""
+    _light_polls(sp1, LIGHT_OFF)
+    m = sp1.mark()
+    sp1.light("ON").run(1).run(2500, busy=True)
+    _light_polls(sp1, LIGHT_OFF)
+    sp1.light("ON").run(2000)
+    assert sp1.reports(m, "light") == [], sp1.trace(m)
+    assert sp1.sent(m) == ["32", "33", "33"], sp1.trace(m)
+
+
+def test_first_light_status_after_settling_is_published(sp1: Door) -> None:
+    """A reading after the window that differs from the last held one is published at once. The
+    window runs 2 s from the second release, which goes out 500 ms after the press."""
+    _light_polls(sp1, LIGHT_OFF)
+    m = sp1.mark()
+    sp1.light("ON").run(2400).rx(QUERY_OTHER_STATUS, LIGHT_OFF)
+    sp1.run(200).rx(QUERY_OTHER_STATUS, LIGHT_ON)
+    assert sp1.reports(m, "light") == ["light ON"], sp1.trace(m)
+    # Back to two polls to confirm a change
+    sp1.run(300).rx(QUERY_OTHER_STATUS, LIGHT_OFF)
+    assert sp1.reports(m, "light") == ["light ON"], sp1.trace(m)
+    sp1.run(300).rx(QUERY_OTHER_STATUS, LIGHT_OFF)
+    assert sp1.reports(m, "light") == ["light ON", "light OFF"], sp1.trace(m)
+
+
+def test_light_status_is_published_after_boot(sp1: Door) -> None:
+    """No light byte has gone out yet, so the first polls are not held back."""
+    m = sp1.mark()
+    _light_polls(sp1, LIGHT_ON)
+    assert sp1.reports(m, "light") == ["light ON"]
 
 
 # What the opener answers each poll with: door closed, beam clear, light on
