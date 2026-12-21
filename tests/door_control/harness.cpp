@@ -106,9 +106,7 @@ namespace ratgdo {
     [[maybe_unused]] const uint8_t PAIRED_DEVICES_UNKNOWN = 0xFF; // Security+ 2.0 sync
     const float DOOR_DELTA_UNKNOWN = -2.0;
 
-#ifndef PROTOCOL_SECPLUSV2
     static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
-#endif
     static constexpr float MIN_POSITION_MOVE_MS = 1000;
 
     struct __attribute__((packed)) RATGDOEncoderSettings {

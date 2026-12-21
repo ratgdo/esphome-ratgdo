@@ -325,30 +325,33 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
         // A queued command replaces a move to a position: its timer would stop the door again
         this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
     }
-#ifndef PROTOCOL_SECPLUSV2
-    this->arm_pending_expiry_(); // Security+ 2.0 arms it when the STOP goes out
-#endif
+    if constexpr (!protocol_t<>::STOP_WAIT_FROM_SEND) {
+        this->arm_pending_expiry_(); // Security+ 2.0 arms it when the STOP goes out
+    }
 }
 
 // The wait for the STOP's answer: when it ends, what waits runs if the door is at rest
 template <typename Host>
 void DoorControl<Host>::arm_pending_expiry_()
 {
-#ifdef PROTOCOL_SECPLUSV2
-    uint32_t expiry_ms = STOP_ANSWER_WAIT_MS;
-#else
-    uint32_t expiry_ms = DOOR_STATE_CALLBACK_TIMEOUT;
-#endif
-#if defined(RATGDO_USE_ENCODER) && defined(PROTOCOL_DRYCONTACT)
-    if (this->host_()->encoder_sensor_ != nullptr) {
-        if (this->host_()->door_pending_ != DoorPending::STOP && this->host_()->enc_travel_dir_ != 0) {
-            // The stopped watchdog always ends a move, however long the door coasts. With no move
-            // under way (the opener ignored the command) nothing will fire it: keep the expiry
-            this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
-            return;
+    uint32_t expiry_ms;
+    if constexpr (protocol_t<>::STOP_WAIT_FROM_SEND) {
+        expiry_ms = protocol_t<>::STOP_ANSWER_WAIT_MS; // past the STOP's answer window
+    } else {
+        expiry_ms = DOOR_STATE_CALLBACK_TIMEOUT;
+    }
+#ifdef RATGDO_USE_ENCODER
+    if constexpr (protocol_t<>::ENCODER_ONLY_SOURCE) {
+        if (this->host_()->encoder_sensor_ != nullptr) {
+            if (this->host_()->door_pending_ != DoorPending::STOP && this->host_()->enc_travel_dir_ != 0) {
+                // The stopped watchdog always ends a move, however long the door coasts. With no move
+                // under way (the opener ignored the command) nothing will fire it: keep the expiry
+                this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
+                return;
+            }
+            // Not re-armed by later steps: a door restarted from the wall can be stopped again
+            expiry_ms += this->encoder_stopped_ms_();
         }
-        // Not re-armed by later steps: a door restarted from the wall can be stopped again
-        expiry_ms += this->encoder_stopped_ms_();
     }
 #endif
     this->host_()->set_timeout(TIMEOUT_DOOR_PENDING_EXPIRY, expiry_ms, [this]() {
@@ -1065,7 +1068,7 @@ template <typename Host>
 bool DoorControl<Host>::press_unanswered_()
 {
     const auto& press = this->host_()->door_press_;
-    return press.unanswered && millis() - press.ms < PRESS_ANSWER_WAIT_MS;
+    return press.unanswered && millis() - press.ms < protocol_t<>::PRESS_ANSWER_WAIT_MS;
 }
 
 template <typename Host>

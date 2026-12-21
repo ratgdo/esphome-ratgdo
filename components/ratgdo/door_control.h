@@ -144,10 +144,6 @@ public:
     DoorState effective_door_state() { return this->effective_state_(); }
     // DoorControl holds a door command back: waiting for an earlier press's answer or the door to stop
     bool door_command_pending() { return this->host_()->door_pending_ != DoorPending::NONE; }
-    // How long a press counts as unanswered: a press and a STOP behind it take up to 2.2 s
-    static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
-    // How long what waits behind a STOP waits for the door to rest: past the STOP's answer window
-    static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
 #endif
 
 #ifdef RATGDO_USE_ENCODER

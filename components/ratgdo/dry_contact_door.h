@@ -51,6 +51,11 @@ public:
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
     // DryContact calls DoorControl::door_press_out() when a press goes out
     static constexpr bool REPORTS_PRESS_SENT = true;
+    // The wait behind a STOP starts when DoorControl queues what waits
+    static constexpr bool STOP_WAIT_FROM_SEND = false;
+    // With an encoder fitted it is the only door state source (no limit switches): its stopped
+    // watchdog ends every move
+    static constexpr bool ENCODER_ONLY_SOURCE = true;
 
 protected:
     static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate

@@ -39,6 +39,14 @@ public:
     static constexpr bool CLOSE_FALLBACK_AS_SENT = true;
     // Secplus2 calls DoorControl::door_press_sent() when a press goes out
     static constexpr bool REPORTS_PRESS_SENT = true;
+    // The wait behind a STOP starts when the STOP goes out (door_press_sent()): a busy line can hold it
+    static constexpr bool STOP_WAIT_FROM_SEND = true;
+    // How long a press counts as unanswered: a press and a STOP behind it take up to 2.2 s
+    static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
+    // How long what waits behind a STOP waits for the door to rest: past the STOP's answer window
+    static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
+    // The opener reports the door's state; an encoder only adds the count
+    static constexpr bool ENCODER_ONLY_SOURCE = false;
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;

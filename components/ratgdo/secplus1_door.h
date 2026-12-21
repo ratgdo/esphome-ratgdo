@@ -98,6 +98,10 @@ public:
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
     // Nothing reports a press as it goes out: DoorControl takes it as sent once queued
     static constexpr bool REPORTS_PRESS_SENT = false;
+    // The wait behind a STOP starts when DoorControl queues what waits (the STOP went out first)
+    static constexpr bool STOP_WAIT_FROM_SEND = false;
+    // The opener reports the door's state; an encoder only adds the count
+    static constexpr bool ENCODER_ONLY_SOURCE = false;
 
     void set_door_moving(bool moving);
     void set_door_state_expiry();
