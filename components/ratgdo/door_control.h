@@ -14,9 +14,10 @@
 
 namespace esphome::ratgdo {
 
-// Whether DoorControl's press tracking (door_press_sent(), the real press_unanswered_()) is built:
-// it still follows PROTOCOL_SECPLUSV2 below until #866 moves it, and the protocol contract
-// (door_protocol.h) ties TRACKS_PRESS_ANSWERS to it
+// Whether the hosts keep the last press sent (door_press_), still declared under PROTOCOL_SECPLUSV2.
+// DoorControl's press tracking (door_press_sent(), the real press_unanswered_()) is built from the
+// protocol's TRACKS_PRESS_ANSWERS and uses door_press_, so the protocol contract (door_protocol.h)
+// ties TRACKS_PRESS_ANSWERS to this
 #ifdef PROTOCOL_SECPLUSV2
 inline constexpr bool DOOR_CONTROL_TRACKS_PRESSES = true;
 #else
@@ -88,6 +89,14 @@ static_assert(sizeof(DoorPressSent) == 8, "a 32-bit stamp, three bytes and paddi
 // lives in Host. The definitions are in door_control_impl.h, compiled once in ratgdo.cpp.
 template <typename Host>
 class DoorControl {
+protected:
+    // The protocol's class, for its DoorControl hooks (the "DoorControl hooks" in Secplus1Door,
+    // Secplus2Door and DryContactDoor). Host is not complete here: the type is looked up where a
+    // definition or a member's requires-clause uses it, so its constants select code with if
+    // constexpr, and members with requires(...), which exist only for the protocols that meet it
+    template <typename H = Host>
+    using protocol_t = decltype(H::protocol_);
+
 public:
     // A door state from the opener, or (from_opener false) one the encoder count shows
     void received(const DoorState door_state, bool from_opener = true);
@@ -161,17 +170,26 @@ public:
 #endif
     void door_action(DoorAction action);
     void door_move_to_position(float position);
-#ifdef PROTOCOL_SECPLUSV2
+    // The press tracking a protocol with TRACKS_PRESS_ANSWERS (Security+ 2.0) drives:
     // The door press about to go out: a Close becomes its TOGGLE fallback without obstruction
     // sensors, or UNKNOWN (dropped) where it would open or stop the door
-    DoorAction door_press_due(DoorAction action);
+    DoorAction door_press_due(DoorAction action)
+        requires(protocol_t<>::TRACKS_PRESS_ANSWERS);
     // A door press the protocol transmitted, as door_press_due() was given it
-    void door_press_sent(DoorAction action, uint32_t now);
+    void door_press_sent(DoorAction action, uint32_t now)
+        requires(protocol_t<>::TRACKS_PRESS_ANSWERS);
     // The door state, an unanswered press counting ahead of the report (an Open that went out reads OPENING)
-    DoorState effective_door_state() { return this->effective_state_(); }
+    DoorState effective_door_state()
+        requires(protocol_t<>::TRACKS_PRESS_ANSWERS)
+    {
+        return this->effective_state_();
+    }
     // DoorControl holds a door command back: waiting for an earlier press's answer or the door to stop
-    bool door_command_pending() { return this->host_()->door_pending_ != DoorPending::NONE; }
-#endif
+    bool door_command_pending()
+        requires(protocol_t<>::TRACKS_PRESS_ANSWERS)
+    {
+        return this->host_()->door_pending_ != DoorPending::NONE;
+    }
 
 #ifdef RATGDO_USE_ENCODER
     void encoder_received(const DoorState door_state);
@@ -271,28 +289,30 @@ protected:
 #else
     bool encoder_off_the_bottom_() { return false; }
 #endif
-#ifdef PROTOCOL_SECPLUSV2
-    bool press_unanswered_();
+    bool press_unanswered_()
+        requires(protocol_t<>::TRACKS_PRESS_ANSWERS);
     // The helpers below have few callers and are inlined into them: a function costs more flash
     // Where a press sends a door headed `from`; UNKNOWN for a Toggle that can go either way
-    inline DoorState press_direction_(DoorAction action, DoorState from) __attribute__((always_inline));
+    [[gnu::always_inline]] inline DoorState press_direction_(DoorAction action, DoorState from)
+        requires(protocol_t<>::TRACKS_PRESS_ANSWERS);
     // Whether a state the opener reported answers the last press
-    inline void press_answered_(DoorState door_state) __attribute__((always_inline));
-#else
-    // Only Security+ 2.0 reports the presses it sends; the others act on the reported state
-    bool press_unanswered_() { return false; }
-    void press_answered_(DoorState) { }
-#endif
+    [[gnu::always_inline]] inline void press_answered_(DoorState door_state)
+        requires(protocol_t<>::TRACKS_PRESS_ANSWERS);
+    // Only a protocol that tracks press answers has one unanswered; the others act on the reported state
+    bool press_unanswered_()
+        requires(!protocol_t<>::TRACKS_PRESS_ANSWERS)
+    {
+        return false;
+    }
+    void press_answered_(DoorState)
+        requires(!protocol_t<>::TRACKS_PRESS_ANSWERS)
+    {
+    }
 #ifdef RATGDO_USE_ENCODER
     uint32_t encoder_stopped_ms_();
 #endif
 
     Host* host_() { return static_cast<Host*>(this); }
-    // The protocol's class, for its DoorControl hooks (the "DoorControl hooks" in Secplus1Door,
-    // Secplus2Door and DryContactDoor). Host is not complete here: the type is looked up where a
-    // definition uses it, so its constants select code with if constexpr
-    template <typename H = Host>
-    using protocol_t = decltype(H::protocol_);
 };
 
 } // namespace esphome::ratgdo

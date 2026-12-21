@@ -768,9 +768,9 @@ void DoorControl<Host>::send_close_()
     }
 }
 
-#ifdef PROTOCOL_SECPLUSV2
 template <typename Host>
 DoorAction DoorControl<Host>::door_press_due(DoorAction action)
+    requires(protocol_t<>::TRACKS_PRESS_ANSWERS)
 {
     if (action != DoorAction::CLOSE) {
         return action;
@@ -787,7 +787,6 @@ DoorAction DoorControl<Host>::door_press_due(DoorAction action)
     }
     return toggle ? DoorAction::TOGGLE : DoorAction::CLOSE;
 }
-#endif
 
 #if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
 template <typename Host>
@@ -1035,18 +1034,18 @@ void DoorControl<Host>::mark_stop_commanded_(DoorAction action)
 template <typename Host>
 DoorState DoorControl<Host>::effective_state_()
 {
-#ifdef PROTOCOL_SECPLUSV2
-    // The newest press unanswered goes ahead of a report from before it, a move included
-    if (this->press_unanswered_()) {
-        return this->host_()->door_press_.direction;
+    if constexpr (protocol_t<>::TRACKS_PRESS_ANSWERS) {
+        // The newest press unanswered goes ahead of a report from before it, a move included
+        if (this->press_unanswered_()) {
+            return this->host_()->door_press_.direction;
+        }
     }
-#endif
     return *this->host_()->door_state;
 }
 
-#ifdef PROTOCOL_SECPLUSV2
 template <typename Host>
 void DoorControl<Host>::door_press_sent(DoorAction action, uint32_t now)
+    requires(protocol_t<>::TRACKS_PRESS_ANSWERS)
 {
     auto& press = this->host_()->door_press_;
     press = DoorPressSent {
@@ -1066,6 +1065,7 @@ void DoorControl<Host>::door_press_sent(DoorAction action, uint32_t now)
 // A door press, STOP included, sent at most PRESS_ANSWER_WAIT_MS ago and not answered by a report
 template <typename Host>
 bool DoorControl<Host>::press_unanswered_()
+    requires(protocol_t<>::TRACKS_PRESS_ANSWERS)
 {
     const auto& press = this->host_()->door_press_;
     return press.unanswered && millis() - press.ms < protocol_t<>::PRESS_ANSWER_WAIT_MS;
@@ -1073,6 +1073,7 @@ bool DoorControl<Host>::press_unanswered_()
 
 template <typename Host>
 DoorState DoorControl<Host>::press_direction_(DoorAction action, DoorState from)
+    requires(protocol_t<>::TRACKS_PRESS_ANSWERS)
 {
     switch (action) {
     case DoorAction::OPEN:
@@ -1092,6 +1093,7 @@ DoorState DoorControl<Host>::press_direction_(DoorAction action, DoorState from)
 
 template <typename Host>
 void DoorControl<Host>::press_answered_(DoorState door_state)
+    requires(protocol_t<>::TRACKS_PRESS_ANSWERS)
 {
     auto& press = this->host_()->door_press_;
     // A report answers the press if it shows its effect: a move its way or its end, or for a STOP or
@@ -1111,7 +1113,6 @@ void DoorControl<Host>::press_answered_(DoorState door_state)
         press.unanswered = false;
     }
 }
-#endif
 
 template <typename Host>
 bool DoorControl<Host>::moving_(DoorState state)
@@ -1119,10 +1120,11 @@ bool DoorControl<Host>::moving_(DoorState state)
     if (state == DoorState::OPENING || state == DoorState::CLOSING) {
         return true;
     }
-#ifdef PROTOCOL_SECPLUSV2
-    // An unanswered Toggle moves the door one way or the other (effective_state_())
-    return state == DoorState::UNKNOWN && this->press_unanswered_();
-#elif defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
+    if constexpr (protocol_t<>::TRACKS_PRESS_ANSWERS) {
+        // An unanswered Toggle moves the door one way or the other (effective_state_())
+        return state == DoorState::UNKNOWN && this->press_unanswered_();
+    }
+#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
     // A move's first steps, before the door reads moving: two steps the same way, not a
     // one-step wobble at an end
     return this->host_()->enc_travel_dir_ != 0 && millis() - this->host_()->enc_last_step_ms_ < ENC_STOPPED_WATCHDOG_MS

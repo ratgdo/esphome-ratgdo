@@ -154,6 +154,9 @@ static_assert(!DoorProtocolContract<NoClosedMark>, "a missing CLOSED_MARK must f
 // TRACKS_PRESS_ANSWERS must match the press tracking DoorControl builds
 static_assert(!DoorProtocolContract<Probe<!DOOR_CONTROL_TRACKS_PRESSES>>,
     "TRACKS_PRESS_ANSWERS unlike DOOR_CONTROL_TRACKS_PRESSES must fail the contract");
+// Tracking press answers needs the presses reported sent
+static_assert(!DOOR_CONTROL_TRACKS_PRESSES || !DoorProtocolContract<Probe<true, false, false>>,
+    "tracking press answers without REPORTS_PRESS_SENT must fail the contract");
 // CLOSED_MARK must match the hosts keeping flags_.closed_mark
 static_assert(!DoorProtocolContract<Probe<DOOR_CONTROL_TRACKS_PRESSES, false, true, false, true, !DOOR_CONTROL_CLOSED_MARK>>,
     "CLOSED_MARK unlike DOOR_CONTROL_CLOSED_MARK must fail the contract");
