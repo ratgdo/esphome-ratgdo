@@ -133,6 +133,15 @@ public:
         this->door_flags_.sync_probe_unanswered = false;
     }
 
+    void query_status() { this->queue_command(CommandType::GET_STATUS); }
+    void query_openings() { this->queue_command(CommandType::GET_OPENINGS); }
+    void query_paired_devices(PairedDevice kind);
+    // All kinds, ALL to ACCESSORY
+    void query_paired_devices();
+    void clear_paired_devices(PairedDevice kind);
+    void activate_learn() { this->learn_(LEARN_NIBBLE_ACTIVATE); }
+    void inactivate_learn() { this->learn_(LEARN_NIBBLE_IDLE); }
+
 protected:
     // The door press about to go out: a Close becomes its TOGGLE fallback without obstruction
     // sensors, or UNKNOWN (dropped) where it would open or stop the door
@@ -163,14 +172,6 @@ protected:
     // The only way a command goes out
     void queue_command(const Command& cmd);
     void state_command_(CommandType type, uint8_t action, uint8_t shown);
-    void query_status() { this->queue_command(CommandType::GET_STATUS); }
-    void query_openings() { this->queue_command(CommandType::GET_OPENINGS); }
-    void query_paired_devices(PairedDevice kind);
-    // All kinds, ALL to ACCESSORY
-    void query_paired_devices();
-    void clear_paired_devices(PairedDevice kind);
-    void activate_learn() { this->learn_(LEARN_NIBBLE_ACTIVATE); }
-    void inactivate_learn() { this->learn_(LEARN_NIBBLE_IDLE); }
     // Sent as the wall control's learn button sends them; the status shows whether learn is on
     void learn_(uint8_t second_nibble);
 
