@@ -380,7 +380,7 @@ void DoorControl<Host>::clear_pending_()
     if (this->host_()->door_pending_ != DoorPending::NONE) {
         this->host_()->door_pending_ = DoorPending::NONE;
         this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
-#ifdef RATGDO_USE_ENCODER
+#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
         this->host_()->cancel_timeout(TIMEOUT_DIR_CORRECTION);
 #endif
     }
@@ -413,7 +413,7 @@ void DoorControl<Host>::stop_then_(DoorPending next)
     this->set_pending_(next);
 }
 
-#ifdef RATGDO_USE_ENCODER
+#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
 // An Open or Close while the wrong-direction correction waits to stop the door going the way it
 // asks: the last press wins, so the correction is dropped before its STOP goes out, with its retry
 // or a Stop pressed since, which counted on that STOP
@@ -442,7 +442,7 @@ void DoorControl<Host>::keep_moving_(DoorPending next)
         this->set_pending_(next); // behind a STOP on its way, whose second toggle is still to go
     } else {
         // Already moving as asked: a queued Security+ 1.0 toggle would turn it
-#ifdef RATGDO_USE_ENCODER
+#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
         // The last press wins: the way it asked is the way to correct to, whatever an earlier
         // press called off left behind
         this->host_()->enc_intended_dir_ = next == DoorPending::OPEN ? 1 : -1;
@@ -546,7 +546,7 @@ template <typename Host>
 void DoorControl<Host>::door_open()
 {
     this->supersede_unsent_(); // then open as asked: at OPEN that sends nothing more
-#ifdef RATGDO_USE_ENCODER
+#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
     if (this->correction_goes_way_(DoorPending::OPEN)) {
         this->keep_moving_(DoorPending::OPEN);
         return;
@@ -626,7 +626,7 @@ void DoorControl<Host>::door_close()
 {
     this->supersede_unsent_();
     const DoorState state = this->effective_state_();
-#ifdef RATGDO_USE_ENCODER
+#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
     if (this->correction_goes_way_(DoorPending::CLOSE)) {
         this->keep_moving_(DoorPending::CLOSE);
         return;

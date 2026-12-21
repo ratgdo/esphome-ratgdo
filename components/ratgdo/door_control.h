@@ -172,7 +172,9 @@ protected:
     DoorState effective_state_();
 #ifdef RATGDO_USE_ENCODER
     void mark_stop_commanded_(DoorAction action);
+#if ENC_DIRECTION_CORRECTION_ENABLED
     bool correction_goes_way_(DoorPending next);
+#endif
     bool encoder_calibrated_() { return this->host_()->flags_.enc_min_cal && this->host_()->flags_.enc_max_cal && this->host_()->enc_max_ != this->host_()->enc_min_; }
     void encoder_save_();
 #endif
