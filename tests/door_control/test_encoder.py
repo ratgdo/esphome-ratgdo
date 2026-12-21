@@ -120,6 +120,114 @@ def test_one_step_away_from_closed_stays_closed(dc: Door) -> None:
     assert dc.log_texts("boundary", m) == []
 
 
+class EndStep(NamedTuple):
+    """A door at rest at `end`, the count at `at`, and a step `away` from it."""
+
+    reverse: bool
+    at: int
+    away: int
+    end: str
+    leaving: str  # the state a move from the end shows
+    returning: str  # the state a move back to it shows
+    other: str  # the end a move from it comes to
+
+
+END_STEPS = [
+    pytest.param(
+        EndStep(False, 100, -1, "OPEN", "CLOSING", "OPENING", "CLOSED"), id="open"
+    ),
+    pytest.param(
+        EndStep(True, 0, +1, "OPEN", "CLOSING", "OPENING", "CLOSED"), id="open-reversed"
+    ),
+    pytest.param(
+        EndStep(False, 0, +1, "CLOSED", "OPENING", "CLOSING", "OPEN"), id="closed"
+    ),
+    pytest.param(
+        EndStep(True, 100, -1, "CLOSED", "OPENING", "CLOSING", "OPEN"),
+        id="closed-reversed",
+    ),
+]
+
+
+@known_bug("a step back to the end 6 s later shows the first step's motion")
+@pytest.mark.parametrize("case", END_STEPS)
+def test_step_back_to_an_end_after_a_calibrated_boot_stays_there(
+    dc: Door, case: EndStep
+) -> None:
+    """After a calibrated boot no step gap is known, so a lone step's stopped watchdog waits 10 s.
+    A door settling back to the end inside that wait has not moved."""
+    dc.reverse(case.reverse)
+    dc.calibrated(at=case.at)
+    m = dc.mark()
+    dc.steps(1, case.away).wait(6000).steps(1, -case.away).wait(12000)
+    assert dc.states(m) == [], dc.trace(m)
+    assert dc.state == case.end
+
+
+@known_bug("a step back and forth at an end 6 s apart shows the first step's motion")
+@pytest.mark.parametrize("case", END_STEPS)
+def test_bouncing_at_an_end_after_a_calibrated_boot_stays_there(
+    dc: Door, case: EndStep
+) -> None:
+    dc.reverse(case.reverse)
+    dc.calibrated(at=case.at)
+    m = dc.mark()
+    for _ in range(2):
+        dc.steps(1, case.away).wait(6000).steps(1, -case.away).wait(6000)
+    dc.wait(12000)
+    assert dc.states(m) == [], dc.trace(m)
+    assert dc.state == case.end
+
+
+@pytest.mark.parametrize("case", END_STEPS)
+def test_step_back_to_an_end_after_a_move_stays_there(dc: Door, case: EndStep) -> None:
+    """Once a move set the step gap, the lone step's watchdog fires before the step back."""
+    dc.reverse(case.reverse)
+    dc.calibrated(at=100 - case.at)
+    dc.soft_stop_steps(100, -case.away).wait(12000)
+    assert dc.state == case.end, dc.trace()
+    m = dc.mark()
+    dc.steps(1, case.away).wait(6000).steps(1, -case.away).wait(12000)
+    assert dc.states(m) == [], dc.trace(m)
+    assert dc.state == case.end
+
+
+@pytest.mark.parametrize("case", END_STEPS)
+def test_wall_button_move_from_an_end_after_a_calibrated_boot_reports_it(
+    dc: Door, case: EndStep
+) -> None:
+    """A real move from the end is still shown once it lasts 500 ms, and its end at the other."""
+    dc.reverse(case.reverse)
+    dc.calibrated(at=case.at)
+    m = dc.mark()
+    dc.soft_stop_steps(100, case.away).wait(12000)
+    assert dc.states(m) == [case.leaving, case.other], dc.trace(m)
+
+
+@pytest.mark.parametrize("case", END_STEPS)
+def test_wall_button_reversal_from_an_end_after_a_calibrated_boot_reports_it(
+    dc: Door, case: EndStep
+) -> None:
+    """A move from the end that turns back on the way is shown both ways, back to the end."""
+    dc.reverse(case.reverse)
+    dc.calibrated(at=case.at)
+    m = dc.mark()
+    dc.steps(20, case.away, 150).wait(150).soft_stop_steps(20, -case.away).wait(12000)
+    assert dc.states(m) == [case.leaving, case.returning, case.end], dc.trace(m)
+
+
+@pytest.mark.parametrize("case", END_STEPS)
+def test_commanded_move_from_an_end_after_a_calibrated_boot_reports_it(
+    dc: Door, case: EndStep
+) -> None:
+    dc.reverse(case.reverse)
+    dc.calibrated(at=case.at)
+    m = dc.mark()
+    dc.toggle().soft_stop_steps(100, case.away).wait(12000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+    assert dc.states(m) == [case.leaving, case.other], dc.trace(m)
+
+
 def test_reverse_encoder_swaps_the_ends(dc: Door) -> None:
     dc.reverse()
     dc.calibrated(at=0)
