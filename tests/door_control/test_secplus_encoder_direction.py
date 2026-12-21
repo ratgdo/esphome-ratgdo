@@ -206,6 +206,48 @@ def test_wrong_direction_is_learned_when_the_encoder_shows_the_move_first(
     assert door.reversed == wiring.reverse
 
 
+def test_wrong_direction_is_learned_when_a_stopped_move_carries_on(
+    door: Door, wiring: Wiring
+) -> None:
+    """Opening, STOPPED, and the encoder's stop is taken in too. The door then opens again, and its
+    first step, the same way as the last ones, is a new move's: OPENING after it teaches."""
+    _at(door, wiring, 20, wrong=True)
+    door.received("OPENING").wait(300).steps(20, wiring.up, 150)
+    door.wait(300).received("STOPPED").wait(12000)
+    m = door.mark()
+    door.steps(1, wiring.up).received("OPENING")
+    assert door.logs(LEARNED, m), door.trace(m)
+    assert door.reversed == wiring.reverse
+
+
+def test_reversal_of_a_move_the_encoder_showed_first_keeps_the_direction(
+    door: Door, wiring: Wiring
+) -> None:
+    """The encoder shows OPENING before the opener reports it, so the report changes nothing shown.
+    It still counts: CLOSING before the first closing step is a reversal, and teaches nothing."""
+    _at(door, wiring, 20)
+    m = door.mark()
+    door.steps(8, wiring.up, 150)
+    assert door.states(m) == ["OPENING"], door.trace(m)
+    door.received("OPENING").steps(8, wiring.up, 150).wait(500)
+    door.received("CLOSING").wait(300).steps(5, -wiring.up, 150)
+    assert not door.logs(LEARNED, m), door.trace(m)
+    assert door.reversed == wiring.reverse
+
+
+def test_move_after_one_reported_only_at_its_end_keeps_the_direction(
+    door: Door, wiring: Wiring
+) -> None:
+    """The opener reports nothing of the opening but its OPEN; the steps are that move's, not those
+    of the CLOSING that comes before its own first step."""
+    _at(door, wiring, 90)
+    m = door.mark()
+    door.steps(10, wiring.up, 150).received("OPEN").wait(500)
+    door.received("CLOSING").wait(300).steps(5, -wiring.up, 150)
+    assert not door.logs(LEARNED, m), door.trace(m)
+    assert door.reversed == wiring.reverse
+
+
 def test_direction_is_learned_while_uncalibrated(door: Door, wiring: Wiring) -> None:
     """A new door: no end is known, and the first move teaches the direction."""
     door.load(0, 0, 0, False, False)
