@@ -105,7 +105,7 @@ public:
     static inline void ESPHOME_ALWAYS_INLINE encoder_direction_learned(Door& door, bool flipped);
     // The direction is known (learned now or before the boot), so encoder_save_() saves it
     template <typename Door>
-    static bool encoder_direction_known(Door& door) { return door.flags_.enc_dir_known; }
+    static bool encoder_direction_known(Door& door) { return door.encoder_.dir_known; }
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE encoder_direction_loaded(Door& door, uint8_t min_calibrated);
     // The hooks Security+ 1.0 and 2.0 answer alike: SecplusSharedHooks (secplus_door.h)

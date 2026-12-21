@@ -134,7 +134,7 @@ public:
     static inline void ESPHOME_ALWAYS_INLINE direction_intended(Door& door, int8_t dir)
     {
         if constexpr (ENCODER_FITTED) {
-            door.enc_intended_dir_ = dir;
+            door.encoder_.intended_dir = dir;
         }
     }
     static constexpr bool CORRECTS_DIRECTION = ENCODER_FITTED && ENC_DIRECTION_CORRECTION_ENABLED;
