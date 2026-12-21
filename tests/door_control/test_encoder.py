@@ -620,3 +620,47 @@ def test_open_after_the_correction_stop_went_out_opens_once_at_rest(dc: Door) ->
     m = dc.mark()
     dc.close().steps(11, +1, 60).wait(200).open().wait(4000)
     assert dc.actions(m) == ["TOGGLE", "STOP", "OPEN"], dc.trace(m)
+
+
+def test_toggles_cancelling_after_an_open_kept_the_door_opening_keep_it_opening(
+    dc: Door,
+) -> None:
+    """Close at a door stopped mid-travel starts it opening, and an Open in the release gap calls
+    the corrective Stop off. Two Toggles then cancel each other before the gap ends: the Open is
+    still the last press that counts, so the door keeps opening with no further correction.
+    """
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(7, +1, 85)
+    assert dc.state == "OPENING", dc.trace(m)
+    dc.wait(30).open().wait(20).toggle().wait(20).toggle()
+    dc.wait(20).steps(37, +1, 150)
+    # The soft-stop slowdown into the open end
+    for gap in (300, 500, 800, 1300, 2000, 2600):
+        dc.wait(gap).steps(1, +1)
+    # Past the stopped watchdog, which waits longer after the slowdown's long gaps
+    dc.wait(6000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+    assert dc.state == "OPEN", dc.trace(m)
+
+
+def test_toggles_cancelling_after_a_close_kept_the_door_closing_keep_it_closing(
+    dc: Door,
+) -> None:
+    """Open at a door stopped mid-travel starts it closing, and a Close in the release gap calls
+    the corrective Stop off. Two Toggles then cancel each other before the gap ends: the Close is
+    still the last press that counts, so the door keeps closing with no further correction.
+    """
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.open().steps(7, -1, 85)
+    assert dc.state == "CLOSING", dc.trace(m)
+    dc.wait(30).close().wait(20).toggle().wait(20).toggle()
+    dc.wait(20).steps(37, -1, 150)
+    # The soft-stop slowdown into the closed end
+    for gap in (300, 500, 800, 1300, 2000, 2600):
+        dc.wait(gap).steps(1, -1)
+    # Past the stopped watchdog, which waits longer after the slowdown's long gaps
+    dc.wait(6000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+    assert dc.state == "CLOSED", dc.trace(m)

@@ -468,6 +468,10 @@ void DoorControl<Host>::keep_moving_(DoorPending next)
         // The last press wins: the way it asked is the way to correct to, whatever an earlier
         // press called off left behind
         this->host_()->enc_intended_dir_ = next == DoorPending::OPEN ? 1 : -1;
+#ifdef PROTOCOL_DRYCONTACT
+        // and the way a waiting press called off later goes back to (door_command_removed())
+        this->host_()->flags_.enc_sent_dir = this->host_()->enc_intended_dir_;
+#endif
 #endif
         this->sends_nothing_();
     }
@@ -807,9 +811,10 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
         this->host_()->enc_intended_dir_ = 0; // no move under way to correct
     }
 #ifdef PROTOCOL_DRYCONTACT
-    else if (this->host_()->door_pending_ == DoorPending::NONE) {
-        // The press called off set its own direction: the door goes the way the last press sent
-        // it, so a correction never retries a press that did not go out
+    else {
+        // (Any pending action went with clear_pending_() above.) The press called off set its own
+        // direction: the door goes the way the last press sent it, so a correction never retries a
+        // press that did not go out
         this->host_()->enc_intended_dir_ = this->host_()->flags_.enc_sent_dir;
     }
 #endif
