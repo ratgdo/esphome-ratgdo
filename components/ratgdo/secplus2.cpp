@@ -332,9 +332,12 @@ void Secplus2::set_client_id(uint64_t client_id)
 #include "secplus2_command_queue_impl.h"
 #define RATGDO_SECPLUS2_DOOR_IMPL
 #include "secplus2_door_impl.h"
+#define RATGDO_SECPLUS2_TTC_IMPL
+#include "secplus2_ttc_impl.h"
 
 namespace esphome::ratgdo::secplus2 {
 template class Secplus2Door<Secplus2>;
+template class Secplus2Ttc<Secplus2>;
 } // namespace esphome::ratgdo::secplus2
 
 #endif // PROTOCOL_SECPLUSV2

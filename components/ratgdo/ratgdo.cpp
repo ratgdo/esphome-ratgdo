@@ -656,13 +656,13 @@ void RATGDOComponent::lock_toggle()
     this->protocol_.lock_action(LockAction::TOGGLE);
 }
 
-// Hold or release TTC (Security+ 2.0, see Secplus2Door::set_ttc_hold())
+// Hold or release TTC (Security+ 2.0, see Secplus2Ttc::set_ttc_hold())
 void RATGDOComponent::set_ttc_hold(bool hold)
 {
     this->protocol_.call(TtcHold { hold });
 }
 
-// Set the auto close limit (Security+ 2.0, see Secplus2Door::set_ttc_limit())
+// Set the auto close limit (Security+ 2.0, see Secplus2Ttc::set_ttc_limit())
 void RATGDOComponent::set_ttc_limit(uint16_t seconds)
 {
     this->protocol_.call(TtcSetLimit { seconds });

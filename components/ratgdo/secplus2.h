@@ -11,6 +11,7 @@
 #include "protocol.h"
 #include "ratgdo_state.h"
 #include "secplus2_door.h"
+#include "secplus2_ttc.h"
 
 namespace esphome::ratgdo::secplus2 {
 
@@ -21,8 +22,9 @@ static constexpr uint32_t STATUS_WATCHDOG_TIMEOUT = 360000; // 6 min. status upd
 static constexpr uint32_t STATUS_WATCHDOG_POLL = 60000; // check once per minute
 typedef uint8_t WirePacket[PACKET_LENGTH];
 
-class Secplus2 final : public Secplus2Door<Secplus2> {
+class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Ttc<Secplus2> {
     friend class Secplus2Door<Secplus2>;
+    friend class Secplus2Ttc<Secplus2>;
 
 public:
     void setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);

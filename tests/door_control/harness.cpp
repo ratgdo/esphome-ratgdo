@@ -51,6 +51,7 @@
 #endif
 #ifdef PROTOCOL_SECPLUSV2
 #include "secplus2_door.h"
+#include "secplus2_ttc.h"
 #endif
 
 namespace esphome {
@@ -272,9 +273,11 @@ namespace ratgdo {
     // Secplus2 with the members its door commands, command queue and sync use. transmit_packet()
     // stands in for Secplus2::transmit_packet(): it fails while the line is busy (a collision, or no
     // opener), and otherwise records the packet with the code Secplus2Door gives it.
-    struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol> {
+    struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>, public secplus2::Secplus2Ttc<FakeProtocol> {
         friend class secplus2::Secplus2Door<FakeProtocol>;
+        friend class secplus2::Secplus2Ttc<FakeProtocol>;
         using Door = secplus2::Secplus2Door<FakeProtocol>;
+        using Ttc = secplus2::Secplus2Ttc<FakeProtocol>;
         using Door::activate_learn;
         using Door::clear_paired_devices;
         using Door::count_received;
@@ -282,12 +285,12 @@ namespace ratgdo {
         using Door::inactivate_learn;
         using Door::query_status;
         using Door::queue_command;
-        using Door::set_ttc_limit;
         using Door::status_received;
         using Door::sync_pass;
-        using Door::sync_ttc;
         using Door::transmit_queued;
-        using Door::ttc_received;
+        using Ttc::set_ttc_limit;
+        using Ttc::sync_ttc;
+        using Ttc::ttc_received;
 
         // Secplus2::loop(): the send, then the oldest buffered packet read if the pass may read
         void loop_pass(uint32_t now)
@@ -755,9 +758,12 @@ template class DryContactDoor<FakeProtocol>;
 #include "secplus2_command_queue_impl.h"
 #define RATGDO_SECPLUS2_DOOR_IMPL
 #include "secplus2_door_impl.h"
+#define RATGDO_SECPLUS2_TTC_IMPL
+#include "secplus2_ttc_impl.h"
 
 namespace esphome::ratgdo::secplus2 {
 template class Secplus2Door<FakeProtocol>;
+template class Secplus2Ttc<FakeProtocol>;
 }
 #endif
 
