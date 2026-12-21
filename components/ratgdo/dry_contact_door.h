@@ -6,6 +6,12 @@
 
 namespace esphome::ratgdo::dry_contact {
 
+// How long door_action() holds an output: a press of the single button, or of the open or close input
+static constexpr uint32_t PRESS_MS = 500;
+// How long the outputs stay released after a press before the next one: an opener counts a rise as
+// a new press only after the line has been low a while (50 ms counted on the bench)
+static constexpr uint32_t PRESS_RELEASE_MS = 50;
+
 // The limit switch and door action handling of DryContact, split out so unit tests can build it
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
 // that derives from this one (CRTP): DryContact on the device. The definitions are in
@@ -14,8 +20,12 @@ namespace esphome::ratgdo::dry_contact {
 template <typename Host>
 class DryContactDoor {
 public:
+    // Presses the outputs for action; while a press is held or just released, the action waits
+    // and goes out as a press of its own once the line has been low PRESS_RELEASE_MS. The last
+    // action to wait is the one sent
     void door_action(DoorAction action);
-    // DoorControl calls off a door command not yet sent; none waits here
+    // DoorControl calls off a door command not yet sent. A press waiting for the one before it
+    // (waiting_) is not called off here yet, see #836
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     void set_open_limit(bool state);
     void set_close_limit(bool state);
@@ -56,6 +66,19 @@ protected:
         this->pulse_sum_ = 0;
         this->pulse_checks_ = 0;
     }
+    // A limit turned on (reached): the door is at rest there, and a Stop still waiting for the
+    // press before it would start it again
+    void drop_waiting_stop_(bool reached)
+    {
+        if (reached && this->waiting_ == DoorAction::STOP) {
+            this->waiting_ = DoorAction::UNKNOWN;
+        }
+    }
+    // Drives action's outputs high, then releases them after PRESS_MS
+    void press_(DoorAction action);
+    // Drives action's outputs to level: the single button, and the open or close input if fitted
+    void write_outputs_(DoorAction action, bool level);
+
     Host* host_() { return static_cast<Host*>(this); }
     // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
     auto* parent_() { return this->host_()->ratgdo_; }
@@ -67,6 +90,11 @@ protected:
     uint32_t low_history_ { 0 }; // one bit per recent closing check, set for a beam break
     uint16_t low_checks_ { 0 };
     uint8_t pulse_checks_ { 0 };
+    // The action whose press holds the outputs or has just released them (TIMEOUT_DRY_CONTACT_PRESS
+    // pending); UNKNOWN once the line is free
+    DoorAction pressed_ { DoorAction::UNKNOWN };
+    // The action waiting for that press to end, UNKNOWN for none
+    DoorAction waiting_ { DoorAction::UNKNOWN };
 };
 
 } // namespace esphome::ratgdo::dry_contact

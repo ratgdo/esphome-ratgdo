@@ -760,12 +760,44 @@ SP2_CONSTANTS = {
 # (dc_dry_const())
 PULSE_AVERAGE_CHECKS = 40  # checks per learned block average of the pulse rate
 OBSTRUCTION_PULSES_LOWER_LIMIT = 3  # a check with no more pulses does not read clear
+# Dry contact presses (dry_contact_door.h): how long one holds the button output, and how long the
+# output then stays low before the next
+PRESS_MS = 500
+PRESS_RELEASE_MS = 50
 DRY_CONSTANTS = {
     "PULSE_AVERAGE_CHECKS": PULSE_AVERAGE_CHECKS,
     "OBSTRUCTION_PULSES_LOWER_LIMIT": OBSTRUCTION_PULSES_LOWER_LIMIT,
+    "PRESS_MS": PRESS_MS,
+    "PRESS_RELEASE_MS": PRESS_RELEASE_MS,
 }
 # A sensor's pulses per 50 ms check, as measured on a Genie sensor (a test value, not a constant)
 OBSTRUCTION_RATE = 16
+
+# How long the line must be low before the opener counts the next rise as a new press; on the
+# bench a Stop 50 ms after the previous press released counted
+OPENER_RELEASE_MS = 50
+# Close at a single-button door stopped mid-close (#806), which presses up, stop and then down
+# once the stopped door has settled: how long a test waits for those presses to go out, and how
+# soon the stop press must follow the press that sends the door up (no long move the wrong way)
+CLOSE_PLAN_SETTLE_MS = 10000
+WRONG_WAY_MAX_MS = 2000
+
+
+def opener_presses(d: Door, mark: int) -> list[int]:
+    """When the opener saw a press: tx rising after being low for OPENER_RELEASE_MS."""
+    presses: list[int] = []
+    high = False
+    released_at = -OPENER_RELEASE_MS
+    for e in d.pins(mark):
+        pin, level = e.text.split(" ")
+        if pin != "tx":
+            continue
+        if level == "1" and not high and e.t - released_at >= OPENER_RELEASE_MS:
+            presses.append(e.t)
+        if level == "0" and high:
+            released_at = e.t
+        high = level == "1"
+    return presses
 
 
 # DoorControl::ENC_SAVED_*: RATGDOEncoderSettings::min_calibrated's direction bits
