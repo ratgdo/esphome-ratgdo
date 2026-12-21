@@ -72,10 +72,9 @@ protected:
         this->pulse_sum_ = 0;
         this->pulse_checks_ = 0;
     }
-    // A limit turned on (reached): the door is at rest there, and a Stop still waiting for the
-    // press before it would start it again
-    // The last press wins: a press waiting for the one before it is replaced by action, or
-    // called off for UNKNOWN. A STOP replaced so is never sent
+    // The last press wins: the press waiting for the one before it to release is replaced by
+    // action, or called off with UNKNOWN. A STOP replaced or called off so never goes out, so on
+    // encoder builds its position stop marker is cleared (unsent_stop_dropped())
     void replace_waiting_(DoorAction action)
     {
 #ifdef RATGDO_USE_ENCODER
@@ -85,6 +84,8 @@ protected:
 #endif
         this->waiting_ = action;
     }
+    // A limit turned on (reached): the door is at rest there, and a Stop still waiting for the
+    // press before it would start it again
     void drop_waiting_stop_(bool reached)
     {
         if (reached && this->waiting_ == DoorAction::STOP) {
