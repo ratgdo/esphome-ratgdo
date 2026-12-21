@@ -930,7 +930,8 @@ void DoorControl<Host>::check_encoder_stopped()
     // How long this move's door can coast after a STOP: the watchdog's own wait, before it resets
     const uint32_t coast_ms = this->encoder_stopped_ms_();
     // A real move's largest gap times the next move's first step; a wobble's few quick steps do not
-    if (this->host_()->enc_move_gaps_ >= ENC_MIN_MOVE_GAPS) {
+    const bool wobble = this->host_()->enc_move_gaps_ < ENC_MIN_MOVE_GAPS;
+    if (!wobble) {
         this->host_()->enc_last_move_gap_ms_ = this->host_()->enc_move_gap_ms_;
     }
     this->host_()->enc_move_gap_ms_ = 0;
@@ -956,12 +957,13 @@ void DoorControl<Host>::check_encoder_stopped()
         : (this->host_()->flags_.reverse_encoder ? DoorState::CLOSED : DoorState::OPEN);
 
     const bool calibrating = !this->host_()->flags_.enc_min_cal || !this->host_()->flags_.enc_max_cal;
-    if (!moved || (stop_commanded && calibrating)) {
-        // Calibrating: an end is only learned where the door stopped by itself, and not from a door
-        // at rest, still where it is shown. The count is saved, so a reboot resumes from where the
-        // door is
+    if (!moved || (calibrating && (stop_commanded || wobble))) {
+        // Calibrating: an end is only learned where a move stopped by itself, and not from a door at
+        // rest that shifted a step or two, still where it is shown. The count is saved, so a reboot
+        // resumes from where the door is
         this->host_()->flags_.enc_position_stop_pending = false;
-        this->encoder_received(moved ? DoorState::STOPPED : *this->host_()->door_state);
+        const DoorState shown = *this->host_()->door_state;
+        this->encoder_received(moved && (stop_commanded || !at_rest_(shown)) ? DoorState::STOPPED : shown);
     } else if (calibrating) {
         // Calibrating: the first stop at this end learns it; a later one, before the other end
         // was seen, learns it again
