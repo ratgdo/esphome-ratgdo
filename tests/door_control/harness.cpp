@@ -1006,14 +1006,13 @@ void dc_cq_dump(FakeHost* h)
         cq_event_(h->queue[i]);
     }
 }
-// A TTC_STATE packet with this byte1
 // What Secplus2::sync() does for the TTC state after its first pass
 void dc_sp2_sync_ttc_state(FakeHost* h) { h->protocol_.sync_ttc_state(); }
 // The hold switch turned on or off
 void dc_sp2_ttc_hold(FakeHost* h, int hold) { h->protocol_.set_ttc_hold(hold != 0); }
-// Any other command, by its CommandType value, as the rest of Secplus2 sends them
 // A packet from the opener, by its CommandType value: it waits behind any before it
 void dc_sp2_arrive(FakeHost* h, int type, int nibble, int byte1, int byte2) { h->protocol_.arrive(sp2_command_(type, nibble, byte1, byte2)); }
+// Any other command, by its CommandType value, as the rest of Secplus2 sends them
 void dc_sp2_command(FakeHost* h, int type, int nibble, int byte1, int byte2)
 {
     h->protocol_.queue_command(sp2_command_(type, nibble, byte1, byte2));
