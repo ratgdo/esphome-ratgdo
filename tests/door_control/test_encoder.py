@@ -111,7 +111,9 @@ def test_one_step_wobble_at_closed_stays_closed(dc: Door) -> None:
 def test_one_step_away_from_closed_stays_closed(dc: Door) -> None:
     dc.calibrated(at=0)
     m = dc.mark()
-    dc.steps(1, +1).wait(3000)
+    # Long enough for the first step's stopped watchdog to fire
+    dc.steps(1, +1).wait(12000)
+    assert len(dc.logs("Encoder stopped", m)) == 1, dc.trace(m)
     assert dc.state == "CLOSED"
     # Moving away from the end keeps it
     assert dc.calibration[:2] == (0, 100)
