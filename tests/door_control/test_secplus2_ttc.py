@@ -93,9 +93,7 @@ def test_hold_without_a_state_reply_is_refused(sp2: Door) -> None:
 
 
 def test_hold_released_at_the_wall_is_found_by_the_query(sp2: Door) -> None:
-    """Holding is reported, but a REL at the wall control has not been broadcast yet: a hold on
-    request asks, sees Counting and sends the toggle. Counting with no countdown known asks for
-    it as well."""
+    """A hold request whose query finds Counting toggles, and asks for the countdown."""
     ttc_report(sp2, HOLDING)
     m, t0 = sp2.mark(), sp2.now
     hold(sp2, True, COUNTING).wait(1000)
@@ -138,8 +136,7 @@ def test_hold_is_followed_by_a_quick_state_query(sp2: Door) -> None:
 
 
 def test_sync_ttc_query_retried_while_unanswered(sp2: Door) -> None:
-    """An opener without TTC never answers: three state queries in all, and the limit and the
-    countdown asked once each, without the sync waiting."""
+    """No TTC: three state queries, the limit and countdown once each, the sync not waiting."""
     m, t0 = sp2.mark(), sp2.now
     sp2.sync_ttc().wait(60000)
     assert ttc_packets(sp2, m, t0) == [
@@ -155,8 +152,7 @@ def test_sync_ttc_query_retried_while_unanswered(sp2: Door) -> None:
 
 
 def test_sync_ttc_query_stops_once_answered(sp2: Door) -> None:
-    """The state reply ends the state queries. The limit and countdown queries went unanswered,
-    so each goes once more now that the opener has shown it has TTC."""
+    """A state reply ends the state queries and asks the unanswered limit and countdown again."""
     m, t0 = sp2.mark(), sp2.now
     sp2.sync_ttc().wait(1000).ttc_state(COUNTING).wait(60000)
     assert ttc_packets(sp2, m, t0) == [

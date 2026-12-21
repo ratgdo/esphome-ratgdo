@@ -48,7 +48,7 @@ LearnState learn_state_toggle(LearnState state)
     }
 }
 
-// In minutes, in option order. Defined here, not in the header, so the firmware has one copy
+// In minutes; here, not in the header, so the firmware has one copy
 static const uint8_t TTC_LIMIT_OPTION_MINUTES[TTC_LIMIT_OPTION_COUNT] PROGMEM = { 0, 1, 5, 10, 15, 20, 30, 60, 90 };
 
 uint16_t ttc_limit_option_seconds(size_t index)
@@ -83,7 +83,6 @@ size_t ttc_limit_option_shown(TtcState state, uint16_t seconds)
     return TTC_LIMIT_OPTION_OTHER;
 }
 
-// Two digits of v at p
 static void put_2_digits(char* p, uint32_t v)
 {
     p[0] = static_cast<char>('0' + v / 10);
@@ -109,8 +108,7 @@ bool TtcCloseAt::update(uint16_t countdown, time_t now, char (&text)[TEXT_SIZE])
         return false;
     }
     this->epoch_ = epoch;
-    // ESPHome's own calendar math; the digits are written here, as a format string would sit in
-    // RAM on ESP8266
+    // Digits written by hand: a format string would sit in RAM on ESP8266
     const ESPTime t = ESPTime::from_epoch_utc(epoch);
     put_2_digits(text, t.year / 100);
     put_2_digits(text + 2, t.year % 100);

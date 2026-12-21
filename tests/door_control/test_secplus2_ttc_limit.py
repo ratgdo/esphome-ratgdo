@@ -1,6 +1,5 @@
-"""Security+ 2.0 auto close limit with the real Secplus2Door: the limit sensor, the "Auto close
-time" select, which shows the opener's limit as one of its times or Other, and the guarded set,
-which sends only the select's times, only with the door closed and still and TTC idle, one request at a time, and reads the limit back without ever resending."""
+"""Security+ 2.0 auto close limit: the limit sensor, the "Auto close time" select and its
+guarded, read-back, never-resent set."""
 
 from __future__ import annotations
 
@@ -56,8 +55,7 @@ def set_and_read_back(door: Door, seconds: int, reply: int) -> Door:
 
 
 def test_select_options_match_the_build(sp2: Door) -> None:
-    """The select's options (Python) and the times the C++ accepts are the same list, with Other
-    last."""
+    """The Python options and the C++ times are the same list, with Other last."""
     count = sp2.lib.dc_ttc_limit_option_count()
     assert count == len(TTC_LIMIT_MINUTES) == len(TTC_LIMIT_OPTIONS) - 1
     assert TTC_LIMIT_OPTIONS[-1] == "Other"
@@ -95,8 +93,7 @@ def test_limit_that_is_a_time_shows_it(sp2: Door, seconds: int, minutes: int) ->
     ],
 )
 def test_limit_set_elsewhere_shows_other(sp2: Door, seconds: int) -> None:
-    """A limit set at a wall control that is none of the times shows Other, never a time the
-    opener does not have (20 s is not 1 min, 50 min is not 60 min)."""
+    """A limit that is none of the times shows Other."""
     sp2.sp2_status("CLOSED").ttc_state(READY)
     m = sp2.mark()
     sp2.ttc_limit(seconds).wait(60000)
@@ -105,8 +102,7 @@ def test_limit_set_elsewhere_shows_other(sp2: Door, seconds: int) -> None:
 
 
 def test_picking_other_sends_nothing(sp2: Door) -> None:
-    """Other only shows a limit set elsewhere: picking it logs, sends nothing and puts the select
-    back."""
+    """Picking Other logs, sends nothing and puts the select back."""
     idle(sp2)
     m = sp2.mark()
     sp2.ttc_set_limit(sp2.lib.dc_ttc_limit_option_seconds(len(TTC_LIMIT_MINUTES))).wait(
@@ -121,8 +117,7 @@ def test_picking_other_sends_nothing(sp2: Door) -> None:
 
 @pytest.mark.parametrize(("state", "label"), DISABLED_STATES)
 def test_disabled_state_shows_off(sp2: Door, state: int, label: str) -> None:
-    """TTC disabled (Init (disabled) after an opener reboot too): the select shows Off; the
-    sensor keeps the limit the opener reported."""
+    """Either disabled state shows Off; the sensor keeps the limit."""
     sp2.ttc_state(READY).ttc_limit(BEFORE)
     m = sp2.mark()
     sp2.ttc_state(state)
@@ -146,8 +141,7 @@ def test_limit_before_any_state_shows_no_time(sp2: Door) -> None:
 
 
 def test_limit_while_disabled_keeps_the_select_off(sp2: Door) -> None:
-    """The opener can keep a limit while disabled (a sync reads the state, then the limit): the
-    sensor shows it, the select stays Off."""
+    """A limit reported while disabled shows on the sensor; the select stays Off."""
     sp2.ttc_state(DISABLED)
     m = sp2.mark()
     sp2.ttc_limit(BEFORE)
@@ -217,8 +211,7 @@ def test_set_confirmed_by_a_matching_read_back(sp2: Door) -> None:
 def test_set_mismatched_read_back_snaps_back_without_resend(
     sp2: Door, reply: int, shown: str
 ) -> None:
-    """The read-back compares exact seconds, not the option shown: warn, put the select on
-    the opener's value, and never send again."""
+    """A read-back that differs warns, snaps the select back and never resends."""
     idle(sp2)
     m, t0 = sp2.mark(), sp2.now
     set_and_read_back(sp2, 300, reply).wait(60000)
@@ -249,8 +242,7 @@ def test_set_without_a_read_back_snaps_back(sp2: Door) -> None:
 
 
 def test_reply_read_before_the_read_back_query_decides_nothing(sp2: Door) -> None:
-    """A TTC_LIMIT that arrives before the read-back query went out (an older query's reply) is
-    shown, but only the reply to the read-back decides."""
+    """A TTC_LIMIT before the read-back query went out is shown but decides nothing."""
     idle(sp2)
     m = sp2.mark()
     sp2.ttc_set_limit(300).wait(200).ttc_limit(BEFORE)
@@ -275,8 +267,7 @@ def test_off_sends_disable_and_is_confirmed_by_a_disabled_state(
 
 
 def test_set_from_disabled_needs_ttc_back_on(sp2: Door) -> None:
-    """A time sent while Disabled reads the limit back, then the state: the limit alone does not
-    show auto close is on again."""
+    """A time sent while Disabled reads back the limit, then the state."""
     idle(sp2, DISABLED)
     m, t0 = sp2.mark(), sp2.now
     set_and_read_back(sp2, 300, 300).wait(REPLY_MS).ttc_state(READY).wait(60000)
@@ -299,8 +290,7 @@ def test_set_from_disabled_needs_ttc_back_on(sp2: Door) -> None:
 def test_set_from_disabled_that_stays_disabled_snaps_back(
     sp2: Door, state: int, label: str
 ) -> None:
-    """The limit reads back but auto close stays off (either disabled state): warn, the select
-    goes back to Off, and nothing is sent again."""
+    """A limit that reads back while TTC stays disabled warns and snaps back to Off."""
     idle(sp2, DISABLED)
     m, t0 = sp2.mark(), sp2.now
     set_and_read_back(sp2, 300, 300).wait(REPLY_MS).ttc_state(state).wait(60000)
@@ -399,8 +389,7 @@ def test_set_refused_unless_the_door_is_closed_and_still(
 
 
 def test_set_refused_while_a_door_command_waits(sp2: Door) -> None:
-    """The door reports closed, but an Open just went out and its release waits: the door is
-    about to move, so no limit."""
+    """No limit while an Open's release waits to go out."""
     idle(sp2)
     sp2.open()
     m = sp2.mark()
@@ -439,8 +428,7 @@ def test_set_refused_while_the_ttc_state_is_unknown(sp2: Door) -> None:
 
 
 def test_set_refused_while_the_motor_runs(sp2: Door) -> None:
-    """MOTOR_ON from a move started elsewhere, its status report not here yet. Not every opener
-    sends it, so it only adds to the door check."""
+    """No limit while MOTOR_ON says the motor runs."""
     idle(sp2).sp2_motor_on()
     m = sp2.mark()
     sp2.ttc_set_limit(300)
@@ -456,8 +444,7 @@ def test_set_refused_while_holding(sp2: Door) -> None:
 
 
 def test_set_refused_once_an_open_went_out(sp2: Door) -> None:
-    """The Open's press and release went out but the opener has not reported yet: the door is
-    taken as opening."""
+    """No limit after an Open went out and before the opener reports."""
     idle(sp2)
     sp2.open().wait(500)
     m = sp2.mark()
@@ -465,8 +452,7 @@ def test_set_refused_once_an_open_went_out(sp2: Door) -> None:
     assert_refused(sp2, m, "W TTC limit not sent: the door is OPENING")
 
 
-# Checked again just before the limit goes out: a door command can overtake it in the queue, and
-# the TTC state can change while it waits. Only the limit is dropped; nothing is resent
+# Checked again at send: only the limit is dropped, nothing is resent
 
 
 def test_queued_set_dropped_when_an_open_goes_out_first(sp2: Door) -> None:
@@ -491,8 +477,7 @@ def test_queued_set_dropped_when_the_motor_starts(sp2: Door) -> None:
 
 
 def test_dropped_set_leaves_no_busy_line_behind(sp2: Door) -> None:
-    """A set that waited on a busy line and is then dropped empties the queue: the next packet,
-    long after, survives one collision instead of being flushed as a 10 s stuck line."""
+    """A dropped set leaves no busy line to flush the next packet."""
     idle(sp2).line_busy()
     # The countdown first, so Counting queues no countdown query: the set is all that is queued
     sp2.ttc_set_limit(300).wait(100).ttc_countdown(600).ttc_state(COUNTING).wait(15000)
@@ -521,9 +506,7 @@ def test_queued_set_dropped_when_counting_starts(
 
 
 def test_other_limit_query_does_not_confirm_early(sp2: Door) -> None:
-    """A limit query someone else queued right behind the set (here, a wall control's set seen on
-    the line) goes out first; its reply is shown but decides nothing. Only the read-back,
-    CONFIRM_MS after the set, does."""
+    """Another limit query's reply before the read-back decides nothing."""
     idle(sp2)
     m, t0 = sp2.mark(), sp2.now
     sp2.ttc_set_limit(300).ttc_set_limit_seen(600).wait(150 + REPLY_MS).ttc_limit(600)

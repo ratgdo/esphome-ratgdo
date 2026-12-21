@@ -1,7 +1,5 @@
-"""Security+ 2.0 "Auto close at" text sensor with the real Secplus2Door and TtcCloseAt: when the
-opener will close, as the time component's clock plus the opener's countdown, in ISO 8601 UTC
-for Home Assistant's timestamp device class. Republished only when a countdown broadcast moves it
-by more than RESYNC_S, and unknown (an empty text) once counting ends."""
+"""Security+ 2.0 "Auto close at": the clock plus the opener's countdown in ISO 8601 UTC,
+republished only when a broadcast moves it by more than RESYNC_S, unknown once counting ends."""
 
 from __future__ import annotations
 
@@ -29,8 +27,7 @@ from .door import (
 
 # 2026-12-20T21:40:13Z
 NOW = int(datetime(2026, 12, 20, 21, 40, 13, tzinfo=UTC).timestamp())
-# The opener's countdown broadcasts, as one counted down 5 minutes on the bench: count and
-# seconds after the first (12:23:09 to 12:28:26 HST); its "minute" is about 63.5 s
+# A 5 minute countdown measured on the bench: count, seconds after the first
 MEASURED_5_MIN = [(300, 0), (240, 63), (180, 126), (120, 190), (60, 253), (0, 317)]
 
 
@@ -61,8 +58,7 @@ def test_counting_start_publishes_the_close_time(sp2: Door) -> None:
 
 
 def test_lost_counting_report_publishes_counting_and_the_close_time(sp2: Door) -> None:
-    """The opener's Counting report lost on the line: the countdown alone shows Counting and the
-    close time, the next broadcast republishes neither, and leaving Counting clears it."""
+    """A countdown with the Counting report lost publishes Counting and the close time once."""
     ttc_report(sp2.set_clock(NOW), READY)  # a second passes
     m = sp2.mark()
     sp2.ttc_countdown(600)
@@ -80,8 +76,7 @@ def test_lost_counting_report_publishes_counting_and_the_close_time(sp2: Door) -
 
 
 def test_measured_countdown_publishes_once_and_on_time(sp2: Door) -> None:
-    """The first value is within RESYNC_S of when the count reached 0, and no broadcast after it
-    moves it by more."""
+    """The bench's measured countdown publishes once, within RESYNC_S of the close."""
     # A second passes: the first broadcast comes at NOW
     ttc_report(sp2.set_clock(NOW - 1), READY)
     m = sp2.mark()
@@ -166,8 +161,7 @@ def test_countdown_published_while_counting(sp2: Door) -> None:
 
 
 def test_counting_asks_for_an_unknown_countdown(sp2: Door) -> None:
-    """Counting with no countdown known (it was read before the state, or never): ask once
-    rather than wait up to a minute for the opener's next broadcast."""
+    """Counting with no countdown known asks for it once."""
     ttc_report(sp2, READY)
     m = sp2.mark()
     sp2.ttc_state(COUNTING).wait(REPLY_MS).ttc_countdown(240).wait(60000)
@@ -177,9 +171,7 @@ def test_counting_asks_for_an_unknown_countdown(sp2: Door) -> None:
 
 
 def test_countdown_before_counting_is_counting_starting(sp2: Door) -> None:
-    """The opener sends its first countdown about 0.2 s before it reports Counting: Counting and
-    the countdown shown at once, with no warning and no query, and the Counting report then
-    changes and asks for nothing."""
+    """A countdown just before Counting shows Counting at once, with no warning or query."""
     ttc_report(sp2, READY)
     m = sp2.mark()
     sp2.ttc_countdown(300).wait(200).ttc_state(COUNTING).wait(1000)
@@ -196,9 +188,7 @@ def test_countdown_unknown_once_counting_ends(sp2: Door) -> None:
 
 
 def test_countdown_while_holding_is_counting_starting(sp2: Door) -> None:
-    """The opener does not count while holding, so the hold ended (a wall control released it):
-    Counting and the countdown are shown as when Ready, with no warning and no state query, which
-    would go out just before the opener's own check (the read-back of Counting comes later)."""
+    """A countdown while Holding shows Counting, with no query before the read-back."""
     ttc_report(sp2, HOLDING)
     m = sp2.mark()
     sp2.ttc_countdown(240).wait(COUNTING_CHECK_MS - 1)

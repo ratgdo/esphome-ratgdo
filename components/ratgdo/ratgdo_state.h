@@ -181,55 +181,35 @@ inline constexpr bool ttc_is_disabled(TtcState state)
 {
     return state == TtcState::TTC_DISABLED || state == TtcState::TTC_INITIALIZING_DISABLED;
 }
-// A countdown the hub shows: any while Counting, and a nonzero one while Ready or Holding. The
-// opener sends its first countdown about 0.2 s before it reports Counting, and it does not count
-// while holding, so there the hold has ended
+// The opener's first countdown comes about 0.2 s before it reports Counting; one while Holding ends the hold
 inline constexpr bool ttc_countdown_shown(TtcState state, uint16_t seconds)
 {
     return state == TtcState::TTC_ENABLED_COUNTING
         || (seconds != 0 && (state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_HOLDING));
 }
 
-// The auto close times the "Auto close time" select offers, in its option order (the options in
-// select/__init__.py; TTC_LIMIT_OPTION_MINUTES in ratgdo_state.cpp). The first is Off, which
-// disables TTC. These are the only limits ratgdo sends
+// The select's times, Off first, as in select/__init__.py: the only limits ratgdo sends
 static constexpr uint8_t TTC_LIMIT_OPTION_COUNT = 9;
-// The select's last option, "Other": shown for a limit set elsewhere (a wall control) that is
-// none of the times, so the select never shows a time the opener does not have. Picking it sends
-// nothing
+// "Other", last: a limit set elsewhere that is none of the times; picking it sends nothing
 static constexpr uint8_t TTC_LIMIT_OPTION_OTHER = TTC_LIMIT_OPTION_COUNT;
-// ttc_limit_option_shown(): nothing to show yet
 static constexpr uint8_t TTC_LIMIT_OPTION_NONE = TTC_LIMIT_OPTION_OTHER + 1;
 // An option's seconds; TTC_SECONDS_UNKNOWN past the last
 uint16_t ttc_limit_option_seconds(size_t index);
-// Whether these seconds are one of the options
 bool ttc_limit_is_option(uint16_t seconds);
-// The option the select shows: Off whenever TTC is disabled (either disabled state; the opener can
-// keep a limit while disabled) or the limit is 0, the time that is exactly the limit, otherwise
-// TTC_LIMIT_OPTION_OTHER. TTC_LIMIT_OPTION_NONE (nothing shown) until both the state and the limit
-// are known, unless the state is disabled
+// Off while disabled (the opener can keep a limit then), NONE until state and limit are known
 size_t ttc_limit_option_shown(TtcState state, uint16_t seconds);
 
-// The "Auto close at" text sensor's value: when the opener will close, as its countdown and the
-// clock give it, in ISO 8601 UTC ("2026-12-20T21:45:13+00:00"), which Home Assistant shows as a
-// time (device_class timestamp). A numeric sensor would not do: it is a float32 on the API, about
-// 128 s steps for epoch seconds
+// "Auto close at" in ISO 8601 UTC for a timestamp text sensor; a numeric sensor's float32 would
+// round epoch seconds to 128 s steps
 class TtcCloseAt {
 public:
-    // The text and its terminator
     static constexpr size_t TEXT_SIZE = 26;
-    // A countdown broadcast this close to the time shown moves nothing (the opener sends one about
-    // every 63 s, and the seconds it reports are rounded)
+    // A broadcast this close to the time shown republishes nothing
     static constexpr uint32_t RESYNC_S = 2;
-    // The opener's countdown runs slow: 60 counts take about 63.5 s. Measured on a Sec+2 opener's
-    // 5 minute countdown, broadcasts 300, 240 ... 0 came 63 to 64 s apart, 317 s in all; a 1 minute
-    // one took 63 s. The close time scales the count by this, so the first value is right and the
-    // broadcasts after it stay within RESYNC_S: seconds = counts * COUNT_S_NUM / COUNT_S_DEN
+    // The opener's count runs slow: a 5 minute countdown took 317 s (broadcasts 63 to 64 s apart)
     static constexpr uint32_t COUNT_S_NUM = 127; // 63.5 s
     static constexpr uint32_t COUNT_S_DEN = 120; // per 60 counts
-    // A countdown (TTC_SECONDS_UNKNOWN when not counting) at clock now (the system clock, which a
-    // time component sets; before that it reads 1970). True when text has something to publish:
-    // the close time, or an empty text for unknown, which Home Assistant shows as unknown
+    // True when text has something to publish: the close time, or empty (unknown) when not counting
     bool update(uint16_t countdown, time_t now, char (&text)[TEXT_SIZE]);
 
 protected:

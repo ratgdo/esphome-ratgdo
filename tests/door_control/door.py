@@ -15,8 +15,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 COMPONENT = ROOT / "components" / "ratgdo"
 HERE = Path(__file__).resolve().parent
-# The installed esphome package's core files the tests build with: progmem.h, and the calendar
-# math in time.cpp that "Auto close at" formats its time with
+# The installed esphome package's core files the tests build with
 ESPHOME_CORE = Path(esphome.__file__).resolve().parent / "core"
 ESPHOME_REAL = ("progmem.h", "time.h", "time_utc.h", "time.cpp")
 
@@ -133,9 +132,7 @@ _REAL_HEADERS_LOCK = threading.Lock()
 
 
 def real_headers(out_dir: Path) -> Path:
-    """The include folder with only ESPHOME_REAL, copied once however many builds run in
-    parallel, so no compiler reads it while another build rewrites it. Any other header the stubs
-    lack fails as not found."""
+    """The ESPHOME_REAL headers, copied once so parallel builds never read a half-written one."""
     real = out_dir / "esphome_real"
     core = real / "esphome" / "core"
     with _REAL_HEADERS_LOCK:
@@ -741,8 +738,7 @@ class Door:
         return [f"{e.t - start} {_tx_text(e, codes)}" for e in self.since(mark, "tx")]
 
     def published(self, mark: int = 0) -> list[str]:
-        """What the entities published since mark; for TTC: "ttc <state>" (the text sensor and
-        hold switch), "limit <s>", "countdown <s>" and "select <minutes>" (0 for Off)."""
+        """What the entities published since mark: "ttc <state>", "limit <s>", "countdown <s>", "select <min>"."""
         return [e.text for e in self.since(mark, "publish")]
 
     def sent(self, mark: int = 0) -> list[str]:
@@ -800,15 +796,13 @@ TTC_WALL_CONTROL_ACK = 0x01
 TTC_RELAYED_QUERY_MS = 500
 # ratgdo answers the opener's auto close check this long after it
 TTC_ANSWER_DELAY_MS = 300
-# Counting taken from a countdown is read back once, this long after the countdown or the
-# opener's check that follows it
+# Counting taken from a countdown is read back this long after it or the check
 TTC_COUNTING_CHECK_MS = 800
 # A check left unanswered this soon after a countdown warns
 TTC_COUNTDOWN_RECENT_MS = 70000
 # A limit request reads the limit back this long after its packet went out
 TTC_READ_BACK_MS = 1500
-# TtcCloseAt: a broadcast moving the close time by no more than this republishes nothing, and
-# the opener's count runs at 63.5 s per 60 (seconds = counts * NUM / DEN)
+# TtcCloseAt: the republish threshold, and seconds = counts * NUM / DEN
 TTC_CLOSE_AT_RESYNC_S = 2
 TTC_COUNT_S_NUM = 127
 TTC_COUNT_S_DEN = 120
@@ -929,9 +923,7 @@ def ttc_names(door: Door, mark: int) -> list[str]:
 
 
 def ttc_report(door: Door, state: int) -> Door:
-    """The opener reports this TTC state. A Counting report asks for the countdown, so the opener
-    answers that too (4 minutes left), and later Counting reports ask nothing. Then the line is
-    left quiet for a second."""
+    """The opener reports this TTC state (Counting also answers the countdown query), then a quiet second."""
     door.ttc_state(state).wait(TTC_REPLY_MS)
     if state == TTC_ENABLED_COUNTING:
         door.ttc_countdown(240)

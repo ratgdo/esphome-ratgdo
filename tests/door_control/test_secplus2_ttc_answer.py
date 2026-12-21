@@ -1,10 +1,6 @@
-"""Security+ 2.0 auto close check with the real Secplus2Door: when counting starts the opener asks
-for the TTC state on its own (before it reports Counting), asks again about 10 s before the
-countdown ends if nothing answered, and turns auto close off when no TTC wall control answers.
-ratgdo answers as a wall control does (TTC_STATE byte1 0x01), DELAY_MS after the check and only
-if no wall control answered meanwhile, only while Counting, and never to its own query passed on
-by the opener. Timings are from a paired 880LMW: the opener's countdown at T, its check at
-T+77 ms, Counting at T+173 ms and the wall control's answer at T+225 ms."""
+"""Security+ 2.0: ratgdo answering the opener's auto close check as a wall control. Timings
+are from a paired 880LMW: countdown at T, check at T+77 ms, Counting at T+173 ms, its answer
+at T+225 ms."""
 
 from __future__ import annotations
 
@@ -37,8 +33,7 @@ PANEL_MS = 148
 
 
 def test_retry_check_near_zero_is_answered(sp2: Door) -> None:
-    """The opener's second check, about 10 s before the countdown ends, when the first went
-    unanswered."""
+    """The opener's second check, about 10 s before zero, is answered."""
     ttc_report(sp2, COUNTING)
     m = sp2.mark()
     sp2.ttc_check().wait(1000)
@@ -64,8 +59,7 @@ def test_wall_control_answer_inside_the_window_suppresses_ours(sp2: Door) -> Non
 
 
 def test_earlier_wall_control_answer_does_not_block_a_later_check(sp2: Door) -> None:
-    """A wall control answered one check, then went away (unpaired after a flash): the next
-    check is answered, so auto close keeps working."""
+    """A wall control that answered once and then went away does not block a later answer."""
     ttc_report(sp2, COUNTING)
     sp2.ttc_check().wait(PANEL_MS).ttc_state(ACK).wait(60000)
     m = sp2.mark()
@@ -105,8 +99,7 @@ def test_check_while_not_counting_is_not_answered(sp2: Door, state: int) -> None
 
 
 def test_check_when_hold_released_is_answered(sp2: Door) -> None:
-    """A check that came while Holding is answered when Counting follows inside the window:
-    counting starting is when the opener checks."""
+    """A check while Holding is answered when Counting follows inside the wait."""
     ttc_report(sp2, HOLDING)
     m = sp2.mark()
     sp2.ttc_check().wait(COUNTING_MS).ttc_state(COUNTING).wait(1000)
@@ -114,8 +107,7 @@ def test_check_when_hold_released_is_answered(sp2: Door) -> None:
 
 
 def test_own_query_passed_on_is_not_answered(sp2: Door) -> None:
-    """ratgdo's own TTC_GET_STATE comes back from the opener with its id about 160 ms later,
-    before its Counting reply: that is no check."""
+    """ratgdo's own query, relayed by the opener about 160 ms later, is not answered."""
     ttc_report(sp2, COUNTING)
     m = sp2.mark()
     sp2.ttc_hold(False).wait(160).ttc_check().wait(35).ttc_state(COUNTING).wait(60000)
@@ -124,8 +116,7 @@ def test_own_query_passed_on_is_not_answered(sp2: Door) -> None:
 
 @pytest.mark.parametrize("wraps", [1, 2, 3])
 def test_check_a_16_bit_wrap_after_our_query_is_answered(sp2: Door, wraps: int) -> None:
-    """A check exactly wraps * 65536 ms after ratgdo's own query is the opener's own, not that
-    query passed on: a 16-bit timestamp would take it for one and leave it unanswered."""
+    """A check a 16-bit wrap after ratgdo's query is not taken for its relay."""
     ttc_report(sp2, COUNTING)
     sp2.ttc_hold(False).wait(100).ttc_state(COUNTING)
     query = sp2.since(0, "tx")[-1]  # the hold request's state query
@@ -153,8 +144,7 @@ def test_wall_control_ack_is_not_a_state(sp2: Door) -> None:
 
 
 def countdown_start(door: Door) -> Door:
-    """The opener starting to count, as it does on the wire: the countdown, its check 77 ms later,
-    then Counting COUNTING_MS after the check."""
+    """The opener starting to count: the countdown, its check 77 ms later, then Counting."""
     return (
         door.ttc_countdown(60)
         .wait(77)
@@ -182,9 +172,7 @@ def test_wall_control_answer_at_countdown_start_suppresses_ours(sp2: Door) -> No
 
 
 def test_countdown_start_after_a_hold_release_is_answered(sp2: Door) -> None:
-    """A wall control released the hold, so ratgdo still shows Holding when the opener starts
-    counting: the countdown, the opener's check 77 ms later, then Counting. No state query of
-    ratgdo's goes out in between, so the check is not taken for that query passed on."""
+    """Counting starting while ratgdo still shows Holding is answered, with no state query."""
     ttc_report(sp2, HOLDING)
     t0 = sp2.now
     m = sp2.mark()
@@ -196,9 +184,7 @@ def test_countdown_start_after_a_hold_release_is_answered(sp2: Door) -> None:
 
 @pytest.mark.parametrize("state", [READY, HOLDING])
 def test_check_answered_when_the_counting_report_is_lost(sp2: Door, state: int) -> None:
-    """On the bench the opener's Counting report was lost in garbage on the line just after its
-    check: the countdown before the check says counting started, so the check is still answered
-    and the opener does not turn auto close off at zero."""
+    """With the Counting report lost, the countdown before the check still gets it answered."""
     ttc_report(sp2, state)
     t0 = sp2.now
     m = sp2.mark()
@@ -227,15 +213,13 @@ def test_zero_countdown_while_ready_answers_nothing(sp2: Door) -> None:
 
 
 def counting_guessed(door: Door) -> Door:
-    """Counting taken from the countdown, the opener's check 77 ms later, and its Counting report
-    lost."""
+    """The countdown, the opener's check 77 ms later, and no Counting report."""
     return door.ttc_countdown(60).wait(77).ttc_check()
 
 
 @pytest.mark.parametrize(("reply", "label"), [(HOLDING, "Holding"), (READY, "Ready")])
 def test_guessed_counting_is_read_back(sp2: Door, reply: int, label: str) -> None:
-    """Counting taken from a countdown is a guess: with no report from the opener, the state is
-    read once, COUNTING_CHECK_MS after the check, and the reply ends the guess."""
+    """Counting taken from a countdown is read back once, and the reply ends it."""
     ttc_report(sp2, READY)
     t0 = sp2.now
     m = sp2.mark()
@@ -250,8 +234,7 @@ def test_guessed_counting_is_read_back(sp2: Door, reply: int, label: str) -> Non
 
 
 def test_guessed_counting_read_back_waits_out_the_window(sp2: Door) -> None:
-    """The read-back goes out at least RELAYED_MS after ratgdo's answer, so it can not be taken
-    for the opener's check, nor the opener's check for it."""
+    """The read-back goes out at least RELAYED_MS after ratgdo's answer."""
     ttc_report(sp2, READY)
     t0 = sp2.now
     m = sp2.mark()
@@ -270,8 +253,7 @@ def test_counting_report_cancels_the_read_back(sp2: Door) -> None:
 
 
 def test_read_back_relayed_is_not_answered(sp2: Door) -> None:
-    """The opener passes the read-back query on about 160 ms later: taken for that, not for a
-    check, so nothing more is answered."""
+    """The opener's relay of the read-back query is not answered."""
     ttc_report(sp2, READY)
     m = sp2.mark()
     counting_guessed(sp2).wait(COUNTING_CHECK_MS + 160).ttc_check().wait(60000)
@@ -293,8 +275,7 @@ def test_guessed_counting_read_back_is_not_resent(sp2: Door) -> None:
 def test_unanswered_check_after_a_countdown_warns(
     sp2: Door, state: int, label: str
 ) -> None:
-    """The opener counted a moment ago and ratgdo does not show Counting: its report may be lost,
-    and unanswered the opener turns auto close off at zero."""
+    """A check left unanswered soon after a countdown warns."""
     ttc_report(sp2, COUNTING).ttc_countdown(240).wait(1000)
     ttc_report(sp2, state).wait(30000)
     m = sp2.mark()
@@ -369,9 +350,7 @@ def test_answer_waiting_while_still_counting_goes_out(sp2: Door) -> None:
 
 
 def test_check_after_a_countdown_inside_the_relay_window_is_answered(sp2: Door) -> None:
-    """Hold turned off from ratgdo, as on the bench: ratgdo's state query at 0, the opener's
-    Holding reply at +163 ms (ratgdo's hold toggle follows), its countdown at +377 ms, its own check at +401 ms, Counting at +475 ms, no wall control. The
-    countdown came after the query, so the check is the opener's own, not the query passed on."""
+    """Hold off from ratgdo: the opener's check after a countdown, inside the relay window, is answered."""
     ttc_report(sp2, HOLDING)
     q = sp2.mark()
     sp2.ttc_hold(False).wait(20)
@@ -397,9 +376,7 @@ def test_relayed_query_is_logged(sp2: Door) -> None:
 
 
 def test_broadcast_between_our_query_and_its_relay_keeps_the_window(sp2: Door) -> None:
-    """While counting, ratgdo's own state query (a hold request), then the opener's periodic
-    countdown broadcast, then its relay of that query about 160 ms after it: still the query
-    passed on, not answered. Only a countdown that starts counting ends the window."""
+    """A countdown while counting does not end the relay window of ratgdo's query."""
     ttc_report(sp2, COUNTING)
     q = sp2.mark()
     sp2.ttc_hold(True).wait(20)
@@ -414,8 +391,7 @@ def test_broadcast_between_our_query_and_its_relay_keeps_the_window(sp2: Door) -
 
 
 def test_two_checks_behind_a_busy_line_send_one_answer(sp2: Door) -> None:
-    """The opener checks twice, more than DELAY_MS apart, while the line is busy: both answers
-    queue, and once the line frees only one goes out."""
+    """Two answers queued behind a busy line send only one."""
     ttc_report(sp2, COUNTING)
     m = sp2.mark()
     sp2.line_busy().ttc_check().wait(DELAY_MS + 100).ttc_check().wait(DELAY_MS + 100)
@@ -424,8 +400,7 @@ def test_two_checks_behind_a_busy_line_send_one_answer(sp2: Door) -> None:
 
 
 def answer_left_over_from_a_hold(door: Door) -> int:
-    """ratgdo's answer queued behind a busy line, then Holding and Counting again and a new check
-    from the opener, all before the line frees (at +100 ms). Returns when the new check came."""
+    """An answer queued behind a busy line, then Holding, Counting and a new check; returns at the check."""
     answer_waiting(door).ttc_state(HOLDING).ttc_state(COUNTING)
     t1 = door.now
     door.ttc_check().wait(100).line_busy(False)

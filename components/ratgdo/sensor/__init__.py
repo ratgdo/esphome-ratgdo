@@ -52,8 +52,7 @@ TYPES = {
     "paired_devices_keypads": _Type("Paired Keypads", cg.uint8),
     "paired_devices_wall_controls": _Type("Paired Wall Controls", cg.uint8),
     "paired_devices_accessories": _Type("Paired Accessories", cg.uint8),
-    # The opener's auto close limit in seconds: Security+ 2.0 only, and unknown (NAN) until the
-    # opener reports it
+    # Security+ 2.0 only
     CONF_TTC_LIMIT: _Type("TTC Limit", cg.uint16),
 }
 
@@ -62,7 +61,7 @@ PUBLISHERS = {
     key: cg.HubFunction(key, cg.void, [(sensor_type.value_type, "value")])
     for key, sensor_type in TYPES.items()
 }
-# The auto close time select adds to ttc_limit's as well, so that one is shared
+# Shared with the auto close time select
 PUBLISHERS[CONF_TTC_LIMIT] = TTC_LIMIT_PUBLISHER
 # The distance sensor keeps its class (it reads the vl53l4cx in setup()) and is fed the same way
 PUBLISHERS[CONF_DISTANCE] = cg.HubFunction("distance", cg.void, [(cg.int16, "value")])

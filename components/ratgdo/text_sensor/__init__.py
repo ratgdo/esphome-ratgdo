@@ -21,13 +21,10 @@ from .. import (
 DEPENDENCIES = ["ratgdo"]
 
 CONF_TYPE = "type"
-# Security+ 2.0: when the opener will auto close, from its countdown and the system clock (set by
-# a time component), as a UTC timestamp Home Assistant shows as a time; unknown while it is not
-# counting, and without a time component
+# Security+ 2.0: when the opener will auto close; unknown while not counting or without a clock
 CONF_TTC_CLOSE_AT = "ttc_close_at"
 TtcStateLabels = ratgdo_ns.TtcStateLabels
-# The whole TtcState byte (0x00 to 0x0E); 0x0F and anything past the table shows Unknown (0). The
-# hub only passes decoded states: a wall control's 0x01 answer never reaches the publisher
+# The whole TtcState byte; anything past the table shows Unknown
 TTC_STATE_FIELD = cg.RegisterField(register=0, mask=0x0F, on=())
 CONF_CLOSE_AT_ID = "close_at_id"
 publish_ttc_close_at = ratgdo_ns.publish_ttc_close_at
@@ -89,8 +86,7 @@ async def to_code(config: ConfigType) -> None:
         table=TtcStateLabels,
         fallback=0,
     )
-    # Unknown at boot, so the web server and logs show a state before the first report; the first
-    # report still publishes, since the change tracker starts unset
+    # Unknown at boot; the first report still publishes, the change tracker starts unset
     ENTITY_SETUP.add(
         hub,
         sensor.publish_state(cg.RawExpression(f"{TtcStateLabels}::get_progmem_str(0)")),

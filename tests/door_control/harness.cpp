@@ -379,8 +379,7 @@ namespace ratgdo {
             this->protocol_.ratgdo_ = this;
             this->door_state.subscribe([](DoorState s) { event("state %s", DoorState_to_string(s)); });
 #ifdef PROTOCOL_SECPLUSV2
-            // The state text sensor, the limit sensor and the select, which follows both as
-            // publish_ttc_limit_option() shows it ("publish select <minutes>", 0 for Off)
+            // The state text sensor, the limit sensor and the select
             this->ttc_state.subscribe([this](TtcState s) {
                 event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
                 this->select_event_(false);
@@ -389,8 +388,7 @@ namespace ratgdo {
                 event("publish limit %d", s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s));
                 this->select_event_(true);
             });
-            // The hub's countdown, and "Auto close at" as publish_ttc_close_at() shows it from the
-            // test's clock ("publish close_at <time>", or "unknown" for an empty text)
+            // The hub's countdown, and "Auto close at" from the test's clock
             this->ttc_countdown.subscribe([this](uint16_t s) {
                 event("publish countdown %d", s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s));
                 char text[TtcCloseAt::TEXT_SIZE];
@@ -422,8 +420,7 @@ namespace ratgdo {
         }
         size_t select_shown_ { TTC_LIMIT_OPTION_NONE };
         TtcCloseAt close_at_;
-        // The time component's clock: UTC epoch seconds when dc_set_clock() set it, moving on with
-        // the test's time; 0 until set
+        // UTC epoch seconds, moving with the test's time; 0 until dc_set_clock()
         uint32_t clock_epoch_ { 0 };
         uint32_t clock_set_ms_ { 0 };
         time_t clock_now_() const { return this->clock_epoch_ == 0 ? 0 : this->clock_epoch_ + (millis() - this->clock_set_ms_) / 1000; }

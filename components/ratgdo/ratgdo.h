@@ -329,7 +329,6 @@ public:
 
     // TTC (time-to-close)
     void set_ttc_hold(bool hold);
-    // Sets the auto close limit (0 turns auto close off); see Secplus2Door::set_ttc_limit()
     void set_ttc_limit(uint16_t seconds);
     // The "Auto close time" select's option
     void set_ttc_limit_option(size_t index) { this->set_ttc_limit(ttc_limit_option_seconds(index)); }

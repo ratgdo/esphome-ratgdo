@@ -89,8 +89,7 @@ def test_other_types_unaffected(
 
 
 def test_close_at_is_a_timestamp() -> None:
-    """Home Assistant shows a timestamp text sensor as a time. It takes no time_id: it reads the
-    system clock, which a time component sets."""
+    """A timestamp text sensor that reads the system clock, with no time_id."""
     config = TEXT_SENSOR_SCHEMA(
         {"type": "ttc_close_at", "name": "Auto close at", "ratgdo_id": "hub"}
     )

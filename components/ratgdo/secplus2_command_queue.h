@@ -50,7 +50,7 @@ public:
     size_t size() const { return this->count_; }
     const Command& operator[](size_t i) const { return this->entries_[i]; }
 
-    // Removes the queued commands of this type, with a log line each
+    // Logs each one removed
     void remove(CommandType type);
 
 protected:

@@ -92,11 +92,8 @@ public:
     DoorAction door_press_due(DoorAction action);
     // A door press the protocol transmitted, as door_press_due() was given it
     void door_press_sent(DoorAction action, uint32_t now);
-    // Why a setting that must not go out while the door may move cannot go now, or nullptr when the
-    // door is CLOSED and idle: the newest press still unanswered goes ahead of the report (an Open
-    // that went out reads OPENING), nothing waits behind a STOP, and the motor is not reported
-    // running (not every opener sends MOTOR_ON, so that only adds to the rest). When the door's
-    // state is why, it goes in *door. command_in_flight: the protocol has a door packet waiting
+    // Why the door may move (nullptr when CLOSED and idle), the door state in *door when that is why.
+    // An unanswered press counts ahead of the report; MOTOR_ON only adds, not every opener sends it
     const LogString* door_not_idle_reason(const LogString** door, bool command_in_flight);
     // How long a press counts as unanswered: a press and a STOP behind it take up to 2.2 s
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
