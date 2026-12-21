@@ -24,9 +24,6 @@ esphome:
 esp8266:
   board: d1_mini
   restore_from_flash: true
-  # ESPHome's early pin setup would drive the inverted UART TX pin high, which holds the opener's
-  # line low during boot and shuts off some wall controls (#891)
-  early_pin_init: false
 
 uart:
   tx_pin:

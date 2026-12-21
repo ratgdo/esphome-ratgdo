@@ -456,6 +456,9 @@ def validate_uart(config):
             "ESP8266 boards need a uart: block for the garage door opener since ESPHome 2026.12.0; "
             "re-import the board yaml from https://ratgdo.github.io/esphome-ratgdo/"
         )
+    # Before 2026.12.3 the TX pin held the opener's line low during boot, which shut off some
+    # wall controls (#891)
+    cv.require_esphome_version(2026, 12, 3)(config)
     if CONF_UART_ID not in config:
         config[CONF_UART_ID] = cv.use_id(uart.UARTComponent)(None)
     # The uart: block holds the same pins; ratgdo keeps them for the preamble and shutdown
