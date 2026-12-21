@@ -499,7 +499,9 @@ namespace ratgdo {
 #ifdef PROTOCOL_SECPLUSV2
         secplus2::DoorPressSent door_press_ { };
 #endif
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
         DoorState stopped_from_ { DoorState::UNKNOWN };
+#endif
         float door_pending_position_ { 0 };
         uint16_t position_sync_remaining_ { 0 };
 
@@ -544,7 +546,9 @@ namespace ratgdo {
         int8_t enc_last_dir_ { 0 };
         int8_t enc_travel_dir_ { 0 };
         int8_t enc_reverse_count_ { 0 };
+#ifdef PROTOCOL_DRYCONTACT
         int8_t enc_intended_dir_ { 0 };
+#endif
         DoorState protocol_door_state_ { DoorState::UNKNOWN };
         DoorState encoder_door_state_ { DoorState::UNKNOWN };
         uint32_t encoder_motion_onset_ms_ { 0 };
@@ -934,9 +938,9 @@ void dc_received(FakeHost* h, int state)
 void dc_pin_obstruction(FakeHost* h, int obstructed) { h->pin_obstruction(obstructed); }
 // One obstruction check, as obstruction_loop() makes it every 50 ms: line_high is what the line
 // reads when no pulse came. Whether the sensor read asleep
-int dc_obstruction_check(FakeHost* h, int beam_break, uint32_t pulses, int awake, int line_high)
+int dc_obstruction_check(FakeHost* h, uint32_t pulses, uint32_t elapsed_ms, int awake, int line_high)
 {
-    return h->obstruction_check(beam_break, pulses, awake, esphome::millis(), [line_high]() { return line_high != 0; });
+    return h->obstruction_check(pulses, elapsed_ms, awake, esphome::millis(), [line_high]() { return line_high != 0; });
 }
 // The obstruction state shown
 const char* dc_obstruction(FakeHost* h) { return ObstructionState_to_string(*h->obstruction_state); }

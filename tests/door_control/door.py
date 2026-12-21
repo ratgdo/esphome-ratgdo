@@ -224,7 +224,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_pin_obstruction": ([h, ctypes.c_int], None),
         "dc_obstruction": ([h], ctypes.c_char_p),
         "dc_obstruction_check": (
-            [h, ctypes.c_int, ctypes.c_uint32, ctypes.c_int, ctypes.c_int],
+            [h, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int, ctypes.c_int],
             ctypes.c_int,
         ),
         "dc_sp1_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
@@ -514,7 +514,7 @@ class Door:
         for _ in range(ms // 50):
             self.wait(50)
             self._call(
-                self.lib.dc_obstruction_check, 0, pulses, int(awake), int(line_high)
+                self.lib.dc_obstruction_check, pulses, 50, int(awake), int(line_high)
             )
         return self
 

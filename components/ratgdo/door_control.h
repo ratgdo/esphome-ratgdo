@@ -67,8 +67,7 @@ class DoorControl {
 protected:
     // The protocol's class, for its DoorControl hooks (the "DoorControl hooks" in Secplus1Door,
     // Secplus2Door and DryContactDoor). Host is not complete here: the type is looked up where a
-    // definition or a member's requires-clause uses it, so its constants select code with if
-    // constexpr, and members with requires(...), which exist only for the protocols that meet it
+    // definition uses it, so its constants select code with if constexpr
     template <typename H = Host>
     using protocol_t = decltype(H::protocol_);
 
@@ -97,14 +96,15 @@ public:
     void received(const ObstructionState obstruction_state);
     // A beam pin reading; a clear one (pulses) shows the sensor is wired
     void pin_obstruction(bool obstructed);
-    // One obstruction check from obstruction_loop() at now: beam_break is dry contact's rate check,
-    // line_high reads the line when no pulse came. Returns whether the sensor read asleep
+    // One obstruction check from obstruction_loop() at now: pulses counted over elapsed_ms, awake when
+    // the sensor has not read asleep for the last ASLEEP_SETTLE_MS, and line_high reads the line when
+    // no pulse came. Returns whether the sensor read asleep
     template <typename ReadLine>
-    bool obstruction_check(bool beam_break, uint32_t pulses, bool awake, uint32_t now, ReadLine&& line_high)
+    bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, bool awake, uint32_t now, ReadLine&& line_high)
     {
         protocol_t<>::obstruction_checked(*this->host_(), now);
         bool asleep = false;
-        if (beam_break) {
+        if (this->host_()->protocol_.beam_break(pulses, elapsed_ms, awake)) {
             this->pin_obstruction(true);
         } else if (pulses > OBSTRUCTION_PULSES_LOWER_LIMIT) {
             this->pin_obstruction(false);
