@@ -317,7 +317,7 @@ def test_a_dip_after_the_encoder_counts_the_reversal_is_a_beam_break(dc: Door) -
         m
     )
     assert dc.beam_break(10), dc.trace(m)
-    dc.obstruction()  # obstruction_loop() publishes the beam break
+    dc.trip_obstruction()  # obstruction_loop() publishes the beam break
     dc.wait(150).steps(45, +1, 150)
     dc.soft_stop(+1, early=1)
     dc.wait(6000)
@@ -346,7 +346,7 @@ def test_a_beam_break_holds_after_the_reversal_reads_opening(dry: Door) -> None:
     learn(dry)
     leave_open(dry)
     assert checks(dry, [10]) == [True]
-    dry.obstruction()  # obstruction_loop() publishes the beam break
+    dry.trip_obstruction()  # obstruction_loop() publishes the beam break
     assert dry.state == "OPENING"
     assert checks(dry, [10] * 15) == [True] * 15
     assert checks(dry, [RATE] * 40) == [False] * 40
@@ -361,7 +361,7 @@ def test_a_beam_break_holds_after_the_encoder_counts_the_reversal(dc: Door) -> N
     m = dc.mark()
     dc.close().steps(4, -1, 300)
     assert checks(dc, [10]) == [True]
-    dc.obstruction()  # obstruction_loop() publishes the beam break
+    dc.trip_obstruction()  # obstruction_loop() publishes the beam break
     dc.steps(3, +1, 150)
     assert dc.state == "OPENING", dc.trace(m)
     assert checks(dc, [10] * 10) == [True] * 10
@@ -380,7 +380,7 @@ def test_a_held_beam_break_ends_when_the_door_rests_so_a_slower_sensor_is_learne
     learn(dry, rate=10)
     leave_open(dry)
     assert checks(dry, [5]) == [True]
-    dry.obstruction()  # obstruction_loop() publishes the beam break
+    dry.trip_obstruction()  # obstruction_loop() publishes the beam break
     assert checks(dry, [5] * 5) == [True] * 5
     m = dry.mark()
     dry.open_limit(True)
@@ -390,7 +390,7 @@ def test_a_held_beam_break_ends_when_the_door_rests_so_a_slower_sensor_is_learne
     leave_open(dry)
     m = dry.mark()
     assert checks(dry, [1]) == [True]
-    dry.obstruction()
+    dry.trip_obstruction()
     assert dry.states(m) == ["OPENING"], dry.trace(m)
 
 
@@ -405,7 +405,7 @@ def test_a_blockage_held_through_the_reversal_stays_obstructed_until_the_beam_re
     learn(dry)
     leave_open(dry)
     assert checks(dry, [10]) == [True]
-    dry.obstruction()  # obstruction_loop() publishes the beam break
+    dry.trip_obstruction()  # obstruction_loop() publishes the beam break
     assert dry.state == "OPENING"
     assert checks(dry, [10] * 30) == [True] * 30
     assert checks(dry, [RATE]) == [False]
@@ -424,7 +424,7 @@ def test_a_blockage_held_through_an_encoder_counted_reversal_stays_obstructed(
     m = dc.mark()
     dc.close().steps(4, -1, 300)
     assert checks(dc, [10]) == [True]
-    dc.obstruction()  # obstruction_loop() publishes the beam break
+    dc.trip_obstruction()  # obstruction_loop() publishes the beam break
     dc.steps(3, +1, 150)
     assert dc.state == "OPENING", dc.trace(m)
     held = []
@@ -451,7 +451,7 @@ def test_a_blockage_held_while_the_encoder_is_slow_to_count_the_reversal(
     m = dc.mark()
     dc.close().steps(4, -1, 300)
     assert checks(dc, [10]) == [True]
-    dc.obstruction()  # obstruction_loop() publishes the beam break
+    dc.trip_obstruction()  # obstruction_loop() publishes the beam break
     held = []
     for _ in range(3):  # one opposite step every 450 ms
         held += checks(dc, [10] * 9)
@@ -476,7 +476,7 @@ def test_a_slower_sensor_is_learned_while_the_encoder_counts_the_door_still_clos
     m = dc.mark()
     dc.close().steps(4, -1, 300)
     assert checks(dc, [10]) == [True]
-    dc.obstruction()  # obstruction_loop() publishes the beam break
+    dc.trip_obstruction()  # obstruction_loop() publishes the beam break
     held = []
     for _ in range(12):  # still closing, a step every 150 ms
         held += checks(dc, [10] * 3)
@@ -497,7 +497,7 @@ def test_a_blockage_held_through_a_coast_and_a_slow_reversal(
     m = dc.mark()
     dc.close().steps(4, -1, 300)
     assert checks(dc, [10]) == [True]
-    dc.obstruction()  # obstruction_loop() publishes the beam break
+    dc.trip_obstruction()  # obstruction_loop() publishes the beam break
     held = []
     for _ in range(coast):  # coasting down, a step every 150 ms
         held += checks(dc, [10] * 3)
@@ -532,7 +532,7 @@ def test_a_blockage_held_while_an_uncalibrated_encoder_is_slow_to_count_the_reve
     m = dc.mark()
     dc.close().steps(4, -1, 300)
     assert checks(dc, [10]) == [True]
-    dc.obstruction()  # obstruction_loop() publishes the beam break
+    dc.trip_obstruction()  # obstruction_loop() publishes the beam break
     held = []
     for _ in range(3):  # one opposite step every 450 ms
         held += checks(dc, [10] * 9)
@@ -554,7 +554,7 @@ def test_a_slower_sensor_is_learned_while_an_uncalibrated_encoder_counts_the_doo
     m = dc.mark()
     dc.close().steps(4, -1, 300)
     assert checks(dc, [10]) == [True]
-    dc.obstruction()  # obstruction_loop() publishes the beam break
+    dc.trip_obstruction()  # obstruction_loop() publishes the beam break
     held = []
     for _ in range(12):  # still closing, a step every 150 ms
         held += checks(dc, [10] * 3)

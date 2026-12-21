@@ -705,8 +705,9 @@ class Door:
         """The dry contact close limit switch input."""
         return self._call(self.lib.dc_dry_close_limit, int(reached))
 
-    def obstruction(self) -> Door:
-        """The dry contact obstruction sensor trips."""
+    def trip_obstruction(self) -> Door:
+        """The dry contact obstruction sensor trips, as the obstruction_state subscription passes
+        it on."""
         return self._call(self.lib.dc_dry_obstruction)
 
     def beam_break(self, pulses: int, elapsed_ms: int = 50, awake: bool = True) -> bool:
