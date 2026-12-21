@@ -442,6 +442,11 @@ void DoorControl<Host>::keep_moving_(DoorPending next)
         this->set_pending_(next); // behind a STOP on its way, whose second toggle is still to go
     } else {
         // Already moving as asked: a queued Security+ 1.0 toggle would turn it
+#ifdef RATGDO_USE_ENCODER
+        // The last press wins: the way it asked is the way to correct to, whatever an earlier
+        // press called off left behind
+        this->host_()->enc_intended_dir_ = next == DoorPending::OPEN ? 1 : -1;
+#endif
         this->sends_nothing_();
     }
 }
