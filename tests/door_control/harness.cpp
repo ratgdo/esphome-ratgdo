@@ -40,6 +40,7 @@
 
 #include "callbacks.h"
 #include "door_control.h"
+#include "door_protocol.h"
 #include "observable.h"
 #include "ratgdo_state.h"
 #include "text_sensor/ttc_close_at.h"
@@ -106,9 +107,7 @@ namespace ratgdo {
     [[maybe_unused]] const uint8_t PAIRED_DEVICES_UNKNOWN = 0xFF; // Security+ 2.0 sync
     const float DOOR_DELTA_UNKNOWN = -2.0;
 
-#ifndef PROTOCOL_SECPLUSV2
     static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
-#endif
     static constexpr float MIN_POSITION_MOVE_MS = 1000;
 
     struct __attribute__((packed)) RATGDOEncoderSettings {
@@ -372,6 +371,7 @@ namespace ratgdo {
 #else
 #error "no protocol selected"
 #endif
+    static_assert(DoorProtocolContract<FakeProtocol>, "The protocol's door class must provide every DoorControl hook (door_protocol.h)");
 
     struct FakeSensor {
         void publish_state(float) { }

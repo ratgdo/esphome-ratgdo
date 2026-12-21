@@ -14,6 +14,15 @@
 
 namespace esphome::ratgdo {
 
+// Whether DoorControl's press tracking (door_press_sent(), the real press_unanswered_()) is built:
+// it still follows PROTOCOL_SECPLUSV2 below until #866 moves it, and the protocol contract
+// (door_protocol.h) ties TRACKS_PRESS_ANSWERS to it
+#ifdef PROTOCOL_SECPLUSV2
+inline constexpr bool DOOR_CONTROL_TRACKS_PRESSES = true;
+#else
+inline constexpr bool DOOR_CONTROL_TRACKS_PRESSES = false;
+#endif
+
 // What DoorControl waits for after it sent a STOP. A STOP is only answered when the door reports
 // its next state (on encoder builds, when the stopped watchdog fires); until then:
 //   STOP      another Stop is dropped: on single-button openers a second pulse restarts the door
@@ -144,10 +153,6 @@ public:
     DoorState effective_door_state() { return this->effective_state_(); }
     // DoorControl holds a door command back: waiting for an earlier press's answer or the door to stop
     bool door_command_pending() { return this->host_()->door_pending_ != DoorPending::NONE; }
-    // How long a press counts as unanswered: a press and a STOP behind it take up to 2.2 s
-    static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
-    // How long what waits behind a STOP waits for the door to rest: past the STOP's answer window
-    static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
 #endif
 
 #ifdef RATGDO_USE_ENCODER

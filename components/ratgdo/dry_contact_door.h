@@ -2,6 +2,7 @@
 
 #ifdef PROTOCOL_DRYCONTACT
 
+#include "door_protocol.h"
 #include "ratgdo_state.h"
 
 namespace esphome::ratgdo::dry_contact {
@@ -51,6 +52,17 @@ public:
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
     // DryContact calls DoorControl::door_press_out() when a press goes out
     static constexpr bool REPORTS_PRESS_SENT = true;
+    // The wait behind a STOP starts when DoorControl queues what waits
+    static constexpr bool STOP_WAIT_FROM_SEND = false;
+    // Both from ENCODER_FITTED, the one switch for it. With an encoder (no limit switches) it is
+    // the only door state source, and its stopped watchdog ends every move and reports a door
+    // that stopped mid-travel. Without one, limit switches report only the ends: DoorControl
+    // takes the door as stopped when the wait behind a STOP ends, and ENCODER_ONLY_SOURCE is
+    // never read
+    static constexpr bool ENCODER_ONLY_SOURCE = ENCODER_FITTED;
+    static constexpr bool REPORTS_STOPS = ENCODER_FITTED;
+    // Presses are not matched to the reports that answer them
+    static constexpr bool TRACKS_PRESS_ANSWERS = false;
 
 protected:
     static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate

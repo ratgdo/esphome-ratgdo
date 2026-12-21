@@ -175,6 +175,7 @@ def build(variant: str, out_dir: Path) -> Path:
         f"-I{COMPONENT}",
         f"-I{real}",
         str(HERE / "harness.cpp"),
+        str(HERE / "contract_checks.cpp"),
         str(COMPONENT / "ratgdo_state.cpp"),
         str(COMPONENT / "ttc_limit_options.cpp"),
         str(COMPONENT / "text_sensor" / "ttc_close_at.cpp"),

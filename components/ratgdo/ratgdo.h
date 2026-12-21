@@ -27,6 +27,7 @@
 #include <utility>
 
 #include "door_control.h"
+#include "door_protocol.h"
 #include "macros.h"
 #include "observable.h"
 #include "protocol.h"
@@ -52,6 +53,9 @@ using ProtocolImpl = dry_contact::DryContact;
 #else
 #error "No ratgdo protocol selected"
 #endif
+namespace esphome::ratgdo {
+static_assert(DoorProtocolContract<ProtocolImpl>, "The protocol's door class must provide every DoorControl hook (door_protocol.h)");
+}
 
 // Observable subscriber counts — set by Python codegen via cg.add_define().
 // Missing defines are a build error to catch codegen issues early.
