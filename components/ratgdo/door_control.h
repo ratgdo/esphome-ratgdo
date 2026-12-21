@@ -123,16 +123,17 @@ public:
     }
 #ifdef PROTOCOL_SECPLUSV1
     // How long the opener's OBSTRUCTED answer counts once its polls stop: polls come every 750 ms,
-    // and a queued byte holding one off renews it (opener_poll_deferred())
+    // and a queued byte holding one off renews it (poll_slot_taken())
     static constexpr uint16_t OPENER_FRESH_MS = 2000;
     // The opener's answer to the wall panel's 0x39 poll, asked every poll cycle. Security+ 1.0
     // shows OBSTRUCTED when the beam pin or the opener's fresh answer says so, CLEAR when both clear
     void opener_obstruction(const ObstructionState obstruction_state);
     // The polls that renew the opener's answer stopped (a sync, or a 0x37 panel took over): forget it
     void drop_opener_obstruction();
-    // The emulated panel sent a queued byte in the 0x39 poll's place: the answer stays fresh
-    // until the poll goes out, however many bytes the queue holds it behind
-    void opener_poll_deferred();
+    // The emulated panel sent a queued byte in a poll's place, so the polls come a slot later: what
+    // waits behind a STOP waits from this slot for the polls that confirm its answer, and the
+    // opener's 0x39 answer stays fresh until its poll goes out
+    void poll_slot_taken();
 #endif
 
     void door_toggle();
