@@ -224,10 +224,11 @@ review and a passing host test suite (see _Rule zero_).
 
 Do not mark the PR ready yourself, and do not request
 reviewers from the agent session. The human who reviewed the
-change, flashed it to a board, confirmed it behaves correctly,
-and then flipped the PR out of draft is the one who routes
-it. If the operator has not yet completed the hardware test,
-the PR stays in draft, full stop.
+change, flashed it to a board when it changes firmware,
+confirmed it behaves correctly, and then flipped the PR out of
+draft is the one who routes it. If a PR changes firmware and the
+operator has not yet completed the hardware test, the PR stays
+in draft, full stop.
 
 ### 3. Disclose the agent, do not advertise it
 
