@@ -214,6 +214,77 @@ def test_wall_button_reversal_from_an_end_after_a_calibrated_boot_reports_it(
     assert dc.states(m) == [case.leaving, case.returning, case.end], dc.trace(m)
 
 
+@pytest.mark.parametrize("pattern", [(1, 1, -1), (1, 1, 1, -1)], ids=["2-1", "3-1"])
+@pytest.mark.parametrize("case", END_STEPS)
+def test_jittering_wall_button_move_from_an_end_reports_it(
+    dc: Door, case: EndStep, pattern: tuple[int, ...]
+) -> None:
+    """A move whose encoder jitters one step back every few steps still travels: it is shown
+    within about 500 ms, and a Stop then goes out and stops it."""
+    dc.reverse(case.reverse)
+    dc.calibrated(at=case.at)
+    m = dc.mark()
+    start = dc.now
+    for _ in range(8):
+        for step in pattern:
+            dc.steps(1, step * case.away).wait(150)
+    states = dc.since(m, "state")
+    assert [e.text for e in states[:1]] == [case.leaving], dc.trace(m)
+    assert states[0].t - start <= 1000, dc.trace(m)
+    dc.stop()
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+    dc.steps(2, case.away, 150).wait(12000)
+    assert dc.state == "STOPPED", dc.trace(m)
+
+
+@pytest.mark.parametrize("case", END_STEPS)
+def test_two_lone_steps_from_an_end_show_motion_at_the_second(
+    dc: Door, case: EndStep
+) -> None:
+    """Two steps the same way, 6 s apart, are two steps from where the door sat: that is motion,
+    shown at the second step, and the door then stops off the end."""
+    dc.reverse(case.reverse)
+    dc.calibrated(at=case.at)
+    m = dc.mark()
+    dc.steps(1, case.away).wait(6000)
+    assert dc.states(m) == [], dc.trace(m)
+    dc.steps(1, case.away)
+    assert dc.states(m) == [case.leaving], dc.trace(m)
+    dc.wait(12000)
+    assert dc.states(m) == [case.leaving, "STOPPED"], dc.trace(m)
+
+
+@pytest.mark.parametrize("case", END_STEPS)
+def test_soft_start_from_an_end_is_shown_at_its_third_step(
+    dc: Door, case: EndStep
+) -> None:
+    """A door that starts slowly, 300 and 400 ms between its first steps, is shown at its third
+    step: 700 ms in and two steps from where it sat."""
+    dc.reverse(case.reverse)
+    dc.calibrated(at=case.at)
+    m = dc.mark()
+    dc.steps(1, case.away).wait(300).steps(1, case.away).wait(400)
+    assert dc.states(m) == [], dc.trace(m)
+    dc.steps(1, case.away)
+    assert dc.states(m) == [case.leaving], dc.trace(m)
+
+
+@pytest.mark.parametrize("case", END_STEPS)
+def test_move_after_a_step_back_to_an_end_times_from_its_own_start(
+    dc: Door, case: EndStep
+) -> None:
+    """The step back to where the door sat ends the motion wait, so a real move 3 s later waits
+    its own 500 ms: shown at its fifth 150 ms step, not its second."""
+    dc.reverse(case.reverse)
+    dc.calibrated(at=case.at)
+    m = dc.mark()
+    dc.steps(1, case.away).wait(6000).steps(1, -case.away).wait(3000)
+    dc.steps(4, case.away, 150)
+    assert dc.states(m) == [], dc.trace(m)
+    dc.wait(150).steps(1, case.away)
+    assert dc.states(m) == [case.leaving], dc.trace(m)
+
+
 @pytest.mark.parametrize("case", END_STEPS)
 def test_commanded_move_from_an_end_after_a_calibrated_boot_reports_it(
     dc: Door, case: EndStep

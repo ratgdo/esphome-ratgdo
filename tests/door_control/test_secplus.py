@@ -1047,3 +1047,29 @@ def test_encoder_step_back_to_an_end_is_not_manual_operation(
     assert not d.manually_operated, d.trace(m)
     assert d.states(m) == [], d.trace(m)
     assert d.state == end
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        (False, 100, -1, "OPEN", "CLOSING"),
+        (True, 0, +1, "OPEN", "CLOSING"),
+        (False, 0, +1, "CLOSED", "OPENING"),
+        (True, 100, -1, "CLOSED", "OPENING"),
+    ],
+    ids=["open", "open-reversed", "closed", "closed-reversed"],
+)
+def test_encoder_two_lone_steps_from_an_end_are_manual_operation(
+    sp2_enc: Door, case: tuple[bool, int, int, str, str]
+) -> None:
+    """Two steps the same way 6 s apart, with no report, are two steps from where the door sat:
+    manual operation, latched at the second step. (reverse, count, step, end, state shown)"""
+    reverse, at, away, end, leaving = case
+    d = sp2_enc.calibrated(at=at, reverse=reverse)
+    d.received(end)
+    m = d.mark()
+    d.steps(1, away).wait(6000)
+    assert not d.manually_operated, d.trace(m)
+    d.steps(1, away)
+    assert d.manually_operated, d.trace(m)
+    assert d.states(m) == [leaving], d.trace(m)
