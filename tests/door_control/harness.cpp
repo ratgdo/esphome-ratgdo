@@ -273,7 +273,6 @@ namespace ratgdo {
         FakePin* discrete_open_pin_ { nullptr };
         FakePin* discrete_close_pin_ { nullptr };
         bool discrete_controls_ { false };
-        DoorState door_state_ { DoorState::UNKNOWN };
     };
 #elif defined(PROTOCOL_SECPLUSV2)
     // Secplus2 with the members its door commands, command queue and sync use. transmit_packet()

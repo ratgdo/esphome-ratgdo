@@ -902,7 +902,7 @@ void DoorControl<Host>::send_action_(DoorAction action)
     // A pulse while the door moves with no output of its own is a press of the single button,
     // which stops the opener (or reverses it, on some): what comes next waits for it to settle
     // An Open at OPEN or a Close at CLOSED sends no pulse at all
-    const bool no_op = (action == DoorAction::OPEN && state == DoorState::OPEN) || (action == DoorAction::CLOSE && state == DoorState::CLOSED);
+    const bool no_op = at_end_for(action, state);
     const bool moving_press = action != DoorAction::STOP && !no_op && this->host_()->door_pending_ == DoorPending::NONE
         && this->moving_(state) && !this->host_()->protocol_.has_output_for(action);
 #ifdef RATGDO_USE_ENCODER

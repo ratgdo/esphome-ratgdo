@@ -118,6 +118,9 @@ ENUM(DoorAction, uint8_t,
     (STOP, 3),
     (UNKNOWN, 4))
 
+// Whether action asks for the end the door already shows (Open while OPEN, Close while CLOSED)
+inline bool at_end_for(DoorAction action, DoorState state) { return (action == DoorAction::OPEN && state == DoorState::OPEN) || (action == DoorAction::CLOSE && state == DoorState::CLOSED); }
+
 #ifdef RATGDO_USE_VEHICLE_SENSORS
 ENUM(VehicleDetectedState, uint8_t,
     (NO, 0),

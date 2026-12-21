@@ -18,8 +18,6 @@ void DryContact::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGP
     this->scheduler_ = scheduler;
     this->tx_pin_ = tx_pin;
     this->rx_pin_ = rx_pin;
-
-    this->door_state_ = DoorState::UNKNOWN;
 }
 
 void DryContact::loop()

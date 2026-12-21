@@ -28,8 +28,8 @@ public:
     // DoorControl calls off a door command not yet sent. A press waiting for the one before it
     // (waiting_) is not called off here yet, see #836
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
-    void set_open_limit(bool state);
-    void set_close_limit(bool state);
+    void set_open_limit(bool state) { this->set_limit_(true, state); }
+    void set_close_limit(bool state) { this->set_limit_(false, state); }
     void send_door_state();
     // Whether an obstruction check (pulses counted over elapsed_ms; awake: the sensor has not read
     // asleep for the last ASLEEP_SETTLE_MS) is a brief beam break, see dry_contact_door_impl.h
@@ -99,6 +99,8 @@ protected:
     DoorAction pressed_ { DoorAction::UNKNOWN };
     // The action waiting for that press to end, UNKNOWN for none
     DoorAction waiting_ { DoorAction::UNKNOWN };
+    // The door state the limits last showed, reported to the parent
+    DoorState door_state_ { DoorState::UNKNOWN };
     // One limit switch input: reached, and whether the door was at that limit just before its
     // latest update
     struct Limit {

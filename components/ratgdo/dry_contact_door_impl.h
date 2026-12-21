@@ -3,7 +3,7 @@
 // Definitions for DryContactDoor (dry_contact_door.h). dry_contact.cpp defines
 // RATGDO_DRY_CONTACT_DOOR_IMPL and includes this once; the guard keeps it out of the main.cpp
 // ESPHome generates, which includes every header in the component. The including file supplies TAG
-// and the ESP_LOG macros. Host supplies door_state_, ratgdo_ (door_state, received(),
+// and the ESP_LOG macros. Host supplies ratgdo_ (door_state, received(),
 // set_timeout()), tx_pin_, discrete_open_pin_ and discrete_close_pin_ (digital_write()).
 
 #ifdef RATGDO_DRY_CONTACT_DOOR_IMPL
@@ -11,18 +11,6 @@
 #include "dry_contact_door.h"
 
 namespace esphome::ratgdo::dry_contact {
-
-template <typename Host>
-void DryContactDoor<Host>::set_open_limit(bool state)
-{
-    this->set_limit_(true, state);
-}
-
-template <typename Host>
-void DryContactDoor<Host>::set_close_limit(bool state)
-{
-    this->set_limit_(false, state);
-}
 
 template <typename Host>
 void DryContactDoor<Host>::set_limit_(bool open, bool state)
@@ -41,20 +29,20 @@ template <typename Host>
 void DryContactDoor<Host>::send_door_state()
 {
     if (this->limits_.open.reached) {
-        this->host_()->door_state_ = DoorState::OPEN;
+        this->door_state_ = DoorState::OPEN;
     } else if (this->limits_.close.reached) {
-        this->host_()->door_state_ = DoorState::CLOSED;
+        this->door_state_ = DoorState::CLOSED;
     } else if (this->limits_.close.last) {
-        this->host_()->door_state_ = DoorState::OPENING;
+        this->door_state_ = DoorState::OPENING;
     } else if (this->limits_.open.last) {
-        this->host_()->door_state_ = DoorState::CLOSING;
-    } else if (this->host_()->door_state_ != DoorState::UNKNOWN) {
+        this->door_state_ = DoorState::CLOSING;
+    } else if (this->door_state_ != DoorState::UNKNOWN) {
         // Neither limit is reached and neither just changed (a sync rereads them): nothing new,
         // and the door may have stopped since the move this cached
         return;
     }
 
-    this->parent_()->received(this->host_()->door_state_);
+    this->parent_()->received(this->door_state_);
 }
 
 // While the door is closing, a check more than BEAM_BREAK_MARGIN below the learned pulse rate is a
@@ -127,15 +115,12 @@ void DryContactDoor<Host>::door_action(DoorAction action)
     // Encoder builds have no limit switches (limits_ is never updated): the calibrated door_state
     // says whether the door is at an end
 #ifdef RATGDO_USE_ENCODER
-    const DoorState current_state = *this->parent_()->door_state;
-    const bool at_open = current_state == DoorState::OPEN;
-    const bool at_closed = current_state == DoorState::CLOSED;
+    const bool at_end = at_end_for(action, *this->parent_()->door_state);
 #else
-    const bool at_open = this->limits_.open.reached;
-    const bool at_closed = this->limits_.close.reached;
+    const bool at_end = (action == DoorAction::OPEN && this->limits_.open.reached) || (action == DoorAction::CLOSE && this->limits_.close.reached);
 #endif
-    if ((action == DoorAction::OPEN && at_open) || (action == DoorAction::CLOSE && at_closed)) {
-        ESP_LOGW(TAG, "The door is already fully %s. Ignoring door action: %s", LOG_STR_ARG(at_open ? LOG_STR("open") : LOG_STR("closed")), LOG_STR_ARG(DoorAction_to_string(action)));
+    if (at_end) {
+        ESP_LOGW(TAG, "The door is already fully %s. Ignoring door action: %s", LOG_STR_ARG(action == DoorAction::OPEN ? LOG_STR("open") : LOG_STR("closed")), LOG_STR_ARG(DoorAction_to_string(action)));
         return;
     }
 
