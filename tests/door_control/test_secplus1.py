@@ -6,9 +6,14 @@ Tests marked known_bug are cases main gets wrong, written as the behaviour wante
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 
 from .door import Door, known_bug
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def test_status_is_published_once_confirmed(sp1: Door) -> None:
@@ -605,6 +610,66 @@ def test_light_press_sent_at_millis_zero_still_spaces_the_next(sp1: Door) -> Non
     sp1.light("ON").run(100).light("OFF").run(2000)
     assert start == 0
     assert _sent_at(sp1, m, start) == TWO_PRESSES, sp1.trace(m)
+
+
+def _emulated_panel(sp1: Door) -> Door:
+    """No wall panel: the 35 s search ends in emulation, which sends its startup burst; the opener
+    then answers a light poll with the light off. Queued bytes go out only in emulation slots."""
+    sp1.start_wall_panel_search().run(36000 + 2000 + 250 * len(EMULATION_BURST) + 10)
+    assert sp1.emulating
+    return _light_polls(sp1, LIGHT_OFF)
+
+
+def _panel_0x37(sp1: Door) -> Door:
+    """A 0x37 wall panel, whose single status reports are taken, with the light off."""
+    return _light_polls(sp1.panel_0x37(), LIGHT_OFF)
+
+
+def test_light_press_and_releases_go_out_in_emulation_slots(sp1: Door) -> None:
+    """While ratgdo emulates the wall panel, the light press and its two releases go out in the
+    emulation's 250 ms slots in place of a poll, 250 and 500 ms apart, and nothing between them."""
+    _emulated_panel(sp1)
+    m, start = sp1.mark(), sp1.now
+    sp1.light("ON").run(2000)
+    sent = _sent_at(sp1, m, start)
+    first = sent[0][0]
+    assert [(t - first, byte) for t, byte in sent[:3]] == PRESS_AND_RELEASES, sp1.trace(
+        m
+    )
+    assert [(t - first) % 250 for t, _ in sent] == [0] * len(sent), sp1.trace(m)
+
+
+@pytest.mark.parametrize(
+    ("actions", "presses"), [(("ON", "OFF"), 0), (("ON", "OFF", "ON"), 1)]
+)
+def test_light_press_cancelled_before_its_emulation_slot(
+    sp1: Door, actions: tuple[str, ...], presses: int
+) -> None:
+    """Last press wins under emulation too: ON then OFF before the next slot sends nothing, and a
+    third request sends the one press after all, with its two releases."""
+    _emulated_panel(sp1)
+    m = sp1.mark()
+    for action in actions:
+        sp1.light(action).run(10)
+    sp1.run(3000)
+    light_bytes = [b for b in sp1.sent(m) if b in ("32", "33")]
+    assert light_bytes == ["32", "33", "33"] * presses, sp1.trace(m)
+
+
+@pytest.mark.parametrize("panel", [_emulated_panel, _panel_0x37])
+def test_light_status_settles_with_no_panel_or_a_0x37_panel(
+    sp1: Door, panel: Callable[[Door], Door]
+) -> None:
+    """Polled light status bouncing in the settle window does not flip the light, emulating the
+    wall panel or behind a 0x37 panel; the first reading after it is published."""
+    panel(sp1)
+    m = sp1.mark()
+    sp1.light("ON").run(100)
+    for answer in (LIGHT_OFF, LIGHT_ON, LIGHT_OFF, LIGHT_ON, LIGHT_OFF, LIGHT_OFF):
+        sp1.run(300).rx(QUERY_OTHER_STATUS, answer)
+    assert sp1.reports(m, "light") == [], sp1.trace(m)
+    sp1.run(1000).rx(QUERY_OTHER_STATUS, LIGHT_ON)
+    assert sp1.reports(m, "light") == ["light ON"], sp1.trace(m)
 
 
 @pytest.mark.parametrize(("before", "action"), [(LIGHT_ON, "OFF"), (LIGHT_OFF, "ON")])
