@@ -85,6 +85,12 @@ optional<RxCommand> Secplus1::end_rx_packet_()
     return this->decode_packet(this->rx_packet_);
 }
 
+optional<RxCommand> Secplus1::end_one_byte_packet_()
+{
+    this->rx_packet_[this->rx_byte_count_++] = 0;
+    return this->end_rx_packet_();
+}
+
 optional<RxCommand> Secplus1::read_command()
 {
     if (!this->flags_.rx_reading_msg) {
@@ -106,8 +112,7 @@ optional<RxCommand> Secplus1::read_command()
             this->flags_.rx_reading_msg = true;
 
             if (is_one_byte_packet_(ser_byte)) {
-                this->rx_packet_[this->rx_byte_count_++] = 0;
-                return this->end_rx_packet_();
+                return this->end_one_byte_packet_();
             }
 
             break;
@@ -130,8 +135,7 @@ optional<RxCommand> Secplus1::read_command()
                 this->rx_packet_[0] = ser_byte;
                 this->rx_byte_count_ = 1;
                 if (is_one_byte_packet_(ser_byte)) {
-                    this->rx_packet_[this->rx_byte_count_++] = 0;
-                    return this->end_rx_packet_();
+                    return this->end_one_byte_packet_();
                 }
                 continue;
             }

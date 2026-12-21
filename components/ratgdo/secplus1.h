@@ -50,6 +50,8 @@ protected:
     inline optional<RxCommand> ESPHOME_ALWAYS_INLINE end_rx_packet_();
     // These bytes come with no second byte
     static bool is_one_byte_packet_(uint8_t byte) { return byte == 0x37 || (byte >= 0x30 && byte <= 0x35); }
+    // Ends a packet that is_one_byte_packet_(): its second byte is stored as 0
+    inline optional<RxCommand> ESPHOME_ALWAYS_INLINE end_one_byte_packet_();
 
     void print_rx_packet(const RxPacket& packet) const;
     optional<RxCommand> decode_packet(const RxPacket& packet) const;
