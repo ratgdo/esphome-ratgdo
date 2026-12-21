@@ -101,11 +101,17 @@ protected:
     // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
     auto* parent_() { return this->host_()->ratgdo_; }
     // Whether the door closes, as far as an obstruction goes: with an encoder, also once it has
-    // counted the opener's reversal as a wrong-way start and the correction of the close waits
+    // counted the opener's reversal as a wrong-way start and the correction of the close waits.
+    // Without one, also while the close output still holds the line with a press waiting: that
+    // press may already read OPENING, but it has not gone out
     bool closing_()
     {
 #ifdef RATGDO_USE_ENCODER
         if (this->parent_()->correcting_a_close()) {
+            return true;
+        }
+#else
+        if (this->waiting_ != DoorAction::UNKNOWN && this->pressed_ == DoorAction::CLOSE && this->has_output_for(DoorAction::CLOSE)) {
             return true;
         }
 #endif

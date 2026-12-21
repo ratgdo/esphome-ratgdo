@@ -932,6 +932,21 @@ def test_obstruction_with_an_encoder_calls_off_a_stop_waiting_for_the_close_pres
     assert dc.state == "OPEN", dc.trace(m)
 
 
+def test_obstruction_calls_off_a_stop_that_replaced_a_waiting_open(dry: Door) -> None:
+    """With discrete controls, an Open asked while the Close holds the line reads OPENING at once,
+    though it waits for the release; a Stop then replaces it. The door is still closing when the
+    beam breaks, so the reversal calls the Stop off: sent, it would halt the reversal.
+    """
+    dry.discrete_pins().durations(10, 10).obstruction_sensor().open_limit(True)
+    m = dry.mark()
+    dry.close().wait(300).open_limit(False).wait(100)  # closing, 400 ms into the press
+    dry.open().wait(50).stop()  # the Open waits, and the Stop replaces it
+    dry.wait(100).trip_obstruction()  # 50 ms into the release gap
+    dry.wait(6000).open_limit(True)
+    assert pulse_texts(dry, m) == ["close 1", "tx 1", "close 0", "tx 0"], dry.trace(m)
+    assert dry.states(m) == ["CLOSING", "OPENING", "OPEN"], dry.trace(m)
+
+
 @pytest.mark.parametrize("press", ["stop", "open"])
 def test_a_stop_called_off_unsent_leaves_the_position_estimate_running(
     dry: Door, press: str
