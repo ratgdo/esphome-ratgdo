@@ -973,6 +973,8 @@ void DoorControl<Host>::check_encoder_stopped()
     const bool stop_commanded = stop_ms != 0 && static_cast<int32_t>(this->host_()->enc_last_step_ms_ - stop_ms) <= static_cast<int32_t>(coast_ms);
     this->host_()->enc_stop_commanded_ms_ = 0;
 
+    // None: the calibration was reset with the door at rest (reset_encoder_calibration())
+    const bool moved = this->host_()->enc_travel_dir_ != 0;
     // Clear enc_travel_dir_ now so the next move starts with a fresh latch.
     this->host_()->enc_travel_dir_ = 0;
     this->host_()->enc_reverse_count_ = 0;
@@ -984,12 +986,13 @@ void DoorControl<Host>::check_encoder_stopped()
         : (this->host_()->flags_.reverse_encoder ? DoorState::CLOSED : DoorState::OPEN);
 
     const bool calibrating = !this->host_()->flags_.enc_min_cal || !this->host_()->flags_.enc_max_cal;
-    if (stop_commanded && calibrating) {
-        // Calibrating: an end is only learned where the door stopped by itself. The count is
-        // saved, so a reboot resumes from where the door is
+    if (!moved || (stop_commanded && calibrating)) {
+        // Calibrating: an end is only learned where the door stopped by itself, and not from a door
+        // at rest, still where it is shown. The count is saved, so a reboot resumes from where the
+        // door is
         this->host_()->flags_.enc_position_stop_pending = false;
         update_pref = true;
-        this->encoder_received(DoorState::STOPPED);
+        this->encoder_received(moved ? DoorState::STOPPED : *this->host_()->door_state);
     } else if (calibrating) {
         // Calibrating: the first stop at this end learns it; a later one, before the other end
         // was seen, learns it again
@@ -1076,10 +1079,16 @@ void DoorControl<Host>::encoder_save_()
 template <typename Host>
 void DoorControl<Host>::reset_encoder_calibration()
 {
+    // Where the door sat before the steps not yet shown as motion, on the new count
+    this->host_()->enc_rest_count_ -= this->host_()->enc_last_;
     this->host_()->enc_min_ = this->host_()->enc_max_ = this->host_()->enc_last_ = 0;
     this->host_()->flags_.enc_min_cal = this->host_()->flags_.enc_max_cal = false;
     // A move under way keeps its direction: the stopped watchdog still ends it, and learns the end the
-    // door was moving towards. At rest there is none to keep
+    // door was moving towards. At rest a step can be the door settling, away from the end it is at:
+    // its direction goes, and the watchdog learns no end from it
+    if (at_rest_(*this->host_()->door_state)) {
+        this->host_()->enc_travel_dir_ = 0;
+    }
     this->encoder_save_(); // the direction learned stays: it is not part of the calibration
     if (this->host_()->encoder_sensor_ != nullptr)
         this->host_()->encoder_sensor_->publish_state(0.0f);
