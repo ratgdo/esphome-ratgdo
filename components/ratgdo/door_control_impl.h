@@ -120,6 +120,13 @@ void DoorControl<Host>::encoder_received(const DoorState door_state)
     auto proto_state = this->host_()->protocol_door_state_;
 
     if (proto_state == DoorState::UNKNOWN) {
+#ifdef PROTOCOL_DRYCONTACT
+        // The end a calibration finished at is what sync() derives at a calibrated boot, so a
+        // step from it waits PROTOCOL_STALE_MS for more motion as it does after that boot
+        if (at_rest_(door_state) && this->encoder_calibrated_()) {
+            this->host_()->protocol_door_state_ = door_state;
+        }
+#endif
         this->set_resolved_door_state(door_state);
         return;
     }
