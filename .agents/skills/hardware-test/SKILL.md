@@ -71,9 +71,10 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
   needs (a copy only helps for the libraries it holds), and retry a compile that failed on a 429 after a
   couple of minutes.
 - Build A and B with the same ESPHome version; note it in the results.
-- Same firmware: `git diff A B -- components/` empty means the same firmware for every config. Two
-  `firmware.bin` files of one config that differ only in the build time and the checksum over it are the
-  same code.
+- Same firmware: an empty `git diff A B -- components/` is not enough, since the base and board yamls in
+  the repo root also set pins, defines and features. Diff those too (`git diff A B -- components/ '*.yaml'`),
+  and to be sure compare the builds: two `firmware.bin` files of one config that differ only in the build
+  time and the checksum over it are the same code.
 - Test-only packages (fake encoder, fake beam, a `type: sync` button, a `restart` button) go in both builds
   identically and save no preferences, so the only difference between A and B is the PR.
 - On ESP8266, saved settings are matched by the order preferences are created

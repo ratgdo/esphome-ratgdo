@@ -131,8 +131,11 @@ Row design:
 - A "called-off waited press" row (Open, then Close inside the release gap) must start from a door
   stopped mid-travel. At an end the second command arms nothing, and the row tests the double command
   case instead.
-- The STOP of a move to position goes out when the first press releases (about 0.6 s after it). A beam
-  break meant to land before that deadline STOP must fall inside that window.
+- The STOP of a move to position is timed from when the move's own press goes out: the distance left
+  then times the learned duration (`move_ms_()`), so a 50 % close with an 18 s duration stops 9 s later.
+  A deadline that is already due waits behind the press still held, and goes out at its release (about
+  0.6 s). Work out which case a row hits from the press-out time and position before placing a beam break
+  that must land before the STOP.
 - Take obstruction ON and OFF times from the generator's own `BEAM` lines (when the beam was actually
   blocked and restored), not from the script's timings.
 
@@ -242,7 +245,8 @@ durations the board has learned.
   sends no STOP at all and tests nothing. A STOP still pending expires 2 s later by the clock, and under
   emulation the queued light and lock bytes take poll slots in that window, which is why the row needs
   them and not the Close alone.
-- The fake opener always reopens from STOPPED; a real opener may close from there.
+- From STOPPED the fake opener runs the other way from its last move, as a single-button opener does
+  (after OPENING, a press closes). Read the end state against that, not against a fixed direction.
 - "The opener stops answering" timings read from the fake's log lines spread about 0.2 s either way,
   because those lines arrive over Wi-Fi. Measure from the fake's own line, not from the command.
 

@@ -4,8 +4,11 @@
 # obstruction input at 16 per 50 ms check. No wiring or second board. Never add this to a build for a
 # board on a real opener.
 #
-# For a dry contact + encoder build add fake_encoder.yaml too and set `fk::g_enc_burst =
-# fake_encoder_burst;` in on_boot: the model then drives the encoder instead of the limits. For an opener
+# For a dry contact + encoder build add the fake encoder and set `fk::g_enc_burst = fake_encoder_burst;` in
+# on_boot: the model then drives the encoder instead of the limits. On a D1 mini that is fake_encoder.yaml
+# (Arduino). On an ESP32 (ESP-IDF) use fake_encoder_esp32.yaml instead, and set FAKE_ENC_A / FAKE_ENC_B in
+# fake_encoder_esp32.h to the build's encoder pins: it defaults to GPIO18/19, while
+# v32board_drycontact_enc reads GPIO13/14. For an opener
 # with separate Open and Close inputs (discrete_controls "true") set `fk::g_discrete = true;`.
 #
 # Rows run from an on-device script, so their timing does not depend on Wi-Fi. "Run example rows" starts
