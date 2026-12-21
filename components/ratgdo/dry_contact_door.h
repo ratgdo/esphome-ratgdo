@@ -37,6 +37,8 @@ public:
     // Whether an obstruction check (pulses counted over elapsed_ms; awake: the sensor has not read
     // asleep for the last ASLEEP_SETTLE_MS) is a brief beam break, see dry_contact_door_impl.h
     bool beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake);
+    // Whether a door action now waits for the press before it to release
+    bool press_waits() const { return this->pressed_ != DoorAction::UNKNOWN; }
     // Whether OPEN or CLOSE drives an opener input of its own (discrete_controls); otherwise it is
     // a press of the single button, which a stopped opener answers by reversing its last move.
     // The board's discrete outputs are configured either way, so a pin alone does not say

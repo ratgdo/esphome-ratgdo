@@ -70,6 +70,9 @@ public:
     // The opener reversed the door on its own (an obstruction): a command waiting for a stop, or
     // a correction of a wrong-way start, no longer applies
     void opener_reversed();
+    // A press that waited for the one before it to release went out: what a press sent at once
+    // records when it is sent (send_action_()) is recorded now
+    void waited_press_out(DoorAction action);
 #endif
 #if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
     // The wrong-way correction of a close waits to stop the door and close it again

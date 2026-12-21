@@ -193,6 +193,9 @@ void DryContactDoor<Host>::press_(DoorAction action)
                 this->waiting_ = DoorAction::UNKNOWN;
                 // Through the host, so the limit checks see the door as it is now
                 this->host_()->door_action(waiting);
+                if (this->pressed_ == waiting) {
+                    this->parent_()->waited_press_out(waiting);
+                }
             }
         });
     });
