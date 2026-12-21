@@ -589,8 +589,8 @@ def test_obstruction_while_closing_reads_opening(dry: Door) -> None:
 
 
 def test_an_obstruction_shown_while_closing_reads_opening(dry: Door) -> None:
-    """End to end: checks that read the beam blocked show OBSTRUCTED, and the door's subscription
-    to obstruction_state (DryContact::setup()) reports the reversal."""
+    """End to end: checks that read the beam blocked show OBSTRUCTED, and the door, told of it as
+    it turns OBSTRUCTED (DoorControl::pin_obstruction()), reports the reversal."""
     dry.durations(10, 10).open_limit(True).open_limit(False).wait(4000)
     m = dry.mark()
     dry.obstruction_checks(500, 0, line_high=True)
@@ -1146,6 +1146,16 @@ def test_obstruction_read_after_the_release_still_calls_off_the_open_run_again(
     assert dry.actions(m) == ["STOP", "OPEN"], dry.trace(m)
     assert pulses(dry, m) == [*press(4000), *press(7000)], dry.trace(m)
     assert dry.states(m) == ["STOPPED", "CLOSING", "OPENING"], dry.trace(m)
+
+
+def test_the_reversal_cancels_the_open_run_again(dry: Door) -> None:
+    """The reversal itself calls off the Open waiting to run again: its timer is cancelled, not
+    left to run door_open() into a door that already reads OPENING."""
+    opening(dry.obstruction_sensor())
+    open_at_rest(dry).wait(300)
+    assert dry.timer_pending("command_rerun"), dry.trace()
+    dry.trip_obstruction()
+    assert not dry.timer_pending("command_rerun"), dry.trace()
 
 
 def test_an_open_run_again_waits_for_the_obstruction_read_while_the_beam_is_clear(

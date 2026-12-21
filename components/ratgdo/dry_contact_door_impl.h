@@ -160,16 +160,6 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
 }
 
 template <typename Host>
-void DryContactDoor<Host>::watch_obstruction()
-{
-    this->parent_()->obstruction_state.subscribe([this](ObstructionState state) {
-        if (state == ObstructionState::OBSTRUCTED) {
-            this->on_obstructed();
-        }
-    });
-}
-
-template <typename Host>
 void DryContactDoor<Host>::on_obstructed()
 {
     if (this->closing_()) {

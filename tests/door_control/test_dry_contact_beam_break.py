@@ -698,7 +698,7 @@ def test_a_slower_sensor_is_learned_at_rest_stopped_without_an_obstruction(
 
 def test_partial_blockages_end_to_end_without_an_encoder(dry: Door) -> None:
     """obstruction_loop()'s whole path: the rate learned at rest, a dip below it while closing to
-    a position shows OBSTRUCTED, the subscription reports the reversal and calls off the move's
+    a position shows OBSTRUCTED, the door reports the reversal and calls off the move's
     STOP, the blockage holds 1.5 s into it and CLEAR shows once the beam recovers; the next close
     to a position reads a second break the same way."""
     dry.durations(10, 10).open_limit(True)

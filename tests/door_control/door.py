@@ -731,8 +731,8 @@ class Door:
         return self._call(self.lib.dc_dry_close_limit, int(reached))
 
     def trip_obstruction(self) -> Door:
-        """The dry contact obstruction sensor trips, as the obstruction_state subscription passes
-        it on."""
+        """The dry contact obstruction sensor trips, as DoorControl::pin_obstruction() passes it
+        on."""
         return self._call(self.lib.dc_dry_obstruction)
 
     def beam_break(self, pulses: int, elapsed_ms: int = 50, awake: bool = True) -> bool:
@@ -743,8 +743,8 @@ class Door:
 
     def sensor_checks(self, pulses: list[int]) -> Door:
         """Dry contact: obstruction_loop()'s checks, one every 50 ms for each pulse count, from the
-        beam break rate check through the obstruction state shown, and so to the door's
-        subscription to it."""
+        beam break rate check through the obstruction state shown, which passes OBSTRUCTED on to
+        the door (DoorControl::pin_obstruction())."""
         for count in pulses:
             self.wait(50)
             self._call(self.lib.dc_dry_sensor_check, count)

@@ -538,6 +538,7 @@ void DoorControl<Host>::opener_reversed()
 {
     this->clear_pending_();
     this->cancel_delayed_action_();
+    this->cancel_rerun_();
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
 #ifdef RATGDO_USE_ENCODER
     this->host_()->enc_intended_dir_ = 0;
@@ -1547,6 +1548,12 @@ void DoorControl<Host>::pin_obstruction(const bool obstructed)
 #ifdef PROTOCOL_SECPLUSV1
     this->host_()->flags_.obstruction_pin = obstructed;
     this->host_()->obstruction_state = this->obstruction_shown_();
+#elif defined(PROTOCOL_DRYCONTACT)
+    const bool tripped = obstructed && *this->host_()->obstruction_state != ObstructionState::OBSTRUCTED;
+    this->host_()->obstruction_state = obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
+    if (tripped) {
+        this->host_()->protocol_.on_obstructed();
+    }
 #else
     this->host_()->obstruction_state = obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
 #endif
