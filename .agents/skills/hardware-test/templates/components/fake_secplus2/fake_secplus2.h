@@ -149,6 +149,7 @@ protected:
     uint8_t ttc_phase_ { 0 }; // 0 idle, 1 counting, 2 closing alert
     uint8_t ttc_gen_ { 1 }; // the current count's generation, never 0
     uint32_t ttc_zero_ms_ { 0 }; // when the count reaches zero
+    uint32_t ttc_counting_ms_ { 0 }; // when the count's Counting report is due
     uint32_t ttc_next_ms_ { 0 }; // the next countdown broadcast
     uint16_t ttc_next_value_ { 0 };
     uint32_t ttc_alert_end_ms_ { 0 };

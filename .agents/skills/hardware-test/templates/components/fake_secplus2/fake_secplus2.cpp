@@ -528,6 +528,7 @@ void FakeSecplus2::ttc_start_(uint32_t delay)
     this->ttc_wall_answered_ = false;
     this->ttc_near_check_ = false;
     this->ttc_zero_ms_ = t0 + (uint32_t)this->ttc_limit_ * TTC_MINUTE_MS / 60;
+    this->ttc_counting_ms_ = t0 + TTC_COUNTING_MS;
     this->ttc_next_ms_ = t0 + TTC_MINUTE_MS;
     this->ttc_next_value_ = this->ttc_limit_ > 60 ? this->ttc_limit_ - 60 : 0;
     bool queued = this->ttc_count_ev_(delay, EV_PACKET, 0x40a, this->ttc_limit_ >> 8, this->ttc_limit_ & 0xff)
@@ -570,7 +571,8 @@ void FakeSecplus2::ttc_loop_(uint32_t now)
         this->ttc_next_value_ = this->ttc_next_value_ > 60 ? this->ttc_next_value_ - 60 : 0;
         this->ttc_next_ms_ += TTC_MINUTE_MS;
     }
-    if (!this->ttc_near_check_ && !this->ttc_answered_() && (int32_t)(now - (this->ttc_zero_ms_ - TTC_NEAR_CHECK_MS)) >= 0) {
+    if (!this->ttc_near_check_ && !this->ttc_answered_() && (int32_t)(now - (this->ttc_zero_ms_ - TTC_NEAR_CHECK_MS)) >= 0
+        && (int32_t)(now - this->ttc_counting_ms_) >= 0) { // short limits: not before the start sequence
         this->ttc_near_check_ = true;
         if (!this->ttc_count_ev_(0, EV_PACKET, 0x0a0, 0, 0))
             ESP_LOGE(TAG, "ttc: check dropped (event queue full)");
