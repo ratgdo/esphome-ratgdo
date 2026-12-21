@@ -526,6 +526,10 @@ protected:
 #ifdef PROTOCOL_SECPLUSV2
         uint8_t enc_dir_known : 1; // reverse_encoder learned from a move, now or before the boot
 #endif
+#if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
+        // enc_travel_dir_ as the opener last reported the door at rest, or SecplusSharedHooks::ENC_DIR_MOVING
+        int8_t enc_reported_dir : 2;
+#endif
 #ifdef PROTOCOL_DRYCONTACT
         // enc_intended_dir_ as the last press went out: a waiting press called off leaves it so
         int8_t enc_sent_dir : 2;

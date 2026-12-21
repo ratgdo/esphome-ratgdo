@@ -17,6 +17,8 @@ struct SecplusSharedHooks {
     // protocol's encoder_direction_learned() (secplus_door_impl.h)
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE door_state_changing(Door& door, DoorState state, uint32_t now);
+    // flags_.enc_reported_dir while the opener's last report is a move: its steps are that move's
+    static constexpr int8_t ENC_DIR_MOVING = -2;
     // The opener reports a door that stopped mid-travel
     static constexpr bool REPORTS_STOPS = true;
     // No OPEN or CLOSE input of its own: a press is a toggle byte or a packet
