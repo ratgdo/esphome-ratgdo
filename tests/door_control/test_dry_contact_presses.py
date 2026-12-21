@@ -495,3 +495,35 @@ def test_stop_sent_as_a_waited_press_goes_out_waits_behind_it(dry: Door) -> None
     acts = dry.since(m, "action")
     assert [e.text for e in acts] == ["CLOSE", "OPEN", "STOP"], dry.trace(m)
     assert acts[2].t - acts[1].t == NEXT_PRESS_MS, dry.trace(m)
+
+
+def test_waiting_stop_that_reverses_reads_opening_when_it_goes_out(dry: Door) -> None:
+    """Discrete outputs, Stop reverses while closing on, a 10 s door stopped at 70 %: Close, then
+    Stop 100 ms later inside the Close's press. The Stop waits for the Close's release; when it
+    goes out it reverses the closing door, so the door reads OPENING from then and nothing waits
+    for it to come to rest: an Open after it sends nothing.
+    """
+    stopped_mid_close(dry.discrete_pins()).stop_reverses_while_closing()
+    m = dry.mark()
+    start = dry.now
+    dry.close().wait(100).stop().wait(1000)
+    assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)
+    assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
+    assert dry.since(m, "state")[1].t - start == NEXT_PRESS_MS, dry.trace(m)
+    m = dry.mark()
+    dry.open().wait(3000)
+    assert dry.actions(m) == [], dry.trace(m)
+
+
+def test_waiting_position_stop_that_reverses_drops_the_move(dry: Door) -> None:
+    """Discrete outputs, Stop reverses while closing on, a 10 s door stopped at 70 %: Close, then a
+    move to 20 % 100 ms later inside the Close's press. Its Stop waits for the Close's release and
+    reverses the closing door when it goes out, so the move is dropped as one a press would send
+    the other way.
+    """
+    stopped_mid_close(dry.discrete_pins()).stop_reverses_while_closing()
+    m = dry.mark()
+    dry.close().wait(100).position(0.2).wait(5000)
+    assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)
+    assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
+    assert dry.logs("not moving to position 0.20", m), dry.trace(m)
