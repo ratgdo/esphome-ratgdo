@@ -150,7 +150,9 @@ them in order; it sends the last one. Two cases are already
 decided and are not exceptions to argue for more of:
 
 - A second Toggle calls off an unsent first one, so the two
-  cancel each other.
+  cancel each other. At CLOSED, a second Toggle replaces one
+  held back by the closing delay and goes out, opening the door
+  (`door_toggle()`).
 - A Stop followed by a direction while the door moves is
   DoorControl's pending action (stop, then go), not a queue.
 
