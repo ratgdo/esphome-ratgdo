@@ -861,6 +861,8 @@ PRESS_RELEASE_MS = 50
 DRY_CONSTANTS = {
     "PULSE_AVERAGE_CHECKS": PULSE_AVERAGE_CHECKS,
     "OBSTRUCTION_PULSES_LOWER_LIMIT": OBSTRUCTION_PULSES_LOWER_LIMIT,
+    "PRESS_MS": PRESS_MS,
+    "PRESS_RELEASE_MS": PRESS_RELEASE_MS,
 }
 # A sensor's pulses per 50 ms check, as measured on a Genie sensor (a test value, not a constant)
 OBSTRUCTION_RATE = 16

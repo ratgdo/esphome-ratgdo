@@ -133,6 +133,7 @@ namespace ratgdo {
             TIMEOUT_TTC_QUERY,
             TIMEOUT_TTC_ANSWER,
             TIMEOUT_TTC_COUNTING_CHECK,
+            TIMEOUT_DRY_CONTACT_PRESS,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
     } // namespace scheduler_ids
@@ -169,6 +170,8 @@ namespace ratgdo {
             return "ttc_answer";
         case TIMEOUT_TTC_COUNTING_CHECK:
             return "ttc_counting_check";
+        case TIMEOUT_DRY_CONTACT_PRESS:
+            return "dry_contact_press";
         default:
             return "anonymous";
         }
@@ -1130,6 +1133,8 @@ int dc_dry_const(const char* name)
     static const Named NAMED[] = {
         { "PULSE_AVERAGE_CHECKS", FakeProtocol::PULSE_AVERAGE_CHECKS },
         { "OBSTRUCTION_PULSES_LOWER_LIMIT", static_cast<int>(OBSTRUCTION_PULSES_LOWER_LIMIT) },
+        { "PRESS_MS", static_cast<int>(dry_contact::PRESS_MS) },
+        { "PRESS_RELEASE_MS", static_cast<int>(dry_contact::PRESS_RELEASE_MS) },
     };
     for (const auto& n : NAMED) {
         if (std::strcmp(n.name, name) == 0) {
