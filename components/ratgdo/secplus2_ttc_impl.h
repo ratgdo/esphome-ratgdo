@@ -316,6 +316,7 @@ void Secplus2Ttc<Host>::ttc_state_received(const Command& cmd)
         this->query_ttc_once_(CommandType::TTC_GET_LIMIT, RATGDO_TTC_LIMIT_OBSERVED);
     }
     if (state != TtcState::TTC_ENABLED_COUNTING) {
+        this->host_()->drop_queued_(CommandType::TTC_STATE); // ratgdo's answer is no longer needed
         this->parent_()->received(TtcCountdown { TTC_SECONDS_UNKNOWN });
     } else if (*this->parent_()->ttc_countdown == TTC_SECONDS_UNKNOWN) {
         // Ask rather than wait up to a minute for the next broadcast
@@ -384,6 +385,8 @@ void Secplus2Ttc<Host>::ttc_check_received()
     if (this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_COUNTING_CHECK)) {
         this->schedule_counting_check_(); // from the check
     }
+    // An answer still queued for an earlier check would answer this one inside its window
+    this->host_()->drop_queued_(CommandType::TTC_STATE);
     // Later, so a paired wall control answers first; the opener reports Counting after its check
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_TTC_ANSWER, TTC_ANSWER_DELAY_MS, [this] {
         const TtcState state = *this->parent_()->ttc_state;

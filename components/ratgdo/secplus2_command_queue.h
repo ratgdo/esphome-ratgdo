@@ -49,10 +49,10 @@ public:
     // The commands other than the door's
     size_t size() const { return this->count_; }
     const Command& operator[](size_t i) const { return this->entries_[i]; }
+    // Removes the queued commands of this type, with a log line each
+    void remove(CommandType type);
 
 protected:
-    // Removes the queued commands of this type, with a log line each
-    void remove_(CommandType type);
     void erase_at_(uint8_t i);
     DoorAction drop_door_()
     {

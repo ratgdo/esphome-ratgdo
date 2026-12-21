@@ -115,6 +115,11 @@ protected:
             this->door_flags_.line_busy = false;
         }
     }
+    void drop_queued_(CommandType type)
+    {
+        this->queue_.remove(type);
+        this->clear_line_busy_if_idle_();
+    }
     bool fits_(size_t packets);
     static constexpr size_t LEARN_PACKETS = 3; // two LEARN and the status
     static constexpr size_t CLEAR_ALL_PACKETS = 10; // four clears, the status and five counts

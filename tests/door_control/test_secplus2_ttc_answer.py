@@ -4,9 +4,12 @@ at T+225 ms."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 
 from .door import (
+    GET_OPENINGS,
     TTC_ANSWER_DELAY_MS as DELAY_MS,
     TTC_ANSWER_PACKET as ANSWER,
     TTC_COUNTDOWN_RECENT_MS as COUNTDOWN_RECENT_MS,
@@ -336,9 +339,7 @@ def test_counting_ending_while_ours_waits_drops_it(sp2: Door, state: int) -> Non
     m = sp2.mark()
     answer_waiting(sp2).ttc_state(state).line_busy(False).wait(1000)
     assert ANSWER not in ttc_names(sp2, m)
-    assert sp2.log_texts("answer dropped", m) == [
-        "D Auto close check answer dropped: no longer needed"
-    ]
+    assert sp2.log_texts("Removing queued", m) == ["D Removing queued TTC_STATE"]
 
 
 def test_answer_waiting_while_still_counting_goes_out(sp2: Door) -> None:
@@ -386,3 +387,41 @@ def test_two_checks_behind_a_busy_line_send_one_answer(sp2: Door) -> None:
     sp2.line_busy().ttc_check().wait(DELAY_MS + 100).ttc_check().wait(DELAY_MS + 100)
     sp2.line_busy(False).wait(1000)
     assert ttc_names(sp2, m).count(ANSWER) == 1
+
+
+# A paired wall control answering the new check inside its window, or none
+WALL_CONTROL = [
+    pytest.param(lambda d: d.wait(PANEL_MS).ttc_state(ACK), [], id="wall-control"),
+    pytest.param(lambda d: d, [DELAY_MS], id="no-wall-control"),
+]
+
+
+@pytest.mark.parametrize(("then", "answers"), WALL_CONTROL)
+def test_answer_queued_before_a_hold_does_not_answer_the_next_check(
+    sp2: Door, then: Callable[[Door], Door], answers: list[int]
+) -> None:
+    """Counting, Holding, Counting again: the answer left queued (behind another packet, so no
+    send-time check ran while Holding) is not sent for the new check before its window ends, so a
+    wall control there still answers first."""
+    ttc_report(sp2, COUNTING).line_busy().sp2_command(GET_OPENINGS)
+    sp2.ttc_check().wait(DELAY_MS + 50).ttc_state(HOLDING).wait(1000)
+    sp2.ttc_countdown(60).wait(77)
+    t0 = sp2.now
+    m = sp2.mark()
+    sp2.ttc_check().wait(COUNTING_MS).ttc_state(COUNTING)
+    sp2.line_busy(False)
+    then(sp2.wait(0)).wait(60000)
+    assert answer_times(sp2, m, t0) == answers
+
+
+@pytest.mark.parametrize(("then", "answers"), WALL_CONTROL)
+def test_answer_queued_for_one_check_does_not_answer_the_next(
+    sp2: Door, then: Callable[[Door], Door], answers: list[int]
+) -> None:
+    """A second check while still Counting gets its own window: the queued answer waits for it."""
+    answer_waiting(sp2)
+    t0 = sp2.now
+    m = sp2.mark()
+    sp2.ttc_check().wait(50).line_busy(False)
+    then(sp2).wait(60000)
+    assert answer_times(sp2, m, t0) == answers
