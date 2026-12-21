@@ -243,7 +243,8 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
         // Straight from the other direction is a reversal: rebase from the position reached
         const DoorState reversed_from = opens ? DoorState::CLOSING : DoorState::OPENING;
         if (prev_door_state == reversed_from) {
-            this->freeze_estimate_();
+            this->host_()->door_position_update();
+            this->host_()->cancel_position_sync_callbacks();
             this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
         }
         this->host_()->door_start_moving = now;
