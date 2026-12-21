@@ -164,7 +164,7 @@ protected:
         bool state_seen : 1; // a TTC_STATE arrived since its toggle went out
         bool read_back_limit : 1; // a limit request's read-back asks for the limit, not the state
         bool limit_query_queued : 1; // query_limit_once_()'s query waits to go out
-        bool limit_owed : 1; // query_limit_once_() asked and no TTC_LIMIT has arrived since
+        bool limit_owed : 1; // query_limit_once_() asked and no TTC_LIMIT has arrived since its query went out
     };
     static_assert(sizeof(TtcFlags) == 2, "TtcFlags packs into two bytes, beside ttc_limit_seconds_");
 

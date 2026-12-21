@@ -399,7 +399,9 @@ template <typename Host>
 void Secplus2Ttc<Host>::ttc_limit_received(uint16_t seconds)
 {
     this->host_()->sync_reply_received();
-    this->ttc_flags_.limit_owed = false;
+    if (!this->ttc_flags_.limit_query_queued) {
+        this->ttc_flags_.limit_owed = false; // a reply that comes while the query waits answers an earlier one
+    }
     this->parent_()->received(TtcLimit { seconds });
     if (!this->ttc_confirming_with_(CommandType::TTC_GET_LIMIT)) {
         return;

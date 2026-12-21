@@ -235,6 +235,21 @@ def test_lost_limit_refresh_is_asked_again_on_the_next_state_report(
     assert sp2.published(m)[-2:] == ["limit 300", "select 5"]
 
 
+def test_earlier_limit_reply_does_not_settle_a_refresh_still_queued(sp2: Door) -> None:
+    """A TTC_LIMIT that comes while the refresh still waits answers something earlier: the refresh
+    is still owed, so when its own reply is lost the next state report asks again."""
+    ttc_report(sp2, READY).ttc_limit(600)
+    sp2.line_busy().ttc_set_limit_seen(300).wait(
+        500
+    )  # the refresh waits behind the busy line
+    sp2.ttc_limit(600)  # a late reply to an earlier query
+    sp2.line_busy(False).wait(1000)  # the refresh goes out; its reply is lost
+    m = sp2.mark()
+    sp2.ttc_state(READY).wait(REPLY_MS).ttc_limit(300).wait(60000)
+    assert sp2.transmits(m, codes=False) == [LIMIT_QUERY]
+    assert sp2.published(m)[-2:] == ["limit 300", "select 5"]
+
+
 def test_known_limit_is_not_asked_on_a_state_report(sp2: Door) -> None:
     ttc_report(sp2, READY).ttc_limit(600)
     m = sp2.mark()
