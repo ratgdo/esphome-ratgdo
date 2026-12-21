@@ -176,11 +176,37 @@ def test_state_report_asks_for_an_unknown_limit(sp2: Door) -> None:
     assert sp2.transmits(m, codes=False) == [LIMIT_QUERY, COUNTDOWN_QUERY]
 
 
-def test_second_state_report_before_the_limit_reply_asks_once(sp2: Door) -> None:
-    """A limit query already out or queued is not asked again until a TTC_LIMIT comes."""
+def test_second_state_report_while_the_limit_query_waits_asks_once(sp2: Door) -> None:
+    """A limit query still queued behind a busy line is not asked again."""
     m = sp2.mark()
-    sp2.ttc_state(READY).wait(500).ttc_state(READY).wait(60000)
+    sp2.line_busy().ttc_state(READY).wait(500).ttc_state(READY)
+    sp2.line_busy(False).wait(60000)
     assert sp2.transmits(m, codes=False) == [LIMIT_QUERY]
+
+
+@pytest.mark.parametrize(
+    "first",
+    [pytest.param(READY, id="ready"), pytest.param(TTC_DISABLED, id="disabled")],
+)
+def test_lost_limit_reply_is_asked_again_on_the_next_state_report(
+    sp2: Door, first: int
+) -> None:
+    """A limit query sent with no TTC_LIMIT before the next state report was lost: asked once more."""
+    sp2.ttc_state(first).wait(1000)  # the limit query goes out; its reply is lost
+    m = sp2.mark()
+    sp2.ttc_state(READY).wait(REPLY_MS).ttc_limit(600).wait(60000)
+    assert sp2.transmits(m, codes=False) == [LIMIT_QUERY]
+    assert sp2.published(m)[-2:] == ["limit 600", "select 10"]
+
+
+def test_opener_never_answering_the_limit_gets_one_query_per_state_report(
+    sp2: Door,
+) -> None:
+    """No loop: a limit query brings no state report, so each report asks at most once."""
+    m = sp2.mark()
+    sp2.ttc_state(READY).wait(5000).ttc_state(READY).wait(5000).ttc_state(READY)
+    sp2.wait(120000)
+    assert sp2.transmits(m, codes=False) == [LIMIT_QUERY] * 3
 
 
 def test_ttc_back_on_asks_for_the_limit_again(sp2: Door) -> None:
@@ -207,7 +233,11 @@ def test_known_limit_is_not_asked_on_a_state_report(sp2: Door) -> None:
             [COUNTDOWN_QUERY],
             id="counting",
         ),
-        pytest.param(lambda d: ttc_report(d, READY), [LIMIT_QUERY], id="limit-unknown"),
+        pytest.param(
+            lambda d: d.ttc_state(READY).wait(1000),  # its limit query unanswered
+            [LIMIT_QUERY],
+            id="limit-unknown",
+        ),
     ],
 )
 def test_sync_asks_only_for_what_is_missing(

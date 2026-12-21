@@ -981,11 +981,16 @@ def answer_times(door: Door, mark: int, start: int) -> list[int]:
     ]
 
 
+# The limit ttc_report() answers ratgdo's limit query with (10 min)
+TTC_REPORT_LIMIT = 600
+
+
 def ttc_report(door: Door, state: int) -> Door:
-    """The opener reports this TTC state (Counting also answers the countdown query), then a quiet second."""
-    door.ttc_state(state).wait(TTC_REPLY_MS)
+    """The opener reports this TTC state and answers the queries it brings: the limit while
+    unknown, and the countdown while Counting; then a quiet second."""
+    door.ttc_state(state).wait(TTC_REPLY_MS).ttc_limit(TTC_REPORT_LIMIT)
     if state == TTC_ENABLED_COUNTING:
-        door.ttc_countdown(240)
+        door.wait(TTC_REPLY_MS).ttc_countdown(240)
     return door.wait(1000)
 
 

@@ -207,6 +207,9 @@ void Secplus2Ttc<Host>::queue_ttc_toggle_()
 template <typename Host>
 void Secplus2Ttc<Host>::ttc_packet_sent(const Command& cmd)
 {
+    if (cmd.type() == CommandType::TTC_GET_LIMIT && this->ttc_flags_.limit_query == LimitQuery::QUEUED) {
+        this->ttc_flags_.limit_query = LimitQuery::SENT;
+    }
     if (cmd.type() == CommandType::TTC_GET_STATE) {
         this->ttc_query_sent_ms_ = this->host_()->last_tx_ms_; // the opener passes it on
         if (this->ttc_flags_.phase == TtcPhase::QUERYING) {
@@ -257,7 +260,7 @@ void Secplus2Ttc<Host>::ttc_request_dropped_(const LogString* what)
 template <typename Host>
 void Secplus2Ttc<Host>::ttc_queue_flushed()
 {
-    this->ttc_flags_.limit_query_pending = false; // a queued limit query is gone
+    this->ttc_flags_.limit_query = LimitQuery::NONE; // a queued limit query is gone
     if (this->ttc_flags_.phase == TtcPhase::TOGGLE_QUEUED) {
         // The toggle never goes out: end the request (a dropped query is retried on its timer)
         this->ttc_request_dropped_(LOG_STR("hold toggle"));
@@ -301,9 +304,14 @@ void Secplus2Ttc<Host>::ttc_state_received(const Command& cmd)
         // With no request, TIMEOUT_TTC_QUERY retries the sync's state query: answered
         this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_QUERY);
     }
+    if (this->ttc_flags_.limit_query == LimitQuery::SENT) {
+        // Its TTC_LIMIT was lost: ask again below. A limit query brings no TTC_STATE, so an opener
+        // that never answers one gets at most one per state report
+        this->ttc_flags_.limit_query = LimitQuery::NONE;
+    }
     // The limit while unknown, and again when TTC comes back on (it can be turned on without a
     // TTC_SET_LIMIT); one query at a time
-    if (!this->ttc_flags_.limit_query_pending
+    if (this->ttc_flags_.limit_query == LimitQuery::NONE
         && (*this->parent_()->ttc_limit == TTC_SECONDS_UNKNOWN || (ttc_is_disabled(was) && !ttc_is_disabled(state)))) {
         this->query_ttc_once_(CommandType::TTC_GET_LIMIT, RATGDO_TTC_LIMIT_OBSERVED);
     }
@@ -397,7 +405,7 @@ void Secplus2Ttc<Host>::ttc_check_received()
 template <typename Host>
 void Secplus2Ttc<Host>::ttc_limit_received(uint16_t seconds)
 {
-    this->ttc_flags_.limit_query_pending = false;
+    this->ttc_flags_.limit_query = LimitQuery::NONE;
     this->host_()->sync_reply_received();
     this->parent_()->received(TtcLimit { seconds });
     if (!this->ttc_confirming_with_(CommandType::TTC_GET_LIMIT)) {

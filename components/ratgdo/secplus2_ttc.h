@@ -53,7 +53,7 @@ public:
     {
         const auto* ratgdo = this->parent_();
         const TtcState state = *ratgdo->ttc_state;
-        this->ttc_flags_.limit_query_pending = false;
+        this->ttc_flags_.limit_query = LimitQuery::NONE;
         if (state == TtcState::TTC_UNKNOWN) {
             // Only the state: its reply asks for the rest, so an opener without TTC gets nothing more
             this->query_ttc_(CommandType::TTC_GET_STATE, TTC_QUERY_TRIES);
@@ -82,7 +82,7 @@ protected:
             return;
         }
         if (type == CommandType::TTC_GET_LIMIT) {
-            this->ttc_flags_.limit_query_pending = true;
+            this->ttc_flags_.limit_query = LimitQuery::QUEUED;
         }
         this->host_()->queue_command(ttc_command(type));
     }
@@ -143,14 +143,22 @@ protected:
     };
     static_assert(static_cast<uint8_t>(TtcPhase::LIMIT_CONFIRMING) < (1 << 4), "every TtcPhase fits TtcFlags::phase (4 bits)");
 
+    // ratgdo's own limit query (not a limit request's read-back), until a TTC_LIMIT answers it
+    enum class LimitQuery : uint8_t {
+        NONE,
+        QUEUED,
+        SENT, // a TTC_STATE after it with no TTC_LIMIT between means the reply was lost
+    };
+
     struct TtcFlags {
         TtcPhase phase : 4;
         bool hold_requested : 1; // what the hold request asks for
         bool state_seen : 1; // a TTC_STATE arrived since its toggle went out
         bool read_back_limit : 1; // a limit request's read-back asks for the limit, not the state
-        bool limit_query_pending : 1; // a limit query went out or waits, and no TTC_LIMIT came since
+        LimitQuery limit_query : 2;
     };
-    static_assert(sizeof(TtcFlags) == 1, "TtcFlags packs into one byte");
+    // In the padding after ttc_limit_seconds_
+    static_assert(sizeof(TtcFlags) == 2, "TtcFlags packs into two bytes");
 
     // When ratgdo's last TTC_GET_STATE went out; 16 bits would wrap every 65.5 s
     uint32_t ttc_query_sent_ms_ { 0 };
