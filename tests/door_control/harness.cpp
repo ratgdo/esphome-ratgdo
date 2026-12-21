@@ -237,11 +237,7 @@ namespace ratgdo {
         }
         void enqueue_transmit(secplus1::CommandType cmd, uint32_t time)
         {
-            if (time == g_now) {
-                event("tx %s", secplus1::CommandType_to_string(cmd));
-            } else {
-                event("tx %s in %u", secplus1::CommandType_to_string(cmd), time - g_now);
-            }
+            event("tx %s in %u", secplus1::CommandType_to_string(cmd), time - g_now);
             secplus1::Secplus1Transmit<FakeProtocol>::enqueue_transmit(cmd, time);
         }
     };
@@ -901,8 +897,6 @@ void dc_sp1_rx(FakeHost* h, int req, int resp)
         esphome::ratgdo::secplus1::to_CommandType(static_cast<uint8_t>(req), esphome::ratgdo::secplus1::CommandType::UNKNOWN),
         static_cast<uint8_t>(resp)));
 }
-// A light command, as the light entity sends it: 0 off, 1 on, 2 toggle
-void dc_light(FakeHost* h, int action) { h->protocol_.light_action(static_cast<esphome::ratgdo::LightAction>(action)); }
 // to_CommandType() on a request byte, with def as the value for anything unknown
 int dc_sp1_to_command_type(int value, int def)
 {
@@ -918,15 +912,11 @@ int dc_sp1_emulating(FakeHost* h)
 // Secplus1::toggle_lock(), what lock_action() calls to change the lock
 void dc_sp1_toggle_lock(FakeHost* h) { h->protocol_.toggle_lock(); }
 // ms of Secplus1::loop() with no bytes read: each millisecond it sends the earliest due byte if one
-// may go out, then time moves on. busy: other traffic keeps arriving, so nothing may be sent
-void dc_sp1_run(FakeHost* h, uint32_t ms, int busy)
+// may go out, then time moves on
+void dc_sp1_run(FakeHost* h, uint32_t ms)
 {
     for (uint32_t i = 0; i < ms; i++) {
-        if (busy) {
-            h->protocol_.last_rx_ = esphome::millis();
-        }
         h->protocol_.transmit_if_due();
-        h->protocol_.light_loop();
         h->advance(1);
     }
 }
@@ -1043,7 +1033,7 @@ static esphome::ratgdo::secplus2::Command sp2_command_(int type, int nibble, int
 }
 // RATGDOComponent's light and lock calls: the state shown first (a toggle flips it), then
 // Secplus2Door's light_action() or lock_action(), one packet each
-void dc_light(FakeHost* h, int action)
+void dc_sp2_light(FakeHost* h, int action)
 {
     using namespace esphome::ratgdo;
     const auto a = static_cast<LightAction>(action);
@@ -1138,7 +1128,7 @@ void dc_sp2_command(FakeHost* h, int type, int nibble, int byte1, int byte2)
 // The limit switch inputs, as RATGDOComponent passes them on
 void dc_dry_open_limit(FakeHost* h, int state) { h->protocol_.set_open_limit(state); }
 void dc_dry_close_limit(FakeHost* h, int state) { h->protocol_.set_close_limit(state); }
-// The obstruction sensor, as obstruction_loop() passes on a change
+// The obstruction sensor, as the obstruction_state subscription passes it on
 void dc_dry_obstruction(FakeHost* h, int obstructed)
 {
     using esphome::ratgdo::ObstructionState;

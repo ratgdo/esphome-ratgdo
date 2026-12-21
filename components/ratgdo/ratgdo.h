@@ -190,7 +190,12 @@ public:
 
     single_observable<LightState, RATGDO_LIGHT_STATE_OBSERVED> light_state { LightState::UNKNOWN };
     single_observable<LockState, RATGDO_LOCK_STATE_OBSERVED> lock_state { LockState::UNKNOWN };
+#ifdef PROTOCOL_DRYCONTACT
+    // The dry contact door code subscribes too (DryContact::setup())
+    observable<ObstructionState, RATGDO_OBSTRUCTION_STATE_OBSERVED + 1> obstruction_state { ObstructionState::UNKNOWN };
+#else
     single_observable<ObstructionState, RATGDO_OBSTRUCTION_STATE_OBSERVED> obstruction_state { ObstructionState::UNKNOWN };
+#endif
     single_observable<MotorState, RATGDO_MOTOR_STATE_OBSERVED> motor_state { MotorState::UNKNOWN };
     single_observable<ButtonState, RATGDO_BUTTON_STATE_OBSERVED> button_state { ButtonState::UNKNOWN };
     single_observable<MotionState, RATGDO_MOTION_STATE_OBSERVED> motion_state { MotionState::UNKNOWN };
