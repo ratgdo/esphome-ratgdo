@@ -6,8 +6,8 @@ from esphome.const import CONF_ID
 from esphome.types import ConfigType
 
 from .. import (
-    ENTITY_DUMP,
     RATGDO_CLIENT_SCHMEA,
+    add_entity_dump,
     observe,
     ratgdo_ns,
     register_ratgdo_child,
@@ -22,6 +22,7 @@ RATGDOLock = ratgdo_ns.class_("RATGDOLock", lock.Lock)
 LOCK_PUBLISHER = cg.HubFunction(
     "lock", cg.void, [(ratgdo_ns.enum("LockState", is_class=True), "state")]
 )
+publish_lock_state = ratgdo_ns.publish_lock_state
 
 
 def validate_single_lock(config: ConfigType) -> ConfigType:
@@ -47,7 +48,8 @@ async def to_code(config):
     await lock.register_lock(var, config)
     hub = await register_ratgdo_child(var, config)
     LOCK_PUBLISHER.add(
-        hub, parent_ref(var).on_lock_state(LOCK_PUBLISHER.param("state"))
+        hub, publish_lock_state(parent_ref(var), LOCK_PUBLISHER.param("state"))
     )
-    ENTITY_DUMP.add(hub, parent_ref(var).dump_child_config())
+    # ESPHome has no log_lock() helper; the generic entity header logs the name
+    add_entity_dump(hub, cg.esphome_ns.log_entity_header, "Lock", var)
     observe("lock_state")
