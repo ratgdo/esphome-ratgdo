@@ -92,7 +92,7 @@ Useful entry points:
 | `components/ratgdo/secplus1_transmit{,_impl}.h` | Security+ 1.0 transmit queue (press/release pairing, sending order), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus2.{h,cpp}`            | Security+ 2.0 protocol state machine                                                |
 | `components/ratgdo/secplus2_door{,_impl}.h`     | Security+ 2.0 door packets and status decoding, split from `Secplus2` for unit tests |
-| `components/ratgdo/secplus2_press_impl.h`       | Security+ 2.0 press tracking (the press going out, and whether a report answered it); compiled with DoorControl by `ratgdo.cpp` |
+| `components/ratgdo/secplus2_press_impl.h`       | Security+ 2.0 press tracking (the press going out, and whether a report answered it) and whether the door was seen leaving CLOSED; compiled with DoorControl by `ratgdo.cpp` |
 | `components/ratgdo/secplus2_ttc{,_impl}.h`      | Security+ 2.0 auto close (TTC): hold and limit requests, the sync's TTC queries and the answer to the opener's check, split from `Secplus2` for unit tests |
 | `components/ratgdo/dry_contact.{h,cpp}`         | dry-contact (non-Sec+) implementation                                               |
 | `components/ratgdo/dry_contact_door{,_impl}.h`  | dry contact limit switches and button pulses, split from `DryContact` for unit tests |
