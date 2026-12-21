@@ -1,9 +1,11 @@
 #pragma once
-// Stand-in for esphome/core/helpers.h: only what DoorControl and Secplus2Door use.
+// Stand-in for esphome/core/helpers.h: only what DoorControl and the protocol door classes use.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+
+#define ESPHOME_ALWAYS_INLINE __attribute__((always_inline))
 
 namespace esphome {
 template <typename T>

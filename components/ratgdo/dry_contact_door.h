@@ -3,6 +3,7 @@
 #ifdef PROTOCOL_DRYCONTACT
 
 #include "door_protocol.h"
+#include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 
 #ifndef ENC_DIRECTION_CORRECTION_ENABLED
@@ -78,7 +79,7 @@ public:
     // state (definitions in dry_contact_presses_impl.h, compiled with DoorControl's by ratgdo.cpp).
     // An Open or a Close that takes more than one press: true when the presses are under way
     template <typename Door>
-    [[gnu::always_inline]] static inline bool multi_press(Door& door, DoorAction command, DoorAction press)
+    static inline bool ESPHOME_ALWAYS_INLINE multi_press(Door& door, DoorAction command, DoorAction press)
     {
         if constexpr (ENCODER_FITTED) {
             return false; // the encoder sees where a press sends the door
@@ -88,7 +89,7 @@ public:
     }
     // Every command calls off an Open or Close waiting to run again
     template <typename Door>
-    [[gnu::always_inline]] static inline void cancel_rerun(Door& door)
+    static inline void ESPHOME_ALWAYS_INLINE cancel_rerun(Door& door)
     {
         if constexpr (!ENCODER_FITTED) {
             cancel_rerun_(door);
@@ -97,7 +98,7 @@ public:
     // A move to a position (delta from where the door is) whose press would send a door stopped
     // mid-travel the other way: not sent
     template <typename Door>
-    [[gnu::always_inline]] static inline bool move_press_reverses(Door& door, float delta, float position)
+    static inline bool ESPHOME_ALWAYS_INLINE move_press_reverses(Door& door, float delta, float position)
     {
         if constexpr (!ENCODER_FITTED) {
             if (press_reverses_(door, delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE)) {
@@ -111,7 +112,7 @@ public:
     // comes to rest for a command to wait behind (door_press_out() drops one waiting behind a STOP
     // sent later)
     template <typename Door>
-    [[gnu::always_inline]] static inline bool stop_press_reversed(Door& door, DoorState before, DoorPending next)
+    static inline bool ESPHOME_ALWAYS_INLINE stop_press_reversed(Door& door, DoorState before, DoorPending next)
     {
         if constexpr (!ENCODER_FITTED) {
             if (*door.door_state != before) {
@@ -130,39 +131,39 @@ public:
     // Before DoorControl arms the wait behind a STOP (expiry_ms): true when no expiry is armed, as
     // the stopped watchdog ends the move
     template <typename Door>
-    [[gnu::always_inline]] static inline bool stop_wait_on_encoder(Door& door, uint32_t& expiry_ms);
+    static inline bool ESPHOME_ALWAYS_INLINE stop_wait_on_encoder(Door& door, uint32_t& expiry_ms);
     static constexpr bool CORRECTS_DIRECTION = ENCODER_FITTED && ENC_DIRECTION_CORRECTION_ENABLED;
     // The wrong-direction correction: with one button the opener picks the way, so a door that goes
     // the other way from the command is stopped and the command sent again. An Open or a Close while
     // the door already moves its way: the direction to correct to
     template <typename Door>
-    [[gnu::always_inline]] static inline void correction_dir_set(Door& door, DoorPending next);
+    static inline void ESPHOME_ALWAYS_INLINE correction_dir_set(Door& door, DoorPending next);
     // An Open or a Close (next) while the correction waits to stop a door going that way: true when
     // it was called off instead
     template <typename Door>
     static bool correction_goes_way(Door& door, DoorPending next, DoorAction cancelled);
     // The pending action was dropped: the correction's STOP goes with it
     template <typename Door>
-    [[gnu::always_inline]] static inline void correction_called_off(Door& door);
+    static inline void ESPHOME_ALWAYS_INLINE correction_called_off(Door& door);
     // The encoder shows the door moving: stop it if it goes the wrong way, and send the command again
     template <typename Door>
-    [[gnu::always_inline]] static inline void correct_direction(Door& door, DoorState in_motion, int8_t effective_dir, bool calibrated);
+    static inline void ESPHOME_ALWAYS_INLINE correct_direction(Door& door, DoorState in_motion, int8_t effective_dir, bool calibrated);
     // A press called off unsent while the door moves
     template <typename Door>
-    [[gnu::always_inline]] static inline void press_called_off_moving(Door& door);
+    static inline void ESPHOME_ALWAYS_INLINE press_called_off_moving(Door& door);
     // The door stopped with a Close waiting behind the STOP: true when this sent the Close
     template <typename Door>
-    [[gnu::always_inline]] static inline bool close_after_stop(Door& door);
+    static inline bool ESPHOME_ALWAYS_INLINE close_after_stop(Door& door);
     // The encoder's first step of a move
     template <typename Door>
-    [[gnu::always_inline]] static inline void encoder_move_started(Door& door);
+    static inline void ESPHOME_ALWAYS_INLINE encoder_move_started(Door& door);
     // The encoder's stopped watchdog fired: the door is at rest
     template <typename Door>
-    [[gnu::always_inline]] static inline void encoder_stopped(Door& door);
+    static inline void ESPHOME_ALWAYS_INLINE encoder_stopped(Door& door);
     // The encoder count's first state, before the door's state is known: with an encoder, an end a
     // calibration finished at is taken as the door's state (what sync() derives at a calibrated boot)
     template <typename Door>
-    [[gnu::always_inline]] static inline void encoder_state_first(Door& door, DoorState state);
+    static inline void ESPHOME_ALWAYS_INLINE encoder_state_first(Door& door, DoorState state);
     // The encoder is the only door state source: the end it shows is the door's
     template <typename Door>
     static constexpr bool encoder_owns_ends(Door&) { return true; }
@@ -172,16 +173,16 @@ public:
     // When a move ended and began, for the learned durations: with an encoder, at its last and first
     // steps; otherwise now
     template <typename Door>
-    [[gnu::always_inline]] static inline uint32_t move_arrived_ms(Door& door, uint32_t now);
+    static inline uint32_t ESPHOME_ALWAYS_INLINE move_arrived_ms(Door& door, uint32_t now);
     template <typename Door>
-    [[gnu::always_inline]] static inline uint32_t move_started_ms(Door& door, uint32_t now);
+    static inline uint32_t ESPHOME_ALWAYS_INLINE move_started_ms(Door& door, uint32_t now);
     // A move's first steps, before the door reads moving (encoder only)
     template <typename Door>
-    [[gnu::always_inline]] static inline bool move_first_steps(Door& door);
+    static inline bool ESPHOME_ALWAYS_INLINE move_first_steps(Door& door);
     // A Toggle sent with an action pending: true when this dealt with it (DoorControl otherwise
     // drops it)
     template <typename Door>
-    [[gnu::always_inline]] static inline bool toggle_pending(Door& door);
+    static inline bool ESPHOME_ALWAYS_INLINE toggle_pending(Door& door);
     // No opener reports a direction: the Encoder Reverse switch sets it, and nothing more is saved
     static constexpr bool LEARNS_ENCODER_DIRECTION = false;
     // A beam pin reading is shown as it is: no other source counts with it, and none ages out
