@@ -84,6 +84,7 @@ Useful entry points:
 | `components/ratgdo/__init__.py`                 | top-level Python codegen, schema, observable subscriber counts                      |
 | `components/ratgdo/ratgdo.{h,cpp}`              | `RATGDOComponent` — the main runtime class                                          |
 | `components/ratgdo/door_control{,_impl}.h`      | door commands and encoder handling, split from `RATGDOComponent` for unit tests      |
+| `components/ratgdo/door_protocol.h`             | `DoorProtocolContract`: the hooks and flags `DoorControl` asks of every protocol, checked at compile time |
 | `components/ratgdo/secplus_door.h`              | DoorControl hooks Security+ 1.0 and 2.0 answer alike, inherited by both door classes |
 | `components/ratgdo/secplus1.{h,cpp}`            | Security+ 1.0 protocol state machine                                                |
 | `components/ratgdo/secplus1_door{,_impl}.h`     | Security+ 1.0 toggle sequences and door status, split from `Secplus1` for unit tests |
@@ -177,6 +178,28 @@ it, so do not add more:
 
 Code, tests and bench plans follow this rule; decline review
 findings that want two door commands kept in order.
+
+## Protocol differences: hooks, not `#ifdef`s in DoorControl
+
+`DoorControl` (`door_control.h`, `door_control_impl.h`) holds only
+the flow every protocol shares. Do not add a `PROTOCOL_` `#if` or
+code for one protocol there. Put the code in that protocol's door
+header (`secplus1_door.h`, `secplus2_door.h`, `dry_contact_door.h`,
+or the `_impl.h` compiled with it) and call it through a hook:
+
+- Add the hook to `DoorProtocolContract` in `door_protocol.h`,
+  with an argument named for what the hook takes and `const` where
+  `DoorControl` passes a value. The contract has no defaults:
+  every protocol states its answer.
+- An answer both Security+ protocols share goes in
+  `SecplusSharedHooks` (`secplus_door.h`).
+- Add the probes to `tests/door_control/contract_checks.cpp`: the
+  hook missing, with the wrong result, with the wrong arguments,
+  not static, and taking a value by mutable reference.
+
+Reuse an existing hook when it already asks the question.
+`RATGDO_USE_ENCODER` and `RATGDO_USE_CLOSING_DELAY` are board
+features, not protocols, and may still select code there.
 
 ## Pull request rules
 
@@ -394,6 +417,9 @@ update the `static/` mirror and the matrix in
 - Do not reintroduce Arduino-only APIs on ESP32 paths that
   have been moved to ESP-IDF. The ESP8266 builds are the
   only place Arduino still belongs.
+- Do not add a `PROTOCOL_` `#if` or one protocol's code to
+  `door_control.h` or `door_control_impl.h`; add a hook (see
+  _Protocol differences_ above).
 - Do not add a new observable subscription from a platform
   without calling `use_publisher()` or the matching
   `subscribe_*()` helper in `components/ratgdo/__init__.py`;
