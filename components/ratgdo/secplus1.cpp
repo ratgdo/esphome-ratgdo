@@ -30,6 +30,10 @@ void Secplus1::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIO
     this->uart_.begin(1200, RATGDO_UART_8E1, rx_pin->get_pin(), tx_pin->get_pin(), true);
 #endif
 
+    // The bus may be mid-message when ratgdo starts listening; count the start as a byte heard,
+    // so the first transmit also waits for the bus to go quiet
+    this->last_rx_ = millis();
+
     this->traits_.set_features(HAS_DOOR_STATUS | HAS_LIGHT_TOGGLE | HAS_LOCK_TOGGLE);
 }
 
@@ -40,6 +44,7 @@ void Secplus1::loop()
         this->handle_command(rx_cmd.value());
     }
     this->transmit_if_due();
+    this->light_loop();
 }
 
 void Secplus1::dump_config()
@@ -67,18 +72,6 @@ void Secplus1::sync()
     });
 }
 
-void Secplus1::light_action(LightAction action)
-{
-    ESP_LOG1(TAG, "Light action: %s", LOG_STR_ARG(LightAction_to_string(action)));
-    if (action == LightAction::UNKNOWN) {
-        return;
-    }
-    if (
-        action == LightAction::TOGGLE || (action == LightAction::ON && this->light_state == LightState::OFF) || (action == LightAction::OFF && this->light_state == LightState::ON)) {
-        this->toggle_light();
-    }
-}
-
 void Secplus1::lock_action(LockAction action)
 {
     ESP_LOG1(TAG, "Lock action: %s", LOG_STR_ARG(LockAction_to_string(action)));
@@ -89,11 +82,6 @@ void Secplus1::lock_action(LockAction action)
         action == LockAction::TOGGLE || (action == LockAction::LOCK && this->lock_state == LockState::UNLOCKED) || (action == LockAction::UNLOCK && this->lock_state == LockState::LOCKED)) {
         this->toggle_lock();
     }
-}
-
-void Secplus1::toggle_light()
-{
-    this->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS);
 }
 
 Result Secplus1::call(Args args)
