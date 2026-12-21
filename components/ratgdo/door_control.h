@@ -23,6 +23,22 @@ inline constexpr bool DOOR_CONTROL_TRACKS_PRESSES = true;
 inline constexpr bool DOOR_CONTROL_TRACKS_PRESSES = false;
 #endif
 
+// Whether the hosts keep flags_.closed_mark (ratgdo.h, the tests' harness): it still follows
+// PROTOCOL_SECPLUSV2 there, and the protocol contract (door_protocol.h) ties CLOSED_MARK to it
+#ifdef PROTOCOL_SECPLUSV2
+inline constexpr bool DOOR_CONTROL_CLOSED_MARK = true;
+#else
+inline constexpr bool DOOR_CONTROL_CLOSED_MARK = false;
+#endif
+
+// Whether the board has a door encoder (RATGDO_USE_ENCODER, set by codegen), for the code and the
+// protocol hooks that depend on it
+#ifdef RATGDO_USE_ENCODER
+inline constexpr bool ENCODER_FITTED = true;
+#else
+inline constexpr bool ENCODER_FITTED = false;
+#endif
+
 // What DoorControl waits for after it sent a STOP. A STOP is only answered when the door reports
 // its next state (on encoder builds, when the stopped watchdog fires); until then:
 //   STOP      another Stop is dropped: on single-button openers a second pulse restarts the door
@@ -48,7 +64,8 @@ enum class DoorPending : uint8_t {
     RETRY_CLOSE,
 };
 
-// Security+ 2.0: whether the door was seen leaving CLOSED. An opener stopped at the closed limit
+// Whether the door was seen leaving CLOSED, where the protocol keeps the mark (CLOSED_MARK,
+// Security+ 2.0). An opener stopped at the closed limit
 // before its motor started reports STOPPED there, and opens on a CLOSE in that state
 enum class ClosedMark : uint8_t {
     LEFT, // seen leaving CLOSED, or not known to be there
@@ -80,9 +97,10 @@ public:
     void door_position_restored(float position)
     {
         this->host_()->door_position = position;
-#if defined(PROTOCOL_SECPLUSV2) && !defined(RATGDO_USE_ENCODER)
-        this->host_()->flags_.closed_mark = position == 0.0f ? ClosedMark::CLOSED_REPORTED : ClosedMark::LEFT;
-#endif
+        // An encoder board takes the mark from its saved calibration (encoder_calibration_loaded())
+        if constexpr (protocol_t<>::CLOSED_MARK && !ENCODER_FITTED) {
+            this->host_()->flags_.closed_mark = position == 0.0f ? ClosedMark::CLOSED_REPORTED : ClosedMark::LEFT;
+        }
     }
 
     // An obstruction state the opener reported: shown only until the beam pin is detected

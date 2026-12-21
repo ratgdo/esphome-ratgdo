@@ -13,7 +13,7 @@ namespace esphome::ratgdo::contract_checks {
 
 // A valid protocol for this build, its flags given as template arguments: each probe changes one
 template <bool TRACKS = DOOR_CONTROL_TRACKS_PRESSES, bool STOP_FROM_SEND = false, bool REPORTS_SENT = true,
-    bool ENCODER_ONLY = false, bool STOPS = true>
+    bool ENCODER_ONLY = false, bool STOPS = true, bool MARK = DOOR_CONTROL_CLOSED_MARK>
 struct Probe {
     void door_press_skipped() { }
     static constexpr bool has_output_for(DoorAction) { return false; }
@@ -23,6 +23,7 @@ struct Probe {
     static constexpr bool ENCODER_ONLY_SOURCE = ENCODER_ONLY;
     static constexpr bool REPORTS_STOPS = STOPS;
     static constexpr bool TRACKS_PRESS_ANSWERS = TRACKS;
+    static constexpr bool CLOSED_MARK = MARK;
     static constexpr uint32_t STOP_ANSWER_WAIT_MS = 3000;
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
 };
@@ -45,6 +46,7 @@ struct NoPressSkipped {
     static constexpr bool ENCODER_ONLY_SOURCE = false;
     static constexpr bool REPORTS_STOPS = true;
     static constexpr bool TRACKS_PRESS_ANSWERS = DOOR_CONTROL_TRACKS_PRESSES;
+    static constexpr bool CLOSED_MARK = DOOR_CONTROL_CLOSED_MARK;
 };
 static_assert(!DoorProtocolContract<NoPressSkipped>, "a missing door_press_skipped() must fail the contract");
 
@@ -58,6 +60,7 @@ struct OutputForNotBool {
     static constexpr bool ENCODER_ONLY_SOURCE = false;
     static constexpr bool REPORTS_STOPS = true;
     static constexpr bool TRACKS_PRESS_ANSWERS = DOOR_CONTROL_TRACKS_PRESSES;
+    static constexpr bool CLOSED_MARK = DOOR_CONTROL_CLOSED_MARK;
 };
 static_assert(!DoorProtocolContract<OutputForNotBool>, "has_output_for() must return bool");
 
@@ -70,6 +73,7 @@ struct NoReportsStops {
     static constexpr bool STOP_WAIT_FROM_SEND = false;
     static constexpr bool ENCODER_ONLY_SOURCE = false;
     static constexpr bool TRACKS_PRESS_ANSWERS = DOOR_CONTROL_TRACKS_PRESSES;
+    static constexpr bool CLOSED_MARK = DOOR_CONTROL_CLOSED_MARK;
 };
 static_assert(!DoorProtocolContract<NoReportsStops>, "a missing flag must fail the contract");
 
@@ -83,6 +87,7 @@ struct RuntimeFlag {
     static constexpr bool ENCODER_ONLY_SOURCE = false;
     static constexpr bool REPORTS_STOPS = true;
     static constexpr bool TRACKS_PRESS_ANSWERS = DOOR_CONTROL_TRACKS_PRESSES;
+    static constexpr bool CLOSED_MARK = DOOR_CONTROL_CLOSED_MARK;
 };
 static_assert(!DoorProtocolContract<RuntimeFlag>, "a flag that is not constexpr must fail the contract");
 
@@ -96,6 +101,7 @@ struct IntFlag {
     static constexpr bool ENCODER_ONLY_SOURCE = false;
     static constexpr bool REPORTS_STOPS = true;
     static constexpr bool TRACKS_PRESS_ANSWERS = DOOR_CONTROL_TRACKS_PRESSES;
+    static constexpr bool CLOSED_MARK = DOOR_CONTROL_CLOSED_MARK;
 };
 static_assert(!DoorProtocolContract<IntFlag>, "a flag that is not a bool must fail the contract");
 
@@ -110,6 +116,7 @@ struct NoStopAnswerWait {
     static constexpr bool ENCODER_ONLY_SOURCE = false;
     static constexpr bool REPORTS_STOPS = true;
     static constexpr bool TRACKS_PRESS_ANSWERS = true;
+    static constexpr bool CLOSED_MARK = DOOR_CONTROL_CLOSED_MARK;
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
 };
 static_assert(!DOOR_CONTROL_TRACKS_PRESSES || !DoorProtocolContract<NoStopAnswerWait>,
@@ -125,14 +132,31 @@ struct NoPressAnswerWait {
     static constexpr bool ENCODER_ONLY_SOURCE = false;
     static constexpr bool REPORTS_STOPS = true;
     static constexpr bool TRACKS_PRESS_ANSWERS = true;
+    static constexpr bool CLOSED_MARK = DOOR_CONTROL_CLOSED_MARK;
 };
 static_assert(!DOOR_CONTROL_TRACKS_PRESSES || !DoorProtocolContract<NoPressAnswerWait>,
     "tracking press answers without PRESS_ANSWER_WAIT_MS must fail the contract");
+
+// The closed mark left out: no default stands in for it
+struct NoClosedMark {
+    void door_press_skipped() { }
+    static constexpr bool has_output_for(DoorAction) { return false; }
+    static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
+    static constexpr bool REPORTS_PRESS_SENT = true;
+    static constexpr bool STOP_WAIT_FROM_SEND = false;
+    static constexpr bool ENCODER_ONLY_SOURCE = false;
+    static constexpr bool REPORTS_STOPS = true;
+    static constexpr bool TRACKS_PRESS_ANSWERS = DOOR_CONTROL_TRACKS_PRESSES;
+};
+static_assert(!DoorProtocolContract<NoClosedMark>, "a missing CLOSED_MARK must fail the contract");
 
 // The dependencies between hooks:
 // TRACKS_PRESS_ANSWERS must match the press tracking DoorControl builds
 static_assert(!DoorProtocolContract<Probe<!DOOR_CONTROL_TRACKS_PRESSES>>,
     "TRACKS_PRESS_ANSWERS unlike DOOR_CONTROL_TRACKS_PRESSES must fail the contract");
+// CLOSED_MARK must match the hosts keeping flags_.closed_mark
+static_assert(!DoorProtocolContract<Probe<DOOR_CONTROL_TRACKS_PRESSES, false, true, false, true, !DOOR_CONTROL_CLOSED_MARK>>,
+    "CLOSED_MARK unlike DOOR_CONTROL_CLOSED_MARK must fail the contract");
 // Waiting from the send needs the presses reported, and their answers tracked
 static_assert(!DoorProtocolContract<Probe<DOOR_CONTROL_TRACKS_PRESSES, true, false>>,
     "waiting from the send without REPORTS_PRESS_SENT must fail the contract");

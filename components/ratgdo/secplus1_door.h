@@ -106,6 +106,8 @@ public:
     static constexpr bool REPORTS_STOPS = true;
     // Presses are not matched to the reports that answer them
     static constexpr bool TRACKS_PRESS_ANSWERS = false;
+    // The opener reports CLOSED at the closed limit: no mark of whether the door left it
+    static constexpr bool CLOSED_MARK = false;
 
     void set_door_moving(bool moving);
     void set_door_state_expiry();

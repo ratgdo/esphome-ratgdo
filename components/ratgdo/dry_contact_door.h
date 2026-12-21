@@ -63,6 +63,8 @@ public:
     static constexpr bool REPORTS_STOPS = ENCODER_FITTED;
     // Presses are not matched to the reports that answer them
     static constexpr bool TRACKS_PRESS_ANSWERS = false;
+    // The closed limit or the encoder shows CLOSED: no mark of whether the door left it
+    static constexpr bool CLOSED_MARK = false;
 
 protected:
     static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate
