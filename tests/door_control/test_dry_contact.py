@@ -1173,6 +1173,54 @@ def test_an_open_run_again_waits_for_the_obstruction_read_while_the_beam_is_clea
     ], dry.trace(m)
 
 
+def test_a_stop_during_the_obstruction_read_wait_goes_out_and_the_open_does_not(
+    dry: Door,
+) -> None:
+    """Last press wins: a Stop pressed while the Open's second press waits for the obstruction
+    read goes out at once, and the Open never runs again."""
+    opening(dry.obstruction_sensor())
+    m = dry.mark()
+    open_at_rest(dry).wait(650).stop().wait(6000)
+    assert dry.actions(m) == ["STOP", "OPEN", "STOP"], dry.trace(m)
+    assert pulses(dry, m) == [*press(4000), *press(7000), *press(7650)], dry.trace(m)
+
+
+def test_a_stop_pressed_after_the_reversal_goes_out(dry: Door) -> None:
+    """The reversal calls off only what waited before it: a Stop pressed once the door reads
+    OPENING goes out and stops it."""
+    dry.durations(10, 10).obstruction_sensor().open_limit(True)
+    m = dry.mark()
+    dry.close().wait(100).open_limit(False).wait(2000).trip_obstruction()
+    dry.wait(1000).stop().wait(3000)
+    assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)
+    assert dry.states(m) == ["CLOSING", "OPENING", "STOPPED"], dry.trace(m)
+
+
+def test_a_stop_pressed_after_the_reversal_waits_for_the_close_press_and_goes_out(
+    dry: Door,
+) -> None:
+    """The beam breaks while the Close press still holds the line; a Stop pressed after the
+    reversal waits for that press to release, then goes out (the door reads OPENING, so it does
+    not wait for an obstruction read)."""
+    dry.durations(10, 10).obstruction_sensor().open_limit(True)
+    m = dry.mark()
+    dry.close().wait(100).open_limit(False).wait(200).trip_obstruction()
+    dry.wait(100).stop().wait(3000)
+    assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)
+    assert pulse_texts(dry, m) == ["tx 1", "tx 0", "tx 1", "tx 0"], dry.trace(m)
+    assert dry.states(m) == ["CLOSING", "OPENING", "STOPPED"], dry.trace(m)
+
+
+def test_a_stop_pressed_after_an_encoder_counted_reversal_goes_out(dc: Door) -> None:
+    """The encoder twin: a Stop pressed once the encoder counts the reversal goes out."""
+    dc.obstruction_sensor().calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(4, -1, 300).trip_obstruction()
+    dc.wait(100).steps(4, +1, 150).stop().wait(100).steps(1, +1).wait(5000)
+    assert dc.actions(m) == ["CLOSE", "STOP"], dc.trace(m)
+    assert dc.states(m) == ["CLOSING", "OPENING", "STOPPED"], dc.trace(m)
+
+
 def test_an_open_run_again_without_an_obstruction_sensor_does_not_wait(
     dry: Door,
 ) -> None:

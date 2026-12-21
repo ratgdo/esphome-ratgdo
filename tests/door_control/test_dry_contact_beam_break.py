@@ -13,6 +13,7 @@ from .door import (
     OBSTRUCTION_RATE as RATE,
     PULSE_AVERAGE_CHECKS as BLOCK,
     Door,
+    known_bug,
 )
 
 
@@ -779,3 +780,20 @@ def test_a_full_block_mid_hold_with_an_encoder_stays_obstructed(dc: Door) -> Non
     dc.sensor_checks([RATE] * 5)
     assert dc.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], dc.trace(m)
     assert dc.states(m) == ["CLOSING", "OPENING"], dc.trace(m)
+
+
+@known_bug("a reversal from a beam already blocked when the Close starts is corrected")
+def test_a_reversal_from_a_beam_already_blocked_is_not_corrected(dc: Door) -> None:
+    """The beam is fully blocked (OBSTRUCTED) before a Close; the opener starts down, then
+    reverses for it. OBSTRUCTED never turns on during the close, yet the reversal is the opener's:
+    no wrong-way STOP and second CLOSE go out while the beam is blocked."""
+    dc.obstruction_sensor().calibrated(at=50)
+    m = dc.mark()
+    dc.sensor_checks([RATE] * BLOCK).sensor_checks([0] * 5)
+    dc.close().steps(4, -1, 300).wait(300).steps(4, +1, 150)
+    for _ in range(10):  # opening, the beam still blocked
+        dc.sensor_checks([0] * 3).steps(1, +1)
+    dc.steps(34, +1, 150).soft_stop(+1).wait(6000)
+    assert dc.obstructions(m) == ["CLEAR", "OBSTRUCTED"], dc.trace(m)
+    assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+    assert dc.state == "OPEN", dc.trace(m)
