@@ -9,7 +9,9 @@
 
 namespace esphome::ratgdo {
 
-static constexpr size_t TTC_CLOSE_AT_TEXT_SIZE = 21; // 2026-12-20T21:50:13Z
+// 2026-12-20T21:50:13Z is 20 characters; the stack buffer holds the widest each field's type allows
+// (a 5 digit year, 3 digit fields), so GCC can prove the format never truncates
+static constexpr size_t TTC_CLOSE_AT_TEXT_SIZE = 27;
 // A broadcast this close to the time shown republishes nothing
 static constexpr uint32_t TTC_CLOSE_AT_RESYNC_S = 2;
 // The opener's count runs slow: a 5 minute countdown took 317 s (broadcasts 63 to 64 s apart)
