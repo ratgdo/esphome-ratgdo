@@ -468,16 +468,35 @@ struct EndInferredMutableRef : Probe<> {
     static void encoder_end_inferred(Door&, DoorState&) { }
 };
 static_assert(!valid<EndInferredMutableRef>, "encoder_end_inferred() must take the state by value or const reference");
+struct OutputForMutableRef : Probe<> {
+    static bool has_output_for(DoorAction&) { return false; }
+};
+static_assert(!valid<OutputForMutableRef>, "has_output_for() must take the action by value or const reference");
 struct MultiPressMutableRef : Probe<> {
     template <typename Door>
     static bool multi_press(Door&, DoorAction&, DoorAction) { return false; }
 };
-static_assert(!valid<MultiPressMutableRef>, "multi_press() must take the actions by value or const reference");
+static_assert(!valid<MultiPressMutableRef>, "multi_press() must take the command by value or const reference");
+struct MultiPressPressMutableRef : Probe<> {
+    template <typename Door>
+    static bool multi_press(Door&, DoorAction, DoorAction&) { return false; }
+};
+static_assert(!valid<MultiPressPressMutableRef>, "multi_press() must take the press by value or const reference");
 struct MovePressReversesMutableRef : Probe<> {
     template <typename Door>
     static bool move_press_reverses(Door&, float&, float) { return false; }
 };
-static_assert(!valid<MovePressReversesMutableRef>, "move_press_reverses() must take the positions by value or const reference");
+static_assert(!valid<MovePressReversesMutableRef>, "move_press_reverses() must take delta by value or const reference");
+struct MovePressReversesPositionMutableRef : Probe<> {
+    template <typename Door>
+    static bool move_press_reverses(Door&, float, float&) { return false; }
+};
+static_assert(!valid<MovePressReversesPositionMutableRef>, "move_press_reverses() must take the position by value or const reference");
+struct StopPressReversedBeforeMutableRef : Probe<> {
+    template <typename Door>
+    static bool stop_press_reversed(Door&, DoorState&, DoorPending) { return false; }
+};
+static_assert(!valid<StopPressReversedBeforeMutableRef>, "stop_press_reversed() must take the state before by value or const reference");
 struct StopPressReversedMutableRef : Probe<> {
     template <typename Door>
     static bool stop_press_reversed(Door&, DoorState, DoorPending&) { return false; }
