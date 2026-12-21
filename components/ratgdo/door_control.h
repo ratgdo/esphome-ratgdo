@@ -8,7 +8,6 @@
 #endif
 #endif
 
-#include "obstruction_sources.h"
 #include "ratgdo_state.h"
 
 #include <cstdint>
@@ -106,8 +105,11 @@ public:
         return asleep;
     }
 #ifdef PROTOCOL_SECPLUSV1
-    // The opener's answer to the wall panel's 0x39 poll, asked every poll cycle: counts alongside
-    // the beam pin while fresh (ObstructionSources)
+    // How long the opener's OBSTRUCTED answer counts: polls come every 750 ms, 1500 ms behind a
+    // queued door toggle (see the poll tests in test_secplus1.py)
+    static constexpr uint16_t OPENER_FRESH_MS = 2000;
+    // The opener's answer to the wall panel's 0x39 poll, asked every poll cycle. Security+ 1.0
+    // shows OBSTRUCTED when the beam pin or the opener's fresh answer says so, CLEAR when both clear
     void opener_obstruction(const ObstructionState obstruction_state);
     // The polls that renew the opener's answer stopped (a sync, or a 0x37 panel took over): forget it
     void drop_opener_obstruction();
@@ -162,7 +164,12 @@ protected:
 #ifdef PROTOCOL_SECPLUSV1
     // On every obstruction check, a pin reading or not: the opener's answer ages out
     void age_opener_obstruction_(uint32_t now);
-    // Once the pin is detected, show what the pin and the opener's answer say together
+    // What the beam pin and the opener's answer say together
+    ObstructionState obstruction_shown_()
+    {
+        return this->host_()->flags_.obstruction_pin || this->host_()->flags_.obstruction_opener ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
+    }
+    // Once the pin is detected, show obstruction_shown_()
     void publish_obstruction_sources_();
 #endif
     void set_pending_(DoorPending pending);

@@ -926,6 +926,21 @@ def test_opener_obstruction_expires_without_a_new_answer(sp1: Door) -> None:
     assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
 
 
+@pytest.mark.parametrize("start", [2**16 - 1000, 2**16 + 1000, 2**32 - 1000])
+def test_opener_obstruction_expires_on_time_past_a_16_bit_wrap(
+    sp1: Door, start: int
+) -> None:
+    """The opener's answer is stamped in 16 bits: it still counts for exactly OPENER_FRESH_MS
+    whether the stamp is taken before, after or across a wrap of the low 16 bits of millis()."""
+    fresh = sp1.lib.dc_sp1_opener_fresh_ms()
+    sp1.set_now(start).pin(False).rx(0x39, 0x01)
+    m = sp1.mark()
+    sp1.obstruction_checks(fresh - 50, pulses=5)
+    assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
+    sp1.obstruction_checks(50, pulses=5)
+    assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
+
+
 def test_opener_obstruction_expires_while_the_sensor_sleeps(sp1: Door) -> None:
     """With the sensor asleep there is no pin reading, yet an opener that stops answering still
     leaves no stale OBSTRUCTED: every obstruction check ages the answer, and the pin's last clear
