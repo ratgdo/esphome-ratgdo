@@ -111,7 +111,6 @@ public:
     void on_encoder_update(int16_t raw);
     void check_encoder_stopped();
     void recalculate_encoder_state();
-    void encoder_apply_state(int16_t raw);
     // The saved calibration (RATGDOEncoderSettings), loaded at boot. On Security+ 2.0, with both
     // ends and the direction known, a STOPPED at the closed end is shown CLOSED, as after a CLOSED,
     // since an opener stopped at the limit before the restart answers so
@@ -163,6 +162,13 @@ protected:
 #ifdef RATGDO_USE_ENCODER
     void mark_stop_commanded_(DoorAction action);
     bool encoder_calibrated_() { return this->host_()->flags_.enc_min_cal && this->host_()->flags_.enc_max_cal && this->host_()->enc_max_ != this->host_()->enc_min_; }
+    // With both ends calibrated, where the count puts the door:
+    // the steps from an end (CLOSED or OPEN)
+    int16_t encoder_steps_from_(DoorState end);
+    // the end it is within a step of, the closed one if both are, or STOPPED
+    DoorState encoder_end_();
+    // the position, 0 closed to 1 open
+    float encoder_position_();
     void encoder_save_();
     void learn_end_(bool decreasing);
 #endif

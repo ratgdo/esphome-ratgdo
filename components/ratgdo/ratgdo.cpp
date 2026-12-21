@@ -534,24 +534,8 @@ void RATGDOComponent::sync()
             encoder_sensor_->publish_state(static_cast<float>(enc_last_));
         }
         // Encoder mode: derive door state from saved calibration, no limit switches.
-        if (this->flags_.enc_min_cal && this->flags_.enc_max_cal && this->enc_max_ != this->enc_min_) {
-            int16_t range = static_cast<int16_t>(std::abs(this->enc_max_ - this->enc_min_));
-            int16_t target_closed = this->flags_.reverse_encoder ? this->enc_max_ : this->enc_min_;
-            int16_t target_open = this->flags_.reverse_encoder ? this->enc_min_ : this->enc_max_;
-            int16_t dist_closed = static_cast<int16_t>(std::abs(this->enc_last_ - target_closed));
-            int16_t dist_open = static_cast<int16_t>(std::abs(this->enc_last_ - target_open));
-            (void)range;
-            float pos = (float)(this->enc_last_ - this->enc_min_) / (float)(this->enc_max_ - this->enc_min_);
-            if (this->flags_.reverse_encoder)
-                pos = 1.0f - pos;
-            this->door_position = clamp(pos, 0.0f, 1.0f);
-            if (dist_closed <= 1 && dist_closed <= dist_open) {
-                this->received(DoorState::CLOSED);
-            } else if (dist_open <= 1 && dist_open < dist_closed) {
-                this->received(DoorState::OPEN);
-            } else {
-                this->received(DoorState::STOPPED);
-            }
+        if (this->encoder_calibrated_()) {
+            this->recalculate_encoder_state();
         } else {
             ESP_LOGD(TAG, "Encoder not yet calibrated; door state unknown");
         }
