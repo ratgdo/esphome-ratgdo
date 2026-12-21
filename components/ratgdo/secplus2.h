@@ -63,6 +63,7 @@ protected:
 
     void receive_();
     optional<Command> read_command();
+    void start_rx_packet_(); // the sync sequence just read is the packet's first three bytes
     void handle_command(const Command& cmd);
 
     void encode_packet(Command cmd, uint32_t rolling_code, WirePacket& packet);
