@@ -1000,3 +1000,21 @@ def test_obstruction_calls_off_a_waiting_position_stop_so_the_open_end_reads_ope
     dc.obstruction().wait(30).steps(14, +1, 150).soft_stop(+1).wait(6000)
     assert dc.actions(m) == ["CLOSE", "CLOSE"], dc.trace(m)
     assert dc.states(m) == ["CLOSING", "OPENING", "OPEN"], dc.trace(m)
+
+
+def test_obstruction_calls_off_an_open_waiting_to_run_again(dry: Door) -> None:
+    """With Stop reverses while closing on, an Open at a door stopped mid-open sends it down first
+    and runs again once that press releases. The beam breaks before then: the opener reverses
+    the door up itself, so the Open's second press would only stop it. It is called off.
+    """
+    dry.durations(10, 10).obstruction_sensor()
+    dry.stop_reverses_while_closing().close_limit(True).close_limit(False).wait(
+        3000
+    )  # opening
+    m = dry.mark()
+    dry.stop().wait(3000).open().wait(300)
+    assert dry.state == "CLOSING", dry.trace(m)
+    dry.obstruction().wait(10000)
+    assert dry.actions(m) == ["STOP", "OPEN"], dry.trace(m)
+    assert pulses(dry, m) == [*press(4000), *press(7000)], dry.trace(m)
+    assert dry.states(m) == ["STOPPED", "CLOSING", "OPENING"], dry.trace(m)
