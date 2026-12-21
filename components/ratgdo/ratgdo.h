@@ -304,8 +304,10 @@ public:
     void set_input_obst_pin(InternalGPIOPin* pin) { this->input_obst_pin_ = pin; }
 
     // dry contact methods
+#ifdef PROTOCOL_DRYCONTACT
     void set_dry_contact_open_sensor(esphome::binary_sensor::BinarySensor* dry_contact_open_sensor_);
     void set_dry_contact_close_sensor(esphome::binary_sensor::BinarySensor* dry_contact_close_sensor_);
+#endif
     void set_discrete_open_pin(InternalGPIOPin* pin) { this->protocol_.set_discrete_open_pin(pin); }
     void set_discrete_close_pin(InternalGPIOPin* pin) { this->protocol_.set_discrete_close_pin(pin); }
     void set_discrete_controls(bool discrete) { this->protocol_.set_discrete_controls(discrete); }
@@ -337,7 +339,6 @@ public:
     void received(const BatteryState pdc);
 
     // door
-    void ensure_door_action(DoorAction action, uint32_t delay = 1500);
 #ifdef RATGDO_USE_CLOSING_DELAY
     void set_closing_delay(uint32_t delay) { this->closing_delay = delay; }
 #endif
@@ -483,8 +484,10 @@ protected:
     uart::UARTComponent* uart_ { nullptr };
 #endif
     InternalGPIOPin* input_obst_pin_;
+#ifdef PROTOCOL_DRYCONTACT
     esphome::binary_sensor::BinarySensor* dry_contact_open_sensor_;
     esphome::binary_sensor::BinarySensor* dry_contact_close_sensor_;
+#endif
 
     // 4-byte members
     RATGDOStore isr_store_ { };

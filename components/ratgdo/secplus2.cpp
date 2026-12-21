@@ -9,7 +9,6 @@
 #include "esphome/core/gpio.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
-#include "esphome/core/scheduler.h"
 
 extern "C" {
 #include "secplus.h"
@@ -21,11 +20,9 @@ using namespace scheduler_ids;
 
 ESPHOME_LOG_TAG(TAG, "ratgdo_secplus2");
 
-void Secplus2::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
+void Secplus2::setup(RATGDOComponent* ratgdo, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
 {
     this->ratgdo_ = ratgdo;
-    this->scheduler_ = scheduler;
-    this->tx_pin_ = tx_pin;
     this->rx_pin_ = rx_pin;
 
 #ifdef USE_ESP8266
@@ -34,7 +31,6 @@ void Secplus2::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIO
     this->uart_.begin(9600, RATGDO_UART_8N1, rx_pin->get_pin(), tx_pin->get_pin(), true);
 #endif
 
-    this->traits_.set_features(Traits::all());
     this->last_status_ms_ = this->loop_time();
     this->start_status_watchdog();
 }
@@ -83,13 +79,13 @@ void Secplus2::sync_helper()
         }
         this->sync_tries_++;
         // Capture only this so the callback stays within the scheduler's inline storage
-        this->scheduler_->set_timeout(this->ratgdo_, TIMEOUT_SYNC, this->sync_delay_, [this]() { this->sync_helper(); });
+        this->ratgdo_->set_timeout(TIMEOUT_SYNC, this->sync_delay_, [this]() { this->sync_helper(); });
     };
 }
 
 void Secplus2::sync()
 {
-    this->scheduler_->cancel_timeout(this->ratgdo_, TIMEOUT_SYNC);
+    this->ratgdo_->cancel_timeout(TIMEOUT_SYNC);
     this->sync_start_ = millis();
     this->sync_delay_ = 500;
     this->sync_tries_ = 0;

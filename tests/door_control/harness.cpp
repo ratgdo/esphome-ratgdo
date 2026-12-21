@@ -163,13 +163,6 @@ namespace ratgdo {
     class FakeHost;
 
 #ifdef PROTOCOL_SECPLUSV1
-    // Stands in for ESPHome's Scheduler: Secplus1 schedules on the RATGDOComponent, so the timers go
-    // to the host's scheduler and share its timeout IDs, as on the device
-    struct FakeScheduler {
-        void set_timeout(FakeHost* host, uint32_t id, uint32_t ms, std::function<void()>&& fn);
-        void cancel_timeout(FakeHost* host, uint32_t id);
-    };
-
     // Secplus1 with the members its door sequencing, command handling, wall panel emulation and
     // transmit queue use; the UART is a recorder
     struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>, public secplus1::Secplus1Transmit<FakeProtocol> {
@@ -182,8 +175,6 @@ namespace ratgdo {
 
         FakeHost* host { nullptr };
         FakeHost* ratgdo_ { nullptr };
-        FakeScheduler scheduler { };
-        FakeScheduler* scheduler_ { &scheduler };
         OnceCallbacks<void(DoorState)> on_door_state_;
         DoorState door_state { DoorState::UNKNOWN };
         DoorState maybe_door_state { DoorState::UNKNOWN };
@@ -731,13 +722,7 @@ namespace ratgdo {
         uint64_t seq_ { 0 };
     };
 
-#ifdef PROTOCOL_SECPLUSV1
-    void FakeScheduler::set_timeout(FakeHost* host, uint32_t id, uint32_t ms, std::function<void()>&& fn)
-    {
-        host->set_timeout(id, ms, std::move(fn));
-    }
-    void FakeScheduler::cancel_timeout(FakeHost* host, uint32_t id) { host->cancel_timeout(id); }
-#elif defined(PROTOCOL_DRYCONTACT)
+#ifdef PROTOCOL_DRYCONTACT
     void FakeProtocol::door_action(DoorAction action)
     {
         const size_t before = g_events.size();

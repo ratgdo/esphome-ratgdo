@@ -79,7 +79,7 @@ void RATGDOComponent::setup()
         &this->isr_store_,
         gpio::INTERRUPT_FALLING_EDGE);
 
-    this->protocol_.setup(this, &App.scheduler, this->input_gdo_pin_,
+    this->protocol_.setup(this, this->input_gdo_pin_,
         this->output_gdo_pin_);
 
 #ifdef RATGDO_USE_ENCODER
@@ -110,8 +110,8 @@ void RATGDOComponent::setup()
     ESP_LOGD(TAG, "|__|__|__|__| |_| |_____|____/|_____|");
     ESP_LOGD(TAG, "https://paulwieland.github.io/ratgdo/");
 
-    this->subscribe_door_state([this](DoorState state, float position) {
 #ifdef RATGDO_USE_VEHICLE_SENSORS
+    this->subscribe_door_state([this](DoorState state, float position) {
         if (this->last_door_state_for_presence_ != DoorState::UNKNOWN && state != DoorState::CLOSED && !this->flags_.presence_detect_window_active) {
             this->flags_.presence_detect_window_active = true;
             this->set_timeout(
@@ -126,8 +126,8 @@ void RATGDOComponent::setup()
         }
 
         this->last_door_state_for_presence_ = state;
-#endif
     });
+#endif
 
 #ifdef RATGDO_USE_ENTITY_PUBLISHERS
     if (this->entity_setup_publisher_ != nullptr)
@@ -555,7 +555,7 @@ void RATGDOComponent::inactivate_learn()
 
 // Subscribe implementations are now templates in ratgdo.h
 
-// dry contact methods
+#ifdef PROTOCOL_DRYCONTACT
 void RATGDOComponent::set_dry_contact_open_sensor(
     esphome::binary_sensor::BinarySensor* dry_contact_open_sensor)
 {
@@ -575,6 +575,7 @@ void RATGDOComponent::set_dry_contact_close_sensor(
         this->door_position = 0.0;
     });
 }
+#endif
 
 #ifdef RATGDO_USE_ENCODER
 void IRAM_ATTR HOT RATGDOStore::isr_encoder(RATGDOStore* arg)

@@ -215,8 +215,8 @@ void DryContactDoor<Host>::correct_direction(Door& door, DoorState in_motion)
                 int8_t intended = door.enc_intended_dir_;
                 door.enc_intended_dir_ = 0; // the correction is firing
                 ESP_LOGD(TAG, "Wrong direction detected (wanted %s, got %s); stopping to correct",
-                    intended > 0 ? "open" : "close",
-                    in_motion == DoorState::OPENING ? "opening" : "closing");
+                    LOG_STR_ARG(intended > 0 ? LOG_STR("open") : LOG_STR("close")),
+                    LOG_STR_ARG(in_motion == DoorState::OPENING ? LOG_STR("opening") : LOG_STR("closing")));
                 // Cancelled with the pending command (a Toggle): it would restart the door the
                 // Toggle stopped. A Stop, Open or Close replaces the retry and counts on this STOP
                 door.set_timeout(scheduler_ids::TIMEOUT_DIR_CORRECTION, 500, [&door] { door.door_action(DoorAction::STOP); });
