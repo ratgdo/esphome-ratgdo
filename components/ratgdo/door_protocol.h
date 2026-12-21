@@ -28,7 +28,7 @@ concept DoorProtocolWaits
 template <typename T, typename Door>
 concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction action, const DoorAction command, const DoorAction press, const DoorAction cancelled,
                                    const DoorState state, const DoorState before, const DoorState in_motion, const DoorPending next, const bool from_opener, const bool calibrated, const float delta,
-                                   const float position, const uint32_t now_ms, uint32_t& expiry_ms, const uint8_t min_calibrated, const int8_t effective_dir, const int16_t steps, const bool obstructed) {
+                                   const float position, const uint32_t now_ms, const uint8_t min_calibrated, const int8_t effective_dir, const int16_t steps, const bool obstructed) {
     // A press that sends nothing: the protocol drops what an earlier press left under way
     { protocol.door_press_skipped() } -> std::same_as<void>;
     // Whether OPEN or CLOSE drives an opener input of its own; otherwise a press is the one button
@@ -62,11 +62,6 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // The STOP DoorControl sent for a command to wait behind reversed the door at once (its state
     // no longer the one before): true when nothing waits behind it
     { T::stop_press_reversed(door, before, next) } -> std::same_as<bool>;
-    // Before DoorControl arms the wait behind a STOP (its expiry in ms, which the protocol may
-    // lengthen): true when the protocol ends the wait itself and no expiry is armed
-    { T::stop_wait_on_encoder(door, expiry_ms) } -> std::same_as<bool>;
-    // by reference: a copy would lose the lengthening
-    requires !requires(const uint32_t& fixed_ms) { T::stop_wait_on_encoder(door, fixed_ms); };
     // The wrong-direction correction, which stops a door that goes the other way from the command
     // and sends it again. An Open or a Close (next) while the door already moves its way: the
     // direction to correct to
@@ -84,20 +79,6 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     { T::close_after_stop(door) } -> std::same_as<bool>;
     // The encoder count changed (by steps), before DoorControl takes the step in
     { T::encoder_step(door, steps) } -> std::same_as<void>;
-    // The encoder's first step of a move, and its stopped watchdog firing
-    { T::encoder_move_started(door) } -> std::same_as<void>;
-    { T::encoder_stopped(door) } -> std::same_as<void>;
-    // The encoder count's first state, before the door's state is known
-    { T::encoder_state_first(door, state) } -> std::same_as<void>;
-    // An end the encoder shows is the door's
-    { T::encoder_owns_ends(door) } -> std::same_as<bool>;
-    // The encoder reports motion, given whether its count is calibrated
-    { T::encoder_reports_motion(door, calibrated) } -> std::same_as<bool>;
-    // When a move that reached its end (now) arrived and began, for the learned durations
-    { T::move_arrived_ms(door, now_ms) } -> std::same_as<uint32_t>;
-    { T::move_started_ms(door, now_ms) } -> std::same_as<uint32_t>;
-    // A move's first steps, before the door reads moving
-    { T::move_first_steps(door) } -> std::same_as<bool>;
     // A Toggle sent with an action pending: true when the protocol dealt with it, otherwise
     // DoorControl drops it
     { T::toggle_pending(door) } -> std::same_as<bool>;
@@ -127,6 +108,11 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // DOOR_STATE_CALLBACK_TIMEOUT
     requires std::same_as<decltype(T::STOP_WAIT_FROM_SEND), const bool>;
     typename std::bool_constant<T::STOP_WAIT_FROM_SEND>;
+    // On encoder boards, the encoder's count is the only source of the door's state: DoorControl
+    // takes its ends, its motion and its stops as the door's. Otherwise the opener reports the
+    // state, and the count only adds to it
+    requires std::same_as<decltype(T::ENCODER_IS_ONLY_DOOR_SOURCE), const bool>;
+    typename std::bool_constant<T::ENCODER_IS_ONLY_DOOR_SOURCE>;
     // Something reports a door that stopped mid-travel; otherwise (limit switches) the end of
     // the wait behind a STOP takes the door as stopped
     requires std::same_as<decltype(T::REPORTS_STOPS), const bool>;

@@ -59,9 +59,11 @@ public:
     static constexpr bool REPORTS_PRESS_SENT = true;
     // The wait behind a STOP starts when DoorControl queues what waits
     static constexpr bool STOP_WAIT_FROM_SEND = false;
-    // With an encoder (no limit switches) it is the only door state source, and its stopped
-    // watchdog reports a door that stopped mid-travel. Without one, limit switches report only the
-    // ends: DoorControl takes the door as stopped when the wait behind a STOP ends
+    // With an encoder there are no limit switches: its count is the only door state source
+    static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = ENCODER_FITTED;
+    // ... and its stopped watchdog reports a door that stopped mid-travel. Without one, limit
+    // switches report only the ends: DoorControl takes the door as stopped when the wait behind a
+    // STOP ends
     static constexpr bool REPORTS_STOPS = ENCODER_FITTED;
     // No press is matched to the report that answers it: DoorControl acts on the reported state
     template <typename Door>
@@ -127,14 +129,6 @@ public:
         }
         return false;
     }
-    // The hooks below follow ENCODER_FITTED. With an encoder (no limit switches) it is the only door
-    // state source, and its stopped watchdog ends every move and reports a door that stopped
-    // mid-travel. Without one, limit switches report only the ends (definitions in
-    // dry_contact_presses_impl.h).
-    // Before DoorControl arms the wait behind a STOP (expiry_ms): true when no expiry is armed, as
-    // the stopped watchdog ends the move
-    template <typename Door>
-    static inline bool ESPHOME_ALWAYS_INLINE stop_wait_on_encoder(Door& door, uint32_t& expiry_ms);
     static constexpr bool CORRECTS_DIRECTION = ENCODER_FITTED && ENC_DIRECTION_CORRECTION_ENABLED;
     // The wrong-direction correction: with one button the opener picks the way, so a door that goes
     // the other way from the command is stopped and the command sent again. An Open or a Close while
@@ -157,31 +151,6 @@ public:
     // The door stopped with a Close waiting behind the STOP: true when this sent the Close
     template <typename Door>
     static inline bool ESPHOME_ALWAYS_INLINE close_after_stop(Door& door);
-    // The encoder's first step of a move
-    template <typename Door>
-    static inline void ESPHOME_ALWAYS_INLINE encoder_move_started(Door& door);
-    // The encoder's stopped watchdog fired: the door is at rest
-    template <typename Door>
-    static inline void ESPHOME_ALWAYS_INLINE encoder_stopped(Door& door);
-    // The encoder count's first state, before the door's state is known: with an encoder, an end a
-    // calibration finished at is taken as the door's state (what sync() derives at a calibrated boot)
-    template <typename Door>
-    static inline void ESPHOME_ALWAYS_INLINE encoder_state_first(Door& door, DoorState state);
-    // The encoder is the only door state source: the end it shows is the door's
-    template <typename Door>
-    static constexpr bool encoder_owns_ends(Door&) { return true; }
-    // ... and a calibration move reports motion too, so a Stop is accepted
-    template <typename Door>
-    static constexpr bool encoder_reports_motion(Door&, bool) { return true; }
-    // When a move ended and began, for the learned durations: with an encoder, at its last and first
-    // steps; otherwise now
-    template <typename Door>
-    static inline uint32_t ESPHOME_ALWAYS_INLINE move_arrived_ms(Door& door, uint32_t now);
-    template <typename Door>
-    static inline uint32_t ESPHOME_ALWAYS_INLINE move_started_ms(Door& door, uint32_t now);
-    // A move's first steps, before the door reads moving (encoder only)
-    template <typename Door>
-    static inline bool ESPHOME_ALWAYS_INLINE move_first_steps(Door& door);
     // A Toggle sent with an action pending: true when this dealt with it (DoorControl otherwise
     // drops it)
     template <typename Door>
