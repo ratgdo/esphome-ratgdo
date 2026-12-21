@@ -14,9 +14,10 @@
 
 namespace esphome::ratgdo {
 
-// Whether DoorControl's press tracking (door_press_sent(), the real press_unanswered_()) is built:
-// it still follows PROTOCOL_SECPLUSV2 below until #866 moves it, and the protocol contract
-// (door_protocol.h) ties TRACKS_PRESS_ANSWERS to it
+// Whether the hosts keep the last press sent (door_press_), still declared under PROTOCOL_SECPLUSV2.
+// DoorControl's press tracking (door_press_sent(), the real press_unanswered_()) is built from the
+// protocol's TRACKS_PRESS_ANSWERS and uses door_press_, so the protocol contract (door_protocol.h)
+// ties TRACKS_PRESS_ANSWERS to this
 #ifdef PROTOCOL_SECPLUSV2
 inline constexpr bool DOOR_CONTROL_TRACKS_PRESSES = true;
 #else
