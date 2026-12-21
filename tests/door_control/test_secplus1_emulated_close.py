@@ -7,8 +7,7 @@ per 250 ms slot, and a queued byte (a press, a release, a status query) takes a 
 light or lock press sent with the Close pushes the confirming poll back.
 
 FakeOpener answers ratgdo's polls on the bus from a door that soft stops: steady steps,
-then growing gaps near each end. Tests marked known_bug are cases main gets wrong, written as the
-behaviour wanted.
+then growing gaps near each end.
 """
 
 from __future__ import annotations
