@@ -87,6 +87,17 @@ def stopped_mid_close(d: Door) -> Door:
     return d.stop().wait(3000)
 
 
+def run_to_rest(d: Door, mark: int) -> list[tuple[int, str]]:
+    """Run the modelled opener on the presses since mark, until a second past the open arrival of
+    the first, driving the limit switches; returns the model's moves.
+    """
+    presses = opener_presses(d, mark)
+    until = presses[0] + OPEN_ARRIVAL_MS + 1000
+    moves = single_button_opener(presses, until=until)
+    drive_limits(d, moves, until)
+    return moves
+
+
 def test_opener_model_reverses_at_the_limit() -> None:
     """The model: a press after the door reached the open limit starts it closing, it does not
     stop it.
@@ -109,10 +120,8 @@ def test_stop_while_the_close_press_is_held_stops_the_door(dry: Door) -> None:
     presses = opener_presses(dry, m)
     assert len(presses) == 2, dry.trace(m)
     assert presses[1] - presses[0] < OPEN_ARRIVAL_MS, dry.trace(m)
-    until = presses[0] + OPEN_ARRIVAL_MS + 1000
-    moves = single_button_opener(presses, until=until)
+    moves = run_to_rest(dry, m)
     assert moves == [(presses[0], "OPENING"), (presses[1], "STOPPED")], dry.trace(m)
-    drive_limits(dry, moves, until)
     assert dry.state == "STOPPED", dry.trace(m)
 
 
@@ -126,10 +135,8 @@ def test_stop_after_the_close_press_released_stops_the_door(dry: Door) -> None:
     presses = opener_presses(dry, m)
     assert len(presses) == 2, dry.trace(m)
     assert presses[1] - presses[0] < OPEN_ARRIVAL_MS, dry.trace(m)
-    until = presses[0] + OPEN_ARRIVAL_MS + 1000
-    moves = single_button_opener(presses, until=until)
+    moves = run_to_rest(dry, m)
     assert moves == [(presses[0], "OPENING"), (presses[1], "STOPPED")], dry.trace(m)
-    drive_limits(dry, moves, until)
     assert dry.state == "STOPPED", dry.trace(m)
 
 
@@ -245,17 +252,6 @@ def test_command_after_the_release_goes_out_at_once(dry: Door) -> None:
         (1000, "1"),
         (1000 + PRESS_MS, "0"),
     ], dry.trace(m)
-
-
-def run_to_rest(d: Door, mark: int) -> list[tuple[int, str]]:
-    """Run the modelled opener on the presses since mark, until a second past the open arrival of
-    the first, driving the limit switches; returns the model's moves.
-    """
-    presses = opener_presses(d, mark)
-    until = presses[0] + OPEN_ARRIVAL_MS + 1000
-    moves = single_button_opener(presses, until=until)
-    drive_limits(d, moves, until)
-    return moves
 
 
 @known_bug(
