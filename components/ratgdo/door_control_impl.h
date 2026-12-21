@@ -407,6 +407,7 @@ void DoorControl<Host>::clear_pending_()
         this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
 #ifdef RATGDO_USE_ENCODER
         this->host_()->cancel_timeout(TIMEOUT_DIR_CORRECTION);
+        this->host_()->flags_.enc_correction_due = false;
 #endif
     }
 }
@@ -437,6 +438,21 @@ void DoorControl<Host>::stop_then_(DoorPending next)
     }
     this->set_pending_(next);
 }
+
+#ifdef RATGDO_USE_ENCODER
+// An Open or Close while the wrong-direction correction waits to stop the door going the way it
+// asks: the last press wins, so the correction is dropped before its STOP goes out
+template <typename Host>
+bool DoorControl<Host>::correction_goes_way_(DoorPending next)
+{
+    const DoorPending retry = next == DoorPending::OPEN ? DoorPending::RETRY_CLOSE : DoorPending::RETRY_OPEN;
+    if (!this->host_()->flags_.enc_correction_due || this->host_()->door_pending_ != retry) {
+        return false;
+    }
+    this->clear_pending_();
+    return true;
+}
+#endif
 
 // Open while opening, or Close while closing: wait behind a STOP on its way, or else let a move
 // to a position run to the end
@@ -548,6 +564,12 @@ template <typename Host>
 void DoorControl<Host>::door_open()
 {
     this->supersede_unsent_(); // then open as asked: at OPEN that sends nothing more
+#ifdef RATGDO_USE_ENCODER
+    if (this->correction_goes_way_(DoorPending::OPEN)) {
+        this->keep_moving_(DoorPending::OPEN);
+        return;
+    }
+#endif
     if (this->effective_state_() == DoorState::OPENING || this->host_()->door_pending_ != DoorPending::NONE) {
         // Ignored by the opener while opening; behind a STOP on its way a pulse now could restart
         // the door, so open once it is at rest
@@ -622,6 +644,12 @@ void DoorControl<Host>::door_close()
 {
     this->supersede_unsent_();
     const DoorState state = this->effective_state_();
+#ifdef RATGDO_USE_ENCODER
+    if (this->correction_goes_way_(DoorPending::CLOSE)) {
+        this->keep_moving_(DoorPending::CLOSE);
+        return;
+    }
+#endif
     if (state == DoorState::CLOSING) {
         this->keep_moving_(DoorPending::CLOSE);
         return;
@@ -1246,7 +1274,9 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
                     in_motion == DoorState::OPENING ? "opening" : "closing");
                 // Cancelled with the pending command (a Toggle): it would restart the door the
                 // Toggle stopped. A Stop, Open or Close replaces the retry and counts on this STOP
+                this->host_()->flags_.enc_correction_due = true;
                 this->host_()->set_timeout(TIMEOUT_DIR_CORRECTION, 500, [this] {
+                    this->host_()->flags_.enc_correction_due = false;
                     this->door_action(DoorAction::STOP);
                 });
                 // Cancel the door_open/door_close query-state safety timer so it

@@ -484,6 +484,7 @@ protected:
         uint8_t enc_max_cal : 1;
         uint8_t enc_first_update : 1; // set in set_encoder_sensor(); flags_ zero-inits to 0
         uint8_t enc_position_stop_pending : 1;
+        uint8_t enc_correction_due : 1; // the wrong-direction correction's STOP has not gone out yet
 #ifdef PROTOCOL_SECPLUSV2
         uint8_t enc_dir_known : 1; // reverse_encoder learned from a move, now or before the boot
 #endif
