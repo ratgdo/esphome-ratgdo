@@ -705,6 +705,11 @@ class Door:
         return self.state_names[self.lib.dc_state(self.h)]
 
     @property
+    def opener_fresh_ms(self) -> int:
+        """Security+ 1.0: how long the opener's OBSTRUCTED answer to 0x39 counts."""
+        return self.lib.dc_sp1_opener_fresh_ms()
+
+    @property
     def obstruction(self) -> str:
         """The obstruction state shown."""
         return self.lib.dc_obstruction(self.h).decode()
@@ -819,15 +824,6 @@ class Door:
     def obstructions(self, mark: int = 0) -> list[str]:
         """Each obstruction state shown, in order."""
         return [e.text for e in self.since(mark, "obstruction")]
-
-    def obstruction_reports(self, mark: int = 0) -> list[str]:
-        """The obstruction reports the protocol passed to ratgdo as a fallback."""
-        prefix = "obstruction "
-        return [
-            e.text.removeprefix(prefix)
-            for e in self.since(mark, "received")
-            if e.text.startswith(prefix)
-        ]
 
     def log_texts(self, needle: str, mark: int = 0) -> list[str]:
         """The text of each log line with needle in it, level letter first."""

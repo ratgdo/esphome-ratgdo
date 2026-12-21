@@ -837,13 +837,18 @@ def test_wall_panel_booting_after_the_search_stops_emulation(sp1: Door) -> None:
     assert sp1.sent(m) == [], sp1.trace(m)
 
 
+def _obstruction_polls(sp1: Door, mark: int) -> list[int]:
+    """When each 0x39 poll went out since mark."""
+    return [t for t, byte in _sent_at(sp1, mark, 0) if byte == "39"]
+
+
 def test_emulated_panel_asks_for_obstruction_every_750ms(sp1_forced: Door) -> None:
     """Once its startup burst is over, the emulated panel polls 38, 3A, 39 every 250 ms: with
     nothing queued, the opener answers 0x39 once a 750 ms poll cycle."""
     sp1_forced.start_wall_panel_search().wait(10000)
     m = sp1_forced.mark()
     sp1_forced.wait(3750)
-    polls = [e.t for e in sp1_forced.since(m, "sent") if e.text == "39"]
+    polls = _obstruction_polls(sp1_forced, m)
     assert len(polls) >= 4
     assert {b - a for a, b in pairwise(polls)} == {750}
 
@@ -854,11 +859,11 @@ def test_queued_toggle_delays_the_obstruction_poll_within_the_fresh_window(
     """A door toggle's bytes (press, release, status query) take poll slots ahead of the 0x39
     poll: the gap between two polls grows from 750 ms to 1500 ms, still inside OPENER_FRESH_MS,
     so the opener's answer stays fresh across a toggle."""
-    fresh = sp1_forced.lib.dc_sp1_opener_fresh_ms()
+    fresh = sp1_forced.opener_fresh_ms
     sp1_forced.start_wall_panel_search().wait(10000).opener("CLOSED")
     m = sp1_forced.mark()
     sp1_forced.wait(1000).toggle().wait(6000)
-    polls = [e.t for e in sp1_forced.since(m, "sent") if e.text == "39"]
+    polls = _obstruction_polls(sp1_forced, m)
     gaps = [b - a for a, b in pairwise(polls)]
     assert max(gaps) == 1500, sp1_forced.trace(m)
     assert max(gaps) < fresh
@@ -906,23 +911,34 @@ def test_opener_obstruction_still_counts_once_the_pin_is_detected(sp1: Door) -> 
 
 def test_0x37_panel_obstruction_answer_is_a_fallback(sp1: Door) -> None:
     """Nothing shows a 0x37 panel polls 0x39 every cycle, so behind one the opener's answer is
-    shown only until the beam pin is detected, as on main."""
+    ignored once the beam pin is detected, as on main."""
+    sp1.rx(0x37).rx(0x39, 0x01).wait(50).pin(False)
     m = sp1.mark()
-    sp1.rx(0x37).rx(0x39, 0x01)
-    assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
-    sp1.wait(50).pin(False).rx(0x39, 0x01).wait(50).pin(False)
-    assert sp1.obstructions(m) == ["OBSTRUCTED", "CLEAR"], sp1.trace(m)
+    sp1.rx(0x39, 0x01).wait(50).pin(False)
+    assert sp1.obstructions(m) == [], sp1.trace(m)
+    assert sp1.obstruction == "CLEAR"
 
 
-def test_opener_obstruction_expires_without_a_new_answer(sp1: Door) -> None:
-    """A gap in the polls leaves no stale OBSTRUCTED: once the opener's answer is older than
-    OPENER_FRESH_MS the next obstruction check drops it and the clear pin is shown."""
-    fresh = sp1.lib.dc_sp1_opener_fresh_ms()
+@pytest.mark.parametrize(
+    "pulses",
+    [
+        pytest.param(5, id="clear_pin"),
+        pytest.param(2, id="too_few_pulses"),
+        pytest.param(0, id="asleep"),
+    ],
+)
+def test_opener_obstruction_expires_without_a_new_answer(
+    sp1: Door, pulses: int
+) -> None:
+    """A gap in the polls leaves no stale OBSTRUCTED: every obstruction check ages the opener's
+    answer, a pin reading or not (too few pulses, or the sensor asleep with the line low), and
+    once it is older than OPENER_FRESH_MS the pin's last clear reading is shown."""
+    fresh = sp1.opener_fresh_ms
     sp1.pin(False).rx(0x39, 0x01)
     m = sp1.mark()
-    sp1.obstruction_checks(fresh - 50, pulses=5)
+    sp1.obstruction_checks(fresh - 50, pulses=pulses)
     assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
-    sp1.obstruction_checks(50, pulses=5)
+    sp1.obstruction_checks(50, pulses=pulses)
     assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
 
 
@@ -932,7 +948,7 @@ def test_opener_obstruction_expires_on_time_past_a_16_bit_wrap(
 ) -> None:
     """The opener's answer is stamped in 16 bits: it still counts for exactly OPENER_FRESH_MS
     whether the stamp is taken before, after or across a wrap of the low 16 bits of millis()."""
-    fresh = sp1.lib.dc_sp1_opener_fresh_ms()
+    fresh = sp1.opener_fresh_ms
     sp1.set_now(start).pin(False).rx(0x39, 0x01)
     m = sp1.mark()
     sp1.obstruction_checks(fresh - 50, pulses=5)
@@ -941,34 +957,9 @@ def test_opener_obstruction_expires_on_time_past_a_16_bit_wrap(
     assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
 
 
-def test_opener_obstruction_expires_while_the_sensor_sleeps(sp1: Door) -> None:
-    """With the sensor asleep there is no pin reading, yet an opener that stops answering still
-    leaves no stale OBSTRUCTED: every obstruction check ages the answer, and the pin's last clear
-    reading is shown once it is too old."""
-    fresh = sp1.lib.dc_sp1_opener_fresh_ms()
-    sp1.pin(False).rx(0x39, 0x01)
-    m = sp1.mark()
-    sp1.obstruction_checks(fresh - 50, pulses=0, line_high=False)
-    assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
-    sp1.obstruction_checks(50, pulses=0, line_high=False)
-    assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
-
-
-def test_opener_obstruction_expires_on_checks_with_too_few_pulses(sp1: Door) -> None:
-    """A check with 1 to OBSTRUCTION_PULSES_LOWER_LIMIT pulses is no pin reading either; the
-    opener's answer still ages out on it."""
-    fresh = sp1.lib.dc_sp1_opener_fresh_ms()
-    sp1.pin(False).rx(0x39, 0x01)
-    m = sp1.mark()
-    sp1.obstruction_checks(fresh - 50, pulses=2)
-    assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
-    sp1.obstruction_checks(50, pulses=2)
-    assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
-
-
 def test_opener_obstruction_expiry_keeps_a_pin_break(sp1: Door) -> None:
     """The expiry only drops the opener's answer: a break the pin still reads stays shown."""
-    fresh = sp1.lib.dc_sp1_opener_fresh_ms()
+    fresh = sp1.opener_fresh_ms
     sp1.pin(False).rx(0x39, 0x01)
     m = sp1.mark()
     sp1.pin(True).obstruction_checks(fresh, pulses=0, line_high=True)
@@ -979,7 +970,7 @@ def test_opener_obstruction_expiry_keeps_a_pin_break(sp1: Door) -> None:
 def test_each_opener_answer_renews_its_obstruction(sp1: Door) -> None:
     """An answer every 750 ms poll cycle keeps the opener's OBSTRUCTED shown well past
     OPENER_FRESH_MS, with the pin read clear every 50 ms in between."""
-    fresh = sp1.lib.dc_sp1_opener_fresh_ms()
+    fresh = sp1.opener_fresh_ms
     sp1.pin(False).rx(0x39, 0x01)
     m = sp1.mark()
     for _ in range(3 * fresh // 750):

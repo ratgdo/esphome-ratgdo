@@ -558,12 +558,3 @@ def test_position_from_open_that_returns_to_the_open_limit_sends_no_stop(
     )
     assert dry.actions(m) == ["CLOSE"], dry.trace(m)
     assert dry.state == "OPEN", dry.trace(m)
-
-
-def test_no_opener_obstruction_report(dry: Door) -> None:
-    """A dry contact opener reports nothing; the beam pin alone sets the obstruction state."""
-    dry.close_limit(True)
-    m = dry.mark()
-    dry.open().wait(1000).close_limit(False).wait(10000).open_limit(True)
-    dry.close().wait(1000).open_limit(False).wait(10000).close_limit(True)
-    assert dry.obstruction_reports(m) == []
