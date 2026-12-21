@@ -201,17 +201,32 @@ def test_wall_button_reversal_near_an_end_is_shown(dc: Door, case: EndStep) -> N
 
 
 @pytest.mark.parametrize("case", END_STEPS)
-def test_stop_after_a_jitter_step_at_the_start_of_a_move_goes_out(
+def test_stop_right_after_a_step_back_at_the_start_of_a_move_is_not_sent(
     dc: Door, case: EndStep
 ) -> None:
-    """Two steps away and one back, 300 ms apart: the door is moving, not yet shown so, and a
-    Stop then goes out."""
+    """Two steps away and one back, 300 ms apart, then a Stop: the latest step went back, so the
+    door may be at rest, and a press would start a single-button opener. A Stop waits for the next
+    step the same way."""
     dc.reverse(case.reverse)
     dc.calibrated(at=case.at)
     m = dc.mark()
     dc.steps(1, case.away).wait(300).steps(1, case.away).wait(300).steps(1, -case.away)
     dc.stop()
-    assert dc.actions(m) == ["STOP"], dc.trace(m)
+    assert dc.actions(m) == [], dc.trace(m)
+
+
+@pytest.mark.parametrize("case", END_STEPS)
+def test_stop_after_a_step_back_and_a_pause_is_not_sent(
+    dc: Door, case: EndStep
+) -> None:
+    """Two steps away and one back, 150 ms apart, then nothing for 1.5 s: the door is at rest a
+    step off the end, and a Stop sends nothing."""
+    dc.reverse(case.reverse)
+    dc.calibrated(at=case.at)
+    m = dc.mark()
+    dc.steps(2, case.away, 150).wait(150).steps(1, -case.away).wait(1500)
+    dc.stop()
+    assert dc.actions(m) == [], dc.trace(m)
 
 
 def _full_return(d: Door, case: EndStep) -> None:
