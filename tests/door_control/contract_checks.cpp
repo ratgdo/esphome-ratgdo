@@ -108,7 +108,6 @@ struct AllHooksAndFlags : Hooks, Flags { };
 static_assert(valid<AllHooksAndFlags>, "the hooks and flags above satisfy the contract");
 // Waiting from the send, with its constant and the presses reported, is valid
 static_assert(valid<Probe<true>>, "waiting from the send with presses reported satisfies the contract");
-// An encoder that is the only source and reports stops is valid on every build
 
 // A hook function left out: no default stands in for it
 struct NoPressSkipped : Flags, OutputFor, PressUnanswered, StateAhead, StateReceived, EndInferred, MultiPress, CancelRerun, MovePressReverses, StopPressReversed, StopWaitOnEncoder, CorrectionDirSet, PressCalledOff, CloseAfterStop, MoveStarted, EncoderStopped { };
@@ -361,7 +360,14 @@ struct NoReportsPressSent : Hooks {
     static constexpr bool REPORTS_STOPS = true;
     static constexpr bool CLOSED_MARK = DOOR_CONTROL_CLOSED_MARK;
 };
-static_assert(!valid<NoReportsPressSent>, "a missing flag must fail the contract");
+static_assert(!valid<NoReportsPressSent>, "a missing REPORTS_PRESS_SENT must fail the contract");
+struct NoReportsStops : Hooks {
+    static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
+    static constexpr bool REPORTS_PRESS_SENT = true;
+    static constexpr bool STOP_WAIT_FROM_SEND = false;
+    static constexpr bool CLOSED_MARK = DOOR_CONTROL_CLOSED_MARK;
+};
+static_assert(!valid<NoReportsStops>, "a missing REPORTS_STOPS must fail the contract");
 struct NoClosedMark : Hooks {
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
     static constexpr bool REPORTS_PRESS_SENT = true;

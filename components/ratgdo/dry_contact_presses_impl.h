@@ -209,10 +209,12 @@ template <typename Host>
 template <typename Door>
 void DryContactDoor<Host>::encoder_move_started(Door& door)
 {
-    if (door.door_pending_ != DoorPending::NONE && door.door_pending_ != DoorPending::STOP) {
-        // A command queued while the door was at rest kept a bounded expiry; now that the door
-        // moves (a STOP pulse can start a resting door), the stopped watchdog ends the move
-        door.cancel_timeout(scheduler_ids::TIMEOUT_DOOR_PENDING_EXPIRY);
+    if constexpr (ENCODER_FITTED) {
+        if (door.door_pending_ != DoorPending::NONE && door.door_pending_ != DoorPending::STOP) {
+            // A command queued while the door was at rest kept a bounded expiry; now that the door
+            // moves (a STOP pulse can start a resting door), the stopped watchdog ends the move
+            door.cancel_timeout(scheduler_ids::TIMEOUT_DOOR_PENDING_EXPIRY);
+        }
     }
 }
 
@@ -220,9 +222,11 @@ template <typename Host>
 template <typename Door>
 void DryContactDoor<Host>::encoder_stopped(Door& door)
 {
-    // The door is at rest, however it stopped (the wall button, even in a move's first steps): a
-    // move's timer would now restart it. A move queued behind a STOP arms its own below
-    door.cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
+    if constexpr (ENCODER_FITTED) {
+        // The door is at rest, however it stopped (the wall button, even in a move's first steps): a
+        // move's timer would now restart it. A move queued behind a STOP arms its own below
+        door.cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
+    }
 }
 
 } // namespace esphome::ratgdo::dry_contact
