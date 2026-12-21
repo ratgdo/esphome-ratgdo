@@ -15,11 +15,10 @@ from __future__ import annotations
 
 import pytest
 
-from .door import SECPLUS1_STATUS, Door, known_bug
+from .door import SECPLUS1_STATUS, SOFT_STOP_GAPS, Door, known_bug
 
 # Step gaps of a full move: steady steps, then the opener slows down to arrive quietly
-SOFT_STOP_GAPS = [300, 500, 800, 1300, 2000, 2600]
-TRAVEL_GAPS = [150] * 40 + SOFT_STOP_GAPS
+TRAVEL_GAPS = [150] * 40 + list(SOFT_STOP_GAPS)
 FULL = len(TRAVEL_GAPS)
 
 # How often the test reads the bus and answers ratgdo's polls

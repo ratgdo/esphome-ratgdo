@@ -58,8 +58,6 @@ SECPLUS1_STATUS = {
 
 # Only present in builds with the matching switch
 CLOSING_DELAY_ONLY = {"dc_set_closing_delay"}
-# The gaps between the last encoder steps as the opener slows into the end (Door.soft_stop())
-SOFT_STOP_GAPS = (300, 500, 800, 1300, 2000, 2600)
 SECPLUS1_ONLY = {
     "dc_sp1_status",
     "dc_sp1_set_0x37_panel",
@@ -460,6 +458,14 @@ class Door:
         SOFT_STOP_GAPS, `early` ms before the gap is up."""
         for gap in SOFT_STOP_GAPS:
             self.wait(gap - early).steps(1, direction)
+        return self
+
+    def soft_stop_steps(self, n: int, direction: int) -> Door:
+        """n steps at a real door's pace: 150 ms apart, then the soft-stop slowdown into the end
+        (SOFT_STOP_GAPS), starting now."""
+        self.steps(n - len(SOFT_STOP_GAPS), direction, 150)
+        for gap in SOFT_STOP_GAPS:
+            self.wait(gap).steps(1, direction)
         return self
 
     def open(self) -> Door:
