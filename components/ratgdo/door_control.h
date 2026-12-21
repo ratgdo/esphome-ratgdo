@@ -14,16 +14,6 @@
 
 namespace esphome::ratgdo {
 
-// Whether the hosts keep the last press sent (door_press_), still declared under PROTOCOL_SECPLUSV2.
-// DoorControl's press tracking (door_press_sent(), the real press_unanswered_()) is built from the
-// protocol's TRACKS_PRESS_ANSWERS and uses door_press_, so the protocol contract (door_protocol.h)
-// ties TRACKS_PRESS_ANSWERS to this
-#ifdef PROTOCOL_SECPLUSV2
-inline constexpr bool DOOR_CONTROL_TRACKS_PRESSES = true;
-#else
-inline constexpr bool DOOR_CONTROL_TRACKS_PRESSES = false;
-#endif
-
 // Whether the hosts keep flags_.closed_mark (ratgdo.h, the tests' harness): it still follows
 // PROTOCOL_SECPLUSV2 there, and the protocol contract (door_protocol.h) ties CLOSED_MARK to it
 #ifdef PROTOCOL_SECPLUSV2
@@ -73,15 +63,6 @@ enum class ClosedMark : uint8_t {
     CLOSED_REPORTED, // the opener reported CLOSED (or the cover restored 0), not left since
     STOPPED_SHOWN_CLOSED, // as CLOSED_REPORTED, and the CLOSED shown is the opener's STOPPED
 };
-
-// The last door press sent, until a report answers it (Security+ 2.0, door_press_sent())
-struct DoorPressSent {
-    uint32_t ms; // when it went out
-    DoorState before; // the reported door state then
-    DoorState direction; // where it sends the door (press_direction_())
-    bool unanswered; // no report has shown its effect yet
-};
-static_assert(sizeof(DoorPressSent) == 8, "a 32-bit stamp, three bytes and padding");
 
 // The door command and encoder handling of RATGDOComponent, split out so unit tests can build it
 // against a fake host instead of ESPHome. Host is the class that derives from this one (CRTP), so
@@ -170,26 +151,10 @@ public:
 #endif
     void door_action(DoorAction action);
     void door_move_to_position(float position);
-    // The press tracking a protocol with TRACKS_PRESS_ANSWERS (Security+ 2.0) drives:
-    // The door press about to go out: a Close becomes its TOGGLE fallback without obstruction
-    // sensors, or UNKNOWN (dropped) where it would open or stop the door
-    DoorAction door_press_due(DoorAction action)
-        requires(protocol_t<>::TRACKS_PRESS_ANSWERS);
-    // A door press the protocol transmitted, as door_press_due() was given it
-    void door_press_sent(DoorAction action, uint32_t now)
-        requires(protocol_t<>::TRACKS_PRESS_ANSWERS);
     // The door state, an unanswered press counting ahead of the report (an Open that went out reads OPENING)
-    DoorState effective_door_state()
-        requires(protocol_t<>::TRACKS_PRESS_ANSWERS)
-    {
-        return this->effective_state_();
-    }
+    DoorState effective_door_state() { return this->effective_state_(); }
     // DoorControl holds a door command back: waiting for an earlier press's answer or the door to stop
-    bool door_command_pending()
-        requires(protocol_t<>::TRACKS_PRESS_ANSWERS)
-    {
-        return this->host_()->door_pending_ != DoorPending::NONE;
-    }
+    bool door_command_pending() { return this->host_()->door_pending_ != DoorPending::NONE; }
 
 #ifdef RATGDO_USE_ENCODER
     void encoder_received(const DoorState door_state);
@@ -289,25 +254,6 @@ protected:
 #else
     bool encoder_off_the_bottom_() { return false; }
 #endif
-    bool press_unanswered_()
-        requires(protocol_t<>::TRACKS_PRESS_ANSWERS);
-    // The helpers below have few callers and are inlined into them: a function costs more flash
-    // Where a press sends a door headed `from`; UNKNOWN for a Toggle that can go either way
-    [[gnu::always_inline]] inline DoorState press_direction_(DoorAction action, DoorState from)
-        requires(protocol_t<>::TRACKS_PRESS_ANSWERS);
-    // Whether a state the opener reported answers the last press
-    [[gnu::always_inline]] inline void press_answered_(DoorState door_state)
-        requires(protocol_t<>::TRACKS_PRESS_ANSWERS);
-    // Only a protocol that tracks press answers has one unanswered; the others act on the reported state
-    bool press_unanswered_()
-        requires(!protocol_t<>::TRACKS_PRESS_ANSWERS)
-    {
-        return false;
-    }
-    void press_answered_(DoorState)
-        requires(!protocol_t<>::TRACKS_PRESS_ANSWERS)
-    {
-    }
 #ifdef RATGDO_USE_ENCODER
     uint32_t encoder_stopped_ms_();
 #endif

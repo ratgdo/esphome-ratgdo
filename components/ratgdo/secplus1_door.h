@@ -104,10 +104,15 @@ public:
     static constexpr bool ENCODER_ONLY_SOURCE = false;
     // The opener reports a door that stopped mid-travel
     static constexpr bool REPORTS_STOPS = true;
-    // Presses are not matched to the reports that answer them
-    static constexpr bool TRACKS_PRESS_ANSWERS = false;
     // The opener reports CLOSED at the closed limit: no mark of whether the door left it
     static constexpr bool CLOSED_MARK = false;
+    // No press is matched to the report that answers it: DoorControl acts on the reported state
+    template <typename Door>
+    static constexpr bool press_unanswered(Door&) { return false; }
+    template <typename Door>
+    static DoorState door_state_ahead(Door& door) { return *door.door_state; }
+    template <typename Door>
+    static void press_answered(Door&, DoorState) { }
 
     void set_door_moving(bool moving);
     void set_door_state_expiry();
