@@ -873,8 +873,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
         // reported door state or cancel the move-to-position timer.
         // enc_travel_dir_ only changes after ENC_DIRECTION_CHANGE_THRESHOLD
         // consecutive opposite steps.
-        int8_t effective_dir = (this->host_()->enc_travel_dir_ != 0) ? this->host_()->enc_travel_dir_ : this->host_()->enc_last_dir_;
-        DoorState in_motion = (effective_dir > 0)
+        DoorState in_motion = (this->host_()->enc_travel_dir_ > 0)
             ? (this->host_()->flags_.reverse_encoder ? DoorState::CLOSING : DoorState::OPENING)
             : (this->host_()->flags_.reverse_encoder ? DoorState::OPENING : DoorState::CLOSING);
 
