@@ -296,7 +296,8 @@ namespace ratgdo {
             this->rx_waiting.push_back(cmd);
             this->loop_pass(millis());
         }
-        // Secplus2::handle_command() for the reports the tests send
+        // Secplus2::handle_command() for the reports the harness models; Door.sp2_arrive() refuses
+        // any other type, so a packet the real code would handle is never counted by mistake
         void handle_(const secplus2::Command& cmd)
         {
             switch (cmd.type()) {
@@ -306,8 +307,12 @@ namespace ratgdo {
             case secplus2::CommandType::TTC_STATE:
                 this->ttc_state_received(cmd);
                 break;
-            default:
+            case secplus2::CommandType::OPENINGS:
+            case secplus2::CommandType::PAIRED_DEVICES:
                 this->count_received(cmd);
+                break;
+            default:
+                event("unhandled %s", secplus2::CommandType_to_string(cmd.type()));
                 break;
             }
         }

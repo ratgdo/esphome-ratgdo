@@ -567,7 +567,14 @@ class Door:
     def sp2_arrive(
         self, command_type: int, nibble: int = 0, byte1: int = 0, byte2: int = 0
     ) -> Door:
-        """Security+ 2.0: a packet from the opener, by its CommandType value."""
+        """Security+ 2.0: a packet from the opener, by its CommandType value.
+
+        Only the types the harness hands to the real code (SP2_ARRIVE_TYPES) are accepted; any
+        other raises, as the harness does not model what Secplus2 would do with it.
+        """
+        if command_type not in SP2_ARRIVE_TYPES:
+            msg = f"the harness does not model a received {command_type:#05x} packet"
+            raise ValueError(msg)
         return self._call(self.lib.dc_sp2_arrive, command_type, nibble, byte1, byte2)
 
     def ttc_hold(self, hold: bool) -> Door:
@@ -736,6 +743,8 @@ GET_OPENINGS = 0x48B
 TTC_GET_STATE = 0x0A0
 TTC_STATE = 0x0A1
 TTC_ACTION = 0x408
+# The types Door.sp2_arrive() accepts: those the harness passes on as Secplus2 would
+SP2_ARRIVE_TYPES = frozenset({TTC_STATE})
 # TtcState (ratgdo_state.h), the byte1 of a TTC_STATE packet
 TTC_ENABLED_COUNTING = 0x02
 TTC_DISABLED = 0x09

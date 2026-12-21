@@ -7,6 +7,7 @@ from __future__ import annotations
 import pytest
 
 from .door import (
+    GET_OPENINGS,
     HOLD_TOGGLE_PACKET as HOLD_TOGGLE,
     OPEN,
     TTC_DISABLED,
@@ -388,3 +389,8 @@ def test_report_waits_unread_while_a_release_waits_for_the_line(sp2: Door) -> No
         release_packet(OPEN),
         HOLD_TOGGLE,
     ]
+
+
+def test_sp2_arrive_refuses_a_type_the_harness_does_not_model(sp2: Door) -> None:
+    with pytest.raises(ValueError, match="does not model"):
+        sp2.sp2_arrive(GET_OPENINGS)
