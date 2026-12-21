@@ -94,7 +94,7 @@ public:
     void door_press_sent(DoorAction action, uint32_t now);
     // The door state, an unanswered press counting ahead of the report (an Open that went out reads OPENING)
     DoorState effective_door_state() { return this->effective_state_(); }
-    // A door command waits for the line or for an earlier press's answer
+    // DoorControl holds a door command back: waiting for an earlier press's answer or the door to stop
     bool door_command_pending() { return this->host_()->door_pending_ != DoorPending::NONE; }
     // How long a press counts as unanswered: a press and a STOP behind it take up to 2.2 s
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;

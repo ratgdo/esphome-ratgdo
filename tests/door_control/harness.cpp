@@ -390,18 +390,20 @@ namespace ratgdo {
             this->protocol_.ratgdo_ = this;
             this->door_state.subscribe([](DoorState s) { event("state %s", DoorState_to_string(s)); });
 #ifdef PROTOCOL_SECPLUSV2
+            // Seconds as published: -1 for unknown
+            auto seconds_or_minus_one = [](uint16_t s) { return s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s); };
             // The state text sensor, the limit sensor and the select
             this->ttc_state.subscribe([this](TtcState s) {
                 event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
                 this->select_event_(false);
             });
-            this->ttc_limit.subscribe([this](uint16_t s) {
-                event("publish limit %d", s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s));
+            this->ttc_limit.subscribe([this, seconds_or_minus_one](uint16_t s) {
+                event("publish limit %d", seconds_or_minus_one(s));
                 this->select_event_(true);
             });
             // The hub's countdown, and "Auto close at" from the test's clock
-            this->ttc_countdown.subscribe([this](uint16_t s) {
-                event("publish countdown %d", s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s));
+            this->ttc_countdown.subscribe([this, seconds_or_minus_one](uint16_t s) {
+                event("publish countdown %d", seconds_or_minus_one(s));
                 char text[TTC_CLOSE_AT_TEXT_SIZE];
                 if (ttc_close_at_update(this->close_at_epoch_, s, this->clock_now_(), text)) {
                     event("publish close_at %s", text[0] == '\0' ? "unknown" : text);
@@ -418,8 +420,7 @@ namespace ratgdo {
         // As publish_ttc_limit_option() decides, with select_shown_ for the select's active index
         void select_event_(bool always)
         {
-            const optional<size_t> shown = this->select_shown_ == TTC_LIMIT_OPTION_NONE ? optional<size_t> { } : optional<size_t> { this->select_shown_ };
-            const size_t i = ttc_limit_option_to_publish(*this->ttc_state, *this->ttc_limit, shown, always);
+            const size_t i = ttc_limit_option_to_publish(*this->ttc_state, *this->ttc_limit, this->select_shown_, always);
             if (i == TTC_LIMIT_OPTION_NONE) {
                 return;
             }
@@ -430,7 +431,7 @@ namespace ratgdo {
                 event("publish select %u", static_cast<unsigned>(ttc_limit_option_seconds(i) / 60));
             }
         }
-        size_t select_shown_ { TTC_LIMIT_OPTION_NONE };
+        optional<size_t> select_shown_ { }; // none until the first publish
         uint32_t close_at_epoch_ { 0 };
         // UTC epoch seconds, moving with the test's time; 0 until dc_set_clock()
         uint32_t clock_epoch_ { 0 };

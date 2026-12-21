@@ -7,7 +7,7 @@
 namespace esphome::ratgdo {
 
 #ifdef PROTOCOL_SECPLUSV2
-// Publishes ttc_limit_option_shown(); always republishes when always is set, else only a change
+// Publishes what ttc_limit_option_to_publish() picks: with always set an unchanged option too
 void publish_ttc_limit_option(select::Select* select, RATGDOComponent* hub, bool always);
 #endif
 
