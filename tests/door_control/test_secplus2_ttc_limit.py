@@ -105,9 +105,7 @@ def test_picking_other_sends_nothing(sp2: Door) -> None:
     """Picking Other logs, sends nothing and puts the select back."""
     idle(sp2)
     m = sp2.mark()
-    sp2.ttc_set_limit(sp2.lib.dc_ttc_limit_option_seconds(len(TTC_LIMIT_MINUTES))).wait(
-        60000
-    )
+    sp2.ttc_set_limit_option(len(TTC_LIMIT_MINUTES)).wait(60000)
     assert sp2.transmits(m) == []
     assert sp2.log_texts("TTC limit not sent", m) == [
         "I TTC limit not sent: Other only shows a limit set elsewhere"

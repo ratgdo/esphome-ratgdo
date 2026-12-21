@@ -83,7 +83,7 @@ struct TtcHold {
     bool hold;
 };
 struct TtcSetLimit {
-    uint16_t seconds; // 0 turns auto close off
+    uint8_t option; // the "Auto close time" select's index
 };
 
 // a poor man's sum-type, because C++

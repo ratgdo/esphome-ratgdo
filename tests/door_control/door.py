@@ -78,6 +78,7 @@ SECPLUS2_ONLY = {
     "dc_sp2_arrive",
     "dc_sp2_ttc_hold",
     "dc_sp2_ttc_set_limit",
+    "dc_sp2_ttc_set_limit_option",
     "dc_ttc_limit_option_count",
     "dc_ttc_limit_option_seconds",
     "dc_sp2_sync_ttc",
@@ -249,6 +250,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         ),
         "dc_sp2_ttc_hold": ([h, ctypes.c_int], None),
         "dc_sp2_ttc_set_limit": ([h, ctypes.c_int], None),
+        "dc_sp2_ttc_set_limit_option": ([h, ctypes.c_int], None),
         "dc_ttc_limit_option_count": ([], ctypes.c_int),
         "dc_ttc_limit_option_seconds": ([ctypes.c_int], ctypes.c_int),
         "dc_sp2_sync_ttc": ([h], None),
@@ -604,6 +606,10 @@ class Door:
     def ttc_set_limit(self, seconds: int) -> Door:
         """Security+ 2.0: the auto close time select set to these seconds (0 for Off)."""
         return self._call(self.lib.dc_sp2_ttc_set_limit, seconds)
+
+    def ttc_set_limit_option(self, index: int) -> Door:
+        """Security+ 2.0: the auto close time select set to this option (the last is Other)."""
+        return self._call(self.lib.dc_sp2_ttc_set_limit_option, index)
 
     def ttc_limit(self, seconds: int) -> Door:
         """Security+ 2.0: a TTC_LIMIT packet, the opener's auto close limit."""

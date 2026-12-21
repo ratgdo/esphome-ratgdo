@@ -292,6 +292,7 @@ namespace ratgdo {
         using Door::sync_pass;
         using Door::transmit_queued;
         using Ttc::set_ttc_limit;
+        using Ttc::set_ttc_limit_option;
         using Ttc::sync_ttc;
         using Ttc::ttc_received;
 
@@ -413,8 +414,9 @@ namespace ratgdo {
         // As publish_ttc_limit_option() decides, with select_shown_ for the select's active index
         void select_event_(bool always)
         {
-            const size_t i = ttc_limit_option_shown(*this->ttc_state, *this->ttc_limit);
-            if (i == TTC_LIMIT_OPTION_NONE || (!always && i == this->select_shown_)) {
+            const optional<size_t> shown = this->select_shown_ == TTC_LIMIT_OPTION_NONE ? optional<size_t> { } : optional<size_t> { this->select_shown_ };
+            const size_t i = ttc_limit_option_to_publish(*this->ttc_state, *this->ttc_limit, shown, always);
+            if (i == TTC_LIMIT_OPTION_NONE) {
                 return;
             }
             this->select_shown_ = i;
@@ -1095,6 +1097,7 @@ void dc_sp2_sync_ttc(FakeHost* h) { h->protocol_.sync_ttc(); }
 void dc_sp2_ttc_hold(FakeHost* h, int hold) { h->protocol_.set_ttc_hold(hold != 0); }
 // The auto close time select, as RATGDOComponent::set_ttc_limit() passes it on
 void dc_sp2_ttc_set_limit(FakeHost* h, int seconds) { h->protocol_.set_ttc_limit(static_cast<uint16_t>(seconds)); }
+void dc_sp2_ttc_set_limit_option(FakeHost* h, int index) { h->protocol_.set_ttc_limit_option(static_cast<size_t>(index)); }
 // The select's options (ratgdo_state.h): how many, and an option's seconds
 int dc_ttc_limit_option_count() { return esphome::ratgdo::TTC_LIMIT_OPTION_COUNT; }
 int dc_ttc_limit_option_seconds(int index) { return esphome::ratgdo::ttc_limit_option_seconds(static_cast<size_t>(index)); }

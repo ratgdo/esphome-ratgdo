@@ -44,6 +44,8 @@ public:
     // Sets the auto close limit (0 turns it off): only the select's times, door closed and still, TTC
     // Ready or Disabled, one request at a time; checked again at send, read back, never resent
     void set_ttc_limit(uint16_t seconds);
+    // The select's option: a time, or Other, which sends nothing and puts the select back
+    void set_ttc_limit_option(size_t index);
     // Secplus2::sync() calls this after its first sync_pass(), so the queries a sync waits for go
     // first. Not every Security+ 2.0 opener has TTC, so the sync does not wait for its state: one
     // query while it is unknown, retried on its own timer; the limit and countdown are asked once
@@ -58,10 +60,10 @@ public:
             return;
         }
         if (*ratgdo->ttc_limit == TTC_SECONDS_UNKNOWN) {
-            this->query_ttc_limit_();
+            this->query_ttc_once_(CommandType::TTC_GET_LIMIT, RATGDO_TTC_LIMIT_OBSERVED);
         }
         if (state == TtcState::TTC_ENABLED_COUNTING) {
-            this->query_ttc_countdown_();
+            this->query_ttc_once_(CommandType::TTC_GET_COUNTDOWN, RATGDO_TTC_COUNTDOWN_OBSERVED);
         }
     }
 
@@ -71,23 +73,18 @@ protected:
     void ttc_state_received(const Command& cmd);
     void ttc_limit_received(uint16_t seconds);
     void ttc_countdown_received(uint16_t seconds);
-    // Restarts a pending TTC_COUNTING_CHECK_MS read-back from now
-    void delay_counting_check_();
     void schedule_counting_check_();
     void ttc_check_received();
-    // Only when an entity shows the value; a limit request's read-back uses query_ttc_()
-    void query_ttc_limit_()
+    // The limit or the countdown, only when an entity shows it; a limit request's read-back uses query_ttc_()
+    void query_ttc_once_(CommandType type, bool shown)
     {
-        if constexpr (RATGDO_TTC_LIMIT_OBSERVED) {
+        if (!shown) {
+            return;
+        }
+        if (type == CommandType::TTC_GET_LIMIT) {
             this->ttc_flags_.limit_query_pending = true;
-            this->host_()->queue_command(ttc_command(CommandType::TTC_GET_LIMIT));
         }
-    }
-    void query_ttc_countdown_()
-    {
-        if constexpr (RATGDO_TTC_COUNTDOWN_OBSERVED) {
-            this->host_()->queue_command(ttc_command(CommandType::TTC_GET_COUNTDOWN));
-        }
+        this->host_()->queue_command(ttc_command(type));
     }
     // Whether a queued TTC packet about to go out is still wanted; false: Secplus2Door drops it
     bool ttc_send_due(const Command& cmd);
@@ -122,7 +119,6 @@ protected:
     bool ttc_idle_or_warn_(const LogString* what) const;
     // Logs and returns false unless TTC is enabled
     static bool ttc_enabled_or_warn_(TtcState state);
-    bool ttc_limit_allowed_or_warn_();
     // Checked again just before it goes out: a door command can overtake it in the queue
     bool ttc_limit_safe_or_warn_();
     void ttc_limit_not_confirmed_(const LogString* why, const LogString* detail);

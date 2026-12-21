@@ -329,9 +329,8 @@ public:
 
     // TTC (time-to-close)
     void set_ttc_hold(bool hold);
-    void set_ttc_limit(uint16_t seconds);
     // The "Auto close time" select's option
-    void set_ttc_limit_option(size_t index) { this->set_ttc_limit(ttc_limit_option_seconds(index)); }
+    void set_ttc_limit_option(size_t index);
 
     // Learn & Paired
     void activate_learn();

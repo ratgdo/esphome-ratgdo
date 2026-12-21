@@ -13,6 +13,7 @@
 
 #pragma once
 #include "esphome/core/defines.h"
+#include "esphome/core/optional.h"
 #include "esphome/core/progmem.h"
 #include "macros.h"
 #include <cstddef>
@@ -175,6 +176,7 @@ static_assert(TtcStateLabels::COUNT == static_cast<uint8_t>(TtcState::TTC_INITIA
     "one label for each TtcState value up to the last");
 
 // The hold switch is on in this state only
+inline const LogString* ttc_state_log_str(TtcState state) { return TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN); }
 inline constexpr bool ttc_is_holding(TtcState state) { return state == TtcState::TTC_ENABLED_HOLDING; }
 // Auto close is off: Disabled, or Init (disabled) after an opener reboot
 inline constexpr bool ttc_is_disabled(TtcState state)
@@ -195,9 +197,13 @@ static constexpr uint8_t TTC_LIMIT_OPTION_OTHER = TTC_LIMIT_OPTION_COUNT;
 static constexpr uint8_t TTC_LIMIT_OPTION_NONE = TTC_LIMIT_OPTION_OTHER + 1;
 // An option's seconds; TTC_SECONDS_UNKNOWN past the last
 uint16_t ttc_limit_option_seconds(size_t index);
-bool ttc_limit_is_option(uint16_t seconds);
+// The option that is exactly these seconds, TTC_LIMIT_OPTION_OTHER for none
+size_t ttc_limit_option_index(uint16_t seconds);
 // Off while disabled (the opener can keep a limit then), NONE until state and limit are known
 size_t ttc_limit_option_shown(TtcState state, uint16_t seconds);
+// The option to publish, TTC_LIMIT_OPTION_NONE for none: a limit report republishes an unchanged
+// option (always), so a refused set goes back
+size_t ttc_limit_option_to_publish(TtcState state, uint16_t seconds, optional<size_t> shown, bool always);
 
 // "Auto close at" in ISO 8601 UTC for a timestamp text sensor; a numeric sensor's float32 would
 // round epoch seconds to 128 s steps
