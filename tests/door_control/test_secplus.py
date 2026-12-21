@@ -1023,3 +1023,53 @@ def test_stop_held_by_a_busy_line_during_calibration_learns_no_end(
     )
     assert d.actions(m) == ["STOP"], d.trace(m)
     assert d.calibration[3] is False, d.trace(m)
+
+
+@pytest.mark.parametrize(
+    ("reverse", "at", "away", "end"),
+    [
+        (False, 100, -1, "OPEN"),
+        (True, 0, +1, "OPEN"),
+        (False, 0, +1, "CLOSED"),
+        (True, 100, -1, "CLOSED"),
+    ],
+    ids=["open", "open-reversed", "closed", "closed-reversed"],
+)
+def test_encoder_step_back_to_an_end_is_not_manual_operation(
+    sp2_enc: Door, reverse: bool, at: int, away: int, end: str
+) -> None:
+    """After a boot no step gap is known, so a lone step's stopped watchdog waits 10 s. A door
+    settling back to the end inside that wait, the opener still at that end, has not moved."""
+    d = sp2_enc.calibrated(at=at, reverse=reverse)
+    d.received(end)
+    m = d.mark()
+    d.steps(1, away).wait(6000).steps(1, -away).wait(12000)
+    assert not d.manually_operated, d.trace(m)
+    assert d.states(m) == [], d.trace(m)
+    assert d.state == end
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        (False, 100, -1, "OPEN", "CLOSING"),
+        (True, 0, +1, "OPEN", "CLOSING"),
+        (False, 0, +1, "CLOSED", "OPENING"),
+        (True, 100, -1, "CLOSED", "OPENING"),
+    ],
+    ids=["open", "open-reversed", "closed", "closed-reversed"],
+)
+def test_encoder_two_lone_steps_from_an_end_are_manual_operation(
+    sp2_enc: Door, case: tuple[bool, int, int, str, str]
+) -> None:
+    """Two steps the same way 6 s apart, with no report, are two steps from where the door sat:
+    manual operation, latched at the second step. (reverse, count, step, end, state shown)"""
+    reverse, at, away, end, leaving = case
+    d = sp2_enc.calibrated(at=at, reverse=reverse)
+    d.received(end)
+    m = d.mark()
+    d.steps(1, away).wait(6000)
+    assert not d.manually_operated, d.trace(m)
+    d.steps(1, away)
+    assert d.manually_operated, d.trace(m)
+    assert d.states(m) == [leaving], d.trace(m)

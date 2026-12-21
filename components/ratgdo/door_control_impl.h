@@ -47,6 +47,10 @@ static constexpr uint32_t ENC_STOPPED_WATCHDOG_MS = 2000;
 static constexpr uint32_t ENC_STOPPED_WATCHDOG_MAX_MS = 10000;
 static constexpr uint8_t ENC_MIN_MOVE_GAPS = 3;
 
+// Motion from rest is shown once it lasted PROTOCOL_STALE_MS and the count is this many steps from
+// where the door sat: a door settling a step at an end, and back, has not moved
+static constexpr int16_t ENC_MOTION_MIN_STEPS = 2;
+
 static constexpr int8_t ENC_DIRECTION_CHANGE_THRESHOLD = 3; // Number of consecutive ISR pulses in the opposite direction
                                                             // required to confirm a real direction reversal mid-travel.
 #endif
@@ -130,7 +134,9 @@ void DoorControl<Host>::encoder_received(const DoorState door_state)
     if ((door_state == DoorState::OPENING || door_state == DoorState::CLOSING) && at_rest_(proto_state)) {
         if (this->host_()->encoder_motion_onset_ms_ == 0) {
             this->host_()->encoder_motion_onset_ms_ = millis();
-        } else if (millis() - this->host_()->encoder_motion_onset_ms_ > PROTOCOL_STALE_MS) {
+        } else if (millis() - this->host_()->encoder_motion_onset_ms_ > PROTOCOL_STALE_MS
+            && (!at_rest_(*this->host_()->door_state)
+                || std::abs(this->host_()->enc_last_ - this->host_()->enc_rest_count_) >= ENC_MOTION_MIN_STEPS)) {
             if (*this->host_()->manually_operated_state != ManuallyOperatedState::YES) {
                 this->host_()->manually_operated_state = ManuallyOperatedState::YES;
             }
@@ -1215,6 +1221,10 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
 #else
     const bool report_motion = calibrated;
 #endif
+    // A step that arms the motion wait records where the door sat before it
+    if (this->host_()->encoder_motion_onset_ms_ == 0) {
+        this->host_()->enc_rest_count_ = static_cast<int16_t>(raw - delta);
+    }
     if (report_motion) {
         // Derive in_motion from enc_travel_dir_ (the confirmed dominant direction)
         // rather than enc_last_dir_ so that oscillation noise does not flip the
@@ -1256,6 +1266,11 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
         }
 #endif // ENC_DIRECTION_CORRECTION_ENABLED
         this->encoder_received(in_motion);
+    }
+    // Back where the door sat, still shown at rest: the wait ends, so a move after it times from
+    // its own first step
+    if (this->host_()->enc_last_ == this->host_()->enc_rest_count_ && at_rest_(*this->host_()->door_state)) {
+        this->host_()->encoder_motion_onset_ms_ = 0;
     }
 
     // Re-arm the stopped watchdog after the last pulse

@@ -555,6 +555,7 @@ protected:
     DoorState protocol_door_state_ { DoorState::UNKNOWN };
     DoorState encoder_door_state_ { DoorState::UNKNOWN };
     uint32_t encoder_motion_onset_ms_ { 0 };
+    int16_t enc_rest_count_ { 0 }; // the count where the door sat when the motion wait was armed
 
     uint32_t enc_last_step_ms_ { 0 };
     uint32_t enc_stop_commanded_ms_ { 0 }; // when ratgdo sent a pulse that can stop the door mid-travel; 0 if none
