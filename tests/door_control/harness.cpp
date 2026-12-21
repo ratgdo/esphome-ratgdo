@@ -821,6 +821,20 @@ using namespace scheduler_ids;
 
 namespace esphome::ratgdo {
 template class DoorControl<FakeHost>;
+// Each press tracking entry point exists only for a protocol that tracks press answers
+template <typename Door>
+concept PressDue = requires(Door& door) { door.door_press_due(DoorAction::CLOSE); };
+template <typename Door>
+concept PressSent = requires(Door& door) { door.door_press_sent(DoorAction::CLOSE, 0u); };
+template <typename Door>
+concept EffectiveState = requires(Door& door) { door.effective_door_state(); };
+template <typename Door>
+concept CommandPending = requires(Door& door) { door.door_command_pending(); };
+static_assert(PressDue<DoorControl<FakeHost>> == DOOR_CONTROL_TRACKS_PRESSES
+        && PressSent<DoorControl<FakeHost>> == DOOR_CONTROL_TRACKS_PRESSES
+        && EffectiveState<DoorControl<FakeHost>> == DOOR_CONTROL_TRACKS_PRESSES
+        && CommandPending<DoorControl<FakeHost>> == DOOR_CONTROL_TRACKS_PRESSES,
+    "DoorControl's press tracking must follow TRACKS_PRESS_ANSWERS");
 }
 
 #ifdef PROTOCOL_DRYCONTACT

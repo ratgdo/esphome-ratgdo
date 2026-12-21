@@ -63,9 +63,13 @@ concept DoorProtocolContract = requires(T protocol, DoorAction action) {
     typename std::bool_constant<T::CLOSED_MARK>;
 
     // How the hooks depend on each other:
-    // Press tracking (door_press_sent(), press_unanswered_()) is still built by PROTOCOL_SECPLUSV2
-    // in door_control.h, so a protocol tracks press answers exactly when that code is there
+    // Press tracking (door_press_sent(), press_unanswered_()) keeps the last press in the hosts'
+    // door_press_, still declared by PROTOCOL_SECPLUSV2, so a protocol tracks press answers exactly
+    // when the hosts keep it
     requires T::TRACKS_PRESS_ANSWERS == DOOR_CONTROL_TRACKS_PRESSES;
+    // Only door_press_sent() leaves a press unanswered: a protocol that tracks the answers must
+    // report there the presses it sends
+    requires !T::TRACKS_PRESS_ANSWERS || T::REPORTS_PRESS_SENT;
     // The mark lives in the hosts' flags_.closed_mark, still declared by PROTOCOL_SECPLUSV2, so a
     // protocol keeps it exactly when the hosts do
     requires T::CLOSED_MARK == DOOR_CONTROL_CLOSED_MARK;
