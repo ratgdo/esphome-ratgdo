@@ -44,8 +44,9 @@ uses must exist in that minimum release, not only on `dev`. To check, in an ESPH
 - or the release notes at https://esphome.io/changelog/.
 
 If a helper the PR needs is newer, the PR either raises `min_version` in every YAML that sets it (the
-root `base*.yaml` files and the board YAMLs in `static/`) in the same PR, or does not use the helper. Flag it as blocking otherwise:
-an older ESPHome fails to build the config, or worse, builds it with different behaviour.
+root `base*.yaml` files and the board YAMLs in `static/`) in the same PR, or does not use the helper.
+Flag it as blocking otherwise: an older ESPHome fails to build the config, or worse, builds it with
+different behaviour.
 
 ## Which findings block
 
