@@ -193,13 +193,8 @@ protected:
     // does not keep: never a STOP, so correction_goes_way_() does not take it for one
     static constexpr DoorAction HELD_BACK_CALLED_OFF = DoorAction::CLOSE;
     DoorAction supersede_unsent_();
-    // A press that sends nothing: drop a Security+ 1.0 toggle sequence still under way
-    void sends_nothing_()
-    {
-#ifdef PROTOCOL_SECPLUSV1
-        this->host_()->protocol_.drop_sequence();
-#endif
-    }
+    // A press that sends nothing: the protocol drops what an earlier press left under way
+    void sends_nothing_() { this->host_()->protocol_.door_press_skipped(); }
     void query_status_unless_at_(DoorState end, float after_s);
     // Calls off query_status_unless_at_()'s read
     void cancel_status_read_();
@@ -270,6 +265,11 @@ protected:
 #endif
 
     Host* host_() { return static_cast<Host*>(this); }
+    // The protocol's class, for its DoorControl hooks (the "DoorControl hooks" in Secplus1Door,
+    // Secplus2Door and DryContactDoor). Host is not complete here: the type is looked up where a
+    // definition uses it, so its constants select code with if constexpr
+    template <typename H = Host>
+    using protocol_t = decltype(H::protocol_);
 };
 
 } // namespace esphome::ratgdo

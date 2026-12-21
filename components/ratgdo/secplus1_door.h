@@ -88,6 +88,17 @@ public:
     // where it is stale)
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     void drop_sequence();
+
+    // DoorControl hooks: what DoorControl's shared code asks the protocol (door_control.h)
+    // A press that sends nothing: drop a toggle sequence still under way
+    void door_press_skipped() { this->drop_sequence(); }
+    // No OPEN or CLOSE input of its own: every press is a toggle byte
+    static constexpr bool has_output_for(DoorAction) { return false; }
+    // A Close goes out as close_action_() picks it, CLOSE or the TOGGLE fallback
+    static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
+    // Nothing reports a press as it goes out: DoorControl takes it as sent once queued
+    static constexpr bool REPORTS_PRESS_SENT = false;
+
     void set_door_moving(bool moving);
     void set_door_state_expiry();
     void cancel_door_state_expiry();

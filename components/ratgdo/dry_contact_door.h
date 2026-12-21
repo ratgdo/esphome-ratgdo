@@ -44,6 +44,14 @@ public:
                 || (action == DoorAction::CLOSE && this->host_()->discrete_close_pin_ != nullptr));
     }
 
+    // DoorControl hooks: what DoorControl's shared code asks the protocol (door_control.h)
+    // A press that sends nothing leaves nothing under way to drop
+    void door_press_skipped() { }
+    // A Close goes out as close_action_() picks it: the close output, CLOSE or the TOGGLE fallback
+    static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
+    // DryContact calls DoorControl::door_press_out() when a press goes out
+    static constexpr bool REPORTS_PRESS_SENT = true;
+
 protected:
     static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate
     static constexpr uint8_t PULSE_AVERAGE_CHECKS = 40; // checks per block average, about 2 s
