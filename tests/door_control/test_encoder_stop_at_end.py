@@ -5,8 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
-from .test_encoder import END_STEPS, EndStep
+from .door import END_STEPS, Door, EndStep, known_bug
 
 
 @known_bug("https://github.com/ratgdo/esphome-ratgdo/issues/879")
