@@ -65,17 +65,15 @@ protected:
     // ...out of this many recent checks: a sensor whose rate sits on the threshold still counts
     // below it two checks in three, while one walking through the beam is gone within 20 checks
     static constexpr uint8_t SLOWER_SENSOR_WINDOW = 30;
-    // A beam break held while the door rests STOPPED (an opener pausing before it reverses, a
-    // second or two), and through a close the opener makes from there, ends after this long,
-    // however often the checks come: a sensor that now pulses slower is then learned at rest
-    static constexpr uint16_t STOPPED_HOLD_MS = 30000;
+    // A reported beam break held (see beam_break()) ends after this long, however often the checks
+    // come: a sensor that now pulses slower is then learned
+    static constexpr uint16_t HOLD_MS = 30000;
 
     void clear_low_run_()
     {
         this->low_history_ = 0;
         this->low_sum_ = 0;
         this->low_checks_ = 0;
-        this->stopped_hold_ms_ = 0;
     }
 
     // Starts a new block average from avg
@@ -141,22 +139,14 @@ protected:
     float low_sum_ { 0 }; // of the beam break checks since the latest run of them began
     uint32_t low_history_ { 0 }; // one bit per recent closing check, set for a beam break
     uint16_t low_checks_ { 0 };
-    uint16_t stopped_hold_ms_ { 0 }; // how long a held beam break has held since a rest STOPPED, to STOPPED_HOLD_MS
+    uint16_t held_ms_ { 0 }; // how long the reported beam break has held, to HOLD_MS
     uint8_t pulse_checks_ { 0 };
+    bool held_ { false }; // a beam break reported while closing holds (on_obstructed())
     // The action whose press holds the outputs or has just released them (TIMEOUT_DRY_CONTACT_PRESS
     // pending); UNKNOWN once the line is free
     DoorAction pressed_ { DoorAction::UNKNOWN };
     // The action waiting for that press to end, UNKNOWN for none
     DoorAction waiting_ { DoorAction::UNKNOWN };
-#ifdef RATGDO_USE_ENCODER
-    // An obstruction reversal was reported while the encoder still counted the door closing, at
-    // this count (count_toward_open()); cleared once it counts the reversal or the door closing on
-    int16_t reported_count_ { 0 };
-    bool reported_ { false };
-    // Steps the door may still be counted further down after the report, coasting before it
-    // reverses: as many as the encoder takes to count a change of direction
-    static constexpr int16_t REPORTED_COAST_STEPS = 3;
-#endif
 };
 
 } // namespace esphome::ratgdo::dry_contact

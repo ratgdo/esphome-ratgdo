@@ -119,7 +119,6 @@ ENCODER_ONLY = {
     "dc_set_reverse",
     "dc_reverse",
     "dc_step",
-    "dc_step_pending",
     "dc_recalculate",
     "dc_reset_calibration",
     "dc_enc_min",
@@ -289,7 +288,6 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_set_reverse": ([h, ctypes.c_int], None),
         "dc_reverse": ([h], ctypes.c_int),
         "dc_step": ([h, ctypes.c_int], None),
-        "dc_step_pending": ([h, ctypes.c_int], None),
         "dc_recalculate": ([h], None),
         "dc_reset_calibration": ([h], None),
         "dc_enc_min": ([h], ctypes.c_int),
@@ -433,7 +431,7 @@ class Door:
 
     def reverse_counting(self) -> Door:
         """Encoder Reverse on, for an encoder fitted the other way round: it counts down toward
-        open. steps(), soft_stop() and step_pending() still take +1 for open, -1 for close."""
+        open. steps() and soft_stop() still take +1 for open, -1 for close."""
         self.open_sign = -1
         return self.reverse()
 
@@ -462,12 +460,6 @@ class Door:
             if i:
                 self.wait(gap)
             self._call(self.lib.dc_step, direction * self.open_sign)
-        return self
-
-    def step_pending(self, direction: int) -> Door:
-        """The encoder interrupt counts a step (+1 open, -1 close) that the loop drains only with
-        the next steps()."""
-        self._call(self.lib.dc_step_pending, direction * self.open_sign)
         return self
 
     def soft_stop(self, direction: int, early: int = 0) -> Door:

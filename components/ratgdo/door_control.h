@@ -79,13 +79,6 @@ public:
 #ifdef RATGDO_USE_ENCODER
     // The wrong-way correction of a close waits to stop the door and close it again
     bool correcting_a_close() { return this->host_()->door_pending_ == DoorPending::RETRY_CLOSE; }
-    // The encoder count, larger toward OPEN whatever Encoder Reverse says. With the steps the
-    // interrupt counted that loop() has not drained yet: it checks the obstruction sensor first
-    int16_t count_toward_open()
-    {
-        const int16_t count = this->host_()->enc_last_ + this->host_()->enc_pending_steps();
-        return this->host_()->flags_.reverse_encoder ? -count : count;
-    }
     // A STOP the protocol held back behind the press before it was dropped, replaced or called
     // off: nor does it stop a move to a position, so the end the door reaches is a real one
     void unsent_stop_dropped() { this->host_()->flags_.enc_position_stop_pending = false; }

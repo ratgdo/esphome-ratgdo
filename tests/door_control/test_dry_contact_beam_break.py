@@ -18,8 +18,8 @@ from .door import (
 
 @pytest.fixture(params=[False, True], ids=["forward", "reversed"])
 def dc(dc: Door, request: pytest.FixtureRequest) -> Door:
-    """Every encoder case also with Encoder Reverse on: the encoder counts down toward open, so
-    the hold's count_toward_open() takes the other sign."""
+    """Every encoder case also with Encoder Reverse on: the encoder counts down toward open, and
+    the hold must read the door's direction the same way."""
     return dc.reverse_counting() if request.param else dc
 
 
@@ -501,19 +501,28 @@ def test_a_blockage_held_while_the_encoder_is_slow_to_count_the_reversal(
 
 
 @pytest.mark.parametrize("ends", ENDS)
-def test_a_slower_sensor_is_learned_while_the_encoder_counts_the_door_still_closing(
+def test_a_slower_sensor_reported_while_the_encoder_counts_the_door_still_closing(
     dc: Door, ends: tuple[bool, bool] | None
 ) -> None:
-    """The opener did not reverse for the report: the encoder keeps counting the door down, past
-    a coast of two steps, so a sensor that now pulses 10 a check is learned as its rate about 1 s
-    later, as in any close, ends learned or not."""
+    """The opener did not reverse for the report: the encoder keeps counting the door down. As
+    with limit switches, the report holds through the rest of the close, nothing learned from
+    it, until the door rests CLOSED; a sensor that now pulses 10 a check is learned at rest
+    there, so the next close reads 10 as clear and a dip to 6 as a beam break."""
     m = reported_while_closing(dc, ends=ends)
     held = []
-    for _ in range(12):  # still closing, a step every 150 ms
+    for _ in range(40):  # closing on, a step every 150 ms
         held += checks(dc, [10] * 3)
         dc.steps(1, -1)
+    dc.soft_stop(-1)
+    held += checks(dc, [10] * 20)
+    assert held == [True] * 140, dc.trace(m)
+    dc.wait(6000)
+    assert dc.state == "CLOSED", dc.trace(m)
+    learn(dc, rate=10)
+    dc.open().steps(10, +1, 150).wait(3000)
+    dc.close().steps(4, -1, 300)
     assert dc.state == "CLOSING", dc.trace(m)
-    assert held[-1] is False, dc.trace(m)
+    assert checks(dc, [10, 6]) == [False, True], dc.trace(m)
 
 
 @pytest.mark.parametrize("coast", [1, 2])
@@ -532,30 +541,6 @@ def test_a_blockage_held_through_a_coast_and_a_slow_reversal(
     assert dc.state == "OPENING", dc.trace(m)
     assert held == [True] * (3 * coast + 27), dc.trace(m)
     opens_then_catches_the_next_break(dc, 45 + coast, m)
-
-
-def test_a_blockage_held_through_an_undrained_step_a_coast_and_a_slow_reversal(
-    dc: Door,
-) -> None:
-    """The loop reports the obstruction before it drains the encoder: a closing step the
-    interrupt has counted is still pending then. With two coast steps after it the door is three
-    steps below the drained count at the report, yet only two below where it was: the hold
-    lasts through the slow reversal until the beam recovers."""
-    dc.obstruction_sensor().calibrated(at=50)
-    learn(dc)
-    m = dc.mark()
-    dc.close().steps(4, -1, 300).wait(150).step_pending(-1)
-    assert checks(dc, [10]) == [True]
-    dc.trip_obstruction()
-    held = []
-    # coasting down, a step every 150 ms; the first drains the pending one
-    for _ in range(2):
-        held += checks(dc, [10] * 3)
-        dc.steps(1, -1)
-    held += slow_reversal(dc)
-    assert dc.state == "OPENING", dc.trace(m)
-    assert held == [True] * 33, dc.trace(m)
-    opens_then_catches_the_next_break(dc, 48, m)
 
 
 @pytest.mark.parametrize(
@@ -589,7 +574,7 @@ def test_a_blockage_held_while_the_door_rests_stopped_ends_after_30s(
     dc: Door, every: int
 ) -> None:
     """The opener never reverses: the door rests STOPPED with the sensor at 10 pulses a 50 ms
-    check. The hold ends 30 s (STOPPED_HOLD_MS) into the rest, whether obstruction_loop() checks
+    check. The hold ends 30 s (HOLD_MS) after the report, whether obstruction_loop() checks
     every 50 ms or, running late, every 100 ms, and the rate is then learned there, so the next
     close reads 10 as clear and a dip below it as a beam break."""
     m = reported_while_closing(dc)
@@ -653,8 +638,7 @@ def test_a_blockage_carried_into_a_close_ends_30s_after_the_hold_began(
     dc: Door,
 ) -> None:
     """The opener closes on slowly, a step a second, with the sensor at 10 pulses a check against
-    16 throughout: the hold carried into the close still ends 30 s (STOPPED_HOLD_MS) after it began
-    at rest, and that close then learns 10 as the sensor's rate from its own checks, so 10 reads
+    16 throughout: the hold carried into the close still ends 30 s (HOLD_MS) after the report, and that close then learns 10 as the sensor's rate from its own checks, so 10 reads
     clear and a dip to 6 is a beam break."""
     held_then_stopped(dc, 10)
     m = dc.mark()

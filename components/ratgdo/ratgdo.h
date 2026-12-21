@@ -548,14 +548,6 @@ protected:
     int16_t enc_min_ { 0 };
     int16_t enc_max_ { 0 };
     int16_t enc_last_ { 0 };
-#ifdef PROTOCOL_DRYCONTACT
-    // Steps the encoder interrupt counted that loop() has not drained into enc_last_ yet
-    int16_t enc_pending_steps()
-    {
-        InterruptLock lock;
-        return this->isr_store_.enc_delta;
-    }
-#endif
     int8_t enc_last_dir_ { 0 }; // sign of last delta: +1 increasing, -1 decreasing
     int8_t enc_travel_dir_ { 0 }; // direction of current/last move, latched from first tick; immune to end-of-travel oscillation
     int8_t enc_reverse_count_ { 0 }; // consecutive steps opposite to enc_travel_dir_; used to confirm real reversals
