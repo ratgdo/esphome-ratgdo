@@ -103,6 +103,21 @@ public:
     static void encoder_move_started(Door&) { }
     template <typename Door>
     static void encoder_stopped(Door&) { }
+    // The opener's reports teach the encoder's direction (set_resolved_door_state())
+    static constexpr bool LEARNS_ENCODER_DIRECTION = true;
+    // ... saved with the calibration once learned or changed (flipped), so the next boot knows
+    // which end is closed; definitions in secplus2_press_impl.h
+    template <typename Door>
+    [[gnu::always_inline]] static inline void encoder_direction_learned(Door& door, bool flipped);
+    // The direction is known (learned now or before the boot), so encoder_save_() saves it
+    template <typename Door>
+    static bool encoder_direction_known(Door& door) { return door.flags_.enc_dir_known; }
+    template <typename Door>
+    [[gnu::always_inline]] static inline void encoder_direction_loaded(Door& door, uint8_t min_calibrated);
+    // The calibrated count is more than a step from the closed end (encoder_apply_state()'s
+    // tolerance); false while the direction is not known, which end is closed being a guess
+    template <typename Door>
+    static bool encoder_off_the_bottom(Door& door);
     // The opener reports its own ends; the encoder's count only once manual operation latched
     template <typename Door>
     static bool encoder_owns_ends(Door& door) { return *door.manually_operated_state == ManuallyOperatedState::YES; }

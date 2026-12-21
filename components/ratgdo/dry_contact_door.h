@@ -165,6 +165,16 @@ public:
     // drops it)
     template <typename Door>
     [[gnu::always_inline]] static inline bool toggle_pending(Door& door);
+    // No opener reports a direction: the Encoder Reverse switch sets it, and nothing more is saved
+    static constexpr bool LEARNS_ENCODER_DIRECTION = false;
+    template <typename Door>
+    static void encoder_direction_learned(Door&, bool) { }
+    template <typename Door>
+    static bool encoder_direction_known(Door&) { return false; }
+    template <typename Door>
+    static void encoder_direction_loaded(Door&, uint8_t) { }
+    template <typename Door>
+    static bool encoder_off_the_bottom(Door&) { return false; }
     // A press went out, at once or once the one before it released: what it does to the door is
     // recorded and its timers start now, so one called off unsent leaves nothing to undo
     template <typename Door>

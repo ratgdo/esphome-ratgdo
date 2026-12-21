@@ -750,6 +750,10 @@ namespace esphome::ratgdo {
 // only here, so only these need an explicit instantiation
 template DoorAction secplus2::Secplus2Door<ProtocolImpl>::door_press_due(RATGDOComponent&, DoorAction);
 template void secplus2::Secplus2Door<ProtocolImpl>::door_press_sent(RATGDOComponent&, DoorAction, uint32_t);
+#ifdef RATGDO_USE_ENCODER
+// Out of line, as when it was DoorControl's encoder_off_the_bottom_()
+template bool secplus2::Secplus2Door<ProtocolImpl>::encoder_off_the_bottom(RATGDOComponent&);
+#endif
 } // namespace esphome::ratgdo
 #endif
 

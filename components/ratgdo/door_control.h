@@ -226,13 +226,6 @@ protected:
     void encoder_save_();
     void learn_end_(bool decreasing);
 #endif
-#if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
-    // The calibrated count is more than a step from the closed end (encoder_apply_state()'s tolerance);
-    // false while the direction is not known, which end is closed being a guess
-    bool encoder_off_the_bottom_();
-#else
-    bool encoder_off_the_bottom_() { return false; }
-#endif
 #ifdef RATGDO_USE_ENCODER
     uint32_t encoder_stopped_ms_();
 #endif

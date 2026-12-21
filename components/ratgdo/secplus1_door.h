@@ -138,6 +138,17 @@ public:
     static void encoder_move_started(Door&) { }
     template <typename Door>
     static void encoder_stopped(Door&) { }
+    // The opener's reports teach the encoder's direction (set_resolved_door_state()); it is not
+    // saved, and no closed end is read from the count
+    static constexpr bool LEARNS_ENCODER_DIRECTION = true;
+    template <typename Door>
+    static void encoder_direction_learned(Door&, bool) { }
+    template <typename Door>
+    static bool encoder_direction_known(Door&) { return false; }
+    template <typename Door>
+    static void encoder_direction_loaded(Door&, uint8_t) { }
+    template <typename Door>
+    static bool encoder_off_the_bottom(Door&) { return false; }
     // The opener reports its own ends; the encoder's count only once manual operation latched
     template <typename Door>
     static bool encoder_owns_ends(Door& door) { return *door.manually_operated_state == ManuallyOperatedState::YES; }
