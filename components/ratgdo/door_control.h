@@ -73,6 +73,9 @@ public:
     // A press that waited for the one before it to release went out: what a press sent at once
     // records when it is sent (send_action_()) is recorded now
     void waited_press_out(DoorAction action);
+    // Whether an obstruction sensor has been seen pulsing (a press due while the door closes waits
+    // for its reading, see dry_contact::OBSTRUCTION_READ_MS)
+    bool obstruction_sensor_fitted() { return this->host_()->flags_.obstruction_sensor_detected; }
 #ifdef RATGDO_USE_ENCODER
     // The wrong-way correction of a close waits to stop the door and close it again
     bool correcting_a_close() { return this->host_()->door_pending_ == DoorPending::RETRY_CLOSE; }
@@ -236,6 +239,8 @@ protected:
     DoorState state_after_press_(DoorAction action);
     bool press_reverses_(DoorAction action);
     bool start_multi_press_(DoorAction command, DoorAction press);
+    // An Open or Close planned by start_multi_press_() runs again
+    void run_again_(DoorAction command);
     void cancel_rerun_();
     void warn_press_reverses_move_(float position);
 #else

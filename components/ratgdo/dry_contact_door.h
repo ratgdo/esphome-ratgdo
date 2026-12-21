@@ -12,6 +12,11 @@ static constexpr uint32_t PRESS_MS = 500;
 // a new press only after the line has been low a while (a Genie CM7600IC missed one after 50 ms,
 // and counted it after 100 ms)
 static constexpr uint32_t PRESS_RELEASE_MS = 100;
+// A press due while the door closes, with an obstruction sensor fitted, waits this much longer: a
+// beam break just before it is read by obstruction_loop() up to two checks later (a check comes
+// once more than OBSTRUCTION_CHECK_PERIOD has passed, up to a loop late, and the check under way
+// at the break can still read clear), and the opener's reversal then calls the press off
+static constexpr uint32_t OBSTRUCTION_READ_MS = 150;
 
 // The limit switch and door action handling of DryContact, split out so unit tests can build it
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
@@ -101,6 +106,9 @@ protected:
     }
     // Drives action's outputs high, then releases them after PRESS_MS
     void press_(DoorAction action);
+    // The line has been low PRESS_RELEASE_MS (and, closing with a press waiting, the obstruction
+    // checks have covered it): the press waiting, if any, goes out
+    void line_free_();
     // Drives action's outputs to level: the single button, and the open or close input if fitted
     void write_outputs_(DoorAction action, bool level);
 

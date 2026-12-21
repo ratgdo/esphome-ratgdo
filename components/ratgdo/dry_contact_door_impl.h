@@ -240,18 +240,30 @@ void DryContactDoor<Host>::press_(DoorAction action)
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_MS, [this] {
         this->write_outputs_(this->pressed_, false);
         this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_RELEASE_MS, [this] {
-            this->pressed_ = DoorAction::UNKNOWN;
-            const DoorAction waiting = this->waiting_;
-            if (waiting != DoorAction::UNKNOWN) {
-                this->waiting_ = DoorAction::UNKNOWN;
-                // Through the host, so the limit checks see the door as it is now
-                this->host_()->door_action(waiting);
-                if (this->pressed_ == waiting) {
-                    this->parent_()->waited_press_out(waiting);
-                }
+            if (this->waiting_ != DoorAction::UNKNOWN && this->parent_()->obstruction_sensor_fitted() && this->closing_()) {
+                // A beam break from just before now is still being read: the press waits for it,
+                // so the opener's reversal can call it off (on_obstructed())
+                this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, OBSTRUCTION_READ_MS, [this] { this->line_free_(); });
+                return;
             }
+            this->line_free_();
         });
     });
+}
+
+template <typename Host>
+void DryContactDoor<Host>::line_free_()
+{
+    this->pressed_ = DoorAction::UNKNOWN;
+    const DoorAction waiting = this->waiting_;
+    if (waiting != DoorAction::UNKNOWN) {
+        this->waiting_ = DoorAction::UNKNOWN;
+        // Through the host, so the limit checks see the door as it is now
+        this->host_()->door_action(waiting);
+        if (this->pressed_ == waiting) {
+            this->parent_()->waited_press_out(waiting);
+        }
+    }
 }
 
 template <typename Host>
