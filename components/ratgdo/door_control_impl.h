@@ -462,13 +462,10 @@ void DoorControl<Host>::door_open()
 {
     // then open as asked: at OPEN that sends nothing more
     const DoorAction cancelled = this->supersede_unsent_();
-    if (protocol_t<>::correction_goes_way(*this->host_(), DoorPending::OPEN, cancelled)) {
-        this->keep_moving_(DoorPending::OPEN);
-        return;
-    }
-    if (this->effective_state_() == DoorState::OPENING || this->host_()->door_pending_ != DoorPending::NONE) {
-        // Ignored by the opener while opening; behind a STOP on its way a pulse now could restart
-        // the door, so open once it is at rest
+    // Ignored by the opener while opening; behind a STOP on its way a pulse now could restart the
+    // door, so open once it is at rest
+    if (protocol_t<>::correction_goes_way(*this->host_(), DoorPending::OPEN, cancelled)
+        || this->effective_state_() == DoorState::OPENING || this->host_()->door_pending_ != DoorPending::NONE) {
         this->keep_moving_(DoorPending::OPEN);
         return;
     }
@@ -504,11 +501,7 @@ void DoorControl<Host>::door_close()
 {
     const DoorAction cancelled = this->supersede_unsent_();
     const DoorState state = this->effective_state_();
-    if (protocol_t<>::correction_goes_way(*this->host_(), DoorPending::CLOSE, cancelled)) {
-        this->keep_moving_(DoorPending::CLOSE);
-        return;
-    }
-    if (state == DoorState::CLOSING) {
+    if (protocol_t<>::correction_goes_way(*this->host_(), DoorPending::CLOSE, cancelled) || state == DoorState::CLOSING) {
         this->keep_moving_(DoorPending::CLOSE);
         return;
     }
@@ -722,11 +715,9 @@ DoorState DoorControl<Host>::effective_state_()
 template <typename Host>
 bool DoorControl<Host>::moving_(DoorState state)
 {
-    if (state == DoorState::OPENING || state == DoorState::CLOSING) {
-        return true;
-    }
     // An unanswered Toggle moves the door one way or the other (effective_state_())
-    if (state == DoorState::UNKNOWN && protocol_t<>::press_unanswered(*this->host_())) {
+    if (state == DoorState::OPENING || state == DoorState::CLOSING
+        || (state == DoorState::UNKNOWN && protocol_t<>::press_unanswered(*this->host_()))) {
         return true;
     }
 #ifdef RATGDO_USE_ENCODER
