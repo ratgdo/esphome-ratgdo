@@ -42,19 +42,10 @@ using namespace scheduler_ids;
 
 #define RATGDO_DOOR_CONTROL_IMPL
 #include "door_control_impl.h"
-#ifdef PROTOCOL_SECPLUSV2
-#define RATGDO_SECPLUS2_PRESS_IMPL
-#include "secplus2_press_impl.h"
-#endif
 
 namespace esphome::ratgdo {
 
 template class DoorControl<RATGDOComponent>;
-#ifdef PROTOCOL_SECPLUSV2
-// Secplus2Door's press tracking, compiled here with DoorControl, which it calls (secplus2_press_impl.h)
-template DoorAction secplus2::Secplus2Door<ProtocolImpl>::door_press_due(RATGDOComponent&, DoorAction);
-template void secplus2::Secplus2Door<ProtocolImpl>::door_press_sent(RATGDOComponent&, DoorAction, uint32_t);
-#endif
 
 void log_subscriber_overflow(const LogString* observable_name, uint32_t max)
 {
@@ -747,3 +738,15 @@ void RATGDOComponent::set_encoder_sensor(esphome::sensor::Sensor* s)
 #endif
 
 } // namespace esphome::ratgdo
+
+// Secplus2Door's press tracking, compiled here with DoorControl, which it calls (secplus2_press_impl.h).
+// At the end so it moves no log line above
+#ifdef PROTOCOL_SECPLUSV2
+#define RATGDO_SECPLUS2_PRESS_IMPL
+#include "secplus2_press_impl.h"
+
+namespace esphome::ratgdo {
+template DoorAction secplus2::Secplus2Door<ProtocolImpl>::door_press_due(RATGDOComponent&, DoorAction);
+template void secplus2::Secplus2Door<ProtocolImpl>::door_press_sent(RATGDOComponent&, DoorAction, uint32_t);
+} // namespace esphome::ratgdo
+#endif
