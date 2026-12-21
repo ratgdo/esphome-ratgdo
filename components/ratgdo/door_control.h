@@ -70,18 +70,12 @@ public:
     // The opener reversed the door on its own (an obstruction): a command waiting for a stop or to
     // run again, or a correction of a wrong-way start, no longer applies
     void opener_reversed();
-    // A press that waited for the one before it to release went out: what a press sent at once
-    // records when it is sent (send_action_()) is recorded now
-    void waited_press_out(DoorAction action);
     // Whether an obstruction sensor has been seen pulsing (a press due while the door closes waits
     // for its reading, see dry_contact::OBSTRUCTION_READ_MS)
     bool obstruction_sensor_fitted() { return this->host_()->flags_.obstruction_sensor_detected; }
 #ifdef RATGDO_USE_ENCODER
     // The wrong-way correction of a close waits to stop the door and close it again
     bool correcting_a_close() { return this->host_()->door_pending_ == DoorPending::RETRY_CLOSE; }
-    // A STOP the protocol held back behind the press before it was dropped, replaced or called
-    // off: nor does it stop a move to a position, so the end the door reaches is a real one
-    void unsent_stop_dropped() { this->host_()->flags_.enc_position_stop_pending = false; }
 #endif
 #endif
     // The cover's saved position at boot. At 0 the door is taken as not seen leaving CLOSED: an
@@ -141,9 +135,14 @@ public:
     void door_open();
     void door_close();
     void door_stop();
-#ifdef PROTOCOL_SECPLUSV2
+#if defined(PROTOCOL_SECPLUSV2) || defined(PROTOCOL_DRYCONTACT)
     // The protocol removed a door command before it went out
     void door_command_removed(DoorAction removed);
+#ifdef PROTOCOL_DRYCONTACT
+    // A press went out, at once or once the one before it released: what it does to the door is
+    // recorded and its timers start now, so one called off unsent leaves nothing to undo
+    void door_press_out(DoorAction action);
+#endif
 #endif
     void door_action(DoorAction action);
     void door_move_to_position(float position);
@@ -202,7 +201,10 @@ protected:
     void door_sent_(DoorAction action);
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
-    bool supersede_unsent_();
+    // What supersede_unsent_() returns for a close or toggle the closing delay held back, which it
+    // does not keep: never a STOP, so correction_goes_way_() does not take it for one
+    static constexpr DoorAction HELD_BACK_CALLED_OFF = DoorAction::CLOSE;
+    DoorAction supersede_unsent_();
     // A press that sends nothing: drop a Security+ 1.0 toggle sequence still under way
     void sends_nothing_()
     {
@@ -240,17 +242,20 @@ protected:
     void cancel_rerun_() { }
 #endif
     bool moving_(DoorState state);
-    // Settle the position estimate where the door is now and stop it running on
-    void freeze_estimate_()
+    float move_ms_(float delta);
+    static bool at_rest_(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED; }
+    DoorState effective_state_();
+    // Settle the position estimate where the door is now, and run it on no further
+    inline void freeze_estimate_() __attribute__((always_inline))
     {
         this->host_()->door_position_update();
         this->host_()->cancel_position_sync_callbacks();
     }
-    float move_ms_(float delta);
-    static bool at_rest_(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED; }
-    DoorState effective_state_();
 #ifdef RATGDO_USE_ENCODER
     void mark_stop_commanded_(DoorAction action);
+#if ENC_DIRECTION_CORRECTION_ENABLED
+    bool correction_goes_way_(DoorPending next, DoorAction cancelled);
+#endif
     bool encoder_calibrated_() { return this->host_()->flags_.enc_min_cal && this->host_()->flags_.enc_max_cal && this->host_()->enc_max_ != this->host_()->enc_min_; }
     void encoder_save_();
     void learn_end_(bool decreasing);

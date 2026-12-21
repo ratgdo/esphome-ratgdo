@@ -4,7 +4,7 @@
 // RATGDO_DRY_CONTACT_DOOR_IMPL and includes this once; the guard keeps it out of the main.cpp
 // ESPHome generates, which includes every header in the component. The including file supplies TAG
 // and the ESP_LOG macros. Host supplies limits_, door_state_, ratgdo_ (door_state, received(),
-// set_timeout()), tx_pin_, discrete_open_pin_ and discrete_close_pin_ (digital_write()).
+// door_command_removed(), set_timeout()), tx_pin_, discrete_open_pin_ and discrete_close_pin_ (digital_write()).
 
 #ifdef RATGDO_DRY_CONTACT_DOOR_IMPL
 
@@ -146,9 +146,8 @@ template <typename Host>
 void DryContactDoor<Host>::on_obstructed()
 {
     if (this->closing_()) {
-        // A press waiting for the one before it to release would halt the reversal; the press
-        // that holds the line still releases
-        this->replace_waiting_(DoorAction::UNKNOWN);
+        // A press waiting for the one before it to release would halt the reversal: it is called
+        // off with the rest (opener_reversed()); the press that holds the line still releases
         this->parent_()->opener_reversed();
         this->held_ = true;
         this->held_ms_ = 0;
@@ -192,7 +191,7 @@ void DryContactDoor<Host>::door_action(DoorAction action)
         // A press holds the line, or released it too recently for the opener to count another:
         // this one goes out after it, replacing any still waiting (the last press wins)
         ESP_LOGD(TAG, "Door action %s waits for the previous press to release", LOG_STR_ARG(DoorAction_to_string(action)));
-        this->replace_waiting_(action);
+        this->waiting_ = action;
         return;
     }
 
@@ -201,10 +200,22 @@ void DryContactDoor<Host>::door_action(DoorAction action)
 }
 
 template <typename Host>
+DoorAction DryContactDoor<Host>::cancel_queued_door_commands()
+{
+    const DoorAction removed = this->waiting_;
+    if (removed != DoorAction::UNKNOWN) {
+        this->waiting_ = DoorAction::UNKNOWN;
+        this->parent_()->door_command_removed(removed);
+    }
+    return removed;
+}
+
+template <typename Host>
 void DryContactDoor<Host>::press_(DoorAction action)
 {
     this->pressed_ = action;
     this->write_outputs_(action, true);
+    this->parent_()->door_press_out(action);
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_MS, [this] {
         this->write_outputs_(this->pressed_, false);
         this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_RELEASE_MS, [this] {
@@ -225,12 +236,11 @@ void DryContactDoor<Host>::line_free_()
     this->pressed_ = DoorAction::UNKNOWN;
     const DoorAction waiting = this->waiting_;
     if (waiting != DoorAction::UNKNOWN) {
+        // Cleared first: a press sent while this one goes out (a door state subscriber) waits
+        // behind it, and is not taken for this one
         this->waiting_ = DoorAction::UNKNOWN;
         // Through the host, so the limit checks see the door as it is now
         this->host_()->door_action(waiting);
-        if (this->pressed_ == waiting) {
-            this->parent_()->waited_press_out(waiting);
-        }
     }
 }
 

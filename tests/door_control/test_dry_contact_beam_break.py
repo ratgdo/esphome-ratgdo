@@ -13,7 +13,6 @@ from .door import (
     OBSTRUCTION_RATE as RATE,
     PULSE_AVERAGE_CHECKS as BLOCK,
     Door,
-    known_bug,
 )
 
 
@@ -797,15 +796,11 @@ def test_a_reversal_from_a_beam_already_blocked_is_not_corrected(dc: Door) -> No
     assert dc.state == "OPEN", dc.trace(m)
 
 
-@known_bug(
-    "a position STOP waiting when the opener reverses for a beam already blocked still goes out"
-)
 def test_a_reversal_from_a_beam_already_blocked_drops_a_waiting_stop(dc: Door) -> None:
     """A move to 39 % asked while the Close press holds goes out after it, and its deadline STOP
     waits for its own press; the opener then reverses for the beam blocked before the Close. The
-    reversal should call the STOP off, as when the beam breaks during the close: it halts the
-    reversal. The STOP has already cleared the move's direction, so no wrong-way check reads the
-    reversal, and OBSTRUCTED never turns on during the close."""
+    reversal calls the STOP off, as when the beam breaks during the close: it would halt the
+    reversal, which runs up to OPEN."""
     dc.discrete_pins().durations(10, 10).obstruction_sensor().calibrated(at=50)
     m = dc.mark()
     dc.obstruction_checks(pulses=[RATE] * BLOCK).obstruction_checks(pulses=[0] * 5)
