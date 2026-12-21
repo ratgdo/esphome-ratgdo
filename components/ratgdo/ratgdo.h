@@ -211,9 +211,6 @@ namespace scheduler_ids {
     };
 } // namespace scheduler_ids
 
-using protocol::Args;
-using protocol::Result;
-
 class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
     friend class DoorControl<RATGDOComponent>;
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
@@ -320,8 +317,6 @@ public:
     void set_encoder_pin_b(InternalGPIOPin* pin) { enc_pin_b_ = pin; }
 #endif
 
-    Result call_protocol(Args args) { return this->protocol_.call(args); }
-
     // received(DoorState), the door commands and the encoder handling are in DoorControl
     using DoorControl<RATGDOComponent>::received;
     void received(const LightState light_state);
@@ -411,10 +406,12 @@ public:
     void lock();
     void unlock();
 
-    // TTC (time-to-close)
+#ifdef PROTOCOL_SECPLUSV2
+    // TTC (time-to-close): its switch and select are for Security+ 2.0 only
     void set_ttc_hold(bool hold);
     // The "Auto close time" select's option
     void set_ttc_limit_option(size_t index);
+#endif
 
     // Learn & Paired
     void activate_learn();
@@ -447,6 +444,10 @@ public:
         }
         this->clear_paired_devices(device);
     }
+
+    // number functionality
+    void set_rolling_code_counter(uint32_t counter);
+    void set_client_id(uint32_t client_id);
 
     // button functionality
     void query_status();
@@ -667,10 +668,9 @@ inline void RATGDOComponent::set_vehicle_leaving_publisher(void (*fn)(VehicleLea
 // The counter lives in the protocol: only Security+ 2.0 has one
 inline void RATGDOComponent::set_rolling_code_counter_publisher(void (*fn)(uint32_t))
 {
-    auto counter = this->protocol_.call(protocol::GetRollingCodeCounter { });
-    if (counter.tag == protocol::Result::Tag::rolling_code_counter) {
-        this->subscribe_deferred_(*counter.value.rolling_code_counter.value, scheduler_ids::DEFER_ROLLING_CODE, fn);
-    }
+#ifdef PROTOCOL_SECPLUSV2
+    this->subscribe_deferred_(this->protocol_.rolling_code_counter(), scheduler_ids::DEFER_ROLLING_CODE, fn);
+#endif
 }
 
 } // namespace esphome::ratgdo
