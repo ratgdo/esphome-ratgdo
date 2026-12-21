@@ -87,6 +87,7 @@ Useful entry points:
 | `components/ratgdo/secplus_door.h`              | DoorControl hooks Security+ 1.0 and 2.0 answer alike, inherited by both door classes |
 | `components/ratgdo/secplus1.{h,cpp}`            | Security+ 1.0 protocol state machine                                                |
 | `components/ratgdo/secplus1_door{,_impl}.h`     | Security+ 1.0 toggle sequences and door status, split from `Secplus1` for unit tests |
+| `components/ratgdo/secplus1_obstruction_impl.h` | Security+ 1.0 obstruction sources (the beam pin and the opener's answer to the wall panel's poll, shown together); compiled with DoorControl by `ratgdo.cpp` |
 | `components/ratgdo/secplus1_transmit{,_impl}.h` | Security+ 1.0 transmit queue (press/release pairing, sending order), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus2.{h,cpp}`            | Security+ 2.0 protocol state machine                                                |
 | `components/ratgdo/secplus2_door{,_impl}.h`     | Security+ 2.0 door packets and status decoding, split from `Secplus2` for unit tests |
@@ -323,7 +324,7 @@ and the firmware build matrix is gated on it passing.
 
 `tests/door_control/` builds the door command and encoder code
 (`components/ratgdo/door_control*.h`, plus the protocol's
-`secplus1_door*.h`, `secplus1_transmit*.h`, `secplus2_door*.h` with `secplus2_ttc*.h` and `secplus2_press_impl.h`, both Security+ versions with `secplus_door.h`, or `dry_contact_door*.h` with `dry_contact_presses_impl.h`)
+`secplus1_door*.h` with `secplus1_obstruction_impl.h`, `secplus1_transmit*.h`, `secplus2_door*.h` with `secplus2_ttc*.h` and `secplus2_press_impl.h`, both Security+ versions with `secplus_door.h`, or `dry_contact_door*.h` with `dry_contact_presses_impl.h`)
 on the host against a fake
 `RATGDOComponent` (`harness.cpp`, with stand-ins for the few
 ESPHome headers it needs) and drives it from pytest through

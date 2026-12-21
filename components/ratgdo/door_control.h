@@ -94,9 +94,7 @@ public:
     template <typename ReadLine>
     bool obstruction_check(bool beam_break, uint32_t pulses, bool awake, uint32_t now, ReadLine&& line_high)
     {
-#ifdef PROTOCOL_SECPLUSV1
-        this->age_opener_obstruction_(now);
-#endif
+        protocol_t<>::obstruction_checked(*this->host_(), now);
         bool asleep = false;
         if (beam_break) {
             this->pin_obstruction(true);
@@ -113,20 +111,6 @@ public:
         }
         return asleep;
     }
-#ifdef PROTOCOL_SECPLUSV1
-    // How long the opener's OBSTRUCTED answer counts once its polls stop: polls come every 750 ms,
-    // and a queued byte holding one off renews it (poll_slot_taken())
-    static constexpr uint16_t OPENER_FRESH_MS = 2000;
-    // The opener's answer to the wall panel's 0x39 poll, asked every poll cycle. Security+ 1.0
-    // shows OBSTRUCTED when the beam pin or the opener's fresh answer says so, CLEAR when both clear
-    void opener_obstruction(const ObstructionState obstruction_state);
-    // The polls that renew the opener's answer stopped (a sync, or a 0x37 panel took over): forget it
-    void drop_opener_obstruction();
-    // The emulated panel sent a queued byte in a poll's place, so the polls come a slot later: what
-    // waits behind a STOP waits from this slot for the polls that confirm its answer, and the
-    // opener's 0x39 answer stays fresh until its poll goes out
-    void poll_slot_taken();
-#endif
 
     void door_toggle();
     void door_open();
@@ -163,17 +147,6 @@ public:
 #endif
 
 protected:
-#ifdef PROTOCOL_SECPLUSV1
-    // On every obstruction check, a pin reading or not: the opener's answer ages out
-    void age_opener_obstruction_(uint32_t now);
-    // What the beam pin and the opener's answer say together
-    ObstructionState obstruction_shown_()
-    {
-        return this->host_()->flags_.obstruction_pin || this->host_()->flags_.obstruction_opener ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
-    }
-    // Once the pin is detected, show obstruction_shown_()
-    void publish_obstruction_sources_();
-#endif
     void set_pending_(DoorPending pending);
     void clear_pending_();
     // The door came to rest at door_state: runs what waited behind the STOP

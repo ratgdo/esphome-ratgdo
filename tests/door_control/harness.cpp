@@ -396,6 +396,9 @@ namespace ratgdo {
 
     class FakeHost : public DoorControl<FakeHost> {
         friend class DoorControl<FakeHost>;
+#ifdef PROTOCOL_SECPLUSV1
+        friend class secplus1::Secplus1Door<FakeProtocol>; // its obstruction sources (secplus1_obstruction_impl.h)
+#endif
 #ifdef PROTOCOL_SECPLUSV2
         friend class secplus2::Secplus2Door<FakeProtocol>; // its press tracking (secplus2_press_impl.h)
 #endif
@@ -859,6 +862,8 @@ template class Secplus2Ttc<FakeProtocol>;
 #ifdef PROTOCOL_SECPLUSV1
 #define RATGDO_SECPLUS1_DOOR_IMPL
 #include "secplus1_door_impl.h"
+#define RATGDO_SECPLUS1_OBSTRUCTION_IMPL
+#include "secplus1_obstruction_impl.h"
 
 #define RATGDO_SECPLUS1_TRANSMIT_IMPL
 #include "secplus1_transmit_impl.h"
@@ -1001,7 +1006,7 @@ const char* dc_obstruction(FakeHost* h) { return ObstructionState_to_string(*h->
 void dc_sp1_status(FakeHost* h, int resp) { h->protocol_.door_status_received(static_cast<uint8_t>(resp)); }
 void dc_sp1_set_0x37_panel(FakeHost* h, int on) { h->protocol_.flags_.is_0x37_panel = on; }
 // How long the opener's OBSTRUCTED answer to 0x39 counts without a new one
-uint32_t dc_sp1_opener_fresh_ms() { return esphome::ratgdo::DoorControl<esphome::ratgdo::FakeHost>::OPENER_FRESH_MS; }
+uint32_t dc_sp1_opener_fresh_ms() { return esphome::ratgdo::FakeProtocol::OPENER_FRESH_MS; }
 int dc_sp1_door_moving(FakeHost* h) { return h->protocol_.flags_.door_moving; }
 // A command read from the bus: a request byte and, for the queries, the opener's response
 void dc_sp1_rx(FakeHost* h, int req, int resp)

@@ -7,8 +7,7 @@
 // Host supplies door_state, maybe_door_state, light_state, maybe_light_state, lock_state,
 // maybe_lock_state, flags_ (door_moving, is_0x37_panel, wall_panel_starting), on_door_state_,
 // wall_panel_emulation_state_, wall_panel_emulation_start_, last_status_query_, enqueue_transmit(),
-// pending_tx(), do_transmit_if_pending(), transmit_byte(), ratgdo_->received() for each state,
-// ratgdo_->opener_obstruction() / drop_opener_obstruction() / poll_slot_taken() and
+// pending_tx(), do_transmit_if_pending(), transmit_byte(), ratgdo_->received() for each state and
 // scheduler_->set_timeout() / cancel_timeout() taking ratgdo_ as the component.
 
 #ifdef RATGDO_SECPLUS1_DOOR_IMPL
@@ -228,7 +227,7 @@ void Secplus1Door<Host>::start_wall_panel_search()
     this->host_()->light_state = LightState::UNKNOWN;
     this->host_()->scheduler_->cancel_timeout(this->parent_(), TIMEOUT_WALL_PANEL_EMULATION);
     // No 0x39 poll goes out while the search runs, so the opener's answer would not be renewed
-    this->parent_()->drop_opener_obstruction();
+    this->drop_opener_obstruction(*this->parent_());
     this->wall_panel_emulation();
 }
 
@@ -262,7 +261,7 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
     } else if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
         if (index >= 15 && this->host_()->do_transmit_if_pending()) {
             // A queued byte took the poll's slot: the polls come a slot later
-            this->parent_()->poll_slot_taken();
+            this->poll_slot_taken(*this->parent_());
         } else {
 #ifdef USE_ESP8266
             this->host_()->transmit_byte(progmem_read_byte(&secplus1_states[index]));
@@ -335,7 +334,7 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
         if (!this->host_()->flags_.is_0x37_panel) {
             this->host_()->flags_.is_0x37_panel = true;
             // The opener's answer from before no longer comes every cycle
-            this->parent_()->drop_opener_obstruction();
+            this->drop_opener_obstruction(*this->parent_());
         }
         this->host_()->drop_cancelled_();
         auto cmd = this->host_()->pending_tx();
@@ -369,7 +368,7 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
             // not known to poll 0x39 every cycle: a fallback until the beam pin is detected
             this->parent_()->received(obstruction_state);
         } else {
-            this->parent_()->opener_obstruction(obstruction_state);
+            this->opener_obstruction(*this->parent_(), obstruction_state);
         }
     } else if (cmd.req == CommandType::TOGGLE_LIGHT_PRESS) {
 #ifndef USE_ESP8266
