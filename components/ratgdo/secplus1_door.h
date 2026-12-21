@@ -63,13 +63,17 @@ static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
 // the last light byte goes out
 static constexpr uint32_t LIGHT_SETTLE_TIMEOUT = 2000;
 
+// Releases Secplus1Transmit::enqueue_command_pair() queues after a light press, this far apart (the
+// first this long after the press)
+static constexpr uint8_t LIGHT_RELEASES = 2;
+static constexpr uint32_t LIGHT_RELEASE_SPACING = 250;
+static_assert(LIGHT_RELEASES >= 1 && LIGHT_RELEASES <= 3, "LIGHT_RELEASES must fit light_.releases_due (2 bits)");
+
 // A light press goes out no sooner than this after the last light byte, so after the previous press's
-// second release (500 ms after it): the queue sends by due time, and a press ahead of those releases
+// last release (500 ms after it): the queue sends by due time, and a press ahead of those releases
 // reads as one held press or gets the single release some openers revert
 static constexpr uint32_t LIGHT_PRESS_SPACING = 750;
-
-// Releases Secplus1Transmit::enqueue_command_pair() queues after a light press
-static constexpr uint8_t LIGHT_RELEASES = 2;
+static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING, "a light press must follow the last release");
 
 // The door command sequencing, door status, received command and wall panel emulation handling
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as

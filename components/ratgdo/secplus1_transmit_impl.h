@@ -72,10 +72,12 @@ void Secplus1Transmit<Host>::enqueue_command_pair(CommandType cmd)
         delay = 500;
     } else if (cmd == CommandType::TOGGLE_LIGHT_PRESS) {
         // Some openers turn the light back off (or on) about a second after a press with a single
-        // release; a wall panel keeps sending the release, so send it twice (LIGHT_RELEASES)
-        this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_RELEASE, now + 250);
+        // release; a wall panel keeps sending the release, so send it LIGHT_RELEASES times
         release = CommandType::TOGGLE_LIGHT_RELEASE;
-        delay = 500;
+        delay = LIGHT_RELEASES * LIGHT_RELEASE_SPACING;
+        for (uint32_t at = LIGHT_RELEASE_SPACING; at < delay; at += LIGHT_RELEASE_SPACING) {
+            this->host_()->enqueue_transmit(release, now + at);
+        }
     } else if (cmd == CommandType::TOGGLE_LOCK_PRESS) {
         release = CommandType::TOGGLE_LOCK_RELEASE;
         delay = 3500;
