@@ -1,0 +1,226 @@
+"""Security+ with an encoder: which way it counts is learned from the opener's OPENING and CLOSING
+reports, on both versions, normal and reversed.
+
+A report teaches the direction only from steps of the move it reports. The opener can report a move
+before its first step, and then the last steps are still those of the move before it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+import ctypes
+from typing import NamedTuple
+
+import pytest
+
+from .door import Door, saved_calibration
+
+LEARNED = "Auto-calibrated encoder direction"
+
+
+class Wiring(NamedTuple):
+    """A door whose opening steps are `up`, with 0 to 100 steps of travel."""
+
+    up: int
+
+    @property
+    def reverse(self) -> bool:
+        return self.up < 0
+
+    def at(self, position: int) -> int:
+        """The count this many percent open."""
+        return position if self.up > 0 else 100 - position
+
+
+@pytest.fixture(params=["secplus1_enc", "secplus2_enc"])
+def door(
+    request: pytest.FixtureRequest, door_lib: Callable[[str], ctypes.CDLL]
+) -> Iterator[Door]:
+    d = Door(door_lib(request.param))
+    yield d
+    d.close_handle()
+
+
+@pytest.fixture(params=[+1, -1], ids=["normal", "reversed"])
+def wiring(request: pytest.FixtureRequest) -> Wiring:
+    return Wiring(request.param)
+
+
+def _at(d: Door, wiring: Wiring, position: int, *, wrong: bool = False) -> Door:
+    """A calibrated door at rest `position` percent open; wrong: its direction set the wrong way."""
+    reverse = wiring.reverse != wrong
+    d.reverse(reverse).calibrated(at=wiring.at(position), reverse=reverse)
+    return d.received("STOPPED").wait(1000)
+
+
+def _saved_reverse(d: Door, mark: int) -> bool:
+    """The direction of the last calibration saved, as Security+ 2.0 keeps it."""
+    *_, min_cal, _ = saved_calibration(d.since(mark, "save")[-1])
+    return bool(min_cal & 4)
+
+
+@pytest.mark.parametrize("pause", [500, 1900], ids=["0.5s", "1.9s"])
+def test_reversal_reported_before_its_first_step_keeps_the_direction(
+    door: Door, wiring: Wiring, pause: int
+) -> None:
+    """#919: the door opens 40 steps, and CLOSING comes before the first closing step."""
+    _at(door, wiring, 0)
+    door.received("OPENING").wait(300).steps(40, wiring.up, 150).wait(pause)
+    m = door.mark()
+    door.received("CLOSING").wait(300).steps(5, -wiring.up, 150)
+    assert not door.logs(LEARNED, m), door.trace(m)
+    assert door.reversed == wiring.reverse
+    assert door.door_position == 0.35, door.trace(m)
+
+
+def test_close_reversed_before_its_first_opening_step_keeps_the_direction(
+    door: Door, wiring: Wiring
+) -> None:
+    """The other way round, as a beam break does it: closing, then OPENING before a step up."""
+    _at(door, wiring, 100)
+    door.received("CLOSING").wait(300).steps(40, -wiring.up, 150).wait(500)
+    m = door.mark()
+    door.received("OPENING").wait(300).steps(5, wiring.up, 150)
+    assert not door.logs(LEARNED, m), door.trace(m)
+    assert door.door_position == 0.65, door.trace(m)
+
+
+@pytest.mark.parametrize("steps", [1, 2, 3, 10])
+def test_reversal_reported_after_its_first_steps_keeps_the_direction(
+    door: Door, wiring: Wiring, steps: int
+) -> None:
+    _at(door, wiring, 0)
+    door.received("OPENING").wait(300).steps(40, wiring.up, 150).wait(500)
+    m = door.mark()
+    door.steps(steps, -wiring.up, 150).received("CLOSING")
+    door.wait(150).steps(5, -wiring.up, 150)
+    assert not door.logs(LEARNED, m), door.trace(m)
+    assert door.reversed == wiring.reverse
+
+
+def test_two_reversals_before_a_step_keep_the_direction(
+    door: Door, wiring: Wiring
+) -> None:
+    """Opening, then CLOSING and OPENING again before any step: the steps are the first move's."""
+    _at(door, wiring, 0)
+    door.received("OPENING").wait(300).steps(40, wiring.up, 150)
+    m = door.mark()
+    door.wait(500).received("CLOSING").wait(500).received("OPENING").wait(500)
+    door.received("CLOSING").wait(300).steps(5, -wiring.up, 150)
+    assert not door.logs(LEARNED, m), door.trace(m)
+    assert door.reversed == wiring.reverse
+
+
+def test_move_after_a_stop_reported_before_its_first_step_keeps_the_direction(
+    door: Door, wiring: Wiring
+) -> None:
+    """Opening, STOPPED, then CLOSING within 2 s of the last opening step."""
+    _at(door, wiring, 0)
+    door.received("OPENING").wait(300).steps(40, wiring.up, 150)
+    m = door.mark()
+    door.wait(300).received("STOPPED").wait(1000).received("CLOSING")
+    door.wait(300).steps(5, -wiring.up, 150)
+    assert not door.logs(LEARNED, m), door.trace(m)
+    assert door.door_position == 0.35, door.trace(m)
+
+
+@pytest.mark.parametrize("pause", [500, 1900], ids=["0.5s", "1.9s"])
+def test_move_after_a_soft_stop_landing_keeps_the_direction(
+    door: Door, wiring: Wiring, pause: int
+) -> None:
+    """A full opening move slowing into the end, OPEN at its last step, then CLOSING before the
+    first closing step."""
+    _at(door, wiring, 0)
+    door.received("OPENING").wait(300).soft_stop_steps(100, wiring.up).received("OPEN")
+    m = door.mark()
+    door.wait(pause).received("CLOSING").wait(300).steps(5, -wiring.up, 150)
+    assert not door.logs(LEARNED, m), door.trace(m)
+    assert door.door_position == 0.95, door.trace(m)
+
+
+def test_move_after_steps_past_an_early_open_keeps_the_direction(
+    door: Door, wiring: Wiring
+) -> None:
+    """OPEN comes while the door still settles, its last steps after the report."""
+    _at(door, wiring, 0)
+    door.received("OPENING").wait(300).steps(97, wiring.up, 150).received("OPEN")
+    for gap in (500, 1300, 2000):
+        door.wait(gap).steps(1, wiring.up)
+    m = door.mark()
+    door.wait(500).received("CLOSING").wait(300).steps(5, -wiring.up, 150)
+    assert not door.logs(LEARNED, m), door.trace(m)
+    assert door.reversed == wiring.reverse
+
+
+@pytest.mark.parametrize("wrong", [False, True], ids=["right", "wrong"])
+def test_first_move_reported_after_its_first_step_teaches_the_direction(
+    door: Door, wiring: Wiring, wrong: bool
+) -> None:
+    _at(door, wiring, 50, wrong=wrong)
+    m = door.mark()
+    door.steps(1, wiring.up).wait(100).received("OPENING").wait(100)
+    assert len(door.logs(LEARNED, m)) == wrong, door.trace(m)
+    door.steps(9, wiring.up, 150)
+    assert door.reversed == wiring.reverse
+    assert door.door_position == 0.6, door.trace(m)
+
+
+@pytest.mark.parametrize("wrong", [False, True], ids=["right", "wrong"])
+def test_first_move_reported_before_its_first_step_teaches_nothing(
+    door: Door, wiring: Wiring, wrong: bool
+) -> None:
+    """Nothing to compare with yet; the next move reported after a step teaches it."""
+    _at(door, wiring, 50, wrong=wrong)
+    m = door.mark()
+    door.received("OPENING").wait(300).steps(10, wiring.up, 150)
+    assert not door.logs(LEARNED, m), door.trace(m)
+    door.received("STOPPED").wait(12000).steps(1, -wiring.up).received("CLOSING")
+    assert door.reversed == wiring.reverse, door.trace(m)
+
+
+def test_wrong_direction_is_learned_after_a_full_move(
+    door: Door, wiring: Wiring
+) -> None:
+    """The direction is wrong and the first full move, reported before its first step, does not
+    show it. The next one, from the end it landed at, does."""
+    _at(door, wiring, 0, wrong=True)
+    door.received("OPENING").wait(300).soft_stop_steps(100, wiring.up).received("OPEN")
+    door.wait(12000)
+    m = door.mark()
+    door.steps(1, -wiring.up).received("CLOSING")
+    assert door.logs(LEARNED, m), door.trace(m)
+    assert door.reversed == wiring.reverse
+
+
+def test_wrong_direction_is_learned_when_the_encoder_shows_the_move_first(
+    door: Door, wiring: Wiring
+) -> None:
+    """The opener's report is late, so the encoder already shows the move, the wrong way: the
+    report still puts the direction right."""
+    _at(door, wiring, 50, wrong=True)
+    m = door.mark()
+    door.steps(8, wiring.up, 150)
+    assert door.states(m) == ["CLOSING"], door.trace(m)
+    door.received("OPENING")
+    assert door.logs(LEARNED, m), door.trace(m)
+    assert door.reversed == wiring.reverse
+
+
+def test_direction_is_learned_while_uncalibrated(door: Door, wiring: Wiring) -> None:
+    """A new door: no end is known, and the first move teaches the direction."""
+    door.load(0, 0, 0, False, False)
+    door.received("CLOSED").wait(1000)
+    door.steps(1, wiring.up).received("OPENING").wait(150).steps(5, wiring.up, 150)
+    assert door.reversed == wiring.reverse, door.trace()
+
+
+def test_saved_wrong_direction_is_put_right_and_saved(
+    sp2_enc: Door, wiring: Wiring
+) -> None:
+    """Security+ 2.0 boots with a direction saved the wrong way: the first move reported after a
+    step corrects it, and the save has it too."""
+    d = _at(sp2_enc, wiring, 0, wrong=True)
+    m = d.mark()
+    d.steps(1, wiring.up).received("OPENING")
+    assert d.reversed == wiring.reverse, d.trace(m)
+    assert _saved_reverse(d, m) == wiring.reverse, d.trace(m)
