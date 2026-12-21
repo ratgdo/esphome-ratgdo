@@ -643,6 +643,14 @@ void FakeSecplus2::set_ttc_limit(int seconds)
     }
 }
 
+// A limit set at the opener (the API action): report the state, as after TTC_SET_LIMIT
+void FakeSecplus2::set_ttc_limit_from_wall(int seconds)
+{
+    this->set_ttc_limit(seconds);
+    if (!this->schedule_(TTC_REPLY_MS, EV_TTC_STATE, 0, 0, false))
+        ESP_LOGE(TAG, "ttc: state report dropped (event queue full)");
+}
+
 // Hold stops a count (Holding); releasing it with the door open starts a new count
 void FakeSecplus2::set_ttc_hold(bool hold)
 {

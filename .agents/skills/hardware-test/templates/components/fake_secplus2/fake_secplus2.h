@@ -70,6 +70,7 @@ public:
 
     // Auto close (TTC), as a real opener runs it (recipes.md, "Auto close (TTC) and wall controls")
     void set_ttc_limit(int seconds); // 0 turns auto close off, as TTC_SET_LIMIT does
+    void set_ttc_limit_from_wall(int seconds); // the same, then reports the state
     void set_ttc_hold(bool hold);
     // Leave out the TTC_STATE Counting after the countdown starts (a lost report)
     void set_ttc_skip_counting_report(bool skip) { this->ttc_skip_counting_report_ = skip; }

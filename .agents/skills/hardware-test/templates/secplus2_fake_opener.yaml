@@ -149,7 +149,7 @@ api:
       variables:
         seconds: int
       then:
-        - lambda: id(fake).set_ttc_limit(seconds);
+        - lambda: id(fake).set_ttc_limit_from_wall(seconds);
     # Hold on or off, as TTC_ACTION 4 toggles it
     - action: set_ttc_hold
       variables:
