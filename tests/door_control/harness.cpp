@@ -343,32 +343,31 @@ namespace ratgdo {
                 break;
             }
         }
-    }
 
-    // An "action" event as well, before the packets
-    void door_action(DoorAction action);
+        // An "action" event as well, before the packets
+        void door_action(DoorAction action);
 
-    bool transmit_packet(const secplus2::Command& p, uint32_t code)
-    {
-        if (this->line_busy) {
-            return false;
+        bool transmit_packet(const secplus2::Command& p, uint32_t code)
+        {
+            if (this->line_busy) {
+                return false;
+            }
+            event("tx %s nibble=%u byte1=%u byte2=%u code=%u", secplus2::CommandType_to_string(p.type()), p.nibble(), p.byte1, p.byte2,
+                static_cast<unsigned>(code));
+            return true;
         }
-        event("tx %s nibble=%u byte1=%u byte2=%u code=%u", secplus2::CommandType_to_string(p.type()), p.nibble(), p.byte1, p.byte2,
-            static_cast<unsigned>(code));
-        return true;
-    }
-    uint32_t rolling_code() const { return this->rolling_code_; }
-    void wake_loop() { }
-    uint32_t loop_time() const { return millis(); }
-    void increment_rolling_code_counter(int delta) { this->rolling_code_ += delta; }
+        uint32_t rolling_code() const { return this->rolling_code_; }
+        void wake_loop() { }
+        uint32_t loop_time() const { return millis(); }
+        void increment_rolling_code_counter(int delta) { this->rolling_code_ += delta; }
 
-    FakeHost* host { nullptr };
-    FakeHost* ratgdo_ { nullptr };
-    bool line_busy { false };
-    std::vector<secplus2::Command> rx_waiting; // packets unread in the UART, oldest first
-    bool rx_flood { false }; // each packet read is buffered again
-    uint32_t rolling_code_ { 0 };
-};
+        FakeHost* host { nullptr };
+        FakeHost* ratgdo_ { nullptr };
+        bool line_busy { false };
+        std::vector<secplus2::Command> rx_waiting; // packets unread in the UART, oldest first
+        bool rx_flood { false }; // each packet read is buffered again
+        uint32_t rolling_code_ { 0 };
+    };
 #else
 #error "no protocol selected"
 #endif
@@ -744,15 +743,15 @@ namespace ratgdo {
         }
     }
 #elif defined(PROTOCOL_SECPLUSV2)
-void FakeProtocol::door_action(DoorAction action)
-{
-    // Named as it goes out: a Close queues as CLOSE, and DoorControl sends its TOGGLE fallback
-    // when no obstruction sensor is detected, except for a move to a position (door_press_due())
-    const bool toggles = action == DoorAction::CLOSE && !this->host->flags_.obstruction_sensor_detected
-        && !this->host->flags_.move_to_position;
-    event("action %s", DoorAction_to_string(toggles ? DoorAction::TOGGLE : action));
-    secplus2::Secplus2Door<FakeProtocol>::door_action(action);
-}
+    void FakeProtocol::door_action(DoorAction action)
+    {
+        // Named as it goes out: a Close queues as CLOSE, and DoorControl sends its TOGGLE fallback
+        // when no obstruction sensor is detected, except for a move to a position (door_press_due())
+        const bool toggles = action == DoorAction::CLOSE && !this->host->flags_.obstruction_sensor_detected
+            && !this->host->flags_.move_to_position;
+        event("action %s", DoorAction_to_string(toggles ? DoorAction::TOGGLE : action));
+        secplus2::Secplus2Door<FakeProtocol>::door_action(action);
+    }
 #endif
 
 } // namespace ratgdo
