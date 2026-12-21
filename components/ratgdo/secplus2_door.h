@@ -2,6 +2,7 @@
 
 #ifdef PROTOCOL_SECPLUSV2
 
+#include "door_control.h"
 #include "ratgdo_state.h"
 #include "secplus2_command_queue.h"
 
@@ -81,6 +82,15 @@ public:
     static void encoder_end_inferred(Door& door, DoorState state);
     // Long enough for the opener's answer to a query, or its own report, to land first
     static constexpr uint32_t CONFIRM_STATE_MS = 3000;
+    // Every press goes out as asked: one press does an Open or a Close, and nothing is run again
+    template <typename Door>
+    static constexpr bool multi_press(Door&, DoorAction, DoorAction) { return false; }
+    template <typename Door>
+    static void cancel_rerun(Door&) { }
+    template <typename Door>
+    static constexpr bool move_press_reverses(Door&, float, float) { return false; }
+    template <typename Door>
+    static constexpr bool stop_press_reversed(Door&, DoorState, DoorPending) { return false; }
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;

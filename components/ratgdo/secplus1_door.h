@@ -2,6 +2,7 @@
 
 #ifdef PROTOCOL_SECPLUSV1
 
+#include "door_control.h"
 #include "esphome/core/hal.h"
 #include "ratgdo_state.h"
 
@@ -116,6 +117,15 @@ public:
     // Nothing to read back after an end only the encoder shows
     template <typename Door>
     static void encoder_end_inferred(Door&, DoorState) { }
+    // Every press goes out as asked: one press does an Open or a Close, and nothing is run again
+    template <typename Door>
+    static constexpr bool multi_press(Door&, DoorAction, DoorAction) { return false; }
+    template <typename Door>
+    static void cancel_rerun(Door&) { }
+    template <typename Door>
+    static constexpr bool move_press_reverses(Door&, float, float) { return false; }
+    template <typename Door>
+    static constexpr bool stop_press_reversed(Door&, DoorState, DoorPending) { return false; }
 
     void set_door_moving(bool moving);
     void set_door_state_expiry();

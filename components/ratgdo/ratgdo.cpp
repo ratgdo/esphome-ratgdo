@@ -752,3 +752,21 @@ template DoorAction secplus2::Secplus2Door<ProtocolImpl>::door_press_due(RATGDOC
 template void secplus2::Secplus2Door<ProtocolImpl>::door_press_sent(RATGDOComponent&, DoorAction, uint32_t);
 } // namespace esphome::ratgdo
 #endif
+
+// DryContactDoor's presses, compiled here with DoorControl, which they call (dry_contact_presses_impl.h).
+// At the end so they move no log line above
+#ifdef PROTOCOL_DRYCONTACT
+#define RATGDO_DRY_CONTACT_PRESSES_IMPL
+#include "dry_contact_presses_impl.h"
+
+namespace esphome::ratgdo {
+// dry_contact.cpp calls door_press_out() (door_action()), so it needs an explicit instantiation.
+// cancel_rerun_() and warn_press_reverses_move_() get one too, so they stay out of line as when
+// they were DoorControl's (explicitly instantiated above) instead of inlined into each caller
+template void dry_contact::DryContactDoor<ProtocolImpl>::door_press_out(RATGDOComponent&, DoorAction);
+#ifndef RATGDO_USE_ENCODER
+template void dry_contact::DryContactDoor<ProtocolImpl>::cancel_rerun_(RATGDOComponent&);
+template void dry_contact::DryContactDoor<ProtocolImpl>::warn_press_reverses_move_(RATGDOComponent&, float);
+#endif
+} // namespace esphome::ratgdo
+#endif

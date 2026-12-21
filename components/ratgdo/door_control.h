@@ -143,11 +143,6 @@ public:
 #if defined(PROTOCOL_SECPLUSV2) || defined(PROTOCOL_DRYCONTACT)
     // The protocol removed a door command before it went out
     void door_command_removed(DoorAction removed);
-#ifdef PROTOCOL_DRYCONTACT
-    // A press went out, at once or once the one before it released: what it does to the door is
-    // recorded and its timers start now, so one called off unsent leaves nothing to undo
-    void door_press_out(DoorAction action);
-#endif
 #endif
     void door_action(DoorAction action);
     void door_move_to_position(float position);
@@ -211,15 +206,6 @@ protected:
     bool cancel_delayed_action_();
 #else
     bool cancel_delayed_action_() { return false; } // nothing is ever held back
-#endif
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-    DoorState state_after_press_(DoorAction action);
-    bool press_reverses_(DoorAction action);
-    bool start_multi_press_(DoorAction command, DoorAction press);
-    void cancel_rerun_();
-    void warn_press_reverses_move_(float position);
-#else
-    void cancel_rerun_() { }
 #endif
     bool moving_(DoorState state);
     float move_ms_(float delta);
