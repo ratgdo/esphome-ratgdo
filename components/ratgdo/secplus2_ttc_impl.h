@@ -209,10 +209,6 @@ void Secplus2Ttc<Host>::ttc_packet_sent(const Command& cmd)
             this->ttc_flags_.phase = TtcPhase::AWAITING_STATE;
             return;
         }
-    } else if (cmd.type() == CommandType::TTC_STATE) {
-        // A second answer queued behind a busy line is not needed
-        this->host_()->queue_.remove(CommandType::TTC_STATE);
-        return;
     }
     if (cmd.type() == CommandType::TTC_ACTION && this->ttc_flags_.phase == TtcPhase::TOGGLE_QUEUED) {
         // The switch follows only what the opener reports, so ask for the new state soon
@@ -256,6 +252,7 @@ void Secplus2Ttc<Host>::ttc_request_dropped_(const LogString* what)
 template <typename Host>
 void Secplus2Ttc<Host>::ttc_queue_flushed()
 {
+    this->ttc_flags_.limit_query_pending = false; // a queued limit query is gone
     if (this->ttc_flags_.phase == TtcPhase::TOGGLE_QUEUED) {
         // The toggle never goes out: end the request (a dropped query is retried on its timer)
         this->ttc_request_dropped_(LOG_STR("hold toggle"));
@@ -268,9 +265,7 @@ template <typename Host>
 void Secplus2Ttc<Host>::ttc_state_received(const Command& cmd)
 {
     if (cmd.byte1 == TTC_WALL_CONTROL_ACK) {
-        // A wall control answered the opener's check: ratgdo's answer, waiting or queued, is not needed
-        this->host_()->queue_.remove(CommandType::TTC_STATE);
-        this->host_()->clear_line_busy_if_idle_();
+        // A wall control answered the opener's check: ratgdo's answer is not needed
         if (this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_ANSWER)) {
             ESP_LOGI(TAG, "A wall control answered the opener's auto close check");
         }
@@ -297,20 +292,15 @@ void Secplus2Ttc<Host>::ttc_state_received(const Command& cmd)
     this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_COUNTING_CHECK);
     const TtcState was = *this->parent_()->ttc_state;
     this->parent_()->received(state);
-    // Read the limit again when TTC comes back on (it can be turned on without a TTC_SET_LIMIT), and
-    // when the sync's state query is answered but its limit query was not. With no request, a pending
-    // TIMEOUT_TTC_QUERY is the sync's
-    const bool sync_answered
-        = this->ttc_flags_.phase == TtcPhase::IDLE && this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_QUERY);
-    if ((ttc_is_disabled(was) && !ttc_is_disabled(state))
-        || (sync_answered && *this->parent_()->ttc_limit == TTC_SECONDS_UNKNOWN)) {
-        this->query_ttc_limit_();
+    if (this->ttc_flags_.phase == TtcPhase::IDLE) {
+        // With no request, TIMEOUT_TTC_QUERY retries the sync's state query: answered
+        this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_QUERY);
     }
-    if (was == TtcState::TTC_ENABLED_COUNTING && state != TtcState::TTC_ENABLED_COUNTING) {
-        // Counting ended: drop ratgdo's answer so it cannot answer a later check early
-        this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_ANSWER);
-        this->host_()->queue_.remove(CommandType::TTC_STATE);
-        this->host_()->clear_line_busy_if_idle_();
+    // The limit while unknown, and again when TTC comes back on (it can be turned on without a
+    // TTC_SET_LIMIT); one query at a time
+    if (!this->ttc_flags_.limit_query_pending
+        && (*this->parent_()->ttc_limit == TTC_SECONDS_UNKNOWN || (ttc_is_disabled(was) && !ttc_is_disabled(state)))) {
+        this->query_ttc_limit_();
     }
     if (state != TtcState::TTC_ENABLED_COUNTING) {
         this->parent_()->received(TtcCountdown { TTC_SECONDS_UNKNOWN });
@@ -400,6 +390,7 @@ void Secplus2Ttc<Host>::ttc_check_received()
 template <typename Host>
 void Secplus2Ttc<Host>::ttc_limit_received(uint16_t seconds)
 {
+    this->ttc_flags_.limit_query_pending = false;
     this->host_()->sync_reply_received();
     this->parent_()->received(TtcLimit { seconds });
     if (!this->ttc_confirming_with_(CommandType::TTC_GET_LIMIT)) {

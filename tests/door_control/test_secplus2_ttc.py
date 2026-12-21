@@ -136,13 +136,11 @@ def test_hold_is_followed_by_a_quick_state_query(sp2: Door) -> None:
 
 
 def test_sync_ttc_query_retried_while_unanswered(sp2: Door) -> None:
-    """No TTC: three state queries, the limit and countdown once each, the sync not waiting."""
+    """No TTC: three state queries and nothing else, the sync not waiting."""
     m, t0 = sp2.mark(), sp2.now
     sp2.sync_ttc().wait(60000)
     assert ttc_packets(sp2, m, t0) == [
         f"0 {QUERY}",
-        f"150 {LIMIT_QUERY}",
-        f"300 {COUNTDOWN_QUERY}",
         f"5000 {QUERY}",
         f"10000 {QUERY}",
     ]
@@ -152,13 +150,11 @@ def test_sync_ttc_query_retried_while_unanswered(sp2: Door) -> None:
 
 
 def test_sync_ttc_query_stops_once_answered(sp2: Door) -> None:
-    """A state reply ends the state queries and asks the unanswered limit and countdown again."""
+    """A state reply ends the state queries, then asks for the limit and the countdown."""
     m, t0 = sp2.mark(), sp2.now
     sp2.sync_ttc().wait(1000).ttc_state(COUNTING).wait(60000)
     assert ttc_packets(sp2, m, t0) == [
         f"0 {QUERY}",
-        f"150 {LIMIT_QUERY}",
-        f"300 {COUNTDOWN_QUERY}",
         f"1000 {LIMIT_QUERY}",
         f"1150 {COUNTDOWN_QUERY}",
     ]
@@ -168,19 +164,36 @@ def test_sync_limit_answered_is_not_asked_again(sp2: Door) -> None:
     m, t0 = sp2.mark(), sp2.now
     sp2.sync_ttc().wait(500).ttc_limit(600).wait(500).ttc_state(COUNTING)
     sp2.wait(60000)
-    assert ttc_packets(sp2, m, t0) == [
-        f"0 {QUERY}",
-        f"150 {LIMIT_QUERY}",
-        f"300 {COUNTDOWN_QUERY}",
-        f"1000 {COUNTDOWN_QUERY}",  # Counting, the countdown still unknown
-    ]
+    assert ttc_packets(sp2, m, t0) == [f"0 {QUERY}", f"1000 {COUNTDOWN_QUERY}"]
 
 
-def test_state_report_outside_a_sync_asks_for_no_limit(sp2: Door) -> None:
-    """Only the sync's state reply retries the limit query (Counting asks for the countdown)."""
+def test_state_report_asks_for_an_unknown_limit(sp2: Door) -> None:
+    """Any state report asks for an unknown limit (Counting also for the countdown)."""
     m = sp2.mark()
     sp2.ttc_state(COUNTING).wait(60000)
-    assert sp2.transmits(m, codes=False) == [COUNTDOWN_QUERY]
+    assert sp2.transmits(m, codes=False) == [LIMIT_QUERY, COUNTDOWN_QUERY]
+
+
+def test_second_state_report_before_the_limit_reply_asks_once(sp2: Door) -> None:
+    """A limit query already out or queued is not asked again until a TTC_LIMIT comes."""
+    m = sp2.mark()
+    sp2.ttc_state(READY).wait(500).ttc_state(READY).wait(60000)
+    assert sp2.transmits(m, codes=False) == [LIMIT_QUERY]
+
+
+def test_ttc_back_on_asks_for_the_limit_again(sp2: Door) -> None:
+    """TTC turned on again can carry a new limit: asked once more after the last reply."""
+    ttc_report(sp2, TTC_DISABLED).ttc_limit(600)
+    m = sp2.mark()
+    sp2.ttc_state(READY).wait(60000)
+    assert sp2.transmits(m, codes=False) == [LIMIT_QUERY]
+
+
+def test_known_limit_is_not_asked_on_a_state_report(sp2: Door) -> None:
+    ttc_report(sp2, READY).ttc_limit(600)
+    m = sp2.mark()
+    sp2.ttc_state(READY).wait(60000)
+    assert sp2.transmits(m) == []
 
 
 def test_sync_sends_no_ttc_query_once_all_is_known(sp2: Door) -> None:
@@ -328,7 +341,7 @@ def test_queued_toggle_keeps_the_request_until_confirmed(sp2: Door) -> None:
 def test_toggle_dropped_by_a_stuck_line_ends_the_request(sp2: Door) -> None:
     """A line busy 10 s drops everything queued, the toggle too: the request ends, the switch
     goes back to the reported state and the next request is accepted."""
-    ttc_report(sp2, COUNTING)
+    ttc_report(sp2, COUNTING).ttc_limit(600)
     m = sp2.mark()
     hold(sp2, True, COUNTING).line_busy().wait(11000)
     assert sp2.log_texts(" TTC ", m) == ["W TTC hold toggle dropped"]

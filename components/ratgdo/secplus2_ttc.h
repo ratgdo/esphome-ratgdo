@@ -51,13 +51,16 @@ public:
     {
         const auto* ratgdo = this->parent_();
         const TtcState state = *ratgdo->ttc_state;
+        this->ttc_flags_.limit_query_pending = false;
         if (state == TtcState::TTC_UNKNOWN) {
+            // Only the state: its reply asks for the rest, so an opener without TTC gets nothing more
             this->query_ttc_(CommandType::TTC_GET_STATE, TTC_QUERY_TRIES);
+            return;
         }
         if (*ratgdo->ttc_limit == TTC_SECONDS_UNKNOWN) {
             this->query_ttc_limit_();
         }
-        if (state == TtcState::TTC_UNKNOWN || state == TtcState::TTC_ENABLED_COUNTING) {
+        if (state == TtcState::TTC_ENABLED_COUNTING) {
             this->query_ttc_countdown_();
         }
     }
@@ -76,6 +79,7 @@ protected:
     void query_ttc_limit_()
     {
         if constexpr (RATGDO_TTC_LIMIT_OBSERVED) {
+            this->ttc_flags_.limit_query_pending = true;
             this->host_()->queue_command(ttc_command(CommandType::TTC_GET_LIMIT));
         }
     }
@@ -148,6 +152,7 @@ protected:
         bool hold_requested : 1; // what the hold request asks for
         bool state_seen : 1; // a TTC_STATE arrived since its toggle went out
         bool read_back_limit : 1; // a limit request's read-back asks for the limit, not the state
+        bool limit_query_pending : 1; // a limit query went out or waits, and no TTC_LIMIT came since
     };
     static_assert(sizeof(TtcFlags) == 1, "TtcFlags packs into one byte");
 

@@ -199,7 +199,7 @@ def test_countdown_while_holding_is_counting_starting(sp2: Door) -> None:
 
 def test_countdown_zero_while_ready_is_ignored(sp2: Door) -> None:
     """A zero countdown says nothing is counting: no warning and no query."""
-    sp2.ttc_state(READY)
+    ttc_report(sp2, READY)
     m = sp2.mark()
     sp2.ttc_countdown(0).wait(1000)
     assert sp2.log_texts(" TTC ", m) == [

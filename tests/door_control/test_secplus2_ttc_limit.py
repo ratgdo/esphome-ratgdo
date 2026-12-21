@@ -74,7 +74,7 @@ def test_select_options_match_the_build(sp2: Door) -> None:
 )
 def test_limit_that_is_a_time_shows_it(sp2: Door, seconds: int, minutes: int) -> None:
     """A TTC_LIMIT: the sensor shows the seconds, the select that time, and nothing is sent."""
-    sp2.sp2_status("CLOSED").ttc_state(READY)
+    ttc_report(sp2.sp2_status("CLOSED"), READY)
     m = sp2.mark()
     sp2.ttc_limit(seconds).wait(60000)
     assert sp2.published(m) == [f"limit {seconds}", f"select {minutes}"]
@@ -94,7 +94,7 @@ def test_limit_that_is_a_time_shows_it(sp2: Door, seconds: int, minutes: int) ->
 )
 def test_limit_set_elsewhere_shows_other(sp2: Door, seconds: int) -> None:
     """A limit that is none of the times shows Other."""
-    sp2.sp2_status("CLOSED").ttc_state(READY)
+    ttc_report(sp2.sp2_status("CLOSED"), READY)
     m = sp2.mark()
     sp2.ttc_limit(seconds).wait(60000)
     assert sp2.published(m) == [f"limit {seconds}", "select Other"]

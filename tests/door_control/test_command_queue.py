@@ -245,18 +245,12 @@ def test_pop_takes_the_door_command_then_the_front(q: Queue) -> None:
     assert q.contents() == ["LOCK nibble=1 byte1=0 byte2=0"]
 
 
-def test_remove_drops_only_that_type_and_logs_each(q: Queue) -> None:
-    """What a wall control's answer does to ratgdo's queued TTC_STATE answer."""
-    q.door(OPEN)
-    q.add(GET_STATUS)
+def test_ttc_answer_replaces_a_queued_one(q: Queue) -> None:
+    """ratgdo's TTC_STATE answer is absolute: a newer one replaces the one still queued."""
     q.add(TTC_STATE, 1, 1)
-    q.add(LIGHT, ON)
+    q.add(GET_STATUS)
     m = q.sp2.mark()
-    q.lib.dc_cq_remove(q.h, TTC_STATE)
+    q.add(TTC_STATE, 1, 1)
     q.sp2._collect()  # noqa: SLF001
-    assert q.contents() == [
-        press_packet(OPEN),
-        STATUS_QUERY_PACKET,
-        "LIGHT nibble=1 byte1=0 byte2=0",
-    ]
+    assert q.contents() == [STATUS_QUERY_PACKET, "TTC_STATE nibble=1 byte1=1 byte2=0"]
     assert q.sp2.log_texts("Removing queued", m) == ["D Removing queued TTC_STATE"]
