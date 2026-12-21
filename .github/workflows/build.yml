@@ -218,7 +218,7 @@ jobs:
           cp -R firmwares/*/* output/
           mv output/*/*.bin output/
       - name: Upload GitHub Pages artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: output
 
@@ -264,7 +264,7 @@ jobs:
           find firmwares -name '*ota.bin' -exec cp {} release_assets/ \;
 
       - name: Create Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           files: release_assets/**/*
           tag_name: v${{ github.run_number }}
