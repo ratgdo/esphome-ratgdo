@@ -142,6 +142,28 @@ public:
     // The encoder's stopped watchdog fired: the door is at rest
     template <typename Door>
     [[gnu::always_inline]] static inline void encoder_stopped(Door& door);
+    // The encoder count's first state, before the door's state is known: with an encoder, an end a
+    // calibration finished at is taken as the door's state (what sync() derives at a calibrated boot)
+    template <typename Door>
+    [[gnu::always_inline]] static inline void encoder_state_first(Door& door, DoorState state);
+    // The encoder is the only door state source: the end it shows is the door's
+    template <typename Door>
+    static constexpr bool encoder_owns_ends(Door&) { return true; }
+    // ... and a calibration move reports motion too, so a Stop is accepted
+    static constexpr bool encoder_reports_motion(bool) { return true; }
+    // When a move ended and began, for the learned durations: with an encoder, at its last and first
+    // steps; otherwise now
+    template <typename Door>
+    [[gnu::always_inline]] static inline uint32_t move_arrived_ms(Door& door, uint32_t now);
+    template <typename Door>
+    [[gnu::always_inline]] static inline uint32_t move_started_ms(Door& door, uint32_t now);
+    // A move's first steps, before the door reads moving (encoder only)
+    template <typename Door>
+    [[gnu::always_inline]] static inline bool move_first_steps(Door& door);
+    // A Toggle sent with an action pending: true when this dealt with it (DoorControl otherwise
+    // drops it)
+    template <typename Door>
+    [[gnu::always_inline]] static inline bool toggle_pending(Door& door);
     // A press went out, at once or once the one before it released: what it does to the door is
     // recorded and its timers start now, so one called off unsent leaves nothing to undo
     template <typename Door>

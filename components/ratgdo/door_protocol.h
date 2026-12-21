@@ -66,6 +66,20 @@ concept DoorProtocolContract = requires(T protocol, DoorAction action, Door& doo
     // The encoder's first step of a move, and its stopped watchdog firing
     { T::encoder_move_started(door) } -> std::same_as<void>;
     { T::encoder_stopped(door) } -> std::same_as<void>;
+    // The encoder count's first state, before the door's state is known
+    { T::encoder_state_first(door, state) } -> std::same_as<void>;
+    // An end the encoder shows is the door's
+    { T::encoder_owns_ends(door) } -> std::same_as<bool>;
+    // The encoder reports motion, given whether its count is calibrated
+    { T::encoder_reports_motion(from_opener) } -> std::same_as<bool>;
+    // When a move that reached its end (now) arrived and began, for the learned durations
+    { T::move_arrived_ms(door, expiry_ms) } -> std::same_as<uint32_t>;
+    { T::move_started_ms(door, expiry_ms) } -> std::same_as<uint32_t>;
+    // A move's first steps, before the door reads moving
+    { T::move_first_steps(door) } -> std::same_as<bool>;
+    // A Toggle sent with an action pending: true when the protocol dealt with it, otherwise
+    // DoorControl drops it
+    { T::toggle_pending(door) } -> std::same_as<bool>;
 
     // A Close is sent as CLOSE, and the protocol picks its TOGGLE fallback as it goes out
     // (Secplus2Door::door_press_due()); otherwise close_action_() picks it before it is sent

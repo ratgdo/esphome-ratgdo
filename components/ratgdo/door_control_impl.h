@@ -111,13 +111,7 @@ void DoorControl<Host>::encoder_received(const DoorState door_state)
     auto proto_state = this->host_()->protocol_door_state_;
 
     if (proto_state == DoorState::UNKNOWN) {
-#ifdef PROTOCOL_DRYCONTACT
-        // The end a calibration finished at is what sync() derives at a calibrated boot, so a
-        // step from it waits PROTOCOL_STALE_MS for more motion as it does after that boot
-        if (at_rest_(door_state) && this->encoder_calibrated_()) {
-            this->host_()->protocol_door_state_ = door_state;
-        }
-#endif
+        protocol_t<>::encoder_state_first(*this->host_(), door_state);
         this->set_resolved_door_state(door_state);
         return;
     }
@@ -136,14 +130,7 @@ void DoorControl<Host>::encoder_received(const DoorState door_state)
     } else {
         this->host_()->encoder_motion_onset_ms_ = 0;
         if (at_rest_(door_state)) {
-#ifdef PROTOCOL_DRYCONTACT
-            // Dry contact encoder builds have no limit switches: the encoder is the only source
-            constexpr bool encoder_owns_ends = true;
-#else
-            // Security+ reports its own end states; the encoder's only count once manual operation latched
-            const bool encoder_owns_ends = *this->host_()->manually_operated_state == ManuallyOperatedState::YES;
-#endif
-            if (encoder_owns_ends) {
+            if (protocol_t<>::encoder_owns_ends(*this->host_())) {
                 this->set_resolved_door_state(door_state);
                 protocol_t<>::encoder_end_inferred(*this->host_(), door_state);
             }
@@ -205,15 +192,8 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
 #endif // PROTOCOL_DRYCONTACT
 #endif
 
-#if defined(RATGDO_USE_ENCODER) && defined(PROTOCOL_DRYCONTACT)
-    // The encoder reports an end when its stopped watchdog fires; the door got there at its last step
-    const uint32_t arrived_ms = this->host_()->encoder_sensor_ != nullptr ? this->host_()->enc_last_step_ms_ : now;
-    // and started at its first step, half a second before the motion is reported
-    const uint32_t started_ms = this->host_()->encoder_motion_onset_ms_ != 0 ? this->host_()->encoder_motion_onset_ms_ : now;
-#else
-    const uint32_t arrived_ms = now;
-    const uint32_t started_ms = now;
-#endif
+    const uint32_t arrived_ms = protocol_t<>::move_arrived_ms(*this->host_(), now);
+    const uint32_t started_ms = protocol_t<>::move_started_ms(*this->host_(), now);
     // The direction this state moves in or ended; STOPPED and UNKNOWN match none of these states
     const bool opens = opening_or_open(door_state);
     const DoorState moving = opens ? DoorState::OPENING : DoorState::CLOSING;
@@ -755,25 +735,9 @@ void DoorControl<Host>::door_toggle()
         || (delayed && *this->host_()->door_state != DoorState::CLOSED)) {
         return;
     }
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-    // A STOP pulse has gone out and the door is stopping: the toggle is a press on a stopped
-    // door, which reverses its last move
-    const DoorState moving = *this->host_()->door_state;
-    const bool settling = this->host_()->door_pending_ != DoorPending::NONE
-        && (moving == DoorState::OPENING || moving == DoorState::CLOSING);
-    this->clear_pending_();
-    if (settling) {
-        this->host_()->stopped_from_ = moving;
-        this->set_resolved_door_state(DoorState::STOPPED);
-    }
-#else
-#ifdef PROTOCOL_DRYCONTACT
-    // A STOP pending here went out (one unsent was called off above): the door still comes to
-    // rest, and a later press called off this Toggle waits for that
-    if (this->host_()->door_pending_ != DoorPending::STOP)
-#endif
+    if (!protocol_t<>::toggle_pending(*this->host_())) {
         this->clear_pending_();
-#endif
+    }
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
 #ifdef RATGDO_USE_ENCODER
     this->host_()->enc_intended_dir_ = 0; // the opener picks the direction of a toggle
@@ -839,14 +803,7 @@ bool DoorControl<Host>::moving_(DoorState state)
     if (state == DoorState::UNKNOWN && protocol_t<>::press_unanswered(*this->host_())) {
         return true;
     }
-#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
-    // A move's first steps, before the door reads moving: two steps the same way, not a
-    // one-step wobble at an end
-    return this->host_()->enc_travel_dir_ != 0 && millis() - this->host_()->enc_last_step_ms_ < ENC_STOPPED_WATCHDOG_MS
-        && this->host_()->enc_move_gaps_ != 0 && this->host_()->enc_last_dir_ == this->host_()->enc_travel_dir_;
-#else
-    return false;
-#endif
+    return protocol_t<>::move_first_steps(*this->host_());
 }
 
 // How long a move by delta (a share of the travel, signed) takes, in ms; 0 with no duration learned
@@ -1003,12 +960,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
         this->host_()->door_position = clamp(pos, 0.0f, 1.0f);
     }
 
-#ifdef PROTOCOL_DRYCONTACT
-    // The encoder is the only door state source, so a calibration move reports motion too and a Stop is accepted
-    constexpr bool report_motion = true;
-#else
-    const bool report_motion = calibrated;
-#endif
+    const bool report_motion = protocol_t<>::encoder_reports_motion(calibrated);
     // A step that arms the motion wait records where the door sat before it
     if (this->host_()->encoder_motion_onset_ms_ == 0) {
         this->host_()->enc_rest_count_ = static_cast<int16_t>(raw - delta);

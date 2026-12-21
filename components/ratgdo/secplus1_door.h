@@ -138,6 +138,23 @@ public:
     static void encoder_move_started(Door&) { }
     template <typename Door>
     static void encoder_stopped(Door&) { }
+    // The opener reports its own ends; the encoder's count only once manual operation latched
+    template <typename Door>
+    static bool encoder_owns_ends(Door& door) { return *door.manually_operated_state == ManuallyOperatedState::YES; }
+    // ... and only a calibrated count reports motion
+    static constexpr bool encoder_reports_motion(bool calibrated) { return calibrated; }
+    // No encoder state is taken before the opener's; a move's times are when its states arrive
+    template <typename Door>
+    static void encoder_state_first(Door&, DoorState) { }
+    template <typename Door>
+    static constexpr uint32_t move_arrived_ms(Door&, uint32_t now) { return now; }
+    template <typename Door>
+    static constexpr uint32_t move_started_ms(Door&, uint32_t now) { return now; }
+    template <typename Door>
+    static constexpr bool move_first_steps(Door&) { return false; }
+    // A Toggle drops what was pending
+    template <typename Door>
+    static constexpr bool toggle_pending(Door&) { return false; }
 
     void set_door_moving(bool moving);
     void set_door_state_expiry();
