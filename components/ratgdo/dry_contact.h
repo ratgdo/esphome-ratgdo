@@ -13,12 +13,6 @@
 #include "protocol.h"
 #include "ratgdo_state.h"
 
-namespace esphome {
-
-class Scheduler;
-
-} // namespace esphome
-
 namespace esphome::ratgdo::dry_contact {
 
 using namespace esphome::ratgdo::protocol;
@@ -28,8 +22,7 @@ class DryContact final : public DryContactDoor<DryContact> {
     friend class DryContactDoor<DryContact>;
 
 public:
-    void setup(RATGDOComponent* ratgdo, Scheduler* scheduler,
-        InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
+    void setup(RATGDOComponent* ratgdo, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
     void loop();
     void dump_config();
     void on_shutdown() { }
@@ -58,19 +51,12 @@ public:
 
     Result call(Args args);
 
-    const Traits& traits() const { return this->traits_; }
-
 protected:
     // Pointers first (4-byte aligned)
     InternalGPIOPin* tx_pin_;
-    InternalGPIOPin* rx_pin_;
     InternalGPIOPin* discrete_open_pin_ { nullptr };
     InternalGPIOPin* discrete_close_pin_ { nullptr };
     RATGDOComponent* ratgdo_;
-    Scheduler* scheduler_;
-
-    // Traits (likely aligned structure)
-    Traits traits_;
 
     // Small members grouped at the end
     bool discrete_controls_ { false };
