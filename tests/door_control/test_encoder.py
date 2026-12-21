@@ -566,7 +566,7 @@ def test_calibration_reset_after_a_stop_runs_what_waits(dc: Door) -> None:
 
 
 def test_calibration_reset_after_a_stop_learns_no_end(dc: Door) -> None:
-    """A Stop from ratgdo is mid-travel with the calibration reset under"""
+    """The door coasts on after a Stop from ratgdo and a calibration reset: no end is learned."""
     dc.calibrated(at=100)
     m = dc.mark()
     dc.steps(30, -1, 150).stop().wait(100).reset_calibration()
@@ -577,6 +577,7 @@ def test_calibration_reset_after_a_stop_learns_no_end(dc: Door) -> None:
 
 
 def test_calibration_reset_after_a_stop_with_no_coast_learns_no_end(dc: Door) -> None:
+    """The same with no step after the reset: the door stopped mid-travel, not at an end."""
     dc.calibrated(at=100)
     m = dc.mark()
     dc.steps(30, -1, 150).stop().wait(100).reset_calibration().wait(12000)
