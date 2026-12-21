@@ -31,8 +31,10 @@ public:
     void set_open_limit(bool state);
     void set_close_limit(bool state);
     void send_door_state();
-    // obstruction_state turned OBSTRUCTED (DryContact::setup() subscribes): an opener reverses a
-    // closing door when its obstruction sensor trips
+    // Subscribes on_obstructed() to obstruction_state turning OBSTRUCTED (DryContact::setup())
+    void watch_obstruction();
+    // obstruction_state turned OBSTRUCTED: an opener reverses a closing door when its obstruction
+    // sensor trips
     void on_obstructed();
     // Whether an obstruction check (pulses counted over elapsed_ms; awake: the sensor has not read
     // asleep for the last ASLEEP_SETTLE_MS) is a brief beam break, see dry_contact_door_impl.h
@@ -102,8 +104,8 @@ protected:
     auto* parent_() { return this->host_()->ratgdo_; }
     // Whether the door closes, as far as an obstruction goes: with an encoder, also once it has
     // counted the opener's reversal as a wrong-way start and the correction of the close waits.
-    // Without one, also while the close output still holds the line with a press waiting: that
-    // press may already read OPENING, but it has not gone out
+    // Without one, also while the close output still holds the line with a press waiting that
+    // already reads OPENING: it has not gone out. Not once a limit reports the door at rest
     bool closing_()
     {
 #ifdef RATGDO_USE_ENCODER
@@ -111,7 +113,8 @@ protected:
             return true;
         }
 #else
-        if (this->waiting_ != DoorAction::UNKNOWN && this->pressed_ == DoorAction::CLOSE && this->has_output_for(DoorAction::CLOSE)) {
+        if (*this->parent_()->door_state == DoorState::OPENING && this->waiting_ != DoorAction::UNKNOWN && this->pressed_ == DoorAction::CLOSE
+            && this->has_output_for(DoorAction::CLOSE)) {
             return true;
         }
 #endif

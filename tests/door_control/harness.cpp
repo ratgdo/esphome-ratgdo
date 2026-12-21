@@ -411,6 +411,9 @@ namespace ratgdo {
             this->protocol_.ratgdo_ = this;
             this->door_state.subscribe([](DoorState s) { event("state %s", DoorState_to_string(s)); });
             this->obstruction_state.subscribe([](ObstructionState s) { event("obstruction %s", ObstructionState_to_string(s)); });
+#ifdef PROTOCOL_DRYCONTACT
+            this->protocol_.watch_obstruction(); // as DryContact::setup() does
+#endif
 #ifdef PROTOCOL_SECPLUSV2
             // Seconds as published: -1 for unknown
             auto seconds_or_minus_one = [](uint16_t s) { return s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s); };
@@ -471,7 +474,11 @@ namespace ratgdo {
 #endif
         observable<DoorState, 1> door_state { DoorState::UNKNOWN };
         // What the obstruction sensor shows; each change is an "obstruction" event
+#ifdef PROTOCOL_DRYCONTACT
+        observable<ObstructionState, 2> obstruction_state { ObstructionState::UNKNOWN }; // and the door
+#else
         single_observable<ObstructionState> obstruction_state { ObstructionState::UNKNOWN };
+#endif
 #ifdef PROTOCOL_SECPLUSV2
         // What a Security+ 2.0 sync asks for
         single_observable<uint16_t> openings { 0 };

@@ -587,6 +587,17 @@ def test_obstruction_while_closing_reads_opening(dry: Door) -> None:
     assert dry.actions(m) == [], dry.trace(m)
 
 
+def test_an_obstruction_shown_while_closing_reads_opening(dry: Door) -> None:
+    """End to end: checks that read the beam blocked show OBSTRUCTED, and the door's subscription
+    to obstruction_state (DryContact::setup()) reports the reversal."""
+    dry.durations(10, 10).open_limit(True).open_limit(False).wait(4000)
+    m = dry.mark()
+    dry.obstruction_checks(500, 0, line_high=True)
+    assert dry.obstructions(m) == ["OBSTRUCTED"], dry.trace(m)
+    assert dry.states(m) == ["OPENING"], dry.trace(m)
+    assert dry.actions(m) == [], dry.trace(m)
+
+
 def test_obstruction_while_closing_counts_the_position_up(dry: Door) -> None:
     """The estimate turns where the door reversed and runs toward open."""
     # Closing from open, about 60 %
@@ -945,6 +956,33 @@ def test_obstruction_calls_off_a_stop_that_replaced_a_waiting_open(dry: Door) ->
     dry.wait(6000).open_limit(True)
     assert pulse_texts(dry, m) == ["close 1", "tx 1", "close 0", "tx 0"], dry.trace(m)
     assert dry.states(m) == ["CLOSING", "OPENING", "OPEN"], dry.trace(m)
+
+
+def test_obstruction_at_the_closed_limit_leaves_a_waiting_open(dry: Door) -> None:
+    """As above, but the close limit reports CLOSED while the Open still waits: the door is down,
+    so a beam break in the release gap reverses nothing. It reads CLOSED, and the Open goes out.
+    """
+    dry.discrete_pins().durations(10, 10).obstruction_sensor().open_limit(True)
+    dry.open_limit(False).wait(9700).stop().wait(
+        3000
+    )  # stopped just above the closed end
+    m = dry.mark()
+    dry.close().wait(100).open()  # the Open waits for the Close press
+    dry.wait(200).close_limit(True)
+    assert dry.state == "CLOSED", dry.trace(m)
+    closed = dry.mark()
+    dry.wait(250).trip_obstruction()  # 50 ms into the release gap
+    dry.wait(1000)
+    assert dry.states(closed) == [], dry.trace(m)
+    assert dry.state == "CLOSED", dry.trace(m)
+    assert pulse_texts(dry, closed) == [
+        "close 0",
+        "tx 0",
+        "open 1",
+        "tx 1",
+        "open 0",
+        "tx 0",
+    ], dry.trace(m)
 
 
 @pytest.mark.parametrize("press", ["stop", "open"])
