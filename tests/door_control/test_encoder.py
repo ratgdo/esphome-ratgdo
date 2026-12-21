@@ -700,8 +700,8 @@ def test_stop_then_open_after_a_close_starts_the_door_opening_keeps_it_opening(
     """
     dc.calibrated(at=50)
     m = dc.mark()
-    dc.close().steps(2, +1, 60).wait(30).stop()
-    dc.steps(2, +1, 60).wait(30).open()
+    dc.close().steps(2, +1, 60).wait(90).stop()
+    dc.steps(2, +1, 60).wait(90).open()
     dc.steps(40, +1, 150)
     # The soft-stop slowdown into the open end
     for gap in (300, 500, 800, 1300, 2000, 2600):
@@ -720,7 +720,7 @@ def test_stop_after_a_close_starts_the_door_opening_stops_it_once(dc: Door) -> N
     """
     dc.calibrated(at=50)
     m = dc.mark()
-    dc.close().steps(2, +1, 60).wait(30).stop()
+    dc.close().steps(2, +1, 60).wait(90).stop()
     # The door runs on until the Stop's press goes out after the Close's, then stops
     dc.steps(8, +1, 60).wait(6000)
     assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
