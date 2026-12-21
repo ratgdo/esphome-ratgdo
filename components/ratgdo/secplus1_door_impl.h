@@ -120,6 +120,39 @@ void Secplus1Door<Host>::door_action(DoorAction action)
     }
 }
 
+// Until the opener's light status settles, light_state is the state asked for, so a repeated ON or
+// OFF sends nothing and ON then OFF toggles back
+template <typename Host>
+void Secplus1Door<Host>::light_action(LightAction action)
+{
+    ESP_LOG1(TAG, "Light action: %s", LOG_STR_ARG(LightAction_to_string(action)));
+    LightState& state = this->host_()->light_state;
+    if (!(action == LightAction::TOGGLE || (action == LightAction::ON && state == LightState::OFF) || (action == LightAction::OFF && state == LightState::ON))) {
+        return;
+    }
+    state = light_state_toggle(state);
+    if (this->light_.press_queued) {
+        // Last press wins: two presses back to back read as one held press, so an opposite request
+        // cancels the press still waiting, and the next one sends it after all
+        this->light_.press_cancelled = !this->light_.press_cancelled;
+        return;
+    }
+    // Until the press goes out the polled status is the old state, however long the bus delays it
+    this->light_.press_queued = true;
+    // Not ahead of the previous press's releases: due LIGHT_PRESS_SPACING after the last light byte,
+    // or now if that is longer ago. Compared as time elapsed, so a light byte whose status never
+    // confirmed still reads as long ago after 2^31 ms, instead of as a press due weeks ahead
+    auto now = millis();
+    bool spaced = this->light_.timing && now - this->light_command_at_ < LIGHT_PRESS_SPACING;
+    this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS, spaced ? this->light_command_at_ + LIGHT_PRESS_SPACING : now);
+}
+
+template <typename Host>
+bool Secplus1Door<Host>::light_settling()
+{
+    return (this->light_.press_queued && !this->light_.press_cancelled) || this->light_.releases_due != 0 || (this->light_.timing && millis() - this->light_command_at_ < LIGHT_SETTLE_TIMEOUT);
+}
+
 template <typename Host>
 void Secplus1Door<Host>::toggle_door()
 {
@@ -242,6 +275,43 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
 }
 
 template <typename Host>
+bool Secplus1Door<Host>::on_send(CommandType cmd)
+{
+    bool light_press = cmd == CommandType::TOGGLE_LIGHT_PRESS;
+    if (light_press) {
+        this->light_.press_queued = false;
+        if (this->light_.press_cancelled) {
+            this->light_.press_cancelled = false;
+            return false;
+        }
+        this->light_.releases_due = LIGHT_RELEASES;
+    } else if (cmd == CommandType::TOGGLE_LIGHT_RELEASE && this->light_.releases_due != 0) {
+        this->light_.releases_due--;
+    }
+#ifndef USE_ESP8266
+    // Only a light press has an echo to drop (read before its release goes out); any other byte
+    // going out clears it
+    this->light_.press_echo = light_press;
+#endif
+    if (light_press || cmd == CommandType::TOGGLE_LIGHT_RELEASE) {
+        // The settle window runs from the last light byte, however long a busy bus held it
+        this->light_command_at_ = millis();
+        this->light_.byte_sent = true;
+        this->light_.timing = true;
+    }
+    return true;
+}
+
+template <typename Host>
+template <typename T>
+bool Secplus1Door<Host>::confirm_(T state, T& maybe, bool force)
+{
+    bool confirmed = force || this->host_()->flags_.is_0x37_panel || state == maybe;
+    maybe = state;
+    return confirmed;
+}
+
+template <typename Host>
 void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
 {
     if (cmd.req == CommandType::TOGGLE_DOOR_RELEASE || cmd.resp == 0x31) {
@@ -257,6 +327,7 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
         this->door_status_received(cmd.resp);
     } else if (cmd.req == CommandType::QUERY_DOOR_STATUS_0x37) {
         this->host_()->flags_.is_0x37_panel = true;
+        this->host_()->drop_cancelled_();
         auto cmd = this->host_()->pending_tx();
         if (cmd && cmd.value() == CommandType::TOGGLE_LOCK_PRESS) {
             this->host_()->do_transmit_if_pending();
@@ -270,17 +341,15 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
     } else if (cmd.req == CommandType::QUERY_OTHER_STATUS) {
         LightState light_state = to_LightState((cmd.resp >> 2) & 1, LightState::UNKNOWN);
 
-        if (!this->host_()->flags_.is_0x37_panel && light_state != this->host_()->maybe_light_state) {
-            this->host_()->maybe_light_state = light_state;
-        } else {
+        // The first reading after a light settle window is published as is, then two polls confirm again
+        if (this->confirm_(light_state, this->host_()->maybe_light_state, this->light_.byte_sent) && !this->light_settling()) {
+            this->light_.byte_sent = false;
             this->host_()->light_state = light_state;
             this->parent_()->received(light_state);
         }
 
         LockState lock_state = to_LockState((~cmd.resp >> 3) & 1, LockState::UNKNOWN);
-        if (!this->host_()->flags_.is_0x37_panel && lock_state != this->host_()->maybe_lock_state) {
-            this->host_()->maybe_lock_state = lock_state;
-        } else {
+        if (this->confirm_(lock_state, this->host_()->maybe_lock_state, false)) {
             this->host_()->lock_state = lock_state;
             this->parent_()->received(lock_state);
         }
@@ -288,6 +357,13 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
         ObstructionState obstruction_state = cmd.resp == 0 ? ObstructionState::CLEAR : ObstructionState::OBSTRUCTED;
         this->parent_()->received(obstruction_state);
     } else if (cmd.req == CommandType::TOGGLE_LIGHT_PRESS) {
+#ifndef USE_ESP8266
+        // The ESP32 UART reads back ratgdo's own press (the ESP8266 drops its echoes in read_command())
+        if (this->light_.press_echo) {
+            this->light_.press_echo = false;
+            return;
+        }
+#endif
         // motion was detected, or the light toggle button was pressed
         // either way it's ok to trigger motion detection
         if (this->host_()->light_state == LightState::OFF) {
