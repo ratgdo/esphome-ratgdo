@@ -23,7 +23,7 @@ concept DoorProtocolWaits
 // another's behaviour by leaving one out. A new hook in DoorControl is added here as well. Door is
 // the host DoorControl runs in (RATGDOComponent, the harness's FakeHost), which some hooks are given.
 template <typename T, typename Door>
-concept DoorProtocolContract = requires(T protocol, DoorAction action, Door& door, DoorState state) {
+concept DoorProtocolContract = requires(T protocol, DoorAction action, Door& door, DoorState state, bool from_opener) {
     // A press that sends nothing: the protocol drops what an earlier press left under way
     { protocol.door_press_skipped() } -> std::same_as<void>;
     // Whether OPEN or CLOSE drives an opener input of its own; otherwise a press is the one button
@@ -36,8 +36,11 @@ concept DoorProtocolContract = requires(T protocol, DoorAction action, Door& doo
     // The door state DoorControl acts on (effective_state_()): the reported one, or where an
     // unanswered press sends the door
     { T::door_state_ahead(door) } -> std::same_as<DoorState>;
-    // A state the opener reported, which may answer the last press
-    { T::press_answered(door, state) } -> std::same_as<void>;
+    // A door state arrived, from the opener or (from_opener false) the encoder count: the opener's
+    // may answer the last press
+    { T::door_state_received(door, state, from_opener) } -> std::same_as<void>;
+    // On encoder boards, an end the encoder shows that the opener did not report
+    { T::encoder_end_inferred(door, state) } -> std::same_as<void>;
 
     // A Close is sent as CLOSE, and the protocol picks its TOGGLE fallback as it goes out
     // (Secplus2Door::door_press_due()); otherwise close_action_() picks it before it is sent

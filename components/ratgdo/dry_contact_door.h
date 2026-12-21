@@ -69,7 +69,10 @@ public:
     template <typename Door>
     static DoorState door_state_ahead(Door& door) { return *door.door_state; }
     template <typename Door>
-    static void press_answered(Door&, DoorState) { }
+    static void door_state_received(Door&, DoorState, bool) { }
+    // Nothing to read back after an end only the encoder shows
+    template <typename Door>
+    static void encoder_end_inferred(Door&, DoorState) { }
 
 protected:
     static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate

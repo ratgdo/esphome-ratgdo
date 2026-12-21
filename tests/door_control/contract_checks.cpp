@@ -26,7 +26,9 @@ struct Hooks {
     template <typename Door>
     static DoorState door_state_ahead(Door&) { return DoorState::UNKNOWN; }
     template <typename Door>
-    static void press_answered(Door&, DoorState) { }
+    static void door_state_received(Door&, DoorState, bool) { }
+    template <typename Door>
+    static void encoder_end_inferred(Door&, DoorState) { }
 };
 
 // Every flag, valid for this build
@@ -69,7 +71,9 @@ struct NoPressSkipped : Flags {
     template <typename Door>
     static DoorState door_state_ahead(Door&) { return DoorState::UNKNOWN; }
     template <typename Door>
-    static void press_answered(Door&, DoorState) { }
+    static void door_state_received(Door&, DoorState, bool) { }
+    template <typename Door>
+    static void encoder_end_inferred(Door&, DoorState) { }
 };
 static_assert(!valid<NoPressSkipped>, "a missing door_press_skipped() must fail the contract");
 struct NoPressUnanswered : Flags {
@@ -78,7 +82,9 @@ struct NoPressUnanswered : Flags {
     template <typename Door>
     static DoorState door_state_ahead(Door&) { return DoorState::UNKNOWN; }
     template <typename Door>
-    static void press_answered(Door&, DoorState) { }
+    static void door_state_received(Door&, DoorState, bool) { }
+    template <typename Door>
+    static void encoder_end_inferred(Door&, DoorState) { }
 };
 static_assert(!valid<NoPressUnanswered>, "a missing press_unanswered() must fail the contract");
 struct NoDoorStateAhead : Flags {
@@ -87,18 +93,33 @@ struct NoDoorStateAhead : Flags {
     template <typename Door>
     static bool press_unanswered(Door&) { return false; }
     template <typename Door>
-    static void press_answered(Door&, DoorState) { }
+    static void door_state_received(Door&, DoorState, bool) { }
+    template <typename Door>
+    static void encoder_end_inferred(Door&, DoorState) { }
 };
 static_assert(!valid<NoDoorStateAhead>, "a missing door_state_ahead() must fail the contract");
-struct NoPressAnswered : Flags {
+struct NoDoorStateReceived : Flags {
     void door_press_skipped() { }
     static constexpr bool has_output_for(DoorAction) { return false; }
     template <typename Door>
     static bool press_unanswered(Door&) { return false; }
     template <typename Door>
     static DoorState door_state_ahead(Door&) { return DoorState::UNKNOWN; }
+    template <typename Door>
+    static void encoder_end_inferred(Door&, DoorState) { }
 };
-static_assert(!valid<NoPressAnswered>, "a missing press_answered() must fail the contract");
+static_assert(!valid<NoDoorStateReceived>, "a missing door_state_received() must fail the contract");
+struct NoEncoderEndInferred : Flags {
+    void door_press_skipped() { }
+    static constexpr bool has_output_for(DoorAction) { return false; }
+    template <typename Door>
+    static bool press_unanswered(Door&) { return false; }
+    template <typename Door>
+    static DoorState door_state_ahead(Door&) { return DoorState::UNKNOWN; }
+    template <typename Door>
+    static void door_state_received(Door&, DoorState, bool) { }
+};
+static_assert(!valid<NoEncoderEndInferred>, "a missing encoder_end_inferred() must fail the contract");
 
 // A hook function with the wrong result
 struct OutputForNotBool : Probe<> {
@@ -115,11 +136,23 @@ struct StateAheadNotState : Probe<> {
     static int door_state_ahead(Door&) { return 0; }
 };
 static_assert(!valid<StateAheadNotState>, "door_state_ahead() must return a DoorState");
-struct AnsweredNotVoid : Probe<> {
+struct ReceivedNotVoid : Probe<> {
     template <typename Door>
-    static bool press_answered(Door&, DoorState) { return false; }
+    static bool door_state_received(Door&, DoorState, bool) { return false; }
 };
-static_assert(!valid<AnsweredNotVoid>, "press_answered() must return void");
+static_assert(!valid<ReceivedNotVoid>, "door_state_received() must return void");
+struct InferredNotVoid : Probe<> {
+    template <typename Door>
+    static bool encoder_end_inferred(Door&, DoorState) { return false; }
+};
+static_assert(!valid<InferredNotVoid>, "encoder_end_inferred() must return void");
+
+// A hook without the arguments DoorControl gives it
+struct StateReceivedNoSource : Probe<> {
+    template <typename Door>
+    static void door_state_received(Door&, DoorState) { }
+};
+static_assert(!valid<StateReceivedNoSource>, "door_state_received() must take whether the state came from the opener");
 
 // A hook DoorControl calls on the class that needs an object: it must be static
 struct UnansweredNotStatic : Probe<> {
@@ -132,11 +165,16 @@ struct StateAheadNotStatic : Probe<> {
     DoorState door_state_ahead(Door&) { return DoorState::UNKNOWN; }
 };
 static_assert(!valid<StateAheadNotStatic>, "door_state_ahead() must be static");
-struct AnsweredNotStatic : Probe<> {
+struct ReceivedNotStatic : Probe<> {
     template <typename Door>
-    void press_answered(Door&, DoorState) { }
+    void door_state_received(Door&, DoorState, bool) { }
 };
-static_assert(!valid<AnsweredNotStatic>, "press_answered() must be static");
+static_assert(!valid<ReceivedNotStatic>, "door_state_received() must be static");
+struct InferredNotStatic : Probe<> {
+    template <typename Door>
+    void encoder_end_inferred(Door&, DoorState) { }
+};
+static_assert(!valid<InferredNotStatic>, "encoder_end_inferred() must be static");
 
 // A flag left out: no default stands in for it
 struct NoReportsStops : Hooks {

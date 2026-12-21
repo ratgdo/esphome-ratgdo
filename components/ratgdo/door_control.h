@@ -204,13 +204,6 @@ protected:
     void query_status_unless_at_(DoorState end, float after_s);
     // Calls off query_status_unless_at_()'s read
     void cancel_status_read_();
-    // Security+ 2.0 encoder boards: read the status after an end the encoder shows that the opener
-    // did not report, unless a report comes first
-#if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
-    void confirm_inferred_end_(DoorState state);
-#else
-    void confirm_inferred_end_(DoorState) { }
-#endif
     void send_action_(DoorAction action);
     void send_close_();
     DoorAction close_action_();
