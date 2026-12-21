@@ -771,6 +771,7 @@ struct NoReportsStops : Hooks {
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
     static constexpr bool REPORTS_PRESS_SENT = true;
     static constexpr bool STOP_WAIT_FROM_SEND = false;
+    static constexpr bool LEARNS_ENCODER_DIRECTION = true;
     static constexpr bool CLOSED_MARK = DOOR_CONTROL_CLOSED_MARK;
 };
 static_assert(!valid<NoReportsStops>, "a missing REPORTS_STOPS must fail the contract");
