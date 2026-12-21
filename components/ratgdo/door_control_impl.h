@@ -1523,9 +1523,19 @@ void DoorControl<Host>::drop_opener_obstruction()
     }
 }
 
+// The wait behind a STOP restarts rather than moving back by the slot (the scheduler gives no time
+// left, and a deadline would cost RAM): it ends DOOR_STATE_CALLBACK_TIMEOUT after the last byte the
+// queue put in a poll's place, which leaves time for two polls once the queue drains. Only a byte
+// sent restarts it, and bytes come only from presses, so it outlasts that only while presses keep
+// coming; the queue drains a few slots after they stop. A bare STOP keeps its first expiry, as in
+// set_pending_()
 template <typename Host>
-void DoorControl<Host>::opener_poll_deferred()
+void DoorControl<Host>::poll_slot_taken()
 {
+    const DoorPending pending = this->host_()->door_pending_;
+    if (pending != DoorPending::NONE && pending != DoorPending::STOP) {
+        this->arm_pending_expiry_();
+    }
     if (this->host_()->flags_.obstruction_opener) {
         this->host_()->obstruction_opener_ms_ = static_cast<uint16_t>(millis());
     }
