@@ -107,6 +107,7 @@ DRYCONTACT_ONLY = {
     "dc_dry_open_limit",
     "dc_dry_close_limit",
     "dc_dry_discrete_pins",
+    "dc_dry_stop_reverses_while_closing",
     "dc_dry_beam_break",
     "dc_dry_const",
 }
@@ -195,9 +196,10 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_events": ([], ctypes.c_char_p),
         "dc_now": ([], ctypes.c_uint32),
         "dc_advance": ([h, ctypes.c_uint32], None),
+        "dc_stall": ([h, ctypes.c_uint32], None),
         "dc_set_now": ([h, ctypes.c_uint32], None),
         "dc_timer_pending": ([h, ctypes.c_char_p], ctypes.c_int),
-        "dc_state_name": ([ctypes.c_int], ctypes.c_char_p),
+        "dc_enum_name": ([ctypes.c_char_p, ctypes.c_int], ctypes.c_char_p),
         "dc_state": ([h], ctypes.c_int),
         "dc_position": ([h], ctypes.c_float),
         "dc_motor_on": ([h], ctypes.c_int),
@@ -265,6 +267,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
+        "dc_dry_stop_reverses_while_closing": ([h, ctypes.c_int], None),
         "dc_dry_const": ([ctypes.c_char_p], ctypes.c_int),
         "dc_dry_beam_break": (
             [h, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int],
@@ -306,10 +309,18 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
     return lib
 
 
+def enum_name(lib: ctypes.CDLL, enum: str, value: int) -> str:
+    """The log name of value in the ENUM or ENUM_SPARSE enum called enum, from the build."""
+    name = lib.dc_enum_name(enum.encode(), value)
+    if name is None:
+        raise ValueError(f"dc_enum_name() does not list {enum}")
+    return name.decode()
+
+
 def state_names(lib: ctypes.CDLL) -> list[str]:
     """DoorState names by value, read from the build so the enum order is not copied here."""
     names = ["UNKNOWN"]
-    while (name := lib.dc_state_name(len(names)).decode()) != "UNKNOWN":
+    while (name := enum_name(lib, "DoorState", len(names))) != "UNKNOWN":
         names.append(name)
     return names
 
@@ -412,6 +423,10 @@ class Door:
     # inputs
     def wait(self, ms: int) -> Door:
         return self._call(self.lib.dc_advance, ms)
+
+    def stall(self, ms: int) -> Door:
+        """A main loop late by ms: the timers due meanwhile all run at the late time, in order."""
+        return self._call(self.lib.dc_stall, ms)
 
     def set_now(self, now: int) -> Door:
         """Set the clock, e.g. just before the millis() rollover at 2**32; the timers are not
@@ -675,6 +690,13 @@ class Door:
         every shipped config.
         """
         self.lib.dc_dry_discrete_pins(self.h, int(controls))
+        return self
+
+    def stop_reverses_while_closing(self, on: bool = True) -> Door:
+        """Stop reverses while closing (a planned configuration switch): a press while closing
+        reverses the door.
+        """
+        self.lib.dc_dry_stop_reverses_while_closing(self.h, int(on))
         return self
 
     def recalculate(self) -> Door:
