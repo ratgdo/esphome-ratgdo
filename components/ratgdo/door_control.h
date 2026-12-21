@@ -227,6 +227,7 @@ protected:
     void mark_stop_commanded_(DoorAction action);
     bool encoder_calibrated_() { return this->host_()->flags_.enc_min_cal && this->host_()->flags_.enc_max_cal && this->host_()->enc_max_ != this->host_()->enc_min_; }
     void encoder_save_();
+    void learn_end_(bool decreasing);
 #endif
 #if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
     // The calibrated count is more than a step from the closed end (encoder_apply_state()'s tolerance);
