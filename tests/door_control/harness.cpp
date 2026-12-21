@@ -40,6 +40,7 @@
 
 #include "callbacks.h"
 #include "door_control.h"
+#include "door_protocol.h"
 #include "observable.h"
 #include "ratgdo_state.h"
 #include "text_sensor/ttc_close_at.h"
@@ -370,6 +371,7 @@ namespace ratgdo {
 #else
 #error "no protocol selected"
 #endif
+    static_assert(DoorProtocolContract<FakeProtocol>, "The protocol's door class must provide every DoorControl hook (door_protocol.h)");
 
     struct FakeSensor {
         void publish_state(float) { }
