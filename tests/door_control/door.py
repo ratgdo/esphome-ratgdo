@@ -200,7 +200,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_advance": ([h, ctypes.c_uint32], None),
         "dc_set_now": ([h, ctypes.c_uint32], None),
         "dc_timer_pending": ([h, ctypes.c_char_p], ctypes.c_int),
-        "dc_state_name": ([ctypes.c_int], ctypes.c_char_p),
+        "dc_enum_name": ([ctypes.c_char_p, ctypes.c_int], ctypes.c_char_p),
         "dc_state": ([h], ctypes.c_int),
         "dc_position": ([h], ctypes.c_float),
         "dc_motor_on": ([h], ctypes.c_int),
@@ -314,7 +314,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
 def state_names(lib: ctypes.CDLL) -> list[str]:
     """DoorState names by value, read from the build so the enum order is not copied here."""
     names = ["UNKNOWN"]
-    while (name := lib.dc_state_name(len(names)).decode()) != "UNKNOWN":
+    while (name := lib.dc_enum_name(b"DoorState", len(names)).decode()) != "UNKNOWN":
         names.append(name)
     return names
 

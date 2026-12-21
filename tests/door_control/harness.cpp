@@ -24,6 +24,7 @@
 #include <array>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -840,8 +841,32 @@ void dc_set_now(FakeHost* h, uint32_t now)
 }
 int dc_timer_pending(FakeHost* h, const char* name) { return h->timer_pending(name); }
 
-// DoorState names by value, so Python does not copy the enum order
-const char* dc_state_name(int state) { return DoorState_to_string(static_cast<DoorState>(state)); }
+// The log name of value in the ENUM() enum called type, or nullptr for a type not listed here;
+// DoorState names by value let Python read the enum order instead of copying it
+const char* dc_enum_name(const char* type, int value)
+{
+    using namespace esphome::ratgdo;
+#define DC_ENUM_NAME(T)                              \
+    if (std::strcmp(type, #T) == 0) {                \
+        return T##_to_string(static_cast<T>(value)); \
+    }
+    DC_ENUM_NAME(DoorState)
+    DC_ENUM_NAME(DoorActionDelayed)
+    DC_ENUM_NAME(LightState)
+    DC_ENUM_NAME(LockState)
+    DC_ENUM_NAME(MotionState)
+    DC_ENUM_NAME(ObstructionState)
+    DC_ENUM_NAME(MotorState)
+    DC_ENUM_NAME(ManuallyOperatedState)
+    DC_ENUM_NAME(ButtonState)
+    DC_ENUM_NAME(LearnState)
+    DC_ENUM_NAME(PairedDevice)
+    DC_ENUM_NAME(LightAction)
+    DC_ENUM_NAME(LockAction)
+    DC_ENUM_NAME(DoorAction)
+#undef DC_ENUM_NAME
+    return nullptr;
+}
 int dc_state(FakeHost* h) { return static_cast<int>(*h->door_state); }
 float dc_position(FakeHost* h) { return *h->door_position; }
 // The motor sensor: 1 while it shows the motor on
