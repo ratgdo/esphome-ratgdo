@@ -82,7 +82,7 @@ static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING, "a l
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
 // Secplus1 on the device. The state still lives in Host, apart from the light settle state. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp.
 template <typename Host>
-class Secplus1Door : public SecplusEncoderDefaults {
+class Secplus1Door : public SecplusSharedHooks {
 public:
     void door_action(DoorAction action);
     void light_action(LightAction action);
@@ -139,7 +139,7 @@ public:
     static void encoder_move_started(Door&) { }
     template <typename Door>
     static void encoder_stopped(Door&) { }
-    // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusEncoderDefaults (secplus_door.h)
+    // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusSharedHooks (secplus_door.h)
 
     void set_door_moving(bool moving);
     void set_door_state_expiry();

@@ -27,7 +27,7 @@ static_assert(sizeof(DoorPressSent) == 8, "a 32-bit stamp, three bytes and paddi
 // The Host's hooks: packet_due(cmd) (false drops a queued packet about to go out), packet_sent(cmd)
 // and queue_flushed().
 template <typename Host>
-class Secplus2Door : public SecplusEncoderDefaults {
+class Secplus2Door : public SecplusSharedHooks {
 public:
     // A Close is queued as CLOSE: door_press_due() picks its TOGGLE fallback as it goes out
     void door_action(DoorAction action);
@@ -104,7 +104,7 @@ public:
     static void encoder_move_started(Door&) { }
     template <typename Door>
     static void encoder_stopped(Door&) { }
-    // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusEncoderDefaults (secplus_door.h)
+    // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusSharedHooks (secplus_door.h)
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
