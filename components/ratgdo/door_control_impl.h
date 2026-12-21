@@ -208,36 +208,41 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
     const uint32_t arrived_ms = now;
     const uint32_t started_ms = now;
 #endif
-    // opening duration calibration
-    if (*this->host_()->opening_duration == 0) {
-        if (door_state == DoorState::OPENING && prev_door_state == DoorState::CLOSED) {
-            this->host_()->start_opening = started_ms;
-        }
-        if (door_state == DoorState::OPEN && prev_door_state == DoorState::OPENING && this->host_()->start_opening > 0) {
-            auto duration = (arrived_ms - this->host_()->start_opening) / 1000;
-            this->host_()->set_opening_duration(round(duration * 10) / 10);
-        }
-        if (door_state == DoorState::STOPPED) {
+    // The direction this state moves in or ended; STOPPED and UNKNOWN match none of these states
+    const bool opens = opening_or_open(door_state);
+    const DoorState moving = opens ? DoorState::OPENING : DoorState::CLOSING;
+    const DoorState from_end = opens ? DoorState::CLOSED : DoorState::OPEN;
+    const DoorState to_end = opens ? DoorState::OPEN : DoorState::CLOSED;
+    const float duration = opens ? *this->host_()->opening_duration : *this->host_()->closing_duration;
+    const bool duration_known = duration != 0;
+
+    // Duration calibration: a full move from one end to the other, with no stop on the way
+    if (door_state == DoorState::STOPPED) {
+        if (*this->host_()->opening_duration == 0) {
             this->host_()->start_opening = -1;
         }
-    }
-    // closing duration calibration
-    if (*this->host_()->closing_duration == 0) {
-        if (door_state == DoorState::CLOSING && prev_door_state == DoorState::OPEN) {
-            this->host_()->start_closing = started_ms;
-        }
-        if (door_state == DoorState::CLOSED && prev_door_state == DoorState::CLOSING && this->host_()->start_closing > 0) {
-            auto duration = (arrived_ms - this->host_()->start_closing) / 1000;
-            this->host_()->set_closing_duration(round(duration * 10) / 10);
-        }
-        if (door_state == DoorState::STOPPED) {
+        if (*this->host_()->closing_duration == 0) {
             this->host_()->start_closing = -1;
+        }
+    } else if (!duration_known) {
+        float& start = opens ? this->host_()->start_opening : this->host_()->start_closing;
+        if (door_state == moving && prev_door_state == from_end) {
+            start = started_ms;
+        } else if (door_state == to_end && prev_door_state == moving && start > 0) {
+            auto elapsed = (arrived_ms - start) / 1000;
+            const float learned = round(elapsed * 10) / 10;
+            if (opens) {
+                this->host_()->set_opening_duration(learned);
+            } else {
+                this->host_()->set_closing_duration(learned);
+            }
         }
     }
 
-    if (door_state == DoorState::OPENING) {
-        // door started opening
-        if (prev_door_state == DoorState::CLOSING) {
+    if (door_state == moving) {
+        // Straight from the other direction is a reversal: rebase from the position reached
+        const DoorState reversed_from = opens ? DoorState::CLOSING : DoorState::OPENING;
+        if (prev_door_state == reversed_from) {
             this->host_()->door_position_update();
             this->host_()->cancel_position_sync_callbacks();
             this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
@@ -245,70 +250,40 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
         this->host_()->door_start_moving = now;
         this->host_()->door_start_position = *this->host_()->door_position;
         if (this->host_()->door_move_delta == DOOR_DELTA_UNKNOWN) {
-            this->host_()->door_move_delta = 1.0 - this->host_()->door_start_position;
+            this->host_()->door_move_delta = (opens ? 1.0f : 0.0f) - this->host_()->door_start_position;
         }
-        if (*this->host_()->opening_duration != 0) {
+        if (duration_known) {
 #ifdef RATGDO_USE_ENCODER
             if (this->host_()->encoder_sensor_ == nullptr)
 #endif
                 this->host_()->schedule_door_position_sync();
             // A move started from the wall or a remote has no command to arm this (#699); a
-            // reversal keeps the query its move armed
-            if (prev_door_state != DoorState::CLOSING) {
-                this->query_status_unless_at_(DoorState::OPEN, *this->host_()->opening_duration);
+            // reversal keeps the query its move armed.
+            // #298: a close from CLOSED keeps the read its CLOSE armed
+            if (prev_door_state != reversed_from
+                && (opens || prev_door_state != DoorState::CLOSED || !this->host_()->flags_.status_read_armed)) {
+                this->query_status_unless_at_(to_end, duration);
             }
         }
-    } else if (door_state == DoorState::CLOSING) {
-        // door started closing
-        if (prev_door_state == DoorState::OPENING) {
-            this->host_()->door_position_update();
-            this->host_()->cancel_position_sync_callbacks();
-            this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
-        }
-        this->host_()->door_start_moving = now;
-        this->host_()->door_start_position = *this->host_()->door_position;
-        if (this->host_()->door_move_delta == DOOR_DELTA_UNKNOWN) {
-            this->host_()->door_move_delta = 0.0 - this->host_()->door_start_position;
-        }
-        if (*this->host_()->closing_duration != 0) {
+    } else if (at_rest) {
+        if (door_state == DoorState::STOPPED) {
 #ifdef RATGDO_USE_ENCODER
             if (this->host_()->encoder_sensor_ == nullptr)
 #endif
-                this->host_()->schedule_door_position_sync();
-            // #298: keep the read our CLOSE armed
-            if (prev_door_state != DoorState::OPENING
-                && (prev_door_state != DoorState::CLOSED || !this->host_()->flags_.status_read_armed)) {
-                this->query_status_unless_at_(DoorState::CLOSED, *this->host_()->closing_duration);
+                this->host_()->door_position_update();
+            if (*this->host_()->door_position == DOOR_POSITION_UNKNOWN) {
+                this->host_()->door_position = 0.5; // best guess
             }
-        }
-    } else if (door_state == DoorState::STOPPED) {
-#ifdef RATGDO_USE_ENCODER
-        if (this->host_()->encoder_sensor_ == nullptr)
-#endif
-            this->host_()->door_position_update();
-        if (*this->host_()->door_position == DOOR_POSITION_UNKNOWN) {
-            this->host_()->door_position = 0.5; // best guess
+        } else {
+            this->host_()->door_position = opens ? 1.0f : 0.0f;
         }
         this->host_()->cancel_position_sync_callbacks();
-        this->cancel_status_read_();
+        if (door_state == DoorState::STOPPED) {
+            this->cancel_status_read_();
+        }
 #ifdef RATGDO_USE_ENCODER
-        this->host_()->enc_intended_dir_ = 0; // intent expires when door comes to rest
+        this->host_()->enc_intended_dir_ = 0; // intent satisfied, or expired when the door stopped
 #endif
-    } else if (door_state == DoorState::OPEN) {
-        this->host_()->door_position = 1.0;
-        this->host_()->cancel_position_sync_callbacks();
-#ifdef RATGDO_USE_ENCODER
-        this->host_()->enc_intended_dir_ = 0; // open intent satisfied
-#endif
-    } else if (door_state == DoorState::CLOSED) {
-        this->host_()->door_position = 0.0;
-        this->host_()->cancel_position_sync_callbacks();
-#ifdef RATGDO_USE_ENCODER
-        this->host_()->enc_intended_dir_ = 0; // close intent satisfied
-#endif
-    }
-
-    if (at_rest) {
         this->host_()->motor_state = MotorState::OFF;
     }
 
