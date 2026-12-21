@@ -382,7 +382,6 @@ void DoorControl<Host>::clear_pending_()
         this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
 #ifdef RATGDO_USE_ENCODER
         this->host_()->cancel_timeout(TIMEOUT_DIR_CORRECTION);
-        this->host_()->flags_.enc_correction_due = false;
 #endif
     }
 }
@@ -424,7 +423,8 @@ bool DoorControl<Host>::correction_goes_way_(DoorPending next)
     // The way the door goes, as the correction saw it
     const int8_t dir = this->host_()->enc_travel_dir_ != 0 ? this->host_()->enc_travel_dir_ : this->host_()->enc_last_dir_;
     const bool opening = (dir > 0) != this->host_()->flags_.reverse_encoder;
-    if (!this->host_()->flags_.enc_correction_due || opening != (next == DoorPending::OPEN)) {
+    // Only while the correction's STOP is still to go out
+    if (opening != (next == DoorPending::OPEN) || !this->host_()->cancel_timeout(TIMEOUT_DIR_CORRECTION)) {
         return false;
     }
     this->clear_pending_();
@@ -1257,11 +1257,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
                     in_motion == DoorState::OPENING ? "opening" : "closing");
                 // Cancelled with the pending command (a Toggle): it would restart the door the
                 // Toggle stopped. A Stop, Open or Close replaces the retry and counts on this STOP
-                this->host_()->flags_.enc_correction_due = true;
-                this->host_()->set_timeout(TIMEOUT_DIR_CORRECTION, 500, [this] {
-                    this->host_()->flags_.enc_correction_due = false;
-                    this->door_action(DoorAction::STOP);
-                });
+                this->host_()->set_timeout(TIMEOUT_DIR_CORRECTION, 500, [this] { this->door_action(DoorAction::STOP); });
                 // Cancel the door_open/door_close query-state safety timer so it
                 // doesn't fire a spurious OPEN/CLOSED state after the correction cycle.
                 this->cancel_status_read_();

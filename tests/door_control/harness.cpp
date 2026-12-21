@@ -518,7 +518,6 @@ namespace ratgdo {
             uint8_t enc_max_cal : 1;
             uint8_t enc_first_update : 1;
             uint8_t enc_position_stop_pending : 1;
-            uint8_t enc_correction_due : 1;
 #ifdef PROTOCOL_SECPLUSV2
             uint8_t enc_dir_known : 1;
 #endif
