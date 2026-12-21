@@ -565,6 +565,25 @@ def test_calibration_reset_after_a_stop_runs_what_waits(dc: Door) -> None:
     assert dc.calibration == (0, 0, 0, False, False)
 
 
+def test_calibration_reset_after_a_stop_learns_no_end(dc: Door) -> None:
+    """A Stop from ratgdo is mid-travel with the calibration reset under"""
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.steps(30, -1, 150).stop().wait(100).reset_calibration()
+    dc.wait(200).steps(2, -1, 300).wait(12000)
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+    assert dc.states(m) == ["CLOSING", "STOPPED"], dc.trace(m)
+    assert dc.calibration == (0, 0, -2, False, False)
+
+
+def test_calibration_reset_after_a_stop_with_no_coast_learns_no_end(dc: Door) -> None:
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.steps(30, -1, 150).stop().wait(100).reset_calibration().wait(12000)
+    assert dc.states(m) == ["CLOSING", "STOPPED"], dc.trace(m)
+    assert dc.calibration == (0, 0, 0, False, False)
+
+
 def _security_plus_reset_after_landing(door: Door) -> None:
     door.calibrated(at=100).received("CLOSING")
     m = door.mark()
