@@ -403,15 +403,22 @@ void DoorControl<Host>::stop_then_(DoorPending next)
 #if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
 // An Open or Close while the wrong-direction correction waits to stop the door going the way it
 // asks: the last press wins, so the correction is dropped before its STOP goes out, with its retry
-// or a Stop pressed since, which counted on that STOP
+// or a Stop pressed since, which counted on that STOP. `before` is what was pending before the
+// press called off what was unsent
 template <typename Host>
-bool DoorControl<Host>::correction_goes_way_(DoorPending next)
+bool DoorControl<Host>::correction_goes_way_(DoorPending next, DoorPending before)
 {
-    // The way the door goes, as the correction saw it
+    // The way the door goes, as the correction saw it: the reported state may still read STOPPED
     const int8_t dir = this->host_()->enc_travel_dir_ != 0 ? this->host_()->enc_travel_dir_ : this->host_()->enc_last_dir_;
     const bool opening = (dir > 0) != this->host_()->flags_.reverse_encoder;
-    // Only while the correction's STOP is still to go out
-    if (opening != (next == DoorPending::OPEN) || !this->host_()->cancel_timeout(TIMEOUT_DIR_CORRECTION)) {
+    if (opening != (next == DoorPending::OPEN)) {
+        return false;
+    }
+    // The correction's STOP is still to go out: its timer armed, or the STOP queued behind a press
+    // and just called off, which took the retry with it
+    const DoorPending retry = next == DoorPending::OPEN ? DoorPending::RETRY_CLOSE : DoorPending::RETRY_OPEN;
+    if (!this->host_()->cancel_timeout(TIMEOUT_DIR_CORRECTION)
+        && !(before == retry && this->host_()->door_pending_ == DoorPending::NONE)) {
         return false;
     }
     this->clear_pending_();
@@ -532,9 +539,10 @@ bool DoorControl<Host>::cancel_delayed_action_()
 template <typename Host>
 void DoorControl<Host>::door_open()
 {
+    [[maybe_unused]] const DoorPending before = this->host_()->door_pending_; // read by the correction
     this->supersede_unsent_(); // then open as asked: at OPEN that sends nothing more
 #if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
-    if (this->correction_goes_way_(DoorPending::OPEN)) {
+    if (this->correction_goes_way_(DoorPending::OPEN, before)) {
         this->keep_moving_(DoorPending::OPEN);
         return;
     }
@@ -611,10 +619,11 @@ DoorAction DoorControl<Host>::close_action_()
 template <typename Host>
 void DoorControl<Host>::door_close()
 {
+    [[maybe_unused]] const DoorPending before = this->host_()->door_pending_; // read by the correction
     this->supersede_unsent_();
     const DoorState state = this->effective_state_();
 #if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
-    if (this->correction_goes_way_(DoorPending::CLOSE)) {
+    if (this->correction_goes_way_(DoorPending::CLOSE, before)) {
         this->keep_moving_(DoorPending::CLOSE);
         return;
     }

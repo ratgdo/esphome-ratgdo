@@ -729,3 +729,45 @@ def test_stop_then_close_after_a_close_starts_the_door_opening_closes_it(
     stopped = dc.logs("Encoder stopped", m)
     assert stopped, dc.trace(m)
     assert acts[2].t >= stopped[0].t, dc.trace(m)
+
+
+def test_open_after_the_correction_stop_was_queued_keeps_the_door_opening(
+    dc: Door,
+) -> None:
+    """Close at a door stopped mid-travel starts it opening, and the correction's Stop is queued
+    behind the Close's press at 500 ms. An Open at 550 ms, before that Stop goes out, asks for the
+    way the door already goes: it calls the Stop off and sends nothing, so the door runs to the
+    open end on the one Close press.
+    """
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(3, +1, 200).wait(150).open()
+    dc.wait(50).steps(41, +1, 200)
+    # The soft-stop slowdown into the open end
+    for gap in (300, 500, 800, 1300, 2000, 2600):
+        dc.wait(gap).steps(1, +1)
+    # Past the stopped watchdog, which waits longer after the slowdown's long gaps
+    dc.wait(6000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+    assert dc.state == "OPEN", dc.trace(m)
+
+
+def test_close_after_the_correction_stop_was_queued_keeps_the_door_closing(
+    dc: Door,
+) -> None:
+    """Open at a door stopped mid-travel starts it closing, and the correction's Stop is queued
+    behind the Open's press at 500 ms. A Close at 550 ms, before that Stop goes out, asks for the
+    way the door already goes: it calls the Stop off and sends nothing, so the door runs to the
+    closed end on the one Open press.
+    """
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.open().steps(3, -1, 200).wait(150).close()
+    dc.wait(50).steps(41, -1, 200)
+    # The soft-stop slowdown into the closed end
+    for gap in (300, 500, 800, 1300, 2000, 2600):
+        dc.wait(gap).steps(1, -1)
+    # Past the stopped watchdog, which waits longer after the slowdown's long gaps
+    dc.wait(6000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+    assert dc.state == "CLOSED", dc.trace(m)
