@@ -739,6 +739,13 @@ void RATGDOComponent::set_encoder_sensor(esphome::sensor::Sensor* s)
 
 } // namespace esphome::ratgdo
 
+// What both Security+ protocols share, compiled here with DoorControl, which calls it
+// (secplus_door_impl.h). At the end so it moves no log line above
+#if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
+#define RATGDO_SECPLUS_DOOR_IMPL
+#include "secplus_door_impl.h"
+#endif
+
 // Secplus2Door's press tracking, compiled here with DoorControl, which it calls (secplus2_press_impl.h).
 // At the end so it moves no log line above
 #ifdef PROTOCOL_SECPLUSV2

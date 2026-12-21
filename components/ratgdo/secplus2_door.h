@@ -102,7 +102,7 @@ public:
     static void encoder_end_inferred(Door& door, DoorState state);
     // Long enough for the opener's answer to a query, or its own report, to land first
     static constexpr uint32_t CONFIRM_STATE_MS = 3000;
-    // The encoder direction the opener's reports teach (LEARNS_ENCODER_DIRECTION, secplus_door.h):
+    // The encoder direction the opener's reports teach (door_state_changing(), secplus_door.h):
     // saved with the calibration once learned or changed (flipped), so the next boot knows
     // which end is closed; definitions in secplus2_press_impl.h
     template <typename Door>

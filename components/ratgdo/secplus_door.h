@@ -1,6 +1,7 @@
 #pragma once
 
 #include "door_control.h"
+#include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 
 #include <cstdint>
@@ -25,8 +26,10 @@ struct SecplusSharedHooks {
     static constexpr uint32_t move_started_ms(Door&, uint32_t now) { return now; }
     template <typename Door>
     static constexpr bool move_first_steps(Door&) { return false; }
-    // The opener's reports teach the encoder's direction (set_resolved_door_state())
-    static constexpr bool LEARNS_ENCODER_DIRECTION = true;
+    // An OPENING or CLOSING the opener reports teaches the encoder's direction, which goes to the
+    // protocol's encoder_direction_learned() (secplus_door_impl.h)
+    template <typename Door>
+    static inline void ESPHOME_ALWAYS_INLINE door_state_changing(Door& door, DoorState state, uint32_t now);
     // The wrong-direction correction is dry contact's
     template <typename Door>
     static void correction_dir_set(Door&, DoorPending) { }

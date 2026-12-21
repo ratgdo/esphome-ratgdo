@@ -25,6 +25,7 @@ struct Probe {
     static bool press_unanswered(auto&) { return false; }
     static DoorState door_state_ahead(auto&) { return DoorState::UNKNOWN; }
     static DoorState door_state_received(auto&, DoorState, bool) { return DoorState::UNKNOWN; }
+    static void door_state_changing(auto&, DoorState, uint32_t) { }
     static void door_position_restored(auto&, float) { }
     static void encoder_end_inferred(auto&, DoorState) { }
     static bool multi_press(auto&, DoorAction, DoorAction) { return false; }
@@ -45,7 +46,6 @@ struct Probe {
     static uint32_t move_started_ms(auto&, uint32_t) { return 0; }
     static bool move_first_steps(auto&) { return false; }
     static bool toggle_pending(auto&) { return false; }
-    static void encoder_direction_learned(auto&, bool) { }
     static bool encoder_direction_known(auto&) { return false; }
     static void encoder_direction_loaded(auto&, uint8_t) { }
     static bool correction_goes_way(auto&, DoorPending, DoorAction) { return false; }
@@ -57,7 +57,6 @@ struct Probe {
     static constexpr bool REPORTS_PRESS_SENT = REPORTS_SENT;
     static constexpr bool STOP_WAIT_FROM_SEND = STOP_FROM_SEND;
     static constexpr bool REPORTS_STOPS = true;
-    static constexpr bool LEARNS_ENCODER_DIRECTION = true;
     static constexpr uint32_t STOP_ANSWER_WAIT_MS = 3000;
 };
 
@@ -86,6 +85,7 @@ REJECTS_MISSING(has_output_for);
 REJECTS_MISSING(press_unanswered);
 REJECTS_MISSING(door_state_ahead);
 REJECTS_MISSING(door_state_received);
+REJECTS_MISSING(door_state_changing);
 REJECTS_MISSING(door_position_restored);
 REJECTS_MISSING(encoder_end_inferred);
 REJECTS_MISSING(multi_press);
@@ -106,7 +106,6 @@ REJECTS_MISSING(move_arrived_ms);
 REJECTS_MISSING(move_started_ms);
 REJECTS_MISSING(move_first_steps);
 REJECTS_MISSING(toggle_pending);
-REJECTS_MISSING(encoder_direction_learned);
 REJECTS_MISSING(encoder_direction_known);
 REJECTS_MISSING(encoder_direction_loaded);
 REJECTS_MISSING(correction_goes_way);
@@ -120,13 +119,13 @@ REJECTS(OutputForNotBool, "has_output_for() must return bool", static constexpr 
 REJECTS(UnansweredNotBool, "press_unanswered() must return bool", static int press_unanswered(auto&) { return 0; });
 REJECTS(StateAheadNotState, "door_state_ahead() must return a DoorState", static int door_state_ahead(auto&) { return 0; });
 REJECTS(ReceivedNotState, "door_state_received() must return the DoorState to show", static void door_state_received(auto&, DoorState, bool) { });
+REJECTS(StateChangingWrongResult, "door_state_changing() must return void", static bool door_state_changing(auto&, DoorState, uint32_t) { return false; });
 REJECTS(PositionRestoredWrongResult, "door_position_restored() must return void", static bool door_position_restored(auto&, float) { return false; });
 REJECTS(InferredNotVoid, "encoder_end_inferred() must return void", static bool encoder_end_inferred(auto&, DoorState) { return false; });
 REJECTS(MultiPressNotBool, "multi_press() must return bool", static int multi_press(auto&, DoorAction, DoorAction) { return 0; });
 REJECTS(MovePressNotBool, "move_press_reverses() must return bool", static int move_press_reverses(auto&, float, float) { return 0; });
 REJECTS(StopPressNotBool, "stop_press_reversed() must return bool", static int stop_press_reversed(auto&, DoorState, DoorPending) { return 0; });
 REJECTS(CancelRerunNotVoid, "cancel_rerun() must return void", static bool cancel_rerun(auto&) { return false; });
-REJECTS(DirLearnedWrongResult, "encoder_direction_learned() must return void", static bool encoder_direction_learned(auto&, bool) { return false; });
 REJECTS(DirKnownWrongResult, "encoder_direction_known() must return bool", static int encoder_direction_known(auto&) { return 0; });
 REJECTS(DirLoadedWrongResult, "encoder_direction_loaded() must return void", static bool encoder_direction_loaded(auto&, uint8_t) { return false; });
 REJECTS(StateFirstWrongResult, "encoder_state_first() must return void", static bool encoder_state_first(auto&, DoorState) { return false; });
@@ -155,7 +154,6 @@ REJECTS(MultiPressNoPress, "multi_press() must take the press as well as the com
 REJECTS(StopPressNoNext, "stop_press_reversed() must take what waits behind the STOP", static bool stop_press_reversed(auto&, DoorState) { return false; });
 REJECTS(MovePressNoPosition, "move_press_reverses() must take the position as well as the delta", static bool move_press_reverses(auto&, float) { return false; });
 REJECTS(CancelRerunExtraArg, "cancel_rerun() must take only the door", static void cancel_rerun(auto&, DoorAction) { });
-REJECTS(DirLearnedWrongArgs, "encoder_direction_learned() must take (Door&, bool)", static void encoder_direction_learned(auto&) { });
 REJECTS(DirKnownWrongArgs, "encoder_direction_known() must take (Door&)", static bool encoder_direction_known(auto&, DoorState) { return false; });
 REJECTS(DirLoadedWrongArgs, "encoder_direction_loaded() must take (Door&, uint8_t)", static void encoder_direction_loaded(auto&) { });
 REJECTS(StateFirstWrongArgs, "encoder_state_first() must take (Door&, DoorState)", static void encoder_state_first(auto&) { });
@@ -173,6 +171,9 @@ REJECTS(StartedMsMutableRef, "move_started_ms() must take now by value or const 
 REJECTS(StateFirstMutableRef, "encoder_state_first() must take the state by value or const reference", static void encoder_state_first(auto&, DoorState&) { });
 REJECTS(StateReceivedStateMutableRef, "door_state_received() must take the state by value or const reference", static DoorState door_state_received(auto&, DoorState&, bool) { return DoorState::UNKNOWN; });
 REJECTS(StateReceivedFromOpenerMutableRef, "door_state_received() must take from_opener by value or const reference", static DoorState door_state_received(auto&, DoorState, bool&) { return DoorState::UNKNOWN; });
+REJECTS(StateChangingWrongArgs, "door_state_changing() must take (Door&, DoorState, uint32_t)", static void door_state_changing(auto&, DoorState) { });
+REJECTS(StateChangingStateMutableRef, "door_state_changing() must take the state by value or const reference", static void door_state_changing(auto&, DoorState&, uint32_t) { });
+REJECTS(StateChangingNowMutableRef, "door_state_changing() must take now by value or const reference", static void door_state_changing(auto&, DoorState, uint32_t&) { });
 REJECTS(PositionRestoredWrongArgs, "door_position_restored() must take (Door&, float)", static void door_position_restored(auto&) { });
 REJECTS(PositionRestoredMutableRef, "door_position_restored() must take the position by value or const reference", static void door_position_restored(auto&, float&) { });
 REJECTS(EndInferredMutableRef, "encoder_end_inferred() must take the state by value or const reference", static void encoder_end_inferred(auto&, DoorState&) { });
@@ -183,7 +184,6 @@ REJECTS(MovePressReversesMutableRef, "move_press_reverses() must take delta by v
 REJECTS(MovePressReversesPositionMutableRef, "move_press_reverses() must take the position by value or const reference", static bool move_press_reverses(auto&, float, float&) { return false; });
 REJECTS(StopPressReversedBeforeMutableRef, "stop_press_reversed() must take the state before by value or const reference", static bool stop_press_reversed(auto&, DoorState&, DoorPending) { return false; });
 REJECTS(StopPressReversedMutableRef, "stop_press_reversed() must take the pending action by value or const reference", static bool stop_press_reversed(auto&, DoorState, DoorPending&) { return false; });
-REJECTS(DirLearnedMutableRef, "encoder_direction_learned() must take flipped by value or const reference", static void encoder_direction_learned(auto&, bool&) { });
 REJECTS(DirLoadedMutableRef, "encoder_direction_loaded() must take the saved bits by value or const reference", static void encoder_direction_loaded(auto&, uint8_t&) { });
 REJECTS(CorrectionDirSetWrongArgs, "correction_dir_set() must take (Door&, DoorPending)", static void correction_dir_set(auto&) { });
 REJECTS(CorrectionDirSetMutableRef, "correction_dir_set() must take its DoorPending by value or const reference", static void correction_dir_set(auto&, DoorPending&) { });
@@ -210,13 +210,13 @@ REJECTS(PinObstructionStateMutableRef, "pin_obstruction_state() must take its bo
 REJECTS(UnansweredNotStatic, "press_unanswered() must be static", bool press_unanswered(auto&) { return false; });
 REJECTS(StateAheadNotStatic, "door_state_ahead() must be static", DoorState door_state_ahead(auto&) { return DoorState::UNKNOWN; });
 REJECTS(ReceivedNotStatic, "door_state_received() must be static", DoorState door_state_received(auto&, DoorState, bool) { return DoorState::UNKNOWN; });
+REJECTS(StateChangingNotStatic, "door_state_changing() must be static", void door_state_changing(auto&, DoorState, uint32_t) { });
 REJECTS(PositionRestoredNotStatic, "door_position_restored() must be static", void door_position_restored(auto&, float) { });
 REJECTS(InferredNotStatic, "encoder_end_inferred() must be static", void encoder_end_inferred(auto&, DoorState) { });
 REJECTS(MultiPressNotStatic, "multi_press() must be static", bool multi_press(auto&, DoorAction, DoorAction) { return false; });
 REJECTS(CancelRerunNotStatic, "cancel_rerun() must be static", void cancel_rerun(auto&) { });
 REJECTS(MovePressNotStatic, "move_press_reverses() must be static", bool move_press_reverses(auto&, float, float) { return false; });
 REJECTS(StopPressNotStatic, "stop_press_reversed() must be static", bool stop_press_reversed(auto&, DoorState, DoorPending) { return false; });
-REJECTS(DirLearnedNotStatic, "encoder_direction_learned() must be static", void encoder_direction_learned(auto&, bool) { });
 REJECTS(DirKnownNotStatic, "encoder_direction_known() must be static", bool encoder_direction_known(auto&) { return false; });
 REJECTS(DirLoadedNotStatic, "encoder_direction_loaded() must be static", void encoder_direction_loaded(auto&, uint8_t) { });
 REJECTS(StateFirstNotStatic, "encoder_state_first() must be static", void encoder_state_first(auto&, DoorState) { });
@@ -242,7 +242,6 @@ REJECTS(PinObstructionStateNotStatic, "pin_obstruction_state() must be static", 
 // A flag left out
 REJECTS_MISSING(REPORTS_PRESS_SENT);
 REJECTS_MISSING(REPORTS_STOPS);
-REJECTS_MISSING(LEARNS_ENCODER_DIRECTION);
 
 // A flag that is not a constant: if constexpr cannot read it
 REJECTS(RuntimeFlag, "a flag that is not constexpr must fail the contract", static bool CLOSE_FALLBACK_AS_SENT;);

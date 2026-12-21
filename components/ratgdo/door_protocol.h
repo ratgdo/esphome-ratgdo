@@ -27,7 +27,7 @@ concept DoorProtocolWaits
 // FakeHost), which some hooks are given.
 template <typename T, typename Door>
 concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction action, const DoorAction command, const DoorAction press, const DoorAction cancelled,
-                                   const DoorState state, const DoorState before, const DoorState in_motion, const DoorPending next, const bool from_opener, const bool calibrated, const bool flipped, const float delta,
+                                   const DoorState state, const DoorState before, const DoorState in_motion, const DoorPending next, const bool from_opener, const bool calibrated, const float delta,
                                    const float position, const uint32_t now_ms, uint32_t& expiry_ms, const uint8_t min_calibrated, const int8_t effective_dir, const int16_t steps, const bool obstructed) {
     // A press that sends nothing: the protocol drops what an earlier press left under way
     { protocol.door_press_skipped() } -> std::same_as<void>;
@@ -44,6 +44,9 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // A door state arrived, from the opener or (from_opener false) the encoder count: the state to
     // show for it. The opener's may answer the last press
     { T::door_state_received(door, state, from_opener) } -> std::same_as<DoorState>;
+    // A door state other than the one shown is about to be taken (at now_ms), and door_state still
+    // reads the last one
+    { T::door_state_changing(door, state, now_ms) } -> std::same_as<void>;
     // The cover's saved position was restored at boot
     { T::door_position_restored(door, position) } -> std::same_as<void>;
     // On encoder boards, an end the encoder shows that the opener did not report
@@ -98,9 +101,8 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // A Toggle sent with an action pending: true when the protocol dealt with it, otherwise
     // DoorControl drops it
     { T::toggle_pending(door) } -> std::same_as<bool>;
-    // The encoder direction an opener's report confirmed or flipped (flipped), saved with the
-    // calibration (min_calibrated's direction bits), and loaded at boot
-    { T::encoder_direction_learned(door, flipped) } -> std::same_as<void>;
+    // The encoder's direction, where an opener's reports teach it: saved with the calibration
+    // (min_calibrated's direction bits), and loaded at boot
     { T::encoder_direction_known(door) } -> std::same_as<bool>;
     { T::encoder_direction_loaded(door, min_calibrated) } -> std::same_as<void>;
 
@@ -129,9 +131,6 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // the wait behind a STOP takes the door as stopped
     requires std::same_as<decltype(T::REPORTS_STOPS), const bool>;
     typename std::bool_constant<T::REPORTS_STOPS>;
-    // The opener's reports teach the encoder's direction (set_resolved_door_state())
-    requires std::same_as<decltype(T::LEARNS_ENCODER_DIRECTION), const bool>;
-    typename std::bool_constant<T::LEARNS_ENCODER_DIRECTION>;
 
     // How the hooks depend on each other:
     // The wait behind a STOP is armed as the STOP goes out, by the protocol as it reports the press

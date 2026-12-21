@@ -122,7 +122,7 @@ public:
     // Nothing to read back after an end only the encoder shows
     template <typename Door>
     static void encoder_end_inferred(Door&, DoorState) { }
-    // The encoder direction the opener's reports teach (LEARNS_ENCODER_DIRECTION, secplus_door.h) is
+    // The encoder direction the opener's reports teach (door_state_changing(), secplus_door.h) is
     // not saved
     template <typename Door>
     static void encoder_direction_learned(Door&, bool) { }
