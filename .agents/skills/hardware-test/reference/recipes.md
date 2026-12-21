@@ -248,7 +248,6 @@ Back to the 0x37 panel:
 
 - The fake 0x37 panel reads the door status only every 11.6 s, so wait at least 14 s for a door state
   behind it.
-
 - A toggle sets "door moving" only from a known STOPPED, OPEN or CLOSED state. With a panel that never
   answers from boot the state stays unknown and a Home Assistant toggle changes nothing. Turn
   `set_panel_answers` on for about a minute after boot so ratgdo reads the state, then off before the
@@ -434,7 +433,7 @@ Seen on real Security+ 2.0 openers:
 - **Settings**: 0x402 sets the time (seconds low, high, then 01); 0x408 (00.05.01) turns it off and the
   opener answers 0x09 Disabled. A set from Disabled turns it on again.
 - **Wall controls on the bus**: each sends from its own fixed id family (three prefixes, like the
-  opener's 0x20 / 0x22 / 0x24). Reflashing the ratgdo can leave the wall control unpaired (offline):
+  opener's 0x20 / 0x22 / 0x24; commonly 0x70 / 0x72 / 0x74). Reflashing the ratgdo can leave the wall control unpaired (offline):
   after any flash on an install with one, check that packets from a fixed id other than the opener's
   still appear before reading TTC results. Some wall controls cannot be unpaired by hand, so the
   no-wall-control path can only be tested when a flash happens to drop it: check the bus for the wall
@@ -442,7 +441,8 @@ Seen on real Security+ 2.0 openers:
 - **Why flashing drops it**: on a ratgdo v2.0 the D4 pin glitches at boot, and any flash or reboot can
   unpair a paired wall control (fixed in hardware on v2.5 boards). Flash first, have the wall control
   paired again, then check it answers the countdown-start 0x0a0 before the paired rows. Not every wall
-  control uses the 0x70 family: one answered from `90 44548908`.
+  control sends from the 0x70 family: one answered from `90 44548908`, so look for any fixed id other
+  than the opener's.
 - **A lost Counting report**: the opener's 0x0a1 Counting can arrive garbled (unreadable bytes about
   70 ms after its 0x0a0). Firmware that answers only once it has seen Counting then stays quiet, and the
   opener disables auto close with the door left open. Treat a countdown while Ready or Holding as the
