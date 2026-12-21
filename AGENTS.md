@@ -25,10 +25,13 @@ The bar for "it works" is correspondingly high:
   exceptions. The agent itself almost certainly cannot do
   this; the operator running the agent must. See
   _Pull request rules → Open the PR as a draft_ below.
-- A PR that changes no firmware (only tests, docs, CI or agent
-  skills) has nothing to flash. Its proof is the host test
-  suite, and its Testing section says "No firmware change,
-  nothing to flash" instead of reporting a board test.
+- Firmware is anything that changes the built binary: the
+  component's C++ and Python codegen, and the board and base
+  YAMLs. A PR that changes none of it (only tests, docs, CI,
+  helper scripts or agent skills) has nothing to flash. Its
+  proof is the host test suite, and its Testing section says
+  "No firmware change, nothing to flash" instead of reporting a
+  board test.
 - Python codegen changes (under `components/ratgdo/`) must
   `esphome config <yaml>` cleanly for every affected board YAML,
   not just one. Schema mistakes only surface during config
