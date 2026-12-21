@@ -3,9 +3,9 @@
 #ifdef PROTOCOL_SECPLUSV1
 
 #include "door_control.h"
-#include "door_protocol.h"
 #include "esphome/core/hal.h"
 #include "ratgdo_state.h"
+#include "secplus_door.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -139,9 +139,8 @@ public:
     static void encoder_move_started(Door&) { }
     template <typename Door>
     static void encoder_stopped(Door&) { }
-    // The opener's reports teach the encoder's direction (set_resolved_door_state()); it is not
-    // saved, and no closed end is read from the count
-    static constexpr bool LEARNS_ENCODER_DIRECTION = true;
+    // The encoder direction the opener's reports teach (LEARNS_ENCODER_DIRECTION, secplus_door.h) is
+    // not saved, and no closed end is read from the count
     template <typename Door>
     static void encoder_direction_learned(Door&, bool) { }
     template <typename Door>
@@ -150,7 +149,7 @@ public:
     static void encoder_direction_loaded(Door&, uint8_t) { }
     template <typename Door>
     static bool encoder_off_the_bottom(Door&) { return false; }
-    // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusEncoderDefaults (door_protocol.h)
+    // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusEncoderDefaults (secplus_door.h)
 
     void set_door_moving(bool moving);
     void set_door_state_expiry();

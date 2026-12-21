@@ -3,9 +3,9 @@
 #ifdef PROTOCOL_SECPLUSV2
 
 #include "door_control.h"
-#include "door_protocol.h"
 #include "ratgdo_state.h"
 #include "secplus2_command_queue.h"
+#include "secplus_door.h"
 
 #include <cstdint>
 
@@ -104,9 +104,8 @@ public:
     static void encoder_move_started(Door&) { }
     template <typename Door>
     static void encoder_stopped(Door&) { }
-    // The opener's reports teach the encoder's direction (set_resolved_door_state())
-    static constexpr bool LEARNS_ENCODER_DIRECTION = true;
-    // ... saved with the calibration once learned or changed (flipped), so the next boot knows
+    // The encoder direction the opener's reports teach (LEARNS_ENCODER_DIRECTION, secplus_door.h):
+    // saved with the calibration once learned or changed (flipped), so the next boot knows
     // which end is closed; definitions in secplus2_press_impl.h
     template <typename Door>
     [[gnu::always_inline]] static inline void encoder_direction_learned(Door& door, bool flipped);
@@ -119,7 +118,7 @@ public:
     // tolerance); false while the direction is not known, which end is closed being a guess
     template <typename Door>
     static bool encoder_off_the_bottom(Door& door);
-    // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusEncoderDefaults (door_protocol.h)
+    // The encoder and Toggle hooks Security+ 1.0 and 2.0 share: SecplusEncoderDefaults (secplus_door.h)
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
