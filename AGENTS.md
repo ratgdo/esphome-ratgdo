@@ -20,9 +20,8 @@ proven test cases and how to report results on the PR.
 
 The bar for "it works" is correspondingly high:
 
-- **Every PR that changes firmware, whoever wrote it, must be
-  tested on a real ratgdo board by a human before it leaves
-  draft.** No exceptions. The agent itself almost certainly cannot do
+- **Every PR that changes firmware must be tested on a real
+  ratgdo board by a human before it leaves draft.** No exceptions. The agent itself almost certainly cannot do
   this; the operator running the agent must. See
   _Pull request rules → Open the PR as a draft_ below.
 - A PR that changes no firmware (only tests, docs, CI or
@@ -208,8 +207,7 @@ not the style here.
 
 ### 2. Open the PR as a draft, and leave it that way
 
-Use `gh pr create --draft`. **Every PR, whoever wrote it,
-must be fully reviewed by a human AND, if it changes firmware,
+Use `gh pr create --draft`. **Every PR must be fully reviewed by a human AND, if it changes firmware,
 tested on real ratgdo hardware before it is marked ready out of
 draft, with no exceptions.** This repo ships firmware to physical garage door
 openers; "the code looks right" and "CI builds pass" are not
