@@ -1029,7 +1029,7 @@ def test_reverse_encoder_wall_button_move_after_calibrating_reports_opening(
 ) -> None:
     _calibrate_this_boot(dc, +1, reverse=True, end="OPEN")
     dc.close()
-    _soft_stop_move(dc, 120, +1)
+    dc.soft_stop_steps(120, +1).wait(6000)
     m = dc.mark()
     dc.steps(4, -1, 150)
     assert dc.states(m) == [], dc.trace(m)
@@ -1047,7 +1047,7 @@ def test_close_after_calibrating_reports_closing(dc: Door) -> None:
 def test_reverse_encoder_open_after_calibrating_reports_opening(dc: Door) -> None:
     _calibrate_this_boot(dc, +1, reverse=True, end="OPEN")
     dc.close()
-    _soft_stop_move(dc, 120, +1)
+    dc.soft_stop_steps(120, +1).wait(6000)
     m = dc.mark()
     dc.open().steps(5, -1, 150)
     assert dc.states(m) == ["OPENING"], dc.trace(m)
