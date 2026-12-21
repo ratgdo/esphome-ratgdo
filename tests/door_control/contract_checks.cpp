@@ -483,6 +483,16 @@ struct StopPressReversedMutableRef : Probe<> {
     static bool stop_press_reversed(Door&, DoorState, DoorPending&) { return false; }
 };
 static_assert(!valid<StopPressReversedMutableRef>, "stop_press_reversed() must take the pending action by value or const reference");
+struct DirLearnedMutableRef : Probe<> {
+    template <typename Door>
+    static void encoder_direction_learned(Door&, bool&) { }
+};
+static_assert(!valid<DirLearnedMutableRef>, "encoder_direction_learned() must take flipped by value or const reference");
+struct DirLoadedMutableRef : Probe<> {
+    template <typename Door>
+    static void encoder_direction_loaded(Door&, uint8_t&) { }
+};
+static_assert(!valid<DirLoadedMutableRef>, "encoder_direction_loaded() must take the saved bits by value or const reference");
 struct CorrectionDirSetExtraArg : Probe<> {
     template <typename Door>
     static void correction_dir_set(Door&, DoorState) { }
