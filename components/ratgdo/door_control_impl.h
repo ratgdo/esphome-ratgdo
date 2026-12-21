@@ -7,10 +7,9 @@
 // Besides Host, the code uses these names from outside it, which a unit test has to supply:
 // TAG, the scheduler_ids timeouts, ESP_LOG*, LOG_STR_ARG, DoorState_to_string, DoorAction_to_string,
 // ObstructionState_to_string,
-// millis(), clamp(), round(), DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN, DOOR_STATE_CALLBACK_TIMEOUT, MIN_POSITION_MOVE_MS
-// and RATGDOEncoderSettings. Through Host it also calls ESPHome-shaped members:
-// encoder_sensor_->publish_state(), encoder_pref_.save(), set_timeout(), cancel_timeout() and
-// obstruction_state.
+// millis(), clamp() and round(). Through Host it also calls ESPHome-shaped members:
+// encoder_sensor_->publish_state(), encoder_pref_.save(), set_timeout(), cancel_timeout(),
+// set_interval(), cancel_interval() and obstruction_state.
 //
 // RATGDO_USE_ENCODER and RATGDO_USE_CLOSING_DELAY select code as on the device. No PROTOCOL_ switch
 // does: what a protocol does differently is a hook in its door header (DoorProtocolContract).
@@ -27,6 +26,14 @@ namespace esphome::ratgdo {
 // Grace period for the opener to broadcast a state change after the encoder detects movement.
 // If movement continues without an opener update beyond this threshold, it is attributed to manual operation.
 static constexpr uint32_t PROTOCOL_STALE_MS = 500;
+
+// How long a command queued behind a STOP waits for the door to report it stopped
+// (Security+ 1.0 has its own; Security+ 2.0 waits Secplus2Door::STOP_ANSWER_WAIT_MS instead).
+// Status updates arrive every ~200-400 ms during movement, so 2 seconds gives ample margin.
+static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
+// A position move shorter than this is skipped: its STOP would go out before the opener has taken
+// the move (a Security+ 2.0 press is released after 150 ms, a dry contact pulse lasts 500 ms)
+static constexpr float MIN_POSITION_MOVE_MS = 1000;
 
 // Status read delay after an Open at OPEN or a Close at CLOSED (#298: answered CLOSING only)
 static constexpr float AT_END_STATUS_READ_S = 2;
@@ -1142,6 +1149,79 @@ void DoorControl<Host>::pin_obstruction(const bool obstructed)
         this->host_()->flags_.obstruction_sensor_detected = true;
     }
     this->host_()->obstruction_state = protocol_t<>::pin_obstruction_state(*this->host_(), obstructed);
+}
+
+// The position between the ends, estimated from the time a move takes
+template <typename Host>
+void DoorControl<Host>::schedule_door_position_sync(float update_period)
+{
+    ESP_LOG1(
+        TAG,
+        "Position sync: delta %f, start %f at %lu",
+        this->host_()->door_move_delta, this->host_()->door_start_position,
+        this->host_()->door_start_moving);
+    auto duration = this->host_()->door_move_delta > 0 ? *this->host_()->opening_duration
+                                                       : *this->host_()->closing_duration;
+    if (duration == 0) {
+        return;
+    }
+    this->host_()->position_sync_remaining_ = std::max(static_cast<uint16_t>(1000 * duration / update_period),
+        static_cast<uint16_t>(1));
+    this->host_()->set_interval(INTERVAL_POSITION_SYNC, static_cast<uint32_t>(update_period),
+        [this]() {
+            this->door_position_update();
+            if (--this->host_()->position_sync_remaining_ == 0) {
+                this->host_()->cancel_interval(INTERVAL_POSITION_SYNC);
+            }
+        });
+}
+
+template <typename Host>
+void DoorControl<Host>::door_position_update()
+{
+    if (this->host_()->door_start_moving == 0 || this->host_()->door_start_position == DOOR_POSITION_UNKNOWN || this->host_()->door_move_delta == DOOR_DELTA_UNKNOWN) {
+        return;
+    }
+    auto now = millis();
+    auto duration = this->host_()->door_move_delta > 0 ? *this->host_()->opening_duration
+                                                       : -*this->host_()->closing_duration;
+    if (duration == 0) {
+        return;
+    }
+    auto position = this->host_()->door_start_position + (now - this->host_()->door_start_moving) / (1000 * duration);
+    ESP_LOG1(TAG, "Position update: %f", position);
+    this->host_()->door_position = clamp(position, 0.0f, 1.0f);
+}
+
+template <typename Host>
+void DoorControl<Host>::set_opening_duration(float duration)
+{
+    ESP_LOGD(TAG, "Set opening duration: %.1fs", duration);
+    this->host_()->opening_duration = duration;
+}
+
+template <typename Host>
+void DoorControl<Host>::set_closing_duration(float duration)
+{
+    ESP_LOGD(TAG, "Set closing duration: %.1fs", duration);
+    this->host_()->closing_duration = duration;
+}
+
+template <typename Host>
+void DoorControl<Host>::cancel_position_sync_callbacks()
+{
+    if (this->host_()->door_start_moving != 0) {
+        ESP_LOGD(TAG, "Cancelling position callbacks");
+        this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+        this->host_()->cancel_interval(INTERVAL_POSITION_SYNC);
+
+        this->host_()->door_start_moving = 0;
+        this->host_()->door_start_position = DOOR_POSITION_UNKNOWN;
+        this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
+        // enc_intended_dir_ is not cleared here: this also runs when a move turns around or a press
+        // stops it (freeze_estimate_()), and the command behind that keeps its direction. It ends
+        // with the move, in set_resolved_door_state() at rest or check_encoder_stopped()
+    }
 }
 
 } // namespace esphome::ratgdo

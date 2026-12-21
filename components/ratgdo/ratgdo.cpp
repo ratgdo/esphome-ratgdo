@@ -29,13 +29,6 @@ using namespace protocol;
 
 ESPHOME_LOG_TAG(TAG, "ratgdo");
 static constexpr int SYNC_DELAY = 1000;
-// How long a command queued behind a STOP waits for the door to report it stopped
-// (Security+ 1.0 has its own; Security+ 2.0 waits Secplus2Door::STOP_ANSWER_WAIT_MS instead).
-// Status updates arrive every ~200-400 ms during movement, so 2 seconds gives ample margin.
-static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
-// A position move shorter than this is skipped: its STOP would go out before the opener has taken
-// the move (a Security+ 2.0 press is released after 150 ms, a dry contact pulse lasts 500 ms)
-static constexpr float MIN_POSITION_MOVE_MS = 1000;
 
 using namespace scheduler_ids;
 } // namespace esphome::ratgdo
@@ -315,57 +308,6 @@ void RATGDOComponent::received(const BatteryState battery_state)
         LOG_STR_ARG(BatteryState_to_string(battery_state)));
 }
 
-void RATGDOComponent::schedule_door_position_sync(float update_period)
-{
-    ESP_LOG1(
-        TAG,
-        "Position sync: delta %f, start %f at %lu",
-        this->door_move_delta, this->door_start_position,
-        this->door_start_moving);
-    auto duration = this->door_move_delta > 0 ? *this->opening_duration
-                                              : *this->closing_duration;
-    if (duration == 0) {
-        return;
-    }
-    this->position_sync_remaining_ = std::max(static_cast<uint16_t>(1000 * duration / update_period),
-        static_cast<uint16_t>(1));
-    set_interval(INTERVAL_POSITION_SYNC, static_cast<uint32_t>(update_period),
-        [this]() {
-            this->door_position_update();
-            if (--this->position_sync_remaining_ == 0) {
-                cancel_interval(INTERVAL_POSITION_SYNC);
-            }
-        });
-}
-
-void RATGDOComponent::door_position_update()
-{
-    if (this->door_start_moving == 0 || this->door_start_position == DOOR_POSITION_UNKNOWN || this->door_move_delta == DOOR_DELTA_UNKNOWN) {
-        return;
-    }
-    auto now = millis();
-    auto duration = this->door_move_delta > 0 ? *this->opening_duration
-                                              : -*this->closing_duration;
-    if (duration == 0) {
-        return;
-    }
-    auto position = this->door_start_position + (now - this->door_start_moving) / (1000 * duration);
-    ESP_LOG1(TAG, "Position update: %f", position);
-    this->door_position = clamp(position, 0.0f, 1.0f);
-}
-
-void RATGDOComponent::set_opening_duration(float duration)
-{
-    ESP_LOGD(TAG, "Set opening duration: %.1fs", duration);
-    this->opening_duration = duration;
-}
-
-void RATGDOComponent::set_closing_duration(float duration)
-{
-    ESP_LOGD(TAG, "Set closing duration: %.1fs", duration);
-    this->closing_duration = duration;
-}
-
 #ifdef RATGDO_USE_DISTANCE_SENSOR
 void RATGDOComponent::set_target_distance_measurement(int16_t distance)
 {
@@ -549,24 +491,6 @@ void RATGDOComponent::sync()
         this->protocol_.set_close_limit(this->dry_contact_close_sensor_->state);
     }
 #endif
-}
-
-void RATGDOComponent::cancel_position_sync_callbacks()
-{
-    if (this->door_start_moving != 0) {
-        ESP_LOGD(TAG, "Cancelling position callbacks");
-        this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
-        cancel_interval(INTERVAL_POSITION_SYNC);
-
-        this->door_start_moving = 0;
-        this->door_start_position = DOOR_POSITION_UNKNOWN;
-        this->door_move_delta = DOOR_DELTA_UNKNOWN;
-        // enc_intended_dir_ is intentionally NOT cleared here.
-        // It persists until the direction is confirmed (first correct-direction encoder
-        // tick clears it) or the door reaches the commanded boundary (received(OPEN/CLOSED)).
-        // Clearing it here was wiping intent set by a close/open command that arrived
-        // just before the door came to rest.
-    }
 }
 
 void RATGDOComponent::light_on()

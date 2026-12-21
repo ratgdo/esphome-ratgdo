@@ -15,6 +15,24 @@ inline constexpr bool ENCODER_FITTED = true;
 inline constexpr bool ENCODER_FITTED = false;
 #endif
 
+// door_position, door_start_position and door_move_delta before anything is known
+const float DOOR_POSITION_UNKNOWN = -1.0;
+const float DOOR_DELTA_UNKNOWN = -2.0;
+
+#ifdef RATGDO_USE_ENCODER
+// Calibration data persisted in NVS.
+// int16_t is sufficient: typical travel is 12-18 pulses so even with decades
+// of floating-bound drift the values stay well within ±32767.
+struct __attribute__((packed)) RATGDOEncoderSettings {
+    int16_t min;
+    int16_t max;
+    int16_t last;
+    uint8_t min_calibrated; // with the direction Security+ 2.0 learned (DoorControl::ENC_SAVED_*)
+    uint8_t max_calibrated;
+};
+static_assert(sizeof(RATGDOEncoderSettings) == 8, "the saved calibration keeps its layout");
+#endif
+
 // What DoorControl waits for after it sent a STOP. A STOP is only answered when the door reports
 // its next state (on encoder builds, when the stopped watchdog fires); until then:
 //   STOP      another Stop is dropped: on single-button openers a second pulse restarts the door
@@ -64,6 +82,16 @@ public:
         this->host_()->door_position = position;
         protocol_t<>::door_position_restored(*this->host_(), position);
     }
+
+    // How long a full move takes, in seconds, learned or set by the number entities; 0 for unknown
+    void set_opening_duration(float duration);
+    void set_closing_duration(float duration);
+    // Estimate the position every update_period ms for as long as the move should take
+    void schedule_door_position_sync(float update_period = 500);
+    // The estimate now, from door_start_position and the time since door_start_moving
+    void door_position_update();
+    // The move is over: no more estimates, and no STOP for a position move
+    void cancel_position_sync_callbacks();
 
     // An obstruction state the opener reported: shown only until the beam pin is detected
     void received(const ObstructionState obstruction_state);

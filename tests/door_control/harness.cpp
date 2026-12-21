@@ -1,11 +1,5 @@
 // Builds DoorControl (components/ratgdo/door_control*.h) against a fake host so pytest can drive it
-// through ctypes. The fake host mirrors the members of RATGDOComponent that DoorControl uses. A few
-// things are copies, because their originals live in files that need ESPHome; keep them in step:
-//   DOOR_POSITION_UNKNOWN, DOOR_DELTA_UNKNOWN, PAIRED_DEVICES_UNKNOWN,
-//   RATGDOEncoderSettings                                              ratgdo.h
-//   DOOR_STATE_CALLBACK_TIMEOUT (also secplus1.cpp), door_position_update,
-//   schedule_door_position_sync, cancel_position_sync_callbacks,
-//   the duration setters                                               ratgdo.cpp
+// through ctypes. The fake host mirrors the members of RATGDOComponent that DoorControl uses.
 // The protocol is the real Secplus1Door (secplus1_door*.h) on Security+ 1.0 builds, where every byte
 // it would send to the opener is an event, and the real DryContactDoor (dry_contact_door*.h) on dry
 // contact builds, where every pin it drives is an event, and the real Secplus2Door with Secplus2Ttc
@@ -102,21 +96,6 @@ namespace ratgdo {
     void log_once_callbacks_overflow(uint8_t max) { event("log E once callbacks overflow (max %u)", max); }
 
     ESPHOME_LOG_TAG(TAG, "ratgdo");
-
-    const float DOOR_POSITION_UNKNOWN = -1.0;
-    [[maybe_unused]] const uint8_t PAIRED_DEVICES_UNKNOWN = 0xFF; // Security+ 2.0 sync
-    const float DOOR_DELTA_UNKNOWN = -2.0;
-
-    static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
-    static constexpr float MIN_POSITION_MOVE_MS = 1000;
-
-    struct __attribute__((packed)) RATGDOEncoderSettings {
-        int16_t min;
-        int16_t max;
-        int16_t last;
-        uint8_t min_calibrated;
-        uint8_t max_calibrated;
-    };
 
     namespace scheduler_ids {
         enum : uint32_t {
@@ -377,6 +356,7 @@ namespace ratgdo {
         void publish_state(float) { }
     };
 
+#ifdef RATGDO_USE_ENCODER
     struct FakePreference {
         void save(const RATGDOEncoderSettings* s)
         {
@@ -384,6 +364,7 @@ namespace ratgdo {
                 s->max_calibrated);
         }
     };
+#endif
 
     struct Timer {
         static constexpr uint32_t ANONYMOUS = 0;
@@ -740,55 +721,6 @@ namespace ratgdo {
 #endif
         }
         void query_openings() { }
-        void schedule_door_position_sync(float update_period = 500)
-        {
-            auto duration = this->door_move_delta > 0 ? *this->opening_duration : *this->closing_duration;
-            if (duration == 0) {
-                return;
-            }
-            this->position_sync_remaining_ = std::max(static_cast<uint16_t>(1000 * duration / update_period),
-                static_cast<uint16_t>(1));
-            this->set_interval(INTERVAL_POSITION_SYNC, static_cast<uint32_t>(update_period), [this]() {
-                this->door_position_update();
-                if (--this->position_sync_remaining_ == 0) {
-                    this->cancel_interval(INTERVAL_POSITION_SYNC);
-                }
-            });
-        }
-        void cancel_position_sync_callbacks()
-        {
-            if (this->door_start_moving != 0) {
-                ESP_LOGD(TAG, "Cancelling position callbacks");
-                this->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
-                this->cancel_interval(INTERVAL_POSITION_SYNC);
-                this->door_start_moving = 0;
-                this->door_start_position = DOOR_POSITION_UNKNOWN;
-                this->door_move_delta = DOOR_DELTA_UNKNOWN;
-            }
-        }
-        void door_position_update()
-        {
-            if (this->door_start_moving == 0 || this->door_start_position == DOOR_POSITION_UNKNOWN || this->door_move_delta == DOOR_DELTA_UNKNOWN) {
-                return;
-            }
-            auto now = millis();
-            auto duration = this->door_move_delta > 0 ? *this->opening_duration : -*this->closing_duration;
-            if (duration == 0) {
-                return;
-            }
-            auto position = this->door_start_position + (now - this->door_start_moving) / (1000 * duration);
-            this->door_position = clamp(position, 0.0f, 1.0f);
-        }
-        void set_opening_duration(float duration)
-        {
-            ESP_LOGD(TAG, "Set opening duration: %.1fs", duration);
-            this->opening_duration = duration;
-        }
-        void set_closing_duration(float duration)
-        {
-            ESP_LOGD(TAG, "Set closing duration: %.1fs", duration);
-            this->closing_duration = duration;
-        }
 
     private:
         std::vector<Timer> timers_;
