@@ -410,6 +410,7 @@ namespace ratgdo {
             this->protocol_.host = this;
             this->protocol_.ratgdo_ = this;
             this->door_state.subscribe([](DoorState s) { event("state %s", DoorState_to_string(s)); });
+            this->obstruction_state.subscribe([](ObstructionState s) { event("obstruction %s", ObstructionState_to_string(s)); });
 #ifdef PROTOCOL_SECPLUSV2
             // Seconds as published: -1 for unknown
             auto seconds_or_minus_one = [](uint16_t s) { return s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s); };
@@ -469,6 +470,8 @@ namespace ratgdo {
         single_observable<uint32_t> closing_delay { 0 };
 #endif
         observable<DoorState, 1> door_state { DoorState::UNKNOWN };
+        // What the obstruction sensor shows; each change is an "obstruction" event
+        single_observable<ObstructionState> obstruction_state { ObstructionState::UNKNOWN };
 #ifdef PROTOCOL_SECPLUSV2
         // What a Security+ 2.0 sync asks for
         single_observable<uint16_t> openings { 0 };
@@ -496,6 +499,9 @@ namespace ratgdo {
         float door_move_delta { DOOR_DELTA_UNKNOWN };
         single_observable<MotorState> motor_state { MotorState::UNKNOWN };
         DoorPending door_pending_ { DoorPending::NONE };
+#ifdef PROTOCOL_SECPLUSV1
+        uint16_t obstruction_opener_ms_ { 0 };
+#endif
 #ifdef PROTOCOL_SECPLUSV2
         DoorPressSent door_press_ { };
 #endif
@@ -509,6 +515,10 @@ namespace ratgdo {
             uint8_t obstruction_sensor_detected : 1;
             uint8_t move_to_position : 1;
             uint8_t status_read_armed : 1;
+#ifdef PROTOCOL_SECPLUSV1
+            uint8_t obstruction_pin : 1;
+            uint8_t obstruction_opener : 1;
+#endif
 #ifdef PROTOCOL_SECPLUSV2
             ClosedMark closed_mark : 2;
 #endif
@@ -667,7 +677,12 @@ namespace ratgdo {
             this->lock_state = s;
 #endif
         }
-        void received(ObstructionState s) { event("received obstruction %s", ObstructionState_to_string(s)); }
+        // A "received" event as well, before DoorControl handles it
+        void received(ObstructionState s)
+        {
+            event("received obstruction %s", ObstructionState_to_string(s));
+            DoorControl<FakeHost>::received(s);
+        }
         void received(LearnState s) { event("received learn %s", LearnState_to_string(s)); }
         void received(ButtonState s) { event("received button %s", ButtonState_to_string(s)); }
         void received(MotionState s) { event("received motion %s", MotionState_to_string(s)); }
@@ -953,11 +968,23 @@ void dc_received(FakeHost* h, int state)
 {
     h->received(static_cast<DoorState>(state));
 }
+// A beam pin reading, as obstruction_loop() passes it on
+void dc_pin_obstruction(FakeHost* h, int obstructed) { h->pin_obstruction(obstructed); }
+// One obstruction check, as obstruction_loop() makes it every 50 ms: line_high is what the line
+// reads when no pulse came. Whether the sensor read asleep
+int dc_obstruction_check(FakeHost* h, int beam_break, uint32_t pulses, int awake, int line_high)
+{
+    return h->obstruction_check(beam_break, pulses, awake, esphome::millis(), [line_high]() { return line_high != 0; });
+}
+// The obstruction state shown
+const char* dc_obstruction(FakeHost* h) { return ObstructionState_to_string(*h->obstruction_state); }
 
 #ifdef PROTOCOL_SECPLUSV1
 // A QUERY_DOOR_STATUS response from a Security+ 1.0 opener
 void dc_sp1_status(FakeHost* h, int resp) { h->protocol_.door_status_received(static_cast<uint8_t>(resp)); }
 void dc_sp1_set_0x37_panel(FakeHost* h, int on) { h->protocol_.flags_.is_0x37_panel = on; }
+// How long the opener's OBSTRUCTED answer to 0x39 counts without a new one
+uint32_t dc_sp1_opener_fresh_ms() { return esphome::ratgdo::DoorControl<esphome::ratgdo::FakeHost>::OPENER_FRESH_MS; }
 int dc_sp1_door_moving(FakeHost* h) { return h->protocol_.flags_.door_moving; }
 // A command read from the bus: a request byte and, for the queries, the opener's response
 void dc_sp1_rx(FakeHost* h, int req, int resp)

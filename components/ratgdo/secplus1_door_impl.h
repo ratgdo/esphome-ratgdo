@@ -226,6 +226,8 @@ void Secplus1Door<Host>::start_wall_panel_search()
     this->host_()->door_state = DoorState::UNKNOWN;
     this->host_()->light_state = LightState::UNKNOWN;
     this->host_()->scheduler_->cancel_timeout(this->parent_(), TIMEOUT_WALL_PANEL_EMULATION);
+    // No 0x39 poll goes out while the search runs, so the opener's answer would not be renewed
+    this->parent_()->drop_opener_obstruction();
     this->wall_panel_emulation();
 }
 
@@ -257,7 +259,10 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
         });
         return;
     } else if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
-        if (index < 15 || !this->host_()->do_transmit_if_pending()) {
+        if (index >= 15 && this->host_()->do_transmit_if_pending()) {
+            // A queued byte took the poll's slot: the opener's last 0x39 answer counts until the poll goes out
+            this->parent_()->opener_poll_deferred();
+        } else {
 #ifdef USE_ESP8266
             this->host_()->transmit_byte(progmem_read_byte(&secplus1_states[index]));
 #else
@@ -326,7 +331,11 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
     } else if (cmd.req == CommandType::QUERY_DOOR_STATUS) {
         this->door_status_received(cmd.resp);
     } else if (cmd.req == CommandType::QUERY_DOOR_STATUS_0x37) {
-        this->host_()->flags_.is_0x37_panel = true;
+        if (!this->host_()->flags_.is_0x37_panel) {
+            this->host_()->flags_.is_0x37_panel = true;
+            // The opener's answer from before no longer comes every cycle
+            this->parent_()->drop_opener_obstruction();
+        }
         this->host_()->drop_cancelled_();
         auto cmd = this->host_()->pending_tx();
         if (cmd && cmd.value() == CommandType::TOGGLE_LOCK_PRESS) {
@@ -355,7 +364,12 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
         }
     } else if (cmd.req == CommandType::OBSTRUCTION) {
         ObstructionState obstruction_state = cmd.resp == 0 ? ObstructionState::CLEAR : ObstructionState::OBSTRUCTED;
-        this->parent_()->received(obstruction_state);
+        if (this->host_()->flags_.is_0x37_panel) {
+            // not known to poll 0x39 every cycle: a fallback until the beam pin is detected
+            this->parent_()->received(obstruction_state);
+        } else {
+            this->parent_()->opener_obstruction(obstruction_state);
+        }
     } else if (cmd.req == CommandType::TOGGLE_LIGHT_PRESS) {
 #ifndef USE_ESP8266
         // The ESP32 UART reads back ratgdo's own press (the ESP8266 drops its echoes in read_command())
