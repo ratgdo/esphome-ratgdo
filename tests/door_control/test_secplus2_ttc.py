@@ -7,6 +7,7 @@ from __future__ import annotations
 import pytest
 
 from .door import (
+    GET_OPENINGS,
     HOLD_TOGGLE_PACKET as HOLD_TOGGLE,
     OPEN,
     TTC_DISABLED,
@@ -28,19 +29,15 @@ REPLY_MS = 100
 def ttc_packets(door: Door, mark: int, start: int) -> list[str]:
     """The TTC packets sent since mark, as "<ms after start> <packet>" without the code."""
     return [
-        f"{e.t - start} {e.text.rsplit(' code=', 1)[0]}"
-        for e in door.since(mark, "tx")
-        if e.text.startswith("TTC_")
+        p
+        for p in door.timed_transmits(mark, codes=False, start=start)
+        if p.split(" ", 1)[1].startswith("TTC_")
     ]
 
 
 def names(door: Door, mark: int) -> list[str]:
     """TTC packets sent since `mark`, without their times."""
     return [p for p in door.transmits(mark, codes=False) if p.startswith("TTC_")]
-
-
-def published(door: Door, mark: int) -> list[str]:
-    return [e.text for e in door.since(mark, "publish")]
 
 
 def hold(door: Door, on: bool, reply: int) -> Door:
@@ -63,7 +60,7 @@ def test_hold_request_sends_one_toggle(sp2: Door, state: int, on: bool) -> None:
     hold(sp2, on, state).wait(1000)
     assert ttc_packets(sp2, m, t0) == [f"0 {QUERY}", f"150 {HOLD_TOGGLE}"]
     # The switch only follows what the opener reports
-    assert published(sp2, m) == []
+    assert sp2.published(m) == []
 
 
 @pytest.mark.parametrize(
@@ -86,7 +83,7 @@ def test_hold_request_that_matches_the_reply_sends_no_toggle(
     m, t0 = sp2.mark(), sp2.now
     hold(sp2, on, reply).wait(60000)
     assert ttc_packets(sp2, m, t0) == [f"0 {QUERY}"]
-    assert published(sp2, m) == shown
+    assert sp2.published(m) == shown
 
 
 def test_hold_without_a_state_reply_is_refused(sp2: Door) -> None:
@@ -99,7 +96,7 @@ def test_hold_without_a_state_reply_is_refused(sp2: Door) -> None:
         f"10000 {QUERY}",
     ]
     assert sp2.log_texts("TTC hold", m) == ["W TTC hold not sent: no TTC state reply"]
-    assert published(sp2, m) == ["ttc Counting"]
+    assert sp2.published(m) == ["ttc Counting"]
 
 
 def test_hold_released_at_the_wall_is_found_by_the_query(sp2: Door) -> None:
@@ -125,7 +122,7 @@ def test_hold_refused_until_ttc_is_enabled(sp2: Door, state: int, label: str) ->
     m = sp2.mark()
     sp2.ttc_hold(True).wait(60000)
     assert sp2.transmits(m) == []
-    assert published(sp2, m) == [f"ttc {label}"]
+    assert sp2.published(m) == [f"ttc {label}"]
     assert sp2.log_texts(" TTC ", m) == [f"W TTC hold not sent: TTC state is {label}"]
 
 
@@ -139,7 +136,7 @@ def test_hold_is_followed_by_a_quick_state_query(sp2: Door) -> None:
     assert ttc_packets(sp2, m, t0) == expected
     sp2.ttc_state(HOLDING).wait(60000)
     assert ttc_packets(sp2, m, t0) == expected
-    assert published(sp2, m) == ["ttc Holding"]
+    assert sp2.published(m) == ["ttc Holding"]
 
 
 def test_sync_ttc_query_retried_while_unanswered(sp2: Door) -> None:
@@ -232,7 +229,7 @@ def test_hold_not_confirmed_is_logged(sp2: Door) -> None:
     assert sp2.log_texts(" TTC ", m) == [
         "W TTC hold ON not confirmed: the opener reports Counting"
     ]
-    assert published(sp2, m) == ["ttc Counting"]
+    assert sp2.published(m) == ["ttc Counting"]
 
 
 def test_unanswered_queries_after_a_toggle_are_logged_once(sp2: Door) -> None:
@@ -292,7 +289,7 @@ def test_toggle_dropped_by_a_stuck_line_ends_the_request(sp2: Door) -> None:
     m = sp2.mark()
     hold(sp2, True, COUNTING).line_busy().wait(11000)
     assert sp2.log_texts(" TTC ", m) == ["W TTC hold toggle dropped"]
-    assert published(sp2, m) == ["ttc Counting"]
+    assert sp2.published(m) == ["ttc Counting"]
     sp2.line_busy(False)
     m = sp2.mark()
     hold(sp2, True, COUNTING).wait(1000)
@@ -348,7 +345,7 @@ def test_undecoded_reply_ends_the_hold_request(
     assert sp2.log_texts(" TTC ", m) == [
         "W TTC hold request ended: unknown TTC state 0x05"
     ]
-    assert published(sp2, m) == ["ttc Counting"]
+    assert sp2.published(m) == ["ttc Counting"]
 
 
 @pytest.mark.parametrize(
@@ -392,3 +389,8 @@ def test_report_waits_unread_while_a_release_waits_for_the_line(sp2: Door) -> No
         release_packet(OPEN),
         HOLD_TOGGLE,
     ]
+
+
+def test_sp2_arrive_refuses_a_type_the_harness_does_not_model(sp2: Door) -> None:
+    with pytest.raises(ValueError, match="does not model"):
+        sp2.sp2_arrive(GET_OPENINGS)
