@@ -109,6 +109,10 @@ def test_opener_model_reverses_at_the_limit() -> None:
     ]
 
 
+# When a press that waited for the one before it goes out: that press's release, then the gap
+NEXT_PRESS_MS = PRESS_MS + PRESS_RELEASE_MS
+
+
 def test_stop_while_the_close_press_is_held_stops_the_door(dry: Door) -> None:
     """#822: the Close reverses a door stopped mid-close, and a Stop 300 ms later, while the
     Close's 500 ms pulse still holds tx high, must reach the opener as a second press, before
@@ -126,12 +130,12 @@ def test_stop_while_the_close_press_is_held_stops_the_door(dry: Door) -> None:
 
 
 def test_stop_after_the_close_press_released_stops_the_door(dry: Door) -> None:
-    """The control for #822: a Stop 550 ms after the Close, once its pulse has released, is a
-    second press and stops the door before it reaches the open limit.
+    """The control for #822: a Stop once the Close's pulse has released and the line has been
+    low PRESS_RELEASE_MS is a second press and stops the door before it reaches the open limit.
     """
     stopped_mid_close(dry)
     m = dry.mark()
-    dry.close().wait(550).stop().wait(PRESSES_SETTLE_MS - 550)
+    dry.close().wait(NEXT_PRESS_MS).stop().wait(PRESSES_SETTLE_MS - NEXT_PRESS_MS)
     presses = opener_presses(dry, m)
     assert len(presses) == 2, dry.trace(m)
     assert presses[1] - presses[0] < OPEN_ARRIVAL_MS, dry.trace(m)
@@ -177,10 +181,6 @@ def tx_writes(d: Door, mark: int, start: int) -> list[tuple[int, str]]:
         for e in d.pins(mark)
         if e.text.startswith("tx ")
     ]
-
-
-# When a press that waited for the one before it goes out: that press's release, then the gap
-NEXT_PRESS_MS = PRESS_MS + PRESS_RELEASE_MS
 
 
 def test_command_while_a_press_is_held_goes_out_after_the_release(dry: Door) -> None:
