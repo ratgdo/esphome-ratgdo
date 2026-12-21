@@ -23,7 +23,7 @@ concept DoorProtocolWaits
 // another's behaviour by leaving one out. A new hook in DoorControl is added here as well. Door is
 // the host DoorControl runs in (RATGDOComponent, the harness's FakeHost), which some hooks are given.
 template <typename T, typename Door>
-concept DoorProtocolContract = requires(T protocol, DoorAction action, Door& door, DoorState state, bool from_opener, DoorPending next, float position) {
+concept DoorProtocolContract = requires(T protocol, DoorAction action, Door& door, DoorState state, bool from_opener, DoorPending next, float position, uint32_t& expiry_ms) {
     // A press that sends nothing: the protocol drops what an earlier press left under way
     { protocol.door_press_skipped() } -> std::same_as<void>;
     // Whether OPEN or CLOSE drives an opener input of its own; otherwise a press is the one button
@@ -52,6 +52,20 @@ concept DoorProtocolContract = requires(T protocol, DoorAction action, Door& doo
     // The STOP DoorControl sent for a command to wait behind reversed the door at once (its state
     // no longer `state`): true when nothing waits behind it
     { T::stop_press_reversed(door, state, next) } -> std::same_as<bool>;
+    // Before DoorControl arms the wait behind a STOP (its expiry in ms, which the protocol may
+    // lengthen): true when the protocol ends the wait itself and no expiry is armed
+    { T::stop_wait_on_encoder(door, expiry_ms) } -> std::same_as<bool>;
+    // by reference: a copy would lose the lengthening
+    requires !requires(const uint32_t& fixed_ms) { T::stop_wait_on_encoder(door, fixed_ms); };
+    // A command already moving the door its way set the direction to correct to
+    { T::correction_dir_set(door) } -> std::same_as<void>;
+    // A press called off unsent while the door moves
+    { T::press_called_off_moving(door) } -> std::same_as<void>;
+    // The door stopped with a Close waiting behind the STOP: true when the protocol sent the Close
+    { T::close_after_stop(door) } -> std::same_as<bool>;
+    // The encoder's first step of a move, and its stopped watchdog firing
+    { T::encoder_move_started(door) } -> std::same_as<void>;
+    { T::encoder_stopped(door) } -> std::same_as<void>;
 
     // A Close is sent as CLOSE, and the protocol picks its TOGGLE fallback as it goes out
     // (Secplus2Door::door_press_due()); otherwise close_action_() picks it before it is sent
@@ -68,11 +82,6 @@ concept DoorProtocolContract = requires(T protocol, DoorAction action, Door& doo
     // DOOR_STATE_CALLBACK_TIMEOUT
     requires std::same_as<decltype(T::STOP_WAIT_FROM_SEND), const bool>;
     typename std::bool_constant<T::STOP_WAIT_FROM_SEND>;
-    // With an encoder fitted it is the only door state source, so its stopped watchdog ends
-    // every move and the wait behind a STOP lasts as long as the door can coast. Read only on
-    // encoder builds
-    requires std::same_as<decltype(T::ENCODER_ONLY_SOURCE), const bool>;
-    typename std::bool_constant<T::ENCODER_ONLY_SOURCE>;
     // Something reports a door that stopped mid-travel; otherwise (limit switches) the end of
     // the wait behind a STOP takes the door as stopped
     requires std::same_as<decltype(T::REPORTS_STOPS), const bool>;
@@ -89,9 +98,6 @@ concept DoorProtocolContract = requires(T protocol, DoorAction action, Door& doo
     // The wait behind a STOP is armed as the STOP goes out, by the protocol as it reports the press
     // sent: a protocol that waits from the send must report the presses it sends
     requires !T::STOP_WAIT_FROM_SEND || T::REPORTS_PRESS_SENT;
-    // A door that stops mid-travel with nothing to report it can only be a dry contact board
-    // without an encoder; with an encoder fitted it is the only source, and it reports stops
-    requires !T::ENCODER_ONLY_SOURCE || !ENCODER_FITTED || T::REPORTS_STOPS;
 } && DoorProtocolWaits<T>;
 
 } // namespace esphome::ratgdo

@@ -56,8 +56,6 @@ public:
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
     // How long what waits behind a STOP waits for the door to rest: past the STOP's answer window
     static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
-    // The opener reports the door's state; an encoder only adds the count
-    static constexpr bool ENCODER_ONLY_SOURCE = false;
     // The opener reports a door that stopped mid-travel
     static constexpr bool REPORTS_STOPS = true;
     // An opener stopped at the closed limit before its motor started answers STOPPED there until
@@ -91,6 +89,20 @@ public:
     static constexpr bool move_press_reverses(Door&, float, float) { return false; }
     template <typename Door>
     static constexpr bool stop_press_reversed(Door&, DoorState, DoorPending) { return false; }
+    // Nothing of dry contact's: the opener reports its stops, and there is no press direction to
+    // keep for the encoder
+    template <typename Door>
+    static constexpr bool stop_wait_on_encoder(Door&, uint32_t&) { return false; }
+    template <typename Door>
+    static void correction_dir_set(Door&) { }
+    template <typename Door>
+    static void press_called_off_moving(Door&) { }
+    template <typename Door>
+    static constexpr bool close_after_stop(Door&) { return false; }
+    template <typename Door>
+    static void encoder_move_started(Door&) { }
+    template <typename Door>
+    static void encoder_stopped(Door&) { }
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;

@@ -54,12 +54,9 @@ public:
     static constexpr bool REPORTS_PRESS_SENT = true;
     // The wait behind a STOP starts when DoorControl queues what waits
     static constexpr bool STOP_WAIT_FROM_SEND = false;
-    // Both from ENCODER_FITTED, the one switch for it. With an encoder (no limit switches) it is
-    // the only door state source, and its stopped watchdog ends every move and reports a door
-    // that stopped mid-travel. Without one, limit switches report only the ends: DoorControl
-    // takes the door as stopped when the wait behind a STOP ends, and ENCODER_ONLY_SOURCE is
-    // never read
-    static constexpr bool ENCODER_ONLY_SOURCE = ENCODER_FITTED;
+    // With an encoder (no limit switches) it is the only door state source, and its stopped
+    // watchdog reports a door that stopped mid-travel. Without one, limit switches report only the
+    // ends: DoorControl takes the door as stopped when the wait behind a STOP ends
     static constexpr bool REPORTS_STOPS = ENCODER_FITTED;
     // The closed limit or the encoder shows CLOSED: no mark of whether the door left it
     static constexpr bool CLOSED_MARK = false;
@@ -122,6 +119,29 @@ public:
         }
         return false;
     }
+    // The hooks below follow ENCODER_FITTED. With an encoder (no limit switches) it is the only door
+    // state source, and its stopped watchdog ends every move and reports a door that stopped
+    // mid-travel. Without one, limit switches report only the ends (definitions in
+    // dry_contact_presses_impl.h).
+    // Before DoorControl arms the wait behind a STOP (expiry_ms): true when no expiry is armed, as
+    // the stopped watchdog ends the move
+    template <typename Door>
+    [[gnu::always_inline]] static inline bool stop_wait_on_encoder(Door& door, uint32_t& expiry_ms);
+    // A command already moving the door its way set the direction to correct to
+    template <typename Door>
+    [[gnu::always_inline]] static inline void correction_dir_set(Door& door);
+    // A press called off unsent while the door moves
+    template <typename Door>
+    [[gnu::always_inline]] static inline void press_called_off_moving(Door& door);
+    // The door stopped with a Close waiting behind the STOP: true when this sent the Close
+    template <typename Door>
+    [[gnu::always_inline]] static inline bool close_after_stop(Door& door);
+    // The encoder's first step of a move
+    template <typename Door>
+    [[gnu::always_inline]] static inline void encoder_move_started(Door& door);
+    // The encoder's stopped watchdog fired: the door is at rest
+    template <typename Door>
+    [[gnu::always_inline]] static inline void encoder_stopped(Door& door);
     // A press went out, at once or once the one before it released: what it does to the door is
     // recorded and its timers start now, so one called off unsent leaves nothing to undo
     template <typename Door>
