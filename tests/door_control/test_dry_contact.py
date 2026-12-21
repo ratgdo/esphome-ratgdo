@@ -1030,6 +1030,44 @@ def test_a_reversal_that_calls_off_a_stop_still_learns_the_open_end(dc: Door) ->
     assert dc.states(m) == ["CLOSING", "OPENING", "OPEN"], dc.trace(m)
 
 
+@pytest.mark.parametrize("controls", [False, True], ids=["one_button", "discrete"])
+def test_a_reversal_that_calls_off_a_waiting_open_still_learns_the_open_end(
+    dc: Door, controls: bool
+) -> None:
+    """As above with an Open waiting for the Close press instead of a Stop, by the single button
+    or the opener's own Open input: the Open called off never went out, so the reversal up to the
+    open end reads OPENING, then OPEN, never STOPPED, and learns that end."""
+    dc.load(0, 0, 10, True, False)
+    dc.obstruction_sensor().discrete_pins(controls)
+    m = dc.mark()
+    dc.close().steps(6, -1, 100).wait(50).steps(1, -1).wait(10).open()
+    dc.wait(20).trip_obstruction()
+    dc.wait(30).steps(4, +1, 150)
+    for gap in (300, 500):
+        dc.wait(gap - 1).steps(1, +1)
+    dc.wait(6000)
+    assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+    assert dc.calibration == (0, 9, 9, True, True), dc.trace(m)
+    assert dc.states(m) == ["CLOSING", "OPENING", "OPEN"], dc.trace(m)
+
+
+def test_an_open_waiting_for_the_close_press_reverses_and_learns_the_open_end(
+    dc: Door,
+) -> None:
+    """The Open waiting for the Close press goes out by the opener's own Open input once that
+    press releases (the beam clear) and sends the door up: the press counts as a possible stop
+    only for the encoder's coast after it, so the door that runs up to the open end, slowing into
+    it, and stops there by itself reads OPEN and learns that end."""
+    dc.load(0, 0, 60, True, False)
+    dc.obstruction_sensor().discrete_pins()
+    m = dc.mark()
+    dc.close().steps(6, -1, 100).wait(50).steps(1, -1).wait(10).open()
+    dc.wait(300).steps(40, +1, 150).soft_stop(+1).wait(6000)
+    assert dc.actions(m) == ["CLOSE", "OPEN"], dc.trace(m)
+    assert dc.calibration == (0, 99, 99, True, True), dc.trace(m)
+    assert dc.states(m) == ["CLOSING", "OPENING", "OPEN"], dc.trace(m)
+
+
 def test_a_stop_waiting_for_the_close_press_still_stops_calibration(dc: Door) -> None:
     """The Stop goes out once the Close releases: where the door coasts to rest is no end."""
     dc.load(0, 0, 10, True, False)

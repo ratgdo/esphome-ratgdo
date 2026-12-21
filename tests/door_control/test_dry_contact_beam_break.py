@@ -16,6 +16,13 @@ from .door import (
 )
 
 
+@pytest.fixture(params=[False, True], ids=["forward", "reversed"])
+def dc(dc: Door, request: pytest.FixtureRequest) -> Door:
+    """Every encoder case also with Encoder Reverse on: the encoder counts down toward open, so
+    the hold's count_toward_open() takes the other sign."""
+    return dc.reverse_counting() if request.param else dc
+
+
 def learn(d: Door, rate: int = RATE, checks: int = BLOCK) -> None:
     for _ in range(checks):
         assert not d.beam_break(rate)

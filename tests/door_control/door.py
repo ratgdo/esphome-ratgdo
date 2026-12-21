@@ -369,6 +369,8 @@ class Door:
         self.h = lib.dc_new()
         self.events: list[Event] = []
         self.state_names = state_names(lib)
+        # +1 when a step toward open counts up, -1 with Encoder Reverse on (reverse_counting())
+        self.open_sign = 1
 
     def close_handle(self) -> None:
         self.lib.dc_free(self.h)
@@ -431,6 +433,12 @@ class Door:
         self.lib.dc_set_obstruction_detected(self.h, 1)
         return self
 
+    def reverse_counting(self) -> Door:
+        """Encoder Reverse on, for an encoder fitted the other way round: it counts down toward
+        open. steps(), soft_stop() and step_pending() still take +1 for open, -1 for close."""
+        self.open_sign = -1
+        return self.reverse()
+
     def reverse(self, on: bool = True) -> Door:
         self.lib.dc_set_reverse(self.h, int(on))
         return self
@@ -455,13 +463,13 @@ class Door:
         for i in range(n):
             if i:
                 self.wait(gap)
-            self._call(self.lib.dc_step, direction)
+            self._call(self.lib.dc_step, direction * self.open_sign)
         return self
 
     def step_pending(self, direction: int) -> Door:
         """The encoder interrupt counts a step (+1 open, -1 close) that the loop drains only with
         the next steps()."""
-        self._call(self.lib.dc_step_pending, direction)
+        self._call(self.lib.dc_step_pending, direction * self.open_sign)
         return self
 
     def soft_stop(self, direction: int, early: int = 0) -> Door:
