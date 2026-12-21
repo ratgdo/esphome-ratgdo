@@ -7,25 +7,27 @@ description: >-
 # Reviewing esphome-ratgdo pull requests
 
 esphome-ratgdo is an ESPHome external component, so ESPHome's review rules are the base and this skill
-only adds what is specific to ratgdo. [`AGENTS.md`](../../../AGENTS.md) is the contributor guide; link
-to its sections in findings instead of restating them. Where this skill and ESPHome's disagree for ratgdo
-code, this one wins.
+only adds what is specific to ratgdo. [`AGENTS.md`](../../../AGENTS.md) is the contributor guide and the
+authority if this summary drifts from it; link to its sections in findings instead of restating them.
+Where this skill and ESPHome's disagree for ratgdo code, this one wins.
 
 ## Load ESPHome's skills first
 
-Read these from the ESPHome `dev` branch. In an ESPHome checkout they are at `.agents/skills/<name>`.
+Read these from the ESPHome `dev` branch (the links return the text), or from
+`.agents/skills/<name>/SKILL.md` in an ESPHome checkout.
 
 | Skill | Use it for |
 | --- | --- |
-| [code-review](https://github.com/esphome/esphome/tree/dev/.agents/skills/code-review) | the review checklist: memory, C++ and Python conventions, helpers, what not to raise |
-| [embedded-memory](https://github.com/esphome/esphome/tree/dev/.agents/skills/embedded-memory) | heap, containers, strings, PROGMEM, lambda captures |
-| [component-codegen](https://github.com/esphome/esphome/tree/dev/.agents/skills/component-codegen) | `to_code`, `cg.*` helpers, defines |
-| [config-validation](https://github.com/esphome/esphome/tree/dev/.agents/skills/config-validation) | schemas, `cv.*` validators, `FINAL_VALIDATE_SCHEMA` |
-| [automations](https://github.com/esphome/esphome/tree/dev/.agents/skills/automations) | triggers, actions, conditions |
-| [silent-failure-review](https://github.com/esphome/esphome/tree/dev/.agents/skills/silent-failure-review) | early returns, swallowed errors, ignored results |
+| [code-review](https://github.com/esphome/esphome/blob/dev/.agents/skills/code-review/SKILL.md) | the review checklist: memory, C++ and Python conventions, helpers, what not to raise |
+| [embedded-memory](https://github.com/esphome/esphome/blob/dev/.agents/skills/embedded-memory/SKILL.md) | heap, containers, strings, PROGMEM, lambda captures |
+| [component-codegen](https://github.com/esphome/esphome/blob/dev/.agents/skills/component-codegen/SKILL.md) | `to_code`, `cg.*` helpers, defines |
+| [config-validation](https://github.com/esphome/esphome/blob/dev/.agents/skills/config-validation/SKILL.md) | schemas, `cv.*` validators, `FINAL_VALIDATE_SCHEMA` |
+| [automations](https://github.com/esphome/esphome/blob/dev/.agents/skills/automations/SKILL.md) | triggers, actions, conditions |
+| [silent-failure-review](https://github.com/esphome/esphome/blob/dev/.agents/skills/silent-failure-review/SKILL.md) | early returns, swallowed errors, ignored results |
 
-Skip ESPHome's rules that only apply inside the ESPHome repo: the shared-code scope rule, the YAML
-language freeze, `CODEOWNERS`, `tests/components/` coverage and the breaking-change labels.
+ESPHome's `component-tests`, `breaking-changes` and `mipi-display-review` skills do not apply to ratgdo;
+do not follow its pointers into them. Also skip its rules that only apply inside the ESPHome repo: the
+shared-code scope rule, the YAML language freeze, `CODEOWNERS` and `tests/components/` coverage.
 
 ## Check every ESPHome API against the minimum version
 
@@ -47,37 +49,28 @@ an older ESPHome fails to build the config, or worse, builds it with different b
 
 ## Which findings block
 
-Keep ESPHome's rule: findings that block are the ones the diff introduces or changes. A real bug in
-pre-existing code the PR does not touch is still worth reporting, marked as pre-existing and not
-blocking. Do not ask for drive-by cleanup of untouched code.
+ESPHome's rule applies: only findings the diff introduces block; pre-existing ones are non-blocking.
 
 ## ratgdo checks
 
-**Observables and subscriptions** ([AGENTS.md](../../../AGENTS.md#compile-time-observable-sizing)).
-An entity fed by a generated hub function calls `use_publisher("<name>")`; a hand-written C++ subscriber
-(a `subscribe_*()` call with a lambda) calls the matching `subscribe_<name>()` helper in
-`components/ratgdo/__init__.py`. A new counted observable needs an entry in `COUNTED_OBSERVABLES`, a
-counter field and a helper. A missing count drops callbacks silently at runtime; it never fails to
-compile, so check every new subscriber by hand.
+**Observables** ([AGENTS.md](../../../AGENTS.md#compile-time-observable-sizing)). Check every new
+subscriber by hand: a missing `use_publisher()` or `subscribe_*()` count drops callbacks silently, with no
+compile error.
 
-**Memory.** No heap allocation after setup, no `std::vector` or `std::string` where a fixed size or
-`StringRef` fits. On ESP8266 `.rodata` is RAM: const tables and strings go in PROGMEM. For any change
-that adds data or code, ask for v25iboard `.rodata` and `.data` (and v32board flash) compared with `main`.
+**Memory.** On ESP8266 `.rodata` is RAM: const tables go in PROGMEM. Ask for v25iboard `.rodata` and
+`.data` and v32board flash compared with `main`, from the size output of a local build of each; this repo
+has no CI memory report.
 
 **Platforms** ([AGENTS.md](../../../AGENTS.md#framework-esp-idf-vs-arduino)). ESP32 builds are ESP-IDF
 only: flag any Arduino API on an ESP32 path. ESP8266 builds are Arduino. UART, RMT and interrupt changes
 must build on both.
 
-**Door logic needs tests** ([AGENTS.md](../../../AGENTS.md#tests)). A behaviour change in
-`door_control*`, `secplus1_door*`, `secplus2_door*` or `dry_contact_door*` needs a test in
-`tests/door_control/`. Encoder and timing tests model a soft-stop door (step gaps grow near each limit,
-for example 150 ms steps ending with 300, 500, 800, 1300, 2000 and 2600 ms), not a constant-speed one.
-Do not accept "door speed is constant" as a reason to dismiss an encoder edge case.
+**Door logic needs tests** ([AGENTS.md](../../../AGENTS.md#tests)). Tests model a soft-stop door, not a
+constant-speed one; reject "door speed is constant" as a reason to dismiss an encoder edge case.
 
-**The known_bug workflow.** A case `main` gets wrong is first added as a test of the wanted behaviour,
-marked `@known_bug(...)`, in a tests-only PR. The fix PR removes only the markers of the tests it makes
-pass, after merging `main`, so a newer tests PR cannot break the import. Flag a fix PR that edits the
-expectations of an existing test instead of removing its marker.
+**The known_bug workflow**, per [AGENTS.md](../../../AGENTS.md#tests). The fix PR merges `main` before
+removing its markers, so a newer tests PR cannot break the import. Flag a fix that edits a test's
+expectations instead of removing its marker.
 
 **No branching in tests.** A test with an `if` or a loop over different paths gets split into one test
 per path.
@@ -91,17 +84,17 @@ exceptions and no replay of earlier presses. MOTOR_ON is optional; some Security
 it, so no logic may depend on it, and tests must cover the path without it.
 
 **Security+ 2.0 queue.** A line that stays busy for 10 s flushes the whole queue. There is no
-per-command age-out; do not ask for one. Findings that need a queue 14 or more deep are not real cases.
+per-command age-out; do not ask for one. Findings that need 14 or more queued commands are not real
+cases: `CommandQueue::SIZE` holds 10 non-door entries plus the door slot.
 
-**Python codegen.** `esphome config <board>.yaml` must pass for every board YAML the change can affect,
-not just one. A new top-level YAML is also mirrored in `static/` and added to the `firmware` matrix in
-`.github/workflows/build.yml` ([AGENTS.md](../../../AGENTS.md#web-installer-and-static)).
+**Python codegen.** Run `esphome config` on every affected board YAML
+([AGENTS.md](../../../AGENTS.md#rule-zero-prove-it-works-before-opening-the-pr)); a new top-level
+YAML also needs its `static/` mirror and CI matrix entry
+([AGENTS.md](../../../AGENTS.md#web-installer-and-static)).
 
-**PR text** ([AGENTS.md](../../../AGENTS.md#pull-request-rules)). The What / Why / How / Testing body, no
-em-dashes or sentence-separating dashes, one plain disclosure line at the end, no AI trailers or emoji,
-agent output only in a collapsed `<details>` footer. A behaviour change stays in draft until it has been
-tested on a real board; check the Testing section names the board, protocol and head, and point to the
-[`hardware-test`](../hardware-test/SKILL.md) skill when it does not.
+**PR text** ([AGENTS.md](../../../AGENTS.md#pull-request-rules)). Check the Testing section names the
+board, protocol and head, and point to the [`hardware-test`](../hardware-test/SKILL.md) skill when it
+does not. The PR stays in draft until then.
 
 ## Reporting
 
