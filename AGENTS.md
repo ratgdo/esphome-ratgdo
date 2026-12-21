@@ -144,7 +144,8 @@ error, so it is easy to miss in review.
 ## Pull request rules
 
 These are the rules agents most often violate. Treat them as
-mandatory.
+mandatory. To review a PR, load the `code-review` skill in
+[`.agents/skills/code-review`](.agents/skills/code-review/SKILL.md).
 
 ### 1. Use the project's `## What / ## Why / ## How / ## Testing` PR body
 
