@@ -12,6 +12,7 @@ import pytest
 from .door import (
     CLOSE,
     OPEN,
+    SOFT_STOP_GAPS,
     STATUS_QUERY_PACKET,
     STOP,
     TOGGLE,
@@ -656,8 +657,6 @@ def test_security_plus_has_no_wrong_direction_correction(sp2_enc: Door) -> None:
     assert "STOP" not in d.actions(m), d.trace(m)
 
 
-# The gaps between the last encoder steps as the opener slows into the end
-SOFT_STOP_GAPS = (300, 500, 800, 1300, 2000, 2600)
 # By travel direction: the state while moving, and the end it reaches
 DOOR_STATES = {+1: ("OPENING", "OPEN"), -1: ("CLOSING", "CLOSED")}
 

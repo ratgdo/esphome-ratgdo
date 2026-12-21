@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 import pytest
 
-from .door import Door, known_bug
+from .door import SOFT_STOP_GAPS, Door, known_bug, saved_calibration
 
 
 def test_boot_restores_state_from_calibration(dc: Door) -> None:
@@ -76,7 +76,7 @@ def test_closed_end_snaps_within_one_step(dc: Door) -> None:
     dc.steps(9, -1, 300).wait(3000)
     assert dc.state == "CLOSED"
     assert dc.calibration[:3] == (1, 100, 1)
-    assert dc.logs("CLOSED boundary snapped to 1", m)
+    assert dc.logs("snapped", m)
 
 
 def test_stop_past_the_closed_end_widens_it(dc: Door) -> None:
@@ -85,7 +85,7 @@ def test_stop_past_the_closed_end_widens_it(dc: Door) -> None:
     dc.steps(12, -1, 300).wait(3000)
     assert dc.state == "CLOSED"
     assert dc.calibration[:3] == (-2, 100, -2)
-    assert dc.logs("CLOSED boundary extended to -2", m)
+    assert dc.logs("extended", m)
     assert dc.since(m, "save")[-1].text.startswith("min=-2 max=100 last=-2")
 
 
@@ -593,61 +593,57 @@ def test_toggle_calling_off_a_waiting_toggle_keeps_the_close_direction(
 def soft_stop_move(d: Door, n: int, direction: int) -> Door:
     """n steps by hand at a real door's pace: 150 ms apart, then the soft-stop slowdown into the
     end, then long enough for the stopped watchdog."""
-    d.steps(n - 6, direction, 150)
-    for gap in (300, 500, 800, 1300, 2000, 2600):
+    d.steps(n - len(SOFT_STOP_GAPS), direction, 150)
+    for gap in SOFT_STOP_GAPS:
         d.wait(gap).steps(1, direction)
     return d.wait(6000)
 
 
 class EndStop(NamedTuple):
     """A move by hand from `at` that stops by itself at `last`, the calibrated range it leaves and
-    the boundary line it logs."""
+    whether it logs the boundary snapped or extended."""
 
     reverse: bool
     at: int
     last: int
     state: str
     ends: tuple[int, int]
-    log: str
+    verb: str
 
 
 @pytest.mark.parametrize(
     "case",
     [
         pytest.param(
-            EndStop(False, 40, 1, "CLOSED", (1, 100), "CLOSED boundary snapped to 1"),
+            EndStop(False, 40, 1, "CLOSED", (1, 100), "snapped"),
             id="closed-snapped-decreasing",
         ),
         pytest.param(
-            EndStop(
-                False, 40, -3, "CLOSED", (-3, 100), "CLOSED boundary extended to -3"
-            ),
+            EndStop(False, 40, -3, "CLOSED", (-3, 100), "extended"),
             id="closed-extended-decreasing",
         ),
         pytest.param(
-            EndStop(False, 60, 99, "OPEN", (0, 99), "OPEN boundary snapped to 99"),
+            EndStop(False, 60, 99, "OPEN", (0, 99), "snapped"),
             id="open-snapped-increasing",
         ),
         pytest.param(
-            EndStop(False, 60, 103, "OPEN", (0, 103), "OPEN boundary extended to 103"),
+            EndStop(False, 60, 103, "OPEN", (0, 103), "extended"),
             id="open-extended-increasing",
         ),
         pytest.param(
-            EndStop(True, 60, 99, "CLOSED", (0, 99), "CLOSED boundary snapped to 99"),
+            EndStop(True, 60, 99, "CLOSED", (0, 99), "snapped"),
             id="closed-snapped-increasing-reversed",
         ),
         pytest.param(
-            EndStop(
-                True, 60, 103, "CLOSED", (0, 103), "CLOSED boundary extended to 103"
-            ),
+            EndStop(True, 60, 103, "CLOSED", (0, 103), "extended"),
             id="closed-extended-increasing-reversed",
         ),
         pytest.param(
-            EndStop(True, 40, 1, "OPEN", (1, 100), "OPEN boundary snapped to 1"),
+            EndStop(True, 40, 1, "OPEN", (1, 100), "snapped"),
             id="open-snapped-decreasing-reversed",
         ),
         pytest.param(
-            EndStop(True, 40, -3, "OPEN", (-3, 100), "OPEN boundary extended to -3"),
+            EndStop(True, 40, -3, "OPEN", (-3, 100), "extended"),
             id="open-extended-decreasing-reversed",
         ),
     ],
@@ -663,10 +659,10 @@ def test_stop_at_an_end_moves_its_boundary(dc: Door, case: EndStop) -> None:
     lo, hi = case.ends
     assert dc.state == case.state, dc.trace(m)
     assert dc.calibration == (lo, hi, case.last, True, True), dc.trace(m)
-    assert dc.log_texts("boundary", m) == [f"I Encoder: {case.log} (min={lo} max={hi})"]
-    assert dc.since(m, "save")[-1].text.startswith(
-        f"min={lo} max={hi} last={case.last}"
-    )
+    assert dc.log_texts("boundary", m) == [
+        f"I Encoder: {case.state} boundary {case.verb} to {case.last} (min={lo} max={hi})"
+    ]
+    assert saved_calibration(dc.since(m, "save")[-1]) == (lo, hi, case.last, 1, 1)
 
 
 @pytest.mark.parametrize(
