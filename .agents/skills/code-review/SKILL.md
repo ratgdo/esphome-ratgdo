@@ -33,7 +33,7 @@ shared-code scope rule, the YAML language freeze, `CODEOWNERS` and `tests/compon
 
 ESPHome adds helpers every release, and its skills above are written against `dev`, so a pattern they
 recommend can be newer than what ratgdo supports. Read the current minimum from `esphome: min_version:` in
-the YAMLs (`grep -rn min_version *.yaml static/*.yaml`); do not trust a number written anywhere else.
+the YAMLs (`grep -n min_version base*.yaml static/*.yaml`); do not trust a number written anywhere else.
 
 Every ESPHome API, helper, macro, codegen function (`cg.*`), validator (`cv.*`) or schema option the diff
 uses must exist in that minimum release, not only on `dev`. To check, in an ESPHome checkout:
@@ -43,8 +43,8 @@ uses must exist in that minimum release, not only on `dev`. To check, in an ESPH
   `git tag --contains <commit>` (the oldest tag listed is the first release that ships it);
 - or the release notes at https://esphome.io/changelog/.
 
-If a helper the PR needs is newer, the PR either raises `min_version` in every YAML that sets it, the
-`static/` mirrors included, in the same PR, or does not use the helper. Flag it as blocking otherwise:
+If a helper the PR needs is newer, the PR either raises `min_version` in every YAML that sets it (the
+root `base*.yaml` files and the board YAMLs in `static/`) in the same PR, or does not use the helper. Flag it as blocking otherwise:
 an older ESPHome fails to build the config, or worse, builds it with different behaviour.
 
 ## Which findings block
@@ -84,13 +84,16 @@ exceptions and no replay of earlier presses. MOTOR_ON is optional; some Security
 it, so no logic may depend on it, and tests must cover the path without it.
 
 **Security+ 2.0 queue.** A line that stays busy for 10 s flushes the whole queue. There is no
-per-command age-out; do not ask for one. Findings that need 14 or more queued commands are not real
-cases: `CommandQueue::SIZE` holds 10 non-door entries plus the door slot.
+per-command age-out; do not ask for one. Findings that need a full Security+ 2.0 queue
+(`CommandQueue::SIZE`, 10 non-door entries, plus the door slot) are not real cases: that depth means
+something else is wrong, and a full queue already drops with a WARN.
 
 **Python codegen.** Run `esphome config` on every affected board YAML
-([AGENTS.md](../../../AGENTS.md#rule-zero-prove-it-works-before-opening-the-pr)); a new top-level
-YAML also needs its `static/` mirror and CI matrix entry
-([AGENTS.md](../../../AGENTS.md#web-installer-and-static)).
+([AGENTS.md](../../../AGENTS.md#rule-zero-prove-it-works-before-opening-the-pr)).
+
+**Board YAMLs.** The root board YAMLs are symlinks into `static/`, so board edits go in `static/`, and
+shared edits in the root `base*.yaml` files. A new board needs a `static/` file, a root symlink and a CI
+matrix entry ([AGENTS.md](../../../AGENTS.md#web-installer-and-static)).
 
 **PR text** ([AGENTS.md](../../../AGENTS.md#pull-request-rules)). Check the Testing section names the
 board, protocol and head, and point to the [`hardware-test`](../hardware-test/SKILL.md) skill when it
