@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import SECPLUS1_STATUS, Door, known_bug
+from .door import SECPLUS1_STATUS, Door
 
 # Step gaps of a full move: steady steps, then the opener slows down to arrive quietly
 SOFT_STOP_GAPS = [300, 500, 800, 1300, 2000, 2600]
@@ -133,17 +133,6 @@ def _closed_after_the_close(sp1: Door, opener: FakeOpener, mark: int) -> None:
 
 # Where in the 750 ms poll cycle the burst starts, in 10 ms steps
 PHASES = range(0, 750, 10)
-QUEUE_AGES_THE_STOP = known_bug(
-    "the queued bytes hold back the polls that confirm STOPPED past the 2 s expiry (#868)"
-)
-
-
-def _phases(fails_on_main: range) -> list[object]:
-    """PHASES, those in fails_on_main marked known_bug."""
-    return [
-        pytest.param(p, marks=QUEUE_AGES_THE_STOP) if p in fails_on_main else p
-        for p in PHASES
-    ]
 
 
 @pytest.mark.parametrize("phase", PHASES)
@@ -155,7 +144,7 @@ def test_close_alone_stops_then_closes(sp1_forced: Door, phase: int) -> None:
     _closed_after_the_close(sp1_forced, opener, m)
 
 
-@pytest.mark.parametrize("phase", _phases(range(0, 260, 10)))
+@pytest.mark.parametrize("phase", PHASES)
 def test_close_and_light_stops_then_closes(sp1_forced: Door, phase: int) -> None:
     """The light press and its two releases take three slots after the STOP toggle; the Close
     still goes out once the door reports STOPPED."""
@@ -165,7 +154,7 @@ def test_close_and_light_stops_then_closes(sp1_forced: Door, phase: int) -> None
     _closed_after_the_close(sp1_forced, opener, m)
 
 
-@pytest.mark.parametrize("phase", _phases(range(0, 510, 10)))
+@pytest.mark.parametrize("phase", PHASES)
 def test_close_light_and_lock_stops_then_closes(sp1_forced: Door, phase: int) -> None:
     """The lock press takes one more slot; the Close still goes out once the door reports
     STOPPED."""

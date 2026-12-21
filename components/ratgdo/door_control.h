@@ -86,6 +86,11 @@ public:
 #endif
     void door_action(DoorAction action);
     void door_move_to_position(float position);
+#ifdef PROTOCOL_SECPLUSV1
+    // The emulated wall panel sent a queued byte in a poll's slot, so the polls that confirm a
+    // STOP's answer come a slot later: what waits behind the STOP waits from this slot
+    void poll_slot_taken();
+#endif
 #ifdef PROTOCOL_SECPLUSV2
     // The door press about to go out: a Close becomes its TOGGLE fallback without obstruction
     // sensors, or UNKNOWN (dropped) where it would open or stop the door

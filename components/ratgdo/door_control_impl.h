@@ -374,6 +374,19 @@ void DoorControl<Host>::arm_pending_expiry_()
     });
 }
 
+#ifdef PROTOCOL_SECPLUSV1
+// Restarted rather than moved back by the slot (the scheduler gives no time left, and a deadline
+// would cost RAM): the wait still ends DOOR_STATE_CALLBACK_TIMEOUT after the last byte the queue
+// put in a poll's place, which leaves time for two polls once the queue drains
+template <typename Host>
+void DoorControl<Host>::poll_slot_taken()
+{
+    if (this->host_()->door_pending_ != DoorPending::NONE) {
+        this->arm_pending_expiry_();
+    }
+}
+#endif
+
 template <typename Host>
 void DoorControl<Host>::clear_pending_()
 {
