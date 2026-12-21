@@ -4,7 +4,7 @@
 // RATGDO_DRY_CONTACT_DOOR_IMPL and includes this once; the guard keeps it out of the main.cpp
 // ESPHome generates, which includes every header in the component. The including file supplies TAG
 // and the ESP_LOG macros. Host supplies ratgdo_ (door_state, received(),
-// set_timeout()), tx_pin_, discrete_open_pin_ and discrete_close_pin_ (digital_write()).
+// door_command_removed(), set_timeout()), tx_pin_, discrete_open_pin_ and discrete_close_pin_ (digital_write()).
 
 #ifdef RATGDO_DRY_CONTACT_DOOR_IMPL
 
@@ -115,7 +115,8 @@ void DryContactDoor<Host>::door_action(DoorAction action)
     // Encoder builds have no limit switches (limits_ is never updated): the calibrated door_state
     // says whether the door is at an end
 #ifdef RATGDO_USE_ENCODER
-    const bool at_end = at_end_for(action, *this->parent_()->door_state);
+    const DoorState state = *this->parent_()->door_state;
+    const bool at_end = (action == DoorAction::OPEN && state == DoorState::OPEN) || (action == DoorAction::CLOSE && state == DoorState::CLOSED);
 #else
     const bool at_end = (action == DoorAction::OPEN && this->limits_.open.reached) || (action == DoorAction::CLOSE && this->limits_.close.reached);
 #endif
@@ -137,16 +138,30 @@ void DryContactDoor<Host>::door_action(DoorAction action)
 }
 
 template <typename Host>
+DoorAction DryContactDoor<Host>::cancel_queued_door_commands()
+{
+    const DoorAction removed = this->waiting_;
+    if (removed != DoorAction::UNKNOWN) {
+        this->waiting_ = DoorAction::UNKNOWN;
+        this->parent_()->door_command_removed(removed);
+    }
+    return removed;
+}
+
+template <typename Host>
 void DryContactDoor<Host>::press_(DoorAction action)
 {
     this->pressed_ = action;
     this->write_outputs_(action, true);
+    this->parent_()->door_press_out(action);
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_MS, [this] {
         this->write_outputs_(this->pressed_, false);
         this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_RELEASE_MS, [this] {
             this->pressed_ = DoorAction::UNKNOWN;
             const DoorAction waiting = this->waiting_;
             if (waiting != DoorAction::UNKNOWN) {
+                // Cleared first: a press sent while this one goes out (a door state subscriber) waits
+                // behind it, and is not taken for this one
                 this->waiting_ = DoorAction::UNKNOWN;
                 // Through the host, so the limit checks see the door as it is now
                 this->host_()->door_action(waiting);
