@@ -67,7 +67,8 @@ protected:
         this->pulse_sum_ = 0;
         this->pulse_checks_ = 0;
     }
-    // One limit input changed: record it (and which limit changed last), then report the state
+    // Records one limit input (also on a sync reread) and whether the door was at that limit just
+    // before, then reports the state
     void set_limit_(bool open, bool state);
     // A limit turned on (reached): the door is at rest there, and a Stop still waiting for the
     // press before it would start it again
@@ -98,6 +99,13 @@ protected:
     DoorAction pressed_ { DoorAction::UNKNOWN };
     // The action waiting for that press to end, UNKNOWN for none
     DoorAction waiting_ { DoorAction::UNKNOWN };
+    // The limit switch inputs, and whether the door was at each just before its latest update
+    struct {
+        uint8_t open_limit_reached : 1;
+        uint8_t last_open_limit : 1;
+        uint8_t close_limit_reached : 1;
+        uint8_t last_close_limit : 1;
+    } limits_ { };
 };
 
 } // namespace esphome::ratgdo::dry_contact
