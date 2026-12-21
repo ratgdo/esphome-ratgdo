@@ -103,10 +103,6 @@ namespace esphome::ratgdo {
 class RATGDOComponent;
 typedef Parented<RATGDOComponent> RATGDOClient;
 
-const float DOOR_POSITION_UNKNOWN = -1.0;
-const float DOOR_DELTA_UNKNOWN = -2.0;
-const uint8_t PAIRED_DEVICES_UNKNOWN = 0xFF;
-
 struct RATGDOStore {
     volatile uint32_t obstruction_low_count = 0; // count obstruction low pulses
 
@@ -129,19 +125,6 @@ struct RATGDOStore {
     static void IRAM_ATTR HOT isr_encoder(RATGDOStore* arg);
 #endif
 };
-
-#ifdef RATGDO_USE_ENCODER
-// Calibration data persisted in NVS.
-// int16_t is sufficient: typical travel is 12-18 pulses so even with decades
-// of floating-bound drift the values stay well within ±32767.
-struct __attribute__((packed)) RATGDOEncoderSettings {
-    int16_t min;
-    int16_t max;
-    int16_t last;
-    uint8_t min_calibrated; // with the direction Security+ 2.0 learned (DoorControl::ENC_SAVED_*)
-    uint8_t max_calibrated;
-};
-#endif
 
 void log_subscriber_overflow(const LogString* observable_name, uint32_t max);
 
@@ -355,14 +338,9 @@ public:
 
     // door
     void ensure_door_action(DoorAction action, uint32_t delay = 1500);
-    void set_opening_duration(float duration);
-    void set_closing_duration(float duration);
 #ifdef RATGDO_USE_CLOSING_DELAY
     void set_closing_delay(uint32_t delay) { this->closing_delay = delay; }
 #endif
-    void schedule_door_position_sync(float update_period = 500);
-    void door_position_update();
-    void cancel_position_sync_callbacks();
 #ifdef RATGDO_USE_DISTANCE_SENSOR
     void set_target_distance_measurement(int16_t distance);
     void set_distance_measurement(int16_t distance);

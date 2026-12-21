@@ -3,7 +3,7 @@
 // Definitions for Secplus1Door (secplus1_door.h). secplus1.cpp defines RATGDO_SECPLUS1_DOOR_IMPL and
 // includes this once; the guard keeps it out of the main.cpp ESPHome generates, which includes every
 // header in the component. The including file supplies what door_control_impl.h lists for
-// DoorControl (TAG, scheduler_ids, the ESP_LOG macros, millis()) plus DOOR_STATE_CALLBACK_TIMEOUT.
+// DoorControl (TAG, scheduler_ids, the ESP_LOG macros, millis()).
 // Host supplies door_state, maybe_door_state, light_state, maybe_light_state, lock_state,
 // maybe_lock_state, flags_ (door_moving, is_0x37_panel, wall_panel_starting), on_door_state_,
 // wall_panel_emulation_state_, wall_panel_emulation_start_, last_status_query_, enqueue_transmit(),
@@ -16,10 +16,13 @@
 
 namespace esphome::ratgdo::secplus1 {
 
+// How long what waits for the next door state (on_door_state_) is kept
+static constexpr uint32_t DOOR_STATE_WAIT_MS = 2000;
+
 template <typename Host>
 void Secplus1Door<Host>::set_door_state_expiry()
 {
-    this->host_()->scheduler_->set_timeout(this->parent_(), TIMEOUT_DOOR_STATE_EXPIRY, DOOR_STATE_CALLBACK_TIMEOUT, [this]() {
+    this->host_()->scheduler_->set_timeout(this->parent_(), TIMEOUT_DOOR_STATE_EXPIRY, DOOR_STATE_WAIT_MS, [this]() {
         ESP_LOGW(TAG, "Door state callback expired, clearing");
         this->host_()->on_door_state_.clear();
     });

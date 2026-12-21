@@ -15,7 +15,6 @@ namespace esphome::ratgdo::secplus1 {
 
 using namespace scheduler_ids;
 ESPHOME_LOG_TAG(TAG, "ratgdo_secplus1");
-static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
 
 void Secplus1::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
 {
