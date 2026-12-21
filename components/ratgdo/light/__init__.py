@@ -6,6 +6,7 @@ from esphome.const import CONF_EFFECTS, CONF_OUTPUT_ID  # New in 2023.5
 from esphome.types import ConfigType
 
 from .. import (
+    DUMP_TAG,
     ENTITY_DUMP,
     RATGDO_CLIENT_SCHMEA,
     observe,
@@ -17,6 +18,8 @@ from .. import (
 DEPENDENCIES = ["ratgdo"]
 
 RATGDOLightOutput = ratgdo_ns.class_("RATGDOLightOutput", light.LightOutput)
+publish_light_state = ratgdo_ns.publish_light_state
+log_ratgdo_light = ratgdo_ns.log_ratgdo_light
 
 # Passed to the hub's set_light_publisher(), which subscribes it to the light state
 LIGHT_PUBLISHER = cg.HubFunction(
@@ -51,7 +54,7 @@ async def to_code(config):
     await light.register_light(var, config)
     hub = await register_ratgdo_child(var, config)
     LIGHT_PUBLISHER.add(
-        hub, parent_ref(var).on_light_state(LIGHT_PUBLISHER.param("state"))
+        hub, publish_light_state(parent_ref(var), LIGHT_PUBLISHER.param("state"))
     )
-    ENTITY_DUMP.add(hub, parent_ref(var).dump_child_config())
+    ENTITY_DUMP.add(hub, log_ratgdo_light(DUMP_TAG))
     observe("light_state")
