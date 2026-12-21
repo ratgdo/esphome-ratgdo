@@ -556,7 +556,7 @@ def test_close_calling_off_a_corrective_stop_keeps_closing(dc: Door) -> None:
 def test_toggle_calling_off_a_waiting_toggle_keeps_the_close_direction(
     dc: Door,
 ) -> None:
-    """A Close starts the door closing, and two Toggles come inside its press: the second calls
+    """A Close starts the door closing, and two Toggles come in the release gap: the second calls
     the waiting first off, so only the Close reached the opener. When the door then turns and
     opens, it is corrected as after the Close alone: a Stop goes out.
     """
