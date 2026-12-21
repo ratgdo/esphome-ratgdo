@@ -13,26 +13,6 @@
 
 namespace esphome::ratgdo::secplus2 {
 
-template <typename Host>
-template <typename Door>
-DoorAction Secplus2Door<Host>::door_press_due(Door& door, DoorAction action)
-{
-    if (action != DoorAction::CLOSE) {
-        return action;
-    }
-    // A move to a position sends a plain CLOSE, as it always has
-    const bool toggle = door.close_action_() != DoorAction::CLOSE && !door.flags_.move_to_position;
-    const DoorState state = *door.door_state;
-    // Not at a STOPPED shown as CLOSED, where the opener opens on a CLOSE; nor a TOGGLE for a door
-    // closed or closing, which would open or stop it
-    if (door.flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED
-        || (toggle && closing_or_closed(state))) {
-        ESP_LOGD(TAG, "Door closed or closing, not sending the Close");
-        return DoorAction::UNKNOWN;
-    }
-    return toggle ? DoorAction::TOGGLE : DoorAction::CLOSE;
-}
-
 // The door state DoorControl acts on (effective_state_()): the newest press unanswered goes ahead
 // of a report from before it, a move included
 template <typename Host>
@@ -113,6 +93,26 @@ void Secplus2Door<Host>::press_answered(Door& door, DoorState door_state)
     if (answers || (door_state == DoorState::STOPPED && press.before != DoorState::STOPPED)) {
         press.unanswered = false;
     }
+}
+
+template <typename Host>
+template <typename Door>
+DoorAction Secplus2Door<Host>::door_press_due(Door& door, DoorAction action)
+{
+    if (action != DoorAction::CLOSE) {
+        return action;
+    }
+    // A move to a position sends a plain CLOSE, as it always has
+    const bool toggle = door.close_action_() != DoorAction::CLOSE && !door.flags_.move_to_position;
+    const DoorState state = *door.door_state;
+    // Not at a STOPPED shown as CLOSED, where the opener opens on a CLOSE; nor a TOGGLE for a door
+    // closed or closing, which would open or stop it
+    if (door.flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED
+        || (toggle && closing_or_closed(state))) {
+        ESP_LOGD(TAG, "Door closed or closing, not sending the Close");
+        return DoorAction::UNKNOWN;
+    }
+    return toggle ? DoorAction::TOGGLE : DoorAction::CLOSE;
 }
 
 } // namespace esphome::ratgdo::secplus2
