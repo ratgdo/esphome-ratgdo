@@ -173,8 +173,7 @@ void DryContactDoor<Host>::press_(DoorAction action)
 {
     this->pressed_ = action;
     this->write_outputs_(action, true);
-    // A waiting press goes out with waiting_ still set (cleared once it is out)
-    this->parent_()->door_press_out(action, this->waiting_ != DoorAction::UNKNOWN);
+    this->parent_()->door_press_out(action);
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_MS, [this] {
         this->write_outputs_(this->pressed_, false);
         this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_RELEASE_MS, [this] {

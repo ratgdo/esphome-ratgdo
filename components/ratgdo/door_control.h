@@ -84,9 +84,9 @@ public:
     // The protocol removed a door command before it went out
     void door_command_removed(DoorAction removed);
 #ifdef PROTOCOL_DRYCONTACT
-    // A press went out, at once or (waited) once the one before it released: what it stops is
-    // recorded now, so one called off unsent stops nothing
-    void door_press_out(DoorAction action, bool waited);
+    // A press went out, at once or once the one before it released: what it does to the door is
+    // recorded now, so one called off unsent leaves nothing to undo
+    void door_press_out(DoorAction action);
 #endif
 #endif
     void door_action(DoorAction action);

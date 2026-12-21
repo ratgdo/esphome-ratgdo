@@ -395,18 +395,7 @@ void DoorControl<Host>::stop_then_(DoorPending next)
     this->host_()->enc_intended_dir_ = 0;
 #endif
     if (this->host_()->door_pending_ == DoorPending::NONE) {
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-        const bool waits = this->host_()->protocol_.press_waits();
-#endif
-        this->door_action(DoorAction::STOP);
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-        // Nothing reports this stop: freeze the estimate where the door stops, so a move queued
-        // behind it is timed from there. A STOP waiting for the press before it freezes it when
-        // it goes out (door_press_out()): until then the door keeps moving
-        if (!waits) {
-            this->freeze_estimate_();
-        }
-#endif
+        this->door_action(DoorAction::STOP); // on dry contact without an encoder, door_press_out() settles the estimate
     }
     this->set_pending_(next);
 }
@@ -758,26 +747,6 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
     // A STOP that never goes out is never answered: what waits behind it goes with it
     this->clear_pending_();
     this->host_()->flags_.move_to_position = false;
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-    const DoorState state = *this->host_()->door_state;
-    if (this->host_()->flags_.press_from_stopped && this->moving_(state)) {
-        // The press would have restarted the stopped door: it never went out, so the door is still
-        // stopped where this move's estimate began
-        this->host_()->flags_.press_from_stopped = false;
-        this->host_()->door_position = this->host_()->door_start_position;
-        this->host_()->cancel_position_sync_callbacks();
-        this->set_resolved_door_state(DoorState::STOPPED);
-    } else if (this->host_()->flags_.press_reversed && this->moving_(state)) {
-        // The press would have reversed the door through its own output: it never went out, so
-        // the door still goes the way it went, from where this move's estimate began
-        this->host_()->flags_.press_reversed = false;
-        // Cancelled first: resolving the state would otherwise run the reversal's estimate on
-        const float start = this->host_()->door_start_position;
-        this->host_()->cancel_position_sync_callbacks();
-        this->host_()->door_position = start;
-        this->set_resolved_door_state(state == DoorState::OPENING ? DoorState::CLOSING : DoorState::OPENING);
-    }
-#endif
 #ifdef RATGDO_USE_ENCODER
     if (removed == DoorAction::STOP) {
         // Nor does it stop a move to a position: the end the door reaches is a real one
@@ -800,17 +769,35 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
 
 #ifdef PROTOCOL_DRYCONTACT
 template <typename Host>
-void DoorControl<Host>::door_press_out(DoorAction action, [[maybe_unused]] bool waited)
+void DoorControl<Host>::door_press_out(DoorAction action)
 {
 #ifdef RATGDO_USE_ENCODER
     this->mark_stop_commanded_(action);
     this->host_()->flags_.enc_sent_dir = this->host_()->enc_intended_dir_;
 #else
-    // The STOP, or the press of the single button, that stops the moving door: freeze the estimate
-    // where it stops, as one sent at once does (stop_then_(), send_action_())
-    if (waited && this->host_()->door_pending_ != DoorPending::NONE && this->moving_(*this->host_()->door_state)
-        && (action == DoorAction::STOP || !this->host_()->protocol_.has_output_for(action))) {
-        this->freeze_estimate_();
+    // Nothing reports what the press does: record it as it goes out
+    const DoorState state = *this->host_()->door_state;
+    if (action == DoorAction::STOP) {
+        if (this->moving_(state)) {
+            // Freeze the estimate where the door stops, so a move queued behind it is timed from there
+            this->freeze_estimate_();
+        }
+    } else if (state == DoorState::STOPPED) {
+        // A pulse from a stop mid-travel starts the door again: record where it goes. That also
+        // starts the position estimate
+        this->set_resolved_door_state(this->state_after_press_(action));
+    } else if (this->moving_(state)) {
+        if (!this->host_()->protocol_.has_output_for(action)) {
+            // A press of the single button stops the moving door: settle it as a STOP would, and
+            // wait for it to come to rest
+            this->freeze_estimate_();
+            if (this->host_()->door_pending_ == DoorPending::NONE) {
+                this->set_pending_(DoorPending::STOP);
+            }
+        } else {
+            // An output of its own drives the moving door the way it names
+            this->set_resolved_door_state(action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING);
+        }
     }
 #endif
 }
@@ -900,42 +887,19 @@ void DoorControl<Host>::door_action(DoorAction action)
 template <typename Host>
 void DoorControl<Host>::send_action_(DoorAction action)
 {
-    [[maybe_unused]] const DoorState state = *this->host_()->door_state; // read by dry contact builds
-#ifdef PROTOCOL_DRYCONTACT
+#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
     // A pulse while the door moves with no output of its own is a press of the single button,
-    // which stops the opener (or reverses it, on some): what comes next waits for it to settle
-    // An Open at OPEN or a Close at CLOSED sends no pulse at all
+    // which stops the opener (or reverses it, on some): what comes next waits for it to settle.
+    // Without an encoder, door_press_out() records it once it goes out. An Open at OPEN or a Close
+    // at CLOSED sends no pulse at all
+    const DoorState state = *this->host_()->door_state;
     const bool no_op = (action == DoorAction::OPEN && state == DoorState::OPEN) || (action == DoorAction::CLOSE && state == DoorState::CLOSED);
-    const bool moving_press = action != DoorAction::STOP && !no_op && this->host_()->door_pending_ == DoorPending::NONE
-        && this->moving_(state) && !this->host_()->protocol_.has_output_for(action);
-#ifdef RATGDO_USE_ENCODER
-    if (moving_press) {
+    if (action != DoorAction::STOP && !no_op && this->host_()->door_pending_ == DoorPending::NONE && this->moving_(state)
+        && !this->host_()->protocol_.has_output_for(action)) {
         this->set_pending_(DoorPending::STOP); // the encoder sees where it goes
         // The press stops the door rather than moving it the named way: its coast is not a wrong way
         this->host_()->enc_intended_dir_ = 0;
     }
-#else
-    // Until the press goes out it can still be called off (door_command_removed())
-    this->host_()->flags_.press_from_stopped = action != DoorAction::STOP && state == DoorState::STOPPED;
-    this->host_()->flags_.press_reversed = false;
-    if (this->host_()->flags_.press_from_stopped) {
-        // A pulse from a stop mid-travel starts the door again, and nothing reports it: record
-        // where it goes. That also starts the position estimate, after any closing delay
-        this->set_resolved_door_state(this->state_after_press_(action));
-    } else if (moving_press) {
-        // Nothing reports the stop: settle it as a STOP would, from where the press caught it
-        // (when it goes out, if it waits for the press before it: door_press_out())
-        if (!this->host_()->protocol_.press_waits()) {
-            this->freeze_estimate_();
-        }
-        this->set_pending_(DoorPending::STOP);
-    } else if (action != DoorAction::STOP && (state == DoorState::OPENING || state == DoorState::CLOSING)) {
-        // An output of its own drives the moving door the way it names
-        const DoorState way = action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING;
-        this->host_()->flags_.press_reversed = way != state;
-        this->set_resolved_door_state(way);
-    }
-#endif
 #endif
     this->host_()->protocol_.door_action(action);
 #ifndef PROTOCOL_SECPLUSV2

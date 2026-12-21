@@ -25,8 +25,6 @@ public:
     // and goes out as a press of its own once the line has been low PRESS_RELEASE_MS. The last
     // action to wait is the one sent
     void door_action(DoorAction action);
-    // Whether a door action now waits for the press before it to release
-    bool press_waits() const { return this->pressed_ != DoorAction::UNKNOWN; }
     // DoorControl calls off the action waiting for the press before it, if any, and is told
     // (door_command_removed()) so it stops expecting it; returns the action called off
     DoorAction cancel_queued_door_commands();

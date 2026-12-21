@@ -505,10 +505,6 @@ namespace ratgdo {
             uint8_t obstruction_sensor_detected : 1;
             uint8_t move_to_position : 1;
             uint8_t status_read_armed : 1;
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-            uint8_t press_from_stopped : 1;
-            uint8_t press_reversed : 1;
-#endif
 #ifdef PROTOCOL_SECPLUSV2
             ClosedMark closed_mark : 2;
 #endif
