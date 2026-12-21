@@ -452,6 +452,14 @@ class Door:
             self._call(self.lib.dc_step, direction)
         return self
 
+    def soft_stop_steps(self, n: int, direction: int) -> Door:
+        """n steps at a real door's pace: 150 ms apart, then the soft-stop slowdown into the end
+        (SOFT_STOP_GAPS), starting now."""
+        self.steps(n - len(SOFT_STOP_GAPS), direction, 150)
+        for gap in SOFT_STOP_GAPS:
+            self.wait(gap).steps(1, direction)
+        return self
+
     def open(self) -> Door:
         return self._call(self.lib.dc_open)
 

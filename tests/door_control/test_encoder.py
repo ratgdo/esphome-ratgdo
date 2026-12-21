@@ -7,9 +7,18 @@ gets wrong, written as the behaviour wanted.
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 import pytest
 
-from .door import PRESS_MS, PRESS_RELEASE_MS, SOFT_STOP_GAPS, Door, known_bug
+from .door import (
+    PRESS_MS,
+    PRESS_RELEASE_MS,
+    SOFT_STOP_GAPS,
+    Door,
+    known_bug,
+    saved_calibration,
+)
 
 
 def test_boot_restores_state_from_calibration(dc: Door) -> None:
@@ -108,8 +117,14 @@ def test_one_step_wobble_at_closed_stays_closed(dc: Door) -> None:
 
 def test_one_step_away_from_closed_stays_closed(dc: Door) -> None:
     dc.calibrated(at=0)
-    dc.steps(1, +1).wait(3000)
+    m = dc.mark()
+    # Long enough for the first step's stopped watchdog to fire
+    dc.steps(1, +1).wait(12000)
+    assert len(dc.logs("Encoder stopped", m)) == 1, dc.trace(m)
     assert dc.state == "CLOSED"
+    # Moving away from the end keeps it
+    assert dc.calibration[:2] == (0, 100)
+    assert dc.log_texts("boundary", m) == []
 
 
 def test_reverse_encoder_swaps_the_ends(dc: Door) -> None:
@@ -306,7 +321,7 @@ def test_soft_stop_slowing_near_the_end_is_one_move(dc: Door) -> None:
     dc.calibrated(at=66)
     m = dc.mark()
     dc.close().steps(60, -1, 150)
-    for gap in (300, 500, 800, 1300, 2000, 2600):
+    for gap in SOFT_STOP_GAPS:
         dc.wait(gap - 1).steps(1, -1)
     dc.wait(6000)
     assert len(dc.logs("Encoder stopped", m)) == 1, dc.trace(m)
@@ -521,10 +536,7 @@ def test_open_calling_off_a_corrective_stop_keeps_opening(dc: Door) -> None:
     dc.close().steps(7, +1, 85)
     assert dc.state == "OPENING", dc.trace(m)
     dc.wait(30).open()
-    dc.wait(60).steps(37, +1, 150)
-    # The soft-stop slowdown into the open end
-    for gap in (300, 500, 800, 1300, 2000, 2600):
-        dc.wait(gap).steps(1, +1)
+    dc.wait(60).soft_stop_steps(43, +1)
     # Past the stopped watchdog, which waits longer after the slowdown's long gaps
     dc.wait(6000)
     assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
@@ -542,10 +554,7 @@ def test_close_calling_off_a_corrective_stop_keeps_closing(dc: Door) -> None:
     dc.open().steps(7, -1, 85)
     assert dc.state == "CLOSING", dc.trace(m)
     dc.wait(30).close()
-    dc.wait(60).steps(37, -1, 150)
-    # The soft-stop slowdown into the closed end
-    for gap in (300, 500, 800, 1300, 2000, 2600):
-        dc.wait(gap).steps(1, -1)
+    dc.wait(60).soft_stop_steps(43, -1)
     # Past the stopped watchdog, which waits longer after the slowdown's long gaps
     dc.wait(6000)
     assert dc.actions(m) == ["OPEN"], dc.trace(m)
@@ -573,6 +582,105 @@ def test_toggle_calling_off_a_waiting_toggle_keeps_the_close_direction(
     assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
 
 
+class EndStop(NamedTuple):
+    """A move by hand from `at` that stops by itself at `last`, the calibrated range it leaves and
+    whether it logs the boundary snapped or extended."""
+
+    reverse: bool
+    at: int
+    last: int
+    state: str
+    ends: tuple[int, int]
+    verb: str
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            EndStop(False, 40, 1, "CLOSED", (1, 100), "snapped"),
+            id="closed-snapped-decreasing",
+        ),
+        pytest.param(
+            EndStop(False, 40, -3, "CLOSED", (-3, 100), "extended"),
+            id="closed-extended-decreasing",
+        ),
+        pytest.param(
+            EndStop(False, 60, 99, "OPEN", (0, 99), "snapped"),
+            id="open-snapped-increasing",
+        ),
+        pytest.param(
+            EndStop(False, 60, 103, "OPEN", (0, 103), "extended"),
+            id="open-extended-increasing",
+        ),
+        pytest.param(
+            EndStop(True, 60, 99, "CLOSED", (0, 99), "snapped"),
+            id="closed-snapped-increasing-reversed",
+        ),
+        pytest.param(
+            EndStop(True, 60, 103, "CLOSED", (0, 103), "extended"),
+            id="closed-extended-increasing-reversed",
+        ),
+        pytest.param(
+            EndStop(True, 40, 1, "OPEN", (1, 100), "snapped"),
+            id="open-snapped-decreasing-reversed",
+        ),
+        pytest.param(
+            EndStop(True, 40, -3, "OPEN", (-3, 100), "extended"),
+            id="open-extended-decreasing-reversed",
+        ),
+    ],
+)
+def test_stop_at_an_end_moves_its_boundary(dc: Door, case: EndStop) -> None:
+    """A door that stops by itself within a step of an end, or past it, moves that end to where
+    it stopped, reports the end and saves the new range."""
+    dc.reverse(case.reverse)
+    dc.calibrated(at=case.at)
+    m = dc.mark()
+    move = case.last - case.at
+    dc.soft_stop_steps(abs(move), 1 if move > 0 else -1).wait(6000)
+    lo, hi = case.ends
+    assert dc.state == case.state, dc.trace(m)
+    assert dc.calibration == (lo, hi, case.last, True, True), dc.trace(m)
+    assert dc.log_texts("boundary", m) == [
+        f"I Encoder: {case.state} boundary {case.verb} to {case.last} (min={lo} max={hi})"
+    ]
+    assert saved_calibration(dc.since(m, "save")[-1]) == (lo, hi, case.last, 1, 1)
+
+
+@pytest.mark.parametrize(
+    ("direction", "min_cal", "calibration", "log"),
+    [
+        (
+            -1,
+            True,
+            (-11, 0, -11, True, False),
+            "D Encoder: re-set lower(min) boundary to -11",
+        ),
+        (
+            +1,
+            False,
+            (0, 11, 11, False, True),
+            "D Encoder: re-set upper(max) boundary to 11",
+        ),
+    ],
+    ids=["lower", "upper"],
+)
+def test_calibration_stop_at_the_learned_end_again_resets_it(
+    dc: Door,
+    direction: int,
+    min_cal: bool,
+    calibration: tuple[int, int, int, bool, bool],
+    log: str,
+) -> None:
+    """Before the other end is seen, a stop at the end already learned learns it again."""
+    dc.load(0, 0, 0, min_cal, not min_cal)
+    m = dc.mark()
+    dc.soft_stop_steps(11, direction).wait(6000)
+    assert dc.calibration == calibration, dc.trace(m)
+    assert dc.log_texts("boundary", m) == [log]
+
+
 def test_open_after_a_close_starts_the_door_opening_keeps_it_opening(dc: Door) -> None:
     """Close at a door stopped mid-travel starts it opening, and the correction for the wrong way
     waits to stop it. An Open 126 ms after the Close is the last press and asks for the way the
@@ -582,10 +690,7 @@ def test_open_after_a_close_starts_the_door_opening_keeps_it_opening(dc: Door) -
     dc.calibrated(at=50)
     m = dc.mark()
     dc.close().steps(3, +1, 60).wait(6).open()
-    dc.wait(54).steps(41, +1, 150)
-    # The soft-stop slowdown into the open end
-    for gap in (300, 500, 800, 1300, 2000, 2600):
-        dc.wait(gap).steps(1, +1)
+    dc.wait(54).soft_stop_steps(47, +1)
     # Past the stopped watchdog, which waits longer after the slowdown's long gaps
     dc.wait(6000)
     assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
@@ -601,10 +706,7 @@ def test_close_after_an_open_starts_the_door_closing_keeps_it_closing(dc: Door) 
     dc.calibrated(at=50)
     m = dc.mark()
     dc.open().steps(3, -1, 60).wait(6).close()
-    dc.wait(54).steps(41, -1, 150)
-    # The soft-stop slowdown into the closed end
-    for gap in (300, 500, 800, 1300, 2000, 2600):
-        dc.wait(gap).steps(1, -1)
+    dc.wait(54).soft_stop_steps(47, -1)
     # Past the stopped watchdog, which waits longer after the slowdown's long gaps
     dc.wait(6000)
     assert dc.actions(m) == ["OPEN"], dc.trace(m)
@@ -638,10 +740,7 @@ def test_toggles_cancelling_after_an_open_kept_the_door_opening_keep_it_opening(
     dc.close().steps(7, +1, 85)
     assert dc.state == "OPENING", dc.trace(m)
     dc.wait(30).open().wait(20).toggle().wait(20).toggle()
-    dc.wait(20).steps(37, +1, 150)
-    # The soft-stop slowdown into the open end
-    for gap in (300, 500, 800, 1300, 2000, 2600):
-        dc.wait(gap).steps(1, +1)
+    dc.wait(20).soft_stop_steps(43, +1)
     # Past the stopped watchdog, which waits longer after the slowdown's long gaps
     dc.wait(6000)
     assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
@@ -660,10 +759,7 @@ def test_toggles_cancelling_after_a_close_kept_the_door_closing_keep_it_closing(
     dc.open().steps(7, -1, 85)
     assert dc.state == "CLOSING", dc.trace(m)
     dc.wait(30).close().wait(20).toggle().wait(20).toggle()
-    dc.wait(20).steps(37, -1, 150)
-    # The soft-stop slowdown into the closed end
-    for gap in (300, 500, 800, 1300, 2000, 2600):
-        dc.wait(gap).steps(1, -1)
+    dc.wait(20).soft_stop_steps(43, -1)
     # Past the stopped watchdog, which waits longer after the slowdown's long gaps
     dc.wait(6000)
     assert dc.actions(m) == ["OPEN"], dc.trace(m)
@@ -787,8 +883,8 @@ def _calibrate_this_boot(d: Door, first: int, reverse: bool, end: str) -> None:
     known_bug cannot pass it off as the bug."""
     d.reverse(reverse)
     d.load(0, 0, 0, False, False)
-    _soft_stop_move(d, 120, first)
-    _soft_stop_move(d, 120, -first)
+    d.soft_stop_steps(120, first).wait(6000)
+    d.soft_stop_steps(120, -first).wait(6000)
     if d.calibration[3:] != (True, True) or d.state != end:
         raise RuntimeError(
             f"calibration did not end at {end}: {d.calibration}\n{d.trace()}"
