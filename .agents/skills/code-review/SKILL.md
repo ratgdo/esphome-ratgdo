@@ -27,6 +27,24 @@ Read these from the ESPHome `dev` branch. In an ESPHome checkout they are at `.a
 Skip ESPHome's rules that only apply inside the ESPHome repo: the shared-code scope rule, the YAML
 language freeze, `CODEOWNERS`, `tests/components/` coverage and the breaking-change labels.
 
+## Check every ESPHome API against the minimum version
+
+ESPHome adds helpers every release, and its skills above are written against `dev`, so a pattern they
+recommend can be newer than what ratgdo supports. Read the current minimum from `esphome: min_version:` in
+the YAMLs (`grep -rn min_version *.yaml static/*.yaml`); do not trust a number written anywhere else.
+
+Every ESPHome API, helper, macro, codegen function (`cg.*`), validator (`cv.*`) or schema option the diff
+uses must exist in that minimum release, not only on `dev`. To check, in an ESPHome checkout:
+
+- `git show <min tag>:<path> | grep <name>` to see whether the release has it, or
+- `git log -S <name> --oneline -- <path>` to find the commit that added it, then
+  `git tag --contains <commit>` (the oldest tag listed is the first release that ships it);
+- or the release notes at https://esphome.io/changelog/.
+
+If a helper the PR needs is newer, the PR either raises `min_version` in every YAML that sets it, the
+`static/` mirrors included, in the same PR, or does not use the helper. Flag it as blocking otherwise:
+an older ESPHome fails to build the config, or worse, builds it with different behaviour.
+
 ## Which findings block
 
 Keep ESPHome's rule: findings that block are the ones the diff introduces or changes. A real bug in
@@ -78,9 +96,6 @@ per-command age-out; do not ask for one. Findings that need a queue 14 or more d
 **Python codegen.** `esphome config <board>.yaml` must pass for every board YAML the change can affect,
 not just one. A new top-level YAML is also mirrored in `static/` and added to the `firmware` matrix in
 `.github/workflows/build.yml` ([AGENTS.md](../../../AGENTS.md#web-installer-and-static)).
-
-**Minimum ESPHome version.** The YAMLs set `min_version: 2026.12.0` (`base*.yaml` and the board YAMLs). Flag any ESPHome API, schema
-helper or C++ symbol newer than that unless the PR also raises `min_version` in every YAML that sets it.
 
 **PR text** ([AGENTS.md](../../../AGENTS.md#pull-request-rules)). The What / Why / How / Testing body, no
 em-dashes or sentence-separating dashes, one plain disclosure line at the end, no AI trailers or emoji,
