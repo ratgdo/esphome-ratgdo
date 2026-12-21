@@ -579,25 +579,55 @@ def test_a_blockage_held_through_the_openers_pause_before_it_reverses(
     assert checks(dc, [10]) == [True]
 
 
-def test_a_blockage_held_while_the_door_rests_stopped_ends_after_30s(dc: Door) -> None:
-    """The opener never reverses: the door rests STOPPED with the sensor at 10 pulses a check.
-    The hold ends STOPPED_HOLD_CHECKS (30 s) into the rest, and the rate is then learned there,
-    so the next close reads 10 as clear and a dip below it as a beam break."""
+@pytest.mark.parametrize("every", [50, 100])
+def test_a_blockage_held_while_the_door_rests_stopped_ends_after_30s(
+    dc: Door, every: int
+) -> None:
+    """The opener never reverses: the door rests STOPPED with the sensor at 10 pulses a 50 ms
+    check. The hold ends 30 s (STOPPED_HOLD_MS) into the rest, whether obstruction_loop() checks
+    every 50 ms or, running late, every 100 ms, and the rate is then learned there, so the next
+    close reads 10 as clear and a dip below it as a beam break."""
     dc.obstruction_sensor().calibrated(at=50)
     learn(dc)
     m = dc.mark()
     dc.close().steps(4, -1, 300)
     assert checks(dc, [10]) == [True]
     dc.trip_obstruction()  # obstruction_loop() publishes the beam break
-    held = checks(dc, [10] * 40)  # past the stop watchdog, 2 s after the last step
+    assert checks(dc, [10] * 40) == [True] * 40  # past the stop watchdog
     assert dc.state == "STOPPED", dc.trace(m)
-    held += checks(dc, [10] * 620)  # 31 s more at rest
-    assert held[:600] == [True] * 600, dc.trace(m)  # 30 s held
-    assert held[-20:] == [False] * 20, dc.trace(m)
+    held = []
+    for _ in range(31000 // every):  # 31 s more at rest
+        held.append(dc.beam_break(10 * every // 50, elapsed_ms=every))
+        dc.wait(every)
+    assert held[: 28000 // every] == [True] * (28000 // every), dc.trace(m)
+    assert held[-1000 // every :] == [False] * (1000 // every), dc.trace(m)
     learn(dc, rate=10)
     dc.close().steps(4, -1, 300)
     assert dc.state == "CLOSING", dc.trace(m)
     assert checks(dc, [10, 6]) == [False, True]
+
+
+def test_a_blockage_held_stopped_then_closing_again_learns_only_its_closing_checks(
+    dc: Door,
+) -> None:
+    """The opener rests STOPPED briefly after the beam break, then closes on instead of
+    reversing, with the sensor still at 10: that close learns 10 as the rate from its own checks
+    alone (the checks held at rest stay out of it), so a dip to 6 is still a beam break."""
+    dc.obstruction_sensor().calibrated(at=50)
+    learn(dc)
+    m = dc.mark()
+    dc.close().steps(4, -1, 300)
+    assert checks(dc, [RATE] * 15) == [False] * 15
+    assert checks(dc, [10]) == [True]
+    dc.trip_obstruction()  # obstruction_loop() publishes the beam break
+    assert checks(dc, [10] * 26) == [True] * 26  # past the stop watchdog
+    assert dc.state == "STOPPED", dc.trace(m)
+    assert checks(dc, [10] * 5) == [True] * 5
+    dc.steps(6, -1, 150)
+    assert dc.state == "CLOSING", dc.trace(m)
+    learned = checks(dc, [10] * 30)
+    assert learned[-1] is False, dc.trace(m)  # learned as the rate
+    assert checks(dc, [10, 6]) == [False, True], dc.trace(m)
 
 
 def test_a_slower_sensor_is_learned_at_rest_stopped_without_an_obstruction(

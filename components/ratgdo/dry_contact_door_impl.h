@@ -69,7 +69,7 @@ void DryContactDoor<Host>::send_door_state()
 // check could read as a beam break: those runs keep reading as one. A reported beam break holds
 // through its reversal's OPENING checks (with an encoder, also before it counts the reversal) until
 // one reads clear, however long that takes, and through a pause the door rests STOPPED in before it
-// reverses, for up to STOPPED_HOLD_CHECKS. A sensor that slowed down during the close is learned at
+// reverses, for up to STOPPED_HOLD_MS. A sensor that slowed down during the close is learned at
 // rest at an end, or once that bound is up.
 template <typename Host>
 bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake)
@@ -98,7 +98,7 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
     const bool stopped = state == DoorState::STOPPED;
     const bool holding = uncounted
         || (!this->closing_() && (this->low_history_ & 1)
-            && (state == DoorState::OPENING || (stopped && this->low_checks_ < STOPPED_HOLD_CHECKS)));
+            && (state == DoorState::OPENING || (stopped && this->low_checks_ < STOPPED_HOLD_MS)));
     const bool closing = holding || this->closing_();
     if (!closing) {
         this->clear_low_run_();
@@ -118,11 +118,16 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
             if (holding) {
                 // A blockage that outlasts the reversal, or the opener's pause before it, is no
                 // slower sensor (one is learned at rest): the beam break holds, and its checks
-                // start no run toward learning one. Its checks at rest STOPPED are counted
+                // start no run toward learning one. The time it holds at rest STOPPED is counted
                 this->low_sum_ = 0;
-                this->low_checks_ = stopped ? this->low_checks_ + 1 : 0;
+                const uint32_t held_ms = this->low_checks_ + elapsed_ms;
+                this->low_checks_ = !stopped ? 0 : (held_ms < STOPPED_HOLD_MS ? held_ms : STOPPED_HOLD_MS);
                 this->low_history_ = 1;
                 return true;
+            }
+            if (this->low_sum_ == 0) {
+                // A new run: nothing a hold counted belongs to it
+                this->low_checks_ = 0;
             }
             this->low_sum_ += pulses_per_check;
             this->low_checks_++;
