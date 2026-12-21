@@ -18,8 +18,6 @@ DEPENDENCIES = ["ratgdo"]
 
 RATGDOLightOutput = ratgdo_ns.class_("RATGDOLightOutput", light.LightOutput)
 publish_light_state = ratgdo_ns.publish_light_state
-# ESPHome has no log_light(); the light logs only its header line
-log_entity_header = cg.esphome_ns.log_entity_header
 
 # Passed to the hub's set_light_publisher(), which subscribes it to the light state
 LIGHT_PUBLISHER = cg.HubFunction(
@@ -56,7 +54,11 @@ async def to_code(config):
     LIGHT_PUBLISHER.add(
         hub, publish_light_state(parent_ref(var), LIGHT_PUBLISHER.param("state"))
     )
+    # ESPHome has no log_light(); the light logs only its header line
     add_entity_dump(
-        hub, log_entity_header, "Light", await cg.get_variable(config[CONF_ID])
+        hub,
+        cg.esphome_ns.log_entity_header,
+        "Light",
+        await cg.get_variable(config[CONF_ID]),
     )
     observe("light_state")
