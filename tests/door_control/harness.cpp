@@ -396,6 +396,9 @@ namespace ratgdo {
 
     class FakeHost : public DoorControl<FakeHost> {
         friend class DoorControl<FakeHost>;
+#if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
+        friend struct SecplusSharedHooks; // the encoder direction it learns (secplus_door_impl.h)
+#endif
 #ifdef PROTOCOL_SECPLUSV1
         friend class secplus1::Secplus1Door<FakeProtocol>; // its obstruction sources (secplus1_obstruction_impl.h)
 #endif
@@ -841,6 +844,11 @@ template class DoorControl<FakeHost>;
 namespace esphome::ratgdo::dry_contact {
 template class DryContactDoor<FakeProtocol>;
 }
+#endif
+
+#if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
+#define RATGDO_SECPLUS_DOOR_IMPL
+#include "secplus_door_impl.h"
 #endif
 
 #ifdef PROTOCOL_SECPLUSV2

@@ -132,33 +132,7 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
     ESP_LOGD(TAG, "Door state=%s", LOG_STR_ARG(DoorState_to_string(door_state)));
     const uint32_t now = millis();
 
-#ifdef RATGDO_USE_ENCODER
-    // Auto-calibration logic
-    if constexpr (protocol_t<>::LEARNS_ENCODER_DIRECTION) {
-        if (this->host_()->encoder_sensor_ != nullptr) {
-            if (door_state == DoorState::OPENING || door_state == DoorState::CLOSING) {
-                // Only a direction from this move counts: the stopped watchdog can wait longer than the
-                // pause before the next move, so the last move's direction may still be latched, and the
-                // first steps of a reversal do not flip the latch yet
-                if (this->host_()->enc_travel_dir_ != 0 && this->host_()->enc_last_dir_ == this->host_()->enc_travel_dir_
-                    && now - this->host_()->enc_last_step_ms_ <= ENC_STOPPED_WATCHDOG_MS) {
-                    bool enc_is_opening = (this->host_()->enc_travel_dir_ > 0) ? !this->host_()->flags_.reverse_encoder : this->host_()->flags_.reverse_encoder;
-                    bool proto_is_opening = (door_state == DoorState::OPENING);
-                    if (enc_is_opening != proto_is_opening) {
-                        this->host_()->flags_.reverse_encoder = !this->host_()->flags_.reverse_encoder;
-                        ESP_LOGI(TAG, "Auto-calibrated encoder direction: reverse_encoder=%d", this->host_()->flags_.reverse_encoder);
-
-                        if (this->host_()->encoder_door_state_ == DoorState::OPENING)
-                            this->host_()->encoder_door_state_ = DoorState::CLOSING;
-                        else if (this->host_()->encoder_door_state_ == DoorState::CLOSING)
-                            this->host_()->encoder_door_state_ = DoorState::OPENING;
-                    }
-                    protocol_t<>::encoder_direction_learned(*this->host_(), enc_is_opening != proto_is_opening);
-                }
-            }
-        }
-    }
-#endif
+    protocol_t<>::door_state_changing(*this->host_(), door_state, now);
 
     const uint32_t arrived_ms = protocol_t<>::move_arrived_ms(*this->host_(), now);
     const uint32_t started_ms = protocol_t<>::move_started_ms(*this->host_(), now);
