@@ -258,8 +258,7 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
         // Straight from the other direction is a reversal: rebase from the position reached
         const DoorState reversed_from = opens ? DoorState::CLOSING : DoorState::OPENING;
         if (prev_door_state == reversed_from) {
-            this->host_()->door_position_update();
-            this->host_()->cancel_position_sync_callbacks();
+            this->freeze_estimate_();
             this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
         }
         this->host_()->door_start_moving = now;
@@ -395,7 +394,7 @@ void DoorControl<Host>::clear_pending_()
     if (this->host_()->door_pending_ != DoorPending::NONE) {
         this->host_()->door_pending_ = DoorPending::NONE;
         this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
-#ifdef RATGDO_USE_ENCODER
+#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
         this->host_()->cancel_timeout(TIMEOUT_DIR_CORRECTION);
 #endif
     }
@@ -412,24 +411,46 @@ void DoorControl<Host>::stop_then_(DoorPending next)
 #endif
     if (this->host_()->door_pending_ == DoorPending::NONE) {
         [[maybe_unused]] const DoorState before = *this->host_()->door_state;
-        this->door_action(DoorAction::STOP);
+        this->door_action(DoorAction::STOP); // on dry contact without an encoder, door_press_out() records it
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
         if (*this->host_()->door_state != before) {
-            // The press reversed the door (send_action_ recorded where it goes): nothing comes to
-            // rest for a command to wait behind
+            // The press went out at once and reversed the door: nothing comes to rest for a
+            // command to wait behind (door_press_out() drops one waiting behind a STOP sent later)
             if (next == DoorPending::POSITION) {
                 this->warn_press_reverses_move_(this->host_()->door_pending_position_);
             }
             return;
         }
-        // Nothing reports this stop: freeze the estimate where the door stops, so a move queued
-        // behind it is timed from there
-        this->host_()->door_position_update();
-        this->host_()->cancel_position_sync_callbacks();
 #endif
     }
     this->set_pending_(next);
 }
+
+#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
+// An Open or Close while the wrong-direction correction waits to stop the door going the way it
+// asks: the last press wins, so the correction is dropped before its STOP goes out, with its retry
+// or a Stop pressed since, which counted on that STOP. `cancelled` is what the press called off
+// unsent (supersede_unsent_())
+template <typename Host>
+bool DoorControl<Host>::correction_goes_way_(DoorPending next, DoorAction cancelled)
+{
+    // The way the door goes, as the correction saw it: the reported state may still read STOPPED
+    const int8_t dir = this->host_()->enc_travel_dir_ != 0 ? this->host_()->enc_travel_dir_ : this->host_()->enc_last_dir_;
+    const bool opening = (dir > 0) != this->host_()->flags_.reverse_encoder;
+    if (opening != (next == DoorPending::OPEN)) {
+        return false;
+    }
+    // The correction's STOP is still to go out: its timer armed, or the STOP queued behind a press
+    // and just called off (`cancelled`), which took the retry, or a Stop pressed since, with it. A
+    // STOP that went out is not called off, and what waits behind it stays: another press called
+    // off then is not the STOP
+    if (!this->host_()->cancel_timeout(TIMEOUT_DIR_CORRECTION) && cancelled != DoorAction::STOP) {
+        return false;
+    }
+    this->clear_pending_();
+    return true;
+}
+#endif
 
 // Open while opening, or Close while closing: wait behind a STOP on its way, or else let a move
 // to a position run to the end
@@ -441,6 +462,15 @@ void DoorControl<Host>::keep_moving_(DoorPending next)
         this->set_pending_(next); // behind a STOP on its way, whose second toggle is still to go
     } else {
         // Already moving as asked: a queued Security+ 1.0 toggle would turn it
+#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
+        // The last press wins: the way it asked is the way to correct to, whatever an earlier
+        // press called off left behind
+        this->host_()->enc_intended_dir_ = next == DoorPending::OPEN ? 1 : -1;
+#ifdef PROTOCOL_DRYCONTACT
+        // and the way a waiting press called off later goes back to (door_command_removed())
+        this->host_()->flags_.enc_sent_dir = this->host_()->enc_intended_dir_;
+#endif
+#endif
         this->sends_nothing_();
     }
 }
@@ -501,13 +531,16 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
     }
 }
 
-// The last press wins: calls off the unsent door command, held back by the closing delay or queued
+// The last press wins: calls off the unsent door command, held back by the closing delay or queued.
+// Returns the queued press called off, else HELD_BACK_CALLED_OFF for a close or toggle the delay
+// held back, else UNKNOWN
 template <typename Host>
-bool DoorControl<Host>::supersede_unsent_()
+DoorAction DoorControl<Host>::supersede_unsent_()
 {
     this->cancel_rerun_();
     const bool delayed = this->cancel_delayed_action_();
-    return this->host_()->protocol_.cancel_queued_door_commands() != DoorAction::UNKNOWN || delayed;
+    const DoorAction queued = this->host_()->protocol_.cancel_queued_door_commands();
+    return queued == DoorAction::UNKNOWN && delayed ? HELD_BACK_CALLED_OFF : queued;
 }
 
 #ifdef RATGDO_USE_CLOSING_DELAY
@@ -536,7 +569,14 @@ bool DoorControl<Host>::cancel_delayed_action_()
 template <typename Host>
 void DoorControl<Host>::door_open()
 {
-    this->supersede_unsent_(); // then open as asked: at OPEN that sends nothing more
+    // then open as asked: at OPEN that sends nothing more
+    [[maybe_unused]] const DoorAction cancelled = this->supersede_unsent_();
+#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
+    if (this->correction_goes_way_(DoorPending::OPEN, cancelled)) {
+        this->keep_moving_(DoorPending::OPEN);
+        return;
+    }
+#endif
     if (this->effective_state_() == DoorState::OPENING || this->host_()->door_pending_ != DoorPending::NONE) {
         // Ignored by the opener while opening; behind a STOP on its way a pulse now could restart
         // the door, so open once it is at rest
@@ -669,8 +709,14 @@ DoorAction DoorControl<Host>::close_action_()
 template <typename Host>
 void DoorControl<Host>::door_close()
 {
-    this->supersede_unsent_();
+    [[maybe_unused]] const DoorAction cancelled = this->supersede_unsent_();
     const DoorState state = this->effective_state_();
+#if defined(RATGDO_USE_ENCODER) && ENC_DIRECTION_CORRECTION_ENABLED
+    if (this->correction_goes_way_(DoorPending::CLOSE, cancelled)) {
+        this->keep_moving_(DoorPending::CLOSE);
+        return;
+    }
+#endif
     if (state == DoorState::CLOSING) {
         this->keep_moving_(DoorPending::CLOSE);
         return;
@@ -774,7 +820,7 @@ void DoorControl<Host>::query_status_unless_at_(DoorState end, float after_s)
 template <typename Host>
 void DoorControl<Host>::door_stop()
 {
-    const bool cancelled = this->supersede_unsent_();
+    const bool cancelled = this->supersede_unsent_() != DoorAction::UNKNOWN;
     // A STOP on its way means the door moves, even while its state still reads at rest (a
     // correction caught early): the Stop then replaces what waited behind it. On a limit-switch
     // board a door that settled to STOPPED gets no second pulse, which would restart it; a door
@@ -794,22 +840,80 @@ void DoorControl<Host>::door_stop()
     this->stop_then_(DoorPending::STOP);
 }
 
-#ifdef PROTOCOL_SECPLUSV2
+#if defined(PROTOCOL_SECPLUSV2) || defined(PROTOCOL_DRYCONTACT)
 template <typename Host>
 void DoorControl<Host>::door_command_removed(DoorAction removed)
 {
-    // A STOP that never goes out is never answered: what waits behind it goes with it
-    this->clear_pending_();
     this->host_()->flags_.move_to_position = false;
-#ifdef RATGDO_USE_ENCODER
     if (removed == DoorAction::STOP) {
+        // A STOP that never goes out is never answered: what waits behind it goes with it. Any
+        // other press records nothing until it goes out, so a STOP sent before it still counts
+        this->clear_pending_();
+#ifdef RATGDO_USE_ENCODER
         // Nor does it stop a move to a position: the end the door reaches is a real one
         this->host_()->flags_.enc_position_stop_pending = false;
+#endif
     }
+#ifdef RATGDO_USE_ENCODER
     if (!this->moving_(*this->host_()->door_state)) {
         this->host_()->enc_intended_dir_ = 0; // no move under way to correct
     }
+#ifdef PROTOCOL_DRYCONTACT
+    else {
+        // (Any pending action went with clear_pending_() above.) The press called off set its own
+        // direction: the door goes the way the last press sent it, so a correction never retries a
+        // press that did not go out
+        this->host_()->enc_intended_dir_ = this->host_()->flags_.enc_sent_dir;
+    }
 #endif
+#endif
+}
+#endif
+
+#ifdef PROTOCOL_DRYCONTACT
+template <typename Host>
+void DoorControl<Host>::door_press_out(DoorAction action)
+{
+#ifdef RATGDO_USE_ENCODER
+    // A press while the door moves with no output of its own is a press of the single button,
+    // which stops the opener (or reverses it, on some): what comes next waits for it to settle
+    if (action != DoorAction::STOP && this->host_()->door_pending_ == DoorPending::NONE && this->moving_(*this->host_()->door_state)
+        && !this->host_()->protocol_.has_output_for(action)) {
+        this->set_pending_(DoorPending::STOP); // the encoder sees where it goes
+        // The press stops the door rather than moving it the named way: its coast is not a wrong way
+        this->host_()->enc_intended_dir_ = 0;
+    }
+    this->host_()->flags_.enc_sent_dir = this->host_()->enc_intended_dir_;
+#else
+    // Nothing reports what the press does: record it as it goes out
+    const DoorState state = *this->host_()->door_state;
+    if ((action != DoorAction::STOP && state == DoorState::STOPPED) || this->moving_(state)) {
+        const DoorState after = this->state_after_press_(action);
+        if (after != DoorState::STOPPED) {
+            // A pulse from a stop mid-travel starts the door again, an output of its own drives it
+            // the way it names, and on some openers a press while closing reverses it: record where
+            // it goes. That also starts the position estimate
+            if (action == DoorAction::STOP) {
+                // A STOP that reverses the door: nothing comes to rest for a command to wait behind.
+                // Dropped first, so a command sent as the state is published sets its own
+                if (this->host_()->door_pending_ == DoorPending::POSITION) {
+                    this->warn_press_reverses_move_(this->host_()->door_pending_position_);
+                }
+                this->clear_pending_();
+            }
+            this->set_resolved_door_state(after);
+        } else {
+            // The press stops the moving door: freeze the estimate where it stops, so a move
+            // queued behind it is timed from there; a press other than a STOP waits for rest as a
+            // STOP would
+            this->freeze_estimate_();
+            if (action != DoorAction::STOP && this->host_()->door_pending_ == DoorPending::NONE) {
+                this->set_pending_(DoorPending::STOP);
+            }
+        }
+    }
+#endif
+    this->door_sent_(action);
 }
 #endif
 
@@ -818,7 +922,7 @@ template <typename Host>
 void DoorControl<Host>::door_sent_(DoorAction action)
 {
 #ifdef RATGDO_USE_ENCODER
-    // Marked when the press goes out, after any closing delay or busy line
+    // Marked when the press goes out, after any closing delay, busy line or press before it
     this->mark_stop_commanded_(action);
 #endif
     if (this->host_()->flags_.move_to_position) {
@@ -850,7 +954,8 @@ template <typename Host>
 void DoorControl<Host>::door_toggle()
 {
     // A second press calls the first off; at CLOSED a held-back Toggle opens the door
-    // As supersede_unsent_(), which does not say what it called off
+    // As supersede_unsent_(), spelled out: a Toggle needs the queued press and the held-back one
+    // apart, to tell a second Toggle from a first press after a Close
     this->cancel_rerun_();
     const bool delayed = this->cancel_delayed_action_();
     if (this->host_()->protocol_.cancel_queued_door_commands() == DoorAction::TOGGLE
@@ -869,7 +974,12 @@ void DoorControl<Host>::door_toggle()
         this->set_resolved_door_state(DoorState::STOPPED);
     }
 #else
-    this->clear_pending_();
+#ifdef PROTOCOL_DRYCONTACT
+    // A STOP pending here went out (one unsent was called off above): the door still comes to
+    // rest, and a later press called off this Toggle waits for that
+    if (this->host_()->door_pending_ != DoorPending::STOP)
+#endif
+        this->clear_pending_();
 #endif
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
 #ifdef RATGDO_USE_ENCODER
@@ -897,42 +1007,9 @@ void DoorControl<Host>::door_action(DoorAction action)
 template <typename Host>
 void DoorControl<Host>::send_action_(DoorAction action)
 {
-    [[maybe_unused]] const DoorState state = *this->host_()->door_state; // read by dry contact builds
-#ifdef PROTOCOL_DRYCONTACT
-    // A pulse while the door moves with no output of its own is a press of the single button,
-    // which stops the opener (or reverses it, on some): what comes next waits for it to settle
-    // An Open at OPEN or a Close at CLOSED sends no pulse at all
-    const bool no_op = (action == DoorAction::OPEN && state == DoorState::OPEN) || (action == DoorAction::CLOSE && state == DoorState::CLOSED);
-    const bool moving_press = action != DoorAction::STOP && !no_op && this->host_()->door_pending_ == DoorPending::NONE
-        && this->moving_(state) && !this->host_()->protocol_.has_output_for(action);
-#ifdef RATGDO_USE_ENCODER
-    if (moving_press) {
-        this->set_pending_(DoorPending::STOP); // the encoder sees where it goes
-        // The press stops the door rather than moving it the named way: its coast is not a wrong way
-        this->host_()->enc_intended_dir_ = 0;
-    }
-#else
-    // A STOP is a press of the same button: on some openers it reverses a closing door
-    const bool stop_press = action == DoorAction::STOP && this->moving_(state);
-    const DoorState after = this->state_after_press_(action);
-    if (((action != DoorAction::STOP && state == DoorState::STOPPED) || moving_press || stop_press) && after != DoorState::STOPPED) {
-        // A pulse from a stop mid-travel starts the door again, and nothing reports it: record
-        // where it goes. That also starts the position estimate, after any closing delay
-        this->set_resolved_door_state(after);
-    } else if (moving_press) {
-        // Nothing reports the stop: settle it as a STOP would, from where the press caught it
-        this->host_()->door_position_update();
-        this->host_()->cancel_position_sync_callbacks();
-        this->set_pending_(DoorPending::STOP);
-    } else if (action != DoorAction::STOP && (state == DoorState::OPENING || state == DoorState::CLOSING)) {
-        // An output of its own drives the moving door the way it names
-        this->set_resolved_door_state(action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING);
-    }
-#endif
-#endif
-    this->host_()->protocol_.door_action(action);
-#ifndef PROTOCOL_SECPLUSV2
-    this->door_sent_(action); // Security+ 2.0 calls door_press_sent() when it goes out
+    this->host_()->protocol_.door_action(action); // dry contact records it in door_press_out()
+#ifdef PROTOCOL_SECPLUSV1
+    this->door_sent_(action); // Security+ 2.0 calls door_press_sent(), dry contact door_press_out()
 #endif
 }
 
@@ -1250,9 +1327,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
                     in_motion == DoorState::OPENING ? "opening" : "closing");
                 // Cancelled with the pending command (a Toggle): it would restart the door the
                 // Toggle stopped. A Stop, Open or Close replaces the retry and counts on this STOP
-                this->host_()->set_timeout(TIMEOUT_DIR_CORRECTION, 500, [this] {
-                    this->door_action(DoorAction::STOP);
-                });
+                this->host_()->set_timeout(TIMEOUT_DIR_CORRECTION, 500, [this] { this->door_action(DoorAction::STOP); });
                 // Cancel the door_open/door_close query-state safety timer so it
                 // doesn't fire a spurious OPEN/CLOSED state after the correction cycle.
                 this->cancel_status_read_();

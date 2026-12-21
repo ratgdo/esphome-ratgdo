@@ -405,11 +405,19 @@ namespace ratgdo {
         friend class DoorControl<FakeHost>;
 
     public:
+        int stop_on_state { -1 }; // dc_stop_on_state()
         FakeHost()
         {
             this->protocol_.host = this;
             this->protocol_.ratgdo_ = this;
-            this->door_state.subscribe([](DoorState s) { event("state %s", DoorState_to_string(s)); });
+            this->door_state.subscribe([this](DoorState s) {
+                event("state %s", DoorState_to_string(s));
+                // A subscriber that sends a Stop as the state is published, once
+                if (static_cast<int>(s) == this->stop_on_state) {
+                    this->stop_on_state = -1;
+                    this->door_stop();
+                }
+            });
             this->obstruction_state.subscribe([](ObstructionState s) { event("obstruction %s", ObstructionState_to_string(s)); });
 #ifdef PROTOCOL_SECPLUSV2
             // Seconds as published: -1 for unknown
@@ -530,6 +538,9 @@ namespace ratgdo {
             uint8_t enc_position_stop_pending : 1;
 #ifdef PROTOCOL_SECPLUSV2
             uint8_t enc_dir_known : 1;
+#endif
+#ifdef PROTOCOL_DRYCONTACT
+            int8_t enc_sent_dir : 2;
 #endif
 #endif
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
@@ -946,6 +957,8 @@ float dc_duration(FakeHost* h, int closing) { return closing ? *h->closing_durat
 void dc_open(FakeHost* h) { h->door_open(); }
 void dc_close(FakeHost* h) { h->door_close(); }
 void dc_stop(FakeHost* h) { h->door_stop(); }
+// Send a Stop from within the next publish of this door state
+void dc_stop_on_state(FakeHost* h, int state) { h->stop_on_state = state; }
 void dc_toggle(FakeHost* h) { h->door_toggle(); }
 // The cover restores its saved position at boot, before any report
 void dc_restore_position(FakeHost* h, float position) { h->door_position_restored(position); }
