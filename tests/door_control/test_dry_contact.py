@@ -732,3 +732,36 @@ def test_position_from_open_that_returns_to_the_open_limit_sends_no_stop(
     )
     assert dry.actions(m) == ["CLOSE"], dry.trace(m)
     assert dry.state == "OPEN", dry.trace(m)
+
+
+def test_obstruction_calls_off_a_stop_waiting_for_the_close_press(dry: Door) -> None:
+    """A Stop pressed while the Close still holds the button waits for its release and the
+    100 ms gap after it; the opener reverses for the beam in that gap, so the Stop is not sent:
+    it would halt the reversal, and the door would rest where the board shows OPENING.
+    """
+    dry.durations(10, 10).obstruction_sensor().open_limit(True)
+    m = dry.mark()
+    dry.close().wait(300).open_limit(False).wait(100).stop()  # 400 ms into the press
+    dry.wait(150).obstruction()  # 50 ms into the release gap
+    dry.wait(6000).open_limit(True)
+    assert [p.split(" ", 1)[1] for p in pulses(dry, m)] == ["tx 1", "tx 0"], dry.trace(
+        m
+    )
+    assert dry.states(m) == ["CLOSING", "OPENING", "OPEN"], dry.trace(m)
+
+
+def test_obstruction_with_an_encoder_calls_off_a_stop_waiting_for_the_close_press(
+    dc: Door,
+) -> None:
+    """The encoder twin: CLOSING is counted once the Close releases, the Stop then waits out the
+    100 ms gap, and the beam breaks inside it. The encoder counts the door up to OPEN."""
+    dc.obstruction_sensor().calibrated(at=50)
+    m = dc.mark()
+    dc.close().steps(6, -1, 100).wait(50).steps(1, -1)  # CLOSING 50 ms into the gap
+    dc.wait(10).stop().wait(20).obstruction()
+    dc.wait(30).steps(51, +1, 150)
+    for gap in (300, 500, 800, 1300, 2000, 2600):
+        dc.wait(gap - 1).steps(1, +1)
+    dc.wait(6000)
+    assert [p.split(" ", 1)[1] for p in pulses(dc, m)] == ["tx 1", "tx 0"], dc.trace(m)
+    assert dc.state == "OPEN", dc.trace(m)

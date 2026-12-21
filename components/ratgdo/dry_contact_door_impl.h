@@ -127,6 +127,9 @@ template <typename Host>
 void DryContactDoor<Host>::on_obstruction_state(ObstructionState state)
 {
     if (state == ObstructionState::OBSTRUCTED && this->closing_()) {
+        // A press waiting for the one before it to release would halt the reversal; the press
+        // that holds the line still releases
+        this->waiting_ = DoorAction::UNKNOWN;
         this->parent_()->opener_reversed();
 #ifndef RATGDO_USE_ENCODER
         // The limit switches only report the ends of travel: the reversal is reported here. An
