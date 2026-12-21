@@ -15,7 +15,7 @@ namespace esphome::ratgdo {
 template <typename Door>
 void SecplusSharedHooks::door_state_changing(Door& door, DoorState state, uint32_t now)
 {
-#ifdef RATGDO_USE_ENCODER // ENC_STOPPED_WATCHDOG_MS is declared on encoder builds only
+#ifdef RATGDO_USE_ENCODER // EncoderTracker is declared on encoder builds only
     if (door.encoder_sensor_ != nullptr) {
         const bool moving = state == DoorState::OPENING || state == DoorState::CLOSING;
         if (moving) {
@@ -23,9 +23,9 @@ void SecplusSharedHooks::door_state_changing(Door& door, DoorState state, uint32
             // a move before its first step, and the direction latched is then the last move's: the one
             // it reversed, or the one that brought the door to rest, as the stopped watchdog can wait
             // longer than the pause before the next move
-            if (door.encoder_.dir_new && door.encoder_.travel_dir != 0
-                && door.encoder_.last_dir == door.encoder_.travel_dir && now - door.encoder_.last_step_ms <= ENC_STOPPED_WATCHDOG_MS) {
-                bool enc_is_opening = (door.encoder_.travel_dir > 0) ? !door.encoder_.reverse : door.encoder_.reverse;
+            if (door.encoder_.dir_new && door.encoder_.steady()
+                && now - door.encoder_.last_step_ms <= EncoderTracker::STOPPED_WAIT_MIN_MS) {
+                bool enc_is_opening = door.encoder_.opening();
                 bool proto_is_opening = (state == DoorState::OPENING);
                 if (enc_is_opening != proto_is_opening) {
                     door.encoder_.reverse = !door.encoder_.reverse;

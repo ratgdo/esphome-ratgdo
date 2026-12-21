@@ -84,7 +84,7 @@ Useful entry points:
 | `components/ratgdo/__init__.py`                 | top-level Python codegen, schema, observable subscriber counts                      |
 | `components/ratgdo/ratgdo.{h,cpp}`              | `RATGDOComponent` — the main runtime class                                          |
 | `components/ratgdo/door_control{,_impl}.h`      | door commands and encoder handling, split from `RATGDOComponent` for unit tests      |
-| `components/ratgdo/encoder_tracker.h`           | `EncoderTracker`: the encoder's count, learned ends, direction, gaps and step times, held by value in `RATGDOComponent`; the pins, ISR state, sensor and saved settings stay outside |
+| `components/ratgdo/encoder_tracker.h`           | `EncoderTracker`: the encoder's count, learned ends, direction, gaps and step times, held by value in `RATGDOComponent`; it takes the steps and answers whether the door moves, which way, and how long to wait for its stop; the pins, ISR state, sensor and saved settings stay outside |
 | `components/ratgdo/door_protocol.h`             | `DoorProtocolContract`: the hooks and flags `DoorControl` asks of every protocol, checked at compile time |
 | `components/ratgdo/secplus_door{,_impl}.h`      | DoorControl hooks Security+ 1.0 and 2.0 answer alike (learning the encoder direction among them), inherited by both door classes; the `_impl.h` compiled with DoorControl by `ratgdo.cpp` |
 | `components/ratgdo/secplus1.{h,cpp}`            | Security+ 1.0 protocol state machine                                                |

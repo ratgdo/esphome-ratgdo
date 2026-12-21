@@ -182,8 +182,6 @@ public:
     static ObstructionState pin_obstruction_state(Door&, bool obstructed) { return obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR; }
     // No opener reports a direction: the Encoder Reverse switch sets it, and nothing more is saved
     template <typename Door>
-    static void encoder_direction_latched(Door&) { }
-    template <typename Door>
     static bool encoder_direction_known(Door&) { return false; }
     template <typename Door>
     static void encoder_direction_loaded(Door&, uint8_t) { }
