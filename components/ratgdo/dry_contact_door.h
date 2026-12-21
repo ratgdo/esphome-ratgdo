@@ -69,6 +69,7 @@ protected:
         this->low_history_ = 0;
         this->low_sum_ = 0;
         this->low_checks_ = 0;
+        this->stopped_hold_ms_ = 0;
     }
 
     // Starts a new block average from avg
@@ -130,7 +131,8 @@ protected:
     float pulse_sum_ { 0 };
     float low_sum_ { 0 }; // of the beam break checks since the latest run of them began
     uint32_t low_history_ { 0 }; // one bit per recent closing check, set for a beam break
-    uint16_t low_checks_ { 0 }; // while a beam break holds instead, the ms it has held STOPPED
+    uint16_t low_checks_ { 0 };
+    uint16_t stopped_hold_ms_ { 0 }; // how long a held beam break has held STOPPED, to STOPPED_HOLD_MS
     uint8_t pulse_checks_ { 0 };
     // The action whose press holds the outputs or has just released them (TIMEOUT_DRY_CONTACT_PRESS
     // pending); UNKNOWN once the line is free

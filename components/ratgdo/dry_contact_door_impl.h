@@ -98,7 +98,7 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
     const bool stopped = state == DoorState::STOPPED;
     const bool holding = uncounted
         || (!this->closing_() && (this->low_history_ & 1)
-            && (state == DoorState::OPENING || (stopped && this->low_checks_ < STOPPED_HOLD_MS)));
+            && (state == DoorState::OPENING || (stopped && this->stopped_hold_ms_ < STOPPED_HOLD_MS)));
     const bool closing = holding || this->closing_();
     if (!closing) {
         this->clear_low_run_();
@@ -113,6 +113,7 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
             // no beam break in the window: the run, if any, is over
             this->low_sum_ = 0;
             this->low_checks_ = 0;
+            this->stopped_hold_ms_ = 0;
         }
         if (low) {
             if (holding) {
@@ -120,14 +121,11 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
                 // slower sensor (one is learned at rest): the beam break holds, and its checks
                 // start no run toward learning one. The time it holds at rest STOPPED is counted
                 this->low_sum_ = 0;
-                const uint32_t held_ms = this->low_checks_ + elapsed_ms;
-                this->low_checks_ = !stopped ? 0 : (held_ms < STOPPED_HOLD_MS ? held_ms : STOPPED_HOLD_MS);
+                this->low_checks_ = 0;
+                const uint32_t held_ms = this->stopped_hold_ms_ + elapsed_ms;
+                this->stopped_hold_ms_ = !stopped ? 0 : (held_ms < STOPPED_HOLD_MS ? held_ms : STOPPED_HOLD_MS);
                 this->low_history_ = 1;
                 return true;
-            }
-            if (this->low_sum_ == 0) {
-                // A new run: nothing a hold counted belongs to it
-                this->low_checks_ = 0;
             }
             this->low_sum_ += pulses_per_check;
             this->low_checks_++;
