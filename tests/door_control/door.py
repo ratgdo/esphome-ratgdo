@@ -759,12 +759,9 @@ class Door:
         """transmits(), each with the time it went out (ms after start)."""
         return [f"{e.t - start} {_tx_text(e, codes)}" for e in self.since(mark, "tx")]
 
-    def published(self, mark: int = 0, prefix: str = "") -> list[str]:
-        """What the entities published since mark, e.g. "ttc Counting"; only those starting
-        with prefix when one is given."""
-        return [
-            e.text for e in self.since(mark, "publish") if e.text.startswith(prefix)
-        ]
+    def published(self, mark: int = 0) -> list[str]:
+        """What the entities published since mark, e.g. "ttc Counting"."""
+        return [e.text for e in self.since(mark, "publish")]
 
     def sent(self, mark: int = 0) -> list[str]:
         """Bytes Security+ 1.0 wrote to the bus, as hex, e.g. 38."""

@@ -88,7 +88,7 @@ def test_hold_without_a_state_reply_is_refused(sp2: Door) -> None:
         f"10000 {QUERY}",
     ]
     assert sp2.log_texts("TTC hold", m) == ["W TTC hold not sent: no TTC state reply"]
-    assert sp2.published(m, "ttc ") == ["ttc Counting"]
+    assert sp2.published(m) == ["ttc Counting"]
 
 
 def test_hold_released_at_the_wall_is_found_by_the_query(sp2: Door) -> None:
