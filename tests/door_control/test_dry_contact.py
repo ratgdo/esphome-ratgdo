@@ -1190,6 +1190,21 @@ def test_obstruction_read_after_the_release_still_calls_off_a_waiting_stop(
     assert dry.states(m) == ["CLOSING", "OPENING", "OPEN"], dry.trace(m)
 
 
+def test_a_position_stop_dropped_at_the_close_limit_leaves_the_end_closed(
+    dc: Door,
+) -> None:
+    """A move to 5 % asked while the Close press holds goes out after it; its STOP waits for that
+    press, and the close limit turns on first. The STOP is dropped (the door rests at the end),
+    so it marks no position stop either: the encoder's stop there reads CLOSED."""
+    dc.discrete_pins().durations(5, 5).calibrated(at=25)
+    m = dc.mark()
+    dc.close().wait(50).position(0.05)
+    dc.wait(50).steps(25, -1, 40)  # the position STOP waits for the release
+    dc.wait(80).close_limit(True).wait(6000)
+    assert dc.actions(m) == ["CLOSE", "CLOSE"], dc.trace(m)
+    assert dc.states(m) == ["CLOSING", "CLOSED"], dc.trace(m)
+
+
 def test_obstruction_after_a_toggle_replaces_a_waiting_position_stop_reads_open(
     dc: Door,
 ) -> None:

@@ -65,8 +65,8 @@ protected:
     // below it two checks in three, while one walking through the beam is gone within 20 checks
     static constexpr uint8_t SLOWER_SENSOR_WINDOW = 30;
     // A beam break held while the door rests STOPPED (an opener pausing before it reverses, a
-    // second or two), and through a close the opener makes from there, ends after this long, however often the checks come: a sensor that now
-    // pulses slower is then learned at rest
+    // second or two), and through a close the opener makes from there, ends after this long,
+    // however often the checks come: a sensor that now pulses slower is then learned at rest
     static constexpr uint16_t STOPPED_HOLD_MS = 30000;
 
     void clear_low_run_()
@@ -101,7 +101,7 @@ protected:
     void drop_waiting_stop_(bool reached)
     {
         if (reached && this->waiting_ == DoorAction::STOP) {
-            this->waiting_ = DoorAction::UNKNOWN;
+            this->replace_waiting_(DoorAction::UNKNOWN);
         }
     }
     // Drives action's outputs high, then releases them after PRESS_MS
