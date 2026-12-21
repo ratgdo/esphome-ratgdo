@@ -6,14 +6,6 @@
 
 namespace esphome::ratgdo {
 
-// Whether the hosts keep flags_.closed_mark (ratgdo.h, the tests' harness): it still follows
-// PROTOCOL_SECPLUSV2 there, and the protocol contract (door_protocol.h) ties CLOSED_MARK to it
-#ifdef PROTOCOL_SECPLUSV2
-inline constexpr bool DOOR_CONTROL_CLOSED_MARK = true;
-#else
-inline constexpr bool DOOR_CONTROL_CLOSED_MARK = false;
-#endif
-
 // Whether the board has a door encoder (RATGDO_USE_ENCODER, set by codegen), for the code and the
 // protocol hooks that depend on it
 #ifdef RATGDO_USE_ENCODER
@@ -116,10 +108,8 @@ public:
     void door_open();
     void door_close();
     void door_stop();
-#if defined(PROTOCOL_SECPLUSV2) || defined(PROTOCOL_DRYCONTACT)
-    // The protocol removed a door command before it went out
+    // The protocol removed a door command before it went out (one that queues door commands)
     void door_command_removed(DoorAction removed);
-#endif
     void door_action(DoorAction action);
     void door_move_to_position(float position);
     // The door state, an unanswered press counting ahead of the report (an Open that went out reads OPENING)

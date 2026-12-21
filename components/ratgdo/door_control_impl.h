@@ -12,9 +12,8 @@
 // encoder_sensor_->publish_state(), encoder_pref_.save(), set_timeout(), cancel_timeout() and
 // obstruction_state.
 //
-// The build switches select the code as on the device: one of PROTOCOL_SECPLUSV2,
-// PROTOCOL_SECPLUSV1 or PROTOCOL_DRYCONTACT, plus RATGDO_USE_ENCODER and RATGDO_USE_CLOSING_DELAY
-// where used.
+// RATGDO_USE_ENCODER and RATGDO_USE_CLOSING_DELAY select code as on the device. No PROTOCOL_ switch
+// does: what a protocol does differently is a hook in its door header (DoorProtocolContract).
 #ifdef RATGDO_DOOR_CONTROL_IMPL
 
 #include "door_control.h"
@@ -622,7 +621,6 @@ void DoorControl<Host>::door_stop()
     this->stop_then_(DoorPending::STOP);
 }
 
-#if defined(PROTOCOL_SECPLUSV2) || defined(PROTOCOL_DRYCONTACT)
 template <typename Host>
 void DoorControl<Host>::door_command_removed(DoorAction removed)
 {
@@ -644,7 +642,6 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
     }
 #endif
 }
-#endif
 
 // A door command went out: its timers start now, after any closing delay or busy line
 template <typename Host>

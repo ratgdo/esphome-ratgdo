@@ -132,13 +132,11 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     typename std::bool_constant<T::LEARNS_ENCODER_DIRECTION>;
     // DoorControl marks whether the door was seen leaving CLOSED (flags_.closed_mark), and shows a
     // STOPPED the opener reports at the closed limit, never left, as CLOSED
+    // A protocol that sets it needs the host to declare flags_.closed_mark (ratgdo.h, the tests' harness)
     requires std::same_as<decltype(T::CLOSED_MARK), const bool>;
     typename std::bool_constant<T::CLOSED_MARK>;
 
     // How the hooks depend on each other:
-    // The mark lives in the hosts' flags_.closed_mark, still declared by PROTOCOL_SECPLUSV2, so a
-    // protocol keeps it exactly when the hosts do
-    requires T::CLOSED_MARK == DOOR_CONTROL_CLOSED_MARK;
     // The wait behind a STOP is armed as the STOP goes out, by the protocol as it reports the press
     // sent: a protocol that waits from the send must report the presses it sends
     requires !T::STOP_WAIT_FROM_SEND || T::REPORTS_PRESS_SENT;

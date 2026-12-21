@@ -1,8 +1,6 @@
 // Compile-time checks that DoorProtocolContract (door_protocol.h) rejects what it is meant to: each
 // probe below breaks one requirement of an otherwise valid protocol, so a contract weakened by an
-// edit fails this file's build in every door_control variant. The variants differ in
-// DOOR_CONTROL_CLOSED_MARK (Security+ 2.0) and ENCODER_FITTED (encoder builds), so the valid
-// baseline follows them, and a case that only one of them makes meaningful is checked where it is.
+// edit fails this file's build in every door_control variant.
 // Nothing here is called at run time.
 
 #include "door_protocol.h"
@@ -153,18 +151,18 @@ struct Flags {
     static constexpr bool STOP_WAIT_FROM_SEND = false;
     static constexpr bool REPORTS_STOPS = true;
     static constexpr bool LEARNS_ENCODER_DIRECTION = true;
-    static constexpr bool CLOSED_MARK = DOOR_CONTROL_CLOSED_MARK;
+    static constexpr bool CLOSED_MARK = false;
 };
 
 // A valid protocol for this build, its flags given as template arguments: each probe changes one
-template <bool STOP_FROM_SEND = false, bool REPORTS_SENT = true, bool MARK = DOOR_CONTROL_CLOSED_MARK>
+template <bool STOP_FROM_SEND = false, bool REPORTS_SENT = true>
 struct Probe : Hooks {
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
     static constexpr bool REPORTS_PRESS_SENT = REPORTS_SENT;
     static constexpr bool STOP_WAIT_FROM_SEND = STOP_FROM_SEND;
     static constexpr bool REPORTS_STOPS = true;
     static constexpr bool LEARNS_ENCODER_DIRECTION = true;
-    static constexpr bool CLOSED_MARK = MARK;
+    static constexpr bool CLOSED_MARK = false;
     static constexpr uint32_t STOP_ANSWER_WAIT_MS = 3000;
 };
 
@@ -816,7 +814,7 @@ struct NoReportsPressSent : Hooks {
     static constexpr bool STOP_WAIT_FROM_SEND = false;
     static constexpr bool REPORTS_STOPS = true;
     static constexpr bool LEARNS_ENCODER_DIRECTION = true;
-    static constexpr bool CLOSED_MARK = DOOR_CONTROL_CLOSED_MARK;
+    static constexpr bool CLOSED_MARK = false;
 };
 static_assert(!valid<NoReportsPressSent>, "a missing REPORTS_PRESS_SENT must fail the contract");
 struct NoReportsStops : Hooks {
@@ -824,7 +822,7 @@ struct NoReportsStops : Hooks {
     static constexpr bool REPORTS_PRESS_SENT = true;
     static constexpr bool STOP_WAIT_FROM_SEND = false;
     static constexpr bool LEARNS_ENCODER_DIRECTION = true;
-    static constexpr bool CLOSED_MARK = DOOR_CONTROL_CLOSED_MARK;
+    static constexpr bool CLOSED_MARK = false;
 };
 static_assert(!valid<NoReportsStops>, "a missing REPORTS_STOPS must fail the contract");
 struct NoLearnsDirection : Hooks {
@@ -832,7 +830,7 @@ struct NoLearnsDirection : Hooks {
     static constexpr bool REPORTS_PRESS_SENT = true;
     static constexpr bool STOP_WAIT_FROM_SEND = false;
     static constexpr bool REPORTS_STOPS = true;
-    static constexpr bool CLOSED_MARK = DOOR_CONTROL_CLOSED_MARK;
+    static constexpr bool CLOSED_MARK = false;
 };
 static_assert(!valid<NoLearnsDirection>, "a missing LEARNS_ENCODER_DIRECTION must fail the contract");
 struct NoClosedMark : Hooks {
@@ -863,9 +861,6 @@ struct NoStopAnswerWait : Hooks, Flags {
 static_assert(!valid<NoStopAnswerWait>, "waiting from the send without STOP_ANSWER_WAIT_MS must fail the contract");
 
 // The dependencies between hooks:
-// CLOSED_MARK must match the hosts keeping flags_.closed_mark
-static_assert(!valid<Probe<false, true, !DOOR_CONTROL_CLOSED_MARK>>,
-    "CLOSED_MARK unlike DOOR_CONTROL_CLOSED_MARK must fail the contract");
 // Waiting from the send needs the presses reported
 static_assert(!valid<Probe<true, false>>, "waiting from the send without REPORTS_PRESS_SENT must fail the contract");
 
