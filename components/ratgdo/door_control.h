@@ -83,14 +83,10 @@ public:
 #if defined(PROTOCOL_SECPLUSV2) || defined(PROTOCOL_DRYCONTACT)
     // The protocol removed a door command before it went out
     void door_command_removed(DoorAction removed);
-#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
-    // A press went out, after any wait for the previous one to release: one called off unsent is
-    // no stop
-    void door_press_out(DoorAction action)
-    {
-        this->mark_stop_commanded_(action);
-        this->host_()->flags_.enc_sent_dir = this->host_()->enc_intended_dir_;
-    }
+#ifdef PROTOCOL_DRYCONTACT
+    // A press went out, at once or (waited) once the one before it released: what it stops is
+    // recorded now, so one called off unsent stops nothing
+    void door_press_out(DoorAction action, bool waited);
 #endif
 #endif
     void door_action(DoorAction action);

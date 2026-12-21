@@ -173,18 +173,17 @@ void DryContactDoor<Host>::press_(DoorAction action)
 {
     this->pressed_ = action;
     this->write_outputs_(action, true);
-#ifdef RATGDO_USE_ENCODER
-    this->parent_()->door_press_out(action);
-#endif
+    // A waiting press goes out with waiting_ still set (cleared once it is out)
+    this->parent_()->door_press_out(action, this->waiting_ != DoorAction::UNKNOWN);
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_MS, [this] {
         this->write_outputs_(this->pressed_, false);
         this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_RELEASE_MS, [this] {
             this->pressed_ = DoorAction::UNKNOWN;
             const DoorAction waiting = this->waiting_;
             if (waiting != DoorAction::UNKNOWN) {
-                this->waiting_ = DoorAction::UNKNOWN;
                 // Through the host, so the limit checks see the door as it is now
                 this->host_()->door_action(waiting);
+                this->waiting_ = DoorAction::UNKNOWN;
             }
         });
     });

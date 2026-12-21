@@ -292,12 +292,50 @@ def test_open_replacing_a_waiting_stop_tracks_the_door(dry: Door) -> None:
 
 def test_called_off_stop_keeps_the_position_estimate_moving(dry: Door) -> None:
     """A Stop called off before it went out never stopped the door: the position estimate keeps
-    following the move. At the estimate's update 1.2 s after the Close, a 10 s door that left 70 %
-    open is at 82 %; the estimate lags only by the 100 ms it was frozen.
+    following the move. At the estimate's update 1 s after the Close, a 10 s door that left 70 %
+    open is at 80 %.
     """
     stopped_mid_close(dry)
-    dry.close().wait(100).stop().wait(100).open().wait(1000)
-    assert abs(dry.door_position - 0.82) <= 0.011, dry.trace()
+    dry.close().wait(100).stop().wait(100).open().wait(800)
+    assert abs(dry.door_position - 0.8) <= 0.001, dry.trace()
+
+
+def closing_from_open(d: Door) -> int:
+    """A 10 s door at the open limit: Close, and the limit releases 50 ms later, where the
+    estimate starts. Returns when the limit released.
+    """
+    d.durations(10, 10).open_limit(True).wait(1000)
+    d.close().wait(50).open_limit(False)
+    return d.now
+
+
+def test_close_calling_off_a_waiting_stop_keeps_the_estimate_on_the_door(
+    dry: Door,
+) -> None:
+    """A Stop inside the Close's press waits for the release, and a Close calls it off: the door
+    never stopped, so at the estimate's update 2 s after the limit released it reads 80 %.
+    """
+    left = closing_from_open(dry)
+    dry.wait(50).stop().wait(300).close()
+    dry.wait(left + 2000 - dry.now)
+    assert dry.state == "CLOSING", dry.trace()
+    assert abs(dry.door_position - 0.8) <= 0.011, dry.trace()
+
+
+def test_open_replacing_a_waiting_stop_stops_where_its_press_went_out(
+    dry: Door,
+) -> None:
+    """A Stop inside the Close's press waits, and an Open replaces it: on the single button the
+    Open is the press that stops the moving door, when it goes out after the release gap. The
+    door stops there, 550 ms after the limit released (94.5 % open), not where the Stop was asked.
+    """
+    left = closing_from_open(dry)
+    m = dry.mark()
+    dry.wait(50).stop().wait(300).open().wait(PRESSES_SETTLE_MS + 1000)
+    out = left - 50 + NEXT_PRESS_MS
+    assert opener_presses(dry, m) == [out], dry.trace(m)
+    assert dry.state == "STOPPED", dry.trace(m)
+    assert abs(dry.door_position - (1 - (out - left) / 10000)) <= 0.001, dry.trace(m)
 
 
 def stopped_near_open(d: Door) -> Door:
