@@ -2,10 +2,12 @@
 
 from collections.abc import Callable, Generator
 import contextvars
+from pathlib import Path
 from typing import Any
 
 from esphome import config, final_validate
-from esphome.config import Config
+from esphome.__main__ import generate_cpp_contents
+from esphome.config import Config, read_config
 from esphome.const import (
     KEY_CORE,
     KEY_TARGET_FRAMEWORK,
@@ -15,6 +17,51 @@ from esphome.const import (
 from esphome.core import CORE
 from esphome.types import ConfigType
 import pytest
+
+COMPONENTS = Path(__file__).parents[2] / "components"
+
+# An ESP32 config with the ratgdo hub (id hub) loaded from this checkout; tests append their
+# entities to it
+HUB_YAML = f"""
+esphome:
+  name: test
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+external_components:
+  - source:
+      type: local
+      path: {COMPONENTS}
+logger:
+ratgdo:
+  id: hub
+  output_gdo_pin: GPIO17
+  input_gdo_pin: GPIO21
+  input_obst_pin:
+    number: GPIO4
+    inverted: true
+    mode: INPUT_PULLUP
+"""
+
+
+def generate_cpp(tmp_path: Path, yaml: str) -> str:
+    """Validate ``yaml`` and run the real codegen; return the global and main sections."""
+    path = tmp_path / "test.yaml"
+    path.write_text(yaml)
+    CORE.config_path = path
+    CORE.config = read_config({})
+    assert CORE.config is not None, "the test config failed validation"
+    generate_cpp_contents(CORE.config)
+    return CORE.cpp_global_section + CORE.cpp_main_section
+
+
+def defines() -> dict[str, str | None]:
+    """Each define's value as written in defines.h (None for a bare define)."""
+    return {
+        define.name: None if define.value is None else str(define.value)
+        for define in CORE.defines
+    }
 
 
 @pytest.fixture(autouse=True)
