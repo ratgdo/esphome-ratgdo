@@ -777,6 +777,32 @@ DRY_CONSTANTS = {
 # A sensor's pulses per 50 ms check, as measured on a Genie sensor (a test value, not a constant)
 OBSTRUCTION_RATE = 16
 
+# How long the line must be low before the opener counts the next rise as a new press; on the
+# bench a Stop 50 ms after the previous press released counted
+OPENER_RELEASE_MS = 50
+# Close at a single-button door stopped mid-close (#806), which presses up, stop and then down
+# once the stopped door has settled: how long a test waits for those presses to go out, and how
+# soon the stop press must follow the press that sends the door up (no long move the wrong way)
+CLOSE_PLAN_SETTLE_MS = 10000
+WRONG_WAY_MAX_MS = 2000
+
+
+def opener_presses(d: Door, mark: int) -> list[int]:
+    """When the opener saw a press: tx rising after being low for OPENER_RELEASE_MS."""
+    presses: list[int] = []
+    high = False
+    released_at = -OPENER_RELEASE_MS
+    for e in d.pins(mark):
+        pin, level = e.text.split(" ")
+        if pin != "tx":
+            continue
+        if level == "1" and not high and e.t - released_at >= OPENER_RELEASE_MS:
+            presses.append(e.t)
+        if level == "0" and high:
+            released_at = e.t
+        high = level == "1"
+    return presses
+
 
 # DoorControl::ENC_SAVED_*: RATGDOEncoderSettings::min_calibrated's direction bits
 ENC_SAVED_DIRECTION_KNOWN = 1 << 1

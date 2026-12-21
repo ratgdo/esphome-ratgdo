@@ -26,9 +26,6 @@ void RATGDODistanceSensor::setup()
         ESP_LOG_DISTANCE(TAG, "Distance measurement: %dmm", distance);
         this->parent_->set_distance_measurement(distance);
     });
-    this->parent_->subscribe_distance_measurement([this](int16_t value) {
-        this->publish_state(value);
-    });
 }
 
 void RATGDODistanceSensor::dump_config()

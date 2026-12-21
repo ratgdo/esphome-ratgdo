@@ -6,7 +6,13 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import (
+    CLOSE_PLAN_SETTLE_MS,
+    WRONG_WAY_MAX_MS,
+    Door,
+    known_bug,
+    opener_presses,
+)
 
 
 def pulses(d: Door, mark: int = 0) -> list[str]:
@@ -386,7 +392,36 @@ def test_open_while_closing_with_an_open_output_reads_opening(dry: Door) -> None
     assert dry.actions(m) == ["OPEN", "STOP"], dry.trace(m)
 
 
+# The closing delay the dry_delay tests set
+CLOSING_DELAY_S = 3
+# main's warning that one press sends the door the other way
+ONE_PRESS_WARNING = "One button press reverses the stopped door's last move"
+
+
+def stopped_mid_close(d: Door) -> Door:
+    """Closing from the open limit for 3 s, then stopped and settled to STOPPED."""
+    return d.open_limit(True).open_limit(False).wait(3000).stop().wait(3000)
+
+
 def test_close_after_a_settled_stop_mid_close_with_one_button_closes(dry: Door) -> None:
+    """One press at a door stopped mid-close sends it up: the Close presses at once, stops the
+    door soon after, then presses again, and the door ends closing.
+    """
+    stopped_mid_close(dry)
+    m = dry.mark()
+    start = dry.now
+    dry.close().wait(CLOSE_PLAN_SETTLE_MS)
+    sent = opener_presses(dry, m)
+    assert len(sent) == 3, dry.trace(m)
+    assert sent[0] == start, dry.trace(m)
+    assert sent[1] - sent[0] <= WRONG_WAY_MAX_MS, dry.trace(m)
+    assert dry.state == "CLOSING", dry.trace(m)
+    assert not dry.logs(ONE_PRESS_WARNING, m), dry.trace(m)
+
+
+def test_close_after_a_settled_stop_mid_close_with_one_button_closes_timeline(
+    dry: Door,
+) -> None:
     """After a Stop mid-close one press reverses the door: the Close stops it, then presses
     again.
     """
@@ -415,6 +450,24 @@ def test_close_after_a_settled_stop_mid_close_holds_back_only_the_closing_press(
     dry_delay: Door,
 ) -> None:
     """The closing delay holds back the press that closes the door, not the one that sends it up
+    first, nor the stop after it.
+    """
+    stopped_mid_close(dry_delay.closing_delay(CLOSING_DELAY_S))
+    m = dry_delay.mark()
+    start = dry_delay.now
+    dry_delay.close().wait(CLOSE_PLAN_SETTLE_MS)
+    sent = opener_presses(dry_delay, m)
+    assert len(sent) == 3, dry_delay.trace(m)
+    assert sent[0] == start, dry_delay.trace(m)
+    assert sent[1] - sent[0] <= WRONG_WAY_MAX_MS, dry_delay.trace(m)
+    assert sent[2] - start >= CLOSING_DELAY_S * 1000, dry_delay.trace(m)
+    assert dry_delay.state == "CLOSING", dry_delay.trace(m)
+
+
+def test_close_after_a_settled_stop_mid_close_holds_back_only_the_closing_press_timeline(
+    dry_delay: Door,
+) -> None:
+    """The closing delay holds back the press that closes the door, not the one that sends it up
     first.
     """
     dry_delay.closing_delay(3).open_limit(True).open_limit(False).wait(5000)  # closing
@@ -432,6 +485,45 @@ def test_close_after_a_settled_stop_mid_close_holds_back_only_the_closing_press(
         "10050 tx 0",
         "14550 tx 1",
         "15050 tx 0",
+    ], dry_delay.trace(m)
+
+
+def test_close_after_a_held_toggle_replaces_it(dry_delay: Door) -> None:
+    """A Toggle the closing delay still holds back, then a Close a second later: the Close replaces
+    the Toggle, which never goes out, and makes its own presses. Up and stop at once, the closing
+    press once the delay allows.
+    """
+    stopped_mid_close(dry_delay.closing_delay(CLOSING_DELAY_S))
+    m = dry_delay.mark()
+    dry_delay.toggle().wait(1000)
+    start = dry_delay.now
+    dry_delay.close().wait(CLOSE_PLAN_SETTLE_MS)
+    sent = opener_presses(dry_delay, m)
+    assert len(sent) == 3, dry_delay.trace(m)
+    assert sent[0] == start, dry_delay.trace(m)
+    assert sent[1] - sent[0] <= WRONG_WAY_MAX_MS, dry_delay.trace(m)
+    assert sent[2] - start >= CLOSING_DELAY_S * 1000, dry_delay.trace(m)
+    assert dry_delay.state == "CLOSING", dry_delay.trace(m)
+
+
+def test_close_after_a_held_toggle_replaces_it_timeline(dry_delay: Door) -> None:
+    """A Close whose first press reverses the door's last move replaces a press the closing delay
+    still holds back, as a press through door_action would: the held Toggle never goes out.
+    """
+    dry_delay.closing_delay(3)
+    dry_delay.open_limit(True).open_limit(False).wait(3000)  # closing
+    dry_delay.stop().wait(3000)  # stopped mid-close
+    m = dry_delay.mark()
+    dry_delay.toggle().wait(1000).close().wait(10000)
+    assert dry_delay.actions(m) == ["TOGGLE", "STOP", "TOGGLE"], dry_delay.trace(m)
+    assert dry_delay.states(m) == ["OPENING", "STOPPED", "CLOSING"], dry_delay.trace(m)
+    assert pulses(dry_delay, m) == [
+        "8000 tx 1",
+        "8500 tx 0",
+        "8550 tx 1",
+        "9050 tx 0",
+        "13550 tx 1",
+        "14050 tx 0",
     ], dry_delay.trace(m)
 
 
@@ -609,27 +701,6 @@ def test_open_after_a_settled_stop_mid_open_is_not_held_back_by_the_closing_dela
         "7500 tx 0",
         "7550 tx 1",
         "8050 tx 0",
-    ], dry_delay.trace(m)
-
-
-def test_close_after_a_held_toggle_replaces_it(dry_delay: Door) -> None:
-    """A Close whose first press reverses the door's last move replaces a press the closing delay
-    still holds back, as a press through door_action would: the held Toggle never goes out.
-    """
-    dry_delay.closing_delay(3)
-    dry_delay.open_limit(True).open_limit(False).wait(3000)  # closing
-    dry_delay.stop().wait(3000)  # stopped mid-close
-    m = dry_delay.mark()
-    dry_delay.toggle().wait(1000).close().wait(10000)
-    assert dry_delay.actions(m) == ["TOGGLE", "STOP", "TOGGLE"], dry_delay.trace(m)
-    assert dry_delay.states(m) == ["OPENING", "STOPPED", "CLOSING"], dry_delay.trace(m)
-    assert pulses(dry_delay, m) == [
-        "8000 tx 1",
-        "8500 tx 0",
-        "8550 tx 1",
-        "9050 tx 0",
-        "13550 tx 1",
-        "14050 tx 0",
     ], dry_delay.trace(m)
 
 
