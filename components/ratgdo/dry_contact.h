@@ -8,16 +8,20 @@
 #include "esphome/core/optional.h"
 
 #include "callbacks.h"
+#include "common.h"
 #include "dry_contact_door.h"
 #include "observable.h"
-#include "protocol.h"
 #include "ratgdo_state.h"
+
+namespace esphome::ratgdo {
+class RATGDOComponent;
+}
 
 namespace esphome::ratgdo::dry_contact {
 
 using namespace esphome::gpio;
 
-class DryContact final : public DryContactDoor<DryContact>, public NoSecplus2Requests {
+class DryContact final : public DryContactDoor<DryContact> {
     friend class DryContactDoor<DryContact>;
 
 public:

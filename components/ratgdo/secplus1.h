@@ -11,18 +11,22 @@
 #include "ratgdo_uart.h"
 
 #include "callbacks.h"
+#include "common.h"
 #include "observable.h"
-#include "protocol.h"
 #include "ratgdo_state.h"
 #include "secplus1_door.h"
 #include "secplus1_transmit.h"
+
+namespace esphome::ratgdo {
+class RATGDOComponent;
+}
 
 namespace esphome::ratgdo::secplus1 {
 
 static const uint8_t RX_LENGTH = 2;
 typedef uint8_t RxPacket[RX_LENGTH];
 
-class Secplus1 final : public Secplus1Door<Secplus1>, public Secplus1Transmit<Secplus1>, public NoSecplus2Requests {
+class Secplus1 final : public Secplus1Door<Secplus1>, public Secplus1Transmit<Secplus1> {
     friend class Secplus1Door<Secplus1>;
     friend class Secplus1Transmit<Secplus1>;
 

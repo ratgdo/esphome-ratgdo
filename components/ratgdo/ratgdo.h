@@ -30,11 +30,10 @@
 #include "door_protocol.h"
 #include "macros.h"
 #include "observable.h"
-#include "protocol.h"
 #include "ratgdo_state.h"
 
 // Each protocol class provides setup, loop, dump_config, on_shutdown, sync, the light, lock and door
-// actions, call, and the dry contact setters (set_*_limit, set_discrete_*_pin), empty where unused.
+// actions, and the dry contact setters (set_*_limit, set_discrete_*_pin), empty where unused.
 #if defined(PROTOCOL_SECPLUSV2)
 #include "secplus2.h"
 namespace esphome::ratgdo {
@@ -407,19 +406,33 @@ public:
     void unlock();
 
 #ifdef PROTOCOL_SECPLUSV2
-    // TTC (time-to-close): its switch and select are for Security+ 2.0 only
-    void set_ttc_hold(bool hold);
-    // The "Auto close time" select's option
-    void set_ttc_limit_option(size_t index);
-#endif
-
-    // Learn & Paired
-    void activate_learn();
-    void inactivate_learn();
-    void set_learn(bool on) { on ? this->activate_learn() : this->inactivate_learn(); }
+    void query_status();
+    void query_openings();
     void query_paired_devices();
     void query_paired_devices(PairedDevice kind);
     void clear_paired_devices(PairedDevice kind);
+    void activate_learn();
+    void inactivate_learn();
+    void set_rolling_code_counter(uint32_t counter);
+    void set_client_id(uint32_t client_id);
+    // TTC (time-to-close): its switch and select are refused on the other protocols
+    void set_ttc_hold(bool hold);
+    // The "Auto close time" select's option
+    void set_ttc_limit_option(size_t index);
+#else
+    // Only Security+ 2.0 sends these; the buttons, learn switch and numbers can still be configured on any protocol
+    void query_status() { }
+    void query_openings() { }
+    void query_paired_devices() { }
+    void query_paired_devices(PairedDevice kind) { }
+    void clear_paired_devices(PairedDevice kind) { }
+    void activate_learn() { }
+    void inactivate_learn() { }
+    void set_rolling_code_counter(uint32_t counter) { }
+    void set_client_id(uint32_t client_id) { }
+#endif
+
+    void set_learn(bool on) { on ? this->activate_learn() : this->inactivate_learn(); }
 
     // Uses length + first character instead of string comparisons to avoid
     // string literals in RODATA which consume RAM on ESP8266.
@@ -445,13 +458,6 @@ public:
         this->clear_paired_devices(device);
     }
 
-    // number functionality
-    void set_rolling_code_counter(uint32_t counter);
-    void set_client_id(uint32_t client_id);
-
-    // button functionality
-    void query_status();
-    void query_openings();
     void sync();
 
     using Component::cancel_interval;
