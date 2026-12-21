@@ -73,6 +73,7 @@ public:
     void set_ttc_hold(bool hold);
     // Leave out the TTC_STATE Counting after the countdown starts (a lost report)
     void set_ttc_skip_counting_report(bool skip) { this->ttc_skip_counting_report_ = skip; }
+    void drop_next_ttc_limit_reply() { this->ttc_drop_limit_reply_ = true; }
     // The state the next TTC_GET_STATE from ratgdo is answered with, once (0: the real state)
     void set_ttc_readback_state(int state);
     // 0: the countdown's check counts as answered when a wall control answers it; 1 always; 2 never
@@ -94,6 +95,7 @@ protected:
     void ttc_stop_(uint8_t report, uint32_t delay);
     void ttc_loop_(uint32_t now);
     bool ttc_answered_() const;
+    bool ttc_limit_reply_();
     Sent send_(uint16_t cmd, uint8_t nibble, uint8_t byte1, uint8_t byte2);
     Sent send_status_(uint8_t door);
     bool line_busy_();
@@ -147,6 +149,7 @@ protected:
     bool ttc_wall_answered_ { false }; // a wall control answered this count's check
     bool ttc_near_check_ { false }; // the check before zero went out
     bool ttc_skip_counting_report_ { false };
+    bool ttc_drop_limit_reply_ { false };
     uint8_t ttc_readback_state_ { 0 };
     uint8_t ttc_answer_mode_ { 0 };
 };

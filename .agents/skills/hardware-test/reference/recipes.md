@@ -413,8 +413,8 @@ back from the fake's id 20 ms later), as the real opener passes it on.
   during a count. A close started during a count ends it with Ready.
 - **Knobs**: `TTC skip counting report` drops the Counting after the countdown (a lost report),
   `TTC read-back reply state` answers ratgdo's next TTC_GET_STATE once with that state byte (10
-  Holding), and `TTC check answer` (auto, answered, unanswered) overrides whether the check counts as
-  answered.
+  Holding), `TTC check answer` (auto, answered, unanswered) overrides whether the check counts as
+  answered, and the `TTC drop next limit reply` button loses the next TTC_LIMIT once.
 
 ## Real opener cases (Security+ 2.0)
 

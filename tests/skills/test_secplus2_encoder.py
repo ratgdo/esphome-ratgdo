@@ -922,7 +922,7 @@ def test_sanity_with_no_door_state_is_invalid(tmp_path, capsys):
     run.f.close()
     out = capsys.readouterr().out
     assert "VERDICT sanity: INVALID" in out
-    assert "run `closed` first" in out
+    assert "run `restart` first" in out
     assert "VERDICT sanity: PASS" in out
     assert "VERDICT sanity: FAIL" in out
 

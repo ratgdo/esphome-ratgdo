@@ -46,6 +46,11 @@ fake_secplus2:
 button:
   - platform: restart
     name: "Restart"
+  # Lose the next TTC_LIMIT reply (to a TTC_GET_LIMIT or TTC_SET_LIMIT), once
+  - platform: template
+    name: "TTC drop next limit reply"
+    on_press:
+      - lambda: id(fake).drop_next_ttc_limit_reply();
 
 # TTC knobs, for cases where the opener does something other than its usual
 switch:

@@ -582,12 +582,11 @@ void FakeSecplus2::handle_ttc_(uint32_t id, uint16_t cmd, uint8_t byte1, uint8_t
         }
         return;
     case 0x400: // TTC_GET_LIMIT
-        queued = this->schedule_packet_(TTC_REPLY_MS, 0x401, this->ttc_limit_ >> 8, this->ttc_limit_ & 0xff);
+        queued = this->ttc_limit_reply_();
         break;
     case 0x402: // TTC_SET_LIMIT: the limit, then the state
         this->set_ttc_limit((byte1 << 8) | byte2);
-        queued = this->schedule_packet_(TTC_REPLY_MS, 0x401, this->ttc_limit_ >> 8, this->ttc_limit_ & 0xff)
-            && this->schedule_(TTC_REPLY_MS + 60, EV_TTC_STATE, 0, 0, false);
+        queued = this->ttc_limit_reply_() && this->schedule_(TTC_REPLY_MS + 60, EV_TTC_STATE, 0, 0, false);
         break;
     case 0x408: // TTC_ACTION: 4 toggles hold, 5 turns auto close off
         if (byte1 == 0x05) {
@@ -611,6 +610,17 @@ void FakeSecplus2::handle_ttc_(uint32_t id, uint16_t cmd, uint8_t byte1, uint8_t
     }
     if (!queued)
         ESP_LOGE(TAG, "reply to cmd=%03x dropped (event queue full)", cmd);
+}
+
+// TTC_LIMIT, unless the next one is to be lost
+bool FakeSecplus2::ttc_limit_reply_()
+{
+    if (this->ttc_drop_limit_reply_) {
+        this->ttc_drop_limit_reply_ = false;
+        ESP_LOGI(TAG, "ttc: limit reply dropped (set by hand)");
+        return true;
+    }
+    return this->schedule_packet_(TTC_REPLY_MS, 0x401, this->ttc_limit_ >> 8, this->ttc_limit_ & 0xff);
 }
 
 void FakeSecplus2::set_ttc_limit(int seconds)
