@@ -209,6 +209,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_close": ([h], None),
         "dc_stop": ([h], None),
         "dc_toggle": ([h], None),
+        "dc_stop_on_state": ([h, ctypes.c_int], None),
         "dc_move_to_position": ([h, ctypes.c_float], None),
         "dc_restore_position": ([h, ctypes.c_float], None),
         "dc_received": ([h, ctypes.c_int], None),
@@ -439,6 +440,10 @@ class Door:
 
     def toggle(self) -> Door:
         return self._call(self.lib.dc_toggle)
+
+    def stop_on(self, state: str) -> Door:
+        """A door state subscriber sends a Stop as this state is next published, once."""
+        return self._call(self.lib.dc_stop_on_state, self.state_names.index(state))
 
     def position(self, value: float) -> Door:
         return self._call(self.lib.dc_move_to_position, value)

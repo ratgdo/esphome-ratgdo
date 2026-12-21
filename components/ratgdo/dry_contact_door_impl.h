@@ -180,9 +180,11 @@ void DryContactDoor<Host>::press_(DoorAction action)
             this->pressed_ = DoorAction::UNKNOWN;
             const DoorAction waiting = this->waiting_;
             if (waiting != DoorAction::UNKNOWN) {
+                // Cleared first: a press sent while this one goes out (a door state subscriber) waits
+                // behind it, and is not taken for this one
+                this->waiting_ = DoorAction::UNKNOWN;
                 // Through the host, so the limit checks see the door as it is now
                 this->host_()->door_action(waiting);
-                this->waiting_ = DoorAction::UNKNOWN;
             }
         });
     });

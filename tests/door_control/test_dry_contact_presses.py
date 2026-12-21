@@ -464,3 +464,16 @@ def test_status_read_for_a_waiting_press_is_timed_from_when_it_goes_out(
     reads = dry.since(m, "query_status")
     assert len(reads) == 1, dry.trace(m)
     assert reads[0].t - acts[1].t == 12000, dry.trace(m)
+
+
+def test_stop_sent_as_a_waited_press_goes_out_waits_behind_it(dry: Door) -> None:
+    """Discrete outputs, a 10 s door stopped at 70 %: Close, then Open 100 ms later inside the
+    Close's press. When the Open goes out it publishes OPENING, and a subscriber sends a Stop
+    right then. The Stop is the last press: it waits behind the Open and goes out after it.
+    """
+    stopped_mid_close(dry.discrete_pins())
+    m = dry.mark()
+    dry.close().stop_on("OPENING").wait(100).open().wait(3000)
+    acts = dry.since(m, "action")
+    assert [e.text for e in acts] == ["CLOSE", "OPEN", "STOP"], dry.trace(m)
+    assert acts[2].t - acts[1].t == NEXT_PRESS_MS, dry.trace(m)
