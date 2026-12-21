@@ -653,7 +653,7 @@ bool DoorControl<Host>::start_multi_press_(DoorAction command, DoorAction press)
     // this) and the output has been low PRESS_RELEASE_MS, however late the loop gets to it
     this->host_()->set_timeout(TIMEOUT_COMMAND_RERUN, dry_contact::PRESS_MS, [this, command]() {
         this->host_()->set_timeout(TIMEOUT_COMMAND_RERUN, dry_contact::PRESS_RELEASE_MS, [this, command]() {
-            if (this->obstruction_sensor_fitted() && *this->host_()->door_state == DoorState::CLOSING) {
+            if (this->host_()->protocol_.obstruction_read_due()) {
                 // A beam break from just before now is still being read: the command waits for it,
                 // so the opener's reversal can call it off (opener_reversed())
                 this->host_()->set_timeout(TIMEOUT_COMMAND_RERUN, dry_contact::OBSTRUCTION_READ_MS, [this, command]() { this->run_again_(command); });

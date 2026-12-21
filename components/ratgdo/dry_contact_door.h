@@ -46,6 +46,9 @@ public:
     bool beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake);
     // Whether a door action now waits for the press before it to release
     bool press_waits() const { return this->pressed_ != DoorAction::UNKNOWN; }
+    // Whether a press due now waits OBSTRUCTION_READ_MS for obstruction_loop() to read a beam
+    // break from just before it: an obstruction sensor is fitted and the door closes
+    bool obstruction_read_due() { return this->parent_()->obstruction_sensor_fitted() && this->closing_(); }
     // Whether OPEN or CLOSE drives an opener input of its own (discrete_controls); otherwise it is
     // a press of the single button, which a stopped opener answers by reversing its last move.
     // The board's discrete outputs are configured either way, so a pin alone does not say
