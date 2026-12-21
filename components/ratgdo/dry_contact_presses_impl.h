@@ -2,10 +2,10 @@
 
 // DryContactDoor's code DoorControl calls: what a press does to a door with no encoder to show it
 // (the multi-press Open and Close, a press that would reverse a stopped door) and the press going
-// out. These definitions are compiled once, with DoorControl's, by ratgdo.cpp, which defines
-// RATGDO_DRY_CONTACT_PRESSES_IMPL and supplies TAG (the guard keeps them out of ESPHome's main.cpp).
-// The functions that log come last: a log line number above 95 keeps the long encoding it had in
-// door_control_impl.h.
+// out, and with an encoder the correction of a door that goes the wrong way. Compiled once, with
+// DoorControl's definitions, by ratgdo.cpp, which defines RATGDO_DRY_CONTACT_PRESSES_IMPL and supplies
+// TAG (the guard keeps them out of ESPHome's main.cpp). The functions that log come after line 95: a
+// log line number above it keeps the long encoding it had in door_control_impl.h.
 // Door is the RATGDOComponent the press belongs to (the tests' FakeHost), reached as
 // DryContactDoor is its friend.
 
@@ -174,11 +174,83 @@ bool DryContactDoor<Host>::stop_wait_on_encoder(Door& door, uint32_t& expiry_ms)
 
 template <typename Host>
 template <typename Door>
-void DryContactDoor<Host>::correction_dir_set(Door& door)
+void DryContactDoor<Host>::correction_dir_set(Door& door, DoorPending next)
 {
-    if constexpr (ENCODER_FITTED) {
+    if constexpr (CORRECTS_DIRECTION) {
+        // The last press wins: the way it asked is the way to correct to, whatever an earlier
+        // press called off left behind
+        door.enc_intended_dir_ = next == DoorPending::OPEN ? 1 : -1;
         // and the way a waiting press called off later goes back to (door_command_removed())
         door.flags_.enc_sent_dir = door.enc_intended_dir_;
+    }
+}
+
+// An Open or Close while the wrong-direction correction waits to stop the door going the way it
+// asks: the last press wins, so the correction is dropped before its STOP goes out, with its retry
+// or a Stop pressed since, which counted on that STOP. `cancelled` is what the press called off
+// unsent (supersede_unsent_())
+template <typename Host>
+template <typename Door>
+bool DryContactDoor<Host>::correction_goes_way(Door& door, DoorPending next, DoorAction cancelled)
+{
+    if constexpr (CORRECTS_DIRECTION) {
+        // The way the door goes, as the correction saw it: the reported state may still read STOPPED
+        const int8_t dir = door.enc_travel_dir_ != 0 ? door.enc_travel_dir_ : door.enc_last_dir_;
+        const bool opening = (dir > 0) != door.flags_.reverse_encoder;
+        if (opening != (next == DoorPending::OPEN)) {
+            return false;
+        }
+        // The correction's STOP is still to go out: its timer armed, or the STOP queued behind a press
+        // and just called off (`cancelled`), which took the retry, or a Stop pressed since, with it. A
+        // STOP that went out is not called off, and what waits behind it stays: another press called
+        // off then is not the STOP
+        if (!door.cancel_timeout(scheduler_ids::TIMEOUT_DIR_CORRECTION) && cancelled != DoorAction::STOP) {
+            return false;
+        }
+        door.clear_pending_();
+        return true;
+    }
+    return false;
+}
+
+template <typename Host>
+template <typename Door>
+void DryContactDoor<Host>::correction_called_off(Door& door)
+{
+    if constexpr (CORRECTS_DIRECTION) {
+        door.cancel_timeout(scheduler_ids::TIMEOUT_DIR_CORRECTION);
+    }
+}
+
+template <typename Host>
+template <typename Door>
+void DryContactDoor<Host>::correct_direction(Door& door, DoorState in_motion, int8_t effective_dir, bool calibrated)
+{
+    if constexpr (CORRECTS_DIRECTION) {
+        // Only once the latest step agrees with the latch: a slow door's latch can still hold the
+        // last move's direction when the next move starts
+        if (calibrated && door.enc_intended_dir_ != 0 && door.enc_last_dir_ == effective_dir) {
+            bool correct = (in_motion == DoorState::OPENING) == (door.enc_intended_dir_ > 0);
+            if (!correct) {
+                int8_t intended = door.enc_intended_dir_;
+                door.enc_intended_dir_ = 0; // the correction is firing
+                ESP_LOGD(TAG, "Wrong direction detected (wanted %s, got %s); stopping to correct",
+                    intended > 0 ? "open" : "close",
+                    in_motion == DoorState::OPENING ? "opening" : "closing");
+                // Cancelled with the pending command (a Toggle): it would restart the door the
+                // Toggle stopped. A Stop, Open or Close replaces the retry and counts on this STOP
+                door.set_timeout(scheduler_ids::TIMEOUT_DIR_CORRECTION, 500, [&door] { door.door_action(DoorAction::STOP); });
+                // Cancel the door_open/door_close query-state safety timer so it
+                // doesn't fire a spurious OPEN/CLOSED state after the correction cycle.
+                door.cancel_status_read_();
+                // Retry once the encoder reports the door stopped
+                door.set_pending_(intended > 0 ? DoorPending::RETRY_OPEN : DoorPending::RETRY_CLOSE);
+            }
+            // If correct direction: do NOT clear enc_intended_dir_ here.
+            // It stays set so a mid-travel reversal (confirmed after
+            // ENC_DIRECTION_CHANGE_THRESHOLD opposite ticks) can still trigger
+            // the correction. check_encoder_stopped() clears it when the move ends.
+        }
     }
 }
 

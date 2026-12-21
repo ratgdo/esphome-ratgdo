@@ -5,6 +5,10 @@
 #include "door_protocol.h"
 #include "ratgdo_state.h"
 
+#ifndef ENC_DIRECTION_CORRECTION_ENABLED
+#define ENC_DIRECTION_CORRECTION_ENABLED 1 // Set to 0 to disable the wrong-direction stop-and-retry logic
+#endif
+
 namespace esphome::ratgdo::dry_contact {
 
 // How long door_action() holds an output: a press of the single button, or of the open or close input
@@ -127,9 +131,22 @@ public:
     // the stopped watchdog ends the move
     template <typename Door>
     [[gnu::always_inline]] static inline bool stop_wait_on_encoder(Door& door, uint32_t& expiry_ms);
-    // A command already moving the door its way set the direction to correct to
+    static constexpr bool CORRECTS_DIRECTION = ENCODER_FITTED && ENC_DIRECTION_CORRECTION_ENABLED;
+    // The wrong-direction correction: with one button the opener picks the way, so a door that goes
+    // the other way from the command is stopped and the command sent again. An Open or a Close while
+    // the door already moves its way: the direction to correct to
     template <typename Door>
-    [[gnu::always_inline]] static inline void correction_dir_set(Door& door);
+    [[gnu::always_inline]] static inline void correction_dir_set(Door& door, DoorPending next);
+    // An Open or a Close (next) while the correction waits to stop a door going that way: true when
+    // it was called off instead
+    template <typename Door>
+    static bool correction_goes_way(Door& door, DoorPending next, DoorAction cancelled);
+    // The pending action was dropped: the correction's STOP goes with it
+    template <typename Door>
+    [[gnu::always_inline]] static inline void correction_called_off(Door& door);
+    // The encoder shows the door moving: stop it if it goes the wrong way, and send the command again
+    template <typename Door>
+    [[gnu::always_inline]] static inline void correct_direction(Door& door, DoorState in_motion, int8_t effective_dir, bool calibrated);
     // A press called off unsent while the door moves
     template <typename Door>
     [[gnu::always_inline]] static inline void press_called_off_moving(Door& door);

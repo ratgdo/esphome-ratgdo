@@ -1,5 +1,6 @@
 #pragma once
 
+#include "door_control.h"
 #include "ratgdo_state.h"
 
 #include <cstdint>
@@ -26,6 +27,15 @@ struct SecplusSharedHooks {
     static constexpr bool move_first_steps(Door&) { return false; }
     // The opener's reports teach the encoder's direction (set_resolved_door_state())
     static constexpr bool LEARNS_ENCODER_DIRECTION = true;
+    // The wrong-direction correction is dry contact's
+    template <typename Door>
+    static void correction_dir_set(Door&, DoorPending) { }
+    template <typename Door>
+    static constexpr bool correction_goes_way(Door&, DoorPending, DoorAction) { return false; }
+    template <typename Door>
+    static void correction_called_off(Door&) { }
+    template <typename Door>
+    static void correct_direction(Door&, DoorState, int8_t, bool) { }
     // A Toggle drops what was pending
     template <typename Door>
     static constexpr bool toggle_pending(Door&) { return false; }

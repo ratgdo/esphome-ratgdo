@@ -771,6 +771,9 @@ template void dry_contact::DryContactDoor<ProtocolImpl>::door_press_out(RATGDOCo
 #ifndef RATGDO_USE_ENCODER
 template void dry_contact::DryContactDoor<ProtocolImpl>::cancel_rerun_(RATGDOComponent&);
 template void dry_contact::DryContactDoor<ProtocolImpl>::warn_press_reverses_move_(RATGDOComponent&, float);
+#else
+// Out of line, as when it was DoorControl's correction_goes_way_()
+template bool dry_contact::DryContactDoor<ProtocolImpl>::correction_goes_way(RATGDOComponent&, DoorPending, DoorAction);
 #endif
 } // namespace esphome::ratgdo
 #endif
