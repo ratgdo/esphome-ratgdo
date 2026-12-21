@@ -25,6 +25,11 @@ Each `wait=18` covers the soft stop plus the longest stop watchdog; a shorter wa
 one move. A burst is always a full travel. From mid travel it overshoots the end and extends that boundary, which
 changes the range for every later case; go back to an end with timed steps, or recalibrate.
 
+Opening and closing durations are learned only from a full move between the ends with no stop on the
+way. From an erased flash the first close has no start end, so add a full close from OPEN after the
+first full open before judging that a closing duration never learns (`Set closing duration`). A
+move-to-position row needs both durations first.
+
 Each burst ends with `Encoder stopped: step=... min=... max=...` and, while learning,
 `Encoder: initial lower(min) boundary set to N` / `upper(max)`, or `re-set ... boundary` when the same end
 is reached twice before the other one. Later full moves log `CLOSED boundary snapped to N` within a step of
@@ -41,6 +46,11 @@ the learned end, or `boundary extended` past it.
   The first moves report OPENING / CLOSING, and the stops still learn OPEN / CLOSED.
 - **Encoder-only moves from the boot state**: steps with no command must still reach CLOSED / OPEN at the
   ends; check the published state, not only the count.
+- **Say which boot state a row runs in.** A lone step from an end behaves differently on a board
+  calibrated during this boot and one that loaded its calibration at boot: the first showed about 2 s of
+  CLOSING / OPENING before ratgdo/esphome-ratgdo#871, the second ignored the step. Run the single step
+  rows (Y, K) in both states, after a calibration and again after a reboot, and read the cover state
+  and position in each, not only the boundary lines.
 
 ## Commands during a move
 
@@ -100,6 +110,31 @@ before the opener had taken the move, and a real door ran to the end (ratgdo/esp
 out from the learned durations (read `opening_duration` / `closing_duration` first): with a 16 s close,
 a 5 % close is 0.8 s (skipped) and 10 % is 1.6 s (moves). Repeat the same position after a move to get a
 0 s request. On a Security+ 2.0 opener a 1.4 s move stopped within 0.3 % of the target.
+
+## Dry contact with a simulated opener
+
+`templates/drycontact_opener_fake.yaml` runs a single-button opener on the dry contact board itself: it
+reads ratgdo's button output every 10 ms, moves a 12 s model door that slows near each end, drives the
+limit inputs (or the fake encoder on an `_enc` build) and pulses the obstruction input. Rows run from an
+on-device script, so command timing does not depend on Wi-Fi; the model logs every press with its
+length and the gap since the last one, each door move, and ratgdo's cover state next to the model's real
+position, all on the device's clock. Erase the flash before a run that judges learned durations or the
+encoder range.
+
+The model: a press while moving stops the door, a press while stopped runs it the opposite way of the
+last move. ratgdo sends one press for an Open while closing, because it expects a single-button opener
+to reverse, so the model stops there and the door ends STOPPED. That is a model difference, not a
+finding; `fk::g_close_reverses = true` models an opener that reverses.
+
+Row design:
+
+- A "called-off waited press" row (Open, then Close inside the release gap) must start from a door
+  stopped mid-travel. At an end the second command arms nothing, and the row tests the double command
+  case instead.
+- The STOP of a move to position goes out when the first press releases (about 0.6 s after it). A beam
+  break meant to land before that deadline STOP must fall inside that window.
+- Take obstruction ON and OFF times from the generator's own `BEAM` lines (when the beam was actually
+  blocked and restored), not from the script's timings.
 
 ## Limit switch builds
 
@@ -200,6 +235,16 @@ longer and ratgdo's 2 s wait for the next state expires first, so the sequence u
 Compare main and the PR by the toggles (`Sent byte: [30]`), the `Door action` and `Door state` lines;
 lines from the two devices can arrive in a different order, and position estimates depend on the
 durations the board has learned.
+
+- **The command queue burst** (ratgdo/esphome-ratgdo#868) is a standing row for any change to the
+  queued command path: Open, then Close, a light toggle and a lock toggle together 1.2 s later, or swept
+  0 to 700 ms after `Door state=OPENING`. Send the burst only after ratgdo logged OPENING: one sent before
+  sends no STOP at all and tests nothing. A STOP still pending expires 2 s later by the clock, and under
+  emulation the queued light and lock bytes take poll slots in that window, which is why the row needs
+  them and not the Close alone.
+- The fake opener always reopens from STOPPED; a real opener may close from there.
+- "The opener stops answering" timings read from the fake's log lines spread about 0.2 s either way,
+  because those lines arrive over Wi-Fi. Measure from the fake's own line, not from the command.
 
 In the reboot + command case a press can start inside the panel's first byte (quiet time -11 to
 -17 ms) on `main` too, so one such press is not a PR failure: compare the quiet-time histograms of the
@@ -432,6 +477,13 @@ back from the fake's id 20 ms later), as the real opener passes it on.
 - **Plan from the learned durations**: read `opening_duration` and `closing_duration` before a position
   case. They differ (a door that opens in 12 s can take 16 s to close).
 - **Leave it as found**: end at CLOSED and set the closing delay back to 0 if the case changed it.
+- **MOTOR_ON is optional**: not every opener sends it. Never make a row depend on it.
+- **Boot sync**: ratgdo syncs 1 s after boot, before the API connects, so the boot packets are not in
+  the API log. To see them, build a test-only copy with `SYNC_DELAY` in `ratgdo.cpp` at 20000 and change
+  nothing else. Two boot kinds occur on every build: the opener sends packets before the API connects
+  and the states are known at connect, or the opener is silent and the states fill in at the sync.
+  The first boot after an OTA may sync only TTC, because the other values are already known; restart
+  once more to see the full sync.
 - **Moves from another remote**: a door move with no ratgdo command came from another remote; say so
   rather than reading it as a ratgdo action.
 
