@@ -61,6 +61,9 @@ using ProtocolImpl = dry_contact::DryContact;
 #ifndef RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS
 #error "RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS must be defined by codegen"
 #endif
+#ifndef RATGDO_MAX_MANUALLY_OPERATED_SUBSCRIBERS
+#error "RATGDO_MAX_MANUALLY_OPERATED_SUBSCRIBERS must be defined by codegen"
+#endif
 #ifndef RATGDO_MAX_DISTANCE_SUBSCRIBERS
 #error "RATGDO_MAX_DISTANCE_SUBSCRIBERS must be defined by codegen"
 #endif
