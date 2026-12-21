@@ -137,12 +137,18 @@ small MCUs.
 Entities are fed through generated hub functions
 (`cg.HubFunction`): an entity adds its item to the function
 and calls `use_publisher("<thing>")`, which reserves one slot
-however many entities share the function. A hand-written C++
-subscriber (a `subscribe_*()` call with a lambda) instead
-calls the matching `subscribe_<thing>()` helper, which adds
-one slot per call. The size is the publisher slot plus the
-direct subscribers. If you add a new counted observable, add
-it to `COUNTED_OBSERVABLES` with a counter field and a
+however many entities share the function. The hub function
+reaches the C++ side through `set_<thing>_publisher()`, which
+subscribes it with `subscribe_deferred_()`, so each value is
+delivered from the main loop and only the last of several
+changes in one loop iteration goes out. The only hand-written
+C++ subscribe methods left are `subscribe_door_state()` and
+`subscribe_sync_failed()`. A hand-written C++ subscriber to a
+counted observable calls the matching Python
+`subscribe_<thing>()` helper, which adds one slot per call.
+The size is the publisher slot plus the direct subscribers.
+If you add a new counted observable, add it to
+`COUNTED_OBSERVABLES` with a counter field and a
 `subscribe_*` helper, and thread the template parameter
 through to the C++ class. Skipping this step manifests as
 silently-dropped callbacks at runtime, not as a compile
