@@ -27,6 +27,17 @@ static const char* const ACTIONS[] = { "CLOSE", "OPEN", "TOGGLE", "STOP" };
 static const char* door_name(uint8_t d) { return DOORS[d & 7]; }
 // STATUS byte1 bit 6: the beam is clear (ratgdo reads 0 as OBSTRUCTED until it finds the pulse sensor)
 static constexpr uint8_t STATUS_BEAM_CLEAR = 0x40;
+// Auto close (TTC) timing, from captures of a real opener: its countdown "minute" runs slow, the
+// countdown starts about 1 s before it reports OPEN, its own check follows the countdown and Counting
+// the check, and the closing alert lasts about 8.3 s before Ready and the close
+static constexpr uint32_t TTC_MINUTE_MS = 63500;
+static constexpr uint32_t TTC_START_BEFORE_OPEN_MS = 1040;
+static constexpr uint32_t TTC_CHECK_MS = 80; // countdown to its check
+static constexpr uint32_t TTC_COUNTING_MS = 155; // countdown to Counting
+static constexpr uint32_t TTC_NEAR_CHECK_MS = 10600; // the second check, before zero, if unanswered
+static constexpr uint32_t TTC_ALERT_MS = 8300;
+static constexpr uint32_t TTC_REPLY_MS = 160; // a TTC query or set answered
+static constexpr uint8_t TTC_WALL_CONTROL_ACK = 0x01; // TTC_STATE byte1 of a wall control's answer
 
 void FakeSecplus2::setup()
 {
@@ -123,16 +134,24 @@ void FakeSecplus2::apply_door_(uint8_t door)
     }
 }
 
-bool FakeSecplus2::schedule_(uint32_t delay, EvKind kind, uint8_t a, uint8_t b, bool door)
+Ev* FakeSecplus2::schedule_(uint32_t delay, EvKind kind, uint8_t a, uint8_t b, bool door)
 {
     for (auto& ev : this->evs_) {
         if (ev.kind == EV_NONE) {
-            ev = Ev { millis() + delay, kind, a, b, door, 0, false };
-            return true;
+            ev = Ev { millis() + delay, kind, a, b, door, 0, false, 0 };
+            return &ev;
         }
     }
     ESP_LOGW(TAG, "event queue full");
-    return false;
+    return nullptr;
+}
+
+bool FakeSecplus2::schedule_packet_(uint32_t delay, uint16_t cmd, uint8_t byte1, uint8_t byte2)
+{
+    Ev* ev = this->schedule_(delay, EV_PACKET, byte1, byte2, false);
+    if (ev != nullptr)
+        ev->cmd = cmd;
+    return ev != nullptr;
 }
 
 void FakeSecplus2::cancel_plan()
@@ -198,6 +217,14 @@ bool FakeSecplus2::fire_(Ev& ev)
         static const uint8_t counts[] = { 3, 2, 0, 1, 0 };
         return this->send_(0x308, ev.a, 0, counts[ev.a < 5 ? ev.a : 0]) != Sent::BUSY;
     }
+    case EV_PACKET:
+        return this->send_(ev.cmd, 1, ev.a, ev.b) != Sent::BUSY;
+    case EV_TTC_STATE:
+        return this->send_(0x0a1, 1, ev.a ? ev.a : this->ttc_state_(), 0) != Sent::BUSY;
+    case EV_TTC_START:
+        if (this->ttc_on_() && !this->ttc_hold_ && this->ttc_phase_ == 0)
+            this->ttc_start_(0);
+        return true;
     default:
         return true;
     }
@@ -213,6 +240,7 @@ void FakeSecplus2::loop()
             (unsigned)this->held_rolling_);
         this->held_ = false;
     }
+    this->ttc_loop_(now);
     for (auto& ev : this->evs_) {
         if (ev.kind != EV_NONE && (int32_t)(now - ev.due) >= 0) {
             Ev copy = ev;
@@ -361,6 +389,14 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data)
         this->lock_ = nibble == 2 ? !this->lock_ : (nibble & 1);
         queued = this->schedule_(300, EV_STATUS, 0xff, 0, false);
         break;
+    case 0x0a0: // TTC_GET_STATE
+    case 0x0a1: // TTC_STATE
+    case 0x400: // TTC_GET_LIMIT
+    case 0x402: // TTC_SET_LIMIT
+    case 0x408: // TTC_ACTION
+    case 0x409: // TTC_GET_COUNTDOWN
+        this->handle_ttc_(id, cmd, byte1, byte2);
+        return;
     default:
         break;
     }
@@ -392,6 +428,10 @@ void FakeSecplus2::start_move_(bool opening)
         return;
     if (opening && this->door_ == 2)
         this->openings_++;
+    if (opening && !this->schedule_(r + std::max<int32_t>(left, 500) - std::min<int32_t>(std::max<int32_t>(left, 500), TTC_START_BEFORE_OPEN_MS), EV_TTC_START, 0, 0, true))
+        ESP_LOGE(TAG, "model: auto close start dropped (event queue full)");
+    if (!opening && this->ttc_phase_ == 1)
+        this->ttc_stop_(TTC_READY, 0); // the door closes before the count ends
     ESP_LOGI(TAG, "model: %s from pos %d ms", opening ? "opening" : "closing", (int)pos);
 }
 
@@ -435,6 +475,187 @@ void FakeSecplus2::door_action_(uint8_t action)
         return;
     }
     this->start_move_(opening);
+}
+
+uint8_t FakeSecplus2::ttc_state_() const
+{
+    if (!this->ttc_on_())
+        return TTC_DISABLED;
+    if (this->ttc_phase_ == 2)
+        return TTC_CLOSING_ALERT;
+    if (this->ttc_phase_ == 1)
+        return TTC_COUNTING;
+    return this->ttc_hold_ ? TTC_HOLDING : TTC_READY;
+}
+
+bool FakeSecplus2::ttc_answered_() const
+{
+    return this->ttc_answer_mode_ == 1 || (this->ttc_answer_mode_ == 0 && this->ttc_wall_answered_);
+}
+
+// The countdown, the opener's own check and Counting, as the door reaches OPEN or a hold ends
+void FakeSecplus2::ttc_start_(uint32_t delay)
+{
+    const uint32_t t0 = millis() + delay;
+    this->ttc_phase_ = 1;
+    this->ttc_wall_answered_ = false;
+    this->ttc_near_check_ = false;
+    this->ttc_zero_ms_ = t0 + (uint32_t)this->ttc_limit_ * TTC_MINUTE_MS / 60;
+    this->ttc_next_ms_ = t0 + TTC_MINUTE_MS;
+    this->ttc_next_value_ = this->ttc_limit_ > 60 ? this->ttc_limit_ - 60 : 0;
+    bool queued = this->schedule_packet_(delay, 0x40a, this->ttc_limit_ >> 8, this->ttc_limit_ & 0xff)
+        && this->schedule_packet_(delay + TTC_CHECK_MS, 0x0a0, 0, 0);
+    if (queued && !this->ttc_skip_counting_report_)
+        queued = this->schedule_(delay + TTC_COUNTING_MS, EV_TTC_STATE, TTC_COUNTING, 0, false);
+    if (!queued)
+        ESP_LOGE(TAG, "ttc: countdown start dropped (event queue full)");
+    ESP_LOGI(TAG, "ttc: counting %us, zero in %u ms%s", this->ttc_limit_, (unsigned)(this->ttc_zero_ms_ - millis()),
+        this->ttc_skip_counting_report_ ? " (no Counting report)" : "");
+}
+
+// The count ends without a close: report the state after it
+void FakeSecplus2::ttc_stop_(uint8_t report, uint32_t delay)
+{
+    this->ttc_phase_ = 0;
+    if (!this->schedule_(delay, EV_TTC_STATE, report, 0, false))
+        ESP_LOGE(TAG, "ttc: state report dropped (event queue full)");
+}
+
+void FakeSecplus2::ttc_loop_(uint32_t now)
+{
+    if (this->ttc_phase_ == 2) {
+        if ((int32_t)(now - this->ttc_alert_end_ms_) < 0)
+            return;
+        this->ttc_stop_(TTC_READY, 0);
+        ESP_LOGI(TAG, "ttc: closing");
+        this->start_move_(false);
+        return;
+    }
+    if (this->ttc_phase_ != 1)
+        return;
+    if (this->ttc_next_value_ != 0 && (int32_t)(now - this->ttc_next_ms_) >= 0) {
+        if (!this->schedule_packet_(0, 0x40a, this->ttc_next_value_ >> 8, this->ttc_next_value_ & 0xff))
+            ESP_LOGE(TAG, "ttc: countdown dropped (event queue full)");
+        this->ttc_next_value_ = this->ttc_next_value_ > 60 ? this->ttc_next_value_ - 60 : 0;
+        this->ttc_next_ms_ += TTC_MINUTE_MS;
+    }
+    if (!this->ttc_near_check_ && !this->ttc_answered_() && (int32_t)(now - (this->ttc_zero_ms_ - TTC_NEAR_CHECK_MS)) >= 0) {
+        this->ttc_near_check_ = true;
+        if (!this->schedule_packet_(0, 0x0a0, 0, 0))
+            ESP_LOGE(TAG, "ttc: check dropped (event queue full)");
+        ESP_LOGI(TAG, "ttc: check again before zero (not answered yet)");
+    }
+    if ((int32_t)(now - this->ttc_zero_ms_) < 0)
+        return;
+    // zero: the countdown twice, then the closing alert, or Disabled if no wall control answered
+    bool queued = this->schedule_packet_(0, 0x40a, 0, 0) && this->schedule_packet_(80, 0x40a, 0, 0);
+    if (this->ttc_answered_()) {
+        this->ttc_phase_ = 2;
+        this->ttc_alert_end_ms_ = now + 155 + TTC_ALERT_MS;
+        queued = queued && this->schedule_(155, EV_TTC_STATE, TTC_CLOSING_ALERT, 0, false);
+        ESP_LOGI(TAG, "ttc: zero, answered: closing alert then close");
+    } else {
+        this->ttc_disabled_ = true;
+        this->ttc_stop_(TTC_DISABLED, 155);
+        ESP_LOGI(TAG, "ttc: zero, never answered: auto close disabled, the door stays open");
+    }
+    if (!queued)
+        ESP_LOGE(TAG, "ttc: zero reports dropped (event queue full)");
+}
+
+void FakeSecplus2::handle_ttc_(uint32_t id, uint16_t cmd, uint8_t byte1, uint8_t byte2)
+{
+    bool queued = true;
+    switch (cmd) {
+    case 0x0a0: // ratgdo's state query: the opener passes it on, then answers
+        queued = this->schedule_packet_(20, 0x0a0, 0, 0)
+            && this->schedule_(TTC_REPLY_MS, EV_TTC_STATE, this->ttc_readback_state_, 0, false);
+        if (this->ttc_readback_state_ != 0)
+            ESP_LOGI(TAG, "ttc: read-back answered with %02x (set by hand)", this->ttc_readback_state_);
+        this->ttc_readback_state_ = 0;
+        break;
+    case 0x0a1:
+        if (byte1 == TTC_WALL_CONTROL_ACK && id != this->client_id_ && this->ttc_phase_ == 1) {
+            this->ttc_wall_answered_ = true;
+            ESP_LOGI(TAG, "ttc: check answered by id=%08x%s", (unsigned)id,
+                this->ttc_answer_mode_ == 2 ? " (ignored: answer mode never)" : "");
+        }
+        return;
+    case 0x400: // TTC_GET_LIMIT
+        queued = this->schedule_packet_(TTC_REPLY_MS, 0x401, this->ttc_limit_ >> 8, this->ttc_limit_ & 0xff);
+        break;
+    case 0x402: // TTC_SET_LIMIT: the limit, then the state
+        this->set_ttc_limit((byte1 << 8) | byte2);
+        queued = this->schedule_packet_(TTC_REPLY_MS, 0x401, this->ttc_limit_ >> 8, this->ttc_limit_ & 0xff)
+            && this->schedule_(TTC_REPLY_MS + 60, EV_TTC_STATE, 0, 0, false);
+        break;
+    case 0x408: // TTC_ACTION: 4 toggles hold, 5 turns auto close off
+        if (byte1 == 0x05) {
+            this->ttc_disabled_ = true;
+            this->ttc_stop_(TTC_DISABLED, 120);
+        } else if (byte1 == 0x04) {
+            this->set_ttc_hold(!this->ttc_hold_);
+        } else {
+            ESP_LOGW(TAG, "ttc: action %02x ignored", byte1);
+        }
+        return;
+    case 0x409: { // TTC_GET_COUNTDOWN
+        uint32_t left = 0;
+        if (this->ttc_phase_ == 1 && (int32_t)(this->ttc_zero_ms_ - millis()) > 0)
+            left = (this->ttc_zero_ms_ - millis()) * 60 / TTC_MINUTE_MS;
+        queued = this->schedule_packet_(TTC_REPLY_MS, 0x40a, left >> 8, left & 0xff);
+        break;
+    }
+    default:
+        return;
+    }
+    if (!queued)
+        ESP_LOGE(TAG, "reply to cmd=%03x dropped (event queue full)", cmd);
+}
+
+void FakeSecplus2::set_ttc_limit(int seconds)
+{
+    if (seconds < 0 || seconds > 0xffff) {
+        ESP_LOGE(TAG, "set_ttc_limit: %d rejected", seconds);
+        return;
+    }
+    this->ttc_limit_ = seconds;
+    this->ttc_disabled_ = seconds == 0;
+    ESP_LOGI(TAG, "ttc: limit %us", (unsigned)this->ttc_limit_);
+}
+
+// Hold stops a count (Holding); releasing it with the door open starts a new count
+void FakeSecplus2::set_ttc_hold(bool hold)
+{
+    this->ttc_hold_ = hold;
+    ESP_LOGI(TAG, "ttc: hold %s", hold ? "on" : "off");
+    if (!this->ttc_on_()) {
+        this->ttc_stop_(TTC_DISABLED, 120);
+    } else if (hold) {
+        this->ttc_stop_(TTC_HOLDING, 120);
+    } else if (this->door_ == 1 && this->moving_ == 0 && this->ttc_phase_ == 0) {
+        this->ttc_start_(130);
+    } else {
+        this->ttc_stop_(TTC_READY, 120);
+    }
+}
+
+void FakeSecplus2::set_ttc_readback_state(int state)
+{
+    if (state < 0 || state > 0xff) {
+        ESP_LOGE(TAG, "set_ttc_readback_state: %d rejected", state);
+        return;
+    }
+    this->ttc_readback_state_ = state;
+}
+
+void FakeSecplus2::set_ttc_answer_mode(int mode)
+{
+    if (mode < 0 || mode > 2) {
+        ESP_LOGE(TAG, "set_ttc_answer_mode: %d rejected (0-2)", mode);
+        return;
+    }
+    this->ttc_answer_mode_ = mode;
 }
 
 // the longest delay a timing setter takes (10 minutes)
