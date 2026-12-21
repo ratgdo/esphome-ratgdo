@@ -220,19 +220,6 @@ void RATGDOComponent::received(const LockState lock_state)
     this->lock_state = lock_state;
 }
 
-void RATGDOComponent::received(const ObstructionState obstruction_state)
-{
-    if (!this->flags_.obstruction_sensor_detected) {
-        ESP_LOGD(TAG, "Obstruction: state=%s",
-            LOG_STR_ARG(ObstructionState_to_string(obstruction_state)));
-
-        this->obstruction_state = obstruction_state;
-        // This isn't very fast to update, but its still better
-        // than nothing in the case the obstruction sensor is not
-        // wired up.
-    }
-}
-
 void RATGDOComponent::received(const MotorState motor_state)
 {
     ESP_LOGD(TAG, "Motor: state=%s",
@@ -491,24 +478,10 @@ void RATGDOComponent::obstruction_loop()
         constexpr bool beam_break = false;
 #endif
 
-        // a beam break first, then check to see if we got more then OBSTRUCTION_PULSES_LOWER_LIMIT pulses
-        if (beam_break) {
-            this->obstruction_state = ObstructionState::OBSTRUCTED;
-        } else if (pulses > OBSTRUCTION_PULSES_LOWER_LIMIT) {
-            this->obstruction_state = ObstructionState::CLEAR;
-            this->flags_.obstruction_sensor_detected = true;
-        } else if (pulses == 0) {
-            // if there have been no pulses the line is steady high or low
-            if (!this->input_obst_pin_->digital_read()) {
-                // asleep
-                last_asleep = current_millis;
-            } else {
-                // if the line is high and was last asleep more than 700ms ago, then
-                // there is an obstruction present
-                if (awake) {
-                    this->obstruction_state = ObstructionState::OBSTRUCTED;
-                }
-            }
+        // a beam break first, then more than OBSTRUCTION_PULSES_LOWER_LIMIT pulses (clear), then a
+        // steady line: low asleep, high obstructed
+        if (this->obstruction_check(beam_break, pulses, awake, current_millis, [this]() { return this->input_obst_pin_->digital_read(); })) {
+            last_asleep = current_millis;
         }
         last_millis = current_millis;
         this->isr_store_.obstruction_low_count = 0;
