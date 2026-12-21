@@ -24,6 +24,7 @@
 #include <array>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -844,8 +845,40 @@ void dc_set_now(FakeHost* h, uint32_t now)
 }
 int dc_timer_pending(FakeHost* h, const char* name) { return h->timer_pending(name); }
 
-// DoorState names by value, so Python does not copy the enum order
-const char* dc_state_name(int state) { return DoorState_to_string(static_cast<DoorState>(state)); }
+// The log name of value in the ENUM or ENUM_SPARSE enum called type, or nullptr for a type not
+// listed here; DoorState names by value let Python read the enum order instead of copying it
+const char* dc_enum_name(const char* type, int value)
+{
+    using namespace esphome::ratgdo;
+#define DC_ENUM_NAME(T)                              \
+    if (std::strcmp(type, #T) == 0) {                \
+        return T##_to_string(static_cast<T>(value)); \
+    }
+    DC_ENUM_NAME(DoorState)
+    DC_ENUM_NAME(DoorActionDelayed)
+    DC_ENUM_NAME(LightState)
+    DC_ENUM_NAME(LockState)
+    DC_ENUM_NAME(MotionState)
+    DC_ENUM_NAME(ObstructionState)
+    DC_ENUM_NAME(MotorState)
+    DC_ENUM_NAME(ManuallyOperatedState)
+    DC_ENUM_NAME(ButtonState)
+    DC_ENUM_NAME(LearnState)
+    DC_ENUM_NAME(PairedDevice)
+    DC_ENUM_NAME(LightAction)
+    DC_ENUM_NAME(LockAction)
+    DC_ENUM_NAME(DoorAction)
+    DC_ENUM_NAME(BatteryState)
+    DC_ENUM_NAME(TtcState)
+#ifdef PROTOCOL_SECPLUSV1
+    DC_ENUM_NAME(secplus1::CommandType)
+#endif
+#ifdef PROTOCOL_SECPLUSV2
+    DC_ENUM_NAME(secplus2::CommandType)
+#endif
+#undef DC_ENUM_NAME
+    return nullptr;
+}
 int dc_state(FakeHost* h) { return static_cast<int>(*h->door_state); }
 float dc_position(FakeHost* h) { return *h->door_position; }
 // The motor sensor: 1 while it shows the motor on
@@ -882,12 +915,6 @@ int dc_to_ttc_state(int value, int def)
     using esphome::ratgdo::TtcState;
     return static_cast<int>(esphome::ratgdo::to_TtcState(static_cast<uint8_t>(value), static_cast<TtcState>(def)));
 }
-// The log names of a BatteryState and a TtcState value, listed or not
-const char* dc_battery_state_name(int value)
-{
-    return esphome::ratgdo::BatteryState_to_string(static_cast<esphome::ratgdo::BatteryState>(value));
-}
-const char* dc_ttc_state_name(int value) { return esphome::ratgdo::TtcState_to_string(static_cast<esphome::ratgdo::TtcState>(value)); }
 
 // A door state the protocol reports
 void dc_received(FakeHost* h, int state)
@@ -914,12 +941,6 @@ int dc_sp1_to_command_type(int value, int def)
 {
     using esphome::ratgdo::secplus1::CommandType;
     return static_cast<int>(esphome::ratgdo::secplus1::to_CommandType(static_cast<uint8_t>(value), static_cast<CommandType>(def)));
-}
-// The log name of a request byte, listed or not
-const char* dc_sp1_command_type_name(int value)
-{
-    using esphome::ratgdo::secplus1::CommandType;
-    return esphome::ratgdo::secplus1::CommandType_to_string(static_cast<CommandType>(value));
 }
 // What sync() does after boot
 void dc_sp1_start_wall_panel_search(FakeHost* h) { h->protocol_.start_wall_panel_search(); }
@@ -967,12 +988,6 @@ int dc_sp2_to_command_type(int value, int def)
 {
     using esphome::ratgdo::secplus2::CommandType;
     return static_cast<int>(esphome::ratgdo::secplus2::to_CommandType(static_cast<uint16_t>(value), static_cast<CommandType>(def)));
-}
-// The log name of a 12 bit command, listed or not
-const char* dc_sp2_command_type_name(int value)
-{
-    using esphome::ratgdo::secplus2::CommandType;
-    return esphome::ratgdo::secplus2::CommandType_to_string(static_cast<CommandType>(value));
 }
 // The value of a constant the tests use, from the real enums (door.py SP2_CONSTANTS); -1 if unknown
 int dc_const(const char* name)

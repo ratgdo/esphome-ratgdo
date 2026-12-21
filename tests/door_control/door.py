@@ -66,7 +66,6 @@ SECPLUS1_ONLY = {
     "dc_sp1_start_wall_panel_search",
     "dc_sp1_emulating",
     "dc_sp1_to_command_type",
-    "dc_sp1_command_type_name",
     "dc_sp1_toggle_lock",
     "dc_sp1_run",
 }
@@ -103,7 +102,6 @@ SECPLUS2_ONLY = {
     "dc_cq_pop",
     "dc_cq_dump",
     "dc_sp2_to_command_type",
-    "dc_sp2_command_type_name",
 }
 DRYCONTACT_ONLY = {
     "dc_dry_open_limit",
@@ -199,7 +197,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_advance": ([h, ctypes.c_uint32], None),
         "dc_set_now": ([h, ctypes.c_uint32], None),
         "dc_timer_pending": ([h, ctypes.c_char_p], ctypes.c_int),
-        "dc_state_name": ([ctypes.c_int], ctypes.c_char_p),
+        "dc_enum_name": ([ctypes.c_char_p, ctypes.c_int], ctypes.c_char_p),
         "dc_state": ([h], ctypes.c_int),
         "dc_position": ([h], ctypes.c_float),
         "dc_motor_on": ([h], ctypes.c_int),
@@ -218,10 +216,6 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_to_ttc_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp1_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp2_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
-        "dc_battery_state_name": ([ctypes.c_int], ctypes.c_char_p),
-        "dc_ttc_state_name": ([ctypes.c_int], ctypes.c_char_p),
-        "dc_sp1_command_type_name": ([ctypes.c_int], ctypes.c_char_p),
-        "dc_sp2_command_type_name": ([ctypes.c_int], ctypes.c_char_p),
         "dc_sp1_status": ([h, ctypes.c_int], None),
         "dc_sp1_set_0x37_panel": ([h, ctypes.c_int], None),
         "dc_sp1_door_moving": ([h], ctypes.c_int),
@@ -312,10 +306,18 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
     return lib
 
 
+def enum_name(lib: ctypes.CDLL, enum: str, value: int) -> str:
+    """The log name of value in the ENUM or ENUM_SPARSE enum called enum, from the build."""
+    name = lib.dc_enum_name(enum.encode(), value)
+    if name is None:
+        raise ValueError(f"dc_enum_name() does not list {enum}")
+    return name.decode()
+
+
 def state_names(lib: ctypes.CDLL) -> list[str]:
     """DoorState names by value, read from the build so the enum order is not copied here."""
     names = ["UNKNOWN"]
-    while (name := lib.dc_state_name(len(names)).decode()) != "UNKNOWN":
+    while (name := enum_name(lib, "DoorState", len(names))) != "UNKNOWN":
         names.append(name)
     return names
 
