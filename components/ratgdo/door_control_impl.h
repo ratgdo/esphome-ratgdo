@@ -877,11 +877,9 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
         } else if (dist_open <= 1 && dist_open < dist_closed) {
             pos = this->host_()->flags_.reverse_encoder ? 0.0f : 1.0f;
         } else {
-            pos = (float)(raw - this->host_()->enc_min_) / (float)(this->host_()->enc_max_ - this->host_()->enc_min_);
-            if (this->host_()->flags_.reverse_encoder)
-                pos = 1.0f - pos;
+            pos = this->encoder_position_();
         }
-        this->host_()->door_position = clamp(pos, 0.0f, 1.0f);
+        this->host_()->door_position = pos;
     }
 
     // As the only source, a calibration move reports motion too, so a Stop is accepted
@@ -914,6 +912,13 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
     // Re-arm the stopped watchdog after the last pulse
     this->host_()->set_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED, this->encoder_stopped_ms_(),
         [this] { this->check_encoder_stopped(); });
+}
+
+template <typename Host>
+float DoorControl<Host>::encoder_position_()
+{
+    const float pos = (float)(this->host_()->enc_last_ - this->host_()->enc_min_) / (float)(this->host_()->enc_max_ - this->host_()->enc_min_);
+    return clamp(this->host_()->flags_.reverse_encoder ? 1.0f - pos : pos, 0.0f, 1.0f);
 }
 
 template <typename Host>
@@ -1084,19 +1089,18 @@ void DoorControl<Host>::reset_encoder_calibration()
 }
 
 template <typename Host>
-void DoorControl<Host>::encoder_apply_state(int16_t raw)
+void DoorControl<Host>::recalculate_encoder_state()
 {
+    if (!this->encoder_calibrated_()) {
+        return;
+    }
+    const int16_t raw = this->host_()->enc_last_;
     int16_t target_closed = this->host_()->flags_.reverse_encoder ? this->host_()->enc_max_ : this->host_()->enc_min_;
     int16_t target_open = this->host_()->flags_.reverse_encoder ? this->host_()->enc_min_ : this->host_()->enc_max_;
     int16_t dist_closed = static_cast<int16_t>(std::abs(raw - target_closed));
     int16_t dist_open = static_cast<int16_t>(std::abs(raw - target_open));
 
-    if (this->host_()->enc_max_ != this->host_()->enc_min_) {
-        float pos = (float)(raw - this->host_()->enc_min_) / (float)(this->host_()->enc_max_ - this->host_()->enc_min_);
-        if (this->host_()->flags_.reverse_encoder)
-            pos = 1.0f - pos;
-        this->host_()->door_position = clamp(pos, 0.0f, 1.0f);
-    }
+    this->host_()->door_position = this->encoder_position_();
 
     ESP_LOGI(TAG, "Encoder: step=%d min=%d max=%d dist_closed=%d dist_open=%d reversed=%d",
         raw, this->host_()->enc_min_, this->host_()->enc_max_, dist_closed, dist_open, this->host_()->flags_.reverse_encoder);
@@ -1107,13 +1111,6 @@ void DoorControl<Host>::encoder_apply_state(int16_t raw)
                                                                          : DoorState::STOPPED;
     this->received(state, false);
     protocol_t<>::encoder_end_inferred(*this->host_(), state);
-}
-
-template <typename Host>
-void DoorControl<Host>::recalculate_encoder_state()
-{
-    if (this->encoder_calibrated_())
-        encoder_apply_state(this->host_()->enc_last_);
 }
 
 template <typename Host>

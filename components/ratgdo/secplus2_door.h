@@ -148,7 +148,7 @@ protected:
     // Where a press sends a door headed `from`; UNKNOWN for a Toggle that can go either way. Few
     // callers, inlined into them: a function costs more flash
     static inline DoorState ESPHOME_ALWAYS_INLINE press_direction_(DoorAction action, DoorState from);
-    // The calibrated count is more than a step from the closed end (encoder_apply_state()'s
+    // The calibrated count is more than a step from the closed end (recalculate_encoder_state()'s
     // tolerance); false while the direction is not known, which end is closed being a guess
     template <typename Door>
     static bool encoder_off_the_bottom_(Door& door);
