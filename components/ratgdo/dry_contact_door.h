@@ -112,6 +112,12 @@ protected:
     DoorAction pressed_ { DoorAction::UNKNOWN };
     // The action waiting for that press to end, UNKNOWN for none
     DoorAction waiting_ { DoorAction::UNKNOWN };
+#ifdef RATGDO_USE_ENCODER
+    // The door position when an obstruction reversal was reported while the encoder still counted
+    // the door closing, REPORTED_NONE once it counts the reversal or the door closing on
+    static constexpr float REPORTED_NONE = -1;
+    float reported_at_ { REPORTED_NONE };
+#endif
 };
 
 } // namespace esphome::ratgdo::dry_contact

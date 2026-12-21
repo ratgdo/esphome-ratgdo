@@ -68,8 +68,9 @@ public:
     void set_resolved_door_state(const DoorState door_state);
 #ifdef PROTOCOL_DRYCONTACT
     // The opener reversed the door on its own (an obstruction): a command waiting for a stop, or
-    // a correction of a wrong-way start, no longer applies
-    void opener_reversed();
+    // a correction of a wrong-way start, no longer applies. called_off: the press the protocol
+    // dropped before it went out, UNKNOWN for none
+    void opener_reversed(DoorAction called_off);
     // A press that waited for the one before it to release went out: what a press sent at once
     // records when it is sent (send_action_()) is recorded now
     void waited_press_out(DoorAction action);

@@ -816,3 +816,19 @@ def test_a_stop_waiting_for_the_close_press_still_stops_calibration(dc: Door) ->
     closing_in_the_release_gap(dc).wait(100).steps(1, -1).wait(6000)
     assert dc.calibration == (0, 0, 2, True, False), dc.trace(m)
     assert dc.states(m)[-1] == "STOPPED", dc.trace(m)
+
+
+def test_obstruction_calls_off_a_waiting_position_stop_so_the_open_end_reads_open(
+    dc: Door,
+) -> None:
+    """A move to 90 % asked while the Close press still holds goes out after it, so its 1 s
+    deadline comes while its own press holds and its STOP waits. The beam breaks first: that STOP
+    never goes out, and the reversal that runs up to the open end reads OPEN, not a stop short.
+    """
+    dc.discrete_pins().durations(10, 10).obstruction_sensor().calibrated(at=100)
+    m = dc.mark()
+    dc.close().wait(50).position(0.9)
+    dc.wait(50).steps(11, -1, 100).wait(20)  # the position STOP waits for the release
+    dc.obstruction().wait(30).steps(14, +1, 150).soft_stop(+1).wait(6000)
+    assert dc.actions(m) == ["CLOSE", "CLOSE"], dc.trace(m)
+    assert dc.states(m) == ["CLOSING", "OPENING", "OPEN"], dc.trace(m)
