@@ -430,8 +430,8 @@ void FakeSecplus2::start_move_(bool opening)
         this->openings_++;
     if (opening && !this->schedule_(r + std::max<int32_t>(left, 500) - std::min<int32_t>(std::max<int32_t>(left, 500), TTC_START_BEFORE_OPEN_MS), EV_TTC_START, 0, 0, true))
         ESP_LOGE(TAG, "model: auto close start dropped (event queue full)");
-    if (!opening && this->ttc_phase_ == 1)
-        this->ttc_stop_(TTC_READY, 0); // the door closes before the count ends
+    if (this->ttc_phase_ == 2 || (!opening && this->ttc_phase_ == 1))
+        this->ttc_stop_(TTC_READY, 0); // a press ends the closing alert; a close ends the count
     ESP_LOGI(TAG, "model: %s from pos %d ms", opening ? "opening" : "closing", (int)pos);
 }
 
@@ -527,6 +527,10 @@ void FakeSecplus2::ttc_loop_(uint32_t now)
         if ((int32_t)(now - this->ttc_alert_end_ms_) < 0)
             return;
         this->ttc_stop_(TTC_READY, 0);
+        if (this->door_ != 1 || this->moving_ != 0) {
+            ESP_LOGW(TAG, "ttc: alert ended with the door not open and still; no close");
+            return;
+        }
         ESP_LOGI(TAG, "ttc: closing");
         this->start_move_(false);
         return;
@@ -632,11 +636,20 @@ void FakeSecplus2::set_ttc_limit(int seconds)
     this->ttc_limit_ = seconds;
     this->ttc_disabled_ = seconds == 0;
     ESP_LOGI(TAG, "ttc: limit %us", (unsigned)this->ttc_limit_);
+    // Off ends a running count or alert; a new nonzero limit applies to the next count
+    if (this->ttc_disabled_ && this->ttc_phase_ != 0) {
+        this->ttc_phase_ = 0;
+        ESP_LOGI(TAG, "ttc: count ended by limit 0");
+    }
 }
 
 // Hold stops a count (Holding); releasing it with the door open starts a new count
 void FakeSecplus2::set_ttc_hold(bool hold)
 {
+    if (hold == this->ttc_hold_) {
+        ESP_LOGI(TAG, "ttc: hold already %s", hold ? "on" : "off");
+        return;
+    }
     this->ttc_hold_ = hold;
     ESP_LOGI(TAG, "ttc: hold %s", hold ? "on" : "off");
     if (!this->ttc_on_()) {
