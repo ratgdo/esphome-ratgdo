@@ -843,6 +843,7 @@ void dc_sp1_run(FakeHost* h, uint32_t ms, int busy)
             h->protocol_.last_rx_ = esphome::millis();
         }
         h->protocol_.transmit_if_due();
+        h->protocol_.light_loop();
         h->advance(1);
     }
 }

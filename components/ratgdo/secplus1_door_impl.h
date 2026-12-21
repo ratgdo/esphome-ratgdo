@@ -143,14 +143,14 @@ void Secplus1Door<Host>::light_action(LightAction action)
     // or now if that is longer ago. Compared as time elapsed, so a light byte whose status never
     // confirmed still reads as long ago after 2^31 ms, instead of as a press due weeks ahead
     auto now = millis();
-    bool spaced = this->light_.byte_sent && now - this->light_command_at_ < LIGHT_PRESS_SPACING;
+    bool spaced = this->light_.timing && now - this->light_command_at_ < LIGHT_PRESS_SPACING;
     this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS, spaced ? this->light_command_at_ + LIGHT_PRESS_SPACING : now);
 }
 
 template <typename Host>
 bool Secplus1Door<Host>::light_settling()
 {
-    return (this->light_.press_queued && !this->light_.press_cancelled) || this->light_.releases_due != 0 || (this->light_.byte_sent && millis() - this->light_command_at_ < LIGHT_SETTLE_TIMEOUT);
+    return (this->light_.press_queued && !this->light_.press_cancelled) || this->light_.releases_due != 0 || (this->light_.timing && millis() - this->light_command_at_ < LIGHT_SETTLE_TIMEOUT);
 }
 
 template <typename Host>
@@ -297,6 +297,7 @@ bool Secplus1Door<Host>::on_send(CommandType cmd)
         // The settle window runs from the last light byte, however long a busy bus held it
         this->light_command_at_ = millis();
         this->light_.byte_sent = true;
+        this->light_.timing = true;
     }
     return true;
 }

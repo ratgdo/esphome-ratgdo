@@ -562,6 +562,39 @@ def test_light_press_goes_out_when_the_last_light_byte_is_24_days_old(
     assert sp1.sent(m) == ["32", "30", "33", "33", "38"], sp1.trace(m)
 
 
+def test_unconfirmed_light_byte_does_not_hold_light_again_2_32_ms_later(
+    sp1: Door,
+) -> None:
+    """The time since a light byte whose status never confirmed wraps back to 0 every 2**32 ms
+    (about 49.7 days). Once its settle window has passed it is over: 100 ms past the wrap a poll
+    is published, and a new press goes out at once instead of LIGHT_PRESS_SPACING after it."""
+    _light_polls(sp1, LIGHT_OFF)
+    start = sp1.now
+    sp1.light("ON").run(3000)
+    # 2**32 ms on, 100 ms after the last release (sent 500 ms after the press)
+    sp1.set_now((start + 500 + 100 + 2**32) % 2**32)
+    m, at = sp1.mark(), sp1.now
+    sp1.rx(QUERY_OTHER_STATUS, LIGHT_OFF)
+    assert sp1.reports(m, "light") == ["light OFF"], sp1.trace(m)
+    sp1.light("ON").run(1000)
+    assert _sent_at(sp1, m, at) == PRESS_AND_RELEASES, sp1.trace(m)
+
+
+def test_unconfirmed_light_byte_does_not_space_a_press_again_2_32_ms_later(
+    sp1: Door,
+) -> None:
+    """Nor does it space the next press: 100 ms past the wrap, with no poll between, a press goes
+    out at once instead of LIGHT_PRESS_SPACING after the old light byte."""
+    _light_polls(sp1, LIGHT_OFF)
+    start = sp1.now
+    sp1.light("ON").run(3000)
+    # 2**32 ms on, 100 ms after the last release (sent 500 ms after the press)
+    sp1.set_now((start + 500 + 100 + 2**32) % 2**32)
+    m, at = sp1.mark(), sp1.now
+    sp1.light("OFF").run(1000)
+    assert _sent_at(sp1, m, at) == PRESS_AND_RELEASES, sp1.trace(m)
+
+
 def test_light_press_sent_at_millis_zero_still_spaces_the_next(sp1: Door) -> None:
     """A light press that goes out at millis() 0, just after the rollover, is still a light byte
     sent: OFF 100 ms later waits LIGHT_PRESS_SPACING for its releases like any other."""

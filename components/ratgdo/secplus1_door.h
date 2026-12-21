@@ -93,6 +93,13 @@ public:
     // status until LIGHT_SETTLE_TIMEOUT after the last of its releases. False for a cancelled light
     // press, which is dropped instead
     bool on_send(CommandType cmd);
+    // From loop(): ends the light byte timing once its settle window has passed
+    void light_loop()
+    {
+        if (this->light_.timing && millis() - this->light_command_at_ >= LIGHT_SETTLE_TIMEOUT) {
+            this->light_.timing = false;
+        }
+    }
 
     // Register a one-shot door state callback with automatic expiry. Opening from STOPPED chains
     // two: the first (wait for CLOSING) toggles and registers the second (wait for STOPPED), whose
@@ -131,7 +138,7 @@ protected:
     // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
     auto* parent_() { return this->host_()->ratgdo_; }
 
-    uint32_t light_command_at_ { 0 }; // when the last light byte went out, while light_.byte_sent
+    uint32_t light_command_at_ { 0 }; // when the last light byte went out, while light_.timing
     struct {
         uint8_t press_queued : 1; // a light press waits in the transmit queue
         uint8_t press_cancelled : 1; // that press is dropped instead of sent
@@ -140,6 +147,9 @@ protected:
         // published yet (a flag, as every millis() value, 0 too, is a valid time)
         uint8_t byte_sent : 1;
         uint8_t releases_due : 2; // releases of the last light press not sent yet
+        // light_command_at_ is within LIGHT_SETTLE_TIMEOUT; loop() clears it after, so the time
+        // since cannot wrap back into the spacing or settle window ~49.7 days later
+        uint8_t timing : 1;
     } light_ { };
 };
 
