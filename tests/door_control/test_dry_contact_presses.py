@@ -398,3 +398,15 @@ def test_called_off_discrete_reversal_sends_the_replacement(dry: Door) -> None:
     assert dry.actions(m) == ["CLOSE", "OPEN"], dry.trace(m)
     assert opener_presses(dry, m) == [start, start + NEXT_PRESS_MS], dry.trace(m)
     assert dry.state == "OPENING", dry.trace(m)
+
+
+def test_called_off_discrete_reversal_restores_the_saved_position(dry: Door) -> None:
+    """Discrete outputs, a 10 s door stopped at 70 %: Close, Open 100 ms later inside the Close's
+    press, then Close 390 ms after that. The Close calls the waiting Open off, so the door goes on
+    closing from the 69 % the Open's estimate began at, not from an estimate run the Open's way.
+    """
+    stopped_mid_close(dry.discrete_pins())
+    m = dry.mark()
+    dry.close().wait(100).open().wait(390).close()
+    assert dry.state == "CLOSING", dry.trace(m)
+    assert abs(dry.door_position - 0.69) <= 0.001, dry.trace(m)

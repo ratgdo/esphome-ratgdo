@@ -470,3 +470,21 @@ def test_unanswered_close_is_not_assumed_closed(dc: Door) -> None:
     assert dc.state == "OPEN", dc.trace(m)
     assert dc.states(m) == [], dc.trace(m)
     assert len(dc.since(m, "query_status")) == 1, dc.trace(m)
+
+
+def test_stop_called_off_before_it_went_out_learns_the_end(dc: Door) -> None:
+    """Open, then Stop and Open inside the Open's press: the second Open calls the waiting Stop
+    off, so no Stop reaches the opener. The door slows into the open end within the coast a Stop
+    would have had, and that end is learned.
+    """
+    dc.load(0, 0, 0, True, False)
+    m = dc.mark()
+    dc.open().steps(3, +1, 150)
+    dc.wait(50).stop().wait(50).open()
+    # The soft-stop slowdown into the open end
+    for gap in (150, 300, 500, 800):
+        dc.wait(gap).steps(1, +1)
+    dc.wait(3000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+    assert dc.calibration == (0, 7, 7, True, True), dc.trace(m)
+    assert dc.state == "OPEN", dc.trace(m)

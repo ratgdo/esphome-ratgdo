@@ -753,7 +753,10 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
         // The press would have reversed the door through its own output: it never went out, so
         // the door still goes the way it went, from where this move's estimate began
         this->host_()->flags_.press_reversed = false;
-        this->host_()->door_position = this->host_()->door_start_position;
+        // Cancelled first: resolving the state would otherwise run the reversal's estimate on
+        const float start = this->host_()->door_start_position;
+        this->host_()->cancel_position_sync_callbacks();
+        this->host_()->door_position = start;
         this->set_resolved_door_state(state == DoorState::OPENING ? DoorState::CLOSING : DoorState::OPENING);
     } else if (this->moving_(state) && this->host_()->door_start_moving == 0 && *this->host_()->door_position != end) {
         // The press that would have stopped the door froze the estimate: the door never stopped,
@@ -780,8 +783,9 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
 template <typename Host>
 void DoorControl<Host>::door_sent_(DoorAction action)
 {
-#ifdef RATGDO_USE_ENCODER
-    // Marked when the press goes out, after any closing delay or busy line
+#if defined(RATGDO_USE_ENCODER) && !defined(PROTOCOL_DRYCONTACT)
+    // Marked when the press goes out, after any closing delay or busy line (on dry contact,
+    // door_press_out())
     this->mark_stop_commanded_(action);
 #endif
     if (this->host_()->flags_.move_to_position) {

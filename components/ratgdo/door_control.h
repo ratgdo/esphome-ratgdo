@@ -83,6 +83,11 @@ public:
 #if defined(PROTOCOL_SECPLUSV2) || defined(PROTOCOL_DRYCONTACT)
     // The protocol removed a door command before it went out
     void door_command_removed(DoorAction removed);
+#if defined(PROTOCOL_DRYCONTACT) && defined(RATGDO_USE_ENCODER)
+    // A press went out, after any wait for the previous one to release: one called off unsent is
+    // no stop
+    void door_press_out(DoorAction action) { this->mark_stop_commanded_(action); }
+#endif
 #endif
     void door_action(DoorAction action);
     void door_move_to_position(float position);

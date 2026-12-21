@@ -173,6 +173,9 @@ void DryContactDoor<Host>::press_(DoorAction action)
 {
     this->pressed_ = action;
     this->write_outputs_(action, true);
+#ifdef RATGDO_USE_ENCODER
+    this->parent_()->door_press_out(action);
+#endif
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_MS, [this] {
         this->write_outputs_(this->pressed_, false);
         this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_RELEASE_MS, [this] {
