@@ -129,6 +129,7 @@ namespace ratgdo {
             TIMEOUT_ENCODER_STOPPED,
             TIMEOUT_DOOR_PENDING_EXPIRY,
             TIMEOUT_DIR_CORRECTION,
+            TIMEOUT_COMMAND_RERUN,
             INTERVAL_POSITION_SYNC,
             TIMEOUT_WALL_PANEL_EMULATION,
             TIMEOUT_DOOR_CONFIRM_STATE,
@@ -162,6 +163,8 @@ namespace ratgdo {
             return "door_control_expiry";
         case TIMEOUT_DIR_CORRECTION:
             return "dir_correction";
+        case TIMEOUT_COMMAND_RERUN:
+            return "command_rerun";
         case INTERVAL_POSITION_SYNC:
             return "position_sync";
         case TIMEOUT_WALL_PANEL_EMULATION:
@@ -519,6 +522,9 @@ namespace ratgdo {
             uint8_t enc_dir_known : 1;
 #endif
 #endif
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+            uint8_t stop_reverses_while_closing : 1;
+#endif
         } flags_ { 0 };
 
 #ifdef RATGDO_USE_ENCODER
@@ -618,6 +624,31 @@ namespace ratgdo {
                 t.fn();
             }
             g_now = target;
+        }
+
+        // A main loop late by ms: the clock jumps, then every timer due by then runs at that late
+        // time, in the order they were due, as ESPHome's scheduler runs them once the loop is back
+        void stall(uint32_t ms)
+        {
+            g_now += ms;
+            for (;;) {
+                auto next = std::min_element(this->timers_.begin(), this->timers_.end(),
+                    [](const Timer& a, const Timer& b) { return std::tie(a.due, a.seq) < std::tie(b.due, b.seq); });
+                if (next == this->timers_.end() || next->due > g_now) {
+                    break;
+                }
+                if (next->period != 0) {
+                    next->due += next->period;
+                    next->seq = this->seq_++;
+                    auto fn = next->fn;
+                    fn();
+                    continue;
+                }
+                Timer t = std::move(*next);
+                this->timers_.erase(next);
+                event("timer %s", timer_name(t.id));
+                t.fn();
+            }
         }
 
         // The other states a Security+ 2.0 STATUS packet carries
@@ -832,6 +863,7 @@ const char* dc_events()
 
 uint32_t dc_now() { return esphome::g_now; }
 void dc_advance(FakeHost* h, uint32_t ms) { h->advance(ms); }
+void dc_stall(FakeHost* h, uint32_t ms) { h->stall(ms); }
 // Sets the clock, for a test near the millis() rollover; the timers are not moved, so set it
 // before any are queued. On Security+ 1.0 the last byte read and sent move with it, to 1 s
 // before, as on a bus that has been running
@@ -1177,6 +1209,13 @@ void dc_dry_discrete_pins(FakeHost* h, int controls)
     h->protocol_.discrete_open_pin_ = &h->protocol_.open_pin;
     h->protocol_.discrete_close_pin_ = &h->protocol_.close_pin;
     h->protocol_.discrete_controls_ = controls != 0; // wired to the opener's Open and Close terminals
+}
+// Stop reverses while closing: a press while closing reverses the door
+void dc_dry_stop_reverses_while_closing(FakeHost* h, int on)
+{
+#ifndef RATGDO_USE_ENCODER
+    h->flags_.stop_reverses_while_closing = on != 0;
+#endif
 }
 // An obstruction check, as obstruction_loop() passes it on
 int dc_dry_beam_break(FakeHost* h, uint32_t pulses, uint32_t elapsed_ms, int awake)

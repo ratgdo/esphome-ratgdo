@@ -164,7 +164,11 @@ protected:
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
     DoorState state_after_press_(DoorAction action);
     bool press_reverses_(DoorAction action);
-    void warn_if_press_reverses_(DoorAction action);
+    bool start_multi_press_(DoorAction command, DoorAction press);
+    void cancel_rerun_();
+    void warn_press_reverses_move_(float position);
+#else
+    void cancel_rerun_() { }
 #endif
     bool moving_(DoorState state);
     float move_ms_(float delta);

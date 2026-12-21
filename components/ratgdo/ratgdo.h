@@ -218,6 +218,7 @@ namespace scheduler_ids {
         TIMEOUT_TTC_QUERY, // Secplus2's TTC queries: the state at sync, and a hold or limit request's
         TIMEOUT_TTC_ANSWER, // Secplus2's deferred answer to the opener's auto close check
         TIMEOUT_TTC_COUNTING_CHECK, // Secplus2's read-back of Counting taken from a countdown
+        TIMEOUT_COMMAND_RERUN, // DoorControl: a single-button Open or Close run again after a reversing press
         TIMEOUT_DRY_CONTACT_PRESS, // DryContactDoor: a press's release, then the gap before the next
     };
 } // namespace scheduler_ids
@@ -517,6 +518,11 @@ protected:
 #ifdef PROTOCOL_SECPLUSV2
         uint8_t enc_dir_known : 1; // reverse_encoder learned from a move, now or before the boot
 #endif
+#endif
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+        // Stop reverses while closing: a Stop, or any press, while closing reverses the door
+        // instead of stopping it. Default off; the planned configuration switch makes it settable
+        uint8_t stop_reverses_while_closing : 1;
 #endif
     } flags_ { 0 };
 
