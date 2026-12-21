@@ -663,19 +663,31 @@ DOOR_STATES = {+1: ("OPENING", "OPEN"), -1: ("CLOSING", "CLOSED")}
 
 
 @pytest.mark.parametrize(
-    ("start", "direction", "presses"),
+    ("start", "direction", "presses", "queued"),
     [
-        pytest.param(0, +1, ("close", "open"), id="close_replaced_by_open"),
-        pytest.param(100, -1, ("open", "close"), id="open_replaced_by_close"),
-        pytest.param(100, -1, ("stop", "close"), id="stop_replaced_by_close"),
+        # A Close while opening queues its STOP first; the Open calls it off
+        pytest.param(0, +1, ("close", "open"), ["STOP"], id="close_replaced_by_open"),
+        # An Open while closing reverses the door; the Close calls it off
+        pytest.param(100, -1, ("open", "close"), ["OPEN"], id="open_replaced_by_close"),
+        pytest.param(100, -1, ("stop", "close"), ["STOP"], id="stop_replaced_by_close"),
         pytest.param(
-            100, -1, ("open", "close", "open", "close"), id="open_and_close_twice"
+            100,
+            -1,
+            ("open", "close", "open", "close"),
+            ["OPEN", "OPEN"],
+            id="open_and_close_twice",
         ),
-        pytest.param(100, -1, ("toggle", "toggle"), id="toggle_calls_off_a_toggle"),
+        pytest.param(
+            100, -1, ("toggle", "toggle"), ["TOGGLE"], id="toggle_calls_off_a_toggle"
+        ),
     ],
 )
 def test_press_called_off_unsent_sends_nothing_extra(
-    sp2_enc: Door, start: int, direction: int, presses: tuple[str, ...]
+    sp2_enc: Door,
+    start: int,
+    direction: int,
+    presses: tuple[str, ...],
+    queued: list[str],
 ) -> None:
     """A press out of the end starts the door; while it moves, presses wait on a busy line (a
     collision: another device talking), 150 ms apart, each replacing the one before it (the last
@@ -693,6 +705,8 @@ def test_press_called_off_unsent_sends_nothing_extra(
     d.line_busy()
     for press in presses:
         getattr(d, press)().steps(1, direction).wait(150)
+    # The presses that reached the queue on the busy line, each called off by the next
+    assert d.actions(m) == queued, d.trace(m)
     d.free_line(150).steps(74 - len(presses), direction, 150)
     for gap in SOFT_STOP_GAPS:
         d.wait(gap).steps(1, direction)
