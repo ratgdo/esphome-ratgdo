@@ -1579,3 +1579,20 @@ def test_stop_before_the_opener_reports_opening_stops_the_door(sp2: Door) -> Non
         "2150 DOOR_ACTION nibble=3 byte1=0 byte2=1 code=1",
     ]
     assert sp2.logs("not moving", m) == []
+
+
+def test_status_obstruction_is_shown_before_the_pin_is_detected(sp2: Door) -> None:
+    """Without a detected beam pin the STATUS packet's obstruction bit is all there is."""
+    m = sp2.mark()
+    sp2.sp2_status("OPEN", obstructed=True)
+    assert sp2.obstructions(m) == ["OBSTRUCTED"], sp2.trace(m)
+
+
+def test_status_obstruction_is_ignored_once_the_pin_is_detected(sp2: Door) -> None:
+    """A STATUS packet only comes on a change or a query, so its obstruction bit can go stale; it
+    is never counted alongside a detected beam pin."""
+    sp2.pin(False)
+    m = sp2.mark()
+    sp2.sp2_status("OPEN", obstructed=True)
+    assert sp2.obstructions(m) == [], sp2.trace(m)
+    assert sp2.obstruction == "CLEAR"
