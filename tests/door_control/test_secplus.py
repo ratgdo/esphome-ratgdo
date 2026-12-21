@@ -1023,3 +1023,27 @@ def test_stop_held_by_a_busy_line_during_calibration_learns_no_end(
     )
     assert d.actions(m) == ["STOP"], d.trace(m)
     assert d.calibration[3] is False, d.trace(m)
+
+
+@pytest.mark.parametrize(
+    ("reverse", "at", "away", "end"),
+    [
+        (False, 100, -1, "OPEN"),
+        (True, 0, +1, "OPEN"),
+        (False, 0, +1, "CLOSED"),
+        (True, 100, -1, "CLOSED"),
+    ],
+    ids=["open", "open-reversed", "closed", "closed-reversed"],
+)
+def test_encoder_step_back_to_an_end_is_not_manual_operation(
+    sp2_enc: Door, reverse: bool, at: int, away: int, end: str
+) -> None:
+    """After a boot no step gap is known, so a lone step's stopped watchdog waits 10 s. A door
+    settling back to the end inside that wait, the opener still at that end, has not moved."""
+    d = sp2_enc.calibrated(at=at, reverse=reverse)
+    d.received(end)
+    m = d.mark()
+    d.steps(1, away).wait(6000).steps(1, -away).wait(12000)
+    assert not d.manually_operated, d.trace(m)
+    assert d.states(m) == [], d.trace(m)
+    assert d.state == end
