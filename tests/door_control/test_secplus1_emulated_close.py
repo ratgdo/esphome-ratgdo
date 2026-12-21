@@ -168,7 +168,8 @@ def test_close_light_and_lock_stops_then_closes(sp1_forced: Door, phase: int) ->
 def test_light_and_lock_before_the_close_stops_then_closes(
     sp1_forced: Door, phase: int
 ) -> None:
-    """Light and lock bytes queued before the Close go out ahead of its STOP toggle."""
+    """The light and lock presses queued before the Close go out on the bus ahead of its STOP
+    toggle, so they take no slot from the polls that confirm STOPPED."""
     opener = _opening(sp1_forced, phase)
     m = sp1_forced.mark()
     sp1_forced.light("TOGGLE")
@@ -177,6 +178,9 @@ def test_light_and_lock_before_the_close_stops_then_closes(
     opener.bus(300)
     sp1_forced.close()
     _closed_after_the_close(sp1_forced, opener, m)
+    sent = sp1_forced.sent(m)
+    stop_toggle = sent.index("30")
+    assert {"32", "34"} <= set(sent[:stop_toggle]), sp1_forced.trace(m)
 
 
 # The STOP's wait ends this long after the Close at the latest, queued bytes included
