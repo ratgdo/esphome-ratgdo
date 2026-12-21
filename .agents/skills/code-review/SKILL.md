@@ -29,6 +29,10 @@ ESPHome's `component-tests`, `breaking-changes` and `mipi-display-review` skills
 do not follow its pointers into them. Also skip its rules that only apply inside the ESPHome repo: the
 shared-code scope rule, the YAML language freeze, `CODEOWNERS` and `tests/components/` coverage.
 
+When the PR diff is already supplied, review that diff and skip the linked skills' repository discovery
+steps (fetching a base branch, deriving the diff with git). Use git only when there is a checkout and no
+diff.
+
 ## Check every ESPHome API against the minimum version
 
 ESPHome adds helpers every release, and its skills above are written against `dev`, so a pattern they
@@ -40,7 +44,8 @@ uses must exist in that minimum release, not only on `dev`. To check, in an ESPH
 
 - `git show <min tag>:<path> | grep <name>` to see whether the release has it, or
 - `git log -S <name> --oneline -- <path>` to find the commit that added it, then
-  `git tag --contains <commit>` (the oldest tag listed is the first release that ships it);
+  `git tag --contains <commit> --sort=version:refname | grep -v b | head -1` for the first release
+  that ships it (the plain list is not in release order; the `grep` drops beta tags);
 - or the release notes at https://esphome.io/changelog/.
 
 If a helper the PR needs is newer, the PR either raises `min_version` in every YAML that sets it (the
@@ -96,9 +101,11 @@ something else is wrong, and a full queue already drops with a WARN.
 shared edits in the root `base*.yaml` files. A new board needs a `static/` file, a root symlink and a CI
 matrix entry ([AGENTS.md](../../../AGENTS.md#web-installer-and-static)).
 
-**PR text** ([AGENTS.md](../../../AGENTS.md#pull-request-rules)). Check the Testing section names the
-board, protocol and head, and point to the [`hardware-test`](../hardware-test/SKILL.md) skill when it
-does not. The PR stays in draft until then.
+**PR text** ([AGENTS.md](../../../AGENTS.md#pull-request-rules)). For a firmware behaviour change (C++
+runtime, or codegen that changes the generated firmware), check the Testing section names the board,
+protocol and head (the commit sha that was tested), and point to the
+[`hardware-test`](../hardware-test/SKILL.md) skill when it does not; the PR stays in draft until then.
+A docs-only or test-only PR reports the checks it actually ran.
 
 ## Reporting
 
