@@ -171,31 +171,6 @@ def test_close_runs_the_door_stopped_mid_close_to_closed(dry: Door) -> None:
     assert closed == [moves[-1][0]], dry.trace(m)
 
 
-def test_close_runs_the_door_stopped_mid_close_to_closed_timeline(dry: Door) -> None:
-    """The model's other end: Close at a door stopped mid-close is three presses, up, stop and
-    down, and the door reaches the closed limit.
-    """
-    stopped_mid_close(dry)
-    m = dry.mark()
-    dry.close().wait(CLOSE_PLAN_SETTLE_MS)
-    presses = opener_presses(dry, m)
-    assert len(presses) == 3, dry.trace(m)
-    # Past the longest close, from the open limit
-    until = presses[2] + TRAVEL_MS + SOFT_STOP_MS + 1000
-    moves = single_button_opener(presses, until=until)
-    assert [state for _, state in moves] == [
-        "OPENING",
-        "STOPPED",
-        "CLOSING",
-        "CLOSED",
-    ], dry.trace(m)
-    drive_limits(dry, moves, until)
-    assert dry.state == "CLOSED", dry.trace(m)
-    # The close limit went on when the modelled door arrived, not after the whole wait
-    closed = [e.t for e in dry.since(m, "state") if e.text == "CLOSED"]
-    assert closed == [moves[-1][0]], dry.trace(m)
-
-
 def tx_writes(d: Door, mark: int, start: int) -> list[tuple[int, str]]:
     """The button output's writes since mark, as (ms after start, level)."""
     return [

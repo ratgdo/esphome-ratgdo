@@ -428,19 +428,8 @@ def test_close_after_a_settled_stop_mid_close_with_one_button_closes(dry: Door) 
     assert sent[1] - sent[0] <= WRONG_WAY_MAX_MS, dry.trace(m)
     assert dry.state == "CLOSING", dry.trace(m)
     assert not dry.logs(ONE_PRESS_WARNING, m), dry.trace(m)
-
-
-def test_close_after_a_settled_stop_mid_close_with_one_button_closes_timeline(
-    dry: Door,
-) -> None:
-    """After a Stop mid-close one press reverses the door: the Close stops it, then presses
-    again.
-    """
-    dry.open_limit(True).open_limit(False).wait(3000)  # closing
-    m = dry.mark()
-    dry.stop().wait(3000).close().wait(5000)
-    assert dry.actions(m) == ["STOP", "TOGGLE", "STOP", "TOGGLE"], dry.trace(m)
-    assert dry.states(m) == ["STOPPED", "OPENING", "STOPPED", "CLOSING"], dry.trace(m)
+    assert dry.actions(m) == ["TOGGLE", "STOP", "TOGGLE"], dry.trace(m)
+    assert dry.states(m) == ["OPENING", "STOPPED", "CLOSING"], dry.trace(m)
     assert not [e for e in dry.since(m, "log") if e.text.startswith("W ")], dry.trace(m)
 
 
@@ -473,26 +462,13 @@ def test_close_after_a_settled_stop_mid_close_holds_back_only_the_closing_press(
     assert sent[1] - sent[0] <= WRONG_WAY_MAX_MS, dry_delay.trace(m)
     assert sent[2] - start >= CLOSING_DELAY_S * 1000, dry_delay.trace(m)
     assert dry_delay.state == "CLOSING", dry_delay.trace(m)
-
-
-def test_close_after_a_settled_stop_mid_close_holds_back_only_the_closing_press_timeline(
-    dry_delay: Door,
-) -> None:
-    """The closing delay holds back the press that closes the door, not the one that sends it up
-    first.
-    """
-    dry_delay.closing_delay(3).open_limit(True).open_limit(False).wait(5000)  # closing
-    m = dry_delay.mark()
-    dry_delay.stop().wait(3000).close().wait(9000)
-    assert dry_delay.actions(m) == ["STOP", "TOGGLE", "STOP", "TOGGLE"], (
-        dry_delay.trace(m)
-    )
+    assert dry_delay.actions(m) == ["TOGGLE", "STOP", "TOGGLE"], dry_delay.trace(m)
+    assert dry_delay.states(m) == ["OPENING", "STOPPED", "CLOSING"], dry_delay.trace(m)
     assert pulses(dry_delay, m) == [
-        *press(6000),
-        *press(9000),
-        *press(9000 + RERUN_MS),
+        *press(start),
+        *press(start + RERUN_MS),
         # the Stop's 2 s settle, then the 3 s closing delay
-        *press(9000 + RERUN_MS + 5000),
+        *press(start + RERUN_MS + 5000),
     ], dry_delay.trace(m)
 
 
@@ -512,24 +488,13 @@ def test_close_after_a_held_toggle_replaces_it(dry_delay: Door) -> None:
     assert sent[1] - sent[0] <= WRONG_WAY_MAX_MS, dry_delay.trace(m)
     assert sent[2] - start >= CLOSING_DELAY_S * 1000, dry_delay.trace(m)
     assert dry_delay.state == "CLOSING", dry_delay.trace(m)
-
-
-def test_close_after_a_held_toggle_replaces_it_timeline(dry_delay: Door) -> None:
-    """A Close whose first press reverses the door's last move replaces a press the closing delay
-    still holds back, as a press through door_action would: the held Toggle never goes out.
-    """
-    dry_delay.closing_delay(3)
-    dry_delay.open_limit(True).open_limit(False).wait(3000)  # closing
-    dry_delay.stop().wait(3000)  # stopped mid-close
-    m = dry_delay.mark()
-    dry_delay.toggle().wait(1000).close().wait(10000)
     assert dry_delay.actions(m) == ["TOGGLE", "STOP", "TOGGLE"], dry_delay.trace(m)
     assert dry_delay.states(m) == ["OPENING", "STOPPED", "CLOSING"], dry_delay.trace(m)
     assert pulses(dry_delay, m) == [
-        *press(8000),
-        *press(8000 + RERUN_MS),
+        *press(start),
+        *press(start + RERUN_MS),
         # the Stop's 2 s settle, then the 3 s closing delay
-        *press(8000 + RERUN_MS + 5000),
+        *press(start + RERUN_MS + 5000),
     ], dry_delay.trace(m)
 
 
