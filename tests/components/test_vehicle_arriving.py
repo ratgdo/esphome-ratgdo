@@ -2,33 +2,11 @@
 
 from pathlib import Path
 
-from esphome.__main__ import generate_cpp_contents
-from esphome.config import read_config
-from esphome.core import CORE
 import pytest
 
-COMPONENTS = Path(__file__).parents[2] / "components"
+from .conftest import HUB_YAML, defines, generate_cpp
 
-CONFIG = f"""
-esphome:
-  name: test
-esp32:
-  board: esp32dev
-  framework:
-    type: esp-idf
-external_components:
-  - source:
-      type: local
-      path: {COMPONENTS}
-logger:
-ratgdo:
-  id: hub
-  output_gdo_pin: GPIO17
-  input_gdo_pin: GPIO21
-  input_obst_pin:
-    number: GPIO4
-    inverted: true
-    mode: INPUT_PULLUP
+ENTITIES = """
 output:
   - platform: ledc
     id: buzzer_out
@@ -50,7 +28,7 @@ binary_sensor:
   - platform: ratgdo
     id: sensor
     name: Sensor
-    type: {{binary_sensor_type}}
+    type: {binary_sensor_type}
 """
 
 # Vehicle binary sensors configured next to the LED and the beeper; the tests without one use
@@ -60,21 +38,9 @@ ARRIVING = pytest.param("vehicle_arriving", id="vehicle_arriving")
 
 
 def _generate(tmp_path: Path, binary_sensor_type: str) -> str:
-    path = tmp_path / "test.yaml"
-    path.write_text(CONFIG.format(binary_sensor_type=binary_sensor_type))
-    CORE.config_path = path
-    CORE.config = read_config({})
-    assert CORE.config is not None, "the test config failed validation"
-    generate_cpp_contents(CORE.config)
-    return CORE.cpp_global_section + CORE.cpp_main_section
-
-
-def _defines() -> dict[str, str | None]:
-    """Each define's value as written in defines.h (None for a bare define)."""
-    return {
-        define.name: None if define.value is None else str(define.value)
-        for define in CORE.defines
-    }
+    return generate_cpp(
+        tmp_path, HUB_YAML + ENTITIES.format(binary_sensor_type=binary_sensor_type)
+    )
 
 
 @pytest.mark.parametrize("binary_sensor_type", [VEHICLE, ARRIVING])
@@ -106,28 +72,28 @@ def test_no_vehicle_arriving_without_vehicle_sensor(tmp_path: Path) -> None:
 def test_vehicle_arriving_one_slot(tmp_path: Path, binary_sensor_type: str) -> None:
     """The binary sensor, LED and beeper share one function, so one slot."""
     _generate(tmp_path, binary_sensor_type)
-    assert _defines()["RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS"] == "1"
+    assert defines()["RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS"] == "1"
 
 
 def test_vehicle_arriving_no_slot_without_vehicle_sensor(tmp_path: Path) -> None:
     _generate(tmp_path, "motion")
-    assert _defines()["RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS"] == "0"
+    assert defines()["RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS"] == "0"
 
 
 @pytest.mark.parametrize("binary_sensor_type", [VEHICLE, ARRIVING])
 def test_vehicle_sensor_define(tmp_path: Path, binary_sensor_type: str) -> None:
     """The hub compiles the vehicle sensors in once a vehicle binary sensor is configured."""
     _generate(tmp_path, binary_sensor_type)
-    assert "RATGDO_USE_VEHICLE_SENSORS" in _defines()
+    assert "RATGDO_USE_VEHICLE_SENSORS" in defines()
 
 
 def test_no_vehicle_sensor_define_without_vehicle_sensor(tmp_path: Path) -> None:
     _generate(tmp_path, "motion")
-    assert "RATGDO_USE_VEHICLE_SENSORS" not in _defines()
+    assert "RATGDO_USE_VEHICLE_SENSORS" not in defines()
 
 
 def test_beeper_door_action_delayed_one_slot(tmp_path: Path) -> None:
     """The beeper feeds door_action_delayed through one generated function."""
     main = _generate(tmp_path, "motion")
     assert "::beeper->on_door_action_delayed(" in main
-    assert _defines()["RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS"] == "1"
+    assert defines()["RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS"] == "1"
