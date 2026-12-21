@@ -1145,6 +1145,11 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
     // Track direction so check_encoder_stopped knows which boundary we hit.
     const int8_t prev_dir = this->host_()->enc_last_dir_;
     this->host_()->enc_last_dir_ = (delta > 0) ? 1 : -1;
+    // A step that turns back while no motion is shown (a door settling at rest) is not motion that
+    // lasted: the PROTOCOL_STALE_MS wait for more steps starts again from it
+    if (this->host_()->enc_last_dir_ != prev_dir && at_rest_(*this->host_()->door_state)) {
+        this->host_()->encoder_motion_onset_ms_ = 0;
+    }
 
     // The largest gap between steps that carry on in the same direction within this move times the
     // stopped watchdog. A first step, or one after a turn, is not a gap: the door may have paused.

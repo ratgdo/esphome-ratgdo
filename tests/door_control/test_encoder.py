@@ -149,7 +149,6 @@ END_STEPS = [
 ]
 
 
-@known_bug("a step back to the end 6 s later shows the first step's motion")
 @pytest.mark.parametrize("case", END_STEPS)
 def test_step_back_to_an_end_after_a_calibrated_boot_stays_there(
     dc: Door, case: EndStep
@@ -164,7 +163,6 @@ def test_step_back_to_an_end_after_a_calibrated_boot_stays_there(
     assert dc.state == case.end
 
 
-@known_bug("a step back and forth at an end 6 s apart shows the first step's motion")
 @pytest.mark.parametrize("case", END_STEPS)
 def test_bouncing_at_an_end_after_a_calibrated_boot_stays_there(
     dc: Door, case: EndStep
