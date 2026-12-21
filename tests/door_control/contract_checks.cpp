@@ -433,6 +433,56 @@ struct StopWaitOnEncoderExpiryByValue : Probe<> {
     static bool stop_wait_on_encoder(Door&, uint32_t) { return false; }
 };
 static_assert(!valid<StopWaitOnEncoderExpiryByValue>, "stop_wait_on_encoder() must take the expiry by reference");
+struct ReportsMotionMutableRef : Probe<> {
+    template <typename Door>
+    static bool encoder_reports_motion(Door&, bool&) { return false; }
+};
+static_assert(!valid<ReportsMotionMutableRef>, "encoder_reports_motion() must take calibrated by value or const reference");
+struct ArrivedMsMutableRef : Probe<> {
+    template <typename Door>
+    static uint32_t move_arrived_ms(Door&, uint32_t&) { return 0; }
+};
+static_assert(!valid<ArrivedMsMutableRef>, "move_arrived_ms() must take now by value or const reference");
+struct StartedMsMutableRef : Probe<> {
+    template <typename Door>
+    static uint32_t move_started_ms(Door&, uint32_t&) { return 0; }
+};
+static_assert(!valid<StartedMsMutableRef>, "move_started_ms() must take now by value or const reference");
+struct StateFirstMutableRef : Probe<> {
+    template <typename Door>
+    static void encoder_state_first(Door&, DoorState&) { }
+};
+static_assert(!valid<StateFirstMutableRef>, "encoder_state_first() must take the state by value or const reference");
+struct StateReceivedStateMutableRef : Probe<> {
+    template <typename Door>
+    static void door_state_received(Door&, DoorState&, bool) { }
+};
+static_assert(!valid<StateReceivedStateMutableRef>, "door_state_received() must take the state by value or const reference");
+struct StateReceivedFromOpenerMutableRef : Probe<> {
+    template <typename Door>
+    static void door_state_received(Door&, DoorState, bool&) { }
+};
+static_assert(!valid<StateReceivedFromOpenerMutableRef>, "door_state_received() must take from_opener by value or const reference");
+struct EndInferredMutableRef : Probe<> {
+    template <typename Door>
+    static void encoder_end_inferred(Door&, DoorState&) { }
+};
+static_assert(!valid<EndInferredMutableRef>, "encoder_end_inferred() must take the state by value or const reference");
+struct MultiPressMutableRef : Probe<> {
+    template <typename Door>
+    static bool multi_press(Door&, DoorAction&, DoorAction) { return false; }
+};
+static_assert(!valid<MultiPressMutableRef>, "multi_press() must take the actions by value or const reference");
+struct MovePressReversesMutableRef : Probe<> {
+    template <typename Door>
+    static bool move_press_reverses(Door&, float&, float) { return false; }
+};
+static_assert(!valid<MovePressReversesMutableRef>, "move_press_reverses() must take the positions by value or const reference");
+struct StopPressReversedMutableRef : Probe<> {
+    template <typename Door>
+    static bool stop_press_reversed(Door&, DoorState, DoorPending&) { return false; }
+};
+static_assert(!valid<StopPressReversedMutableRef>, "stop_press_reversed() must take the pending action by value or const reference");
 struct CorrectionDirSetExtraArg : Probe<> {
     template <typename Door>
     static void correction_dir_set(Door&, DoorState) { }
