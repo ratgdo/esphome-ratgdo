@@ -11,7 +11,7 @@ import subprocess
 
 import pytest
 
-from tests.door_control.door import COMPONENT, HUB_DEFINES, compiler, real_headers
+from tests.door_control.door import COMPONENT, compiler, real_headers
 
 HERE = Path(__file__).resolve().parent
 DOOR_STUBS = HERE.parent / "door_control" / "stubs"
@@ -47,7 +47,6 @@ def _build(out: Path) -> Path:
         f"-I{src}",
         f"-I{HERE / 'stubs'}",
         f"-I{DOOR_STUBS}",
-        *HUB_DEFINES,
         f"-I{real_headers(out)}",
         str(HERE / "harness.cpp"),
         "-o",

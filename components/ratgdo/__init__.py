@@ -669,15 +669,16 @@ async def to_code(config):
         cg.add_build_flag("-DPROTOCOL_SECPLUSV1")
     elif config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV2:
         cg.add_build_flag("-DPROTOCOL_SECPLUSV2")
+        # The auto close time select's times, for ttc_limit_option_seconds()
+        cg.add_define(
+            "RATGDO_TTC_LIMIT_MINUTES", cg.ArrayInitializer(*TTC_LIMIT_MINUTES)
+        )
+        cg.add_define("RATGDO_TTC_LIMIT_OPTION_COUNT", len(TTC_LIMIT_MINUTES))
     elif config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
         cg.add_build_flag("-DPROTOCOL_DRYCONTACT")
 
     if config[CONF_FORCE_EMULATE]:
         cg.add_define("RATGDO_FORCE_WALL_PANEL_EMULATION")
-
-    # The auto close time select's times, for ttc_limit_option_seconds()
-    cg.add_define("RATGDO_TTC_LIMIT_MINUTES", cg.ArrayInitializer(*TTC_LIMIT_MINUTES))
-    cg.add_define("RATGDO_TTC_LIMIT_OPTION_COUNT", len(TTC_LIMIT_MINUTES))
 
     # RATGDOComponent::setup() subscribes to door_state
     subscribe_door_state()

@@ -4,6 +4,7 @@
 
 #include "ratgdo_state.h"
 #include "secplus2_command.h"
+#include "ttc_limit_options.h"
 
 #include <cstdint>
 

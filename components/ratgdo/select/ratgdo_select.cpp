@@ -1,5 +1,6 @@
 #include "ratgdo_select.h"
 
+#ifdef PROTOCOL_SECPLUSV2
 namespace esphome::ratgdo {
 
 void publish_ttc_limit_option(select::Select* select, RATGDOComponent* hub, bool always)
@@ -11,3 +12,4 @@ void publish_ttc_limit_option(select::Select* select, RATGDOComponent* hub, bool
 }
 
 } // namespace esphome::ratgdo
+#endif

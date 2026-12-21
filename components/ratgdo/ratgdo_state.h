@@ -13,7 +13,6 @@
 
 #pragma once
 #include "esphome/core/defines.h"
-#include "esphome/core/optional.h"
 #include "esphome/core/progmem.h"
 #include "macros.h"
 #include <cmath>
@@ -193,21 +192,6 @@ inline constexpr bool ttc_countdown_shown(TtcState state, uint16_t seconds)
     return state == TtcState::TTC_ENABLED_COUNTING
         || (seconds != 0 && (state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_HOLDING));
 }
-
-// The select's times, Off first, generated from TTC_LIMIT_MINUTES: the only limits ratgdo sends
-static constexpr uint8_t TTC_LIMIT_OPTION_COUNT = RATGDO_TTC_LIMIT_OPTION_COUNT;
-// "Other", last: a limit set elsewhere that is none of the times; picking it sends nothing
-static constexpr uint8_t TTC_LIMIT_OPTION_OTHER = TTC_LIMIT_OPTION_COUNT;
-static constexpr uint8_t TTC_LIMIT_OPTION_NONE = TTC_LIMIT_OPTION_OTHER + 1;
-// An option's seconds, index below TTC_LIMIT_OPTION_COUNT
-uint16_t ttc_limit_option_seconds(size_t index);
-// The option that is exactly these seconds, TTC_LIMIT_OPTION_OTHER for none
-size_t ttc_limit_option_index(uint16_t seconds);
-// Off while disabled (the opener can keep a limit then), NONE until state and limit are known
-size_t ttc_limit_option_shown(TtcState state, uint16_t seconds);
-// The option to publish, TTC_LIMIT_OPTION_NONE for none: a limit report republishes an unchanged
-// option (always), so a refused set goes back
-size_t ttc_limit_option_to_publish(TtcState state, uint16_t seconds, optional<size_t> shown, bool always);
 
 // Obstruction sensor checks (obstruction_loop(), and the dry contact beam break check)
 static constexpr uint32_t OBSTRUCTION_CHECK_PERIOD = 50; // ms
