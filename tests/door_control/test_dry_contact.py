@@ -4,7 +4,13 @@ close output when one is fitted. Records main's behaviour with the real DryConta
 
 from __future__ import annotations
 
-from .door import Door
+from .door import (
+    CLOSE_PLAN_SETTLE_MS,
+    WRONG_WAY_MAX_MS,
+    Door,
+    known_bug,
+    opener_presses,
+)
 
 
 def pulses(d: Door, mark: int = 0) -> list[str]:
@@ -368,14 +374,74 @@ def test_open_while_closing_with_an_open_output_reads_opening(dry: Door) -> None
     assert dry.actions(m) == ["OPEN", "STOP"], dry.trace(m)
 
 
-def test_close_that_one_press_sends_up_warns(dry: Door) -> None:
-    """After a Stop mid-close one press reverses the door: the Close goes out, and says so."""
-    dry.open_limit(True).open_limit(False).wait(3000)  # closing
+# The closing delay the dry_delay tests set
+CLOSING_DELAY_S = 3
+# main's warning that one press sends the door the other way
+ONE_PRESS_WARNING = "One button press reverses the stopped door's last move"
+
+
+def stopped_mid_close(d: Door) -> Door:
+    """Closing from the open limit for 3 s, then stopped and settled to STOPPED."""
+    return d.open_limit(True).open_limit(False).wait(3000).stop().wait(3000)
+
+
+@known_bug("#806 Close at a door stopped mid-close is one press, which sends it up")
+def test_close_after_a_settled_stop_mid_close_with_one_button_closes(dry: Door) -> None:
+    """One press at a door stopped mid-close sends it up: the Close presses at once, stops the
+    door soon after, then presses again, and the door ends closing.
+    """
+    stopped_mid_close(dry)
     m = dry.mark()
-    dry.stop().wait(3000).close().wait(1000)
-    assert dry.actions(m) == ["STOP", "TOGGLE"], dry.trace(m)
-    assert dry.state == "OPENING", dry.trace(m)
-    assert [e for e in dry.since(m, "log") if e.text.startswith("W ")], dry.trace(m)
+    start = dry.now
+    dry.close().wait(CLOSE_PLAN_SETTLE_MS)
+    sent = opener_presses(dry, m)
+    assert len(sent) == 3, dry.trace(m)
+    assert sent[0] == start, dry.trace(m)
+    assert sent[1] - sent[0] <= WRONG_WAY_MAX_MS, dry.trace(m)
+    assert dry.state == "CLOSING", dry.trace(m)
+    assert not dry.logs(ONE_PRESS_WARNING, m), dry.trace(m)
+
+
+@known_bug(
+    "#806 the closing delay holds back the press that sends the door up, and no more follow"
+)
+def test_close_after_a_settled_stop_mid_close_holds_back_only_the_closing_press(
+    dry_delay: Door,
+) -> None:
+    """The closing delay holds back the press that closes the door, not the one that sends it up
+    first, nor the stop after it.
+    """
+    stopped_mid_close(dry_delay.closing_delay(CLOSING_DELAY_S))
+    m = dry_delay.mark()
+    start = dry_delay.now
+    dry_delay.close().wait(CLOSE_PLAN_SETTLE_MS)
+    sent = opener_presses(dry_delay, m)
+    assert len(sent) == 3, dry_delay.trace(m)
+    assert sent[0] == start, dry_delay.trace(m)
+    assert sent[1] - sent[0] <= WRONG_WAY_MAX_MS, dry_delay.trace(m)
+    assert sent[2] - start >= CLOSING_DELAY_S * 1000, dry_delay.trace(m)
+    assert dry_delay.state == "CLOSING", dry_delay.trace(m)
+
+
+@known_bug(
+    "#806 the Close is one press, held back by the closing delay, which sends the door up"
+)
+def test_close_after_a_held_toggle_replaces_it(dry_delay: Door) -> None:
+    """A Toggle the closing delay still holds back, then a Close a second later: the Close replaces
+    the Toggle, which never goes out, and makes its own presses. Up and stop at once, the closing
+    press once the delay allows.
+    """
+    stopped_mid_close(dry_delay.closing_delay(CLOSING_DELAY_S))
+    m = dry_delay.mark()
+    dry_delay.toggle().wait(1000)
+    start = dry_delay.now
+    dry_delay.close().wait(CLOSE_PLAN_SETTLE_MS)
+    sent = opener_presses(dry_delay, m)
+    assert len(sent) == 3, dry_delay.trace(m)
+    assert sent[0] == start, dry_delay.trace(m)
+    assert sent[1] - sent[0] <= WRONG_WAY_MAX_MS, dry_delay.trace(m)
+    assert sent[2] - start >= CLOSING_DELAY_S * 1000, dry_delay.trace(m)
+    assert dry_delay.state == "CLOSING", dry_delay.trace(m)
 
 
 def test_close_with_discrete_outputs_pulses_the_close_output_with_an_encoder(
@@ -446,3 +512,49 @@ def test_sync_after_a_stop_without_an_encoder_keeps_it_stopped(dry: Door) -> Non
     assert dry.state == "STOPPED", dry.trace(m)
     dry.stop().wait(3000)
     assert dry.actions(m) == [], dry.trace(m)
+
+
+@known_bug(
+    "#840 the move's Stop goes out with the door back at the open limit, which starts it closing"
+)
+def test_position_from_open_that_never_leaves_the_open_limit_sends_no_stop(
+    dry: Door,
+) -> None:
+    """#840: the beam is broken within half a second of the Close, and the opener reverses the door
+    straight back. The open limit input is filtered for 500 ms, so it never reads released: the
+    door is at rest at the open limit, and the move's Stop would start it closing.
+    """
+    dry.durations(10, 10).obstruction_sensor().open_limit(True)
+    m = dry.mark()
+    dry.position(0.25).wait(12000)
+    assert dry.actions(m) == ["CLOSE"], dry.trace(m)
+    assert dry.state == "OPEN", dry.trace(m)
+
+
+def test_position_from_open_sends_its_stop_once_the_door_leaves(dry: Door) -> None:
+    """The control for #840: a door that left the open limit is stopped at the position, 7.5 s
+    after the Close on a 10 s close.
+    """
+    dry.durations(10, 10).obstruction_sensor().open_limit(True)
+    m = dry.mark()
+    dry.position(0.25).wait(600).open_limit(False).wait(6800)  # 7.4 s after the Close
+    assert dry.actions(m) == ["CLOSE"], dry.trace(m)
+    dry.wait(200)  # 7.6 s
+    assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)
+
+
+def test_position_from_open_that_returns_to_the_open_limit_sends_no_stop(
+    dry: Door,
+) -> None:
+    """#840's other shape: the door leaves the open limit and reads it again before the move's
+    deadline, after a slower beam break or a reverse from the wall button. Main already gets
+    this right, since the return to OPEN calls off the move's Stop; this keeps a fix for #840
+    from tracking only whether the door ever left.
+    """
+    dry.durations(10, 10).obstruction_sensor().open_limit(True)
+    m = dry.mark()
+    dry.position(0.25).wait(600).open_limit(False).wait(1000).open_limit(True).wait(
+        12000
+    )
+    assert dry.actions(m) == ["CLOSE"], dry.trace(m)
+    assert dry.state == "OPEN", dry.trace(m)
