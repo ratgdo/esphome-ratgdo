@@ -772,7 +772,6 @@ template <typename Host>
 void DoorControl<Host>::door_press_out(DoorAction action)
 {
 #ifdef RATGDO_USE_ENCODER
-    this->mark_stop_commanded_(action);
     this->host_()->flags_.enc_sent_dir = this->host_()->enc_intended_dir_;
 #else
     // Nothing reports what the press does: record it as it goes out
@@ -800,6 +799,7 @@ void DoorControl<Host>::door_press_out(DoorAction action)
         }
     }
 #endif
+    this->door_sent_(action);
 }
 #endif
 
@@ -807,9 +807,8 @@ void DoorControl<Host>::door_press_out(DoorAction action)
 template <typename Host>
 void DoorControl<Host>::door_sent_(DoorAction action)
 {
-#if defined(RATGDO_USE_ENCODER) && !defined(PROTOCOL_DRYCONTACT)
-    // Marked when the press goes out, after any closing delay or busy line (on dry contact,
-    // door_press_out())
+#ifdef RATGDO_USE_ENCODER
+    // Marked when the press goes out, after any closing delay, busy line or press before it
     this->mark_stop_commanded_(action);
 #endif
     if (this->host_()->flags_.move_to_position) {
@@ -902,8 +901,8 @@ void DoorControl<Host>::send_action_(DoorAction action)
     }
 #endif
     this->host_()->protocol_.door_action(action);
-#ifndef PROTOCOL_SECPLUSV2
-    this->door_sent_(action); // Security+ 2.0 calls door_press_sent() when it goes out
+#ifdef PROTOCOL_SECPLUSV1
+    this->door_sent_(action); // Security+ 2.0 calls door_press_sent(), dry contact door_press_out()
 #endif
 }
 
