@@ -960,6 +960,10 @@ ENC_SAVED_DIRECTION_KNOWN = 1 << 1
 ENC_SAVED_REVERSE = 1 << 2
 
 
+# The gaps between the last encoder steps as the opener slows into the end (soft stop)
+SOFT_STOP_GAPS = (300, 500, 800, 1300, 2000, 2600)
+
+
 def saved_calibration(event: Event) -> tuple[int, int, int, int, int]:
     """The fields of a "save" event: min, max, last, min_cal and max_cal as saved."""
     fields = dict(part.split("=") for part in event.text.split())
