@@ -12,6 +12,7 @@ from .. import (
     TTC_COUNTDOWN_PUBLISHER,
     TTC_STATE_PUBLISHER,
     add_entity_dump,
+    configured_types,
     observe,
     ratgdo_ns,
     unique_type_validator,
@@ -29,6 +30,13 @@ publish_ttc_state_unknown = ratgdo_ns.publish_ttc_state_unknown
 # The whole TtcState byte; anything past the table shows Unknown
 TTC_STATE_FIELD = cg.RegisterField(register=0, mask=0x0F, on=())
 publish_ttc_close_at = ratgdo_ns.publish_ttc_close_at
+
+
+def FILTER_SOURCE_FILES() -> list[str]:
+    """The "Auto close at" sources only when that text sensor is configured."""
+    if CONF_TTC_CLOSE_AT in configured_types("text_sensor"):
+        return []
+    return ["ratgdo_text_sensor.cpp", "ttc_close_at.cpp"]
 
 
 CONFIG_SCHEMA = cv.All(
