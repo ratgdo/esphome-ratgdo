@@ -71,9 +71,16 @@ public:
     // The door state DoorControl acts on: an unanswered press's direction goes ahead of the report
     template <typename Door>
     [[gnu::always_inline]] static inline DoorState door_state_ahead(Door& door);
-    // A state the opener reported: whether it answers the last press
+    // A door state arrived (from_opener false: the encoder count's): a pending read of an end only
+    // the encoder showed is called off, and the opener's own report may answer the last press
     template <typename Door>
-    [[gnu::always_inline]] static inline void press_answered(Door& door, DoorState door_state);
+    [[gnu::always_inline]] static inline void door_state_received(Door& door, DoorState door_state, bool from_opener);
+    // On encoder boards, an end the encoder shows that the opener did not report: the status is
+    // read CONFIRM_STATE_MS later, unless a report comes first
+    template <typename Door>
+    static void encoder_end_inferred(Door& door, DoorState state);
+    // Long enough for the opener's answer to a query, or its own report, to land first
+    static constexpr uint32_t CONFIRM_STATE_MS = 3000;
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
@@ -104,6 +111,9 @@ protected:
     // Where a press sends a door headed `from`; UNKNOWN for a Toggle that can go either way. Few
     // callers, inlined into them: a function costs more flash
     [[gnu::always_inline]] static inline DoorState press_direction_(DoorAction action, DoorState from);
+    // Whether a state the opener reported answers the last press
+    template <typename Door>
+    [[gnu::always_inline]] static inline void press_answered_(Door& door, DoorState door_state);
 
     // The door, light, lock, obstruction and learn states in a STATUS packet
     void status_received(const Command& cmd);

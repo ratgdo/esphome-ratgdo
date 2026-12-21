@@ -1,7 +1,8 @@
 #pragma once
 
-// Secplus2Door's press tracking: the door press about to go out, the press sent, and whether a report
-// answered it. DoorControl asks it through the hooks in secplus2_door.h; these definitions are
+// Secplus2Door's code DoorControl calls: the press tracking (the door press about to go out, the press
+// sent, and whether a report answered it) and the status read after an end only the encoder showed.
+// DoorControl asks it through the hooks in secplus2_door.h; these definitions are
 // compiled once, with DoorControl's, by ratgdo.cpp, which defines RATGDO_SECPLUS2_PRESS_IMPL and
 // supplies TAG (the guard keeps them out of ESPHome's main.cpp). Door is the RATGDOComponent the
 // press belongs to (the tests' FakeHost): its door state, flags_, door_press_ and pending command,
@@ -74,7 +75,28 @@ DoorState Secplus2Door<Host>::press_direction_(DoorAction action, DoorState from
 
 template <typename Host>
 template <typename Door>
-void Secplus2Door<Host>::press_answered(Door& door, DoorState door_state)
+void Secplus2Door<Host>::door_state_received(Door& door, DoorState door_state, bool from_opener)
+{
+    if constexpr (ENCODER_FITTED) {
+        door.cancel_timeout(TIMEOUT_DOOR_CONFIRM_STATE); // a report came first
+    }
+    if (from_opener) {
+        press_answered_(door, door_state); // a state from the encoder count is not the opener's answer
+    }
+}
+
+template <typename Host>
+template <typename Door>
+void Secplus2Door<Host>::encoder_end_inferred(Door& door, DoorState state)
+{
+    if (state == DoorState::OPEN || state == DoorState::CLOSED) {
+        door.set_timeout(TIMEOUT_DOOR_CONFIRM_STATE, CONFIRM_STATE_MS, [&door] { door.query_status(); });
+    }
+}
+
+template <typename Host>
+template <typename Door>
+void Secplus2Door<Host>::press_answered_(Door& door, DoorState door_state)
 {
     auto& press = door.door_press_;
     // A report answers the press if it shows its effect: a move its way or its end, or for a STOP or

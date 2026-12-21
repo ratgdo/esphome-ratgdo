@@ -32,10 +32,6 @@ static constexpr uint32_t PROTOCOL_STALE_MS = 500;
 
 // Status read delay after an Open at OPEN or a Close at CLOSED (#298: answered CLOSING only)
 static constexpr float AT_END_STATUS_READ_S = 2;
-#if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
-// Long enough for the opener's answer to a query, or its own report, to land first
-static constexpr uint32_t CONFIRM_STATE_MS = 3000;
-#endif
 
 #ifdef RATGDO_USE_ENCODER
 // The door is declared stopped when no pulse arrives for twice the largest gap between pulses of
@@ -58,13 +54,8 @@ static constexpr int8_t ENC_DIRECTION_CHANGE_THRESHOLD = 3; // Number of consecu
 template <typename Host>
 void DoorControl<Host>::received(const DoorState reported, bool from_opener)
 {
-#if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
-    this->host_()->cancel_timeout(TIMEOUT_DOOR_CONFIRM_STATE); // a report came first
-#endif
+    protocol_t<>::door_state_received(*this->host_(), reported, from_opener);
     DoorState door_state = reported;
-    if (from_opener) {
-        protocol_t<>::press_answered(*this->host_(), reported); // a state from the encoder count is not the opener's answer
-    }
     if constexpr (protocol_t<>::CLOSED_MARK) {
         // An opener stopped at the closed limit before its motor started answers STOPPED there until
         // the next press: a door not seen leaving CLOSED is shown CLOSED
@@ -154,7 +145,7 @@ void DoorControl<Host>::encoder_received(const DoorState door_state)
 #endif
             if (encoder_owns_ends) {
                 this->set_resolved_door_state(door_state);
-                this->confirm_inferred_end_(door_state);
+                protocol_t<>::encoder_end_inferred(*this->host_(), door_state);
             }
         }
     }
@@ -767,16 +758,6 @@ void DoorControl<Host>::send_close_()
         this->door_action(this->close_action_());
     }
 }
-
-#if defined(PROTOCOL_SECPLUSV2) && defined(RATGDO_USE_ENCODER)
-template <typename Host>
-void DoorControl<Host>::confirm_inferred_end_(DoorState state)
-{
-    if (state == DoorState::OPEN || state == DoorState::CLOSED) {
-        this->host_()->set_timeout(TIMEOUT_DOOR_CONFIRM_STATE, CONFIRM_STATE_MS, [this] { this->host_()->query_status(); });
-    }
-}
-#endif
 
 template <typename Host>
 void DoorControl<Host>::cancel_status_read_()
@@ -1444,7 +1425,7 @@ void DoorControl<Host>::encoder_apply_state(int16_t raw)
         : dist_open <= 1 && dist_open < dist_closed                      ? DoorState::OPEN
                                                                          : DoorState::STOPPED;
     this->received(state, false);
-    this->confirm_inferred_end_(state);
+    protocol_t<>::encoder_end_inferred(*this->host_(), state);
 }
 
 template <typename Host>
