@@ -12,10 +12,12 @@ from typing import NamedTuple
 import pytest
 
 from .door import (
+    END_STEPS,
     PRESS_MS,
     PRESS_RELEASE_MS,
     SOFT_STOP_GAPS,
     Door,
+    EndStep,
     known_bug,
     saved_calibration,
 )
@@ -125,35 +127,6 @@ def test_one_step_away_from_closed_stays_closed(dc: Door) -> None:
     # Moving away from the end keeps it
     assert dc.calibration[:2] == (0, 100)
     assert dc.log_texts("boundary", m) == []
-
-
-class EndStep(NamedTuple):
-    """A door at rest at `end`, the count at `at`, and a step `away` from it."""
-
-    reverse: bool
-    at: int
-    away: int
-    end: str
-    leaving: str  # the state a move from the end shows
-    returning: str  # the state a move back to it shows
-    other: str  # the end a move from it comes to
-
-
-END_STEPS = [
-    pytest.param(
-        EndStep(False, 100, -1, "OPEN", "CLOSING", "OPENING", "CLOSED"), id="open"
-    ),
-    pytest.param(
-        EndStep(True, 0, +1, "OPEN", "CLOSING", "OPENING", "CLOSED"), id="open-reversed"
-    ),
-    pytest.param(
-        EndStep(False, 0, +1, "CLOSED", "OPENING", "CLOSING", "OPEN"), id="closed"
-    ),
-    pytest.param(
-        EndStep(True, 100, -1, "CLOSED", "OPENING", "CLOSING", "OPEN"),
-        id="closed-reversed",
-    ),
-]
 
 
 @known_bug("a step back to the end 6 s later shows the first step's motion")

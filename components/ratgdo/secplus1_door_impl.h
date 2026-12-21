@@ -7,7 +7,8 @@
 // Host supplies door_state, maybe_door_state, light_state, maybe_light_state, lock_state,
 // maybe_lock_state, flags_ (door_moving, is_0x37_panel, wall_panel_starting), on_door_state_,
 // wall_panel_emulation_state_, wall_panel_emulation_start_, last_status_query_, enqueue_transmit(),
-// pending_tx(), do_transmit_if_pending(), transmit_byte(), ratgdo_->received() for each state and
+// pending_tx(), do_transmit_if_pending(), transmit_byte(), ratgdo_->received() for each state,
+// ratgdo_->opener_obstruction() / drop_opener_obstruction() / poll_slot_taken() and
 // scheduler_->set_timeout() / cancel_timeout() taking ratgdo_ as the component.
 
 #ifdef RATGDO_SECPLUS1_DOOR_IMPL
@@ -260,8 +261,8 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
         return;
     } else if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
         if (index >= 15 && this->host_()->do_transmit_if_pending()) {
-            // A queued byte took the poll's slot: the opener's last 0x39 answer counts until the poll goes out
-            this->parent_()->opener_poll_deferred();
+            // A queued byte took the poll's slot: the polls come a slot later
+            this->parent_()->poll_slot_taken();
         } else {
 #ifdef USE_ESP8266
             this->host_()->transmit_byte(progmem_read_byte(&secplus1_states[index]));

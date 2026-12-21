@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import threading
+from typing import NamedTuple
 
 import esphome
 import pytest
@@ -1013,6 +1014,36 @@ ENC_SAVED_REVERSE = 1 << 2
 
 # The gaps between the last encoder steps as the opener slows into the end (soft stop)
 SOFT_STOP_GAPS = (300, 500, 800, 1300, 2000, 2600)
+
+
+class EndStep(NamedTuple):
+    """For encoder tests from an end: a door at rest at `end`, the count at `at`, and a step
+    `away` from it."""
+
+    reverse: bool
+    at: int
+    away: int
+    end: str
+    leaving: str  # the state a move from the end shows
+    returning: str  # the state a move back to it shows
+    other: str  # the end a move from it comes to
+
+
+END_STEPS = [
+    pytest.param(
+        EndStep(False, 100, -1, "OPEN", "CLOSING", "OPENING", "CLOSED"), id="open"
+    ),
+    pytest.param(
+        EndStep(True, 0, +1, "OPEN", "CLOSING", "OPENING", "CLOSED"), id="open-reversed"
+    ),
+    pytest.param(
+        EndStep(False, 0, +1, "CLOSED", "OPENING", "CLOSING", "OPEN"), id="closed"
+    ),
+    pytest.param(
+        EndStep(True, 100, -1, "CLOSED", "OPENING", "CLOSING", "OPEN"),
+        id="closed-reversed",
+    ),
+]
 
 
 def saved_calibration(event: Event) -> tuple[int, int, int, int, int]:
