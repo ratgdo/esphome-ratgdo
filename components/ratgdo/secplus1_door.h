@@ -93,6 +93,8 @@ public:
     // status until LIGHT_SETTLE_TIMEOUT after the last of its releases. False for a cancelled light
     // press, which is dropped instead
     bool on_send(CommandType cmd);
+    // on_send() drops cmd instead of sending it: a cancelled light press
+    bool send_cancelled(CommandType cmd) { return cmd == CommandType::TOGGLE_LIGHT_PRESS && this->light_.press_cancelled; }
     // From loop(): ends the light byte timing once its settle window has passed
     void light_loop()
     {

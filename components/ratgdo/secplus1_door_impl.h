@@ -327,6 +327,7 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
         this->door_status_received(cmd.resp);
     } else if (cmd.req == CommandType::QUERY_DOOR_STATUS_0x37) {
         this->host_()->flags_.is_0x37_panel = true;
+        this->host_()->drop_cancelled_();
         auto cmd = this->host_()->pending_tx();
         if (cmd && cmd.value() == CommandType::TOGGLE_LOCK_PRESS) {
             this->host_()->do_transmit_if_pending();

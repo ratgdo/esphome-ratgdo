@@ -677,6 +677,21 @@ def test_cancelled_light_press_does_not_delay_a_door_press(
     assert "32" not in sp1.sent(m), sp1.trace(m)
 
 
+@pytest.mark.parametrize("loop_ms", [0, 100])
+def test_cancelled_light_press_keeps_the_0x37_lock_press_gate(
+    sp1: Door, loop_ms: int
+) -> None:
+    """Behind a 0x37 panel a lock press goes out only in answer to the panel's 0x37 poll. A
+    light press cancelled ahead of it sends nothing and does not hide it: loop() does not send
+    the lock press between polls, and the next 0x37 poll sends it, not a door status query."""
+    _panel_0x37(sp1)
+    m = sp1.mark()
+    sp1.light("ON").light("OFF").toggle_lock().run(loop_ms)
+    assert sp1.sent(m) == [], sp1.trace(m)
+    sp1.rx(0x37)
+    assert sp1.sent(m) == ["34"], sp1.trace(m)
+
+
 @pytest.mark.parametrize("panel", [_emulated_panel, _panel_0x37])
 def test_light_status_settles_with_no_panel_or_a_0x37_panel(
     sp1: Door, panel: Callable[[Door], Door]

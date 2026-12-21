@@ -53,11 +53,7 @@ template <typename Host>
 bool Secplus1Transmit<Host>::do_transmit_if_pending()
 {
     auto cmd = this->host_()->pop_pending_tx();
-    // A dropped byte (a cancelled light press) does not take the turn: the next due one goes now
-    while (cmd && !this->host_()->on_send(cmd.value())) {
-        cmd = this->host_()->pop_pending_tx();
-    }
-    if (!cmd) {
+    if (!cmd || !this->host_()->on_send(cmd.value())) {
         return false;
     }
     this->host_()->enqueue_command_pair(cmd.value());
@@ -90,8 +86,19 @@ void Secplus1Transmit<Host>::enqueue_command_pair(CommandType cmd)
 }
 
 template <typename Host>
+void Secplus1Transmit<Host>::drop_cancelled_()
+{
+    auto cmd = this->host_()->pending_tx();
+    if (cmd && this->host_()->send_cancelled(cmd.value())) {
+        this->host_()->pending_tx_.pop();
+        this->host_()->on_send(cmd.value());
+    }
+}
+
+template <typename Host>
 void Secplus1Transmit<Host>::transmit_if_due()
 {
+    this->drop_cancelled_();
     auto tx_cmd = this->host_()->pending_tx();
     if (
         (millis() - this->host_()->last_tx_) > 200 && // don't send twice in a period
