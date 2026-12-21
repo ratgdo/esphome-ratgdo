@@ -51,52 +51,52 @@ template <typename Host>
 template <typename Door>
 void DryContactDoor<Host>::cancel_rerun_(Door& door)
 {
-    door.cancel_timeout(TIMEOUT_COMMAND_RERUN);
+    door.cancel_timeout(scheduler_ids::TIMEOUT_COMMAND_RERUN);
 }
 
 template <typename Host>
 template <typename Door>
 void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
 {
-#ifdef RATGDO_USE_ENCODER
-    // A press while the door moves with no output of its own is a press of the single button,
-    // which stops the opener (or reverses it, on some): what comes next waits for it to settle
-    if (action != DoorAction::STOP && door.door_pending_ == DoorPending::NONE && door.moving_(*door.door_state)
-        && !door.protocol_.has_output_for(action)) {
-        door.set_pending_(DoorPending::STOP); // the encoder sees where it goes
-        // The press stops the door rather than moving it the named way: its coast is not a wrong way
-        door.enc_intended_dir_ = 0;
-    }
-    door.flags_.enc_sent_dir = door.enc_intended_dir_;
-#else
-    // Nothing reports what the press does: record it as it goes out
-    const DoorState state = *door.door_state;
-    if ((action != DoorAction::STOP && state == DoorState::STOPPED) || door.moving_(state)) {
-        const DoorState after = state_after_press_(door, action);
-        if (after != DoorState::STOPPED) {
-            // A pulse from a stop mid-travel starts the door again, an output of its own drives it
-            // the way it names, and on some openers a press while closing reverses it: record where
-            // it goes. That also starts the position estimate
-            if (action == DoorAction::STOP) {
-                // A STOP that reverses the door: nothing comes to rest for a command to wait behind.
-                // Dropped first, so a command sent as the state is published sets its own
-                if (door.door_pending_ == DoorPending::POSITION) {
-                    warn_press_reverses_move_(door, door.door_pending_position_);
+    if constexpr (ENCODER_FITTED) {
+        // A press while the door moves with no output of its own is a press of the single button,
+        // which stops the opener (or reverses it, on some): what comes next waits for it to settle
+        if (action != DoorAction::STOP && door.door_pending_ == DoorPending::NONE && door.moving_(*door.door_state)
+            && !door.protocol_.has_output_for(action)) {
+            door.set_pending_(DoorPending::STOP); // the encoder sees where it goes
+            // The press stops the door rather than moving it the named way: its coast is not a wrong way
+            door.enc_intended_dir_ = 0;
+        }
+        door.flags_.enc_sent_dir = door.enc_intended_dir_;
+    } else {
+        // Nothing reports what the press does: record it as it goes out
+        const DoorState state = *door.door_state;
+        if ((action != DoorAction::STOP && state == DoorState::STOPPED) || door.moving_(state)) {
+            const DoorState after = state_after_press_(door, action);
+            if (after != DoorState::STOPPED) {
+                // A pulse from a stop mid-travel starts the door again, an output of its own drives it
+                // the way it names, and on some openers a press while closing reverses it: record where
+                // it goes. That also starts the position estimate
+                if (action == DoorAction::STOP) {
+                    // A STOP that reverses the door: nothing comes to rest for a command to wait behind.
+                    // Dropped first, so a command sent as the state is published sets its own
+                    if (door.door_pending_ == DoorPending::POSITION) {
+                        warn_press_reverses_move_(door, door.door_pending_position_);
+                    }
+                    door.clear_pending_();
                 }
-                door.clear_pending_();
-            }
-            door.set_resolved_door_state(after);
-        } else {
-            // The press stops the moving door: freeze the estimate where it stops, so a move
-            // queued behind it is timed from there; a press other than a STOP waits for rest as a
-            // STOP would
-            door.freeze_estimate_();
-            if (action != DoorAction::STOP && door.door_pending_ == DoorPending::NONE) {
-                door.set_pending_(DoorPending::STOP);
+                door.set_resolved_door_state(after);
+            } else {
+                // The press stops the moving door: freeze the estimate where it stops, so a move
+                // queued behind it is timed from there; a press other than a STOP waits for rest as a
+                // STOP would
+                door.freeze_estimate_();
+                if (action != DoorAction::STOP && door.door_pending_ == DoorPending::NONE) {
+                    door.set_pending_(DoorPending::STOP);
+                }
             }
         }
     }
-#endif
     door.door_sent_(action);
 }
 
@@ -141,8 +141,8 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
     // A second press before the button is released reaches the opener as the same press: the
     // command runs again once the press's release has run (due at the same time, queued before
     // this) and the output has been low PRESS_RELEASE_MS, however late the loop gets to it
-    door.set_timeout(TIMEOUT_COMMAND_RERUN, dry_contact::PRESS_MS, [&door, command]() {
-        door.set_timeout(TIMEOUT_COMMAND_RERUN, dry_contact::PRESS_RELEASE_MS, [&door, command]() {
+    door.set_timeout(scheduler_ids::TIMEOUT_COMMAND_RERUN, dry_contact::PRESS_MS, [&door, command]() {
+        door.set_timeout(scheduler_ids::TIMEOUT_COMMAND_RERUN, dry_contact::PRESS_RELEASE_MS, [&door, command]() {
             if (command == DoorAction::OPEN) {
                 door.door_open();
             } else {

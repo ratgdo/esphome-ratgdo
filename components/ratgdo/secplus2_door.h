@@ -82,7 +82,7 @@ public:
     static void encoder_end_inferred(Door& door, DoorState state);
     // Long enough for the opener's answer to a query, or its own report, to land first
     static constexpr uint32_t CONFIRM_STATE_MS = 3000;
-    // Every press goes out as asked: one press does an Open or a Close, and nothing is run again
+    // No dry contact multi-press planning: DoorControl sends the command, and nothing is run again
     template <typename Door>
     static constexpr bool multi_press(Door&, DoorAction, DoorAction) { return false; }
     template <typename Door>

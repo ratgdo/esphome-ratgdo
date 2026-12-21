@@ -117,7 +117,7 @@ public:
     // Nothing to read back after an end only the encoder shows
     template <typename Door>
     static void encoder_end_inferred(Door&, DoorState) { }
-    // Every press goes out as asked: one press does an Open or a Close, and nothing is run again
+    // No dry contact multi-press planning: DoorControl sends the command, and nothing is run again
     template <typename Door>
     static constexpr bool multi_press(Door&, DoorAction, DoorAction) { return false; }
     template <typename Door>
