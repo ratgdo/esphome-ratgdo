@@ -1384,12 +1384,14 @@ struct EncoderPins {
 EncoderPins* ei_new() { return new EncoderPins(); }
 void ei_free(EncoderPins* p) { delete p; }
 void ei_setup(EncoderPins* p) { p->input.setup(); }
-// Both levels change before the interrupt runs, as when it comes too late for one edge
+// The pin that changed interrupts. Where both do, the levels change before the one interrupt runs, as
+// when it comes too late for one edge
 void ei_pins(EncoderPins* p, int a, int b)
 {
+    esphome::InternalGPIOPin& changed = p->a.digital_read() != (a != 0) ? p->a : p->b;
     p->a.set_level(a);
     p->b.set_level(b);
-    p->a.interrupt();
+    changed.interrupt();
 }
 int ei_take_steps(EncoderPins* p, uint32_t now)
 {
