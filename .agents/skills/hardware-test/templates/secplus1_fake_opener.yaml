@@ -27,9 +27,16 @@ logger:
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
+  # no scan for a better access point: it drops the API for about 2 s, minutes into a run
+  post_connect_roaming: false
 
 ota:
   - platform: esphome
+
+# Opening the serial port resets most boards; the door status is saved at once, so the opener comes back with
+# the door where it was and not CLOSED
+preferences:
+  flash_write_interval: 1s
 
 api:
   reboot_timeout: 0s
@@ -89,6 +96,7 @@ api:
 globals:
   - id: door_status
     type: int
+    restore_value: true
     initial_value: "0x05"
   - id: other_status
     type: int
