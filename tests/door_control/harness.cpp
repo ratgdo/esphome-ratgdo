@@ -1293,7 +1293,7 @@ void dc_sp2_command(FakeHost* h, int type, int nibble, int byte1, int byte2)
 // The limit switch inputs, as RATGDOComponent passes them on
 void dc_dry_open_limit(FakeHost* h, int state) { h->protocol_.set_open_limit(state); }
 void dc_dry_close_limit(FakeHost* h, int state) { h->protocol_.set_close_limit(state); }
-void dc_dry_read_button(FakeHost* h, int pressed) { h->protocol_.read_button(pressed); }
+void dc_dry_wall_button(FakeHost* h, int state) { h->protocol_.set_wall_button(state); }
 // The optional discrete open and close outputs
 void dc_dry_discrete_pins(FakeHost* h, int controls)
 {

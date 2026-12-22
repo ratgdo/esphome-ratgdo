@@ -17,8 +17,8 @@ def reports(d: Door, mark: int) -> list[str]:
 
 def test_a_wall_press_is_reported_once(dry: Door) -> None:
     m = dry.mark()
-    dry.read_button(False)
-    dry.read_button(True).wait(20).read_button(True).wait(20).read_button(False)
+    dry.wall_button(False)
+    dry.wall_button(True).wait(20).wall_button(True).wait(20).wall_button(False)
     assert reports(dry, m) == [PRESSED, RELEASED]
 
 
@@ -36,7 +36,7 @@ def test_a_wall_press_changes_no_door_state_and_sends_nothing(
             dry.open_limit(False)
     assert dry.state == state
     m = dry.mark()
-    dry.read_button(True).wait(200).read_button(False).wait(200)
+    dry.wall_button(True).wait(200).wall_button(False).wait(200)
     assert reports(dry, m) == [PRESSED, RELEASED]
     assert dry.state == state
     assert dry.states(m) == []
@@ -46,18 +46,18 @@ def test_a_wall_press_changes_no_door_state_and_sends_nothing(
 def test_ratgdos_own_press_is_not_reported(dry: Door) -> None:
     dry.close_limit(True)
     m = dry.mark()
-    dry.open().read_button(True)
-    dry.wait(PRESS_MS).read_button(True).read_button(False)
-    dry.wait(PRESS_RELEASE_MS).read_button(False)
+    dry.open().wall_button(True)
+    dry.wait(PRESS_MS).wall_button(True).wall_button(False)
+    dry.wait(PRESS_RELEASE_MS).wall_button(False)
     assert reports(dry, m) == []
 
 
 def test_a_wall_press_in_the_release_gap_is_reported_when_it_ends(dry: Door) -> None:
     dry.close_limit(True)
     m = dry.mark()
-    dry.open().wait(PRESS_MS + PRESS_RELEASE_MS // 2).read_button(True)
+    dry.open().wait(PRESS_MS + PRESS_RELEASE_MS // 2).wall_button(True)
     assert reports(dry, m) == []
-    dry.wait(PRESS_RELEASE_MS).read_button(True)
+    dry.wait(PRESS_RELEASE_MS).wall_button(True)
     assert reports(dry, m) == [PRESSED]
 
 
@@ -66,8 +66,8 @@ def test_a_wall_press_released_during_ratgdos_press_is_reported_after(
 ) -> None:
     dry.close_limit(True)
     m = dry.mark()
-    dry.read_button(True).open().read_button(True)
-    dry.wait(PRESS_MS).read_button(False)
+    dry.wall_button(True).open().wall_button(True)
+    dry.wait(PRESS_MS).wall_button(False)
     assert reports(dry, m) == [PRESSED]
-    dry.wait(PRESS_RELEASE_MS).read_button(False)
+    dry.wait(PRESS_RELEASE_MS).wall_button(False)
     assert reports(dry, m) == [PRESSED, RELEASED]

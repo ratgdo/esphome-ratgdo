@@ -24,7 +24,7 @@ void DryContact::loop()
 {
 #if RATGDO_BUTTON_STATE_OBSERVED
     // The receive transistor inverts the control line: high while a button shorts it
-    this->read_button(this->rx_pin_->digital_read());
+    this->set_wall_button(this->rx_pin_->digital_read());
 #endif
 }
 
