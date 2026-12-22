@@ -36,21 +36,16 @@ struct RxCommand {
 enum class WallPanelEmulationState : uint8_t {
     WAITING,
     RUNNING,
-    LISTENING, // for a wall panel that started late, with ratgdo's own polls stopped
+    PANEL_SEEN, // until a restart
 };
 
 // The bytes an emulated wall panel sends: a startup burst, then the polls from index 15 on, repeated
 static const uint8_t secplus1_states[] PROGMEM = { 0x35, 0x35, 0x35, 0x35, 0x33, 0x33, 0x53, 0x53, 0x38, 0x3A, 0x3A, 0x3A, 0x39, 0x38, 0x3A, 0x38, 0x3A, 0x39, 0x3A };
 
 // A wall panel can start polling after emulation began. This many polls that ratgdo did not send, within
-// LATE_PANEL_WINDOW slots of 250 ms, stop its own polls (LISTENING); a panel sends about 12 in that time.
-// With nothing else on the line, LATE_PANEL_CONFIRM_POLLS of the panel's polls in the next
-// LATE_PANEL_LISTEN_SLOTS slots confirm it, and without them emulation goes on. The states known stay as
-// they are
+// LATE_PANEL_WINDOW slots of 250 ms, end the emulation; a panel sends about 12 in that time
 static constexpr uint8_t LATE_PANEL_POLLS = 5;
 static constexpr uint8_t LATE_PANEL_WINDOW = 12;
-static constexpr uint8_t LATE_PANEL_CONFIRM_POLLS = 3;
-static constexpr uint8_t LATE_PANEL_LISTEN_SLOTS = 4;
 
 // Longer than the slowest doors take to travel (about 90 s): door_moving expires after it
 // without a status showing the door at rest (#723)
@@ -234,8 +229,9 @@ protected:
     template <typename T>
     bool confirm_(T state, T& maybe, bool force);
 
-    // A poll was read: notices a wall panel that boots after the search gave up
-    void poll_heard_(CommandType poll);
+    void panel_poll_heard_();
+    // There is a wall panel: ratgdo does not emulate one until it restarts
+    void panel_seen_();
 
     Host* host_() { return static_cast<Host*>(this); }
     // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
@@ -254,7 +250,7 @@ protected:
         // since cannot wrap back into the spacing or settle window ~49.7 days later
         uint8_t timing : 1;
     } light_ { };
-    uint8_t own_byte_ { 0 }; // the last poll slot's or queued byte, until its echo is read
+    uint8_t own_byte_ { 0 }; // the last byte sent, until its echo is read (lost ones are replaced by the next byte)
     uint8_t panel_window_slots_ { 0 }; // emulation slots until panel_polls_ starts over
     uint8_t panel_polls_ { 0 }; // polls read that ratgdo did not send
     DoorPress door_press_ { DoorPress::NONE };

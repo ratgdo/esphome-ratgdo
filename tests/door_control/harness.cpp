@@ -230,7 +230,6 @@ namespace ratgdo {
         uint32_t last_status_query_ { 0 };
         struct {
             uint8_t door_moving : 1;
-            uint8_t wall_panel_starting : 1;
             uint8_t is_0x37_panel : 1;
             uint8_t rx_reading_msg : 1;
         } flags_ { };

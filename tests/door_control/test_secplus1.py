@@ -415,7 +415,7 @@ def test_wall_panel_startup_holds_off_emulation(sp1: Door) -> None:
     """A panel powering up sends 0x31 bytes; the search then stops without emulating."""
     m = sp1.mark()
     sp1.start_wall_panel_search().wait(9000).rx(0x31, 0x31)
-    assert sp1.logs("wall panel is starting", m)
+    assert sp1.logs("Wall panel detected", m)
     sp1.wait(60000)
     assert not sp1.timer_pending("wall_panel_emulation")
     assert not sp1.emulating
@@ -798,7 +798,7 @@ def test_light_status_is_published_after_boot(sp1: Door) -> None:
     assert sp1.reports(m, "light") == ["light ON"]
 
 
-# Polls that ratgdo did not send, enough to make it listen for a late panel
+# Polls that ratgdo did not send, enough to tell of a late panel
 LATE_PANEL_POLLS = 5
 
 # What the opener answers each poll with: door closed, beam clear, light on
@@ -900,72 +900,95 @@ def test_the_query_after_a_stray_0x37_is_not_a_panels(sp1: Door) -> None:
     assert all(emulating)
 
 
-def _false_alarm(sp1: Door, poll: int, answer: int, state: str = "CLOSED") -> Door:
-    """Emulating with the door at state, then a burst of polls that ratgdo did not send."""
+def test_open_and_stop_go_out_after_a_late_panel_took_over(sp1: Door) -> None:
+    """The door state stays known through the handover."""
     sp1.start_wall_panel_search().wait(36000)
     _bus(sp1, 8000, panel=False)
-    sp1.opener(state)
-    for _ in range(LATE_PANEL_POLLS + 1):
-        sp1.rx(poll, answer)
+    for _ in range(LATE_PANEL_POLLS):
+        sp1.rx(0x37, 0x00)
     assert not sp1.emulating
-    return sp1
+    m = sp1.mark()
+    sp1.open().run(1000)
+    sp1.opener("OPENING")
+    sp1.stop().run(1000)
+    assert sp1.sent(m).count("30") == 2, sp1.trace(m)
 
 
-BURSTS = pytest.mark.parametrize(
-    ("poll", "answer"),
-    [(0x37, 0x00), (0x38, 0x05), (0x39, 0x00), (0x3A, 0x5C)],
-    ids=["37", "38", "39", "3A"],
+# A wall panel that disappears has a wiring problem: ratgdo never takes over from it
+
+
+def _panel_from_boot(sp1: Door) -> None:
+    sp1.start_wall_panel_search()
+    _bus(sp1, 6000, panel=True)
+
+
+def _panel_starting(sp1: Door) -> None:
+    sp1.start_wall_panel_search().wait(5000).rx(0x31, 0x00)
+
+
+def _late_panel(sp1: Door) -> None:
+    sp1.start_wall_panel_search().wait(36000)
+    _bus(sp1, 8000, panel=False)
+    _bus(sp1, 6000, panel=True)
+
+
+SEEN = pytest.mark.parametrize(
+    "see_panel", [_panel_from_boot, _panel_starting, _late_panel]
 )
 
 
-@BURSTS
-def test_emulation_resumes_when_the_polls_stop(
-    sp1: Door, poll: int, answer: int
+@SEEN
+def test_no_emulation_after_the_panel_goes_silent(
+    sp1: Door, see_panel: Callable[[Door], None]
 ) -> None:
-    """A burst of noise, or a panel unplugged again: with no more polls ratgdo emulates again."""
-    _false_alarm(sp1, poll, answer).wait(1600)
-    assert sp1.emulating
+    see_panel(sp1)
+    m = sp1.mark()
+    sp1.wait(120000)
+    assert not sp1.emulating
+    assert sp1.sent(m) == [], sp1.trace(m)
 
 
-@BURSTS
-def test_open_goes_out_while_listening_for_a_late_panel(
-    sp1: Door, poll: int, answer: int
+@SEEN
+def test_sync_does_not_emulate_after_a_panel_was_seen(
+    sp1: Door, see_panel: Callable[[Door], None]
 ) -> None:
-    _false_alarm(sp1, poll, answer)
+    see_panel(sp1)
+    m = sp1.mark()
+    sp1.start_wall_panel_search().wait(120000)
+    assert not sp1.emulating
+    assert sp1.sent(m) == [], sp1.trace(m)
+
+
+def test_sync_reads_the_states_again_from_the_panel(sp1: Door) -> None:
+    _late_panel(sp1)
+    sp1.start_wall_panel_search()
+    _bus(sp1, 2000, panel=True)
     m = sp1.mark()
     sp1.open().run(1000)
     assert "30" in sp1.sent(m), sp1.trace(m)
 
 
-def test_stop_goes_out_while_listening_for_a_late_panel(sp1: Door) -> None:
-    """The door is still known to move, so the Stop is not lost."""
-    _false_alarm(sp1, 0x39, 0x00, state="OPENING")
-    m = sp1.mark()
-    sp1.stop().run(1000)
-    assert "30" in sp1.sent(m), sp1.trace(m)
-
-
-def test_open_goes_out_after_a_late_panel_took_over(sp1: Door) -> None:
+def test_sync_searches_again_while_no_panel_was_seen(sp1: Door) -> None:
     sp1.start_wall_panel_search().wait(36000)
     _bus(sp1, 8000, panel=False)
-    _bus(sp1, 6000, panel=True)
-    assert not sp1.emulating
-    m = sp1.mark()
-    sp1.open().run(1000)
-    assert "30" in sp1.sent(m), sp1.trace(m)
-
-
-def test_a_panel_is_noticed_again_after_a_sync(sp1: Door) -> None:
-    """The Sync button searches again: with the panel unplugged ratgdo emulates, and the panel comes back."""
     sp1.start_wall_panel_search().wait(36000)
-    _bus(sp1, 8000, panel=False)
-    _bus(sp1, 6000, panel=True)
-    assert not sp1.emulating
-    sp1.start_wall_panel_search().wait(36000)
-    _bus(sp1, 8000, panel=False)
     assert sp1.emulating
-    _bus(sp1, 6000, panel=True)
-    assert not sp1.emulating
+
+
+def test_ratgdos_own_presses_in_the_search_are_no_panel(sp1: Door) -> None:
+    """The ESP32 reads its own press, release and status query back, answered by the opener."""
+    sp1.start_wall_panel_search()
+    m = sp1.mark()
+    for _ in range(2):
+        sp1.toggle()
+        for _ in range(20):
+            n = sp1.mark()
+            sp1.run(100)
+            for byte in sp1.sent(n):
+                sp1.rx(int(byte, 16), OPENER_ANSWERS.get(byte, 0))
+    assert {"30", "31", "38"} <= set(sp1.sent(m)), sp1.trace(m)
+    sp1.wait(36000)
+    assert sp1.emulating
 
 
 def test_forced_emulation_ignores_other_polls(sp1_forced: Door) -> None:
@@ -1188,22 +1211,6 @@ def _obstructed_opener(sp1: Door, door: str) -> ObstructedOpener:
 
 def _longest_poll_gap(opener: ObstructedOpener) -> int:
     return max(b - a for a, b in pairwise(opener.polls))
-
-
-def test_opener_obstruction_held_while_listening_for_a_late_panel(sp1: Door) -> None:
-    """The false alarm comes just after the startup burst's first 0x39, so the next one goes out later
-    than the opener's report is good for."""
-    sp1.start_wall_panel_search().wait(36000)
-    opener = ObstructedOpener(sp1, "CLOSED").until_poll()
-    assert sp1.obstruction == "OBSTRUCTED"
-    m = sp1.mark()
-    for _ in range(LATE_PANEL_POLLS + 1):
-        sp1.rx(0x38, 0x05)
-    assert not sp1.emulating
-    opener.run(4000)
-    assert sp1.emulating
-    assert _longest_poll_gap(opener) > sp1.lib.dc_sp1_opener_fresh_ms()
-    assert sp1.obstructions(m) == [], sp1.trace(m)
 
 
 def test_opener_obstruction_held_through_a_close_while_opening_with_light_and_lock(

@@ -62,10 +62,9 @@ protected:
     WallPanelEmulationState wall_panel_emulation_state_ { WallPanelEmulationState::WAITING };
     struct {
         uint8_t door_moving : 1;
-        uint8_t wall_panel_starting : 1;
         uint8_t is_0x37_panel : 1;
         uint8_t rx_reading_msg : 1;
-        uint8_t reserved : 4; // Reserved for future use
+        uint8_t reserved : 5; // Reserved for future use
     } flags_ { 0 };
 
     RATGDOComponent* ratgdo_;
