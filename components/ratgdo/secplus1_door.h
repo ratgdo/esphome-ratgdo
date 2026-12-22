@@ -44,12 +44,13 @@ static const uint8_t secplus1_states[] PROGMEM = { 0x35, 0x35, 0x35, 0x35, 0x33,
 
 // A wall panel can start polling after emulation began. This many polls that ratgdo did not send, within
 // LATE_PANEL_WINDOW slots of 250 ms, stop its own polls (LISTENING); a panel sends about 12 in that time.
-// With nothing else on the line, LATE_PANEL_CONFIRM_POLLS of the panel's 6 polls in LATE_PANEL_LISTEN_MS
-// then confirm it, and without them emulation goes on. The states known stay as they are
+// With nothing else on the line, LATE_PANEL_CONFIRM_POLLS of the panel's polls in the next
+// LATE_PANEL_LISTEN_SLOTS slots confirm it, and without them emulation goes on. The states known stay as
+// they are. OPENER_FRESH_MS covers the listening and the slots up to the next 0x39
 static constexpr uint8_t LATE_PANEL_POLLS = 5;
 static constexpr uint8_t LATE_PANEL_WINDOW = 12;
 static constexpr uint8_t LATE_PANEL_CONFIRM_POLLS = 3;
-static constexpr uint32_t LATE_PANEL_LISTEN_MS = 1500;
+static constexpr uint8_t LATE_PANEL_LISTEN_SLOTS = 4;
 
 // Longer than the slowest doors take to travel (about 90 s): door_moving expires after it
 // without a status showing the door at rest (#723)

@@ -302,12 +302,20 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
             this->wall_panel_emulation();
         });
         return;
-    } else if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
+    } else {
         if (this->panel_window_slots_-- == 0) {
+            if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::LISTENING && this->panel_polls_ >= LATE_PANEL_CONFIRM_POLLS) {
+                ESP_LOGD(TAG, "Late wall panel");
+                this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::WAITING;
+                return;
+            }
+            this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::RUNNING;
             this->panel_window_slots_ = LATE_PANEL_WINDOW - 1;
             this->panel_polls_ = 0;
         }
-        if (index >= 15 && this->host_()->do_transmit_if_pending()) {
+        if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::LISTENING) {
+            // Nothing is sent in this slot
+        } else if (index >= 15 && this->host_()->do_transmit_if_pending()) {
             // A queued byte took the poll's slot: the polls come a slot later
             this->poll_slot_taken(*this->parent_());
         } else {
@@ -334,27 +342,12 @@ void Secplus1Door<Host>::poll_heard_(CommandType poll)
         this->own_byte_ = 0;
         return;
     }
-    if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::WAITING) {
-        return;
+    if (++this->panel_polls_ == LATE_PANEL_POLLS && this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
+        this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::LISTENING;
+        this->panel_polls_ = 0;
+        this->panel_window_slots_ = LATE_PANEL_LISTEN_SLOTS;
+        this->poll_slot_taken(*this->parent_()); // no 0x39 goes out meanwhile
     }
-    this->panel_polls_++;
-    if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::LISTENING || this->panel_polls_ < LATE_PANEL_POLLS) {
-        return;
-    }
-    this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::LISTENING;
-    this->panel_polls_ = 0;
-    this->panel_window_slots_ = 0;
-    this->poll_slot_taken(*this->parent_()); // no 0x39 goes out meanwhile
-    this->parent_()->set_timeout(TIMEOUT_WALL_PANEL_EMULATION, LATE_PANEL_LISTEN_MS, [this] {
-        if (this->panel_polls_ >= LATE_PANEL_CONFIRM_POLLS) {
-            ESP_LOGD(TAG, "Late wall panel");
-            this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::WAITING;
-            return;
-        }
-        this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::RUNNING;
-        this->poll_slot_taken(*this->parent_());
-        this->wall_panel_emulation(15);
-    });
 #endif
 }
 

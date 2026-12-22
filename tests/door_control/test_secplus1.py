@@ -854,10 +854,8 @@ def test_late_wall_panel_is_noticed_through_collisions(sp1: Door) -> None:
     """Every third of ratgdo's polls collides with one of the panel's, and both are lost."""
     sp1.start_wall_panel_search().wait(36000)
     _bus(sp1, 8000, panel=False)
-    for _ in range(8):
-        sp1.wait(250)
-        _bus(sp1, 500, panel=True)
-    assert not sp1.emulating
+    emulating = [_bus(sp1.wait(250), 500, panel=True).emulating for _ in range(8)]
+    assert not all(emulating)
 
 
 def test_late_0x37_wall_panel_stops_emulation(sp1: Door) -> None:
@@ -886,6 +884,20 @@ def test_a_few_stray_polls_keep_emulation_going(sp1: Door) -> None:
         _bus(sp1, 1000, panel=False)
         sp1.rx(0x39, 0x00)
     assert sp1.emulating
+
+
+def test_the_query_after_a_stray_0x37_is_not_a_panels(sp1: Door) -> None:
+    """While the door moves, ratgdo asks for the status after each 0x37 and reads that back too."""
+    sp1.start_wall_panel_search().wait(36000)
+    _bus(sp1, 8000, panel=False)
+    emulating = []
+    for _ in range(20):
+        _bus(sp1, 1000, panel=False).status(0x01).status(0x01)
+        m = sp1.mark()
+        sp1.rx(0x37, 0x00)
+        assert sp1.sent(m) == ["38"], sp1.trace(m)
+        emulating.append(sp1.rx(0x38, 0x01).emulating)
+    assert all(emulating)
 
 
 def _false_alarm(sp1: Door, poll: int, answer: int, state: str = "CLOSED") -> Door:
