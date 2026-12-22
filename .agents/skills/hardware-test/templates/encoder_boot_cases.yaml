@@ -1,0 +1,116 @@
+# Test-only: what an encoder build makes of its saved calibration at boot, on a bare ESP8266 D1 mini.
+# Add it to the packages of bench_drycontact_enc.yaml (it needs fake_encoder.yaml) and erase the flash first.
+# The board plays the door and restarts itself, so nothing depends on Wi-Fi; capture 12 minutes of serial.
+# Boots 1 to 4 start with a calibration saved at CLOSED, at OPEN, partway and, as if the door had moved with
+# the power off, outside the ends. Read each boot's "loaded cal" and "[boot] SNAP" lines (recipes.md,
+# "Encoder boot cases"). The last line is "[boot] BOOT CASES DONE". Never add this to a build for a board on a
+# real opener.
+globals:
+  - id: boot_case
+    type: int
+    restore_value: true
+    initial_value: "0"
+  # the fake door in steps from CLOSED (0) to OPEN (36)
+  - id: boot_door
+    type: int
+    restore_value: true
+    initial_value: "36"
+
+esphome:
+  on_boot: # a list: two packages with a plain mapping here would merge into one automation
+    - priority: -100
+      then:
+        - delay: 5s # past ratgdo's boot sync
+        - script.execute: {id: boot_snap, tag: boot}
+        # past safe_mode's 60 s: its save loses encoder steps, and ten quicker restarts start safe mode
+        - delay: 65s
+        - script.execute: boot_cases
+
+script:
+  - id: boot_snap
+    mode: queued
+    parameters:
+      tag: std::string
+    then:
+      - lambda: |-
+          auto *c = id(${id_prefix}_garage_door);
+          ESP_LOGI("boot", "SNAP %d %s: state=%s op=%d pos=%.2f enc=%.0f door=%d", id(boot_case), tag.c_str(),
+                   LOG_STR_ARG(esphome::ratgdo::DoorState_to_string(*id(${id_prefix})->door_state)),
+                   (int) c->current_operation, c->position, id(${id_prefix}_encoder).state, id(boot_door));
+  # Steps to a door position, slowing into an end, then time for ratgdo to report the stop and save it
+  - id: boot_move
+    mode: queued
+    parameters:
+      to: int
+    then:
+      - while:
+          condition:
+            lambda: return id(boot_door) != to;
+          then:
+            - lambda: |-
+                fake_encoder_step(to < id(boot_door));
+                id(boot_door) += to > id(boot_door) ? 1 : -1;
+            - delay: !lambda |-
+                const int left = abs(to - id(boot_door));
+                const bool end = to == 0 || to == 36;
+                return end && left > 0 && left < FAKE_ENC_SOFT_STEPS ? FAKE_ENC_SOFT_GAPS_MS[FAKE_ENC_SOFT_STEPS - left] : 150;
+      - delay: 12s
+      - script.execute: {id: boot_snap, tag: moved}
+  - id: boot_cases
+    then:
+      - if:
+          condition:
+            lambda: return id(boot_case) == 0;
+          then:
+            - button.press: ${id_prefix}_reset_calibration
+            - delay: 3s
+            - script.execute: {id: boot_move, to: 0}
+            - script.execute: {id: boot_move, to: 36}
+            - script.execute: {id: boot_move, to: 0}
+      - if:
+          condition:
+            lambda: return id(boot_case) == 1;
+          then:
+            - script.execute: {id: boot_move, to: 36}
+      - if:
+          condition:
+            lambda: return id(boot_case) == 2;
+          then:
+            - script.execute: {id: boot_move, to: 21}
+      - if:
+          condition:
+            lambda: return id(boot_case) == 3;
+          then:
+            - lambda: |-
+                // A second preference object would take the next slot of an ESP8266's flash: write through ratgdo's own
+                struct Peek : esphome::ratgdo::RATGDOComponent {
+                  static ESPPreferenceObject &pref(esphome::ratgdo::RATGDOComponent *c) { return static_cast<Peek *>(c)->encoder_pref_; }
+                };
+                esphome::ratgdo::RATGDOEncoderSettings s;
+                if (!Peek::pref(id(${id_prefix})).load(&s)) {
+                  ESP_LOGE("boot", "no saved calibration to change");
+                  return;
+                }
+                s.last = s.min - 5;
+                Peek::pref(id(${id_prefix})).save(&s);
+                ESP_LOGI("boot", "saved count set to %d, outside %d to %d", (int) s.last, (int) s.min, (int) s.max);
+      - if:
+          condition:
+            lambda: return id(boot_case) == 4;
+          then:
+            - script.execute: {id: boot_move, to: 0}
+            - script.execute: {id: boot_move, to: 36}
+      - script.wait: boot_move
+      - delay: 1s
+      - if:
+          condition:
+            lambda: return id(boot_case) >= 4;
+          then:
+            - logger.log: {tag: boot, level: INFO, format: "BOOT CASES DONE"}
+          else:
+            - lambda: |-
+                id(boot_case)++;
+                ESP_LOGI("boot", "restarting into boot %d", id(boot_case));
+            - delay: 2s # a restored global is stored once a second
+            - lambda: global_preferences->sync();
+            - button.press: ${id_prefix}_restart

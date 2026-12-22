@@ -191,12 +191,16 @@ Security+ 1.0 and 2.0, each with and without an encoder, on an ESP8266 and an ES
 2. `scripts/compare_code.py A B`. "identical" ends it for that variant.
 3. Otherwise `scripts/function_diff.py A B`, and read every function it lists with `--show`. Explain each
    changed value under `constants` too: most are log line numbers, but a timeout or a command looks the same.
+   `offsets` is what a class member that moved leaves behind: check each shift against the layout change. Small
+   functions can grow by about 5 bytes each when a member moves past what the short instructions reach.
    Pair a function that moved to another class with `--moved` (part of the mangled name, old=new), so
    its body is compared instead of listed as removed and added.
 4. Write "identical" only when nothing but log line numbers differs. Swapped tests, another instruction
    size or a changed order are "equivalent" at best, and the report says why. A control-flow comparison
    that accepts equivalent paths once hid two swapped tests that the plain diff showed.
-5. Report flash and RAM per variant. Four bytes of code can cost 16 in the image from alignment, so give
+5. Compare the board runs with `scripts/capture_diff.py PARENT PR --end REGEX`. Blank what differs from run to
+   run with `--mask` (an estimated position, a fake door's count), and nothing else.
+6. Report flash and RAM per variant. Four bytes of code can cost 16 in the image from alignment, so give
    the function that grew.
 
 - A PR that touches a saved struct: same size, field order and offsets, same preference key, same length
@@ -215,14 +219,60 @@ Security+ 1.0 and 2.0, each with and without an encoder, on an ESP8266 and an ES
   after the boot sync.
 - **Reboot at CLOSED / mid travel**: `restart` and read the boot as above: `loaded cal min max last`, the
   `Encoder: step=... dist_closed=... dist_open=...` line from the boot sync, and the published state.
-- Only some stops save the count: end stops, and while calibrating also stops ratgdo commanded. With both
-  ends learned a stop mid travel is not saved, so a reboot shows the last saved end
-  (ratgdo/esphome-ratgdo#925); such a case does not test restoring a count between the ends.
+- Since ratgdo/esphome-ratgdo#928 the count is saved wherever the door stops. Before it, a stop mid travel
+  with both ends learned was not, so a reboot showed the last saved end (ratgdo/esphome-ratgdo#925).
 - **Calibration preferences across an upgrade**: calibrate on `main`, flash the PR without erasing, check
-  `loaded cal` matches. Repeat with the reverse switch on.
+  `loaded cal` matches. Repeat with the reverse switch on. Say which firmware made the starting state: a stop
+  partway saved by a build from before #928 comes back as the end. To start the parent and the PR from the
+  same bytes, read the flash once after calibrating and write that image back before each upgrade
+  (`esptool read-flash` at 921600 baud; 4 MB takes over 5 minutes at 115200).
 - **Moved while powered off**: a saved count outside the calibrated range at boot clears the calibration
   ("Encoder moved while powered off; clearing calibration"). A case that ends past a limit must widen the
   limit before saving, or the next boot clears it.
+
+### Encoder boot cases
+
+`templates/encoder_boot_cases.yaml` in the D1 mini bench build (`bench_drycontact_enc.yaml`) calibrates a 36
+step fake door and restarts the board through four saved states. Erase the flash, then capture 12 minutes. A
+boot can log `loaded cal` twice, because an encoder build sets its encoder up twice. The first line shows an
+old count; read the last one:
+
+| Boot | Saved | `loaded cal` ... `last=` | First `SNAP` after the boot |
+|---|---|---|---|
+| 1 | at CLOSED | the `min` | CLOSED, pos 0.00 |
+| 2 | at OPEN | the `max` | OPEN, pos 1.00 |
+| 3 | partway, 21 of 36 steps open | 15 below the `max` | STOPPED, pos 0.58 (the last saved end before #928) |
+| 4 | outside the ends | 5 below the `min` | `Encoder moved while powered off; clearing calibration`, then both ends learned again |
+
+- **One preference more**: on an ESP8266 a saved value is found by its place in the order the preferences are
+  created, so a build that creates one more finds ratgdo's a slot further on. After the cases above, flash
+  the same build plus `components/extra_pref` (as `external_components`, then `extra_pref:`) without erasing,
+  and capture the first 30 s. Nothing else may differ: the boot cases' own globals take slots too. The last
+  `loaded cal` must show the count saved last. An older one is the fault that ratgdo/esphome-ratgdo#959 is for.
+- **A script with phases across restarts** must wait after each boot before it moves the door, and stop when it
+  asks for the restart: the board runs on for about 1 s, and a phase that falls through into the next one moves
+  the door in that second and spoils the saved count.
+- **State the yaml cannot reach**: a struct derived from `RATGDOComponent` can read a protected member through
+  a cast, as `encoder_boot_cases.yaml` does for the saved calibration. Do not create a second preference
+  object for it: on an ESP8266 that takes the next slot.
+
+**Limit switch boot states** need no driving pins, so nothing glitches during the boot: give the limit inputs
+pins that the D1 mini itself holds. D8 has a pull-down on the board (limit reached), D3 and any input with its
+pull-up are high (not reached). Set `dry_contact_open_pin: D8` with `dry_contact_close_pin: D3` for OPEN, the
+other way round for CLOSED, two high pins for neither, and move the discrete outputs off those pins.
+
+### Power-on
+
+- Add `templates/boot_proof.yaml` to both builds. A power-on counts only when its line `app up=` comes
+  afterwards: about one hub power-on in eight left an ESP32 board waiting in its bootloader until the serial
+  port was opened, and a pin that the app never set up looks like one it released.
+- Opening the port can reset the board, on some USB bridges even with `serial_capture.py --released`. The
+  first `app up=` must be longer than the port has been open; if it is not, read the lines over the network
+  (`esphome logs`) instead.
+- `cold=1` proves a power-on on an ESP8266 only. An ESP32 also reads `cold=1 reset_reason=1` after a reset
+  through its EN pin, which is what a serial port does; a software restart reads `cold=0` on both.
+- The ESP8266's ROM talks at 74880 baud. A reader that follows it must go back to 115200 for the app, after an
+  OTA too: left at 74880 it looks as if the board never booted. Try the API before calling a boot failed.
 
 ## Obstruction
 
@@ -231,6 +281,9 @@ off or on within about 100 ms. ratgdo counts LOW pulses per 50 ms: more than 3 i
 line high is blocked, once the line has been awake (not held low) for 700 ms. Check "No obstruction sensors detected" is not logged while
 the fake pulses, and that a build without the fake reports the input as absent.
 
+- A D1 mini that makes its own beam pulses also stalls them while it saves settings, so expect a blip then.
+- **Distance and vehicle entities**: the real sensor's library is a download. A local component with the same
+  sensor schema and no library lets a script publish distances into the build.
 - **A gap in the pulses while closing**: since ratgdo/esphome-ratgdo#687 a single short gap while a dry
   contact door closes reports a short obstruction. The fake beam on an ESP8266 can stall 28 to 44 ms and
   cause exactly that, so log the generator's own stalls before blaming the firmware.
@@ -259,6 +312,9 @@ ratgdo's own line inversion stays as it is).
   the line works.
 - `scripts/secplus1_door.py RATGDO FAKE SCENARIO OUT` runs one case and appends the timeline. Every
   status passes through `Door maybe <state>, awaiting confirm` before `Door state=<state>`.
+- The run checks its own result against the table below: `END fake door=...` (exit 0) is a pass, `END FAIL` the
+  wrong toggles or end state, `END incomplete` a run that proved nothing. A control from before #792 is meant
+  to end in `END FAIL` in the rows that say so.
 
 | Scenario | Expected on main (2026-12) |
 |---|---|
@@ -280,10 +336,19 @@ it. Times from the start drift by half a second between runs, which is the whole
 window. The `lag2` reply mode reports the state from the second and later toggles 0.5 s late; much
 longer and ratgdo's 2 s wait for the next state expires first, so the sequence under test never runs.
 
+The fake's Wi-Fi can deliver a new door state late. The run counts from the fake's `status set to` line, starts
+the commands only after a query was answered with the starting state, and is incomplete when a state took over
+1 s to reach the fake. Rows of your own need the same: a state sent is not yet a state reported.
+
 Compare main and the PR by the toggles (`Sent byte: [30]`), the `Door action` and `Door state` lines;
 lines from the two devices can arrive in a different order, and position estimates depend on the
 durations the board has learned.
 
+- **Stray bytes**: `Ignoring byte` is logged at Verbose, so the build needs `logger: level: VERBOSE` and the Log
+  level select set to it. A byte that the panel's next one follows within 100 ms is not a lone byte: go on
+  until enough were really dropped.
+- **Matched timing**: compare two builds only on tries where the second command reached both after the same
+  delay. One that came 0.35 s late on one build and 3.2 s on the other read as a behaviour change.
 - **The command queue burst** (ratgdo/esphome-ratgdo#868) is a standing row for any change to the
   queued command path: Open, then Close, a light toggle and a lock toggle together 1.2 s later, or swept
   0 to 700 ms after `Door state=OPENING`. Send the burst only after ratgdo logged OPENING: one sent before
@@ -373,6 +438,9 @@ and the encoder path of the "door never left CLOSED" mark (ratgdo/esphome-ratgdo
 - **Check the line** after both boot: the fake answers ratgdo's boot queries (GET_STATUS, GET_OPENINGS,
   four GET_PAIRED_DEVICES), and no `RX decode failed`, `RX partial packet dropped`, `RX overflow` or
   `RX skipped` of 8 bytes or more appears.
+- **Without Wi-Fi**: on a bad link (a 278 ms ping, a Stop 11 s late) a timing run driven over the API is void.
+  Ping both boards first, and drive the encoder steps and the fake's reports from on-device scripts or over the
+  USB serial port, so that only ratgdo's own commands use the API.
 - **Run** `scripts/secplus2_encoder.py run DUT FAKE OUT calib c1 c2 ...`. It sets ratgdo's Log level to
   Verbose, decodes ratgdo's own `Encode` and `cmd=` lines inline (`=> TX rc=2181 DOOR OPEN press`,
   `=> RX STATUS door=STOPPED`), and prints a `VERDICT` line per case. The boot cases also need
@@ -380,7 +448,7 @@ and the encoder path of the "door never left CLOSED" mark (ratgdo/esphome-ratgdo
   the boot lines come before the API. `secplus2_encoder.py view OUT c4` prints one case's timeline,
   both sides decoded, with ratgdo's `[W]` and `[E]` lines. Run `calib` (or `calibrev`) first: the cases start from the learned closed end.
   For a control build from before #802 add `--old-firmware`, so `calib` accepts its save without the
-  direction bits.
+  direction bits. The run exits 0 only when it finished and every verdict is PASS.
 
 The fake's door, timed from captures of a real opener: a DOOR_ACTION release is answered 1.0 s later
 with OPENING (MOTOR_ON 0.9 s after it, then every 5 s) or CLOSING (MOTOR_ON 6.2 s after, then every
@@ -445,9 +513,9 @@ Bench facts learned:
   the Close ("Removing queued OPEN") and never sends OPEN. The driver marks such a try INVALID and retries.
 - The Encoder sensor publishes only on a change (nan after a boot); the driver steps out and back to read
   it.
-- The count is saved only when an end is learned or snapped, not after a stop mid travel: a reboot brings
-  back the last saved end, with no "moved while powered off" warning. So a boot off the bottom (`c8b`,
-  `boot<bits>c`) needs `set_saved_encoder`.
+- Since ratgdo/esphome-ratgdo#928 the count is saved wherever the door stops, before it only when an end was
+  learned or snapped. A boot off the bottom (`c8b`, `boot<bits>c`) writes it with `set_saved_encoder`, so it is
+  the same on both.
 - On encoder builds the cover's restored position does not set the closed mark, but a restored
   calibration with both ends and the direction known does (CLOSED_REPORTED); without one the mark starts
   LEFT after a boot.
@@ -527,6 +595,9 @@ pulse counter on the same pin proves none was lost) and can play the fake Securi
 - **Capture every case with a weak pull-up and again with a weak pull-down on TX.** A level that ignores
   the pull is driven; one that follows it is floating. With one pull a floating pin looks like a driven
   one: with the pull-down only, the float described below does not show at all.
+- **An ESP8266 as the recorder** needs one plain `IRAM_ATTR` function per pin, calling an `always_inline`
+  helper. A handler written as a C++ template ignores `IRAM_ATTR`, lands in flash and panics at the first
+  edge, which looks like a recorder that does not answer.
 - **Check the wiring by measurement**, driving each pin and reading the other end; labels misread by one
   pin have the capture watching the wrong wire.
 - **Power-on, a software restart and the restart after an OTA are three cases.** Prove a power-on really
@@ -534,9 +605,12 @@ pulse counter on the same pin proves none was lost) and can play the fake Securi
 - **Reference values** on a bare ESP8266 with TX on GPIO5: the preamble is 1.30 ms HIGH and a bit
   104 µs. Before ratgdo/esphome-ratgdo#899 the early pin setup drove TX HIGH for 5.17 ms at every boot
   of a v2.5 build; since #899 nothing drives it before the UART setup, about 80 ms after the clock starts.
-- **`on_shutdown()` makes TX an input**, so from there to the next setup TX follows the board. With a
-  pull-up on GPIO5 it was HIGH for 0.19 to 0.23 s at a software restart and 8.0 s at the restart after an
-  OTA, when the ESP8266 copies the new image into place. With a pull-down it stayed LOW.
+- **Before ratgdo/esphome-ratgdo#932 `on_shutdown()` made TX an input**, so from there to the next setup TX follows
+  the board. With a pull-up on GPIO5 it was HIGH for 0.19 to 0.23 s at a software restart and 8.0 s at the restart
+  after an OTA, when the ESP8266 copies the new image into place. With a pull-down it stayed LOW. Since #932 a
+  Security+ build holds TX low while it restarts.
+- **GPIO2 as TX** carries the ROM's boot text and is HIGH in the bootloader (about 7 s at an OTA) on every
+  build: describe that part, and judge the PR on the rest.
 - Say which pin was captured. Another TX pin, or an ESP32, needs its own capture.
 
 ## Real opener cases (Security+ 2.0)

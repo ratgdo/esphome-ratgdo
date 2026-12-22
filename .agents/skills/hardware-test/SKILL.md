@@ -73,12 +73,21 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
   couple of minutes. A failed download can leave an empty library folder behind: a seeding script that
   only checks that the folder exists skips it, and the next compile asks the registry again. Check that
   it has files.
+- Compile one image at a time, under a lock that covers every session on the machine: two ESP8266 compiles
+  at once have crashed the compiler. `scripts/bench_chain.py build` does this, stops a build that starts a
+  download, and records each image's own result; `bench_chain.py run` then flashes only the images that built.
+- Keep worktrees, build directories and `TMPDIR` off a small `/tmp`: a full one fails compiles and cuts off
+  captures without a word in the log.
+- Check every pin in the yaml against the wires on the bench before building. Images with RX on a wire that
+  had since moved gave a whole run that heard nothing.
+- Build all images of a stack in one go, and use each PR's run as the parent run of the next one.
 - Leave `web_server`, `captive_portal` and `improv_serial` out of bench builds on both sides, unless the
   PR is about them: they pull in the libraries above and slow every ESP8266 compile. Builds for a size
   or machine code comparison keep the board yaml as shipped.
 - Build A and B with the same ESPHome version; note it in the results.
 - Same firmware: an empty `git diff A B -- components/` is not enough, since the base and board yamls in
-  the repo root also set pins, defines and features. Diff those too (`git diff A B -- components/ '*.yaml'`),
+  the repo root also set pins, defines and features, and a rebase can leave one PR of a stack with the old
+  tree and the next without it, so check every pair. Diff those too (`git diff A B -- components/ '*.yaml'`),
   and to be sure compare the builds: two `firmware.bin` files of one config that differ only in the build
   time and the checksum over it are the same code.
 - Test-only packages (fake encoder, fake beam, a `type: sync` button, a `restart` button) go in both builds
@@ -86,7 +95,7 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
 - On ESP8266, saved settings are matched by the order preferences are created
   ([esphome#22693](https://github.com/esphome/esphome/pull/22693)). A PR that adds, removes or reorders
   a preference must be checked by upgrading a board that has settings saved by `main`, without erasing
-  flash, and reading the settings back.
+  flash, and reading the settings back (recipes.md, "Encoder boot cases", has the case with one slot more).
 
 ## The bench boards
 
@@ -116,6 +125,8 @@ single-wire bus and anything only a real opener reports must be tested on a real
    smoke test (encoder code is not in a Security+ 1.0 build without an encoder).
 2. **Write the cases first**: each with the stimulus, the expected result on the PR, and the result on
    `main` (what the PR fixes). `reference/recipes.md` has the cases used so far; reuse their letters.
+   Run a new script on the parent first, so its own faults do not show up as faults of the PR, and state the
+   expected result in the script: two builds that are wrong the same way agree with each other.
 3. **Build both**, flash the control, run every case, flash the PR, run the same cases. Keep a serial
    capture running across the whole run so boot lines and reboots are recorded. Run one queue per board.
    Before starting a new queue, stop your own earlier captures by their pid: a chain killed mid run can
@@ -130,6 +141,21 @@ single-wire bus and anything only a real opener reports must be tested on a real
 
 ## Invalid runs (seen on this bench)
 
+Rule out the bench before reporting a firmware fault: most false findings came from the kit. Look for the
+log line that shows the stimulus arrived, on the device it was meant for.
+
+- A fake opener that restarted when a script opened its serial port (DTR and RTS reset most boards) and
+  reported CLOSED until told otherwise: it looked like ratgdo losing its position at a reboot. The fakes in
+  `templates/` keep the door across a reset; with another fake, hold ratgdo in reset until the fake is set.
+- A time window counted from when the script sent a state to the fake. Wi-Fi delivered one 1.7 to 6.2 s late,
+  past ratgdo's own timeout. Count from the fake's log line that it took the state.
+- A command sent while the API was down for about 2 s: it is lost without an error on the device. An access
+  point scan about 5 min after boot does this, so bench builds set `post_connect_roaming: false`. Before
+  calling it a behaviour change, find ratgdo's `Door action` (or light, lock) line for the command.
+- A run that waited for a state the device already had ("light on" with the light on). Read the state first,
+  and drive a change away from it.
+- A capture from an image that was never flashed. Check the flash step's exit code before a capture counts.
+- "No reboot seen" on an ESP8266 because the script looked for `rst:0x`: it logs `Rebooting safely` instead.
 - The fake door hit the end of its range before the event under test (the encoder stop came before the
   position timer, or the move ended at a limit), so a different code path ran.
 - A Home Assistant Stop sent before the device reported OPENING or CLOSING: the firmware answers
@@ -148,8 +174,10 @@ single-wire bus and anything only a real opener reports must be tested on a real
   command". That is by design. Inject steps after each pulse, or wait out the watchdog between commands.
 - Durations left at 0 by an earlier case: a position move then logs "I don't know duration, ignoring
   move to position". Set `odur=` and `cdur=` in every position case.
-- A queued run script that waits on a marker file only it writes never starts. Gate each script on the
-  previous script's marker, and check that the first case started.
+- A queued run script that waits on a marker file only it writes never starts, nor does one that waits with
+  `pgrep -f PATTERN` while its own command line holds PATTERN. One that greps another image's build log sat
+  idle for half an hour. Wait for each image's own result, with a timeout (`scripts/bench_chain.py`), and
+  read the log file itself for progress: output piped through `grep` is buffered and looks stalled.
 - An Open and a Close sent 80 ms apart that the API delivered in one burst: ratgdo replaces the queued
   Open with the Close ("Removing queued OPEN"), so the case under test never ran. `secplus2_encoder.py`
   marks such a try INVALID and retries it.
@@ -237,6 +265,10 @@ the same step as CLOSED). Say they were not tested; do not let the verdict imply
   different, 2 a build or tool could not be read. tests/skills/test_compare_code.py covers its naming rules.
 - `scripts/function_diff.py BUILD_A BUILD_B [--moved OLD=NEW]`: which functions of the component differ,
   from its object files, for when the firmware is not identical (recipes.md, "Comparing a refactor").
+- `scripts/capture_diff.py A B --end REGEX`: do two serial captures say the same, apart from their clocks; a
+  capture cut off before the end marker fails.
+- `scripts/bench_chain.py build|run`: compiles images under a machine-wide lock, then flashes and captures
+  them one after another on a port that no second chain can take.
 - `templates/fake_encoder.yaml` + `fake_encoder.h`: fake door encoder (bursts and timed steps).
 - `templates/obstruction_fake.yaml` + `obstfake.h`: fake obstruction beam (clear / blocked).
 - `templates/secplus1_fake_opener.yaml` + `scripts/secplus1_door.py`: a fake Security+ 1.0 opener on a
@@ -248,6 +280,9 @@ the same step as CLOSED). Say they were not tested; do not let the verdict imply
 - `templates/fake_encoder_esp32.yaml` + `obstruction_fake_esp32.yaml`: the fake encoder and beam for an
   ESP32 encoder build, and `templates/bench_secplus2_enc.yaml`, the build that pulls them in;
   `templates/encoder_reverse_switch.yaml` adds the Encoder Reverse switch base_enc.yaml lacks.
+- `templates/encoder_boot_cases.yaml`: a D1 mini that restarts itself through the saved encoder states, and
+  `templates/components/extra_pref`, one more saved value ahead of ratgdo's (recipes.md, "Encoder boot cases").
+- `templates/boot_proof.yaml` + `boot_proof.h`: log lines that prove the app started, and how.
 - `templates/closing_delay.yaml`: the Closing delay number, for PRs that touch the delay (`cdelay=S`).
 - `templates/limit_switch_fake.yaml`: fake open and close limit switches for a `base_drycontact.yaml` build.
 - `templates/drycontact_opener_fake.yaml` + `drycontact_opener_fake.h`: a single-button opener on the
