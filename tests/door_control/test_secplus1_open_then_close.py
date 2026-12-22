@@ -444,3 +444,16 @@ def test_stop_calls_off_a_close_held_by_the_closing_delay(sp1_delay: Door) -> No
     sp1_delay.stop()
     opener.run(2 * DELAY_S * 1000)
     assert opener.presses == 0, sp1_delay.trace(opener.mark)
+
+
+def test_close_at_closed_starts_the_closing_delay_and_sends_nothing(
+    sp1_delay: Door,
+) -> None:
+    """The door may be opened from the wall during the delay; still closed after it, no toggle goes
+    out."""
+    sp1_delay.closing_delay(DELAY_S).opener("CLOSED")
+    m = sp1_delay.mark()
+    sp1_delay.close().run(1000).stop()
+    assert sp1_delay.logs("Delayed action cancelled", m), sp1_delay.trace(m)
+    sp1_delay.close().run(2 * DELAY_S * 1000)
+    assert DOOR_PRESS not in sp1_delay.sent(m), sp1_delay.trace(m)
