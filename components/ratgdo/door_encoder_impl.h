@@ -8,6 +8,7 @@
 // set_timeout() and cancel_timeout().
 #if defined(RATGDO_DOOR_ENCODER_IMPL) && defined(RATGDO_USE_ENCODER)
 
+#include "door_control.h"
 #include "door_encoder.h"
 
 namespace esphome::ratgdo {
@@ -28,7 +29,7 @@ void DoorEncoder<Host>::encoder_received(const DoorState door_state)
     auto proto_state = this->host_()->protocol_door_state_;
 
     if (proto_state == DoorState::UNKNOWN) {
-        if constexpr (protocol_t<>::ENCODER_IS_ONLY_DOOR_SOURCE) {
+        if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
             // An end just learned, the first one too, is where the door rests, so a step from it
             // waits PROTOCOL_STALE_MS for more motion, as after sync() at a calibrated boot
             if (door_state == DoorState::OPEN || door_state == DoorState::CLOSED) {
@@ -54,9 +55,9 @@ void DoorEncoder<Host>::encoder_received(const DoorState door_state)
         this->host_()->encoder_motion_onset_ms_ = 0;
         if (Host::at_rest_(door_state)) {
             // An opener that reports its state reports its own ends, unless the door was moved by hand
-            if (protocol_t<>::ENCODER_IS_ONLY_DOOR_SOURCE || *this->host_()->manually_operated_state == ManuallyOperatedState::YES) {
+            if (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE || *this->host_()->manually_operated_state == ManuallyOperatedState::YES) {
                 this->host_()->set_resolved_door_state(door_state);
-                protocol_t<>::encoder_end_inferred(*this->host_(), door_state);
+                protocol_t<Host>::encoder_end_inferred(*this->host_(), door_state);
             }
         }
     }
@@ -82,10 +83,10 @@ void DoorEncoder<Host>::on_encoder_update(int16_t raw)
     if (delta == 0)
         return;
     this->host_()->encoder_sensor_->publish_state(static_cast<float>(raw));
-    protocol_t<>::encoder_step(*this->host_(), delta);
+    protocol_t<Host>::encoder_step(*this->host_(), delta);
 
     if (this->host_()->encoder_.step(delta, millis())) {
-        if constexpr (protocol_t<>::ENCODER_IS_ONLY_DOOR_SOURCE) {
+        if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
             if (this->host_()->door_pending_ != DoorPending::NONE && this->host_()->door_pending_ != DoorPending::STOP) {
                 // A command queued while the door was at rest kept a bounded expiry; now that the door
                 // moves (a STOP pulse can start a resting door), the stopped watchdog ends the move
@@ -102,7 +103,7 @@ void DoorEncoder<Host>::on_encoder_update(int16_t raw)
     }
 
     // As the only source, a calibration move reports motion too, so a Stop is accepted
-    const bool report_motion = protocol_t<>::ENCODER_IS_ONLY_DOOR_SOURCE || calibrated;
+    const bool report_motion = protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE || calibrated;
     // A step that arms the motion wait records where the door sat before it
     if (this->host_()->encoder_motion_onset_ms_ == 0) {
         this->host_()->encoder_.rest_at(static_cast<int16_t>(raw - delta));
@@ -113,7 +114,7 @@ void DoorEncoder<Host>::on_encoder_update(int16_t raw)
         const DoorState in_motion = this->host_()->encoder_.opening() ? DoorState::OPENING : DoorState::CLOSING;
 
         // Check if the door moved in the opposite direction from what was commanded
-        protocol_t<>::correct_direction(*this->host_(), in_motion);
+        protocol_t<Host>::correct_direction(*this->host_(), in_motion);
         this->encoder_received(in_motion);
     }
     // Back where the door sat, still shown at rest: the wait ends, so a move after it times from
@@ -131,7 +132,7 @@ template <typename Host>
 void DoorEncoder<Host>::check_encoder_stopped()
 {
     ESP_LOGI(TAG, "Encoder stopped: step=%d min=%d max=%d dir=%d", this->host_()->encoder_.count(), this->host_()->encoder_.min_count(), this->host_()->encoder_.max_count(), this->host_()->encoder_.direction());
-    if constexpr (protocol_t<>::ENCODER_IS_ONLY_DOOR_SOURCE) {
+    if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
         // The door is at rest, however it stopped (the wall button, even in a move's first steps): a
         // move's timer would now restart it. A move queued behind a STOP arms its own below
         this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
@@ -152,7 +153,7 @@ void DoorEncoder<Host>::check_encoder_stopped()
 
     // A stale intent from a previous ratgdo command must not trigger the wrong-direction correction
     // on a subsequent wall-control command
-    protocol_t<>::direction_intended(*this->host_(), 0);
+    protocol_t<Host>::direction_intended(*this->host_(), 0);
 
     const bool calibrating = !this->host_()->encoder_.ends_known();
     if (!moved || (calibrating && (stop_commanded || wobble))) {
@@ -243,14 +244,14 @@ void DoorEncoder<Host>::recalculate_encoder_state()
     // The encoder's state, not the opener's: an end it shows is read again
     const DoorState state = this->host_()->encoder_.end_here();
     this->host_()->received(state, false);
-    protocol_t<>::encoder_end_inferred(*this->host_(), state);
+    protocol_t<Host>::encoder_end_inferred(*this->host_(), state);
 }
 
 template <typename Host>
 void DoorEncoder<Host>::encoder_calibration_loaded(const RATGDOEncoderSettings& saved)
 {
     this->host_()->encoder_.load(saved);
-    protocol_t<>::encoder_calibration_loaded(*this->host_());
+    protocol_t<Host>::encoder_calibration_loaded(*this->host_());
 }
 
 } // namespace esphome::ratgdo
