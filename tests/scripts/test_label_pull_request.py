@@ -1,5 +1,6 @@
 """Tests for the script that labels a pull request by its type of change."""
 
+from datetime import UTC, datetime, timedelta
 import json
 from pathlib import Path
 
@@ -36,9 +37,11 @@ def github(monkeypatch):
                 "body": TEMPLATE,
                 "labels": [],
                 "head": {"sha": "abc"},
+                "updated_at": datetime.now(UTC).isoformat(),
             }
             self.calls: list[tuple[str, ...]] = []
             self.status: dict[str, str] = {}
+            self.query: tuple[str, ...] = ()
 
         def api(self, path: str, *args: str) -> str:
             if path == "statuses/abc":
@@ -46,7 +49,7 @@ def github(monkeypatch):
             elif path != "pulls":
                 self.calls.append((path, *args))
             else:
-                assert "head=someone:fix" in args
+                self.query = args
             return json.dumps([self.pull])
 
     fake = GitHub()
@@ -140,6 +143,25 @@ def test_asks_for_exactly_one_type(github, body: str | None, asks: str) -> None:
     assert github.status["state"] == "failure"
     assert asks in github.status["description"]
     assert len(github.status["description"]) <= 140  # GitHub's limit
+
+
+def test_reads_only_the_pull_requests_of_a_branch(github) -> None:
+    label_pull_request.main("someone:fix")
+    assert "head=someone:fix" in github.query
+
+
+def test_reads_every_open_pull_request_without_a_branch(github) -> None:
+    label_pull_request.main()
+    assert not any(arg.startswith("head=") for arg in github.query)
+    assert github.status["state"] == "failure"
+
+
+@pytest.mark.parametrize(("hours", "checked"), [(1, True), (3, False)])
+def test_the_hourly_pass_skips_older_ones(github, hours: int, checked: bool) -> None:
+    updated = datetime.now(UTC) - timedelta(hours=hours)
+    github.pull["updated_at"] = updated.isoformat()
+    label_pull_request.main(updated_hours=2)
+    assert bool(github.status) is checked
 
 
 def test_bots_pass_without_a_label(github) -> None:

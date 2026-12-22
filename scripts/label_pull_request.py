@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Label a pull request with the "Type of change" ticked in its description."""
 
+import argparse
+from datetime import UTC, datetime
 import json
+import math
 import re
 import subprocess
-import sys
 
 REPO = "ratgdo/esphome-ratgdo"
 
@@ -48,8 +50,8 @@ def problem_with(ticked: list[str]) -> str | None:
     return f'Tick only one "Type of change" in the description, not {", ".join(ticked)}'
 
 
-def label(pull: dict) -> None:
-    """Give a pull request the label of its type, and set the status of its newest commit."""
+def label(pull: dict) -> str:
+    """Give a pull request the label of its type, and set and return the status of its newest commit."""
     ticked = ticked_types(pull["body"] or "")
     is_bot = pull["user"]["type"] == "Bot"
     problem = None if is_bot else problem_with(ticked)
@@ -72,16 +74,25 @@ def label(pull: dict) -> None:
         "-f",
         f"description={description}",
     )
+    return description
 
 
-def main(head: str) -> None:
-    """Label the open pull requests from this branch, given as owner:branch."""
+def main(head: str | None = None, updated_hours: float = math.inf) -> None:
+    """Label the open pull requests: one branch's (owner:branch), or those updated lately."""
     # Read now, not from the event: the description may have changed since
-    for pull in json.loads(
-        api("pulls", "--method=GET", "-f", "state=open", "-f", f"head={head}")
-    ):
-        label(pull)
+    args = ["--method=GET", "--paginate", "-f", "state=open", "-F", "per_page=100"]
+    if head:
+        args += ["-f", f"head={head}"]
+    now = datetime.now(UTC)
+    for pull in json.loads(api("pulls", *args)):
+        age = now - datetime.fromisoformat(pull["updated_at"])
+        if age.total_seconds() <= updated_hours * 3600:
+            print(f"#{pull['number']}: {label(pull)}")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--head", help="only the pull requests from owner:branch")
+    parser.add_argument("--updated-hours", type=float, default=math.inf)
+    options = parser.parse_args()
+    main(options.head, options.updated_hours)

@@ -12,6 +12,9 @@ on:
   workflow_run:
     workflows: [PR event]
     types: [completed]
+  schedule:
+    - cron: '47 * * * *'  # catches "PR event" runs that were held for approval
+  workflow_dispatch:  # checks every open pull request
 
 permissions:
   contents: read
@@ -20,13 +23,15 @@ permissions:
 
 # One at a time per branch, so a run that read an older description cannot end last
 concurrency:
-  group: pr-type-label-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
+  group: pr-type-label-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   label:
     name: Label by type of change
-    if: github.repository == 'ratgdo/esphome-ratgdo' && github.event.workflow_run.event == 'pull_request'
+    if: >-
+      github.repository == 'ratgdo/esphome-ratgdo'
+      && (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout main
@@ -34,9 +39,22 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Label by type of change
+      - name: Label the pull request
+        if: github.event_name == 'workflow_run'
         env:
           GH_TOKEN: ${{ github.token }}
           # A fork's run does not name its pull request
           HEAD: ${{ github.event.workflow_run.head_repository.owner.login }}:${{ github.event.workflow_run.head_branch }}
-        run: python3 scripts/label_pull_request.py "$HEAD"
+        run: python3 scripts/label_pull_request.py --head "$HEAD"
+
+      - name: Label the pull requests updated in the last two hours
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/label_pull_request.py --updated-hours 2
+
+      - name: Label every open pull request
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/label_pull_request.py
