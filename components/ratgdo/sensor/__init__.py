@@ -19,7 +19,6 @@ from .. import (
     ratgdo_ns,
     register_ratgdo_child,
     unique_type_validator,
-    use_publisher,
     validate_hub_is_secplusv2,
 )
 
@@ -133,7 +132,7 @@ async def to_code(config):
 
     if sensor_type == CONF_DISTANCE:
         cg.add_define("RATGDO_USE_DISTANCE_SENSOR")
-        use_publisher(CONF_DISTANCE)
+        observe(CONF_DISTANCE)
         source = await cg.get_variable(config[CONF_DISTANCE_SENSOR_ID])
         var = await sensor.new_sensor(config, source)
         await cg.register_component(var, config)

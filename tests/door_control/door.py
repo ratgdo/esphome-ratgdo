@@ -265,6 +265,15 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_enum_name": ([ctypes.c_char_p, ctypes.c_int], ctypes.c_char_p),
         "dc_state": ([h], ctypes.c_int),
         "dc_position": ([h], ctypes.c_float),
+        "dc_position_subscribers": (
+            [
+                ctypes.POINTER(ctypes.c_float),
+                ctypes.c_int,
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_float),
+            ],
+            None,
+        ),
         "dc_motor_on": ([h], ctypes.c_int),
         "dc_set_durations": ([h, ctypes.c_float, ctypes.c_float], None),
         "dc_set_closing_delay": ([h, ctypes.c_uint32], None),
@@ -914,6 +923,15 @@ class Door:
     @property
     def manually_operated(self) -> bool:
         return bool(self.lib.dc_manually_operated(self.h))
+
+    def position_subscribers(self, *positions: float) -> list[tuple[int, float]]:
+        """Two door_state subscribers while the door goes through positions, as in the firmware:
+        how often each ran and the position it read last.
+        """
+        calls, seen = (ctypes.c_int * 2)(), (ctypes.c_float * 2)()
+        values = (ctypes.c_float * len(positions))(*positions)
+        self.lib.dc_position_subscribers(values, len(positions), calls, seen)
+        return list(zip(calls, seen, strict=True))
 
     def duration(self, closing: bool = False) -> float:
         return self.lib.dc_duration(self.h, int(closing))

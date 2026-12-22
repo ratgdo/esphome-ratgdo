@@ -537,9 +537,9 @@ namespace ratgdo {
         single_observable<uint16_t> ttc_countdown { TTC_SECONDS_UNKNOWN };
 #endif
         observable<float, 0> door_position { DOOR_POSITION_UNKNOWN };
-        observable<DoorActionDelayed, 0> door_action_delayed { DoorActionDelayed::NO };
+        single_observable<DoorActionDelayed, false> door_action_delayed { DoorActionDelayed::NO };
 #ifdef RATGDO_USE_ENCODER
-        observable<ManuallyOperatedState, 0> manually_operated_state { ManuallyOperatedState::NO };
+        single_observable<ManuallyOperatedState, false> manually_operated_state { ManuallyOperatedState::NO };
 #endif
         unsigned long door_start_moving { 0 };
         float door_start_position { DOOR_POSITION_UNKNOWN };
@@ -947,6 +947,29 @@ const char* dc_enum_name(const char* type, int value)
 }
 int dc_state(FakeHost* h) { return static_cast<int>(*h->door_state); }
 float dc_position(FakeHost* h) { return *h->door_position; }
+// RATGDOComponent's door_state and door_position: two subscribers of the state read the position, which
+// goes through positions[0..n). calls and seen: per subscriber, how often it ran and what it read last
+void dc_position_subscribers(const float* positions, int n, int* calls, float* seen)
+{
+    using namespace esphome::ratgdo;
+    observable<DoorState, 2> state { DoorState::UNKNOWN };
+    companion_value<float, decltype(state)> position { DOOR_POSITION_UNKNOWN, state };
+    struct Reader {
+        const decltype(position)& position;
+        int calls;
+        float seen;
+    } readers[] { { position, 0, 0 }, { position, 0, 0 } };
+    for (Reader& reader : readers) {
+        state.subscribe([r = &reader](DoorState) { r->calls++; r->seen = *r->position; });
+    }
+    for (int i = 0; i < n; i++) {
+        position = positions[i];
+    }
+    for (int i = 0; i < 2; i++) {
+        calls[i] = readers[i].calls;
+        seen[i] = readers[i].seen;
+    }
+}
 // The motor sensor: 1 while it shows the motor on
 int dc_motor_on(FakeHost* h) { return *h->motor_state == esphome::ratgdo::MotorState::ON; }
 void dc_set_durations(FakeHost* h, float opening, float closing)

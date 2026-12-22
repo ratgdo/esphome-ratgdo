@@ -8,9 +8,9 @@ from .. import (
     RATGDO_CLIENT_SCHMEA,
     VEHICLE_ARRIVING_PUBLISHER,
     has_vehicle_sensors,
+    observe,
     ratgdo_ns,
     register_ratgdo_child,
-    use_publisher,
 )
 
 CONF_RTTTL = "rtttl"
@@ -56,11 +56,11 @@ async def to_code(config):
                 VEHICLE_ARRIVING_PUBLISHER.param("state")
             ),
         )
-        use_publisher("vehicle_arriving")
+        observe("vehicle_arriving")
     DOOR_ACTION_DELAYED_PUBLISHER.add(
         hub,
         parent_ref(var).on_door_action_delayed(
             DOOR_ACTION_DELAYED_PUBLISHER.param("state")
         ),
     )
-    use_publisher("door_action_delayed")
+    observe("door_action_delayed")
