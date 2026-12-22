@@ -27,6 +27,8 @@ if says == "download":
 if says == "slow":
     (config.parent / "pid").write_text(str(os.getpid()))
     time.sleep(60)
+if says == "lost":
+    sys.exit()
 if says != "good":
     sys.exit(1)
 image = config.with_suffix(".bin")
@@ -94,6 +96,22 @@ def test_a_build_that_downloads_is_stopped(bench):
     code, out = bench.build(fetches="download")
     assert code == 1
     assert "rc=download" in out
+
+
+def test_an_image_that_cannot_be_read_fails_and_the_next_one_builds(bench):
+    code, _ = bench.build(lost="lost", image="good")
+    assert code == 1
+    code, out = bench.chain("lost:1", "image:1")
+    assert "step lost FAILED: its build failed (rc=no image:" in out
+    assert flashed(bench) == ["image"]
+
+
+def test_the_flash_log_keeps_every_step(bench):
+    bench.build(image="good")
+    bench.chain("image:1")
+    bench.chain("image:1")
+    log = (bench.path / "out/image-flash.log").read_text()
+    assert log.splitlines() == ["== flash", "== capture"]
 
 
 def test_a_missing_result_ends_at_the_timeout(bench):

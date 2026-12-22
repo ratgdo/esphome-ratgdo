@@ -146,9 +146,9 @@ void FakeSecplus2::save_door_()
     // Not in the reply path: the flash write holds the loop for some ms
     this->set_timeout("save", 1000, [this]() {
         if (this->moving_ != 0)
-            return;
-        this->door_pref_.save(&this->door_);
-        global_preferences->sync();
+            return; // saved again where it stops
+        if (!this->door_pref_.save(&this->door_) || !global_preferences->sync())
+            ESP_LOGW(TAG, "door state not saved; a reset brings back an older one");
     });
 }
 

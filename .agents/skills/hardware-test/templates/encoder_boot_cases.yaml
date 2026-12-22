@@ -3,7 +3,7 @@
 # The board plays the door and restarts itself, so nothing depends on Wi-Fi; capture 12 minutes of serial.
 # Boots 1 to 4 start with a calibration saved at CLOSED, at OPEN, partway and, as if the door had moved with
 # the power off, outside the ends. Read each boot's "loaded cal" and "[boot] SNAP" lines (recipes.md,
-# "Encoder boot cases"). The last line is "[boot] BOOT CASES DONE". Never add this to a build for a board on a
+# "Encoder boot cases"). The last line is "[boot] BOOT CASES DONE", or BOOT CASES FAILED. Never add this to a build for a board on a
 # real opener.
 globals:
   - id: boot_case
@@ -88,11 +88,16 @@ script:
                 };
                 esphome::ratgdo::RATGDOEncoderSettings s;
                 if (!Peek::pref(id(${id_prefix})).load(&s)) {
-                  ESP_LOGE("boot", "no saved calibration to change");
+                  ESP_LOGE("boot", "BOOT CASES FAILED: no saved calibration to change");
+                  id(boot_cases).stop();
                   return;
                 }
                 s.last = s.min - 5;
-                Peek::pref(id(${id_prefix})).save(&s);
+                if (!Peek::pref(id(${id_prefix})).save(&s)) {
+                  ESP_LOGE("boot", "BOOT CASES FAILED: the changed calibration was not saved");
+                  id(boot_cases).stop();
+                  return;
+                }
                 ESP_LOGI("boot", "saved count set to %d, outside %d to %d", (int) s.last, (int) s.min, (int) s.max);
       - if:
           condition:

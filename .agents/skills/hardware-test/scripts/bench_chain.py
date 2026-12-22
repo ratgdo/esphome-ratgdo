@@ -102,9 +102,13 @@ def build(args: argparse.Namespace) -> list[str]:
             )
         result = {"rc": code, "config": str(config)}
         if code == 0:
-            image = built_image(config)
-            result |= {"image": str(image), "sha256": sha256(image)}
-        else:
+            try:
+                image = built_image(config)
+                result |= {"image": str(image), "sha256": sha256(image)}
+            except (OSError, KeyError, ValueError) as err:
+                # Still a result: a waiting chain would otherwise wait out its limit
+                code = result["rc"] = f"no image: {err!r}"
+        if code != 0:
             failed.append(name)
         # Renamed into place, so a waiting chain never reads half a result
         partial = args.dir / f"{name}.result.part"
@@ -131,7 +135,9 @@ def wait_for_image(directory: Path, name: str, seconds: float) -> dict:
 
 
 def call(command: list[str], log: Path, timeout: float, what: str) -> None:
-    with open(log, "wb") as out:
+    with open(log, "ab") as out:
+        out.write(f"== {what}\n".encode())
+        out.flush()
         try:
             code = subprocess.run(
                 command,
@@ -149,6 +155,7 @@ def call(command: list[str], log: Path, timeout: float, what: str) -> None:
 def run_step(args: argparse.Namespace, erase: bool, name: str, seconds: int) -> None:
     result = wait_for_image(args.dir, name, args.wait)
     log = args.dir / f"{name}-flash.log"
+    log.unlink(missing_ok=True)
     if erase:
         esptool = [sys.executable, "-m", "esptool", "--port", args.port, "erase-flash"]
         call(esptool, log, 300, "erase")

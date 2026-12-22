@@ -26,6 +26,7 @@ import argparse
 import asyncio
 import contextlib
 import re
+import time
 
 from _api import (
     RunFailed,
@@ -216,14 +217,13 @@ async def run(args: argparse.Namespace, ev) -> None:
             return False
         return True
 
-    async def report(state, on_time=False):
+    async def report(state, toggled_at=None):
         """Give the fake a new status and wait until it logs that it took it."""
-        loop = asyncio.get_running_loop()
-        at, sent = len(applied), loop.time()
+        at = len(applied)
         await execute(fake, set_status, {"door": CODES[state]})
         if not await wait_until(lambda: CODES[state] in applied[at:], APPLY_WAIT):
             problems.append(f"the fake never logged that it took {state}")
-        elif on_time and (took := loop.time() - sent) > LATE:
+        elif toggled_at is not None and (took := time.monotonic() - toggled_at) > LATE:
             problems.append(
                 f"the fake took {state} {took:.1f} s after its toggle, too close to ratgdo's 2 s wait"
             )
@@ -253,6 +253,7 @@ async def run(args: argparse.Namespace, ev) -> None:
         door["timer"] = background(travel())
 
     async def on_toggle(press):
+        toggled_at = time.monotonic()
         if not reply:
             ev(f"FAKE toggle ignored (state {door['state']})")
             return
@@ -267,7 +268,7 @@ async def run(args: argparse.Namespace, ev) -> None:
             # The model changes now; the opener reports it LAG s later
             ev(f"FAKE door={nxt}, reported in {LAG} s")
             await asyncio.sleep(LAG)
-        await report(nxt, on_time=True)
+        await report(nxt, toggled_at)
 
     def fake_log(m):
         t = log_text(m)

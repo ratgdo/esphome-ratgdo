@@ -1977,13 +1977,14 @@ def test_the_closed_case_gives_a_verdict(tmp_path, capsys, monkeypatch, case, wo
 
 
 def run_verdicts(tmp_path, monkeypatch, cases):
-    """run_list() over cases that give the verdict they name; "drop" raises. Returns (exit code, log)."""
+    """run_list() over cases that give the verdict they name; "drop" raises, "silent" and helpers give none. Returns (exit code, log)."""
     run = new_run(tmp_path)
 
     async def run_case(case):
         if case == "drop":
             raise OSError("the network went away")
-        run.verdicts.append((case, case.upper()))
+        if case in ("pass", "fail", "invalid"):
+            run.verdicts.append((case, case.upper()))
 
     async def no_sleep(seconds):
         return None
@@ -2009,6 +2010,9 @@ def run_verdicts(tmp_path, monkeypatch, cases):
         (["pass", "fail"], 1, "END FAIL: fail=FAIL"),
         (["invalid", "fail"], 1, "END FAIL: invalid=INVALID fail=FAIL"),
         (["invalid", "pass"], 1, "END incomplete: invalid=INVALID"),
+        (["pass", "restart", "sleep5"], 0, "END 1 verdicts, all PASS"),
+        (["pass", "silent"], 1, "END incomplete: silent=no verdict"),
+        (["query"], 1, "END incomplete: no case gave a verdict"),
         (["pass", "drop", "pass"], 1, "END incomplete: cut off by OSError"),
     ],
 )

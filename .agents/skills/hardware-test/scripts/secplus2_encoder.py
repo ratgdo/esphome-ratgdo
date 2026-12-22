@@ -1795,8 +1795,11 @@ class Run:
         self.mark(f"CASE {name} setup off_steps={off_steps} saved={saved}")
         if saved:
             if self.cal is None:
-                self.mark(
-                    f"VERDICT {name}: INVALID (no calibrated range; run calib first)"
+                self.verdict(
+                    name,
+                    len(self.events),
+                    None,
+                    "(no calibrated range; run calib first)",
                 )
                 return
             if min_cal is None:
@@ -1833,8 +1836,11 @@ class Run:
                 "ok": 1,
             }
             if got != want:
-                self.mark(
-                    f"VERDICT {name}: INVALID (set_saved_encoder not confirmed: got {got}, want {want})"
+                self.verdict(
+                    name,
+                    len(self.events),
+                    None,
+                    f"(set_saved_encoder not confirmed: got {got}, want {want})",
                 )
                 return
             await asyncio.sleep(1.5)
@@ -2040,20 +2046,29 @@ async def run_cases(r: Run, args: argparse.Namespace) -> None:
     await run_list(r, args.cases)
 
 
+# Cases that only set something up and give no verdict
+HELPER = re.compile(r"query|restart|sleep.*")
+
+
 async def run_list(r: Run, cases: list[str]) -> None:
     """The cases in order; exit 1 unless every verdict is PASS, naming the cases a cut-off run never finished."""
     for i, case in enumerate(cases):
+        before = len(r.verdicts)
         try:
             await r.run_case(case)
         except BaseException:
             r.mark(f"never finished: {' '.join(cases[i:])}")
             raise
+        if len(r.verdicts) == before and not HELPER.fullmatch(case):
+            r.verdicts.append((case, "no verdict"))
     bad = [f"{name}={word}" for name, word in r.verdicts if word != "PASS"]
     await asyncio.sleep(1)
     if bad:
         # INVALID proves nothing either way, so a run with no FAIL among its verdicts is incomplete
         failed = any(word == "FAIL" for _, word in r.verdicts)
         raise RunFailed(f"{'FAIL' if failed else 'incomplete'}: {' '.join(bad)}")
+    if not r.verdicts:
+        raise RunFailed("incomplete: no case gave a verdict")
     r.mark(f"END {len(r.verdicts)} verdicts, all PASS")
 
 
