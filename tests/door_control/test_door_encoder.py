@@ -31,7 +31,7 @@ def boards(names: tuple[str, ...]) -> pytest.MarkDecorator:
 
 def dropped(d: Door, state: str) -> bool:
     """DoorControl takes in a door state: whether it is not to be shown."""
-    return bool(d.lib.de_report_dropped(d.h, d.state_names.index(state)))
+    return bool(d.lib.de_report_received(d.h, d.state_names.index(state)))
 
 
 def press(d: Door, action: str) -> None:
@@ -246,6 +246,8 @@ def test_a_step_and_one_back_is_a_wobble(dc: Door) -> None:
 
 
 @boards(OPENER_REPORTS)
-def test_an_opener_that_reports_says_when_a_move_starts(door: Door) -> None:
+def test_the_encoder_does_not_say_a_move_starts_where_the_opener_reports_it(
+    door: Door,
+) -> None:
     door.calibrated(at=50).received("STOPPED").steps(2, +1, 200)
     assert not door.lib.de_move_starting(door.h)

@@ -691,7 +691,7 @@ namespace ratgdo {
         }
 
         // What DoorControl asks DoorEncoder, for test_door_encoder.py
-        using DoorEncoder<FakeHost>::report_dropped_;
+        using DoorEncoder<FakeHost>::report_received_;
         using DoorEncoder<FakeHost>::move_times_;
         using DoorEncoder<FakeHost>::position_measured_;
         using DoorEncoder<FakeHost>::stop_wait_ms_;
@@ -885,7 +885,7 @@ const char* dc_events()
 }
 
 // What DoorControl asks DoorEncoder, on a board with an encoder or without
-int de_report_dropped(FakeHost* h, int state) { return h->report_dropped_(static_cast<DoorState>(state)); }
+int de_report_received(FakeHost* h, int state) { return h->report_received_(static_cast<DoorState>(state)); }
 uint32_t de_move_began(FakeHost* h, uint32_t now) { return h->move_times_(now).began_ms; }
 uint32_t de_move_arrived(FakeHost* h, uint32_t now) { return h->move_times_(now).arrived_ms; }
 int de_position_measured(FakeHost* h) { return h->position_measured_(); }

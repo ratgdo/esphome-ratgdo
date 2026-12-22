@@ -360,7 +360,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_enc_min_cal": ([h], ctypes.c_int),
         "dc_enc_max_cal": ([h], ctypes.c_int),
         "dc_manually_operated": ([h], ctypes.c_int),
-        "de_report_dropped": ([h, ctypes.c_int], ctypes.c_int),
+        "de_report_received": ([h, ctypes.c_int], ctypes.c_int),
         "de_move_began": ([h, ctypes.c_uint32], ctypes.c_uint32),
         "de_move_arrived": ([h, ctypes.c_uint32], ctypes.c_uint32),
         "de_position_measured": ([h], ctypes.c_int),

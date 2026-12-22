@@ -23,6 +23,9 @@ protected:
     Host* host_() { return static_cast<Host*>(this); }
 };
 
+// stop_wait_ms_()'s answer for no time to set: the wait ends with the move
+static constexpr uint32_t STOP_WAIT_ENDS_WITH_MOVE = 0;
+
 // The times of the move a door state begins or ends: when it began, and when it arrived
 struct MoveTimes {
     uint32_t began_ms;
@@ -55,15 +58,17 @@ public:
 
 protected:
     // What DoorControl asks, or tells it
-    // A door state arrived: true when it is not to be shown, as the encoder sees the door moved by hand
-    inline bool ESPHOME_ALWAYS_INLINE report_dropped_(DoorState door_state);
+    // A door state arrived: records it, and ends the wait for motion and the mark that the door is moved
+    // by hand, unless it repeats an old state at rest that the encoder does not show. Returns whether
+    // to drop it: that mark still stands
+    inline bool ESPHOME_ALWAYS_INLINE report_received_(DoorState door_state);
     // For a door state taken at now
     inline MoveTimes ESPHOME_ALWAYS_INLINE move_times_(uint32_t now);
     // The count gives the door's position: none is estimated from the time a move takes
     bool position_measured_() { return this->host_()->encoder_sensor_ != nullptr; }
     // How long what waits behind a STOP waits for the door to stop, given the time the opener has to
-    // answer it. 0 for no time to set: the door moves, and the stopped watchdog
-    // (check_encoder_stopped()) ends the wait with the move
+    // answer it. STOP_WAIT_ENDS_WITH_MOVE while the door moves: the stopped watchdog
+    // (check_encoder_stopped()) ends the wait
     inline uint32_t ESPHOME_ALWAYS_INLINE stop_wait_ms_(uint32_t answer_ms);
     // A door command went out, after any closing delay, busy line or press before it
     void press_sent_(DoorAction action);
@@ -83,7 +88,7 @@ inline constexpr bool ENCODER_FITTED = false;
 template <typename Host>
 class DoorEncoder : public DoorHost<Host> {
 protected:
-    static constexpr bool report_dropped_(DoorState) { return false; }
+    static constexpr bool report_received_(DoorState) { return false; }
     static constexpr MoveTimes move_times_(uint32_t now) { return { now, now }; }
     static constexpr bool position_measured_() { return false; }
     static constexpr uint32_t stop_wait_ms_(uint32_t answer_ms) { return answer_ms; }

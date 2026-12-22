@@ -22,7 +22,7 @@ static constexpr uint32_t PROTOCOL_STALE_MS = 500;
 static constexpr int16_t ENC_MOTION_MIN_STEPS = 2;
 
 template <typename Host>
-bool DoorEncoder<Host>::report_dropped_(DoorState door_state)
+bool DoorEncoder<Host>::report_received_(DoorState door_state)
 {
     const bool changed = this->host_()->protocol_door_state_ != door_state;
     this->host_()->protocol_door_state_ = door_state;
@@ -66,7 +66,7 @@ uint32_t DoorEncoder<Host>::stop_wait_ms_(uint32_t answer_ms)
             if (this->host_()->door_pending_ != DoorPending::STOP && this->host_()->encoder_.moving()) {
                 // The stopped watchdog always ends a move, however long the door coasts. With no move
                 // under way (the opener ignored the command) nothing will fire it: keep the expiry
-                return 0;
+                return STOP_WAIT_ENDS_WITH_MOVE;
             }
             // Not re-armed by later steps: a door restarted from the wall can be stopped again
             return answer_ms + this->host_()->encoder_.stopped_wait_ms();

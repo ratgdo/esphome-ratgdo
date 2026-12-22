@@ -37,7 +37,7 @@ template <typename Host>
 void DoorControl<Host>::received(const DoorState reported, bool from_opener)
 {
     const DoorState door_state = protocol_t<Host>::door_state_received(*this->host_(), reported, from_opener);
-    if (this->report_dropped_(door_state)) {
+    if (this->report_received_(door_state)) {
         return;
     }
     this->set_resolved_door_state(door_state);
@@ -179,8 +179,7 @@ void DoorControl<Host>::arm_pending_expiry_()
         expiry_ms = DOOR_STATE_CALLBACK_TIMEOUT;
     }
     expiry_ms = this->stop_wait_ms_(expiry_ms);
-    if (expiry_ms == 0) {
-        // Whatever ends the move ends the wait
+    if (expiry_ms == STOP_WAIT_ENDS_WITH_MOVE) {
         this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
         return;
     }
