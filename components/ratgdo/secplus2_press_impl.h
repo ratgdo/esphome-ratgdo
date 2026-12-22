@@ -4,7 +4,7 @@
 // sent, and whether a report answered it), whether the door was seen leaving CLOSED, and the status
 // read after an end only the encoder showed.
 // DoorControl asks it through the hooks in secplus2_door.h; these definitions are
-// compiled once, with DoorControl's, by ratgdo.cpp, which defines RATGDO_SECPLUS2_PRESS_IMPL and
+// compiled once, with DoorControl's, by door_control.cpp, which defines RATGDO_SECPLUS2_PRESS_IMPL and
 // supplies TAG (the guard keeps them out of ESPHome's main.cpp). Door is the RATGDOComponent the
 // press belongs to (the tests' FakeHost): its door state, flags_, door_press_ and pending command,
 // reached as Secplus2Door is its friend.

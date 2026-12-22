@@ -1,5 +1,5 @@
 #pragma once
-// Definitions of DoorControl (door_control.h). Compiled once, by ratgdo.cpp, which defines
+// Definitions of DoorControl (door_control.h). Compiled once, by door_control.cpp, which defines
 // RATGDO_DOOR_CONTROL_IMPL and has TAG, the scheduler IDs and the logging macros in scope.
 // ESPHome includes every component header in main.cpp, where none of these exist, so without the
 // define this file is empty.
