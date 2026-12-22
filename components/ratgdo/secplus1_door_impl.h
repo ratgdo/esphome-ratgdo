@@ -101,11 +101,7 @@ void Secplus1Door<Host>::door_action(DoorAction action)
                 if (s == DoorState::CLOSING) {
                     // this changes direction of the door on some openers, on others it stops it
                     door.toggle_door();
-                    door.on_door_state([](Secplus1Door& door, DoorState s) {
-                        if (s == DoorState::STOPPED) {
-                            door.toggle_door();
-                        }
-                    });
+                    door.on_door_state(toggle_if_stopped_);
                 }
             });
         }
@@ -148,15 +144,11 @@ void Secplus1Door<Host>::close_from_(DoorState door_state)
     this->toggle_door();
     if (door_state == DoorState::OPENING) {
         // that toggle stops the door: another is needed to close it
-        this->on_door_state([](Secplus1Door& door, DoorState s) {
-            if (s == DoorState::STOPPED) {
-                door.toggle_door();
-            }
-        });
+        this->on_door_state(toggle_if_stopped_);
     } else if (door_state == DoorState::STOPPED) {
         // it opens a door that was stopped on its way down
         this->on_door_state([](Secplus1Door& door, DoorState s) {
-            if (s == DoorState::OPENING) {
+            if (opening_or_open(s)) {
                 door.close_from_(s);
             }
         });
@@ -199,6 +191,9 @@ bool Secplus1Door<Host>::light_settling()
 template <typename Host>
 void Secplus1Door<Host>::toggle_door()
 {
+    if (state_at_rest(this->host_()->door_state)) {
+        this->set_door_moving(true);
+    }
     const bool still_waiting = this->door_press_ == DoorPress::CANCELLED;
     this->door_press_ = DoorPress::QUEUED;
     if (still_waiting) {
@@ -207,9 +202,6 @@ void Secplus1Door<Host>::toggle_door()
     this->host_()->enqueue_transmit(CommandType::TOGGLE_DOOR_PRESS);
     if (!this->host_()->flags_.is_0x37_panel) {
         this->host_()->enqueue_transmit(CommandType::QUERY_DOOR_STATUS, millis() + 600);
-    }
-    if (state_at_rest(this->host_()->door_state)) {
-        this->set_door_moving(true);
     }
 }
 

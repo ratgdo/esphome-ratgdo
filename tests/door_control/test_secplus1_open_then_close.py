@@ -47,9 +47,11 @@ class ToggleOpener(FakeOpener):
 
     def run(self, ms: int, *, busy: bool = False) -> ToggleOpener:
         for _ in range(ms // BUS_STEP):
-            self.bus(BUS_STEP, busy=busy)
             self.ms += BUS_STEP
-            if self.ms % POLL_MS == 0:
+            polled = self.ms % POLL_MS == 0
+            # The poll's bytes keep the bus busy up to the report
+            self.bus(BUS_STEP, busy=busy or polled)
+            if polled:
                 self._answer("38", self.sp1.now)
         return self
 
@@ -72,6 +74,16 @@ class HeldPressOpener(ToggleOpener):
         if not (pressed and self.held):
             super()._answer(byte, now)
         self.held = pressed or (self.held and byte != DOOR_RELEASE)
+
+
+class ReversingOpener(ToggleOpener):
+    """A toggle while closing opens the door instead of stopping it, as some openers do."""
+
+    def _toggle(self, now: int) -> None:
+        closing = self.state == "CLOSING"
+        super()._toggle(now)
+        if closing:
+            super()._toggle(now)
 
 
 # Under either reading of a second press, one press must do
@@ -278,3 +290,69 @@ def test_cancelled_light_and_door_presses_keep_the_0x37_lock_press_gate(
     assert sp1.sent(m) == [], sp1.trace(m)
     sp1.rx(0x37)
     assert sp1.sent(m) == ["34"], sp1.trace(m)
+
+
+def test_close_after_the_opens_second_toggle_reversed_the_door(sp1: Door) -> None:
+    """Not reported yet: the Close waits for the report, then stops the door and closes it."""
+    opener = ReversingOpener(sp1)
+    sp1.open()
+    opener.run(POLL_MS + 100)
+    opener.expect("OPENING", "STOPPED", presses=2)
+    sp1.close()
+    opener.run(3 * TRAVEL_MS)
+    assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)
+
+
+def test_close_at_closing_after_the_opens_second_toggle_reversed_the_door(
+    sp1: Door,
+) -> None:
+    """The door still reads CLOSING, and is opening."""
+    opener = ReversingOpener(sp1)
+    sp1.open()
+    opener.run(100).run(2 * POLL_MS, busy=True).run(100)
+    opener.expect("OPENING", "CLOSING", presses=2)
+    sp1.close()
+    opener.run(3 * TRAVEL_MS)
+    assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)
+
+
+class NearOpenOpener(ToggleOpener):
+    """Stopped a fraction of a step below the open limit: it gets there before the next poll."""
+
+    def _gap(self) -> int:
+        return 100 if self.position == FULL - 1 else super()._gap()
+
+
+def test_close_closes_a_door_that_reached_open_before_the_next_report(
+    sp1: Door,
+) -> None:
+    """Stopped on its way down just below the open limit: the toggle opens it all the way."""
+    opener = NearOpenOpener(sp1, last_direction=-1)
+    opener.position = FULL - 1
+    sp1.close()
+    opener.run(3 * TRAVEL_MS)
+    assert "OPENING" not in sp1.states(opener.mark), sp1.trace(opener.mark)
+    assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)
+
+
+def test_open_after_a_close_calls_off_the_closes_waiting_stop(sp1: Door) -> None:
+    """The Close's first toggle opened the door, and a busy bus holds the one to stop it."""
+    opener = ToggleOpener(sp1, last_direction=-1)
+    sp1.close()
+    opener.run(100).run(2 * POLL_MS, busy=True)
+    opener.expect("OPENING", "OPENING", presses=1)
+    sp1.open()
+    opener.run(3 * TRAVEL_MS)
+    assert (opener.state, sp1.state) == ("OPEN", "OPEN"), sp1.trace(opener.mark)
+    assert opener.presses == 1, sp1.trace(opener.mark)
+
+
+def test_close_that_reuses_the_opens_waiting_press_polls_for_the_move(
+    sp1: Door,
+) -> None:
+    """Behind a 0x37 panel a STOPPED report ends the status polls for a move while the press still
+    waits; the Close that takes the press over needs them again."""
+    sp1.panel_0x37().opener("STOPPED").open().run(100, busy=True).opener("STOPPED")
+    assert not sp1.door_moving
+    sp1.close()
+    assert sp1.door_moving

@@ -131,6 +131,7 @@ REJECTS(StateChangingWrongArgs, "door_state_changing() must take (Door&, DoorSta
 REJECTS(StateChangingStateMutableRef, "door_state_changing() must take the state by value or const reference", static void door_state_changing(auto&, DoorState&, uint32_t) { });
 REJECTS(StateChangingNowMutableRef, "door_state_changing() must take now by value or const reference", static void door_state_changing(auto&, DoorState, uint32_t&) { });
 REJECTS(RestoredAtBootWrongArgs, "restored_at_boot() must take (Door&, bool)", static void restored_at_boot(auto&) { });
+REJECTS(ClosesWithoutSensorsExtraArg, "closes_without_sensors() must take nothing", static constexpr bool closes_without_sensors(DoorAction) { return false; });
 REJECTS(CancelQueuedExtraArg, "cancel_queued_door_commands() must take nothing", DoorAction cancel_queued_door_commands(DoorAction) { return DoorAction::UNKNOWN; });
 REJECTS(RestoredAtBootMutableRef, "restored_at_boot() must take maybe_closed by value or const reference", static void restored_at_boot(auto&, bool&) { });
 REJECTS(EndInferredMutableRef, "encoder_end_inferred() must take the state by value or const reference", static void encoder_end_inferred(auto&, DoorState&) { });

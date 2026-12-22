@@ -87,10 +87,15 @@ public:
     // A toggle sequence may still be under way
     void door_press_skipped()
     {
+        // Only a Close is skipped at CLOSING and only an Open at OPENING: a toggle of the command
+        // before can still turn the door
         if (this->host_()->door_state == DoorState::CLOSING) {
-            this->close_(); // only a Close is skipped here: a toggle of the Open's can still turn the door
-        } else {
-            this->drop_sequence();
+            this->close_();
+            return;
+        }
+        this->drop_sequence();
+        if (this->host_()->door_state == DoorState::OPENING) {
+            this->cancel_door_press_();
         }
     }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
@@ -194,6 +199,13 @@ protected:
     template <typename Door>
     static void publish_obstruction_sources_(Door& door);
     void toggle_door();
+    // For on_door_state(): the next toggle of a sequence that has just stopped the door
+    static void toggle_if_stopped_(Secplus1Door& door, DoorState s)
+    {
+        if (s == DoorState::STOPPED) {
+            door.toggle_door();
+        }
+    }
     // Calls off a door press that has not gone out; true when there was one
     bool cancel_door_press_()
     {
