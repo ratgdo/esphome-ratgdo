@@ -78,7 +78,7 @@ public:
     template <typename Door>
     static void encoder_end_inferred(Door&, DoorState) { }
     // Without an encoder nothing shows what a press does, so the press is planned from the last
-    // state (definitions in dry_contact_presses_impl.h, compiled with DoorControl's by ratgdo.cpp)
+    // state (definitions in dry_contact_presses_impl.h, compiled with DoorControl's by door_control.cpp)
     template <typename Door>
     static inline bool ESPHOME_ALWAYS_INLINE multi_press(Door& door, DoorAction command, DoorAction press)
     {

@@ -66,7 +66,7 @@ static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING, "a l
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
 // Secplus1 on the device. The state still lives in Host, apart from the light settle state. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp;
-// the obstruction sources' are in secplus1_obstruction_impl.h, compiled once in ratgdo.cpp.
+// the obstruction sources' are in secplus1_obstruction_impl.h, compiled once in door_control.cpp.
 template <typename Host>
 class Secplus1Door : public SecplusSharedHooks {
 public:
@@ -114,9 +114,15 @@ public:
     // The hooks Security+ 1.0 and 2.0 answer alike: SecplusSharedHooks (secplus_door.h)
     // Security+ 1.0 shows OBSTRUCTED when the beam pin or the opener's fresh answer to the wall
     // panel's 0x39 poll says so, CLEAR when both clear (secplus1_obstruction_impl.h)
-    // The opener's answer ages out
+    // The opener's answer ages out once its polls stop
     template <typename Door>
-    static inline void ESPHOME_ALWAYS_INLINE obstruction_checked(Door& door, uint32_t now);
+    static inline void ESPHOME_ALWAYS_INLINE obstruction_checked(Door& door, uint32_t now)
+    {
+        // Its age wraps in 16 bits after 65 s; checked every OBSTRUCTION_CHECK_PERIOD, long before
+        if (door.flags_.obstruction_opener && static_cast<uint16_t>(now - door.obstruction_opener_ms_) >= OPENER_FRESH_MS) {
+            drop_opener_obstruction(door);
+        }
+    }
     template <typename Door>
     static inline ObstructionState ESPHOME_ALWAYS_INLINE pin_obstruction_state(Door& door, bool obstructed);
 

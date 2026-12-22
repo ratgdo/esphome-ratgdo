@@ -1,7 +1,7 @@
 #pragma once
 
 // Secplus1Door's obstruction sources: the beam pin and the opener's answer to the wall panel's 0x39
-// poll, shown together. These definitions are compiled once, with DoorControl's, by ratgdo.cpp, which
+// poll, shown together. These definitions are compiled once, with DoorControl's, by door_control.cpp, which
 // defines RATGDO_SECPLUS1_OBSTRUCTION_IMPL (the guard keeps them out of ESPHome's main.cpp).
 // Door is the RATGDOComponent the readings belong to (the tests' FakeHost), reached as Secplus1Door
 // is its friend. It keeps obstruction_opener_ms_ and the obstruction_pin and obstruction_opener flags_.
@@ -11,17 +11,6 @@
 #include "secplus1_door.h"
 
 namespace esphome::ratgdo::secplus1 {
-
-template <typename Host>
-template <typename Door>
-void Secplus1Door<Host>::obstruction_checked(Door& door, uint32_t now)
-{
-    // The opener's answer ages out once its polls stop. 16 bits wrap after 65 s; checked every
-    // OBSTRUCTION_CHECK_PERIOD, long before
-    if (door.flags_.obstruction_opener && static_cast<uint16_t>(now - door.obstruction_opener_ms_) >= OPENER_FRESH_MS) {
-        drop_opener_obstruction(door);
-    }
-}
 
 template <typename Host>
 template <typename Door>

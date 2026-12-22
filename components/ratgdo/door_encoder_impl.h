@@ -1,6 +1,6 @@
 #pragma once
 // Definitions of DoorEncoder (door_encoder.h), for a board with an encoder. Compiled once, with
-// DoorControl's, by ratgdo.cpp, which defines RATGDO_DOOR_ENCODER_IMPL (the guard keeps them out of
+// DoorControl's, by door_control.cpp, which defines RATGDO_DOOR_ENCODER_IMPL (the guard keeps them out of
 // ESPHome's main.cpp).
 //
 // Besides Host, the code uses the names from outside it that door_control_impl.h lists. Through Host it
@@ -331,14 +331,6 @@ bool DoorEncoder<Host>::encoder_sync()
         ESP_LOGD(TAG, "Encoder not yet calibrated; door state unknown");
     }
     return true;
-}
-
-template <typename Host>
-void DoorEncoder<Host>::encoder_calibration_loaded(const RATGDOEncoderSettings& saved)
-{
-    this->host_()->encoder_.load(saved);
-    // With both ends known the count tells whether it is at the closed one, when a report asks
-    protocol_t<Host>::restored_at_boot(*this->host_(), this->host_()->encoder_.calibrated());
 }
 
 } // namespace esphome::ratgdo
