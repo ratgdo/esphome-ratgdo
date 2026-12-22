@@ -10,6 +10,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
+#include <utility>
 
 namespace esphome::ratgdo::secplus1 {
 
@@ -29,13 +31,6 @@ ENUM_SPARSE(CommandType, uint8_t,
 struct RxCommand {
     CommandType req { CommandType::UNKNOWN };
     uint8_t resp { 0 };
-};
-
-// The door press in the transmit queue; one CANCELLED is dropped instead of sent
-enum class DoorPress : uint8_t {
-    NONE,
-    QUEUED,
-    CANCELLED,
 };
 
 enum class WallPanelEmulationState : uint8_t {
@@ -67,6 +62,13 @@ static_assert(LIGHT_RELEASES >= 1 && LIGHT_RELEASES <= 3, "LIGHT_RELEASES must f
 static constexpr uint32_t LIGHT_PRESS_SPACING = 750;
 static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING, "a light press must follow the last release");
 
+// The door press in the transmit queue; one CANCELLED is dropped instead of sent
+enum class DoorPress : uint8_t {
+    NONE,
+    QUEUED,
+    CANCELLED,
+};
+
 // The door command sequencing, door status, received command and wall panel emulation handling
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
@@ -78,17 +80,24 @@ public:
     void door_action(DoorAction action);
     void light_action(LightAction action);
     // Not called off here: a Stop before CLOSING is confirmed needs the Open's waiting toggle to stop
-    // the door. A Close calls it off, and so does an Open at OPENING (replace_sequence_())
+    // the door. A Close calls it off (keep_closing_())
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     void drop_sequence();
 
     // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
     // here say why this protocol's answer differs
-    // A toggle sequence may still be under way, and turn the door
-    void door_press_skipped();
-    static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
+    // A toggle sequence may still be under way
+    void door_press_skipped()
+    {
+        if (this->host_()->door_state == DoorState::CLOSING) {
+            this->keep_closing_(); // only a Close is skipped here
+        } else {
+            this->drop_sequence();
+        }
+    }
     // door_action() works out a Close's toggles itself
     static constexpr bool closes_without_sensors() { return true; }
+    static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
     static constexpr bool REPORTS_PRESS_SENT = false;
     // The STOP went out before DoorControl queues what waits
     static constexpr bool STOP_WAIT_FROM_SEND = false;
@@ -156,7 +165,7 @@ public:
     void start_wall_panel_search();
     // A command from the transmit queue is about to go out: after a light byte, hold off the light
     // status until LIGHT_SETTLE_TIMEOUT after the last of its releases. False for a cancelled light
-    // or door press, which is dropped instead
+    // press, which is dropped instead
     bool on_send(CommandType cmd);
     // on_send() drops cmd instead of sending it: a cancelled light or door press
     bool send_cancelled(CommandType cmd)
@@ -194,25 +203,9 @@ protected:
             door.toggle_door();
         }
     }
-    // Calls off a door press that has not gone out; true when there was one
-    bool cancel_door_press_()
-    {
-        if (this->door_press_ == DoorPress::NONE) {
-            return false;
-        }
-        this->door_press_ = DoorPress::CANCELLED;
-        return true;
-    }
-    // For on_door_state() too: the toggles that open a door stopped on its way up
-    static void open_if_stopped_(Secplus1Door& door, DoorState s);
-    // The last toggle of a sequence went out, and no report has shown yet what it did
-    bool toggle_unanswered_() { return this->host_()->on_door_state_.count() && this->door_press_ == DoorPress::NONE; }
-    // A new command in place of the sequence under way: next gets the state the door is in, once a
-    // report has shown what a toggle that went out did
-    void replace_sequence_(void (*next)(Secplus1Door&, DoorState));
-    // The toggles that close the door from door_state; none if it is closing, closed or unknown. At
-    // most three: a blocked beam opens the door each time
-    static void close_from_(Secplus1Door& door, DoorState door_state);
+    // A Close while an Open from STOPPED has the door closing: drop the rest of the Open, the toggle
+    // that waits to go out after a CLOSING report too
+    void keep_closing_();
     // A QUERY_DOOR_STATUS response from the opener
     void door_status_received(uint8_t resp);
     // A command read from the bus, sent by the opener or the wall panel

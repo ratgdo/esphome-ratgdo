@@ -75,14 +75,23 @@ void Secplus1Door<Host>::drop_sequence()
 }
 
 template <typename Host>
+void Secplus1Door<Host>::keep_closing_()
+{
+    this->drop_sequence();
+    if (this->host_()->maybe_door_state == DoorState::CLOSING && this->door_press_ == DoorPress::QUEUED) {
+        this->door_press_ = DoorPress::CANCELLED;
+    }
+}
+
+template <typename Host>
 void Secplus1Door<Host>::door_action(DoorAction action)
 {
     ESP_LOG1(TAG, "Door action: %s, door state: %s", LOG_STR_ARG(DoorAction_to_string(action)), LOG_STR_ARG(DoorState_to_string(this->host_()->door_state)));
     if (action == DoorAction::UNKNOWN) {
         return;
     }
-    if (action == DoorAction::CLOSE) {
-        this->replace_sequence_(close_from_);
+    if (action == DoorAction::CLOSE && this->host_()->door_state == DoorState::STOPPED && this->host_()->on_door_state_.count()) {
+        this->keep_closing_(); // the Open's first toggle, sent or still waiting, closes a door stopped on its way up
         return;
     }
     this->drop_sequence();
@@ -93,7 +102,27 @@ void Secplus1Door<Host>::door_action(DoorAction action)
         if (closing_or_closed(this->host_()->door_state)) {
             this->toggle_door();
         } else if (this->host_()->door_state == DoorState::STOPPED) {
-            open_if_stopped_(*this, DoorState::STOPPED);
+            this->toggle_door(); // this starts closing door
+            // When the outer callback fires and registers an inner callback,
+            // on_door_state() replaces the outer's expiry with a new one for
+            // the inner callback (same timeout ID = replace, not add).
+            this->on_door_state([](Secplus1Door& door, DoorState s) {
+                if (s == DoorState::CLOSING) {
+                    // this changes direction of the door on some openers, on others it stops it
+                    door.toggle_door();
+                    door.on_door_state(toggle_if_stopped_);
+                }
+            });
+        }
+    } else if (action == DoorAction::CLOSE) {
+        if (this->host_()->door_state == DoorState::OPEN) {
+            this->toggle_door();
+        } else if (this->host_()->door_state == DoorState::OPENING) {
+            this->toggle_door(); // this switches to stopped
+            // another toggle needed to close
+            this->on_door_state(toggle_if_stopped_);
+        } else if (this->host_()->door_state == DoorState::STOPPED) {
+            this->toggle_door();
         }
     } else if (action == DoorAction::STOP) {
         if (this->host_()->door_state == DoorState::OPENING) {
@@ -108,74 +137,6 @@ void Secplus1Door<Host>::door_action(DoorAction action)
                 }
             });
         }
-    }
-}
-
-template <typename Host>
-void Secplus1Door<Host>::open_if_stopped_(Secplus1Door& door, DoorState s)
-{
-    if (s != DoorState::STOPPED) {
-        return;
-    }
-    door.toggle_door(); // this starts closing door
-    // When the outer callback fires and registers an inner callback,
-    // on_door_state() replaces the outer's expiry with a new one for
-    // the inner callback (same timeout ID = replace, not add).
-    door.on_door_state([](Secplus1Door& door, DoorState s) {
-        if (s == DoorState::CLOSING) {
-            // this changes direction of the door on some openers, on others it stops it
-            door.toggle_door();
-            door.on_door_state(toggle_if_stopped_);
-        }
-    });
-}
-
-// While the door moves, DoorControl skips only a Close at CLOSING and an Open at OPENING. At rest it
-// skips a Stop, and a move to where the door already is
-template <typename Host>
-void Secplus1Door<Host>::door_press_skipped()
-{
-    const DoorState state = this->host_()->door_state;
-    if (!state_moving(state)) {
-        this->drop_sequence();
-    } else if (state == DoorState::CLOSING && (this->toggle_unanswered_() || this->host_()->maybe_door_state != state)) {
-        // The door may no longer close: closing it is a new move, after the closing delay
-        this->parent_()->door_action(DoorAction::CLOSE);
-    } else {
-        this->replace_sequence_(open_if_stopped_); // a door still closing goes on
-    }
-}
-
-template <typename Host>
-void Secplus1Door<Host>::replace_sequence_(void (*next)(Secplus1Door&, DoorState))
-{
-    const bool toggle_unanswered = this->toggle_unanswered_();
-    this->drop_sequence();
-    if (toggle_unanswered) {
-        this->on_door_state(next);
-    } else {
-        // A press called off never moved the door: it is where the last report put it, confirmed or not
-        next(*this, this->cancel_door_press_() ? this->host_()->maybe_door_state : this->host_()->door_state);
-    }
-}
-
-template <typename Host>
-void Secplus1Door<Host>::close_from_(Secplus1Door& door, DoorState door_state)
-{
-    if (door_state == DoorState::UNKNOWN || closing_or_closed(door_state)) {
-        return;
-    }
-    door.toggle_door();
-    if (door_state == DoorState::OPENING) {
-        // that toggle stops the door: another is needed to close it
-        door.on_door_state(toggle_if_stopped_);
-    } else if (door_state == DoorState::STOPPED) {
-        // it opens a door that was stopped on its way down
-        door.on_door_state([](Secplus1Door& door, DoorState s) {
-            if (opening_or_open(s)) {
-                close_from_(door, s);
-            }
-        });
     }
 }
 
@@ -223,6 +184,9 @@ void Secplus1Door<Host>::toggle_door()
     this->host_()->enqueue_transmit(CommandType::TOGGLE_DOOR_PRESS);
     if (!this->host_()->flags_.is_0x37_panel) {
         this->host_()->enqueue_transmit(CommandType::QUERY_DOOR_STATUS, millis() + 600);
+    }
+    if (state_at_rest(this->host_()->door_state)) {
+        this->set_door_moving(true);
     }
 }
 
@@ -345,7 +309,6 @@ bool Secplus1Door<Host>::on_send(CommandType cmd)
         if (cancelled) {
             return false;
         }
-        this->set_door_moving(true);
     }
     bool light_press = cmd == CommandType::TOGGLE_LIGHT_PRESS;
     if (light_press) {
