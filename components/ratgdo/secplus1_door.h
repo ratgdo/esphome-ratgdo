@@ -250,7 +250,7 @@ protected:
         // since cannot wrap back into the spacing or settle window ~49.7 days later
         uint8_t timing : 1;
     } light_ { };
-    uint8_t own_byte_ { 0 }; // the last byte sent, until its echo is read (lost ones are replaced by the next byte)
+    uint8_t own_byte_ { 0 }; // the last byte sent, until its echo is read; every board reads its polls back
     uint8_t panel_window_slots_ { 0 }; // emulation slots until panel_polls_ starts over
     uint8_t panel_polls_ { 0 }; // polls read that ratgdo did not send
     DoorPress door_press_ { DoorPress::NONE };
