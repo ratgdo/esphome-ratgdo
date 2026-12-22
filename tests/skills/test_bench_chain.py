@@ -1,0 +1,153 @@
+"""Tests for the hardware-test skill's bench_chain.py, with a stand-in esphome and serial capture."""
+
+import json
+import os
+from pathlib import Path
+import shlex
+import signal
+import subprocess
+import sys
+import time
+
+import bench_chain as chain  # the path comes from conftest.py
+import pytest
+
+# compile: what the config says; upload: note the config, so a test sees what was flashed
+ESPHOME = """
+import json, os, pathlib, sys, time
+action, config = sys.argv[1], pathlib.Path(sys.argv[2])
+if action == "upload":
+    with open(config.parent / "flashed", "a") as out:
+        out.write(config.stem + "\\n")
+    sys.exit()
+says = config.read_text()
+if says == "download":
+    print("Downloading 1 library archive(s): some/lib", flush=True)
+    time.sleep(60)
+if says == "slow":
+    (config.parent / "pid").write_text(str(os.getpid()))
+    time.sleep(60)
+if says != "good":
+    sys.exit(1)
+image = config.with_suffix(".bin")
+image.write_text("image of " + config.stem)
+storage = config.parent / ".esphome" / "storage"
+storage.mkdir(parents=True, exist_ok=True)
+(storage / (config.name + ".json")).write_text(json.dumps({"firmware_bin_path": str(image)}))
+"""
+CAPTURE = """
+import pathlib, sys
+pathlib.Path(sys.argv[3]).write_text("[I][fk:1]: ROWS DONE\\n")
+"""
+
+
+@pytest.fixture
+def bench(monkeypatch, tmp_path, capsys):
+    """Runs the script's main() with arguments; gives the exit code and output."""
+    (tmp_path / "esphome.py").write_text(ESPHOME)
+    (tmp_path / "capture.py").write_text(CAPTURE)
+    (tmp_path / "port").touch()
+    esphome = shlex.join([sys.executable, str(tmp_path / "esphome.py")])
+    monkeypatch.setattr(chain, "POLL", 0.02)
+    monkeypatch.setattr(chain, "LOCKS", tmp_path)
+
+    def run(command, *arguments):
+        argv = ["bench_chain.py", command, str(tmp_path / "out"), *arguments]
+        monkeypatch.setattr("sys.argv", [*argv, "--esphome", esphome])
+        with pytest.raises(SystemExit) as stop:
+            chain.main()
+        return stop.value.code, capsys.readouterr().out
+
+    run.build = lambda **configs: (
+        [(tmp_path / f"{n}.yaml").write_text(says) for n, says in configs.items()],
+        run("build", *[str(tmp_path / f"{n}.yaml") for n in configs]),
+    )[1]
+    run.chain = lambda *steps, end="ROWS DONE", wait="0.1": run(
+        "run",
+        str(tmp_path / "port"),
+        *steps,
+        *("--capture", str(tmp_path / "capture.py"), "--end", end, "--wait", wait),
+    )
+    run.path = tmp_path
+    return run
+
+
+def flashed(bench) -> list[str]:
+    log = bench.path / "flashed"
+    return log.read_text().split() if log.exists() else []
+
+
+def test_only_images_that_built_are_flashed(bench):
+    code, out = bench.build(good1="good", broken="bad", good2="good")
+    assert code == 1
+    assert "broken FAILED" in out
+    code, out = bench.chain("good1:1", "broken:1", "good2:1")
+    assert code == 1
+    assert "step broken FAILED: its build failed (rc=1)" in out
+    assert out.endswith("DONE 2 of 3, broken FAILED\n")
+    assert flashed(bench) == ["good1", "good2"]
+
+
+def test_a_build_that_downloads_is_stopped(bench):
+    code, out = bench.build(fetches="download")
+    assert code == 1
+    assert "rc=download" in out
+
+
+def test_a_missing_result_ends_at_the_timeout(bench):
+    code, out = bench.chain("never:1")
+    assert code == 1
+    assert "no build result in" in out
+    assert flashed(bench) == []
+
+
+def test_a_new_build_clears_the_old_result(bench):
+    bench.build(image="good")
+    bench.build(image="bad")
+    assert json.loads((bench.path / "out/image.result").read_text())["rc"] == 1
+
+
+def test_an_image_overwritten_after_its_build_is_not_flashed(bench):
+    bench.build(image="good")
+    (bench.path / "image.bin").write_text("another tree's build")
+    code, out = bench.chain("image:1")
+    assert code == 1
+    assert "changed after its build" in out
+    assert flashed(bench) == []
+
+
+def test_a_capture_without_the_end_marker_fails(bench):
+    bench.build(image="good")
+    code, out = bench.chain("image:1", end="SOMETHING ELSE")
+    assert code == 1
+    assert "INCOMPLETE" in out
+
+
+def test_a_second_chain_on_the_port_is_refused(bench):
+    bench.build(image="good")
+    lock = Path(bench.path) / "bench-port.lock"
+    with chain.locked(lock, wait=False):
+        code, _ = bench.chain("image:1")
+    assert "held by another chain" in code
+    assert flashed(bench) == []
+
+
+def test_a_bad_step_stops_before_anything(bench):
+    assert "bad step" in bench.chain("image")[0]
+
+
+def test_stopping_a_build_stops_its_compile(bench):
+    config, pid = bench.path / "slow.yaml", bench.path / "pid"
+    config.write_text("slow")
+    esphome = shlex.join([sys.executable, str(bench.path / "esphome.py")])
+    locked = ["--lock", str(bench.path / "build.lock"), "--esphome", esphome]
+    script = subprocess.Popen(
+        [sys.executable, chain.__file__, "build", str(bench.path), str(config), *locked]
+    )
+    end = time.monotonic() + 20
+    while not (pid.exists() and pid.read_text()) and time.monotonic() < end:
+        time.sleep(0.05)
+    script.terminate()
+    assert script.wait(timeout=20) == 143
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid.read_text()), signal.SIGCONT)

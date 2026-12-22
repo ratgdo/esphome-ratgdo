@@ -1,0 +1,217 @@
+"""Build images one at a time, and flash and capture them one after another without watching.
+
+  bench_chain.py build DIR CONFIG.yaml... [--esphome CMD] [--lock FILE] [--allow-downloads]
+  bench_chain.py run DIR PORT STEP... --capture SERIAL_CAPTURE_PY [--end REGEX] [--wait S] [--esphome CMD]
+
+build compiles each config under a machine-wide lock, so two sessions never compile at once, and writes
+DIR/NAME.result (NAME is the config's file name without .yaml) when that image is done, failed ones too.
+A build that starts to download a library is stopped and counts as failed: seed the build instead, or pass
+--allow-downloads.
+
+run takes STEPs as NAME:SECONDS, or erase:NAME:SECONDS to erase the flash first. Each step waits for its own
+image's result, up to --wait seconds, so start `build` first: it clears the old results at once. The step
+then flashes that image over PORT, resets the board and captures SECONDS of serial into DIR/NAME.txt with the
+ESPHome hardware test skill's serial_capture.py. A failed build, flash or capture, or a capture without a
+line matching --end, fails that step only. A second chain on the same port is refused.
+
+Both exit 0 only when every image or step went through, and name the ones that did not.
+"""
+
+import argparse
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import signal
+import subprocess
+import sys
+import time
+
+DOWNLOAD = re.compile(r"Downloading (?:\d+ library|https?:)|\b429 Client Error")
+STEP = re.compile(r"(erase:)?([^:]+):(\d+)")
+POLL = 1.0
+# Not TMPDIR: two sessions with their own would not see each other's locks
+LOCKS = Path("/tmp")
+
+
+def say(text: str) -> None:
+    print(f"{time.strftime('%H:%M:%S')} {text}", flush=True)
+
+
+@contextlib.contextmanager
+def locked(path: Path, wait: bool):
+    """Hold an flock on path; the system drops it when the script dies, however it dies."""
+    with open(path, "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            raise SystemExit(
+                f"{path} is held by another chain; nothing was done"
+            ) from None
+        yield
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def compile_one(command: list[str], log: Path, allow_downloads: bool) -> int | str:
+    """Run a compile into log: its exit code, or "download" when it was stopped for starting one."""
+    with open(log, "wb") as out:
+        process = subprocess.Popen(
+            command, stdout=out, stderr=subprocess.STDOUT, start_new_session=True
+        )
+        try:
+            while True:
+                code = process.poll()
+                if not allow_downloads and DOWNLOAD.search(
+                    log.read_text(errors="replace")
+                ):
+                    return "download"
+                if code is not None:
+                    return code
+                time.sleep(POLL)
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGTERM)
+            process.wait()
+
+
+def built_image(config: Path) -> Path:
+    """The image ESPHome recorded for this config's last build."""
+    storage = config.parent / ".esphome" / "storage" / f"{config.name}.json"
+    return Path(json.loads(storage.read_text())["firmware_bin_path"])
+
+
+def build(args: argparse.Namespace) -> list[str]:
+    args.dir.mkdir(parents=True, exist_ok=True)
+    configs = [config.resolve(strict=True) for config in args.configs]
+    for config in configs:
+        (args.dir / f"{config.stem}.result").unlink(missing_ok=True)
+    failed = []
+    for config in configs:
+        name = config.stem
+        command = [*shlex.split(args.esphome), "compile", str(config)]
+        with locked(args.lock, wait=True):
+            code = compile_one(
+                command, args.dir / f"{name}-build.log", args.allow_downloads
+            )
+        result = {"rc": code, "config": str(config)}
+        if code == 0:
+            image = built_image(config)
+            result |= {"image": str(image), "sha256": sha256(image)}
+        else:
+            failed.append(name)
+        # Renamed into place, so a waiting chain never reads half a result
+        partial = args.dir / f"{name}.result.part"
+        partial.write_text(json.dumps(result))
+        partial.rename(args.dir / f"{name}.result")
+        say(f"build {name} rc={code}")
+    return failed
+
+
+def wait_for_image(directory: Path, name: str, seconds: float) -> dict:
+    """The image's own build result, or the reason it cannot be flashed as a RuntimeError."""
+    path = directory / f"{name}.result"
+    end = time.monotonic() + seconds
+    while not path.exists():
+        if time.monotonic() >= end:
+            raise RuntimeError(f"no build result in {seconds:.0f} s")
+        time.sleep(POLL)
+    result = json.loads(path.read_text())
+    if result["rc"] != 0:
+        raise RuntimeError(f"its build failed (rc={result['rc']})")
+    if sha256(Path(result["image"])) != result["sha256"]:
+        raise RuntimeError("the image changed after its build")
+    return result
+
+
+def call(command: list[str], log: Path, timeout: float, what: str) -> None:
+    with open(log, "wb") as out:
+        try:
+            code = subprocess.run(
+                command,
+                check=False,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                timeout=timeout,
+            ).returncode
+        except subprocess.TimeoutExpired:
+            code = "timeout"
+    if code != 0:
+        raise RuntimeError(f"{what} failed (rc={code}, see {log})")
+
+
+def run_step(args: argparse.Namespace, erase: bool, name: str, seconds: int) -> None:
+    result = wait_for_image(args.dir, name, args.wait)
+    log = args.dir / f"{name}-flash.log"
+    if erase:
+        esptool = [sys.executable, "-m", "esptool", "--port", args.port, "erase-flash"]
+        call(esptool, log, 300, "erase")
+    upload = [*shlex.split(args.esphome), "upload", result["config"]]
+    call([*upload, "--device", args.port], log, 600, "flash")
+    capture = args.dir / f"{name}.txt"
+    capture.unlink(missing_ok=True)
+    command = [sys.executable, args.capture, args.port, str(seconds), str(capture)]
+    call([*command, "--reset"], log, seconds + 60, "capture")
+    if args.end and not args.end.search(capture.read_text(errors="replace")):
+        raise RuntimeError(f"INCOMPLETE, no line in {capture} matches the end marker")
+
+
+def run(args: argparse.Namespace) -> list[str]:
+    steps = []
+    for text in args.steps:
+        if not (step := STEP.fullmatch(text)):
+            raise SystemExit(f"bad step {text!r}: NAME:SECONDS or erase:NAME:SECONDS")
+        steps.append((bool(step[1]), step[2], int(step[3])))
+    # By the real device: two links to one port must not get two locks
+    port = Path(args.port).resolve(strict=True)
+    failed = []
+    with locked(LOCKS / f"bench-{port.name}.lock", wait=False):
+        for erase, name, seconds in steps:
+            try:
+                run_step(args, erase, name, seconds)
+                say(f"step {name} finished")
+            except (OSError, RuntimeError) as err:
+                say(f"step {name} FAILED: {err}")
+                failed.append(name)
+    return failed
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    b = sub.add_parser("build", help="compile images one at a time")
+    b.add_argument("dir", type=Path)
+    b.add_argument("configs", nargs="+", type=Path)
+    b.add_argument("--lock", type=Path, default=LOCKS / "bench-build.lock")
+    b.add_argument("--allow-downloads", action="store_true")
+    r = sub.add_parser("run", help="flash and capture images one after another")
+    r.add_argument("dir", type=Path)
+    r.add_argument("port")
+    r.add_argument("steps", nargs="+", metavar="STEP")
+    r.add_argument("--capture", required=True, help="path of serial_capture.py")
+    r.add_argument("--end", type=re.compile, help="the line a finished run logs last")
+    r.add_argument("--wait", type=float, default=3600, help="seconds per image")
+    for p in (b, r):
+        p.add_argument("--esphome", default=f"{shlex.quote(sys.executable)} -m esphome")
+    args = parser.parse_args()
+    # Unwinds, so stopping the script also stops its compile, flash or capture
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    failed = (build if args.command == "build" else run)(args)
+    total = len(args.configs if args.command == "build" else args.steps)
+    say(
+        f"DONE {total - len(failed)} of {total}"
+        + "".join(f", {n} FAILED" for n in failed)
+    )
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()
