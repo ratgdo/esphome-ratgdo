@@ -110,7 +110,13 @@ public:
     // The opener reports CLOSED at the closed limit: its state is shown as it is, and no mark is
     // kept of whether the door left it
     template <typename Door>
-    static DoorState door_state_received(Door&, DoorState reported, bool) { return reported; }
+    static DoorState door_state_received(Door& door, DoorState reported, bool from_opener)
+    {
+        if (from_opener) {
+            encoder_direction_reported(door, reported);
+        }
+        return reported;
+    }
     template <typename Door>
     static void door_position_restored(Door&, float) { }
     template <typename Door>

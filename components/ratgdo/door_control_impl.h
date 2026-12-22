@@ -828,6 +828,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
     if (this->host_()->enc_travel_dir_ == 0) {
         this->host_()->enc_travel_dir_ = this->host_()->enc_last_dir_; // first step of a new move
         this->host_()->enc_reverse_count_ = 0;
+        protocol_t<>::encoder_direction_latched(*this->host_());
         if constexpr (protocol_t<>::ENCODER_IS_ONLY_DOOR_SOURCE) {
             if (this->host_()->door_pending_ != DoorPending::NONE && this->host_()->door_pending_ != DoorPending::STOP) {
                 // A command queued while the door was at rest kept a bounded expiry; now that the door
@@ -839,6 +840,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
         if (++this->host_()->enc_reverse_count_ >= ENC_DIRECTION_CHANGE_THRESHOLD) {
             this->host_()->enc_travel_dir_ = this->host_()->enc_last_dir_; // confirmed real reversal
             this->host_()->enc_reverse_count_ = 0;
+            protocol_t<>::encoder_direction_latched(*this->host_());
         }
     } else {
         this->host_()->enc_reverse_count_ = 0; // step agrees with dominant direction; reset counter

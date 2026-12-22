@@ -526,6 +526,9 @@ protected:
 #ifdef PROTOCOL_SECPLUSV2
         uint8_t enc_dir_known : 1; // reverse_encoder learned from a move, now or before the boot
 #endif
+#if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
+        uint8_t enc_dir_new : 1; // enc_travel_dir_ was latched since the opener's last report
+#endif
 #ifdef PROTOCOL_DRYCONTACT
         // enc_intended_dir_ as the last press went out: a waiting press called off leaves it so
         int8_t enc_sent_dir : 2;
