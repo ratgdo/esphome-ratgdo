@@ -55,7 +55,7 @@ def test_the_empty_template_has_no_type() -> None:
 
 @pytest.mark.parametrize("box", ["[X]", "[ x]", "[x ]"])
 def test_ways_to_tick(box: str) -> None:
-    assert ticked_types(f"* {box} Bug fix `bug`") == ["bug"]
+    assert ticked_types(f"## Type of change\n* {box} Bug fix `bug`") == ["bug"]
 
 
 @pytest.mark.parametrize(
@@ -68,7 +68,19 @@ def test_ways_to_tick(box: str) -> None:
     ],
 )
 def test_other_text_is_no_type(body: str) -> None:
-    assert ticked_types(body) == []
+    assert ticked_types(f"## Type of change\n{body}") == []
+
+
+def test_ticks_in_other_sections_do_not_count() -> None:
+    ticked = "- [x] Covers the `bug`\n"
+    body = f"## Testing\n{ticked}\n{tick('maintenance')}\n## Notes\n{ticked}"
+    assert ticked_types(body) == ["maintenance"]
+
+
+def test_removes_the_label_when_the_tick_is_gone(github) -> None:
+    github.pull["labels"] = [{"name": "secplus1"}, {"name": "bug"}]
+    assert label_pull_request.main(7)
+    assert github.calls == [("issues/7/labels/bug", "--method=DELETE")]
 
 
 def test_adds_the_label(github) -> None:

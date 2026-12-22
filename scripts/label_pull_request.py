@@ -17,6 +17,7 @@ TYPES = (
     "documentation",
     "maintenance",
 )
+HEADING = "## Type of change"
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 TICKED = re.compile(
     r"^[ \t]*[-*][ \t]*\[[ \t]*x[ \t]*\].*`(?P<label>[a-z-]+)`[ \t]*\r?$",
@@ -25,8 +26,10 @@ TICKED = re.compile(
 
 
 def ticked_types(body: str) -> list[str]:
-    """Return the types ticked in a description."""
-    ticked = {match["label"] for match in TICKED.finditer(COMMENT.sub("", body))}
+    """Return the types ticked under the description's "Type of change" heading."""
+    _, _, section = COMMENT.sub("", body).partition(HEADING)
+    section, _, _ = section.partition("\n## ")
+    ticked = {match["label"] for match in TICKED.finditer(section)}
     return [name for name in TYPES if name in ticked]
 
 
@@ -43,16 +46,18 @@ def main(number: int) -> str | None:
     if pull["user"]["type"] == "Bot":
         return None
     ticked = ticked_types(pull["body"] or "")
-    if len(ticked) != 1:
+    current = {label["name"] for label in pull["labels"]}
+    # Two ticks say no more than none: no type label then
+    wanted = set(ticked) if len(ticked) == 1 else set()
+    for name in sorted(current.intersection(TYPES) - wanted):
+        api(f"issues/{number}/labels/{name}", "--method=DELETE")
+    if not wanted:
         found = f"found {', '.join(ticked)}" if ticked else "none is ticked"
         return (
             'Tick exactly one "Type of change" in the description of the pull request'
             f" ({found}). The list is in .github/PULL_REQUEST_TEMPLATE.md"
         )
-    current = {label["name"] for label in pull["labels"]}
-    for name in sorted(current.intersection(TYPES) - {ticked[0]}):
-        api(f"issues/{number}/labels/{name}", "--method=DELETE")
-    if ticked[0] not in current:
+    if not wanted <= current:
         api(f"issues/{number}/labels", "-f", f"labels[]={ticked[0]}")
     return None
 
