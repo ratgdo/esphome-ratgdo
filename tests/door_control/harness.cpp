@@ -34,6 +34,7 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
+#include "esphome/core/preferences.h"
 
 #include "callbacks.h"
 #include "door_control.h"
@@ -99,6 +100,14 @@ void test_log(char level, const char* tag, const char* format, ...)
     vevent(prefix, format, args);
     va_end(args);
 }
+
+namespace sensor {
+    class Sensor {
+    public:
+        float shown { -1 };
+        void publish_state(float value) { this->shown = value; }
+    };
+} // namespace sensor
 
 namespace ratgdo {
 
@@ -408,15 +417,17 @@ namespace ratgdo {
 #endif
     static_assert(DoorProtocolContract<FakeProtocol, FakeHost>, "The protocol's door class must provide every DoorControl hook (door_protocol.h)");
 
-    struct FakeSensor {
-        float shown { -1 };
-        void publish_state(float value) { this->shown = value; }
-    };
-
 #ifdef RATGDO_USE_ENCODER
-    struct FakePreference {
+    // The real code's preference, with each save an event
+    struct FakePreference : ESPPreferenceObject {
+        FakePreference() = default;
+        FakePreference(const ESPPreferenceObject& pref)
+            : ESPPreferenceObject(pref)
+        {
+        }
         void save(const RATGDOEncoderSettings* s)
         {
+            ESPPreferenceObject::save(s);
             event("save min=%d max=%d last=%d min_cal=%d max_cal=%d", s->min, s->max, s->last, s->min_calibrated,
                 s->max_calibrated);
         }
@@ -576,8 +587,8 @@ namespace ratgdo {
         } flags_ { 0 };
 
 #ifdef RATGDO_USE_ENCODER
-        FakeSensor sensor_ { };
-        FakeSensor* encoder_sensor_ { nullptr };
+        sensor::Sensor sensor_ { };
+        sensor::Sensor* encoder_sensor_ { nullptr };
         FakePreference encoder_pref_ { };
         EncoderTracker encoder_ { };
         DoorState protocol_door_state_ { DoorState::UNKNOWN };
@@ -1342,11 +1353,30 @@ static esphome::ratgdo::RATGDOEncoderSettings settings(int min, int max, int las
     return { static_cast<int16_t>(min), static_cast<int16_t>(max), static_cast<int16_t>(last),
         static_cast<uint8_t>(min_cal), static_cast<uint8_t>(max_cal) };
 }
-// Calibration as set_encoder_sensor() loads it from flash
+// Calibration as setup_encoder_sensor() loads it from flash
 void dc_load_calibration(FakeHost* h, int min, int max, int last, int min_cal, int max_cal)
 {
     h->encoder_calibration_loaded(settings(min, max, last, min_cal, max_cal));
 }
+// The two calls a board makes at boot, and the preferences they use (stubs/esphome/core/preferences.h)
+void de_set_encoder_sensor(FakeHost* h) { h->set_encoder_sensor(&h->sensor_); }
+void de_setup_encoder_sensor(FakeHost* h) { h->setup_encoder_sensor(&h->sensor_); }
+void pr_new_flash(int searches) { esphome::preferences_stub = { .searches = searches != 0 }; }
+void pr_reboot() { esphome::preferences_stub.reboot(); }
+void pr_setup_complete() { esphome::preferences_stub.setup_complete = true; }
+int pr_loads() { return esphome::preferences_stub.loads; }
+int pr_words_taken() { return static_cast<int>(esphome::preferences_stub.next); }
+uint32_t pr_word(int at) { return esphome::preferences_stub.words[at]; }
+// Another component's value: makes its preference and loads it, 0 for none
+static esphome::ESPPreferenceObject g_other_value;
+uint32_t pr_other_value()
+{
+    g_other_value = esphome::global_preferences->make_preference<uint32_t>(esphome::fnv1_hash("other"));
+    uint32_t value = 0;
+    g_other_value.load(&value);
+    return value;
+}
+void pr_save_other_value(uint32_t value) { g_other_value.save(&value); }
 void dc_set_reverse(FakeHost* h, int reverse) { h->encoder_.set_reversed(reverse); }
 int dc_reverse(FakeHost* h) { return h->encoder_.reversed(); }
 // What RATGDOComponent::loop() does with the counts the encoder interrupt collected

@@ -4,12 +4,15 @@
 // ESPHome's main.cpp).
 //
 // Besides Host, the code uses the names from outside it that door_control_impl.h lists. Through Host it
-// also calls ESPHome-shaped members: encoder_sensor_->publish_state(), encoder_pref_.save(),
-// set_timeout() and cancel_timeout().
+// also calls ESPHome-shaped members: encoder_sensor_->publish_state(), encoder_pref_,
+// set_timeout() and cancel_timeout(). It makes that preference with global_preferences and fnv1_hash().
 #if defined(RATGDO_DOOR_ENCODER_IMPL) && defined(RATGDO_USE_ENCODER)
 
 #include "door_control.h"
 #include "door_encoder.h"
+
+#include "esphome/core/helpers.h"
+#include "esphome/core/preferences.h"
 
 namespace esphome::ratgdo {
 
@@ -20,6 +23,47 @@ static constexpr uint32_t PROTOCOL_STALE_MS = 500;
 // Motion from rest is shown once it lasted PROTOCOL_STALE_MS and the count is this many steps from
 // where the door sat: a door settling a step at an end, and back, has not moved
 static constexpr int16_t ENC_MOTION_MIN_STEPS = 2;
+
+// Each call takes a slot of its own on ESP8266
+static ESPPreferenceObject make_encoder_preference()
+{
+    return global_preferences->make_preference<RATGDOEncoderSettings>(fnv1_hash("ratgdo_encoder"));
+}
+
+template <typename Host>
+void DoorEncoder<Host>::set_encoder_sensor(esphome::sensor::Sensor* s)
+{
+    this->host_()->encoder_sensor_ = s;
+    // Only to take its slot, so that no value saved after it moves. Saves go to setup_encoder_sensor()'s
+    // preference, so this one is never loaded: from ESPHome 2027.1.0 a load looks for the value in every
+    // slot and moves it to its own, which would leave an old copy here for a later update to find
+    make_encoder_preference();
+}
+
+template <typename Host>
+void DoorEncoder<Host>::encoder_calibration_loaded(const RATGDOEncoderSettings& saved)
+{
+    this->host_()->encoder_.load(saved);
+    // With both ends known the count tells whether it is at the closed one, when a report asks
+    protocol_t<Host>::restored_at_boot(*this->host_(), this->host_()->encoder_.calibrated());
+}
+
+template <typename Host>
+void DoorEncoder<Host>::setup_encoder_sensor(esphome::sensor::Sensor* s)
+{
+    auto& encoder = this->host_()->encoder_;
+    this->host_()->encoder_sensor_ = s;
+    encoder.set_first_update(); // sync() has the saved count to check and publish
+    this->host_()->encoder_pref_ = make_encoder_preference();
+    RATGDOEncoderSettings saved;
+    if (this->host_()->encoder_pref_.load(&saved)) {
+        this->encoder_calibration_loaded(saved);
+        ESP_LOGD(TAG, "Encoder: loaded cal min=%d max=%d last=%d min_cal=%d max_cal=%d",
+            encoder.min_count(), encoder.max_count(), encoder.count(), saved.min_calibrated, saved.max_calibrated);
+    } else {
+        ESP_LOGD(TAG, "Encoder: no saved calibration");
+    }
+}
 
 template <typename Host>
 bool DoorEncoder<Host>::report_received_(DoorState door_state)

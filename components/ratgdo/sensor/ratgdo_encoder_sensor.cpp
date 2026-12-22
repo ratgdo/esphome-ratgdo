@@ -9,7 +9,7 @@ ESPHOME_LOG_TAG(TAG, "ratgdo.sensor");
 
 void RATGDOEncoderSensor::setup()
 {
-    this->parent_->set_encoder_sensor(this);
+    this->parent_->setup_encoder_sensor(this);
 }
 
 void RATGDOEncoderSensor::dump_config()

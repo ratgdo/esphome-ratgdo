@@ -19,7 +19,6 @@
 #include "esphome/core/gpio.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
-#include "esphome/core/preferences.h"
 
 namespace esphome::ratgdo {
 
@@ -481,23 +480,5 @@ void RATGDOComponent::set_ttc_limit_option(size_t index)
     this->protocol_.set_ttc_limit_option(index);
 }
 #endif // PROTOCOL_SECPLUSV2
-
-#ifdef RATGDO_USE_ENCODER
-void RATGDOComponent::set_encoder_sensor(esphome::sensor::Sensor* s)
-{
-    encoder_sensor_ = s;
-    encoder_.set_first_update(); // sync() has the saved count to check and publish
-    encoder_pref_ = global_preferences->make_preference<RATGDOEncoderSettings>(fnv1_hash("ratgdo_encoder"));
-    RATGDOEncoderSettings saved;
-    if (encoder_pref_.load(&saved)) {
-        this->encoder_calibration_loaded(saved);
-        ESP_LOGD(TAG, "Encoder: loaded cal min=%d max=%d last=%d min_cal=%d max_cal=%d",
-            encoder_.min_count(), encoder_.max_count(), encoder_.count(), saved.min_calibrated, saved.max_calibrated);
-    } else {
-        ESP_LOGD(TAG, "Encoder: no saved calibration");
-    }
-}
-
-#endif
 
 } // namespace esphome::ratgdo
