@@ -96,7 +96,7 @@ void DoorControl<Host>::encoder_received(const DoorState door_state)
             this->host_()->encoder_motion_onset_ms_ = millis();
         } else if (millis() - this->host_()->encoder_motion_onset_ms_ > PROTOCOL_STALE_MS
             && (!at_rest_(*this->host_()->door_state)
-                || std::abs(this->host_()->encoder_.last - this->host_()->encoder_.rest_count) >= ENC_MOTION_MIN_STEPS)) {
+                || this->host_()->encoder_.steps_from_rest() >= ENC_MOTION_MIN_STEPS)) {
             if (*this->host_()->manually_operated_state != ManuallyOperatedState::YES) {
                 this->host_()->manually_operated_state = ManuallyOperatedState::YES;
             }
@@ -143,7 +143,7 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
     if constexpr (protocol_t<>::ENCODER_IS_ONLY_DOOR_SOURCE) {
         // The encoder reports an end when its stopped watchdog fires; the door got there at its last step
         if (this->host_()->encoder_sensor_ != nullptr) {
-            arrived_ms = this->host_()->encoder_.last_step_ms;
+            arrived_ms = this->host_()->encoder_.last_step_ms();
         }
         // and started at its first step, half a second before the motion is reported
         if (this->host_()->encoder_motion_onset_ms_ != 0) {
@@ -587,7 +587,7 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
         this->clear_pending_();
 #ifdef RATGDO_USE_ENCODER
         // Nor does it stop a move to a position: the end the door reaches is a real one
-        this->host_()->encoder_.position_stop_pending = false;
+        this->host_()->encoder_.position_stop_called_off();
 #endif
     }
 #ifdef RATGDO_USE_ENCODER
@@ -613,7 +613,7 @@ void DoorControl<Host>::door_sent_(DoorAction action)
         this->host_()->door_move_delta = delta;
         this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, this->move_ms_(delta), [this] {
 #ifdef RATGDO_USE_ENCODER
-            this->host_()->encoder_.position_stop_pending = true;
+            this->host_()->encoder_.position_stop_sent();
 #endif
             this->stop_then_(DoorPending::STOP);
         });
@@ -688,7 +688,7 @@ void DoorControl<Host>::mark_stop_commanded_(DoorAction action)
     const bool moving = state == DoorState::OPENING || state == DoorState::CLOSING
         || this->host_()->encoder_.moving_at(now);
     if (action == DoorAction::STOP || moving) {
-        this->host_()->encoder_.stop_commanded_ms = std::max<uint32_t>(now, 1);
+        this->host_()->encoder_.stop_sent(now);
     }
 }
 #endif
@@ -712,7 +712,7 @@ bool DoorControl<Host>::moving_(DoorState state)
     if constexpr (protocol_t<>::ENCODER_IS_ONLY_DOOR_SOURCE) {
         // A move's first steps, before the door reads moving: two steps the same way, not a
         // one-step wobble at an end
-        return this->host_()->encoder_.moving_at(millis()) && this->host_()->encoder_.move_gaps != 0 && this->host_()->encoder_.steady();
+        return this->host_()->encoder_.moving_steadily_at(millis());
     }
 #endif
     return false;
@@ -798,7 +798,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
         }
     }
 
-    ESP_LOGD(TAG, "Encoder: step=%d min=%d max=%d", raw, this->host_()->encoder_.min, this->host_()->encoder_.max);
+    ESP_LOGD(TAG, "Encoder: step=%d min=%d max=%d", raw, this->host_()->encoder_.min_count(), this->host_()->encoder_.max_count());
 
     const bool calibrated = this->host_()->encoder_.calibrated();
     if (calibrated) {
@@ -809,7 +809,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
     const bool report_motion = protocol_t<>::ENCODER_IS_ONLY_DOOR_SOURCE || calibrated;
     // A step that arms the motion wait records where the door sat before it
     if (this->host_()->encoder_motion_onset_ms_ == 0) {
-        this->host_()->encoder_.rest_count = static_cast<int16_t>(raw - delta);
+        this->host_()->encoder_.rest_at(static_cast<int16_t>(raw - delta));
     }
     if (report_motion) {
         // The way of the move, not of the latest step, so that oscillation noise does not flip the
@@ -822,7 +822,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
     }
     // Back where the door sat, still shown at rest: the wait ends, so a move after it times from
     // its own first step
-    if (this->host_()->encoder_.last == this->host_()->encoder_.rest_count && at_rest_(*this->host_()->door_state)) {
+    if (this->host_()->encoder_.steps_from_rest() == 0 && at_rest_(*this->host_()->door_state)) {
         this->host_()->encoder_motion_onset_ms_ = 0;
     }
 
@@ -834,7 +834,7 @@ void DoorControl<Host>::on_encoder_update(int16_t raw)
 template <typename Host>
 void DoorControl<Host>::check_encoder_stopped()
 {
-    ESP_LOGI(TAG, "Encoder stopped: step=%d min=%d max=%d dir=%d", this->host_()->encoder_.last, this->host_()->encoder_.min, this->host_()->encoder_.max, this->host_()->encoder_.travel_dir);
+    ESP_LOGI(TAG, "Encoder stopped: step=%d min=%d max=%d dir=%d", this->host_()->encoder_.count(), this->host_()->encoder_.min_count(), this->host_()->encoder_.max_count(), this->host_()->encoder_.direction());
     if constexpr (protocol_t<>::ENCODER_IS_ONLY_DOOR_SOURCE) {
         // The door is at rest, however it stopped (the wall button, even in a move's first steps): a
         // move's timer would now restart it. A move queued behind a STOP arms its own below
@@ -843,22 +843,16 @@ void DoorControl<Host>::check_encoder_stopped()
 
     // Use the direction of the move rather than of its last step, so that
     // magnet-hover oscillations at a limit do not corrupt boundary classification.
-    const bool decreasing = (this->host_()->encoder_.travel_dir < 0);
+    const bool decreasing = this->host_()->encoder_.direction() < 0;
     const DoorState boundary_state = this->host_()->encoder_.opening() ? DoorState::OPEN : DoorState::CLOSED;
 
-    // How long this move's door can coast after a STOP: the watchdog's own wait, before it resets
-    const uint32_t coast_ms = this->host_()->encoder_.stopped_wait_ms();
+    // A stop ratgdo sent (Stop, a pulse while the door moves, a position timer, a correction) is
+    // mid-travel
+    const bool stop_commanded = this->host_()->encoder_.take_stop_sent();
     // None: the calibration was reset with the door at rest (reset_encoder_calibration())
     const bool moved = this->host_()->encoder_.moving();
     // While calibrating, a wobble's few steps learn no end
     const bool wobble = !this->host_()->encoder_.end_move();
-    // A stop ratgdo sent (Stop, a pulse while the door moves, a position timer, a correction) is
-    // mid-travel, unless the door kept going past its coast (the wall button restarted it, or it
-    // reversed) and stopped by itself later
-    const uint32_t stop_ms = this->host_()->encoder_.stop_commanded_ms;
-    // Signed: the stop usually comes after the door's last step
-    const bool stop_commanded = stop_ms != 0 && static_cast<int32_t>(this->host_()->encoder_.last_step_ms - stop_ms) <= static_cast<int32_t>(coast_ms);
-    this->host_()->encoder_.stop_commanded_ms = 0;
 
     // A stale intent from a previous ratgdo command must not trigger the wrong-direction correction
     // on a subsequent wall-control command
@@ -869,7 +863,7 @@ void DoorControl<Host>::check_encoder_stopped()
         // Calibrating: an end is only learned where a move stopped by itself, and not from a door at
         // rest that shifted a step or two, still where it is shown. The count is saved, so a reboot
         // resumes from where the door is
-        this->host_()->encoder_.position_stop_pending = false;
+        this->host_()->encoder_.position_stop_called_off();
         const DoorState shown = *this->host_()->door_state;
         this->encoder_received(moved && (stop_commanded || !at_rest_(shown)) ? DoorState::STOPPED : shown);
     } else if (calibrating) {
@@ -880,10 +874,10 @@ void DoorControl<Host>::check_encoder_stopped()
         this->encoder_received(boundary_state);
         if (first) {
             ESP_LOGD(TAG, "Encoder: initial %s boundary set to %d",
-                LOG_STR_ARG(decreasing ? LOG_STR("lower(min)") : LOG_STR("upper(max)")), this->host_()->encoder_.last);
+                LOG_STR_ARG(decreasing ? LOG_STR("lower(min)") : LOG_STR("upper(max)")), this->host_()->encoder_.count());
         } else {
             ESP_LOGD(TAG, "Encoder: re-set %s boundary to %d",
-                LOG_STR_ARG(decreasing ? LOG_STR("lower(min)") : LOG_STR("upper(max)")), this->host_()->encoder_.last);
+                LOG_STR_ARG(decreasing ? LOG_STR("lower(min)") : LOG_STR("upper(max)")), this->host_()->encoder_.count());
         }
     } else {
         // Both boundaries calibrated. If this stop was triggered by TIMEOUT_MOVE_TO_POSITION
@@ -893,9 +887,7 @@ void DoorControl<Host>::check_encoder_stopped()
         // The end the door is at, and whether it stopped past it
         DoorState at_end = DoorState::STOPPED;
         bool extended = false;
-        if (this->host_()->encoder_.position_stop_pending) {
-            this->host_()->encoder_.position_stop_pending = false;
-        } else {
+        if (!this->host_()->encoder_.take_position_stop()) {
             at_end = this->host_()->encoder_.end_here();
             // Past the end the door was moving towards
             if (at_end == DoorState::STOPPED && this->host_()->encoder_.past_end(decreasing)) {
@@ -908,7 +900,7 @@ void DoorControl<Host>::check_encoder_stopped()
         if (at_end == boundary_state) {
             this->host_()->encoder_.learn_end(decreasing);
             ESP_LOGI(TAG, "Encoder: %s boundary %s to %d (min=%d max=%d)", LOG_STR_ARG(DoorState_to_string(at_end)), LOG_STR_ARG(extended ? LOG_STR("extended") : LOG_STR("snapped")),
-                this->host_()->encoder_.last, this->host_()->encoder_.min, this->host_()->encoder_.max);
+                this->host_()->encoder_.count(), this->host_()->encoder_.min_count(), this->host_()->encoder_.max_count());
         }
         this->encoder_received(at_end);
     }
@@ -950,7 +942,7 @@ void DoorControl<Host>::recalculate_encoder_state()
     this->host_()->door_position = this->host_()->encoder_.position();
 
     ESP_LOGI(TAG, "Encoder: step=%d min=%d max=%d dist_closed=%d dist_open=%d reversed=%d",
-        this->host_()->encoder_.last, this->host_()->encoder_.min, this->host_()->encoder_.max, this->host_()->encoder_.steps_to_closed(), this->host_()->encoder_.steps_to_open(), this->host_()->encoder_.reverse);
+        this->host_()->encoder_.count(), this->host_()->encoder_.min_count(), this->host_()->encoder_.max_count(), this->host_()->encoder_.steps_to_closed(), this->host_()->encoder_.steps_to_open(), this->host_()->encoder_.reversed());
 
     // The encoder's state, not the opener's: an end it shows is read again
     const DoorState state = this->host_()->encoder_.end_here();
@@ -1052,8 +1044,8 @@ void DoorControl<Host>::cancel_position_sync_callbacks()
         this->host_()->door_start_moving = 0;
         this->host_()->door_start_position = DOOR_POSITION_UNKNOWN;
         this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
-        // encoder_.intended_dir is not cleared here: this also runs when a move turns around or a press
-        // stops it (freeze_estimate_()), and the command behind that keeps its direction. It ends
+        // The encoder's intended direction is not cleared here: this also runs when a move turns
+        // around or a press stops it (freeze_estimate_()), and the command behind that keeps its direction. It ends
         // with the move, in set_resolved_door_state() at rest or check_encoder_stopped()
     }
 }

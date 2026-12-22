@@ -176,7 +176,7 @@ void Secplus2Door<Host>::encoder_step(Door& door, int16_t steps)
         // The count, not the steps: a wobble or a settling step stays within a step of the closed end.
         // Only a step away from it: a door still settling after an early CLOSED has not left
         const ClosedMark mark = door.flags_.closed_mark;
-        const bool away_from_closed = (steps > 0) != static_cast<bool>(door.encoder_.reverse);
+        const bool away_from_closed = (steps > 0) != door.encoder_.reversed();
         if (mark != ClosedMark::LEFT && away_from_closed && encoder_off_the_bottom_(door)) {
             door.flags_.closed_mark = ClosedMark::LEFT;
             if (mark == ClosedMark::STOPPED_SHOWN_CLOSED) {
@@ -194,8 +194,8 @@ void Secplus2Door<Host>::encoder_direction_learned(Door& door, bool flipped)
 {
     if constexpr (ENCODER_FITTED) {
         // Saved with the calibration, so the next boot knows which end is closed
-        if (flipped || !door.encoder_.dir_known) {
-            door.encoder_.dir_known = true;
+        if (flipped || !door.encoder_.direction_known()) {
+            door.encoder_.set_direction_known();
             door.encoder_save_();
         }
     }
@@ -207,7 +207,7 @@ void Secplus2Door<Host>::encoder_calibration_loaded(Door& door)
 {
     if constexpr (ENCODER_FITTED) {
         // The count is read at the STOPPED (encoder_off_the_bottom_())
-        if (door.encoder_.calibrated() && door.encoder_.dir_known) {
+        if (door.encoder_.calibrated() && door.encoder_.direction_known()) {
             door.flags_.closed_mark = ClosedMark::CLOSED_REPORTED;
         }
     }
@@ -218,7 +218,7 @@ template <typename Door>
 bool Secplus2Door<Host>::encoder_off_the_bottom_(Door& door)
 {
     if constexpr (ENCODER_FITTED) {
-        if (!door.encoder_.calibrated() || !door.encoder_.dir_known) {
+        if (!door.encoder_.calibrated() || !door.encoder_.direction_known()) {
             return false; // not calibrated, or the closed end unknown: the opener's reports alone
         }
         return door.encoder_.steps_to_closed() > 1;

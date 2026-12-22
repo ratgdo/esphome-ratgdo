@@ -479,7 +479,7 @@ namespace ratgdo {
 #endif
 #ifdef RATGDO_USE_ENCODER
             this->encoder_sensor_ = &this->sensor_;
-            this->encoder_.first_update = 1;
+            this->encoder_.set_first_update();
 #endif
         }
 
@@ -1296,24 +1296,24 @@ void dc_load_calibration(FakeHost* h, int min, int max, int last, int min_cal, i
 {
     h->encoder_calibration_loaded(settings(min, max, last, min_cal, max_cal));
 }
-void dc_set_reverse(FakeHost* h, int reverse) { h->encoder_.reverse = reverse; }
-int dc_reverse(FakeHost* h) { return h->encoder_.reverse; }
+void dc_set_reverse(FakeHost* h, int reverse) { h->encoder_.set_reversed(reverse); }
+int dc_reverse(FakeHost* h) { return h->encoder_.reversed(); }
 // What RATGDOComponent::loop() does with the counts the encoder interrupt collected
-void dc_step(FakeHost* h, int delta) { h->on_encoder_update(h->encoder_.last + delta); }
+void dc_step(FakeHost* h, int delta) { h->on_encoder_update(h->encoder_.count() + delta); }
 void dc_recalculate(FakeHost* h) { h->recalculate_encoder_state(); }
 void dc_reset_calibration(FakeHost* h) { h->reset_encoder_calibration(); }
-int dc_enc_min(FakeHost* h) { return h->encoder_.min; }
-int dc_enc_max(FakeHost* h) { return h->encoder_.max; }
-int dc_enc_last(FakeHost* h) { return h->encoder_.last; }
-int dc_enc_min_cal(FakeHost* h) { return h->encoder_.min_cal; }
-int dc_enc_max_cal(FakeHost* h) { return h->encoder_.max_cal; }
+int dc_enc_min(FakeHost* h) { return h->encoder_.min_count(); }
+int dc_enc_max(FakeHost* h) { return h->encoder_.max_count(); }
+int dc_enc_last(FakeHost* h) { return h->encoder_.count(); }
+int dc_enc_min_cal(FakeHost* h) { return h->encoder_.end_known(true); }
+int dc_enc_max_cal(FakeHost* h) { return h->encoder_.end_known(false); }
 int dc_manually_operated(FakeHost* h) { return static_cast<int>(*h->manually_operated_state); }
 
 // An EncoderTracker on its own, for test_encoder_tracker.py
 using esphome::ratgdo::EncoderTracker;
 EncoderTracker* et_new() { return new EncoderTracker(); }
 void et_free(EncoderTracker* t) { delete t; }
-void et_set_reverse(EncoderTracker* t, int reverse) { t->reverse = reverse; }
+void et_set_reverse(EncoderTracker* t, int reverse) { t->set_reversed(reverse); }
 int et_step(EncoderTracker* t, int steps, uint32_t now) { return t->step(static_cast<int16_t>(steps), now); }
 int et_end_move(EncoderTracker* t) { return t->end_move(); }
 int et_moving(EncoderTracker* t) { return t->moving(); }
@@ -1334,6 +1334,26 @@ float et_moving_position(EncoderTracker* t) { return t->moving_position(); }
 void et_reset(EncoderTracker* t) { t->reset(); }
 void et_forget_move(EncoderTracker* t) { t->forget_move(); }
 void et_load(EncoderTracker* t, int min, int max, int last, int min_cal, int max_cal) { t->load(settings(min, max, last, min_cal, max_cal)); }
+int et_moving_steadily_at(EncoderTracker* t, uint32_t now) { return t->moving_steadily_at(now); }
+void et_rest_at(EncoderTracker* t, int count) { t->rest_at(static_cast<int16_t>(count)); }
+int et_steps_from_rest(EncoderTracker* t) { return t->steps_from_rest(); }
+void et_stop_sent(EncoderTracker* t, uint32_t now) { t->stop_sent(now); }
+int et_take_stop_sent(EncoderTracker* t) { return t->take_stop_sent(); }
+void et_position_stop_sent(EncoderTracker* t) { t->position_stop_sent(); }
+void et_position_stop_called_off(EncoderTracker* t) { t->position_stop_called_off(); }
+int et_take_position_stop(EncoderTracker* t) { return t->take_position_stop(); }
+void et_set_first_update(EncoderTracker* t) { t->set_first_update(); }
+int et_take_first_update(EncoderTracker* t) { return t->take_first_update(); }
+#ifdef PROTOCOL_DRYCONTACT
+void et_intend(EncoderTracker* t, int dir) { t->intend(static_cast<int8_t>(dir)); }
+int et_intended(EncoderTracker* t) { return t->intended(); }
+void et_intent_sent(EncoderTracker* t) { t->intent_sent(); }
+void et_intent_called_off(EncoderTracker* t) { t->intent_called_off(); }
+int et_last_opening(EncoderTracker* t) { return t->last_opening(); }
+#else
+int et_direction_new(EncoderTracker* t, uint32_t now) { return t->direction_new(now); }
+void et_direction_reported(EncoderTracker* t) { t->direction_reported(); }
+#endif
 void et_settings(EncoderTracker* t, int* out)
 {
     const auto s = t->settings();
