@@ -138,6 +138,14 @@ Result Secplus2::call(Args args)
     return { };
 }
 
+void Secplus2::start_rx_packet_()
+{
+    this->rx_packet_[0] = 0x55;
+    this->rx_packet_[1] = 0x01;
+    this->rx_packet_[2] = 0x00;
+    this->rx_byte_count_ = 3;
+}
+
 optional<Command> Secplus2::read_command()
 {
     if (!this->flags_.rx_reading_msg) {
@@ -158,11 +166,7 @@ optional<Command> Secplus2::read_command()
 
             // if we are at the start of a message, capture the next 16 bytes
             if (this->rx_msg_start_ == 0x550100) {
-                this->rx_packet_[0] = 0x55;
-                this->rx_packet_[1] = 0x01;
-                this->rx_packet_[2] = 0x00;
-                this->rx_byte_count_ = 3;
-
+                this->start_rx_packet_();
                 this->flags_.rx_reading_msg = true;
                 break;
             }
@@ -178,10 +182,7 @@ optional<Command> Secplus2::read_command()
             this->rx_msg_start_ = ((this->rx_msg_start_ << 8) | ser_byte) & 0xffffff;
             if (this->rx_msg_start_ == 0x550100) {
                 ESP_LOGD(TAG, "Sync sequence found mid-packet. Discarding %d bytes and restarting.", this->rx_byte_count_ - 3);
-                this->rx_packet_[0] = 0x55;
-                this->rx_packet_[1] = 0x01;
-                this->rx_packet_[2] = 0x00;
-                this->rx_byte_count_ = 3;
+                this->start_rx_packet_();
                 continue;
             }
 
