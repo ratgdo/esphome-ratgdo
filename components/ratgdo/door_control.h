@@ -44,13 +44,6 @@ enum class DoorPending : uint8_t {
 // door encoder adds is in its base, DoorEncoder (door_encoder.h).
 template <typename Host>
 class DoorControl : public DoorEncoder<Host> {
-protected:
-    // The protocol's class, for its DoorControl hooks (the "DoorControl hooks" in Secplus1Door,
-    // Secplus2Door and DryContactDoor). Host is not complete here: the type is looked up where a
-    // definition uses it, so its constants select code with if constexpr
-    template <typename H = Host>
-    using protocol_t = decltype(H::protocol_);
-
 public:
     // A door state from the opener, or (from_opener false) one the encoder count shows
     void received(const DoorState door_state, bool from_opener = true);
@@ -59,7 +52,7 @@ public:
     void door_position_restored(float position)
     {
         this->host_()->door_position = position;
-        protocol_t<>::door_position_restored(*this->host_(), position);
+        protocol_t<Host>::door_position_restored(*this->host_(), position);
     }
 
     // How long a full move takes, in seconds, learned or set by the number entities; 0 for unknown
@@ -82,7 +75,7 @@ public:
     template <typename ReadLine>
     bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, bool awake, uint32_t now, ReadLine&& line_high)
     {
-        protocol_t<>::obstruction_checked(*this->host_(), now);
+        protocol_t<Host>::obstruction_checked(*this->host_(), now);
         bool asleep = false;
         if (this->host_()->protocol_.beam_break(pulses, elapsed_ms, awake)) {
             this->pin_obstruction(true);
@@ -149,8 +142,6 @@ protected:
         this->host_()->door_position_update();
         this->host_()->cancel_position_sync_callbacks();
     }
-
-    Host* host_() { return static_cast<Host*>(this); }
 };
 
 } // namespace esphome::ratgdo

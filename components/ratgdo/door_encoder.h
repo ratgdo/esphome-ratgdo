@@ -9,6 +9,20 @@
 
 namespace esphome::ratgdo {
 
+// The protocol's class, for its DoorControl hooks (the "DoorControl hooks" in Secplus1Door,
+// Secplus2Door and DryContactDoor), named by Host. Host is not complete where DoorControl and
+// DoorEncoder are declared: only their definitions use this, whose constants select code with if
+// constexpr
+template <typename Host>
+using protocol_t = typename Host::Protocol;
+
+// The base of DoorEncoder, and so of DoorControl: Host derives from them (CRTP)
+template <typename Host>
+class DoorHost {
+protected:
+    Host* host_() { return static_cast<Host*>(this); }
+};
+
 // Whether the board has a door encoder (RATGDO_USE_ENCODER, set by codegen), for the code and the
 // protocol hooks that depend on it
 #ifdef RATGDO_USE_ENCODER
@@ -19,12 +33,7 @@ inline constexpr bool ENCODER_FITTED = true;
 // and what follows from it are EncoderTracker's, held by Host as encoder_. The definitions are in
 // door_encoder_impl.h, compiled once in ratgdo.cpp.
 template <typename Host>
-class DoorEncoder {
-protected:
-    // The protocol's class, for its hooks, as in DoorControl
-    template <typename H = Host>
-    using protocol_t = decltype(H::protocol_);
-
+class DoorEncoder : public DoorHost<Host> {
 public:
     void encoder_received(const DoorState door_state);
     void reset_encoder_calibration();
@@ -40,15 +49,13 @@ public:
 protected:
     void mark_stop_commanded_(DoorAction action);
     void encoder_save_();
-
-    Host* host_() { return static_cast<Host*>(this); }
 };
 #else
 inline constexpr bool ENCODER_FITTED = false;
 
 // A board without an encoder
 template <typename Host>
-class DoorEncoder { };
+class DoorEncoder : public DoorHost<Host> { };
 #endif
 
 } // namespace esphome::ratgdo
