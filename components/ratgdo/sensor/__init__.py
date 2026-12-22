@@ -8,6 +8,7 @@ from esphome.const import DEVICE_CLASS_DURATION, ENTITY_CATEGORY_DIAGNOSTIC, UNI
 from esphome.types import ConfigType
 
 from .. import (
+    CONF_ENCODER,
     CONF_RATGDO_ID,
     CONF_TTC_LIMIT,
     OBSERVED_BY_TYPE,
@@ -23,7 +24,6 @@ from .. import (
 )
 
 CONF_DISTANCE = "distance"
-CONF_ENCODER = "encoder"
 CONF_DISTANCE_SENSOR_ID = "distance_sensor_id"
 
 DEPENDENCIES = ["ratgdo"]
