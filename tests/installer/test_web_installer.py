@@ -1,0 +1,87 @@
+"""The web installer page only offers firmware that CI builds."""
+
+from html.parser import HTMLParser
+from itertools import product
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).parents[2]
+STATIC = ROOT / "static"
+
+
+class _Page(HTMLParser):
+    """Collect the page's inputs and the local files it shows or links to."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.inputs: list[dict[str, str | None]] = []
+        self.files: set[str] = set()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = dict(attrs)
+        if tag == "input":
+            self.inputs.append(values)
+        for name in ("src", "href"):
+            if (target := values.get(name)) and ":" not in target:
+                self.files.add(target)
+
+
+def _load() -> _Page:
+    page = _Page()
+    page.feed((STATIC / "index.html").read_text(encoding="utf-8"))
+    return page
+
+
+PAGE = _load()
+BOARDS = [i for i in PAGE.inputs if i.get("name") == "hardware"]
+PROTOCOLS = [i["value"] for i in PAGE.inputs if i.get("name") == "protocol"]
+
+
+def _offered() -> list[str]:
+    """Return the manifest of every choice the page allows, named as its script does."""
+    return [
+        f"{board['value']}{'' if protocol == 'secplusv2' else f'_{protocol}'}{encoder}"
+        "-manifest.json"
+        for board in BOARDS
+        for protocol, encoder in product(
+            board["data-protocols"].split(),
+            ("", "_enc") if "data-encoder" in board else ("",),
+        )
+    ]
+
+
+def _built() -> set[str]:
+    workflow = yaml.safe_load(
+        (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+    )
+    matrix = workflow["jobs"]["build"]["strategy"]["matrix"]["firmware"]
+    return {firmware["manifest_filename"] for firmware in matrix}
+
+
+@pytest.mark.parametrize("manifest", _offered())
+def test_offered_firmware_is_built(manifest: str) -> None:
+    assert manifest in _built()
+
+
+def test_every_current_board_firmware_is_offered() -> None:
+    current = {m for m in _built() if m.startswith(("v32", "v25i"))}
+    assert current <= set(_offered())
+
+
+@pytest.mark.parametrize("board", BOARDS, ids=lambda board: board["value"])
+def test_board_protocols_are_on_the_page(board: dict[str, str | None]) -> None:
+    assert set(board["data-protocols"].split()) <= set(PROTOCOLS)
+
+
+@pytest.mark.parametrize("target", sorted(PAGE.files))
+def test_local_files_exist(target: str) -> None:
+    assert (STATIC / target).is_file()
+
+
+@pytest.mark.parametrize(
+    "wiring", ["secplus", "secplus_enc", "drycontact", "drycontact_enc"]
+)
+def test_fallback_wiring_diagram_exists(wiring: str) -> None:
+    assert (STATIC / "wiring_diagrams" / f"v32disco_{wiring}.png").is_file()
