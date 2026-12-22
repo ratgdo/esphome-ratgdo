@@ -239,7 +239,7 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
         this->door_flags_.release_pending = true;
         this->door_flags_.press_nibble = cmd.nibble();
         this->press_code_ = code;
-        this->parent_()->door_press_sent(static_cast<DoorAction>(intent), now);
+        door_press_sent(*this->parent_(), static_cast<DoorAction>(intent), now);
     } else {
         this->host_()->increment_rolling_code_counter(1);
     }
@@ -273,9 +273,9 @@ template <typename Host>
 bool Secplus2Door<Host>::send_due_(Command& cmd, uint8_t& intent)
 {
     if (cmd.type() == CommandType::DOOR_ACTION) {
-        // DoorControl picks what goes out, or cancels it
+        // door_press_due() picks what goes out, or cancels it
         intent = cmd.nibble();
-        const DoorAction due = this->parent_()->door_press_due(static_cast<DoorAction>(intent));
+        const DoorAction due = door_press_due(*this->parent_(), static_cast<DoorAction>(intent));
         if (due != DoorAction::UNKNOWN) {
             cmd.set_nibble(static_cast<uint8_t>(due));
             return true;

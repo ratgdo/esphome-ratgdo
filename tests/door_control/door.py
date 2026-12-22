@@ -45,6 +45,9 @@ VARIANTS = {
     ],
     "secplus2_delay": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus1": ["-DPROTOCOL_SECPLUSV1"],
+    "secplus1_enc": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_USE_ENCODER"],
+    # The packet reader as on an ESP8266, whose software UART hears the bytes ratgdo sends
+    "secplus1_echo": ["-DPROTOCOL_SECPLUSV1", "-DECHO_HANDLING"],
     "secplus1_forced": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_FORCE_WALL_PANEL_EMULATION"],
 }
 
@@ -59,6 +62,14 @@ SECPLUS1_STATUS = {
 
 # Only present in builds with the matching switch
 CLOSING_DELAY_ONLY = {"dc_set_closing_delay"}
+ECHO_ONLY = {"dc_sp1_expect_echo"}
+SECPLUS_ONLY = {
+    "et_direction_new",
+    "et_direction_reported",
+    "dc_uart_rx",
+    "dc_uart_unread",
+    "dc_read_command",
+}
 SECPLUS1_ONLY = {
     "dc_sp1_status",
     "dc_sp1_set_0x37_panel",
@@ -106,6 +117,11 @@ SECPLUS2_ONLY = {
     "dc_sp2_to_command_type",
 }
 DRYCONTACT_ONLY = {
+    "et_intend",
+    "et_intended",
+    "et_intent_sent",
+    "et_intent_called_off",
+    "et_last_opening",
     "dc_dry_open_limit",
     "dc_dry_close_limit",
     "dc_dry_discrete_pins",
@@ -115,6 +131,16 @@ DRYCONTACT_ONLY = {
 }
 ENCODER_ONLY = {
     "dc_load_calibration",
+    "de_set_encoder_sensor",
+    "de_setup_encoder_sensor",
+    "pr_new_flash",
+    "pr_reboot",
+    "pr_setup_complete",
+    "pr_loads",
+    "pr_words_taken",
+    "pr_word",
+    "pr_other_value",
+    "pr_save_other_value",
     "dc_set_reverse",
     "dc_reverse",
     "dc_step",
@@ -126,6 +152,56 @@ ENCODER_ONLY = {
     "dc_enc_min_cal",
     "dc_enc_max_cal",
     "dc_manually_operated",
+    "de_take_stop_sent",
+    "de_take_position_stop",
+    "de_remove_sensor",
+    "de_sensor_shown",
+    "ei_new",
+    "ei_free",
+    "ei_setup",
+    "ei_pins",
+    "ei_take_steps",
+    "et_new",
+    "et_free",
+    "et_set_reverse",
+    "et_step",
+    "et_end_move",
+    "et_moving",
+    "et_moving_at",
+    "et_steady",
+    "et_opening",
+    "et_stopped_wait_ms",
+    "et_count_to",
+    "et_learn_end",
+    "et_end_known",
+    "et_ends_known",
+    "et_calibrated",
+    "et_outside_ends",
+    "et_past_end",
+    "et_end_here",
+    "et_position",
+    "et_moving_position",
+    "et_reset",
+    "et_forget_move",
+    "et_load",
+    "et_settings",
+    "et_moving_steadily_at",
+    "et_rest_at",
+    "et_steps_from_rest",
+    "et_stop_sent",
+    "et_take_stop_sent",
+    "et_position_stop_sent",
+    "et_position_stop_called_off",
+    "et_take_position_stop",
+    "et_set_first_update",
+    "et_take_first_update",
+    "et_intend",
+    "et_intended",
+    "et_intent_sent",
+    "et_intent_called_off",
+    "et_last_opening",
+    "et_direction_new",
+    "et_direction_reported",
 }
 
 
@@ -175,6 +251,8 @@ def build(variant: str, out_dir: Path) -> Path:
         f"-I{COMPONENT}",
         f"-I{real}",
         str(HERE / "harness.cpp"),
+        str(HERE / "contract_checks.cpp"),
+        str(COMPONENT / "encoder_input.cpp"),
         str(COMPONENT / "ratgdo_state.cpp"),
         str(COMPONENT / "ttc_limit_options.cpp"),
         str(COMPONENT / "text_sensor" / "ttc_close_at.cpp"),
@@ -204,6 +282,15 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_enum_name": ([ctypes.c_char_p, ctypes.c_int], ctypes.c_char_p),
         "dc_state": ([h], ctypes.c_int),
         "dc_position": ([h], ctypes.c_float),
+        "dc_position_subscribers": (
+            [
+                ctypes.POINTER(ctypes.c_float),
+                ctypes.c_int,
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_float),
+            ],
+            None,
+        ),
         "dc_motor_on": ([h], ctypes.c_int),
         "dc_set_durations": ([h, ctypes.c_float, ctypes.c_float], None),
         "dc_set_closing_delay": ([h, ctypes.c_uint32], None),
@@ -222,9 +309,13 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_pin_obstruction": ([h, ctypes.c_int], None),
         "dc_obstruction": ([h], ctypes.c_char_p),
         "dc_obstruction_check": (
-            [h, ctypes.c_int, ctypes.c_uint32, ctypes.c_int, ctypes.c_int],
+            [h, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int, ctypes.c_int],
             ctypes.c_int,
         ),
+        "dc_uart_rx": ([h, ctypes.c_int], None),
+        "dc_uart_unread": ([h], ctypes.c_int),
+        "dc_read_command": ([h], ctypes.c_int),
+        "dc_sp1_expect_echo": ([h, ctypes.c_int], None),
         "dc_sp1_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp2_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp1_status": ([h, ctypes.c_int], None),
@@ -295,6 +386,77 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_enc_min_cal": ([h], ctypes.c_int),
         "dc_enc_max_cal": ([h], ctypes.c_int),
         "dc_manually_operated": ([h], ctypes.c_int),
+        "de_report_received": ([h, ctypes.c_int], ctypes.c_int),
+        "de_move_began": ([h, ctypes.c_uint32], ctypes.c_uint32),
+        "de_move_arrived": ([h, ctypes.c_uint32], ctypes.c_uint32),
+        "de_position_measured": ([h], ctypes.c_int),
+        "de_stop_wait_ms": ([h, ctypes.c_uint32], ctypes.c_uint32),
+        "de_press_sent": ([h, ctypes.c_int], None),
+        "de_position_stop_sent": ([h], None),
+        "de_stop_called_off": ([h], None),
+        "de_move_starting": ([h], ctypes.c_int),
+        "de_set_pending": ([h, ctypes.c_int], None),
+        "de_take_stop_sent": ([h], ctypes.c_int),
+        "de_take_position_stop": ([h], ctypes.c_int),
+        "de_remove_sensor": ([h], None),
+        "de_sensor_shown": ([h], ctypes.c_float),
+        "de_sync": ([h], ctypes.c_int),
+        "de_set_encoder_sensor": ([h], None),
+        "de_setup_encoder_sensor": ([h], None),
+        "pr_new_flash": ([ctypes.c_int], None),
+        "pr_reboot": ([], None),
+        "pr_setup_complete": ([], None),
+        "pr_loads": ([], ctypes.c_int),
+        "pr_words_taken": ([], ctypes.c_int),
+        "pr_word": ([ctypes.c_int], ctypes.c_uint32),
+        "pr_other_value": ([], ctypes.c_uint32),
+        "pr_save_other_value": ([ctypes.c_uint32], None),
+        "ei_new": ([], h),
+        "ei_free": ([h], None),
+        "ei_setup": ([h], None),
+        "ei_pins": ([h, ctypes.c_int, ctypes.c_int], None),
+        "ei_take_steps": ([h, ctypes.c_uint32], ctypes.c_int),
+        "et_new": ([], h),
+        "et_free": ([h], None),
+        "et_set_reverse": ([h, ctypes.c_int], None),
+        "et_step": ([h, ctypes.c_int, ctypes.c_uint32], ctypes.c_int),
+        "et_end_move": ([h], ctypes.c_int),
+        "et_moving": ([h], ctypes.c_int),
+        "et_moving_at": ([h, ctypes.c_uint32], ctypes.c_int),
+        "et_steady": ([h], ctypes.c_int),
+        "et_opening": ([h], ctypes.c_int),
+        "et_stopped_wait_ms": ([h], ctypes.c_uint32),
+        "et_count_to": ([h, ctypes.c_int], ctypes.c_int),
+        "et_learn_end": ([h, ctypes.c_int], None),
+        "et_end_known": ([h, ctypes.c_int], ctypes.c_int),
+        "et_ends_known": ([h], ctypes.c_int),
+        "et_calibrated": ([h], ctypes.c_int),
+        "et_outside_ends": ([h], ctypes.c_int),
+        "et_past_end": ([h, ctypes.c_int], ctypes.c_int),
+        "et_end_here": ([h], ctypes.c_int),
+        "et_position": ([h], ctypes.c_float),
+        "et_moving_position": ([h], ctypes.c_float),
+        "et_reset": ([h], None),
+        "et_forget_move": ([h], None),
+        "et_load": ([h, *[ctypes.c_int] * 5], None),
+        "et_settings": ([h, ctypes.POINTER(ctypes.c_int)], None),
+        "et_moving_steadily_at": ([h, ctypes.c_uint32], ctypes.c_int),
+        "et_rest_at": ([h, ctypes.c_int], None),
+        "et_steps_from_rest": ([h], ctypes.c_int),
+        "et_stop_sent": ([h, ctypes.c_uint32], None),
+        "et_take_stop_sent": ([h], ctypes.c_int),
+        "et_position_stop_sent": ([h], None),
+        "et_position_stop_called_off": ([h], None),
+        "et_take_position_stop": ([h], ctypes.c_int),
+        "et_set_first_update": ([h], None),
+        "et_take_first_update": ([h], ctypes.c_int),
+        "et_intend": ([h, ctypes.c_int], None),
+        "et_intended": ([h], ctypes.c_int),
+        "et_intent_sent": ([h], None),
+        "et_intent_called_off": ([h], None),
+        "et_last_opening": ([h], ctypes.c_int),
+        "et_direction_new": ([h, ctypes.c_uint32], ctypes.c_int),
+        "et_direction_reported": ([h], None),
     }
     flags = VARIANTS[variant]
     absent = set()
@@ -307,7 +469,10 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
     if "-DPROTOCOL_DRYCONTACT" not in flags:
         absent |= DRYCONTACT_ONLY
     else:
+        absent |= SECPLUS_ONLY
         absent.add("dc_light")  # Security+ 1.0 and 2.0 build it; dry contact does not
+    if "-DECHO_HANDLING" not in flags:
+        absent |= ECHO_ONLY
     if "-DPROTOCOL_SECPLUSV2" not in flags:
         absent |= SECPLUS2_ONLY
     for name, (args, res) in sigs.items():
@@ -392,7 +557,7 @@ class Door:
         *,
         reverse: bool | None = None,
     ) -> Door:
-        """Boot with this saved calibration, as set_encoder_sensor() and sync() restore it.
+        """Boot with this saved calibration, as setup_encoder_sensor() and sync() restore it.
         reverse: the direction Security+ 2.0 saved with it, None for none (a calibration saved
         before directions were)."""
         saved_min = int(min_cal)
@@ -473,6 +638,31 @@ class Door:
         (SOFT_STOP_GAPS), starting now."""
         return self.steps(n - len(SOFT_STOP_GAPS), direction, 150).soft_stop(direction)
 
+    # the packet readers
+    def uart(self, *data: int) -> Door:
+        """Bytes the UART receives, unread until read()."""
+        for byte in data:
+            self.lib.dc_uart_rx(self.h, byte)
+        return self
+
+    def read(self) -> str | None:
+        """One Secplus1 or Secplus2 read_command() call: the packet it returned, as hex, or None."""
+        mark = self.mark()
+        returned = self.lib.dc_read_command(self.h)
+        self._collect()
+        packets = [e.text for e in self.since(mark, "packet")]
+        assert len(packets) == returned
+        return packets[0] if packets else None
+
+    @property
+    def unread(self) -> int:
+        """Bytes still in the UART."""
+        return self.lib.dc_uart_unread(self.h)
+
+    def expect_echo(self, byte: int) -> Door:
+        """ESP8266, Security+ 1.0: ratgdo sent this byte, whose echo follows the bytes unread."""
+        return self._call(self.lib.dc_sp1_expect_echo, byte)
+
     def open(self) -> Door:
         return self._call(self.lib.dc_open)
 
@@ -517,29 +707,21 @@ class Door:
         return self._call(self.lib.dc_pin_obstruction, int(obstructed))
 
     def obstruction_checks(
-        self,
-        ms: int = 0,
-        pulses: int | list[int] = 0,
-        line_high: bool = False,
-        awake: bool = True,
+        self, ms: int, pulses: int, line_high: bool = False, awake: bool = True
     ) -> Door:
         """obstruction_loop()'s checks for ms, one every 50 ms, each counting `pulses`; with no
-        pulses the line reads `line_high` (low: the sensor is asleep).
-
-        Dry contact, `pulses` a list: one check every 50 ms for each count, from the beam break
-        rate check through the obstruction state shown (the line high when no pulse came), which
-        passes OBSTRUCTED on to the door (DoorControl::pin_obstruction())."""
-        if isinstance(pulses, list):
-            for count in pulses:
-                self.wait(50)
-                beam_break = self.beam_break(count)
-                self._call(self.lib.dc_obstruction_check, int(beam_break), count, 1, 1)
-            return self
+        pulses the line reads `line_high` (low: the sensor is asleep)."""
         for _ in range(ms // 50):
             self.wait(50)
             self._call(
-                self.lib.dc_obstruction_check, 0, pulses, int(awake), int(line_high)
+                self.lib.dc_obstruction_check, pulses, 50, int(awake), int(line_high)
             )
+        return self
+
+    def obstruction_counts(self, counts: list[int]) -> Door:
+        """One obstruction check for each count, the line high when no pulse came (blocked)."""
+        for count in counts:
+            self.obstruction_checks(50, pulses=count, line_high=True)
         return self
 
     def start_wall_panel_search(self) -> Door:
@@ -794,6 +976,15 @@ class Door:
     def manually_operated(self) -> bool:
         return bool(self.lib.dc_manually_operated(self.h))
 
+    def position_subscribers(self, *positions: float) -> list[tuple[int, float]]:
+        """Two door_state subscribers while the door goes through positions, as in the firmware:
+        how often each ran and the position it read last.
+        """
+        calls, seen = (ctypes.c_int * 2)(), (ctypes.c_float * 2)()
+        values = (ctypes.c_float * len(positions))(*positions)
+        self.lib.dc_position_subscribers(values, len(positions), calls, seen)
+        return list(zip(calls, seen, strict=True))
+
     def duration(self, closing: bool = False) -> float:
         return self.lib.dc_duration(self.h, int(closing))
 
@@ -1037,7 +1228,7 @@ def opener_presses(d: Door, mark: int) -> list[int]:
     return presses
 
 
-# DoorControl::ENC_SAVED_*: RATGDOEncoderSettings::min_calibrated's direction bits
+# RATGDOEncoderSettings::min_calibrated's direction bits
 ENC_SAVED_DIRECTION_KNOWN = 1 << 1
 ENC_SAVED_REVERSE = 1 << 2
 

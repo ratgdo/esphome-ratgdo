@@ -102,6 +102,18 @@ def sp1(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
 
 
 @pytest.fixture
+def sp1_enc(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
+    """Security+ 1.0 with an encoder (v25iboard_secplusv1_enc)."""
+    yield from _door(door_lib, "secplus1_enc")
+
+
+@pytest.fixture
 def sp1_forced(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
     """Security+ 1.0 with force_emulate: no wall panel search, emulation from the start."""
     yield from _door(door_lib, "secplus1_forced")
+
+
+@pytest.fixture
+def sp1_echo(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
+    """Security+ 1.0 on an ESP8266, whose UART hears the bytes ratgdo sends."""
+    yield from _door(door_lib, "secplus1_echo")

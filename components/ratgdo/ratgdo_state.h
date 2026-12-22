@@ -31,6 +31,9 @@ ENUM(DoorState, uint8_t,
 // A door at an end or on its way there
 inline bool opening_or_open(DoorState state) { return state == DoorState::OPENING || state == DoorState::OPEN; }
 inline bool closing_or_closed(DoorState state) { return state == DoorState::CLOSING || state == DoorState::CLOSED; }
+// UNKNOWN is neither
+inline bool state_moving(DoorState state) { return state == DoorState::OPENING || state == DoorState::CLOSING; }
+inline bool state_at_rest(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED; }
 
 ENUM(DoorActionDelayed, uint8_t,
     (NO, 0),
@@ -88,7 +91,6 @@ ENUM(LearnState, uint8_t,
     (INACTIVE, 0),
     (ACTIVE, 1),
     (UNKNOWN, 2))
-LearnState learn_state_toggle(LearnState state);
 
 ENUM(PairedDevice, uint8_t,
     (ALL, 0),
@@ -137,6 +139,8 @@ struct Openings {
     uint8_t flag;
 };
 
+// A paired device count until the opener reports one
+const uint8_t PAIRED_DEVICES_UNKNOWN = 0xFF;
 struct PairedDeviceCount {
     PairedDevice kind;
     uint8_t count;

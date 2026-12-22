@@ -36,7 +36,7 @@ static constexpr size_t RMT_MEM_BLOCK_SYMBOLS = 64;
 static constexpr size_t RMT_TRANS_QUEUE_DEPTH = 4;
 
 // UART port and signal index — must stay in sync
-static constexpr int UART_PORT = UART_NUM_1;
+static constexpr uart_port_t UART_PORT = UART_NUM_1;
 static constexpr int UART_TX_SIGNAL_IDX = U1TXD_OUT_IDX;
 
 RatgdoUART::RatgdoUART() { }
@@ -44,7 +44,7 @@ RatgdoUART::RatgdoUART() { }
 RatgdoUART::~RatgdoUART()
 {
     if (this->is_initialized_) {
-        uart_driver_delete((uart_port_t)this->uart_num_);
+        uart_driver_delete(UART_PORT);
 #ifdef PROTOCOL_SECPLUSV2
         if (this->rmt_copy_encoder_) {
             rmt_del_encoder(this->rmt_copy_encoder_);
@@ -64,9 +64,6 @@ void RatgdoUART::begin(int baud, RatgdoUARTConfig config, int rx_pin,
 {
     this->tx_pin_ = tx_pin;
     this->rx_pin_ = rx_pin;
-    this->inverted_ = invert;
-
-    this->uart_num_ = UART_PORT;
 
 #ifdef PROTOCOL_SECPLUSV1
     // Keep the bus pull-down transistor off until inverted UART TX takes over.
@@ -85,20 +82,20 @@ void RatgdoUART::begin(int baud, RatgdoUARTConfig config, int rx_pin,
     uart_config.source_clk = UART_SCLK_DEFAULT;
 
     ESP_ERROR_CHECK(
-        uart_driver_install((uart_port_t)this->uart_num_, UART_RX_BUFFER_SIZE, 0, 0, NULL, 0));
-    ESP_ERROR_CHECK(uart_param_config((uart_port_t)this->uart_num_, &uart_config));
+        uart_driver_install(UART_PORT, UART_RX_BUFFER_SIZE, 0, 0, NULL, 0));
+    ESP_ERROR_CHECK(uart_param_config(UART_PORT, &uart_config));
 
     if (config == RATGDO_UART_8E1) {
         // Security+ 1.0 uses 1- and 2-byte messages at 1200 baud (9.17ms/byte).
         // The default 10-frame RX timeout delays 1-byte commands (like 0x37) by
         // ~92ms, causing injected 0x38 queries to miss their window and collide
         // with the wall panel. Wake on every byte instead.
-        ESP_ERROR_CHECK(uart_set_rx_full_threshold((uart_port_t)this->uart_num_, 1));
+        ESP_ERROR_CHECK(uart_set_rx_full_threshold(UART_PORT, 1));
     }
 
     // Wake the main loop from the UART rx ISR so bytes are consumed on the
     // next tick instead of waiting for the scheduler.
-    uart_set_select_notif_callback((uart_port_t)this->uart_num_,
+    uart_set_select_notif_callback(UART_PORT,
         &RatgdoUART::uart_rx_isr_callback);
 
 #ifdef PROTOCOL_SECPLUSV2
@@ -124,11 +121,11 @@ void RatgdoUART::begin(int baud, RatgdoUARTConfig config, int rx_pin,
 #endif
 
     if (invert) {
-        ESP_ERROR_CHECK(uart_set_line_inverse((uart_port_t)this->uart_num_,
+        ESP_ERROR_CHECK(uart_set_line_inverse(UART_PORT,
             UART_SIGNAL_TXD_INV | UART_SIGNAL_RXD_INV));
     }
 
-    ESP_ERROR_CHECK(uart_set_pin((uart_port_t)this->uart_num_, tx_pin, rx_pin,
+    ESP_ERROR_CHECK(uart_set_pin(UART_PORT, tx_pin, rx_pin,
         UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
 
     this->is_initialized_ = true;
@@ -174,8 +171,8 @@ void RatgdoUART::transmit_secplus2_preamble()
 void RatgdoUART::write(const uint8_t* data, size_t len)
 {
     if (this->is_initialized_) {
-        uart_write_bytes((uart_port_t)this->uart_num_, (const char*)data, len);
-        uart_wait_tx_done((uart_port_t)this->uart_num_, portMAX_DELAY);
+        uart_write_bytes(UART_PORT, (const char*)data, len);
+        uart_wait_tx_done(UART_PORT, portMAX_DELAY);
     }
 }
 
@@ -187,7 +184,7 @@ int RatgdoUART::available()
         return 0;
 
     size_t length = 0;
-    uart_get_buffered_data_len((uart_port_t)this->uart_num_, &length);
+    uart_get_buffered_data_len(UART_PORT, &length);
 
     // Warn at 3/4 full, before bytes are lost. Callers read a byte after each call, so warn once
     // and again only after the buffer has drained below 1/4.
@@ -208,7 +205,7 @@ int RatgdoUART::read()
     if (!this->is_initialized_)
         return -1;
     uint8_t data = 0;
-    int len = uart_read_bytes((uart_port_t)this->uart_num_, &data, 1, 0);
+    int len = uart_read_bytes(UART_PORT, &data, 1, 0);
     if (len > 0) {
         return data;
     }
@@ -227,10 +224,13 @@ void IRAM_ATTR RatgdoUART::uart_rx_isr_callback(uart_port_t uart_num,
 void RatgdoUART::on_shutdown()
 {
     if (this->is_initialized_) {
-        // Unmap the matrix output signal so that UART peripheral resets do not
-        // pull the hardware line dominant.
+        // Hold TX low through the restart: a released pin can float high, which holds the opener's
+        // line low and shuts off the wall control. Unmap the matrix output signal so that UART
+        // peripheral resets do not pull the line low either. No gpio_hold_en(): the hold outlives
+        // the restart, and firmware that does not release it could not send.
+        gpio_set_level((gpio_num_t)this->tx_pin_, 0);
+        gpio_set_direction((gpio_num_t)this->tx_pin_, GPIO_MODE_OUTPUT);
         esp_rom_gpio_connect_out_signal(this->tx_pin_, SIG_GPIO_OUT_IDX, false, false);
-        gpio_set_direction((gpio_num_t)this->tx_pin_, GPIO_MODE_INPUT);
         gpio_set_direction((gpio_num_t)this->rx_pin_, GPIO_MODE_INPUT);
     }
 }

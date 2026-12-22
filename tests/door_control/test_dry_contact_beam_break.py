@@ -372,6 +372,28 @@ def test_a_dip_in_an_encoder_reported_close_is_a_beam_break(dc: Door) -> None:
     assert not dc.beam_break(10)
 
 
+def dip_while_closing(d: Door) -> list[str]:
+    """What is shown when the rate is learned at rest, then dips while the door closes."""
+    d.received("OPEN").obstruction_checks(BLOCK * 50, pulses=RATE)
+    d.received("CLOSING")
+    m = d.mark()
+    d.obstruction_checks(100, pulses=10).obstruction_checks(50, pulses=RATE)
+    return d.obstructions(m)
+
+
+def test_a_beam_break_is_shown_as_an_obstruction(dry: Door) -> None:
+    """Through the whole obstruction check: shown while the dip lasts, then clear again."""
+    assert dip_while_closing(dry) == ["OBSTRUCTED", "CLEAR"]
+
+
+@pytest.mark.parametrize("protocol", ["sp1", "sp2"])
+def test_security_plus_shows_no_beam_break(
+    protocol: str, request: pytest.FixtureRequest
+) -> None:
+    """The opener reports the door it reversed: the same dip is not an obstruction."""
+    assert dip_while_closing(request.getfixturevalue(protocol)) == []
+
+
 def test_a_dip_after_the_encoder_counts_the_reversal_is_a_beam_break(dc: Door) -> None:
     """The encoder counts the opener's reversal before the brief beam break ends: the dip still
     reads as one, and its report cancels the wrong-way correction, so the door runs up to OPEN.
@@ -670,14 +692,14 @@ def test_partial_blockages_end_to_end_without_an_encoder(dry: Door) -> None:
     to a position reads a second break the same way."""
     dry.durations(10, 10).open_limit(True)
     m = dry.mark()
-    dry.obstruction_checks(pulses=[RATE] * BLOCK)  # learned at rest
+    dry.obstruction_counts([RATE] * BLOCK)  # learned at rest
     for _ in range(2):
         dry.position(0.25).wait(100).open_limit(False)
-        dry.obstruction_checks(pulses=[RATE] * 20).obstruction_checks(
-            pulses=[10] * 30
+        dry.obstruction_counts([RATE] * 20).obstruction_counts(
+            [10] * 30
         )  # a 1.5 s blockage
         assert dry.state == "OPENING", dry.trace(m)
-        dry.obstruction_checks(pulses=[RATE] * 10).wait(10000).open_limit(True)
+        dry.obstruction_counts([RATE] * 10).wait(10000).open_limit(True)
     assert dry.obstructions(m) == [
         "CLEAR",
         "OBSTRUCTED",
@@ -696,18 +718,18 @@ def test_partial_blockages_end_to_end_with_an_encoder(dc: Door) -> None:
     next close reads a second break the same way."""
     dc.obstruction_sensor().calibrated(at=50)
     m = dc.mark()
-    dc.obstruction_checks(pulses=[RATE] * BLOCK)  # learned at rest
+    dc.obstruction_counts([RATE] * BLOCK)  # learned at rest
     dc.close().steps(4, -1, 300)
     # blocked; the opener pauses 1.5 s
-    dc.obstruction_checks(pulses=[RATE] * 15).obstruction_checks(pulses=[10] * 30)
+    dc.obstruction_counts([RATE] * 15).obstruction_counts([10] * 30)
     for _ in range(3):  # then one step up every 450 ms
-        dc.steps(1, +1).obstruction_checks(pulses=[10] * 9)
+        dc.steps(1, +1).obstruction_counts([10] * 9)
     assert dc.obstructions(m) == ["CLEAR", "OBSTRUCTED"], dc.trace(m)
-    dc.obstruction_checks(pulses=[RATE] * 10)
+    dc.obstruction_counts([RATE] * 10)
     dc.steps(45, +1, 150).soft_stop(+1).wait(6000)
     assert dc.state == "OPEN", dc.trace(m)
-    dc.close().steps(4, -1, 300).obstruction_checks(pulses=[10] * 2)  # a second break
-    dc.steps(3, +1, 150).obstruction_checks(pulses=[RATE] * 10)
+    dc.close().steps(4, -1, 300).obstruction_counts([10] * 2)  # a second break
+    dc.steps(3, +1, 150).obstruction_counts([RATE] * 10)
     assert dc.obstructions(m) == [
         "CLEAR",
         "OBSTRUCTED",
@@ -751,14 +773,12 @@ def test_a_full_block_mid_hold_without_an_encoder_stays_obstructed(dry: Door) ->
     the partial checks after the full block still held, and CLEAR only once the beam is back."""
     dry.durations(10, 10).open_limit(True)
     m = dry.mark()
-    dry.obstruction_checks(pulses=[RATE] * BLOCK)  # learned at rest
-    dry.open_limit(False).obstruction_checks(pulses=[RATE] * 10).obstruction_checks(
-        pulses=[10] * 2
-    )
+    dry.obstruction_counts([RATE] * BLOCK)  # learned at rest
+    dry.open_limit(False).obstruction_counts([RATE] * 10).obstruction_counts([10] * 2)
     assert dry.state == "OPENING", dry.trace(m)
-    dry.obstruction_checks(pulses=[0] * 10).obstruction_checks(pulses=[10] * 30)
+    dry.obstruction_counts([0] * 10).obstruction_counts([10] * 30)
     assert dry.obstructions(m) == ["CLEAR", "OBSTRUCTED"], dry.trace(m)
-    dry.obstruction_checks(pulses=[RATE] * 5)
+    dry.obstruction_counts([RATE] * 5)
     assert dry.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], dry.trace(m)
     assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
 
@@ -768,14 +788,14 @@ def test_a_full_block_mid_hold_with_an_encoder_stays_obstructed(dc: Door) -> Non
     the partial blockage lasts through it."""
     dc.obstruction_sensor().calibrated(at=50)
     m = dc.mark()
-    dc.obstruction_checks(pulses=[RATE] * BLOCK)  # learned at rest
-    dc.close().steps(4, -1, 300).obstruction_checks(pulses=[10] * 2)
-    dc.obstruction_checks(pulses=[0] * 10)
+    dc.obstruction_counts([RATE] * BLOCK)  # learned at rest
+    dc.close().steps(4, -1, 300).obstruction_counts([10] * 2)
+    dc.obstruction_counts([0] * 10)
     for _ in range(3):  # then one step up every 450 ms, the beam partly blocked
-        dc.obstruction_checks(pulses=[10] * 9).steps(1, +1)
+        dc.obstruction_counts([10] * 9).steps(1, +1)
     assert dc.state == "OPENING", dc.trace(m)
     assert dc.obstructions(m) == ["CLEAR", "OBSTRUCTED"], dc.trace(m)
-    dc.obstruction_checks(pulses=[RATE] * 5)
+    dc.obstruction_counts([RATE] * 5)
     assert dc.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], dc.trace(m)
     assert dc.states(m) == ["CLOSING", "OPENING"], dc.trace(m)
 
@@ -786,10 +806,10 @@ def test_a_reversal_from_a_beam_already_blocked_is_not_corrected(dc: Door) -> No
     no wrong-way STOP and second CLOSE go out while the beam is blocked."""
     dc.obstruction_sensor().calibrated(at=50)
     m = dc.mark()
-    dc.obstruction_checks(pulses=[RATE] * BLOCK).obstruction_checks(pulses=[0] * 5)
+    dc.obstruction_counts([RATE] * BLOCK).obstruction_counts([0] * 5)
     dc.close().steps(4, -1, 300).wait(300).steps(4, +1, 150)
     for _ in range(10):  # opening, the beam still blocked
-        dc.obstruction_checks(pulses=[0] * 3).steps(1, +1)
+        dc.obstruction_counts([0] * 3).steps(1, +1)
     dc.steps(34, +1, 150).soft_stop(+1).wait(6000)
     assert dc.obstructions(m) == ["CLEAR", "OBSTRUCTED"], dc.trace(m)
     assert dc.actions(m) == ["CLOSE"], dc.trace(m)
@@ -803,10 +823,10 @@ def test_a_reversal_from_a_beam_already_blocked_drops_a_waiting_stop(dc: Door) -
     reversal, which runs up to OPEN."""
     dc.discrete_pins().durations(10, 10).obstruction_sensor().calibrated(at=50)
     m = dc.mark()
-    dc.obstruction_checks(pulses=[RATE] * BLOCK).obstruction_checks(pulses=[0] * 5)
+    dc.obstruction_counts([RATE] * BLOCK).obstruction_counts([0] * 5)
     dc.close().wait(50).position(0.39)
     dc.wait(50).steps(11, -1, 100).wait(20)  # the position STOP waits for the release
-    dc.steps(4, +1, 20).obstruction_checks(pulses=[0] * 3)
+    dc.steps(4, +1, 20).obstruction_counts([0] * 3)
     dc.steps(51, +1, 150).soft_stop(+1).wait(6000)
     assert dc.actions(m) == ["CLOSE", "CLOSE"], dc.trace(m)
     assert dc.states(m) == ["CLOSING", "OPENING", "OPEN"], dc.trace(m)
@@ -820,11 +840,11 @@ def test_a_reversal_from_a_beam_already_blocked_holds_a_partial_blockage(
     restored, not learned as the sensor's rate."""
     dc.obstruction_sensor().calibrated(at=50)
     m = dc.mark()
-    dc.obstruction_checks(pulses=[RATE] * BLOCK).obstruction_checks(pulses=[0] * 5)
+    dc.obstruction_counts([RATE] * BLOCK).obstruction_counts([0] * 5)
     dc.close().steps(4, -1, 300).wait(300).steps(4, +1, 150)
     for _ in range(14):  # opening, the beam partly blocked for 2.1 s
-        dc.obstruction_checks(pulses=[10] * 3).steps(1, +1)
+        dc.obstruction_counts([10] * 3).steps(1, +1)
     assert dc.obstructions(m) == ["CLEAR", "OBSTRUCTED"], dc.trace(m)
-    dc.obstruction_checks(pulses=[RATE] * 5)
+    dc.obstruction_counts([RATE] * 5)
     assert dc.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], dc.trace(m)
     assert dc.actions(m) == ["CLOSE"], dc.trace(m)

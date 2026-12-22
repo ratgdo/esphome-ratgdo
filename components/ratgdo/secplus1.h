@@ -6,43 +6,40 @@
 #include <type_traits>
 #include <utility>
 
+#include "esphome/core/gpio.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/optional.h"
 #include "ratgdo_uart.h"
 
 #include "callbacks.h"
+#include "common.h"
 #include "observable.h"
-#include "protocol.h"
 #include "ratgdo_state.h"
 #include "secplus1_door.h"
+#include "secplus1_receive.h"
 #include "secplus1_transmit.h"
 
-namespace esphome {
-
-class Scheduler;
-
-} // namespace esphome
+namespace esphome::ratgdo {
+class RATGDOComponent;
+}
 
 namespace esphome::ratgdo::secplus1 {
 
-using namespace esphome::ratgdo::protocol;
-
-static const uint8_t RX_LENGTH = 2;
-typedef uint8_t RxPacket[RX_LENGTH];
-
-static const uint8_t TX_LENGTH = 2;
-typedef uint8_t TxPacket[TX_LENGTH];
-
-static const TxPacket toggle_door = { 0x30, 0x31 };
-static const TxPacket toggle_light = { 0x32, 0x33 };
-static const TxPacket toggle_lock = { 0x34, 0x35 };
-
-class Secplus1 final : public Secplus1Door<Secplus1>, public Secplus1Transmit<Secplus1> {
+class Secplus1 final : public Secplus1Door<Secplus1>, public Secplus1Receive<Secplus1>, public Secplus1Transmit<Secplus1> {
     friend class Secplus1Door<Secplus1>;
+    friend class Secplus1Receive<Secplus1>;
     friend class Secplus1Transmit<Secplus1>;
 
 public:
-    void setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
+    void setup_pins(InternalGPIOPin* rx_pin, InternalGPIOPin*)
+    {
+#ifndef USE_ESP8266 // the uart: block already set both pins up
+        // RatgdoUART::begin() drives TX low itself
+        rx_pin->setup();
+        rx_pin->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
+#endif
+    }
+    void setup(RATGDOComponent* ratgdo, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
     void loop();
     void dump_config();
     void on_shutdown();
@@ -51,31 +48,16 @@ public:
 
     void lock_action(LockAction action);
 
-    Result call(Args args);
-
-    const Traits& traits() const { return this->traits_; }
-
     // methods not used by secplus1
-    void set_open_limit(bool state) { }
-    void set_close_limit(bool state) { }
     void set_discrete_open_pin(InternalGPIOPin* pin) { }
     void set_discrete_close_pin(InternalGPIOPin* pin) { }
     void set_discrete_controls(bool discrete) { }
 
 protected:
-    optional<RxCommand> read_command();
-
     void print_rx_packet(const RxPacket& packet) const;
-    void print_tx_packet(const TxPacket& packet) const;
     optional<RxCommand> decode_packet(const RxPacket& packet) const;
 
     void transmit_byte(uint32_t value);
-#ifdef USE_ESP8266
-    bool is_echo_(uint8_t ser_byte);
-#endif
-
-    void query_status();
-
     // Two 1-byte members first: they fill the padding after Secplus1Door's light fields
     WallPanelEmulationState wall_panel_emulation_state_ { WallPanelEmulationState::WAITING };
     struct {
@@ -86,11 +68,7 @@ protected:
         uint8_t reserved : 4; // Reserved for future use
     } flags_ { 0 };
 
-    // Pointers (4-byte aligned)
-    InternalGPIOPin* tx_pin_;
-    InternalGPIOPin* rx_pin_;
     RATGDOComponent* ratgdo_;
-    Scheduler* scheduler_;
 
     // 4-byte members
     uint32_t wall_panel_emulation_start_ { 0 };
@@ -102,7 +80,6 @@ protected:
     std::priority_queue<TxCommand, std::vector<TxCommand>, FirstToSend> pending_tx_;
     RatgdoUART uart_;
     OnceCallbacks<void(DoorState)> on_door_state_;
-    Traits traits_;
 
     // rx parsing state
     RxPacket rx_packet_;

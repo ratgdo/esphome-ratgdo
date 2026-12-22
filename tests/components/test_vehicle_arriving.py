@@ -72,12 +72,12 @@ def test_no_vehicle_arriving_without_vehicle_sensor(tmp_path: Path) -> None:
 def test_vehicle_arriving_one_slot(tmp_path: Path, binary_sensor_type: str) -> None:
     """The binary sensor, LED and beeper share one function, so one slot."""
     _generate(tmp_path, binary_sensor_type)
-    assert defines()["RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS"] == "1"
+    assert defines()["RATGDO_VEHICLE_ARRIVING_OBSERVED"] == "1"
 
 
 def test_vehicle_arriving_no_slot_without_vehicle_sensor(tmp_path: Path) -> None:
     _generate(tmp_path, "motion")
-    assert defines()["RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS"] == "0"
+    assert defines()["RATGDO_VEHICLE_ARRIVING_OBSERVED"] == "0"
 
 
 @pytest.mark.parametrize("binary_sensor_type", [VEHICLE, ARRIVING])
@@ -96,4 +96,29 @@ def test_beeper_door_action_delayed_one_slot(tmp_path: Path) -> None:
     """The beeper feeds door_action_delayed through one generated function."""
     main = _generate(tmp_path, "motion")
     assert "::beeper->on_door_action_delayed(" in main
-    assert defines()["RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS"] == "1"
+    assert defines()["RATGDO_DOOR_ACTION_DELAYED_OBSERVED"] == "1"
+
+
+COVER = """
+cover:
+  - platform: ratgdo
+    id: door
+    name: Door
+"""
+
+
+@pytest.mark.parametrize(
+    ("binary_sensor_type", "slots"),
+    [
+        pytest.param("motion", "1", id="cover_only"),
+        pytest.param("vehicle_detected", "2", id="vehicle_detected"),
+    ],
+)
+def test_door_state_slots(tmp_path: Path, binary_sensor_type: str, slots: str) -> None:
+    """The cover takes a door_state slot, and RATGDOComponent::setup() one for the vehicle
+    sensors, which it subscribes for only when they are compiled in."""
+    generate_cpp(
+        tmp_path,
+        HUB_YAML + COVER + ENTITIES.format(binary_sensor_type=binary_sensor_type),
+    )
+    assert defines()["RATGDO_MAX_DOOR_STATE_SUBSCRIBERS"] == slots

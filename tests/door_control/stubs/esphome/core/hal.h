@@ -4,6 +4,8 @@
 #include <cstring> // the real progmem.h uses strlen and strncmp, which hal.h brings in on the device
 
 #define PROGMEM
+#define IRAM_ATTR
+#define HOT
 
 namespace esphome {
 uint32_t millis();

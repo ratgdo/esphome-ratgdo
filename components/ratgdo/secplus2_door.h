@@ -2,12 +2,32 @@
 
 #ifdef PROTOCOL_SECPLUSV2
 
+#include "door_control.h"
+#include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 #include "secplus2_command_queue.h"
+#include "secplus_door.h"
 
 #include <cstdint>
 
 namespace esphome::ratgdo::secplus2 {
+
+// The last door press sent, until a report answers it (Secplus2Door::door_press_sent())
+struct DoorPressSent {
+    uint32_t ms; // when it went out
+    DoorState before; // the reported door state then
+    DoorState direction; // where it sends the door (press_direction_())
+    bool unanswered; // no report has shown its effect yet
+};
+static_assert(sizeof(DoorPressSent) == 8, "a 32-bit stamp, three bytes and padding");
+
+// Whether the door was seen leaving CLOSED. An opener stopped
+// at the closed limit before its motor started reports STOPPED there, and opens on a CLOSE in that state
+enum class ClosedMark : uint8_t {
+    LEFT, // seen leaving CLOSED, or not known to be there
+    CLOSED_REPORTED, // the opener reported CLOSED (or the cover restored 0), not left since
+    STOPPED_SHOWN_CLOSED, // as CLOSED_REPORTED, and the CLOSED shown is the opener's STOPPED
+};
 
 // Secplus2's commands, sending, sync and status decoding, split out for the host tests (CRTP; Secplus2
 // on the device; definitions in secplus2_door_impl.h). Commands go out of a CommandQueue one packet
@@ -15,9 +35,9 @@ namespace esphome::ratgdo::secplus2 {
 // The Host's hooks: packet_due(cmd) (false drops a queued packet about to go out), packet_sent(cmd)
 // and queue_flushed().
 template <typename Host>
-class Secplus2Door {
+class Secplus2Door : public SecplusSharedHooks {
 public:
-    // A Close is queued as CLOSE: DoorControl picks its TOGGLE fallback as it goes out
+    // A Close is queued as CLOSE: door_press_due() picks its TOGGLE fallback as it goes out
     void door_action(DoorAction action);
     void light_action(LightAction action)
     {
@@ -27,8 +47,64 @@ public:
     {
         this->state_command_(CommandType::LOCK, static_cast<uint8_t>(action), static_cast<uint8_t>(*this->parent_()->lock_state));
     }
-    // Drops the door command not yet sent: which it was, or UNKNOWN
+    // The press still in the queue
     DoorAction cancel_queued_door_commands();
+
+    // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
+    // here say why this protocol's answer differs
+    // Nothing is left under way to drop
+    void door_press_skipped() { }
+    // A Close can wait in the queue while the door moves: door_press_due() picks the fallback as it
+    // goes out
+    static constexpr bool CLOSE_FALLBACK_AS_SENT = true;
+    // In door_press_sent()
+    static constexpr bool REPORTS_PRESS_SENT = true;
+    // A busy line can hold the STOP
+    static constexpr bool STOP_WAIT_FROM_SEND = true;
+    // How long a press counts as unanswered: a press and a STOP behind it take up to 2.2 s
+    static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
+    // Past the STOP's answer window
+    static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
+    // Each press sent, STOP included, is matched to the report that answers it (definitions in
+    // secplus2_press_impl.h, compiled with DoorControl's by door_control.cpp)
+    template <typename Door>
+    static bool press_unanswered(Door& door);
+    template <typename Door>
+    static inline DoorState ESPHOME_ALWAYS_INLINE door_state_ahead(Door& door);
+    // An opener stopped at the closed limit before its motor started answers STOPPED there until the
+    // next press, shown as CLOSED while the door was not seen leaving it (closed_mark). Any state calls
+    // off the read encoder_end_inferred() set
+    template <typename Door>
+    static inline DoorState ESPHOME_ALWAYS_INLINE door_state_received(Door& door, DoorState door_state, bool from_opener);
+    // A door that may be at the closed end is taken as not seen leaving CLOSED: an opener stopped at
+    // the limit before the restart answers STOPPED there
+    template <typename Door>
+    static void restored_at_boot(Door& door, bool maybe_closed)
+    {
+        if constexpr (ENCODER_FITTED) {
+            maybe_closed = maybe_closed && door.encoder_.direction_known(); // which end is the closed one
+        }
+        door.protocol_.door_flags_.closed_mark = maybe_closed ? ClosedMark::CLOSED_REPORTED : ClosedMark::LEFT;
+    }
+    // An encoder count off the closed end shows that the door left CLOSED
+    template <typename Door>
+    static inline void ESPHOME_ALWAYS_INLINE encoder_step(Door& door, int16_t steps);
+    // The status is read CONFIRM_STATE_MS later, unless a report comes first
+    template <typename Door>
+    static void encoder_end_inferred(Door& door, DoorState state);
+    // Long enough for the opener's answer to a query, or its own report, to land first
+    static constexpr uint32_t CONFIRM_STATE_MS = 3000;
+    // The encoder direction the opener's reports teach (door_state_changing(), secplus_door.h):
+    // saved with the calibration once learned or changed (flipped), so the next boot knows
+    // which end is closed; definitions in secplus2_press_impl.h
+    template <typename Door>
+    static inline void ESPHOME_ALWAYS_INLINE encoder_direction_learned(Door& door, bool flipped);
+    // The hooks Security+ 1.0 and 2.0 answer alike: SecplusSharedHooks (secplus_door.h)
+    // The pin counts alone once detected: shown as it is, and none ages out
+    template <typename Door>
+    static void obstruction_checked(Door&, uint32_t) { }
+    template <typename Door>
+    static ObstructionState pin_obstruction_state(Door&, bool obstructed) { return obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR; }
 
     // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
     static constexpr uint32_t TX_MIN_GAP_MS = 150;
@@ -48,15 +124,6 @@ public:
         this->door_flags_.sync_probe_unanswered = false;
     }
 
-protected:
-    // The door, light, lock, obstruction and learn states in a STATUS packet
-    void status_received(const Command& cmd);
-    // An OPENINGS or PAIRED_DEVICES reply, which a sync waits for
-    void count_received(const Command& cmd);
-
-    // The only way a command goes out
-    void queue_command(const Command& cmd);
-    void state_command_(CommandType type, uint8_t action, uint8_t shown);
     void query_status() { this->queue_command(CommandType::GET_STATUS); }
     void query_openings() { this->queue_command(CommandType::GET_OPENINGS); }
     void query_paired_devices(PairedDevice kind);
@@ -65,6 +132,37 @@ protected:
     void clear_paired_devices(PairedDevice kind);
     void activate_learn() { this->learn_(LEARN_NIBBLE_ACTIVATE); }
     void inactivate_learn() { this->learn_(LEARN_NIBBLE_IDLE); }
+
+protected:
+    // The door press about to go out: a Close becomes its TOGGLE fallback without obstruction
+    // sensors, or UNKNOWN (dropped) where it would open or stop the door
+    template <typename Door>
+    static DoorAction door_press_due(Door& door, DoorAction action);
+    // A door press transmitted, as door_press_due() gave it: recorded until a report answers it
+    template <typename Door>
+    static void door_press_sent(Door& door, DoorAction action, uint32_t now);
+    // Where a press sends a door headed `from`; UNKNOWN for a Toggle that can go either way. Few
+    // callers, inlined into them: a function costs more flash
+    static inline DoorState ESPHOME_ALWAYS_INLINE press_direction_(DoorAction action, DoorState from);
+    // The calibrated count is more than a step from the closed end (recalculate_encoder_state()'s
+    // tolerance); false while the direction is not known, which end is closed being a guess
+    template <typename Door>
+    static bool encoder_off_the_bottom_(Door& door);
+    // The mark for a state the opener reported, and the state to show for it
+    template <typename Door>
+    static inline DoorState ESPHOME_ALWAYS_INLINE closed_mark_shown_(Door& door, DoorState reported);
+    // Whether a state the opener reported answers the last press
+    template <typename Door>
+    static inline void ESPHOME_ALWAYS_INLINE press_answered_(Door& door, DoorState door_state);
+
+    // The door, light, lock, obstruction and learn states in a STATUS packet
+    void status_received(const Command& cmd);
+    // An OPENINGS or PAIRED_DEVICES reply, which a sync waits for
+    void count_received(const Command& cmd);
+
+    // The only way a command goes out
+    void queue_command(const Command& cmd);
+    void state_command_(CommandType type, uint8_t action, uint8_t shown);
     // Sent as the wall control's learn button sends them; the status shows whether learn is on
     void learn_(uint8_t second_nibble);
 
@@ -140,6 +238,7 @@ protected:
         bool sync_probe_unanswered : 1; // a sync query went out at sync_probe_ms_ and no reply came since
         bool sync_settled : 1; // this sync got a reply or moved the rolling code on: no jump now
         bool collision_logged : 1; // this wait for the line logged its first collision
+        ClosedMark closed_mark : 2; // the door was seen leaving CLOSED, or not
     };
     static_assert(sizeof(DoorFlags) == 2, "DoorFlags packs into two bytes");
 
@@ -148,6 +247,7 @@ protected:
     uint32_t sync_probe_ms_ { 0 };
     uint32_t line_busy_since_ms_ { 0 };
     uint32_t press_code_ { 0 }; // the last press's rolling code, which its release keeps
+    DoorPressSent door_press_ { }; // the last door press sent, until a report answers it
     CommandQueue queue_;
     DoorFlags door_flags_ { };
 };

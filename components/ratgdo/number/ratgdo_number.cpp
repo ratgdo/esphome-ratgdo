@@ -5,9 +5,6 @@
 
 namespace esphome::ratgdo {
 
-using protocol::SetClientID;
-using protocol::SetRollingCodeCounter;
-
 float normalize_client_id(float client_id)
 {
     uint32_t int_value = static_cast<uint32_t>(client_id);
@@ -85,7 +82,7 @@ void RATGDONumber::control(float value)
 {
     switch (this->number_type_) {
     case RATGDO_ROLLING_CODE_COUNTER:
-        this->parent_->call_protocol(SetRollingCodeCounter { static_cast<uint32_t>(value) });
+        this->parent_->set_rolling_code_counter(static_cast<uint32_t>(value));
         break;
     case RATGDO_OPENING_DURATION:
         this->parent_->set_opening_duration(value);
@@ -100,7 +97,7 @@ void RATGDONumber::control(float value)
 #endif
     case RATGDO_CLIENT_ID:
         value = normalize_client_id(value);
-        this->parent_->call_protocol(SetClientID { static_cast<uint32_t>(value) });
+        this->parent_->set_client_id(static_cast<uint32_t>(value));
         break;
 #ifdef RATGDO_USE_DISTANCE_SENSOR
     case RATGDO_TARGET_DISTANCE_MEASUREMENT:

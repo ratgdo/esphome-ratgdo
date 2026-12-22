@@ -2,7 +2,13 @@
 
 #ifdef PROTOCOL_DRYCONTACT
 
+#include "door_protocol.h"
+#include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
+
+#ifndef ENC_DIRECTION_CORRECTION_ENABLED
+#define ENC_DIRECTION_CORRECTION_ENABLED 1 // Set to 0 to disable the wrong-direction stop-and-retry logic
+#endif
 
 namespace esphome::ratgdo::dry_contact {
 
@@ -30,25 +36,15 @@ public:
     // and goes out as a press of its own once the line has been low PRESS_RELEASE_MS. The last
     // action to wait is the one sent
     void door_action(DoorAction action);
-    // DoorControl calls off the action waiting for the press before it, if any, and is told
-    // (door_command_removed()) so it stops expecting it; returns the action called off
+    // The action waiting for the press before it. An Open or Close waiting to run again
+    // (start_multi_press_()) goes too, and is not returned: its first press went out
     DoorAction cancel_queued_door_commands();
-    void set_open_limit(bool state);
-    void set_close_limit(bool state);
+    void set_open_limit(bool state) { this->set_limit_(true, state); }
+    void set_close_limit(bool state) { this->set_limit_(false, state); }
     void send_door_state();
-    // The obstruction sensor turned OBSTRUCTED (DoorControl::pin_obstruction()): an opener reverses
-    // a closing door when its obstruction sensor trips
-    void on_obstructed();
-    // Whether an obstruction check (pulses counted over elapsed_ms; awake: the sensor has not read
-    // asleep for the last ASLEEP_SETTLE_MS) is a brief beam break, see dry_contact_door_impl.h
+    // Against the learned pulse rate, see dry_contact_door_impl.h
     bool beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake);
-    // Whether a door action now waits for the press before it to release
-    bool press_waits() const { return this->pressed_ != DoorAction::UNKNOWN; }
-    // Whether a press due now waits OBSTRUCTION_READ_MS for obstruction_loop() to read a beam
-    // break from just before it: an obstruction sensor is fitted and the door closes
-    bool obstruction_read_due() { return this->parent_()->obstruction_sensor_fitted() && this->closing_(); }
-    // Whether OPEN or CLOSE drives an opener input of its own (discrete_controls); otherwise it is
-    // a press of the single button, which a stopped opener answers by reversing its last move.
+    // With discrete_controls; a stopped opener answers the single button by reversing its last move.
     // The board's discrete outputs are configured either way, so a pin alone does not say
     bool has_output_for(DoorAction action)
     {
@@ -57,7 +53,165 @@ public:
                 || (action == DoorAction::CLOSE && this->host_()->discrete_close_pin_ != nullptr));
     }
 
+    // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
+    // here say why this protocol's answer differs
+    // Nothing is left under way to drop
+    void door_press_skipped() { }
+    static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
+    // In door_press_out(): a press can wait for the one before it
+    static constexpr bool REPORTS_PRESS_SENT = true;
+    static constexpr bool STOP_WAIT_FROM_SEND = false;
+    // The STOP pulse has settled by then
+    static constexpr uint32_t STOP_ANSWER_WAIT_MS = 2000;
+    // With an encoder there are no limit switches: its count is the only door state source
+    static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = ENCODER_FITTED;
+    // ... and its stopped watchdog reports a stop mid-travel. Limit switches report only the ends
+    static constexpr bool REPORTS_STOPS = ENCODER_FITTED;
+    // No press is matched to the report that answers it
+    template <typename Door>
+    static constexpr bool press_unanswered(Door&) { return false; }
+    template <typename Door>
+    static DoorState door_state_ahead(Door& door) { return *door.door_state; }
+    // The closed limit or the encoder shows CLOSED: nothing to correct
+    template <typename Door>
+    static DoorState door_state_received(Door&, DoorState reported, bool) { return reported; }
+    template <typename Door>
+    static void restored_at_boot(Door&, bool) { }
+    template <typename Door>
+    static void encoder_step(Door&, int16_t) { }
+    // Nothing to read back after an end only the encoder shows
+    template <typename Door>
+    static void encoder_end_inferred(Door&, DoorState) { }
+    // Without an encoder nothing shows what a press does, so the press is planned from the last
+    // state (definitions in dry_contact_presses_impl.h, compiled with DoorControl's by door_control.cpp)
+    template <typename Door>
+    static inline bool ESPHOME_ALWAYS_INLINE multi_press(Door& door, DoorAction command, DoorAction press)
+    {
+        if constexpr (ENCODER_FITTED) {
+            return false; // the encoder sees where a press sends the door
+        } else {
+            return start_multi_press_(door, command, press);
+        }
+    }
+    // One button reverses a door stopped mid-travel
+    template <typename Door>
+    static inline bool ESPHOME_ALWAYS_INLINE move_press_reverses(Door& door, float delta, float position)
+    {
+        if constexpr (!ENCODER_FITTED) {
+            if (press_reverses_(door, delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE)) {
+                warn_press_reverses_move_(door, position);
+                return true;
+            }
+        }
+        return false;
+    }
+    // For a STOP that went out at once: door_press_out() drops what waits behind one sent later
+    template <typename Door>
+    static inline bool ESPHOME_ALWAYS_INLINE stop_press_reversed(Door& door, DoorState before, DoorPending next)
+    {
+        if constexpr (!ENCODER_FITTED) {
+            if (*door.door_state != before) {
+                if (next == DoorPending::POSITION) {
+                    warn_press_reverses_move_(door, door.door_pending_position_);
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+    // Kept for the correction below
+    template <typename Door>
+    static inline void ESPHOME_ALWAYS_INLINE direction_intended(Door& door, int8_t dir)
+    {
+        if constexpr (ENCODER_FITTED) {
+            door.encoder_.intend(dir);
+        }
+    }
+    static constexpr bool CORRECTS_DIRECTION = ENCODER_FITTED && ENC_DIRECTION_CORRECTION_ENABLED;
+    // The wrong-direction correction: with one button the opener picks the way, so a door that goes
+    // the other way from the command is stopped and the command sent again
+    template <typename Door>
+    static inline void ESPHOME_ALWAYS_INLINE correction_dir_set(Door& door, DoorPending next);
+    template <typename Door>
+    static bool correction_goes_way(Door& door, DoorPending next, DoorAction cancelled);
+    template <typename Door>
+    static inline void ESPHOME_ALWAYS_INLINE correction_called_off(Door& door);
+    template <typename Door>
+    static inline void ESPHOME_ALWAYS_INLINE correct_direction(Door& door, DoorState in_motion);
+    // With an encoder, a plain CLOSE: the same button pulse as a toggle
+    template <typename Door>
+    static inline bool ESPHOME_ALWAYS_INLINE close_after_stop(Door& door);
+    // A Toggle behind a STOP is a press of its own here
+    template <typename Door>
+    static inline bool ESPHOME_ALWAYS_INLINE toggle_pending(Door& door);
+    // Without an encoder, the direction the door stopped from: the next press reverses it
+    // (state_after_press_())
+    template <typename Door>
+    static inline void ESPHOME_ALWAYS_INLINE door_state_changing(Door& door, DoorState state, uint32_t)
+    {
+        if constexpr (!ENCODER_FITTED) {
+            const DoorState from = *door.door_state;
+            if (state == DoorState::STOPPED && state_moving(from)) {
+                door.protocol_.stopped_from_ = from;
+            }
+        }
+    }
+    // The pin is the only source: shown as it is, and none ages out. A sensor that trips while the door
+    // closes makes the opener reverse it
+    template <typename Door>
+    static void obstruction_checked(Door&, uint32_t) { }
+    template <typename Door>
+    static ObstructionState pin_obstruction_state(Door& door, bool obstructed)
+    {
+        if (!obstructed) {
+            return ObstructionState::CLEAR;
+        }
+        if (*door.obstruction_state != ObstructionState::OBSTRUCTED && closing_(door)) {
+            opener_reversed_(door);
+        }
+        return ObstructionState::OBSTRUCTED;
+    }
+    // A press went out, at once or once the one before it released: what it does to the door is
+    // recorded and its timers start now, so one called off unsent leaves nothing to undo
+    template <typename Door>
+    static void door_press_out(Door& door, DoorAction action);
+
 protected:
+    // Where a pulse sends the door, and whether it reverses a door stopped mid-travel
+    template <typename Door>
+    static DoorState state_after_press_(Door& door, DoorAction action);
+    template <typename Door>
+    static bool press_reverses_(Door& door, DoorAction action);
+    template <typename Door>
+    static bool start_multi_press_(Door& door, DoorAction command, DoorAction press);
+    template <typename Door>
+    static void warn_press_reverses_move_(Door& door, float position);
+    // An Open or Close planned by start_multi_press_() runs again
+    template <typename Door>
+    static void run_again_(Door& door, DoorAction command);
+    // The opener reversed the closing door for an obstruction
+    template <typename Door>
+    static void opener_reversed_(Door& door);
+    // Whether the door closes, as far as an obstruction goes: with an encoder, also once it has
+    // counted the opener's reversal as a wrong-way start and the correction of the close waits.
+    // Without one, also while the close output still holds the line with a press waiting that
+    // already reads OPENING: it has not gone out. Not once a limit reports the door at rest
+    template <typename Door>
+    static bool closing_(Door& door)
+    {
+        const DoorState state = *door.door_state;
+        if constexpr (ENCODER_FITTED) {
+            return state == DoorState::CLOSING || door.door_pending_ == DoorPending::RETRY_CLOSE;
+        }
+        const auto& protocol = door.protocol_;
+        return state == DoorState::CLOSING
+            || (state == DoorState::OPENING && protocol.waiting_ != DoorAction::UNKNOWN && protocol.pressed_ == DoorAction::CLOSE
+                && door.protocol_.has_output_for(DoorAction::CLOSE));
+    }
+    // Whether a press due now waits OBSTRUCTION_READ_MS for obstruction_loop() to read a beam
+    // break from just before it: an obstruction sensor is fitted and the door closes
+    template <typename Door>
+    static bool obstruction_read_due_(Door& door) { return door.flags_.obstruction_sensor_detected && closing_(door); }
     static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate
     static constexpr uint8_t PULSE_AVERAGE_CHECKS = 40; // checks per block average, about 2 s
     // Beam break checks, about 1 s of them, after which the sensor is taken to pulse slower
@@ -83,6 +237,9 @@ protected:
         this->pulse_sum_ = 0;
         this->pulse_checks_ = 0;
     }
+    // Records one limit input (also on a sync reread) and whether the door was at that limit just
+    // before, then reports the state
+    void set_limit_(bool open, bool state);
     // A limit turned on (reached): the door is at rest there, and a Stop still waiting for the
     // press before it would start it again. It is called off as DoorControl calls one off, so
     // what waited behind it goes too (door_command_removed())
@@ -103,24 +260,6 @@ protected:
     Host* host_() { return static_cast<Host*>(this); }
     // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
     auto* parent_() { return this->host_()->ratgdo_; }
-    // Whether the door closes, as far as an obstruction goes: with an encoder, also once it has
-    // counted the opener's reversal as a wrong-way start and the correction of the close waits.
-    // Without one, also while the close output still holds the line with a press waiting that
-    // already reads OPENING: it has not gone out. Not once a limit reports the door at rest
-    bool closing_()
-    {
-#ifdef RATGDO_USE_ENCODER
-        if (this->parent_()->correcting_a_close()) {
-            return true;
-        }
-#else
-        if (*this->parent_()->door_state == DoorState::OPENING && this->waiting_ != DoorAction::UNKNOWN && this->pressed_ == DoorAction::CLOSE
-            && this->has_output_for(DoorAction::CLOSE)) {
-            return true;
-        }
-#endif
-        return *this->parent_()->door_state == DoorState::CLOSING;
-    }
 
     // Learned obstruction pulse rate, see beam_break()
     float pulse_average_ { 0 }; // pulses per check period, 0 until learned
@@ -128,14 +267,33 @@ protected:
     float low_sum_ { 0 }; // of the beam break checks since the latest run of them began
     uint32_t low_history_ { 0 }; // one bit per recent closing check, set for a beam break
     uint16_t low_checks_ { 0 };
-    uint16_t held_ms_ { 0 }; // how long the reported beam break has held, to HOLD_MS
+    // How much longer a beam break reported while closing holds (opener_reversed_()); 0: none does
+    uint16_t hold_left_ms_ { 0 };
     uint8_t pulse_checks_ { 0 };
-    bool held_ { false }; // a beam break reported while closing holds (on_obstructed())
     // The action whose press holds the outputs or has just released them (TIMEOUT_DRY_CONTACT_PRESS
     // pending); UNKNOWN once the line is free
     DoorAction pressed_ { DoorAction::UNKNOWN };
     // The action waiting for that press to end, UNKNOWN for none
     DoorAction waiting_ { DoorAction::UNKNOWN };
+    // The door state the limits last showed, reported to the parent
+    DoorState door_state_ { DoorState::UNKNOWN };
+    // One limit switch input: reached, and whether the door was at that limit just before its
+    // latest update
+    struct Limit {
+        uint8_t reached : 1;
+        uint8_t last : 1;
+    };
+    struct {
+        Limit open;
+        Limit close;
+    } limits_ { };
+#ifndef RATGDO_USE_ENCODER
+    // The direction a STOP ended: the next press reverses it
+    DoorState stopped_from_ : 4 { DoorState::UNKNOWN };
+    // A Stop, or any press, while closing reverses the door instead of stopping it. Default off; the
+    // planned configuration switch makes it settable
+    bool stop_reverses_while_closing_ : 1 { false };
+#endif
 };
 
 } // namespace esphome::ratgdo::dry_contact

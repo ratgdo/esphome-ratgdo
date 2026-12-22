@@ -3,13 +3,12 @@
 // Definitions for Secplus1Door (secplus1_door.h). secplus1.cpp defines RATGDO_SECPLUS1_DOOR_IMPL and
 // includes this once; the guard keeps it out of the main.cpp ESPHome generates, which includes every
 // header in the component. The including file supplies what door_control_impl.h lists for
-// DoorControl (TAG, scheduler_ids, the ESP_LOG macros, millis()) plus DOOR_STATE_CALLBACK_TIMEOUT.
+// DoorControl (TAG, scheduler_ids, the ESP_LOG macros, millis()).
 // Host supplies door_state, maybe_door_state, light_state, maybe_light_state, lock_state,
 // maybe_lock_state, flags_ (door_moving, is_0x37_panel, wall_panel_starting), on_door_state_,
 // wall_panel_emulation_state_, wall_panel_emulation_start_, last_status_query_, enqueue_transmit(),
-// pending_tx(), do_transmit_if_pending(), transmit_byte(), ratgdo_->received() for each state,
-// ratgdo_->opener_obstruction() / drop_opener_obstruction() / poll_slot_taken() and
-// scheduler_->set_timeout() / cancel_timeout() taking ratgdo_ as the component.
+// pending_tx(), do_transmit_if_pending(), transmit_byte(), and ratgdo_->received() for each state,
+// ratgdo_->set_timeout() and ratgdo_->cancel_timeout().
 
 #ifdef RATGDO_SECPLUS1_DOOR_IMPL
 
@@ -17,10 +16,13 @@
 
 namespace esphome::ratgdo::secplus1 {
 
+// How long what waits for the next door state (on_door_state_) is kept
+static constexpr uint32_t DOOR_STATE_WAIT_MS = 2000;
+
 template <typename Host>
 void Secplus1Door<Host>::set_door_state_expiry()
 {
-    this->host_()->scheduler_->set_timeout(this->parent_(), TIMEOUT_DOOR_STATE_EXPIRY, DOOR_STATE_CALLBACK_TIMEOUT, [this]() {
+    this->parent_()->set_timeout(TIMEOUT_DOOR_STATE_EXPIRY, DOOR_STATE_WAIT_MS, [this]() {
         ESP_LOGW(TAG, "Door state callback expired, clearing");
         this->host_()->on_door_state_.clear();
     });
@@ -34,19 +36,19 @@ void Secplus1Door<Host>::set_door_moving(bool moving)
 {
     this->host_()->flags_.door_moving = moving;
     if (moving) {
-        this->host_()->scheduler_->set_timeout(this->parent_(), TIMEOUT_DOOR_MOVING_EXPIRY, DOOR_MOVING_TIMEOUT, [this]() {
+        this->parent_()->set_timeout(TIMEOUT_DOOR_MOVING_EXPIRY, DOOR_MOVING_TIMEOUT, [this]() {
             ESP_LOGD(TAG, "No door-at-rest status after the move; polling at the idle rate");
             this->host_()->flags_.door_moving = false;
         });
     } else {
-        this->host_()->scheduler_->cancel_timeout(this->parent_(), TIMEOUT_DOOR_MOVING_EXPIRY);
+        this->parent_()->cancel_timeout(TIMEOUT_DOOR_MOVING_EXPIRY);
     }
 }
 
 template <typename Host>
 void Secplus1Door<Host>::cancel_door_state_expiry()
 {
-    this->host_()->scheduler_->cancel_timeout(this->parent_(), TIMEOUT_DOOR_STATE_EXPIRY);
+    this->parent_()->cancel_timeout(TIMEOUT_DOOR_STATE_EXPIRY);
 }
 
 // A new command replaces what the last one still had queued: its next toggle is stale
@@ -161,7 +163,7 @@ void Secplus1Door<Host>::toggle_door()
     if (!this->host_()->flags_.is_0x37_panel) {
         this->host_()->enqueue_transmit(CommandType::QUERY_DOOR_STATUS, millis() + 600);
     }
-    if (this->host_()->door_state == DoorState::STOPPED || this->host_()->door_state == DoorState::OPEN || this->host_()->door_state == DoorState::CLOSED) {
+    if (state_at_rest(this->host_()->door_state)) {
         this->set_door_moving(true);
     }
 }
@@ -207,9 +209,9 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
     } else {
         this->host_()->maybe_door_state = door_state;
         this->host_()->door_state = door_state;
-        if (this->host_()->door_state == DoorState::STOPPED || this->host_()->door_state == DoorState::OPEN || this->host_()->door_state == DoorState::CLOSED) {
+        if (state_at_rest(this->host_()->door_state)) {
             this->set_door_moving(false);
-        } else if (this->host_()->door_state == DoorState::OPENING || this->host_()->door_state == DoorState::CLOSING) {
+        } else if (state_moving(this->host_()->door_state)) {
             this->set_door_moving(true);
         }
         this->parent_()->received(door_state);
@@ -226,9 +228,9 @@ void Secplus1Door<Host>::start_wall_panel_search()
     this->host_()->flags_.wall_panel_starting = false;
     this->host_()->door_state = DoorState::UNKNOWN;
     this->host_()->light_state = LightState::UNKNOWN;
-    this->host_()->scheduler_->cancel_timeout(this->parent_(), TIMEOUT_WALL_PANEL_EMULATION);
+    this->parent_()->cancel_timeout(TIMEOUT_WALL_PANEL_EMULATION);
     // No 0x39 poll goes out while the search runs, so the opener's answer would not be renewed
-    this->parent_()->drop_opener_obstruction();
+    this->drop_opener_obstruction(*this->parent_());
     this->wall_panel_emulation();
 }
 
@@ -249,32 +251,28 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
             ESP_LOG1(TAG, "Wall panel detected");
             return;
         }
-        if (millis() - this->host_()->wall_panel_emulation_start_ > 35000 && !this->host_()->flags_.wall_panel_starting) {
+        if (millis() - this->host_()->wall_panel_emulation_start_ > 35000) {
             ESP_LOGD(TAG, "No wall panel detected. Switching to emulation mode.");
             this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::RUNNING;
         }
 #endif
 
-        this->host_()->scheduler_->set_timeout(this->parent_(), TIMEOUT_WALL_PANEL_EMULATION, 2000, [this] {
+        this->parent_()->set_timeout(TIMEOUT_WALL_PANEL_EMULATION, 2000, [this] {
             this->wall_panel_emulation();
         });
         return;
     } else if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
         if (index >= 15 && this->host_()->do_transmit_if_pending()) {
             // A queued byte took the poll's slot: the polls come a slot later
-            this->parent_()->poll_slot_taken();
+            this->poll_slot_taken(*this->parent_());
         } else {
-#ifdef USE_ESP8266
             this->host_()->transmit_byte(progmem_read_byte(&secplus1_states[index]));
-#else
-            this->host_()->transmit_byte(secplus1_states[index]);
-#endif
             index += 1;
             if (index == 18) {
                 index = 15;
             }
         }
-        this->host_()->scheduler_->set_timeout(this->parent_(), TIMEOUT_WALL_PANEL_EMULATION, 250, [this, index] {
+        this->parent_()->set_timeout(TIMEOUT_WALL_PANEL_EMULATION, 250, [this, index] {
             this->wall_panel_emulation(index);
         });
     }
@@ -335,7 +333,7 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
         if (!this->host_()->flags_.is_0x37_panel) {
             this->host_()->flags_.is_0x37_panel = true;
             // The opener's answer from before no longer comes every cycle
-            this->parent_()->drop_opener_obstruction();
+            this->drop_opener_obstruction(*this->parent_());
         }
         this->host_()->drop_cancelled_();
         auto cmd = this->host_()->pending_tx();
@@ -369,7 +367,7 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
             // not known to poll 0x39 every cycle: a fallback until the beam pin is detected
             this->parent_()->received(obstruction_state);
         } else {
-            this->parent_()->opener_obstruction(obstruction_state);
+            this->opener_obstruction(*this->parent_(), obstruction_state);
         }
     } else if (cmd.req == CommandType::TOGGLE_LIGHT_PRESS) {
 #ifndef USE_ESP8266
