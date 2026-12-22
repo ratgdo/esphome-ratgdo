@@ -97,3 +97,28 @@ def test_beeper_door_action_delayed_one_slot(tmp_path: Path) -> None:
     main = _generate(tmp_path, "motion")
     assert "::beeper->on_door_action_delayed(" in main
     assert defines()["RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS"] == "1"
+
+
+COVER = """
+cover:
+  - platform: ratgdo
+    id: door
+    name: Door
+"""
+
+
+@pytest.mark.parametrize(
+    ("binary_sensor_type", "slots"),
+    [
+        pytest.param("motion", "1", id="cover_only"),
+        pytest.param("vehicle_detected", "2", id="vehicle_detected"),
+    ],
+)
+def test_door_state_slots(tmp_path: Path, binary_sensor_type: str, slots: str) -> None:
+    """The cover takes a door_state slot, and RATGDOComponent::setup() one for the vehicle
+    sensors, which it subscribes for only when they are compiled in."""
+    generate_cpp(
+        tmp_path,
+        HUB_YAML + COVER + ENTITIES.format(binary_sensor_type=binary_sensor_type),
+    )
+    assert defines()["RATGDO_MAX_DOOR_STATE_SUBSCRIBERS"] == slots

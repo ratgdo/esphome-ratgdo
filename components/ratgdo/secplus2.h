@@ -27,7 +27,7 @@ class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Ttc<Secplus
     friend class Secplus2Ttc<Secplus2>;
 
 public:
-    void setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
+    void setup(RATGDOComponent* ratgdo, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
     // Inline: an idle pass makes one driver call for buffered bytes, as main does
     void loop()
     {
@@ -43,8 +43,6 @@ public:
     void sync();
 
     Result call(Args args);
-
-    const Traits& traits() const { return this->traits_; }
 
     // methods not used by secplus2
     void set_open_limit(bool state) { }
@@ -81,10 +79,8 @@ protected:
     void start_status_watchdog();
 
     // Pointers (4-byte aligned)
-    InternalGPIOPin* tx_pin_;
     InternalGPIOPin* rx_pin_;
     RATGDOComponent* ratgdo_;
-    Scheduler* scheduler_;
 
     // 4-byte members
     uint32_t client_id_ { 0x539 }; // the fixed code's low 32 bits; set_client_id() keeps those
@@ -96,7 +92,6 @@ protected:
 
     // Larger structures
     single_observable<uint32_t> rolling_code_counter_ { 0 };
-    Traits traits_;
     RatgdoUART uart_;
 
     // 19-byte array
