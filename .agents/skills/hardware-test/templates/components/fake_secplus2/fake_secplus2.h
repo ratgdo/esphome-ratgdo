@@ -45,6 +45,7 @@ enum TtcState : uint8_t { TTC_COUNTING = 0x02,
 struct SavedDoor {
     int32_t pos_ms;
     uint32_t door;
+    int32_t last_dir;
 };
 
 class FakeSecplus2 : public Component {

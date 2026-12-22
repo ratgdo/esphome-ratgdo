@@ -7,7 +7,8 @@ scripts' timestamps, the source line number of the tag and the device's own `[mi
 message. Wi-Fi, safe_mode and slow-loop warnings are left out. Durations ("497 ms") count as equal within
 --ms (50) of each other. --mask blanks more, such as an estimated position (`--mask 'pos=[0-9.]+'`). --end
 names the line that a finished run logs last; a capture without it was cut off, so what it does not show
-proves nothing. The drivers append their timelines: only the last run in a file counts.
+proves nothing. The drivers append their timelines: only the last run in a file counts, and one that
+ended with END FAIL or END incomplete is refused.
 
 Exit 0 when the lines are the same, 1 when they differ, 2 when a capture is unreadable, empty or cut off.
 """
@@ -29,13 +30,16 @@ MS = re.compile(r"\b(\d+)(?= ms\b)")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # The clock of a capture or timeline, or secplus2_encoder.py's Unix time
 STAMP = re.compile(r"^\s*(?:\[?\d\d:\d\d:\d\d(?:\.\d+)?\]?|\d{9,}\.\d{3}(?=\s))\s*")
+# The capture's own clock behind it, in that script's SERIAL records
+SERIAL_STAMP = re.compile(r"^([ABH] SERIAL )\[?\d\d:\d\d:\d\d(?:\.\d+)?\]?\s*")
+NOT_PASSED = re.compile(r"\bEND (?:FAIL|incomplete)\b")
 RUN_START = re.compile(r"\bRUN START$")
 LINE_NUMBER = re.compile(r"(\[[A-Z]\]\[[\w.\-]+):\d+\]")
 MILLIS = re.compile(r"(\[[A-Z]\]\[[\w.\-]+\]:\s*)\[\d+\]\s*")
 
 
 def normalize(line: str, masks: list[re.Pattern]) -> str:
-    line = STAMP.sub("", ANSI.sub("", line))
+    line = SERIAL_STAMP.sub(r"\1", STAMP.sub("", ANSI.sub("", line)))
     line = MILLIS.sub(r"\1", LINE_NUMBER.sub(r"\1]", line))
     for mask in masks:
         line = mask.sub("#", line)
@@ -55,6 +59,8 @@ def read(path: Path, only: re.Pattern, end: re.Pattern, masks) -> list[str]:
     lines = lines[start:]
     if not any(end.search(line) for line in lines):
         fail(f"{path}: cut off, no line matches the end marker")
+    if bad := next((line for line in lines if NOT_PASSED.search(line)), None):
+        fail(f"{path}: the run did not pass: {bad}")
     kept = [
         normalize(line, masks)
         for line in lines

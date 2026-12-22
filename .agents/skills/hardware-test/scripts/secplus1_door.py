@@ -292,11 +292,13 @@ async def run(args: argparse.Namespace, ev) -> None:
     def gdo_log(m):
         t = log_text(m)
         if "Door action" in t:
-            m = re.search(r"Door action: ([A-Z_]+)", t)
-            actions.append((m.group(1) if m else "", decoded["read"]))
             # A state unchanged since before the run shows only here
             if m := re.search(r"door state: ([A-Z]+)", t):
                 decoded["state"] = m.group(1)
+                if decoded["read"] is None and m.group(1) != "UNKNOWN":
+                    decoded["read"] = m.group(1)
+            m = re.search(r"Door action: ([A-Z_]+)", t)
+            actions.append((m.group(1) if m else "", decoded["read"]))
         if m := re.search(r"Door maybe ([A-Z]+)", t):
             decoded["read"] = m.group(1)
         if m := re.search(r"Door state=([A-Z]+)", t):
@@ -430,6 +432,9 @@ async def run(args: argparse.Namespace, ev) -> None:
                     f"the first Door action after HA {cmd} (command {i + 1}) was {verb!r},"
                     f" not one of {sorted(allowed)}"
                 )
+        if applied and applied[-1][0] != CODES[door["state"]]:
+            # Its report is still under way, and is cancelled below
+            problems.append(f"the fake had not taken {door['state']} by the end")
         if commands and not toggles[0]:
             problems.append("the fake opener heard no toggle press")
         if door["state"] in ("OPENING", "CLOSING"):

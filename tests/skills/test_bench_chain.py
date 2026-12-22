@@ -205,3 +205,22 @@ def test_a_timed_out_command_leaves_no_worker(tmp_path):
             return
         time.sleep(0.05)
     pytest.fail("the worker still runs")
+
+
+def test_a_failed_step_leaves_no_older_capture(bench):
+    bench.build(image="good")
+    assert bench.chain("image:1")[0] == 0
+    bench.build(image="bad")
+    assert bench.chain("image:1")[0] == 1
+    assert not (bench.path / "out/image.txt").exists()
+
+
+def test_a_stopped_build_still_writes_every_result(bench, monkeypatch):
+    def stop(*_args):
+        raise SystemExit(143)
+
+    monkeypatch.setattr(chain, "compile_one", stop)
+    bench.build(one="good", two="good")
+    for name in ("one", "two"):
+        result = json.loads((bench.path / f"out/{name}.result").read_text())
+        assert result["error"] == "the build was stopped"

@@ -2004,14 +2004,17 @@ async def run(args: argparse.Namespace) -> None:
     try:
         r.mark("RUN START")  # capture_diff.py reads an appended file from its last one
         with end_line(r.mark):
-            await run_cases(r, args)
+            try:
+                passed = await run_cases(r, args)
+            finally:
+                await r.a.close()
+                await r.b.close()
+        r.mark(f"END {passed} verdicts, all PASS")
     finally:
-        await r.a.close()
-        await r.b.close()
         r.f.close()
 
 
-async def run_cases(r: Run, args: argparse.Namespace) -> None:
+async def run_cases(r: Run, args: argparse.Namespace) -> int:
     await r.a.open()
     await r.b.open()
     missing = [
@@ -2039,11 +2042,11 @@ async def run_cases(r: Run, args: argparse.Namespace) -> None:
     r.load()
     await r.verify_cache()
     r.mark(f"START dut={args.dut} enc={r.enc()} cover={r.cover()} cases={args.cases}")
-    await run_list(r, args.cases)
+    return await run_list(r, args.cases)
 
 
-async def run_list(r: Run, cases: list[str]) -> None:
-    """The cases in order; exit 1 unless every verdict is PASS, naming the cases a cut-off run never finished."""
+async def run_list(r: Run, cases: list[str]) -> int:
+    """The cases in order: how many verdicts, all PASS, or RunFailed; names the cases a cut-off run never finished."""
     for i, case in enumerate(cases):
         try:
             await r.run_case(case)
@@ -2058,7 +2061,7 @@ async def run_list(r: Run, cases: list[str]) -> None:
         raise RunFailed(" ".join(bad), word="FAIL" if failed else "incomplete")
     if not r.verdicts:
         raise RunFailed("no case gave a verdict")
-    r.mark(f"END {len(r.verdicts)} verdicts, all PASS")
+    return len(r.verdicts)
 
 
 def main() -> None:

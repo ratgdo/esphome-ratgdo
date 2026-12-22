@@ -117,5 +117,9 @@ script:
                 id(boot_case)++;
                 ESP_LOGI("boot", "restarting into boot %d", id(boot_case));
             - delay: 2s # a restored global is stored once a second
-            - lambda: global_preferences->sync();
+            - lambda: |-
+                if (!global_preferences->sync()) {
+                  ESP_LOGE("boot", "BOOT CASES FAILED: the next case's number was not saved");
+                  id(boot_cases).stop();
+                }
             - button.press: ${id_prefix}_restart

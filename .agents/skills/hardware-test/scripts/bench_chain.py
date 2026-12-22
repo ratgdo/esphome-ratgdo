@@ -1,7 +1,7 @@
 """Build images one at a time, and flash and capture them one after another without watching.
 
   bench_chain.py build DIR CONFIG.yaml... [--esphome CMD] [--lock FILE] [--allow-downloads]
-  bench_chain.py run DIR PORT STEP... --capture SERIAL_CAPTURE_PY [--end REGEX] [--wait S] [--esphome CMD]
+  bench_chain.py run DIR PORT STEP... --capture SERIAL_CAPTURE_PY --end REGEX [--wait S] [--esphome CMD]
 
 build compiles each config under a machine-wide lock, so two sessions never compile at once, and writes
 DIR/NAME.result (NAME is the config's file name without .yaml) when that image is done, failed ones too.
@@ -95,6 +95,13 @@ def built_image(config: Path) -> Path:
     return Path(json.loads(storage.read_text())["firmware_bin_path"])
 
 
+def write_result(directory: Path, name: str, result: dict) -> None:
+    """Renamed into place, so a waiting chain never reads half a result."""
+    partial = directory / f"{name}.result.part"
+    partial.write_text(json.dumps(result))
+    partial.rename(directory / f"{name}.result")
+
+
 def build(args: argparse.Namespace) -> list[str]:
     args.dir.mkdir(parents=True, exist_ok=True)
     configs = [config.resolve(strict=True) for config in args.configs]
@@ -105,7 +112,7 @@ def build(args: argparse.Namespace) -> list[str]:
     for config in configs:
         (args.dir / f"{config.stem}.result").unlink(missing_ok=True)
     failed = []
-    for config in configs:
+    for i, config in enumerate(configs):
         name = config.stem
         command = [*shlex.split(args.esphome), "compile", str(config)]
         log = args.dir / f"{name}-build.log"
@@ -120,12 +127,13 @@ def build(args: argparse.Namespace) -> list[str]:
             result["error"] = str(err)
         except (OSError, KeyError, ValueError) as err:
             result["error"] = f"no image: {err!r}"
+        except BaseException:
+            for left in configs[i:]:
+                write_result(args.dir, left.stem, {"error": "the build was stopped"})
+            raise
         if "error" in result:
             failed.append(name)
-        # Renamed into place, so a waiting chain never reads half a result
-        partial = args.dir / f"{name}.result.part"
-        partial.write_text(json.dumps(result))
-        partial.rename(args.dir / f"{name}.result")
+        write_result(args.dir, name, result)
         say(f"build {name}: {result.get('error', 'ok')}")
     return failed
 
@@ -141,9 +149,13 @@ def wait_for_image(directory: Path, name: str, seconds: float) -> dict:
     result = json.loads(path.read_text())
     if "error" in result:
         raise RuntimeError(f"its build failed ({result['error']})")
+    check_image(result)
+    return result
+
+
+def check_image(result: dict) -> None:
     if sha256(Path(result["image"])) != result["sha256"]:
         raise RuntimeError("the image changed after its build")
-    return result
 
 
 def call(command: list[str], log: Path, timeout: float, what: str) -> None:
@@ -162,20 +174,24 @@ def call(command: list[str], log: Path, timeout: float, what: str) -> None:
 def run_step(
     args: argparse.Namespace, erase: bool, name: str, seconds: int, label: str
 ) -> None:
-    result = wait_for_image(args.dir, name, args.wait)
     log = args.dir / f"{label}-flash.log"
+    capture = args.dir / f"{label}.txt"
+    # First, so a step that fails leaves no older run's files behind
     log.unlink(missing_ok=True)
+    capture.unlink(missing_ok=True)
+    result = wait_for_image(args.dir, name, args.wait)
     if erase:
         esptool = [sys.executable, "-m", "esptool", "--port", args.port, "erase-flash"]
         call(esptool, log, 300, "erase")
     upload = [*shlex.split(args.esphome), "upload", result["config"]]
     call([*upload, "--device", args.port], log, 600, "flash")
-    capture = args.dir / f"{label}.txt"
-    capture.unlink(missing_ok=True)
+    check_image(
+        result
+    )  # the upload picks the file itself: another build may have replaced it
     command = [sys.executable, args.capture, args.port, str(seconds), str(capture)]
     call([*command, "--reset"], log, seconds + 60, "capture")
     lines = capture.read_text(errors="replace").splitlines()
-    if args.end and not any(args.end.search(line) for line in lines):
+    if not any(args.end.search(line) for line in lines):
         raise RuntimeError(f"INCOMPLETE, no line in {capture} matches the end marker")
 
 
@@ -221,7 +237,12 @@ def main() -> None:
     r.add_argument("port")
     r.add_argument("steps", nargs="+", metavar="STEP")
     r.add_argument("--capture", required=True, help="path of serial_capture.py")
-    r.add_argument("--end", type=re.compile, help="the line a finished run logs last")
+    r.add_argument(
+        "--end",
+        type=re.compile,
+        required=True,
+        help="the line a finished run logs last",
+    )
     r.add_argument("--wait", type=float, default=3600, help="seconds per image")
     for p in (b, r):
         p.add_argument("--esphome", default=f"{shlex.quote(sys.executable)} -m esphome")

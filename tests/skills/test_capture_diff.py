@@ -89,3 +89,16 @@ def test_an_earlier_run_in_the_file_does_not_finish_the_last_one(diff):
 def test_unix_timestamps_do_not_count(diff):
     a = "1766397600.123 A LOG [D][ratgdo:060]: Door state=OPEN\n1766397601.123 H MARK END\n"
     assert diff(a, a.replace("17663976", "17663999"), end="END")[0] == 0
+
+
+@pytest.mark.parametrize("word", ["FAIL", "incomplete"])
+def test_a_run_that_did_not_pass_is_refused(diff, word):
+    a = f"{RUN}09:00:00.000 END {word}: c1\n"
+    code, out = diff(a, a, end="END")
+    assert code == 2
+    assert "did not pass" in out
+
+
+def test_a_serial_record_s_own_clock_does_not_count(diff):
+    a = "1766397600.123 A SERIAL [00:26:01.123][D][ratgdo:060]: Door state=OPEN\n1766397601.123 H MARK END\n"
+    assert diff(a, a.replace("00:26:01.123", "00:31:07.456"), end="END")[0] == 0

@@ -673,3 +673,39 @@ def test_a_state_taken_too_late_is_incomplete(monkeypatch):
             lines,
         )
     assert any("too close to ratgdo's 2 s wait" in line for line in lines)
+
+
+@pytest.mark.parametrize(("before", "passes"), [("STOPPED", True), ("UNKNOWN", False)])
+def test_a_door_action_line_alone_proves_an_unchanged_state(
+    monkeypatch, before, passes
+):
+    """Stopped since before the run: ratgdo logs no "Door state=" and no "Door maybe"."""
+    ratgdo = FakeRatgdo(door=(0.0, "IDLE"))
+    ratgdo.logs_after = {
+        "open": [f"[D][ratgdo_secplus1:068]: Door action: OPEN, door state: {before}"]
+    }
+    lines = []
+    with contextlib.suppress(SystemExit):
+        run(monkeypatch, "open_from_stopped_no_reply", FakeOpener(), ratgdo, lines)
+    assert lines[-1].startswith("END fake door=STOPPED") == passes, lines[-1]
+
+
+def test_an_end_state_the_fake_has_not_taken_is_incomplete(monkeypatch):
+    """A report still waiting at the end is cancelled, so its own problem would never show."""
+
+    class SlowOpener(FakeOpener):
+        async def execute_service(self, svc, values):
+            self.takes_status = not self.statuses
+            await super().execute_service(svc, values)
+
+    monkeypatch.setattr(door, "APPLY_WAIT", 60)
+    lines = []
+    with pytest.raises(SystemExit):
+        run(
+            monkeypatch,
+            "open_close_from_ends",
+            SlowOpener(),
+            FakeRatgdo(door=(1.0, "IDLE")),
+            lines,
+        )
+    assert "had not taken" in lines[-1]

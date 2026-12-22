@@ -2006,7 +2006,8 @@ def run_verdicts(tmp_path, monkeypatch, cases):
     code = 0
     try:
         with drv.end_line(run.mark):
-            asyncio.run(drv.run_list(run, cases))
+            passed = asyncio.run(drv.run_list(run, cases))
+        run.mark(f"END {passed} verdicts, all PASS")
     except SystemExit as err:
         code = err.code
     except OSError:
@@ -2032,3 +2033,21 @@ def test_the_exit_code_follows_the_verdicts(tmp_path, monkeypatch, cases, code, 
     assert got == code
     assert end in text.splitlines()[-1]
     assert ("never finished: drop pass" in text) == ("drop" in cases)
+
+
+def test_a_run_cut_off_while_closing_does_not_end_as_a_pass(tmp_path, monkeypatch):
+    async def run_cases(_run, _args):
+        return 1
+
+    async def close_fails(_dev):
+        raise OSError("cut off")
+
+    monkeypatch.setattr(drv, "run_cases", run_cases)
+    monkeypatch.setattr(drv.Dev, "close", close_fails)
+    args = argparse.Namespace(
+        out=str(tmp_path / "run.txt"), dut="dut", fake="fake", key=None, fake_key=None
+    )
+    with pytest.raises(OSError, match="cut off"):
+        asyncio.run(drv.run(args))
+    ends = [x for x in (tmp_path / "run.txt").read_text().splitlines() if " END " in x]
+    assert len(ends) == 1 and "END incomplete" in ends[0]
