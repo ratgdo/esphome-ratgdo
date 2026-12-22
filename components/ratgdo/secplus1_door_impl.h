@@ -425,6 +425,12 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
             // The opener's answer from before no longer comes every cycle
             this->drop_opener_obstruction(*this->parent_());
         }
+        if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
+            // Stray, or a late panel's. The emulation's own slots ask for the status and send the presses; a
+            // byte sent here too could go out just before a slot, and own_byte_ holds only one of them
+            this->panel_poll_heard_();
+            return;
+        }
         this->host_()->drop_cancelled_();
         auto cmd = this->host_()->pending_tx();
         if (cmd && cmd.value() == CommandType::TOGGLE_LOCK_PRESS) {

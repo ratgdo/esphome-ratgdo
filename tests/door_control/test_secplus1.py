@@ -886,18 +886,36 @@ def test_a_few_stray_polls_keep_emulation_going(sp1: Door) -> None:
     assert sp1.emulating
 
 
-def test_the_query_after_a_stray_0x37_is_ratgdos_own(sp1: Door) -> None:
-    """While the door moves, ratgdo asks for the status after each 0x37 and reads that back too."""
+@pytest.mark.parametrize("before_slot", range(0, 250, 10))
+def test_stray_0x37_before_a_slot_keeps_emulation_going(
+    sp1: Door, before_slot: int
+) -> None:
+    """The door moves, and a stray 0x37 comes once a second, just before a poll goes out: both chips
+    read back only later what ratgdo sent meanwhile. Its own polls ask for the door status, so it
+    sends no query of its own for the 0x37."""
     sp1.start_wall_panel_search().wait(36000)
     _bus(sp1, 8000, panel=False)
-    emulating = []
-    for _ in range(20):
-        _bus(sp1, 1000, panel=False).status(0x01).status(0x01)
+    sp1.wait(250 - before_slot)
+    for _ in range(60):
         m = sp1.mark()
         sp1.rx(0x37, 0x00)
-        assert sp1.sent(m) == ["38"], sp1.trace(m)
-        emulating.append(sp1.rx(0x38, 0x01).emulating)
-    assert all(emulating)
+        assert sp1.sent(m) == [], sp1.trace(m)
+        sp1.wait(before_slot)
+        for byte in sp1.sent(m):
+            sp1.rx(int(byte, 16), {"38": 0x01}.get(byte, OPENER_ANSWERS.get(byte, 0)))
+        _bus(sp1, 1000 - 250, panel=False).wait(250 - before_slot)
+    assert sp1.emulating
+
+
+def test_a_lock_press_goes_out_in_its_slot_after_a_stray_0x37(sp1: Door) -> None:
+    sp1.start_wall_panel_search().wait(36000)
+    _bus(sp1, 8000, panel=False)
+    sp1.toggle_lock()
+    m = sp1.mark()
+    sp1.rx(0x37, 0x00)
+    assert sp1.sent(m) == [], sp1.trace(m)
+    sp1.wait(250)
+    assert sp1.sent(m) == ["34"], sp1.trace(m)
 
 
 def _esp8266_bus(sp1_echo: Door, ms: int, panel: list[str]) -> None:
