@@ -83,11 +83,12 @@ ENUM(ButtonState, uint8_t,
 
 ENUM_SPARSE(BatteryState, uint8_t,
     (UNKNOWN, 0),
+    (NO_BATTERY, 0x1), // none fitted, or dead: the wall control shows no battery
     (CHARGING, 0x6),
     (FULL, 0x8))
 
 // User-facing labels, indexed by the BatteryState value. The values not known to be sent are empty
-PROGMEM_STRING_TABLE(BatteryStateLabels, "Unknown", "", "", "", "", "", "Charging", "", "Full");
+PROGMEM_STRING_TABLE(BatteryStateLabels, "Unknown", "No battery", "", "", "", "", "Charging", "", "Full");
 static_assert(BatteryStateLabels::COUNT == static_cast<uint8_t>(BatteryState::FULL) + 1,
     "one label for each BatteryState value up to the last");
 
