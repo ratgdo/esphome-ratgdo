@@ -21,6 +21,7 @@ NEVER = "RATGDO_NO_WALL_PANEL_EMULATION"
         ("  emulate_wall_panel: always\n", {ALWAYS}),
         ("  emulate_wall_panel: never\n", {NEVER}),
         ("  force_emulate: true\n", {ALWAYS}),
+        ("  force_emulate: true\n  emulate_wall_panel: ALWAYS\n", {ALWAYS}),
         ("  force_emulate: false\n", set()),
         ("  force_emulate: false\n  emulate_wall_panel: never\n", {NEVER}),
     ],
@@ -57,3 +58,13 @@ def test_force_emulate_is_deprecated(caplog: pytest.LogCaptureFixture) -> None:
     assert translate_force_emulate(config) == {"emulate_wall_panel": "always"}
     assert config == {"force_emulate": True}
     assert "use emulate_wall_panel: always instead" in caplog.text
+
+
+def test_force_emulate_false_is_only_to_be_removed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    config = {"force_emulate": False, "emulate_wall_panel": "never"}
+    assert translate_force_emulate(config) == {"emulate_wall_panel": "never"}
+    assert caplog.messages == [
+        "force_emulate is deprecated and works until the end of 2027; remove it"
+    ]

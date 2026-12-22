@@ -342,16 +342,21 @@ def translate_force_emulate(config: ConfigType) -> ConfigType:
     if CONF_FORCE_EMULATE not in config:
         return config
     config = config.copy()
-    value = EMULATE_ALWAYS if cv.boolean(config.pop(CONF_FORCE_EMULATE)) else None
-    if value and config.setdefault(CONF_EMULATE_WALL_PANEL, value) != value:
+    if not cv.boolean(config.pop(CONF_FORCE_EMULATE)):
+        advice = "remove it"
+    elif cv.string(config.get(CONF_EMULATE_WALL_PANEL, EMULATE_ALWAYS)).lower() == (
+        EMULATE_ALWAYS
+    ):
+        config[CONF_EMULATE_WALL_PANEL] = EMULATE_ALWAYS
+        advice = f"use {CONF_EMULATE_WALL_PANEL}: {EMULATE_ALWAYS} instead"
+    else:
         raise cv.Invalid(
             f"{CONF_FORCE_EMULATE} contradicts {CONF_EMULATE_WALL_PANEL}; remove it"
         )
     _LOGGER.warning(
-        "%s is deprecated and works until the end of 2027; use %s: %s instead",
+        "%s is deprecated and works until the end of 2027; %s",
         CONF_FORCE_EMULATE,
-        CONF_EMULATE_WALL_PANEL,
-        value or EMULATE_AUTO,
+        advice,
     )
     return config
 
