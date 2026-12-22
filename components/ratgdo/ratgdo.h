@@ -508,8 +508,7 @@ protected:
 #endif
 }; // RATGDOComponent
 
-// subscribe_door_state() and subscribe_sync_failed(), for hand-written C++ subscribers
-
+// For hand-written C++ subscribers
 template <typename F>
 void RATGDOComponent::subscribe_door_state(F&& f)
 {
@@ -520,6 +519,8 @@ void RATGDOComponent::subscribe_door_state(F&& f)
     });
 }
 
+// For the callback on_sync_failed generates. By value: the name of a generated function is passed, which
+// F&& would take as a reference to a function, not a pointer the observable can hold
 template <typename F>
 void RATGDOComponent::subscribe_sync_failed(F f)
 {
