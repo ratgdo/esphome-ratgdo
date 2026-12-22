@@ -308,6 +308,32 @@ void DoorEncoder<Host>::recalculate_encoder_state()
 }
 
 template <typename Host>
+bool DoorEncoder<Host>::encoder_sync()
+{
+    if (this->host_()->encoder_sensor_ == nullptr) {
+        return false;
+    }
+    // Power-loss detection: if the saved position is outside calibrated bounds,
+    // the door was moved while powered off. Clear calibration and re-learn.
+    // The ends are the lowest and highest step counts whatever encoder_.reversed()
+    // says; it only picks which of them is the closed end.
+    if (this->host_()->encoder_.take_first_update()) {
+        if (this->host_()->encoder_.outside_ends()) {
+            ESP_LOGW(TAG, "Encoder moved while powered off; clearing calibration");
+            this->reset_encoder_calibration();
+        }
+        // Publish the NVS-restored position
+        this->host_()->encoder_sensor_->publish_state(static_cast<float>(this->host_()->encoder_.count()));
+    }
+    if (this->host_()->encoder_.calibrated()) {
+        this->recalculate_encoder_state();
+    } else {
+        ESP_LOGD(TAG, "Encoder not yet calibrated; door state unknown");
+    }
+    return true;
+}
+
+template <typename Host>
 void DoorEncoder<Host>::encoder_calibration_loaded(const RATGDOEncoderSettings& saved)
 {
     this->host_()->encoder_.load(saved);

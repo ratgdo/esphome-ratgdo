@@ -28,7 +28,36 @@ void DryContact::dump_config()
 
 void DryContact::sync()
 {
-    ESP_LOG1(TAG, "Ignoring sync action");
+    if (this->ratgdo_->encoder_sync()) {
+        return; // the count shows the door: no limit switches
+    }
+    // The switches' first state calls no callback
+    if (this->open_sensor_ != nullptr) {
+        this->set_open_limit(this->open_sensor_->state);
+    }
+    if (this->close_sensor_ != nullptr) {
+        this->set_close_limit(this->close_sensor_->state);
+    }
+}
+
+void DryContact::set_open_sensor(RATGDOComponent* ratgdo, binary_sensor::BinarySensor* sensor)
+{
+    this->ratgdo_ = ratgdo;
+    this->open_sensor_ = sensor;
+    sensor->add_on_state_callback([this](bool reached) {
+        this->set_open_limit(reached);
+        this->ratgdo_->door_position = 1.0;
+    });
+}
+
+void DryContact::set_close_sensor(RATGDOComponent* ratgdo, binary_sensor::BinarySensor* sensor)
+{
+    this->ratgdo_ = ratgdo;
+    this->close_sensor_ = sensor;
+    sensor->add_on_state_callback([this](bool reached) {
+        this->set_close_limit(reached);
+        this->ratgdo_->door_position = 0.0;
+    });
 }
 
 void DryContact::light_action(LightAction action)

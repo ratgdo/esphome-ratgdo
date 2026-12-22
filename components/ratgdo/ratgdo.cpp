@@ -56,17 +56,7 @@ static constexpr int PRESENCE_DETECTION_OFF_DEBOUNCE = 2; // The number of conse
 
 void RATGDOComponent::setup()
 {
-#if !defined(USE_ESP8266) || defined(PROTOCOL_DRYCONTACT)
-    // On ESP8266 the uart: block already set these pins up for Security+
-    // ESP32 Security+ 1.0: RatgdoUART::begin() drives TX low itself
-#if !defined(USE_ESP32) || !defined(PROTOCOL_SECPLUSV1)
-    this->output_gdo_pin_->setup();
-    this->output_gdo_pin_->pin_mode(gpio::FLAG_OUTPUT);
-#endif
-
-    this->input_gdo_pin_->setup();
-    this->input_gdo_pin_->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
-#endif
+    this->protocol_.setup_pins(this->input_gdo_pin_, this->output_gdo_pin_);
 
     // Pull-up and inversion come from the pin config, so the interrupt edge follows it too
     if (this->input_obst_pin_ != nullptr) {
@@ -405,41 +395,6 @@ void RATGDOComponent::obstruction_loop()
 void RATGDOComponent::sync()
 {
     this->protocol_.sync();
-
-    // dry contact protocol:
-    // needed to trigger the initial state of the limit switch sensors
-    // ideally this would be in drycontact::sync
-#ifdef PROTOCOL_DRYCONTACT
-#ifdef RATGDO_USE_ENCODER
-    if (this->encoder_sensor_ != nullptr) {
-        // Power-loss detection: if the saved position is outside calibrated bounds,
-        // the door was moved while powered off. Clear calibration and re-learn.
-        // The ends are the lowest and highest step counts whatever encoder_.reversed()
-        // says; it only picks which of them is the closed end.
-        if (encoder_.take_first_update()) {
-            if (encoder_.outside_ends()) {
-                ESP_LOGW(TAG, "Encoder moved while powered off; clearing calibration");
-                reset_encoder_calibration();
-            }
-            // Publish the NVS-restored position
-            encoder_sensor_->publish_state(static_cast<float>(encoder_.count()));
-        }
-        // Encoder mode: derive door state from saved calibration, no limit switches.
-        if (encoder_.calibrated()) {
-            this->recalculate_encoder_state();
-        } else {
-            ESP_LOGD(TAG, "Encoder not yet calibrated; door state unknown");
-        }
-        return; // skip limit-switch path
-    }
-#endif
-    if (this->dry_contact_open_sensor_ != nullptr) {
-        this->protocol_.set_open_limit(this->dry_contact_open_sensor_->state);
-    }
-    if (this->dry_contact_close_sensor_ != nullptr) {
-        this->protocol_.set_close_limit(this->dry_contact_close_sensor_->state);
-    }
-#endif
 }
 
 void RATGDOComponent::light_on()
@@ -539,28 +494,6 @@ void RATGDOComponent::set_ttc_limit_option(size_t index)
     this->protocol_.set_ttc_limit_option(index);
 }
 #endif // PROTOCOL_SECPLUSV2
-
-#ifdef PROTOCOL_DRYCONTACT
-void RATGDOComponent::set_dry_contact_open_sensor(
-    esphome::binary_sensor::BinarySensor* dry_contact_open_sensor)
-{
-    dry_contact_open_sensor_ = dry_contact_open_sensor;
-    dry_contact_open_sensor_->add_on_state_callback([this](bool sensor_value) {
-        this->protocol_.set_open_limit(sensor_value);
-        this->door_position = 1.0;
-    });
-}
-
-void RATGDOComponent::set_dry_contact_close_sensor(
-    esphome::binary_sensor::BinarySensor* dry_contact_close_sensor)
-{
-    dry_contact_close_sensor_ = dry_contact_close_sensor;
-    dry_contact_close_sensor_->add_on_state_callback([this](bool sensor_value) {
-        this->protocol_.set_close_limit(sensor_value);
-        this->door_position = 0.0;
-    });
-}
-#endif
 
 #ifdef RATGDO_USE_ENCODER
 void RATGDOComponent::set_encoder_sensor(esphome::sensor::Sensor* s)
