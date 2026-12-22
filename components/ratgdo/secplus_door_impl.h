@@ -46,9 +46,11 @@ template <typename Door>
 void SecplusSharedHooks::encoder_direction_reported(Door& door, DoorState state)
 {
 #ifdef RATGDO_USE_ENCODER
-    // protocol_door_state_ still has the opener's last report. The direction stays new only for a move
-    // from rest: one latched before a report at rest is the ended move's, and in a reversal it can be
-    // either move's, as its first steps do not flip the latch yet
+    // protocol_door_state_ still has the last state received: usually the opener's report, but one
+    // ratgdo worked out itself (after Encoder Reverse is switched, or Security+ 2.0's STOPPED) can be in
+    // it too. The direction stays new only for a move from rest: one latched before a report at rest is
+    // the ended move's, and in a reversal it can be either move's, as its first steps do not flip the
+    // latch yet
     const DoorState last = door.protocol_door_state_;
     const auto moving = [](DoorState s) { return s == DoorState::OPENING || s == DoorState::CLOSING; };
     if (state != last && (!moving(state) || moving(last))) {
