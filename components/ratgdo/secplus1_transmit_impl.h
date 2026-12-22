@@ -92,8 +92,8 @@ void Secplus1Transmit<Host>::enqueue_command_pair(CommandType cmd)
 template <typename Host>
 void Secplus1Transmit<Host>::drop_cancelled_()
 {
-    auto cmd = this->host_()->pending_tx();
-    if (cmd && this->host_()->send_cancelled(cmd.value())) {
+    // A light and a door press can both be cancelled
+    for (auto cmd = this->host_()->pending_tx(); cmd && this->host_()->send_cancelled(cmd.value()); cmd = this->host_()->pending_tx()) {
         this->host_()->pending_tx_.pop();
         this->host_()->on_send(cmd.value());
     }

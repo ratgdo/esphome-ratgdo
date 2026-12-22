@@ -87,9 +87,10 @@ public:
     // A toggle sequence may still be under way
     void door_press_skipped()
     {
-        this->drop_sequence();
         if (this->host_()->door_state == DoorState::CLOSING) {
-            this->cancel_door_press_(); // a Close: the toggle still waiting would stop the door
+            this->close_(); // only a Close is skipped here: a toggle of the Open's can still turn the door
+        } else {
+            this->drop_sequence();
         }
     }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
@@ -202,10 +203,11 @@ protected:
         this->door_press_ = DoorPress::CANCELLED;
         return true;
     }
-    // The toggle that closes the door from door_state, or stops it first; none if it is closing,
-    // closed or unknown
+    // A Close, in place of the sequence under way
+    void close_();
+    // The toggles that close the door from door_state; none if it is closing, closed or unknown. At
+    // most three: a blocked beam opens the door each time
     void close_from_(DoorState door_state);
-    void close_at_next_report_();
     // A QUERY_DOOR_STATUS response from the opener
     void door_status_received(uint8_t resp);
     // A command read from the bus, sent by the opener or the wall panel

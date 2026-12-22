@@ -81,8 +81,10 @@ void Secplus1Door<Host>::door_action(DoorAction action)
     if (action == DoorAction::UNKNOWN) {
         return;
     }
-    // The last toggle of a sequence went out, and no report has shown yet what it did
-    const bool toggle_unanswered = this->host_()->on_door_state_.count() && this->door_press_ == DoorPress::NONE;
+    if (action == DoorAction::CLOSE) {
+        this->close_();
+        return;
+    }
     this->drop_sequence();
 
     if (action == DoorAction::TOGGLE) {
@@ -107,13 +109,6 @@ void Secplus1Door<Host>::door_action(DoorAction action)
                 }
             });
         }
-    } else if (action == DoorAction::CLOSE) {
-        if (toggle_unanswered) {
-            this->close_at_next_report_();
-        } else {
-            // A press called off never moved the door: it is where the last report put it, confirmed or not
-            this->close_from_(this->cancel_door_press_() ? this->host_()->maybe_door_state : this->host_()->door_state);
-        }
     } else if (action == DoorAction::STOP) {
         if (this->host_()->door_state == DoorState::OPENING) {
             this->toggle_door();
@@ -131,6 +126,20 @@ void Secplus1Door<Host>::door_action(DoorAction action)
 }
 
 template <typename Host>
+void Secplus1Door<Host>::close_()
+{
+    // The last toggle of a sequence went out, and no report has shown yet what it did
+    const bool toggle_unanswered = this->host_()->on_door_state_.count() && this->door_press_ == DoorPress::NONE;
+    this->drop_sequence();
+    if (toggle_unanswered) {
+        this->on_door_state([](Secplus1Door& door, DoorState s) { door.close_from_(s); });
+    } else {
+        // A press called off never moved the door: it is where the last report put it, confirmed or not
+        this->close_from_(this->cancel_door_press_() ? this->host_()->maybe_door_state : this->host_()->door_state);
+    }
+}
+
+template <typename Host>
 void Secplus1Door<Host>::close_from_(DoorState door_state)
 {
     if (door_state == DoorState::UNKNOWN || closing_or_closed(door_state)) {
@@ -138,14 +147,20 @@ void Secplus1Door<Host>::close_from_(DoorState door_state)
     }
     this->toggle_door();
     if (door_state == DoorState::OPENING) {
-        this->close_at_next_report_(); // that toggle stops the door: another is needed to close it
+        // that toggle stops the door: another is needed to close it
+        this->on_door_state([](Secplus1Door& door, DoorState s) {
+            if (s == DoorState::STOPPED) {
+                door.toggle_door();
+            }
+        });
+    } else if (door_state == DoorState::STOPPED) {
+        // it opens a door that was stopped on its way down
+        this->on_door_state([](Secplus1Door& door, DoorState s) {
+            if (s == DoorState::OPENING) {
+                door.close_from_(s);
+            }
+        });
     }
-}
-
-template <typename Host>
-void Secplus1Door<Host>::close_at_next_report_()
-{
-    this->on_door_state([](Secplus1Door& door, DoorState s) { door.close_from_(s); });
 }
 
 // Until the opener's light status settles, light_state is the state asked for, so a repeated ON or

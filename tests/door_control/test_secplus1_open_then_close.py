@@ -193,7 +193,6 @@ def test_stop_between_the_first_closing_report_and_its_confirmation(sp1: Door) -
     assert opener.presses == 2, sp1.trace(opener.mark)
 
 
-@known_bug("the Close's one toggle opens a door the Open's second toggle stopped")
 def test_close_after_the_opens_second_toggle_before_its_report(sp1: Door) -> None:
     """The second toggle stopped the door on its way down, so the next one opens it."""
     opener = ToggleOpener(sp1)
@@ -205,7 +204,6 @@ def test_close_after_the_opens_second_toggle_before_its_report(sp1: Door) -> Non
     assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)
 
 
-@known_bug("a Close while the door reads CLOSING sends nothing for a door just stopped")
 def test_close_at_closing_after_the_opens_second_toggle(sp1: Door) -> None:
     """A busy bus held the second toggle until CLOSING was confirmed; it is out, unreported."""
     opener = ToggleOpener(sp1)
@@ -217,7 +215,6 @@ def test_close_at_closing_after_the_opens_second_toggle(sp1: Door) -> None:
     assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)
 
 
-@known_bug("both toggles go out: the first opens the door, the second stops it")
 def test_close_before_the_opens_toggle_went_out_for_a_door_stopped_closing(
     sp1: Door,
 ) -> None:
@@ -230,10 +227,54 @@ def test_close_before_the_opens_toggle_went_out_for_a_door_stopped_closing(
     assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)
 
 
-@known_bug("the Close's one toggle opens a door that was stopped on its way down")
 def test_close_alone_closes_a_door_stopped_closing(sp1: Door) -> None:
     opener = ToggleOpener(sp1, last_direction=-1)
     sp1.close()
     opener.run(3 * TRAVEL_MS)
     assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)
     assert opener.presses == 3, sp1.trace(opener.mark)
+
+
+def test_close_whose_report_never_comes_sends_no_later_toggle(sp1: Door) -> None:
+    """The wait for the report of the Open's toggle ends after 2 s: a report long after, say of a
+    move from the wall, sends nothing."""
+    opener = ToggleOpener(sp1)
+    sp1.open()
+    opener.bus(100)
+    opener.expect("CLOSING", "STOPPED", presses=1)
+    sp1.close()
+    sp1.run(2100)
+    assert sp1.logs("Door state callback expired", opener.mark), sp1.trace(opener.mark)
+    sp1.opener("OPENING").run(3000)
+    assert opener.presses == 1, sp1.trace(opener.mark)
+
+
+class BlockedBeamOpener(ToggleOpener):
+    """Something is in the beam: from a stop it only opens."""
+
+    def _toggle(self, now: int) -> None:
+        self.last_direction = -1
+        super()._toggle(now)
+
+
+def test_close_with_a_blocked_beam_gives_up(sp1: Door) -> None:
+    """Opened, stopped, opened again: no more toggles, or the door would go on like that."""
+    opener = BlockedBeamOpener(sp1)
+    sp1.close()
+    opener.run(3 * TRAVEL_MS)
+    assert opener.presses == 3, sp1.trace(opener.mark)
+    assert (opener.state, sp1.state) == ("OPEN", "OPEN"), sp1.trace(opener.mark)
+
+
+def test_cancelled_light_and_door_presses_keep_the_0x37_lock_press_gate(
+    sp1: Door,
+) -> None:
+    """Behind a 0x37 panel a lock press goes out only in answer to the panel's poll, also with
+    two presses called off ahead of it."""
+    sp1.panel_0x37().rx(0x3A, 0x00).opener("STOPPED").open().run(1000)
+    sp1.opener("CLOSING")  # queues the Open's second toggle
+    m = sp1.mark()
+    sp1.light("ON").light("OFF").close().toggle_lock().run(300)
+    assert sp1.sent(m) == [], sp1.trace(m)
+    sp1.rx(0x37)
+    assert sp1.sent(m) == ["34"], sp1.trace(m)
