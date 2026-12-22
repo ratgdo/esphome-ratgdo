@@ -13,13 +13,14 @@ from esphome.const import (
     CONF_MODE,
     CONF_NUMBER,
     CONF_PLATFORM,
+    CONF_PROTOCOL,
     CONF_PULLUP,
     CONF_RX_PIN,
     CONF_TX_PIN,
     CONF_TYPE,
     CONF_UART_ID,
 )
-from esphome.core import CORE
+from esphome.core import CORE, core_data_accessor
 from esphome.coroutine import CoroPriority, coroutine_with_priority
 import esphome.final_validate as fv
 from esphome.types import ConfigType
@@ -46,10 +47,7 @@ class RATGDOData:
     used_types: dict[str, set[str]] = field(default_factory=dict)
 
 
-def _get_data() -> RATGDOData:
-    if DOMAIN not in CORE.data:
-        CORE.data[DOMAIN] = RATGDOData()
-    return CORE.data[DOMAIN]
+_get_data = core_data_accessor(DOMAIN, RATGDOData)
 
 
 # One per hand-written C++ subscribe_door_state() call
@@ -282,8 +280,6 @@ CONF_RATGDO_ID = "ratgdo_id"
 
 CONF_ON_SYNC_FAILED = "on_sync_failed"
 
-CONF_PROTOCOL = "protocol"
-
 PROTOCOL_SECPLUSV1 = "secplusv1"
 PROTOCOL_SECPLUSV2 = "secplusv2"
 PROTOCOL_DRYCONTACT = "drycontact"
@@ -493,24 +489,11 @@ def validate_hub_has_encoder(config: ConfigType, entity: str) -> None:
 
     For final validation of a child entity that needs the encoder code compiled in.
     """
-    ratgdo_id = config.get(CONF_RATGDO_ID)
-    try:
-        ratgdo_configs = fv.full_config.get().get(DOMAIN, [])
-    except LookupError as err:
+    hub = fv.get_declaring_config(config[CONF_RATGDO_ID])
+    if CONF_ENCODER_SENSOR not in hub:
         raise cv.Invalid(
-            "Internal error: full_config contextvar is unavailable. "
-            f"Cannot validate the {entity} without access to the full configuration."
-        ) from err
-    if isinstance(ratgdo_configs, dict):
-        ratgdo_configs = [ratgdo_configs]
-    for cfg in ratgdo_configs:
-        if cfg.get(CONF_ID) == ratgdo_id:
-            if CONF_ENCODER_SENSOR in cfg or CONF_ENCODER_PIN_A in cfg:
-                return
-            raise cv.Invalid(
-                f"The {entity} requires an encoder to be configured on the main ratgdo component."
-            )
-    raise cv.Invalid(f"ratgdo component '{ratgdo_id}' not found in configuration.")
+            f"The {entity} requires an encoder to be configured on the main ratgdo component."
+        )
 
 
 def validate_hub_is_secplusv2(config: ConfigType, entity: str) -> None:
@@ -565,37 +548,19 @@ async def register_ratgdo_child(var, config):
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
-    pin = await cg.gpio_pin_expression(config[CONF_OUTPUT_GDO])
-    cg.add(var.set_output_gdo_pin(pin))
-    pin = await cg.gpio_pin_expression(config[CONF_INPUT_GDO])
-    cg.add(var.set_input_gdo_pin(pin))
-    if config.get(CONF_INPUT_OBST):
-        pin = await cg.gpio_pin_expression(config[CONF_INPUT_OBST])
-        cg.add(var.set_input_obst_pin(pin))
-
-    if config.get(CONF_DRY_CONTACT_OPEN_SENSOR):
-        dry_contact_open_sensor = await cg.get_variable(
-            config[CONF_DRY_CONTACT_OPEN_SENSOR]
-        )
-        cg.add(var.set_dry_contact_open_sensor(dry_contact_open_sensor))
-
-    if config.get(CONF_DRY_CONTACT_CLOSE_SENSOR):
-        dry_contact_close_sensor = await cg.get_variable(
-            config[CONF_DRY_CONTACT_CLOSE_SENSOR]
-        )
-        cg.add(var.set_dry_contact_close_sensor(dry_contact_close_sensor))
-
-    if config.get(CONF_ENCODER_SENSOR):
-        encoder_sensor = await cg.get_variable(config[CONF_ENCODER_SENSOR])
-        # Loads nothing: the encoder sensor's setup() does (setup_encoder_sensor())
-        cg.add(var.set_encoder_sensor(encoder_sensor))
-
-    if config.get(CONF_ENCODER_PIN_A):
-        pin = await cg.gpio_pin_expression(config[CONF_ENCODER_PIN_A])
-        cg.add(var.set_encoder_pin_a(pin))
-    if config.get(CONF_ENCODER_PIN_B):
-        pin = await cg.gpio_pin_expression(config[CONF_ENCODER_PIN_B])
-        cg.add(var.set_encoder_pin_b(pin))
+    await cg.add_pin(var.set_output_gdo_pin, config[CONF_OUTPUT_GDO])
+    await cg.add_pin(var.set_input_gdo_pin, config[CONF_INPUT_GDO])
+    await cg.add_pin(var.set_input_obst_pin, config[CONF_INPUT_OBST])
+    await cg.add_variable(
+        var.set_dry_contact_open_sensor, config.get(CONF_DRY_CONTACT_OPEN_SENSOR)
+    )
+    await cg.add_variable(
+        var.set_dry_contact_close_sensor, config.get(CONF_DRY_CONTACT_CLOSE_SENSOR)
+    )
+    # Loads nothing: the encoder sensor's setup() does (setup_encoder_sensor())
+    await cg.add_variable(var.set_encoder_sensor, config.get(CONF_ENCODER_SENSOR))
+    await cg.add_pin(var.set_encoder_pin_a, config.get(CONF_ENCODER_PIN_A))
+    await cg.add_pin(var.set_encoder_pin_b, config.get(CONF_ENCODER_PIN_B))
 
     for conf in config.get(CONF_ON_SYNC_FAILED, []):
         observe("sync_failed")
@@ -622,8 +587,7 @@ async def to_code(config):
             repository="https://github.com/ratgdo/secplus#f98c3220356c27717a25102c0b35815ebbd26ccc",
             version=None,
         )
-    if (uart_id := config.get(CONF_UART_ID)) is not None:
-        cg.add(var.set_uart(await cg.get_variable(uart_id)))
+    if await cg.add_variable(var.set_uart, config.get(CONF_UART_ID)) is not None:
         # The Security+ 2.0 preamble holds TX at the break level
         uart.request_tx_break()
 
@@ -652,11 +616,7 @@ async def to_code(config):
     # Emit observable subscriber count defines after all children register
     CORE.add_job(_emit_subscriber_defines)
 
-    if config.get(CONF_DISCRETE_OPEN_PIN):
-        pin = await cg.gpio_pin_expression(config[CONF_DISCRETE_OPEN_PIN])
-        cg.add(var.set_discrete_open_pin(pin))
-    if config.get(CONF_DISCRETE_CLOSE_PIN):
-        pin = await cg.gpio_pin_expression(config[CONF_DISCRETE_CLOSE_PIN])
-        cg.add(var.set_discrete_close_pin(pin))
+    await cg.add_pin(var.set_discrete_open_pin, config.get(CONF_DISCRETE_OPEN_PIN))
+    await cg.add_pin(var.set_discrete_close_pin, config.get(CONF_DISCRETE_CLOSE_PIN))
     if config[CONF_DISCRETE_CONTROLS]:
         cg.add(var.set_discrete_controls(True))

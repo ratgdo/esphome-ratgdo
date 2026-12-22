@@ -3,7 +3,6 @@
 from collections.abc import Callable, Generator
 import contextvars
 from pathlib import Path
-from typing import Any
 
 from esphome import config, final_validate
 from esphome.__main__ import generate_cpp_contents
@@ -14,7 +13,7 @@ from esphome.const import (
     KEY_TARGET_PLATFORM,
     PlatformFramework,
 )
-from esphome.core import CORE
+from esphome.core import CORE, ID
 from esphome.types import ConfigType
 import pytest
 
@@ -133,14 +132,14 @@ def set_core_config() -> Generator[Callable[..., None]]:
 
 
 @pytest.fixture
-def set_component_config() -> Callable[[str, Any], None]:
-    """Fixture to set a component configuration in the mock config.
+def set_hub() -> Callable[[ConfigType], None]:
+    """Fixture to put a ratgdo hub, with its id declared, in the per-test full config."""
 
-    Writes into the per-test full config from reset_full_config, or the one
-    set_core_config installed.
-    """
-
-    def setter(name: str, value: Any) -> None:
-        final_validate.full_config.get()[name] = value
+    def setter(hub: ConfigType) -> None:
+        full = final_validate.full_config.get()
+        full["ratgdo"] = [hub]
+        full.declare_ids.append(
+            (ID(hub["id"], is_declaration=True), ["ratgdo", 0, "id"])
+        )
 
     return setter

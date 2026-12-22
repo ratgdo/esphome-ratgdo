@@ -4,7 +4,13 @@ from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import sensor
 import esphome.config_validation as cv
-from esphome.const import DEVICE_CLASS_DURATION, ENTITY_CATEGORY_DIAGNOSTIC, UNIT_SECOND
+from esphome.const import (
+    CONF_DISTANCE,
+    CONF_TYPE,
+    DEVICE_CLASS_DURATION,
+    ENTITY_CATEGORY_DIAGNOSTIC,
+    UNIT_SECOND,
+)
 from esphome.types import ConfigType
 
 from .. import (
@@ -23,7 +29,6 @@ from .. import (
     validate_hub_is_secplusv2,
 )
 
-CONF_DISTANCE = "distance"
 CONF_DISTANCE_SENSOR_ID = "distance_sensor_id"
 
 DEPENDENCIES = ["ratgdo"]
@@ -35,7 +40,6 @@ RATGDOEncoderSensor = ratgdo_ns.class_(
     "RATGDOEncoderSensor", sensor.Sensor, cg.Component
 )
 
-CONF_TYPE = "type"
 ttc_seconds_float = ratgdo_ns.ttc_seconds_float
 
 

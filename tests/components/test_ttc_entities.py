@@ -2,10 +2,7 @@
 
 from collections.abc import Callable
 
-from esphome.config import Config
 import esphome.config_validation as cv
-from esphome.core import ID
-import esphome.final_validate as fv
 from esphome.types import ConfigType
 import pytest
 
@@ -42,33 +39,27 @@ ENTITIES = [
 ]
 
 
-def _final_validate(
-    validate: Callable[[ConfigType], None], entity: ConfigType, hub: ConfigType
-) -> None:
-    full = Config()
-    full["ratgdo"] = [hub]
-    full.declare_ids.append((ID(hub["id"], is_declaration=True), ["ratgdo", 0, "id"]))
-    token = fv.full_config.set(full)
-    try:
-        validate(entity)
-    finally:
-        fv.full_config.reset(token)
-
-
 @pytest.mark.parametrize(("validate", "entity"), ENTITIES)
 def test_accepted_with_secplusv2(
-    validate: Callable[[ConfigType], None], entity: ConfigType
+    validate: Callable[[ConfigType], None],
+    entity: ConfigType,
+    set_hub: Callable[[ConfigType], None],
 ) -> None:
-    _final_validate(validate, entity, {"id": "hub", "protocol": "secplusv2"})
+    set_hub({"id": "hub", "protocol": "secplusv2"})
+    validate(entity)
 
 
 @pytest.mark.parametrize("protocol", ["secplusv1", "drycontact"])
 @pytest.mark.parametrize(("validate", "entity"), ENTITIES)
 def test_rejected_with_other_protocols(
-    validate: Callable[[ConfigType], None], entity: ConfigType, protocol: str
+    validate: Callable[[ConfigType], None],
+    entity: ConfigType,
+    protocol: str,
+    set_hub: Callable[[ConfigType], None],
 ) -> None:
+    set_hub({"id": "hub", "protocol": protocol})
     with pytest.raises(cv.Invalid, match="requires protocol secplusv2"):
-        _final_validate(validate, entity, {"id": "hub", "protocol": protocol})
+        validate(entity)
 
 
 OTHER_TYPES = [
@@ -83,9 +74,13 @@ OTHER_TYPES = [
 @pytest.mark.parametrize("protocol", ["secplusv1", "drycontact"])
 @pytest.mark.parametrize(("validate", "entity"), OTHER_TYPES)
 def test_other_types_unaffected(
-    validate: Callable[[ConfigType], None], entity: ConfigType, protocol: str
+    validate: Callable[[ConfigType], None],
+    entity: ConfigType,
+    protocol: str,
+    set_hub: Callable[[ConfigType], None],
 ) -> None:
-    _final_validate(validate, entity, {"id": "hub", "protocol": protocol})
+    set_hub({"id": "hub", "protocol": protocol})
+    validate(entity)
 
 
 def test_close_at_is_a_timestamp() -> None:
