@@ -308,9 +308,7 @@ void RATGDOComponent::calculate_presence()
         this->presence_off_counter_ = 0;
     }
 }
-#endif
 
-#ifdef RATGDO_USE_VEHICLE_SENSORS
 void RATGDOComponent::presence_change(bool sensor_value)
 {
     ESP_LOG1(TAG, "Presence change: detected=%d window_active=%d", sensor_value, this->flags_.presence_detect_window_active);

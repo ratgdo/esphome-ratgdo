@@ -147,7 +147,7 @@ public:
         if constexpr (!ENCODER_FITTED) {
             const DoorState from = *door.door_state;
             if (state == DoorState::STOPPED && state_moving(from)) {
-                door.stopped_from_ = from;
+                door.protocol_.stopped_from_ = from;
             }
         }
     }
@@ -237,6 +237,13 @@ protected:
         Limit open;
         Limit close;
     } limits_ { };
+#ifndef RATGDO_USE_ENCODER
+    // The direction a STOP ended: the next press reverses it
+    DoorState stopped_from_ { DoorState::UNKNOWN };
+    // A Stop, or any press, while closing reverses the door instead of stopping it. Default off; the
+    // planned configuration switch makes it settable
+    bool stop_reverses_while_closing_ { false };
+#endif
 };
 
 } // namespace esphome::ratgdo::dry_contact

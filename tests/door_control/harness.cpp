@@ -277,6 +277,9 @@ namespace ratgdo {
     struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
         friend class dry_contact::DryContactDoor<FakeProtocol>;
         using dry_contact::DryContactDoor<FakeProtocol>::PULSE_AVERAGE_CHECKS;
+#ifndef RATGDO_USE_ENCODER
+        using dry_contact::DryContactDoor<FakeProtocol>::stop_reverses_while_closing_;
+#endif
 
         // An "action" event as well, when the action reached the opener (pulsed the button)
         void door_action(DoorAction action);
@@ -557,12 +560,6 @@ namespace ratgdo {
 #ifdef PROTOCOL_SECPLUSV1
         uint16_t obstruction_opener_ms_ { 0 };
 #endif
-#ifdef PROTOCOL_SECPLUSV2
-        secplus2::DoorPressSent door_press_ { };
-#endif
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-        DoorState stopped_from_ { DoorState::UNKNOWN };
-#endif
         float door_pending_position_ { 0 };
         uint16_t position_sync_remaining_ { 0 };
 
@@ -575,12 +572,6 @@ namespace ratgdo {
 #ifdef PROTOCOL_SECPLUSV1
             uint8_t obstruction_pin : 1;
             uint8_t obstruction_opener : 1;
-#endif
-#ifdef PROTOCOL_SECPLUSV2
-            secplus2::ClosedMark closed_mark : 2;
-#endif
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-            uint8_t stop_reverses_while_closing : 1;
 #endif
         } flags_ { 0 };
 
@@ -1313,7 +1304,7 @@ void dc_dry_discrete_pins(FakeHost* h, int controls)
 void dc_dry_stop_reverses_while_closing(FakeHost* h, int on)
 {
 #ifndef RATGDO_USE_ENCODER
-    h->flags_.stop_reverses_while_closing = on != 0;
+    h->protocol_.stop_reverses_while_closing_ = on != 0;
 #endif
 }
 // An obstruction check, as obstruction_loop() passes it on
