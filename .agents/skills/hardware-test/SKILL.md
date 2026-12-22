@@ -27,13 +27,14 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
    come over the native API (`scripts/drive.py`); the log comes over serial or the API. A person at the
    door is needed only for what the firmware cannot sense or do itself: a wall button press, a beam
    broken by a body, motion, the light seen by eye. Ask for them only for those steps, tell them in
-   advance, and keep the time they spend in the garage short. Open and close from the API need nobody
-   at the door; never move a door while someone is at the beam.
+   advance, and keep the time they spend in the garage short: build and check every image of the test
+   before asking anyone to go there. Open and close from the API need nobody at the door; never move a
+   door while someone is at the beam.
 3. **Prove the changed path ran.** "Flashed and it works" says nothing. Name the log line or state change
    that only the changed code produces, and show it in the PR build and its absence (or the old
    behaviour) in the `main` build, on the same board, in the same session.
 4. **Machine code is evidence, not a waiver.** For a refactor, compare the machine code
-   (`scripts/compare_code.py`) and report the variants checked. Identical code supports a smaller test
+   (recipes.md, "Comparing a refactor") and report the variants checked. Identical code supports a smaller test
    plan, but the PR still gets the board test AGENTS.md requires before it leaves draft.
 5. **One serial capture per port, bounded.** The ESPHome skill's `serial_capture.py PORT SECONDS OUT` in
    the background; stop it before flashing over that port. Never an open-ended `esphome logs`.
@@ -69,7 +70,12 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
   registry answers a burst of fresh build directories with HTTP 429. Seed a new config's
   `.esphome/pio_components` from a built config of the same chip that has every library the new one
   needs (a copy only helps for the libraries it holds), and retry a compile that failed on a 429 after a
-  couple of minutes.
+  couple of minutes. A failed download can leave an empty library folder behind: a seeding script that
+  only checks that the folder exists skips it, and the next compile asks the registry again. Check that
+  it has files.
+- Leave `web_server`, `captive_portal` and `improv_serial` out of bench builds on both sides, unless the
+  PR is about them: they pull in the libraries above and slow every ESP8266 compile. Builds for a size
+  or machine code comparison keep the board yaml as shipped.
 - Build A and B with the same ESPHome version; note it in the results.
 - Same firmware: an empty `git diff A B -- components/` is not enough, since the base and board yamls in
   the repo root also set pins, defines and features. Diff those too (`git diff A B -- components/ '*.yaml'`),
@@ -229,6 +235,8 @@ the same step as CLOSED). Say they were not tested; do not let the verdict imply
   section offset it points at, and the embedded build information is blanked. After an edit that adds or
   removes lines, log calls carry new line numbers; the report points those out. Exit 0 identical, 1
   different, 2 a build or tool could not be read. tests/skills/test_compare_code.py covers its naming rules.
+- `scripts/function_diff.py BUILD_A BUILD_B [--moved OLD=NEW]`: which functions of the component differ,
+  from its object files, for when the firmware is not identical (recipes.md, "Comparing a refactor").
 - `templates/fake_encoder.yaml` + `fake_encoder.h`: fake door encoder (bursts and timed steps).
 - `templates/obstruction_fake.yaml` + `obstfake.h`: fake obstruction beam (clear / blocked).
 - `templates/secplus1_fake_opener.yaml` + `scripts/secplus1_door.py`: a fake Security+ 1.0 opener on a
