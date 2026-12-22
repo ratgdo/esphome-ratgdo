@@ -43,7 +43,8 @@ with the [newest firmware](https://ratgdo.github.io/esphome-ratgdo/)?
 Please reply with:
 
 - whether it still happens
-- the ratgdo firmware version and the ESPHome version
+- the ratgdo release version or commit SHA
+- the ESPHome release version or commit SHA
 - the ratgdo board (for example v2.5i, v3.2 / ratgdo32 or ratgdo32 disco)
 
 If it is fixed, please say so or close the issue.""",
@@ -52,12 +53,12 @@ There has been no answer for a month, so this issue will be closed in another \
 month, after {close_date}.
 
 To keep it open, please reply with whether the problem still happens, the \
-ratgdo firmware and ESPHome versions, and the ratgdo board.""",
+ratgdo and ESPHome release versions or commit SHAs, and the ratgdo board.""",
     CLOSE: """\
 Closing this because nobody has confirmed that it still happens.
 
-If it does, please comment with the ratgdo firmware and ESPHome versions and \
-the ratgdo board, and it can be reopened.""",
+If it does, please comment with the ratgdo and ESPHome release versions or \
+commit SHAs and the ratgdo board, and it can be reopened.""",
 }
 
 

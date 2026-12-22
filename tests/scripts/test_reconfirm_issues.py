@@ -177,6 +177,12 @@ def test_reads_every_page(github: FakeGitHub) -> None:
     assert all({"--paginate", "--slurp"} <= set(read) for read in github.reads)
 
 
+@pytest.mark.parametrize("step", [ri.ASK, ri.WARN, ri.CLOSE])
+@pytest.mark.parametrize("wanted", ["ratgdo", "ESPHome", "release", "SHA", "board"])
+def test_every_message_asks_for_versions_and_board(step: str, wanted: str) -> None:
+    assert wanted in ri.MESSAGES[step]
+
+
 def test_ask_posts_one_comment(github: FakeGitHub) -> None:
     github.issue_pages = [[make_issue()]]
     github.timelines = {1: [[]]}
