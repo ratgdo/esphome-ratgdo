@@ -35,18 +35,17 @@ public:
     void light_action(LightAction action);
     void lock_action(LockAction action);
 
+    // Both start released: at its idle level, an inverted pin too
     void set_discrete_open_pin(InternalGPIOPin* pin)
     {
         this->discrete_open_pin_ = pin;
-        this->discrete_open_pin_->setup();
-        this->discrete_open_pin_->pin_mode(gpio::FLAG_OUTPUT);
+        setup_output_pin(pin, false);
     }
 
     void set_discrete_close_pin(InternalGPIOPin* pin)
     {
         this->discrete_close_pin_ = pin;
-        this->discrete_close_pin_->setup();
-        this->discrete_close_pin_->pin_mode(gpio::FLAG_OUTPUT);
+        setup_output_pin(pin, false);
     }
 
     // The opener has separate Open and Close terminals wired to the discrete outputs
