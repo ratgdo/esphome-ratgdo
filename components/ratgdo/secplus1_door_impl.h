@@ -312,15 +312,15 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
             this->panel_window_slots_ = LATE_PANEL_WINDOW - 1;
             this->panel_polls_ = 0;
         }
-        if (index >= 15 && this->host_()->do_transmit_if_pending()) {
+        if (index >= SECPLUS1_POLLS_START && this->host_()->do_transmit_if_pending()) {
             // A queued byte took the poll's slot: the polls come a slot later
             this->poll_slot_taken(*this->parent_());
         } else {
             this->own_byte_ = progmem_read_byte(&secplus1_states[index]);
             this->host_()->transmit_byte(this->own_byte_);
             index += 1;
-            if (index == 18) {
-                index = 15;
+            if (index == std::size(secplus1_states)) {
+                index = SECPLUS1_POLLS_START;
             }
         }
         this->parent_()->set_timeout(TIMEOUT_WALL_PANEL_EMULATION, 250, [this, index] {
