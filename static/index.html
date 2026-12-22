@@ -188,7 +188,12 @@
 
     /* No firmware for the chosen protocol; still clickable, to show why */
     .option.unavailable {
-      opacity: 0.5;
+      background: transparent;
+    }
+
+    .option.unavailable img {
+      filter: grayscale(1);
+      opacity: 0.35;
     }
 
     .option.wide {
@@ -496,8 +501,8 @@
                 cable and install over USB. You can set up the WiFi at the end.</li>
               <li><b>Already running ESPHome on the ratgdo:</b> download the OTA file and upload it on the ratgdo's own
                 web page.</li>
-              <li><b>Not sure which board you have?</b> Use USB. The installer checks the chip and stops before writing
-                anything if the firmware is for a different one.</li>
+              <li><b>Check your board first.</b> The USB installer stops if the firmware is for a different chip, but it
+                can't tell boards with the same chip apart.</li>
             </ul>
           </div>
         </div>
