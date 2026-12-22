@@ -319,7 +319,7 @@ public:
 #ifdef RATGDO_USE_ENCODER
     // encoder methods
     void set_encoder_sensor(esphome::sensor::Sensor* s);
-    void set_reverse_encoder(bool r) { this->encoder_.reverse = r; }
+    void set_reverse_encoder(bool r) { this->encoder_.set_reversed(r); }
     void set_encoder_pin_a(InternalGPIOPin* pin) { enc_pin_a_ = pin; }
     void set_encoder_pin_b(InternalGPIOPin* pin) { enc_pin_b_ = pin; }
 #endif

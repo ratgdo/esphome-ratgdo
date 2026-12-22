@@ -156,7 +156,7 @@ void RATGDOComponent::loop()
                 isr_store_.enc_delta = 0;
             }
             if (delta != 0)
-                on_encoder_update(encoder_.last + delta);
+                on_encoder_update(encoder_.count() + delta);
         }
     }
 #endif
@@ -433,16 +433,15 @@ void RATGDOComponent::sync()
     if (this->encoder_sensor_ != nullptr) {
         // Power-loss detection: if the saved position is outside calibrated bounds,
         // the door was moved while powered off. Clear calibration and re-learn.
-        // encoder_.min and encoder_.max are the lowest and highest step counts whatever encoder_.reverse
+        // The ends are the lowest and highest step counts whatever encoder_.reversed()
         // says; it only picks which of them is the closed end.
-        if (encoder_.first_update) {
-            encoder_.first_update = false;
+        if (encoder_.take_first_update()) {
             if (encoder_.outside_ends()) {
                 ESP_LOGW(TAG, "Encoder moved while powered off; clearing calibration");
                 reset_encoder_calibration();
             }
             // Publish the NVS-restored position
-            encoder_sensor_->publish_state(static_cast<float>(encoder_.last));
+            encoder_sensor_->publish_state(static_cast<float>(encoder_.count()));
         }
         // Encoder mode: derive door state from saved calibration, no limit switches.
         if (encoder_.calibrated()) {
@@ -634,13 +633,13 @@ void IRAM_ATTR HOT RATGDOStore::isr_encoder(RATGDOStore* arg)
 void RATGDOComponent::set_encoder_sensor(esphome::sensor::Sensor* s)
 {
     encoder_sensor_ = s;
-    encoder_.first_update = 1; // sync() has the saved count to check and publish
+    encoder_.set_first_update(); // sync() has the saved count to check and publish
     encoder_pref_ = global_preferences->make_preference<RATGDOEncoderSettings>(fnv1_hash("ratgdo_encoder"));
     RATGDOEncoderSettings saved;
     if (encoder_pref_.load(&saved)) {
         this->encoder_calibration_loaded(saved);
         ESP_LOGD(TAG, "Encoder: loaded cal min=%d max=%d last=%d min_cal=%d max_cal=%d",
-            encoder_.min, encoder_.max, encoder_.last, saved.min_calibrated, saved.max_calibrated);
+            encoder_.min_count(), encoder_.max_count(), encoder_.count(), saved.min_calibrated, saved.max_calibrated);
     } else {
         ESP_LOGD(TAG, "Encoder: no saved calibration");
     }
