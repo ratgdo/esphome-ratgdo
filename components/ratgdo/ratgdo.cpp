@@ -197,6 +197,9 @@ void RATGDOComponent::received(const LearnState learn_state)
 
 void RATGDOComponent::received(const LightState light_state)
 {
+    if (*this->light_state == light_state) {
+        return; // Security+ 1.0 reports it on every wall panel poll
+    }
     ESP_LOGD(TAG, "Light state=%s",
         LOG_STR_ARG(LightState_to_string(light_state)));
     this->light_state = light_state;
@@ -204,6 +207,9 @@ void RATGDOComponent::received(const LightState light_state)
 
 void RATGDOComponent::received(const LockState lock_state)
 {
+    if (*this->lock_state == lock_state) {
+        return;
+    }
     ESP_LOGD(TAG, "Lock state=%s", LOG_STR_ARG(LockState_to_string(lock_state)));
     this->lock_state = lock_state;
 }
