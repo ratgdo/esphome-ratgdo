@@ -587,12 +587,15 @@
           return;
         }
         $("#version").textContent = info.version ? `ESPHome ${info.version}` : "";
-        download.href = info.builds[0].ota.path;
-        download.hidden = false;
+        const ota = info.builds?.[0]?.ota?.path;
+        download.hidden = !ota;
+        if (ota) {
+          download.href = ota;
+        }
       } catch (error) {
         console.error(error);
         if (current === generation) {
-          showProblem("The firmware for this choice could not be loaded. Reload the page to try again.");
+          showProblem("The firmware for this choice could not be loaded. Reload the page or choose again to retry.");
         }
       }
     }
@@ -638,9 +641,9 @@
         generation++;
         installButton.removeAttribute("manifest");
         $("#version").textContent = "";
-        const reason = `there is no ${protocol.dataset.label} firmware for the ${board.dataset.label}.`;
-        showProblem(`T${reason.slice(1)} Choose another protocol or board.`);
-        $("#no_wiring").textContent = `No wiring diagram, because ${reason}`;
+        const missing = `is no ${protocol.dataset.label} firmware for the ${board.dataset.label}.`;
+        showProblem(`There ${missing} Choose another protocol or board.`);
+        $("#no_wiring").textContent = `No wiring diagram, because there ${missing}`;
         return;
       }
       $("#problem").hidden = true;
