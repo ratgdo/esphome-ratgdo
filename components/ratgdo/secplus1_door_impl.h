@@ -408,9 +408,11 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
         this->own_byte_ = 0;
     }
     if (cmd.req == CommandType::TOGGLE_DOOR_RELEASE || cmd.resp == 0x31) {
+#ifndef RATGDO_FORCE_WALL_PANEL_EMULATION
         if (!own && this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::WAITING) {
             this->panel_seen_(); // it is starting
         }
+#endif
         if (cmd.req == CommandType::TOGGLE_DOOR_RELEASE) {
             this->parent_()->received(ButtonState::RELEASED);
         }

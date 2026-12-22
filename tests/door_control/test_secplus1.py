@@ -886,7 +886,7 @@ def test_a_few_stray_polls_keep_emulation_going(sp1: Door) -> None:
     assert sp1.emulating
 
 
-def test_the_query_after_a_stray_0x37_is_not_a_panels(sp1: Door) -> None:
+def test_the_query_after_a_stray_0x37_is_ratgdos_own(sp1: Door) -> None:
     """While the door moves, ratgdo asks for the status after each 0x37 and reads that back too."""
     sp1.start_wall_panel_search().wait(36000)
     _bus(sp1, 8000, panel=False)
@@ -1043,6 +1043,14 @@ def test_ratgdos_own_presses_in_the_search_are_no_panel(sp1: Door) -> None:
     assert {"30", "31", "38"} <= set(sp1.sent(m)), sp1.trace(m)
     sp1.wait(36000)
     assert sp1.emulating
+
+
+def test_forced_emulation_ignores_a_start_byte(sp1_forced: Door) -> None:
+    """0x31 is what a panel sends as it starts; emulation still begins, after a Sync too."""
+    sp1_forced.start_wall_panel_search().rx(0x31, 0x00).wait(4000)
+    assert sp1_forced.emulating
+    sp1_forced.start_wall_panel_search().rx(0x31, 0x00).wait(4000)
+    assert sp1_forced.emulating
 
 
 def test_forced_emulation_ignores_other_polls(sp1_forced: Door) -> None:
