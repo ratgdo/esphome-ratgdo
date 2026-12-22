@@ -25,7 +25,7 @@ Keep the PR a draft until then.
 
 <!-- Tick exactly one. It labels the PR and picks its section in the release notes. -->
 
-- [ ] Breaking change: existing setups behave differently or need a change `breaking-change`
+- [ ] Breaking change: users have to change something in their YAML `breaking-change`
 - [ ] New feature or improvement `enhancement`
 - [ ] Bug fix `bug`
 - [ ] Refactor, same behavior `refactor`
