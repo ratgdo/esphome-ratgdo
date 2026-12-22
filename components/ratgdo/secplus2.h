@@ -8,14 +8,15 @@
 
 #include "common.h"
 #include "observable.h"
-#include "protocol.h"
 #include "ratgdo_state.h"
 #include "secplus2_door.h"
 #include "secplus2_ttc.h"
 
-namespace esphome::ratgdo::secplus2 {
+namespace esphome::ratgdo {
+class RATGDOComponent;
+}
 
-using namespace esphome::ratgdo::protocol;
+namespace esphome::ratgdo::secplus2 {
 
 static const uint8_t PACKET_LENGTH = 19;
 static constexpr uint32_t STATUS_WATCHDOG_TIMEOUT = 360000; // 6 min. status updates are normally every ~5 min
@@ -42,7 +43,9 @@ public:
 
     void sync();
 
-    Result call(Args args);
+    void set_rolling_code_counter(uint32_t counter);
+    single_observable<uint32_t>& rolling_code_counter() { return this->rolling_code_counter_; }
+    void set_client_id(uint32_t client_id);
 
     // methods not used by secplus2
     void set_open_limit(bool state) { }
@@ -58,8 +61,6 @@ protected:
     void queue_flushed() { this->ttc_queue_flushed(); }
 
     void increment_rolling_code_counter(int delta = 1);
-    void set_rolling_code_counter(uint32_t counter);
-    void set_client_id(uint64_t client_id);
 
     void receive_();
     optional<Command> read_command();
@@ -84,7 +85,7 @@ protected:
     RATGDOComponent* ratgdo_;
 
     // 4-byte members
-    uint32_t client_id_ { 0x539 }; // the fixed code's low 32 bits; set_client_id() keeps those
+    uint32_t client_id_ { 0x539 }; // the fixed code's low 32 bits
     uint32_t rx_msg_start_ { 0 };
     uint32_t rx_last_read_ { 0 };
     uint32_t last_status_ms_ { 0 };

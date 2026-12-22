@@ -11,15 +11,17 @@
 #include "ratgdo_uart.h"
 
 #include "callbacks.h"
+#include "common.h"
 #include "observable.h"
-#include "protocol.h"
 #include "ratgdo_state.h"
 #include "secplus1_door.h"
 #include "secplus1_transmit.h"
 
-namespace esphome::ratgdo::secplus1 {
+namespace esphome::ratgdo {
+class RATGDOComponent;
+}
 
-using namespace esphome::ratgdo::protocol;
+namespace esphome::ratgdo::secplus1 {
 
 static const uint8_t RX_LENGTH = 2;
 typedef uint8_t RxPacket[RX_LENGTH];
@@ -37,8 +39,6 @@ public:
     void sync();
 
     void lock_action(LockAction action);
-
-    Result call(Args args);
 
     // methods not used by secplus1
     void set_open_limit(bool state) { }

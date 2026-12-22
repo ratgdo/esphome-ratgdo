@@ -30,11 +30,10 @@
 #include "door_protocol.h"
 #include "macros.h"
 #include "observable.h"
-#include "protocol.h"
 #include "ratgdo_state.h"
 
 // Each protocol class provides setup, loop, dump_config, on_shutdown, sync, the light, lock and door
-// actions, call, and the dry contact setters (set_*_limit, set_discrete_*_pin), empty where unused.
+// actions, and the dry contact setters (set_*_limit, set_discrete_*_pin), empty where unused.
 #if defined(PROTOCOL_SECPLUSV2)
 #include "secplus2.h"
 namespace esphome::ratgdo {
@@ -211,9 +210,6 @@ namespace scheduler_ids {
     };
 } // namespace scheduler_ids
 
-using protocol::Args;
-using protocol::Result;
-
 class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
     friend class DoorControl<RATGDOComponent>;
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
@@ -320,8 +316,6 @@ public:
     void set_encoder_pin_b(InternalGPIOPin* pin) { enc_pin_b_ = pin; }
 #endif
 
-    Result call_protocol(Args args) { return this->protocol_.call(args); }
-
     // received(DoorState), the door commands and the encoder handling are in DoorControl
     using DoorControl<RATGDOComponent>::received;
     void received(const LightState light_state);
@@ -411,18 +405,34 @@ public:
     void lock();
     void unlock();
 
-    // TTC (time-to-close)
-    void set_ttc_hold(bool hold);
-    // The "Auto close time" select's option
-    void set_ttc_limit_option(size_t index);
-
-    // Learn & Paired
-    void activate_learn();
-    void inactivate_learn();
-    void set_learn(bool on) { on ? this->activate_learn() : this->inactivate_learn(); }
+#ifdef PROTOCOL_SECPLUSV2
+    void query_status();
+    void query_openings();
     void query_paired_devices();
     void query_paired_devices(PairedDevice kind);
     void clear_paired_devices(PairedDevice kind);
+    void activate_learn();
+    void inactivate_learn();
+    void set_rolling_code_counter(uint32_t counter);
+    void set_client_id(uint32_t client_id);
+    // TTC (time-to-close): its switch and select are refused on the other protocols
+    void set_ttc_hold(bool hold);
+    // The "Auto close time" select's option
+    void set_ttc_limit_option(size_t index);
+#else
+    // Only Security+ 2.0 sends these; the buttons, learn switch and numbers can still be configured on any protocol
+    void query_status() { }
+    void query_openings() { }
+    void query_paired_devices() { }
+    void query_paired_devices(PairedDevice kind) { }
+    void clear_paired_devices(PairedDevice kind) { }
+    void activate_learn() { }
+    void inactivate_learn() { }
+    void set_rolling_code_counter(uint32_t counter) { }
+    void set_client_id(uint32_t client_id) { }
+#endif
+
+    void set_learn(bool on) { on ? this->activate_learn() : this->inactivate_learn(); }
 
     // Uses length + first character instead of string comparisons to avoid
     // string literals in RODATA which consume RAM on ESP8266.
@@ -448,9 +458,6 @@ public:
         this->clear_paired_devices(device);
     }
 
-    // button functionality
-    void query_status();
-    void query_openings();
     void sync();
 
     using Component::cancel_interval;
@@ -667,10 +674,9 @@ inline void RATGDOComponent::set_vehicle_leaving_publisher(void (*fn)(VehicleLea
 // The counter lives in the protocol: only Security+ 2.0 has one
 inline void RATGDOComponent::set_rolling_code_counter_publisher(void (*fn)(uint32_t))
 {
-    auto counter = this->protocol_.call(protocol::GetRollingCodeCounter { });
-    if (counter.tag == protocol::Result::Tag::rolling_code_counter) {
-        this->subscribe_deferred_(*counter.value.rolling_code_counter.value, scheduler_ids::DEFER_ROLLING_CODE, fn);
-    }
+#ifdef PROTOCOL_SECPLUSV2
+    this->subscribe_deferred_(this->protocol_.rolling_code_counter(), scheduler_ids::DEFER_ROLLING_CODE, fn);
+#endif
 }
 
 } // namespace esphome::ratgdo

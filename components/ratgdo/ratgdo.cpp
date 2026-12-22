@@ -25,8 +25,6 @@ namespace esphome::ratgdo {
 
 LogLevel log_level = LOG_LEVEL_NORMAL;
 
-using namespace protocol;
-
 ESPHOME_LOG_TAG(TAG, "ratgdo");
 static constexpr int SYNC_DELAY = 1000;
 
@@ -423,28 +421,6 @@ void RATGDOComponent::obstruction_loop()
     }
 }
 
-void RATGDOComponent::query_status() { this->protocol_.call(QueryStatus { }); }
-
-void RATGDOComponent::query_openings()
-{
-    this->protocol_.call(QueryOpenings { });
-}
-
-void RATGDOComponent::query_paired_devices()
-{
-    this->protocol_.call(QueryPairedDevicesAll { });
-}
-
-void RATGDOComponent::query_paired_devices(PairedDevice kind)
-{
-    this->protocol_.call(QueryPairedDevices { kind });
-}
-
-void RATGDOComponent::clear_paired_devices(PairedDevice kind)
-{
-    this->protocol_.call(ClearPairedDevices { kind });
-}
-
 void RATGDOComponent::sync()
 {
     this->protocol_.sync();
@@ -530,28 +506,61 @@ void RATGDOComponent::lock_toggle()
     this->protocol_.lock_action(LockAction::TOGGLE);
 }
 
-// Hold or release TTC (Security+ 2.0, see Secplus2Ttc::set_ttc_hold())
-void RATGDOComponent::set_ttc_hold(bool hold)
+#ifdef PROTOCOL_SECPLUSV2
+void RATGDOComponent::query_status() { this->protocol_.query_status(); }
+
+void RATGDOComponent::query_openings()
 {
-    this->protocol_.call(TtcHold { hold });
+    this->protocol_.query_openings();
 }
 
-// Set the auto close limit (Security+ 2.0, see Secplus2Ttc::set_ttc_limit_option())
-void RATGDOComponent::set_ttc_limit_option(size_t index)
+void RATGDOComponent::query_paired_devices()
 {
-    this->protocol_.call(TtcSetLimit { static_cast<uint8_t>(index) });
+    this->protocol_.query_paired_devices();
 }
 
-// Learn functions
+void RATGDOComponent::query_paired_devices(PairedDevice kind)
+{
+    this->protocol_.query_paired_devices(kind);
+}
+
+void RATGDOComponent::clear_paired_devices(PairedDevice kind)
+{
+    this->protocol_.clear_paired_devices(kind);
+}
+
+void RATGDOComponent::set_rolling_code_counter(uint32_t counter)
+{
+    this->protocol_.set_rolling_code_counter(counter);
+}
+
+void RATGDOComponent::set_client_id(uint32_t client_id)
+{
+    this->protocol_.set_client_id(client_id);
+}
+
 void RATGDOComponent::activate_learn()
 {
-    this->protocol_.call(ActivateLearn { });
+    this->protocol_.activate_learn();
 }
 
 void RATGDOComponent::inactivate_learn()
 {
-    this->protocol_.call(InactivateLearn { });
+    this->protocol_.inactivate_learn();
 }
+
+// Hold or release TTC (see Secplus2Ttc::set_ttc_hold())
+void RATGDOComponent::set_ttc_hold(bool hold)
+{
+    this->protocol_.set_ttc_hold(hold);
+}
+
+// Set the auto close limit (see Secplus2Ttc::set_ttc_limit_option())
+void RATGDOComponent::set_ttc_limit_option(size_t index)
+{
+    this->protocol_.set_ttc_limit_option(index);
+}
+#endif // PROTOCOL_SECPLUSV2
 
 // Subscribe implementations are now templates in ratgdo.h
 

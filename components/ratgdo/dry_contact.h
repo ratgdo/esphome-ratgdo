@@ -8,14 +8,17 @@
 #include "esphome/core/optional.h"
 
 #include "callbacks.h"
+#include "common.h"
 #include "dry_contact_door.h"
 #include "observable.h"
-#include "protocol.h"
 #include "ratgdo_state.h"
+
+namespace esphome::ratgdo {
+class RATGDOComponent;
+}
 
 namespace esphome::ratgdo::dry_contact {
 
-using namespace esphome::ratgdo::protocol;
 using namespace esphome::gpio;
 
 class DryContact final : public DryContactDoor<DryContact> {
@@ -48,8 +51,6 @@ public:
 
     // The opener has separate Open and Close terminals wired to the discrete outputs
     void set_discrete_controls(bool discrete) { this->discrete_controls_ = discrete; }
-
-    Result call(Args args);
 
 protected:
     // Pointers first (4-byte aligned)

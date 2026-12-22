@@ -43,11 +43,6 @@ void DryContact::lock_action(LockAction action)
     return;
 }
 
-Result DryContact::call(Args args)
-{
-    return { };
-}
-
 } // namespace esphome::ratgdo::dry_contact
 
 // DryContact's limit switch and door action handling (dry_contact_door.h); it uses TAG above

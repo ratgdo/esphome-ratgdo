@@ -107,37 +107,6 @@ void Secplus2::start_status_watchdog()
     });
 }
 
-Result Secplus2::call(Args args)
-{
-    using Tag = Args::Tag;
-    if (args.tag == Tag::query_status) {
-        this->query_status();
-    } else if (args.tag == Tag::query_openings) {
-        this->query_openings();
-    } else if (args.tag == Tag::get_rolling_code_counter) {
-        return Result(RollingCodeCounter { std::addressof(this->rolling_code_counter_) });
-    } else if (args.tag == Tag::set_rolling_code_counter) {
-        this->set_rolling_code_counter(args.value.set_rolling_code_counter.counter);
-    } else if (args.tag == Tag::set_client_id) {
-        this->set_client_id(args.value.set_client_id.client_id);
-    } else if (args.tag == Tag::query_paired_devices) {
-        this->query_paired_devices(args.value.query_paired_devices.kind);
-    } else if (args.tag == Tag::query_paired_devices_all) {
-        this->query_paired_devices();
-    } else if (args.tag == Tag::ttc_hold) {
-        this->set_ttc_hold(args.value.ttc_hold.hold);
-    } else if (args.tag == Tag::ttc_set_limit) {
-        this->set_ttc_limit_option(args.value.ttc_set_limit.option);
-    } else if (args.tag == Tag::clear_paired_devices) {
-        this->clear_paired_devices(args.value.clear_paired_devices.kind);
-    } else if (args.tag == Tag::activate_learn) {
-        this->activate_learn();
-    } else if (args.tag == Tag::inactivate_learn) {
-        this->inactivate_learn();
-    }
-    return { };
-}
-
 void Secplus2::start_rx_packet_()
 {
     this->rx_packet_[0] = 0x55;
@@ -316,9 +285,9 @@ void Secplus2::set_rolling_code_counter(uint32_t counter)
     this->rolling_code_counter_ = counter;
 }
 
-void Secplus2::set_client_id(uint64_t client_id)
+void Secplus2::set_client_id(uint32_t client_id)
 {
-    this->client_id_ = static_cast<uint32_t>(client_id);
+    this->client_id_ = client_id;
 }
 
 } // namespace esphome::ratgdo::secplus2
