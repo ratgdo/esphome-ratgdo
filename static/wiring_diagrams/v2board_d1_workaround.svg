@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">Moving the transmit wire of a ratgdo v2.0 board from D4 to D1</title>
+<desc id="d">Top view of the board with the antenna at the top. The D4 pin of the D1 Mini is disconnected from the ratgdo board, and a wire joins the D4 end of resistor R3 to pin D1.</desc>
+<rect width="900" height="560" fill="#fff"/>
+<text x="450" y="34" text-anchor="middle" font-size="21" font-weight="bold" fill="#111">ratgdo v2.0 with an ESP8266 D1 Mini: use D1 instead of D4</text>
+<text x="450" y="58" text-anchor="middle" font-size="15" fill="#b00020">Not tested. At your own risk.</text>
+<rect x="40" y="110" width="520" height="400" rx="8" fill="#f1f3f4" stroke="#777" stroke-width="2"/>
+<text x="60" y="495" font-size="18" fill="#444">ratgdo v2.0</text>
+<rect x="120" y="80" width="260" height="390" rx="10" fill="#1d5a96"/>
+<path d="M190 118V92h22v18h22V92h22v18h22V92h22v26" fill="none" stroke="#ffd98a" stroke-width="5"/>
+<rect x="190" y="135" width="120" height="150" rx="4" fill="#c9ced3"/><text x="250" y="215" text-anchor="middle" font-size="16" fill="#333">ESP8266</text>
+<rect x="215" y="440" width="70" height="42" rx="4" fill="#c9ced3" stroke="#777"/><text x="250" y="466" text-anchor="middle" font-size="14" fill="#333">USB</text>
+<circle cx="140" cy="150" r="7" fill="#e6c35c" stroke="#333"/><text x="155" y="155" font-size="13" fill="#fff">RST</text>
+<circle cx="140" cy="188" r="7" fill="#e6c35c" stroke="#333"/><text x="155" y="193" font-size="13" fill="#fff">A0</text>
+<circle cx="140" cy="226" r="7" fill="#e6c35c" stroke="#333"/><text x="155" y="231" font-size="13" fill="#fff">D0</text>
+<circle cx="140" cy="264" r="7" fill="#e6c35c" stroke="#333"/><text x="155" y="269" font-size="13" fill="#fff">D5</text>
+<circle cx="140" cy="302" r="7" fill="#e6c35c" stroke="#333"/><text x="155" y="307" font-size="13" fill="#fff">D6</text>
+<circle cx="140" cy="340" r="7" fill="#e6c35c" stroke="#333"/><text x="155" y="345" font-size="13" fill="#fff">D7</text>
+<circle cx="140" cy="378" r="7" fill="#e6c35c" stroke="#333"/><text x="155" y="383" font-size="13" fill="#fff">D8</text>
+<circle cx="140" cy="416" r="7" fill="#e6c35c" stroke="#333"/><text x="155" y="421" font-size="13" fill="#fff">3V3</text>
+<circle cx="360" cy="150" r="7" fill="#e6c35c" stroke="#333"/><text x="343" y="155" text-anchor="end" font-size="13" font-weight="normal" fill="#fff">TX</text>
+<circle cx="360" cy="188" r="7" fill="#e6c35c" stroke="#333"/><text x="343" y="193" text-anchor="end" font-size="13" font-weight="normal" fill="#fff">RX</text>
+<circle cx="360" cy="226" r="8" fill="#e6c35c" stroke="#333"/><text x="343" y="231" text-anchor="end" font-size="16" font-weight="bold" fill="#fff">D1</text>
+<circle cx="360" cy="264" r="7" fill="#e6c35c" stroke="#333"/><text x="343" y="269" text-anchor="end" font-size="13" font-weight="normal" fill="#fff">D2</text>
+<circle cx="360" cy="302" r="7" fill="#e6c35c" stroke="#333"/><text x="343" y="307" text-anchor="end" font-size="13" font-weight="normal" fill="#fff">D3</text>
+<circle cx="360" cy="340" r="8" fill="#e6c35c" stroke="#333"/><text x="343" y="345" text-anchor="end" font-size="16" font-weight="bold" fill="#fff">D4</text>
+<circle cx="360" cy="378" r="7" fill="#e6c35c" stroke="#333"/><text x="343" y="383" text-anchor="end" font-size="13" font-weight="normal" fill="#fff">GND</text>
+<circle cx="360" cy="416" r="7" fill="#e6c35c" stroke="#333"/><text x="343" y="421" text-anchor="end" font-size="13" font-weight="normal" fill="#fff">5V</text>
+<path d="M372 340H440" stroke="#999" stroke-width="3" stroke-dasharray="6 5"/>
+<path d="M349 329l22 22m0 -22l-22 22" stroke="#d0021b" stroke-width="5" stroke-linecap="round"/>
+<rect x="440" y="329" width="60" height="22" fill="#333"/><rect x="440" y="329" width="13" height="22" fill="#cfcfcf" stroke="#555"/><rect x="487" y="329" width="13" height="22" fill="#cfcfcf" stroke="#555"/>
+<text x="509" y="346" font-size="16" font-weight="bold" fill="#111">R3</text>
+<path d="M446 332V226H364" fill="none" stroke="#0a8f3c" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="446" cy="332" r="6" fill="#0a8f3c"/><circle cx="364" cy="226" r="6" fill="#0a8f3c"/>
+<path d="M590 190L452 250" stroke="#0a8f3c" stroke-width="1.5"/><circle cx="606" cy="190" r="16" fill="#0a8f3c"/><text x="606" y="196" text-anchor="middle" font-size="17" font-weight="bold" fill="#fff">2</text>
+<text x="634" y="186" font-size="16" fill="#111">Add a wire from the D4 end</text>
+<text x="634" y="207" font-size="16" fill="#111">of R3 to pin D1</text>
+<path d="M590 400L372 350" stroke="#d0021b" stroke-width="1.5"/><circle cx="606" cy="400" r="16" fill="#d0021b"/><text x="606" y="406" text-anchor="middle" font-size="17" font-weight="bold" fill="#fff">1</text>
+<text x="634" y="396" font-size="16" fill="#111">Disconnect the D1 Mini's D4 pin</text>
+<text x="634" y="417" font-size="16" fill="#111">from the ratgdo board</text>
+<text x="590" y="495" font-size="14" fill="#444">Top view, antenna at the top.</text>
+<text x="590" y="515" font-size="14" fill="#444">Other parts are left out.</text>
+</svg>
