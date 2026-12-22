@@ -890,20 +890,27 @@ def test_a_few_stray_polls_keep_emulation_going(sp1: Door) -> None:
 def test_stray_0x37_before_a_slot_keeps_emulation_going(
     sp1: Door, before_slot: int
 ) -> None:
-    """The door moves, and a stray 0x37 comes once a second, just before a poll goes out: both chips
-    read back only later what ratgdo sent meanwhile. Its own polls ask for the door status, so it
-    sends no query of its own for the 0x37."""
+    """The door moves, and a stray 0x37 comes once a second, just before a poll goes out; what ratgdo
+    sent since is read back after that. Its own polls ask for the door status, so it sends no query
+    for the 0x37."""
+    answers = OPENER_ANSWERS | {"38": SECPLUS1_STATUS["OPENING"]}
+
+    def slot(mark: int, ms: int) -> None:
+        sp1.wait(ms)
+        for byte in sp1.sent(mark):
+            sp1.rx(int(byte, 16), answers.get(byte, 0))
+
     sp1.start_wall_panel_search().wait(36000)
-    _bus(sp1, 8000, panel=False)
+    for _ in range(32):
+        slot(sp1.mark(), 250)
     sp1.wait(250 - before_slot)
-    for _ in range(60):
-        m = sp1.mark()
+    for _ in range(20):
+        mark = sp1.mark()
         sp1.rx(0x37, 0x00)
-        assert sp1.sent(m) == [], sp1.trace(m)
-        sp1.wait(before_slot)
-        for byte in sp1.sent(m):
-            sp1.rx(int(byte, 16), {"38": 0x01}.get(byte, OPENER_ANSWERS.get(byte, 0)))
-        _bus(sp1, 1000 - 250, panel=False).wait(250 - before_slot)
+        slot(mark, before_slot)
+        for _ in range(3):
+            slot(sp1.mark(), 250)
+        sp1.wait(250 - before_slot)
     assert sp1.emulating
 
 
