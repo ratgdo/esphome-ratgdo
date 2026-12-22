@@ -190,6 +190,8 @@ jobs:
           FIRMWARE_NAME: ${{ matrix.firmware.name }}
           ESPHOME_VERSION: ${{ steps.esphome-build.outputs.version }}
           MANIFEST_FILENAME: ${{ matrix.firmware.manifest_filename }}
+          # What the device reports as its version, see "Put the release number in the firmware"
+          RELEASE: ${{ github.run_number }}
         run: |
           # GitHub turns an unknown step output into an empty string
           : "${ESPHOME_VERSION:?the build action returned no ESPHome version}"
@@ -197,8 +199,9 @@ jobs:
           mv -- "$BUILD_NAME" output/
           jq -s \
             --arg name "$FIRMWARE_NAME" \
-            --arg version "$ESPHOME_VERSION" \
-            '{"name": $name, "new_install_improv_wait_time": 15, "new_install_prompt_erase": true, "version": $version, "home_assistant_domain": "esphome", "new_install_skip_erase": false, "builds": .}' \
+            --arg version "$RELEASE" \
+            --arg esphome_version "$ESPHOME_VERSION" \
+            '{"name": $name, "new_install_improv_wait_time": 15, "new_install_prompt_erase": true, "version": $version, "esphome_version": $esphome_version, "home_assistant_domain": "esphome", "new_install_skip_erase": false, "builds": .}' \
             "output/${BUILD_NAME}/manifest.json" > "output/${MANIFEST_FILENAME}"
 
       - name: Upload artifact

@@ -579,6 +579,13 @@
       $("#install").hidden = true;
     }
 
+    function showVersion(info) {
+      const release = document.createElement("a");
+      release.href = `https://github.com/ratgdo/esphome-ratgdo/releases/tag/v${info.version}`;
+      release.textContent = `Release v${info.version}`;
+      $("#version").replaceChildren(release, `, built with ESPHome ${info.esphome_version}`);
+    }
+
     async function loadManifest(manifest) {
       const current = ++generation;
       download.hidden = true;
@@ -592,7 +599,7 @@
         if (current !== generation) {
           return;
         }
-        $("#version").textContent = info.version ? `ESPHome ${info.version}` : "";
+        showVersion(info);
         const ota = info.builds?.[0]?.ota?.path;
         download.hidden = !ota;
         if (ota) {
