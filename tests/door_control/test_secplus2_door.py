@@ -396,6 +396,33 @@ def test_sync_the_opener_answers_keeps_the_rolling_code(sp2: Door) -> None:
     assert sp2.logs("rolling code", m) == []
 
 
+def test_a_finished_sync_asks_for_the_battery_once(sp2: Door) -> None:
+    """No sync waits for its answer: an opener without a battery may never give one."""
+    sp2.sync_start().sync_pass()
+    sp2.wait(1500)
+    answer_sync(sp2)
+    m = sp2.mark()
+    assert not sp2.sync_pass()
+    sp2.wait(5000)
+    assert sp2.transmits(m, codes=False) == ["GET_BATTERY nibble=5 byte1=0 byte2=0"]
+
+
+def test_an_unanswered_battery_query_keeps_the_code_in_the_next_sync(sp2: Door) -> None:
+    answer_sync(sp2.sync_start())
+    assert not sp2.sync_pass()
+    m = sp2.wait(5000).mark()
+    assert not sp2.sync_pass()
+    assert sp2.logs("rolling code", m) == []
+
+
+def test_no_battery_query_without_an_entity(sp2_no_ttc_values: Door) -> None:
+    answer_sync(sp2_no_ttc_values.sync_start())
+    m = sp2_no_ttc_values.mark()
+    assert not sp2_no_ttc_values.sync_pass()
+    sp2_no_ttc_values.wait(1000)
+    assert sp2_no_ttc_values.transmits(m) == []
+
+
 def test_unanswered_sync_moves_the_code_on_once_before_the_retry(sp2: Door) -> None:
     """An unanswered sync jumps the code by 60 once, before the retry's queries."""
     sp2.sync_start().sync_pass()
@@ -450,7 +477,7 @@ def _later_sync(sp2: Door) -> int:
     sp2.wait(1500)
     answer_sync(sp2)
     assert not sp2.sync_pass()
-    sp2.openings(0)
+    sp2.wait(500).openings(0)  # after the battery query
     m = sp2.mark()
     sp2.sync_start().sync_pass()
     sp2.wait(1500)

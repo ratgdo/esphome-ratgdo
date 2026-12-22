@@ -92,6 +92,7 @@ OPTIONAL_OBSERVABLES = (
     "learn_state",
     "ttc_state",
     "ttc_countdown",
+    "battery_state",
     "door_action_delayed",
     "manually_operated",
     "distance",

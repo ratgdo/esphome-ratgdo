@@ -92,6 +92,7 @@ On a v2.0 board with an ESP8266, some wall panels [lose their clock or pairing](
 | Auto close | ✓ | | |
 | Learn mode, paired devices | ✓ | | |
 | Openings counter, motor | ✓ | | |
+| [Backup battery](#backup-battery) state | ✓ | | |
 
 What each entity does is described in the [web UI guide](https://ratgdo.github.io/esphome-ratgdo/webui_documentation.html).
 
@@ -113,6 +114,24 @@ There is no way to tell whether your opener supports it until the ratgdo is conn
 
 > [!WARNING]
 > Auto close moves the door with nobody there. Check that the obstruction sensors work before you turn it on.
+
+## Backup battery
+
+**Opener battery** shows the state of a Security+ 2.0 opener's own backup battery. Openers report a state, not a percentage.
+
+| State | Meaning |
+|---|---|
+| `Full` | The battery is charged. |
+| `Charging` | The battery is recharging, for example after a power cut. Some openers also do this routinely, for about 20 to 45 minutes once or twice a day. |
+| `On battery` | The power is out and the opener runs on its battery. |
+| `Low battery` | The power is out and the battery is running down. |
+| `No battery` | No battery is fitted, or it is so dead that the opener no longer sees it. |
+| `Battery connected` | The opener has just found a battery. If it goes back to `No battery` after some minutes, the battery is dead. |
+| `Unknown` | The opener has not reported its battery, or sent a state that is not known yet. |
+
+- `Charging` and `No battery` show once they have lasted a minute. Some openers top up a full battery for about 20 seconds every 10 minutes or so; that leaves the state at `Full`.
+- `Full` does not mean that an old battery still works. To check, unplug the opener and open the door with the wall control: it should open, slowly. If the state goes to `Low battery` within seconds although it was `Full`, the battery is worn out.
+- To see `On battery` in a power cut, the ratgdo and your WiFi need power of their own.
 
 ## ratgdo encoder
 

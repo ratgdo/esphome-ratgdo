@@ -10,7 +10,17 @@ from .door import Door, enum_name
 # A default no enum below lists and no test feeds in, so only a value that falls through to it matches
 DEFAULT = 0x7E
 
-BATTERY_STATE = {0x00: "UNKNOWN", 0x06: "CHARGING", 0x08: "FULL"}
+BATTERY_STATE = {
+    0x00: "UNKNOWN",
+    0x01: "NO_BATTERY",
+    0x02: "BATTERY_CONNECTED",
+    0x03: "LOW_BATTERY",
+    0x04: "ON_BATTERY",
+    0x05: "POWER_LOST",
+    0x06: "CHARGING",
+    0x07: "CHARGE_STARTED",
+    0x08: "FULL",
+}
 TTC_STATE = {
     0x00: "TTC_UNKNOWN",
     0x02: "TTC_ENABLED_COUNTING",
@@ -40,6 +50,7 @@ SECPLUS2_COMMAND_TYPE = {
     0x081: "STATUS",
     0x084: "OBST_1",
     0x085: "OBST_2",
+    0x09C: "GET_BATTERY",
     0x09D: "BATTERY_STATUS",
     0x0A0: "TTC_GET_STATE",
     0x0A1: "TTC_STATE",
@@ -65,7 +76,7 @@ SECPLUS2_COMMAND_TYPE = {
     0x48C: "OPENINGS",
 }
 
-BATTERY_STATE_UNLISTED = [0x01, 0x05, 0x07, 0x09, 0x7F, 0xFF]
+BATTERY_STATE_UNLISTED = [0x09, 0x7F, 0xFF]
 # 0x01 is a wall control's ack, not a state
 TTC_STATE_UNLISTED = [0x01, 0x03, 0x08, 0x0F, 0x7F, 0xFF]
 SECPLUS1_COMMAND_TYPE_UNLISTED = [0x00, 0x2F, 0x36, 0x3B, 0x7F, 0xFE]
