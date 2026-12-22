@@ -286,9 +286,9 @@ This affects the v2.0 boards with an ESP8266 (D1 Mini or D1 Mini lite). Security
 **The fix is a newer board**: the v2.5 and later boards use a different pin, which stays released during updates and restarts with that same firmware. You can [buy one here](https://ratcloud.llc).
 
 <details>
-<summary><b>Converting a v2.0 board to a v2.5 board (at your own risk)</b></summary>
+<summary><b>Converting a v2.0 board to a v2.5 board (not recommended, at your own risk)</b></summary>
 
-**Caution:** we recommend a newer board instead. This change works, but it needs soldering on small parts, and a mistake can damage the ratgdo, the wall panel or the opener.
+**Not recommended, at your own risk.** We recommend a newer board instead. This change works, but it needs soldering on small parts, and a mistake can damage the ratgdo, the wall panel or the opener.
 
 The conversion moves the transmit wire from D4 to D1, the pin the v2.5 boards use, so the board can run the v2.5 firmware.
 

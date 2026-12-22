@@ -3,7 +3,7 @@
 <desc id="d">Top view of the board with the antenna at the top. The D4 pin of the D1 Mini is disconnected from the ratgdo board, and a wire joins the D4 end of resistor R3 to pin D1.</desc>
 <rect width="900" height="560" fill="#fff"/>
 <text x="450" y="34" text-anchor="middle" font-size="21" font-weight="bold" fill="#111">Converting a ratgdo v2.0 board to a v2.5 board (ESP8266)</text>
-<text x="450" y="58" text-anchor="middle" font-size="15" fill="#b00020">At your own risk</text>
+<text x="450" y="58" text-anchor="middle" font-size="15" fill="#b00020">Not recommended, at your own risk</text>
 <rect x="40" y="110" width="520" height="400" rx="8" fill="#f1f3f4" stroke="#777" stroke-width="2"/>
 <text x="60" y="495" font-size="18" fill="#444">ratgdo v2.0</text>
 <rect x="120" y="80" width="260" height="390" rx="10" fill="#1d5a96"/>
