@@ -35,6 +35,26 @@ Each burst ends with `Encoder stopped: step=... min=... max=...` and, while lear
 is reached twice before the other one. Later full moves log `CLOSED boundary snapped to N` within a step of
 the learned end, or `boundary extended` past it.
 
+### Calibration reset during and after a move
+
+Rows from ratgdo/esphome-ratgdo#914. Press the real calibration reset button
+(`button.press: ${id_prefix}_reset_calibration` from an on-device script), not a lambda, and take the
+steps from the device too: the rows depend on where in the soft stop the press lands. The gaps grow, so a
+reset inside a long gap or a second after the last step comes before the stop is reported.
+
+| Row | Reset pressed | Check |
+|---|---|---|
+| After landing | 1 s after the last step of a full close | one `Encoder stopped`, CLOSED, the closed end learned at the count of the last step |
+| After landing, one step back | as above, then one opening step 500 ms after the reset | CLOSED |
+| Mid close | halfway, the door carries on | one `Encoder stopped`, CLOSED, the end at the last step |
+| Inside the soft stop | in the 2000 ms gap | the same; an end learned before the last step means the move was cut short |
+| At rest | door still at an end | state unchanged; a full close and open then learn both ends |
+| After a Stop | right after ratgdo's Stop mid close, with and without two late steps | STOPPED, no end learned |
+| Wobble at rest | one step off an end, no step back, reset 0.5 s and 1.5 s later; at both ends | state unchanged, no end learned, and the next command away from that end sends its press |
+
+Every reset clears the calibration, so make a full open and close between rows. A step off and back does
+not replace the wobble row: with no step back the encoder's last direction points away from the end.
+
 ## Door state from the encoder
 
 - **Single step off an end (Y)**: at CLOSED `up,wait=6`; at OPEN `dn,wait=6`. The door stays CLOSED / OPEN.
@@ -161,6 +181,31 @@ Limit inputs are filtered by `delayed_on_off: 500ms` and are active low (low mea
 land a limit report at a set time after a command, drive the input 500 ms before that time (low 200 ms
 before the Close for a report at +300 ms).
 
+## Comparing a refactor
+
+For a PR that should not change behaviour, compare the compiled code of every build variant: dry contact,
+Security+ 1.0 and 2.0, each with and without an encoder, on an ESP8266 and an ESP32 board.
+
+1. Build both sides from the same ESPHome and the same yamls. When the base lacks a yaml change the PR's
+   branch already has, use the PR's yamls on both sides. Compare a stacked PR with its parent's head.
+2. `scripts/compare_code.py A B`. "identical" ends it for that variant.
+3. Otherwise `scripts/function_diff.py A B`, and read every function it lists with `--show`. Explain each
+   changed value under `constants` too: most are log line numbers, but a timeout or a command looks the same.
+   Pair a function that moved to another class with `--moved` (part of the mangled name, old=new), so
+   its body is compared instead of listed as removed and added.
+4. Write "identical" only when nothing but log line numbers differs. Swapped tests, another instruction
+   size or a changed order are "equivalent" at best, and the report says why. A control-flow comparison
+   that accepts equivalent paths once hid two swapped tests that the plain diff showed.
+5. Report flash and RAM per variant. Four bytes of code can cost 16 in the image from alignment, so give
+   the function that grew.
+
+- A PR that touches a saved struct: same size, field order and offsets, same preference key, same length
+  in the load and the save. Then calibrations survive the update.
+- A PR that removes timers or callback slots: every timer id still unique, set and cancel use the same id,
+  and no more subscribers than slots with every optional entity in the build.
+- When a parent's fix is merged forward, diff the functions the finished rows ran through. Only rows
+  whose code changed need a rerun, and the report names the head each row ran on.
+
 ## Saved settings and reboots
 
 - **Reading a reboot**: `restart` is the last token of a plan, because the connection ends with it. The boot
@@ -170,9 +215,9 @@ before the Close for a report at +300 ms).
   after the boot sync.
 - **Reboot at CLOSED / mid travel**: `restart` and read the boot as above: `loaded cal min max last`, the
   `Encoder: step=... dist_closed=... dist_open=...` line from the boot sync, and the published state.
-- Only some stops save the count (end stops, and stops ratgdo commanded). A stop with no ratgdo command
-  mid travel may not save it, so a reboot restores the last saved count; record which kind of stop the
-  case used.
+- Only some stops save the count: end stops, and while calibrating also stops ratgdo commanded. With both
+  ends learned a stop mid travel is not saved, so a reboot shows the last saved end
+  (ratgdo/esphome-ratgdo#925); such a case does not test restoring a count between the ends.
 - **Calibration preferences across an upgrade**: calibrate on `main`, flash the PR without erasing, check
   `loaded cal` matches. Repeat with the reverse switch on.
 - **Moved while powered off**: a saved count outside the calibrated range at boot clears the calibration
@@ -473,6 +518,27 @@ back from the fake's id 20 ms later), as the real opener passes it on.
   Holding), `TTC check answer` (auto, answered, unanswered) overrides whether the check counts as
   answered, and the `TTC drop next limit reply` button loses the next TTC_LIMIT once.
 
+## The TX pin at boot and restart
+
+What ratgdo's output does before its first packet, for changes to pin setup, the UART or `on_shutdown()`.
+A HIGH TX pulls the opener's line low. A spare ESP32 timestamps the edges in hardware (MCPWM capture; the
+pulse counter on the same pin proves none was lost) and can play the fake Security+ 2.0 opener too.
+
+- **Capture every case with a weak pull-up and again with a weak pull-down on TX.** A level that ignores
+  the pull is driven; one that follows it is floating. With one pull a floating pin looks like a driven
+  one: with the pull-down only, the float described below does not show at all.
+- **Check the wiring by measurement**, driving each pin and reading the other end; labels misread by one
+  pin have the capture watching the wrong wire.
+- **Power-on, a software restart and the restart after an OTA are three cases.** Prove a power-on really
+  cut the power (a marker in RTC memory is gone) and count boots, so an extra reset is not missed.
+- **Reference values** on a bare ESP8266 with TX on GPIO5: the preamble is 1.30 ms HIGH and a bit
+  104 µs. Before ratgdo/esphome-ratgdo#899 the early pin setup drove TX HIGH for 5.17 ms at every boot
+  of a v2.5 build; since #899 nothing drives it before the UART setup, about 80 ms after the clock starts.
+- **`on_shutdown()` makes TX an input**, so from there to the next setup TX follows the board. With a
+  pull-up on GPIO5 it was HIGH for 0.19 to 0.23 s at a software restart and 8.0 s at the restart after an
+  OTA, when the ESP8266 copies the new image into place. With a pull-down it stayed LOW.
+- Say which pin was captured. Another TX pin, or an ESP32, needs its own capture.
+
 ## Real opener cases (Security+ 2.0)
 
 - **Reading a command**: each one is a press then a release, `Send command: DOOR_ACTION, data: 01:01:xx`
@@ -522,7 +588,8 @@ Seen on real Security+ 2.0 openers:
   opener answers 0x09 Disabled. A set from Disabled turns it on again.
 - **Wall controls on the bus**: each sends from its own fixed id family (three prefixes, like the
   opener's 0x20 / 0x22 / 0x24; some answer from another family). Reflashing the ratgdo can leave the
-  wall control unpaired (offline; on a v2.0 board the D4 pin glitches at boot, fixed in hardware on v2.5):
+  wall control unpaired (offline; on a v2.0 board the D4 pin glitches at boot, fixed in hardware on v2.5;
+  see "Wall controls across restarts"):
   after any flash on an install with one, check that packets from a fixed id other than the opener's
   still appear before reading TTC results. Some wall controls cannot be unpaired by hand, so the
   no-wall-control path can only be tested when a flash happens to drop it: check the bus for the wall
@@ -538,6 +605,21 @@ Seen on real Security+ 2.0 openers:
   - test a countdown that arrives while Ready or Holding (counting should start);
   - test a reboot while Holding: the boot sync should read Holding back, with no Counting until the
     hold is released.
+
+### Wall controls across restarts
+
+Does a build make a paired wall control drop off? Someone has to watch its light, so plan their time:
+
+- Have both images built and checked first, and start with the wall control paired and lit.
+- Restart once, then ask what they saw before the next one: light stayed on, blinked and came back, or
+  needs pairing again. The light can come back and the pairing still be lost, so wait about 20 s.
+  The log agrees or not: packets from the wall control's own id after the restart.
+- Count drops per build out of the restarts that began with it paired. A flash made while it is already
+  unpaired does not count; flash the other build then, and it only has to be paired once.
+- An OTA reboot and a restart from the button are different cases (see "The TX pin at boot and
+  restart"). Count them apart.
+- A drop can happen on either build, so a few restarts each decide nothing. Two of two against one of
+  three is UNCLEAR. If the person has to stop, report the counts and stop there.
 
 ### Vehicle distance sensor
 
