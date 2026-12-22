@@ -2,19 +2,18 @@
 before the next press, or the opener reads press, press, release as one long press and the second
 command is lost.
 
-Secplus1Transmit keeps the bytes to send in pending_tx_, a priority queue ordered only by due time
+Secplus1Transmit keeps the bytes to send in pending_tx_, a priority queue ordered by due time
 (FirstToSend), and loop() sends the earliest due byte more than 200 ms after the last one. A press
 is queued due now; its release is queued when the press goes out (enqueue_command_pair()), due
-500 ms later for the door and 3500 ms later for the lock. run() drives that real queue and loop().
-
-Tests marked known_bug are cases main gets wrong, written as the behaviour wanted.
+500 ms later for the door and 3500 ms later for the lock. A press due before the last one's release
+waits for it (settle_front_()). run() drives that real queue and loop().
 """
 
 from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import Door
 
 DOOR_PRESS = "30"
 DOOR_RELEASE = "31"
@@ -55,9 +54,6 @@ def test_lock_toggle_is_press_then_release(sp1: Door) -> None:
     assert _sent(sp1, m, start) == [(0, LOCK_PRESS), (3500, LOCK_RELEASE)], sp1.trace(m)
 
 
-@known_bug(
-    "pending_tx_ orders by due time only: the second press is due before the first release"
-)
 @pytest.mark.parametrize("second_after", [100, 300])
 def test_second_door_toggle_waits_for_the_first_release(
     sp1: Door, second_after: int
@@ -74,9 +70,6 @@ def test_second_door_toggle_waits_for_the_first_release(
     ], sp1.trace(m)
 
 
-@known_bug(
-    "pending_tx_ orders by due time only: the second press is due before the first release"
-)
 @pytest.mark.parametrize("second_after", [100, 300])
 def test_second_lock_toggle_waits_for_the_first_release(
     sp1: Door, second_after: int
@@ -93,6 +86,33 @@ def test_second_lock_toggle_waits_for_the_first_release(
     ], sp1.trace(m)
 
 
+def test_second_door_toggle_goes_out_next_after_the_first_release(sp1: Door) -> None:
+    """Ahead of the status queries, and more than 200 ms after the release as any byte."""
+    sp1.opener("CLOSED")
+    start = sp1.now
+    m = sp1.mark()
+    sp1.toggle().run(100).toggle().run(1000)
+    assert _sent(sp1, m, start)[:3] == [
+        (0, DOOR_PRESS),
+        (500, DOOR_RELEASE),
+        (701, DOOR_PRESS),
+    ], sp1.trace(m)
+
+
+def test_third_door_toggle_takes_over_the_waiting_second(sp1: Door) -> None:
+    """The last command replaces the one not sent yet."""
+    sp1.opener("CLOSED")
+    m = sp1.mark()
+    sp1.toggle().run(100).toggle().run(100).toggle().run(5000)
+    assert _presses(sp1, m) == [DOOR_PRESS, DOOR_RELEASE] * 2, sp1.trace(m)
+
+
+def test_a_waiting_lock_press_does_not_hold_a_door_press(sp1: Door) -> None:
+    m = sp1.mark()
+    sp1.toggle_lock().run(100).toggle_lock().run(300).toggle().run(1000)
+    assert _presses(sp1, m) == [LOCK_PRESS, DOOR_PRESS, DOOR_RELEASE], sp1.trace(m)
+
+
 # A 0x37 wall panel polls the opener about every 250 ms
 PANEL_POLL = 250
 
@@ -104,9 +124,6 @@ def _panel_polls(sp1: Door, ms: int) -> Door:
     return sp1
 
 
-@known_bug(
-    "pending_tx_ orders by due time only: the second press is due before the first release"
-)
 @pytest.mark.parametrize("second_after", [100, 300])
 def test_0x37_panel_second_lock_toggle_waits_for_the_first_release(
     sp1: Door, second_after: int
@@ -126,9 +143,6 @@ def test_0x37_panel_second_lock_toggle_waits_for_the_first_release(
     ], sp1.trace(m)
 
 
-@known_bug(
-    "pending_tx_ orders by due time only: the second press is due before the first release"
-)
 @pytest.mark.parametrize("second_after", [100, 300])
 def test_0x37_panel_second_door_toggle_waits_for_the_first_release(
     sp1: Door, second_after: int

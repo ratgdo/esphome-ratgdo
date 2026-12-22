@@ -64,8 +64,8 @@ static_assert(LIGHT_RELEASES >= 1 && LIGHT_RELEASES <= 3, "LIGHT_RELEASES must f
 static constexpr uint32_t LIGHT_PRESS_SPACING = 750;
 static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING, "a light press must follow the last release");
 
-// The last door press put in the transmit queue; one CANCELLED is dropped instead of sent. A second one
-// queued before the first went out is not tracked apart
+// The door press in the transmit queue, one at most (toggle_door()); one CANCELLED is dropped instead
+// of sent
 enum class DoorPress : uint8_t {
     NONE,
     QUEUED,
@@ -210,7 +210,7 @@ protected:
         }
     }
     // A Close behind an Open from STOPPED: drop the rest of the Open, and once a report shows CLOSING
-    // its waiting toggle too
+    // its waiting toggle too. If a toggle already out opens the door instead, stop it and close it
     void keep_closing_();
     // A QUERY_DOOR_STATUS response from the opener
     void door_status_received(uint8_t resp);

@@ -94,7 +94,6 @@ def test_open_from_stopped_opens_the_door(sp1: Door) -> None:
     assert opener.presses == 3, sp1.trace(opener.mark)
 
 
-@known_bug("#824: the second toggle goes out before the first one's release")
 def test_open_from_stopped_opens_the_door_when_presses_can_be_held(sp1: Door) -> None:
     opener = HeldPressOpener(sp1)
     sp1.open()
@@ -201,12 +200,28 @@ def test_stop_between_the_first_closing_report_and_its_confirmation(sp1: Door) -
     assert opener.presses == 2, sp1.trace(opener.mark)
 
 
+@either_opener
+def test_stop_while_the_opens_second_toggle_waits(
+    sp1: Door, model: type[ToggleOpener]
+) -> None:
+    """It waits for the first one's release, and CLOSING is confirmed: the Stop takes it over, as
+    a second one would start the door again."""
+    opener = model(sp1)
+    sp1.open()
+    opener.run(600)
+    opener.expect("CLOSING", "CLOSING", presses=1)
+    sp1.stop()
+    opener.run(3 * TRAVEL_MS)
+    assert (opener.state, sp1.state) == ("STOPPED", "STOPPED"), sp1.trace(opener.mark)
+    assert opener.presses == 2, sp1.trace(opener.mark)
+
+
 @known_bug("the Close's one toggle opens a door the Open's second toggle stopped")
-def test_close_after_the_opens_second_toggle_before_its_report(sp1: Door) -> None:
+def test_close_after_the_opens_second_toggle_stopped_the_door(sp1: Door) -> None:
     """The second toggle stopped the door on its way down, so the next one opens it."""
     opener = ToggleOpener(sp1)
     sp1.open()
-    opener.run(POLL_MS + 100)
+    opener.run(1200)
     opener.expect("STOPPED", "STOPPED", presses=2)
     sp1.close()
     opener.run(3 * TRAVEL_MS)
@@ -215,10 +230,10 @@ def test_close_after_the_opens_second_toggle_before_its_report(sp1: Door) -> Non
 
 @known_bug("a Close while the door reads CLOSING sends nothing for a door just stopped")
 def test_close_at_closing_after_the_opens_second_toggle(sp1: Door) -> None:
-    """A busy bus held the second toggle until CLOSING was confirmed; it is out, unreported."""
+    """The second toggle waited for the first one's release; it is out, unreported."""
     opener = ToggleOpener(sp1)
     sp1.open()
-    opener.run(100).run(2 * POLL_MS, busy=True).run(100)
+    opener.run(900)
     opener.expect("STOPPED", "CLOSING", presses=2)
     sp1.close()
     opener.run(3 * TRAVEL_MS)
@@ -389,8 +404,8 @@ def test_close_after_the_opens_second_toggle_reversed_the_door(sp1: Door) -> Non
     """Not reported yet: the OPENING that follows is the toggle's, so the door is stopped and closed."""
     opener = ReversingOpener(sp1)
     sp1.open()
-    opener.run(POLL_MS + 100)
-    opener.expect("OPENING", "STOPPED", presses=2)
+    opener.run(900)
+    opener.expect("OPENING", "CLOSING", presses=2)
     sp1.close()
     opener.run(3 * TRAVEL_MS)
     assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)

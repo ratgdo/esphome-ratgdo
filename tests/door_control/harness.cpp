@@ -242,6 +242,7 @@ namespace ratgdo {
             uint8_t wall_panel_starting : 1;
             uint8_t is_0x37_panel : 1;
             uint8_t rx_reading_msg : 1;
+            uint8_t held : 3;
         } flags_ { };
         FakeUart uart_;
         secplus1::RxPacket rx_packet_ { };

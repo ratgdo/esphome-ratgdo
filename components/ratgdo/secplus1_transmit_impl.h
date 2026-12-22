@@ -5,8 +5,8 @@
 // ESPHome generates, which includes every header in the component. The including file supplies
 // millis().
 // Host supplies pending_tx_ (a priority_queue of TxCommand ordered by FirstToSend), last_tx_,
-// last_rx_, flags_.is_0x37_panel, wall_panel_emulation_state_, enqueue_transmit() (this one, or
-// one that calls it), on_send() and transmit_byte().
+// last_rx_, flags_ (is_0x37_panel, held), wall_panel_emulation_state_, enqueue_transmit() (this one,
+// or one that calls it), on_send() and transmit_byte().
 
 #ifdef RATGDO_SECPLUS1_TRANSMIT_IMPL
 
@@ -52,12 +52,14 @@ optional<CommandType> Secplus1Transmit<Host>::pop_pending_tx()
 template <typename Host>
 bool Secplus1Transmit<Host>::do_transmit_if_pending()
 {
-    // The emulation's slot timer can run before loop() has dropped a cancelled press
-    this->drop_cancelled_();
+    // The emulation's slot timer can run before loop() has settled the front
+    this->settle_front_();
     auto cmd = this->host_()->pop_pending_tx();
     if (!cmd || !this->host_()->on_send(cmd.value())) {
         return false;
     }
+    // A press sets it and its release clears it: settle_front_() lets no second press out in between
+    this->host_()->flags_.held ^= held_bit_(cmd.value());
     this->host_()->enqueue_command_pair(cmd.value());
     this->host_()->transmit_byte(static_cast<uint32_t>(cmd.value()));
     return true;
@@ -90,19 +92,27 @@ void Secplus1Transmit<Host>::enqueue_command_pair(CommandType cmd)
 }
 
 template <typename Host>
-void Secplus1Transmit<Host>::drop_cancelled_()
+void Secplus1Transmit<Host>::settle_front_()
 {
-    // A light and a door press can both be cancelled
-    for (auto cmd = this->host_()->pending_tx(); cmd && this->host_()->send_cancelled(cmd.value()); cmd = this->host_()->pending_tx()) {
-        this->host_()->pending_tx_.pop();
-        this->host_()->on_send(cmd.value());
+    // More than one press can be cancelled or have to wait
+    for (auto cmd = this->host_()->pending_tx(); cmd; cmd = this->host_()->pending_tx()) {
+        const bool cancelled = this->host_()->send_cancelled(cmd.value());
+        if (!cancelled && (is_release_(cmd.value()) || (this->host_()->flags_.held & held_bit_(cmd.value())) == 0)) {
+            return;
+        }
+        this->host_()->pop_pending_tx();
+        if (cancelled) {
+            this->host_()->on_send(cmd.value());
+        } else {
+            this->enqueue_transmit(cmd.value(), millis() + 10);
+        }
     }
 }
 
 template <typename Host>
 void Secplus1Transmit<Host>::transmit_if_due()
 {
-    this->drop_cancelled_();
+    this->settle_front_();
     auto tx_cmd = this->host_()->pending_tx();
     if (
         (millis() - this->host_()->last_tx_) > 200 && // don't send twice in a period
