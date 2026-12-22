@@ -48,8 +48,8 @@ public:
                 || (action == DoorAction::CLOSE && this->host_()->discrete_close_pin_ != nullptr));
     }
 
-    // DoorControl hooks: DoorProtocolContract (door_protocol.h) says what each one asks, the comments
-    // here why the answer is this protocol's
+    // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
+    // here say why this protocol's answer differs
     // Nothing is left under way to drop
     void door_press_skipped() { }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
