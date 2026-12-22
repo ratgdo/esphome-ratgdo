@@ -102,6 +102,8 @@ public:
     static constexpr bool REPORTS_PRESS_SENT = false;
     // The wait behind a STOP starts when DoorControl queues what waits (the STOP went out first)
     static constexpr bool STOP_WAIT_FROM_SEND = false;
+    // How long: a moving door reports its state every 200 to 400 ms, which leaves ample margin
+    static constexpr uint32_t STOP_ANSWER_WAIT_MS = 2000;
     // No press is matched to the report that answers it: DoorControl acts on the reported state
     template <typename Door>
     static constexpr bool press_unanswered(Door&) { return false; }

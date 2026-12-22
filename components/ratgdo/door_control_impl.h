@@ -22,10 +22,8 @@
 
 namespace esphome::ratgdo {
 
-// How long a command queued behind a STOP waits for the door to report it stopped
-// (Security+ 1.0 has its own; Security+ 2.0 waits Secplus2Door::STOP_ANSWER_WAIT_MS instead).
-// Status updates arrive every ~200-400 ms during movement, so 2 seconds gives ample margin.
-static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
+// How often the position is estimated while the door moves
+static constexpr uint32_t POSITION_SYNC_MS = 500;
 // A position move shorter than this is skipped: its STOP would go out before the opener has taken
 // the move (a Security+ 2.0 press is released after 150 ms, a dry contact pulse lasts 500 ms)
 static constexpr float MIN_POSITION_MOVE_MS = 1000;
@@ -47,7 +45,7 @@ template <typename Host>
 void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
 {
     auto prev_door_state = *this->host_()->door_state;
-    const bool at_rest = at_rest_(door_state);
+    const bool at_rest = state_at_rest(door_state);
 
     if (prev_door_state == door_state) {
         // An ignored command leaves the door where it was: what waits runs on the repeat, and the
@@ -64,72 +62,14 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
 
     protocol_t<Host>::door_state_changing(*this->host_(), door_state, now);
 
-    const MoveTimes times = this->move_times_(now); // for the learned durations
-    // The direction this state moves in or ended; STOPPED and UNKNOWN match none of these states
-    const bool opens = opening_or_open(door_state);
-    const DoorState moving = opens ? DoorState::OPENING : DoorState::CLOSING;
-    const DoorState from_end = opens ? DoorState::CLOSED : DoorState::OPEN;
-    const DoorState to_end = opens ? DoorState::OPEN : DoorState::CLOSED;
-    const float duration = opens ? *this->host_()->opening_duration : *this->host_()->closing_duration;
-    const bool duration_known = duration != 0;
-
-    // Duration calibration: a full move from one end to the other, with no stop or turn on the way
-    if (door_state == moving) {
-        this->host_()->full_move_start = prev_door_state == from_end ? times.began_ms : -1.0f;
-    } else if (!duration_known && door_state == to_end && prev_door_state == moving && this->host_()->full_move_start > 0) {
-        auto elapsed = (times.arrived_ms - this->host_()->full_move_start) / 1000;
-        const float learned = round(elapsed * 10) / 10;
-        if (opens) {
-            this->host_()->set_opening_duration(learned);
-        } else {
-            this->host_()->set_closing_duration(learned);
-        }
-    }
-
-    if (door_state == moving) {
-        // Straight from the other direction is a reversal: rebase from the position reached
-        const DoorState reversed_from = opens ? DoorState::CLOSING : DoorState::OPENING;
-        if (prev_door_state == reversed_from) {
-            this->freeze_estimate_();
-            this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
-        }
-        this->host_()->door_start_moving = now;
-        this->host_()->door_start_position = *this->host_()->door_position;
-        if (this->host_()->door_move_delta == DOOR_DELTA_UNKNOWN) {
-            this->host_()->door_move_delta = (opens ? 1.0f : 0.0f) - this->host_()->door_start_position;
-        }
-        if (duration_known) {
-            if (!this->position_measured_()) {
-                this->host_()->schedule_door_position_sync();
-            }
-            // A move started from the wall or a remote has no command to arm this (#699); a
-            // reversal keeps the query its move armed.
-            // #298: a close from CLOSED keeps the read its CLOSE armed
-            if (prev_door_state != reversed_from
-                && (opens || prev_door_state != DoorState::CLOSED || !this->host_()->flags_.status_read_armed)) {
-                this->query_status_unless_at_(to_end, duration);
-            }
-        }
+    this->learn_duration_(prev_door_state, door_state, this->move_times_(now));
+    if (state_moving(door_state)) {
+        this->move_started_(prev_door_state, door_state, now);
     } else if (at_rest) {
-        if (door_state == DoorState::STOPPED) {
-            if (!this->position_measured_()) {
-                this->host_()->door_position_update();
-            }
-            if (*this->host_()->door_position == DOOR_POSITION_UNKNOWN) {
-                this->host_()->door_position = 0.5; // best guess
-            }
-        } else {
-            this->host_()->door_position = opens ? 1.0f : 0.0f;
-        }
-        this->host_()->cancel_position_sync_callbacks();
-        if (door_state == DoorState::STOPPED) {
-            this->cancel_status_read_();
-        }
-        protocol_t<Host>::direction_intended(*this->host_(), 0); // intent satisfied, or expired when the door stopped
-        this->host_()->motor_state = MotorState::OFF;
+        this->move_ended_(door_state);
     }
 
-    if (door_state == DoorState::CLOSED && door_state != prev_door_state) {
+    if (door_state == DoorState::CLOSED) {
         this->host_()->query_openings();
     }
 
@@ -140,6 +80,83 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
     if (at_rest) {
         this->door_at_rest_(door_state);
     }
+}
+
+// Duration calibration: a full move from one end to the other, with no stop or turn on the way
+template <typename Host>
+void DoorControl<Host>::learn_duration_(DoorState from, DoorState to, const MoveTimes& times)
+{
+    const bool opens = opening_or_open(to);
+    if (state_moving(to)) {
+        this->host_()->full_move_start = from == (opens ? DoorState::CLOSED : DoorState::OPEN) ? times.began_ms : -1.0f;
+        return;
+    }
+    const bool arrived = opens ? to == DoorState::OPEN && from == DoorState::OPENING
+                               : to == DoorState::CLOSED && from == DoorState::CLOSING;
+    if (!arrived || this->host_()->full_move_start <= 0 || this->duration_(opens) != 0) {
+        return;
+    }
+    auto elapsed = (times.arrived_ms - this->host_()->full_move_start) / 1000;
+    const float learned = round(elapsed * 10) / 10;
+    if (opens) {
+        this->host_()->set_opening_duration(learned);
+    } else {
+        this->host_()->set_closing_duration(learned);
+    }
+}
+
+// The door moves, OPENING or CLOSING
+template <typename Host>
+void DoorControl<Host>::move_started_(DoorState from, DoorState to, uint32_t now)
+{
+    const bool opens = to == DoorState::OPENING;
+    // Straight from the other direction is a reversal: rebase from the position reached. Never the same
+    // direction, as set_resolved_door_state() returned for an unchanged state
+    const bool reversed = state_moving(from);
+    if (reversed) {
+        this->freeze_estimate_();
+        this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
+    }
+    this->host_()->door_start_moving = now;
+    this->host_()->door_start_position = *this->host_()->door_position;
+    if (this->host_()->door_move_delta == DOOR_DELTA_UNKNOWN) {
+        this->host_()->door_move_delta = (opens ? 1.0f : 0.0f) - this->host_()->door_start_position;
+    }
+    const float duration = this->duration_(opens);
+    if (duration == 0) {
+        return;
+    }
+    if (!this->position_measured_()) {
+        this->host_()->schedule_door_position_sync();
+    }
+    // A move started from the wall or a remote has no command to arm this (#699); a
+    // reversal keeps the query its move armed.
+    // #298: a close from CLOSED keeps the read its CLOSE armed
+    if (!reversed && (opens || from != DoorState::CLOSED || !this->host_()->flags_.status_read_armed)) {
+        this->query_status_unless_at_(opens ? DoorState::OPEN : DoorState::CLOSED, duration);
+    }
+}
+
+// The door came to rest: OPEN, CLOSED or STOPPED
+template <typename Host>
+void DoorControl<Host>::move_ended_(DoorState to)
+{
+    if (to == DoorState::STOPPED) {
+        if (!this->position_measured_()) {
+            this->host_()->door_position_update();
+        }
+        if (*this->host_()->door_position == DOOR_POSITION_UNKNOWN) {
+            this->host_()->door_position = 0.5; // best guess
+        }
+    } else {
+        this->host_()->door_position = to == DoorState::OPEN ? 1.0f : 0.0f;
+    }
+    this->host_()->cancel_position_sync_callbacks();
+    if (to == DoorState::STOPPED) {
+        this->cancel_status_read_();
+    }
+    protocol_t<Host>::direction_intended(*this->host_(), 0); // intent satisfied, or expired when the door stopped
+    this->host_()->motor_state = MotorState::OFF;
 }
 
 template <typename Host>
@@ -162,51 +179,48 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
 template <typename Host>
 void DoorControl<Host>::arm_pending_expiry_()
 {
-    uint32_t expiry_ms;
-    if constexpr (protocol_t<Host>::STOP_WAIT_FROM_SEND) {
-        expiry_ms = protocol_t<Host>::STOP_ANSWER_WAIT_MS; // past the STOP's answer window
-    } else {
-        expiry_ms = DOOR_STATE_CALLBACK_TIMEOUT;
-    }
-    expiry_ms = this->stop_wait_ms_(expiry_ms);
+    const uint32_t expiry_ms = this->stop_wait_ms_(protocol_t<Host>::STOP_ANSWER_WAIT_MS);
     if (expiry_ms == STOP_WAIT_ENDS_WITH_MOVE) {
         this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
         return;
     }
-    this->host_()->set_timeout(TIMEOUT_DOOR_PENDING_EXPIRY, expiry_ms, [this]() {
-        if constexpr (!protocol_t<Host>::REPORTS_STOPS) {
-            // Limit switches report no stop mid-travel, so the wait always ends here: the STOP pulse
-            // has settled, and the door is at rest. That runs what waited behind the STOP
-            const DoorState moving = *this->host_()->door_state;
-            if (moving == DoorState::OPENING || moving == DoorState::CLOSING) {
-                ESP_LOGD(TAG, "No stop report on this board; the door stopped");
-                this->set_resolved_door_state(DoorState::STOPPED);
-            } else {
-                this->door_at_rest_(moving);
-            }
+    this->host_()->set_timeout(TIMEOUT_DOOR_PENDING_EXPIRY, expiry_ms, [this]() { this->pending_expired_(); });
+}
+
+template <typename Host>
+void DoorControl<Host>::pending_expired_()
+{
+    const DoorState state = *this->host_()->door_state;
+    if constexpr (!protocol_t<Host>::REPORTS_STOPS) {
+        // Limit switches report no stop mid-travel, so the wait always ends here: the STOP pulse
+        // has settled, and the door is at rest. That runs what waited behind the STOP
+        if (state_moving(state)) {
+            ESP_LOGD(TAG, "No stop report on this board; the door stopped");
+            this->set_resolved_door_state(DoorState::STOPPED);
         } else {
-            if constexpr (protocol_t<Host>::STOP_WAIT_FROM_SEND) {
-                // Past the STOP's answer window: a report at rest from before it now counts
-                const DoorState state = *this->host_()->door_state;
-                if (at_rest_(state)) {
-                    if (protocol_t<Host>::press_unanswered(*this->host_())) {
-                        // A later press superseded it; left pending, nothing would time it
-                        ESP_LOGD(TAG, "A press went out after the STOP, dropping the pending command");
-                        this->clear_pending_();
-                    } else {
-                        this->door_at_rest_(state);
-                    }
-                    return;
-                }
-            }
-            if (this->host_()->door_pending_ == DoorPending::STOP) {
-                ESP_LOGD(TAG, "No stop report yet; nothing waits behind the STOP"); // a slow coast, or a missed report
-            } else {
-                ESP_LOGW(TAG, "The door did not answer the STOP, dropping the pending command");
-            }
-            this->host_()->door_pending_ = DoorPending::NONE;
+            this->door_at_rest_(state);
         }
-    });
+        return;
+    }
+    if constexpr (protocol_t<Host>::STOP_WAIT_FROM_SEND) {
+        // Past the STOP's answer window: a report at rest from before it now counts
+        if (state_at_rest(state)) {
+            if (protocol_t<Host>::press_unanswered(*this->host_())) {
+                // A later press superseded it; left pending, nothing would time it
+                ESP_LOGD(TAG, "A press went out after the STOP, dropping the pending command");
+                this->clear_pending_();
+            } else {
+                this->door_at_rest_(state);
+            }
+            return;
+        }
+    }
+    if (this->host_()->door_pending_ == DoorPending::STOP) {
+        ESP_LOGD(TAG, "No stop report yet; nothing waits behind the STOP"); // a slow coast, or a missed report
+    } else {
+        ESP_LOGW(TAG, "The door did not answer the STOP, dropping the pending command");
+    }
+    this->host_()->door_pending_ = DoorPending::NONE;
 }
 
 template <typename Host>
@@ -303,16 +317,13 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
     }
 }
 
-// The last press wins: calls off the unsent door command, held back by the closing delay or queued.
-// Returns the queued press called off, else HELD_BACK_CALLED_OFF for a close or toggle the delay
-// held back, else UNKNOWN
+// The last press wins: calls off the unsent door command, held back by the closing delay or queued
 template <typename Host>
-DoorAction DoorControl<Host>::supersede_unsent_()
+typename DoorControl<Host>::CalledOff DoorControl<Host>::supersede_unsent_()
 {
     protocol_t<Host>::cancel_rerun(*this->host_());
     const bool delayed = this->cancel_delayed_action_();
-    const DoorAction queued = this->host_()->protocol_.cancel_queued_door_commands();
-    return queued == DoorAction::UNKNOWN && delayed ? HELD_BACK_CALLED_OFF : queued;
+    return { this->host_()->protocol_.cancel_queued_door_commands(), delayed };
 }
 
 #ifdef RATGDO_USE_CLOSING_DELAY
@@ -340,7 +351,7 @@ template <typename Host>
 void DoorControl<Host>::door_open()
 {
     // then open as asked: at OPEN that sends nothing more
-    const DoorAction cancelled = this->supersede_unsent_();
+    const DoorAction cancelled = this->supersede_unsent_().queued;
     // Ignored by the opener while opening; behind a STOP on its way a pulse now could restart the
     // door, so open once it is at rest
     if (protocol_t<Host>::correction_goes_way(*this->host_(), DoorPending::OPEN, cancelled)
@@ -378,7 +389,7 @@ DoorAction DoorControl<Host>::close_action_()
 template <typename Host>
 void DoorControl<Host>::door_close()
 {
-    const DoorAction cancelled = this->supersede_unsent_();
+    const DoorAction cancelled = this->supersede_unsent_().queued;
     const DoorState state = this->effective_state_();
     if (protocol_t<Host>::correction_goes_way(*this->host_(), DoorPending::CLOSE, cancelled) || state == DoorState::CLOSING) {
         this->keep_moving_(DoorPending::CLOSE);
@@ -448,7 +459,7 @@ void DoorControl<Host>::query_status_unless_at_(DoorState end, float after_s)
 template <typename Host>
 void DoorControl<Host>::door_stop()
 {
-    const bool cancelled = this->supersede_unsent_() != DoorAction::UNKNOWN;
+    const bool cancelled = this->supersede_unsent_().any();
     // A STOP on its way means the door moves, even while its state still reads at rest (a
     // correction caught early): the Stop then replaces what waited behind it. On a limit-switch
     // board a door that settled to STOPPED gets no second pulse, which would restart it; a door
@@ -503,7 +514,7 @@ void DoorControl<Host>::door_sent_(DoorAction action)
     const DoorState end = opens ? DoorState::OPEN : DoorState::CLOSED;
     // With no duration learned there is no deadline: a long first move is not cut short (#194)
     const float after_s = *this->host_()->door_state == end ? AT_END_STATUS_READ_S
-                                                            : (opens ? *this->host_()->opening_duration : *this->host_()->closing_duration);
+                                                            : this->duration_(opens);
     if (after_s > 0) {
         this->query_status_unless_at_(end, after_s);
     }
@@ -513,12 +524,9 @@ template <typename Host>
 void DoorControl<Host>::door_toggle()
 {
     // A second press calls the first off; at CLOSED a held-back Toggle opens the door
-    // As supersede_unsent_(), spelled out: a Toggle needs the queued press and the held-back one
-    // apart, to tell a second Toggle from a first press after a Close
-    protocol_t<Host>::cancel_rerun(*this->host_());
-    const bool delayed = this->cancel_delayed_action_();
-    if (this->host_()->protocol_.cancel_queued_door_commands() == DoorAction::TOGGLE
-        || (delayed && *this->host_()->door_state != DoorState::CLOSED)) {
+    const CalledOff called_off = this->supersede_unsent_();
+    if (called_off.queued == DoorAction::TOGGLE
+        || (called_off.delayed && *this->host_()->door_state != DoorState::CLOSED)) {
         return;
     }
     if (!protocol_t<Host>::toggle_pending(*this->host_())) {
@@ -566,7 +574,7 @@ template <typename Host>
 bool DoorControl<Host>::moving_(DoorState state)
 {
     // An unanswered Toggle moves the door one way or the other (effective_state_())
-    if (state == DoorState::OPENING || state == DoorState::CLOSING
+    if (state_moving(state)
         || (state == DoorState::UNKNOWN && protocol_t<Host>::press_unanswered(*this->host_()))) {
         return true;
     }
@@ -577,7 +585,7 @@ bool DoorControl<Host>::moving_(DoorState state)
 template <typename Host>
 float DoorControl<Host>::move_ms_(float delta)
 {
-    return 1000 * delta * (delta > 0 ? *this->host_()->opening_duration : -*this->host_()->closing_duration);
+    return 1000 * std::abs(delta) * this->duration_(delta > 0);
 }
 
 template <typename Host>
@@ -597,20 +605,15 @@ void DoorControl<Host>::door_move_to_position(float position)
         return;
     }
 
-    if (delta == 0) {
-        ESP_LOGD(TAG, "Door is already at position %.2f", position);
-        this->sends_nothing_();
-        return;
-    }
-
     const float operation_time = this->move_ms_(delta);
-    if (operation_time == 0) {
+    if (delta != 0 && operation_time == 0) {
         ESP_LOGW(TAG, "I don't know duration, ignoring move to position");
         return;
     }
 
     if (operation_time < MIN_POSITION_MOVE_MS) {
-        // Its STOP would go out before the opener has taken the move, and the door would run to the end
+        // There, or so near that its STOP would go out before the opener has taken the move, and the door
+        // would run to the end
         ESP_LOGD(TAG, "Door is already at position %.2f", position);
         this->sends_nothing_();
         return;
@@ -653,21 +656,20 @@ void DoorControl<Host>::pin_obstruction(const bool obstructed)
 
 // The position between the ends, estimated from the time a move takes
 template <typename Host>
-void DoorControl<Host>::schedule_door_position_sync(float update_period)
+void DoorControl<Host>::schedule_door_position_sync()
 {
     ESP_LOG1(
         TAG,
         "Position sync: delta %f, start %f at %lu",
         this->host_()->door_move_delta, this->host_()->door_start_position,
         this->host_()->door_start_moving);
-    auto duration = this->host_()->door_move_delta > 0 ? *this->host_()->opening_duration
-                                                       : *this->host_()->closing_duration;
+    const float duration = this->duration_(this->host_()->door_move_delta > 0);
     if (duration == 0) {
         return;
     }
-    this->host_()->position_sync_remaining_ = std::max(static_cast<uint16_t>(1000 * duration / update_period),
+    this->host_()->position_sync_remaining_ = std::max(static_cast<uint16_t>(1000 * duration / POSITION_SYNC_MS),
         static_cast<uint16_t>(1));
-    this->host_()->set_interval(INTERVAL_POSITION_SYNC, static_cast<uint32_t>(update_period),
+    this->host_()->set_interval(INTERVAL_POSITION_SYNC, POSITION_SYNC_MS,
         [this]() {
             this->door_position_update();
             if (--this->host_()->position_sync_remaining_ == 0) {
@@ -683,8 +685,7 @@ void DoorControl<Host>::door_position_update()
         return;
     }
     auto now = millis();
-    auto duration = this->host_()->door_move_delta > 0 ? *this->host_()->opening_duration
-                                                       : -*this->host_()->closing_duration;
+    const float duration = this->host_()->door_move_delta > 0 ? this->duration_(true) : -this->duration_(false);
     if (duration == 0) {
         return;
     }

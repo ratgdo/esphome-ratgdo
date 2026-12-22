@@ -163,7 +163,7 @@ void Secplus1Door<Host>::toggle_door()
     if (!this->host_()->flags_.is_0x37_panel) {
         this->host_()->enqueue_transmit(CommandType::QUERY_DOOR_STATUS, millis() + 600);
     }
-    if (this->host_()->door_state == DoorState::STOPPED || this->host_()->door_state == DoorState::OPEN || this->host_()->door_state == DoorState::CLOSED) {
+    if (state_at_rest(this->host_()->door_state)) {
         this->set_door_moving(true);
     }
 }
@@ -209,9 +209,9 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
     } else {
         this->host_()->maybe_door_state = door_state;
         this->host_()->door_state = door_state;
-        if (this->host_()->door_state == DoorState::STOPPED || this->host_()->door_state == DoorState::OPEN || this->host_()->door_state == DoorState::CLOSED) {
+        if (state_at_rest(this->host_()->door_state)) {
             this->set_door_moving(false);
-        } else if (this->host_()->door_state == DoorState::OPENING || this->host_()->door_state == DoorState::CLOSING) {
+        } else if (state_moving(this->host_()->door_state)) {
             this->set_door_moving(true);
         }
         this->parent_()->received(door_state);

@@ -69,14 +69,8 @@ struct Probe {
 
 // The positive controls: the baseline passes, so each check below fails for its own reason
 static_assert(valid<Probe<>>, "a protocol with every hook and flag satisfies the contract");
-// Waiting from the send, with its constant and the presses reported, is valid
+// Waiting from the send, with the presses reported, is valid
 static_assert(valid<Probe<true>>, "waiting from the send with presses reported satisfies the contract");
-// The constant is needed only when waiting from the send
-struct NoWaitConstant : Probe<> {
-    static void STOP_ANSWER_WAIT_MS() = delete;
-};
-static_assert(valid<NoWaitConstant>, "without waiting from the send, STOP_ANSWER_WAIT_MS is not needed");
-
 // A hook function left out
 REJECTS_MISSING(door_press_skipped);
 REJECTS_MISSING(has_output_for);
@@ -222,11 +216,10 @@ REJECTS_NOT_CONSTANT(STOP_WAIT_FROM_SEND);
 REJECTS_NOT_CONSTANT(ENCODER_IS_ONLY_DOOR_SOURCE);
 REJECTS_NOT_CONSTANT(REPORTS_STOPS);
 
-// Waiting from the send without STOP_ANSWER_WAIT_MS
-struct NoStopAnswerWait : Probe<true> {
-    static void STOP_ANSWER_WAIT_MS() = delete;
-};
-static_assert(!valid<NoStopAnswerWait>, "waiting from the send without STOP_ANSWER_WAIT_MS must fail the contract");
+// How long the wait behind a STOP runs
+REJECTS_MISSING(STOP_ANSWER_WAIT_MS);
+REJECTS(StopAnswerWaitNotUint32, "STOP_ANSWER_WAIT_MS must be a uint32_t", static constexpr float STOP_ANSWER_WAIT_MS = 3000;);
+REJECTS(StopAnswerWaitNotConstant, "STOP_ANSWER_WAIT_MS must be a constant expression", static const uint32_t STOP_ANSWER_WAIT_MS;);
 
 // The dependencies between hooks:
 // Waiting from the send needs the presses reported
