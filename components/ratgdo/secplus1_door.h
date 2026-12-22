@@ -46,7 +46,7 @@ static const uint8_t secplus1_states[] PROGMEM = { 0x35, 0x35, 0x35, 0x35, 0x33,
 // LATE_PANEL_WINDOW slots of 250 ms, stop its own polls (LISTENING); a panel sends about 12 in that time.
 // With nothing else on the line, LATE_PANEL_CONFIRM_POLLS of the panel's polls in the next
 // LATE_PANEL_LISTEN_SLOTS slots confirm it, and without them emulation goes on. The states known stay as
-// they are. OPENER_FRESH_MS covers the listening and the slots up to the next 0x39
+// they are
 static constexpr uint8_t LATE_PANEL_POLLS = 5;
 static constexpr uint8_t LATE_PANEL_WINDOW = 12;
 static constexpr uint8_t LATE_PANEL_CONFIRM_POLLS = 3;

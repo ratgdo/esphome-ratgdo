@@ -267,6 +267,7 @@ void Secplus1Door<Host>::start_wall_panel_search()
     this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::WAITING;
     this->host_()->wall_panel_emulation_start_ = millis();
     this->host_()->flags_.wall_panel_starting = false;
+    this->panel_window_slots_ = 0; // emulation begins with a new count of the panel's polls
     this->host_()->door_state = DoorState::UNKNOWN;
     this->host_()->light_state = LightState::UNKNOWN;
     this->parent_()->cancel_timeout(TIMEOUT_WALL_PANEL_EMULATION);
@@ -313,10 +314,8 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
             this->panel_window_slots_ = LATE_PANEL_WINDOW - 1;
             this->panel_polls_ = 0;
         }
-        if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::LISTENING) {
-            // Nothing is sent in this slot
-        } else if (index >= 15 && this->host_()->do_transmit_if_pending()) {
-            // A queued byte took the poll's slot: the polls come a slot later
+        if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::LISTENING || (index >= 15 && this->host_()->do_transmit_if_pending())) {
+            // Listening, or a queued byte took the poll's slot: the polls come a slot later
             this->poll_slot_taken(*this->parent_());
         } else {
             this->own_byte_ = progmem_read_byte(&secplus1_states[index]);
@@ -346,7 +345,6 @@ void Secplus1Door<Host>::poll_heard_(CommandType poll)
         this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::LISTENING;
         this->panel_polls_ = 0;
         this->panel_window_slots_ = LATE_PANEL_LISTEN_SLOTS;
-        this->poll_slot_taken(*this->parent_()); // no 0x39 goes out meanwhile
     }
 #endif
 }

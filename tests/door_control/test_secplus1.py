@@ -955,18 +955,17 @@ def test_open_goes_out_after_a_late_panel_took_over(sp1: Door) -> None:
     assert "30" in sp1.sent(m), sp1.trace(m)
 
 
-def test_the_openers_obstruction_stands_while_listening(sp1: Door) -> None:
-    """No 0x39 poll goes out for 1.5 s: the opener's report neither clears nor ages out."""
+def test_a_panel_is_noticed_again_after_a_sync(sp1: Door) -> None:
+    """The Sync button searches again: with the panel unplugged ratgdo emulates, and the panel comes back."""
     sp1.start_wall_panel_search().wait(36000)
     _bus(sp1, 8000, panel=False)
-    sp1.rx(0x39, 0x01)
-    m = sp1.mark()
-    for _ in range(LATE_PANEL_POLLS + 1):
-        sp1.rx(0x38, 0x05)
+    _bus(sp1, 6000, panel=True)
     assert not sp1.emulating
-    sp1.run(1600).wait(1600)
+    sp1.start_wall_panel_search().wait(36000)
+    _bus(sp1, 8000, panel=False)
     assert sp1.emulating
-    assert "obstruction CLEAR" not in sp1.reports(m), sp1.trace(m)
+    _bus(sp1, 6000, panel=True)
+    assert not sp1.emulating
 
 
 def test_forced_emulation_ignores_other_polls(sp1_forced: Door) -> None:
@@ -1189,6 +1188,22 @@ def _obstructed_opener(sp1: Door, door: str) -> ObstructedOpener:
 
 def _longest_poll_gap(opener: ObstructedOpener) -> int:
     return max(b - a for a, b in pairwise(opener.polls))
+
+
+def test_opener_obstruction_held_while_listening_for_a_late_panel(sp1: Door) -> None:
+    """The false alarm comes just after the startup burst's first 0x39, so the next one goes out later
+    than the opener's report is good for."""
+    sp1.start_wall_panel_search().wait(36000)
+    opener = ObstructedOpener(sp1, "CLOSED").until_poll()
+    assert sp1.obstruction == "OBSTRUCTED"
+    m = sp1.mark()
+    for _ in range(LATE_PANEL_POLLS + 1):
+        sp1.rx(0x38, 0x05)
+    assert not sp1.emulating
+    opener.run(4000)
+    assert sp1.emulating
+    assert _longest_poll_gap(opener) > sp1.lib.dc_sp1_opener_fresh_ms()
+    assert sp1.obstructions(m) == [], sp1.trace(m)
 
 
 def test_opener_obstruction_held_through_a_close_while_opening_with_light_and_lock(
