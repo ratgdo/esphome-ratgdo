@@ -900,6 +900,60 @@ def test_the_query_after_a_stray_0x37_is_not_a_panels(sp1: Door) -> None:
     assert all(emulating)
 
 
+def _esp8266_bus(sp1_echo: Door, ms: int, panel: list[str]) -> None:
+    """Each byte goes through the ESP8266's packet reader: ratgdo's own with the opener's answer, then
+    the panel's next poll."""
+    for i in range(ms // 250):
+        m = sp1_echo.mark()
+        sp1_echo.wait(250)
+        for byte in sp1_echo.sent(m):
+            sp1_echo.expect_echo(int(byte, 16)).uart(int(byte, 16))
+            sp1_echo.uart(*[OPENER_ANSWERS[b] for b in (byte,) if b in OPENER_ANSWERS])
+        for poll in panel[i % 3 : i % 3 + 1]:
+            sp1_echo.uart(int(poll, 16), OPENER_ANSWERS[poll])
+        while packet := sp1_echo.read():
+            sp1_echo.rx(*bytes.fromhex(packet.replace(".", "")))
+
+
+@pytest.mark.parametrize("first", range(3))
+def test_an_esp8266_notices_a_late_panel_too(sp1_echo: Door, first: int) -> None:
+    """It drops the echoes of ratgdo's presses, but reads its polls back like an ESP32. The panel's
+    polls can be the same as ratgdo's in each slot."""
+    polls = ["38", "3A", "39"]
+    sp1_echo.start_wall_panel_search().wait(36000)
+    _esp8266_bus(sp1_echo, 20000, panel=[])
+    assert sp1_echo.emulating
+    _esp8266_bus(sp1_echo, 5000, panel=polls[first:] + polls[:first])
+    assert not sp1_echo.emulating
+
+
+def test_polls_from_before_a_sync_do_not_count(sp1: Door) -> None:
+    sp1.start_wall_panel_search().wait(36000)
+    _bus(sp1, 8000, panel=False)
+    for _ in range(LATE_PANEL_POLLS - 1):
+        sp1.rx(0x39, 0x00)
+    sp1.start_wall_panel_search()
+    while not sp1.emulating:
+        sp1.wait(100)
+    sp1.rx(0x39, 0x00)
+    assert sp1.emulating
+
+
+def test_an_echo_is_ratgdos_own_after_a_cancelled_press(sp1: Door) -> None:
+    """The cancelled press is dropped between a poll and its echo."""
+    sp1.start_wall_panel_search().wait(36000)
+    _bus(sp1, 8000, panel=False)
+    for _ in range(12):
+        m = sp1.mark()
+        sp1.wait(250)
+        polls = sp1.sent(m)
+        sp1.light("TOGGLE").light("TOGGLE").run(1)
+        assert sp1.sent(m) == polls, sp1.trace(m)
+        for byte in polls:
+            sp1.rx(int(byte, 16), OPENER_ANSWERS.get(byte, 0))
+    assert sp1.emulating
+
+
 def test_open_and_stop_go_out_after_a_late_panel_took_over(sp1: Door) -> None:
     """The door state stays known through the handover."""
     sp1.start_wall_panel_search().wait(36000)

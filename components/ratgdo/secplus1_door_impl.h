@@ -274,7 +274,8 @@ void Secplus1Door<Host>::start_wall_panel_search()
     }
 #endif
     this->host_()->wall_panel_emulation_start_ = millis();
-    this->panel_window_slots_ = 0; // emulation begins with a new count of the panel's polls
+    this->panel_window_slots_ = 0;
+    this->panel_polls_ = 0;
     this->host_()->door_state = DoorState::UNKNOWN;
     this->host_()->light_state = LightState::UNKNOWN;
     this->parent_()->cancel_timeout(TIMEOUT_WALL_PANEL_EMULATION);
@@ -334,9 +335,11 @@ template <typename Host>
 void Secplus1Door<Host>::panel_poll_heard_()
 {
 #ifndef RATGDO_FORCE_WALL_PANEL_EMULATION
-    if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING
-            ? ++this->panel_polls_ == LATE_PANEL_POLLS
-            : this->host_()->door_state != DoorState::UNKNOWN || this->host_()->light_state != LightState::UNKNOWN) {
+    if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
+        if (++this->panel_polls_ == LATE_PANEL_POLLS) {
+            this->panel_seen_();
+        }
+    } else if (this->host_()->door_state != DoorState::UNKNOWN || this->host_()->light_state != LightState::UNKNOWN) {
         this->panel_seen_();
     }
 #endif
@@ -354,7 +357,6 @@ void Secplus1Door<Host>::panel_seen_()
 template <typename Host>
 bool Secplus1Door<Host>::on_send(CommandType cmd)
 {
-    this->own_byte_ = static_cast<uint8_t>(cmd);
     if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
         const bool cancelled = this->door_press_ == DoorPress::CANCELLED;
         this->door_press_ = DoorPress::NONE;
@@ -384,6 +386,7 @@ bool Secplus1Door<Host>::on_send(CommandType cmd)
         this->light_.byte_sent = true;
         this->light_.timing = true;
     }
+    this->own_byte_ = static_cast<uint8_t>(cmd);
     return true;
 }
 
