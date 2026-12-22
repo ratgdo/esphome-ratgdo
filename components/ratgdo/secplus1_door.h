@@ -62,7 +62,8 @@ static_assert(LIGHT_RELEASES >= 1 && LIGHT_RELEASES <= 3, "LIGHT_RELEASES must f
 static constexpr uint32_t LIGHT_PRESS_SPACING = 750;
 static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING, "a light press must follow the last release");
 
-// The door press in the transmit queue; one CANCELLED is dropped instead of sent
+// The last door press put in the transmit queue; one CANCELLED is dropped instead of sent. A second one
+// queued before the first went out is not tracked apart
 enum class DoorPress : uint8_t {
     NONE,
     QUEUED,

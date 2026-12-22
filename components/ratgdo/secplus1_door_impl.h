@@ -90,7 +90,8 @@ void Secplus1Door<Host>::door_action(DoorAction action)
     if (action == DoorAction::UNKNOWN) {
         return;
     }
-    if (action == DoorAction::CLOSE && this->host_()->door_state == DoorState::STOPPED && this->host_()->on_door_state_.count()) {
+    // An Open from STOPPED is under way (at CLOSING when a closing delay held the Close back)
+    if (action == DoorAction::CLOSE && (this->host_()->door_state == DoorState::STOPPED || this->host_()->door_state == DoorState::CLOSING) && this->host_()->on_door_state_.count()) {
         // the Open's first toggle, sent or still waiting, closes a door stopped on its way up
         this->keep_closing_();
         // and opens one stopped on its way down: stop that one, and close it
