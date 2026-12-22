@@ -1,5 +1,6 @@
-// Builds DoorControl (components/ratgdo/door_control*.h) against a fake host so pytest can drive it
-// through ctypes. The fake host mirrors the members of RATGDOComponent that DoorControl uses.
+// Builds DoorControl and DoorEncoder (components/ratgdo/door_control*.h, door_encoder*.h) against a
+// fake host so pytest can drive them through ctypes. The fake host mirrors the members of
+// RATGDOComponent they use.
 // The protocol is the real Secplus1Door (secplus1_door*.h) on Security+ 1.0 builds, where every byte
 // it would send to the opener is an event, and the real DryContactDoor (dry_contact_door*.h) on dry
 // contact builds, where every pin it drives is an event, and the real Secplus2Door with Secplus2Ttc
@@ -428,6 +429,7 @@ namespace ratgdo {
 
     class FakeHost : public DoorControl<FakeHost> {
         friend class DoorControl<FakeHost>;
+        friend class DoorEncoder<FakeHost>;
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
         friend struct SecplusSharedHooks; // the encoder direction it learns (secplus_door_impl.h)
 #endif
@@ -442,6 +444,7 @@ namespace ratgdo {
 #endif
 
     public:
+        using Protocol = FakeProtocol; // protocol_t (door_encoder.h)
         int stop_on_state { -1 }; // dc_stop_on_state()
         FakeHost()
         {
@@ -556,7 +559,7 @@ namespace ratgdo {
         float door_pending_position_ { 0 };
         uint16_t position_sync_remaining_ { 0 };
 
-        FakeProtocol protocol_ { };
+        Protocol protocol_ { };
 
         struct {
             uint8_t obstruction_sensor_detected : 1;
@@ -784,9 +787,12 @@ namespace esphome::ratgdo {
 using namespace scheduler_ids;
 }
 #include "door_control_impl.h"
+#define RATGDO_DOOR_ENCODER_IMPL
+#include "door_encoder_impl.h"
 
 namespace esphome::ratgdo {
 template class DoorControl<FakeHost>;
+template class DoorEncoder<FakeHost>;
 }
 
 #ifdef PROTOCOL_DRYCONTACT

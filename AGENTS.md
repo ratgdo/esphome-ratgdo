@@ -83,7 +83,8 @@ Useful entry points:
 | ----------------------------------------------- | ----------------------------------------------------------------------------------- |
 | `components/ratgdo/__init__.py`                 | top-level Python codegen, schema, observable subscriber counts                      |
 | `components/ratgdo/ratgdo.{h,cpp}`              | `RATGDOComponent` — the main runtime class                                          |
-| `components/ratgdo/door_control{,_impl}.h`      | door commands and encoder handling, split from `RATGDOComponent` for unit tests      |
+| `components/ratgdo/door_control{,_impl}.h`      | door commands and door state, split from `RATGDOComponent` for unit tests           |
+| `components/ratgdo/door_encoder{,_impl}.h`      | `DoorEncoder`, the base of `DoorControl`: what the encoder shows of the door (motion, stops, manual operation) and the saved calibration; compiled with DoorControl by `ratgdo.cpp` |
 | `components/ratgdo/encoder_tracker.h`           | `EncoderTracker`: the encoder's count, learned ends, direction, gaps and step times, held by value in `RATGDOComponent`; it takes the steps, learns the ends and answers whether the door moves, which way, how long to wait for its stop, where the count puts it, and whether a stop was one ratgdo sent; its fields are private; `RATGDOEncoderSettings`, what of it is saved; the pins, ISR state, sensor and the preference it is saved to stay outside |
 | `components/ratgdo/door_protocol.h`             | `DoorProtocolContract`: the hooks and flags `DoorControl` asks of every protocol, checked at compile time |
 | `components/ratgdo/secplus_door{,_impl}.h`      | DoorControl hooks Security+ 1.0 and 2.0 answer alike (learning the encoder direction among them), inherited by both door classes; the `_impl.h` compiled with DoorControl by `ratgdo.cpp` |
@@ -353,7 +354,7 @@ under `tests/` and wire them in — CI runs `pytest tests/ -v`
 and the firmware build matrix is gated on it passing.
 
 `tests/door_control/` builds the door command and encoder code
-(`components/ratgdo/door_control*.h`, plus the protocol's
+(`components/ratgdo/door_control*.h` and `door_encoder*.h`, plus the protocol's
 `secplus1_door*.h` with `secplus1_obstruction_impl.h`, `secplus1_receive*.h` and `secplus1_transmit*.h`, `secplus2_door*.h` with `secplus2_receive*.h`, `secplus2_ttc*.h` and `secplus2_press_impl.h`, both Security+ versions with `secplus_door*.h`, or `dry_contact_door*.h` with `dry_contact_presses_impl.h`)
 on the host against a fake
 `RATGDOComponent` (`harness.cpp`, with stand-ins for the few

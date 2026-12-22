@@ -213,6 +213,7 @@ namespace scheduler_ids {
 
 class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
     friend class DoorControl<RATGDOComponent>;
+    friend class DoorEncoder<RATGDOComponent>;
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
     friend struct SecplusSharedHooks; // the encoder direction it learns (secplus_door_impl.h)
 #endif
@@ -234,6 +235,8 @@ protected:
 #endif
 
 public:
+    using Protocol = ProtocolImpl; // protocol_t (door_encoder.h)
+
     RATGDOComponent()
     {
     }
@@ -324,7 +327,7 @@ public:
     void set_encoder_pin_b(InternalGPIOPin* pin) { enc_pin_b_ = pin; }
 #endif
 
-    // received(DoorState), the door commands and the encoder handling are in DoorControl
+    // received(DoorState) and the door commands are in DoorControl, the encoder handling in DoorEncoder
     using DoorControl<RATGDOComponent>::received;
     void received(const LightState light_state);
     void received(const LockState lock_state);
@@ -531,7 +534,7 @@ protected:
     float door_pending_position_ { 0 };
 
     // The protocol the build selected, then pointers (4-byte aligned)
-    ProtocolImpl protocol_;
+    Protocol protocol_;
     InternalGPIOPin* output_gdo_pin_;
     InternalGPIOPin* input_gdo_pin_;
 #ifdef USE_ESP8266

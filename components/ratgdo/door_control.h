@@ -1,20 +1,12 @@
 #pragma once
 
-#include "encoder_tracker.h"
+#include "door_encoder.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 
 #include <cstdint>
 
 namespace esphome::ratgdo {
-
-// Whether the board has a door encoder (RATGDO_USE_ENCODER, set by codegen), for the code and the
-// protocol hooks that depend on it
-#ifdef RATGDO_USE_ENCODER
-inline constexpr bool ENCODER_FITTED = true;
-#else
-inline constexpr bool ENCODER_FITTED = false;
-#endif
 
 // door_position, door_start_position and door_move_delta before anything is known
 const float DOOR_POSITION_UNKNOWN = -1.0;
@@ -45,19 +37,13 @@ enum class DoorPending : uint8_t {
     RETRY_CLOSE,
 };
 
-// The door command and encoder handling of RATGDOComponent, split out so unit tests can build it
+// The door commands and the door state of RATGDOComponent, split out so unit tests can build them
 // against a fake host instead of ESPHome. Host is the class that derives from this one (CRTP), so
 // the calls into it are resolved at compile time: RATGDOComponent on the device. The state still
-// lives in Host. The definitions are in door_control_impl.h, compiled once in ratgdo.cpp.
+// lives in Host. The definitions are in door_control_impl.h, compiled once in ratgdo.cpp. What the
+// door encoder adds is in its base, DoorEncoder (door_encoder.h).
 template <typename Host>
-class DoorControl {
-protected:
-    // The protocol's class, for its DoorControl hooks (the "DoorControl hooks" in Secplus1Door,
-    // Secplus2Door and DryContactDoor). Host is not complete here: the type is looked up where a
-    // definition uses it, so its constants select code with if constexpr
-    template <typename H = Host>
-    using protocol_t = decltype(H::protocol_);
-
+class DoorControl : public DoorEncoder<Host> {
 public:
     // A door state from the opener, or (from_opener false) one the encoder count shows
     void received(const DoorState door_state, bool from_opener = true);
@@ -66,7 +52,7 @@ public:
     void door_position_restored(float position)
     {
         this->host_()->door_position = position;
-        protocol_t<>::door_position_restored(*this->host_(), position);
+        protocol_t<Host>::door_position_restored(*this->host_(), position);
     }
 
     // How long a full move takes, in seconds, learned or set by the number entities; 0 for unknown
@@ -89,7 +75,7 @@ public:
     template <typename ReadLine>
     bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, bool awake, uint32_t now, ReadLine&& line_high)
     {
-        protocol_t<>::obstruction_checked(*this->host_(), now);
+        protocol_t<Host>::obstruction_checked(*this->host_(), now);
         bool asleep = false;
         if (this->host_()->protocol_.beam_break(pulses, elapsed_ms, awake)) {
             this->pin_obstruction(true);
@@ -119,19 +105,6 @@ public:
     DoorState effective_door_state() { return this->effective_state_(); }
     // DoorControl holds a door command back: waiting for an earlier press's answer or the door to stop
     bool door_command_pending() { return this->host_()->door_pending_ != DoorPending::NONE; }
-
-#ifdef RATGDO_USE_ENCODER
-    void encoder_received(const DoorState door_state);
-    void reset_encoder_calibration();
-    void on_encoder_update(int16_t raw);
-    void check_encoder_stopped();
-    void recalculate_encoder_state();
-    // The saved calibration (RATGDOEncoderSettings), loaded at boot. On Security+ 2.0, with both
-    // ends and the direction known, a STOPPED at the closed end is shown CLOSED, as after a CLOSED,
-    // since an opener stopped at the limit before the restart answers so
-    // Inlined at its one call, which knows how the packed settings are aligned
-    inline void ESPHOME_ALWAYS_INLINE encoder_calibration_loaded(const RATGDOEncoderSettings& saved);
-#endif
 
 protected:
     void set_pending_(DoorPending pending);
@@ -169,12 +142,6 @@ protected:
         this->host_()->door_position_update();
         this->host_()->cancel_position_sync_callbacks();
     }
-#ifdef RATGDO_USE_ENCODER
-    void mark_stop_commanded_(DoorAction action);
-    void encoder_save_();
-#endif
-
-    Host* host_() { return static_cast<Host*>(this); }
 };
 
 } // namespace esphome::ratgdo
