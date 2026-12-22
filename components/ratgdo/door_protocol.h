@@ -29,9 +29,9 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // (door_command_removed()) and returns it, or UNKNOWN. What it waits to send again for a command
     // that did go out is dropped too
     { protocol.cancel_queued_door_commands() } -> std::same_as<DoorAction>;
-    // Whether OPEN or CLOSE drives an opener input of its own; otherwise a press is the one button
-    // (or a toggle), and close_action_() picks CLOSE or the TOGGLE fallback
-    { protocol.has_output_for(action) } -> std::same_as<bool>;
+    // Whether a CLOSE closes the door without obstruction sensors; otherwise close_action_() picks
+    // CLOSE or the TOGGLE fallback
+    { protocol.closes_without_sensors() } -> std::same_as<bool>;
     // A press the protocol sent that no report answered yet: DoorControl counts an UNKNOWN door as
     // moving, and what waits behind a STOP waits for the answer (always false where presses are
     // not matched to their answers)

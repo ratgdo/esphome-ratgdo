@@ -379,7 +379,7 @@ DoorAction DoorControl<Host>::close_action_()
     // reverse its last direction, so we cannot guarantee it will actually
     // close instead of opening, but it is better than silently failing.
     // A fitted close output (dry contact) closes the door whatever it did last
-    if (this->host_()->protocol_.has_output_for(DoorAction::CLOSE)) {
+    if (this->host_()->protocol_.closes_without_sensors()) {
         return DoorAction::CLOSE;
     }
     return this->host_()->flags_.obstruction_sensor_detected ? DoorAction::CLOSE : DoorAction::TOGGLE;
