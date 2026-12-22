@@ -421,8 +421,8 @@ async def run(args: argparse.Namespace, ev) -> None:
                 continue
             if end <= at:
                 problems.append(
-                    f"ratgdo logged no Door action line for HA {cmd} (command {i + 1};"
-                    " is the log level Verbose?)"
+                    f"ratgdo logged no Door action line for HA {cmd} (command {i + 1})"
+                    + ("" if actions else "; is the log level Verbose?")
                 )
                 continue
             verb, read = actions[at]
