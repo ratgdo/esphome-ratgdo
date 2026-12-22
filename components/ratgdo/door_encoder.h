@@ -69,9 +69,13 @@ public:
 
 protected:
     // What DoorControl asks, or tells it
+    // The opener reports a move further into the end the door rests at, which it cannot make: some
+    // openers keep reporting CLOSING after CLOSED (#680). Asked before the protocol or anything else
+    // takes the report in, so what they know of the closed end, a door closed by hand included, stands
+    inline bool ESPHOME_ALWAYS_INLINE report_past_end_(DoorState reported);
     // A door state arrived: records it, and ends the wait for motion and the mark that the door is moved
     // by hand, unless it repeats an old state at rest that the encoder does not show. Returns whether
-    // to drop it: that mark still stands, or the door rests at the end the report has it moving to
+    // to drop it: that mark still stands
     inline bool ESPHOME_ALWAYS_INLINE report_received_(DoorState door_state);
     // For a door state taken at now
     inline MoveTimes ESPHOME_ALWAYS_INLINE move_times_(uint32_t now);
@@ -105,6 +109,7 @@ public:
     static constexpr bool encoder_sync() { return false; }
 
 protected:
+    static constexpr bool report_past_end_(DoorState) { return false; }
     static constexpr bool report_received_(DoorState) { return false; }
     static constexpr MoveTimes move_times_(uint32_t now) { return { now, now }; }
     static constexpr bool position_measured_() { return false; }

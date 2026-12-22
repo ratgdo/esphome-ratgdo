@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, enum_name
+from .door import Door, enum_name, pressed
 
 ANSWER_MS = 2000
 # The wait for the next step before any move timed one (EncoderTracker::STOPPED_WAIT_MAX_MS)
@@ -201,6 +201,26 @@ def test_a_dropped_report_keeps_the_manual_operation(door: Door) -> None:
     door.received("CLOSING")
     assert door.state == "CLOSED"
     assert door.manually_operated
+
+
+def test_a_dropped_closing_keeps_a_stopped_shown_closed(sp2_enc: Door) -> None:
+    """The opener would open the door on a Close after its STOPPED at the bottom, so none goes out."""
+    sp2_enc.calibrated(at=0).obstruction_sensor()
+    sp2_enc.received("CLOSED").received("STOPPED").received("CLOSING")
+    assert sp2_enc.state == "CLOSED"
+    m = sp2_enc.mark()
+    sp2_enc.close().wait(5000)
+    assert pressed(sp2_enc, m) == [], sp2_enc.trace(m)
+
+
+@boards(WITHOUT)
+@pytest.mark.parametrize(("end", "further"), FURTHER)
+def test_without_encoder_a_move_further_is_shown(
+    door: Door, end: str, further: str
+) -> None:
+    door.received(end)
+    door.received(further)
+    assert door.state == further
 
 
 @boards(OPENER_REPORTS)
