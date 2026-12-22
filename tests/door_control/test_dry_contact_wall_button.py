@@ -3,8 +3,6 @@ presses: reported, with no effect on the door state or the presses sent."""
 
 from __future__ import annotations
 
-import pytest
-
 from .door import PRESS_MS, PRESS_RELEASE_MS, Door
 
 PRESSED = "button PRESSED"
@@ -22,25 +20,35 @@ def test_a_wall_press_is_reported_once(dry: Door) -> None:
     assert reports(dry, m) == [PRESSED, RELEASED]
 
 
-@pytest.mark.parametrize("state", ["CLOSED", "OPENING", "OPEN", "CLOSING"])
-def test_a_wall_press_changes_no_door_state_and_sends_nothing(
-    dry: Door, state: str
-) -> None:
-    if state in ("CLOSED", "OPENING"):
-        dry.close_limit(True)
-        if state == "OPENING":
-            dry.close_limit(False)
-    else:
-        dry.open_limit(True)
-        if state == "CLOSING":
-            dry.open_limit(False)
-    assert dry.state == state
-    m = dry.mark()
-    dry.wall_button(True).wait(200).wall_button(False).wait(200)
-    assert reports(dry, m) == [PRESSED, RELEASED]
-    assert dry.state == state
-    assert dry.states(m) == []
-    assert dry.pins(m) == []
+def assert_only_reported(d: Door, state: str) -> None:
+    """A wall press with the door in state is reported, and does nothing else."""
+    assert d.state == state
+    m = d.mark()
+    d.wall_button(True).wait(200).wall_button(False).wait(200)
+    assert reports(d, m) == [PRESSED, RELEASED]
+    assert d.state == state
+    assert d.states(m) == []
+    assert d.pins(m) == []
+
+
+def test_a_wall_press_at_closed_is_only_reported(dry: Door) -> None:
+    dry.close_limit(True)
+    assert_only_reported(dry, "CLOSED")
+
+
+def test_a_wall_press_while_opening_is_only_reported(dry: Door) -> None:
+    dry.close_limit(True).close_limit(False)
+    assert_only_reported(dry, "OPENING")
+
+
+def test_a_wall_press_at_open_is_only_reported(dry: Door) -> None:
+    dry.open_limit(True)
+    assert_only_reported(dry, "OPEN")
+
+
+def test_a_wall_press_while_closing_is_only_reported(dry: Door) -> None:
+    dry.open_limit(True).open_limit(False)
+    assert_only_reported(dry, "CLOSING")
 
 
 def test_ratgdos_own_press_is_not_reported(dry: Door) -> None:
