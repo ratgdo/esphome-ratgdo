@@ -200,20 +200,20 @@ protected:
     static void after_obstruction_read_(Door& door, DoorAction command, Run run)
     {
         if (door.flags_.obstruction_sensor_detected && closing_(door)) {
-            wait_for_obstruction_read_<TIMER, Run>(door, command);
+            wait_for_obstruction_read_<TIMER, Run>(door, command, true);
         } else {
             run(door, command);
         }
     }
-    // Waits again while the beam is blocked but not long enough to count: the next check or two
-    // reads it clear or counts it
+    // With again, waits once more if the beam is blocked but not long enough to count: the next check
+    // or two reads it clear or counts it. Only once, so a flickering beam cannot hold a Stop back
     template <uint32_t TIMER, typename Run, typename Door>
-    static void wait_for_obstruction_read_(Door& door, DoorAction command)
+    static void wait_for_obstruction_read_(Door& door, DoorAction command, bool again)
     {
-        door.set_timeout(TIMER, OBSTRUCTION_READ_MS, [&door, command] {
+        door.set_timeout(TIMER, OBSTRUCTION_READ_MS, [&door, command, again] {
             const uint8_t blocked_ms = door.protocol_.blocked_ms_;
-            if (blocked_ms != 0 && blocked_ms < REVERSAL_BREAK_MS) {
-                wait_for_obstruction_read_<TIMER, Run>(door, command);
+            if (again && blocked_ms != 0 && blocked_ms < REVERSAL_BREAK_MS) {
+                wait_for_obstruction_read_<TIMER, Run>(door, command, false);
             } else {
                 Run { }(door, command);
             }

@@ -1152,6 +1152,19 @@ def test_a_glitch_when_the_open_is_due_delays_it_once(dry: Door, beam: int) -> N
     ], dry.trace(m)
 
 
+def test_a_flickering_beam_does_not_hold_a_waiting_press_back(dry: Door) -> None:
+    """A beam lost for one check in three reads blocked each time the wait ends: the press still
+    goes out after the second wait."""
+    opening(dry.obstruction_sensor())
+    m = dry.mark()
+    open_at_rest(dry).wait(RERUN_MS + 90)
+    for _ in range(20):
+        dry.obstruction_checks(50, 0, line_high=True).obstruction_checks(100, 10)
+    assert pulses(dry, m)[4:] == press(7000 + RERUN_MS + 2 * OBSTRUCTION_READ_MS), (
+        dry.trace(m)
+    )
+
+
 def test_a_stop_during_the_obstruction_read_wait_goes_out_and_the_open_does_not(
     dry: Door,
 ) -> None:
