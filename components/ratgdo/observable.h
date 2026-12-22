@@ -20,7 +20,7 @@ template <typename... Ts>
 struct Callback {
     using fn_t = void (*)(const void*, Ts...);
     fn_t fn_ { nullptr };
-    alignas(void*) uint8_t storage_[CALLBACK_STORAGE_SIZE] { };
+    alignas(void*) uint8_t storage_[CALLBACK_STORAGE_SIZE]; // read only once create() has filled it
 
     void call(Ts... args) const { this->fn_(this->storage_, args...); }
     explicit operator bool() const { return this->fn_ != nullptr; }
@@ -83,11 +83,13 @@ public:
         }
     }
 
+    uint8_t count() const { return this->count_; }
+
 private:
     T value_;
     // Next to value_, so a one-byte T shares its padding instead of a word after the array
     uint8_t count_ { 0 };
-    Callback<T> observers_[MaxObservers] { };
+    Callback<T> observers_[MaxObservers]; // no { }, which would clear the storage first
 };
 
 // Specialization for zero subscribers — no array, no count, notify is a no-op.
@@ -119,8 +121,38 @@ public:
 
     void notify() const { }
 
+    uint8_t count() const { return 0; }
+
 private:
     T value_;
+};
+
+// A value read by the subscribers of another observable, which a change of it notifies
+template <typename T, typename Observable>
+class companion_value {
+public:
+    companion_value(const T& value, const Observable& observable)
+        : value_(value)
+        , observable_(observable)
+    {
+    }
+
+    template <typename U>
+    companion_value& operator=(U value)
+    {
+        if (value != this->value_) {
+            this->value_ = value;
+            this->observable_.notify();
+        }
+        return *this;
+    }
+
+    T const* operator&() const { return &this->value_; }
+    T const& operator*() const { return this->value_; }
+
+private:
+    T value_;
+    const Observable& observable_;
 };
 
 template <typename T, bool Observed = true>
@@ -162,7 +194,7 @@ public:
 
 private:
     T value_;
-    Callback<T> observer_ { };
+    Callback<T> observer_; // no { }, as above
 };
 
 // Nothing subscribes: keep only the value

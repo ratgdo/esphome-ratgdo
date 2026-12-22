@@ -81,7 +81,7 @@ Useful entry points:
 
 | Path                                            | What                                                                                |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `components/ratgdo/__init__.py`                 | top-level Python codegen, schema, observable subscriber counts                      |
+| `components/ratgdo/__init__.py`                 | top-level Python codegen, schema, which observables have a subscriber               |
 | `components/ratgdo/ratgdo.{h,cpp}`              | `RATGDOComponent` — the main runtime class                                          |
 | `components/ratgdo/door_control{,_impl}.h`      | door commands and door state, split from `RATGDOComponent` for unit tests           |
 | `components/ratgdo/door_encoder{,_impl}.h`      | `DoorEncoder`, the base of `DoorControl`: what the encoder shows of the door (motion, stops, manual operation), the saved calibration, and the questions `DoorControl` asks on every board, with the answers of one without an encoder; compiled with DoorControl by `ratgdo.cpp` |
@@ -136,32 +136,34 @@ sure your change compiles cleanly on both `esp32` (IDF) and
 
 ## Compile-time observable sizing
 
-`components/ratgdo/__init__.py` keeps subscriber counts
-(`RATGDOData`) for each observable (door state, distance,
-vehicle detection, etc.) and feeds them as template parameters
-to the C++ side. This is so `observable<T, N>` can stack-allocate
-its subscriber array at compile time and avoid heap churn on
-small MCUs.
+Most hub values have at most one subscriber and are a
+`single_observable<T, Observed>`. `Observed` comes from a
+`RATGDO_<NAME>_OBSERVED` define: without an entity for the value
+it is 0 and the firmware keeps the value alone, with no room for
+a callback.
 
 Entities are fed through generated hub functions
 (`cg.HubFunction`): an entity adds its item to the function
-and calls `use_publisher("<thing>")`, which reserves one slot
-however many entities share the function. The hub function
-reaches the C++ side through `set_<thing>_publisher()`, which
-subscribes it with `subscribe_deferred_()`, so each value is
-delivered from the main loop and only the last of several
-changes in one loop iteration goes out. The only hand-written
-C++ subscribe methods left are `subscribe_door_state()` and
-`subscribe_sync_failed()`. A hand-written C++ subscriber to a
-counted observable calls the matching Python
-`subscribe_<thing>()` helper, which adds one slot per call.
-The size is the publisher slot plus the direct subscribers.
-If you add a new counted observable, add it to
-`COUNTED_OBSERVABLES` with a counter field and a
-`subscribe_*` helper, and thread the template parameter
-through to the C++ class. Skipping this step manifests as
-silently-dropped callbacks at runtime, not as a compile
-error, so it is easy to miss in review.
+and calls `observe("<name>")` in `components/ratgdo/__init__.py`,
+which sets the define however many entities share the function.
+The hub function reaches the C++ side through
+`set_<thing>_publisher()`, which subscribes it with
+`subscribe_deferred_()`, so each value is delivered from the main
+loop and only the last of several changes in one loop iteration
+goes out. `sync_failed` is observed when `on_sync_failed` is
+configured. To add a value, add its name to
+`OPTIONAL_OBSERVABLES`, use the define in `ratgdo.h` and call
+`observe()` from the platform that subscribes. Skipping
+`observe()` manifests as a silently dropped callback at runtime,
+not as a compile error, so it is easy to miss in review.
+
+`door_state` is the only `observable<T, N>`, sized at compile
+time by the count of `subscribe_door_state()` calls. Its
+subscribers are hand-written C++ (the cover and the vehicle
+sensors), and each calls the Python `subscribe_door_state()`
+helper once per C++ `subscribe_door_state()` call. They read the
+door position too: `door_position` is a `companion_value` that
+notifies them when it changes and stores no callbacks of its own.
 
 ## Door commands: the last press wins
 
@@ -441,8 +443,8 @@ update the `static/` mirror and the matrix in
 - Do not add `RATGDO_USE_ENCODER` or encoder code there either; it
   goes in `DoorEncoder` (same section).
 - Do not add a new observable subscription from a platform
-  without calling `use_publisher()` or the matching
-  `subscribe_*()` helper in `components/ratgdo/__init__.py`;
+  without calling `observe()` or, for `door_state`,
+  `subscribe_door_state()` in `components/ratgdo/__init__.py`;
   the C++ side relies on it for compile-time sizing.
 - Do not add a new top-level YAML without also adding it to
   the `firmware` matrix in `.github/workflows/build.yml` and
