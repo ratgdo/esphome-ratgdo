@@ -27,8 +27,8 @@ concept DoorProtocolWaits
 // FakeHost), which some hooks are given.
 template <typename T, typename Door>
 concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction action, const DoorAction command, const DoorAction press, const DoorAction cancelled,
-                                   const DoorState state, const DoorState before, const DoorState in_motion, const DoorPending next, const bool from_opener, const bool calibrated, const float delta,
-                                   const float position, const uint32_t now_ms, const uint8_t min_calibrated, const int8_t effective_dir, const int16_t steps, const bool obstructed) {
+                                   const DoorState state, const DoorState before, const DoorState in_motion, const DoorPending next, const bool from_opener, const float delta,
+                                   const float position, const uint32_t now_ms, const uint32_t pulses, const uint32_t elapsed_ms, const uint8_t min_calibrated, const int8_t dir, const int16_t steps, const bool obstructed, const bool awake) {
     // A press that sends nothing: the protocol drops what an earlier press left under way
     { protocol.door_press_skipped() } -> std::same_as<void>;
     // Whether OPEN or CLOSE drives an opener input of its own; otherwise a press is the one button
@@ -62,6 +62,9 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // The STOP DoorControl sent for a command to wait behind reversed the door at once (its state
     // no longer the one before): true when nothing waits behind it
     { T::stop_press_reversed(door, before, next) } -> std::same_as<bool>;
+    // The way a command means the door to go (dir: 1 open, -1 close), or 0 for no way: a Toggle, a
+    // door at rest, a move that ended or that a STOP ends
+    { T::direction_intended(door, dir) } -> std::same_as<void>;
     // The wrong-direction correction, which stops a door that goes the other way from the command
     // and sends it again. An Open or a Close (next) while the door already moves its way: the
     // direction to correct to
@@ -71,8 +74,8 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     { T::correction_goes_way(door, next, cancelled) } -> std::same_as<bool>;
     // The pending action was dropped, and the correction's STOP with it
     { T::correction_called_off(door) } -> std::same_as<void>;
-    // The encoder shows the door moving (in_motion), counting effective_dir
-    { T::correct_direction(door, in_motion, effective_dir, calibrated) } -> std::same_as<void>;
+    // The encoder shows the door moving (in_motion)
+    { T::correct_direction(door, in_motion) } -> std::same_as<void>;
     // A press called off unsent while the door moves
     { T::press_called_off_moving(door) } -> std::same_as<void>;
     // The door stopped with a Close waiting behind the STOP: true when the protocol sent the Close
@@ -90,6 +93,9 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // The obstruction sensor on the beam pin, checked every OBSTRUCTION_CHECK_PERIOD. Each check, a
     // pin reading or not (now)
     { T::obstruction_checked(door, now_ms) } -> std::same_as<void>;
+    // Whether a check that counted pulses over elapsed_ms is a brief beam break, taken as a broken
+    // reading (awake: the sensor has not read asleep for the last ASLEEP_SETTLE_MS)
+    { protocol.beam_break(pulses, elapsed_ms, awake) } -> std::same_as<bool>;
     // A pin reading, broken (obstructed) or clear: the state to show
     { T::pin_obstruction_state(door, obstructed) } -> std::same_as<ObstructionState>;
 
@@ -97,15 +103,14 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // (Secplus2Door::door_press_due()); otherwise close_action_() picks it before it is sent
     requires std::same_as<decltype(T::CLOSE_FALLBACK_AS_SENT), const bool>;
     typename std::bool_constant<T::CLOSE_FALLBACK_AS_SENT>;
-    // The protocol tells DoorControl when a press goes out (Secplus2Door::door_press_sent(),
-    // door_press_out());
-    // otherwise DoorControl takes it as sent once queued
+    // The protocol calls door_sent_() for each press as it goes out (Secplus2Door::door_press_sent(),
+    // DryContactDoor::door_press_out()); otherwise DoorControl takes a press as sent once queued
     requires std::same_as<decltype(T::REPORTS_PRESS_SENT), const bool>;
     typename std::bool_constant<T::REPORTS_PRESS_SENT>;
-    // The wait behind a STOP starts when the STOP goes out (Secplus2Door::door_press_sent()), and
-    // runs STOP_ANSWER_WAIT_MS; at its end a report at rest from before it counts, unless a later
-    // press is unanswered. Otherwise it starts when DoorControl queues what waits and runs
-    // DOOR_STATE_CALLBACK_TIMEOUT
+    // The wait behind a STOP starts when the STOP goes out: the protocol calls arm_pending_expiry_()
+    // then (Secplus2Door::door_press_sent()). It runs STOP_ANSWER_WAIT_MS; at its end a report at rest
+    // from before it counts, unless a later press is unanswered. Otherwise it starts when DoorControl
+    // queues what waits and runs DOOR_STATE_CALLBACK_TIMEOUT
     requires std::same_as<decltype(T::STOP_WAIT_FROM_SEND), const bool>;
     typename std::bool_constant<T::STOP_WAIT_FROM_SEND>;
     // On encoder boards, the encoder's count is the only source of the door's state: DoorControl

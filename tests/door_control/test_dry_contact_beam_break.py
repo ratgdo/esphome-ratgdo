@@ -303,3 +303,25 @@ def test_a_dip_in_an_encoder_reported_close_is_a_beam_break(dc: Door) -> None:
     dc.wait(5000)
     assert dc.state != "CLOSING"
     assert not dc.beam_break(10)
+
+
+def dip_while_closing(d: Door) -> list[str]:
+    """What is shown when the rate is learned at rest, then dips while the door closes."""
+    d.received("OPEN").obstruction_checks(BLOCK * 50, pulses=RATE)
+    d.received("CLOSING")
+    m = d.mark()
+    d.obstruction_checks(100, pulses=10).obstruction_checks(50, pulses=RATE)
+    return d.obstructions(m)
+
+
+def test_a_beam_break_is_shown_as_an_obstruction(dry: Door) -> None:
+    """Through the whole obstruction check: shown while the dip lasts, then clear again."""
+    assert dip_while_closing(dry) == ["OBSTRUCTED", "CLEAR"]
+
+
+@pytest.mark.parametrize("protocol", ["sp1", "sp2"])
+def test_security_plus_shows_no_beam_break(
+    protocol: str, request: pytest.FixtureRequest
+) -> None:
+    """The opener reports the door it reversed: the same dip is not an obstruction."""
+    assert dip_while_closing(request.getfixturevalue(protocol)) == []

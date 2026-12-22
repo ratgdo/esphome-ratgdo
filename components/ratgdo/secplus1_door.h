@@ -96,16 +96,12 @@ public:
     // DoorControl hooks: what DoorControl's shared code asks the protocol (door_control.h)
     // A press that sends nothing: drop a toggle sequence still under way
     void door_press_skipped() { this->drop_sequence(); }
-    // No OPEN or CLOSE input of its own: every press is a toggle byte
-    static constexpr bool has_output_for(DoorAction) { return false; }
     // A Close goes out as close_action_() picks it, CLOSE or the TOGGLE fallback
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
     // Nothing reports a press as it goes out: DoorControl takes it as sent once queued
     static constexpr bool REPORTS_PRESS_SENT = false;
     // The wait behind a STOP starts when DoorControl queues what waits (the STOP went out first)
     static constexpr bool STOP_WAIT_FROM_SEND = false;
-    // The opener reports a door that stopped mid-travel
-    static constexpr bool REPORTS_STOPS = true;
     // No press is matched to the report that answers it: DoorControl acts on the reported state
     template <typename Door>
     static constexpr bool press_unanswered(Door&) { return false; }
@@ -193,8 +189,6 @@ public:
     }
 
 protected:
-    template <typename Door>
-    static void age_opener_obstruction_(Door& door, uint32_t now);
     // What the beam pin and the opener's answer say together
     template <typename Door>
     static ObstructionState obstruction_shown_(Door& door);
