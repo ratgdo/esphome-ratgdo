@@ -182,7 +182,9 @@ protected:
     template <typename Door>
     static void opener_reversed_(Door& door);
     // Whether the door closes, as far as an obstruction goes: with an encoder, also once it has
-    // counted the opener's reversal as a wrong-way start and the correction of the close waits
+    // counted the opener's reversal as a wrong-way start and the correction of the close waits;
+    // without one, no longer once a press that stops it has gone out (door_press_out() froze the
+    // estimate), though it reads CLOSING until that settles: the press also halts a reversal
     template <typename Door>
     static bool closing_(Door& door)
     {
@@ -190,7 +192,7 @@ protected:
         if constexpr (ENCODER_FITTED) {
             return state == DoorState::CLOSING || door.door_pending_ == DoorPending::RETRY_CLOSE;
         }
-        return state == DoorState::CLOSING;
+        return state == DoorState::CLOSING && door.door_start_moving != 0;
     }
     // Runs what is due now; while the door closes with an obstruction sensor fitted, on TIMER after
     // OBSTRUCTION_READ_MS, once obstruction_loop() has read a beam break from just before now, so the
