@@ -80,7 +80,7 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     { T::press_called_off_moving(door) } -> std::same_as<void>;
     // The door stopped with a Close waiting behind the STOP: true when the protocol sent the Close
     { T::close_after_stop(door) } -> std::same_as<bool>;
-    // The encoder count changed (by steps), before DoorControl takes the step in
+    // The encoder count changed (by steps), before DoorEncoder takes the step in
     { T::encoder_step(door, steps) } -> std::same_as<void>;
     // A Toggle sent with an action pending: true when the protocol dealt with it, otherwise
     // DoorControl drops it
@@ -112,7 +112,7 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // queues what waits and runs DOOR_STATE_CALLBACK_TIMEOUT
     requires std::same_as<decltype(T::STOP_WAIT_FROM_SEND), const bool>;
     typename std::bool_constant<T::STOP_WAIT_FROM_SEND>;
-    // On encoder boards, the encoder's count is the only source of the door's state: DoorControl
+    // On encoder boards, the encoder's count is the only source of the door's state: DoorEncoder
     // takes its ends, its motion and its stops as the door's. Otherwise the opener reports the
     // state, and the count only adds to it
     requires std::same_as<decltype(T::ENCODER_IS_ONLY_DOOR_SOURCE), const bool>;

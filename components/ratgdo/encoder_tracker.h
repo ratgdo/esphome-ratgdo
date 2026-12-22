@@ -128,7 +128,7 @@ public:
     }
 
     // Two steps or more the same way with a step in the last STOPPED_WAIT_MIN_MS: no one-step wobble
-    bool moving_steadily_at(uint32_t now) const { return this->moving_at(now) && this->move_gaps_ != 0 && this->steady(); }
+    inline bool ESPHOME_ALWAYS_INLINE moving_steadily_at(uint32_t now) const { return this->moving_at(now) && this->move_gaps_ != 0 && this->steady(); }
 
     // A stop at each end was learned
     bool ends_known() const { return this->min_cal_ && this->max_cal_; }

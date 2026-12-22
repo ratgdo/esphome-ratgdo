@@ -21,6 +21,70 @@ static constexpr uint32_t PROTOCOL_STALE_MS = 500;
 static constexpr int16_t ENC_MOTION_MIN_STEPS = 2;
 
 template <typename Host>
+bool DoorEncoder<Host>::report_dropped_(DoorState door_state)
+{
+    const bool changed = this->host_()->protocol_door_state_ != door_state;
+    this->host_()->protocol_door_state_ = door_state;
+
+    if (changed || door_state == DoorState::OPENING || door_state == DoorState::CLOSING || door_state == this->host_()->encoder_door_state_) {
+        this->host_()->encoder_motion_onset_ms_ = 0; // Protocol caught up, clear any pending manual operation trip
+        if (*this->host_()->manually_operated_state != ManuallyOperatedState::NO) {
+            this->host_()->manually_operated_state = ManuallyOperatedState::NO;
+        }
+        return false;
+    }
+    if (*this->host_()->manually_operated_state == ManuallyOperatedState::YES) {
+        ESP_LOGW(TAG, "Dropping protocol state %s due to latched manual operation", LOG_STR_ARG(DoorState_to_string(door_state)));
+        return true;
+    }
+    return false;
+}
+
+template <typename Host>
+MoveTimes DoorEncoder<Host>::move_times_(uint32_t now)
+{
+    MoveTimes times { now, now };
+    if constexpr (protocol_t<>::ENCODER_IS_ONLY_DOOR_SOURCE) {
+        // The encoder reports an end when its stopped watchdog fires; the door got there at its last step
+        if (this->host_()->encoder_sensor_ != nullptr) {
+            times.arrived_ms = this->host_()->encoder_.last_step_ms();
+        }
+        // and started at its first step, half a second before the motion is reported
+        if (this->host_()->encoder_motion_onset_ms_ != 0) {
+            times.began_ms = this->host_()->encoder_motion_onset_ms_;
+        }
+    }
+    return times;
+}
+
+template <typename Host>
+uint32_t DoorEncoder<Host>::stop_wait_ms_(uint32_t answer_ms)
+{
+    if constexpr (protocol_t<>::ENCODER_IS_ONLY_DOOR_SOURCE) {
+        if (this->host_()->encoder_sensor_ != nullptr) {
+            if (this->host_()->door_pending_ != DoorPending::STOP && this->host_()->encoder_.moving()) {
+                // The stopped watchdog always ends a move, however long the door coasts. With no move
+                // under way (the opener ignored the command) nothing will fire it: keep the expiry
+                return 0;
+            }
+            // Not re-armed by later steps: a door restarted from the wall can be stopped again
+            return answer_ms + this->host_()->encoder_.stopped_wait_ms();
+        }
+    }
+    return answer_ms;
+}
+
+template <typename Host>
+bool DoorEncoder<Host>::move_starting_()
+{
+    if constexpr (protocol_t<>::ENCODER_IS_ONLY_DOOR_SOURCE) {
+        // Two steps the same way, not a one-step wobble at an end
+        return this->host_()->encoder_.moving_steadily_at(millis());
+    }
+    return false;
+}
+
+template <typename Host>
 void DoorEncoder<Host>::encoder_received(const DoorState door_state)
 {
     this->host_()->encoder_door_state_ = door_state;
@@ -64,7 +128,7 @@ void DoorEncoder<Host>::encoder_received(const DoorState door_state)
 
 // A STOP, or any pulse while the door moves, can stop it mid-travel: not an end to learn
 template <typename Host>
-void DoorEncoder<Host>::mark_stop_commanded_(DoorAction action)
+void DoorEncoder<Host>::press_sent_(DoorAction action)
 {
     const uint32_t now = millis();
     const DoorState state = *this->host_()->door_state;

@@ -9,8 +9,15 @@
 
 namespace esphome::ratgdo {
 
-// Whether the board has a door encoder (RATGDO_USE_ENCODER, set by codegen), for the code and the
-// protocol hooks that depend on it
+// When the move a door state begins or ends began and arrived
+struct MoveTimes {
+    uint32_t began_ms;
+    uint32_t arrived_ms;
+};
+
+// ENCODER_FITTED: whether the board has a door encoder (RATGDO_USE_ENCODER, set by codegen), for the
+// code and the protocol hooks that depend on it. DoorEncoder has two versions, chosen here and
+// nowhere else, and DoorControl calls both alike: a call the other version lacks fails its build.
 #ifdef RATGDO_USE_ENCODER
 inline constexpr bool ENCODER_FITTED = true;
 
@@ -38,7 +45,25 @@ public:
     inline void ESPHOME_ALWAYS_INLINE encoder_calibration_loaded(const RATGDOEncoderSettings& saved);
 
 protected:
-    void mark_stop_commanded_(DoorAction action);
+    // What DoorControl asks, or tells it
+    // A door state arrived: true when it is not to be shown, as the encoder sees the door moved by hand
+    inline bool ESPHOME_ALWAYS_INLINE report_dropped_(DoorState door_state);
+    // For a door state taken at now
+    inline MoveTimes ESPHOME_ALWAYS_INLINE move_times_(uint32_t now);
+    // The count gives the door's position: none is estimated from the time a move takes
+    bool position_measured_() { return this->host_()->encoder_sensor_ != nullptr; }
+    // How long what waits behind a STOP waits, given what the opener needs to answer it; 0 for as
+    // long as the door moves
+    inline uint32_t ESPHOME_ALWAYS_INLINE stop_wait_ms_(uint32_t answer_ms);
+    // A door command went out, after any closing delay, busy line or press before it
+    void press_sent_(DoorAction action);
+    // The STOP at the end of a move to a position is about to be sent: where it stops is no end
+    void position_stop_sent_() { this->host_()->encoder_.position_stop_sent(); }
+    // A STOP that never goes out does not stop that move: the end the door reaches is a real one
+    void stop_called_off_() { this->host_()->encoder_.position_stop_called_off(); }
+    // The door makes a move's first steps, and does not read moving yet
+    inline bool ESPHOME_ALWAYS_INLINE move_starting_();
+
     void encoder_save_();
 
     Host* host_() { return static_cast<Host*>(this); }
@@ -46,9 +71,19 @@ protected:
 #else
 inline constexpr bool ENCODER_FITTED = false;
 
-// A board without an encoder
+// Without one, only the opener's reports or the limit switches tell of the door
 template <typename Host>
-class DoorEncoder { };
+class DoorEncoder {
+protected:
+    static constexpr bool report_dropped_(DoorState) { return false; }
+    static constexpr MoveTimes move_times_(uint32_t now) { return { now, now }; }
+    static constexpr bool position_measured_() { return false; }
+    static constexpr uint32_t stop_wait_ms_(uint32_t answer_ms) { return answer_ms; }
+    static constexpr void press_sent_(DoorAction) { }
+    static constexpr void position_stop_sent_() { }
+    static constexpr void stop_called_off_() { }
+    static constexpr bool move_starting_() { return false; }
+};
 #endif
 
 } // namespace esphome::ratgdo
