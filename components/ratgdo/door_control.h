@@ -1,20 +1,12 @@
 #pragma once
 
-#include "encoder_tracker.h"
+#include "door_encoder.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 
 #include <cstdint>
 
 namespace esphome::ratgdo {
-
-// Whether the board has a door encoder (RATGDO_USE_ENCODER, set by codegen), for the code and the
-// protocol hooks that depend on it
-#ifdef RATGDO_USE_ENCODER
-inline constexpr bool ENCODER_FITTED = true;
-#else
-inline constexpr bool ENCODER_FITTED = false;
-#endif
 
 // door_position, door_start_position and door_move_delta before anything is known
 const float DOOR_POSITION_UNKNOWN = -1.0;
@@ -45,12 +37,13 @@ enum class DoorPending : uint8_t {
     RETRY_CLOSE,
 };
 
-// The door command and encoder handling of RATGDOComponent, split out so unit tests can build it
+// The door commands and the door state of RATGDOComponent, split out so unit tests can build them
 // against a fake host instead of ESPHome. Host is the class that derives from this one (CRTP), so
 // the calls into it are resolved at compile time: RATGDOComponent on the device. The state still
-// lives in Host. The definitions are in door_control_impl.h, compiled once in ratgdo.cpp.
+// lives in Host. The definitions are in door_control_impl.h, compiled once in ratgdo.cpp. What the
+// door encoder adds is in its base, DoorEncoder (door_encoder.h).
 template <typename Host>
-class DoorControl {
+class DoorControl : public DoorEncoder<Host> {
 protected:
     // The protocol's class, for its DoorControl hooks (the "DoorControl hooks" in Secplus1Door,
     // Secplus2Door and DryContactDoor). Host is not complete here: the type is looked up where a
@@ -120,19 +113,6 @@ public:
     // DoorControl holds a door command back: waiting for an earlier press's answer or the door to stop
     bool door_command_pending() { return this->host_()->door_pending_ != DoorPending::NONE; }
 
-#ifdef RATGDO_USE_ENCODER
-    void encoder_received(const DoorState door_state);
-    void reset_encoder_calibration();
-    void on_encoder_update(int16_t raw);
-    void check_encoder_stopped();
-    void recalculate_encoder_state();
-    // The saved calibration (RATGDOEncoderSettings), loaded at boot. On Security+ 2.0, with both
-    // ends and the direction known, a STOPPED at the closed end is shown CLOSED, as after a CLOSED,
-    // since an opener stopped at the limit before the restart answers so
-    // Inlined at its one call, which knows how the packed settings are aligned
-    inline void ESPHOME_ALWAYS_INLINE encoder_calibration_loaded(const RATGDOEncoderSettings& saved);
-#endif
-
 protected:
     void set_pending_(DoorPending pending);
     void clear_pending_();
@@ -169,10 +149,6 @@ protected:
         this->host_()->door_position_update();
         this->host_()->cancel_position_sync_callbacks();
     }
-#ifdef RATGDO_USE_ENCODER
-    void mark_stop_commanded_(DoorAction action);
-    void encoder_save_();
-#endif
 
     Host* host_() { return static_cast<Host*>(this); }
 };
