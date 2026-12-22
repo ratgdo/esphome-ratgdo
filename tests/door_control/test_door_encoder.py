@@ -134,6 +134,12 @@ def test_a_move_is_timed_from_its_first_step_to_its_last(dc: Door) -> None:
     assert dc.lib.de_move_arrived(dc.h, dc.now) == last
 
 
+def test_without_its_sensor_a_move_arrives_when_it_is_reported(dc: Door) -> None:
+    dc.calibrated(at=0).steps(3, +1, 200).wait(400)
+    dc.lib.de_remove_sensor(dc.h)
+    assert dc.lib.de_move_arrived(dc.h, dc.now) == dc.now
+
+
 @boards(OPENER_REPORTS)
 def test_an_opener_that_reports_times_the_move(door: Door) -> None:
     door.calibrated(at=0).received("CLOSED").steps(3, +1, 200).wait(400)
