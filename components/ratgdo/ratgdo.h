@@ -28,6 +28,7 @@
 
 #include "door_control.h"
 #include "door_protocol.h"
+#include "encoder_tracker.h"
 #include "macros.h"
 #include "observable.h"
 #include "ratgdo_state.h"
@@ -311,7 +312,7 @@ public:
 #ifdef RATGDO_USE_ENCODER
     // encoder methods
     void set_encoder_sensor(esphome::sensor::Sensor* s);
-    void set_reverse_encoder(bool r) { this->flags_.reverse_encoder = r; }
+    void set_reverse_encoder(bool r) { this->encoder_.reverse = r; }
     void set_encoder_pin_a(InternalGPIOPin* pin) { enc_pin_a_ = pin; }
     void set_encoder_pin_b(InternalGPIOPin* pin) { enc_pin_b_ = pin; }
 #endif
@@ -483,6 +484,48 @@ protected:
         obs.subscribe([this, fn, id](T state) { this->defer(id, [fn, state] { fn(state); }); });
     }
 
+    // The small members DoorControl reads most, ahead of protocol_: ESP8266 loads a byte within the
+    // first 256 in one instruction, further on in two
+
+    // Bool members packed into bitfield
+    struct {
+        uint8_t obstruction_sensor_detected : 1;
+        uint8_t move_to_position : 1; // door_pending_position_'s move waits to go out (door_sent_())
+        uint8_t status_read_armed : 1; // query_status_unless_at_()'s read is still to come
+#ifdef PROTOCOL_SECPLUSV1
+        uint8_t obstruction_pin : 1; // the beam pin's last reading was a break
+        uint8_t obstruction_opener : 1; // the opener's last fresh 0x39 answer was OBSTRUCTED
+#endif
+#ifdef PROTOCOL_SECPLUSV2
+        secplus2::ClosedMark closed_mark : 2; // the door was seen leaving CLOSED, or not
+#endif
+#ifdef RATGDO_USE_VEHICLE_SENSORS
+        uint8_t presence_detect_window_active : 1;
+#endif
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+        // Stop reverses while closing: a Stop, or any press, while closing reverses the door
+        // instead of stopping it. Default off; the planned configuration switch makes it settable
+        uint8_t stop_reverses_while_closing : 1;
+#endif
+    } flags_ { 0 };
+
+    // What DoorControl waits for after it sent a STOP (door_control.h)
+    DoorPending door_pending_ { DoorPending::NONE };
+#ifdef PROTOCOL_SECPLUSV1
+    uint16_t obstruction_opener_ms_ { 0 }; // when the opener's last 0x39 answer came (here to fill padding)
+#endif
+#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
+    DoorState stopped_from_ { DoorState::UNKNOWN }; // limit-switch boards: the direction a STOP ended
+#endif
+#ifdef RATGDO_USE_ENCODER
+    DoorState protocol_door_state_ { DoorState::UNKNOWN }; // here, with the next, to fill padding
+    DoorState encoder_door_state_ { DoorState::UNKNOWN };
+#endif
+    float door_pending_position_ { 0 };
+
+#ifdef RATGDO_USE_ENCODER
+    EncoderTracker encoder_ { };
+#endif
     // The protocol the build selected, then pointers (4-byte aligned)
     ProtocolImpl protocol_;
     InternalGPIOPin* output_gdo_pin_;
@@ -502,79 +545,10 @@ protected:
     secplus2::DoorPressSent door_press_ { }; // the last door press sent, until a report answers it
 #endif
 
-    // Bool members packed into bitfield
-    struct {
-        uint8_t obstruction_sensor_detected : 1;
-        uint8_t move_to_position : 1; // door_pending_position_'s move waits to go out (door_sent_())
-        uint8_t status_read_armed : 1; // query_status_unless_at_()'s read is still to come
-#ifdef PROTOCOL_SECPLUSV1
-        uint8_t obstruction_pin : 1; // the beam pin's last reading was a break
-        uint8_t obstruction_opener : 1; // the opener's last fresh 0x39 answer was OBSTRUCTED
-#endif
-#ifdef PROTOCOL_SECPLUSV2
-        secplus2::ClosedMark closed_mark : 2; // the door was seen leaving CLOSED, or not
-#endif
-#ifdef RATGDO_USE_VEHICLE_SENSORS
-        uint8_t presence_detect_window_active : 1;
-#endif
-#ifdef RATGDO_USE_ENCODER
-        uint8_t reverse_encoder : 1;
-        uint8_t enc_min_cal : 1;
-        uint8_t enc_max_cal : 1;
-        uint8_t enc_first_update : 1; // set in set_encoder_sensor(); flags_ zero-inits to 0
-        uint8_t enc_position_stop_pending : 1;
-#ifdef PROTOCOL_SECPLUSV2
-        uint8_t enc_dir_known : 1; // reverse_encoder learned from a move, now or before the boot
-#endif
-#if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
-        uint8_t enc_dir_new : 1; // enc_travel_dir_ was latched since the opener's last report
-#endif
-#ifdef PROTOCOL_DRYCONTACT
-        // enc_intended_dir_ as the last press went out: a waiting press called off leaves it so
-        int8_t enc_sent_dir : 2;
-#endif
-#endif
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-        // Stop reverses while closing: a Stop, or any press, while closing reverses the door
-        // instead of stopping it. Default off; the planned configuration switch makes it settable
-        uint8_t stop_reverses_while_closing : 1;
-#endif
-    } flags_ { 0 };
-
-    // What DoorControl waits for after it sent a STOP (door_control.h)
-    DoorPending door_pending_ { DoorPending::NONE };
-#ifdef PROTOCOL_SECPLUSV1
-    uint16_t obstruction_opener_ms_ { 0 }; // when the opener's last 0x39 answer came (here to fill padding)
-#endif
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-    DoorState stopped_from_ { DoorState::UNKNOWN }; // limit-switch boards: the direction a STOP ended
-#endif
-#ifdef RATGDO_USE_ENCODER
-    uint8_t enc_move_gaps_ { 0 }; // gaps measured in the current move (here to fill padding)
-#endif
-    float door_pending_position_ { 0 };
-
 #ifdef RATGDO_USE_ENCODER
     esphome::sensor::Sensor* encoder_sensor_ { nullptr };
     ESPPreferenceObject encoder_pref_;
-    int16_t enc_min_ { 0 };
-    int16_t enc_max_ { 0 };
-    int16_t enc_last_ { 0 };
-    int8_t enc_last_dir_ { 0 }; // sign of last delta: +1 increasing, -1 decreasing
-    int8_t enc_travel_dir_ { 0 }; // direction of current/last move, latched from first tick; immune to end-of-travel oscillation
-    int8_t enc_reverse_count_ { 0 }; // consecutive steps opposite to enc_travel_dir_; used to confirm real reversals
-#ifdef PROTOCOL_DRYCONTACT
-    int8_t enc_intended_dir_ { 0 }; // intended motion: +1=open, -1=close, 0=none
-#endif
-    DoorState protocol_door_state_ { DoorState::UNKNOWN };
-    DoorState encoder_door_state_ { DoorState::UNKNOWN };
     uint32_t encoder_motion_onset_ms_ { 0 };
-    int16_t enc_rest_count_ { 0 }; // the count where the door sat when the motion wait was armed
-
-    uint32_t enc_last_step_ms_ { 0 };
-    uint32_t enc_stop_commanded_ms_ { 0 }; // when ratgdo sent a pulse that can stop the door mid-travel; 0 if none
-    uint16_t enc_move_gap_ms_ { 0 }; // largest gap between steps of the current move
-    uint16_t enc_last_move_gap_ms_ { 0 }; // largest gap of the last move with ENC_MIN_MOVE_GAPS gaps
     InternalGPIOPin* enc_pin_a_ { nullptr };
     InternalGPIOPin* enc_pin_b_ { nullptr };
 #endif

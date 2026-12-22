@@ -189,7 +189,7 @@ protected:
     }
 #ifdef RATGDO_USE_ENCODER
     void mark_stop_commanded_(DoorAction action);
-    bool encoder_calibrated_() { return this->host_()->flags_.enc_min_cal && this->host_()->flags_.enc_max_cal && this->host_()->enc_max_ != this->host_()->enc_min_; }
+    bool encoder_calibrated_() { return this->host_()->encoder_.min_cal && this->host_()->encoder_.max_cal && this->host_()->encoder_.max != this->host_()->encoder_.min; }
     // With both ends calibrated, where the count puts the door: 0 closed to 1 open
     inline float ESPHOME_ALWAYS_INLINE encoder_position_();
     void encoder_save_();

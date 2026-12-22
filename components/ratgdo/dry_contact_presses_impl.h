@@ -64,9 +64,9 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
             && !door.protocol_.has_output_for(action)) {
             door.set_pending_(DoorPending::STOP); // the encoder sees where it goes
             // The press stops the door rather than moving it the named way: its coast is not a wrong way
-            door.enc_intended_dir_ = 0;
+            door.encoder_.intended_dir = 0;
         }
-        door.flags_.enc_sent_dir = door.enc_intended_dir_;
+        door.encoder_.sent_dir = door.encoder_.intended_dir;
     } else {
         // Nothing reports what the press does: record it as it goes out
         const DoorState state = *door.door_state;
@@ -159,9 +159,9 @@ void DryContactDoor<Host>::correction_dir_set(Door& door, DoorPending next)
     if constexpr (CORRECTS_DIRECTION) {
         // The last press wins: the way it asked is the way to correct to, whatever an earlier
         // press called off left behind
-        door.enc_intended_dir_ = next == DoorPending::OPEN ? 1 : -1;
+        door.encoder_.intended_dir = next == DoorPending::OPEN ? 1 : -1;
         // and the way a waiting press called off later goes back to (door_command_removed())
-        door.flags_.enc_sent_dir = door.enc_intended_dir_;
+        door.encoder_.sent_dir = door.encoder_.intended_dir;
     }
 }
 
@@ -175,8 +175,8 @@ bool DryContactDoor<Host>::correction_goes_way(Door& door, DoorPending next, Doo
 {
     if constexpr (CORRECTS_DIRECTION) {
         // The way the door goes, as the correction saw it: the reported state may still read STOPPED
-        const int8_t dir = door.enc_travel_dir_ != 0 ? door.enc_travel_dir_ : door.enc_last_dir_;
-        const bool opening = (dir > 0) != door.flags_.reverse_encoder;
+        const int8_t dir = door.encoder_.travel_dir != 0 ? door.encoder_.travel_dir : door.encoder_.last_dir;
+        const bool opening = (dir > 0) != door.encoder_.reverse;
         if (opening != (next == DoorPending::OPEN)) {
             return false;
         }
@@ -209,11 +209,11 @@ void DryContactDoor<Host>::correct_direction(Door& door, DoorState in_motion)
     if constexpr (CORRECTS_DIRECTION) {
         // Only once the latest step agrees with the latch: a slow door's latch can still hold the
         // last move's direction when the next move starts
-        if (door.enc_intended_dir_ != 0 && door.enc_last_dir_ == door.enc_travel_dir_ && door.encoder_calibrated_()) {
-            bool correct = (in_motion == DoorState::OPENING) == (door.enc_intended_dir_ > 0);
+        if (door.encoder_.intended_dir != 0 && door.encoder_.last_dir == door.encoder_.travel_dir && door.encoder_calibrated_()) {
+            bool correct = (in_motion == DoorState::OPENING) == (door.encoder_.intended_dir > 0);
             if (!correct) {
-                int8_t intended = door.enc_intended_dir_;
-                door.enc_intended_dir_ = 0; // the correction is firing
+                int8_t intended = door.encoder_.intended_dir;
+                door.encoder_.intended_dir = 0; // the correction is firing
                 ESP_LOGD(TAG, "Wrong direction detected (wanted %s, got %s); stopping to correct",
                     LOG_STR_ARG(intended > 0 ? LOG_STR("open") : LOG_STR("close")),
                     LOG_STR_ARG(in_motion == DoorState::OPENING ? LOG_STR("opening") : LOG_STR("closing")));
@@ -226,7 +226,7 @@ void DryContactDoor<Host>::correct_direction(Door& door, DoorState in_motion)
                 // Retry once the encoder reports the door stopped
                 door.set_pending_(intended > 0 ? DoorPending::RETRY_OPEN : DoorPending::RETRY_CLOSE);
             }
-            // If correct direction: do NOT clear enc_intended_dir_ here.
+            // If correct direction: do NOT clear encoder_.intended_dir here.
             // It stays set so a mid-travel reversal (confirmed after
             // ENC_DIRECTION_CHANGE_THRESHOLD opposite ticks) can still trigger
             // the correction. check_encoder_stopped() clears it when the move ends.
@@ -241,7 +241,7 @@ void DryContactDoor<Host>::press_called_off_moving(Door& door)
     if constexpr (ENCODER_FITTED) {
         // The press called off set its own direction: the door goes the way the last press sent it, so
         // a correction never retries a press that did not go out
-        door.enc_intended_dir_ = door.flags_.enc_sent_dir;
+        door.encoder_.intended_dir = door.encoder_.sent_dir;
     }
 }
 

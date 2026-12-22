@@ -23,13 +23,13 @@ void SecplusSharedHooks::door_state_changing(Door& door, DoorState state, uint32
             // a move before its first step, and the direction latched is then the last move's: the one
             // it reversed, or the one that brought the door to rest, as the stopped watchdog can wait
             // longer than the pause before the next move
-            if (door.flags_.enc_dir_new && door.enc_travel_dir_ != 0
-                && door.enc_last_dir_ == door.enc_travel_dir_ && now - door.enc_last_step_ms_ <= ENC_STOPPED_WATCHDOG_MS) {
-                bool enc_is_opening = (door.enc_travel_dir_ > 0) ? !door.flags_.reverse_encoder : door.flags_.reverse_encoder;
+            if (door.encoder_.dir_new && door.encoder_.travel_dir != 0
+                && door.encoder_.last_dir == door.encoder_.travel_dir && now - door.encoder_.last_step_ms <= ENC_STOPPED_WATCHDOG_MS) {
+                bool enc_is_opening = (door.encoder_.travel_dir > 0) ? !door.encoder_.reverse : door.encoder_.reverse;
                 bool proto_is_opening = (state == DoorState::OPENING);
                 if (enc_is_opening != proto_is_opening) {
-                    door.flags_.reverse_encoder = !door.flags_.reverse_encoder;
-                    ESP_LOGI(TAG, "Auto-calibrated encoder direction: reverse_encoder=%d", door.flags_.reverse_encoder);
+                    door.encoder_.reverse = !door.encoder_.reverse;
+                    ESP_LOGI(TAG, "Auto-calibrated encoder direction: reverse_encoder=%d", door.encoder_.reverse);
 
                     if (door.encoder_door_state_ == DoorState::OPENING)
                         door.encoder_door_state_ = DoorState::CLOSING;
@@ -53,7 +53,7 @@ void SecplusSharedHooks::encoder_direction_reported(Door& door, DoorState state)
     const DoorState last = door.protocol_door_state_;
     const auto moving = [](DoorState s) { return s == DoorState::OPENING || s == DoorState::CLOSING; };
     if (state != last && (!moving(state) || moving(last))) {
-        door.flags_.enc_dir_new = false;
+        door.encoder_.dir_new = false;
     }
 #endif
 }

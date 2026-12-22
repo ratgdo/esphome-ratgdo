@@ -156,7 +156,7 @@ void RATGDOComponent::loop()
                 isr_store_.enc_delta = 0;
             }
             if (delta != 0)
-                on_encoder_update(enc_last_ + delta);
+                on_encoder_update(encoder_.last + delta);
         }
     }
 #endif
@@ -433,18 +433,18 @@ void RATGDOComponent::sync()
     if (this->encoder_sensor_ != nullptr) {
         // Power-loss detection: if the saved position is outside calibrated bounds,
         // the door was moved while powered off. Clear calibration and re-learn.
-        // enc_min_ and enc_max_ are the lowest and highest step counts whatever reverse_encoder
-        // says; reverse only picks which of them is the closed end.
-        if (flags_.enc_first_update) {
-            flags_.enc_first_update = false;
-            const bool contradiction = (flags_.enc_min_cal && enc_last_ < enc_min_)
-                || (flags_.enc_max_cal && enc_last_ > enc_max_);
+        // encoder_.min and encoder_.max are the lowest and highest step counts whatever encoder_.reverse
+        // says; it only picks which of them is the closed end.
+        if (encoder_.first_update) {
+            encoder_.first_update = false;
+            const bool contradiction = (encoder_.min_cal && encoder_.last < encoder_.min)
+                || (encoder_.max_cal && encoder_.last > encoder_.max);
             if (contradiction) {
                 ESP_LOGW(TAG, "Encoder moved while powered off; clearing calibration");
                 reset_encoder_calibration();
             }
             // Publish the NVS-restored position
-            encoder_sensor_->publish_state(static_cast<float>(enc_last_));
+            encoder_sensor_->publish_state(static_cast<float>(encoder_.last));
         }
         // Encoder mode: derive door state from saved calibration, no limit switches.
         if (this->encoder_calibrated_()) {
@@ -636,13 +636,13 @@ void IRAM_ATTR HOT RATGDOStore::isr_encoder(RATGDOStore* arg)
 void RATGDOComponent::set_encoder_sensor(esphome::sensor::Sensor* s)
 {
     encoder_sensor_ = s;
-    flags_.enc_first_update = 1; // flags_ zero-inits; set explicitly to match old { true } initialiser
+    encoder_.first_update = 1; // sync() has the saved count to check and publish
     encoder_pref_ = global_preferences->make_preference<RATGDOEncoderSettings>(fnv1_hash("ratgdo_encoder"));
     RATGDOEncoderSettings saved;
     if (encoder_pref_.load(&saved)) {
         this->encoder_calibration_loaded(saved.min, saved.max, saved.last, saved.min_calibrated, saved.max_calibrated);
         ESP_LOGD(TAG, "Encoder: loaded cal min=%d max=%d last=%d min_cal=%d max_cal=%d",
-            enc_min_, enc_max_, enc_last_, saved.min_calibrated, saved.max_calibrated);
+            encoder_.min, encoder_.max, encoder_.last, saved.min_calibrated, saved.max_calibrated);
     } else {
         ESP_LOGD(TAG, "Encoder: no saved calibration");
     }

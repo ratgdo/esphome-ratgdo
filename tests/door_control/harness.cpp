@@ -37,6 +37,7 @@
 #include "callbacks.h"
 #include "door_control.h"
 #include "door_protocol.h"
+#include "encoder_tracker.h"
 #include "observable.h"
 #include "ratgdo_state.h"
 #include "text_sensor/ttc_close_at.h"
@@ -478,7 +479,7 @@ namespace ratgdo {
 #endif
 #ifdef RATGDO_USE_ENCODER
             this->encoder_sensor_ = &this->sensor_;
-            this->flags_.enc_first_update = 1;
+            this->encoder_.first_update = 1;
 #endif
         }
 
@@ -568,22 +569,6 @@ namespace ratgdo {
 #ifdef PROTOCOL_SECPLUSV2
             secplus2::ClosedMark closed_mark : 2;
 #endif
-#ifdef RATGDO_USE_ENCODER
-            uint8_t reverse_encoder : 1;
-            uint8_t enc_min_cal : 1;
-            uint8_t enc_max_cal : 1;
-            uint8_t enc_first_update : 1;
-            uint8_t enc_position_stop_pending : 1;
-#ifdef PROTOCOL_SECPLUSV2
-            uint8_t enc_dir_known : 1;
-#endif
-#ifndef PROTOCOL_DRYCONTACT
-            uint8_t enc_dir_new : 1;
-#endif
-#ifdef PROTOCOL_DRYCONTACT
-            int8_t enc_sent_dir : 2;
-#endif
-#endif
 #if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
             uint8_t stop_reverses_while_closing : 1;
 #endif
@@ -593,24 +578,10 @@ namespace ratgdo {
         FakeSensor sensor_ { };
         FakeSensor* encoder_sensor_ { nullptr };
         FakePreference encoder_pref_ { };
-        int16_t enc_min_ { 0 };
-        int16_t enc_max_ { 0 };
-        int16_t enc_last_ { 0 };
-        int8_t enc_last_dir_ { 0 };
-        int8_t enc_travel_dir_ { 0 };
-        int8_t enc_reverse_count_ { 0 };
-#ifdef PROTOCOL_DRYCONTACT
-        int8_t enc_intended_dir_ { 0 };
-#endif
+        EncoderTracker encoder_ { };
         DoorState protocol_door_state_ { DoorState::UNKNOWN };
         DoorState encoder_door_state_ { DoorState::UNKNOWN };
         uint32_t encoder_motion_onset_ms_ { 0 };
-        int16_t enc_rest_count_ { 0 };
-        uint32_t enc_last_step_ms_ { 0 };
-        uint32_t enc_stop_commanded_ms_ { 0 };
-        uint16_t enc_move_gap_ms_ { 0 };
-        uint16_t enc_last_move_gap_ms_ { 0 };
-        uint8_t enc_move_gaps_ { 0 };
 #endif
 
         // Scheduler: a timeout or interval with an ID replaces the earlier one with that ID
@@ -1321,17 +1292,17 @@ void dc_load_calibration(FakeHost* h, int min, int max, int last, int min_cal, i
     h->encoder_calibration_loaded(static_cast<int16_t>(min), static_cast<int16_t>(max), static_cast<int16_t>(last),
         static_cast<uint8_t>(min_cal), static_cast<uint8_t>(max_cal));
 }
-void dc_set_reverse(FakeHost* h, int reverse) { h->flags_.reverse_encoder = reverse; }
-int dc_reverse(FakeHost* h) { return h->flags_.reverse_encoder; }
+void dc_set_reverse(FakeHost* h, int reverse) { h->encoder_.reverse = reverse; }
+int dc_reverse(FakeHost* h) { return h->encoder_.reverse; }
 // What RATGDOComponent::loop() does with the counts the encoder interrupt collected
-void dc_step(FakeHost* h, int delta) { h->on_encoder_update(h->enc_last_ + delta); }
+void dc_step(FakeHost* h, int delta) { h->on_encoder_update(h->encoder_.last + delta); }
 void dc_recalculate(FakeHost* h) { h->recalculate_encoder_state(); }
 void dc_reset_calibration(FakeHost* h) { h->reset_encoder_calibration(); }
-int dc_enc_min(FakeHost* h) { return h->enc_min_; }
-int dc_enc_max(FakeHost* h) { return h->enc_max_; }
-int dc_enc_last(FakeHost* h) { return h->enc_last_; }
-int dc_enc_min_cal(FakeHost* h) { return h->flags_.enc_min_cal; }
-int dc_enc_max_cal(FakeHost* h) { return h->flags_.enc_max_cal; }
+int dc_enc_min(FakeHost* h) { return h->encoder_.min; }
+int dc_enc_max(FakeHost* h) { return h->encoder_.max; }
+int dc_enc_last(FakeHost* h) { return h->encoder_.last; }
+int dc_enc_min_cal(FakeHost* h) { return h->encoder_.min_cal; }
+int dc_enc_max_cal(FakeHost* h) { return h->encoder_.max_cal; }
 int dc_manually_operated(FakeHost* h) { return static_cast<int>(*h->manually_operated_state); }
 #endif
 }

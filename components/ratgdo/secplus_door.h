@@ -22,7 +22,7 @@ struct SecplusSharedHooks {
     static void encoder_direction_latched(Door& door)
     {
         if constexpr (ENCODER_FITTED) {
-            door.flags_.enc_dir_new = true;
+            door.encoder_.dir_new = true;
         }
     }
     // Each state the opener reports, shown or not (door_state_received()): whether the direction
