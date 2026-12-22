@@ -690,6 +690,16 @@ namespace ratgdo {
             }
         }
 
+        // What DoorControl asks DoorEncoder, for test_door_encoder.py
+        using DoorEncoder<FakeHost>::report_received_;
+        using DoorEncoder<FakeHost>::move_times_;
+        using DoorEncoder<FakeHost>::position_measured_;
+        using DoorEncoder<FakeHost>::stop_wait_ms_;
+        using DoorEncoder<FakeHost>::press_sent_;
+        using DoorEncoder<FakeHost>::position_stop_sent_;
+        using DoorEncoder<FakeHost>::stop_called_off_;
+        using DoorEncoder<FakeHost>::move_starting_;
+
         // The other states a Security+ 2.0 STATUS packet carries
         using DoorControl<FakeHost>::received;
         void received(LightState s)
@@ -873,6 +883,18 @@ const char* dc_events()
     esphome::g_events.clear();
     return out.c_str();
 }
+
+// What DoorControl asks DoorEncoder, on a board with an encoder or without
+int de_report_received(FakeHost* h, int state) { return h->report_received_(static_cast<DoorState>(state)); }
+uint32_t de_move_began(FakeHost* h, uint32_t now) { return h->move_times_(now).began_ms; }
+uint32_t de_move_arrived(FakeHost* h, uint32_t now) { return h->move_times_(now).arrived_ms; }
+int de_position_measured(FakeHost* h) { return h->position_measured_(); }
+uint32_t de_stop_wait_ms(FakeHost* h, uint32_t answer_ms) { return h->stop_wait_ms_(answer_ms); }
+void de_press_sent(FakeHost* h, int action) { h->press_sent_(static_cast<esphome::ratgdo::DoorAction>(action)); }
+void de_position_stop_sent(FakeHost* h) { h->position_stop_sent_(); }
+void de_stop_called_off(FakeHost* h) { h->stop_called_off_(); }
+int de_move_starting(FakeHost* h) { return h->move_starting_(); }
+void de_set_pending(FakeHost* h, int pending) { h->door_pending_ = static_cast<esphome::ratgdo::DoorPending>(pending); }
 
 uint32_t dc_now() { return esphome::g_now; }
 void dc_advance(FakeHost* h, uint32_t ms) { h->advance(ms); }
@@ -1313,6 +1335,10 @@ int dc_enc_max(FakeHost* h) { return h->encoder_.max_count(); }
 int dc_enc_last(FakeHost* h) { return h->encoder_.count(); }
 int dc_enc_min_cal(FakeHost* h) { return h->encoder_.end_known(true); }
 int dc_enc_max_cal(FakeHost* h) { return h->encoder_.end_known(false); }
+// Whether the next stop is taken for one ratgdo sent, or for the end of a move to a position
+int de_take_stop_sent(FakeHost* h) { return h->encoder_.take_stop_sent(); }
+int de_take_position_stop(FakeHost* h) { return h->encoder_.take_position_stop(); }
+void de_remove_sensor(FakeHost* h) { h->encoder_sensor_ = nullptr; }
 int dc_manually_operated(FakeHost* h) { return static_cast<int>(*h->manually_operated_state); }
 
 // An EncoderTracker on its own, for test_encoder_tracker.py

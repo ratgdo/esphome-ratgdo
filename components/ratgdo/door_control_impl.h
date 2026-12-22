@@ -10,8 +10,9 @@
 // millis(), clamp() and round(). Through Host it also calls ESPHome-shaped members:
 // set_timeout(), cancel_timeout(), set_interval(), cancel_interval() and obstruction_state.
 //
-// RATGDO_USE_ENCODER and RATGDO_USE_CLOSING_DELAY select code as on the device. No PROTOCOL_ switch
-// does: what a protocol does differently is a hook in its door header (DoorProtocolContract).
+// Only RATGDO_USE_CLOSING_DELAY selects code here. What a protocol does differently is a hook in its
+// door header (DoorProtocolContract), and what a door encoder adds is a call into the base,
+// DoorEncoder (door_encoder.h), which has an answer for a board without one.
 #ifdef RATGDO_DOOR_CONTROL_IMPL
 
 #include "door_control.h"
@@ -36,26 +37,9 @@ template <typename Host>
 void DoorControl<Host>::received(const DoorState reported, bool from_opener)
 {
     const DoorState door_state = protocol_t<Host>::door_state_received(*this->host_(), reported, from_opener);
-#ifdef RATGDO_USE_ENCODER
-    bool protocol_state_changed = false;
-    if (this->host_()->protocol_door_state_ != door_state) {
-        protocol_state_changed = true;
-        this->host_()->protocol_door_state_ = door_state;
+    if (this->report_received_(door_state)) {
+        return;
     }
-
-    if (protocol_state_changed || door_state == DoorState::OPENING || door_state == DoorState::CLOSING || door_state == this->host_()->encoder_door_state_) {
-        this->host_()->encoder_motion_onset_ms_ = 0; // Protocol caught up, clear any pending manual operation trip
-        if (*this->host_()->manually_operated_state != ManuallyOperatedState::NO) {
-            this->host_()->manually_operated_state = ManuallyOperatedState::NO;
-        }
-    } else {
-        if (*this->host_()->manually_operated_state == ManuallyOperatedState::YES) {
-            ESP_LOGW(TAG, "Dropping protocol state %s due to latched manual operation", LOG_STR_ARG(DoorState_to_string(door_state)));
-            return;
-        }
-    }
-#endif
-
     this->set_resolved_door_state(door_state);
 }
 
@@ -80,21 +64,7 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
 
     protocol_t<Host>::door_state_changing(*this->host_(), door_state, now);
 
-    // When a move that reached its end arrived and began, for the learned durations
-    uint32_t arrived_ms = now;
-    uint32_t started_ms = now;
-#ifdef RATGDO_USE_ENCODER
-    if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
-        // The encoder reports an end when its stopped watchdog fires; the door got there at its last step
-        if (this->host_()->encoder_sensor_ != nullptr) {
-            arrived_ms = this->host_()->encoder_.last_step_ms();
-        }
-        // and started at its first step, half a second before the motion is reported
-        if (this->host_()->encoder_motion_onset_ms_ != 0) {
-            started_ms = this->host_()->encoder_motion_onset_ms_;
-        }
-    }
-#endif
+    const MoveTimes times = this->move_times_(now); // for the learned durations
     // The direction this state moves in or ended; STOPPED and UNKNOWN match none of these states
     const bool opens = opening_or_open(door_state);
     const DoorState moving = opens ? DoorState::OPENING : DoorState::CLOSING;
@@ -114,9 +84,9 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
     } else if (!duration_known) {
         float& start = opens ? this->host_()->start_opening : this->host_()->start_closing;
         if (door_state == moving && prev_door_state == from_end) {
-            start = started_ms;
+            start = times.began_ms;
         } else if (door_state == to_end && prev_door_state == moving && start > 0) {
-            auto elapsed = (arrived_ms - start) / 1000;
+            auto elapsed = (times.arrived_ms - start) / 1000;
             const float learned = round(elapsed * 10) / 10;
             if (opens) {
                 this->host_()->set_opening_duration(learned);
@@ -139,10 +109,9 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
             this->host_()->door_move_delta = (opens ? 1.0f : 0.0f) - this->host_()->door_start_position;
         }
         if (duration_known) {
-#ifdef RATGDO_USE_ENCODER
-            if (this->host_()->encoder_sensor_ == nullptr)
-#endif
+            if (!this->position_measured_()) {
                 this->host_()->schedule_door_position_sync();
+            }
             // A move started from the wall or a remote has no command to arm this (#699); a
             // reversal keeps the query its move armed.
             // #298: a close from CLOSED keeps the read its CLOSE armed
@@ -153,10 +122,9 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
         }
     } else if (at_rest) {
         if (door_state == DoorState::STOPPED) {
-#ifdef RATGDO_USE_ENCODER
-            if (this->host_()->encoder_sensor_ == nullptr)
-#endif
+            if (!this->position_measured_()) {
                 this->host_()->door_position_update();
+            }
             if (*this->host_()->door_position == DOOR_POSITION_UNKNOWN) {
                 this->host_()->door_position = 0.5; // best guess
             }
@@ -210,20 +178,11 @@ void DoorControl<Host>::arm_pending_expiry_()
     } else {
         expiry_ms = DOOR_STATE_CALLBACK_TIMEOUT;
     }
-#ifdef RATGDO_USE_ENCODER
-    if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
-        if (this->host_()->encoder_sensor_ != nullptr) {
-            if (this->host_()->door_pending_ != DoorPending::STOP && this->host_()->encoder_.moving()) {
-                // The stopped watchdog always ends a move, however long the door coasts. With no move
-                // under way (the opener ignored the command) nothing will fire it: keep the expiry
-                this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
-                return;
-            }
-            // Not re-armed by later steps: a door restarted from the wall can be stopped again
-            expiry_ms += this->host_()->encoder_.stopped_wait_ms();
-        }
+    expiry_ms = this->stop_wait_ms_(expiry_ms);
+    if (expiry_ms == STOP_WAIT_ENDS_WITH_MOVE) {
+        this->host_()->cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);
+        return;
     }
-#endif
     this->host_()->set_timeout(TIMEOUT_DOOR_PENDING_EXPIRY, expiry_ms, [this]() {
         if constexpr (!protocol_t<Host>::REPORTS_STOPS) {
             // Limit switches report no stop mid-travel, so the wait always ends here: the STOP pulse
@@ -379,12 +338,10 @@ bool DoorControl<Host>::cancel_delayed_action_()
     this->host_()->cancel_timeout(TIMEOUT_DOOR_ACTION);
     this->host_()->door_action_delayed = DoorActionDelayed::NO;
     this->host_()->flags_.move_to_position = false; // its timers start when it goes out
-#ifdef RATGDO_USE_ENCODER
     if (!this->moving_(*this->host_()->door_state) && this->host_()->door_pending_ == DoorPending::NONE) {
         // The held-back close was the whole move: its direction goes with it
         protocol_t<Host>::direction_intended(*this->host_(), 0);
     }
-#endif
     return true;
 }
 #endif
@@ -529,36 +486,22 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
         // A STOP that never goes out is never answered: what waits behind it goes with it. Any
         // other press records nothing until it goes out, so a STOP sent before it still counts
         this->clear_pending_();
-#ifdef RATGDO_USE_ENCODER
-        // Nor does it stop a move to a position: the end the door reaches is a real one
-        this->host_()->encoder_.position_stop_called_off();
-#endif
+        this->stop_called_off_();
     }
-#ifdef RATGDO_USE_ENCODER
-    if (!this->moving_(*this->host_()->door_state)) {
-        protocol_t<Host>::direction_intended(*this->host_(), 0); // no move under way to correct
-    } else {
-        protocol_t<Host>::press_called_off_moving(*this->host_());
-    }
-#endif
+    protocol_t<Host>::press_called_off(*this->host_());
 }
 
 // A door command went out: its timers start now, after any closing delay or busy line
 template <typename Host>
 void DoorControl<Host>::door_sent_(DoorAction action)
 {
-#ifdef RATGDO_USE_ENCODER
-    // Marked when the press goes out, after any closing delay, busy line or press before it
-    this->mark_stop_commanded_(action);
-#endif
+    this->press_sent_(action);
     if (this->host_()->flags_.move_to_position) {
         this->host_()->flags_.move_to_position = false;
         const float delta = this->host_()->door_pending_position_ - *this->host_()->door_position;
         this->host_()->door_move_delta = delta;
         this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, this->move_ms_(delta), [this] {
-#ifdef RATGDO_USE_ENCODER
-            this->host_()->encoder_.position_stop_sent();
-#endif
+            this->position_stop_sent_();
             this->stop_then_(DoorPending::STOP);
         });
         return;
@@ -637,14 +580,7 @@ bool DoorControl<Host>::moving_(DoorState state)
         || (state == DoorState::UNKNOWN && protocol_t<Host>::press_unanswered(*this->host_()))) {
         return true;
     }
-#ifdef RATGDO_USE_ENCODER
-    if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
-        // A move's first steps, before the door reads moving: two steps the same way, not a
-        // one-step wobble at an end
-        return this->host_()->encoder_.moving_steadily_at(millis());
-    }
-#endif
-    return false;
+    return this->move_starting_();
 }
 
 // How long a move by delta (a share of the travel, signed) takes, in ms; 0 with no duration learned

@@ -153,9 +153,9 @@ public:
     // The encoder shows the door moving: stop it if it goes the wrong way, and send the command again
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE correct_direction(Door& door, DoorState in_motion);
-    // A press called off unsent while the door moves
+    // A press called off unsent: the way the door is meant to go is as before it
     template <typename Door>
-    static inline void ESPHOME_ALWAYS_INLINE press_called_off_moving(Door& door);
+    static inline void ESPHOME_ALWAYS_INLINE press_called_off(Door& door);
     // The door stopped with a Close waiting behind the STOP: true when this sent the Close
     template <typename Door>
     static inline bool ESPHOME_ALWAYS_INLINE close_after_stop(Door& door);

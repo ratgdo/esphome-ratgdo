@@ -1,0 +1,259 @@
+"""What DoorControl asks DoorEncoder, on boards with an encoder and without one."""
+
+from __future__ import annotations
+
+import pytest
+
+from .door import Door, enum_name
+
+ANSWER_MS = 2000
+# The wait for the next step before any move timed one (EncoderTracker::STOPPED_WAIT_MAX_MS)
+MAX_WAIT_MS = 10000
+# DoorPending
+PENDING_NONE, PENDING_STOP, PENDING_OPEN = 0, 1, 2
+
+WITHOUT = ("dry", "sp1", "sp2")
+WITH = ("dc", "sp1_enc", "sp2_enc")
+OPENER_REPORTS = ("sp1_enc", "sp2_enc")
+STATES = ("OPEN", "CLOSED", "STOPPED", "OPENING", "CLOSING")
+MOVING = ("OPENING", "CLOSING")
+
+
+@pytest.fixture
+def door(request: pytest.FixtureRequest) -> Door:
+    """The board named by the test's parameter."""
+    return request.getfixturevalue(request.param)
+
+
+def boards(names: tuple[str, ...]) -> pytest.MarkDecorator:
+    return pytest.mark.parametrize("door", names, indirect=True)
+
+
+def dropped(d: Door, state: str) -> bool:
+    """DoorControl takes in a door state: whether it is not to be shown."""
+    return bool(d.lib.de_report_received(d.h, d.state_names.index(state)))
+
+
+def press(d: Door, action: str) -> None:
+    """A door command went out."""
+    names = [enum_name(d.lib, "DoorAction", i) for i in range(5)]
+    d.lib.de_press_sent(d.h, names.index(action))
+
+
+def stop_wait(d: Door, pending: int) -> int:
+    d.lib.de_set_pending(d.h, pending)
+    return d.lib.de_stop_wait_ms(d.h, ANSWER_MS)
+
+
+def by_hand(d: Door) -> Door:
+    """A move the opener does not report, which latches the manual operation."""
+    d.calibrated(at=0).received("CLOSED").steps(4, +1, 300)
+    assert d.manually_operated
+    return d
+
+
+# A board without an encoder
+
+
+@boards(WITHOUT)
+@pytest.mark.parametrize("state", STATES)
+def test_without_encoder_no_report_is_dropped(door: Door, state: str) -> None:
+    assert not dropped(door, state)
+    assert not dropped(door, state)  # nor a repeated one
+
+
+@boards(WITHOUT)
+def test_without_encoder_a_move_is_timed_from_its_reports(door: Door) -> None:
+    assert door.lib.de_move_began(door.h, 5000) == 5000
+    assert door.lib.de_move_arrived(door.h, 5000) == 5000
+
+
+@boards(WITHOUT)
+def test_without_encoder_the_position_is_estimated(door: Door) -> None:
+    assert not door.lib.de_position_measured(door.h)
+
+
+@boards(WITHOUT)
+@pytest.mark.parametrize("pending", [PENDING_STOP, PENDING_OPEN])
+def test_without_encoder_a_stop_waits_for_its_answer(door: Door, pending: int) -> None:
+    assert stop_wait(door, pending) == ANSWER_MS
+
+
+@boards(WITHOUT)
+@pytest.mark.parametrize("state", STATES)
+def test_without_encoder_no_move_starts_unseen(door: Door, state: str) -> None:
+    door.received(state)
+    assert not door.lib.de_move_starting(door.h)
+
+
+@boards(WITHOUT)
+def test_without_encoder_presses_and_stops_leave_no_trace(door: Door) -> None:
+    m = door.mark()
+    press(door, "STOP")
+    door.lib.de_position_stop_sent(door.h)
+    door.lib.de_stop_called_off(door.h)
+    door.wait(20000)
+    assert not door.since(m), door.trace(m)
+
+
+# With an encoder: a report, and a door moved by hand
+
+
+@boards(WITH)
+@pytest.mark.parametrize("state", STATES)
+def test_a_report_is_shown_while_no_one_moves_the_door(door: Door, state: str) -> None:
+    assert not dropped(door, state)
+    assert not dropped(door, state)
+
+
+@boards(OPENER_REPORTS)
+def test_the_old_state_repeated_is_dropped_while_moved_by_hand(door: Door) -> None:
+    by_hand(door)
+    assert dropped(door, "CLOSED")
+    assert door.manually_operated
+
+
+@boards(OPENER_REPORTS)
+@pytest.mark.parametrize("state", [*MOVING, "OPEN", "STOPPED"])
+def test_a_new_report_ends_the_manual_operation(door: Door, state: str) -> None:
+    by_hand(door)
+    assert not dropped(door, state)
+    assert not door.manually_operated
+
+
+# When a move began and arrived
+
+
+def test_a_move_is_timed_from_its_first_step_to_its_last(dc: Door) -> None:
+    dc.calibrated(at=0)
+    first = dc.now
+    dc.steps(3, +1, 200)
+    last = dc.now
+    dc.wait(400)
+    assert dc.lib.de_move_began(dc.h, dc.now) == first
+    assert dc.lib.de_move_arrived(dc.h, dc.now) == last
+
+
+def test_without_its_sensor_a_move_arrives_when_it_is_reported(dc: Door) -> None:
+    dc.calibrated(at=0).steps(3, +1, 200).wait(400)
+    dc.lib.de_remove_sensor(dc.h)
+    assert dc.lib.de_move_arrived(dc.h, dc.now) == dc.now
+
+
+@boards(OPENER_REPORTS)
+def test_an_opener_that_reports_times_the_move(door: Door) -> None:
+    door.calibrated(at=0).received("CLOSED").steps(3, +1, 200).wait(400)
+    assert door.lib.de_move_began(door.h, 5000) == 5000
+    assert door.lib.de_move_arrived(door.h, 5000) == 5000
+
+
+# Whether the count gives the position
+
+
+@boards(WITH)
+def test_the_sensor_measures_the_position(door: Door) -> None:
+    assert door.lib.de_position_measured(door.h)
+
+
+@boards(WITH)
+def test_without_its_sensor_the_position_is_estimated(door: Door) -> None:
+    door.lib.de_remove_sensor(door.h)
+    assert not door.lib.de_position_measured(door.h)
+
+
+# How long what waits behind a STOP waits
+
+
+@pytest.mark.parametrize("pending", [PENDING_STOP, PENDING_OPEN])
+def test_at_rest_a_stop_waits_for_its_answer_and_the_stop(
+    dc: Door, pending: int
+) -> None:
+    dc.calibrated(at=0)
+    assert stop_wait(dc, pending) == ANSWER_MS + MAX_WAIT_MS
+
+
+def test_the_stopped_watchdog_ends_the_wait_of_a_moving_door(dc: Door) -> None:
+    dc.calibrated(at=0).steps(3, +1, 200)
+    assert stop_wait(dc, PENDING_OPEN) == 0
+
+
+def test_a_lone_stop_keeps_its_wait_while_the_door_moves(dc: Door) -> None:
+    """Nothing waits behind it, and a door restarted from the wall can be stopped again."""
+    dc.calibrated(at=0).steps(3, +1, 200)
+    assert stop_wait(dc, PENDING_STOP) == ANSWER_MS + 2000
+
+
+def test_without_its_sensor_only_the_answer_counts(dc: Door) -> None:
+    dc.lib.de_remove_sensor(dc.h)
+    assert stop_wait(dc, PENDING_OPEN) == ANSWER_MS
+
+
+@boards(OPENER_REPORTS)
+def test_an_opener_that_reports_ends_the_wait_itself(door: Door) -> None:
+    door.calibrated(at=0).received("CLOSED").steps(3, +1, 200)
+    assert stop_wait(door, PENDING_OPEN) == ANSWER_MS
+
+
+# The presses and the STOP of a move to a position
+
+
+@boards(WITH)
+def test_a_stop_marks_the_next_stop(door: Door) -> None:
+    door.calibrated(at=50)
+    press(door, "STOP")
+    assert door.lib.de_take_stop_sent(door.h)
+
+
+@boards(WITH)
+@pytest.mark.parametrize("action", ["OPEN", "CLOSE", "TOGGLE"])
+def test_a_press_at_rest_marks_no_stop(door: Door, action: str) -> None:
+    door.calibrated(at=50)
+    press(door, action)
+    assert not door.lib.de_take_stop_sent(door.h)
+
+
+@boards(WITH)
+@pytest.mark.parametrize("action", ["OPEN", "CLOSE", "TOGGLE"])
+def test_a_press_while_the_count_moves_marks_a_stop(door: Door, action: str) -> None:
+    door.calibrated(at=50).steps(1, +1)
+    press(door, action)
+    assert door.lib.de_take_stop_sent(door.h)
+
+
+@boards(WITH)
+def test_the_stop_of_a_position_move_is_no_end(door: Door) -> None:
+    door.lib.de_position_stop_sent(door.h)
+    assert door.lib.de_take_position_stop(door.h)
+
+
+@boards(WITH)
+def test_that_stop_called_off_leaves_a_real_end(door: Door) -> None:
+    door.lib.de_position_stop_sent(door.h)
+    door.lib.de_stop_called_off(door.h)
+    assert not door.lib.de_take_position_stop(door.h)
+
+
+# A move's first steps
+
+
+def test_two_steps_the_same_way_start_a_move(dc: Door) -> None:
+    dc.calibrated(at=50).steps(2, +1, 200)
+    assert dc.lib.de_move_starting(dc.h)
+
+
+def test_one_step_is_a_wobble(dc: Door) -> None:
+    dc.calibrated(at=50).steps(1, +1)
+    assert not dc.lib.de_move_starting(dc.h)
+
+
+def test_a_step_and_one_back_is_a_wobble(dc: Door) -> None:
+    dc.calibrated(at=50).steps(1, +1).wait(200).steps(1, -1)
+    assert not dc.lib.de_move_starting(dc.h)
+
+
+@boards(OPENER_REPORTS)
+def test_the_encoder_does_not_say_a_move_starts_where_the_opener_reports_it(
+    door: Door,
+) -> None:
+    door.calibrated(at=50).received("STOPPED").steps(2, +1, 200)
+    assert not door.lib.de_move_starting(door.h)

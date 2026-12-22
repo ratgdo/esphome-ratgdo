@@ -84,7 +84,7 @@ Useful entry points:
 | `components/ratgdo/__init__.py`                 | top-level Python codegen, schema, observable subscriber counts                      |
 | `components/ratgdo/ratgdo.{h,cpp}`              | `RATGDOComponent` — the main runtime class                                          |
 | `components/ratgdo/door_control{,_impl}.h`      | door commands and door state, split from `RATGDOComponent` for unit tests           |
-| `components/ratgdo/door_encoder{,_impl}.h`      | `DoorEncoder`, the base of `DoorControl`: what the encoder shows of the door (motion, stops, manual operation) and the saved calibration; compiled with DoorControl by `ratgdo.cpp` |
+| `components/ratgdo/door_encoder{,_impl}.h`      | `DoorEncoder`, the base of `DoorControl`: what the encoder shows of the door (motion, stops, manual operation), the saved calibration, and the questions `DoorControl` asks on every board, with the answers of one without an encoder; compiled with DoorControl by `ratgdo.cpp` |
 | `components/ratgdo/encoder_tracker.h`           | `EncoderTracker`: the encoder's count, learned ends, direction, gaps and step times, held by value in `RATGDOComponent`; it takes the steps, learns the ends and answers whether the door moves, which way, how long to wait for its stop, where the count puts it, and whether a stop was one ratgdo sent; its fields are private; `RATGDOEncoderSettings`, what of it is saved; the pins, ISR state, sensor and the preference it is saved to stay outside |
 | `components/ratgdo/door_protocol.h`             | `DoorProtocolContract`: the hooks and flags `DoorControl` asks of every protocol, checked at compile time |
 | `components/ratgdo/secplus_door{,_impl}.h`      | DoorControl hooks Security+ 1.0 and 2.0 answer alike (learning the encoder direction among them), inherited by both door classes; the `_impl.h` compiled with DoorControl by `ratgdo.cpp` |
@@ -199,15 +199,25 @@ or the `_impl.h` compiled with it) and call it through a hook:
   `SecplusSharedHooks` (`secplus_door.h`).
 - A flag may select code in `DoorControl` with `if constexpr` when
   it is named for a behaviour any protocol could have
-  (`ENCODER_IS_ONLY_DOOR_SOURCE`), not for a protocol, and the code
+  (`REPORTS_STOPS`), not for a protocol, and the code
   reads only state every host has in that build.
 - Add the probes to `tests/door_control/contract_checks.cpp`: the
   hook missing, with the wrong result, with the wrong arguments,
   not static, and taking a value by mutable reference.
 
 Reuse an existing hook when it already asks the question.
-`RATGDO_USE_ENCODER` and `RATGDO_USE_CLOSING_DELAY` are board
-features, not protocols, and may still select code there.
+`RATGDO_USE_CLOSING_DELAY` is a board feature, not a protocol, and
+may still select code there.
+
+The door encoder is a board feature with a place of its own:
+`DoorEncoder` (`door_encoder.h`, `door_encoder_impl.h`), the base of
+`DoorControl`. Do not add `RATGDO_USE_ENCODER`, `ENCODER_FITTED` or
+encoder code to `DoorControl` either. `door_encoder.h` has two
+versions of the class, for a board with an encoder and for one
+without, and is the only place that picks one. `DoorControl` calls
+both alike, and each call asks a question about the door or tells of
+an event. A new call goes into both versions, with a test for each in
+`tests/door_control/test_door_encoder.py`.
 
 ## Pull request rules
 
@@ -428,6 +438,8 @@ update the `static/` mirror and the matrix in
 - Do not add a `PROTOCOL_` `#if` or one protocol's code to
   `door_control.h` or `door_control_impl.h`; add a hook (see
   _Protocol differences_ above).
+- Do not add `RATGDO_USE_ENCODER` or encoder code there either; it
+  goes in `DoorEncoder` (same section).
 - Do not add a new observable subscription from a platform
   without calling `use_publisher()` or the matching
   `subscribe_*()` helper in `components/ratgdo/__init__.py`;
