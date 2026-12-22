@@ -1180,7 +1180,7 @@ PRESS_MS = 500
 PRESS_RELEASE_MS = 100
 # How long a press due while the door closes waits, with an obstruction sensor fitted, for
 # obstruction_loop() to read a beam break from just before it
-OBSTRUCTION_READ_MS = 175
+OBSTRUCTION_READ_MS = 150
 # The longest a reported beam break holds (DryContactDoor::HOLD_MS)
 HOLD_MS = 30000
 # How long the beam must be missing while closing to count as the opener's reversal

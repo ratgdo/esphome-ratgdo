@@ -19,10 +19,11 @@ static constexpr uint32_t PRESS_MS = 500;
 // and counted it after 100 ms)
 static constexpr uint32_t PRESS_RELEASE_MS = 100;
 // A press due while the door closes, with an obstruction sensor fitted, waits this much longer: a
-// beam break just before it counts as the opener's reversal once it has lasted REVERSAL_BREAK_MS, at
-// obstruction_loop()'s next check (one comes once more than OBSTRUCTION_CHECK_PERIOD has passed, up
-// to a loop late), and the reversal then calls the press off
-static constexpr uint32_t OBSTRUCTION_READ_MS = 175;
+// beam break just before it is read by obstruction_loop() up to two checks later (a check comes
+// once more than OBSTRUCTION_CHECK_PERIOD has passed, up to a loop late, and the check under way
+// at the break can still read clear). One read but not yet as long as REVERSAL_BREAK_MS makes the
+// press wait this long once more: the opener's reversal is counted by then and calls it off
+static constexpr uint32_t OBSTRUCTION_READ_MS = 150;
 
 // The limit switch and door action handling of DryContact, split out so unit tests can build it
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
@@ -191,17 +192,32 @@ protected:
         }
         return state == DoorState::CLOSING;
     }
-    // Runs what is due now; while the door closes with an obstruction sensor fitted, on timer after
+    // Runs what is due now; while the door closes with an obstruction sensor fitted, on TIMER after
     // OBSTRUCTION_READ_MS, once obstruction_loop() has read a beam break from just before now, so the
-    // opener's reversal can call it off (opener_reversed_())
-    template <typename Door, typename Run>
-    static void after_obstruction_read_(Door& door, uint32_t timer, Run run)
+    // opener's reversal can call it off (opener_reversed_()). run captures nothing, so the callback
+    // stays within the scheduler's inline storage
+    template <uint32_t TIMER, typename Door, typename Run>
+    static void after_obstruction_read_(Door& door, DoorAction command, Run run)
     {
         if (door.flags_.obstruction_sensor_detected && closing_(door)) {
-            door.set_timeout(timer, OBSTRUCTION_READ_MS, run);
+            wait_for_obstruction_read_<TIMER, Run>(door, command);
         } else {
-            run();
+            run(door, command);
         }
+    }
+    // Waits again while the beam is blocked but not long enough to count: the next check or two
+    // reads it clear or counts it
+    template <uint32_t TIMER, typename Run, typename Door>
+    static void wait_for_obstruction_read_(Door& door, DoorAction command)
+    {
+        door.set_timeout(TIMER, OBSTRUCTION_READ_MS, [&door, command] {
+            const uint8_t blocked_ms = door.protocol_.blocked_ms_;
+            if (blocked_ms != 0 && blocked_ms < REVERSAL_BREAK_MS) {
+                wait_for_obstruction_read_<TIMER, Run>(door, command);
+            } else {
+                Run { }(door, command);
+            }
+        });
     }
     static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate
     static constexpr uint8_t PULSE_AVERAGE_CHECKS = 40; // checks per block average, about 2 s

@@ -135,11 +135,11 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
     // this) and the output has been low PRESS_RELEASE_MS, however late the loop gets to it
     door.set_timeout(scheduler_ids::TIMEOUT_COMMAND_RERUN, dry_contact::PRESS_MS, [&door, command]() {
         door.set_timeout(scheduler_ids::TIMEOUT_COMMAND_RERUN, dry_contact::PRESS_RELEASE_MS, [&door, command]() {
-            after_obstruction_read_(door, scheduler_ids::TIMEOUT_COMMAND_RERUN, [&door, command]() {
-                if (command == DoorAction::OPEN) {
-                    door.door_open();
+            after_obstruction_read_<scheduler_ids::TIMEOUT_COMMAND_RERUN>(door, command, [](Door& due, DoorAction again) {
+                if (again == DoorAction::OPEN) {
+                    due.door_open();
                 } else {
-                    door.door_close();
+                    due.door_close();
                 }
             });
         });

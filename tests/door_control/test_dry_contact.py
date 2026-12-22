@@ -1123,6 +1123,35 @@ def test_an_open_run_again_waits_for_the_obstruction_read_while_the_beam_is_clea
     ], dry.trace(m)
 
 
+def test_a_beam_break_not_yet_counted_when_the_open_is_due_still_calls_it_off(
+    dry: Door,
+) -> None:
+    """The beam breaks 100 ms after the Open's second press was due, so that press comes out of its
+    wait with the beam blocked for one check only: it waits once more, and the reversal, counted at
+    the next check, calls it off. Sent then, it would stop the reversing door."""
+    opening(dry.obstruction_sensor())
+    m = dry.mark()
+    open_at_rest(dry).wait(RERUN_MS + 90).obstruction_checks(100, 0, line_high=True)
+    dry.wait(6000)
+    assert pulses(dry, m) == [*press(4000), *press(7000)], dry.trace(m)
+    assert dry.states(m) == ["STOPPED", "CLOSING", "OPENING"], dry.trace(m)
+
+
+@pytest.mark.parametrize("beam", [10, 2])
+def test_a_glitch_when_the_open_is_due_delays_it_once(dry: Door, beam: int) -> None:
+    """The beam is lost for one check as the Open's second press is due, and then reads clear, or
+    too few pulses to tell: the press goes out after one more wait, not held any longer."""
+    opening(dry.obstruction_sensor())
+    m = dry.mark()
+    open_at_rest(dry).wait(RERUN_MS + 90).obstruction_checks(50, 0, line_high=True)
+    dry.obstruction_checks(300, beam).wait(6000)
+    assert pulses(dry, m) == [
+        *press(4000),
+        *press(7000),
+        *press(7000 + RERUN_MS + 2 * OBSTRUCTION_READ_MS),
+    ], dry.trace(m)
+
+
 def test_a_stop_during_the_obstruction_read_wait_goes_out_and_the_open_does_not(
     dry: Door,
 ) -> None:
