@@ -256,11 +256,13 @@ jobs:
     needs: deploy
     permissions:
       contents: write
+      pull-requests: read # the release notes name each author
     steps:
       - name: Checkout source code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the release notes need the tags and the commits since the last one
 
       - name: Download built firmwares
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -272,14 +274,21 @@ jobs:
           mkdir release_assets
           find firmwares -name '*ota.bin' -exec cp {} release_assets/ \;
 
+      - name: Write the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ github.run_number }}
+        run: |
+          python3 scripts/release_notes.py "$RELEASE" "$GITHUB_SHA" > release_notes.md
+          cat release_notes.md >> "$GITHUB_STEP_SUMMARY"
+
       - name: Create Release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           files: release_assets/**/*
           tag_name: v${{ github.run_number }}
           name: Firmware Release ${{ github.run_number }}
-          body: |
-            Automated firmware release from commit ${{ github.sha }}
+          body_path: release_notes.md
           draft: false
           prerelease: false
         env:
