@@ -41,7 +41,7 @@ inline constexpr bool ENCODER_FITTED = true;
 // What the door encoder shows of the door: its motion, its stops, its ends and the calibration that
 // keeps them. The base of DoorControl, and like it built by unit tests against a fake host. The count
 // and what follows from it are EncoderTracker's, held by Host as encoder_. The definitions are in
-// door_encoder_impl.h, compiled once in ratgdo.cpp.
+// door_encoder_impl.h, compiled once in door_control.cpp.
 template <typename Host>
 class DoorEncoder : public DoorHost<Host> {
 public:
@@ -56,8 +56,13 @@ public:
     // The saved calibration (RATGDOEncoderSettings), loaded at boot. On Security+ 2.0, with both
     // ends and the direction known, a STOPPED at the closed end is shown CLOSED, as after a CLOSED,
     // since an opener stopped at the limit before the restart answers so
-    // Inlined at its one call, which knows how the packed settings are aligned
-    inline void ESPHOME_ALWAYS_INLINE encoder_calibration_loaded(const RATGDOEncoderSettings& saved);
+    // Here to be inlined at its one call, in ratgdo.cpp, which knows how the packed settings are aligned
+    inline void ESPHOME_ALWAYS_INLINE encoder_calibration_loaded(const RATGDOEncoderSettings& saved)
+    {
+        this->host_()->encoder_.load(saved);
+        // With both ends known the count tells whether it is at the closed one, when a report asks
+        protocol_t<Host>::restored_at_boot(*this->host_(), this->host_()->encoder_.calibrated());
+    }
 
 protected:
     // What DoorControl asks, or tells it

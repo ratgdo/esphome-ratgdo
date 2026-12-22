@@ -67,7 +67,7 @@ public:
     // Past the STOP's answer window
     static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
     // Each press sent, STOP included, is matched to the report that answers it (definitions in
-    // secplus2_press_impl.h, compiled with DoorControl's by ratgdo.cpp)
+    // secplus2_press_impl.h, compiled with DoorControl's by door_control.cpp)
     template <typename Door>
     static bool press_unanswered(Door& door);
     template <typename Door>
