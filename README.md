@@ -1,53 +1,200 @@
+<div align="center">
 
 # ratgdo for ESPHome
 
-[ESPHome](https://esphome.io/) component for [ratgdo](https://ratcloud.llc) — a WiFi control board for garage door openers that works over your local network. Compatible with most residential Chamberlain and LiftMaster openers, with dry contact support for other brands.
+**Local control of your garage door opener, no cloud required.**
 
-Purchase boards at [ratcloud.llc](https://ratcloud.llc).
+[ESPHome](https://esphome.io/) firmware for the [ratgdo](https://ratcloud.llc) WiFi control boards.<br>
+Works with most residential Chamberlain and LiftMaster openers (Security+ 1.0 and 2.0), and with other brands through dry contacts.
 
-## Web Installer
+[**Install from your browser**](https://ratgdo.github.io/esphome-ratgdo/) · [Buy a board](https://ratcloud.llc) · [Web UI guide](https://ratgdo.github.io/esphome-ratgdo/webui_documentation.html) · [Report an issue](https://github.com/ratgdo/esphome-ratgdo/issues)
 
-Flash the ESPHome based firmware using the [Web Installer](https://ratgdo.github.io/esphome-ratgdo/).
+<img src="static/hass_dashboard.png" width="800" alt="Home Assistant dashboard with the door, light, remote lock, motion, obstruction and auto close entities of a ratgdo">
 
-## First use after adding to Home Assistant
+</div>
 
-The ESPHome firmware will allow you to open the door to any position after calibration. To calibrate the door, open and close it once without stopping.
+## Features
 
-<img width="560" alt="position_demo" src="https://github.com/RATGDO/esphome-ratgdo/assets/663432/22a9873e-67bb-4b2f-bb32-70047cfe666d">
+- **Door control and position**: open, close, stop, or send the door to any position.
+- **Real state, not a guess**: changes made from the wall button, a remote or the keypad show up too.
+- **Auto close**: set, watch and pause the opener's own close timer (Security+ 2.0).
+- **Light, remote lockout, motion and obstruction** (Security+ 1.0 and 2.0; dry contact has obstruction only).
+- **Parking and vehicle detection** with a laser, a beeper and a distance sensor (ratgdo32 disco).
+- **Door encoder support** that measures the real door position, even when the door is moved by hand.
+- **Runs locally**: native Home Assistant integration, plus a web page on the device itself.
 
-## ESPHome configs
+## Getting started
 
-| Board | Chip | Protocol | Config |
-|-------|------|----------|--------|
-| v2.0 | ESP8266 D1 Mini | Security+ 2.0 | [v2board_esp8266_d1_mini.yaml](static/v2board_esp8266_d1_mini.yaml) |
-| v2.0 | ESP8266 D1 Mini lite | Security+ 2.0 | [v2board_esp8266_d1_mini_lite.yaml](static/v2board_esp8266_d1_mini_lite.yaml) |
-| v2.0 | ESP32 D1 Mini | Security+ 2.0 | [v2board_esp32_d1_mini.yaml](static/v2board_esp32_d1_mini.yaml) |
-| v2.0 | ESP32 Lolin S2 Mini | Security+ 2.0 | [v2board_esp32_lolin_s2_mini.yaml](static/v2board_esp32_lolin_s2_mini.yaml) |
-| v2.5 | ESP8266 D1 Mini | Security+ 2.0 | [v25board_esp8266_d1_mini.yaml](static/v25board_esp8266_d1_mini.yaml) |
-| v2.5 | ESP8266 D1 Mini | Security+ 1.0 | [v25board_esp8266_d1_mini_secplusv1.yaml](static/v25board_esp8266_d1_mini_secplusv1.yaml) |
-| v2.5 | ESP8266 D1 Mini lite | Security+ 2.0 | [v25board_esp8266_d1_mini_lite.yaml](static/v25board_esp8266_d1_mini_lite.yaml) |
-| v2.5 | ESP8266 D1 Mini lite | Security+ 1.0 | [v25board_esp8266_d1_mini_lite_secplusv1.yaml](static/v25board_esp8266_d1_mini_lite_secplusv1.yaml) |
-| v2.5 | ESP32 D1 Mini | Security+ 2.0 | [v25board_esp32_d1_mini.yaml](static/v25board_esp32_d1_mini.yaml) |
-| v2.5 | ESP32 D1 Mini | Security+ 1.0 | [v25board_esp32_d1_mini_secplusv1.yaml](static/v25board_esp32_d1_mini_secplusv1.yaml) |
-| v2.5i/2.52i/2.53i | ESP32 | Security+ 2.0 | [v25iboard.yaml](static/v25iboard.yaml) |
-| v2.5i/2.52i/2.53i | ESP32 | Security+ 1.0 | [v25iboard_secplusv1.yaml](static/v25iboard_secplusv1.yaml) |
-| v2.5i/2.52i/2.53i | ESP32 | Dry Contact | [v25iboard_drycontact.yaml](static/v25iboard_drycontact.yaml) |
-| v3.2 | ESP32 | Security+ 2.0 | [v32board.yaml](static/v32board.yaml) |
-| v3.2 | ESP32 | Security+ 1.0 | [v32board_secplusv1.yaml](static/v32board_secplusv1.yaml) |
-| v3.2 | ESP32 | Dry Contact | [v32board_drycontact.yaml](static/v32board_drycontact.yaml) |
-| v3.2 Disco | ESP32 | Security+ 2.0 | [v32disco.yaml](static/v32disco.yaml) |
-| v3.2 Disco | ESP32 | Security+ 1.0 | [v32disco_secplusv1.yaml](static/v32disco_secplusv1.yaml) |
-| v3.2 Disco | ESP32 | Dry Contact | [v32disco_drycontact.yaml](static/v32disco_drycontact.yaml) |
+1. **Find your protocol** from the learn button on the opener:
 
-![Home Assistant Screen Shot](static/hass.png)
+   | <img src="static/yellow_learn_button.jpg" width="180" alt="Yellow learn button"> | <img src="static/purple_learn_button.jpg" width="180" alt="Purple learn button"> | <img src="static/dry_contact.jpg" width="180" alt="Dry contact terminals"> |
+   |:---:|:---:|:---:|
+   | **Security+ 2.0**<br>round yellow button | **Security+ 1.0**<br>purple, brown, orange or red button | **Dry contact**<br>other brands |
 
-## ESP32 Framework
+   The jackshaft models 8500/RJ020 and 8500C/RJ020C use Security+ 1.0 even with a yellow button. Dry contact needs open and close limit switches, or a ratgdo encoder.
+2. **Flash the board** with the [web installer](https://ratgdo.github.io/esphome-ratgdo/). It runs in the browser and shows the wiring diagram for your board.
+3. **Add it to Home Assistant**, which discovers it as an ESPHome device.
+4. **Calibrate the position**: open and close the door once, all the way, without stopping. The board learns how long each direction takes and can then move the door to any position.
 
-Most ESP32 boards use the **ESP-IDF** framework. The project originally depended on Arduino, but PR [#577](https://github.com/ratgdo/esphome-ratgdo/pull/577) replaced the SoftwareSerial dependency with hardware UART and RMT peripherals, eliminating the need for Arduino on ESP32. Removing the Arduino layer saves ~1.5KB RAM and ~44KB flash since Arduino is built as an IDF component on top of ESP-IDF, and the smaller firmware means faster OTA updates.
+<div align="center">
+<img src="static/hass_door.png" width="360" alt="Door position control in Home Assistant">
+</div>
 
-All ESP32 boards, including the **v3.2 Disco**, use ESP-IDF. The Disco reads its VL53L4CX distance sensor with ESPHome's built-in `vl53l4cx` sensor, so ESPHome 2026.12.0 or later is required.
+## Boards
 
-ESP8266 boards continue to use the Arduino framework as ESPHome requires it on that platform. Since ESPHome 2026.12.0 they talk to the opener through ESPHome's own software UART, set up by the `uart:` block in each ESP8266 board yaml. A board yaml saved before then needs that block; re-import it from the [web installer](https://ratgdo.github.io/esphome-ratgdo/).
+| <img src="static/ratgdo32_disco.jpg" width="180" alt="ratgdo32 disco"> | <img src="static/ratgdo32.jpg" width="180" alt="ratgdo32"> | <img src="static/ratgdo_v2.5xi.jpg" width="180" alt="ratgdo v2.5i boards"> | <img src="static/encoder_v1.jpg" width="180" alt="ratgdo encoder"> |
+|:---:|:---:|:---:|:---:|
+| **ratgdo32 disco**<br>v3.2, ESP32 | **ratgdo32**<br>v3.2, ESP32 | **ratgdo v2.5i**<br>v2.5i, v2.52i, v2.53i, ESP8266 | **ratgdo encoder**<br>add-on for these boards |
+
+The web installer is the easiest way to get the right firmware. To build your own, start from the config for your board and protocol:
+
+| Board | Security+ 2.0 | Security+ 1.0 | Dry contact |
+|---|---|---|---|
+| ratgdo32 disco | [yaml](static/v32disco.yaml) | [yaml](static/v32disco_secplusv1.yaml) | [yaml](static/v32disco_drycontact.yaml) |
+| ratgdo32 disco + encoder | [yaml](static/v32disco_enc.yaml) | [yaml](static/v32disco_secplusv1_enc.yaml) | [yaml](static/v32disco_drycontact_enc.yaml) |
+| ratgdo32 | [yaml](static/v32board.yaml) | [yaml](static/v32board_secplusv1.yaml) | [yaml](static/v32board_drycontact.yaml) |
+| ratgdo32 + encoder | [yaml](static/v32board_enc.yaml) | [yaml](static/v32board_secplusv1_enc.yaml) | [yaml](static/v32board_drycontact_enc.yaml) |
+| ratgdo v2.5i, v2.52i, v2.53i | [yaml](static/v25iboard.yaml) | [yaml](static/v25iboard_secplusv1.yaml) | [yaml](static/v25iboard_drycontact.yaml) |
+| ratgdo v2.5i, v2.52i, v2.53i + encoder | [yaml](static/v25iboard_enc.yaml) | [yaml](static/v25iboard_secplusv1_enc.yaml) | [yaml](static/v25iboard_drycontact_enc.yaml) |
+
+<details>
+<summary><b>Older boards (v2.0, and v2.5 with a plug-in D1 Mini)</b></summary>
+
+| Board | Module | Security+ 2.0 | Security+ 1.0 |
+|---|---|---|---|
+| v2.5 | ESP8266 D1 Mini | [yaml](static/v25board_esp8266_d1_mini.yaml) | [yaml](static/v25board_esp8266_d1_mini_secplusv1.yaml) |
+| v2.5 | ESP8266 D1 Mini lite | [yaml](static/v25board_esp8266_d1_mini_lite.yaml) | [yaml](static/v25board_esp8266_d1_mini_lite_secplusv1.yaml) |
+| v2.5 | ESP32 D1 Mini | [yaml](static/v25board_esp32_d1_mini.yaml) | [yaml](static/v25board_esp32_d1_mini_secplusv1.yaml) |
+| v2.0 | ESP8266 D1 Mini | [yaml](static/v2board_esp8266_d1_mini.yaml) | |
+| v2.0 | ESP8266 D1 Mini lite | [yaml](static/v2board_esp8266_d1_mini_lite.yaml) | |
+| v2.0 | ESP32 D1 Mini | [yaml](static/v2board_esp32_d1_mini.yaml) | |
+| v2.0 | ESP32 Lolin S2 Mini | [yaml](static/v2board_esp32_lolin_s2_mini.yaml) | |
+
+</details>
+
+## What you get in Home Assistant
+
+<div align="center">
+<img src="static/hass.png" width="800" alt="Home Assistant device page of a Security+ 2.0 ratgdo">
+</div>
+
+| | Security+ 2.0 | Security+ 1.0 | Dry contact |
+|---|:---:|:---:|:---:|
+| Door: open, close, stop, position | ✓ | ✓ | ✓ |
+| Obstruction | ✓ | ✓ | ✓ |
+| Light | ✓ | ✓ | |
+| Lock remotes | ✓ | ✓ | |
+| Motion, wall button | ✓ | ✓ | |
+| Auto close | ✓ | | |
+| Learn mode, paired devices | ✓ | | |
+| Openings counter, motor | ✓ | | |
+
+What each entity does is described in the [web UI guide](https://ratgdo.github.io/esphome-ratgdo/webui_documentation.html).
+
+## Auto close
+
+Many Security+ 2.0 openers can close the door by themselves after a set time (also called TTC, time to close). ratgdo sets up and shows that timer, with or without a wall control that supports it:
+
+| Entity | What it does |
+|---|---|
+| **Auto close time** | Off, or 1, 5, 10, 15, 20, 30, 60 or 90 minutes. `Other` means a different time was set elsewhere, such as at a wall control. |
+| **Auto close hold** | Turn on to keep the door open; turn off to let the timer run again. |
+| **Auto close state** | `Ready`, `Counting`, `Holding`, `Closing alert`, `Disabled` and so on. |
+| **Auto close at** | When the door will close, while the timer counts down. |
+
+- The time can only be changed while the door is closed and still. Otherwise the select goes back to the opener's value and the log says why.
+- The timer runs in the opener, not in ratgdo or Home Assistant. The opener beeps and flashes its light for about 8 seconds before it closes the door.
+- On an opener without this feature the state stays `Unknown` and the controls do nothing.
+
+> [!WARNING]
+> Auto close moves the door with nobody there. Check that the obstruction sensors work before you turn it on.
+
+## ratgdo encoder
+
+The encoder is an add-on that measures the door's travel instead of estimating it from time. Use one of the **+ encoder** configs above, or pick the encoder in the web installer. It plugs into the inputs otherwise used for the dry contact triggers or limit switches, so those are not available with it.
+
+- **Calibration**: open and close the door fully once. **Encoder Calibration Reset** starts over.
+- **Security+ 1.0 and 2.0**: mount it on the door's spring pulley so it follows the door and not the opener. **Manually Operated** turns on when the door was moved by hand, and off the next time the opener runs.
+- **Dry contact**: it replaces the limit switches. If open and closed are swapped, turn on **Encoder Reverse**.
+
+## ratgdo32 disco extras
+
+- **Vehicle detected, arriving and leaving**, from the distance sensor. Set **Vehicle distance target** to the distance to the parked car. Arriving and leaving are reported around a door movement and stay on for a minute.
+- **Parking laser and LED**, which come on by themselves when a vehicle arrives and can also be switched. The beeper sounds once on arrival too.
+- **Closing Delay**: wait up to 60 seconds, with the beeper sounding, before ratgdo closes the door.
+- **Voltage** of the supply, for example a backup battery.
+
+## Dry contact openers
+
+By default ratgdo drives an opener with a single button, where each press starts, stops or reverses the door. If your opener has separate Open and Close terminals wired to the board's discrete outputs, set:
+
+```yaml
+substitutions:
+  discrete_controls: "true"
+```
+
+## Automation examples
+
+<details>
+<summary><b>Keep the door open while someone is in the garage (Home Assistant, Security+ 2.0)</b></summary>
+
+Pauses auto close when motion is seen while it counts down, and lets it run again after 15 quiet minutes. Change the entity IDs to match yours.
+
+```yaml
+automation:
+  - alias: Pause garage auto close on motion
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.garage_motion
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: sensor.garage_auto_close_state
+        state: Counting
+    actions:
+      - action: switch.turn_on
+        target:
+          entity_id: switch.garage_auto_close_hold
+
+  - alias: Resume garage auto close
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.garage_motion
+        to: "off"
+        for: "00:15:00"
+    conditions:
+      - condition: state
+        entity_id: switch.garage_auto_close_hold
+        state: "on"
+    actions:
+      - action: switch.turn_off
+        target:
+          entity_id: switch.garage_auto_close_hold
+```
+
+</details>
+
+<details>
+<summary><b>Remove paired remotes from the opener (Security+ 2.0)</b></summary>
+
+The `wipe_devices_from_gdo_memory` action clears devices from the opener's memory. They must be paired again to work, and this cannot be undone. `devices_to_wipe` is `remote`, `keypad`, `wall`, `accessory` or `all`. The first part of the action's name is your device's name:
+
+```yaml
+action: esphome.ratgdo32_wipe_devices_from_gdo_memory
+data:
+  devices_to_wipe: remote
+```
+
+</details>
+
+## Upgrading an existing config
+
+The board configs need **ESPHome 2026.12.0 or later**. The easiest way to upgrade a config saved earlier is to import it again from the [web installer](https://ratgdo.github.io/esphome-ratgdo/) or copy the current one from the tables above.
+
+- **ESP8266 boards** talk to the opener through ESPHome's software UART and need the `uart:` block from the board config.
+- **ESP8266 v2.5 and v2.5i boards with Security+** should also set `early_pin_init: false` under `esp8266:`. Without it some wall controls lose power while the ratgdo boots.
+- **ESP32 boards** use the ESP-IDF framework, including the ratgdo32 disco.
+- **Obstruction pin**: `obst_sleep_low` is deprecated, see [False obstruction events](#false-obstruction-events).
 
 ## Troubleshooting
 
@@ -64,6 +211,9 @@ substitutions:
 ```
 
 An older v3.2 config with a plain `input_obst_pin: GPIO4` keeps working: on an ESP32 with the obstruction pin on GPIO4 and neither `mode` nor `inverted` set, the pull-up and inversion are applied and a warning asks you to set them in the config. You can also re-import the board config from the [web installer](https://ratgdo.github.io/esphome-ratgdo/).
+
+<details>
+<summary><b>Moving from <code>obst_sleep_low</code>, and v2 or v2.5 ESP32 boards</b></summary>
 
 The `obst_sleep_low` option is deprecated. It still works with a warning until the end of 2027 when `input_obst_pin` is a plain pin: `obst_sleep_low: true` is applied as `inverted: false`, and `false` as `inverted: true` with the pull-up on ESP32. Set these on the pin instead and remove the option; for a v2.5 ESP32 board that used `obst_sleep_low: true`:
 
@@ -88,6 +238,8 @@ substitutions:
 
 To keep the new behaviour and silence the warning, leave out `mode` and set `inverted: false`, as in the `obst_sleep_low` example above.
 
+</details>
+
 ### Security+ 1.0 opener with no wall panel
 
 On a Security+ 1.0 opener, ratgdo listens for about 35 seconds after boot for a wall panel before it starts emulating one, so the door, light and lock states arrive late after every restart. If no wall panel is connected, skip that search:
@@ -98,7 +250,7 @@ ratgdo:
   force_emulate: true
 ```
 
-As above, the `id` must match your existing `ratgdo` component. Only use this when no wall panel is wired to the opener: with a panel attached, ratgdo and the panel both poll the opener and their messages can collide on the shared wire.
+The `id` must match your existing `ratgdo` component (`id_prefix` in the board config). Only use this when no wall panel is wired to the opener: with a panel attached, ratgdo and the panel both poll the opener and their messages can collide on the shared wire.
 
 ### Diagnostic log level
 
@@ -117,3 +269,7 @@ The selected log level is not saved to flash and resets to `Normal` on reboot.
 Neither the ratgdo nor the garage door opener has a motion sensor of its own; the sensor is in the wall panel. When a motion-detecting Security+ 2.0 wall panel (such as the LiftMaster 880LMW, 881LMW or 886LMW) sees motion, it sends a motion packet so the opener turns on its light, and the ratgdo reports that packet as motion. If the wall panel's motion sensor is turned off, or the wall panel has none, no motion packets are sent and the sensor stays clear.
 
 To fix this, turn the motion sensor on in the wall panel's settings (see its manual). On the 880LMW it is under LIGHT SETTINGS in the Settings menu. Each detection shows as a short pulse of about 3 seconds. Turning the motion sensor on also makes the opener light come on whenever the wall panel detects motion; the motion sensor cannot be used without that.
+
+## Contributing
+
+Bug reports with a log at the `Verbose` log level help the most. To work on the code, start with [AGENTS.md](AGENTS.md), which describes the layout, the host tests and the hardware testing every firmware change needs.
