@@ -74,7 +74,8 @@ bool DoorEncoder<Host>::report_received_(DoorState door_state)
 {
     if constexpr (!protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
         // A door at rest at an end cannot move further that way: some openers keep reporting CLOSING
-        // after CLOSED (#680). Not recorded, so the next real report is still a change
+        // after CLOSED (#680). Not recorded, so the next real report is still a change,
+        // and a door closed by hand keeps its mark
         const auto& encoder = this->host_()->encoder_;
         const DoorState shown = *this->host_()->door_state;
         const bool further = (shown == DoorState::CLOSED && door_state == DoorState::CLOSING)

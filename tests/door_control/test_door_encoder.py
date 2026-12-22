@@ -127,6 +127,10 @@ ENDS = [
     pytest.param(0, "CLOSED", "CLOSING", id="closed"),
     pytest.param(100, "OPEN", "OPENING", id="open"),
 ]
+FURTHER = [
+    pytest.param("CLOSED", "CLOSING", id="closed"),
+    pytest.param("OPEN", "OPENING", id="open"),
+]
 
 
 @boards(OPENER_REPORTS)
@@ -140,21 +144,26 @@ def test_a_move_past_the_end_the_door_rests_at_is_dropped(
 
 
 @boards(OPENER_REPORTS)
-@pytest.mark.parametrize(("count", "end", "further"), ENDS)
+@pytest.mark.parametrize(
+    ("count", "end", "further", "away"),
+    [
+        pytest.param(0, "CLOSED", "CLOSING", "OPENING", id="closed"),
+        pytest.param(100, "OPEN", "OPENING", "CLOSING", id="open"),
+    ],
+)
 def test_the_next_real_move_is_shown_after_a_dropped_report(
-    door: Door, count: int, end: str, further: str
+    door: Door, count: int, end: str, further: str, away: str
 ) -> None:
     door.calibrated(at=count).received(end)
     door.received(further)
-    away = MOVING[MOVING.index(further) - 1]
     door.received(away)
     assert door.state == away
 
 
 @boards(OPENER_REPORTS)
-@pytest.mark.parametrize(("count", "end", "further"), ENDS)
+@pytest.mark.parametrize(("end", "further"), FURTHER)
 def test_a_move_further_is_shown_when_the_count_is_not_at_that_end(
-    door: Door, count: int, end: str, further: str
+    door: Door, end: str, further: str
 ) -> None:
     """The opener said the door was at the end, but the encoder has it halfway."""
     door.calibrated(at=50).received(end)
@@ -163,9 +172,9 @@ def test_a_move_further_is_shown_when_the_count_is_not_at_that_end(
 
 
 @boards(OPENER_REPORTS)
-@pytest.mark.parametrize(("count", "end", "further"), ENDS)
+@pytest.mark.parametrize(("end", "further"), FURTHER)
 def test_a_move_further_is_shown_before_the_ends_are_learned(
-    door: Door, count: int, end: str, further: str
+    door: Door, end: str, further: str
 ) -> None:
     door.received(end)
     door.received(further)
@@ -182,6 +191,16 @@ def test_closing_repeated_after_a_close_leaves_the_door_closed(door: Door) -> No
     for _ in range(10):
         door.received("CLOSING").wait(1300)
     assert door.state == "CLOSED", door.trace(m)
+
+
+@boards(OPENER_REPORTS)
+def test_a_dropped_report_keeps_the_manual_operation(door: Door) -> None:
+    """The door closed by hand rests at the end: a false CLOSING does not end the mark."""
+    by_hand(door).steps(4, -1, 300).wait(MAX_WAIT_MS)
+    assert door.state == "CLOSED"
+    door.received("CLOSING")
+    assert door.state == "CLOSED"
+    assert door.manually_operated
 
 
 @boards(OPENER_REPORTS)
