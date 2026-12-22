@@ -1,0 +1,39 @@
+name: PR type label
+
+# Labels a pull request with the "Type of change" ticked in its description,
+# and fails until exactly one is ticked. Bots do not fill in the template and
+# are skipped.
+#
+# pull_request_target gives a fork's pull request a token that can label it.
+# That is safe only while this never checks out or runs the pull request's own
+# code: the checkout below is main, and the script reads the description from
+# the API.
+
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write  # add and remove the type label
+
+concurrency:
+  group: pr-type-label-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  label:
+    name: Type of change
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Label by type of change
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 scripts/label_pull_request.py "$NUMBER"
