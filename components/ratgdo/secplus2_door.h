@@ -126,6 +126,7 @@ public:
 
     void query_status() { this->queue_command(CommandType::GET_STATUS); }
     void query_openings() { this->queue_command(CommandType::GET_OPENINGS); }
+    void query_battery() { this->queue_command(Command(CommandType::GET_BATTERY, BATTERY_NIBBLE)); }
     void query_paired_devices(PairedDevice kind);
     // All kinds, ALL to ACCESSORY
     void query_paired_devices();
@@ -166,7 +167,8 @@ protected:
     // Sent as the wall control's learn button sends them; the status shows whether learn is on
     void learn_(uint8_t second_nibble);
 
-    // Queues a query for every value still unknown; false once all are known
+    // Queues a query for every value still unknown; false once all are known, and then asks for the
+    // battery state once: an opener without a battery may never answer, so no sync waits for it
     bool sync_pass();
     // True if the count is known; otherwise queries it
     bool sync_paired_(uint8_t count, PairedDevice kind);

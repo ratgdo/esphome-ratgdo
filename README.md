@@ -92,6 +92,7 @@ On a v2.0 board with an ESP8266, some wall panels [lose their clock or pairing](
 | Auto close | ✓ | | |
 | Learn mode, paired devices | ✓ | | |
 | Openings counter, motor | ✓ | | |
+| Backup battery state, if the opener has one | ✓ | | |
 
 What each entity does is described in the [web UI guide](https://ratgdo.github.io/esphome-ratgdo/webui_documentation.html).
 

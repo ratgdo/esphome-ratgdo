@@ -30,6 +30,10 @@ text_sensor:
     id: ${id_prefix}_ttc_close_at
     type: ttc_close_at
     name: "Auto close at"
+  - platform: ratgdo
+    id: ${id_prefix}_battery_state
+    type: battery_state
+    name: "Opener battery"
 
 ratgdo:
   id: ${id_prefix}

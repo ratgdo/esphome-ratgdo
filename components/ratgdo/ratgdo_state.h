@@ -86,6 +86,11 @@ ENUM_SPARSE(BatteryState, uint8_t,
     (CHARGING, 0x6),
     (FULL, 0x8))
 
+// User-facing labels, indexed by the BatteryState value. The values not known to be sent are empty
+PROGMEM_STRING_TABLE(BatteryStateLabels, "Unknown", "", "", "", "", "", "Charging", "", "Full");
+static_assert(BatteryStateLabels::COUNT == static_cast<uint8_t>(BatteryState::FULL) + 1,
+    "one label for each BatteryState value up to the last");
+
 /// Enum for learn states.
 ENUM(LearnState, uint8_t,
     (INACTIVE, 0),

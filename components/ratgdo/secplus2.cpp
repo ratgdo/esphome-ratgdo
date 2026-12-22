@@ -164,7 +164,12 @@ void Secplus2::handle_command(const Command& cmd)
     } else if (cmd.type() == CommandType::OPENINGS || cmd.type() == CommandType::PAIRED_DEVICES) {
         this->count_received(cmd);
     } else if (cmd.type() == CommandType::BATTERY_STATUS) {
-        this->ratgdo_->received(to_BatteryState(cmd.byte1, BatteryState::UNKNOWN));
+        const BatteryState state = to_BatteryState(cmd.byte1, BatteryState::UNKNOWN);
+        if (state == BatteryState::UNKNOWN) {
+            // Some openers send 0x01 and 0x02; what they and a low or worn out battery mean is not known yet
+            ESP_LOGD(TAG, "Battery state 0x%02X is not known", cmd.byte1);
+        }
+        this->ratgdo_->received(state);
     } else {
         this->ttc_received(cmd); // ignores anything not TTC
     }

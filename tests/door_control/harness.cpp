@@ -12,6 +12,9 @@
 #ifndef RATGDO_TTC_LIMIT_OBSERVED
 #define RATGDO_TTC_LIMIT_OBSERVED 1
 #endif
+#ifndef RATGDO_BATTERY_STATE_OBSERVED
+#define RATGDO_BATTERY_STATE_OBSERVED 1
+#endif
 #ifndef RATGDO_TTC_COUNTDOWN_OBSERVED
 #define RATGDO_TTC_COUNTDOWN_OBSERVED 1
 #endif
@@ -1140,6 +1143,7 @@ int dc_const(const char* name)
         { "GET_PAIRED_DEVICES", static_cast<int>(CommandType::GET_PAIRED_DEVICES) },
         { "CLEAR_PAIRED_DEVICES", static_cast<int>(CommandType::CLEAR_PAIRED_DEVICES) },
         { "TTC_SET_LIMIT", static_cast<int>(CommandType::TTC_SET_LIMIT) },
+        { "GET_BATTERY", static_cast<int>(CommandType::GET_BATTERY) },
         { "GET_OPENINGS", static_cast<int>(CommandType::GET_OPENINGS) },
         { "TTC_GET_STATE", static_cast<int>(CommandType::TTC_GET_STATE) },
         { "TTC_ACTION", static_cast<int>(CommandType::TTC_ACTION) },

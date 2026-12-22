@@ -127,6 +127,11 @@ bool Secplus2Door<Host>::sync_pass()
     synced &= this->sync_paired_(*ratgdo->paired_keypads, PairedDevice::KEYPAD);
     synced &= this->sync_paired_(*ratgdo->paired_wall_controls, PairedDevice::WALL_CONTROL);
     synced &= this->sync_paired_(*ratgdo->paired_accessories, PairedDevice::ACCESSORY);
+    if constexpr (RATGDO_BATTERY_STATE_OBSERVED) {
+        if (synced) {
+            this->query_battery();
+        }
+    }
     return !synced;
 }
 
