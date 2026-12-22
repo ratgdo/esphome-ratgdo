@@ -181,9 +181,11 @@ jobs:
         env:
           BUILD_NAME: ${{ steps.esphome-build.outputs.name }}
           FIRMWARE_NAME: ${{ matrix.firmware.name }}
-          ESPHOME_VERSION: ${{ steps.esphome-build.outputs.esphome-version }}
+          ESPHOME_VERSION: ${{ steps.esphome-build.outputs.version }}
           MANIFEST_FILENAME: ${{ matrix.firmware.manifest_filename }}
         run: |
+          # GitHub turns an unknown step output into an empty string
+          : "${ESPHOME_VERSION:?the build action returned no ESPHome version}"
           mkdir output
           mv -- "$BUILD_NAME" output/
           jq -s \

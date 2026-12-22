@@ -227,10 +227,13 @@ void IRAM_ATTR RatgdoUART::uart_rx_isr_callback(uart_port_t uart_num,
 void RatgdoUART::on_shutdown()
 {
     if (this->is_initialized_) {
-        // Unmap the matrix output signal so that UART peripheral resets do not
-        // pull the hardware line dominant.
+        // Hold TX low through the restart: a released pin can float high, which holds the opener's
+        // line low and shuts off the wall control. Unmap the matrix output signal so that UART
+        // peripheral resets do not pull the line low either. No gpio_hold_en(): the hold outlives
+        // the restart, and firmware that does not release it could not send.
+        gpio_set_level((gpio_num_t)this->tx_pin_, 0);
+        gpio_set_direction((gpio_num_t)this->tx_pin_, GPIO_MODE_OUTPUT);
         esp_rom_gpio_connect_out_signal(this->tx_pin_, SIG_GPIO_OUT_IDX, false, false);
-        gpio_set_direction((gpio_num_t)this->tx_pin_, GPIO_MODE_INPUT);
         gpio_set_direction((gpio_num_t)this->rx_pin_, GPIO_MODE_INPUT);
     }
 }
