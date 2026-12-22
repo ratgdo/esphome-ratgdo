@@ -73,6 +73,11 @@ protected:
 
     // Pointers (4-byte aligned)
     InternalGPIOPin* tx_pin_;
+#if RATGDO_BUTTON_STATE_OBSERVED
+    InternalGPIOPin* rx_pin_;
+    bool rx_idle_;
+    bool rx_level_;
+#endif
     InternalGPIOPin* discrete_open_pin_ { nullptr };
     InternalGPIOPin* discrete_close_pin_ { nullptr };
     RATGDOComponent* ratgdo_;

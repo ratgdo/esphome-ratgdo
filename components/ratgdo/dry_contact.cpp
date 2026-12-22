@@ -11,14 +11,36 @@ namespace esphome::ratgdo::dry_contact {
 
 ESPHOME_LOG_TAG(TAG, "ratgdo_dry_contact");
 
-void DryContact::setup(RATGDOComponent* ratgdo, InternalGPIOPin*, InternalGPIOPin* tx_pin)
+void DryContact::setup(RATGDOComponent* ratgdo, [[maybe_unused]] InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
 {
     this->ratgdo_ = ratgdo;
     this->tx_pin_ = tx_pin;
+#if RATGDO_BUTTON_STATE_OBSERVED
+    this->rx_pin_ = rx_pin;
+    this->rx_idle_ = this->rx_level_ = rx_pin->digital_read();
+    ESP_LOGD(TAG, "Button RX idle=%d", this->rx_idle_);
+#endif
 }
 
 void DryContact::loop()
 {
+#if RATGDO_BUTTON_STATE_OBSERVED
+    const bool level = this->rx_pin_->digital_read();
+    if (level == this->rx_level_) {
+        return;
+    }
+    this->rx_level_ = level;
+    // A transmitted press owns the line until its release gap ends. Ignore its echo.
+    const bool transmitting = this->pressed_ != DoorAction::UNKNOWN;
+    ESP_LOGD(TAG, "Button RX=%d, transmitting=%d", level, transmitting);
+    if (level != this->rx_idle_) {
+        if (!transmitting) {
+            this->ratgdo_->received(ButtonState::PRESSED);
+        }
+    } else if (*this->ratgdo_->button_state == ButtonState::PRESSED) {
+        this->ratgdo_->received(ButtonState::RELEASED);
+    }
+#endif
 }
 
 void DryContact::dump_config()
