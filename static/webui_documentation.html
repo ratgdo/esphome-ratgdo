@@ -1,717 +1,426 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
-	<meta charset="utf-8" />
-	<title>ESPHome ratgdo Web UI Documentation</title>
-	<meta name="description" content="Install ratgdo on your ESPHome devices." />
-	<meta name="viewport" content="width=device-width" />
-	<meta name="color-scheme" content="dark light" />
-	<meta property="og:title" content="ESPHome ratgdo Web UI Documentation" />
-	<meta property="og:site_name" content="ESPHome ratgdo" />
-	<meta property="og:url" content="https://ratgdo.github.io/esphome-ratgdo/" />
-	<meta property="og:type" content="website" />
-	<meta property="og:description" content="Documentation for the web user interface of ratgdo ESPHome" />
-	<meta property="og:image" content="https://ratgdo.github.io/esphome-ratgdo/header.png" />
-	<meta name="twitter:card" content="summary_large_image" />
-	<meta name="twitter:site" content="@esphome_ratgdo" />
-	<meta name="twitter:title" content="ESPHome ratgdo" />
-	<meta name="twitter:description" content="Documentation for the web user interface of ratgdo ESPHome" />
-	<meta name="twitter:image" content="https://ratgdo.github.io/esphome-ratgdo/header.png" />
+  <meta charset="utf-8" />
+  <title>ratgdo for ESPHome: web UI guide</title>
+  <meta name="description" content="What every control and sensor on the ratgdo's own web page does." />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark light" />
+  <meta property="og:title" content="ratgdo for ESPHome: web UI guide" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://ratgdo.github.io/esphome-ratgdo/webui_documentation.html" />
+  <meta property="og:description" content="What every control and sensor on the ratgdo's own web page does." />
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --card: #ffffff;
+      --text: #16202b;
+      --muted: #566573;
+      --line: #d5dce3;
+      --accent: #0a6ccf;
+      --on-accent: #ffffff;
+      --warn-bg: #fff1e0;
+      --warn-line: #d9730d;
+    }
 
-	<style>
-		body {
-			font-family: -apple-system, system-ui, BlinkMacSystemFont, "Segoe UI",
-				Roboto, Ubuntu, sans-serif;
-			padding: 0;
-			margin: 0;
-			line-height: 1.4;
-		}
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #11161c;
+        --card: #1a222b;
+        --text: #e8edf2;
+        --muted: #9dabb9;
+        --line: #303c48;
+        --accent: #5cb0ff;
+        --on-accent: #08131f;
+        --warn-bg: #33230f;
+        --warn-line: #f0953f;
+      }
+    }
 
-		.content {
-			max-width: 600px;
-			margin: 0 auto;
-			padding: 12px;
-		}
+    * {
+      box-sizing: border-box;
+    }
 
-		.header {
-			display: block;
-			width: 100%;
-			aspect-ratio: 1200 / 675;
-			border-radius: 12px;
-		}
+    body {
+      font-family: -apple-system, system-ui, BlinkMacSystemFont, "Segoe UI",
+        Roboto, Ubuntu, sans-serif;
+      margin: 0;
+      line-height: 1.5;
+      background: var(--bg);
+      color: var(--text);
+    }
 
-		h3 {
-			margin-top: 1.5em;
-		}
+    .content {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 32px 16px 48px;
+    }
 
-		a {
-			color: #03a9f4;
-		}
+    header {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
 
-		.hidden {
-			display: none;
-		}
+    header svg {
+      flex: none;
+      width: 72px;
+      color: var(--accent);
+    }
 
-		li {
-			padding: 4px 0;
-		}
+    h1 {
+      margin: 0;
+      font-size: 1.9rem;
+      line-height: 1.2;
+    }
 
-		.footer {
-			margin-top: 24px;
-			border-top: 1px solid #ccc;
-			padding-top: 24px;
-			text-align: center;
-		}
+    header p {
+      margin: 6px 0 0;
+      color: var(--muted);
+    }
 
-		.footer .initiative {
-			font-style: italic;
-			margin-top: 16px;
-		}
+    h2 {
+      font-size: 1.25rem;
+      font-weight: 650;
+      line-height: 1.3;
+      margin: 0 0 12px;
+      padding: 0;
+    }
 
-		input:checked+img {
-			border-color: #58a6ff;
-		}
+    a {
+      color: var(--accent);
+    }
 
-		@media (prefers-color-scheme: dark) {
-			body {
-				background-color: #333;
-				color: #fff;
-			}
+    :focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
 
-			a {
-				color: #58a6ff;
-			}
-		}
+    footer {
+      margin-top: 48px;
+      border-top: 1px solid var(--line);
+      padding-top: 20px;
+      text-align: center;
+      font-size: 0.875rem;
+      color: var(--muted);
+    }
 
-		@media only screen and (max-width: 450px) {
-			.radios label {
-				width: calc(50% - 16px);
-				max-width: initial;
-			}
-		}
+    section {
+      margin-top: 40px;
+      scroll-margin-top: 16px;
+    }
 
-		.diy::after {
-			content: "DIY";
-			background-color: #f44336;
-			color: #fff;
-			padding: 2px 4px;
-			border-radius: 4px;
-			font-size: 0.8em;
-			position: absolute;
-			bottom: 12px;
-			left: 12px;
-		}
+    nav {
+      margin-top: 24px;
+      line-height: 1.9;
+    }
 
-		body .diy {
-			display: none;
-		}
+    dl {
+      margin: 0;
+      background: var(--card);
+      border-radius: 12px;
+      box-shadow: inset 0 0 0 1px var(--line);
+    }
 
-		body.show-diy .diy {
-			display: initial;
-		}
+    dl div {
+      display: grid;
+      grid-template-columns: 220px 1fr;
+      gap: 4px 20px;
+      padding: 12px 18px;
+    }
 
-		table,
-		th,
-		td {
-			border: 1px solid;
-			border-spacing: 0px;
-		}
+    dl div + div {
+      border-top: 1px solid var(--line);
+    }
 
-		table thead th {
-			text-align: left;
-		}
+    dt {
+      font-weight: 650;
+    }
 
-		table tr.odd {
-			background-color: rgba(127, 127, 127, 0.3);
-		}
+    dd {
+      margin: 0;
+    }
 
-		table td, table th{
-			padding: 10px;
-		}
-	</style>
+    .tag {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 400;
+      color: var(--muted);
+    }
+
+    picture img {
+      display: block;
+      width: 100%;
+      max-width: 420px;
+      height: auto;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+    }
+
+    @media (max-width: 560px) {
+      dl div {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
 </head>
 
 <body>
-	<div class="content">
-		<img class="header" src="./header.png" alt="ESPHome ratgdo" />
-		<h1>ESPHome ratgdo Web UI Documentation</h1>
-
-		<table>
-			<thead>
-				<tr class="odd">
-					<th>Name</th>
-					<th>State</th>
-					<th>Actions</th>
-					<th>Explanation</th>
-				</tr>
-			</thead>
-			<tbody>
-
-				<tr>
-					<td>
-						Button
-					</td>
-					<td>
-						OFF
-					</td>
-					<td></td>
-					<td>
-						A sensor indicating when the wall panel button is pressed to toggle the door.
-					</td>
-				</tr>
-
-				<tr class="odd">
-					<td>
-						Client ID
-					</td>
-					<td>
-						1234
-					</td>
-					<td>
-						<div class="range">
-							<label>
-								1337
-							</label>
-							<input type="number" name="number-client_id" id="number-client_id" step="4096" min="1337"
-								max="8385849" value="12345">
-							<label>
-								8385849
-							</label>
-						</div>
-					</td>
-					<td>
-						A unique identifier used to generate security + 2.0 codes
-					</td>
-				</tr>
-
-				<tr>
-					<td>
-						Closing duration
-					</td>
-					<td>
-						0.0 s
-					</td>
-					<td>
-						<div class="range">
-							<label>
-								0
-							</label>
-							<input type="range" name="number-closing_duration" id="number-closing_duration" step="0.1"
-								min="0" max="180">
-							<label>
-								180
-							</label>
-						</div>
-					</td>
-					<td>
-						The amount of time it takes for the door to close (learned after one door cycle)
-					</td>
-				</tr>
-
-				<tr class="odd">
-					<td>
-						Door
-					</td>
-					<td>
-						OPEN | CLOSED
-					</td>
-					<td>
-						<button class="rnd">
-							↑
-						</button>
-
-						<button class="rnd">
-							☐
-						</button>
-
-						<button class="rnd">
-							↓
-						</button>
-					</td>
-					<td>
-						Discrete controls for the door.
-						<ul>
-							<li><button class="rnd">↑</button> - open the door, ignore if already opened.</li>
-							<li><button class="rnd">☐</button> - stop the door, only if door is moving.</li>
-							<li><button class="rnd">↓</button> - close the door, ignore if already closed.</li>
-						</ul>
-					</td>
-				</tr>
-
-				<tr>
-					<td>
-						Dry contact close
-					</td>
-					<td>
-						OFF | ON
-					</td>
-
-					<td>
-
-					</td>
-					<td>The state of the ratgdo trigger door close input.
-						<ul>
-							<li>OFF - input is floating</li>
-							<li>ON - input is connected to GND</li>
-						</ul>
-					</td>
-				</tr>
-
-				<tr class="odd">
-					<td>
-						Dry contact light
-					</td>
-					<td>
-						OFF | ON
-					</td>
-
-					<td>
-
-					</td>
-					<td>The state of the ratgdo trigger light input.
-						<ul>
-							<li>OFF - input is floating</li>
-							<li>ON - input is connected to GND</li>
-						</ul>
-					</td>
-
-				</tr>
-
-				<tr>
-					<td>
-						Dry contact open
-					</td>
-					<td>
-						OFF | ON
-					</td>
-
-					<td>
-
-					</td>
-					<td>The state of the ratgdo trigger door open input.
-						<ul>
-							<li>OFF - input is floating</li>
-							<li>ON - input is connected to GND</li>
-						</ul>
-					</td>
-				</tr>
-
-				<tr class="odd">
-					<td>
-						Encoder
-					</td>
-					<td>
-						123 steps
-					</td>
-
-					<td>
-
-					</td>
-					<td>
-						The current position of the door based on the encoder.
-					</td>
-				</tr>
-
-				<tr>
-					<td>
-						Encoder Calibration Reset
-					</td>
-					<td>
-
-					</td>
-
-					<td>
-						<button class="rnd">
-							☐
-						</button>
-					</td>
-					<td>
-						Reset the encoder calibration. This will force the device to relearn the door position on the next full open and close cycle.
-					</td>
-				</tr>
-
-				<tr class="odd">
-					<td>
-						Learn
-					</td>
-					<td>
-						OFF | ON
-					</td>
-
-					<td>
-						<esp-switch color="var(--primary-color,currentColor)"></esp-switch>
-					</td>
-					<td>
-						Put the GDO in learn mode (same as pressing the learn button)
-					</td>
-				</tr>
-
-				<tr>
-					<td>
-						Light
-					</td>
-					<td>
-						OFF | ON
-					</td>
-
-					<td>
-
-						<esp-switch color="var(--primary-color,currentColor)"></esp-switch>
-
-					</td>
-					<td>
-						Toggle the GDO's light on or off.
-					</td>
-				</tr>
-
-				<tr class="odd">
-					<td>
-						Lock remotes
-					</td>
-					<td>
-						UNLOCKED
-					</td>
-					<td>
-
-						<button class="rnd">
-							🔐
-						</button>
-
-						<button class="rnd">
-							🔓
-						</button>
-
-						<button class="rnd">
-							↑
-						</button>
-					</td>
-					<td>
-						Lockout the wireless remotes.
-						<ul>
-							<li><button class="rnd">🔐</button> - lock the remotes. Wireless remotes will be ignored by
-								the GDO.</li>
-							<li><button class="rnd">🔓</button> - unlock the remotes. The GDO will respond to commands
-								from wireless remotes.</li>
-						</ul>
-					</td>
-				</tr>
-
-				<tr>
-					<td>
-						Manually Operated
-					</td>
-					<td>
-						OFF | ON
-					</td>
-					<td></td>
-					<td>
-						Latches ON if the door was operated manually. Resets to OFF when the opener is cycled electronically.
-					</td>
-				</tr>
-
-				<tr class="odd">
-					<td>
-						Motion
-					</td>
-					<td>
-						OFF | ON
-					</td>
-
-					<td>
-
-					</td>
-					<td>
-						ON - Motion was detected by the wall control panel (on Sec + 1.0, triggers when the light turns
-						on)
-					</td>
-				</tr>
-
-				<tr>
-					<td>
-						Motor
-					</td>
-					<td>
-						OFF | ON
-					</td>
-
-					<td>
-
-					</td>
-					<td>
-						Indicates whether the GDO motor is running or not.
-					</td>
-				</tr>
-
-				<tr class="odd">
-					<td>
-						Obstruction
-					</td>
-					<td>
-						OFF | ON
-					</td>
-
-					<td>
-
-					</td>
-					<td>
-						Indicates whether the obstruction sensor beam is blocked by an object or not.
-					</td>
-				</tr>
-
-				<tr>
-					<td>
-						Opening duration
-					</td>
-					<td>
-						0.0 s
-					</td>
-
-					<td>
-
-						<div class="range">
-							<label>
-								0
-							</label>
-							<input type="range" name="number-opening_duration" id="number-opening_duration" step="0.1"
-								min="0" max="180">
-							<label>
-								180
-							</label>
-						</div>
-					</td>
-					<td>
-						The amount of time it takes for the door to open (learned after one door cycle)
-					</td>
-				</tr>
-
-				<tr class="odd">
-					<td>
-						Openings
-					</td>
-					<td>
-						200 openings
-					</td>
-
-					<td>
-
-					</td>
-					<td>
-						The number of times the GDO has cycled
-					</td>
-				</tr>
-
-				<tr>
-					<td>
-						Paired Devices
-					</td>
-					<td>
-						6
-					</td>
-
-					<td>
-
-					</td>
-					<td>
-						The number of clients which are paired with the GDO.
-					</td>
-				</tr>
-
-				<tr class="odd">
-					<td>
-						Query Paired Devices
-					</td>
-					<td>
-
-					</td>
-
-					<td>
-
-						<button class="rnd">
-							☐
-						</button>
-
-					</td>
-					<td>
-						Send a query to the GDO to get the number of paired devices.
-					</td>
-				</tr>
-
-				<tr>
-					<td>
-						Query openings
-					</td>
-					<td>
-
-					</td>
-
-					<td>
-
-						<button class="rnd">
-							☐
-						</button>
-
-					</td>
-					<td>
-						Send a query to the GDO to get the current Openings count. This value is automatically updated
-						during normal status updates.
-					</td>
-				</tr>
-
-				<tr class="odd">
-					<td>
-						Query status
-					</td>
-					<td>
-
-					</td>
-
-					<td>
-
-						<button class="rnd">
-							☐
-						</button>
-
-					</td>
-					<td>
-						Get the current physical status of the garage door, light, wireless lockout, learn, openings,
-						etc.
-					</td>
-				</tr>
-
-				<tr>
-					<td>
-						Restart
-					</td>
-					<td>
-
-					</td>
-
-					<td>
-
-						<button class="rnd">
-							☐
-						</button>
-
-					</td>
-					<td>
-						Restart ratgdo
-					</td>
-				</tr>
-
-				<tr class="odd">
-					<td>
-						Rolling code counter
-					</td>
-					<td>
-						22 codes
-					</td>
-
-					<td>
-						<div class="range">
-							<label>
-								0
-							</label>
-							<input type="number" name="number-rolling_code_counter" id="number-rolling_code_counter"
-								step="1" min="0" max="268435500" value="55">
-							<label>
-								268435500
-							</label>
-						</div>
-					</td>
-					<td>
-						The current rolling code counter for Security + 2.0, it's increemnted for each operation.
-					</td>
-				</tr>
-
-				<tr>
-					<td>
-						Safe mode boot
-					</td>
-					<td>
-
-					</td>
-
-					<td>
-
-						<button class="rnd">
-							☐
-						</button>
-
-					</td>
-					<td>
-						Restarts the device in a safe mode, useful if the device is missbehaving/crashing in a way that is preventing an Over-The-Air update to be performed.
-					</td>
-				</tr>
-
-				<tr class="odd">
-					<td>
-						Sync
-					</td>
-					<td>
-
-					</td>
-
-					<td>
-
-						<button class="rnd">
-							☐
-						</button>
-
-					</td>
-					<td>
-						Manually sync the ratgdo client with the GDO. If the GDO isn't responding to commands from
-						ratgdo, a sync should force them to be on the same rolling code counter.
-					</td>
-				</tr>
-
-				<tr>
-					<td>
-						Toggle door
-					</td>
-					<td>
-
-					</td>
-
-					<td>
-
-						<button class="rnd">
-							☐
-						</button>
-
-					</td>
-					<td>
-						Cycles the door regardless of it's current state.
-					</td>
-				</tr>
-
-			</tbody>
-		</table>
-
-		<div class="footer">
-			<a href="https://esphome.io">ESPHome</a>
-			&mdash; Installer powered by
-			<a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a>.
-		</div>
-	</div>
-	<script>
-		document.querySelectorAll('input[name="type"]').forEach((radio) =>
-			radio.addEventListener("change", () => {
-				const button = document.querySelector("esp-web-install-button");
-				button.manifest = `./${radio.value}-manifest.json`;
-
-				document.querySelectorAll(".info").forEach((info) => {
-					info.classList.add("hidden");
-				});
-				document
-					.querySelector(`.info.${radio.value}`)
-					.classList.remove("hidden");
-			})
-		);
-		document
-			.querySelector('input[name="type"]:checked')
-			.dispatchEvent(new Event("change"));
-	</script>
+  <div class="content">
+    <header>
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M22 9v11h-2V11H4v9H2V9l10-5 10 5zM5 12h14v2H5v-2zm0 3h14v2H5v-2zm0 3h14v2H5v-2z" />
+      </svg>
+      <div>
+        <h1>Web UI guide</h1>
+        <p>What everything on the ratgdo's own web page does. The same names are used in Home Assistant.</p>
+      </div>
+    </header>
+    <p>To open the page, enter the ratgdo's IP address in a browser on the same network. The page lists everything in
+      alphabetical order; what is there depends on your board and opener. A line under a name here says where to find
+      it, and no line means every ratgdo has it.</p>
+    <nav><a href="#door">Door</a> · <a href="#auto-close">Auto close</a> · <a href="#light">Light, remotes and wall control</a> · <a href="#encoder">Encoder</a> · <a href="#parking">Parking</a> · <a href="#wired">Wired inputs and outputs</a> · <a href="#device">Device and troubleshooting</a></nav>
+    <section id="door">
+      <h2>Door</h2>
+      <dl>
+        <div>
+          <dt>Door</dt>
+          <dd>The state of the door, with buttons to open (↑), stop (☐) and close (↓) it.</dd>
+        </div>
+        <div>
+          <dt>Toggle door</dt>
+          <dd>Works like the button on the wall: starts, stops or reverses the door, depending on what it is doing.</dd>
+        </div>
+        <div>
+          <dt>Obstruction</dt>
+          <dd><b>ON</b> while something blocks the obstruction sensors.</dd>
+        </div>
+        <div>
+          <dt>Opening duration</dt>
+          <dd>How long the door takes to open. Learned from the first full opening and used to work out the position. Set it to 0 to learn it again.</dd>
+        </div>
+        <div>
+          <dt>Closing duration</dt>
+          <dd>The same for closing.</dd>
+        </div>
+        <div>
+          <dt>Closing Delay <span class="tag">ratgdo32 disco</span></dt>
+          <dd>How long to wait, with the beeper sounding, before ratgdo closes the door. Up to 60 seconds.</dd>
+        </div>
+      </dl>
+    </section>
+    <section id="auto-close">
+      <h2>Auto close</h2>
+      <p>The opener's own close timer. If <b>Auto close state</b> stays <b>Unknown</b>, the opener does not have one and these controls do nothing. The <a href="https://github.com/ratgdo/esphome-ratgdo#auto-close">README</a> has more about it.</p>
+      <dl>
+        <div>
+          <dt>Auto close time <span class="tag">Security+ 2.0</span></dt>
+          <dd>How long the door stays open before the opener closes it, or <b>Off</b>. It can only be changed while the door is closed. <b>Other</b> means a different time was set elsewhere, such as at a wall control.</dd>
+        </div>
+        <div>
+          <dt>Auto close hold <span class="tag">Security+ 2.0</span></dt>
+          <dd>Turn on to keep the door open; turn off to let the timer run again.</dd>
+        </div>
+        <div>
+          <dt>Auto close state <span class="tag">Security+ 2.0</span></dt>
+          <dd>What the timer is doing: <b>Ready</b> (on, waiting for the door to open), <b>Counting</b>, <b>Holding</b>, <b>Closing alert</b> (beeping, about to close) or <b>Disabled</b>. <b>Init</b> shows after the opener restarts.</dd>
+        </div>
+        <div>
+          <dt>Auto close at <span class="tag">Security+ 2.0</span></dt>
+          <dd>When the door will close. Empty unless the timer is counting down.</dd>
+        </div>
+      </dl>
+    </section>
+    <section id="light">
+      <h2>Light, remotes and wall control</h2>
+      <dl>
+        <div>
+          <dt>Light <span class="tag">Security+ 1.0 and 2.0</span></dt>
+          <dd>The opener's light.</dd>
+        </div>
+        <div>
+          <dt>Lock remotes <span class="tag">Security+ 1.0 and 2.0</span></dt>
+          <dd><b>LOCKED</b> makes the opener ignore its wireless remotes; <b>UNLOCKED</b> lets them work. The ↑ button does nothing here.</dd>
+        </div>
+        <div>
+          <dt>Motion <span class="tag">Security+ 1.0 and 2.0</span></dt>
+          <dd><b>ON</b> for a few seconds when the wall control sees motion. On Security+ 1.0 it follows the light turning on. The ratgdo has no motion sensor of its own.</dd>
+        </div>
+        <div>
+          <dt>Button <span class="tag">Security+ 1.0 and 2.0</span></dt>
+          <dd><b>ON</b> while the door button on the wall control is pressed.</dd>
+        </div>
+        <div>
+          <dt>Learn <span class="tag">Security+ 2.0</span></dt>
+          <dd>Puts the opener in learn mode to pair a remote, like its learn button.</dd>
+        </div>
+        <div>
+          <dt>Paired Devices <span class="tag">Security+ 2.0</span></dt>
+          <dd>How many remotes, keypads, wall controls and accessories are paired with the opener.</dd>
+        </div>
+      </dl>
+    </section>
+    <section id="encoder">
+      <h2>Encoder</h2>
+      <dl>
+        <div>
+          <dt>Encoder <span class="tag">With encoder</span></dt>
+          <dd>The door's position, in encoder steps.</dd>
+        </div>
+        <div>
+          <dt>Encoder Calibration Reset <span class="tag">With encoder</span></dt>
+          <dd>Forgets the open and closed ends. Open and close the door fully once to learn them again.</dd>
+        </div>
+        <div>
+          <dt>Encoder Reverse <span class="tag">Dry contact with encoder</span></dt>
+          <dd>Turn on if open and closed are swapped.</dd>
+        </div>
+        <div>
+          <dt>Manually Operated <span class="tag">Security+ 1.0 and 2.0 with encoder</span></dt>
+          <dd><b>ON</b> after the door was moved by hand, until the opener next moves it.</dd>
+        </div>
+      </dl>
+    </section>
+    <section id="parking">
+      <h2>Parking</h2>
+      <dl>
+        <div>
+          <dt>Vehicle detected <span class="tag">ratgdo32 disco</span></dt>
+          <dd><b>ON</b> while something is closer than the distance target.</dd>
+        </div>
+        <div>
+          <dt>Vehicle arriving <span class="tag">ratgdo32 disco</span></dt>
+          <dd><b>ON</b> for a minute when a vehicle shows up around a door movement. The laser and LED come on with it.</dd>
+        </div>
+        <div>
+          <dt>Vehicle leaving <span class="tag">ratgdo32 disco</span></dt>
+          <dd><b>ON</b> for a minute when the vehicle goes away around a door movement.</dd>
+        </div>
+        <div>
+          <dt>Vehicle distance target <span class="tag">ratgdo32 disco</span></dt>
+          <dd>Set this a little above the distance to your parked car, in millimeters.</dd>
+        </div>
+        <div>
+          <dt>Vehicle distance actual <span class="tag">ratgdo32 disco</span></dt>
+          <dd>The distance measured right now.</dd>
+        </div>
+        <div>
+          <dt>Vehicle distance actual filtered <span class="tag">ratgdo32 disco</span></dt>
+          <dd>The shortest of the recent distances. Use it to find the value for the target.</dd>
+        </div>
+        <div>
+          <dt>LASER <span class="tag">ratgdo32 disco</span></dt>
+          <dd>The parking laser.</dd>
+        </div>
+        <div>
+          <dt>LED <span class="tag">ratgdo32 and ratgdo32 disco</span></dt>
+          <dd>The light on the board. On the disco it also comes on when a vehicle arrives.</dd>
+        </div>
+      </dl>
+    </section>
+    <section id="wired">
+      <h2>Wired inputs and outputs</h2>
+      <dl>
+        <div>
+          <dt>Dry contact open <span class="tag">Security+ 1.0 and 2.0, no encoder</span></dt>
+          <dd><b>ON</b> while the board's open input is connected to ground. Opens the door.</dd>
+        </div>
+        <div>
+          <dt>Dry contact close <span class="tag">Security+ 1.0 and 2.0, no encoder</span></dt>
+          <dd>The same for the close input. Closes the door. With both inputs on, the door toggles.</dd>
+        </div>
+        <div>
+          <dt>Dry contact light <span class="tag">Security+ 1.0 and 2.0, no encoder</span></dt>
+          <dd>The same for the light input. Toggles the light.</dd>
+        </div>
+        <div>
+          <dt>Open limit switch <span class="tag">Dry contact, no encoder</span></dt>
+          <dd><b>ON</b> while the limit switch at the open end is closed.</dd>
+        </div>
+        <div>
+          <dt>Close limit switch <span class="tag">Dry contact, no encoder</span></dt>
+          <dd><b>ON</b> while the limit switch at the closed end is closed.</dd>
+        </div>
+        <div>
+          <dt>Status door <span class="tag">ratgdo32 disco, Security+ 1.0 and 2.0</span></dt>
+          <dd>The board's door status output, on while the door is open. ratgdo sets it by itself.</dd>
+        </div>
+        <div>
+          <dt>Status obstruction <span class="tag">ratgdo32 disco, Security+ 1.0 and 2.0</span></dt>
+          <dd>The board's obstruction status output, on while the sensors are blocked. ratgdo sets it by itself.</dd>
+        </div>
+      </dl>
+    </section>
+    <section id="device">
+      <h2>Device and troubleshooting</h2>
+      <dl>
+        <div>
+          <dt>Firmware Version</dt>
+          <dd>The ESPHome version and when the firmware was built.</dd>
+        </div>
+        <div>
+          <dt>WiFi Signal <span class="tag">ratgdo32 and ratgdo32 disco</span></dt>
+          <dd>Signal strength. Closer to 0 is better.</dd>
+        </div>
+        <div>
+          <dt>Voltage <span class="tag">ratgdo32 disco</span></dt>
+          <dd>The supply voltage, for example of a backup battery.</dd>
+        </div>
+        <div>
+          <dt>Log level</dt>
+          <dd><b>Verbose</b> adds the messages to and from the opener to the log. Goes back to <b>Normal</b> after a restart.</dd>
+        </div>
+        <div>
+          <dt>Restart</dt>
+          <dd>Restarts the ratgdo.</dd>
+        </div>
+        <div>
+          <dt>Safe mode boot</dt>
+          <dd>Restarts with only WiFi and updates running. Use it if the ratgdo crashes before you can update it.</dd>
+        </div>
+        <div>
+          <dt>Motor <span class="tag">Security+ 2.0</span></dt>
+          <dd><b>ON</b> while the opener's motor runs. Not every opener reports it.</dd>
+        </div>
+        <div>
+          <dt>Openings <span class="tag">Security+ 2.0</span></dt>
+          <dd>How many times the opener has run, as counted by the opener.</dd>
+        </div>
+        <div>
+          <dt>Query status <span class="tag">Security+ 1.0 and 2.0</span></dt>
+          <dd>Asks the opener for its current state.</dd>
+        </div>
+        <div>
+          <dt>Query openings <span class="tag">Security+ 2.0</span></dt>
+          <dd>Asks the opener for the openings count.</dd>
+        </div>
+        <div>
+          <dt>Sync <span class="tag">Security+ 1.0 and 2.0</span></dt>
+          <dd>Connects to the opener again. Try this if it stops responding to the ratgdo.</dd>
+        </div>
+        <div>
+          <dt>Rolling code counter <span class="tag">Security+ 2.0</span></dt>
+          <dd>Goes up with every message to the opener, which ignores codes it has seen. Leave it alone.</dd>
+        </div>
+        <div>
+          <dt>Client ID <span class="tag">Security+ 1.0 and 2.0</span></dt>
+          <dd>The number that identifies this ratgdo to the opener. Leave it alone.</dd>
+        </div>
+      </dl>
+    </section>
+    <section id="screenshot">
+      <h2>What the page looks like</h2>
+      <picture>
+        <source srcset="./webui_dark.png" media="(prefers-color-scheme: dark)" />
+        <img src="./webui.png" alt="The web page of a Security+ 2.0 ratgdo, a table with a name, state and action for each entry" width="483" height="688" loading="lazy" />
+      </picture>
+    </section>
+    <footer>
+      <a href="./">Web installer</a> · <a href="https://github.com/ratgdo/esphome-ratgdo">GitHub</a> ·
+      <a href="https://esphome.io">ESPHome</a>
+    </footer>
+  </div>
 </body>
 
 </html>
