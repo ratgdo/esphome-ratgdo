@@ -29,10 +29,18 @@ BatteryState = ratgdo_ns.enum("BatteryState", is_class=True)
 BATTERY_STATE_PUBLISHER = cg.HubFunction(
     "battery_state", cg.void, [(BatteryState, "state")]
 )
-BatteryStateLabels = ratgdo_ns.BatteryStateLabels
-TtcStateLabels = ratgdo_ns.TtcStateLabels
 state_bytes = ratgdo_ns.state_bytes
-publish_ttc_state_unknown = ratgdo_ns.publish_ttc_state_unknown
+publish_state_unknown = ratgdo_ns.publish_state_unknown
+# Each state shown by name: its publisher, its labels and its name in the config dump. The type is
+# also the name of the hub's observable
+STATE_SENSORS = {
+    "ttc_state": (TTC_STATE_PUBLISHER, ratgdo_ns.TtcStateLabels, "TTC State"),
+    CONF_BATTERY_STATE: (
+        BATTERY_STATE_PUBLISHER,
+        ratgdo_ns.BatteryStateLabels,
+        "Battery State",
+    ),
+}
 # The whole TtcState or BatteryState byte; anything past the table shows Unknown
 STATE_FIELD = cg.RegisterField(register=0, mask=0x0F, on=())
 publish_ttc_close_at = ratgdo_ns.publish_ttc_close_at
@@ -87,33 +95,18 @@ async def to_code(config: ConfigType) -> None:
             hub, text_sensor.text_sensor_ns.log_text_sensor, "Auto Close At", var
         )
         return
-    if config[CONF_TYPE] == CONF_BATTERY_STATE:
-        text_sensor.add_table_on_change(
-            BATTERY_STATE_PUBLISHER,
-            hub,
-            var,
-            state_bytes(BATTERY_STATE_PUBLISHER.param("state")),
-            STATE_FIELD,
-            table=BatteryStateLabels,
-            fallback=0,
-        )
-        observe("battery_state")
-        add_entity_dump(
-            hub, text_sensor.text_sensor_ns.log_text_sensor, "Battery State", var
-        )
-        return
     # Published only when the state changes, from one static byte
-    state = TTC_STATE_PUBLISHER.param("state")
+    publisher, labels, name = STATE_SENSORS[config[CONF_TYPE]]
     text_sensor.add_table_on_change(
-        TTC_STATE_PUBLISHER,
+        publisher,
         hub,
         var,
-        state_bytes(state),
+        state_bytes(publisher.param("state")),
         STATE_FIELD,
-        table=TtcStateLabels,
+        table=labels,
         fallback=0,
     )
     # Unknown at boot; the first report still publishes, the change tracker starts unset
-    ENTITY_SETUP.add(hub, publish_ttc_state_unknown(sensor))
-    observe("ttc_state")
-    add_entity_dump(hub, text_sensor.text_sensor_ns.log_text_sensor, "TTC State", var)
+    ENTITY_SETUP.add(hub, publish_state_unknown.template(labels)(sensor))
+    observe(config[CONF_TYPE])
+    add_entity_dump(hub, text_sensor.text_sensor_ns.log_text_sensor, name, var)

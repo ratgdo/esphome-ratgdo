@@ -20,6 +20,9 @@ def test_battery_calls(tmp_path: Path) -> None:
     assert "hub->set_battery_state_publisher(esphome__hub__battery_state_fn);" in main
     assert "ratgdo::BatteryStateLabels" in main
     assert "ratgdo::state_bytes(" in main
+    assert (
+        "ratgdo::publish_state_unknown<ratgdo::BatteryStateLabels>(::battery);" in main
+    )
 
 
 @pytest.mark.parametrize(

@@ -352,8 +352,9 @@ public:
     void set_paired_devices_keypads_publisher(void (*fn)(uint8_t)) { this->subscribe_deferred_(this->paired_keypads, scheduler_ids::DEFER_PAIRED_KEYPADS, fn); }
     void set_paired_devices_wall_controls_publisher(void (*fn)(uint8_t)) { this->subscribe_deferred_(this->paired_wall_controls, scheduler_ids::DEFER_PAIRED_WALL_CONTROLS, fn); }
     void set_paired_devices_accessories_publisher(void (*fn)(uint8_t)) { this->subscribe_deferred_(this->paired_accessories, scheduler_ids::DEFER_PAIRED_ACCESSORIES, fn); }
-    // TTC state text sensor and hold switch, the same way
+    // Battery state text sensor, the same way
     void set_battery_state_publisher(void (*fn)(BatteryState)) { this->subscribe_deferred_(this->battery_state, scheduler_ids::DEFER_BATTERY_STATE, fn); }
+    // TTC state text sensor and hold switch, the same way
     void set_ttc_state_publisher(void (*fn)(TtcState)) { this->subscribe_deferred_(this->ttc_state, scheduler_ids::DEFER_TTC_STATE, fn); }
     // TTC limit sensor and auto close time select, and the "Auto close at" text sensor, the same way
     void set_ttc_limit_publisher(void (*fn)(uint16_t)) { this->subscribe_deferred_(this->ttc_limit, scheduler_ids::DEFER_TTC_LIMIT, fn); }
