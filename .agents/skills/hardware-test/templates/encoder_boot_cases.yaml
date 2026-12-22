@@ -53,7 +53,7 @@ script:
             - delay: !lambda |-
                 const int left = abs(to - id(boot_door));
                 const bool end = to == 0 || to == 36;
-                return end && left > 0 && left < FAKE_ENC_SOFT_STEPS ? FAKE_ENC_SOFT_GAPS_MS[FAKE_ENC_SOFT_STEPS - left] : 150;
+                return end && left > 0 && left <= FAKE_ENC_SOFT_STEPS ? FAKE_ENC_SOFT_GAPS_MS[FAKE_ENC_SOFT_STEPS - left] : 150;
       - delay: 12s
       - script.execute: {id: boot_snap, tag: moved}
   - id: boot_cases

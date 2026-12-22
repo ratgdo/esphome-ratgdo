@@ -7,7 +7,7 @@ scripts' timestamps, the source line number of the tag and the device's own `[mi
 message. Wi-Fi, safe_mode and slow-loop warnings are left out. Durations ("497 ms") count as equal within
 --ms (50) of each other. --mask blanks more, such as an estimated position (`--mask 'pos=[0-9.]+'`). --end
 names the line that a finished run logs last; a capture without it was cut off, so what it does not show
-proves nothing.
+proves nothing. The drivers append their timelines: only the last run in a file counts.
 
 Exit 0 when the lines are the same, 1 when they differ, 2 when a capture is unreadable, empty or cut off.
 """
@@ -27,7 +27,9 @@ DEFAULT_ONLY = (
 NOISE = re.compile(r"\[wifi|\[safe_mode|\]: wifi |took a long time")
 MS = re.compile(r"\b(\d+)(?= ms\b)")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
-STAMP = re.compile(r"^\s*\[?\d\d:\d\d:\d\d(?:\.\d+)?\]?\s*")
+# The clock of a capture or timeline, or secplus2_encoder.py's Unix time
+STAMP = re.compile(r"^\s*(?:\[?\d\d:\d\d:\d\d(?:\.\d+)?\]?|\d{9,}\.\d{3}(?=\s))\s*")
+RUN_START = re.compile(r"\bRUN START$")
 LINE_NUMBER = re.compile(r"(\[[A-Z]\]\[[\w.\-]+):\d+\]")
 MILLIS = re.compile(r"(\[[A-Z]\]\[[\w.\-]+\]:\s*)\[\d+\]\s*")
 
@@ -47,6 +49,10 @@ def read(path: Path, only: re.Pattern, end: re.Pattern, masks) -> list[str]:
     except OSError as err:
         fail(f"{path}: {err.strerror}")
     lines = text.splitlines()
+    start = max(
+        (i for i, line in enumerate(lines) if RUN_START.search(line)), default=0
+    )
+    lines = lines[start:]
     if not any(end.search(line) for line in lines):
         fail(f"{path}: cut off, no line matches the end marker")
     kept = [

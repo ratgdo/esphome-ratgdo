@@ -13,7 +13,7 @@ on the PR and compare the timelines too.
 
 A state change counts from the fake's own "status set to" line, not from when this script sent it: the
 commands start once the fake has answered a query with the starting state, and a state that reaches the
-fake later than LATE seconds after its toggle makes the run incomplete, since ratgdo stops waiting at 2 s.
+fake later than LATE seconds after its toggle, by the fake's own clock, makes the run incomplete, since ratgdo stops waiting at 2 s.
 
 A command's delay can wait for an event instead of the clock: "T2+0.3" is 0.3 s after the fake heard
 the second toggle, "DCLOSING+0.1" is 0.1 s after ratgdo logged Door state=CLOSING. With the reply mode
@@ -26,7 +26,6 @@ import argparse
 import asyncio
 import contextlib
 import re
-import time
 from typing import NamedTuple
 
 from _api import (
@@ -192,7 +191,7 @@ async def run(args: argparse.Namespace, ev) -> None:
     # that it reads only once ("Door maybe") does not become its state
     decoded = {"state": None, "read": None}
     seen = []  # every "Door state=" ratgdo logged, in order
-    applied = []  # every status byte the fake logged as taken, in order
+    applied = []  # (status byte, the fake's ms) of each status it logged as taken, in order
     answered = []  # the status bytes the fake answered queries with since it last took a new one
 
     async def wait_until(done, seconds) -> bool:
@@ -210,9 +209,17 @@ async def run(args: argparse.Namespace, ev) -> None:
         """Give the fake a new status and wait until it logs that it took it."""
         at = len(applied)
         await execute(fake, set_status, {"door": CODES[state]})
-        if not await wait_until(lambda: CODES[state] in applied[at:], APPLY_WAIT):
-            problems.append(f"the fake never logged that it took {state}")
-        elif toggled_at is not None and (took := time.monotonic() - toggled_at) > LATE:
+
+        def taken():
+            return [ms for code, ms in applied[at:] if code == CODES[state]]
+
+        if not await wait_until(taken, APPLY_WAIT):
+            problems.append(
+                f"the fake never logged that it took {state} (or it runs an older template)"
+            )
+        elif toggled_at is not None and (
+            (took := (taken()[0] - toggled_at) / 1000) > LATE
+        ):
             problems.append(
                 f"the fake took {state} {took:.1f} s after its toggle, too close to ratgdo's 2 s wait"
             )
@@ -241,8 +248,7 @@ async def run(args: argparse.Namespace, ev) -> None:
             door["timer"].cancel()
         door["timer"] = background(travel())
 
-    async def on_toggle(press):
-        toggled_at = time.monotonic()
+    async def on_toggle(press, toggled_at):
         if not reply:
             ev(f"FAKE toggle ignored (state {door['state']})")
             return
@@ -271,15 +277,15 @@ async def run(args: argparse.Namespace, ev) -> None:
         if m := re.search(r"0x38 -> door 0x([0-9A-F]{2})", t):
             answered.append(int(m.group(1), 16))
             changed.set()
-        if m := re.search(r"status set to 0x([0-9A-F]{2})", t):
-            applied.append(int(m.group(1), 16))
+        if m := re.search(r"status set to 0x([0-9A-F]{2}) at (\d+) ms", t):
+            applied.append((int(m.group(1), 16), int(m.group(2))))
             answered.clear()
             changed.set()
-        if "rx 0x30" in t:
+        if m := re.search(r"rx 0x30 at (\d+) ms", t):
             toggles[0] += 1
             changed.set()
             ev(f"LINE toggle press (0x30) #{toggles[0]}")
-            background(on_toggle(toggles[0]))
+            background(on_toggle(toggles[0], int(m.group(1))))
         elif re.search(r"rx 0x3[1-7]", t):
             ev("LINE " + t.split("]: ", 1)[-1])
 

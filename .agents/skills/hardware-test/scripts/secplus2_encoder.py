@@ -1242,14 +1242,14 @@ class Run:
             raise SetupError("could not reset to CLOSED at the closed end")
 
     async def guarded(self, name: str, case) -> None:
-        """Run case(); a SetupError, an API error or no verdict makes it INVALID (an error is only noted
-        when its verdict is already out)."""
+        """Run case(); a SetupError, an API error or no verdict makes it INVALID, also when its verdict is
+        already out: what was left of the case did not run."""
         m, before = len(self.events), len(self.verdicts)
         try:
             await case()
         except (SetupError, APIConnectionError) as err:
             if self.has(m, "H", rf"VERDICT {re.escape(name)}[ :]"):
-                self.mark(f"{name}: setup failed after the verdict ({err})")
+                self.verdict(name, m, None, f"setup failed after the verdict ({err})")
             else:
                 if not self.has(m, "H", rf"^CASE {re.escape(name)}( |$)"):
                     # failed before the case's mark: `view OUT name` needs one
@@ -2002,6 +2002,7 @@ class Run:
 async def run(args: argparse.Namespace) -> None:
     r = Run(args)
     try:
+        r.mark("RUN START")  # capture_diff.py reads an appended file from its last one
         with end_line(r.mark):
             await run_cases(r, args)
     finally:

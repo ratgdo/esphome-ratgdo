@@ -364,8 +364,8 @@ def test_a_setup_error_makes_the_case_invalid(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "VERDICT m1: INVALID" in out
     assert "(could not reset to CLOSED at the closed end)" in out
-    assert out.count("VERDICT c1:") == 1
-    assert "c1: setup failed after the verdict (A not connected" in out
+    assert "setup failed after the verdict (A not connected" in out
+    assert run.verdicts == [("m1", "INVALID"), ("c1", "PASS"), ("c1", "INVALID")]
 
 
 def test_known_min_cal_and_closed_end_follow_the_direction():
@@ -1556,10 +1556,7 @@ def test_a_flip_drops_the_ends_before_anything_can_raise(
     assert run.closed_end is None
     if fails_at == "close":
         # the case's own error, not a restore's, is what the verdict names
-        assert (
-            "c3: setup failed after the verdict (A not connected for cover close)"
-            in out
-        )
+        assert "setup failed after the verdict (A not connected for cover close)" in out
         assert notes == []
     elif fails_at == "restore":
         assert "restoring the fake's set_react_ms" in out

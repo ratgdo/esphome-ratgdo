@@ -36,13 +36,14 @@ async def connect(
     """Connect and log in, retrying once a second while the device boots, for `timeout` seconds.
 
     The limit is time, not tries: one try against a device that accepts and never answers takes up to a
-    minute itself."""
+    minute itself, and is cut short at the limit."""
     error: Exception | None = None
     end = time.monotonic() + timeout
     while error is None or time.monotonic() < end:
         try:
-            client = APIClient(host, 6053, None, noise_psk=key)
-            await client.connect(login=True, on_stop=on_stop)
+            async with asyncio.timeout(end - time.monotonic()):
+                client = APIClient(host, 6053, None, noise_psk=key)
+                await client.connect(login=True, on_stop=on_stop)
             return client
         except PERMANENT as err:
             raise SystemExit(f"could not connect to {host}: {err!r}") from None
@@ -120,5 +121,6 @@ def timeline(path):
                 out.write(line + "\n")
                 out.flush()
 
+        ev("RUN START")  # capture_diff.py reads an appended file from its last one
         with end_line(ev):
             yield ev

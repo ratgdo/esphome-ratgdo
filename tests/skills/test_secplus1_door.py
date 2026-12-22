@@ -18,6 +18,11 @@ def log(text: str) -> SimpleNamespace:
     return SimpleNamespace(message=text.encode())
 
 
+def ms() -> int:
+    """The fake opener's clock."""
+    return int(time.monotonic() * 1000)
+
+
 class FakeOpener:
     """The fake opener's API: a set_status action, and log lines for what it hears on the line."""
 
@@ -35,7 +40,9 @@ class FakeOpener:
     async def execute_service(self, svc, values):
         self.statuses.append(values["door"])
         if self.takes_status:
-            self.log_cb(log(f"[I][fake:058]: status set to 0x{values['door']:02X}"))
+            self.log_cb(
+                log(f"[I][fake:058]: status set to 0x{values['door']:02X} at {ms()} ms")
+            )
             self.answer(values["door"])
 
     def answer(self, status):
@@ -48,7 +55,7 @@ class FakeOpener:
         self.log_cb = cb
         self.answer(0x05)
         if self.hears_toggle:
-            cb(log("[I][fake:070]: rx 0x30"))
+            cb(log(f"[I][fake:070]: rx 0x30 at {ms()} ms"))
 
     async def disconnect(self):
         pass
@@ -590,7 +597,7 @@ class FakeOpenerHearsToggles(FakeOpener):
         super().__init__(hears_toggle=False)
 
     def press(self):
-        self.log_cb(log("[I][fake:070]: rx 0x30"))
+        self.log_cb(log(f"[I][fake:070]: rx 0x30 at {ms()} ms"))
 
 
 class FakeRatgdoToggles(FakeRatgdo):

@@ -171,3 +171,37 @@ def test_stopping_a_build_stops_its_compile(bench):
     assert script.wait(timeout=20) == 143
     with pytest.raises(ProcessLookupError):
         os.kill(int(pid.read_text()), signal.SIGCONT)
+
+
+def test_two_configs_with_one_name_are_refused(bench):
+    (bench.path / "other").mkdir()
+    for folder in (bench.path, bench.path / "other"):
+        (folder / "image.yaml").write_text("good")
+    code, _ = bench(
+        "build", str(bench.path / "image.yaml"), str(bench.path / "other/image.yaml")
+    )
+    assert "share a file name" in code
+    assert not (bench.path / "out/image.result").exists()
+
+
+def test_a_second_step_of_an_image_keeps_the_first_capture(bench):
+    bench.build(image="good")
+    code, _ = bench.chain("image:1", "image:1", end="^.*ROWS DONE$")
+    assert code == 0
+    assert (bench.path / "out/image.txt").exists()
+    assert (bench.path / "out/image-2.txt").exists()
+
+
+def test_a_timed_out_command_leaves_no_worker(tmp_path):
+    worker = "import time; time.sleep(60)"
+    parent = f"import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', {worker!r}]); print(p.pid, flush=True); p.wait()"
+    log = tmp_path / "log"
+    with pytest.raises(RuntimeError, match="timeout"):
+        chain.call([sys.executable, "-c", parent], log, 1, "flash")
+    pid = int(log.read_text().split()[-1])
+    for _ in range(50):
+        stat = Path(f"/proc/{pid}/stat")
+        if not stat.exists() or stat.read_text().split()[2] == "Z":
+            return
+        time.sleep(0.05)
+    pytest.fail("the worker still runs")

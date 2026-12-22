@@ -49,7 +49,8 @@ api:
       then:
         - lambda: |-
             id(door_status) = door;
-            ESP_LOGI("fake", "status set to 0x%02X", door);
+            // with the fake's own clock: its log lines can arrive seconds late
+            ESP_LOGI("fake", "status set to 0x%02X at %u ms", door, (unsigned) millis());
     # Act as a 0x37 wall panel: poll 37 40 53 3A 39 every 1.3 s (with the opener's answers) and
     # leave ratgdo's 0x38 status queries unanswered, as captured in ratgdo/esphome-ratgdo#723
     - action: set_panel_0x37
@@ -148,7 +149,7 @@ interval:
             } else if (b == 0x3A) {
               id(line).write_byte(id(light_status));
             } else {
-              ESP_LOGI("fake", "rx 0x%02X", b);
+              ESP_LOGI("fake", "rx 0x%02X at %u ms", b, (unsigned) millis());
             }
           }
   # The 0x37 panel's poll cycle and the opener's answers: 37->02, 40->00 (80 while the motor runs),

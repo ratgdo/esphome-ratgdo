@@ -10,8 +10,8 @@ A build that starts to download a library is stopped and counts as failed: seed 
 
 run takes STEPs as NAME:SECONDS, or erase:NAME:SECONDS to erase the flash first. Each step waits for its own
 image's result, up to --wait seconds, so start `build` first: it clears the old results at once. The step
-then flashes that image over PORT, resets the board and captures SECONDS of serial into DIR/NAME.txt with the
-ESPHome hardware test skill's serial_capture.py. A failed build, flash or capture, or a capture without a
+then flashes that image over PORT, resets the board and captures SECONDS of serial into DIR/NAME.txt (NAME-2.txt
+for its second step) with the ESPHome hardware test skill's serial_capture.py. A failed build, flash or capture, or a capture without a
 line matching --end, fails that step only. A second chain on the same port is refused.
 
 Both exit 0 only when every image or step went through, and name the ones that did not.
@@ -59,29 +59,34 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+@contextlib.contextmanager
+def started(command: list[str], out):
+    """The command in its own process group, all of it stopped on the way out: a worker it left behind
+    would keep the port."""
+    process = subprocess.Popen(
+        command, stdout=out, stderr=subprocess.STDOUT, start_new_session=True
+    )
+    try:
+        yield process
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGTERM)
+        process.wait()
+
+
 def compile_one(command: list[str], log: Path, allow_downloads: bool) -> None:
     """Run a compile into log; RuntimeError when it fails, or starts a download and is stopped."""
-    with open(log, "wb") as out:
-        process = subprocess.Popen(
-            command, stdout=out, stderr=subprocess.STDOUT, start_new_session=True
-        )
-        try:
-            while True:
-                code = process.poll()
-                if not allow_downloads and DOWNLOAD.search(
-                    log.read_text(errors="replace")
-                ):
-                    raise RuntimeError("it started a download")
-                if code:
-                    raise RuntimeError(f"rc={code}")
-                if code == 0:
-                    return
-                with contextlib.suppress(subprocess.TimeoutExpired):
-                    process.wait(timeout=POLL)
-        finally:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGTERM)
-            process.wait()
+    with open(log, "wb") as out, started(command, out) as process:
+        while True:
+            code = process.poll()
+            if not allow_downloads and DOWNLOAD.search(log.read_text(errors="replace")):
+                raise RuntimeError("it started a download")
+            if code:
+                raise RuntimeError(f"rc={code}")
+            if code == 0:
+                return
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=POLL)
 
 
 def built_image(config: Path) -> Path:
@@ -93,6 +98,10 @@ def built_image(config: Path) -> Path:
 def build(args: argparse.Namespace) -> list[str]:
     args.dir.mkdir(parents=True, exist_ok=True)
     configs = [config.resolve(strict=True) for config in args.configs]
+    if len({config.stem for config in configs}) < len(configs):
+        raise SystemExit(
+            "two configs share a file name, and so their results; rename one"
+        )
     for config in configs:
         (args.dir / f"{config.stem}.result").unlink(missing_ok=True)
     failed = []
@@ -141,34 +150,32 @@ def call(command: list[str], log: Path, timeout: float, what: str) -> None:
     with open(log, "ab") as out:
         out.write(f"== {what}\n".encode())
         out.flush()
-        try:
-            code = subprocess.run(
-                command,
-                check=False,
-                stdout=out,
-                stderr=subprocess.STDOUT,
-                timeout=timeout,
-            ).returncode
-        except subprocess.TimeoutExpired:
-            code = "timeout"
+        with started(command, out) as process:
+            try:
+                code = process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                code = "timeout"
     if code != 0:
         raise RuntimeError(f"{what} failed (rc={code}, see {log})")
 
 
-def run_step(args: argparse.Namespace, erase: bool, name: str, seconds: int) -> None:
+def run_step(
+    args: argparse.Namespace, erase: bool, name: str, seconds: int, label: str
+) -> None:
     result = wait_for_image(args.dir, name, args.wait)
-    log = args.dir / f"{name}-flash.log"
+    log = args.dir / f"{label}-flash.log"
     log.unlink(missing_ok=True)
     if erase:
         esptool = [sys.executable, "-m", "esptool", "--port", args.port, "erase-flash"]
         call(esptool, log, 300, "erase")
     upload = [*shlex.split(args.esphome), "upload", result["config"]]
     call([*upload, "--device", args.port], log, 600, "flash")
-    capture = args.dir / f"{name}.txt"
+    capture = args.dir / f"{label}.txt"
     capture.unlink(missing_ok=True)
     command = [sys.executable, args.capture, args.port, str(seconds), str(capture)]
     call([*command, "--reset"], log, seconds + 60, "capture")
-    if args.end and not args.end.search(capture.read_text(errors="replace")):
+    lines = capture.read_text(errors="replace").splitlines()
+    if args.end and not any(args.end.search(line) for line in lines):
         raise RuntimeError(f"INCOMPLETE, no line in {capture} matches the end marker")
 
 
@@ -181,14 +188,21 @@ def run(args: argparse.Namespace) -> list[str]:
     # By the real device: two links to one port must not get two locks
     port = Path(args.port).resolve(strict=True)
     failed = []
+    labels = []
     with locked(LOCKS / f"bench-{port.name}.lock", wait=False):
         for erase, name, seconds in steps:
+            # An image's second step keeps the first one's files: NAME-2
+            label, n = name, 1
+            while label in labels:
+                n += 1
+                label = f"{name}-{n}"
+            labels.append(label)
             try:
-                run_step(args, erase, name, seconds)
-                say(f"step {name} finished")
+                run_step(args, erase, name, seconds, label)
+                say(f"step {label} finished")
             except (OSError, RuntimeError) as err:
-                say(f"step {name} FAILED: {err}")
-                failed.append(name)
+                say(f"step {label} FAILED: {err}")
+                failed.append(label)
     return failed
 
 

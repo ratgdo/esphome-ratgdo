@@ -77,3 +77,15 @@ def test_mask_blanks_an_estimate(diff):
     a = RUN + "[21:22:21][I][fk:1]: SNAP pos=0.51 op=0\n"
     assert diff(a, a.replace("0.51", "0.53"))[0] == 1
     assert diff(a, a.replace("0.51", "0.53"), "--mask", "pos=[0-9.]+")[0] == 0
+
+
+def test_an_earlier_run_in_the_file_does_not_finish_the_last_one(diff):
+    first = "09:00:00.000 RUN START\n" + RUN
+    cut = first + "09:05:00.000 RUN START\n" + RUN[: RUN.index("[21:22:20]")]
+    assert diff(cut, cut)[0] == 2
+    assert diff(first.replace("=CLOSED", "=OPEN") + first, RUN)[0] == 0
+
+
+def test_unix_timestamps_do_not_count(diff):
+    a = "1766397600.123 A LOG [D][ratgdo:060]: Door state=OPEN\n1766397601.123 H MARK END\n"
+    assert diff(a, a.replace("17663976", "17663999"), end="END")[0] == 0

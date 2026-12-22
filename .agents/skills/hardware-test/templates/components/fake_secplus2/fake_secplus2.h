@@ -42,6 +42,11 @@ enum TtcState : uint8_t { TTC_COUNTING = 0x02,
     TTC_CLOSING_ALERT = 0x0b,
     TTC_READY = 0x0c };
 
+struct SavedDoor {
+    int32_t pos_ms;
+    uint32_t door;
+};
+
 class FakeSecplus2 : public Component {
 public:
     void set_pins(int tx, int rx)
