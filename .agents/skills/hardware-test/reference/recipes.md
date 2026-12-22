@@ -602,8 +602,9 @@ pulse counter on the same pin proves none was lost) and can play the fake Securi
   edge, which looks like a recorder that does not answer.
 - **Check the wiring by measurement**, driving each pin and reading the other end; labels misread by one
   pin have the capture watching the wrong wire.
-- **Power-on, a software restart and the restart after an OTA are three cases.** Prove a power-on really
-  cut the power (a marker in RTC memory is gone) and count boots, so an extra reset is not missed.
+- **Power-on, a software restart and the restart after an OTA are three cases.** Add
+  `templates/boot_proof.yaml` to prove that a power-on really cut the power and to count boots ("Power-on"
+  above, with its ESP32 limit), so an extra reset is not missed.
 - **Reference values** on a bare ESP8266 with TX on GPIO5: the preamble is 1.30 ms HIGH and a bit
   104 µs. Before ratgdo/esphome-ratgdo#899 the early pin setup drove TX HIGH for 5.17 ms at every boot
   of a v2.5 build; since #899 nothing drives it before the UART setup, about 80 ms after the clock starts.

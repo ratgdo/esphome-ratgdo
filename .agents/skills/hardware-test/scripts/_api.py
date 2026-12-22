@@ -79,11 +79,11 @@ async def execute(client: APIClient, service, values: dict) -> None:
 
 
 class RunFailed(SystemExit):
-    """A run that ended with a result of its own that is not a pass: exit code 1, `end` follows "END "."""
+    """A run that ended with a result of its own that is not a pass: exit code 1, "END <word>: <why>"."""
 
-    def __init__(self, end: str) -> None:
+    def __init__(self, why: str, word: str = "incomplete") -> None:
         super().__init__(1)
-        self.end = end
+        self.end = f"{word}: {why}"
 
 
 @contextlib.contextmanager
@@ -106,3 +106,19 @@ def stamp() -> str:
         time.strftime("%H:%M:%S", time.localtime(now))
         + f".{int(now * 1000) % 1000:03d}"
     )
+
+
+@contextlib.contextmanager
+def timeline(path):
+    """The run's ev(): prints a line with its time and appends it to path, if given; closes with end_line()."""
+    with open(path, "a") if path else contextlib.nullcontext() as out:
+
+        def ev(msg: str) -> None:
+            line = f"{stamp()} {msg}"
+            print(line, flush=True)
+            if out:
+                out.write(line + "\n")
+                out.flush()
+
+        with end_line(ev):
+            yield ev

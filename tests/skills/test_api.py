@@ -81,7 +81,7 @@ def test_a_silent_device_ends_at_the_deadline(monkeypatch):
         (APIConnectionError("dropped"), "END incomplete: cut off by APIConnection"),
         (SystemExit("lost before 'close'"), "END incomplete: cut off by SystemExit"),
         (SystemExit(1), "END incomplete: cut off by SystemExit(1)"),
-        (_api.RunFailed("FAIL: 1 toggle"), "END FAIL: 1 toggle"),
+        (_api.RunFailed("1 toggle", word="FAIL"), "END FAIL: 1 toggle"),
     ],
 )
 def test_a_run_that_raises_ends_with_one_end_line(error, end):
@@ -93,4 +93,4 @@ def test_a_run_that_raises_ends_with_one_end_line(error, end):
 
 
 def test_a_failed_run_exits_1():
-    assert _api.RunFailed("incomplete: x").code == 1
+    assert _api.RunFailed("x").code == 1

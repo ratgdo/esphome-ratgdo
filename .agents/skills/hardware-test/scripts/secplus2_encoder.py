@@ -153,6 +153,8 @@ SETTLED_UPTIME = 70
 
 # restore_fake's step that turns the fake's door answers back on
 AUTO_ON = ("set_auto", {"enabled": True})
+# Cases that only set something up and give no verdict
+HELPER = re.compile(r"query|restart|sleep.*")
 
 
 class SetupError(Exception):
@@ -1240,9 +1242,9 @@ class Run:
             raise SetupError("could not reset to CLOSED at the closed end")
 
     async def guarded(self, name: str, case) -> None:
-        """Run case(); a SetupError or an API error makes it INVALID (or is noted, when its verdict is
-        already out)."""
-        m = len(self.events)
+        """Run case(); a SetupError, an API error or no verdict makes it INVALID (an error is only noted
+        when its verdict is already out)."""
+        m, before = len(self.events), len(self.verdicts)
         try:
             await case()
         except (SetupError, APIConnectionError) as err:
@@ -1258,6 +1260,9 @@ class Run:
                 await asyncio.sleep(2)
                 await self.a.wait_connected()
                 await self.b.wait_connected()
+        else:
+            if len(self.verdicts) == before and not HELPER.fullmatch(name):
+                self.verdict(name, m, None, "(the case gave no verdict)")
 
     def verdict(
         self,
@@ -1795,13 +1800,7 @@ class Run:
         self.mark(f"CASE {name} setup off_steps={off_steps} saved={saved}")
         if saved:
             if self.cal is None:
-                self.verdict(
-                    name,
-                    len(self.events),
-                    None,
-                    "(no calibrated range; run calib first)",
-                )
-                return
+                raise SetupError("no calibrated range; run calib first")
             if min_cal is None:
                 min_cal = known_min_cal(self.closed_dir)
             low, high, last = saved_count(self.cal, self.closed_dir, off_steps)
@@ -1836,13 +1835,9 @@ class Run:
                 "ok": 1,
             }
             if got != want:
-                self.verdict(
-                    name,
-                    len(self.events),
-                    None,
-                    f"(set_saved_encoder not confirmed: got {got}, want {want})",
+                raise SetupError(
+                    f"set_saved_encoder not confirmed: got {got}, want {want}"
                 )
-                return
             await asyncio.sleep(1.5)
             self.mark(
                 f"{name}: saved min={low} max={high} last={last} min_cal={min_cal}"
@@ -2046,29 +2041,22 @@ async def run_cases(r: Run, args: argparse.Namespace) -> None:
     await run_list(r, args.cases)
 
 
-# Cases that only set something up and give no verdict
-HELPER = re.compile(r"query|restart|sleep.*")
-
-
 async def run_list(r: Run, cases: list[str]) -> None:
     """The cases in order; exit 1 unless every verdict is PASS, naming the cases a cut-off run never finished."""
     for i, case in enumerate(cases):
-        before = len(r.verdicts)
         try:
             await r.run_case(case)
         except BaseException:
             r.mark(f"never finished: {' '.join(cases[i:])}")
             raise
-        if len(r.verdicts) == before and not HELPER.fullmatch(case):
-            r.verdicts.append((case, "no verdict"))
     bad = [f"{name}={word}" for name, word in r.verdicts if word != "PASS"]
     await asyncio.sleep(1)
     if bad:
         # INVALID proves nothing either way, so a run with no FAIL among its verdicts is incomplete
         failed = any(word == "FAIL" for _, word in r.verdicts)
-        raise RunFailed(f"{'FAIL' if failed else 'incomplete'}: {' '.join(bad)}")
+        raise RunFailed(" ".join(bad), word="FAIL" if failed else "incomplete")
     if not r.verdicts:
-        raise RunFailed("incomplete: no case gave a verdict")
+        raise RunFailed("no case gave a verdict")
     r.mark(f"END {len(r.verdicts)} verdicts, all PASS")
 
 

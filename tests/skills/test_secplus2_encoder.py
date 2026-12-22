@@ -1447,7 +1447,8 @@ def test_a_failed_saved_boot_keeps_partial_cal(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(run, "wait_for", nothing)
     monkeypatch.setattr(run.a, "action", nothing)  # set_saved_encoder never confirms
     monkeypatch.setattr(run.b, "action", nothing)
-    asyncio.run(run.boot_case("boot3a", **drv.boot_case_args("boot3a")))
+    args = drv.boot_case_args("boot3a")
+    asyncio.run(run.guarded("boot3a", lambda: run.boot_case("boot3a", **args)))
     run.f.close()
     assert "VERDICT boot3a: INVALID" in capsys.readouterr().out
     run.load()
@@ -1976,8 +1977,22 @@ def test_the_closed_case_gives_a_verdict(tmp_path, capsys, monkeypatch, case, wo
     assert any("VERDICT closed" in line for line in drv.case_timeline(lines, "closed"))
 
 
+@pytest.mark.parametrize(
+    ("name", "verdicts"), [("c1", [("c1", "INVALID")]), ("query", [])]
+)
+def test_a_case_without_a_verdict_is_invalid(tmp_path, name, verdicts):
+    run = new_run(tmp_path)
+
+    async def silent():
+        return None
+
+    asyncio.run(run.guarded(name, silent))
+    run.f.close()
+    assert run.verdicts == verdicts
+
+
 def run_verdicts(tmp_path, monkeypatch, cases):
-    """run_list() over cases that give the verdict they name; "drop" raises, "silent" and helpers give none. Returns (exit code, log)."""
+    """run_list() over cases that give the verdict they name; "drop" raises, helpers give none. Returns (exit code, log)."""
     run = new_run(tmp_path)
 
     async def run_case(case):
@@ -2011,7 +2026,6 @@ def run_verdicts(tmp_path, monkeypatch, cases):
         (["invalid", "fail"], 1, "END FAIL: invalid=INVALID fail=FAIL"),
         (["invalid", "pass"], 1, "END incomplete: invalid=INVALID"),
         (["pass", "restart", "sleep5"], 0, "END 1 verdicts, all PASS"),
-        (["pass", "silent"], 1, "END incomplete: silent=no verdict"),
         (["query"], 1, "END incomplete: no case gave a verdict"),
         (["pass", "drop", "pass"], 1, "END incomplete: cut off by OSError"),
     ],

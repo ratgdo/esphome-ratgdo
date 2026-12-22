@@ -27,16 +27,16 @@ import asyncio
 import contextlib
 import re
 import time
+from typing import NamedTuple
 
 from _api import (
     RunFailed,
     connect,
     door_command,
     door_state,
-    end_line,
     execute,
     log_text,
-    stamp,
+    timeline,
 )
 from aioesphomeapi import LogLevel
 
@@ -49,62 +49,57 @@ CODES = {
 }
 TRAVEL = 8.0
 
+
+class Scenario(NamedTuple):
+    start: str
+    closing_model: str  # what a toggle does to a closing door: stop or reverse
+    reply: bool | str  # to toggles: True, False or "lag2"
+    commands: list  # (delay in seconds or a trigger, HA command)
+    # (toggles the fake hears, the door's end state) on current main: comparing two builds alone passes
+    # when both are wrong the same way
+    expected: tuple[int, str]
+    # Commands (by index) that log no Door action line by design
+    silent: frozenset[int] = frozenset()
+    # (command index, state) that ratgdo must not have read, even once, when it acts on the command
+    before_read: tuple[int, str] | None = None
+
+
 SCENARIOS = {
-    # name: (start state, closing toggle model, reply to toggles, [(delay s, HA command)],
-    #        (toggles the fake hears, the door's end state) on current main)
-    # Comparing two builds alone passes when both are wrong the same way
-    "open_from_stopped": ("STOPPED", "stop", True, [(3, "open")], (3, "OPEN")),
-    "stop_while_closing": (
-        "OPEN",
-        "reverse",
-        True,
-        [(3, "close"), (6, "stop")],
-        (3, "STOPPED"),
+    "open_from_stopped": Scenario("STOPPED", "stop", True, [(3, "open")], (3, "OPEN")),
+    "stop_while_closing": Scenario(
+        "OPEN", "reverse", True, [(3, "close"), (6, "stop")], (3, "STOPPED")
     ),
-    "close_while_opening": (
-        "CLOSED",
-        "stop",
-        True,
-        [(3, "open"), (6, "close")],
-        (3, "CLOSED"),
+    "close_while_opening": Scenario(
+        "CLOSED", "stop", True, [(3, "open"), (6, "close")], (3, "CLOSED")
     ),
-    "open_from_stopped_no_reply": (
-        "STOPPED",
-        "stop",
-        False,
-        [(3, "open")],
-        (1, "STOPPED"),
+    "open_from_stopped_no_reply": Scenario(
+        "STOPPED", "stop", False, [(3, "open")], (1, "STOPPED")
     ),
-    "open_close_from_ends": (
-        "CLOSED",
-        "stop",
-        True,
-        [(3, "open"), (16, "close")],
-        (2, "CLOSED"),
+    "open_close_from_ends": Scenario(
+        "CLOSED", "stop", True, [(3, "open"), (16, "close")], (2, "CLOSED")
     ),
-    # Close while ratgdo still reads CLOSING after an Open's second toggle (ratgdo/esphome-ratgdo#790)
-    "open_then_close_while_closing": (
+    # Close while ratgdo still reads CLOSING after an Open's second toggle (ratgdo/esphome-ratgdo#790):
+    # it keeps the move and logs no action
+    "open_then_close_while_closing": Scenario(
         "STOPPED",
         "stop",
         "lag2",
         [(3, "open"), ("DCLOSING+0.1", "close")],
         (2, "STOPPED"),
+        silent=frozenset({1}),
     ),
-    # Close right after an Open's first toggle, before ratgdo has read CLOSING
-    "open_then_close_before_closing": (
+    # Close right after an Open's first toggle: once ratgdo has read CLOSING, it sends other toggles
+    "open_then_close_before_closing": Scenario(
         "STOPPED",
         "stop",
         "lag2",
         [(3, "open"), ("T1", "close")],
         (2, "STOPPED"),
+        before_read=(1, "CLOSING"),
     ),
     # Close behind a Stop whose second toggle is still to go
-    "stop_then_close_while_closing": (
-        "CLOSING",
-        "reverse",
-        True,
-        [(3, "stop"), ("T1+0.3", "close")],
-        (3, "CLOSED"),
+    "stop_then_close_while_closing": Scenario(
+        "CLOSING", "reverse", True, [(3, "stop"), ("T1+0.3", "close")], (3, "CLOSED")
     ),
 }
 LAG = 0.5
@@ -118,12 +113,6 @@ LEVEL_WAIT = (
 # are no obstruction sensors, and an Open or Close against the motion stops the door first (STOP).
 ANSWERS = {"open": {"OPEN"}, "close": {"CLOSE", "TOGGLE"}, "stop": {"STOP"}}
 AGAINST = {"open": "CLOSING", "close": "OPENING"}
-# Commands (by index) that log no Door action line by design: a Close while ratgdo reads CLOSING
-# keeps the move
-SILENT_COMMANDS = {"open_then_close_while_closing": {1}}
-# (command index, state) that ratgdo must not have read, even once, when it acts on the command: from the
-# first read on it sends other toggles
-BEFORE_READ = {"open_then_close_before_closing": (1, "CLOSING")}
 # What a toggle does from a state that does not depend on the opener model or the last travel
 TOGGLE = {"CLOSED": "OPENING", "OPEN": "CLOSING", "OPENING": "STOPPED"}
 GDO_LINES = re.compile(
@@ -159,7 +148,8 @@ async def run(args: argparse.Namespace, ev) -> None:
         raise SystemExit(
             f"unknown scenario {args.scenario!r}; one of {', '.join(SCENARIOS)}"
         )
-    start, closing_model, reply, commands, expected = SCENARIOS[args.scenario]
+    scenario = SCENARIOS[args.scenario]
+    start, closing_model, reply, commands, expected, *_ = scenario
     problems = []  # anything that makes the run incomplete; checked before END
     finished = False  # set before this script's own disconnects
 
@@ -195,9 +185,8 @@ async def run(args: argparse.Namespace, ev) -> None:
         0
     ]  # the fake's standard panel polls it answered; logged as sent, not as received
     toggles = [0]  # toggle presses the fake heard
-    actions = [0]  # ratgdo Door action lines (Verbose only)
-    action_verbs = []  # the action each of those lines names, in order
-    action_reads = []  # the last state ratgdo had read before each of those lines
+    # (action, last state ratgdo had read) of each of its Door action lines (Verbose only), in order
+    actions = []
     ha = {"door": None}  # the last door state ratgdo published
     # ratgdo's current door state, as its log last gave it, and the last status it read from the fake: one
     # that it reads only once ("Door maybe") does not become its state
@@ -297,10 +286,8 @@ async def run(args: argparse.Namespace, ev) -> None:
     def gdo_log(m):
         t = log_text(m)
         if "Door action" in t:
-            actions[0] += 1
             m = re.search(r"Door action: ([A-Z_]+)", t)
-            action_verbs.append(m.group(1) if m else "")
-            action_reads.append(decoded["read"])
+            actions.append((m.group(1) if m else "", decoded["read"]))
             # A state unchanged since before the run shows only here
             if m := re.search(r"door state: ([A-Z]+)", t):
                 decoded["state"] = m.group(1)
@@ -384,7 +371,7 @@ async def run(args: argparse.Namespace, ev) -> None:
                         f" (now {decoded['state']}); likely late log lines, rerun the scenario"
                     )
                     break
-            sent_actions.append((actions[0], decoded["state"]))
+            sent_actions.append((len(actions), decoded["state"]))
             since = len(seen)
             door_command(gdo, key["door"], cmd)
             ev(f"HA {cmd}")
@@ -406,16 +393,15 @@ async def run(args: argparse.Namespace, ev) -> None:
         # Every HA command is answered by its own Door action line (Verbose) before the next command
         # goes out: a later line, such as the firmware's own STOP, cannot stand in for one it ignored.
         # A scenario that sends commands must also put at least one toggle on the line
-        silent = SILENT_COMMANDS.get(args.scenario, set())
         for i, (at, was) in enumerate(sent_actions):
             cmd = commands[i][1]
-            end = sent_actions[i + 1][0] if i + 1 < len(sent_actions) else actions[0]
-            if i in silent:
+            end = sent_actions[i + 1][0] if i + 1 < len(sent_actions) else len(actions)
+            if i in scenario.silent:
                 # Logs nothing by design; a Door action line here means ratgdo acted on it after all
                 if end > at:
                     problems.append(
                         f"HA {cmd} (command {i + 1}) should log no Door action line, but ratgdo logged"
-                        f" {action_verbs[at]!r}"
+                        f" {actions[at][0]!r}"
                     )
                 continue
             if end <= at:
@@ -424,17 +410,18 @@ async def run(args: argparse.Namespace, ev) -> None:
                     " is the log level Verbose?)"
                 )
                 continue
-            if BEFORE_READ.get(args.scenario) == (i, action_reads[at]):
+            verb, read = actions[at]
+            if scenario.before_read == (i, read):
                 problems.append(
-                    f"ratgdo had already read {action_reads[at]} when it acted on HA {cmd}, which is another"
+                    f"ratgdo had already read {read} when it acted on HA {cmd}, which is another"
                     " case; rerun the scenario"
                 )
             # Only the first line after the command answers it, and it must name that command: a
             # later one can be the firmware's own (a retry, a STOP)
             allowed = ANSWERS[cmd] | ({"STOP"} if AGAINST.get(cmd) == was else set())
-            if action_verbs[at] not in allowed:
+            if verb not in allowed:
                 problems.append(
-                    f"the first Door action after HA {cmd} (command {i + 1}) was {action_verbs[at]!r},"
+                    f"the first Door action after HA {cmd} (command {i + 1}) was {verb!r},"
                     f" not one of {sorted(allowed)}"
                 )
         if commands and not toggles[0]:
@@ -463,13 +450,14 @@ async def run(args: argparse.Namespace, ev) -> None:
                     else ""
                 )
             )
-        counts = f"{queries[0]} status queries answered, {toggles[0]} toggles, {actions[0]} Door action lines"
+        counts = f"{queries[0]} status queries answered, {toggles[0]} toggles, {len(actions)} Door action lines"
         if problems:
-            raise RunFailed(f"incomplete: {'; '.join(problems)} ({counts})")
+            raise RunFailed(f"{'; '.join(problems)} ({counts})")
         if (toggles[0], door["state"]) != expected:
             raise RunFailed(
-                f"FAIL: {toggles[0]} toggles and the door {door['state']}, not {expected[0]} and"
-                f" {expected[1]} ({counts})"
+                f"{toggles[0]} toggles and the door {door['state']}, not {expected[0]} and"
+                f" {expected[1]} ({counts})",
+                word="FAIL",
             )
     finally:
         finished = True
@@ -509,16 +497,8 @@ def main() -> None:
         "--fake-key", help="API encryption key of the fake opener, if it sets one"
     )
     args = parser.parse_args()
-    with open(args.out, "a") as out:
-
-        def ev(msg: str) -> None:
-            line = f"{stamp()} {msg}"
-            print(line, flush=True)
-            out.write(line + "\n")
-            out.flush()
-
-        with end_line(ev):
-            asyncio.run(run(args, ev))
+    with timeline(args.out) as ev:
+        asyncio.run(run(args, ev))
 
 
 if __name__ == "__main__":

@@ -46,10 +46,9 @@ from _api import (
     connect,
     door_command,
     door_state,
-    end_line,
     execute,
     log_text,
-    stamp,
+    timeline,
 )
 from aioesphomeapi import LogLevel
 
@@ -147,17 +146,8 @@ def parse_plan(plan: str) -> list[Step]:
 
 async def run(args: argparse.Namespace) -> None:
     """Run the plan, with the --log file closed on every path."""
-    with open(args.log, "a") if args.log else contextlib.nullcontext() as out:
-
-        def ev(msg: str) -> None:
-            line = f"{stamp()} {msg}"
-            print(line, flush=True)
-            if out:
-                out.write(line + "\n")
-                out.flush()
-
-        with end_line(ev):
-            await drive_plan(args, ev)
+    with timeline(args.log) as ev:
+        await drive_plan(args, ev)
 
 
 async def drive_plan(args: argparse.Namespace, ev) -> None:
@@ -373,7 +363,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
         moved = int(state["encoder"] - before)
         if abs(moved) != n:
             raise RunFailed(
-                f"incomplete: the encoder counted {abs(moved)} of {n} steps in one batch"
+                f"the encoder counted {abs(moved)} of {n} steps in one batch"
             )
         if sign is None:
             ev(
@@ -381,7 +371,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
             )
         elif moved != sign * n:
             raise RunFailed(
-                f"incomplete: the encoder moved {moved} for {n} steps that should count"
+                f"the encoder moved {moved} for {n} steps that should count"
                 f" {'up' if sign > 0 else 'down'}: the count runs the wrong way"
             )
 
@@ -464,7 +454,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
             want = net["sum"] if net["known"] else expected_steps
             if (moved_by != want) if net["known"] else (abs(moved_by) != abs(want)):
                 raise RunFailed(
-                    f"incomplete: the encoder moved {moved_by}, the plan stepped {want}"
+                    f"the encoder moved {moved_by}, the plan stepped {want}"
                 )
         # Each door command must be answered by a change of the cover before the next cover command,
         # Stop included (a Stop sent before the door reports motion is rejected), or before the end
@@ -484,15 +474,11 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                 if any(m["step_ops"] is not None for m in sent_moves if not reacted(m))
                 else ""
             )
-            raise RunFailed(
-                f"incomplete: the door did not react to {', '.join(ignored)}{hint}"
-            )
+            raise RunFailed(f"the door did not react to {', '.join(ignored)}{hint}")
         if silent := [
             obj for obj in ("door", "encoder") if obj in required and obj not in state
         ]:
-            raise RunFailed(
-                f"incomplete: no state ever arrived for {', '.join(silent)}"
-            )
+            raise RunFailed(f"no state ever arrived for {', '.join(silent)}")
 
     # a door command went out; a failure after it sends Stop before giving up
     try:
@@ -554,7 +540,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                     await asyncio.sleep(args.settle)
                     if dropped.is_set():
                         raise RunFailed(
-                            "incomplete: connection lost before the restart; no current state"
+                            "connection lost before the restart; no current state"
                         )
                     end_checks()
                 client.button_command(key[ENTITY[verb]])
@@ -614,7 +600,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
         # still stops a door the plan set moving
         await asyncio.sleep(args.settle)
         if dropped.is_set():
-            raise RunFailed("incomplete: connection lost; no current state")
+            raise RunFailed("connection lost; no current state")
         end_checks()
     except BaseException:  # includes CancelledError and KeyboardInterrupt
         for obj, before in changed_numbers.items():

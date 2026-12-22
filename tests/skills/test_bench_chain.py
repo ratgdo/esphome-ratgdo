@@ -95,14 +95,14 @@ def test_only_images_that_built_are_flashed(bench):
 def test_a_build_that_downloads_is_stopped(bench):
     code, out = bench.build(fetches="download")
     assert code == 1
-    assert "rc=download" in out
+    assert "it started a download" in out
 
 
 def test_an_image_that_cannot_be_read_fails_and_the_next_one_builds(bench):
     code, _ = bench.build(lost="lost", image="good")
     assert code == 1
     code, out = bench.chain("lost:1", "image:1")
-    assert "step lost FAILED: its build failed (rc=no image:" in out
+    assert "step lost FAILED: its build failed (no image:" in out
     assert flashed(bench) == ["image"]
 
 
@@ -124,7 +124,7 @@ def test_a_missing_result_ends_at_the_timeout(bench):
 def test_a_new_build_clears_the_old_result(bench):
     bench.build(image="good")
     bench.build(image="bad")
-    assert json.loads((bench.path / "out/image.result").read_text())["rc"] == 1
+    assert json.loads((bench.path / "out/image.result").read_text())["error"] == "rc=1"
 
 
 def test_an_image_overwritten_after_its_build_is_not_flashed(bench):

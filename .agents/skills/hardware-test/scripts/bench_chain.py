@@ -59,8 +59,8 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def compile_one(command: list[str], log: Path, allow_downloads: bool) -> int | str:
-    """Run a compile into log: its exit code, or "download" when it was stopped for starting one."""
+def compile_one(command: list[str], log: Path, allow_downloads: bool) -> None:
+    """Run a compile into log; RuntimeError when it fails, or starts a download and is stopped."""
     with open(log, "wb") as out:
         process = subprocess.Popen(
             command, stdout=out, stderr=subprocess.STDOUT, start_new_session=True
@@ -71,10 +71,13 @@ def compile_one(command: list[str], log: Path, allow_downloads: bool) -> int | s
                 if not allow_downloads and DOWNLOAD.search(
                     log.read_text(errors="replace")
                 ):
-                    return "download"
-                if code is not None:
-                    return code
-                time.sleep(POLL)
+                    raise RuntimeError("it started a download")
+                if code:
+                    raise RuntimeError(f"rc={code}")
+                if code == 0:
+                    return
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    process.wait(timeout=POLL)
         finally:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGTERM)
@@ -96,25 +99,25 @@ def build(args: argparse.Namespace) -> list[str]:
     for config in configs:
         name = config.stem
         command = [*shlex.split(args.esphome), "compile", str(config)]
-        with locked(args.lock, wait=True):
-            code = compile_one(
-                command, args.dir / f"{name}-build.log", args.allow_downloads
-            )
-        result = {"rc": code, "config": str(config)}
-        if code == 0:
-            try:
+        log = args.dir / f"{name}-build.log"
+        result = {"config": str(config)}
+        # A failure is a result too: a waiting chain would otherwise wait out its limit
+        try:
+            with locked(args.lock, wait=True):
+                compile_one(command, log, args.allow_downloads)
                 image = built_image(config)
                 result |= {"image": str(image), "sha256": sha256(image)}
-            except (OSError, KeyError, ValueError) as err:
-                # Still a result: a waiting chain would otherwise wait out its limit
-                code = result["rc"] = f"no image: {err!r}"
-        if code != 0:
+        except RuntimeError as err:
+            result["error"] = str(err)
+        except (OSError, KeyError, ValueError) as err:
+            result["error"] = f"no image: {err!r}"
+        if "error" in result:
             failed.append(name)
         # Renamed into place, so a waiting chain never reads half a result
         partial = args.dir / f"{name}.result.part"
         partial.write_text(json.dumps(result))
         partial.rename(args.dir / f"{name}.result")
-        say(f"build {name} rc={code}")
+        say(f"build {name}: {result.get('error', 'ok')}")
     return failed
 
 
@@ -127,8 +130,8 @@ def wait_for_image(directory: Path, name: str, seconds: float) -> dict:
             raise RuntimeError(f"no build result in {seconds:.0f} s")
         time.sleep(POLL)
     result = json.loads(path.read_text())
-    if result["rc"] != 0:
-        raise RuntimeError(f"its build failed (rc={result['rc']})")
+    if "error" in result:
+        raise RuntimeError(f"its build failed ({result['error']})")
     if sha256(Path(result["image"])) != result["sha256"]:
         raise RuntimeError("the image changed after its build")
     return result

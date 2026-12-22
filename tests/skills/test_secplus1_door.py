@@ -7,6 +7,7 @@ import time
 from types import SimpleNamespace
 from unittest.mock import ANY
 
+import _api
 import pytest
 import secplus1_door as door  # the path comes from conftest.py
 
@@ -130,7 +131,9 @@ REAL_SCENARIOS = dict(door.SCENARIOS)
 @pytest.fixture(autouse=True)
 def any_result(monkeypatch):
     """The one-toggle fakes here prove the run's own checks; test_expected_* checks the results."""
-    scenarios = {name: (*row[:-1], ANY) for name, row in door.SCENARIOS.items()}
+    scenarios = {
+        name: row._replace(expected=ANY) for name, row in door.SCENARIOS.items()
+    }
     monkeypatch.setattr(door, "SCENARIOS", scenarios)
 
 
@@ -145,7 +148,7 @@ def run(monkeypatch, scenario, opener, ratgdo, lines=None):
     args = argparse.Namespace(
         ratgdo="ratgdo", fake="fake", scenario=scenario, key=None, fake_key=None
     )
-    with door.end_line(lines.append):
+    with _api.end_line(lines.append):
         asyncio.run(door.run(args, lines.append))
     return lines
 
@@ -326,7 +329,7 @@ def test_fake_door_still_moving_at_the_end_is_incomplete(monkeypatch):
         key=None,
         fake_key=None,
     )
-    with pytest.raises(SystemExit), door.end_line(lines.append):
+    with pytest.raises(SystemExit), _api.end_line(lines.append):
         asyncio.run(door.run(args, lines.append))
     assert "the fake door is still" in lines[-1]
 
@@ -350,8 +353,8 @@ def test_bad_command_delay_stops_the_run(at):
 
 
 def test_every_scenario_delay_parses():
-    for _, _, _, commands, _ in door.SCENARIOS.values():
-        for at, _ in commands:
+    for scenario in door.SCENARIOS.values():
+        for at, _ in scenario.commands:
             door.parse_trigger(at)
 
 
