@@ -4,9 +4,10 @@ from pathlib import Path
 import re
 import subprocess
 
+from esphome import final_validate
 import pytest
 
-from components.ratgdo import BOARD_VERSIONS, source_commit
+from components.ratgdo import BOARD_VERSIONS, set_project_version, source_commit
 
 from .conftest import HUB_YAML, defines, generate_cpp
 
@@ -104,6 +105,20 @@ def test_other_versions_stay(
     monkeypatch.setattr("esphome.git.run_git_command", fake_git)
     generate_cpp(tmp_path, project_yaml(name, version, extra))
     assert defines()["ESPHOME_PROJECT_VERSION"] == f'"{version}"'
+
+
+def test_downgrade_protection_keeps_the_version(monkeypatch) -> None:
+    monkeypatch.setattr("esphome.git.run_git_command", fake_git)
+    project = {"name": "ratgdo.esphome", "version": "2.0"}
+    advanced = {"enable_ota_downgrade_protection": True}
+    final_validate.full_config.get().update(
+        {
+            "esphome": {"project": project},
+            "esp32": {"framework": {"advanced": advanced}},
+        }
+    )
+    set_project_version(ROOT)
+    assert project["version"] == "2.0"
 
 
 def test_no_project_is_fine(tmp_path) -> None:
