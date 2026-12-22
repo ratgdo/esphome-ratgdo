@@ -227,6 +227,22 @@ def test_the_encoder_shows_a_move_the_opener_hides_behind_a_dropped_report(
 
 
 @boards(OPENER_REPORTS)
+@pytest.mark.parametrize("case", END_STEPS)
+def test_an_end_reported_two_steps_early_is_shown_once_the_encoder_stops(
+    door: Door, case: EndStep
+) -> None:
+    """The last steps show the move again; the false reports among them do not hold it there."""
+    door.calibrated(at=case.at + 10 * case.away).reverse(case.reverse)
+    door.received(case.returning).steps(8, -case.away, 600).wait(600)
+    door.received(case.end)
+    m = door.mark()
+    for _ in range(2):
+        door.steps(1, -case.away).wait(700).received(case.returning)
+    door.wait(MAX_WAIT_MS).received(case.returning)
+    assert door.states(m) == [case.returning, case.end], door.trace(m)
+
+
+@boards(OPENER_REPORTS)
 def test_a_dropped_report_keeps_the_manual_operation(door: Door) -> None:
     """The door closed by hand rests at the end: a false CLOSING does not end the mark."""
     by_hand(door).steps(4, -1, 300).wait(MAX_WAIT_MS)
