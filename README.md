@@ -62,6 +62,8 @@ The web installer is the easiest way to get the right firmware. To build your ow
 
 To tell the D1 Mini modules apart, count the rows of pins on each side: one row is an ESP8266, two rows are an ESP32. The [web installer](https://ratgdo.github.io/esphome-ratgdo/) has photos.
 
+On a v2.0 board with an ESP8266, some wall panels [lose their clock or pairing](#wall-panel-loses-its-clock-or-pairing-after-an-update-or-restart) when the board updates or restarts.
+
 | Board | Module | Security+ 2.0 | Security+ 1.0 |
 |---|---|---|---|
 | v2.5 | ESP8266 D1 Mini | [yaml](static/v25board_esp8266_d1_mini.yaml) | [yaml](static/v25board_esp8266_d1_mini_secplusv1.yaml) |
@@ -266,9 +268,42 @@ These levels apply to the default `DEBUG` logger level. A build with the logger 
 
 The selected log level is not saved to flash and resets to `Normal` on reboot.
 
-### Wall panel goes dark or loses pairing after an update
+### Wall panel loses its clock or pairing after an update or restart
 
-On the v2.0 ESP8266 boards (D1 Mini and D1 Mini lite), the opener's line is held low for about 7 seconds while an update is installed. Some Security+ 2.0 wall panels lose power and may need to be paired with the opener again. The pin these boards use to talk to the opener (D4) is driven by the chip's own startup code during that time, so the firmware cannot prevent it.
+This affects the v2.0 boards with an ESP8266 (D1 Mini or D1 Mini lite). Security+ 2.0 wall panels get their power from the same wire ratgdo uses to talk to the opener. While that wire is held low, the panel has no power: it can go dark, its clock can go back to 12:00, and it may need to be paired with the opener again.
+
+- **Updates**: the wire is held low for about 7 seconds while the ESP8266 installs the new firmware. The chip's own startup code drives the pin these boards use (D4) during that time, so ratgdo cannot prevent it. Check the panel after each update.
+- **Restarts**: firmware from late December 2026 or later holds the wire low for only a small fraction of a second, down from about 0.2 seconds, so a restart is less likely to reset the panel. The improvement starts with the first restart after you update to it.
+- **Home Assistant is down**: ESPHome restarts the device when nothing has been connected to its API for 15 minutes. To turn that off, add this to your config:
+
+  ```yaml
+  api:
+    reboot_timeout: 0s
+  ```
+
+  If your config already has an `api:` section, add only the `reboot_timeout` line to it. The device then no longer restarts by itself to recover a lost Home Assistant connection. It still restarts after 15 minutes without Wi-Fi, which has its own `reboot_timeout` under `wifi:`.
+
+**The fix is a newer board**: the v2.5 and later boards use a different pin, which stays released during updates and restarts with that same firmware. You can [buy one here](https://ratcloud.llc).
+
+To keep your entities and history, unplug the old board and give the new one the same `name`, with `name_add_mac_suffix: false`. When you add it, Home Assistant notices the matching name and offers to [migrate](https://www.home-assistant.io/integrations/esphome/#name-conflict-resolution); choose **Migrate**, not **Overwrite**.
+
+<details>
+<summary><b>Converting a v2.0 board to a v2.5 board (not recommended, at your own risk)</b></summary>
+
+**Not recommended, at your own risk.** We recommend a newer board instead. This change works, but it needs soldering on small parts, and a mistake can damage the ratgdo, the wall panel or the opener.
+
+The conversion moves the transmit wire from D4 to D1, the pin the v2.5 boards use, so the board can run the v2.5 firmware.
+
+<img src="static/wiring_diagrams/v2board_to_v25board.svg" width="700" alt="Top view of a ratgdo v2.0 board: the D4 pin of the D1 Mini is disconnected, and a wire joins the D4 end of resistor R3 to pin D1">
+
+1. Unplug the USB power and disconnect all wires from the ratgdo.
+2. Find resistor R3, next to the D4 pin. The end nearest the D1 Mini goes to D4, and the other end goes to transistor Q1. Check this with a multimeter: the end you need reads close to 0 ohms to D4.
+3. Disconnect the D1 Mini's D4 pin from the ratgdo board, for example by breaking off that pin on the D1 Mini. D4 and D1 must not end up connected to each other.
+4. Solder a wire from that end of R3 to pin D1. It can run along the back of the board.
+5. Check with the multimeter that R3 is connected to D1, that D4 on the D1 Mini is no longer connected to R3, and that D1 is not shorted to the pins next to it.
+6. Before you connect the opener again, install the **v2.5** Security+ 2.0 firmware for your module over USB: [D1 Mini](static/v25board_esp8266_d1_mini.yaml) or [D1 Mini lite](static/v25board_esp8266_d1_mini_lite.yaml). From then on, use only v2.5 firmware on this board. Its name changes to `ratgdov25-...`, but Home Assistant recognizes the board by its MAC address, so your entities and history stay.
+
+</details>
 
 ### Motion sensor never turns on (Security+ 2.0)
 
