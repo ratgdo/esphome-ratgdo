@@ -11,6 +11,15 @@ namespace esphome {
 template <typename T>
 T clamp(T value, T min, T max) { return std::clamp(value, min, max); }
 constexpr uint16_t encode_uint16(uint8_t msb, uint8_t lsb) { return (static_cast<uint16_t>(msb) << 8) | lsb; }
+// ESPHome's hash of a preference's name
+inline uint32_t fnv1_hash(const char* str)
+{
+    uint32_t hash = 2166136261U;
+    for (; *str != '\0'; str++) {
+        hash = (hash * 16777619U) ^ static_cast<uint8_t>(*str);
+    }
+    return hash;
+}
 // Nothing interrupts a test
 class InterruptLock {
 public:
