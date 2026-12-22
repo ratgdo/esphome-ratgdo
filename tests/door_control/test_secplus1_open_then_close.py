@@ -13,6 +13,7 @@ from .door import Door, known_bug
 from .test_secplus1_emulated_close import BUS_STEP, FULL, FakeOpener
 
 DOOR_PRESS = "30"
+DOOR_RELEASE = "31"
 POLL_MS = 250
 TRAVEL_MS = 13500  # a full move, soft stop included
 
@@ -53,6 +54,23 @@ class ToggleOpener(FakeOpener):
         return self
 
 
+class HeldPressOpener(ToggleOpener):
+    """Takes a second press before the first one's release as the same press, still held (#824).
+    Which of the two a real opener does is not known."""
+
+    held = False
+
+    def _answer(self, byte: str, now: int) -> None:
+        pressed = byte == DOOR_PRESS
+        if not (pressed and self.held):
+            super()._answer(byte, now)
+        self.held = pressed or (self.held and byte != DOOR_RELEASE)
+
+
+# Under either reading of a second press, one press must do
+either_opener = pytest.mark.parametrize("model", [ToggleOpener, HeldPressOpener])
+
+
 def test_open_from_stopped_opens_the_door(sp1: Door) -> None:
     opener = ToggleOpener(sp1)
     sp1.open()
@@ -61,8 +79,19 @@ def test_open_from_stopped_opens_the_door(sp1: Door) -> None:
     assert opener.presses == 3, sp1.trace(opener.mark)
 
 
-def test_close_from_stopped_closes_the_door(sp1: Door) -> None:
-    opener = ToggleOpener(sp1)
+@known_bug("#824: the second toggle goes out before the first one's release")
+def test_open_from_stopped_opens_the_door_when_presses_can_be_held(sp1: Door) -> None:
+    opener = HeldPressOpener(sp1)
+    sp1.open()
+    opener.run(3 * TRAVEL_MS)
+    assert (opener.state, sp1.state) == ("OPEN", "OPEN"), sp1.trace(opener.mark)
+
+
+@either_opener
+def test_close_from_stopped_closes_the_door(
+    sp1: Door, model: type[ToggleOpener]
+) -> None:
+    opener = model(sp1)
     sp1.close()
     opener.run(3 * TRAVEL_MS)
     assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)
@@ -70,9 +99,12 @@ def test_close_from_stopped_closes_the_door(sp1: Door) -> None:
 
 
 @known_bug("the Close adds a toggle, which stops the door the Open's toggle is closing")
-def test_close_before_the_first_closing_report(sp1: Door) -> None:
+@either_opener
+def test_close_before_the_first_closing_report(
+    sp1: Door, model: type[ToggleOpener]
+) -> None:
     """The Open's toggle went out, and no report has shown yet what it did."""
-    opener = ToggleOpener(sp1)
+    opener = model(sp1)
     sp1.open()
     opener.run(100)
     assert opener.presses == 1
@@ -99,12 +131,13 @@ def test_close_before_the_first_report_of_a_toggle_that_opened_the_door(
 
 
 @known_bug("the Open's queued toggle still goes out, and the Close adds its own")
+@either_opener
 def test_close_between_the_first_closing_report_and_its_confirmation(
-    sp1: Door,
+    sp1: Door, model: type[ToggleOpener]
 ) -> None:
     """The first CLOSING queued the Open's second toggle, not sent yet, and the door still reads
     STOPPED."""
-    opener = ToggleOpener(sp1)
+    opener = model(sp1)
     sp1.open()
     opener.run(POLL_MS)
     assert (opener.state, sp1.state) == ("CLOSING", "STOPPED")
@@ -118,8 +151,11 @@ def test_close_between_the_first_closing_report_and_its_confirmation(
 @known_bug(
     "the Open's toggle, still waiting on a busy bus, goes out besides the Close's"
 )
-def test_close_before_the_opens_toggle_went_out(sp1: Door) -> None:
-    opener = ToggleOpener(sp1)
+@either_opener
+def test_close_before_the_opens_toggle_went_out(
+    sp1: Door, model: type[ToggleOpener]
+) -> None:
+    opener = model(sp1)
     sp1.open()
     opener.run(100, busy=True)
     assert opener.presses == 0
@@ -132,9 +168,12 @@ def test_close_before_the_opens_toggle_went_out(sp1: Door) -> None:
 @known_bug(
     "a Close while the door reads CLOSING leaves the Open's queued toggle to go out"
 )
-def test_close_at_closing_calls_off_the_opens_waiting_toggle(sp1: Door) -> None:
+@either_opener
+def test_close_at_closing_calls_off_the_opens_waiting_toggle(
+    sp1: Door, model: type[ToggleOpener]
+) -> None:
     """A busy bus holds the Open's second toggle until CLOSING is confirmed."""
-    opener = ToggleOpener(sp1)
+    opener = model(sp1)
     sp1.open()
     opener.run(100).run(2 * POLL_MS, busy=True)
     assert (opener.state, sp1.state) == ("CLOSING", "CLOSING")
