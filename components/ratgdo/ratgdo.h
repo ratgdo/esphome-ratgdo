@@ -235,6 +235,8 @@ protected:
 #endif
 
 public:
+    using Protocol = ProtocolImpl; // protocol_t (door_encoder.h)
+
     RATGDOComponent()
     {
     }

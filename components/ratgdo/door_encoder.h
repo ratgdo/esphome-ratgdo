@@ -9,7 +9,21 @@
 
 namespace esphome::ratgdo {
 
-// When the move a door state begins or ends began and arrived
+// The protocol's class, for its DoorControl hooks (the "DoorControl hooks" in Secplus1Door,
+// Secplus2Door and DryContactDoor), named by Host. Host is not complete where DoorControl and
+// DoorEncoder are declared: only their definitions use this, whose constants select code with if
+// constexpr
+template <typename Host>
+using protocol_t = typename Host::Protocol;
+
+// The base of DoorEncoder, and so of DoorControl: Host derives from them (CRTP)
+template <typename Host>
+class DoorHost {
+protected:
+    Host* host_() { return static_cast<Host*>(this); }
+};
+
+// The times of the move a door state begins or ends: when it began, and when it arrived
 struct MoveTimes {
     uint32_t began_ms;
     uint32_t arrived_ms;
@@ -26,12 +40,7 @@ inline constexpr bool ENCODER_FITTED = true;
 // and what follows from it are EncoderTracker's, held by Host as encoder_. The definitions are in
 // door_encoder_impl.h, compiled once in ratgdo.cpp.
 template <typename Host>
-class DoorEncoder {
-protected:
-    // The protocol's class, for its hooks, as in DoorControl
-    template <typename H = Host>
-    using protocol_t = decltype(H::protocol_);
-
+class DoorEncoder : public DoorHost<Host> {
 public:
     void encoder_received(const DoorState door_state);
     void reset_encoder_calibration();
@@ -52,8 +61,9 @@ protected:
     inline MoveTimes ESPHOME_ALWAYS_INLINE move_times_(uint32_t now);
     // The count gives the door's position: none is estimated from the time a move takes
     bool position_measured_() { return this->host_()->encoder_sensor_ != nullptr; }
-    // How long what waits behind a STOP waits, given what the opener needs to answer it; 0 for as
-    // long as the door moves
+    // How long what waits behind a STOP waits for the door to stop, given the time the opener has to
+    // answer it. 0 for no time to set: the door moves, and the stopped watchdog
+    // (check_encoder_stopped()) ends the wait with the move
     inline uint32_t ESPHOME_ALWAYS_INLINE stop_wait_ms_(uint32_t answer_ms);
     // A door command went out, after any closing delay, busy line or press before it
     void press_sent_(DoorAction action);
@@ -65,15 +75,13 @@ protected:
     inline bool ESPHOME_ALWAYS_INLINE move_starting_();
 
     void encoder_save_();
-
-    Host* host_() { return static_cast<Host*>(this); }
 };
 #else
 inline constexpr bool ENCODER_FITTED = false;
 
 // Without one, only the opener's reports or the limit switches tell of the door
 template <typename Host>
-class DoorEncoder {
+class DoorEncoder : public DoorHost<Host> {
 protected:
     static constexpr bool report_dropped_(DoorState) { return false; }
     static constexpr MoveTimes move_times_(uint32_t now) { return { now, now }; }
