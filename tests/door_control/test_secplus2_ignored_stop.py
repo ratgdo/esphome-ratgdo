@@ -84,6 +84,50 @@ def test_open_after_a_stop_reported_late_opens_the_door(sp2: Door) -> None:
     assert pressed(sp2, m) == [press_packet(STOP), press_packet(TOGGLE)], sp2.trace(m)
 
 
+def test_open_pressed_once_the_wait_ended_turns_the_door_around(sp2: Door) -> None:
+    """Nothing waits any more, and the opener would ignore an OPEN as it did the STOP."""
+    opener, m = closing(sp2, IgnoresStopWhileClosing)
+    sp2.stop()
+    opener.run(4000)
+    sp2.open()
+    opener.run(2 * TRAVEL_MS)
+    assert sp2.state == "OPEN", sp2.trace(m)
+    assert min(opener.positions) > 0, "the door closed before it opened"
+    assert pressed(sp2, m) == [press_packet(STOP), press_packet(TOGGLE)], sp2.trace(m)
+
+
+def test_door_that_reverses_while_the_open_waits_on_a_busy_line_gets_no_toggle(
+    sp2: Door,
+) -> None:
+    """A TOGGLE would stop the door; the OPEN is ignored by one that opens already."""
+    sp2.obstruction_sensor().sp2_status("CLOSING")
+    m = sp2.mark()
+    sp2.stop().wait(1000).open().line_busy().wait(3000)
+    sp2.sp2_status("OPENING").free_line(1000)
+    assert pressed(sp2, m) == [press_packet(STOP), press_packet(OPEN)], sp2.trace(m)
+
+
+def test_toggle_replaces_the_open_waiting_on_a_busy_line(sp2: Door) -> None:
+    """The last press wins: the Toggle goes out, and is not taken as a second one."""
+    sp2.obstruction_sensor().sp2_status("CLOSING")
+    m = sp2.mark()
+    sp2.stop().wait(1000).open().line_busy().wait(3000)
+    sp2.toggle().free_line(1000)
+    assert pressed(sp2, m) == [press_packet(STOP), press_packet(TOGGLE)], sp2.trace(m)
+
+
+def test_stop_of_a_door_an_open_may_have_turned_sends_no_toggle(sp2: Door) -> None:
+    """The OPENING and STOPPED reports are lost: a door stopped while opening closes on a TOGGLE."""
+    sp2.obstruction_sensor().sp2_status("CLOSING")
+    m = sp2.mark()
+    sp2.open().wait(300).stop().wait(1000).open().wait(4000)
+    assert pressed(sp2, m) == [
+        press_packet(OPEN),
+        press_packet(STOP),
+        press_packet(OPEN),
+    ], sp2.trace(m)
+
+
 def test_stop_after_the_open_calls_it_off(sp2: Door) -> None:
     """The last press wins: nothing turns the door around once the Open is replaced."""
     opener, m = closing(sp2, IgnoresStopWhileClosing)

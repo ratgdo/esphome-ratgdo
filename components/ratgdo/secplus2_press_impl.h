@@ -31,13 +31,15 @@ template <typename Door>
 void Secplus2Door<Host>::door_press_sent(Door& door, DoorAction action, uint32_t now)
 {
     auto& press = door.protocol_.door_press_;
+    // Where the door was headed: a press before this one, unanswered, may be moving it already
+    const DoorState headed = door.effective_state_();
     press = DoorPressSent {
         .ms = now,
         // The opener's own state: a repeated STOPPED must not answer the press
         .before = door.protocol_.door_flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED ? DoorState::STOPPED : *door.door_state,
-        // Where the door was headed: a press before this one, unanswered, may be moving it already
-        .direction = press_direction_(action, door.effective_state_()),
+        .direction = press_direction_(action, headed),
         .unanswered = true,
+        .stops_close = action == DoorAction::STOP && headed == DoorState::CLOSING,
     };
     if (action == DoorAction::STOP && door.door_pending_ != DoorPending::NONE) {
         door.arm_pending_expiry_(); // a busy line can hold the STOP: the wait runs from now
@@ -60,9 +62,8 @@ bool Secplus2Door<Host>::turn_after_unanswered_stop(Door& door, DoorPending next
     if (next != DoorPending::OPEN || *door.door_state != DoorState::CLOSING) {
         return false;
     }
-    ESP_LOGW(TAG, "STOP not answered, sending TOGGLE");
-    // Not door_action(): the closing delay would hold the TOGGLE back
-    door.send_action_(DoorAction::TOGGLE);
+    ESP_LOGW(TAG, "STOP not answered, opening the door");
+    door.send_action_(DoorAction::OPEN);
     return true;
 }
 
@@ -161,6 +162,10 @@ template <typename Host>
 template <typename Door>
 DoorAction Secplus2Door<Host>::door_press_due(Door& door, DoorAction action)
 {
+    if (action == DoorAction::OPEN) {
+        const auto& press = door.protocol_.door_press_;
+        return press.stops_close && press.unanswered && *door.door_state == DoorState::CLOSING ? DoorAction::TOGGLE : DoorAction::OPEN;
+    }
     if (action != DoorAction::CLOSE) {
         return action;
     }
