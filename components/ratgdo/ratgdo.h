@@ -34,7 +34,7 @@
 #include "observable.h"
 #include "ratgdo_state.h"
 
-// Each protocol class provides setup, loop, dump_config, on_shutdown, sync, the light, lock and door
+// Each protocol class provides setup_pins, setup, loop, dump_config, on_shutdown, sync, the light, lock and door
 // actions, and the setters for the discrete outputs (set_discrete_*()), empty on Security+.
 #if defined(PROTOCOL_SECPLUSV2)
 #include "secplus2.h"
@@ -272,8 +272,8 @@ public:
 
     // dry contact methods
 #ifdef PROTOCOL_DRYCONTACT
-    void set_dry_contact_open_sensor(esphome::binary_sensor::BinarySensor* dry_contact_open_sensor_);
-    void set_dry_contact_close_sensor(esphome::binary_sensor::BinarySensor* dry_contact_close_sensor_);
+    void set_dry_contact_open_sensor(binary_sensor::BinarySensor* sensor) { this->protocol_.set_open_sensor(this, sensor); }
+    void set_dry_contact_close_sensor(binary_sensor::BinarySensor* sensor) { this->protocol_.set_close_sensor(this, sensor); }
 #endif
     void set_discrete_open_pin(InternalGPIOPin* pin) { this->protocol_.set_discrete_open_pin(pin); }
     void set_discrete_close_pin(InternalGPIOPin* pin) { this->protocol_.set_discrete_close_pin(pin); }
@@ -501,10 +501,6 @@ protected:
     uart::UARTComponent* uart_ { nullptr };
 #endif
     InternalGPIOPin* input_obst_pin_ { nullptr }; // null with input_obst_pin: none
-#ifdef PROTOCOL_DRYCONTACT
-    esphome::binary_sensor::BinarySensor* dry_contact_open_sensor_;
-    esphome::binary_sensor::BinarySensor* dry_contact_close_sensor_;
-#endif
 
     // 4-byte members
     RATGDOStore isr_store_ { };

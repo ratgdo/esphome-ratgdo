@@ -406,7 +406,8 @@ namespace ratgdo {
     static_assert(DoorProtocolContract<FakeProtocol, FakeHost>, "The protocol's door class must provide every DoorControl hook (door_protocol.h)");
 
     struct FakeSensor {
-        void publish_state(float) { }
+        float shown { -1 };
+        void publish_state(float value) { this->shown = value; }
     };
 
 #ifdef RATGDO_USE_ENCODER
@@ -900,6 +901,8 @@ void de_press_sent(FakeHost* h, int action) { h->press_sent_(static_cast<esphome
 void de_position_stop_sent(FakeHost* h) { h->position_stop_sent_(); }
 void de_stop_called_off(FakeHost* h) { h->stop_called_off_(); }
 int de_move_starting(FakeHost* h) { return h->move_starting_(); }
+// The encoder's part of DryContact::sync()
+int de_sync(FakeHost* h) { return h->encoder_sync(); }
 void de_set_pending(FakeHost* h, int pending) { h->door_pending_ = static_cast<esphome::ratgdo::DoorPending>(pending); }
 
 uint32_t dc_now() { return esphome::g_now; }
@@ -1358,6 +1361,7 @@ int dc_reverse(FakeHost* h) { return h->encoder_.reversed(); }
 // What RATGDOComponent::loop() does with the counts the encoder interrupt collected
 void dc_step(FakeHost* h, int delta) { h->on_encoder_update(h->encoder_.count() + delta); }
 void dc_recalculate(FakeHost* h) { h->recalculate_encoder_state(); }
+float de_sensor_shown(FakeHost* h) { return h->sensor_.shown; }
 void dc_reset_calibration(FakeHost* h) { h->reset_encoder_calibration(); }
 int dc_enc_min(FakeHost* h) { return h->encoder_.min_count(); }
 int dc_enc_max(FakeHost* h) { return h->encoder_.max_count(); }
