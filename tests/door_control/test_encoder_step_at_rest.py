@@ -201,3 +201,35 @@ def test_full_moves_after_a_step_at_rest_learn_both_ends_security_plus(
     secplus.soft_stop_steps(100, -case.away).received(case.end).wait(AT_REST_MS)
     assert secplus.state == case.end
     assert secplus.calibration[2:] == (0, True, True), secplus.trace()
+
+
+@CASES
+def test_step_back_right_after_a_reset_at_the_landing_learns_no_end(
+    secplus: Door, case: EndStep
+) -> None:
+    """The opener reports the end, and the reset comes before the encoder's stop: the full move's
+    steps are not the step's that follows."""
+    secplus.reverse(case.reverse).calibrated(at=case.at, reverse=case.reverse)
+    secplus.received(case.end).wait(1000).received(case.leaving)
+    secplus.soft_stop_steps(100, case.away).received(case.other).wait(500)
+    m = secplus.mark()
+    secplus.reset_calibration().steps(1, -case.away).wait(AT_REST_MS)
+    assert secplus.calibration[3:] == (False, False), secplus.trace(m)
+    assert secplus.state == case.other
+
+
+@CASES
+def test_step_off_the_first_end_learned_on_a_new_board_keeps_it(
+    dc: Door, case: EndStep
+) -> None:
+    """The first full move ever learns one end: the door rests there, so a step off it is no motion,
+    and the command to that end has nothing to do."""
+    dc.reverse(case.reverse).load(0, 0, 0, False, False)
+    dc.soft_stop_steps(100, -case.away).wait(AT_REST_MS)
+    assert dc.state == case.end
+    m = dc.mark()
+    dc.steps(1, case.away).wait(AT_REST_MS)
+    {"CLOSED": dc.close, "OPEN": dc.open}[case.end]()
+    assert dc.states(m) == [], dc.trace(m)
+    assert dc.actions(m) == [], dc.trace(m)
+    assert dc.state == case.end
