@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from .door import SECPLUS1_STATUS, Door, known_bug
+from .door import SECPLUS1_STATUS, Door
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -798,6 +798,9 @@ def test_light_status_is_published_after_boot(sp1: Door) -> None:
     assert sp1.reports(m, "light") == ["light ON"]
 
 
+# More polls than ratgdo needs to hear, beyond its own, to notice a late panel
+LATE_PANEL_POLLS = 20
+
 # What the opener answers each poll with: door closed, beam clear, light on
 OPENER_ANSWERS = {"38": 0x05, "39": 0x00, "3A": 0x5C}
 
@@ -822,7 +825,6 @@ def _bus(sp1: Door, ms: int, panel: bool) -> Door:
     return sp1
 
 
-@known_bug("a panel that boots after emulation started is ignored (#235, #272, #311)")
 def test_wall_panel_booting_after_the_search_stops_emulation(sp1: Door) -> None:
     """Power comes back to the whole garage and the 889LM takes longer than ratgdo's 35 s search to
     boot, so ratgdo is emulating when the panel starts polling. Its polls, more than ratgdo sends,
@@ -835,6 +837,63 @@ def test_wall_panel_booting_after_the_search_stops_emulation(sp1: Door) -> None:
     _bus(sp1, 60000, panel=True)
     assert not sp1.emulating
     assert sp1.sent(m) == [], sp1.trace(m)
+
+
+def test_late_wall_panel_leaves_the_shown_states_alone(sp1: Door) -> None:
+    """The search that follows is internal: the door and light keep what they show."""
+    sp1.start_wall_panel_search().wait(36000)
+    _bus(sp1, 8000, panel=False)
+    m = sp1.mark()
+    _bus(sp1, 10000, panel=True)
+    assert not sp1.emulating
+    assert sp1.reports(m, "door") == [], sp1.trace(m)
+    assert set(sp1.reports(m, "light")) == {"light ON"}, sp1.trace(m)
+
+
+def test_late_0x37_wall_panel_stops_emulation(sp1: Door) -> None:
+    """ratgdo never sends 0x37 itself: every one is the panel's."""
+    sp1.start_wall_panel_search().wait(36000)
+    _bus(sp1, 8000, panel=False)
+    for _ in range(12):
+        _bus(sp1, 250, panel=False)
+        sp1.rx(0x37, 0x00)
+    assert not sp1.emulating
+
+
+def test_emulation_goes_on_with_no_wall_panel(sp1: Door) -> None:
+    """ratgdo's own polls read back, and the ones a door command adds, are not a panel's."""
+    sp1.start_wall_panel_search().wait(36000)
+    _bus(sp1, 20000, panel=False)
+    sp1.toggle()
+    _bus(sp1, 20000, panel=False)
+    assert sp1.emulating
+
+
+def test_a_few_stray_polls_keep_emulation_going(sp1: Door) -> None:
+    """One noise byte read as a poll every second for a minute is no panel."""
+    sp1.start_wall_panel_search().wait(36000)
+    for _ in range(60):
+        _bus(sp1, 1000, panel=False)
+        sp1.rx(0x39, 0x00)
+    assert sp1.emulating
+
+
+def test_emulation_resumes_when_the_polls_stop(sp1: Door) -> None:
+    """A burst of noise, or a panel unplugged again: no poll answers the search, so ratgdo emulates."""
+    sp1.start_wall_panel_search().wait(36000)
+    _bus(sp1, 8000, panel=False)
+    for _ in range(LATE_PANEL_POLLS):
+        sp1.rx(0x37, 0x00)
+    assert not sp1.emulating
+    sp1.wait(40000)
+    assert sp1.emulating
+
+
+def test_forced_emulation_ignores_other_polls(sp1_forced: Door) -> None:
+    """force_emulate says there is no wall panel."""
+    sp1_forced.start_wall_panel_search().wait(4000)
+    _bus(sp1_forced, 10000, panel=True)
+    assert sp1_forced.emulating
 
 
 def _obstruction_polls(sp1: Door, mark: int) -> list[int]:

@@ -41,6 +41,11 @@ enum class WallPanelEmulationState : uint8_t {
 // The bytes an emulated wall panel sends: a startup burst, then the polls from index 15 on, repeated
 static const uint8_t secplus1_states[] PROGMEM = { 0x35, 0x35, 0x35, 0x35, 0x33, 0x33, 0x53, 0x53, 0x38, 0x3A, 0x3A, 0x3A, 0x39, 0x38, 0x3A, 0x38, 0x3A, 0x39, 0x3A };
 
+// While emulating, ratgdo hears each poll it sends once. Hearing this many more than it sent, within
+// LATE_PANEL_WINDOW slots of 250 ms, means a wall panel polls too: it sends about 12 in that time
+static constexpr int8_t LATE_PANEL_EXTRA_POLLS = 5;
+static constexpr uint8_t LATE_PANEL_WINDOW = 12;
+
 // Longer than the slowest doors take to travel (about 90 s): door_moving expires after it
 // without a status showing the door at rest (#723)
 static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
@@ -199,6 +204,9 @@ protected:
     template <typename T>
     bool confirm_(T state, T& maybe, bool force);
 
+    // A poll heard while emulating: notices a wall panel that boots after the search gave up
+    void poll_heard_();
+
     Host* host_() { return static_cast<Host*>(this); }
     // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
     auto* parent_() { return this->host_()->ratgdo_; }
@@ -216,6 +224,8 @@ protected:
         // since cannot wrap back into the spacing or settle window ~49.7 days later
         uint8_t timing : 1;
     } light_ { };
+    uint8_t panel_window_slots_ { 0 }; // emulation slots since extra_polls_ last started over
+    int8_t extra_polls_ { 0 }; // polls heard less those sent
 };
 
 } // namespace esphome::ratgdo::secplus1

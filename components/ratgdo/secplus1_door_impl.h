@@ -16,6 +16,12 @@
 
 namespace esphome::ratgdo::secplus1 {
 
+// A byte that asks the opener for its state, from a wall panel or ratgdo
+static constexpr bool is_poll(uint8_t byte)
+{
+    return byte >= static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS_0x37) && byte <= static_cast<uint8_t>(CommandType::QUERY_OTHER_STATUS);
+}
+
 // How long what waits for the next door state (on_door_state_) is kept
 static constexpr uint32_t DOOR_STATE_WAIT_MS = 2000;
 
@@ -226,6 +232,8 @@ void Secplus1Door<Host>::start_wall_panel_search()
     this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::WAITING;
     this->host_()->wall_panel_emulation_start_ = millis();
     this->host_()->flags_.wall_panel_starting = false;
+    this->panel_window_slots_ = 0;
+    this->extra_polls_ = 0;
     this->host_()->door_state = DoorState::UNKNOWN;
     this->host_()->light_state = LightState::UNKNOWN;
     this->parent_()->cancel_timeout(TIMEOUT_WALL_PANEL_EMULATION);
@@ -262,11 +270,19 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
         });
         return;
     } else if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
+        if (++this->panel_window_slots_ > LATE_PANEL_WINDOW) {
+            this->panel_window_slots_ = 1;
+            this->extra_polls_ = 0;
+        }
         if (index >= 15 && this->host_()->do_transmit_if_pending()) {
             // A queued byte took the poll's slot: the polls come a slot later
             this->poll_slot_taken(*this->parent_());
         } else {
-            this->host_()->transmit_byte(progmem_read_byte(&secplus1_states[index]));
+            const uint8_t state = progmem_read_byte(&secplus1_states[index]);
+            this->host_()->transmit_byte(state);
+            if (is_poll(state)) {
+                this->extra_polls_--;
+            }
             index += 1;
             if (index == 18) {
                 index = 15;
@@ -278,9 +294,29 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
     }
 }
 
+// A panel can take longer than the search to boot. Search again rather than stop for good: if the
+// polls were noise, no panel answers the search and emulation resumes
+template <typename Host>
+void Secplus1Door<Host>::poll_heard_()
+{
+#ifndef RATGDO_FORCE_WALL_PANEL_EMULATION
+    if (this->host_()->wall_panel_emulation_state_ != WallPanelEmulationState::RUNNING) {
+        return;
+    }
+    this->extra_polls_++;
+    if (this->extra_polls_ >= LATE_PANEL_EXTRA_POLLS) {
+        ESP_LOGD(TAG, "Polls from a wall panel. Stopping emulation.");
+        this->start_wall_panel_search();
+    }
+#endif
+}
+
 template <typename Host>
 bool Secplus1Door<Host>::on_send(CommandType cmd)
 {
+    if (is_poll(static_cast<uint8_t>(cmd))) {
+        this->extra_polls_--;
+    }
     bool light_press = cmd == CommandType::TOGGLE_LIGHT_PRESS;
     if (light_press) {
         this->light_.press_queued = false;
@@ -318,6 +354,9 @@ bool Secplus1Door<Host>::confirm_(T state, T& maybe, bool force)
 template <typename Host>
 void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
 {
+    if (is_poll(static_cast<uint8_t>(cmd.req))) {
+        this->poll_heard_();
+    }
     if (cmd.req == CommandType::TOGGLE_DOOR_RELEASE || cmd.resp == 0x31) {
         if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::WAITING && this->host_()->door_state == DoorState::UNKNOWN && this->host_()->light_state == LightState::UNKNOWN) {
             ESP_LOGD(TAG, "wall panel is starting");
@@ -343,6 +382,7 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
             // inject door status request
             if (this->host_()->flags_.door_moving || (millis() - this->host_()->last_status_query_ > 10000)) {
                 this->host_()->transmit_byte(static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS));
+                this->extra_polls_--;
                 this->host_()->last_status_query_ = millis();
             }
         }
