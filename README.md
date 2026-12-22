@@ -32,7 +32,7 @@ Works with most residential Chamberlain and LiftMaster openers (Security+ 1.0 an
    | **Security+ 2.0**<br>round yellow button | **Security+ 1.0**<br>purple, brown, orange or red button | **Dry contact**<br>other brands |
 
    The jackshaft models 8500/RJ020 and 8500C/RJ020C use Security+ 1.0 even with a yellow button. Dry contact needs open and close limit switches, or a ratgdo encoder.
-2. **Flash the board** with the [web installer](https://ratgdo.github.io/esphome-ratgdo/). It runs in the browser and shows the wiring diagram for your board.
+2. **Flash the board** with the [web installer](https://ratgdo.github.io/esphome-ratgdo/). It shows the wiring diagram for your board and installs over USB from a current Chrome, Edge or Firefox on a computer, or from Chrome on Android.
 3. **Add it to Home Assistant**, which discovers it as an ESPHome device.
 4. **Calibrate the position**: open and close the door once, all the way, without stopping. The board learns how long each direction takes and can then move the door to any position.
 
@@ -59,6 +59,8 @@ The web installer is the easiest way to get the right firmware. To build your ow
 
 <details>
 <summary><b>Older boards (v2.0, and v2.5 with a plug-in D1 Mini)</b></summary>
+
+To tell the D1 Mini modules apart, count the rows of pins on each side: one row is an ESP8266, two rows are an ESP32. The [web installer](https://ratgdo.github.io/esphome-ratgdo/) has photos.
 
 | Board | Module | Security+ 2.0 | Security+ 1.0 |
 |---|---|---|---|
