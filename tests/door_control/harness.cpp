@@ -510,9 +510,8 @@ namespace ratgdo {
 #endif
 
         // Members DoorControl reaches through host_(), as in RATGDOComponent
-        float start_opening { -1 };
+        float full_move_start { -1 }; // When the move under way left an end; -1: it did not start at one
         single_observable<float> opening_duration { 0 };
-        float start_closing { -1 };
         single_observable<float> closing_duration { 0 };
 #ifdef RATGDO_USE_CLOSING_DELAY
         single_observable<uint32_t> closing_delay { 0 };

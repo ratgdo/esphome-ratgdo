@@ -73,26 +73,16 @@ void DoorControl<Host>::set_resolved_door_state(const DoorState door_state)
     const float duration = opens ? *this->host_()->opening_duration : *this->host_()->closing_duration;
     const bool duration_known = duration != 0;
 
-    // Duration calibration: a full move from one end to the other, with no stop on the way
-    if (door_state == DoorState::STOPPED) {
-        if (*this->host_()->opening_duration == 0) {
-            this->host_()->start_opening = -1;
-        }
-        if (*this->host_()->closing_duration == 0) {
-            this->host_()->start_closing = -1;
-        }
-    } else if (!duration_known) {
-        float& start = opens ? this->host_()->start_opening : this->host_()->start_closing;
-        if (door_state == moving && prev_door_state == from_end) {
-            start = times.began_ms;
-        } else if (door_state == to_end && prev_door_state == moving && start > 0) {
-            auto elapsed = (times.arrived_ms - start) / 1000;
-            const float learned = round(elapsed * 10) / 10;
-            if (opens) {
-                this->host_()->set_opening_duration(learned);
-            } else {
-                this->host_()->set_closing_duration(learned);
-            }
+    // Duration calibration: a full move from one end to the other, with no stop or turn on the way
+    if (door_state == moving) {
+        this->host_()->full_move_start = prev_door_state == from_end ? times.began_ms : -1.0f;
+    } else if (!duration_known && door_state == to_end && prev_door_state == moving && this->host_()->full_move_start > 0) {
+        auto elapsed = (times.arrived_ms - this->host_()->full_move_start) / 1000;
+        const float learned = round(elapsed * 10) / 10;
+        if (opens) {
+            this->host_()->set_opening_duration(learned);
+        } else {
+            this->host_()->set_closing_duration(learned);
         }
     }
 
