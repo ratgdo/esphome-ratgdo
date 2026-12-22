@@ -260,14 +260,19 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
 }
 
 // Restart the wall panel search: if neither the door nor the light state comes in from a wall
-// panel's polls and no panel starts up within 35 s, emulate one. force_emulate skips the search.
+// panel's polls and no panel starts up within 35 s, emulate one. emulate_wall_panel: always skips the search, never
+// takes a panel for granted.
 // Once a panel was seen nothing emulates one until a restart: one that went silent has a wiring problem
 template <typename Host>
 void Secplus1Door<Host>::start_wall_panel_search()
 {
+#ifdef RATGDO_NO_WALL_PANEL_EMULATION
+    this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::PANEL_SEEN;
+#else
     if (this->host_()->wall_panel_emulation_state_ != WallPanelEmulationState::PANEL_SEEN) {
         this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::WAITING;
     }
+#endif
     this->host_()->wall_panel_emulation_start_ = millis();
     this->panel_window_slots_ = 0; // emulation begins with a new count of the panel's polls
     this->host_()->door_state = DoorState::UNKNOWN;
@@ -275,7 +280,9 @@ void Secplus1Door<Host>::start_wall_panel_search()
     this->parent_()->cancel_timeout(TIMEOUT_WALL_PANEL_EMULATION);
     // No 0x39 poll goes out while the search runs, so the opener's answer would not be renewed
     this->drop_opener_obstruction(*this->parent_());
+#ifndef RATGDO_NO_WALL_PANEL_EMULATION
     this->wall_panel_emulation();
+#endif
 }
 
 template <typename Host>
