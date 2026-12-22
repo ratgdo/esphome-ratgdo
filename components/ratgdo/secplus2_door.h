@@ -128,6 +128,8 @@ public:
     // Byte2 of an OBST_1, see beam_received()
     static constexpr uint8_t BEAM_CLEAR = 0x00;
     static constexpr uint8_t BEAM_BROKEN = 0x08;
+    // How long after the beam broke a STATUS packet may still say clear: more than twice the 4.4 s measured
+    static constexpr uint32_t BEAM_STATUS_LAG_MS = 10000;
     // Codes that can go out between two flash saves of the counter (flash_write_interval 1min)
     static constexpr uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
 
@@ -176,13 +178,14 @@ protected:
 
     // The door, light, lock, obstruction and learn states in a STATUS packet
     void status_received(const Command& cmd);
-    // Byte2 of an OBST_1 packet, which the opener sends as the beam breaks and as it clears. Once one
-    // was read it alone decides the obstruction state, as the bit in a STATUS packet (byte1 bit 6):
+    // Byte2 of an OBST_1 packet, which the opener sends as the beam breaks and as it clears. Some
+    // openers send 0 both times, so it counts only once it said broken. From then on it decides the
+    // obstruction state, as the bit in a STATUS packet (byte1 bit 6):
     // - follows the beam about 4 s late, and never shows a short break
     // - reads obstructed with nothing in the way after the opener restarts, until the door has closed
     //   once, and while the door moves on the backup battery
-    // Until then the STATUS bit is all there is, and it may be a beam blocked since before our start.
-    // A value not known is ignored, so an opener that sends others keeps the STATUS bit
+    // Of that bit only a clear still counts then, and not for BEAM_STATUS_LAG_MS after a break. A break
+    // that has not cleared by then is asked about: the clear is sent once and may be lost
     void beam_received(uint8_t value);
     // An OPENINGS or PAIRED_DEVICES reply, which a sync waits for
     void count_received(const Command& cmd);
@@ -272,7 +275,7 @@ protected:
     bool send_due_(Command& cmd, uint8_t& intent);
     // Two bytes of flags
     struct DoorFlags {
-        uint8_t press_nibble : 4; // the last press's DoorAction, for its release
+        uint8_t press_nibble : 3; // the last press's DoorAction, for its release
         bool release_pending : 1; // a press went out (press_code_, press_nibble): its release is next
         bool line_busy : 1; // the line is busy since line_busy_since_ms_, for the 10 s flush
         bool sync_probe_unanswered : 1; // a sync query went out at sync_probe_ms_ and no reply came since
@@ -280,7 +283,8 @@ protected:
         bool collision_logged : 1; // this wait for the line logged its first collision
         ClosedMark closed_mark : 2; // the door was seen leaving CLOSED, or not
         BatteryState battery_reported : 4; // the opener's last battery report, shown yet or not
-        bool beam_reported : 1; // an OBST_1 was read: the STATUS packets' obstruction bit no longer counts
+        bool beam_reported : 1; // an OBST_1 said broken once, see beam_received()
+        bool beam_broken : 1; // the last OBST_1 said broken, less than BEAM_STATUS_LAG_MS ago
     };
     static_assert(sizeof(DoorFlags) == 2, "DoorFlags packs into two bytes");
 

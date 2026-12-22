@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door
+from .door import BEAM_STATUS_LAG_MS, Door
 
 BROKEN = 0x08
 CLEAR = 0x00
@@ -34,6 +34,34 @@ def test_a_steady_block_shows_until_it_clears(sp2: Door) -> None:
     assert sp2.obstructions(m) == ["OBSTRUCTED", "CLEAR"], sp2.trace(m)
 
 
+def test_a_lost_clear_report_is_asked_about(sp2: Door) -> None:
+    """The opener sends each OBST_1 once, so ratgdo asks when a break has not cleared."""
+    sp2.sp2_status("OPEN").beam(BROKEN).wait(1000).sp2_status("OPEN")
+    m = sp2.mark()
+    sp2.wait(BEAM_STATUS_LAG_MS)
+    assert [e.text.split()[0] for e in sp2.since(m, "tx")] == ["GET_STATUS"], sp2.trace(
+        m
+    )
+    assert sp2.obstruction == "OBSTRUCTED", sp2.trace()
+    sp2.sp2_status("OPEN")
+    assert sp2.obstruction == "CLEAR", sp2.trace()
+
+
+def test_a_break_that_cleared_is_not_asked_about(sp2: Door) -> None:
+    sp2.sp2_status("OPEN")
+    m = sp2.mark()
+    sp2.beam(BROKEN).wait(1000).beam(CLEAR).wait(2 * BEAM_STATUS_LAG_MS)
+    assert sp2.since(m, "tx") == [], sp2.trace(m)
+
+
+def test_another_break_starts_the_wait_again(sp2: Door) -> None:
+    sp2.sp2_status("OPEN").beam(BROKEN).wait(BEAM_STATUS_LAG_MS - 1000)
+    m = sp2.mark()
+    sp2.beam(BROKEN).wait(BEAM_STATUS_LAG_MS - 1).sp2_status("OPEN")
+    assert sp2.since(m, "tx") == [], sp2.trace(m)
+    assert sp2.obstruction == "OBSTRUCTED", sp2.trace()
+
+
 def test_an_opener_restart_shows_no_obstruction(sp2: Door) -> None:
     """After a power cut STATUS says obstructed until the next full close, with nothing there."""
     sp2.beam(BROKEN).wait(1000).beam(CLEAR)
@@ -55,19 +83,37 @@ def test_a_break_ends_a_false_obstruction(sp2: Door) -> None:
 def test_a_beam_blocked_since_before_the_start_clears(sp2: Door) -> None:
     sp2.sp2_status("OPEN", obstructed=True)
     assert sp2.obstruction == "OBSTRUCTED"
-    sp2.beam(CLEAR)
+    sp2.beam(CLEAR).wait(183).sp2_status("OPEN")
     assert sp2.obstruction == "CLEAR", sp2.trace()
 
 
-@pytest.mark.parametrize("obstructed", [False, True])
-def test_a_value_not_known_leaves_the_status_bit_in_use(
-    sp2: Door, obstructed: bool
+def test_an_opener_that_never_says_broken_keeps_the_status_bit(sp2: Door) -> None:
+    """konnected-io/gdolib#28: OBST_1 is all zero as the beam breaks and as it clears."""
+    sp2.sp2_status("OPEN")
+    m = sp2.mark()
+    sp2.beam(CLEAR).wait(416).sp2_status("OPEN").wait(3974)
+    sp2.sp2_status("OPEN", obstructed=True).wait(47000)
+    assert sp2.obstructions(m) == ["OBSTRUCTED"], sp2.trace(m)
+    sp2.beam(CLEAR).wait(183).sp2_status("OPEN")
+    assert sp2.obstructions(m) == ["OBSTRUCTED", "CLEAR"], sp2.trace(m)
+
+
+@pytest.mark.parametrize("value", [CLEAR, UNDECODED])
+@pytest.mark.parametrize(
+    ("obstructed", "shown"),
+    [
+        pytest.param(False, "CLEAR", id="clear"),
+        pytest.param(True, "OBSTRUCTED", id="obstructed"),
+    ],
+)
+def test_the_status_bit_counts_until_a_break_was_reported(
+    sp2: Door, value: int, obstructed: bool, shown: str
 ) -> None:
     m = sp2.mark()
-    sp2.beam(UNDECODED)
+    sp2.beam(value)
     assert sp2.obstructions(m) == [], sp2.trace(m)
     sp2.sp2_status("OPEN", obstructed=obstructed)
-    assert sp2.obstruction == ("OBSTRUCTED" if obstructed else "CLEAR"), sp2.trace(m)
+    assert sp2.obstruction == shown, sp2.trace(m)
 
 
 def test_a_value_not_known_after_a_break_changes_nothing(sp2: Door) -> None:

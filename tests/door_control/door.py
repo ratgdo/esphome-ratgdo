@@ -1137,6 +1137,8 @@ TTC_RELAYED_QUERY_MS = 500
 TTC_ANSWER_DELAY_MS = 300
 # How long the opener reports Charging or no battery before it shows (Secplus2Door)
 BATTERY_SETTLED_MS = 60000
+# How long after a beam break a STATUS packet may still say clear (Secplus2Door)
+BEAM_STATUS_LAG_MS = 10000
 # Counting taken from a countdown is read back this long after it or the check
 TTC_COUNTING_CHECK_MS = TTC_ANSWER_DELAY_MS + TTC_RELAYED_QUERY_MS
 # A check left unanswered this soon after a countdown warns
@@ -1181,6 +1183,7 @@ SP2_CONSTANTS = {
     "TTC_WALL_CONTROL_ACK": TTC_WALL_CONTROL_ACK,
     "TTC_RELAYED_QUERY_MS": TTC_RELAYED_QUERY_MS,
     "BATTERY_SETTLED_MS": BATTERY_SETTLED_MS,
+    "BEAM_STATUS_LAG_MS": BEAM_STATUS_LAG_MS,
     "TTC_ANSWER_DELAY_MS": TTC_ANSWER_DELAY_MS,
     "TTC_COUNTING_CHECK_MS": TTC_COUNTING_CHECK_MS,
     "TTC_COUNTDOWN_RECENT_MS": TTC_COUNTDOWN_RECENT_MS,
