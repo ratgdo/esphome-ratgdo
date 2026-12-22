@@ -76,6 +76,9 @@ protected:
     void position_stop_sent_() { this->host_()->encoder_.position_stop_sent(); }
     // A STOP that never goes out does not stop that move: the end the door reaches is a real one
     void stop_called_off_() { this->host_()->encoder_.position_stop_called_off(); }
+    // The cover's saved position tells the protocol nothing: the saved calibration does
+    // (encoder_calibration_loaded())
+    static constexpr void position_restored_(float) { }
     // The door makes a move's first steps, and does not read moving yet
     inline bool ESPHOME_ALWAYS_INLINE move_starting_();
 
@@ -95,6 +98,7 @@ protected:
     static constexpr void press_sent_(DoorAction) { }
     static constexpr void position_stop_sent_() { }
     static constexpr void stop_called_off_() { }
+    void position_restored_(float position) { protocol_t<Host>::restored_at_boot(*this->host_(), position == 0.0f); }
     static constexpr bool move_starting_() { return false; }
 };
 #endif

@@ -140,10 +140,23 @@ void DryContactDoor<Host>::door_action(DoorAction action)
 template <typename Host>
 DoorAction DryContactDoor<Host>::cancel_queued_door_commands()
 {
+    auto& door = *this->parent_();
+    if constexpr (!ENCODER_FITTED) {
+        door.cancel_timeout(scheduler_ids::TIMEOUT_COMMAND_RERUN);
+    }
     const DoorAction removed = this->waiting_;
     if (removed != DoorAction::UNKNOWN) {
         this->waiting_ = DoorAction::UNKNOWN;
-        this->parent_()->door_command_removed(removed);
+        door.door_command_removed(removed);
+        if constexpr (ENCODER_FITTED) {
+            if (door.moving_(*door.door_state)) {
+                // The press called off set its own direction: the door goes the way the last press sent it, so
+                // a correction never retries a press that did not go out
+                door.encoder_.intent_called_off();
+            } else {
+                door.encoder_.intend(0); // no move under way to correct
+            }
+        }
     }
     return removed;
 }
