@@ -72,12 +72,12 @@ def test_no_vehicle_arriving_without_vehicle_sensor(tmp_path: Path) -> None:
 def test_vehicle_arriving_one_slot(tmp_path: Path, binary_sensor_type: str) -> None:
     """The binary sensor, LED and beeper share one function, so one slot."""
     _generate(tmp_path, binary_sensor_type)
-    assert defines()["RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS"] == "1"
+    assert defines()["RATGDO_VEHICLE_ARRIVING_OBSERVED"] == "1"
 
 
 def test_vehicle_arriving_no_slot_without_vehicle_sensor(tmp_path: Path) -> None:
     _generate(tmp_path, "motion")
-    assert defines()["RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS"] == "0"
+    assert defines()["RATGDO_VEHICLE_ARRIVING_OBSERVED"] == "0"
 
 
 @pytest.mark.parametrize("binary_sensor_type", [VEHICLE, ARRIVING])
@@ -96,7 +96,7 @@ def test_beeper_door_action_delayed_one_slot(tmp_path: Path) -> None:
     """The beeper feeds door_action_delayed through one generated function."""
     main = _generate(tmp_path, "motion")
     assert "::beeper->on_door_action_delayed(" in main
-    assert defines()["RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS"] == "1"
+    assert defines()["RATGDO_DOOR_ACTION_DELAYED_OBSERVED"] == "1"
 
 
 COVER = """

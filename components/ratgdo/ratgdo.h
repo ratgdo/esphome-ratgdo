@@ -63,14 +63,14 @@ static_assert(DoorProtocolContract<ProtocolImpl, RATGDOComponent>, "The protocol
 #ifndef RATGDO_MAX_DOOR_STATE_SUBSCRIBERS
 #error "RATGDO_MAX_DOOR_STATE_SUBSCRIBERS must be defined by codegen"
 #endif
-#ifndef RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS
-#error "RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS must be defined by codegen"
+#ifndef RATGDO_DOOR_ACTION_DELAYED_OBSERVED
+#error "RATGDO_DOOR_ACTION_DELAYED_OBSERVED must be defined by codegen"
 #endif
-#ifndef RATGDO_MAX_MANUALLY_OPERATED_SUBSCRIBERS
-#error "RATGDO_MAX_MANUALLY_OPERATED_SUBSCRIBERS must be defined by codegen"
+#ifndef RATGDO_MANUALLY_OPERATED_OBSERVED
+#error "RATGDO_MANUALLY_OPERATED_OBSERVED must be defined by codegen"
 #endif
-#ifndef RATGDO_MAX_DISTANCE_SUBSCRIBERS
-#error "RATGDO_MAX_DISTANCE_SUBSCRIBERS must be defined by codegen"
+#ifndef RATGDO_DISTANCE_OBSERVED
+#error "RATGDO_DISTANCE_OBSERVED must be defined by codegen"
 #endif
 #ifndef RATGDO_PAIRED_REMOTES_OBSERVED
 #error "RATGDO_PAIRED_REMOTES_OBSERVED must be defined by codegen"
@@ -84,14 +84,14 @@ static_assert(DoorProtocolContract<ProtocolImpl, RATGDOComponent>, "The protocol
 #ifndef RATGDO_PAIRED_ACCESSORIES_OBSERVED
 #error "RATGDO_PAIRED_ACCESSORIES_OBSERVED must be defined by codegen"
 #endif
-#ifndef RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS
-#error "RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS must be defined by codegen"
+#ifndef RATGDO_VEHICLE_DETECTED_OBSERVED
+#error "RATGDO_VEHICLE_DETECTED_OBSERVED must be defined by codegen"
 #endif
-#ifndef RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS
-#error "RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS must be defined by codegen"
+#ifndef RATGDO_VEHICLE_ARRIVING_OBSERVED
+#error "RATGDO_VEHICLE_ARRIVING_OBSERVED must be defined by codegen"
 #endif
-#ifndef RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS
-#error "RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS must be defined by codegen"
+#ifndef RATGDO_VEHICLE_LEAVING_OBSERVED
+#error "RATGDO_VEHICLE_LEAVING_OBSERVED must be defined by codegen"
 #endif
 
 namespace esphome::uart {
@@ -126,46 +126,20 @@ struct RATGDOStore {
 #endif
 };
 
-void log_subscriber_overflow(const LogString* observable_name, uint32_t max);
-
-inline uint32_t get_scheduler_id(uint32_t base, uint32_t count, uint8_t& counter, const LogString* observable_name)
-{
-    if (count == 0) {
-        log_subscriber_overflow(observable_name, count);
-        return base;
-    }
-    if (counter >= count) {
-        log_subscriber_overflow(observable_name, count);
-        return base + count - 1; // reuse last ID to avoid collision with first subscriber
-    }
-    return base + counter++;
-}
-
-// Scheduler IDs using uint32_t ranges to avoid heap allocations
-// Bases are auto-generated from counts to prevent ID conflicts
+// Scheduler IDs are uint32_t to avoid heap allocations
 namespace scheduler_ids {
     inline constexpr uint32_t INTERVAL_POSITION_SYNC = 0;
 
-    // Multi-subscriber ranges, one after another; counts come from codegen defines, which are always
-    // emitted and are 0 for a feature the build leaves out
-    inline constexpr uint32_t DEFER_DOOR_STATE_COUNT = RATGDO_MAX_DOOR_STATE_SUBSCRIBERS;
+    // One id for each door_state subscriber, then the ids with one user
     inline constexpr uint32_t DEFER_DOOR_STATE_BASE = INTERVAL_POSITION_SYNC + 1;
-    inline constexpr uint32_t DEFER_DOOR_ACTION_DELAYED_COUNT = RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS;
-    inline constexpr uint32_t DEFER_DOOR_ACTION_DELAYED_BASE = DEFER_DOOR_STATE_BASE + DEFER_DOOR_STATE_COUNT;
-    inline constexpr uint32_t DEFER_DISTANCE_COUNT = RATGDO_MAX_DISTANCE_SUBSCRIBERS;
-    inline constexpr uint32_t DEFER_DISTANCE_BASE = DEFER_DOOR_ACTION_DELAYED_BASE + DEFER_DOOR_ACTION_DELAYED_COUNT;
-    inline constexpr uint32_t DEFER_VEHICLE_DETECTED_COUNT = RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS;
-    inline constexpr uint32_t DEFER_VEHICLE_DETECTED_BASE = DEFER_DISTANCE_BASE + DEFER_DISTANCE_COUNT;
-    inline constexpr uint32_t DEFER_VEHICLE_ARRIVING_COUNT = RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS;
-    inline constexpr uint32_t DEFER_VEHICLE_ARRIVING_BASE = DEFER_VEHICLE_DETECTED_BASE + DEFER_VEHICLE_DETECTED_COUNT;
-    inline constexpr uint32_t DEFER_VEHICLE_LEAVING_COUNT = RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS;
-    inline constexpr uint32_t DEFER_VEHICLE_LEAVING_BASE = DEFER_VEHICLE_ARRIVING_BASE + DEFER_VEHICLE_ARRIVING_COUNT;
-    inline constexpr uint32_t DEFER_MANUALLY_OPERATED_COUNT = RATGDO_MAX_MANUALLY_OPERATED_SUBSCRIBERS;
-    inline constexpr uint32_t DEFER_MANUALLY_OPERATED_BASE = DEFER_VEHICLE_LEAVING_BASE + DEFER_VEHICLE_LEAVING_COUNT;
-    inline constexpr uint32_t DEFER_MULTI_END = DEFER_MANUALLY_OPERATED_BASE + DEFER_MANUALLY_OPERATED_COUNT;
-    // Single-subscriber IDs
     enum : uint32_t {
-        DEFER_ROLLING_CODE = DEFER_MULTI_END,
+        DEFER_DOOR_ACTION_DELAYED = DEFER_DOOR_STATE_BASE + RATGDO_MAX_DOOR_STATE_SUBSCRIBERS,
+        DEFER_DISTANCE,
+        DEFER_VEHICLE_DETECTED,
+        DEFER_VEHICLE_ARRIVING,
+        DEFER_VEHICLE_LEAVING,
+        DEFER_MANUALLY_OPERATED,
+        DEFER_ROLLING_CODE,
         DEFER_OPENING_DURATION,
         DEFER_CLOSING_DURATION,
         DEFER_CLOSING_DELAY,
@@ -258,10 +232,10 @@ public:
 #ifdef RATGDO_USE_DISTANCE_SENSOR
     single_observable<int16_t> target_distance_measurement { -1 };
     std::bitset<256> in_range; // the length of this bitset determines how many out of range readings are required for presence detection to change states
-    observable<int16_t, RATGDO_MAX_DISTANCE_SUBSCRIBERS> last_distance_measurement { 0 };
+    single_observable<int16_t, RATGDO_DISTANCE_OBSERVED> last_distance_measurement { 0 };
 #endif
 
-    // These and the entity states below are observed only when codegen saw an entity for them
+    // These, the entity states below and every other RATGDO_*_OBSERVED value are observed only when codegen saw an entity for them
     // (OPTIONAL_OBSERVABLES in __init__.py); otherwise they hold just the value
     single_observable<uint16_t, RATGDO_OPENINGS_OBSERVED> openings { 0 }; // number of times the door has been opened
     single_observable<uint8_t, RATGDO_PAIRED_TOTAL_OBSERVED> paired_total { PAIRED_DEVICES_UNKNOWN };
@@ -271,10 +245,10 @@ public:
     single_observable<uint8_t, RATGDO_PAIRED_ACCESSORIES_OBSERVED> paired_accessories { PAIRED_DEVICES_UNKNOWN };
 
     observable<DoorState, RATGDO_MAX_DOOR_STATE_SUBSCRIBERS> door_state { DoorState::UNKNOWN };
-    observable<float, RATGDO_MAX_DOOR_STATE_SUBSCRIBERS> door_position { DOOR_POSITION_UNKNOWN };
-    observable<DoorActionDelayed, RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS> door_action_delayed { DoorActionDelayed::NO };
+    companion_value<float, decltype(door_state)> door_position { DOOR_POSITION_UNKNOWN, door_state }; // subscribe_door_state() hears both
+    single_observable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED> door_action_delayed { DoorActionDelayed::NO };
 #ifdef RATGDO_USE_ENCODER
-    observable<ManuallyOperatedState, RATGDO_MAX_MANUALLY_OPERATED_SUBSCRIBERS> manually_operated_state { ManuallyOperatedState::NO };
+    single_observable<ManuallyOperatedState, RATGDO_MANUALLY_OPERATED_OBSERVED> manually_operated_state { ManuallyOperatedState::NO };
 #endif
 
     unsigned long door_start_moving { 0 };
@@ -294,12 +268,12 @@ public:
     single_observable<uint16_t, RATGDO_TTC_LIMIT_OBSERVED> ttc_limit { TTC_SECONDS_UNKNOWN };
     single_observable<uint16_t, RATGDO_TTC_COUNTDOWN_OBSERVED> ttc_countdown { TTC_SECONDS_UNKNOWN };
 #ifdef RATGDO_USE_VEHICLE_SENSORS
-    observable<VehicleDetectedState, RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS> vehicle_detected_state { VehicleDetectedState::NO };
-    observable<VehicleArrivingState, RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS> vehicle_arriving_state { VehicleArrivingState::NO };
-    observable<VehicleLeavingState, RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS> vehicle_leaving_state { VehicleLeavingState::NO };
+    single_observable<VehicleDetectedState, RATGDO_VEHICLE_DETECTED_OBSERVED> vehicle_detected_state { VehicleDetectedState::NO };
+    single_observable<VehicleArrivingState, RATGDO_VEHICLE_ARRIVING_OBSERVED> vehicle_arriving_state { VehicleArrivingState::NO };
+    single_observable<VehicleLeavingState, RATGDO_VEHICLE_LEAVING_OBSERVED> vehicle_leaving_state { VehicleLeavingState::NO };
 #endif
 
-    single_observable<bool> sync_failed { false };
+    single_observable<bool, RATGDO_SYNC_FAILED_OBSERVED> sync_failed { false };
 
     void set_output_gdo_pin(InternalGPIOPin* pin) { this->output_gdo_pin_ = pin; }
     void set_input_gdo_pin(InternalGPIOPin* pin) { this->input_gdo_pin_ = pin; }
@@ -363,15 +337,15 @@ public:
     void set_motor_publisher(void (*fn)(MotorState)) { this->subscribe_deferred_(this->motor_state, scheduler_ids::DEFER_MOTOR_STATE, fn); }
     void set_button_publisher(void (*fn)(ButtonState)) { this->subscribe_deferred_(this->button_state, scheduler_ids::DEFER_BUTTON_STATE, fn); }
 #ifdef RATGDO_USE_ENCODER
-    void set_manually_operated_publisher(void (*fn)(ManuallyOperatedState));
+    void set_manually_operated_publisher(void (*fn)(ManuallyOperatedState)) { this->subscribe_deferred_(this->manually_operated_state, scheduler_ids::DEFER_MANUALLY_OPERATED, fn); }
 #endif
 #ifdef RATGDO_USE_VEHICLE_SENSORS
-    void set_vehicle_detected_publisher(void (*fn)(VehicleDetectedState));
-    void set_vehicle_arriving_publisher(void (*fn)(VehicleArrivingState));
-    void set_vehicle_leaving_publisher(void (*fn)(VehicleLeavingState));
+    void set_vehicle_detected_publisher(void (*fn)(VehicleDetectedState)) { this->subscribe_deferred_(this->vehicle_detected_state, scheduler_ids::DEFER_VEHICLE_DETECTED, fn); }
+    void set_vehicle_arriving_publisher(void (*fn)(VehicleArrivingState)) { this->subscribe_deferred_(this->vehicle_arriving_state, scheduler_ids::DEFER_VEHICLE_ARRIVING, fn); }
+    void set_vehicle_leaving_publisher(void (*fn)(VehicleLeavingState)) { this->subscribe_deferred_(this->vehicle_leaving_state, scheduler_ids::DEFER_VEHICLE_LEAVING, fn); }
 #endif
     // Beeper output, the same way
-    void set_door_action_delayed_publisher(void (*fn)(DoorActionDelayed));
+    void set_door_action_delayed_publisher(void (*fn)(DoorActionDelayed)) { this->subscribe_deferred_(this->door_action_delayed, scheduler_ids::DEFER_DOOR_ACTION_DELAYED, fn); }
     // Number platform, the same way
     void set_rolling_code_counter_publisher(void (*fn)(uint32_t));
     void set_opening_duration_publisher(void (*fn)(float)) { this->subscribe_deferred_(this->opening_duration, scheduler_ids::DEFER_OPENING_DURATION, fn); }
@@ -381,7 +355,7 @@ public:
 #endif
 #ifdef RATGDO_USE_DISTANCE_SENSOR
     // Distance sensor, the same way
-    void set_distance_publisher(void (*fn)(int16_t));
+    void set_distance_publisher(void (*fn)(int16_t)) { this->subscribe_deferred_(this->last_distance_measurement, scheduler_ids::DEFER_DISTANCE, fn); }
 #endif
     // Sensor platform, the same way
     void set_openings_publisher(void (*fn)(uint16_t)) { this->subscribe_deferred_(this->openings, scheduler_ids::DEFER_OPENINGS, fn); }
@@ -559,19 +533,7 @@ protected:
     InternalGPIOPin* enc_pin_b_ { nullptr };
 #endif
 
-    // Subscriber counters for the multi-subscriber scheduler id ranges (get_scheduler_id())
-    uint8_t door_state_sub_num_ { 0 };
-    uint8_t door_action_delayed_sub_num_ { 0 };
-#ifdef RATGDO_USE_ENCODER
-    uint8_t manually_operated_sub_num_ { 0 };
-#endif
-#ifdef RATGDO_USE_DISTANCE_SENSOR
-    uint8_t distance_sub_num_ { 0 };
-#endif
 #ifdef RATGDO_USE_VEHICLE_SENSORS
-    uint8_t vehicle_detected_sub_num_ { 0 };
-    uint8_t vehicle_arriving_sub_num_ { 0 };
-    uint8_t vehicle_leaving_sub_num_ { 0 };
     int last_presence_percent_ { -1 };
     int presence_off_counter_ { 0 };
     DoorState last_door_state_for_presence_ { DoorState::UNKNOWN };
@@ -583,14 +545,11 @@ protected:
 template <typename F>
 void RATGDOComponent::subscribe_door_state(F&& f)
 {
-    uint32_t id = get_scheduler_id(scheduler_ids::DEFER_DOOR_STATE_BASE, scheduler_ids::DEFER_DOOR_STATE_COUNT,
-        this->door_state_sub_num_, LOG_STR("door_state"));
+    const uint32_t id = scheduler_ids::DEFER_DOOR_STATE_BASE + this->door_state.count();
     // Read both values when the defer runs: an 8 byte capture fits std::function without a heap allocation
-    auto notify = [this, f, id](auto) {
+    this->door_state.subscribe([this, f, id](DoorState) {
         defer(id, [this, f] { f(*this->door_state, *this->door_position); });
-    };
-    this->door_state.subscribe(notify);
-    this->door_position.subscribe(notify);
+    });
 }
 
 template <typename F>
@@ -598,61 +557,6 @@ void RATGDOComponent::subscribe_sync_failed(F&& f)
 {
     this->sync_failed.subscribe(std::forward<F>(f));
 }
-
-// Publishers of the multi-subscriber observables: each takes the next scheduler id of its range
-inline void RATGDOComponent::set_door_action_delayed_publisher(void (*fn)(DoorActionDelayed))
-{
-    this->subscribe_deferred_(this->door_action_delayed,
-        get_scheduler_id(scheduler_ids::DEFER_DOOR_ACTION_DELAYED_BASE, scheduler_ids::DEFER_DOOR_ACTION_DELAYED_COUNT,
-            this->door_action_delayed_sub_num_, LOG_STR("door_action_delayed")),
-        fn);
-}
-
-#ifdef RATGDO_USE_ENCODER
-inline void RATGDOComponent::set_manually_operated_publisher(void (*fn)(ManuallyOperatedState))
-{
-    this->subscribe_deferred_(this->manually_operated_state,
-        get_scheduler_id(scheduler_ids::DEFER_MANUALLY_OPERATED_BASE, scheduler_ids::DEFER_MANUALLY_OPERATED_COUNT,
-            this->manually_operated_sub_num_, LOG_STR("manually_operated")),
-        fn);
-}
-#endif
-
-#ifdef RATGDO_USE_DISTANCE_SENSOR
-inline void RATGDOComponent::set_distance_publisher(void (*fn)(int16_t))
-{
-    this->subscribe_deferred_(this->last_distance_measurement,
-        get_scheduler_id(scheduler_ids::DEFER_DISTANCE_BASE, scheduler_ids::DEFER_DISTANCE_COUNT,
-            this->distance_sub_num_, LOG_STR("distance_measurement")),
-        fn);
-}
-#endif
-
-#ifdef RATGDO_USE_VEHICLE_SENSORS
-inline void RATGDOComponent::set_vehicle_detected_publisher(void (*fn)(VehicleDetectedState))
-{
-    this->subscribe_deferred_(this->vehicle_detected_state,
-        get_scheduler_id(scheduler_ids::DEFER_VEHICLE_DETECTED_BASE, scheduler_ids::DEFER_VEHICLE_DETECTED_COUNT,
-            this->vehicle_detected_sub_num_, LOG_STR("vehicle_detected")),
-        fn);
-}
-
-inline void RATGDOComponent::set_vehicle_arriving_publisher(void (*fn)(VehicleArrivingState))
-{
-    this->subscribe_deferred_(this->vehicle_arriving_state,
-        get_scheduler_id(scheduler_ids::DEFER_VEHICLE_ARRIVING_BASE, scheduler_ids::DEFER_VEHICLE_ARRIVING_COUNT,
-            this->vehicle_arriving_sub_num_, LOG_STR("vehicle_arriving")),
-        fn);
-}
-
-inline void RATGDOComponent::set_vehicle_leaving_publisher(void (*fn)(VehicleLeavingState))
-{
-    this->subscribe_deferred_(this->vehicle_leaving_state,
-        get_scheduler_id(scheduler_ids::DEFER_VEHICLE_LEAVING_BASE, scheduler_ids::DEFER_VEHICLE_LEAVING_COUNT,
-            this->vehicle_leaving_sub_num_, LOG_STR("vehicle_leaving")),
-        fn);
-}
-#endif
 
 // The counter lives in the protocol: only Security+ 2.0 has one
 inline void RATGDOComponent::set_rolling_code_counter_publisher(void (*fn)(uint32_t))

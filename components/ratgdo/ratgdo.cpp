@@ -41,12 +41,6 @@ namespace esphome::ratgdo {
 template class DoorControl<RATGDOComponent>;
 template class DoorEncoder<RATGDOComponent>;
 
-void log_subscriber_overflow(const LogString* observable_name, uint32_t max)
-{
-    ESP_LOGE(TAG, "Too many subscribers for %s (max %d)",
-        LOG_STR_ARG(observable_name), (int)max);
-}
-
 #ifdef RATGDO_USE_VEHICLE_SENSORS
 static constexpr int CLEAR_PRESENCE = 60000; // how long to keep arriving/leaving active
 static constexpr int PRESENCE_DETECT_WINDOW = 300000; // how long to calculate presence after door state change
