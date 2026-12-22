@@ -497,9 +497,6 @@ protected:
     RATGDOStore isr_store_ { };
 #ifdef RATGDO_USE_ENCODER
     EncoderInput encoder_input_;
-#endif
-
-#ifdef RATGDO_USE_ENCODER
     esphome::sensor::Sensor* encoder_sensor_ { nullptr };
     ESPPreferenceObject encoder_pref_;
     uint32_t encoder_motion_onset_ms_ { 0 };
