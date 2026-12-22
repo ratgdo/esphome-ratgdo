@@ -1289,6 +1289,20 @@ def test_a_dut_drop_moves_the_state_window(tmp_path, monkeypatch):
     run.f.close()
 
 
+def test_a_proven_closed_stands_until_a_change_or_a_reconnect(tmp_path):
+    """A door already CLOSED when the run connects logs no `Door state=`: c1 without calib failed on it."""
+    run = new_run(tmp_path)
+    run.ev("B", "LOG", "a report")
+    assert run.last_state() is None
+    run.closed_at = len(run.events)
+    assert run.last_state() == "CLOSED"
+    run.ev("A", "LOG", "[D][ratgdo:165]: Door state=STOPPED")
+    assert run.last_state() == "STOPPED"
+    run.state_since = len(run.events)
+    assert run.last_state() is None
+    run.f.close()
+
+
 def test_closed_after_report():
     rx = ev(
         "A", "[D][ratgdo_secplus2:243]: cmd=081 (STATUS) byte2=02 byte1=40 nibble=2"
@@ -1992,8 +2006,9 @@ def run_verdicts(tmp_path, monkeypatch, cases):
     ("cases", "code", "end"),
     [
         (["pass", "pass"], 0, "END 2 verdicts, all PASS"),
-        (["pass", "fail"], 1, "END not all passed: fail=FAIL"),
-        (["invalid", "pass"], 1, "END not all passed: invalid=INVALID"),
+        (["pass", "fail"], 1, "END FAIL: fail=FAIL"),
+        (["invalid", "fail"], 1, "END FAIL: invalid=INVALID fail=FAIL"),
+        (["invalid", "pass"], 1, "END incomplete: invalid=INVALID"),
         (["pass", "drop", "pass"], 1, "END incomplete: cut off by OSError"),
     ],
 )

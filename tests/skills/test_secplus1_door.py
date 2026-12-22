@@ -254,6 +254,37 @@ def test_stopped_at_an_end_position_passes_with_the_decoded_state(monkeypatch):
     assert lines[-1].startswith("END fake door=STOPPED")
 
 
+@pytest.mark.parametrize(
+    ("before", "last", "passes"),
+    [
+        (
+            "STOPPED",
+            "STOPPED",
+            True,
+        ),  # CLOSING was read once and never became the state
+        (
+            "CLOSING",
+            "STOPPED",
+            False,
+        ),  # STOPPED was read once and never became the state
+        ("STOPPED", "CLOSING", False),
+    ],
+)
+def test_a_state_read_only_once(monkeypatch, before, last, passes):
+    """ratgdo logs "Door state=" on a change alone, so back at STOPPED it logs only what it read."""
+    ratgdo = FakeRatgdo(door=(0.0, "IDLE"))
+    ratgdo.logs_after = {
+        "open": [
+            f"[D][ratgdo_secplus1:068]: Door action: OPEN, door state: {before}",
+            f"[D][ratgdo_secplus1:208]: Door maybe {last}, awaiting confirm",
+        ]
+    }
+    lines = []
+    with contextlib.suppress(SystemExit):
+        run(monkeypatch, "open_from_stopped_no_reply", FakeOpener(), ratgdo, lines)
+    assert lines[-1].startswith("END fake door=STOPPED") == passes, lines[-1]
+
+
 def test_stopped_without_the_decoded_state_is_incomplete(monkeypatch):
     with pytest.raises(SystemExit):
         run(
@@ -588,6 +619,18 @@ def test_expected_toggles_and_end_state(monkeypatch, presses, shown, end):
     with contextlib.suppress(SystemExit):
         run(monkeypatch, "open_from_stopped", opener, ratgdo, lines)
     assert lines[-1].startswith(end), "\n".join(lines)
+
+
+def test_a_close_after_the_first_closing_read_is_another_case(monkeypatch):
+    opener = FakeOpenerHearsToggles()
+    ratgdo = FakeRatgdoToggles(opener, {"open": 1, "close": 2}, door=(1.0, "IDLE"))
+    ratgdo.logs_after = {
+        "open": ["[D][ratgdo_secplus1:208]: Door maybe CLOSING, awaiting confirm"]
+    }
+    lines = []
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "open_then_close_before_closing", opener, ratgdo, lines)
+    assert "had already read CLOSING" in lines[-1]
 
 
 def test_a_state_the_fake_never_took_is_incomplete(monkeypatch):

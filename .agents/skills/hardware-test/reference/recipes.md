@@ -315,6 +315,8 @@ ratgdo's own line inversion stays as it is).
 - The run checks its own result against the table below: `END fake door=...` (exit 0) is a pass, `END FAIL` the
   wrong toggles or end state, `END incomplete` a run that proved nothing. A control from before #792 is meant
   to end in `END FAIL` in the rows that say so.
+- ratgdo logs `Door state=` only when the state changes. A door that a run finds and leaves in one state logs
+  none, so a check that waits for that line fails without a fault: take the state from the `Door action` line.
 
 | Scenario | Expected on main (2026-12) |
 |---|---|
@@ -324,11 +326,11 @@ ratgdo's own line inversion stays as it is).
 | `close_while_opening` | a toggle (STOPPED), a toggle at STOPPED; CLOSING, CLOSED |
 | `open_from_stopped_no_reply` | one toggle, then `Door state callback expired, clearing` about 2 s later, no second toggle |
 | `open_then_close_while_closing` (ratgdo/esphome-ratgdo#790; the fake reports the stopping toggle 0.5 s late, the Close comes while ratgdo reads CLOSING) | since ratgdo/esphome-ratgdo#792: `Dropping the rest of the previous toggle sequence`, 2 toggles, STOPPED. Before: a stale third toggle at STOPPED and the door opens |
-| `open_then_close_before_closing` (the Close 0.2 s after the first toggle) | since ratgdo/esphome-ratgdo#792: dropped, 2 toggles, STOPPED. Before: 4 toggles and the door goes OPENING |
+| `open_then_close_before_closing` (the Close goes out as the fake hears the first toggle; incomplete when ratgdo had already read CLOSING) | since ratgdo/esphome-ratgdo#792: dropped, 2 toggles, STOPPED. Before: 4 toggles and the door goes OPENING |
 | `stop_then_close_while_closing` (a toggle reverses a closing door; the Close 0.3 s after the Stop's first toggle) | 3 toggles: reverse, stop at OPENING, the Close's toggle at STOPPED; then CLOSED |
 
 A case that needs a command inside a short window waits for an event, not the clock: a command delay of
-`"T1+0.2"` is 0.2 s after the fake heard the first toggle, `"DCLOSING+0.1"` 0.1 s after ratgdo logged
+`"T1+0.3"` is 0.3 s after the fake heard the first toggle, `"DCLOSING+0.1"` 0.1 s after ratgdo logged
 `Door state=CLOSING`. If that state came and went inside a burst of late log lines, the window has
 passed (or the line was a stale one): the run stops as incomplete with `not sent: CLOSING was not
 ratgdo's current state after the trigger` instead of sending the command against the wrong state; rerun

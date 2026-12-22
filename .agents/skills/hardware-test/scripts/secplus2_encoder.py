@@ -7,8 +7,9 @@
 DUT is a ratgdo build with templates/fake_encoder_esp32.yaml (templates/bench_secplus2_enc.yaml), FAKE
 the fake opener wired to it. `run` appends both devices' logs and the DUT's states to OUT with host
 timestamps (A = ratgdo, B = the fake, H = this script's marks), decodes ratgdo's own TX and RX packets
-inline, and prints a `VERDICT <case>: PASS|FAIL|INVALID` line per case. The exit code is 0 only when the
-run finished and every verdict is PASS. The learned closed end is kept
+inline, and prints a `VERDICT <case>: PASS|FAIL|INVALID` line per case. The run ends
+with "END N verdicts, all PASS" (exit 0), "END FAIL" when a verdict is FAIL, or "END incomplete" when one is
+INVALID or the run was cut off (both exit 1). The learned closed end is kept
 in a JSON file next to OUT, so a later run starts from it. Boot cases read the boot over serial, with
 the ESPHome hardware test skill's serial_capture.py. `view` prints one case's timeline from OUT.
 
@@ -1003,6 +1004,7 @@ class Run:
         self.waiters = []
         # events index of the DUT's last restart or reconnect: earlier door states are stale
         self.state_since = 0
+        self.closed_at = -1  # event index where ensure_closed() last proved CLOSED
         self.verdicts = []  # (case, PASS|FAIL|INVALID) in order
         # events index of a80_with_retry's latest try
         self.last_try = 0
@@ -1139,7 +1141,11 @@ class Run:
         return self.a.st.get("cover:Door", "?")
 
     def last_state(self) -> str | None:
-        return last_door_state(self.events, self.state_since, self.cover())
+        state = last_door_state(self.events, self.state_since, self.cover())
+        # a door already CLOSED when the run connected logs no `Door state=`; any change since would
+        if state is None and self.closed_at >= self.state_since:
+            return "CLOSED"
+        return state
 
     def uptime(self) -> float | None:
         try:
@@ -1217,6 +1223,8 @@ class Run:
             )
             and (target is None or self.enc() == target)
         )
+        if ok:
+            self.closed_at = len(self.events)
         self.mark(
             f"ensure_closed: state={self.last_state()} enc={self.enc()} cover={self.cover()} "
             f"CLOSED received={received} stopped={stopped} ok={ok}"
@@ -2043,7 +2051,9 @@ async def run_list(r: Run, cases: list[str]) -> None:
     bad = [f"{name}={word}" for name, word in r.verdicts if word != "PASS"]
     await asyncio.sleep(1)
     if bad:
-        raise RunFailed(f"not all passed: {' '.join(bad)}")
+        # INVALID proves nothing either way, so a run with no FAIL among its verdicts is incomplete
+        failed = any(word == "FAIL" for _, word in r.verdicts)
+        raise RunFailed(f"{'FAIL' if failed else 'incomplete'}: {' '.join(bad)}")
     r.mark(f"END {len(r.verdicts)} verdicts, all PASS")
 
 

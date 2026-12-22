@@ -94,7 +94,7 @@ SCENARIOS = {
         "STOPPED",
         "stop",
         "lag2",
-        [(3, "open"), ("T1+0.2", "close")],
+        [(3, "open"), ("T1", "close")],
         (2, "STOPPED"),
     ),
     # Close behind a Stop whose second toggle is still to go
@@ -120,6 +120,9 @@ AGAINST = {"open": "CLOSING", "close": "OPENING"}
 # Commands (by index) that log no Door action line by design: a Close while ratgdo reads CLOSING
 # keeps the move
 SILENT_COMMANDS = {"open_then_close_while_closing": {1}}
+# (command index, state) that ratgdo must not have read, even once, when it acts on the command: from the
+# first read on it sends other toggles
+BEFORE_READ = {"open_then_close_before_closing": (1, "CLOSING")}
 # What a toggle does from a state that does not depend on the opener model or the last travel
 TOGGLE = {"CLOSED": "OPENING", "OPEN": "CLOSING", "OPENING": "STOPPED"}
 GDO_LINES = re.compile(
@@ -193,8 +196,11 @@ async def run(args: argparse.Namespace, ev) -> None:
     toggles = [0]  # toggle presses the fake heard
     actions = [0]  # ratgdo Door action lines (Verbose only)
     action_verbs = []  # the action each of those lines names, in order
+    action_reads = []  # the last state ratgdo had read before each of those lines
     ha = {"door": None}  # the last door state ratgdo published
-    decoded = {"state": None}  # ratgdo's last logged "Door state="
+    # ratgdo's current door state, as its log last gave it, and the last status it read from the fake: one
+    # that it reads only once ("Door maybe") does not become its state
+    decoded = {"state": None, "read": None}
     seen = []  # every "Door state=" ratgdo logged, in order
     applied = []  # every status byte the fake logged as taken, in order
     answered = []  # the status bytes the fake answered queries with since it last took a new one
@@ -293,8 +299,14 @@ async def run(args: argparse.Namespace, ev) -> None:
             actions[0] += 1
             m = re.search(r"Door action: ([A-Z_]+)", t)
             action_verbs.append(m.group(1) if m else "")
+            action_reads.append(decoded["read"])
+            # A state unchanged since before the run shows only here
+            if m := re.search(r"door state: ([A-Z]+)", t):
+                decoded["state"] = m.group(1)
+        if m := re.search(r"Door maybe ([A-Z]+)", t):
+            decoded["read"] = m.group(1)
         if m := re.search(r"Door state=([A-Z]+)", t):
-            decoded["state"] = m.group(1)
+            decoded["state"] = decoded["read"] = m.group(1)
             seen.append(m.group(1))
             changed.set()
         if GDO_LINES.search(t):
@@ -411,6 +423,11 @@ async def run(args: argparse.Namespace, ev) -> None:
                     " is the log level Verbose?)"
                 )
                 continue
+            if BEFORE_READ.get(args.scenario) == (i, action_reads[at]):
+                problems.append(
+                    f"ratgdo had already read {action_reads[at]} when it acted on HA {cmd}, which is another"
+                    " case; rerun the scenario"
+                )
             # Only the first line after the command answers it, and it must name that command: a
             # later one can be the firmware's own (a retry, a STOP)
             allowed = ANSWERS[cmd] | ({"STOP"} if AGAINST.get(cmd) == was else set())
@@ -427,10 +444,10 @@ async def run(args: argparse.Namespace, ev) -> None:
             )
         # The fake-to-ratgdo direction: at rest, ratgdo must publish the end the fake reports
         want = {"OPEN": 1.0, "CLOSED": 0.0}.get(door["state"])
-        # STOPPED keeps the last known position (it can be 0 or 1), so it is proven by the decoded
-        # state in ratgdo's log together with an idle cover, not by the position
+        # STOPPED keeps the last known position (it can be 0 or 1), so it is proven by the states in
+        # ratgdo's log together with an idle cover, not by the position
         stopped_ok = (
-            decoded["state"] == "STOPPED"
+            decoded["state"] == decoded["read"] == "STOPPED"
             and ha["door"] is not None
             and ha["door"][1] == "IDLE"
         )
@@ -439,6 +456,11 @@ async def run(args: argparse.Namespace, ev) -> None:
         ):
             problems.append(
                 f"ratgdo shows {ha['door']} while the fake reports {door['state']}: check the fake-to-ratgdo wire"
+                + (
+                    ", or run a scenario that ends OPEN or CLOSED first, so ratgdo logs that it reads STOPPED"
+                    if door["state"] == "STOPPED" and decoded["read"] is None
+                    else ""
+                )
             )
         counts = f"{queries[0]} status queries answered, {toggles[0]} toggles, {actions[0]} Door action lines"
         if problems:
