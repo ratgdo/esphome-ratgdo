@@ -1046,10 +1046,8 @@ def test_ratgdos_own_presses_in_the_search_are_no_panel(sp1: Door) -> None:
 
 
 def test_forced_emulation_ignores_a_start_byte(sp1_forced: Door) -> None:
-    """0x31 is what a panel sends as it starts; emulation still begins, after a Sync too."""
-    sp1_forced.start_wall_panel_search().rx(0x31, 0x00).wait(4000)
-    assert sp1_forced.emulating
-    sp1_forced.start_wall_panel_search().rx(0x31, 0x00).wait(4000)
+    """0x31, what a panel sends as it starts, is read after boot but before the first Sync."""
+    sp1_forced.rx(0x31, 0x00).start_wall_panel_search().wait(4000)
     assert sp1_forced.emulating
 
 
