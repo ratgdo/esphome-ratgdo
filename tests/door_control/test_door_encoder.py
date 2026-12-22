@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, enum_name, pressed
+from .door import END_STEPS, Door, EndStep, enum_name, pressed
 
 ANSWER_MS = 2000
 # The wait for the next step before any move timed one (EncoderTracker::STOPPED_WAIT_MAX_MS)
@@ -123,10 +123,6 @@ def test_a_new_report_ends_the_manual_operation(door: Door, state: str) -> None:
 
 # A report of a move further into the end the door rests at (#680)
 
-ENDS = [
-    pytest.param(0, "CLOSED", "CLOSING", id="closed"),
-    pytest.param(100, "OPEN", "OPENING", id="open"),
-]
 FURTHER = [
     pytest.param("CLOSED", "CLOSING", id="closed"),
     pytest.param("OPEN", "OPENING", id="open"),
@@ -134,30 +130,15 @@ FURTHER = [
 
 
 @boards(OPENER_REPORTS)
-@pytest.mark.parametrize(("count", "end", "further"), ENDS)
-def test_a_move_past_the_end_the_door_rests_at_is_dropped(
-    door: Door, count: int, end: str, further: str
+@pytest.mark.parametrize("case", END_STEPS)
+def test_only_a_move_past_the_end_the_door_rests_at_is_dropped(
+    door: Door, case: EndStep
 ) -> None:
-    door.calibrated(at=count).received(end)
-    door.received(further)
-    assert door.state == end
-
-
-@boards(OPENER_REPORTS)
-@pytest.mark.parametrize(
-    ("count", "end", "further", "away"),
-    [
-        pytest.param(0, "CLOSED", "CLOSING", "OPENING", id="closed"),
-        pytest.param(100, "OPEN", "OPENING", "CLOSING", id="open"),
-    ],
-)
-def test_the_next_real_move_is_shown_after_a_dropped_report(
-    door: Door, count: int, end: str, further: str, away: str
-) -> None:
-    door.calibrated(at=count).received(end)
-    door.received(further)
-    door.received(away)
-    assert door.state == away
+    door.calibrated(at=case.at).reverse(case.reverse).received(case.end)
+    door.received(case.returning)
+    assert door.state == case.end
+    door.received(case.leaving)
+    assert door.state == case.leaving
 
 
 @boards(OPENER_REPORTS)
