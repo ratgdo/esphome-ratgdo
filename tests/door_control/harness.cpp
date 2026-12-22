@@ -559,7 +559,7 @@ namespace ratgdo {
         float door_pending_position_ { 0 };
         uint16_t position_sync_remaining_ { 0 };
 
-        FakeProtocol protocol_ { };
+        Protocol protocol_ { };
 
         struct {
             uint8_t obstruction_sensor_detected : 1;
