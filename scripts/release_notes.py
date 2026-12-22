@@ -10,6 +10,8 @@ import sys
 REPO = "ratgdo/esphome-ratgdo"
 URL = f"https://github.com/{REPO}"
 TAG = re.compile(r"v(\d+)")
+# The board YAMLs are in static/, with symlinks to them at the root; the base YAMLs are at the root
+BOARD_YAML = re.compile(r"(static/)?[^./][^/]*\.yaml")
 PR_SUBJECT = re.compile(r"(?P<title>.*) \(#(?P<number>\d+)\)")
 
 FIRMWARE = "Firmware changes"
@@ -72,9 +74,7 @@ class Change:
 
 def is_firmware(path: str) -> bool:
     """Tell whether a file can change the firmware: the component and the board YAMLs."""
-    if "/" in path:
-        return path.startswith("components/")
-    return path.endswith(".yaml") and not path.startswith(".")
+    return path.startswith("components/") or bool(BOARD_YAML.fullmatch(path))
 
 
 def previous_tag(tags: list[str], release: int) -> str | None:
@@ -191,9 +191,10 @@ def main(release: int, sha: str) -> None:
     try:
         numbers = [change.number for change in changes if change.number]
         changes = add_pull_requests(changes, pull_requests(numbers))
-    except subprocess.CalledProcessError as err:
+    except (subprocess.CalledProcessError, ValueError, KeyError, TypeError) as err:
         # The firmware is published by now: a release without names beats none
-        print(f"::warning::No pull request details: {err.stderr}", file=sys.stderr)
+        details = getattr(err, "stderr", None) or repr(err)
+        print(f"::warning::No pull request details: {details}", file=sys.stderr)
     print(render(changes, previous, release, sha), end="")
 
 
