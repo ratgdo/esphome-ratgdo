@@ -7,6 +7,10 @@
 
 #include <cstdint>
 
+namespace esphome::sensor {
+class Sensor;
+}
+
 namespace esphome::ratgdo {
 
 // The protocol's class, for its DoorControl hooks (the "DoorControl hooks" in Secplus1Door,
@@ -41,15 +45,22 @@ inline constexpr bool ENCODER_FITTED = true;
 // What the door encoder shows of the door: its motion, its stops, its ends and the calibration that
 // keeps them. The base of DoorControl, and like it built by unit tests against a fake host. The count
 // and what follows from it are EncoderTracker's, held by Host as encoder_. The definitions are in
-// door_encoder_impl.h, compiled once in ratgdo.cpp.
+// door_encoder_impl.h, compiled once in door_control.cpp.
 template <typename Host>
 class DoorEncoder : public DoorHost<Host> {
 public:
+    // From the generated code, with encoder_sensor on the hub; loads nothing
+    void set_encoder_sensor(esphome::sensor::Sensor* s);
+    // From the encoder sensor's setup(), in every build with an encoder: loads the saved calibration
+    void setup_encoder_sensor(esphome::sensor::Sensor* s);
     void encoder_received(const DoorState door_state);
     void reset_encoder_calibration();
     void on_encoder_update(int16_t raw);
     void check_encoder_stopped();
     void recalculate_encoder_state();
+    // After boot, where the encoder is the only source of the door's state: shows the saved count and the
+    // state it gives. False without an encoder sensor
+    bool encoder_sync();
     // The saved calibration (RATGDOEncoderSettings), loaded at boot. On Security+ 2.0, with both
     // ends and the direction known, a STOPPED at the closed end is shown CLOSED, as after a CLOSED,
     // since an opener stopped at the limit before the restart answers so
@@ -90,6 +101,9 @@ inline constexpr bool ENCODER_FITTED = false;
 // Without one, only the opener's reports or the limit switches tell of the door
 template <typename Host>
 class DoorEncoder : public DoorHost<Host> {
+public:
+    static constexpr bool encoder_sync() { return false; }
+
 protected:
     static constexpr bool report_received_(DoorState) { return false; }
     static constexpr MoveTimes move_times_(uint32_t now) { return { now, now }; }

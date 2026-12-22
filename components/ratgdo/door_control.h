@@ -40,7 +40,7 @@ enum class DoorPending : uint8_t {
 // The door commands and the door state of RATGDOComponent, split out so unit tests can build them
 // against a fake host instead of ESPHome. Host is the class that derives from this one (CRTP), so
 // the calls into it are resolved at compile time: RATGDOComponent on the device. The state still
-// lives in Host. The definitions are in door_control_impl.h, compiled once in ratgdo.cpp. What the
+// lives in Host. The definitions are in door_control_impl.h, compiled once in door_control.cpp. What the
 // door encoder adds is in its base, DoorEncoder (door_encoder.h).
 template <typename Host>
 class DoorControl : public DoorEncoder<Host> {

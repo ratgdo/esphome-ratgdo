@@ -3,7 +3,7 @@
 // DryContactDoor's code DoorControl calls: what a press does to a door with no encoder to show it
 // (the multi-press Open and Close, a press that would reverse a stopped door) and the press going
 // out, and with an encoder the correction of a door that goes the wrong way. Compiled once, with
-// DoorControl's definitions, by ratgdo.cpp, which defines RATGDO_DRY_CONTACT_PRESSES_IMPL and supplies
+// DoorControl's definitions, by door_control.cpp, which defines RATGDO_DRY_CONTACT_PRESSES_IMPL and supplies
 // TAG (the guard keeps them out of ESPHome's main.cpp).
 // Door is the RATGDOComponent the press belongs to (the tests' FakeHost), reached as
 // DryContactDoor is its friend.
@@ -29,9 +29,9 @@ DoorState DryContactDoor<Host>::state_after_press_(Door& door, DoorAction action
     case DoorState::OPENING:
         return DoorState::STOPPED;
     case DoorState::CLOSING:
-        return door.flags_.stop_reverses_while_closing ? DoorState::OPENING : DoorState::STOPPED;
+        return door.protocol_.stop_reverses_while_closing_ ? DoorState::OPENING : DoorState::STOPPED;
     default:
-        return door.stopped_from_ == DoorState::OPENING ? DoorState::CLOSING : DoorState::OPENING;
+        return door.protocol_.stopped_from_ == DoorState::OPENING ? DoorState::CLOSING : DoorState::OPENING;
     }
 }
 
@@ -115,7 +115,7 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
     if (after == (command == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING)) {
         return false; // one press does it
     }
-    if (!door.flags_.stop_reverses_while_closing && (state == DoorState::CLOSING || after == DoorState::CLOSING)) {
+    if (!door.protocol_.stop_reverses_while_closing_ && (state == DoorState::CLOSING || after == DoorState::CLOSING)) {
         // The plan needs a press while closing, which stops some openers and reverses others: one
         // press until the setting says which (issue #775)
         if (press_reverses_(door, press)) {

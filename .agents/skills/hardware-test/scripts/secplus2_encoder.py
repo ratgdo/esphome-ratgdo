@@ -134,7 +134,7 @@ BOOT_LINES = re.compile(
 SAVED_PREF = re.compile(
     r"(saved|read) encoder pref min=(-?\d+) max=(-?\d+) last=(-?\d+) min_cal=(\d+) max_cal=(\d+) ok=(\d)"
 )
-# ratgdo's set_encoder_sensor() boot line with the calibration it restored from preferences
+# ratgdo's setup_encoder_sensor() boot line with the calibration it restored from preferences
 LOADED_CAL = re.compile(
     r"Encoder: loaded cal min=(-?\d+) max=(-?\d+) last=(-?\d+) min_cal=(\d+) max_cal=(\d+)"
 )

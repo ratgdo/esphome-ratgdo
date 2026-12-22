@@ -12,8 +12,7 @@
 
 namespace esphome::ratgdo::secplus2 {
 
-// The last door press sent, until a report answers it (Secplus2Door::door_press_sent()); the host
-// keeps it as door_press_
+// The last door press sent, until a report answers it (Secplus2Door::door_press_sent())
 struct DoorPressSent {
     uint32_t ms; // when it went out
     DoorState before; // the reported door state then
@@ -22,7 +21,7 @@ struct DoorPressSent {
 };
 static_assert(sizeof(DoorPressSent) == 8, "a 32-bit stamp, three bytes and padding");
 
-// Whether the door was seen leaving CLOSED; the host keeps it as flags_.closed_mark. An opener stopped
+// Whether the door was seen leaving CLOSED. An opener stopped
 // at the closed limit before its motor started reports STOPPED there, and opens on a CLOSE in that state
 enum class ClosedMark : uint8_t {
     LEFT, // seen leaving CLOSED, or not known to be there
@@ -67,7 +66,7 @@ public:
     // Past the STOP's answer window
     static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
     // Each press sent, STOP included, is matched to the report that answers it (definitions in
-    // secplus2_press_impl.h, compiled with DoorControl's by ratgdo.cpp)
+    // secplus2_press_impl.h, compiled with DoorControl's by door_control.cpp)
     template <typename Door>
     static bool press_unanswered(Door& door);
     template <typename Door>
@@ -85,7 +84,7 @@ public:
         if constexpr (ENCODER_FITTED) {
             maybe_closed = maybe_closed && door.encoder_.direction_known(); // which end is the closed one
         }
-        door.flags_.closed_mark = maybe_closed ? ClosedMark::CLOSED_REPORTED : ClosedMark::LEFT;
+        door.protocol_.door_flags_.closed_mark = maybe_closed ? ClosedMark::CLOSED_REPORTED : ClosedMark::LEFT;
     }
     // An encoder count off the closed end shows that the door left CLOSED
     template <typename Door>
@@ -239,6 +238,7 @@ protected:
         bool sync_probe_unanswered : 1; // a sync query went out at sync_probe_ms_ and no reply came since
         bool sync_settled : 1; // this sync got a reply or moved the rolling code on: no jump now
         bool collision_logged : 1; // this wait for the line logged its first collision
+        ClosedMark closed_mark : 2; // the door was seen leaving CLOSED, or not
     };
     static_assert(sizeof(DoorFlags) == 2, "DoorFlags packs into two bytes");
 
@@ -247,6 +247,7 @@ protected:
     uint32_t sync_probe_ms_ { 0 };
     uint32_t line_busy_since_ms_ { 0 };
     uint32_t press_code_ { 0 }; // the last press's rolling code, which its release keeps
+    DoorPressSent door_press_ { }; // the last door press sent, until a report answers it
     CommandQueue queue_;
     DoorFlags door_flags_ { };
 };

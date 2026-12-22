@@ -28,12 +28,13 @@
 
 #include "door_control.h"
 #include "door_protocol.h"
+#include "encoder_input.h"
 #include "encoder_tracker.h"
 #include "macros.h"
 #include "observable.h"
 #include "ratgdo_state.h"
 
-// Each protocol class provides setup, loop, dump_config, on_shutdown, sync, the light, lock and door
+// Each protocol class provides setup_pins, setup, loop, dump_config, on_shutdown, sync, the light, lock and door
 // actions, and the setters for the discrete outputs (set_discrete_*()), empty on Security+.
 #if defined(PROTOCOL_SECPLUSV2)
 #include "secplus2.h"
@@ -110,20 +111,6 @@ struct RATGDOStore {
     {
         arg->obstruction_low_count++;
     }
-
-#ifdef RATGDO_USE_ENCODER
-    volatile int16_t enc_delta { 0 };
-    volatile uint8_t enc_prev_state { 0 };
-    // Signed net accumulator for ISR-level step filtering.
-    // Accumulates +1/-1 per valid quadrature transition; emits a verified step
-    // to enc_delta when the sum reaches ±4. Using a net sum (rather than a
-    // consecutive-count reset-on-reversal) means a single stray wrong-direction
-    // transition from noise delays the next emission by 2 counts
-    volatile int8_t enc_cycle_count { 0 };
-    ISRInternalGPIOPin enc_pin_a;
-    ISRInternalGPIOPin enc_pin_b;
-    static void IRAM_ATTR HOT isr_encoder(RATGDOStore* arg);
-#endif
 };
 
 // Scheduler IDs are uint32_t to avoid heap allocations
@@ -285,8 +272,8 @@ public:
 
     // dry contact methods
 #ifdef PROTOCOL_DRYCONTACT
-    void set_dry_contact_open_sensor(esphome::binary_sensor::BinarySensor* dry_contact_open_sensor_);
-    void set_dry_contact_close_sensor(esphome::binary_sensor::BinarySensor* dry_contact_close_sensor_);
+    void set_dry_contact_open_sensor(binary_sensor::BinarySensor* sensor) { this->protocol_.set_open_sensor(this, sensor); }
+    void set_dry_contact_close_sensor(binary_sensor::BinarySensor* sensor) { this->protocol_.set_close_sensor(this, sensor); }
 #endif
     void set_discrete_open_pin(InternalGPIOPin* pin) { this->protocol_.set_discrete_open_pin(pin); }
     void set_discrete_close_pin(InternalGPIOPin* pin) { this->protocol_.set_discrete_close_pin(pin); }
@@ -294,10 +281,9 @@ public:
 
 #ifdef RATGDO_USE_ENCODER
     // encoder methods
-    void set_encoder_sensor(esphome::sensor::Sensor* s);
     void set_reverse_encoder(bool r) { this->encoder_.set_reversed(r); }
-    void set_encoder_pin_a(InternalGPIOPin* pin) { enc_pin_a_ = pin; }
-    void set_encoder_pin_b(InternalGPIOPin* pin) { enc_pin_b_ = pin; }
+    void set_encoder_pin_a(InternalGPIOPin* pin) { this->encoder_input_.set_pin_a(pin); }
+    void set_encoder_pin_b(InternalGPIOPin* pin) { this->encoder_input_.set_pin_b(pin); }
 #endif
 
     // received(DoorState) and the door commands are in DoorControl, the encoder handling in DoorEncoder
@@ -479,16 +465,8 @@ protected:
         uint8_t obstruction_pin : 1; // the beam pin's last reading was a break
         uint8_t obstruction_opener : 1; // the opener's last fresh 0x39 answer was OBSTRUCTED
 #endif
-#ifdef PROTOCOL_SECPLUSV2
-        secplus2::ClosedMark closed_mark : 2; // the door was seen leaving CLOSED, or not
-#endif
 #ifdef RATGDO_USE_VEHICLE_SENSORS
         uint8_t presence_detect_window_active : 1;
-#endif
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-        // Stop reverses while closing: a Stop, or any press, while closing reverses the door
-        // instead of stopping it. Default off; the planned configuration switch makes it settable
-        uint8_t stop_reverses_while_closing : 1;
 #endif
     } flags_ { 0 };
 
@@ -497,10 +475,9 @@ protected:
 #ifdef PROTOCOL_SECPLUSV1
     uint16_t obstruction_opener_ms_ { 0 }; // when the opener's last 0x39 answer came (here to fill padding)
 #endif
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-    DoorState stopped_from_ { DoorState::UNKNOWN }; // limit-switch boards: the direction a STOP ended
-#endif
 #ifdef RATGDO_USE_ENCODER
+    // DoorEncoder's, with encoder_ and encoder_motion_onset_ms_: a member in DoorEncoder or DoorControl costs
+    // flash in every call, as their this pointer is then no longer the component's
     DoorState protocol_door_state_ { DoorState::UNKNOWN }; // here, with the next, to fill padding
     DoorState encoder_door_state_ { DoorState::UNKNOWN };
 #endif
@@ -514,23 +491,14 @@ protected:
     uart::UARTComponent* uart_ { nullptr };
 #endif
     InternalGPIOPin* input_obst_pin_ { nullptr }; // null with input_obst_pin: none
-#ifdef PROTOCOL_DRYCONTACT
-    esphome::binary_sensor::BinarySensor* dry_contact_open_sensor_;
-    esphome::binary_sensor::BinarySensor* dry_contact_close_sensor_;
-#endif
 
     // 4-byte members
     RATGDOStore isr_store_ { };
-#ifdef PROTOCOL_SECPLUSV2
-    secplus2::DoorPressSent door_press_ { }; // the last door press sent, until a report answers it
-#endif
-
 #ifdef RATGDO_USE_ENCODER
+    EncoderInput encoder_input_;
     esphome::sensor::Sensor* encoder_sensor_ { nullptr };
-    ESPPreferenceObject encoder_pref_;
+    ESPPreferenceObject encoder_pref_; // empty until setup_encoder_sensor(): a save before it goes nowhere
     uint32_t encoder_motion_onset_ms_ { 0 };
-    InternalGPIOPin* enc_pin_a_ { nullptr };
-    InternalGPIOPin* enc_pin_b_ { nullptr };
 #endif
 
 #ifdef RATGDO_USE_VEHICLE_SENSORS

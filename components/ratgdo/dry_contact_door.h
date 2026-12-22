@@ -78,7 +78,7 @@ public:
     template <typename Door>
     static void encoder_end_inferred(Door&, DoorState) { }
     // Without an encoder nothing shows what a press does, so the press is planned from the last
-    // state (definitions in dry_contact_presses_impl.h, compiled with DoorControl's by ratgdo.cpp)
+    // state (definitions in dry_contact_presses_impl.h, compiled with DoorControl's by door_control.cpp)
     template <typename Door>
     static inline bool ESPHOME_ALWAYS_INLINE multi_press(Door& door, DoorAction command, DoorAction press)
     {
@@ -147,7 +147,7 @@ public:
         if constexpr (!ENCODER_FITTED) {
             const DoorState from = *door.door_state;
             if (state == DoorState::STOPPED && state_moving(from)) {
-                door.stopped_from_ = from;
+                door.protocol_.stopped_from_ = from;
             }
         }
     }
@@ -237,6 +237,13 @@ protected:
         Limit open;
         Limit close;
     } limits_ { };
+#ifndef RATGDO_USE_ENCODER
+    // The direction a STOP ended: the next press reverses it
+    DoorState stopped_from_ { DoorState::UNKNOWN };
+    // A Stop, or any press, while closing reverses the door instead of stopping it. Default off; the
+    // planned configuration switch makes it settable
+    bool stop_reverses_while_closing_ { false };
+#endif
 };
 
 } // namespace esphome::ratgdo::dry_contact

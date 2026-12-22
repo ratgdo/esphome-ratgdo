@@ -310,6 +310,9 @@ def FILTER_SOURCE_FILES() -> list[str]:
     ]
     if not CORE.is_esp32:
         excluded.append("ratgdo_uart_esp32.cpp")
+    # The encoder sensor sets RATGDO_USE_ENCODER, with or without encoder_sensor on the hub
+    if CONF_ENCODER not in configured_types("sensor"):
+        excluded.append("encoder_input.cpp")
     return excluded
 
 
@@ -327,6 +330,7 @@ CONF_DRY_CONTACT_CLOSE_SENSOR = "dry_contact_close_sensor"
 CONF_DRY_CONTACT_SENSOR_GROUP = "dry_contact_sensor_group"
 CONF_ENCODER_PIN_A = "encoder_pin_a"
 CONF_ENCODER_PIN_B = "encoder_pin_b"
+CONF_ENCODER = "encoder"  # the ratgdo sensor type
 CONF_ENCODER_SENSOR = "encoder_sensor"
 CONF_FORCE_EMULATE = "force_emulate"
 
@@ -590,6 +594,7 @@ async def to_code(config):
 
     if config.get(CONF_ENCODER_SENSOR):
         encoder_sensor = await cg.get_variable(config[CONF_ENCODER_SENSOR])
+        # Loads nothing: the encoder sensor's setup() does (setup_encoder_sensor())
         cg.add(var.set_encoder_sensor(encoder_sensor))
 
     if config.get(CONF_ENCODER_PIN_A):
