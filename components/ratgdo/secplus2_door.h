@@ -122,6 +122,9 @@ public:
     static constexpr uint16_t LINE_BUSY_WARN_MS = 10000;
     // A sync query unanswered this long counts as unanswered: the opener answers in about 1.1 s
     static constexpr uint16_t SYNC_ANSWER_WAIT_MS = 1500;
+    // How long the opener has to report Charging or no battery before it shows, see battery_received():
+    // longer than a top-up of a full battery (21 s at most), far shorter than a charge (23 min and more)
+    static constexpr uint32_t BATTERY_SETTLED_MS = 60000;
     // Codes that can go out between two flash saves of the counter (flash_write_interval 1min)
     static constexpr uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
 
@@ -136,6 +139,7 @@ public:
 
     void query_status() { this->queue_command(CommandType::GET_STATUS); }
     void query_openings() { this->queue_command(CommandType::GET_OPENINGS); }
+    void query_battery() { this->queue_command(Command(CommandType::GET_BATTERY, BATTERY_NIBBLE)); }
     void query_paired_devices(PairedDevice kind);
     // All kinds, ALL to ACCESSORY
     void query_paired_devices();
@@ -171,6 +175,18 @@ protected:
     void status_received(const Command& cmd);
     // An OPENINGS or PAIRED_DEVICES reply, which a sync waits for
     void count_received(const Command& cmd);
+    // A BATTERY_STATUS packet's state byte. The opener sends one by itself when the state changes: On
+    // battery and Low battery show at once in a power cut. Full does not mean that the battery still
+    // works: one too worn out to open the door read Full until the power was cut, then Low battery.
+    // Two states show only once they have lasted BATTERY_SETTLED_MS, and what showed before stays until
+    // then (Unknown after a restart):
+    // - Charging: some openers report it while they top up a full battery, seen for 14 to 21 s about
+    //   every 10 minutes, some 135 times a day. It is no proof of a power cut: some openers also charge
+    //   for 20 to 45 minutes once or twice a day without one, which looks the same
+    // - No battery: an opener with one reports it too for about 5 s after a restart
+    // Battery connected is also sent by an opener with a dead battery, for a few minutes before it goes
+    // back to No battery
+    void battery_received(uint8_t value);
 
     // The only way a command goes out
     void queue_command(const Command& cmd);
@@ -178,7 +194,8 @@ protected:
     // Sent as the wall control's learn button sends them; the status shows whether learn is on
     void learn_(uint8_t second_nibble);
 
-    // Queues a query for every value still unknown; false once all are known
+    // Queues a query for every value still unknown; false once all are known, and then asks for the
+    // battery state once: an opener without a battery may never answer, so no sync waits for it
     bool sync_pass();
     // True if the count is known; otherwise queries it
     bool sync_paired_(uint8_t count, PairedDevice kind);
@@ -251,6 +268,7 @@ protected:
         bool sync_settled : 1; // this sync got a reply or moved the rolling code on: no jump now
         bool collision_logged : 1; // this wait for the line logged its first collision
         ClosedMark closed_mark : 2; // the door was seen leaving CLOSED, or not
+        BatteryState battery_reported : 4; // the opener's last battery report, shown yet or not
     };
     static_assert(sizeof(DoorFlags) == 2, "DoorFlags packs into two bytes");
 
