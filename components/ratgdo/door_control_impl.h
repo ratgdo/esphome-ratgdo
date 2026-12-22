@@ -110,7 +110,8 @@ template <typename Host>
 void DoorControl<Host>::move_started_(DoorState from, DoorState to, uint32_t now)
 {
     const bool opens = to == DoorState::OPENING;
-    // Straight from the other direction is a reversal: rebase from the position reached
+    // Straight from the other direction is a reversal: rebase from the position reached. Never the same
+    // direction, as set_resolved_door_state() returned for an unchanged state
     const bool reversed = state_moving(from);
     if (reversed) {
         this->freeze_estimate_();
