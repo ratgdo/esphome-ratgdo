@@ -300,7 +300,7 @@ private:
 
     uint32_t last_step_ms_ { 0 };
     uint32_t stop_commanded_ms_ { 0 }; // when ratgdo sent a pulse that can stop the door mid-travel; 0 if none
-    int16_t min_ { 0 }; // the ends: the lowest and the highest count, whatever reverse says
+    int16_t min_ { 0 }; // the ends: the lowest and the highest count, whatever reverse_ says
     int16_t max_ { 0 };
     int16_t last_ { 0 }; // the count now
     int16_t rest_count_ { 0 }; // the count where the door sat when the motion wait was armed
