@@ -62,6 +62,14 @@ static_assert(LIGHT_RELEASES >= 1 && LIGHT_RELEASES <= 3, "LIGHT_RELEASES must f
 static constexpr uint32_t LIGHT_PRESS_SPACING = 750;
 static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING, "a light press must follow the last release");
 
+// The last door press put in the transmit queue; one CANCELLED is dropped instead of sent. A second one
+// queued before the first went out is not tracked apart
+enum class DoorPress : uint8_t {
+    NONE,
+    QUEUED,
+    CANCELLED,
+};
+
 // The door command sequencing, door status, received command and wall panel emulation handling
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
@@ -72,14 +80,24 @@ class Secplus1Door : public SecplusSharedHooks {
 public:
     void door_action(DoorAction action);
     void light_action(LightAction action);
-    // None waits here: a toggle sequence is dropped where it is stale
+    // Not called off here: a Stop before CLOSING is confirmed needs the Open's waiting toggle to stop
+    // the door. A Close calls it off (keep_closing_())
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     void drop_sequence();
 
     // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
     // here say why this protocol's answer differs
     // A toggle sequence may still be under way
-    void door_press_skipped() { this->drop_sequence(); }
+    void door_press_skipped()
+    {
+        if (this->host_()->door_state == DoorState::CLOSING) {
+            this->keep_closing_(); // only a Close is skipped here
+        } else {
+            this->drop_sequence();
+        }
+    }
+    // door_action() works out a Close's toggles itself
+    static constexpr bool closes_without_sensors() { return true; }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
     static constexpr bool REPORTS_PRESS_SENT = false;
     // The STOP went out before DoorControl queues what waits
@@ -102,6 +120,9 @@ public:
     }
     template <typename Door>
     static void restored_at_boot(Door&, bool) { }
+    // The STOP was a toggle already: no other press to try
+    template <typename Door>
+    static constexpr bool turn_after_unanswered_stop(Door&, DoorPending) { return false; }
     template <typename Door>
     static void encoder_step(Door&, int16_t) { }
     // The polls read the state again anyway
@@ -150,8 +171,12 @@ public:
     // status until LIGHT_SETTLE_TIMEOUT after the last of its releases. False for a cancelled light
     // press, which is dropped instead
     bool on_send(CommandType cmd);
-    // on_send() drops cmd instead of sending it: a cancelled light press
-    bool send_cancelled(CommandType cmd) { return cmd == CommandType::TOGGLE_LIGHT_PRESS && this->light_.press_cancelled; }
+    // on_send() drops cmd instead of sending it: a cancelled light or door press
+    bool send_cancelled(CommandType cmd)
+    {
+        return (cmd == CommandType::TOGGLE_LIGHT_PRESS && this->light_.press_cancelled)
+            || (cmd == CommandType::TOGGLE_DOOR_PRESS && this->door_press_ == DoorPress::CANCELLED);
+    }
     // From loop(): ends the light byte timing once its settle window has passed
     void light_loop()
     {
@@ -165,18 +190,7 @@ public:
     // expiry replaces the first's (same timeout ID). The callback runs before the expiry check so
     // that a callback which registers the next one keeps its expiry; it is only cancelled when
     // nothing new was queued.
-    template <typename F>
-    void on_door_state(F&& callback)
-    {
-        using Cb = std::decay_t<F>;
-        this->host_()->on_door_state_([this, cb = Cb(std::forward<F>(callback))](DoorState s) {
-            cb(s);
-            if (!this->host_()->on_door_state_.count()) {
-                this->cancel_door_state_expiry();
-            }
-        });
-        this->set_door_state_expiry();
-    }
+    void on_door_state(void (*next)(Secplus1Door&, DoorState));
 
 protected:
     // What the beam pin and the opener's answer say together
@@ -186,6 +200,16 @@ protected:
     template <typename Door>
     static void publish_obstruction_sources_(Door& door);
     void toggle_door();
+    // For on_door_state(): the next toggle of a sequence that has just stopped the door
+    static void toggle_if_stopped_(Secplus1Door& door, DoorState s)
+    {
+        if (s == DoorState::STOPPED) {
+            door.toggle_door();
+        }
+    }
+    // A Close behind an Open from STOPPED: drop the rest of the Open, and once a report shows CLOSING
+    // its waiting toggle too
+    void keep_closing_();
     // A QUERY_DOOR_STATUS response from the opener
     void door_status_received(uint8_t resp);
     // A command read from the bus, sent by the opener or the wall panel
@@ -216,6 +240,7 @@ protected:
         // since cannot wrap back into the spacing or settle window ~49.7 days later
         uint8_t timing : 1;
     } light_ { };
+    DoorPress door_press_ { DoorPress::NONE };
 };
 
 } // namespace esphome::ratgdo::secplus1

@@ -52,6 +52,8 @@ public:
     // here say why this protocol's answer differs
     // Nothing is left under way to drop
     void door_press_skipped() { }
+    // With a close output
+    bool closes_without_sensors() { return this->has_output_for(DoorAction::CLOSE); }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
     // In door_press_out(): a press can wait for the one before it
     static constexpr bool REPORTS_PRESS_SENT = true;
@@ -100,6 +102,9 @@ public:
         }
         return false;
     }
+    // The one button has no other press to try
+    template <typename Door>
+    static constexpr bool turn_after_unanswered_stop(Door&, DoorPending) { return false; }
     // For a STOP that went out at once: door_press_out() drops what waits behind one sent later
     template <typename Door>
     static inline bool ESPHOME_ALWAYS_INLINE stop_press_reversed(Door& door, DoorState before, DoorPending next)
