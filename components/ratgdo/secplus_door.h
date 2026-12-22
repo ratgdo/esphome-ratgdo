@@ -52,7 +52,7 @@ struct SecplusSharedHooks {
     static constexpr bool stop_press_reversed(Door&, DoorState, DoorPending) { return false; }
     // Nothing of dry contact's: there is no press direction to keep for the encoder
     template <typename Door>
-    static void press_called_off_moving(Door&) { }
+    static void press_called_off(Door&) { }
     template <typename Door>
     static constexpr bool close_after_stop(Door&) { return false; }
 };

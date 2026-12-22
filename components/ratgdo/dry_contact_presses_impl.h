@@ -234,12 +234,16 @@ void DryContactDoor<Host>::correct_direction(Door& door, DoorState in_motion)
 
 template <typename Host>
 template <typename Door>
-void DryContactDoor<Host>::press_called_off_moving(Door& door)
+void DryContactDoor<Host>::press_called_off(Door& door)
 {
     if constexpr (ENCODER_FITTED) {
-        // The press called off set its own direction: the door goes the way the last press sent it, so
-        // a correction never retries a press that did not go out
-        door.encoder_.intent_called_off();
+        if (door.moving_(*door.door_state)) {
+            // The press called off set its own direction: the door goes the way the last press sent it, so
+            // a correction never retries a press that did not go out
+            door.encoder_.intent_called_off();
+        } else {
+            door.encoder_.intend(0); // no move under way to correct
+        }
     }
 }
 

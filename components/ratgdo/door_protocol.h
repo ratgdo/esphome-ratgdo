@@ -76,8 +76,8 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     { T::correction_called_off(door) } -> std::same_as<void>;
     // The encoder shows the door moving (in_motion)
     { T::correct_direction(door, in_motion) } -> std::same_as<void>;
-    // A press called off unsent while the door moves
-    { T::press_called_off_moving(door) } -> std::same_as<void>;
+    // A press was called off unsent: the way it meant the door to go is no longer intended
+    { T::press_called_off(door) } -> std::same_as<void>;
     // The door stopped with a Close waiting behind the STOP: true when the protocol sent the Close
     { T::close_after_stop(door) } -> std::same_as<bool>;
     // The encoder count changed (by steps), before DoorEncoder takes the step in

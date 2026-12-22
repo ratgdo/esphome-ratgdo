@@ -489,11 +489,7 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
         this->clear_pending_();
         this->stop_called_off_();
     }
-    if (!this->moving_(*this->host_()->door_state)) {
-        protocol_t<Host>::direction_intended(*this->host_(), 0); // no move under way to correct
-    } else {
-        protocol_t<Host>::press_called_off_moving(*this->host_());
-    }
+    protocol_t<Host>::press_called_off(*this->host_());
 }
 
 // A door command went out: its timers start now, after any closing delay or busy line
