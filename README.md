@@ -93,7 +93,10 @@ What each entity does is described in the [web UI guide](https://ratgdo.github.i
 
 ## Auto close
 
-Many Security+ 2.0 openers can close the door by themselves after a set time (also called TTC, time to close). ratgdo sets up and shows that timer, with or without a wall control that supports it:
+Most Security+ 2.0 openers can close the door by themselves after a set time (also called TTC, time to close), even if you don't have a wall control with that feature. ratgdo sets up and shows that timer, so no extra wall control is needed.
+
+There is no way to tell whether your opener supports it until the ratgdo is connected. Then look at **Auto close state**: if it stays `Unknown`, the opener doesn't have the feature and the controls do nothing.
+
 
 | Entity | What it does |
 |---|---|
@@ -104,7 +107,6 @@ Many Security+ 2.0 openers can close the door by themselves after a set time (al
 
 - The time can only be changed while the door is closed and still. Otherwise the select goes back to the opener's value and the log says why.
 - The timer runs in the opener, not in ratgdo or Home Assistant. The opener beeps and flashes its light for about 8 seconds before it closes the door.
-- On an opener without this feature the state stays `Unknown` and the controls do nothing.
 
 > [!WARNING]
 > Auto close moves the door with nobody there. Check that the obstruction sensors work before you turn it on.
