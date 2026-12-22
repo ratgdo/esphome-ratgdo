@@ -46,6 +46,7 @@ VARIANTS = {
     "secplus2_delay": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus1": ["-DPROTOCOL_SECPLUSV1"],
     "secplus1_enc": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_USE_ENCODER"],
+    "secplus1_delay": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_USE_CLOSING_DELAY"],
     # The packet reader as on an ESP8266, whose software UART hears the bytes ratgdo sends
     "secplus1_echo": ["-DPROTOCOL_SECPLUSV1", "-DECHO_HANDLING"],
     "secplus1_forced": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_FORCE_WALL_PANEL_EMULATION"],

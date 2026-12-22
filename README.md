@@ -244,6 +244,17 @@ To keep the new behaviour and silence the warning, leave out `mode` and set `inv
 
 </details>
 
+### Obstruction sensors not wired to ratgdo
+
+On Security+ 1.0 and 2.0, the opener also tells ratgdo when something blocks the sensors, so they don't have to be wired to the board. If the wired sensor causes trouble, for example false obstructions or a door that reverses, connect the sensors straight to the opener and turn the pin off:
+
+```yaml
+substitutions:
+  input_obst_pin: none
+```
+
+The **Obstruction** sensor then shows what the opener reports, which can be slower to update. The opener keeps using its sensors either way. Dry contact openers don't report it, so there the sensors need the wire.
+
 ### Security+ 1.0 opener with no wall panel
 
 On a Security+ 1.0 opener, ratgdo listens for about 35 seconds after boot for a wall panel before it starts emulating one, so the door, light and lock states arrive late after every restart. If no wall panel is connected, skip that search:
