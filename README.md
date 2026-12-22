@@ -178,10 +178,10 @@ automation:
 <details>
 <summary><b>Remove paired remotes from the opener (Security+ 2.0)</b></summary>
 
-The `wipe_devices_from_gdo_memory` action clears devices from the opener's memory. They must be paired again to work, and this cannot be undone. `devices_to_wipe` is `remote`, `keypad`, `wall`, `accessory` or `all`. The first part of the action's name is your device's name:
+The `wipe_devices_from_gdo_memory` action clears devices from the opener's memory. They must be paired again to work, and this cannot be undone. `devices_to_wipe` is `remote`, `keypad`, `wall`, `accessory` or `all`. The first part of the action's name is your device's name, which ends in part of its MAC address unless you changed it. Home Assistant lists the exact name under Developer tools > Actions:
 
 ```yaml
-action: esphome.ratgdo32_wipe_devices_from_gdo_memory
+action: esphome.ratgdo32_1a2b3c_wipe_devices_from_gdo_memory
 data:
   devices_to_wipe: remote
 ```
