@@ -501,7 +501,7 @@ protected:
 #ifdef RATGDO_USE_ENCODER
     EncoderInput encoder_input_;
     esphome::sensor::Sensor* encoder_sensor_ { nullptr };
-    ESPPreferenceObject encoder_pref_;
+    ESPPreferenceObject encoder_pref_; // empty until setup_encoder_sensor(): a save before it goes nowhere
     uint32_t encoder_motion_onset_ms_ { 0 };
 #endif
 
