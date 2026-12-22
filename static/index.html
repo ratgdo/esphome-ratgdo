@@ -119,6 +119,12 @@
       gap: 14px;
     }
 
+    @media (min-width: 700px) {
+      .options.older {
+        grid-template-columns: repeat(4, 1fr);
+      }
+    }
+
     .option {
       display: block;
       position: relative;
@@ -398,7 +404,7 @@
         <legend>2. Which ratgdo board do you have?</legend>
         <div class="options">
           <label class="option">
-            <input type="radio" name="hardware" value="v32board" data-label="ratgdo32" data-protocols="secplusv2 secplusv1 drycontact" data-encoder checked />
+            <input type="radio" name="hardware" value="v32board" data-diagram="v32disco" data-label="ratgdo32" data-protocols="secplusv2 secplusv1 drycontact" data-encoder checked />
             <img src="./ratgdo32.jpg" alt="ratgdo32 board" width="400" height="400" />
             <span class="name">ratgdo32</span>
           </label>
@@ -412,34 +418,41 @@
             <input type="radio" name="hardware" value="v25iboard" data-label="ratgdo v2.5x" data-protocols="secplusv2 secplusv1 drycontact" data-encoder />
             <img src="./ratgdo_v2.5xi.jpg" alt="Three versions of the ratgdo v2.5 board" width="400" height="400" />
             <span class="name">ratgdo v2.5x</span>
-            <span class="detail">v2.5, v2.5i, v2.52i, v2.53i (black PCB)</span>
-            <span class="note">If it has a module marked ESP32-WROOM-32, see Older boards</span>
+            <span class="detail">v2.5i, v2.52i, v2.53i (black PCB)</span>
+            <span class="note">Plain v2.5 with a blue plug-in module: see Older boards</span>
           </label>
         </div>
         <details>
           <summary>Older boards</summary>
-          <p>These have a blue module plugged into the ratgdo. To tell them apart, read the text on the module's metal
-            cover, outlined in the photos.</p>
-          <div class="options">
+          <p>These have a blue module plugged into the ratgdo. To tell them apart, count the rows of pins on each
+            side of the module, outlined in the photos.</p>
+          <div class="options older">
           <label class="option">
-            <input type="radio" name="hardware" value="v2board_esp8266_d1_mini" data-label="ratgdo v2.0 (ESP8266)" data-protocols="secplusv2" />
+            <input type="radio" name="hardware" value="v2board_esp8266_d1_mini" data-diagram="v2board" data-label="ratgdo v2.0 (ESP8266)" data-protocols="secplusv2" />
             <img src="./ratgdo_v2.0.jpg" alt="ratgdo v2.0 board with an ESP8266" width="400" height="400" />
-            <span class="name">v2.0, cover says ESP8266MOD</span>
-            <span class="detail">White ratgdo, one row of pins on each side of the module</span>
+            <span class="name">v2.0, one row of pins</span>
+            <span class="detail">White ratgdo. The module's metal cover says ESP8266MOD or is blank.</span>
             <span class="note">Security+ 2.0 only</span>
           </label>
           <label class="option">
-            <input type="radio" name="hardware" value="v2board_esp32_d1_mini" data-label="ratgdo v2.0 (ESP32)" data-protocols="secplusv2" />
+            <input type="radio" name="hardware" value="v2board_esp32_d1_mini" data-diagram="v2board" data-label="ratgdo v2.0 (ESP32)" data-protocols="secplusv2" />
             <img src="./v2board_esp32_d1_mini.png" alt="ratgdo v2.0 board with an ESP32" width="400" height="400" />
-            <span class="name">v2.0, cover says ESP32-WROOM-32</span>
-            <span class="detail">White ratgdo, two rows of pins on each side of the module</span>
+            <span class="name">v2.0, two rows of pins</span>
+            <span class="detail">White ratgdo. The module's metal cover says ESP32-WROOM-32.</span>
             <span class="note">Security+ 2.0 only</span>
           </label>
           <label class="option">
-            <input type="radio" name="hardware" value="v25board_esp32_d1_mini" data-label="ratgdo v2.5 (ESP32)" data-protocols="secplusv2 secplusv1" />
+            <input type="radio" name="hardware" value="v25board_esp8266_d1_mini" data-diagram="v25board" data-label="ratgdo v2.5 (ESP8266)" data-protocols="secplusv2 secplusv1" />
+            <img src="./ratgdo_v2.5.jpg" alt="ratgdo v2.5 board with an ESP8266" width="400" height="400" />
+            <span class="name">v2.5, one row of pins</span>
+            <span class="detail">Orange levers. The module's metal cover says ESP8266MOD or is blank.</span>
+            <span class="note">Security+ 1.0 and 2.0 only</span>
+          </label>
+          <label class="option">
+            <input type="radio" name="hardware" value="v25board_esp32_d1_mini" data-diagram="v25board" data-label="ratgdo v2.5 (ESP32)" data-protocols="secplusv2 secplusv1" />
             <img src="./v25board_esp32_d1_mini.png" alt="ratgdo v2.5 board with an ESP32" width="400" height="400" />
-            <span class="name">v2.5, cover says ESP32-WROOM-32</span>
-            <span class="detail">Orange levers on the terminals, two rows of pins on each side of the module</span>
+            <span class="name">v2.5, two rows of pins</span>
+            <span class="detail">Orange levers. The module's metal cover says ESP32-WROOM-32.</span>
             <span class="note">Security+ 1.0 and 2.0 only</span>
           </label>
           </div>
@@ -579,8 +592,8 @@
     }
 
     function showDiagram(board, protocol, hasEncoder) {
-      // ratgdo32 is wired like the disco; Security+ 1.0 and 2.0 are wired alike
-      const hardware = board.value === "v32board" ? "v32disco" : board.value;
+      // Security+ 1.0 and 2.0 are wired alike
+      const hardware = board.dataset.diagram || board.value;
       const wiring = protocol.value.replace(/v[12]$/, "") + (hasEncoder ? "_enc" : "");
       const image = $("#wiring_diagram");
       const show = (name, caption) => {

@@ -80,6 +80,12 @@ def test_local_files_exist(target: str) -> None:
     assert (STATIC / target).is_file()
 
 
+@pytest.mark.parametrize("board", BOARDS, ids=lambda board: board["value"])
+def test_board_has_its_own_wiring_diagram(board: dict[str, str | None]) -> None:
+    name = board.get("data-diagram") or board["value"]
+    assert (STATIC / "wiring_diagrams" / f"{name}_secplus.png").is_file()
+
+
 @pytest.mark.parametrize(
     "wiring", ["secplus", "secplus_enc", "drycontact", "drycontact_enc"]
 )
