@@ -27,7 +27,7 @@ bool DoorEncoder<Host>::report_received_(DoorState door_state)
     const bool changed = this->host_()->protocol_door_state_ != door_state;
     this->host_()->protocol_door_state_ = door_state;
 
-    if (changed || door_state == DoorState::OPENING || door_state == DoorState::CLOSING || door_state == this->host_()->encoder_door_state_) {
+    if (changed || state_moving(door_state) || door_state == this->host_()->encoder_door_state_) {
         this->host_()->encoder_motion_onset_ms_ = 0; // Protocol caught up, clear any pending manual operation trip
         if (*this->host_()->manually_operated_state != ManuallyOperatedState::NO) {
             this->host_()->manually_operated_state = ManuallyOperatedState::NO;
@@ -104,11 +104,11 @@ void DoorEncoder<Host>::encoder_received(const DoorState door_state)
         return;
     }
 
-    if ((door_state == DoorState::OPENING || door_state == DoorState::CLOSING) && Host::at_rest_(proto_state)) {
+    if (state_moving(door_state) && state_at_rest(proto_state)) {
         if (this->host_()->encoder_motion_onset_ms_ == 0) {
             this->host_()->encoder_motion_onset_ms_ = millis();
         } else if (millis() - this->host_()->encoder_motion_onset_ms_ > PROTOCOL_STALE_MS
-            && (!Host::at_rest_(*this->host_()->door_state)
+            && (!state_at_rest(*this->host_()->door_state)
                 || this->host_()->encoder_.steps_from_rest() >= ENC_MOTION_MIN_STEPS)) {
             if (*this->host_()->manually_operated_state != ManuallyOperatedState::YES) {
                 this->host_()->manually_operated_state = ManuallyOperatedState::YES;
@@ -117,7 +117,7 @@ void DoorEncoder<Host>::encoder_received(const DoorState door_state)
         }
     } else {
         this->host_()->encoder_motion_onset_ms_ = 0;
-        if (Host::at_rest_(door_state)) {
+        if (state_at_rest(door_state)) {
             // An opener that reports its state reports its own ends, unless the door was moved by hand
             if (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE || *this->host_()->manually_operated_state == ManuallyOperatedState::YES) {
                 this->host_()->set_resolved_door_state(door_state);
@@ -133,7 +133,7 @@ void DoorEncoder<Host>::press_sent_(DoorAction action)
 {
     const uint32_t now = millis();
     const DoorState state = *this->host_()->door_state;
-    const bool moving = state == DoorState::OPENING || state == DoorState::CLOSING
+    const bool moving = state_moving(state)
         || this->host_()->encoder_.moving_at(now);
     if (action == DoorAction::STOP || moving) {
         this->host_()->encoder_.stop_sent(now);
@@ -183,7 +183,7 @@ void DoorEncoder<Host>::on_encoder_update(int16_t raw)
     }
     // Back where the door sat, still shown at rest: the wait ends, so a move after it times from
     // its own first step
-    if (this->host_()->encoder_.steps_from_rest() == 0 && Host::at_rest_(*this->host_()->door_state)) {
+    if (this->host_()->encoder_.steps_from_rest() == 0 && state_at_rest(*this->host_()->door_state)) {
         this->host_()->encoder_motion_onset_ms_ = 0;
     }
 
@@ -226,7 +226,7 @@ void DoorEncoder<Host>::check_encoder_stopped()
         // resumes from where the door is
         this->host_()->encoder_.position_stop_called_off();
         const DoorState shown = *this->host_()->door_state;
-        this->encoder_received(moved && (stop_commanded || !Host::at_rest_(shown)) ? DoorState::STOPPED : shown);
+        this->encoder_received(moved && (stop_commanded || !state_at_rest(shown)) ? DoorState::STOPPED : shown);
     } else if (calibrating) {
         // Calibrating: the first stop at this end learns it; a later one, before the other end
         // was seen, learns it again
@@ -285,7 +285,7 @@ void DoorEncoder<Host>::reset_encoder_calibration()
     // door was moving towards. At rest a step can be the door settling, away from the end it is at:
     // its direction goes, and the watchdog learns no end from it. So do the gaps of a move whose end
     // the opener reported before the watchdog: they would make a move of the next step
-    if (Host::at_rest_(*this->host_()->door_state)) {
+    if (state_at_rest(*this->host_()->door_state)) {
         this->host_()->encoder_.forget_move();
     }
     this->encoder_save_();
