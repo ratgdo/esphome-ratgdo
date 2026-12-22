@@ -23,11 +23,26 @@ DEPENDENCIES = ["ratgdo"]
 
 # Security+ 2.0: when the opener will auto close; unknown while not counting or without a clock
 CONF_TTC_CLOSE_AT = "ttc_close_at"
-TtcStateLabels = ratgdo_ns.TtcStateLabels
-ttc_state_bytes = ratgdo_ns.ttc_state_bytes
-publish_ttc_state_unknown = ratgdo_ns.publish_ttc_state_unknown
-# The whole TtcState byte; anything past the table shows Unknown
-TTC_STATE_FIELD = cg.RegisterField(register=0, mask=0x0F, on=())
+# Security+ 2.0: the opener's backup battery
+CONF_BATTERY_STATE = "battery_state"
+BatteryState = ratgdo_ns.enum("BatteryState", is_class=True)
+BATTERY_STATE_PUBLISHER = cg.HubFunction(
+    "battery_state", cg.void, [(BatteryState, "state")]
+)
+state_bytes = ratgdo_ns.state_bytes
+publish_state_unknown = ratgdo_ns.publish_state_unknown
+# Each state shown by name: its publisher, its labels and its name in the config dump. The type is
+# also the name of the hub's observable
+STATE_SENSORS = {
+    "ttc_state": (TTC_STATE_PUBLISHER, ratgdo_ns.TtcStateLabels, "TTC State"),
+    CONF_BATTERY_STATE: (
+        BATTERY_STATE_PUBLISHER,
+        ratgdo_ns.BatteryStateLabels,
+        "Battery State",
+    ),
+}
+# The whole TtcState or BatteryState byte; anything past the table shows Unknown
+STATE_FIELD = cg.RegisterField(register=0, mask=0x0F, on=())
 publish_ttc_close_at = ratgdo_ns.publish_ttc_close_at
 
 
@@ -43,6 +58,10 @@ CONFIG_SCHEMA = cv.All(
         {
             "ttc_state": text_sensor.text_sensor_schema(
                 entity_category=ENTITY_CATEGORY_DIAGNOSTIC
+            ).extend(RATGDO_CLIENT_SCHMEA),
+            CONF_BATTERY_STATE: text_sensor.text_sensor_schema(
+                entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+                icon="mdi:home-battery-outline",
             ).extend(RATGDO_CLIENT_SCHMEA),
             CONF_TTC_CLOSE_AT: text_sensor.text_sensor_schema(
                 device_class=DEVICE_CLASS_TIMESTAMP,
@@ -77,17 +96,17 @@ async def to_code(config: ConfigType) -> None:
         )
         return
     # Published only when the state changes, from one static byte
-    state = TTC_STATE_PUBLISHER.param("state")
+    publisher, labels, name = STATE_SENSORS[config[CONF_TYPE]]
     text_sensor.add_table_on_change(
-        TTC_STATE_PUBLISHER,
+        publisher,
         hub,
         var,
-        ttc_state_bytes(state),
-        TTC_STATE_FIELD,
-        table=TtcStateLabels,
+        state_bytes(publisher.param("state")),
+        STATE_FIELD,
+        table=labels,
         fallback=0,
     )
     # Unknown at boot; the first report still publishes, the change tracker starts unset
-    ENTITY_SETUP.add(hub, publish_ttc_state_unknown(sensor))
-    observe("ttc_state")
-    add_entity_dump(hub, text_sensor.text_sensor_ns.log_text_sensor, "TTC State", var)
+    ENTITY_SETUP.add(hub, publish_state_unknown.template(labels)(sensor))
+    observe(config[CONF_TYPE])
+    add_entity_dump(hub, text_sensor.text_sensor_ns.log_text_sensor, name, var)

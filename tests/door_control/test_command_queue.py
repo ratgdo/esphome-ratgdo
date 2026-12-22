@@ -9,6 +9,7 @@ from .door import (
     CLEAR_PAIRED_DEVICES,
     CLOSE,
     DOOR_ACTION,
+    GET_BATTERY,
     GET_OPENINGS,
     GET_PAIRED_DEVICES,
     GET_STATUS,
@@ -167,6 +168,8 @@ QUERY_MEANINGS = [
     pytest.param(GET_STATUS, 0, 1, JUMP, id="GET_STATUS"),
     pytest.param(GET_OPENINGS, 0, 1, JUMP, id="GET_OPENINGS"),
     pytest.param(GET_PAIRED_DEVICES, 1, 1, JUMP, id="GET_PAIRED_DEVICES"),
+    # Merged, but an opener without a battery may never answer it, so it is no sync probe
+    pytest.param(GET_BATTERY, 5, 1, [], id="GET_BATTERY"),
     pytest.param(CLEAR_PAIRED_DEVICES, 0, 2, [], id="CLEAR_PAIRED_DEVICES"),
     pytest.param(TTC_SET_LIMIT, 0, 2, [], id="TTC_SET_LIMIT"),
     # Merged, but an opener without TTC never answers it, so it is no sync probe

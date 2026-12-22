@@ -14,7 +14,8 @@ ENUM_SPARSE(CommandType, uint16_t,
     (STATUS, 0x081),
     (OBST_1, 0x084), // sent when an obstruction happens?
     (OBST_2, 0x085), // sent when an obstruction happens?
-    (BATTERY_STATUS, 0x09d),
+    (GET_BATTERY, 0x09c), // answered by a BATTERY_STATUS
+    (BATTERY_STATUS, 0x09d), // byte1 is a BatteryState; also broadcast when it changes
     (TTC_GET_STATE, 0x0a0),
     (TTC_STATE, 0x0a1), // byte1 is a TtcState
 
@@ -100,6 +101,9 @@ inline Command clear_paired_command(PairedDevice kind)
 {
     return Command(CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(kind) - static_cast<uint8_t>(PairedDevice::REMOTE));
 }
+
+// GET_BATTERY goes out with nibble 5, as the wall control sends it
+static constexpr uint8_t BATTERY_NIBBLE = 5;
 
 // TTC commands go out with nibble 1, as the wall control sends them
 static constexpr uint8_t TTC_NIBBLE = 1;

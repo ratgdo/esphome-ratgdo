@@ -164,7 +164,7 @@ void Secplus2::handle_command(const Command& cmd)
     } else if (cmd.type() == CommandType::OPENINGS || cmd.type() == CommandType::PAIRED_DEVICES) {
         this->count_received(cmd);
     } else if (cmd.type() == CommandType::BATTERY_STATUS) {
-        this->ratgdo_->received(to_BatteryState(cmd.byte1, BatteryState::UNKNOWN));
+        this->battery_received(cmd.byte1);
     } else {
         this->ttc_received(cmd); // ignores anything not TTC
     }
