@@ -99,7 +99,7 @@ Useful entry points:
 | `components/ratgdo/secplus2_press_impl.h`       | Security+ 2.0 press tracking (the press going out, and whether a report answered it) and whether the door was seen leaving CLOSED; compiled with DoorControl by `ratgdo.cpp` |
 | `components/ratgdo/secplus2_receive{,_impl}.h`  | Security+ 2.0 packet reader (the sync sequence, partial packets), split from `Secplus2` for unit tests |
 | `components/ratgdo/secplus2_ttc{,_impl}.h`      | Security+ 2.0 auto close (TTC): hold and limit requests, the sync's TTC queries and the answer to the opener's check, split from `Secplus2` for unit tests |
-| `components/ratgdo/dry_contact.{h,cpp}`         | dry-contact (non-Sec+) implementation                                               |
+| `components/ratgdo/dry_contact.{h,cpp}`         | dry-contact (non-Sec+) implementation: its pins, the limit switch sensors and the state after boot |
 | `components/ratgdo/dry_contact_door{,_impl}.h`  | dry contact limit switches and button pulses, split from `DryContact` for unit tests |
 | `components/ratgdo/dry_contact_presses_impl.h`  | dry contact presses without an encoder (multi-press Open and Close, a press that would reverse the door) and the press going out; compiled with DoorControl by `ratgdo.cpp` |
 | `components/ratgdo/ratgdo_uart_esp32.{h,cpp}`   | ESP-IDF UART + RMT driver (replaces Arduino SoftwareSerial on ESP32)                |

@@ -50,6 +50,9 @@ public:
     void on_encoder_update(int16_t raw);
     void check_encoder_stopped();
     void recalculate_encoder_state();
+    // After boot, where the encoder is the only source of the door's state: shows the saved count and the
+    // state it gives. False without an encoder sensor
+    bool encoder_sync();
     // The saved calibration (RATGDOEncoderSettings), loaded at boot. On Security+ 2.0, with both
     // ends and the direction known, a STOPPED at the closed end is shown CLOSED, as after a CLOSED,
     // since an opener stopped at the limit before the restart answers so
@@ -90,6 +93,9 @@ inline constexpr bool ENCODER_FITTED = false;
 // Without one, only the opener's reports or the limit switches tell of the door
 template <typename Host>
 class DoorEncoder : public DoorHost<Host> {
+public:
+    static constexpr bool encoder_sync() { return false; }
+
 protected:
     static constexpr bool report_received_(DoorState) { return false; }
     static constexpr MoveTimes move_times_(uint32_t now) { return { now, now }; }
