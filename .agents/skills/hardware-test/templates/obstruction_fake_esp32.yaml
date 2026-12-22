@@ -16,7 +16,7 @@ switch:
 esphome:
   includes:
     - obstfake_esp32.h
-  on_boot:
-    priority: -100
-    then:
-      - lambda: obstfake_set(id(obstfake_clear).state);
+  on_boot: # a list: two packages with a plain mapping here would merge into one automation
+    - priority: -100
+      then:
+        - lambda: obstfake_set(id(obstfake_clear).state);

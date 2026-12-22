@@ -4,9 +4,9 @@
 // sent, and whether a report answered it), whether the door was seen leaving CLOSED, and the status
 // read after an end only the encoder showed.
 // DoorControl asks it through the hooks in secplus2_door.h; these definitions are
-// compiled once, with DoorControl's, by ratgdo.cpp, which defines RATGDO_SECPLUS2_PRESS_IMPL and
+// compiled once, with DoorControl's, by door_control.cpp, which defines RATGDO_SECPLUS2_PRESS_IMPL and
 // supplies TAG (the guard keeps them out of ESPHome's main.cpp). Door is the RATGDOComponent the
-// press belongs to (the tests' FakeHost): its door state, flags_, door_press_ and pending command,
+// press belongs to (the tests' FakeHost): its door state, flags_ and pending command,
 // reached as Secplus2Door is its friend.
 
 #ifdef RATGDO_SECPLUS2_PRESS_IMPL
@@ -15,14 +15,13 @@
 
 namespace esphome::ratgdo::secplus2 {
 
-// The door state DoorControl acts on (effective_state_()): the newest press unanswered goes ahead
-// of a report from before it, a move included
+// The newest press unanswered goes ahead of a report from before it, a move included
 template <typename Host>
 template <typename Door>
 DoorState Secplus2Door<Host>::door_state_ahead(Door& door)
 {
     if (press_unanswered(door)) {
-        return door.door_press_.direction;
+        return door.protocol_.door_press_.direction;
     }
     return *door.door_state;
 }
@@ -31,28 +30,46 @@ template <typename Host>
 template <typename Door>
 void Secplus2Door<Host>::door_press_sent(Door& door, DoorAction action, uint32_t now)
 {
-    auto& press = door.door_press_;
+    auto& press = door.protocol_.door_press_;
+    // Where the door was headed: a press before this one, unanswered, may be moving it already
+    const DoorState headed = door.effective_state_();
     press = DoorPressSent {
         .ms = now,
         // The opener's own state: a repeated STOPPED must not answer the press
-        .before = door.flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED ? DoorState::STOPPED : *door.door_state,
-        // Where the door was headed: a press before this one, unanswered, may be moving it already
-        .direction = press_direction_(action, door.effective_state_()),
+        .before = door.protocol_.door_flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED ? DoorState::STOPPED : *door.door_state,
+        .direction = press_direction_(action, headed),
         .unanswered = true,
+        .stops_close = action == DoorAction::STOP && headed == DoorState::CLOSING,
     };
     if (action == DoorAction::STOP && door.door_pending_ != DoorPending::NONE) {
         door.arm_pending_expiry_(); // a busy line can hold the STOP: the wait runs from now
     }
+    if (press.stops_close) {
+        // An Open after this STOP may go out as a TOGGLE (door_press_due()): a lost report must not
+        // leave CLOSING shown for a door that turned. Any report calls the read off
+        door.set_timeout(TIMEOUT_DOOR_CONFIRM_STATE, CONFIRM_STOP_MS, [&door] { door.query_status(); });
+    }
     door.door_sent_(action);
 }
 
-// A door press, STOP included, sent at most PRESS_ANSWER_WAIT_MS ago and not answered by a report
 template <typename Host>
 template <typename Door>
 bool Secplus2Door<Host>::press_unanswered(Door& door)
 {
-    const auto& press = door.door_press_;
+    const auto& press = door.protocol_.door_press_;
     return press.unanswered && millis() - press.ms < PRESS_ANSWER_WAIT_MS;
+}
+
+template <typename Host>
+template <typename Door>
+bool Secplus2Door<Host>::turn_after_unanswered_stop(Door& door, DoorPending next)
+{
+    if (next != DoorPending::OPEN || *door.door_state != DoorState::CLOSING) {
+        return false;
+    }
+    ESP_LOGW(TAG, "STOP not answered, opening the door");
+    door.send_action_(DoorAction::OPEN);
+    return true;
 }
 
 template <typename Host>
@@ -78,10 +95,8 @@ template <typename Host>
 template <typename Door>
 DoorState Secplus2Door<Host>::closed_mark_shown_(Door& door, DoorState reported)
 {
-    // An opener stopped at the closed limit before its motor started answers STOPPED there until
-    // the next press: a door not seen leaving CLOSED is shown CLOSED
     DoorState door_state = reported;
-    ClosedMark mark = door.flags_.closed_mark;
+    ClosedMark mark = door.protocol_.door_flags_.closed_mark;
     if (door_state == DoorState::CLOSED) {
         mark = ClosedMark::CLOSED_REPORTED;
     } else if (opening_or_open(door_state) || door_state == DoorState::CLOSING) {
@@ -97,7 +112,7 @@ DoorState Secplus2Door<Host>::closed_mark_shown_(Door& door, DoorState reported)
     } else if (mark == ClosedMark::STOPPED_SHOWN_CLOSED) {
         mark = ClosedMark::CLOSED_REPORTED; // an UNKNOWN: the state shown is no longer the STOPPED
     }
-    door.flags_.closed_mark = mark;
+    door.protocol_.door_flags_.closed_mark = mark;
     return door_state;
 }
 
@@ -105,9 +120,7 @@ template <typename Host>
 template <typename Door>
 DoorState Secplus2Door<Host>::door_state_received(Door& door, DoorState door_state, bool from_opener)
 {
-    if constexpr (ENCODER_FITTED) {
-        door.cancel_timeout(TIMEOUT_DOOR_CONFIRM_STATE); // a report came first
-    }
+    door.cancel_timeout(TIMEOUT_DOOR_CONFIRM_STATE); // a report came first
     if (from_opener) {
         press_answered_(door, door_state); // a state from the encoder count is not the opener's answer
         door_state = closed_mark_shown_(door, door_state);
@@ -129,7 +142,7 @@ template <typename Host>
 template <typename Door>
 void Secplus2Door<Host>::press_answered_(Door& door, DoorState door_state)
 {
-    auto& press = door.door_press_;
+    auto& press = door.protocol_.door_press_;
     // A report answers the press if it shows its effect: a move its way or its end, or for a STOP or
     // an unknown toggle a change. A new STOPPED also does (the wall stopped it)
     bool answers;
@@ -141,6 +154,9 @@ void Secplus2Door<Host>::press_answered_(Door& door, DoorState door_state)
         answers = closing_or_closed(door_state);
         break;
     default:
+        if (press.stops_close && door_state == DoorState::CLOSING) {
+            press.before = door_state; // the Close's report, come late, or the opener ignored the STOP
+        }
         answers = door_state != press.before;
     }
     if (answers || (door_state == DoorState::STOPPED && press.before != DoorState::STOPPED)) {
@@ -152,6 +168,10 @@ template <typename Host>
 template <typename Door>
 DoorAction Secplus2Door<Host>::door_press_due(Door& door, DoorAction action)
 {
+    if (action == DoorAction::OPEN) {
+        const auto& press = door.protocol_.door_press_;
+        return press.stops_close && press.unanswered && *door.door_state == DoorState::CLOSING ? DoorAction::TOGGLE : DoorAction::OPEN;
+    }
     if (action != DoorAction::CLOSE) {
         return action;
     }
@@ -160,7 +180,7 @@ DoorAction Secplus2Door<Host>::door_press_due(Door& door, DoorAction action)
     const DoorState state = *door.door_state;
     // Not at a STOPPED shown as CLOSED, where the opener opens on a CLOSE; nor a TOGGLE for a door
     // closed or closing, which would open or stop it
-    if (door.flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED
+    if (door.protocol_.door_flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED
         || (toggle && closing_or_closed(state))) {
         ESP_LOGD(TAG, "Door closed or closing, not sending the Close");
         return DoorAction::UNKNOWN;
@@ -175,10 +195,10 @@ void Secplus2Door<Host>::encoder_step(Door& door, int16_t steps)
     if constexpr (ENCODER_FITTED) {
         // The count, not the steps: a wobble or a settling step stays within a step of the closed end.
         // Only a step away from it: a door still settling after an early CLOSED has not left
-        const ClosedMark mark = door.flags_.closed_mark;
-        const bool away_from_closed = (steps > 0) != static_cast<bool>(door.flags_.reverse_encoder);
+        const ClosedMark mark = door.protocol_.door_flags_.closed_mark;
+        const bool away_from_closed = (steps > 0) != door.encoder_.reversed();
         if (mark != ClosedMark::LEFT && away_from_closed && encoder_off_the_bottom_(door)) {
-            door.flags_.closed_mark = ClosedMark::LEFT;
+            door.protocol_.door_flags_.closed_mark = ClosedMark::LEFT;
             if (mark == ClosedMark::STOPPED_SHOWN_CLOSED) {
                 // The opener's STOPPED, no longer shown as CLOSED; not a new report from it
                 ESP_LOGD(TAG, "Encoder shows the door off the bottom, showing its STOPPED");
@@ -194,23 +214,9 @@ void Secplus2Door<Host>::encoder_direction_learned(Door& door, bool flipped)
 {
     if constexpr (ENCODER_FITTED) {
         // Saved with the calibration, so the next boot knows which end is closed
-        if (flipped || !door.flags_.enc_dir_known) {
-            door.flags_.enc_dir_known = true;
+        if (flipped || !door.encoder_.direction_known()) {
+            door.encoder_.set_direction_known();
             door.encoder_save_();
-        }
-    }
-}
-
-template <typename Host>
-template <typename Door>
-void Secplus2Door<Host>::encoder_direction_loaded(Door& door, uint8_t min_calibrated)
-{
-    if constexpr (ENCODER_FITTED) {
-        door.flags_.enc_dir_known = (min_calibrated & Door::ENC_SAVED_DIRECTION_KNOWN) != 0;
-        door.flags_.reverse_encoder = (min_calibrated & Door::ENC_SAVED_REVERSE) != 0;
-        // The count is read at the STOPPED (encoder_off_the_bottom_())
-        if (door.encoder_calibrated_() && door.flags_.enc_dir_known) {
-            door.flags_.closed_mark = ClosedMark::CLOSED_REPORTED;
         }
     }
 }
@@ -220,11 +226,10 @@ template <typename Door>
 bool Secplus2Door<Host>::encoder_off_the_bottom_(Door& door)
 {
     if constexpr (ENCODER_FITTED) {
-        if (!door.encoder_calibrated_() || !door.flags_.enc_dir_known) {
+        if (!door.encoder_.calibrated() || !door.encoder_.direction_known()) {
             return false; // not calibrated, or the closed end unknown: the opener's reports alone
         }
-        const int16_t target_closed = door.flags_.reverse_encoder ? door.enc_max_ : door.enc_min_;
-        return std::abs(door.enc_last_ - target_closed) > 1;
+        return door.encoder_.steps_to_closed() > 1;
     } else {
         return false;
     }

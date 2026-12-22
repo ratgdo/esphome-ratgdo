@@ -14,7 +14,8 @@ ENUM_SPARSE(CommandType, uint16_t,
     (STATUS, 0x081),
     (OBST_1, 0x084), // sent when an obstruction happens?
     (OBST_2, 0x085), // sent when an obstruction happens?
-    (BATTERY_STATUS, 0x09d),
+    (GET_BATTERY, 0x09c), // answered by a BATTERY_STATUS
+    (BATTERY_STATUS, 0x09d), // byte1 is a BatteryState; also broadcast when it changes
     (TTC_GET_STATE, 0x0a0),
     (TTC_STATE, 0x0a1), // byte1 is a TtcState
 
@@ -42,9 +43,6 @@ ENUM_SPARSE(CommandType, uint16_t,
     (GET_OPENINGS, 0x48b),
     (OPENINGS, 0x48c), // openings = (byte1<<8)+byte2
 )
-
-inline bool operator==(const uint16_t cmd_i, const CommandType& cmd_e) { return cmd_i == static_cast<uint16_t>(cmd_e); }
-inline bool operator==(const CommandType& cmd_e, const uint16_t cmd_i) { return cmd_i == static_cast<uint16_t>(cmd_e); }
 
 // Four bytes, as on the wire: a 12-bit command type and a 4-bit nibble, then byte1 and byte2
 struct Command {
@@ -103,6 +101,9 @@ inline Command clear_paired_command(PairedDevice kind)
 {
     return Command(CommandType::CLEAR_PAIRED_DEVICES, static_cast<uint8_t>(kind) - static_cast<uint8_t>(PairedDevice::REMOTE));
 }
+
+// GET_BATTERY goes out with nibble 5, as the wall control sends it
+static constexpr uint8_t BATTERY_NIBBLE = 5;
 
 // TTC commands go out with nibble 1, as the wall control sends them
 static constexpr uint8_t TTC_NIBBLE = 1;

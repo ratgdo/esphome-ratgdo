@@ -17,13 +17,13 @@
 esphome:
   includes:
     - drycontact_opener_fake.h
-  on_boot:
-    priority: -100
-    then:
-      - lambda: |-
-          // _enc build: fk::g_enc_burst = fake_encoder_burst; here, before door_init()
-          fk::door_init(1000);
-          fk::beam_rate(16, "steady16");
+  on_boot: # a list: two packages with a plain mapping here would merge into one automation
+    - priority: -100
+      then:
+        - lambda: |-
+            // _enc build: fk::g_enc_burst = fake_encoder_burst; here, before door_init()
+            fk::door_init(1000);
+            fk::beam_rate(16, "steady16");
 
 interval:
   - interval: 10ms

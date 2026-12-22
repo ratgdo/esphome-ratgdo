@@ -1,7 +1,7 @@
 #pragma once
 
 // Secplus1Door's obstruction sources: the beam pin and the opener's answer to the wall panel's 0x39
-// poll, shown together. These definitions are compiled once, with DoorControl's, by ratgdo.cpp, which
+// poll, shown together. These definitions are compiled once, with DoorControl's, by door_control.cpp, which
 // defines RATGDO_SECPLUS1_OBSTRUCTION_IMPL (the guard keeps them out of ESPHome's main.cpp).
 // Door is the RATGDOComponent the readings belong to (the tests' FakeHost), reached as Secplus1Door
 // is its friend. It keeps obstruction_opener_ms_ and the obstruction_pin and obstruction_opener flags_.
@@ -11,17 +11,6 @@
 #include "secplus1_door.h"
 
 namespace esphome::ratgdo::secplus1 {
-
-template <typename Host>
-template <typename Door>
-void Secplus1Door<Host>::obstruction_checked(Door& door, uint32_t now)
-{
-    // The opener's answer ages out once its polls stop. 16 bits wrap after 65 s; checked every
-    // OBSTRUCTION_CHECK_PERIOD, long before
-    if (door.flags_.obstruction_opener && static_cast<uint16_t>(now - door.obstruction_opener_ms_) >= OPENER_FRESH_MS) {
-        drop_opener_obstruction(door);
-    }
-}
 
 template <typename Host>
 template <typename Door>
@@ -52,7 +41,7 @@ void Secplus1Door<Host>::drop_opener_obstruction(Door& door)
 }
 
 // The wait behind a STOP restarts rather than moving back by the slot (the scheduler gives no time
-// left, and a deadline would cost RAM): it ends DOOR_STATE_CALLBACK_TIMEOUT after the last byte the
+// left, and a deadline would cost RAM): it ends STOP_ANSWER_WAIT_MS after the last byte the
 // queue put in a poll's place, which leaves time for two polls once the queue drains. Only a byte
 // sent restarts it, and bytes come only from presses, so it outlasts that only while presses keep
 // coming; the queue drains a few slots after they stop. A bare STOP keeps its first expiry, as in

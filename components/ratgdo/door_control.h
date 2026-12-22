@@ -1,5 +1,6 @@
 #pragma once
 
+#include "door_encoder.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 
@@ -7,31 +8,9 @@
 
 namespace esphome::ratgdo {
 
-// Whether the board has a door encoder (RATGDO_USE_ENCODER, set by codegen), for the code and the
-// protocol hooks that depend on it
-#ifdef RATGDO_USE_ENCODER
-inline constexpr bool ENCODER_FITTED = true;
-#else
-inline constexpr bool ENCODER_FITTED = false;
-#endif
-
 // door_position, door_start_position and door_move_delta before anything is known
 const float DOOR_POSITION_UNKNOWN = -1.0;
 const float DOOR_DELTA_UNKNOWN = -2.0;
-
-#ifdef RATGDO_USE_ENCODER
-// Calibration data persisted in NVS.
-// int16_t is sufficient: typical travel is 12-18 pulses so even with decades
-// of floating-bound drift the values stay well within ±32767.
-struct __attribute__((packed)) RATGDOEncoderSettings {
-    int16_t min;
-    int16_t max;
-    int16_t last;
-    uint8_t min_calibrated; // with the direction Security+ 2.0 learned (DoorControl::ENC_SAVED_*)
-    uint8_t max_calibrated;
-};
-static_assert(sizeof(RATGDOEncoderSettings) == 8, "the saved calibration keeps its layout");
-#endif
 
 // What DoorControl waits for after it sent a STOP. A STOP is only answered when the door reports
 // its next state (on encoder builds, when the stopped watchdog fires); until then:
@@ -58,19 +37,13 @@ enum class DoorPending : uint8_t {
     RETRY_CLOSE,
 };
 
-// The door command and encoder handling of RATGDOComponent, split out so unit tests can build it
+// The door commands and the door state of RATGDOComponent, split out so unit tests can build them
 // against a fake host instead of ESPHome. Host is the class that derives from this one (CRTP), so
 // the calls into it are resolved at compile time: RATGDOComponent on the device. The state still
-// lives in Host. The definitions are in door_control_impl.h, compiled once in ratgdo.cpp.
+// lives in Host. The definitions are in door_control_impl.h, compiled once in door_control.cpp. What the
+// door encoder adds is in its base, DoorEncoder (door_encoder.h).
 template <typename Host>
-class DoorControl {
-protected:
-    // The protocol's class, for its DoorControl hooks (the "DoorControl hooks" in Secplus1Door,
-    // Secplus2Door and DryContactDoor). Host is not complete here: the type is looked up where a
-    // definition uses it, so its constants select code with if constexpr
-    template <typename H = Host>
-    using protocol_t = decltype(H::protocol_);
-
+class DoorControl : public DoorEncoder<Host> {
 public:
     // A door state from the opener, or (from_opener false) one the encoder count shows
     void received(const DoorState door_state, bool from_opener = true);
@@ -79,14 +52,14 @@ public:
     void door_position_restored(float position)
     {
         this->host_()->door_position = position;
-        protocol_t<>::door_position_restored(*this->host_(), position);
+        this->position_restored_(position);
     }
 
     // How long a full move takes, in seconds, learned or set by the number entities; 0 for unknown
     void set_opening_duration(float duration);
     void set_closing_duration(float duration);
-    // Estimate the position every update_period ms for as long as the move should take
-    void schedule_door_position_sync(float update_period = 500);
+    // Estimate the position every POSITION_SYNC_MS for as long as the move should take
+    void schedule_door_position_sync();
     // The estimate now, from door_start_position and the time since door_start_moving
     void door_position_update();
     // The move is over: no more estimates, and no STOP for a position move
@@ -102,7 +75,7 @@ public:
     template <typename ReadLine>
     bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, bool awake, uint32_t now, ReadLine&& line_high)
     {
-        protocol_t<>::obstruction_checked(*this->host_(), now);
+        protocol_t<Host>::obstruction_checked(*this->host_(), now);
         bool asleep = false;
         if (this->host_()->protocol_.beam_break(pulses, elapsed_ms, awake)) {
             this->pin_obstruction(true);
@@ -133,37 +106,28 @@ public:
     // DoorControl holds a door command back: waiting for an earlier press's answer or the door to stop
     bool door_command_pending() { return this->host_()->door_pending_ != DoorPending::NONE; }
 
-#ifdef RATGDO_USE_ENCODER
-    void encoder_received(const DoorState door_state);
-    void reset_encoder_calibration();
-    void on_encoder_update(int16_t raw);
-    void check_encoder_stopped();
-    void recalculate_encoder_state();
-    // The saved calibration (RATGDOEncoderSettings), loaded at boot. On Security+ 2.0, with both
-    // ends and the direction known, a STOPPED at the closed end is shown CLOSED, as after a CLOSED,
-    // since an opener stopped at the limit before the restart answers so
-    void encoder_calibration_loaded(int16_t min, int16_t max, int16_t last, uint8_t min_calibrated, uint8_t max_calibrated);
-    // RATGDOEncoderSettings::min_calibrated: bit 0 the end, bits 1 and 2 the direction Security+ 2.0
-    // learned (dry contact boards restore theirs from the Encoder Reverse switch). A calibration
-    // saved before had 0 or 1 there: the direction unknown
-    static constexpr uint8_t ENC_SAVED_CALIBRATED = 1 << 0;
-    static constexpr uint8_t ENC_SAVED_DIRECTION_KNOWN = 1 << 1;
-    static constexpr uint8_t ENC_SAVED_REVERSE = 1 << 2;
-#endif
-
 protected:
+    // The parts of set_resolved_door_state(), their one caller, for a door state that differs from the one
+    // before (from)
+    inline void ESPHOME_ALWAYS_INLINE learn_duration_(DoorState from, DoorState to, const MoveTimes& times);
+    inline void ESPHOME_ALWAYS_INLINE move_started_(DoorState from, DoorState to, uint32_t now);
+    inline void ESPHOME_ALWAYS_INLINE move_ended_(DoorState to);
     void set_pending_(DoorPending pending);
     void clear_pending_();
     // The door came to rest at door_state: runs what waited behind the STOP
     void door_at_rest_(DoorState door_state);
     void arm_pending_expiry_();
+    inline void ESPHOME_ALWAYS_INLINE pending_expired_();
     void door_sent_(DoorAction action);
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
-    // What supersede_unsent_() returns for a close or toggle the closing delay held back, which it
-    // does not keep: never a STOP, so correction_goes_way() does not take it for one
-    static constexpr DoorAction HELD_BACK_CALLED_OFF = DoorAction::CLOSE;
-    DoorAction supersede_unsent_();
+    // The unsent door command a new one called off
+    struct CalledOff {
+        DoorAction queued; // by the protocol, UNKNOWN for none
+        bool delayed; // a close or toggle the closing delay held back
+        bool any() const { return this->queued != DoorAction::UNKNOWN || this->delayed; }
+    };
+    CalledOff supersede_unsent_();
     // A press that sends nothing: the protocol drops what an earlier press left under way
     void sends_nothing_() { this->host_()->protocol_.door_press_skipped(); }
     void query_status_unless_at_(DoorState end, float after_s);
@@ -178,8 +142,9 @@ protected:
     bool cancel_delayed_action_() { return false; } // nothing is ever held back
 #endif
     bool moving_(DoorState state);
+    // How long a full move that way takes, in seconds; 0 for unknown
+    float duration_(bool opens) { return opens ? *this->host_()->opening_duration : *this->host_()->closing_duration; }
     float move_ms_(float delta);
-    static bool at_rest_(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED; }
     DoorState effective_state_();
     // Settle the position estimate where the door is now, and run it on no further
     inline void ESPHOME_ALWAYS_INLINE freeze_estimate_()
@@ -187,19 +152,6 @@ protected:
         this->host_()->door_position_update();
         this->host_()->cancel_position_sync_callbacks();
     }
-#ifdef RATGDO_USE_ENCODER
-    void mark_stop_commanded_(DoorAction action);
-    bool encoder_calibrated_() { return this->host_()->flags_.enc_min_cal && this->host_()->flags_.enc_max_cal && this->host_()->enc_max_ != this->host_()->enc_min_; }
-    // With both ends calibrated, where the count puts the door: 0 closed to 1 open
-    inline float ESPHOME_ALWAYS_INLINE encoder_position_();
-    void encoder_save_();
-    void learn_end_(bool decreasing);
-#endif
-#ifdef RATGDO_USE_ENCODER
-    uint32_t encoder_stopped_ms_();
-#endif
-
-    Host* host_() { return static_cast<Host*>(this); }
 };
 
 } // namespace esphome::ratgdo

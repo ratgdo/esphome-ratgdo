@@ -164,7 +164,7 @@ void Secplus2::handle_command(const Command& cmd)
     } else if (cmd.type() == CommandType::OPENINGS || cmd.type() == CommandType::PAIRED_DEVICES) {
         this->count_received(cmd);
     } else if (cmd.type() == CommandType::BATTERY_STATUS) {
-        this->ratgdo_->received(to_BatteryState(cmd.byte1, BatteryState::UNKNOWN));
+        this->battery_received(cmd.byte1);
     } else {
         this->ttc_received(cmd); // ignores anything not TTC
     }
@@ -176,7 +176,7 @@ void Secplus2::encode_packet(Command command, uint32_t rolling_code, WirePacket&
 {
     auto cmd = static_cast<uint64_t>(command.type());
     uint64_t fixed = ((cmd & ~0xff) << 24) | this->client_id_;
-    uint32_t data = (static_cast<uint32_t>(command.byte2) << 24) | (static_cast<uint32_t>(command.byte1) << 16) | (static_cast<uint32_t>(command.nibble()) << 8) | (static_cast<uint32_t>(cmd) & 0xff);
+    uint32_t data = encode_uint32(command.byte2, command.byte1, command.nibble(), static_cast<uint8_t>(cmd));
 
     ESP_LOG1(TAG, "Encode rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, rolling_code, fixed, data);
     encode_wireline(rolling_code, fixed, data, packet);

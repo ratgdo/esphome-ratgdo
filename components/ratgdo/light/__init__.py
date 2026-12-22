@@ -2,7 +2,7 @@ from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import light
 import esphome.config_validation as cv
-from esphome.const import CONF_EFFECTS, CONF_ID, CONF_OUTPUT_ID  # New in 2023.5
+from esphome.const import CONF_EFFECTS, CONF_ID
 from esphome.types import ConfigType
 
 from .. import (
@@ -48,8 +48,7 @@ CONFIG_SCHEMA = cv.All(
 
 
 async def to_code(config):
-    var = cg.new_Pvariable(config[CONF_OUTPUT_ID])
-    await light.register_light(var, config)
+    var = await light.new_light(config)
     hub = await register_ratgdo_child(var, config)
     LIGHT_PUBLISHER.add(
         hub, publish_light_state(parent_ref(var), LIGHT_PUBLISHER.param("state"))

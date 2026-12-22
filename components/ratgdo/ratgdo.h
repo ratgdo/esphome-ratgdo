@@ -28,12 +28,14 @@
 
 #include "door_control.h"
 #include "door_protocol.h"
+#include "encoder_input.h"
+#include "encoder_tracker.h"
 #include "macros.h"
 #include "observable.h"
 #include "ratgdo_state.h"
 
-// Each protocol class provides setup, loop, dump_config, on_shutdown, sync, the light, lock and door
-// actions, and the dry contact setters (set_*_limit, set_discrete_*_pin), empty where unused.
+// Each protocol class provides setup_pins, setup, loop, dump_config, on_shutdown, sync, the light, lock and door
+// actions, and the setters for the discrete outputs (set_discrete_*()), empty on Security+.
 #if defined(PROTOCOL_SECPLUSV2)
 #include "secplus2.h"
 namespace esphome::ratgdo {
@@ -62,14 +64,14 @@ static_assert(DoorProtocolContract<ProtocolImpl, RATGDOComponent>, "The protocol
 #ifndef RATGDO_MAX_DOOR_STATE_SUBSCRIBERS
 #error "RATGDO_MAX_DOOR_STATE_SUBSCRIBERS must be defined by codegen"
 #endif
-#ifndef RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS
-#error "RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS must be defined by codegen"
+#ifndef RATGDO_DOOR_ACTION_DELAYED_OBSERVED
+#error "RATGDO_DOOR_ACTION_DELAYED_OBSERVED must be defined by codegen"
 #endif
-#ifndef RATGDO_MAX_MANUALLY_OPERATED_SUBSCRIBERS
-#error "RATGDO_MAX_MANUALLY_OPERATED_SUBSCRIBERS must be defined by codegen"
+#ifndef RATGDO_MANUALLY_OPERATED_OBSERVED
+#error "RATGDO_MANUALLY_OPERATED_OBSERVED must be defined by codegen"
 #endif
-#ifndef RATGDO_MAX_DISTANCE_SUBSCRIBERS
-#error "RATGDO_MAX_DISTANCE_SUBSCRIBERS must be defined by codegen"
+#ifndef RATGDO_DISTANCE_OBSERVED
+#error "RATGDO_DISTANCE_OBSERVED must be defined by codegen"
 #endif
 #ifndef RATGDO_PAIRED_REMOTES_OBSERVED
 #error "RATGDO_PAIRED_REMOTES_OBSERVED must be defined by codegen"
@@ -83,14 +85,14 @@ static_assert(DoorProtocolContract<ProtocolImpl, RATGDOComponent>, "The protocol
 #ifndef RATGDO_PAIRED_ACCESSORIES_OBSERVED
 #error "RATGDO_PAIRED_ACCESSORIES_OBSERVED must be defined by codegen"
 #endif
-#ifndef RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS
-#error "RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS must be defined by codegen"
+#ifndef RATGDO_VEHICLE_DETECTED_OBSERVED
+#error "RATGDO_VEHICLE_DETECTED_OBSERVED must be defined by codegen"
 #endif
-#ifndef RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS
-#error "RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS must be defined by codegen"
+#ifndef RATGDO_VEHICLE_ARRIVING_OBSERVED
+#error "RATGDO_VEHICLE_ARRIVING_OBSERVED must be defined by codegen"
 #endif
-#ifndef RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS
-#error "RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS must be defined by codegen"
+#ifndef RATGDO_VEHICLE_LEAVING_OBSERVED
+#error "RATGDO_VEHICLE_LEAVING_OBSERVED must be defined by codegen"
 #endif
 
 namespace esphome::uart {
@@ -109,62 +111,22 @@ struct RATGDOStore {
     {
         arg->obstruction_low_count++;
     }
-
-#ifdef RATGDO_USE_ENCODER
-    volatile int16_t enc_delta { 0 };
-    volatile uint8_t enc_prev_state { 0 };
-    // Signed net accumulator for ISR-level step filtering.
-    // Accumulates +1/-1 per valid quadrature transition; emits a verified step
-    // to enc_delta when the sum reaches ±4. Using a net sum (rather than a
-    // consecutive-count reset-on-reversal) means a single stray wrong-direction
-    // transition from noise delays the next emission by 2 counts
-    volatile int8_t enc_cycle_count { 0 };
-    ISRInternalGPIOPin enc_pin_a;
-    ISRInternalGPIOPin enc_pin_b;
-    static void IRAM_ATTR HOT isr_encoder(RATGDOStore* arg);
-#endif
 };
 
-void log_subscriber_overflow(const LogString* observable_name, uint32_t max);
-
-inline uint32_t get_scheduler_id(uint32_t base, uint32_t count, uint8_t& counter, const LogString* observable_name)
-{
-    if (count == 0) {
-        log_subscriber_overflow(observable_name, count);
-        return base;
-    }
-    if (counter >= count) {
-        log_subscriber_overflow(observable_name, count);
-        return base + count - 1; // reuse last ID to avoid collision with first subscriber
-    }
-    return base + counter++;
-}
-
-// Scheduler IDs using uint32_t ranges to avoid heap allocations
-// Bases are auto-generated from counts to prevent ID conflicts
+// Scheduler IDs are uint32_t to avoid heap allocations
 namespace scheduler_ids {
     inline constexpr uint32_t INTERVAL_POSITION_SYNC = 0;
 
-    // Multi-subscriber ranges, one after another; counts come from codegen defines, which are always
-    // emitted and are 0 for a feature the build leaves out
-    inline constexpr uint32_t DEFER_DOOR_STATE_COUNT = RATGDO_MAX_DOOR_STATE_SUBSCRIBERS;
+    // One id for each door_state subscriber, then the ids with one user
     inline constexpr uint32_t DEFER_DOOR_STATE_BASE = INTERVAL_POSITION_SYNC + 1;
-    inline constexpr uint32_t DEFER_DOOR_ACTION_DELAYED_COUNT = RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS;
-    inline constexpr uint32_t DEFER_DOOR_ACTION_DELAYED_BASE = DEFER_DOOR_STATE_BASE + DEFER_DOOR_STATE_COUNT;
-    inline constexpr uint32_t DEFER_DISTANCE_COUNT = RATGDO_MAX_DISTANCE_SUBSCRIBERS;
-    inline constexpr uint32_t DEFER_DISTANCE_BASE = DEFER_DOOR_ACTION_DELAYED_BASE + DEFER_DOOR_ACTION_DELAYED_COUNT;
-    inline constexpr uint32_t DEFER_VEHICLE_DETECTED_COUNT = RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS;
-    inline constexpr uint32_t DEFER_VEHICLE_DETECTED_BASE = DEFER_DISTANCE_BASE + DEFER_DISTANCE_COUNT;
-    inline constexpr uint32_t DEFER_VEHICLE_ARRIVING_COUNT = RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS;
-    inline constexpr uint32_t DEFER_VEHICLE_ARRIVING_BASE = DEFER_VEHICLE_DETECTED_BASE + DEFER_VEHICLE_DETECTED_COUNT;
-    inline constexpr uint32_t DEFER_VEHICLE_LEAVING_COUNT = RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS;
-    inline constexpr uint32_t DEFER_VEHICLE_LEAVING_BASE = DEFER_VEHICLE_ARRIVING_BASE + DEFER_VEHICLE_ARRIVING_COUNT;
-    inline constexpr uint32_t DEFER_MANUALLY_OPERATED_COUNT = RATGDO_MAX_MANUALLY_OPERATED_SUBSCRIBERS;
-    inline constexpr uint32_t DEFER_MANUALLY_OPERATED_BASE = DEFER_VEHICLE_LEAVING_BASE + DEFER_VEHICLE_LEAVING_COUNT;
-    inline constexpr uint32_t DEFER_MULTI_END = DEFER_MANUALLY_OPERATED_BASE + DEFER_MANUALLY_OPERATED_COUNT;
-    // Single-subscriber IDs
     enum : uint32_t {
-        DEFER_ROLLING_CODE = DEFER_MULTI_END,
+        DEFER_DOOR_ACTION_DELAYED = DEFER_DOOR_STATE_BASE + RATGDO_MAX_DOOR_STATE_SUBSCRIBERS,
+        DEFER_DISTANCE,
+        DEFER_VEHICLE_DETECTED,
+        DEFER_VEHICLE_ARRIVING,
+        DEFER_VEHICLE_LEAVING,
+        DEFER_MANUALLY_OPERATED,
+        DEFER_ROLLING_CODE,
         DEFER_OPENING_DURATION,
         DEFER_CLOSING_DURATION,
         DEFER_CLOSING_DELAY,
@@ -181,6 +143,7 @@ namespace scheduler_ids {
         DEFER_BUTTON_STATE,
         DEFER_MOTION_STATE,
         DEFER_LEARN_STATE,
+        DEFER_BATTERY_STATE,
         DEFER_TTC_STATE,
         DEFER_TTC_LIMIT,
         DEFER_TTC_COUNTDOWN,
@@ -201,10 +164,11 @@ namespace scheduler_ids {
         TIMEOUT_DOOR_PENDING_EXPIRY, // DoorControl; Secplus1 has TIMEOUT_DOOR_STATE_EXPIRY
         TIMEOUT_DIR_CORRECTION, // the wrong-direction correction's STOP
         TIMEOUT_DOOR_MOVING_EXPIRY, // Secplus1's door_moving (#723)
-        TIMEOUT_DOOR_CONFIRM_STATE, // Security+ 2.0: reads an OPEN or CLOSED the opener did not report
+        TIMEOUT_DOOR_CONFIRM_STATE, // Security+ 2.0: reads a state the opener did not report
         TIMEOUT_TTC_QUERY, // Secplus2's TTC queries: the state at sync, and a hold or limit request's
         TIMEOUT_TTC_ANSWER, // Secplus2's deferred answer to the opener's auto close check
         TIMEOUT_TTC_COUNTING_CHECK, // Secplus2's read-back of Counting taken from a countdown
+        TIMEOUT_BATTERY_SETTLED, // Secplus2's wait before the battery shows Charging or No battery
         TIMEOUT_COMMAND_RERUN, // DryContactDoor: a single-button Open or Close run again after a reversing press
         TIMEOUT_DRY_CONTACT_PRESS, // DryContactDoor: a press's release, then the gap before the next
     };
@@ -212,6 +176,7 @@ namespace scheduler_ids {
 
 class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
     friend class DoorControl<RATGDOComponent>;
+    friend class DoorEncoder<RATGDOComponent>;
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
     friend struct SecplusSharedHooks; // the encoder direction it learns (secplus_door_impl.h)
 #endif
@@ -225,7 +190,16 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
     friend class dry_contact::DryContactDoor<ProtocolImpl>; // its presses (dry_contact_presses_impl.h)
 #endif
 
+#ifdef RATGDO_USE_ENCODER
+protected:
+    // The first member: every inlined call of an EncoderTracker function works out its address again,
+    // which takes one instruction within the first 128 bytes of the component and two further on
+    EncoderTracker encoder_ { };
+#endif
+
 public:
+    using Protocol = ProtocolImpl; // protocol_t (door_encoder.h)
+
     RATGDOComponent()
     {
     }
@@ -237,9 +211,8 @@ public:
 
     void obstruction_loop();
 
-    float start_opening { -1 };
+    float full_move_start { -1 }; // When the move under way left an end; -1: it did not start at one
     single_observable<float> opening_duration { 0 };
-    float start_closing { -1 };
     single_observable<float> closing_duration { 0 };
 #ifdef RATGDO_USE_CLOSING_DELAY
     single_observable<uint32_t> closing_delay { 0 };
@@ -248,10 +221,10 @@ public:
 #ifdef RATGDO_USE_DISTANCE_SENSOR
     single_observable<int16_t> target_distance_measurement { -1 };
     std::bitset<256> in_range; // the length of this bitset determines how many out of range readings are required for presence detection to change states
-    observable<int16_t, RATGDO_MAX_DISTANCE_SUBSCRIBERS> last_distance_measurement { 0 };
+    single_observable<int16_t, RATGDO_DISTANCE_OBSERVED> last_distance_measurement { 0 };
 #endif
 
-    // These and the entity states below are observed only when codegen saw an entity for them
+    // These, the entity states below and every other RATGDO_*_OBSERVED value are observed only when codegen saw an entity for them
     // (OPTIONAL_OBSERVABLES in __init__.py); otherwise they hold just the value
     single_observable<uint16_t, RATGDO_OPENINGS_OBSERVED> openings { 0 }; // number of times the door has been opened
     single_observable<uint8_t, RATGDO_PAIRED_TOTAL_OBSERVED> paired_total { PAIRED_DEVICES_UNKNOWN };
@@ -261,10 +234,10 @@ public:
     single_observable<uint8_t, RATGDO_PAIRED_ACCESSORIES_OBSERVED> paired_accessories { PAIRED_DEVICES_UNKNOWN };
 
     observable<DoorState, RATGDO_MAX_DOOR_STATE_SUBSCRIBERS> door_state { DoorState::UNKNOWN };
-    observable<float, RATGDO_MAX_DOOR_STATE_SUBSCRIBERS> door_position { DOOR_POSITION_UNKNOWN };
-    observable<DoorActionDelayed, RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS> door_action_delayed { DoorActionDelayed::NO };
+    companion_value<float, decltype(door_state)> door_position { DOOR_POSITION_UNKNOWN, door_state }; // subscribe_door_state() hears both
+    single_observable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED> door_action_delayed { DoorActionDelayed::NO };
 #ifdef RATGDO_USE_ENCODER
-    observable<ManuallyOperatedState, RATGDO_MAX_MANUALLY_OPERATED_SUBSCRIBERS> manually_operated_state { ManuallyOperatedState::NO };
+    single_observable<ManuallyOperatedState, RATGDO_MANUALLY_OPERATED_OBSERVED> manually_operated_state { ManuallyOperatedState::NO };
 #endif
 
     unsigned long door_start_moving { 0 };
@@ -280,16 +253,17 @@ public:
     single_observable<MotionState, RATGDO_MOTION_STATE_OBSERVED> motion_state { MotionState::UNKNOWN };
     single_observable<LearnState, RATGDO_LEARN_STATE_OBSERVED> learn_state { LearnState::UNKNOWN };
     single_observable<TtcState, RATGDO_TTC_STATE_OBSERVED> ttc_state { TtcState::TTC_UNKNOWN };
+    single_observable<BatteryState, RATGDO_BATTERY_STATE_OBSERVED> battery_state { BatteryState::UNKNOWN };
     // Seconds, as the opener reports them; TTC_SECONDS_UNKNOWN until then (and the countdown unless counting)
     single_observable<uint16_t, RATGDO_TTC_LIMIT_OBSERVED> ttc_limit { TTC_SECONDS_UNKNOWN };
     single_observable<uint16_t, RATGDO_TTC_COUNTDOWN_OBSERVED> ttc_countdown { TTC_SECONDS_UNKNOWN };
 #ifdef RATGDO_USE_VEHICLE_SENSORS
-    observable<VehicleDetectedState, RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS> vehicle_detected_state { VehicleDetectedState::NO };
-    observable<VehicleArrivingState, RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS> vehicle_arriving_state { VehicleArrivingState::NO };
-    observable<VehicleLeavingState, RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS> vehicle_leaving_state { VehicleLeavingState::NO };
+    single_observable<VehicleDetectedState, RATGDO_VEHICLE_DETECTED_OBSERVED> vehicle_detected_state { VehicleDetectedState::NO };
+    single_observable<VehicleArrivingState, RATGDO_VEHICLE_ARRIVING_OBSERVED> vehicle_arriving_state { VehicleArrivingState::NO };
+    single_observable<VehicleLeavingState, RATGDO_VEHICLE_LEAVING_OBSERVED> vehicle_leaving_state { VehicleLeavingState::NO };
 #endif
 
-    single_observable<bool> sync_failed { false };
+    single_observable<bool, RATGDO_SYNC_FAILED_OBSERVED> sync_failed { false };
 
     void set_output_gdo_pin(InternalGPIOPin* pin) { this->output_gdo_pin_ = pin; }
     void set_input_gdo_pin(InternalGPIOPin* pin) { this->input_gdo_pin_ = pin; }
@@ -301,8 +275,8 @@ public:
 
     // dry contact methods
 #ifdef PROTOCOL_DRYCONTACT
-    void set_dry_contact_open_sensor(esphome::binary_sensor::BinarySensor* dry_contact_open_sensor_);
-    void set_dry_contact_close_sensor(esphome::binary_sensor::BinarySensor* dry_contact_close_sensor_);
+    void set_dry_contact_open_sensor(binary_sensor::BinarySensor* sensor) { this->protocol_.set_open_sensor(this, sensor); }
+    void set_dry_contact_close_sensor(binary_sensor::BinarySensor* sensor) { this->protocol_.set_close_sensor(this, sensor); }
 #endif
     void set_discrete_open_pin(InternalGPIOPin* pin) { this->protocol_.set_discrete_open_pin(pin); }
     void set_discrete_close_pin(InternalGPIOPin* pin) { this->protocol_.set_discrete_close_pin(pin); }
@@ -310,13 +284,12 @@ public:
 
 #ifdef RATGDO_USE_ENCODER
     // encoder methods
-    void set_encoder_sensor(esphome::sensor::Sensor* s);
-    void set_reverse_encoder(bool r) { this->flags_.reverse_encoder = r; }
-    void set_encoder_pin_a(InternalGPIOPin* pin) { enc_pin_a_ = pin; }
-    void set_encoder_pin_b(InternalGPIOPin* pin) { enc_pin_b_ = pin; }
+    void set_reverse_encoder(bool r) { this->encoder_.set_reversed(r); }
+    void set_encoder_pin_a(InternalGPIOPin* pin) { this->encoder_input_.set_pin_a(pin); }
+    void set_encoder_pin_b(InternalGPIOPin* pin) { this->encoder_input_.set_pin_b(pin); }
 #endif
 
-    // received(DoorState), the door commands and the encoder handling are in DoorControl
+    // received(DoorState) and the door commands are in DoorControl, the encoder handling in DoorEncoder
     using DoorControl<RATGDOComponent>::received;
     void received(const LightState light_state);
     void received(const LockState lock_state);
@@ -330,7 +303,7 @@ public:
     void received(const TtcLimit limit);
     void received(const TtcCountdown countdown);
     void received(const PairedDeviceCount pdc);
-    void received(const BatteryState pdc);
+    void received(const BatteryState battery_state);
 
     // door
 #ifdef RATGDO_USE_CLOSING_DELAY
@@ -353,15 +326,15 @@ public:
     void set_motor_publisher(void (*fn)(MotorState)) { this->subscribe_deferred_(this->motor_state, scheduler_ids::DEFER_MOTOR_STATE, fn); }
     void set_button_publisher(void (*fn)(ButtonState)) { this->subscribe_deferred_(this->button_state, scheduler_ids::DEFER_BUTTON_STATE, fn); }
 #ifdef RATGDO_USE_ENCODER
-    void set_manually_operated_publisher(void (*fn)(ManuallyOperatedState));
+    void set_manually_operated_publisher(void (*fn)(ManuallyOperatedState)) { this->subscribe_deferred_(this->manually_operated_state, scheduler_ids::DEFER_MANUALLY_OPERATED, fn); }
 #endif
 #ifdef RATGDO_USE_VEHICLE_SENSORS
-    void set_vehicle_detected_publisher(void (*fn)(VehicleDetectedState));
-    void set_vehicle_arriving_publisher(void (*fn)(VehicleArrivingState));
-    void set_vehicle_leaving_publisher(void (*fn)(VehicleLeavingState));
+    void set_vehicle_detected_publisher(void (*fn)(VehicleDetectedState)) { this->subscribe_deferred_(this->vehicle_detected_state, scheduler_ids::DEFER_VEHICLE_DETECTED, fn); }
+    void set_vehicle_arriving_publisher(void (*fn)(VehicleArrivingState)) { this->subscribe_deferred_(this->vehicle_arriving_state, scheduler_ids::DEFER_VEHICLE_ARRIVING, fn); }
+    void set_vehicle_leaving_publisher(void (*fn)(VehicleLeavingState)) { this->subscribe_deferred_(this->vehicle_leaving_state, scheduler_ids::DEFER_VEHICLE_LEAVING, fn); }
 #endif
     // Beeper output, the same way
-    void set_door_action_delayed_publisher(void (*fn)(DoorActionDelayed));
+    void set_door_action_delayed_publisher(void (*fn)(DoorActionDelayed)) { this->subscribe_deferred_(this->door_action_delayed, scheduler_ids::DEFER_DOOR_ACTION_DELAYED, fn); }
     // Number platform, the same way
     void set_rolling_code_counter_publisher(void (*fn)(uint32_t));
     void set_opening_duration_publisher(void (*fn)(float)) { this->subscribe_deferred_(this->opening_duration, scheduler_ids::DEFER_OPENING_DURATION, fn); }
@@ -371,7 +344,7 @@ public:
 #endif
 #ifdef RATGDO_USE_DISTANCE_SENSOR
     // Distance sensor, the same way
-    void set_distance_publisher(void (*fn)(int16_t));
+    void set_distance_publisher(void (*fn)(int16_t)) { this->subscribe_deferred_(this->last_distance_measurement, scheduler_ids::DEFER_DISTANCE, fn); }
 #endif
     // Sensor platform, the same way
     void set_openings_publisher(void (*fn)(uint16_t)) { this->subscribe_deferred_(this->openings, scheduler_ids::DEFER_OPENINGS, fn); }
@@ -380,6 +353,8 @@ public:
     void set_paired_devices_keypads_publisher(void (*fn)(uint8_t)) { this->subscribe_deferred_(this->paired_keypads, scheduler_ids::DEFER_PAIRED_KEYPADS, fn); }
     void set_paired_devices_wall_controls_publisher(void (*fn)(uint8_t)) { this->subscribe_deferred_(this->paired_wall_controls, scheduler_ids::DEFER_PAIRED_WALL_CONTROLS, fn); }
     void set_paired_devices_accessories_publisher(void (*fn)(uint8_t)) { this->subscribe_deferred_(this->paired_accessories, scheduler_ids::DEFER_PAIRED_ACCESSORIES, fn); }
+    // Battery state text sensor, the same way
+    void set_battery_state_publisher(void (*fn)(BatteryState)) { this->subscribe_deferred_(this->battery_state, scheduler_ids::DEFER_BATTERY_STATE, fn); }
     // TTC state text sensor and hold switch, the same way
     void set_ttc_state_publisher(void (*fn)(TtcState)) { this->subscribe_deferred_(this->ttc_state, scheduler_ids::DEFER_TTC_STATE, fn); }
     // TTC limit sensor and auto close time select, and the "Auto close at" text sensor, the same way
@@ -472,7 +447,7 @@ public:
     template <typename F>
     void subscribe_door_state(F&& f);
     template <typename F>
-    void subscribe_sync_failed(F&& f);
+    void subscribe_sync_failed(F f);
 
 protected:
     // Hands each new value of obs to fn from the main loop. The defer replaces one still pending under
@@ -483,24 +458,8 @@ protected:
         obs.subscribe([this, fn, id](T state) { this->defer(id, [fn, state] { fn(state); }); });
     }
 
-    // The protocol the build selected, then pointers (4-byte aligned)
-    ProtocolImpl protocol_;
-    InternalGPIOPin* output_gdo_pin_;
-    InternalGPIOPin* input_gdo_pin_;
-#ifdef USE_ESP8266
-    uart::UARTComponent* uart_ { nullptr };
-#endif
-    InternalGPIOPin* input_obst_pin_;
-#ifdef PROTOCOL_DRYCONTACT
-    esphome::binary_sensor::BinarySensor* dry_contact_open_sensor_;
-    esphome::binary_sensor::BinarySensor* dry_contact_close_sensor_;
-#endif
-
-    // 4-byte members
-    RATGDOStore isr_store_ { };
-#ifdef PROTOCOL_SECPLUSV2
-    secplus2::DoorPressSent door_press_ { }; // the last door press sent, until a report answers it
-#endif
+    // The small members DoorControl reads most, ahead of protocol_: ESP8266 loads a byte within the
+    // first 256 in one instruction, further on in two
 
     // Bool members packed into bitfield
     struct {
@@ -511,33 +470,8 @@ protected:
         uint8_t obstruction_pin : 1; // the beam pin's last reading was a break
         uint8_t obstruction_opener : 1; // the opener's last fresh 0x39 answer was OBSTRUCTED
 #endif
-#ifdef PROTOCOL_SECPLUSV2
-        secplus2::ClosedMark closed_mark : 2; // the door was seen leaving CLOSED, or not
-#endif
 #ifdef RATGDO_USE_VEHICLE_SENSORS
         uint8_t presence_detect_window_active : 1;
-#endif
-#ifdef RATGDO_USE_ENCODER
-        uint8_t reverse_encoder : 1;
-        uint8_t enc_min_cal : 1;
-        uint8_t enc_max_cal : 1;
-        uint8_t enc_first_update : 1; // set in set_encoder_sensor(); flags_ zero-inits to 0
-        uint8_t enc_position_stop_pending : 1;
-#ifdef PROTOCOL_SECPLUSV2
-        uint8_t enc_dir_known : 1; // reverse_encoder learned from a move, now or before the boot
-#endif
-#if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
-        uint8_t enc_dir_new : 1; // enc_travel_dir_ was latched since the opener's last report
-#endif
-#ifdef PROTOCOL_DRYCONTACT
-        // enc_intended_dir_ as the last press went out: a waiting press called off leaves it so
-        int8_t enc_sent_dir : 2;
-#endif
-#endif
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-        // Stop reverses while closing: a Stop, or any press, while closing reverses the door
-        // instead of stopping it. Default off; the planned configuration switch makes it settable
-        uint8_t stop_reverses_while_closing : 1;
 #endif
     } flags_ { 0 };
 
@@ -546,133 +480,57 @@ protected:
 #ifdef PROTOCOL_SECPLUSV1
     uint16_t obstruction_opener_ms_ { 0 }; // when the opener's last 0x39 answer came (here to fill padding)
 #endif
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-    DoorState stopped_from_ { DoorState::UNKNOWN }; // limit-switch boards: the direction a STOP ended
-#endif
 #ifdef RATGDO_USE_ENCODER
-    uint8_t enc_move_gaps_ { 0 }; // gaps measured in the current move (here to fill padding)
+    // DoorEncoder's, with encoder_ and encoder_motion_onset_ms_: a member in DoorEncoder or DoorControl costs
+    // flash in every call, as their this pointer is then no longer the component's
+    DoorState protocol_door_state_ { DoorState::UNKNOWN }; // here, with the next, to fill padding
+    DoorState encoder_door_state_ { DoorState::UNKNOWN };
 #endif
     float door_pending_position_ { 0 };
 
+    // The protocol the build selected, then pointers (4-byte aligned)
+    Protocol protocol_;
+    InternalGPIOPin* output_gdo_pin_;
+    InternalGPIOPin* input_gdo_pin_;
+#ifdef USE_ESP8266
+    uart::UARTComponent* uart_ { nullptr };
+#endif
+    InternalGPIOPin* input_obst_pin_ { nullptr }; // null with input_obst_pin: none
+
+    // 4-byte members
+    RATGDOStore isr_store_ { };
 #ifdef RATGDO_USE_ENCODER
+    EncoderInput encoder_input_;
     esphome::sensor::Sensor* encoder_sensor_ { nullptr };
-    ESPPreferenceObject encoder_pref_;
-    int16_t enc_min_ { 0 };
-    int16_t enc_max_ { 0 };
-    int16_t enc_last_ { 0 };
-    int8_t enc_last_dir_ { 0 }; // sign of last delta: +1 increasing, -1 decreasing
-    int8_t enc_travel_dir_ { 0 }; // direction of current/last move, latched from first tick; immune to end-of-travel oscillation
-    int8_t enc_reverse_count_ { 0 }; // consecutive steps opposite to enc_travel_dir_; used to confirm real reversals
-#ifdef PROTOCOL_DRYCONTACT
-    int8_t enc_intended_dir_ { 0 }; // intended motion: +1=open, -1=close, 0=none
-#endif
-    DoorState protocol_door_state_ { DoorState::UNKNOWN };
-    DoorState encoder_door_state_ { DoorState::UNKNOWN };
+    ESPPreferenceObject encoder_pref_; // empty until setup_encoder_sensor(): a save before it goes nowhere
     uint32_t encoder_motion_onset_ms_ { 0 };
-    int16_t enc_rest_count_ { 0 }; // the count where the door sat when the motion wait was armed
-
-    uint32_t enc_last_step_ms_ { 0 };
-    uint32_t enc_stop_commanded_ms_ { 0 }; // when ratgdo sent a pulse that can stop the door mid-travel; 0 if none
-    uint16_t enc_move_gap_ms_ { 0 }; // largest gap between steps of the current move
-    uint16_t enc_last_move_gap_ms_ { 0 }; // largest gap of the last move with ENC_MIN_MOVE_GAPS gaps
-    InternalGPIOPin* enc_pin_a_ { nullptr };
-    InternalGPIOPin* enc_pin_b_ { nullptr };
 #endif
 
-    // Subscriber counters for the multi-subscriber scheduler id ranges (get_scheduler_id())
-    uint8_t door_state_sub_num_ { 0 };
-    uint8_t door_action_delayed_sub_num_ { 0 };
-#ifdef RATGDO_USE_ENCODER
-    uint8_t manually_operated_sub_num_ { 0 };
-#endif
-#ifdef RATGDO_USE_DISTANCE_SENSOR
-    uint8_t distance_sub_num_ { 0 };
-#endif
 #ifdef RATGDO_USE_VEHICLE_SENSORS
-    uint8_t vehicle_detected_sub_num_ { 0 };
-    uint8_t vehicle_arriving_sub_num_ { 0 };
-    uint8_t vehicle_leaving_sub_num_ { 0 };
     int last_presence_percent_ { -1 };
     int presence_off_counter_ { 0 };
     DoorState last_door_state_for_presence_ { DoorState::UNKNOWN };
 #endif
 }; // RATGDOComponent
 
-// subscribe_door_state() and subscribe_sync_failed(), for hand-written C++ subscribers
-
+// For hand-written C++ subscribers
 template <typename F>
 void RATGDOComponent::subscribe_door_state(F&& f)
 {
-    uint32_t id = get_scheduler_id(scheduler_ids::DEFER_DOOR_STATE_BASE, scheduler_ids::DEFER_DOOR_STATE_COUNT,
-        this->door_state_sub_num_, LOG_STR("door_state"));
+    const uint32_t id = scheduler_ids::DEFER_DOOR_STATE_BASE + this->door_state.count();
     // Read both values when the defer runs: an 8 byte capture fits std::function without a heap allocation
-    auto notify = [this, f, id](auto) {
+    this->door_state.subscribe([this, f, id](DoorState) {
         defer(id, [this, f] { f(*this->door_state, *this->door_position); });
-    };
-    this->door_state.subscribe(notify);
-    this->door_position.subscribe(notify);
+    });
 }
 
+// For the callback on_sync_failed generates. By value: the name of a generated function is passed, which
+// F&& would take as a reference to a function, not a pointer the observable can hold
 template <typename F>
-void RATGDOComponent::subscribe_sync_failed(F&& f)
+void RATGDOComponent::subscribe_sync_failed(F f)
 {
-    this->sync_failed.subscribe(std::forward<F>(f));
+    this->sync_failed.subscribe(f);
 }
-
-// Publishers of the multi-subscriber observables: each takes the next scheduler id of its range
-inline void RATGDOComponent::set_door_action_delayed_publisher(void (*fn)(DoorActionDelayed))
-{
-    this->subscribe_deferred_(this->door_action_delayed,
-        get_scheduler_id(scheduler_ids::DEFER_DOOR_ACTION_DELAYED_BASE, scheduler_ids::DEFER_DOOR_ACTION_DELAYED_COUNT,
-            this->door_action_delayed_sub_num_, LOG_STR("door_action_delayed")),
-        fn);
-}
-
-#ifdef RATGDO_USE_ENCODER
-inline void RATGDOComponent::set_manually_operated_publisher(void (*fn)(ManuallyOperatedState))
-{
-    this->subscribe_deferred_(this->manually_operated_state,
-        get_scheduler_id(scheduler_ids::DEFER_MANUALLY_OPERATED_BASE, scheduler_ids::DEFER_MANUALLY_OPERATED_COUNT,
-            this->manually_operated_sub_num_, LOG_STR("manually_operated")),
-        fn);
-}
-#endif
-
-#ifdef RATGDO_USE_DISTANCE_SENSOR
-inline void RATGDOComponent::set_distance_publisher(void (*fn)(int16_t))
-{
-    this->subscribe_deferred_(this->last_distance_measurement,
-        get_scheduler_id(scheduler_ids::DEFER_DISTANCE_BASE, scheduler_ids::DEFER_DISTANCE_COUNT,
-            this->distance_sub_num_, LOG_STR("distance_measurement")),
-        fn);
-}
-#endif
-
-#ifdef RATGDO_USE_VEHICLE_SENSORS
-inline void RATGDOComponent::set_vehicle_detected_publisher(void (*fn)(VehicleDetectedState))
-{
-    this->subscribe_deferred_(this->vehicle_detected_state,
-        get_scheduler_id(scheduler_ids::DEFER_VEHICLE_DETECTED_BASE, scheduler_ids::DEFER_VEHICLE_DETECTED_COUNT,
-            this->vehicle_detected_sub_num_, LOG_STR("vehicle_detected")),
-        fn);
-}
-
-inline void RATGDOComponent::set_vehicle_arriving_publisher(void (*fn)(VehicleArrivingState))
-{
-    this->subscribe_deferred_(this->vehicle_arriving_state,
-        get_scheduler_id(scheduler_ids::DEFER_VEHICLE_ARRIVING_BASE, scheduler_ids::DEFER_VEHICLE_ARRIVING_COUNT,
-            this->vehicle_arriving_sub_num_, LOG_STR("vehicle_arriving")),
-        fn);
-}
-
-inline void RATGDOComponent::set_vehicle_leaving_publisher(void (*fn)(VehicleLeavingState))
-{
-    this->subscribe_deferred_(this->vehicle_leaving_state,
-        get_scheduler_id(scheduler_ids::DEFER_VEHICLE_LEAVING_BASE, scheduler_ids::DEFER_VEHICLE_LEAVING_COUNT,
-            this->vehicle_leaving_sub_num_, LOG_STR("vehicle_leaving")),
-        fn);
-}
-#endif
 
 // The counter lives in the protocol: only Security+ 2.0 has one
 inline void RATGDOComponent::set_rolling_code_counter_publisher(void (*fn)(uint32_t))

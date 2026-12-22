@@ -21,7 +21,9 @@ PLAN is a comma separated list of tokens, run in order. "TOKEN@MS" sleeps MS mil
 
 The device log is subscribed at DEBUG and lines matching --filter are printed, and every entity state
 change is printed. Dry contact builds log "Door action:" only when the Log level select is Verbose, so
-start a plan with loglevel=Verbose when the pulses matter. The last line is "END door=(position, operation) enc=N".
+start a plan with loglevel=Verbose when the pulses matter. The last line of a run that passed its checks is
+"END door=(position, operation) enc=N", or "END restarted (connection dropped)" for a plan that ends with
+restart. A run that failed a check or was cut off ends with "END incomplete: ..." and a non-zero exit.
 Keep a raw serial capture as well: a filter that misses a line hides it here.
 
 The run starts only once the door's state has arrived (printed as START). Every open, close, pos or
@@ -39,7 +41,15 @@ import contextlib
 from dataclasses import dataclass
 import re
 
-from _api import connect, door_command, door_state, execute, log_text, stamp
+from _api import (
+    RunFailed,
+    connect,
+    door_command,
+    door_state,
+    execute,
+    log_text,
+    timeline,
+)
 from aioesphomeapi import LogLevel
 
 DEFAULT_FILTER = (
@@ -136,19 +146,11 @@ def parse_plan(plan: str) -> list[Step]:
 
 async def run(args: argparse.Namespace) -> None:
     """Run the plan, with the --log file closed on every path."""
-    with open(args.log, "a") if args.log else contextlib.nullcontext() as out:
-        await drive_plan(args, out)
+    with timeline(args.log) as ev:
+        await drive_plan(args, ev)
 
 
-async def drive_plan(args: argparse.Namespace, out) -> None:
-
-    def ev(msg: str) -> None:
-        line = f"{stamp()} {msg}"
-        print(line, flush=True)
-        if out:
-            out.write(line + "\n")
-            out.flush()
-
+async def drive_plan(args: argparse.Namespace, ev) -> None:
     dropped = asyncio.Event()
     restarting = False
 
@@ -360,20 +362,18 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
             return
         moved = int(state["encoder"] - before)
         if abs(moved) != n:
-            ev(
-                f"END incomplete: the encoder counted {abs(moved)} of {n} steps in one batch"
+            raise RunFailed(
+                f"the encoder counted {abs(moved)} of {n} steps in one batch"
             )
-            raise SystemExit(1)
         if sign is None:
             ev(
                 "NOTE step direction not checked: Encoder Reverse is on or its state is unknown"
             )
         elif moved != sign * n:
-            ev(
-                f"END incomplete: the encoder moved {moved} for {n} steps that should count"
+            raise RunFailed(
+                f"the encoder moved {moved} for {n} steps that should count"
                 f" {'up' if sign > 0 else 'down'}: the count runs the wrong way"
             )
-            raise SystemExit(1)
 
     async def stop_door() -> None:
         """Send one Stop and watch the cover; never send a second one.
@@ -437,9 +437,12 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
             return False
         return action_verbs[m["acts"]] in m["answers"]
 
+    def shown() -> str:
+        return f"door={state.get('door')} enc={state.get('encoder')}"
+
     def end_checks() -> None:
         """The run's own checks: net step count, a reaction to every door command, states arrived."""
-        ev(f"END door={state.get('door')} enc={state.get('encoder')}")
+        ev(f"CHECK {shown()}")
         if expected_steps is None and verbs & STEP_VERBS:
             ev(
                 "NOTE net step count not checked: the plan also moves the encoder by bursts or reset"
@@ -450,10 +453,9 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
             # otherwise only its size (Encoder Reverse flips the sign, not the count)
             want = net["sum"] if net["known"] else expected_steps
             if (moved_by != want) if net["known"] else (abs(moved_by) != abs(want)):
-                ev(
-                    f"END incomplete: the encoder moved {moved_by}, the plan stepped {want}"
+                raise RunFailed(
+                    f"the encoder moved {moved_by}, the plan stepped {want}"
                 )
-                raise SystemExit(1)
         # Each door command must be answered by a change of the cover before the next cover command,
         # Stop included (a Stop sent before the door reports motion is rejected), or before the end
         if ignored := [
@@ -472,13 +474,11 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
                 if any(m["step_ops"] is not None for m in sent_moves if not reacted(m))
                 else ""
             )
-            ev(f"END incomplete: the door did not react to {', '.join(ignored)}{hint}")
-            raise SystemExit(1)
+            raise RunFailed(f"the door did not react to {', '.join(ignored)}{hint}")
         if silent := [
             obj for obj in ("door", "encoder") if obj in required and obj not in state
         ]:
-            ev(f"END incomplete: no state ever arrived for {', '.join(silent)}")
-            raise SystemExit(1)
+            raise RunFailed(f"no state ever arrived for {', '.join(silent)}")
 
     # a door command went out; a failure after it sends Stop before giving up
     try:
@@ -539,8 +539,9 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
                     # The connection ends with the reboot, so the checks run before it
                     await asyncio.sleep(args.settle)
                     if dropped.is_set():
-                        ev("END connection lost before the restart; no current state")
-                        raise SystemExit(1)
+                        raise RunFailed(
+                            "connection lost before the restart; no current state"
+                        )
                     end_checks()
                 client.button_command(key[ENTITY[verb]])
                 if verb == "restart":
@@ -599,8 +600,7 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
         # still stops a door the plan set moving
         await asyncio.sleep(args.settle)
         if dropped.is_set():
-            ev("END connection lost; no current state")
-            raise SystemExit(1)
+            raise RunFailed("connection lost; no current state")
         end_checks()
     except BaseException:  # includes CancelledError and KeyboardInterrupt
         for obj, before in changed_numbers.items():
@@ -625,6 +625,7 @@ async def drive_plan(args: argparse.Namespace, out) -> None:
     closing = True
     with contextlib.suppress(Exception):
         await client.disconnect()
+    ev(f"END {shown()}")
 
 
 def main() -> None:

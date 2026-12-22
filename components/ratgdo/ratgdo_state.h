@@ -31,6 +31,9 @@ ENUM(DoorState, uint8_t,
 // A door at an end or on its way there
 inline bool opening_or_open(DoorState state) { return state == DoorState::OPENING || state == DoorState::OPEN; }
 inline bool closing_or_closed(DoorState state) { return state == DoorState::CLOSING || state == DoorState::CLOSED; }
+// UNKNOWN is neither
+inline bool state_moving(DoorState state) { return state == DoorState::OPENING || state == DoorState::CLOSING; }
+inline bool state_at_rest(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED; }
 
 ENUM(DoorActionDelayed, uint8_t,
     (NO, 0),
@@ -80,15 +83,25 @@ ENUM(ButtonState, uint8_t,
 
 ENUM_SPARSE(BatteryState, uint8_t,
     (UNKNOWN, 0),
+    (NO_BATTERY, 0x1), // none fitted, or dead: the wall control shows no battery
+    (BATTERY_CONNECTED, 0x2), // as one is connected, about 18 s before CHARGE_STARTED
+    (LOW_BATTERY, 0x3), // on battery and running down; a worn out battery gets here in 2 s
+    (ON_BATTERY, 0x4),
+    (POWER_LOST, 0x5), // as the power goes out, about 2 s before the battery's state; shown as ON_BATTERY
     (CHARGING, 0x6),
+    (CHARGE_STARTED, 0x7), // a battery was found, after a restart or once connected; shown as CHARGING
     (FULL, 0x8))
+
+// User-facing labels, indexed by the BatteryState value. The values not shown are empty
+PROGMEM_STRING_TABLE(BatteryStateLabels, "Unknown", "No battery", "Battery connected", "Low battery", "On battery", "", "Charging", "", "Full");
+static_assert(BatteryStateLabels::COUNT == static_cast<uint8_t>(BatteryState::FULL) + 1,
+    "one label for each BatteryState value up to the last");
 
 /// Enum for learn states.
 ENUM(LearnState, uint8_t,
     (INACTIVE, 0),
     (ACTIVE, 1),
     (UNKNOWN, 2))
-LearnState learn_state_toggle(LearnState state);
 
 ENUM(PairedDevice, uint8_t,
     (ALL, 0),

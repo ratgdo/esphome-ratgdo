@@ -2,7 +2,7 @@ from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import number
 import esphome.config_validation as cv
-from esphome.const import CONF_ID
+from esphome.const import CONF_TYPE
 
 from .. import (
     RATGDO_CLIENT_SCHMEA,
@@ -16,7 +16,6 @@ DEPENDENCIES = ["ratgdo"]
 RATGDONumber = ratgdo_ns.class_("RATGDONumber", number.Number, cg.Component)
 NumberType = ratgdo_ns.enum("NumberType")
 
-CONF_TYPE = "type"
 # Each type's enum value and range as (min, max, step)
 NUMBER_TYPES = {
     "client_id": (NumberType.RATGDO_CLIENT_ID, 0x539, 0x7FF539, 0x1000),
@@ -59,10 +58,9 @@ CONFIG_SCHEMA = cv.All(
 
 
 async def to_code(config):
-    var = cg.new_Pvariable(config[CONF_ID])
     _, min_value, max_value, step = NUMBER_TYPES[config[CONF_TYPE]]
-    await number.register_number(
-        var, config, min_value=min_value, max_value=max_value, step=step
+    var = await number.new_number(
+        config, min_value=min_value, max_value=max_value, step=step
     )
     await cg.register_component(var, config)
     cg.add(var.set_number_type(config[CONF_TYPE]))

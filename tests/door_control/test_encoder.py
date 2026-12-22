@@ -1711,3 +1711,13 @@ def test_reverse_encoder_wall_button_move_from_mid_travel_after_calibrating_repo
     assert dc.states(m) == [], dc.trace(m)
     dc.wait(150).steps(1, -1)
     assert dc.states(m) == ["OPENING"], dc.trace(m)
+
+
+def test_an_open_called_off_at_rest_corrects_no_move(dc: Door) -> None:
+    """The Open waits for the Toggle's press to end; the Stop calls it off before the door moves."""
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.toggle().open().stop().steps(5, -1, 200)
+    assert dc.state == "CLOSING", dc.trace(m)
+    dc.wait(1000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)

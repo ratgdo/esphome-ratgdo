@@ -1,7 +1,8 @@
 """Security+ 1.0 packet reader (Secplus1Receive): the bytes on the bus, put together into packets.
 
 A command byte is 0x30 to 0x3A. 0x38, 0x39 and 0x3A are queries, followed by the opener's response;
-the rest come alone and are stored with 0 as the second byte.
+the reader waits for a second byte after 0x36 too. The rest come alone and are stored with 0 as the
+second byte.
 """
 
 from __future__ import annotations

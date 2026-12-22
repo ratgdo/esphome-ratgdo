@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import Door
 
 SYNC = (0x55, 0x01, 0x00)
 # How long a partial packet waits for its next byte
@@ -23,6 +23,13 @@ def _hex(packet: tuple[int, ...]) -> str:
 
 A = _packet(0x10)
 B = _packet(0x80)
+
+
+def _starts_no_packet(sp2: Door, *start: int) -> None:
+    """The bytes of start, and 16 more, are not read as a packet, and B after them is read whole."""
+    assert sp2.uart(*start, *B[3:]).read() is None
+    assert sp2.uart(*B).read() == _hex(B)
+    assert not sp2.logs("Sync sequence"), sp2.trace()
 
 
 def test_complete_packet(sp2: Door) -> None:
@@ -118,7 +125,37 @@ def test_partial_packet_waits_across_the_clock_rollover(sp2: Door) -> None:
     assert sp2.uart(*A[10:]).read() == _hex(A)
 
 
-@known_bug("a byte ignored between 55 01 and 00 does not break the sync sequence")
 def test_junk_inside_the_sync_sequence_breaks_it(sp2: Door) -> None:
     """55 01 FF 00 is not the start of a packet."""
-    assert sp2.uart(0x55, 0x01, 0xFF, 0x00, *A[3:]).read() is None
+    _starts_no_packet(sp2, 0x55, 0x01, 0xFF, 0x00)
+
+
+@pytest.mark.parametrize(
+    "noise",
+    [(0x55, 0x01, 0xFF, 0x00), (0x55, 0xFF, 0x01, 0x00), (0x55, 0x01, 0xFF)],
+    ids=["55-01-ff-00", "55-ff-01-00", "55-01-ff"],
+)
+def test_packet_right_after_a_broken_sync_sequence_is_read(
+    sp2: Door, noise: tuple[int, ...]
+) -> None:
+    """The packet starts at its own 55, with nothing dropped to get there."""
+    assert sp2.uart(*noise, *A).read() == _hex(A)
+    assert not sp2.logs("Sync sequence"), sp2.trace()
+    assert sp2.read() is None
+
+
+@pytest.mark.parametrize("junk", [(), (0xFF,)], ids=["00", "ff-00"])
+def test_end_of_the_last_packet_does_not_start_one(
+    sp2: Door, junk: tuple[int, ...]
+) -> None:
+    """The last packet ends in 55 01: a 00 after it does not complete a sync sequence."""
+    packet = (*A[:17], 0x55, 0x01)
+    assert sp2.uart(*packet).read() == _hex(packet)
+    _starts_no_packet(sp2, *junk, 0x00)
+
+
+def test_end_of_a_dropped_packet_does_not_start_one(sp2: Door) -> None:
+    assert sp2.uart(*A[:8], 0x55, 0x01).read() is None
+    assert sp2.wait(INCOMPLETE_MS + 1).read() is None
+    assert sp2.log_texts("Discard") == ["W Discard incomplete packet, length: 10"]
+    _starts_no_packet(sp2, 0x00)

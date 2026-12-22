@@ -93,11 +93,11 @@ def test_close_right_after_a_stop_while_closing_keeps_the_stop_sequence(
     """A Close sent before the Stop's reversal is reported waits behind the STOP: the Stop's
     second toggle still goes out at OPENING, and the Close goes out once the door is at rest.
     """
-    sp1.opener("OPEN").close().wait(600).opener("CLOSING")
+    sp1.opener("OPEN").close().run(600).opener("CLOSING")
     m = sp1.mark()
-    sp1.stop().wait(300).close().wait(300).opener("OPENING")
+    sp1.stop().run(300).close().run(300).opener("OPENING")
     assert sp1.toggles(m) == 2, sp1.trace(m)
-    sp1.wait(600).opener("STOPPED").wait(3000)
+    sp1.run(600).opener("STOPPED").run(3000)
     assert sp1.toggles(m) == 3, sp1.trace(m)
 
 
@@ -167,13 +167,13 @@ def test_sequence_expires_after_two_seconds(sp1: Door) -> None:
 
 
 def test_close_while_opening_stops_then_closes(sp1: Door) -> None:
-    sp1.opener("CLOSED").open().wait(600).opener("OPENING")
+    sp1.opener("CLOSED").open().run(600).opener("OPENING")
     m = sp1.mark()
     sp1.close()
     assert sp1.toggles(m) == 1
-    sp1.wait(1500).opener("STOPPED")
+    sp1.run(1500).opener("STOPPED")
     assert sp1.toggles(m) == 2
-    sp1.wait(600).opener("CLOSING")
+    sp1.run(600).opener("CLOSING")
     assert sp1.states(m) == ["STOPPED", "CLOSING"]
 
 

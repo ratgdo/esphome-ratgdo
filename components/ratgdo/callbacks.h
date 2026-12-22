@@ -42,7 +42,7 @@ public:
     uint8_t count() const { return this->count_; }
 
 protected:
-    Callback<Ts...> callbacks_[MAX_CALLBACKS] { };
+    Callback<Ts...> callbacks_[MAX_CALLBACKS]; // no { }, which would clear the storage first
     uint8_t count_ { 0 };
 };
 

@@ -29,24 +29,8 @@ ENUM_SPARSE(CommandType, uint8_t,
     (UNKNOWN, 0xFF), )
 
 struct RxCommand {
-    CommandType req;
-    uint8_t resp;
-
-    RxCommand()
-        : req(CommandType::UNKNOWN)
-        , resp(0)
-    {
-    }
-    RxCommand(CommandType req_)
-        : req(req_)
-        , resp(0)
-    {
-    }
-    RxCommand(CommandType req_, uint8_t resp_ = 0)
-        : req(req_)
-        , resp(resp_)
-    {
-    }
+    CommandType req { CommandType::UNKNOWN };
+    uint8_t resp { 0 };
 };
 
 enum class WallPanelEmulationState : uint8_t {
@@ -78,37 +62,54 @@ static_assert(LIGHT_RELEASES >= 1 && LIGHT_RELEASES <= 3, "LIGHT_RELEASES must f
 static constexpr uint32_t LIGHT_PRESS_SPACING = 750;
 static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING, "a light press must follow the last release");
 
+// The last door press put in the transmit queue; one CANCELLED is dropped instead of sent. A second one
+// queued before the first went out is not tracked apart
+enum class DoorPress : uint8_t {
+    NONE,
+    QUEUED,
+    CANCELLED,
+};
+
 // The door command sequencing, door status, received command and wall panel emulation handling
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
 // Secplus1 on the device. The state still lives in Host, apart from the light settle state. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp;
-// the obstruction sources' are in secplus1_obstruction_impl.h, compiled once in ratgdo.cpp.
+// the obstruction sources' are in secplus1_obstruction_impl.h, compiled once in door_control.cpp.
 template <typename Host>
 class Secplus1Door : public SecplusSharedHooks {
 public:
     void door_action(DoorAction action);
     void light_action(LightAction action);
-    // DoorControl calls off a door command not yet sent; none waits here (a toggle sequence is dropped
-    // where it is stale)
+    // Not called off here: a Stop before CLOSING is confirmed needs the Open's waiting toggle to stop
+    // the door. A Close calls it off (keep_closing_())
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     void drop_sequence();
 
-    // DoorControl hooks: what DoorControl's shared code asks the protocol (door_control.h)
-    // A press that sends nothing: drop a toggle sequence still under way
-    void door_press_skipped() { this->drop_sequence(); }
-    // A Close goes out as close_action_() picks it, CLOSE or the TOGGLE fallback
+    // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
+    // here say why this protocol's answer differs
+    // A toggle sequence may still be under way
+    void door_press_skipped()
+    {
+        if (this->host_()->door_state == DoorState::CLOSING) {
+            this->keep_closing_(); // only a Close is skipped here
+        } else {
+            this->drop_sequence();
+        }
+    }
+    // door_action() works out a Close's toggles itself
+    static constexpr bool closes_without_sensors() { return true; }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-    // Nothing reports a press as it goes out: DoorControl takes it as sent once queued
     static constexpr bool REPORTS_PRESS_SENT = false;
-    // The wait behind a STOP starts when DoorControl queues what waits (the STOP went out first)
+    // The STOP went out before DoorControl queues what waits
     static constexpr bool STOP_WAIT_FROM_SEND = false;
-    // No press is matched to the report that answers it: DoorControl acts on the reported state
+    // A moving door reports its state every 200 to 400 ms, which leaves ample margin
+    static constexpr uint32_t STOP_ANSWER_WAIT_MS = 2000;
+    // No press is matched to the report that answers it
     template <typename Door>
     static constexpr bool press_unanswered(Door&) { return false; }
     template <typename Door>
     static DoorState door_state_ahead(Door& door) { return *door.door_state; }
-    // The opener reports CLOSED at the closed limit: its state is shown as it is, and no mark is
-    // kept of whether the door left it
+    // The opener reports CLOSED at the closed limit: nothing to correct
     template <typename Door>
     static DoorState door_state_received(Door& door, DoorState reported, bool from_opener)
     {
@@ -118,27 +119,31 @@ public:
         return reported;
     }
     template <typename Door>
-    static void door_position_restored(Door&, float) { }
+    static void restored_at_boot(Door&, bool) { }
+    // The STOP was a toggle already: no other press to try
+    template <typename Door>
+    static constexpr bool turn_after_unanswered_stop(Door&, DoorPending) { return false; }
     template <typename Door>
     static void encoder_step(Door&, int16_t) { }
-    // Nothing to read back after an end only the encoder shows
+    // The polls read the state again anyway
     template <typename Door>
     static void encoder_end_inferred(Door&, DoorState) { }
     // The encoder direction the opener's reports teach (door_state_changing(), secplus_door.h) is
     // not saved
     template <typename Door>
     static void encoder_direction_learned(Door&, bool) { }
-    template <typename Door>
-    static bool encoder_direction_known(Door&) { return false; }
-    template <typename Door>
-    static void encoder_direction_loaded(Door&, uint8_t) { }
     // The hooks Security+ 1.0 and 2.0 answer alike: SecplusSharedHooks (secplus_door.h)
     // Security+ 1.0 shows OBSTRUCTED when the beam pin or the opener's fresh answer to the wall
     // panel's 0x39 poll says so, CLEAR when both clear (secplus1_obstruction_impl.h)
-    // On every obstruction check, a pin reading or not: the opener's answer ages out
+    // The opener's answer ages out once its polls stop
     template <typename Door>
-    static inline void ESPHOME_ALWAYS_INLINE obstruction_checked(Door& door, uint32_t now);
-    // A pin reading: what it and the opener's answer say together
+    static inline void ESPHOME_ALWAYS_INLINE obstruction_checked(Door& door, uint32_t now)
+    {
+        // Its age wraps in 16 bits after 65 s; checked every OBSTRUCTION_CHECK_PERIOD, long before
+        if (door.flags_.obstruction_opener && static_cast<uint16_t>(now - door.obstruction_opener_ms_) >= OPENER_FRESH_MS) {
+            drop_opener_obstruction(door);
+        }
+    }
     template <typename Door>
     static inline ObstructionState ESPHOME_ALWAYS_INLINE pin_obstruction_state(Door& door, bool obstructed);
 
@@ -166,8 +171,12 @@ public:
     // status until LIGHT_SETTLE_TIMEOUT after the last of its releases. False for a cancelled light
     // press, which is dropped instead
     bool on_send(CommandType cmd);
-    // on_send() drops cmd instead of sending it: a cancelled light press
-    bool send_cancelled(CommandType cmd) { return cmd == CommandType::TOGGLE_LIGHT_PRESS && this->light_.press_cancelled; }
+    // on_send() drops cmd instead of sending it: a cancelled light or door press
+    bool send_cancelled(CommandType cmd)
+    {
+        return (cmd == CommandType::TOGGLE_LIGHT_PRESS && this->light_.press_cancelled)
+            || (cmd == CommandType::TOGGLE_DOOR_PRESS && this->door_press_ == DoorPress::CANCELLED);
+    }
     // From loop(): ends the light byte timing once its settle window has passed
     void light_loop()
     {
@@ -181,18 +190,7 @@ public:
     // expiry replaces the first's (same timeout ID). The callback runs before the expiry check so
     // that a callback which registers the next one keeps its expiry; it is only cancelled when
     // nothing new was queued.
-    template <typename F>
-    void on_door_state(F&& callback)
-    {
-        using Cb = std::decay_t<F>;
-        this->host_()->on_door_state_([this, cb = Cb(std::forward<F>(callback))](DoorState s) {
-            cb(s);
-            if (!this->host_()->on_door_state_.count()) {
-                this->cancel_door_state_expiry();
-            }
-        });
-        this->set_door_state_expiry();
-    }
+    void on_door_state(void (*next)(Secplus1Door&, DoorState));
 
 protected:
     // What the beam pin and the opener's answer say together
@@ -202,6 +200,16 @@ protected:
     template <typename Door>
     static void publish_obstruction_sources_(Door& door);
     void toggle_door();
+    // For on_door_state(): the next toggle of a sequence that has just stopped the door
+    static void toggle_if_stopped_(Secplus1Door& door, DoorState s)
+    {
+        if (s == DoorState::STOPPED) {
+            door.toggle_door();
+        }
+    }
+    // A Close behind an Open from STOPPED: drop the rest of the Open, and once a report shows CLOSING
+    // its waiting toggle too
+    void keep_closing_();
     // A QUERY_DOOR_STATUS response from the opener
     void door_status_received(uint8_t resp);
     // A command read from the bus, sent by the opener or the wall panel
@@ -232,6 +240,7 @@ protected:
         // since cannot wrap back into the spacing or settle window ~49.7 days later
         uint8_t timing : 1;
     } light_ { };
+    DoorPress door_press_ { DoorPress::NONE };
 };
 
 } // namespace esphome::ratgdo::secplus1

@@ -1,0 +1,264 @@
+"""Tests for the hardware-test skill's bench_chain.py, with a stand-in esphome and serial capture."""
+
+import json
+import os
+from pathlib import Path
+import shlex
+import signal
+import subprocess
+import sys
+import time
+
+import bench_chain as chain  # the path comes from conftest.py
+import pytest
+
+# compile: what the config says; upload: note the config, so a test sees what was flashed
+ESPHOME = """
+import json, os, pathlib, sys, time
+action, config = sys.argv[1], pathlib.Path(sys.argv[2])
+if action == "upload":
+    with open(config.parent / "flashed", "a") as out:
+        out.write(config.stem + "\\n")
+    sys.exit()
+says = config.read_text()
+if says == "download":
+    print("Downloading 1 library archive(s): some/lib", flush=True)
+    time.sleep(60)
+if says == "slow":
+    (config.parent / "pid").write_text(str(os.getpid()))
+    time.sleep(60)
+if says == "lost":
+    sys.exit()
+if says != "good":
+    sys.exit(1)
+image = config.with_suffix(".bin")
+image.write_text("image of " + config.stem)
+storage = config.parent / ".esphome" / "storage"
+storage.mkdir(parents=True, exist_ok=True)
+(storage / (config.name + ".json")).write_text(json.dumps({"firmware_bin_path": str(image)}))
+"""
+CAPTURE = """
+import pathlib, sys
+pathlib.Path(sys.argv[3]).write_text("[I][fk:1]: ROWS DONE\\n")
+"""
+
+
+@pytest.fixture
+def bench(monkeypatch, tmp_path, capsys):
+    """Runs the script's main() with arguments; gives the exit code and output."""
+    (tmp_path / "esphome.py").write_text(ESPHOME)
+    (tmp_path / "capture.py").write_text(CAPTURE)
+    (tmp_path / "port").touch()
+    esphome = shlex.join([sys.executable, str(tmp_path / "esphome.py")])
+    monkeypatch.setattr(chain, "POLL", 0.02)
+    monkeypatch.setattr(chain, "LOCKS", tmp_path)
+
+    def run(command, *arguments):
+        argv = ["bench_chain.py", command, str(tmp_path / "out"), *arguments]
+        monkeypatch.setattr("sys.argv", [*argv, "--esphome", esphome])
+        with pytest.raises(SystemExit) as stop:
+            chain.main()
+        return stop.value.code, capsys.readouterr().out
+
+    def build(**configs):
+        for name, says in configs.items():
+            (tmp_path / f"{name}.yaml").write_text(says)
+        return run("build", *[str(tmp_path / f"{name}.yaml") for name in configs])
+
+    run.build = build
+    run.chain = lambda *steps, end="ROWS DONE", wait="0.1": run(
+        "run",
+        str(tmp_path / "port"),
+        *steps,
+        *("--capture", str(tmp_path / "capture.py"), "--end", end, "--wait", wait),
+    )
+    run.path = tmp_path
+    return run
+
+
+def flashed(bench) -> list[str]:
+    log = bench.path / "flashed"
+    return log.read_text().split() if log.exists() else []
+
+
+def test_only_images_that_built_are_flashed(bench):
+    code, out = bench.build(good1="good", broken="bad", good2="good")
+    assert code == 1
+    assert "broken FAILED" in out
+    code, out = bench.chain("good1:1", "broken:1", "good2:1")
+    assert code == 1
+    assert "step broken FAILED: its build failed (rc=1)" in out
+    assert out.endswith("DONE 2 of 3, broken FAILED\n")
+    assert flashed(bench) == ["good1", "good2"]
+
+
+def test_a_build_that_downloads_is_stopped(bench):
+    code, out = bench.build(fetches="download")
+    assert code == 1
+    assert "it started a download" in out
+
+
+def test_an_image_that_cannot_be_read_fails_and_the_next_one_builds(bench):
+    code, _ = bench.build(lost="lost", image="good")
+    assert code == 1
+    code, out = bench.chain("lost:1", "image:1")
+    assert "step lost FAILED: its build failed (no image:" in out
+    assert flashed(bench) == ["image"]
+
+
+def test_the_flash_log_keeps_every_step(bench):
+    bench.build(image="good")
+    bench.chain("image:1")
+    bench.chain("image:1")
+    log = (bench.path / "out/image-flash.log").read_text()
+    assert log.splitlines() == ["== flash", "== capture"]
+
+
+def test_a_missing_result_ends_at_the_timeout(bench):
+    code, out = bench.chain("never:1")
+    assert code == 1
+    assert "no build result in" in out
+    assert flashed(bench) == []
+
+
+def test_a_new_build_clears_the_old_result(bench):
+    bench.build(image="good")
+    bench.build(image="bad")
+    assert json.loads((bench.path / "out/image.result").read_text())["error"] == "rc=1"
+
+
+def test_an_image_overwritten_after_its_build_is_not_flashed(bench):
+    bench.build(image="good")
+    (bench.path / "image.bin").write_text("another tree's build")
+    code, out = bench.chain("image:1")
+    assert code == 1
+    assert "changed after its build" in out
+    assert flashed(bench) == []
+
+
+def test_a_capture_without_the_end_marker_fails(bench):
+    bench.build(image="good")
+    code, out = bench.chain("image:1", end="SOMETHING ELSE")
+    assert code == 1
+    assert "INCOMPLETE" in out
+
+
+def test_a_second_chain_on_the_port_is_refused(bench):
+    bench.build(image="good")
+    lock = Path(bench.path) / "bench-port.lock"
+    with chain.locked(lock, wait=False):
+        code, _ = bench.chain("image:1")
+    assert "held by another chain" in code
+    assert flashed(bench) == []
+
+
+def test_a_bad_step_stops_before_anything(bench):
+    assert "bad step" in bench.chain("image")[0]
+
+
+def test_stopping_a_build_stops_its_compile(bench):
+    config, pid = bench.path / "slow.yaml", bench.path / "pid"
+    config.write_text("slow")
+    esphome = shlex.join([sys.executable, str(bench.path / "esphome.py")])
+    locked = ["--lock", str(bench.path / "build.lock"), "--esphome", esphome]
+    script = subprocess.Popen(
+        [sys.executable, chain.__file__, "build", str(bench.path), str(config), *locked]
+    )
+    end = time.monotonic() + 20
+    while not (pid.exists() and pid.read_text()) and time.monotonic() < end:
+        time.sleep(0.05)
+    script.terminate()
+    assert script.wait(timeout=20) == 143
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid.read_text()), signal.SIGCONT)
+
+
+def test_two_configs_with_one_name_are_refused(bench):
+    (bench.path / "other").mkdir()
+    for folder in (bench.path, bench.path / "other"):
+        (folder / "image.yaml").write_text("good")
+    code, _ = bench(
+        "build", str(bench.path / "image.yaml"), str(bench.path / "other/image.yaml")
+    )
+    assert "share a file name" in code
+    assert not (bench.path / "out/image.result").exists()
+
+
+def test_a_second_step_of_an_image_keeps_the_first_capture(bench):
+    bench.build(image="good")
+    code, _ = bench.chain("image:1", "image:1", end="^.*ROWS DONE$")
+    assert code == 0
+    assert (bench.path / "out/image.txt").exists()
+    assert (bench.path / "out/image-2.txt").exists()
+
+
+def test_a_timed_out_command_leaves_no_worker(tmp_path):
+    worker = "import time; time.sleep(60)"
+    parent = f"import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', {worker!r}]); print(p.pid, flush=True); p.wait()"
+    log = tmp_path / "log"
+    with pytest.raises(RuntimeError, match="timeout"):
+        chain.call([sys.executable, "-c", parent], log, 1, "flash")
+    pid = int(log.read_text().split()[-1])
+    for _ in range(50):
+        stat = Path(f"/proc/{pid}/stat")
+        if not stat.exists() or stat.read_text().split()[2] == "Z":
+            return
+        time.sleep(0.05)
+    pytest.fail("the worker still runs")
+
+
+def test_a_failed_step_leaves_no_older_capture(bench):
+    bench.build(image="good")
+    assert bench.chain("image:1")[0] == 0
+    bench.build(image="bad")
+    assert bench.chain("image:1")[0] == 1
+    assert not (bench.path / "out/image.txt").exists()
+
+
+def test_a_stopped_build_still_writes_every_result(bench, monkeypatch):
+    def stop(*_args):
+        raise SystemExit(143)
+
+    monkeypatch.setattr(chain, "compile_one", stop)
+    bench.build(one="good", two="good")
+    for name in ("one", "two"):
+        result = json.loads((bench.path / f"out/{name}.result").read_text())
+        assert result["error"] == "the build was stopped"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "INFO Downloading 3 library archive(s): a/b",
+        "INFO Downloading https://example.com/tool.tar.gz",
+        "Downloading  [####################################]  100%",
+        "429 Client Error: Too Many Requests",
+    ],
+)
+def test_every_kind_of_download_is_seen(line):
+    assert chain.DOWNLOAD.search(line)
+
+
+def test_a_command_that_ignores_the_stop_is_killed(tmp_path, monkeypatch):
+    monkeypatch.setattr(chain, "STOP_WAIT", 0.2)
+    code = (
+        "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN);"
+        " print('ready', flush=True); time.sleep(60)"
+    )
+    log = tmp_path / "log"
+    with open(log, "wb") as out, chain.started([sys.executable, "-c", code], out) as p:
+        while "ready" not in log.read_text():
+            time.sleep(0.01)
+    assert p.returncode == -signal.SIGKILL
+
+
+def test_a_missing_config_replaces_its_old_result_and_the_next_one_builds(bench):
+    bench.build(gone="good", image="good")
+    (bench.path / "gone.yaml").unlink()
+    paths = [str(bench.path / f"{name}.yaml") for name in ("gone", "image")]
+    code, _ = bench("build", *paths)
+    assert code == 1
+    code, out = bench.chain("gone:1", "image:1")
+    assert "step gone FAILED: its build failed (no image:" in out
+    assert "step image flashes" in out and ", built 20" in out
+    assert flashed(bench) == ["image"]

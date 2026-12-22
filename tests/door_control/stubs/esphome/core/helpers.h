@@ -11,6 +11,21 @@ namespace esphome {
 template <typename T>
 T clamp(T value, T min, T max) { return std::clamp(value, min, max); }
 constexpr uint16_t encode_uint16(uint8_t msb, uint8_t lsb) { return (static_cast<uint16_t>(msb) << 8) | lsb; }
+// ESPHome's hash of a preference's name, at compile time
+constexpr uint32_t FNV1_OFFSET_BASIS = 2166136261U;
+constexpr uint32_t fnv1_hash_extend(uint32_t hash, const char* str)
+{
+    for (; *str != '\0'; str++) {
+        hash = (hash * 16777619U) ^ static_cast<uint8_t>(*str);
+    }
+    return hash;
+}
+// Nothing interrupts a test
+class InterruptLock {
+public:
+    InterruptLock() { }
+    ~InterruptLock() { }
+};
 // ESPHome's, over snprintf: appends at pos, returns the new position capped at size
 template <typename... Args>
 inline size_t buf_append_printf(char* buf, size_t size, size_t pos, const char* fmt, Args... args)

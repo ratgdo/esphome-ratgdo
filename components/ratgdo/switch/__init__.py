@@ -3,7 +3,7 @@ from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import switch
 import esphome.config_validation as cv
-from esphome.const import CONF_ID, CONF_PIN
+from esphome.const import CONF_PIN, CONF_TYPE
 from esphome.types import ConfigType
 
 from .. import (
@@ -17,7 +17,6 @@ from .. import (
     observe,
     ratgdo_ns,
     register_ratgdo_child,
-    use_publisher,
     validate_hub_is_secplusv2,
 )
 
@@ -26,7 +25,6 @@ DEPENDENCIES = ["ratgdo"]
 RATGDOSwitch = ratgdo_ns.class_("RATGDOSwitch", switch.Switch, cg.Component)
 SwitchType = ratgdo_ns.enum("SwitchType")
 
-CONF_TYPE = "type"
 TYPES = {
     "led": SwitchType.RATGDO_LED,
     "reverse_encoder": SwitchType.RATGDO_REVERSE_ENCODER,
@@ -101,18 +99,15 @@ async def to_code(config: ConfigType) -> None:
         observe(observable)
         return
 
-    var = cg.new_Pvariable(config[CONF_ID])
-    await switch.register_switch(var, config)
+    var = await switch.new_switch(config)
     await cg.register_component(var, config)
     cg.add(var.set_switch_type(TYPES[config[CONF_TYPE]]))
     hub = await register_ratgdo_child(var, config)
-    if CONF_PIN in config:
-        pin = await cg.gpio_pin_expression(config[CONF_PIN])
-        cg.add(var.set_pin(pin))
+    await cg.add_pin(var.set_pin, config.get(CONF_PIN))
     # The LED lights while a vehicle is arriving, when a vehicle sensor is configured
     if config[CONF_TYPE] == "led" and has_vehicle_sensors():
         state = VEHICLE_ARRIVING_PUBLISHER.param("state")
         VEHICLE_ARRIVING_PUBLISHER.add(
             hub, parent_ref(var).write_state(state == VehicleArrivingState.YES)
         )
-        use_publisher("vehicle_arriving")
+        observe("vehicle_arriving")

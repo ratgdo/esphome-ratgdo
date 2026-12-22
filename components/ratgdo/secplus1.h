@@ -6,6 +6,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "esphome/core/gpio.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/optional.h"
 #include "ratgdo_uart.h"
@@ -30,6 +31,14 @@ class Secplus1 final : public Secplus1Door<Secplus1>, public Secplus1Receive<Sec
     friend class Secplus1Transmit<Secplus1>;
 
 public:
+    void setup_pins(InternalGPIOPin* rx_pin, InternalGPIOPin*)
+    {
+#ifndef USE_ESP8266 // the uart: block already set both pins up
+        // RatgdoUART::begin() drives TX low itself
+        rx_pin->setup();
+        rx_pin->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
+#endif
+    }
     void setup(RATGDOComponent* ratgdo, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
     void loop();
     void dump_config();
@@ -40,8 +49,6 @@ public:
     void lock_action(LockAction action);
 
     // methods not used by secplus1
-    void set_open_limit(bool state) { }
-    void set_close_limit(bool state) { }
     void set_discrete_open_pin(InternalGPIOPin* pin) { }
     void set_discrete_close_pin(InternalGPIOPin* pin) { }
     void set_discrete_controls(bool discrete) { }

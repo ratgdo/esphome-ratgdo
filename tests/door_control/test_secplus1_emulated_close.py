@@ -2,7 +2,7 @@
 
 Close while opening is a STOP toggle, then a second toggle once the door reports STOPPED. Without
 a 0x37 panel a status counts once two 0x38 polls agree, and DoorControl drops the Close if that
-has not happened DOOR_STATE_CALLBACK_TIMEOUT (2 s) after it. The emulated panel sends one byte
+has not happened STOP_ANSWER_WAIT_MS (2 s) after it. The emulated panel sends one byte
 per 250 ms slot, and a queued byte (a press, a release, a status query) takes a poll's slot, so a
 light or lock press sent with the Close pushes the confirming poll back.
 
@@ -97,10 +97,11 @@ class FakeOpener:
                 0x3A, (0x04 if self.light else 0) | (0 if self.locked else 0x08)
             )
 
-    def bus(self, ms: int) -> FakeOpener:
-        """ms of Secplus1::loop() and its timers, the opener answering each byte sent."""
+    def bus(self, ms: int, *, busy: bool = False) -> FakeOpener:
+        """ms of Secplus1::loop() and its timers, the opener answering each byte sent; busy: other
+        traffic keeps the bus busy, so nothing goes out."""
         for _ in range(ms // BUS_STEP):
-            self.sp1.run(BUS_STEP)
+            self.sp1.run(BUS_STEP, busy=busy)
             for event in self.sp1.since(self.read, "sent"):
                 self._answer(event.text, event.t)
             self.read = self.sp1.mark()

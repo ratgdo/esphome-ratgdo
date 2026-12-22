@@ -42,10 +42,12 @@ VARIANTS = {
         "-DPROTOCOL_SECPLUSV2",
         "-DRATGDO_TTC_LIMIT_OBSERVED=0",
         "-DRATGDO_TTC_COUNTDOWN_OBSERVED=0",
+        "-DRATGDO_BATTERY_STATE_OBSERVED=0",
     ],
     "secplus2_delay": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus1": ["-DPROTOCOL_SECPLUSV1"],
     "secplus1_enc": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_USE_ENCODER"],
+    "secplus1_delay": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_USE_CLOSING_DELAY"],
     # The packet reader as on an ESP8266, whose software UART hears the bytes ratgdo sends
     "secplus1_echo": ["-DPROTOCOL_SECPLUSV1", "-DECHO_HANDLING"],
     "secplus1_forced": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_FORCE_WALL_PANEL_EMULATION"],
@@ -63,7 +65,13 @@ SECPLUS1_STATUS = {
 # Only present in builds with the matching switch
 CLOSING_DELAY_ONLY = {"dc_set_closing_delay"}
 ECHO_ONLY = {"dc_sp1_expect_echo"}
-SECPLUS_ONLY = {"dc_uart_rx", "dc_uart_unread", "dc_read_command"}
+SECPLUS_ONLY = {
+    "et_direction_new",
+    "et_direction_reported",
+    "dc_uart_rx",
+    "dc_uart_unread",
+    "dc_read_command",
+}
 SECPLUS1_ONLY = {
     "dc_sp1_status",
     "dc_sp1_set_0x37_panel",
@@ -111,6 +119,11 @@ SECPLUS2_ONLY = {
     "dc_sp2_to_command_type",
 }
 DRYCONTACT_ONLY = {
+    "et_intend",
+    "et_intended",
+    "et_intent_sent",
+    "et_intent_called_off",
+    "et_last_opening",
     "dc_dry_open_limit",
     "dc_dry_close_limit",
     "dc_dry_discrete_pins",
@@ -120,6 +133,16 @@ DRYCONTACT_ONLY = {
 }
 ENCODER_ONLY = {
     "dc_load_calibration",
+    "de_set_encoder_sensor",
+    "de_setup_encoder_sensor",
+    "pr_new_flash",
+    "pr_reboot",
+    "pr_setup_complete",
+    "pr_loads",
+    "pr_words_taken",
+    "pr_word",
+    "pr_other_value",
+    "pr_save_other_value",
     "dc_set_reverse",
     "dc_reverse",
     "dc_step",
@@ -131,6 +154,56 @@ ENCODER_ONLY = {
     "dc_enc_min_cal",
     "dc_enc_max_cal",
     "dc_manually_operated",
+    "de_take_stop_sent",
+    "de_take_position_stop",
+    "de_remove_sensor",
+    "de_sensor_shown",
+    "ei_new",
+    "ei_free",
+    "ei_setup",
+    "ei_pins",
+    "ei_take_steps",
+    "et_new",
+    "et_free",
+    "et_set_reverse",
+    "et_step",
+    "et_end_move",
+    "et_moving",
+    "et_moving_at",
+    "et_steady",
+    "et_opening",
+    "et_stopped_wait_ms",
+    "et_count_to",
+    "et_learn_end",
+    "et_end_known",
+    "et_ends_known",
+    "et_calibrated",
+    "et_outside_ends",
+    "et_past_end",
+    "et_end_here",
+    "et_position",
+    "et_moving_position",
+    "et_reset",
+    "et_forget_move",
+    "et_load",
+    "et_settings",
+    "et_moving_steadily_at",
+    "et_rest_at",
+    "et_steps_from_rest",
+    "et_stop_sent",
+    "et_take_stop_sent",
+    "et_position_stop_sent",
+    "et_position_stop_called_off",
+    "et_take_position_stop",
+    "et_set_first_update",
+    "et_take_first_update",
+    "et_intend",
+    "et_intended",
+    "et_intent_sent",
+    "et_intent_called_off",
+    "et_last_opening",
+    "et_direction_new",
+    "et_direction_reported",
 }
 
 
@@ -181,6 +254,7 @@ def build(variant: str, out_dir: Path) -> Path:
         f"-I{real}",
         str(HERE / "harness.cpp"),
         str(HERE / "contract_checks.cpp"),
+        str(COMPONENT / "encoder_input.cpp"),
         str(COMPONENT / "ratgdo_state.cpp"),
         str(COMPONENT / "ttc_limit_options.cpp"),
         str(COMPONENT / "text_sensor" / "ttc_close_at.cpp"),
@@ -210,6 +284,15 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_enum_name": ([ctypes.c_char_p, ctypes.c_int], ctypes.c_char_p),
         "dc_state": ([h], ctypes.c_int),
         "dc_position": ([h], ctypes.c_float),
+        "dc_position_subscribers": (
+            [
+                ctypes.POINTER(ctypes.c_float),
+                ctypes.c_int,
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_float),
+            ],
+            None,
+        ),
         "dc_motor_on": ([h], ctypes.c_int),
         "dc_set_durations": ([h, ctypes.c_float, ctypes.c_float], None),
         "dc_set_closing_delay": ([h, ctypes.c_uint32], None),
@@ -305,6 +388,77 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_enc_min_cal": ([h], ctypes.c_int),
         "dc_enc_max_cal": ([h], ctypes.c_int),
         "dc_manually_operated": ([h], ctypes.c_int),
+        "de_report_received": ([h, ctypes.c_int], ctypes.c_int),
+        "de_move_began": ([h, ctypes.c_uint32], ctypes.c_uint32),
+        "de_move_arrived": ([h, ctypes.c_uint32], ctypes.c_uint32),
+        "de_position_measured": ([h], ctypes.c_int),
+        "de_stop_wait_ms": ([h, ctypes.c_uint32], ctypes.c_uint32),
+        "de_press_sent": ([h, ctypes.c_int], None),
+        "de_position_stop_sent": ([h], None),
+        "de_stop_called_off": ([h], None),
+        "de_move_starting": ([h], ctypes.c_int),
+        "de_set_pending": ([h, ctypes.c_int], None),
+        "de_take_stop_sent": ([h], ctypes.c_int),
+        "de_take_position_stop": ([h], ctypes.c_int),
+        "de_remove_sensor": ([h], None),
+        "de_sensor_shown": ([h], ctypes.c_float),
+        "de_sync": ([h], ctypes.c_int),
+        "de_set_encoder_sensor": ([h], None),
+        "de_setup_encoder_sensor": ([h], None),
+        "pr_new_flash": ([ctypes.c_int], None),
+        "pr_reboot": ([], None),
+        "pr_setup_complete": ([], None),
+        "pr_loads": ([], ctypes.c_int),
+        "pr_words_taken": ([], ctypes.c_int),
+        "pr_word": ([ctypes.c_int], ctypes.c_uint32),
+        "pr_other_value": ([], ctypes.c_uint32),
+        "pr_save_other_value": ([ctypes.c_uint32], None),
+        "ei_new": ([], h),
+        "ei_free": ([h], None),
+        "ei_setup": ([h], None),
+        "ei_pins": ([h, ctypes.c_int, ctypes.c_int], None),
+        "ei_take_steps": ([h, ctypes.c_uint32], ctypes.c_int),
+        "et_new": ([], h),
+        "et_free": ([h], None),
+        "et_set_reverse": ([h, ctypes.c_int], None),
+        "et_step": ([h, ctypes.c_int, ctypes.c_uint32], ctypes.c_int),
+        "et_end_move": ([h], ctypes.c_int),
+        "et_moving": ([h], ctypes.c_int),
+        "et_moving_at": ([h, ctypes.c_uint32], ctypes.c_int),
+        "et_steady": ([h], ctypes.c_int),
+        "et_opening": ([h], ctypes.c_int),
+        "et_stopped_wait_ms": ([h], ctypes.c_uint32),
+        "et_count_to": ([h, ctypes.c_int], ctypes.c_int),
+        "et_learn_end": ([h, ctypes.c_int], None),
+        "et_end_known": ([h, ctypes.c_int], ctypes.c_int),
+        "et_ends_known": ([h], ctypes.c_int),
+        "et_calibrated": ([h], ctypes.c_int),
+        "et_outside_ends": ([h], ctypes.c_int),
+        "et_past_end": ([h, ctypes.c_int], ctypes.c_int),
+        "et_end_here": ([h], ctypes.c_int),
+        "et_position": ([h], ctypes.c_float),
+        "et_moving_position": ([h], ctypes.c_float),
+        "et_reset": ([h], None),
+        "et_forget_move": ([h], None),
+        "et_load": ([h, *[ctypes.c_int] * 5], None),
+        "et_settings": ([h, ctypes.POINTER(ctypes.c_int)], None),
+        "et_moving_steadily_at": ([h, ctypes.c_uint32], ctypes.c_int),
+        "et_rest_at": ([h, ctypes.c_int], None),
+        "et_steps_from_rest": ([h], ctypes.c_int),
+        "et_stop_sent": ([h, ctypes.c_uint32], None),
+        "et_take_stop_sent": ([h], ctypes.c_int),
+        "et_position_stop_sent": ([h], None),
+        "et_position_stop_called_off": ([h], None),
+        "et_take_position_stop": ([h], ctypes.c_int),
+        "et_set_first_update": ([h], None),
+        "et_take_first_update": ([h], ctypes.c_int),
+        "et_intend": ([h, ctypes.c_int], None),
+        "et_intended": ([h], ctypes.c_int),
+        "et_intent_sent": ([h], None),
+        "et_intent_called_off": ([h], None),
+        "et_last_opening": ([h], ctypes.c_int),
+        "et_direction_new": ([h, ctypes.c_uint32], ctypes.c_int),
+        "et_direction_reported": ([h], None),
     }
     flags = VARIANTS[variant]
     absent = set()
@@ -377,6 +531,8 @@ class Door:
         self.h = lib.dc_new()
         self.events: list[Event] = []
         self.state_names = state_names(lib)
+        # +1 when a step toward open counts up, -1 with Encoder Reverse on (reverse_counting())
+        self.open_sign = 1
 
     def close_handle(self) -> None:
         self.lib.dc_free(self.h)
@@ -403,7 +559,7 @@ class Door:
         *,
         reverse: bool | None = None,
     ) -> Door:
-        """Boot with this saved calibration, as set_encoder_sensor() and sync() restore it.
+        """Boot with this saved calibration, as setup_encoder_sensor() and sync() restore it.
         reverse: the direction Security+ 2.0 saved with it, None for none (a calibration saved
         before directions were)."""
         saved_min = int(min_cal)
@@ -439,6 +595,12 @@ class Door:
         self.lib.dc_set_obstruction_detected(self.h, 1)
         return self
 
+    def reverse_counting(self) -> Door:
+        """Encoder Reverse on, for an encoder fitted the other way round: it counts down toward
+        open. steps() and soft_stop() still take +1 for open, -1 for close."""
+        self.open_sign = -1
+        return self.reverse()
+
     def reverse(self, on: bool = True) -> Door:
         self.lib.dc_set_reverse(self.h, int(on))
         return self
@@ -463,7 +625,7 @@ class Door:
         for i in range(n):
             if i:
                 self.wait(gap)
-            self._call(self.lib.dc_step, direction)
+            self._call(self.lib.dc_step, direction * self.open_sign)
         return self
 
     def soft_stop_steps(self, n: int, direction: int) -> Door:
@@ -700,6 +862,10 @@ class Door:
             raise ValueError(msg)
         return self._call(self.lib.dc_sp2_arrive, command_type, nibble, byte1, byte2)
 
+    def battery(self, byte1: int) -> Door:
+        """Security+ 2.0: a BATTERY_STATUS packet, the state in byte1 (0x06 charging, 0x08 full)."""
+        return self.sp2_arrive(BATTERY_STATUS, 0, byte1)
+
     def ttc_state(self, byte1: int) -> Door:
         """Security+ 2.0: a TTC_STATE packet, the state in byte1 (0x02 counting, 0x0a holding)."""
         return self.sp2_arrive(TTC_STATE, 0, byte1)
@@ -805,6 +971,15 @@ class Door:
     @property
     def manually_operated(self) -> bool:
         return bool(self.lib.dc_manually_operated(self.h))
+
+    def position_subscribers(self, *positions: float) -> list[tuple[int, float]]:
+        """Two door_state subscribers while the door goes through positions, as in the firmware:
+        how often each ran and the position it read last.
+        """
+        calls, seen = (ctypes.c_int * 2)(), (ctypes.c_float * 2)()
+        values = (ctypes.c_float * len(positions))(*positions)
+        self.lib.dc_position_subscribers(values, len(positions), calls, seen)
+        return list(zip(calls, seen, strict=True))
 
     def duration(self, closing: bool = False) -> float:
         return self.lib.dc_duration(self.h, int(closing))
@@ -920,6 +1095,8 @@ GET_PAIRED_DEVICES = 0x307
 CLEAR_PAIRED_DEVICES = 0x30D
 TTC_SET_LIMIT = 0x402
 GET_OPENINGS = 0x48B
+GET_BATTERY = 0x09C
+BATTERY_STATUS = 0x09D
 TTC_GET_STATE = 0x0A0
 TTC_ACTION = 0x408
 TTC_STATE = 0x0A1
@@ -927,7 +1104,14 @@ TTC_LIMIT = 0x401
 TTC_COUNTDOWN = 0x40A
 # The types Door.sp2_arrive() accepts: those the harness passes on as Secplus2 would
 SP2_ARRIVE_TYPES = frozenset(
-    {TTC_STATE, TTC_LIMIT, TTC_COUNTDOWN, TTC_SET_LIMIT, TTC_GET_STATE}
+    {
+        BATTERY_STATUS,
+        TTC_STATE,
+        TTC_LIMIT,
+        TTC_COUNTDOWN,
+        TTC_SET_LIMIT,
+        TTC_GET_STATE,
+    }
 )
 # TtcState (ratgdo_state.h), the byte1 of a TTC_STATE packet
 TTC_ENABLED_COUNTING = 0x02
@@ -945,6 +1129,8 @@ TTC_WALL_CONTROL_ACK = 0x01
 TTC_RELAYED_QUERY_MS = 500
 # ratgdo answers the opener's auto close check this long after it
 TTC_ANSWER_DELAY_MS = 300
+# How long the opener reports Charging or no battery before it shows (Secplus2Door)
+BATTERY_SETTLED_MS = 60000
 # Counting taken from a countdown is read back this long after it or the check
 TTC_COUNTING_CHECK_MS = TTC_ANSWER_DELAY_MS + TTC_RELAYED_QUERY_MS
 # A check left unanswered this soon after a countdown warns
@@ -971,6 +1157,8 @@ SP2_CONSTANTS = {
     "CLEAR_PAIRED_DEVICES": CLEAR_PAIRED_DEVICES,
     "TTC_SET_LIMIT": TTC_SET_LIMIT,
     "GET_OPENINGS": GET_OPENINGS,
+    "GET_BATTERY": GET_BATTERY,
+    "BATTERY_STATUS": BATTERY_STATUS,
     "TTC_GET_STATE": TTC_GET_STATE,
     "TTC_ACTION": TTC_ACTION,
     "TTC_STATE": TTC_STATE,
@@ -985,6 +1173,7 @@ SP2_CONSTANTS = {
     "TTC_CLOSING_ALERT": TTC_CLOSING_ALERT,
     "TTC_WALL_CONTROL_ACK": TTC_WALL_CONTROL_ACK,
     "TTC_RELAYED_QUERY_MS": TTC_RELAYED_QUERY_MS,
+    "BATTERY_SETTLED_MS": BATTERY_SETTLED_MS,
     "TTC_ANSWER_DELAY_MS": TTC_ANSWER_DELAY_MS,
     "TTC_COUNTING_CHECK_MS": TTC_COUNTING_CHECK_MS,
     "TTC_COUNTDOWN_RECENT_MS": TTC_COUNTDOWN_RECENT_MS,
@@ -1009,11 +1198,21 @@ OBSTRUCTION_PULSES_LOWER_LIMIT = 3  # a check with no more pulses does not read 
 # output then stays low before the next
 PRESS_MS = 500
 PRESS_RELEASE_MS = 100
+# How long a press due while the door closes waits, with an obstruction sensor fitted, for
+# obstruction_loop() to read a beam break from just before it
+OBSTRUCTION_READ_MS = 150
+# The longest a reported beam break holds (DryContactDoor::HOLD_MS)
+HOLD_MS = 30000
+# How long the beam must be missing while closing to count as the opener's reversal
+REVERSAL_BREAK_MS = 75
 DRY_CONSTANTS = {
     "PULSE_AVERAGE_CHECKS": PULSE_AVERAGE_CHECKS,
     "OBSTRUCTION_PULSES_LOWER_LIMIT": OBSTRUCTION_PULSES_LOWER_LIMIT,
     "PRESS_MS": PRESS_MS,
     "PRESS_RELEASE_MS": PRESS_RELEASE_MS,
+    "OBSTRUCTION_READ_MS": OBSTRUCTION_READ_MS,
+    "HOLD_MS": HOLD_MS,
+    "REVERSAL_BREAK_MS": REVERSAL_BREAK_MS,
 }
 # A sensor's pulses per 50 ms check, as measured on a Genie sensor (a test value, not a constant)
 OBSTRUCTION_RATE = 16
@@ -1045,7 +1244,7 @@ def opener_presses(d: Door, mark: int) -> list[int]:
     return presses
 
 
-# DoorControl::ENC_SAVED_*: RATGDOEncoderSettings::min_calibrated's direction bits
+# RATGDOEncoderSettings::min_calibrated's direction bits
 ENC_SAVED_DIRECTION_KNOWN = 1 << 1
 ENC_SAVED_REVERSE = 1 << 2
 

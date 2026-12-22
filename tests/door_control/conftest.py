@@ -108,6 +108,12 @@ def sp1_enc(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
 
 
 @pytest.fixture
+def sp1_delay(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
+    """Security+ 1.0 with a closing delay (v32disco_secplusv1)."""
+    yield from _door(door_lib, "secplus1_delay")
+
+
+@pytest.fixture
 def sp1_forced(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
     """Security+ 1.0 with force_emulate: no wall panel search, emulation from the start."""
     yield from _door(door_lib, "secplus1_forced")
