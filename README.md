@@ -122,11 +122,11 @@ There is no way to tell whether your opener supports it until the ratgdo is conn
 | State | Meaning |
 |---|---|
 | `Full` | The battery is charged. |
-| `Charging` | The battery is recharging after it was used, for example in a power cut. |
+| `Charging` | The battery is recharging, for example after a power cut. Some openers also do this routinely, for about 20 to 45 minutes once or twice a day. |
 | `No battery` | No battery is fitted, or it is so dead that the opener no longer sees it. |
 | `Unknown` | The opener has not reported its battery, or sent a state that is not known yet. |
 
-- `Charging` shows once the opener has been charging for a minute. Openers also top up a full battery for about 20 seconds every 10 minutes or so; that leaves the state at `Full`.
+- `Charging` shows once the opener has been charging for a minute. Some openers top up a full battery for about 20 seconds every 10 minutes or so; that leaves the state at `Full`.
 - What an opener reports for a battery that is weak but not dead is not known yet. If yours shows something that doesn't fit, please add it to [this issue](https://github.com/ratgdo/esphome-ratgdo/issues/85).
 
 ## ratgdo encoder

@@ -163,11 +163,11 @@ protected:
     void status_received(const Command& cmd);
     // An OPENINGS or PAIRED_DEVICES reply, which a sync waits for
     void count_received(const Command& cmd);
-    // A BATTERY_STATUS packet's state byte. Charging is there to show that the battery was used, as in
-    // a power cut, but an opener also reports it while it tops up a full battery: seen for 14 to 21 s
-    // about every 10 minutes, some 135 times a day. So it shows only once it has lasted
-    // BATTERY_CHARGING_SHOWN_MS, and what showed before stays until then (Unknown after a restart).
-    // Every other state shows at once
+    // A BATTERY_STATUS packet's state byte. Some openers report Charging while they top up a full
+    // battery: seen for 14 to 21 s about every 10 minutes, some 135 times a day. So it shows only once
+    // it has lasted BATTERY_CHARGING_SHOWN_MS, and what showed before stays until then (Unknown after a
+    // restart). Every other state shows at once. Charging is no proof of a power cut: some openers also
+    // charge for 20 to 45 minutes once or twice a day without one, which looks the same
     void battery_received(uint8_t value);
 
     // The only way a command goes out
