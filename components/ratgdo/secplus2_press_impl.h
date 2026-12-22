@@ -54,6 +54,19 @@ bool Secplus2Door<Host>::press_unanswered(Door& door)
 }
 
 template <typename Host>
+template <typename Door>
+bool Secplus2Door<Host>::stop_unanswered(Door& door, DoorPending next)
+{
+    if (next != DoorPending::OPEN || *door.door_state != DoorState::CLOSING) {
+        return false;
+    }
+    ESP_LOGW(TAG, "Door still closing after the STOP, sending TOGGLE to open it");
+    // Not DoorControl's door_action(): the closing delay would hold the TOGGLE back
+    door.protocol_.door_action(DoorAction::TOGGLE);
+    return true;
+}
+
+template <typename Host>
 DoorState Secplus2Door<Host>::press_direction_(DoorAction action, DoorState from)
 {
     switch (action) {

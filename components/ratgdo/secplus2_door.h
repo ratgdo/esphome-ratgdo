@@ -89,6 +89,11 @@ public:
     // An encoder count off the closed end shows that the door left CLOSED
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE encoder_step(Door& door, int16_t steps);
+    // Some openers ignore a STOP while closing, and some of those an OPEN too (#58): an Open that
+    // waited goes out as a TOGGLE, which turns a closing door around. One that did stop, its report
+    // late or lost, opens on it as well, as it closed last
+    template <typename Door>
+    static bool stop_unanswered(Door& door, DoorPending next);
     // The status is read CONFIRM_STATE_MS later, unless a report comes first
     template <typename Door>
     static void encoder_end_inferred(Door& door, DoorState state);

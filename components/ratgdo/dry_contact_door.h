@@ -100,6 +100,9 @@ public:
         }
         return false;
     }
+    // The one button has no other press to try
+    template <typename Door>
+    static constexpr bool stop_unanswered(Door&, DoorPending) { return false; }
     // For a STOP that went out at once: door_press_out() drops what waits behind one sent later
     template <typename Door>
     static inline bool ESPHOME_ALWAYS_INLINE stop_press_reversed(Door& door, DoorState before, DoorPending next)
