@@ -186,6 +186,11 @@
       margin-top: 4px;
     }
 
+    /* No firmware for the chosen protocol; still clickable, to show why */
+    .option.unavailable {
+      opacity: 0.5;
+    }
+
     .option.wide {
       display: grid;
       grid-template-columns: 24px 72px 1fr;
@@ -498,9 +503,10 @@
         </div>
       </section>
 
-      <section id="wiring">
+      <section>
         <h2>4. Connect it to the opener</h2>
-        <figure>
+        <p id="no_wiring" hidden></p>
+        <figure id="wiring">
           <a id="wiring_link" href="wiring_diagrams/v32disco_secplus.png">
             <img id="wiring_diagram" src="wiring_diagrams/v32disco_secplus.png" alt="Wiring diagram" />
           </a>
@@ -622,13 +628,19 @@
       $("#selection").textContent =
         [board.dataset.label, protocol.dataset.label, ...(encoder.checked ? ["encoder"] : [])].join(" · ");
 
-      const supported = board.dataset.protocols.split(" ").includes(protocol.value);
+      const supports = (input) => input.dataset.protocols.split(" ").includes(protocol.value);
+      document.querySelectorAll('input[name="hardware"]').forEach((input) =>
+        input.closest(".option").classList.toggle("unavailable", !supports(input)));
+      const supported = supports(board);
       $("#wiring").hidden = !supported;
+      $("#no_wiring").hidden = supported;
       if (!supported) {
         generation++;
         installButton.removeAttribute("manifest");
         $("#version").textContent = "";
-        showProblem(`There is no ${protocol.dataset.label} firmware for the ${board.dataset.label}. Choose another protocol or board.`);
+        const reason = `there is no ${protocol.dataset.label} firmware for the ${board.dataset.label}.`;
+        showProblem(`T${reason.slice(1)} Choose another protocol or board.`);
+        $("#no_wiring").textContent = `No wiring diagram, because ${reason}`;
         return;
       }
       $("#problem").hidden = true;
