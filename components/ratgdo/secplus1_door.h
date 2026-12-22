@@ -36,19 +36,20 @@ struct RxCommand {
 enum class WallPanelEmulationState : uint8_t {
     WAITING,
     RUNNING,
+    LISTENING, // for a wall panel that started late, with ratgdo's own polls stopped
 };
 
 // The bytes an emulated wall panel sends: a startup burst, then the polls from index 15 on, repeated
 static const uint8_t secplus1_states[] PROGMEM = { 0x35, 0x35, 0x35, 0x35, 0x33, 0x33, 0x53, 0x53, 0x38, 0x3A, 0x3A, 0x3A, 0x39, 0x38, 0x3A, 0x38, 0x3A, 0x39, 0x3A };
 
-// While emulating, ratgdo hears each poll it sends once. Hearing this many more than it sent, within
-// LATE_PANEL_WINDOW slots of 250 ms, means a wall panel polls too: it sends about 12 in that time
-static constexpr int8_t LATE_PANEL_EXTRA_POLLS = 5;
+// A wall panel can start polling after emulation began. This many polls that ratgdo did not send, within
+// LATE_PANEL_WINDOW slots of 250 ms, stop its own polls (LISTENING); a panel sends about 12 in that time.
+// With nothing else on the line, LATE_PANEL_CONFIRM_POLLS of the panel's 6 polls in LATE_PANEL_LISTEN_MS
+// then confirm it, and without them emulation goes on. The states known stay as they are
+static constexpr uint8_t LATE_PANEL_POLLS = 5;
 static constexpr uint8_t LATE_PANEL_WINDOW = 12;
-// How long to look for a wall panel before emulating one: after boot, and once polls were heard.
-// Checked every 2 s
-static constexpr uint32_t PANEL_SEARCH_MS = 35000;
-static constexpr uint32_t LATE_PANEL_SEARCH_MS = 5000;
+static constexpr uint8_t LATE_PANEL_CONFIRM_POLLS = 3;
+static constexpr uint32_t LATE_PANEL_LISTEN_MS = 1500;
 
 // Longer than the slowest doors take to travel (about 90 s): door_moving expires after it
 // without a status showing the door at rest (#723)
@@ -232,8 +233,8 @@ protected:
     template <typename T>
     bool confirm_(T state, T& maybe, bool force);
 
-    // A poll heard while emulating: notices a wall panel that boots after the search gave up
-    void poll_heard_();
+    // A poll was read: notices a wall panel that boots after the search gave up
+    void poll_heard_(CommandType poll);
 
     Host* host_() { return static_cast<Host*>(this); }
     // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
@@ -252,8 +253,9 @@ protected:
         // since cannot wrap back into the spacing or settle window ~49.7 days later
         uint8_t timing : 1;
     } light_ { };
-    uint8_t panel_window_slots_ { 0 }; // emulation slots until extra_polls_ starts over
-    int8_t extra_polls_ { 0 }; // polls heard less those sent
+    uint8_t own_byte_ { 0 }; // the last poll slot's or queued byte, until its echo is read
+    uint8_t panel_window_slots_ { 0 }; // emulation slots until panel_polls_ starts over
+    uint8_t panel_polls_ { 0 }; // polls read that ratgdo did not send
     DoorPress door_press_ { DoorPress::NONE };
 };
 
