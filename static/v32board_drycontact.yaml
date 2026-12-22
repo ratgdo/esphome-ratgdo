@@ -48,8 +48,6 @@ binary_sensor:
     id: ${id_prefix}_button
     name: "Button"
     entity_category: diagnostic
-    filters:
-      - delayed_on_off: 50ms
 
 switch:
   - platform: ratgdo

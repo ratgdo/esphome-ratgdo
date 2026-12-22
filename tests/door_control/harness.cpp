@@ -1327,6 +1327,7 @@ int dc_dry_const(const char* name)
         { "OBSTRUCTION_PULSES_LOWER_LIMIT", static_cast<int>(OBSTRUCTION_PULSES_LOWER_LIMIT) },
         { "PRESS_MS", static_cast<int>(dry_contact::PRESS_MS) },
         { "PRESS_RELEASE_MS", static_cast<int>(dry_contact::PRESS_RELEASE_MS) },
+        { "WALL_BUTTON_DEBOUNCE_MS", static_cast<int>(dry_contact::WALL_BUTTON_DEBOUNCE_MS) },
     };
     for (const auto& n : NAMED) {
         if (std::strcmp(n.name, name) == 0) {

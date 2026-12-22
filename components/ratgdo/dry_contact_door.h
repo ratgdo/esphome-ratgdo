@@ -3,6 +3,7 @@
 #ifdef PROTOCOL_DRYCONTACT
 
 #include "door_protocol.h"
+#include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 
@@ -18,6 +19,8 @@ static constexpr uint32_t PRESS_MS = 500;
 // a new press only after the line has been low a while (a Genie CM7600IC missed one after 50 ms,
 // and counted it after 100 ms)
 static constexpr uint32_t PRESS_RELEASE_MS = 100;
+// How long the wall button must read the same before it is reported: its contacts bounce
+static constexpr uint32_t WALL_BUTTON_DEBOUNCE_MS = 50;
 
 // The limit switch and door action handling of DryContact, split out so unit tests can build it
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
@@ -37,7 +40,8 @@ public:
     void set_open_limit(bool state) { this->set_limit_(true, state); }
     void set_close_limit(bool state) { this->set_limit_(false, state); }
     void send_door_state();
-    // Reports the wall button from the control line; it changes no door state and sends nothing
+    // Each loop's read of the wall button on the control line: reports it once debounced; it changes
+    // no door state and sends nothing
     void set_wall_button(bool state);
     // Against the learned pulse rate, see dry_contact_door_impl.h
     bool beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake);
@@ -220,6 +224,7 @@ protected:
     float pulse_sum_ { 0 };
     float low_sum_ { 0 }; // of the beam break checks since the latest run of them began
     uint32_t low_history_ { 0 }; // one bit per recent closing check, set for a beam break
+    uint32_t wall_button_changed_ { 0 }; // when the wall button's read last changed
     uint16_t low_checks_ { 0 };
     uint8_t pulse_checks_ { 0 };
     // The action whose press holds the outputs or has just released them (TIMEOUT_DRY_CONTACT_PRESS
@@ -227,7 +232,8 @@ protected:
     DoorAction pressed_ { DoorAction::UNKNOWN };
     // The action waiting for that press to end, UNKNOWN for none
     DoorAction waiting_ { DoorAction::UNKNOWN };
-    // The wall button as last reported
+    // The wall button as last read, and as last reported
+    bool wall_button_read_ { false };
     bool wall_button_ { false };
     // The door state the limits last showed, reported to the parent
     DoorState door_state_ { DoorState::UNKNOWN };
