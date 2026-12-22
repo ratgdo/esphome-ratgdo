@@ -74,10 +74,9 @@ bool DoorEncoder<Host>::report_past_end_(DoorState reported)
 {
     if constexpr (!protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
         const auto& encoder = this->host_()->encoder_;
-        const DoorState shown = *this->host_()->door_state;
-        const bool further = (shown == DoorState::CLOSED && reported == DoorState::CLOSING)
-            || (shown == DoorState::OPEN && reported == DoorState::OPENING);
-        if (further && encoder.calibrated() && !encoder.moving() && encoder.end_here() == shown) {
+        const bool closing = reported == DoorState::CLOSING;
+        if (state_moving(reported) && *this->host_()->door_state == (closing ? DoorState::CLOSED : DoorState::OPEN) && encoder.calibrated() && !encoder.moving()
+            && (closing ? encoder.steps_to_closed() : encoder.steps_to_open()) <= 1) {
             ESP_LOGV(TAG, "Dropping protocol state %s: the door rests at that end", LOG_STR_ARG(DoorState_to_string(reported)));
             return true;
         }
