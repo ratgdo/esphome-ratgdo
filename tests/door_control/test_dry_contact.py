@@ -1075,15 +1075,15 @@ def open_at_rest(d: Door) -> Door:
     "read_ms",
     [
         pytest.param(300, id="while_the_press_holds"),
-        pytest.param(672, id="break_at_550"),
-        pytest.param(712, id="break_10ms_before_the_release"),
+        pytest.param(695, id="break_at_550"),
+        pytest.param(735, id="break_10ms_before_the_release"),
     ],
 )
 def test_obstruction_read_after_the_release_still_calls_off_the_open_run_again(
     dry: Door, read_ms: int
 ) -> None:
     """The beam breaks just before the Open would run again (600 ms after its first press), and
-    obstruction_loop() reads it up to 122 ms later (two checks), after that moment: with a sensor
+    obstruction_loop() counts it as the reversal up to 145 ms later, after that moment: with a sensor
     fitted the second press waits for that read, so the reversal calls it off."""
     opening(dry.obstruction_sensor())
     m = dry.mark()
@@ -1202,11 +1202,11 @@ def test_obstruction_read_after_the_release_still_calls_off_a_waiting_stop(
     dry: Door,
 ) -> None:
     """A Stop waiting for the Close press, the beam breaking 10 ms before that press's release
-    gap ends and read 122 ms later: the Stop waits for the read, and the reversal calls it off."""
+    gap ends and counted 145 ms later: the Stop waits for the read, and the reversal calls it off."""
     dry.durations(10, 10).obstruction_sensor().open_limit(True)
     m = dry.mark()
     dry.close().wait(300).open_limit(False).wait(100).stop()  # 400 ms into the press
-    dry.wait(190 + 122).pin(True)  # the gap ends at 600 ms
+    dry.wait(190 + 145).pin(True)  # the gap ends at 600 ms
     dry.wait(6000).open_limit(True)
     assert pulse_texts(dry, m) == ["tx 1", "tx 0"], dry.trace(m)
     assert dry.states(m) == ["CLOSING", "OPENING", "OPEN"], dry.trace(m)

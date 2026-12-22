@@ -171,11 +171,16 @@ template <typename Host>
 template <typename Door>
 ObstructionState DryContactDoor<Host>::pin_obstruction_state(Door& door, bool obstructed)
 {
+    uint8_t& blocked_ms = door.protocol_.blocked_ms_;
     if (!obstructed) {
+        blocked_ms = 0;
         return ObstructionState::CLEAR;
     }
-    if (*door.obstruction_state != ObstructionState::OBSTRUCTED && closing_(door)) {
-        opener_reversed_(door);
+    if (blocked_ms >= REVERSAL_BREAK_MS && blocked_ms != BREAK_COUNTED) {
+        blocked_ms = BREAK_COUNTED; // once for each break
+        if (closing_(door)) {
+            opener_reversed_(door);
+        }
     }
     return ObstructionState::OBSTRUCTED;
 }

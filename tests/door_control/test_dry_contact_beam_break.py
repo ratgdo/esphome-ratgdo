@@ -739,13 +739,75 @@ def test_a_full_block_mid_hold_without_an_encoder_stays_obstructed(dry: Door) ->
     dry.durations(10, 10).open_limit(True)
     m = dry.mark()
     dry.obstruction_checks(BLOCK * 50, RATE)  # learned at rest
-    dry.open_limit(False).obstruction_checks(500, RATE).obstruction_checks(100, 10)
+    dry.open_limit(False).obstruction_checks(500, RATE).obstruction_checks(200, 10)
     assert dry.state == "OPENING", dry.trace(m)
     dry.obstruction_checks(500, 0, line_high=True).obstruction_checks(1500, 10)
     assert dry.obstructions(m) == ["CLEAR", "OBSTRUCTED"], dry.trace(m)
     dry.obstruction_checks(250, RATE)
     assert dry.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], dry.trace(m)
     assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
+
+
+def beam_reads(d: Door, pulses: Iterable[int]) -> Door:
+    """obstruction_loop()'s checks, one for each pulse count, the line high without pulses."""
+    for count in pulses:
+        d.obstruction_checks(50, count, line_high=True)
+    return d
+
+
+SHORT_LOSSES = [
+    pytest.param([0], id="50ms"),
+    pytest.param([11, 11], id="31ms_over_two_checks"),
+    pytest.param([0, 13], id="60ms"),
+]
+BREAKS = [
+    pytest.param([0, 0], id="100ms"),
+    pytest.param([8, 0, 8], id="100ms_over_three_checks"),
+    pytest.param([11, 0, 5], id="100ms_uneven"),
+]
+
+
+@pytest.mark.parametrize("loss", SHORT_LOSSES)
+def test_a_short_beam_loss_while_closing_is_no_reversal(
+    dry: Door, loss: list[int]
+) -> None:
+    """The beam is lost for less than REVERSAL_BREAK_MS: OBSTRUCTED shows, but the door still reads
+    CLOSING, and a real break later in that close is the opener's reversal."""
+    dry.durations(10, 10).open_limit(True)
+    m = dry.mark()
+    beam_reads(dry, [RATE] * BLOCK)  # learned at rest
+    beam_reads(beam_reads(dry.open_limit(False), [RATE] * 10), loss)
+    beam_reads(dry, [RATE] * 20)
+    assert dry.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], dry.trace(m)
+    assert dry.states(m) == ["CLOSING"], dry.trace(m)
+    beam_reads(dry, [0] * 2)
+    assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
+
+
+@pytest.mark.parametrize("loss", BREAKS)
+def test_a_beam_break_of_100ms_while_closing_is_the_reversal(
+    dry: Door, loss: list[int]
+) -> None:
+    """Someone walks through the beam, however the checks fall on it: the door reads OPENING."""
+    dry.durations(10, 10).open_limit(True)
+    m = dry.mark()
+    beam_reads(dry, [RATE] * BLOCK)  # learned at rest
+    beam_reads(beam_reads(dry.open_limit(False), [RATE] * 10), loss)
+    beam_reads(dry, [RATE] * 5)
+    assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
+
+
+@pytest.mark.parametrize("loss", SHORT_LOSSES)
+def test_a_short_beam_loss_leaves_a_moves_stop_with_an_encoder(
+    dc: Door, loss: list[int]
+) -> None:
+    """The encoder twin, in a move to 20 % the opener carries on with: its STOP still goes out."""
+    dc.durations(10, 10).obstruction_sensor().calibrated(at=50)
+    m = dc.mark()
+    beam_reads(dc, [RATE] * BLOCK)  # learned at rest
+    beam_reads(dc.position(0.2).steps(8, -1, 100), loss)
+    beam_reads(dc, [RATE]).steps(18, -1, 100).wait(1000)
+    assert dc.actions(m) == ["CLOSE", "STOP"], dc.trace(m)
 
 
 def test_a_hold_ends_when_the_beam_clears_before_the_rate_is_learned(dry: Door) -> None:

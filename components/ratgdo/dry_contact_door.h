@@ -19,10 +19,10 @@ static constexpr uint32_t PRESS_MS = 500;
 // and counted it after 100 ms)
 static constexpr uint32_t PRESS_RELEASE_MS = 100;
 // A press due while the door closes, with an obstruction sensor fitted, waits this much longer: a
-// beam break just before it is read by obstruction_loop() up to two checks later (a check comes
-// once more than OBSTRUCTION_CHECK_PERIOD has passed, up to a loop late, and the check under way
-// at the break can still read clear), and the opener's reversal then calls the press off
-static constexpr uint32_t OBSTRUCTION_READ_MS = 150;
+// beam break just before it counts as the opener's reversal once it has lasted REVERSAL_BREAK_MS, at
+// obstruction_loop()'s next check (one comes once more than OBSTRUCTION_CHECK_PERIOD has passed, up
+// to a loop late), and the reversal then calls the press off
+static constexpr uint32_t OBSTRUCTION_READ_MS = 175;
 
 // The limit switch and door action handling of DryContact, split out so unit tests can build it
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
@@ -212,6 +212,10 @@ protected:
     static constexpr uint8_t SLOWER_SENSOR_WINDOW = 30;
     // The longest a reported beam break holds, see beam_break()
     static constexpr uint16_t HOLD_MS = 30000;
+    // How long the beam must be missing while the door closes to count as the opener reversing it: a
+    // shorter loss (a glitch) only shows as an obstruction. Someone walking through breaks it longer
+    static constexpr uint8_t REVERSAL_BREAK_MS = 75;
+    static constexpr uint8_t BREAK_COUNTED = 255; // blocked_ms_: that long was reached
 
     void clear_low_run_()
     {
@@ -260,6 +264,8 @@ protected:
     // How much longer a beam break reported while closing holds (opener_reversed_()); 0: none does
     uint16_t hold_left_ms_ { 0 };
     uint8_t pulse_checks_ { 0 };
+    // How long the beam has been missing since the last clear check, going by the pulses missed
+    uint8_t blocked_ms_ { 0 };
     // The action whose press holds the outputs or has just released them (TIMEOUT_DRY_CONTACT_PRESS
     // pending); UNKNOWN once the line is free
     DoorAction pressed_ { DoorAction::UNKNOWN };
