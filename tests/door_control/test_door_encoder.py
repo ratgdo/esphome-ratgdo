@@ -121,6 +121,77 @@ def test_a_new_report_ends_the_manual_operation(door: Door, state: str) -> None:
     assert not door.manually_operated
 
 
+# A report of a move further into the end the door rests at (#680)
+
+ENDS = [
+    pytest.param(0, "CLOSED", "CLOSING", id="closed"),
+    pytest.param(100, "OPEN", "OPENING", id="open"),
+]
+
+
+@boards(OPENER_REPORTS)
+@pytest.mark.parametrize(("count", "end", "further"), ENDS)
+def test_a_move_past_the_end_the_door_rests_at_is_dropped(
+    door: Door, count: int, end: str, further: str
+) -> None:
+    door.calibrated(at=count).received(end)
+    door.received(further)
+    assert door.state == end
+
+
+@boards(OPENER_REPORTS)
+@pytest.mark.parametrize(("count", "end", "further"), ENDS)
+def test_the_next_real_move_is_shown_after_a_dropped_report(
+    door: Door, count: int, end: str, further: str
+) -> None:
+    door.calibrated(at=count).received(end)
+    door.received(further)
+    away = MOVING[MOVING.index(further) - 1]
+    door.received(away)
+    assert door.state == away
+
+
+@boards(OPENER_REPORTS)
+@pytest.mark.parametrize(("count", "end", "further"), ENDS)
+def test_a_move_further_is_shown_when_the_count_is_not_at_that_end(
+    door: Door, count: int, end: str, further: str
+) -> None:
+    """The opener said the door was at the end, but the encoder has it halfway."""
+    door.calibrated(at=50).received(end)
+    door.received(further)
+    assert door.state == further
+
+
+@boards(OPENER_REPORTS)
+@pytest.mark.parametrize(("count", "end", "further"), ENDS)
+def test_a_move_further_is_shown_before_the_ends_are_learned(
+    door: Door, count: int, end: str, further: str
+) -> None:
+    door.received(end)
+    door.received(further)
+    assert door.state == further
+
+
+@boards(OPENER_REPORTS)
+def test_closing_repeated_after_a_close_leaves_the_door_closed(door: Door) -> None:
+    """The reporter's close: the count stops at the end, then CLOSED once, then CLOSING on every poll."""
+    door.calibrated(at=12, opened=12).received("OPEN").received("CLOSING")
+    door.steps(12, -1, 800).wait(MAX_WAIT_MS)
+    door.received("CLOSED")
+    m = door.mark()
+    for _ in range(10):
+        door.received("CLOSING").wait(1300)
+    assert door.state == "CLOSED", door.trace(m)
+
+
+@boards(OPENER_REPORTS)
+def test_a_turn_back_right_after_leaving_the_end_is_shown(door: Door) -> None:
+    """The count is still within a step of the closed end when the door reverses."""
+    door.calibrated(at=0).received("CLOSED").received("OPENING").steps(1, +1, 300)
+    door.received("CLOSING")
+    assert door.state == "CLOSING"
+
+
 # When a move began and arrived
 
 

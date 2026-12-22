@@ -72,6 +72,18 @@ void DoorEncoder<Host>::setup_encoder_sensor(esphome::sensor::Sensor* s)
 template <typename Host>
 bool DoorEncoder<Host>::report_received_(DoorState door_state)
 {
+    if constexpr (!protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
+        // A door at rest at an end cannot move further that way: some openers keep reporting CLOSING
+        // after CLOSED (#680). Not recorded, so the next real report is still a change
+        const auto& encoder = this->host_()->encoder_;
+        const DoorState shown = *this->host_()->door_state;
+        const bool further = (shown == DoorState::CLOSED && door_state == DoorState::CLOSING)
+            || (shown == DoorState::OPEN && door_state == DoorState::OPENING);
+        if (further && encoder.calibrated() && !encoder.moving() && encoder.end_here() == shown) {
+            ESP_LOGV(TAG, "Dropping protocol state %s: the door rests at that end", LOG_STR_ARG(DoorState_to_string(door_state)));
+            return true;
+        }
+    }
     const bool changed = this->host_()->protocol_door_state_ != door_state;
     this->host_()->protocol_door_state_ = door_state;
 

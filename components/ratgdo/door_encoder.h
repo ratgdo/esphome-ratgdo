@@ -71,7 +71,7 @@ protected:
     // What DoorControl asks, or tells it
     // A door state arrived: records it, and ends the wait for motion and the mark that the door is moved
     // by hand, unless it repeats an old state at rest that the encoder does not show. Returns whether
-    // to drop it: that mark still stands
+    // to drop it: that mark still stands, or the door rests at the end the report has it moving to
     inline bool ESPHOME_ALWAYS_INLINE report_received_(DoorState door_state);
     // For a door state taken at now
     inline MoveTimes ESPHOME_ALWAYS_INLINE move_times_(uint32_t now);
