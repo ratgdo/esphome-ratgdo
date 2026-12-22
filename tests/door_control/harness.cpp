@@ -444,6 +444,7 @@ namespace ratgdo {
 #endif
 
     public:
+        using Protocol = FakeProtocol; // protocol_t (door_encoder.h)
         int stop_on_state { -1 }; // dc_stop_on_state()
         FakeHost()
         {
