@@ -539,7 +539,7 @@ protected:
 #ifdef USE_ESP8266
     uart::UARTComponent* uart_ { nullptr };
 #endif
-    InternalGPIOPin* input_obst_pin_;
+    InternalGPIOPin* input_obst_pin_ { nullptr }; // null with input_obst_pin: none
 #ifdef PROTOCOL_DRYCONTACT
     esphome::binary_sensor::BinarySensor* dry_contact_open_sensor_;
     esphome::binary_sensor::BinarySensor* dry_contact_close_sensor_;
