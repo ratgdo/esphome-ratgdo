@@ -535,7 +535,7 @@ class Door:
         *,
         reverse: bool | None = None,
     ) -> Door:
-        """Boot with this saved calibration, as set_encoder_sensor() and sync() restore it.
+        """Boot with this saved calibration, as setup_encoder_sensor() and sync() restore it.
         reverse: the direction Security+ 2.0 saved with it, None for none (a calibration saved
         before directions were)."""
         saved_min = int(min_cal)

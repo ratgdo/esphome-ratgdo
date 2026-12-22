@@ -1342,7 +1342,7 @@ static esphome::ratgdo::RATGDOEncoderSettings settings(int min, int max, int las
     return { static_cast<int16_t>(min), static_cast<int16_t>(max), static_cast<int16_t>(last),
         static_cast<uint8_t>(min_cal), static_cast<uint8_t>(max_cal) };
 }
-// Calibration as set_encoder_sensor() loads it from flash
+// Calibration as setup_encoder_sensor() loads it from flash
 void dc_load_calibration(FakeHost* h, int min, int max, int last, int min_cal, int max_cal)
 {
     h->encoder_calibration_loaded(settings(min, max, last, min_cal, max_cal));

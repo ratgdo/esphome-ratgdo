@@ -281,7 +281,10 @@ public:
 
 #ifdef RATGDO_USE_ENCODER
     // encoder methods
+    // From the generated code, with encoder_sensor on the hub; loads nothing
     void set_encoder_sensor(esphome::sensor::Sensor* s);
+    // From the encoder sensor's setup(), in every build with an encoder: loads the saved calibration
+    void setup_encoder_sensor(esphome::sensor::Sensor* s);
     void set_reverse_encoder(bool r) { this->encoder_.set_reversed(r); }
     void set_encoder_pin_a(InternalGPIOPin* pin) { this->encoder_input_.set_pin_a(pin); }
     void set_encoder_pin_b(InternalGPIOPin* pin) { this->encoder_input_.set_pin_b(pin); }

@@ -483,11 +483,26 @@ void RATGDOComponent::set_ttc_limit_option(size_t index)
 #endif // PROTOCOL_SECPLUSV2
 
 #ifdef RATGDO_USE_ENCODER
+// Each call takes a slot of its own on ESP8266
+static ESPPreferenceObject make_encoder_preference()
+{
+    return global_preferences->make_preference<RATGDOEncoderSettings>(fnv1_hash("ratgdo_encoder"));
+}
+
 void RATGDOComponent::set_encoder_sensor(esphome::sensor::Sensor* s)
 {
     encoder_sensor_ = s;
+    // Only to take its slot, so that no value saved after it moves. Saves go to setup_encoder_sensor()'s
+    // preference, so this one is never loaded: from ESPHome 2027.1.0 a load looks for the value in every
+    // slot and moves it to its own, which would leave an old copy here for a later update to find
+    make_encoder_preference();
+}
+
+void RATGDOComponent::setup_encoder_sensor(esphome::sensor::Sensor* s)
+{
+    encoder_sensor_ = s;
     encoder_.set_first_update(); // sync() has the saved count to check and publish
-    encoder_pref_ = global_preferences->make_preference<RATGDOEncoderSettings>(fnv1_hash("ratgdo_encoder"));
+    encoder_pref_ = make_encoder_preference();
     RATGDOEncoderSettings saved;
     if (encoder_pref_.load(&saved)) {
         this->encoder_calibration_loaded(saved);
