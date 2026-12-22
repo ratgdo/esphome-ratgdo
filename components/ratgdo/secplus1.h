@@ -15,6 +15,7 @@
 #include "observable.h"
 #include "ratgdo_state.h"
 #include "secplus1_door.h"
+#include "secplus1_receive.h"
 #include "secplus1_transmit.h"
 
 namespace esphome::ratgdo {
@@ -23,11 +24,9 @@ class RATGDOComponent;
 
 namespace esphome::ratgdo::secplus1 {
 
-static const uint8_t RX_LENGTH = 2;
-typedef uint8_t RxPacket[RX_LENGTH];
-
-class Secplus1 final : public Secplus1Door<Secplus1>, public Secplus1Transmit<Secplus1> {
+class Secplus1 final : public Secplus1Door<Secplus1>, public Secplus1Receive<Secplus1>, public Secplus1Transmit<Secplus1> {
     friend class Secplus1Door<Secplus1>;
+    friend class Secplus1Receive<Secplus1>;
     friend class Secplus1Transmit<Secplus1>;
 
 public:
@@ -48,23 +47,10 @@ public:
     void set_discrete_controls(bool discrete) { }
 
 protected:
-    optional<RxCommand> read_command();
-    // rx_packet_ is complete: decodes it, ready for the next one. Inline: read_command() ends one in
-    // three places, and the compiler shares their code
-    inline optional<RxCommand> ESPHOME_ALWAYS_INLINE end_rx_packet_();
-    // These bytes come with no second byte
-    static bool is_one_byte_packet_(uint8_t byte) { return byte == 0x37 || (byte >= 0x30 && byte <= 0x35); }
-    // Ends a packet that is_one_byte_packet_(): its second byte is stored as 0
-    inline optional<RxCommand> ESPHOME_ALWAYS_INLINE end_one_byte_packet_();
-
     void print_rx_packet(const RxPacket& packet) const;
     optional<RxCommand> decode_packet(const RxPacket& packet) const;
 
     void transmit_byte(uint32_t value);
-#ifdef USE_ESP8266
-    bool is_echo_(uint8_t ser_byte);
-#endif
-
     // Two 1-byte members first: they fill the padding after Secplus1Door's light fields
     WallPanelEmulationState wall_panel_emulation_state_ { WallPanelEmulationState::WAITING };
     struct {
