@@ -146,7 +146,8 @@ jobs:
           echo "Changes made:"
           git diff --color=always
       - name: Put the release number in the firmware
-        # The same number the release job tags
+        # The same number the release job tags. This writes static/ through the symlinks; the
+        # consolidate job checks out again, so the YAMLs published for download stay as they are
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           RELEASE: ${{ github.run_number }}
