@@ -131,6 +131,16 @@ ENCODER_ONLY = {
     "dc_enc_min_cal",
     "dc_enc_max_cal",
     "dc_manually_operated",
+    "et_new",
+    "et_free",
+    "et_set_reverse",
+    "et_step",
+    "et_end_move",
+    "et_moving",
+    "et_moving_at",
+    "et_steady",
+    "et_opening",
+    "et_stopped_wait_ms",
 }
 
 
@@ -305,6 +315,16 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_enc_min_cal": ([h], ctypes.c_int),
         "dc_enc_max_cal": ([h], ctypes.c_int),
         "dc_manually_operated": ([h], ctypes.c_int),
+        "et_new": ([], h),
+        "et_free": ([h], None),
+        "et_set_reverse": ([h, ctypes.c_int], None),
+        "et_step": ([h, ctypes.c_int, ctypes.c_uint32], ctypes.c_int),
+        "et_end_move": ([h], ctypes.c_int),
+        "et_moving": ([h], ctypes.c_int),
+        "et_moving_at": ([h, ctypes.c_uint32], ctypes.c_int),
+        "et_steady": ([h], ctypes.c_int),
+        "et_opening": ([h], ctypes.c_int),
+        "et_stopped_wait_ms": ([h], ctypes.c_uint32),
     }
     flags = VARIANTS[variant]
     absent = set()

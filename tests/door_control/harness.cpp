@@ -1304,5 +1304,18 @@ int dc_enc_last(FakeHost* h) { return h->encoder_.last; }
 int dc_enc_min_cal(FakeHost* h) { return h->encoder_.min_cal; }
 int dc_enc_max_cal(FakeHost* h) { return h->encoder_.max_cal; }
 int dc_manually_operated(FakeHost* h) { return static_cast<int>(*h->manually_operated_state); }
+
+// An EncoderTracker on its own, for test_encoder_tracker.py
+using esphome::ratgdo::EncoderTracker;
+EncoderTracker* et_new() { return new EncoderTracker(); }
+void et_free(EncoderTracker* t) { delete t; }
+void et_set_reverse(EncoderTracker* t, int reverse) { t->reverse = reverse; }
+int et_step(EncoderTracker* t, int steps, uint32_t now) { return t->step(static_cast<int16_t>(steps), now); }
+int et_end_move(EncoderTracker* t) { return t->end_move(); }
+int et_moving(EncoderTracker* t) { return t->moving(); }
+int et_moving_at(EncoderTracker* t, uint32_t now) { return t->moving_at(now); }
+int et_steady(EncoderTracker* t) { return t->steady(); }
+int et_opening(EncoderTracker* t) { return t->opening(); }
+uint32_t et_stopped_wait_ms(EncoderTracker* t) { return t->stopped_wait_ms(); }
 #endif
 }
