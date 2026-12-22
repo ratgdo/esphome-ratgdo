@@ -853,6 +853,10 @@ class Door:
             raise ValueError(msg)
         return self._call(self.lib.dc_sp2_arrive, command_type, nibble, byte1, byte2)
 
+    def battery(self, byte1: int) -> Door:
+        """Security+ 2.0: a BATTERY_STATUS packet, the state in byte1 (0x06 charging, 0x08 full)."""
+        return self.sp2_arrive(BATTERY_STATUS, 0, byte1)
+
     def ttc_state(self, byte1: int) -> Door:
         """Security+ 2.0: a TTC_STATE packet, the state in byte1 (0x02 counting, 0x0a holding)."""
         return self.sp2_arrive(TTC_STATE, 0, byte1)
@@ -1083,6 +1087,7 @@ CLEAR_PAIRED_DEVICES = 0x30D
 TTC_SET_LIMIT = 0x402
 GET_OPENINGS = 0x48B
 GET_BATTERY = 0x09C
+BATTERY_STATUS = 0x09D
 TTC_GET_STATE = 0x0A0
 TTC_ACTION = 0x408
 TTC_STATE = 0x0A1
@@ -1090,7 +1095,14 @@ TTC_LIMIT = 0x401
 TTC_COUNTDOWN = 0x40A
 # The types Door.sp2_arrive() accepts: those the harness passes on as Secplus2 would
 SP2_ARRIVE_TYPES = frozenset(
-    {TTC_STATE, TTC_LIMIT, TTC_COUNTDOWN, TTC_SET_LIMIT, TTC_GET_STATE}
+    {
+        BATTERY_STATUS,
+        TTC_STATE,
+        TTC_LIMIT,
+        TTC_COUNTDOWN,
+        TTC_SET_LIMIT,
+        TTC_GET_STATE,
+    }
 )
 # TtcState (ratgdo_state.h), the byte1 of a TTC_STATE packet
 TTC_ENABLED_COUNTING = 0x02
@@ -1108,6 +1120,8 @@ TTC_WALL_CONTROL_ACK = 0x01
 TTC_RELAYED_QUERY_MS = 500
 # ratgdo answers the opener's auto close check this long after it
 TTC_ANSWER_DELAY_MS = 300
+# How long the opener reports Charging before it shows (Secplus2Door)
+BATTERY_CHARGING_SHOWN_MS = 60000
 # Counting taken from a countdown is read back this long after it or the check
 TTC_COUNTING_CHECK_MS = TTC_ANSWER_DELAY_MS + TTC_RELAYED_QUERY_MS
 # A check left unanswered this soon after a countdown warns
@@ -1135,6 +1149,7 @@ SP2_CONSTANTS = {
     "TTC_SET_LIMIT": TTC_SET_LIMIT,
     "GET_OPENINGS": GET_OPENINGS,
     "GET_BATTERY": GET_BATTERY,
+    "BATTERY_STATUS": BATTERY_STATUS,
     "TTC_GET_STATE": TTC_GET_STATE,
     "TTC_ACTION": TTC_ACTION,
     "TTC_STATE": TTC_STATE,
@@ -1149,6 +1164,7 @@ SP2_CONSTANTS = {
     "TTC_CLOSING_ALERT": TTC_CLOSING_ALERT,
     "TTC_WALL_CONTROL_ACK": TTC_WALL_CONTROL_ACK,
     "TTC_RELAYED_QUERY_MS": TTC_RELAYED_QUERY_MS,
+    "BATTERY_CHARGING_SHOWN_MS": BATTERY_CHARGING_SHOWN_MS,
     "TTC_ANSWER_DELAY_MS": TTC_ANSWER_DELAY_MS,
     "TTC_COUNTING_CHECK_MS": TTC_COUNTING_CHECK_MS,
     "TTC_COUNTDOWN_RECENT_MS": TTC_COUNTDOWN_RECENT_MS,

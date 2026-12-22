@@ -112,6 +112,9 @@ public:
     static constexpr uint16_t LINE_BUSY_WARN_MS = 10000;
     // A sync query unanswered this long counts as unanswered: the opener answers in about 1.1 s
     static constexpr uint16_t SYNC_ANSWER_WAIT_MS = 1500;
+    // How long the opener has to report Charging before it shows, see battery_received(): longer than
+    // a top-up of a full battery (21 s at most), far shorter than a charge (30 and 48 min seen)
+    static constexpr uint32_t BATTERY_CHARGING_SHOWN_MS = 60000;
     // Codes that can go out between two flash saves of the counter (flash_write_interval 1min)
     static constexpr uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
 
@@ -160,6 +163,12 @@ protected:
     void status_received(const Command& cmd);
     // An OPENINGS or PAIRED_DEVICES reply, which a sync waits for
     void count_received(const Command& cmd);
+    // A BATTERY_STATUS packet's state byte. Charging is there to show that the battery was used, as in
+    // a power cut, but an opener also reports it while it tops up a full battery: seen for 14 to 21 s
+    // about every 10 minutes, some 135 times a day. So it shows only once it has lasted
+    // BATTERY_CHARGING_SHOWN_MS, and what showed before stays until then (Unknown after a restart).
+    // Every other state shows at once
+    void battery_received(uint8_t value);
 
     // The only way a command goes out
     void queue_command(const Command& cmd);
@@ -241,6 +250,7 @@ protected:
         bool sync_settled : 1; // this sync got a reply or moved the rolling code on: no jump now
         bool collision_logged : 1; // this wait for the line logged its first collision
         ClosedMark closed_mark : 2; // the door was seen leaving CLOSED, or not
+        bool battery_charging : 1; // the opener's last battery report was Charging, shown yet or not
     };
     static_assert(sizeof(DoorFlags) == 2, "DoorFlags packs into two bytes");
 

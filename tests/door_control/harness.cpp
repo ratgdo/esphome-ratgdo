@@ -137,6 +137,7 @@ namespace ratgdo {
             TIMEOUT_TTC_QUERY,
             TIMEOUT_TTC_ANSWER,
             TIMEOUT_TTC_COUNTING_CHECK,
+            TIMEOUT_BATTERY_CHARGING,
             TIMEOUT_DRY_CONTACT_PRESS,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
@@ -176,6 +177,8 @@ namespace ratgdo {
             return "ttc_answer";
         case TIMEOUT_TTC_COUNTING_CHECK:
             return "ttc_counting_check";
+        case TIMEOUT_BATTERY_CHARGING:
+            return "battery_charging";
         case TIMEOUT_DRY_CONTACT_PRESS:
             return "dry_contact_press";
         default:
@@ -317,6 +320,8 @@ namespace ratgdo {
         using secplus2::Secplus2Receive<FakeProtocol>::read_command;
         using Door = secplus2::Secplus2Door<FakeProtocol>;
         using Ttc = secplus2::Secplus2Ttc<FakeProtocol>;
+        using Door::BATTERY_CHARGING_SHOWN_MS;
+        using Door::battery_received;
         using Door::count_received;
         using Door::has_queued_packet;
         using Door::queue_command;
@@ -360,6 +365,9 @@ namespace ratgdo {
             case secplus2::CommandType::OPENINGS:
             case secplus2::CommandType::PAIRED_DEVICES:
                 this->count_received(cmd);
+                break;
+            case secplus2::CommandType::BATTERY_STATUS:
+                this->battery_received(cmd.byte1);
                 break;
             case secplus2::CommandType::TTC_STATE:
             case secplus2::CommandType::TTC_LIMIT:
@@ -750,6 +758,7 @@ namespace ratgdo {
             event("received ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
             this->ttc_state = s;
         }
+        void received(BatteryState s) { event("received battery %s", BatteryState_to_string(s)); }
         void received(TtcLimit l) { this->ttc_limit = l.seconds; }
         void received(TtcCountdown c) { this->ttc_countdown = c.seconds; }
         void received(PairedDeviceCount pdc)
@@ -1144,12 +1153,14 @@ int dc_const(const char* name)
         { "CLEAR_PAIRED_DEVICES", static_cast<int>(CommandType::CLEAR_PAIRED_DEVICES) },
         { "TTC_SET_LIMIT", static_cast<int>(CommandType::TTC_SET_LIMIT) },
         { "GET_BATTERY", static_cast<int>(CommandType::GET_BATTERY) },
+        { "BATTERY_STATUS", static_cast<int>(CommandType::BATTERY_STATUS) },
         { "GET_OPENINGS", static_cast<int>(CommandType::GET_OPENINGS) },
         { "TTC_GET_STATE", static_cast<int>(CommandType::TTC_GET_STATE) },
         { "TTC_ACTION", static_cast<int>(CommandType::TTC_ACTION) },
         { "TTC_STATE", static_cast<int>(CommandType::TTC_STATE) },
         { "TTC_WALL_CONTROL_ACK", static_cast<int>(TTC_WALL_CONTROL_ACK) },
         { "TTC_RELAYED_QUERY_MS", static_cast<int>(TTC_RELAYED_QUERY_MS) },
+        { "BATTERY_CHARGING_SHOWN_MS", static_cast<int>(FakeProtocol::BATTERY_CHARGING_SHOWN_MS) },
         { "TTC_ANSWER_DELAY_MS", static_cast<int>(TTC_ANSWER_DELAY_MS) },
         { "TTC_COUNTING_CHECK_MS", static_cast<int>(TTC_COUNTING_CHECK_MS) },
         { "TTC_COUNTDOWN_RECENT_MS", static_cast<int>(TTC_COUNTDOWN_RECENT_MS) },

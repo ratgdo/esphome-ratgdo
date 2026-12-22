@@ -275,6 +275,31 @@ void Secplus2Door<Host>::count_received(const Command& cmd)
 }
 
 template <typename Host>
+void Secplus2Door<Host>::battery_received(uint8_t value)
+{
+    const BatteryState state = to_BatteryState(value, BatteryState::UNKNOWN);
+    auto* ratgdo = this->parent_();
+    const bool was_charging = this->door_flags_.battery_charging;
+    this->door_flags_.battery_charging = state == BatteryState::CHARGING;
+    if (state == BatteryState::CHARGING) {
+        if (was_charging) {
+            // The wait goes on: wall controls ask for the battery whenever someone walks by
+            return;
+        }
+        ESP_LOGD(TAG, "Battery charging, shown if it lasts");
+        ratgdo->set_timeout(scheduler_ids::TIMEOUT_BATTERY_CHARGING, BATTERY_CHARGING_SHOWN_MS,
+            [ratgdo] { ratgdo->received(BatteryState::CHARGING); });
+        return;
+    }
+    if (state == BatteryState::UNKNOWN) {
+        // One opener sends 0x02 before 0x01; what it means, and what a low or worn out battery sends, is not known yet
+        ESP_LOGD(TAG, "Battery state 0x%02X is not known", value);
+    }
+    ratgdo->cancel_timeout(scheduler_ids::TIMEOUT_BATTERY_CHARGING);
+    ratgdo->received(state);
+}
+
+template <typename Host>
 bool Secplus2Door<Host>::send_due_(Command& cmd, uint8_t& intent)
 {
     if (cmd.type() == CommandType::DOOR_ACTION) {

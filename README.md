@@ -92,7 +92,7 @@ On a v2.0 board with an ESP8266, some wall panels [lose their clock or pairing](
 | Auto close | ✓ | | |
 | Learn mode, paired devices | ✓ | | |
 | Openings counter, motor | ✓ | | |
-| Backup battery state, if the opener has one | ✓ | | |
+| [Backup battery](#backup-battery) state | ✓ | | |
 
 What each entity does is described in the [web UI guide](https://ratgdo.github.io/esphome-ratgdo/webui_documentation.html).
 
@@ -114,6 +114,20 @@ There is no way to tell whether your opener supports it until the ratgdo is conn
 
 > [!WARNING]
 > Auto close moves the door with nobody there. Check that the obstruction sensors work before you turn it on.
+
+## Backup battery
+
+**Opener battery** shows the state of a Security+ 2.0 opener's own backup battery. Openers report a state, not a percentage.
+
+| State | Meaning |
+|---|---|
+| `Full` | The battery is charged. |
+| `Charging` | The battery is recharging after it was used, for example in a power cut. |
+| `No battery` | No battery is fitted, or it is so dead that the opener no longer sees it. |
+| `Unknown` | The opener has not reported its battery, or sent a state that is not known yet. |
+
+- `Charging` shows once the opener has been charging for a minute. Openers also top up a full battery for about 20 seconds every 10 minutes or so; that leaves the state at `Full`.
+- What an opener reports for a battery that is weak but not dead is not known yet. If yours shows something that doesn't fit, please add it to [this issue](https://github.com/ratgdo/esphome-ratgdo/issues/85).
 
 ## ratgdo encoder
 
