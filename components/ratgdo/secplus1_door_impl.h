@@ -75,22 +75,12 @@ void Secplus1Door<Host>::drop_sequence()
 }
 
 template <typename Host>
-void Secplus1Door<Host>::door_press_skipped()
-{
-    const DoorState state = this->host_()->door_state;
-    if (state == DoorState::OPENING) {
-        this->drop_sequence(); // the toggle still waiting may be a Stop's
-    } else {
-        this->call_off_sequence_(state);
-    }
-}
-
-template <typename Host>
 void Secplus1Door<Host>::call_off_sequence_(DoorState state)
 {
     const bool sequence = this->host_()->on_door_state_.count();
     this->drop_sequence();
-    if (this->host_()->maybe_door_state == state && this->door_press_ != DoorPress::NONE) {
+    // At OPENING the toggle still waiting may be a Stop's
+    if (state != DoorState::OPENING && this->host_()->maybe_door_state == state && this->door_press_ != DoorPress::NONE) {
         this->door_press_ = DoorPress::CANCELLED;
     } else if (sequence && state == DoorState::CLOSING) {
         // A toggle not called off may open the door: one stopped on its way down, or one that is
@@ -119,18 +109,19 @@ void Secplus1Door<Host>::door_action(DoorAction action)
         return;
     }
     this->drop_sequence();
-    // A new command calls off a Toggle not sent yet, and a second Toggle is no more than that. If the
-    // command needs a press, toggle_door() sends that one after all
-    const bool toggle_waits = this->door_press_ == DoorPress::TOGGLE;
-    if (toggle_waits) {
+    // The last command wins: it calls off a press not sent yet, which toggle_door() sends after all if
+    // the new command needs one. A second Toggle only calls off the first
+    const bool second_toggle = action == DoorAction::TOGGLE && this->door_press_ == DoorPress::TOGGLE;
+    if (this->door_press_ != DoorPress::NONE) {
         this->door_press_ = DoorPress::CANCELLED;
+    }
+    if (second_toggle) {
+        return;
     }
 
     if (action == DoorAction::TOGGLE) {
-        if (!toggle_waits) {
-            this->toggle_door();
-            this->door_press_ = DoorPress::TOGGLE;
-        }
+        this->toggle_door();
+        this->door_press_ = DoorPress::TOGGLE;
     } else if (action == DoorAction::OPEN) {
         if (closing_or_closed(this->host_()->door_state)) {
             this->toggle_door();
@@ -334,22 +325,29 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
 }
 
 template <typename Host>
-bool Secplus1Door<Host>::on_send(CommandType cmd)
+bool Secplus1Door<Host>::take_cancelled(CommandType cmd)
+{
+    if (cmd == CommandType::TOGGLE_DOOR_PRESS && this->door_press_ == DoorPress::CANCELLED) {
+        this->door_press_ = DoorPress::NONE;
+        return true;
+    }
+    if (cmd == CommandType::TOGGLE_LIGHT_PRESS && this->light_.press_cancelled) {
+        this->light_.press_queued = false;
+        this->light_.press_cancelled = false;
+        return true;
+    }
+    return false;
+}
+
+template <typename Host>
+void Secplus1Door<Host>::on_send(CommandType cmd)
 {
     if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
-        const bool cancelled = this->door_press_ == DoorPress::CANCELLED;
         this->door_press_ = DoorPress::NONE;
-        if (cancelled) {
-            return false;
-        }
     }
     bool light_press = cmd == CommandType::TOGGLE_LIGHT_PRESS;
     if (light_press) {
         this->light_.press_queued = false;
-        if (this->light_.press_cancelled) {
-            this->light_.press_cancelled = false;
-            return false;
-        }
         this->light_.releases_due = LIGHT_RELEASES;
     } else if (cmd == CommandType::TOGGLE_LIGHT_RELEASE && this->light_.releases_due != 0) {
         this->light_.releases_due--;
@@ -365,7 +363,6 @@ bool Secplus1Door<Host>::on_send(CommandType cmd)
         this->light_.byte_sent = true;
         this->light_.timing = true;
     }
-    return true;
 }
 
 template <typename Host>
@@ -397,8 +394,7 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
             // The opener's answer from before no longer comes every cycle
             this->drop_opener_obstruction(*this->parent_());
         }
-        this->host_()->settle_front_();
-        auto cmd = this->host_()->pending_tx();
+        auto cmd = this->host_()->settle_front_();
         if (cmd && cmd.value() == CommandType::TOGGLE_LOCK_PRESS) {
             this->host_()->do_transmit_if_pending();
         } else {

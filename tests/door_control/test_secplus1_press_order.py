@@ -130,6 +130,28 @@ def test_command_the_door_already_meets_calls_off_an_unsent_toggle(
     assert _presses(sp1, m) == [], sp1.trace(m)
 
 
+@pytest.mark.parametrize(
+    ("state", "first", "last"),
+    [("OPEN", Door.close, Door.open), ("CLOSED", Door.open, Door.close)],
+    ids=["close-open", "open-close"],
+)
+def test_command_the_door_already_meets_calls_off_the_opposite_one(
+    sp1: Door, state: str, first: Callable[[Door], Door], last: Callable[[Door], Door]
+) -> None:
+    sp1.opener(state)
+    m = sp1.mark()
+    last(first(sp1).run(100, busy=True)).run(5000)
+    assert _presses(sp1, m) == [], sp1.trace(m)
+
+
+def test_open_calls_off_a_close_waiting_for_a_release(sp1: Door) -> None:
+    """The Toggle is out; the Close behind it waits, and the door still reads OPEN."""
+    sp1.opener("OPEN")
+    m = sp1.mark()
+    sp1.toggle().run(100).close().run(100).open().run(5000)
+    assert _presses(sp1, m) == [DOOR_PRESS, DOOR_RELEASE], sp1.trace(m)
+
+
 def test_open_after_an_unsent_toggle_opens_the_door(sp1: Door) -> None:
     sp1.opener("CLOSED")
     m = sp1.mark()
