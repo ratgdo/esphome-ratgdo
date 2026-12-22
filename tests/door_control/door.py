@@ -531,6 +531,8 @@ class Door:
         self.h = lib.dc_new()
         self.events: list[Event] = []
         self.state_names = state_names(lib)
+        # +1 when a step toward open counts up, -1 with Encoder Reverse on (reverse_counting())
+        self.open_sign = 1
 
     def close_handle(self) -> None:
         self.lib.dc_free(self.h)
@@ -593,6 +595,12 @@ class Door:
         self.lib.dc_set_obstruction_detected(self.h, 1)
         return self
 
+    def reverse_counting(self) -> Door:
+        """Encoder Reverse on, for an encoder fitted the other way round: it counts down toward
+        open. steps() and soft_stop() still take +1 for open, -1 for close."""
+        self.open_sign = -1
+        return self.reverse()
+
     def reverse(self, on: bool = True) -> Door:
         self.lib.dc_set_reverse(self.h, int(on))
         return self
@@ -617,7 +625,7 @@ class Door:
         for i in range(n):
             if i:
                 self.wait(gap)
-            self._call(self.lib.dc_step, direction)
+            self._call(self.lib.dc_step, direction * self.open_sign)
         return self
 
     def soft_stop_steps(self, n: int, direction: int) -> Door:
@@ -1190,11 +1198,21 @@ OBSTRUCTION_PULSES_LOWER_LIMIT = 3  # a check with no more pulses does not read 
 # output then stays low before the next
 PRESS_MS = 500
 PRESS_RELEASE_MS = 100
+# How long a press due while the door closes waits, with an obstruction sensor fitted, for
+# obstruction_loop() to read a beam break from just before it
+OBSTRUCTION_READ_MS = 150
+# The longest a reported beam break holds (DryContactDoor::HOLD_MS)
+HOLD_MS = 30000
+# How long the beam must be missing while closing to count as the opener's reversal
+REVERSAL_BREAK_MS = 75
 DRY_CONSTANTS = {
     "PULSE_AVERAGE_CHECKS": PULSE_AVERAGE_CHECKS,
     "OBSTRUCTION_PULSES_LOWER_LIMIT": OBSTRUCTION_PULSES_LOWER_LIMIT,
     "PRESS_MS": PRESS_MS,
     "PRESS_RELEASE_MS": PRESS_RELEASE_MS,
+    "OBSTRUCTION_READ_MS": OBSTRUCTION_READ_MS,
+    "HOLD_MS": HOLD_MS,
+    "REVERSAL_BREAK_MS": REVERSAL_BREAK_MS,
 }
 # A sensor's pulses per 50 ms check, as measured on a Genie sensor (a test value, not a constant)
 OBSTRUCTION_RATE = 16

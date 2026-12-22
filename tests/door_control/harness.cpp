@@ -292,6 +292,10 @@ namespace ratgdo {
     struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
         friend class dry_contact::DryContactDoor<FakeProtocol>;
         using dry_contact::DryContactDoor<FakeProtocol>::PULSE_AVERAGE_CHECKS;
+        using dry_contact::DryContactDoor<FakeProtocol>::HOLD_MS;
+        using dry_contact::DryContactDoor<FakeProtocol>::REVERSAL_BREAK_MS;
+        using dry_contact::DryContactDoor<FakeProtocol>::BREAK_COUNTED;
+        using dry_contact::DryContactDoor<FakeProtocol>::blocked_ms_;
 #ifndef RATGDO_USE_ENCODER
         using dry_contact::DryContactDoor<FakeProtocol>::stop_reverses_while_closing_;
 #endif
@@ -1036,8 +1040,18 @@ void dc_received(FakeHost* h, int state)
 {
     h->received(static_cast<DoorState>(state));
 }
-// A beam pin reading, as obstruction_loop() passes it on
-void dc_pin_obstruction(FakeHost* h, int obstructed) { h->pin_obstruction(obstructed); }
+// A beam pin reading, as obstruction_loop() passes it on; on dry contact a broken one comes once the
+// beam has been missing long enough to count as the opener's reversal
+void dc_pin_obstruction(FakeHost* h, int obstructed)
+{
+#ifdef PROTOCOL_DRYCONTACT
+    using esphome::ratgdo::FakeProtocol;
+    if (obstructed && h->protocol_.blocked_ms_ != FakeProtocol::BREAK_COUNTED) {
+        h->protocol_.blocked_ms_ = FakeProtocol::REVERSAL_BREAK_MS;
+    }
+#endif
+    h->pin_obstruction(obstructed);
+}
 // One obstruction check, as obstruction_loop() makes it every 50 ms: line_high is what the line
 // reads when no pulse came. Whether the sensor read asleep
 int dc_obstruction_check(FakeHost* h, uint32_t pulses, uint32_t elapsed_ms, int awake, int line_high)
@@ -1352,6 +1366,9 @@ int dc_dry_const(const char* name)
         { "OBSTRUCTION_PULSES_LOWER_LIMIT", static_cast<int>(OBSTRUCTION_PULSES_LOWER_LIMIT) },
         { "PRESS_MS", static_cast<int>(dry_contact::PRESS_MS) },
         { "PRESS_RELEASE_MS", static_cast<int>(dry_contact::PRESS_RELEASE_MS) },
+        { "OBSTRUCTION_READ_MS", static_cast<int>(dry_contact::OBSTRUCTION_READ_MS) },
+        { "HOLD_MS", FakeProtocol::HOLD_MS },
+        { "REVERSAL_BREAK_MS", FakeProtocol::REVERSAL_BREAK_MS },
     };
     for (const auto& n : NAMED) {
         if (std::strcmp(n.name, name) == 0) {
