@@ -79,6 +79,19 @@ def test_kind(b, expected):
     assert fd.kind(["movi\ta4, 0x167", "ret.n"], b) == expected
 
 
+@pytest.mark.parametrize(
+    ("b", "expected"),
+    [
+        (["l32i\ta3, a2, 64", "s8i\ta4, a2, 8"], "offsets (+4)"),
+        (["l32i\ta3, a2, 64", "s8i\ta4, a2, 9"], "offsets (+1, +4)"),
+        (["l32i\ta3, a5, 64", "s8i\ta4, a2, 8"], "code (2 lines)"),  # another object
+        (["l16ui\ta3, a2, 64", "s8i\ta4, a2, 8"], "code (2 lines)"),  # another size
+    ],
+)
+def test_a_moved_member_shows_as_an_offset_shift(b, expected):
+    assert fd.kind(["l32i.n\ta3, a2, 60", "s8i\ta4, a2, 8"], b) == expected
+
+
 def test_a_load_moved_across_a_call_is_code():
     a = ["movi\ta2, 1", "call0\t0 <emit>", "nop.n"]
     b = ["call0\t0 <emit>", "movi\ta2, 1", "nop.n"]
@@ -155,3 +168,12 @@ def test_component_objects(tmp_path):
 def test_no_objects_is_an_error(tmp_path):
     with pytest.raises(SystemExit):
         fd.component_objects(tmp_path)
+
+
+def test_a_function_moved_to_another_file_is_compared_with_its_old_copy():
+    a = {("ratgdo.cpp", "f"): ["ret.n"], ("ratgdo.cpp", "g"): ["ret.n"]}
+    b = {("dry_contact.cpp", "f"): ["nop.n"], ("ratgdo.cpp", "g"): ["ret.n"]}
+    assert fd.pair_moved_files(a, b) == {("ratgdo.cpp", "f"): ("dry_contact.cpp", "f")}
+    # in two files of B: no way to say which one is its copy
+    b["secplus1.cpp", "f"] = ["ret.n"]
+    assert fd.pair_moved_files(a, b) == {}

@@ -1,6 +1,7 @@
 #pragma once
 // Test-only fake Security+ 2.0 opener: hears ratgdo's wireline packets and answers as an opener does.
 #include "esphome/core/component.h"
+#include "esphome/core/preferences.h"
 #include <cstdint>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -40,6 +41,12 @@ enum TtcState : uint8_t { TTC_COUNTING = 0x02,
     TTC_HOLDING = 0x0a,
     TTC_CLOSING_ALERT = 0x0b,
     TTC_READY = 0x0c };
+
+struct SavedDoor {
+    int32_t pos_ms;
+    uint32_t door;
+    int32_t last_dir;
+};
 
 class FakeSecplus2 : public Component {
 public:
@@ -106,6 +113,7 @@ protected:
     bool line_busy_();
     int32_t pos_now_();
     void apply_door_(uint8_t door);
+    void save_door_();
 
     int tx_ { 22 };
     int rx_ { 21 };
@@ -113,6 +121,7 @@ protected:
     uint32_t rolling_ { 0x2000 };
     // the door
     uint8_t door_ { 2 };
+    ESPPreferenceObject door_pref_; // the last door at rest, so a reset does not close it
     uint8_t light_ { 1 };
     uint8_t lock_ { 0 };
     uint16_t openings_ { 900 };

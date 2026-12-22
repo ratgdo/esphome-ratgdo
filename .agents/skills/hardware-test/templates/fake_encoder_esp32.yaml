@@ -4,8 +4,8 @@
 # fake_encoder.yaml (dir > 0: the count goes down, closing with the direction normal), plus:
 #   burst(n, dir): n cycles back to back (0.4 ms per phase), several steps inside one 100 ms read.
 #   set_saved_encoder(mn, mx, last, min_cal, max_cal): writes ratgdo's saved encoder calibration (same
-#   struct and key) and syncs it, for boot cases with a saved count off an end; ratgdo saves the count
-#   only when it learns or snaps an end. Restart right after: ratgdo saves over it at its next end. A
+#   struct and key) and syncs it, for boot cases with a saved count outside the ends. Restart right after:
+#   ratgdo saves over it at its next stop (recipes.md, "Saved settings and reboots"). A
 #   static_assert pins the struct layout; the driver checks ratgdo's `Encoder: loaded cal` boot line.
 #   read_saved_encoder(): logs ratgdo's saved encoder calibration (its direction bits too), as calib checks it.
 #   Uptime: the driver waits past safe_mode's boot-success save before encoder bursts.

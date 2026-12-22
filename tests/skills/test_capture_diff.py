@@ -1,0 +1,104 @@
+"""Tests for the hardware-test skill's capture_diff.py."""
+
+import capture_diff as cd  # the path comes from conftest.py
+import pytest
+
+RUN = """\
+[21:22:16][C][wifi:754]: Starting
+[21:22:16.120][D][ratgdo:510]: Door state=CLOSED
+[21:22:17][I][fk:051]: [320] PRESS end, length 497 ms
+[21:22:19][W][component:291]: wifi took a long time for an operation (86 ms), max is 50 ms
+[21:22:20][I][fk:060]: [3320] ROWS DONE
+"""
+
+
+@pytest.fixture
+def diff(monkeypatch, tmp_path, capsys):
+    """Runs main() on two captures: its exit code and output."""
+
+    def _diff(a, b, *options, end="ROWS DONE"):
+        paths = []
+        for name, text in (("a", a), ("b", b)):
+            (tmp_path / name).write_text(text)
+            paths.append(str(tmp_path / name))
+        monkeypatch.setattr(
+            "sys.argv", ["capture_diff.py", *paths, "--end", end, *options]
+        )
+        with pytest.raises(SystemExit) as stop:
+            cd.main()
+        out = capsys.readouterr()
+        return stop.value.code, out.out + out.err
+
+    return _diff
+
+
+def test_clocks_line_numbers_and_wifi_do_not_count(diff):
+    other = (
+        RUN.replace("21:22", "09:01")
+        .replace("510]", "523]")
+        .replace("[320]", "[355]")
+        .replace("497 ms", "503 ms")
+        .replace("86 ms", "77 ms")
+    )
+    assert diff(RUN, other)[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [("Door state=CLOSED", "Door state=OPEN"), ("497 ms", "997 ms")],
+)
+def test_a_state_or_a_press_length_counts(diff, old, new):
+    code, out = diff(RUN, RUN.replace(old, new))
+    assert code == 1
+    assert old in out and new in out
+
+
+def test_two_captures_cut_off_at_the_same_line_do_not_pass(diff):
+    cut = RUN[: RUN.index("[21:22:20]")]
+    code, out = diff(cut, cut)
+    assert code == 2
+    assert "cut off" in out
+
+
+def test_a_capture_with_no_matching_line_is_an_error(diff):
+    code, out = diff("ROWS DONE\n", RUN)
+    assert code == 2
+    assert "--only" in out
+
+
+def test_the_end_marker_is_required(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["capture_diff.py", "a", "b"])
+    with pytest.raises(SystemExit) as stop:
+        cd.main()
+    assert stop.value.code == 2
+
+
+def test_mask_blanks_an_estimate(diff):
+    a = RUN + "[21:22:21][I][fk:1]: SNAP pos=0.51 op=0\n"
+    assert diff(a, a.replace("0.51", "0.53"))[0] == 1
+    assert diff(a, a.replace("0.51", "0.53"), "--mask", "pos=[0-9.]+")[0] == 0
+
+
+def test_an_earlier_run_in_the_file_does_not_finish_the_last_one(diff):
+    first = "09:00:00.000 RUN START\n" + RUN
+    cut = first + "09:05:00.000 RUN START\n" + RUN[: RUN.index("[21:22:20]")]
+    assert diff(cut, cut)[0] == 2
+    assert diff(first.replace("=CLOSED", "=OPEN") + first, RUN)[0] == 0
+
+
+def test_unix_timestamps_do_not_count(diff):
+    a = "1766397600.123 A LOG [D][ratgdo:060]: Door state=OPEN\n1766397601.123 H MARK END\n"
+    assert diff(a, a.replace("17663976", "17663999"), end="END")[0] == 0
+
+
+@pytest.mark.parametrize("word", ["FAIL", "incomplete"])
+def test_a_run_that_did_not_pass_is_refused(diff, word):
+    a = f"{RUN}09:00:00.000 END {word}: c1\n"
+    code, out = diff(a, a, end="END")
+    assert code == 2
+    assert "did not pass" in out
+
+
+def test_a_serial_record_s_own_clock_does_not_count(diff):
+    a = "1766397600.123 A SERIAL [00:26:01.123][D][ratgdo:060]: Door state=OPEN\n1766397601.123 H MARK END\n"
+    assert diff(a, a.replace("00:26:01.123", "00:31:07.456"), end="END")[0] == 0
