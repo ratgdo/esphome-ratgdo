@@ -177,7 +177,7 @@ protected:
     static bool start_multi_press_(Door& door, DoorAction command, DoorAction press);
     template <typename Door>
     static void warn_press_reverses_move_(Door& door, float position);
-    // If the door closes, the opener reversed it for an obstruction
+    // The opener reversed the closing door for an obstruction
     template <typename Door>
     static void opener_reversed_(Door& door);
     // Whether the door closes, as far as an obstruction goes: with an encoder, also once it has

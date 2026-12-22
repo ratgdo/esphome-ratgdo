@@ -147,16 +147,13 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
     return true;
 }
 
-// Only a closing door is reversed. A command waiting for a stop or to run again, a press waiting for
-// the one before it, a move's STOP or a wrong-way correction would halt the reversal: all are called
-// off. The press that holds the line still releases. Starts the beam break hold (beam_break())
+// A command waiting for a stop or to run again, a press waiting for the one before it, a move's STOP
+// or a wrong-way correction would halt the reversal: all are called off. The press that holds the
+// line still releases. Starts the beam break hold (beam_break())
 template <typename Host>
 template <typename Door>
 void DryContactDoor<Host>::opener_reversed_(Door& door)
 {
-    if (!closing_(door)) {
-        return;
-    }
     door.clear_pending_();
     door.supersede_unsent_();
     door.cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
@@ -177,7 +174,7 @@ ObstructionState DryContactDoor<Host>::pin_obstruction_state(Door& door, bool ob
     if (!obstructed) {
         return ObstructionState::CLEAR;
     }
-    if (*door.obstruction_state != ObstructionState::OBSTRUCTED) {
+    if (*door.obstruction_state != ObstructionState::OBSTRUCTED && closing_(door)) {
         opener_reversed_(door);
     }
     return ObstructionState::OBSTRUCTED;
@@ -241,7 +238,8 @@ void DryContactDoor<Host>::correct_direction(Door& door, DoorState in_motion)
             bool correct = (in_motion == DoorState::OPENING) == (intended > 0);
             if (!correct) {
                 if (intended < 0 && *door.obstruction_state == ObstructionState::OBSTRUCTED) {
-                    // The opener reverses a close for its blocked beam: no retry while it stays blocked
+                    // The opener reverses a close for its blocked beam, maybe before the door reads
+                    // CLOSING: no retry while it stays blocked
                     opener_reversed_(door);
                     return;
                 }

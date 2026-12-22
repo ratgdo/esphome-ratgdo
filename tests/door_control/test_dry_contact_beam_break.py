@@ -803,6 +803,21 @@ def test_a_reversal_from_a_beam_already_blocked_cancels_a_moves_stop(dc: Door) -
     assert dc.states(m) == ["CLOSING", "OPENING", "OPEN"], dc.trace(m)
 
 
+def test_a_reversal_before_the_door_reads_closing_cancels_a_moves_stop(
+    dc: Door,
+) -> None:
+    """The beam is blocked before a move to 20 %; the opener starts down and reverses within half a
+    second, before the door reads CLOSING. The reversal cancels the move's deadline all the same:
+    its STOP would halt the door, which runs up to OPEN."""
+    dc.durations(10, 10).obstruction_sensor().calibrated(at=50)
+    m = dc.mark()
+    dc.obstruction_checks(BLOCK * 50, RATE).obstruction_checks(250, 0, line_high=True)
+    dc.position(0.2).wait(100).steps(4, -1, 60).wait(60).steps(4, +1, 60)
+    dc.soft_stop_steps(50, +1).wait(6000)
+    assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+    assert dc.states(m) == ["OPENING", "OPEN"], dc.trace(m)
+
+
 def test_a_reversal_from_a_beam_already_blocked_holds_a_partial_blockage(
     dc: Door,
 ) -> None:
