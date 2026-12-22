@@ -326,6 +326,7 @@ namespace ratgdo {
         using Ttc = secplus2::Secplus2Ttc<FakeProtocol>;
         using Door::battery_received;
         using Door::BATTERY_SETTLED_MS;
+        using Door::beam_received;
         using Door::count_received;
         using Door::has_queued_packet;
         using Door::queue_command;
@@ -372,6 +373,9 @@ namespace ratgdo {
                 break;
             case secplus2::CommandType::BATTERY_STATUS:
                 this->battery_received(cmd.byte1);
+                break;
+            case secplus2::CommandType::OBST_1:
+                this->beam_received(cmd.byte2);
                 break;
             case secplus2::CommandType::TTC_STATE:
             case secplus2::CommandType::TTC_LIMIT:
@@ -1168,6 +1172,7 @@ int dc_const(const char* name)
         { "TTC_SET_LIMIT", static_cast<int>(CommandType::TTC_SET_LIMIT) },
         { "GET_BATTERY", static_cast<int>(CommandType::GET_BATTERY) },
         { "BATTERY_STATUS", static_cast<int>(CommandType::BATTERY_STATUS) },
+        { "OBST_1", static_cast<int>(CommandType::OBST_1) },
         { "GET_OPENINGS", static_cast<int>(CommandType::GET_OPENINGS) },
         { "TTC_GET_STATE", static_cast<int>(CommandType::TTC_GET_STATE) },
         { "TTC_ACTION", static_cast<int>(CommandType::TTC_ACTION) },

@@ -272,7 +272,7 @@ substitutions:
   input_obst_pin: none
 ```
 
-The **Obstruction** sensor then shows what the opener reports, which can be slower to update. The opener keeps using its sensors either way. Dry contact openers don't report it, so there the sensors need the wire.
+The **Obstruction** sensor then shows what the opener reports, which can be slower to update. On Security+ 2.0, after the opener loses power, it can show an obstruction with nothing in the way until something breaks the beam once or the door has closed fully. The opener keeps using its sensors either way. Dry contact openers don't report it, so there the sensors need the wire.
 
 ### Security+ 1.0 opener with no wall panel
 

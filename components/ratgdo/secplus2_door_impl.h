@@ -259,7 +259,9 @@ void Secplus2Door<Host>::status_received(const Command& cmd)
     this->parent_()->received(door_state);
     this->parent_()->received(to_LightState((cmd.byte2 >> 1) & 1, LightState::UNKNOWN));
     this->parent_()->received(to_LockState((cmd.byte2 & 1), LockState::UNKNOWN));
-    this->parent_()->received(to_ObstructionState((cmd.byte1 >> 6) & 1, ObstructionState::UNKNOWN));
+    if (!this->door_flags_.beam_reported) { // see beam_received()
+        this->parent_()->received(to_ObstructionState((cmd.byte1 >> 6) & 1, ObstructionState::UNKNOWN));
+    }
     this->parent_()->received(to_LearnState((cmd.byte2 >> 5) & 1, LearnState::UNKNOWN));
 }
 
@@ -272,6 +274,17 @@ void Secplus2Door<Host>::count_received(const Command& cmd)
     } else {
         this->parent_()->received(PairedDeviceCount { to_PairedDevice(cmd.nibble(), PairedDevice::UNKNOWN), cmd.byte2 });
     }
+}
+
+template <typename Host>
+void Secplus2Door<Host>::beam_received(uint8_t value)
+{
+    if (value != BEAM_CLEAR && value != BEAM_BROKEN) {
+        ESP_LOGD(TAG, "Beam state 0x%02X is not known", value);
+        return;
+    }
+    this->door_flags_.beam_reported = true;
+    this->parent_()->received(value == BEAM_BROKEN ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR);
 }
 
 template <typename Host>

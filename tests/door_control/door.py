@@ -866,6 +866,10 @@ class Door:
         """Security+ 2.0: a BATTERY_STATUS packet, the state in byte1 (0x06 charging, 0x08 full)."""
         return self.sp2_arrive(BATTERY_STATUS, 0, byte1)
 
+    def beam(self, byte2: int, byte1: int = 0) -> Door:
+        """Security+ 2.0: an OBST_1 packet, the beam in byte2 (0x08 broken, 0x00 clear)."""
+        return self.sp2_arrive(OBST_1, 0, byte1, byte2)
+
     def ttc_state(self, byte1: int) -> Door:
         """Security+ 2.0: a TTC_STATE packet, the state in byte1 (0x02 counting, 0x0a holding)."""
         return self.sp2_arrive(TTC_STATE, 0, byte1)
@@ -1096,6 +1100,7 @@ CLEAR_PAIRED_DEVICES = 0x30D
 TTC_SET_LIMIT = 0x402
 GET_OPENINGS = 0x48B
 GET_BATTERY = 0x09C
+OBST_1 = 0x084
 BATTERY_STATUS = 0x09D
 TTC_GET_STATE = 0x0A0
 TTC_ACTION = 0x408
@@ -1105,6 +1110,7 @@ TTC_COUNTDOWN = 0x40A
 # The types Door.sp2_arrive() accepts: those the harness passes on as Secplus2 would
 SP2_ARRIVE_TYPES = frozenset(
     {
+        OBST_1,
         BATTERY_STATUS,
         TTC_STATE,
         TTC_LIMIT,
@@ -1159,6 +1165,7 @@ SP2_CONSTANTS = {
     "GET_OPENINGS": GET_OPENINGS,
     "GET_BATTERY": GET_BATTERY,
     "BATTERY_STATUS": BATTERY_STATUS,
+    "OBST_1": OBST_1,
     "TTC_GET_STATE": TTC_GET_STATE,
     "TTC_ACTION": TTC_ACTION,
     "TTC_STATE": TTC_STATE,

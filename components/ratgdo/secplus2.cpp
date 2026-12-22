@@ -165,6 +165,8 @@ void Secplus2::handle_command(const Command& cmd)
         this->count_received(cmd);
     } else if (cmd.type() == CommandType::BATTERY_STATUS) {
         this->battery_received(cmd.byte1);
+    } else if (cmd.type() == CommandType::OBST_1) {
+        this->beam_received(cmd.byte2);
     } else {
         this->ttc_received(cmd); // ignores anything not TTC
     }
