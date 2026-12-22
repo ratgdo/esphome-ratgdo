@@ -192,7 +192,6 @@ data:
 The board configs need **ESPHome 2026.12.0 or later**. The easiest way to upgrade a config saved earlier is to import it again from the [web installer](https://ratgdo.github.io/esphome-ratgdo/) or copy the current one from the tables above.
 
 - **ESP8266 boards** talk to the opener through ESPHome's software UART and need the `uart:` block from the board config.
-- **ESP8266 v2.5 and v2.5i boards with Security+** should also set `early_pin_init: false` under `esp8266:`. Without it some wall controls lose power while the ratgdo boots.
 - **ESP32 boards** use the ESP-IDF framework, including the ratgdo32 disco.
 - **Obstruction pin**: `obst_sleep_low` is deprecated, see [False obstruction events](#false-obstruction-events).
 
@@ -267,8 +266,6 @@ The selected log level is not saved to flash and resets to `Normal` on reboot.
 ### Wall panel goes dark or loses pairing after an update
 
 On the v2.0 ESP8266 boards (D1 Mini and D1 Mini lite), the opener's line is held low for about 7 seconds while an update is installed. Some Security+ 2.0 wall panels lose power and may need to be paired with the opener again. The pin these boards use to talk to the opener (D4) is driven by the chip's own startup code during that time, so the firmware cannot prevent it.
-
-The v2.5 and v2.5i ESP8266 boards use a different pin. If a wall panel goes dark on one of those when it boots, check that the config sets `early_pin_init: false`, see [Upgrading an existing config](#upgrading-an-existing-config).
 
 ### Motion sensor never turns on (Security+ 2.0)
 
