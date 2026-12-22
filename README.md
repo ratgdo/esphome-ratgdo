@@ -37,7 +37,7 @@ Works with most residential Chamberlain and LiftMaster openers (Security+ 1.0 an
 4. **Calibrate the position**: open and close the door once, all the way, without stopping. The board learns how long each direction takes and can then move the door to any position.
 
 <div align="center">
-<img src="static/hass_door.png" width="360" alt="Door position control in Home Assistant">
+<img src="https://github.com/RATGDO/esphome-ratgdo/assets/663432/22a9873e-67bb-4b2f-bb32-70047cfe666d" width="560" alt="Animation of the door opening and closing to a chosen position in Home Assistant">
 </div>
 
 ## Boards
