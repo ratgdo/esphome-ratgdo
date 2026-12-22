@@ -44,6 +44,11 @@ void Secplus2Door<Host>::door_press_sent(Door& door, DoorAction action, uint32_t
     if (action == DoorAction::STOP && door.door_pending_ != DoorPending::NONE) {
         door.arm_pending_expiry_(); // a busy line can hold the STOP: the wait runs from now
     }
+    if (press.stops_close) {
+        // An Open after this STOP may go out as a TOGGLE (door_press_due()): a lost report must not
+        // leave CLOSING shown for a door that turned. Any report calls the read off
+        door.set_timeout(TIMEOUT_DOOR_CONFIRM_STATE, CONFIRM_STOP_MS, [&door] { door.query_status(); });
+    }
     door.door_sent_(action);
 }
 
@@ -115,9 +120,7 @@ template <typename Host>
 template <typename Door>
 DoorState Secplus2Door<Host>::door_state_received(Door& door, DoorState door_state, bool from_opener)
 {
-    if constexpr (ENCODER_FITTED) {
-        door.cancel_timeout(TIMEOUT_DOOR_CONFIRM_STATE); // a report came first
-    }
+    door.cancel_timeout(TIMEOUT_DOOR_CONFIRM_STATE); // a report came first
     if (from_opener) {
         press_answered_(door, door_state); // a state from the encoder count is not the opener's answer
         door_state = closed_mark_shown_(door, door_state);
@@ -151,7 +154,8 @@ void Secplus2Door<Host>::press_answered_(Door& door, DoorState door_state)
         answers = closing_or_closed(door_state);
         break;
     default:
-        answers = door_state != press.before;
+        // A CLOSING after a STOP for a closing door is the Close's report, or the opener ignored the STOP
+        answers = door_state != press.before && !(press.stops_close && door_state == DoorState::CLOSING);
     }
     if (answers || (door_state == DoorState::STOPPED && press.before != DoorState::STOPPED)) {
         press.unanswered = false;

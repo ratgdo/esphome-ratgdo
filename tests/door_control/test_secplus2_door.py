@@ -573,7 +573,7 @@ def test_delayed_position_close_replacing_a_queued_open_keeps_its_stop(
     m = sp2_delay.mark()
     sp2_delay.position(0.5).wait(5000).line_busy(False).transmit()
     sp2_delay.wait(200).sp2_status("CLOSING").wait(12000)
-    assert sp2_delay.transmits(m, codes=False)[::2] == [
+    assert pressed(sp2_delay, m) == [
         press_packet(CLOSE),
         press_packet(STOP),
     ]

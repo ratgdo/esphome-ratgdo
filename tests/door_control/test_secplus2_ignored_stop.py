@@ -5,7 +5,16 @@ from __future__ import annotations
 
 import pytest
 
-from .door import OPEN, STOP, TOGGLE, Door, press_packet, pressed
+from .door import (
+    CLOSE,
+    OPEN,
+    STATUS_QUERY_PACKET,
+    STOP,
+    TOGGLE,
+    Door,
+    press_packet,
+    pressed,
+)
 from .test_secplus2_mashing import TRAVEL_MS, Opener
 
 
@@ -125,6 +134,41 @@ def test_stop_of_a_door_an_open_may_have_turned_sends_no_toggle(sp2: Door) -> No
         press_packet(OPEN),
         press_packet(STOP),
         press_packet(OPEN),
+    ], sp2.trace(m)
+
+
+def test_stop_while_closing_asks_where_the_door_is(sp2: Door) -> None:
+    """The Open before it turned the door and its report was lost: the STOP's query finds the door
+    stopped, which a TOGGLE would close."""
+    sp2.obstruction_sensor().sp2_status("CLOSING")
+    m = sp2.mark()
+    sp2.open().wait(3000).stop().wait(1700)
+    assert STATUS_QUERY_PACKET in sp2.transmits(m, codes=False), sp2.trace(m)
+    sp2.sp2_status("STOPPED").open().wait(4000)
+    assert pressed(sp2, m) == [
+        press_packet(OPEN),
+        press_packet(STOP),
+        press_packet(OPEN),
+    ], sp2.trace(m)
+
+
+def test_answered_stop_while_closing_sends_no_query(sp2: Door) -> None:
+    sp2.obstruction_sensor().sp2_status("CLOSING")
+    m = sp2.mark()
+    sp2.stop().wait(1100).sp2_status("STOPPED").wait(5000)
+    assert STATUS_QUERY_PACKET not in sp2.transmits(m, codes=False), sp2.trace(m)
+
+
+def test_late_closing_report_does_not_answer_the_stop(sp2: Door) -> None:
+    """Stop comes before the opener reports the Close: its CLOSING shows the Close, not the STOP."""
+    sp2.obstruction_sensor().sp2_status("OPEN")
+    m = sp2.mark()
+    sp2.close().wait(300).stop().wait(300).sp2_status("CLOSING").wait(500)
+    sp2.open().wait(4000)
+    assert pressed(sp2, m) == [
+        press_packet(CLOSE),
+        press_packet(STOP),
+        press_packet(TOGGLE),
     ], sp2.trace(m)
 
 
