@@ -86,6 +86,12 @@ def test_board_has_its_own_wiring_diagram(board: dict[str, str | None]) -> None:
     assert (STATIC / "wiring_diagrams" / f"{name}_secplus.png").is_file()
 
 
+def test_every_wiring_diagram_has_a_small_copy() -> None:
+    diagrams = STATIC / "wiring_diagrams"
+    originals = {path.stem for path in diagrams.glob("*.png")}
+    assert {path.stem for path in diagrams.glob("*.webp")} == originals
+
+
 @pytest.mark.parametrize(
     "wiring", ["secplus", "secplus_enc", "drycontact", "drycontact_enc"]
 )

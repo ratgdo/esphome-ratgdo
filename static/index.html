@@ -436,7 +436,7 @@
           </label>
           <label class="option">
             <input type="radio" name="hardware" value="v2board_esp32_d1_mini" data-diagram="v2board" data-label="ratgdo v2.0 (ESP32)" data-protocols="secplusv2" />
-            <img src="./v2board_esp32_d1_mini.png" alt="ratgdo v2.0 board with an ESP32" width="400" height="400" />
+            <img src="./ratgdo_v2.0_esp32.jpg" alt="ratgdo v2.0 board with an ESP32" width="400" height="400" />
             <span class="name">v2.0, two rows of pins</span>
             <span class="detail">White ratgdo. The module's metal cover says ESP32-WROOM-32.</span>
             <span class="note">Security+ 2.0 only</span>
@@ -450,7 +450,7 @@
           </label>
           <label class="option">
             <input type="radio" name="hardware" value="v25board_esp32_d1_mini" data-diagram="v25board" data-label="ratgdo v2.5 (ESP32)" data-protocols="secplusv2 secplusv1" />
-            <img src="./v25board_esp32_d1_mini.png" alt="ratgdo v2.5 board with an ESP32" width="400" height="400" />
+            <img src="./ratgdo_v2.5_esp32.jpg" alt="ratgdo v2.5 board with an ESP32" width="400" height="400" />
             <span class="name">v2.5, two rows of pins</span>
             <span class="detail">Orange levers. The module's metal cover says ESP32-WROOM-32.</span>
             <span class="note">Security+ 1.0 and 2.0 only</span>
@@ -597,7 +597,9 @@
       const wiring = protocol.value.replace(/v[12]$/, "") + (hasEncoder ? "_enc" : "");
       const image = $("#wiring_diagram");
       const show = (name, caption) => {
-        image.src = $("#wiring_link").href = `wiring_diagrams/${name}_${wiring}.png`;
+        // A small copy on the page; the link opens the original
+        image.src = `wiring_diagrams/${name}_${wiring}.webp`;
+        $("#wiring_link").href = `wiring_diagrams/${name}_${wiring}.png`;
         image.alt = $("#wiring_caption").textContent = caption;
       };
       const what = `${protocol.dataset.label}${hasEncoder ? " with encoder" : ""}`;
