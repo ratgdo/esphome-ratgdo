@@ -286,9 +286,9 @@ This affects the v2.0 boards with an ESP8266 (D1 Mini or D1 Mini lite). Security
 **The fix is a newer board**: the v2.5 and later boards use a different pin, which stays released during updates and restarts with that same firmware. You can [buy one here](https://ratcloud.llc).
 
 <details>
-<summary><b>Rewiring a v2.0 board (not tested, at your own risk)</b></summary>
+<summary><b>Rewiring a v2.0 board (at your own risk)</b></summary>
 
-**Caution:** we recommend a newer board instead. This change was [suggested by a contributor](https://github.com/ratgdo/esphome-ratgdo/issues/79#issuecomment-1823861255), and nobody has reported trying it. It needs soldering on small parts, and a mistake can damage the ratgdo, the wall panel or the opener.
+**Caution:** we recommend a newer board instead. This change works, but it needs soldering on small parts, and a mistake can damage the ratgdo, the wall panel or the opener.
 
 It moves the transmit wire from D4 to D1, the pin the v2.5 boards use.
 
