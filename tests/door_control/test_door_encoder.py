@@ -192,6 +192,41 @@ def test_a_move_past_the_end_is_dropped_before_the_encoder_counts_as_stopped(
 
 
 @boards(OPENER_REPORTS)
+@pytest.mark.parametrize("gap", [150, 600])
+@pytest.mark.parametrize("case", END_STEPS)
+def test_a_dropped_report_repeated_as_the_door_leaves_stays_dropped(
+    door: Door, case: EndStep, gap: int
+) -> None:
+    """The opener says it still moves into the end until the door is a few steps away from it. Taken
+    in then, that would turn the encoder's direction around."""
+    door.calibrated(at=case.at).reverse(case.reverse).received(case.end)
+    door.wait(MAX_WAIT_MS).received(case.returning)
+    m = door.mark()
+    for _ in range(5):
+        door.steps(1, case.away).wait(gap).received(case.returning)
+    door.received(case.leaving)
+    assert door.states(m) == [case.leaving], door.trace(m)
+    assert door.reversed == case.reverse
+
+
+@boards(OPENER_REPORTS)
+@pytest.mark.parametrize("case", END_STEPS)
+def test_the_encoder_shows_a_move_the_opener_hides_behind_a_dropped_report(
+    door: Door, case: EndStep
+) -> None:
+    door.calibrated(at=case.at).reverse(case.reverse).received(case.end)
+    door.wait(MAX_WAIT_MS).received(case.returning)
+    for _ in range(5):
+        door.steps(1, case.away).wait(300).received(case.returning)
+    assert door.state == case.leaving
+    for _ in range(5):
+        door.steps(1, -case.away).wait(300).received(case.returning)
+    assert door.state == case.returning
+    door.received(case.end).wait(MAX_WAIT_MS)
+    assert door.state == case.end
+
+
+@boards(OPENER_REPORTS)
 def test_a_dropped_report_keeps_the_manual_operation(door: Door) -> None:
     """The door closed by hand rests at the end: a false CLOSING does not end the mark."""
     by_hand(door).steps(4, -1, 300).wait(MAX_WAIT_MS)

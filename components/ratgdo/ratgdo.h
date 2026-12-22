@@ -485,6 +485,7 @@ protected:
     // flash in every call, as their this pointer is then no longer the component's
     DoorState protocol_door_state_ { DoorState::UNKNOWN }; // here, with the next, to fill padding
     DoorState encoder_door_state_ { DoorState::UNKNOWN };
+    DoorState past_end_report_ { DoorState::UNKNOWN }; // the last report, if report_past_end_() dropped it
 #endif
     float door_pending_position_ { 0 };
 

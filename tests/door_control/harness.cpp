@@ -608,6 +608,7 @@ namespace ratgdo {
         EncoderTracker encoder_ { };
         DoorState protocol_door_state_ { DoorState::UNKNOWN };
         DoorState encoder_door_state_ { DoorState::UNKNOWN };
+        DoorState past_end_report_ { DoorState::UNKNOWN };
         uint32_t encoder_motion_onset_ms_ { 0 };
 #endif
 
