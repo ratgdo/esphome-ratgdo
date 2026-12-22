@@ -80,22 +80,8 @@ void RATGDOComponent::setup()
         this->output_gdo_pin_);
 
 #ifdef RATGDO_USE_ENCODER
-    if (encoder_sensor_ != nullptr && enc_pin_a_ != nullptr) {
-        enc_pin_a_->setup();
-        enc_pin_b_->setup();
-        isr_store_.enc_pin_a = enc_pin_a_->to_isr();
-        isr_store_.enc_pin_b = enc_pin_b_->to_isr();
-        enc_pin_a_->attach_interrupt(RATGDOStore::isr_encoder, &isr_store_, gpio::INTERRUPT_ANY_EDGE);
-        enc_pin_b_->attach_interrupt(RATGDOStore::isr_encoder, &isr_store_, gpio::INTERRUPT_ANY_EDGE);
-        // Initialise prev_state from the actual pin levels so the first ISR fire
-        // gets a valid transition rather than always-from-00.
-        bool pa = enc_pin_a_->digital_read();
-        bool pb = enc_pin_b_->digital_read();
-        {
-            InterruptLock lock;
-            isr_store_.enc_prev_state = (static_cast<uint8_t>(pa) << 1) | static_cast<uint8_t>(pb);
-            isr_store_.enc_delta = 0;
-        }
+    if (this->encoder_sensor_ != nullptr) {
+        this->encoder_input_.setup();
     }
 #endif
 
@@ -142,20 +128,10 @@ void RATGDOComponent::loop()
     this->protocol_.loop();
 
 #ifdef RATGDO_USE_ENCODER
-    if (encoder_sensor_ != nullptr) {
-        // debounce encoder signals
-        static uint32_t last_enc_drain_ms = 0;
-        uint32_t now_ms = millis();
-        if (now_ms - last_enc_drain_ms >= 100) {
-            last_enc_drain_ms = now_ms;
-            int16_t delta;
-            {
-                InterruptLock lock;
-                delta = isr_store_.enc_delta;
-                isr_store_.enc_delta = 0;
-            }
-            if (delta != 0)
-                on_encoder_update(encoder_.count() + delta);
+    if (this->encoder_sensor_ != nullptr) {
+        const int16_t steps = this->encoder_input_.take_steps();
+        if (steps != 0) {
+            this->on_encoder_update(this->encoder_.count() + steps);
         }
     }
 #endif
@@ -587,52 +563,6 @@ void RATGDOComponent::set_dry_contact_close_sensor(
 #endif
 
 #ifdef RATGDO_USE_ENCODER
-void IRAM_ATTR HOT RATGDOStore::isr_encoder(RATGDOStore* arg)
-{
-    // Quadrature encoder lookup table
-    // Index = (prev_state << 2) | curr_state, where state = (a << 1) | b
-    // Maps every state transition to +1 (CW) or -1 (CCW)
-    // Invalid transitions (skip-2 states from excessive bounce) map to 0
-    static const int8_t ENC_TABLE[16] = {
-        0,
-        -1,
-        +1,
-        0, // prev=00 → {00,01,10,11}
-        +1,
-        0,
-        0,
-        -1, // prev=01 → {00,01,10,11}
-        -1,
-        0,
-        0,
-        +1, // prev=10 → {00,01,10,11}
-        0,
-        +1,
-        -1,
-        0, // prev=11 → {00,01,10,11}
-    };
-    bool a = arg->enc_pin_a.digital_read();
-    bool b = arg->enc_pin_b.digital_read();
-    uint8_t curr = (static_cast<uint8_t>(a) << 1) | static_cast<uint8_t>(b);
-    int8_t step = ENC_TABLE[(arg->enc_prev_state << 2) | curr];
-    arg->enc_prev_state = curr;
-
-    if (step == 0)
-        return; // invalid/skip-2 transition; update prev_state but don't count
-
-    // Net running sum: accumulate signed steps and emit when the dominant
-    // direction has built up 4 net counts. This tolerates an occasional
-    // wrong-direction transition from noise.
-    arg->enc_cycle_count += step;
-    if (arg->enc_cycle_count >= 4) {
-        arg->enc_delta += 1;
-        arg->enc_cycle_count = 0;
-    } else if (arg->enc_cycle_count <= -4) {
-        arg->enc_delta -= 1;
-        arg->enc_cycle_count = 0;
-    }
-}
-
 void RATGDOComponent::set_encoder_sensor(esphome::sensor::Sensor* s)
 {
     encoder_sensor_ = s;

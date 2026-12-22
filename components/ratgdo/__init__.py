@@ -310,6 +310,8 @@ def FILTER_SOURCE_FILES() -> list[str]:
     ]
     if not CORE.is_esp32:
         excluded.append("ratgdo_uart_esp32.cpp")
+    if CONF_ENCODER_SENSOR not in CORE.config.get(DOMAIN, {}):
+        excluded.append("encoder_input.cpp")
     return excluded
 
 
