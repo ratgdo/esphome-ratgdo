@@ -315,7 +315,8 @@ template <typename Host>
 void DoorEncoder<Host>::encoder_calibration_loaded(const RATGDOEncoderSettings& saved)
 {
     this->host_()->encoder_.load(saved);
-    protocol_t<Host>::encoder_calibration_loaded(*this->host_());
+    // With both ends known the count tells whether it is at the closed one, when a report asks
+    protocol_t<Host>::restored_at_boot(*this->host_(), this->host_()->encoder_.calibrated());
 }
 
 } // namespace esphome::ratgdo

@@ -203,18 +203,6 @@ void Secplus2Door<Host>::encoder_direction_learned(Door& door, bool flipped)
 
 template <typename Host>
 template <typename Door>
-void Secplus2Door<Host>::encoder_calibration_loaded(Door& door)
-{
-    if constexpr (ENCODER_FITTED) {
-        // The count is read at the STOPPED (encoder_off_the_bottom_())
-        if (door.encoder_.calibrated() && door.encoder_.direction_known()) {
-            door.flags_.closed_mark = ClosedMark::CLOSED_REPORTED;
-        }
-    }
-}
-
-template <typename Host>
-template <typename Door>
 bool Secplus2Door<Host>::encoder_off_the_bottom_(Door& door)
 {
     if constexpr (ENCODER_FITTED) {

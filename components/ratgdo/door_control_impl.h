@@ -320,7 +320,6 @@ void DoorControl<Host>::door_at_rest_(DoorState door_state)
 template <typename Host>
 typename DoorControl<Host>::CalledOff DoorControl<Host>::supersede_unsent_()
 {
-    protocol_t<Host>::cancel_rerun(*this->host_());
     const bool delayed = this->cancel_delayed_action_();
     return { this->host_()->protocol_.cancel_queued_door_commands(), delayed };
 }
@@ -488,7 +487,6 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
         this->clear_pending_();
         this->stop_called_off_();
     }
-    protocol_t<Host>::press_called_off(*this->host_());
 }
 
 // A door command went out: its timers start now, after any closing delay or busy line

@@ -79,15 +79,15 @@ public:
     // (closed_mark)
     template <typename Door>
     static inline DoorState ESPHOME_ALWAYS_INLINE door_state_received(Door& door, DoorState door_state, bool from_opener);
-    // The cover's saved position at boot. At 0 the door is taken as not seen leaving CLOSED: an
-    // opener stopped at the limit before the restart answers STOPPED there. An encoder board takes
-    // the mark from its saved calibration (encoder_calibration_loaded())
+    // A door that may be at the closed end is taken as not seen leaving CLOSED: an opener stopped at
+    // the limit before the restart answers STOPPED there
     template <typename Door>
-    static void door_position_restored(Door& door, float position)
+    static void restored_at_boot(Door& door, bool maybe_closed)
     {
-        if constexpr (!ENCODER_FITTED) {
-            door.flags_.closed_mark = position == 0.0f ? ClosedMark::CLOSED_REPORTED : ClosedMark::LEFT;
+        if constexpr (ENCODER_FITTED) {
+            maybe_closed = maybe_closed && door.encoder_.direction_known(); // which end is the closed one
         }
+        door.flags_.closed_mark = maybe_closed ? ClosedMark::CLOSED_REPORTED : ClosedMark::LEFT;
     }
     // An encoder count off the closed end shows that the door left CLOSED
     template <typename Door>
@@ -103,8 +103,6 @@ public:
     // which end is closed; definitions in secplus2_press_impl.h
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE encoder_direction_learned(Door& door, bool flipped);
-    template <typename Door>
-    static inline void ESPHOME_ALWAYS_INLINE encoder_calibration_loaded(Door& door);
     // The hooks Security+ 1.0 and 2.0 answer alike: SecplusSharedHooks (secplus_door.h)
     // A beam pin reading is shown as it is: no other source counts with it, and none ages out
     template <typename Door>

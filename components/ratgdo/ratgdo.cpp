@@ -679,11 +679,9 @@ template bool secplus2::Secplus2Door<ProtocolImpl>::encoder_off_the_bottom_(RATG
 
 namespace esphome::ratgdo {
 // dry_contact.cpp calls door_press_out() (door_action()), so it needs an explicit instantiation.
-// cancel_rerun_() and warn_press_reverses_move_() get one too, so they stay out of line as when
-// they were DoorControl's (explicitly instantiated above) instead of inlined into each caller
+// warn_press_reverses_move_() gets one too, so it stays out of line instead of inlined into each caller
 template void dry_contact::DryContactDoor<ProtocolImpl>::door_press_out(RATGDOComponent&, DoorAction);
 #ifndef RATGDO_USE_ENCODER
-template void dry_contact::DryContactDoor<ProtocolImpl>::cancel_rerun_(RATGDOComponent&);
 template void dry_contact::DryContactDoor<ProtocolImpl>::warn_press_reverses_move_(RATGDOComponent&, float);
 #else
 // Out of line, as when it was DoorControl's correction_goes_way_()
