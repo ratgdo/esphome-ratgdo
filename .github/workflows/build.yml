@@ -145,6 +145,12 @@ jobs:
           echo ""
           echo "Changes made:"
           git diff --color=always
+      - name: Put the release number in the firmware
+        # The same number the release job tags
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          RELEASE: ${{ github.run_number }}
+        run: python3 scripts/set_release_version.py "$RELEASE"
       - name: Point ccache at a cached dir
         # Exported via GITHUB_ENV so $HOME expands; the build action
         # forwards CCACHE_DIR into its container, and the path sits
