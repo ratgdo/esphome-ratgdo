@@ -286,6 +286,7 @@ namespace ratgdo {
     struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
         friend class dry_contact::DryContactDoor<FakeProtocol>;
         using dry_contact::DryContactDoor<FakeProtocol>::PULSE_AVERAGE_CHECKS;
+        using dry_contact::DryContactDoor<FakeProtocol>::HOLD_MS;
 #ifndef RATGDO_USE_ENCODER
         using dry_contact::DryContactDoor<FakeProtocol>::stop_reverses_while_closing_;
 #endif
@@ -1338,6 +1339,7 @@ int dc_dry_const(const char* name)
         { "PRESS_MS", static_cast<int>(dry_contact::PRESS_MS) },
         { "PRESS_RELEASE_MS", static_cast<int>(dry_contact::PRESS_RELEASE_MS) },
         { "OBSTRUCTION_READ_MS", static_cast<int>(dry_contact::OBSTRUCTION_READ_MS) },
+        { "HOLD_MS", FakeProtocol::HOLD_MS },
     };
     for (const auto& n : NAMED) {
         if (std::strcmp(n.name, name) == 0) {

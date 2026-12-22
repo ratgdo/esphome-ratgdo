@@ -9,11 +9,15 @@ from collections.abc import Callable, Iterable
 import pytest
 
 from .door import (
+    HOLD_MS,
     OBSTRUCTION_PULSES_LOWER_LIMIT,
     OBSTRUCTION_RATE as RATE,
     PULSE_AVERAGE_CHECKS as BLOCK,
     Door,
 )
+
+# How many 50 ms checks a reported beam break holds at most
+HOLD_CHECKS = HOLD_MS // 50
 
 
 @pytest.fixture(params=[False, True], ids=["forward", "reversed"])
@@ -575,10 +579,11 @@ def test_a_blockage_held_while_the_door_rests_stopped_ends_after_30s(
     assert checks(dc, [10] * 40) == [True] * 40  # past the stop watchdog
     assert dc.state == "STOPPED", dc.trace(m)
     held = []
-    for _ in range(31000 // every):  # 31 s more at rest
+    for _ in range((HOLD_MS + 1000) // every):  # at rest
         held.append(dc.beam_break(10 * every // 50, elapsed_ms=every))
         dc.wait(every)
-    assert held[: 28000 // every] == [True] * (28000 // every), dc.trace(m)
+    before = (HOLD_MS - 2000) // every  # the 40 checks above took 2 s of the hold
+    assert held[:before] == [True] * before, dc.trace(m)
     assert held[-1000 // every :] == [False] * (1000 // every), dc.trace(m)
     learn(dc, rate=10)
     dc.close().steps(4, -1, 300)
@@ -616,13 +621,15 @@ def test_a_blockage_carried_into_a_close_ends_30s_after_the_hold_began(
     dc: Door,
 ) -> None:
     """The opener closes on slowly, a step a second, with the sensor at 10 pulses a check against
-    16 throughout: the hold carried into the close still ends 30 s (HOLD_MS) after the report, and that close then learns 10 as the sensor's rate from its own checks, so 10 reads
-    clear and a dip to 6 is a beam break."""
+    16 throughout: the hold carried into the close still ends 30 s (HOLD_MS) after the report, and
+    that close then learns 10 as the sensor's rate from its own checks, so 10 reads clear and a dip
+    to 6 is a beam break."""
     held_then_stopped(dc, 10)
     m = dc.mark()
-    held = stepping(dc, 33, -1, 20)  # 33 s of closing
+    held = stepping(dc, HOLD_MS // 1000 + 3, -1, 20)
     assert dc.state == "CLOSING", dc.trace(m)
-    assert held[:500] == [True] * 500, dc.trace(m)  # held 25 s into the close
+    before = HOLD_CHECKS - 100  # held until 5 s before that at least
+    assert held[:before] == [True] * before, dc.trace(m)
     assert held[-20:] == [False] * 20, dc.trace(m)  # learned
     assert checks(dc, [10, 6]) == [False, True], dc.trace(m)
 
@@ -716,10 +723,10 @@ def test_a_beam_break_held_while_opening_ends_30s_after_the_report(dry: Door) ->
     leave_open(dry)
     assert checks(dry, [10]) == [True]
     dry.pin(True)
-    held = checks(dry, [10] * 620)  # 31 s
+    held = checks(dry, [10] * (HOLD_CHECKS + 20))
     assert dry.state == "OPENING", dry.trace()
-    assert held[:600] == [True] * 600, dry.trace()
-    assert held[600:] == [False] * 20, dry.trace()
+    assert held[:HOLD_CHECKS] == [True] * HOLD_CHECKS, dry.trace()
+    assert held[HOLD_CHECKS:] == [False] * 20, dry.trace()
     learn(dry, rate=10)
     leave_open(dry.open_limit(True))
     assert checks(dry, [10, 6]) == [False, True]
