@@ -581,19 +581,9 @@ def closing_at_60(dry: Door) -> Door:
     return dry.durations(10, 10).open_limit(True).open_limit(False).wait(4000)
 
 
-def test_obstruction_while_closing_reads_opening(dry: Door) -> None:
-    """The opener reverses a closing door when its obstruction sensor trips, and the limit
-    switches only report the ends of travel: the obstruction reports the reversal.
-    """
-    closing_at_60(dry)
-    m = dry.mark()
-    dry.pin(True)
-    assert dry.states(m) == ["OPENING"], dry.trace(m)
-    assert dry.actions(m) == [], dry.trace(m)
-
-
 def test_an_obstruction_shown_while_closing_reads_opening(dry: Door) -> None:
-    """End to end: checks that read the beam blocked show OBSTRUCTED, and the door, told of it as
+    """The opener reverses a closing door when its obstruction sensor trips, and the limit switches
+    only report the ends of travel. End to end: checks that read the beam blocked show OBSTRUCTED, and the door, told of it as
     it turns OBSTRUCTED (DoorControl::pin_obstruction()), reports the reversal."""
     closing_at_60(dry)
     m = dry.mark()
@@ -719,33 +709,12 @@ def test_obstruction_with_an_encoder_cancels_the_position_stop(dc: Door) -> None
     assert dc.actions(m) == ["CLOSE"], dc.trace(m)
 
 
-def test_obstruction_after_the_encoder_counts_the_reversal_is_not_corrected(
-    dc: Door,
-) -> None:
-    """A sensor slow to report: the encoder has already counted the reversal and armed the
-    wrong-way correction, which the late obstruction cancels, so the door runs up to OPEN.
-    """
-    dc.obstruction_sensor().calibrated(at=50)
-    m = dc.mark()
-    dc.close().steps(4, -1, 300).wait(300).steps(3, +1, 150)
-    assert dc.logs("Wrong direction detected (wanted close, got opening)", m), dc.trace(
-        m
-    )
-    dc.pin(True).wait(150).steps(45, +1, 150)
-    dc.soft_stop(+1, early=1)
-    dc.wait(6000)
-    assert dc.actions(m) == ["CLOSE"], dc.trace(m)
-    assert dc.state == "OPEN", dc.trace(m)
-
-
 def test_obstruction_while_opening_with_an_encoder_changes_nothing(dc: Door) -> None:
     """Only a closing door reverses: an Open runs on to OPEN through an obstruction."""
     dc.obstruction_sensor().calibrated(at=50)
     m = dc.mark()
     dc.open().steps(10, +1, 150)
-    dc.pin(True).wait(150).steps(34, +1, 150)
-    dc.soft_stop(+1, early=1)
-    dc.wait(6000)
+    dc.pin(True).wait(150).soft_stop_steps(40, +1).wait(6000)
     assert dc.actions(m) == ["OPEN"], dc.trace(m)
     assert dc.states(m) == ["OPENING", "OPEN"], dc.trace(m)
 
@@ -942,17 +911,15 @@ def test_obstruction_with_an_encoder_calls_off_a_stop_waiting_for_the_close_pres
     dc.obstruction_sensor().calibrated(at=50)
     m = dc.mark()
     closing_in_the_release_gap(dc).wait(20).pin(True)
-    dc.wait(30).steps(51, +1, 150)
-    dc.soft_stop(+1, early=1)
-    dc.wait(6000)
+    dc.wait(30).soft_stop_steps(57, +1).wait(6000)
     assert pulse_texts(dc, m) == ["tx 1", "tx 0"], dc.trace(m)
     assert dc.state == "OPEN", dc.trace(m)
 
 
 def test_obstruction_calls_off_a_stop_that_replaced_a_waiting_open(dry: Door) -> None:
-    """With discrete controls, an Open asked while the Close holds the line reads OPENING at once,
-    though it waits for the release; a Stop then replaces it. The door is still closing when the
-    beam breaks, so the reversal calls the Stop off: sent, it would halt the reversal.
+    """With discrete controls, an Open asked while the Close holds the line waits for the release,
+    and a Stop then replaces it. The door still closes when the beam breaks, so the reversal
+    calls the Stop off: sent, it would halt the reversal.
     """
     dry.discrete_pins().durations(10, 10).obstruction_sensor().open_limit(True)
     m = dry.mark()
@@ -1019,33 +986,24 @@ def test_a_stop_waiting_for_the_close_press_freezes_the_estimate_when_it_goes_ou
     assert (dry.state, dry.door_position) == ("STOPPED", 0.97)
 
 
-def test_a_reversal_that_calls_off_a_stop_still_learns_the_open_end(dc: Door) -> None:
-    """Only the closed end is learned. The Stop called off never went out, so the door that
-    reverses up to the open end and stops there by itself learns it."""
-    dc.load(0, 0, 10, True, False)
-    dc.obstruction_sensor()
-    m = dc.mark()
-    closing_in_the_release_gap(dc).wait(20).pin(True)
-    dc.wait(30).steps(4, +1, 150)
-    for gap in (300, 500):
-        dc.wait(gap - 1).steps(1, +1)
-    dc.wait(6000)
-    assert dc.calibration == (0, 9, 9, True, True), dc.trace(m)
-    assert dc.states(m) == ["CLOSING", "OPENING", "OPEN"], dc.trace(m)
-
-
-@pytest.mark.parametrize("controls", [False, True], ids=["one_button", "discrete"])
-def test_a_reversal_that_calls_off_a_waiting_open_still_learns_the_open_end(
-    dc: Door, controls: bool
+@pytest.mark.parametrize(
+    ("press", "controls"),
+    [
+        pytest.param("stop", False, id="stop"),
+        pytest.param("open", False, id="open_one_button"),
+        pytest.param("open", True, id="open_discrete"),
+    ],
+)
+def test_a_reversal_that_calls_off_a_waiting_press_still_learns_the_open_end(
+    dc: Door, press: str, controls: bool
 ) -> None:
-    """As above with an Open waiting for the Close press instead of a Stop, by the single button
-    or the opener's own Open input: the Open called off never went out, so the reversal up to the
-    open end reads OPENING, then OPEN, never STOPPED, and learns that end."""
+    """Only the closed end is learned. The Stop or Open waiting for the Close press never went out,
+    so the door that reverses up to the open end and stops there by itself reads OPENING, then
+    OPEN, never STOPPED, and learns that end."""
     dc.load(0, 0, 10, True, False)
     dc.obstruction_sensor().discrete_pins(controls)
     m = dc.mark()
-    closing_in_the_release_gap(dc, "open")
-    dc.wait(20).pin(True)
+    closing_in_the_release_gap(dc, press).wait(20).pin(True)
     dc.wait(30).steps(4, +1, 150)
     for gap in (300, 500):
         dc.wait(gap - 1).steps(1, +1)
@@ -1066,7 +1024,7 @@ def test_an_open_waiting_for_the_close_press_reverses_and_learns_the_open_end(
     dc.obstruction_sensor().discrete_pins()
     m = dc.mark()
     closing_in_the_release_gap(dc, "open")
-    dc.wait(300).steps(40, +1, 150).soft_stop(+1).wait(6000)
+    dc.wait(300).soft_stop_steps(46, +1).wait(6000)
     assert dc.actions(m) == ["CLOSE", "OPEN"], dc.trace(m)
     assert dc.calibration == (0, 99, 99, True, True), dc.trace(m)
     assert dc.states(m) == ["CLOSING", "OPENING", "OPEN"], dc.trace(m)
@@ -1093,26 +1051,9 @@ def test_obstruction_calls_off_a_waiting_position_stop_so_the_open_end_reads_ope
     m = dc.mark()
     dc.close().wait(50).position(0.9)
     dc.wait(50).steps(11, -1, 100).wait(20)  # the position STOP waits for the release
-    dc.pin(True).wait(30).steps(14, +1, 150).soft_stop(+1).wait(6000)
+    dc.pin(True).wait(30).soft_stop_steps(20, +1).wait(6000)
     assert dc.actions(m) == ["CLOSE", "CLOSE"], dc.trace(m)
     assert dc.states(m) == ["CLOSING", "OPENING", "OPEN"], dc.trace(m)
-
-
-def test_obstruction_calls_off_an_open_waiting_to_run_again(dry: Door) -> None:
-    """With Stop reverses while closing on, an Open at a door stopped mid-open sends it down first
-    and runs again once that press releases. The beam breaks before then: the opener reverses
-    the door up itself, so the Open's second press would only stop it. It is called off.
-    """
-    dry.durations(10, 10).obstruction_sensor().stop_reverses_while_closing()
-    # opening
-    dry.close_limit(True).close_limit(False).wait(3000)
-    m = dry.mark()
-    dry.stop().wait(3000).open().wait(300)
-    assert dry.state == "CLOSING", dry.trace(m)
-    dry.pin(True).wait(10000)
-    assert dry.actions(m) == ["STOP", "OPEN"], dry.trace(m)
-    assert pulses(dry, m) == [*press(4000), *press(7000)], dry.trace(m)
-    assert dry.states(m) == ["STOPPED", "CLOSING", "OPENING"], dry.trace(m)
 
 
 def opening(d: Door) -> Door:
@@ -1133,6 +1074,7 @@ def open_at_rest(d: Door) -> Door:
 @pytest.mark.parametrize(
     "read_ms",
     [
+        pytest.param(300, id="while_the_press_holds"),
         pytest.param(672, id="break_at_550"),
         pytest.param(712, id="break_10ms_before_the_release"),
     ],
@@ -1151,14 +1093,19 @@ def test_obstruction_read_after_the_release_still_calls_off_the_open_run_again(
     assert dry.states(m) == ["STOPPED", "CLOSING", "OPENING"], dry.trace(m)
 
 
-def test_the_reversal_cancels_the_open_run_again(dry: Door) -> None:
-    """The reversal itself calls off the Open waiting to run again: its timer is cancelled, not
-    left to run door_open() into a door that already reads OPENING."""
+def test_obstruction_calls_off_an_open_waiting_to_run_again(dry: Door) -> None:
+    """The beam breaks while the Open's first press still holds: the opener reverses the door up
+    itself, so the second press would only stop it, and its timer is cancelled."""
     opening(dry.obstruction_sensor())
+    m = dry.mark()
     open_at_rest(dry).wait(300)
-    assert dry.timer_pending("command_rerun"), dry.trace()
+    assert dry.timer_pending("command_rerun"), dry.trace(m)
     dry.pin(True)
-    assert not dry.timer_pending("command_rerun"), dry.trace()
+    assert not dry.timer_pending("command_rerun"), dry.trace(m)
+    dry.wait(10000)
+    assert dry.actions(m) == ["STOP", "OPEN"], dry.trace(m)
+    assert pulses(dry, m) == [*press(4000), *press(7000)], dry.trace(m)
+    assert dry.states(m) == ["STOPPED", "CLOSING", "OPENING"], dry.trace(m)
 
 
 def test_an_open_run_again_waits_for_the_obstruction_read_while_the_beam_is_clear(
@@ -1214,6 +1161,20 @@ def test_a_stop_pressed_after_the_reversal_waits_for_the_close_press_and_goes_ou
     assert dry.states(m) == ["CLOSING", "OPENING", "STOPPED"], dry.trace(m)
 
 
+def test_a_stop_pressed_after_the_reversal_goes_out_though_the_beam_breaks_again(
+    dry: Door,
+) -> None:
+    """With discrete controls, the beam breaks, clears and breaks again while the Close press still
+    holds the line. The Stop pressed after the reversal waits for that press; the second break
+    finds the door opening, so it calls nothing off and the Stop goes out."""
+    dry.discrete_pins().durations(10, 10).obstruction_sensor().open_limit(True)
+    m = dry.mark()
+    dry.close().wait(100).open_limit(False).wait(50).pin(True).wait(100).pin(False)
+    dry.wait(50).stop().wait(50).pin(True).wait(3000)
+    assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)
+    assert dry.states(m) == ["CLOSING", "OPENING", "STOPPED"], dry.trace(m)
+
+
 def test_a_stop_pressed_after_an_encoder_counted_reversal_goes_out(dc: Door) -> None:
     """The encoder twin: a Stop pressed once the encoder counts the reversal goes out."""
     dc.obstruction_sensor().calibrated(at=50)
@@ -1266,17 +1227,46 @@ def test_a_position_stop_dropped_at_the_close_limit_leaves_the_end_closed(
     assert dc.states(m) == ["CLOSING", "CLOSED"], dc.trace(m)
 
 
+def opening_near_the_open_end(dry: Door) -> int:
+    """Stopped 2 s below the open limit, then an Open 0.1 s ago whose press still holds."""
+    dry.durations(10, 10).open_limit(True).open_limit(False).wait(2000).stop().wait(
+        3000
+    )
+    m = dry.mark()
+    dry.open().wait(100)
+    return m
+
+
+def test_a_close_behind_a_stop_dropped_at_the_open_limit_still_goes_out(
+    dry: Door,
+) -> None:
+    """A Close pressed while the Open press holds waits for a Stop first. The open limit turns on
+    before that Stop goes out: the Stop is dropped, and the Close runs from the limit."""
+    m = opening_near_the_open_end(dry)
+    dry.close().wait(100).open_limit(True).wait(3000)
+    assert dry.actions(m) == ["OPEN", "TOGGLE"], dry.trace(m)
+
+
+def test_a_position_move_behind_a_stop_dropped_at_the_open_limit_still_runs(
+    dry: Door,
+) -> None:
+    """As above with a move to 50 % instead of the Close: it closes from the limit, then stops."""
+    m = opening_near_the_open_end(dry)
+    dry.position(0.5).wait(100).open_limit(True).wait(1000).open_limit(False)
+    dry.wait(9000)
+    assert dry.actions(m) == ["OPEN", "CLOSE", "STOP"], dry.trace(m)
+
+
 def test_obstruction_after_a_toggle_replaces_a_waiting_position_stop_reads_open(
     dc: Door,
 ) -> None:
-    """As above, but a Toggle replaces the waiting position STOP before the beam breaks (the last
-    press wins), and the reversal calls the Toggle off: neither went out, so the reversal that
+    """A Toggle replaces a waiting position STOP before the beam breaks (the last press wins), and the reversal calls the Toggle off: neither went out, so the reversal that
     runs up to the open end still reads OPEN."""
     dc.discrete_pins().durations(10, 10).obstruction_sensor().calibrated(at=100)
     m = dc.mark()
     dc.close().wait(50).position(0.9)
     dc.wait(50).steps(11, -1, 100).wait(10)  # the position STOP waits for the release
     dc.toggle().wait(10).pin(True)
-    dc.wait(30).steps(14, +1, 150).soft_stop(+1).wait(6000)
+    dc.wait(30).soft_stop_steps(20, +1).wait(6000)
     assert dc.actions(m) == ["CLOSE", "CLOSE"], dc.trace(m)
     assert dc.states(m) == ["CLOSING", "OPENING", "OPEN"], dc.trace(m)

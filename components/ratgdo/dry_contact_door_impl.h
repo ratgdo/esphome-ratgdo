@@ -96,10 +96,8 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
         }
         if (low) {
             if (held) {
-                // A blockage that outlasts the reversal, or the opener's pause before it, is no
-                // slower sensor (one is learned at rest): its checks start no run toward one
-                this->clear_low_run_();
-                this->low_history_ = 1;
+                this->clear_low_run_(); // no run toward a slower sensor, see above
+                this->low_history_ = 1; // the beam break holds
                 return true;
             }
             this->low_sum_ += pulses_per_check;
@@ -191,13 +189,11 @@ void DryContactDoor<Host>::press_(DoorAction action)
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_MS, [this] {
         this->write_outputs_(this->pressed_, false);
         this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_RELEASE_MS, [this] {
-            if (this->waiting_ != DoorAction::UNKNOWN && obstruction_read_due_(*this->parent_())) {
-                // A beam break from just before now is still being read: the press waits for it,
-                // so the opener's reversal can call it off (opener_reversed_())
-                this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, OBSTRUCTION_READ_MS, [this] { this->line_free_(); });
+            if (this->waiting_ == DoorAction::UNKNOWN) {
+                this->line_free_(); // nothing to hold back
                 return;
             }
-            this->line_free_();
+            after_obstruction_read_(*this->parent_(), scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, [this] { this->line_free_(); });
         });
     });
 }

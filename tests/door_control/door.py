@@ -626,17 +626,13 @@ class Door:
             self._call(self.lib.dc_step, direction * self.open_sign)
         return self
 
-    def soft_stop(self, direction: int, early: int = 0) -> Door:
-        """The last encoder steps as the opener slows into the end: one after each of
-        SOFT_STOP_GAPS, `early` ms before the gap is up."""
-        for gap in SOFT_STOP_GAPS:
-            self.wait(gap - early).steps(1, direction)
-        return self
-
     def soft_stop_steps(self, n: int, direction: int) -> Door:
         """n steps at a real door's pace: 150 ms apart, then the soft-stop slowdown into the end
         (SOFT_STOP_GAPS), starting now."""
-        return self.steps(n - len(SOFT_STOP_GAPS), direction, 150).soft_stop(direction)
+        self.steps(n - len(SOFT_STOP_GAPS), direction, 150)
+        for gap in SOFT_STOP_GAPS:
+            self.wait(gap).steps(1, direction)
+        return self
 
     # the packet readers
     def uart(self, *data: int) -> Door:
@@ -716,12 +712,6 @@ class Door:
             self._call(
                 self.lib.dc_obstruction_check, pulses, 50, int(awake), int(line_high)
             )
-        return self
-
-    def obstruction_counts(self, counts: list[int]) -> Door:
-        """One obstruction check for each count, the line high when no pulse came (blocked)."""
-        for count in counts:
-            self.obstruction_checks(50, pulses=count, line_high=True)
         return self
 
     def start_wall_panel_search(self) -> Door:

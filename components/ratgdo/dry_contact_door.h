@@ -161,16 +161,7 @@ public:
     template <typename Door>
     static void obstruction_checked(Door&, uint32_t) { }
     template <typename Door>
-    static ObstructionState pin_obstruction_state(Door& door, bool obstructed)
-    {
-        if (!obstructed) {
-            return ObstructionState::CLEAR;
-        }
-        if (*door.obstruction_state != ObstructionState::OBSTRUCTED && closing_(door)) {
-            opener_reversed_(door);
-        }
-        return ObstructionState::OBSTRUCTED;
-    }
+    static ObstructionState pin_obstruction_state(Door& door, bool obstructed);
     // A press went out, at once or once the one before it released: what it does to the door is
     // recorded and its timers start now, so one called off unsent leaves nothing to undo
     template <typename Door>
@@ -186,16 +177,11 @@ protected:
     static bool start_multi_press_(Door& door, DoorAction command, DoorAction press);
     template <typename Door>
     static void warn_press_reverses_move_(Door& door, float position);
-    // An Open or Close planned by start_multi_press_() runs again
-    template <typename Door>
-    static void run_again_(Door& door, DoorAction command);
-    // The opener reversed the closing door for an obstruction
+    // If the door closes, the opener reversed it for an obstruction
     template <typename Door>
     static void opener_reversed_(Door& door);
     // Whether the door closes, as far as an obstruction goes: with an encoder, also once it has
-    // counted the opener's reversal as a wrong-way start and the correction of the close waits.
-    // Without one, also while the close output still holds the line with a press waiting that
-    // already reads OPENING: it has not gone out. Not once a limit reports the door at rest
+    // counted the opener's reversal as a wrong-way start and the correction of the close waits
     template <typename Door>
     static bool closing_(Door& door)
     {
@@ -203,15 +189,20 @@ protected:
         if constexpr (ENCODER_FITTED) {
             return state == DoorState::CLOSING || door.door_pending_ == DoorPending::RETRY_CLOSE;
         }
-        const auto& protocol = door.protocol_;
-        return state == DoorState::CLOSING
-            || (state == DoorState::OPENING && protocol.waiting_ != DoorAction::UNKNOWN && protocol.pressed_ == DoorAction::CLOSE
-                && door.protocol_.has_output_for(DoorAction::CLOSE));
+        return state == DoorState::CLOSING;
     }
-    // Whether a press due now waits OBSTRUCTION_READ_MS for obstruction_loop() to read a beam
-    // break from just before it: an obstruction sensor is fitted and the door closes
-    template <typename Door>
-    static bool obstruction_read_due_(Door& door) { return door.flags_.obstruction_sensor_detected && closing_(door); }
+    // Runs what is due now; while the door closes with an obstruction sensor fitted, on timer after
+    // OBSTRUCTION_READ_MS, once obstruction_loop() has read a beam break from just before now, so the
+    // opener's reversal can call it off (opener_reversed_())
+    template <typename Door, typename Run>
+    static void after_obstruction_read_(Door& door, uint32_t timer, Run run)
+    {
+        if (door.flags_.obstruction_sensor_detected && closing_(door)) {
+            door.set_timeout(timer, OBSTRUCTION_READ_MS, run);
+        } else {
+            run();
+        }
+    }
     static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate
     static constexpr uint8_t PULSE_AVERAGE_CHECKS = 40; // checks per block average, about 2 s
     // Beam break checks, about 1 s of them, after which the sensor is taken to pulse slower
@@ -219,8 +210,7 @@ protected:
     // ...out of this many recent checks: a sensor whose rate sits on the threshold still counts
     // below it two checks in three, while one walking through the beam is gone within 20 checks
     static constexpr uint8_t SLOWER_SENSOR_WINDOW = 30;
-    // A reported beam break held (see beam_break()) ends after this long, however often the checks
-    // come: a sensor that now pulses slower is then learned
+    // The longest a reported beam break holds, see beam_break()
     static constexpr uint16_t HOLD_MS = 30000;
 
     void clear_low_run_()
@@ -241,12 +231,12 @@ protected:
     // before, then reports the state
     void set_limit_(bool open, bool state);
     // A limit turned on (reached): the door is at rest there, and a Stop still waiting for the
-    // press before it would start it again. It is called off as DoorControl calls one off, so
-    // what waited behind it goes too (door_command_removed())
+    // press before it would start it again. A command behind it stays: it runs from the limit
     void drop_waiting_stop_(bool reached)
     {
         if (reached && this->waiting_ == DoorAction::STOP) {
-            this->cancel_queued_door_commands();
+            this->waiting_ = DoorAction::UNKNOWN;
+            this->parent_()->stop_called_off_();
         }
     }
     // Drives action's outputs high, then releases them after PRESS_MS
@@ -288,6 +278,7 @@ protected:
         Limit close;
     } limits_ { };
 #ifndef RATGDO_USE_ENCODER
+    // Bit fields, so hold_left_ms_ above costs no RAM
     // The direction a STOP ended: the next press reverses it
     DoorState stopped_from_ : 4 { DoorState::UNKNOWN };
     // A Stop, or any press, while closing reverses the door instead of stopping it. Default off; the

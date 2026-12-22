@@ -71,7 +71,8 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     { T::correction_goes_way(door, next, cancelled) } -> std::same_as<bool>;
     // The pending action was dropped, and the correction's STOP with it
     { T::correction_called_off(door) } -> std::same_as<void>;
-    // The encoder shows the door moving (in_motion): stop it if it goes the wrong way
+    // The encoder shows the door moving (in_motion): stop it if it goes the wrong way, unless the
+    // opener reversed it for an obstruction
     { T::correct_direction(door, in_motion) } -> std::same_as<void>;
     // The door stopped with a Close waiting behind the STOP: true when the protocol sent the Close
     { T::close_after_stop(door) } -> std::same_as<bool>;
@@ -86,7 +87,8 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // Whether a check that counted pulses over elapsed_ms is a brief beam break, taken as a broken
     // reading (awake: the sensor has not read asleep for the last ASLEEP_SETTLE_MS)
     { protocol.beam_break(pulses, elapsed_ms, awake) } -> std::same_as<bool>;
-    // A pin reading, broken (obstructed) or clear: the state to show
+    // A pin reading, broken (obstructed) or clear: the state to show. Called while obstruction_state
+    // still holds the last one, so the protocol can act on a beam that just broke
     { T::pin_obstruction_state(door, obstructed) } -> std::same_as<ObstructionState>;
 
     // A Close is sent as CLOSE, and the protocol picks its TOGGLE fallback as it goes out
