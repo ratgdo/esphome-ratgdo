@@ -248,7 +248,9 @@ right length.
   not, say so. Tick "Tested on a ratgdo board" only once that is done.
 - **Type of change**: tick exactly one. The `Type of change` check
   fails otherwise. It sets the PR's label, which picks its section in
-  the release notes.
+  the release notes. A PR is a breaking change only when users have to
+  change something in their YAML; requiring a newer ESPHome version
+  alone is not one.
 
 Keep each section short. A couple of sentences per section is
 plenty. Long multi-section essays with bolded sub-headings are
