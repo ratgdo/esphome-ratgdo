@@ -107,16 +107,17 @@ public:
     bool door_command_pending() { return this->host_()->door_pending_ != DoorPending::NONE; }
 
 protected:
-    // The parts of set_resolved_door_state() for a door state that differs from the one before (from)
-    void learn_duration_(DoorState from, DoorState to, const MoveTimes& times);
-    void move_started_(DoorState from, DoorState to, uint32_t now);
-    void move_ended_(DoorState to);
+    // The parts of set_resolved_door_state(), their one caller, for a door state that differs from the one
+    // before (from)
+    inline void ESPHOME_ALWAYS_INLINE learn_duration_(DoorState from, DoorState to, const MoveTimes& times);
+    inline void ESPHOME_ALWAYS_INLINE move_started_(DoorState from, DoorState to, uint32_t now);
+    inline void ESPHOME_ALWAYS_INLINE move_ended_(DoorState to);
     void set_pending_(DoorPending pending);
     void clear_pending_();
     // The door came to rest at door_state: runs what waited behind the STOP
     void door_at_rest_(DoorState door_state);
     void arm_pending_expiry_();
-    void pending_expired_();
+    inline void ESPHOME_ALWAYS_INLINE pending_expired_();
     void door_sent_(DoorAction action);
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
