@@ -123,8 +123,8 @@ public:
     // A sync query unanswered this long counts as unanswered: the opener answers in about 1.1 s
     static constexpr uint16_t SYNC_ANSWER_WAIT_MS = 1500;
     // How long the opener has to report Charging or no battery before it shows, see battery_received():
-    // longer than a top-up of a full battery (21 s at most), far shorter than a charge (23 min and more)
-    static constexpr uint32_t BATTERY_SETTLED_MS = 60000;
+    // longer than a top-up of a full battery (about 70 s at most), far shorter than a charge (23 min and more)
+    static constexpr uint32_t BATTERY_SETTLED_MS = 120000;
     // Codes that can go out between two flash saves of the counter (flash_write_interval 1min)
     static constexpr uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
 
@@ -181,7 +181,7 @@ protected:
     // Two states show only once they have lasted BATTERY_SETTLED_MS, and what showed before stays until
     // then (Unknown after a restart):
     // - Charging: some openers report it while they top up a full battery, seen for 14 to 21 s about
-    //   every 10 minutes, some 135 times a day. It is no proof of a power cut: some openers also charge
+    //   every 10 minutes on one and for about 70 s every 30 minutes on another. It is no proof of a power cut: some openers also charge
     //   for 20 to 45 minutes once or twice a day without one, which looks the same
     // - No battery: an opener with one reports it too for about 5 s after a restart
     // Battery connected is also sent by an opener with a dead battery, for a few minutes before it goes
