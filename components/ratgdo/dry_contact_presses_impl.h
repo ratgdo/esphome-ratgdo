@@ -29,9 +29,9 @@ DoorState DryContactDoor<Host>::state_after_press_(Door& door, DoorAction action
     case DoorState::OPENING:
         return DoorState::STOPPED;
     case DoorState::CLOSING:
-        return door.flags_.stop_reverses_while_closing ? DoorState::OPENING : DoorState::STOPPED;
+        return door.protocol_.stop_reverses_while_closing_ ? DoorState::OPENING : DoorState::STOPPED;
     default:
-        return door.stopped_from_ == DoorState::OPENING ? DoorState::CLOSING : DoorState::OPENING;
+        return door.protocol_.stopped_from_ == DoorState::OPENING ? DoorState::CLOSING : DoorState::OPENING;
     }
 }
 
@@ -115,7 +115,7 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
     if (after == (command == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING)) {
         return false; // one press does it
     }
-    if (!door.flags_.stop_reverses_while_closing && (state == DoorState::CLOSING || after == DoorState::CLOSING)) {
+    if (!door.protocol_.stop_reverses_while_closing_ && (state == DoorState::CLOSING || after == DoorState::CLOSING)) {
         // The plan needs a press while closing, which stops some openers and reverses others: one
         // press until the setting says which (issue #775)
         if (press_reverses_(door, press)) {

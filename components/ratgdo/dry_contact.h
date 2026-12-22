@@ -68,7 +68,10 @@ public:
     void set_discrete_controls(bool discrete) { this->discrete_controls_ = discrete; }
 
 protected:
-    // Pointers first (4-byte aligned)
+    // First: it fills the padding after DryContactDoor's small members
+    bool discrete_controls_ { false };
+
+    // Pointers (4-byte aligned)
     InternalGPIOPin* tx_pin_;
     InternalGPIOPin* discrete_open_pin_ { nullptr };
     InternalGPIOPin* discrete_close_pin_ { nullptr };
@@ -76,9 +79,6 @@ protected:
     // Null with an encoder, which shows the door without them
     binary_sensor::BinarySensor* open_sensor_ { nullptr };
     binary_sensor::BinarySensor* close_sensor_ { nullptr };
-
-    // Small members grouped at the end
-    bool discrete_controls_ { false };
 };
 
 } // namespace esphome::ratgdo::dry_contact

@@ -466,16 +466,8 @@ protected:
         uint8_t obstruction_pin : 1; // the beam pin's last reading was a break
         uint8_t obstruction_opener : 1; // the opener's last fresh 0x39 answer was OBSTRUCTED
 #endif
-#ifdef PROTOCOL_SECPLUSV2
-        secplus2::ClosedMark closed_mark : 2; // the door was seen leaving CLOSED, or not
-#endif
 #ifdef RATGDO_USE_VEHICLE_SENSORS
         uint8_t presence_detect_window_active : 1;
-#endif
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-        // Stop reverses while closing: a Stop, or any press, while closing reverses the door
-        // instead of stopping it. Default off; the planned configuration switch makes it settable
-        uint8_t stop_reverses_while_closing : 1;
 #endif
     } flags_ { 0 };
 
@@ -484,10 +476,9 @@ protected:
 #ifdef PROTOCOL_SECPLUSV1
     uint16_t obstruction_opener_ms_ { 0 }; // when the opener's last 0x39 answer came (here to fill padding)
 #endif
-#if defined(PROTOCOL_DRYCONTACT) && !defined(RATGDO_USE_ENCODER)
-    DoorState stopped_from_ { DoorState::UNKNOWN }; // limit-switch boards: the direction a STOP ended
-#endif
 #ifdef RATGDO_USE_ENCODER
+    // DoorEncoder's, with encoder_ and encoder_motion_onset_ms_: a member in DoorEncoder or DoorControl costs
+    // flash in every call, as their this pointer is then no longer the component's
     DoorState protocol_door_state_ { DoorState::UNKNOWN }; // here, with the next, to fill padding
     DoorState encoder_door_state_ { DoorState::UNKNOWN };
 #endif
@@ -506,9 +497,6 @@ protected:
     RATGDOStore isr_store_ { };
 #ifdef RATGDO_USE_ENCODER
     EncoderInput encoder_input_;
-#endif
-#ifdef PROTOCOL_SECPLUSV2
-    secplus2::DoorPressSent door_press_ { }; // the last door press sent, until a report answers it
 #endif
 
 #ifdef RATGDO_USE_ENCODER
