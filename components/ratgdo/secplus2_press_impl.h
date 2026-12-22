@@ -203,13 +203,11 @@ void Secplus2Door<Host>::encoder_direction_learned(Door& door, bool flipped)
 
 template <typename Host>
 template <typename Door>
-void Secplus2Door<Host>::encoder_direction_loaded(Door& door, uint8_t min_calibrated)
+void Secplus2Door<Host>::encoder_calibration_loaded(Door& door)
 {
     if constexpr (ENCODER_FITTED) {
-        door.encoder_.dir_known = (min_calibrated & Door::ENC_SAVED_DIRECTION_KNOWN) != 0;
-        door.encoder_.reverse = (min_calibrated & Door::ENC_SAVED_REVERSE) != 0;
         // The count is read at the STOPPED (encoder_off_the_bottom_())
-        if (door.encoder_calibrated_() && door.encoder_.dir_known) {
+        if (door.encoder_.calibrated() && door.encoder_.dir_known) {
             door.flags_.closed_mark = ClosedMark::CLOSED_REPORTED;
         }
     }
@@ -220,11 +218,10 @@ template <typename Door>
 bool Secplus2Door<Host>::encoder_off_the_bottom_(Door& door)
 {
     if constexpr (ENCODER_FITTED) {
-        if (!door.encoder_calibrated_() || !door.encoder_.dir_known) {
+        if (!door.encoder_.calibrated() || !door.encoder_.dir_known) {
             return false; // not calibrated, or the closed end unknown: the opener's reports alone
         }
-        const int16_t target_closed = door.encoder_.reverse ? door.encoder_.max : door.encoder_.min;
-        return std::abs(door.encoder_.last - target_closed) > 1;
+        return door.encoder_.steps_to_closed() > 1;
     } else {
         return false;
     }

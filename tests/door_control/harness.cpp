@@ -1285,11 +1285,15 @@ int dc_dry_const(const char* name)
 #endif
 
 #ifdef RATGDO_USE_ENCODER
+static esphome::ratgdo::RATGDOEncoderSettings settings(int min, int max, int last, int min_cal, int max_cal)
+{
+    return { static_cast<int16_t>(min), static_cast<int16_t>(max), static_cast<int16_t>(last),
+        static_cast<uint8_t>(min_cal), static_cast<uint8_t>(max_cal) };
+}
 // Calibration as set_encoder_sensor() loads it from flash
 void dc_load_calibration(FakeHost* h, int min, int max, int last, int min_cal, int max_cal)
 {
-    h->encoder_calibration_loaded(static_cast<int16_t>(min), static_cast<int16_t>(max), static_cast<int16_t>(last),
-        static_cast<uint8_t>(min_cal), static_cast<uint8_t>(max_cal));
+    h->encoder_calibration_loaded(settings(min, max, last, min_cal, max_cal));
 }
 void dc_set_reverse(FakeHost* h, int reverse) { h->encoder_.reverse = reverse; }
 int dc_reverse(FakeHost* h) { return h->encoder_.reverse; }
@@ -1316,5 +1320,27 @@ int et_moving_at(EncoderTracker* t, uint32_t now) { return t->moving_at(now); }
 int et_steady(EncoderTracker* t) { return t->steady(); }
 int et_opening(EncoderTracker* t) { return t->opening(); }
 uint32_t et_stopped_wait_ms(EncoderTracker* t) { return t->stopped_wait_ms(); }
+int et_count_to(EncoderTracker* t, int count) { return t->count_to(static_cast<int16_t>(count)); }
+void et_learn_end(EncoderTracker* t, int lower) { t->learn_end(lower); }
+int et_end_known(EncoderTracker* t, int lower) { return t->end_known(lower); }
+int et_ends_known(EncoderTracker* t) { return t->ends_known(); }
+int et_calibrated(EncoderTracker* t) { return t->calibrated(); }
+int et_outside_ends(EncoderTracker* t) { return t->outside_ends(); }
+int et_past_end(EncoderTracker* t, int decreasing) { return t->past_end(decreasing); }
+int et_end_here(EncoderTracker* t) { return static_cast<int>(t->end_here()); }
+float et_position(EncoderTracker* t) { return t->position(); }
+float et_moving_position(EncoderTracker* t) { return t->moving_position(); }
+void et_reset(EncoderTracker* t) { t->reset(); }
+void et_forget_move(EncoderTracker* t) { t->forget_move(); }
+void et_load(EncoderTracker* t, int min, int max, int last, int min_cal, int max_cal) { t->load(settings(min, max, last, min_cal, max_cal)); }
+void et_settings(EncoderTracker* t, int* out)
+{
+    const auto s = t->settings();
+    out[0] = s.min;
+    out[1] = s.max;
+    out[2] = s.last;
+    out[3] = s.min_calibrated;
+    out[4] = s.max_calibrated;
+}
 #endif
 }
