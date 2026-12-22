@@ -1,4 +1,4 @@
-"""Tests for the Security+ 2.0 only TTC switch, sensor, select and text sensor validation."""
+"""Tests for the validation of the Security+ 2.0 only entities: auto close and the battery."""
 
 from collections.abc import Callable
 
@@ -22,6 +22,11 @@ ENTITIES = [
     ),
     pytest.param(
         text_sensor_validate, {"type": "ttc_state", "ratgdo_id": "hub"}, id="ttc_state"
+    ),
+    pytest.param(
+        text_sensor_validate,
+        {"type": "battery_state", "ratgdo_id": "hub"},
+        id="battery_state",
     ),
     pytest.param(
         sensor_validate, {"type": "ttc_limit", "ratgdo_id": "hub"}, id="ttc_limit"
@@ -92,8 +97,7 @@ def test_close_at_is_a_timestamp() -> None:
     assert "time_id" not in config
 
 
-def test_state_is_diagnostic() -> None:
-    config = TEXT_SENSOR_SCHEMA(
-        {"type": "ttc_state", "name": "Auto close state", "ratgdo_id": "hub"}
-    )
+@pytest.mark.parametrize("type_", ["ttc_state", "battery_state"])
+def test_state_is_diagnostic(type_: str) -> None:
+    config = TEXT_SENSOR_SCHEMA({"type": type_, "name": "State", "ratgdo_id": "hub"})
     assert config["entity_category"] == "diagnostic"

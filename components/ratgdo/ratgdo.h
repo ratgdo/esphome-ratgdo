@@ -143,6 +143,7 @@ namespace scheduler_ids {
         DEFER_BUTTON_STATE,
         DEFER_MOTION_STATE,
         DEFER_LEARN_STATE,
+        DEFER_BATTERY_STATE,
         DEFER_TTC_STATE,
         DEFER_TTC_LIMIT,
         DEFER_TTC_COUNTDOWN,
@@ -167,6 +168,7 @@ namespace scheduler_ids {
         TIMEOUT_TTC_QUERY, // Secplus2's TTC queries: the state at sync, and a hold or limit request's
         TIMEOUT_TTC_ANSWER, // Secplus2's deferred answer to the opener's auto close check
         TIMEOUT_TTC_COUNTING_CHECK, // Secplus2's read-back of Counting taken from a countdown
+        TIMEOUT_BATTERY_SETTLED, // Secplus2's wait before the battery shows Charging or No battery
         TIMEOUT_COMMAND_RERUN, // DryContactDoor: a single-button Open or Close run again after a reversing press
         TIMEOUT_DRY_CONTACT_PRESS, // DryContactDoor: a press's release, then the gap before the next
     };
@@ -251,6 +253,7 @@ public:
     single_observable<MotionState, RATGDO_MOTION_STATE_OBSERVED> motion_state { MotionState::UNKNOWN };
     single_observable<LearnState, RATGDO_LEARN_STATE_OBSERVED> learn_state { LearnState::UNKNOWN };
     single_observable<TtcState, RATGDO_TTC_STATE_OBSERVED> ttc_state { TtcState::TTC_UNKNOWN };
+    single_observable<BatteryState, RATGDO_BATTERY_STATE_OBSERVED> battery_state { BatteryState::UNKNOWN };
     // Seconds, as the opener reports them; TTC_SECONDS_UNKNOWN until then (and the countdown unless counting)
     single_observable<uint16_t, RATGDO_TTC_LIMIT_OBSERVED> ttc_limit { TTC_SECONDS_UNKNOWN };
     single_observable<uint16_t, RATGDO_TTC_COUNTDOWN_OBSERVED> ttc_countdown { TTC_SECONDS_UNKNOWN };
@@ -300,7 +303,7 @@ public:
     void received(const TtcLimit limit);
     void received(const TtcCountdown countdown);
     void received(const PairedDeviceCount pdc);
-    void received(const BatteryState pdc);
+    void received(const BatteryState battery_state);
 
     // door
 #ifdef RATGDO_USE_CLOSING_DELAY
@@ -350,6 +353,8 @@ public:
     void set_paired_devices_keypads_publisher(void (*fn)(uint8_t)) { this->subscribe_deferred_(this->paired_keypads, scheduler_ids::DEFER_PAIRED_KEYPADS, fn); }
     void set_paired_devices_wall_controls_publisher(void (*fn)(uint8_t)) { this->subscribe_deferred_(this->paired_wall_controls, scheduler_ids::DEFER_PAIRED_WALL_CONTROLS, fn); }
     void set_paired_devices_accessories_publisher(void (*fn)(uint8_t)) { this->subscribe_deferred_(this->paired_accessories, scheduler_ids::DEFER_PAIRED_ACCESSORIES, fn); }
+    // Battery state text sensor, the same way
+    void set_battery_state_publisher(void (*fn)(BatteryState)) { this->subscribe_deferred_(this->battery_state, scheduler_ids::DEFER_BATTERY_STATE, fn); }
     // TTC state text sensor and hold switch, the same way
     void set_ttc_state_publisher(void (*fn)(TtcState)) { this->subscribe_deferred_(this->ttc_state, scheduler_ids::DEFER_TTC_STATE, fn); }
     // TTC limit sensor and auto close time select, and the "Auto close at" text sensor, the same way
