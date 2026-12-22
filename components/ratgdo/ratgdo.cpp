@@ -33,10 +33,13 @@ using namespace scheduler_ids;
 
 #define RATGDO_DOOR_CONTROL_IMPL
 #include "door_control_impl.h"
+#define RATGDO_DOOR_ENCODER_IMPL
+#include "door_encoder_impl.h"
 
 namespace esphome::ratgdo {
 
 template class DoorControl<RATGDOComponent>;
+template class DoorEncoder<RATGDOComponent>;
 
 void log_subscriber_overflow(const LogString* observable_name, uint32_t max)
 {
