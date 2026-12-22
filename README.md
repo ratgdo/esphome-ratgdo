@@ -215,7 +215,7 @@ data:
 
 The board configs need **ESPHome 2026.12.0 or later**, or **2026.12.3 or later** for Security+ on ESP8266 boards. The easiest way to upgrade a config saved earlier is to import it again from the [web installer](https://ratgdo.github.io/esphome-ratgdo/) or copy the current one from the tables above.
 
-- **ESP8266 boards** talk to the opener through ESPHome's software UART and need the `uart:` block from the board config. Before ESPHome 2026.12.3, the UART's TX pin held the opener's line low during boot, which shut off some wall panels.
+- **Security+ on ESP8266 boards** talks to the opener through ESPHome's software UART and needs the `uart:` block from the board config. Before ESPHome 2026.12.3, the UART's TX pin held the opener's line low during boot, which shut off some wall panels.
 - **ESP32 boards** use the ESP-IDF framework, including the ratgdo32 disco.
 - **Obstruction pin**: `obst_sleep_low` is deprecated, see [False obstruction events](#false-obstruction-events).
 
