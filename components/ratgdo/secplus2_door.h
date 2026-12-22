@@ -99,9 +99,9 @@ public:
     static void encoder_end_inferred(Door& door, DoorState state);
     // Long enough for the opener's answer to a query, or its own report, to land first
     static constexpr uint32_t CONFIRM_STATE_MS = 3000;
-    // After a STOP for a closing door: past the opener's usual answer (1.1 s), and early enough for the
-    // query's answer to come before the wait behind the STOP ends
-    static constexpr uint32_t CONFIRM_STOP_MS = 1400;
+    // After a STOP for a closing door: well past the opener's usual answer (1.1 s), and early enough for
+    // the query's answer to come before the wait behind the STOP ends (STOP_ANSWER_WAIT_MS)
+    static constexpr uint32_t CONFIRM_STOP_MS = 1700;
     // The encoder direction the opener's reports teach (door_state_changing(), secplus_door.h):
     // saved with the calibration once learned or changed (flipped), so the next boot knows
     // which end is closed; definitions in secplus2_press_impl.h

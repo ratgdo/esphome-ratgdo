@@ -142,7 +142,7 @@ def test_stop_while_closing_asks_where_the_door_is(sp2: Door) -> None:
     stopped, which a TOGGLE would close."""
     sp2.obstruction_sensor().sp2_status("CLOSING")
     m = sp2.mark()
-    sp2.open().wait(3000).stop().wait(1700)
+    sp2.open().wait(3000).stop().wait(2000)
     assert STATUS_QUERY_PACKET in sp2.transmits(m, codes=False), sp2.trace(m)
     sp2.sp2_status("STOPPED").open().wait(4000)
     assert pressed(sp2, m) == [
@@ -153,9 +153,10 @@ def test_stop_while_closing_asks_where_the_door_is(sp2: Door) -> None:
 
 
 def test_answered_stop_while_closing_sends_no_query(sp2: Door) -> None:
+    """Also when the answer takes 0.5 s longer than the 1.1 s of the openers seen."""
     sp2.obstruction_sensor().sp2_status("CLOSING")
     m = sp2.mark()
-    sp2.stop().wait(1100).sp2_status("STOPPED").wait(5000)
+    sp2.stop().wait(1600).sp2_status("STOPPED").wait(5000)
     assert STATUS_QUERY_PACKET not in sp2.transmits(m, codes=False), sp2.trace(m)
 
 
