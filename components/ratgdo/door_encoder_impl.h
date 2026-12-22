@@ -29,9 +29,7 @@ bool DoorEncoder<Host>::report_received_(DoorState door_state)
 
     if (changed || state_moving(door_state) || door_state == this->host_()->encoder_door_state_) {
         this->host_()->encoder_motion_onset_ms_ = 0; // Protocol caught up, clear any pending manual operation trip
-        if (*this->host_()->manually_operated_state != ManuallyOperatedState::NO) {
-            this->host_()->manually_operated_state = ManuallyOperatedState::NO;
-        }
+        this->host_()->manually_operated_state = ManuallyOperatedState::NO;
         return false;
     }
     if (*this->host_()->manually_operated_state == ManuallyOperatedState::YES) {
@@ -110,9 +108,7 @@ void DoorEncoder<Host>::encoder_received(const DoorState door_state)
         } else if (millis() - this->host_()->encoder_motion_onset_ms_ > PROTOCOL_STALE_MS
             && (!state_at_rest(*this->host_()->door_state)
                 || this->host_()->encoder_.steps_from_rest() >= ENC_MOTION_MIN_STEPS)) {
-            if (*this->host_()->manually_operated_state != ManuallyOperatedState::YES) {
-                this->host_()->manually_operated_state = ManuallyOperatedState::YES;
-            }
+            this->host_()->manually_operated_state = ManuallyOperatedState::YES;
             this->host_()->set_resolved_door_state(door_state);
         }
     } else {

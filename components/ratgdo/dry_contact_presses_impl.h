@@ -98,11 +98,11 @@ void DryContactDoor<Host>::warn_press_reverses_move_(Door&, float position)
     ESP_LOGW(TAG, "A press would move the door the other way; not moving to position %.2f", position);
 }
 
-// An Open or a Close sends as many presses as state_after_press_() needs: when one press does not
+// As many presses as state_after_press_() needs: when one press does not
 // send the door the way asked, the press still goes out and the command runs again once the door
 // has answered it. A press that stops the door is answered once the door is at rest (a STOP with
 // the command pending, as a Close while opening already is); a press that reverses its last move,
-// once it moves. True when the command took more than one press
+// once it moves
 template <typename Host>
 template <typename Door>
 bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, DoorAction press)
@@ -157,10 +157,8 @@ void DryContactDoor<Host>::correction_dir_set(Door& door, DoorPending next)
     }
 }
 
-// An Open or Close while the wrong-direction correction waits to stop the door going the way it
-// asks: the last press wins, so the correction is dropped before its STOP goes out, with its retry
-// or a Stop pressed since, which counted on that STOP. `cancelled` is what the press called off
-// unsent (supersede_unsent_())
+// The last press wins: the correction is dropped before its STOP goes out, with its retry or a Stop
+// pressed since, which counted on that STOP
 template <typename Host>
 template <typename Door>
 bool DryContactDoor<Host>::correction_goes_way(Door& door, DoorPending next, DoorAction cancelled)
@@ -229,7 +227,7 @@ template <typename Door>
 bool DryContactDoor<Host>::close_after_stop(Door& door)
 {
     if constexpr (ENCODER_FITTED) {
-        door.door_action(DoorAction::CLOSE); // the same button pulse as a toggle
+        door.door_action(DoorAction::CLOSE);
         return true;
     }
     return false;
