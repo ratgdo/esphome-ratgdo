@@ -86,7 +86,8 @@ To tell the D1 Mini modules apart, count the rows of pins on each side: one row 
 | Obstruction | ✓ | ✓ | ✓ |
 | Light | ✓ | ✓ | |
 | Lock remotes | ✓ | ✓ | |
-| Motion, wall button | ✓ | ✓ | |
+| Motion | ✓ | ✓ | |
+| Wall button | ✓ | ✓ | ✓ |
 | Auto close | ✓ | | |
 | Learn mode, paired devices | ✓ | | |
 | Openings counter, motor | ✓ | | |
