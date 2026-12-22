@@ -175,6 +175,23 @@ def test_closing_repeated_after_a_close_leaves_the_door_closed(door: Door) -> No
 
 
 @boards(OPENER_REPORTS)
+@pytest.mark.parametrize("case", END_STEPS)
+def test_a_move_past_the_end_is_dropped_before_the_encoder_counts_as_stopped(
+    door: Door, case: EndStep
+) -> None:
+    """After the slow last steps the encoder waits over 5 s for another one; the opener says the door
+    is at the end, and then that it moves on, well before that."""
+    door.calibrated(at=case.at + 10 * case.away).reverse(case.reverse)
+    door.received(case.returning).soft_stop_steps(10, -case.away)
+    door.wait(1200).received(case.end)
+    m = door.mark()
+    door.wait(1500).received(case.returning)
+    assert door.state == case.end, door.trace(m)
+    door.wait(MAX_WAIT_MS)
+    assert door.state == case.end, door.trace(m)
+
+
+@boards(OPENER_REPORTS)
 def test_a_dropped_report_keeps_the_manual_operation(door: Door) -> None:
     """The door closed by hand rests at the end: a false CLOSING does not end the mark."""
     by_hand(door).steps(4, -1, 300).wait(MAX_WAIT_MS)

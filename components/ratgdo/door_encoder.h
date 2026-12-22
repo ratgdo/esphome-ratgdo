@@ -70,8 +70,9 @@ public:
 protected:
     // What DoorControl asks, or tells it
     // The opener reports a move further into the end the door rests at, which it cannot make: some
-    // openers keep reporting CLOSING after CLOSED (#680). Asked before the protocol or anything else
-    // takes the report in, so what they know of the closed end, a door closed by hand included, stands
+    // openers keep reporting CLOSING after CLOSED (#680), even seconds before the encoder counts as
+    // stopped. Asked before the protocol or anything else takes the report in, so what they know of the
+    // closed end, a door closed by hand included, stands
     inline bool ESPHOME_ALWAYS_INLINE report_past_end_(DoorState reported);
     // A door state arrived: records it, and ends the wait for motion and the mark that the door is moved
     // by hand, unless it repeats an old state at rest that the encoder does not show. Returns whether
