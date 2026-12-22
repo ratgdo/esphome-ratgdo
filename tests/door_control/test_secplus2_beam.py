@@ -37,7 +37,7 @@ def test_a_steady_block_shows_until_it_clears(sp2: Door) -> None:
 
 
 def test_a_real_15_s_block(sp2: Door) -> None:
-    """Every packet of one real opener: ratgdo asks once after 10 s, and the answer agrees."""
+    """Every packet of one real opener: each broken report restarts the wait, so ratgdo never asks."""
     sp2.sp2_status("OPEN")
     m = sp2.mark()
     sp2.beam(BROKEN).wait(180).sp2_status("OPEN").wait(4050)
@@ -46,6 +46,7 @@ def test_a_real_15_s_block(sp2: Door) -> None:
     assert set(sp2.obstructions(m)) == {"OBSTRUCTED"}, sp2.trace(m)
     sp2.beam(CLEAR).wait(250).sp2_status("OPEN")
     assert sp2.obstructions(m)[-1] == "CLEAR", sp2.trace(m)
+    assert sp2.since(m, "tx") == [], sp2.trace(m)
 
 
 def test_a_block_whose_first_report_was_lost_shows(sp2: Door) -> None:
