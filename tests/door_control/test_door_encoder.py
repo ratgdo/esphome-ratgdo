@@ -257,3 +257,34 @@ def test_the_encoder_does_not_say_a_move_starts_where_the_opener_reports_it(
 ) -> None:
     door.calibrated(at=50).received("STOPPED").steps(2, +1, 200)
     assert not door.lib.de_move_starting(door.h)
+
+
+# What Security+ 2.0 makes of an opener that answers STOPPED at the closed end after a restart
+
+
+@pytest.mark.parametrize(("position", "shown"), [(0.0, "CLOSED"), (0.5, "STOPPED")])
+def test_without_encoder_the_saved_position_says_where_the_door_was(
+    sp2: Door, position: float, shown: str
+) -> None:
+    assert sp2.restored_position(position).received("STOPPED").state == shown
+
+
+@pytest.mark.parametrize("position", [0.0, 0.5])
+def test_with_encoder_the_calibration_says_so_and_not_the_saved_position(
+    sp2_enc: Door, position: float
+) -> None:
+    sp2_enc.calibrated(at=0).restored_position(position)
+    assert sp2_enc.received("STOPPED").state == "CLOSED"
+
+
+@pytest.mark.parametrize("position", [0.0, 0.5])
+@pytest.mark.parametrize(
+    "load",
+    [(0, 0, 0, False, False), (0, 100, 0, True, True)],
+    ids=["uncalibrated", "direction_unknown"],
+)
+def test_with_encoder_and_no_known_closed_end_a_stop_is_shown(
+    sp2_enc: Door, position: float, load: tuple[int, int, int, bool, bool]
+) -> None:
+    sp2_enc.load(*load).restored_position(position)
+    assert sp2_enc.received("STOPPED").state == "STOPPED"
