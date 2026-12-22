@@ -35,24 +35,30 @@ public:
     void light_action(LightAction action);
     void lock_action(LockAction action);
 
+    // Both start released: at its idle level, an inverted pin too
     void set_discrete_open_pin(InternalGPIOPin* pin)
     {
         this->discrete_open_pin_ = pin;
-        this->discrete_open_pin_->setup();
-        this->discrete_open_pin_->pin_mode(gpio::FLAG_OUTPUT);
+        setup_released_(pin);
     }
 
     void set_discrete_close_pin(InternalGPIOPin* pin)
     {
         this->discrete_close_pin_ = pin;
-        this->discrete_close_pin_->setup();
-        this->discrete_close_pin_->pin_mode(gpio::FLAG_OUTPUT);
+        setup_released_(pin);
     }
 
     // The opener has separate Open and Close terminals wired to the discrete outputs
     void set_discrete_controls(bool discrete) { this->discrete_controls_ = discrete; }
 
 protected:
+    static void setup_released_(InternalGPIOPin* pin)
+    {
+        // Level first: ESP32 drives the pin as soon as it is an output, and an inverted one would press briefly
+        pin->digital_write(false);
+        setup_output_pin(pin, false);
+    }
+
     // Pointers first (4-byte aligned)
     InternalGPIOPin* tx_pin_;
     InternalGPIOPin* discrete_open_pin_ { nullptr };
