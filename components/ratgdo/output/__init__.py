@@ -19,10 +19,10 @@ CONF_SONG = "song"
 DEPENDENCIES = ["esp32", "ratgdo", "rtttl"]
 
 RATGDOOutput = ratgdo_ns.class_("RATGDOOutput", cg.Component)
-OutputType = ratgdo_ns.enum("OutputType")
+StaticSong = cg.esphome_ns.namespace("rtttl").struct("StaticSong")
 
 CONF_TYPE = "type"
-TYPES = {"beeper": OutputType.RATGDO_BEEPER}
+TYPE_BEEPER = "beeper"  # the only type
 
 # Every beeper adds to this one generated function, passed to the hub's
 # set_door_action_delayed_publisher()
@@ -34,8 +34,8 @@ DOOR_ACTION_DELAYED_PUBLISHER = cg.HubFunction(
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.Required(CONF_ID): cv.declare_id(RATGDOOutput),
-        cv.Required(CONF_TYPE): cv.enum(TYPES, lower=True),
-        cv.Required(CONF_RTTTL): cv.use_id(rtttl),
+        cv.Required(CONF_TYPE): cv.one_of(TYPE_BEEPER, lower=True),
+        cv.Required(CONF_RTTTL): cv.use_id(rtttl.Rtttl),
         cv.Required(CONF_SONG): cv.string,
     }
 ).extend(RATGDO_CLIENT_SCHMEA)
@@ -44,9 +44,11 @@ CONFIG_SCHEMA = cv.Schema(
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
-    rtttl = await cg.get_variable(config[CONF_RTTTL])
-    cg.add(var.set_rtttl(rtttl))
-    cg.add(var.set_song(config[CONF_SONG]))
+    buzzer = await cg.get_variable(config[CONF_RTTTL])
+    cg.add(var.set_rtttl(buzzer))
+    # Played from flash, with no copy in RAM
+    song = cg.FlashStringLiteral(config[CONF_SONG])
+    cg.add(var.set_song(cg.StructInitializer(StaticSong, ("rtttl", song))))
     hub = await register_ratgdo_child(var, config)
     # The beeper is the only type; it beeps when a vehicle arrives, if a vehicle sensor is configured
     if has_vehicle_sensors():

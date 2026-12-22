@@ -15,7 +15,6 @@ from esphome.const import (
     CONF_PLATFORM,
     CONF_PULLUP,
     CONF_RX_PIN,
-    CONF_TRIGGER_ID,
     CONF_TX_PIN,
     CONF_TYPE,
     CONF_UART_ID,
@@ -181,8 +180,6 @@ async def _emit_subscriber_defines():
     for name in OPTIONAL_OBSERVABLES:
         cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", int(name in data.observed))
 
-
-SyncFailed = ratgdo_ns.class_("SyncFailed", automation.Trigger.template())
 
 CONF_OUTPUT_GDO = "output_gdo_pin"
 DEFAULT_OUTPUT_GDO = (
@@ -467,11 +464,7 @@ CONFIG_SCHEMA = cv.All(
             # The opener has separate Open and Close terminals wired to the discrete outputs
             # (three-button control); otherwise OPEN and CLOSE are a press of the one button
             cv.Optional(CONF_DISCRETE_CONTROLS, default=False): cv.boolean,
-            cv.Optional(CONF_ON_SYNC_FAILED): automation.validate_automation(
-                {
-                    cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(SyncFailed),
-                }
-            ),
+            cv.Optional(CONF_ON_SYNC_FAILED): automation.validate_automation(),
             cv.Optional(CONF_PROTOCOL, default=PROTOCOL_SECPLUSV2): cv.All(
                 vol.In(SUPPORTED_PROTOCOLS)
             ),
@@ -606,8 +599,13 @@ async def to_code(config):
 
     for conf in config.get(CONF_ON_SYNC_FAILED, []):
         observe("sync_failed")
-        trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
-        await automation.build_automation(trigger, [], conf)
+        await automation.build_callback_automation(
+            var,
+            "subscribe_sync_failed",
+            [],
+            conf,
+            forwarder=automation.TriggerOnTrueForwarder,
+        )
 
     if CORE.is_esp32 and not CORE.using_arduino:
         from esphome.components import esp32

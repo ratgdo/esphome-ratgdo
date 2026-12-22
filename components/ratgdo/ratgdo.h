@@ -442,7 +442,7 @@ public:
     template <typename F>
     void subscribe_door_state(F&& f);
     template <typename F>
-    void subscribe_sync_failed(F&& f);
+    void subscribe_sync_failed(F f);
 
 protected:
     // Hands each new value of obs to fn from the main loop. The defer replaces one still pending under
@@ -508,8 +508,7 @@ protected:
 #endif
 }; // RATGDOComponent
 
-// subscribe_door_state() and subscribe_sync_failed(), for hand-written C++ subscribers
-
+// For hand-written C++ subscribers
 template <typename F>
 void RATGDOComponent::subscribe_door_state(F&& f)
 {
@@ -520,10 +519,12 @@ void RATGDOComponent::subscribe_door_state(F&& f)
     });
 }
 
+// For the callback on_sync_failed generates. By value: the name of a generated function is passed, which
+// F&& would take as a reference to a function, not a pointer the observable can hold
 template <typename F>
-void RATGDOComponent::subscribe_sync_failed(F&& f)
+void RATGDOComponent::subscribe_sync_failed(F f)
 {
-    this->sync_failed.subscribe(std::forward<F>(f));
+    this->sync_failed.subscribe(f);
 }
 
 // The counter lives in the protocol: only Security+ 2.0 has one
