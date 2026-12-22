@@ -309,8 +309,7 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
             // A queued byte took the poll's slot: the polls come a slot later
             this->poll_slot_taken(*this->parent_());
         } else {
-            this->own_byte_ = progmem_read_byte(&secplus1_states[index]);
-            this->host_()->transmit_byte(this->own_byte_);
+            this->send_byte(progmem_read_byte(&secplus1_states[index]));
             index += 1;
             if (index == std::size(secplus1_states)) {
                 index = SECPLUS1_POLLS_START;
@@ -327,7 +326,6 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
 template <typename Host>
 void Secplus1Door<Host>::panel_poll_heard_()
 {
-#ifndef RATGDO_FORCE_WALL_PANEL_EMULATION
     if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
         if (++this->panel_polls_ == LATE_PANEL_POLLS) {
             this->panel_seen_();
@@ -335,16 +333,17 @@ void Secplus1Door<Host>::panel_poll_heard_()
     } else if (this->host_()->door_state != DoorState::UNKNOWN || this->host_()->light_state != LightState::UNKNOWN) {
         this->panel_seen_();
     }
-#endif
 }
 
 template <typename Host>
 void Secplus1Door<Host>::panel_seen_()
 {
+#ifndef RATGDO_FORCE_WALL_PANEL_EMULATION
     if (this->host_()->wall_panel_emulation_state_ != WallPanelEmulationState::PANEL_SEEN) {
         ESP_LOGD(TAG, "Wall panel detected");
         this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::PANEL_SEEN;
     }
+#endif
 }
 
 template <typename Host>
@@ -379,7 +378,6 @@ bool Secplus1Door<Host>::on_send(CommandType cmd)
         this->light_.byte_sent = true;
         this->light_.timing = true;
     }
-    this->own_byte_ = static_cast<uint8_t>(cmd);
     return true;
 }
 
@@ -401,11 +399,9 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
         this->own_byte_ = 0;
     }
     if (cmd.req == CommandType::TOGGLE_DOOR_RELEASE || cmd.resp == 0x31) {
-#ifndef RATGDO_FORCE_WALL_PANEL_EMULATION
         if (!own && this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::WAITING) {
             this->panel_seen_(); // it is starting
         }
-#endif
         if (cmd.req == CommandType::TOGGLE_DOOR_RELEASE) {
             this->parent_()->received(ButtonState::RELEASED);
         }
@@ -418,22 +414,19 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
             // The opener's answer from before no longer comes every cycle
             this->drop_opener_obstruction(*this->parent_());
         }
-        if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
-            // Stray, or a late panel's. The emulation's own slots ask for the status and send the presses; a
-            // byte sent here too could go out just before a slot, and own_byte_ holds only one of them
-            this->panel_poll_heard_();
-            return;
-        }
-        this->host_()->drop_cancelled_();
-        auto cmd = this->host_()->pending_tx();
-        if (cmd && cmd.value() == CommandType::TOGGLE_LOCK_PRESS) {
-            this->host_()->do_transmit_if_pending();
-        } else {
-            // inject door status request
-            if (this->host_()->flags_.door_moving || (millis() - this->host_()->last_status_query_ > 10000)) {
-                this->own_byte_ = static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS);
-                this->host_()->transmit_byte(this->own_byte_);
-                this->host_()->last_status_query_ = millis();
+        // While emulating, the slots ask for the status and send the presses; a byte sent here too could
+        // go out just before a slot, and own_byte_ holds only one of them
+        if (this->host_()->wall_panel_emulation_state_ != WallPanelEmulationState::RUNNING) {
+            this->host_()->drop_cancelled_();
+            auto cmd = this->host_()->pending_tx();
+            if (cmd && cmd.value() == CommandType::TOGGLE_LOCK_PRESS) {
+                this->host_()->do_transmit_if_pending();
+            } else {
+                // inject door status request
+                if (this->host_()->flags_.door_moving || (millis() - this->host_()->last_status_query_ > 10000)) {
+                    this->send_byte(static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS));
+                    this->host_()->last_status_query_ = millis();
+                }
             }
         }
     } else if (cmd.req == CommandType::QUERY_OTHER_STATUS) {
