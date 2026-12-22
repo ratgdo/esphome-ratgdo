@@ -451,6 +451,11 @@ namespace ratgdo {
             this->protocol_.host = this;
             this->protocol_.ratgdo_ = this;
             this->door_state.subscribe([this](DoorState s) {
+                // A new position calls this too, with the state unchanged
+                if (s == this->last_state_event) {
+                    return;
+                }
+                this->last_state_event = s;
                 event("state %s", DoorState_to_string(s));
                 // A subscriber that sends a Stop as the state is published, once
                 if (static_cast<int>(s) == this->stop_on_state) {
@@ -536,7 +541,8 @@ namespace ratgdo {
         single_observable<uint16_t> ttc_limit { TTC_SECONDS_UNKNOWN };
         single_observable<uint16_t> ttc_countdown { TTC_SECONDS_UNKNOWN };
 #endif
-        observable<float, 0> door_position { DOOR_POSITION_UNKNOWN };
+        DoorState last_state_event { DoorState::UNKNOWN };
+        companion_value<float, decltype(door_state)> door_position { DOOR_POSITION_UNKNOWN, door_state };
         single_observable<DoorActionDelayed, false> door_action_delayed { DoorActionDelayed::NO };
 #ifdef RATGDO_USE_ENCODER
         single_observable<ManuallyOperatedState, false> manually_operated_state { ManuallyOperatedState::NO };
@@ -955,12 +961,12 @@ void dc_position_subscribers(const float* positions, int n, int* calls, float* s
     observable<DoorState, 2> state { DoorState::UNKNOWN };
     companion_value<float, decltype(state)> position { DOOR_POSITION_UNKNOWN, state };
     struct Reader {
-        const decltype(position)& position;
+        const decltype(position)& shown;
         int calls;
         float seen;
     } readers[] { { position, 0, 0 }, { position, 0, 0 } };
     for (Reader& reader : readers) {
-        state.subscribe([r = &reader](DoorState) { r->calls++; r->seen = *r->position; });
+        state.subscribe([r = &reader](DoorState) { r->calls++; r->seen = *r->shown; });
     }
     for (int i = 0; i < n; i++) {
         position = positions[i];
