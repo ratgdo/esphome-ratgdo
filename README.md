@@ -264,6 +264,12 @@ These levels apply to the default `DEBUG` logger level. A build with the logger 
 
 The selected log level is not saved to flash and resets to `Normal` on reboot.
 
+### Wall panel goes dark or loses pairing after an update
+
+On the v2.0 ESP8266 boards (D1 Mini and D1 Mini lite), the opener's line is held low for about 7 seconds while an update is installed. Some Security+ 2.0 wall panels lose power and may need to be paired with the opener again. The pin these boards use to talk to the opener (D4) is driven by the chip's own startup code during that time, so the firmware cannot prevent it.
+
+The v2.5 and v2.5i ESP8266 boards use a different pin. If a wall panel goes dark on one of those when it boots, check that the config sets `early_pin_init: false`, see [Upgrading an existing config](#upgrading-an-existing-config).
+
 ### Motion sensor never turns on (Security+ 2.0)
 
 Neither the ratgdo nor the garage door opener has a motion sensor of its own; the sensor is in the wall panel. When a motion-detecting Security+ 2.0 wall panel (such as the LiftMaster 880LMW, 881LMW or 886LMW) sees motion, it sends a motion packet so the opener turns on its light, and the ratgdo reports that packet as motion. If the wall panel's motion sensor is turned off, or the wall panel has none, no motion packets are sent and the sensor stays clear.
