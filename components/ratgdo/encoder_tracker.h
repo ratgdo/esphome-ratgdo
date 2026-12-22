@@ -29,12 +29,12 @@ struct EncoderTracker {
     // The count changed by steps (not 0) at now. Returns whether this began a move
     bool step(int16_t steps, uint32_t now)
     {
-        const int8_t prev_dir = this->last_dir;
-        this->last_dir = (steps > 0) ? 1 : -1;
+        const int8_t dir = (steps > 0) ? 1 : -1;
+        const bool begins = !this->moving();
 
         // The largest gap between steps that carry on in the same direction within this move times the
         // wait for its stop. A first step, or one after a turn, is not a gap: the door may have paused
-        if (this->moving() && this->last_dir == prev_dir) {
+        if (!begins && dir == this->last_dir) {
             const uint32_t gap = now - this->last_step_ms;
             if (gap <= STOPPED_WAIT_MAX_MS) {
                 this->move_gap_ms = std::max<uint16_t>(this->move_gap_ms, gap);
@@ -44,19 +44,20 @@ struct EncoderTracker {
             }
         }
         this->last_step_ms = now;
+        this->last_dir = dir;
 
         // The first step of a move gives its direction. After that only REVERSAL_STEPS consecutive
         // steps the other way change it, which filters oscillations
-        if (!this->moving()) {
-            this->latch_direction_();
-            return true;
-        }
-        if (this->last_dir == this->travel_dir) {
+        if (dir == this->travel_dir) {
             this->reverse_count = 0;
-        } else if (++this->reverse_count >= REVERSAL_STEPS) {
-            this->latch_direction_();
+        } else if (begins || ++this->reverse_count >= REVERSAL_STEPS) {
+            this->travel_dir = dir;
+            this->reverse_count = 0;
+#if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
+            this->dir_new = true;
+#endif
         }
-        return false;
+        return begins;
     }
 
     // The door stopped, so the next step begins a move. Returns whether this was a real move, whose
@@ -125,16 +126,6 @@ struct EncoderTracker {
     // intended_dir as the last press went out: a waiting press called off leaves it so
     int8_t sent_dir : 2 { 0 };
 #endif
-
-private:
-    void latch_direction_()
-    {
-        this->travel_dir = this->last_dir;
-        this->reverse_count = 0;
-#if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
-        this->dir_new = true;
-#endif
-    }
 };
 static_assert(sizeof(EncoderTracker) <= 28, "EncoderTracker grew: every encoder board pays for it in RAM");
 
