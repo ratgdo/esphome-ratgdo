@@ -226,6 +226,13 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
     friend class dry_contact::DryContactDoor<ProtocolImpl>; // its presses (dry_contact_presses_impl.h)
 #endif
 
+#ifdef RATGDO_USE_ENCODER
+protected:
+    // The first member: every inlined call of an EncoderTracker function works out its address again,
+    // which takes one instruction within the first 128 bytes of the component and two further on
+    EncoderTracker encoder_ { };
+#endif
+
 public:
     RATGDOComponent()
     {
@@ -523,9 +530,6 @@ protected:
 #endif
     float door_pending_position_ { 0 };
 
-#ifdef RATGDO_USE_ENCODER
-    EncoderTracker encoder_ { };
-#endif
     // The protocol the build selected, then pointers (4-byte aligned)
     ProtocolImpl protocol_;
     InternalGPIOPin* output_gdo_pin_;
