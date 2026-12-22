@@ -18,8 +18,9 @@ struct DoorPressSent {
     DoorState before; // the reported door state then
     DoorState direction; // where it sends the door (press_direction_())
     bool unanswered; // no report has shown its effect yet
+    bool stops_close; // a STOP for a closing door
 };
-static_assert(sizeof(DoorPressSent) == 8, "a 32-bit stamp, three bytes and padding");
+static_assert(sizeof(DoorPressSent) == 8, "a 32-bit stamp and four bytes");
 
 // Whether the door was seen leaving CLOSED. An opener stopped
 // at the closed limit before its motor started reports STOPPED there, and opens on a CLOSE in that state
@@ -89,11 +90,18 @@ public:
     // An encoder count off the closed end shows that the door left CLOSED
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE encoder_step(Door& door, int16_t steps);
+    // Some openers ignore a STOP while closing (#58): an Open that waited goes out all the same, and
+    // door_press_due() picks its TOGGLE
+    template <typename Door>
+    static bool turn_after_unanswered_stop(Door& door, DoorPending next);
     // The status is read CONFIRM_STATE_MS later, unless a report comes first
     template <typename Door>
     static void encoder_end_inferred(Door& door, DoorState state);
     // Long enough for the opener's answer to a query, or its own report, to land first
     static constexpr uint32_t CONFIRM_STATE_MS = 3000;
+    // After a STOP for a closing door: well past the opener's usual answer (1.1 s), and early enough for
+    // the query's answer to come before the wait behind the STOP ends (STOP_ANSWER_WAIT_MS)
+    static constexpr uint32_t CONFIRM_STOP_MS = 1700;
     // The encoder direction the opener's reports teach (door_state_changing(), secplus_door.h):
     // saved with the calibration once learned or changed (flipped), so the next boot knows
     // which end is closed; definitions in secplus2_press_impl.h
@@ -135,7 +143,9 @@ public:
 
 protected:
     // The door press about to go out: a Close becomes its TOGGLE fallback without obstruction
-    // sensors, or UNKNOWN (dropped) where it would open or stop the door
+    // sensors, or UNKNOWN (dropped) where it would open or stop the door. An Open becomes a TOGGLE
+    // for a door still closing after a STOP: some openers that ignore the STOP ignore an OPEN too
+    // (#58). One that did stop, its report late or lost, opens on the TOGGLE as well, as it closed last
     template <typename Door>
     static DoorAction door_press_due(Door& door, DoorAction action);
     // A door press transmitted, as door_press_due() gave it: recorded until a report answers it

@@ -59,6 +59,9 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // The STOP DoorControl sent for a command to wait behind reversed the door at once (its state
     // no longer the one before): true when nothing waits behind it
     { T::stop_press_reversed(door, before, next) } -> std::same_as<bool>;
+    // The wait behind a STOP ended with the door still moving, as it did not answer: true when the
+    // protocol turned the door for the command that waited (next), otherwise DoorControl drops it
+    { T::turn_after_unanswered_stop(door, next) } -> std::same_as<bool>;
     // The way a command means the door to go (dir: 1 open, -1 close), or 0 for no way: a Toggle, a
     // door at rest, a move that ended or that a STOP ends
     { T::direction_intended(door, dir) } -> std::same_as<void>;

@@ -217,7 +217,7 @@ void DoorControl<Host>::pending_expired_()
     }
     if (this->host_()->door_pending_ == DoorPending::STOP) {
         ESP_LOGD(TAG, "No stop report yet; nothing waits behind the STOP"); // a slow coast, or a missed report
-    } else {
+    } else if (!protocol_t<Host>::turn_after_unanswered_stop(*this->host_(), this->host_()->door_pending_)) {
         ESP_LOGW(TAG, "The door did not answer the STOP, dropping the pending command");
     }
     this->host_()->door_pending_ = DoorPending::NONE;
