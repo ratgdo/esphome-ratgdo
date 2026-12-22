@@ -7,13 +7,14 @@ import pytest
 from .door import BATTERY_SETTLED_MS, Door
 
 NO_BATTERY = 0x01
-UNDECODED = 0x02
+BATTERY_CONNECTED = 0x02
 LOW_BATTERY = 0x03
 ON_BATTERY = 0x04
 POWER_LOST = 0x05
 CHARGING = 0x06
 CHARGE_STARTED = 0x07
 FULL = 0x08
+UNDECODED = 0x09
 TOP_UP_MS = (
     21000  # the longest seen: a full battery charges for this long every 10 minutes
 )
@@ -32,6 +33,7 @@ def shown(door: Door, mark: int = 0) -> list[str]:
     ("value", "name"),
     [
         pytest.param(FULL, "FULL", id="full"),
+        pytest.param(BATTERY_CONNECTED, "BATTERY_CONNECTED", id="connected"),
         pytest.param(POWER_LOST, "ON_BATTERY", id="power-lost"),
         pytest.param(ON_BATTERY, "ON_BATTERY", id="on-battery"),
         pytest.param(LOW_BATTERY, "LOW_BATTERY", id="low-battery"),
@@ -129,3 +131,11 @@ def test_the_start_of_a_charge_and_the_charge_are_one_wait(sp2: Door) -> None:
     sp2.battery(CHARGE_STARTED).wait(TOP_UP_MS).battery(CHARGING)
     sp2.wait(BATTERY_SETTLED_MS - TOP_UP_MS)
     assert shown(sp2) == ["CHARGING"], sp2.trace()
+
+
+def test_a_new_battery_is_connected(sp2: Door) -> None:
+    """The packets of an opener whose battery was replaced with its power on."""
+    sp2.battery(NO_BATTERY).wait(BATTERY_SETTLED_MS)
+    sp2.battery(BATTERY_CONNECTED).wait(17850).battery(CHARGE_STARTED)
+    sp2.wait(BATTERY_SETTLED_MS)
+    assert shown(sp2) == ["NO_BATTERY", "BATTERY_CONNECTED", "CHARGING"], sp2.trace()

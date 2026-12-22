@@ -172,8 +172,8 @@ protected:
     //   every 10 minutes, some 135 times a day. It is no proof of a power cut: some openers also charge
     //   for 20 to 45 minutes once or twice a day without one, which looks the same
     // - No battery: an opener with one reports it too for about 5 s after a restart
-    // 0x02 is not decoded: sent as a battery is connected, 18 s before 0x07, and by an opener with a
-    // dead battery for a few minutes before 0x01
+    // Battery connected is also sent by an opener with a dead battery, for a few minutes before it goes
+    // back to No battery
     void battery_received(uint8_t value);
 
     // The only way a command goes out

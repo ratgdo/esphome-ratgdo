@@ -126,6 +126,7 @@ There is no way to tell whether your opener supports it until the ratgdo is conn
 | `On battery` | The power is out and the opener runs on its battery. |
 | `Low battery` | The power is out and the battery is running down. |
 | `No battery` | No battery is fitted, or it is so dead that the opener no longer sees it. |
+| `Battery connected` | The opener has just found a battery. If it goes back to `No battery` after some minutes, the battery is dead. |
 | `Unknown` | The opener has not reported its battery, or sent a state that is not known yet. |
 
 - `Charging` and `No battery` show once they have lasted a minute. Some openers top up a full battery for about 20 seconds every 10 minutes or so; that leaves the state at `Full`.
