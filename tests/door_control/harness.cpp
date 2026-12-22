@@ -231,7 +231,7 @@ namespace ratgdo {
         LightState maybe_light_state { LightState::UNKNOWN };
         LockState lock_state { LockState::UNKNOWN };
         LockState maybe_lock_state { LockState::UNKNOWN };
-        secplus1::WallPanelEmulationState wall_panel_emulation_state_ { secplus1::WallPanelEmulationState::WAITING };
+        secplus1::WallPanelEmulationState wall_panel_emulation_state_ { secplus1::EMULATION_AT_BOOT };
         uint32_t wall_panel_emulation_start_ { 0 };
         uint32_t last_status_query_ { 0 };
         struct {

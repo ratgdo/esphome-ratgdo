@@ -59,7 +59,7 @@ protected:
 
     void transmit_byte(uint32_t value);
     // Two 1-byte members first: they fill the padding after Secplus1Door's own
-    WallPanelEmulationState wall_panel_emulation_state_ { WallPanelEmulationState::WAITING };
+    WallPanelEmulationState wall_panel_emulation_state_ { EMULATION_AT_BOOT };
     struct {
         uint8_t door_moving : 1;
         uint8_t is_0x37_panel : 1;

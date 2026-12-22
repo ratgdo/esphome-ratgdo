@@ -327,6 +327,7 @@ CONF_ENCODER_PIN_B = "encoder_pin_b"
 CONF_ENCODER = "encoder"  # the ratgdo sensor type
 CONF_ENCODER_SENSOR = "encoder_sensor"
 CONF_EMULATE_WALL_PANEL = "emulate_wall_panel"
+# Remove after December 2027, with the force_emulate note in the README.
 CONF_FORCE_EMULATE = "force_emulate"
 
 EMULATE_AUTO = "auto"  # if no wall panel is found after boot
@@ -336,6 +337,7 @@ EMULATE_DEFINES = {
     EMULATE_ALWAYS: "RATGDO_FORCE_WALL_PANEL_EMULATION",
     EMULATE_NEVER: "RATGDO_NO_WALL_PANEL_EMULATION",
 }
+validate_emulate_wall_panel = cv.one_of(EMULATE_AUTO, *EMULATE_DEFINES, lower=True)
 
 
 def translate_force_emulate(config: ConfigType) -> ConfigType:
@@ -345,8 +347,9 @@ def translate_force_emulate(config: ConfigType) -> ConfigType:
     config = config.copy()
     if not cv.boolean(config.pop(CONF_FORCE_EMULATE)):
         advice = "remove it"
-    elif cv.string(config.get(CONF_EMULATE_WALL_PANEL, EMULATE_ALWAYS)).lower() == (
-        EMULATE_ALWAYS
+    elif (
+        validate_emulate_wall_panel(config.get(CONF_EMULATE_WALL_PANEL, EMULATE_ALWAYS))
+        == EMULATE_ALWAYS
     ):
         config[CONF_EMULATE_WALL_PANEL] = EMULATE_ALWAYS
         advice = f"use {CONF_EMULATE_WALL_PANEL}: {EMULATE_ALWAYS} instead"
@@ -501,9 +504,9 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_PROTOCOL, default=PROTOCOL_SECPLUSV2): cv.All(
                 vol.In(SUPPORTED_PROTOCOLS)
             ),
-            cv.Optional(CONF_EMULATE_WALL_PANEL, default=EMULATE_AUTO): cv.one_of(
-                EMULATE_AUTO, *EMULATE_DEFINES, lower=True
-            ),
+            cv.Optional(
+                CONF_EMULATE_WALL_PANEL, default=EMULATE_AUTO
+            ): validate_emulate_wall_panel,
             # cv.Inclusive(CONF_DRY_CONTACT_OPEN_SENSOR,CONF_DRY_CONTACT_SENSOR_GROUP): cv.use_id(binary_sensor.BinarySensor),
             # cv.Inclusive(CONF_DRY_CONTACT_CLOSE_SENSOR,CONF_DRY_CONTACT_SENSOR_GROUP): cv.use_id(binary_sensor.BinarySensor),
             cv.Optional(CONF_DRY_CONTACT_OPEN_SENSOR): cv.use_id(

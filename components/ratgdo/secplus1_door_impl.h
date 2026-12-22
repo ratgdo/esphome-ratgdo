@@ -260,30 +260,26 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
 }
 
 // Restart the wall panel search: if neither the door nor the light state comes in from a wall
-// panel's polls and no panel starts up within 35 s, emulate one. emulate_wall_panel: always skips the search, never
-// takes a panel for granted.
-// Once a panel was seen nothing emulates one until a restart: one that went silent has a wiring problem
+// panel's polls and no panel starts up within 35 s, emulate one. Once a panel was seen nothing
+// emulates one until a restart: one that went silent has a wiring problem.
+// emulate_wall_panel "always" skips the search; "never" starts as if a panel was seen
 template <typename Host>
 void Secplus1Door<Host>::start_wall_panel_search()
 {
-#ifdef RATGDO_NO_WALL_PANEL_EMULATION
-    this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::PANEL_SEEN;
-#else
-    if (this->host_()->wall_panel_emulation_state_ != WallPanelEmulationState::PANEL_SEEN) {
-        this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::WAITING;
-    }
-#endif
-    this->host_()->wall_panel_emulation_start_ = millis();
-    this->panel_window_slots_ = 0;
-    this->panel_polls_ = 0;
     this->host_()->door_state = DoorState::UNKNOWN;
     this->host_()->light_state = LightState::UNKNOWN;
-    this->parent_()->cancel_timeout(TIMEOUT_WALL_PANEL_EMULATION);
     // No 0x39 poll goes out while the search runs, so the opener's answer would not be renewed
     this->drop_opener_obstruction(*this->parent_());
-#ifndef RATGDO_NO_WALL_PANEL_EMULATION
-    this->wall_panel_emulation();
-#endif
+    if constexpr (EMULATE_WALL_PANEL != EmulateWallPanel::NEVER) {
+        if (this->host_()->wall_panel_emulation_state_ != WallPanelEmulationState::PANEL_SEEN) {
+            this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::WAITING;
+        }
+        this->host_()->wall_panel_emulation_start_ = millis();
+        this->panel_window_slots_ = 0;
+        this->panel_polls_ = 0;
+        this->parent_()->cancel_timeout(TIMEOUT_WALL_PANEL_EMULATION);
+        this->wall_panel_emulation();
+    }
 }
 
 template <typename Host>
@@ -333,7 +329,7 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
 template <typename Host>
 void Secplus1Door<Host>::panel_poll_heard_()
 {
-    if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
+    if (this->emulating()) {
         if (++this->panel_polls_ == LATE_PANEL_POLLS) {
             this->panel_seen_();
         }
@@ -345,12 +341,12 @@ void Secplus1Door<Host>::panel_poll_heard_()
 template <typename Host>
 void Secplus1Door<Host>::panel_seen_()
 {
-#ifndef RATGDO_FORCE_WALL_PANEL_EMULATION
-    if (this->host_()->wall_panel_emulation_state_ != WallPanelEmulationState::PANEL_SEEN) {
-        ESP_LOGD(TAG, "Wall panel detected");
-        this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::PANEL_SEEN;
+    if constexpr (EMULATE_WALL_PANEL == EmulateWallPanel::AUTO) {
+        if (this->host_()->wall_panel_emulation_state_ != WallPanelEmulationState::PANEL_SEEN) {
+            ESP_LOGD(TAG, "Wall panel detected");
+            this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::PANEL_SEEN;
+        }
     }
-#endif
 }
 
 template <typename Host>
@@ -423,7 +419,7 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
         }
         // While emulating, the slots ask for the status and send the presses; a byte sent here too could
         // go out just before a slot, and own_byte_ holds only one of them
-        if (this->host_()->wall_panel_emulation_state_ != WallPanelEmulationState::RUNNING) {
+        if (!this->emulating()) {
             this->host_()->drop_cancelled_();
             auto cmd = this->host_()->pending_tx();
             if (cmd && cmd.value() == CommandType::TOGGLE_LOCK_PRESS) {
@@ -477,7 +473,7 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
         this->parent_()->received(ButtonState::PRESSED);
     }
     // After its answer was read, which can be what makes the state known
-    if (!own && is_poll(static_cast<uint8_t>(cmd.req))) {
+    if (EMULATE_WALL_PANEL == EmulateWallPanel::AUTO && !own && is_poll(static_cast<uint8_t>(cmd.req))) {
         this->panel_poll_heard_();
     }
 }

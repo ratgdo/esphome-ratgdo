@@ -40,6 +40,21 @@ enum class WallPanelEmulationState : uint8_t {
     PANEL_SEEN, // until a restart
 };
 
+// The emulate_wall_panel option
+enum class EmulateWallPanel : uint8_t {
+    AUTO,
+    ALWAYS,
+    NEVER,
+};
+#ifdef RATGDO_FORCE_WALL_PANEL_EMULATION
+inline constexpr EmulateWallPanel EMULATE_WALL_PANEL = EmulateWallPanel::ALWAYS;
+#elif defined(RATGDO_NO_WALL_PANEL_EMULATION)
+inline constexpr EmulateWallPanel EMULATE_WALL_PANEL = EmulateWallPanel::NEVER;
+#else
+inline constexpr EmulateWallPanel EMULATE_WALL_PANEL = EmulateWallPanel::AUTO;
+#endif
+inline constexpr WallPanelEmulationState EMULATION_AT_BOOT = EMULATE_WALL_PANEL == EmulateWallPanel::NEVER ? WallPanelEmulationState::PANEL_SEEN : WallPanelEmulationState::WAITING;
+
 // The bytes an emulated wall panel sends: a startup burst, then the polls from SECPLUS1_POLLS_START on, repeated
 static const uint8_t secplus1_states[] PROGMEM = { 0x35, 0x35, 0x35, 0x35, 0x33, 0x33, 0x53, 0x53, 0x38, 0x3A, 0x3A, 0x3A, 0x39, 0x38, 0x3A, 0x38, 0x3A, 0x39 };
 static constexpr size_t SECPLUS1_POLLS_START = 15;
@@ -170,6 +185,7 @@ public:
     template <typename Door>
     static void poll_slot_taken(Door& door);
 
+    bool emulating() { return EMULATE_WALL_PANEL != EmulateWallPanel::NEVER && this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING; }
     void set_door_moving(bool moving);
     void set_door_state_expiry();
     void cancel_door_state_expiry();
