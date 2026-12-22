@@ -62,7 +62,7 @@ The web installer is the easiest way to get the right firmware. To build your ow
 
 To tell the D1 Mini modules apart, count the rows of pins on each side: one row is an ESP8266, two rows are an ESP32. The [web installer](https://ratgdo.github.io/esphome-ratgdo/) has photos.
 
-On a v2.0 board with an ESP8266, some wall panels [lose their clock or pairing](#wall-panel-loses-its-clock-or-pairing-after-an-update-or-restart) during an update.
+On a v2.0 board with an ESP8266, some wall panels [lose their clock or pairing](#wall-panel-loses-its-clock-or-pairing-after-an-update-or-restart) when the board updates or restarts.
 
 | Board | Module | Security+ 2.0 | Security+ 1.0 |
 |---|---|---|---|
@@ -285,6 +285,8 @@ This affects the v2.0 boards with an ESP8266 (D1 Mini or D1 Mini lite). Security
 
 **The fix is a newer board**: the v2.5 and later boards use a different pin, which stays released during updates and restarts with that same firmware. You can [buy one here](https://ratcloud.llc).
 
+To keep your entities and history, unplug the old board and give the new one the same `name`, with `name_add_mac_suffix: false`. When you add it, Home Assistant notices the matching name and offers to [migrate](https://www.home-assistant.io/integrations/esphome/#name-conflict-resolution); choose **Migrate**, not **Overwrite**.
+
 <details>
 <summary><b>Converting a v2.0 board to a v2.5 board (not recommended, at your own risk)</b></summary>
 
@@ -299,7 +301,7 @@ The conversion moves the transmit wire from D4 to D1, the pin the v2.5 boards us
 3. Disconnect the D1 Mini's D4 pin from the ratgdo board, for example by breaking off that pin on the D1 Mini. D4 and D1 must not end up connected to each other.
 4. Solder a wire from that end of R3 to pin D1. It can run along the back of the board.
 5. Check with the multimeter that R3 is connected to D1, that D4 on the D1 Mini is no longer connected to R3, and that D1 is not shorted to the pins next to it.
-6. Before you connect the opener again, install the **v2.5** Security+ 2.0 firmware for your module over USB: [D1 Mini](static/v25board_esp8266_d1_mini.yaml) or [D1 Mini lite](static/v25board_esp8266_d1_mini_lite.yaml). From then on, use only v2.5 firmware on this board.
+6. Before you connect the opener again, install the **v2.5** Security+ 2.0 firmware for your module over USB: [D1 Mini](static/v25board_esp8266_d1_mini.yaml) or [D1 Mini lite](static/v25board_esp8266_d1_mini_lite.yaml). From then on, use only v2.5 firmware on this board. Its name changes to `ratgdov25-...`, but Home Assistant recognizes the board by its MAC address, so your entities and history stay.
 
 </details>
 
