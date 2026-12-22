@@ -75,13 +75,24 @@ void Secplus1Door<Host>::drop_sequence()
 }
 
 template <typename Host>
-void Secplus1Door<Host>::keep_closing_()
+void Secplus1Door<Host>::door_press_skipped()
+{
+    const DoorState state = this->host_()->door_state;
+    if (state == DoorState::OPENING) {
+        this->drop_sequence(); // the toggle still waiting may be a Stop's
+    } else {
+        this->call_off_sequence_(state);
+    }
+}
+
+template <typename Host>
+void Secplus1Door<Host>::call_off_sequence_(DoorState state)
 {
     const bool sequence = this->host_()->on_door_state_.count();
     this->drop_sequence();
-    if (this->host_()->maybe_door_state == DoorState::CLOSING && this->door_press_ == DoorPress::QUEUED) {
+    if (this->host_()->maybe_door_state == state && this->door_press_ == DoorPress::QUEUED) {
         this->door_press_ = DoorPress::CANCELLED;
-    } else if (sequence) {
+    } else if (sequence && state == DoorState::CLOSING) {
         // A toggle not called off may open the door: one stopped on its way down, or one that is
         // closing. Stop it then, and close it. With the toggle called off, a door that turns around does
         // so by itself, off an obstruction
@@ -104,13 +115,14 @@ void Secplus1Door<Host>::door_action(DoorAction action)
     // An Open from STOPPED is under way (at CLOSING when a closing delay held the Close back)
     if (action == DoorAction::CLOSE && (this->host_()->door_state == DoorState::STOPPED || this->host_()->door_state == DoorState::CLOSING) && this->host_()->on_door_state_.count()) {
         // the Open's first toggle, sent or still waiting, closes a door stopped on its way up
-        this->keep_closing_();
+        this->call_off_sequence_(DoorState::CLOSING);
         return;
     }
     this->drop_sequence();
 
     if (action == DoorAction::TOGGLE) {
         this->toggle_door();
+        this->door_press_ = DoorPress::TOGGLE;
     } else if (action == DoorAction::OPEN) {
         if (closing_or_closed(this->host_()->door_state)) {
             this->toggle_door();
@@ -189,6 +201,9 @@ bool Secplus1Door<Host>::light_settling()
 template <typename Host>
 void Secplus1Door<Host>::toggle_door()
 {
+    if (state_at_rest(this->host_()->door_state)) {
+        this->set_door_moving(true);
+    }
     const bool still_waiting = this->door_press_ != DoorPress::NONE;
     this->door_press_ = DoorPress::QUEUED;
     if (still_waiting) {
@@ -197,9 +212,6 @@ void Secplus1Door<Host>::toggle_door()
     this->host_()->enqueue_transmit(CommandType::TOGGLE_DOOR_PRESS);
     if (!this->host_()->flags_.is_0x37_panel) {
         this->host_()->enqueue_transmit(CommandType::QUERY_DOOR_STATUS, millis() + 600);
-    }
-    if (state_at_rest(this->host_()->door_state)) {
-        this->set_door_moving(true);
     }
 }
 

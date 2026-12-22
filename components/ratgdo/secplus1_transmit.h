@@ -45,7 +45,7 @@ protected:
     static constexpr bool is_release_(CommandType cmd) { return static_cast<uint8_t>(cmd) & 1; }
     // Clears the front of what cannot go out, so the send checks see the byte after it, and it does not
     // take that byte's turn: a cancelled light or door press leaves the queue, and a press whose last
-    // release still waits is looked at again 10 ms later, so it goes out next after that release.
+    // release still waits is looked at again 10 ms later (a status query due by then may go ahead of it).
     // Before transmit_if_due()'s and the 0x37 poll's checks, and before an emulation slot sends
     void settle_front_();
     // A press is going out: queue its release(s)

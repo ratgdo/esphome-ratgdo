@@ -11,9 +11,12 @@ waits for it (settle_front_()). run() drives that real queue and loop().
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 
 from .door import Door
+from .test_secplus1 import _emulated_panel
 
 DOOR_PRESS = "30"
 DOOR_RELEASE = "31"
@@ -99,12 +102,54 @@ def test_second_door_toggle_goes_out_next_after_the_first_release(sp1: Door) -> 
     ], sp1.trace(m)
 
 
-def test_third_door_toggle_takes_over_the_waiting_second(sp1: Door) -> None:
-    """The last command replaces the one not sent yet."""
+def test_third_door_toggle_calls_off_the_waiting_second(sp1: Door) -> None:
     sp1.opener("CLOSED")
     m = sp1.mark()
     sp1.toggle().run(100).toggle().run(100).toggle().run(5000)
-    assert _presses(sp1, m) == [DOOR_PRESS, DOOR_RELEASE] * 2, sp1.trace(m)
+    assert _presses(sp1, m) == [DOOR_PRESS, DOOR_RELEASE], sp1.trace(m)
+
+
+def test_two_unsent_door_toggles_cancel(sp1: Door) -> None:
+    """A busy bus holds the first one until the second."""
+    sp1.opener("OPEN")
+    m = sp1.mark()
+    sp1.toggle().run(100, busy=True).toggle().run(5000)
+    assert _presses(sp1, m) == [], sp1.trace(m)
+
+
+def test_open_after_an_unsent_toggle_opens_the_door(sp1: Door) -> None:
+    sp1.opener("CLOSED")
+    m = sp1.mark()
+    sp1.toggle().run(100, busy=True).open().run(5000)
+    assert _presses(sp1, m) == [DOOR_PRESS, DOOR_RELEASE], sp1.trace(m)
+
+
+@pytest.mark.parametrize(
+    ("press", "sent"),
+    [
+        (Door.toggle, [DOOR_PRESS, DOOR_RELEASE]),
+        (Door.toggle_lock, [LOCK_PRESS, LOCK_RELEASE]),
+    ],
+    ids=["door", "lock"],
+)
+def test_emulated_panel_second_press_waits_for_the_first_release(
+    sp1: Door, press: Callable[[Door], Door], sent: list[str]
+) -> None:
+    """Emulating the wall panel, queued bytes go out only in the slots of its timer."""
+    _emulated_panel(sp1).opener("CLOSED")
+    m = sp1.mark()
+    press(sp1).run(300)
+    press(sp1).run(10000)
+    assert [b for b in sp1.sent(m) if b in sent] == sent * 2, sp1.trace(m)
+
+
+def test_press_reused_at_closed_polls_the_moving_door(sp1: Door) -> None:
+    """Behind a 0x37 panel a CLOSED report ends the fast polling while a press waits."""
+    sp1.panel_0x37().status(0x05)
+    sp1.toggle().run(100).toggle().status(0x05)
+    assert not sp1.door_moving
+    sp1.open()
+    assert sp1.door_moving
 
 
 def test_a_waiting_lock_press_does_not_hold_a_door_press(sp1: Door) -> None:

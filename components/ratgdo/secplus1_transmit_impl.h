@@ -95,16 +95,15 @@ template <typename Host>
 void Secplus1Transmit<Host>::settle_front_()
 {
     // More than one press can be cancelled or have to wait
-    for (auto cmd = this->host_()->pending_tx(); cmd; cmd = this->host_()->pending_tx()) {
-        const bool cancelled = this->host_()->send_cancelled(cmd.value());
-        if (!cancelled && (is_release_(cmd.value()) || (this->host_()->flags_.held & held_bit_(cmd.value())) == 0)) {
-            return;
-        }
-        this->host_()->pop_pending_tx();
-        if (cancelled) {
-            this->host_()->on_send(cmd.value());
+    while (auto cmd = this->host_()->pending_tx()) {
+        if (this->host_()->send_cancelled(*cmd)) {
+            this->host_()->pop_pending_tx();
+            this->host_()->on_send(*cmd);
+        } else if (!is_release_(*cmd) && (this->host_()->flags_.held & held_bit_(*cmd))) {
+            this->host_()->pop_pending_tx();
+            this->enqueue_transmit(*cmd, millis() + 10);
         } else {
-            this->enqueue_transmit(cmd.value(), millis() + 10);
+            return;
         }
     }
 }

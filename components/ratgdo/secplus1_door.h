@@ -69,6 +69,7 @@ static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING, "a l
 enum class DoorPress : uint8_t {
     NONE,
     QUEUED,
+    TOGGLE, // queued by a Toggle: a second one calls it off
     CANCELLED,
 };
 
@@ -82,22 +83,22 @@ class Secplus1Door : public SecplusSharedHooks {
 public:
     void door_action(DoorAction action);
     void light_action(LightAction action);
-    // Not called off here: a Stop before CLOSING is confirmed needs the Open's waiting toggle to stop
-    // the door. A Close calls it off (keep_closing_())
-    DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
+    // Only a Toggle is called off here: a Stop before CLOSING is confirmed needs the Open's waiting
+    // toggle to stop the door. A Close calls that off (call_off_sequence_())
+    DoorAction cancel_queued_door_commands()
+    {
+        if (this->door_press_ != DoorPress::TOGGLE) {
+            return DoorAction::UNKNOWN;
+        }
+        this->door_press_ = DoorPress::CANCELLED;
+        return DoorAction::TOGGLE;
+    }
     void drop_sequence();
 
     // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
     // here say why this protocol's answer differs
     // A toggle sequence may still be under way
-    void door_press_skipped()
-    {
-        if (this->host_()->door_state == DoorState::CLOSING) {
-            this->keep_closing_(); // only a Close is skipped here
-        } else {
-            this->drop_sequence();
-        }
-    }
+    void door_press_skipped();
     // door_action() works out a Close's toggles itself
     static constexpr bool closes_without_sensors() { return true; }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
@@ -209,9 +210,10 @@ protected:
             door.toggle_door();
         }
     }
-    // A Close behind an Open from STOPPED: drop the rest of the Open, and once a report shows CLOSING
-    // its waiting toggle too. If a toggle already out opens the door instead, stop it and close it
-    void keep_closing_();
+    // The door is at state, as the new command wants it (or about to be, for a Close behind an Open from
+    // STOPPED): drop the rest of the last command, and once a report shows state its waiting toggle too.
+    // At CLOSING, if a toggle already out opens the door instead, stop it and close it
+    void call_off_sequence_(DoorState state);
     // A QUERY_DOOR_STATUS response from the opener
     void door_status_received(uint8_t resp);
     // A command read from the bus, sent by the opener or the wall panel

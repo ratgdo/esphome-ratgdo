@@ -106,7 +106,7 @@ def test_stop_at_rest_drops_the_rest_of_an_open_sequence(sp1: Door) -> None:
     toggles: none of them goes out when the door reports CLOSING."""
     sp1.opener("STOPPED")
     m = sp1.mark()
-    sp1.open().stop().wait(600).opener("CLOSING").wait(3000)
+    sp1.open().run(10).stop().run(600).opener("CLOSING").run(3000)
     assert sp1.toggles(m) == 1, sp1.trace(m)
 
 
@@ -116,7 +116,8 @@ def test_move_to_the_current_position_drops_the_rest_of_an_open_sequence(
     """A move to where the door reads sends nothing, and calls off the Open's later toggles."""
     sp1.durations(20, 20).opener("STOPPED")
     m = sp1.mark()
-    sp1.open().position(sp1.door_position).wait(600).opener("CLOSING").wait(3000)
+    sp1.open().run(10).position(sp1.door_position).run(600)
+    sp1.opener("CLOSING").run(3000)
     assert sp1.toggles(m) == 1, sp1.trace(m)
 
 
@@ -159,9 +160,9 @@ def test_sequence_follows_the_first_unconfirmed_report(sp1: Door) -> None:
 def test_sequence_expires_after_two_seconds(sp1: Door) -> None:
     sp1.opener("STOPPED")
     m = sp1.mark()
-    sp1.open().wait(2000)
+    sp1.open().run(2001)
     assert sp1.logs("Door state callback expired", m)
-    sp1.wait(500).opener("CLOSING").wait(3000)
+    sp1.run(500).opener("CLOSING").run(3000)
     assert sp1.toggles(m) == 1
     assert sp1.state == "CLOSING"
 
@@ -191,13 +192,13 @@ def test_unanswered_stop_while_closing_leaves_no_stale_toggle(sp1: Door) -> None
     expired and Secplus1's callback stayed queued: the next OPENING, say from the wall button long
     after, sent a stray toggle.
     """
-    sp1.durations(10, 10).opener("OPEN").close().wait(600).opener("CLOSING").wait(3000)
+    sp1.durations(10, 10).opener("OPEN").close().run(600).opener("CLOSING").run(3000)
     sp1.position(0.9)
     assert sp1.timer_pending("door_control_expiry")
     assert sp1.timer_pending("door_state_expiry")
-    sp1.wait(3000)
+    sp1.run(3000)
     m = sp1.mark()
-    sp1.opener("OPENING").wait(3000)
+    sp1.opener("OPENING").run(3000)
     assert sp1.toggles(m) == 0, sp1.trace(m)
 
 
