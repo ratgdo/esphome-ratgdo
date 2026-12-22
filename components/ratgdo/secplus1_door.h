@@ -78,7 +78,7 @@ public:
     void door_action(DoorAction action);
     void light_action(LightAction action);
     // Not called off here: a Stop before CLOSING is confirmed needs the Open's waiting toggle to stop
-    // the door. A Close calls it off, in door_action() or door_press_skipped()
+    // the door. A Close calls it off, and so does an Open at OPENING (replace_sequence_())
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     void drop_sequence();
 

@@ -23,9 +23,10 @@ TRAVEL_MS = 13500  # a full move, soft stop included
     params=[lambda door: door, Door.obstruction_sensor],
     ids=["no-sensor", "sensor"],
 )
-def _sensor(request: pytest.FixtureRequest, sp1: Door) -> None:
+def _sensor(request: pytest.FixtureRequest) -> None:
     """A Close must not depend on whether an obstruction sensor was detected."""
-    request.param(sp1)
+    door = next(name for name in request.fixturenames if name.startswith("sp1"))
+    request.param(request.getfixturevalue(door))
 
 
 class ToggleOpener(FakeOpener):

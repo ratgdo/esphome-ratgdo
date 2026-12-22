@@ -130,7 +130,8 @@ void Secplus1Door<Host>::open_if_stopped_(Secplus1Door& door, DoorState s)
     });
 }
 
-// DoorControl skips only a Close at CLOSING and only an Open at OPENING
+// While the door moves, DoorControl skips only a Close at CLOSING and an Open at OPENING. At rest it
+// skips a Stop, and a move to where the door already is
 template <typename Host>
 void Secplus1Door<Host>::door_press_skipped()
 {
