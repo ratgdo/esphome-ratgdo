@@ -7,7 +7,8 @@
 DUT is a ratgdo build with templates/fake_encoder_esp32.yaml (templates/bench_secplus2_enc.yaml), FAKE
 the fake opener wired to it. `run` appends both devices' logs and the DUT's states to OUT with host
 timestamps (A = ratgdo, B = the fake, H = this script's marks), decodes ratgdo's own TX and RX packets
-inline, and prints a `VERDICT <case>: PASS|FAIL|INVALID` line per case. The learned closed end is kept
+inline, and prints a `VERDICT <case>: PASS|FAIL|INVALID` line per case. The exit code is 0 only when the
+run finished and every verdict is PASS. The learned closed end is kept
 in a JSON file next to OUT, so a later run starts from it. Boot cases read the boot over serial, with
 the ESPHome hardware test skill's serial_capture.py. `view` prints one case's timeline from OUT.
 
@@ -35,7 +36,7 @@ import subprocess
 import sys
 import time
 
-from _api import connect, execute, log_text
+from _api import connect, end_line, execute, log_text
 from aioesphomeapi import (
     APIConnectionError,
     BinarySensorInfo,
@@ -807,9 +808,9 @@ class Dev:
         # False while ratgdo's Log level select is known not to be Verbose
         self.log_ok = True
 
-    async def open(self, tries: int = 60) -> None:
+    async def open(self, timeout: float = 60) -> None:
         self.closing = False
-        self.c = await connect(self.host, self.key, tries, on_stop=self.on_stop)
+        self.c = await connect(self.host, self.key, timeout, on_stop=self.on_stop)
         try:
             ents, svcs = await self.c.list_entities_services()
             for e in ents:
@@ -859,7 +860,7 @@ class Dev:
         while True:
             await asyncio.sleep(1)
             try:
-                await self.open(tries=5)
+                await self.open(timeout=5)
             # connect() gives up with SystemExit; that must not end the run from a task
             except (Exception, SystemExit) as err:
                 self.run.ev(self.tag, "API", f"reconnect failed: {err!r}")
@@ -1002,6 +1003,7 @@ class Run:
         self.waiters = []
         # events index of the DUT's last restart or reconnect: earlier door states are stale
         self.state_since = 0
+        self.verdicts = []  # (case, PASS|FAIL|INVALID) in order
         # events index of a80_with_retry's latest try
         self.last_try = 0
 
@@ -1262,6 +1264,7 @@ class Run:
         ok, why = checked_verdict(ok, self.events, since, self.a.log_ok)
         note += why
         word = "INVALID" if ok is None else "PASS" if ok else "FAIL"
+        self.verdicts.append((name, word))
         self.mark(
             f"VERDICT {name}: {word} presses={self.presses(m)} states={door_states(self.events, m)} "
             f"enc={self.enc()} cover={self.cover()} {note}"
@@ -1990,7 +1993,8 @@ class Run:
 async def run(args: argparse.Namespace) -> None:
     r = Run(args)
     try:
-        await run_cases(r, args)
+        with end_line(r.mark):
+            await run_cases(r, args)
     finally:
         await r.a.close()
         await r.b.close()
@@ -2025,10 +2029,25 @@ async def run_cases(r: Run, args: argparse.Namespace) -> None:
     r.load()
     await r.verify_cache()
     r.mark(f"START dut={args.dut} enc={r.enc()} cover={r.cover()} cases={args.cases}")
-    for case in args.cases:
-        await r.run_case(case)
-    r.mark("END")
+    await run_list(r, args.cases)
+
+
+async def run_list(r: Run, cases: list[str]) -> None:
+    """The cases in order; exit 1 unless every verdict is PASS, naming the cases a cut-off run never finished."""
+    for i, case in enumerate(cases):
+        try:
+            await r.run_case(case)
+        except BaseException:
+            r.mark(f"never finished: {' '.join(cases[i:])}")
+            raise
+    bad = [f"{name}={word}" for name, word in r.verdicts if word != "PASS"]
+    if bad:
+        r.mark(f"END not all passed: {' '.join(bad)}")
+    else:
+        r.mark(f"END {len(r.verdicts)} verdicts, all PASS")
     await asyncio.sleep(1)
+    if bad:
+        raise SystemExit(1)
 
 
 def main() -> None:

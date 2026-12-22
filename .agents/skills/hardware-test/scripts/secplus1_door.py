@@ -6,8 +6,14 @@ The fake opener logs each byte it hears; every 0x30 (TOGGLE_DOOR_PRESS) moves th
 and the new status goes back to the fake for ratgdo's next 0x38 query. A moving door reaches its end
 TRAVEL seconds later. Each scenario sets the starting state, what a toggle does to a closing door
 (stop or reverse; openers differ) and the Home Assistant commands to send. The ratgdo and fake log
-lines and the cover states are appended to OUT with host timestamps. Run the same scenarios on main
-and on the PR and compare: the toggles (`Sent byte: [30]`) and door states must match.
+lines and the cover states are appended to OUT with host timestamps. The run ends with one line:
+"END fake door=..." when it went as EXPECT says, "END FAIL" when the toggles or the end state are wrong,
+or "END incomplete" when it proved nothing; the last two exit 1. Run the same scenarios on main and on the
+PR and compare the timelines too.
+
+A state change counts from the fake's own "status set to" line, not from when this script sent it: the
+commands start once the fake has answered a query with the starting state, and a state that reaches the
+fake later than LATE seconds after its toggle makes the run incomplete, since ratgdo stops waiting at 2 s.
 
 A command's delay can wait for an event instead of the clock: "T2+0.3" is 0.3 s after the fake heard
 the second toggle, "DCLOSING+0.1" is 0.1 s after ratgdo logged Door state=CLOSING. With the reply mode
@@ -21,7 +27,7 @@ import asyncio
 import contextlib
 import re
 
-from _api import connect, door_command, door_state, execute, log_text, stamp
+from _api import connect, door_command, door_state, end_line, execute, log_text, stamp
 from aioesphomeapi import LogLevel
 
 CODES = {
@@ -62,7 +68,22 @@ SCENARIOS = {
         [(3, "stop"), ("T1+0.3", "close")],
     ),
 }
+# What each scenario must do on current main: the toggles the fake hears and the door's end state.
+# Comparing two builds alone passes when both are wrong the same way.
+EXPECT = {
+    "open_from_stopped": (3, "OPEN"),
+    "stop_while_closing": (3, "STOPPED"),
+    "close_while_opening": (3, "CLOSED"),
+    "open_from_stopped_no_reply": (1, "STOPPED"),
+    "open_close_from_ends": (2, "CLOSED"),
+    "open_then_close_while_closing": (2, "STOPPED"),
+    "open_then_close_before_closing": (2, "STOPPED"),
+    "stop_then_close_while_closing": (3, "CLOSED"),
+}
 LAG = 0.5
+LATE = 1.0
+APPLY_WAIT = 10.0  # seconds for the fake to log that it took a state
+START_WAIT = 20.0  # seconds for a status query answered with the starting state
 LEVEL_WAIT = (
     5.0  # seconds for the Log level select's state, at the start and after the restore
 )
@@ -136,7 +157,7 @@ async def run(args: argparse.Namespace, ev) -> None:
     triggers = [
         parse_trigger(at) for at, _ in commands
     ]  # bad ones stop the run before anything is sent
-    changed = asyncio.Event()  # a toggle heard or a state decoded
+    changed = asyncio.Event()  # a log line the run waits for arrived
     tasks = []
     queries = [0]  # status queries the fake answered; none means the line is dead
     unanswered = [0]  # status queries left unanswered: the fake's 0x37 panel mode is on
@@ -149,12 +170,32 @@ async def run(args: argparse.Namespace, ev) -> None:
     ha = {"door": None}  # the last door state ratgdo published
     decoded = {"state": None}  # ratgdo's last logged "Door state="
     seen = []  # every "Door state=" ratgdo logged, in order
+    applied = []  # every status byte the fake logged as taken, in order
+    answered = []  # the status bytes the fake answered queries with since it last took a new one
 
-    async def put(state):
-        # The model only changes once the fake has taken the new status
+    async def wait_until(done, seconds) -> bool:
+        """Wait for log lines until done() holds; False when it did not in time."""
+        try:
+            async with asyncio.timeout(seconds):
+                while not done():
+                    changed.clear()
+                    await changed.wait()
+        except TimeoutError:
+            return False
+        return True
+
+    async def report(state, on_time=False):
+        """Give the fake a new status and wait until it logs that it took it."""
+        loop = asyncio.get_running_loop()
+        at, sent = len(applied), loop.time()
         await execute(fake, set_status, {"door": CODES[state]})
-        door["state"] = state
-        ev(f"FAKE door={state}")
+        if not await wait_until(lambda: CODES[state] in applied[at:], APPLY_WAIT):
+            problems.append(f"the fake never logged that it took {state}")
+        elif on_time and (took := loop.time() - sent) > LATE:
+            problems.append(
+                f"the fake took {state} {took:.1f} s after its toggle, too close to ratgdo's 2 s wait"
+            )
+        ev(f"FAKE reports door={state}")
 
     def background(coro):
         task = asyncio.ensure_future(coro)
@@ -172,7 +213,8 @@ async def run(args: argparse.Namespace, ev) -> None:
         async def travel():
             await asyncio.sleep(TRAVEL)
             if door["state"] == moving:
-                await put(target)
+                door["state"] = target
+                await report(target)
 
         if door["timer"]:
             door["timer"].cancel()
@@ -188,15 +230,12 @@ async def run(args: argparse.Namespace, ev) -> None:
             finish_travel("OPEN" if nxt == "OPENING" else "CLOSED", nxt)
         elif door["timer"]:
             door["timer"].cancel()
+        door["state"] = nxt
         if reply == "lag2" and press >= 2:
             # The model changes now; the opener reports it LAG s later
-            door["state"] = nxt
             ev(f"FAKE door={nxt}, reported in {LAG} s")
             await asyncio.sleep(LAG)
-            await execute(fake, set_status, {"door": CODES[nxt]})
-            ev(f"FAKE reports door={nxt}")
-            return
-        await put(nxt)
+        await report(nxt, on_time=True)
 
     def fake_log(m):
         t = log_text(m)
@@ -207,6 +246,13 @@ async def run(args: argparse.Namespace, ev) -> None:
         elif "panel 0x38" in t:
             # The fake logs these as it sends them, so they show nothing reached ratgdo
             panel_answers[0] += 1
+        if m := re.search(r"0x38 -> door 0x([0-9A-F]{2})", t):
+            answered.append(int(m.group(1), 16))
+            changed.set()
+        if m := re.search(r"status set to 0x([0-9A-F]{2})", t):
+            applied.append(int(m.group(1), 16))
+            answered.clear()
+            changed.set()
         if "rx 0x30" in t:
             toggles[0] += 1
             changed.set()
@@ -273,7 +319,9 @@ async def run(args: argparse.Namespace, ev) -> None:
         ev(
             f"SCENARIO {args.scenario}: start {start}, closing toggle {closing_model}, replies {reply}"
         )
-        await put(start)
+        await report(start)
+        if not await wait_until(lambda: CODES[start] in answered, START_WAIT):
+            problems.append(f"no status query was answered with {start} before the run")
         sent_actions = []  # the Door action count when each command went out
         loop = asyncio.get_running_loop()
         began = loop.time()
@@ -289,12 +337,7 @@ async def run(args: argparse.Namespace, ev) -> None:
                     # reported as a missed window below instead of a 30 s timeout
                     else (lambda: what in seen[since:])
                 )
-                try:
-                    async with asyncio.timeout(30):
-                        while not done():
-                            changed.clear()
-                            await changed.wait()
-                except TimeoutError:
+                if not await wait_until(done, 30):
                     problems.append(
                         f"{cmd} never sent: no {'toggle ' + str(what) if kind == 'toggle' else what} in 30 s"
                     )
@@ -380,6 +423,13 @@ async def run(args: argparse.Namespace, ev) -> None:
         if problems:
             ev(f"END incomplete: {'; '.join(problems)} ({counts})")
             raise SystemExit(1)
+        if (toggles[0], door["state"]) != EXPECT[args.scenario]:
+            want_toggles, want_door = EXPECT[args.scenario]
+            ev(
+                f"END FAIL: {toggles[0]} toggles and the door {door['state']}, not {want_toggles} and"
+                f" {want_door} ({counts})"
+            )
+            raise SystemExit(1)
         ev(f"END fake door={door['state']} ha door={ha['door']} ({counts})")
     finally:
         finished = True
@@ -426,7 +476,8 @@ def main() -> None:
             out.write(line + "\n")
             out.flush()
 
-        asyncio.run(run(args, ev))
+        with end_line(ev):
+            asyncio.run(run(args, ev))
 
 
 if __name__ == "__main__":

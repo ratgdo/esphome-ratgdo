@@ -1142,8 +1142,8 @@ def test_restart_marks_its_own_drop_before_pressing(tmp_path, monkeypatch):
     dev = run.a
     opens = []
 
-    async def open_(tries=60):
-        opens.append(tries)
+    async def open_(timeout=60):
+        opens.append(timeout)
         dev.closing = False
         dev.connected = True
 
@@ -1187,8 +1187,8 @@ def test_reopen_retries_when_the_select_fails_on_a_new_drop(tmp_path, monkeypatc
     async def nothing(*_args, **_kwargs):
         return None
 
-    async def open_(tries=60):
-        opens.append(tries)
+    async def open_(timeout=60):
+        opens.append(timeout)
         dev.connected = True
 
     async def verbose(timeout=5):
@@ -1622,8 +1622,8 @@ def test_reopen_gives_up_at_the_deadline_on_repeated_drops(tmp_path, monkeypatch
     async def nothing(*_args, **_kwargs):
         return None
 
-    async def open_(tries=60):
-        opens.append(tries)
+    async def open_(timeout=60):
+        opens.append(timeout)
         dev.connected = True
 
     async def verbose(timeout=5):
@@ -1960,3 +1960,50 @@ def test_the_closed_case_gives_a_verdict(tmp_path, capsys, monkeypatch, case, wo
     assert ("count unchecked" in out) == (not learned)
     lines = (tmp_path / "run.txt").read_text().splitlines()
     assert any("VERDICT closed" in line for line in drv.case_timeline(lines, "closed"))
+
+
+def run_verdicts(tmp_path, monkeypatch, cases):
+    """run_list() over cases that give the verdict they name; "drop" raises. Returns (exit code, log)."""
+    out = tmp_path / "run.txt"
+    run = drv.Run(
+        argparse.Namespace(
+            out=str(out), dut="dut", fake="fake", key=None, fake_key=None
+        )
+    )
+
+    async def run_case(case):
+        if case == "drop":
+            raise OSError("the network went away")
+        run.verdicts.append((case, case.upper()))
+
+    async def no_sleep(seconds):
+        return None
+
+    monkeypatch.setattr(run, "run_case", run_case)
+    monkeypatch.setattr(drv.asyncio, "sleep", no_sleep)
+    code = 0
+    try:
+        with drv.end_line(run.mark):
+            asyncio.run(drv.run_list(run, cases))
+    except SystemExit as err:
+        code = err.code
+    except OSError:
+        code = 1
+    run.f.close()
+    return code, out.read_text()
+
+
+@pytest.mark.parametrize(
+    ("cases", "code", "end"),
+    [
+        (["pass", "pass"], 0, "END 2 verdicts, all PASS"),
+        (["pass", "fail"], 1, "END not all passed: fail=FAIL"),
+        (["invalid", "pass"], 1, "END not all passed: invalid=INVALID"),
+        (["pass", "drop", "pass"], 1, "END incomplete: cut off by OSError"),
+    ],
+)
+def test_the_exit_code_follows_the_verdicts(tmp_path, monkeypatch, cases, code, end):
+    got, text = run_verdicts(tmp_path, monkeypatch, cases)
+    assert got == code
+    assert end in text.splitlines()[-1]
+    assert ("never finished: drop pass" in text) == ("drop" in cases)

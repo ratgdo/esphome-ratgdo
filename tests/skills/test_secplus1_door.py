@@ -2,7 +2,10 @@
 
 import argparse
 import asyncio
+import contextlib
+import time
 from types import SimpleNamespace
+from unittest.mock import ANY
 
 import pytest
 import secplus1_door as door  # the path comes from conftest.py
@@ -17,6 +20,8 @@ def log(text: str) -> SimpleNamespace:
 class FakeOpener:
     """The fake opener's API: a set_status action, and log lines for what it hears on the line."""
 
+    takes_status = True  # logs "status set to" for a set_status call
+
     def __init__(self, hears_queries=True, hears_toggle=True, panel=False):
         self.panel = panel  # a standard panel polls instead of ratgdo
         self.hears_queries = hears_queries
@@ -28,13 +33,19 @@ class FakeOpener:
 
     async def execute_service(self, svc, values):
         self.statuses.append(values["door"])
+        if self.takes_status:
+            self.log_cb(log(f"[I][fake:058]: status set to 0x{values['door']:02X}"))
+            self.answer(values["door"])
+
+    def answer(self, status):
+        """ratgdo's (or the panel's) next status query, answered."""
+        if self.hears_queries:
+            who = "panel" if self.panel else "rx"
+            self.log_cb(log(f"[I][fake:064]: {who} 0x38 -> door 0x{status:02X}"))
 
     def subscribe_logs(self, cb, log_level=None):
-        if self.hears_queries:
-            if self.panel:
-                cb(log("[I][fake:160]: panel 0x38 -> door 0x05"))
-            else:
-                cb(log("[I][fake:064]: rx 0x38 -> door 0x05"))
+        self.log_cb = cb
+        self.answer(0x05)
         if self.hears_toggle:
             cb(log("[I][fake:070]: rx 0x30"))
 
@@ -104,15 +115,26 @@ class FakeRatgdo:
 @pytest.fixture(autouse=True)
 def no_waits(monkeypatch):
     async def fast_sleep(seconds):
-        # A few loop turns, so a travel started by a toggle finishes before the final check
-        for _ in range(5):
+        # Loop turns in proportion, so a travel started by a toggle finishes before the final check
+        for _ in range(5 + 5 * int(seconds)):
             await REAL_SLEEP(0)
 
     monkeypatch.setattr(door.asyncio, "sleep", fast_sleep)
+    monkeypatch.setattr(door, "APPLY_WAIT", 0.05)
+    monkeypatch.setattr(door, "START_WAIT", 0.05)
+
+
+REAL_EXPECT = dict(door.EXPECT)
+
+
+@pytest.fixture(autouse=True)
+def any_result(monkeypatch):
+    """The one-toggle fakes here prove the run's own checks; test_expected_* checks the results."""
+    monkeypatch.setattr(door, "EXPECT", dict.fromkeys(door.EXPECT, ANY))
 
 
 def run(monkeypatch, scenario, opener, ratgdo, lines=None):
-    async def fake_connect(host, key, tries=60, on_stop=None):
+    async def fake_connect(host, key, timeout=60, on_stop=None):
         client = opener if host == "fake" else ratgdo
         client.on_stop = on_stop
         return client
@@ -257,7 +279,7 @@ def test_fake_door_still_moving_at_the_end_is_incomplete(monkeypatch):
     async def stalled_travel(seconds):
         await REAL_SLEEP(10 if seconds == door.TRAVEL else 0)
 
-    async def fake_connect(host, key, tries=60, on_stop=None):
+    async def fake_connect(host, key, timeout=60, on_stop=None):
         return opener if host == "fake" else ratgdo
 
     opener, ratgdo = FakeOpener(), FakeRatgdo(door=(1.0, "IDLE"))
@@ -467,7 +489,7 @@ def test_a_restore_that_does_not_take_is_named(monkeypatch, capsys):
     ratgdo.select_command = select
     lines = []
 
-    async def fake_connect(host, key, tries=60, on_stop=None):
+    async def fake_connect(host, key, timeout=60, on_stop=None):
         return FakeOpener() if host == "fake" else ratgdo
 
     monkeypatch.setattr(door, "connect", fake_connect)
@@ -523,3 +545,80 @@ def test_panel_answers_ratgdo_never_decoded_fail_the_run(monkeypatch):
     assert any("ratgdo decoded no door state" in line for line in lines), "\n".join(
         lines
     )
+
+
+class FakeOpenerHearsToggles(FakeOpener):
+    """Hears no toggle by itself; the ratgdo fake below presses them."""
+
+    def __init__(self):
+        super().__init__(hears_toggle=False)
+
+    def press(self):
+        self.log_cb(log("[I][fake:070]: rx 0x30"))
+
+
+class FakeRatgdoToggles(FakeRatgdo):
+    """Presses the toggles a build sends for each command, once, and shows the end it reaches."""
+
+    def __init__(self, opener, presses, **kwargs):
+        super().__init__(**kwargs)
+        self.opener, self.presses = opener, dict(presses)
+
+    def cover_command(self, key, position=None, stop=False):
+        super().cover_command(key, position=position, stop=stop)
+        for _ in range(self.presses[self.sent[-1]]):
+            self.opener.press()
+
+
+@pytest.mark.parametrize(
+    ("presses", "shown", "end"),
+    [
+        ({"open": 3}, (1.0, "IDLE"), "END fake door=OPEN"),
+        # both builds would send this one toggle: comparing them alone passes
+        ({"open": 1}, (0.0, "IDLE"), "END FAIL: 1 toggles and the door CLOSED"),
+    ],
+)
+def test_expected_toggles_and_end_state(monkeypatch, presses, shown, end):
+    monkeypatch.setattr(door, "EXPECT", REAL_EXPECT)
+    opener = FakeOpenerHearsToggles()
+    ratgdo = FakeRatgdoToggles(opener, presses, door=shown)
+    lines = []
+    with contextlib.suppress(SystemExit):
+        run(monkeypatch, "open_from_stopped", opener, ratgdo, lines)
+    assert lines[-1].startswith(end), "\n".join(lines)
+
+
+def test_every_scenario_has_an_expected_result():
+    assert REAL_EXPECT.keys() == door.SCENARIOS.keys()
+
+
+def test_a_state_the_fake_never_took_is_incomplete(monkeypatch):
+    opener = FakeOpener()
+    opener.takes_status = False
+    lines = []
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "open_from_stopped", opener, FakeRatgdo(), lines)
+    assert "never logged that it took STOPPED" in lines[-1]
+
+
+class FakeOpenerLateStatus(FakeOpener):
+    """Takes each status but the starting one some time after the call, as over a slow Wi-Fi link."""
+
+    async def execute_service(self, svc, values):
+        if values["door"] != door.CODES["STOPPED"]:
+            time.sleep(0.03)
+        await super().execute_service(svc, values)
+
+
+def test_a_state_taken_too_late_is_incomplete(monkeypatch):
+    monkeypatch.setattr(door, "LATE", 0.02)
+    lines = []
+    with pytest.raises(SystemExit):
+        run(
+            monkeypatch,
+            "open_from_stopped",
+            FakeOpenerLateStatus(),
+            FakeRatgdo(door=(0.0, "IDLE")),
+            lines,
+        )
+    assert any("too close to ratgdo's 2 s wait" in line for line in lines)

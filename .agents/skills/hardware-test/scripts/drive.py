@@ -21,7 +21,8 @@ PLAN is a comma separated list of tokens, run in order. "TOKEN@MS" sleeps MS mil
 
 The device log is subscribed at DEBUG and lines matching --filter are printed, and every entity state
 change is printed. Dry contact builds log "Door action:" only when the Log level select is Verbose, so
-start a plan with loglevel=Verbose when the pulses matter. The last line is "END door=(position, operation) enc=N".
+start a plan with loglevel=Verbose when the pulses matter. The last line is "END door=(position, operation) enc=N";
+a run that an error or a dropped connection cut off ends with "END incomplete: ..." and a non-zero exit.
 Keep a raw serial capture as well: a filter that misses a line hides it here.
 
 The run starts only once the door's state has arrived (printed as START). Every open, close, pos or
@@ -39,7 +40,7 @@ import contextlib
 from dataclasses import dataclass
 import re
 
-from _api import connect, door_command, door_state, execute, log_text, stamp
+from _api import connect, door_command, door_state, end_line, execute, log_text, stamp
 from aioesphomeapi import LogLevel
 
 DEFAULT_FILTER = (
@@ -137,18 +138,19 @@ def parse_plan(plan: str) -> list[Step]:
 async def run(args: argparse.Namespace) -> None:
     """Run the plan, with the --log file closed on every path."""
     with open(args.log, "a") if args.log else contextlib.nullcontext() as out:
-        await drive_plan(args, out)
+
+        def ev(msg: str) -> None:
+            line = f"{stamp()} {msg}"
+            print(line, flush=True)
+            if out:
+                out.write(line + "\n")
+                out.flush()
+
+        with end_line(ev):
+            await drive_plan(args, ev)
 
 
-async def drive_plan(args: argparse.Namespace, out) -> None:
-
-    def ev(msg: str) -> None:
-        line = f"{stamp()} {msg}"
-        print(line, flush=True)
-        if out:
-            out.write(line + "\n")
-            out.flush()
-
+async def drive_plan(args: argparse.Namespace, ev) -> None:
     dropped = asyncio.Event()
     restarting = False
 

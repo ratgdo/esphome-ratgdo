@@ -1,6 +1,7 @@
 """Native API helpers shared by drive.py, snapshot.py and secplus1_door.py."""
 
 import asyncio
+import contextlib
 import inspect
 import re
 import time
@@ -30,11 +31,15 @@ COVER = {"open": {"position": 1.0}, "close": {"position": 0.0}, "stop": {"stop":
 
 
 async def connect(
-    host: str, key: str | None, tries: int = 60, on_stop=None
+    host: str, key: str | None, timeout: float = 60, on_stop=None
 ) -> APIClient:
-    """Connect and log in, retrying once a second while the device boots."""
+    """Connect and log in, retrying once a second while the device boots, for `timeout` seconds.
+
+    The limit is time, not tries: one try against a device that accepts and never answers takes up to a
+    minute itself."""
     error: Exception | None = None
-    for _ in range(tries):
+    end = time.monotonic() + timeout
+    while error is None or time.monotonic() < end:
         try:
             client = APIClient(host, 6053, None, noise_psk=key)
             await client.connect(login=True, on_stop=on_stop)
@@ -71,6 +76,19 @@ async def execute(client: APIClient, service, values: dict) -> None:
     result = client.execute_service(service, values)
     if inspect.isawaitable(result):
         await result
+
+
+@contextlib.contextmanager
+def end_line(ev):
+    """Log an END line for a run that an error cuts off, so its log cannot read as a finished one.
+
+    SystemExit(1) means the script wrote its own END line already."""
+    try:
+        yield
+    except BaseException as err:
+        if not (isinstance(err, SystemExit) and err.code == 1):
+            ev(f"END incomplete: cut off by {err!r}")
+        raise
 
 
 def stamp() -> str:

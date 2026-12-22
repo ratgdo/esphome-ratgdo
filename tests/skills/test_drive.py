@@ -139,7 +139,7 @@ def no_waits(monkeypatch):
 
 
 def run_plan(monkeypatch, client, plan, settle=0.0, no_motion_check=False):
-    async def fake_connect(host, key, tries=60, on_stop=None):
+    async def fake_connect(host, key, timeout=60, on_stop=None):
         return client
 
     monkeypatch.setattr(drive, "connect", fake_connect)
