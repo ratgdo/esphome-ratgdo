@@ -266,11 +266,12 @@ protected:
     uint8_t pulse_checks_ { 0 };
     // How long the beam has been missing since the last clear check, going by the pulses missed
     uint8_t blocked_ms_ { 0 };
+    // Bit fields, so blocked_ms_ above costs no RAM
     // The action whose press holds the outputs or has just released them (TIMEOUT_DRY_CONTACT_PRESS
     // pending); UNKNOWN once the line is free
-    DoorAction pressed_ { DoorAction::UNKNOWN };
+    DoorAction pressed_ : 4 { DoorAction::UNKNOWN };
     // The action waiting for that press to end, UNKNOWN for none
-    DoorAction waiting_ { DoorAction::UNKNOWN };
+    DoorAction waiting_ : 4 { DoorAction::UNKNOWN };
     // The door state the limits last showed, reported to the parent
     DoorState door_state_ { DoorState::UNKNOWN };
     // One limit switch input: reached, and whether the door was at that limit just before its
