@@ -145,10 +145,11 @@ Rule out the bench before reporting a firmware fault: most false findings came f
 log line that shows the stimulus arrived, on the device it was meant for.
 
 - A fake opener that restarted when a script opened its serial port (DTR and RTS reset most boards) and
-  reported CLOSED until told otherwise: it looked like ratgdo losing its position at a reboot. The fakes in
-  `templates/` keep the door across a reset; with another fake, hold ratgdo in reset until the fake is set.
-- A time window counted from when the script sent a state to the fake. Wi-Fi delivered one 1.7 to 6.2 s late,
-  past ratgdo's own timeout. Count from the fake's log line that it took the state.
+  reported CLOSED until told otherwise: it looked like ratgdo losing its position at a reboot. The Security+
+  fakes in `templates/` keep the door across a reset. `drycontact_opener_fake.yaml` starts at OPEN on every
+  boot. With a fake that forgets, hold ratgdo in reset until the fake is set.
+- A time window counted from when the script sent a state to the fake, not from the fake's log line that it
+  took the state (recipes.md, "Security+ 1.0 with a fake opener").
 - A command sent while the API was down for about 2 s: it is lost without an error on the device. An access
   point scan about 5 min after boot does this, so bench builds set `post_connect_roaming: false`. Before
   calling it a behaviour change, find ratgdo's `Door action` (or light, lock) line for the command.

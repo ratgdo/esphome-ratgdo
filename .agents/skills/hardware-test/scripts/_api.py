@@ -78,16 +78,24 @@ async def execute(client: APIClient, service, values: dict) -> None:
         await result
 
 
+class RunFailed(SystemExit):
+    """A run that ended with a result of its own that is not a pass: exit code 1, `end` follows "END "."""
+
+    def __init__(self, end: str) -> None:
+        super().__init__(1)
+        self.end = end
+
+
 @contextlib.contextmanager
 def end_line(ev):
-    """Log an END line for a run that an error cuts off, so its log cannot read as a finished one.
-
-    SystemExit(1) means the script wrote its own END line already."""
+    """Log the END line of a run that raises, after its cleanup, so its log cannot read as a finished one."""
     try:
         yield
+    except RunFailed as err:
+        ev(f"END {err.end}")
+        raise
     except BaseException as err:
-        if not (isinstance(err, SystemExit) and err.code == 1):
-            ev(f"END incomplete: cut off by {err!r}")
+        ev(f"END incomplete: cut off by {err!r}")
         raise
 
 

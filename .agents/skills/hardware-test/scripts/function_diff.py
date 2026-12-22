@@ -21,6 +21,7 @@ constant data (run compare_code.py too).
 """
 
 import argparse
+from collections import Counter
 from collections.abc import Mapping, Sequence
 import difflib
 from pathlib import Path
@@ -149,18 +150,11 @@ def functions(
 
 def pair_moved_files(a: dict, b: dict) -> dict[tuple[str, str], tuple[str, str]]:
     """Functions in one source file of A and another of B, as A's key -> B's key; ambiguous ones stay out."""
-
-    def by_name(keys) -> dict[str, list[tuple[str, str]]]:
-        out: dict[str, list[tuple[str, str]]] = {}
-        for key in keys:
-            out.setdefault(key[1], []).append(key)
-        return out
-
-    only_a, only_b = by_name(a.keys() - b.keys()), by_name(b.keys() - a.keys())
+    only_a, only_b = a.keys() - b.keys(), b.keys() - a.keys()
+    count_a, count_b = (Counter(key[1] for key in keys) for keys in (only_a, only_b))
+    new = {key[1]: key for key in only_b}
     return {
-        keys[0]: only_b[name][0]
-        for name, keys in only_a.items()
-        if len(keys) == 1 and len(only_b.get(name, [])) == 1
+        key: new[key[1]] for key in only_a if count_a[key[1]] == count_b[key[1]] == 1
     }
 
 

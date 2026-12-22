@@ -58,10 +58,12 @@ def bench(monkeypatch, tmp_path, capsys):
             chain.main()
         return stop.value.code, capsys.readouterr().out
 
-    run.build = lambda **configs: (
-        [(tmp_path / f"{n}.yaml").write_text(says) for n, says in configs.items()],
-        run("build", *[str(tmp_path / f"{n}.yaml") for n in configs]),
-    )[1]
+    def build(**configs):
+        for name, says in configs.items():
+            (tmp_path / f"{name}.yaml").write_text(says)
+        return run("build", *[str(tmp_path / f"{name}.yaml") for name in configs])
+
+    run.build = build
     run.chain = lambda *steps, end="ROWS DONE", wait="0.1": run(
         "run",
         str(tmp_path / "port"),

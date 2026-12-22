@@ -124,13 +124,14 @@ def no_waits(monkeypatch):
     monkeypatch.setattr(door, "START_WAIT", 0.05)
 
 
-REAL_EXPECT = dict(door.EXPECT)
+REAL_SCENARIOS = dict(door.SCENARIOS)
 
 
 @pytest.fixture(autouse=True)
 def any_result(monkeypatch):
     """The one-toggle fakes here prove the run's own checks; test_expected_* checks the results."""
-    monkeypatch.setattr(door, "EXPECT", dict.fromkeys(door.EXPECT, ANY))
+    scenarios = {name: (*row[:-1], ANY) for name, row in door.SCENARIOS.items()}
+    monkeypatch.setattr(door, "SCENARIOS", scenarios)
 
 
 def run(monkeypatch, scenario, opener, ratgdo, lines=None):
@@ -144,7 +145,8 @@ def run(monkeypatch, scenario, opener, ratgdo, lines=None):
     args = argparse.Namespace(
         ratgdo="ratgdo", fake="fake", scenario=scenario, key=None, fake_key=None
     )
-    asyncio.run(door.run(args, lines.append))
+    with door.end_line(lines.append):
+        asyncio.run(door.run(args, lines.append))
     return lines
 
 
@@ -293,7 +295,7 @@ def test_fake_door_still_moving_at_the_end_is_incomplete(monkeypatch):
         key=None,
         fake_key=None,
     )
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit), door.end_line(lines.append):
         asyncio.run(door.run(args, lines.append))
     assert "the fake door is still" in lines[-1]
 
@@ -317,7 +319,7 @@ def test_bad_command_delay_stops_the_run(at):
 
 
 def test_every_scenario_delay_parses():
-    for _, _, _, commands in door.SCENARIOS.values():
+    for _, _, _, commands, _ in door.SCENARIOS.values():
         for at, _ in commands:
             door.parse_trigger(at)
 
@@ -579,17 +581,13 @@ class FakeRatgdoToggles(FakeRatgdo):
     ],
 )
 def test_expected_toggles_and_end_state(monkeypatch, presses, shown, end):
-    monkeypatch.setattr(door, "EXPECT", REAL_EXPECT)
+    monkeypatch.setattr(door, "SCENARIOS", REAL_SCENARIOS)
     opener = FakeOpenerHearsToggles()
     ratgdo = FakeRatgdoToggles(opener, presses, door=shown)
     lines = []
     with contextlib.suppress(SystemExit):
         run(monkeypatch, "open_from_stopped", opener, ratgdo, lines)
     assert lines[-1].startswith(end), "\n".join(lines)
-
-
-def test_every_scenario_has_an_expected_result():
-    assert REAL_EXPECT.keys() == door.SCENARIOS.keys()
 
 
 def test_a_state_the_fake_never_took_is_incomplete(monkeypatch):

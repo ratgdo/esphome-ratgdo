@@ -336,9 +336,10 @@ it. Times from the start drift by half a second between runs, which is the whole
 window. The `lag2` reply mode reports the state from the second and later toggles 0.5 s late; much
 longer and ratgdo's 2 s wait for the next state expires first, so the sequence under test never runs.
 
-The fake's Wi-Fi can deliver a new door state late. The run counts from the fake's `status set to` line, starts
-the commands only after a query was answered with the starting state, and is incomplete when a state took over
-1 s to reach the fake. Rows of your own need the same: a state sent is not yet a state reported.
+The fake's Wi-Fi can deliver a new door state late: 1.7 to 6.2 s in one run, past ratgdo's own timeout. The run
+counts from the fake's `status set to` line, starts the commands only after a query was answered with the
+starting state, and is incomplete when a state took over 1 s to reach the fake. Rows of your own need the same:
+a state sent is not yet a state reported.
 
 Compare main and the PR by the toggles (`Sent byte: [30]`), the `Door action` and `Door state` lines;
 lines from the two devices can arrive in a different order, and position estimates depend on the
@@ -513,9 +514,8 @@ Bench facts learned:
   the Close ("Removing queued OPEN") and never sends OPEN. The driver marks such a try INVALID and retries.
 - The Encoder sensor publishes only on a change (nan after a boot); the driver steps out and back to read
   it.
-- Since ratgdo/esphome-ratgdo#928 the count is saved wherever the door stops, before it only when an end was
-  learned or snapped. A boot off the bottom (`c8b`, `boot<bits>c`) writes it with `set_saved_encoder`, so it is
-  the same on both.
+- Which stops save the count: see "Saved settings and reboots". A boot off the bottom (`c8b`, `boot<bits>c`)
+  writes it with `set_saved_encoder`, so it is the same on both.
 - On encoder builds the cover's restored position does not set the closed mark, but a restored
   calibration with both ends and the direction known does (CLOSED_REPORTED); without one the mark starts
   LEFT after a boot.

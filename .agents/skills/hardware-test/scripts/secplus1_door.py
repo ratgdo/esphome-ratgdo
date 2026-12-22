@@ -7,9 +7,9 @@ and the new status goes back to the fake for ratgdo's next 0x38 query. A moving 
 TRAVEL seconds later. Each scenario sets the starting state, what a toggle does to a closing door
 (stop or reverse; openers differ) and the Home Assistant commands to send. The ratgdo and fake log
 lines and the cover states are appended to OUT with host timestamps. The run ends with one line:
-"END fake door=..." when it went as EXPECT says, "END FAIL" when the toggles or the end state are wrong,
-or "END incomplete" when it proved nothing; the last two exit 1. Run the same scenarios on main and on the
-PR and compare the timelines too.
+"END fake door=..." when it went as its scenario expects, "END FAIL" when the toggles or the end state are
+wrong, or "END incomplete" when it proved nothing; the last two exit 1. Run the same scenarios on main and
+on the PR and compare the timelines too.
 
 A state change counts from the fake's own "status set to" line, not from when this script sent it: the
 commands start once the fake has answered a query with the starting state, and a state that reaches the
@@ -27,7 +27,16 @@ import asyncio
 import contextlib
 import re
 
-from _api import connect, door_command, door_state, end_line, execute, log_text, stamp
+from _api import (
+    RunFailed,
+    connect,
+    door_command,
+    door_state,
+    end_line,
+    execute,
+    log_text,
+    stamp,
+)
 from aioesphomeapi import LogLevel
 
 CODES = {
@@ -40,18 +49,45 @@ CODES = {
 TRAVEL = 8.0
 
 SCENARIOS = {
-    # name: (start state, closing toggle model, reply to toggles, [(delay s, HA command)])
-    "open_from_stopped": ("STOPPED", "stop", True, [(3, "open")]),
-    "stop_while_closing": ("OPEN", "reverse", True, [(3, "close"), (6, "stop")]),
-    "close_while_opening": ("CLOSED", "stop", True, [(3, "open"), (6, "close")]),
-    "open_from_stopped_no_reply": ("STOPPED", "stop", False, [(3, "open")]),
-    "open_close_from_ends": ("CLOSED", "stop", True, [(3, "open"), (16, "close")]),
+    # name: (start state, closing toggle model, reply to toggles, [(delay s, HA command)],
+    #        (toggles the fake hears, the door's end state) on current main)
+    # Comparing two builds alone passes when both are wrong the same way
+    "open_from_stopped": ("STOPPED", "stop", True, [(3, "open")], (3, "OPEN")),
+    "stop_while_closing": (
+        "OPEN",
+        "reverse",
+        True,
+        [(3, "close"), (6, "stop")],
+        (3, "STOPPED"),
+    ),
+    "close_while_opening": (
+        "CLOSED",
+        "stop",
+        True,
+        [(3, "open"), (6, "close")],
+        (3, "CLOSED"),
+    ),
+    "open_from_stopped_no_reply": (
+        "STOPPED",
+        "stop",
+        False,
+        [(3, "open")],
+        (1, "STOPPED"),
+    ),
+    "open_close_from_ends": (
+        "CLOSED",
+        "stop",
+        True,
+        [(3, "open"), (16, "close")],
+        (2, "CLOSED"),
+    ),
     # Close while ratgdo still reads CLOSING after an Open's second toggle (ratgdo/esphome-ratgdo#790)
     "open_then_close_while_closing": (
         "STOPPED",
         "stop",
         "lag2",
         [(3, "open"), ("DCLOSING+0.1", "close")],
+        (2, "STOPPED"),
     ),
     # Close right after an Open's first toggle, before ratgdo has read CLOSING
     "open_then_close_before_closing": (
@@ -59,6 +95,7 @@ SCENARIOS = {
         "stop",
         "lag2",
         [(3, "open"), ("T1+0.2", "close")],
+        (2, "STOPPED"),
     ),
     # Close behind a Stop whose second toggle is still to go
     "stop_then_close_while_closing": (
@@ -66,19 +103,8 @@ SCENARIOS = {
         "reverse",
         True,
         [(3, "stop"), ("T1+0.3", "close")],
+        (3, "CLOSED"),
     ),
-}
-# What each scenario must do on current main: the toggles the fake hears and the door's end state.
-# Comparing two builds alone passes when both are wrong the same way.
-EXPECT = {
-    "open_from_stopped": (3, "OPEN"),
-    "stop_while_closing": (3, "STOPPED"),
-    "close_while_opening": (3, "CLOSED"),
-    "open_from_stopped_no_reply": (1, "STOPPED"),
-    "open_close_from_ends": (2, "CLOSED"),
-    "open_then_close_while_closing": (2, "STOPPED"),
-    "open_then_close_before_closing": (2, "STOPPED"),
-    "stop_then_close_while_closing": (3, "CLOSED"),
 }
 LAG = 0.5
 LATE = 1.0
@@ -129,7 +155,7 @@ async def run(args: argparse.Namespace, ev) -> None:
         raise SystemExit(
             f"unknown scenario {args.scenario!r}; one of {', '.join(SCENARIOS)}"
         )
-    start, closing_model, reply, commands = SCENARIOS[args.scenario]
+    start, closing_model, reply, commands, expected = SCENARIOS[args.scenario]
     problems = []  # anything that makes the run incomplete; checked before END
     finished = False  # set before this script's own disconnects
 
@@ -278,7 +304,7 @@ async def run(args: argparse.Namespace, ev) -> None:
         if getattr(s, "key", None) == key.get("log_level"):
             level["now"] = s.state
             before.setdefault("log_level", s.state)
-            level_changed.set()
+            changed.set()
         if getattr(s, "key", None) == key.get("door"):
             ha["door"] = door_state(s)
             ev(f"HA door={ha['door']}")
@@ -289,18 +315,13 @@ async def run(args: argparse.Namespace, ev) -> None:
     # subscription starts; the run waits for it, so Verbose is never taken for the board's own level.
     before = {}
     level = {"now": None}
-    level_changed = asyncio.Event()
 
     async def wait_level(want=None) -> bool:
         """Wait for a log level state (or the one named); False when it did not arrive in time."""
-        try:
-            async with asyncio.timeout(LEVEL_WAIT):
-                while level["now"] is None or (want and level["now"] != want):
-                    level_changed.clear()
-                    await level_changed.wait()
-        except TimeoutError:
-            return False
-        return True
+        return await wait_until(
+            lambda: level["now"] is not None and want in (None, level["now"]),
+            LEVEL_WAIT,
+        )
 
     gdo.subscribe_states(gdo_state)
     set_verbose = False
@@ -421,16 +442,12 @@ async def run(args: argparse.Namespace, ev) -> None:
             )
         counts = f"{queries[0]} status queries answered, {toggles[0]} toggles, {actions[0]} Door action lines"
         if problems:
-            ev(f"END incomplete: {'; '.join(problems)} ({counts})")
-            raise SystemExit(1)
-        if (toggles[0], door["state"]) != EXPECT[args.scenario]:
-            want_toggles, want_door = EXPECT[args.scenario]
-            ev(
-                f"END FAIL: {toggles[0]} toggles and the door {door['state']}, not {want_toggles} and"
-                f" {want_door} ({counts})"
+            raise RunFailed(f"incomplete: {'; '.join(problems)} ({counts})")
+        if (toggles[0], door["state"]) != expected:
+            raise RunFailed(
+                f"FAIL: {toggles[0]} toggles and the door {door['state']}, not {expected[0]} and"
+                f" {expected[1]} ({counts})"
             )
-            raise SystemExit(1)
-        ev(f"END fake door={door['state']} ha door={ha['door']} ({counts})")
     finally:
         finished = True
         for task in tasks:
@@ -451,6 +468,7 @@ async def run(args: argparse.Namespace, ev) -> None:
             await gdo.disconnect()
         with contextlib.suppress(Exception):
             await fake.disconnect()
+    ev(f"END fake door={door['state']} ha door={ha['door']} ({counts})")
 
 
 def main() -> None:

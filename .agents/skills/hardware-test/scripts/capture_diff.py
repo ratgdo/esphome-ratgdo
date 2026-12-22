@@ -1,6 +1,6 @@
 """Diff what two serial captures or timelines say, without their clocks.
 
-  capture_diff.py A B [--only REGEX] [--end REGEX] [--mask REGEX ...] [--ms N]
+  capture_diff.py A B --end REGEX [--only REGEX] [--mask REGEX ...] [--ms N]
 
 Takes the lines --only matches and drops what differs between any two runs: colours, the capture's and the
 scripts' timestamps, the source line number of the tag and the device's own `[millis]` at the start of a
@@ -17,6 +17,8 @@ import difflib
 from pathlib import Path
 import re
 import sys
+
+from compare_code import fail
 
 DEFAULT_ONLY = (
     r"Door state|Door action|Door never left|boundary|calibrat|loaded cal|Encoder stopped|Obstruction|"
@@ -38,25 +40,22 @@ def normalize(line: str, masks: list[re.Pattern]) -> str:
     return line.rstrip()
 
 
-def read(path: Path, only: re.Pattern, end: re.Pattern | None, masks) -> list[str]:
+def read(path: Path, only: re.Pattern, end: re.Pattern, masks) -> list[str]:
     """The capture's normalized lines; exits 2 when it cannot prove anything."""
     try:
         text = path.read_text(errors="replace")
     except OSError as err:
-        print(f"{path}: {err.strerror}", file=sys.stderr)
-        sys.exit(2)
+        fail(f"{path}: {err.strerror}")
     lines = text.splitlines()
-    if end and not any(end.search(line) for line in lines):
-        print(f"{path}: cut off, no line matches the end marker", file=sys.stderr)
-        sys.exit(2)
+    if not any(end.search(line) for line in lines):
+        fail(f"{path}: cut off, no line matches the end marker")
     kept = [
         normalize(line, masks)
         for line in lines
         if only.search(line) and not NOISE.search(line)
     ]
     if not kept:
-        print(f"{path}: no line matches --only", file=sys.stderr)
-        sys.exit(2)
+        fail(f"{path}: no line matches --only")
     return kept
 
 
@@ -84,22 +83,15 @@ def main() -> None:
     parser.add_argument("a", type=Path)
     parser.add_argument("b", type=Path)
     parser.add_argument("--only", type=re.compile, default=re.compile(DEFAULT_ONLY))
-    parser.add_argument("--end", type=re.compile)
+    parser.add_argument("--end", type=re.compile, required=True)
     parser.add_argument("--mask", type=re.compile, action="append", default=[])
     parser.add_argument("--ms", type=int, default=50, metavar="N")
     args = parser.parse_args()
     a, b = (read(path, args.only, args.end, args.mask) for path in (args.a, args.b))
     diff = compare(a, b, args.ms)
-    print(
-        "\n".join(
-            [
-                *diff,
-                f"{len(a)} and {len(b)} lines, {'different' if diff else 'the same'}",
-            ]
-        )
-    )
-    if not args.end:
-        print("NOTE no --end marker given: a capture that was cut off looks complete")
+    for line in diff:
+        print(line)
+    print(f"{len(a)} and {len(b)} lines, {'different' if diff else 'the same'}")
     sys.exit(1 if diff else 0)
 
 

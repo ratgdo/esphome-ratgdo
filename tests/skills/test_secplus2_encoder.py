@@ -1964,12 +1964,7 @@ def test_the_closed_case_gives_a_verdict(tmp_path, capsys, monkeypatch, case, wo
 
 def run_verdicts(tmp_path, monkeypatch, cases):
     """run_list() over cases that give the verdict they name; "drop" raises. Returns (exit code, log)."""
-    out = tmp_path / "run.txt"
-    run = drv.Run(
-        argparse.Namespace(
-            out=str(out), dut="dut", fake="fake", key=None, fake_key=None
-        )
-    )
+    run = new_run(tmp_path)
 
     async def run_case(case):
         if case == "drop":
@@ -1990,7 +1985,7 @@ def run_verdicts(tmp_path, monkeypatch, cases):
     except OSError:
         code = 1
     run.f.close()
-    return code, out.read_text()
+    return code, (tmp_path / "run.txt").read_text()
 
 
 @pytest.mark.parametrize(

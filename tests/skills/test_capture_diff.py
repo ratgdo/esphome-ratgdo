@@ -16,12 +16,14 @@ RUN = """\
 def diff(monkeypatch, tmp_path, capsys):
     """Runs main() on two captures: its exit code and output."""
 
-    def _diff(a, b, *options):
+    def _diff(a, b, *options, end="ROWS DONE"):
         paths = []
         for name, text in (("a", a), ("b", b)):
             (tmp_path / name).write_text(text)
             paths.append(str(tmp_path / name))
-        monkeypatch.setattr("sys.argv", ["capture_diff.py", *paths, *options])
+        monkeypatch.setattr(
+            "sys.argv", ["capture_diff.py", *paths, "--end", end, *options]
+        )
         with pytest.raises(SystemExit) as stop:
             cd.main()
         out = capsys.readouterr()
@@ -38,7 +40,7 @@ def test_clocks_line_numbers_and_wifi_do_not_count(diff):
         .replace("497 ms", "503 ms")
         .replace("86 ms", "77 ms")
     )
-    assert diff(RUN, other, "--end", "ROWS DONE")[0] == 0
+    assert diff(RUN, other)[0] == 0
 
 
 @pytest.mark.parametrize(
@@ -46,21 +48,29 @@ def test_clocks_line_numbers_and_wifi_do_not_count(diff):
     [("Door state=CLOSED", "Door state=OPEN"), ("497 ms", "997 ms")],
 )
 def test_a_state_or_a_press_length_counts(diff, old, new):
-    code, out = diff(RUN, RUN.replace(old, new), "--end", "ROWS DONE")
+    code, out = diff(RUN, RUN.replace(old, new))
     assert code == 1
     assert old in out and new in out
 
 
 def test_two_captures_cut_off_at_the_same_line_do_not_pass(diff):
     cut = RUN[: RUN.index("[21:22:20]")]
-    assert diff(cut, cut)[0] == 0  # nothing to tell without the marker
-    code, out = diff(cut, cut, "--end", "ROWS DONE")
+    code, out = diff(cut, cut)
     assert code == 2
     assert "cut off" in out
 
 
 def test_a_capture_with_no_matching_line_is_an_error(diff):
-    assert diff("", RUN)[0] == 2
+    code, out = diff("ROWS DONE\n", RUN)
+    assert code == 2
+    assert "--only" in out
+
+
+def test_the_end_marker_is_required(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["capture_diff.py", "a", "b"])
+    with pytest.raises(SystemExit) as stop:
+        cd.main()
+    assert stop.value.code == 2
 
 
 def test_mask_blanks_an_estimate(diff):

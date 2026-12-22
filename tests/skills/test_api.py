@@ -76,17 +76,21 @@ def test_a_silent_device_ends_at_the_deadline(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("error", "logged"),
+    ("error", "end"),
     [
-        (APIConnectionError("dropped"), True),
-        (SystemExit("connection lost before 'close'"), True),
-        (SystemExit(1), False),  # the script wrote its own END line
+        (APIConnectionError("dropped"), "END incomplete: cut off by APIConnection"),
+        (SystemExit("lost before 'close'"), "END incomplete: cut off by SystemExit"),
+        (SystemExit(1), "END incomplete: cut off by SystemExit(1)"),
+        (_api.RunFailed("FAIL: 1 toggle"), "END FAIL: 1 toggle"),
     ],
 )
-def test_a_cut_off_run_ends_with_an_end_line(error, logged):
+def test_a_run_that_raises_ends_with_one_end_line(error, end):
     lines = []
     with pytest.raises(type(error)), _api.end_line(lines.append):
         raise error
-    assert [line.startswith("END incomplete: cut off by") for line in lines] == (
-        [True] if logged else []
-    )
+    assert len(lines) == 1
+    assert lines[0].startswith(end)
+
+
+def test_a_failed_run_exits_1():
+    assert _api.RunFailed("incomplete: x").code == 1

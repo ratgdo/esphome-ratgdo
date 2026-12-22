@@ -36,7 +36,7 @@ import subprocess
 import sys
 import time
 
-from _api import connect, end_line, execute, log_text
+from _api import RunFailed, connect, end_line, execute, log_text
 from aioesphomeapi import (
     APIConnectionError,
     BinarySensorInfo,
@@ -2041,13 +2041,10 @@ async def run_list(r: Run, cases: list[str]) -> None:
             r.mark(f"never finished: {' '.join(cases[i:])}")
             raise
     bad = [f"{name}={word}" for name, word in r.verdicts if word != "PASS"]
-    if bad:
-        r.mark(f"END not all passed: {' '.join(bad)}")
-    else:
-        r.mark(f"END {len(r.verdicts)} verdicts, all PASS")
     await asyncio.sleep(1)
     if bad:
-        raise SystemExit(1)
+        raise RunFailed(f"not all passed: {' '.join(bad)}")
+    r.mark(f"END {len(r.verdicts)} verdicts, all PASS")
 
 
 def main() -> None:

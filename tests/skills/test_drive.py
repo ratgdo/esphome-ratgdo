@@ -711,3 +711,25 @@ def test_a_toggle_that_reverses_the_door_rearms_the_cleanup_stop(monkeypatch):
 
     asyncio.run(go())
     assert client.sent[-1] == "stop"
+
+
+def end_lines(capsys) -> list[str]:
+    """The run's END lines, without their timestamps; END must be the last thing it says."""
+    lines = [line.split(" ", 1)[1] for line in capsys.readouterr().out.splitlines()]
+    assert lines[-1].startswith("END ")
+    return [line for line in lines if line.startswith("END ")]
+
+
+@pytest.mark.parametrize("plan", ["open", "open,restart"])
+def test_failed_end_checks_leave_no_success_line(monkeypatch, capsys, plan):
+    client = FakeClient(moves=False)
+    with pytest.raises(SystemExit) as stop:
+        asyncio.run(run_plan(monkeypatch, client, plan))
+    assert stop.value.code == 1
+    assert end_lines(capsys) == ["END incomplete: the door did not react to open"]
+
+
+def test_a_passing_run_ends_with_the_door(monkeypatch, capsys):
+    asyncio.run(run_plan(monkeypatch, FakeClient(), "open,stop"))
+    (end,) = end_lines(capsys)
+    assert end.startswith("END door=(0.3, 'IDLE')")
