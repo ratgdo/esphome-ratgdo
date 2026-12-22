@@ -12,6 +12,9 @@
 #ifndef RATGDO_TTC_LIMIT_OBSERVED
 #define RATGDO_TTC_LIMIT_OBSERVED 1
 #endif
+#ifndef RATGDO_BATTERY_STATE_OBSERVED
+#define RATGDO_BATTERY_STATE_OBSERVED 1
+#endif
 #ifndef RATGDO_TTC_COUNTDOWN_OBSERVED
 #define RATGDO_TTC_COUNTDOWN_OBSERVED 1
 #endif
@@ -134,6 +137,7 @@ namespace ratgdo {
             TIMEOUT_TTC_QUERY,
             TIMEOUT_TTC_ANSWER,
             TIMEOUT_TTC_COUNTING_CHECK,
+            TIMEOUT_BATTERY_SETTLED,
             TIMEOUT_DRY_CONTACT_PRESS,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
@@ -173,6 +177,8 @@ namespace ratgdo {
             return "ttc_answer";
         case TIMEOUT_TTC_COUNTING_CHECK:
             return "ttc_counting_check";
+        case TIMEOUT_BATTERY_SETTLED:
+            return "battery_settled";
         case TIMEOUT_DRY_CONTACT_PRESS:
             return "dry_contact_press";
         default:
@@ -286,6 +292,10 @@ namespace ratgdo {
     struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
         friend class dry_contact::DryContactDoor<FakeProtocol>;
         using dry_contact::DryContactDoor<FakeProtocol>::PULSE_AVERAGE_CHECKS;
+        using dry_contact::DryContactDoor<FakeProtocol>::HOLD_MS;
+        using dry_contact::DryContactDoor<FakeProtocol>::REVERSAL_BREAK_MS;
+        using dry_contact::DryContactDoor<FakeProtocol>::BREAK_COUNTED;
+        using dry_contact::DryContactDoor<FakeProtocol>::blocked_ms_;
 #ifndef RATGDO_USE_ENCODER
         using dry_contact::DryContactDoor<FakeProtocol>::stop_reverses_while_closing_;
 #endif
@@ -314,6 +324,8 @@ namespace ratgdo {
         using secplus2::Secplus2Receive<FakeProtocol>::read_command;
         using Door = secplus2::Secplus2Door<FakeProtocol>;
         using Ttc = secplus2::Secplus2Ttc<FakeProtocol>;
+        using Door::battery_received;
+        using Door::BATTERY_SETTLED_MS;
         using Door::count_received;
         using Door::has_queued_packet;
         using Door::queue_command;
@@ -357,6 +369,9 @@ namespace ratgdo {
             case secplus2::CommandType::OPENINGS:
             case secplus2::CommandType::PAIRED_DEVICES:
                 this->count_received(cmd);
+                break;
+            case secplus2::CommandType::BATTERY_STATUS:
+                this->battery_received(cmd.byte1);
                 break;
             case secplus2::CommandType::TTC_STATE:
             case secplus2::CommandType::TTC_LIMIT:
@@ -747,6 +762,7 @@ namespace ratgdo {
             event("received ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
             this->ttc_state = s;
         }
+        void received(BatteryState s) { event("received battery %s", BatteryState_to_string(s)); }
         void received(TtcLimit l) { this->ttc_limit = l.seconds; }
         void received(TtcCountdown c) { this->ttc_countdown = c.seconds; }
         void received(PairedDeviceCount pdc)
@@ -1024,8 +1040,18 @@ void dc_received(FakeHost* h, int state)
 {
     h->received(static_cast<DoorState>(state));
 }
-// A beam pin reading, as obstruction_loop() passes it on
-void dc_pin_obstruction(FakeHost* h, int obstructed) { h->pin_obstruction(obstructed); }
+// A beam pin reading, as obstruction_loop() passes it on; on dry contact a broken one comes once the
+// beam has been missing long enough to count as the opener's reversal
+void dc_pin_obstruction(FakeHost* h, int obstructed)
+{
+#ifdef PROTOCOL_DRYCONTACT
+    using esphome::ratgdo::FakeProtocol;
+    if (obstructed && h->protocol_.blocked_ms_ != FakeProtocol::BREAK_COUNTED) {
+        h->protocol_.blocked_ms_ = FakeProtocol::REVERSAL_BREAK_MS;
+    }
+#endif
+    h->pin_obstruction(obstructed);
+}
 // One obstruction check, as obstruction_loop() makes it every 50 ms: line_high is what the line
 // reads when no pulse came. Whether the sensor read asleep
 int dc_obstruction_check(FakeHost* h, uint32_t pulses, uint32_t elapsed_ms, int awake, int line_high)
@@ -1140,12 +1166,15 @@ int dc_const(const char* name)
         { "GET_PAIRED_DEVICES", static_cast<int>(CommandType::GET_PAIRED_DEVICES) },
         { "CLEAR_PAIRED_DEVICES", static_cast<int>(CommandType::CLEAR_PAIRED_DEVICES) },
         { "TTC_SET_LIMIT", static_cast<int>(CommandType::TTC_SET_LIMIT) },
+        { "GET_BATTERY", static_cast<int>(CommandType::GET_BATTERY) },
+        { "BATTERY_STATUS", static_cast<int>(CommandType::BATTERY_STATUS) },
         { "GET_OPENINGS", static_cast<int>(CommandType::GET_OPENINGS) },
         { "TTC_GET_STATE", static_cast<int>(CommandType::TTC_GET_STATE) },
         { "TTC_ACTION", static_cast<int>(CommandType::TTC_ACTION) },
         { "TTC_STATE", static_cast<int>(CommandType::TTC_STATE) },
         { "TTC_WALL_CONTROL_ACK", static_cast<int>(TTC_WALL_CONTROL_ACK) },
         { "TTC_RELAYED_QUERY_MS", static_cast<int>(TTC_RELAYED_QUERY_MS) },
+        { "BATTERY_SETTLED_MS", static_cast<int>(FakeProtocol::BATTERY_SETTLED_MS) },
         { "TTC_ANSWER_DELAY_MS", static_cast<int>(TTC_ANSWER_DELAY_MS) },
         { "TTC_COUNTING_CHECK_MS", static_cast<int>(TTC_COUNTING_CHECK_MS) },
         { "TTC_COUNTDOWN_RECENT_MS", static_cast<int>(TTC_COUNTDOWN_RECENT_MS) },
@@ -1337,6 +1366,9 @@ int dc_dry_const(const char* name)
         { "OBSTRUCTION_PULSES_LOWER_LIMIT", static_cast<int>(OBSTRUCTION_PULSES_LOWER_LIMIT) },
         { "PRESS_MS", static_cast<int>(dry_contact::PRESS_MS) },
         { "PRESS_RELEASE_MS", static_cast<int>(dry_contact::PRESS_RELEASE_MS) },
+        { "OBSTRUCTION_READ_MS", static_cast<int>(dry_contact::OBSTRUCTION_READ_MS) },
+        { "HOLD_MS", FakeProtocol::HOLD_MS },
+        { "REVERSAL_BREAK_MS", FakeProtocol::REVERSAL_BREAK_MS },
     };
     for (const auto& n : NAMED) {
         if (std::strcmp(n.name, name) == 0) {
