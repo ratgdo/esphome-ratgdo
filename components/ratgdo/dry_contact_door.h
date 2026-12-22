@@ -32,7 +32,9 @@ public:
     // action to wait is the one sent
     void door_action(DoorAction action);
     // DoorControl calls off the action waiting for the press before it, if any, and is told
-    // (door_command_removed()) so it stops expecting it; returns the action called off
+    // (door_command_removed()) so it stops expecting it; returns the action called off. An Open or
+    // Close waiting to run again (start_multi_press_()) goes too, and is not returned: its first
+    // press went out
     DoorAction cancel_queued_door_commands();
     void set_open_limit(bool state) { this->set_limit_(true, state); }
     void set_close_limit(bool state) { this->set_limit_(false, state); }
@@ -76,7 +78,7 @@ public:
     template <typename Door>
     static DoorState door_state_received(Door&, DoorState reported, bool) { return reported; }
     template <typename Door>
-    static void door_position_restored(Door&, float) { }
+    static void restored_at_boot(Door&, bool) { }
     template <typename Door>
     static void encoder_step(Door&, int16_t) { }
     // Nothing to read back after an end only the encoder shows
@@ -92,14 +94,6 @@ public:
             return false; // the encoder sees where a press sends the door
         } else {
             return start_multi_press_(door, command, press);
-        }
-    }
-    // Every command calls off an Open or Close waiting to run again
-    template <typename Door>
-    static inline void ESPHOME_ALWAYS_INLINE cancel_rerun(Door& door)
-    {
-        if constexpr (!ENCODER_FITTED) {
-            cancel_rerun_(door);
         }
     }
     // A move to a position (delta from where the door is) whose press would send a door stopped
@@ -155,9 +149,6 @@ public:
     // The encoder shows the door moving: stop it if it goes the wrong way, and send the command again
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE correct_direction(Door& door, DoorState in_motion);
-    // A press called off unsent: the way the door is meant to go is as before it
-    template <typename Door>
-    static inline void ESPHOME_ALWAYS_INLINE press_called_off(Door& door);
     // The door stopped with a Close waiting behind the STOP: true when this sent the Close
     template <typename Door>
     static inline bool ESPHOME_ALWAYS_INLINE close_after_stop(Door& door);
@@ -182,9 +173,6 @@ public:
     static void obstruction_checked(Door&, uint32_t) { }
     template <typename Door>
     static ObstructionState pin_obstruction_state(Door&, bool obstructed) { return obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR; }
-    // No opener reports a direction: the Encoder Reverse switch sets it, and nothing more is saved
-    template <typename Door>
-    static void encoder_calibration_loaded(Door&) { }
     // A press went out, at once or once the one before it released: what it does to the door is
     // recorded and its timers start now, so one called off unsent leaves nothing to undo
     template <typename Door>
@@ -198,8 +186,6 @@ protected:
     static bool press_reverses_(Door& door, DoorAction action);
     template <typename Door>
     static bool start_multi_press_(Door& door, DoorAction command, DoorAction press);
-    template <typename Door>
-    static void cancel_rerun_(Door& door);
     template <typename Door>
     static void warn_press_reverses_move_(Door& door, float position);
     static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate

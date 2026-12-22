@@ -52,7 +52,7 @@ public:
     void door_position_restored(float position)
     {
         this->host_()->door_position = position;
-        protocol_t<Host>::door_position_restored(*this->host_(), position);
+        this->position_restored_(position);
     }
 
     // How long a full move takes, in seconds, learned or set by the number entities; 0 for unknown

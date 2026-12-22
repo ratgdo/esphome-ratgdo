@@ -45,14 +45,6 @@ bool DryContactDoor<Host>::press_reverses_(Door& door, DoorAction action)
     return *door.door_state == DoorState::STOPPED && state_after_press_(door, action) != wanted;
 }
 
-// Every command calls off an Open or Close waiting to run again
-template <typename Host>
-template <typename Door>
-void DryContactDoor<Host>::cancel_rerun_(Door& door)
-{
-    door.cancel_timeout(scheduler_ids::TIMEOUT_COMMAND_RERUN);
-}
-
 template <typename Host>
 template <typename Door>
 void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
@@ -160,7 +152,7 @@ void DryContactDoor<Host>::correction_dir_set(Door& door, DoorPending next)
         // The last press wins: the way it asked is the way to correct to, whatever an earlier
         // press called off left behind
         door.encoder_.intend(next == DoorPending::OPEN ? 1 : -1);
-        // and the way a waiting press called off later goes back to (door_command_removed())
+        // and the way a waiting press called off later goes back to (cancel_queued_door_commands())
         door.encoder_.intent_sent();
     }
 }
@@ -228,21 +220,6 @@ void DryContactDoor<Host>::correct_direction(Door& door, DoorState in_motion)
             // It stays set so a mid-travel reversal (confirmed after
             // EncoderTracker::REVERSAL_STEPS opposite ticks) can still trigger
             // the correction. check_encoder_stopped() clears it when the move ends.
-        }
-    }
-}
-
-template <typename Host>
-template <typename Door>
-void DryContactDoor<Host>::press_called_off(Door& door)
-{
-    if constexpr (ENCODER_FITTED) {
-        if (door.moving_(*door.door_state)) {
-            // The press called off set its own direction: the door goes the way the last press sent it, so
-            // a correction never retries a press that did not go out
-            door.encoder_.intent_called_off();
-        } else {
-            door.encoder_.intend(0); // no move under way to correct
         }
     }
 }

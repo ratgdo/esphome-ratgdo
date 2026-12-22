@@ -22,9 +22,13 @@ namespace esphome::ratgdo {
 template <typename T, typename Door>
 concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction action, const DoorAction command, const DoorAction press, const DoorAction cancelled,
     const DoorState state, const DoorState before, const DoorState in_motion, const DoorPending next, const bool from_opener, const float delta,
-    const float position, const uint32_t now_ms, const uint32_t pulses, const uint32_t elapsed_ms, const int8_t dir, const int16_t steps, const bool obstructed, const bool awake) {
+    const float position, const uint32_t now_ms, const uint32_t pulses, const uint32_t elapsed_ms, const int8_t dir, const int16_t steps, const bool obstructed, const bool awake, const bool maybe_closed) {
     // A press that sends nothing: the protocol drops what an earlier press left under way
     { protocol.door_press_skipped() } -> std::same_as<void>;
+    // A new command: the protocol drops the one that has not gone out, tells DoorControl
+    // (door_command_removed()) and returns it, or UNKNOWN. What it waits to send again for a command
+    // that did go out is dropped too
+    { protocol.cancel_queued_door_commands() } -> std::same_as<DoorAction>;
     // Whether OPEN or CLOSE drives an opener input of its own; otherwise a press is the one button
     // (or a toggle), and close_action_() picks CLOSE or the TOGGLE fallback
     { protocol.has_output_for(action) } -> std::same_as<bool>;
@@ -41,15 +45,14 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // A door state other than the one shown is about to be taken (at now_ms), and door_state still
     // reads the last one
     { T::door_state_changing(door, state, now_ms) } -> std::same_as<void>;
-    // The cover's saved position was restored at boot
-    { T::door_position_restored(door, position) } -> std::same_as<void>;
+    // What was saved is restored at boot, the cover's position or on encoder boards the calibration:
+    // whether the door may be at the closed end
+    { T::restored_at_boot(door, maybe_closed) } -> std::same_as<void>;
     // On encoder boards, an end the encoder shows that the opener did not report
     { T::encoder_end_inferred(door, state) } -> std::same_as<void>;
     // An Open or a Close (command) that takes more than one press (the first is press): true when the
     // protocol has the presses under way, and DoorControl sends nothing itself
     { T::multi_press(door, command, press) } -> std::same_as<bool>;
-    // A new command calls off an Open or Close the protocol waits to run again
-    { T::cancel_rerun(door) } -> std::same_as<void>;
     // A move to a position (delta from where the door is) whose press would send the door the
     // other way: true when it is not sent
     { T::move_press_reverses(door, delta, position) } -> std::same_as<bool>;
@@ -70,8 +73,6 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     { T::correction_called_off(door) } -> std::same_as<void>;
     // The encoder shows the door moving (in_motion)
     { T::correct_direction(door, in_motion) } -> std::same_as<void>;
-    // A press was called off unsent: the way it meant the door to go is no longer intended
-    { T::press_called_off(door) } -> std::same_as<void>;
     // The door stopped with a Close waiting behind the STOP: true when the protocol sent the Close
     { T::close_after_stop(door) } -> std::same_as<bool>;
     // The encoder count changed (by steps), before DoorEncoder takes the step in
@@ -79,10 +80,6 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // A Toggle sent with an action pending: true when the protocol dealt with it, otherwise
     // DoorControl drops it
     { T::toggle_pending(door) } -> std::same_as<bool>;
-    // The saved calibration was loaded at boot, with the encoder's direction where an opener's
-    // reports teach it
-    { T::encoder_calibration_loaded(door) } -> std::same_as<void>;
-
     // The obstruction sensor on the beam pin, checked every OBSTRUCTION_CHECK_PERIOD. Each check, a
     // pin reading or not (now)
     { T::obstruction_checked(door, now_ms) } -> std::same_as<void>;
