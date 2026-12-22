@@ -65,8 +65,11 @@ def test_source_commit(git_repo, origin: str) -> None:
     assert re.fullmatch("[0-9a-f]{8}", source_commit(git_repo(origin)))
 
 
-def test_no_commit_from_another_repository(git_repo) -> None:
-    assert source_commit(git_repo("https://github.com/someone/config")) is None
+@pytest.mark.parametrize(
+    "name", ["config", "esphome-ratgdo-config", "my-esphome-ratgdo"]
+)
+def test_no_commit_from_another_repository(git_repo, name: str) -> None:
+    assert source_commit(git_repo(f"https://github.com/someone/{name}")) is None
 
 
 def test_no_commit_without_a_repository(tmp_path) -> None:

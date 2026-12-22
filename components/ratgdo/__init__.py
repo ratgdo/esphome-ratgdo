@@ -425,7 +425,7 @@ def source_commit(repo: Path) -> str | None:
     """Return the commit of the ratgdo checkout this component is in, None if it is in none."""
     try:
         remote = git.run_git_command(["git", "remote", "get-url", "origin"], cwd=repo)
-        if "esphome-ratgdo" not in remote:
+        if not remote.removesuffix(".git").endswith("/esphome-ratgdo"):
             return None  # copied into another repository, whose commit says nothing
         return git.run_git_command(["git", "rev-parse", "--short=8", "HEAD"], cwd=repo)
     except git.GitException as err:
