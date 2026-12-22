@@ -295,9 +295,9 @@ The conversion moves the transmit wire from D4 to D1, the pin the v2.5 boards us
 <img src="static/wiring_diagrams/v2board_to_v25board.svg" width="700" alt="Top view of a ratgdo v2.0 board: the D4 pin of the D1 Mini is disconnected, and a wire joins the D4 end of resistor R3 to pin D1">
 
 1. Unplug the USB power and disconnect all wires from the ratgdo.
-2. With a multimeter, find the end of resistor R3 that is connected to D4.
-3. Disconnect the D1 Mini's D4 pin from the ratgdo board, for example by breaking off that pin. D4 and D1 must not end up connected to each other.
-4. Solder a wire from the end of R3 you found to pin D1. It can run along the back of the board.
+2. Find resistor R3, next to the D4 pin. The end nearest the D1 Mini goes to D4, and the other end goes to transistor Q1. Check this with a multimeter: the end you need reads close to 0 ohms to D4.
+3. Disconnect the D1 Mini's D4 pin from the ratgdo board, for example by breaking off that pin on the D1 Mini. D4 and D1 must not end up connected to each other.
+4. Solder a wire from that end of R3 to pin D1. It can run along the back of the board.
 5. Check with the multimeter that R3 is connected to D1, that D4 on the D1 Mini is no longer connected to R3, and that D1 is not shorted to the pins next to it.
 6. Before you connect the opener again, install the **v2.5** Security+ 2.0 firmware for your module over USB: [D1 Mini](static/v25board_esp8266_d1_mini.yaml) or [D1 Mini lite](static/v25board_esp8266_d1_mini_lite.yaml). From then on, use only v2.5 firmware on this board.
 
