@@ -1051,9 +1051,9 @@ int dc_sp1_door_moving(FakeHost* h) { return h->protocol_.flags_.door_moving; }
 // A command read from the bus: a request byte and, for the queries, the opener's response
 void dc_sp1_rx(FakeHost* h, int req, int resp)
 {
-    h->protocol_.handle_command(esphome::ratgdo::secplus1::RxCommand(
+    h->protocol_.handle_command(esphome::ratgdo::secplus1::RxCommand {
         esphome::ratgdo::secplus1::to_CommandType(static_cast<uint8_t>(req), esphome::ratgdo::secplus1::CommandType::UNKNOWN),
-        static_cast<uint8_t>(resp)));
+        static_cast<uint8_t>(resp) });
 }
 // A light command, as the light entity sends it: 0 off, 1 on, 2 toggle
 void dc_light(FakeHost* h, int action) { h->protocol_.light_action(static_cast<esphome::ratgdo::LightAction>(action)); }

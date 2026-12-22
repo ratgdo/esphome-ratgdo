@@ -34,7 +34,7 @@
 #include "ratgdo_state.h"
 
 // Each protocol class provides setup, loop, dump_config, on_shutdown, sync, the light, lock and door
-// actions, and the dry contact setters (set_*_limit, set_discrete_*_pin), empty where unused.
+// actions, and the setters for the discrete outputs (set_discrete_*()), empty on Security+.
 #if defined(PROTOCOL_SECPLUSV2)
 #include "secplus2.h"
 namespace esphome::ratgdo {

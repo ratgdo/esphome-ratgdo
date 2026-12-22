@@ -15,8 +15,7 @@
 
 namespace esphome::ratgdo::secplus2 {
 
-// The door state DoorControl acts on (effective_state_()): the newest press unanswered goes ahead
-// of a report from before it, a move included
+// The newest press unanswered goes ahead of a report from before it, a move included
 template <typename Host>
 template <typename Door>
 DoorState Secplus2Door<Host>::door_state_ahead(Door& door)
@@ -46,7 +45,6 @@ void Secplus2Door<Host>::door_press_sent(Door& door, DoorAction action, uint32_t
     door.door_sent_(action);
 }
 
-// A door press, STOP included, sent at most PRESS_ANSWER_WAIT_MS ago and not answered by a report
 template <typename Host>
 template <typename Door>
 bool Secplus2Door<Host>::press_unanswered(Door& door)
@@ -78,8 +76,6 @@ template <typename Host>
 template <typename Door>
 DoorState Secplus2Door<Host>::closed_mark_shown_(Door& door, DoorState reported)
 {
-    // An opener stopped at the closed limit before its motor started answers STOPPED there until
-    // the next press: a door not seen leaving CLOSED is shown CLOSED
     DoorState door_state = reported;
     ClosedMark mark = door.flags_.closed_mark;
     if (door_state == DoorState::CLOSED) {
