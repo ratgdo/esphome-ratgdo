@@ -159,6 +159,9 @@ protected:
     void status_received(const Command& cmd);
     // An OPENINGS or PAIRED_DEVICES reply, which a sync waits for
     void count_received(const Command& cmd);
+    // A MOTOR_ON: the opener's motor started. A door shown at rest may have lost its move report, so
+    // its status is read
+    void motor_on_received();
 
     // The only way a command goes out
     void queue_command(const Command& cmd);

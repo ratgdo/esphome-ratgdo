@@ -11,6 +11,7 @@ from components.ratgdo.select import TTC_LIMIT_MINUTES, TTC_LIMIT_OPTIONS
 
 from .door import (
     OPEN,
+    STATUS_QUERY_PACKET,
     TTC_CLOSING_ALERT as CLOSING_ALERT,
     TTC_DISABLE_PACKET as DISABLE,
     TTC_DISABLED as DISABLED,
@@ -394,7 +395,8 @@ def test_set_refused_while_the_ttc_state_is_unknown(sp2: Door) -> None:
 
 def test_set_refused_while_the_motor_runs(sp2: Door) -> None:
     """No limit while MOTOR_ON says the motor runs."""
-    idle(sp2).sp2_motor_on()
+    # The status read the MOTOR_ON queues goes out first
+    idle(sp2).sp2_motor_on().wait(300)
     m = sp2.mark()
     sp2.ttc_set_limit(300)
     assert_refused(sp2, m, "W TTC limit not sent: the motor is running")
@@ -427,7 +429,8 @@ def test_queued_set_dropped_when_the_motor_starts(sp2: Door) -> None:
     idle(sp2).line_busy()
     m = sp2.mark()
     sp2.ttc_set_limit(300).sp2_motor_on().line_busy(False).wait(60000)
-    assert sp2.transmits(m) == []
+    # The motor starting reads the status; the set is not sent
+    assert sp2.transmits(m, codes=False) == [STATUS_QUERY_PACKET]
     assert sp2.log_texts("TTC limit not sent", m) == [
         "W TTC limit not sent: the motor is running"
     ]

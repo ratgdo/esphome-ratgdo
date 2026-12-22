@@ -1596,3 +1596,106 @@ def test_status_obstruction_is_ignored_once_the_pin_is_detected(sp2: Door) -> No
     sp2.sp2_status("OPEN", obstructed=True)
     assert sp2.obstructions(m) == [], sp2.trace(m)
     assert sp2.obstruction == "CLEAR"
+
+
+@pytest.mark.parametrize("command", ["open", "toggle"])
+@pytest.mark.parametrize(
+    "delay",
+    [
+        pytest.param(2100, id="within_the_press_window"),
+        pytest.param(3000, id="after_the_press_window"),
+    ],
+)
+def test_motor_on_at_closed_reads_the_status(
+    sp2: Door, command: str, delay: int
+) -> None:
+    """#419: a press the opener answers with MOTOR_ON only, its OPENING lost. The MOTOR_ON reads
+    the status, and the OPENING that answers the read moves the door on screen."""
+    sp2.durations(15, 15).sp2_status("CLOSED")
+    getattr(sp2, command)().wait(delay).sp2_motor_on()
+    m = sp2.mark()
+    sp2.wait(300)
+    assert _status_queries(sp2, m) == [STATUS_QUERY_PACKET], sp2.trace(m)
+    sp2.sp2_status("OPENING").wait(2000)
+    first = sp2.door_position
+    sp2.wait(2000)
+    assert sp2.state == "OPENING"
+    assert 0.0 < first < sp2.door_position < 1.0, sp2.trace(m)
+
+
+def test_motor_on_with_no_press_of_ours_reads_the_status(sp2: Door) -> None:
+    """A wall-button start: no press of ours, and the read is the same."""
+    sp2.durations(15, 15).sp2_status("CLOSED").wait(5000)
+    m = sp2.mark()
+    sp2.sp2_motor_on().wait(300)
+    assert _status_queries(sp2, m) == [STATUS_QUERY_PACKET], sp2.trace(m)
+    sp2.sp2_status("OPENING").wait(3000)
+    assert sp2.state == "OPENING"
+    assert 0.0 < sp2.door_position < 1.0
+
+
+def test_motor_on_at_open_reads_the_status(sp2: Door) -> None:
+    sp2.durations(15, 15).sp2_status("OPEN").wait(5000)
+    m = sp2.mark()
+    sp2.sp2_motor_on().wait(300)
+    assert _status_queries(sp2, m) == [STATUS_QUERY_PACKET], sp2.trace(m)
+    sp2.sp2_status("CLOSING").wait(3000)
+    assert sp2.state == "CLOSING"
+    assert 0.0 < sp2.door_position < 1.0
+
+
+@pytest.mark.parametrize(
+    ("start", "reported"), [("CLOSED", "OPENING"), ("OPEN", "CLOSING")]
+)
+def test_motor_on_while_moving_reads_nothing(
+    sp2: Door, start: str, reported: str
+) -> None:
+    sp2.durations(15, 15).sp2_status(start)
+    sp2.wait(5000).sp2_status(reported).wait(500)
+    m = sp2.mark()
+    sp2.sp2_motor_on().wait(300)
+    assert _status_queries(sp2, m) == [], sp2.trace(m)
+
+
+def test_motor_on_at_a_stopped_shown_closed_reads_nothing(sp2: Door) -> None:
+    """The opener answers STOPPED there: a read would only show STOPPED again."""
+    _stopped_taken_for_closed(sp2)
+    sp2.wait(5000)
+    m = sp2.mark()
+    sp2.sp2_motor_on().wait(300)
+    assert _status_queries(sp2, m) == [], sp2.trace(m)
+    assert sp2.state == "CLOSED"
+
+
+@pytest.mark.parametrize(
+    "motor_on_ms", [320, 450], ids=["after_our_stop", "before_the_answer"]
+)
+def test_motor_on_behind_our_stop_at_the_bottom_reads_nothing(
+    sp2: Door, motor_on_ms: int
+) -> None:
+    """The Disco: an Open from CLOSED, a Close that goes out as a STOP, MOTOR_ON after it. No read
+    while the Close waits: one answered OPENING would let the Close open the door at the bottom."""
+    sp2.obstruction_sensor().sp2_status("CLOSED")
+    p = sp2.mark()
+    sp2.open().wait(80).close().wait(motor_on_ms - 80)
+    m = sp2.mark()
+    sp2.sp2_motor_on().wait(1510 - motor_on_ms)
+    assert _status_queries(sp2, m) == [], sp2.trace(m)
+    sp2.sp2_status("STOPPED").wait(2000).close().wait(1000)
+    assert pressed(sp2, p) == [press_packet(OPEN), press_packet(STOP)], sp2.trace(p)
+    assert sp2.state == "CLOSED"
+
+
+def test_motor_on_with_no_answer_keeps_the_door_shown(sp2: Door) -> None:
+    """Two MOTOR_ONs close together give one read, a later one reads again, and a read left
+    unanswered changes nothing shown."""
+    sp2.durations(15, 15).sp2_status("CLOSED").wait(5000)
+    m = sp2.mark()
+    sp2.sp2_motor_on().sp2_motor_on().wait(300)
+    assert _status_queries(sp2, m) == [STATUS_QUERY_PACKET], sp2.trace(m)
+    sp2.wait(5000)
+    m2 = sp2.mark()
+    sp2.sp2_motor_on().wait(300)
+    assert _status_queries(sp2, m2) == [STATUS_QUERY_PACKET], sp2.trace(m2)
+    assert sp2.state == "CLOSED"
+    assert sp2.door_position == 0.0

@@ -259,6 +259,24 @@ void Secplus2Door<Host>::status_received(const Command& cmd)
 }
 
 template <typename Host>
+void Secplus2Door<Host>::motor_on_received()
+{
+    auto* host = this->parent_();
+    const DoorState shown = *host->door_state;
+    if (shown == DoorState::OPENING || shown == DoorState::CLOSING) {
+        return; // the move is known
+    }
+    // Not while a door command waits for the door to rest behind a STOP of ours: the STOP's answer is
+    // coming, and the Disco runs its motor around a STOP at the bottom, where a read answered OPENING
+    // would let the waiting Close open the door. Nor at a STOPPED shown as CLOSED, answered STOPPED again
+    if (host->door_command_pending() || host->protocol_.door_flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED) {
+        return;
+    }
+    ESP_LOGD(TAG, "Motor on, door shown %s, reading the status", LOG_STR_ARG(DoorState_to_string(shown)));
+    this->query_status();
+}
+
+template <typename Host>
 void Secplus2Door<Host>::count_received(const Command& cmd)
 {
     this->sync_reply_received();

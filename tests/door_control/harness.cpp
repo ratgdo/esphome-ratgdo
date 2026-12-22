@@ -316,6 +316,7 @@ namespace ratgdo {
         using Ttc = secplus2::Secplus2Ttc<FakeProtocol>;
         using Door::count_received;
         using Door::has_queued_packet;
+        using Door::motor_on_received;
         using Door::queue_command;
         using Door::status_received;
         using Door::sync_pass;
@@ -358,6 +359,9 @@ namespace ratgdo {
             case secplus2::CommandType::PAIRED_DEVICES:
                 this->count_received(cmd);
                 break;
+            case secplus2::CommandType::MOTOR_ON:
+                this->motor_on_();
+                break;
             case secplus2::CommandType::TTC_STATE:
             case secplus2::CommandType::TTC_LIMIT:
             case secplus2::CommandType::TTC_COUNTDOWN:
@@ -373,6 +377,8 @@ namespace ratgdo {
 
         // An "action" event as well, before the packets
         void door_action(DoorAction action);
+        // Secplus2::handle_command()'s MOTOR_ON: the motor state, then Secplus2Door's read
+        void motor_on_();
 
         bool transmit_packet(const secplus2::Command& p, uint32_t code)
         {
@@ -796,6 +802,11 @@ namespace ratgdo {
         event("action %s", DoorAction_to_string(toggles ? DoorAction::TOGGLE : action));
         secplus2::Secplus2Door<FakeProtocol>::door_action(action);
     }
+    void FakeProtocol::motor_on_()
+    {
+        this->host->motor_state = MotorState::ON;
+        this->motor_on_received();
+    }
 #endif
 
 } // namespace ratgdo
@@ -1178,10 +1189,7 @@ int dc_const(const char* name)
     return -1;
 }
 // A MOTOR_ON packet from the opener, as Secplus2 handles it
-void dc_sp2_motor_on(FakeHost* h)
-{
-    h->motor_state = esphome::ratgdo::MotorState::ON;
-}
+void dc_sp2_motor_on(FakeHost* h) { h->protocol_.arrive(esphome::ratgdo::secplus2::Command(esphome::ratgdo::secplus2::CommandType::MOTOR_ON)); }
 // ttc_countdown_shown(): 1 when the hub shows this countdown in this TtcState
 int dc_ttc_countdown_shown(int state, int seconds)
 {
