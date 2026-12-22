@@ -286,13 +286,13 @@ This affects the v2.0 boards with an ESP8266 (D1 Mini or D1 Mini lite). Security
 **The fix is a newer board**: the v2.5 and later boards use a different pin, which stays released during updates and restarts with that same firmware. You can [buy one here](https://ratcloud.llc).
 
 <details>
-<summary><b>Rewiring a v2.0 board (at your own risk)</b></summary>
+<summary><b>Converting a v2.0 board to a v2.5 board (at your own risk)</b></summary>
 
 **Caution:** we recommend a newer board instead. This change works, but it needs soldering on small parts, and a mistake can damage the ratgdo, the wall panel or the opener.
 
-It moves the transmit wire from D4 to D1, the pin the v2.5 boards use.
+The conversion moves the transmit wire from D4 to D1, the pin the v2.5 boards use, so the board can run the v2.5 firmware.
 
-<img src="static/wiring_diagrams/v2board_d1_workaround.svg" width="700" alt="Top view of a ratgdo v2.0 board: the D4 pin of the D1 Mini is disconnected, and a wire joins the D4 end of resistor R3 to pin D1">
+<img src="static/wiring_diagrams/v2board_to_v25board.svg" width="700" alt="Top view of a ratgdo v2.0 board: the D4 pin of the D1 Mini is disconnected, and a wire joins the D4 end of resistor R3 to pin D1">
 
 1. Unplug the USB power and disconnect all wires from the ratgdo.
 2. With a multimeter, find the end of resistor R3 that is connected to D4.
