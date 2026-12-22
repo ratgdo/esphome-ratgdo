@@ -90,7 +90,7 @@ void Secplus1Door<Host>::call_off_sequence_(DoorState state)
 {
     const bool sequence = this->host_()->on_door_state_.count();
     this->drop_sequence();
-    if (this->host_()->maybe_door_state == state && this->door_press_ == DoorPress::QUEUED) {
+    if (this->host_()->maybe_door_state == state && this->door_press_ != DoorPress::NONE) {
         this->door_press_ = DoorPress::CANCELLED;
     } else if (sequence && state == DoorState::CLOSING) {
         // A toggle not called off may open the door: one stopped on its way down, or one that is
@@ -119,10 +119,18 @@ void Secplus1Door<Host>::door_action(DoorAction action)
         return;
     }
     this->drop_sequence();
+    // A new command calls off a Toggle not sent yet, and a second Toggle is no more than that. If the
+    // command needs a press, toggle_door() sends that one after all
+    const bool toggle_waits = this->door_press_ == DoorPress::TOGGLE;
+    if (toggle_waits) {
+        this->door_press_ = DoorPress::CANCELLED;
+    }
 
     if (action == DoorAction::TOGGLE) {
-        this->toggle_door();
-        this->door_press_ = DoorPress::TOGGLE;
+        if (!toggle_waits) {
+            this->toggle_door();
+            this->door_press_ = DoorPress::TOGGLE;
+        }
     } else if (action == DoorAction::OPEN) {
         if (closing_or_closed(this->host_()->door_state)) {
             this->toggle_door();

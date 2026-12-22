@@ -117,6 +117,19 @@ def test_two_unsent_door_toggles_cancel(sp1: Door) -> None:
     assert _presses(sp1, m) == [], sp1.trace(m)
 
 
+@pytest.mark.parametrize(
+    ("state", "press"),
+    [("CLOSED", Door.stop), ("OPEN", Door.open), ("CLOSED", Door.close)],
+)
+def test_command_the_door_already_meets_calls_off_an_unsent_toggle(
+    sp1: Door, state: str, press: Callable[[Door], Door]
+) -> None:
+    sp1.opener(state)
+    m = sp1.mark()
+    press(sp1.toggle().run(100, busy=True)).run(5000)
+    assert _presses(sp1, m) == [], sp1.trace(m)
+
+
 def test_open_after_an_unsent_toggle_opens_the_door(sp1: Door) -> None:
     sp1.opener("CLOSED")
     m = sp1.mark()
