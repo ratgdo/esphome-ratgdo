@@ -9,7 +9,7 @@ Works with most residential Chamberlain and LiftMaster openers (Security+ 1.0 an
 
 [**Install from your browser**](https://ratgdo.github.io/esphome-ratgdo/) · [Buy a board](https://ratcloud.llc) · [Web UI guide](https://ratgdo.github.io/esphome-ratgdo/webui_documentation.html) · [Report an issue](https://github.com/ratgdo/esphome-ratgdo/issues)
 
-<img src="static/hass_dashboard.png" width="800" alt="Home Assistant dashboard with the door, light, remote lock, motion, obstruction and auto close entities of a ratgdo">
+<img src="static/hass_dashboard.png" width="800" alt="Home Assistant dashboard with the door open, the light on and auto close counting down to close the door">
 
 </div>
 
@@ -37,7 +37,7 @@ Works with most residential Chamberlain and LiftMaster openers (Security+ 1.0 an
 4. **Calibrate the position**: open and close the door once, all the way, without stopping. The board learns how long each direction takes and can then move the door to any position.
 
 <div align="center">
-<img src="https://github.com/RATGDO/esphome-ratgdo/assets/663432/22a9873e-67bb-4b2f-bb32-70047cfe666d" width="560" alt="Animation of the door opening and closing to a chosen position in Home Assistant">
+<img src="static/hass_door.gif" width="360" alt="Animation of the door opening and closing to a chosen position in Home Assistant">
 </div>
 
 ## Boards
@@ -100,7 +100,7 @@ Many Security+ 2.0 openers can close the door by themselves after a set time (al
 | **Auto close time** | Off, or 1, 5, 10, 15, 20, 30, 60 or 90 minutes. `Other` means a different time was set elsewhere, such as at a wall control. |
 | **Auto close hold** | Turn on to keep the door open; turn off to let the timer run again. |
 | **Auto close state** | `Ready`, `Counting`, `Holding`, `Closing alert`, `Disabled` and so on. |
-| **Auto close at** | When the door will close, while the timer counts down. |
+| **Auto close at** | When the door will close, while the timer counts down. The opener's minutes run a little long, so 10 minutes is closer to 10 and a half. |
 
 - The time can only be changed while the door is closed and still. Otherwise the select goes back to the opener's value and the log says why.
 - The timer runs in the opener, not in ratgdo or Home Assistant. The opener beeps and flashes its light for about 8 seconds before it closes the door.
