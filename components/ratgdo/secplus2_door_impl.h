@@ -277,25 +277,27 @@ void Secplus2Door<Host>::count_received(const Command& cmd)
 template <typename Host>
 void Secplus2Door<Host>::battery_received(uint8_t value)
 {
-    const BatteryState state = to_BatteryState(value, BatteryState::UNKNOWN);
+    BatteryState state = to_BatteryState(value, BatteryState::UNKNOWN);
+    if (state == BatteryState::POWER_LOST) {
+        state = BatteryState::ON_BATTERY;
+    } else if (state == BatteryState::CHARGE_STARTED) {
+        state = BatteryState::CHARGING;
+    }
     auto* ratgdo = this->parent_();
-    const bool was_charging = this->door_flags_.battery_charging;
-    this->door_flags_.battery_charging = state == BatteryState::CHARGING;
-    if (state == BatteryState::CHARGING) {
-        if (was_charging) {
-            // The wait goes on: wall controls ask for the battery whenever someone walks by
-            return;
+    const BatteryState last = this->door_flags_.battery_reported;
+    this->door_flags_.battery_reported = state;
+    if (state == BatteryState::CHARGING || state == BatteryState::NO_BATTERY) {
+        if (state != last) { // on a repeat the wait goes on: wall controls ask whenever someone walks by
+            ESP_LOGD(TAG, "Battery %s, shown if it lasts", LOG_STR_ARG(BatteryState_to_string(state)));
+            ratgdo->set_timeout(scheduler_ids::TIMEOUT_BATTERY_SETTLED, BATTERY_SETTLED_MS,
+                [ratgdo, state] { ratgdo->received(state); });
         }
-        ESP_LOGD(TAG, "Battery charging, shown if it lasts");
-        ratgdo->set_timeout(scheduler_ids::TIMEOUT_BATTERY_CHARGING, BATTERY_CHARGING_SHOWN_MS,
-            [ratgdo] { ratgdo->received(BatteryState::CHARGING); });
         return;
     }
     if (state == BatteryState::UNKNOWN) {
-        // One opener sends 0x02 before 0x01; what it means, and what a low or worn out battery sends, is not known yet
         ESP_LOGD(TAG, "Battery state 0x%02X is not known", value);
     }
-    ratgdo->cancel_timeout(scheduler_ids::TIMEOUT_BATTERY_CHARGING);
+    ratgdo->cancel_timeout(scheduler_ids::TIMEOUT_BATTERY_SETTLED);
     ratgdo->received(state);
 }
 

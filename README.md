@@ -123,11 +123,14 @@ There is no way to tell whether your opener supports it until the ratgdo is conn
 |---|---|
 | `Full` | The battery is charged. |
 | `Charging` | The battery is recharging, for example after a power cut. Some openers also do this routinely, for about 20 to 45 minutes once or twice a day. |
+| `On battery` | The power is out and the opener runs on its battery. |
+| `Low battery` | The power is out and the battery is running down. |
 | `No battery` | No battery is fitted, or it is so dead that the opener no longer sees it. |
 | `Unknown` | The opener has not reported its battery, or sent a state that is not known yet. |
 
-- `Charging` shows once the opener has been charging for a minute. Some openers top up a full battery for about 20 seconds every 10 minutes or so; that leaves the state at `Full`.
-- What an opener reports for a battery that is weak but not dead is not known yet. If yours shows something that doesn't fit, please add it to [this issue](https://github.com/ratgdo/esphome-ratgdo/issues/85).
+- `Charging` and `No battery` show once they have lasted a minute. Some openers top up a full battery for about 20 seconds every 10 minutes or so; that leaves the state at `Full`.
+- `Full` does not mean that an old battery still works. To check, unplug the opener and open the door with the wall control: it should open, slowly. If the state goes to `Low battery` within seconds although it was `Full`, the battery is worn out.
+- To see `On battery` in a power cut, the ratgdo and your WiFi need power of their own.
 
 ## ratgdo encoder
 

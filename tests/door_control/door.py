@@ -1120,8 +1120,8 @@ TTC_WALL_CONTROL_ACK = 0x01
 TTC_RELAYED_QUERY_MS = 500
 # ratgdo answers the opener's auto close check this long after it
 TTC_ANSWER_DELAY_MS = 300
-# How long the opener reports Charging before it shows (Secplus2Door)
-BATTERY_CHARGING_SHOWN_MS = 60000
+# How long the opener reports Charging or no battery before it shows (Secplus2Door)
+BATTERY_SETTLED_MS = 60000
 # Counting taken from a countdown is read back this long after it or the check
 TTC_COUNTING_CHECK_MS = TTC_ANSWER_DELAY_MS + TTC_RELAYED_QUERY_MS
 # A check left unanswered this soon after a countdown warns
@@ -1164,7 +1164,7 @@ SP2_CONSTANTS = {
     "TTC_CLOSING_ALERT": TTC_CLOSING_ALERT,
     "TTC_WALL_CONTROL_ACK": TTC_WALL_CONTROL_ACK,
     "TTC_RELAYED_QUERY_MS": TTC_RELAYED_QUERY_MS,
-    "BATTERY_CHARGING_SHOWN_MS": BATTERY_CHARGING_SHOWN_MS,
+    "BATTERY_SETTLED_MS": BATTERY_SETTLED_MS,
     "TTC_ANSWER_DELAY_MS": TTC_ANSWER_DELAY_MS,
     "TTC_COUNTING_CHECK_MS": TTC_COUNTING_CHECK_MS,
     "TTC_COUNTDOWN_RECENT_MS": TTC_COUNTDOWN_RECENT_MS,
