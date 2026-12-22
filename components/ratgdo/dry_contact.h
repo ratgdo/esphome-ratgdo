@@ -31,8 +31,7 @@ class DryContact final : public DryContactDoor<DryContact> {
 public:
     void setup_pins(InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
     {
-        tx_pin->setup();
-        tx_pin->pin_mode(gpio::FLAG_OUTPUT);
+        setup_released_(tx_pin);
         rx_pin->setup();
         rx_pin->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
     }
@@ -51,7 +50,7 @@ public:
     void set_open_sensor(RATGDOComponent* ratgdo, binary_sensor::BinarySensor* sensor);
     void set_close_sensor(RATGDOComponent* ratgdo, binary_sensor::BinarySensor* sensor);
 
-    // Both start released: at its idle level, an inverted pin too
+    // Both start released, as the single button's pin does (setup_pins()): at its idle level, an inverted pin too
     void set_discrete_open_pin(InternalGPIOPin* pin)
     {
         this->discrete_open_pin_ = pin;

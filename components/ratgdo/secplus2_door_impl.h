@@ -127,6 +127,11 @@ bool Secplus2Door<Host>::sync_pass()
     synced &= this->sync_paired_(*ratgdo->paired_keypads, PairedDevice::KEYPAD);
     synced &= this->sync_paired_(*ratgdo->paired_wall_controls, PairedDevice::WALL_CONTROL);
     synced &= this->sync_paired_(*ratgdo->paired_accessories, PairedDevice::ACCESSORY);
+    if constexpr (RATGDO_BATTERY_STATE_OBSERVED) {
+        if (synced) {
+            this->query_battery();
+        }
+    }
     return !synced;
 }
 
@@ -254,7 +259,11 @@ void Secplus2Door<Host>::status_received(const Command& cmd)
     this->parent_()->received(door_state);
     this->parent_()->received(to_LightState((cmd.byte2 >> 1) & 1, LightState::UNKNOWN));
     this->parent_()->received(to_LockState((cmd.byte2 & 1), LockState::UNKNOWN));
-    this->parent_()->received(to_ObstructionState((cmd.byte1 >> 6) & 1, ObstructionState::UNKNOWN));
+    const ObstructionState obstruction = to_ObstructionState((cmd.byte1 >> 6) & 1, ObstructionState::UNKNOWN);
+    if (!this->door_flags_.beam_reported
+        || (obstruction == ObstructionState::CLEAR && !this->door_flags_.beam_broken)) { // see beam_received()
+        this->parent_()->received(obstruction);
+    }
     this->parent_()->received(to_LearnState((cmd.byte2 >> 5) & 1, LearnState::UNKNOWN));
 }
 
@@ -267,6 +276,52 @@ void Secplus2Door<Host>::count_received(const Command& cmd)
     } else {
         this->parent_()->received(PairedDeviceCount { to_PairedDevice(cmd.nibble(), PairedDevice::UNKNOWN), cmd.byte2 });
     }
+}
+
+template <typename Host>
+void Secplus2Door<Host>::beam_received(uint8_t value)
+{
+    if (value & BEAM_BROKEN) {
+        this->door_flags_.beam_reported = true;
+        this->door_flags_.beam_broken = true;
+        this->parent_()->set_timeout(scheduler_ids::TIMEOUT_BEAM_BROKEN, BEAM_STATUS_LAG_MS, [this] {
+            if (this->door_flags_.beam_broken) {
+                this->door_flags_.beam_broken = false;
+                this->query_status();
+            }
+        });
+        this->parent_()->received(ObstructionState::OBSTRUCTED);
+    } else if (value == BEAM_CLEAR && this->door_flags_.beam_reported) {
+        this->door_flags_.beam_broken = false;
+        this->parent_()->received(ObstructionState::CLEAR);
+    }
+}
+
+template <typename Host>
+void Secplus2Door<Host>::battery_received(uint8_t value)
+{
+    BatteryState state = to_BatteryState(value, BatteryState::UNKNOWN);
+    if (state == BatteryState::POWER_LOST) {
+        state = BatteryState::ON_BATTERY;
+    } else if (state == BatteryState::CHARGE_STARTED) {
+        state = BatteryState::CHARGING;
+    }
+    auto* ratgdo = this->parent_();
+    const BatteryState last = this->door_flags_.battery_reported;
+    this->door_flags_.battery_reported = state;
+    if (state == BatteryState::CHARGING || state == BatteryState::NO_BATTERY) {
+        if (state != last) { // on a repeat the wait goes on: wall controls ask whenever someone walks by
+            ESP_LOGD(TAG, "Battery %s, shown if it lasts", LOG_STR_ARG(BatteryState_to_string(state)));
+            ratgdo->set_timeout(scheduler_ids::TIMEOUT_BATTERY_SETTLED, BATTERY_SETTLED_MS,
+                [ratgdo, state] { ratgdo->received(state); });
+        }
+        return;
+    }
+    if (state == BatteryState::UNKNOWN) {
+        ESP_LOGD(TAG, "Battery state 0x%02X is not known", value);
+    }
+    ratgdo->cancel_timeout(scheduler_ids::TIMEOUT_BATTERY_SETTLED);
+    ratgdo->received(state);
 }
 
 template <typename Host>

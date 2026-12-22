@@ -2,6 +2,7 @@ from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import binary_sensor
 import esphome.config_validation as cv
+from esphome.const import CONF_TYPE
 
 from .. import (
     CONF_RATGDO_ID,
@@ -16,8 +17,6 @@ from .. import (
 )
 
 DEPENDENCIES = ["ratgdo"]
-
-CONF_TYPE = "type"
 
 
 # Binary sensor type -> (the hub's state enum, the value that reads as on)

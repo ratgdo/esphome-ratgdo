@@ -26,8 +26,11 @@ def test_nothing_is_observed_without_entities(tmp_path: Path) -> None:
 
 
 def test_on_sync_failed_is_observed(tmp_path: Path) -> None:
-    generate_cpp(tmp_path, HUB_YAML + SYNC_FAILED)
+    main = generate_cpp(tmp_path, HUB_YAML + SYNC_FAILED)
     assert defines()["RATGDO_SYNC_FAILED_OBSERVED"] == "1"
+    # The hub calls one generated function, which runs the actions when the value is true
+    assert "hub->subscribe_sync_failed(esphome__automation_id__fn);" in main
+    assert "if (!(state))" in main
 
 
 @pytest.mark.parametrize(

@@ -54,6 +54,13 @@ void FakeSecplus2::setup()
     ESP_ERROR_CHECK(uart_set_line_inverse(PORT, UART_SIGNAL_TXD_INV | UART_SIGNAL_RXD_INV));
     ESP_ERROR_CHECK(uart_set_pin(PORT, this->tx_, this->rx_, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
     gpio_pulldown_en((gpio_num_t)this->rx_);
+    this->door_pref_ = global_preferences->make_preference<SavedDoor>(fnv1_hash("fake_secplus2_door_dir"), true);
+    SavedDoor saved { };
+    if (this->door_pref_.load(&saved) && saved.door >= 1 && saved.door <= 3) {
+        this->pos_ms_ = saved.pos_ms; // for STOPPED; the ends set their own
+        this->last_dir_ = saved.last_dir;
+        this->apply_door_(saved.door);
+    }
     ESP_LOGI(TAG, "fake Security+ 2.0 opener on TX=%d RX=%d, door %s", this->tx_, this->rx_, door_name(this->door_));
 }
 
@@ -131,7 +138,20 @@ void FakeSecplus2::apply_door_(uint8_t door)
             this->pos_ms_ = this->travel_ms_;
         else if (door == 2)
             this->pos_ms_ = 0;
+        this->save_door_();
     }
+}
+
+void FakeSecplus2::save_door_()
+{
+    // Not in the reply path: the flash write holds the loop for some ms
+    this->set_timeout("save", 1000, [this]() {
+        if (this->moving_ != 0)
+            return; // saved again where it stops
+        SavedDoor saved { this->pos_ms_, this->door_, this->last_dir_ };
+        if (!this->door_pref_.save(&saved) || !global_preferences->sync())
+            ESP_LOGW(TAG, "door state not saved; a reset brings back an older one");
+    });
 }
 
 Ev* FakeSecplus2::schedule_(uint32_t delay, EvKind kind, uint8_t a, uint8_t b, bool door)

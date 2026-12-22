@@ -217,7 +217,7 @@ void DoorControl<Host>::pending_expired_()
     }
     if (this->host_()->door_pending_ == DoorPending::STOP) {
         ESP_LOGD(TAG, "No stop report yet; nothing waits behind the STOP"); // a slow coast, or a missed report
-    } else {
+    } else if (!protocol_t<Host>::turn_after_unanswered_stop(*this->host_(), this->host_()->door_pending_)) {
         ESP_LOGW(TAG, "The door did not answer the STOP, dropping the pending command");
     }
     this->host_()->door_pending_ = DoorPending::NONE;
@@ -379,7 +379,7 @@ DoorAction DoorControl<Host>::close_action_()
     // reverse its last direction, so we cannot guarantee it will actually
     // close instead of opening, but it is better than silently failing.
     // A fitted close output (dry contact) closes the door whatever it did last
-    if (this->host_()->protocol_.has_output_for(DoorAction::CLOSE)) {
+    if (this->host_()->protocol_.closes_without_sensors()) {
         return DoorAction::CLOSE;
     }
     return this->host_()->flags_.obstruction_sensor_detected ? DoorAction::CLOSE : DoorAction::TOGGLE;

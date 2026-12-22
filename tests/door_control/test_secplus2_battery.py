@@ -1,0 +1,141 @@
+"""Security+ 2.0: what the opener's BATTERY_STATUS packets show as the battery state."""
+
+from __future__ import annotations
+
+import pytest
+
+from .door import BATTERY_SETTLED_MS, Door
+
+NO_BATTERY = 0x01
+BATTERY_CONNECTED = 0x02
+LOW_BATTERY = 0x03
+ON_BATTERY = 0x04
+POWER_LOST = 0x05
+CHARGING = 0x06
+CHARGE_STARTED = 0x07
+FULL = 0x08
+UNDECODED = 0x09
+TOP_UP_MS = (
+    70000  # the longest seen: a full battery charges for this long every 30 minutes
+)
+
+
+def shown(door: Door, mark: int = 0) -> list[str]:
+    """The battery states shown, in order."""
+    return [
+        e.text.removeprefix("battery ")
+        for e in door.since(mark, "received")
+        if e.text.startswith("battery ")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("value", "name"),
+    [
+        pytest.param(FULL, "FULL", id="full"),
+        pytest.param(BATTERY_CONNECTED, "BATTERY_CONNECTED", id="connected"),
+        pytest.param(POWER_LOST, "ON_BATTERY", id="power-lost"),
+        pytest.param(ON_BATTERY, "ON_BATTERY", id="on-battery"),
+        pytest.param(LOW_BATTERY, "LOW_BATTERY", id="low-battery"),
+        pytest.param(UNDECODED, "UNKNOWN", id="undecoded"),
+    ],
+)
+def test_a_state_shows_at_once(sp2: Door, value: int, name: str) -> None:
+    sp2.battery(value)
+    assert shown(sp2) == [name], sp2.trace()
+
+
+def test_a_top_up_of_a_full_battery_does_not_show_charging(sp2: Door) -> None:
+    sp2.battery(FULL)
+    m = sp2.mark()
+    sp2.battery(CHARGING).wait(TOP_UP_MS).battery(FULL).wait(2 * BATTERY_SETTLED_MS)
+    assert shown(sp2, m) == ["FULL"], sp2.trace(m)
+
+
+def test_a_charge_shows_once_it_has_lasted(sp2: Door) -> None:
+    """As after a power cut: the opener reports Charging once and then nothing for half an hour."""
+    sp2.battery(FULL)
+    m = sp2.mark()
+    sp2.battery(CHARGING).wait(BATTERY_SETTLED_MS - 1)
+    assert shown(sp2, m) == [], sp2.trace(m)
+    sp2.wait(1)
+    assert shown(sp2, m) == ["CHARGING"], sp2.trace(m)
+    sp2.wait(1800000).battery(FULL)
+    assert shown(sp2, m) == ["CHARGING", "FULL"], sp2.trace(m)
+
+
+def test_a_repeated_charging_report_does_not_restart_the_wait(sp2: Door) -> None:
+    """A wall control asks for the battery whenever someone walks by, and the opener answers."""
+    sp2.battery(FULL)
+    m = sp2.mark()
+    sp2.battery(CHARGING)
+    for _ in range(3):
+        sp2.wait(BATTERY_SETTLED_MS // 4).battery(CHARGING)
+    sp2.wait(BATTERY_SETTLED_MS // 4)
+    assert shown(sp2, m) == ["CHARGING"], sp2.trace(m)
+
+
+def test_top_ups_one_after_another_do_not_add_up(sp2: Door) -> None:
+    sp2.battery(FULL)
+    m = sp2.mark()
+    for _ in range(4):
+        sp2.battery(CHARGING).wait(TOP_UP_MS).battery(FULL).wait(1000)
+    assert shown(sp2, m) == ["FULL"] * 4, sp2.trace(m)
+
+
+def test_a_restart_during_a_top_up_does_not_show_charging(sp2: Door) -> None:
+    """The first answer after boot is Charging: Unknown stays until it has lasted, or Full comes."""
+    sp2.battery(CHARGING).wait(TOP_UP_MS)
+    assert shown(sp2) == [], sp2.trace()
+    sp2.battery(FULL)
+    assert shown(sp2) == ["FULL"], sp2.trace()
+
+
+def test_no_battery_shows_once_it_has_lasted(sp2: Door) -> None:
+    sp2.battery(NO_BATTERY).wait(BATTERY_SETTLED_MS - 1)
+    assert shown(sp2) == [], sp2.trace()
+    sp2.wait(1)
+    assert shown(sp2) == ["NO_BATTERY"], sp2.trace()
+
+
+def test_a_battery_lost_while_it_charges_shows_no_battery_only(sp2: Door) -> None:
+    """The wait for No battery starts over and replaces the one for Charging."""
+    sp2.battery(CHARGING).wait(TOP_UP_MS).battery(NO_BATTERY)
+    sp2.wait(BATTERY_SETTLED_MS - 1)
+    assert shown(sp2) == [], sp2.trace()
+    sp2.wait(BATTERY_SETTLED_MS)
+    assert shown(sp2) == ["NO_BATTERY"], sp2.trace()
+
+
+def test_a_power_cut_with_a_worn_out_battery(sp2: Door) -> None:
+    """The packets of an opener whose old battery read Full: low 2 s after the cut, and with the
+    power back no battery at first, then a short check of it."""
+    sp2.battery(FULL)
+    m = sp2.mark()
+    sp2.battery(POWER_LOST).wait(1847).battery(LOW_BATTERY).wait(89182)
+    sp2.battery(NO_BATTERY).wait(5503).battery(CHARGE_STARTED).wait(15871)
+    sp2.battery(FULL).wait(2 * BATTERY_SETTLED_MS)
+    assert shown(sp2, m) == ["ON_BATTERY", "LOW_BATTERY", "FULL"], sp2.trace(m)
+
+
+def test_a_power_cut_with_a_new_battery_not_charged_yet(sp2: Door) -> None:
+    sp2.battery(CHARGE_STARTED).wait(BATTERY_SETTLED_MS)
+    sp2.battery(POWER_LOST).wait(2216).battery(ON_BATTERY).wait(18433)
+    sp2.battery(LOW_BATTERY).wait(2 * BATTERY_SETTLED_MS)
+    assert shown(sp2) == ["CHARGING", "ON_BATTERY", "ON_BATTERY", "LOW_BATTERY"], (
+        sp2.trace()
+    )
+
+
+def test_the_start_of_a_charge_and_the_charge_are_one_wait(sp2: Door) -> None:
+    sp2.battery(CHARGE_STARTED).wait(TOP_UP_MS).battery(CHARGING)
+    sp2.wait(BATTERY_SETTLED_MS - TOP_UP_MS)
+    assert shown(sp2) == ["CHARGING"], sp2.trace()
+
+
+def test_a_new_battery_is_connected(sp2: Door) -> None:
+    """The packets of an opener whose battery was replaced with its power on."""
+    sp2.battery(NO_BATTERY).wait(BATTERY_SETTLED_MS)
+    sp2.battery(BATTERY_CONNECTED).wait(17850).battery(CHARGE_STARTED)
+    sp2.wait(BATTERY_SETTLED_MS)
+    assert shown(sp2) == ["NO_BATTERY", "BATTERY_CONNECTED", "CHARGING"], sp2.trace()

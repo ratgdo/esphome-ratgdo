@@ -2,9 +2,10 @@
 
 // DryContactDoor's code DoorControl calls: what a press does to a door with no encoder to show it
 // (the multi-press Open and Close, a press that would reverse a stopped door) and the press going
-// out, and with an encoder the correction of a door that goes the wrong way. Compiled once, with
-// DoorControl's definitions, by door_control.cpp, which defines RATGDO_DRY_CONTACT_PRESSES_IMPL and supplies
-// TAG (the guard keeps them out of ESPHome's main.cpp).
+// out, the opener's own reversal for an obstruction, and with an encoder the correction of a door
+// that goes the wrong way. Compiled once, with DoorControl's definitions, by door_control.cpp, which
+// defines RATGDO_DRY_CONTACT_PRESSES_IMPL and supplies TAG (the guard keeps them out of ESPHome's
+// main.cpp).
 // Door is the RATGDOComponent the press belongs to (the tests' FakeHost), reached as
 // DryContactDoor is its friend.
 
@@ -134,14 +135,54 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
     // this) and the output has been low PRESS_RELEASE_MS, however late the loop gets to it
     door.set_timeout(scheduler_ids::TIMEOUT_COMMAND_RERUN, dry_contact::PRESS_MS, [&door, command]() {
         door.set_timeout(scheduler_ids::TIMEOUT_COMMAND_RERUN, dry_contact::PRESS_RELEASE_MS, [&door, command]() {
-            if (command == DoorAction::OPEN) {
-                door.door_open();
-            } else {
-                door.door_close();
-            }
+            after_obstruction_read_<scheduler_ids::TIMEOUT_COMMAND_RERUN>(door, command, [](Door& due, DoorAction again) {
+                if (again == DoorAction::OPEN) {
+                    due.door_open();
+                } else {
+                    due.door_close();
+                }
+            });
         });
     });
     return true;
+}
+
+// A command waiting for a stop or to run again, a press waiting for the one before it, a move's STOP
+// or a wrong-way correction would halt the reversal: all are called off. The press that holds the
+// line still releases. Starts the beam break hold (beam_break())
+template <typename Host>
+template <typename Door>
+void DryContactDoor<Host>::opener_reversed_(Door& door)
+{
+    door.clear_pending_();
+    door.supersede_unsent_();
+    door.cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
+    door.protocol_.hold_left_ms_ = HOLD_MS;
+    if constexpr (ENCODER_FITTED) {
+        door.encoder_.intend(0); // it counts the reversal itself
+    } else {
+        // The limit switches only report the ends of travel: the reversal is reported here
+        door.protocol_.door_state_ = DoorState::OPENING;
+        door.received(DoorState::OPENING);
+    }
+}
+
+template <typename Host>
+template <typename Door>
+ObstructionState DryContactDoor<Host>::pin_obstruction_state(Door& door, bool obstructed)
+{
+    uint8_t& blocked_ms = door.protocol_.blocked_ms_;
+    if (!obstructed) {
+        blocked_ms = 0;
+        return ObstructionState::CLEAR;
+    }
+    if (blocked_ms >= REVERSAL_BREAK_MS && blocked_ms != BREAK_COUNTED) {
+        blocked_ms = BREAK_COUNTED; // once for each break
+        if (closing_(door)) {
+            opener_reversed_(door);
+        }
+    }
+    return ObstructionState::OBSTRUCTED;
 }
 
 template <typename Host>
@@ -201,6 +242,12 @@ void DryContactDoor<Host>::correct_direction(Door& door, DoorState in_motion)
         if (intended != 0 && door.encoder_.steady() && door.encoder_.calibrated()) {
             bool correct = (in_motion == DoorState::OPENING) == (intended > 0);
             if (!correct) {
+                if (intended < 0 && *door.obstruction_state == ObstructionState::OBSTRUCTED) {
+                    // The opener reverses a close for its blocked beam, maybe before the door reads
+                    // CLOSING: no retry while it stays blocked
+                    opener_reversed_(door);
+                    return;
+                }
                 door.encoder_.intend(0); // the correction is firing
                 ESP_LOGD(TAG, "Wrong direction detected (wanted %s, got %s); stopping to correct",
                     LOG_STR_ARG(intended > 0 ? LOG_STR("open") : LOG_STR("close")),

@@ -122,3 +122,15 @@ def test_door_state_slots(tmp_path: Path, binary_sensor_type: str, slots: str) -
         HUB_YAML + COVER + ENTITIES.format(binary_sensor_type=binary_sensor_type),
     )
     assert defines()["RATGDO_MAX_DOOR_STATE_SUBSCRIBERS"] == slots
+
+
+def test_the_beeper_song_stays_in_flash(tmp_path: Path) -> None:
+    """The song is played from flash, with no copy in RAM."""
+    main = _generate(tmp_path, "motion")
+    assert '.rtttl = ESPHOME_F("alert:d=8,o=5,b=120:a")' in main
+
+
+def test_the_beeper_rejects_an_id_that_is_no_rtttl(tmp_path: Path) -> None:
+    entities = ENTITIES.replace("rtttl: buzzer", "rtttl: buzzer_out")
+    with pytest.raises(AssertionError, match="failed validation"):
+        generate_cpp(tmp_path, HUB_YAML + entities.format(binary_sensor_type="motion"))

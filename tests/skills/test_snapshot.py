@@ -69,7 +69,7 @@ def no_waits(monkeypatch):
 
 
 def run(monkeypatch, tmp_path, client, restart=False):
-    async def fake_connect(host, key, tries=60, on_stop=None):
+    async def fake_connect(host, key, timeout=60, on_stop=None):
         client.on_stop = on_stop
         return client
 

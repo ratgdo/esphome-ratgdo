@@ -7,7 +7,9 @@
 DUT is a ratgdo build with templates/fake_encoder_esp32.yaml (templates/bench_secplus2_enc.yaml), FAKE
 the fake opener wired to it. `run` appends both devices' logs and the DUT's states to OUT with host
 timestamps (A = ratgdo, B = the fake, H = this script's marks), decodes ratgdo's own TX and RX packets
-inline, and prints a `VERDICT <case>: PASS|FAIL|INVALID` line per case. The learned closed end is kept
+inline, and prints a `VERDICT <case>: PASS|FAIL|INVALID` line per case. The run ends
+with "END N verdicts, all PASS" (exit 0), "END FAIL" when a verdict is FAIL, or "END incomplete" when one is
+INVALID or the run was cut off (both exit 1). The learned closed end is kept
 in a JSON file next to OUT, so a later run starts from it. Boot cases read the boot over serial, with
 the ESPHome hardware test skill's serial_capture.py. `view` prints one case's timeline from OUT.
 
@@ -35,7 +37,7 @@ import subprocess
 import sys
 import time
 
-from _api import connect, execute, log_text
+from _api import RunFailed, connect, end_line, execute, log_text
 from aioesphomeapi import (
     APIConnectionError,
     BinarySensorInfo,
@@ -151,6 +153,8 @@ SETTLED_UPTIME = 70
 
 # restore_fake's step that turns the fake's door answers back on
 AUTO_ON = ("set_auto", {"enabled": True})
+# Cases that only set something up and give no verdict
+HELPER = re.compile(r"query|restart|sleep.*")
 
 
 class SetupError(Exception):
@@ -807,9 +811,9 @@ class Dev:
         # False while ratgdo's Log level select is known not to be Verbose
         self.log_ok = True
 
-    async def open(self, tries: int = 60) -> None:
+    async def open(self, timeout: float = 60) -> None:
         self.closing = False
-        self.c = await connect(self.host, self.key, tries, on_stop=self.on_stop)
+        self.c = await connect(self.host, self.key, timeout, on_stop=self.on_stop)
         try:
             ents, svcs = await self.c.list_entities_services()
             for e in ents:
@@ -859,7 +863,7 @@ class Dev:
         while True:
             await asyncio.sleep(1)
             try:
-                await self.open(tries=5)
+                await self.open(timeout=5)
             # connect() gives up with SystemExit; that must not end the run from a task
             except (Exception, SystemExit) as err:
                 self.run.ev(self.tag, "API", f"reconnect failed: {err!r}")
@@ -1002,6 +1006,8 @@ class Run:
         self.waiters = []
         # events index of the DUT's last restart or reconnect: earlier door states are stale
         self.state_since = 0
+        self.closed_at = -1  # event index where ensure_closed() last proved CLOSED
+        self.verdicts = []  # (case, PASS|FAIL|INVALID) in order
         # events index of a80_with_retry's latest try
         self.last_try = 0
 
@@ -1137,7 +1143,11 @@ class Run:
         return self.a.st.get("cover:Door", "?")
 
     def last_state(self) -> str | None:
-        return last_door_state(self.events, self.state_since, self.cover())
+        state = last_door_state(self.events, self.state_since, self.cover())
+        # a door already CLOSED when the run connected logs no `Door state=`; any change since would
+        if state is None and self.closed_at >= self.state_since:
+            return "CLOSED"
+        return state
 
     def uptime(self) -> float | None:
         try:
@@ -1215,6 +1225,8 @@ class Run:
             )
             and (target is None or self.enc() == target)
         )
+        if ok:
+            self.closed_at = len(self.events)
         self.mark(
             f"ensure_closed: state={self.last_state()} enc={self.enc()} cover={self.cover()} "
             f"CLOSED received={received} stopped={stopped} ok={ok}"
@@ -1230,14 +1242,14 @@ class Run:
             raise SetupError("could not reset to CLOSED at the closed end")
 
     async def guarded(self, name: str, case) -> None:
-        """Run case(); a SetupError or an API error makes it INVALID (or is noted, when its verdict is
-        already out)."""
-        m = len(self.events)
+        """Run case(); a SetupError, an API error or no verdict makes it INVALID, also when its verdict is
+        already out: what was left of the case did not run."""
+        m, before = len(self.events), len(self.verdicts)
         try:
             await case()
         except (SetupError, APIConnectionError) as err:
             if self.has(m, "H", rf"VERDICT {re.escape(name)}[ :]"):
-                self.mark(f"{name}: setup failed after the verdict ({err})")
+                self.verdict(name, m, None, f"setup failed after the verdict ({err})")
             else:
                 if not self.has(m, "H", rf"^CASE {re.escape(name)}( |$)"):
                     # failed before the case's mark: `view OUT name` needs one
@@ -1248,6 +1260,9 @@ class Run:
                 await asyncio.sleep(2)
                 await self.a.wait_connected()
                 await self.b.wait_connected()
+        else:
+            if len(self.verdicts) == before and not HELPER.fullmatch(name):
+                self.verdict(name, m, None, "(the case gave no verdict)")
 
     def verdict(
         self,
@@ -1262,6 +1277,7 @@ class Run:
         ok, why = checked_verdict(ok, self.events, since, self.a.log_ok)
         note += why
         word = "INVALID" if ok is None else "PASS" if ok else "FAIL"
+        self.verdicts.append((name, word))
         self.mark(
             f"VERDICT {name}: {word} presses={self.presses(m)} states={door_states(self.events, m)} "
             f"enc={self.enc()} cover={self.cover()} {note}"
@@ -1784,10 +1800,7 @@ class Run:
         self.mark(f"CASE {name} setup off_steps={off_steps} saved={saved}")
         if saved:
             if self.cal is None:
-                self.mark(
-                    f"VERDICT {name}: INVALID (no calibrated range; run calib first)"
-                )
-                return
+                raise SetupError("no calibrated range; run calib first")
             if min_cal is None:
                 min_cal = known_min_cal(self.closed_dir)
             low, high, last = saved_count(self.cal, self.closed_dir, off_steps)
@@ -1822,10 +1835,9 @@ class Run:
                 "ok": 1,
             }
             if got != want:
-                self.mark(
-                    f"VERDICT {name}: INVALID (set_saved_encoder not confirmed: got {got}, want {want})"
+                raise SetupError(
+                    f"set_saved_encoder not confirmed: got {got}, want {want}"
                 )
-                return
             await asyncio.sleep(1.5)
             self.mark(
                 f"{name}: saved min={low} max={high} last={last} min_cal={min_cal}"
@@ -1990,14 +2002,19 @@ class Run:
 async def run(args: argparse.Namespace) -> None:
     r = Run(args)
     try:
-        await run_cases(r, args)
+        r.mark("RUN START")  # capture_diff.py reads an appended file from its last one
+        with end_line(r.mark):
+            try:
+                passed = await run_cases(r, args)
+            finally:
+                await r.a.close()
+                await r.b.close()
+        r.mark(f"END {passed} verdicts, all PASS")
     finally:
-        await r.a.close()
-        await r.b.close()
         r.f.close()
 
 
-async def run_cases(r: Run, args: argparse.Namespace) -> None:
+async def run_cases(r: Run, args: argparse.Namespace) -> int:
     await r.a.open()
     await r.b.open()
     missing = [
@@ -2025,10 +2042,26 @@ async def run_cases(r: Run, args: argparse.Namespace) -> None:
     r.load()
     await r.verify_cache()
     r.mark(f"START dut={args.dut} enc={r.enc()} cover={r.cover()} cases={args.cases}")
-    for case in args.cases:
-        await r.run_case(case)
-    r.mark("END")
+    return await run_list(r, args.cases)
+
+
+async def run_list(r: Run, cases: list[str]) -> int:
+    """The cases in order: how many verdicts, all PASS, or RunFailed; names the cases a cut-off run never finished."""
+    for i, case in enumerate(cases):
+        try:
+            await r.run_case(case)
+        except BaseException:
+            r.mark(f"never finished: {' '.join(cases[i:])}")
+            raise
+    bad = [f"{name}={word}" for name, word in r.verdicts if word != "PASS"]
     await asyncio.sleep(1)
+    if bad:
+        # INVALID proves nothing either way, so a run with no FAIL among its verdicts is incomplete
+        failed = any(word == "FAIL" for _, word in r.verdicts)
+        raise RunFailed(" ".join(bad), word="FAIL" if failed else "incomplete")
+    if not r.verdicts:
+        raise RunFailed("no case gave a verdict")
+    return len(r.verdicts)
 
 
 def main() -> None:

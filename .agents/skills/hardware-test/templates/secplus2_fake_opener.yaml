@@ -33,6 +33,8 @@ logger:
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
+  # no scan for a better access point: it drops the API for about 2 s, minutes into a run
+  post_connect_roaming: false
   power_save_mode: none
 
 ota:

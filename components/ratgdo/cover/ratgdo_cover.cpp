@@ -19,6 +19,12 @@ void RATGDOCover::setup()
     auto state = this->restore_state_();
     if (state.has_value()) {
         this->parent_->door_position_restored(state.value().position);
+#ifndef PROTOCOL_DRYCONTACT
+        // Shown until the opener reports: a cover starts as open, and a Security+ 1.0 opener without a
+        // wall panel says nothing for over 35 s. Not on dry contact, where a door between its limit
+        // switches is never reported and would stay at the saved position
+        this->position = state.value().position;
+#endif
     }
     this->parent_->subscribe_door_state([this](DoorState state, float position) {
         this->on_door_state(state, position);

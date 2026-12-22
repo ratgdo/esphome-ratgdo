@@ -10,6 +10,8 @@
 
 #include "dry_contact_door.h"
 
+#include <algorithm>
+
 namespace esphome::ratgdo::dry_contact {
 
 template <typename Host>
@@ -75,15 +77,35 @@ void DryContactDoor<Host>::send_door_state()
 // then its rate is taken from those checks alone. A partial blockage held that long looks the same and
 // is learned too, so its report clears after about 1 s, but never as a rate so low that no later
 // check could read as a beam break: those runs keep reading as one.
+// A beam break reported while closing (opener_reversed_()) holds, its checks starting no run toward
+// learning a slower sensor, whatever the door does meanwhile (the opener's pause, its reversal, a
+// close it makes on its own), until a check reads clear, the door reaches OPEN or CLOSED, or HOLD_MS
+// pass. A sensor that slowed down during the close is learned at rest at the end, or once that
+// bound is up.
 template <typename Host>
 bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake)
 {
+    const DoorState state = *this->parent_()->door_state;
+    if (state == DoorState::OPEN || state == DoorState::CLOSED) {
+        this->hold_left_ms_ = 0;
+    }
+    const bool held = this->hold_left_ms_ != 0;
+    this->hold_left_ms_ -= std::min<uint32_t>(this->hold_left_ms_, elapsed_ms);
+    if (this->blocked_ms_ != BREAK_COUNTED) {
+        // The learned rate says how long the pulses counted took; with none learned yet only a check
+        // without a pulse counts
+        const uint32_t rate = this->pulse_average_; // whole pulses: at most 3 ms a check too short
+        const uint32_t seen_ms = rate != 0 ? pulses * OBSTRUCTION_CHECK_PERIOD / rate : pulses * elapsed_ms;
+        if (seen_ms < elapsed_ms) {
+            this->blocked_ms_ = std::min<uint32_t>(this->blocked_ms_ + elapsed_ms - seen_ms, BREAK_COUNTED - 1);
+        }
+    }
     if (!awake || pulses == 0) {
         // A sleeping or fully blocked sensor is left to the zero-pulse check
         this->clear_low_run_();
         return false;
     }
-    const bool closing = *this->parent_()->door_state == DoorState::CLOSING;
+    const bool closing = held || closing_(*this->parent_());
     if (!closing) {
         this->clear_low_run_();
     }
@@ -99,6 +121,11 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
             this->low_checks_ = 0;
         }
         if (low) {
+            if (held) {
+                this->clear_low_run_(); // no run toward a slower sensor, see above
+                this->low_history_ = 1; // the beam break holds
+                return true;
+            }
             this->low_sum_ += pulses_per_check;
             this->low_checks_++;
             if (__builtin_popcount(this->low_history_) < SLOWER_SENSOR_CHECKS) {
@@ -118,6 +145,7 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
         }
     }
     if (pulses > OBSTRUCTION_PULSES_LOWER_LIMIT) {
+        this->hold_left_ms_ = 0; // the beam is clear, also with no rate learned yet
         this->pulse_sum_ += pulses_per_check;
         if (++this->pulse_checks_ == PULSE_AVERAGE_CHECKS) {
             this->set_pulse_average_(this->pulse_sum_ / PULSE_AVERAGE_CHECKS);
@@ -187,17 +215,28 @@ void DryContactDoor<Host>::press_(DoorAction action)
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_MS, [this] {
         this->write_outputs_(this->pressed_, false);
         this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_RELEASE_MS, [this] {
-            this->pressed_ = DoorAction::UNKNOWN;
-            const DoorAction waiting = this->waiting_;
-            if (waiting != DoorAction::UNKNOWN) {
-                // Cleared first: a press sent while this one goes out (a door state subscriber) waits
-                // behind it, and is not taken for this one
-                this->waiting_ = DoorAction::UNKNOWN;
-                // Through the host, so the limit checks see the door as it is now
-                this->host_()->door_action(waiting);
+            if (this->waiting_ == DoorAction::UNKNOWN) {
+                this->line_free_(); // nothing to hold back
+                return;
             }
+            after_obstruction_read_<scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS>(
+                *this->parent_(), this->waiting_, [](auto& door, DoorAction) { door.protocol_.line_free_(); });
         });
     });
+}
+
+template <typename Host>
+void DryContactDoor<Host>::line_free_()
+{
+    this->pressed_ = DoorAction::UNKNOWN;
+    const DoorAction waiting = this->waiting_;
+    if (waiting != DoorAction::UNKNOWN) {
+        // Cleared first: a press sent while this one goes out (a door state subscriber) waits
+        // behind it, and is not taken for this one
+        this->waiting_ = DoorAction::UNKNOWN;
+        // Through the host, so the limit checks see the door as it is now
+        this->host_()->door_action(waiting);
+    }
 }
 
 template <typename Host>

@@ -3,6 +3,7 @@ import esphome.codegen as cg
 from esphome.components import select
 import esphome.config_validation as cv
 from esphome.const import (
+    CONF_LOG_LEVEL,
     CONF_TYPE,
     ENTITY_CATEGORY_CONFIG,
     ENTITY_CATEGORY_DIAGNOSTIC,
@@ -30,7 +31,6 @@ DEPENDENCIES = ["ratgdo"]
 
 LOG_LEVEL_OPTIONS = ["Normal", "Verbose", "Verbose with distance"]
 
-CONF_LOG_LEVEL = "log_level"
 # Short labels: a select's options sit in RAM. Other shows a limit set elsewhere and sends nothing
 TTC_LIMIT_OPTIONS = [
     "Off",

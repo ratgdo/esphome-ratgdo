@@ -1,0 +1,46 @@
+name: Reconfirm old issues
+
+# Asks whether a problem still happens after six months without a comment,
+# warns after a month without an answer and closes the issue a month later.
+# The steps are in scripts/reconfirm_issues.py. Feature requests, tasks,
+# issues opened by maintainers and issues labeled keep-open are left alone.
+
+on:
+  schedule:
+    - cron: '30 15 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only print what would be done
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write  # comment on issues and close them
+
+concurrency:
+  group: reconfirm-issues
+  cancel-in-progress: false
+
+jobs:
+  reconfirm:
+    name: Reconfirm old issues
+    if: github.repository == 'ratgdo/esphome-ratgdo'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Ask, warn or close
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: python scripts/reconfirm_issues.py ${DRY_RUN:+--dry-run}

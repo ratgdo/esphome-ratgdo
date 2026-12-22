@@ -1,26 +1,33 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 import logging
+from pathlib import Path
 
-from esphome import automation, pins
+from esphome import automation, git, pins
 import esphome.codegen as cg
 from esphome.components import binary_sensor, sensor, uart
 import esphome.config_validation as cv
 from esphome.const import (
     CONF_ALLOW_OTHER_USES,
+    CONF_ESPHOME,
+    CONF_FRAMEWORK,
     CONF_ID,
     CONF_INVERTED,
     CONF_MODE,
+    CONF_NAME,
     CONF_NUMBER,
+    CONF_ON_UPDATE,
     CONF_PLATFORM,
+    CONF_PROJECT,
+    CONF_PROTOCOL,
     CONF_PULLUP,
     CONF_RX_PIN,
-    CONF_TRIGGER_ID,
     CONF_TX_PIN,
     CONF_TYPE,
     CONF_UART_ID,
+    CONF_VERSION,
 )
-from esphome.core import CORE
+from esphome.core import CORE, core_data_accessor
 from esphome.coroutine import CoroPriority, coroutine_with_priority
 import esphome.final_validate as fv
 from esphome.types import ConfigType
@@ -47,10 +54,7 @@ class RATGDOData:
     used_types: dict[str, set[str]] = field(default_factory=dict)
 
 
-def _get_data() -> RATGDOData:
-    if DOMAIN not in CORE.data:
-        CORE.data[DOMAIN] = RATGDOData()
-    return CORE.data[DOMAIN]
+_get_data = core_data_accessor(DOMAIN, RATGDOData)
 
 
 # One per hand-written C++ subscribe_door_state() call
@@ -95,6 +99,7 @@ OPTIONAL_OBSERVABLES = (
     "learn_state",
     "ttc_state",
     "ttc_countdown",
+    "battery_state",
     "door_action_delayed",
     "manually_operated",
     "distance",
@@ -181,8 +186,6 @@ async def _emit_subscriber_defines():
     for name in OPTIONAL_OBSERVABLES:
         cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", int(name in data.observed))
 
-
-SyncFailed = ratgdo_ns.class_("SyncFailed", automation.Trigger.template())
 
 CONF_OUTPUT_GDO = "output_gdo_pin"
 DEFAULT_OUTPUT_GDO = (
@@ -284,8 +287,6 @@ CONF_DISCRETE_CONTROLS = "discrete_controls"
 CONF_RATGDO_ID = "ratgdo_id"
 
 CONF_ON_SYNC_FAILED = "on_sync_failed"
-
-CONF_PROTOCOL = "protocol"
 
 PROTOCOL_SECPLUSV1 = "secplusv1"
 PROTOCOL_SECPLUSV2 = "secplusv2"
@@ -416,7 +417,46 @@ def validate_uart(config):
     return config
 
 
+# The project versions in the board YAMLs: the board's version, not the firmware's
+BOARD_VERSIONS = {"2.0", "2.5", "2.5i", "32.0", "32disco"}
+
+
+def source_commit(repo: Path) -> str | None:
+    """Return the commit of the ratgdo checkout this component is in, None if it is in none."""
+    try:
+        remote = git.run_git_command(["git", "remote", "get-url", "origin"], cwd=repo)
+        if not remote.removesuffix(".git").endswith("/esphome-ratgdo"):
+            return None  # copied into another repository, whose commit says nothing
+        return git.run_git_command(["git", "rev-parse", "--short=8", "HEAD"], cwd=repo)
+    except git.GitException as err:
+        _LOGGER.debug("No ratgdo commit: %s", err)
+        return None
+
+
+def set_project_version(repo: Path) -> None:
+    """Report the commit as the project version when it is only the board's version.
+
+    The web installer's firmware has its release number there already (set_release_version.py),
+    and a version someone chose stays. So does one that ESPHome compares by order, which commits
+    lack: for on_update and for the ESP32's OTA downgrade protection.
+    """
+    full_config = fv.full_config.get()
+    project = full_config.get(CONF_ESPHOME, {}).get(CONF_PROJECT)
+    framework = full_config.get("esp32", {}).get(CONF_FRAMEWORK, {})
+    if (
+        not project
+        or not project[CONF_NAME].startswith("ratgdo.")
+        or project[CONF_VERSION] not in BOARD_VERSIONS
+        or CONF_ON_UPDATE in project
+        or framework.get("advanced", {}).get("enable_ota_downgrade_protection")
+    ):
+        return
+    if commit := source_commit(repo):
+        project[CONF_VERSION] = commit
+
+
 def _final_validate(config):
+    set_project_version(Path(__file__).resolve().parents[2])
     if CONF_UART_ID not in config:
         return
     baud_rate, parity = _UART_SETTINGS[config[CONF_PROTOCOL]]
@@ -467,11 +507,7 @@ CONFIG_SCHEMA = cv.All(
             # The opener has separate Open and Close terminals wired to the discrete outputs
             # (three-button control); otherwise OPEN and CLOSE are a press of the one button
             cv.Optional(CONF_DISCRETE_CONTROLS, default=False): cv.boolean,
-            cv.Optional(CONF_ON_SYNC_FAILED): automation.validate_automation(
-                {
-                    cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(SyncFailed),
-                }
-            ),
+            cv.Optional(CONF_ON_SYNC_FAILED): automation.validate_automation(),
             cv.Optional(CONF_PROTOCOL, default=PROTOCOL_SECPLUSV2): cv.All(
                 vol.In(SUPPORTED_PROTOCOLS)
             ),
@@ -500,24 +536,11 @@ def validate_hub_has_encoder(config: ConfigType, entity: str) -> None:
 
     For final validation of a child entity that needs the encoder code compiled in.
     """
-    ratgdo_id = config.get(CONF_RATGDO_ID)
-    try:
-        ratgdo_configs = fv.full_config.get().get(DOMAIN, [])
-    except LookupError as err:
+    hub = fv.get_declaring_config(config[CONF_RATGDO_ID])
+    if CONF_ENCODER_SENSOR not in hub:
         raise cv.Invalid(
-            "Internal error: full_config contextvar is unavailable. "
-            f"Cannot validate the {entity} without access to the full configuration."
-        ) from err
-    if isinstance(ratgdo_configs, dict):
-        ratgdo_configs = [ratgdo_configs]
-    for cfg in ratgdo_configs:
-        if cfg.get(CONF_ID) == ratgdo_id:
-            if CONF_ENCODER_SENSOR in cfg or CONF_ENCODER_PIN_A in cfg:
-                return
-            raise cv.Invalid(
-                f"The {entity} requires an encoder to be configured on the main ratgdo component."
-            )
-    raise cv.Invalid(f"ratgdo component '{ratgdo_id}' not found in configuration.")
+            f"The {entity} requires an encoder to be configured on the main ratgdo component."
+        )
 
 
 def validate_hub_is_secplusv2(config: ConfigType, entity: str) -> None:
@@ -572,42 +595,29 @@ async def register_ratgdo_child(var, config):
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
-    pin = await cg.gpio_pin_expression(config[CONF_OUTPUT_GDO])
-    cg.add(var.set_output_gdo_pin(pin))
-    pin = await cg.gpio_pin_expression(config[CONF_INPUT_GDO])
-    cg.add(var.set_input_gdo_pin(pin))
-    if config.get(CONF_INPUT_OBST):
-        pin = await cg.gpio_pin_expression(config[CONF_INPUT_OBST])
-        cg.add(var.set_input_obst_pin(pin))
-
-    if config.get(CONF_DRY_CONTACT_OPEN_SENSOR):
-        dry_contact_open_sensor = await cg.get_variable(
-            config[CONF_DRY_CONTACT_OPEN_SENSOR]
-        )
-        cg.add(var.set_dry_contact_open_sensor(dry_contact_open_sensor))
-
-    if config.get(CONF_DRY_CONTACT_CLOSE_SENSOR):
-        dry_contact_close_sensor = await cg.get_variable(
-            config[CONF_DRY_CONTACT_CLOSE_SENSOR]
-        )
-        cg.add(var.set_dry_contact_close_sensor(dry_contact_close_sensor))
-
-    if config.get(CONF_ENCODER_SENSOR):
-        encoder_sensor = await cg.get_variable(config[CONF_ENCODER_SENSOR])
-        # Loads nothing: the encoder sensor's setup() does (setup_encoder_sensor())
-        cg.add(var.set_encoder_sensor(encoder_sensor))
-
-    if config.get(CONF_ENCODER_PIN_A):
-        pin = await cg.gpio_pin_expression(config[CONF_ENCODER_PIN_A])
-        cg.add(var.set_encoder_pin_a(pin))
-    if config.get(CONF_ENCODER_PIN_B):
-        pin = await cg.gpio_pin_expression(config[CONF_ENCODER_PIN_B])
-        cg.add(var.set_encoder_pin_b(pin))
+    await cg.add_pin(var.set_output_gdo_pin, config[CONF_OUTPUT_GDO])
+    await cg.add_pin(var.set_input_gdo_pin, config[CONF_INPUT_GDO])
+    await cg.add_pin(var.set_input_obst_pin, config[CONF_INPUT_OBST])
+    await cg.add_variable(
+        var.set_dry_contact_open_sensor, config.get(CONF_DRY_CONTACT_OPEN_SENSOR)
+    )
+    await cg.add_variable(
+        var.set_dry_contact_close_sensor, config.get(CONF_DRY_CONTACT_CLOSE_SENSOR)
+    )
+    # Loads nothing: the encoder sensor's setup() does (setup_encoder_sensor())
+    await cg.add_variable(var.set_encoder_sensor, config.get(CONF_ENCODER_SENSOR))
+    await cg.add_pin(var.set_encoder_pin_a, config.get(CONF_ENCODER_PIN_A))
+    await cg.add_pin(var.set_encoder_pin_b, config.get(CONF_ENCODER_PIN_B))
 
     for conf in config.get(CONF_ON_SYNC_FAILED, []):
         observe("sync_failed")
-        trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
-        await automation.build_automation(trigger, [], conf)
+        await automation.build_callback_automation(
+            var,
+            "subscribe_sync_failed",
+            [],
+            conf,
+            forwarder=automation.TriggerOnTrueForwarder,
+        )
 
     if CORE.is_esp32 and not CORE.using_arduino:
         from esphome.components import esp32
@@ -624,8 +634,7 @@ async def to_code(config):
             repository="https://github.com/ratgdo/secplus#f98c3220356c27717a25102c0b35815ebbd26ccc",
             version=None,
         )
-    if (uart_id := config.get(CONF_UART_ID)) is not None:
-        cg.add(var.set_uart(await cg.get_variable(uart_id)))
+    if await cg.add_variable(var.set_uart, config.get(CONF_UART_ID)) is not None:
         # The Security+ 2.0 preamble holds TX at the break level
         uart.request_tx_break()
 
@@ -654,11 +663,7 @@ async def to_code(config):
     # Emit observable subscriber count defines after all children register
     CORE.add_job(_emit_subscriber_defines)
 
-    if config.get(CONF_DISCRETE_OPEN_PIN):
-        pin = await cg.gpio_pin_expression(config[CONF_DISCRETE_OPEN_PIN])
-        cg.add(var.set_discrete_open_pin(pin))
-    if config.get(CONF_DISCRETE_CLOSE_PIN):
-        pin = await cg.gpio_pin_expression(config[CONF_DISCRETE_CLOSE_PIN])
-        cg.add(var.set_discrete_close_pin(pin))
+    await cg.add_pin(var.set_discrete_open_pin, config.get(CONF_DISCRETE_OPEN_PIN))
+    await cg.add_pin(var.set_discrete_close_pin, config.get(CONF_DISCRETE_CLOSE_PIN))
     if config[CONF_DISCRETE_CONTROLS]:
         cg.add(var.set_discrete_controls(True))

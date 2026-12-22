@@ -364,8 +364,8 @@ def test_a_setup_error_makes_the_case_invalid(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "VERDICT m1: INVALID" in out
     assert "(could not reset to CLOSED at the closed end)" in out
-    assert out.count("VERDICT c1:") == 1
-    assert "c1: setup failed after the verdict (A not connected" in out
+    assert "setup failed after the verdict (A not connected" in out
+    assert run.verdicts == [("m1", "INVALID"), ("c1", "PASS"), ("c1", "INVALID")]
 
 
 def test_known_min_cal_and_closed_end_follow_the_direction():
@@ -1142,8 +1142,8 @@ def test_restart_marks_its_own_drop_before_pressing(tmp_path, monkeypatch):
     dev = run.a
     opens = []
 
-    async def open_(tries=60):
-        opens.append(tries)
+    async def open_(timeout=60):
+        opens.append(timeout)
         dev.closing = False
         dev.connected = True
 
@@ -1187,8 +1187,8 @@ def test_reopen_retries_when_the_select_fails_on_a_new_drop(tmp_path, monkeypatc
     async def nothing(*_args, **_kwargs):
         return None
 
-    async def open_(tries=60):
-        opens.append(tries)
+    async def open_(timeout=60):
+        opens.append(timeout)
         dev.connected = True
 
     async def verbose(timeout=5):
@@ -1286,6 +1286,20 @@ def test_a_dut_drop_moves_the_state_window(tmp_path, monkeypatch):
     run.ev("A", "LOG", "[D][ratgdo:165]: Door state=STOPPED")
     asyncio.run(run.b.on_stop(False))
     assert run.last_state() == "STOPPED"
+    run.f.close()
+
+
+def test_a_proven_closed_stands_until_a_change_or_a_reconnect(tmp_path):
+    """A door already CLOSED when the run connects logs no `Door state=`: c1 without calib failed on it."""
+    run = new_run(tmp_path)
+    run.ev("B", "LOG", "a report")
+    assert run.last_state() is None
+    run.closed_at = len(run.events)
+    assert run.last_state() == "CLOSED"
+    run.ev("A", "LOG", "[D][ratgdo:165]: Door state=STOPPED")
+    assert run.last_state() == "STOPPED"
+    run.state_since = len(run.events)
+    assert run.last_state() is None
     run.f.close()
 
 
@@ -1433,7 +1447,8 @@ def test_a_failed_saved_boot_keeps_partial_cal(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(run, "wait_for", nothing)
     monkeypatch.setattr(run.a, "action", nothing)  # set_saved_encoder never confirms
     monkeypatch.setattr(run.b, "action", nothing)
-    asyncio.run(run.boot_case("boot3a", **drv.boot_case_args("boot3a")))
+    args = drv.boot_case_args("boot3a")
+    asyncio.run(run.guarded("boot3a", lambda: run.boot_case("boot3a", **args)))
     run.f.close()
     assert "VERDICT boot3a: INVALID" in capsys.readouterr().out
     run.load()
@@ -1541,10 +1556,7 @@ def test_a_flip_drops_the_ends_before_anything_can_raise(
     assert run.closed_end is None
     if fails_at == "close":
         # the case's own error, not a restore's, is what the verdict names
-        assert (
-            "c3: setup failed after the verdict (A not connected for cover close)"
-            in out
-        )
+        assert "setup failed after the verdict (A not connected for cover close)" in out
         assert notes == []
     elif fails_at == "restore":
         assert "restoring the fake's set_react_ms" in out
@@ -1622,8 +1634,8 @@ def test_reopen_gives_up_at_the_deadline_on_repeated_drops(tmp_path, monkeypatch
     async def nothing(*_args, **_kwargs):
         return None
 
-    async def open_(tries=60):
-        opens.append(tries)
+    async def open_(timeout=60):
+        opens.append(timeout)
         dev.connected = True
 
     async def verbose(timeout=5):
@@ -1960,3 +1972,82 @@ def test_the_closed_case_gives_a_verdict(tmp_path, capsys, monkeypatch, case, wo
     assert ("count unchecked" in out) == (not learned)
     lines = (tmp_path / "run.txt").read_text().splitlines()
     assert any("VERDICT closed" in line for line in drv.case_timeline(lines, "closed"))
+
+
+@pytest.mark.parametrize(
+    ("name", "verdicts"), [("c1", [("c1", "INVALID")]), ("query", [])]
+)
+def test_a_case_without_a_verdict_is_invalid(tmp_path, name, verdicts):
+    run = new_run(tmp_path)
+
+    async def silent():
+        return None
+
+    asyncio.run(run.guarded(name, silent))
+    run.f.close()
+    assert run.verdicts == verdicts
+
+
+def run_verdicts(tmp_path, monkeypatch, cases):
+    """run_list() over cases that give the verdict they name; "drop" raises, helpers give none. Returns (exit code, log)."""
+    run = new_run(tmp_path)
+
+    async def run_case(case):
+        if case == "drop":
+            raise OSError("the network went away")
+        if case in ("pass", "fail", "invalid"):
+            run.verdicts.append((case, case.upper()))
+
+    async def no_sleep(seconds):
+        return None
+
+    monkeypatch.setattr(run, "run_case", run_case)
+    monkeypatch.setattr(drv.asyncio, "sleep", no_sleep)
+    code = 0
+    try:
+        with drv.end_line(run.mark):
+            passed = asyncio.run(drv.run_list(run, cases))
+        run.mark(f"END {passed} verdicts, all PASS")
+    except SystemExit as err:
+        code = err.code
+    except OSError:
+        code = 1
+    run.f.close()
+    return code, (tmp_path / "run.txt").read_text()
+
+
+@pytest.mark.parametrize(
+    ("cases", "code", "end"),
+    [
+        (["pass", "pass"], 0, "END 2 verdicts, all PASS"),
+        (["pass", "fail"], 1, "END FAIL: fail=FAIL"),
+        (["invalid", "fail"], 1, "END FAIL: invalid=INVALID fail=FAIL"),
+        (["invalid", "pass"], 1, "END incomplete: invalid=INVALID"),
+        (["pass", "restart", "sleep5"], 0, "END 1 verdicts, all PASS"),
+        (["query"], 1, "END incomplete: no case gave a verdict"),
+        (["pass", "drop", "pass"], 1, "END incomplete: cut off by OSError"),
+    ],
+)
+def test_the_exit_code_follows_the_verdicts(tmp_path, monkeypatch, cases, code, end):
+    got, text = run_verdicts(tmp_path, monkeypatch, cases)
+    assert got == code
+    assert end in text.splitlines()[-1]
+    assert ("never finished: drop pass" in text) == ("drop" in cases)
+
+
+def test_a_run_cut_off_while_closing_does_not_end_as_a_pass(tmp_path, monkeypatch):
+    async def run_cases(_run, _args):
+        return 1
+
+    async def close_fails(_dev):
+        raise OSError("cut off")
+
+    monkeypatch.setattr(drv, "run_cases", run_cases)
+    monkeypatch.setattr(drv.Dev, "close", close_fails)
+    args = argparse.Namespace(
+        out=str(tmp_path / "run.txt"), dut="dut", fake="fake", key=None, fake_key=None
+    )
+    with pytest.raises(OSError, match="cut off"):
+        asyncio.run(drv.run(args))
+    ends = [x for x in (tmp_path / "run.txt").read_text().splitlines() if " END " in x]
+    assert len(ends) == 1 and "END incomplete" in ends[0]
