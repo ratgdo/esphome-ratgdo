@@ -6,7 +6,7 @@
 // millis().
 // Host supplies pending_tx_ (a priority_queue of TxCommand ordered by FirstToSend), last_tx_,
 // last_rx_, flags_.is_0x37_panel, wall_panel_emulation_state_, enqueue_transmit() (this one, or
-// one that calls it), on_send() and transmit_byte().
+// one that calls it), on_send() and send_byte().
 
 #ifdef RATGDO_SECPLUS1_TRANSMIT_IMPL
 
@@ -59,7 +59,7 @@ bool Secplus1Transmit<Host>::do_transmit_if_pending()
         return false;
     }
     this->host_()->enqueue_command_pair(cmd.value());
-    this->host_()->transmit_byte(static_cast<uint32_t>(cmd.value()));
+    this->host_()->send_byte(static_cast<uint8_t>(cmd.value()));
     return true;
 }
 

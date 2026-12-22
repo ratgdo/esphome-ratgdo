@@ -179,6 +179,12 @@ public:
     // status until LIGHT_SETTLE_TIMEOUT after the last of its releases. False for a cancelled light
     // press, which is dropped instead
     bool on_send(CommandType cmd);
+    // Every byte ratgdo sends goes out here, so its echo is known as its own
+    void send_byte(uint8_t byte)
+    {
+        this->own_byte_ = byte;
+        this->host_()->transmit_byte(byte);
+    }
     // on_send() drops cmd instead of sending it: a cancelled light or door press
     bool send_cancelled(CommandType cmd)
     {

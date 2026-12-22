@@ -58,7 +58,7 @@ protected:
     optional<RxCommand> decode_packet(const RxPacket& packet) const;
 
     void transmit_byte(uint32_t value);
-    // Two 1-byte members first: they fill the padding after Secplus1Door's light fields
+    // Two 1-byte members first: they fill the padding after Secplus1Door's own
     WallPanelEmulationState wall_panel_emulation_state_ { WallPanelEmulationState::WAITING };
     struct {
         uint8_t door_moving : 1;
