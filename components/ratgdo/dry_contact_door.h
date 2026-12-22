@@ -59,6 +59,8 @@ public:
     static constexpr bool REPORTS_PRESS_SENT = true;
     // The wait behind a STOP starts when DoorControl queues what waits
     static constexpr bool STOP_WAIT_FROM_SEND = false;
+    // How long: the STOP pulse has settled by then
+    static constexpr uint32_t STOP_ANSWER_WAIT_MS = 2000;
     // With an encoder there are no limit switches: its count is the only door state source
     static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = ENCODER_FITTED;
     // ... and its stopped watchdog reports a door that stopped mid-travel. Without one, limit
@@ -170,7 +172,7 @@ public:
     {
         if constexpr (!ENCODER_FITTED) {
             const DoorState from = *door.door_state;
-            if (state == DoorState::STOPPED && (from == DoorState::OPENING || from == DoorState::CLOSING)) {
+            if (state == DoorState::STOPPED && state_moving(from)) {
                 door.stopped_from_ = from;
             }
         }

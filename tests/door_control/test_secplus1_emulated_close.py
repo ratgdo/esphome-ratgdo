@@ -2,7 +2,7 @@
 
 Close while opening is a STOP toggle, then a second toggle once the door reports STOPPED. Without
 a 0x37 panel a status counts once two 0x38 polls agree, and DoorControl drops the Close if that
-has not happened DOOR_STATE_CALLBACK_TIMEOUT (2 s) after it. The emulated panel sends one byte
+has not happened STOP_ANSWER_WAIT_MS (2 s) after it. The emulated panel sends one byte
 per 250 ms slot, and a queued byte (a press, a release, a status query) takes a poll's slot, so a
 light or lock press sent with the Close pushes the confirming poll back.
 

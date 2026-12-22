@@ -58,8 +58,8 @@ public:
     // How long a full move takes, in seconds, learned or set by the number entities; 0 for unknown
     void set_opening_duration(float duration);
     void set_closing_duration(float duration);
-    // Estimate the position every update_period ms for as long as the move should take
-    void schedule_door_position_sync(float update_period = 500);
+    // Estimate the position every POSITION_SYNC_MS for as long as the move should take
+    void schedule_door_position_sync();
     // The estimate now, from door_start_position and the time since door_start_moving
     void door_position_update();
     // The move is over: no more estimates, and no STOP for a position move
@@ -107,18 +107,26 @@ public:
     bool door_command_pending() { return this->host_()->door_pending_ != DoorPending::NONE; }
 
 protected:
+    // The parts of set_resolved_door_state() for a door state that differs from the one before (from)
+    void learn_duration_(DoorState from, DoorState to, const MoveTimes& times);
+    void move_started_(DoorState from, DoorState to, uint32_t now);
+    void move_ended_(DoorState to);
     void set_pending_(DoorPending pending);
     void clear_pending_();
     // The door came to rest at door_state: runs what waited behind the STOP
     void door_at_rest_(DoorState door_state);
     void arm_pending_expiry_();
+    void pending_expired_();
     void door_sent_(DoorAction action);
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
-    // What supersede_unsent_() returns for a close or toggle the closing delay held back, which it
-    // does not keep: never a STOP, so correction_goes_way() does not take it for one
-    static constexpr DoorAction HELD_BACK_CALLED_OFF = DoorAction::CLOSE;
-    DoorAction supersede_unsent_();
+    // The unsent door command a new one called off
+    struct CalledOff {
+        DoorAction queued; // by the protocol, UNKNOWN for none
+        bool delayed; // a close or toggle the closing delay held back
+        bool any() const { return this->queued != DoorAction::UNKNOWN || this->delayed; }
+    };
+    CalledOff supersede_unsent_();
     // A press that sends nothing: the protocol drops what an earlier press left under way
     void sends_nothing_() { this->host_()->protocol_.door_press_skipped(); }
     void query_status_unless_at_(DoorState end, float after_s);
@@ -133,8 +141,9 @@ protected:
     bool cancel_delayed_action_() { return false; } // nothing is ever held back
 #endif
     bool moving_(DoorState state);
+    // How long a full move that way takes, in seconds; 0 for unknown
+    float duration_(bool opens) { return opens ? *this->host_()->opening_duration : *this->host_()->closing_duration; }
     float move_ms_(float delta);
-    static bool at_rest_(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED; }
     DoorState effective_state_();
     // Settle the position estimate where the door is now, and run it on no further
     inline void ESPHOME_ALWAYS_INLINE freeze_estimate_()

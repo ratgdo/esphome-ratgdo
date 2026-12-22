@@ -9,12 +9,6 @@
 
 namespace esphome::ratgdo {
 
-// The wait constant DoorControl reads where a protocol's flag says it does: STOP_ANSWER_WAIT_MS,
-// how long the wait behind a STOP runs from the STOP going out (STOP_WAIT_FROM_SEND)
-template <typename T>
-concept DoorProtocolWaits
-    = !T::STOP_WAIT_FROM_SEND || requires { requires std::same_as<decltype(T::STOP_ANSWER_WAIT_MS), const uint32_t>; };
-
 // The hooks DoorControl's shared code asks of the protocol, given const where DoorControl passes a
 // value, so a hook taking one by mutable reference fails here and not at the call site; asserted on
 // the protocol class each host binds (ProtocolImpl in ratgdo.h, FakeProtocol in the tests'
@@ -27,8 +21,8 @@ concept DoorProtocolWaits
 // FakeHost), which some hooks are given.
 template <typename T, typename Door>
 concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction action, const DoorAction command, const DoorAction press, const DoorAction cancelled,
-                                   const DoorState state, const DoorState before, const DoorState in_motion, const DoorPending next, const bool from_opener, const float delta,
-                                   const float position, const uint32_t now_ms, const uint32_t pulses, const uint32_t elapsed_ms, const int8_t dir, const int16_t steps, const bool obstructed, const bool awake) {
+    const DoorState state, const DoorState before, const DoorState in_motion, const DoorPending next, const bool from_opener, const float delta,
+    const float position, const uint32_t now_ms, const uint32_t pulses, const uint32_t elapsed_ms, const int8_t dir, const int16_t steps, const bool obstructed, const bool awake) {
     // A press that sends nothing: the protocol drops what an earlier press left under way
     { protocol.door_press_skipped() } -> std::same_as<void>;
     // Whether OPEN or CLOSE drives an opener input of its own; otherwise a press is the one button
@@ -107,11 +101,13 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     requires std::same_as<decltype(T::REPORTS_PRESS_SENT), const bool>;
     typename std::bool_constant<T::REPORTS_PRESS_SENT>;
     // The wait behind a STOP starts when the STOP goes out: the protocol calls arm_pending_expiry_()
-    // then (Secplus2Door::door_press_sent()). It runs STOP_ANSWER_WAIT_MS; at its end a report at rest
-    // from before it counts, unless a later press is unanswered. Otherwise it starts when DoorControl
-    // queues what waits and runs DOOR_STATE_CALLBACK_TIMEOUT
+    // then (Secplus2Door::door_press_sent()), and at its end a report at rest from before it counts,
+    // unless a later press is unanswered. Otherwise it starts when DoorControl queues what waits
     requires std::same_as<decltype(T::STOP_WAIT_FROM_SEND), const bool>;
     typename std::bool_constant<T::STOP_WAIT_FROM_SEND>;
+    // How long that wait runs
+    requires std::same_as<decltype(T::STOP_ANSWER_WAIT_MS), const uint32_t>;
+    typename std::integral_constant<uint32_t, T::STOP_ANSWER_WAIT_MS>;
     // On encoder boards, the encoder's count is the only source of the door's state: DoorEncoder
     // takes its ends, its motion and its stops as the door's. Otherwise the opener reports the
     // state, and the count only adds to it
@@ -126,6 +122,6 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // The wait behind a STOP is armed as the STOP goes out, by the protocol as it reports the press
     // sent: a protocol that waits from the send must report the presses it sends
     requires !T::STOP_WAIT_FROM_SEND || T::REPORTS_PRESS_SENT;
-} && DoorProtocolWaits<T>;
+};
 
 } // namespace esphome::ratgdo
