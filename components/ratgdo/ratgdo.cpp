@@ -75,10 +75,12 @@ void RATGDOComponent::setup()
 #endif
 
     // Pull-up and inversion come from the pin config, so the interrupt edge follows it too
-    this->input_obst_pin_->setup();
-    this->input_obst_pin_->attach_interrupt(RATGDOStore::isr_obstruction,
-        &this->isr_store_,
-        gpio::INTERRUPT_FALLING_EDGE);
+    if (this->input_obst_pin_ != nullptr) {
+        this->input_obst_pin_->setup();
+        this->input_obst_pin_->attach_interrupt(RATGDOStore::isr_obstruction,
+            &this->isr_store_,
+            gpio::INTERRUPT_FALLING_EDGE);
+    }
 
     this->protocol_.setup(this, this->input_gdo_pin_,
         this->output_gdo_pin_);
@@ -415,8 +417,8 @@ void RATGDOComponent::obstruction_loop()
         const bool awake = current_millis - last_asleep > ASLEEP_SETTLE_MS;
 
         // a beam break first, then more than OBSTRUCTION_PULSES_LOWER_LIMIT pulses (clear), then a
-        // steady line: low asleep, high obstructed
-        if (this->obstruction_check(pulses, current_millis - last_millis, awake, current_millis, [this]() { return this->input_obst_pin_->digital_read(); })) {
+        // steady line: low asleep, high obstructed. No pin (input_obst_pin: none) reads as asleep
+        if (this->obstruction_check(pulses, current_millis - last_millis, awake, current_millis, [this]() { return this->input_obst_pin_ != nullptr && this->input_obst_pin_->digital_read(); })) {
             last_asleep = current_millis;
         }
         last_millis = current_millis;
