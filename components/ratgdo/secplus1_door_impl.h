@@ -259,7 +259,7 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
             ESP_LOG1(TAG, "Wall panel detected");
             return;
         }
-        if (millis() - this->host_()->wall_panel_emulation_start_ > 35000) {
+        if (millis() - this->host_()->wall_panel_emulation_start_ > PANEL_SEARCH_MS) {
             ESP_LOGD(TAG, "No wall panel detected. Switching to emulation mode.");
             this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::RUNNING;
         }
@@ -292,7 +292,8 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
 }
 
 // A panel can take longer than the search to boot. Search again rather than stop for good: if the
-// polls were noise, no panel answers the search and emulation resumes
+// polls were noise, no panel answers the search and emulation resumes. This search is short, as the
+// panel polls already and Open and Close do nothing while the door state is unknown
 template <typename Host>
 void Secplus1Door<Host>::poll_heard_()
 {
@@ -304,6 +305,7 @@ void Secplus1Door<Host>::poll_heard_()
     if (this->extra_polls_ >= LATE_PANEL_EXTRA_POLLS) {
         ESP_LOGD(TAG, "Late wall panel");
         this->start_wall_panel_search();
+        this->host_()->wall_panel_emulation_start_ -= PANEL_SEARCH_MS - LATE_PANEL_SEARCH_MS;
     }
 #endif
 }
@@ -311,7 +313,7 @@ void Secplus1Door<Host>::poll_heard_()
 template <typename Host>
 bool Secplus1Door<Host>::on_send(CommandType cmd)
 {
-    if (cmd == CommandType::QUERY_DOOR_STATUS) { // the only poll that is queued
+    if (cmd == CommandType::QUERY_DOOR_STATUS) { // the only poll queued; the count starts over before emulation uses it
         this->extra_polls_--;
     }
     bool light_press = cmd == CommandType::TOGGLE_LIGHT_PRESS;

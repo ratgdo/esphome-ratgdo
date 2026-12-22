@@ -885,8 +885,34 @@ def test_emulation_resumes_when_the_polls_stop(sp1: Door) -> None:
     for _ in range(LATE_PANEL_POLLS):
         sp1.rx(0x37, 0x00)
     assert not sp1.emulating
-    sp1.wait(40000)
+    sp1.wait(7000)
     assert sp1.emulating
+
+
+def test_open_works_again_soon_after_a_false_alarm(sp1: Door) -> None:
+    """Open and Close do nothing while the door state is unknown, so that must be over within seconds."""
+    sp1.start_wall_panel_search().wait(36000)
+    _bus(sp1, 8000, panel=False)
+    for _ in range(LATE_PANEL_POLLS):
+        sp1.rx(0x37, 0x00)
+    sp1.wait(6000)
+    m = sp1.mark()
+    _bus(sp1, 6000, panel=False)
+    sp1.open()
+    _bus(sp1, 1000, panel=False)
+    assert "30" in sp1.sent(m), sp1.trace(m)
+
+
+def test_open_works_two_seconds_after_a_late_wall_panel(sp1: Door) -> None:
+    """The panel's first polls bring the door state back."""
+    sp1.start_wall_panel_search().wait(36000)
+    _bus(sp1, 8000, panel=False)
+    for _ in range(LATE_PANEL_POLLS):
+        sp1.rx(0x37, 0x00)
+    _bus(sp1, 2000, panel=True)
+    m = sp1.mark()
+    sp1.open().wait(100)
+    assert "tx TOGGLE_DOOR_PRESS" in sp1.trace(m)
 
 
 def test_forced_emulation_ignores_other_polls(sp1_forced: Door) -> None:

@@ -45,6 +45,10 @@ static const uint8_t secplus1_states[] PROGMEM = { 0x35, 0x35, 0x35, 0x35, 0x33,
 // LATE_PANEL_WINDOW slots of 250 ms, means a wall panel polls too: it sends about 12 in that time
 static constexpr int8_t LATE_PANEL_EXTRA_POLLS = 5;
 static constexpr uint8_t LATE_PANEL_WINDOW = 12;
+// How long to look for a wall panel before emulating one: after boot, and once polls were heard.
+// Checked every 2 s
+static constexpr uint32_t PANEL_SEARCH_MS = 35000;
+static constexpr uint32_t LATE_PANEL_SEARCH_MS = 5000;
 
 // Longer than the slowest doors take to travel (about 90 s): door_moving expires after it
 // without a status showing the door at rest (#723)
