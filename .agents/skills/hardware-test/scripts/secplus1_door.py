@@ -103,6 +103,7 @@ SCENARIOS = {
 }
 LAG = 0.5
 LATE = 1.0
+ACTION_WAIT = 1  # s for ratgdo's Door action line after a command
 APPLY_WAIT = 10.0  # seconds for the fake to log that it took a state
 START_WAIT = 20.0  # seconds for a status query answered with the starting state
 LEVEL_WAIT = (
@@ -299,6 +300,7 @@ async def run(args: argparse.Namespace, ev) -> None:
                     decoded["read"] = m.group(1)
             m = re.search(r"Door action: ([A-Z_]+)", t)
             actions.append((m.group(1) if m else "", decoded["read"]))
+            changed.set()
         if m := re.search(r"Door maybe ([A-Z]+)", t):
             decoded["read"] = m.group(1)
         if m := re.search(r"Door state=([A-Z]+)", t):
@@ -356,6 +358,11 @@ async def run(args: argparse.Namespace, ev) -> None:
         began = loop.time()
         since = 0  # a state trigger counts states logged after the previous command
         for (kind, what, after), (_, cmd) in zip(triggers, commands, strict=True):
+            if sent_actions and len(sent_actions) - 1 not in scenario.silent:
+                # The fake's toggle line can arrive before ratgdo's own line for the command behind it
+                await wait_until(
+                    lambda: len(actions) > sent_actions[-1][0], ACTION_WAIT
+                )
             if kind == "time":
                 await asyncio.sleep(max(0.0, began + what - loop.time()))
             else:

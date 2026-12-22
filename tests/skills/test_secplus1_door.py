@@ -709,3 +709,30 @@ def test_an_end_state_the_fake_has_not_taken_is_incomplete(monkeypatch):
             lines,
         )
     assert "had not taken" in lines[-1]
+
+
+def test_a_door_action_line_behind_the_toggle_still_counts_for_its_command(monkeypatch):
+    """The fake's "rx 0x30" line can reach the script before ratgdo's own line for that command."""
+
+    class LateLines(FakeRatgdo):
+        def cover_command(self, key, position=None, stop=False):
+            self.actions = False
+            super().cover_command(key, position, stop)
+            line = f"[D][ratgdo_secplus1:035]: Door action: {self.sent[-1].upper()}"
+            loop = asyncio.get_running_loop()
+            loop.call_later(0.02, lambda: self.log_cb(log(line)))
+
+    scenario = door.SCENARIOS["open_then_close_before_closing"]
+    monkeypatch.setitem(
+        door.SCENARIOS, "late_line", scenario._replace(before_read=None)
+    )
+
+    async def fast_sleep(seconds):
+        await REAL_SLEEP(0.05 if seconds > door.TRAVEL else 0)
+
+    monkeypatch.setattr(door.asyncio, "sleep", fast_sleep)
+    lines = []
+    with contextlib.suppress(SystemExit):
+        run(monkeypatch, "late_line", FakeOpener(), LateLines(), lines)
+    assert "no Door action line" not in lines[-1]
+    assert "the first Door action after" not in lines[-1]

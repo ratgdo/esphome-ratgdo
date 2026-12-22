@@ -31,7 +31,9 @@ import subprocess
 import sys
 import time
 
-DOWNLOAD = re.compile(r"Downloading (?:\d+ library|https?:)|\b429 Client Error")
+# The bare word too: PlatformIO names no address when it fetches a tool
+DOWNLOAD = re.compile(r"\bDownloading\b|\b429 Client Error")
+STOP_WAIT = 10  # s for a stopped command to exit before it is killed
 STEP = re.compile(r"(erase:)?([^:]+):(\d+)")
 POLL = 1.0
 # Not TMPDIR: two sessions with their own would not see each other's locks
@@ -71,6 +73,11 @@ def started(command: list[str], out):
     finally:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGTERM)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(STOP_WAIT)
+        # Also reaches a worker that outlived the command
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
         process.wait()
 
 

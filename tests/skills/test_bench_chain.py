@@ -224,3 +224,29 @@ def test_a_stopped_build_still_writes_every_result(bench, monkeypatch):
     for name in ("one", "two"):
         result = json.loads((bench.path / f"out/{name}.result").read_text())
         assert result["error"] == "the build was stopped"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "INFO Downloading 3 library archive(s): a/b",
+        "INFO Downloading https://example.com/tool.tar.gz",
+        "Downloading  [####################################]  100%",
+        "429 Client Error: Too Many Requests",
+    ],
+)
+def test_every_kind_of_download_is_seen(line):
+    assert chain.DOWNLOAD.search(line)
+
+
+def test_a_command_that_ignores_the_stop_is_killed(tmp_path, monkeypatch):
+    monkeypatch.setattr(chain, "STOP_WAIT", 0.2)
+    code = (
+        "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN);"
+        " print('ready', flush=True); time.sleep(60)"
+    )
+    log = tmp_path / "log"
+    with open(log, "wb") as out, chain.started([sys.executable, "-c", code], out) as p:
+        while "ready" not in log.read_text():
+            time.sleep(0.01)
+    assert p.returncode == -signal.SIGKILL
