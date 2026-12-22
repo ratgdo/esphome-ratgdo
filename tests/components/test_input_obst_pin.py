@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Generator
 import logging
+from pathlib import Path
 
 from esphome.components import esp32, esp8266
 from esphome.config import path_context
@@ -9,6 +10,8 @@ from esphome.const import PlatformFramework
 import pytest
 
 from components.ratgdo import translate_obst_sleep_low, validate_input_obst_pin
+
+from .conftest import HUB_YAML, generate_cpp
 
 ESP32_DATA = {esp32.KEY_VARIANT: "ESP32", esp32.KEY_BOARD: "wemos_d1_mini32"}
 ESP8266_DATA = {esp8266.KEY_BOARD: "d1_mini"}
@@ -170,3 +173,21 @@ def test_config_without_obst_sleep_low_is_unchanged(
 def test_obst_sleep_low_without_an_obstruction_pin_is_dropped() -> None:
     config = translate_obst_sleep_low({"input_obst_pin": None, "obst_sleep_low": True})
     assert config == {"input_obst_pin": None}
+
+
+PIN_YAML = """  input_obst_pin:
+    number: GPIO4
+    inverted: true
+    mode: INPUT_PULLUP
+"""
+
+
+def test_the_pin_is_set_on_the_hub(tmp_path: Path) -> None:
+    assert PIN_YAML in HUB_YAML
+    assert "hub->set_input_obst_pin(" in generate_cpp(tmp_path, HUB_YAML)
+
+
+def test_a_board_without_an_obstruction_pin_is_accepted(tmp_path: Path) -> None:
+    """The hub never gets a pin, so its C++ code has to do without one."""
+    yaml = HUB_YAML.replace(PIN_YAML, "  input_obst_pin: none\n")
+    assert "set_input_obst_pin" not in generate_cpp(tmp_path, yaml)
