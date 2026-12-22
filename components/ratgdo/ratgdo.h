@@ -534,7 +534,7 @@ protected:
     float door_pending_position_ { 0 };
 
     // The protocol the build selected, then pointers (4-byte aligned)
-    ProtocolImpl protocol_;
+    Protocol protocol_;
     InternalGPIOPin* output_gdo_pin_;
     InternalGPIOPin* input_gdo_pin_;
 #ifdef USE_ESP8266
