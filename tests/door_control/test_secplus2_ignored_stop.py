@@ -172,6 +172,39 @@ def test_late_closing_report_does_not_answer_the_stop(sp2: Door) -> None:
     ], sp2.trace(m)
 
 
+def test_stop_answered_after_a_late_closing_report_sends_the_open_at_once(
+    sp2: Door,
+) -> None:
+    """From STOPPED: the CLOSING is the Close's, and the STOPPED behind it answers the STOP."""
+    sp2.obstruction_sensor().sp2_status("STOPPED")
+    m = sp2.mark()
+    sp2.close().wait(300).stop().wait(300).sp2_status("CLOSING").wait(100)
+    sp2.open().wait(400).sp2_status("STOPPED").wait(300)
+    assert pressed(sp2, m) == [
+        press_packet(CLOSE),
+        press_packet(STOP),
+        press_packet(OPEN),
+    ], sp2.trace(m)
+
+
+def test_open_ignored_before_the_stop_does_not_keep_the_toggle_back(sp2: Door) -> None:
+    """The presses in the #490 log: this opener takes neither the first Open nor the Stop."""
+    opener, m = closing(sp2, IgnoresStopWhileClosing)
+    sp2.open()
+    opener.run(2600)
+    sp2.stop()
+    opener.run(500)
+    sp2.open()
+    opener.run(2 * TRAVEL_MS)
+    assert sp2.state == "OPEN", sp2.trace(m)
+    assert min(opener.positions) > 0, "the door closed before it opened"
+    assert pressed(sp2, m) == [
+        press_packet(OPEN),
+        press_packet(STOP),
+        press_packet(TOGGLE),
+    ], sp2.trace(m)
+
+
 def test_stop_after_the_open_calls_it_off(sp2: Door) -> None:
     """The last press wins: nothing turns the door around once the Open is replaced."""
     opener, m = closing(sp2, IgnoresStopWhileClosing)

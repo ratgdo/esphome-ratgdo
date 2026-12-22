@@ -154,8 +154,10 @@ void Secplus2Door<Host>::press_answered_(Door& door, DoorState door_state)
         answers = closing_or_closed(door_state);
         break;
     default:
-        // A CLOSING after a STOP for a closing door is the Close's report, or the opener ignored the STOP
-        answers = door_state != press.before && !(press.stops_close && door_state == DoorState::CLOSING);
+        if (press.stops_close && door_state == DoorState::CLOSING) {
+            press.before = door_state; // the Close's report, come late, or the opener ignored the STOP
+        }
+        answers = door_state != press.before;
     }
     if (answers || (door_state == DoorState::STOPPED && press.before != DoorState::STOPPED)) {
         press.unanswered = false;
