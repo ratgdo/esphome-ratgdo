@@ -111,13 +111,14 @@ def write_result(directory: Path, name: str, result: dict) -> None:
 
 def build(args: argparse.Namespace) -> list[str]:
     args.dir.mkdir(parents=True, exist_ok=True)
-    configs = [config.resolve(strict=True) for config in args.configs]
+    configs = [config.resolve() for config in args.configs]
+    # Before anything can stop the build, or a waiting chain would flash an older image
+    for config in configs:
+        (args.dir / f"{config.stem}.result").unlink(missing_ok=True)
     if len({config.stem for config in configs}) < len(configs):
         raise SystemExit(
             "two configs share a file name, and so their results; rename one"
         )
-    for config in configs:
-        (args.dir / f"{config.stem}.result").unlink(missing_ok=True)
     failed = []
     for i, config in enumerate(configs):
         name = config.stem
@@ -126,10 +127,16 @@ def build(args: argparse.Namespace) -> list[str]:
         result = {"config": str(config)}
         # A failure is a result too: a waiting chain would otherwise wait out its limit
         try:
+            config.stat()  # a missing config fails here, with its own result
             with locked(args.lock, wait=True):
                 compile_one(command, log, args.allow_downloads)
                 image = built_image(config)
-                result |= {"image": str(image), "sha256": sha256(image)}
+                built = time.strftime("%Y-%m-%d %H:%M:%S")
+                result |= {
+                    "image": str(image),
+                    "sha256": sha256(image),
+                    "built": built,
+                }
         except RuntimeError as err:
             result["error"] = str(err)
         except (OSError, KeyError, ValueError) as err:
@@ -187,6 +194,8 @@ def run_step(
     log.unlink(missing_ok=True)
     capture.unlink(missing_ok=True)
     result = wait_for_image(args.dir, name, args.wait)
+    # Shows an image from an earlier build, for a chain that started before its own
+    say(f"step {label} flashes {result['image']}, built {result['built']}")
     if erase:
         esptool = [sys.executable, "-m", "esptool", "--port", args.port, "erase-flash"]
         call(esptool, log, 300, "erase")

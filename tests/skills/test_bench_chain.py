@@ -250,3 +250,15 @@ def test_a_command_that_ignores_the_stop_is_killed(tmp_path, monkeypatch):
         while "ready" not in log.read_text():
             time.sleep(0.01)
     assert p.returncode == -signal.SIGKILL
+
+
+def test_a_missing_config_replaces_its_old_result_and_the_next_one_builds(bench):
+    bench.build(gone="good", image="good")
+    (bench.path / "gone.yaml").unlink()
+    paths = [str(bench.path / f"{name}.yaml") for name in ("gone", "image")]
+    code, _ = bench("build", *paths)
+    assert code == 1
+    code, out = bench.chain("gone:1", "image:1")
+    assert "step gone FAILED: its build failed (no image:" in out
+    assert "step image flashes" in out and ", built 20" in out
+    assert flashed(bench) == ["image"]
