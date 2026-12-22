@@ -23,7 +23,7 @@ template <bool STOP_FROM_SEND = false, bool REPORTS_SENT = true>
 struct Probe {
     void door_press_skipped() { }
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
-    static constexpr bool has_output_for(DoorAction) { return false; }
+    static constexpr bool closes_without_sensors() { return false; }
     static bool press_unanswered(auto&) { return false; }
     static DoorState door_state_ahead(auto&) { return DoorState::UNKNOWN; }
     static DoorState door_state_received(auto&, DoorState, bool) { return DoorState::UNKNOWN; }
@@ -71,7 +71,7 @@ static_assert(valid<Probe<>>, "a protocol with every hook and flag satisfies the
 static_assert(valid<Probe<true>>, "waiting from the send with presses reported satisfies the contract");
 // A hook function left out
 REJECTS_MISSING(door_press_skipped);
-REJECTS_MISSING(has_output_for);
+REJECTS_MISSING(closes_without_sensors);
 REJECTS_MISSING(press_unanswered);
 REJECTS_MISSING(door_state_ahead);
 REJECTS_MISSING(door_state_received);
@@ -96,7 +96,7 @@ REJECTS_MISSING(pin_obstruction_state);
 
 // A hook function with the wrong result
 REJECTS(PressSkippedNotVoid, "door_press_skipped() must return void", bool door_press_skipped() { return false; });
-REJECTS(OutputForNotBool, "has_output_for() must return bool", static constexpr int has_output_for(DoorAction) { return 0; });
+REJECTS(ClosesWithoutSensorsNotBool, "closes_without_sensors() must return bool", static constexpr int closes_without_sensors() { return 0; });
 REJECTS(UnansweredNotBool, "press_unanswered() must return bool", static int press_unanswered(auto&) { return 0; });
 REJECTS(StateAheadNotState, "door_state_ahead() must return a DoorState", static int door_state_ahead(auto&) { return 0; });
 REJECTS(ReceivedNotState, "door_state_received() must return the DoorState to show", static void door_state_received(auto&, DoorState, bool) { });
@@ -134,7 +134,6 @@ REJECTS(RestoredAtBootWrongArgs, "restored_at_boot() must take (Door&, bool)", s
 REJECTS(CancelQueuedExtraArg, "cancel_queued_door_commands() must take nothing", DoorAction cancel_queued_door_commands(DoorAction) { return DoorAction::UNKNOWN; });
 REJECTS(RestoredAtBootMutableRef, "restored_at_boot() must take maybe_closed by value or const reference", static void restored_at_boot(auto&, bool&) { });
 REJECTS(EndInferredMutableRef, "encoder_end_inferred() must take the state by value or const reference", static void encoder_end_inferred(auto&, DoorState&) { });
-REJECTS(OutputForMutableRef, "has_output_for() must take the action by value or const reference", static bool has_output_for(DoorAction&) { return false; });
 REJECTS(MultiPressMutableRef, "multi_press() must take the command by value or const reference", static bool multi_press(auto&, DoorAction&, DoorAction) { return false; });
 REJECTS(MultiPressPressMutableRef, "multi_press() must take the press by value or const reference", static bool multi_press(auto&, DoorAction, DoorAction&) { return false; });
 REJECTS(MovePressReversesMutableRef, "move_press_reverses() must take delta by value or const reference", static bool move_press_reverses(auto&, float&, float) { return false; });

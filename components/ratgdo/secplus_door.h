@@ -23,8 +23,6 @@ struct SecplusSharedHooks {
     static void encoder_direction_reported(Door& door, DoorState state);
     // The opener reports a door that stopped mid-travel
     static constexpr bool REPORTS_STOPS = true;
-    // No OPEN or CLOSE input of its own: a press is a toggle byte or a packet
-    static constexpr bool has_output_for(DoorAction) { return false; }
     // A brief beam break is not looked for: the opener reports the reversal it causes
     static constexpr bool beam_break(uint32_t, uint32_t, bool) { return false; }
     // The wrong-direction correction is dry contact's

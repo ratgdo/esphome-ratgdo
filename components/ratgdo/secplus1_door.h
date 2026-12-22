@@ -10,8 +10,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <type_traits>
-#include <utility>
 
 namespace esphome::ratgdo::secplus1 {
 
@@ -31,6 +29,13 @@ ENUM_SPARSE(CommandType, uint8_t,
 struct RxCommand {
     CommandType req { CommandType::UNKNOWN };
     uint8_t resp { 0 };
+};
+
+// The door press in the transmit queue; one CANCELLED is dropped instead of sent
+enum class DoorPress : uint8_t {
+    NONE,
+    QUEUED,
+    CANCELLED,
 };
 
 enum class WallPanelEmulationState : uint8_t {
@@ -72,7 +77,8 @@ class Secplus1Door : public SecplusSharedHooks {
 public:
     void door_action(DoorAction action);
     void light_action(LightAction action);
-    // None waits here: a toggle sequence is dropped where it is stale
+    // Not called off here: a Stop before CLOSING is confirmed needs the Open's waiting toggle to stop
+    // the door. A Close calls it off, in door_action() or door_press_skipped()
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     void drop_sequence();
 
@@ -87,8 +93,8 @@ public:
         }
     }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-    // door_action() works out a Close's toggles itself: no TOGGLE fallback without obstruction sensors
-    static constexpr bool has_output_for(DoorAction action) { return action == DoorAction::CLOSE; }
+    // door_action() works out a Close's toggles itself
+    static constexpr bool closes_without_sensors() { return true; }
     static constexpr bool REPORTS_PRESS_SENT = false;
     // The STOP went out before DoorControl queues what waits
     static constexpr bool STOP_WAIT_FROM_SEND = false;
@@ -162,7 +168,7 @@ public:
     bool send_cancelled(CommandType cmd)
     {
         return (cmd == CommandType::TOGGLE_LIGHT_PRESS && this->light_.press_cancelled)
-            || (cmd == CommandType::TOGGLE_DOOR_PRESS && this->door_press_.cancelled);
+            || (cmd == CommandType::TOGGLE_DOOR_PRESS && this->door_press_ == DoorPress::CANCELLED);
     }
     // From loop(): ends the light byte timing once its settle window has passed
     void light_loop()
@@ -177,18 +183,7 @@ public:
     // expiry replaces the first's (same timeout ID). The callback runs before the expiry check so
     // that a callback which registers the next one keeps its expiry; it is only cancelled when
     // nothing new was queued.
-    template <typename F>
-    void on_door_state(F&& callback)
-    {
-        using Cb = std::decay_t<F>;
-        this->host_()->on_door_state_([this, cb = Cb(std::forward<F>(callback))](DoorState s) {
-            cb(s);
-            if (!this->host_()->on_door_state_.count()) {
-                this->cancel_door_state_expiry();
-            }
-        });
-        this->set_door_state_expiry();
-    }
+    void on_door_state(void (*next)(Secplus1Door&, DoorState));
 
 protected:
     // What the beam pin and the opener's answer say together
@@ -201,10 +196,14 @@ protected:
     // Calls off a door press that has not gone out; true when there was one
     bool cancel_door_press_()
     {
-        this->door_press_.cancelled = this->door_press_.queued;
-        return this->door_press_.cancelled;
+        if (this->door_press_ == DoorPress::NONE) {
+            return false;
+        }
+        this->door_press_ = DoorPress::CANCELLED;
+        return true;
     }
-    // The toggle that closes the door from door_state, or stops it first; none if it is closing
+    // The toggle that closes the door from door_state, or stops it first; none if it is closing,
+    // closed or unknown
     void close_from_(DoorState door_state);
     void close_at_next_report_();
     // A QUERY_DOOR_STATUS response from the opener
@@ -237,10 +236,7 @@ protected:
         // since cannot wrap back into the spacing or settle window ~49.7 days later
         uint8_t timing : 1;
     } light_ { };
-    struct {
-        uint8_t queued : 1; // a door press waits in the transmit queue
-        uint8_t cancelled : 1; // that press is dropped instead of sent
-    } door_press_ { };
+    DoorPress door_press_ { DoorPress::NONE };
 };
 
 } // namespace esphome::ratgdo::secplus1

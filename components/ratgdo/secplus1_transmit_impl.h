@@ -52,7 +52,7 @@ optional<CommandType> Secplus1Transmit<Host>::pop_pending_tx()
 template <typename Host>
 bool Secplus1Transmit<Host>::do_transmit_if_pending()
 {
-    // The emulation's slot timer can run before loop() has dropped a cancelled light press
+    // The emulation's slot timer can run before loop() has dropped a cancelled press
     this->drop_cancelled_();
     auto cmd = this->host_()->pop_pending_tx();
     if (!cmd || !this->host_()->on_send(cmd.value())) {
