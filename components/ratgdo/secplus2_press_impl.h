@@ -55,7 +55,7 @@ bool Secplus2Door<Host>::press_unanswered(Door& door)
 
 template <typename Host>
 template <typename Door>
-bool Secplus2Door<Host>::stop_unanswered(Door& door, DoorPending next)
+bool Secplus2Door<Host>::turn_after_unanswered_stop(Door& door, DoorPending next)
 {
     if (next != DoorPending::OPEN || *door.door_state != DoorState::CLOSING) {
         return false;

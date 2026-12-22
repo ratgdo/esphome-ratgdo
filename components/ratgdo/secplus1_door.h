@@ -104,7 +104,7 @@ public:
     static void restored_at_boot(Door&, bool) { }
     // The STOP was a toggle already: no other press to try
     template <typename Door>
-    static constexpr bool stop_unanswered(Door&, DoorPending) { return false; }
+    static constexpr bool turn_after_unanswered_stop(Door&, DoorPending) { return false; }
     template <typename Door>
     static void encoder_step(Door&, int16_t) { }
     // The polls read the state again anyway

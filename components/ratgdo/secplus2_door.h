@@ -93,7 +93,7 @@ public:
     // waited goes out as a TOGGLE, which turns a closing door around. One that did stop, its report
     // late or lost, opens on it as well, as it closed last
     template <typename Door>
-    static bool stop_unanswered(Door& door, DoorPending next);
+    static bool turn_after_unanswered_stop(Door& door, DoorPending next);
     // The status is read CONFIRM_STATE_MS later, unless a report comes first
     template <typename Door>
     static void encoder_end_inferred(Door& door, DoorState state);
