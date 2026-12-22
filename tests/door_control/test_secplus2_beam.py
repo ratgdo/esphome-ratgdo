@@ -70,6 +70,14 @@ def test_a_value_not_known_leaves_the_status_bit_in_use(
     assert sp2.obstruction == ("OBSTRUCTED" if obstructed else "CLEAR"), sp2.trace(m)
 
 
+def test_a_value_not_known_after_a_break_changes_nothing(sp2: Door) -> None:
+    sp2.beam(BROKEN)
+    m = sp2.mark()
+    sp2.beam(UNDECODED).sp2_status("OPEN")
+    assert sp2.obstructions(m) == [], sp2.trace(m)
+    assert sp2.obstruction == "OBSTRUCTED"
+
+
 def test_a_wired_beam_sensor_goes_first(sp2: Door) -> None:
     sp2.pin(False)
     m = sp2.mark()
