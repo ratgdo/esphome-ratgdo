@@ -29,24 +29,8 @@ ENUM_SPARSE(CommandType, uint8_t,
     (UNKNOWN, 0xFF), )
 
 struct RxCommand {
-    CommandType req;
-    uint8_t resp;
-
-    RxCommand()
-        : req(CommandType::UNKNOWN)
-        , resp(0)
-    {
-    }
-    RxCommand(CommandType req_)
-        : req(req_)
-        , resp(0)
-    {
-    }
-    RxCommand(CommandType req_, uint8_t resp_ = 0)
-        : req(req_)
-        , resp(resp_)
-    {
-    }
+    CommandType req { CommandType::UNKNOWN };
+    uint8_t resp { 0 };
 };
 
 enum class WallPanelEmulationState : uint8_t {
@@ -88,29 +72,26 @@ class Secplus1Door : public SecplusSharedHooks {
 public:
     void door_action(DoorAction action);
     void light_action(LightAction action);
-    // DoorControl calls off a door command not yet sent; none waits here (a toggle sequence is dropped
-    // where it is stale)
+    // None waits here: a toggle sequence is dropped where it is stale
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     void drop_sequence();
 
-    // DoorControl hooks: what DoorControl's shared code asks the protocol (door_control.h)
-    // A press that sends nothing: drop a toggle sequence still under way
+    // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
+    // here say why this protocol's answer differs
+    // A toggle sequence may still be under way
     void door_press_skipped() { this->drop_sequence(); }
-    // A Close goes out as close_action_() picks it, CLOSE or the TOGGLE fallback
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-    // Nothing reports a press as it goes out: DoorControl takes it as sent once queued
     static constexpr bool REPORTS_PRESS_SENT = false;
-    // The wait behind a STOP starts when DoorControl queues what waits (the STOP went out first)
+    // The STOP went out before DoorControl queues what waits
     static constexpr bool STOP_WAIT_FROM_SEND = false;
-    // How long: a moving door reports its state every 200 to 400 ms, which leaves ample margin
+    // A moving door reports its state every 200 to 400 ms, which leaves ample margin
     static constexpr uint32_t STOP_ANSWER_WAIT_MS = 2000;
-    // No press is matched to the report that answers it: DoorControl acts on the reported state
+    // No press is matched to the report that answers it
     template <typename Door>
     static constexpr bool press_unanswered(Door&) { return false; }
     template <typename Door>
     static DoorState door_state_ahead(Door& door) { return *door.door_state; }
-    // The opener reports CLOSED at the closed limit: its state is shown as it is, and no mark is
-    // kept of whether the door left it
+    // The opener reports CLOSED at the closed limit: nothing to correct
     template <typename Door>
     static DoorState door_state_received(Door& door, DoorState reported, bool from_opener)
     {
@@ -123,7 +104,7 @@ public:
     static void restored_at_boot(Door&, bool) { }
     template <typename Door>
     static void encoder_step(Door&, int16_t) { }
-    // Nothing to read back after an end only the encoder shows
+    // The polls read the state again anyway
     template <typename Door>
     static void encoder_end_inferred(Door&, DoorState) { }
     // The encoder direction the opener's reports teach (door_state_changing(), secplus_door.h) is
@@ -133,10 +114,9 @@ public:
     // The hooks Security+ 1.0 and 2.0 answer alike: SecplusSharedHooks (secplus_door.h)
     // Security+ 1.0 shows OBSTRUCTED when the beam pin or the opener's fresh answer to the wall
     // panel's 0x39 poll says so, CLEAR when both clear (secplus1_obstruction_impl.h)
-    // On every obstruction check, a pin reading or not: the opener's answer ages out
+    // The opener's answer ages out
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE obstruction_checked(Door& door, uint32_t now);
-    // A pin reading: what it and the opener's answer say together
     template <typename Door>
     static inline ObstructionState ESPHOME_ALWAYS_INLINE pin_obstruction_state(Door& door, bool obstructed);
 

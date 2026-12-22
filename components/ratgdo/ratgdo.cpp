@@ -558,8 +558,6 @@ void RATGDOComponent::set_ttc_limit_option(size_t index)
 }
 #endif // PROTOCOL_SECPLUSV2
 
-// Subscribe implementations are now templates in ratgdo.h
-
 #ifdef PROTOCOL_DRYCONTACT
 void RATGDOComponent::set_dry_contact_open_sensor(
     esphome::binary_sensor::BinarySensor* dry_contact_open_sensor)

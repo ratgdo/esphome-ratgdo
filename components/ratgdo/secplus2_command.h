@@ -43,9 +43,6 @@ ENUM_SPARSE(CommandType, uint16_t,
     (OPENINGS, 0x48c), // openings = (byte1<<8)+byte2
 )
 
-inline bool operator==(const uint16_t cmd_i, const CommandType& cmd_e) { return cmd_i == static_cast<uint16_t>(cmd_e); }
-inline bool operator==(const CommandType& cmd_e, const uint16_t cmd_i) { return cmd_i == static_cast<uint16_t>(cmd_e); }
-
 // Four bytes, as on the wire: a 12-bit command type and a 4-bit nibble, then byte1 and byte2
 struct Command {
     uint8_t byte1 { 0 };

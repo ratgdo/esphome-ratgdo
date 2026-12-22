@@ -48,35 +48,33 @@ public:
     {
         this->state_command_(CommandType::LOCK, static_cast<uint8_t>(action), static_cast<uint8_t>(*this->parent_()->lock_state));
     }
-    // Drops the door command not yet sent: which it was, or UNKNOWN
+    // The press still in the queue
     DoorAction cancel_queued_door_commands();
 
-    // DoorControl hooks: what DoorControl's shared code asks the protocol (door_control.h)
-    // A press that sends nothing leaves nothing under way to drop
+    // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
+    // here say why this protocol's answer differs
+    // Nothing is left under way to drop
     void door_press_skipped() { }
-    // A Close is queued as CLOSE, and door_press_due() picks its TOGGLE fallback as it goes out
+    // A Close can wait in the queue while the door moves: door_press_due() picks the fallback as it
+    // goes out
     static constexpr bool CLOSE_FALLBACK_AS_SENT = true;
-    // door_press_sent() tells DoorControl when a press goes out (door_sent_())
+    // In door_press_sent()
     static constexpr bool REPORTS_PRESS_SENT = true;
-    // The wait behind a STOP starts when the STOP goes out (door_press_sent()): a busy line can hold it
+    // A busy line can hold the STOP
     static constexpr bool STOP_WAIT_FROM_SEND = true;
     // How long a press counts as unanswered: a press and a STOP behind it take up to 2.2 s
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
-    // How long what waits behind a STOP waits for the door to rest: past the STOP's answer window
+    // Past the STOP's answer window
     static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
-    // Each press sent is matched to the report that answers it (definitions in secplus2_press_impl.h,
-    // compiled with DoorControl's by ratgdo.cpp). A door press, STOP included, sent at most
-    // PRESS_ANSWER_WAIT_MS ago that no report answered yet
+    // Each press sent, STOP included, is matched to the report that answers it (definitions in
+    // secplus2_press_impl.h, compiled with DoorControl's by ratgdo.cpp)
     template <typename Door>
     static bool press_unanswered(Door& door);
-    // The door state DoorControl acts on: an unanswered press's direction goes ahead of the report
     template <typename Door>
     static inline DoorState ESPHOME_ALWAYS_INLINE door_state_ahead(Door& door);
-    // A door state arrived (from_opener false: the encoder count's): a pending read of an end only
-    // the encoder showed is called off, and the opener's own report may answer the last press. Returns
-    // the state to show: an opener stopped at the closed limit before its motor started answers
-    // STOPPED there until the next press, shown as CLOSED while the door was not seen leaving it
-    // (closed_mark)
+    // An opener stopped at the closed limit before its motor started answers STOPPED there until the
+    // next press, shown as CLOSED while the door was not seen leaving it (closed_mark). Any state calls
+    // off the read encoder_end_inferred() set
     template <typename Door>
     static inline DoorState ESPHOME_ALWAYS_INLINE door_state_received(Door& door, DoorState door_state, bool from_opener);
     // A door that may be at the closed end is taken as not seen leaving CLOSED: an opener stopped at
@@ -92,8 +90,7 @@ public:
     // An encoder count off the closed end shows that the door left CLOSED
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE encoder_step(Door& door, int16_t steps);
-    // On encoder boards, an end the encoder shows that the opener did not report: the status is
-    // read CONFIRM_STATE_MS later, unless a report comes first
+    // The status is read CONFIRM_STATE_MS later, unless a report comes first
     template <typename Door>
     static void encoder_end_inferred(Door& door, DoorState state);
     // Long enough for the opener's answer to a query, or its own report, to land first
@@ -104,7 +101,7 @@ public:
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE encoder_direction_learned(Door& door, bool flipped);
     // The hooks Security+ 1.0 and 2.0 answer alike: SecplusSharedHooks (secplus_door.h)
-    // A beam pin reading is shown as it is: no other source counts with it, and none ages out
+    // The pin counts alone once detected: shown as it is, and none ages out
     template <typename Door>
     static void obstruction_checked(Door&, uint32_t) { }
     template <typename Door>

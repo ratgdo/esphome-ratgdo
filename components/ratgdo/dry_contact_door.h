@@ -31,19 +31,15 @@ public:
     // and goes out as a press of its own once the line has been low PRESS_RELEASE_MS. The last
     // action to wait is the one sent
     void door_action(DoorAction action);
-    // DoorControl calls off the action waiting for the press before it, if any, and is told
-    // (door_command_removed()) so it stops expecting it; returns the action called off. An Open or
-    // Close waiting to run again (start_multi_press_()) goes too, and is not returned: its first
-    // press went out
+    // The action waiting for the press before it. An Open or Close waiting to run again
+    // (start_multi_press_()) goes too, and is not returned: its first press went out
     DoorAction cancel_queued_door_commands();
     void set_open_limit(bool state) { this->set_limit_(true, state); }
     void set_close_limit(bool state) { this->set_limit_(false, state); }
     void send_door_state();
-    // Whether an obstruction check (pulses counted over elapsed_ms; awake: the sensor has not read
-    // asleep for the last ASLEEP_SETTLE_MS) is a brief beam break, see dry_contact_door_impl.h
+    // Against the learned pulse rate, see dry_contact_door_impl.h
     bool beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake);
-    // Whether OPEN or CLOSE drives an opener input of its own (discrete_controls); otherwise it is
-    // a press of the single button, which a stopped opener answers by reversing its last move.
+    // With discrete_controls; a stopped opener answers the single button by reversing its last move.
     // The board's discrete outputs are configured either way, so a pin alone does not say
     bool has_output_for(DoorAction action)
     {
@@ -52,29 +48,26 @@ public:
                 || (action == DoorAction::CLOSE && this->host_()->discrete_close_pin_ != nullptr));
     }
 
-    // DoorControl hooks: what DoorControl's shared code asks the protocol (door_control.h)
-    // A press that sends nothing leaves nothing under way to drop
+    // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
+    // here say why this protocol's answer differs
+    // Nothing is left under way to drop
     void door_press_skipped() { }
-    // A Close goes out as close_action_() picks it: the close output, CLOSE or the TOGGLE fallback
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-    // DryContact calls door_press_out() when a press goes out
+    // In door_press_out(): a press can wait for the one before it
     static constexpr bool REPORTS_PRESS_SENT = true;
-    // The wait behind a STOP starts when DoorControl queues what waits
     static constexpr bool STOP_WAIT_FROM_SEND = false;
-    // How long: the STOP pulse has settled by then
+    // The STOP pulse has settled by then
     static constexpr uint32_t STOP_ANSWER_WAIT_MS = 2000;
     // With an encoder there are no limit switches: its count is the only door state source
     static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = ENCODER_FITTED;
-    // ... and its stopped watchdog reports a door that stopped mid-travel. Without one, limit
-    // switches report only the ends: DoorControl takes the door as stopped when the wait behind a
-    // STOP ends
+    // ... and its stopped watchdog reports a stop mid-travel. Limit switches report only the ends
     static constexpr bool REPORTS_STOPS = ENCODER_FITTED;
-    // No press is matched to the report that answers it: DoorControl acts on the reported state
+    // No press is matched to the report that answers it
     template <typename Door>
     static constexpr bool press_unanswered(Door&) { return false; }
     template <typename Door>
     static DoorState door_state_ahead(Door& door) { return *door.door_state; }
-    // The closed limit or the encoder shows CLOSED: no mark is kept of whether the door left it
+    // The closed limit or the encoder shows CLOSED: nothing to correct
     template <typename Door>
     static DoorState door_state_received(Door&, DoorState reported, bool) { return reported; }
     template <typename Door>
@@ -85,8 +78,7 @@ public:
     template <typename Door>
     static void encoder_end_inferred(Door&, DoorState) { }
     // Without an encoder nothing shows what a press does, so the press is planned from the last
-    // state (definitions in dry_contact_presses_impl.h, compiled with DoorControl's by ratgdo.cpp).
-    // An Open or a Close that takes more than one press: true when the presses are under way
+    // state (definitions in dry_contact_presses_impl.h, compiled with DoorControl's by ratgdo.cpp)
     template <typename Door>
     static inline bool ESPHOME_ALWAYS_INLINE multi_press(Door& door, DoorAction command, DoorAction press)
     {
@@ -96,8 +88,7 @@ public:
             return start_multi_press_(door, command, press);
         }
     }
-    // A move to a position (delta from where the door is) whose press would send a door stopped
-    // mid-travel the other way: not sent
+    // One button reverses a door stopped mid-travel
     template <typename Door>
     static inline bool ESPHOME_ALWAYS_INLINE move_press_reverses(Door& door, float delta, float position)
     {
@@ -109,9 +100,7 @@ public:
         }
         return false;
     }
-    // A STOP that went out at once and reversed the door (its state no longer `before`): nothing
-    // comes to rest for a command to wait behind (door_press_out() drops one waiting behind a STOP
-    // sent later)
+    // For a STOP that went out at once: door_press_out() drops what waits behind one sent later
     template <typename Door>
     static inline bool ESPHOME_ALWAYS_INLINE stop_press_reversed(Door& door, DoorState before, DoorPending next)
     {
@@ -125,7 +114,7 @@ public:
         }
         return false;
     }
-    // The way a command means the door to go, for the correction below
+    // Kept for the correction below
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE direction_intended(Door& door, int8_t dir)
     {
@@ -135,25 +124,19 @@ public:
     }
     static constexpr bool CORRECTS_DIRECTION = ENCODER_FITTED && ENC_DIRECTION_CORRECTION_ENABLED;
     // The wrong-direction correction: with one button the opener picks the way, so a door that goes
-    // the other way from the command is stopped and the command sent again. An Open or a Close while
-    // the door already moves its way: the direction to correct to
+    // the other way from the command is stopped and the command sent again
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE correction_dir_set(Door& door, DoorPending next);
-    // An Open or a Close (next) while the correction waits to stop a door going that way: true when
-    // it was called off instead
     template <typename Door>
     static bool correction_goes_way(Door& door, DoorPending next, DoorAction cancelled);
-    // The pending action was dropped: the correction's STOP goes with it
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE correction_called_off(Door& door);
-    // The encoder shows the door moving: stop it if it goes the wrong way, and send the command again
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE correct_direction(Door& door, DoorState in_motion);
-    // The door stopped with a Close waiting behind the STOP: true when this sent the Close
+    // With an encoder, a plain CLOSE: the same button pulse as a toggle
     template <typename Door>
     static inline bool ESPHOME_ALWAYS_INLINE close_after_stop(Door& door);
-    // A Toggle sent with an action pending: true when this dealt with it (DoorControl otherwise
-    // drops it)
+    // A Toggle behind a STOP is a press of its own here
     template <typename Door>
     static inline bool ESPHOME_ALWAYS_INLINE toggle_pending(Door& door);
     // Without an encoder, the direction the door stopped from: the next press reverses it
@@ -168,7 +151,7 @@ public:
             }
         }
     }
-    // A beam pin reading is shown as it is: no other source counts with it, and none ages out
+    // The pin is the only source: shown as it is, and none ages out
     template <typename Door>
     static void obstruction_checked(Door&, uint32_t) { }
     template <typename Door>

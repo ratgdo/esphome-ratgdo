@@ -266,11 +266,7 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
             // A queued byte took the poll's slot: the polls come a slot later
             this->poll_slot_taken(*this->parent_());
         } else {
-#ifdef USE_ESP8266
             this->host_()->transmit_byte(progmem_read_byte(&secplus1_states[index]));
-#else
-            this->host_()->transmit_byte(secplus1_states[index]);
-#endif
             index += 1;
             if (index == 18) {
                 index = 15;
