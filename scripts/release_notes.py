@@ -99,7 +99,7 @@ def add_pull_requests(changes: list[Change], pulls: dict[str, dict]) -> list[Cha
     result = []
     for change in changes:
         pull = pulls.get(change.number)
-        if pull is None:
+        if not pull:
             result.append(change)
             continue
         # A deleted account has no author
@@ -167,14 +167,15 @@ def changes_since(previous: str | None, sha: str) -> list[Change]:
 def pull_requests(numbers: list[str]) -> dict[str, dict]:
     """Return the author and labels of each pull request, by its number.
 
-    Asks for each one by number: a search for merged pull requests leaves some out.
+    Asks for each one by number: a search for merged pull requests leaves some out. The number at
+    the end of a direct commit may be an issue's; its answer is empty.
     """
     owner, name = REPO.split("/")
     pulls = {}
     for start in range(0, len(numbers), BATCH):
         fields = " ".join(
-            f"pr{number}: pullRequest(number: {number})"
-            " { author { login __typename } labels(first: 20) { nodes { name } } }"
+            f"pr{number}: issueOrPullRequest(number: {number}) {{ ... on PullRequest"
+            " { author { login __typename } labels(first: 20) { nodes { name } } } }"
             for number in numbers[start : start + BATCH]
         )
         query = f'{{ repository(owner: "{owner}", name: "{name}") {{ {fields} }} }}'

@@ -82,6 +82,11 @@ def test_a_direct_commit_shows_its_hash() -> None:
     assert commit.line == "- 01234567 - Fix a typo"
 
 
+def test_an_issue_number_adds_no_author() -> None:
+    commit = Change("0123456789", "Fix a typo (#7)", DOCS)
+    assert release_notes.add_pull_requests([commit], {"7": {}}) == [commit]
+
+
 def test_a_rebuild_says_nothing_changed() -> None:
     notes = render([], "v1", 2, "abc")
     assert "No code changes" in notes
