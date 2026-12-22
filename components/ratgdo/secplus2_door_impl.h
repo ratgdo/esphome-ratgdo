@@ -280,7 +280,6 @@ template <typename Host>
 void Secplus2Door<Host>::beam_received(uint8_t value)
 {
     if (value != BEAM_CLEAR && value != BEAM_BROKEN) {
-        ESP_LOGD(TAG, "Beam state 0x%02X is not known", value);
         return;
     }
     this->door_flags_.beam_reported = true;
