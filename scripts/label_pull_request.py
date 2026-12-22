@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Label a pull request with the "Type of change" ticked in its description."""
 
+import argparse
+from datetime import UTC, datetime
 import json
+import math
 import re
 import subprocess
-import sys
 
 REPO = "ratgdo/esphome-ratgdo"
 
@@ -39,30 +41,58 @@ def api(path: str, *args: str) -> str:
     return subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True).stdout
 
 
-def main(number: int) -> str | None:
-    """Label the pull request; return what is wrong with its description, if anything."""
-    # Read now, not from the event: the description may have changed since
-    pull = json.loads(api(f"pulls/{number}"))
-    if pull["user"]["type"] == "Bot":
+def problem_with(ticked: list[str]) -> str | None:
+    """Return what the author has to change, None when exactly one type is ticked."""
+    if len(ticked) == 1:
         return None
+    if not ticked:
+        return 'Tick one "Type of change" from the pull request template in the description'
+    return f'Tick only one "Type of change" in the description, not {", ".join(ticked)}'
+
+
+def label(pull: dict) -> str:
+    """Give a pull request the label of its type, and set and return the status of its newest commit."""
     ticked = ticked_types(pull["body"] or "")
-    current = {label["name"] for label in pull["labels"]}
-    # Two ticks say no more than none: no type label then
-    wanted = set(ticked) if len(ticked) == 1 else set()
-    for name in sorted(current.intersection(TYPES) - wanted):
-        api(f"issues/{number}/labels/{name}", "--method=DELETE")
-    if not wanted:
-        found = f"found {', '.join(ticked)}" if ticked else "none is ticked"
-        return (
-            'Tick exactly one "Type of change" in the description of the pull request'
-            f" ({found}). The list is in .github/PULL_REQUEST_TEMPLATE.md"
-        )
-    if not wanted <= current:
-        api(f"issues/{number}/labels", "-f", f"labels[]={ticked[0]}")
-    return None
+    is_bot = pull["user"]["type"] == "Bot"
+    problem = None if is_bot else problem_with(ticked)
+    description = "Not needed from a bot" if is_bot else problem or ticked[0]
+    if not is_bot:
+        labels = f"issues/{pull['number']}/labels"
+        current = {item["name"] for item in pull["labels"]}
+        # Two ticks say no more than none: no type label then
+        wanted = set() if problem else set(ticked)
+        for name in sorted(current.intersection(TYPES) - wanted):
+            api(f"{labels}/{name}", "--method=DELETE")
+        for name in wanted - current:
+            api(labels, "-f", f"labels[]={name}")
+    api(
+        f"statuses/{pull['head']['sha']}",
+        "-f",
+        "context=Type of change",
+        "-f",
+        f"state={'failure' if problem else 'success'}",
+        "-f",
+        f"description={description}",
+    )
+    return description
+
+
+def main(head: str | None = None, updated_hours: float = math.inf) -> None:
+    """Label the open pull requests: one branch's (owner:branch), or those updated lately."""
+    # Read now, not from the event: the description may have changed since
+    args = ["--method=GET", "--paginate", "-f", "state=open", "-F", "per_page=100"]
+    if head:
+        args += ["-f", f"head={head}"]
+    now = datetime.now(UTC)
+    for pull in json.loads(api("pulls", *args)):
+        age = now - datetime.fromisoformat(pull["updated_at"])
+        if age.total_seconds() <= updated_hours * 3600:
+            print(f"#{pull['number']}: {label(pull)}")
 
 
 if __name__ == "__main__":
-    if problem := main(int(sys.argv[1])):
-        print(f"::error::{problem}")
-        sys.exit(1)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--head", help="only the pull requests from owner:branch")
+    parser.add_argument("--updated-hours", type=float, default=math.inf)
+    options = parser.parse_args()
+    main(options.head, options.updated_hours)
