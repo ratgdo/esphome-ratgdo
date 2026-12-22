@@ -44,7 +44,7 @@ void RATGDOOutput::on_door_action_delayed(DoorActionDelayed state)
 
 void RATGDOOutput::play()
 {
-    this->beeper_->play(this->rtttlSong_);
+    this->beeper_->play(this->song_);
 }
 
 void RATGDOOutput::finished_playback()
@@ -62,14 +62,7 @@ void RATGDOOutput::finished_playback()
 
 void RATGDOOutput::dump_config()
 {
-    if (this->output_type_ == OutputType::RATGDO_BEEPER) {
-        ESP_LOGCONFIG(TAG, "  Type: Beeper");
-    }
-}
-
-void RATGDOOutput::set_output_type(OutputType output_type_)
-{
-    this->output_type_ = output_type_;
+    ESP_LOGCONFIG(TAG, "  Type: Beeper");
 }
 
 } // namespace esphome::ratgdo

@@ -5,7 +5,7 @@
 //
 // Besides Host, the code uses the names from outside it that door_control_impl.h lists. Through Host it
 // also calls ESPHome-shaped members: encoder_sensor_->publish_state(), encoder_pref_,
-// set_timeout() and cancel_timeout(). It makes that preference with global_preferences and fnv1_hash().
+// set_timeout() and cancel_timeout(). It makes that preference with global_preferences and fnv1_hash_extend().
 #if defined(RATGDO_DOOR_ENCODER_IMPL) && defined(RATGDO_USE_ENCODER)
 
 #include "door_control.h"
@@ -27,7 +27,11 @@ static constexpr int16_t ENC_MOTION_MIN_STEPS = 2;
 // Each call takes a slot of its own on ESP8266
 static ESPPreferenceObject make_encoder_preference()
 {
-    return global_preferences->make_preference<RATGDOEncoderSettings>(fnv1_hash("ratgdo_encoder"));
+    // fnv1_hash() of the name, at compile time so that ESP8266 keeps no copy of it in RAM. The assert guards the
+    // key: with another one the saved calibration is lost
+    static constexpr uint32_t KEY = fnv1_hash_extend(FNV1_OFFSET_BASIS, "ratgdo_encoder");
+    static_assert(KEY == 0x5695e3f7);
+    return global_preferences->make_preference<RATGDOEncoderSettings>(KEY);
 }
 
 template <typename Host>

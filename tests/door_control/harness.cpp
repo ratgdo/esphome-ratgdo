@@ -1371,7 +1371,7 @@ uint32_t pr_word(int at) { return esphome::preferences_stub.words[at]; }
 static esphome::ESPPreferenceObject g_other_value;
 uint32_t pr_other_value()
 {
-    g_other_value = esphome::global_preferences->make_preference<uint32_t>(esphome::fnv1_hash("other"));
+    g_other_value = esphome::global_preferences->make_preference<uint32_t>(esphome::fnv1_hash_extend(esphome::FNV1_OFFSET_BASIS, "other"));
     uint32_t value = 0;
     g_other_value.load(&value);
     return value;
