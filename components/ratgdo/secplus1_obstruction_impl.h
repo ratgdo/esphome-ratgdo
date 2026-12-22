@@ -16,7 +16,11 @@ template <typename Host>
 template <typename Door>
 void Secplus1Door<Host>::obstruction_checked(Door& door, uint32_t now)
 {
-    age_opener_obstruction_(door, now);
+    // The opener's answer ages out once its polls stop. 16 bits wrap after 65 s; checked every
+    // OBSTRUCTION_CHECK_PERIOD, long before
+    if (door.flags_.obstruction_opener && static_cast<uint16_t>(now - door.obstruction_opener_ms_) >= OPENER_FRESH_MS) {
+        drop_opener_obstruction(door);
+    }
 }
 
 template <typename Host>
@@ -33,21 +37,8 @@ void Secplus1Door<Host>::opener_obstruction(Door& door, ObstructionState obstruc
 {
     door.flags_.obstruction_opener = obstruction_state == ObstructionState::OBSTRUCTED;
     door.obstruction_opener_ms_ = static_cast<uint16_t>(millis());
-    if (!door.flags_.obstruction_sensor_detected) {
-        door.received(obstruction_state);
-    }
+    door.received(obstruction_state); // shown only until the pin is detected
     publish_obstruction_sources_(door);
-}
-
-template <typename Host>
-template <typename Door>
-void Secplus1Door<Host>::age_opener_obstruction_(Door& door, uint32_t now)
-{
-    // 16 bits wrap after 65 s; checked every OBSTRUCTION_CHECK_PERIOD, long before
-    if (door.flags_.obstruction_opener && static_cast<uint16_t>(now - door.obstruction_opener_ms_) >= OPENER_FRESH_MS) {
-        door.flags_.obstruction_opener = false;
-        publish_obstruction_sources_(door);
-    }
 }
 
 template <typename Host>

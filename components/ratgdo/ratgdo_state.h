@@ -137,6 +137,8 @@ struct Openings {
     uint8_t flag;
 };
 
+// A paired device count until the opener reports one
+const uint8_t PAIRED_DEVICES_UNKNOWN = 0xFF;
 struct PairedDeviceCount {
     PairedDevice kind;
     uint8_t count;

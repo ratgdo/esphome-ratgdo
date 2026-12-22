@@ -9,7 +9,6 @@
 #include "esphome/core/gpio.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
-#include "esphome/core/scheduler.h"
 
 extern "C" {
 #include "secplus.h"
@@ -21,11 +20,9 @@ using namespace scheduler_ids;
 
 ESPHOME_LOG_TAG(TAG, "ratgdo_secplus2");
 
-void Secplus2::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
+void Secplus2::setup(RATGDOComponent* ratgdo, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
 {
     this->ratgdo_ = ratgdo;
-    this->scheduler_ = scheduler;
-    this->tx_pin_ = tx_pin;
     this->rx_pin_ = rx_pin;
 
 #ifdef USE_ESP8266
@@ -34,7 +31,6 @@ void Secplus2::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIO
     this->uart_.begin(9600, RATGDO_UART_8N1, rx_pin->get_pin(), tx_pin->get_pin(), true);
 #endif
 
-    this->traits_.set_features(Traits::all());
     this->last_status_ms_ = this->loop_time();
     this->start_status_watchdog();
 }
@@ -83,13 +79,13 @@ void Secplus2::sync_helper()
         }
         this->sync_tries_++;
         // Capture only this so the callback stays within the scheduler's inline storage
-        this->scheduler_->set_timeout(this->ratgdo_, TIMEOUT_SYNC, this->sync_delay_, [this]() { this->sync_helper(); });
+        this->ratgdo_->set_timeout(TIMEOUT_SYNC, this->sync_delay_, [this]() { this->sync_helper(); });
     };
 }
 
 void Secplus2::sync()
 {
-    this->scheduler_->cancel_timeout(this->ratgdo_, TIMEOUT_SYNC);
+    this->ratgdo_->cancel_timeout(TIMEOUT_SYNC);
     this->sync_start_ = millis();
     this->sync_delay_ = 500;
     this->sync_tries_ = 0;
@@ -109,107 +105,6 @@ void Secplus2::start_status_watchdog()
             this->last_status_ms_ = now;
         }
     });
-}
-
-Result Secplus2::call(Args args)
-{
-    using Tag = Args::Tag;
-    if (args.tag == Tag::query_status) {
-        this->query_status();
-    } else if (args.tag == Tag::query_openings) {
-        this->query_openings();
-    } else if (args.tag == Tag::get_rolling_code_counter) {
-        return Result(RollingCodeCounter { std::addressof(this->rolling_code_counter_) });
-    } else if (args.tag == Tag::set_rolling_code_counter) {
-        this->set_rolling_code_counter(args.value.set_rolling_code_counter.counter);
-    } else if (args.tag == Tag::set_client_id) {
-        this->set_client_id(args.value.set_client_id.client_id);
-    } else if (args.tag == Tag::query_paired_devices) {
-        this->query_paired_devices(args.value.query_paired_devices.kind);
-    } else if (args.tag == Tag::query_paired_devices_all) {
-        this->query_paired_devices();
-    } else if (args.tag == Tag::ttc_hold) {
-        this->set_ttc_hold(args.value.ttc_hold.hold);
-    } else if (args.tag == Tag::ttc_set_limit) {
-        this->set_ttc_limit_option(args.value.ttc_set_limit.option);
-    } else if (args.tag == Tag::clear_paired_devices) {
-        this->clear_paired_devices(args.value.clear_paired_devices.kind);
-    } else if (args.tag == Tag::activate_learn) {
-        this->activate_learn();
-    } else if (args.tag == Tag::inactivate_learn) {
-        this->inactivate_learn();
-    }
-    return { };
-}
-
-optional<Command> Secplus2::read_command()
-{
-    if (!this->flags_.rx_reading_msg) {
-        while (this->uart_.available()) {
-            uint8_t ser_byte = this->uart_.read();
-            this->rx_last_read_ = millis();
-
-            if (ser_byte != 0x55 && ser_byte != 0x01 && ser_byte != 0x00) {
-                {
-                    char hex[format_hex_pretty_size(1)];
-                    ESP_LOG1(TAG, "Ignoring byte (%d): %s", this->rx_byte_count_, format_hex_pretty_to(hex, &ser_byte, 1));
-                }
-                this->rx_byte_count_ = 0;
-                continue;
-            }
-            this->rx_msg_start_ = ((this->rx_msg_start_ << 8) | ser_byte) & 0xffffff;
-            this->rx_byte_count_++;
-
-            // if we are at the start of a message, capture the next 16 bytes
-            if (this->rx_msg_start_ == 0x550100) {
-                this->rx_packet_[0] = 0x55;
-                this->rx_packet_[1] = 0x01;
-                this->rx_packet_[2] = 0x00;
-                this->rx_byte_count_ = 3;
-
-                this->flags_.rx_reading_msg = true;
-                break;
-            }
-        }
-    }
-    if (this->flags_.rx_reading_msg) {
-        while (this->uart_.available()) {
-            uint8_t ser_byte = this->uart_.read();
-            this->rx_last_read_ = millis();
-            this->rx_packet_[this->rx_byte_count_] = ser_byte;
-            this->rx_byte_count_++;
-
-            this->rx_msg_start_ = ((this->rx_msg_start_ << 8) | ser_byte) & 0xffffff;
-            if (this->rx_msg_start_ == 0x550100) {
-                ESP_LOGD(TAG, "Sync sequence found mid-packet. Discarding %d bytes and restarting.", this->rx_byte_count_ - 3);
-                this->rx_packet_[0] = 0x55;
-                this->rx_packet_[1] = 0x01;
-                this->rx_packet_[2] = 0x00;
-                this->rx_byte_count_ = 3;
-                continue;
-            }
-
-            // ESP_LOG1(TAG, "Received byte (%d): %02X", this->rx_byte_count_, ser_byte);
-
-            if (this->rx_byte_count_ == PACKET_LENGTH) {
-                this->flags_.rx_reading_msg = false;
-                this->rx_byte_count_ = 0;
-                this->print_packet(LOG_STR("Received packet"), this->rx_packet_);
-                return this->decode_packet(this->rx_packet_);
-            }
-        }
-
-        if (millis() - this->rx_last_read_ > 100) {
-            // if we have a partial packet and it's been over 100ms since last byte was read,
-            // the rest is not coming (a full packet should be received in ~20ms),
-            // discard it so we can read the following packet correctly
-            ESP_LOGW(TAG, "Discard incomplete packet, length: %d", this->rx_byte_count_);
-            this->flags_.rx_reading_msg = false;
-            this->rx_byte_count_ = 0;
-        }
-    }
-
-    return { };
 }
 
 void Secplus2::print_packet(const esphome::LogString* prefix, const WirePacket& packet) const
@@ -319,9 +214,9 @@ void Secplus2::set_rolling_code_counter(uint32_t counter)
     this->rolling_code_counter_ = counter;
 }
 
-void Secplus2::set_client_id(uint64_t client_id)
+void Secplus2::set_client_id(uint32_t client_id)
 {
-    this->client_id_ = static_cast<uint32_t>(client_id);
+    this->client_id_ = client_id;
 }
 
 } // namespace esphome::ratgdo::secplus2
@@ -332,11 +227,15 @@ void Secplus2::set_client_id(uint64_t client_id)
 #include "secplus2_command_queue_impl.h"
 #define RATGDO_SECPLUS2_DOOR_IMPL
 #include "secplus2_door_impl.h"
+// Secplus2's packet reader (secplus2_receive.h)
+#define RATGDO_SECPLUS2_RECEIVE_IMPL
+#include "secplus2_receive_impl.h"
 #define RATGDO_SECPLUS2_TTC_IMPL
 #include "secplus2_ttc_impl.h"
 
 namespace esphome::ratgdo::secplus2 {
 template class Secplus2Door<Secplus2>;
+template class Secplus2Receive<Secplus2>;
 template class Secplus2Ttc<Secplus2>;
 } // namespace esphome::ratgdo::secplus2
 

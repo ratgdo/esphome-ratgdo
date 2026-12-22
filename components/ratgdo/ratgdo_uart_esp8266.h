@@ -31,7 +31,10 @@ public:
 
     void on_shutdown()
     {
-        this->tx_pin_->pin_mode(gpio::FLAG_INPUT);
+        // Hold TX low through the restart: a released pin can float high, which holds the opener's
+        // line low and shuts off the wall control
+        this->tx_pin_->digital_write(this->tx_pin_->is_inverted()); // low on the pin either way
+        this->tx_pin_->pin_mode(gpio::FLAG_OUTPUT);
         this->rx_pin_->pin_mode(gpio::FLAG_INPUT);
     }
 

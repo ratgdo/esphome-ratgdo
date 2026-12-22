@@ -4,8 +4,7 @@
 // (the multi-press Open and Close, a press that would reverse a stopped door) and the press going
 // out, and with an encoder the correction of a door that goes the wrong way. Compiled once, with
 // DoorControl's definitions, by ratgdo.cpp, which defines RATGDO_DRY_CONTACT_PRESSES_IMPL and supplies
-// TAG (the guard keeps them out of ESPHome's main.cpp). The functions that log come after line 95: a
-// log line number above it keeps the long encoding it had in door_control_impl.h.
+// TAG (the guard keeps them out of ESPHome's main.cpp).
 // Door is the RATGDOComponent the press belongs to (the tests' FakeHost), reached as
 // DryContactDoor is its friend.
 
@@ -155,25 +154,6 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
 
 template <typename Host>
 template <typename Door>
-bool DryContactDoor<Host>::stop_wait_on_encoder(Door& door, uint32_t& expiry_ms)
-{
-    if constexpr (ENCODER_FITTED) {
-        if (door.encoder_sensor_ != nullptr) {
-            if (door.door_pending_ != DoorPending::STOP && door.enc_travel_dir_ != 0) {
-                // The stopped watchdog always ends a move, however long the door coasts. With no move
-                // under way (the opener ignored the command) nothing will fire it: keep the expiry
-                door.cancel_timeout(scheduler_ids::TIMEOUT_DOOR_PENDING_EXPIRY);
-                return true;
-            }
-            // Not re-armed by later steps: a door restarted from the wall can be stopped again
-            expiry_ms += door.encoder_stopped_ms_();
-        }
-    }
-    return false;
-}
-
-template <typename Host>
-template <typename Door>
 void DryContactDoor<Host>::correction_dir_set(Door& door, DoorPending next)
 {
     if constexpr (CORRECTS_DIRECTION) {
@@ -224,19 +204,19 @@ void DryContactDoor<Host>::correction_called_off(Door& door)
 
 template <typename Host>
 template <typename Door>
-void DryContactDoor<Host>::correct_direction(Door& door, DoorState in_motion, int8_t effective_dir, bool calibrated)
+void DryContactDoor<Host>::correct_direction(Door& door, DoorState in_motion)
 {
     if constexpr (CORRECTS_DIRECTION) {
         // Only once the latest step agrees with the latch: a slow door's latch can still hold the
         // last move's direction when the next move starts
-        if (calibrated && door.enc_intended_dir_ != 0 && door.enc_last_dir_ == effective_dir) {
+        if (door.enc_intended_dir_ != 0 && door.enc_last_dir_ == door.enc_travel_dir_ && door.encoder_calibrated_()) {
             bool correct = (in_motion == DoorState::OPENING) == (door.enc_intended_dir_ > 0);
             if (!correct) {
                 int8_t intended = door.enc_intended_dir_;
                 door.enc_intended_dir_ = 0; // the correction is firing
                 ESP_LOGD(TAG, "Wrong direction detected (wanted %s, got %s); stopping to correct",
-                    intended > 0 ? "open" : "close",
-                    in_motion == DoorState::OPENING ? "opening" : "closing");
+                    LOG_STR_ARG(intended > 0 ? LOG_STR("open") : LOG_STR("close")),
+                    LOG_STR_ARG(in_motion == DoorState::OPENING ? LOG_STR("opening") : LOG_STR("closing")));
                 // Cancelled with the pending command (a Toggle): it would restart the door the
                 // Toggle stopped. A Stop, Open or Close replaces the retry and counts on this STOP
                 door.set_timeout(scheduler_ids::TIMEOUT_DIR_CORRECTION, 500, [&door] { door.door_action(DoorAction::STOP); });
@@ -259,9 +239,8 @@ template <typename Door>
 void DryContactDoor<Host>::press_called_off_moving(Door& door)
 {
     if constexpr (ENCODER_FITTED) {
-        // (Any pending action went with clear_pending_() above.) The press called off set its own
-        // direction: the door goes the way the last press sent it, so a correction never retries a
-        // press that did not go out
+        // The press called off set its own direction: the door goes the way the last press sent it, so
+        // a correction never retries a press that did not go out
         door.enc_intended_dir_ = door.flags_.enc_sent_dir;
     }
 }
@@ -279,85 +258,10 @@ bool DryContactDoor<Host>::close_after_stop(Door& door)
 
 template <typename Host>
 template <typename Door>
-void DryContactDoor<Host>::encoder_move_started(Door& door)
-{
-    if constexpr (ENCODER_FITTED) {
-        if (door.door_pending_ != DoorPending::NONE && door.door_pending_ != DoorPending::STOP) {
-            // A command queued while the door was at rest kept a bounded expiry; now that the door
-            // moves (a STOP pulse can start a resting door), the stopped watchdog ends the move
-            door.cancel_timeout(scheduler_ids::TIMEOUT_DOOR_PENDING_EXPIRY);
-        }
-    }
-}
-
-template <typename Host>
-template <typename Door>
-void DryContactDoor<Host>::encoder_stopped(Door& door)
-{
-    if constexpr (ENCODER_FITTED) {
-        // The door is at rest, however it stopped (the wall button, even in a move's first steps): a
-        // move's timer would now restart it. A move queued behind a STOP arms its own below
-        door.cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
-    }
-}
-
-template <typename Host>
-template <typename Door>
-void DryContactDoor<Host>::encoder_state_first(Door& door, DoorState state)
-{
-    if constexpr (ENCODER_FITTED) {
-        // The end a calibration finished at is what sync() derives at a calibrated boot, so a
-        // step from it waits PROTOCOL_STALE_MS for more motion as it does after that boot
-        if (door.at_rest_(state) && door.encoder_calibrated_()) {
-            door.protocol_door_state_ = state;
-        }
-    }
-}
-
-template <typename Host>
-template <typename Door>
-uint32_t DryContactDoor<Host>::move_arrived_ms(Door& door, uint32_t now)
-{
-    if constexpr (ENCODER_FITTED) {
-        // The encoder reports an end when its stopped watchdog fires; the door got there at its last step
-        return door.encoder_sensor_ != nullptr ? door.enc_last_step_ms_ : now;
-    } else {
-        return now;
-    }
-}
-
-template <typename Host>
-template <typename Door>
-uint32_t DryContactDoor<Host>::move_started_ms(Door& door, uint32_t now)
-{
-    if constexpr (ENCODER_FITTED) {
-        // and started at its first step, half a second before the motion is reported
-        return door.encoder_motion_onset_ms_ != 0 ? door.encoder_motion_onset_ms_ : now;
-    } else {
-        return now;
-    }
-}
-
-template <typename Host>
-template <typename Door>
-bool DryContactDoor<Host>::move_first_steps([[maybe_unused]] Door& door)
-{
-#ifdef RATGDO_USE_ENCODER // ENC_STOPPED_WATCHDOG_MS is declared on encoder builds only
-    // A move's first steps, before the door reads moving: two steps the same way, not a
-    // one-step wobble at an end
-    return door.enc_travel_dir_ != 0 && millis() - door.enc_last_step_ms_ < ENC_STOPPED_WATCHDOG_MS
-        && door.enc_move_gaps_ != 0 && door.enc_last_dir_ == door.enc_travel_dir_;
-#else
-    return false;
-#endif
-}
-
-template <typename Host>
-template <typename Door>
 bool DryContactDoor<Host>::toggle_pending(Door& door)
 {
     if constexpr (ENCODER_FITTED) {
-        // A STOP pending here went out (one unsent was called off above): the door still comes to
+        // A STOP pending here went out (door_toggle() called off one unsent): the door still comes to
         // rest, and a later press called off this Toggle waits for that
         if (door.door_pending_ != DoorPending::STOP) {
             door.clear_pending_();
@@ -369,7 +273,6 @@ bool DryContactDoor<Host>::toggle_pending(Door& door)
         const bool settling = door.door_pending_ != DoorPending::NONE && (moving == DoorState::OPENING || moving == DoorState::CLOSING);
         door.clear_pending_();
         if (settling) {
-            door.stopped_from_ = moving;
             door.set_resolved_door_state(DoorState::STOPPED);
         }
     }

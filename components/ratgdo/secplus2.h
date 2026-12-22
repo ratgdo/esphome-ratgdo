@@ -8,26 +8,27 @@
 
 #include "common.h"
 #include "observable.h"
-#include "protocol.h"
 #include "ratgdo_state.h"
 #include "secplus2_door.h"
+#include "secplus2_receive.h"
 #include "secplus2_ttc.h"
+
+namespace esphome::ratgdo {
+class RATGDOComponent;
+}
 
 namespace esphome::ratgdo::secplus2 {
 
-using namespace esphome::ratgdo::protocol;
-
-static const uint8_t PACKET_LENGTH = 19;
 static constexpr uint32_t STATUS_WATCHDOG_TIMEOUT = 360000; // 6 min. status updates are normally every ~5 min
 static constexpr uint32_t STATUS_WATCHDOG_POLL = 60000; // check once per minute
-typedef uint8_t WirePacket[PACKET_LENGTH];
 
-class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Ttc<Secplus2> {
+class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Receive<Secplus2>, public Secplus2Ttc<Secplus2> {
     friend class Secplus2Door<Secplus2>;
+    friend class Secplus2Receive<Secplus2>;
     friend class Secplus2Ttc<Secplus2>;
 
 public:
-    void setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
+    void setup(RATGDOComponent* ratgdo, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin);
     // Inline: an idle pass makes one driver call for buffered bytes, as main does
     void loop()
     {
@@ -42,9 +43,9 @@ public:
 
     void sync();
 
-    Result call(Args args);
-
-    const Traits& traits() const { return this->traits_; }
+    void set_rolling_code_counter(uint32_t counter);
+    single_observable<uint32_t>& rolling_code_counter() { return this->rolling_code_counter_; }
+    void set_client_id(uint32_t client_id);
 
     // methods not used by secplus2
     void set_open_limit(bool state) { }
@@ -60,11 +61,8 @@ protected:
     void queue_flushed() { this->ttc_queue_flushed(); }
 
     void increment_rolling_code_counter(int delta = 1);
-    void set_rolling_code_counter(uint32_t counter);
-    void set_client_id(uint64_t client_id);
 
     void receive_();
-    optional<Command> read_command();
     void handle_command(const Command& cmd);
 
     void encode_packet(Command cmd, uint32_t rolling_code, WirePacket& packet);
@@ -81,13 +79,11 @@ protected:
     void start_status_watchdog();
 
     // Pointers (4-byte aligned)
-    InternalGPIOPin* tx_pin_;
     InternalGPIOPin* rx_pin_;
     RATGDOComponent* ratgdo_;
-    Scheduler* scheduler_;
 
     // 4-byte members
-    uint32_t client_id_ { 0x539 }; // the fixed code's low 32 bits; set_client_id() keeps those
+    uint32_t client_id_ { 0x539 }; // the fixed code's low 32 bits
     uint32_t rx_msg_start_ { 0 };
     uint32_t rx_last_read_ { 0 };
     uint32_t last_status_ms_ { 0 };
@@ -96,7 +92,6 @@ protected:
 
     // Larger structures
     single_observable<uint32_t> rolling_code_counter_ { 0 };
-    Traits traits_;
     RatgdoUART uart_;
 
     // 19-byte array

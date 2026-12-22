@@ -5,19 +5,16 @@
 #include "common.h"
 #include "esphome/core/gpio.h"
 #include "esphome/core/log.h"
-#include "esphome/core/scheduler.h"
 #include "ratgdo.h"
 
 namespace esphome::ratgdo::dry_contact {
 
 ESPHOME_LOG_TAG(TAG, "ratgdo_dry_contact");
 
-void DryContact::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
+void DryContact::setup(RATGDOComponent* ratgdo, InternalGPIOPin*, InternalGPIOPin* tx_pin)
 {
     this->ratgdo_ = ratgdo;
-    this->scheduler_ = scheduler;
     this->tx_pin_ = tx_pin;
-    this->rx_pin_ = rx_pin;
 }
 
 void DryContact::loop()
@@ -44,11 +41,6 @@ void DryContact::lock_action(LockAction action)
 {
     ESP_LOG1(TAG, "Ignoring lock action");
     return;
-}
-
-Result DryContact::call(Args args)
-{
-    return { };
 }
 
 } // namespace esphome::ratgdo::dry_contact

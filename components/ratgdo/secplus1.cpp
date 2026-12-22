@@ -9,20 +9,15 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
-#include "esphome/core/scheduler.h"
 
 namespace esphome::ratgdo::secplus1 {
 
 using namespace scheduler_ids;
 ESPHOME_LOG_TAG(TAG, "ratgdo_secplus1");
-static constexpr uint32_t DOOR_STATE_CALLBACK_TIMEOUT = 2000;
 
-void Secplus1::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
+void Secplus1::setup(RATGDOComponent* ratgdo, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
 {
     this->ratgdo_ = ratgdo;
-    this->scheduler_ = scheduler;
-    this->tx_pin_ = tx_pin;
-    this->rx_pin_ = rx_pin;
 
 #ifdef USE_ESP8266
     this->uart_.begin(ratgdo->get_uart(), rx_pin, tx_pin);
@@ -33,8 +28,6 @@ void Secplus1::setup(RATGDOComponent* ratgdo, Scheduler* scheduler, InternalGPIO
     // The bus may be mid-message when ratgdo starts listening; count the start as a byte heard,
     // so the first transmit also waits for the bus to go quiet
     this->last_rx_ = millis();
-
-    this->traits_.set_features(HAS_DOOR_STATUS | HAS_LIGHT_TOGGLE | HAS_LOCK_TOGGLE);
 }
 
 void Secplus1::loop()
@@ -84,106 +77,11 @@ void Secplus1::lock_action(LockAction action)
     }
 }
 
-Result Secplus1::call(Args args)
-{
-    return { };
-}
-
-optional<RxCommand> Secplus1::read_command()
-{
-    if (!this->flags_.rx_reading_msg) {
-        while (this->uart_.available()) {
-            uint8_t ser_byte = this->uart_.read();
-            this->last_rx_ = millis();
-#ifdef USE_ESP8266
-            if (this->is_echo_(ser_byte))
-                continue;
-#endif
-
-            if (ser_byte < 0x30 || ser_byte > 0x3A) {
-                char hex[format_hex_pretty_size(1)];
-                ESP_LOG1(TAG, "Ignoring byte [%s]", format_hex_pretty_to(hex, &ser_byte, 1));
-                this->rx_byte_count_ = 0;
-                continue;
-            }
-            this->rx_packet_[this->rx_byte_count_++] = ser_byte;
-            this->flags_.rx_reading_msg = true;
-
-            if (ser_byte == 0x37 || (ser_byte >= 0x30 && ser_byte <= 0x35)) {
-                this->rx_packet_[this->rx_byte_count_++] = 0;
-                this->flags_.rx_reading_msg = false;
-                this->rx_byte_count_ = 0;
-                this->print_rx_packet(this->rx_packet_);
-                return this->decode_packet(this->rx_packet_);
-            }
-
-            break;
-        }
-    }
-    if (this->flags_.rx_reading_msg) {
-        while (this->uart_.available()) {
-            uint8_t ser_byte = this->uart_.read();
-            this->last_rx_ = millis();
-#ifdef USE_ESP8266
-            if (this->is_echo_(ser_byte))
-                continue;
-#endif
-
-            if (ser_byte >= 0x30 && ser_byte <= 0x3A) {
-                {
-                    char hex[format_hex_pretty_size(1)];
-                    ESP_LOG1(TAG, "Discard incomplete packet: [%s ...]", format_hex_pretty_to(hex, &this->rx_packet_[0], 1));
-                }
-                this->rx_packet_[0] = ser_byte;
-                this->rx_byte_count_ = 1;
-                if (ser_byte == 0x37 || (ser_byte >= 0x30 && ser_byte <= 0x35)) {
-                    this->rx_packet_[this->rx_byte_count_++] = 0;
-                    this->flags_.rx_reading_msg = false;
-                    this->rx_byte_count_ = 0;
-                    this->print_rx_packet(this->rx_packet_);
-                    return this->decode_packet(this->rx_packet_);
-                }
-                continue;
-            }
-
-            this->rx_packet_[this->rx_byte_count_++] = ser_byte;
-
-            if (this->rx_byte_count_ == RX_LENGTH) {
-                this->flags_.rx_reading_msg = false;
-                this->rx_byte_count_ = 0;
-                this->print_rx_packet(this->rx_packet_);
-                return this->decode_packet(this->rx_packet_);
-            }
-        }
-
-        if (millis() - this->last_rx_ > 100) {
-            // if we have a partial packet and it's been over 100ms since last byte was read,
-            // the rest is not coming (a full packet should be received in ~20ms),
-            // discard it so we can read the following packet correctly
-            {
-                char hex[format_hex_pretty_size(1)];
-                ESP_LOGW(TAG, "Discard incomplete packet: [%s ...]", format_hex_pretty_to(hex, &this->rx_packet_[0], 1));
-            }
-            this->flags_.rx_reading_msg = false;
-            this->rx_byte_count_ = 0;
-        }
-    }
-
-    return { };
-}
-
 void Secplus1::print_rx_packet(const RxPacket& packet) const
 {
     constexpr size_t hex_size = format_hex_pretty_size(RX_LENGTH);
     char hex[hex_size];
     ESP_LOG1(TAG, "Received packet: [%s]", format_hex_pretty_to(hex, packet, RX_LENGTH));
-}
-
-void Secplus1::print_tx_packet(const TxPacket& packet) const
-{
-    constexpr size_t hex_size = format_hex_pretty_size(TX_LENGTH);
-    char hex[hex_size];
-    ESP_LOG1(TAG, "Sending packet: [%s]", format_hex_pretty_to(hex, packet, TX_LENGTH));
 }
 
 optional<RxCommand> Secplus1::decode_packet(const RxPacket& packet) const
@@ -219,34 +117,21 @@ void Secplus1::transmit_byte(uint32_t value)
     ESP_LOGD(TAG, "Sent byte: [%s]", format_hex_pretty_to(hex, &byte_val, 1));
 }
 
-#ifdef USE_ESP8266
-bool Secplus1::is_echo_(uint8_t ser_byte)
-{
-    // The write blocks until sent, so on this half-duplex line the echo is the first byte read after those already
-    // waiting, however late the loop reads it. 0 marks no pending echo; a received 0x00 is a real reply.
-    if (this->echo_byte_ == 0)
-        return false;
-    if (this->echo_after_ > 0) {
-        this->echo_after_--;
-        return false;
-    }
-    bool echo = ser_byte == this->echo_byte_;
-    this->echo_byte_ = 0;
-    return echo;
-}
-#endif
-
 } // namespace esphome::ratgdo::secplus1
 
 // Secplus1's door sequencing (secplus1_door.h); it uses TAG and the constants above
 #define RATGDO_SECPLUS1_DOOR_IMPL
 #include "secplus1_door_impl.h"
+// Secplus1's packet reader (secplus1_receive.h)
+#define RATGDO_SECPLUS1_RECEIVE_IMPL
+#include "secplus1_receive_impl.h"
 // Secplus1's transmit queue (secplus1_transmit.h)
 #define RATGDO_SECPLUS1_TRANSMIT_IMPL
 #include "secplus1_transmit_impl.h"
 
 namespace esphome::ratgdo::secplus1 {
 template class Secplus1Door<Secplus1>;
+template class Secplus1Receive<Secplus1>;
 template class Secplus1Transmit<Secplus1>;
 } // namespace esphome::ratgdo::secplus1
 

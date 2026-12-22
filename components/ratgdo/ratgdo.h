@@ -30,11 +30,10 @@
 #include "door_protocol.h"
 #include "macros.h"
 #include "observable.h"
-#include "protocol.h"
 #include "ratgdo_state.h"
 
 // Each protocol class provides setup, loop, dump_config, on_shutdown, sync, the light, lock and door
-// actions, call, and the dry contact setters (set_*_limit, set_discrete_*_pin), empty where unused.
+// actions, and the dry contact setters (set_*_limit, set_discrete_*_pin), empty where unused.
 #if defined(PROTOCOL_SECPLUSV2)
 #include "secplus2.h"
 namespace esphome::ratgdo {
@@ -103,10 +102,6 @@ namespace esphome::ratgdo {
 class RATGDOComponent;
 typedef Parented<RATGDOComponent> RATGDOClient;
 
-const float DOOR_POSITION_UNKNOWN = -1.0;
-const float DOOR_DELTA_UNKNOWN = -2.0;
-const uint8_t PAIRED_DEVICES_UNKNOWN = 0xFF;
-
 struct RATGDOStore {
     volatile uint32_t obstruction_low_count = 0; // count obstruction low pulses
 
@@ -129,19 +124,6 @@ struct RATGDOStore {
     static void IRAM_ATTR HOT isr_encoder(RATGDOStore* arg);
 #endif
 };
-
-#ifdef RATGDO_USE_ENCODER
-// Calibration data persisted in NVS.
-// int16_t is sufficient: typical travel is 12-18 pulses so even with decades
-// of floating-bound drift the values stay well within ±32767.
-struct __attribute__((packed)) RATGDOEncoderSettings {
-    int16_t min;
-    int16_t max;
-    int16_t last;
-    uint8_t min_calibrated; // with the direction Security+ 2.0 learned (DoorControl::ENC_SAVED_*)
-    uint8_t max_calibrated;
-};
-#endif
 
 void log_subscriber_overflow(const LogString* observable_name, uint32_t max);
 
@@ -228,11 +210,11 @@ namespace scheduler_ids {
     };
 } // namespace scheduler_ids
 
-using protocol::Args;
-using protocol::Result;
-
 class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
     friend class DoorControl<RATGDOComponent>;
+#if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
+    friend struct SecplusSharedHooks; // the encoder direction it learns (secplus_door_impl.h)
+#endif
 #ifdef PROTOCOL_SECPLUSV1
     friend class secplus1::Secplus1Door<ProtocolImpl>; // its obstruction sources (secplus1_obstruction_impl.h)
 #endif
@@ -318,8 +300,10 @@ public:
     void set_input_obst_pin(InternalGPIOPin* pin) { this->input_obst_pin_ = pin; }
 
     // dry contact methods
+#ifdef PROTOCOL_DRYCONTACT
     void set_dry_contact_open_sensor(esphome::binary_sensor::BinarySensor* dry_contact_open_sensor_);
     void set_dry_contact_close_sensor(esphome::binary_sensor::BinarySensor* dry_contact_close_sensor_);
+#endif
     void set_discrete_open_pin(InternalGPIOPin* pin) { this->protocol_.set_discrete_open_pin(pin); }
     void set_discrete_close_pin(InternalGPIOPin* pin) { this->protocol_.set_discrete_close_pin(pin); }
     void set_discrete_controls(bool discrete) { this->protocol_.set_discrete_controls(discrete); }
@@ -331,8 +315,6 @@ public:
     void set_encoder_pin_a(InternalGPIOPin* pin) { enc_pin_a_ = pin; }
     void set_encoder_pin_b(InternalGPIOPin* pin) { enc_pin_b_ = pin; }
 #endif
-
-    Result call_protocol(Args args) { return this->protocol_.call(args); }
 
     // received(DoorState), the door commands and the encoder handling are in DoorControl
     using DoorControl<RATGDOComponent>::received;
@@ -351,15 +333,9 @@ public:
     void received(const BatteryState pdc);
 
     // door
-    void ensure_door_action(DoorAction action, uint32_t delay = 1500);
-    void set_opening_duration(float duration);
-    void set_closing_duration(float duration);
 #ifdef RATGDO_USE_CLOSING_DELAY
     void set_closing_delay(uint32_t delay) { this->closing_delay = delay; }
 #endif
-    void schedule_door_position_sync(float update_period = 500);
-    void door_position_update();
-    void cancel_position_sync_callbacks();
 #ifdef RATGDO_USE_DISTANCE_SENSOR
     void set_target_distance_measurement(int16_t distance);
     void set_distance_measurement(int16_t distance);
@@ -429,18 +405,34 @@ public:
     void lock();
     void unlock();
 
-    // TTC (time-to-close)
-    void set_ttc_hold(bool hold);
-    // The "Auto close time" select's option
-    void set_ttc_limit_option(size_t index);
-
-    // Learn & Paired
-    void activate_learn();
-    void inactivate_learn();
-    void set_learn(bool on) { on ? this->activate_learn() : this->inactivate_learn(); }
+#ifdef PROTOCOL_SECPLUSV2
+    void query_status();
+    void query_openings();
     void query_paired_devices();
     void query_paired_devices(PairedDevice kind);
     void clear_paired_devices(PairedDevice kind);
+    void activate_learn();
+    void inactivate_learn();
+    void set_rolling_code_counter(uint32_t counter);
+    void set_client_id(uint32_t client_id);
+    // TTC (time-to-close): its switch and select are refused on the other protocols
+    void set_ttc_hold(bool hold);
+    // The "Auto close time" select's option
+    void set_ttc_limit_option(size_t index);
+#else
+    // Only Security+ 2.0 sends these; the buttons, learn switch and numbers can still be configured on any protocol
+    void query_status() { }
+    void query_openings() { }
+    void query_paired_devices() { }
+    void query_paired_devices(PairedDevice kind) { }
+    void clear_paired_devices(PairedDevice kind) { }
+    void activate_learn() { }
+    void inactivate_learn() { }
+    void set_rolling_code_counter(uint32_t counter) { }
+    void set_client_id(uint32_t client_id) { }
+#endif
+
+    void set_learn(bool on) { on ? this->activate_learn() : this->inactivate_learn(); }
 
     // Uses length + first character instead of string comparisons to avoid
     // string literals in RODATA which consume RAM on ESP8266.
@@ -466,9 +458,6 @@ public:
         this->clear_paired_devices(device);
     }
 
-    // button functionality
-    void query_status();
-    void query_openings();
     void sync();
 
     using Component::cancel_interval;
@@ -502,8 +491,10 @@ protected:
     uart::UARTComponent* uart_ { nullptr };
 #endif
     InternalGPIOPin* input_obst_pin_;
+#ifdef PROTOCOL_DRYCONTACT
     esphome::binary_sensor::BinarySensor* dry_contact_open_sensor_;
     esphome::binary_sensor::BinarySensor* dry_contact_close_sensor_;
+#endif
 
     // 4-byte members
     RATGDOStore isr_store_ { };
@@ -521,7 +512,7 @@ protected:
         uint8_t obstruction_opener : 1; // the opener's last fresh 0x39 answer was OBSTRUCTED
 #endif
 #ifdef PROTOCOL_SECPLUSV2
-        ClosedMark closed_mark : 2;
+        secplus2::ClosedMark closed_mark : 2; // the door was seen leaving CLOSED, or not
 #endif
 #ifdef RATGDO_USE_VEHICLE_SENSORS
         uint8_t presence_detect_window_active : 1;
@@ -534,6 +525,9 @@ protected:
         uint8_t enc_position_stop_pending : 1;
 #ifdef PROTOCOL_SECPLUSV2
         uint8_t enc_dir_known : 1; // reverse_encoder learned from a move, now or before the boot
+#endif
+#if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
+        uint8_t enc_dir_new : 1; // enc_travel_dir_ was latched since the opener's last report
 #endif
 #ifdef PROTOCOL_DRYCONTACT
         // enc_intended_dir_ as the last press went out: a waiting press called off leaves it so
@@ -569,7 +563,9 @@ protected:
     int8_t enc_last_dir_ { 0 }; // sign of last delta: +1 increasing, -1 decreasing
     int8_t enc_travel_dir_ { 0 }; // direction of current/last move, latched from first tick; immune to end-of-travel oscillation
     int8_t enc_reverse_count_ { 0 }; // consecutive steps opposite to enc_travel_dir_; used to confirm real reversals
+#ifdef PROTOCOL_DRYCONTACT
     int8_t enc_intended_dir_ { 0 }; // intended motion: +1=open, -1=close, 0=none
+#endif
     DoorState protocol_door_state_ { DoorState::UNKNOWN };
     DoorState encoder_door_state_ { DoorState::UNKNOWN };
     uint32_t encoder_motion_onset_ms_ { 0 };
@@ -681,10 +677,9 @@ inline void RATGDOComponent::set_vehicle_leaving_publisher(void (*fn)(VehicleLea
 // The counter lives in the protocol: only Security+ 2.0 has one
 inline void RATGDOComponent::set_rolling_code_counter_publisher(void (*fn)(uint32_t))
 {
-    auto counter = this->protocol_.call(protocol::GetRollingCodeCounter { });
-    if (counter.tag == protocol::Result::Tag::rolling_code_counter) {
-        this->subscribe_deferred_(*counter.value.rolling_code_counter.value, scheduler_ids::DEFER_ROLLING_CODE, fn);
-    }
+#ifdef PROTOCOL_SECPLUSV2
+    this->subscribe_deferred_(this->protocol_.rolling_code_counter(), scheduler_ids::DEFER_ROLLING_CODE, fn);
+#endif
 }
 
 } // namespace esphome::ratgdo

@@ -96,38 +96,42 @@ public:
     // DoorControl hooks: what DoorControl's shared code asks the protocol (door_control.h)
     // A press that sends nothing: drop a toggle sequence still under way
     void door_press_skipped() { this->drop_sequence(); }
-    // No OPEN or CLOSE input of its own: every press is a toggle byte
-    static constexpr bool has_output_for(DoorAction) { return false; }
     // A Close goes out as close_action_() picks it, CLOSE or the TOGGLE fallback
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
     // Nothing reports a press as it goes out: DoorControl takes it as sent once queued
     static constexpr bool REPORTS_PRESS_SENT = false;
     // The wait behind a STOP starts when DoorControl queues what waits (the STOP went out first)
     static constexpr bool STOP_WAIT_FROM_SEND = false;
-    // The opener reports a door that stopped mid-travel
-    static constexpr bool REPORTS_STOPS = true;
-    // The opener reports CLOSED at the closed limit: no mark of whether the door left it
-    static constexpr bool CLOSED_MARK = false;
     // No press is matched to the report that answers it: DoorControl acts on the reported state
     template <typename Door>
     static constexpr bool press_unanswered(Door&) { return false; }
     template <typename Door>
     static DoorState door_state_ahead(Door& door) { return *door.door_state; }
+    // The opener reports CLOSED at the closed limit: its state is shown as it is, and no mark is
+    // kept of whether the door left it
     template <typename Door>
-    static void door_state_received(Door&, DoorState, bool) { }
+    static DoorState door_state_received(Door& door, DoorState reported, bool from_opener)
+    {
+        if (from_opener) {
+            encoder_direction_reported(door, reported);
+        }
+        return reported;
+    }
+    template <typename Door>
+    static void door_position_restored(Door&, float) { }
+    template <typename Door>
+    static void encoder_step(Door&, int16_t) { }
     // Nothing to read back after an end only the encoder shows
     template <typename Door>
     static void encoder_end_inferred(Door&, DoorState) { }
-    // The encoder direction the opener's reports teach (LEARNS_ENCODER_DIRECTION, secplus_door.h) is
-    // not saved, and no closed end is read from the count
+    // The encoder direction the opener's reports teach (door_state_changing(), secplus_door.h) is
+    // not saved
     template <typename Door>
     static void encoder_direction_learned(Door&, bool) { }
     template <typename Door>
     static bool encoder_direction_known(Door&) { return false; }
     template <typename Door>
     static void encoder_direction_loaded(Door&, uint8_t) { }
-    template <typename Door>
-    static bool encoder_off_the_bottom(Door&) { return false; }
     // The hooks Security+ 1.0 and 2.0 answer alike: SecplusSharedHooks (secplus_door.h)
     // Security+ 1.0 shows OBSTRUCTED when the beam pin or the opener's fresh answer to the wall
     // panel's 0x39 poll says so, CLEAR when both clear (secplus1_obstruction_impl.h)
@@ -191,8 +195,6 @@ public:
     }
 
 protected:
-    template <typename Door>
-    static void age_opener_obstruction_(Door& door, uint32_t now);
     // What the beam pin and the opener's answer say together
     template <typename Door>
     static ObstructionState obstruction_shown_(Door& door);
