@@ -21,6 +21,7 @@ template <typename Host>
 class Secplus1Receive {
 protected:
     optional<RxCommand> read_command();
+    void wait_for_packet_(); // no packet is being read: the next byte can start one
     // rx_packet_ is complete: decodes it, ready for the next one. Inline: read_command() ends one in
     // three places, and the compiler shares their code
     inline optional<RxCommand> ESPHOME_ALWAYS_INLINE end_rx_packet_();
