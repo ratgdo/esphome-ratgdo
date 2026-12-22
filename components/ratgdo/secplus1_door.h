@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <type_traits>
 #include <utility>
 
@@ -39,8 +40,9 @@ enum class WallPanelEmulationState : uint8_t {
     PANEL_SEEN, // until a restart
 };
 
-// The bytes an emulated wall panel sends: a startup burst, then the polls from index 15 on, repeated
-static const uint8_t secplus1_states[] PROGMEM = { 0x35, 0x35, 0x35, 0x35, 0x33, 0x33, 0x53, 0x53, 0x38, 0x3A, 0x3A, 0x3A, 0x39, 0x38, 0x3A, 0x38, 0x3A, 0x39, 0x3A };
+// The bytes an emulated wall panel sends: a startup burst, then the polls from SECPLUS1_POLLS_START on, repeated
+static const uint8_t secplus1_states[] PROGMEM = { 0x35, 0x35, 0x35, 0x35, 0x33, 0x33, 0x53, 0x53, 0x38, 0x3A, 0x3A, 0x3A, 0x39, 0x38, 0x3A, 0x38, 0x3A, 0x39 };
+static constexpr size_t SECPLUS1_POLLS_START = 15;
 
 // A wall panel can start polling after emulation began. This many polls that ratgdo did not send, within
 // LATE_PANEL_WINDOW slots of 250 ms, end the emulation; a panel sends about 12 in that time
