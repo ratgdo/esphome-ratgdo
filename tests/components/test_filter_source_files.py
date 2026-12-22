@@ -31,8 +31,16 @@ def test_hub_leaves_out_other_protocols(
     set_core_config: Callable[..., None], protocol: str, excluded: set[str]
 ) -> None:
     set_core_config(PlatformFramework.ESP32_IDF)
-    CORE.config = {"ratgdo": {"protocol": protocol}}
+    CORE.config = {"ratgdo": {"protocol": protocol, "encoder_sensor": "encoder"}}
     assert set(hub_filter()) == excluded
+
+
+def test_hub_leaves_out_the_encoder_pins_without_an_encoder(
+    set_core_config: Callable[..., None],
+) -> None:
+    set_core_config(PlatformFramework.ESP32_IDF)
+    CORE.config = {"ratgdo": {"protocol": "secplusv2"}}
+    assert "encoder_input.cpp" in hub_filter()
 
 
 @pytest.mark.parametrize(

@@ -38,6 +38,7 @@
 #include "callbacks.h"
 #include "door_control.h"
 #include "door_protocol.h"
+#include "encoder_input.h"
 #include "encoder_tracker.h"
 #include "observable.h"
 #include "ratgdo_state.h"
@@ -1368,6 +1369,33 @@ int de_take_stop_sent(FakeHost* h) { return h->encoder_.take_stop_sent(); }
 int de_take_position_stop(FakeHost* h) { return h->encoder_.take_position_stop(); }
 void de_remove_sensor(FakeHost* h) { h->encoder_sensor_ = nullptr; }
 int dc_manually_operated(FakeHost* h) { return static_cast<int>(*h->manually_operated_state); }
+
+// An EncoderInput on its own with two pins, for test_encoder_input.py
+struct EncoderPins {
+    esphome::InternalGPIOPin a;
+    esphome::InternalGPIOPin b;
+    esphome::ratgdo::EncoderInput input;
+    EncoderPins()
+    {
+        this->input.set_pin_a(&this->a);
+        this->input.set_pin_b(&this->b);
+    }
+};
+EncoderPins* ei_new() { return new EncoderPins(); }
+void ei_free(EncoderPins* p) { delete p; }
+void ei_setup(EncoderPins* p) { p->input.setup(); }
+// Both levels change before the interrupt runs, as when it comes too late for one edge
+void ei_pins(EncoderPins* p, int a, int b)
+{
+    p->a.set_level(a);
+    p->b.set_level(b);
+    p->a.interrupt();
+}
+int ei_take_steps(EncoderPins* p, uint32_t now)
+{
+    esphome::g_now = now;
+    return p->input.take_steps();
+}
 
 // An EncoderTracker on its own, for test_encoder_tracker.py
 using esphome::ratgdo::EncoderTracker;
