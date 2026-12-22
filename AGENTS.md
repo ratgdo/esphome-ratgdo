@@ -112,6 +112,7 @@ Useful entry points:
 | `static/`                                       | Web Installer assets (HTML, images, per-board YAMLs mirrored for download)          |
 | `scripts/update_refs_for_ci.py`                 | rewrites `external_components` refs to local paths during CI builds                 |
 | `scripts/set_release_version.py`                | puts the release number into the board YAMLs for the web installer's firmware (main branch builds only) |
+| `scripts/release_notes.py`                      | writes each release's notes from the pull requests merged since the last one; the PR's label or the files it changed pick the section |
 | `scripts/label_pull_request.py`                 | labels a PR with the type of change ticked in its description (`.github/workflows/pr-type-label.yml`) |
 | `tests/`                                        | pytest suite (currently covers `scripts/`; expand it when adding new Python tools)  |
 | `.github/workflows/build.yml`                   | runs pytest, then builds every board YAML via `ratgdo/esphome-build-action`         |
