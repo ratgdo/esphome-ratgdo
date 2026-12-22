@@ -46,6 +46,17 @@ def test_a_move_that_turned_twice_is_not_learned(
 
 @on_reports
 @both_ways
+def test_a_move_that_stopped_on_the_way_is_not_learned(
+    door: Door, way: tuple[str, ...]
+) -> None:
+    start, moves, _, end = way
+    door.received(start).received(moves).wait(5000).received("STOPPED").wait(5000)
+    door.received(moves).wait(5000).received(end)
+    assert door.duration(closing=way is CLOSES) == 0
+
+
+@on_reports
+@both_ways
 def test_a_move_that_turned_back_is_not_learned(
     door: Door, way: tuple[str, ...]
 ) -> None:
