@@ -150,6 +150,13 @@ def test_echo_between_a_query_and_its_response_is_dropped(sp1_echo: Door) -> Non
     assert sp1_echo.expect_echo(0x30).uart(0x30, 0x02).read() == "38.02"
 
 
+@pytest.mark.parametrize("query", [0x38, 0x39, 0x3A])
+def test_echo_of_a_query_is_read(sp1_echo: Door, query: int) -> None:
+    """It starts the packet its response completes."""
+    sp1_echo.expect_echo(query).uart(query, 0x02)
+    assert sp1_echo.read() == f"{query:02X}.02"
+    assert sp1_echo.read() is None
+
+
 def test_nothing_sent_drops_nothing(sp1_echo: Door) -> None:
-    """A query byte has no echo to drop: ratgdo reads it back as the start of the packet."""
     assert sp1_echo.uart(0x38, 0x00).read() == "38.00"
