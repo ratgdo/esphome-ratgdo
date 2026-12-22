@@ -28,6 +28,7 @@
 
 #include "door_control.h"
 #include "door_protocol.h"
+#include "encoder_input.h"
 #include "encoder_tracker.h"
 #include "macros.h"
 #include "observable.h"
@@ -110,20 +111,6 @@ struct RATGDOStore {
     {
         arg->obstruction_low_count++;
     }
-
-#ifdef RATGDO_USE_ENCODER
-    volatile int16_t enc_delta { 0 };
-    volatile uint8_t enc_prev_state { 0 };
-    // Signed net accumulator for ISR-level step filtering.
-    // Accumulates +1/-1 per valid quadrature transition; emits a verified step
-    // to enc_delta when the sum reaches ±4. Using a net sum (rather than a
-    // consecutive-count reset-on-reversal) means a single stray wrong-direction
-    // transition from noise delays the next emission by 2 counts
-    volatile int8_t enc_cycle_count { 0 };
-    ISRInternalGPIOPin enc_pin_a;
-    ISRInternalGPIOPin enc_pin_b;
-    static void IRAM_ATTR HOT isr_encoder(RATGDOStore* arg);
-#endif
 };
 
 // Scheduler IDs are uint32_t to avoid heap allocations
@@ -296,8 +283,8 @@ public:
     // encoder methods
     void set_encoder_sensor(esphome::sensor::Sensor* s);
     void set_reverse_encoder(bool r) { this->encoder_.set_reversed(r); }
-    void set_encoder_pin_a(InternalGPIOPin* pin) { enc_pin_a_ = pin; }
-    void set_encoder_pin_b(InternalGPIOPin* pin) { enc_pin_b_ = pin; }
+    void set_encoder_pin_a(InternalGPIOPin* pin) { this->encoder_input_.set_pin_a(pin); }
+    void set_encoder_pin_b(InternalGPIOPin* pin) { this->encoder_input_.set_pin_b(pin); }
 #endif
 
     // received(DoorState) and the door commands are in DoorControl, the encoder handling in DoorEncoder
@@ -521,6 +508,9 @@ protected:
 
     // 4-byte members
     RATGDOStore isr_store_ { };
+#ifdef RATGDO_USE_ENCODER
+    EncoderInput encoder_input_;
+#endif
 #ifdef PROTOCOL_SECPLUSV2
     secplus2::DoorPressSent door_press_ { }; // the last door press sent, until a report answers it
 #endif
@@ -529,8 +519,6 @@ protected:
     esphome::sensor::Sensor* encoder_sensor_ { nullptr };
     ESPPreferenceObject encoder_pref_;
     uint32_t encoder_motion_onset_ms_ { 0 };
-    InternalGPIOPin* enc_pin_a_ { nullptr };
-    InternalGPIOPin* enc_pin_b_ { nullptr };
 #endif
 
 #ifdef RATGDO_USE_VEHICLE_SENSORS
