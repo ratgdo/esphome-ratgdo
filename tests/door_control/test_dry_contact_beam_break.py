@@ -783,6 +783,19 @@ def test_a_full_block_mid_hold_without_an_encoder_stays_obstructed(dry: Door) ->
     assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
 
 
+def test_a_hold_ends_when_the_beam_clears_before_the_rate_is_learned(dry: Door) -> None:
+    """A full block in the first close after boot, the sensor's rate not learned yet: the reversal
+    holds it only until the beam clears, so a dip while the door still opens, right after the check
+    that learned the rate, is not shown as an obstruction."""
+    dry.open_limit(True)
+    leave_open(dry)
+    m = dry.mark()
+    dry.obstruction_counts([RATE] * 5).obstruction_counts([0] * 5)
+    dry.obstruction_counts([RATE] * (BLOCK - 5)).obstruction_counts([10] * 3)
+    assert dry.states(m) == ["OPENING"], dry.trace(m)
+    assert dry.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], dry.trace(m)
+
+
 def test_a_full_block_mid_hold_with_an_encoder_stays_obstructed(dc: Door) -> None:
     """The encoder twin: the full block comes before the encoder counts the slow reversal, and
     the partial blockage lasts through it."""

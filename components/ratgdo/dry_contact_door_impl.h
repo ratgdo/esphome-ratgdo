@@ -94,9 +94,7 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
             this->low_sum_ = 0;
             this->low_checks_ = 0;
         }
-        if (!low) {
-            this->hold_left_ms_ = 0; // the beam is clear
-        } else {
+        if (low) {
             if (held) {
                 // A blockage that outlasts the reversal, or the opener's pause before it, is no
                 // slower sensor (one is learned at rest): its checks start no run toward one
@@ -123,6 +121,7 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
         }
     }
     if (pulses > OBSTRUCTION_PULSES_LOWER_LIMIT) {
+        this->hold_left_ms_ = 0; // the beam is clear, also with no rate learned yet
         this->pulse_sum_ += pulses_per_check;
         if (++this->pulse_checks_ == PULSE_AVERAGE_CHECKS) {
             this->set_pulse_average_(this->pulse_sum_ / PULSE_AVERAGE_CHECKS);
