@@ -76,8 +76,8 @@ public:
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     void drop_sequence();
 
-    // DoorControl hooks: DoorProtocolContract (door_protocol.h) says what each one asks, the comments
-    // here why the answer is this protocol's
+    // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
+    // here say why this protocol's answer differs
     // A toggle sequence may still be under way
     void door_press_skipped() { this->drop_sequence(); }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
