@@ -7,6 +7,10 @@
 
 #include <cstdint>
 
+namespace esphome::sensor {
+class Sensor;
+}
+
 namespace esphome::ratgdo {
 
 // The protocol's class, for its DoorControl hooks (the "DoorControl hooks" in Secplus1Door,
@@ -45,6 +49,10 @@ inline constexpr bool ENCODER_FITTED = true;
 template <typename Host>
 class DoorEncoder : public DoorHost<Host> {
 public:
+    // From the generated code, with encoder_sensor on the hub; loads nothing
+    void set_encoder_sensor(esphome::sensor::Sensor* s);
+    // From the encoder sensor's setup(), in every build with an encoder: loads the saved calibration
+    void setup_encoder_sensor(esphome::sensor::Sensor* s);
     void encoder_received(const DoorState door_state);
     void reset_encoder_calibration();
     void on_encoder_update(int16_t raw);
@@ -56,13 +64,8 @@ public:
     // The saved calibration (RATGDOEncoderSettings), loaded at boot. On Security+ 2.0, with both
     // ends and the direction known, a STOPPED at the closed end is shown CLOSED, as after a CLOSED,
     // since an opener stopped at the limit before the restart answers so
-    // Here to be inlined at its one call, in ratgdo.cpp, which knows how the packed settings are aligned
-    inline void ESPHOME_ALWAYS_INLINE encoder_calibration_loaded(const RATGDOEncoderSettings& saved)
-    {
-        this->host_()->encoder_.load(saved);
-        // With both ends known the count tells whether it is at the closed one, when a report asks
-        protocol_t<Host>::restored_at_boot(*this->host_(), this->host_()->encoder_.calibrated());
-    }
+    // Inlined at its one call, which knows how the packed settings are aligned
+    inline void ESPHOME_ALWAYS_INLINE encoder_calibration_loaded(const RATGDOEncoderSettings& saved);
 
 protected:
     // What DoorControl asks, or tells it

@@ -132,6 +132,16 @@ DRYCONTACT_ONLY = {
 }
 ENCODER_ONLY = {
     "dc_load_calibration",
+    "de_set_encoder_sensor",
+    "de_setup_encoder_sensor",
+    "pr_new_flash",
+    "pr_reboot",
+    "pr_setup_complete",
+    "pr_loads",
+    "pr_words_taken",
+    "pr_word",
+    "pr_other_value",
+    "pr_save_other_value",
     "dc_set_reverse",
     "dc_reverse",
     "dc_step",
@@ -393,6 +403,16 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "de_remove_sensor": ([h], None),
         "de_sensor_shown": ([h], ctypes.c_float),
         "de_sync": ([h], ctypes.c_int),
+        "de_set_encoder_sensor": ([h], None),
+        "de_setup_encoder_sensor": ([h], None),
+        "pr_new_flash": ([ctypes.c_int], None),
+        "pr_reboot": ([], None),
+        "pr_setup_complete": ([], None),
+        "pr_loads": ([], ctypes.c_int),
+        "pr_words_taken": ([], ctypes.c_int),
+        "pr_word": ([ctypes.c_int], ctypes.c_uint32),
+        "pr_other_value": ([], ctypes.c_uint32),
+        "pr_save_other_value": ([ctypes.c_uint32], None),
         "ei_new": ([], h),
         "ei_free": ([h], None),
         "ei_setup": ([h], None),
@@ -537,7 +557,7 @@ class Door:
         *,
         reverse: bool | None = None,
     ) -> Door:
-        """Boot with this saved calibration, as set_encoder_sensor() and sync() restore it.
+        """Boot with this saved calibration, as setup_encoder_sensor() and sync() restore it.
         reverse: the direction Security+ 2.0 saved with it, None for none (a calibration saved
         before directions were)."""
         saved_min = int(min_cal)

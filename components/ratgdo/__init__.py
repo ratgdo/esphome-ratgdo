@@ -594,6 +594,7 @@ async def to_code(config):
 
     if config.get(CONF_ENCODER_SENSOR):
         encoder_sensor = await cg.get_variable(config[CONF_ENCODER_SENSOR])
+        # Loads nothing: the encoder sensor's setup() does (setup_encoder_sensor())
         cg.add(var.set_encoder_sensor(encoder_sensor))
 
     if config.get(CONF_ENCODER_PIN_A):

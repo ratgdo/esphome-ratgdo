@@ -281,7 +281,6 @@ public:
 
 #ifdef RATGDO_USE_ENCODER
     // encoder methods
-    void set_encoder_sensor(esphome::sensor::Sensor* s);
     void set_reverse_encoder(bool r) { this->encoder_.set_reversed(r); }
     void set_encoder_pin_a(InternalGPIOPin* pin) { this->encoder_input_.set_pin_a(pin); }
     void set_encoder_pin_b(InternalGPIOPin* pin) { this->encoder_input_.set_pin_b(pin); }
@@ -498,7 +497,7 @@ protected:
 #ifdef RATGDO_USE_ENCODER
     EncoderInput encoder_input_;
     esphome::sensor::Sensor* encoder_sensor_ { nullptr };
-    ESPPreferenceObject encoder_pref_;
+    ESPPreferenceObject encoder_pref_; // empty until setup_encoder_sensor(): a save before it goes nowhere
     uint32_t encoder_motion_onset_ms_ { 0 };
 #endif
 
