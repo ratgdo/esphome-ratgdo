@@ -16,7 +16,7 @@ CHARGE_STARTED = 0x07
 FULL = 0x08
 UNDECODED = 0x09
 TOP_UP_MS = (
-    21000  # the longest seen: a full battery charges for this long every 10 minutes
+    70000  # the longest seen: a full battery charges for this long every 30 minutes
 )
 
 
