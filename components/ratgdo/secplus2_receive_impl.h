@@ -23,6 +23,15 @@ void Secplus2Receive<Host>::start_rx_packet_()
 }
 
 template <typename Host>
+void Secplus2Receive<Host>::wait_for_sync_()
+{
+    this->host_()->flags_.rx_reading_msg = false;
+    this->host_()->rx_byte_count_ = 0;
+    // The bytes of a sync sequence come one after another: nothing read before counts towards the next
+    this->host_()->rx_msg_start_ = 0;
+}
+
+template <typename Host>
 optional<Command> Secplus2Receive<Host>::read_command()
 {
     if (!this->host_()->flags_.rx_reading_msg) {
@@ -35,7 +44,7 @@ optional<Command> Secplus2Receive<Host>::read_command()
                     char hex[format_hex_pretty_size(1)];
                     ESP_LOG1(TAG, "Ignoring byte (%d): %s", this->host_()->rx_byte_count_, format_hex_pretty_to(hex, &ser_byte, 1));
                 }
-                this->host_()->rx_byte_count_ = 0;
+                this->wait_for_sync_();
                 continue;
             }
             this->host_()->rx_msg_start_ = ((this->host_()->rx_msg_start_ << 8) | ser_byte) & 0xffffff;
@@ -66,8 +75,7 @@ optional<Command> Secplus2Receive<Host>::read_command()
             // ESP_LOG1(TAG, "Received byte (%d): %02X", this->host_()->rx_byte_count_, ser_byte);
 
             if (this->host_()->rx_byte_count_ == PACKET_LENGTH) {
-                this->host_()->flags_.rx_reading_msg = false;
-                this->host_()->rx_byte_count_ = 0;
+                this->wait_for_sync_();
                 this->host_()->print_packet(LOG_STR("Received packet"), this->host_()->rx_packet_);
                 return this->host_()->decode_packet(this->host_()->rx_packet_);
             }
@@ -78,8 +86,7 @@ optional<Command> Secplus2Receive<Host>::read_command()
             // the rest is not coming (a full packet should be received in ~20ms),
             // discard it so we can read the following packet correctly
             ESP_LOGW(TAG, "Discard incomplete packet, length: %d", this->host_()->rx_byte_count_);
-            this->host_()->flags_.rx_reading_msg = false;
-            this->host_()->rx_byte_count_ = 0;
+            this->wait_for_sync_();
         }
     }
 
