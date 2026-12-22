@@ -186,8 +186,12 @@ struct EncoderTracker {
         this->min = this->max = this->last = 0;
         this->min_cal = this->max_cal = false;
     }
-    // The steps taken were no move: end_move() then finds none
-    void forget_move() { this->travel_dir = 0; }
+    // The steps taken were no move, or one that is over: end_move() then finds none
+    void forget_move()
+    {
+        this->travel_dir = 0;
+        this->move_gaps = 0;
+    }
 
     RATGDOEncoderSettings settings() const
     {

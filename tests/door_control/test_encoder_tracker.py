@@ -460,6 +460,15 @@ def test_forget_move_leaves_none(lib: ctypes.CDLL, tracker: Tracker) -> None:
     assert not tracker.moving
 
 
+def test_gaps_of_a_move_forgotten_do_not_count_in_the_next(
+    lib: ctypes.CDLL, tracker: Tracker
+) -> None:
+    tracker.run(+1, 150, 150, 150, 150)
+    lib.et_forget_move(tracker.t)
+    tracker.step(-1)
+    assert not tracker.end_move()
+
+
 @pytest.mark.parametrize("bits", [(0, 0), (1, 0), (0, 1), (1, 1)])
 def test_settings_come_back_as_saved(tracker: Tracker, bits: tuple[int, int]) -> None:
     tracker.load(-300, 32000, -5, bits)
