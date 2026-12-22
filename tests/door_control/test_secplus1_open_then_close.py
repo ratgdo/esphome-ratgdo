@@ -373,3 +373,25 @@ def test_close_after_an_open_that_reached_open_before_the_next_report(
     opener.run(3 * TRAVEL_MS)
     assert "OPENING" not in sp1.states(opener.mark), sp1.trace(opener.mark)
     assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)
+
+
+class ReversingOpener(ToggleOpener):
+    """A toggle while closing opens the door instead of stopping it, as some openers do."""
+
+    def _toggle(self, now: int) -> None:
+        closing = self.state == "CLOSING"
+        super()._toggle(now)
+        if closing:
+            super()._toggle(now)
+
+
+def test_close_after_the_opens_second_toggle_reversed_the_door(sp1: Door) -> None:
+    """Not reported yet: the OPENING that follows is the toggle's, so the door is stopped and closed."""
+    opener = ReversingOpener(sp1)
+    sp1.open()
+    opener.run(POLL_MS + 100)
+    opener.expect("OPENING", "STOPPED", presses=2)
+    sp1.close()
+    opener.run(3 * TRAVEL_MS)
+    assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)
+    assert opener.presses == 4, sp1.trace(opener.mark)

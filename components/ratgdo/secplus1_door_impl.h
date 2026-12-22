@@ -94,9 +94,10 @@ void Secplus1Door<Host>::door_action(DoorAction action)
     if (action == DoorAction::CLOSE && (this->host_()->door_state == DoorState::STOPPED || this->host_()->door_state == DoorState::CLOSING) && this->host_()->on_door_state_.count()) {
         // the Open's first toggle, sent or still waiting, closes a door stopped on its way up
         this->keep_closing_();
-        // and opens one stopped on its way down: stop that one, and close it. Not once a report shows
-        // it closing: it may still turn around by itself, off an obstruction
-        if (this->host_()->maybe_door_state != DoorState::CLOSING) {
+        // and opens one stopped on its way down; the second one may too, on a door that is closing. Stop
+        // it then, and close it. With the second one called off, a door that turns around does so by
+        // itself, off an obstruction
+        if (this->door_press_ != DoorPress::CANCELLED) {
             this->on_door_state([](Secplus1Door& door, DoorState s) {
                 if (opening_or_open(s)) {
                     door.toggle_door();
