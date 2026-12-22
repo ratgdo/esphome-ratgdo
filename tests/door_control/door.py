@@ -1136,7 +1136,7 @@ TTC_RELAYED_QUERY_MS = 500
 # ratgdo answers the opener's auto close check this long after it
 TTC_ANSWER_DELAY_MS = 300
 # How long the opener reports Charging or no battery before it shows (Secplus2Door)
-BATTERY_SETTLED_MS = 60000
+BATTERY_SETTLED_MS = 120000
 # How long after a beam break a STATUS packet may still say clear (Secplus2Door)
 BEAM_STATUS_LAG_MS = 10000
 # Counting taken from a countdown is read back this long after it or the check
