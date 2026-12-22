@@ -354,5 +354,92 @@ def test_close_that_reuses_the_opens_waiting_press_polls_for_the_move(
     waits; the Close that takes the press over needs them again."""
     sp1.panel_0x37().opener("STOPPED").open().run(100, busy=True).opener("STOPPED")
     assert not sp1.door_moving
-    sp1.close()
+    sp1.close().run(300)
+    assert sp1.sent().count(DOOR_PRESS) == 1, sp1.trace()
     assert sp1.door_moving
+
+
+def test_closes_last_toggle_polls_for_the_move_behind_a_0x37_panel(
+    sp1_echo: Door,
+) -> None:
+    """It is queued on the STOPPED report that ends the status polls, and an ESP8266 drops the
+    press's echo."""
+    door = sp1_echo.panel_0x37().opener("STOPPED")
+    m = door.mark()
+    door.close().run(300).opener("OPENING").run(300).opener("STOPPED").run(300)
+    assert door.sent(m).count(DOOR_PRESS) == 3, door.trace(m)
+    assert door.door_moving
+
+
+def test_open_after_the_closes_stop_toggle_before_its_report(sp1: Door) -> None:
+    """The door still reads OPENING, and has stopped."""
+    opener = ToggleOpener(sp1, last_direction=-1)
+    sp1.close()
+    opener.run(100).run(2 * POLL_MS, busy=True).run(100)
+    opener.expect("STOPPED", "OPENING", presses=2)
+    sp1.open()
+    opener.run(3 * TRAVEL_MS)
+    assert (opener.state, sp1.state) == ("OPEN", "OPEN"), sp1.trace(opener.mark)
+
+
+def test_open_calls_off_the_closes_last_toggle_and_opens_the_door(sp1: Door) -> None:
+    """One poll has shown the door stopped, and a busy bus holds the toggle to close it."""
+    opener = ToggleOpener(sp1, last_direction=-1)
+    sp1.close()
+    opener.run(100).run(2 * POLL_MS, busy=True).run(100).run(POLL_MS, busy=True)
+    opener.expect("STOPPED", "OPENING", presses=2)
+    sp1.open()
+    opener.run(3 * TRAVEL_MS)
+    assert (opener.state, sp1.state) == ("OPEN", "OPEN"), sp1.trace(opener.mark)
+
+
+DELAY_S = 5
+
+
+def test_close_after_the_opens_second_toggle_waits_for_the_closing_delay(
+    sp1_delay: Door,
+) -> None:
+    """The door reads CLOSING and has stopped: closing it again is a new move, with its warning."""
+    opener = ToggleOpener(sp1_delay.closing_delay(DELAY_S))
+    sp1_delay.open()
+    opener.run(100).run(2 * POLL_MS, busy=True).run(100)
+    opener.expect("STOPPED", "CLOSING", presses=2)
+    m = sp1_delay.mark()
+    sp1_delay.close()
+    opener.run(DELAY_S * 1000 - 100)
+    assert "CLOSING" not in sp1_delay.states(m), sp1_delay.trace(m)
+    opener.run(3 * TRAVEL_MS)
+    assert (opener.state, sp1_delay.state) == ("CLOSED", "CLOSED"), sp1_delay.trace(m)
+
+
+def test_close_of_a_closing_door_needs_no_closing_delay(sp1_delay: Door) -> None:
+    """The Open's second toggle still waits: calling it off leaves the door closing."""
+    opener = ToggleOpener(sp1_delay.closing_delay(DELAY_S))
+    sp1_delay.open()
+    opener.run(100).run(2 * POLL_MS, busy=True)
+    opener.expect("CLOSING", "CLOSING", presses=1)
+    sp1_delay.close()
+    opener.run(TRAVEL_MS)
+    assert (opener.state, sp1_delay.state) == ("CLOSED", "CLOSED"), sp1_delay.trace()
+    assert opener.presses == 1, sp1_delay.trace(opener.mark)
+
+
+def test_close_after_an_open_closes_the_door_after_the_closing_delay(
+    sp1_delay: Door,
+) -> None:
+    opener = ToggleOpener(sp1_delay.closing_delay(DELAY_S))
+    sp1_delay.open()
+    opener.run(100)
+    opener.expect("CLOSING", "STOPPED", presses=1)
+    sp1_delay.close()
+    opener.run(DELAY_S * 1000 + 3 * TRAVEL_MS)
+    assert (opener.state, sp1_delay.state) == ("CLOSED", "CLOSED"), sp1_delay.trace()
+
+
+def test_stop_calls_off_a_close_held_by_the_closing_delay(sp1_delay: Door) -> None:
+    opener = ToggleOpener(sp1_delay.closing_delay(DELAY_S))
+    sp1_delay.close()
+    opener.run(1000)
+    sp1_delay.stop()
+    opener.run(2 * DELAY_S * 1000)
+    assert opener.presses == 0, sp1_delay.trace(opener.mark)

@@ -320,7 +320,7 @@ def test_door_moving_expires_without_a_status_reply(sp1: Door) -> None:
     """
     sp1.panel_0x37().durations(15, 15).status(0x05)
     m = sp1.mark()
-    sp1.toggle()
+    sp1.toggle().run(100)
     assert sp1.door_moving, sp1.trace(m)
     sp1.wait(120_000)
     assert not sp1.door_moving, sp1.trace(m)

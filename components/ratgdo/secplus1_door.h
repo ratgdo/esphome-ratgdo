@@ -84,20 +84,8 @@ public:
 
     // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
     // here say why this protocol's answer differs
-    // A toggle sequence may still be under way
-    void door_press_skipped()
-    {
-        // Only a Close is skipped at CLOSING and only an Open at OPENING: a toggle of the command
-        // before can still turn the door
-        if (this->host_()->door_state == DoorState::CLOSING) {
-            this->close_();
-            return;
-        }
-        this->drop_sequence();
-        if (this->host_()->door_state == DoorState::OPENING) {
-            this->cancel_door_press_();
-        }
-    }
+    // A toggle sequence may still be under way, and turn the door
+    void door_press_skipped();
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
     // door_action() works out a Close's toggles itself
     static constexpr bool closes_without_sensors() { return true; }
@@ -215,11 +203,16 @@ protected:
         this->door_press_ = DoorPress::CANCELLED;
         return true;
     }
-    // A Close, in place of the sequence under way
-    void close_();
+    // For on_door_state() too: the toggles that open a door stopped on its way up
+    static void open_if_stopped_(Secplus1Door& door, DoorState s);
+    // The last toggle of a sequence went out, and no report has shown yet what it did
+    bool toggle_unanswered_() { return this->host_()->on_door_state_.count() && this->door_press_ == DoorPress::NONE; }
+    // A new command in place of the sequence under way: next gets the state the door is in, once a
+    // report has shown what a toggle that went out did
+    void replace_sequence_(void (*next)(Secplus1Door&, DoorState));
     // The toggles that close the door from door_state; none if it is closing, closed or unknown. At
     // most three: a blocked beam opens the door each time
-    void close_from_(DoorState door_state);
+    static void close_from_(Secplus1Door& door, DoorState door_state);
     // A QUERY_DOOR_STATUS response from the opener
     void door_status_received(uint8_t resp);
     // A command read from the bus, sent by the opener or the wall panel
