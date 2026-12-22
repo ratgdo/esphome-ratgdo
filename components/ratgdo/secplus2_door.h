@@ -81,7 +81,7 @@ public:
     static inline DoorState ESPHOME_ALWAYS_INLINE door_state_received(Door& door, DoorState door_state, bool from_opener);
     // The cover's saved position at boot. At 0 the door is taken as not seen leaving CLOSED: an
     // opener stopped at the limit before the restart answers STOPPED there. An encoder board takes
-    // the mark from its saved calibration (encoder_direction_loaded())
+    // the mark from its saved calibration (encoder_calibration_loaded())
     template <typename Door>
     static void door_position_restored(Door& door, float position)
     {
@@ -103,11 +103,8 @@ public:
     // which end is closed; definitions in secplus2_press_impl.h
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE encoder_direction_learned(Door& door, bool flipped);
-    // The direction is known (learned now or before the boot), so encoder_save_() saves it
     template <typename Door>
-    static bool encoder_direction_known(Door& door) { return door.encoder_.dir_known; }
-    template <typename Door>
-    static inline void ESPHOME_ALWAYS_INLINE encoder_direction_loaded(Door& door, uint8_t min_calibrated);
+    static inline void ESPHOME_ALWAYS_INLINE encoder_calibration_loaded(Door& door);
     // The hooks Security+ 1.0 and 2.0 answer alike: SecplusSharedHooks (secplus_door.h)
     // A beam pin reading is shown as it is: no other source counts with it, and none ages out
     template <typename Door>

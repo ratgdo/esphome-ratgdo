@@ -1,4 +1,4 @@
-"""EncoderTracker on its own: what it makes of the encoder's steps and when they came."""
+"""EncoderTracker on its own: the encoder's steps and their times, the ends and the position."""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ from collections.abc import Callable, Iterator
 import ctypes
 
 import pytest
+
+from .door import enum_name
 
 # The bounds of the wait for the next step (STOPPED_WAIT_MIN_MS, STOPPED_WAIT_MAX_MS)
 MIN_WAIT_MS = 2000
@@ -36,6 +38,55 @@ class Tracker:
 
     def end_move(self) -> bool:
         return bool(self.lib.et_end_move(self.t))
+
+    def load(self, low: int, high: int, count: int, bits: tuple[int, int]) -> None:
+        self.lib.et_load(self.t, low, high, count, *bits)
+
+    def ends(self, low: int, high: int, count: int = 0) -> None:
+        """Both ends learned, the count at count."""
+        self.load(low, high, count, (1, 1))
+
+    @property
+    def settings(self) -> tuple[int, ...]:
+        out = (ctypes.c_int * 5)()
+        self.lib.et_settings(self.t, out)
+        return tuple(out)
+
+    def count_to(self, count: int) -> int:
+        return self.lib.et_count_to(self.t, count)
+
+    def reset(self) -> None:
+        self.lib.et_reset(self.t)
+
+    def learn_end(self, *, lower: bool) -> None:
+        self.lib.et_learn_end(self.t, lower)
+
+    def past_end(self, *, decreasing: bool) -> bool:
+        return bool(self.lib.et_past_end(self.t, decreasing))
+
+    @property
+    def end_here(self) -> str:
+        return enum_name(self.lib, "DoorState", self.lib.et_end_here(self.t))
+
+    @property
+    def calibrated(self) -> bool:
+        return bool(self.lib.et_calibrated(self.t))
+
+    @property
+    def ends_known(self) -> bool:
+        return bool(self.lib.et_ends_known(self.t))
+
+    @property
+    def outside_ends(self) -> bool:
+        return bool(self.lib.et_outside_ends(self.t))
+
+    @property
+    def position(self) -> float:
+        return self.lib.et_position(self.t)
+
+    @property
+    def moving_position(self) -> float:
+        return self.lib.et_moving_position(self.t)
 
     def reverse(self) -> None:
         self.lib.et_set_reverse(self.t, 1)
@@ -258,3 +309,202 @@ def test_long_move_keeps_counting_as_a_real_one(tracker: Tracker) -> None:
     """The count of gaps stops at 255 instead of starting over."""
     tracker.run(+1, *[20] * 258)
     assert tracker.end_move()
+
+
+def test_count_to_gives_the_steps_since_the_last_count(tracker: Tracker) -> None:
+    assert [tracker.count_to(c) for c in (3, 3, 1, -2)] == [3, 0, -2, -3]
+    assert tracker.settings[2] == -2
+
+
+def test_ends_are_learned_where_the_count_is(tracker: Tracker) -> None:
+    tracker.count_to(-7)
+    tracker.learn_end(lower=True)
+    assert tracker.settings == (-7, 0, -7, 1, 0)
+    assert not tracker.ends_known
+    tracker.count_to(9)
+    tracker.learn_end(lower=False)
+    assert tracker.settings == (-7, 9, 9, 1, 1)
+    assert tracker.ends_known
+    assert tracker.calibrated
+
+
+def test_end_known_tells_the_two_ends_apart(lib: ctypes.CDLL, tracker: Tracker) -> None:
+    tracker.learn_end(lower=False)
+    assert lib.et_end_known(tracker.t, False)
+    assert not lib.et_end_known(tracker.t, True)
+
+
+def test_ends_at_one_count_are_no_calibration(tracker: Tracker) -> None:
+    tracker.ends(4, 4, 4)
+    assert tracker.ends_known
+    assert not tracker.calibrated
+
+
+@pytest.mark.parametrize(
+    ("count", "end", "position", "moving_position"),
+    [
+        (-3, "STOPPED", 0.0, 0.0),
+        (-1, "CLOSED", 0.0, 0.0),
+        (0, "CLOSED", 0.0, 0.0),
+        (1, "CLOSED", 0.1, 0.0),
+        (2, "STOPPED", 0.2, 0.2),
+        (5, "STOPPED", 0.5, 0.5),
+        (8, "STOPPED", 0.8, 0.8),
+        (9, "OPEN", 0.9, 1.0),
+        (10, "OPEN", 1.0, 1.0),
+        (11, "OPEN", 1.0, 1.0),
+        (13, "STOPPED", 1.0, 1.0),
+    ],
+)
+def test_where_the_count_puts_the_door(
+    tracker: Tracker,
+    count: int,
+    end: str,
+    position: float,
+    moving_position: float,
+) -> None:
+    """At an end within a step of it; moving, the position is the end's already there."""
+    tracker.ends(0, 10, count)
+    assert tracker.end_here == end
+    assert tracker.position == pytest.approx(position)
+    assert tracker.moving_position == pytest.approx(moving_position)
+
+
+@pytest.mark.parametrize(
+    ("count", "end", "position", "moving_position"),
+    [
+        (1, "OPEN", 0.9, 1.0),
+        (3, "STOPPED", 0.7, 0.7),
+        (9, "CLOSED", 0.1, 0.0),
+        (13, "STOPPED", 0.0, 0.0),
+    ],
+)
+def test_where_the_count_puts_a_reversed_door(
+    tracker: Tracker,
+    count: int,
+    end: str,
+    position: float,
+    moving_position: float,
+) -> None:
+    """The upper count is its closed end."""
+    tracker.ends(0, 10, count)
+    tracker.reverse()
+    assert tracker.end_here == end
+    assert tracker.position == pytest.approx(position)
+    assert tracker.moving_position == pytest.approx(moving_position)
+
+
+@pytest.mark.parametrize(
+    ("high", "count", "end", "moving_position"),
+    [(1, 0, "CLOSED", 0.0), (1, 1, "OPEN", 1.0), (2, 1, "CLOSED", 0.0)],
+)
+def test_ends_a_step_or_two_apart(
+    tracker: Tracker, high: int, count: int, end: str, moving_position: float
+) -> None:
+    """The nearer end counts, and as near to both the closed one."""
+    tracker.ends(0, high, count)
+    assert tracker.end_here == end
+    assert tracker.moving_position == moving_position
+
+
+@pytest.mark.parametrize(
+    ("count", "below", "above"),
+    [(-1, True, False), (0, False, False), (11, False, True)],
+)
+def test_past_end_is_the_end_the_door_moves_towards(
+    tracker: Tracker, count: int, below: bool, above: bool
+) -> None:
+    tracker.ends(0, 10, count)
+    assert tracker.past_end(decreasing=True) == below
+    assert tracker.past_end(decreasing=False) == above
+
+
+@pytest.mark.parametrize(
+    ("count", "bits", "outside"),
+    [
+        (-1, (1, 1), True),
+        (0, (1, 1), False),
+        (10, (1, 1), False),
+        (11, (1, 1), True),
+        (-1, (0, 1), False),
+        (11, (1, 0), False),
+    ],
+)
+def test_outside_ends_asks_only_the_ends_learned(
+    tracker: Tracker, count: int, bits: tuple[int, int], outside: bool
+) -> None:
+    tracker.load(0, 10, count, bits)
+    assert tracker.outside_ends == outside
+
+
+def test_reset_forgets_the_ends_and_counts_from_zero(tracker: Tracker) -> None:
+    tracker.ends(-3, 10, 6)
+    tracker.reset()
+    assert tracker.settings == (0, 0, 0, 0, 0)
+    assert not tracker.ends_known
+
+
+def test_reset_keeps_the_move_and_the_direction_learned(
+    tracker: Tracker, way: int
+) -> None:
+    tracker.reverse()
+    tracker.run(way, 150, 150)
+    tracker.reset()
+    assert tracker.moving
+    assert tracker.opening == (way < 0)
+
+
+def test_forget_move_leaves_none(lib: ctypes.CDLL, tracker: Tracker) -> None:
+    tracker.step(+1)
+    lib.et_forget_move(tracker.t)
+    assert not tracker.moving
+
+
+def test_gaps_of_a_move_forgotten_do_not_count_in_the_next(
+    lib: ctypes.CDLL, tracker: Tracker
+) -> None:
+    tracker.run(+1, 150, 150, 150, 150)
+    lib.et_forget_move(tracker.t)
+    tracker.step(-1)
+    assert not tracker.end_move()
+
+
+@pytest.mark.parametrize("bits", [(0, 0), (1, 0), (0, 1), (1, 1)])
+def test_settings_come_back_as_saved(tracker: Tracker, bits: tuple[int, int]) -> None:
+    tracker.load(-300, 32000, -5, bits)
+    assert tracker.settings == (-300, 32000, -5, *bits)
+
+
+@pytest.fixture
+def secplus2(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Tracker]:
+    t = Tracker(door_lib("secplus2_enc"))
+    yield t
+    t.close()
+
+
+@pytest.mark.parametrize("saved", [0, 1, 2, 3, 6, 7])
+def test_secplus2_saves_the_direction_with_the_lower_end(
+    secplus2: Tracker, saved: int
+) -> None:
+    """Bit 1 is direction known, bit 2 reversed."""
+    secplus2.load(0, 10, 0, (saved, 1))
+    assert secplus2.settings == (0, 10, 0, saved, 1)
+    secplus2.step(+1)
+    assert secplus2.opening == (saved < 4)
+
+
+def test_secplus2_saves_no_direction_it_does_not_know(secplus2: Tracker) -> None:
+    secplus2.reverse()
+    assert secplus2.settings == (0, 0, 0, 0, 0)
+
+
+@pytest.mark.parametrize("variant", ["drycontact_enc", "secplus1_enc"])
+def test_others_neither_save_nor_load_a_direction(
+    door_lib: Callable[[str], ctypes.CDLL], variant: str
+) -> None:
+    t = Tracker(door_lib(variant))
+    t.load(0, 10, 0, (7, 1))
+    assert t.settings == (0, 10, 0, 1, 1)
+    t.step(+1)
+    assert t.opening
+    t.close()

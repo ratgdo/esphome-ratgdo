@@ -129,9 +129,7 @@ public:
     template <typename Door>
     static void encoder_direction_learned(Door&, bool) { }
     template <typename Door>
-    static bool encoder_direction_known(Door&) { return false; }
-    template <typename Door>
-    static void encoder_direction_loaded(Door&, uint8_t) { }
+    static void encoder_calibration_loaded(Door&) { }
     // The hooks Security+ 1.0 and 2.0 answer alike: SecplusSharedHooks (secplus_door.h)
     // Security+ 1.0 shows OBSTRUCTED when the beam pin or the opener's fresh answer to the wall
     // panel's 0x39 poll says so, CLEAR when both clear (secplus1_obstruction_impl.h)

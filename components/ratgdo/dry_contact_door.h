@@ -182,9 +182,7 @@ public:
     static ObstructionState pin_obstruction_state(Door&, bool obstructed) { return obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR; }
     // No opener reports a direction: the Encoder Reverse switch sets it, and nothing more is saved
     template <typename Door>
-    static bool encoder_direction_known(Door&) { return false; }
-    template <typename Door>
-    static void encoder_direction_loaded(Door&, uint8_t) { }
+    static void encoder_calibration_loaded(Door&) { }
     // A press went out, at once or once the one before it released: what it does to the door is
     // recorded and its timers start now, so one called off unsent leaves nothing to undo
     template <typename Door>

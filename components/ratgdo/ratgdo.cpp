@@ -437,9 +437,7 @@ void RATGDOComponent::sync()
         // says; it only picks which of them is the closed end.
         if (encoder_.first_update) {
             encoder_.first_update = false;
-            const bool contradiction = (encoder_.min_cal && encoder_.last < encoder_.min)
-                || (encoder_.max_cal && encoder_.last > encoder_.max);
-            if (contradiction) {
+            if (encoder_.outside_ends()) {
                 ESP_LOGW(TAG, "Encoder moved while powered off; clearing calibration");
                 reset_encoder_calibration();
             }
@@ -447,7 +445,7 @@ void RATGDOComponent::sync()
             encoder_sensor_->publish_state(static_cast<float>(encoder_.last));
         }
         // Encoder mode: derive door state from saved calibration, no limit switches.
-        if (this->encoder_calibrated_()) {
+        if (encoder_.calibrated()) {
             this->recalculate_encoder_state();
         } else {
             ESP_LOGD(TAG, "Encoder not yet calibrated; door state unknown");
@@ -640,7 +638,7 @@ void RATGDOComponent::set_encoder_sensor(esphome::sensor::Sensor* s)
     encoder_pref_ = global_preferences->make_preference<RATGDOEncoderSettings>(fnv1_hash("ratgdo_encoder"));
     RATGDOEncoderSettings saved;
     if (encoder_pref_.load(&saved)) {
-        this->encoder_calibration_loaded(saved.min, saved.max, saved.last, saved.min_calibrated, saved.max_calibrated);
+        this->encoder_calibration_loaded(saved);
         ESP_LOGD(TAG, "Encoder: loaded cal min=%d max=%d last=%d min_cal=%d max_cal=%d",
             encoder_.min, encoder_.max, encoder_.last, saved.min_calibrated, saved.max_calibrated);
     } else {

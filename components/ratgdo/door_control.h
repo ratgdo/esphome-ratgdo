@@ -1,5 +1,6 @@
 #pragma once
 
+#include "encoder_tracker.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 
@@ -18,20 +19,6 @@ inline constexpr bool ENCODER_FITTED = false;
 // door_position, door_start_position and door_move_delta before anything is known
 const float DOOR_POSITION_UNKNOWN = -1.0;
 const float DOOR_DELTA_UNKNOWN = -2.0;
-
-#ifdef RATGDO_USE_ENCODER
-// Calibration data persisted in NVS.
-// int16_t is sufficient: typical travel is 12-18 pulses so even with decades
-// of floating-bound drift the values stay well within ±32767.
-struct __attribute__((packed)) RATGDOEncoderSettings {
-    int16_t min;
-    int16_t max;
-    int16_t last;
-    uint8_t min_calibrated; // with the direction Security+ 2.0 learned (DoorControl::ENC_SAVED_*)
-    uint8_t max_calibrated;
-};
-static_assert(sizeof(RATGDOEncoderSettings) == 8, "the saved calibration keeps its layout");
-#endif
 
 // What DoorControl waits for after it sent a STOP. A STOP is only answered when the door reports
 // its next state (on encoder builds, when the stopped watchdog fires); until then:
@@ -142,13 +129,8 @@ public:
     // The saved calibration (RATGDOEncoderSettings), loaded at boot. On Security+ 2.0, with both
     // ends and the direction known, a STOPPED at the closed end is shown CLOSED, as after a CLOSED,
     // since an opener stopped at the limit before the restart answers so
-    void encoder_calibration_loaded(int16_t min, int16_t max, int16_t last, uint8_t min_calibrated, uint8_t max_calibrated);
-    // RATGDOEncoderSettings::min_calibrated: bit 0 the end, bits 1 and 2 the direction Security+ 2.0
-    // learned (dry contact boards restore theirs from the Encoder Reverse switch). A calibration
-    // saved before had 0 or 1 there: the direction unknown
-    static constexpr uint8_t ENC_SAVED_CALIBRATED = 1 << 0;
-    static constexpr uint8_t ENC_SAVED_DIRECTION_KNOWN = 1 << 1;
-    static constexpr uint8_t ENC_SAVED_REVERSE = 1 << 2;
+    // Inlined at its one call, which knows how the packed settings are aligned
+    inline void ESPHOME_ALWAYS_INLINE encoder_calibration_loaded(const RATGDOEncoderSettings& saved);
 #endif
 
 protected:
@@ -189,11 +171,7 @@ protected:
     }
 #ifdef RATGDO_USE_ENCODER
     void mark_stop_commanded_(DoorAction action);
-    bool encoder_calibrated_() { return this->host_()->encoder_.min_cal && this->host_()->encoder_.max_cal && this->host_()->encoder_.max != this->host_()->encoder_.min; }
-    // With both ends calibrated, where the count puts the door: 0 closed to 1 open
-    inline float ESPHOME_ALWAYS_INLINE encoder_position_();
     void encoder_save_();
-    void learn_end_(bool decreasing);
 #endif
 
     Host* host_() { return static_cast<Host*>(this); }

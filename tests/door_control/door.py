@@ -141,6 +141,20 @@ ENCODER_ONLY = {
     "et_steady",
     "et_opening",
     "et_stopped_wait_ms",
+    "et_count_to",
+    "et_learn_end",
+    "et_end_known",
+    "et_ends_known",
+    "et_calibrated",
+    "et_outside_ends",
+    "et_past_end",
+    "et_end_here",
+    "et_position",
+    "et_moving_position",
+    "et_reset",
+    "et_forget_move",
+    "et_load",
+    "et_settings",
 }
 
 
@@ -325,6 +339,20 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "et_steady": ([h], ctypes.c_int),
         "et_opening": ([h], ctypes.c_int),
         "et_stopped_wait_ms": ([h], ctypes.c_uint32),
+        "et_count_to": ([h, ctypes.c_int], ctypes.c_int),
+        "et_learn_end": ([h, ctypes.c_int], None),
+        "et_end_known": ([h, ctypes.c_int], ctypes.c_int),
+        "et_ends_known": ([h], ctypes.c_int),
+        "et_calibrated": ([h], ctypes.c_int),
+        "et_outside_ends": ([h], ctypes.c_int),
+        "et_past_end": ([h, ctypes.c_int], ctypes.c_int),
+        "et_end_here": ([h], ctypes.c_int),
+        "et_position": ([h], ctypes.c_float),
+        "et_moving_position": ([h], ctypes.c_float),
+        "et_reset": ([h], None),
+        "et_forget_move": ([h], None),
+        "et_load": ([h, *[ctypes.c_int] * 5], None),
+        "et_settings": ([h, ctypes.POINTER(ctypes.c_int)], None),
     }
     flags = VARIANTS[variant]
     absent = set()
@@ -1065,7 +1093,7 @@ def opener_presses(d: Door, mark: int) -> list[int]:
     return presses
 
 
-# DoorControl::ENC_SAVED_*: RATGDOEncoderSettings::min_calibrated's direction bits
+# RATGDOEncoderSettings::min_calibrated's direction bits
 ENC_SAVED_DIRECTION_KNOWN = 1 << 1
 ENC_SAVED_REVERSE = 1 << 2
 
