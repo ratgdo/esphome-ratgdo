@@ -42,13 +42,6 @@ packages:
   # remote_package: !include
   #   file: base_drycontact.yaml
 
-binary_sensor:
-  - platform: ratgdo
-    type: button
-    id: ${id_prefix}_button
-    name: "Button"
-    entity_category: diagnostic
-
 switch:
   - platform: ratgdo
     id: ${id_prefix}_led
