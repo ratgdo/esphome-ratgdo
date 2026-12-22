@@ -26,6 +26,17 @@ void DryContactDoor<Host>::set_limit_(bool open, bool state)
 }
 
 template <typename Host>
+void DryContactDoor<Host>::read_button(bool pressed)
+{
+    // ratgdo's own press shorts the same line: nothing to read until its release gap ends
+    if (this->pressed_ != DoorAction::UNKNOWN || pressed == this->button_pressed_) {
+        return;
+    }
+    this->button_pressed_ = pressed;
+    this->parent_()->received(pressed ? ButtonState::PRESSED : ButtonState::RELEASED);
+}
+
+template <typename Host>
 void DryContactDoor<Host>::send_door_state()
 {
     if (this->limits_.open.reached) {

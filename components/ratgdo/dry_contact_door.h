@@ -37,6 +37,8 @@ public:
     void set_open_limit(bool state) { this->set_limit_(true, state); }
     void set_close_limit(bool state) { this->set_limit_(false, state); }
     void send_door_state();
+    // Reports the wall button from the control line; it changes no door state and sends nothing
+    void read_button(bool pressed);
     // Against the learned pulse rate, see dry_contact_door_impl.h
     bool beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake);
     // With discrete_controls; a stopped opener answers the single button by reversing its last move.
@@ -225,6 +227,8 @@ protected:
     DoorAction pressed_ { DoorAction::UNKNOWN };
     // The action waiting for that press to end, UNKNOWN for none
     DoorAction waiting_ { DoorAction::UNKNOWN };
+    // The wall button as last reported
+    bool button_pressed_ { false };
     // The door state the limits last showed, reported to the parent
     DoorState door_state_ { DoorState::UNKNOWN };
     // One limit switch input: reached, and whether the door was at that limit just before its
