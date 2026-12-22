@@ -689,8 +689,7 @@ void DoorControl<Host>::door_position_update()
     if (duration == 0) {
         return;
     }
-    const float moved = (now - this->host_()->door_start_moving) / (1000 * duration);
-    const float position = this->host_()->door_start_position + (opens ? moved : -moved);
+    auto position = this->host_()->door_start_position + (now - this->host_()->door_start_moving) / (1000 * (opens ? duration : -duration));
     ESP_LOG1(TAG, "Position update: %f", position);
     this->host_()->door_position = clamp(position, 0.0f, 1.0f);
 }
