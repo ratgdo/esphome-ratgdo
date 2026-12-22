@@ -15,10 +15,16 @@
 namespace esphome::ratgdo::secplus1 {
 
 template <typename Host>
-optional<RxCommand> Secplus1Receive<Host>::end_rx_packet_()
+void Secplus1Receive<Host>::wait_for_packet_()
 {
     this->host_()->flags_.rx_reading_msg = false;
     this->host_()->rx_byte_count_ = 0;
+}
+
+template <typename Host>
+optional<RxCommand> Secplus1Receive<Host>::end_rx_packet_()
+{
+    this->wait_for_packet_();
     this->host_()->print_rx_packet(this->host_()->rx_packet_);
     return this->host_()->decode_packet(this->host_()->rx_packet_);
 }
@@ -45,7 +51,7 @@ optional<RxCommand> Secplus1Receive<Host>::read_command()
             if (ser_byte < 0x30 || ser_byte > 0x3A) {
                 char hex[format_hex_pretty_size(1)];
                 ESP_LOG1(TAG, "Ignoring byte [%s]", format_hex_pretty_to(hex, &ser_byte, 1));
-                this->host_()->rx_byte_count_ = 0;
+                this->wait_for_packet_();
                 continue;
             }
             this->host_()->rx_packet_[this->host_()->rx_byte_count_++] = ser_byte;
@@ -95,8 +101,7 @@ optional<RxCommand> Secplus1Receive<Host>::read_command()
                 char hex[format_hex_pretty_size(1)];
                 ESP_LOGW(TAG, "Discard incomplete packet: [%s ...]", format_hex_pretty_to(hex, &this->host_()->rx_packet_[0], 1));
             }
-            this->host_()->flags_.rx_reading_msg = false;
-            this->host_()->rx_byte_count_ = 0;
+            this->wait_for_packet_();
         }
     }
 
