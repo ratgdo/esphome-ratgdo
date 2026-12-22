@@ -413,30 +413,33 @@
             <img src="./ratgdo_v2.5xi.jpg" alt="Three versions of the ratgdo v2.5 board" width="400" height="400" />
             <span class="name">ratgdo v2.5x</span>
             <span class="detail">v2.5, v2.5i, v2.52i, v2.53i (black PCB)</span>
+            <span class="note">If it has a module marked ESP32-WROOM-32, see Older boards</span>
           </label>
         </div>
         <details>
           <summary>Older boards</summary>
+          <p>These have a blue module plugged into the ratgdo. To tell them apart, read the text on the module's metal
+            cover, outlined in the photos.</p>
           <div class="options">
           <label class="option">
             <input type="radio" name="hardware" value="v2board_esp8266_d1_mini" data-label="ratgdo v2.0 (ESP8266)" data-protocols="secplusv2" />
             <img src="./ratgdo_v2.0.jpg" alt="ratgdo v2.0 board with an ESP8266" width="400" height="400" />
-            <span class="name">ratgdo v2.0, ESP8266</span>
-            <span class="detail">D1 Mini (white PCB)</span>
+            <span class="name">v2.0, cover says ESP8266MOD</span>
+            <span class="detail">White ratgdo, one row of pins on each side of the module</span>
             <span class="note">Security+ 2.0 only</span>
           </label>
           <label class="option">
             <input type="radio" name="hardware" value="v2board_esp32_d1_mini" data-label="ratgdo v2.0 (ESP32)" data-protocols="secplusv2" />
             <img src="./v2board_esp32_d1_mini.png" alt="ratgdo v2.0 board with an ESP32" width="400" height="400" />
-            <span class="name">ratgdo v2.0, ESP32</span>
-            <span class="detail">D1 Mini (white PCB)</span>
+            <span class="name">v2.0, cover says ESP32-WROOM-32</span>
+            <span class="detail">White ratgdo, two rows of pins on each side of the module</span>
             <span class="note">Security+ 2.0 only</span>
           </label>
           <label class="option">
             <input type="radio" name="hardware" value="v25board_esp32_d1_mini" data-label="ratgdo v2.5 (ESP32)" data-protocols="secplusv2 secplusv1" />
             <img src="./v25board_esp32_d1_mini.png" alt="ratgdo v2.5 board with an ESP32" width="400" height="400" />
-            <span class="name">ratgdo v2.5, ESP32</span>
-            <span class="detail">D1 Mini (black PCB)</span>
+            <span class="name">v2.5, cover says ESP32-WROOM-32</span>
+            <span class="detail">Orange levers on the terminals, two rows of pins on each side of the module</span>
             <span class="note">Security+ 1.0 and 2.0 only</span>
           </label>
           </div>
@@ -475,6 +478,8 @@
                 cable and install over USB. You can set up the WiFi at the end.</li>
               <li><b>Already running ESPHome on the ratgdo:</b> download the OTA file and upload it on the ratgdo's own
                 web page.</li>
+              <li><b>Not sure which board you have?</b> Use USB. The installer checks the chip and stops before writing
+                anything if the firmware is for a different one.</li>
             </ul>
           </div>
         </div>
