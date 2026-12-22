@@ -508,3 +508,189 @@ def test_others_neither_save_nor_load_a_direction(
     t.step(+1)
     assert t.opening
     t.close()
+
+
+def test_two_steps_the_same_way_are_moving_steadily(tracker: Tracker, way: int) -> None:
+    def steadily(after: int = 0) -> bool:
+        return bool(tracker.lib.et_moving_steadily_at(tracker.t, tracker.now + after))
+
+    tracker.step(way)
+    assert not steadily()
+    tracker.step(way)
+    assert steadily(MIN_WAIT_MS - 1)
+    assert not steadily(MIN_WAIT_MS)
+    tracker.step(-way)
+    assert not steadily()
+
+
+def test_steps_from_rest_are_counted_both_ways(tracker: Tracker) -> None:
+    tracker.lib.et_rest_at(tracker.t, 5)
+    tracker.count_to(7)
+    assert tracker.lib.et_steps_from_rest(tracker.t) == 2
+    tracker.count_to(2)
+    assert tracker.lib.et_steps_from_rest(tracker.t) == 3
+
+
+def test_reset_keeps_the_steps_from_rest(tracker: Tracker) -> None:
+    tracker.lib.et_rest_at(tracker.t, 5)
+    tracker.count_to(7)
+    tracker.reset()
+    assert tracker.lib.et_steps_from_rest(tracker.t) == 2
+
+
+def _run_with_a_stop(tracker: Tracker, coast_ms: int, *, start: int = 1000) -> None:
+    """A move at 150 ms a step, a Stop at its end, and a last step coast_ms after the Stop."""
+    tracker.now = start
+    tracker.run(+1, 150, 150, 150, 150)
+    tracker.lib.et_stop_sent(tracker.t, tracker.now)
+    tracker.step(+1, coast_ms)
+
+
+def test_no_stop_was_sent(tracker: Tracker) -> None:
+    tracker.run(+1, 150, 150, 150)
+    assert not tracker.lib.et_take_stop_sent(tracker.t)
+
+
+@pytest.mark.parametrize("start", [1000, 2**32 - 700], ids=["", "rollover"])
+@pytest.mark.parametrize("coast_ms", [1, 1000, 2000])
+def test_door_stops_by_the_stop_sent(
+    tracker: Tracker, coast_ms: int, start: int
+) -> None:
+    _run_with_a_stop(tracker, coast_ms, start=start)
+    assert tracker.lib.et_take_stop_sent(tracker.t)
+    assert not tracker.lib.et_take_stop_sent(tracker.t)
+
+
+def test_stop_sent_after_the_last_step_counts(tracker: Tracker) -> None:
+    tracker.run(+1, 150, 150, 150)
+    tracker.lib.et_stop_sent(tracker.t, tracker.now + 500)
+    assert tracker.lib.et_take_stop_sent(tracker.t)
+
+
+def test_door_that_went_on_past_its_coast_stopped_by_itself(tracker: Tracker) -> None:
+    """The wall button restarted it: many steps after the Stop."""
+    _run_with_a_stop(tracker, 150)
+    tracker.run(+1, *[150] * 13)
+    assert not tracker.lib.et_take_stop_sent(tracker.t)
+    assert not tracker.lib.et_take_stop_sent(tracker.t)
+
+
+@pytest.mark.parametrize(("steps", "by_the_stop"), [(10, True), (11, False)])
+def test_door_can_coast_as_long_as_the_stopped_wait(
+    tracker: Tracker, steps: int, by_the_stop: bool
+) -> None:
+    """At 200 ms a step the wait is 2 s: ten steps."""
+    tracker.run(+1, 200, 200, 200)
+    tracker.lib.et_stop_sent(tracker.t, tracker.now)
+    tracker.run(+1, *[200] * steps)
+    assert bool(tracker.lib.et_take_stop_sent(tracker.t)) == by_the_stop
+
+
+def test_stop_sent_at_time_zero_counts(tracker: Tracker) -> None:
+    tracker.lib.et_stop_sent(tracker.t, 0)
+    assert tracker.lib.et_take_stop_sent(tracker.t)
+
+
+def test_position_stop_is_taken_once(tracker: Tracker) -> None:
+    assert not tracker.lib.et_take_position_stop(tracker.t)
+    tracker.lib.et_position_stop_sent(tracker.t)
+    assert tracker.lib.et_take_position_stop(tracker.t)
+    assert not tracker.lib.et_take_position_stop(tracker.t)
+
+
+def test_position_stop_called_off_is_not_taken(tracker: Tracker) -> None:
+    tracker.lib.et_position_stop_sent(tracker.t)
+    tracker.lib.et_position_stop_called_off(tracker.t)
+    assert not tracker.lib.et_take_position_stop(tracker.t)
+
+
+def test_first_update_is_taken_once(tracker: Tracker) -> None:
+    assert not tracker.lib.et_take_first_update(tracker.t)
+    tracker.lib.et_set_first_update(tracker.t)
+    assert tracker.lib.et_take_first_update(tracker.t)
+    assert not tracker.lib.et_take_first_update(tracker.t)
+
+
+@pytest.fixture
+def dry(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Tracker]:
+    t = Tracker(door_lib("drycontact_enc"))
+    yield t
+    t.close()
+
+
+def test_press_called_off_goes_back_to_the_intent_sent(dry: Tracker) -> None:
+    dry.lib.et_intend(dry.t, +1)
+    dry.lib.et_intent_sent(dry.t)
+    dry.lib.et_intend(dry.t, -1)
+    assert dry.lib.et_intended(dry.t) == -1
+    dry.lib.et_intent_called_off(dry.t)
+    assert dry.lib.et_intended(dry.t) == +1
+
+
+@pytest.mark.parametrize("intent", [-1, 0, +1])
+def test_every_intent_sent_is_kept(dry: Tracker, intent: int) -> None:
+    """The one sent has two bits, sign included."""
+    dry.lib.et_intend(dry.t, intent)
+    dry.lib.et_intent_sent(dry.t)
+    dry.lib.et_intend(dry.t, 1 - abs(intent))
+    dry.lib.et_intent_called_off(dry.t)
+    assert dry.lib.et_intended(dry.t) == intent
+
+
+def test_last_opening_holds_after_the_move(dry: Tracker, way: int) -> None:
+    dry.run(way, 150, 150)
+    assert dry.lib.et_last_opening(dry.t) == (way > 0)
+    dry.end_move()
+    assert dry.lib.et_last_opening(dry.t) == (way > 0)
+    dry.reverse()
+    assert dry.lib.et_last_opening(dry.t) == (way < 0)
+
+
+def test_last_opening_is_the_moves_way_not_the_last_steps(
+    dry: Tracker, way: int
+) -> None:
+    dry.run(way, 150, 150)
+    dry.step(-way)
+    assert dry.lib.et_last_opening(dry.t) == (way > 0)
+
+
+@pytest.fixture(params=["secplus1_enc", "secplus2_enc"])
+def secplus(
+    request: pytest.FixtureRequest, door_lib: Callable[[str], ctypes.CDLL]
+) -> Iterator[Tracker]:
+    t = Tracker(door_lib(request.param))
+    yield t
+    t.close()
+
+
+def _direction_new(t: Tracker, after: int = 0) -> bool:
+    return bool(t.lib.et_direction_new(t.t, t.now + after))
+
+
+def test_direction_is_new_from_the_first_step_until_reported(
+    secplus: Tracker, way: int
+) -> None:
+    assert not _direction_new(secplus)
+    secplus.run(way, 150, 150)
+    assert _direction_new(secplus, MIN_WAIT_MS)
+    assert not _direction_new(secplus, MIN_WAIT_MS + 1)
+    secplus.lib.et_direction_reported(secplus.t)
+    secplus.step(way)
+    assert not _direction_new(secplus)
+
+
+def test_reversal_makes_the_direction_new_again(secplus: Tracker, way: int) -> None:
+    secplus.run(way, 150, 150)
+    secplus.lib.et_direction_reported(secplus.t)
+    secplus.run(-way, 150, 150)
+    assert not _direction_new(secplus)
+    secplus.step(-way)
+    assert _direction_new(secplus)
+
+
+def test_step_the_other_way_makes_the_direction_unsure(
+    secplus: Tracker, way: int
+) -> None:
+    secplus.run(way, 150, 150)
+    secplus.step(-way)
+    assert not _direction_new(secplus)

@@ -63,7 +63,13 @@ SECPLUS1_STATUS = {
 # Only present in builds with the matching switch
 CLOSING_DELAY_ONLY = {"dc_set_closing_delay"}
 ECHO_ONLY = {"dc_sp1_expect_echo"}
-SECPLUS_ONLY = {"dc_uart_rx", "dc_uart_unread", "dc_read_command"}
+SECPLUS_ONLY = {
+    "et_direction_new",
+    "et_direction_reported",
+    "dc_uart_rx",
+    "dc_uart_unread",
+    "dc_read_command",
+}
 SECPLUS1_ONLY = {
     "dc_sp1_status",
     "dc_sp1_set_0x37_panel",
@@ -111,6 +117,11 @@ SECPLUS2_ONLY = {
     "dc_sp2_to_command_type",
 }
 DRYCONTACT_ONLY = {
+    "et_intend",
+    "et_intended",
+    "et_intent_sent",
+    "et_intent_called_off",
+    "et_last_opening",
     "dc_dry_open_limit",
     "dc_dry_close_limit",
     "dc_dry_discrete_pins",
@@ -155,6 +166,23 @@ ENCODER_ONLY = {
     "et_forget_move",
     "et_load",
     "et_settings",
+    "et_moving_steadily_at",
+    "et_rest_at",
+    "et_steps_from_rest",
+    "et_stop_sent",
+    "et_take_stop_sent",
+    "et_position_stop_sent",
+    "et_position_stop_called_off",
+    "et_take_position_stop",
+    "et_set_first_update",
+    "et_take_first_update",
+    "et_intend",
+    "et_intended",
+    "et_intent_sent",
+    "et_intent_called_off",
+    "et_last_opening",
+    "et_direction_new",
+    "et_direction_reported",
 }
 
 
@@ -353,6 +381,23 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "et_forget_move": ([h], None),
         "et_load": ([h, *[ctypes.c_int] * 5], None),
         "et_settings": ([h, ctypes.POINTER(ctypes.c_int)], None),
+        "et_moving_steadily_at": ([h, ctypes.c_uint32], ctypes.c_int),
+        "et_rest_at": ([h, ctypes.c_int], None),
+        "et_steps_from_rest": ([h], ctypes.c_int),
+        "et_stop_sent": ([h, ctypes.c_uint32], None),
+        "et_take_stop_sent": ([h], ctypes.c_int),
+        "et_position_stop_sent": ([h], None),
+        "et_position_stop_called_off": ([h], None),
+        "et_take_position_stop": ([h], ctypes.c_int),
+        "et_set_first_update": ([h], None),
+        "et_take_first_update": ([h], ctypes.c_int),
+        "et_intend": ([h, ctypes.c_int], None),
+        "et_intended": ([h], ctypes.c_int),
+        "et_intent_sent": ([h], None),
+        "et_intent_called_off": ([h], None),
+        "et_last_opening": ([h], ctypes.c_int),
+        "et_direction_new": ([h, ctypes.c_uint32], ctypes.c_int),
+        "et_direction_reported": ([h], None),
     }
     flags = VARIANTS[variant]
     absent = set()
