@@ -56,6 +56,11 @@ class ToggleOpener(FakeOpener):
                 self._answer("38", self.sp1.now)
         return self
 
+    def reverse(self) -> None:
+        """The moving door turns around by itself, as off an obstruction."""
+        self._toggle(self.sp1.now)  # stops it
+        self._toggle(self.sp1.now)
+
     def expect(self, state: str, shown: str, presses: int) -> None:
         """The moment a test sets up. Not an assert: a known_bug test must not pass for a failed
         setup."""
@@ -328,3 +333,43 @@ def test_toggle_after_the_close_takes_over_the_press_it_called_off(sp1: Door) ->
     opener.run(2 * TRAVEL_MS)
     assert (opener.state, sp1.state) == ("STOPPED", "STOPPED"), sp1.trace(opener.mark)
     assert opener.presses == 2, sp1.trace(opener.mark)
+
+
+@pytest.mark.parametrize(
+    ("busy_ms", "shown"), [(POLL_MS - 50, "STOPPED"), (2 * POLL_MS, "CLOSING")]
+)
+def test_close_does_not_override_a_door_that_reverses_by_itself(
+    sp1: Door, busy_ms: int, shown: str
+) -> None:
+    """Closing when the Close came (one report or two), then reversed off an obstruction: ratgdo
+    must not turn it back down."""
+    opener = ToggleOpener(sp1)
+    sp1.open()
+    opener.run(100).run(busy_ms, busy=True)
+    opener.expect("CLOSING", shown, presses=1)
+    sp1.close()
+    opener.run(500)
+    opener.reverse()
+    opener.run(2 * TRAVEL_MS)
+    assert (opener.state, sp1.state) == ("OPEN", "OPEN"), sp1.trace(opener.mark)
+    assert opener.presses == 1, sp1.trace(opener.mark)
+
+
+class NearOpenOpener(ToggleOpener):
+    """Stopped a fraction of a step below the open limit: it gets there before the next poll."""
+
+    def _gap(self) -> int:
+        return 100 if self.position == FULL - 1 else super()._gap()
+
+
+def test_close_after_an_open_that_reached_open_before_the_next_report(
+    sp1: Door,
+) -> None:
+    opener = NearOpenOpener(sp1, last_direction=-1)
+    opener.position = FULL - 1
+    sp1.open()
+    opener.run(50)
+    sp1.close()
+    opener.run(3 * TRAVEL_MS)
+    assert "OPENING" not in sp1.states(opener.mark), sp1.trace(opener.mark)
+    assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)
