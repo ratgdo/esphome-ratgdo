@@ -1017,7 +1017,8 @@ void dc_sp1_expect_echo(FakeHost* h, int byte)
 {
     const int waiting = h->protocol_.uart_.available();
     h->protocol_.echo_after_ = waiting > UINT8_MAX ? UINT8_MAX : waiting;
-    h->protocol_.echo_byte_ = static_cast<uint8_t>(byte);
+    const bool query = byte == 0x38 || byte == 0x39 || byte == 0x3A;
+    h->protocol_.echo_byte_ = query ? 0 : static_cast<uint8_t>(byte);
 }
 #endif
 // A QUERY_DOOR_STATUS response from a Security+ 1.0 opener

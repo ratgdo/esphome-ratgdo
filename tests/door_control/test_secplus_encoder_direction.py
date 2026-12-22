@@ -266,3 +266,28 @@ def test_saved_wrong_direction_is_put_right_and_saved(
     d.steps(1, wiring.up).received("OPENING")
     assert d.reversed == wiring.reverse, d.trace(m)
     assert _saved_reverse(d, m) == wiring.reverse, d.trace(m)
+
+
+def test_direction_switched_wrong_in_a_move_is_put_right_by_its_report(
+    door: Door, wiring: Wiring
+) -> None:
+    """The switch works the state out again from the count: not a report from the opener, so the
+    move's direction still counts as new when OPENING comes."""
+    _at(door, wiring, 0)
+    door.received("CLOSED").wait(12000).steps(2, wiring.up, 150)
+    door.reverse(not wiring.reverse).recalculate()
+    m = door.mark()
+    door.received("OPENING")
+    assert door.logs(LEARNED, m), door.trace(m)
+    assert door.reversed == wiring.reverse
+
+
+def test_closed_repeated_after_the_first_step_still_lets_the_move_teach(
+    door: Door, wiring: Wiring
+) -> None:
+    """The opener is late: it still reports CLOSED when the door has already moved a step."""
+    _at(door, wiring, 0, wrong=True)
+    door.received("CLOSED").wait(1000).steps(1, wiring.up)
+    door.received("CLOSED").wait(150).steps(1, wiring.up)
+    door.received("OPENING")
+    assert door.reversed == wiring.reverse, door.trace()
