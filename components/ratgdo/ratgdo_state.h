@@ -31,6 +31,9 @@ ENUM(DoorState, uint8_t,
 // A door at an end or on its way there
 inline bool opening_or_open(DoorState state) { return state == DoorState::OPENING || state == DoorState::OPEN; }
 inline bool closing_or_closed(DoorState state) { return state == DoorState::CLOSING || state == DoorState::CLOSED; }
+// UNKNOWN is neither
+inline bool state_moving(DoorState state) { return state == DoorState::OPENING || state == DoorState::CLOSING; }
+inline bool state_at_rest(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED; }
 
 ENUM(DoorActionDelayed, uint8_t,
     (NO, 0),

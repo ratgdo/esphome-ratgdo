@@ -17,8 +17,7 @@ void SecplusSharedHooks::door_state_changing(Door& door, DoorState state, uint32
 {
 #ifdef RATGDO_USE_ENCODER // EncoderTracker is declared on encoder builds only
     if (door.encoder_sensor_ != nullptr) {
-        const bool moving = state == DoorState::OPENING || state == DoorState::CLOSING;
-        if (moving) {
+        if (state_moving(state)) {
             // Only a direction from this move counts (encoder_direction_reported()). The opener can report
             // a move before its first step, and the direction latched is then the last move's: the one
             // it reversed, or the one that brought the door to rest, as the stopped watchdog can wait
@@ -52,8 +51,7 @@ void SecplusSharedHooks::encoder_direction_reported(Door& door, DoorState state)
     // the ended move's, and in a reversal it can be either move's, as its first steps do not flip the
     // latch yet
     const DoorState last = door.protocol_door_state_;
-    const auto moving = [](DoorState s) { return s == DoorState::OPENING || s == DoorState::CLOSING; };
-    if (state != last && (!moving(state) || moving(last))) {
+    if (state != last && (!state_moving(state) || state_moving(last))) {
         door.encoder_.direction_reported();
     }
 #endif

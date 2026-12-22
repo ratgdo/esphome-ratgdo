@@ -52,7 +52,7 @@ void Secplus1Door<Host>::drop_opener_obstruction(Door& door)
 }
 
 // The wait behind a STOP restarts rather than moving back by the slot (the scheduler gives no time
-// left, and a deadline would cost RAM): it ends DOOR_STATE_CALLBACK_TIMEOUT after the last byte the
+// left, and a deadline would cost RAM): it ends STOP_ANSWER_WAIT_MS after the last byte the
 // queue put in a poll's place, which leaves time for two polls once the queue drains. Only a byte
 // sent restarts it, and bytes come only from presses, so it outlasts that only while presses keep
 // coming; the queue drains a few slots after they stop. A bare STOP keeps its first expiry, as in

@@ -272,7 +272,7 @@ bool DryContactDoor<Host>::toggle_pending(Door& door)
         // A STOP pulse has gone out and the door is stopping: the toggle is a press on a stopped
         // door, which reverses its last move
         const DoorState moving = *door.door_state;
-        const bool settling = door.door_pending_ != DoorPending::NONE && (moving == DoorState::OPENING || moving == DoorState::CLOSING);
+        const bool settling = door.door_pending_ != DoorPending::NONE && state_moving(moving);
         door.clear_pending_();
         if (settling) {
             door.set_resolved_door_state(DoorState::STOPPED);
