@@ -69,6 +69,8 @@ void Secplus1Door<Host>::door_action(DoorAction action)
     if (action == DoorAction::UNKNOWN) {
         return;
     }
+    // The last toggle of a sequence went out, and no report has shown yet what it did
+    const bool toggle_unanswered = this->host_()->on_door_state_.count() && !this->door_press_.queued;
     this->drop_sequence();
 
     if (action == DoorAction::TOGGLE) {
@@ -94,18 +96,11 @@ void Secplus1Door<Host>::door_action(DoorAction action)
             });
         }
     } else if (action == DoorAction::CLOSE) {
-        if (this->host_()->door_state == DoorState::OPEN) {
-            this->toggle_door();
-        } else if (this->host_()->door_state == DoorState::OPENING) {
-            this->toggle_door(); // this switches to stopped
-            // another toggle needed to close
-            this->on_door_state([this](DoorState s) {
-                if (s == DoorState::STOPPED) {
-                    this->toggle_door();
-                }
-            });
-        } else if (this->host_()->door_state == DoorState::STOPPED) {
-            this->toggle_door();
+        if (toggle_unanswered) {
+            this->close_at_next_report_();
+        } else {
+            // Without the press called off, the door is where the last report put it, confirmed or not
+            this->close_from_(this->cancel_door_press_() ? this->host_()->maybe_door_state : this->host_()->door_state);
         }
     } else if (action == DoorAction::STOP) {
         if (this->host_()->door_state == DoorState::OPENING) {
@@ -121,6 +116,24 @@ void Secplus1Door<Host>::door_action(DoorAction action)
             });
         }
     }
+}
+
+template <typename Host>
+void Secplus1Door<Host>::close_from_(DoorState door_state)
+{
+    if (door_state == DoorState::UNKNOWN || closing_or_closed(door_state)) {
+        return;
+    }
+    this->toggle_door();
+    if (door_state == DoorState::OPENING) {
+        this->close_at_next_report_(); // that toggle stops the door: another is needed to close it
+    }
+}
+
+template <typename Host>
+void Secplus1Door<Host>::close_at_next_report_()
+{
+    this->on_door_state([this](DoorState s) { this->close_from_(s); });
 }
 
 // Until the opener's light status settles, light_state is the state asked for, so a repeated ON or
@@ -159,6 +172,11 @@ bool Secplus1Door<Host>::light_settling()
 template <typename Host>
 void Secplus1Door<Host>::toggle_door()
 {
+    if (this->door_press_.cancelled) {
+        this->door_press_.cancelled = false; // the press still waiting goes out after all
+        return;
+    }
+    this->door_press_.queued = true;
     this->host_()->enqueue_transmit(CommandType::TOGGLE_DOOR_PRESS);
     if (!this->host_()->flags_.is_0x37_panel) {
         this->host_()->enqueue_transmit(CommandType::QUERY_DOOR_STATUS, millis() + 600);
@@ -281,6 +299,13 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
 template <typename Host>
 bool Secplus1Door<Host>::on_send(CommandType cmd)
 {
+    if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
+        const bool cancelled = this->door_press_.cancelled;
+        this->door_press_ = { };
+        if (cancelled) {
+            return false;
+        }
+    }
     bool light_press = cmd == CommandType::TOGGLE_LIGHT_PRESS;
     if (light_press) {
         this->light_.press_queued = false;

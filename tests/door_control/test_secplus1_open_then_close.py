@@ -1,9 +1,6 @@
 """Security+ 1.0: a Close pressed right after an Open from STOPPED. The door has one toggle button,
 so that Open takes up to three toggles: the first closes the door, and the later ones follow the
-states the opener reports. The Close is the last press, so the door must end closed.
-
-Tests marked known_bug are cases main gets wrong, written as the behaviour wanted.
-"""
+states the opener reports. The Close is the last press, so the door must end closed."""
 
 from __future__ import annotations
 
@@ -11,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from .door import SECPLUS1_STATUS, Door, known_bug
+from .door import SECPLUS1_STATUS, Door
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -92,7 +89,6 @@ def test_close_from_stopped_closes_the_door(sp1: Door) -> None:
     assert opener.presses == 1, sp1.trace(opener.mark)
 
 
-@known_bug("the Close adds a toggle, which stops the door the Open's toggle is closing")
 def test_close_before_the_first_closing_report(sp1: Door) -> None:
     """The Open's toggle went out, and no report has shown yet what it did."""
     opener = ToggleOpener(sp1)
@@ -105,7 +101,6 @@ def test_close_before_the_first_closing_report(sp1: Door) -> None:
     assert opener.presses == 1, sp1.trace(opener.mark)
 
 
-@known_bug("the Close adds one toggle, which only stops the door")
 def test_close_before_the_first_report_of_a_toggle_that_opened_the_door(
     sp1: Door,
 ) -> None:
@@ -121,7 +116,6 @@ def test_close_before_the_first_report_of_a_toggle_that_opened_the_door(
     assert opener.presses == 3, sp1.trace(opener.mark)
 
 
-@known_bug("the Open's queued toggle still goes out, and the Close adds its own")
 def test_close_between_the_first_closing_report_and_its_confirmation(
     sp1: Door,
 ) -> None:
@@ -138,9 +132,6 @@ def test_close_between_the_first_closing_report_and_its_confirmation(
     assert opener.presses == 1, sp1.trace(opener.mark)
 
 
-@known_bug(
-    "the Open's toggle, still waiting on a busy bus, goes out besides the Close's"
-)
 def test_close_before_the_opens_toggle_went_out(sp1: Door) -> None:
     opener = ToggleOpener(sp1)
     sp1.open()
@@ -152,9 +143,6 @@ def test_close_before_the_opens_toggle_went_out(sp1: Door) -> None:
     assert opener.presses == 1, sp1.trace(opener.mark)
 
 
-@known_bug(
-    "a Close while the door reads CLOSING leaves the Open's queued toggle to go out"
-)
 def test_close_at_closing_calls_off_the_opens_waiting_toggle(sp1: Door) -> None:
     """A busy bus holds the Open's second toggle until CLOSING is confirmed."""
     opener = ToggleOpener(sp1)

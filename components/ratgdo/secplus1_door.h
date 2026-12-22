@@ -79,8 +79,16 @@ public:
     // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
     // here say why this protocol's answer differs
     // A toggle sequence may still be under way
-    void door_press_skipped() { this->drop_sequence(); }
+    void door_press_skipped()
+    {
+        this->drop_sequence();
+        if (this->host_()->door_state == DoorState::CLOSING) {
+            this->cancel_door_press_(); // a Close: the toggle still waiting would stop the door
+        }
+    }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
+    // door_action() works out a Close's toggles itself: no TOGGLE fallback without obstruction sensors
+    static constexpr bool has_output_for(DoorAction action) { return action == DoorAction::CLOSE; }
     static constexpr bool REPORTS_PRESS_SENT = false;
     // The STOP went out before DoorControl queues what waits
     static constexpr bool STOP_WAIT_FROM_SEND = false;
@@ -148,10 +156,14 @@ public:
     void start_wall_panel_search();
     // A command from the transmit queue is about to go out: after a light byte, hold off the light
     // status until LIGHT_SETTLE_TIMEOUT after the last of its releases. False for a cancelled light
-    // press, which is dropped instead
+    // or door press, which is dropped instead
     bool on_send(CommandType cmd);
-    // on_send() drops cmd instead of sending it: a cancelled light press
-    bool send_cancelled(CommandType cmd) { return cmd == CommandType::TOGGLE_LIGHT_PRESS && this->light_.press_cancelled; }
+    // on_send() drops cmd instead of sending it: a cancelled light or door press
+    bool send_cancelled(CommandType cmd)
+    {
+        return (cmd == CommandType::TOGGLE_LIGHT_PRESS && this->light_.press_cancelled)
+            || (cmd == CommandType::TOGGLE_DOOR_PRESS && this->door_press_.cancelled);
+    }
     // From loop(): ends the light byte timing once its settle window has passed
     void light_loop()
     {
@@ -186,6 +198,15 @@ protected:
     template <typename Door>
     static void publish_obstruction_sources_(Door& door);
     void toggle_door();
+    // Calls off a door press that has not gone out; true when there was one
+    bool cancel_door_press_()
+    {
+        this->door_press_.cancelled = this->door_press_.queued;
+        return this->door_press_.cancelled;
+    }
+    // The toggle that closes the door from door_state, or stops it first; none if it is closing
+    void close_from_(DoorState door_state);
+    void close_at_next_report_();
     // A QUERY_DOOR_STATUS response from the opener
     void door_status_received(uint8_t resp);
     // A command read from the bus, sent by the opener or the wall panel
@@ -216,6 +237,10 @@ protected:
         // since cannot wrap back into the spacing or settle window ~49.7 days later
         uint8_t timing : 1;
     } light_ { };
+    struct {
+        uint8_t queued : 1; // a door press waits in the transmit queue
+        uint8_t cancelled : 1; // that press is dropped instead of sent
+    } door_press_ { };
 };
 
 } // namespace esphome::ratgdo::secplus1
