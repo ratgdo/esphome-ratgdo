@@ -270,19 +270,16 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
         });
         return;
     } else if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
-        if (++this->panel_window_slots_ > LATE_PANEL_WINDOW) {
-            this->panel_window_slots_ = 1;
+        if (this->panel_window_slots_-- == 0) {
+            this->panel_window_slots_ = LATE_PANEL_WINDOW - 1;
             this->extra_polls_ = 0;
         }
         if (index >= 15 && this->host_()->do_transmit_if_pending()) {
             // A queued byte took the poll's slot: the polls come a slot later
             this->poll_slot_taken(*this->parent_());
         } else {
-            const uint8_t state = progmem_read_byte(&secplus1_states[index]);
-            this->host_()->transmit_byte(state);
-            if (is_poll(state)) {
-                this->extra_polls_--;
-            }
+            this->host_()->transmit_byte(progmem_read_byte(&secplus1_states[index]));
+            this->extra_polls_--; // the startup burst's other bytes too: they only delay noticing a panel
             index += 1;
             if (index == 18) {
                 index = 15;
@@ -305,7 +302,7 @@ void Secplus1Door<Host>::poll_heard_()
     }
     this->extra_polls_++;
     if (this->extra_polls_ >= LATE_PANEL_EXTRA_POLLS) {
-        ESP_LOGD(TAG, "Polls from a wall panel. Stopping emulation.");
+        ESP_LOGD(TAG, "Late wall panel");
         this->start_wall_panel_search();
     }
 #endif
@@ -314,7 +311,7 @@ void Secplus1Door<Host>::poll_heard_()
 template <typename Host>
 bool Secplus1Door<Host>::on_send(CommandType cmd)
 {
-    if (is_poll(static_cast<uint8_t>(cmd))) {
+    if (cmd == CommandType::QUERY_DOOR_STATUS) { // the only poll that is queued
         this->extra_polls_--;
     }
     bool light_press = cmd == CommandType::TOGGLE_LIGHT_PRESS;
@@ -382,7 +379,6 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
             // inject door status request
             if (this->host_()->flags_.door_moving || (millis() - this->host_()->last_status_query_ > 10000)) {
                 this->host_()->transmit_byte(static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS));
-                this->extra_polls_--;
                 this->host_()->last_status_query_ = millis();
             }
         }

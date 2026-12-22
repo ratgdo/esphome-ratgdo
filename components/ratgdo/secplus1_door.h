@@ -224,7 +224,7 @@ protected:
         // since cannot wrap back into the spacing or settle window ~49.7 days later
         uint8_t timing : 1;
     } light_ { };
-    uint8_t panel_window_slots_ { 0 }; // emulation slots since extra_polls_ last started over
+    uint8_t panel_window_slots_ { 0 }; // emulation slots until extra_polls_ starts over
     int8_t extra_polls_ { 0 }; // polls heard less those sent
 };
 
