@@ -37,6 +37,7 @@ def event(days: float, name: str):
 def make_issue(number: int = 1, days: float = 400, **changes: Any) -> dict[str, Any]:
     return {
         "number": number,
+        "state": "open",
         "created_at": ago(days),
         "locked": False,
         "type": {"name": "Bug"},
@@ -55,6 +56,7 @@ class FakeGitHub:
         self.reads: list[list[str]] = []
         self.writes: list[tuple[str, dict[str, Any]]] = []
         self.fail_on: set[str] = set()
+        self.changed: dict[int, dict[str, Any]] = {}
 
     def run(self, command: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
         assert command[:2] == ["gh", "api"]
@@ -64,6 +66,10 @@ class FakeGitHub:
         if kwargs["input"] is not None:
             self.writes.append((path, json.loads(kwargs["input"])))
             return subprocess.CompletedProcess(command, 0, "{}")
+        if "?" not in path:
+            number = int(path.split("/")[4])
+            issue = make_issue(number, **self.changed.get(number, {}))
+            return subprocess.CompletedProcess(command, 0, json.dumps(issue))
         self.reads.append(command)
         pages = self.issue_pages
         if "/timeline" in path:
@@ -208,6 +214,23 @@ def test_failed_close_is_retried_without_a_second_comment(github: FakeGitHub) ->
     github.timelines = {1: [[bot(31, ri.WARN), bot(1, ri.CLOSE)]]}
     assert run() == 0
     assert [path for path, _ in github.writes] == [f"repos/{REPO}/issues/1"]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"labels": [{"name": "keep-open"}]}, id="labeled"),
+        pytest.param({"state": "closed"}, id="closed"),
+    ],
+)
+def test_change_during_the_run_is_respected(
+    github: FakeGitHub, changes: dict[str, Any]
+) -> None:
+    github.issue_pages = [[make_issue()]]
+    github.timelines = {1: [[bot(61, ri.ASK), bot(31, ri.WARN)]]}
+    github.changed = {1: changes}
+    assert run() == 0
+    assert github.writes == []
 
 
 def test_dry_run_writes_nothing(github: FakeGitHub) -> None:

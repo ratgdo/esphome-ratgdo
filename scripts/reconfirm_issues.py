@@ -180,6 +180,11 @@ def run(repo: str, now: datetime, *, dry_run: bool, limit: int, per_page: int) -
             step = next_step(previous, since, now)
             if step is None:
                 continue
+            if not dry_run:
+                # It may have been labeled or closed since the list was read.
+                current = gh(f"repos/{repo}/issues/{number}")
+                if current["state"] != "open" or not is_candidate(current):
+                    continue
             taken += 1
             print(f"#{number}: {step} (waiting since {since:%Y-%m-%d})")
             if not dry_run:
