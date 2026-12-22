@@ -6,8 +6,11 @@ compare_code.py answers "is the firmware the same"; once one function grows, eve
 moves and its diff stops helping. Object files still name what each instruction points at, so this
 compares function by function and lists each one that differs:
   constants  only `movi` immediates differ: usually log line numbers, but check each value
+  offsets    also load and store offsets, listed as shifts: a class member moved. Check that each shift
+             matches the layout change; one that does not reads another member
   code       anything else, with the number of changed lines
   only A/B   the function exists in one build only (inlined, removed, new, or moved); --show prints it whole
+A function whose code moved to another source file is compared with its old copy, and its line names both.
 --moved renames a mangled name (or a part of one) in A before comparing, to pair a function that moved
 to another class with its old copy; without it both show up as "only". --show prints the diff of every
 function whose name contains TEXT.
@@ -27,6 +30,8 @@ from types import MappingProxyType
 
 from compare_code import MOVI, fail, find_objdump, run
 
+# A load or store as (instruction with registers, offset); `l32i.n` only reaches small offsets
+OFFSET = re.compile(r"^\s*([ls](?:8|16|32)[a-z]*)(?:\.n)?\s+(a\d+, a\d+), (\d+)\s*$")
 LABEL = re.compile(r"^[0-9a-f]+ <(?:\.literal\.)?(.+?)(?:-0x[0-9a-f]+)?>:$")
 ADDRESS = re.compile(r"^\s*[0-9a-f]+:\s*")
 # An ESP8266 flash string has its own section, named after its source line (.irom0.pstr.ratgdo.cpp.152.7)
@@ -105,10 +110,25 @@ def same_but_immediate(a: str, b: str) -> bool:
     )
 
 
+def offset_shift(a: str, b: str) -> int | None:
+    """How far the offset moved between two loads or stores that are otherwise the same."""
+    x, y = OFFSET.match(a), OFFSET.match(b)
+    if not (x and y) or x.group(1, 2) != y.group(1, 2):
+        return None
+    return int(y.group(3)) - int(x.group(3))
+
+
 def kind(a: list[str], b: list[str]) -> str:
     # Position by position, so a load that moved across a call is not a constant
-    if len(a) == len(b) and all(map(same_but_immediate, a, b)):
-        return "constants"
+    if len(a) == len(b):
+        rest = [
+            (x, y) for x, y in zip(a, b, strict=True) if not same_but_immediate(x, y)
+        ]
+        if not rest:
+            return "constants"
+        shifts = {offset_shift(x, y) for x, y in rest}
+        if None not in shifts:
+            return f"offsets ({', '.join(f'{n:+d}' for n in sorted(shifts))})"
     return f"code ({len(changes(a, b))} lines)"
 
 
@@ -127,6 +147,23 @@ def functions(
     return out
 
 
+def pair_moved_files(a: dict, b: dict) -> dict[tuple[str, str], tuple[str, str]]:
+    """Functions in one source file of A and another of B, as A's key -> B's key; ambiguous ones stay out."""
+
+    def by_name(keys) -> dict[str, list[tuple[str, str]]]:
+        out: dict[str, list[tuple[str, str]]] = {}
+        for key in keys:
+            out.setdefault(key[1], []).append(key)
+        return out
+
+    only_a, only_b = by_name(a.keys() - b.keys()), by_name(b.keys() - a.keys())
+    return {
+        keys[0]: only_b[name][0]
+        for name, keys in only_a.items()
+        if len(keys) == 1 and len(only_b.get(name, [])) == 1
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -143,6 +180,9 @@ def main() -> None:
     objdump = find_objdump(args.build_a, args.objdump)
     a = functions(objdump, args.build_a, moved)
     b = functions(objdump, args.build_b)
+    moved_files = pair_moved_files(a, b)
+    came_from = {new: old[0] for old, new in moved_files.items()}
+    a = {moved_files.get(key, key): lines for key, lines in a.items()}
     different = 0
     for key in sorted(a.keys() | b.keys()):
         if a.get(key) == b.get(key):
@@ -152,11 +192,13 @@ def main() -> None:
             what = f"only {'B' if key not in a else 'A'}"
         else:
             what = kind(a[key], b[key])
-        print(f"{what:16} {key[0]}: {key[1]}")
+        where = f"{came_from[key]} -> {key[0]}" if key in came_from else key[0]
+        print(f"{what:16} {where}: {key[1]}")
         if args.show and args.show in key[1]:
             for line in changes(a.get(key, []), b.get(key, [])):
                 print(f"    {line}")
-    print(f"{len(a.keys() | b.keys())} functions, {different} differ")
+    note = f", {len(came_from)} moved to another source file" if came_from else ""
+    print(f"{len(a.keys() | b.keys())} functions, {different} differ{note}")
     sys.exit(1 if different else 0)
 
 
