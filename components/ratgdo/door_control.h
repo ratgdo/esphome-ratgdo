@@ -195,8 +195,6 @@ protected:
     void encoder_save_();
     void learn_end_(bool decreasing);
 #endif
-#ifdef RATGDO_USE_ENCODER
-#endif
 
     Host* host_() { return static_cast<Host*>(this); }
 };
