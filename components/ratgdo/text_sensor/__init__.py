@@ -2,7 +2,7 @@ from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import text_sensor
 import esphome.config_validation as cv
-from esphome.const import DEVICE_CLASS_TIMESTAMP, ENTITY_CATEGORY_DIAGNOSTIC
+from esphome.const import CONF_TYPE, DEVICE_CLASS_TIMESTAMP, ENTITY_CATEGORY_DIAGNOSTIC
 from esphome.types import ConfigType
 
 from .. import (
@@ -21,7 +21,6 @@ from .. import (
 
 DEPENDENCIES = ["ratgdo"]
 
-CONF_TYPE = "type"
 # Security+ 2.0: when the opener will auto close; unknown while not counting or without a clock
 CONF_TTC_CLOSE_AT = "ttc_close_at"
 TtcStateLabels = ratgdo_ns.TtcStateLabels

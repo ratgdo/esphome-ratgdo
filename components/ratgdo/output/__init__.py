@@ -2,7 +2,7 @@ from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import rtttl
 import esphome.config_validation as cv
-from esphome.const import CONF_ID
+from esphome.const import CONF_ID, CONF_TYPE
 
 from .. import (
     RATGDO_CLIENT_SCHMEA,
@@ -21,7 +21,6 @@ DEPENDENCIES = ["esp32", "ratgdo", "rtttl"]
 RATGDOOutput = ratgdo_ns.class_("RATGDOOutput", cg.Component)
 StaticSong = cg.esphome_ns.namespace("rtttl").struct("StaticSong")
 
-CONF_TYPE = "type"
 TYPE_BEEPER = "beeper"  # the only type
 
 # Every beeper adds to this one generated function, passed to the hub's
@@ -44,8 +43,7 @@ CONFIG_SCHEMA = cv.Schema(
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
-    buzzer = await cg.get_variable(config[CONF_RTTTL])
-    cg.add(var.set_rtttl(buzzer))
+    await cg.add_variable(var.set_rtttl, config[CONF_RTTTL])
     # Played from flash, with no copy in RAM
     song = cg.FlashStringLiteral(config[CONF_SONG])
     cg.add(var.set_song(cg.StructInitializer(StaticSong, ("rtttl", song))))
