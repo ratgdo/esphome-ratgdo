@@ -203,8 +203,8 @@ protected:
             door.toggle_door();
         }
     }
-    // A Close while an Open from STOPPED has the door closing: drop the rest of the Open, the toggle
-    // that waits to go out after a CLOSING report too
+    // A Close behind an Open from STOPPED: drop the rest of the Open, and once a report shows CLOSING
+    // its waiting toggle too
     void keep_closing_();
     // A QUERY_DOOR_STATUS response from the opener
     void door_status_received(uint8_t resp);

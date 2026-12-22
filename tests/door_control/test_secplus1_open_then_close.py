@@ -123,7 +123,6 @@ def test_close_before_the_first_closing_report(
     assert opener.presses == 1, sp1.trace(opener.mark)
 
 
-@known_bug("the Close adds one toggle, which only stops the door")
 def test_close_before_the_first_report_of_a_toggle_that_opened_the_door(
     sp1: Door,
 ) -> None:
@@ -221,7 +220,6 @@ def test_close_at_closing_after_the_opens_second_toggle(sp1: Door) -> None:
     assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)
 
 
-@known_bug("both toggles go out: the first opens the door, the second stops it")
 def test_close_before_the_opens_toggle_went_out_for_a_door_stopped_closing(
     sp1: Door,
 ) -> None:

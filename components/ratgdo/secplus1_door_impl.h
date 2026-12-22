@@ -91,7 +91,15 @@ void Secplus1Door<Host>::door_action(DoorAction action)
         return;
     }
     if (action == DoorAction::CLOSE && this->host_()->door_state == DoorState::STOPPED && this->host_()->on_door_state_.count()) {
-        this->keep_closing_(); // the Open's first toggle, sent or still waiting, closes a door stopped on its way up
+        // the Open's first toggle, sent or still waiting, closes a door stopped on its way up
+        this->keep_closing_();
+        // and opens one stopped on its way down: stop that one, and close it
+        this->on_door_state([](Secplus1Door& door, DoorState s) {
+            if (s == DoorState::OPENING) {
+                door.toggle_door();
+                door.on_door_state(toggle_if_stopped_);
+            }
+        });
         return;
     }
     this->drop_sequence();
