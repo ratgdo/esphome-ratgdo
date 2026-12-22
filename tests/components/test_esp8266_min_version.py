@@ -10,52 +10,42 @@ import pytest
 
 from components.ratgdo import validate_uart
 
+ESP32 = PlatformFramework.ESP32_IDF
+ESP8266 = PlatformFramework.ESP8266_ARDUINO
 
-def config(protocol: str) -> dict:
-    return {"protocol": protocol, "output_gdo_pin": {}, "input_gdo_pin": {}}
+Validate = Callable[[PlatformFramework, str, str], dict]
 
 
-@pytest.fixture(autouse=True)
-def uart_block(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(CORE, "loaded_integrations", {uart.DOMAIN})
+@pytest.fixture
+def validate(
+    set_core_config: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> Validate:
+    """Run validate_uart() on a config with a uart: block under the given ESPHome version."""
+
+    def run(platform: PlatformFramework, protocol: str, version: str) -> dict:
+        set_core_config(platform)
+        CORE.loaded_integrations.add(uart.DOMAIN)
+        monkeypatch.setattr(cv, "ESPHOME_VERSION", version)
+        return validate_uart(
+            {"protocol": protocol, "output_gdo_pin": {}, "input_gdo_pin": {}}
+        )
+
+    return run
 
 
 @pytest.mark.parametrize("protocol", ["secplusv1", "secplusv2"])
-def test_esp8266_security_plus_refuses_older_esphome(
-    set_core_config: Callable[..., None],
-    monkeypatch: pytest.MonkeyPatch,
-    protocol: str,
+def test_esp8266_security_plus_needs_2026_12_3(
+    validate: Validate, protocol: str
 ) -> None:
-    set_core_config(PlatformFramework.ESP8266_ARDUINO)
-    monkeypatch.setattr(cv, "ESPHOME_VERSION", "2026.12.2")
     with pytest.raises(cv.Invalid, match="2026.12.3"):
-        validate_uart(config(protocol))
-
-
-@pytest.mark.parametrize("protocol", ["secplusv1", "secplusv2"])
-def test_esp8266_security_plus_accepts_2026_12_3(
-    set_core_config: Callable[..., None],
-    monkeypatch: pytest.MonkeyPatch,
-    protocol: str,
-) -> None:
-    set_core_config(PlatformFramework.ESP8266_ARDUINO)
-    monkeypatch.setattr(cv, "ESPHOME_VERSION", "2026.12.3")
-    assert "uart_id" in validate_uart(config(protocol))
+        validate(ESP8266, protocol, "2026.12.2")
+    assert "uart_id" in validate(ESP8266, protocol, "2026.12.3")
 
 
 @pytest.mark.parametrize(
-    ("platform", "protocol"),
-    [
-        pytest.param(PlatformFramework.ESP32_IDF, "secplusv2", id="esp32"),
-        pytest.param(PlatformFramework.ESP8266_ARDUINO, "drycontact", id="dry-contact"),
-    ],
+    ("platform", "protocol"), [(ESP32, "secplusv2"), (ESP8266, "drycontact")]
 )
 def test_other_builds_keep_the_older_minimum(
-    set_core_config: Callable[..., None],
-    monkeypatch: pytest.MonkeyPatch,
-    platform: PlatformFramework,
-    protocol: str,
+    validate: Validate, platform: PlatformFramework, protocol: str
 ) -> None:
-    set_core_config(platform)
-    monkeypatch.setattr(cv, "ESPHOME_VERSION", "2026.12.2")
-    assert "uart_id" not in validate_uart(config(protocol))
+    assert "uart_id" not in validate(platform, protocol, "2026.12.2")
