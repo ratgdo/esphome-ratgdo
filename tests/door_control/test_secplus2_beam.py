@@ -8,6 +8,8 @@ import pytest
 from .door import BEAM_STATUS_LAG_MS, Door
 
 BROKEN = 0x08
+STILL_BROKEN = 0x01
+BROKEN_AGAIN = 0x09
 CLEAR = 0x00
 UNDECODED = 0x04
 RESTARTED = 0x20  # OBST_1 byte1 between an opener's restart and the next full close
@@ -32,6 +34,24 @@ def test_a_steady_block_shows_until_it_clears(sp2: Door) -> None:
     assert sp2.obstructions(m) == ["OBSTRUCTED"], sp2.trace(m)
     sp2.beam(CLEAR).wait(183).sp2_status("OPEN")
     assert sp2.obstructions(m) == ["OBSTRUCTED", "CLEAR"], sp2.trace(m)
+
+
+def test_a_real_15_s_block(sp2: Door) -> None:
+    """Every packet of one real opener: ratgdo asks once after 10 s, and the answer agrees."""
+    sp2.sp2_status("OPEN")
+    m = sp2.mark()
+    sp2.beam(BROKEN).wait(180).sp2_status("OPEN").wait(4050)
+    sp2.beam(STILL_BROKEN).wait(170).sp2_status("OPEN", obstructed=True).wait(8280)
+    sp2.beam(BROKEN_AGAIN).wait(50).sp2_status("OPEN", obstructed=True).wait(4160)
+    assert set(sp2.obstructions(m)) == {"OBSTRUCTED"}, sp2.trace(m)
+    sp2.beam(CLEAR).wait(250).sp2_status("OPEN")
+    assert sp2.obstructions(m)[-1] == "CLEAR", sp2.trace(m)
+
+
+def test_a_block_whose_first_report_was_lost_shows(sp2: Door) -> None:
+    sp2.beam(BROKEN).wait(1000).beam(CLEAR).wait(60000)
+    sp2.sp2_status("OPEN").wait(4050).beam(STILL_BROKEN)
+    assert sp2.obstruction == "OBSTRUCTED", sp2.trace()
 
 
 def test_a_lost_clear_report_is_asked_about(sp2: Door) -> None:

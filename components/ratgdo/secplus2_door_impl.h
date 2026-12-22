@@ -281,7 +281,7 @@ void Secplus2Door<Host>::count_received(const Command& cmd)
 template <typename Host>
 void Secplus2Door<Host>::beam_received(uint8_t value)
 {
-    if (value == BEAM_BROKEN) {
+    if (value & BEAM_BROKEN) {
         this->door_flags_.beam_reported = true;
         this->door_flags_.beam_broken = true;
         this->parent_()->set_timeout(scheduler_ids::TIMEOUT_BEAM_BROKEN, BEAM_STATUS_LAG_MS, [this] {

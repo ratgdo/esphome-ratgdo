@@ -127,7 +127,8 @@ public:
     static constexpr uint32_t BATTERY_SETTLED_MS = 60000;
     // Byte2 of an OBST_1, see beam_received()
     static constexpr uint8_t BEAM_CLEAR = 0x00;
-    static constexpr uint8_t BEAM_BROKEN = 0x08;
+    // 0x08 as it breaks; 0x01 once it has stayed broken for about 4 s, with 0x08 if it breaks again then
+    static constexpr uint8_t BEAM_BROKEN = 0x08 | 0x01;
     // How long after the beam broke a STATUS packet may still say clear: more than twice the 4.4 s measured
     static constexpr uint32_t BEAM_STATUS_LAG_MS = 10000;
     // Codes that can go out between two flash saves of the counter (flash_write_interval 1min)
