@@ -66,12 +66,12 @@ def is_distance_enabled() -> bool:
     return _get_data().distance_enabled
 
 
-# The hub state each published sensor type subscribes to
 # Security+ 2.0: the opener's auto close time, a sensor and a select type
 CONF_TTC_LIMIT = "ttc_limit"
 # The select's times in minutes, Off first; the C++ table is generated from it
 TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
 
+# The hub state each published sensor type subscribes to
 OBSERVED_BY_TYPE = {
     "openings": "openings",
     "paired_devices_total": "paired_total",

@@ -48,7 +48,7 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // What was saved is restored at boot, the cover's position or on encoder boards the calibration:
     // whether the door may be at the closed end
     { T::restored_at_boot(door, maybe_closed) } -> std::same_as<void>;
-    // On encoder boards, an end the encoder shows that the opener did not report
+    // On encoder boards, a state the encoder shows that the opener did not report
     { T::encoder_end_inferred(door, state) } -> std::same_as<void>;
     // An Open or a Close (command) that takes more than one press (the first is press): true when the
     // protocol has the presses under way, and DoorControl sends nothing itself
@@ -71,13 +71,13 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     { T::correction_goes_way(door, next, cancelled) } -> std::same_as<bool>;
     // The pending action was dropped, and the correction's STOP with it
     { T::correction_called_off(door) } -> std::same_as<void>;
-    // The encoder shows the door moving (in_motion)
+    // The encoder shows the door moving (in_motion): stop it if it goes the wrong way
     { T::correct_direction(door, in_motion) } -> std::same_as<void>;
     // The door stopped with a Close waiting behind the STOP: true when the protocol sent the Close
     { T::close_after_stop(door) } -> std::same_as<bool>;
     // The encoder count changed (by steps), before DoorEncoder takes the step in
     { T::encoder_step(door, steps) } -> std::same_as<void>;
-    // A Toggle sent with an action pending: true when the protocol dealt with it, otherwise
+    // A Toggle sent with an action pending: true when the protocol dealt with the action, otherwise
     // DoorControl drops it
     { T::toggle_pending(door) } -> std::same_as<bool>;
     // The obstruction sensor on the beam pin, checked every OBSTRUCTION_CHECK_PERIOD. Each check, a

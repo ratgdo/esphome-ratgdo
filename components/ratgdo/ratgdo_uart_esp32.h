@@ -53,10 +53,8 @@ private:
     // 4-byte members
     int tx_pin_ { -1 };
     int rx_pin_ { -1 };
-    int uart_num_ { -1 };
 
     // 1-byte members packed at the end
-    bool inverted_ { true };
     bool is_initialized_ { false };
     bool rx_high_ { false }; // RX buffer 3/4 full, warned
 };

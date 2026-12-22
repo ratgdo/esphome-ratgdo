@@ -91,7 +91,6 @@ ENUM(LearnState, uint8_t,
     (INACTIVE, 0),
     (ACTIVE, 1),
     (UNKNOWN, 2))
-LearnState learn_state_toggle(LearnState state);
 
 ENUM(PairedDevice, uint8_t,
     (ALL, 0),
