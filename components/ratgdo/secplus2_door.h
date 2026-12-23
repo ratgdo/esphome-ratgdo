@@ -182,7 +182,7 @@ protected:
     // battery and Low battery show at once in a power cut. Full does not mean that the battery still
     // works: one too worn out to open the door read Full until the power was cut, then Low battery.
     // Two states show only once they have lasted BATTERY_SETTLED_MS, and what showed before stays until
-    // then (Unknown after a restart):
+    // then (Unknown after a restart). Charging does not wait while On battery or Low battery shows:
     // - Charging: some openers report it while they top up a full battery, seen for 14 to 21 s about
     //   every 10 minutes on one and for about 70 s every 30 minutes on another. It is no proof of a power cut: some openers also charge
     //   for 20 to 45 minutes once or twice a day without one, which looks the same
@@ -190,6 +190,7 @@ protected:
     // Battery connected is also sent by an opener with a dead battery, for a few minutes before it goes
     // back to No battery
     void battery_received(uint8_t value);
+    static constexpr bool on_battery(BatteryState state) { return state == BatteryState::ON_BATTERY || state == BatteryState::LOW_BATTERY; }
     // The opener reports a power cut and its end once, and that packet can be lost: then On battery would
     // show until its next report, hours later. A STATUS that disagrees with the last report about the
     // power gets the battery asked for, once the opener had time to report it by itself

@@ -314,7 +314,8 @@ void Secplus2Door<Host>::battery_received(uint8_t value)
     ratgdo->cancel_timeout(scheduler_ids::TIMEOUT_BATTERY_QUERY); // it reported by itself
     const BatteryState last = this->door_flags_.battery_reported;
     this->door_flags_.battery_reported = state;
-    if (state == BatteryState::CHARGING || state == BatteryState::NO_BATTERY) {
+    // After a power cut a charge is expected, so it shows at once
+    if (state == BatteryState::NO_BATTERY || (state == BatteryState::CHARGING && !on_battery(*ratgdo->battery_state))) {
         if (state != last) { // on a repeat the wait goes on: wall controls ask whenever someone walks by
             ESP_LOGD(TAG, "Battery %s, shown if it lasts", LOG_STR_ARG(BatteryState_to_string(state)));
             ratgdo->set_timeout(scheduler_ids::TIMEOUT_BATTERY_SETTLED, BATTERY_SETTLED_MS,
@@ -332,9 +333,7 @@ void Secplus2Door<Host>::battery_received(uint8_t value)
 template <typename Host>
 void Secplus2Door<Host>::check_battery_(uint8_t status_byte1)
 {
-    const BatteryState last = this->door_flags_.battery_reported;
-    const bool on_battery = last == BatteryState::ON_BATTERY || last == BatteryState::LOW_BATTERY;
-    if (on_battery != ((status_byte1 & STATUS_ON_BATTERY) != 0)) {
+    if (on_battery(this->door_flags_.battery_reported) != ((status_byte1 & STATUS_ON_BATTERY) != 0)) {
         this->parent_()->set_timeout(scheduler_ids::TIMEOUT_BATTERY_QUERY, BATTERY_REPORT_LAG_MS,
             [this] { this->query_battery(); });
     }

@@ -565,6 +565,7 @@ namespace ratgdo {
         single_observable<ObstructionState> obstruction_state { ObstructionState::UNKNOWN };
 #ifdef PROTOCOL_SECPLUSV2
         // What a Security+ 2.0 sync asks for
+        single_observable<BatteryState> battery_state { BatteryState::UNKNOWN };
         single_observable<uint16_t> openings { 0 };
         single_observable<uint8_t> paired_total { PAIRED_DEVICES_UNKNOWN };
         single_observable<uint8_t> paired_remotes { PAIRED_DEVICES_UNKNOWN };
@@ -773,7 +774,11 @@ namespace ratgdo {
             event("received ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
             this->ttc_state = s;
         }
-        void received(BatteryState s) { event("received battery %s", BatteryState_to_string(s)); }
+        void received(BatteryState s)
+        {
+            event("received battery %s", BatteryState_to_string(s));
+            this->battery_state = s;
+        }
         void received(TtcLimit l) { this->ttc_limit = l.seconds; }
         void received(TtcCountdown c) { this->ttc_countdown = c.seconds; }
         void received(PairedDeviceCount pdc)

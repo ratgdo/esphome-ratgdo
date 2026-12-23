@@ -115,7 +115,39 @@ def test_a_power_cut_with_a_worn_out_battery(sp2: Door) -> None:
     sp2.battery(POWER_LOST).wait(1847).battery(LOW_BATTERY).wait(89182)
     sp2.battery(NO_BATTERY).wait(5503).battery(CHARGE_STARTED).wait(15871)
     sp2.battery(FULL).wait(2 * BATTERY_SETTLED_MS)
-    assert shown(sp2, m) == ["ON_BATTERY", "LOW_BATTERY", "FULL"], sp2.trace(m)
+    assert shown(sp2, m) == ["ON_BATTERY", "LOW_BATTERY", "CHARGING", "FULL"], (
+        sp2.trace(m)
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param(ON_BATTERY, id="on-battery"),
+        pytest.param(LOW_BATTERY, id="low-battery"),
+    ],
+)
+def test_charging_shows_at_once_after_a_power_cut(sp2: Door, value: int) -> None:
+    sp2.battery(FULL).battery(value).wait(140000)
+    m = sp2.mark()
+    sp2.battery(CHARGE_STARTED)
+    assert shown(sp2, m) == ["CHARGING"], sp2.trace(m)
+    sp2.wait(10000).battery(CHARGING).wait(2 * BATTERY_SETTLED_MS)
+    assert shown(sp2, m) == ["CHARGING"], sp2.trace(m)
+
+
+def test_a_top_up_after_the_charge_that_followed_a_power_cut_waits(sp2: Door) -> None:
+    sp2.battery(POWER_LOST).wait(140000).battery(CHARGING).wait(1800000).battery(FULL)
+    m = sp2.mark()
+    sp2.battery(CHARGING).wait(TOP_UP_MS).battery(FULL).wait(2 * BATTERY_SETTLED_MS)
+    assert shown(sp2, m) == ["FULL"], sp2.trace(m)
+
+
+def test_a_power_cut_during_the_wait_for_charging(sp2: Door) -> None:
+    sp2.battery(FULL).battery(CHARGING).wait(TOP_UP_MS)
+    m = sp2.mark()
+    sp2.battery(POWER_LOST).wait(2 * BATTERY_SETTLED_MS)
+    assert shown(sp2, m) == ["ON_BATTERY"], sp2.trace(m)
 
 
 def test_a_power_cut_with_a_new_battery_not_charged_yet(sp2: Door) -> None:
@@ -154,7 +186,7 @@ def test_the_power_is_back_but_its_report_was_lost(sp2: Door) -> None:
     assert sp2.transmits(m, codes=False) == [], sp2.trace(m)
     sp2.wait(1000)
     assert sp2.transmits(m, codes=False) == [ASKED], sp2.trace(m)
-    sp2.battery(CHARGING).wait(BATTERY_SETTLED_MS)
+    sp2.battery(CHARGING)
     assert shown(sp2, m) == ["CHARGING"], sp2.trace(m)
 
 

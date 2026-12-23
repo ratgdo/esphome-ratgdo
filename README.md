@@ -129,7 +129,7 @@ There is no way to tell whether your opener supports it until the ratgdo is conn
 | `Battery connected` | The opener has just found a battery. If it goes back to `No battery` after some minutes, the battery is dead. |
 | `Unknown` | The opener has not reported its battery, or sent a state that is not known yet. |
 
-- `Charging` and `No battery` show once they have lasted two minutes. Some openers top up a full battery for up to about a minute, several times an hour; that leaves the state at `Full`.
+- `Charging` shows at once after a power cut. Otherwise `Charging` and `No battery` show once they have lasted two minutes: some openers top up a full battery for up to about a minute, several times an hour; that leaves the state at `Full`.
 - `Full` does not mean that an old battery still works. To check, unplug the opener and open the door with the wall control: it should open, slowly. If the state goes to `Low battery` within seconds although it was `Full`, the battery is worn out.
 - To see `On battery` in a power cut, the ratgdo and your WiFi need power of their own.
 
