@@ -92,16 +92,21 @@ public:
     }
 
     // The door stopped, so the next step begins a move. Returns whether this was a real move, whose
-    // largest gap then times the next one's first step, and not a wobble of a few steps
-    bool end_move()
+    // largest gap then times the next one's first step, and not a wobble of a few steps. stopped: ratgdo
+    // stopped it, so it was no wobble however short
+    bool end_move([[maybe_unused]] bool stopped = false)
     {
         const bool real = this->move_gaps_ >= MIN_MOVE_GAPS;
         if (real) {
             this->last_move_gap_ms_ = this->move_gap_ms_;
         }
 #ifdef PROTOCOL_DRYCONTACT
-        if (real || this->travel_dir_ != this->rest_dir_) {
-            this->rest_dir_ = real ? this->travel_dir_ : 0; // a few steps back may be the door settling
+        // Not known after steps against the move, a turn not confirmed yet, nor after a few steps against
+        // the last move, which may be the door settling
+        if (!this->steady() || (!real && !stopped && this->travel_dir_ != this->rest_dir_)) {
+            this->rest_dir_ = 0;
+        } else {
+            this->rest_dir_ = this->travel_dir_;
         }
 #endif
         this->move_gap_ms_ = 0;
@@ -286,8 +291,7 @@ public:
     void intent_called_off() { this->intended_dir_ = this->sent_dir_; }
     // The way the door goes, or went last when it is at rest
     bool last_opening() const { return ((this->travel_dir_ != 0 ? this->travel_dir_ : this->last_dir_) > 0) != static_cast<bool>(this->reverse_); }
-    // At rest, whether the door is known to have come here going down: not after a restart, nor after a
-    // few steps against its last move
+    // At rest, whether the door is known to have come here going down (end_move()); not after a restart
     bool came_down() const { return this->rest_dir_ != 0 && (this->rest_dir_ > 0) == static_cast<bool>(this->reverse_); }
 #endif
 

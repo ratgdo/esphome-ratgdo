@@ -258,6 +258,33 @@ def test_encoder_door_that_settled_back_is_not_sent_down_by_an_open(
     assert dc.actions(m) == [], dc.trace(m)
 
 
+@pytest.mark.parametrize("back", [1, 2])
+def test_encoder_door_just_turned_up_is_not_sent_down_by_an_open(
+    dc: Door, back: int
+) -> None:
+    """The opener turned the closing door for the beam, and it is stopped a step or two later."""
+    dc.durations(12, 12).obstruction_sensor().calibrated(at=60)
+    dc.steps(10, -1, 100).pin(True).steps(back, 1, 100).stop().wait(6000)
+    m = dc.mark()
+    dc.open().wait(3000)
+    assert dc.actions(m) == [], dc.trace(m)
+
+
+@pytest.mark.parametrize("steps", [2, 3])
+def test_encoder_door_stopped_soon_after_it_started_down_opens(
+    dc: Door, steps: int
+) -> None:
+    """A coarse encoder, about 15 steps for the whole travel: too few steps to tell from settling, but
+    ratgdo stopped the door."""
+    dc.durations(12, 12).obstruction_sensor().load(0, 15, 6, True, True).steps(
+        4, 1, 800
+    )
+    dc.wait(12000).close().steps(steps, -1, 800).stop().wait(12000).pin(True)
+    m = dc.mark()
+    dc.open()
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+
+
 def test_encoder_door_of_unknown_direction_is_not_opened(dc: Door) -> None:
     """After a restart mid-travel the encoder has not seen the door move."""
     dc.obstruction_sensor().calibrated(at=50).pin(True)
@@ -288,12 +315,15 @@ def test_encoder_door_is_stopped_by_the_user(dc: Door, direction: int) -> None:
     assert dc.actions(m) == ["STOP"], dc.trace(m)
 
 
-def test_encoder_open_that_first_closed_the_door_still_opens_it(dc: Door) -> None:
+@pytest.mark.parametrize(("steps", "gap"), [(7, 200), (2, 800), (3, 800)])
+def test_encoder_open_that_first_closed_the_door_still_opens_it(
+    dc: Door, steps: int, gap: int
+) -> None:
     """The button sent the door down, and the beam is blocked then: the correction stops the door and
-    its second Open goes out."""
+    its second Open goes out, also with few steps to go by (a coarse encoder)."""
     dc.durations(12, 12).obstruction_sensor().calibrated(at=40)
     dc.steps(10, 1, 100).wait(6000)
     m = dc.mark()
-    dc.open().steps(4, -1, 150).pin(True)
-    dc.steps(3, -1, 200).wait(6000)
+    dc.open().steps(1, -1, gap).pin(True)
+    dc.steps(steps - 1, -1, gap).wait(12000)
     assert dc.actions(m) == ["OPEN", "STOP", "OPEN"], dc.trace(m)
