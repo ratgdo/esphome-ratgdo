@@ -602,14 +602,14 @@ void DoorControl<Host>::door_move_to_position(float position)
 {
     // The move replaces what was not sent yet; a position close is held back again
     this->supersede_unsent_();
-    // Moving, or a STOP on its way: stop first, then move. An unanswered press the same way goes out
-    // again instead
     const float delta = position - *this->host_()->door_position;
     const DoorState state = this->effective_state_();
-    const float operation_time = this->move_ms_(delta);
+    const float operation_time = this->move_ms_(delta); // 0 with a way to go: no duration is known
     // There, or so near that its STOP would go out before the opener has taken the move, and the door
-    // would run to the end. 0 with a way to go: no duration is known
+    // would run to the end
     const bool there = delta == 0 || (operation_time > 0 && operation_time < MIN_POSITION_MOVE_MS);
+    // Moving, or a STOP on its way: stop first, then move. An unanswered press the same way goes out
+    // again instead
     const bool again = !there && state != *this->host_()->door_state && state == (delta > 0 ? DoorState::OPENING : DoorState::CLOSING);
     if ((this->moving_(state) && !again) || this->host_()->door_pending_ != DoorPending::NONE) {
         this->host_()->door_pending_position_ = position;

@@ -864,6 +864,6 @@ def test_position_move_to_where_the_door_still_is_ends_the_last_command(
     command(sp2)
     half_way.run(gap)
     sp2.position(target)
-    half_way.run(TRAVEL_MS + 5000)
+    settle(sp2, half_way, busy=False)
     assert half_way.state == sp2.state == "STOPPED", sp2.trace()
     assert half_way.position == pytest.approx(target, abs=0.2), sp2.trace()
