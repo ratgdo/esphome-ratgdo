@@ -203,6 +203,9 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
 
 // With an encoder, its count shows where the door goes; without one, the press is recorded as
 // ratgdo's own Toggle would be
+// A control line that loses its voltage later on (the opener without power, a loose wire) reads as a
+// press too: without an encoder, a stopped door then shows moving until a limit switch or a press says
+// otherwise
 template <typename Host>
 template <typename Door>
 void DryContactDoor<Host>::wall_button_pressed_(Door& door)

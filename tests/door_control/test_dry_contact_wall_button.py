@@ -525,3 +525,23 @@ def test_a_pending_wall_press_is_discarded_when_ratgdo_transmits(wired: Door) ->
     # No input samples during the entire transmission: this must not keep the old debounce.
     wired.open().wait(PRESS_MS + PRESS_RELEASE_MS)
     assert_reported_after_the_debounce(wired, m)
+
+
+def test_a_close_refused_at_rest_does_not_close_a_later_open_with_an_encoder(
+    wired_dc: Door,
+) -> None:
+    """ratgdo's Close stops the opening door first, and the wall button is held through that press
+    until the door rests: the Close is refused. A remote opens the door later, and ratgdo must not
+    turn it round for that Close."""
+    wired_dc.calibrated(at=50)
+    wired_dc.steps(10, +1, 150)
+    assert wired_dc.state == "OPENING"
+    m = wired_dc.mark()
+    wired_dc.close()
+    read(wired_dc, True, 6000)
+    assert wired_dc.state == "STOPPED", wired_dc.trace(m)
+    read(wired_dc, False, 200)
+    m = wired_dc.mark()
+    wired_dc.steps(10, +1, 150).wait(6000)
+    assert wired_dc.actions(m) == [], wired_dc.trace(m)
+    assert wired_dc.pins(m) == [], wired_dc.trace(m)

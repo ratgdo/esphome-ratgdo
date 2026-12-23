@@ -197,7 +197,8 @@ void DryContactDoor<Host>::door_action(DoorAction action)
     // STOP or what waited for a stop can fall due while it is held
     if (door_command_blocked(door)) {
         door.log_ignored_(action);
-        door.door_command_removed(action);
+        this->waiting_ = action; // called off as one that waited is
+        this->cancel_queued_door_commands();
         return;
     }
 
