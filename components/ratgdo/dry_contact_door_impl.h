@@ -191,9 +191,9 @@ void DryContactDoor<Host>::door_action(DoorAction action)
     }
 
     auto& door = *this->parent_();
-    if (*door.button_state == ButtonState::PRESSED) {
-        // The wall button holds the line: the opener cannot see a press until it is released
-        ESP_LOGW(TAG, "The wall button is held. Ignoring door action: %s", LOG_STR_ARG(DoorAction_to_string(action)));
+    // A command held back by a delay or queued behind a press can be blocked when it is due
+    if (door_command_blocked(door)) {
+        direction_intended(door, 0);
         door.door_command_removed(action);
         return;
     }

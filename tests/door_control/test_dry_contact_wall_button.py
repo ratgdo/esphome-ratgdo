@@ -4,6 +4,8 @@ queued and, without an encoder, moves the door state as that press would; no pre
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 
 from .door import PRESS_MS, PRESS_RELEASE_MS, WALL_BUTTON_DEBOUNCE_MS, Door
@@ -263,6 +265,120 @@ def test_a_move_to_position_while_the_wall_button_is_held_is_ignored(dry: Door) 
     dry.wait(12000)
     assert dry.pins(m) == [], dry.trace(m)
     assert dry.states(m) == [], dry.trace(m)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        pytest.param(Door.stop, id="stop"),
+        pytest.param(Door.close, id="close"),
+        pytest.param(lambda door: door.position(0.5), id="position"),
+        pytest.param(Door.toggle, id="toggle"),
+        pytest.param(Door.open, id="open"),
+    ],
+)
+def test_a_command_while_the_wall_button_is_held_does_not_plan_a_press(
+    dry: Door, command: Callable[[Door], Door]
+) -> None:
+    """The wall button started opening the door. A rejected command must not invent a STOP
+    or send a press after the button is released."""
+    dry.durations(10, 10).close_limit(True)
+    read(dry, True, 200)
+    dry.close_limit(False)
+    m = dry.mark()
+    command(dry)
+    read(dry, True, 200)
+    read(dry, False, 200)
+    dry.wait(STOP_SETTLE_MS)
+    assert dry.pins(m) == [], dry.trace(m)
+    assert dry.states(m) == [], dry.trace(m)
+    assert dry.state == "OPENING"
+
+
+def test_a_multi_press_open_while_the_wall_button_is_held_is_ignored(
+    dry: Door,
+) -> None:
+    dry.stop_reverses_while_closing().close_limit(True).close_limit(False)
+    # A single wall press stopped the opening door. It is still held.
+    read(dry, True, STOP_SETTLE_MS + 100)
+    assert dry.state == "STOPPED"
+    m = dry.mark()
+    dry.open()
+    read(dry, False, 200)
+    dry.wait(8000)
+    assert dry.pins(m) == [], dry.trace(m)
+    assert dry.states(m) == [], dry.trace(m)
+
+
+def test_a_delayed_close_while_the_wall_button_is_held_is_ignored(
+    dry_delay: Door,
+) -> None:
+    dry_delay.closing_delay(5).open_limit(True)
+    read(dry_delay, True, 200)
+    m = dry_delay.mark()
+    dry_delay.close()
+    read(dry_delay, False, 200)
+    dry_delay.wait(10000)
+    assert dry_delay.pins(m) == [], dry_delay.trace(m)
+    assert dry_delay.states(m) == [], dry_delay.trace(m)
+
+
+def test_a_rejected_close_cannot_correct_a_wall_button_move_with_an_encoder(
+    dc: Door,
+) -> None:
+    dc.calibrated(at=50)
+    read(dc, True, 200)
+    m = dc.mark()
+    dc.close()
+    read(dc, False, 200)
+    dc.steps(10, +1, 150).wait(6000)
+    assert dc.actions(m) == [], dc.trace(m)
+    assert dc.pins(m) == [], dc.trace(m)
+
+
+def test_a_position_stop_due_while_the_wall_button_is_held_is_ignored(
+    dry: Door,
+) -> None:
+    """A button held through ratgdo's position press has not made a press of its own.
+    Even so, while it holds the line the move's STOP cannot go out."""
+    dry.durations(10, 10).close_limit(True)
+    dry.position(0.5)
+    read(dry, True, 200)
+    dry.close_limit(False)
+    read(dry, True, PRESS_MS + PRESS_RELEASE_MS)
+    m = dry.mark()
+    read(dry, True, 5000)
+    read(dry, False, 200)
+    dry.wait(STOP_SETTLE_MS)
+    assert dry.pins(m) == [], dry.trace(m)
+    assert dry.states(m) == [], dry.trace(m)
+    assert dry.state == "OPENING"
+
+
+def test_a_new_stop_after_the_held_wall_button_releases_goes_out(dry: Door) -> None:
+    dry.close_limit(True)
+    read(dry, True, 200)
+    dry.close_limit(False)
+    dry.stop()  # rejected while the button is held
+    read(dry, False, 200)
+    m = dry.mark()
+    dry.stop()
+    dry.wait(STOP_SETTLE_MS)
+    assert dry.states(m) == ["STOPPED"], dry.trace(m)
+    assert [e.text for e in dry.pins(m)] == ["tx 1", "tx 0"], dry.trace(m)
+
+
+def test_a_blocked_position_stop_leaves_the_encoder_end_authoritative(dc: Door) -> None:
+    """The button holds through ratgdo's own press, so the planned position STOP is rejected.
+    Without a STOP that goes out, the actual endpoint can still be learned."""
+    dc.durations(10, 10).calibrated(at=0)
+    dc.position(0.5)
+    read(dc, True, PRESS_MS + PRESS_RELEASE_MS + 200)
+    m = dc.mark()
+    dc.soft_stop_steps(100, +1).wait(12000)
+    assert dc.actions(m) == [], dc.trace(m)
+    assert dc.pins(m) == [], dc.trace(m)
+    assert dc.state == "OPEN", dc.trace(m)
 
 
 def test_ratgdos_own_press_is_not_reported(dry: Door) -> None:

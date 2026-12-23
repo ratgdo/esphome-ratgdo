@@ -65,6 +65,9 @@ public:
     // here say why this protocol's answer differs
     // Nothing is left under way to drop
     void door_press_skipped() { }
+    // The opener cannot count another press while the wall button holds its control line
+    template <typename Door>
+    static bool door_command_blocked(Door& door);
     // With a close output
     bool closes_without_sensors() { return this->has_output_for(DoorAction::CLOSE); }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;

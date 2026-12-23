@@ -22,6 +22,7 @@ constexpr bool valid = DoorProtocolContract<T, ProbeDoor>;
 template <bool STOP_FROM_SEND = false, bool REPORTS_SENT = true>
 struct Probe {
     void door_press_skipped() { }
+    static bool door_command_blocked(auto&) { return false; }
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     static constexpr bool closes_without_sensors() { return false; }
     static bool press_unanswered(auto&) { return false; }
@@ -72,6 +73,7 @@ static_assert(valid<Probe<>>, "a protocol with every hook and flag satisfies the
 static_assert(valid<Probe<true>>, "waiting from the send with presses reported satisfies the contract");
 // A hook function left out
 REJECTS_MISSING(door_press_skipped);
+REJECTS_MISSING(door_command_blocked);
 REJECTS_MISSING(closes_without_sensors);
 REJECTS_MISSING(press_unanswered);
 REJECTS_MISSING(door_state_ahead);
@@ -97,6 +99,7 @@ REJECTS_MISSING(beam_break);
 REJECTS_MISSING(pin_obstruction_state);
 
 // A hook function with the wrong result
+REJECTS(CommandBlockedNotBool, "door_command_blocked() must return bool", static int door_command_blocked(auto&) { return 0; });
 REJECTS(PressSkippedNotVoid, "door_press_skipped() must return void", bool door_press_skipped() { return false; });
 REJECTS(ClosesWithoutSensorsNotBool, "closes_without_sensors() must return bool", static constexpr int closes_without_sensors() { return 0; });
 REJECTS(UnansweredNotBool, "press_unanswered() must return bool", static int press_unanswered(auto&) { return 0; });
@@ -123,6 +126,7 @@ REJECTS(BeamBreakWrongResult, "beam_break() must return bool", static int beam_b
 REJECTS(PinObstructionStateWrongResult, "pin_obstruction_state() must return ObstructionState", static int pin_obstruction_state(auto&, bool) { return 0; });
 
 // A hook without the arguments DoorControl gives it
+REJECTS(CommandBlockedWrongArgs, "door_command_blocked() must take (Door&)", static bool door_command_blocked(auto&, DoorAction) { return false; });
 REJECTS(StateReceivedNoSource, "door_state_received() must take whether the state came from the opener", static DoorState door_state_received(auto&, DoorState) { return DoorState::UNKNOWN; });
 REJECTS(MultiPressNoPress, "multi_press() must take the press as well as the command", static bool multi_press(auto&, DoorAction) { return false; });
 REJECTS(StopPressNoNext, "stop_press_reversed() must take what waits behind the STOP", static bool stop_press_reversed(auto&, DoorState) { return false; });
@@ -169,6 +173,7 @@ REJECTS(PinObstructionStateWrongArgs, "pin_obstruction_state() must take (Door&,
 REJECTS(PinObstructionStateMutableRef, "pin_obstruction_state() must take its bool by value or const reference", static ObstructionState pin_obstruction_state(auto&, bool&) { return ObstructionState::UNKNOWN; });
 
 // A hook DoorControl calls on the class that needs an object: it must be static
+REJECTS(CommandBlockedNotStatic, "door_command_blocked() must be static", bool door_command_blocked(auto&) { return false; });
 REJECTS(UnansweredNotStatic, "press_unanswered() must be static", bool press_unanswered(auto&) { return false; });
 REJECTS(StateAheadNotStatic, "door_state_ahead() must be static", DoorState door_state_ahead(auto&) { return DoorState::UNKNOWN; });
 REJECTS(ReceivedNotStatic, "door_state_received() must be static", DoorState door_state_received(auto&, DoorState, bool) { return DoorState::UNKNOWN; });

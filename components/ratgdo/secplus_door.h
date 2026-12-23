@@ -23,6 +23,9 @@ struct SecplusSharedHooks {
     static void encoder_direction_reported(Door& door, DoorState state);
     // The opener reports a door that stopped mid-travel
     static constexpr bool REPORTS_STOPS = true;
+    // The protocol queues its own presses when its line is busy
+    template <typename Door>
+    static constexpr bool door_command_blocked(Door&) { return false; }
     // A brief beam break is not looked for: the opener reports the reversal it causes
     static constexpr bool beam_break(uint32_t, uint32_t, bool) { return false; }
     // The wrong-direction correction is dry contact's
