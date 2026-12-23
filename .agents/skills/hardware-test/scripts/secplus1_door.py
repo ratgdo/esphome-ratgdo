@@ -88,7 +88,7 @@ SCENARIOS = {
         silent=frozenset({1}),
     ),
     # Close right after an Open's first toggle, which sends the door down: the Close needs no toggle.
-    # Once ratgdo has read CLOSING, it sends other toggles
+    # Once ratgdo has read CLOSING, the Open's second toggle is queued and may go out: another case
     "open_then_close_before_closing": Scenario(
         "STOPPED",
         "stop",

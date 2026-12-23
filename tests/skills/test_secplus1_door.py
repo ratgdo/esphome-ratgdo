@@ -614,20 +614,32 @@ class FakeRatgdoToggles(FakeRatgdo):
 
 
 @pytest.mark.parametrize(
-    ("presses", "shown", "end"),
+    ("scenario", "presses", "shown", "end"),
     [
-        ({"open": 3}, (1.0, "IDLE"), "END fake door=OPEN"),
+        ("open_from_stopped", {"open": 3}, (1.0, "IDLE"), "END fake door=OPEN"),
         # both builds would send this one toggle: comparing them alone passes
-        ({"open": 1}, (0.0, "IDLE"), "END FAIL: 1 toggles and the door CLOSED"),
+        (
+            "open_from_stopped",
+            {"open": 1},
+            (0.0, "IDLE"),
+            "END FAIL: 1 toggles and the door CLOSED",
+        ),
+        # the Open's first toggle sends the door down, as the Close wants
+        (
+            "open_then_close_before_closing",
+            {"open": 1, "close": 0},
+            (0.0, "IDLE"),
+            "END fake door=CLOSED",
+        ),
     ],
 )
-def test_expected_toggles_and_end_state(monkeypatch, presses, shown, end):
+def test_expected_toggles_and_end_state(monkeypatch, scenario, presses, shown, end):
     monkeypatch.setattr(door, "SCENARIOS", REAL_SCENARIOS)
     opener = FakeOpenerHearsToggles()
     ratgdo = FakeRatgdoToggles(opener, presses, door=shown)
     lines = []
     with contextlib.suppress(SystemExit):
-        run(monkeypatch, "open_from_stopped", opener, ratgdo, lines)
+        run(monkeypatch, scenario, opener, ratgdo, lines)
     assert lines[-1].startswith(end), "\n".join(lines)
 
 
