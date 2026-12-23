@@ -214,24 +214,27 @@ protected:
             door.toggle_door(door.press_for_);
         }
     }
+    // ratgdo does not repeat a Close by itself with the beam blocked: the door may have reversed off it
+    bool may_send_again_(DoorAction action);
     // For on_door_state(): what a press from STOPPED did. A door that goes the other way is stopped,
     // which turns it on some openers, and sent back
     static void turn_if_wrong_way_(Secplus1Door& door, DoorState s)
     {
-        if (door.press_for_ == DoorAction::OPEN ? closing_or_closed(s) : opening_or_open(s)) {
+        if ((door.press_for_ == DoorAction::OPEN ? closing_or_closed(s) : opening_or_open(s)) && door.may_send_again_(door.press_for_)) {
             door.toggle_door(door.press_for_);
             door.on_door_state(toggle_if_stopped_);
         }
     }
     // For on_door_state(): a command took no press, as the press already out was to send the door its
-    // way. Send it if the door goes the other way (a move from the wall was missed), or if no report
-    // came: the opener ignored that press
+    // way. Send it if no report came (the opener ignored that press), or if a stopped door goes the
+    // other way (a move from the wall was missed). From OPEN or CLOSED it can only have turned around
     static void send_if_wrong_way_(Secplus1Door& door, DoorState s)
     {
         const bool down = door.press_out_.direction() == DoorState::CLOSING;
-        if (s == DoorState::UNKNOWN || (down ? opening_or_open(s) : closing_or_closed(s))) {
-            // Through DoorControl: a Close has its closing delay
-            door.parent_()->door_action(down ? DoorAction::CLOSE : DoorAction::OPEN);
+        const DoorAction action = down ? DoorAction::CLOSE : DoorAction::OPEN;
+        const bool wrong_way = door.press_out_.before() == DoorState::STOPPED && (down ? opening_or_open(s) : closing_or_closed(s));
+        if ((s == DoorState::UNKNOWN || wrong_way) && door.may_send_again_(action)) {
+            door.parent_()->door_action(action); // through DoorControl: a Close has its closing delay
         }
     }
     // For on_door_state(): some openers turn a closing door on a STOP, and take another toggle to stop
