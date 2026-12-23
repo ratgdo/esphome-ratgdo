@@ -205,7 +205,7 @@ public:
     // LIGHT_SETTLE_TIMEOUT after the last of its releases
     void on_send(CommandType cmd);
     // cmd, at the front of the queue, is a cancelled light or door press: true, and it counts as gone.
-    // So is a correction's Close once the beam is blocked, however long it waited there
+    // So is a door press the blocked beam rules out (press_allowed_()), however long it waited there
     bool take_cancelled(CommandType cmd);
     // Every byte ratgdo sends goes out here, so its echo is known as its own
     void send_byte(uint8_t byte)
@@ -237,20 +237,32 @@ protected:
     // The door press goes out
     void door_press_sent_();
     void press_ignored_();
+    void time_command_(bool pressed);
+    void give_up_press_();
     // For on_door_state(): the next toggle of a sequence that has just stopped the door
     static void toggle_if_stopped_(Secplus1Door& door, DoorState s)
     {
         if (s == DoorState::STOPPED) {
+            door.correcting_ = true;
             door.toggle_door(door.press_for_);
         }
     }
-    // ratgdo does not repeat a Close by itself with the beam blocked: the door may have reversed off it
-    bool may_send_again_(DoorAction action);
+    // Asked as a press is about to go out. With the beam blocked the door may open, and the user may stop
+    // it, but no press may close it, or stop it on its way up as a step of another command
+    inline bool ESPHOME_ALWAYS_INLINE press_allowed_();
+    // The press sent for action moved the door the other way. From the end opposite to the one asked for
+    // it can only have turned around by itself
+    bool went_wrong_way_(DoorAction action, DoorState s) const
+    {
+        const bool opens = action == DoorAction::OPEN;
+        const DoorState other_end = opens ? DoorState::CLOSED : DoorState::OPEN;
+        return this->press_out_.before() != other_end && (s == other_end || s == (opens ? DoorState::CLOSING : DoorState::OPENING));
+    }
     // For on_door_state(): what a press from STOPPED did. A door that goes the other way is stopped,
     // which turns it on some openers, and sent back
     static void turn_if_wrong_way_(Secplus1Door& door, DoorState s)
     {
-        if (door.press_for_ == DoorAction::OPEN ? closing_or_closed(s) : opening_or_open(s)) {
+        if (door.went_wrong_way_(door.press_for_, s)) {
             door.correcting_ = true;
             door.toggle_door(door.press_for_);
             door.on_door_state(toggle_if_stopped_);
@@ -261,10 +273,8 @@ protected:
     // other way (a move from the wall was missed). From OPEN or CLOSED it can only have turned around
     static void send_if_wrong_way_(Secplus1Door& door, DoorState s)
     {
-        const bool down = door.press_out_.direction() == DoorState::CLOSING;
-        const DoorAction action = down ? DoorAction::CLOSE : DoorAction::OPEN;
-        const bool wrong_way = door.press_out_.before() == DoorState::STOPPED && (down ? opening_or_open(s) : closing_or_closed(s));
-        if ((s == DoorState::UNKNOWN || wrong_way) && door.may_send_again_(action)) {
+        const DoorAction action = door.press_out_.direction() == DoorState::CLOSING ? DoorAction::CLOSE : DoorAction::OPEN;
+        if (s == DoorState::UNKNOWN || door.went_wrong_way_(action, s)) {
             door.parent_()->door_action(action); // through DoorControl: a Close has its closing delay
             door.correcting_ = true;
         }
@@ -315,6 +325,10 @@ protected:
         // since cannot wrap back into the spacing or settle window ~49.7 days later
         uint8_t timing : 1;
     } light_ { };
+    // Three of one byte, which fill the padding after light_
+    DoorPress door_press_ { DoorPress::NONE };
+    DoorAction press_for_ { DoorAction::UNKNOWN }; // the command of the last press, queued or sent
+    DoorAction waiting_ { DoorAction::UNKNOWN }; // the command wait_for_answer_() holds back
     void (*next_)(Secplus1Door&, DoorState) { nullptr }; // on_door_state()'s step, or none
     DoorPressSent press_out_ { }; // the last door press sent, until a report answers it
     uint8_t own_byte_ { 0 }; // the last byte sent, until its echo is read; every board reads its polls back
@@ -322,10 +336,10 @@ protected:
         uint8_t window_slots : 4; // emulation slots until polls starts over
         uint8_t polls : 4; // polls read that ratgdo did not send
     } late_panel_ { };
-    DoorPress door_press_ { DoorPress::NONE };
-    DoorAction press_for_ { DoorAction::UNKNOWN }; // the command of the last press, queued or sent
-    DoorAction waiting_ { DoorAction::UNKNOWN }; // the command wait_for_answer_() holds back
-    bool correcting_ { false }; // press_for_'s next presses are ratgdo's own, not a new command's
+    // press_for_'s next presses are ratgdo's own: given up if someone else stops the door
+    bool correcting_ { false };
+    bool to_position_ { false }; // press_for_ is a move to a position
+    bool move_seen_ { false }; // a report showed the last move: moved_down_ is not a guess
     bool moved_down_ { false }; // the last move was down: from STOPPED a press opens the door
 };
 

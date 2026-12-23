@@ -191,6 +191,40 @@ it, so do not add more:
 Code, tests and bench plans follow this rule; decline review
 findings that want two door commands kept in order.
 
+## Door commands with the beam blocked
+
+Once the beam is blocked, opening is always the correct behavior,
+unless the opener itself stops, which is also OK. This applies to
+every protocol:
+
+- Never send a press or command that could close the door, and do
+  not stop a door on its way up unless the user asked for the
+  Stop.
+- A door that is still closing is stopped or turned as usual.
+  Never hold that press back: the opener may not react to the
+  beam, and the door would close onto it.
+- Check as the press is about to go out, since the beam can be
+  blocked while it waits.
+
+Security+ 1.0 does this in `press_allowed_()`
+(`secplus1_door_impl.h`). Security+ 2.0 and dry contact do not
+yet.
+
+This is a second safety; the opener's own is the first. US
+openers made since 1993 have to close only with working entrapment
+protection, usually the beam, or while the wall button is held
+(16 CFR 1211). Both Security+ versions are newer than that (1.0
+from about 1997, 2.0 from about 2011). ratgdo's check matters most
+where the opener's can be missing:
+
+- Dry contact, which can be wired to an opener of any age or
+  brand.
+- Openers sold outside the US, where the beam can be optional.
+
+The opener cannot help with a Close or a position move that first
+stops a door on its way up: it takes the Stop, then may refuse to
+close, and the door stays partway.
+
 ## Protocol differences: hooks, not `#ifdef`s in DoorControl
 
 `DoorControl` (`door_control.h`, `door_control_impl.h`) holds only
@@ -373,9 +407,7 @@ gets wrong goes in the test file where it belongs, written as
 the behaviour wanted and marked `@known_bug(...)` (a strict
 expected failure, from `door.py`), in a tests-only PR ahead of
 the fix; the fix then removes only the marker of each test it
-makes pass. A test that main gets wrong only in some cases is marked
-`@some_known_bugs(...)`: those cases are the lines of
-`secplus1_known_bugs.txt`, and the fix removes lines there.
+makes pass.
 
 Model a real door in those tests and in bench plans, not a
 constant-speed one. Openers slow down near the open and closed
