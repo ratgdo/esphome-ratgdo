@@ -29,7 +29,8 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
    broken by a body, motion, the light seen by eye. Ask for them only for those steps, tell them in
    advance, and keep the time they spend in the garage short: build and check every image of the test
    before asking anyone to go there. Open and close from the API need nobody at the door; never move a
-   door while someone is at the beam.
+   door while someone is at the beam. Turn auto close off before anyone goes in, and on again only with the
+   door closed.
 3. **Prove the changed path ran.** "Flashed and it works" says nothing. Name the log line or state change
    that only the changed code produces, and show it in the PR build and its absence (or the old
    behaviour) in the `main` build, on the same board, in the same session.
@@ -76,12 +77,11 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
 - Compile one image at a time, under a lock that covers every session on the machine: two ESP8266 compiles
   at once have crashed the compiler. `scripts/bench_chain.py build` does this, stops a build that starts a
   download, and records each image's own result; `bench_chain.py run` then flashes only the images that built.
-- The host tests compile every variant at once, one compiler per core, and each pytest process does it again.
-  Run them as one process. For a long sweep in several, build the variants once into a shared folder with
-  `build()` from `tests/door_control/door.py`, then let each process only `load()` them. While a bench run
-  shares the machine, limit the compilers with `PYTHON_CPU_COUNT=2` (Python 3.13 or later) and the memory with
-  `systemd-run --user --wait --pipe -p MemoryMax=8G` on Linux: processes that each built their own have used
-  up the memory and got the bench run killed.
+- Limit any other heavy job while a bench run shares the machine: one that used up the memory got a bench run
+  killed. The host tests are the usual one, since each pytest process compiles every variant, one compiler per
+  core. Run them as one process, or build the variants once into a shared folder with `build()` from
+  `tests/door_control/door.py` and only `load()` them in the others. Cap them with `PYTHON_CPU_COUNT=2`
+  (Python 3.13 or later) and, on Linux, `systemd-run --user --wait --pipe -p MemoryMax=8G`.
 - Keep worktrees, build directories and `TMPDIR` off a small `/tmp`: a full one fails compiles and cuts off
   captures without a word in the log.
 - Check every pin in the yaml against the wires on the bench before building. Images with RX on a wire that
@@ -135,10 +135,11 @@ single-wire bus and anything only a real opener reports must be tested on a real
    `main` (what the PR fixes). `reference/recipes.md` has the cases used so far; reuse their letters.
    Run a new script on the parent first, so its own faults do not show up as faults of the PR, and state the
    expected result in the script: two builds that are wrong the same way agree with each other.
-   For a PR in a stack, run the same rows on `main` and on the PR below it. Try several gaps between two
-   commands before calling a build clean, since one gap can miss the fault.
-   Score a press that should have gone out and did not, as well as one that should not have: a check for
-   forbidden presses alone passed a build that no longer turned a closing door.
+   For a PR in a stack, compare with `main` and with the PR below it: run the rows once on `main` for the whole
+   stack, and take the PR below from its own run. When a PR touches the order or timing of presses, try several
+   gaps between two commands before calling a build clean, since one gap can miss the fault.
+   Score what is missing as well as what is forbidden: a check for forbidden presses alone passed a build that
+   no longer turned a closing door.
 3. **Build both**, flash the control, run every case, flash the PR, run the same cases. Keep a serial
    capture running across the whole run so boot lines and reboots are recorded. Run one queue per board.
    Before starting a new queue, stop your own earlier captures by their pid: a chain killed mid run can
@@ -172,9 +173,10 @@ log line that shows the stimulus arrived, on the device it was meant for.
 - A row that started from a wrong position: a report lost in the set-up move left ratgdo showing CLOSED for a
   half-open door. Before the first scored command compare the fake door's real position with the state ratgdo
   shows, and refuse to start when they differ.
-- An obstruction input that nothing drives: on a bare ESP8266 it can float high, which reads as a blocked beam, and
-  Security+ 1.0 then holds presses back. Pulse it with the fake beam, or hold it low (no sensor): a wire to
-  ground, or `pinMode(13, OUTPUT); digitalWrite(13, LOW);` for D7 in a late `on_boot` of a bare test board.
+- An obstruction input that nothing drives. On a bare ESP8266 it can float high, which reads as a blocked beam,
+  and ratgdo may then hold presses back (AGENTS.md, "Door commands with the beam blocked"). Pulse it with the
+  fake beam, or hold it low, which reads as no sensor: wire it to ground, or on a bare test board run
+  `pinMode(13, OUTPUT); digitalWrite(13, LOW);` (D7) in a late `on_boot`.
 - "No reboot seen" on an ESP8266 because the script looked for `rst:0x`: it logs `Rebooting safely` instead.
 - The fake door hit the end of its range before the event under test (the encoder stop came before the
   position timer, or the move ended at a limit), so a different code path ran.
@@ -187,7 +189,8 @@ log line that shows the stimulus arrived, on the device it was meant for.
   device counted every step (`Encoder: step=` at the expected values) before reading the verdict.
 - A log filter that hid the line that mattered. Read the raw capture when a line is missing. Keep `[W]`
   and `[E]` in every filter: "a command was silently ignored" was wrong once, because the warning that
-  explained it was filtered out.
+  explained it was filtered out. The API log itself can lose lines when many come at once ("Verbose with
+  distance" does this), so a packet missing there is no proof that it was not sent.
 - A command sent within about 10 s of a STOP the door never answered. On the bench the fake door moves
   only with injected steps, so after a pulse pair with no steps the STOP stays pending: the next command
   is queued behind it and then dropped with "The door did not answer the STOP, dropping the pending
@@ -219,7 +222,8 @@ log line that shows the stimulus arrived, on the device it was meant for.
   about settings saved across an upgrade; `secplus2_encoder.py` checks ratgdo's saved ends against its
   own calibration.
 - Security+ 1.0 toggles with no panel or a standard panel run right after a panel phase: ratgdo still
-  counts the earlier panel as found and never polls. Restart between bus modes; a Sync is not enough.
+  counts the earlier panel as found and never polls. Run the rows without a
+  panel first, or restart after the panel phase; a Sync is not enough.
 - A time-critical stimulus sent from the driver can arrive 0.6 to 1.2 s late; trigger it inside the
   fake, from the byte it reacts to.
 - Encoder steps driven over the API, one call per step or per short train: a Wi-Fi gap (3.1 s seen)
@@ -258,8 +262,8 @@ but the change itself needs a look; name it) or UNCLEAR (the run could not decid
 Then a table with one row per case and a column per build, short bullets for findings (anything already
 on `main` is marked as such and is not a caveat), and the setup and exact plans in a collapsed
 `<details>` block. Name every head the results cover, and which cases were not rerun on a later head.
-Name a row that was scored in one run and only measured in another, and say why. "No errors in the log" is
-a check on every row, not a row to count.
+If a row got a pass or fail on one build or chip but was only measured on another, name it and say why. "No
+errors in the log" is a check on every row, not a row to count.
 
 Measure flash and RAM against the PR's merge base. On ESP8266 report `.data`, `.rodata` and `.bss`, since
 `.rodata` lives in RAM there. When `main` has moved since and its size differs

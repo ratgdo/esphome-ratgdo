@@ -70,8 +70,9 @@ not replace the wobble row: with no step back the encoder's last direction point
   calibrated during this boot and one that loaded its calibration at boot: the first showed about 2 s of
   CLOSING / OPENING before ratgdo/esphome-ratgdo#871, the second ignored the step. Run the single step
   rows (Y, K) in both states, after a calibration and again after a reboot, and read the cover state
-  and position in each, not only the boundary lines. Run encoder rows with the direction learned and, from an
-  erased flash, not learned yet.
+  and position in each, not only the boundary lines. On a
+  Security+ build, also run encoder rows before the direction is learned: do them first, right after the flash
+  was erased.
 
 ## Commands during a move
 
@@ -286,9 +287,9 @@ line high is blocked, once the line has been awake (not held low) for 700 ms. Ch
 the fake pulses, and that a build without the fake reports the input as absent.
 
 - **Commands with the beam blocked**: score them by AGENTS.md, "Door commands with the beam blocked", which also
-  says which protocols do it so far, and check each press against the fake door's real position.
+  lists the protocols that do it so far. Check each press against the fake door's real position.
 - **The opener's own report** (Security+): build with `input_obst_pin: none`, because a beam sensor found on the
-  pin goes first. For the packets see "Battery and beam reports".
+  pin overrides it. The packets are in "Battery and beam reports".
 - A D1 mini that makes its own beam pulses also stalls them while it saves settings, so expect a blip then.
 - **Distance and vehicle entities**: the real sensor's library is a download. A local component with the same
   sensor schema and no library lets a script publish distances into the build.
@@ -303,20 +304,6 @@ the fake pulses, and that a build without the fake reports the input as absent.
   the obstruction state only after a door move. With the door open, a
   hand in the beam reads obstructed within about 0.1 s and clear about 0.1 s after it is taken away
   (ratgdo/esphome-ratgdo#645), and the opener turns its own light on when the beam breaks.
-
-## Lost reports
-
-A Security+ 2.0 opener sends a door state once as it changes, and then only about every 5 minutes. A report can
-get lost: a real opener's battery report was, next to a query from ratgdo. Lose one on purpose in any PR that
-touches the door state:
-
-- Leave out one report per row: OPENING, CLOSING, the end, or the STOPPED. On the fake below, `set_auto(false)`
-  and a `play` without that state.
-- Cut the frame short instead, 13 of its 19 bytes, so that ratgdo starts to read a packet that never ends. The
-  fake needs an action of its own for this.
-- After every row compare the fake door's real position with the state and position ratgdo shows. "Half open but
-  shown CLOSED" is a check of its own. Run the rows on `main` too, so that a fault it already has is not
-  counted against the PR.
 
 ## Security+ 1.0 with a fake opener
 
@@ -382,6 +369,7 @@ durations the board has learned.
   them and not the Close alone.
 - From STOPPED the fake opener runs the other way from its last move, as a single-button opener does
   (after OPENING, a press closes). Read the end state against that, not against a fixed direction.
+- While the door state is unknown an Open, Close or Stop sends no press; use a Toggle.
 - "The opener stops answering" timings read from the fake's log lines spread about 0.2 s either way,
   because those lines arrive over Wi-Fi. Measure from the fake's own line, not from the command.
 
@@ -397,7 +385,6 @@ light state from the panel's polls, or hears a 0x31 while still looking; otherwi
 While it emulates one, five polls it did not send within 3 s also count as a panel (`Wall panel
 detected`). Once a panel was seen, ratgdo emulates none until it restarts, not even after a Sync.
 Model a panel the way the issue logs show real ones, or the case tests something no install does.
-While the door state is unknown an Open, Close or Stop sends no press; use a Toggle.
 
 Presses go out in ratgdo's own poll slots (about 260 ms) when it emulates the panel, so on a real opener
 a release lands about 520 or 780 ms after its press. Behind a 0x37 panel the lock press waits for the next
@@ -584,10 +571,22 @@ Limits against a real opener:
   is scripted. No soft stop at the bottom unless the case adds one.
 - No wall panel, no light, motion, battery or obstruction reports from the fake, no learn or pairing.
 
+### Lost reports
+
+A Security+ 2.0 opener sends a door state once as it changes, and then only about every 5 minutes. Real openers'
+reports do get lost. Lose one on purpose in any PR that touches the Security+ 2.0 door state:
+
+- Leave out one report per row: OPENING, CLOSING, the end, or the STOPPED. Use `set_auto(false)` and a `play`
+  without that state.
+- Cut the frame short instead, 13 of its 19 bytes, so that ratgdo starts to read a packet that never ends. The
+  fake needs an action of its own for this.
+- After every row compare the fake door's real position with the state and position ratgdo shows. "Half open but
+  shown CLOSED" is a check of its own.
+
 ### Battery and beam reports
 
-`templates/secplus2_fake_opener.yaml` sends no BATTERY_STATUS (0x09d) and no OBST_1 (0x084), and its STATUS byte1
-is always 0x40, so rows for these need an action of their own. The values and what ratgdo makes of them are in
+Rows for BATTERY_STATUS (0x09d), OBST_1 (0x084) or a STATUS byte1 other than the fake's fixed 0x40 need an
+action of their own in the fake. The values and what ratgdo makes of them are in
 `BatteryState` (`ratgdo_state.h`) and above `beam_received()` and `battery_received()` (`secplus2_door.h`). Replay
 the order real openers send them in, not only the values:
 
@@ -598,8 +597,8 @@ the order real openers send them in, not only the values:
 | Power cut, full battery (LiftMaster 8550) | STATUS byte1 0x70; BATTERY_STATUS byte1 05 at 0.17 |
 | Power back (the same opener) | STATUS byte1 0x20; the battery report was lost, and the next one came 12 min 40 s later |
 
-STATUS byte1 bit 4 (0x10) was set on battery (0x70, 0x30) and clear on mains (0x60, 0x20) on the 8550. Each
-OBST_1 is sent once, so lose the clearing one in a row too.
+STATUS byte1 bit 4 (0x10) was set on battery (0x70, 0x30) and clear on mains (0x60, 0x20) on the 8550. Lose
+the clearing OBST_1 in a row too.
 
 ### Auto close (TTC) on the fake opener
 
@@ -681,13 +680,14 @@ pulse counter on the same pin proves none was lost) and can play the fake Securi
   OPEN timing from the cover state; with the operator, a wall button reversal mid close.
 - **Entities and buttons**: `snapshot.py` before and after, diff the files; press each new button and
   read the state it changes (light, lock, toggle door). Learn mode only with the operator's yes.
-- **Log level select**: traces appear only at Verbose, the select comes back as Normal after a reboot. At Normal
-  a log still has the `Received packet: [...]` lines; `decode_wireline` in the secplus library's Python module
-  takes those bytes, and `Secplus2::decode_packet()` shows where the command and the data bytes are.
+- **Log level select**: traces appear only at Verbose, the select comes back as Normal after a reboot.
+- **Decoding packets**: the `Received packet: [...]` lines are in the log at Normal too. `decode_wireline` in the
+  secplus library's Python module takes those bytes, and `Secplus2::decode_packet()` shows where the command and
+  the data bytes are.
 - **Flash and RAM**: the size lines of both compiles, plus free heap from the debug sensors over the same
   idle minutes; skip the heap part for changes that cannot allocate.
 - **People at the door**: beam, wall button and motion cases need someone there; never move a door while
-  someone is at the beam. Turn auto close off before they go in, and on again only with the door closed.
+  someone is at the beam.
 
 ### Auto close (TTC) and wall controls
 
@@ -748,8 +748,7 @@ Does a build make a paired wall control drop off? Someone has to watch its light
 On a v3.2 board with the VL53L4CX distance sensor:
 
 - It measures about 22.5 times a second with a raw spread of about 10 mm. The Log level select's
-  "Verbose with distance" option logs every measurement. That many lines can crowd others out of the API log, so
-  a packet missing there is no proof that it was not sent.
+  "Verbose with distance" option logs every measurement.
 - With a car parked under it, a person walking underneath changes nothing.
 - Drive arrivals and departures by changing the "Vehicle distance target" number over the API; it feeds
   the real in-range and presence path. For a real target, lower the target so the car reads absent and
