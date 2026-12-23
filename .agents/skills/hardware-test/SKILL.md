@@ -219,7 +219,7 @@ log line that shows the stimulus arrived, on the device it was meant for.
   about settings saved across an upgrade; `secplus2_encoder.py` checks ratgdo's saved ends against its
   own calibration.
 - Security+ 1.0 toggles with no panel or a standard panel run right after a panel phase: ratgdo still
-  counts the earlier panel as found and never polls. Restart (or sync) between bus modes.
+  counts the earlier panel as found and never polls. Restart between bus modes; a Sync is not enough.
 - A time-critical stimulus sent from the driver can arrive 0.6 to 1.2 s late; trigger it inside the
   fake, from the byte it reacts to.
 - Encoder steps driven over the API, one call per step or per short train: a Wi-Fi gap (3.1 s seen)

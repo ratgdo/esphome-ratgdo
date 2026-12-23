@@ -227,6 +227,9 @@ Security+ 1.0 and 2.0, each with and without an encoder, on an ESP8266 and an ES
   partway saved by a build from before #928 comes back as the end. To start the parent and the PR from the
   same bytes, read the flash once after calibrating and write that image back before each upgrade
   (`esptool read-flash` at 921600 baud; 4 MB takes over 5 minutes at 115200).
+- **Position shown before the first report**: since ratgdo/esphome-ratgdo#976 a Security+ build shows the saved
+  position after a restart until the opener reports; before it the cover started as open. Hold back the fake's
+  first report and read the first cover state that an API client gets.
 - **Moved while powered off**: a saved count outside the calibrated range at boot clears the calibration
   ("Encoder moved while powered off; clearing calibration"). A case that ends past a limit must widen the
   limit before saving, or the next boot clears it.
@@ -394,6 +397,7 @@ light state from the panel's polls, or hears a 0x31 while still looking; otherwi
 While it emulates one, five polls it did not send within 3 s also count as a panel (`Wall panel
 detected`). Once a panel was seen, ratgdo emulates none until it restarts, not even after a Sync.
 Model a panel the way the issue logs show real ones, or the case tests something no install does.
+While the door state is unknown an Open, Close or Stop sends no press; use a Toggle.
 
 Presses go out in ratgdo's own poll slots (about 260 ms) when it emulates the panel, so on a real opener
 a release lands about 520 or 780 ms after its press. Behind a 0x37 panel the lock press waits for the next
@@ -677,11 +681,13 @@ pulse counter on the same pin proves none was lost) and can play the fake Securi
   OPEN timing from the cover state; with the operator, a wall button reversal mid close.
 - **Entities and buttons**: `snapshot.py` before and after, diff the files; press each new button and
   read the state it changes (light, lock, toggle door). Learn mode only with the operator's yes.
-- **Log level select**: traces appear only at Verbose, the select comes back as Normal after a reboot.
+- **Log level select**: traces appear only at Verbose, the select comes back as Normal after a reboot. At Normal
+  a log still has the `Received packet: [...]` lines; `decode_wireline` in the secplus library's Python module
+  takes those bytes, and `Secplus2::decode_packet()` shows where the command and the data bytes are.
 - **Flash and RAM**: the size lines of both compiles, plus free heap from the debug sensors over the same
   idle minutes; skip the heap part for changes that cannot allocate.
 - **People at the door**: beam, wall button and motion cases need someone there; never move a door while
-  someone is at the beam.
+  someone is at the beam. Turn auto close off before they go in, and on again only with the door closed.
 
 ### Auto close (TTC) and wall controls
 
@@ -742,7 +748,8 @@ Does a build make a paired wall control drop off? Someone has to watch its light
 On a v3.2 board with the VL53L4CX distance sensor:
 
 - It measures about 22.5 times a second with a raw spread of about 10 mm. The Log level select's
-  "Verbose with distance" option logs every measurement.
+  "Verbose with distance" option logs every measurement. That many lines can crowd others out of the API log, so
+  a packet missing there is no proof that it was not sent.
 - With a car parked under it, a person walking underneath changes nothing.
 - Drive arrivals and departures by changing the "Vehicle distance target" number over the API; it feeds
   the real in-range and presence path. For a real target, lower the target so the car reads absent and
