@@ -281,10 +281,16 @@ On a Security+ 1.0 opener, ratgdo listens for about 35 seconds after boot for a 
 ```yaml
 ratgdo:
   id: ratgdov25
-  force_emulate: true
+  emulate_wall_panel: always
 ```
 
-The `id` must match your existing `ratgdo` component (`id_prefix` in the board config). Only use this when no wall panel is wired to the opener: with a panel attached, ratgdo and the panel both poll the opener and their messages can collide on the shared wire.
+The `id` must match your existing `ratgdo` component (`id_prefix` in the board config). `emulate_wall_panel` has three values:
+
+- `auto` (default): emulate a wall panel if none is found after boot.
+- `always`: start emulating right after boot. Only use this when no wall panel is wired to the opener: with a panel attached, ratgdo and the panel both poll the opener and their messages can collide on the shared wire.
+- `never`: never emulate, for an opener that has a wall panel. If the panel is missing or its wiring fails, ratgdo gets no door, light or lock states.
+
+`always` replaces the older `force_emulate: true`, which still works until the end of 2027.
 
 ### Diagnostic log level
 
