@@ -1067,6 +1067,10 @@ class Door:
         """Bytes Security+ 1.0 wrote to the bus, as hex, e.g. 38."""
         return [e.text for e in self.since(mark, "sent")]
 
+    def presses(self, mark: int = 0) -> int:
+        """Security+ 1.0 door presses that went out; toggles() counts those queued."""
+        return self.sent(mark).count("30")
+
     def toggles(self, mark: int = 0) -> int:
         return self.transmits(mark).count("TOGGLE_DOOR_PRESS")
 

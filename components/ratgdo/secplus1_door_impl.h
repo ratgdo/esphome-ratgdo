@@ -5,11 +5,11 @@
 // header in the component. The including file supplies what door_control_impl.h lists for
 // DoorControl (TAG, scheduler_ids, the ESP_LOG macros, millis()).
 // Host supplies door_state, maybe_door_state, light_state, maybe_light_state, lock_state,
-// maybe_lock_state, flags_ (door_moving, is_0x37_panel), on_door_state_,
+// maybe_lock_state, flags_ (door_moving, is_0x37_panel),
 // wall_panel_emulation_state_, wall_panel_emulation_start_, last_status_query_, enqueue_transmit(),
 // toggle_lock(), settle_front_(), do_transmit_if_pending(), transmit_byte(), and ratgdo_->received() for
-// each state, ratgdo_->set_timeout() and ratgdo_->cancel_timeout(). DoorControl supplies door_sent_(),
-// effective_state_() and door_command_removed().
+// each state, ratgdo_->set_timeout() and ratgdo_->cancel_timeout(). DoorControl supplies door_action(),
+// door_sent_(), arm_pending_expiry_(), effective_state_() and door_command_removed().
 
 #ifdef RATGDO_SECPLUS1_DOOR_IMPL
 
@@ -29,8 +29,7 @@ void Secplus1Door<Host>::set_door_state_expiry()
     this->parent_()->set_timeout(TIMEOUT_DOOR_STATE_EXPIRY, PRESS_ANSWER_WAIT_MS, [this]() {
         ESP_LOGW(TAG, "Door state callback expired, clearing");
         this->press_ignored_();
-        this->host_()->on_door_state_.trigger(DoorState::UNKNOWN);
-        this->run_waiting_();
+        this->run_waiting_(DoorState::UNKNOWN);
     });
 }
 
@@ -60,12 +59,7 @@ void Secplus1Door<Host>::cancel_door_state_expiry()
 template <typename Host>
 void Secplus1Door<Host>::on_door_state(void (*next)(Secplus1Door&, DoorState))
 {
-    this->host_()->on_door_state_([this, next](DoorState s) {
-        next(*this, s);
-        if (!this->host_()->on_door_state_.count()) {
-            this->cancel_door_state_expiry();
-        }
-    });
+    this->next_ = next;
     // The last press's wait must not end this one, whose press can be held by a busy bus:
     // door_press_sent_() starts it
     this->cancel_door_state_expiry();
@@ -75,9 +69,9 @@ void Secplus1Door<Host>::on_door_state(void (*next)(Secplus1Door&, DoorState))
 template <typename Host>
 void Secplus1Door<Host>::drop_sequence()
 {
-    if (this->host_()->on_door_state_.count()) {
+    if (this->next_ != nullptr) {
         ESP_LOGD(TAG, "Dropping the rest of the previous toggle sequence");
-        this->host_()->on_door_state_.clear();
+        this->next_ = nullptr;
         this->cancel_door_state_expiry();
     }
 }
@@ -101,9 +95,13 @@ DoorAction Secplus1Door<Host>::stop_waiting_()
 }
 
 template <typename Host>
-void Secplus1Door<Host>::run_waiting_()
+void Secplus1Door<Host>::run_waiting_(DoorState s)
 {
-    this->door_action(this->stop_waiting_());
+    if (auto* next = std::exchange(this->next_, nullptr)) {
+        this->cancel_door_state_expiry(); // next may register another step
+        next(*this, s);
+    }
+    this->door_action(this->waiting_); // which clears it
 }
 
 template <typename Host>
@@ -120,11 +118,12 @@ template <typename Host>
 DoorAction Secplus1Door<Host>::cancel_queued_door_commands()
 {
     DoorAction removed = this->stop_waiting_();
-    if (this->door_press_ == DoorPress::QUEUED) {
+    const bool queued = this->door_press_ == DoorPress::QUEUED;
+    if (queued) {
         this->door_press_ = DoorPress::CANCELLED;
         removed = this->press_for_;
-        this->drop_sequence();
-    } else if (this->press_for_ != DoorAction::STOP) {
+    }
+    if (queued || this->press_for_ != DoorAction::STOP) { // a STOP already out can need its second toggle
         this->drop_sequence();
     }
     if (removed != DoorAction::UNKNOWN) {
@@ -156,7 +155,7 @@ void Secplus1Door<Host>::door_action(DoorAction action)
 
     if (action == DoorAction::TOGGLE) {
         this->toggle_door(action);
-    } else if (press_unanswered(*this->parent_())) {
+    } else if (this->press_out_.unanswered()) { // and not too old, see above
         this->wait_for_answer_(action); // what the door does then decides
         return;
     } else if (action == DoorAction::OPEN) {
@@ -281,7 +280,7 @@ void Secplus1Door<Host>::door_press_sent_()
         direction = this->moved_down_ ? DoorState::CLOSING : DoorState::OPENING;
     }
     this->press_out_.sent(direction, false, this->host_()->maybe_door_state, millis());
-    if (this->host_()->on_door_state_.count()) {
+    if (this->next_ != nullptr) {
         this->set_door_state_expiry(); // a busy bus can hold the press
     }
     this->parent_()->door_sent_(this->press_for_);
@@ -328,8 +327,7 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
         }
         // The next step waits for what its own press does
         if (this->door_press_ != DoorPress::QUEUED) {
-            this->host_()->on_door_state_.trigger(door_state);
-            this->run_waiting_();
+            this->run_waiting_(door_state);
         }
     }
 

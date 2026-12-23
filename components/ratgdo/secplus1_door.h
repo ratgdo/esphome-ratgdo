@@ -107,8 +107,8 @@ public:
     void door_action(DoorAction action);
     void light_action(LightAction action);
     void lock_action(LockAction action);
-    // Also a command that waits for the last press's answer, and the rest of a sequence. Only a STOP
-    // already out keeps its second toggle, whatever waits behind it
+    // Calls off the press not sent yet, a command that waits for the last press's answer, and the rest
+    // of a sequence. Only a STOP already out keeps its second toggle, whatever waits behind it
     DoorAction cancel_queued_door_commands();
     void drop_sequence();
 
@@ -220,9 +220,8 @@ public:
         }
     }
 
-    // Run next once, on the next new state after the press just queued, or with UNKNOWN if none comes
-    // within PRESS_ANSWER_WAIT_MS of that press going out. next may queue another press and register
-    // what follows it
+    // Run next once, on the next new state after the press queued or already out, or with UNKNOWN if
+    // none comes within PRESS_ANSWER_WAIT_MS. next may queue another press and register what follows it
     void on_door_state(void (*next)(Secplus1Door&, DoorState));
 
 protected:
@@ -273,7 +272,8 @@ protected:
     }
     // Run action once a report answers the press that is out, or none can any more
     void wait_for_answer_(DoorAction action);
-    void run_waiting_();
+    // The door reported s, or UNKNOWN for no answer: the sequence's next step, then the waiting command
+    void __attribute__((noinline)) run_waiting_(DoorState s);
     DoorAction stop_waiting_(); // returns it, or UNKNOWN for none
     // A QUERY_DOOR_STATUS response from the opener
     void door_status_received(uint8_t resp);
@@ -309,6 +309,7 @@ protected:
         // since cannot wrap back into the spacing or settle window ~49.7 days later
         uint8_t timing : 1;
     } light_ { };
+    void (*next_)(Secplus1Door&, DoorState) { nullptr }; // on_door_state()'s step, or none
     DoorPressSent press_out_ { }; // the last door press sent, until a report answers it
     uint8_t own_byte_ { 0 }; // the last byte sent, until its echo is read; every board reads its polls back
     struct {
@@ -316,7 +317,7 @@ protected:
         uint8_t polls : 4; // polls read that ratgdo did not send
     } late_panel_ { };
     DoorPress door_press_ { DoorPress::NONE };
-    DoorAction press_for_ { DoorAction::UNKNOWN }; // the command door_press_ belongs to
+    DoorAction press_for_ { DoorAction::UNKNOWN }; // the command of the last press, queued or sent
     DoorAction waiting_ { DoorAction::UNKNOWN }; // the command wait_for_answer_() holds back
     bool moved_down_ { false }; // the last move was down: from STOPPED a press opens the door
 };

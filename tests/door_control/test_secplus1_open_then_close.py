@@ -48,7 +48,7 @@ class ToggleOpener(FakeOpener):
     @property
     def presses(self) -> int:
         """Door presses that reached the opener."""
-        return self.sp1.sent(self.mark).count(DOOR_PRESS)
+        return self.sp1.presses(self.mark)
 
     def run(self, ms: int, *, busy: bool = False) -> ToggleOpener:
         for _ in range(ms // BUS_STEP):
