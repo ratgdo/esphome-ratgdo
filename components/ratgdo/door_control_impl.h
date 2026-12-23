@@ -490,16 +490,19 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
     }
 }
 
-// A door command went out: its timers start now, after any closing delay or busy line
+// A door command went out: its timers start now, after any closing delay or busy line. Not pressed:
+// the door already does what it asks
 template <typename Host>
-void DoorControl<Host>::door_sent_(DoorAction action)
+void DoorControl<Host>::door_sent_(DoorAction action, bool pressed)
 {
     if constexpr (protocol_t<Host>::STOP_WAIT_FROM_SEND) {
         if (action == DoorAction::STOP && this->host_()->door_pending_ != DoorPending::NONE) {
             this->arm_pending_expiry_();
         }
     }
-    this->press_sent_(action);
+    if (pressed) {
+        this->press_sent_(action);
+    }
     if (this->host_()->flags_.move_to_position) {
         this->host_()->flags_.move_to_position = false;
         const float delta = this->host_()->door_pending_position_ - *this->host_()->door_position;

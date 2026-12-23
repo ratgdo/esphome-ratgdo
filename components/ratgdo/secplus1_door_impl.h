@@ -28,8 +28,8 @@ void Secplus1Door<Host>::set_door_state_expiry()
 {
     this->parent_()->set_timeout(TIMEOUT_DOOR_STATE_EXPIRY, PRESS_ANSWER_WAIT_MS, [this]() {
         ESP_LOGW(TAG, "Door state callback expired, clearing");
-        this->host_()->on_door_state_.clear();
         this->press_out_.answered(); // no answer comes any more
+        this->host_()->on_door_state_.trigger(DoorState::UNKNOWN);
         this->run_waiting_();
     });
 }
@@ -111,9 +111,8 @@ void Secplus1Door<Host>::door_press_skipped()
 {
     this->drop_sequence();
     if (press_unanswered(*this->parent_()) && state_moving(this->press_out_.direction())) {
-        // Someone at the wall may have moved the door since its last move seen: turn it if it goes the
-        // other way after all
-        this->wait_for_answer_(this->press_out_.direction() == DoorState::OPENING ? DoorAction::OPEN : DoorAction::CLOSE);
+        this->on_door_state(send_if_wrong_way_);
+        this->set_door_state_expiry(); // the press is out already
     }
 }
 
@@ -124,9 +123,9 @@ DoorAction Secplus1Door<Host>::cancel_queued_door_commands()
     if (this->door_press_ == DoorPress::QUEUED) {
         this->door_press_ = DoorPress::CANCELLED;
         removed = this->press_for_;
-        if (this->host_()->on_door_state_.count()) {
-            this->set_door_state_expiry(); // the press that would have started it never goes out
-        }
+        this->drop_sequence();
+    } else if (this->press_for_ != DoorAction::STOP) {
+        this->drop_sequence();
     }
     if (removed != DoorAction::UNKNOWN) {
         this->parent_()->door_command_removed(removed);
@@ -143,7 +142,7 @@ void Secplus1Door<Host>::door_action(DoorAction action)
     // The newest report, also before a second one confirms it; none since a sync
     const DoorState state = this->host_()->door_state == DoorState::UNKNOWN ? DoorState::UNKNOWN : this->host_()->maybe_door_state;
     ESP_LOG1(TAG, "Door action: %s, door state: %s", LOG_STR_ARG(DoorAction_to_string(action)), LOG_STR_ARG(DoorState_to_string(state)));
-    const bool sequence = this->host_()->on_door_state_.count();
+    const bool open_unsent = this->door_press_ != DoorPress::NONE && this->press_for_ == DoorAction::OPEN;
     this->drop_sequence();
     // The last command wins: it calls off a press not sent yet, which toggle_door() sends after all if
     // the new command needs one
@@ -171,7 +170,7 @@ void Secplus1Door<Host>::door_action(DoorAction action)
         }
         if (state == DoorState::OPENING) {
             this->on_door_state(toggle_if_stopped_); // this switches to stopped
-        } else if (state == DoorState::STOPPED && (sequence || this->moved_down_)) {
+        } else if (state == DoorState::STOPPED && (open_unsent || this->moved_down_)) {
             // From a stop on its way down the press opens the door. A press that takes the place of an
             // Open not sent yet may too
             this->on_door_state(turn_if_wrong_way_);
@@ -183,7 +182,12 @@ void Secplus1Door<Host>::door_action(DoorAction action)
         }
     }
     if (this->door_press_ != DoorPress::QUEUED) {
-        this->parent_()->door_sent_(action); // it takes no press
+        // It takes no press. DoorControl queues what waits behind a STOP only after this
+        if (action == DoorAction::STOP) {
+            this->parent_()->arm_pending_expiry_();
+        } else {
+            this->parent_()->door_sent_(action, false);
+        }
     }
 }
 

@@ -184,7 +184,10 @@ def test_closed_report_before_the_press_takes_effect_keeps_fast_polling(
     """Behind a 0x37 panel a CLOSED report from before the press takes effect must not end the fast
     polling, which brings in what it did."""
     sp1.panel_0x37().status(0x05)
-    sp1.toggle().run(100).toggle().status(0x05)
+    m = sp1.mark()
+    sp1.toggle().run(100)
+    assert "30" in sp1.sent(m), sp1.trace(m)
+    sp1.status(0x05)
     assert sp1.door_moving
 
 

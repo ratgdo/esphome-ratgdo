@@ -118,7 +118,7 @@ protected:
     void door_at_rest_(DoorState door_state);
     void arm_pending_expiry_();
     inline void ESPHOME_ALWAYS_INLINE pending_expired_();
-    void door_sent_(DoorAction action);
+    void door_sent_(DoorAction action, bool pressed = true);
     void stop_then_(DoorPending next);
     void keep_moving_(DoorPending next);
     // The unsent door command a new one called off

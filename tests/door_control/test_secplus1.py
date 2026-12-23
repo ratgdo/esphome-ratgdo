@@ -123,6 +123,77 @@ def test_open_called_off_by_a_held_back_close_leaves_no_step_behind(
     assert "30" not in sp1_delay.sent(m), sp1_delay.trace(m)
 
 
+def test_close_after_a_sync_during_a_move_does_not_wait_for_the_end(sp1: Door) -> None:
+    """A Sync forgets the opener's state, so the Close's STOP takes no press. What waits behind it is
+    dropped after a while, not run when the door gets to OPEN."""
+    sp1.opener("OPENING").start_wall_panel_search()
+    m = sp1.mark()
+    sp1.close().run(4000).opener("OPEN").run(3000)
+    assert "30" not in sp1.sent(m), sp1.trace(m)
+
+
+def _predicted_wrong(sp1: Door) -> int:
+    """An Open's press is out for a door ratgdo saw stop on its way down, so it should open."""
+    sp1.opener("CLOSING").opener("STOPPED")
+    m = sp1.mark()
+    sp1.open().run(100)
+    assert sp1.sent(m).count("30") == 1, sp1.trace(m)
+    return m
+
+
+def test_repeated_open_turns_a_door_that_closes_after_all(sp1: Door) -> None:
+    """Someone moved the door up in between, unseen."""
+    m = _predicted_wrong(sp1)
+    sp1.open().run(300).opener("CLOSING").run(1000)
+    assert sp1.sent(m).count("30") == 2, sp1.trace(m)
+
+
+def test_repeated_open_leaves_a_door_someone_stopped(sp1: Door) -> None:
+    m = _predicted_wrong(sp1)
+    sp1.open().run(300).opener("OPENING").run(300).opener("STOPPED").run(3000)
+    assert sp1.sent(m).count("30") == 1, sp1.trace(m)
+
+
+def test_repeated_open_goes_out_once_the_first_got_no_report(sp1: Door) -> None:
+    """The opener ignored the first press."""
+    m = _predicted_wrong(sp1)
+    sp1.open().run(1500)
+    assert sp1.sent(m).count("30") == 1, sp1.trace(m)
+    sp1.run(1000)
+    assert sp1.sent(m).count("30") == 2, sp1.trace(m)
+
+
+def test_later_stop_replaces_a_repeated_open(sp1: Door) -> None:
+    """The Stop's press is all that follows: the repeated Open does not turn the door."""
+    m = _predicted_wrong(sp1)
+    sp1.open().stop().run(300).opener("CLOSING").run(600).opener("STOPPED").run(3000)
+    assert sp1.sent(m).count("30") == 2, sp1.trace(m)
+
+
+def test_close_for_a_door_that_opens_after_all_has_its_closing_delay(
+    sp1_delay: Door,
+) -> None:
+    """The Open's press should close the door, so the Close takes no press. The door opens: closing it
+    then needs the delay's warning first."""
+    sp1_delay.closing_delay(5).opener("STOPPED")
+    m = sp1_delay.mark()
+    sp1_delay.open().run(100).close().run(300).opener("OPENING").run(4000)
+    assert sp1_delay.sent(m).count("30") == 1, sp1_delay.trace(m)
+    sp1_delay.run(1500)
+    assert sp1_delay.sent(m).count("30") == 2, sp1_delay.trace(m)
+
+
+def test_stop_that_takes_no_press_leaves_the_end_to_be_learned(sp1_enc: Door) -> None:
+    """A Toggle brings the door to OPEN before its first report, and the Stop behind it
+    finds the door at rest: no press stopped the door there."""
+    sp1_enc.opener("CLOSED").opener("OPENING").steps(10, 1).opener("STOPPED").run(5000)
+    m = sp1_enc.mark()
+    sp1_enc.toggle().run(100).stop().steps(12, 1, gap=150).status(0x02)
+    sp1_enc.steps(1, 1).status(0x02).run(6000)
+    assert sp1_enc.sent(m).count("30") == 1, sp1_enc.trace(m)
+    assert "max=23" in str(sp1_enc.since(m, "save")), sp1_enc.trace(m)
+
+
 def test_stop_before_the_opens_first_report_stops_the_door(sp1: Door) -> None:
     """The door still reads STOPPED, but the Open's toggle is out. The Stop waits for what it did, and
     takes the place of the Open's later toggles: one more stops the door."""
