@@ -2,18 +2,13 @@
 
 import json
 from pathlib import Path
+import re
 import sys
 
 import pytest
 import yaml
 
-from scripts.clang_tidy import (
-    clang_flags,
-    compiler_and_flags,
-    find_compile_commands,
-    findings,
-    main,
-)
+from scripts.clang_tidy import clang_flags, find_compile_commands, findings, main
 
 ROOT = Path(__file__).parents[2]
 COVER = "src/esphome/components/ratgdo/cover/ratgdo_cover.cpp"
@@ -53,41 +48,21 @@ def build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return build_dir
 
 
-def test_ccache_is_dropped() -> None:
-    entry = {"directory": "/b", "command": "/bin/ccache /t/xtensa-g++ -Os -c a.cpp"}
-    assert compiler_and_flags(entry) == ("/t/xtensa-g++", ["-Os", "-c", "a.cpp"])
-
-
-def test_argument_files_are_read(tmp_path: Path) -> None:
-    (tmp_path / "flags").write_text("-mlongcalls -Wall\n")
-    entry = {"directory": str(tmp_path), "command": "/t/xtensa-g++ @flags -Os"}
-    assert compiler_and_flags(entry)[1] == ["-mlongcalls", "-Wall", "-Os"]
-
-
-def test_flags_for_clang(tmp_path: Path) -> None:
-    args = [
-        *("-DUSE_ESP32", "-mlongcalls", "-std=gnu++2b", "-Werror=all", "-MF", "x.d"),
-        *("-include", "cmake_pch.hxx", "-include", "stubs.h"),
-        *(f"-I{tmp_path}/src", "-I/idf/include", "-c", "a.cpp", "-o", "a.o"),
-    ]
-    flags = clang_flags(args, tmp_path / "src", ["/gcc/include"])
-    assert "-DUSE_ESP32" in flags
-    assert "-std=gnu++20" in flags
-    assert flags[-6:] == [
-        *("-I", f"{tmp_path}/src"),
+def test_flags_for_clang(build: Path) -> None:
+    compiler = build.parent / "tools/xtensa-g++"
+    command = (
+        f"{compiler} -DUSE_ESP32 @flags -std=gnu++2b -Werror=all -Wall -fno-exceptions"
+        f" -include cmake_pch.hxx -Isrc -I{build}/src/own -I/idf/include -c a.cpp -o a.o"
+    )
+    (build / "flags").write_text("-mlongcalls -fno-tree-switch-conversion\n")
+    entry = {"directory": str(build), "file": "a.cpp", "command": command}
+    flags = clang_flags(entry, build / "src")
+    assert flags[flags.index("-fno-exceptions") :] == [
+        *("-fno-exceptions", "-Wall", "-DUSE_ESP32"),
+        *("-I", f"{build}/src", "-I", f"{build}/src/own"),
         *("-isystem", "/gcc/include", "-isystem", "/idf/include"),
     ]
-    assert flags[flags.index("-include") + 1] == "stubs.h"
-    dropped = {
-        "-mlongcalls",
-        "-std=gnu++2b",
-        "-Werror=all",
-        "x.d",
-        "cmake_pch.hxx",
-        "a.cpp",
-        "a.o",
-    }
-    assert dropped.isdisjoint(flags)
+    assert "-std=gnu++20" in flags
 
 
 def test_findings_name_the_files_of_the_repository() -> None:
@@ -128,8 +103,27 @@ def test_a_missing_clang_tidy_fails_the_run(build: Path) -> None:
         main()
 
 
-def test_ci_checks_boards_that_exist() -> None:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/build.yml").read_text())
-    boards = workflow["jobs"]["clang-tidy"]["strategy"]["matrix"]["board"]
-    assert boards
-    assert [b for b in boards if not (ROOT / f"{b}.yaml").is_file()] == []
+def test_an_error_of_clang_tidy_itself_is_shown(
+    build: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_tool(
+        build.parent / "tools/clang-tidy",
+        "print('partly done'); sys.exit('bad configuration')",
+    )
+    assert main() == 1
+    assert "bad configuration" in capsys.readouterr().out
+
+
+def test_ci_checks_each_kind_of_board() -> None:
+    def kinds(board: str) -> set[tuple[str, str]]:
+        """Its protocol with or without an encoder, and its chip with the protocol."""
+        text = (ROOT / f"{board}.yaml").read_text()
+        base = re.search(r"files: \[(base\w*)\.yaml\]", text)[1]
+        chip = re.search(r"^(esp32|esp8266):", text, re.MULTILINE)[1]
+        return {("board", base), (chip, base.removesuffix("_enc"))}
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows/build.yml").read_text())["jobs"]
+    built = jobs["build"]["strategy"]["matrix"]["firmware"]
+    checked = jobs["clang-tidy"]["strategy"]["matrix"]["board"]
+    wanted = set().union(*(kinds(Path(b["file"]).stem) for b in built))
+    assert wanted == set().union(*map(kinds, checked))

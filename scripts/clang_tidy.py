@@ -17,9 +17,10 @@ import json
 import os
 from pathlib import Path
 import re
-import shlex
 import subprocess
 import sys
+
+from esphome.build_helpers.idedata import get_toolchain_includes, parse_entry
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 COMPONENT = Path("components/ratgdo")
@@ -27,39 +28,23 @@ COMPONENT = Path("components/ratgdo")
 # Where the ESP8266 and the ESP-IDF build put it, inside the build directory
 COMPILE_COMMANDS = (".pioenvs/*/compile_commands.json", "build/compile_commands.json")
 
-# GCC flags clang does not know
-GCC_ONLY_FLAGS = frozenset(
-    {
-        "-fipa-pta",
-        "-fno-jump-tables",
-        "-fno-shrink-wrap",
-        "-fno-tree-switch-conversion",
-        "-free",
-        "-freorder-blocks",
-        "-fstrict-volatile-bitfields",
-        "-mdisable-hardware-atomics",
-        "-mfix-esp32-psram-cache-issue",
-        "-mfix-esp32-psram-cache-strategy=memw",
-        "-mlongcalls",
-        "-mno-target-align",
-        "-mtext-section-literals",
-    }
-)
+# Of GCC's -f and -m flags only these change what the code means; clang does not know many of
+# the others, and none of them matters without generating code
+LANGUAGE_FLAGS = frozenset({"-fno-exceptions", "-fexceptions", "-fno-rtti", "-frtti"})
 
 # The toolchain headers need GCC's Xtensa core, which clang does not have. As ESPHome does,
 # compile for 32-bit x86 and pretend to be Xtensa.
 XTENSA_FLAGS = (
     "--target=i386-unknown-linux-gnu",
     "-U__i386__",
-    "-U__x86_64__",
     "-D__XTENSA__",
     "-D__XTENSA_EL__",
     "-D_LIBC",
 )
 
+# From ESPHome's script/clang-tidy
 CLANG_FLAGS = (
     "-nostdinc",
-    "-nostdinc++",
     "-std=gnu++20",
     "-fno-cxx-modules",
     "-Qunused-arguments",
@@ -80,60 +65,23 @@ CLANG_FLAGS = (
 )
 
 
-def compiler_and_flags(entry: dict[str, str]) -> tuple[str, list[str]]:
-    """Split a compile command into the compiler and its arguments, without ccache."""
-    args: list[str] = []
-    for arg in shlex.split(entry["command"]):
-        if arg.startswith("@"):  # a file with more arguments
-            args += shlex.split((Path(entry["directory"]) / arg[1:]).read_text())
-        else:
-            args.append(arg)
-    start = next(i for i, arg in enumerate(args) if Path(arg).name.endswith("g++"))
-    return args[start], args[start + 1 :]
-
-
-def clang_flags(args: list[str], source_dir: Path, toolchain: list[str]) -> list[str]:
-    """Turn the arguments of a GCC compile command into ones for clang."""
-    flags: list[str] = []
-    own: list[str] = []
-    system: list[str] = []
-    rest = iter(args)
-    for arg in rest:
-        if arg in ("-c", "-o", "-MF", "-MT", "-MQ"):
-            next(rest)
-        elif arg in ("-I", "-isystem"):
-            system.append(next(rest))
-        elif arg.startswith("-I"):
-            path = arg[2:]
-            inside = Path(path).resolve().is_relative_to(source_dir.resolve())
-            (own if inside else system).append(path)
-        elif arg == "-include":
-            header = next(rest)
-            if "pch" not in Path(header).name:  # GCC's precompiled header
-                flags += [arg, header]
-        elif arg not in GCC_ONLY_FLAGS and not arg.startswith(
-            ("-M", "-Werror", "-std=", "-mtune=", "-Wl,", "-Winvalid-pch")
-        ):
-            flags.append(arg)
-    includes = [flag for path in own for flag in ("-I", path)]
-    includes += [flag for path in toolchain + system for flag in ("-isystem", path)]
-    return [*XTENSA_FLAGS, *flags, *CLANG_FLAGS, *includes]
-
-
-def toolchain_includes(compiler: str) -> list[str]:
-    """Ask GCC for the directories of its own headers, which clang has to be told."""
-    result = subprocess.run(
-        [compiler, "-E", "-x", "c++", "-v", os.devnull],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    listing = re.search(
-        r"#include <\.\.\.> search starts here:\n(.*?)End of search list",
-        result.stderr,
-        re.DOTALL,
-    )
-    return [line.strip() for line in listing[1].splitlines()]
+def clang_flags(entry: dict[str, str], source_dir: Path) -> list[str]:
+    """Turn a GCC compile command into the flags for clang."""
+    compiler, defines, includes, gcc_flags = parse_entry(entry)
+    flags = [flag for flag in gcc_flags if flag in LANGUAGE_FLAGS]
+    flags += [
+        flag
+        for flag in gcc_flags
+        if flag.startswith(("-U", "-W")) and not flag.startswith(("-Werror", "-Wl,"))
+    ]
+    flags += [f"-D{define}" for define in defines]
+    own = [path for path in includes if Path(path).resolve().is_relative_to(source_dir)]
+    system = [path for path in includes if path not in own]
+    # clang reports nothing in the headers it finds through -isystem
+    flags += [flag for path in own for flag in ("-I", path)]
+    for path in get_toolchain_includes(compiler) + system:
+        flags += ["-isystem", path]
+    return [*XTENSA_FLAGS, *CLANG_FLAGS, *flags]
 
 
 def findings(output: str, component_dir: Path) -> list[str]:
@@ -162,18 +110,18 @@ def main() -> int:
 
     source_dir = options.build_dir.resolve() / "src"
     component_dir = source_dir / "esphome" / COMPONENT
-    commands = {
-        Path(entry["file"]).resolve(): entry
+    entries = [
+        entry
         for entry in json.loads(find_compile_commands(options.build_dir).read_text())
         if Path(entry["file"]).resolve().is_relative_to(component_dir)
-    }
-    if not commands:
+    ]
+    if not entries:
         sys.exit(f"The build in {options.build_dir} has no ratgdo sources")
-    compiler, _ = compiler_and_flags(next(iter(commands.values())))
-    toolchain = toolchain_includes(compiler)
+    sources = [Path(entry["file"]).resolve() for entry in entries]
+    # A build compiles all files of the component with the same flags
+    flags = clang_flags(entries[0], source_dir)
 
     def check(source: Path) -> tuple[int, str]:
-        _, args = compiler_and_flags(commands[source])
         result = subprocess.run(
             [
                 "clang-tidy",
@@ -182,27 +130,28 @@ def main() -> int:
                 f"--header-filter={re.escape(str(component_dir))}/.*",
                 str(source),
                 "--",
-                *clang_flags(args, source_dir, toolchain),
+                *flags,
             ],
             capture_output=True,
             text=True,
             check=False,
         )
-        return result.returncode, result.stdout or result.stderr
+        # stderr says why clang-tidy itself failed, and counts the warnings it left out
+        return result.returncode, result.stdout + result.stderr
 
     failed = 0
     seen: set[str] = set()
     with ThreadPoolExecutor(options.jobs) as pool:
-        for source, (code, output) in zip(commands, pool.map(check, commands)):
+        for source, (code, output) in zip(sources, pool.map(check, sources)):
             name = COMPONENT / source.relative_to(component_dir)
-            print(f"{'FAILED' if code else 'ok':6} {name}")
+            print(f"{f'FAILED ({code})' if code else 'ok'} {name}")
             failed += code != 0
             # A header is checked with every file that includes it; show its findings once
             for finding in findings(output, component_dir) if code else ():
                 if finding not in seen:
                     seen.add(finding)
                     print(finding, end="")
-    print(f"{failed} of {len(commands)} files failed")
+    print(f"{failed} of {len(sources)} files failed")
     return 1 if failed else 0
 
 

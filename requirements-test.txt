@@ -7,5 +7,5 @@ pytest-mock>=3.11.0
 # Script dependencies
 pyyaml>=6.0.1
 
-# Static analysis, the version ESPHome uses
+# Static analysis: the version of ESPHome 2026.12.2, as .clang-tidy is; update the two together
 clang-tidy==23.1.4

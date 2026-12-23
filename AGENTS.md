@@ -444,22 +444,26 @@ The repo uses `pre-commit` (see `.pre-commit-config.yaml`):
 - Plus `trailing-whitespace`, `end-of-file-fixer`,
   `check-added-large-files`.
 
-**clang-tidy** runs in CI (`clang-tidy` jobs in `build.yml`) with
-ESPHome's checks (`.clang-tidy`), and every finding fails the job. To
-run it locally, compile a board that uses the component from your
-checkout, then check that build:
+Install once with `pre-commit install` so the hooks run on
+every commit. The `[pre-commit.ci]` bot PRs you see in the log
+are automatic autoupdates; do not try to do that work by hand.
+
+### clang-tidy
+
+clang-tidy is not a pre-commit hook. The `clang-tidy` jobs in
+`build.yml` run it with ESPHome's checks (`.clang-tidy`), and every
+finding fails the job. To run it on your checkout, first point the
+board YAMLs at it; this edits them, so do not commit the result:
 
 ```bash
+python3 scripts/update_refs_for_ci.py
 esphome compile <board>.yaml
 python3 scripts/clang_tidy.py .esphome/build/<name>
+git restore '*.yaml'
 ```
 
 Fix what it finds; use `// NOLINT(<check>)` only for code that is
 meant to be that way.
-
-Install once with `pre-commit install` so the hooks run on
-every commit. The `[pre-commit.ci]` bot PRs you see in the log
-are automatic autoupdates; do not try to do that work by hand.
 
 ## Web Installer and `static/`
 
