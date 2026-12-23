@@ -136,6 +136,7 @@ namespace ratgdo {
             TIMEOUT_TTC_ANSWER,
             TIMEOUT_TTC_COUNTING_CHECK,
             TIMEOUT_BATTERY_SETTLED,
+            TIMEOUT_BATTERY_QUERY,
             TIMEOUT_BEAM_BROKEN,
             TIMEOUT_DRY_CONTACT_PRESS,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
@@ -178,6 +179,8 @@ namespace ratgdo {
             return "ttc_counting_check";
         case TIMEOUT_BATTERY_SETTLED:
             return "battery_settled";
+        case TIMEOUT_BATTERY_QUERY:
+            return "battery_query";
         case TIMEOUT_BEAM_BROKEN:
             return "beam_broken";
         case TIMEOUT_DRY_CONTACT_PRESS:
@@ -324,6 +327,7 @@ namespace ratgdo {
         using Door = secplus2::Secplus2Door<FakeProtocol>;
         using Ttc = secplus2::Secplus2Ttc<FakeProtocol>;
         using Door::battery_received;
+        using Door::BATTERY_REPORT_LAG_MS;
         using Door::BATTERY_SETTLED_MS;
         using Door::beam_received;
         using Door::BEAM_STATUS_LAG_MS;
@@ -562,6 +566,7 @@ namespace ratgdo {
         single_observable<ObstructionState> obstruction_state { ObstructionState::UNKNOWN };
 #ifdef PROTOCOL_SECPLUSV2
         // What a Security+ 2.0 sync asks for
+        single_observable<BatteryState> battery_state { BatteryState::UNKNOWN };
         single_observable<uint16_t> openings { 0 };
         single_observable<uint8_t> paired_total { PAIRED_DEVICES_UNKNOWN };
         single_observable<uint8_t> paired_remotes { PAIRED_DEVICES_UNKNOWN };
@@ -784,7 +789,11 @@ namespace ratgdo {
             event("received ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
             this->ttc_state = s;
         }
-        void received(BatteryState s) { event("received battery %s", BatteryState_to_string(s)); }
+        void received(BatteryState s)
+        {
+            event("received battery %s", BatteryState_to_string(s));
+            this->battery_state = s;
+        }
         void received(TtcLimit l) { this->ttc_limit = l.seconds; }
         void received(TtcCountdown c) { this->ttc_countdown = c.seconds; }
         void received(PairedDeviceCount pdc)
@@ -1197,6 +1206,7 @@ int dc_const(const char* name)
         { "TTC_STATE", static_cast<int>(CommandType::TTC_STATE) },
         { "TTC_WALL_CONTROL_ACK", static_cast<int>(TTC_WALL_CONTROL_ACK) },
         { "TTC_RELAYED_QUERY_MS", static_cast<int>(TTC_RELAYED_QUERY_MS) },
+        { "BATTERY_REPORT_LAG_MS", static_cast<int>(FakeProtocol::BATTERY_REPORT_LAG_MS) },
         { "BATTERY_SETTLED_MS", static_cast<int>(FakeProtocol::BATTERY_SETTLED_MS) },
         { "BEAM_STATUS_LAG_MS", static_cast<int>(FakeProtocol::BEAM_STATUS_LAG_MS) },
         { "TTC_ANSWER_DELAY_MS", static_cast<int>(TTC_ANSWER_DELAY_MS) },

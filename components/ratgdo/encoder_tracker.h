@@ -92,13 +92,24 @@ public:
     }
 
     // The door stopped, so the next step begins a move. Returns whether this was a real move, whose
-    // largest gap then times the next one's first step, and not a wobble of a few steps
-    bool end_move()
+    // largest gap then times the next one's first step, and not a wobble of a few steps. stopped: ratgdo
+    // stopped it, so it was no wobble however short
+    bool end_move([[maybe_unused]] bool stopped = false)
     {
         const bool real = this->move_gaps_ >= MIN_MOVE_GAPS;
         if (real) {
             this->last_move_gap_ms_ = this->move_gap_ms_;
         }
+#ifdef PROTOCOL_DRYCONTACT
+        // Not known after steps against the move, a turn not confirmed yet, nor after a few steps against
+        // the last move, which may be the door settling
+        if (!this->steady() || (!real && !stopped && this->travel_dir_ != this->rest_dir_)) {
+            this->rest_dir_ = 0;
+        } else {
+            this->rest_dir_ = this->travel_dir_;
+        }
+        this->sent_dir_ = 0; // its press is answered
+#endif
         this->move_gap_ms_ = 0;
         this->move_gaps_ = 0;
         this->travel_dir_ = 0;
@@ -281,6 +292,11 @@ public:
     void intent_called_off() { this->intended_dir_ = this->sent_dir_; }
     // The way the door goes, or went last when it is at rest
     bool last_opening() const { return ((this->travel_dir_ != 0 ? this->travel_dir_ : this->last_dir_) > 0) != static_cast<bool>(this->reverse_); }
+    // An Open or a Close went out and the count has changed since, which way ever: once is enough
+    bool started_by_press() const { return this->sent_dir_ != 0 && this->moving(); }
+    // At rest, whether the door is known to have come here going down (end_move()); not after a restart,
+    // nor once it has started to move again
+    bool came_down() const { return !this->moving() && this->rest_dir_ != 0 && (this->rest_dir_ > 0) == static_cast<bool>(this->reverse_); }
 #endif
 
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
@@ -327,6 +343,7 @@ private:
 #ifdef PROTOCOL_DRYCONTACT
     // intended_dir_ as the last press went out: a waiting press called off leaves it so
     int8_t sent_dir_ : 2 { 0 };
+    int8_t rest_dir_ : 2 { 0 }; // the way of the last move, 0 when not known (came_down())
 #endif
 };
 static_assert(sizeof(EncoderTracker) <= 28, "EncoderTracker grew: every encoder board pays for it in RAM");

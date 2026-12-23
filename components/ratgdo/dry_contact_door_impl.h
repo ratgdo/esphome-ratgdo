@@ -194,6 +194,12 @@ void DryContactDoor<Host>::door_action(DoorAction action)
         return;
     }
 
+    if (press_ruled_out_(*this->parent_(), action)) {
+        this->waiting_ = action; // called off as one that waited is
+        this->cancel_queued_door_commands();
+        return;
+    }
+
     ESP_LOG1(TAG, "Door action: %s", LOG_STR_ARG(DoorAction_to_string(action)));
     this->press_(action);
 }

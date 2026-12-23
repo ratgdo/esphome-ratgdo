@@ -204,12 +204,18 @@ every protocol:
 - A door that is still closing is stopped or turned as usual.
   Never hold that press back: the opener may not react to the
   beam, and the door would close onto it.
+- A Toggle is allowed in two cases: at CLOSED, where it opens the
+  door, and while the door closes or may still be closing, where it
+  stops or turns it. The second includes a dry contact door that
+  reads OPENING only because the opener is assumed to have reversed
+  it. Anywhere else a Toggle is not sent.
 - Check as the press is about to go out, since the beam can be
   blocked while it waits.
 
 Security+ 1.0 does this in `press_allowed_()`
-(`secplus1_door_impl.h`). Security+ 2.0 and dry contact do not
-yet.
+(`secplus1_door_impl.h`), dry contact in `press_ruled_out_()` and
+`own_stop_ruled_out()` (`dry_contact_presses_impl.h`). Security+ 2.0
+does not yet.
 
 This is a second safety; the opener's own is the first. US
 openers made since 1993 have to close only with working entrapment
