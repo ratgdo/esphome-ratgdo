@@ -121,8 +121,8 @@ def main() -> int:
     # A build compiles all files of the component with the same flags
     flags = clang_flags(entries[0], source_dir)
 
-    def check(source: Path) -> tuple[int, str]:
-        result = subprocess.run(
+    def check(source: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
             [
                 "clang-tidy",
                 "--quiet",
@@ -136,21 +136,23 @@ def main() -> int:
             text=True,
             check=False,
         )
-        # stderr says why clang-tidy itself failed, and counts the warnings it left out
-        return result.returncode, result.stdout + result.stderr
 
     failed = 0
     seen: set[str] = set()
     with ThreadPoolExecutor(options.jobs) as pool:
-        for source, (code, output) in zip(sources, pool.map(check, sources)):
+        for source, result in zip(sources, pool.map(check, sources)):
             name = COMPONENT / source.relative_to(component_dir)
-            print(f"{f'FAILED ({code})' if code else 'ok'} {name}")
-            failed += code != 0
+            if not result.returncode:
+                print(f"ok {name}")
+                continue
+            failed += 1
+            print(f"FAILED ({result.returncode}) {name}")
             # A header is checked with every file that includes it; show its findings once
-            for finding in findings(output, component_dir) if code else ():
+            for finding in findings(result.stdout, component_dir):
                 if finding not in seen:
                     seen.add(finding)
                     print(finding, end="")
+            print(result.stderr, end="")  # says why, if clang-tidy itself failed
     print(f"{failed} of {len(sources)} files failed")
     return 1 if failed else 0
 

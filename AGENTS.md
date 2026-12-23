@@ -453,7 +453,8 @@ are automatic autoupdates; do not try to do that work by hand.
 clang-tidy is not a pre-commit hook. The `clang-tidy` jobs in
 `build.yml` run it with ESPHome's checks (`.clang-tidy`), and every
 finding fails the job. To run it on your checkout, first point the
-board YAMLs at it; this edits them, so do not commit the result:
+board YAMLs at it. This edits them, and the last command drops
+every uncommitted change to a YAML, so commit your own first:
 
 ```bash
 python3 scripts/update_refs_for_ci.py

@@ -98,6 +98,25 @@ def test_a_finding_fails_the_run(
     assert "1 of 1 files failed" in out
 
 
+def test_a_finding_in_a_shared_header_is_shown_once(
+    build: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    commands = build / "build/compile_commands.json"
+    entries = json.loads(commands.read_text())
+    light = str(build / "src/esphome/components/ratgdo/light/light.cpp")
+    commands.write_text(json.dumps([*entries, {**entries[0], "file": light}]))
+    fake_tool(
+        build.parent / "tools/clang-tidy",
+        "source = sys.argv[sys.argv.index('--') - 1]\n"
+        "print(source.rsplit('/', 1)[0] + '/../ratgdo.h:1:2: error: bad [check]')\n"
+        "sys.exit(f'{len(source)} warnings')",
+    )
+    assert main() == 1
+    out = capsys.readouterr().out
+    assert out.count("components/ratgdo/ratgdo.h:1:2: error: bad [check]") == 1
+    assert "2 of 2 files failed" in out
+
+
 def test_a_missing_clang_tidy_fails_the_run(build: Path) -> None:
     with pytest.raises(FileNotFoundError):
         main()
