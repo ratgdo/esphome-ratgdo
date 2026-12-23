@@ -128,6 +128,7 @@ void Secplus1Door<Host>::door_press_skipped()
 template <typename Host>
 DoorAction Secplus1Door<Host>::cancel_queued_door_commands()
 {
+    this->correcting_ = false; // every new command comes by here, one ratgdo sends after a delay does not
     DoorAction removed = this->stop_waiting_();
     const bool queued = this->door_press_ == DoorPress::QUEUED;
     if (queued) {
@@ -149,7 +150,6 @@ void Secplus1Door<Host>::door_action(DoorAction action)
     if (action == DoorAction::UNKNOWN) {
         return;
     }
-    this->correcting_ = false;
     this->stop_waiting_(); // DoorControl can send what waited behind a STOP held here
     if (!press_unanswered(*this->parent_())) {
         this->press_ignored_();

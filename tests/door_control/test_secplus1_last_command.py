@@ -389,6 +389,27 @@ def test_beam_blocked_while_a_repeated_close_goes_out_leaves_the_door_stopped(
     assert opener.presses == 2, sp1.trace(opener.mark)
 
 
+@pytest.mark.parametrize("blocked_after", [500, 3000, 4900])
+def test_beam_blocked_in_the_closing_delay_of_a_repeated_close(
+    sp1_delay: Door, blocked_after: int
+) -> None:
+    """The opener ignored the first press. ratgdo sends the Close again after its 2 second wait and
+    another closing delay, and not into a beam blocked in between."""
+    sp1_delay.obstruction_sensor()
+    opener = _opener(sp1_delay, ToggleOpener, "open")
+    opener.deaf = True
+    sp1_delay.closing_delay(5).close()
+    opener.run(5300)
+    opener.expect("OPEN", "OPEN", presses=1)
+    opener.deaf = False
+    sp1_delay.close()
+    opener.run(2000 + blocked_after - 300)
+    opener.expect("OPEN", "OPEN", presses=1)
+    sp1_delay.pin(True)
+    opener.ends("OPEN")
+    assert opener.presses == 1, sp1_delay.trace(opener.mark)
+
+
 def test_close_of_an_opening_door_still_closes_it_with_the_beam_blocked(
     sp1: Door,
 ) -> None:
@@ -541,6 +562,23 @@ def test_position_move_after_a_command_stops_there(
     # Near enough to tell the target from the first move's 0.3
     shown = stopped.sp1.door_position
     assert shown == pytest.approx(target, abs=0.1), stopped.sp1.trace(stopped.mark)
+
+
+@pytest.mark.parametrize(
+    "held", [Door.stop, lambda door: door.position(0.5)], ids=["stop", "position"]
+)
+def test_open_replaces_a_command_held_for_the_answer(sp1: Door, model, held) -> None:
+    """Neither the held command nor a timer of it may touch the move that the first Open started."""
+    sp1.durations(12, 12)
+    opener = _opener(sp1, model, "closed")
+    sp1.open()
+    opener.run(100)
+    opener.expect("OPENING", "CLOSED", presses=1)
+    held(sp1)
+    opener.run(50)
+    sp1.open()
+    opener.ends("OPEN")
+    assert opener.presses == 1, sp1.trace(opener.mark)
 
 
 def test_position_move_behind_an_ignored_press_goes_out_after_the_wait(
