@@ -44,6 +44,60 @@ jobs:
         run: |
           python -m pytest tests/ -v
 
+  clang-tidy:
+    name: clang-tidy ${{ matrix.board }}
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The protocol and the encoder select the code at compile time, so each pair is checked,
+        # and each protocol on each chip; test_clang_tidy.py holds this list to that
+        board:
+          - v25iboard
+          - v25iboard_enc
+          - v25iboard_secplusv1
+          - v25iboard_secplusv1_enc
+          - v25iboard_drycontact
+          - v25iboard_drycontact_enc
+          - v32disco_enc
+          - v32board_secplusv1_enc
+          - v32board_drycontact_enc
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: '**/requirements*.txt'
+
+      - name: Install dependencies
+        run: uv pip install --system -r requirements-test.txt
+
+      - name: Use the component of this checkout
+        run: python3 scripts/update_refs_for_ci.py
+
+      - name: Compile the firmware
+        # clang-tidy needs the generated code and the compile commands of the build
+        env:
+          BOARD: ${{ matrix.board }}
+          ESPHOME_IDF_DEFAULT_TARGETS: esp32 # leaves out the RISC-V compiler
+        run: esphome compile "$BOARD.yaml"
+
+      - name: Run clang-tidy
+        run: |
+          echo "::add-matcher::.github/clang-tidy-matcher.json"
+          python3 scripts/clang_tidy.py .esphome/build/*
+
   build:
     name: Build ${{ matrix.firmware.name }}
     needs: test  # Only build if tests pass
@@ -213,7 +267,7 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     name: Consolidate firmwares
     runs-on: ubuntu-latest
-    needs: build
+    needs: [build, clang-tidy]
     steps:
       - name: Checkout source code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

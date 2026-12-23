@@ -24,7 +24,7 @@
         __VA_OPT__(FOR_EACH_AGAIN PARENS(macro, name, __VA_ARGS__))
 #define FOR_EACH_AGAIN() FOR_EACH_HELPER
 
-#define ENUM_VARIANT0(name, val) name = val,
+#define ENUM_VARIANT0(name, val) name = (val),
 #define ENUM_VARIANT(name, tuple) ENUM_VARIANT0 tuple
 
 #define TUPLE(x, y) x, y
@@ -47,7 +47,7 @@
 #define VALUE_ENTRY0(type, name, val) val,
 #define VALUE_ENTRY(type, tuple) VALUE_ENTRY0 LPAREN type, TUPLE tuple)
 
-#define COUNT_ONE0(type, name, val) +1
+#define COUNT_ONE0(type, name, val) +1 // NOLINT(bugprone-macro-parentheses)
 #define COUNT_ONE(name, tuple) COUNT_ONE0 LPAREN name, TUPLE tuple)
 
 // Platform-specific helpers for enum string return types
@@ -63,66 +63,64 @@
 #define ENUM_STR_CAST(str) (str)
 #endif
 
-namespace esphome::ratgdo {
-namespace detail {
+namespace esphome::ratgdo::detail {
 
-    // Whether the last of the packed names (each ends in a NUL, then the literal's own) is UNKNOWN
-    template <size_t N>
-    constexpr bool last_name_is_unknown(const char (&names)[N])
-    {
-        constexpr char unknown[] = "UNKNOWN";
-        constexpr size_t len = sizeof(unknown) - 1;
-        if (N < len + 2 || (N > len + 2 && names[N - len - 3] != '\0')) {
+// Whether the last of the packed names (each ends in a NUL, then the literal's own) is UNKNOWN
+template <size_t N>
+constexpr bool last_name_is_unknown(const char (&names)[N])
+{
+    constexpr char unknown[] = "UNKNOWN";
+    constexpr size_t len = sizeof(unknown) - 1;
+    if (N < len + 2 || (N > len + 2 && names[N - len - 3] != '\0')) {
+        return false;
+    }
+    for (size_t i = 0; i < len; ++i) {
+        if (names[N - len - 2 + i] != unknown[i]) {
             return false;
         }
-        for (size_t i = 0; i < len; ++i) {
-            if (names[N - len - 2 + i] != unknown[i]) {
-                return false;
-            }
-        }
-        return true;
     }
+    return true;
+}
 
-    // Whether values run 0, 1, 2, ... so each one is its own index into names; a larger last value
-    // must be the UNKNOWN sentinel (as PairedDevice::UNKNOWN = 0xff); it logs UNKNOWN
-    template <size_t N>
-    constexpr bool enum_is_dense(std::initializer_list<int> values, const char (&names)[N])
-    {
-        int index = 0;
-        const int last = static_cast<int>(values.size()) - 1;
-        for (int value : values) {
-            if (value != index && !(index == last && value > last && last_name_is_unknown(names))) {
-                return false;
-            }
-            ++index;
+// Whether values run 0, 1, 2, ... so each one is its own index into names; a larger last value
+// must be the UNKNOWN sentinel (as PairedDevice::UNKNOWN = 0xff); it logs UNKNOWN
+template <size_t N>
+constexpr bool enum_is_dense(std::initializer_list<int> values, const char (&names)[N])
+{
+    int index = 0;
+    const int last = static_cast<int>(values.size()) - 1;
+    for (int value : values) {
+        if (value != index && !(index == last && value > last && last_name_is_unknown(names))) {
+            return false;
         }
-        return true;
+        ++index;
     }
+    return true;
+}
 
-    // Name index of names, which holds count names, or UNKNOWN if index is past the end. Out of
-    // line, so every ENUM and ENUM_SPARSE shares one copy of the walk.
-    __attribute__((noinline)) inline ENUM_STR_RET enum_string(const char* names, uint8_t count, uint8_t index)
-    {
-        if (index >= count) {
-            return ENUM_STR_UNKNOWN;
-        }
-        return ENUM_STR_CAST(::esphome::progmem_skip_strings(names, index));
+// Name index of names, which holds count names, or UNKNOWN if index is past the end. Out of
+// line, so every ENUM and ENUM_SPARSE shares one copy of the walk.
+__attribute__((noinline)) inline ENUM_STR_RET enum_string(const char* names, uint8_t count, uint8_t index)
+{
+    if (index >= count) {
+        return ENUM_STR_UNKNOWN;
     }
+    return ENUM_STR_CAST(::esphome::progmem_skip_strings(names, index));
+}
 
-    // The name of value, found by its index in values, which holds one value for each of the count
-    // names, or UNKNOWN if value is not listed
-    __attribute__((noinline)) inline ENUM_STR_RET sparse_enum_string(
-        const uint16_t* values, uint8_t count, const char* names, uint16_t value)
-    {
-        uint8_t i = 0;
-        while (i < count && ::esphome::progmem_read_uint16(&values[i]) != value) {
-            ++i;
-        }
-        return enum_string(names, count, i);
+// The name of value, found by its index in values, which holds one value for each of the count
+// names, or UNKNOWN if value is not listed
+__attribute__((noinline)) inline ENUM_STR_RET sparse_enum_string(
+    const uint16_t* values, uint8_t count, const char* names, uint16_t value)
+{
+    uint8_t i = 0;
+    while (i < count && ::esphome::progmem_read_uint16(&values[i]) != value) {
+        ++i;
     }
+    return enum_string(names, count, i);
+}
 
-} // namespace detail
-} // namespace esphome::ratgdo
+} // namespace esphome::ratgdo::detail
 
 // ENUM: packed string blob, walked to the name at the value (for contiguous 0-based enums with uint8_t type)
 #define ENUM(name, type, ...)                                                                            \

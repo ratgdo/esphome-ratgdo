@@ -11,7 +11,7 @@
 namespace esphome::ratgdo::secplus2 {
 
 static const uint8_t PACKET_LENGTH = 19;
-typedef uint8_t WirePacket[PACKET_LENGTH];
+using WirePacket = uint8_t[PACKET_LENGTH];
 
 // The packet reader of Secplus2: the bytes the UART has buffered, put together into packets.
 // Split out so unit tests can build it against a fake host, as Secplus2Door is. Host is the class

@@ -115,6 +115,7 @@ Useful entry points:
 | `scripts/set_release_version.py`                | puts the release number into the board YAMLs for the web installer's firmware (main branch builds only) |
 | `scripts/release_notes.py`                      | writes each release's notes from the pull requests merged since the last one; the PR's label or the files it changed pick the section |
 | `scripts/label_pull_request.py`                 | labels a PR with the type of change ticked in its description (`.github/workflows/pr-type-label.yml`) |
+| `scripts/clang_tidy.py`                         | runs clang-tidy on the component as one board's finished build compiles it; CI runs it for a board of each protocol, with and without an encoder |
 | `tests/`                                        | pytest suite (currently covers `scripts/`; expand it when adding new Python tools)  |
 | `.github/workflows/build.yml`                   | runs pytest, then builds every board YAML via `ratgdo/esphome-build-action`         |
 
@@ -452,6 +453,24 @@ The repo uses `pre-commit` (see `.pre-commit-config.yaml`):
 Install once with `pre-commit install` so the hooks run on
 every commit. The `[pre-commit.ci]` bot PRs you see in the log
 are automatic autoupdates; do not try to do that work by hand.
+
+### clang-tidy
+
+clang-tidy is not a pre-commit hook. The `clang-tidy` jobs in
+`build.yml` run it with ESPHome's checks (`.clang-tidy`), and every
+finding fails the job. To run it on your checkout, first point the
+board YAMLs at it. This edits them, and the last command drops
+every uncommitted change to a YAML, so commit your own first:
+
+```bash
+python3 scripts/update_refs_for_ci.py
+esphome compile <board>.yaml
+python3 scripts/clang_tidy.py .esphome/build/<name>
+git restore '*.yaml'
+```
+
+Fix what it finds; use `// NOLINT(<check>)` only for code that is
+meant to be that way.
 
 ## Web Installer and `static/`
 
