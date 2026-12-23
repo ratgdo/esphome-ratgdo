@@ -78,7 +78,6 @@ protected:
     // Larger structures
     std::priority_queue<TxCommand, std::vector<TxCommand>, FirstToSend> pending_tx_;
     RatgdoUART uart_;
-    OnceCallbacks<void(DoorState)> on_door_state_;
 
     // rx parsing state
     RxPacket rx_packet_;

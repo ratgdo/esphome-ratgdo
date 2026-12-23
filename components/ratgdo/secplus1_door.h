@@ -87,12 +87,11 @@ public:
     // Not called off here: a Stop before CLOSING is confirmed needs the Open's waiting toggle to stop
     // the door. A Close calls it off (call_off_sequence_()), as does a command that reaches door_action()
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
-    void drop_sequence();
 
     // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
     // here say why this protocol's answer differs
     // A toggle sequence may still be under way
-    void door_press_skipped() { this->call_off_sequence_(this->host_()->door_state); }
+    void door_press_skipped();
     // door_action() works out a Close's toggles itself
     static constexpr bool closes_without_sensors() { return true; }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
@@ -160,8 +159,6 @@ public:
     static void poll_slot_taken(Door& door);
 
     void set_door_moving(bool moving);
-    void set_door_state_expiry();
-    void cancel_door_state_expiry();
     // Restart the wall panel search sync() runs after boot: emulation starts if no panel shows up
     void start_wall_panel_search();
     // A command from the transmit queue goes out: after a light byte, hold off the light status until
@@ -177,13 +174,6 @@ public:
         }
     }
 
-    // Register a one-shot door state callback with automatic expiry. Opening from STOPPED chains
-    // two: the first (wait for CLOSING) toggles and registers the second (wait for STOPPED), whose
-    // expiry replaces the first's (same timeout ID). The callback runs before the expiry check so
-    // that a callback which registers the next one keeps its expiry; it is only cancelled when
-    // nothing new was queued.
-    void on_door_state(void (*next)(Secplus1Door&, DoorState));
-
 protected:
     // What the beam pin and the opener's answer say together
     template <typename Door>
@@ -192,17 +182,12 @@ protected:
     template <typename Door>
     static void publish_obstruction_sources_(Door& door);
     void toggle_door();
-    // For on_door_state(): the next toggle of a sequence that has just stopped the door
-    static void toggle_if_stopped_(Secplus1Door& door, DoorState s)
-    {
-        if (s == DoorState::STOPPED) {
-            door.toggle_door();
-        }
-    }
-    // The door is at state, as the new command wants it (or about to be, for a Close behind an Open from
-    // STOPPED): drop the rest of the last command, and once a report shows state its waiting toggle too.
-    // At CLOSING, if a toggle already out opens the door instead, stop it and close it
-    void call_off_sequence_(DoorState state);
+    // The door has one button, and which way it goes from STOPPED is not known. So a command sets a goal,
+    // and each change the opener reports either meets it or takes one more press, GOAL_PRESSES at most
+    static constexpr uint8_t GOAL_PRESSES = 3;
+    void set_goal_(DoorAction goal);
+    void seek_goal_();
+    bool goal_met_(DoorState s) const;
     // A QUERY_DOOR_STATUS response from the opener
     void door_status_received(uint8_t resp);
     // A command read from the bus, sent by the opener or the wall panel
@@ -234,6 +219,9 @@ protected:
         uint8_t timing : 1;
     } light_ { };
     DoorPress door_press_ { DoorPress::NONE };
+    DoorAction goal_ { DoorAction::UNKNOWN }; // what the last command wants, until the door does it
+    uint8_t goal_presses_ : 2 { 0 }; // presses the goal may still take
+    bool press_unreported_ : 1 { false }; // a door press is out, and no report shows yet what it did
 };
 
 } // namespace esphome::ratgdo::secplus1

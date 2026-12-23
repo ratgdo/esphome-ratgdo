@@ -5,7 +5,7 @@
 // header in the component. The including file supplies what door_control_impl.h lists for
 // DoorControl (TAG, scheduler_ids, the ESP_LOG macros, millis()).
 // Host supplies door_state, maybe_door_state, light_state, maybe_light_state, lock_state,
-// maybe_lock_state, flags_ (door_moving, is_0x37_panel, wall_panel_starting), on_door_state_,
+// maybe_lock_state, flags_ (door_moving, is_0x37_panel, wall_panel_starting),
 // wall_panel_emulation_state_, wall_panel_emulation_start_, last_status_query_, enqueue_transmit(),
 // toggle_lock(), pending_tx(), do_transmit_if_pending(), transmit_byte(), and ratgdo_->received() for
 // each state, ratgdo_->set_timeout() and ratgdo_->cancel_timeout().
@@ -16,17 +16,8 @@
 
 namespace esphome::ratgdo::secplus1 {
 
-// How long what waits for the next door state (on_door_state_) is kept
-static constexpr uint32_t DOOR_STATE_WAIT_MS = 2000;
-
-template <typename Host>
-void Secplus1Door<Host>::set_door_state_expiry()
-{
-    this->parent_()->set_timeout(TIMEOUT_DOOR_STATE_EXPIRY, DOOR_STATE_WAIT_MS, [this]() {
-        ESP_LOGW(TAG, "Door state callback expired, clearing");
-        this->host_()->on_door_state_.clear();
-    });
-}
+// How long a door press may go without a report of what it did
+static constexpr uint32_t PRESS_REPORT_WAIT_MS = 2000;
 
 // door_moving makes ratgdo query the door status after every wall panel poll. The opener reports
 // the door at rest, which clears it; behind a 0x37 wall panel it never answers (#723), so the
@@ -46,122 +37,81 @@ void Secplus1Door<Host>::set_door_moving(bool moving)
 }
 
 template <typename Host>
-void Secplus1Door<Host>::cancel_door_state_expiry()
+bool Secplus1Door<Host>::goal_met_(DoorState s) const
 {
-    this->parent_()->cancel_timeout(TIMEOUT_DOOR_STATE_EXPIRY);
+    switch (this->goal_) {
+    case DoorAction::OPEN:
+        return opening_or_open(s);
+    case DoorAction::CLOSE:
+        return closing_or_closed(s);
+    default: // STOP
+        return state_at_rest(s);
+    }
 }
 
 template <typename Host>
-void Secplus1Door<Host>::on_door_state(void (*next)(Secplus1Door&, DoorState))
+void Secplus1Door<Host>::seek_goal_()
 {
-    this->host_()->on_door_state_([this, next](DoorState s) {
-        next(*this, s);
-        if (!this->host_()->on_door_state_.count()) {
-            this->cancel_door_state_expiry();
+    if (this->goal_ == DoorAction::UNKNOWN) {
+        return;
+    }
+    // The first of the two reports that confirm a state counts, as the presses must keep up
+    const DoorState s = this->host_()->maybe_door_state == DoorState::UNKNOWN ? this->host_()->door_state : this->host_()->maybe_door_state;
+    if (s == DoorState::UNKNOWN || this->goal_presses_ == 0 || this->goal_met_(s)) {
+        // Over: a door that turns around later does so by itself, off an obstruction
+        this->goal_ = DoorAction::UNKNOWN;
+        if (this->door_press_ == DoorPress::QUEUED) {
+            this->door_press_ = DoorPress::CANCELLED; // someone else moved the door as asked
         }
-    });
-    this->set_door_state_expiry();
-}
-
-// A new command replaces what the last one still had queued: its next toggle is stale
-template <typename Host>
-void Secplus1Door<Host>::drop_sequence()
-{
-    if (this->host_()->on_door_state_.count()) {
-        ESP_LOGD(TAG, "Dropping the rest of the previous toggle sequence");
-        this->host_()->on_door_state_.clear();
-        this->cancel_door_state_expiry();
+        return;
     }
+    if (this->door_press_ == DoorPress::QUEUED) {
+        return; // the goal's press has not gone out yet
+    }
+    this->goal_presses_--;
+    this->toggle_door();
 }
 
 template <typename Host>
-void Secplus1Door<Host>::call_off_sequence_(DoorState state)
+void Secplus1Door<Host>::set_goal_(DoorAction goal)
 {
-    const bool sequence = this->host_()->on_door_state_.count();
-    this->drop_sequence();
-    // At OPENING the toggle still waiting may be a Stop's
-    if (state != DoorState::OPENING && this->host_()->maybe_door_state == state && this->door_press_ != DoorPress::NONE) {
+    // The last command wins: it calls off a press not sent yet, which toggle_door() sends after all if
+    // the new command needs one
+    if (this->door_press_ != DoorPress::NONE) {
         this->door_press_ = DoorPress::CANCELLED;
-    } else if (sequence && state == DoorState::CLOSING) {
-        // A toggle not called off may open the door: one stopped on its way down, or one that is
-        // closing. Stop it then, and close it. With the toggle called off, a door that turns around does
-        // so by itself, off an obstruction
-        this->on_door_state([](Secplus1Door& door, DoorState s) {
-            if (opening_or_open(s)) {
-                door.toggle_door();
-                door.on_door_state(toggle_if_stopped_);
-            }
-        });
     }
+    this->goal_ = goal;
+    this->goal_presses_ = GOAL_PRESSES;
+    // What a press already out did is not known yet: its report decides, or the end of the wait for it
+    if (!this->press_unreported_) {
+        this->seek_goal_();
+    }
+}
+
+template <typename Host>
+void Secplus1Door<Host>::door_press_skipped()
+{
+    // At rest only a Stop is skipped, or a move to the position the door is at
+    const DoorState s = this->host_()->door_state;
+    this->set_goal_(s == DoorState::OPENING ? DoorAction::OPEN : s == DoorState::CLOSING ? DoorAction::CLOSE
+                                                                                         : DoorAction::STOP);
 }
 
 template <typename Host>
 void Secplus1Door<Host>::door_action(DoorAction action)
 {
     ESP_LOG1(TAG, "Door action: %s, door state: %s", LOG_STR_ARG(DoorAction_to_string(action)), LOG_STR_ARG(DoorState_to_string(this->host_()->door_state)));
-    if (action == DoorAction::UNKNOWN) {
+    if (action != DoorAction::TOGGLE) {
+        this->set_goal_(action);
         return;
     }
-    // An Open from STOPPED is under way (at CLOSING when a closing delay held the Close back)
-    if (action == DoorAction::CLOSE && (this->host_()->door_state == DoorState::STOPPED || this->host_()->door_state == DoorState::CLOSING) && this->host_()->on_door_state_.count()) {
-        // the Open's first toggle, sent or still waiting, closes a door stopped on its way up
-        this->call_off_sequence_(DoorState::CLOSING);
+    this->goal_ = DoorAction::UNKNOWN;
+    if (this->door_press_ == DoorPress::TOGGLE) {
+        this->door_press_ = DoorPress::CANCELLED; // a second Toggle only calls off the first
         return;
     }
-    this->drop_sequence();
-    // The last command wins: it calls off a press not sent yet, which toggle_door() sends after all if
-    // the new command needs one. A second Toggle only calls off the first
-    const bool second_toggle = action == DoorAction::TOGGLE && this->door_press_ == DoorPress::TOGGLE;
-    if (this->door_press_ != DoorPress::NONE) {
-        this->door_press_ = DoorPress::CANCELLED;
-    }
-    if (second_toggle) {
-        return;
-    }
-
-    if (action == DoorAction::TOGGLE) {
-        this->toggle_door();
-        this->door_press_ = DoorPress::TOGGLE;
-    } else if (action == DoorAction::OPEN) {
-        if (closing_or_closed(this->host_()->door_state)) {
-            this->toggle_door();
-        } else if (this->host_()->door_state == DoorState::STOPPED) {
-            this->toggle_door(); // this starts closing door
-            // When the outer callback fires and registers an inner callback,
-            // on_door_state() replaces the outer's expiry with a new one for
-            // the inner callback (same timeout ID = replace, not add).
-            this->on_door_state([](Secplus1Door& door, DoorState s) {
-                if (s == DoorState::CLOSING) {
-                    // this changes direction of the door on some openers, on others it stops it
-                    door.toggle_door();
-                    door.on_door_state(toggle_if_stopped_);
-                }
-            });
-        }
-    } else if (action == DoorAction::CLOSE) {
-        if (this->host_()->door_state == DoorState::OPEN) {
-            this->toggle_door();
-        } else if (this->host_()->door_state == DoorState::OPENING) {
-            this->toggle_door(); // this switches to stopped
-            // another toggle needed to close
-            this->on_door_state(toggle_if_stopped_);
-        } else if (this->host_()->door_state == DoorState::STOPPED) {
-            this->toggle_door();
-        }
-    } else if (action == DoorAction::STOP) {
-        if (this->host_()->door_state == DoorState::OPENING) {
-            this->toggle_door();
-        } else if (this->host_()->door_state == DoorState::CLOSING) {
-            this->toggle_door(); // this switches to opening
-
-            // another toggle needed to stop
-            this->on_door_state([](Secplus1Door& door, DoorState s) {
-                if (s == DoorState::OPENING) {
-                    door.toggle_door();
-                }
-            });
-        }
-    }
+    this->toggle_door();
+    this->door_press_ = DoorPress::TOGGLE;
 }
 
 // Until the opener's light status settles, light_state is the state asked for, so a repeated ON or
@@ -258,22 +208,26 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
         return;
     }
 
-    if (this->host_()->maybe_door_state != door_state) {
-        this->host_()->on_door_state_.trigger(door_state);
+    const bool changed = this->host_()->maybe_door_state != door_state;
+    if (changed) {
+        this->press_unreported_ = false;
     }
-
-    if (!this->host_()->flags_.is_0x37_panel && door_state != this->host_()->maybe_door_state) {
+    if (!this->host_()->flags_.is_0x37_panel && changed) {
         this->host_()->maybe_door_state = door_state;
         ESP_LOG1(TAG, "Door maybe %s, awaiting confirm", LOG_STR_ARG(DoorState_to_string(door_state)));
     } else {
         this->host_()->maybe_door_state = door_state;
         this->host_()->door_state = door_state;
         if (state_at_rest(this->host_()->door_state)) {
-            this->set_door_moving(false);
+            // Not on a report from before the press, whose answer the polls have to bring in
+            this->set_door_moving(this->press_unreported_);
         } else if (state_moving(this->host_()->door_state)) {
             this->set_door_moving(true);
         }
         this->parent_()->received(door_state);
+    }
+    if (changed) {
+        this->seek_goal_();
     }
 }
 
@@ -357,6 +311,19 @@ void Secplus1Door<Host>::on_send(CommandType cmd)
 {
     if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
         this->door_press_ = DoorPress::NONE;
+        this->press_unreported_ = true;
+        this->parent_()->set_timeout(TIMEOUT_DOOR_STATE_EXPIRY, PRESS_REPORT_WAIT_MS, [this]() {
+            // The press did nothing, or its reports were lost. A command that waited for them goes ahead;
+            // one whose own press it was does not press again
+            if (this->press_unreported_) {
+                ESP_LOGW(TAG, "No door state change after the press");
+                this->press_unreported_ = false;
+                if (this->goal_presses_ != GOAL_PRESSES) {
+                    this->goal_ = DoorAction::UNKNOWN;
+                }
+                this->seek_goal_();
+            }
+        });
     }
     bool light_press = cmd == CommandType::TOGGLE_LIGHT_PRESS;
     if (light_press) {

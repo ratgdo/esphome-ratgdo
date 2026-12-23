@@ -101,24 +101,25 @@ def test_close_right_after_a_stop_while_closing_keeps_the_stop_sequence(
     assert sp1.toggles(m) == 3, sp1.trace(m)
 
 
-def test_stop_at_rest_drops_the_rest_of_an_open_sequence(sp1: Door) -> None:
-    """A Stop while the door still reads STOPPED sends nothing, and calls off the Open's later
-    toggles: none of them goes out when the door reports CLOSING."""
+def test_stop_before_the_opens_toggle_is_reported_stops_the_door(sp1: Door) -> None:
+    """A Stop while the door still reads STOPPED waits for what the Open's toggle did, and stops
+    the door once it reports CLOSING."""
     sp1.opener("STOPPED")
     m = sp1.mark()
-    sp1.open().run(10).stop().run(600).opener("CLOSING").run(3000)
+    sp1.open().run(10).stop().run(600)
     assert sp1.toggles(m) == 1, sp1.trace(m)
+    sp1.opener("CLOSING").run(600).opener("STOPPED").run(3000)
+    assert sp1.toggles(m) == 2, sp1.trace(m)
 
 
-def test_move_to_the_current_position_drops_the_rest_of_an_open_sequence(
-    sp1: Door,
-) -> None:
-    """A move to where the door reads sends nothing, and calls off the Open's later toggles."""
+def test_move_to_the_current_position_stops_an_unreported_open(sp1: Door) -> None:
+    """A move to where the door reads keeps it there: the Open's toggle set it moving, so it is
+    stopped."""
     sp1.durations(20, 20).opener("STOPPED")
     m = sp1.mark()
     sp1.open().run(10).position(sp1.door_position).run(600)
-    sp1.opener("CLOSING").run(3000)
-    assert sp1.toggles(m) == 1, sp1.trace(m)
+    sp1.opener("CLOSING").run(600).opener("STOPPED").run(3000)
+    assert sp1.toggles(m) == 2, sp1.trace(m)
 
 
 def test_stop_while_closing_toggles_again_once_it_reverses(sp1: Door) -> None:
@@ -161,7 +162,7 @@ def test_sequence_expires_after_two_seconds(sp1: Door) -> None:
     sp1.opener("STOPPED")
     m = sp1.mark()
     sp1.open().run(2001)
-    assert sp1.logs("Door state callback expired", m)
+    assert sp1.logs("No door state change after the press", m)
     sp1.run(500).opener("CLOSING").run(3000)
     assert sp1.toggles(m) == 1
     assert sp1.state == "CLOSING"
@@ -193,7 +194,7 @@ def test_unanswered_stop_while_closing_leaves_no_stale_toggle(sp1: Door) -> None
     after, sent a stray toggle.
     """
     sp1.durations(10, 10).opener("OPEN").close().run(600).opener("CLOSING").run(3000)
-    sp1.position(0.9)
+    sp1.position(0.9).run(300)
     assert sp1.timer_pending("door_control_expiry")
     assert sp1.timer_pending("door_state_expiry")
     sp1.run(3000)

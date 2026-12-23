@@ -1,15 +1,13 @@
 """Security+ 1.0: a Close pressed right after an Open from STOPPED. The door has one toggle button,
 so that Open takes up to three toggles: the first closes the door, and the later ones follow the
 states the opener reports. The Close is the last press, so the door must end closed.
-
-Tests marked known_bug are cases main gets wrong, written as the behaviour wanted.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import Door
 from .test_secplus1_emulated_close import BUS_STEP, FULL, FakeOpener
 
 DOOR_PRESS = "30"
@@ -228,7 +226,6 @@ def test_stop_at_stopped_calls_off_the_opens_waiting_third_toggle(sp1: Door) -> 
     assert opener.presses == 2, sp1.trace(opener.mark)
 
 
-@known_bug("the Close's one toggle opens a door the Open's second toggle stopped")
 def test_close_after_the_opens_second_toggle_stopped_the_door(sp1: Door) -> None:
     """The second toggle stopped the door on its way down, so the next one opens it."""
     opener = ToggleOpener(sp1)
@@ -240,7 +237,6 @@ def test_close_after_the_opens_second_toggle_stopped_the_door(sp1: Door) -> None
     assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)
 
 
-@known_bug("a Close while the door reads CLOSING sends nothing for a door just stopped")
 def test_close_at_closing_after_the_opens_second_toggle(sp1: Door) -> None:
     """The second toggle waited for the first one's release; it is out, unreported."""
     opener = ToggleOpener(sp1)
@@ -264,7 +260,6 @@ def test_close_before_the_opens_toggle_went_out_for_a_door_stopped_closing(
     assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)
 
 
-@known_bug("the Close's one toggle opens a door that was stopped on its way down")
 def test_close_alone_closes_a_door_stopped_closing(sp1: Door) -> None:
     opener = ToggleOpener(sp1, last_direction=-1)
     sp1.close()

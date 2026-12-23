@@ -178,13 +178,14 @@ def test_emulated_panel_second_press_waits_for_the_first_release(
     assert [b for b in sp1.sent(m) if b in sent] == sent * 2, sp1.trace(m)
 
 
-def test_press_reused_at_closed_polls_the_moving_door(sp1: Door) -> None:
-    """Behind a 0x37 panel a CLOSED report ends the fast polling while a press waits."""
+def test_report_from_before_a_press_keeps_the_fast_polling(sp1: Door) -> None:
+    """Behind a 0x37 panel the polls have to bring in what the press did: a CLOSED report from
+    before it does not end them, one after the wait for its answer does."""
     sp1.panel_0x37().status(0x05)
-    sp1.toggle().run(100).toggle().status(0x05)
-    assert not sp1.door_moving
-    sp1.open()
+    sp1.toggle().run(100).status(0x05)
     assert sp1.door_moving
+    sp1.run(2000).status(0x05)
+    assert not sp1.door_moving
 
 
 def test_a_waiting_lock_press_does_not_hold_a_door_press(sp1: Door) -> None:
