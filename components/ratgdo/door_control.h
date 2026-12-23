@@ -119,7 +119,7 @@ protected:
     void arm_pending_expiry_();
     inline void ESPHOME_ALWAYS_INLINE pending_expired_();
     void door_sent_(DoorAction action, bool pressed = true);
-    void stop_then_(DoorPending next);
+    void stop_then_(DoorPending next, bool asked = false);
     void keep_moving_(DoorPending next);
     // The unsent door command a new one called off
     struct CalledOff {

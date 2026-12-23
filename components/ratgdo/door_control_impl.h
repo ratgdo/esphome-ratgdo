@@ -175,7 +175,9 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
         this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
     }
     if constexpr (!protocol_t<Host>::STOP_WAIT_FROM_SEND) {
-        this->arm_pending_expiry_(); // else door_sent_() does
+        if (pending != DoorPending::NONE) {
+            this->arm_pending_expiry_(); // else door_sent_() does
+        }
     }
 }
 
@@ -237,20 +239,27 @@ void DoorControl<Host>::clear_pending_()
     }
 }
 
-// Send a STOP unless one is already on its way, then wait for the door to come to rest
+// Send a STOP unless one is already on its way, then wait for the door to come to rest. next is what
+// waits behind it: STOP is nothing, for a Stop the user asked for or the end of a move to a position.
+// The blocked beam may rule it out, unless the user asked for it
 template <typename Host>
-void DoorControl<Host>::stop_then_(DoorPending next)
+void DoorControl<Host>::stop_then_(DoorPending next, bool asked)
 {
-    if (next != DoorPending::STOP && this->host_()->door_pending_ == DoorPending::NONE
-        && protocol_t<Host>::own_stop_ruled_out(*this->host_())) {
-        // An earlier move's STOP would end the way up once the beam is clear
-        this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
-        return;
+    const bool sends_stop = this->host_()->door_pending_ == DoorPending::NONE;
+    if (!asked) {
+        if (sends_stop && protocol_t<Host>::own_stop_ruled_out(*this->host_())) {
+            // Only calls off an earlier move's STOP: it would end the way up once the beam is clear
+            this->set_pending_(DoorPending::NONE);
+            return;
+        }
+        if (next == DoorPending::STOP) {
+            this->position_stop_sent_();
+        }
     }
     // The move this STOP ends no longer has a direction to correct: a wall button may restart the
     // door either way. What waits behind the STOP sets its own when it is sent
     protocol_t<Host>::direction_intended(*this->host_(), 0);
-    if (this->host_()->door_pending_ == DoorPending::NONE) {
+    if (sends_stop) {
         const DoorState before = *this->host_()->door_state;
         this->door_action(DoorAction::STOP); // on dry contact without an encoder, door_press_out() records it
         if (protocol_t<Host>::stop_press_reversed(*this->host_(), before, next)) {
@@ -485,7 +494,7 @@ void DoorControl<Host>::door_stop()
         return; // the Stop only calls off what was unsent
     }
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION); // its STOP would restart the door
-    this->stop_then_(DoorPending::STOP);
+    this->stop_then_(DoorPending::STOP, true);
 }
 
 template <typename Host>
@@ -518,10 +527,6 @@ void DoorControl<Host>::door_sent_(DoorAction action, bool pressed)
         const float delta = this->host_()->door_pending_position_ - *this->host_()->door_position;
         this->host_()->door_move_delta = delta;
         this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, this->move_ms_(delta), [this] {
-            if (protocol_t<Host>::own_stop_ruled_out(*this->host_())) {
-                return;
-            }
-            this->position_stop_sent_();
             this->stop_then_(DoorPending::STOP);
         });
         return;

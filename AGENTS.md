@@ -215,7 +215,10 @@ every protocol:
 Security+ 1.0 does this in `press_allowed_()`
 (`secplus1_door_impl.h`), dry contact in `press_ruled_out_()` and
 `own_stop_ruled_out()` (`dry_contact_presses_impl.h`). Security+ 2.0
-does not yet.
+only holds back ratgdo's own STOP for a door on its way up, in
+`own_stop_ruled_out()` (`secplus2_press_impl.h`), when a command needs
+one or the STOP of a move to a position is due; that the door does not
+close is left to its opener.
 
 This is a second safety; the opener's own is the first. US
 openers made since 1993 have to close only with working entrapment
