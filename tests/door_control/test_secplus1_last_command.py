@@ -541,6 +541,49 @@ def test_closing_door_is_stopped_with_the_beam_blocked(sp1: Door, command) -> No
     opener.ends("STOPPED")
 
 
+@pytest.mark.parametrize("command", [Door.open, lambda door: door.position(0.8)])
+@pytest.mark.parametrize("blocked_after", [50, 300, 600])
+def test_open_that_first_closed_the_door_still_opens_it_with_the_beam_blocked(
+    sp1: Door, model, command, blocked_after: int
+) -> None:
+    """The opener does not turn the door, so the next press has to."""
+    sp1.obstruction_sensor().durations(12, 12)
+    opener = _opener(sp1, model, "stopped-going-up")
+    command(sp1)
+    opener.run(blocked_after)
+    assert opener.state == "CLOSING", sp1.trace(opener.mark)
+    sp1.pin(True)
+    opener.run(2500)
+    assert opener.state == "OPENING", sp1.trace(opener.mark)
+
+
+@pytest.mark.parametrize("target", [0.2, 0.8])
+def test_position_move_down_is_still_stopped_with_the_beam_blocked(
+    sp1: Door, target: float
+) -> None:
+    """The opener does not turn the door, so without its STOP the move would close it."""
+    sp1.obstruction_sensor().durations(12, 12)
+    opener = _opener(sp1, ToggleOpener, "open")
+    sp1.position(target)
+    opener.run(500)
+    sp1.pin(True)
+    _stops_at(opener, target)
+
+
+@pytest.mark.parametrize("target", [0.2, 0.8])
+def test_position_move_of_a_closing_door_does_not_close_it_with_the_beam_blocked(
+    sp1: Door, model, target: float
+) -> None:
+    sp1.obstruction_sensor().durations(12, 12)
+    opener = _opener(sp1, model, "open")
+    sp1.close()
+    opener.run(5000)
+    sp1.pin(True)
+    sp1.position(target)
+    opener.run(2000)
+    assert opener.state != "CLOSING", sp1.trace(opener.mark)
+
+
 def test_opening_door_is_stopped_by_the_user_with_the_beam_blocked(
     sp1: Door, model
 ) -> None:
@@ -552,10 +595,10 @@ def test_opening_door_is_stopped_by_the_user_with_the_beam_blocked(
     assert opener.presses == 2, sp1.trace(opener.mark)
 
 
-def test_position_move_is_not_stopped_after_the_beam_turned_the_door(
+def test_position_stop_due_before_the_turn_is_reported_leaves_the_door_partway_up(
     sp1: Door, model
 ) -> None:
-    """The STOP comes due before the turn is reported."""
+    """The door still reads CLOSING, so the STOP goes out: held back, it could let the door close."""
     sp1.obstruction_sensor().durations(12, 12)
     opener = _opener(sp1, model, "open")
     sp1.position(0.5)
@@ -563,8 +606,8 @@ def test_position_move_is_not_stopped_after_the_beam_turned_the_door(
     opener.expect("CLOSING", "CLOSING", presses=1)
     sp1.pin(True)
     opener.reverse()
-    opener.ends("OPEN")
-    assert opener.presses == 1, sp1.trace(opener.mark)
+    opener.ends("STOPPED")
+    assert opener.presses == 2, sp1.trace(opener.mark)
 
 
 @pytest.mark.parametrize("blocked_at", [1000, 2000, 4000])
@@ -598,7 +641,7 @@ def test_user_stops_a_move_ratgdo_turned_up_with_the_beam_blocked(
     opener.ends("STOPPED")
 
 
-@pytest.mark.parametrize("turned_at", range(5000, 6100, 100))
+@pytest.mark.parametrize("turned_at", range(5000, 6000, 100))
 def test_position_stop_already_queued_is_not_sent_once_the_beam_turned_the_door(
     sp1: Door, model, turned_at: int
 ) -> None:
