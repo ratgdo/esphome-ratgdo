@@ -109,7 +109,7 @@ inline constexpr bool ENCODER_FITTED = false;
 template <typename Host>
 class DoorEncoder : public DoorHost<Host> {
 public:
-    static constexpr bool encoder_sync() { return false; }
+    constexpr bool encoder_sync() const { return false; }
 
 protected:
     static constexpr bool report_past_end_(DoorState) { return false; }

@@ -28,8 +28,6 @@ void DryContact::dump_config()
 
 void DryContact::sync()
 {
-    // Static only on a board without an encoder
-    // NOLINTNEXTLINE(readability-static-accessed-through-instance)
     if (this->ratgdo_->encoder_sync()) {
         return; // the count shows the door: no limit switches
     }

@@ -300,7 +300,7 @@ public:
     void received(MotionState motion_state);
     void received(LearnState learn_state);
     void received(Openings openings);
-    void received(TtcState ttc_state);
+    void received(TtcState state);
     void received(TtcLimit limit);
     void received(TtcCountdown countdown);
     void received(PairedDeviceCount pdc);
