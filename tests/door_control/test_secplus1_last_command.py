@@ -432,6 +432,9 @@ def test_position_move_after_a_command_stops_there(
     stopped.sp1.position(target)
     stopped.ends("STOPPED")
     assert stopped.position / FULL == pytest.approx(target, abs=0.2), stopped.position
+    # Near enough to tell the target from the first move's 0.3
+    shown = stopped.sp1.door_position
+    assert shown == pytest.approx(target, abs=0.1), stopped.sp1.trace(stopped.mark)
 
 
 def test_position_move_behind_an_ignored_press_goes_out_after_the_wait(
