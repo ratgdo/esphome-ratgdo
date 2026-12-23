@@ -22,6 +22,7 @@ constexpr bool valid = DoorProtocolContract<T, ProbeDoor>;
 template <bool STOP_FROM_SEND = false, bool REPORTS_SENT = true>
 struct Probe {
     void door_press_skipped() { }
+    static constexpr bool BLOCKS_DOOR_COMMANDS = false;
     static bool door_command_blocked(auto&) { return false; }
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     static constexpr bool closes_without_sensors() { return false; }
@@ -201,6 +202,7 @@ REJECTS_MISSING(REPORTS_PRESS_SENT);
 REJECTS_MISSING(STOP_WAIT_FROM_SEND);
 REJECTS_MISSING(ENCODER_IS_ONLY_DOOR_SOURCE);
 REJECTS_MISSING(REPORTS_STOPS);
+REJECTS_MISSING(BLOCKS_DOOR_COMMANDS);
 
 // A flag of the wrong type
 REJECTS_NOT_BOOL(CLOSE_FALLBACK_AS_SENT);
@@ -208,6 +210,7 @@ REJECTS_NOT_BOOL(REPORTS_PRESS_SENT);
 REJECTS_NOT_BOOL(STOP_WAIT_FROM_SEND);
 REJECTS_NOT_BOOL(ENCODER_IS_ONLY_DOOR_SOURCE);
 REJECTS_NOT_BOOL(REPORTS_STOPS);
+REJECTS_NOT_BOOL(BLOCKS_DOOR_COMMANDS);
 
 // A flag that is not a constant
 REJECTS_NOT_CONSTANT(CLOSE_FALLBACK_AS_SENT);
@@ -215,6 +218,7 @@ REJECTS_NOT_CONSTANT(REPORTS_PRESS_SENT);
 REJECTS_NOT_CONSTANT(STOP_WAIT_FROM_SEND);
 REJECTS_NOT_CONSTANT(ENCODER_IS_ONLY_DOOR_SOURCE);
 REJECTS_NOT_CONSTANT(REPORTS_STOPS);
+REJECTS_NOT_CONSTANT(BLOCKS_DOOR_COMMANDS);
 
 // How long the wait behind a STOP runs
 REJECTS_MISSING(STOP_ANSWER_WAIT_MS);

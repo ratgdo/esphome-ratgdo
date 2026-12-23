@@ -193,9 +193,10 @@ void DryContactDoor<Host>::door_action(DoorAction action)
     }
 
     auto& door = *this->parent_();
-    // A command held back by a delay or queued behind a press can be blocked when it is due
+    // A wall button held through ratgdo's own press calls nothing off: a delayed close, a correction's
+    // STOP or what waited for a stop can fall due while it is held
     if (door_command_blocked(door)) {
-        ESP_LOGW(TAG, "The wall button is held. Ignoring door action: %s", LOG_STR_ARG(DoorAction_to_string(action)));
+        door.log_ignored_(action);
         door.door_command_removed(action);
         return;
     }

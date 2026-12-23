@@ -53,6 +53,7 @@ struct SecplusSharedHooks {
     template <typename Door>
     static constexpr bool close_after_stop(Door&) { return false; }
     // The protocol queues its own presses when its line is busy
+    static constexpr bool BLOCKS_DOOR_COMMANDS = false;
     template <typename Door>
     static constexpr bool door_command_blocked(Door&) { return false; }
 };

@@ -238,9 +238,8 @@ void DoorControl<Host>::clear_pending_()
 }
 
 template <typename Host>
-void DoorControl<Host>::call_off_planned_()
+void DoorControl<Host>::drop_move_()
 {
-    this->supersede_unsent_();
     if (!protocol_t<Host>::toggle_pending(*this->host_())) {
         this->clear_pending_();
     }
@@ -249,12 +248,26 @@ void DoorControl<Host>::call_off_planned_()
 }
 
 template <typename Host>
-bool DoorControl<Host>::command_blocked_(const LogString* command)
+void DoorControl<Host>::call_off_planned_()
+{
+    this->supersede_unsent_();
+    this->drop_move_();
+}
+
+template <typename Host>
+void DoorControl<Host>::log_ignored_(DoorAction command)
+{
+    ESP_LOGW(TAG, "Ignoring door command %s: the opener cannot accept it now",
+        command == DoorAction::UNKNOWN ? LOG_STR_ARG(LOG_STR("Move to position")) : LOG_STR_ARG(DoorAction_to_string(command)));
+}
+
+template <typename Host>
+bool DoorControl<Host>::command_ignored_(DoorAction command)
 {
     if (!protocol_t<Host>::door_command_blocked(*this->host_())) {
         return false;
     }
-    ESP_LOGW(TAG, "Ignoring door command %s: the opener cannot accept it now", LOG_STR_ARG(command));
+    this->log_ignored_(command);
     this->call_off_planned_();
     return true;
 }
@@ -263,11 +276,6 @@ bool DoorControl<Host>::command_blocked_(const LogString* command)
 template <typename Host>
 void DoorControl<Host>::stop_then_(DoorPending next)
 {
-    if (this->command_blocked_(LOG_STR("Stop"))) {
-        // A move's timer may have marked the STOP already; there is no STOP to wait for
-        this->stop_called_off_();
-        return;
-    }
     // The move this STOP ends no longer has a direction to correct: a wall button may restart the
     // door either way. What waits behind the STOP sets its own when it is sent
     protocol_t<Host>::direction_intended(*this->host_(), 0);
@@ -380,7 +388,7 @@ bool DoorControl<Host>::cancel_delayed_action_()
 template <typename Host>
 void DoorControl<Host>::door_open()
 {
-    if (this->command_blocked_(LOG_STR("Open"))) {
+    if (this->command_blocked_(DoorAction::OPEN)) {
         return;
     }
     // then open as asked: at OPEN that sends nothing more
@@ -422,7 +430,7 @@ DoorAction DoorControl<Host>::close_action_()
 template <typename Host>
 void DoorControl<Host>::door_close()
 {
-    if (this->command_blocked_(LOG_STR("Close"))) {
+    if (this->command_blocked_(DoorAction::CLOSE)) {
         return;
     }
     const DoorAction cancelled = this->supersede_unsent_().queued;
@@ -495,7 +503,7 @@ void DoorControl<Host>::query_status_unless_at_(DoorState end, float after_s)
 template <typename Host>
 void DoorControl<Host>::door_stop()
 {
-    if (this->command_blocked_(LOG_STR("Stop"))) {
+    if (this->command_blocked_(DoorAction::STOP)) {
         return;
     }
     const bool cancelled = this->supersede_unsent_().any();
@@ -548,6 +556,9 @@ void DoorControl<Host>::door_sent_(DoorAction action, bool pressed)
         const float delta = this->host_()->door_pending_position_ - *this->host_()->door_position;
         this->host_()->door_move_delta = delta;
         this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, this->move_ms_(delta), [this] {
+            if (this->command_blocked_(DoorAction::STOP)) {
+                return;
+            }
             this->position_stop_sent_();
             this->stop_then_(DoorPending::STOP);
         });
@@ -569,7 +580,7 @@ void DoorControl<Host>::door_sent_(DoorAction action, bool pressed)
 template <typename Host>
 void DoorControl<Host>::door_toggle()
 {
-    if (this->command_blocked_(LOG_STR("Toggle"))) {
+    if (this->command_blocked_(DoorAction::TOGGLE)) {
         return;
     }
     // A second press calls the first off; at CLOSED a held-back Toggle opens the door
@@ -578,11 +589,7 @@ void DoorControl<Host>::door_toggle()
         || (called_off.delayed && *this->host_()->door_state != DoorState::CLOSED)) {
         return;
     }
-    if (!protocol_t<Host>::toggle_pending(*this->host_())) {
-        this->clear_pending_();
-    }
-    this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
-    protocol_t<Host>::direction_intended(*this->host_(), 0); // the opener picks the direction of a toggle
+    this->drop_move_(); // the opener picks the direction of a toggle
     this->door_action(DoorAction::TOGGLE);
 }
 
@@ -640,7 +647,7 @@ float DoorControl<Host>::move_ms_(float delta)
 template <typename Host>
 void DoorControl<Host>::door_move_to_position(float position)
 {
-    if (this->command_blocked_(LOG_STR("Move to position"))) {
+    if (this->command_blocked_(DoorAction::UNKNOWN)) {
         return;
     }
     // The move replaces what was not sent yet; a position close is held back again

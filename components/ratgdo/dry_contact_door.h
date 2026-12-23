@@ -66,6 +66,7 @@ public:
     void door_press_skipped() { }
     // The opener cannot count another press while the wall button holds its control line: the
     // person at the wall wins, and a door command is ignored
+    static constexpr bool BLOCKS_DOOR_COMMANDS = true;
     template <typename Door>
     static bool door_command_blocked(Door& door) { return *door.button_state == ButtonState::PRESSED; }
     // With a close output
@@ -196,9 +197,6 @@ protected:
     // The opener reversed the closing door for an obstruction
     template <typename Door>
     static void opener_reversed_(Door& door);
-    // Without an encoder, records what a press does to the door (state_after_press_())
-    template <typename Door>
-    static void record_press_(Door& door, DoorAction action);
     // A wall button press: calls off what ratgdo had planned (call_off_planned_()), and changes the
     // door as a press of its single button
     template <typename Door>

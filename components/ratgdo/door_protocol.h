@@ -28,6 +28,9 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     { protocol.door_press_skipped() } -> std::same_as<void>;
     // A command the protocol cannot accept now. Asked before planning any presses or their timers
     { T::door_command_blocked(door) } -> std::same_as<bool>;
+    // Whether that can be true: false leaves the question out of the build
+    requires std::same_as<decltype(T::BLOCKS_DOOR_COMMANDS), const bool>;
+    typename std::bool_constant<T::BLOCKS_DOOR_COMMANDS>;
     // A new command: the protocol drops the one that has not gone out, tells DoorControl
     // (door_command_removed()) and returns it, or UNKNOWN. What it waits to send again for a command
     // that did go out is dropped too

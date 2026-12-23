@@ -9,6 +9,7 @@ from collections.abc import Callable
 import pytest
 
 from .door import PRESS_MS, PRESS_RELEASE_MS, WALL_BUTTON_DEBOUNCE_MS, Door
+from .test_dry_contact import pulse_texts
 
 PRESSED = "button PRESSED"
 RELEASED = "button RELEASED"
@@ -105,12 +106,16 @@ def test_one_read_after_a_late_loop_is_not_reported(wired: Door) -> None:
     assert wired.reports(m, "button") == []
 
 
+def wall_press(d: Door) -> None:
+    read(d, True, 200)
+    read(d, False, 200)
+
+
 def assert_only_reported(d: Door, state: str) -> None:
     """A wall press with the door in state is reported, and does nothing else."""
     assert d.state == state
     m = d.mark()
-    read(d, True, 200)
-    read(d, False, 200)
+    wall_press(d)
     assert d.reports(m, "button") == [PRESSED, RELEASED]
     assert d.state == state
     assert d.states(m) == []
@@ -145,11 +150,6 @@ def wired_delay(dry_delay: Door) -> Door:
     return dry_delay
 
 
-def wall_press(d: Door) -> None:
-    read(d, True, 200)
-    read(d, False, 200)
-
-
 def assert_press_moves(d: Door, state: str, after: list[str]) -> None:
     """A wall press with the door in state is reported and moves the door state to after; no
     press goes out."""
@@ -162,16 +162,6 @@ def assert_press_moves(d: Door, state: str, after: list[str]) -> None:
     assert d.pins(m) == [], d.trace(m)
 
 
-def test_a_wall_press_while_opening_stops_the_door(wired: Door) -> None:
-    wired.close_limit(True).close_limit(False)
-    assert_press_moves(wired, "OPENING", ["STOPPED"])
-
-
-def test_a_wall_press_while_closing_stops_the_door(wired: Door) -> None:
-    wired.open_limit(True).open_limit(False)
-    assert_press_moves(wired, "CLOSING", ["STOPPED"])
-
-
 def test_a_wall_press_while_closing_reverses_the_door_on_openers_that_reverse(
     wired: Door,
 ) -> None:
@@ -179,16 +169,20 @@ def test_a_wall_press_while_closing_reverses_the_door_on_openers_that_reverse(
     assert_press_moves(wired, "CLOSING", ["OPENING"])
 
 
-def test_a_wall_press_at_a_stop_from_closing_opens_the_door(wired: Door) -> None:
-    wired.open_limit(True).open_limit(False)
-    assert_press_moves(wired, "CLOSING", ["STOPPED"])
-    assert_press_moves(wired, "STOPPED", ["OPENING"])
-
-
-def test_a_wall_press_at_a_stop_from_opening_closes_the_door(wired: Door) -> None:
-    wired.close_limit(True).close_limit(False)
-    assert_press_moves(wired, "OPENING", ["STOPPED"])
-    assert_press_moves(wired, "STOPPED", ["CLOSING"])
+@pytest.mark.parametrize(
+    ("limit", "moving", "back"),
+    [
+        pytest.param(Door.close_limit, "OPENING", "CLOSING", id="opening"),
+        pytest.param(Door.open_limit, "CLOSING", "OPENING", id="closing"),
+    ],
+)
+def test_a_wall_press_stops_the_door_and_the_next_one_reverses_it(
+    wired: Door, limit: Callable[[Door, bool], Door], moving: str, back: str
+) -> None:
+    limit(wired, True)
+    limit(wired, False)
+    assert_press_moves(wired, moving, ["STOPPED"])
+    assert_press_moves(wired, "STOPPED", [back])
 
 
 def test_a_wall_press_while_ratgdos_stop_settles_reverses_the_door(wired: Door) -> None:
@@ -264,28 +258,22 @@ def test_a_wall_press_calls_off_a_move_to_position_with_an_encoder(
     assert wired_dc.pins(m) == [], wired_dc.trace(m)
 
 
-def test_a_close_while_the_wall_button_is_held_is_ignored(wired: Door) -> None:
-    """The wall button holds the line: the opener cannot see ratgdo's press, so none goes out."""
-    wired.open_limit(True)
-    read(wired, True, 200)
-    m = wired.mark()
-    wired.close()
-    read(wired, True, 1000)
-    read(wired, False, 200)
-    wired.wait(12000)
-    assert wired.pins(m) == [], wired.trace(m)
-    assert wired.states(m) == [], wired.trace(m)
-
-
-def test_a_move_to_position_while_the_wall_button_is_held_is_ignored(
-    wired: Door,
+@pytest.mark.parametrize(
+    "command",
+    [
+        pytest.param(Door.close, id="close"),
+        pytest.param(lambda door: door.position(0.5), id="position"),
+    ],
+)
+def test_a_command_at_open_while_the_wall_button_is_held_is_ignored(
+    wired: Door, command: Callable[[Door], Door]
 ) -> None:
-    """No press goes out, and no move timer starts to send a Stop once the wall button is
-    released."""
+    """The wall button holds the line: the opener cannot see ratgdo's press, so none goes out, and
+    no move timer starts to send a Stop once the button is released."""
     wired.durations(10, 10).open_limit(True)
     read(wired, True, 200)
     m = wired.mark()
-    wired.position(0.5)
+    command(wired)
     read(wired, True, 1000)
     read(wired, False, 200)
     wired.wait(12000)
@@ -414,7 +402,7 @@ def test_a_stop_while_the_wall_button_is_held_calls_off_a_close_behind_a_sent_st
     read(wired, True, 200)
     read(wired, False, 200)
     wired.wait(8000)
-    assert [e.text for e in wired.pins(m)] == ["tx 1", "tx 0"], wired.trace(m)
+    assert pulse_texts(wired, m) == ["tx 1", "tx 0"], wired.trace(m)
     assert wired.states(m) == ["STOPPED"], wired.trace(m)
 
 
@@ -448,7 +436,7 @@ def test_a_new_stop_after_the_held_wall_button_releases_goes_out(wired: Door) ->
     wired.stop()
     wired.wait(STOP_SETTLE_MS)
     assert wired.states(m) == ["STOPPED"], wired.trace(m)
-    assert [e.text for e in wired.pins(m)] == ["tx 1", "tx 0"], wired.trace(m)
+    assert pulse_texts(wired, m) == ["tx 1", "tx 0"], wired.trace(m)
 
 
 def test_a_blocked_position_stop_leaves_the_encoder_end_authoritative(
@@ -481,7 +469,7 @@ def test_a_wall_press_held_through_ratgdos_press_changes_no_door_state(
     wired.wait(STOP_SETTLE_MS)
     assert wired.reports(m, "button") == [PRESSED, RELEASED]
     assert wired.states(m) == ["OPENING"], wired.trace(m)
-    assert [e.text for e in wired.pins(m)] == ["tx 1", "tx 0"], wired.trace(m)
+    assert pulse_texts(wired, m) == ["tx 1", "tx 0"], wired.trace(m)
 
 
 def test_a_wall_press_after_ratgdos_press_released_changes_the_door_state(
