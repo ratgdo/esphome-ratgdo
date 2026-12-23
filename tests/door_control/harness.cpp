@@ -245,7 +245,6 @@ namespace ratgdo {
         } flags_ { };
         FakeUart uart_;
         secplus1::RxPacket rx_packet_ { };
-        uint16_t rx_byte_count_ { 0 };
 #ifdef ECHO_HANDLING
         uint8_t echo_byte_ { 0 };
         uint8_t echo_after_ { 0 };
