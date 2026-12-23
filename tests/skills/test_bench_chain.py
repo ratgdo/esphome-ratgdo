@@ -193,18 +193,15 @@ def test_a_second_step_of_an_image_keeps_the_first_capture(bench):
 
 
 def test_a_timed_out_command_leaves_no_worker(tmp_path):
-    worker = "import time; time.sleep(60)"
-    parent = f"import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', {worker!r}]); print(p.pid, flush=True); p.wait()"
     log = tmp_path / "log"
+    # A shell starts well within the second, also on a busy machine
     with pytest.raises(RuntimeError, match="timeout"):
-        chain.call([sys.executable, "-c", parent], log, 1, "flash")
+        chain.call(["sh", "-c", "sleep 60 & echo $!; wait"], log, 1, "flash")
     pid = int(log.read_text().split()[-1])
-    for _ in range(50):
-        stat = Path(f"/proc/{pid}/stat")
-        if not stat.exists() or stat.read_text().split()[2] == "Z":
-            return
-        time.sleep(0.05)
-    pytest.fail("the worker still runs")
+    with pytest.raises(ProcessLookupError):
+        for _ in range(50):
+            os.kill(pid, 0)
+            time.sleep(0.05)
 
 
 def test_a_failed_step_leaves_no_older_capture(bench):
