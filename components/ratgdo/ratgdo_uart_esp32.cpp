@@ -217,7 +217,7 @@ void IRAM_ATTR RatgdoUART::uart_rx_isr_callback(uart_port_t uart_num,
 {
     (void)uart_num;
     if (uart_select_notif == UART_SELECT_READ_NOTIF) {
-        App.wake_loop_isrsafe(task_woken);
+        Application::wake_loop_isrsafe(task_woken);
     }
 }
 

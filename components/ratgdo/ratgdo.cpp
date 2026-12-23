@@ -22,7 +22,7 @@
 
 namespace esphome::ratgdo {
 
-LogLevel log_level = LOG_LEVEL_NORMAL;
+LogLevel log_level = LOG_LEVEL_NORMAL; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 
 ESPHOME_LOG_TAG(TAG, "ratgdo");
 static constexpr int SYNC_DELAY = 1000;

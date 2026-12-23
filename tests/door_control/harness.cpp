@@ -582,7 +582,7 @@ namespace ratgdo {
 #ifdef RATGDO_USE_ENCODER
         single_observable<ManuallyOperatedState, false> manually_operated_state { ManuallyOperatedState::NO };
 #endif
-        unsigned long door_start_moving { 0 };
+        uint32_t door_start_moving { 0 };
         float door_start_position { DOOR_POSITION_UNKNOWN };
         float door_move_delta { DOOR_DELTA_UNKNOWN };
         single_observable<MotorState> motor_state { MotorState::UNKNOWN };

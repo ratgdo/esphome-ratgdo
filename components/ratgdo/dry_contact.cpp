@@ -28,6 +28,8 @@ void DryContact::dump_config()
 
 void DryContact::sync()
 {
+    // Static only on a board without an encoder
+    // NOLINTNEXTLINE(readability-static-accessed-through-instance)
     if (this->ratgdo_->encoder_sync()) {
         return; // the count shows the door: no limit switches
     }
@@ -63,13 +65,11 @@ void DryContact::set_close_sensor(RATGDOComponent* ratgdo, binary_sensor::Binary
 void DryContact::light_action(LightAction action)
 {
     ESP_LOG1(TAG, "Ignoring light action");
-    return;
 }
 
 void DryContact::lock_action(LockAction action)
 {
     ESP_LOG1(TAG, "Ignoring lock action");
-    return;
 }
 
 } // namespace esphome::ratgdo::dry_contact
