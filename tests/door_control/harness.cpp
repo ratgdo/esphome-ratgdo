@@ -136,6 +136,7 @@ namespace ratgdo {
             TIMEOUT_TTC_ANSWER,
             TIMEOUT_TTC_COUNTING_CHECK,
             TIMEOUT_BATTERY_SETTLED,
+            TIMEOUT_BATTERY_QUERY,
             TIMEOUT_BEAM_BROKEN,
             TIMEOUT_DRY_CONTACT_PRESS,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
@@ -178,6 +179,8 @@ namespace ratgdo {
             return "ttc_counting_check";
         case TIMEOUT_BATTERY_SETTLED:
             return "battery_settled";
+        case TIMEOUT_BATTERY_QUERY:
+            return "battery_query";
         case TIMEOUT_BEAM_BROKEN:
             return "beam_broken";
         case TIMEOUT_DRY_CONTACT_PRESS:
@@ -324,6 +327,7 @@ namespace ratgdo {
         using Door = secplus2::Secplus2Door<FakeProtocol>;
         using Ttc = secplus2::Secplus2Ttc<FakeProtocol>;
         using Door::battery_received;
+        using Door::BATTERY_REPORT_LAG_MS;
         using Door::BATTERY_SETTLED_MS;
         using Door::beam_received;
         using Door::BEAM_STATUS_LAG_MS;
@@ -1184,6 +1188,7 @@ int dc_const(const char* name)
         { "TTC_STATE", static_cast<int>(CommandType::TTC_STATE) },
         { "TTC_WALL_CONTROL_ACK", static_cast<int>(TTC_WALL_CONTROL_ACK) },
         { "TTC_RELAYED_QUERY_MS", static_cast<int>(TTC_RELAYED_QUERY_MS) },
+        { "BATTERY_REPORT_LAG_MS", static_cast<int>(FakeProtocol::BATTERY_REPORT_LAG_MS) },
         { "BATTERY_SETTLED_MS", static_cast<int>(FakeProtocol::BATTERY_SETTLED_MS) },
         { "BEAM_STATUS_LAG_MS", static_cast<int>(FakeProtocol::BEAM_STATUS_LAG_MS) },
         { "TTC_ANSWER_DELAY_MS", static_cast<int>(TTC_ANSWER_DELAY_MS) },

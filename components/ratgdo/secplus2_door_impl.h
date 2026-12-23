@@ -265,6 +265,9 @@ void Secplus2Door<Host>::status_received(const Command& cmd)
         this->parent_()->received(obstruction);
     }
     this->parent_()->received(to_LearnState((cmd.byte2 >> 5) & 1, LearnState::UNKNOWN));
+    if constexpr (RATGDO_BATTERY_STATE_OBSERVED) {
+        this->check_battery_(cmd.byte1);
+    }
 }
 
 template <typename Host>
@@ -322,6 +325,17 @@ void Secplus2Door<Host>::battery_received(uint8_t value)
     }
     ratgdo->cancel_timeout(scheduler_ids::TIMEOUT_BATTERY_SETTLED);
     ratgdo->received(state);
+}
+
+template <typename Host>
+void Secplus2Door<Host>::check_battery_(uint8_t status_byte1)
+{
+    const BatteryState last = this->door_flags_.battery_reported;
+    const bool on_battery = last == BatteryState::ON_BATTERY || last == BatteryState::LOW_BATTERY;
+    if (on_battery != ((status_byte1 & STATUS_ON_BATTERY) != 0)) {
+        this->parent_()->set_timeout(scheduler_ids::TIMEOUT_BATTERY_QUERY, BATTERY_REPORT_LAG_MS,
+            [this] { this->query_battery(); });
+    }
 }
 
 template <typename Host>

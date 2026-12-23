@@ -112,6 +112,10 @@ public:
     // How long the opener has to report Charging or no battery before it shows, see battery_received():
     // longer than a top-up of a full battery (about 70 s at most), far shorter than a charge (23 min and more)
     static constexpr uint32_t BATTERY_SETTLED_MS = 120000;
+    // Byte1 of a STATUS: the opener runs on its battery, see check_battery_()
+    static constexpr uint8_t STATUS_ON_BATTERY = 0x10;
+    // How long after a STATUS the opener's own battery report may take: 0.3 s seen
+    static constexpr uint32_t BATTERY_REPORT_LAG_MS = 1000;
     // Byte2 of an OBST_1, see beam_received()
     static constexpr uint8_t BEAM_CLEAR = 0x00;
     // 0x08 as it breaks; 0x01 once it has stayed broken for about 4 s, with 0x08 if it breaks again then
@@ -186,6 +190,10 @@ protected:
     // Battery connected is also sent by an opener with a dead battery, for a few minutes before it goes
     // back to No battery
     void battery_received(uint8_t value);
+    // The opener reports a power cut and its end once, and that packet can be lost: then On battery would
+    // show until its next report, hours later. A STATUS that disagrees with the last report about the
+    // power gets the battery asked for, once the opener had time to report it by itself
+    void check_battery_(uint8_t status_byte1);
 
     // The only way a command goes out
     void queue_command(const Command& cmd);

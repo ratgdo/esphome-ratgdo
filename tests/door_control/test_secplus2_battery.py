@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import BATTERY_SETTLED_MS, Door
+from .door import BATTERY_REPORT_LAG_MS, BATTERY_SETTLED_MS, Door
 
 NO_BATTERY = 0x01
 BATTERY_CONNECTED = 0x02
@@ -139,3 +139,54 @@ def test_a_new_battery_is_connected(sp2: Door) -> None:
     sp2.battery(BATTERY_CONNECTED).wait(17850).battery(CHARGE_STARTED)
     sp2.wait(BATTERY_SETTLED_MS)
     assert shown(sp2) == ["NO_BATTERY", "BATTERY_CONNECTED", "CHARGING"], sp2.trace()
+
+
+ASKED = "GET_BATTERY nibble=5 byte1=0 byte2=0"
+
+
+def test_the_power_is_back_but_its_report_was_lost(sp2: Door) -> None:
+    """An opener's packets after 3 min on its battery: its one report as the power came back never
+    arrived, and On battery stayed."""
+    sp2.battery(FULL).battery(POWER_LOST).sp2_status("CLOSED", on_battery=True)
+    sp2.wait(10000)
+    m = sp2.mark()
+    sp2.sp2_status("CLOSED").wait(BATTERY_REPORT_LAG_MS - 1)
+    assert sp2.transmits(m, codes=False) == [], sp2.trace(m)
+    sp2.wait(1000)
+    assert sp2.transmits(m, codes=False) == [ASKED], sp2.trace(m)
+    sp2.battery(CHARGING).wait(BATTERY_SETTLED_MS)
+    assert shown(sp2, m) == ["CHARGING"], sp2.trace(m)
+
+
+def test_the_power_went_out_but_its_report_was_lost(sp2: Door) -> None:
+    sp2.battery(FULL)
+    m = sp2.mark()
+    sp2.sp2_status("CLOSED", on_battery=True).wait(BATTERY_REPORT_LAG_MS + 1000)
+    assert sp2.transmits(m, codes=False) == [ASKED], sp2.trace(m)
+
+
+@pytest.mark.parametrize(
+    ("value", "on_battery"),
+    [
+        pytest.param(FULL, False, id="full"),
+        pytest.param(CHARGING, False, id="charging"),
+        pytest.param(NO_BATTERY, False, id="no-battery"),
+        pytest.param(POWER_LOST, True, id="power-lost"),
+        pytest.param(ON_BATTERY, True, id="on-battery"),
+        pytest.param(LOW_BATTERY, True, id="low-battery"),
+    ],
+)
+def test_a_status_that_agrees_asks_nothing(
+    sp2: Door, value: int, on_battery: bool
+) -> None:
+    sp2.battery(value)
+    m = sp2.mark()
+    sp2.sp2_status("CLOSED", on_battery=on_battery).wait(10000)
+    assert sp2.transmits(m, codes=False) == [], sp2.trace(m)
+
+
+def test_an_opener_that_does_not_answer_is_asked_once_a_status(sp2: Door) -> None:
+    sp2.battery(ON_BATTERY)
+    m = sp2.mark()
+    sp2.sp2_status("CLOSED").wait(60000)
+    assert sp2.transmits(m, codes=False) == [ASKED], sp2.trace(m)

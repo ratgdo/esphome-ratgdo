@@ -751,12 +751,13 @@ class Door:
         lock: bool = False,
         obstructed: bool = False,
         learn: bool = False,
+        on_battery: bool = False,
     ) -> Door:
         """A Security+ 2.0 STATUS packet: door state in the nibble, the rest in byte1 and byte2.
 
         Byte1 bit 6 is 1 when the beam is clear (to_ObstructionState maps 0 to OBSTRUCTED).
         """
-        byte1 = int(not obstructed) << 6
+        byte1 = int(not obstructed) << 6 | int(on_battery) << 4
         byte2 = int(learn) << 5 | int(light) << 1 | int(lock)
         return self._call(
             self.lib.dc_sp2_status, self.state_names.index(state), byte1, byte2
@@ -1149,6 +1150,8 @@ TTC_RELAYED_QUERY_MS = 500
 TTC_ANSWER_DELAY_MS = 300
 # How long the opener reports Charging or no battery before it shows (Secplus2Door)
 BATTERY_SETTLED_MS = 120000
+# How long after a STATUS the opener's own battery report may take (Secplus2Door)
+BATTERY_REPORT_LAG_MS = 1000
 # How long after a beam break a STATUS packet may still say clear (Secplus2Door)
 BEAM_STATUS_LAG_MS = 10000
 # Counting taken from a countdown is read back this long after it or the check
@@ -1194,6 +1197,7 @@ SP2_CONSTANTS = {
     "TTC_CLOSING_ALERT": TTC_CLOSING_ALERT,
     "TTC_WALL_CONTROL_ACK": TTC_WALL_CONTROL_ACK,
     "TTC_RELAYED_QUERY_MS": TTC_RELAYED_QUERY_MS,
+    "BATTERY_REPORT_LAG_MS": BATTERY_REPORT_LAG_MS,
     "BATTERY_SETTLED_MS": BATTERY_SETTLED_MS,
     "BEAM_STATUS_LAG_MS": BEAM_STATUS_LAG_MS,
     "TTC_ANSWER_DELAY_MS": TTC_ANSWER_DELAY_MS,
