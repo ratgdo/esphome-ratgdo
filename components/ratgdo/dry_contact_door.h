@@ -3,7 +3,6 @@
 #ifdef PROTOCOL_DRYCONTACT
 
 #include "door_protocol.h"
-#include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 
