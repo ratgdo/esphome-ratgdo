@@ -169,6 +169,7 @@ namespace scheduler_ids {
         TIMEOUT_TTC_ANSWER, // Secplus2's deferred answer to the opener's auto close check
         TIMEOUT_TTC_COUNTING_CHECK, // Secplus2's read-back of Counting taken from a countdown
         TIMEOUT_BATTERY_SETTLED, // Secplus2's wait before the battery shows Charging or No battery
+        TIMEOUT_BATTERY_QUERY, // Secplus2's battery query when a STATUS says otherwise about the power
         TIMEOUT_BEAM_BROKEN, // Secplus2's check of a beam break that has not cleared
         TIMEOUT_COMMAND_RERUN, // DryContactDoor: a single-button Open or Close run again after a reversing press
         TIMEOUT_DRY_CONTACT_PRESS, // DryContactDoor: a press's release, then the gap before the next

@@ -35,6 +35,7 @@ struct Probe {
     static bool multi_press(auto&, DoorAction, DoorAction) { return false; }
     static bool move_press_reverses(auto&, float, float) { return false; }
     static bool stop_press_reversed(auto&, DoorState, DoorPending) { return false; }
+    static bool own_stop_ruled_out(auto&) { return false; }
     static bool turn_after_unanswered_stop(auto&, DoorPending) { return false; }
     static void direction_intended(auto&, int8_t) { }
     static void correction_dir_set(auto&, DoorPending) { }
@@ -86,6 +87,7 @@ REJECTS_MISSING(encoder_end_inferred);
 REJECTS_MISSING(multi_press);
 REJECTS_MISSING(move_press_reverses);
 REJECTS_MISSING(stop_press_reversed);
+REJECTS_MISSING(own_stop_ruled_out);
 REJECTS_MISSING(turn_after_unanswered_stop);
 REJECTS_MISSING(direction_intended);
 REJECTS_MISSING(correction_dir_set);
@@ -113,6 +115,7 @@ REJECTS(InferredNotVoid, "encoder_end_inferred() must return void", static bool 
 REJECTS(MultiPressNotBool, "multi_press() must return bool", static int multi_press(auto&, DoorAction, DoorAction) { return 0; });
 REJECTS(MovePressNotBool, "move_press_reverses() must return bool", static int move_press_reverses(auto&, float, float) { return 0; });
 REJECTS(StopPressNotBool, "stop_press_reversed() must return bool", static int stop_press_reversed(auto&, DoorState, DoorPending) { return 0; });
+REJECTS(OwnStopNotBool, "own_stop_ruled_out() must return bool", static int own_stop_ruled_out(auto&) { return 0; });
 REJECTS(TurnAfterStopNotBool, "turn_after_unanswered_stop() must return bool", static int turn_after_unanswered_stop(auto&, DoorPending) { return 0; });
 REJECTS(TogglePendingWrongResult, "toggle_pending() must return bool", static int toggle_pending(auto&) { return 0; });
 REJECTS(DirectionIntendedWrongResult, "direction_intended() must return void", static bool direction_intended(auto&, int8_t) { return false; });
@@ -131,6 +134,7 @@ REJECTS(CommandBlockedWrongArgs, "door_command_blocked() must take (Door&)", sta
 REJECTS(StateReceivedNoSource, "door_state_received() must take whether the state came from the opener", static DoorState door_state_received(auto&, DoorState) { return DoorState::UNKNOWN; });
 REJECTS(MultiPressNoPress, "multi_press() must take the press as well as the command", static bool multi_press(auto&, DoorAction) { return false; });
 REJECTS(StopPressNoNext, "stop_press_reversed() must take what waits behind the STOP", static bool stop_press_reversed(auto&, DoorState) { return false; });
+REJECTS(OwnStopExtraArg, "own_stop_ruled_out() must take only the door", static bool own_stop_ruled_out(auto&, DoorPending) { return false; });
 REJECTS(TurnAfterStopNoNext, "turn_after_unanswered_stop() must take what waits behind the STOP", static bool turn_after_unanswered_stop(auto&) { return false; });
 REJECTS(MovePressNoPosition, "move_press_reverses() must take the position as well as the delta", static bool move_press_reverses(auto&, float) { return false; });
 REJECTS(TogglePendingWrongArgs, "toggle_pending() must take (Door&)", static bool toggle_pending(auto&, DoorState) { return false; });
@@ -184,6 +188,7 @@ REJECTS(InferredNotStatic, "encoder_end_inferred() must be static", void encoder
 REJECTS(MultiPressNotStatic, "multi_press() must be static", bool multi_press(auto&, DoorAction, DoorAction) { return false; });
 REJECTS(MovePressNotStatic, "move_press_reverses() must be static", bool move_press_reverses(auto&, float, float) { return false; });
 REJECTS(StopPressNotStatic, "stop_press_reversed() must be static", bool stop_press_reversed(auto&, DoorState, DoorPending) { return false; });
+REJECTS(OwnStopNotStatic, "own_stop_ruled_out() must be static", bool own_stop_ruled_out(auto&) { return false; });
 REJECTS(TurnAfterStopNotStatic, "turn_after_unanswered_stop() must be static", bool turn_after_unanswered_stop(auto&, DoorPending) { return false; });
 REJECTS(TogglePendingNotStatic, "toggle_pending() must be static", bool toggle_pending(auto&) { return false; });
 REJECTS(DirectionIntendedNotStatic, "direction_intended() must be static", void direction_intended(auto&, int8_t) { });

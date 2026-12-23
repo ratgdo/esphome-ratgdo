@@ -841,13 +841,14 @@ def test_a_full_block_mid_hold_with_an_encoder_stays_obstructed(dc: Door) -> Non
 
 
 def test_a_reversal_from_a_beam_already_blocked_is_not_corrected(dc: Door) -> None:
-    """The beam is fully blocked (OBSTRUCTED) before a Close; the opener starts down, then
-    reverses for it. OBSTRUCTED never turns on during the close, yet the reversal is the opener's:
+    """The beam is fully blocked (OBSTRUCTED) just after a Close went out; the opener starts down,
+    then reverses for it. OBSTRUCTED never turns on during the close, yet the reversal is the opener's:
     no wrong-way STOP and second CLOSE go out while the beam is blocked."""
     dc.obstruction_sensor().calibrated(at=50)
     m = dc.mark()
-    dc.obstruction_checks(BLOCK * 50, RATE).obstruction_checks(250, 0, line_high=True)
-    dc.close().steps(4, -1, 300).wait(300).steps(4, +1, 150)
+    dc.obstruction_checks(BLOCK * 50, RATE).close()
+    dc.obstruction_checks(250, 0, line_high=True)
+    dc.steps(4, -1, 300).wait(300).steps(4, +1, 150)
     for _ in range(10):  # opening, the beam still blocked
         dc.obstruction_checks(150, 0, line_high=True).steps(1, +1)
     dc.soft_stop_steps(40, +1).wait(6000)
@@ -857,31 +858,33 @@ def test_a_reversal_from_a_beam_already_blocked_is_not_corrected(dc: Door) -> No
 
 
 def test_a_reversal_from_a_beam_already_blocked_cancels_a_moves_stop(dc: Door) -> None:
-    """A move to 39 % asked while the Close press holds goes out after it; the opener reverses for
-    the beam blocked before the Close, ahead of the move's deadline. The reversal cancels that
-    deadline, as when the beam breaks during the close: its STOP would halt the reversal, which
-    runs up to OPEN."""
-    dc.discrete_pins().durations(10, 10).obstruction_sensor().calibrated(at=50)
+    """The beam is blocked just after a move to 30 % went out, before the door reads CLOSING; the
+    opener reverses for it ahead of the move's deadline. The reversal cancels that deadline, as when
+    the beam breaks during the close: its STOP would halt the reversal, which runs up to OPEN."""
+    dc.durations(10, 10).obstruction_sensor().calibrated(at=50)
     m = dc.mark()
-    dc.obstruction_checks(BLOCK * 50, RATE).obstruction_checks(250, 0, line_high=True)
-    dc.close().wait(50).position(0.39)
-    dc.wait(50).steps(11, -1, 100).wait(20)  # 0.5 s before the move's deadline
+    dc.obstruction_checks(BLOCK * 50, RATE).position(0.3)
+    dc.obstruction_checks(250, 0, line_high=True)
+    dc.steps(11, -1, 100).wait(20)
     dc.steps(4, +1, 20).obstruction_checks(150, 0, line_high=True)
+    assert not dc.timer_pending("move_to_position"), dc.trace(m)
     dc.soft_stop_steps(57, +1).wait(6000)
-    assert dc.actions(m) == ["CLOSE", "CLOSE"], dc.trace(m)
+    assert dc.actions(m) == ["CLOSE"], dc.trace(m)
     assert dc.states(m) == ["CLOSING", "OPENING", "OPEN"], dc.trace(m)
 
 
 def test_a_reversal_before_the_door_reads_closing_cancels_a_moves_stop(
     dc: Door,
 ) -> None:
-    """The beam is blocked before a move to 20 %; the opener starts down and reverses within half a
+    """The beam is blocked just after a move to 20 % went out; the opener starts down and reverses within half a
     second, before the door reads CLOSING. The reversal cancels the move's deadline all the same:
     its STOP would halt the door, which runs up to OPEN."""
     dc.durations(10, 10).obstruction_sensor().calibrated(at=50)
     m = dc.mark()
-    dc.obstruction_checks(BLOCK * 50, RATE).obstruction_checks(250, 0, line_high=True)
-    dc.position(0.2).wait(100).steps(4, -1, 60).wait(60).steps(4, +1, 60)
+    dc.obstruction_checks(BLOCK * 50, RATE).position(0.2)
+    dc.obstruction_checks(250, 0, line_high=True)
+    dc.steps(4, -1, 60).wait(60).steps(4, +1, 60)
+    assert not dc.timer_pending("move_to_position"), dc.trace(m)
     dc.soft_stop_steps(50, +1).wait(6000)
     assert dc.actions(m) == ["CLOSE"], dc.trace(m)
     assert dc.states(m) == ["OPENING", "OPEN"], dc.trace(m)
@@ -895,8 +898,9 @@ def test_a_reversal_from_a_beam_already_blocked_holds_a_partial_blockage(
     restored, not learned as the sensor's rate."""
     dc.obstruction_sensor().calibrated(at=50)
     m = dc.mark()
-    dc.obstruction_checks(BLOCK * 50, RATE).obstruction_checks(250, 0, line_high=True)
-    dc.close().steps(4, -1, 300).wait(300).steps(4, +1, 150)
+    dc.obstruction_checks(BLOCK * 50, RATE).close()
+    dc.obstruction_checks(250, 0, line_high=True)
+    dc.steps(4, -1, 300).wait(300).steps(4, +1, 150)
     for _ in range(14):  # opening, the beam partly blocked for 2.1 s
         dc.obstruction_checks(150, 10).steps(1, +1)
     assert dc.obstructions(m) == ["CLEAR", "OBSTRUCTED"], dc.trace(m)

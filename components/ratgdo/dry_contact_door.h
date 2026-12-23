@@ -136,6 +136,10 @@ public:
         }
         return false;
     }
+    // A STOP of ratgdo's own goes only to a door that reads CLOSING while the beam is blocked: one that
+    // opens is left to open, also when the opener is only assumed to have reversed it
+    template <typename Door>
+    static bool own_stop_ruled_out(Door& door) { return press_ruled_out_(door, DoorAction::STOP, true); }
     // Kept for the correction below
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE direction_intended(Door& door, int8_t dir)
@@ -194,6 +198,13 @@ protected:
     static bool start_multi_press_(Door& door, DoorAction command, DoorAction press);
     template <typename Door>
     static void warn_press_reverses_move_(Door& door, float position);
+    // The door state, or with an encoder the way the door has started to go before the state shows it
+    template <typename Door>
+    static DoorState motion_(Door& door);
+    // Whether the blocked beam rules out the press about to go out: any that could close the door, and
+    // a STOP the user did not ask for (own_stop, or a command waits behind it) unless the door closes
+    template <typename Door>
+    static bool press_ruled_out_(Door& door, DoorAction action, bool own_stop = false);
     // The opener reversed the closing door for an obstruction
     template <typename Door>
     static void opener_reversed_(Door& door);
