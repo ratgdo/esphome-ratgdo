@@ -238,6 +238,33 @@ def test_a_wall_press_calls_off_a_move_to_position_with_an_encoder(dc: Door) -> 
     assert dc.pins(m) == [], dc.trace(m)
 
 
+def test_a_close_while_the_wall_button_is_held_is_ignored(dry: Door) -> None:
+    """The wall button holds the line: the opener cannot see ratgdo's press, so none goes out."""
+    dry.open_limit(True)
+    read(dry, True, 200)
+    m = dry.mark()
+    dry.close()
+    read(dry, True, 1000)
+    read(dry, False, 200)
+    dry.wait(12000)
+    assert dry.pins(m) == [], dry.trace(m)
+    assert dry.states(m) == [], dry.trace(m)
+
+
+def test_a_move_to_position_while_the_wall_button_is_held_is_ignored(dry: Door) -> None:
+    """No press goes out, and no move timer starts to send a Stop once the wall button is
+    released."""
+    dry.durations(10, 10).open_limit(True)
+    read(dry, True, 200)
+    m = dry.mark()
+    dry.position(0.5)
+    read(dry, True, 1000)
+    read(dry, False, 200)
+    dry.wait(12000)
+    assert dry.pins(m) == [], dry.trace(m)
+    assert dry.states(m) == [], dry.trace(m)
+
+
 def test_ratgdos_own_press_is_not_reported(dry: Door) -> None:
     dry.close_limit(True)
     m = dry.mark()
@@ -309,17 +336,3 @@ def test_a_pending_wall_press_is_discarded_when_ratgdo_transmits(dry: Door) -> N
     assert reports(dry, m) == []
     dry.wait(1).wall_button(True)
     assert reports(dry, m) == [PRESSED]
-
-
-def test_a_wall_press_released_during_ratgdos_press_is_reported_after(
-    dry: Door,
-) -> None:
-    dry.close_limit(True)
-    m = dry.mark()
-    read(dry, True, 200)
-    dry.open()
-    read(dry, True, PRESS_MS)
-    read(dry, False, PRESS_RELEASE_MS)
-    assert reports(dry, m) == [PRESSED]
-    read(dry, False, 200)
-    assert reports(dry, m) == [PRESSED, RELEASED]
