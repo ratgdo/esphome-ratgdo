@@ -76,7 +76,8 @@ enum class DoorPress : uint8_t {
 // The door command sequencing, door status, received command and wall panel emulation handling
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
-// Secplus1 on the device. The state still lives in Host, apart from the light settle state. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp;
+// Secplus1 on the device. The door, light and lock states live in Host; the light settle and door
+// press state is here. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp;
 // the obstruction sources' are in secplus1_obstruction_impl.h, compiled once in door_control.cpp.
 template <typename Host>
 class Secplus1Door : public SecplusSharedHooks {
@@ -96,10 +97,6 @@ public:
     // door_action() works out a Close's toggles itself
     static constexpr bool closes_without_sensors() { return true; }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-    // In door_press_sent_()
-    static constexpr bool REPORTS_PRESS_SENT = true;
-    // The STOP can wait for the last press's release, or for a quiet bus
-    static constexpr bool STOP_WAIT_FROM_SEND = true;
     // How long a press counts as unanswered. A moving door reports its state every 200 to 400 ms,
     // which leaves ample margin
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2000;
@@ -112,7 +109,8 @@ public:
         const auto& press = door.protocol_.press_out_;
         return press.unanswered() && press.sent_within(millis(), PRESS_ANSWER_WAIT_MS);
     }
-    // Then the newest report, also before a second one confirms it. None since a sync: the state shown
+    // The unanswered press's direction, else the newest report, confirmed or not. With no report yet,
+    // the state shown
     template <typename Door>
     static DoorState door_state_ahead(Door& door)
     {
@@ -193,11 +191,9 @@ public:
         }
     }
 
-    // Register a one-shot door state callback with automatic expiry. Opening from STOPPED chains
-    // two: the first (wait for CLOSING) toggles and registers the second (wait for STOPPED), whose
-    // expiry replaces the first's (same timeout ID). The callback runs before the expiry check so
-    // that a callback which registers the next one keeps its expiry; it is only cancelled when
-    // nothing new was queued.
+    // Run next once, on the next new state after the press just queued. It expires
+    // PRESS_ANSWER_WAIT_MS after that press goes out. next may queue another press and register
+    // what follows it
     void on_door_state(void (*next)(Secplus1Door&, DoorState));
 
 protected:
@@ -211,10 +207,6 @@ protected:
     void toggle_door(DoorAction action);
     // The door press goes out
     void door_press_sent_();
-    // DoorControl's timers for action start now
-    void door_command_sent_(DoorAction action);
-    // Where a press sends the door
-    DoorState press_direction_(DoorState from) const;
     // For on_door_state(): the next toggle of a sequence that has just stopped the door
     static void toggle_if_stopped_(Secplus1Door& door, DoorState s)
     {
@@ -222,20 +214,12 @@ protected:
             door.toggle_door(door.press_for_);
         }
     }
-    // For on_door_state(): what an Open's press from STOPPED did. A door that closes is stopped, which
-    // turns it on some openers, and sent back
-    static void open_if_closing_(Secplus1Door& door, DoorState s)
+    // For on_door_state(): what a press from STOPPED did. A door that goes the other way is stopped,
+    // which turns it on some openers, and sent back
+    static void turn_if_wrong_way_(Secplus1Door& door, DoorState s)
     {
-        if (s == DoorState::CLOSING) {
-            door.toggle_door(DoorAction::OPEN);
-            door.on_door_state(toggle_if_stopped_);
-        }
-    }
-    // For on_door_state(): the Close's press opened the door. Stop it, and close it
-    static void close_if_opening_(Secplus1Door& door, DoorState s)
-    {
-        if (opening_or_open(s)) {
-            door.toggle_door(DoorAction::CLOSE);
+        if (door.press_for_ == DoorAction::OPEN ? s == DoorState::CLOSING : opening_or_open(s)) {
+            door.toggle_door(door.press_for_);
             door.on_door_state(toggle_if_stopped_);
         }
     }
@@ -284,7 +268,7 @@ protected:
     DoorPress door_press_ { DoorPress::NONE };
     DoorAction press_for_ { DoorAction::UNKNOWN }; // the command door_press_ belongs to
     DoorAction waiting_ { DoorAction::UNKNOWN }; // the command wait_for_answer_() holds back
-    bool moved_down_ { false }; // the last move: from STOPPED a press sends the door back the other way
+    bool moved_down_ { false }; // the last move was down: from STOPPED a press opens the door
 };
 
 } // namespace esphome::ratgdo::secplus1

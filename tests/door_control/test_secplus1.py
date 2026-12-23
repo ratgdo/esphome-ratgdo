@@ -101,6 +101,28 @@ def test_close_right_after_a_stop_while_closing_keeps_the_stop_sequence(
     assert sp1.toggles(m) == 3, sp1.trace(m)
 
 
+def test_next_step_held_by_the_bus_keeps_the_sequence(sp1: Door) -> None:
+    """Each step waits for its own press's answer: the first press's wait ends while a busy bus holds
+    the second, and must not end the sequence."""
+    sp1.opener("STOPPED")
+    m = sp1.mark()
+    sp1.open().run(1900).status(0x04)
+    sp1.run(400, busy=True).run(300).opener("STOPPED").run(1000)
+    assert sp1.toggles(m) == 3, sp1.trace(m)
+
+
+def test_open_called_off_by_a_held_back_close_leaves_no_step_behind(
+    sp1_delay: Door,
+) -> None:
+    """The closing delay holds the Close, and the Open's press never goes out: a door closed from the
+    wall during the delay is left alone."""
+    sp1_delay.closing_delay(10).opener("STOPPED")
+    m = sp1_delay.mark()
+    sp1_delay.open().run(100, busy=True).close().run(3000)
+    sp1_delay.opener("CLOSING").run(2000)
+    assert "30" not in sp1_delay.sent(m), sp1_delay.trace(m)
+
+
 def test_stop_before_the_opens_first_report_stops_the_door(sp1: Door) -> None:
     """The door still reads STOPPED, but the Open's toggle is out. The Stop waits for what it did, and
     takes the place of the Open's later toggles: one more stops the door."""

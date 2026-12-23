@@ -171,7 +171,7 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
         this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
     }
     if constexpr (!protocol_t<Host>::STOP_WAIT_FROM_SEND) {
-        this->arm_pending_expiry_(); // else the protocol does as the STOP goes out
+        this->arm_pending_expiry_(); // else door_sent_() does
     }
 }
 
@@ -494,6 +494,11 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
 template <typename Host>
 void DoorControl<Host>::door_sent_(DoorAction action)
 {
+    if constexpr (protocol_t<Host>::STOP_WAIT_FROM_SEND) {
+        if (action == DoorAction::STOP && this->host_()->door_pending_ != DoorPending::NONE) {
+            this->arm_pending_expiry_();
+        }
+    }
     this->press_sent_(action);
     if (this->host_()->flags_.move_to_position) {
         this->host_()->flags_.move_to_position = false;

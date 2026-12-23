@@ -36,9 +36,6 @@ void Secplus2Door<Host>::door_press_sent(Door& door, DoorAction action, uint32_t
     // The opener's own state: a repeated STOPPED must not answer the press
     const DoorState reported = door.protocol_.door_flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED ? DoorState::STOPPED : *door.door_state;
     press.sent(press_direction_(action, headed), action == DoorAction::STOP && headed == DoorState::CLOSING, reported, now);
-    if (action == DoorAction::STOP && door.door_pending_ != DoorPending::NONE) {
-        door.arm_pending_expiry_(); // a busy line can hold the STOP: the wait runs from now
-    }
     if (press.stops_close()) {
         // An Open after this STOP may go out as a TOGGLE (door_press_due()): a lost report must not
         // leave CLOSING shown for a door that turned. Any report calls the read off
