@@ -312,6 +312,8 @@ ratgdo's own line inversion stays as it is).
   the line works.
 - `scripts/secplus1_door.py RATGDO FAKE SCENARIO OUT` runs one case and appends the timeline. Every
   status passes through `Door maybe <state>, awaiting confirm` before `Door state=<state>`.
+- A scenario that starts STOPPED first has the fake report OPENING: ratgdo has to see which way the door moved
+  last, since that decides what the next toggle does.
 - The run checks its own result against the table below: `END fake door=...` (exit 0) is a pass, `END FAIL` the
   wrong toggles or end state, `END incomplete` a run that proved nothing. A control from an older build is meant
   to end in `END FAIL` in the rows that say so.
@@ -325,8 +327,8 @@ ratgdo's own line inversion stays as it is).
 | `stop_while_closing` (a toggle reverses a closing door) | `Door action: STOP, door state: CLOSING`, a toggle (reverses), a toggle at OPENING; STOPPED |
 | `close_while_opening` | a toggle (STOPPED), a toggle at STOPPED; CLOSING, CLOSED |
 | `open_from_stopped_no_reply` | one toggle, then `Door state callback expired, clearing` about 2 s later, no second toggle |
-| `open_then_close_while_closing` (ratgdo/esphome-ratgdo#790; the fake reports the stopping toggle 0.5 s late, the Close comes while ratgdo reads CLOSING) | since ratgdo/esphome-ratgdo#792: `Dropping the rest of the previous toggle sequence`, 2 toggles, STOPPED. Before: a stale third toggle at STOPPED and the door opens |
-| `open_then_close_before_closing` (the Close goes out as the fake hears the first toggle; incomplete when ratgdo had already read CLOSING) | since ratgdo/esphome-ratgdo#972: 1 toggle, CLOSED. From ratgdo/esphome-ratgdo#792 until then: 2 toggles, STOPPED. Before: 4 toggles and the door goes OPENING |
+| `open_then_close_while_closing` (the fake reports the Open's second, stopping toggle 0.5 s late; the Close comes 0.1 s after that toggle, before ratgdo reads STOPPED) | since ratgdo/esphome-ratgdo#998: `Door action: STOP` for the Close, 5 toggles, CLOSED. From ratgdo/esphome-ratgdo#792 until then: 2 toggles, STOPPED. Before: a stale third toggle at STOPPED and the door opens |
+| `open_then_close_before_closing` (the Close goes out as the fake hears the first toggle; incomplete when ratgdo had already read CLOSING) | since ratgdo/esphome-ratgdo#972: 1 toggle, CLOSED; the Close logs `Dropping the rest of the previous toggle sequence` and no `Door action`. From ratgdo/esphome-ratgdo#792 until then: 2 toggles, STOPPED. Before: 4 toggles and the door goes OPENING |
 | `stop_then_close_while_closing` (a toggle reverses a closing door; the Close 0.3 s after the Stop's first toggle) | 3 toggles: reverse, stop at OPENING, the Close's toggle at STOPPED; then CLOSED |
 
 A case that needs a command inside a short window waits for an event, not the clock: a command delay of

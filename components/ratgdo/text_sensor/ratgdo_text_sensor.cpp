@@ -4,7 +4,7 @@
 namespace esphome::ratgdo {
 
 // The close time shown, 0 for none; one "Auto close at" sensor per build
-static uint32_t close_at_epoch = 0;
+static uint32_t close_at_epoch = 0; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 
 void publish_ttc_close_at(text_sensor::TextSensor* sensor, uint16_t countdown)
 {

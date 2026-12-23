@@ -63,7 +63,6 @@ public:
         return *this;
     }
 
-    T const* operator&() const { return &this->value_; }
     T const& operator*() const { return this->value_; }
 
     template <typename F>
@@ -110,7 +109,6 @@ public:
         return *this;
     }
 
-    T const* operator&() const { return &this->value_; }
     T const& operator*() const { return this->value_; }
 
     template <typename F>
@@ -147,7 +145,6 @@ public:
         return *this;
     }
 
-    T const* operator&() const { return &this->value_; }
     T const& operator*() const { return this->value_; }
 
 private:
@@ -173,7 +170,6 @@ public:
         return *this;
     }
 
-    T const* operator&() const { return &this->value_; }
     T const& operator*() const { return this->value_; }
 
     template <typename F>

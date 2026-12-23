@@ -25,7 +25,7 @@ public:
 private:
     static constexpr uint32_t DRAIN_MS = 100; // debounces the encoder signals
 
-    static void IRAM_ATTR HOT isr_(EncoderInput* arg);
+    static void isr_(EncoderInput* arg);
 
     volatile int16_t delta_ { 0 };
     volatile uint8_t prev_state_ { 0 };
