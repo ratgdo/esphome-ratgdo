@@ -46,8 +46,6 @@ public:
 
     void sync();
 
-    void lock_action(LockAction action);
-
     // methods not used by secplus1
     void set_discrete_open_pin(InternalGPIOPin* pin) { }
     void set_discrete_close_pin(InternalGPIOPin* pin) { }
