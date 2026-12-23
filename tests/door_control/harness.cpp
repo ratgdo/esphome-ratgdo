@@ -39,7 +39,6 @@
 #include "esphome/core/log.h"
 #include "esphome/core/preferences.h"
 
-#include "callbacks.h"
 #include "door_control.h"
 #include "door_protocol.h"
 #include "encoder_input.h"
@@ -116,7 +115,6 @@ namespace ratgdo {
 
     void log_observer_overflow() { event("log E observer overflow"); }
     void log_multiple_subscribers() { event("log E multiple subscribers"); }
-    void log_once_callbacks_overflow(uint8_t max) { event("log E once callbacks overflow (max %u)", max); }
 
     ESPHOME_LOG_TAG(TAG, "ratgdo");
 
@@ -227,7 +225,6 @@ namespace ratgdo {
 
         FakeHost* host { nullptr };
         FakeHost* ratgdo_ { nullptr };
-        OnceCallbacks<void(DoorState)> on_door_state_;
         DoorState door_state { DoorState::UNKNOWN };
         DoorState maybe_door_state { DoorState::UNKNOWN };
         LightState light_state { LightState::UNKNOWN };

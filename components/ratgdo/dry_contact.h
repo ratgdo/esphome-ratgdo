@@ -7,7 +7,6 @@
 #include "esphome/core/gpio.h"
 #include "esphome/core/optional.h"
 
-#include "callbacks.h"
 #include "common.h"
 #include "dry_contact_door.h"
 #include "observable.h"
