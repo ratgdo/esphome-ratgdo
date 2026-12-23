@@ -75,3 +75,32 @@ def test_lock_release_due_exactly_at_the_rollover_waits_its_time(sp1: Door) -> N
     m = sp1.mark()
     sp1.toggle_lock().run(5000)
     assert _sent(sp1, m, start) == [(0, LOCK_PRESS), (3500, LOCK_RELEASE)], sp1.trace(m)
+
+
+@pytest.mark.parametrize("before_rollover", [200, 400])
+def test_second_door_press_waits_for_the_release_across_the_rollover(
+    sp1: Door, before_rollover: int
+) -> None:
+    """The clock wraps while the second press waits: it still goes out after the first one's
+    release, not at once and not a full clock turn later."""
+    start = ROLLOVER - before_rollover
+    sp1.set_now(start)
+    m = sp1.mark()
+    sp1.toggle().run(100).toggle().run(3000)
+    door = [(t, b) for t, b in _sent(sp1, m, start) if b != QUERY_DOOR_STATUS]
+    assert [b for _, b in door] == [DOOR_PRESS, DOOR_RELEASE] * 2, sp1.trace(m)
+    assert [t for t, _ in door[:3]] == [0, 500, 701], sp1.trace(m)
+
+
+def test_second_lock_press_waits_for_the_release_across_the_rollover(sp1: Door) -> None:
+    """As above for the lock, whose release comes 3.5 s after the press."""
+    start = ROLLOVER - 2000
+    sp1.set_now(start)
+    m = sp1.mark()
+    sp1.toggle_lock().run(300).toggle_lock().run(9000)
+    assert _sent(sp1, m, start) == [
+        (0, LOCK_PRESS),
+        (3500, LOCK_RELEASE),
+        (3701, LOCK_PRESS),
+        (7201, LOCK_RELEASE),
+    ], sp1.trace(m)

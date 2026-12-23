@@ -46,8 +46,6 @@ public:
 
     void sync();
 
-    void lock_action(LockAction action);
-
     // methods not used by secplus1
     void set_discrete_open_pin(InternalGPIOPin* pin) { }
     void set_discrete_close_pin(InternalGPIOPin* pin) { }
@@ -65,7 +63,8 @@ protected:
         uint8_t wall_panel_starting : 1;
         uint8_t is_0x37_panel : 1;
         uint8_t rx_reading_msg : 1;
-        uint8_t reserved : 4; // Reserved for future use
+        uint8_t held : 3; // presses out whose release is not: Secplus1Transmit::held_bit_()
+        uint8_t reserved : 1; // Reserved for future use
     } flags_ { 0 };
 
     RATGDOComponent* ratgdo_;
