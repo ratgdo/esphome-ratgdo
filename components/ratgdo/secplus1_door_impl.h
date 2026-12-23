@@ -237,7 +237,9 @@ void Secplus1Door<Host>::light_action(LightAction action)
 {
     ESP_LOG1(TAG, "Light action: %s", LOG_STR_ARG(LightAction_to_string(action)));
     LightState& state = this->host_()->light_state;
-    if (action != LightAction::TOGGLE && (action != LightAction::ON || state != LightState::OFF) && (action != LightAction::OFF || state != LightState::ON)) {
+    const bool toggles = action == LightAction::TOGGLE || (action == LightAction::ON && state == LightState::OFF)
+        || (action == LightAction::OFF && state == LightState::ON);
+    if (!toggles) {
         return;
     }
     state = light_state_toggle(state);
