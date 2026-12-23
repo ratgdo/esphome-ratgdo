@@ -543,6 +543,23 @@ def test_position_move_after_a_command_stops_there(
     assert shown == pytest.approx(target, abs=0.1), stopped.sp1.trace(stopped.mark)
 
 
+@pytest.mark.parametrize(
+    "held", [Door.stop, lambda door: door.position(0.5)], ids=["stop", "position"]
+)
+def test_open_replaces_a_command_held_for_the_answer(sp1: Door, model, held) -> None:
+    """Neither the held command nor a timer of it may touch the move that the first Open started."""
+    sp1.durations(12, 12)
+    opener = _opener(sp1, model, "closed")
+    sp1.open()
+    opener.run(100)
+    opener.expect("OPENING", "CLOSED", presses=1)
+    held(sp1)
+    opener.run(50)
+    sp1.open()
+    opener.ends("OPEN")
+    assert opener.presses == 1, sp1.trace(opener.mark)
+
+
 def test_position_move_behind_an_ignored_press_goes_out_after_the_wait(
     sp1: Door,
 ) -> None:
