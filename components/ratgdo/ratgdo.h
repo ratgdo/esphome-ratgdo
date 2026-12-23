@@ -102,14 +102,14 @@ class UARTComponent;
 namespace esphome::ratgdo {
 
 class RATGDOComponent;
-typedef Parented<RATGDOComponent> RATGDOClient;
+using RATGDOClient = Parented<RATGDOComponent>;
 
 struct RATGDOStore {
     volatile uint32_t obstruction_low_count = 0; // count obstruction low pulses
 
     static void IRAM_ATTR HOT isr_obstruction(RATGDOStore* arg)
     {
-        arg->obstruction_low_count++;
+        arg->obstruction_low_count = arg->obstruction_low_count + 1;
     }
 };
 
@@ -241,7 +241,7 @@ public:
     single_observable<ManuallyOperatedState, RATGDO_MANUALLY_OPERATED_OBSERVED> manually_operated_state { ManuallyOperatedState::NO };
 #endif
 
-    unsigned long door_start_moving { 0 };
+    uint32_t door_start_moving { 0 };
     float door_start_position { DOOR_POSITION_UNKNOWN };
     float door_move_delta { DOOR_DELTA_UNKNOWN };
     uint16_t position_sync_remaining_ { 0 };
@@ -292,19 +292,19 @@ public:
 
     // received(DoorState) and the door commands are in DoorControl, the encoder handling in DoorEncoder
     using DoorControl<RATGDOComponent>::received;
-    void received(const LightState light_state);
-    void received(const LockState lock_state);
-    void received(const LightAction light_action);
-    void received(const MotorState motor_state);
-    void received(const ButtonState button_state);
-    void received(const MotionState motion_state);
-    void received(const LearnState light_state);
-    void received(const Openings openings);
-    void received(const TtcState ttc_state);
-    void received(const TtcLimit limit);
-    void received(const TtcCountdown countdown);
-    void received(const PairedDeviceCount pdc);
-    void received(const BatteryState battery_state);
+    void received(LightState light_state);
+    void received(LockState lock_state);
+    void received(LightAction light_action);
+    void received(MotorState motor_state);
+    void received(ButtonState button_state);
+    void received(MotionState motion_state);
+    void received(LearnState learn_state);
+    void received(Openings openings);
+    void received(TtcState state);
+    void received(TtcLimit limit);
+    void received(TtcCountdown countdown);
+    void received(PairedDeviceCount pdc);
+    void received(BatteryState battery_state);
 
     // door
 #ifdef RATGDO_USE_CLOSING_DELAY

@@ -46,8 +46,8 @@ template <typename Host>
 class DoorControl : public DoorEncoder<Host> {
 public:
     // A door state from the opener, or (from_opener false) one the encoder count shows
-    void received(const DoorState door_state, bool from_opener = true);
-    void set_resolved_door_state(const DoorState door_state);
+    void received(DoorState reported, bool from_opener = true);
+    void set_resolved_door_state(DoorState door_state);
     // The cover's saved position at boot
     void door_position_restored(float position)
     {
@@ -66,7 +66,7 @@ public:
     void cancel_position_sync_callbacks();
 
     // An obstruction state the opener reported: shown only until the beam pin is detected
-    void received(const ObstructionState obstruction_state);
+    void received(ObstructionState obstruction_state);
     // A beam pin reading; a clear one (pulses) shows the sensor is wired
     void pin_obstruction(bool obstructed);
     // One obstruction check from obstruction_loop() at now: pulses counted over elapsed_ms, awake when
