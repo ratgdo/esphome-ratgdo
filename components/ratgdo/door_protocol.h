@@ -99,8 +99,8 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // (Secplus2Door::door_press_due()); otherwise close_action_() picks it before it is sent
     requires std::same_as<decltype(T::CLOSE_FALLBACK_AS_SENT), const bool>;
     typename std::bool_constant<T::CLOSE_FALLBACK_AS_SENT>;
-    // The protocol calls door_sent_() for each press as it goes out, and with pressed false for a
-    // command that takes none; otherwise DoorControl takes a press as sent once queued
+    // The protocol calls door_sent_() for each press as it goes out (Security+ 1.0 also with pressed
+    // false, for a command that takes none); otherwise DoorControl takes a press as sent once queued
     requires std::same_as<decltype(T::REPORTS_PRESS_SENT), const bool>;
     typename std::bool_constant<T::REPORTS_PRESS_SENT>;
     // The wait behind a STOP starts when the STOP goes out (door_sent_()), and at its end a report at
