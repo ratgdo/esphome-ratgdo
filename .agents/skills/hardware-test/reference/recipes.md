@@ -301,6 +301,20 @@ the fake pulses, and that a build without the fake reports the input as absent.
   hand in the beam reads obstructed within about 0.1 s and clear about 0.1 s after it is taken away
   (ratgdo/esphome-ratgdo#645), and the opener turns its own light on when the beam breaks.
 
+## Lost reports
+
+A Security+ 2.0 opener sends a door state once as it changes, and then only about every 5 minutes. A report can
+get lost: a real opener's battery report was, next to a query from ratgdo. Lose one on purpose in any PR that
+touches the door state:
+
+- Leave out one report per row: OPENING, CLOSING, the end, or the STOPPED. On the fake below, `set_auto(false)`
+  and a `play` without that state.
+- Cut the frame short instead, 13 of its 19 bytes, so that ratgdo starts to read a packet that never ends. The
+  fake needs an action of its own for this.
+- After every row compare the fake door's real position with the state and position ratgdo shows. "Half open but
+  shown CLOSED" is a check of its own. Run the rows on `main` too, so that a fault it already has is not
+  counted against the PR.
+
 ## Security+ 1.0 with a fake opener
 
 A spare ESP32 plays the opener on the real 1200 baud 8E1 line, so the Security+ 1.0 door logic runs
@@ -564,7 +578,24 @@ Limits against a real opener:
 - The door's timings are fixed averages; a real opener varies its query answers by 0.1 to 0.6 s.
 - The driver injects the encoder steps, not the fake's door, so their timing against the opener's reports
   is scripted. No soft stop at the bottom unless the case adds one.
-- No wall panel, no light, motion or obstruction reports from the fake, no learn or pairing.
+- No wall panel, no light, motion, battery or obstruction reports from the fake, no learn or pairing.
+
+### Battery and beam reports
+
+`templates/secplus2_fake_opener.yaml` sends no BATTERY_STATUS (0x09d) and no OBST_1 (0x084), and its STATUS byte1
+is always 0x40, so rows for these need an action of their own. The values and what ratgdo makes of them are in
+`BatteryState` (`ratgdo_state.h`) and above `beam_received()` and `battery_received()` (`secplus2_door.h`). Replay
+the order real openers send them in, not only the values:
+
+| Event | Packets, with the seconds after the first |
+|---|---|
+| Beam broken for about 1 s | OBST_1 byte2 08, OBST_2, STATUS still clear (byte1 0x60); as it clears OBST_1 00, OBST_2, STATUS 0x60 |
+| Beam held broken | OBST_1 08; TTC_STATE byte1 0e at 3.8; OBST_1 01 at 4.2; STATUS with bit 6 off at 4.4; OBST_1 00 as it clears |
+| Power cut, full battery (LiftMaster 8550) | STATUS byte1 0x70; BATTERY_STATUS byte1 05 at 0.17 |
+| Power back (the same opener) | STATUS byte1 0x20; the battery report was lost, and the next one came 12 min 40 s later |
+
+STATUS byte1 bit 4 (0x10) was set on battery (0x70, 0x30) and clear on mains (0x60, 0x20) on the 8550. ratgdo
+does not read it. Each OBST_1 is sent once, so lose the clearing one in a row too.
 
 ### Auto close (TTC) on the fake opener
 
