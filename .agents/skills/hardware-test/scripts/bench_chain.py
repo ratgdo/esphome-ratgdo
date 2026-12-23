@@ -61,10 +61,10 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def stop_group(group: int, how: signal.Signals) -> None:
-    # macOS refuses with a PermissionError when all that is left of the group has ended
+def stop_group(group: int, sig: signal.Signals) -> None:
+    # macOS raises PermissionError when only ended, unreaped processes are left in the group
     with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(group, how)
+        os.killpg(group, sig)
 
 
 @contextlib.contextmanager
