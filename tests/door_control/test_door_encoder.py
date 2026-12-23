@@ -174,6 +174,20 @@ def test_closing_repeated_after_a_close_leaves_the_door_closed(door: Door) -> No
     assert door.state == "CLOSED", door.trace(m)
 
 
+@pytest.mark.parametrize(
+    ("at", "end", "further"), [(0, "CLOSED", "CLOSING"), (100, "OPEN", "OPENING")]
+)
+def test_a_move_further_in_security_1_polls_leaves_the_door_at_the_end(
+    sp1_enc: Door, at: int, end: str, further: str
+) -> None:
+    """The same from the status bytes, which take two polls alike to count."""
+    sp1_enc.calibrated(at=at).opener(end).wait(MAX_WAIT_MS)
+    m = sp1_enc.mark()
+    for _ in range(6):
+        sp1_enc.opener(further).wait(1300)
+    assert sp1_enc.state == end, sp1_enc.trace(m)
+
+
 @boards(OPENER_REPORTS)
 @pytest.mark.parametrize("case", END_STEPS)
 def test_a_move_past_the_end_is_dropped_before_the_encoder_counts_as_stopped(
