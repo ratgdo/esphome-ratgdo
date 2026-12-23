@@ -47,8 +47,8 @@ public:
     void set_open_limit(bool state) { this->set_limit_(true, state); }
     void set_close_limit(bool state) { this->set_limit_(false, state); }
     void send_door_state();
-    // Each loop: reads the wall button on the control line and reports it once debounced; it changes
-    // no door state and sends nothing
+    // Each loop: reads the wall button on the control line and reports it once debounced; a press
+    // changes the door state as a press of its single button (wall_button_pressed_()) and sends nothing
     void read_wall_button(uint32_t now);
     // Against the learned pulse rate, see dry_contact_door_impl.h
     bool beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake);

@@ -154,9 +154,6 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
     return true;
 }
 
-// A command waiting for a stop or to run again, a press waiting for the one before it, a move's STOP
-// or a wrong-way correction would halt the reversal: all are called off. The press that holds the
-// line still releases. Starts the beam break hold (beam_break())
 // A wall button press is a press of the opener's single button from outside ratgdo, the newest
 // press: what ratgdo had queued is called off as a Toggle calls it off (door_toggle()). With an
 // encoder, the encoder sees where the door goes; without one, the press is recorded as ratgdo's own
@@ -174,6 +171,9 @@ void DryContactDoor<Host>::wall_button_pressed_(Door& door)
     }
 }
 
+// A command waiting for a stop or to run again, a press waiting for the one before it, a move's STOP
+// or a wrong-way correction would halt the reversal: all are called off. The press that holds the
+// line still releases. Starts the beam break hold (beam_break())
 template <typename Host>
 template <typename Door>
 void DryContactDoor<Host>::opener_reversed_(Door& door)
