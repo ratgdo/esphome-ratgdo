@@ -39,10 +39,12 @@ void DryContactDoor<Host>::read_wall_button(uint32_t now)
 
     auto* parent = this->parent_();
     // The receive transistor inverts the control line: high while a button shorts it.
-    // UNKNOWN reads as released until a real press is seen, as the Button entity starts off.
+    // A line with no voltage, as with nothing wired to it, reads high too: no press counts until the
+    // line was idle once (button_state no longer UNKNOWN).
     // received() stores button_state at once; only the entity's publishing is deferred.
-    const bool state = parent->input_gdo_pin_->digital_read();
-    if (state == (*parent->button_state == ButtonState::PRESSED)) {
+    const ButtonState state = parent->input_gdo_pin_->digital_read() ? ButtonState::PRESSED : ButtonState::RELEASED;
+    const ButtonState reported = *parent->button_state;
+    if (state == reported || (state == ButtonState::PRESSED && reported == ButtonState::UNKNOWN)) {
         parent->flags_.wall_button_pending = false;
         return;
     }
@@ -54,7 +56,7 @@ void DryContactDoor<Host>::read_wall_button(uint32_t now)
     }
     if (static_cast<uint16_t>(now - parent->wall_button_ms_) >= WALL_BUTTON_DEBOUNCE_MS) {
         parent->flags_.wall_button_pending = false;
-        parent->received(state ? ButtonState::PRESSED : ButtonState::RELEASED);
+        parent->received(state);
     }
 }
 
