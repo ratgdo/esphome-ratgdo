@@ -400,7 +400,7 @@ each answered as the opener answers. On from before ratgdo boots, ratgdo finds i
 states. After a power cut an 889LM can take from 30 s to several minutes to boot (its battery charges
 first; ratgdo/esphome-ratgdo#235, #272, #311), so turning it on 40 s or more after ratgdo boots
 tests the handover: ratgdo logs `Wall panel detected` and stops emulating within a few seconds (with
-`force_emulate` it goes on). The fake logs each of the panel's answered 0x38 polls
+`emulate_wall_panel: always` it goes on; with `never` it sent no polls before, and logs nothing). The fake logs each of the panel's answered 0x38 polls
 as `panel 0x38 -> door 0x05` as it sends them, so `secplus1_door.py` accepts them in place of ratgdo's
 own queries only when ratgdo also logged a decoded `Door state=`; the door scenarios then run with
 this panel on.

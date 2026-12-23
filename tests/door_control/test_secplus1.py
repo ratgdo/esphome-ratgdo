@@ -428,7 +428,7 @@ def test_wall_panel_emulation_starts_when_no_panel_shows_up(sp1: Door) -> None:
 
 
 def test_forced_wall_panel_emulation_skips_the_search(sp1_forced: Door) -> None:
-    """force_emulate starts emulating at once instead of after the 35 s search."""
+    """emulate_wall_panel: always starts emulating at once instead of after the 35 s search."""
     m = sp1_forced.mark()
     sp1_forced.start_wall_panel_search()
     assert sp1_forced.emulating
@@ -1088,10 +1088,26 @@ def test_forced_emulation_ignores_a_start_byte(sp1_forced: Door) -> None:
 
 
 def test_forced_emulation_ignores_other_polls(sp1_forced: Door) -> None:
-    """force_emulate says there is no wall panel."""
+    """emulate_wall_panel: always says there is no wall panel."""
     sp1_forced.start_wall_panel_search().wait(4000)
     _bus(sp1_forced, 10000, panel=True)
     assert sp1_forced.emulating
+
+
+def test_never_emulates_without_a_panel(sp1_never: Door) -> None:
+    m = sp1_never.mark()
+    sp1_never.start_wall_panel_search().wait(120000)
+    sp1_never.start_wall_panel_search().wait(120000)
+    assert not sp1_never.emulating
+    assert sp1_never.sent(m) == [], sp1_never.trace(m)
+
+
+def test_never_emulating_works_with_a_panel(sp1_never: Door) -> None:
+    sp1_never.start_wall_panel_search()
+    _bus(sp1_never, 6000, panel=True)
+    m = sp1_never.mark()
+    sp1_never.open().run(1000)
+    assert sp1_never.sent(m).count("30") == 1, sp1_never.trace(m)
 
 
 def _obstruction_polls(sp1: Door, mark: int) -> list[int]:
