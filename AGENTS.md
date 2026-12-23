@@ -115,6 +115,7 @@ Useful entry points:
 | `scripts/set_release_version.py`                | puts the release number into the board YAMLs for the web installer's firmware (main branch builds only) |
 | `scripts/release_notes.py`                      | writes each release's notes from the pull requests merged since the last one; the PR's label or the files it changed pick the section |
 | `scripts/label_pull_request.py`                 | labels a PR with the type of change ticked in its description (`.github/workflows/pr-type-label.yml`) |
+| `scripts/clang_tidy.py`                         | runs clang-tidy on the component as one board's finished build compiles it; CI runs it for a board of each protocol, with and without an encoder |
 | `tests/`                                        | pytest suite (currently covers `scripts/`; expand it when adding new Python tools)  |
 | `.github/workflows/build.yml`                   | runs pytest, then builds every board YAML via `ratgdo/esphome-build-action`         |
 
@@ -442,6 +443,19 @@ The repo uses `pre-commit` (see `.pre-commit-config.yaml`):
   C++ — let clang-format do it.
 - Plus `trailing-whitespace`, `end-of-file-fixer`,
   `check-added-large-files`.
+
+**clang-tidy** runs in CI (`clang-tidy` jobs in `build.yml`) with
+ESPHome's checks (`.clang-tidy`), and every finding fails the job. To
+run it locally, compile a board that uses the component from your
+checkout, then check that build:
+
+```bash
+esphome compile <board>.yaml
+python3 scripts/clang_tidy.py .esphome/build/<name>
+```
+
+Fix what it finds; use `// NOLINT(<check>)` only for code that is
+meant to be that way.
 
 Install once with `pre-commit install` so the hooks run on
 every commit. The `[pre-commit.ci]` bot PRs you see in the log
