@@ -598,8 +598,8 @@ the order real openers send them in, not only the values:
 | Power cut, full battery (LiftMaster 8550) | STATUS byte1 0x70; BATTERY_STATUS byte1 05 at 0.17 |
 | Power back (the same opener) | STATUS byte1 0x20; the battery report was lost, and the next one came 12 min 40 s later |
 
-STATUS byte1 bit 4 (0x10) was set on battery (0x70, 0x30) and clear on mains (0x60, 0x20) on the 8550. ratgdo
-does not read it. Each OBST_1 is sent once, so lose the clearing one in a row too.
+STATUS byte1 bit 4 (0x10) was set on battery (0x70, 0x30) and clear on mains (0x60, 0x20) on the 8550. Each
+OBST_1 is sent once, so lose the clearing one in a row too.
 
 ### Auto close (TTC) on the fake opener
 
