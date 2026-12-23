@@ -619,6 +619,9 @@ namespace ratgdo {
 #ifdef PROTOCOL_DRYCONTACT
             uint8_t wall_button_pending : 1;
 #endif
+#ifdef RATGDO_USE_ENCODER
+            uint8_t dropped_past_end : 2;
+#endif
         } flags_ { 0 };
 
 #ifdef RATGDO_USE_ENCODER
