@@ -163,6 +163,28 @@ def test_open_just_above_the_floor_opens_a_door_that_closed_first(sp1: Door) -> 
     assert sp1.sent(m).count("30") == 2, sp1.trace(m)
 
 
+def test_close_after_an_ignored_one_still_closes_the_door(sp1: Door) -> None:
+    """The door stopped on its way down and did not move since, so the second Close's press opens it:
+    it is stopped and closed."""
+    sp1.opener("CLOSING").opener("STOPPED")
+    sp1.close().run(3000)
+    m = sp1.mark()
+    sp1.close().run(300).opener("OPENING").run(600).opener("STOPPED").run(1000)
+    assert sp1.sent(m).count("30") == 3, sp1.trace(m)
+
+
+def test_held_stop_does_not_end_the_close_behind_it(sp1: Door) -> None:
+    """The opener ignored the Open. The Close's STOP waits for its answer, and the Close goes out on a
+    report at rest before that wait ends: the STOP must not go out into the Close's move."""
+    sp1.opener("CLOSING").opener("STOPPED")
+    sp1.open().run(1900).close().run(200)
+    m = sp1.mark()
+    sp1.opener("STOPPED").run(300)
+    assert sp1.sent(m).count("30") == 1, sp1.trace(m)
+    sp1.opener("CLOSING").run(5000)
+    assert sp1.sent(m).count("30") == 1, sp1.trace(m)
+
+
 def test_repeated_open_leaves_a_door_someone_stopped(sp1: Door) -> None:
     m = _predicted_wrong(sp1)
     sp1.open().run(300).opener("OPENING").run(300).opener("STOPPED").run(3000)

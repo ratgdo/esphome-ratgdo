@@ -22,7 +22,7 @@ void Secplus1Door<Host>::set_door_state_expiry()
 {
     this->parent_()->set_timeout(TIMEOUT_DOOR_STATE_EXPIRY, PRESS_ANSWER_WAIT_MS, [this]() {
         ESP_LOGW(TAG, "Door state callback expired, clearing");
-        this->press_out_.answered(); // no answer comes any more
+        this->press_ignored_();
         this->host_()->on_door_state_.trigger(DoorState::UNKNOWN);
         this->run_waiting_();
     });
@@ -132,6 +132,10 @@ void Secplus1Door<Host>::door_action(DoorAction action)
 {
     if (action == DoorAction::UNKNOWN) {
         return;
+    }
+    this->stop_waiting_(); // DoorControl can send what waited behind a STOP held here
+    if (!press_unanswered(*this->parent_())) {
+        this->press_ignored_();
     }
     // The newest report, also before a second one confirms it; none since a sync
     const DoorState state = this->host_()->door_state == DoorState::UNKNOWN ? DoorState::UNKNOWN : this->host_()->maybe_door_state;
@@ -247,6 +251,16 @@ void Secplus1Door<Host>::toggle_door(DoorAction action)
     if (!this->host_()->flags_.is_0x37_panel) {
         this->host_()->enqueue_transmit(CommandType::QUERY_DOOR_STATUS, millis() + 600);
     }
+}
+
+// No answer to the last press comes any more: the door did not move, and its last move is the one before
+template <typename Host>
+void Secplus1Door<Host>::press_ignored_()
+{
+    if (this->press_out_.unanswered() && this->host_()->maybe_door_state == DoorState::STOPPED && state_moving(this->press_out_.direction())) {
+        this->moved_down_ = !this->moved_down_;
+    }
+    this->press_out_.answered();
 }
 
 template <typename Host>
