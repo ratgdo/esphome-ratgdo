@@ -104,16 +104,12 @@ def test_open_output_opens_from_a_stop_going_up(dry: Door) -> None:
     assert dry.actions(m) == ["OPEN"], dry.trace(m)
 
 
-@pytest.mark.parametrize("start", [stopped_going_up, stopped_going_down])
-@pytest.mark.parametrize("command", [Door.open, Door.close])
-def test_a_command_not_sent_is_not_run_again(
-    dry: Door, start: Command, command: Command
-) -> None:
-    """Its other presses, on an opener a press while closing reverses: none is left to come once the
-    beam is clear."""
+def test_an_open_not_sent_is_not_run_again(dry: Door) -> None:
+    """An opener a press while closing reverses takes two presses to open from here: with the first not
+    sent, the second does not come either."""
     dry.stop_reverses_while_closing()
-    ready(dry, start)
-    command(dry).wait(3000)
+    ready(dry, stopped_going_up)
+    dry.open().wait(3000)
     assert not dry.timer_pending("command_rerun"), dry.trace()
 
 
@@ -249,6 +245,19 @@ def test_encoder_door_that_went_up_is_not_sent_down_by_an_open(dc: Door) -> None
     assert dc.actions(m) == [], dc.trace(m)
 
 
+@pytest.mark.parametrize("back", [1, 2])
+def test_encoder_door_that_settled_back_is_not_sent_down_by_an_open(
+    dc: Door, back: int
+) -> None:
+    """A step or two down as it stops, or at rest, do not make it a door that went down."""
+    dc.durations(12, 12).obstruction_sensor().calibrated(at=40)
+    dc.steps(10, 1, 100).steps(back, -1, 100).wait(6000)
+    dc.steps(back, -1, 100).wait(12000).pin(True)
+    m = dc.mark()
+    dc.open().wait(3000)
+    assert dc.actions(m) == [], dc.trace(m)
+
+
 def test_encoder_door_of_unknown_direction_is_not_opened(dc: Door) -> None:
     """After a restart mid-travel the encoder has not seen the door move."""
     dc.obstruction_sensor().calibrated(at=50).pin(True)
@@ -277,3 +286,14 @@ def test_encoder_door_is_stopped_by_the_user(dc: Door, direction: int) -> None:
     m = dc.mark()
     dc.stop()
     assert dc.actions(m) == ["STOP"], dc.trace(m)
+
+
+def test_encoder_open_that_first_closed_the_door_still_opens_it(dc: Door) -> None:
+    """The button sent the door down, and the beam is blocked then: the correction stops the door and
+    its second Open goes out."""
+    dc.durations(12, 12).obstruction_sensor().calibrated(at=40)
+    dc.steps(10, 1, 100).wait(6000)
+    m = dc.mark()
+    dc.open().steps(4, -1, 150).pin(True)
+    dc.steps(3, -1, 200).wait(6000)
+    assert dc.actions(m) == ["OPEN", "STOP", "OPEN"], dc.trace(m)

@@ -53,7 +53,7 @@ DoorState DryContactDoor<Host>::motion_(Door& door)
     const DoorState state = *door.door_state;
     if constexpr (ENCODER_FITTED) {
         if (!state_moving(state) && door.moving_(state)) {
-            return door.encoder_.last_opening() ? DoorState::OPENING : DoorState::CLOSING;
+            return door.encoder_.opening() ? DoorState::OPENING : DoorState::CLOSING;
         }
     }
     return state;
@@ -61,50 +61,39 @@ DoorState DryContactDoor<Host>::motion_(Door& door)
 
 template <typename Host>
 template <typename Door>
-bool DryContactDoor<Host>::own_stop_ruled_out(Door& door)
-{
-    if (*door.obstruction_state != ObstructionState::OBSTRUCTED || motion_(door) == DoorState::CLOSING) {
-        return false;
-    }
-    ESP_LOGW(TAG, "Beam blocked, the door is not stopped");
-    // An earlier move's STOP would end the way up once the beam is clear
-    door.cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
-    return true;
-}
-
-template <typename Host>
-template <typename Door>
-bool DryContactDoor<Host>::press_ruled_out_(Door& door, DoorAction action)
+bool DryContactDoor<Host>::press_ruled_out_(Door& door, DoorAction action, bool own_stop)
 {
     if (*door.obstruction_state != ObstructionState::OBSTRUCTED
         || (action == DoorAction::OPEN && door.protocol_.has_output_for(action))) {
         return false;
     }
     const DoorState motion = motion_(door);
+    bool ruled_out;
     if (motion == DoorState::CLOSING) {
         // It stops or turns the door. The opener may not do so, and holding the press back closes it
-        return action == DoorAction::CLOSE;
-    }
-    if (action == DoorAction::STOP) {
-        // One that waited for the press before it: the user's own has no command behind it
+        ruled_out = action == DoorAction::CLOSE;
+    } else if (action == DoorAction::STOP) {
+        // It would start a door at rest. Only the user's own, which has no command behind it
         const DoorPending next = door.door_pending_;
-        return motion != DoorState::OPENING || (next != DoorPending::NONE && next != DoorPending::STOP);
-    }
-    if (motion == DoorState::CLOSED) {
-        return action == DoorAction::CLOSE;
-    }
-    if (!ENCODER_FITTED && motion == DoorState::OPENING && action == DoorAction::TOGGLE && door.protocol_.hold_left_ms_ != 0) {
-        // The reversal is only assumed (opener_reversed_()): the door may still close
-        return false;
-    }
-    // From a stop the button turns the door: only an Open, and only where it went down last
-    bool went_down;
-    if constexpr (ENCODER_FITTED) {
-        went_down = door.encoder_.last_closing();
+        ruled_out = motion != DoorState::OPENING || own_stop || (next != DoorPending::NONE && next != DoorPending::STOP);
+    } else if (motion == DoorState::CLOSED) {
+        ruled_out = action == DoorAction::CLOSE;
+    } else if (motion == DoorState::STOPPED && action == DoorAction::OPEN) {
+        // The button turns the door, so it opens only where it went down last
+        if constexpr (ENCODER_FITTED) {
+            ruled_out = !door.encoder_.came_down();
+        } else {
+            ruled_out = door.protocol_.stopped_from_ != DoorState::CLOSING;
+        }
     } else {
-        went_down = door.protocol_.stopped_from_ == DoorState::CLOSING;
+        // Except a Toggle once the opener is only assumed to have reversed the door
+        // (opener_reversed_()), which may still close
+        ruled_out = ENCODER_FITTED || motion != DoorState::OPENING || action != DoorAction::TOGGLE || door.protocol_.hold_left_ms_ == 0;
     }
-    return motion != DoorState::STOPPED || action != DoorAction::OPEN || !went_down;
+    if (ruled_out) {
+        ESP_LOGW(TAG, "Beam blocked, %s press not sent", LOG_STR_ARG(DoorAction_to_string(action)));
+    }
+    return ruled_out;
 }
 
 template <typename Host>

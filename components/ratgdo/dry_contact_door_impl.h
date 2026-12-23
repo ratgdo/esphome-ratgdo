@@ -162,7 +162,6 @@ void DryContactDoor<Host>::door_action(DoorAction action)
     }
 
     if (press_ruled_out_(*this->parent_(), action)) {
-        ESP_LOGW(TAG, "Beam blocked, %s press not sent", LOG_STR_ARG(DoorAction_to_string(action)));
         this->waiting_ = action; // called off as one that waited is
         this->cancel_queued_door_commands();
         return;

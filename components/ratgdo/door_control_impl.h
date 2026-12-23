@@ -242,6 +242,8 @@ void DoorControl<Host>::stop_then_(DoorPending next)
 {
     if (next != DoorPending::STOP && this->host_()->door_pending_ == DoorPending::NONE
         && protocol_t<Host>::own_stop_ruled_out(*this->host_())) {
+        // An earlier move's STOP would end the way up once the beam is clear
+        this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
         return;
     }
     // The move this STOP ends no longer has a direction to correct: a wall button may restart the

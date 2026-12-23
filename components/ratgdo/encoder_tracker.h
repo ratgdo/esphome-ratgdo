@@ -99,6 +99,11 @@ public:
         if (real) {
             this->last_move_gap_ms_ = this->move_gap_ms_;
         }
+#ifdef PROTOCOL_DRYCONTACT
+        if (real || this->travel_dir_ != this->rest_dir_) {
+            this->rest_dir_ = real ? this->travel_dir_ : 0; // a few steps back may be the door settling
+        }
+#endif
         this->move_gap_ms_ = 0;
         this->move_gaps_ = 0;
         this->travel_dir_ = 0;
@@ -281,8 +286,9 @@ public:
     void intent_called_off() { this->intended_dir_ = this->sent_dir_; }
     // The way the door goes, or went last when it is at rest
     bool last_opening() const { return ((this->travel_dir_ != 0 ? this->travel_dir_ : this->last_dir_) > 0) != static_cast<bool>(this->reverse_); }
-    // It went down last, as far as the encoder has seen it move since boot
-    bool last_closing() const { return this->last_dir_ != 0 && !this->last_opening(); }
+    // At rest, whether the door is known to have come here going down: not after a restart, nor after a
+    // few steps against its last move
+    bool came_down() const { return this->rest_dir_ != 0 && (this->rest_dir_ > 0) == static_cast<bool>(this->reverse_); }
 #endif
 
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
@@ -329,6 +335,7 @@ private:
 #ifdef PROTOCOL_DRYCONTACT
     // intended_dir_ as the last press went out: a waiting press called off leaves it so
     int8_t sent_dir_ : 2 { 0 };
+    int8_t rest_dir_ : 2 { 0 }; // the way of the last move, 0 when not known (came_down())
 #endif
 };
 static_assert(sizeof(EncoderTracker) <= 28, "EncoderTracker grew: every encoder board pays for it in RAM");
