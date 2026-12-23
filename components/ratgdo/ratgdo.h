@@ -479,6 +479,9 @@ protected:
 #ifdef RATGDO_USE_VEHICLE_SENSORS
         uint8_t presence_detect_window_active : 1;
 #endif
+#ifdef RATGDO_USE_ENCODER
+        uint8_t dropped_past_end : 2; // the end, OPEN or CLOSED, report_past_end_() drops moves into; else 0
+#endif
     } flags_ { 0 };
 
     // What DoorControl waits for after it sent a STOP (door_control.h)
