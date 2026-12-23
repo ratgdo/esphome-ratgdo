@@ -24,10 +24,10 @@ from .test_secplus1_open_then_close import (
 HALF = FULL // 2
 # The door before the commands: position and the way it moved last
 STARTS = {
-    "stopped-going-up": ("STOPPED", HALF, 1),
-    "stopped-going-down": ("STOPPED", HALF, -1),
-    "open": ("OPEN", FULL, 1),
-    "closed": ("CLOSED", 0, -1),
+    "stopped-going-up": (HALF, 1),
+    "stopped-going-down": (HALF, -1),
+    "open": (FULL, 1),
+    "closed": (0, -1),
 }
 OPENERS = [ToggleOpener, HeldPressOpener, ReversingOpener]
 # Before the first press is reported, while a second one waits for its release, and after both
@@ -38,12 +38,8 @@ gaps = pytest.mark.parametrize("gap", GAPS_MS)
 
 
 def _opener(sp1: Door, model: type[ToggleOpener], start: str) -> ToggleOpener:
-    state, position, direction = STARTS[start]
-    opener = model(sp1, last_direction=direction)
-    opener.position = position
-    sp1.opener(state)
-    opener.mark = sp1.mark()
-    return opener
+    position, direction = STARTS[start]
+    return model(sp1, last_direction=direction, position=position)
 
 
 @pytest.fixture(params=OPENERS)
@@ -71,8 +67,7 @@ def test_last_open_or_close_wins(
     first(sp1)
     opener.run(gap)
     last(sp1)
-    opener.run(3 * TRAVEL_MS)
-    assert (opener.state, sp1.state) == (wanted, wanted), sp1.trace(opener.mark)
+    opener.ends(wanted)
 
 
 @gaps
@@ -119,8 +114,7 @@ def test_last_command_wins_while_the_door_moves(
     first(sp1)
     moving.run(gap)
     last(sp1)
-    moving.run(3 * TRAVEL_MS)
-    assert (moving.state, sp1.state) == (wanted, wanted), sp1.trace(moving.mark)
+    moving.ends(wanted)
 
 
 @pytest.mark.parametrize(
@@ -149,8 +143,7 @@ def test_position_move_from_stopped_stops_there(
     """Also when the first press sends the door the other way: its STOP is timed again."""
     opener = ToggleOpener(sp1.durations(12, 12), last_direction=last_direction)
     sp1.position(target)
-    opener.run(3 * TRAVEL_MS)
-    assert (opener.state, sp1.state) == ("STOPPED", "STOPPED"), sp1.trace(opener.mark)
+    opener.ends("STOPPED")
     assert opener.position / FULL == pytest.approx(target, abs=0.2), opener.position
     assert sp1.door_position == pytest.approx(target, abs=0.1), sp1.trace(opener.mark)
 
@@ -186,8 +179,7 @@ def test_last_command_behind_a_stop_wins_with_a_slow_opener(
     sp1.stop()
     opener.run(50)
     last(sp1)
-    opener.run(3 * TRAVEL_MS)
-    assert (opener.state, sp1.state) == (wanted, wanted), sp1.trace(opener.mark)
+    opener.ends(wanted)
 
 
 @pytest.mark.parametrize("panel_0x37", [Door.panel_0x37, lambda door: door])
@@ -202,9 +194,8 @@ def test_door_that_turns_around_by_itself_is_left_alone(
     opener.run(3000)
     opener.expect("CLOSING", "CLOSING", presses=opener.presses)
     presses = opener.presses
-    opener.direction = 1
-    opener.run(3 * TRAVEL_MS)
-    assert (opener.state, sp1.state) == ("OPEN", "OPEN"), sp1.trace(opener.mark)
+    opener.reverse()
+    opener.ends("OPEN")
     assert opener.presses == presses, sp1.trace(opener.mark)
 
 
@@ -217,9 +208,9 @@ def test_door_that_turns_around_before_closing_is_reported_is_left_alone(
     opener.run(100)
     opener.expect("CLOSING", "OPEN", presses=1)
     # It had moved a few steps when it hit something
-    opener.position, opener.direction = FULL - 3, 1
-    opener.run(3 * TRAVEL_MS)
-    assert (opener.state, sp1.state) == ("OPEN", "OPEN"), sp1.trace(opener.mark)
+    opener.position = FULL - 3
+    opener.reverse()
+    opener.ends("OPEN")
     assert opener.presses == 1, sp1.trace(opener.mark)
 
 
@@ -237,9 +228,8 @@ def test_door_stopped_going_up_that_turns_around_is_left_alone(
     sp1.close()
     opener.run(hit_after)
     opener.expect("CLOSING", "STOPPED", presses=3)
-    opener.direction = 1
-    opener.run(3 * TRAVEL_MS)
-    assert (opener.state, sp1.state) == ("OPEN", "OPEN"), sp1.trace(opener.mark)
+    opener.reverse()
+    opener.ends("OPEN")
     assert opener.presses == 3, sp1.trace(opener.mark)
 
 
@@ -252,9 +242,8 @@ def test_door_someone_stops_during_a_close_stays_stopped(sp1: Door, after: int) 
     opener.run(POLL_MS)
     opener.expect("OPENING", "STOPPED", presses=1)
     opener.run(after)
-    opener._toggle(sp1.now)
-    opener.run(3 * TRAVEL_MS)
-    assert (opener.state, sp1.state) == ("STOPPED", "STOPPED"), sp1.trace(opener.mark)
+    opener.wall_press()
+    opener.ends("STOPPED")
 
 
 def test_close_is_not_tried_again_with_the_beam_blocked(sp1: Door, model) -> None:
@@ -263,8 +252,7 @@ def test_close_is_not_tried_again_with_the_beam_blocked(sp1: Door, model) -> Non
     opener = _opener(sp1, model, "stopped-going-down")
     sp1.pin(True)
     sp1.close()
-    opener.run(3 * TRAVEL_MS)
-    assert (opener.state, sp1.state) == ("OPEN", "OPEN"), sp1.trace(opener.mark)
+    opener.ends("OPEN")
     assert opener.presses == 1, sp1.trace(opener.mark)
 
 
@@ -284,8 +272,7 @@ def test_command_behind_an_ignored_press_goes_out_after_the_wait(sp1: Door) -> N
     opener.run(100)
     opener.deaf = False
     sp1.close()
-    opener.run(3 * TRAVEL_MS)
-    assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)
+    opener.ends("CLOSED")
     assert opener.presses == 2, sp1.trace(opener.mark)
 
 
@@ -318,3 +305,74 @@ def test_last_close_wins_with_wall_panel_emulation(
     sp1_forced.close()
     opener.bus(3 * TRAVEL_MS)
     assert (opener.state, sp1_forced.state) == ("CLOSED", "CLOSED"), sp1_forced.trace()
+
+
+def test_press_that_goes_out_at_open_is_the_only_one(sp1: Door) -> None:
+    """What a press can do is known when it goes out, not when it is queued: this one waits for the
+    bus while the door reaches OPEN, so an OPENING after it is a reversal."""
+    opener = _opener(sp1, ToggleOpener, "stopped-going-up")
+    opener.run(20, busy=True)
+    sp1.close()
+    opener.run(20, busy=True)
+    opener.position = FULL
+    opener.run(2 * POLL_MS, busy=True)
+    opener.expect("OPEN", "OPEN", presses=0)
+    opener.run(100)
+    opener.expect("CLOSING", "OPEN", presses=1)
+    opener.position = FULL - 3
+    opener.reverse()
+    opener.ends("OPEN")
+    assert opener.presses == 1, sp1.trace(opener.mark)
+
+
+@pytest.mark.parametrize("left", [1, 2])
+def test_close_from_near_the_top_closes(sp1: Door, left: int) -> None:
+    """The first press opens this door, and it reaches OPEN while the second one waits."""
+    opener = ToggleOpener(sp1, last_direction=-1, position=FULL - left)
+    sp1.close()
+    opener.run(20)
+    opener.expect("OPENING", "STOPPED", presses=1)
+    opener.next_step_at = sp1.now + 300
+    opener.ends("CLOSED")
+
+
+def test_stop_that_sends_the_door_down_from_the_top_stops_it(sp1: Door) -> None:
+    """The door reached OPEN just before the Stop's press, so the press closes it."""
+    opener = ToggleOpener(sp1, last_direction=-1)
+    sp1.open()
+    opener.run(3000)
+    opener.expect("OPENING", "OPENING", presses=1)
+    opener.position, opener.direction = FULL, 0
+    sp1.stop()
+    opener.run(100)
+    opener.expect("CLOSING", "OPENING", presses=2)
+    opener.ends("STOPPED")
+
+
+def test_position_move_someone_turned_is_not_stopped(sp1: Door) -> None:
+    """The first press opens this door and the second waits. Someone stops the door in that time,
+    then opens it: no STOP of the move is left."""
+    sp1.panel_0x37()
+    opener = ToggleOpener(sp1.durations(12, 12), last_direction=-1)
+    sp1.position(0.2)
+    opener.run(POLL_MS)
+    opener.expect("OPENING", "OPENING", presses=1)
+    opener.wall_press()
+    opener.run(20000)
+    opener.expect("STOPPED", "STOPPED", presses=1)
+    opener.last_direction = -1
+    opener.wall_press()
+    opener.ends("OPEN")
+    assert opener.presses == 1, sp1.trace(opener.mark)
+
+
+@known_bug("DoorControl keeps a position move's STOP when the door goes the other way")
+def test_position_move_that_went_the_wrong_way_is_not_stopped(sp1: Door) -> None:
+    """The first press opens this door, and the opener ignores the second one."""
+    opener = ToggleOpener(sp1.durations(12, 12), last_direction=-1)
+    sp1.position(0.2)
+    opener.run(100)
+    opener.deaf = True
+    opener.run(3000)
+    opener.deaf = False
+    opener.ends("OPEN")

@@ -75,7 +75,8 @@ enum class DoorPress : uint8_t {
 // The door command sequencing, door status, received command and wall panel emulation handling
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
-// Secplus1 on the device. The state still lives in Host, apart from the light settle state. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp;
+// Secplus1 on the device. The door's, light's and lock's states live in Host; the light settle state, the
+// door press and the goal live here. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp;
 // the obstruction sources' are in secplus1_obstruction_impl.h, compiled once in door_control.cpp.
 template <typename Host>
 class Secplus1Door : public SecplusSharedHooks {
@@ -185,7 +186,7 @@ protected:
     static constexpr uint8_t GOAL_PRESSES = 3;
     void set_goal_(DoorAction goal);
     void seek_goal_();
-    void position_goal_reached_(DoorState s);
+    void end_goal_(); // and call off its press
     bool goal_met_(DoorState s) const;
     // A QUERY_DOOR_STATUS response from the opener
     void door_status_received(uint8_t resp);
@@ -219,10 +220,11 @@ protected:
     } light_ { };
     DoorPress door_press_ { DoorPress::NONE };
     DoorAction goal_ { DoorAction::UNKNOWN }; // what the last command wants, until the door does it
-    DoorState last_move_ { DoorState::UNKNOWN }; // OPENING or CLOSING, whichever was reported last
-    bool goal_pressed_ : 1 { false }; // a press went out since the goal was set
-    uint8_t goal_presses_ : 2 { 0 }; // presses the goal may still take
+    DoorAction press_goes_ { DoorAction::UNKNOWN }; // OPEN or CLOSE: where a press sends the door at rest, back from its last move
+    uint8_t goal_presses_ : 2 { 0 }; // presses sent for the goal
+    bool goal_last_press_ : 1 { false }; // it takes no more, whatever the door does
     bool goal_is_position_ : 1 { false }; // a move to a position, which DoorControl ends with a STOP
+    bool retime_position_ : 1 { false }; // time that STOP again once the report is confirmed
     bool press_unreported_ : 1 { false }; // a door press is out, and no report shows yet what it did
 };
 

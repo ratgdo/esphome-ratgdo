@@ -50,6 +50,18 @@ bool Secplus1Door<Host>::goal_met_(DoorState s) const
 }
 
 template <typename Host>
+void Secplus1Door<Host>::end_goal_()
+{
+    if (this->goal_ == DoorAction::UNKNOWN) {
+        return; // a press that waits is a Toggle's
+    }
+    this->goal_ = DoorAction::UNKNOWN;
+    if (this->door_press_ == DoorPress::QUEUED) {
+        this->door_press_ = DoorPress::CANCELLED;
+    }
+}
+
+template <typename Host>
 void Secplus1Door<Host>::seek_goal_()
 {
     if (this->goal_ == DoorAction::UNKNOWN) {
@@ -57,46 +69,24 @@ void Secplus1Door<Host>::seek_goal_()
     }
     // The first of the two reports that confirm a state counts, as the presses must keep up
     const DoorState s = this->host_()->maybe_door_state;
-    if (s == DoorState::UNKNOWN || this->goal_presses_ == 0 || this->goal_met_(s)) {
-        // Over: a door that turns around later does so by itself, off an obstruction
-        this->goal_ = DoorAction::UNKNOWN;
-        if (this->door_press_ == DoorPress::QUEUED) {
-            this->door_press_ = DoorPress::CANCELLED; // someone else moved the door as asked
-        }
+    const bool met = this->goal_met_(s);
+    if (met || s == DoorState::UNKNOWN || this->goal_last_press_) {
+        // DoorControl timed a position move's STOP from the first press. After another one, that press
+        // went the wrong way and its timer is gone
+        this->retime_position_ = met && this->goal_is_position_ && this->goal_presses_ > 1 && state_moving(s);
+        this->end_goal_(); // a door that turns around later does so by itself, off an obstruction
         return;
     }
     if (this->door_press_ == DoorPress::QUEUED) {
         return; // the goal's press has not gone out yet
     }
-    if (s == DoorState::OPEN || s == DoorState::CLOSED || (s == DoorState::STOPPED && this->last_move_ == (this->goal_ == DoorAction::CLOSE ? DoorState::OPENING : DoorState::CLOSING))) {
-        // This press can only send the door the way asked, as from an end or back from where it came: one
-        // that then moves the other way turned around by itself, so no more presses
-        this->goal_presses_ = 0;
-        this->goal_is_position_ &= this->goal_pressed_; // DoorControl timed the first press right
-    } else if (this->goal_ == DoorAction::CLOSE && this->goal_pressed_ && *this->parent_()->obstruction_state == ObstructionState::OBSTRUCTED) {
+    if (this->goal_ == DoorAction::CLOSE && this->goal_presses_ != 0 && *this->parent_()->obstruction_state == ObstructionState::OBSTRUCTED) {
         // It may have reversed off what blocks the beam
         ESP_LOGW(TAG, "Obstructed, not closing the door again");
-        this->goal_ = DoorAction::UNKNOWN;
+        this->end_goal_();
         return;
-    } else {
-        this->goal_presses_--;
     }
     this->toggle_door();
-}
-
-template <typename Host>
-void Secplus1Door<Host>::position_goal_reached_(DoorState s)
-{
-    if (!this->goal_is_position_ || this->goal_ != DoorAction::UNKNOWN) {
-        return;
-    }
-    this->goal_is_position_ = false;
-    // DoorControl timed the move's STOP from the first press. After another one, that press went the
-    // wrong way and its timer is gone: time it from here
-    if (this->goal_presses_ < GOAL_PRESSES - 1 && state_moving(s)) {
-        this->parent_()->flags_.move_to_position = true;
-        this->parent_()->door_sent_(s == DoorState::OPENING ? DoorAction::OPEN : DoorAction::CLOSE);
-    }
 }
 
 template <typename Host>
@@ -108,8 +98,9 @@ void Secplus1Door<Host>::set_goal_(DoorAction goal)
         this->door_press_ = DoorPress::CANCELLED;
     }
     this->goal_ = goal;
-    this->goal_presses_ = GOAL_PRESSES;
-    this->goal_pressed_ = false;
+    this->goal_presses_ = 0;
+    this->goal_last_press_ = false;
+    this->retime_position_ = false;
     this->goal_is_position_ = this->parent_()->flags_.move_to_position;
     // What a press already out did is not known yet: its report decides, or the end of the wait for it
     if (!this->press_unreported_) {
@@ -130,7 +121,7 @@ void Secplus1Door<Host>::door_action(DoorAction action)
         return;
     }
     this->goal_ = DoorAction::UNKNOWN;
-    this->goal_is_position_ = false;
+    this->retime_position_ = false;
     this->toggle_door();
 }
 
@@ -228,18 +219,18 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
         return;
     }
 
-    const bool changed = this->host_()->maybe_door_state != door_state;
+    const DoorState last = this->host_()->maybe_door_state;
+    const bool changed = last != door_state;
     if (changed) {
-        if (this->goal_pressed_ && !this->press_unreported_) {
+        const bool arrived = (last == DoorState::OPENING && door_state == DoorState::OPEN) || (last == DoorState::CLOSING && door_state == DoorState::CLOSED);
+        if (this->goal_presses_ != 0 && !this->press_unreported_ && !arrived) {
             // Not from a press of ratgdo's: someone at the wall, or the door itself. Leave it to them
-            this->goal_presses_ = 0;
-            if (this->goal_ != DoorAction::UNKNOWN && this->door_press_ == DoorPress::QUEUED) {
-                this->door_press_ = DoorPress::CANCELLED;
-            }
+            this->end_goal_();
         }
         this->press_unreported_ = false;
-        if (state_moving(door_state)) {
-            this->last_move_ = door_state;
+        this->retime_position_ = false;
+        if (door_state != DoorState::STOPPED) {
+            this->press_goes_ = opening_or_open(door_state) ? DoorAction::CLOSE : DoorAction::OPEN;
         }
     }
     if (!this->confirm_(door_state, this->host_()->maybe_door_state, false)) {
@@ -249,7 +240,11 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
         // Not off on a report from before the press, whose answer the polls have to bring in
         this->set_door_moving(state_moving(door_state) || this->press_unreported_);
         this->parent_()->received(door_state);
-        this->position_goal_reached_(door_state);
+        if (this->retime_position_) {
+            this->retime_position_ = false;
+            this->parent_()->flags_.move_to_position = true;
+            this->parent_()->door_sent_(door_state == DoorState::OPENING ? DoorAction::OPEN : DoorAction::CLOSE);
+        }
     }
     if (changed) {
         this->seek_goal_();
@@ -337,17 +332,22 @@ void Secplus1Door<Host>::on_send(CommandType cmd)
     if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
         this->door_press_ = DoorPress::NONE;
         this->press_unreported_ = true;
-        this->goal_pressed_ = true;
+        if (this->goal_ != DoorAction::UNKNOWN) {
+            this->goal_presses_++;
+            // At rest the door goes back the way it came. If that is the way asked, one that then moves the
+            // other way turned around by itself. Decided here, as the door may move while the press waits
+            this->goal_last_press_ = this->goal_presses_ == GOAL_PRESSES || (state_at_rest(this->host_()->maybe_door_state) && this->goal_ == this->press_goes_);
+        }
         this->parent_()->set_timeout(TIMEOUT_PRESS_REPORT, PRESS_REPORT_WAIT_MS, [this]() {
             // The press did nothing, or its reports were lost. A command that waited for them goes ahead;
             // one whose own press it was does not press again
             if (this->press_unreported_) {
                 ESP_LOGW(TAG, "No door state change after the press");
                 this->press_unreported_ = false;
-                if (this->goal_presses_ == GOAL_PRESSES) {
+                if (this->goal_presses_ == 0) {
                     this->seek_goal_();
                 } else {
-                    this->goal_ = DoorAction::UNKNOWN;
+                    this->end_goal_();
                 }
             }
         });
