@@ -37,15 +37,18 @@ void Secplus1Door<Host>::set_door_moving(bool moving)
 }
 
 template <typename Host>
-bool Secplus1Door<Host>::goal_met_(DoorState s) const
+bool Secplus1Door<Host>::goal_met_(DoorState s)
 {
     switch (this->goal_) {
     case DoorAction::OPEN:
         return opening_or_open(s);
     case DoorAction::CLOSE:
         return closing_or_closed(s);
-    default: // STOP
-        return state_at_rest(s);
+    default: { // STOP, or already moving the way of the command that waits behind it
+        const DoorPending next = this->parent_()->door_pending_;
+        return state_at_rest(s) || (s == DoorState::OPENING && next == DoorPending::OPEN)
+            || (s == DoorState::CLOSING && (next == DoorPending::CLOSE || next == DoorPending::CLOSE_AFTER_STOP));
+    }
     }
 }
 
@@ -79,6 +82,9 @@ void Secplus1Door<Host>::seek_goal_(bool press_now)
     const DoorState s = this->host_()->maybe_door_state;
     const bool met = this->goal_met_(s);
     if (met || s == DoorState::UNKNOWN || this->goal_last_press_) {
+        if (met && this->goal_ == DoorAction::STOP && state_moving(s)) {
+            this->parent_()->clear_pending_(); // what waits behind the STOP is done
+        }
         const bool time_stop = this->goal_is_position_ && met && state_moving(s);
         this->end_goal_(); // a door that turns around later does so by itself, off an obstruction
         this->goal_is_position_ = time_stop; // once this report is confirmed
@@ -126,6 +132,7 @@ void Secplus1Door<Host>::set_goal_(DoorAction goal)
     this->goal_ = goal;
     this->goal_presses_ = 0;
     this->goal_last_press_ = false;
+    this->parent_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION); // an earlier move's STOP
     // DoorControl times a position move's STOP from here. If the door may go the other way first, or a
     // press is out, door_status_received() has it timed when the door goes the way asked
     this->goal_is_position_ = this->parent_()->flags_.move_to_position && (this->press_unreported_ || !this->press_meets_goal_());

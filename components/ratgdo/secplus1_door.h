@@ -188,7 +188,7 @@ protected:
     void seek_goal_(bool press_now);
     void await_report_();
     void end_goal_(); // and call off its press
-    bool goal_met_(DoorState s) const;
+    bool goal_met_(DoorState s);
     bool press_meets_goal_(); // for sure, so what the door does against it is its own doing
     // A QUERY_DOOR_STATUS response from the opener
     void door_status_received(uint8_t resp);

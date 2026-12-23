@@ -165,21 +165,28 @@ class SlowOpener(ReversingOpener):
         super()._move_to(now)
 
 
-@known_bug("DoorControl drops what waits behind a STOP 2 s after it")
-@pytest.mark.parametrize(
-    ("last", "wanted"), [(Door.open, "OPEN"), (Door.close, "CLOSED")]
-)
-def test_last_command_behind_a_stop_wins_with_a_slow_opener(
-    sp1: Door, last, wanted: str
-) -> None:
+def _slow_opener_stopping(sp1: Door) -> SlowOpener:
+    """It closes, and the Stop's press has not acted yet."""
     opener = SlowOpener(sp1)
     sp1.close()
     opener.run(5000)
     opener.expect("CLOSING", "CLOSING", presses=1)
     sp1.stop()
     opener.run(50)
-    last(sp1)
-    opener.ends(wanted)
+    return opener
+
+
+def test_open_behind_a_stop_wins_with_a_slow_opener(sp1: Door) -> None:
+    opener = _slow_opener_stopping(sp1)
+    sp1.open()
+    opener.ends("OPEN")
+
+
+@known_bug("DoorControl drops what waits behind a STOP 2 s after it")
+def test_close_behind_a_stop_wins_with_a_slow_opener(sp1: Door) -> None:
+    opener = _slow_opener_stopping(sp1)
+    sp1.close()
+    opener.ends("CLOSED")
 
 
 @pytest.mark.parametrize("panel_0x37", [Door.panel_0x37, lambda door: door])
@@ -439,3 +446,74 @@ def test_command_whose_reports_stop_is_given_up(sp1: Door) -> None:
     sp1.run(5000)
     opener.ends("OPEN")
     assert opener.presses == 1, sp1.trace(opener.mark)
+
+
+@pytest.mark.parametrize("after", [20, 100, 180])
+def test_close_just_after_the_door_reached_open_takes_one_press(
+    sp1: Door, model, after: int
+) -> None:
+    """Its Stop goes out for a door that still reads OPENING, and sends it down: nothing to stop."""
+    opener = model(sp1, last_direction=-1)
+    sp1.open()
+    opener.run(3000)
+    opener.expect("OPENING", "OPENING", presses=1)
+    opener.position, opener.direction = FULL, 0
+    opener.run(after)
+    opener.expect("OPEN", "OPENING", presses=1)
+    sp1.close()
+    opener.ends("CLOSED")
+    assert opener.presses == 2, sp1.trace(opener.mark)
+
+
+def test_close_while_opening_leaves_a_door_someone_already_sent_down(sp1: Door) -> None:
+    """The wall press after the Stop's closes the door, as the Close wants."""
+    opener = ToggleOpener(sp1, last_direction=-1)
+    sp1.open()
+    opener.run(3000)
+    opener.expect("OPENING", "OPENING", presses=1)
+    sp1.close()
+    opener.run(100)
+    opener.expect("STOPPED", "OPENING", presses=2)
+    opener.wall_press()
+    opener.ends("CLOSED")
+    assert opener.presses == 2, sp1.trace(opener.mark)
+
+
+def test_door_someone_stops_after_a_close_was_met_stays_stopped(sp1: Door) -> None:
+    """The Close no longer waits for the door to stop, so it is not sent at this one."""
+    opener = ToggleOpener(sp1, last_direction=-1)
+    sp1.open()
+    opener.run(3000)
+    opener.position, opener.direction = FULL, 0
+    sp1.close()
+    opener.run(600)
+    opener.expect("CLOSING", "CLOSING", presses=2)
+    opener.wall_press()
+    opener.ends("STOPPED")
+    assert opener.presses == 2, sp1.trace(opener.mark)
+
+
+@gaps
+@pytest.mark.parametrize(
+    ("last", "wanted"), [(Door.open, "OPEN"), (Door.close, "CLOSED")]
+)
+@pytest.mark.parametrize(
+    ("start", "first", "target"),
+    [("closed", Door.open, 0.2), ("open", Door.close, 0.8)],
+    ids=["down", "up"],
+)
+def test_open_or_close_after_a_position_move_goes_to_the_end(  # noqa: PLR0913, PLR0917
+    sp1: Door, start: str, first, target: float, gap: int, last, wanted: str
+) -> None:
+    """The door was seen moving, so the move's STOP is timed from its press. It goes with the move,
+    also when the new command comes before the move is reported."""
+    opener = _opener(sp1.durations(4.5, 4.5), ToggleOpener, start)
+    first(sp1)
+    opener.run(2300)
+    sp1.stop()
+    opener.run(2000)
+    opener.expect("STOPPED", "STOPPED", presses=2)
+    sp1.position(target)
+    opener.run(gap)
+    last(sp1)
+    opener.ends(wanted)
