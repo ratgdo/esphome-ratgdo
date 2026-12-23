@@ -40,6 +40,9 @@ void DryContactDoor<Host>::read_wall_button(uint32_t now)
     // UNKNOWN reads as released until a real press is seen, as the Button entity starts off.
     // received() stores button_state at once; only the entity's publishing is deferred.
     const bool state = parent->input_gdo_pin_->digital_read();
+    if (!state) {
+        parent->flags_.wall_button_held_over = false;
+    }
     if (state == (*parent->button_state == ButtonState::PRESSED)) {
         parent->flags_.wall_button_pending = false;
         return;
@@ -55,7 +58,7 @@ void DryContactDoor<Host>::read_wall_button(uint32_t now)
     if (static_cast<uint16_t>(sample_ms - parent->wall_button_ms_) >= WALL_BUTTON_DEBOUNCE_MS) {
         parent->flags_.wall_button_pending = false;
         parent->received(state ? ButtonState::PRESSED : ButtonState::RELEASED);
-        if (state) {
+        if (state && !parent->flags_.wall_button_held_over) {
             wall_button_pressed_(*parent);
         }
     }
@@ -228,6 +231,7 @@ void DryContactDoor<Host>::press_(DoorAction action)
 {
     this->pressed_ = action;
     this->parent_()->flags_.wall_button_pending = false; // start a fresh debounce after our press
+    this->parent_()->flags_.wall_button_held_over = true;
     this->write_outputs_(action, true);
     door_press_out(*this->parent_(), action);
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_MS, [this] {

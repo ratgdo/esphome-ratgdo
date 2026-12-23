@@ -159,7 +159,8 @@ def test_a_wall_press_while_ratgdos_stop_settles_reverses_the_door(dry: Door) ->
     """ratgdo's Stop has gone out and the door is coming to rest: a wall press is a press on a
     stopped door, which reverses its last move."""
     dry.close_limit(True).close_limit(False)
-    dry.stop().wait(PRESS_MS + PRESS_RELEASE_MS)
+    dry.stop()
+    read(dry, False, PRESS_MS + PRESS_RELEASE_MS + LOOP_MS)
     assert dry.state == "OPENING"
     m = dry.mark()
     wall_press(dry)
@@ -181,7 +182,9 @@ def test_a_wall_press_calls_off_a_delayed_close(dry_delay: Door) -> None:
 
 def test_a_wall_press_calls_off_a_move_to_position(dry: Door) -> None:
     dry.durations(10, 10).close_limit(True)
-    dry.position(0.5).wait(PRESS_MS + PRESS_RELEASE_MS).close_limit(False).wait(1000)
+    dry.position(0.5)
+    read(dry, False, PRESS_MS + PRESS_RELEASE_MS + LOOP_MS)
+    dry.close_limit(False).wait(1000)
     m = dry.mark()
     wall_press(dry)
     dry.wait(15000)
@@ -208,7 +211,9 @@ def test_a_wall_press_that_reverses_a_close_sends_no_correction_with_an_encoder(
     """A wall press reverses a door ratgdo closes: the opener goes the way the wall press asks,
     and no Stop or Close goes out against it."""
     dc.calibrated(at=50)
-    dc.close().wait(PRESS_MS + PRESS_RELEASE_MS).steps(3, -1, 60)
+    dc.close()
+    read(dc, False, PRESS_MS + PRESS_RELEASE_MS + LOOP_MS)
+    dc.steps(3, -1, 60)
     m = dc.mark()
     wall_press(dc)
     dc.steps(3, +1, 60).soft_stop_steps(50, +1).wait(6000)
@@ -222,7 +227,9 @@ def test_a_wall_press_calls_off_a_move_to_position_with_an_encoder(dc: Door) -> 
     """A wall press stops a door ratgdo moves to a position: the move's Stop does not go out
     and start it again."""
     dc.durations(10, 10).calibrated(at=0)
-    dc.position(0.5).wait(PRESS_MS + PRESS_RELEASE_MS).steps(10, +1)
+    dc.position(0.5)
+    read(dc, False, PRESS_MS + PRESS_RELEASE_MS + LOOP_MS)
+    dc.steps(10, +1)
     m = dc.mark()
     wall_press(dc)
     dc.wait(15000)
@@ -260,6 +267,35 @@ def test_a_wall_press_held_past_ratgdos_press_is_reported(dry: Door) -> None:
     assert reports(dry, m) == []
     dry.wait(1).wall_button(True)
     assert reports(dry, m) == [PRESSED]
+
+
+def test_a_wall_press_held_through_ratgdos_press_changes_no_door_state(
+    dry: Door,
+) -> None:
+    """The opener sees one press: ratgdo's, which holds the line the wall button keeps shorted. The
+    wall button is reported, and the door state follows ratgdo's press alone."""
+    dry.close_limit(True)
+    m = dry.mark()
+    dry.open()
+    read(dry, True, 200)
+    dry.close_limit(False)
+    read(dry, True, PRESS_MS + PRESS_RELEASE_MS)
+    read(dry, False, 200)
+    dry.wait(STOP_SETTLE_MS)
+    assert reports(dry, m) == [PRESSED, RELEASED]
+    assert dry.states(m) == ["OPENING"], dry.trace(m)
+    assert [e.text for e in dry.pins(m)] == ["tx 1", "tx 0"], dry.trace(m)
+
+
+def test_a_wall_press_after_ratgdos_press_released_changes_the_door_state(
+    dry: Door,
+) -> None:
+    dry.close_limit(True)
+    dry.open()
+    read(dry, True, PRESS_MS)
+    read(dry, False, PRESS_RELEASE_MS + 200)
+    dry.close_limit(False)
+    assert_press_moves(dry, "OPENING", ["STOPPED"])
 
 
 def test_a_pending_wall_press_is_discarded_when_ratgdo_transmits(dry: Door) -> None:
