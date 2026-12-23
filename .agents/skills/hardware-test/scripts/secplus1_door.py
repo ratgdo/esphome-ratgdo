@@ -12,7 +12,7 @@ wrong, or "END incomplete" when it proved nothing; the last two exit 1. Run the 
 on the PR and compare the timelines too.
 
 A state change counts from the fake's own "status set to" line, not from when this script sent it: the
-commands start once the fake has answered a query with the starting state, and a state that reaches the
+commands start once the fake has answered a query with the starting state (for STOPPED, one with OPENING before it), and a state that reaches the
 fake later than LATE seconds after its toggle, by the fake's own clock, makes the run incomplete, since ratgdo stops waiting at 2 s.
 
 A command's delay can wait for an event instead of the clock: "T2+0.3" is 0.3 s after the fake heard
@@ -351,9 +351,16 @@ async def run(args: argparse.Namespace, ev) -> None:
         ev(
             f"SCENARIO {args.scenario}: start {start}, closing toggle {closing_model}, replies {reply}"
         )
-        await report(start)
-        if not await wait_until(lambda: CODES[start] in answered, START_WAIT):
-            problems.append(f"no status query was answered with {start} before the run")
+        # From STOPPED a toggle reverses the last move. The model door last moved up, so that is reported
+        # first: otherwise ratgdo may expect the first toggle to open the door
+        reports = [door["last_dir"], start] if start == "STOPPED" else [start]
+        for state in reports:
+            await report(state)
+            if not await wait_until(lambda: CODES[state] in answered, START_WAIT):
+                problems.append(
+                    f"no status query was answered with {state} before the run"
+                )
+                break
         sent_actions = []  # the Door action count when each command went out
         loop = asyncio.get_running_loop()
         began = loop.time()
@@ -463,11 +470,6 @@ async def run(args: argparse.Namespace, ev) -> None:
         ):
             problems.append(
                 f"ratgdo shows {ha['door']} while the fake reports {door['state']}: check the fake-to-ratgdo wire"
-                + (
-                    ", or run a scenario that ends OPEN or CLOSED first, so ratgdo logs that it reads STOPPED"
-                    if door["state"] == "STOPPED" and decoded["read"] is None
-                    else ""
-                )
             )
         counts = f"{queries[0]} status queries answered, {toggles[0]} toggles, {len(actions)} Door action lines"
         if problems:

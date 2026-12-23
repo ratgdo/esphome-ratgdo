@@ -185,6 +185,20 @@ def test_live_line_ends_cleanly(monkeypatch):
     assert ratgdo.sent == ["select Verbose", "open", "select Normal"]
 
 
+def test_a_stopped_start_reports_the_move_up_first(monkeypatch):
+    """ratgdo has to know that the door last moved up: the first toggle then closes it."""
+    opener = FakeOpener()
+    run(monkeypatch, "open_from_stopped", opener, FakeRatgdo(door=(0.0, "IDLE")))
+    assert opener.statuses[:2] == [door.CODES["OPENING"], door.CODES["STOPPED"]]
+
+
+def test_an_end_start_reports_only_the_end(monkeypatch):
+    opener = FakeOpener(hears_toggle=False)
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "open_close_from_ends", opener, FakeRatgdo())
+    assert opener.statuses == [door.CODES["CLOSED"]]
+
+
 def test_dead_line_is_incomplete(monkeypatch):
     with pytest.raises(SystemExit) as exit_:
         run(
@@ -661,11 +675,11 @@ def test_a_state_the_fake_never_took_is_incomplete(monkeypatch):
     lines = []
     with pytest.raises(SystemExit):
         run(monkeypatch, "open_from_stopped", opener, FakeRatgdo(), lines)
-    assert "never logged that it took STOPPED" in lines[-1]
+    assert "never logged that it took OPENING" in lines[-1]
 
 
 class FakeOpenerLateStatus(FakeOpener):
-    """Takes each status but the starting one some time after the call, as over a slow Wi-Fi link."""
+    """Takes each status but STOPPED some time after the call, as over a slow Wi-Fi link."""
 
     async def execute_service(self, svc, values):
         if values["door"] != door.CODES["STOPPED"]:
