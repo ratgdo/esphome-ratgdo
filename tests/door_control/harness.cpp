@@ -33,6 +33,7 @@
 #include <utility>
 #include <vector>
 
+#include "esphome/core/gpio.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
@@ -585,9 +586,16 @@ namespace ratgdo {
         float door_start_position { DOOR_POSITION_UNKNOWN };
         float door_move_delta { DOOR_DELTA_UNKNOWN };
         single_observable<MotorState> motor_state { MotorState::UNKNOWN };
+        single_observable<ButtonState> button_state { ButtonState::UNKNOWN };
         DoorPending door_pending_ { DoorPending::NONE };
 #ifdef PROTOCOL_SECPLUSV1
         uint16_t obstruction_opener_ms_ { 0 };
+#endif
+#ifdef PROTOCOL_DRYCONTACT
+        uint16_t wall_button_ms_ { 0 };
+        // The receive pin on the control line, read by read_wall_button()
+        esphome::InternalGPIOPin control_line_ { };
+        esphome::InternalGPIOPin* input_gdo_pin_ { &control_line_ };
 #endif
         float door_pending_position_ { 0 };
         uint16_t position_sync_remaining_ { 0 };
@@ -601,6 +609,9 @@ namespace ratgdo {
 #ifdef PROTOCOL_SECPLUSV1
             uint8_t obstruction_pin : 1;
             uint8_t obstruction_opener : 1;
+#endif
+#ifdef PROTOCOL_DRYCONTACT
+            uint8_t wall_button_pending : 1;
 #endif
 #ifdef RATGDO_USE_ENCODER
             uint8_t dropped_past_end : 2;
@@ -753,7 +764,11 @@ namespace ratgdo {
             DoorControl<FakeHost>::received(s);
         }
         void received(LearnState s) { event("received learn %s", LearnState_to_string(s)); }
-        void received(ButtonState s) { event("received button %s", ButtonState_to_string(s)); }
+        void received(ButtonState s)
+        {
+            event("received button %s", ButtonState_to_string(s));
+            this->button_state = s;
+        }
         void received(MotionState s) { event("received motion %s", MotionState_to_string(s)); }
 #ifdef PROTOCOL_SECPLUSV2
         // As RATGDOComponent stores them
@@ -1341,6 +1356,11 @@ void dc_sp2_command(FakeHost* h, int type, int nibble, int byte1, int byte2)
 // The limit switch inputs, as RATGDOComponent passes them on
 void dc_dry_open_limit(FakeHost* h, int state) { h->protocol_.set_open_limit(state); }
 void dc_dry_close_limit(FakeHost* h, int state) { h->protocol_.set_close_limit(state); }
+void dc_dry_wall_button(FakeHost* h, int state)
+{
+    h->control_line_.set_level(state);
+    h->protocol_.read_wall_button(esphome::millis());
+}
 // The optional discrete open and close outputs
 void dc_dry_discrete_pins(FakeHost* h, int controls)
 {
@@ -1377,6 +1397,7 @@ int dc_dry_const(const char* name)
         { "OBSTRUCTION_READ_MS", static_cast<int>(dry_contact::OBSTRUCTION_READ_MS) },
         { "HOLD_MS", FakeProtocol::HOLD_MS },
         { "REVERSAL_BREAK_MS", FakeProtocol::REVERSAL_BREAK_MS },
+        { "WALL_BUTTON_DEBOUNCE_MS", static_cast<int>(dry_contact::WALL_BUTTON_DEBOUNCE_MS) },
     };
     for (const auto& n : NAMED) {
         if (std::strcmp(n.name, name) == 0) {

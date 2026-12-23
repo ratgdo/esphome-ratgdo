@@ -128,6 +128,7 @@ DRYCONTACT_ONLY = {
     "et_last_opening",
     "dc_dry_open_limit",
     "dc_dry_close_limit",
+    "dc_dry_wall_button",
     "dc_dry_discrete_pins",
     "dc_dry_stop_reverses_while_closing",
     "dc_dry_beam_break",
@@ -372,6 +373,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_sync_ttc": ([h], None),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
+        "dc_dry_wall_button": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
         "dc_dry_stop_reverses_while_closing": ([h, ctypes.c_int], None),
         "dc_dry_const": ([ctypes.c_char_p], ctypes.c_int),
@@ -924,6 +926,10 @@ class Door:
         """The dry contact close limit switch input."""
         return self._call(self.lib.dc_dry_close_limit, int(reached))
 
+    def wall_button(self, pressed: bool) -> Door:
+        """One read of the dry contact control line: shorted by a button or not."""
+        return self._call(self.lib.dc_dry_wall_button, int(pressed))
+
     def beam_break(self, pulses: int, elapsed_ms: int = 50, awake: bool = True) -> bool:
         """Dry contact: an obstruction check, as obstruction_loop() passes it on (``awake``: the
         sensor has not read asleep for 700 ms). True when it is a beam break.
@@ -1227,6 +1233,8 @@ OBSTRUCTION_READ_MS = 150
 HOLD_MS = 30000
 # How long the beam must be missing while closing to count as the opener's reversal
 REVERSAL_BREAK_MS = 75
+# How long the wall button must read the same before it is reported
+WALL_BUTTON_DEBOUNCE_MS = 50
 DRY_CONSTANTS = {
     "PULSE_AVERAGE_CHECKS": PULSE_AVERAGE_CHECKS,
     "OBSTRUCTION_PULSES_LOWER_LIMIT": OBSTRUCTION_PULSES_LOWER_LIMIT,
@@ -1235,6 +1243,7 @@ DRY_CONSTANTS = {
     "OBSTRUCTION_READ_MS": OBSTRUCTION_READ_MS,
     "HOLD_MS": HOLD_MS,
     "REVERSAL_BREAK_MS": REVERSAL_BREAK_MS,
+    "WALL_BUTTON_DEBOUNCE_MS": WALL_BUTTON_DEBOUNCE_MS,
 }
 # A sensor's pulses per 50 ms check, as measured on a Genie sensor (a test value, not a constant)
 OBSTRUCTION_RATE = 16
