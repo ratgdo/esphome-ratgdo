@@ -30,7 +30,7 @@ public:
 
     // Each operation below returns the door command it removed, UNKNOWN for none: DoorControl's
     // hook runs on it
-    DoorAction add(const Command& cmd);
+    DoorAction add(const Command& added);
     // Removes the door command, with a log line
     DoorAction cancel_door();
     // Drops every command, the door's included
