@@ -425,32 +425,25 @@ class FakeRatgdoStopsFirst(FakeRatgdo):
         self.log_cb(log(f"[D][ratgdo:126]: Door state={self.decoded_after_open}"))
 
 
-@pytest.mark.parametrize(("decoded", "passes"), [("OPENING", True), ("OPEN", False)])
-def test_a_stop_answers_a_close_only_against_the_motion(monkeypatch, decoded, passes):
-    """Close while ratgdo reads OPENING stops the door first; at OPEN a STOP is not its answer."""
-    ratgdo = FakeRatgdoStopsFirst(decoded, door=(1.0, "IDLE"))
-    if passes:
-        run(monkeypatch, "close_while_opening", FakeOpener(), ratgdo)
-    else:
-        with pytest.raises(SystemExit):
-            run(monkeypatch, "close_while_opening", FakeOpener(), ratgdo)
-
-
 @pytest.mark.parametrize(
-    ("stop_first", "end"),
-    [(frozenset({0}), "END fake door="), (frozenset(), "END incomplete")],
+    ("decoded", "stop_first", "end"),
+    [
+        ("OPENING", None, "END fake door="),
+        ("OPEN", None, "END incomplete"),
+        ("OPEN", 1, "END fake door="),
+    ],
 )
-def test_a_close_answered_with_a_stop_must_be_expected(monkeypatch, stop_first, end):
-    """The door reads at rest here, so only a scenario that says so may see the Close stop it."""
-    scenario = door.Scenario(
-        "OPEN", "stop", True, [(3, "close")], ANY, stop_first=stop_first
-    )
-    monkeypatch.setattr(door, "SCENARIOS", {"close": scenario})
-    ratgdo = FakeRatgdo(actions=False, door=(0.0, "IDLE"))
-    ratgdo.logs_after = {"close": ["[D][ratgdo_secplus1:035]: Door action: STOP"]}
+def test_a_stop_answers_a_close_only_where_expected(
+    monkeypatch, decoded, stop_first, end
+):
+    """Close while ratgdo reads OPENING stops the door first. At OPEN a STOP is not its answer, unless
+    the scenario says so."""
+    scenario = door.SCENARIOS["close_while_opening"]._replace(stop_first=stop_first)
+    monkeypatch.setitem(door.SCENARIOS, "close_while_opening", scenario)
+    ratgdo = FakeRatgdoStopsFirst(decoded, door=(1.0, "IDLE"))
     lines = []
     with contextlib.suppress(SystemExit):
-        run(monkeypatch, "close", FakeOpener(), ratgdo, lines)
+        run(monkeypatch, "close_while_opening", FakeOpener(), ratgdo, lines)
     assert lines[-1].startswith(end), "\n".join(lines)
 
 
@@ -548,10 +541,10 @@ def test_a_state_window_missed_in_a_log_burst_is_reported_not_sent(monkeypatch):
             "[D][ratgdo:122]: Door state=STOPPED",
         ]
     }
-    scenario = door.Scenario(
-        "STOPPED", "stop", True, [(3, "open"), ("DCLOSING+0.1", "close")], ANY
+    scenario = door.SCENARIOS["open_from_stopped"]._replace(
+        commands=[(3, "open"), ("DCLOSING+0.1", "close")]
     )
-    monkeypatch.setattr(door, "SCENARIOS", {"window": scenario})
+    monkeypatch.setitem(door.SCENARIOS, "window", scenario)
     lines = []
     with pytest.raises(SystemExit):
         run(monkeypatch, "window", FakeOpener(), ratgdo, lines)
@@ -622,6 +615,13 @@ class FakeRatgdoToggles(FakeRatgdo):
         (
             "open_then_close_before_closing",
             {"open": 1, "close": 0},
+            (0.0, "IDLE"),
+            "END fake door=CLOSED",
+        ),
+        # the Close waits for the Open's second toggle, then sends the door down again
+        (
+            "open_then_close_while_closing",
+            {"open": 2, "close": 3},
             (0.0, "IDLE"),
             "END fake door=CLOSED",
         ),

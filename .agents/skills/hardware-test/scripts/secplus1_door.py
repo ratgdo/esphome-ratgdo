@@ -57,9 +57,9 @@ class Scenario(NamedTuple):
     # (toggles the fake hears, the door's end state) on current main: comparing two builds alone passes
     # when both are wrong the same way
     expected: tuple[int, str]
-    # Commands (by index) that ratgdo answers with a STOP although it does not read the door as moving
-    # the other way: the Open before them has presses out
-    stop_first: frozenset[int] = frozenset()
+    # The command (by index) that ratgdo may answer with a STOP although it does not read the door as
+    # moving the other way: the Open before it has presses out
+    stop_first: int | None = None
     # (command index, state) that ratgdo must not have read, even once, when it acts on the command
     before_read: tuple[int, str] | None = None
 
@@ -86,7 +86,7 @@ SCENARIOS = {
         "lag2",
         [(3, "open"), ("T2+0.1", "close")],
         (5, "CLOSED"),
-        stop_first=frozenset({1}),
+        stop_first=1,
     ),
     # Close right after an Open's first toggle, which sends the door down: the Close needs no toggle.
     # Once ratgdo has read CLOSING, the Open's second toggle is queued and may go out: another case
@@ -427,7 +427,7 @@ async def run(args: argparse.Namespace, ev) -> None:
                 )
             # Only the first line after the command answers it, and it must name that command: a
             # later one can be the firmware's own (a retry, a STOP)
-            stops = AGAINST.get(cmd) == was or i in scenario.stop_first
+            stops = AGAINST.get(cmd) == was or i == scenario.stop_first
             allowed = ANSWERS[cmd] | ({"STOP"} if stops else set())
             if verb not in allowed:
                 problems.append(
