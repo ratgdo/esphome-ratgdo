@@ -209,6 +209,7 @@ protected:
     void door_press_sent_();
     void press_ignored_();
     void time_command_(bool pressed);
+    void give_up_correction_();
     // For on_door_state(): the next toggle of a sequence that has just stopped the door
     static void toggle_if_stopped_(Secplus1Door& door, DoorState s)
     {
@@ -218,10 +219,13 @@ protected:
     }
     // ratgdo does not repeat a Close by itself with the beam blocked: the door may have reversed off it
     bool may_send_again_(DoorAction action);
-    // The press sent for action from STOPPED moved the door the other way
+    // The press sent for action moved the door the other way: from STOPPED, or from the end asked for,
+    // which it had reached before the press went out. From the other end it can only have turned around
     bool went_wrong_way_(DoorAction action, DoorState s) const
     {
-        return this->press_out_.before() == DoorState::STOPPED && (action == DoorAction::OPEN ? closing_or_closed(s) : opening_or_open(s));
+        const bool opens = action == DoorAction::OPEN;
+        const DoorState from = this->press_out_.before();
+        return (from == DoorState::STOPPED || from == (opens ? DoorState::OPEN : DoorState::CLOSED)) && (opens ? closing_or_closed(s) : opening_or_open(s));
     }
     // For on_door_state(): what a press from STOPPED did. A door that goes the other way is stopped,
     // which turns it on some openers, and sent back

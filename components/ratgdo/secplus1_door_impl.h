@@ -152,6 +152,7 @@ void Secplus1Door<Host>::door_action(DoorAction action)
     // The newest report, also before a second one confirms it; none since a sync
     const DoorState state = this->host_()->door_state == DoorState::UNKNOWN ? DoorState::UNKNOWN : this->host_()->maybe_door_state;
     ESP_LOG1(TAG, "Door action: %s, door state: %s", LOG_STR_ARG(DoorAction_to_string(action)), LOG_STR_ARG(DoorState_to_string(state)));
+    const bool open_unsent = this->door_press_ != DoorPress::NONE && this->press_for_ == DoorAction::OPEN;
     this->drop_sequence();
     // The last command wins: it calls off a press not sent yet, which toggle_door() sends after all if
     // the new command needs one
@@ -179,8 +180,9 @@ void Secplus1Door<Host>::door_action(DoorAction action)
         }
         if (state == DoorState::OPENING) {
             this->on_door_state(toggle_if_stopped_); // this switches to stopped
-        } else if (state == DoorState::STOPPED && (this->moved_down_ || !this->move_seen_)) {
-            // From a stop on its way down the press opens the door
+        } else if (state == DoorState::STOPPED && (open_unsent || this->moved_down_ || !this->move_seen_)) {
+            // From a stop on its way down the press opens the door. A press that takes the place of an
+            // Open not sent yet may too
             this->on_door_state(turn_if_wrong_way_);
         }
     } else if (action == DoorAction::STOP && state_moving(state)) {
@@ -292,6 +294,14 @@ void Secplus1Door<Host>::door_press_sent_()
     this->time_command_(true);
 }
 
+// The door is left as it is, also by the STOP of a move to a position
+template <typename Host>
+void Secplus1Door<Host>::give_up_correction_()
+{
+    this->cancel_queued_door_commands();
+    this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
+}
+
 // DoorControl's timers for the command, from now. Each press of a move to a position times it again:
 // the first ones may have sent the door the other way, or stopped it
 template <typename Host>
@@ -347,7 +357,7 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
             this->move_seen_ = true;
         } else if (this->correcting_ && this->door_press_ == DoorPress::QUEUED) {
             // Someone else stopped the door before the correction's press: leave it so
-            this->cancel_queued_door_commands();
+            this->give_up_correction_();
         }
         // The next step waits for what its own press does
         if (this->door_press_ != DoorPress::QUEUED) {
@@ -373,8 +383,9 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
                     // A STOP would leave it further away, on its way open. One that closes is stopped
                     this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
                 }
-            } else if (turned) {
-                this->time_command_(false); // the turn ended the move's timer
+            } else if (turned && this->press_out_.before() == before) {
+                // ratgdo's press turned the door, which ended the move's timer
+                this->time_command_(false);
             }
             if (turned) {
                 this->to_position_ = false; // a later turn is not ratgdo's
@@ -448,8 +459,7 @@ bool Secplus1Door<Host>::take_cancelled(CommandType cmd)
 {
     if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
         if (this->door_press_ == DoorPress::QUEUED && this->correcting_ && !this->may_send_again_(this->press_for_)) {
-            this->cancel_queued_door_commands();
-            this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION); // the door goes up
+            this->give_up_correction_(); // the door goes up
         }
         if (this->door_press_ == DoorPress::CANCELLED) {
             this->door_press_ = DoorPress::NONE;

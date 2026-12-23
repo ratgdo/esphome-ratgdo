@@ -599,14 +599,77 @@ def test_position_move_ended_at_the_wall_stops_no_later_move(sp1: Door, model) -
     opener.ends("OPEN")
 
 
+@pytest.mark.parametrize("stopped_at", range(300, 500, 50))
+@pytest.mark.parametrize("closed_after", range(100, 400, 50))
+def test_position_move_is_not_timed_for_a_turn_that_is_not_its_own(
+    sp1: Door, stopped_at: int, closed_after: int
+) -> None:
+    """Someone stops and closes the door from the wall before it is shown opening, and it turns
+    around off an obstruction. A STOP timed from there could close the door once it is open."""
+    opener = ToggleOpener(sp1.durations(12, 12), last_direction=-1)
+    sp1.position(0.8)
+    opener.run(stopped_at)
+    opener.wall_press()
+    opener.run(closed_after)
+    opener.wall_press()
+    opener.run(1000)
+    opener.expect("CLOSING", "CLOSING", presses=1)
+    opener.reverse()
+    opener.ends("OPEN")
+    assert opener.presses == 1, sp1.trace(opener.mark)
+
+
+@pytest.mark.parametrize(
+    ("command", "turns", "end"),
+    [(Door.open, -1, "OPEN"), (Door.close, 1, "CLOSED")],
+    ids=["open", "close"],
+)
+def test_press_held_until_the_door_is_there_already_is_made_good(
+    sp1: Door, model, command, turns: int, end: str
+) -> None:
+    """The bus is busy while someone moves the door to the end asked for: the press then sends it away."""
+    opener = model(sp1, last_direction=turns)
+    command(sp1)
+    opener.run(50, busy=True)
+    opener.wall_press()
+    opener.run(TRAVEL_MS, busy=True)
+    opener.ends(end)
+
+
+def test_close_that_replaces_an_unsent_open_closes(sp1: Door) -> None:
+    """ratgdo saw the door go up, and missed a short move down from the wall since."""
+    opener = ToggleOpener(sp1, last_direction=-1)
+    opener.wall_press()
+    opener.run(1500)
+    opener.wall_press()
+    opener.run(1500)
+    opener.expect("STOPPED", "STOPPED", presses=0)
+    opener.last_direction = -1
+    sp1.open()
+    opener.run(50, busy=True)
+    sp1.close()
+    opener.ends("CLOSED")
+
+
+def test_position_move_someone_stops_early_stops_no_later_move(sp1: Door) -> None:
+    """The door is stopped before it was ever shown moving, and then opened from the wall."""
+    opener = ToggleOpener(sp1.durations(12, 12), last_direction=1)
+    sp1.position(0.8)
+    opener.run(400)
+    opener.wall_press()
+    opener.run(700)
+    opener.expect("STOPPED", "STOPPED", presses=1)
+    opener.wall_press()
+    opener.ends("OPEN")
+
+
 def test_position_move_the_way_the_door_already_turns_stops_there(sp1: Door) -> None:
     """It takes no press of its own: the Open's second one has turned the closing door."""
     opener = ReversingOpener(sp1.durations(12, 12), last_direction=1)
     sp1.open()
     opener.run(800)
     sp1.position(0.8)
-    opener.ends("STOPPED")
-    assert sp1.door_position == pytest.approx(0.8, abs=0.1), sp1.trace(opener.mark)
+    _stops_at(opener, 0.8)
 
 
 @pytest.mark.parametrize(
