@@ -120,7 +120,10 @@ protected:
     inline void ESPHOME_ALWAYS_INLINE pending_expired_();
     void door_sent_(DoorAction action);
     void stop_then_(DoorPending next);
-    // The protocol cannot accept a door command now (door_command_blocked()): logged with its name
+    // Calls off what ratgdo had planned, as a Toggle does (door_toggle()), and sends nothing
+    void call_off_planned_();
+    // The protocol cannot send a door command now (door_command_blocked()): the newest command still
+    // calls off what was planned, and is logged with its name
     inline bool ESPHOME_ALWAYS_INLINE command_blocked_(const LogString* command);
     void keep_moving_(DoorPending next);
     // The unsent door command a new one called off

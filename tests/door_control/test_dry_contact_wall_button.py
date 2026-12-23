@@ -371,6 +371,45 @@ def test_a_correction_due_while_the_wall_button_is_held_is_ignored(dc: Door) -> 
     assert dc.pins(m) == [], dc.trace(m)
 
 
+def test_a_stop_while_the_wall_button_is_held_calls_off_a_close_behind_a_sent_stop(
+    dry: Door,
+) -> None:
+    """ratgdo's Close sent a STOP and waits behind it; the wall button is held through that
+    press. A Stop while it is held sends nothing, but calls off the Close: no pulse goes out once
+    the button is released."""
+    dry.durations(10, 10).close_limit(True).close_limit(False).wait(2000)
+    m = dry.mark()
+    dry.close()
+    read(dry, True, 100)
+    read(dry, True, PRESS_MS + PRESS_RELEASE_MS)
+    dry.stop()
+    read(dry, True, 200)
+    read(dry, False, 200)
+    dry.wait(8000)
+    assert [e.text for e in dry.pins(m)] == ["tx 1", "tx 0"], dry.trace(m)
+    assert dry.states(m) == ["STOPPED"], dry.trace(m)
+
+
+def test_a_stop_while_the_wall_button_is_held_makes_no_stop_of_its_own(
+    dry: Door,
+) -> None:
+    """The wall button held through ratgdo's Open made no press: the door still opens. A Stop
+    while it is held sends nothing and shows no STOPPED."""
+    dry.durations(10, 10).close_limit(True)
+    dry.open()
+    read(dry, True, 100)
+    dry.close_limit(False)
+    read(dry, True, PRESS_MS + PRESS_RELEASE_MS)
+    m = dry.mark()
+    dry.stop()
+    read(dry, True, 200)
+    read(dry, False, 200)
+    dry.wait(STOP_SETTLE_MS)
+    assert dry.pins(m) == [], dry.trace(m)
+    assert dry.states(m) == [], dry.trace(m)
+    assert dry.state == "OPENING", dry.trace(m)
+
+
 def test_a_new_stop_after_the_held_wall_button_releases_goes_out(dry: Door) -> None:
     dry.close_limit(True)
     read(dry, True, 200)

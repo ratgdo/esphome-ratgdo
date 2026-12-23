@@ -238,12 +238,24 @@ void DoorControl<Host>::clear_pending_()
 
 // Send a STOP unless one is already on its way, then wait for the door to come to rest
 template <typename Host>
+void DoorControl<Host>::call_off_planned_()
+{
+    this->supersede_unsent_();
+    if (!protocol_t<Host>::toggle_pending(*this->host_())) {
+        this->clear_pending_();
+    }
+    this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+    protocol_t<Host>::direction_intended(*this->host_(), 0); // nothing left to correct
+}
+
+template <typename Host>
 bool DoorControl<Host>::command_blocked_(const LogString* command)
 {
     if (!protocol_t<Host>::door_command_blocked(*this->host_())) {
         return false;
     }
     ESP_LOGW(TAG, "Ignoring door command %s: the opener cannot accept it now", LOG_STR_ARG(command));
+    this->call_off_planned_();
     return true;
 }
 
