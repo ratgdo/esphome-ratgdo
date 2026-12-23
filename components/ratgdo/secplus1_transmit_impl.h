@@ -103,9 +103,10 @@ template <typename Host>
 void Secplus1Transmit<Host>::transmit_if_due()
 {
     auto tx_cmd = this->settle_front_();
+    const uint32_t now = millis();
     if (
-        (millis() - this->host_()->last_tx_) > 200 && // don't send twice in a period
-        (millis() - this->host_()->last_rx_) > 50 && // time to send it
+        (now - this->host_()->last_tx_) > 200 && // don't send twice in a period
+        (now - this->host_()->last_rx_) > 50 && // time to send it
         tx_cmd && // have pending command
         !(this->host_()->flags_.is_0x37_panel && tx_cmd.value() == CommandType::TOGGLE_LOCK_PRESS) && !this->host_()->emulating()) {
         this->host_()->do_transmit_if_pending();
