@@ -113,6 +113,22 @@ def test_an_open_not_sent_is_not_run_again(dry: Door) -> None:
     assert not dry.timer_pending("command_rerun"), dry.trace()
 
 
+@pytest.mark.parametrize(
+    ("start", "command"),
+    [(stopped_going_up, Door.open), (stopped_going_down, Door.close)],
+)
+def test_a_refused_command_does_not_go_out_after_the_closing_delay(
+    dry_delay: Door, start: Command, command: Command
+) -> None:
+    """On an opener a press while closing reverses, its first press alone would send the door the other
+    way, also once the beam is clear."""
+    start(dry_delay.durations(12, 12).obstruction_sensor())
+    dry_delay.stop_reverses_while_closing().closing_delay(5).pin(True)
+    m = dry_delay.mark()
+    command(dry_delay).wait(1000).pin(False).wait(8000)
+    assert dry_delay.actions(m) == [], dry_delay.trace(m)
+
+
 def block_briefly(door: Door) -> Door:
     """One check: too short for ratgdo to take the opener to have reversed a closing door."""
     return door.obstruction_checks(50, 0, line_high=True)
@@ -283,6 +299,68 @@ def test_encoder_door_stopped_soon_after_it_started_down_opens(
     m = dc.mark()
     dc.open()
     assert dc.actions(m) == ["OPEN"], dc.trace(m)
+
+
+@pytest.mark.parametrize("command", [Door.stop, Door.toggle])
+def test_encoder_door_that_has_just_started_down_is_stopped(
+    dc: Door, command: Command
+) -> None:
+    """Two steps: it does not read CLOSING yet."""
+    dc.durations(12, 12).obstruction_sensor().calibrated(at=60)
+    dc.close().steps(2, -1, 150).pin(True)
+    assert dc.state != "CLOSING", dc.trace()
+    m = dc.mark()
+    command(dc).wait(1000)
+    assert len(dc.actions(m)) == 1, dc.trace(m)
+
+
+def test_encoder_toggle_after_the_first_step_down_is_sent(dc: Door) -> None:
+    """A coarse encoder takes most of a second to the second step."""
+    dc.durations(12, 12).obstruction_sensor().load(0, 15, 9, True, True)
+    dc.close().wait(700).steps(1, -1, 0).pin(True)
+    m = dc.mark()
+    dc.toggle()
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+
+
+def test_encoder_open_that_sent_the_door_down_is_corrected_after_one_step(
+    dc: Door,
+) -> None:
+    """The correction's STOP is due before the second step of a coarse encoder."""
+    dc.durations(12, 12).obstruction_sensor().load(0, 16, 8, True, True)
+    dc.steps(4, 1, 800).wait(12000)
+    m = dc.mark()
+    dc.open().wait(700).steps(1, -1, 0).pin(True).wait(700)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+    dc.steps(1, -1, 0).wait(12000)
+    assert dc.actions(m) == ["OPEN", "STOP", "OPEN"], dc.trace(m)
+
+
+def test_encoder_wobble_at_rest_is_not_a_closing_door(dc: Door) -> None:
+    half_open(dc, -1).steps(1, -1, 100)
+    m = dc.mark()
+    dc.toggle()
+    assert dc.actions(m) == [], dc.trace(m)
+
+
+def test_encoder_open_while_a_new_move_is_not_over_is_not_sent(dc: Door) -> None:
+    """It came down, then the wall button moved it up a step: the button would send it down."""
+    half_open(dc, -1).steps(1, 1, 100)
+    m = dc.mark()
+    dc.open().wait(1000)
+    assert dc.actions(m) == [], dc.trace(m)
+
+
+def test_encoder_toggle_refused_after_a_reversal_does_not_bring_the_close_back(
+    dc: Door,
+) -> None:
+    """The opener turned the door for the beam, and it is clear again before the next step."""
+    dc.durations(12, 12).obstruction_sensor().calibrated(at=60)
+    dc.close().steps(8, -1, 150).pin(True).steps(4, 1, 150)
+    assert dc.state == "OPENING", dc.trace()
+    m = dc.mark()
+    dc.toggle().pin(False).steps(8, 1, 150).wait(3000)
+    assert dc.actions(m) == [], dc.trace(m)
 
 
 def test_encoder_door_of_unknown_direction_is_not_opened(dc: Door) -> None:

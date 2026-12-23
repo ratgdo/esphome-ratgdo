@@ -108,6 +108,7 @@ public:
         } else {
             this->rest_dir_ = this->travel_dir_;
         }
+        this->sent_dir_ = 0; // its press is answered
 #endif
         this->move_gap_ms_ = 0;
         this->move_gaps_ = 0;
@@ -291,8 +292,11 @@ public:
     void intent_called_off() { this->intended_dir_ = this->sent_dir_; }
     // The way the door goes, or went last when it is at rest
     bool last_opening() const { return ((this->travel_dir_ != 0 ? this->travel_dir_ : this->last_dir_) > 0) != static_cast<bool>(this->reverse_); }
-    // At rest, whether the door is known to have come here going down (end_move()); not after a restart
-    bool came_down() const { return this->rest_dir_ != 0 && (this->rest_dir_ > 0) == static_cast<bool>(this->reverse_); }
+    // An Open or a Close went out and the count has changed since, which way ever: once is enough
+    bool started_by_press() const { return this->sent_dir_ != 0 && this->moving(); }
+    // At rest, whether the door is known to have come here going down (end_move()); not after a restart,
+    // nor once it has started to move again
+    bool came_down() const { return !this->moving() && this->rest_dir_ != 0 && (this->rest_dir_ > 0) == static_cast<bool>(this->reverse_); }
 #endif
 
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)

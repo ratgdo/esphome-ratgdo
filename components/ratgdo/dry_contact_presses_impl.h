@@ -52,7 +52,8 @@ DoorState DryContactDoor<Host>::motion_(Door& door)
 {
     const DoorState state = *door.door_state;
     if constexpr (ENCODER_FITTED) {
-        if (!state_moving(state) && door.moving_(state)) {
+        // One step is enough behind an Open or a Close: a STOP or a Toggle must reach a door that closes
+        if (!state_moving(state) && (door.moving_(state) || door.encoder_.started_by_press())) {
             return door.encoder_.opening() ? DoorState::OPENING : DoorState::CLOSING;
         }
     }
@@ -179,7 +180,7 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
         return true;
     }
     if (press_ruled_out_(door, press)) {
-        return false; // door_action() does not send it, so there is nothing to run again
+        return true; // the command is dropped: this press alone would send the door the other way
     }
     ESP_LOGD(TAG, "One press reverses the door's last move; %s again once it moves", LOG_STR_ARG(DoorAction_to_string(command)));
     door.send_action_(press);
@@ -213,6 +214,7 @@ void DryContactDoor<Host>::opener_reversed_(Door& door)
     door.protocol_.hold_left_ms_ = HOLD_MS;
     if constexpr (ENCODER_FITTED) {
         door.encoder_.intend(0); // it counts the reversal itself
+        door.encoder_.intent_sent(); // nor does a press refused later bring the close back
     } else {
         // The limit switches only report the ends of travel: the reversal is reported here
         door.protocol_.door_state_ = DoorState::OPENING;
