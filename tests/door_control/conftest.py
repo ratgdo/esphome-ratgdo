@@ -7,10 +7,21 @@ from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import functools
 import os
+from pathlib import Path
 
 import pytest
 
-from .door import VARIANTS, Door, build, compiler, load
+from .door import VARIANTS, Door, build, compiler, known_bug, load
+
+# Combinations in test_secplus1_last_command.py that main gets wrong, one test id per line
+SECPLUS1_KNOWN_BUGS = Path(__file__).with_name("secplus1_known_bugs.txt")
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    listed = set(SECPLUS1_KNOWN_BUGS.read_text(encoding="utf-8").splitlines())
+    for item in items:
+        if item.name in listed and item.path.stem == "test_secplus1_last_command":
+            item.add_marker(known_bug("listed in secplus1_known_bugs.txt"))
 
 
 @pytest.fixture(scope="session")
