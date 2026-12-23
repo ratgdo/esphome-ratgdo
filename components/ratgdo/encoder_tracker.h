@@ -281,6 +281,8 @@ public:
     void intent_called_off() { this->intended_dir_ = this->sent_dir_; }
     // The way the door goes, or went last when it is at rest
     bool last_opening() const { return ((this->travel_dir_ != 0 ? this->travel_dir_ : this->last_dir_) > 0) != static_cast<bool>(this->reverse_); }
+    // It went down last, as far as the encoder has seen it move since boot
+    bool last_closing() const { return this->last_dir_ != 0 && !this->last_opening(); }
 #endif
 
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)

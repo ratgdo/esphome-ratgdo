@@ -207,8 +207,9 @@ every protocol:
   blocked while it waits.
 
 Security+ 1.0 does this in `press_allowed_()`
-(`secplus1_door_impl.h`). Security+ 2.0 and dry contact do not
-yet.
+(`secplus1_door_impl.h`), dry contact in `press_ruled_out_()` and
+`own_stop_ruled_out()` (`dry_contact_presses_impl.h`). Security+ 2.0
+does not yet.
 
 This is a second safety; the opener's own is the first. US
 openers made since 1993 have to close only with working entrapment

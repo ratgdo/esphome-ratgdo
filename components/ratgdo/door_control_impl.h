@@ -240,6 +240,10 @@ void DoorControl<Host>::clear_pending_()
 template <typename Host>
 void DoorControl<Host>::stop_then_(DoorPending next)
 {
+    if (next != DoorPending::STOP && this->host_()->door_pending_ == DoorPending::NONE
+        && protocol_t<Host>::own_stop_ruled_out(*this->host_())) {
+        return;
+    }
     // The move this STOP ends no longer has a direction to correct: a wall button may restart the
     // door either way. What waits behind the STOP sets its own when it is sent
     protocol_t<Host>::direction_intended(*this->host_(), 0);
@@ -511,6 +515,9 @@ void DoorControl<Host>::door_sent_(DoorAction action, bool pressed)
         const float delta = this->host_()->door_pending_position_ - *this->host_()->door_position;
         this->host_()->door_move_delta = delta;
         this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, this->move_ms_(delta), [this] {
+            if (protocol_t<Host>::own_stop_ruled_out(*this->host_())) {
+                return;
+            }
             this->position_stop_sent_();
             this->stop_then_(DoorPending::STOP);
         });
