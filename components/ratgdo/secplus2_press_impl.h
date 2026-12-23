@@ -36,9 +36,6 @@ void Secplus2Door<Host>::door_press_sent(Door& door, DoorAction action, uint32_t
     // The opener's own state: a repeated STOPPED must not answer the press
     const DoorState reported = door.protocol_.door_flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED ? DoorState::STOPPED : *door.door_state;
     press.sent(press_direction_(action, headed), action == DoorAction::STOP && headed == DoorState::CLOSING, reported, now);
-    if (action == DoorAction::STOP && door.door_pending_ != DoorPending::NONE) {
-        door.arm_pending_expiry_(); // a busy line can hold the STOP: the wait runs from now
-    }
     if (press.stops_close()) {
         // An Open after this STOP may go out as a TOGGLE (door_press_due()): a lost report must not
         // leave CLOSING shown for a door that turned. Any report calls the read off
@@ -168,7 +165,8 @@ void Secplus2Door<Host>::encoder_step(Door& door, int16_t steps)
         const bool away_from_closed = (steps > 0) != door.encoder_.reversed();
         if (mark != ClosedMark::LEFT && away_from_closed && encoder_off_the_bottom_(door)) {
             door.protocol_.door_flags_.closed_mark = ClosedMark::LEFT;
-            if (mark == ClosedMark::STOPPED_SHOWN_CLOSED) {
+            // Once a move is shown, the old STOPPED would end it, and with it the stop of a move to a position
+            if (mark == ClosedMark::STOPPED_SHOWN_CLOSED && *door.door_state == DoorState::CLOSED) {
                 // The opener's STOPPED, no longer shown as CLOSED; not a new report from it
                 ESP_LOGD(TAG, "Encoder shows the door off the bottom, showing its STOPPED");
                 door.received(DoorState::STOPPED, false);

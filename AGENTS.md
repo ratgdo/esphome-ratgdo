@@ -91,13 +91,13 @@ Useful entry points:
 | `components/ratgdo/door_protocol.h`             | `DoorProtocolContract`: the hooks and flags `DoorControl` asks of every protocol, checked at compile time |
 | `components/ratgdo/secplus_door{,_impl}.h`      | DoorControl hooks Security+ 1.0 and 2.0 answer alike (learning the encoder direction among them), inherited by both door classes; the `_impl.h` compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/secplus1.{h,cpp}`            | Security+ 1.0 protocol state machine                                                |
-| `components/ratgdo/secplus1_door{,_impl}.h`     | Security+ 1.0 toggle sequences and door status, split from `Secplus1` for unit tests |
+| `components/ratgdo/secplus1_door{,_impl}.h`     | Security+ 1.0 toggle sequences, door status and its use of `DoorPressSent` (the press going out, commands that wait for its answer), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus1_obstruction_impl.h` | Security+ 1.0 obstruction sources (the beam pin and the opener's answer to the wall panel's poll, shown together); compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/secplus1_receive{,_impl}.h`  | Security+ 1.0 packet reader (one and two byte packets, junk, the ESP8266's echoes), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus1_transmit{,_impl}.h` | Security+ 1.0 transmit queue (press/release pairing, sending order), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus2.{h,cpp}`            | Security+ 2.0 protocol state machine                                                |
 | `components/ratgdo/secplus2_door{,_impl}.h`     | Security+ 2.0 door packets and status decoding, split from `Secplus2` for unit tests |
-| `components/ratgdo/secplus_press.h`             | `DoorPressSent`: the last door press sent, where it sends the door and whether a report answered it; for any Security+ protocol, held by `Secplus2Door` |
+| `components/ratgdo/secplus_press.h`             | `DoorPressSent`: the last door press sent, where it sends the door and whether a report answered it; held by `Secplus1Door` and `Secplus2Door` |
 | `components/ratgdo/secplus2_press_impl.h`       | Security+ 2.0's use of `DoorPressSent` (the press going out, and the hooks that ask about it) and whether the door was seen leaving CLOSED; compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/secplus2_receive{,_impl}.h`  | Security+ 2.0 packet reader (the sync sequence, partial packets), split from `Secplus2` for unit tests |
 | `components/ratgdo/secplus2_ttc{,_impl}.h`      | Security+ 2.0 auto close (TTC): hold and limit requests, the sync's TTC queries and the answer to the opener's check, split from `Secplus2` for unit tests |
@@ -190,6 +190,40 @@ it, so do not add more:
 
 Code, tests and bench plans follow this rule; decline review
 findings that want two door commands kept in order.
+
+## Door commands with the beam blocked
+
+Once the beam is blocked, opening is always the correct behavior,
+unless the opener itself stops, which is also OK. This applies to
+every protocol:
+
+- Never send a press or command that could close the door, and do
+  not stop a door on its way up unless the user asked for the
+  Stop.
+- A door that is still closing is stopped or turned as usual.
+  Never hold that press back: the opener may not react to the
+  beam, and the door would close onto it.
+- Check as the press is about to go out, since the beam can be
+  blocked while it waits.
+
+Security+ 1.0 does this in `press_allowed_()`
+(`secplus1_door_impl.h`). Security+ 2.0 and dry contact do not
+yet.
+
+This is a second safety; the opener's own is the first. US
+openers made since 1993 have to close only with working entrapment
+protection, usually the beam, or while the wall button is held
+(16 CFR 1211). Both Security+ versions are newer than that (1.0
+from about 1997, 2.0 from about 2011). ratgdo's check matters most
+where the opener's can be missing:
+
+- Dry contact, which can be wired to an opener of any age or
+  brand.
+- Openers sold outside the US, where the beam can be optional.
+
+The opener cannot help with a Close or a position move that first
+stops a door on its way up: it takes the Stop, then may refuse to
+close, and the door stays partway.
 
 ## Protocol differences: hooks, not `#ifdef`s in DoorControl
 
@@ -362,7 +396,7 @@ and the firmware build matrix is gated on it passing.
 
 `tests/door_control/` builds the door command and encoder code
 (`components/ratgdo/door_control*.h` and `door_encoder*.h`, plus the protocol's
-`secplus1_door*.h` with `secplus1_obstruction_impl.h`, `secplus1_receive*.h` and `secplus1_transmit*.h`, `secplus2_door*.h` with `secplus2_receive*.h`, `secplus2_ttc*.h`, `secplus2_press_impl.h` and `secplus_press.h`, both Security+ versions with `secplus_door*.h`, or `dry_contact_door*.h` with `dry_contact_presses_impl.h`)
+`secplus1_door*.h` with `secplus1_obstruction_impl.h`, `secplus1_receive*.h`, `secplus1_transmit*.h` and `secplus_press.h`, `secplus2_door*.h` with `secplus2_receive*.h`, `secplus2_ttc*.h`, `secplus2_press_impl.h` and `secplus_press.h`, both Security+ versions with `secplus_door*.h`, or `dry_contact_door*.h` with `dry_contact_presses_impl.h`)
 on the host against a fake
 `RATGDOComponent` (`harness.cpp`, with stand-ins for the few
 ESPHome headers it needs) and drives it from pytest through
@@ -373,9 +407,7 @@ gets wrong goes in the test file where it belongs, written as
 the behaviour wanted and marked `@known_bug(...)` (a strict
 expected failure, from `door.py`), in a tests-only PR ahead of
 the fix; the fix then removes only the marker of each test it
-makes pass. A test that main gets wrong only in some cases is marked
-`@some_known_bugs(...)`: those cases are the lines of
-`secplus1_known_bugs.txt`, and the fix removes lines there.
+makes pass.
 
 Model a real door in those tests and in bench plans, not a
 constant-speed one. Openers slow down near the open and closed

@@ -51,10 +51,6 @@ public:
     // A Close can wait in the queue while the door moves: door_press_due() picks the fallback as it
     // goes out
     static constexpr bool CLOSE_FALLBACK_AS_SENT = true;
-    // In door_press_sent()
-    static constexpr bool REPORTS_PRESS_SENT = true;
-    // A busy line can hold the STOP
-    static constexpr bool STOP_WAIT_FROM_SEND = true;
     // How long a press counts as unanswered: a press and a STOP behind it take up to 2.2 s
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
     // Past the STOP's answer window

@@ -174,7 +174,7 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
         this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
     }
     if constexpr (!protocol_t<Host>::STOP_WAIT_FROM_SEND) {
-        this->arm_pending_expiry_(); // Security+ 2.0 arms it when the STOP goes out
+        this->arm_pending_expiry_(); // else door_sent_() does
     }
 }
 
@@ -529,11 +529,19 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
     }
 }
 
-// A door command went out: its timers start now, after any closing delay or busy line
+// A door command went out: its timers start now, after any closing delay or busy line. Not pressed:
+// the door already does what it asks
 template <typename Host>
-void DoorControl<Host>::door_sent_(DoorAction action)
+void DoorControl<Host>::door_sent_(DoorAction action, bool pressed)
 {
-    this->press_sent_(action);
+    if constexpr (protocol_t<Host>::STOP_WAIT_FROM_SEND) {
+        if (action == DoorAction::STOP && this->host_()->door_pending_ != DoorPending::NONE) {
+            this->arm_pending_expiry_();
+        }
+    }
+    if (pressed) {
+        this->press_sent_(action);
+    }
     if (this->host_()->flags_.move_to_position) {
         this->host_()->flags_.move_to_position = false;
         const float delta = this->host_()->door_pending_position_ - *this->host_()->door_position;
@@ -597,7 +605,7 @@ template <typename Host>
 void DoorControl<Host>::send_action_(DoorAction action)
 {
     this->host_()->protocol_.door_action(action);
-    // Security+ 2.0 calls door_press_sent() and dry contact door_press_out() once the press goes out
+    // The protocol calls door_sent_() itself once the press goes out
     if constexpr (!protocol_t<Host>::REPORTS_PRESS_SENT) {
         this->door_sent_(action);
     }

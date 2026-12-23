@@ -23,6 +23,10 @@ struct SecplusSharedHooks {
     static void encoder_direction_reported(Door& door, DoorState state);
     // The opener reports a door that stopped mid-travel
     static constexpr bool REPORTS_STOPS = true;
+    // As each press goes out: Secplus1Door::door_press_sent_(), Secplus2Door::door_press_sent()
+    static constexpr bool REPORTS_PRESS_SENT = true;
+    // A busy line, or on 1.0 the last press's release, can hold the STOP
+    static constexpr bool STOP_WAIT_FROM_SEND = true;
     // A brief beam break is not looked for: the opener reports the reversal it causes
     static constexpr bool beam_break(uint32_t, uint32_t, bool) { return false; }
     // The wrong-direction correction is dry contact's

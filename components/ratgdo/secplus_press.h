@@ -47,8 +47,12 @@ public:
         }
     }
 
+    // For a protocol that takes any new state after the press as its answer
+    void answered() { this->unanswered_ = false; }
+
     bool unanswered() const { return this->unanswered_; }
     bool sent_within(uint32_t now, uint32_t wait_ms) const { return now - this->ms_ < wait_ms; }
+    DoorState before() const { return this->before_; }
     DoorState direction() const { return this->direction_; }
     bool stops_close() const { return this->stops_close_; }
 
