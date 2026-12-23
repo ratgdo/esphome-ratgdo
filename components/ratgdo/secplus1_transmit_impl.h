@@ -5,7 +5,7 @@
 // ESPHome generates, which includes every header in the component. The including file supplies
 // millis().
 // Host supplies pending_tx_ (a priority_queue of TxCommand ordered by FirstToSend), last_tx_,
-// last_rx_, flags_ (is_0x37_panel, held), wall_panel_emulation_state_, enqueue_transmit() (this one,
+// last_rx_, flags_ (is_0x37_panel, held), emulating(), enqueue_transmit() (this one,
 // or one that calls it), take_cancelled(), on_send() and send_byte().
 
 #ifdef RATGDO_SECPLUS1_TRANSMIT_IMPL
