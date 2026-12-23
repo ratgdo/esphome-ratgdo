@@ -550,6 +550,37 @@ def test_position_move_is_not_stopped_after_the_beam_turned_the_door(
     assert opener.presses == 1, sp1.trace(opener.mark)
 
 
+@pytest.mark.parametrize("blocked_at", [1000, 2000, 4000])
+def test_position_move_ratgdo_turned_up_is_not_stopped_with_the_beam_blocked(
+    sp1: Door, blocked_at: int
+) -> None:
+    """The second press turned the door up. The STOP that ends the move is not a user's."""
+    sp1.obstruction_sensor().durations(12, 12)
+    opener = _opener(sp1, ReversingOpener, "stopped-going-up")
+    sp1.position(0.8)
+    opener.run(blocked_at)
+    assert opener.state == "OPENING", sp1.trace(opener.mark)
+    presses = opener.presses
+    sp1.pin(True)
+    opener.ends("OPEN")
+    assert opener.presses == presses, sp1.trace(opener.mark)
+
+
+@pytest.mark.parametrize("blocked_at", [1000, 2000, 4000])
+def test_user_stops_a_move_ratgdo_turned_up_with_the_beam_blocked(
+    sp1: Door, blocked_at: int
+) -> None:
+    sp1.obstruction_sensor().durations(12, 12)
+    opener = _opener(sp1, ReversingOpener, "stopped-going-up")
+    sp1.position(0.8)
+    opener.run(blocked_at)
+    sp1.pin(True)
+    opener.run(500)
+    opener.expect("OPENING", "OPENING", opener.presses)
+    sp1.stop()
+    opener.ends("STOPPED")
+
+
 def test_close_works_again_once_the_beam_is_clear(sp1: Door, model) -> None:
     sp1.obstruction_sensor()
     opener = _opener(sp1, model, "open")

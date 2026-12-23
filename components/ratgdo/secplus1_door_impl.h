@@ -89,10 +89,10 @@ bool Secplus1Door<Host>::press_allowed_()
     } else if (this->press_for_ == DoorAction::TOGGLE) {
         allowed = state == DoorState::CLOSED || state == DoorState::CLOSING;
     } else if (this->press_for_ == DoorAction::STOP) {
-        // It would start a door at rest. Not the one that ends a move to a position, or comes before
-        // a Close or a move
+        // It would start a door at rest. Not the one that ends a move to a position, also after a
+        // correction, or comes before a Close or a move
         const DoorPending next = door.door_pending_;
-        allowed = state_moving(state) && !this->to_position_ && (next == DoorPending::NONE || next == DoorPending::STOP || next == DoorPending::OPEN);
+        allowed = state_moving(state) && !this->to_position_ && !this->correcting_ && (next == DoorPending::NONE || next == DoorPending::STOP || next == DoorPending::OPEN);
     }
     if (!allowed) {
         ESP_LOGW(TAG, "Beam blocked, not sending the press for %s", LOG_STR_ARG(DoorAction_to_string(this->press_for_)));
