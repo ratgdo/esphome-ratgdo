@@ -127,6 +127,10 @@ single-wire bus and anything only a real opener reports must be tested on a real
    `main` (what the PR fixes). `reference/recipes.md` has the cases used so far; reuse their letters.
    Run a new script on the parent first, so its own faults do not show up as faults of the PR, and state the
    expected result in the script: two builds that are wrong the same way agree with each other.
+   For a PR in a stack, run the same rows on `main` and on the PR below it. Try several gaps between two
+   commands before calling a build clean, since one gap can miss the fault.
+   Score a press that should have gone out and did not, as well as one that should not have: a check for
+   forbidden presses alone passed a build that no longer turned a closing door.
 3. **Build both**, flash the control, run every case, flash the PR, run the same cases. Keep a serial
    capture running across the whole run so boot lines and reboots are recorded. Run one queue per board.
    Before starting a new queue, stop your own earlier captures by their pid: a chain killed mid run can
@@ -155,7 +159,14 @@ log line that shows the stimulus arrived, on the device it was meant for.
   calling it a behaviour change, find ratgdo's `Door action` (or light, lock) line for the command.
 - A run that waited for a state the device already had ("light on" with the light on). Read the state first,
   and drive a change away from it.
-- A capture from an image that was never flashed. Check the flash step's exit code before a capture counts.
+- A capture from an image that was never flashed. Check the flash step's exit code before a capture counts, and
+  stop there when it failed: everything after it runs on the old image.
+- A row that started from a wrong position: a report lost in the set-up move left ratgdo showing CLOSED for a
+  half-open door. Before the first scored command compare the fake door's real position with the state ratgdo
+  shows, and refuse to start when they differ.
+- An obstruction input that nothing drives: on a bare ESP8266 it can float high, which reads as a blocked beam, and
+  Security+ 1.0 then holds presses back. Pulse it with the fake beam, or hold it low (no sensor): a wire to
+  ground, or `pinMode(13, OUTPUT); digitalWrite(13, LOW);` for D7 in a late `on_boot` of a bare test board.
 - "No reboot seen" on an ESP8266 because the script looked for `rst:0x`: it logs `Rebooting safely` instead.
 - The fake door hit the end of its range before the event under test (the encoder stop came before the
   position timer, or the move ended at a limit), so a different code path ran.
@@ -218,6 +229,8 @@ log line that shows the stimulus arrived, on the device it was meant for.
   set the direction back between runs.
 - A Security+ 1.0 row run inside the 35 s wall panel search after a flash, a boot or a Sync: ratgdo
   has not started emulating the panel yet, so nothing is polled. Wait it out.
+- Bytes heard from an ESP32 ratgdo in the first second after a reset: its TX pin floats until the UART is set
+  up. ratgdo did not send them.
 
 ## Reporting
 
@@ -237,6 +250,8 @@ but the change itself needs a look; name it) or UNCLEAR (the run could not decid
 Then a table with one row per case and a column per build, short bullets for findings (anything already
 on `main` is marked as such and is not a caveat), and the setup and exact plans in a collapsed
 `<details>` block. Name every head the results cover, and which cases were not rerun on a later head.
+Name a row that was scored in one run and only measured in another, and say why. "No errors in the log" is
+a check on every row, not a row to count.
 
 Measure flash and RAM against the PR's merge base. On ESP8266 report `.data`, `.rodata` and `.bss`, since
 `.rodata` lives in RAM there. When `main` has moved since and its size differs

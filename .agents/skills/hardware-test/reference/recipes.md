@@ -70,7 +70,8 @@ not replace the wobble row: with no step back the encoder's last direction point
   calibrated during this boot and one that loaded its calibration at boot: the first showed about 2 s of
   CLOSING / OPENING before ratgdo/esphome-ratgdo#871, the second ignored the step. Run the single step
   rows (Y, K) in both states, after a calibration and again after a reboot, and read the cover state
-  and position in each, not only the boundary lines.
+  and position in each, not only the boundary lines. Run encoder rows with the direction learned and, from an
+  erased flash, not learned yet.
 
 ## Commands during a move
 
@@ -281,6 +282,10 @@ off or on within about 100 ms. ratgdo counts LOW pulses per 50 ms: more than 3 i
 line high is blocked, once the line has been awake (not held low) for 700 ms. Check "No obstruction sensors detected" is not logged while
 the fake pulses, and that a build without the fake reports the input as absent.
 
+- **Commands with the beam blocked**: score them by AGENTS.md, "Door commands with the beam blocked", which also
+  says which protocols do it so far, and check each press against the fake door's real position.
+- **The opener's own report** (Security+): build with `input_obst_pin: none`, because a beam sensor found on the
+  pin goes first. For the packets see "Battery and beam reports".
 - A D1 mini that makes its own beam pulses also stalls them while it saves settings, so expect a blip then.
 - **Distance and vehicle entities**: the real sensor's library is a download. A local component with the same
   sensor schema and no library lets a script publish distances into the build.
