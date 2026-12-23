@@ -68,7 +68,19 @@ void Secplus1Door<Host>::seek_goal_()
     if (this->door_press_ == DoorPress::QUEUED) {
         return; // the goal's press has not gone out yet
     }
-    this->goal_presses_--;
+    if (s == DoorState::OPEN || s == DoorState::CLOSED) {
+        // From an end there is only one way to go: a door that then moves the other way turned around
+        // by itself, so no more presses
+        this->goal_presses_ = 0;
+        this->goal_is_position_ = false;
+    } else if (this->goal_ == DoorAction::CLOSE && this->goal_presses_ != GOAL_PRESSES && *this->parent_()->obstruction_state == ObstructionState::OBSTRUCTED) {
+        // It may have reversed off what blocks the beam
+        ESP_LOGW(TAG, "Obstructed, not closing the door again");
+        this->goal_ = DoorAction::UNKNOWN;
+        return;
+    } else {
+        this->goal_presses_--;
+    }
     this->toggle_door();
 }
 

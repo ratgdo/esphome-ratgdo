@@ -207,6 +207,32 @@ def test_door_that_turns_around_by_itself_is_left_alone(
     assert opener.presses == presses, sp1.trace(opener.mark)
 
 
+def test_door_that_turns_around_before_closing_is_reported_is_left_alone(
+    sp1: Door, model
+) -> None:
+    """From OPEN a press can only close the door, so an OPENING that follows is a reversal."""
+    opener = _opener(sp1, model, "open")
+    sp1.close()
+    opener.run(100)
+    opener.expect("CLOSING", "OPEN", presses=1)
+    # It had moved a few steps when it hit something
+    opener.position, opener.direction = FULL - 3, 1
+    opener.run(3 * TRAVEL_MS)
+    assert (opener.state, sp1.state) == ("OPEN", "OPEN"), sp1.trace(opener.mark)
+    assert opener.presses == 1, sp1.trace(opener.mark)
+
+
+def test_close_is_not_tried_again_with_the_beam_blocked(sp1: Door, model) -> None:
+    """The first press opens this door. With something in the way it is left to open."""
+    sp1.obstruction_sensor()
+    opener = _opener(sp1, model, "stopped-going-down")
+    sp1.pin(True)
+    sp1.close()
+    opener.run(3 * TRAVEL_MS)
+    assert (opener.state, sp1.state) == ("OPEN", "OPEN"), sp1.trace(opener.mark)
+    assert opener.presses == 1, sp1.trace(opener.mark)
+
+
 @pytest.mark.parametrize("command", [Door.open, Door.close])
 def test_opener_that_ignores_the_press_gets_no_more(sp1: Door, command) -> None:
     opener = _opener(sp1, ToggleOpener, "stopped-going-up")
