@@ -60,6 +60,9 @@ class Scenario(NamedTuple):
     # The command (by index) that ratgdo must answer with a STOP although it does not read the door as
     # moving the other way
     stop_first: int | None = None
+    # The command (by index) that needs no toggle: ratgdo logs that it drops the rest of the last command's
+    # sequence, and no Door action line
+    no_toggle: int | None = None
     # (command index, state) that ratgdo must not have read, even once, when it acts on the command
     before_read: tuple[int, str] | None = None
 
@@ -97,6 +100,7 @@ SCENARIOS = {
         "lag2",
         [(3, "open"), ("T1", "close")],
         (1, "CLOSED"),
+        no_toggle=1,
         before_read=(1, "CLOSING"),
     ),
     # Close behind a Stop whose second toggle is still to go
@@ -190,6 +194,7 @@ async def run(args: argparse.Namespace, ev) -> None:
     toggles = [0]  # toggle presses the fake heard
     # (action, last state ratgdo had read) of each of its Door action lines (Verbose only), in order
     actions = []
+    drops = []  # the last state ratgdo had read at each of its "Dropping the rest" lines
     ha = {"door": None}  # the last door state ratgdo published
     # ratgdo's current door state, as its log last gave it, and the last status it read from the fake: one
     # that it reads only once ("Door maybe") does not become its state
@@ -304,6 +309,8 @@ async def run(args: argparse.Namespace, ev) -> None:
             m = re.search(r"Door action: ([A-Z_]+)", t)
             actions.append((m.group(1) if m else "", decoded["read"]))
             changed.set()
+        if "Dropping the rest of the previous toggle sequence" in t:
+            drops.append(decoded["read"])
         if m := re.search(r"Door maybe ([A-Z]+)", t):
             decoded["read"] = m.group(1)
         if m := re.search(r"Door state=([A-Z]+)", t):
@@ -363,7 +370,8 @@ async def run(args: argparse.Namespace, ev) -> None:
                     f"no status query was answered with {state} before the run"
                 )
                 break
-        sent_actions = []  # the Door action count when each command went out
+        # The Door action count, ratgdo's state and the drop count when each command went out
+        sent_actions = []
         loop = asyncio.get_running_loop()
         began = loop.time()
         since = 0  # a state trigger counts states logged after the previous command
@@ -396,7 +404,7 @@ async def run(args: argparse.Namespace, ev) -> None:
                         f" (now {decoded['state']}); likely late log lines, rerun the scenario"
                     )
                     break
-            sent_actions.append((len(actions), decoded["state"]))
+            sent_actions.append((len(actions), decoded["state"], len(drops)))
             since = len(seen)
             door_command(gdo, key["door"], cmd)
             ev(f"HA {cmd}")
@@ -420,21 +428,32 @@ async def run(args: argparse.Namespace, ev) -> None:
         # Every HA command is answered by its own Door action line (Verbose) before the next command
         # goes out: a later line, such as the firmware's own STOP, cannot stand in for one it ignored.
         # A scenario that sends commands must also put at least one toggle on the line
-        for i, (at, was) in enumerate(sent_actions):
+        for i, (at, was, dropped) in enumerate(sent_actions):
             cmd = commands[i][1]
             end = sent_actions[i + 1][0] if i + 1 < len(sent_actions) else len(actions)
-            if end <= at:
+            if i == scenario.no_toggle:
+                if end > at or len(drops) == dropped:
+                    problems.append(
+                        f"HA {cmd} (command {i + 1}) should drop the rest of the last sequence and log no"
+                        f" Door action line; ratgdo logged {[a for a, _ in actions[at:end]] or 'neither'}"
+                    )
+                    continue
+                read = drops[dropped]
+            elif end <= at:
                 problems.append(
                     f"ratgdo logged no Door action line for HA {cmd} (command {i + 1})"
                     + ("" if actions else "; is the log level Verbose?")
                 )
                 continue
-            verb, read = actions[at]
+            else:
+                verb, read = actions[at]
             if scenario.before_read == (i, read):
                 problems.append(
                     f"ratgdo had already read {read} when it acted on HA {cmd}, which is another"
                     " case; rerun the scenario"
                 )
+            if i == scenario.no_toggle:
+                continue
             # Only the first line after the command answers it, and it must name that command: a
             # later one can be the firmware's own (a retry, a STOP)
             if i == scenario.stop_first:

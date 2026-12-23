@@ -627,13 +627,6 @@ class FakeRatgdoToggles(FakeRatgdo):
             (0.0, "IDLE"),
             "END FAIL: 1 toggles and the door CLOSED",
         ),
-        # the Open's first toggle sends the door down, as the Close wants
-        (
-            "open_then_close_before_closing",
-            {"open": 1, "close": 0},
-            (0.0, "IDLE"),
-            "END fake door=CLOSED",
-        ),
     ],
 )
 def test_expected_toggles_and_end_state(monkeypatch, scenario, presses, shown, end):
@@ -668,11 +661,48 @@ def test_a_close_behind_the_opens_second_toggle_is_answered_with_a_stop(
     assert lines[-1].startswith(end), "\n".join(lines)
 
 
+DROPS = "[D][ratgdo_secplus1:070]: Dropping the rest of the previous toggle sequence"
+
+
+@pytest.mark.parametrize(
+    ("answer", "end"),
+    [
+        ([DROPS], "END fake door=CLOSED"),
+        ([], "END incomplete"),
+        ([DROPS, "[D][ratgdo_secplus1:035]: Door action: STOP"], "END incomplete"),
+    ],
+    ids=["dropped", "no_line", "stopped"],
+)
+def test_a_close_behind_the_opens_first_toggle_needs_no_toggle(
+    monkeypatch, answer, end
+):
+    """That toggle sends the door down, as the Close wants."""
+    monkeypatch.setattr(door, "SCENARIOS", REAL_SCENARIOS)
+    opener = FakeOpenerHearsToggles()
+    ratgdo = FakeRatgdoToggles(
+        opener, {"open": 1, "close": 0}, actions=False, door=(0.0, "IDLE")
+    )
+    ratgdo.logs_after = {
+        "open": ["[D][ratgdo_secplus1:035]: Door action: OPEN"],
+        "close": answer,
+    }
+    lines = []
+    with contextlib.suppress(SystemExit):
+        run(monkeypatch, "open_then_close_before_closing", opener, ratgdo, lines)
+    assert lines[-1].startswith(end), "\n".join(lines)
+
+
 def test_a_close_after_the_first_closing_read_is_another_case(monkeypatch):
     opener = FakeOpenerHearsToggles()
-    ratgdo = FakeRatgdoToggles(opener, {"open": 1, "close": 2}, door=(1.0, "IDLE"))
+    ratgdo = FakeRatgdoToggles(
+        opener, {"open": 1, "close": 0}, actions=False, door=(0.0, "IDLE")
+    )
     ratgdo.logs_after = {
-        "open": ["[D][ratgdo_secplus1:208]: Door maybe CLOSING, awaiting confirm"]
+        "open": [
+            "[D][ratgdo_secplus1:035]: Door action: OPEN",
+            "[D][ratgdo_secplus1:208]: Door maybe CLOSING, awaiting confirm",
+        ],
+        "close": [DROPS],
     }
     lines = []
     with pytest.raises(SystemExit):
@@ -761,7 +791,9 @@ def test_a_door_action_line_behind_the_toggle_still_counts_for_its_command(monke
 
     scenario = door.SCENARIOS["open_then_close_before_closing"]
     monkeypatch.setitem(
-        door.SCENARIOS, "late_line", scenario._replace(before_read=None)
+        door.SCENARIOS,
+        "late_line",
+        scenario._replace(before_read=None, no_toggle=None),
     )
 
     async def fast_sleep(seconds):
