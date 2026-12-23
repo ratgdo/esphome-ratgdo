@@ -7,6 +7,7 @@
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 #include "secplus_door.h"
+#include "secplus_press.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -69,7 +70,6 @@ static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING, "a l
 enum class DoorPress : uint8_t {
     NONE,
     QUEUED,
-    TOGGLE, // queued by a Toggle: a second one only calls it off
     CANCELLED,
 };
 
@@ -84,28 +84,44 @@ public:
     void door_action(DoorAction action);
     void light_action(LightAction action);
     void lock_action(LockAction action);
-    // Not called off here: a Stop before CLOSING is confirmed needs the Open's waiting toggle to stop
-    // the door. A Close calls it off (call_off_sequence_()), as does a command that reaches door_action()
-    DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
+    // Also a command that waits for the last press's answer. The rest of the sequence stays: a STOP
+    // already out may need its second toggle, whatever waits behind it
+    DoorAction cancel_queued_door_commands();
     void drop_sequence();
 
     // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
     // here say why this protocol's answer differs
-    // A toggle sequence may still be under way
-    void door_press_skipped() { this->call_off_sequence_(this->host_()->door_state); }
+    // The door is at rest or goes the way asked, as far as is known: a press still out shows it
+    void door_press_skipped();
     // door_action() works out a Close's toggles itself
     static constexpr bool closes_without_sensors() { return true; }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-    static constexpr bool REPORTS_PRESS_SENT = false;
-    // The STOP went out before DoorControl queues what waits
-    static constexpr bool STOP_WAIT_FROM_SEND = false;
-    // A moving door reports its state every 200 to 400 ms, which leaves ample margin
-    static constexpr uint32_t STOP_ANSWER_WAIT_MS = 2000;
-    // No press is matched to the report that answers it
+    // In door_press_sent_()
+    static constexpr bool REPORTS_PRESS_SENT = true;
+    // The STOP can wait for the last press's release, or for a quiet bus
+    static constexpr bool STOP_WAIT_FROM_SEND = true;
+    // How long a press counts as unanswered. A moving door reports its state every 200 to 400 ms,
+    // which leaves ample margin
+    static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2000;
+    // Past the STOP's answer window
+    static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
+    // Each press sent is answered by the next new state the opener reports (door_status_received())
     template <typename Door>
-    static constexpr bool press_unanswered(Door&) { return false; }
+    static bool press_unanswered(Door& door)
+    {
+        const auto& press = door.protocol_.press_out_;
+        return press.unanswered() && press.sent_within(millis(), PRESS_ANSWER_WAIT_MS);
+    }
+    // Then the newest report, also before a second one confirms it. None since a sync: the state shown
     template <typename Door>
-    static DoorState door_state_ahead(Door& door) { return *door.door_state; }
+    static DoorState door_state_ahead(Door& door)
+    {
+        auto& protocol = door.protocol_;
+        if (press_unanswered(door)) {
+            return protocol.press_out_.direction();
+        }
+        return protocol.door_state == DoorState::UNKNOWN || protocol.door_state == protocol.maybe_door_state ? *door.door_state : protocol.maybe_door_state;
+    }
     // The opener reports CLOSED at the closed limit: nothing to correct
     template <typename Door>
     static DoorState door_state_received(Door& door, DoorState reported, bool from_opener)
@@ -191,18 +207,49 @@ protected:
     // Once the pin is detected, show obstruction_shown_()
     template <typename Door>
     static void publish_obstruction_sources_(Door& door);
-    void toggle_door();
+    // One more press for action, for the last command or the next step of its sequence
+    void toggle_door(DoorAction action);
+    // The door press goes out
+    void door_press_sent_();
+    // DoorControl's timers for action start now
+    void door_command_sent_(DoorAction action);
+    // Where a press sends the door
+    DoorState press_direction_(DoorState from) const;
     // For on_door_state(): the next toggle of a sequence that has just stopped the door
     static void toggle_if_stopped_(Secplus1Door& door, DoorState s)
     {
         if (s == DoorState::STOPPED) {
-            door.toggle_door();
+            door.toggle_door(door.press_for_);
         }
     }
-    // The door is at state, as the new command wants it (or about to be, for a Close behind an Open from
-    // STOPPED): drop the rest of the last command, and once a report shows state its waiting toggle too.
-    // At CLOSING, if a toggle already out opens the door instead, stop it and close it
-    void call_off_sequence_(DoorState state);
+    // For on_door_state(): what an Open's press from STOPPED did. A door that closes is stopped, which
+    // turns it on some openers, and sent back
+    static void open_if_closing_(Secplus1Door& door, DoorState s)
+    {
+        if (s == DoorState::CLOSING) {
+            door.toggle_door(DoorAction::OPEN);
+            door.on_door_state(toggle_if_stopped_);
+        }
+    }
+    // For on_door_state(): the Close's press opened the door. Stop it, and close it
+    static void close_if_opening_(Secplus1Door& door, DoorState s)
+    {
+        if (opening_or_open(s)) {
+            door.toggle_door(DoorAction::CLOSE);
+            door.on_door_state(toggle_if_stopped_);
+        }
+    }
+    // For on_door_state(): some openers turn a closing door on a STOP, and take another toggle to stop
+    static void stop_if_opening_(Secplus1Door& door, DoorState s)
+    {
+        if (s == DoorState::OPENING) {
+            door.toggle_door(DoorAction::STOP);
+        }
+    }
+    // Run action once a report answers the press that is out, or none can any more
+    void wait_for_answer_(DoorAction action);
+    void run_waiting_();
+    DoorAction stop_waiting_(); // returns it, or UNKNOWN for none
     // A QUERY_DOOR_STATUS response from the opener
     void door_status_received(uint8_t resp);
     // A command read from the bus, sent by the opener or the wall panel
@@ -233,7 +280,11 @@ protected:
         // since cannot wrap back into the spacing or settle window ~49.7 days later
         uint8_t timing : 1;
     } light_ { };
+    DoorPressSent press_out_ { }; // the last door press sent, until a report answers it
     DoorPress door_press_ { DoorPress::NONE };
+    DoorAction press_for_ { DoorAction::UNKNOWN }; // the command door_press_ belongs to
+    DoorAction waiting_ { DoorAction::UNKNOWN }; // the command wait_for_answer_() holds back
+    bool moved_down_ { false }; // the last move: from STOPPED a press sends the door back the other way
 };
 
 } // namespace esphome::ratgdo::secplus1

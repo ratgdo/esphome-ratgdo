@@ -183,7 +183,7 @@ def test_light_and_lock_before_the_close_stops_then_closes(
 
 
 # The STOP's wait ends this long after the Close at the latest, queued bytes included
-UNANSWERED_BY = 6000
+UNANSWERED_BY = 6500
 
 
 @pytest.mark.parametrize("phase", PHASES)
@@ -206,23 +206,24 @@ def test_unanswered_stop_still_expires(sp1_forced: Door, phase: int) -> None:
 def test_unanswered_bare_stop_keeps_its_first_expiry(
     sp1_forced: Door, phase: int
 ) -> None:
-    """A Stop with nothing behind it keeps the expiry it got when pressed: light and lock bytes
+    """A Stop with nothing behind it keeps the expiry it got when its press went out: light and lock bytes
     after it do not restart it, so a Stop pressed again later is not swallowed for longer."""
     opener = _opening(sp1_forced, phase)
     opener.deaf = True
-    m, start = sp1_forced.mark(), sp1_forced.now
+    m = sp1_forced.mark()
     sp1_forced.stop().light("TOGGLE").toggle_lock()
     opener.bus(UNANSWERED_BY)
     expired = sp1_forced.logs("nothing waits behind the STOP", m)
-    assert [e.t - start for e in expired] == [2000], sp1_forced.trace(m)
+    pressed = next(e.t for e in sp1_forced.since(m, "sent") if e.text == "30")
+    assert [e.t - pressed for e in expired] == [2500], sp1_forced.trace(m)
 
 
 # A light press every this many ms: the light bytes take every emulation slot
 MASH_EVERY = 300
 MASH_FOR = 5000
 # After the last press the queue drains: that press waits up to LIGHT_PRESS_SPACING (750 ms)
-# and a slot, then its two releases take 500 ms; then the 2 s wait runs
-DRAINED_AND_EXPIRED = 750 + 250 + 500 + 2000
+# and a slot, then its two releases take 500 ms; then the 2.5 s wait runs
+DRAINED_AND_EXPIRED = 750 + 250 + 500 + 2500
 
 
 def _mash_light(sp1: Door, opener: FakeOpener) -> None:

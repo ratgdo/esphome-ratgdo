@@ -91,13 +91,13 @@ Useful entry points:
 | `components/ratgdo/door_protocol.h`             | `DoorProtocolContract`: the hooks and flags `DoorControl` asks of every protocol, checked at compile time |
 | `components/ratgdo/secplus_door{,_impl}.h`      | DoorControl hooks Security+ 1.0 and 2.0 answer alike (learning the encoder direction among them), inherited by both door classes; the `_impl.h` compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/secplus1.{h,cpp}`            | Security+ 1.0 protocol state machine                                                |
-| `components/ratgdo/secplus1_door{,_impl}.h`     | Security+ 1.0 toggle sequences and door status, split from `Secplus1` for unit tests |
+| `components/ratgdo/secplus1_door{,_impl}.h`     | Security+ 1.0 toggle sequences, door status and its use of `DoorPressSent` (the press going out, commands that wait for its answer), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus1_obstruction_impl.h` | Security+ 1.0 obstruction sources (the beam pin and the opener's answer to the wall panel's poll, shown together); compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/secplus1_receive{,_impl}.h`  | Security+ 1.0 packet reader (one and two byte packets, junk, the ESP8266's echoes), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus1_transmit{,_impl}.h` | Security+ 1.0 transmit queue (press/release pairing, sending order), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus2.{h,cpp}`            | Security+ 2.0 protocol state machine                                                |
 | `components/ratgdo/secplus2_door{,_impl}.h`     | Security+ 2.0 door packets and status decoding, split from `Secplus2` for unit tests |
-| `components/ratgdo/secplus_press.h`             | `DoorPressSent`: the last door press sent, where it sends the door and whether a report answered it; for any Security+ protocol, held by `Secplus2Door` |
+| `components/ratgdo/secplus_press.h`             | `DoorPressSent`: the last door press sent, where it sends the door and whether a report answered it; held by `Secplus1Door` and `Secplus2Door` |
 | `components/ratgdo/secplus2_press_impl.h`       | Security+ 2.0's use of `DoorPressSent` (the press going out, and the hooks that ask about it) and whether the door was seen leaving CLOSED; compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/secplus2_receive{,_impl}.h`  | Security+ 2.0 packet reader (the sync sequence, partial packets), split from `Secplus2` for unit tests |
 | `components/ratgdo/secplus2_ttc{,_impl}.h`      | Security+ 2.0 auto close (TTC): hold and limit requests, the sync's TTC queries and the answer to the opener's check, split from `Secplus2` for unit tests |
@@ -362,7 +362,7 @@ and the firmware build matrix is gated on it passing.
 
 `tests/door_control/` builds the door command and encoder code
 (`components/ratgdo/door_control*.h` and `door_encoder*.h`, plus the protocol's
-`secplus1_door*.h` with `secplus1_obstruction_impl.h`, `secplus1_receive*.h` and `secplus1_transmit*.h`, `secplus2_door*.h` with `secplus2_receive*.h`, `secplus2_ttc*.h`, `secplus2_press_impl.h` and `secplus_press.h`, both Security+ versions with `secplus_door*.h`, or `dry_contact_door*.h` with `dry_contact_presses_impl.h`)
+`secplus1_door*.h` with `secplus1_obstruction_impl.h`, `secplus1_receive*.h`, `secplus1_transmit*.h` and `secplus_press.h`, `secplus2_door*.h` with `secplus2_receive*.h`, `secplus2_ttc*.h`, `secplus2_press_impl.h` and `secplus_press.h`, both Security+ versions with `secplus_door*.h`, or `dry_contact_door*.h` with `dry_contact_presses_impl.h`)
 on the host against a fake
 `RATGDOComponent` (`harness.cpp`, with stand-ins for the few
 ESPHome headers it needs) and drives it from pytest through

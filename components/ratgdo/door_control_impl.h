@@ -171,7 +171,7 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
         this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
     }
     if constexpr (!protocol_t<Host>::STOP_WAIT_FROM_SEND) {
-        this->arm_pending_expiry_(); // Security+ 2.0 arms it when the STOP goes out
+        this->arm_pending_expiry_(); // else the protocol does as the STOP goes out
     }
 }
 
@@ -555,7 +555,7 @@ template <typename Host>
 void DoorControl<Host>::send_action_(DoorAction action)
 {
     this->host_()->protocol_.door_action(action);
-    // Security+ 2.0 calls door_press_sent() and dry contact door_press_out() once the press goes out
+    // The protocol calls door_sent_() itself once the press goes out
     if constexpr (!protocol_t<Host>::REPORTS_PRESS_SENT) {
         this->door_sent_(action);
     }

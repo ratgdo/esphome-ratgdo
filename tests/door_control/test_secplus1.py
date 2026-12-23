@@ -90,35 +90,37 @@ def test_stop_while_opening_is_one_toggle(sp1: Door) -> None:
 def test_close_right_after_a_stop_while_closing_keeps_the_stop_sequence(
     sp1: Door,
 ) -> None:
-    """A Close sent before the Stop's reversal is reported waits behind the STOP: the Stop's
-    second toggle still goes out at OPENING, and the Close goes out once the door is at rest.
-    """
+    """A Close pressed once the Stop's toggle is out, and before its reversal is reported, waits behind
+    the STOP: the Stop's second toggle still goes out at OPENING, and the Close goes out once the door
+    is at rest."""
     sp1.opener("OPEN").close().run(600).opener("CLOSING")
     m = sp1.mark()
-    sp1.stop().run(300).close().run(300).opener("OPENING")
+    sp1.stop().run(700).close().run(300).opener("OPENING")
     assert sp1.toggles(m) == 2, sp1.trace(m)
     sp1.run(600).opener("STOPPED").run(3000)
     assert sp1.toggles(m) == 3, sp1.trace(m)
 
 
-def test_stop_at_rest_drops_the_rest_of_an_open_sequence(sp1: Door) -> None:
-    """A Stop while the door still reads STOPPED sends nothing, and calls off the Open's later
-    toggles: none of them goes out when the door reports CLOSING."""
+def test_stop_before_the_opens_first_report_stops_the_door(sp1: Door) -> None:
+    """The door still reads STOPPED, but the Open's toggle is out. The Stop waits for what it did, and
+    takes the place of the Open's later toggles: one more stops the door."""
     sp1.opener("STOPPED")
     m = sp1.mark()
-    sp1.open().run(10).stop().run(600).opener("CLOSING").run(3000)
+    sp1.open().run(10).stop().run(600)
     assert sp1.toggles(m) == 1, sp1.trace(m)
+    sp1.opener("CLOSING").run(600).opener("STOPPED").run(3000)
+    assert sp1.toggles(m) == 2, sp1.trace(m)
 
 
-def test_move_to_the_current_position_drops_the_rest_of_an_open_sequence(
+def test_move_to_the_current_position_right_after_an_open_stops_the_door(
     sp1: Door,
 ) -> None:
-    """A move to where the door reads sends nothing, and calls off the Open's later toggles."""
+    """The Open's toggle is out, so the door is about to leave that position: as a Stop does."""
     sp1.durations(20, 20).opener("STOPPED")
     m = sp1.mark()
     sp1.open().run(10).position(sp1.door_position).run(600)
-    sp1.opener("CLOSING").run(3000)
-    assert sp1.toggles(m) == 1, sp1.trace(m)
+    sp1.opener("CLOSING").run(600).opener("STOPPED").run(3000)
+    assert sp1.toggles(m) == 2, sp1.trace(m)
 
 
 def test_stop_while_closing_toggles_again_once_it_reverses(sp1: Door) -> None:
@@ -193,7 +195,7 @@ def test_unanswered_stop_while_closing_leaves_no_stale_toggle(sp1: Door) -> None
     after, sent a stray toggle.
     """
     sp1.durations(10, 10).opener("OPEN").close().run(600).opener("CLOSING").run(3000)
-    sp1.position(0.9)
+    sp1.position(0.9).run(300)  # both start as the STOP goes out
     assert sp1.timer_pending("door_control_expiry")
     assert sp1.timer_pending("door_state_expiry")
     sp1.run(3000)
@@ -209,7 +211,7 @@ def test_secplus1_cancel_keeps_door_controls_expiry(sp1: Door) -> None:
     timeout that also cancelled DoorControl's, so its wait for STOPPED never expired.
     """
     sp1.durations(10, 10).opener("OPEN").close().wait(600).opener("CLOSING").wait(3000)
-    sp1.position(0.9).wait(600)
+    sp1.position(0.9).run(300)
     sp1.status(0x01)
     # Secplus1 cancelled its own expiry and left DoorControl's
     assert not sp1.timer_pending("door_state_expiry")

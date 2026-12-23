@@ -228,7 +228,6 @@ def test_stop_at_stopped_calls_off_the_opens_waiting_third_toggle(sp1: Door) -> 
     assert opener.presses == 2, sp1.trace(opener.mark)
 
 
-@known_bug("the Close's one toggle opens a door the Open's second toggle stopped")
 def test_close_after_the_opens_second_toggle_stopped_the_door(sp1: Door) -> None:
     """The second toggle stopped the door on its way down, so the next one opens it."""
     opener = ToggleOpener(sp1)
@@ -240,7 +239,6 @@ def test_close_after_the_opens_second_toggle_stopped_the_door(sp1: Door) -> None
     assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)
 
 
-@known_bug("a Close while the door reads CLOSING sends nothing for a door just stopped")
 def test_close_at_closing_after_the_opens_second_toggle(sp1: Door) -> None:
     """The second toggle waited for the first one's release; it is out, unreported."""
     opener = ToggleOpener(sp1)
