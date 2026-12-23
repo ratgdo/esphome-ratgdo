@@ -116,7 +116,7 @@ def test_a_wall_press_while_closing_is_only_reported(dry: Door) -> None:
     assert_only_reported(dry, "CLOSING")
 
 
-def test_a_wall_press_with_encoder_leaves_door_control_to_the_encoder(
+def test_a_wall_press_then_a_move_by_the_opener_sends_nothing_with_an_encoder(
     dc: Door,
 ) -> None:
     dc.calibrated(at=0)

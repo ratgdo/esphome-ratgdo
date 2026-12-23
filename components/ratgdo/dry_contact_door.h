@@ -27,6 +27,7 @@ static constexpr uint32_t PRESS_RELEASE_MS = 100;
 static constexpr uint32_t OBSTRUCTION_READ_MS = 150;
 // How long the wall button must read the same before it is reported: its contacts bounce
 static constexpr uint32_t WALL_BUTTON_DEBOUNCE_MS = 50;
+static_assert(WALL_BUTTON_DEBOUNCE_MS < (1u << 16), "the wall button's read time is kept in 16 bits");
 
 // The limit switch and door action handling of DryContact, split out so unit tests can build it
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
