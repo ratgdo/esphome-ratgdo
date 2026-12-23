@@ -38,6 +38,21 @@ void Secplus2Door<Host>::state_command_(CommandType type, uint8_t action, uint8_
 }
 
 template <typename Host>
+void Secplus2Door<Host>::motor_on_received()
+{
+    if (!state_moving(*this->parent_()->door_state) && !this->door_press_.unanswered()) {
+        this->read_status_in_(CONFIRM_STATE_MS);
+    }
+}
+
+template <typename Host>
+void Secplus2Door<Host>::read_status_in_(uint32_t delay_ms)
+{
+    auto* ratgdo = this->parent_();
+    ratgdo->set_timeout(scheduler_ids::TIMEOUT_DOOR_CONFIRM_STATE, delay_ms, [ratgdo] { ratgdo->query_status(); });
+}
+
+template <typename Host>
 void Secplus2Door<Host>::query_paired_devices(PairedDevice kind)
 {
     ESP_LOGV(TAG, "Query paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));

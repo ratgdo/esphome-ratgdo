@@ -11,6 +11,7 @@ from components.ratgdo.select import TTC_LIMIT_MINUTES, TTC_LIMIT_OPTIONS
 
 from .door import (
     OPEN,
+    STATUS_QUERY_PACKET,
     TTC_CLOSING_ALERT as CLOSING_ALERT,
     TTC_DISABLE_PACKET as DISABLE,
     TTC_DISABLED as DISABLED,
@@ -397,7 +398,7 @@ def test_set_refused_while_the_motor_runs(sp2: Door) -> None:
     idle(sp2).sp2_motor_on()
     m = sp2.mark()
     sp2.ttc_set_limit(300)
-    assert_refused(sp2, m, "W TTC limit not sent: the motor is running")
+    assert_refused(sp2, m, "W TTC limit not sent: the motor is running", ttc_names)
 
 
 def test_set_refused_once_an_open_went_out(sp2: Door) -> None:
@@ -406,7 +407,7 @@ def test_set_refused_once_an_open_went_out(sp2: Door) -> None:
     sp2.open().wait(500)
     m = sp2.mark()
     sp2.ttc_set_limit(300)
-    assert_refused(sp2, m, "W TTC limit not sent: the door is OPENING")
+    assert_refused(sp2, m, "W TTC limit not sent: the door is OPENING", ttc_names)
 
 
 # Checked again at send: only the limit is dropped, nothing is resent
@@ -416,7 +417,11 @@ def test_queued_set_dropped_when_an_open_goes_out_first(sp2: Door) -> None:
     idle(sp2).line_busy()
     m = sp2.mark()
     sp2.ttc_set_limit(300).open().line_busy(False).wait(60000)
-    assert sp2.transmits(m, codes=False) == [press_packet(OPEN), release_packet(OPEN)]
+    assert sp2.transmits(m, codes=False) == [
+        press_packet(OPEN),
+        release_packet(OPEN),
+        STATUS_QUERY_PACKET,
+    ]
     assert sp2.log_texts("TTC limit not sent", m) == [
         "W TTC limit not sent: the door is OPENING"
     ]
@@ -427,7 +432,7 @@ def test_queued_set_dropped_when_the_motor_starts(sp2: Door) -> None:
     idle(sp2).line_busy()
     m = sp2.mark()
     sp2.ttc_set_limit(300).sp2_motor_on().line_busy(False).wait(60000)
-    assert sp2.transmits(m) == []
+    assert sp2.transmits(m, codes=False) == [STATUS_QUERY_PACKET]
     assert sp2.log_texts("TTC limit not sent", m) == [
         "W TTC limit not sent: the motor is running"
     ]

@@ -329,6 +329,7 @@ namespace ratgdo {
         using Door::BEAM_STATUS_LAG_MS;
         using Door::count_received;
         using Door::has_queued_packet;
+        using Door::motor_on_received;
         using Door::queue_command;
         using Door::status_received;
         using Door::sync_pass;
@@ -1221,6 +1222,7 @@ int dc_const(const char* name)
 void dc_sp2_motor_on(FakeHost* h)
 {
     h->motor_state = esphome::ratgdo::MotorState::ON;
+    h->protocol_.motor_on_received();
 }
 // ttc_countdown_shown(): 1 when the hub shows this countdown in this TtcState
 int dc_ttc_countdown_shown(int state, int seconds)
