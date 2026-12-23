@@ -205,7 +205,7 @@ public:
     // LIGHT_SETTLE_TIMEOUT after the last of its releases
     void on_send(CommandType cmd);
     // cmd, at the front of the queue, is a cancelled light or door press: true, and it counts as gone.
-    // So is a correction's Close once the beam is blocked, however long it waited there
+    // So is a door press the blocked beam rules out (press_allowed_()), however long it waited there
     bool take_cancelled(CommandType cmd);
     // Every byte ratgdo sends goes out here, so its echo is known as its own
     void send_byte(uint8_t byte)
@@ -249,13 +249,14 @@ protected:
     }
     // Asked as a press is about to go out. With the beam blocked the door may open, and the user may stop
     // it, but no press may close it, or stop it on its way up as a step of another command
-    bool press_allowed_();
+    inline bool ESPHOME_ALWAYS_INLINE press_allowed_();
     // The press sent for action moved the door the other way. From the end opposite to the one asked for
     // it can only have turned around by itself
     bool went_wrong_way_(DoorAction action, DoorState s) const
     {
         const bool opens = action == DoorAction::OPEN;
-        return this->press_out_.before() != (opens ? DoorState::CLOSED : DoorState::OPEN) && (opens ? closing_or_closed(s) : opening_or_open(s));
+        const DoorState other_end = opens ? DoorState::CLOSED : DoorState::OPEN;
+        return this->press_out_.before() != other_end && (s == other_end || s == (opens ? DoorState::CLOSING : DoorState::OPENING));
     }
     // For on_door_state(): what a press from STOPPED did. A door that goes the other way is stopped,
     // which turns it on some openers, and sent back
@@ -335,7 +336,8 @@ protected:
         uint8_t window_slots : 4; // emulation slots until polls starts over
         uint8_t polls : 4; // polls read that ratgdo did not send
     } late_panel_ { };
-    bool correcting_ { false }; // press_for_'s next presses are ratgdo's own, not a new command's
+    // press_for_'s next presses are ratgdo's own: given up if someone else stops the door
+    bool correcting_ { false };
     bool to_position_ { false }; // press_for_ is a move to a position
     bool move_seen_ { false }; // a report showed the last move: moved_down_ is not a guess
     bool moved_down_ { false }; // the last move was down: from STOPPED a press opens the door
