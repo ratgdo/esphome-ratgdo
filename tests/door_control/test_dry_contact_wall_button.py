@@ -3,6 +3,8 @@ presses: reported, with no effect on the door state or the presses sent."""
 
 from __future__ import annotations
 
+import pytest
+
 from .door import PRESS_MS, PRESS_RELEASE_MS, WALL_BUTTON_DEBOUNCE_MS, Door
 
 PRESSED = "button PRESSED"
@@ -29,6 +31,20 @@ def test_a_wall_press_is_reported_once(dry: Door) -> None:
 
 
 def test_a_wall_press_is_reported_after_the_debounce(dry: Door) -> None:
+    m = dry.mark()
+    dry.wall_button(True).wait(WALL_BUTTON_DEBOUNCE_MS - 1).wall_button(True)
+    assert reports(dry, m) == []
+    dry.wait(1).wall_button(True)
+    assert reports(dry, m) == [PRESSED]
+
+
+@pytest.mark.parametrize("start", [2**16 - 20, 2**16 + 1000, 2**32 - 20])
+def test_a_wall_press_is_reported_on_time_past_a_16_bit_wrap(
+    dry: Door, start: int
+) -> None:
+    """The read's time is kept in 16 bits: a press is still reported exactly WALL_BUTTON_DEBOUNCE_MS
+    after it is first read, before, after or across a wrap of the low 16 bits of millis()."""
+    dry.set_now(start)
     m = dry.mark()
     dry.wall_button(True).wait(WALL_BUTTON_DEBOUNCE_MS - 1).wall_button(True)
     assert reports(dry, m) == []

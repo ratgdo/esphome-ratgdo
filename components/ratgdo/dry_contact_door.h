@@ -49,8 +49,6 @@ public:
     // Each loop: reads the wall button on the control line and reports it once debounced; it changes
     // no door state and sends nothing
     void read_wall_button();
-    // One read of the wall button (read_wall_button()), its time kept in the parent's wall_button_ms_
-    void set_wall_button(bool state);
     // Against the learned pulse rate, see dry_contact_door_impl.h
     bool beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake);
     // With discrete_controls; a stopped opener answers the single button by reversing its last move.
@@ -182,6 +180,8 @@ public:
     static void door_press_out(Door& door, DoorAction action);
 
 protected:
+    // One read of the wall button (read_wall_button()), its time kept in the parent's wall_button_ms_
+    void set_wall_button(bool state);
     // Where a pulse sends the door, and whether it reverses a door stopped mid-travel
     template <typename Door>
     static DoorState state_after_press_(Door& door, DoorAction action);
