@@ -154,10 +154,10 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
     return true;
 }
 
-// A wall button press is a press of the opener's single button from outside ratgdo, the newest
-// press: what ratgdo had queued is called off as a Toggle calls it off (door_toggle()). With an
-// encoder, the encoder sees where the door goes; without one, the press is recorded as ratgdo's own
-// Toggle would be
+// A wall button press is a press of the opener's single button from outside ratgdo. The person at
+// the wall wins: what ratgdo had queued is called off as a Toggle calls it off (door_toggle()), and
+// while the button is held no new command goes out (door_command_blocked()). With an encoder, the
+// encoder sees where the door goes; without one, the press is recorded as ratgdo's own Toggle would be
 template <typename Host>
 template <typename Door>
 void DryContactDoor<Host>::wall_button_pressed_(Door& door)

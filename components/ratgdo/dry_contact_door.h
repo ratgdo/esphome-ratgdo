@@ -65,7 +65,8 @@ public:
     // here say why this protocol's answer differs
     // Nothing is left under way to drop
     void door_press_skipped() { }
-    // The opener cannot count another press while the wall button holds its control line
+    // The opener cannot count another press while the wall button holds its control line: the
+    // person at the wall wins, and a door command is ignored
     template <typename Door>
     static bool door_command_blocked(Door& door) { return *door.button_state == ButtonState::PRESSED; }
     // With a close output
