@@ -1346,3 +1346,12 @@ def test_obstruction_after_a_toggle_replaces_a_waiting_position_stop_reads_open(
     dc.wait(30).soft_stop_steps(20, +1).wait(6000)
     assert dc.actions(m) == ["CLOSE", "CLOSE"], dc.trace(m)
     assert dc.states(m) == ["CLOSING", "OPENING", "OPEN"], dc.trace(m)
+
+
+def test_position_move_is_stopped_whatever_way_is_reported(dry: Door) -> None:
+    """A wrong CLOSING while the door opens: without its STOP the door would open fully."""
+    dry.durations(10, 10).received("CLOSED")
+    m = dry.mark()
+    dry.position(0.5)
+    dry.received("CLOSING").wait(8000)
+    assert dry.actions(m) == ["OPEN", "STOP"], dry.trace(m)

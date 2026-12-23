@@ -297,11 +297,13 @@ void Secplus1Door<Host>::door_press_sent_()
 template <typename Host>
 void Secplus1Door<Host>::time_command_(bool pressed)
 {
-    bool move = this->parent_()->flags_.move_to_position || this->to_position_;
-    move = move && this->press_for_ != DoorAction::STOP; // the one that ends it
-    this->parent_()->flags_.move_to_position = move;
-    this->to_position_ = move;
+    // Not the STOP that ends it
+    this->to_position_ = (this->to_position_ || this->parent_()->flags_.move_to_position) && this->press_for_ != DoorAction::STOP;
+    this->parent_()->flags_.move_to_position = this->to_position_;
+    // The position shown follows the way the door goes, which is not always the way asked
+    const float delta = this->parent_()->door_move_delta;
     this->parent_()->door_sent_(this->press_for_, pressed);
+    this->parent_()->door_move_delta = delta;
 }
 
 template <typename Host>
@@ -343,8 +345,7 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
         if (door_state != DoorState::STOPPED) {
             this->moved_down_ = closing_or_closed(door_state);
             this->move_seen_ = true;
-        }
-        if (door_state == DoorState::STOPPED && this->correcting_ && this->door_press_ == DoorPress::QUEUED) {
+        } else if (this->correcting_ && this->door_press_ == DoorPress::QUEUED) {
             // Someone else stopped the door before the correction's press: leave it so
             this->cancel_queued_door_commands();
         }
@@ -357,17 +358,27 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
     if (!confirmed) {
         ESP_LOG1(TAG, "Door maybe %s, awaiting confirm", LOG_STR_ARG(DoorState_to_string(door_state)));
     } else {
-        const bool turned = state_moving(door_state) && door_state != this->host_()->door_state && state_moving(this->host_()->door_state);
+        const DoorState before = this->host_()->door_state;
         this->host_()->door_state = door_state;
         // Not off on a report from before a press takes effect: the polls have to bring in its answer
-        this->set_door_moving(state_moving(door_state) || this->door_press_ == DoorPress::QUEUED || press_unanswered(*this->parent_()));
+        const bool moving = state_moving(door_state) || this->door_press_ == DoorPress::QUEUED || press_unanswered(*this->parent_());
+        this->set_door_moving(moving);
+        this->to_position_ = this->to_position_ && moving; // a move that ended, also from the wall, is over
         this->parent_()->received(door_state);
-        if (turned && this->to_position_) {
-            // The turn ended the move's timer. A later one is not ratgdo's
-            if ((door_state == DoorState::OPENING) == (this->press_for_ == DoorAction::OPEN)) {
-                this->time_command_(false);
+        if (this->to_position_ && state_moving(door_state)) {
+            const bool turned = before != door_state && state_moving(before);
+            const bool opens = door_state == DoorState::OPENING;
+            if (opens != (this->press_for_ == DoorAction::OPEN)) {
+                if (opens) {
+                    // A STOP would leave it further away, on its way open. One that closes is stopped
+                    this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
+                }
+            } else if (turned) {
+                this->time_command_(false); // the turn ended the move's timer
             }
-            this->to_position_ = false;
+            if (turned) {
+                this->to_position_ = false; // a later turn is not ratgdo's
+            }
         }
     }
 }
@@ -438,6 +449,7 @@ bool Secplus1Door<Host>::take_cancelled(CommandType cmd)
     if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
         if (this->door_press_ == DoorPress::QUEUED && this->correcting_ && !this->may_send_again_(this->press_for_)) {
             this->cancel_queued_door_commands();
+            this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION); // the door goes up
         }
         if (this->door_press_ == DoorPress::CANCELLED) {
             this->door_press_ = DoorPress::NONE;

@@ -1087,3 +1087,12 @@ def test_encoder_two_lone_steps_from_an_end_are_manual_operation(
     d.steps(1, away)
     assert d.manually_operated, d.trace(m)
     assert d.states(m) == [leaving], d.trace(m)
+
+
+def test_position_move_is_stopped_whatever_way_is_reported(sp2: Door) -> None:
+    """A wrong CLOSING while the door opens: without its STOP the door would open fully."""
+    sp2.durations(10, 10).received("CLOSED")
+    m = sp2.mark()
+    sp2.position(0.5)
+    sp2.received("CLOSING").wait(8000)
+    assert sp2.actions(m) == ["OPEN", "STOP"], sp2.trace(m)

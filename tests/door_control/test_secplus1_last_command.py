@@ -53,6 +53,14 @@ def _opening(sp1: Door, model: type[ToggleOpener] = ToggleOpener) -> ToggleOpene
     return opener
 
 
+def _stops_at(opener: ToggleOpener, target: float) -> None:
+    """The door stops near target, and is shown near enough to tell it from a first move's target."""
+    opener.ends("STOPPED")
+    assert opener.position / FULL == pytest.approx(target, abs=0.2), opener.position
+    shown = opener.sp1.door_position
+    assert shown == pytest.approx(target, abs=0.1), opener.sp1.trace(opener.mark)
+
+
 @pytest.fixture(params=OPENERS)
 def model(request: pytest.FixtureRequest) -> type[ToggleOpener]:
     return request.param
@@ -156,9 +164,7 @@ def test_position_move_from_stopped_stops_there(
     """Also when the first press sends the door the other way."""
     sp1 = stopped.sp1
     sp1.position(target)
-    stopped.ends("STOPPED")
-    assert stopped.position / FULL == pytest.approx(target, abs=0.2), stopped.position
-    assert sp1.door_position == pytest.approx(target, abs=0.1), sp1.trace(stopped.mark)
+    _stops_at(stopped, target)
 
 
 class SlowOpener(ReversingOpener):
@@ -549,11 +555,7 @@ def test_position_move_after_a_command_stops_there(
     first(stopped.sp1)
     stopped.run(gap)
     stopped.sp1.position(target)
-    stopped.ends("STOPPED")
-    assert stopped.position / FULL == pytest.approx(target, abs=0.2), stopped.position
-    # Near enough to tell the target from the first move's 0.3
-    shown = stopped.sp1.door_position
-    assert shown == pytest.approx(target, abs=0.1), stopped.sp1.trace(stopped.mark)
+    _stops_at(stopped, target)
 
 
 @pytest.mark.parametrize("gap", range(50, 2050, 200))
@@ -568,9 +570,33 @@ def test_second_position_move_stops_there(
     sp1.position(first)
     stopped.run(gap)
     sp1.position(last)
-    stopped.ends("STOPPED")
-    assert stopped.position / FULL == pytest.approx(last, abs=0.2), stopped.position
-    assert sp1.door_position == pytest.approx(last, abs=0.1), sp1.trace(stopped.mark)
+    _stops_at(stopped, last)
+
+
+@pytest.mark.parametrize("wall", range(100, 1500, 20))
+def test_position_move_up_does_not_close_the_door(sp1: Door, model, wall: int) -> None:
+    """Someone presses the wall button while ratgdo turns the door around."""
+    opener = model(sp1.durations(12, 12), last_direction=1)
+    sp1.position(0.8)
+    opener.run(wall)
+    opener.wall_press()
+    opener.run(3 * TRAVEL_MS)
+    assert opener.state != "CLOSED", sp1.trace(opener.mark)
+
+
+def test_position_move_ended_at_the_wall_stops_no_later_move(sp1: Door, model) -> None:
+    """Later someone closes the door, and it turns around off an obstruction."""
+    opener = model(sp1.durations(12, 12), last_direction=-1)
+    sp1.position(0.8)
+    opener.run(1500)
+    opener.wall_press()
+    opener.run(5000)
+    opener.expect("STOPPED", "STOPPED", presses=1)
+    opener.wall_press()
+    opener.run(1500)
+    opener.expect("CLOSING", "CLOSING", presses=1)
+    opener.reverse()
+    opener.ends("OPEN")
 
 
 def test_position_move_the_way_the_door_already_turns_stops_there(sp1: Door) -> None:
