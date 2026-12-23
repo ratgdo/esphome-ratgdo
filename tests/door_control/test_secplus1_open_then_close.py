@@ -32,13 +32,17 @@ def _sensor(request: pytest.FixtureRequest) -> None:
 class ToggleOpener(FakeOpener):
     """Stopped half way, and confirmed so, with a wall panel that polls the door every POLL_MS."""
 
-    def __init__(self, door: Door, last_direction: int = 1) -> None:
+    held = False  # a press is out and its release is not
+
+    def __init__(
+        self, door: Door, last_direction: int = 1, position: int = FULL // 2
+    ) -> None:
         """last_direction: the way it moved before it stopped, +1 up or -1 down."""
         super().__init__(door)
-        self.position = FULL // 2
+        self.position = position
         self.last_direction = last_direction
         self.ms = 0
-        door.opener("STOPPED")
+        door.opener(self.state)
         self.mark = door.mark()
 
     @property
@@ -56,10 +60,27 @@ class ToggleOpener(FakeOpener):
                 self._answer("38", self.sp1.now)
         return self
 
+    def _answer(self, byte: str, now: int) -> None:
+        # An opener could take it as the same press, still held (HeldPressOpener). Not an assert, as
+        # in expect()
+        if byte == DOOR_PRESS and self.held:
+            raise RuntimeError(f"a press before the last release\n{self.sp1.trace()}")
+        super()._answer(byte, now)
+        self.held = byte == DOOR_PRESS or (self.held and byte != DOOR_RELEASE)
+
     def reverse(self) -> None:
         """The moving door turns around by itself, as off an obstruction."""
-        self._toggle(self.sp1.now)  # stops it
+        self.direction = self.last_direction = -self.direction
+        self.next_step_at = self.sp1.now + self._gap()
+
+    def wall_press(self) -> None:
+        """Someone presses the wall button, which ratgdo does not see."""
         self._toggle(self.sp1.now)
+
+    def ends(self, state: str) -> None:
+        """Once any move is over the door is at state, and ratgdo shows it."""
+        self.run(3 * TRAVEL_MS)
+        assert (self.state, self.sp1.state) == (state, state), self.sp1.trace(self.mark)
 
     def expect(self, state: str, shown: str, presses: int) -> None:
         """The moment a test sets up. Not an assert: a known_bug test must not pass for a failed
@@ -72,8 +93,6 @@ class ToggleOpener(FakeOpener):
 class HeldPressOpener(ToggleOpener):
     """Takes a second press before the first one's release as the same press, still held (#824).
     Which of the two a real opener does is not known."""
-
-    held = False
 
     def _answer(self, byte: str, now: int) -> None:
         pressed = byte == DOOR_PRESS
@@ -390,8 +409,7 @@ class NearOpenOpener(ToggleOpener):
 def test_close_after_an_open_that_reached_open_before_the_next_report(
     sp1: Door,
 ) -> None:
-    opener = NearOpenOpener(sp1, last_direction=-1)
-    opener.position = FULL - 1
+    opener = NearOpenOpener(sp1, last_direction=-1, position=FULL - 1)
     sp1.open()
     opener.run(50)
     sp1.close()
