@@ -143,8 +143,14 @@ def sp1_delay(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
 
 @pytest.fixture
 def sp1_forced(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
-    """Security+ 1.0 with force_emulate: no wall panel search, emulation from the start."""
+    """Security+ 1.0 with emulate_wall_panel: always: no wall panel search, emulation from the start."""
     yield from _door(door_lib, "secplus1_forced")
+
+
+@pytest.fixture
+def sp1_never(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
+    """Security+ 1.0 with emulate_wall_panel: never."""
+    yield from _door(door_lib, "secplus1_never")
 
 
 @pytest.fixture

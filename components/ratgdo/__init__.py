@@ -333,7 +333,43 @@ CONF_ENCODER_PIN_A = "encoder_pin_a"
 CONF_ENCODER_PIN_B = "encoder_pin_b"
 CONF_ENCODER = "encoder"  # the ratgdo sensor type
 CONF_ENCODER_SENSOR = "encoder_sensor"
+CONF_EMULATE_WALL_PANEL = "emulate_wall_panel"
+# Remove after December 2027, with the force_emulate note in the README.
 CONF_FORCE_EMULATE = "force_emulate"
+
+EMULATE_AUTO = "auto"  # if no wall panel is found after boot
+EMULATE_ALWAYS = "always"
+EMULATE_NEVER = "never"
+EMULATE_DEFINES = {
+    EMULATE_ALWAYS: "RATGDO_FORCE_WALL_PANEL_EMULATION",
+    EMULATE_NEVER: "RATGDO_NO_WALL_PANEL_EMULATION",
+}
+validate_emulate_wall_panel = cv.one_of(EMULATE_AUTO, *EMULATE_DEFINES, lower=True)
+
+
+def translate_force_emulate(config: ConfigType) -> ConfigType:
+    """Apply the deprecated force_emulate option as emulate_wall_panel."""
+    if CONF_FORCE_EMULATE not in config:
+        return config
+    config = config.copy()
+    if not cv.boolean(config.pop(CONF_FORCE_EMULATE)):
+        advice = "remove it"
+    elif (
+        validate_emulate_wall_panel(config.get(CONF_EMULATE_WALL_PANEL, EMULATE_ALWAYS))
+        == EMULATE_ALWAYS
+    ):
+        config[CONF_EMULATE_WALL_PANEL] = EMULATE_ALWAYS
+        advice = f"use {CONF_EMULATE_WALL_PANEL}: {EMULATE_ALWAYS} instead"
+    else:
+        raise cv.Invalid(
+            f"{CONF_FORCE_EMULATE} contradicts {CONF_EMULATE_WALL_PANEL}; remove it"
+        )
+    _LOGGER.warning(
+        "%s is deprecated and works until the end of 2027; %s",
+        CONF_FORCE_EMULATE,
+        advice,
+    )
+    return config
 
 
 def validate_protocol(config):
@@ -343,10 +379,12 @@ def validate_protocol(config):
     has_encoder = CONF_ENCODER_SENSOR in config
 
     if (
-        config.get(CONF_FORCE_EMULATE)
+        config[CONF_EMULATE_WALL_PANEL] != EMULATE_AUTO
         and config.get(CONF_PROTOCOL) != PROTOCOL_SECPLUSV1
     ):
-        raise cv.Invalid("force_emulate is only valid with protocol secplusv1")
+        raise cv.Invalid(
+            f"{CONF_EMULATE_WALL_PANEL} is only valid with protocol secplusv1"
+        )
 
     if is_dry:
         has_limits = has_open and has_close
@@ -490,6 +528,7 @@ FINAL_VALIDATE_SCHEMA = _final_validate
 CONFIG_SCHEMA = cv.All(
     cv.require_esphome_version(2026, 12, 0),
     translate_obst_sleep_low,
+    translate_force_emulate,
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(RATGDO),
@@ -511,7 +550,9 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_PROTOCOL, default=PROTOCOL_SECPLUSV2): cv.All(
                 vol.In(SUPPORTED_PROTOCOLS)
             ),
-            cv.Optional(CONF_FORCE_EMULATE, default=False): cv.boolean,
+            cv.Optional(
+                CONF_EMULATE_WALL_PANEL, default=EMULATE_AUTO
+            ): validate_emulate_wall_panel,
             # cv.Inclusive(CONF_DRY_CONTACT_OPEN_SENSOR,CONF_DRY_CONTACT_SENSOR_GROUP): cv.use_id(binary_sensor.BinarySensor),
             # cv.Inclusive(CONF_DRY_CONTACT_CLOSE_SENSOR,CONF_DRY_CONTACT_SENSOR_GROUP): cv.use_id(binary_sensor.BinarySensor),
             cv.Optional(CONF_DRY_CONTACT_OPEN_SENSOR): cv.use_id(
@@ -650,8 +691,8 @@ async def to_code(config):
     elif config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
         cg.add_build_flag("-DPROTOCOL_DRYCONTACT")
 
-    if config[CONF_FORCE_EMULATE]:
-        cg.add_define("RATGDO_FORCE_WALL_PANEL_EMULATION")
+    if define := EMULATE_DEFINES.get(config[CONF_EMULATE_WALL_PANEL]):
+        cg.add_define(define)
 
     # The one place the vehicle sensor code is compiled in; the LED switch and the beeper check
     # the same has_vehicle_sensors() before they add to vehicle_arriving
