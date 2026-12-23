@@ -48,6 +48,57 @@ bool DryContactDoor<Host>::press_reverses_(Door& door, DoorAction action)
 
 template <typename Host>
 template <typename Door>
+DoorState DryContactDoor<Host>::motion_(Door& door)
+{
+    const DoorState state = *door.door_state;
+    if constexpr (ENCODER_FITTED) {
+        // One step is enough behind an Open or a Close: a STOP or a Toggle must reach a door that closes
+        if (!state_moving(state) && (door.moving_(state) || door.encoder_.started_by_press())) {
+            return door.encoder_.opening() ? DoorState::OPENING : DoorState::CLOSING;
+        }
+    }
+    return state;
+}
+
+template <typename Host>
+template <typename Door>
+bool DryContactDoor<Host>::press_ruled_out_(Door& door, DoorAction action, bool own_stop)
+{
+    if (*door.obstruction_state != ObstructionState::OBSTRUCTED
+        || (action == DoorAction::OPEN && door.protocol_.has_output_for(action))) {
+        return false;
+    }
+    const DoorState motion = motion_(door);
+    bool ruled_out;
+    if (motion == DoorState::CLOSING) { // NOLINT(bugprone-branch-clone): two cases, one answer
+        // It stops or turns the door. The opener may not do so, and holding the press back closes it
+        ruled_out = action == DoorAction::CLOSE;
+    } else if (action == DoorAction::STOP) {
+        // It would start a door at rest. Only the user's own, which has no command behind it
+        const DoorPending next = door.door_pending_;
+        ruled_out = motion != DoorState::OPENING || own_stop || (next != DoorPending::NONE && next != DoorPending::STOP);
+    } else if (motion == DoorState::CLOSED) {
+        ruled_out = action == DoorAction::CLOSE;
+    } else if (motion == DoorState::STOPPED && action == DoorAction::OPEN) {
+        // The button turns the door, so it opens only where it went down last
+        if constexpr (ENCODER_FITTED) {
+            ruled_out = !door.encoder_.came_down();
+        } else {
+            ruled_out = door.protocol_.stopped_from_ != DoorState::CLOSING;
+        }
+    } else {
+        // Except a Toggle once the opener is only assumed to have reversed the door
+        // (opener_reversed_()), which may still close
+        ruled_out = ENCODER_FITTED || motion != DoorState::OPENING || action != DoorAction::TOGGLE || door.protocol_.hold_left_ms_ == 0;
+    }
+    if (ruled_out) {
+        ESP_LOGW(TAG, "Beam blocked, %s press not sent", LOG_STR_ARG(DoorAction_to_string(action)));
+    }
+    return ruled_out;
+}
+
+template <typename Host>
+template <typename Door>
 void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
 {
     if constexpr (ENCODER_FITTED) {
@@ -128,6 +179,9 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
         door.stop_then_(command == DoorAction::OPEN ? DoorPending::OPEN : DoorPending::CLOSE_AFTER_STOP);
         return true;
     }
+    if (press_ruled_out_(door, press)) {
+        return true; // the command is dropped: this press alone would send the door the other way
+    }
     ESP_LOGD(TAG, "One press reverses the door's last move; %s again once it moves", LOG_STR_ARG(DoorAction_to_string(command)));
     door.send_action_(press);
     // A second press before the button is released reaches the opener as the same press: the
@@ -160,6 +214,7 @@ void DryContactDoor<Host>::opener_reversed_(Door& door)
     door.protocol_.hold_left_ms_ = HOLD_MS;
     if constexpr (ENCODER_FITTED) {
         door.encoder_.intend(0); // it counts the reversal itself
+        door.encoder_.intent_sent(); // nor does a press refused later bring the close back
     } else {
         // The limit switches only report the ends of travel: the reversal is reported here
         door.protocol_.door_state_ = DoorState::OPENING;

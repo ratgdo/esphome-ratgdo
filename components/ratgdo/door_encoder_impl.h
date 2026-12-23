@@ -279,7 +279,7 @@ void DoorEncoder<Host>::check_encoder_stopped()
     // None: the calibration was reset with the door at rest (reset_encoder_calibration())
     const bool moved = this->host_()->encoder_.moving();
     // While calibrating, a wobble's few steps learn no end
-    const bool wobble = !this->host_()->encoder_.end_move();
+    const bool wobble = !this->host_()->encoder_.end_move(stop_commanded);
 
     // A stale intent from a previous ratgdo command must not trigger the wrong-direction correction
     // on a subsequent wall-control command
