@@ -134,21 +134,6 @@ public:
     // The STOP was a toggle already: no other press to try
     template <typename Door>
     static constexpr bool turn_after_unanswered_stop(Door&, DoorPending) { return false; }
-    // The STOP was the Close's own first press: the one that follows is not sent with the beam blocked
-    template <typename Door>
-    static bool close_after_stop(Door& door)
-    {
-        door.protocol_.correcting_ = true;
-        return false; // DoorControl sends it
-    }
-    // Nor the one of a move that waited for its STOP, which DoorControl had stored the position of
-    template <typename Door>
-    static bool move_press_reverses(Door& door, float, float position)
-    {
-        auto& protocol = door.protocol_;
-        protocol.correcting_ = protocol.press_for_ == DoorAction::STOP && position == door.door_pending_position_;
-        return false;
-    }
     template <typename Door>
     static void encoder_step(Door&, int16_t) { }
     // The polls read the state again anyway
@@ -224,7 +209,7 @@ protected:
     void door_press_sent_();
     void press_ignored_();
     void time_command_(bool pressed);
-    void give_up_correction_();
+    void give_up_press_();
     // For on_door_state(): the next toggle of a sequence that has just stopped the door
     static void toggle_if_stopped_(Secplus1Door& door, DoorState s)
     {
@@ -233,8 +218,9 @@ protected:
             door.toggle_door(door.press_for_);
         }
     }
-    // ratgdo does not repeat a Close by itself with the beam blocked: the door may have reversed off it
-    bool may_send_again_(DoorAction action);
+    // Asked as a press is about to go out. With the beam blocked the door may open, and the user may stop
+    // it, but no press may close it, or stop it on its way up as a step of another command
+    bool press_allowed_();
     // The press sent for action moved the door the other way. From the end opposite to the one asked for
     // it can only have turned around by itself
     bool went_wrong_way_(DoorAction action, DoorState s) const
@@ -258,7 +244,7 @@ protected:
     static void send_if_wrong_way_(Secplus1Door& door, DoorState s)
     {
         const DoorAction action = door.press_out_.direction() == DoorState::CLOSING ? DoorAction::CLOSE : DoorAction::OPEN;
-        if ((s == DoorState::UNKNOWN || door.went_wrong_way_(action, s)) && door.may_send_again_(action)) {
+        if (s == DoorState::UNKNOWN || door.went_wrong_way_(action, s)) {
             door.parent_()->door_action(action); // through DoorControl: a Close has its closing delay
             door.correcting_ = true;
         }

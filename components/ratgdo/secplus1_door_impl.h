@@ -8,7 +8,8 @@
 // maybe_lock_state, flags_ (door_moving, is_0x37_panel, wall_panel_starting),
 // wall_panel_emulation_state_, wall_panel_emulation_start_, last_status_query_, enqueue_transmit(),
 // toggle_lock(), pending_tx(), do_transmit_if_pending(), transmit_byte(), and ratgdo_->received() for
-// each state, ratgdo_->obstruction_state, ratgdo_->set_timeout() and ratgdo_->cancel_timeout().
+// each state, ratgdo_->obstruction_state, ratgdo_->door_move_delta, ratgdo_->flags_.move_to_position,
+// ratgdo_->door_pending_, ratgdo_->set_timeout() and ratgdo_->cancel_timeout().
 // DoorControl supplies door_action(), door_sent_(), arm_pending_expiry_(), effective_state_() and
 // door_command_removed().
 
@@ -72,13 +73,31 @@ void Secplus1Door<Host>::drop_sequence()
 }
 
 template <typename Host>
-bool Secplus1Door<Host>::may_send_again_(DoorAction action)
+bool Secplus1Door<Host>::press_allowed_()
 {
-    if (action != DoorAction::CLOSE || *this->parent_()->obstruction_state != ObstructionState::OBSTRUCTED) {
+    auto& door = *this->parent_();
+    if (*door.obstruction_state != ObstructionState::OBSTRUCTED) {
         return true;
     }
-    ESP_LOGW(TAG, "Obstructed, not closing again");
-    return false;
+    const DoorState state = door.effective_state_();
+    bool allowed = false;
+    if (this->press_for_ == DoorAction::OPEN) {
+        // From a stop on its way up, or one not seen, the press closes the door. A correction's could
+        // stop a door the opener has turned already
+        allowed = state == DoorState::CLOSED || (state == DoorState::CLOSING && !this->correcting_)
+            || (state == DoorState::STOPPED && this->moved_down_ && this->move_seen_);
+    } else if (this->press_for_ == DoorAction::TOGGLE) {
+        allowed = state == DoorState::CLOSED || state == DoorState::CLOSING;
+    } else if (this->press_for_ == DoorAction::STOP) {
+        // It would start a door at rest. Not the one that ends a move to a position, or comes before
+        // a Close or a move
+        const DoorPending next = door.door_pending_;
+        allowed = state_moving(state) && !this->to_position_ && (next == DoorPending::NONE || next == DoorPending::STOP || next == DoorPending::OPEN);
+    }
+    if (!allowed) {
+        ESP_LOGW(TAG, "Beam blocked, not sending the press for %s", LOG_STR_ARG(DoorAction_to_string(this->press_for_)));
+    }
+    return allowed;
 }
 
 template <typename Host>
@@ -296,7 +315,7 @@ void Secplus1Door<Host>::door_press_sent_()
 
 // The door is left as it is, also by the STOP of a move to a position
 template <typename Host>
-void Secplus1Door<Host>::give_up_correction_()
+void Secplus1Door<Host>::give_up_press_()
 {
     this->cancel_queued_door_commands();
     this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
@@ -357,7 +376,7 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
             this->move_seen_ = true;
         } else if (this->correcting_ && this->door_press_ == DoorPress::QUEUED) {
             // Someone else stopped the door before the correction's press: leave it so
-            this->give_up_correction_();
+            this->give_up_press_();
         }
         // The next step waits for what its own press does
         if (this->door_press_ != DoorPress::QUEUED) {
@@ -383,17 +402,16 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
         this->parent_()->received(door_state);
         if (this->to_position_ && state_moving(door_state)) {
             const bool opens = door_state == DoorState::OPENING;
-            const bool turned = before == (opens ? DoorState::CLOSING : DoorState::OPENING);
-            if (opens != (this->press_for_ == DoorAction::OPEN)) {
-                if (opens) {
-                    // A STOP would leave it further away, on its way open. One that closes is stopped
-                    this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
-                }
-            } else if (turned && this->press_out_.before() == before) {
-                // ratgdo's press turned the door, which ended the move's timer
-                this->time_command_(false);
+            const bool asked = opens == (this->press_for_ == DoorAction::OPEN);
+            if (opens && !asked) {
+                // A STOP would leave it further away, on its way open. One that closes is stopped
+                this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
             }
-            if (turned) {
+            if (before == (opens ? DoorState::CLOSING : DoorState::OPENING)) {
+                if (asked && this->press_out_.before() == before) {
+                    // ratgdo's press turned the door, which ended the move's timer
+                    this->time_command_(false);
+                }
                 this->to_position_ = false; // a later turn is not ratgdo's
             }
         }
@@ -464,8 +482,8 @@ template <typename Host>
 bool Secplus1Door<Host>::take_cancelled(CommandType cmd)
 {
     if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
-        if (this->door_press_ == DoorPress::QUEUED && this->correcting_ && !this->may_send_again_(this->press_for_)) {
-            this->give_up_correction_();
+        if (this->door_press_ == DoorPress::QUEUED && !this->press_allowed_()) {
+            this->give_up_press_();
         }
         if (this->door_press_ == DoorPress::CANCELLED) {
             this->door_press_ = DoorPress::NONE;

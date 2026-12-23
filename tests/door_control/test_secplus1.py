@@ -1198,15 +1198,15 @@ def _longest_poll_gap(opener: ObstructedOpener) -> int:
     return max(b - a for a, b in pairwise(opener.polls))
 
 
-def test_opener_obstruction_held_through_a_close_while_opening_with_light_and_lock(
+def test_opener_obstruction_held_through_a_stop_a_light_and_a_lock_press(
     sp1_forced: Door,
 ) -> None:
-    """A Close while the door opens (its STOP toggle first), a light press and a lock press take
+    """A Stop, a light press and a lock press take
     the emulation slots ahead of the 0x39 poll and hold it off past OPENER_FRESH_MS: the opener's
     OBSTRUCTED answer stays shown, since it does not age while the queue holds the poll."""
     opener = _obstructed_opener(sp1_forced, "OPENING")
     m = sp1_forced.mark()
-    sp1_forced.close().light("TOGGLE").toggle_lock()
+    sp1_forced.stop().light("TOGGLE").toggle_lock()
     opener.run(8000)
     assert _longest_poll_gap(opener) > sp1_forced.opener_fresh_ms, sp1_forced.trace(m)
     assert sp1_forced.obstructions(m) == [], sp1_forced.trace(m)
@@ -1218,7 +1218,7 @@ def test_opener_obstruction_held_through_a_toggle_and_a_light_press(
 ) -> None:
     """A door toggle and a light press together take six slots: the 0x39 poll comes 2250 ms
     after the last, and the opener's OBSTRUCTED answer stays shown throughout."""
-    opener = _obstructed_opener(sp1_forced, "OPEN")
+    opener = _obstructed_opener(sp1_forced, "CLOSED")
     m = sp1_forced.mark()
     sp1_forced.toggle().light("TOGGLE")
     opener.run(8000)
@@ -1233,7 +1233,7 @@ def test_opener_obstruction_expires_once_polls_go_unanswered_after_a_burst(
     """Holding the answer while the queue holds the poll does not keep it past the polls: once the
     burst is out, a 0x39 poll the opener no longer answers leaves it to expire within
     OPENER_FRESH_MS, and the pin's clear reading is shown."""
-    opener = _obstructed_opener(sp1_forced, "OPEN")
+    opener = _obstructed_opener(sp1_forced, "CLOSED")
     opener.answering = False
     m = sp1_forced.mark()
     sp1_forced.toggle().light("TOGGLE")
