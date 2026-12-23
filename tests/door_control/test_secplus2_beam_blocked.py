@@ -115,3 +115,12 @@ def test_with_the_beam_clear_a_close_stops_the_opening_door(opening: Door) -> No
     m = opening.pin(False).mark()
     opening.close().wait(500)
     assert pressed(opening, m) == [STOP_PACKET], opening.trace(m)
+
+
+def test_a_move_up_left_to_open_learns_the_open_end(sp2_enc: Door) -> None:
+    """Its STOP never goes out, so where the door comes to rest is the end, two steps further on."""
+    d = sp2_enc.obstruction_sensor().durations(12, 12).calibrated(opened=100)
+    d.sp2_status("CLOSED").position(0.5).wait(300).sp2_status("OPENING")
+    d.steps(20, 1, 120).pin(True).soft_stop_steps(82, 1).sp2_status("OPEN").wait(12000)
+    assert d.state == "OPEN", d.trace()
+    assert d.calibration[:2] == (0, 102), d.trace()
