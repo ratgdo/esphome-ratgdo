@@ -1,8 +1,8 @@
 #pragma once
 
-// Secplus2Door's code DoorControl calls: the press tracking (the door press about to go out, the press
-// sent, and whether a report answered it), whether the door was seen leaving CLOSED, and the status
-// read after an end only the encoder showed.
+// Secplus2Door's code DoorControl calls: the door press about to go out, the press sent (DoorPressSent,
+// secplus_press.h, tells whether a report answered it), whether the door was seen leaving CLOSED, and
+// the status read after an end only the encoder showed.
 // DoorControl asks it through the hooks in secplus2_door.h; these definitions are
 // compiled once, with DoorControl's, by door_control.cpp, which defines RATGDO_SECPLUS2_PRESS_IMPL and
 // supplies TAG (the guard keeps them out of ESPHome's main.cpp). Door is the RATGDOComponent the
@@ -21,7 +21,7 @@ template <typename Door>
 DoorState Secplus2Door<Host>::door_state_ahead(Door& door)
 {
     if (press_unanswered(door)) {
-        return door.protocol_.door_press_.direction;
+        return door.protocol_.door_press_.direction();
     }
     return *door.door_state;
 }
@@ -33,18 +33,13 @@ void Secplus2Door<Host>::door_press_sent(Door& door, DoorAction action, uint32_t
     auto& press = door.protocol_.door_press_;
     // Where the door was headed: a press before this one, unanswered, may be moving it already
     const DoorState headed = door.effective_state_();
-    press = DoorPressSent {
-        .ms = now,
-        // The opener's own state: a repeated STOPPED must not answer the press
-        .before = door.protocol_.door_flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED ? DoorState::STOPPED : *door.door_state,
-        .direction = press_direction_(action, headed),
-        .unanswered = true,
-        .stops_close = action == DoorAction::STOP && headed == DoorState::CLOSING,
-    };
+    // The opener's own state: a repeated STOPPED must not answer the press
+    const DoorState reported = door.protocol_.door_flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED ? DoorState::STOPPED : *door.door_state;
+    press.sent(press_direction_(action, headed), action == DoorAction::STOP && headed == DoorState::CLOSING, reported, now);
     if (action == DoorAction::STOP && door.door_pending_ != DoorPending::NONE) {
         door.arm_pending_expiry_(); // a busy line can hold the STOP: the wait runs from now
     }
-    if (press.stops_close) {
+    if (press.stops_close()) {
         // An Open after this STOP may go out as a TOGGLE (door_press_due()): a lost report must not
         // leave CLOSING shown for a door that turned. Any report calls the read off
         door.set_timeout(TIMEOUT_DOOR_CONFIRM_STATE, CONFIRM_STOP_MS, [&door] { door.query_status(); });
@@ -57,7 +52,7 @@ template <typename Door>
 bool Secplus2Door<Host>::press_unanswered(Door& door)
 {
     const auto& press = door.protocol_.door_press_;
-    return press.unanswered && millis() - press.ms < PRESS_ANSWER_WAIT_MS;
+    return press.unanswered() && press.sent_within(millis(), PRESS_ANSWER_WAIT_MS);
 }
 
 template <typename Host>
@@ -122,7 +117,7 @@ DoorState Secplus2Door<Host>::door_state_received(Door& door, DoorState door_sta
 {
     door.cancel_timeout(TIMEOUT_DOOR_CONFIRM_STATE); // a report came first
     if (from_opener) {
-        press_answered_(door, door_state); // a state from the encoder count is not the opener's answer
+        door.protocol_.door_press_.reported(door_state); // a state from the encoder count is not the opener's answer
         door_state = closed_mark_shown_(door, door_state);
         encoder_direction_reported(door, door_state);
     }
@@ -140,37 +135,11 @@ void Secplus2Door<Host>::encoder_end_inferred(Door& door, DoorState state)
 
 template <typename Host>
 template <typename Door>
-void Secplus2Door<Host>::press_answered_(Door& door, DoorState door_state)
-{
-    auto& press = door.protocol_.door_press_;
-    // A report answers the press if it shows its effect: a move its way or its end, or for a STOP or
-    // an unknown toggle a change. A new STOPPED also does (the wall stopped it)
-    bool answers;
-    switch (press.direction) {
-    case DoorState::OPENING:
-        answers = opening_or_open(door_state);
-        break;
-    case DoorState::CLOSING:
-        answers = closing_or_closed(door_state);
-        break;
-    default:
-        if (press.stops_close && door_state == DoorState::CLOSING) {
-            press.before = door_state; // the Close's report, come late, or the opener ignored the STOP
-        }
-        answers = door_state != press.before;
-    }
-    if (answers || (door_state == DoorState::STOPPED && press.before != DoorState::STOPPED)) {
-        press.unanswered = false;
-    }
-}
-
-template <typename Host>
-template <typename Door>
 DoorAction Secplus2Door<Host>::door_press_due(Door& door, DoorAction action)
 {
     if (action == DoorAction::OPEN) {
         const auto& press = door.protocol_.door_press_;
-        return press.stops_close && press.unanswered && *door.door_state == DoorState::CLOSING ? DoorAction::TOGGLE : DoorAction::OPEN;
+        return press.stops_close() && press.unanswered() && *door.door_state == DoorState::CLOSING ? DoorAction::TOGGLE : DoorAction::OPEN;
     }
     if (action != DoorAction::CLOSE) {
         return action;

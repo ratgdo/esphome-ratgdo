@@ -7,20 +7,11 @@
 #include "ratgdo_state.h"
 #include "secplus2_command_queue.h"
 #include "secplus_door.h"
+#include "secplus_press.h"
 
 #include <cstdint>
 
 namespace esphome::ratgdo::secplus2 {
-
-// The last door press sent, until a report answers it (Secplus2Door::door_press_sent())
-struct DoorPressSent {
-    uint32_t ms; // when it went out
-    DoorState before; // the reported door state then
-    DoorState direction; // where it sends the door (press_direction_())
-    bool unanswered; // no report has shown its effect yet
-    bool stops_close; // a STOP for a closing door
-};
-static_assert(sizeof(DoorPressSent) == 8, "a 32-bit stamp and four bytes");
 
 // Whether the door was seen leaving CLOSED. An opener stopped
 // at the closed limit before its motor started reports STOPPED there, and opens on a CLOSE in that state
@@ -68,8 +59,8 @@ public:
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
     // Past the STOP's answer window
     static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
-    // Each press sent, STOP included, is matched to the report that answers it (definitions in
-    // secplus2_press_impl.h, compiled with DoorControl's by door_control.cpp)
+    // Each press sent, STOP included, is matched to the report that answers it (DoorPressSent); the
+    // hooks are defined in secplus2_press_impl.h, compiled with DoorControl's by door_control.cpp
     template <typename Door>
     static bool press_unanswered(Door& door);
     template <typename Door>
@@ -163,9 +154,6 @@ protected:
     // A door press transmitted, as door_press_due() gave it: recorded until a report answers it
     template <typename Door>
     static void door_press_sent(Door& door, DoorAction action, uint32_t now);
-    // Where a press sends a door headed `from`; UNKNOWN for a Toggle that can go either way. Few
-    // callers, inlined into them: a function costs more flash
-    static inline DoorState ESPHOME_ALWAYS_INLINE press_direction_(DoorAction action, DoorState from);
     // The calibrated count is more than a step from the closed end (recalculate_encoder_state()'s
     // tolerance); false while the direction is not known, which end is closed being a guess
     template <typename Door>
@@ -173,9 +161,9 @@ protected:
     // The mark for a state the opener reported, and the state to show for it
     template <typename Door>
     static inline DoorState ESPHOME_ALWAYS_INLINE closed_mark_shown_(Door& door, DoorState reported);
-    // Whether a state the opener reported answers the last press
-    template <typename Door>
-    static inline void ESPHOME_ALWAYS_INLINE press_answered_(Door& door, DoorState door_state);
+    // Where a press sends a door headed `from`; UNKNOWN for a Toggle that can go either way. Few
+    // callers, inlined into them: a function costs more flash
+    static inline DoorState ESPHOME_ALWAYS_INLINE press_direction_(DoorAction action, DoorState from);
 
     // The door, light, lock, obstruction and learn states in a STATUS packet
     void status_received(const Command& cmd);
