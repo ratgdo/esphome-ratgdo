@@ -326,7 +326,7 @@ ratgdo's own line inversion stays as it is).
 | `close_while_opening` | a toggle (STOPPED), a toggle at STOPPED; CLOSING, CLOSED |
 | `open_from_stopped_no_reply` | one toggle, then `Door state callback expired, clearing` about 2 s later, no second toggle |
 | `open_then_close_while_closing` (ratgdo/esphome-ratgdo#790; the fake reports the stopping toggle 0.5 s late, the Close comes while ratgdo reads CLOSING) | since ratgdo/esphome-ratgdo#792: `Dropping the rest of the previous toggle sequence`, 2 toggles, STOPPED. Before: a stale third toggle at STOPPED and the door opens |
-| `open_then_close_before_closing` (the Close goes out as the fake hears the first toggle; incomplete when ratgdo had already read CLOSING) | since ratgdo/esphome-ratgdo#792: dropped, 2 toggles, STOPPED. Before: 4 toggles and the door goes OPENING |
+| `open_then_close_before_closing` (the Close goes out as the fake hears the first toggle; incomplete when ratgdo had already read CLOSING) | 1 toggle, CLOSED (measured on main at ed67a2c3). Older builds: 2 toggles, STOPPED since ratgdo/esphome-ratgdo#792; before it 4 toggles and the door goes OPENING |
 | `stop_then_close_while_closing` (a toggle reverses a closing door; the Close 0.3 s after the Stop's first toggle) | 3 toggles: reverse, stop at OPENING, the Close's toggle at STOPPED; then CLOSED |
 
 A case that needs a command inside a short window waits for an event, not the clock: a command delay of
