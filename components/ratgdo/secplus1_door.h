@@ -63,6 +63,7 @@ static constexpr size_t SECPLUS1_POLLS_START = 15;
 // LATE_PANEL_WINDOW slots of 250 ms, end the emulation; a panel sends about 12 in that time
 static constexpr uint8_t LATE_PANEL_POLLS = 5;
 static constexpr uint8_t LATE_PANEL_WINDOW = 12;
+static_assert(LATE_PANEL_POLLS < 16 && LATE_PANEL_WINDOW <= 16, "both are counted in 4 bits");
 
 // Longer than the slowest doors take to travel (about 90 s): door_moving expires after it
 // without a status showing the door at rest (#723)
@@ -97,7 +98,7 @@ enum class DoorPress : uint8_t {
 // The door command sequencing, door status, received command and wall panel emulation handling
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
-// Secplus1 on the device. The state still lives in Host, apart from the light settle state. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp;
+// Secplus1 on the device. The state still lives in Host, apart from the protected members below. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp;
 // the obstruction sources' are in secplus1_obstruction_impl.h, compiled once in door_control.cpp.
 template <typename Host>
 class Secplus1Door : public SecplusSharedHooks {
@@ -266,8 +267,10 @@ protected:
         uint8_t timing : 1;
     } light_ { };
     uint8_t own_byte_ { 0 }; // the last byte sent, until its echo is read; every board reads its polls back
-    uint8_t panel_window_slots_ { 0 }; // emulation slots until panel_polls_ starts over
-    uint8_t panel_polls_ { 0 }; // polls read that ratgdo did not send
+    struct {
+        uint8_t window_slots : 4; // emulation slots until polls starts over
+        uint8_t polls : 4; // polls read that ratgdo did not send
+    } late_panel_ { };
     DoorPress door_press_ { DoorPress::NONE };
 };
 
