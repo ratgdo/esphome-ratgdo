@@ -420,6 +420,42 @@ def test_lift_off_a_stopped_shown_closed_shows_stopped_and_toggles(
     assert pressed(d, m) == [press_packet(TOGGLE)], d.trace(m)
 
 
+@pytest.mark.parametrize("gap", [300, 790])
+def test_move_to_a_position_from_a_stopped_shown_closed_stops_there(
+    sp2_enc: Door, gap: int
+) -> None:
+    """The count rests one step below the closed end. With slow first steps OPENING is shown before
+    the door is off the bottom; the old STOPPED must not come back then and drop the stop."""
+    d = sp2_enc.calibrated(closed=1, opened=41, at=0).durations(40 * gap / 1000, 13)
+    d.received("CLOSED").received("STOPPED").wait(8000)
+    m = d.mark()
+    d.position(0.5).wait(700)
+    for _ in range(25):
+        d.steps(1, +1).wait(gap)
+    assert pressed(d, m) == [press_packet(OPEN), press_packet(STOP)], d.trace(m)
+    assert d.states(m)[-1] == "OPENING", d.trace(m)
+
+
+def test_an_old_stopped_does_not_interrupt_a_shown_opening(sp2_enc: Door) -> None:
+    d = sp2_enc.calibrated(closed=1, opened=41, at=0)
+    d.received("CLOSED").received("STOPPED").wait(8000)
+    m = d.mark()
+    for _ in range(6):
+        d.steps(1, +1).wait(790)
+    assert d.states(m) == ["OPENING"], d.trace(m)
+
+
+def test_slow_lift_off_a_stopped_shown_closed_ends_stopped(sp2_enc: Door) -> None:
+    """Lifted by hand so slowly that OPENING is shown first, and left just off the bottom."""
+    d = sp2_enc.calibrated(closed=1, opened=41, at=0).obstruction_sensor()
+    d.received("CLOSED").received("STOPPED").wait(8000)
+    d.steps(3, +1, 790).wait(8000)
+    assert d.state == "STOPPED"
+    m = d.mark()
+    d.close().wait(1000)
+    assert pressed(d, m) == [press_packet(CLOSE)], d.trace(m)
+
+
 def test_wobble_and_settling_step_keep_a_stopped_shown_closed(sp2_enc: Door) -> None:
     """A step up as the motor engages and a step back down as it settles: the door is still at
     the bottom, and a Close sends nothing."""
