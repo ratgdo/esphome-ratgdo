@@ -451,6 +451,21 @@ def test_move_to_a_position_before_the_direction_is_learned_stops_there(
     assert pressed(d, m) == [press_packet(OPEN), press_packet(STOP)], d.trace(m)
 
 
+def test_move_to_a_position_behind_a_repeated_closing_stops_there(
+    sp2_enc: Door,
+) -> None:
+    """The opener goes on reporting CLOSING after its STOPPED, and into the move."""
+    d = sp2_enc.load(0, 40, 0, True, True).durations(12, 13)
+    d.received("CLOSED").received("STOPPED").wait(8000).received("CLOSING").wait(1000)
+    m = d.mark()
+    d.position(0.5).wait(700)
+    for _ in range(3):
+        d.steps(1, +1).wait(300).received("CLOSING")
+    d.steps(1, +1).wait(300).received("OPENING").steps(20, +1)
+    assert d.states(m) == ["OPENING"], d.trace(m)
+    assert pressed(d, m) == [press_packet(OPEN), press_packet(STOP)], d.trace(m)
+
+
 def test_an_old_stopped_does_not_interrupt_a_shown_opening(sp2_enc: Door) -> None:
     d = sp2_enc.calibrated(closed=1, opened=41, at=0)
     d.received("CLOSED").received("STOPPED").wait(8000)
