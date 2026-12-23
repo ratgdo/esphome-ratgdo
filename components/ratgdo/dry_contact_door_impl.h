@@ -55,6 +55,9 @@ void DryContactDoor<Host>::read_wall_button(uint32_t now)
     if (static_cast<uint16_t>(sample_ms - parent->wall_button_ms_) >= WALL_BUTTON_DEBOUNCE_MS) {
         parent->flags_.wall_button_pending = false;
         parent->received(state ? ButtonState::PRESSED : ButtonState::RELEASED);
+        if (state) {
+            wall_button_pressed_(*parent);
+        }
     }
 }
 

@@ -1,11 +1,15 @@
 """The wall button of a dry contact opener, read from the control line it shares with ratgdo's own
-presses: reported, with no effect on the door state or the presses sent."""
+presses: reported, and taken as a press of the opener's single button. It calls off what ratgdo has
+queued and, without an encoder, moves the door state as that press would; no press is sent."""
 
 from __future__ import annotations
 
 import pytest
 
 from .door import PRESS_MS, PRESS_RELEASE_MS, WALL_BUTTON_DEBOUNCE_MS, Door
+
+# The pending stop runs out (STOP_ANSWER_WAIT_MS) and the door reads STOPPED
+STOP_SETTLE_MS = 2500
 
 PRESSED = "button PRESSED"
 RELEASED = "button RELEASED"
@@ -84,16 +88,32 @@ def test_one_read_after_a_late_loop_is_not_reported(dry: Door) -> None:
     assert reports(dry, m) == []
 
 
+def wall_press(d: Door) -> None:
+    read(d, True, 200)
+    read(d, False, 200)
+
+
 def assert_only_reported(d: Door, state: str) -> None:
     """A wall press with the door in state is reported, and does nothing else."""
     assert d.state == state
     m = d.mark()
-    read(d, True, 200)
-    read(d, False, 200)
+    wall_press(d)
     assert reports(d, m) == [PRESSED, RELEASED]
     assert d.state == state
     assert d.states(m) == []
     assert d.pins(m) == []
+
+
+def assert_press_moves(d: Door, state: str, after: list[str]) -> None:
+    """A wall press with the door in state is reported and moves the door state to after; no
+    press goes out."""
+    assert d.state == state
+    m = d.mark()
+    wall_press(d)
+    d.wait(STOP_SETTLE_MS)
+    assert reports(d, m) == [PRESSED, RELEASED]
+    assert d.states(m) == after, d.trace(m)
+    assert d.pins(m) == [], d.trace(m)
 
 
 def test_a_wall_press_at_closed_is_only_reported(dry: Door) -> None:
@@ -101,9 +121,9 @@ def test_a_wall_press_at_closed_is_only_reported(dry: Door) -> None:
     assert_only_reported(dry, "CLOSED")
 
 
-def test_a_wall_press_while_opening_is_only_reported(dry: Door) -> None:
+def test_a_wall_press_while_opening_stops_the_door(dry: Door) -> None:
     dry.close_limit(True).close_limit(False)
-    assert_only_reported(dry, "OPENING")
+    assert_press_moves(dry, "OPENING", ["STOPPED"])
 
 
 def test_a_wall_press_at_open_is_only_reported(dry: Door) -> None:
@@ -111,9 +131,63 @@ def test_a_wall_press_at_open_is_only_reported(dry: Door) -> None:
     assert_only_reported(dry, "OPEN")
 
 
-def test_a_wall_press_while_closing_is_only_reported(dry: Door) -> None:
+def test_a_wall_press_while_closing_stops_the_door(dry: Door) -> None:
     dry.open_limit(True).open_limit(False)
-    assert_only_reported(dry, "CLOSING")
+    assert_press_moves(dry, "CLOSING", ["STOPPED"])
+
+
+def test_a_wall_press_while_closing_reverses_the_door_on_openers_that_reverse(
+    dry: Door,
+) -> None:
+    dry.stop_reverses_while_closing().open_limit(True).open_limit(False)
+    assert_press_moves(dry, "CLOSING", ["OPENING"])
+
+
+def test_a_wall_press_at_a_stop_from_closing_opens_the_door(dry: Door) -> None:
+    dry.open_limit(True).open_limit(False)
+    assert_press_moves(dry, "CLOSING", ["STOPPED"])
+    assert_press_moves(dry, "STOPPED", ["OPENING"])
+
+
+def test_a_wall_press_at_a_stop_from_opening_closes_the_door(dry: Door) -> None:
+    dry.close_limit(True).close_limit(False)
+    assert_press_moves(dry, "OPENING", ["STOPPED"])
+    assert_press_moves(dry, "STOPPED", ["CLOSING"])
+
+
+def test_a_wall_press_while_ratgdos_stop_settles_reverses_the_door(dry: Door) -> None:
+    """ratgdo's Stop has gone out and the door is coming to rest: a wall press is a press on a
+    stopped door, which reverses its last move."""
+    dry.close_limit(True).close_limit(False)
+    dry.stop().wait(PRESS_MS + PRESS_RELEASE_MS)
+    assert dry.state == "OPENING"
+    m = dry.mark()
+    wall_press(dry)
+    dry.wait(STOP_SETTLE_MS)
+    assert reports(dry, m) == [PRESSED, RELEASED]
+    assert dry.states(m) == ["STOPPED", "CLOSING"], dry.trace(m)
+    assert dry.pins(m) == [], dry.trace(m)
+
+
+def test_a_wall_press_calls_off_a_delayed_close(dry_delay: Door) -> None:
+    dry_delay.closing_delay(5).open_limit(True)
+    dry_delay.close().wait(1000)
+    m = dry_delay.mark()
+    wall_press(dry_delay)
+    dry_delay.wait(10000)
+    assert reports(dry_delay, m) == [PRESSED, RELEASED]
+    assert dry_delay.pins(m) == [], dry_delay.trace(m)
+
+
+def test_a_wall_press_calls_off_a_move_to_position(dry: Door) -> None:
+    dry.durations(10, 10).close_limit(True)
+    dry.position(0.5).wait(PRESS_MS + PRESS_RELEASE_MS).close_limit(False).wait(1000)
+    m = dry.mark()
+    wall_press(dry)
+    dry.wait(15000)
+    assert reports(dry, m) == [PRESSED, RELEASED]
+    assert dry.pins(m) == [], dry.trace(m)
+    assert dry.state == "STOPPED", dry.trace(m)
 
 
 def test_a_wall_press_then_a_move_by_the_opener_sends_nothing_with_an_encoder(
@@ -126,6 +200,35 @@ def test_a_wall_press_then_a_move_by_the_opener_sends_nothing_with_an_encoder(
     assert dc.states(m) == ["OPENING", "OPEN"], dc.trace(m)
     assert dc.actions(m) == []
     assert dc.pins(m) == []
+
+
+def test_a_wall_press_that_reverses_a_close_sends_no_correction_with_an_encoder(
+    dc: Door,
+) -> None:
+    """A wall press reverses a door ratgdo closes: the opener goes the way the wall press asks,
+    and no Stop or Close goes out against it."""
+    dc.calibrated(at=50)
+    dc.close().wait(PRESS_MS + PRESS_RELEASE_MS).steps(3, -1, 60)
+    m = dc.mark()
+    wall_press(dc)
+    dc.steps(3, +1, 60).soft_stop_steps(50, +1).wait(6000)
+    assert reports(dc, m) == [PRESSED, RELEASED]
+    assert dc.actions(m) == [], dc.trace(m)
+    assert dc.pins(m) == [], dc.trace(m)
+    assert dc.state == "OPEN", dc.trace(m)
+
+
+def test_a_wall_press_calls_off_a_move_to_position_with_an_encoder(dc: Door) -> None:
+    """A wall press stops a door ratgdo moves to a position: the move's Stop does not go out
+    and start it again."""
+    dc.durations(10, 10).calibrated(at=0)
+    dc.position(0.5).wait(PRESS_MS + PRESS_RELEASE_MS).steps(10, +1)
+    m = dc.mark()
+    wall_press(dc)
+    dc.wait(15000)
+    assert reports(dc, m) == [PRESSED, RELEASED]
+    assert dc.actions(m) == [], dc.trace(m)
+    assert dc.pins(m) == [], dc.trace(m)
 
 
 def test_ratgdos_own_press_is_not_reported(dry: Door) -> None:

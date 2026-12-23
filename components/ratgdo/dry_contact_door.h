@@ -193,6 +193,13 @@ protected:
     // The opener reversed the closing door for an obstruction
     template <typename Door>
     static void opener_reversed_(Door& door);
+    // Without an encoder, records what a press does to the door (state_after_press_())
+    template <typename Door>
+    static void record_press_(Door& door, DoorAction action);
+    // A wall button press: calls off what ratgdo had queued, as a Toggle does, and changes the door
+    // as a press of its single button
+    template <typename Door>
+    static void wall_button_pressed_(Door& door);
     // Whether the door closes, as far as an obstruction goes: with an encoder, also once it has
     // counted the opener's reversal as a wrong-way start and the correction of the close waits;
     // without one, no longer once a press that stops it has gone out (door_press_out() froze the

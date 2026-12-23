@@ -61,35 +61,42 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
         }
         door.encoder_.intent_sent();
     } else {
-        // Nothing reports what the press does: record it as it goes out
-        const DoorState state = *door.door_state;
-        if ((action != DoorAction::STOP && state == DoorState::STOPPED) || door.moving_(state)) {
-            const DoorState after = state_after_press_(door, action);
-            if (after != DoorState::STOPPED) {
-                // A pulse from a stop mid-travel starts the door again, an output of its own drives it
-                // the way it names, and on some openers a press while closing reverses it: record where
-                // it goes. That also starts the position estimate
-                if (action == DoorAction::STOP) {
-                    // A STOP that reverses the door: nothing comes to rest for a command to wait behind.
-                    // Dropped first, so a command sent as the state is published sets its own
-                    if (door.door_pending_ == DoorPending::POSITION) {
-                        warn_press_reverses_move_(door, door.door_pending_position_);
-                    }
-                    door.clear_pending_();
+        record_press_(door, action);
+    }
+    door.door_sent_(action);
+}
+
+template <typename Host>
+template <typename Door>
+void DryContactDoor<Host>::record_press_(Door& door, DoorAction action)
+{
+    // Nothing reports what the press does: record it as it goes out
+    const DoorState state = *door.door_state;
+    if ((action != DoorAction::STOP && state == DoorState::STOPPED) || door.moving_(state)) {
+        const DoorState after = state_after_press_(door, action);
+        if (after != DoorState::STOPPED) {
+            // A pulse from a stop mid-travel starts the door again, an output of its own drives it
+            // the way it names, and on some openers a press while closing reverses it: record where
+            // it goes. That also starts the position estimate
+            if (action == DoorAction::STOP) {
+                // A STOP that reverses the door: nothing comes to rest for a command to wait behind.
+                // Dropped first, so a command sent as the state is published sets its own
+                if (door.door_pending_ == DoorPending::POSITION) {
+                    warn_press_reverses_move_(door, door.door_pending_position_);
                 }
-                door.set_resolved_door_state(after);
-            } else {
-                // The press stops the moving door: freeze the estimate where it stops, so a move
-                // queued behind it is timed from there; a press other than a STOP waits for rest as a
-                // STOP would
-                door.freeze_estimate_();
-                if (action != DoorAction::STOP && door.door_pending_ == DoorPending::NONE) {
-                    door.set_pending_(DoorPending::STOP);
-                }
+                door.clear_pending_();
+            }
+            door.set_resolved_door_state(after);
+        } else {
+            // The press stops the moving door: freeze the estimate where it stops, so a move
+            // queued behind it is timed from there; a press other than a STOP waits for rest as a
+            // STOP would
+            door.freeze_estimate_();
+            if (action != DoorAction::STOP && door.door_pending_ == DoorPending::NONE) {
+                door.set_pending_(DoorPending::STOP);
             }
         }
     }
-    door.door_sent_(action);
 }
 
 template <typename Host>
@@ -150,6 +157,23 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
 // A command waiting for a stop or to run again, a press waiting for the one before it, a move's STOP
 // or a wrong-way correction would halt the reversal: all are called off. The press that holds the
 // line still releases. Starts the beam break hold (beam_break())
+// A wall button press is a press of the opener's single button from outside ratgdo, the newest
+// press: what ratgdo had queued is called off as a Toggle calls it off (door_toggle()). With an
+// encoder, the encoder sees where the door goes; without one, the press is recorded as ratgdo's own
+// Toggle would be
+template <typename Host>
+template <typename Door>
+void DryContactDoor<Host>::wall_button_pressed_(Door& door)
+{
+    door.supersede_unsent_();
+    toggle_pending(door);
+    door.cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
+    direction_intended(door, 0); // the opener picks the direction of a press
+    if constexpr (!ENCODER_FITTED) {
+        record_press_(door, DoorAction::TOGGLE);
+    }
+}
+
 template <typename Host>
 template <typename Door>
 void DryContactDoor<Host>::opener_reversed_(Door& door)
