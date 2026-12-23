@@ -12,52 +12,38 @@ RELEASED = "button RELEASED"
 LOOP_MS = 10
 
 
-def reports(d: Door, mark: int) -> list[str]:
-    return [e.text for e in d.since(mark, "received") if e.text.startswith("button")]
-
-
 def read(d: Door, pressed: bool, ms: int) -> None:
     """The control line reads the same on every main loop for ms."""
     for _ in range(ms // LOOP_MS):
         d.wall_button(pressed).wait(LOOP_MS)
 
 
-def test_an_idle_line_at_boot_is_not_reported(dry: Door) -> None:
-    m = dry.mark()
-    read(dry, False, 200)
-    assert reports(dry, m) == []
-    assert dry.pins(m) == []
-    assert dry.states(m) == []
-
-
-def test_a_wall_press_is_reported_once(dry: Door) -> None:
+def test_a_wall_press_after_an_idle_boot_is_reported_once(dry: Door) -> None:
     m = dry.mark()
     read(dry, False, 200)
     read(dry, True, 200)
     read(dry, False, 200)
-    assert reports(dry, m) == [PRESSED, RELEASED]
+    assert dry.reports(m, "button") == [PRESSED, RELEASED]
+    assert dry.pins(m) == []
+    assert dry.states(m) == []
 
 
-def test_a_wall_press_is_reported_after_the_debounce(dry: Door) -> None:
-    m = dry.mark()
-    dry.wall_button(True).wait(WALL_BUTTON_DEBOUNCE_MS - 1).wall_button(True)
-    assert reports(dry, m) == []
-    dry.wait(1).wall_button(True)
-    assert reports(dry, m) == [PRESSED]
+def assert_reported_after_the_debounce(d: Door, mark: int) -> None:
+    """A press first read now is reported WALL_BUTTON_DEBOUNCE_MS later, no sooner."""
+    d.wall_button(True).wait(WALL_BUTTON_DEBOUNCE_MS - 1).wall_button(True)
+    assert d.reports(mark, "button") == []
+    d.wait(1).wall_button(True)
+    assert d.reports(mark, "button") == [PRESSED]
 
 
 @pytest.mark.parametrize("start", [2**16 - 20, 2**16 + 1000, 2**32 - 20])
 def test_a_wall_press_is_reported_on_time_past_a_16_bit_wrap(
     dry: Door, start: int
 ) -> None:
-    """The read's time is kept in 16 bits: a press is still reported exactly WALL_BUTTON_DEBOUNCE_MS
-    after it is first read, before, after or across a wrap of the low 16 bits of millis()."""
+    """The read's time is kept in 16 bits: across a wrap of the low 16 bits of millis(), after one,
+    and across a wrap of all 32."""
     dry.set_now(start)
-    m = dry.mark()
-    dry.wall_button(True).wait(WALL_BUTTON_DEBOUNCE_MS - 1).wall_button(True)
-    assert reports(dry, m) == []
-    dry.wait(1).wall_button(True)
-    assert reports(dry, m) == [PRESSED]
+    assert_reported_after_the_debounce(dry, dry.mark())
 
 
 def test_a_bouncing_wall_press_is_reported_once(dry: Door) -> None:
@@ -68,20 +54,27 @@ def test_a_bouncing_wall_press_is_reported_once(dry: Door) -> None:
     for pressed in (False, True, False, True):
         read(dry, pressed, 3 * LOOP_MS)
     read(dry, False, 200)
-    assert reports(dry, m) == [PRESSED, RELEASED]
+    assert dry.reports(m, "button") == [PRESSED, RELEASED]
+
+
+def test_a_bounce_right_after_the_report_is_debounced_too(dry: Door) -> None:
+    m = dry.mark()
+    assert_reported_after_the_debounce(dry, m)
+    dry.wait(LOOP_MS).wall_button(False)
+    assert dry.reports(m, "button") == [PRESSED]
 
 
 def test_a_spike_on_the_line_is_not_reported(dry: Door) -> None:
     m = dry.mark()
     read(dry, True, WALL_BUTTON_DEBOUNCE_MS - LOOP_MS)
     read(dry, False, 200)
-    assert reports(dry, m) == []
+    assert dry.reports(m, "button") == []
 
 
 def test_one_read_after_a_late_loop_is_not_reported(dry: Door) -> None:
     m = dry.mark()
     dry.wall_button(False).stall(1000).wall_button(True)
-    assert reports(dry, m) == []
+    assert dry.reports(m, "button") == []
 
 
 def assert_only_reported(d: Door, state: str) -> None:
@@ -90,7 +83,7 @@ def assert_only_reported(d: Door, state: str) -> None:
     m = d.mark()
     read(d, True, 200)
     read(d, False, 200)
-    assert reports(d, m) == [PRESSED, RELEASED]
+    assert d.reports(m, "button") == [PRESSED, RELEASED]
     assert d.state == state
     assert d.states(m) == []
     assert d.pins(m) == []
@@ -128,22 +121,18 @@ def test_a_wall_press_then_a_move_by_the_opener_sends_nothing_with_an_encoder(
     assert dc.pins(m) == []
 
 
-def test_ratgdos_own_press_is_not_reported(dry: Door) -> None:
+@pytest.mark.parametrize(
+    "shorted_ms",
+    [PRESS_MS, PRESS_MS + PRESS_RELEASE_MS + LOOP_MS],
+    ids=["released", "slow to recover"],
+)
+def test_ratgdos_own_press_is_not_reported(dry: Door, shorted_ms: int) -> None:
     dry.close_limit(True)
     m = dry.mark()
     dry.open()
-    read(dry, True, PRESS_MS)
+    read(dry, True, shorted_ms)
     read(dry, False, PRESS_RELEASE_MS + 200)
-    assert reports(dry, m) == []
-
-
-def test_a_line_slow_to_recover_from_ratgdos_press_is_not_reported(dry: Door) -> None:
-    dry.close_limit(True)
-    m = dry.mark()
-    dry.open()
-    read(dry, True, PRESS_MS + PRESS_RELEASE_MS + LOOP_MS)
-    read(dry, False, 200)
-    assert reports(dry, m) == []
+    assert dry.reports(m, "button") == []
 
 
 def test_a_wall_press_held_past_ratgdos_press_is_reported(dry: Door) -> None:
@@ -151,12 +140,7 @@ def test_a_wall_press_held_past_ratgdos_press_is_reported(dry: Door) -> None:
     m = dry.mark()
     dry.open()
     read(dry, True, PRESS_MS + PRESS_RELEASE_MS)
-    dry.wall_button(True)
-    assert reports(dry, m) == []
-    dry.wait(WALL_BUTTON_DEBOUNCE_MS - 1).wall_button(True)
-    assert reports(dry, m) == []
-    dry.wait(1).wall_button(True)
-    assert reports(dry, m) == [PRESSED]
+    assert_reported_after_the_debounce(dry, m)
 
 
 def test_a_pending_wall_press_is_discarded_when_ratgdo_transmits(dry: Door) -> None:
@@ -164,12 +148,8 @@ def test_a_pending_wall_press_is_discarded_when_ratgdo_transmits(dry: Door) -> N
     m = dry.mark()
     dry.wall_button(True).wait(WALL_BUTTON_DEBOUNCE_MS - 1)
     # No input samples during the entire transmission: this must not keep the old debounce.
-    dry.open().wait(PRESS_MS + PRESS_RELEASE_MS).wall_button(True)
-    assert reports(dry, m) == []
-    dry.wait(WALL_BUTTON_DEBOUNCE_MS - 1).wall_button(True)
-    assert reports(dry, m) == []
-    dry.wait(1).wall_button(True)
-    assert reports(dry, m) == [PRESSED]
+    dry.open().wait(PRESS_MS + PRESS_RELEASE_MS)
+    assert_reported_after_the_debounce(dry, m)
 
 
 def test_a_wall_press_released_during_ratgdos_press_is_reported_after(
@@ -181,6 +161,6 @@ def test_a_wall_press_released_during_ratgdos_press_is_reported_after(
     dry.open()
     read(dry, True, PRESS_MS)
     read(dry, False, PRESS_RELEASE_MS)
-    assert reports(dry, m) == [PRESSED]
+    assert dry.reports(m, "button") == [PRESSED]
     read(dry, False, 200)
-    assert reports(dry, m) == [PRESSED, RELEASED]
+    assert dry.reports(m, "button") == [PRESSED, RELEASED]
