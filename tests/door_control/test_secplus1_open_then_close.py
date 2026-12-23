@@ -32,6 +32,8 @@ def _sensor(request: pytest.FixtureRequest) -> None:
 class ToggleOpener(FakeOpener):
     """Stopped half way, and confirmed so, with a wall panel that polls the door every POLL_MS."""
 
+    held = False  # a press is out and its release is not
+
     def __init__(
         self, door: Door, last_direction: int = 1, position: int = FULL // 2
     ) -> None:
@@ -58,6 +60,14 @@ class ToggleOpener(FakeOpener):
                 self._answer("38", self.sp1.now)
         return self
 
+    def _answer(self, byte: str, now: int) -> None:
+        # An opener could take it as the same press, still held (HeldPressOpener). Not an assert, as
+        # in expect()
+        if byte == DOOR_PRESS and self.held:
+            raise RuntimeError(f"a press before the last release\n{self.sp1.trace()}")
+        super()._answer(byte, now)
+        self.held = byte == DOOR_PRESS or (self.held and byte != DOOR_RELEASE)
+
     def reverse(self) -> None:
         """The moving door turns around by itself, as off an obstruction."""
         self.direction = self.last_direction = -self.direction
@@ -83,8 +93,6 @@ class ToggleOpener(FakeOpener):
 class HeldPressOpener(ToggleOpener):
     """Takes a second press before the first one's release as the same press, still held (#824).
     Which of the two a real opener does is not known."""
-
-    held = False
 
     def _answer(self, byte: str, now: int) -> None:
         pressed = byte == DOOR_PRESS

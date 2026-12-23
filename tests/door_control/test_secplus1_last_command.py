@@ -17,7 +17,6 @@ from .test_secplus1_emulated_close import FULL, SETTLED, FakeOpener
 from .test_secplus1_open_then_close import (
     POLL_MS,
     TRAVEL_MS,
-    HeldPressOpener,
     ReversingOpener,
     ToggleOpener,
 )
@@ -30,7 +29,7 @@ STARTS = {
     "open": (FULL, 1),
     "closed": (0, -1),
 }
-OPENERS = [ToggleOpener, HeldPressOpener, ReversingOpener]
+OPENERS = [ToggleOpener, ReversingOpener]
 # Before the first press is reported, while a second one waits for its release, and after both
 GAPS_MS = [50, 300, 600, 900, 1200]
 
