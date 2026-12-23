@@ -70,7 +70,7 @@ bool DryContactDoor<Host>::press_ruled_out_(Door& door, DoorAction action, bool 
     }
     const DoorState motion = motion_(door);
     bool ruled_out;
-    if (motion == DoorState::CLOSING) {
+    if (motion == DoorState::CLOSING) { // NOLINT(bugprone-branch-clone): two cases, one answer
         // It stops or turns the door. The opener may not do so, and holding the press back closes it
         ruled_out = action == DoorAction::CLOSE;
     } else if (action == DoorAction::STOP) {
