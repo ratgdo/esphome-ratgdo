@@ -1423,8 +1423,3 @@ def known_bug(reason: str) -> pytest.MarkDecorator:
     raises: a harness error (a missing symbol, a renamed state) must not count as the bug.
     """
     return pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)
-
-
-# known_bug for the cases of a test that secplus1_known_bugs.txt lists; its other cases must pass.
-# conftest.py marks them
-some_known_bugs = pytest.mark.some_known_bugs

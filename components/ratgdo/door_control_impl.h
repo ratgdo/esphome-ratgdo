@@ -115,13 +115,11 @@ void DoorControl<Host>::move_started_(DoorState from, DoorState to, uint32_t now
     const bool reversed = state_moving(from);
     if (reversed) {
         this->freeze_estimate_();
-        this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
     }
     this->host_()->door_start_moving = now;
     this->host_()->door_start_position = *this->host_()->door_position;
-    if (this->host_()->door_move_delta == DOOR_DELTA_UNKNOWN) {
-        this->host_()->door_move_delta = (opens ? 1.0f : 0.0f) - this->host_()->door_start_position;
-    }
+    // The way the door goes, which one button's press does not choose
+    this->host_()->door_move_delta = (opens ? 1.0f : 0.0f) - this->host_()->door_start_position;
     const float duration = this->duration_(opens);
     if (duration == 0) {
         return;
@@ -506,8 +504,11 @@ void DoorControl<Host>::door_sent_(DoorAction action, bool pressed)
     if (this->host_()->flags_.move_to_position) {
         this->host_()->flags_.move_to_position = false;
         const float delta = this->host_()->door_pending_position_ - *this->host_()->door_position;
-        this->host_()->door_move_delta = delta;
-        this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, this->move_ms_(delta), [this] {
+        const DoorState other_way = delta > 0 ? DoorState::CLOSING : DoorState::OPENING;
+        this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, this->move_ms_(delta), [this, other_way] {
+            if (*this->host_()->door_state == other_way) {
+                return; // a STOP would leave it further away
+            }
             this->position_stop_sent_();
             this->stop_then_(DoorPending::STOP);
         });

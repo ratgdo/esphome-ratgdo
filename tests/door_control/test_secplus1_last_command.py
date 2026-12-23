@@ -4,15 +4,14 @@ The door has one button, and which way it goes from STOPPED depends on how it mo
 can send it the wrong way, and a command can come while the result of a press is not reported yet.
 
 The tests are the behaviour wanted, not how it is reached. Where main gets every case of a test wrong,
-it is marked @known_bug. @some_known_bugs is for the tests that combine openers, commands and gaps:
-main gets the cases listed in secplus1_known_bugs.txt wrong, and a fix removes their lines.
+it is marked @known_bug.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug, some_known_bugs
+from .door import Door, known_bug
 from .test_secplus1_emulated_close import FULL, SETTLED, FakeOpener
 from .test_secplus1_open_then_close import (
     POLL_MS,
@@ -150,7 +149,6 @@ def stopped(
     return model(sp1.durations(12, 12), last_direction=request.param)
 
 
-@some_known_bugs("A position move is timed as if its press sent the door the way asked")
 @pytest.mark.parametrize("target", [0.2, 0.38, 0.62, 0.8])
 def test_position_move_from_stopped_stops_there(
     stopped: ToggleOpener, target: float
@@ -202,10 +200,7 @@ def test_command_behind_a_stop_wins_with_a_slow_opener(
     "start",
     [
         "stopped-going-up",
-        pytest.param(
-            "stopped-going-down",
-            marks=known_bug("A Close can open a door that was stopped on its way down"),
-        ),
+        "stopped-going-down",
     ],
 )
 def test_door_that_turns_around_by_itself_is_left_alone(
@@ -259,10 +254,10 @@ def test_door_stopped_going_up_that_turns_around_is_left_alone(
     assert opener.presses == 3, sp1.trace(opener.mark)
 
 
-@pytest.mark.parametrize("after", range(20, 560, 20))
+@pytest.mark.parametrize("after", range(20, 500, 20))
 def test_door_someone_stops_during_a_close_stays_stopped(sp1: Door, after: int) -> None:
-    """The first press opens this door. Someone who stops it before a second press can go out wins
-    (an Open's second press goes out 810 ms after the first)."""
+    """The first press opens this door. Someone who stops it before the last report ahead of the
+    second press wins; after that report ratgdo cannot know, and the press closes the door."""
     opener = _opener(sp1, ToggleOpener, "stopped-going-down")
     sp1.close()
     opener.run(POLL_MS)
@@ -491,7 +486,6 @@ def test_press_that_goes_out_at_open_is_the_only_one(sp1: Door) -> None:
     assert opener.presses == 1, sp1.trace(opener.mark)
 
 
-@known_bug("A Close can open a door that was stopped on its way down")
 @pytest.mark.parametrize("left", [1, 2])
 def test_close_from_near_the_top_closes(sp1: Door, left: int) -> None:
     """The first press opens this door, and it reaches OPEN while the second one waits."""
@@ -530,7 +524,6 @@ def test_position_move_someone_turned_is_not_stopped(sp1: Door) -> None:
     assert opener.presses == 1, sp1.trace(opener.mark)
 
 
-@known_bug("The STOP of a position move goes out for a door that went the other way")
 def test_position_move_that_went_the_wrong_way_is_not_stopped(sp1: Door) -> None:
     """The first press opens this door, and the opener ignores the second one."""
     opener = ToggleOpener(sp1.durations(12, 12), last_direction=-1)
@@ -542,7 +535,6 @@ def test_position_move_that_went_the_wrong_way_is_not_stopped(sp1: Door) -> None
     opener.ends("OPEN")
 
 
-@some_known_bugs("A position move is timed as if its press sent the door the way asked")
 @gaps
 @pytest.mark.parametrize(
     "first",
@@ -562,6 +554,33 @@ def test_position_move_after_a_command_stops_there(
     # Near enough to tell the target from the first move's 0.3
     shown = stopped.sp1.door_position
     assert shown == pytest.approx(target, abs=0.1), stopped.sp1.trace(stopped.mark)
+
+
+@pytest.mark.parametrize("gap", range(50, 2050, 200))
+@pytest.mark.parametrize(
+    ("first", "last"), [(0.8, 0.2), (0.2, 0.8)], ids=["up-then-down", "down-then-up"]
+)
+def test_second_position_move_stops_there(
+    stopped: ToggleOpener, first: float, last: float, gap: int
+) -> None:
+    """The first move's presses stop and turn the door, and the second one's may have to as well."""
+    sp1 = stopped.sp1
+    sp1.position(first)
+    stopped.run(gap)
+    sp1.position(last)
+    stopped.ends("STOPPED")
+    assert stopped.position / FULL == pytest.approx(last, abs=0.2), stopped.position
+    assert sp1.door_position == pytest.approx(last, abs=0.1), sp1.trace(stopped.mark)
+
+
+def test_position_move_the_way_the_door_already_turns_stops_there(sp1: Door) -> None:
+    """It takes no press of its own: the Open's second one has turned the closing door."""
+    opener = ReversingOpener(sp1.durations(12, 12), last_direction=1)
+    sp1.open()
+    opener.run(800)
+    sp1.position(0.8)
+    opener.ends("STOPPED")
+    assert sp1.door_position == pytest.approx(0.8, abs=0.1), sp1.trace(opener.mark)
 
 
 @pytest.mark.parametrize(
@@ -596,7 +615,6 @@ def test_position_move_behind_an_ignored_press_goes_out_after_the_wait(
     assert opener.position / FULL == pytest.approx(0.38, abs=0.15), opener.position
 
 
-@known_bug("The position shown follows the way asked, not the way the door goes")
 def test_position_move_given_up_shows_the_way_the_door_goes(sp1: Door) -> None:
     """The first press opens this door, and the blocked beam rules out a second one."""
     sp1.obstruction_sensor()
@@ -611,14 +629,15 @@ def test_position_move_given_up_shows_the_way_the_door_goes(sp1: Door) -> None:
 
 
 def test_command_whose_reports_stop_is_given_up(sp1: Door) -> None:
-    """A press long after the last report could move a door that did something else since."""
+    """The second press, decided on the last report, stops the door. The third would go out long
+    after it, and could move a door that did something else since."""
     opener = ToggleOpener(sp1, last_direction=-1)
     sp1.close()
     opener.run(250)
     opener.expect("OPENING", "STOPPED", presses=1)
     sp1.run(5000)
-    opener.ends("OPEN")
-    assert opener.presses == 1, sp1.trace(opener.mark)
+    opener.ends("STOPPED")
+    assert opener.presses == 2, sp1.trace(opener.mark)
 
 
 @pytest.mark.parametrize("after", [20, 100, 180])

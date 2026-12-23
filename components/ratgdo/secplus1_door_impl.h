@@ -122,6 +122,7 @@ void Secplus1Door<Host>::door_press_skipped()
 template <typename Host>
 DoorAction Secplus1Door<Host>::cancel_queued_door_commands()
 {
+    this->to_position_ = false;
     this->correcting_ = false; // every new command comes by here, one ratgdo sends after a delay does not
     DoorAction removed = this->stop_waiting_();
     const bool queued = this->door_press_ == DoorPress::QUEUED;
@@ -151,7 +152,6 @@ void Secplus1Door<Host>::door_action(DoorAction action)
     // The newest report, also before a second one confirms it; none since a sync
     const DoorState state = this->host_()->door_state == DoorState::UNKNOWN ? DoorState::UNKNOWN : this->host_()->maybe_door_state;
     ESP_LOG1(TAG, "Door action: %s, door state: %s", LOG_STR_ARG(DoorAction_to_string(action)), LOG_STR_ARG(DoorState_to_string(state)));
-    const bool open_unsent = this->door_press_ != DoorPress::NONE && this->press_for_ == DoorAction::OPEN;
     this->drop_sequence();
     // The last command wins: it calls off a press not sent yet, which toggle_door() sends after all if
     // the new command needs one
@@ -179,9 +179,8 @@ void Secplus1Door<Host>::door_action(DoorAction action)
         }
         if (state == DoorState::OPENING) {
             this->on_door_state(toggle_if_stopped_); // this switches to stopped
-        } else if (state == DoorState::STOPPED && (open_unsent || this->moved_down_)) {
-            // From a stop on its way down the press opens the door. A press that takes the place of an
-            // Open not sent yet may too
+        } else if (state == DoorState::STOPPED && (this->moved_down_ || !this->move_seen_)) {
+            // From a stop on its way down the press opens the door
             this->on_door_state(turn_if_wrong_way_);
         }
     } else if (action == DoorAction::STOP && state_moving(state)) {
@@ -195,7 +194,8 @@ void Secplus1Door<Host>::door_action(DoorAction action)
         if (action == DoorAction::STOP) {
             this->parent_()->arm_pending_expiry_();
         } else {
-            this->parent_()->door_sent_(action, false);
+            this->press_for_ = action;
+            this->time_command_(false);
         }
     }
 }
@@ -289,7 +289,19 @@ void Secplus1Door<Host>::door_press_sent_()
     if (this->next_ != nullptr) {
         this->set_door_state_expiry(); // a busy bus can hold the press
     }
-    this->parent_()->door_sent_(this->press_for_);
+    this->time_command_(true);
+}
+
+// DoorControl's timers for the command, from now. Each press of a move to a position times it again:
+// the first ones may have sent the door the other way, or stopped it
+template <typename Host>
+void Secplus1Door<Host>::time_command_(bool pressed)
+{
+    bool move = this->parent_()->flags_.move_to_position || this->to_position_;
+    move = move && this->press_for_ != DoorAction::STOP; // the one that ends it
+    this->parent_()->flags_.move_to_position = move;
+    this->to_position_ = move;
+    this->parent_()->door_sent_(this->press_for_, pressed);
 }
 
 template <typename Host>
@@ -330,6 +342,11 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
         this->press_out_.answered();
         if (door_state != DoorState::STOPPED) {
             this->moved_down_ = closing_or_closed(door_state);
+            this->move_seen_ = true;
+        }
+        if (door_state == DoorState::STOPPED && this->correcting_ && this->door_press_ == DoorPress::QUEUED) {
+            // Someone else stopped the door before the correction's press: leave it so
+            this->cancel_queued_door_commands();
         }
         // The next step waits for what its own press does
         if (this->door_press_ != DoorPress::QUEUED) {
@@ -340,10 +357,18 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
     if (!confirmed) {
         ESP_LOG1(TAG, "Door maybe %s, awaiting confirm", LOG_STR_ARG(DoorState_to_string(door_state)));
     } else {
+        const bool turned = state_moving(door_state) && door_state != this->host_()->door_state && state_moving(this->host_()->door_state);
         this->host_()->door_state = door_state;
         // Not off on a report from before a press takes effect: the polls have to bring in its answer
         this->set_door_moving(state_moving(door_state) || this->door_press_ == DoorPress::QUEUED || press_unanswered(*this->parent_()));
         this->parent_()->received(door_state);
+        if (turned && this->to_position_) {
+            // The turn ended the move's timer. A later one is not ratgdo's
+            if ((door_state == DoorState::OPENING) == (this->press_for_ == DoorAction::OPEN)) {
+                this->time_command_(false);
+            }
+            this->to_position_ = false;
+        }
     }
 }
 

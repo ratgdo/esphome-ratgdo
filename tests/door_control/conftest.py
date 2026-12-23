@@ -7,38 +7,10 @@ from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import functools
 import os
-from pathlib import Path
 
 import pytest
 
-from .door import VARIANTS, Door, build, compiler, known_bug, load
-
-# The cases main gets wrong of the tests marked some_known_bugs, one test id per line
-KNOWN_BUG_CASES = Path(__file__).with_name("secplus1_known_bugs.txt")
-KNOWN_BUG_TESTS = Path(__file__).with_name("test_secplus1_last_command.py")
-
-
-def pytest_configure(config: pytest.Config) -> None:
-    config.addinivalue_line(
-        "markers", "some_known_bugs(reason): known_bug for the cases listed in a file"
-    )
-
-
-def pytest_collection_modifyitems(
-    config: pytest.Config, items: list[pytest.Item]
-) -> None:
-    listed = set(KNOWN_BUG_CASES.read_text(encoding="utf-8").splitlines())
-    marked = [item for item in items if item.get_closest_marker("some_known_bugs")]
-    for item in marked:
-        if item.name in listed:
-            item.add_marker(known_bug(*item.get_closest_marker("some_known_bugs").args))
-    # A run of single tests, or of the last failures, does not collect every case
-    partial = config.getoption("lf") or any("::" in arg for arg in config.args)
-    collected = any(item.path == KNOWN_BUG_TESTS for item in items)
-    if collected and not partial and (stale := listed - {item.name for item in marked}):
-        raise pytest.UsageError(
-            f"{KNOWN_BUG_CASES.name}: no such test: {sorted(stale)}"
-        )
+from .door import VARIANTS, Door, build, compiler, load
 
 
 @pytest.fixture(scope="session")

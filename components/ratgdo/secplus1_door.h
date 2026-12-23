@@ -208,6 +208,7 @@ protected:
     // The door press goes out
     void door_press_sent_();
     void press_ignored_();
+    void time_command_(bool pressed);
     // For on_door_state(): the next toggle of a sequence that has just stopped the door
     static void toggle_if_stopped_(Secplus1Door& door, DoorState s)
     {
@@ -221,7 +222,7 @@ protected:
     // which turns it on some openers, and sent back
     static void turn_if_wrong_way_(Secplus1Door& door, DoorState s)
     {
-        if (door.press_for_ == DoorAction::OPEN ? closing_or_closed(s) : opening_or_open(s)) {
+        if (door.press_out_.before() == DoorState::STOPPED && (door.press_for_ == DoorAction::OPEN ? closing_or_closed(s) : opening_or_open(s))) {
             door.correcting_ = true;
             door.toggle_door(door.press_for_);
             door.on_door_state(toggle_if_stopped_);
@@ -288,6 +289,8 @@ protected:
     DoorAction press_for_ { DoorAction::UNKNOWN }; // the command of the last press, queued or sent
     DoorAction waiting_ { DoorAction::UNKNOWN }; // the command wait_for_answer_() holds back
     bool correcting_ { false }; // press_for_'s next presses are ratgdo's own, not a new command's
+    bool to_position_ { false }; // press_for_ is a move to a position
+    bool move_seen_ { false }; // a report showed the last move: moved_down_ is not a guess
     bool moved_down_ { false }; // the last move was down: from STOPPED a press opens the door
 };
 
