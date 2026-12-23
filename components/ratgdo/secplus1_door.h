@@ -236,6 +236,7 @@ protected:
     void toggle_door(DoorAction action);
     // The door press goes out
     void door_press_sent_();
+    void press_ignored_();
     // For on_door_state(): the next toggle of a sequence that has just stopped the door
     static void toggle_if_stopped_(Secplus1Door& door, DoorState s)
     {

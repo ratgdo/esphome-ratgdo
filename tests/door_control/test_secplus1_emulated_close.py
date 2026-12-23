@@ -102,9 +102,10 @@ class FakeOpener:
         traffic keeps the bus busy, so nothing goes out."""
         for _ in range(ms // BUS_STEP):
             self.sp1.run(BUS_STEP, busy=busy)
-            for event in self.sp1.since(self.read, "sent"):
-                self._answer(event.text, event.t)
-            self.read = self.sp1.mark()
+            if self.sp1.mark() != self.read:
+                for event in self.sp1.since(self.read, "sent"):
+                    self._answer(event.text, event.t)
+                self.read = self.sp1.mark()
             self._move_to(self.sp1.now)
         return self
 
