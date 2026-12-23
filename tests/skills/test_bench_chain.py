@@ -204,6 +204,13 @@ def test_a_timed_out_command_leaves_no_worker(tmp_path):
             time.sleep(0.05)
 
 
+def test_a_command_that_ended_unnoticed_is_no_error(tmp_path):
+    """Nothing has waited for it yet, so its group is still there, with no process left to stop."""
+    with open(tmp_path / "log", "wb") as out, chain.started(["true"], out) as process:
+        time.sleep(0.5)
+    assert process.returncode == 0
+
+
 def test_a_failed_step_leaves_no_older_capture(bench):
     bench.build(image="good")
     assert bench.chain("image:1")[0] == 0
