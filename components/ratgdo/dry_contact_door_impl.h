@@ -28,29 +28,33 @@ void DryContactDoor<Host>::set_limit_(bool open, bool state)
 }
 
 template <typename Host>
-void DryContactDoor<Host>::read_wall_button()
+void DryContactDoor<Host>::read_wall_button(uint32_t now)
 {
-    // The receive transistor inverts the control line: high while a button shorts it
-    this->set_wall_button(this->parent_()->input_gdo_pin_->digital_read());
-}
+    // ratgdo's own press shorts the same line; ignore it through the release gap
+    if (this->pressed_ != DoorAction::UNKNOWN) {
+        return;
+    }
 
-template <typename Host>
-void DryContactDoor<Host>::set_wall_button(bool state)
-{
     auto* parent = this->parent_();
-    const uint16_t now = static_cast<uint16_t>(millis());
-    // ratgdo's own press shorts the same line: the wait starts once its release gap ends
-    if (this->pressed_ != DoorAction::UNKNOWN || state != this->wall_button_read_) {
-        this->wall_button_read_ = state;
-        parent->wall_button_ms_ = now;
+    // The receive transistor inverts the control line: high while a button shorts it.
+    // UNKNOWN reads as released until a real press is seen, as the Button entity starts off.
+    const bool state = parent->input_gdo_pin_->digital_read();
+    if (state == (*parent->button_state == ButtonState::PRESSED)) {
+        parent->flags_.wall_button_pending = false;
         return;
     }
-    // Its age wraps in 16 bits after 65 s; a changed read is reported WALL_BUTTON_DEBOUNCE_MS later, long before
-    if (state == this->wall_button_ || static_cast<uint16_t>(now - parent->wall_button_ms_) < WALL_BUTTON_DEBOUNCE_MS) {
+
+    const auto sample_ms = static_cast<uint16_t>(now);
+    if (!parent->flags_.wall_button_pending) {
+        parent->flags_.wall_button_pending = true;
+        parent->wall_button_ms_ = sample_ms;
         return;
     }
-    this->wall_button_ = state;
-    this->parent_()->received(state ? ButtonState::PRESSED : ButtonState::RELEASED);
+    // The elapsed time is modulo 2^16; the debounce completes long before that wraps.
+    if (static_cast<uint16_t>(sample_ms - parent->wall_button_ms_) >= WALL_BUTTON_DEBOUNCE_MS) {
+        parent->flags_.wall_button_pending = false;
+        parent->received(state ? ButtonState::PRESSED : ButtonState::RELEASED);
+    }
 }
 
 template <typename Host>
@@ -219,6 +223,7 @@ template <typename Host>
 void DryContactDoor<Host>::press_(DoorAction action)
 {
     this->pressed_ = action;
+    this->parent_()->flags_.wall_button_pending = false; // start a fresh debounce after our press
     this->write_outputs_(action, true);
     door_press_out(*this->parent_(), action);
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_MS, [this] {

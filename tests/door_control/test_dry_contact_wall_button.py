@@ -22,6 +22,14 @@ def read(d: Door, pressed: bool, ms: int) -> None:
         d.wall_button(pressed).wait(LOOP_MS)
 
 
+def test_an_idle_line_at_boot_is_not_reported(dry: Door) -> None:
+    m = dry.mark()
+    read(dry, False, 200)
+    assert reports(dry, m) == []
+    assert dry.pins(m) == []
+    assert dry.states(m) == []
+
+
 def test_a_wall_press_is_reported_once(dry: Door) -> None:
     m = dry.mark()
     read(dry, False, 200)
@@ -108,6 +116,18 @@ def test_a_wall_press_while_closing_is_only_reported(dry: Door) -> None:
     assert_only_reported(dry, "CLOSING")
 
 
+def test_a_wall_press_with_encoder_leaves_door_control_to_the_encoder(
+    dc: Door,
+) -> None:
+    dc.calibrated(at=0)
+    assert_only_reported(dc, "CLOSED")
+    m = dc.mark()
+    dc.soft_stop_steps(100, +1).wait(12000)
+    assert dc.states(m) == ["OPENING", "OPEN"], dc.trace(m)
+    assert dc.actions(m) == []
+    assert dc.pins(m) == []
+
+
 def test_ratgdos_own_press_is_not_reported(dry: Door) -> None:
     dry.close_limit(True)
     m = dry.mark()
@@ -131,8 +151,24 @@ def test_a_wall_press_held_past_ratgdos_press_is_reported(dry: Door) -> None:
     m = dry.mark()
     dry.open()
     read(dry, True, PRESS_MS + PRESS_RELEASE_MS)
+    dry.wall_button(True)
     assert reports(dry, m) == []
-    read(dry, True, 200)
+    dry.wait(WALL_BUTTON_DEBOUNCE_MS - 1).wall_button(True)
+    assert reports(dry, m) == []
+    dry.wait(1).wall_button(True)
+    assert reports(dry, m) == [PRESSED]
+
+
+def test_a_pending_wall_press_is_discarded_when_ratgdo_transmits(dry: Door) -> None:
+    dry.close_limit(True)
+    m = dry.mark()
+    dry.wall_button(True).wait(WALL_BUTTON_DEBOUNCE_MS - 1)
+    # No input samples during the entire transmission: this must not keep the old debounce.
+    dry.open().wait(PRESS_MS + PRESS_RELEASE_MS).wall_button(True)
+    assert reports(dry, m) == []
+    dry.wait(WALL_BUTTON_DEBOUNCE_MS - 1).wall_button(True)
+    assert reports(dry, m) == []
+    dry.wait(1).wall_button(True)
     assert reports(dry, m) == [PRESSED]
 
 

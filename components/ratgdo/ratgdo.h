@@ -471,6 +471,9 @@ protected:
         uint8_t obstruction_pin : 1; // the beam pin's last reading was a break
         uint8_t obstruction_opener : 1; // the opener's last fresh 0x39 answer was OBSTRUCTED
 #endif
+#ifdef PROTOCOL_DRYCONTACT
+        uint8_t wall_button_pending : 1; // a read different from button_state is being debounced
+#endif
 #ifdef RATGDO_USE_VEHICLE_SENSORS
         uint8_t presence_detect_window_active : 1;
 #endif
@@ -482,7 +485,7 @@ protected:
     uint16_t obstruction_opener_ms_ { 0 }; // when the opener's last 0x39 answer came (here to fill padding)
 #endif
 #ifdef PROTOCOL_DRYCONTACT
-    uint16_t wall_button_ms_ { 0 }; // when the wall button's read last changed (here to fill padding without an encoder)
+    uint16_t wall_button_ms_ { 0 }; // when a different wall button read first appeared (fills padding without an encoder)
 #endif
 #ifdef RATGDO_USE_ENCODER
     // DoorEncoder's, with encoder_ and encoder_motion_onset_ms_: a member in DoorEncoder or DoorControl costs

@@ -591,6 +591,7 @@ namespace ratgdo {
         float door_start_position { DOOR_POSITION_UNKNOWN };
         float door_move_delta { DOOR_DELTA_UNKNOWN };
         single_observable<MotorState> motor_state { MotorState::UNKNOWN };
+        single_observable<ButtonState> button_state { ButtonState::UNKNOWN };
         DoorPending door_pending_ { DoorPending::NONE };
 #ifdef PROTOCOL_SECPLUSV1
         uint16_t obstruction_opener_ms_ { 0 };
@@ -613,6 +614,9 @@ namespace ratgdo {
 #ifdef PROTOCOL_SECPLUSV1
             uint8_t obstruction_pin : 1;
             uint8_t obstruction_opener : 1;
+#endif
+#ifdef PROTOCOL_DRYCONTACT
+            uint8_t wall_button_pending : 1;
 #endif
         } flags_ { 0 };
 
@@ -762,7 +766,11 @@ namespace ratgdo {
             DoorControl<FakeHost>::received(s);
         }
         void received(LearnState s) { event("received learn %s", LearnState_to_string(s)); }
-        void received(ButtonState s) { event("received button %s", ButtonState_to_string(s)); }
+        void received(ButtonState s)
+        {
+            event("received button %s", ButtonState_to_string(s));
+            this->button_state = s;
+        }
         void received(MotionState s) { event("received motion %s", MotionState_to_string(s)); }
 #ifdef PROTOCOL_SECPLUSV2
         // As RATGDOComponent stores them
@@ -1353,7 +1361,7 @@ void dc_dry_close_limit(FakeHost* h, int state) { h->protocol_.set_close_limit(s
 void dc_dry_wall_button(FakeHost* h, int state)
 {
     h->control_line_.set_level(state);
-    h->protocol_.read_wall_button();
+    h->protocol_.read_wall_button(esphome::millis());
 }
 // The optional discrete open and close outputs
 void dc_dry_discrete_pins(FakeHost* h, int controls)
