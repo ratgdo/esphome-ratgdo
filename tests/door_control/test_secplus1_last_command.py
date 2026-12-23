@@ -233,10 +233,10 @@ def test_door_stopped_going_up_that_turns_around_is_left_alone(
     assert opener.presses == 3, sp1.trace(opener.mark)
 
 
-@pytest.mark.parametrize("after", range(20, 500, 20))
+@pytest.mark.parametrize("after", range(20, 740, 20))
 def test_door_someone_stops_during_a_close_stays_stopped(sp1: Door, after: int) -> None:
-    """The first press opens this door, and its second one waits for the release. A wall press
-    that stops the door in that time wins."""
+    """The first press opens this door, and the second one goes out only after a report that still
+    shows it opening: a wall press that stops the door before that report wins."""
     opener = _opener(sp1, ToggleOpener, "stopped-going-down")
     sp1.close()
     opener.run(POLL_MS)
@@ -426,5 +426,16 @@ def test_position_move_given_up_shows_the_way_the_door_goes(sp1: Door) -> None:
     opener.run(2500)
     opener.expect("OPENING", "OPENING", presses=1)
     assert sp1.door_position >= 0.5, sp1.trace(opener.mark)
+    opener.ends("OPEN")
+    assert opener.presses == 1, sp1.trace(opener.mark)
+
+
+def test_command_whose_reports_stop_is_given_up(sp1: Door) -> None:
+    """A press long after the last report could move a door that did something else since."""
+    opener = ToggleOpener(sp1, last_direction=-1)
+    sp1.close()
+    opener.run(250)
+    opener.expect("OPENING", "STOPPED", presses=1)
+    sp1.run(5000)
     opener.ends("OPEN")
     assert opener.presses == 1, sp1.trace(opener.mark)

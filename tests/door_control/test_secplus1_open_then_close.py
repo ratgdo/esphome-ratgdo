@@ -229,7 +229,7 @@ def test_stop_at_stopped_calls_off_the_opens_waiting_third_toggle(sp1: Door) -> 
     """It waits for the second one's release and would start the door again."""
     opener = ToggleOpener(sp1)
     sp1.open()
-    opener.run(1200)
+    opener.run(1800)
     opener.expect("STOPPED", "STOPPED", presses=2)
     sp1.stop()
     opener.run(3 * TRAVEL_MS)
@@ -241,7 +241,7 @@ def test_close_after_the_opens_second_toggle_stopped_the_door(sp1: Door) -> None
     """The second toggle stopped the door on its way down, so the next one opens it."""
     opener = ToggleOpener(sp1)
     sp1.open()
-    opener.run(1200)
+    opener.run(1800)
     opener.expect("STOPPED", "STOPPED", presses=2)
     sp1.close()
     opener.run(3 * TRAVEL_MS)
@@ -252,7 +252,7 @@ def test_close_at_closing_after_the_opens_second_toggle(sp1: Door) -> None:
     """The second toggle waited for the first one's release; it is out, unreported."""
     opener = ToggleOpener(sp1)
     sp1.open()
-    opener.run(900)
+    opener.run(1100)
     opener.expect("STOPPED", "CLOSING", presses=2)
     sp1.close()
     opener.run(3 * TRAVEL_MS)
@@ -421,7 +421,7 @@ def test_close_after_the_opens_second_toggle_reversed_the_door(sp1: Door) -> Non
     """Not reported yet: the OPENING that follows is the toggle's, so the door is stopped and closed."""
     opener = ReversingOpener(sp1)
     sp1.open()
-    opener.run(900)
+    opener.run(1100)
     opener.expect("OPENING", "CLOSING", presses=2)
     sp1.close()
     opener.run(3 * TRAVEL_MS)

@@ -182,10 +182,11 @@ protected:
     static void publish_obstruction_sources_(Door& door);
     void toggle_door();
     // The door has one button, and which way it goes from STOPPED is not known. So a command sets a goal,
-    // and each change the opener reports either meets it or takes one more press, GOAL_PRESSES at most
+    // and what the opener reports either meets it or takes one more press, GOAL_PRESSES at most
     static constexpr uint8_t GOAL_PRESSES = 3;
     void set_goal_(DoorAction goal);
-    void seek_goal_();
+    void seek_goal_(bool press_now);
+    void await_report_();
     void end_goal_(); // and call off its press
     bool goal_met_(DoorState s) const;
     bool press_meets_goal_(); // for sure, so what the door does against it is its own doing

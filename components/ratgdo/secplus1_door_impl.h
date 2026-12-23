@@ -70,12 +70,12 @@ void Secplus1Door<Host>::end_goal_()
 }
 
 template <typename Host>
-void Secplus1Door<Host>::seek_goal_()
+void Secplus1Door<Host>::seek_goal_(bool press_now)
 {
     if (this->goal_ == DoorAction::UNKNOWN) {
         return;
     }
-    // The first of the two reports that confirm a state counts, as the presses must keep up
+    // The first of the two reports that confirm a state can meet the goal: nothing more is sent then
     const DoorState s = this->host_()->maybe_door_state;
     const bool met = this->goal_met_(s);
     if (met || s == DoorState::UNKNOWN || this->goal_last_press_) {
@@ -84,8 +84,8 @@ void Secplus1Door<Host>::seek_goal_()
         this->goal_is_position_ = time_stop; // once this report is confirmed
         return;
     }
-    if (this->door_press_ == DoorPress::QUEUED) {
-        return; // the goal's press has not gone out yet
+    if (!press_now || this->door_press_ == DoorPress::QUEUED) {
+        return; // not yet, or the goal's press has not gone out yet
     }
     if (this->goal_ == DoorAction::CLOSE && this->goal_presses_ != 0 && *this->parent_()->obstruction_state == ObstructionState::OBSTRUCTED) {
         // It may have reversed off what blocks the beam
@@ -94,6 +94,25 @@ void Secplus1Door<Host>::seek_goal_()
         return;
     }
     this->toggle_door();
+}
+
+template <typename Host>
+void Secplus1Door<Host>::await_report_()
+{
+    this->parent_()->set_timeout(TIMEOUT_PRESS_REPORT, PRESS_REPORT_WAIT_MS, [this]() {
+        // The press did nothing, or its reports were lost. A command that waited for them goes ahead; one
+        // whose own press it was does not press again, nor does one long after its last report
+        const bool unreported = this->press_unreported_;
+        this->press_unreported_ = false;
+        if (unreported) {
+            ESP_LOGW(TAG, "No door state change after the press");
+        }
+        if (unreported && this->goal_presses_ == 0) {
+            this->seek_goal_(true);
+        } else {
+            this->end_goal_();
+        }
+    });
 }
 
 template <typename Host>
@@ -115,7 +134,7 @@ void Secplus1Door<Host>::set_goal_(DoorAction goal)
     }
     // What a press already out did is not known yet: its report decides, or the end of the wait for it
     if (!this->press_unreported_) {
-        this->seek_goal_();
+        this->seek_goal_(true);
     }
 }
 
@@ -251,11 +270,16 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
     } else {
         this->host_()->door_state = door_state;
         // Not off on a report from before the press, whose answer the polls have to bring in
-        this->set_door_moving(state_moving(door_state) || this->press_unreported_);
+        this->set_door_moving(state_moving(door_state) || this->press_unreported_ || this->goal_ != DoorAction::UNKNOWN);
         this->parent_()->received(door_state);
     }
     if (changed) {
-        this->seek_goal_();
+        this->await_report_();
+    }
+    if (!this->press_unreported_) {
+        // Someone at the wall may stop or turn the door while a press waits for the last one's release. So
+        // press on a report that comes after it and still shows the same state
+        this->seek_goal_(!changed && !(this->host_()->flags_.held & this->host_()->held_bit_(CommandType::TOGGLE_DOOR_PRESS)));
     }
     if (this->goal_is_position_ && this->goal_ == DoorAction::UNKNOWN && this->host_()->door_state == door_state) {
         this->goal_is_position_ = false;
@@ -351,19 +375,7 @@ void Secplus1Door<Host>::on_send(CommandType cmd)
             // move while the press waits
             this->goal_last_press_ = this->goal_presses_ == GOAL_PRESSES || this->press_meets_goal_();
         }
-        this->parent_()->set_timeout(TIMEOUT_PRESS_REPORT, PRESS_REPORT_WAIT_MS, [this]() {
-            // The press did nothing, or its reports were lost. A command that waited for them goes ahead;
-            // one whose own press it was does not press again
-            if (this->press_unreported_) {
-                ESP_LOGW(TAG, "No door state change after the press");
-                this->press_unreported_ = false;
-                if (this->goal_presses_ == 0) {
-                    this->seek_goal_();
-                } else {
-                    this->end_goal_();
-                }
-            }
-        });
+        this->await_report_();
     }
     bool light_press = cmd == CommandType::TOGGLE_LIGHT_PRESS;
     if (light_press) {

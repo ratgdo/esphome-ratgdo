@@ -95,9 +95,9 @@ def test_close_right_after_a_stop_while_closing_keeps_the_stop_sequence(
     """
     sp1.opener("OPEN").close().run(600).opener("CLOSING")
     m = sp1.mark()
-    sp1.stop().run(300).close().run(300).opener("OPENING")
+    sp1.stop().run(300).close().run(700).opener("OPENING")
     assert sp1.toggles(m) == 2, sp1.trace(m)
-    sp1.run(600).opener("STOPPED").run(3000)
+    sp1.run(1000).opener("STOPPED").run(3000)
     assert sp1.toggles(m) == 3, sp1.trace(m)
 
 
@@ -128,9 +128,9 @@ def test_stop_while_closing_toggles_again_once_it_reverses(sp1: Door) -> None:
     m = sp1.mark()
     sp1.stop()
     assert sp1.toggles(m) == 1
-    sp1.run(600).opener("OPENING")
+    sp1.run(1000).opener("OPENING")
     assert sp1.toggles(m) == 2
-    sp1.run(600).opener("STOPPED").wait(3000)
+    sp1.run(1000).opener("STOPPED").wait(3000)
     assert sp1.toggles(m) == 2
     assert sp1.states(m) == ["OPENING", "STOPPED"]
 
@@ -141,21 +141,23 @@ def test_open_from_stopped_takes_three_toggles(sp1: Door) -> None:
     m = sp1.mark()
     sp1.open()
     assert sp1.toggles(m) == 1
-    sp1.run(600).opener("CLOSING")
+    sp1.run(1000).opener("CLOSING")
     assert sp1.toggles(m) == 2
-    sp1.run(600).opener("STOPPED")
+    sp1.run(1000).opener("STOPPED")
     assert sp1.toggles(m) == 3
-    sp1.run(600).opener("OPENING").wait(3000)
+    sp1.run(1000).opener("OPENING").wait(3000)
     assert sp1.toggles(m) == 3
     assert sp1.states(m) == ["CLOSING", "STOPPED", "OPENING"]
 
 
-def test_sequence_follows_the_first_unconfirmed_report(sp1: Door) -> None:
+def test_next_press_waits_for_a_second_report(sp1: Door) -> None:
+    """Someone at the wall may have moved the door since the first one."""
     sp1.opener("STOPPED")
     m = sp1.mark()
-    sp1.open().run(600).status(0x04)
-    assert sp1.toggles(m) == 2
-    assert sp1.state == "STOPPED"
+    sp1.open().run(1000).status(0x04).run(1000)
+    assert sp1.toggles(m) == 1, sp1.trace(m)
+    sp1.status(0x04)
+    assert sp1.toggles(m) == 2, sp1.trace(m)
 
 
 def test_sequence_expires_after_two_seconds(sp1: Door) -> None:
@@ -218,7 +220,7 @@ def test_secplus1_second_stop_while_the_first_reverses(sp1: Door) -> None:
     m = sp1.mark()
     # STOP from CLOSING toggles to OPENING, then toggles again to stop; a Stop pressed at OPENING
     # is the same STOP, so it must not add a third toggle that restarts the door
-    sp1.stop().run(600).opener("OPENING").stop().run(600).opener("STOPPED").wait(3000)
+    sp1.stop().run(1000).opener("OPENING").stop().run(1000).opener("STOPPED").wait(3000)
     assert sp1.toggles(m) == 2, sp1.trace(m)
 
 
