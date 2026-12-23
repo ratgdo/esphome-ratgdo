@@ -210,6 +210,21 @@ Security+ 1.0 does this in `press_allowed_()`
 (`secplus1_door_impl.h`). Security+ 2.0 and dry contact do not
 yet.
 
+This is a second safety; the opener's own is the first. US
+openers made since 1993 have to close only with working entrapment
+protection, usually the beam, or while the wall button is held
+(16 CFR 1211). Both Security+ versions are newer than that (1.0
+from about 1997, 2.0 from about 2011). ratgdo's check matters most
+where the opener's can be missing:
+
+- Dry contact, which can be wired to an opener of any age or
+  brand.
+- Openers sold outside the US, where the beam can be optional.
+
+The opener cannot help with a Close or a position move that first
+stops a door on its way up: it takes the Stop, then may refuse to
+close, and the door stays partway.
+
 ## Protocol differences: hooks, not `#ifdef`s in DoorControl
 
 `DoorControl` (`door_control.h`, `door_control_impl.h`) holds only
