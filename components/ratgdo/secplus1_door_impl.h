@@ -81,17 +81,18 @@ bool Secplus1Door<Host>::press_allowed_()
     }
     const DoorState state = door.effective_state_();
     bool allowed;
-    if (this->press_for_ == DoorAction::STOP) {
+    if (state == DoorState::CLOSING) {
+        // It stops or turns the door. The opener may not do so, and holding the press back closes it
+        allowed = this->press_for_ != DoorAction::CLOSE;
+    } else if (this->press_for_ == DoorAction::STOP) {
         // It would start a door at rest. Only the user's own: not the one that ends a move to a position
         // or comes before another command
         const DoorPending next = door.door_pending_;
-        allowed = state_moving(state) && !this->correcting_ && (next == DoorPending::NONE || next == DoorPending::STOP);
+        allowed = state == DoorState::OPENING && !this->correcting_ && (next == DoorPending::NONE || next == DoorPending::STOP);
     } else {
-        // Only a press that opens the door, or stops or turns one that closes. A correction's could stop
-        // a door the opener has turned already. From a stop only an Open: a Toggle is left out
-        allowed = this->press_for_ != DoorAction::CLOSE
-            && (state == DoorState::CLOSED || (state == DoorState::CLOSING && !this->correcting_)
-                || (state == DoorState::STOPPED && this->moved_down_ && this->press_for_ == DoorAction::OPEN));
+        // Only a press that opens the door. From a stop only an Open: a Toggle is left out
+        allowed = (state == DoorState::CLOSED && this->press_for_ != DoorAction::CLOSE)
+            || (state == DoorState::STOPPED && this->moved_down_ && this->press_for_ == DoorAction::OPEN);
     }
     if (!allowed) {
         ESP_LOGW(TAG, "Beam blocked, %s press not sent", LOG_STR_ARG(DoorAction_to_string(this->press_for_)));

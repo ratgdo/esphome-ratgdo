@@ -191,6 +191,25 @@ it, so do not add more:
 Code, tests and bench plans follow this rule; decline review
 findings that want two door commands kept in order.
 
+## Door commands with the beam blocked
+
+Once the beam is blocked, opening is always the correct behavior,
+unless the opener itself stops, which is also OK. This applies to
+every protocol:
+
+- Never send a press or command that could close the door, and do
+  not stop a door on its way up unless the user asked for the
+  Stop.
+- A door that is still closing is stopped or turned as usual.
+  Never hold that press back: the opener may not react to the
+  beam, and the door would close onto it.
+- Check as the press is about to go out, since the beam can be
+  blocked while it waits.
+
+Security+ 1.0 does this in `press_allowed_()`
+(`secplus1_door_impl.h`). Security+ 2.0 and dry contact do not
+yet.
+
 ## Protocol differences: hooks, not `#ifdef`s in DoorControl
 
 `DoorControl` (`door_control.h`, `door_control_impl.h`) holds only
