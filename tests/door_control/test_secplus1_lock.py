@@ -104,6 +104,7 @@ def test_repeated_lock_command_before_the_first_goes_out_is_one_press(
     opener.run(100, busy=True)
     sp1.sp1_lock(change)
     opener.run(SETTLED_MS)
+    assert opener.state == f"{change}ED", sp1.trace(opener.mark)
     assert opener.presses == 1, sp1.trace(opener.mark)
 
 
@@ -117,6 +118,7 @@ def test_repeated_lock_command_before_the_state_is_reported_is_one_press(
     opener.run(300)
     sp1.sp1_lock(change)
     opener.run(SETTLED_MS)
+    assert opener.state == f"{change}ED", sp1.trace(opener.mark)
     assert opener.presses == 1, sp1.trace(opener.mark)
 
 
@@ -134,7 +136,9 @@ def test_opposite_command_before_the_first_goes_out_calls_it_off(
     assert opener.presses == 0, sp1.trace(opener.mark)
 
 
-@known_bug("the state still reads as before, so the second command sends nothing")
+@known_bug(
+    "the second command sends nothing, and its press would go out before the first one's release"
+)
 @commands
 def test_opposite_command_before_the_state_is_reported_changes_it_back(
     sp1: Door, start: str, change: str, back: str
