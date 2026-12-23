@@ -247,7 +247,7 @@ protected:
     // which turns it on some openers, and sent back
     static void turn_if_wrong_way_(Secplus1Door& door, DoorState s)
     {
-        if (door.press_for_ == DoorAction::OPEN ? s == DoorState::CLOSING : opening_or_open(s)) {
+        if (door.press_for_ == DoorAction::OPEN ? closing_or_closed(s) : opening_or_open(s)) {
             door.toggle_door(door.press_for_);
             door.on_door_state(toggle_if_stopped_);
         }
@@ -258,7 +258,7 @@ protected:
     static void send_if_wrong_way_(Secplus1Door& door, DoorState s)
     {
         const bool down = door.press_out_.direction() == DoorState::CLOSING;
-        if (s == DoorState::UNKNOWN || (down ? opening_or_open(s) : s == DoorState::CLOSING)) {
+        if (s == DoorState::UNKNOWN || (down ? opening_or_open(s) : closing_or_closed(s))) {
             // Through DoorControl: a Close has its closing delay
             door.parent_()->door_action(down ? DoorAction::CLOSE : DoorAction::OPEN);
         }

@@ -148,6 +148,21 @@ def test_repeated_open_turns_a_door_that_closes_after_all(sp1: Door) -> None:
     assert sp1.sent(m).count("30") == 2, sp1.trace(m)
 
 
+def test_repeated_open_opens_a_door_that_closed_after_all(sp1: Door) -> None:
+    """The door stood just above the floor: it is CLOSED before its first report."""
+    m = _predicted_wrong(sp1)
+    sp1.open().run(300).opener("CLOSED").run(1000)
+    assert sp1.sent(m).count("30") == 2, sp1.trace(m)
+
+
+def test_open_just_above_the_floor_opens_a_door_that_closed_first(sp1: Door) -> None:
+    """The first press closes the door, which reaches CLOSED before its first report."""
+    sp1.opener("OPENING").opener("STOPPED")
+    m = sp1.mark()
+    sp1.open().run(600).opener("CLOSED").run(1000).opener("OPENING").run(3000)
+    assert sp1.sent(m).count("30") == 2, sp1.trace(m)
+
+
 def test_repeated_open_leaves_a_door_someone_stopped(sp1: Door) -> None:
     m = _predicted_wrong(sp1)
     sp1.open().run(300).opener("OPENING").run(300).opener("STOPPED").run(3000)
