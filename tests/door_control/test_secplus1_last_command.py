@@ -584,6 +584,31 @@ def test_position_move_of_a_closing_door_does_not_close_it_with_the_beam_blocked
     assert opener.state != "CLOSING", sp1.trace(opener.mark)
 
 
+def test_position_move_up_with_no_duration_known_leaves_an_open_to_go_on(
+    sp1: Door, model
+) -> None:
+    """It is ignored, and the way it asks for is the way the Open's press sends the door."""
+    opener = _opener(sp1, model, "stopped-going-down")
+    sp1.open()
+    opener.run(300)
+    sp1.position(0.8)
+    opener.ends("OPEN")
+    assert opener.presses == 1, sp1.trace(opener.mark)
+
+
+def test_position_move_to_where_an_opening_door_still_is_lets_it_open_with_the_beam_blocked(
+    sp1: Door, model
+) -> None:
+    sp1.obstruction_sensor().durations(12, 12)
+    opener = _opener(sp1, model, "stopped-going-down")
+    sp1.open()
+    opener.run(300)
+    sp1.pin(True)
+    sp1.position(0.54)
+    opener.ends("OPEN")
+    assert opener.presses == 1, sp1.trace(opener.mark)
+
+
 def test_opening_door_is_stopped_by_the_user_with_the_beam_blocked(
     sp1: Door, model
 ) -> None:
@@ -828,6 +853,23 @@ def test_position_move_after_a_command_stops_there(
     stopped: ToggleOpener, first, gap: int, target: float
 ) -> None:
     """Whatever the first command's press did to the door by then."""
+    first(stopped.sp1)
+    stopped.run(gap)
+    stopped.sp1.position(target)
+    _stops_at(stopped, target)
+
+
+@pytest.mark.parametrize("gap", [50, 300, 1000, 1900])
+@pytest.mark.parametrize(
+    "first",
+    [Door.open, Door.close, lambda door: door.position(0.8)],
+    ids=["open", "close", "position"],
+)
+@pytest.mark.parametrize("target", [0.46, 0.5, 0.54])
+def test_position_move_to_where_the_door_still_is_ends_the_last_command(
+    stopped: ToggleOpener, first, gap: int, target: float
+) -> None:
+    """Too near to move there, but the first command's press is out and takes the door away."""
     first(stopped.sp1)
     stopped.run(gap)
     stopped.sp1.position(target)
