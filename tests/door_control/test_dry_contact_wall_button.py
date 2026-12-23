@@ -111,27 +111,6 @@ def wall_press(d: Door) -> None:
     read(d, False, 200)
 
 
-def assert_only_reported(d: Door, state: str) -> None:
-    """A wall press with the door in state is reported, and does nothing else."""
-    assert d.state == state
-    m = d.mark()
-    wall_press(d)
-    assert d.reports(m, "button") == [PRESSED, RELEASED]
-    assert d.state == state
-    assert d.states(m) == []
-    assert d.pins(m) == []
-
-
-def test_a_wall_press_at_closed_is_only_reported(wired: Door) -> None:
-    wired.close_limit(True)
-    assert_only_reported(wired, "CLOSED")
-
-
-def test_a_wall_press_at_open_is_only_reported(wired: Door) -> None:
-    wired.open_limit(True)
-    assert_only_reported(wired, "OPEN")
-
-
 # The pending stop runs out (STOP_ANSWER_WAIT_MS) and the door reads STOPPED
 STOP_SETTLE_MS = 2500
 
@@ -160,6 +139,16 @@ def assert_press_moves(d: Door, state: str, after: list[str]) -> None:
     assert d.reports(m, "button") == [PRESSED, RELEASED]
     assert d.states(m) == after, d.trace(m)
     assert d.pins(m) == [], d.trace(m)
+
+
+def test_a_wall_press_at_closed_is_only_reported(wired: Door) -> None:
+    wired.close_limit(True)
+    assert_press_moves(wired, "CLOSED", [])
+
+
+def test_a_wall_press_at_open_is_only_reported(wired: Door) -> None:
+    wired.open_limit(True)
+    assert_press_moves(wired, "OPEN", [])
 
 
 def test_a_wall_press_while_closing_reverses_the_door_on_openers_that_reverse(
@@ -191,13 +180,7 @@ def test_a_wall_press_while_ratgdos_stop_settles_reverses_the_door(wired: Door) 
     wired.close_limit(True).close_limit(False)
     wired.stop()
     read(wired, False, PRESS_MS + PRESS_RELEASE_MS + LOOP_MS)
-    assert wired.state == "OPENING"
-    m = wired.mark()
-    wall_press(wired)
-    wired.wait(STOP_SETTLE_MS)
-    assert wired.reports(m, "button") == [PRESSED, RELEASED]
-    assert wired.states(m) == ["STOPPED", "CLOSING"], wired.trace(m)
-    assert wired.pins(m) == [], wired.trace(m)
+    assert_press_moves(wired, "OPENING", ["STOPPED", "CLOSING"])
 
 
 def test_a_wall_press_calls_off_a_delayed_close(wired_delay: Door) -> None:
@@ -369,29 +352,12 @@ def test_a_position_stop_due_while_the_wall_button_is_held_is_ignored(
     assert wired.state == "OPENING"
 
 
-def test_a_correction_due_while_the_wall_button_is_held_is_ignored(
+def test_a_correction_refused_while_the_wall_button_is_held_stays_refused(
     wired_dc: Door,
 ) -> None:
     """The wall button held through ratgdo's Close made no press of its own, so the Close's
     wrong-direction correction is still armed. Its STOP falls due while the button holds the line:
-    no press goes out."""
-    wired_dc.calibrated(at=50)
-    wired_dc.close()
-    read(wired_dc, True, PRESS_MS + PRESS_RELEASE_MS + 100)
-    m = wired_dc.mark()
-    wired_dc.steps(5, +1, 150)
-    read(wired_dc, True, 1000)
-    read(wired_dc, False, 200)
-    wired_dc.wait(1000)
-    assert wired_dc.actions(m) == [], wired_dc.trace(m)
-    assert wired_dc.pins(m) == [], wired_dc.trace(m)
-
-
-def test_a_correction_refused_while_the_wall_button_is_held_stays_refused(
-    wired_dc: Door,
-) -> None:
-    """As above, with the door still on its way up once the button is released: no press goes out then
-    either."""
+    no press goes out, nor once the button is released with the door still on its way up."""
     wired_dc.calibrated(at=30)
     wired_dc.close()
     read(wired_dc, True, PRESS_MS + PRESS_RELEASE_MS + 100)
@@ -500,16 +466,15 @@ def test_a_wall_press_after_ratgdos_press_released_changes_the_door_state(
 
 
 def test_a_wall_press_then_a_move_by_the_opener_sends_nothing_with_an_encoder(
-    dc: Door,
+    wired_dc: Door,
 ) -> None:
-    read(dc, False, 100)
-    dc.calibrated(at=0)
-    assert_only_reported(dc, "CLOSED")
-    m = dc.mark()
-    dc.soft_stop_steps(100, +1).wait(12000)
-    assert dc.states(m) == ["OPENING", "OPEN"], dc.trace(m)
-    assert dc.actions(m) == []
-    assert dc.pins(m) == []
+    wired_dc.calibrated(at=0)
+    assert_press_moves(wired_dc, "CLOSED", [])
+    m = wired_dc.mark()
+    wired_dc.soft_stop_steps(100, +1).wait(12000)
+    assert wired_dc.states(m) == ["OPENING", "OPEN"], wired_dc.trace(m)
+    assert wired_dc.actions(m) == []
+    assert wired_dc.pins(m) == []
 
 
 @pytest.mark.parametrize(

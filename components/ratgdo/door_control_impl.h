@@ -516,7 +516,7 @@ void DoorControl<Host>::door_stop()
     // A STOP on its way means the door moves, even while its state still reads at rest (a
     // correction caught early): the Stop then replaces what waited behind it. On a limit-switch
     // board a door that settled to STOPPED gets no second pulse, which would restart it; a door
-    // restarted from the wall is not seen, and a Toggle stops it
+    // restarted by a remote is not seen, and a Toggle stops it
     if (this->host_()->door_pending_ != DoorPending::NONE) {
         // Drop what was queued behind the STOP on its way, and do not send a second pulse
         ESP_LOGD(TAG, "Stop already sent, waiting for the door to stop");

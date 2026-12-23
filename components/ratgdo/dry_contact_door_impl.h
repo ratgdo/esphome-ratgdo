@@ -4,9 +4,9 @@
 // RATGDO_DRY_CONTACT_DOOR_IMPL and includes this once; the guard keeps it out of the main.cpp
 // ESPHome generates, which includes every header in the component. The including file supplies TAG
 // and the ESP_LOG macros. Host supplies ratgdo_ (door_state, received(),
-// door_command_removed(), set_timeout(), and for the wall button button_state, input_gdo_pin_,
-// flags_.wall_button_pending and wall_button_ms_), tx_pin_, discrete_open_pin_ and
-// discrete_close_pin_ (digital_write()).
+// door_command_removed(), set_timeout(), and for the wall button button_state, log_ignored_(),
+// input_gdo_pin_, flags_.wall_button_pending, flags_.wall_button_held_over and wall_button_ms_),
+// tx_pin_, discrete_open_pin_ and discrete_close_pin_ (digital_write()).
 
 #ifdef RATGDO_DRY_CONTACT_DOOR_IMPL
 
@@ -210,7 +210,7 @@ void DryContactDoor<Host>::door_action(DoorAction action)
         return;
     }
 
-    if (press_ruled_out_(*this->parent_(), action)) {
+    if (press_ruled_out_(door, action)) {
         this->waiting_ = action; // called off as one that waited is
         this->cancel_queued_door_commands();
         return;

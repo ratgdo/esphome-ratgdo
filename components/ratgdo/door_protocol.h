@@ -90,8 +90,8 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     { T::close_after_stop(door) } -> std::same_as<bool>;
     // The encoder count changed (by steps), before DoorEncoder takes the step in
     { T::encoder_step(door, steps) } -> std::same_as<void>;
-    // A Toggle sent with an action pending: true when the protocol dealt with the action, otherwise
-    // DoorControl drops it
+    // A Toggle, a command refused (door_command_blocked()) or a wall button press, with an action
+    // pending: true when the protocol dealt with the action, otherwise DoorControl drops it
     { T::toggle_pending(door) } -> std::same_as<bool>;
     // The obstruction sensor on the beam pin, checked every OBSTRUCTION_CHECK_PERIOD. Each check, a
     // pin reading or not (now)
