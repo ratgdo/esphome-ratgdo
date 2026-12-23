@@ -136,12 +136,12 @@ def test_command_the_moving_door_follows_sends_nothing_after_a_sync(
 
 
 @pytest.mark.parametrize("last_direction", [1, -1])
-@pytest.mark.parametrize("target", [0.2, 0.8])
+@pytest.mark.parametrize("target", [0.2, 0.38, 0.62, 0.8])
 def test_position_move_from_stopped_stops_there(
-    sp1: Door, target: float, last_direction: int
+    sp1: Door, model, target: float, last_direction: int
 ) -> None:
     """Also when the first press sends the door the other way: its STOP is timed again."""
-    opener = ToggleOpener(sp1.durations(12, 12), last_direction=last_direction)
+    opener = model(sp1.durations(12, 12), last_direction=last_direction)
     sp1.position(target)
     opener.ends("STOPPED")
     assert opener.position / FULL == pytest.approx(target, abs=0.2), opener.position
@@ -366,7 +366,6 @@ def test_position_move_someone_turned_is_not_stopped(sp1: Door) -> None:
     assert opener.presses == 1, sp1.trace(opener.mark)
 
 
-@known_bug("DoorControl keeps a position move's STOP when the door goes the other way")
 def test_position_move_that_went_the_wrong_way_is_not_stopped(sp1: Door) -> None:
     """The first press opens this door, and the opener ignores the second one."""
     opener = ToggleOpener(sp1.durations(12, 12), last_direction=-1)
@@ -376,3 +375,56 @@ def test_position_move_that_went_the_wrong_way_is_not_stopped(sp1: Door) -> None
     opener.run(3000)
     opener.deaf = False
     opener.ends("OPEN")
+
+
+@pytest.fixture(params=[1, -1], ids=["up", "down"])
+def stopped(
+    request: pytest.FixtureRequest, sp1: Door, model: type[ToggleOpener]
+) -> ToggleOpener:
+    """Each kind of opener, stopped half way after a move up or down, its durations known."""
+    return model(sp1.durations(12, 12), last_direction=request.param)
+
+
+@gaps
+@pytest.mark.parametrize(
+    "first",
+    [Door.open, Door.close, Door.toggle, lambda door: door.position(0.3)],
+    ids=["open", "close", "toggle", "position"],
+)
+@pytest.mark.parametrize("target", [0.1, 0.9])
+def test_position_move_after_a_command_stops_there(
+    stopped: ToggleOpener, first, gap: int, target: float
+) -> None:
+    """Whatever the first command's press did to the door by then."""
+    first(stopped.sp1)
+    stopped.run(gap)
+    stopped.sp1.position(target)
+    stopped.ends("STOPPED")
+    assert stopped.position / FULL == pytest.approx(target, abs=0.2), stopped.position
+
+
+def test_position_move_behind_an_ignored_press_goes_out_after_the_wait(
+    sp1: Door,
+) -> None:
+    """The move is shorter than the wait, and its STOP is timed only once it starts."""
+    opener = ToggleOpener(sp1.durations(12, 12), last_direction=1)
+    opener.deaf = True
+    sp1.toggle()
+    opener.run(100)
+    opener.deaf = False
+    sp1.position(0.38)
+    opener.ends("STOPPED")
+    assert opener.position / FULL == pytest.approx(0.38, abs=0.15), opener.position
+
+
+def test_position_move_given_up_shows_the_way_the_door_goes(sp1: Door) -> None:
+    """The first press opens this door, and the blocked beam rules out a second one."""
+    sp1.obstruction_sensor()
+    opener = ToggleOpener(sp1.durations(12, 12), last_direction=-1)
+    sp1.pin(True)
+    sp1.position(0.2)
+    opener.run(2500)
+    opener.expect("OPENING", "OPENING", presses=1)
+    assert sp1.door_position >= 0.5, sp1.trace(opener.mark)
+    opener.ends("OPEN")
+    assert opener.presses == 1, sp1.trace(opener.mark)

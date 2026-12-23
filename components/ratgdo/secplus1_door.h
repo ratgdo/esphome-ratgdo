@@ -188,6 +188,7 @@ protected:
     void seek_goal_();
     void end_goal_(); // and call off its press
     bool goal_met_(DoorState s) const;
+    bool press_meets_goal_(); // for sure, so what the door does against it is its own doing
     // A QUERY_DOOR_STATUS response from the opener
     void door_status_received(uint8_t resp);
     // A command read from the bus, sent by the opener or the wall panel
@@ -223,8 +224,8 @@ protected:
     DoorAction press_goes_ { DoorAction::UNKNOWN }; // OPEN or CLOSE: where a press sends the door at rest, back from its last move
     uint8_t goal_presses_ : 2 { 0 }; // presses sent for the goal
     bool goal_last_press_ : 1 { false }; // it takes no more, whatever the door does
-    bool goal_is_position_ : 1 { false }; // a move to a position, which DoorControl ends with a STOP
-    bool retime_position_ : 1 { false }; // time that STOP again once the report is confirmed
+    // A move to a position whose STOP is not timed yet
+    bool goal_is_position_ : 1 { false };
     bool press_unreported_ : 1 { false }; // a door press is out, and no report shows yet what it did
 };
 
