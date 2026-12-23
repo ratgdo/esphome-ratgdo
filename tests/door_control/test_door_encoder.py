@@ -211,6 +211,37 @@ def test_a_dropped_report_repeated_as_the_door_leaves_stays_dropped(
 
 @boards(OPENER_REPORTS)
 @pytest.mark.parametrize("case", END_STEPS)
+def test_the_end_reported_again_keeps_a_dropped_report_dropped(
+    door: Door, case: EndStep
+) -> None:
+    """The opener still says the door is at the end, and then again that it moves into it, once the
+    encoder shows it leaving."""
+    door.calibrated(at=case.at).reverse(case.reverse).received(case.end)
+    door.wait(MAX_WAIT_MS).received(case.returning)
+    m = door.mark()
+    for _ in range(4):
+        door.steps(1, case.away).wait(300)
+    door.received(case.end).received(case.returning)
+    assert door.states(m) == [case.leaving], door.trace(m)
+    assert door.reversed == case.reverse
+
+
+def test_a_stopped_door_that_opens_keeps_a_dropped_closing_dropped(
+    sp2_enc: Door,
+) -> None:
+    """A STOPPED shown as CLOSED is taken back once the encoder moves off the end: ratgdo works that
+    out itself, the opener has said nothing new."""
+    sp2_enc.calibrated(at=0).received("CLOSED").received("STOPPED")
+    sp2_enc.wait(MAX_WAIT_MS).received("CLOSING")
+    m = sp2_enc.mark()
+    for _ in range(4):
+        sp2_enc.steps(1, +1).wait(300).received("CLOSING")
+    assert "CLOSING" not in sp2_enc.states(m), sp2_enc.trace(m)
+    assert not sp2_enc.reversed
+
+
+@boards(OPENER_REPORTS)
+@pytest.mark.parametrize("case", END_STEPS)
 def test_the_encoder_shows_a_move_the_opener_hides_behind_a_dropped_report(
     door: Door, case: EndStep
 ) -> None:

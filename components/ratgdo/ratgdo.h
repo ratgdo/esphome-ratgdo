@@ -474,7 +474,7 @@ protected:
         uint8_t presence_detect_window_active : 1;
 #endif
 #ifdef RATGDO_USE_ENCODER
-        uint8_t dropped_past_end : 2; // report_past_end_() dropped the last report: the end, OPEN or CLOSED; else 0
+        uint8_t dropped_past_end : 2; // the end, OPEN or CLOSED, report_past_end_() drops moves into; else 0
 #endif
     } flags_ { 0 };
 

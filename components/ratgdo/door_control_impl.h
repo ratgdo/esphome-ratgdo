@@ -34,7 +34,7 @@ static constexpr float AT_END_STATUS_READ_S = 2;
 template <typename Host>
 void DoorControl<Host>::received(const DoorState reported, bool from_opener)
 {
-    if (this->report_past_end_(reported)) {
+    if (from_opener && this->report_past_end_(reported)) {
         return;
     }
     const DoorState door_state = protocol_t<Host>::door_state_received(*this->host_(), reported, from_opener);

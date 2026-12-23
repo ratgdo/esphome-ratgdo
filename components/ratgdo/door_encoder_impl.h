@@ -84,7 +84,9 @@ bool DoorEncoder<Host>::report_past_end_(DoorState reported)
             ESP_LOGV(TAG, "Dropping protocol state %s: the door was at that end", LOG_STR_ARG(DoorState_to_string(reported)));
             return true;
         }
-        this->host_()->flags_.dropped_past_end = 0;
+        if (this->host_()->flags_.dropped_past_end != static_cast<uint8_t>(reported)) {
+            this->host_()->flags_.dropped_past_end = 0;
+        }
     }
     return false;
 }
