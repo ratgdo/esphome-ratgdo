@@ -85,8 +85,8 @@ public:
     void door_action(DoorAction action);
     void light_action(LightAction action);
     void lock_action(LockAction action);
-    // Also a command that waits for the last press's answer. The rest of the sequence stays: a STOP
-    // already out may need its second toggle, whatever waits behind it
+    // Also a command that waits for the last press's answer, and the rest of a sequence. Only a STOP
+    // already out keeps its second toggle, whatever waits behind it
     DoorAction cancel_queued_door_commands();
     void drop_sequence();
 
@@ -191,8 +191,8 @@ public:
         }
     }
 
-    // Run next once, on the next new state after the press just queued. It expires
-    // PRESS_ANSWER_WAIT_MS after that press goes out. next may queue another press and register
+    // Run next once, on the next new state after the press just queued, or with UNKNOWN if none comes
+    // within PRESS_ANSWER_WAIT_MS of that press going out. next may queue another press and register
     // what follows it
     void on_door_state(void (*next)(Secplus1Door&, DoorState));
 
@@ -221,6 +221,17 @@ protected:
         if (door.press_for_ == DoorAction::OPEN ? s == DoorState::CLOSING : opening_or_open(s)) {
             door.toggle_door(door.press_for_);
             door.on_door_state(toggle_if_stopped_);
+        }
+    }
+    // For on_door_state(): a command took no press, as the press already out was to send the door its
+    // way. Send it if the door goes the other way (a move from the wall was missed), or if no report
+    // came: the opener ignored that press
+    static void send_if_wrong_way_(Secplus1Door& door, DoorState s)
+    {
+        const bool down = door.press_out_.direction() == DoorState::CLOSING;
+        if (s == DoorState::UNKNOWN || (down ? opening_or_open(s) : s == DoorState::CLOSING)) {
+            // Through DoorControl: a Close has its closing delay
+            door.parent_()->door_action(down ? DoorAction::CLOSE : DoorAction::OPEN);
         }
     }
     // For on_door_state(): some openers turn a closing door on a STOP, and take another toggle to stop
