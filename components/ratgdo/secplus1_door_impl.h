@@ -8,8 +8,9 @@
 // maybe_lock_state, flags_ (door_moving, is_0x37_panel),
 // wall_panel_emulation_state_, wall_panel_emulation_start_, last_status_query_, enqueue_transmit(),
 // toggle_lock(), settle_front_(), do_transmit_if_pending(), transmit_byte(), and ratgdo_->received() for
-// each state, ratgdo_->set_timeout() and ratgdo_->cancel_timeout(). DoorControl supplies door_action(),
-// door_sent_(), arm_pending_expiry_(), effective_state_() and door_command_removed().
+// each state, ratgdo_->obstruction_state, ratgdo_->set_timeout() and ratgdo_->cancel_timeout().
+// DoorControl supplies door_action(), door_sent_(), arm_pending_expiry_(), effective_state_() and
+// door_command_removed().
 
 #ifdef RATGDO_SECPLUS1_DOOR_IMPL
 
@@ -74,6 +75,16 @@ void Secplus1Door<Host>::drop_sequence()
         this->next_ = nullptr;
         this->cancel_door_state_expiry();
     }
+}
+
+template <typename Host>
+bool Secplus1Door<Host>::may_send_again_(DoorAction action)
+{
+    if (action != DoorAction::CLOSE || *this->parent_()->obstruction_state != ObstructionState::OBSTRUCTED) {
+        return true;
+    }
+    ESP_LOGW(TAG, "Obstructed, not closing again");
+    return false;
 }
 
 template <typename Host>
