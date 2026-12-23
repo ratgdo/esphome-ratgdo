@@ -134,6 +134,21 @@ public:
     // The STOP was a toggle already: no other press to try
     template <typename Door>
     static constexpr bool turn_after_unanswered_stop(Door&, DoorPending) { return false; }
+    // The STOP was the Close's own first press: the one that follows is not sent with the beam blocked
+    template <typename Door>
+    static bool close_after_stop(Door& door)
+    {
+        door.protocol_.correcting_ = true;
+        return false; // DoorControl sends it
+    }
+    // Nor the one of a move that waited for its STOP, which DoorControl had stored the position of
+    template <typename Door>
+    static bool move_press_reverses(Door& door, float, float position)
+    {
+        auto& protocol = door.protocol_;
+        protocol.correcting_ = protocol.press_for_ == DoorAction::STOP && position == door.door_pending_position_;
+        return false;
+    }
     template <typename Door>
     static void encoder_step(Door&, int16_t) { }
     // The polls read the state again anyway
@@ -214,18 +229,18 @@ protected:
     static void toggle_if_stopped_(Secplus1Door& door, DoorState s)
     {
         if (s == DoorState::STOPPED) {
+            door.correcting_ = true;
             door.toggle_door(door.press_for_);
         }
     }
     // ratgdo does not repeat a Close by itself with the beam blocked: the door may have reversed off it
     bool may_send_again_(DoorAction action);
-    // The press sent for action moved the door the other way: from STOPPED, or from the end asked for,
-    // which it had reached before the press went out. From the other end it can only have turned around
+    // The press sent for action moved the door the other way. From the end opposite to the one asked for
+    // it can only have turned around by itself
     bool went_wrong_way_(DoorAction action, DoorState s) const
     {
         const bool opens = action == DoorAction::OPEN;
-        const DoorState from = this->press_out_.before();
-        return (from == DoorState::STOPPED || from == (opens ? DoorState::OPEN : DoorState::CLOSED)) && (opens ? closing_or_closed(s) : opening_or_open(s));
+        return this->press_out_.before() != (opens ? DoorState::CLOSED : DoorState::OPEN) && (opens ? closing_or_closed(s) : opening_or_open(s));
     }
     // For on_door_state(): what a press from STOPPED did. A door that goes the other way is stopped,
     // which turns it on some openers, and sent back

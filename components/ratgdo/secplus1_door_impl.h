@@ -373,11 +373,17 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
         // Not off on a report from before a press takes effect: the polls have to bring in its answer
         const bool moving = state_moving(door_state) || this->door_press_ == DoorPress::QUEUED || press_unanswered(*this->parent_());
         this->set_door_moving(moving);
-        this->to_position_ = this->to_position_ && moving; // a move that ended, also from the wall, is over
+        if (this->to_position_ && !moving) {
+            // A move that ended, also from the wall, is over. A slow opener can still answer its press
+            this->to_position_ = false;
+            if (!this->press_out_.unanswered()) {
+                this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
+            }
+        }
         this->parent_()->received(door_state);
         if (this->to_position_ && state_moving(door_state)) {
-            const bool turned = before != door_state && state_moving(before);
             const bool opens = door_state == DoorState::OPENING;
+            const bool turned = before == (opens ? DoorState::CLOSING : DoorState::OPENING);
             if (opens != (this->press_for_ == DoorAction::OPEN)) {
                 if (opens) {
                     // A STOP would leave it further away, on its way open. One that closes is stopped
@@ -459,7 +465,7 @@ bool Secplus1Door<Host>::take_cancelled(CommandType cmd)
 {
     if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
         if (this->door_press_ == DoorPress::QUEUED && this->correcting_ && !this->may_send_again_(this->press_for_)) {
-            this->give_up_correction_(); // the door goes up
+            this->give_up_correction_();
         }
         if (this->door_press_ == DoorPress::CANCELLED) {
             this->door_press_ = DoorPress::NONE;

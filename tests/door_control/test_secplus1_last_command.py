@@ -317,6 +317,21 @@ def test_repeated_close_leaves_an_open_door_that_reversed_on_contact(
     assert opener.presses == 1, sp1.trace(opener.mark)
 
 
+@pytest.mark.parametrize("gap", [300, 500, 1000, 2500])
+def test_close_that_stops_an_opening_door_does_not_close_it_with_the_beam_blocked(
+    sp1: Door, model, gap: int
+) -> None:
+    """The first Close's press opens this door, and the second one's stops it."""
+    sp1.obstruction_sensor()
+    opener = _opener(sp1, model, "stopped-going-down")
+    sp1.pin(True)
+    sp1.close()
+    opener.run(gap)
+    sp1.close()
+    opener.ends("STOPPED")
+    assert opener.presses == 2, sp1.trace(opener.mark)
+
+
 def test_repeated_close_is_not_sent_again_with_the_beam_blocked(sp1: Door) -> None:
     """The opener refuses to close, and reports nothing."""
     sp1.obstruction_sensor()
@@ -411,16 +426,43 @@ def test_beam_blocked_in_the_closing_delay_of_a_repeated_close(
     assert opener.presses == 1, sp1_delay.trace(opener.mark)
 
 
-def test_close_of_an_opening_door_still_closes_it_with_the_beam_blocked(
+def test_close_of_an_opening_door_only_stops_it_with_the_beam_blocked(
     sp1: Door,
 ) -> None:
-    """The user's own Close, which takes two presses: whether to close is the opener's decision."""
+    """Its first press is the user's and stops the door. The one that closes it is ratgdo's."""
     sp1.obstruction_sensor()
     opener = _opening(sp1)
     sp1.pin(True)
     sp1.close()
+    opener.ends("STOPPED")
+    assert opener.presses == 2, sp1.trace(opener.mark)
+    sp1.close()  # a door at rest: the opener decides
     opener.ends("CLOSED")
-    assert opener.presses == 3, sp1.trace(opener.mark)
+
+
+def test_position_move_down_only_stops_an_opening_door_with_the_beam_blocked(
+    sp1: Door, model
+) -> None:
+    """As a Close does. Given again, for the door at rest, the opener decides."""
+    sp1.obstruction_sensor().durations(12, 12)
+    opener = _opening(sp1, model)
+    sp1.pin(True)
+    sp1.position(0.05)
+    opener.ends("STOPPED")
+    assert opener.presses == 2, sp1.trace(opener.mark)
+    sp1.position(0.05)
+    opener.run(2000)
+    opener.expect("CLOSING", "CLOSING", presses=3)
+
+
+def test_position_move_down_turns_an_opening_door_with_the_beam_clear(
+    sp1: Door, model
+) -> None:
+    sp1.obstruction_sensor().durations(12, 12)
+    opener = _opening(sp1, model)
+    sp1.position(0.05)
+    opener.run(3000)
+    opener.expect("CLOSING", "CLOSING", presses=3)
 
 
 @pytest.mark.parametrize("command", [Door.open, Door.close])
@@ -638,16 +680,25 @@ def test_press_held_until_the_door_is_there_already_is_made_good(
 
 def test_close_that_replaces_an_unsent_open_closes(sp1: Door) -> None:
     """ratgdo saw the door go up, and missed a short move down from the wall since."""
-    opener = ToggleOpener(sp1, last_direction=-1)
-    opener.wall_press()
-    opener.run(1500)
-    opener.wall_press()
-    opener.run(1500)
-    opener.expect("STOPPED", "STOPPED", presses=0)
+    opener = _stopped_after_leaving(sp1, ToggleOpener, "closed", 5000)
     opener.last_direction = -1
     sp1.open()
     opener.run(50, busy=True)
     sp1.close()
+    opener.ends("CLOSED")
+
+
+def test_position_move_stopped_before_it_is_shown_stops_no_later_move(
+    sp1: Door,
+) -> None:
+    """One press opens the door, someone stops it at once, and then closes it from the wall."""
+    opener = ToggleOpener(sp1.durations(12, 12), last_direction=-1)
+    sp1.position(0.8)
+    opener.run(300)
+    opener.wall_press()
+    opener.run(700)
+    opener.expect("STOPPED", "STOPPED", presses=1)
+    opener.wall_press()
     opener.ends("CLOSED")
 
 
