@@ -89,6 +89,8 @@ DoorState Secplus2Door<Host>::closed_mark_shown_(Door& door, DoorState reported)
 {
     DoorState door_state = reported;
     ClosedMark mark = door.protocol_.door_flags_.closed_mark;
+    // One branch for each report, though some set the same mark
+    // NOLINTBEGIN(bugprone-branch-clone)
     if (door_state == DoorState::CLOSED) {
         mark = ClosedMark::CLOSED_REPORTED;
     } else if (opening_or_open(door_state) || door_state == DoorState::CLOSING) {
@@ -104,6 +106,7 @@ DoorState Secplus2Door<Host>::closed_mark_shown_(Door& door, DoorState reported)
     } else if (mark == ClosedMark::STOPPED_SHOWN_CLOSED) {
         mark = ClosedMark::CLOSED_REPORTED; // an UNKNOWN: the state shown is no longer the STOPPED
     }
+    // NOLINTEND(bugprone-branch-clone)
     door.protocol_.door_flags_.closed_mark = mark;
     return door_state;
 }

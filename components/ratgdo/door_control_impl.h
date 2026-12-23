@@ -18,6 +18,7 @@
 #include "door_control.h"
 
 #include <algorithm>
+#include <cinttypes>
 #include <cmath>
 
 namespace esphome::ratgdo {
@@ -669,7 +670,7 @@ void DoorControl<Host>::schedule_door_position_sync()
 {
     ESP_LOG1(
         TAG,
-        "Position sync: delta %f, start %f at %lu",
+        "Position sync: delta %f, start %f at %" PRIu32,
         this->host_()->door_move_delta, this->host_()->door_start_position,
         this->host_()->door_start_moving);
     const float duration = this->duration_(this->host_()->door_move_delta > 0);

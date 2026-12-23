@@ -26,7 +26,6 @@
 #include <cstring>
 #include <deque>
 #include <functional>
-#include <memory>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -587,7 +586,7 @@ namespace ratgdo {
 #ifdef RATGDO_USE_ENCODER
         single_observable<ManuallyOperatedState, false> manually_operated_state { ManuallyOperatedState::NO };
 #endif
-        unsigned long door_start_moving { 0 };
+        uint32_t door_start_moving { 0 };
         float door_start_position { DOOR_POSITION_UNKNOWN };
         float door_move_delta { DOOR_DELTA_UNKNOWN };
         single_observable<MotorState> motor_state { MotorState::UNKNOWN };
@@ -783,10 +782,8 @@ namespace ratgdo {
         void received(TtcCountdown c) { this->ttc_countdown = c.seconds; }
         void received(PairedDeviceCount pdc)
         {
-            // single_observable overloads operator& to read its value, hence std::addressof
-            const std::array counts { std::addressof(this->paired_total), std::addressof(this->paired_remotes),
-                std::addressof(this->paired_keypads), std::addressof(this->paired_wall_controls),
-                std::addressof(this->paired_accessories) };
+            const std::array counts { &this->paired_total, &this->paired_remotes, &this->paired_keypads,
+                &this->paired_wall_controls, &this->paired_accessories };
             const auto i = static_cast<size_t>(pdc.kind);
             if (i < counts.size()) {
                 *counts[i] = pdc.count;
