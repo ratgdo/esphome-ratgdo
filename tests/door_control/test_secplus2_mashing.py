@@ -839,3 +839,40 @@ def test_command_right_after_a_toggle_of_a_moving_door_goes_out(
     getattr(sp2, command)()
     opener.run(TRAVEL_MS + 5000)
     assert opener.state == sp2.state == end
+
+
+@pytest.fixture(params=["CLOSED", "OPEN"], ids=["after-opening", "after-closing"])
+def half_way(request: pytest.FixtureRequest, sp2: Door) -> Opener:
+    """Stopped half way after a move from either end, its durations known."""
+    opener, _ = setup_door(sp2, request.param, sensors=True, busy=False)
+    sp2.toggle()
+    opener.run(TRAVEL_MS // 2)
+    sp2.stop()
+    opener.run(4000)
+    assert opener.state == sp2.state == "STOPPED", sp2.trace()
+    return opener
+
+
+@pytest.mark.parametrize("gap", [50, 300])
+@pytest.mark.parametrize(
+    "command",
+    [
+        Door.open,
+        Door.close,
+        lambda door: door.position(0.9),
+        lambda door: door.position(0.1),
+    ],
+    ids=["open", "close", "position-up", "position-down"],
+)
+@pytest.mark.parametrize("target", [0.46, 0.5, 0.54])
+def test_position_move_to_where_the_door_still_is_ends_the_last_command(
+    half_way: Opener, command, gap: int, target: float
+) -> None:
+    """Too near to move there, but the command's press is out and takes the door away."""
+    sp2 = half_way.door
+    command(sp2)
+    half_way.run(gap)
+    sp2.position(target)
+    settle(sp2, half_way, busy=False)
+    assert half_way.state == sp2.state == "STOPPED", sp2.trace()
+    assert half_way.position == pytest.approx(target, abs=0.2), sp2.trace()
