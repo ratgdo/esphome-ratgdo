@@ -203,6 +203,11 @@ every protocol:
 - A door that is still closing is stopped or turned as usual.
   Never hold that press back: the opener may not react to the
   beam, and the door would close onto it.
+- A Toggle is allowed in two cases: at CLOSED, where it opens the
+  door, and while the door closes or may still be closing, where it
+  stops or turns it. The second includes a dry contact door that
+  reads OPENING only because the opener is assumed to have reversed
+  it. Anywhere else a Toggle is not sent.
 - Check as the press is about to go out, since the beam can be
   blocked while it waits.
 
