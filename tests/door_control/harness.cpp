@@ -239,14 +239,12 @@ namespace ratgdo {
         uint32_t last_status_query_ { 0 };
         struct {
             uint8_t door_moving : 1;
-            uint8_t wall_panel_starting : 1;
             uint8_t is_0x37_panel : 1;
             uint8_t rx_reading_msg : 1;
             uint8_t held : 3;
         } flags_ { };
         FakeUart uart_;
         secplus1::RxPacket rx_packet_ { };
-        uint16_t rx_byte_count_ { 0 };
 #ifdef ECHO_HANDLING
         uint8_t echo_byte_ { 0 };
         uint8_t echo_after_ { 0 };

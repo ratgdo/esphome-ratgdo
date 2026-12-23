@@ -372,6 +372,8 @@ PR and `main`.
 ratgdo looks for a wall panel for 35 s after boot. It counts one as found once it decodes the door or
 light state from the panel's polls, or hears a 0x31 while still looking; otherwise it emulates one
 (`No wall panel detected. Switching to emulation mode.`) and polls 38, 3A, 39 every 250 ms itself.
+While it emulates one, five polls it did not send within 3 s also count as a panel (`Wall panel
+detected`). Once a panel was seen, ratgdo emulates none until it restarts, not even after a Sync.
 Model a panel the way the issue logs show real ones, or the case tests something no install does.
 
 Presses go out in ratgdo's own poll slots (about 260 ms) when it emulates the panel, so on a real opener
@@ -397,7 +399,8 @@ state: on (0x5C) from boot, `set_light` (false) for the 0x58 light-off traffic #
 each answered as the opener answers. On from before ratgdo boots, ratgdo finds it from the decoded
 states. After a power cut an 889LM can take from 30 s to several minutes to boot (its battery charges
 first; ratgdo/esphome-ratgdo#235, #272, #311), so turning it on 40 s or more after ratgdo boots
-reproduces ratgdo emulating next to a live panel. The fake logs each of the panel's answered 0x38 polls
+tests the handover: ratgdo logs `Wall panel detected` and stops emulating within a few seconds (with
+`force_emulate` it goes on). The fake logs each of the panel's answered 0x38 polls
 as `panel 0x38 -> door 0x05` as it sends them, so `secplus1_door.py` accepts them in place of ratgdo's
 own queries only when ratgdo also logged a decoded `Door state=`; the door scenarios then run with
 this panel on.
