@@ -193,7 +193,7 @@ protected:
     // The opener reports a power cut and its end once, and that packet can be lost: then On battery would
     // show until its next report, hours later. A STATUS that disagrees with the last report about the
     // power gets the battery asked for, once the opener had time to report it by itself
-    void check_battery_(uint8_t status_byte1);
+    inline void ESPHOME_ALWAYS_INLINE check_battery_(uint8_t status_byte1);
 
     // The only way a command goes out
     void queue_command(const Command& cmd);
