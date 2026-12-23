@@ -665,8 +665,10 @@ def test_position_stop_that_turned_the_door_is_not_repeated_with_the_beam_blocke
     sp1.obstruction_sensor().durations(12, 12)
     opener = _opener(sp1, ReversingOpener, "open")
     sp1.position(0.5)
-    while opener.presses < 2:
+    end = sp1.now + 15000
+    while opener.presses < 2 and sp1.now < end:
         opener.run(10)
+    assert opener.presses == 2, sp1.trace(opener.mark)
     opener.run(blocked_after)
     assert opener.state == "OPENING", sp1.trace(opener.mark)
     sp1.pin(True)
@@ -946,6 +948,23 @@ def test_position_move_the_way_the_door_already_turns_stops_there(sp1: Door) -> 
     opener.run(800)
     sp1.position(0.8)
     _stops_at(opener, 0.8)
+
+
+@pytest.mark.parametrize("asked_at", [1000, 1025, 1050])
+def test_position_move_the_way_the_door_already_turns_is_not_stopped_with_the_beam_blocked(
+    sp1: Door, asked_at: int
+) -> None:
+    """Asked between the two reports of the turn, it takes no press of its own."""
+    sp1.obstruction_sensor().durations(12, 12)
+    opener = _opener(sp1, ReversingOpener, "stopped-going-up")
+    sp1.open()
+    opener.run(asked_at)
+    opener.expect("OPENING", "CLOSING", presses=2)
+    sp1.position(0.8)
+    opener.run(300)
+    sp1.pin(True)
+    opener.ends("OPEN")
+    assert opener.presses == 2, sp1.trace(opener.mark)
 
 
 @pytest.mark.parametrize(

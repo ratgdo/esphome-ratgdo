@@ -420,6 +420,7 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
                 if (asked && this->press_out_.before() == before) {
                     // ratgdo's press turned the door, which ended the move's timer
                     this->time_command_(false);
+                    this->correcting_ = true; // so its STOP is known not to be a user's
                 }
                 this->to_position_ = false; // a later turn is not ratgdo's
             }
