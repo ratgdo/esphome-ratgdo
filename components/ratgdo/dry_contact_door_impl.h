@@ -4,7 +4,9 @@
 // RATGDO_DRY_CONTACT_DOOR_IMPL and includes this once; the guard keeps it out of the main.cpp
 // ESPHome generates, which includes every header in the component. The including file supplies TAG
 // and the ESP_LOG macros. Host supplies ratgdo_ (door_state, received(),
-// door_command_removed(), set_timeout()), tx_pin_, discrete_open_pin_ and discrete_close_pin_ (digital_write()).
+// door_command_removed(), set_timeout(), and for the wall button button_state, input_gdo_pin_,
+// flags_.wall_button_pending and wall_button_ms_), tx_pin_, discrete_open_pin_ and
+// discrete_close_pin_ (digital_write()).
 
 #ifdef RATGDO_DRY_CONTACT_DOOR_IMPL
 
@@ -45,14 +47,12 @@ void DryContactDoor<Host>::read_wall_button(uint32_t now)
         return;
     }
 
-    const auto sample_ms = static_cast<uint16_t>(now);
     if (!parent->flags_.wall_button_pending) {
         parent->flags_.wall_button_pending = true;
-        parent->wall_button_ms_ = sample_ms;
+        parent->wall_button_ms_ = static_cast<uint16_t>(now);
         return;
     }
-    // The elapsed time is modulo 2^16; the debounce completes long before that wraps.
-    if (static_cast<uint16_t>(sample_ms - parent->wall_button_ms_) >= WALL_BUTTON_DEBOUNCE_MS) {
+    if (static_cast<uint16_t>(now - parent->wall_button_ms_) >= WALL_BUTTON_DEBOUNCE_MS) {
         parent->flags_.wall_button_pending = false;
         parent->received(state ? ButtonState::PRESSED : ButtonState::RELEASED);
     }
