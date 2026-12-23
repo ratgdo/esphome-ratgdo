@@ -579,6 +579,23 @@
       $("#install").hidden = true;
     }
 
+    function link(text, href) {
+      const a = document.createElement("a");
+      a.href = href;
+      a.textContent = text;
+      return a;
+    }
+
+    function showVersion(info) {
+      // ESPHome has one changelog page for a month's release and its patch releases
+      const changelog = info.esphome_version.replace(/\.\d+$/, ".0");
+      $("#version").replaceChildren(
+        link(`Release v${info.version}`, `https://github.com/ratgdo/esphome-ratgdo/releases/tag/v${info.version}`),
+        ", built with ",
+        link(`ESPHome ${info.esphome_version}`, `https://esphome.io/changelog/${changelog}/`),
+      );
+    }
+
     async function loadManifest(manifest) {
       const current = ++generation;
       download.hidden = true;
@@ -592,7 +609,10 @@
         if (current !== generation) {
           return;
         }
-        $("#version").textContent = info.version ? `ESPHome ${info.version}` : "";
+        // A manifest cached from before it had this field also has no release number
+        if (info.esphome_version) {
+          showVersion(info);
+        }
         const ota = info.builds?.[0]?.ota?.path;
         download.hidden = !ota;
         if (ota) {

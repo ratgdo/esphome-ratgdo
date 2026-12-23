@@ -123,8 +123,14 @@ public:
     // A sync query unanswered this long counts as unanswered: the opener answers in about 1.1 s
     static constexpr uint16_t SYNC_ANSWER_WAIT_MS = 1500;
     // How long the opener has to report Charging or no battery before it shows, see battery_received():
-    // longer than a top-up of a full battery (21 s at most), far shorter than a charge (23 min and more)
-    static constexpr uint32_t BATTERY_SETTLED_MS = 60000;
+    // longer than a top-up of a full battery (about 70 s at most), far shorter than a charge (23 min and more)
+    static constexpr uint32_t BATTERY_SETTLED_MS = 120000;
+    // Byte2 of an OBST_1, see beam_received()
+    static constexpr uint8_t BEAM_CLEAR = 0x00;
+    // 0x08 as it breaks; 0x01 once it has stayed broken for about 4 s, with 0x08 if it breaks again then
+    static constexpr uint8_t BEAM_BROKEN = 0x08 | 0x01;
+    // How long after the beam broke a STATUS packet may still say clear: more than twice the 4.4 s measured
+    static constexpr uint32_t BEAM_STATUS_LAG_MS = 10000;
     // Codes that can go out between two flash saves of the counter (flash_write_interval 1min)
     static constexpr uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
 
@@ -173,6 +179,15 @@ protected:
 
     // The door, light, lock, obstruction and learn states in a STATUS packet
     void status_received(const Command& cmd);
+    // Byte2 of an OBST_1 packet, which the opener sends as the beam breaks and as it clears. Some
+    // openers send 0 both times, so it counts only once it said broken. From then on it decides the
+    // obstruction state, as the bit in a STATUS packet (byte1 bit 6):
+    // - follows the beam about 4 s late, and never shows a short break
+    // - reads obstructed with nothing in the way after the opener restarts, until the door has closed
+    //   once, and while the door moves on the backup battery
+    // Of that bit only a clear still counts then, and not for BEAM_STATUS_LAG_MS after a break. A break
+    // that has not cleared by then is asked about: the clear is sent once and may be lost
+    void beam_received(uint8_t value);
     // An OPENINGS or PAIRED_DEVICES reply, which a sync waits for
     void count_received(const Command& cmd);
     // A BATTERY_STATUS packet's state byte. The opener sends one by itself when the state changes: On
@@ -181,7 +196,7 @@ protected:
     // Two states show only once they have lasted BATTERY_SETTLED_MS, and what showed before stays until
     // then (Unknown after a restart):
     // - Charging: some openers report it while they top up a full battery, seen for 14 to 21 s about
-    //   every 10 minutes, some 135 times a day. It is no proof of a power cut: some openers also charge
+    //   every 10 minutes on one and for about 70 s every 30 minutes on another. It is no proof of a power cut: some openers also charge
     //   for 20 to 45 minutes once or twice a day without one, which looks the same
     // - No battery: an opener with one reports it too for about 5 s after a restart
     // Battery connected is also sent by an opener with a dead battery, for a few minutes before it goes
@@ -261,7 +276,7 @@ protected:
     bool send_due_(Command& cmd, uint8_t& intent);
     // Two bytes of flags
     struct DoorFlags {
-        uint8_t press_nibble : 4; // the last press's DoorAction, for its release
+        uint8_t press_nibble : 3; // the last press's DoorAction, for its release
         bool release_pending : 1; // a press went out (press_code_, press_nibble): its release is next
         bool line_busy : 1; // the line is busy since line_busy_since_ms_, for the 10 s flush
         bool sync_probe_unanswered : 1; // a sync query went out at sync_probe_ms_ and no reply came since
@@ -269,6 +284,8 @@ protected:
         bool collision_logged : 1; // this wait for the line logged its first collision
         ClosedMark closed_mark : 2; // the door was seen leaving CLOSED, or not
         BatteryState battery_reported : 4; // the opener's last battery report, shown yet or not
+        bool beam_reported : 1; // an OBST_1 said broken once, see beam_received()
+        bool beam_broken : 1; // the last OBST_1 said broken, less than BEAM_STATUS_LAG_MS ago
     };
     static_assert(sizeof(DoorFlags) == 2, "DoorFlags packs into two bytes");
 

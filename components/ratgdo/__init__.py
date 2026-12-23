@@ -1,24 +1,31 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 import logging
+from pathlib import Path
 
-from esphome import automation, pins
+from esphome import automation, git, pins
 import esphome.codegen as cg
 from esphome.components import binary_sensor, sensor, uart
 import esphome.config_validation as cv
 from esphome.const import (
     CONF_ALLOW_OTHER_USES,
+    CONF_ESPHOME,
+    CONF_FRAMEWORK,
     CONF_ID,
     CONF_INVERTED,
     CONF_MODE,
+    CONF_NAME,
     CONF_NUMBER,
+    CONF_ON_UPDATE,
     CONF_PLATFORM,
+    CONF_PROJECT,
     CONF_PROTOCOL,
     CONF_PULLUP,
     CONF_RX_PIN,
     CONF_TX_PIN,
     CONF_TYPE,
     CONF_UART_ID,
+    CONF_VERSION,
 )
 from esphome.core import CORE, core_data_accessor
 from esphome.coroutine import CoroPriority, coroutine_with_priority
@@ -410,7 +417,46 @@ def validate_uart(config):
     return config
 
 
+# The project versions in the board YAMLs: the board's version, not the firmware's
+BOARD_VERSIONS = {"2.0", "2.5", "2.5i", "32.0", "32disco"}
+
+
+def source_commit(repo: Path) -> str | None:
+    """Return the commit of the ratgdo checkout this component is in, None if it is in none."""
+    try:
+        remote = git.run_git_command(["git", "remote", "get-url", "origin"], cwd=repo)
+        if not remote.removesuffix(".git").endswith("/esphome-ratgdo"):
+            return None  # copied into another repository, whose commit says nothing
+        return git.run_git_command(["git", "rev-parse", "--short=8", "HEAD"], cwd=repo)
+    except git.GitException as err:
+        _LOGGER.debug("No ratgdo commit: %s", err)
+        return None
+
+
+def set_project_version(repo: Path) -> None:
+    """Report the commit as the project version when it is only the board's version.
+
+    The web installer's firmware has its release number there already (set_release_version.py),
+    and a version someone chose stays. So does one that ESPHome compares by order, which commits
+    lack: for on_update and for the ESP32's OTA downgrade protection.
+    """
+    full_config = fv.full_config.get()
+    project = full_config.get(CONF_ESPHOME, {}).get(CONF_PROJECT)
+    framework = full_config.get("esp32", {}).get(CONF_FRAMEWORK, {})
+    if (
+        not project
+        or not project[CONF_NAME].startswith("ratgdo.")
+        or project[CONF_VERSION] not in BOARD_VERSIONS
+        or CONF_ON_UPDATE in project
+        or framework.get("advanced", {}).get("enable_ota_downgrade_protection")
+    ):
+        return
+    if commit := source_commit(repo):
+        project[CONF_VERSION] = commit
+
+
 def _final_validate(config):
+    set_project_version(Path(__file__).resolve().parents[2])
     if CONF_UART_ID not in config:
         return
     baud_rate, parity = _UART_SETTINGS[config[CONF_PROTOCOL]]

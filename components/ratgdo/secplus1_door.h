@@ -70,11 +70,12 @@ static_assert(LIGHT_RELEASES >= 1 && LIGHT_RELEASES <= 3, "LIGHT_RELEASES must f
 static constexpr uint32_t LIGHT_PRESS_SPACING = 750;
 static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING, "a light press must follow the last release");
 
-// The last door press put in the transmit queue; one CANCELLED is dropped instead of sent. A second one
-// queued before the first went out is not tracked apart
+// The door press in the transmit queue, one at most (toggle_door()); one CANCELLED is dropped instead
+// of sent
 enum class DoorPress : uint8_t {
     NONE,
     QUEUED,
+    TOGGLE, // queued by a Toggle: a second one only calls it off
     CANCELLED,
 };
 
@@ -88,22 +89,16 @@ class Secplus1Door : public SecplusSharedHooks {
 public:
     void door_action(DoorAction action);
     void light_action(LightAction action);
+    void lock_action(LockAction action);
     // Not called off here: a Stop before CLOSING is confirmed needs the Open's waiting toggle to stop
-    // the door. A Close calls it off (keep_closing_())
+    // the door. A Close calls it off (call_off_sequence_()), as does a command that reaches door_action()
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     void drop_sequence();
 
     // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
     // here say why this protocol's answer differs
     // A toggle sequence may still be under way
-    void door_press_skipped()
-    {
-        if (this->host_()->door_state == DoorState::CLOSING) {
-            this->keep_closing_(); // only a Close is skipped here
-        } else {
-            this->drop_sequence();
-        }
-    }
+    void door_press_skipped() { this->call_off_sequence_(this->host_()->door_state); }
     // door_action() works out a Close's toggles itself
     static constexpr bool closes_without_sensors() { return true; }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
@@ -175,21 +170,16 @@ public:
     void cancel_door_state_expiry();
     // Restart the wall panel search sync() runs after boot: emulation starts if no panel shows up
     void start_wall_panel_search();
-    // A command from the transmit queue is about to go out: after a light byte, hold off the light
-    // status until LIGHT_SETTLE_TIMEOUT after the last of its releases. False for a cancelled light
-    // press, which is dropped instead
-    bool on_send(CommandType cmd);
+    // A command from the transmit queue goes out: after a light byte, hold off the light status until
+    // LIGHT_SETTLE_TIMEOUT after the last of its releases
+    void on_send(CommandType cmd);
+    // cmd, at the front of the queue, is a cancelled light or door press: true, and it counts as gone
+    bool take_cancelled(CommandType cmd);
     // Every byte ratgdo sends goes out here, so its echo is known as its own
     void send_byte(uint8_t byte)
     {
         this->own_byte_ = byte;
         this->host_()->transmit_byte(byte);
-    }
-    // on_send() drops cmd instead of sending it: a cancelled light or door press
-    bool send_cancelled(CommandType cmd)
-    {
-        return (cmd == CommandType::TOGGLE_LIGHT_PRESS && this->light_.press_cancelled)
-            || (cmd == CommandType::TOGGLE_DOOR_PRESS && this->door_press_ == DoorPress::CANCELLED);
     }
     // From loop(): ends the light byte timing once its settle window has passed
     void light_loop()
@@ -221,9 +211,10 @@ protected:
             door.toggle_door();
         }
     }
-    // A Close behind an Open from STOPPED: drop the rest of the Open, and once a report shows CLOSING
-    // its waiting toggle too
-    void keep_closing_();
+    // The door is at state, as the new command wants it (or about to be, for a Close behind an Open from
+    // STOPPED): drop the rest of the last command, and once a report shows state its waiting toggle too.
+    // At CLOSING, if a toggle already out opens the door instead, stop it and close it
+    void call_off_sequence_(DoorState state);
     // A QUERY_DOOR_STATUS response from the opener
     void door_status_received(uint8_t resp);
     // A command read from the bus, sent by the opener or the wall panel
