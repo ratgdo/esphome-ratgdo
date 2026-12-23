@@ -182,8 +182,8 @@ log line that shows the stimulus arrived, on the device it was meant for.
 - An Open and a Close sent 80 ms apart that the API delivered in one burst: ratgdo replaces the queued
   Open with the Close ("Removing queued OPEN"), so the case under test never ran. `secplus2_encoder.py`
   marks such a try INVALID and retries it.
-- A Security+ 1.0 sequence that never ran: each toggle's wait for the next door state expires about 2 s
-  later ("Door state callback expired, clearing"). A fake that reports its new state later than that
+- A Security+ 1.0 sequence that never ran: each toggle's wait for a new door state expires about 2 s
+  later ("No door state change after the press"). A fake that reports its new state later than that
   tests the expiry, not the sequence.
 - A beam break checked with a Security+ 2.0 door closed: its safety eyes sleep then, so nothing changes.
   Check with the door open and still.

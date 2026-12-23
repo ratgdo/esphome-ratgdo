@@ -232,7 +232,6 @@ class OnlyClosesFromStopped(ToggleOpener):
     def _toggle(self, now: int) -> None:
         self.last_direction = 1
         super()._toggle(now)
-        self.last_direction = 1
 
 
 def test_a_goal_takes_three_presses_at_most(sp1: Door) -> None:

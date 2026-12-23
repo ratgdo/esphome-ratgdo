@@ -68,8 +68,7 @@ static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING, "a l
 // of sent
 enum class DoorPress : uint8_t {
     NONE,
-    QUEUED,
-    TOGGLE, // queued by a Toggle: a second one only calls it off
+    QUEUED, // for the goal, or with none by a Toggle: a second Toggle only calls it off
     CANCELLED,
 };
 

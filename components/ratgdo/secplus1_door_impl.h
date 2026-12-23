@@ -112,14 +112,13 @@ void Secplus1Door<Host>::door_action(DoorAction action)
         this->set_goal_(action);
         return;
     }
-    this->goal_ = DoorAction::UNKNOWN;
-    this->goal_is_position_ = false;
-    if (this->door_press_ == DoorPress::TOGGLE) {
+    if (this->goal_ == DoorAction::UNKNOWN && this->door_press_ == DoorPress::QUEUED) {
         this->door_press_ = DoorPress::CANCELLED; // a second Toggle only calls off the first
         return;
     }
+    this->goal_ = DoorAction::UNKNOWN;
+    this->goal_is_position_ = false;
     this->toggle_door();
-    this->door_press_ = DoorPress::TOGGLE;
 }
 
 // Until the opener's light status settles, light_state is the state asked for, so a repeated ON or
@@ -321,10 +320,11 @@ void Secplus1Door<Host>::on_send(CommandType cmd)
             if (this->press_unreported_) {
                 ESP_LOGW(TAG, "No door state change after the press");
                 this->press_unreported_ = false;
-                if (this->goal_presses_ != GOAL_PRESSES) {
+                if (this->goal_presses_ == GOAL_PRESSES) {
+                    this->seek_goal_();
+                } else {
                     this->goal_ = DoorAction::UNKNOWN;
                 }
-                this->seek_goal_();
             }
         });
     }
