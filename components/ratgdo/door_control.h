@@ -120,6 +120,8 @@ protected:
     inline void ESPHOME_ALWAYS_INLINE pending_expired_();
     void door_sent_(DoorAction action);
     void stop_then_(DoorPending next);
+    // The protocol cannot accept a door command now (door_command_blocked()): logged with its name
+    inline bool ESPHOME_ALWAYS_INLINE command_blocked_(const LogString* command);
     void keep_moving_(DoorPending next);
     // The unsent door command a new one called off
     struct CalledOff {

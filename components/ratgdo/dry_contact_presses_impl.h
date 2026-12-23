@@ -154,17 +154,6 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
     return true;
 }
 
-template <typename Host>
-template <typename Door>
-bool DryContactDoor<Host>::door_command_blocked(Door& door)
-{
-    if (*door.button_state != ButtonState::PRESSED) {
-        return false;
-    }
-    ESP_LOGW(TAG, "The wall button is held. Ignoring door command");
-    return true;
-}
-
 // A wall button press is a press of the opener's single button from outside ratgdo, the newest
 // press: what ratgdo had queued is called off as a Toggle calls it off (door_toggle()). With an
 // encoder, the encoder sees where the door goes; without one, the press is recorded as ratgdo's own

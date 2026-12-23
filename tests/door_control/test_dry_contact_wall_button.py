@@ -355,6 +355,22 @@ def test_a_position_stop_due_while_the_wall_button_is_held_is_ignored(
     assert dry.state == "OPENING"
 
 
+def test_a_correction_due_while_the_wall_button_is_held_is_ignored(dc: Door) -> None:
+    """The wall button held through ratgdo's Close made no press of its own, so the Close's
+    wrong-direction correction is still armed. Its STOP falls due while the button holds the line:
+    no press goes out."""
+    dc.calibrated(at=50)
+    dc.close()
+    read(dc, True, PRESS_MS + PRESS_RELEASE_MS + 100)
+    m = dc.mark()
+    dc.steps(5, +1, 150)
+    read(dc, True, 1000)
+    read(dc, False, 200)
+    dc.wait(1000)
+    assert dc.actions(m) == [], dc.trace(m)
+    assert dc.pins(m) == [], dc.trace(m)
+
+
 def test_a_new_stop_after_the_held_wall_button_releases_goes_out(dry: Door) -> None:
     dry.close_limit(True)
     read(dry, True, 200)

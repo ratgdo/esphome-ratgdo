@@ -67,7 +67,7 @@ public:
     void door_press_skipped() { }
     // The opener cannot count another press while the wall button holds its control line
     template <typename Door>
-    static bool door_command_blocked(Door& door);
+    static bool door_command_blocked(Door& door) { return *door.button_state == ButtonState::PRESSED; }
     // With a close output
     bool closes_without_sensors() { return this->has_output_for(DoorAction::CLOSE); }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
