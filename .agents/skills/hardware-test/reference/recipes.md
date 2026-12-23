@@ -312,8 +312,10 @@ ratgdo's own line inversion stays as it is).
   the line works.
 - `scripts/secplus1_door.py RATGDO FAKE SCENARIO OUT` runs one case and appends the timeline. Every
   status passes through `Door maybe <state>, awaiting confirm` before `Door state=<state>`.
+- A scenario that starts STOPPED first has the fake report OPENING: ratgdo has to see which way the door moved
+  last, since that decides what the next toggle does.
 - The run checks its own result against the table below: `END fake door=...` (exit 0) is a pass, `END FAIL` the
-  wrong toggles or end state, `END incomplete` a run that proved nothing. A control from before #792 is meant
+  wrong toggles or end state, `END incomplete` a run that proved nothing. A control from an older build is meant
   to end in `END FAIL` in the rows that say so.
 - ratgdo logs `Door state=` only when the state changes. A door that a run finds and leaves in one state logs
   none, so a check that waits for that line fails without a fault: take the state from the `Door action` line.
@@ -325,8 +327,8 @@ ratgdo's own line inversion stays as it is).
 | `stop_while_closing` (a toggle reverses a closing door) | `Door action: STOP, door state: CLOSING`, a toggle (reverses), a toggle at OPENING; STOPPED |
 | `close_while_opening` | a toggle (STOPPED), a toggle at STOPPED; CLOSING, CLOSED |
 | `open_from_stopped_no_reply` | one toggle, then `Door state callback expired, clearing` about 2 s later, no second toggle |
-| `open_then_close_while_closing` (ratgdo/esphome-ratgdo#790; the fake reports the stopping toggle 0.5 s late, the Close comes while ratgdo reads CLOSING) | since ratgdo/esphome-ratgdo#792: `Dropping the rest of the previous toggle sequence`, 2 toggles, STOPPED. Before: a stale third toggle at STOPPED and the door opens |
-| `open_then_close_before_closing` (the Close goes out as the fake hears the first toggle; incomplete when ratgdo had already read CLOSING) | since ratgdo/esphome-ratgdo#792: dropped, 2 toggles, STOPPED. Before: 4 toggles and the door goes OPENING |
+| `open_then_close_while_closing` (the fake reports the Open's second, stopping toggle 0.5 s late; the Close comes 0.1 s after that toggle, before ratgdo reads STOPPED) | since ratgdo/esphome-ratgdo#998: `Door action: STOP` for the Close, 5 toggles, CLOSED. From ratgdo/esphome-ratgdo#792 until then: 2 toggles, STOPPED. Before: a stale third toggle at STOPPED and the door opens |
+| `open_then_close_before_closing` (the Close goes out as the fake hears the first toggle; incomplete when ratgdo had already read CLOSING) | since ratgdo/esphome-ratgdo#972: 1 toggle, CLOSED; the Close logs `Dropping the rest of the previous toggle sequence` and no `Door action`. From ratgdo/esphome-ratgdo#792 until then: 2 toggles, STOPPED. Before: 4 toggles and the door goes OPENING |
 | `stop_then_close_while_closing` (a toggle reverses a closing door; the Close 0.3 s after the Stop's first toggle) | 3 toggles: reverse, stop at OPENING, the Close's toggle at STOPPED; then CLOSED |
 
 A case that needs a command inside a short window waits for an event, not the clock: a command delay of
@@ -372,6 +374,8 @@ PR and `main`.
 ratgdo looks for a wall panel for 35 s after boot. It counts one as found once it decodes the door or
 light state from the panel's polls, or hears a 0x31 while still looking; otherwise it emulates one
 (`No wall panel detected. Switching to emulation mode.`) and polls 38, 3A, 39 every 250 ms itself.
+While it emulates one, five polls it did not send within 3 s also count as a panel (`Wall panel
+detected`). Once a panel was seen, ratgdo emulates none until it restarts, not even after a Sync.
 Model a panel the way the issue logs show real ones, or the case tests something no install does.
 
 Presses go out in ratgdo's own poll slots (about 260 ms) when it emulates the panel, so on a real opener
@@ -397,7 +401,8 @@ state: on (0x5C) from boot, `set_light` (false) for the 0x58 light-off traffic #
 each answered as the opener answers. On from before ratgdo boots, ratgdo finds it from the decoded
 states. After a power cut an 889LM can take from 30 s to several minutes to boot (its battery charges
 first; ratgdo/esphome-ratgdo#235, #272, #311), so turning it on 40 s or more after ratgdo boots
-reproduces ratgdo emulating next to a live panel. The fake logs each of the panel's answered 0x38 polls
+tests the handover: ratgdo logs `Wall panel detected` and stops emulating within a few seconds (with
+`emulate_wall_panel: always` it goes on; with `never` it sent no polls before, and logs nothing). The fake logs each of the panel's answered 0x38 polls
 as `panel 0x38 -> door 0x05` as it sends them, so `secplus1_door.py` accepts them in place of ratgdo's
 own queries only when ratgdo also logged a decoded `Door state=`; the door scenarios then run with
 this panel on.

@@ -53,7 +53,7 @@ public:
     void set_encoder_sensor(esphome::sensor::Sensor* s);
     // From the encoder sensor's setup(), in every build with an encoder: loads the saved calibration
     void setup_encoder_sensor(esphome::sensor::Sensor* s);
-    void encoder_received(const DoorState door_state);
+    void encoder_received(DoorState door_state);
     void reset_encoder_calibration();
     void on_encoder_update(int16_t raw);
     void check_encoder_stopped();
@@ -69,6 +69,13 @@ public:
 
 protected:
     // What DoorControl asks, or tells it
+    // The opener reports a move further into the end the door rests at, which it cannot make: some
+    // openers keep reporting CLOSING after CLOSED (#680), even seconds before the encoder counts as
+    // stopped. Once dropped, it is dropped until the opener reports something other than it or that end:
+    // taken in as the door leaves the end, it would show the wrong move and turn the encoder's direction
+    // around. Asked before the protocol or anything else takes the report in, so what they know of the
+    // closed end, a door closed by hand included, stands. Only for the opener's reports
+    inline bool ESPHOME_ALWAYS_INLINE report_past_end_(DoorState reported);
     // A door state arrived: records it, and ends the wait for motion and the mark that the door is moved
     // by hand, unless it repeats an old state at rest that the encoder does not show. Returns whether
     // to drop it: that mark still stands
@@ -102,9 +109,10 @@ inline constexpr bool ENCODER_FITTED = false;
 template <typename Host>
 class DoorEncoder : public DoorHost<Host> {
 public:
-    static constexpr bool encoder_sync() { return false; }
+    constexpr bool encoder_sync() const { return false; }
 
 protected:
+    static constexpr bool report_past_end_(DoorState) { return false; }
     static constexpr bool report_received_(DoorState) { return false; }
     static constexpr MoveTimes move_times_(uint32_t now) { return { now, now }; }
     static constexpr bool position_measured_() { return false; }

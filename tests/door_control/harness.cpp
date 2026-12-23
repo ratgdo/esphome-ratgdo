@@ -26,7 +26,6 @@
 #include <cstring>
 #include <deque>
 #include <functional>
-#include <memory>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -39,7 +38,6 @@
 #include "esphome/core/log.h"
 #include "esphome/core/preferences.h"
 
-#include "callbacks.h"
 #include "door_control.h"
 #include "door_protocol.h"
 #include "encoder_input.h"
@@ -116,7 +114,6 @@ namespace ratgdo {
 
     void log_observer_overflow() { event("log E observer overflow"); }
     void log_multiple_subscribers() { event("log E multiple subscribers"); }
-    void log_once_callbacks_overflow(uint8_t max) { event("log E once callbacks overflow (max %u)", max); }
 
     ESPHOME_LOG_TAG(TAG, "ratgdo");
 
@@ -138,6 +135,7 @@ namespace ratgdo {
             TIMEOUT_TTC_ANSWER,
             TIMEOUT_TTC_COUNTING_CHECK,
             TIMEOUT_BATTERY_SETTLED,
+            TIMEOUT_BEAM_BROKEN,
             TIMEOUT_DRY_CONTACT_PRESS,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
@@ -179,6 +177,8 @@ namespace ratgdo {
             return "ttc_counting_check";
         case TIMEOUT_BATTERY_SETTLED:
             return "battery_settled";
+        case TIMEOUT_BEAM_BROKEN:
+            return "beam_broken";
         case TIMEOUT_DRY_CONTACT_PRESS:
             return "dry_contact_press";
         default:
@@ -224,25 +224,23 @@ namespace ratgdo {
 
         FakeHost* host { nullptr };
         FakeHost* ratgdo_ { nullptr };
-        OnceCallbacks<void(DoorState)> on_door_state_;
         DoorState door_state { DoorState::UNKNOWN };
         DoorState maybe_door_state { DoorState::UNKNOWN };
         LightState light_state { LightState::UNKNOWN };
         LightState maybe_light_state { LightState::UNKNOWN };
         LockState lock_state { LockState::UNKNOWN };
         LockState maybe_lock_state { LockState::UNKNOWN };
-        secplus1::WallPanelEmulationState wall_panel_emulation_state_ { secplus1::WallPanelEmulationState::WAITING };
+        secplus1::WallPanelEmulationState wall_panel_emulation_state_ { secplus1::EMULATION_AT_BOOT };
         uint32_t wall_panel_emulation_start_ { 0 };
         uint32_t last_status_query_ { 0 };
         struct {
             uint8_t door_moving : 1;
-            uint8_t wall_panel_starting : 1;
             uint8_t is_0x37_panel : 1;
             uint8_t rx_reading_msg : 1;
+            uint8_t held : 3;
         } flags_ { };
         FakeUart uart_;
         secplus1::RxPacket rx_packet_ { };
-        uint16_t rx_byte_count_ { 0 };
 #ifdef ECHO_HANDLING
         uint8_t echo_byte_ { 0 };
         uint8_t echo_after_ { 0 };
@@ -326,6 +324,8 @@ namespace ratgdo {
         using Ttc = secplus2::Secplus2Ttc<FakeProtocol>;
         using Door::battery_received;
         using Door::BATTERY_SETTLED_MS;
+        using Door::beam_received;
+        using Door::BEAM_STATUS_LAG_MS;
         using Door::count_received;
         using Door::has_queued_packet;
         using Door::queue_command;
@@ -372,6 +372,9 @@ namespace ratgdo {
                 break;
             case secplus2::CommandType::BATTERY_STATUS:
                 this->battery_received(cmd.byte1);
+                break;
+            case secplus2::CommandType::OBST_1:
+                this->beam_received(cmd.byte2);
                 break;
             case secplus2::CommandType::TTC_STATE:
             case secplus2::CommandType::TTC_LIMIT:
@@ -578,7 +581,7 @@ namespace ratgdo {
 #ifdef RATGDO_USE_ENCODER
         single_observable<ManuallyOperatedState, false> manually_operated_state { ManuallyOperatedState::NO };
 #endif
-        unsigned long door_start_moving { 0 };
+        uint32_t door_start_moving { 0 };
         float door_start_position { DOOR_POSITION_UNKNOWN };
         float door_move_delta { DOOR_DELTA_UNKNOWN };
         single_observable<MotorState> motor_state { MotorState::UNKNOWN };
@@ -598,6 +601,9 @@ namespace ratgdo {
 #ifdef PROTOCOL_SECPLUSV1
             uint8_t obstruction_pin : 1;
             uint8_t obstruction_opener : 1;
+#endif
+#ifdef RATGDO_USE_ENCODER
+            uint8_t dropped_past_end : 2;
 #endif
         } flags_ { 0 };
 
@@ -767,10 +773,8 @@ namespace ratgdo {
         void received(TtcCountdown c) { this->ttc_countdown = c.seconds; }
         void received(PairedDeviceCount pdc)
         {
-            // single_observable overloads operator& to read its value, hence std::addressof
-            const std::array counts { std::addressof(this->paired_total), std::addressof(this->paired_remotes),
-                std::addressof(this->paired_keypads), std::addressof(this->paired_wall_controls),
-                std::addressof(this->paired_accessories) };
+            const std::array counts { &this->paired_total, &this->paired_remotes, &this->paired_keypads,
+                &this->paired_wall_controls, &this->paired_accessories };
             const auto i = static_cast<size_t>(pdc.kind);
             if (i < counts.size()) {
                 *counts[i] = pdc.count;
@@ -1107,7 +1111,9 @@ int dc_sp1_emulating(FakeHost* h)
 {
     return h->protocol_.wall_panel_emulation_state_ == esphome::ratgdo::secplus1::WallPanelEmulationState::RUNNING;
 }
-// Secplus1::toggle_lock(), what lock_action() calls to change the lock
+// A lock command, as RATGDOComponent sends it: 0 unlock, 1 lock, 2 toggle
+void dc_sp1_lock(FakeHost* h, int action) { h->protocol_.lock_action(static_cast<esphome::ratgdo::LockAction>(action)); }
+// Secplus1Transmit::toggle_lock(), what lock_action() calls to change the lock
 void dc_sp1_toggle_lock(FakeHost* h) { h->protocol_.toggle_lock(); }
 // ms of Secplus1::loop() with no bytes read: each millisecond it sends the earliest due byte if one
 // may go out, then time moves on. busy: other traffic keeps arriving, so nothing may be sent
@@ -1168,6 +1174,7 @@ int dc_const(const char* name)
         { "TTC_SET_LIMIT", static_cast<int>(CommandType::TTC_SET_LIMIT) },
         { "GET_BATTERY", static_cast<int>(CommandType::GET_BATTERY) },
         { "BATTERY_STATUS", static_cast<int>(CommandType::BATTERY_STATUS) },
+        { "OBST_1", static_cast<int>(CommandType::OBST_1) },
         { "GET_OPENINGS", static_cast<int>(CommandType::GET_OPENINGS) },
         { "TTC_GET_STATE", static_cast<int>(CommandType::TTC_GET_STATE) },
         { "TTC_ACTION", static_cast<int>(CommandType::TTC_ACTION) },
@@ -1175,6 +1182,7 @@ int dc_const(const char* name)
         { "TTC_WALL_CONTROL_ACK", static_cast<int>(TTC_WALL_CONTROL_ACK) },
         { "TTC_RELAYED_QUERY_MS", static_cast<int>(TTC_RELAYED_QUERY_MS) },
         { "BATTERY_SETTLED_MS", static_cast<int>(FakeProtocol::BATTERY_SETTLED_MS) },
+        { "BEAM_STATUS_LAG_MS", static_cast<int>(FakeProtocol::BEAM_STATUS_LAG_MS) },
         { "TTC_ANSWER_DELAY_MS", static_cast<int>(TTC_ANSWER_DELAY_MS) },
         { "TTC_COUNTING_CHECK_MS", static_cast<int>(TTC_COUNTING_CHECK_MS) },
         { "TTC_COUNTDOWN_RECENT_MS", static_cast<int>(TTC_COUNTDOWN_RECENT_MS) },

@@ -129,7 +129,7 @@ There is no way to tell whether your opener supports it until the ratgdo is conn
 | `Battery connected` | The opener has just found a battery. If it goes back to `No battery` after some minutes, the battery is dead. |
 | `Unknown` | The opener has not reported its battery, or sent a state that is not known yet. |
 
-- `Charging` and `No battery` show once they have lasted a minute. Some openers top up a full battery for about 20 seconds every 10 minutes or so; that leaves the state at `Full`.
+- `Charging` and `No battery` show once they have lasted two minutes. Some openers top up a full battery for up to about a minute, several times an hour; that leaves the state at `Full`.
 - `Full` does not mean that an old battery still works. To check, unplug the opener and open the door with the wall control: it should open, slowly. If the state goes to `Low battery` within seconds although it was `Full`, the battery is worn out.
 - To see `On battery` in a power cut, the ratgdo and your WiFi need power of their own.
 
@@ -272,7 +272,7 @@ substitutions:
   input_obst_pin: none
 ```
 
-The **Obstruction** sensor then shows what the opener reports, which can be slower to update. The opener keeps using its sensors either way. Dry contact openers don't report it, so there the sensors need the wire.
+The **Obstruction** sensor then shows what the opener reports, which can be slower to update. On Security+ 2.0, after the opener loses power, it can show an obstruction with nothing in the way until something breaks the beam once or the door has closed fully. The opener keeps using its sensors either way. Dry contact openers don't report it, so there the sensors need the wire.
 
 ### Security+ 1.0 opener with no wall panel
 
@@ -281,10 +281,16 @@ On a Security+ 1.0 opener, ratgdo listens for about 35 seconds after boot for a 
 ```yaml
 ratgdo:
   id: ratgdov25
-  force_emulate: true
+  emulate_wall_panel: always
 ```
 
-The `id` must match your existing `ratgdo` component (`id_prefix` in the board config). Only use this when no wall panel is wired to the opener: with a panel attached, ratgdo and the panel both poll the opener and their messages can collide on the shared wire.
+The `id` must match your existing `ratgdo` component (`id_prefix` in the board config). `emulate_wall_panel` has three values:
+
+- `auto` (default): emulate a wall panel if none is found after boot.
+- `always`: start emulating right after boot. Only use this when no wall panel is wired to the opener: with a panel attached, ratgdo and the panel both poll the opener and their messages can collide on the shared wire.
+- `never`: never emulate, for an opener that has a wall panel. If the panel is missing or its wiring fails, ratgdo gets no door, light or lock states.
+
+`always` replaces the older `force_emulate: true`, which still works until the end of 2027.
 
 ### Diagnostic log level
 

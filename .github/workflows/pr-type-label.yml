@@ -1,0 +1,60 @@
+name: PR type label
+
+# Labels a pull request with the "Type of change" ticked in its description,
+# and sets the status "Type of change" on it: a failure until exactly one is
+# ticked. Bots do not fill in the template and always pass.
+#
+# Runs after "PR event" because a fork's own run cannot add labels, and GitHub
+# blocks pull_request_target on public repositories. The checkout is main,
+# never the pull request's code.
+
+on:
+  workflow_run:
+    workflows: [PR event]
+    types: [completed]
+  schedule:
+    - cron: '47 * * * *'  # catches "PR event" runs that were held for approval
+  workflow_dispatch:  # checks every open pull request
+
+permissions:
+  contents: read
+  pull-requests: write  # add and remove the type label
+  statuses: write  # report on the pull request's newest commit
+
+# One at a time per branch, so a run that read an older description cannot end last
+concurrency:
+  group: pr-type-label-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  label:
+    name: Label by type of change
+    if: >-
+      github.repository == 'ratgdo/esphome-ratgdo'
+      && (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Label the pull request
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # A fork's run does not name its pull request
+          HEAD: ${{ github.event.workflow_run.head_repository.owner.login }}:${{ github.event.workflow_run.head_branch }}
+        run: python3 scripts/label_pull_request.py --head "$HEAD"
+
+      - name: Label the pull requests updated in the last two hours
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/label_pull_request.py --updated-hours 2
+
+      - name: Label every open pull request
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/label_pull_request.py

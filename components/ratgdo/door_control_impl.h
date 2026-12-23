@@ -18,6 +18,7 @@
 #include "door_control.h"
 
 #include <algorithm>
+#include <cinttypes>
 #include <cmath>
 
 namespace esphome::ratgdo {
@@ -34,6 +35,9 @@ static constexpr float AT_END_STATUS_READ_S = 2;
 template <typename Host>
 void DoorControl<Host>::received(const DoorState reported, bool from_opener)
 {
+    if (from_opener && this->report_past_end_(reported)) {
+        return;
+    }
     const DoorState door_state = protocol_t<Host>::door_state_received(*this->host_(), reported, from_opener);
     if (this->report_received_(door_state)) {
         return;
@@ -171,7 +175,7 @@ void DoorControl<Host>::set_pending_(DoorPending pending)
         this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
     }
     if constexpr (!protocol_t<Host>::STOP_WAIT_FROM_SEND) {
-        this->arm_pending_expiry_(); // Security+ 2.0 arms it when the STOP goes out
+        this->arm_pending_expiry_(); // else door_sent_() does
     }
 }
 
@@ -490,11 +494,19 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
     }
 }
 
-// A door command went out: its timers start now, after any closing delay or busy line
+// A door command went out: its timers start now, after any closing delay or busy line. Not pressed:
+// the door already does what it asks
 template <typename Host>
-void DoorControl<Host>::door_sent_(DoorAction action)
+void DoorControl<Host>::door_sent_(DoorAction action, bool pressed)
 {
-    this->press_sent_(action);
+    if constexpr (protocol_t<Host>::STOP_WAIT_FROM_SEND) {
+        if (action == DoorAction::STOP && this->host_()->door_pending_ != DoorPending::NONE) {
+            this->arm_pending_expiry_();
+        }
+    }
+    if (pressed) {
+        this->press_sent_(action);
+    }
     if (this->host_()->flags_.move_to_position) {
         this->host_()->flags_.move_to_position = false;
         const float delta = this->host_()->door_pending_position_ - *this->host_()->door_position;
@@ -555,7 +567,7 @@ template <typename Host>
 void DoorControl<Host>::send_action_(DoorAction action)
 {
     this->host_()->protocol_.door_action(action);
-    // Security+ 2.0 calls door_press_sent() and dry contact door_press_out() once the press goes out
+    // The protocol calls door_sent_() itself once the press goes out
     if constexpr (!protocol_t<Host>::REPORTS_PRESS_SENT) {
         this->door_sent_(action);
     }
@@ -591,29 +603,29 @@ void DoorControl<Host>::door_move_to_position(float position)
 {
     // The move replaces what was not sent yet; a position close is held back again
     this->supersede_unsent_();
+    const float delta = position - *this->host_()->door_position;
+    const DoorState state = this->effective_state_();
+    const float operation_time = this->move_ms_(delta); // 0 with a way to go: no duration is known
+    // There, or so near that its STOP would go out before the opener has taken the move, and the door
+    // would run to the end
+    const bool there = delta == 0 || (operation_time > 0 && operation_time < MIN_POSITION_MOVE_MS);
     // Moving, or a STOP on its way: stop first, then move. An unanswered press the same way goes out
     // again instead
-    const float delta = position - *this->host_()->door_position;
-    const DoorState way = delta > 0 ? DoorState::OPENING : (delta < 0 ? DoorState::CLOSING : DoorState::STOPPED);
-    const DoorState state = this->effective_state_();
-    const bool again = state != *this->host_()->door_state && state == way;
+    const bool again = !there && state != *this->host_()->door_state && state == (delta > 0 ? DoorState::OPENING : DoorState::CLOSING);
     if ((this->moving_(state) && !again) || this->host_()->door_pending_ != DoorPending::NONE) {
         this->host_()->door_pending_position_ = position;
         this->stop_then_(DoorPending::POSITION);
         return;
     }
 
-    const float operation_time = this->move_ms_(delta);
-    if (delta != 0 && operation_time == 0) {
-        ESP_LOGW(TAG, "I don't know duration, ignoring move to position");
+    if (there) {
+        ESP_LOGD(TAG, "Door is already at position %.2f", position);
+        this->sends_nothing_();
         return;
     }
 
-    if (operation_time < MIN_POSITION_MOVE_MS) {
-        // There, or so near that its STOP would go out before the opener has taken the move, and the door
-        // would run to the end
-        ESP_LOGD(TAG, "Door is already at position %.2f", position);
-        this->sends_nothing_();
+    if (operation_time == 0) {
+        ESP_LOGW(TAG, "I don't know duration, ignoring move to position");
         return;
     }
 
@@ -658,7 +670,7 @@ void DoorControl<Host>::schedule_door_position_sync()
 {
     ESP_LOG1(
         TAG,
-        "Position sync: delta %f, start %f at %lu",
+        "Position sync: delta %f, start %f at %" PRIu32,
         this->host_()->door_move_delta, this->host_()->door_start_position,
         this->host_()->door_start_moving);
     const float duration = this->duration_(this->host_()->door_move_delta > 0);

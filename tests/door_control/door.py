@@ -51,6 +51,7 @@ VARIANTS = {
     # The packet reader as on an ESP8266, whose software UART hears the bytes ratgdo sends
     "secplus1_echo": ["-DPROTOCOL_SECPLUSV1", "-DECHO_HANDLING"],
     "secplus1_forced": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_FORCE_WALL_PANEL_EMULATION"],
+    "secplus1_never": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_NO_WALL_PANEL_EMULATION"],
 }
 
 # QUERY_DOOR_STATUS responses from a Security+ 1.0 opener (Secplus1Door::door_status_received)
@@ -81,6 +82,7 @@ SECPLUS1_ONLY = {
     "dc_sp1_start_wall_panel_search",
     "dc_sp1_emulating",
     "dc_sp1_to_command_type",
+    "dc_sp1_lock",
     "dc_sp1_toggle_lock",
     "dc_sp1_run",
 }
@@ -328,6 +330,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_light": ([h, ctypes.c_int], None),
         "dc_sp1_start_wall_panel_search": ([h], None),
         "dc_sp1_emulating": ([h], ctypes.c_int),
+        "dc_sp1_lock": ([h, ctypes.c_int], None),
         "dc_sp1_toggle_lock": ([h], None),
         "dc_sp1_run": ([h, ctypes.c_uint32, ctypes.c_int], None),
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
@@ -726,8 +729,13 @@ class Door:
         return self
 
     def toggle_lock(self) -> Door:
-        """Security+ 1.0: a lock press, as Secplus1::lock_action() queues it."""
+        """Security+ 1.0: a lock press, as lock_action() queues it."""
         return self._call(self.lib.dc_sp1_toggle_lock)
+
+    def sp1_lock(self, action: str) -> Door:
+        """Security+ 1.0: a lock command as the lock entity sends it: UNLOCK, LOCK or TOGGLE."""
+        actions = ("UNLOCK", "LOCK", "TOGGLE")
+        return self._call(self.lib.dc_sp1_lock, actions.index(action))
 
     def run(self, ms: int, *, busy: bool = False) -> Door:
         """Security+ 1.0: ms of Secplus1::loop() with nothing read, which sends the queued bytes
@@ -865,6 +873,10 @@ class Door:
     def battery(self, byte1: int) -> Door:
         """Security+ 2.0: a BATTERY_STATUS packet, the state in byte1 (0x06 charging, 0x08 full)."""
         return self.sp2_arrive(BATTERY_STATUS, 0, byte1)
+
+    def beam(self, byte2: int, byte1: int = 0) -> Door:
+        """Security+ 2.0: an OBST_1 packet, the beam in byte2 (0x08 broken, 0x00 clear)."""
+        return self.sp2_arrive(OBST_1, 0, byte1, byte2)
 
     def ttc_state(self, byte1: int) -> Door:
         """Security+ 2.0: a TTC_STATE packet, the state in byte1 (0x02 counting, 0x0a holding)."""
@@ -1055,6 +1067,10 @@ class Door:
         """Bytes Security+ 1.0 wrote to the bus, as hex, e.g. 38."""
         return [e.text for e in self.since(mark, "sent")]
 
+    def presses(self, mark: int = 0) -> int:
+        """Security+ 1.0 door presses that went out; toggles() counts those queued."""
+        return self.sent(mark).count("30")
+
     def toggles(self, mark: int = 0) -> int:
         return self.transmits(mark).count("TOGGLE_DOOR_PRESS")
 
@@ -1096,6 +1112,7 @@ CLEAR_PAIRED_DEVICES = 0x30D
 TTC_SET_LIMIT = 0x402
 GET_OPENINGS = 0x48B
 GET_BATTERY = 0x09C
+OBST_1 = 0x084
 BATTERY_STATUS = 0x09D
 TTC_GET_STATE = 0x0A0
 TTC_ACTION = 0x408
@@ -1105,6 +1122,7 @@ TTC_COUNTDOWN = 0x40A
 # The types Door.sp2_arrive() accepts: those the harness passes on as Secplus2 would
 SP2_ARRIVE_TYPES = frozenset(
     {
+        OBST_1,
         BATTERY_STATUS,
         TTC_STATE,
         TTC_LIMIT,
@@ -1130,7 +1148,9 @@ TTC_RELAYED_QUERY_MS = 500
 # ratgdo answers the opener's auto close check this long after it
 TTC_ANSWER_DELAY_MS = 300
 # How long the opener reports Charging or no battery before it shows (Secplus2Door)
-BATTERY_SETTLED_MS = 60000
+BATTERY_SETTLED_MS = 120000
+# How long after a beam break a STATUS packet may still say clear (Secplus2Door)
+BEAM_STATUS_LAG_MS = 10000
 # Counting taken from a countdown is read back this long after it or the check
 TTC_COUNTING_CHECK_MS = TTC_ANSWER_DELAY_MS + TTC_RELAYED_QUERY_MS
 # A check left unanswered this soon after a countdown warns
@@ -1159,6 +1179,7 @@ SP2_CONSTANTS = {
     "GET_OPENINGS": GET_OPENINGS,
     "GET_BATTERY": GET_BATTERY,
     "BATTERY_STATUS": BATTERY_STATUS,
+    "OBST_1": OBST_1,
     "TTC_GET_STATE": TTC_GET_STATE,
     "TTC_ACTION": TTC_ACTION,
     "TTC_STATE": TTC_STATE,
@@ -1174,6 +1195,7 @@ SP2_CONSTANTS = {
     "TTC_WALL_CONTROL_ACK": TTC_WALL_CONTROL_ACK,
     "TTC_RELAYED_QUERY_MS": TTC_RELAYED_QUERY_MS,
     "BATTERY_SETTLED_MS": BATTERY_SETTLED_MS,
+    "BEAM_STATUS_LAG_MS": BEAM_STATUS_LAG_MS,
     "TTC_ANSWER_DELAY_MS": TTC_ANSWER_DELAY_MS,
     "TTC_COUNTING_CHECK_MS": TTC_COUNTING_CHECK_MS,
     "TTC_COUNTDOWN_RECENT_MS": TTC_COUNTDOWN_RECENT_MS,

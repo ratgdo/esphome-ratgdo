@@ -102,14 +102,14 @@ class UARTComponent;
 namespace esphome::ratgdo {
 
 class RATGDOComponent;
-typedef Parented<RATGDOComponent> RATGDOClient;
+using RATGDOClient = Parented<RATGDOComponent>;
 
 struct RATGDOStore {
     volatile uint32_t obstruction_low_count = 0; // count obstruction low pulses
 
     static void IRAM_ATTR HOT isr_obstruction(RATGDOStore* arg)
     {
-        arg->obstruction_low_count++;
+        arg->obstruction_low_count = arg->obstruction_low_count + 1;
     }
 };
 
@@ -169,6 +169,7 @@ namespace scheduler_ids {
         TIMEOUT_TTC_ANSWER, // Secplus2's deferred answer to the opener's auto close check
         TIMEOUT_TTC_COUNTING_CHECK, // Secplus2's read-back of Counting taken from a countdown
         TIMEOUT_BATTERY_SETTLED, // Secplus2's wait before the battery shows Charging or No battery
+        TIMEOUT_BEAM_BROKEN, // Secplus2's check of a beam break that has not cleared
         TIMEOUT_COMMAND_RERUN, // DryContactDoor: a single-button Open or Close run again after a reversing press
         TIMEOUT_DRY_CONTACT_PRESS, // DryContactDoor: a press's release, then the gap before the next
     };
@@ -240,7 +241,7 @@ public:
     single_observable<ManuallyOperatedState, RATGDO_MANUALLY_OPERATED_OBSERVED> manually_operated_state { ManuallyOperatedState::NO };
 #endif
 
-    unsigned long door_start_moving { 0 };
+    uint32_t door_start_moving { 0 };
     float door_start_position { DOOR_POSITION_UNKNOWN };
     float door_move_delta { DOOR_DELTA_UNKNOWN };
     uint16_t position_sync_remaining_ { 0 };
@@ -291,19 +292,19 @@ public:
 
     // received(DoorState) and the door commands are in DoorControl, the encoder handling in DoorEncoder
     using DoorControl<RATGDOComponent>::received;
-    void received(const LightState light_state);
-    void received(const LockState lock_state);
-    void received(const LightAction light_action);
-    void received(const MotorState motor_state);
-    void received(const ButtonState button_state);
-    void received(const MotionState motion_state);
-    void received(const LearnState light_state);
-    void received(const Openings openings);
-    void received(const TtcState ttc_state);
-    void received(const TtcLimit limit);
-    void received(const TtcCountdown countdown);
-    void received(const PairedDeviceCount pdc);
-    void received(const BatteryState battery_state);
+    void received(LightState light_state);
+    void received(LockState lock_state);
+    void received(LightAction light_action);
+    void received(MotorState motor_state);
+    void received(ButtonState button_state);
+    void received(MotionState motion_state);
+    void received(LearnState learn_state);
+    void received(Openings openings);
+    void received(TtcState state);
+    void received(TtcLimit limit);
+    void received(TtcCountdown countdown);
+    void received(PairedDeviceCount pdc);
+    void received(BatteryState battery_state);
 
     // door
 #ifdef RATGDO_USE_CLOSING_DELAY
@@ -472,6 +473,9 @@ protected:
 #endif
 #ifdef RATGDO_USE_VEHICLE_SENSORS
         uint8_t presence_detect_window_active : 1;
+#endif
+#ifdef RATGDO_USE_ENCODER
+        uint8_t dropped_past_end : 2; // the end, OPEN or CLOSED, report_past_end_() drops moves into; else 0
 #endif
     } flags_ { 0 };
 

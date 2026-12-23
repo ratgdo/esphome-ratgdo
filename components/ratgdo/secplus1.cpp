@@ -44,7 +44,9 @@ void Secplus1::dump_config()
 {
     ESP_LOGCONFIG(TAG, "  Protocol: SEC+ v1");
 #ifdef RATGDO_FORCE_WALL_PANEL_EMULATION
-    ESP_LOGCONFIG(TAG, "  Wall panel emulation: forced");
+    ESP_LOGCONFIG(TAG, "  Wall panel emulation: always");
+#elif defined(RATGDO_NO_WALL_PANEL_EMULATION)
+    ESP_LOGCONFIG(TAG, "  Wall panel emulation: never");
 #endif
 }
 
@@ -63,18 +65,6 @@ void Secplus1::sync()
             this->ratgdo_->sync_failed = true;
         }
     });
-}
-
-void Secplus1::lock_action(LockAction action)
-{
-    ESP_LOG1(TAG, "Lock action: %s", LOG_STR_ARG(LockAction_to_string(action)));
-    if (action == LockAction::UNKNOWN) {
-        return;
-    }
-    if (
-        action == LockAction::TOGGLE || (action == LockAction::LOCK && this->lock_state == LockState::UNLOCKED) || (action == LockAction::UNLOCK && this->lock_state == LockState::LOCKED)) {
-        this->toggle_lock();
-    }
 }
 
 void Secplus1::print_rx_packet(const RxPacket& packet) const

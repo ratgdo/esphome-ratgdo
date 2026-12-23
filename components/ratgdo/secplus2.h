@@ -74,7 +74,7 @@ protected:
     void receive_();
     void handle_command(const Command& cmd);
 
-    void encode_packet(Command cmd, uint32_t rolling_code, WirePacket& packet);
+    void encode_packet(Command command, uint32_t rolling_code, WirePacket& packet);
     bool transmit_packet(const Command& cmd, uint32_t rolling_code);
     uint32_t rolling_code() const { return *this->rolling_code_counter_; }
     void wake_loop();

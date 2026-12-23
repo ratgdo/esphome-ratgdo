@@ -1,15 +1,13 @@
 """Security+ 1.0: a Close pressed right after an Open from STOPPED. The door has one toggle button,
 so that Open takes up to three toggles: the first closes the door, and the later ones follow the
 states the opener reports. The Close is the last press, so the door must end closed.
-
-Tests marked known_bug are cases main gets wrong, written as the behaviour wanted.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import Door
 from .test_secplus1_emulated_close import BUS_STEP, FULL, FakeOpener
 
 DOOR_PRESS = "30"
@@ -32,19 +30,23 @@ def _sensor(request: pytest.FixtureRequest) -> None:
 class ToggleOpener(FakeOpener):
     """Stopped half way, and confirmed so, with a wall panel that polls the door every POLL_MS."""
 
-    def __init__(self, door: Door, last_direction: int = 1) -> None:
+    held = False  # a press is out and its release is not
+
+    def __init__(
+        self, door: Door, last_direction: int = 1, position: int = FULL // 2
+    ) -> None:
         """last_direction: the way it moved before it stopped, +1 up or -1 down."""
         super().__init__(door)
-        self.position = FULL // 2
+        self.position = position
         self.last_direction = last_direction
         self.ms = 0
-        door.opener("STOPPED")
+        door.opener(self.state)
         self.mark = door.mark()
 
     @property
     def presses(self) -> int:
         """Door presses that reached the opener."""
-        return self.sp1.sent(self.mark).count(DOOR_PRESS)
+        return self.sp1.presses(self.mark)
 
     def run(self, ms: int, *, busy: bool = False) -> ToggleOpener:
         for _ in range(ms // BUS_STEP):
@@ -56,10 +58,27 @@ class ToggleOpener(FakeOpener):
                 self._answer("38", self.sp1.now)
         return self
 
+    def _answer(self, byte: str, now: int) -> None:
+        # An opener could take it as the same press, still held (HeldPressOpener). Not an assert, as
+        # in expect()
+        if byte == DOOR_PRESS and self.held:
+            raise RuntimeError(f"a press before the last release\n{self.sp1.trace()}")
+        super()._answer(byte, now)
+        self.held = byte == DOOR_PRESS or (self.held and byte != DOOR_RELEASE)
+
     def reverse(self) -> None:
         """The moving door turns around by itself, as off an obstruction."""
-        self._toggle(self.sp1.now)  # stops it
+        self.direction = self.last_direction = -self.direction
+        self.next_step_at = self.sp1.now + self._gap()
+
+    def wall_press(self) -> None:
+        """Someone presses the wall button, which ratgdo does not see."""
         self._toggle(self.sp1.now)
+
+    def ends(self, state: str) -> None:
+        """Once any move is over the door is at state, and ratgdo shows it."""
+        self.run(3 * TRAVEL_MS)
+        assert (self.state, self.sp1.state) == (state, state), self.sp1.trace(self.mark)
 
     def expect(self, state: str, shown: str, presses: int) -> None:
         """The moment a test sets up. Not an assert: a known_bug test must not pass for a failed
@@ -72,8 +91,6 @@ class ToggleOpener(FakeOpener):
 class HeldPressOpener(ToggleOpener):
     """Takes a second press before the first one's release as the same press, still held (#824).
     Which of the two a real opener does is not known."""
-
-    held = False
 
     def _answer(self, byte: str, now: int) -> None:
         pressed = byte == DOOR_PRESS
@@ -94,7 +111,6 @@ def test_open_from_stopped_opens_the_door(sp1: Door) -> None:
     assert opener.presses == 3, sp1.trace(opener.mark)
 
 
-@known_bug("#824: the second toggle goes out before the first one's release")
 def test_open_from_stopped_opens_the_door_when_presses_can_be_held(sp1: Door) -> None:
     opener = HeldPressOpener(sp1)
     sp1.open()
@@ -201,24 +217,50 @@ def test_stop_between_the_first_closing_report_and_its_confirmation(sp1: Door) -
     assert opener.presses == 2, sp1.trace(opener.mark)
 
 
-@known_bug("the Close's one toggle opens a door the Open's second toggle stopped")
-def test_close_after_the_opens_second_toggle_before_its_report(sp1: Door) -> None:
+@either_opener
+def test_stop_while_the_opens_second_toggle_waits(
+    sp1: Door, model: type[ToggleOpener]
+) -> None:
+    """It waits for the first one's release, and CLOSING is confirmed: the Stop takes it over, as
+    a second one would start the door again."""
+    opener = model(sp1)
+    sp1.open()
+    opener.run(600)
+    opener.expect("CLOSING", "CLOSING", presses=1)
+    sp1.stop()
+    opener.run(3 * TRAVEL_MS)
+    assert (opener.state, sp1.state) == ("STOPPED", "STOPPED"), sp1.trace(opener.mark)
+    assert opener.presses == 2, sp1.trace(opener.mark)
+
+
+def test_stop_at_stopped_calls_off_the_opens_waiting_third_toggle(sp1: Door) -> None:
+    """It waits for the second one's release and would start the door again."""
+    opener = ToggleOpener(sp1)
+    sp1.open()
+    opener.run(1200)
+    opener.expect("STOPPED", "STOPPED", presses=2)
+    sp1.stop()
+    opener.run(3 * TRAVEL_MS)
+    assert (opener.state, sp1.state) == ("STOPPED", "STOPPED"), sp1.trace(opener.mark)
+    assert opener.presses == 2, sp1.trace(opener.mark)
+
+
+def test_close_after_the_opens_second_toggle_stopped_the_door(sp1: Door) -> None:
     """The second toggle stopped the door on its way down, so the next one opens it."""
     opener = ToggleOpener(sp1)
     sp1.open()
-    opener.run(POLL_MS + 100)
+    opener.run(1200)
     opener.expect("STOPPED", "STOPPED", presses=2)
     sp1.close()
     opener.run(3 * TRAVEL_MS)
     assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)
 
 
-@known_bug("a Close while the door reads CLOSING sends nothing for a door just stopped")
 def test_close_at_closing_after_the_opens_second_toggle(sp1: Door) -> None:
-    """A busy bus held the second toggle until CLOSING was confirmed; it is out, unreported."""
+    """The second toggle waited for the first one's release; it is out, unreported."""
     opener = ToggleOpener(sp1)
     sp1.open()
-    opener.run(100).run(2 * POLL_MS, busy=True).run(100)
+    opener.run(900)
     opener.expect("STOPPED", "CLOSING", presses=2)
     sp1.close()
     opener.run(3 * TRAVEL_MS)
@@ -237,7 +279,6 @@ def test_close_before_the_opens_toggle_went_out_for_a_door_stopped_closing(
     assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)
 
 
-@known_bug("the Close's one toggle opens a door that was stopped on its way down")
 def test_close_alone_closes_a_door_stopped_closing(sp1: Door) -> None:
     opener = ToggleOpener(sp1, last_direction=-1)
     sp1.close()
@@ -365,8 +406,7 @@ class NearOpenOpener(ToggleOpener):
 def test_close_after_an_open_that_reached_open_before_the_next_report(
     sp1: Door,
 ) -> None:
-    opener = NearOpenOpener(sp1, last_direction=-1)
-    opener.position = FULL - 1
+    opener = NearOpenOpener(sp1, last_direction=-1, position=FULL - 1)
     sp1.open()
     opener.run(50)
     sp1.close()
@@ -389,8 +429,8 @@ def test_close_after_the_opens_second_toggle_reversed_the_door(sp1: Door) -> Non
     """Not reported yet: the OPENING that follows is the toggle's, so the door is stopped and closed."""
     opener = ReversingOpener(sp1)
     sp1.open()
-    opener.run(POLL_MS + 100)
-    opener.expect("OPENING", "STOPPED", presses=2)
+    opener.run(900)
+    opener.expect("OPENING", "CLOSING", presses=2)
     sp1.close()
     opener.run(3 * TRAVEL_MS)
     assert (opener.state, sp1.state) == ("CLOSED", "CLOSED"), sp1.trace(opener.mark)

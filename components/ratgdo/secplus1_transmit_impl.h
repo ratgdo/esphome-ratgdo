@@ -5,8 +5,8 @@
 // ESPHome generates, which includes every header in the component. The including file supplies
 // millis().
 // Host supplies pending_tx_ (a priority_queue of TxCommand ordered by FirstToSend), last_tx_,
-// last_rx_, flags_.is_0x37_panel, wall_panel_emulation_state_, enqueue_transmit() (this one, or
-// one that calls it), on_send() and transmit_byte().
+// last_rx_, flags_ (is_0x37_panel, held), emulating(), enqueue_transmit() (this one,
+// or one that calls it), take_cancelled(), on_send() and send_byte().
 
 #ifdef RATGDO_SECPLUS1_TRANSMIT_IMPL
 
@@ -40,26 +40,19 @@ optional<CommandType> Secplus1Transmit<Host>::pending_tx()
 }
 
 template <typename Host>
-optional<CommandType> Secplus1Transmit<Host>::pop_pending_tx()
-{
-    auto cmd = this->host_()->pending_tx();
-    if (cmd) {
-        this->host_()->pending_tx_.pop();
-    }
-    return cmd;
-}
-
-template <typename Host>
 bool Secplus1Transmit<Host>::do_transmit_if_pending()
 {
-    // The emulation's slot timer can run before loop() has dropped a cancelled press
-    this->drop_cancelled_();
-    auto cmd = this->host_()->pop_pending_tx();
-    if (!cmd || !this->host_()->on_send(cmd.value())) {
+    // The emulation's slot timer can run before loop() has settled the front
+    auto cmd = this->settle_front_();
+    if (!cmd) {
         return false;
     }
+    this->host_()->pending_tx_.pop();
+    this->host_()->on_send(cmd.value());
+    // A press sets it and its release clears it: settle_front_() lets no second press out in between
+    this->host_()->flags_.held ^= held_bit_(cmd.value());
     this->host_()->enqueue_command_pair(cmd.value());
-    this->host_()->transmit_byte(static_cast<uint32_t>(cmd.value()));
+    this->host_()->send_byte(static_cast<uint8_t>(cmd.value()));
     return true;
 }
 
@@ -90,25 +83,32 @@ void Secplus1Transmit<Host>::enqueue_command_pair(CommandType cmd)
 }
 
 template <typename Host>
-void Secplus1Transmit<Host>::drop_cancelled_()
+optional<CommandType> Secplus1Transmit<Host>::settle_front_()
 {
-    // A light and a door press can both be cancelled
-    for (auto cmd = this->host_()->pending_tx(); cmd && this->host_()->send_cancelled(cmd.value()); cmd = this->host_()->pending_tx()) {
+    // More than one press can be cancelled or have to wait
+    while (auto cmd = this->host_()->pending_tx()) {
+        const bool cancelled = this->host_()->take_cancelled(*cmd);
+        if (!cancelled && (is_release_(*cmd) || !(this->host_()->flags_.held & held_bit_(*cmd)))) {
+            return cmd;
+        }
         this->host_()->pending_tx_.pop();
-        this->host_()->on_send(cmd.value());
+        if (!cancelled) {
+            this->enqueue_transmit(*cmd, millis() + 10);
+        }
     }
+    return { };
 }
 
 template <typename Host>
 void Secplus1Transmit<Host>::transmit_if_due()
 {
-    this->drop_cancelled_();
-    auto tx_cmd = this->host_()->pending_tx();
+    auto tx_cmd = this->settle_front_();
+    const uint32_t now = millis();
     if (
-        (millis() - this->host_()->last_tx_) > 200 && // don't send twice in a period
-        (millis() - this->host_()->last_rx_) > 50 && // time to send it
+        (now - this->host_()->last_tx_) > 200 && // don't send twice in a period
+        (now - this->host_()->last_rx_) > 50 && // time to send it
         tx_cmd && // have pending command
-        !(this->host_()->flags_.is_0x37_panel && tx_cmd.value() == CommandType::TOGGLE_LOCK_PRESS) && this->host_()->wall_panel_emulation_state_ != WallPanelEmulationState::RUNNING) {
+        !(this->host_()->flags_.is_0x37_panel && tx_cmd.value() == CommandType::TOGGLE_LOCK_PRESS) && !this->host_()->emulating()) {
         this->host_()->do_transmit_if_pending();
     }
 }

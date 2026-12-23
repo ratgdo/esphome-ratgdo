@@ -259,7 +259,11 @@ void Secplus2Door<Host>::status_received(const Command& cmd)
     this->parent_()->received(door_state);
     this->parent_()->received(to_LightState((cmd.byte2 >> 1) & 1, LightState::UNKNOWN));
     this->parent_()->received(to_LockState((cmd.byte2 & 1), LockState::UNKNOWN));
-    this->parent_()->received(to_ObstructionState((cmd.byte1 >> 6) & 1, ObstructionState::UNKNOWN));
+    const ObstructionState obstruction = to_ObstructionState((cmd.byte1 >> 6) & 1, ObstructionState::UNKNOWN);
+    if (!this->door_flags_.beam_reported
+        || (obstruction == ObstructionState::CLEAR && !this->door_flags_.beam_broken)) { // see beam_received()
+        this->parent_()->received(obstruction);
+    }
     this->parent_()->received(to_LearnState((cmd.byte2 >> 5) & 1, LearnState::UNKNOWN));
 }
 
@@ -271,6 +275,25 @@ void Secplus2Door<Host>::count_received(const Command& cmd)
         this->parent_()->received(Openings { encode_uint16(cmd.byte1, cmd.byte2), cmd.nibble() });
     } else {
         this->parent_()->received(PairedDeviceCount { to_PairedDevice(cmd.nibble(), PairedDevice::UNKNOWN), cmd.byte2 });
+    }
+}
+
+template <typename Host>
+void Secplus2Door<Host>::beam_received(uint8_t value)
+{
+    if (value & BEAM_BROKEN) {
+        this->door_flags_.beam_reported = true;
+        this->door_flags_.beam_broken = true;
+        this->parent_()->set_timeout(scheduler_ids::TIMEOUT_BEAM_BROKEN, BEAM_STATUS_LAG_MS, [this] {
+            if (this->door_flags_.beam_broken) {
+                this->door_flags_.beam_broken = false;
+                this->query_status();
+            }
+        });
+        this->parent_()->received(ObstructionState::OBSTRUCTED);
+    } else if (value == BEAM_CLEAR && this->door_flags_.beam_reported) {
+        this->door_flags_.beam_broken = false;
+        this->parent_()->received(ObstructionState::CLEAR);
     }
 }
 
