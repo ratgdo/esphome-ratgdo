@@ -24,6 +24,9 @@ static constexpr uint32_t PRESS_RELEASE_MS = 100;
 // at the break can still read clear). One read but not yet as long as REVERSAL_BREAK_MS makes the
 // press wait this long once more: the opener's reversal is counted by then and calls it off
 static constexpr uint32_t OBSTRUCTION_READ_MS = 150;
+// How long the wall button must read the same before it is reported: its contacts bounce
+static constexpr uint32_t WALL_BUTTON_DEBOUNCE_MS = 50;
+static_assert(WALL_BUTTON_DEBOUNCE_MS < (1u << 16), "the wall button's read time is kept in 16 bits");
 
 // The limit switch and door action handling of DryContact, split out so unit tests can build it
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
@@ -43,6 +46,9 @@ public:
     void set_open_limit(bool state) { this->set_limit_(true, state); }
     void set_close_limit(bool state) { this->set_limit_(false, state); }
     void send_door_state();
+    // Each loop: reads the wall button on the control line and reports it once debounced; it changes
+    // no door state and sends nothing
+    void read_wall_button(uint32_t now);
     // Against the learned pulse rate, see dry_contact_door_impl.h
     bool beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake);
     // With discrete_controls; a stopped opener answers the single button by reversing its last move.

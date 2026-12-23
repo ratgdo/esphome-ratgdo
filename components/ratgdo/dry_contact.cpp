@@ -3,6 +3,7 @@
 
 #include "dry_contact.h"
 #include "common.h"
+#include "esphome/core/application.h"
 #include "esphome/core/gpio.h"
 #include "esphome/core/log.h"
 #include "ratgdo.h"
@@ -19,6 +20,7 @@ void DryContact::setup(RATGDOComponent* ratgdo, InternalGPIOPin*, InternalGPIOPi
 
 void DryContact::loop()
 {
+    this->read_wall_button(App.get_loop_component_start_time());
 }
 
 void DryContact::dump_config()
