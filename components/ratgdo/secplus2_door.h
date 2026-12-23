@@ -59,8 +59,8 @@ public:
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
     // Past the STOP's answer window
     static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
-    // Each press sent, STOP included, is matched to the report that answers it (definitions in
-    // secplus2_press_impl.h, compiled with DoorControl's by door_control.cpp)
+    // Each press sent, STOP included, is matched to the report that answers it (DoorPressSent); the
+    // hooks are defined in secplus2_press_impl.h, compiled with DoorControl's by door_control.cpp
     template <typename Door>
     static bool press_unanswered(Door& door);
     template <typename Door>
@@ -161,6 +161,9 @@ protected:
     // The mark for a state the opener reported, and the state to show for it
     template <typename Door>
     static inline DoorState ESPHOME_ALWAYS_INLINE closed_mark_shown_(Door& door, DoorState reported);
+    // Where a press sends a door headed `from`; UNKNOWN for a Toggle that can go either way. Few
+    // callers, inlined into them: a function costs more flash
+    static inline DoorState ESPHOME_ALWAYS_INLINE press_direction_(DoorAction action, DoorState from);
 
     // The door, light, lock, obstruction and learn states in a STATUS packet
     void status_received(const Command& cmd);

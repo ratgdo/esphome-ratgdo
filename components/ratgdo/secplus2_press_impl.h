@@ -35,7 +35,7 @@ void Secplus2Door<Host>::door_press_sent(Door& door, DoorAction action, uint32_t
     const DoorState headed = door.effective_state_();
     // The opener's own state: a repeated STOPPED must not answer the press
     const DoorState reported = door.protocol_.door_flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED ? DoorState::STOPPED : *door.door_state;
-    press.sent(action, headed, reported, now);
+    press.sent(press_direction_(action, headed), action == DoorAction::STOP && headed == DoorState::CLOSING, reported, now);
     if (action == DoorAction::STOP && door.door_pending_ != DoorPending::NONE) {
         door.arm_pending_expiry_(); // a busy line can hold the STOP: the wait runs from now
     }
@@ -65,6 +65,25 @@ bool Secplus2Door<Host>::turn_after_unanswered_stop(Door& door, DoorPending next
     ESP_LOGW(TAG, "STOP not answered, opening the door");
     door.send_action_(DoorAction::OPEN);
     return true;
+}
+
+template <typename Host>
+DoorState Secplus2Door<Host>::press_direction_(DoorAction action, DoorState from)
+{
+    switch (action) {
+    case DoorAction::OPEN:
+        return from == DoorState::OPEN ? DoorState::OPEN : DoorState::OPENING;
+    case DoorAction::CLOSE:
+        return from == DoorState::CLOSED ? DoorState::CLOSED : DoorState::CLOSING;
+    case DoorAction::TOGGLE:
+        // From an end a toggle goes the other way; from STOPPED or moving, either way
+        if (from == DoorState::OPEN) {
+            return DoorState::CLOSING;
+        }
+        return from == DoorState::CLOSED ? DoorState::OPENING : DoorState::UNKNOWN;
+    default:
+        return DoorState::STOPPED; // a STOP
+    }
 }
 
 template <typename Host>
