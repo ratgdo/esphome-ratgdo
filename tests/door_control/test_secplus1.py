@@ -355,6 +355,19 @@ def test_secplus1_toggle_replaces_the_open_sequence(sp1: Door) -> None:
     assert sp1.toggles(m) == 3, sp1.trace(m)
 
 
+def test_secplus1_toggle_takes_over_the_unsent_press_of_the_open_sequence(
+    sp1: Door,
+) -> None:
+    """A Toggle while the Open's second press still waits is that press: two go out, and none
+    follows once the door reports STOPPED."""
+    sp1.opener("STOPPED")
+    m = sp1.mark()
+    sp1.open().run(300).opener("CLOSING").toggle().run(1500)
+    assert sp1.sent(m).count("30") == 2, sp1.trace(m)
+    sp1.opener("STOPPED").run(3000)
+    assert sp1.sent(m).count("30") == 2, sp1.trace(m)
+
+
 # Wall panel search and emulation (Secplus1Door::start_wall_panel_search, run by sync() after boot).
 # Bytes ratgdo sends as an emulated wall panel: a startup burst, then the polls repeated
 EMULATION_BURST = [
