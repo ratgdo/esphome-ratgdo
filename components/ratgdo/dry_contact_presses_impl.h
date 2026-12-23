@@ -162,7 +162,7 @@ template <typename Host>
 template <typename Door>
 void DryContactDoor<Host>::wall_button_pressed_(Door& door)
 {
-    door.call_off_planned_(); // the opener picks the direction of a press
+    door.call_off_planned_();
     if constexpr (!ENCODER_FITTED) {
         record_press_(door, DoorAction::TOGGLE);
     }

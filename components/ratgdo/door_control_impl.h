@@ -236,7 +236,6 @@ void DoorControl<Host>::clear_pending_()
     }
 }
 
-// Send a STOP unless one is already on its way, then wait for the door to come to rest
 template <typename Host>
 void DoorControl<Host>::call_off_planned_()
 {
@@ -259,6 +258,7 @@ bool DoorControl<Host>::command_blocked_(const LogString* command)
     return true;
 }
 
+// Send a STOP unless one is already on its way, then wait for the door to come to rest
 template <typename Host>
 void DoorControl<Host>::stop_then_(DoorPending next)
 {

@@ -200,8 +200,8 @@ protected:
     // Without an encoder, records what a press does to the door (state_after_press_())
     template <typename Door>
     static void record_press_(Door& door, DoorAction action);
-    // A wall button press: calls off what ratgdo had queued, as a Toggle does, and changes the door
-    // as a press of its single button
+    // A wall button press: calls off what ratgdo had planned (call_off_planned_()), and changes the
+    // door as a press of its single button
     template <typename Door>
     static void wall_button_pressed_(Door& door);
     // Whether the door closes, as far as an obstruction goes: with an encoder, also once it has
