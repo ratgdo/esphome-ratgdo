@@ -177,8 +177,9 @@ log line that shows the stimulus arrived, on the device it was meant for.
 - An obstruction input that nothing drives. On a bare ESP8266 it can float high, which reads as a blocked beam,
   and ratgdo may then hold presses back (AGENTS.md, "Door commands with the beam blocked"). Pulse it with the
   fake beam, or hold it low, which reads as no sensor: wire it to ground, or on a bare test board run
-  `pinMode(13, OUTPUT); digitalWrite(13, LOW);` (D7) in a late `on_boot`. Held low, a Close goes out as a
-  TOGGLE, so pulse it for rows that need a real CLOSE.
+  `pinMode(13, OUTPUT); digitalWrite(13, LOW);` (D7) in a late `on_boot`. Held low, a Close on Security+
+  2.0, or on dry contact without a close output, goes out as a TOGGLE, and only from OPEN or STOPPED: pulse it
+  for rows that need a real CLOSE.
 - "No reboot seen" on an ESP8266 because the script looked for `rst:0x`: it logs `Rebooting safely` instead.
 - The fake door hit the end of its range before the event under test (the encoder stop came before the
   position timer, or the move ended at a limit), so a different code path ran.
