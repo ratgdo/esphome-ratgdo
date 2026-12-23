@@ -76,6 +76,12 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
 - Compile one image at a time, under a lock that covers every session on the machine: two ESP8266 compiles
   at once have crashed the compiler. `scripts/bench_chain.py build` does this, stops a build that starts a
   download, and records each image's own result; `bench_chain.py run` then flashes only the images that built.
+- The host tests compile every variant at once, one compiler per core, and each pytest process does it again.
+  Run them as one process. For a long sweep in several, build the variants once into a shared folder with
+  `build()` from `tests/door_control/door.py`, then let each process only `load()` them. While a bench run
+  shares the machine, limit the compilers with `PYTHON_CPU_COUNT=2` (Python 3.13 or later) and the memory with
+  `systemd-run --user --wait --pipe -p MemoryMax=8G` on Linux: processes that each built their own have used
+  up the memory and got the bench run killed.
 - Keep worktrees, build directories and `TMPDIR` off a small `/tmp`: a full one fails compiles and cuts off
   captures without a word in the log.
 - Check every pin in the yaml against the wires on the bench before building. Images with RX on a wire that
@@ -89,7 +95,8 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
   the repo root also set pins, defines and features, and a rebase can leave one PR of a stack with the old
   tree and the next without it, so check every pair. Diff those too (`git diff A B -- components/ '*.yaml'`),
   and to be sure compare the builds: two `firmware.bin` files of one config that differ only in the build
-  time and the checksum over it are the same code.
+  time and the checksum over it are the same code. After a squash merge the same diff between the tested
+  commit and `main` tells whether the results hold for what was merged.
 - Test-only packages (fake encoder, fake beam, a `type: sync` button, a `restart` button) go in both builds
   identically and save no preferences, so the only difference between A and B is the PR.
 - On ESP8266, saved settings are matched by the order preferences are created
@@ -115,7 +122,8 @@ single-wire bus and anything only a real opener reports must be tested on a real
 ## Workflow
 
 1. **Record the heads** (`git ls-remote origin refs/pull/<n>/head`) and the `main` commit used as the
-   control. Re-check just before posting; if the head moved, compare the new diff and rerun what it touches.
+   control. The pull ref can lag behind a push, so look at the branch's own ref too. Re-check just before
+   posting; if the head moved, compare the new diff and rerun what it touches.
    If the PR merges `main` mid test, the new merge base is the control. Compare the PR's own
    `components` diff (merge base to head) with the old head's to decide whether earlier rows still
    stand: `git diff $(git merge-base origin/main OLD) OLD -- components` against the same for NEW. A
