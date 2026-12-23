@@ -68,10 +68,12 @@ template <typename Host>
 template <typename Door>
 bool Secplus2Door<Host>::own_stop_ruled_out(Door& door)
 {
-    if (*door.obstruction_state != ObstructionState::OBSTRUCTED || door.effective_state_() != DoorState::OPENING) {
+    // An Open sent to a closing door may be ignored: until the opener reports the turn, it is stopped
+    if (*door.obstruction_state != ObstructionState::OBSTRUCTED || *door.door_state == DoorState::CLOSING
+        || door.effective_state_() != DoorState::OPENING) {
         return false;
     }
-    ESP_LOGW(TAG, "Beam blocked, not stopping the door");
+    ESP_LOGW(TAG, "Beam blocked, STOP not sent");
     return true;
 }
 
