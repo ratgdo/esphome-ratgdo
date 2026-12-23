@@ -130,6 +130,8 @@ def no_waits(monkeypatch):
     monkeypatch.setattr(door.asyncio, "sleep", fast_sleep)
     monkeypatch.setattr(door, "APPLY_WAIT", 0.05)
     monkeypatch.setattr(door, "START_WAIT", 0.05)
+    # The fakes stamp real time, and a busy machine can stall a test for over a second
+    monkeypatch.setattr(door, "LATE", 60)
 
 
 REAL_SCENARIOS = dict(door.SCENARIOS)
@@ -618,13 +620,6 @@ class FakeRatgdoToggles(FakeRatgdo):
             (0.0, "IDLE"),
             "END fake door=CLOSED",
         ),
-        # the Close waits for the Open's second toggle, then sends the door down again
-        (
-            "open_then_close_while_closing",
-            {"open": 2, "close": 3},
-            (0.0, "IDLE"),
-            "END fake door=CLOSED",
-        ),
     ],
 )
 def test_expected_toggles_and_end_state(monkeypatch, scenario, presses, shown, end):
@@ -634,6 +629,28 @@ def test_expected_toggles_and_end_state(monkeypatch, scenario, presses, shown, e
     lines = []
     with contextlib.suppress(SystemExit):
         run(monkeypatch, scenario, opener, ratgdo, lines)
+    assert lines[-1].startswith(end), "\n".join(lines)
+
+
+@pytest.mark.parametrize(
+    ("answer", "end"), [("STOP", "END fake door=CLOSED"), ("CLOSE", "END incomplete")]
+)
+def test_a_close_behind_the_opens_second_toggle_is_answered_with_a_stop(
+    monkeypatch, answer, end
+):
+    """A CLOSE there means ratgdo had read STOPPED already: as many toggles, but another case."""
+    monkeypatch.setattr(door, "SCENARIOS", REAL_SCENARIOS)
+    opener = FakeOpenerHearsToggles()
+    ratgdo = FakeRatgdoToggles(
+        opener, {"open": 2, "close": 3}, actions=False, door=(0.0, "IDLE")
+    )
+    ratgdo.logs_after = {
+        "open": ["[D][ratgdo_secplus1:035]: Door action: OPEN"],
+        "close": [f"[D][ratgdo_secplus1:035]: Door action: {answer}"],
+    }
+    lines = []
+    with contextlib.suppress(SystemExit):
+        run(monkeypatch, "open_then_close_while_closing", opener, ratgdo, lines)
     assert lines[-1].startswith(end), "\n".join(lines)
 
 

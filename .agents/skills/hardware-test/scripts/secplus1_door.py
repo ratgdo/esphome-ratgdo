@@ -57,8 +57,8 @@ class Scenario(NamedTuple):
     # (toggles the fake hears, the door's end state) on current main: comparing two builds alone passes
     # when both are wrong the same way
     expected: tuple[int, str]
-    # The command (by index) that ratgdo may answer with a STOP although it does not read the door as
-    # moving the other way: the Open before it has presses out
+    # The command (by index) that ratgdo must answer with a STOP although it does not read the door as
+    # moving the other way
     stop_first: int | None = None
     # (command index, state) that ratgdo must not have read, even once, when it acts on the command
     before_read: tuple[int, str] | None = None
@@ -78,8 +78,9 @@ SCENARIOS = {
     "open_close_from_ends": Scenario(
         "CLOSED", "stop", True, [(3, "open"), (16, "close")], (2, "CLOSED")
     ),
-    # Close after an Open's second toggle, which stops the door, and before ratgdo reads that it did: the
-    # Close waits for the answer, then sends the door down again (it last moved down, so three toggles)
+    # Close after an Open's second toggle, which stops the door, and before ratgdo reads that it did. The
+    # Open still has a toggle out, so ratgdo logs a STOP first, waits for the answer, then sends the door
+    # down again (it last moved down, so three toggles). A CLOSE first is another case: it had read STOPPED
     "open_then_close_while_closing": Scenario(
         "STOPPED",
         "stop",
@@ -392,7 +393,9 @@ async def run(args: argparse.Namespace, ev) -> None:
             since = len(seen)
             door_command(gdo, key["door"], cmd)
             ev(f"HA {cmd}")
-        await asyncio.sleep(TRAVEL + 6)
+        # The Close behind an Open sends its last toggle up to 4.4 s after the command, and two polls
+        # confirm CLOSED up to 0.8 s after the travel; the rest is for the Wi-Fi
+        await asyncio.sleep(TRAVEL + 8)
         if unanswered[0]:
             problems.append(
                 f"the fake left {unanswered[0]} status queries unanswered: its 0x37 panel mode is on"
@@ -427,8 +430,12 @@ async def run(args: argparse.Namespace, ev) -> None:
                 )
             # Only the first line after the command answers it, and it must name that command: a
             # later one can be the firmware's own (a retry, a STOP)
-            stops = AGAINST.get(cmd) == was or i == scenario.stop_first
-            allowed = ANSWERS[cmd] | ({"STOP"} if stops else set())
+            if i == scenario.stop_first:
+                allowed = {"STOP"}
+            else:
+                allowed = ANSWERS[cmd] | (
+                    {"STOP"} if AGAINST.get(cmd) == was else set()
+                )
             if verb not in allowed:
                 problems.append(
                     f"the first Door action after HA {cmd} (command {i + 1}) was {verb!r},"
