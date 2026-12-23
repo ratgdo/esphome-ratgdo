@@ -53,7 +53,7 @@ public:
     void set_encoder_sensor(esphome::sensor::Sensor* s);
     // From the encoder sensor's setup(), in every build with an encoder: loads the saved calibration
     void setup_encoder_sensor(esphome::sensor::Sensor* s);
-    void encoder_received(const DoorState door_state);
+    void encoder_received(DoorState door_state);
     void reset_encoder_calibration();
     void on_encoder_update(int16_t raw);
     void check_encoder_stopped();
@@ -109,7 +109,7 @@ inline constexpr bool ENCODER_FITTED = false;
 template <typename Host>
 class DoorEncoder : public DoorHost<Host> {
 public:
-    static constexpr bool encoder_sync() { return false; }
+    constexpr bool encoder_sync() const { return false; }
 
 protected:
     static constexpr bool report_past_end_(DoorState) { return false; }

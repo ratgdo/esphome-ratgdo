@@ -3,13 +3,15 @@
 #include "../ratgdo_state.h"
 #include "esphome/core/log.h"
 
+#include <cmath>
+
 namespace esphome::ratgdo {
 
 float normalize_client_id(float client_id)
 {
     uint32_t int_value = static_cast<uint32_t>(client_id);
     if ((int_value & 0xFFF) != 0x539) {
-        client_id = ceil((client_id - 0x539) / 0x1000) * 0x1000 + 0x539;
+        client_id = std::ceil((client_id - 0x539) / 0x1000) * 0x1000 + 0x539;
     }
     return client_id;
 }
