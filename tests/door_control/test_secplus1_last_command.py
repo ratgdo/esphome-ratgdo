@@ -67,9 +67,6 @@ def opener(
     return _opener(sp1, model, request.param)
 
 
-@some_known_bugs(
-    "A command soon after another can be lost, or its press sends the door the wrong way"
-)
 @gaps
 @first_commands
 @open_or_close
@@ -83,9 +80,6 @@ def test_last_open_or_close_wins(
     opener.ends(wanted)
 
 
-@some_known_bugs(
-    "A command soon after another can be lost, or its press sends the door the wrong way"
-)
 @gaps
 @first_commands
 def test_last_stop_wins(opener: ToggleOpener, first, gap: int) -> None:
@@ -114,9 +108,6 @@ def moving(
     return opener
 
 
-@some_known_bugs(
-    "A command soon after another can be lost, or its press sends the door the wrong way"
-)
 @gaps
 @pytest.mark.parametrize("first", [Door.open, Door.close, Door.stop, Door.toggle])
 @pytest.mark.parametrize(
@@ -189,7 +180,6 @@ class SlowOpener(ReversingOpener):
         super()._move_to(now)
 
 
-@known_bug("DoorControl drops what waits behind a STOP 2 s after it")
 @open_or_close
 def test_command_behind_a_stop_wins_with_a_slow_opener(
     sp1: Door, last, wanted: str
@@ -326,9 +316,6 @@ def test_a_command_takes_three_presses_at_most(sp1: Door) -> None:
     assert opener.presses <= 3, sp1.trace(opener.mark)
 
 
-@some_known_bugs(
-    "A command soon after another can be lost, or its press sends the door the wrong way"
-)
 @gaps
 @pytest.mark.parametrize("last_direction", [1, -1])
 def test_last_close_wins_with_wall_panel_emulation(
@@ -540,7 +527,6 @@ def turned_back(request: pytest.FixtureRequest, sp1: Door) -> ToggleOpener:
     return opener
 
 
-@some_known_bugs("The STOP of a position move can end the command after it")
 @gaps
 @open_or_close
 def test_open_or_close_after_a_position_move_goes_to_the_end(
