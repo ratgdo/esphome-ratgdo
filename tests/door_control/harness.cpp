@@ -40,7 +40,6 @@
 #include "esphome/core/log.h"
 #include "esphome/core/preferences.h"
 
-#include "callbacks.h"
 #include "door_control.h"
 #include "door_protocol.h"
 #include "encoder_input.h"
@@ -117,7 +116,6 @@ namespace ratgdo {
 
     void log_observer_overflow() { event("log E observer overflow"); }
     void log_multiple_subscribers() { event("log E multiple subscribers"); }
-    void log_once_callbacks_overflow(uint8_t max) { event("log E once callbacks overflow (max %u)", max); }
 
     ESPHOME_LOG_TAG(TAG, "ratgdo");
 
@@ -228,26 +226,23 @@ namespace ratgdo {
 
         FakeHost* host { nullptr };
         FakeHost* ratgdo_ { nullptr };
-        OnceCallbacks<void(DoorState)> on_door_state_;
         DoorState door_state { DoorState::UNKNOWN };
         DoorState maybe_door_state { DoorState::UNKNOWN };
         LightState light_state { LightState::UNKNOWN };
         LightState maybe_light_state { LightState::UNKNOWN };
         LockState lock_state { LockState::UNKNOWN };
         LockState maybe_lock_state { LockState::UNKNOWN };
-        secplus1::WallPanelEmulationState wall_panel_emulation_state_ { secplus1::WallPanelEmulationState::WAITING };
+        secplus1::WallPanelEmulationState wall_panel_emulation_state_ { secplus1::EMULATION_AT_BOOT };
         uint32_t wall_panel_emulation_start_ { 0 };
         uint32_t last_status_query_ { 0 };
         struct {
             uint8_t door_moving : 1;
-            uint8_t wall_panel_starting : 1;
             uint8_t is_0x37_panel : 1;
             uint8_t rx_reading_msg : 1;
             uint8_t held : 3;
         } flags_ { };
         FakeUart uart_;
         secplus1::RxPacket rx_packet_ { };
-        uint16_t rx_byte_count_ { 0 };
 #ifdef ECHO_HANDLING
         uint8_t echo_byte_ { 0 };
         uint8_t echo_after_ { 0 };

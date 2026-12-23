@@ -51,6 +51,7 @@ VARIANTS = {
     # The packet reader as on an ESP8266, whose software UART hears the bytes ratgdo sends
     "secplus1_echo": ["-DPROTOCOL_SECPLUSV1", "-DECHO_HANDLING"],
     "secplus1_forced": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_FORCE_WALL_PANEL_EMULATION"],
+    "secplus1_never": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_NO_WALL_PANEL_EMULATION"],
 }
 
 # QUERY_DOOR_STATUS responses from a Security+ 1.0 opener (Secplus1Door::door_status_received)
@@ -1072,6 +1073,10 @@ class Door:
         """Bytes Security+ 1.0 wrote to the bus, as hex, e.g. 38."""
         return [e.text for e in self.since(mark, "sent")]
 
+    def presses(self, mark: int = 0) -> int:
+        """Security+ 1.0 door presses that went out; toggles() counts those queued."""
+        return self.sent(mark).count("30")
+
     def toggles(self, mark: int = 0) -> int:
         return self.transmits(mark).count("TOGGLE_DOOR_PRESS")
 
@@ -1428,8 +1433,3 @@ def known_bug(reason: str) -> pytest.MarkDecorator:
     raises: a harness error (a missing symbol, a renamed state) must not count as the bug.
     """
     return pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)
-
-
-# known_bug for the cases of a test that secplus1_known_bugs.txt lists; its other cases must pass.
-# conftest.py marks them
-some_known_bugs = pytest.mark.some_known_bugs
