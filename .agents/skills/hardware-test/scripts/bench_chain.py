@@ -61,6 +61,12 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def stop_group(group: int, how: signal.Signals) -> None:
+    # macOS refuses with a PermissionError when all that is left of the group has ended
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(group, how)
+
+
 @contextlib.contextmanager
 def started(command: list[str], out):
     """The command in its own process group, all of it stopped on the way out: a worker it left behind
@@ -71,13 +77,11 @@ def started(command: list[str], out):
     try:
         yield process
     finally:
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(process.pid, signal.SIGTERM)
+        stop_group(process.pid, signal.SIGTERM)
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.wait(STOP_WAIT)
         # Also reaches a worker that outlived the command
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(process.pid, signal.SIGKILL)
+        stop_group(process.pid, signal.SIGKILL)
         process.wait()
 
 
