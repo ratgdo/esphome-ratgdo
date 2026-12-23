@@ -254,17 +254,18 @@ bool Secplus2Door<Host>::transmit_queued(uint32_t now)
 template <typename Host>
 void Secplus2Door<Host>::status_received(const Command& cmd)
 {
+    auto* ratgdo = this->parent_();
     this->sync_reply_received(); // asked for or not, the opener is listening
     const DoorState door_state = to_DoorState(cmd.nibble(), DoorState::UNKNOWN);
-    this->parent_()->received(door_state);
-    this->parent_()->received(to_LightState((cmd.byte2 >> 1) & 1, LightState::UNKNOWN));
-    this->parent_()->received(to_LockState((cmd.byte2 & 1), LockState::UNKNOWN));
+    ratgdo->received(door_state);
+    ratgdo->received(to_LightState((cmd.byte2 >> 1) & 1, LightState::UNKNOWN));
+    ratgdo->received(to_LockState((cmd.byte2 & 1), LockState::UNKNOWN));
     const ObstructionState obstruction = to_ObstructionState((cmd.byte1 >> 6) & 1, ObstructionState::UNKNOWN);
     if (!this->door_flags_.beam_reported
         || (obstruction == ObstructionState::CLEAR && !this->door_flags_.beam_broken)) { // see beam_received()
-        this->parent_()->received(obstruction);
+        ratgdo->received(obstruction);
     }
-    this->parent_()->received(to_LearnState((cmd.byte2 >> 5) & 1, LearnState::UNKNOWN));
+    ratgdo->received(to_LearnState((cmd.byte2 >> 5) & 1, LearnState::UNKNOWN));
     if constexpr (RATGDO_BATTERY_STATE_OBSERVED) {
         this->check_battery_(cmd.byte1);
     }
@@ -310,6 +311,7 @@ void Secplus2Door<Host>::battery_received(uint8_t value)
         state = BatteryState::CHARGING;
     }
     auto* ratgdo = this->parent_();
+    ratgdo->cancel_timeout(scheduler_ids::TIMEOUT_BATTERY_QUERY); // it reported by itself
     const BatteryState last = this->door_flags_.battery_reported;
     this->door_flags_.battery_reported = state;
     if (state == BatteryState::CHARGING || state == BatteryState::NO_BATTERY) {

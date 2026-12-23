@@ -185,6 +185,17 @@ def test_a_status_that_agrees_asks_nothing(
     assert sp2.transmits(m, codes=False) == [], sp2.trace(m)
 
 
+def test_a_power_cut_and_its_end_reported_after_the_status_ask_nothing(
+    sp2: Door,
+) -> None:
+    """The usual order: the opener's own report follows its STATUS within 0.3 s."""
+    sp2.battery(FULL)
+    m = sp2.mark()
+    sp2.sp2_status("CLOSED", on_battery=True).wait(300).battery(POWER_LOST).wait(10000)
+    sp2.sp2_status("CLOSED").wait(300).battery(CHARGE_STARTED).wait(10000)
+    assert sp2.transmits(m, codes=False) == [], sp2.trace(m)
+
+
 def test_an_opener_that_does_not_answer_is_asked_once_a_status(sp2: Door) -> None:
     sp2.battery(ON_BATTERY)
     m = sp2.mark()
