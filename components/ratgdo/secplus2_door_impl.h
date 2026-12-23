@@ -49,7 +49,10 @@ template <typename Host>
 void Secplus2Door<Host>::read_status_in_(uint32_t delay_ms)
 {
     auto* ratgdo = this->parent_();
-    ratgdo->set_timeout(scheduler_ids::TIMEOUT_DOOR_CONFIRM_STATE, delay_ms, [ratgdo] { ratgdo->query_status(); });
+    ratgdo->set_timeout(scheduler_ids::TIMEOUT_DOOR_CONFIRM_STATE, delay_ms, [ratgdo] {
+        ratgdo->full_move_start = 0; // a move the answer shows began earlier: too short to learn from
+        ratgdo->query_status();
+    });
 }
 
 template <typename Host>

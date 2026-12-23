@@ -97,6 +97,40 @@ def test_move_from_the_wall_whose_report_was_lost_is_shown_after_the_motor_on(
     assert sp2.state == "OPENING", sp2.trace()
 
 
+def full_move(door: Door, state: str, command: Callable[[Door], Door], lose: int):
+    """The duration lines logged for a full move with none known yet."""
+    opener = LosesReports(door, state, lose=lose)
+    door.durations(0, 0)
+    opener.run(4000)
+    mark = door.mark()
+    command(door)
+    opener.run(TRAVEL_MS + 6000)
+    return opener, [e.text for e in door.since(mark) if "duration:" in e.text]
+
+
+@pytest.mark.parametrize(
+    ("state", "command"), [("CLOSED", Door.open), ("OPEN", Door.close)]
+)
+def test_a_move_whose_start_was_lost_teaches_no_duration(
+    sp2: Door, state: str, command: Callable[[Door], Door]
+) -> None:
+    """It is seen about 3 s late, and the duration is learned only once."""
+    _, learned = full_move(sp2, state, command, lose=1)
+    assert learned == [], sp2.trace()
+
+
+def test_the_next_move_after_a_lost_report_teaches_its_duration(sp2: Door) -> None:
+    opener, _ = full_move(sp2, "CLOSED", Door.open, lose=1)
+    mark = sp2.mark()
+    sp2.close()
+    opener.run(TRAVEL_MS + 6000)
+    sp2.open()
+    opener.run(TRAVEL_MS + 6000)
+    learned = [e.text for e in sp2.since(mark) if "duration:" in e.text]
+    seconds = [float(line.split()[-1].rstrip("s")) for line in learned]
+    assert seconds == pytest.approx([TRAVEL_MS / 1000] * 2, abs=0.6), sp2.trace(mark)
+
+
 def test_nothing_is_asked_when_the_report_comes(sp2: Door) -> None:
     opener = LosesReports(sp2, "CLOSED", lose=0)
     m = sp2.mark()
