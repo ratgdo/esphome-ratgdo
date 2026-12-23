@@ -55,6 +55,7 @@ protected:
     optional<RxCommand> decode_packet(const RxPacket& packet) const;
 
     void transmit_byte(uint32_t value);
+
     RATGDOComponent* ratgdo_;
 
     // 4-byte members
@@ -69,7 +70,6 @@ protected:
 
     // rx parsing state
     RxPacket rx_packet_;
-    uint16_t rx_byte_count_ { 0 };
 
     // Group all 1-byte members at the end to minimize padding
     LightState light_state { LightState::UNKNOWN };
@@ -82,14 +82,13 @@ protected:
     LightState maybe_light_state { LightState::UNKNOWN };
     LockState maybe_lock_state { LockState::UNKNOWN };
     DoorState maybe_door_state { DoorState::UNKNOWN };
-    WallPanelEmulationState wall_panel_emulation_state_ { WallPanelEmulationState::WAITING };
+    WallPanelEmulationState wall_panel_emulation_state_ { EMULATION_AT_BOOT };
     struct {
         uint8_t door_moving : 1;
-        uint8_t wall_panel_starting : 1;
         uint8_t is_0x37_panel : 1;
         uint8_t rx_reading_msg : 1;
         uint8_t held : 3; // presses out whose release is not: Secplus1Transmit::held_bit_()
-        uint8_t reserved : 1; // Reserved for future use
+        uint8_t reserved : 2; // Reserved for future use
     } flags_ { 0 };
 };
 
