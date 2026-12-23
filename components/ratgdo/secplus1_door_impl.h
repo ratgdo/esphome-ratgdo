@@ -143,6 +143,7 @@ void Secplus1Door<Host>::door_action(DoorAction action)
     if (action == DoorAction::UNKNOWN) {
         return;
     }
+    this->correcting_ = false;
     this->stop_waiting_(); // DoorControl can send what waited behind a STOP held here
     if (!press_unanswered(*this->parent_())) {
         this->press_ignored_();
@@ -409,9 +410,14 @@ void Secplus1Door<Host>::wall_panel_emulation(size_t index)
 template <typename Host>
 bool Secplus1Door<Host>::take_cancelled(CommandType cmd)
 {
-    if (cmd == CommandType::TOGGLE_DOOR_PRESS && this->door_press_ == DoorPress::CANCELLED) {
-        this->door_press_ = DoorPress::NONE;
-        return true;
+    if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
+        if (this->door_press_ == DoorPress::QUEUED && this->correcting_ && !this->may_send_again_(this->press_for_)) {
+            this->cancel_queued_door_commands();
+        }
+        if (this->door_press_ == DoorPress::CANCELLED) {
+            this->door_press_ = DoorPress::NONE;
+            return true;
+        }
     }
     if (cmd == CommandType::TOGGLE_LIGHT_PRESS && this->light_.press_cancelled) {
         this->light_.press_queued = false;
