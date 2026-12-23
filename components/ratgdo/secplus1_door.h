@@ -204,7 +204,8 @@ public:
     // A command from the transmit queue goes out: after a light byte, hold off the light status until
     // LIGHT_SETTLE_TIMEOUT after the last of its releases
     void on_send(CommandType cmd);
-    // cmd, at the front of the queue, is a cancelled light or door press: true, and it counts as gone
+    // cmd, at the front of the queue, is a cancelled light or door press: true, and it counts as gone.
+    // So is a correction's Close once the beam is blocked, however long it waited there
     bool take_cancelled(CommandType cmd);
     // Every byte ratgdo sends goes out here, so its echo is known as its own
     void send_byte(uint8_t byte)
@@ -249,7 +250,8 @@ protected:
     // which turns it on some openers, and sent back
     static void turn_if_wrong_way_(Secplus1Door& door, DoorState s)
     {
-        if ((door.press_for_ == DoorAction::OPEN ? closing_or_closed(s) : opening_or_open(s)) && door.may_send_again_(door.press_for_)) {
+        if (door.press_for_ == DoorAction::OPEN ? closing_or_closed(s) : opening_or_open(s)) {
+            door.correcting_ = true;
             door.toggle_door(door.press_for_);
             door.on_door_state(toggle_if_stopped_);
         }
@@ -264,6 +266,7 @@ protected:
         const bool wrong_way = door.press_out_.before() == DoorState::STOPPED && (down ? opening_or_open(s) : closing_or_closed(s));
         if ((s == DoorState::UNKNOWN || wrong_way) && door.may_send_again_(action)) {
             door.parent_()->door_action(action); // through DoorControl: a Close has its closing delay
+            door.correcting_ = true;
         }
     }
     // For on_door_state(): some openers turn a closing door on a STOP, and take another toggle to stop
@@ -322,6 +325,7 @@ protected:
     DoorPress door_press_ { DoorPress::NONE };
     DoorAction press_for_ { DoorAction::UNKNOWN }; // the command of the last press, queued or sent
     DoorAction waiting_ { DoorAction::UNKNOWN }; // the command wait_for_answer_() holds back
+    bool correcting_ { false }; // press_for_'s next presses are ratgdo's own, not a new command's
     bool moved_down_ { false }; // the last move was down: from STOPPED a press opens the door
 };
 
