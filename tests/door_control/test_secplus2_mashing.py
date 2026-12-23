@@ -854,7 +854,16 @@ def half_way(request: pytest.FixtureRequest, sp2: Door) -> Opener:
 
 
 @pytest.mark.parametrize("gap", [50, 300])
-@pytest.mark.parametrize("command", [Door.open, Door.close])
+@pytest.mark.parametrize(
+    "command",
+    [
+        Door.open,
+        Door.close,
+        lambda door: door.position(0.9),
+        lambda door: door.position(0.1),
+    ],
+    ids=["open", "close", "position-up", "position-down"],
+)
 @pytest.mark.parametrize("target", [0.46, 0.5, 0.54])
 def test_position_move_to_where_the_door_still_is_ends_the_last_command(
     half_way: Opener, command, gap: int, target: float
