@@ -138,6 +138,7 @@ namespace ratgdo {
             TIMEOUT_TTC_ANSWER,
             TIMEOUT_TTC_COUNTING_CHECK,
             TIMEOUT_BATTERY_SETTLED,
+            TIMEOUT_BEAM_BROKEN,
             TIMEOUT_DRY_CONTACT_PRESS,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
@@ -179,6 +180,8 @@ namespace ratgdo {
             return "ttc_counting_check";
         case TIMEOUT_BATTERY_SETTLED:
             return "battery_settled";
+        case TIMEOUT_BEAM_BROKEN:
+            return "beam_broken";
         case TIMEOUT_DRY_CONTACT_PRESS:
             return "dry_contact_press";
         default:
@@ -238,6 +241,7 @@ namespace ratgdo {
             uint8_t door_moving : 1;
             uint8_t is_0x37_panel : 1;
             uint8_t rx_reading_msg : 1;
+            uint8_t held : 3;
         } flags_ { };
         FakeUart uart_;
         secplus1::RxPacket rx_packet_ { };
@@ -325,6 +329,8 @@ namespace ratgdo {
         using Ttc = secplus2::Secplus2Ttc<FakeProtocol>;
         using Door::battery_received;
         using Door::BATTERY_SETTLED_MS;
+        using Door::beam_received;
+        using Door::BEAM_STATUS_LAG_MS;
         using Door::count_received;
         using Door::has_queued_packet;
         using Door::queue_command;
@@ -371,6 +377,9 @@ namespace ratgdo {
                 break;
             case secplus2::CommandType::BATTERY_STATUS:
                 this->battery_received(cmd.byte1);
+                break;
+            case secplus2::CommandType::OBST_1:
+                this->beam_received(cmd.byte2);
                 break;
             case secplus2::CommandType::TTC_STATE:
             case secplus2::CommandType::TTC_LIMIT:
@@ -1106,7 +1115,9 @@ int dc_sp1_emulating(FakeHost* h)
 {
     return h->protocol_.wall_panel_emulation_state_ == esphome::ratgdo::secplus1::WallPanelEmulationState::RUNNING;
 }
-// Secplus1::toggle_lock(), what lock_action() calls to change the lock
+// A lock command, as RATGDOComponent sends it: 0 unlock, 1 lock, 2 toggle
+void dc_sp1_lock(FakeHost* h, int action) { h->protocol_.lock_action(static_cast<esphome::ratgdo::LockAction>(action)); }
+// Secplus1Transmit::toggle_lock(), what lock_action() calls to change the lock
 void dc_sp1_toggle_lock(FakeHost* h) { h->protocol_.toggle_lock(); }
 // ms of Secplus1::loop() with no bytes read: each millisecond it sends the earliest due byte if one
 // may go out, then time moves on. busy: other traffic keeps arriving, so nothing may be sent
@@ -1167,6 +1178,7 @@ int dc_const(const char* name)
         { "TTC_SET_LIMIT", static_cast<int>(CommandType::TTC_SET_LIMIT) },
         { "GET_BATTERY", static_cast<int>(CommandType::GET_BATTERY) },
         { "BATTERY_STATUS", static_cast<int>(CommandType::BATTERY_STATUS) },
+        { "OBST_1", static_cast<int>(CommandType::OBST_1) },
         { "GET_OPENINGS", static_cast<int>(CommandType::GET_OPENINGS) },
         { "TTC_GET_STATE", static_cast<int>(CommandType::TTC_GET_STATE) },
         { "TTC_ACTION", static_cast<int>(CommandType::TTC_ACTION) },
@@ -1174,6 +1186,7 @@ int dc_const(const char* name)
         { "TTC_WALL_CONTROL_ACK", static_cast<int>(TTC_WALL_CONTROL_ACK) },
         { "TTC_RELAYED_QUERY_MS", static_cast<int>(TTC_RELAYED_QUERY_MS) },
         { "BATTERY_SETTLED_MS", static_cast<int>(FakeProtocol::BATTERY_SETTLED_MS) },
+        { "BEAM_STATUS_LAG_MS", static_cast<int>(FakeProtocol::BEAM_STATUS_LAG_MS) },
         { "TTC_ANSWER_DELAY_MS", static_cast<int>(TTC_ANSWER_DELAY_MS) },
         { "TTC_COUNTING_CHECK_MS", static_cast<int>(TTC_COUNTING_CHECK_MS) },
         { "TTC_COUNTDOWN_RECENT_MS", static_cast<int>(TTC_COUNTDOWN_RECENT_MS) },

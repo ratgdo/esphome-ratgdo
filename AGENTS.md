@@ -112,6 +112,8 @@ Useful entry points:
 | `static/`                                       | Web Installer assets (HTML, images, per-board YAMLs mirrored for download)          |
 | `scripts/update_refs_for_ci.py`                 | rewrites `external_components` refs to local paths during CI builds                 |
 | `scripts/set_release_version.py`                | puts the release number into the board YAMLs for the web installer's firmware (main branch builds only) |
+| `scripts/release_notes.py`                      | writes each release's notes from the pull requests merged since the last one; the PR's label or the files it changed pick the section |
+| `scripts/label_pull_request.py`                 | labels a PR with the type of change ticked in its description (`.github/workflows/pr-type-label.yml`) |
 | `tests/`                                        | pytest suite (currently covers `scripts/`; expand it when adding new Python tools)  |
 | `.github/workflows/build.yml`                   | runs pytest, then builds every board YAML via `ratgdo/esphome-build-action`         |
 
@@ -230,37 +232,26 @@ These are the rules agents most often violate. Treat them as
 mandatory. To review a PR, load the `code-review` skill in
 [`.agents/skills/code-review`](.agents/skills/code-review/SKILL.md).
 
-### 1. Use the project's `## What / ## Why / ## How / ## Testing` PR body
+### 1. Fill in the PR template
 
-Unlike some other repos, `esphome-ratgdo` *does* use this
-layout. Match the recent landed PRs (see
+Start the body from
+[`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md)
+and keep its sections: What, Why, How, Testing and Type of change.
+`gh pr create --body` does not add the template, so copy it in.
 [#620](https://github.com/ratgdo/esphome-ratgdo/pull/620),
-[#598](https://github.com/ratgdo/esphome-ratgdo/pull/598),
-[#594](https://github.com/ratgdo/esphome-ratgdo/pull/594) for
-the right shape):
+[#598](https://github.com/ratgdo/esphome-ratgdo/pull/598) and
+[#594](https://github.com/ratgdo/esphome-ratgdo/pull/594) show the
+right length.
 
-```markdown
-## What
-
-<one or two sentences, plain prose>
-
-## Why
-
-<the user-visible symptom, or the constraint that motivated the change;
-link issues with "Closes #NNN" or "Fixes #NNN" here when applicable>
-
-## How
-
-<short description of the approach; bullet the files touched only if it
-helps a reviewer orient, not as filler>
-
-## Testing
-
-<exactly what you ran and what passed; if you flashed hardware, say which
-board and which protocol. If you could not flash, say so.>
-
-Closes #NNN
-```
+- **Why** links the issue with "Closes #NNN" when there is one.
+- **Testing** says exactly what you ran and what passed. If you
+  flashed hardware, say which board and which protocol; if you could
+  not, say so. Tick "Tested on a ratgdo board" only once that is done.
+- **Type of change**: tick exactly one. The `Type of change` check
+  fails otherwise. It sets the PR's label, which picks its section in
+  the release notes. A PR is a breaking change only when users have to
+  change something in their YAML; requiring a newer ESPHome version
+  alone is not one.
 
 Keep each section short. A couple of sentences per section is
 plenty. Long multi-section essays with bolded sub-headings are

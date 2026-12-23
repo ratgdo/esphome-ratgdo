@@ -12,8 +12,8 @@ ENUM_SPARSE(CommandType, uint16_t,
     (UNKNOWN, 0x000),
     (GET_STATUS, 0x080),
     (STATUS, 0x081),
-    (OBST_1, 0x084), // sent when an obstruction happens?
-    (OBST_2, 0x085), // sent when an obstruction happens?
+    (OBST_1, 0x084), // sent as the beam breaks and as it clears, see beam_received()
+    (OBST_2, 0x085), // follows an OBST_1, always 0
     (GET_BATTERY, 0x09c), // answered by a BATTERY_STATUS
     (BATTERY_STATUS, 0x09d), // byte1 is a BatteryState; also broadcast when it changes
     (TTC_GET_STATE, 0x0a0),
