@@ -23,8 +23,9 @@ template <typename T, typename Door>
 concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction action, const DoorAction command, const DoorAction press, const DoorAction cancelled,
     const DoorState state, const DoorState before, const DoorState in_motion, const DoorPending next, const bool from_opener, const float delta,
     const float position, const uint32_t now_ms, const uint32_t pulses, const uint32_t elapsed_ms, const int8_t dir, const int16_t steps, const bool obstructed, const bool awake, const bool maybe_closed) {
-    // A press that sends nothing: the protocol drops what an earlier press left under way
-    { protocol.door_press_skipped() } -> std::same_as<void>;
+    // A command that sends nothing, as the door already does what it asks (a move to the position the
+    // door is at is a STOP): the protocol drops what an earlier press left under way
+    { protocol.door_press_skipped(command) } -> std::same_as<void>;
     // A new command: the protocol drops the one that has not gone out, tells DoorControl
     // (door_command_removed()) and returns it, or UNKNOWN. What it waits to send again for a command
     // that did go out is dropped too

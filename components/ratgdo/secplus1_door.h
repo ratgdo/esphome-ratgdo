@@ -84,14 +84,13 @@ public:
     void door_action(DoorAction action);
     void light_action(LightAction action);
     void lock_action(LockAction action);
-    // Not called off here: a Stop before CLOSING is confirmed needs the Open's waiting toggle to stop
-    // the door. A Close calls it off (call_off_sequence_()), as does a command that reaches door_action()
+    // set_goal_() and a second Toggle call off the press not sent yet
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
 
     // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
     // here say why this protocol's answer differs
-    // A toggle sequence may still be under way
-    void door_press_skipped();
+    // A press may be out, or the last goal still open
+    void door_press_skipped(DoorAction command) { this->set_goal_(command); }
     // door_action() works out a Close's toggles itself
     static constexpr bool closes_without_sensors() { return true; }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
@@ -187,6 +186,7 @@ protected:
     static constexpr uint8_t GOAL_PRESSES = 3;
     void set_goal_(DoorAction goal);
     void seek_goal_();
+    void position_goal_reached_(DoorState s);
     bool goal_met_(DoorState s) const;
     // A QUERY_DOOR_STATUS response from the opener
     void door_status_received(uint8_t resp);
@@ -221,6 +221,7 @@ protected:
     DoorPress door_press_ { DoorPress::NONE };
     DoorAction goal_ { DoorAction::UNKNOWN }; // what the last command wants, until the door does it
     uint8_t goal_presses_ : 2 { 0 }; // presses the goal may still take
+    bool goal_is_position_ : 1 { false }; // a move to a position, which DoorControl ends with a STOP
     bool press_unreported_ : 1 { false }; // a door press is out, and no report shows yet what it did
 };
 

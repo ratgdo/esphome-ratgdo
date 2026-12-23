@@ -21,7 +21,7 @@ constexpr bool valid = DoorProtocolContract<T, ProbeDoor>;
 // one member again, which hides the valid one; two flags the contract ties together are arguments
 template <bool STOP_FROM_SEND = false, bool REPORTS_SENT = true>
 struct Probe {
-    void door_press_skipped() { }
+    void door_press_skipped(DoorAction) { }
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
     static constexpr bool closes_without_sensors() { return false; }
     static bool press_unanswered(auto&) { return false; }
@@ -97,7 +97,7 @@ REJECTS_MISSING(beam_break);
 REJECTS_MISSING(pin_obstruction_state);
 
 // A hook function with the wrong result
-REJECTS(PressSkippedNotVoid, "door_press_skipped() must return void", bool door_press_skipped() { return false; });
+REJECTS(PressSkippedNotVoid, "door_press_skipped() must return void", bool door_press_skipped(DoorAction) { return false; });
 REJECTS(ClosesWithoutSensorsNotBool, "closes_without_sensors() must return bool", static constexpr int closes_without_sensors() { return 0; });
 REJECTS(UnansweredNotBool, "press_unanswered() must return bool", static int press_unanswered(auto&) { return 0; });
 REJECTS(StateAheadNotState, "door_state_ahead() must return a DoorState", static int door_state_ahead(auto&) { return 0; });
@@ -123,6 +123,8 @@ REJECTS(BeamBreakWrongResult, "beam_break() must return bool", static int beam_b
 REJECTS(PinObstructionStateWrongResult, "pin_obstruction_state() must return ObstructionState", static int pin_obstruction_state(auto&, bool) { return 0; });
 
 // A hook without the arguments DoorControl gives it
+REJECTS(PressSkippedNoCommand, "door_press_skipped() must take the command", void door_press_skipped() { });
+REJECTS(PressSkippedMutableRef, "door_press_skipped() must take the command by value or const reference", void door_press_skipped(DoorAction&) { });
 REJECTS(StateReceivedNoSource, "door_state_received() must take whether the state came from the opener", static DoorState door_state_received(auto&, DoorState) { return DoorState::UNKNOWN; });
 REJECTS(MultiPressNoPress, "multi_press() must take the press as well as the command", static bool multi_press(auto&, DoorAction) { return false; });
 REJECTS(StopPressNoNext, "stop_press_reversed() must take what waits behind the STOP", static bool stop_press_reversed(auto&, DoorState) { return false; });

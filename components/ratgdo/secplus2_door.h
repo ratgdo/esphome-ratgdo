@@ -54,7 +54,7 @@ public:
     // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
     // here say why this protocol's answer differs
     // Nothing is left under way to drop
-    void door_press_skipped() { }
+    void door_press_skipped(DoorAction) { }
     // Some openers ignore a CLOSE then
     static constexpr bool closes_without_sensors() { return false; }
     // A Close can wait in the queue while the door moves: door_press_due() picks the fallback as it

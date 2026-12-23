@@ -57,7 +57,7 @@ public:
     // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
     // here say why this protocol's answer differs
     // Nothing is left under way to drop
-    void door_press_skipped() { }
+    void door_press_skipped(DoorAction) { }
     // With a close output
     bool closes_without_sensors() { return this->has_output_for(DoorAction::CLOSE); }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;

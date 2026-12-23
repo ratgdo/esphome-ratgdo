@@ -261,7 +261,7 @@ void DoorControl<Host>::keep_moving_(DoorPending next)
     } else {
         // Already moving as asked: a queued Security+ 1.0 toggle would turn it
         protocol_t<Host>::correction_dir_set(*this->host_(), next);
-        this->sends_nothing_();
+        this->sends_nothing_(next == DoorPending::OPEN ? DoorAction::OPEN : DoorAction::CLOSE);
     }
 }
 
@@ -471,7 +471,7 @@ void DoorControl<Host>::door_stop()
         if (!cancelled) {
             ESP_LOGW(TAG, "The door is not moving.");
         }
-        this->sends_nothing_();
+        this->sends_nothing_(DoorAction::STOP);
         return; // the Stop only calls off what was unsent
     }
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION); // its STOP would restart the door
@@ -613,7 +613,7 @@ void DoorControl<Host>::door_move_to_position(float position)
         // There, or so near that its STOP would go out before the opener has taken the move, and the door
         // would run to the end
         ESP_LOGD(TAG, "Door is already at position %.2f", position);
-        this->sends_nothing_();
+        this->sends_nothing_(DoorAction::STOP);
         return;
     }
 

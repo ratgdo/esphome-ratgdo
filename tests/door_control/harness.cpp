@@ -39,7 +39,6 @@
 #include "esphome/core/log.h"
 #include "esphome/core/preferences.h"
 
-#include "callbacks.h"
 #include "door_control.h"
 #include "door_protocol.h"
 #include "encoder_input.h"
@@ -116,7 +115,6 @@ namespace ratgdo {
 
     void log_observer_overflow() { event("log E observer overflow"); }
     void log_multiple_subscribers() { event("log E multiple subscribers"); }
-    void log_once_callbacks_overflow(uint8_t max) { event("log E once callbacks overflow (max %u)", max); }
 
     ESPHOME_LOG_TAG(TAG, "ratgdo");
 
@@ -125,7 +123,7 @@ namespace ratgdo {
             TIMEOUT_DOOR_QUERY_STATE = 100,
             TIMEOUT_DOOR_ACTION,
             TIMEOUT_MOVE_TO_POSITION,
-            TIMEOUT_DOOR_STATE_EXPIRY,
+            TIMEOUT_PRESS_REPORT,
             TIMEOUT_DOOR_MOVING_EXPIRY,
             TIMEOUT_ENCODER_STOPPED,
             TIMEOUT_DOOR_PENDING_EXPIRY,
@@ -154,8 +152,8 @@ namespace ratgdo {
             return "door_action";
         case TIMEOUT_MOVE_TO_POSITION:
             return "move_to_position";
-        case TIMEOUT_DOOR_STATE_EXPIRY:
-            return "door_state_expiry";
+        case TIMEOUT_PRESS_REPORT:
+            return "press_report";
         case TIMEOUT_DOOR_MOVING_EXPIRY:
             return "door_moving_expiry";
         case TIMEOUT_DOOR_CONFIRM_STATE:

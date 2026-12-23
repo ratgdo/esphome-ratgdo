@@ -56,7 +56,7 @@ void Secplus1Door<Host>::seek_goal_()
         return;
     }
     // The first of the two reports that confirm a state counts, as the presses must keep up
-    const DoorState s = this->host_()->maybe_door_state == DoorState::UNKNOWN ? this->host_()->door_state : this->host_()->maybe_door_state;
+    const DoorState s = this->host_()->maybe_door_state;
     if (s == DoorState::UNKNOWN || this->goal_presses_ == 0 || this->goal_met_(s)) {
         // Over: a door that turns around later does so by itself, off an obstruction
         this->goal_ = DoorAction::UNKNOWN;
@@ -73,6 +73,21 @@ void Secplus1Door<Host>::seek_goal_()
 }
 
 template <typename Host>
+void Secplus1Door<Host>::position_goal_reached_(DoorState s)
+{
+    if (!this->goal_is_position_ || this->goal_ != DoorAction::UNKNOWN) {
+        return;
+    }
+    this->goal_is_position_ = false;
+    // DoorControl timed the move's STOP from the first press. After another one, that press went the
+    // wrong way and its timer is gone: time it from here
+    if (this->goal_presses_ < GOAL_PRESSES - 1 && state_moving(s)) {
+        this->parent_()->flags_.move_to_position = true;
+        this->parent_()->door_sent_(s == DoorState::OPENING ? DoorAction::OPEN : DoorAction::CLOSE);
+    }
+}
+
+template <typename Host>
 void Secplus1Door<Host>::set_goal_(DoorAction goal)
 {
     // The last command wins: it calls off a press not sent yet, which toggle_door() sends after all if
@@ -82,19 +97,11 @@ void Secplus1Door<Host>::set_goal_(DoorAction goal)
     }
     this->goal_ = goal;
     this->goal_presses_ = GOAL_PRESSES;
+    this->goal_is_position_ = this->parent_()->flags_.move_to_position;
     // What a press already out did is not known yet: its report decides, or the end of the wait for it
     if (!this->press_unreported_) {
         this->seek_goal_();
     }
-}
-
-template <typename Host>
-void Secplus1Door<Host>::door_press_skipped()
-{
-    // At rest only a Stop is skipped, or a move to the position the door is at
-    const DoorState s = this->host_()->door_state;
-    this->set_goal_(s == DoorState::OPENING ? DoorAction::OPEN : s == DoorState::CLOSING ? DoorAction::CLOSE
-                                                                                         : DoorAction::STOP);
 }
 
 template <typename Host>
@@ -106,6 +113,7 @@ void Secplus1Door<Host>::door_action(DoorAction action)
         return;
     }
     this->goal_ = DoorAction::UNKNOWN;
+    this->goal_is_position_ = false;
     if (this->door_press_ == DoorPress::TOGGLE) {
         this->door_press_ = DoorPress::CANCELLED; // a second Toggle only calls off the first
         return;
@@ -212,19 +220,14 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
     if (changed) {
         this->press_unreported_ = false;
     }
-    if (!this->host_()->flags_.is_0x37_panel && changed) {
-        this->host_()->maybe_door_state = door_state;
+    if (!this->confirm_(door_state, this->host_()->maybe_door_state, false)) {
         ESP_LOG1(TAG, "Door maybe %s, awaiting confirm", LOG_STR_ARG(DoorState_to_string(door_state)));
     } else {
-        this->host_()->maybe_door_state = door_state;
         this->host_()->door_state = door_state;
-        if (state_at_rest(this->host_()->door_state)) {
-            // Not on a report from before the press, whose answer the polls have to bring in
-            this->set_door_moving(this->press_unreported_);
-        } else if (state_moving(this->host_()->door_state)) {
-            this->set_door_moving(true);
-        }
+        // Not off on a report from before the press, whose answer the polls have to bring in
+        this->set_door_moving(state_moving(door_state) || this->press_unreported_);
         this->parent_()->received(door_state);
+        this->position_goal_reached_(door_state);
     }
     if (changed) {
         this->seek_goal_();
@@ -312,7 +315,7 @@ void Secplus1Door<Host>::on_send(CommandType cmd)
     if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
         this->door_press_ = DoorPress::NONE;
         this->press_unreported_ = true;
-        this->parent_()->set_timeout(TIMEOUT_DOOR_STATE_EXPIRY, PRESS_REPORT_WAIT_MS, [this]() {
+        this->parent_()->set_timeout(TIMEOUT_PRESS_REPORT, PRESS_REPORT_WAIT_MS, [this]() {
             // The press did nothing, or its reports were lost. A command that waited for them goes ahead;
             // one whose own press it was does not press again
             if (this->press_unreported_) {

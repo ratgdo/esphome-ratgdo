@@ -129,7 +129,7 @@ protected:
     };
     CalledOff supersede_unsent_();
     // A press that sends nothing: the protocol drops what an earlier press left under way
-    void sends_nothing_() { this->host_()->protocol_.door_press_skipped(); }
+    void sends_nothing_(DoorAction command) { this->host_()->protocol_.door_press_skipped(command); }
     void query_status_unless_at_(DoorState end, float after_s);
     // Calls off query_status_unless_at_()'s read
     void cancel_status_read_();
