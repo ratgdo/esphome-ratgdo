@@ -387,6 +387,22 @@ def test_a_correction_due_while_the_wall_button_is_held_is_ignored(
     assert wired_dc.pins(m) == [], wired_dc.trace(m)
 
 
+def test_a_correction_refused_while_the_wall_button_is_held_stays_refused(
+    wired_dc: Door,
+) -> None:
+    """As above, with the door still on its way up once the button is released: no press goes out then
+    either."""
+    wired_dc.calibrated(at=30)
+    wired_dc.close()
+    read(wired_dc, True, PRESS_MS + PRESS_RELEASE_MS + 100)
+    m = wired_dc.mark()
+    wired_dc.steps(10, +1, 150)
+    read(wired_dc, False, 100)
+    wired_dc.steps(20, +1, 150).wait(6000)
+    assert wired_dc.actions(m) == [], wired_dc.trace(m)
+    assert wired_dc.pins(m) == [], wired_dc.trace(m)
+
+
 def test_a_stop_while_the_wall_button_is_held_calls_off_a_close_behind_a_sent_stop(
     wired: Door,
 ) -> None:
