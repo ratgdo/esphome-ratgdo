@@ -372,8 +372,8 @@ gets wrong goes in the test file where it belongs, written as
 the behaviour wanted and marked `@known_bug(...)` (a strict
 expected failure, from `door.py`), in a tests-only PR ahead of
 the fix; the fix then removes only the marker of each test it
-makes pass. In `test_secplus1_last_command.py`, which combines openers and
-commands, the cases main gets wrong are the lines of
+makes pass. A test that main gets wrong only in some cases is marked
+`@some_known_bugs(...)`: those cases are the lines of
 `secplus1_known_bugs.txt`, and the fix removes lines there.
 
 Model a real door in those tests and in bench plans, not a
