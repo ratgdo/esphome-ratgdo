@@ -605,27 +605,26 @@ void DoorControl<Host>::door_move_to_position(float position)
     // Moving, or a STOP on its way: stop first, then move. An unanswered press the same way goes out
     // again instead
     const float delta = position - *this->host_()->door_position;
-    const DoorState way = delta > 0 ? DoorState::OPENING : (delta < 0 ? DoorState::CLOSING : DoorState::STOPPED);
     const DoorState state = this->effective_state_();
     const float operation_time = this->move_ms_(delta);
     // There, or so near that its STOP would go out before the opener has taken the move, and the door
-    // would run to the end
-    const bool there = operation_time < MIN_POSITION_MOVE_MS;
-    const bool again = !there && state != *this->host_()->door_state && state == way;
+    // would run to the end. 0 with a way to go: no duration is known
+    const bool there = delta == 0 || (operation_time > 0 && operation_time < MIN_POSITION_MOVE_MS);
+    const bool again = !there && state != *this->host_()->door_state && state == (delta > 0 ? DoorState::OPENING : DoorState::CLOSING);
     if ((this->moving_(state) && !again) || this->host_()->door_pending_ != DoorPending::NONE) {
         this->host_()->door_pending_position_ = position;
         this->stop_then_(DoorPending::POSITION);
         return;
     }
 
-    if (delta != 0 && operation_time == 0) {
-        ESP_LOGW(TAG, "I don't know duration, ignoring move to position");
-        return;
-    }
-
     if (there) {
         ESP_LOGD(TAG, "Door is already at position %.2f", position);
         this->sends_nothing_();
+        return;
+    }
+
+    if (operation_time == 0) {
+        ESP_LOGW(TAG, "I don't know duration, ignoring move to position");
         return;
     }
 

@@ -584,6 +584,18 @@ def test_position_move_of_a_closing_door_does_not_close_it_with_the_beam_blocked
     assert opener.state != "CLOSING", sp1.trace(opener.mark)
 
 
+def test_position_move_with_no_duration_known_leaves_the_last_command(
+    sp1: Door, model
+) -> None:
+    """It is ignored, so it does not stop the door the Open has just started."""
+    opener = _opener(sp1, model, "stopped-going-down")
+    sp1.open()
+    opener.run(300)
+    sp1.position(0.8)
+    opener.ends("OPEN")
+    assert opener.presses == 1, sp1.trace(opener.mark)
+
+
 def test_position_move_to_where_an_opening_door_still_is_lets_it_open_with_the_beam_blocked(
     sp1: Door, model
 ) -> None:
