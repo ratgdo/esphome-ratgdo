@@ -78,7 +78,6 @@ protected:
     bool discrete_controls_ { false };
 
     // Pointers (4-byte aligned)
-    InternalGPIOPin* rx_pin_;
     InternalGPIOPin* tx_pin_;
     InternalGPIOPin* discrete_open_pin_ { nullptr };
     InternalGPIOPin* discrete_close_pin_ { nullptr };

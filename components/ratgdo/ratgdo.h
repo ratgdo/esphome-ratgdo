@@ -481,6 +481,9 @@ protected:
 #ifdef PROTOCOL_SECPLUSV1
     uint16_t obstruction_opener_ms_ { 0 }; // when the opener's last 0x39 answer came (here to fill padding)
 #endif
+#ifdef PROTOCOL_DRYCONTACT
+    uint16_t wall_button_ms_ { 0 }; // when the wall button's read last changed (here to fill padding)
+#endif
 #ifdef RATGDO_USE_ENCODER
     // DoorEncoder's, with encoder_ and encoder_motion_onset_ms_: a member in DoorEncoder or DoorControl costs
     // flash in every call, as their this pointer is then no longer the component's

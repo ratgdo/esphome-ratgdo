@@ -11,17 +11,15 @@ namespace esphome::ratgdo::dry_contact {
 
 ESPHOME_LOG_TAG(TAG, "ratgdo_dry_contact");
 
-void DryContact::setup(RATGDOComponent* ratgdo, InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
+void DryContact::setup(RATGDOComponent* ratgdo, InternalGPIOPin*, InternalGPIOPin* tx_pin)
 {
     this->ratgdo_ = ratgdo;
-    this->rx_pin_ = rx_pin;
     this->tx_pin_ = tx_pin;
 }
 
 void DryContact::loop()
 {
-    // The receive transistor inverts the control line: high while a button shorts it
-    this->set_wall_button(this->rx_pin_->digital_read());
+    this->read_wall_button();
 }
 
 void DryContact::dump_config()

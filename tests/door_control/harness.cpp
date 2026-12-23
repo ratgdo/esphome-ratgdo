@@ -34,6 +34,7 @@
 #include <utility>
 #include <vector>
 
+#include "esphome/core/gpio.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
@@ -593,6 +594,12 @@ namespace ratgdo {
         DoorPending door_pending_ { DoorPending::NONE };
 #ifdef PROTOCOL_SECPLUSV1
         uint16_t obstruction_opener_ms_ { 0 };
+#endif
+#ifdef PROTOCOL_DRYCONTACT
+        uint16_t wall_button_ms_ { 0 };
+        // The receive pin on the control line, read by read_wall_button()
+        esphome::InternalGPIOPin control_line_ { };
+        esphome::InternalGPIOPin* input_gdo_pin_ { &control_line_ };
 #endif
         float door_pending_position_ { 0 };
         uint16_t position_sync_remaining_ { 0 };
@@ -1343,7 +1350,11 @@ void dc_sp2_command(FakeHost* h, int type, int nibble, int byte1, int byte2)
 // The limit switch inputs, as RATGDOComponent passes them on
 void dc_dry_open_limit(FakeHost* h, int state) { h->protocol_.set_open_limit(state); }
 void dc_dry_close_limit(FakeHost* h, int state) { h->protocol_.set_close_limit(state); }
-void dc_dry_wall_button(FakeHost* h, int state) { h->protocol_.set_wall_button(state); }
+void dc_dry_wall_button(FakeHost* h, int state)
+{
+    h->control_line_.set_level(state);
+    h->protocol_.read_wall_button();
+}
 // The optional discrete open and close outputs
 void dc_dry_discrete_pins(FakeHost* h, int controls)
 {

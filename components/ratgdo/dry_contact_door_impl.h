@@ -28,16 +28,25 @@ void DryContactDoor<Host>::set_limit_(bool open, bool state)
 }
 
 template <typename Host>
+void DryContactDoor<Host>::read_wall_button()
+{
+    // The receive transistor inverts the control line: high while a button shorts it
+    this->set_wall_button(this->parent_()->input_gdo_pin_->digital_read());
+}
+
+template <typename Host>
 void DryContactDoor<Host>::set_wall_button(bool state)
 {
-    const uint32_t now = millis();
+    auto* parent = this->parent_();
+    const uint16_t now = static_cast<uint16_t>(millis());
     // ratgdo's own press shorts the same line: the wait starts once its release gap ends
     if (this->pressed_ != DoorAction::UNKNOWN || state != this->wall_button_read_) {
         this->wall_button_read_ = state;
-        this->wall_button_changed_ = now;
+        parent->wall_button_ms_ = now;
         return;
     }
-    if (state == this->wall_button_ || now - this->wall_button_changed_ < WALL_BUTTON_DEBOUNCE_MS) {
+    // Its age wraps in 16 bits after 65 s; a changed read is reported WALL_BUTTON_DEBOUNCE_MS later, long before
+    if (state == this->wall_button_ || static_cast<uint16_t>(now - parent->wall_button_ms_) < WALL_BUTTON_DEBOUNCE_MS) {
         return;
     }
     this->wall_button_ = state;

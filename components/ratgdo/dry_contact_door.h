@@ -46,8 +46,10 @@ public:
     void set_open_limit(bool state) { this->set_limit_(true, state); }
     void set_close_limit(bool state) { this->set_limit_(false, state); }
     void send_door_state();
-    // Each loop's read of the wall button on the control line: reports it once debounced; it changes
+    // Each loop: reads the wall button on the control line and reports it once debounced; it changes
     // no door state and sends nothing
+    void read_wall_button();
+    // One read of the wall button (read_wall_button()), its time kept in the parent's wall_button_ms_
     void set_wall_button(bool state);
     // Against the learned pulse rate, see dry_contact_door_impl.h
     bool beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake);
@@ -289,7 +291,6 @@ protected:
     float pulse_sum_ { 0 };
     float low_sum_ { 0 }; // of the beam break checks since the latest run of them began
     uint32_t low_history_ { 0 }; // one bit per recent closing check, set for a beam break
-    uint32_t wall_button_changed_ { 0 }; // when the wall button's read last changed
     uint16_t low_checks_ { 0 };
     // How much longer a beam break reported while closing holds (opener_reversed_()); 0: none does
     uint16_t hold_left_ms_ { 0 };
