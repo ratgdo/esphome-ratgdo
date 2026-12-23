@@ -219,6 +219,8 @@ protected:
     } light_ { };
     DoorPress door_press_ { DoorPress::NONE };
     DoorAction goal_ { DoorAction::UNKNOWN }; // what the last command wants, until the door does it
+    DoorState last_move_ { DoorState::UNKNOWN }; // OPENING or CLOSING, whichever was reported last
+    bool goal_pressed_ : 1 { false }; // a press went out since the goal was set
     uint8_t goal_presses_ : 2 { 0 }; // presses the goal may still take
     bool goal_is_position_ : 1 { false }; // a move to a position, which DoorControl ends with a STOP
     bool press_unreported_ : 1 { false }; // a door press is out, and no report shows yet what it did

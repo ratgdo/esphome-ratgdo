@@ -14,6 +14,7 @@ import pytest
 from .door import Door, known_bug
 from .test_secplus1_emulated_close import FULL, SETTLED, FakeOpener
 from .test_secplus1_open_then_close import (
+    POLL_MS,
     TRAVEL_MS,
     HeldPressOpener,
     ReversingOpener,
@@ -220,6 +221,40 @@ def test_door_that_turns_around_before_closing_is_reported_is_left_alone(
     opener.run(3 * TRAVEL_MS)
     assert (opener.state, sp1.state) == ("OPEN", "OPEN"), sp1.trace(opener.mark)
     assert opener.presses == 1, sp1.trace(opener.mark)
+
+
+@pytest.mark.parametrize("hit_after", [100, 200])
+def test_door_stopped_going_up_that_turns_around_is_left_alone(
+    sp1: Door, model, hit_after: int
+) -> None:
+    """It was seen opening, so the press sent it down: an OPENING that follows is a reversal."""
+    opener = _opener(sp1, model, "closed")
+    sp1.open()
+    opener.run(4000)
+    sp1.stop()
+    opener.run(2000)
+    opener.expect("STOPPED", "STOPPED", presses=2)
+    sp1.close()
+    opener.run(hit_after)
+    opener.expect("CLOSING", "STOPPED", presses=3)
+    opener.direction = 1
+    opener.run(3 * TRAVEL_MS)
+    assert (opener.state, sp1.state) == ("OPEN", "OPEN"), sp1.trace(opener.mark)
+    assert opener.presses == 3, sp1.trace(opener.mark)
+
+
+@pytest.mark.parametrize("after", range(20, 500, 20))
+def test_door_someone_stops_during_a_close_stays_stopped(sp1: Door, after: int) -> None:
+    """The first press opens this door, and its second one waits for the release. A wall press
+    that stops the door in that time wins."""
+    opener = _opener(sp1, ToggleOpener, "stopped-going-down")
+    sp1.close()
+    opener.run(POLL_MS)
+    opener.expect("OPENING", "STOPPED", presses=1)
+    opener.run(after)
+    opener._toggle(sp1.now)
+    opener.run(3 * TRAVEL_MS)
+    assert (opener.state, sp1.state) == ("STOPPED", "STOPPED"), sp1.trace(opener.mark)
 
 
 def test_close_is_not_tried_again_with_the_beam_blocked(sp1: Door, model) -> None:

@@ -68,12 +68,12 @@ void Secplus1Door<Host>::seek_goal_()
     if (this->door_press_ == DoorPress::QUEUED) {
         return; // the goal's press has not gone out yet
     }
-    if (s == DoorState::OPEN || s == DoorState::CLOSED) {
-        // From an end there is only one way to go: a door that then moves the other way turned around
-        // by itself, so no more presses
+    if (s == DoorState::OPEN || s == DoorState::CLOSED || (s == DoorState::STOPPED && this->last_move_ == (this->goal_ == DoorAction::CLOSE ? DoorState::OPENING : DoorState::CLOSING))) {
+        // This press can only send the door the way asked, as from an end or back from where it came: one
+        // that then moves the other way turned around by itself, so no more presses
         this->goal_presses_ = 0;
-        this->goal_is_position_ = false;
-    } else if (this->goal_ == DoorAction::CLOSE && this->goal_presses_ != GOAL_PRESSES && *this->parent_()->obstruction_state == ObstructionState::OBSTRUCTED) {
+        this->goal_is_position_ &= this->goal_pressed_; // DoorControl timed the first press right
+    } else if (this->goal_ == DoorAction::CLOSE && this->goal_pressed_ && *this->parent_()->obstruction_state == ObstructionState::OBSTRUCTED) {
         // It may have reversed off what blocks the beam
         ESP_LOGW(TAG, "Obstructed, not closing the door again");
         this->goal_ = DoorAction::UNKNOWN;
@@ -109,6 +109,7 @@ void Secplus1Door<Host>::set_goal_(DoorAction goal)
     }
     this->goal_ = goal;
     this->goal_presses_ = GOAL_PRESSES;
+    this->goal_pressed_ = false;
     this->goal_is_position_ = this->parent_()->flags_.move_to_position;
     // What a press already out did is not known yet: its report decides, or the end of the wait for it
     if (!this->press_unreported_) {
@@ -229,7 +230,17 @@ void Secplus1Door<Host>::door_status_received(uint8_t resp)
 
     const bool changed = this->host_()->maybe_door_state != door_state;
     if (changed) {
+        if (this->goal_pressed_ && !this->press_unreported_) {
+            // Not from a press of ratgdo's: someone at the wall, or the door itself. Leave it to them
+            this->goal_presses_ = 0;
+            if (this->goal_ != DoorAction::UNKNOWN && this->door_press_ == DoorPress::QUEUED) {
+                this->door_press_ = DoorPress::CANCELLED;
+            }
+        }
         this->press_unreported_ = false;
+        if (state_moving(door_state)) {
+            this->last_move_ = door_state;
+        }
     }
     if (!this->confirm_(door_state, this->host_()->maybe_door_state, false)) {
         ESP_LOG1(TAG, "Door maybe %s, awaiting confirm", LOG_STR_ARG(DoorState_to_string(door_state)));
@@ -326,6 +337,7 @@ void Secplus1Door<Host>::on_send(CommandType cmd)
     if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
         this->door_press_ = DoorPress::NONE;
         this->press_unreported_ = true;
+        this->goal_pressed_ = true;
         this->parent_()->set_timeout(TIMEOUT_PRESS_REPORT, PRESS_REPORT_WAIT_MS, [this]() {
             // The press did nothing, or its reports were lost. A command that waited for them goes ahead;
             // one whose own press it was does not press again
