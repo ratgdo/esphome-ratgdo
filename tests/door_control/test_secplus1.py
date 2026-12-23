@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from .door import SECPLUS1_STATUS, Door, known_bug
+from .door import SECPLUS1_STATUS, Door
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -453,7 +453,7 @@ def test_wall_panel_startup_holds_off_emulation(sp1: Door) -> None:
     """A panel powering up sends 0x31 bytes; the search then stops without emulating."""
     m = sp1.mark()
     sp1.start_wall_panel_search().wait(9000).rx(0x31, 0x31)
-    assert sp1.logs("wall panel is starting", m)
+    assert sp1.logs("Wall panel detected", m)
     sp1.wait(60000)
     assert not sp1.timer_pending("wall_panel_emulation")
     assert not sp1.emulating
@@ -836,43 +836,262 @@ def test_light_status_is_published_after_boot(sp1: Door) -> None:
     assert sp1.reports(m, "light") == ["light ON"]
 
 
+# Polls that ratgdo did not send, enough to tell of a late panel
+LATE_PANEL_POLLS = 5
+
 # What the opener answers each poll with: door closed, beam clear, light on
 OPENER_ANSWERS = {"38": 0x05, "39": 0x00, "3A": 0x5C}
 
 
-def _bus(sp1: Door, ms: int, panel: bool) -> Door:
+def _answer(sp1: Door, mark: int, answers: dict[str, int] = OPENER_ANSWERS) -> None:
+    """Read back what ratgdo sent since mark, with the opener's answers."""
+    for byte in sp1.sent(mark):
+        sp1.rx(int(byte, 16), answers.get(byte, 0))
+
+
+def _bus(
+    sp1: Door, ms: int, panel: bool, answers: dict[str, int] = OPENER_ANSWERS
+) -> Door:
     """Run the bus for `ms`: ratgdo hears each of its own polls with the opener's answer, as on the
     one-wire line, and a standard (889LM style) panel, when on, polls 38, 3A, 39 in between."""
-    panel_polls = ["38", "3A", "39"]
-
-    def echo() -> None:
-        m = sp1.mark()
-        sp1.wait(125)
-        for b in sp1.sent(m):
-            sp1.rx(int(b, 16), OPENER_ANSWERS.get(b, 0))
-
     for i in range(ms // 250):
-        echo()
+        m = sp1.mark()
+        _answer(sp1.wait(125), m, answers)
         if panel:
-            poll = panel_polls[i % 3]
-            sp1.rx(int(poll, 16), OPENER_ANSWERS[poll])
-        echo()
+            poll = EMULATION_POLLS[i % 3]
+            sp1.rx(int(poll, 16), answers[poll])
+        m = sp1.mark()
+        _answer(sp1.wait(125), m, answers)
     return sp1
 
 
-@known_bug("a panel that boots after emulation started is ignored (#235, #272, #311)")
-def test_wall_panel_booting_after_the_search_stops_emulation(sp1: Door) -> None:
-    """Power comes back to the whole garage and the 889LM takes longer than ratgdo's 35 s search to
-    boot, so ratgdo is emulating when the panel starts polling. Its polls, more than ratgdo sends,
-    show a panel is there: emulation stops and stays off."""
+def _emulating(sp1: Door) -> None:
+    """No panel in the 35 s search: ratgdo emulates one, its startup burst sent."""
     sp1.start_wall_panel_search().wait(36000)
     _bus(sp1, 8000, panel=False)
+
+
+def test_wall_panel_booting_after_the_search_stops_emulation(sp1: Door) -> None:
+    """Power comes back to the whole garage and the 889LM takes longer than ratgdo's 35 s search to
+    boot, so ratgdo is emulating when the panel starts polling. Its polls, which ratgdo did
+    not send, show a panel is there: emulation stops and stays off."""
+    _emulating(sp1)
     assert sp1.emulating
     _bus(sp1, 5000, panel=True)
     m = sp1.mark()
     _bus(sp1, 60000, panel=True)
     assert not sp1.emulating
     assert sp1.sent(m) == [], sp1.trace(m)
+
+
+def test_late_wall_panel_leaves_the_shown_states_alone(sp1: Door) -> None:
+    """Handing over to the panel is internal: the door and light keep what they show."""
+    _emulating(sp1)
+    m = sp1.mark()
+    _bus(sp1, 10000, panel=True)
+    assert not sp1.emulating
+    assert sp1.reports(m, "door") == [], sp1.trace(m)
+    assert set(sp1.reports(m, "light")) == {"light ON"}, sp1.trace(m)
+
+
+def test_late_wall_panel_is_noticed_through_collisions(sp1: Door) -> None:
+    """Every third of ratgdo's polls collides with one of the panel's, and both are lost."""
+    _emulating(sp1)
+    for _ in range(8):
+        _bus(sp1.wait(250), 500, panel=True)
+    assert not sp1.emulating
+
+
+def test_late_0x37_wall_panel_stops_emulation(sp1: Door) -> None:
+    """ratgdo never sends 0x37 itself: every one is the panel's."""
+    _emulating(sp1)
+    for _ in range(12):
+        _bus(sp1, 250, panel=False)
+        sp1.rx(0x37, 0x00)
+    assert not sp1.emulating
+
+
+def test_emulation_goes_on_with_no_wall_panel(sp1: Door) -> None:
+    """ratgdo's own polls read back, and the ones a door command adds, are not a panel's."""
+    sp1.start_wall_panel_search().wait(36000)
+    _bus(sp1, 20000, panel=False)
+    sp1.toggle()
+    _bus(sp1, 20000, panel=False)
+    assert sp1.emulating
+
+
+def test_a_few_stray_polls_keep_emulation_going(sp1: Door) -> None:
+    """One noise byte read as a poll every second for a minute is no panel."""
+    sp1.start_wall_panel_search().wait(36000)
+    for _ in range(60):
+        _bus(sp1, 1000, panel=False)
+        sp1.rx(0x39, 0x00)
+    assert sp1.emulating
+
+
+@pytest.mark.parametrize("before_slot", range(0, 250, 10))
+def test_stray_0x37_before_a_slot_keeps_emulation_going(
+    sp1: Door, before_slot: int
+) -> None:
+    """The door moves, and a stray 0x37 comes once a second, just before a poll goes out; what ratgdo
+    sent since is read back after that. Its own polls ask for the door status, so it sends no query
+    for the 0x37."""
+    answers = OPENER_ANSWERS | {"38": SECPLUS1_STATUS["OPENING"]}
+
+    sp1.start_wall_panel_search().wait(36000)
+    _bus(sp1, 8000, panel=False, answers=answers)
+    sp1.wait(250 - before_slot)
+    for _ in range(20):
+        mark = sp1.mark()
+        sp1.rx(0x37, 0x00)
+        _answer(sp1.wait(before_slot), mark, answers)
+        _bus(sp1, 750, panel=False, answers=answers)
+        sp1.wait(250 - before_slot)
+    assert sp1.emulating
+
+
+def test_a_lock_press_goes_out_in_its_slot_after_a_stray_0x37(sp1: Door) -> None:
+    _emulating(sp1)
+    sp1.toggle_lock()
+    m = sp1.mark()
+    sp1.rx(0x37, 0x00)
+    assert sp1.sent(m) == [], sp1.trace(m)
+    sp1.wait(250)
+    assert sp1.sent(m) == ["34"], sp1.trace(m)
+
+
+# Each poll on the wire, with the opener's answer
+ANSWERED = {poll: f"{poll}{answer:02X}" for poll, answer in OPENER_ANSWERS.items()}
+
+
+def _esp8266_bus(sp1_echo: Door, ms: int, panel: list[str]) -> None:
+    """Each byte goes through the ESP8266's packet reader: ratgdo's own with the opener's answer, then
+    the panel's next poll."""
+    for i in range(ms // 250):
+        m = sp1_echo.mark()
+        sp1_echo.wait(250)
+        for byte in sp1_echo.sent(m):
+            sp1_echo.expect_echo(int(byte, 16))
+            sp1_echo.uart(*bytes.fromhex(ANSWERED.get(byte, byte)))
+        for poll in panel[i % 3 : i % 3 + 1]:
+            sp1_echo.uart(int(poll, 16), OPENER_ANSWERS[poll])
+        while packet := sp1_echo.read():
+            sp1_echo.rx(*bytes.fromhex(packet.replace(".", "")))
+
+
+@pytest.mark.parametrize("first", range(3))
+def test_an_esp8266_notices_a_late_panel_too(sp1_echo: Door, first: int) -> None:
+    """It drops the echoes of ratgdo's presses, but reads its polls back like an ESP32. The panel's
+    polls can be the same as ratgdo's in each slot."""
+    sp1_echo.start_wall_panel_search().wait(36000)
+    _esp8266_bus(sp1_echo, 20000, panel=[])
+    assert sp1_echo.emulating
+    _esp8266_bus(
+        sp1_echo, 5000, panel=EMULATION_POLLS[first:] + EMULATION_POLLS[:first]
+    )
+    assert not sp1_echo.emulating
+
+
+def test_polls_from_before_a_sync_do_not_count(sp1: Door) -> None:
+    _emulating(sp1)
+    for _ in range(LATE_PANEL_POLLS - 1):
+        sp1.rx(0x39, 0x00)
+    sp1.start_wall_panel_search().wait(36000)
+    sp1.rx(0x39, 0x00)
+    assert sp1.emulating
+
+
+def test_an_echo_is_ratgdos_own_after_a_cancelled_press(sp1: Door) -> None:
+    """The cancelled press is dropped between a poll and its echo."""
+    _emulating(sp1)
+    for _ in range(12):
+        m = sp1.mark()
+        sp1.wait(250)
+        polls = sp1.sent(m)
+        sp1.light("TOGGLE").light("TOGGLE").run(1)
+        assert sp1.sent(m) == polls, sp1.trace(m)
+        _answer(sp1, m)
+    assert sp1.emulating
+
+
+def test_open_and_stop_go_out_after_a_late_panel_took_over(sp1: Door) -> None:
+    """The door state stays known through the handover."""
+    _emulating(sp1)
+    for _ in range(LATE_PANEL_POLLS):
+        sp1.rx(0x37, 0x00)
+    assert not sp1.emulating
+    m = sp1.mark()
+    sp1.open().run(1000)
+    sp1.opener("OPENING")
+    sp1.stop().run(1000)
+    assert sp1.sent(m).count("30") == 2, sp1.trace(m)
+
+
+# A wall panel that disappears has a wiring problem: ratgdo never takes over from it
+
+
+def _panel_from_boot(sp1: Door) -> None:
+    sp1.start_wall_panel_search()
+    _bus(sp1, 6000, panel=True)
+
+
+def _panel_starting(sp1: Door) -> None:
+    sp1.start_wall_panel_search().wait(5000).rx(0x31, 0x00)
+
+
+def _late_panel(sp1: Door) -> None:
+    _emulating(sp1)
+    _bus(sp1, 6000, panel=True)
+
+
+@pytest.mark.parametrize("see_panel", [_panel_from_boot, _panel_starting, _late_panel])
+def test_no_emulation_after_the_panel_goes_silent(
+    sp1: Door, see_panel: Callable[[Door], None]
+) -> None:
+    """Nor does a Sync start it."""
+    see_panel(sp1)
+    m = sp1.mark()
+    sp1.wait(120000)
+    assert not sp1.emulating
+    sp1.start_wall_panel_search().wait(120000)
+    assert not sp1.emulating
+    assert sp1.sent(m) == [], sp1.trace(m)
+
+
+def test_sync_reads_the_states_again_from_the_panel(sp1: Door) -> None:
+    _late_panel(sp1)
+    sp1.start_wall_panel_search()
+    _bus(sp1, 2000, panel=True)
+    m = sp1.mark()
+    sp1.open().run(1000)
+    assert "30" in sp1.sent(m), sp1.trace(m)
+
+
+def test_ratgdos_own_presses_in_the_search_are_no_panel(sp1: Door) -> None:
+    """The ESP32 reads its own press, release and status query back, answered by the opener."""
+    sp1.start_wall_panel_search()
+    m = sp1.mark()
+    for _ in range(2):
+        sp1.toggle()
+        for _ in range(20):
+            n = sp1.mark()
+            _answer(sp1.run(100), n)
+    assert {"30", "31", "38"} <= set(sp1.sent(m)), sp1.trace(m)
+    sp1.wait(36000)
+    assert sp1.emulating
+
+
+def test_forced_emulation_ignores_a_start_byte(sp1_forced: Door) -> None:
+    """0x31, what a panel sends as it starts, is read after boot but before the first Sync."""
+    sp1_forced.rx(0x31, 0x00).start_wall_panel_search().wait(4000)
+    assert sp1_forced.emulating
+
+
+def test_forced_emulation_ignores_other_polls(sp1_forced: Door) -> None:
+    """force_emulate says there is no wall panel."""
+    sp1_forced.start_wall_panel_search().wait(4000)
+    _bus(sp1_forced, 10000, panel=True)
+    assert sp1_forced.emulating
 
 
 def _obstruction_polls(sp1: Door, mark: int) -> list[int]:
