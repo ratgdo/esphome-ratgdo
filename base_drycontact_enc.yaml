@@ -60,6 +60,11 @@ binary_sensor:
     id: ${id_prefix}_obstruction
     name: "Obstruction"
     device_class: problem
+  - platform: ratgdo
+    type: button
+    id: ${id_prefix}_button
+    name: "Button"
+    entity_category: diagnostic
 
 number:
   - platform: ratgdo
