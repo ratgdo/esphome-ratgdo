@@ -561,3 +561,24 @@ def test_a_close_refused_at_rest_does_not_close_a_later_open_with_an_encoder(
     wired_dc.steps(10, +1, 150).wait(6000)
     assert wired_dc.actions(m) == [], wired_dc.trace(m)
     assert wired_dc.pins(m) == [], wired_dc.trace(m)
+
+
+@pytest.mark.parametrize(
+    "direction",
+    [pytest.param(-1, id="turned"), pytest.param(+1, id="same-way")],
+)
+def test_a_stop_after_a_wall_press_restarts_a_stopping_door_with_an_encoder(
+    wired_dc: Door, direction: int
+) -> None:
+    """ratgdo's Stop has gone out and a wall press starts the door again before it is seen at rest: a
+    second Stop is sent, not taken for the one on its way."""
+    wired_dc.calibrated(at=30)
+    wired_dc.steps(10, +1, 150)
+    wired_dc.stop()
+    read(wired_dc, False, PRESS_MS + PRESS_RELEASE_MS + LOOP_MS)
+    wall_press(wired_dc)
+    wired_dc.steps(6, direction, 150)
+    m = wired_dc.mark()
+    wired_dc.stop()
+    wired_dc.steps(4, direction, 150)
+    assert wired_dc.actions(m) == ["STOP"], wired_dc.trace(m)

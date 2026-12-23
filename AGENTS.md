@@ -203,7 +203,10 @@ every protocol:
   Stop.
 - A door that is still closing is stopped or turned as usual.
   Never hold that press back: the opener may not react to the
-  beam, and the door would close onto it.
+  beam, and the door would close onto it. The one exception is a
+  dry contact wall button that is held: the opener cannot see
+  ratgdo's press on the line they share, so none is sent
+  (`door_command_blocked()`).
 - A Toggle is allowed in two cases: at CLOSED, where it opens the
   door, and while the door closes or may still be closing, where it
   stops or turns it. The second includes a dry contact door that

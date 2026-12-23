@@ -211,7 +211,9 @@ template <typename Door>
 void DryContactDoor<Host>::wall_button_pressed_(Door& door)
 {
     door.call_off_planned_();
-    if constexpr (!ENCODER_FITTED) {
+    if constexpr (ENCODER_FITTED) {
+        door.clear_pending_(); // this press may start the door a STOP was stopping: the next Stop must go out
+    } else {
         door_press_out(door, DoorAction::TOGGLE);
     }
 }
