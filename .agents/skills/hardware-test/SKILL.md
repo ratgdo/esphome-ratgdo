@@ -81,7 +81,8 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
   killed. The host tests are the usual one, since each pytest process compiles every variant, one compiler per
   core. Run them as one process, or build the variants once into a shared folder with `build()` from
   `tests/door_control/door.py` and only `load()` them in the others. Cap them with `PYTHON_CPU_COUNT=2`
-  (Python 3.13 or later) and, on Linux, `systemd-run --user --wait --pipe -p MemoryMax=8G`.
+  (Python 3.13 or later) and, on Linux, `systemd-run --user --scope -p MemoryMax=8G`: without `--scope` the
+  command loses your environment, the compiler cap too, and your directory.
 - Keep worktrees, build directories and `TMPDIR` off a small `/tmp`: a full one fails compiles and cuts off
   captures without a word in the log.
 - Check every pin in the yaml against the wires on the bench before building. Images with RX on a wire that
@@ -176,7 +177,8 @@ log line that shows the stimulus arrived, on the device it was meant for.
 - An obstruction input that nothing drives. On a bare ESP8266 it can float high, which reads as a blocked beam,
   and ratgdo may then hold presses back (AGENTS.md, "Door commands with the beam blocked"). Pulse it with the
   fake beam, or hold it low, which reads as no sensor: wire it to ground, or on a bare test board run
-  `pinMode(13, OUTPUT); digitalWrite(13, LOW);` (D7) in a late `on_boot`.
+  `pinMode(13, OUTPUT); digitalWrite(13, LOW);` (D7) in a late `on_boot`. Held low, a Close goes out as a
+  TOGGLE, so pulse it for rows that need a real CLOSE.
 - "No reboot seen" on an ESP8266 because the script looked for `rst:0x`: it logs `Rebooting safely` instead.
 - The fake door hit the end of its range before the event under test (the encoder stop came before the
   position timer, or the move ended at a limit), so a different code path ran.
