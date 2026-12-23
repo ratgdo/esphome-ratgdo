@@ -7,8 +7,8 @@
 // Host supplies door_state, maybe_door_state, light_state, maybe_light_state, lock_state,
 // maybe_lock_state, flags_ (door_moving, is_0x37_panel, wall_panel_starting), on_door_state_,
 // wall_panel_emulation_state_, wall_panel_emulation_start_, last_status_query_, enqueue_transmit(),
-// pending_tx(), do_transmit_if_pending(), transmit_byte(), and ratgdo_->received() for each state,
-// ratgdo_->set_timeout() and ratgdo_->cancel_timeout().
+// toggle_lock(), pending_tx(), do_transmit_if_pending(), transmit_byte(), and ratgdo_->received() for
+// each state, ratgdo_->set_timeout() and ratgdo_->cancel_timeout().
 
 #ifdef RATGDO_SECPLUS1_DOOR_IMPL
 
@@ -178,6 +178,19 @@ void Secplus1Door<Host>::light_action(LightAction action)
     auto now = millis();
     bool spaced = this->light_.timing && now - this->light_command_at_ < LIGHT_PRESS_SPACING;
     this->host_()->enqueue_transmit(CommandType::TOGGLE_LIGHT_PRESS, spaced ? this->light_command_at_ + LIGHT_PRESS_SPACING : now);
+}
+
+template <typename Host>
+void Secplus1Door<Host>::lock_action(LockAction action)
+{
+    ESP_LOG1(TAG, "Lock action: %s", LOG_STR_ARG(LockAction_to_string(action)));
+    if (action == LockAction::UNKNOWN) {
+        return;
+    }
+    if (
+        action == LockAction::TOGGLE || (action == LockAction::LOCK && this->host_()->lock_state == LockState::UNLOCKED) || (action == LockAction::UNLOCK && this->host_()->lock_state == LockState::LOCKED)) {
+        this->host_()->toggle_lock();
+    }
 }
 
 template <typename Host>

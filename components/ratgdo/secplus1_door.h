@@ -82,6 +82,7 @@ class Secplus1Door : public SecplusSharedHooks {
 public:
     void door_action(DoorAction action);
     void light_action(LightAction action);
+    void lock_action(LockAction action);
     // Not called off here: a Stop before CLOSING is confirmed needs the Open's waiting toggle to stop
     // the door. A Close calls it off (keep_closing_())
     DoorAction cancel_queued_door_commands() { return DoorAction::UNKNOWN; }
