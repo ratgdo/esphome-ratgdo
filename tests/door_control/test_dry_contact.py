@@ -1533,7 +1533,6 @@ def test_a_late_release_of_the_open_limit_keeps_a_door_turned_back_opening(
 def test_a_door_turned_back_by_its_open_output_keeps_the_open_position(
     dry: Door,
 ) -> None:
-    dry.durations(10, 10)
     turned_back(dry).wait(1000)
     assert dry.door_position == 1.0, dry.trace()
     dry.open_limit(False).stop().wait(3000)
@@ -1545,7 +1544,7 @@ def test_an_open_output_turning_back_a_position_move_keeps_the_open_position(
     dry: Door,
 ) -> None:
     """The distance of the move to 50% is no longer counted."""
-    at_open(dry.discrete_pins().durations(10, 10))
+    at_open(dry.discrete_pins())
     dry.position(0.5).wait(700).open().wait(1000)
     assert dry.actions() == ["CLOSE", "OPEN"], dry.trace()
     assert dry.state == "OPENING", dry.trace()

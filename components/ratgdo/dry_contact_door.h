@@ -213,8 +213,8 @@ protected:
     // encoder, or without one taken from a press at an end (leaving_)
     template <typename Door>
     static DoorState motion_(Door& door);
-    // A press sent the door off, away from an end it still shows or back to it: within LEAVING_MS its limit
-    // switch shows that
+    // A press sent the door off, away from an end it still shows or back to it. LEAVING_MS later the door
+    // no longer counts as leaving, and one shown OPENING has its limit switches read again
     template <typename Door>
     static void await_limit_(Door& door);
     // Whether the blocked beam rules out the press about to go out: any that could close the door, and

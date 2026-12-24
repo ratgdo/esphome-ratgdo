@@ -141,6 +141,7 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
     } else {
         // Nothing reports what the press does: record it as it goes out
         const DoorState state = motion_(door);
+        bool await_limit = false;
         if ((action != DoorAction::STOP && state == DoorState::STOPPED) || door.moving_(state)) {
             const DoorState after = state_after_press_(door, action);
             const bool turned_back = door.protocol_.leaving_ && after == DoorState::OPENING;
@@ -158,13 +159,10 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
                     door.clear_pending_();
                 }
                 door.set_resolved_door_state(after);
-                if (turned_back) {
-                    // Before the open limit's switch released: the estimate still shows it open and has
-                    // nothing to count, a late release is no new close, and one that never comes is read
-                    // once the wait ends
-                    door.cancel_position_sync_callbacks();
-                    door.protocol_.limits_.open.reached = false;
-                    await_limit_(door);
+                if (turned_back) { // before the open limit's switch released
+                    door.cancel_position_sync_callbacks(); // the position is still 100%: nothing to count
+                    door.protocol_.limits_.open.reached = false; // a late release is no new close
+                    await_limit = true; // the switch may never release
                 }
             } else {
                 // The press stops the moving door: freeze the estimate where it stops, so a move
@@ -177,6 +175,9 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
             }
         } else if (action != DoorAction::STOP && state_at_rest(state)) { // at an end
             door.protocol_.leaving_ = true;
+            await_limit = true;
+        }
+        if (await_limit) {
             await_limit_(door);
         }
     }
