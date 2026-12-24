@@ -192,3 +192,13 @@ def test_a_position_stop_due_in_the_last_step_of_a_soft_stop_is_sent(dc: Door) -
     dc.position(0.95).soft_stop_steps(100, +1).wait(12000)
     assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
     assert dc.calibration[:2] == (0, 100), dc.trace(m)
+
+
+def test_a_position_stop_due_as_the_door_starts_from_its_end_is_sent(dc: Door) -> None:
+    """The door was slow to start: one step so far, and it still reads CLOSED."""
+    dc.durations(10, 10).calibrated(at=0)
+    m = dc.mark()
+    dc.position(0.2).wait(1900).steps(1, +1)
+    assert dc.state == "CLOSED", dc.trace(m)
+    dc.wait(200)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)

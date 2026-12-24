@@ -1478,3 +1478,14 @@ def test_a_short_position_move_that_never_leaves_the_open_limit_sends_no_stop(
     m = dry.mark()
     dry.position(0.85).wait(5000)
     assert dry.actions(m) == ["CLOSE"], dry.trace(m)
+
+
+def test_a_close_calls_off_a_stop_still_waiting_for_the_close_press(dry: Door) -> None:
+    """#863 as reported: Close, Stop at +100 ms, Close at +400 ms. The last press wins: the Stop has
+    not gone out, and the door closes as asked."""
+    at_open(dry)
+    m = dry.mark()
+    dry.close().wait(100).stop().wait(300).close().wait(100).open_limit(False)
+    dry.wait(5000)
+    assert dry.actions(m) == ["CLOSE"], dry.trace(m)
+    assert dry.state == "CLOSING", dry.trace(m)
