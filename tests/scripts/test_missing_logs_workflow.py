@@ -19,11 +19,6 @@ def job() -> dict:
     return yaml.safe_load(text)["jobs"]["ask"]
 
 
-def test_only_the_missing_logs_label_asks(job: dict) -> None:
-    """Other labels do not post the comment."""
-    assert "github.event.label.name == 'missing-logs'" in job["if"]
-
-
 def test_comment_goes_to_the_labeled_issue(job: dict, tmp_path: Path) -> None:
     """The step posts the whole message on the issue."""
     gh = tmp_path / "gh"

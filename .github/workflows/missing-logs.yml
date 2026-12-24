@@ -24,13 +24,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
           ISSUE: ${{ github.event.issue.number }}
           BODY: |
-            Thanks for the report! To find out what is going on, we need a log from the ratgdo itself that covers the moment the problem happens. Home Assistant's history does not show enough.
+            Thanks for the report! To find the cause, we need a log from the ratgdo itself, covering the moment the problem happens. Home Assistant's history does not show enough.
+
+            **Follow the steps in [Capturing logs](https://github.com/ratgdo/esphome-ratgdo#capturing-logs)**, which has the commands to copy for Windows, macOS and Linux. If the ratgdo crashed or restarted by itself, read that page before you update or unplug it. In short:
 
             1. Update to the [newest firmware](https://ratgdo.github.io/esphome-ratgdo/) if you can.
-            2. Set **Log level** to **Verbose** on the ratgdo's web page or in Home Assistant (**Verbose with distance** for vehicle detection problems). It goes back to Normal after a restart.
-            3. Start the [remote logging script](https://github.com/ratgdo/remote-logging) on a computer in the same network. It works over Wi-Fi, no USB cable needed.
-            4. Make the problem happen, or leave the script running until it does. Keep logging for about a minute after it.
-            5. Attach the log file here by dragging it into a comment, and tell us **when** the problem happened and **what you did**. This issue is public, so check the file for anything private first.
-
-            **[Capturing logs](https://github.com/ratgdo/esphome-ratgdo#capturing-logs)** has the commands to copy for macOS, Linux and Windows, and what to do for crashes or a board that does not connect to Wi-Fi.
+            2. Set **Log level** to **Verbose** on the ratgdo's web page or in Home Assistant (**Verbose with distance** for vehicle detection problems).
+            3. Run the [remote logging script](https://github.com/ratgdo/remote-logging) on a computer in the same network until the problem has happened, plus about a minute. It works over Wi-Fi, no USB cable needed.
+            4. Drag the log file into a comment here, and tell us **when** the problem happened and **what you did**. This issue is public, so check the file for anything private first.
         run: gh issue comment "$ISSUE" --body "$BODY"

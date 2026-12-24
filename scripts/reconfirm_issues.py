@@ -8,8 +8,9 @@ Each step needs the one before it to have gone unanswered:
 2. No answer for 30 days: say that the issue will be closed in 30 days.
 3. No answer for 30 more days: close it as not planned.
 
-A comment from anyone but a bot, or reopening the issue, starts over at step 1.
-The issue's updated_at is not used: a label or type change moves it too.
+A comment from anyone but a bot, reopening the issue or asking for logs with the
+missing-logs label starts over at step 1. The issue's updated_at is not used:
+every label or type change moves it.
 """
 
 import argparse
@@ -29,6 +30,8 @@ MAX_ACTIONS = 10
 
 SKIP_TYPES = {"Feature", "Task"}
 SKIP_LABELS = {"documentation", "enhancement", "help wanted", "keep-open"}
+# missing-logs.yml asks the reporter for logs when this label is added.
+LOGS_LABEL = "missing-logs"
 SKIP_AUTHORS = {"COLLABORATOR", "MEMBER", "OWNER"}
 
 ASK = "ask"
@@ -106,7 +109,9 @@ def last_step(
     step = None
     since = datetime.fromisoformat(created_at)
     for event in timeline:
-        if event["event"] == "reopened":
+        if event["event"] == "reopened" or (
+            event["event"] == "labeled" and event["label"]["name"] == LOGS_LABEL
+        ):
             step = None
         elif event["event"] == "commented":
             user = event.get("user") or {}

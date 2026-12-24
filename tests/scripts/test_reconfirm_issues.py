@@ -34,6 +34,10 @@ def event(days: float, name: str):
     return {"event": name, "created_at": ago(days), "actor": {"login": "user"}}
 
 
+def labeled(days: float, name: str):
+    return {**event(days, "labeled"), "label": {"name": name}}
+
+
 def make_issue(number: int = 1, days: float = 400, **changes: Any) -> dict[str, Any]:
     return {
         "number": number,
@@ -95,7 +99,13 @@ def run(dry_run: bool = False, limit: int = 10) -> int:
         pytest.param([], ri.ASK, id="never-commented"),
         pytest.param([comment(181)], ri.ASK, id="quiet"),
         pytest.param([comment(179)], None, id="recent-comment"),
-        pytest.param([comment(200), event(1, "labeled")], ri.ASK, id="label-ignored"),
+        pytest.param([comment(200), labeled(1, "bug")], ri.ASK, id="label-ignored"),
+        pytest.param([comment(200), labeled(1, "missing-logs")], None, id="logs-asked"),
+        pytest.param(
+            [bot(60, ri.ASK), bot(30, ri.WARN), labeled(5, "missing-logs")],
+            None,
+            id="warned-then-logs-asked",
+        ),
         pytest.param(
             [comment(200), comment(1, login="other[bot]", kind="Bot")],
             ri.ASK,
