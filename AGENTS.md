@@ -145,7 +145,7 @@ sure your change compiles cleanly on both `esp32` (IDF) and
 ## Compile-time observable sizing
 
 Most hub values have at most one subscriber and are a
-`single_observable<T, Observed>`. `Observed` comes from a
+`SingleObservable<T, Observed>`. `Observed` comes from a
 `RATGDO_<NAME>_OBSERVED` define: without an entity for the value
 it is 0 and the firmware keeps the value alone, with no room for
 a callback.
@@ -165,12 +165,12 @@ configured. To add a value, add its name to
 `observe()` manifests as a silently dropped callback at runtime,
 not as a compile error, so it is easy to miss in review.
 
-`door_state` is the only `observable<T, N>`, sized at compile
+`door_state` is the only `Observable<T, N>`, sized at compile
 time by the count of `subscribe_door_state()` calls. Its
 subscribers are hand-written C++ (the cover and the vehicle
 sensors), and each calls the Python `subscribe_door_state()`
 helper once per C++ `subscribe_door_state()` call. They read the
-door position too: `door_position` is a `companion_value` that
+door position too: `door_position` is a `CompanionValue` that
 notifies them when it changes and stores no callbacks of its own.
 
 ## Door commands: the last press wins
@@ -218,7 +218,7 @@ every protocol:
   blocked while it waits.
 
 Security+ 1.0 does this in `press_allowed_()`
-(`secplus1_door_impl.h`), dry contact in `press_ruled_out_()` and
+(`secplus1_door_impl.h`), dry contact in `press_ruled_out()` and
 `own_stop_ruled_out()` (`dry_contact_presses_impl.h`). Security+ 2.0
 only holds back ratgdo's own STOP for a door on its way up, in
 `own_stop_ruled_out()` (`secplus2_press_impl.h`), when a command needs
@@ -382,8 +382,8 @@ That single line is enough. Beyond that:
 
 - One logical change per PR. If a refactor and a bugfix are
   bundled together, split them.
-- Pre-commit auto-fixes (`ruff`, `ruff format`, `clang-format`
-  Webkit, trailing-whitespace, end-of-file-fixer) run on commit
+- Pre-commit auto-fixes (`ruff`, `ruff format`, `clang-format`,
+  trailing-whitespace, end-of-file-fixer) run on commit
   and rewrite files in place; when a hook rewrites a file the
   commit aborts, so re-stage and commit again.
 - The repo does **not** use Conventional Commits as a CI gate.
@@ -453,8 +453,9 @@ The repo uses `pre-commit` (see `.pre-commit-config.yaml`):
 - **Python**: `ruff` with `--fix`, then `ruff-format`. Config
   in `pyproject.toml` targets py311 and has an opinionated
   rule set; do not relax it.
-- **C++**: `clang-format -style=Webkit -i`. Do not hand-format
-  C++ — let clang-format do it.
+- **C++**: `clang-format` with ESPHome's rules (`.clang-format`, an
+  unchanged copy of ESPHome's). Do not hand-format C++; let
+  clang-format do it.
 - Plus `trailing-whitespace`, `end-of-file-fixer`,
   `check-added-large-files`.
 
@@ -476,6 +477,10 @@ esphome compile <board>.yaml
 python3 scripts/clang_tidy.py .esphome/build/<name>
 git restore '*.yaml'
 ```
+
+Names follow ESPHome's style: protected and private methods and
+members end in `_`, static methods do not, classes are `CamelCase`
+and constants `UPPER_CASE`.
 
 Fix what it finds; use `// NOLINT(<check>)` only for code that is
 meant to be that way.

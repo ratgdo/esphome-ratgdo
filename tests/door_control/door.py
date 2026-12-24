@@ -54,7 +54,7 @@ VARIANTS = {
     "secplus1_never": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_NO_WALL_PANEL_EMULATION"],
 }
 
-# QUERY_DOOR_STATUS responses from a Security+ 1.0 opener (Secplus1Door::door_status_received)
+# QUERY_DOOR_STATUS responses from a Security+ 1.0 opener (Secplus1Door::door_status_received_)
 SECPLUS1_STATUS = {
     "STOPPED": 0x00,
     "OPENING": 0x01,
@@ -648,7 +648,7 @@ class Door:
         return self
 
     def read(self) -> str | None:
-        """One Secplus1 or Secplus2 read_command() call: the packet it returned, as hex, or None."""
+        """One Secplus1 or Secplus2 read_command_() call: the packet it returned, as hex, or None."""
         mark = self.mark()
         returned = self.lib.dc_read_command(self.h)
         self._collect()
@@ -828,7 +828,7 @@ class Door:
         return self
 
     def sync_pass(self) -> bool:
-        """Security+ 2.0: one pass of Secplus2::sync_helper(), which queues a query for each
+        """Security+ 2.0: one pass of Secplus2::sync_helper_(), which queues a query for each
         value still unknown; True while one is."""
         unsynced = bool(self.lib.dc_sp2_sync_pass(self.h))
         self._collect()

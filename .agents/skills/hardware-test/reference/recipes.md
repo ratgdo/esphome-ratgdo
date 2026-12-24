@@ -629,7 +629,7 @@ reports do get lost. Lose one on purpose in any PR that touches the Security+ 2.
 
 Rows for BATTERY_STATUS (0x09d), OBST_1 (0x084) or a STATUS byte1 other than the fake's fixed 0x40 need an
 action of their own in the fake. The values and what ratgdo makes of them are in
-`BatteryState` (`ratgdo_state.h`) and above `beam_received()` and `battery_received()` (`secplus2_door.h`). Replay
+`BatteryState` (`ratgdo_state.h`) and above `beam_received_()` and `battery_received_()` (`secplus2_door.h`). Replay
 the order real openers send them in, not only the values:
 
 | Event | Packets, with the seconds after the first |
@@ -747,7 +747,7 @@ pulse counter on the same pin proves none was lost) and can play the fake Securi
   read the state it changes (light, lock, toggle door). Learn mode only with the operator's yes.
 - **Log level select**: traces appear only at Verbose, the select comes back as Normal after a reboot.
 - **Decoding packets**: the `Received packet: [...]` lines are in the log at Normal too. `decode_wireline` in the
-  secplus library's Python module takes those bytes, and `Secplus2::decode_packet()` shows where the command and
+  secplus library's Python module takes those bytes, and `Secplus2::decode_packet_()` shows where the command and
   the data bytes are.
 - **Flash and RAM**: the size lines of both compiles, plus free heap from the debug sensors over the same
   idle minutes; skip the heap part for changes that cannot allocate.

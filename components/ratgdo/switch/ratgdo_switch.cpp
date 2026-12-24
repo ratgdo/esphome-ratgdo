@@ -13,66 +13,63 @@ static constexpr uint32_t REVERSE_ENCODER_KEY = fnv1_hash_extend(FNV1_OFFSET_BAS
 static_assert(REVERSE_ENCODER_KEY == 0xc6159a5c);
 #endif
 
-void RATGDOSwitch::dump_config()
-{
-    LOG_SWITCH("", "RATGDO Switch", this);
-    switch (this->switch_type_) {
+void RATGDOSwitch::dump_config() {
+  LOG_SWITCH("", "RATGDO Switch", this);
+  switch (this->switch_type_) {
     case SwitchType::RATGDO_LED:
-        ESP_LOGCONFIG(TAG, "  Type: LED");
-        break;
+      ESP_LOGCONFIG(TAG, "  Type: LED");
+      break;
     case SwitchType::RATGDO_REVERSE_ENCODER:
-        ESP_LOGCONFIG(TAG, "  Type: Reverse Encoder");
-        break;
+      ESP_LOGCONFIG(TAG, "  Type: Reverse Encoder");
+      break;
     default:
-        break;
-    }
+      break;
+  }
 }
 
-void RATGDOSwitch::setup()
-{
-    switch (this->switch_type_) {
+void RATGDOSwitch::setup() {
+  switch (this->switch_type_) {
     case SwitchType::RATGDO_LED:
-        this->pin_->setup();
-        break;
+      this->pin_->setup();
+      break;
 #ifdef RATGDO_USE_ENCODER
     case SwitchType::RATGDO_REVERSE_ENCODER:
-        this->pref_ = global_preferences->make_preference<bool>(REVERSE_ENCODER_KEY);
-        {
-            bool stored = false;
-            if (!this->pref_.load(&stored)) {
-                ESP_LOGW(TAG, "Failed to load reverse_encoder preference. Defaulting to false.");
-            }
-            this->parent_->set_reverse_encoder(stored);
-            this->publish_state(stored);
+      this->pref_ = global_preferences->make_preference<bool>(REVERSE_ENCODER_KEY);
+      {
+        bool stored = false;
+        if (!this->pref_.load(&stored)) {
+          ESP_LOGW(TAG, "Failed to load reverse_encoder preference. Defaulting to false.");
         }
-        break;
+        this->parent_->set_reverse_encoder(stored);
+        this->publish_state(stored);
+      }
+      break;
 #endif
     default:
-        break;
-    }
+      break;
+  }
 }
 
-void RATGDOSwitch::write_state(bool state)
-{
-    switch (this->switch_type_) {
+void RATGDOSwitch::write_state(bool state) {
+  switch (this->switch_type_) {
     case SwitchType::RATGDO_LED:
-        this->pin_->digital_write(state);
-        this->publish_state(state);
-        break;
+      this->pin_->digital_write(state);
+      this->publish_state(state);
+      break;
 #ifdef RATGDO_USE_ENCODER
     case SwitchType::RATGDO_REVERSE_ENCODER:
-        if (!this->pref_.save(&state)) {
-            ESP_LOGW(TAG, "Failed to save reverse_encoder preference.");
-            return;
-        }
-        this->parent_->set_reverse_encoder(state);
-        this->parent_->recalculate_encoder_state();
-        this->publish_state(state);
-        break;
+      if (!this->pref_.save(&state)) {
+        ESP_LOGW(TAG, "Failed to save reverse_encoder preference.");
+        return;
+      }
+      this->parent_->set_reverse_encoder(state);
+      this->parent_->recalculate_encoder_state();
+      this->publish_state(state);
+      break;
 #endif
     default:
-        break;
-    }
+      break;
+  }
 }
 
-} // namespace esphome::ratgdo
+}  // namespace esphome::ratgdo
