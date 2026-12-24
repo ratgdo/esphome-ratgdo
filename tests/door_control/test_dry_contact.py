@@ -1507,12 +1507,36 @@ def test_an_open_during_the_close_press_goes_out_after_it(dry: Door) -> None:
     assert dry.actions(m) == ["CLOSE", "OPEN"], dry.trace(m)
 
 
-def test_an_open_right_after_a_close_with_an_open_output_leaves_the_door_open(
+def turned_back(d: Door) -> Door:
+    """At the open limit, sent down and up again by its open output before the filtered limit switch
+    released."""
+    return at_open(d.discrete_pins()).close().wait(700).open().wait(100)
+
+
+def test_an_open_output_turns_the_door_back_to_open(dry: Door) -> None:
+    """The limit switch never releases: it is read again 2 s after the Open."""
+    turned_back(dry)
+    assert dry.actions() == ["CLOSE", "OPEN"], dry.trace()
+    assert dry.state == "OPENING", dry.trace()
+    dry.wait(2000)
+    assert dry.state == "OPEN", dry.trace()
+
+
+def test_a_late_release_of_the_open_limit_keeps_a_door_turned_back_opening(
     dry: Door,
 ) -> None:
-    """The door turns back before its filtered limit switch releases: OPEN stays shown."""
-    at_open(dry.discrete_pins())
-    m = dry.mark()
-    dry.close().wait(700).open().wait(5000)
-    assert dry.actions(m) == ["CLOSE", "OPEN"], dry.trace(m)
-    assert dry.state == "OPEN", dry.trace(m)
+    turned_back(dry).open_limit(False).wait(3000)
+    assert dry.state == "OPENING", dry.trace()
+    dry.open_limit(True)
+    assert dry.state == "OPEN", dry.trace()
+
+
+def test_a_stop_after_an_open_output_turned_the_door_back_is_sent(dry: Door) -> None:
+    turned_back(dry).wait(500).stop().wait(100)
+    assert dry.actions() == ["CLOSE", "OPEN", "STOP"], dry.trace()
+
+
+def test_a_close_after_a_late_release_of_the_open_limit_is_sent(dry: Door) -> None:
+    turned_back(dry).open_limit(False).wait(500).close().wait(3000)
+    assert dry.actions() == ["CLOSE", "OPEN", "STOP", "CLOSE"], dry.trace()
+    assert dry.state == "CLOSING", dry.trace()

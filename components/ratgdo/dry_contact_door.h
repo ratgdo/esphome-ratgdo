@@ -214,6 +214,10 @@ protected:
     // encoder, or without one taken from a press at an end (leaving_)
     template <typename Door>
     static DoorState motion_(Door& door);
+    // A press sent the door off, away from an end it still shows or back to it: within LEAVING_MS its limit
+    // switch shows that
+    template <typename Door>
+    static void await_limit_(Door& door);
     // Whether the door shows an end, and an encoder has not seen it start from there
     template <typename Door>
     static bool at_end_(Door& door);

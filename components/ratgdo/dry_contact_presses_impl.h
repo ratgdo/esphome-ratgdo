@@ -114,6 +114,18 @@ bool DryContactDoor<Host>::press_ruled_out_(Door& door, DoorAction action, bool 
 
 template <typename Host>
 template <typename Door>
+void DryContactDoor<Host>::await_limit_(Door& door)
+{
+    door.set_timeout(scheduler_ids::TIMEOUT_DOOR_LEAVING, LEAVING_MS, [&door] {
+        door.protocol_.leaving_ = false;
+        if (*door.door_state == DoorState::OPENING) {
+            door.sync(); // rereads the limit switches
+        }
+    });
+}
+
+template <typename Host>
+template <typename Door>
 void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
 {
     if constexpr (ENCODER_FITTED) {
@@ -131,7 +143,12 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
         const DoorState state = motion_(door);
         if ((action != DoorAction::STOP && state == DoorState::STOPPED) || door.moving_(state)) {
             const DoorState after = state_after_press_(door, action);
-            const bool leaving = door.protocol_.leaving_;
+            if (door.protocol_.leaving_ && after == DoorState::OPENING) {
+                // Turned back before the open limit's switch released: a late release is no new close, and
+                // one that never comes is read once the wait ends
+                door.protocol_.limits_.open.reached = false;
+                await_limit_(door);
+            }
             door.protocol_.leaving_ = false;
             if (after != DoorState::STOPPED) {
                 // A pulse from a stop mid-travel starts the door again, an output of its own drives it
@@ -145,10 +162,7 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
                     }
                     door.clear_pending_();
                 }
-                // Back to an end whose limit switch may never release: OPENING would then stay shown
-                if (!leaving) {
-                    door.set_resolved_door_state(after);
-                }
+                door.set_resolved_door_state(after);
             } else {
                 // The press stops the moving door: freeze the estimate where it stops, so a move
                 // queued behind it is timed from there; a press other than a STOP waits for rest as a
@@ -160,7 +174,7 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
             }
         } else if (action != DoorAction::STOP && state_at_rest(state)) { // at an end
             door.protocol_.leaving_ = true;
-            door.set_timeout(scheduler_ids::TIMEOUT_DOOR_LEAVING, LEAVING_MS, [&door] { door.protocol_.leaving_ = false; });
+            await_limit_(door);
         }
     }
     door.door_sent_(action);
