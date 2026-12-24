@@ -300,13 +300,14 @@ The `id` must match your existing `ratgdo` component (`id_prefix` in the board c
 
 ratgdo shows the door, light and wall panel correctly, but Open, Close and Light all do nothing. (If the light works and only the door does not, the messages do reach the opener; open an issue with a log.) Receiving and sending can fail separately, so a correct status does not prove that commands reach the opener. Check these in order:
 
-1. **Firmware for the right board.** The boards use different pins to send, and a wrong one can still receive. For example, a ratgdo32 with the firmware of a v2.5 board with an ESP32 D1 Mini shows every status but sends on a pin that is not connected. Compare your board with the [pictures](#boards) and install its firmware with the [web installer](https://ratgdo.github.io/esphome-ratgdo/).
+1. **Firmware for the right board.** The boards use different pins to send, and a wrong one can still receive. For example, a ratgdo32 with the firmware of a v2.5 board with an ESP32 D1 Mini shows every status but sends on a pin that is not connected. The [web installer](https://ratgdo.github.io/esphome-ratgdo/) has pictures of every board, with the v2.0 and plug-in v2.5 ones under **Older boards**; pick yours there and install its firmware.
 2. **Short, solid wires.** Connect the ratgdo right next to the opener, with wires ideally under 3 feet (1 m) and no extension or splices, and try again. About 10 feet (3 m) has already caused trouble: one opener ignored every command, and another setup was unreliable, with collisions and lost messages in the log. Both got better with shorter wires. `Collision detected`, `Discard incomplete packet` or `Decode failed` lines that keep coming back in the log are a sign of this.
 3. **Power cycle the opener.** Unplug it for 30 seconds, and disconnect its backup battery if it has one.
 
 On an ESP32 board, the [log](#capturing-logs) shows whether a message gets onto the wire at the ratgdo. ratgdo hears its own messages, so every `Sending packet` line should be followed by a `Received packet` line with the same bytes:
 
-- **No such line**: the message never got onto the wire. Either the firmware is for another board, or the red wire is loose at the ratgdo.
+- **No such line**: the message never got onto the wire. Most likely the firmware is for another board. If the status drops out at times too, check the red wire at the ratgdo.
+- **Different bytes, or `Discard incomplete packet` instead**: the message got damaged on the wire, by a collision or by the wiring. Check the wires.
 - **The same bytes, but no answer from the opener**: the message is on the wire at the ratgdo, but may not reach the opener cleanly. Check the wires.
 
 If none of this helps, open an issue with a log of one Open press.
