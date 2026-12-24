@@ -635,6 +635,20 @@ Limits against a real opener:
   is scripted. No soft stop at the bottom unless the case adds one.
 - No wall panel, no light, motion, battery or obstruction reports from the fake, no learn or pairing.
 
+### Lost replies at boot
+
+A reply the fake still had queued for a query from before the reset reaches a board that is not listening. In
+ratgdo/esphome-ratgdo#1060 three of those were taken for collisions, against one real one.
+
+- **Before every reset** of the ratgdo under test, call the fake's `ratgdo_reset` action, wait for its `RATGDO RESET`
+  line, then reset. It drops the pending replies; a door on the move and auto close go on, as on a real opener.
+  `secplus2_encoder.py` does this for its own restarts.
+- **Count with** `scripts/lost_replies.py --pr OUT... --main OUT...`, not by hand. It takes only queries sent in the
+  boot being judged, and names the time from the query and the ratgdo packet that met each lost reply. It needs every
+  boot over serial: `secplus2_encoder.py`'s OUT has that for the boot cases, but not for `restart`. In your own
+  script log ratgdo's serial port the whole time, and mark every boot, the first one too.
+- **Report** lost/total answers for the PR and `main`, not "boots with a loss", and boot `main` as often as the PR.
+
 ### Lost reports
 
 A Security+ 2.0 opener sends a door state once as it changes, and then only about every 5 minutes. Real openers'
@@ -658,6 +672,7 @@ the order real openers send them in, not only the values:
 |---|---|
 | Beam broken for about 1 s | OBST_1 byte2 08, OBST_2, STATUS still clear (byte1 0x60); as it clears OBST_1 00, OBST_2, STATUS 0x60 |
 | Beam held broken | OBST_1 08; TTC_STATE byte1 0e at 3.8; OBST_1 01 at 4.2; STATUS with bit 6 off at 4.4; OBST_1 00 as it clears |
+| A close refused, beam broken (remote or wall button) | OBST_1 00 with OBST_2 byte2 20, then OBST_1 08 and 01 again; OBST_2 keeps 20 as the beam clears and until the door has closed, then 00 |
 | Power cut, full battery (LiftMaster 8550) | STATUS byte1 0x70; BATTERY_STATUS byte1 05 at 0.17. No 04 was seen after it in this run; in an earlier one, with a battery not yet charged, 04 came at 2.4 and 03 (low) at 21 |
 | Power back (the same opener) | STATUS byte1 0x20; the battery report was lost, and the next one came 12 min 40 s later |
 

@@ -203,6 +203,7 @@ class RATGDOComponent : public Component,
   SingleObservable<LightState, RATGDO_LIGHT_STATE_OBSERVED> light_state{LightState::UNKNOWN};
   SingleObservable<LockState, RATGDO_LOCK_STATE_OBSERVED> lock_state{LockState::UNKNOWN};
   SingleObservable<ObstructionState, RATGDO_OBSTRUCTION_STATE_OBSERVED> obstruction_state{ObstructionState::UNKNOWN};
+  SingleObservable<CloseRefusedState, RATGDO_CLOSE_REFUSED_OBSERVED> close_refused{CloseRefusedState::NO};
   SingleObservable<MotorState, RATGDO_MOTOR_STATE_OBSERVED> motor_state{MotorState::UNKNOWN};
   SingleObservable<ButtonState, RATGDO_BUTTON_STATE_OBSERVED> button_state{ButtonState::UNKNOWN};
   SingleObservable<ButtonState, RATGDO_LIGHT_BUTTON_STATE_OBSERVED> light_button_state{ButtonState::UNKNOWN};
@@ -268,6 +269,7 @@ class RATGDOComponent : public Component,
   // can be set from generated code before setup() runs.
   void set_motion_publisher(void (*fn)(MotionState)) { this->motion_state.subscribe(fn); }
   void set_obstruction_publisher(void (*fn)(ObstructionState)) { this->obstruction_state.subscribe(fn); }
+  void set_close_refused_publisher(void (*fn)(CloseRefusedState)) { this->close_refused.subscribe(fn); }
   void set_motor_publisher(void (*fn)(MotorState)) { this->motor_state.subscribe(fn); }
   void set_button_publisher(void (*fn)(ButtonState)) { this->button_state.subscribe(fn); }
   void set_light_button_publisher(void (*fn)(ButtonState)) { this->light_button_state.subscribe(fn); }

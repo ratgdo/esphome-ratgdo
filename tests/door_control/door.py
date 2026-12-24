@@ -99,7 +99,6 @@ SECPLUS2_ONLY = {
     "dc_sp2_status",
     "dc_sp2_buffer_status",
     "dc_sp2_line_busy",
-    "dc_sp2_motor_on",
     "dc_set_clock",
     "dc_ttc_countdown_shown",
     "dc_sp2_rx_flood",
@@ -273,6 +272,8 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_set_now": ([h, ctypes.c_uint32], None),
         "dc_timer_pending": ([h, ctypes.c_char_p], ctypes.c_int),
         "dc_enum_name": ([ctypes.c_char_p, ctypes.c_int], ctypes.c_char_p),
+        "dc_door_pending": ([ctypes.c_char_p], ctypes.c_int),
+        "dc_beam_rules_out": ([ctypes.c_int] * 6, ctypes.c_int),
         "dc_state": ([h], ctypes.c_int),
         "dc_position": ([h], ctypes.c_float),
         "dc_position_subscribers": (
@@ -324,7 +325,6 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp1_run": ([h, ctypes.c_uint32, ctypes.c_int], None),
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
         "dc_sp2_buffer_status": ([h, ctypes.c_int], None),
-        "dc_sp2_motor_on": ([h], None),
         "dc_set_clock": ([h, ctypes.c_uint32], None),
         "dc_ttc_countdown_shown": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp2_rx_flood": ([h, ctypes.c_int], None),
@@ -777,8 +777,7 @@ class Door:
 
     def sp2_motor_on(self) -> Door:
         """A Security+ 2.0 MOTOR_ON packet: the opener's motor started."""
-        self.lib.dc_sp2_motor_on(self.h)
-        return self
+        return self.sp2_arrive(MOTOR_ON)
 
     def line_busy(self, busy: bool = True) -> Door:
         """Security+ 2.0: packets wait while the line is busy (a collision, or no opener)."""
@@ -855,14 +854,7 @@ class Door:
     def sp2_arrive(
         self, command_type: int, nibble: int = 0, byte1: int = 0, byte2: int = 0
     ) -> Door:
-        """Security+ 2.0: a packet from the opener, by its CommandType value.
-
-        Only the types the harness hands to the real code (SP2_ARRIVE_TYPES) are accepted; any
-        other raises, as the harness does not model what Secplus2 would do with it.
-        """
-        if command_type not in SP2_ARRIVE_TYPES:
-            msg = f"the harness does not model a received {command_type:#05x} packet"
-            raise ValueError(msg)
+        """Security+ 2.0: a packet from the opener, by its CommandType value."""
         return self._call(self.lib.dc_sp2_arrive, command_type, nibble, byte1, byte2)
 
     def battery(self, byte1: int) -> Door:
@@ -1119,24 +1111,14 @@ GET_OPENINGS = 0x48B
 GET_BATTERY = 0x09C
 OBST_1 = 0x084
 BATTERY_STATUS = 0x09D
+MOTOR_ON = 0x284
+MOTION = 0x285
 TTC_GET_STATE = 0x0A0
 TTC_GET_LIMIT = 0x400
 TTC_ACTION = 0x408
 TTC_STATE = 0x0A1
 TTC_LIMIT = 0x401
 TTC_COUNTDOWN = 0x40A
-# The types Door.sp2_arrive() accepts: those the harness passes on as Secplus2 would
-SP2_ARRIVE_TYPES = frozenset(
-    {
-        OBST_1,
-        BATTERY_STATUS,
-        TTC_STATE,
-        TTC_LIMIT,
-        TTC_COUNTDOWN,
-        TTC_SET_LIMIT,
-        TTC_GET_STATE,
-    }
-)
 # TtcState (ratgdo_state.h), the byte1 of a TTC_STATE packet
 TTC_ENABLED_COUNTING = 0x02
 TTC_DISABLED = 0x09
@@ -1181,6 +1163,8 @@ SP2_CONSTANTS = {
     "LOCK": LOCK,
     "DOOR_ACTION": DOOR_ACTION,
     "LIGHT": LIGHT,
+    "MOTOR_ON": MOTOR_ON,
+    "MOTION": MOTION,
     "GET_PAIRED_DEVICES": GET_PAIRED_DEVICES,
     "CLEAR_PAIRED_DEVICES": CLEAR_PAIRED_DEVICES,
     "TTC_SET_LIMIT": TTC_SET_LIMIT,

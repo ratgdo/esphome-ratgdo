@@ -19,6 +19,8 @@ from tests.door_control.door import (
     LEARN,
     LIGHT,
     LOCK,
+    MOTION,
+    MOTOR_ON,
     OBST_1,
     TTC_ACTION,
     TTC_COUNTDOWN,
@@ -36,6 +38,7 @@ from tests.door_control.door import (
 
 from .firmware import (
     CLOSED,
+    CLOSING,
     MINUTE_MS,
     OPEN,
     OPENING,
@@ -50,6 +53,7 @@ YAML = (
     secplus_yaml("secplusv2")
     + """  - {platform: ratgdo, type: motor, name: Motor}
   - {platform: ratgdo, type: light_button, name: Light button}
+  - {platform: ratgdo, type: close_refused, name: Close refused}
 sensor:
   - {platform: ratgdo, type: openings, id: openings, name: Openings}
   - {platform: ratgdo, type: paired_devices_total, name: Paired}
@@ -88,7 +92,7 @@ class Packet(NamedTuple):
 
 # The packets only the opener sends that door.py does not have
 STATUS = 0x081
-MOTOR_ON, MOTION = 0x284, 0x285
+OBST_2 = 0x085
 PAIRED = 0x308
 OPENINGS = 0x48C
 
@@ -282,6 +286,27 @@ def test_a_light_command_of_a_wall_control_shows_at_once(
 def test_the_button_is_released_again(opener: Opener) -> None:
     opener.send(DOOR_ACTION, 0, 1).send(DOOR_ACTION, 0, 0)
     assert opener.shown("Button") == 0
+
+
+def test_a_refused_close_shows_until_the_door_has_closed(opener: Opener) -> None:
+    """As a LiftMaster 8550 sends it: a press with the beam blocked, then a close that works."""
+    opener.send(STATUS, OPEN, BEAM_CLEAR)
+    opener.send(OBST_1, 0, 0, 0x08).send(OBST_2)
+    assert opener.shown("Close refused") == 0
+    opener.send(OBST_1).send(OBST_2, 0, 0, 0x20)
+    assert opener.shown("Close refused") == 1
+    opener.send(STATUS, CLOSING, BEAM_CLEAR)
+    assert opener.shown("Close refused") == 1
+    opener.send(OBST_1).send(OBST_2)
+    assert opener.shown("Close refused") == 0
+
+
+def test_a_closed_door_ends_a_refused_close_by_itself(opener: Opener) -> None:
+    """The opener sends the OBST_2 that ends it once, so it can be lost."""
+    opener.send(STATUS, OPEN, BEAM_CLEAR).send(OBST_2, 0, 0, 0x20)
+    assert opener.shown("Close refused") == 1
+    opener.send(STATUS, CLOSED, BEAM_CLEAR)
+    assert opener.shown("Close refused") == 0
 
 
 def test_a_light_button_press_shows_for_a_moment(opener: Opener) -> None:
@@ -541,3 +566,12 @@ def test_the_log_level_is_normal_after_boot_and_can_be_changed(opener: Opener) -
     assert (opener.shown("Log level"), opener.firmware.log_level()) == (0, 0)
     opener.command("Log level", 1)
     assert (opener.shown("Log level"), opener.firmware.log_level()) == (1, 1)
+
+
+def test_the_packets_received_are_logged_at_the_verbose_level(
+    opener: Opener, capfd: pytest.CaptureFixture[str]
+) -> None:
+    opener.send(MOTION)
+    assert "Handle command" not in capfd.readouterr().out
+    opener.command("Log level", 1).send(MOTION)
+    assert "Handle command: MOTION" in capfd.readouterr().out

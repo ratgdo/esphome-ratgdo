@@ -89,6 +89,7 @@ On a v2.0 board with an ESP8266, some wall panels [lose their clock or pairing](
 |---|:---:|:---:|:---:|
 | Door: open, close, stop, position | ✓ | ✓ | ✓ |
 | Obstruction | ✓ | ✓ | ✓ |
+| Close refused by the opener | ✓ | | |
 | Light | ✓ | ✓ | |
 | Lock remotes | ✓ | ✓ | |
 | Motion | ✓ | ✓ | |
