@@ -1,5 +1,6 @@
-# Commits git blame skips, for changes that only reformat the code. GitHub reads this file by itself;
+# Commits git blame skips, for changes that only rename or reformat the code. GitHub reads this file by itself;
 # for a local checkout: git config blame.ignoreRevsFile .git-blame-ignore-revs
 # List the squash commit on main, not the commits of the pull request.
 
 # Follow ESPHome's C++ naming style and clang-format rules (#1029)
+123856bbe8d31a6a739c6662c7418bd562ef336c
