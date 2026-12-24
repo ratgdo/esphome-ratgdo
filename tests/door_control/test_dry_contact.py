@@ -1511,3 +1511,11 @@ def test_a_short_position_move_replaced_while_its_stop_waits_sends_no_stop(
     m = dry.mark()
     dry.position(0.9).wait(1200).close().open_limit(False).wait(3000)
     assert dry.actions(m) == ["CLOSE"], dry.trace(m)
+
+
+def test_a_close_after_a_missed_position_press_is_not_stopped(dry: Door) -> None:
+    """The move's Stop would still wait until 3 s."""
+    at_open(dry)
+    m = dry.mark()
+    dry.position(0.9).wait(2100).close().wait(500).open_limit(False).wait(3000)
+    assert dry.actions(m) == ["CLOSE", "CLOSE"], dry.trace(m)

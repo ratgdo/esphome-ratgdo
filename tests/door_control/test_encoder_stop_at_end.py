@@ -253,3 +253,11 @@ def test_a_door_that_arrived_before_its_position_stop_is_not_stopped_when_it_lea
     assert dc.state == "OPEN", dc.trace(m)
     dc.steps(5, -1, 200)
     assert dc.actions(m) == ["OPEN"], dc.trace(m)
+
+
+def test_a_position_move_given_up_does_not_correct_a_remote(dc: Door) -> None:
+    """The opener missed the Open. A remote opens the door 3.5 s later and turns it back."""
+    dc.durations(10, 10).calibrated(at=0)
+    m = dc.mark()
+    dc.position(0.1).wait(3500).steps(10, +1).steps(5, -1).wait(12000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
