@@ -16,11 +16,13 @@ using esphome::EntityBase;
 
 // What an entity shows, as a number, NAN while it has no state yet
 template<typename T> float shown(T *entity) { return entity->has_state() ? static_cast<float>(entity->state) : NAN; }
+const char *text(EntityBase *entity) { return nullptr; }
 // What a user does to it. The sensors take no command
 bool command(EntityBase *entity, float value) { return false; }
 
 #ifdef USE_TEXT_SENSOR
-float shown(esphome::text_sensor::TextSensor *entity) { return NAN; }  // fw_text() has it
+float shown(esphome::text_sensor::TextSensor *entity) { return NAN; }
+const char *text(esphome::text_sensor::TextSensor *entity) { return entity->state.c_str(); }
 #endif
 #ifdef USE_BUTTON
 float shown(esphome::button::Button *entity) { return NAN; }
@@ -121,21 +123,17 @@ bool fw_command(const char *name, float value) {
   return with_entity(name, [value](auto *entity) { return command(entity, value); });
 }
 
-#ifdef USE_TEXT_SENSOR
-// The text of the text sensor called name, nullptr without one
+// The text the text sensor called name shows, nullptr without one
 const char *fw_text(const char *name) {
-  for (auto *entity : esphome::App.get_text_sensors()) {
-    if (entity->get_name() == name) {
-      return entity->state.c_str();
-    }
-  }
-  return nullptr;
+  const char *shown = nullptr;
+  with_entity(name, [&shown](auto *entity) {
+    shown = text(entity);
+    return true;
+  });
+  return shown;
 }
-#endif
 
 int door_state() { return static_cast<int>(*hub->door_state); }
-int light_state() { return static_cast<int>(*hub->light_state); }
-int lock_state() { return static_cast<int>(*hub->lock_state); }
 
 // Bytes from the opener
 void fw_receive(const uint8_t *data, size_t len) {
