@@ -79,7 +79,7 @@ TARGET_MM = 2000
 # Distances in meters, around the target
 CAR, NO_CAR = 1.0, 3.0
 READING_MS = 100
-# ratgdo.cpp: a car is there with 5% of the last 256 readings in range, and gone after two times 256
+# hub_vehicle.cpp: a car is there with 5% of the last 256 readings in range, and gone after two times 256
 # readings at 0%, which is rounded down: up to two of the 256 may still be in range
 READINGS_TO_DETECT = 13
 READINGS_TO_CLEAR = 256 - 2 + 2 * 256
