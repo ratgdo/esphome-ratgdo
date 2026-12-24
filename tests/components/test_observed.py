@@ -15,6 +15,16 @@ TWO_SYNC_FAILED = """  on_sync_failed:
     - then:
         - logger.log: "second"
 """
+# Added to the hub: a door encoder, which the manually operated sensor needs
+ENCODER_YAML = """  encoder_sensor: encoder
+  encoder_pin_a: GPIO18
+  encoder_pin_b: GPIO19
+sensor:
+  - platform: ratgdo
+    type: encoder
+    id: encoder
+    name: Encoder
+"""
 ENTITY = """
 {platform}:
   - platform: ratgdo
@@ -93,3 +103,13 @@ def test_an_entity_observes_its_own_value(
         tmp_path, HUB_YAML + ENTITY.format(platform=platform, type=entity_type)
     )
     assert observed() == {f"RATGDO_{value}_OBSERVED"}
+
+
+def test_manually_operated_observes_its_own_value(tmp_path: Path) -> None:
+    generate_cpp(
+        tmp_path,
+        HUB_YAML
+        + ENCODER_YAML
+        + ENTITY.format(platform="binary_sensor", type="manually_operated"),
+    )
+    assert observed() == {"RATGDO_MANUALLY_OPERATED_OBSERVED"}
