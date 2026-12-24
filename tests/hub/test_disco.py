@@ -208,22 +208,22 @@ def test_the_car_is_gone_after_long_enough_without_it(
     assert not garage.detected
 
 
+@pytest.mark.parametrize(
+    ("level", "logged"),
+    [(0, [False] * 3), (1, [True, False, False]), (2, [True] * 3)],
+    ids=["normal", "verbose", "verbose-with-distance"],
+)
 def test_the_readings_are_logged_only_at_the_distance_level(
-    garage: Garage, capfd: pytest.CaptureFixture[str]
+    garage: Garage, capfd: pytest.CaptureFixture[str], level: int, logged: list[bool]
 ) -> None:
     lines = (
         "Presence change: detected=1",
         "pct_in_range: 5 (13/256)",
         "Off counter: 1",
     )
-    logged = []
-    for level in range(3):
-        garage.command("Log level", level)
-        capfd.readouterr()
-        garage.car_in().car_out()
-        out = capfd.readouterr().out
-        logged.append([line in out for line in lines])
-    assert logged == [[False] * 3, [True, False, False], [True] * 3]
+    garage.command("Log level", level).car_in().car_out()
+    out = capfd.readouterr().out
+    assert [line in out for line in lines] == logged
 
 
 def test_a_car_seen_again_starts_the_wait_over(garage: Garage) -> None:
