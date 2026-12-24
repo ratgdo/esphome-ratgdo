@@ -154,6 +154,7 @@ REJECTS(MovePressReversesMutableRef, "move_press_reverses() must take delta by v
 REJECTS(MovePressReversesPositionMutableRef, "move_press_reverses() must take the position by value or const reference", static bool move_press_reverses(auto&, float, float&) { return false; });
 REJECTS(StopPressReversedBeforeMutableRef, "stop_press_reversed() must take the state before by value or const reference", static bool stop_press_reversed(auto&, DoorState&, DoorPending) { return false; });
 REJECTS(StopPressReversedMutableRef, "stop_press_reversed() must take the pending action by value or const reference", static bool stop_press_reversed(auto&, DoorState, DoorPending&) { return false; });
+REJECTS(OwnStopMutableRef, "own_stop_ruled_out() must take the pending action by value or const reference", static bool own_stop_ruled_out(auto&, DoorPending&) { return false; });
 REJECTS(TurnAfterStopMutableRef, "turn_after_unanswered_stop() must take the pending action by value or const reference", static bool turn_after_unanswered_stop(auto&, DoorPending&) { return false; });
 REJECTS(DirectionIntendedWrongArgs, "direction_intended() must take (Door&, int8_t)", static void direction_intended(auto&) { });
 REJECTS(DirectionIntendedMutableRef, "direction_intended() must take the direction by value or const reference", static void direction_intended(auto&, int8_t&) { });

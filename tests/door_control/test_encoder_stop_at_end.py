@@ -171,3 +171,24 @@ def test_a_position_stop_due_while_the_door_moves_at_its_end_is_sent(dc: Door) -
     m = dc.mark()
     dc.position(0.95).steps(100, +1, 94).wait(300)
     assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+
+
+def test_a_position_stop_due_after_a_soft_stop_into_the_end_sends_nothing(
+    dc: Door,
+) -> None:
+    """The last steps come up to 2.6 s apart; the STOP falls due 1 s after the last one."""
+    dc.durations(23.8, 23.8).calibrated(at=0)
+    m = dc.mark()
+    dc.position(0.95).soft_stop_steps(100, +1).wait(12000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+    assert dc.state == "OPEN", dc.trace(m)
+    assert dc.calibration[:2] == (0, 100), dc.trace(m)
+
+
+def test_a_position_stop_due_in_the_last_step_of_a_soft_stop_is_sent(dc: Door) -> None:
+    """It falls due 300 ms after the last step, when the door may still move."""
+    dc.durations(23.05, 23.05).calibrated(at=0)
+    m = dc.mark()
+    dc.position(0.95).soft_stop_steps(100, +1).wait(12000)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+    assert dc.calibration[:2] == (0, 100), dc.trace(m)
