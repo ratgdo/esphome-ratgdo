@@ -60,7 +60,9 @@ def generate(yaml: str, out: Path) -> Path:
         env={**os.environ, "ESPHOME_DATA_DIR": str(data)},
     )
     if result.returncode:
-        raise RuntimeError(f"generating the code failed:\n{result.stdout}")
+        raise RuntimeError(
+            f"generating the code failed:\n{result.stdout}{result.stderr}"
+        )
     return data / "build" / "test" / "src"
 
 
