@@ -1531,6 +1531,16 @@ def test_a_late_release_of_the_open_limit_keeps_a_door_turned_back_opening(
     assert dry.state == "OPEN", dry.trace()
 
 
+def test_a_door_turned_back_by_its_open_output_keeps_the_open_position(
+    dry: Door,
+) -> None:
+    dry.durations(10, 10)
+    turned_back(dry).wait(1000)
+    assert dry.door_position == 1.0, dry.trace()
+    dry.stop().wait(3000)
+    assert dry.door_position == 1.0, dry.trace()
+
+
 def test_a_stop_after_an_open_output_turned_the_door_back_is_sent(dry: Door) -> None:
     turned_back(dry).wait(500).stop().wait(100)
     assert dry.actions() == ["CLOSE", "OPEN", "STOP"], dry.trace()

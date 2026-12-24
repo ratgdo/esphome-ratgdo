@@ -143,12 +143,7 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
         const DoorState state = motion_(door);
         if ((action != DoorAction::STOP && state == DoorState::STOPPED) || door.moving_(state)) {
             const DoorState after = state_after_press_(door, action);
-            if (door.protocol_.leaving_ && after == DoorState::OPENING) {
-                // Turned back before the open limit's switch released: a late release is no new close, and
-                // one that never comes is read once the wait ends
-                door.protocol_.limits_.open.reached = false;
-                await_limit_(door);
-            }
+            const bool turned_back = door.protocol_.leaving_ && after == DoorState::OPENING;
             door.protocol_.leaving_ = false;
             if (after != DoorState::STOPPED) {
                 // A pulse from a stop mid-travel starts the door again, an output of its own drives it
@@ -163,6 +158,14 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
                     door.clear_pending_();
                 }
                 door.set_resolved_door_state(after);
+                if (turned_back) {
+                    // Before the open limit's switch released: the estimate still shows it open and has
+                    // nothing to count, a late release is no new close, and one that never comes is read
+                    // once the wait ends
+                    door.cancel_position_sync_callbacks();
+                    door.protocol_.limits_.open.reached = false;
+                    await_limit_(door);
+                }
             } else {
                 // The press stops the moving door: freeze the estimate where it stops, so a move
                 // queued behind it is timed from there; a press other than a STOP waits for rest as a
