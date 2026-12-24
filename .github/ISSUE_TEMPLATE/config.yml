@@ -40,8 +40,9 @@ contact_links:
   - name: 📖 Troubleshooting
     url: https://github.com/ratgdo/esphome-ratgdo#troubleshooting
     about: |
-      Known problems and their fixes, such as false obstruction events
-      and Security+ 1.0 openers without a wall panel.
+      Known problems and their fixes, such as openers that ignore
+      commands, false obstruction events and Security+ 1.0 openers
+      without a wall panel.
 
   - name: 🐛 ESPHome compile and core issues
     url: https://github.com/esphome/esphome/issues/new/choose

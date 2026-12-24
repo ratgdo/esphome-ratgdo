@@ -19,8 +19,8 @@ body:
         for your board;
 
         - the [Web Installer](https://ratgdo.github.io/esphome-ratgdo/) needs
-        a browser with Web Serial (Chrome or Edge on a desktop) and a USB
-        cable that carries **data**; many cables only carry power;
+        a current Chrome, Edge or Firefox on a computer, or Chrome on Android,
+        and a USB cable that carries **data**; many cables only carry power;
 
         - a v2.5i board that does not show up as a serial port usually needs
         the **CH340 USB driver** installed on your computer;
@@ -29,7 +29,7 @@ body:
 
         - an ESP8266 board yaml saved before ESPHome 2026.12.0 needs the new
         `uart:` block; re-import it from the Web Installer (see the
-        [README](https://github.com/ratgdo/esphome-ratgdo#esp32-framework));
+        [README](https://github.com/ratgdo/esphome-ratgdo#upgrading-an-existing-config));
 
         - compile errors and problems in ESPHome itself belong in the
         [esphome repo](https://github.com/esphome/esphome/issues/new/choose).
