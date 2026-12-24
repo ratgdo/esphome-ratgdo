@@ -23,6 +23,8 @@ template<> class HubEncoder<true> {
  public:
   void set_encoder_pin_a(InternalGPIOPin *pin) { this->encoder_input_.set_pin_a(pin); }
   void set_encoder_pin_b(InternalGPIOPin *pin) { this->encoder_input_.set_pin_b(pin); }
+  // Dry contact: the Encoder Reverse switch, whose user then calls recalculate_encoder_state()
+  void set_reverse_encoder(bool reverse) { this->encoder_.set_reversed(reverse); }
 
  protected:
   // First: every inlined call of an EncoderTracker function works out its address again, which takes one

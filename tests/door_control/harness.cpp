@@ -615,7 +615,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
 
 #ifdef RATGDO_USE_ENCODER
   sensor::Sensor sensor_{};
-  FakePreference encoder_pref_{};  // in place of HubEncoder'
+  FakePreference encoder_pref_{};  // in place of HubEncoder's, so each save is an event
   using HubEncoder::encoder_;
   using HubEncoder::encoder_sensor_;
 #endif
