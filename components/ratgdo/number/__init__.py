@@ -3,12 +3,14 @@ import esphome.codegen as cg
 from esphome.components import number
 import esphome.config_validation as cv
 from esphome.const import CONF_TYPE
+from esphome.types import ConfigType
 
 from .. import (
     RATGDO_CLIENT_SCHMEA,
     ratgdo_ns,
     register_ratgdo_child,
     unique_type_validator,
+    validate_has_distance,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -73,6 +75,14 @@ CONFIG_SCHEMA = cv.All(
     .extend(RATGDO_CLIENT_SCHMEA),
     unique_type_validator("number", "number"),
 )
+
+
+def final_validate(config: ConfigType) -> None:
+    if config[CONF_TYPE] == "target_distance_measurement":
+        validate_has_distance("target_distance_measurement number")
+
+
+FINAL_VALIDATE_SCHEMA = final_validate
 
 
 async def to_code(config):

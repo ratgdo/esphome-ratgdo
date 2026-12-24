@@ -1,4 +1,4 @@
-"""Config validation of the vehicle sensors, which are worked out from the distance sensor."""
+"""Config validation of the entities that work from the distance sensor."""
 
 from pathlib import Path
 
@@ -8,16 +8,22 @@ import pytest
 
 from .conftest import DISTANCE_YAML, HUB_YAML
 
-SENSOR = """
-binary_sensor:
+ENTITY = """
+{}:
   - platform: ratgdo
-    name: Sensor
+    name: Entity
     type: {}
 """
 
 
-SENSOR_TYPES = pytest.mark.parametrize(
-    "sensor_type", ["vehicle_detected", "vehicle_arriving", "vehicle_leaving"]
+ENTITIES = pytest.mark.parametrize(
+    ("domain", "entity_type"),
+    [
+        ("binary_sensor", "vehicle_detected"),
+        ("binary_sensor", "vehicle_arriving"),
+        ("binary_sensor", "vehicle_leaving"),
+        ("number", "target_distance_measurement"),
+    ],
 )
 
 
@@ -27,15 +33,16 @@ def _accepted(tmp_path: Path, yaml: str) -> bool:
     return read_config({}) is not None
 
 
-@SENSOR_TYPES
-def test_a_vehicle_sensor_with_the_distance_sensor_is_accepted(
-    tmp_path: Path, sensor_type: str
+@ENTITIES
+def test_an_entity_with_the_distance_sensor_is_accepted(
+    tmp_path: Path, domain: str, entity_type: str
 ) -> None:
-    assert _accepted(tmp_path, SENSOR.format(sensor_type) + DISTANCE_YAML)
+    assert _accepted(tmp_path, ENTITY.format(domain, entity_type) + DISTANCE_YAML)
 
 
-@SENSOR_TYPES
-def test_a_vehicle_sensor_needs_the_distance_sensor(
-    tmp_path: Path, sensor_type: str
+@ENTITIES
+def test_an_entity_needs_the_distance_sensor(
+    tmp_path: Path, domain: str, entity_type: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert not _accepted(tmp_path, SENSOR.format(sensor_type))
+    assert not _accepted(tmp_path, ENTITY.format(domain, entity_type))
+    assert "requires a ratgdo sensor of type distance" in capsys.readouterr().out
