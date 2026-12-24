@@ -92,7 +92,7 @@ DoorState Secplus2Door<Host>::closed_mark_shown(Door &door, DoorState reported) 
   } else if (opening_or_open(door_state) || door_state == DoorState::CLOSING) {
     mark = ClosedMark::LEFT;
   } else if (door_state == DoorState::STOPPED && mark != ClosedMark::LEFT) {
-    if (encoder_off_the_bottom(door)) {
+    if (Encoder::off_the_bottom(door)) {
       mark = ClosedMark::LEFT;
     } else {
       ESP_LOGD(TAG, "Door never left CLOSED, showing its STOPPED as CLOSED");
@@ -155,19 +155,17 @@ DoorAction Secplus2Door<Host>::door_press_due(Door &door, DoorAction action) {
 }
 
 template<typename Host> template<typename Door> void Secplus2Door<Host>::encoder_step(Door &door, int16_t steps) {
-  if constexpr (ENCODER_FITTED) {
-    // The count, not the steps: a wobble or a settling step stays within a step of the closed end.
-    // Only a step away from it: a door still settling after an early CLOSED has not left
-    const ClosedMark mark = door.protocol_.door_flags_.closed_mark;
-    const bool away_from_closed = (steps > 0) != door.encoder_.reversed();
-    if (mark != ClosedMark::LEFT && away_from_closed && encoder_off_the_bottom(door)) {
-      door.protocol_.door_flags_.closed_mark = ClosedMark::LEFT;
-      // Once a move is shown, the old STOPPED would end it, and with it the stop of a move to a position
-      if (mark == ClosedMark::STOPPED_SHOWN_CLOSED && *door.door_state == DoorState::CLOSED) {
-        // The opener's STOPPED, no longer shown as CLOSED; not a new report from it
-        ESP_LOGD(TAG, "Encoder shows the door off the bottom, showing its STOPPED");
-        door.received(DoorState::STOPPED, false);
-      }
+  // The count, not the steps: a wobble or a settling step stays within a step of the closed end.
+  // Only a step away from it: a door still settling after an early CLOSED has not left
+  const ClosedMark mark = door.protocol_.door_flags_.closed_mark;
+  const bool away_from_closed = (steps > 0) != door.encoder_.reversed();
+  if (mark != ClosedMark::LEFT && away_from_closed && Encoder::off_the_bottom(door)) {
+    door.protocol_.door_flags_.closed_mark = ClosedMark::LEFT;
+    // Once a move is shown, the old STOPPED would end it, and with it the stop of a move to a position
+    if (mark == ClosedMark::STOPPED_SHOWN_CLOSED && *door.door_state == DoorState::CLOSED) {
+      // The opener's STOPPED, no longer shown as CLOSED; not a new report from it
+      ESP_LOGD(TAG, "Encoder shows the door off the bottom, showing its STOPPED");
+      door.received(DoorState::STOPPED, false);
     }
   }
 }
@@ -175,23 +173,10 @@ template<typename Host> template<typename Door> void Secplus2Door<Host>::encoder
 template<typename Host>
 template<typename Door>
 void Secplus2Door<Host>::encoder_direction_learned(Door &door, bool flipped) {
-  if constexpr (ENCODER_FITTED) {
-    // Saved with the calibration, so the next boot knows which end is closed
-    if (flipped || !door.encoder_.direction_known()) {
-      door.encoder_.set_direction_known();
-      door.encoder_save_();
-    }
-  }
-}
-
-template<typename Host> template<typename Door> bool Secplus2Door<Host>::encoder_off_the_bottom(Door &door) {
-  if constexpr (ENCODER_FITTED) {
-    if (!door.encoder_.calibrated() || !door.encoder_.direction_known()) {
-      return false;  // not calibrated, or the closed end unknown: the opener's reports alone
-    }
-    return door.encoder_.steps_to_closed() > 1;
-  } else {
-    return false;
+  // Saved with the calibration, so the next boot knows which end is closed
+  if (flipped || !door.encoder_.direction_known()) {
+    door.encoder_.set_direction_known();
+    door.encoder_save_();
   }
 }
 

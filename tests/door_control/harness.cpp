@@ -455,14 +455,15 @@ class FakeHost : public DoorControl<FakeHost>, public EncoderParts<ENCODER_FITTE
   friend class DoorControl<FakeHost>;
   friend class DoorEncoder<FakeHost>;
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
-  friend struct SecplusSharedHooks;  // the last press (secplus_door.h) and the encoder direction it learns
-                                     // (secplus_door_impl.h)
+  friend struct SecplusSharedHooks;                   // the last press (secplus_door.h)
+  friend struct SecplusEncoderHooks<ENCODER_FITTED>;  // the encoder direction learned (secplus_encoder_impl.h)
 #endif
 #ifdef PROTOCOL_SECPLUSV1
   friend class secplus1::Secplus1Door<FakeProtocol>;  // its obstruction sources (secplus1_obstruction_impl.h)
 #endif
 #ifdef PROTOCOL_SECPLUSV2
   friend class secplus2::Secplus2Door<FakeProtocol>;  // its press tracking (secplus2_press_impl.h)
+  friend struct secplus2::Secplus2Encoder<ENCODER_FITTED>;
 #endif
 #ifdef PROTOCOL_DRYCONTACT
   friend class dry_contact::DryContactDoor<FakeProtocol>;  // its presses (dry_contact_presses_impl.h)
@@ -847,8 +848,8 @@ template class DryContactDoor<FakeProtocol>;
 #endif
 
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
-#define RATGDO_SECPLUS_DOOR_IMPL
-#include "secplus_door_impl.h"
+#define RATGDO_SECPLUS_ENCODER_IMPL
+#include "secplus_encoder_impl.h"
 #endif
 
 #ifdef PROTOCOL_SECPLUSV2
