@@ -306,7 +306,7 @@ ratgdo shows the door, light and wall panel correctly, but Open, Close and Light
 
 On an ESP32 board, the [log](#capturing-logs) shows whether a message gets onto the wire at the ratgdo. ratgdo hears its own messages, so every `Sending packet` line should be followed by a `Received packet` line with the same bytes:
 
-- **No such line**: the message never got onto the wire. Most likely the firmware is for another board. If the status drops out at times too, check the red wire at the ratgdo.
+- **No such line**: the message most likely never got onto the wire, usually because the firmware is for another board. If the firmware is right, check the wires.
 - **Different bytes, or `Discard incomplete packet` instead**: the message got damaged on the wire, by a collision or by the wiring. Check the wires.
 - **The same bytes, but no answer from the opener**: the message is on the wire at the ratgdo, but may not reach the opener cleanly. Check the wires.
 
