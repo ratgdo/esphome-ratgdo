@@ -635,6 +635,20 @@ Limits against a real opener:
   is scripted. No soft stop at the bottom unless the case adds one.
 - No wall panel, no light, motion, battery or obstruction reports from the fake, no learn or pairing.
 
+### Lost replies at boot
+
+A reply the fake still had queued for a query from before the reset reaches a board that is not listening. In
+ratgdo/esphome-ratgdo#1060 three of those were taken for collisions, against one real one.
+
+- **Before every reset** of the ratgdo under test, call the fake's `ratgdo_reset` action, wait for its `RATGDO RESET`
+  line, then reset. It drops the pending replies; a door on the move and auto close go on, as on a real opener.
+  `secplus2_encoder.py` does this for its own restarts.
+- **Count with** `scripts/lost_replies.py --pr OUT... --main OUT...`, not by hand. It takes only queries sent in the
+  boot being judged, and prints lost/total queries for both builds, with the time from the query and the ratgdo packet
+  that met each lost reply. It needs ratgdo's boot over serial. `secplus2_encoder.py`'s OUT has it for the boot cases; for
+  your own script see the format at its top.
+- **Report** lost/total queries for the PR and `main`, not "boots with a loss", and boot `main` as often as the PR.
+
 ### Lost reports
 
 A Security+ 2.0 opener sends a door state once as it changes, and then only about every 5 minutes. Real openers'

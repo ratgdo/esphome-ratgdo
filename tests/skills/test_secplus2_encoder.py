@@ -1141,6 +1141,11 @@ def test_restart_marks_its_own_drop_before_pressing(tmp_path, monkeypatch):
     run = new_run(tmp_path)
     dev = run.a
     opens = []
+    fake_calls = []
+
+    async def fake_action(name, **_values):
+        # before the press: a reply after it reaches a board that is not listening
+        fake_calls.append((name, list(dev.c.pressed)))
 
     async def open_(timeout=60):
         opens.append(timeout)
@@ -1161,6 +1166,7 @@ def test_restart_marks_its_own_drop_before_pressing(tmp_path, monkeypatch):
         return old, stale
 
     real_sleep = asyncio.sleep
+    monkeypatch.setattr(run.b, "action", fake_action)
     monkeypatch.setattr(dev, "open", open_)
     monkeypatch.setattr(dev, "verbose", verbose)
 
@@ -1170,6 +1176,7 @@ def test_restart_marks_its_own_drop_before_pressing(tmp_path, monkeypatch):
     monkeypatch.setattr(drv.asyncio, "sleep", short_sleep)
     old, stale = asyncio.run(main())
     run.f.close()
+    assert fake_calls == [("ratgdo_reset", [])]
     assert old.pressed == [(9, True)]
     assert old.disconnected
     assert stale.cancelled()

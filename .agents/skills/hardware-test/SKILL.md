@@ -180,6 +180,9 @@ log line that shows the stimulus arrived, on the device it was meant for.
   calling it a behaviour change, find ratgdo's `Door action` (or light, lock) line for the command.
 - A run that waited for a state the device already had ("light on" with the light on). Read the state first,
   and drive a change away from it.
+- A "lost reply" at sync that the bench caused: the fake answered a query from before the reset while ratgdo was still
+  starting. Call its `ratgdo_reset` action before every reset and count with `scripts/lost_replies.py` (recipes.md,
+  "Lost replies at boot").
 - A capture from an image that was never flashed. Check the flash step's exit code before a capture counts, and
   stop there when it failed: everything after it runs on the old image.
 - A row that started from a wrong position: a report lost in the set-up move left ratgdo showing CLOSED for a
@@ -325,6 +328,7 @@ the same step as CLOSED). Say they were not tested; do not let the verdict imply
   from its object files, for when the firmware is not identical (recipes.md, "Comparing a refactor").
 - `scripts/capture_diff.py A B --end REGEX`: do two serial captures say the same, apart from their clocks; a
   capture cut off before the end marker fails.
+- `scripts/lost_replies.py --pr OUT... --main OUT...`: opener replies ratgdo lost after a reset, as lost/total queries.
 - `scripts/bench_chain.py build|run`: compiles images under a machine-wide lock, then flashes and captures
   them one after another on a port that no second chain can take.
 - `templates/fake_encoder.yaml` + `fake_encoder.h`: fake door encoder (bursts and timed steps).

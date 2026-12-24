@@ -52,6 +52,8 @@ from aioesphomeapi import (
 NAMES = {
     0x080: "GET_STATUS",
     0x081: "STATUS",
+    0x0A0: "TTC_GET_STATE",
+    0x0A1: "TTC_STATE",
     0x18C: "LOCK",
     0x280: "DOOR",
     0x281: "LIGHT",
@@ -59,6 +61,10 @@ NAMES = {
     0x285: "MOTION",
     0x307: "GET_PAIRED",
     0x308: "PAIRED",
+    0x400: "TTC_GET_LIMIT",
+    0x401: "TTC_LIMIT",
+    0x409: "TTC_GET_COUNTDOWN",
+    0x40A: "TTC_COUNTDOWN",
     0x48B: "GET_OPENINGS",
     0x48C: "OPENINGS",
 }
@@ -130,6 +136,7 @@ VIEW_KEEP = (
 )
 BOOT_LINES = re.compile(
     r"Door state=|Door never left|STATUS|Encoder|Sync|boundary|calibration|everse|nibble=3|\[[WE]\]\["
+    r"|Log initialized|Encode rolling|received rolling|cmd="  # for lost_replies.py
 )
 # set_saved_encoder's write, or read_saved_encoder's read of ratgdo's own save
 SAVED_PREF = re.compile(
@@ -898,6 +905,9 @@ class Dev:
     async def restart(self) -> None:
         """Press Restart and connect again once the device is back."""
         await self.require_connected("button Restart")
+        if self.tag == "A":
+            # no reply to an earlier query may reach the restarting board
+            await self.run.b.action("ratgdo_reset")
         # the drop is this script's own: no reopen task may race the open() below
         self.closing = True
         if self.reopening and not self.reopening.done():
@@ -2025,7 +2035,11 @@ async def run_cases(r: Run, args: argparse.Namespace) -> int:
     ]
     if "sensor:Uptime" not in r.a.ent:
         missing.append("sensor:Uptime")
-    missing += [name for name in ("report", "set_door", "play") if name not in r.b.svc]
+    missing += [
+        name
+        for name in ("report", "set_door", "play", "ratgdo_reset")
+        if name not in r.b.svc
+    ]
     if missing:
         raise SystemExit(
             f"missing actions or entities {missing}: the DUT needs templates/fake_encoder_esp32.yaml, "
