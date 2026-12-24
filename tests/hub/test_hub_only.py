@@ -1,4 +1,4 @@
-"""A config with the hub and no entity: ESPHome copies only the components a config loads."""
+"""A config with the hub and no entities still compiles."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ ratgdo:
 """
 
 
-def test_a_hub_without_entities_compiles_and_asks_the_opener(
+def test_a_hub_without_entities_asks_the_opener(
     firmware: ctypes.CDLL,
 ) -> None:
     firmware.fw_run(2000)
