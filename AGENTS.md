@@ -272,13 +272,12 @@ The door encoder is a board feature with a place of its own:
 `DoorControl`. Do not add `RATGDO_USE_ENCODER`, `ENCODER_FITTED` or
 encoder code to `DoorControl` either. `door_encoder.h` has two
 versions of the class, for a board with an encoder and for one
-without, and is the only place that picks one. `RATGDOComponent` has no
-encoder code either: its members are in `HubEncoder`
-(`hub_encoder.h`), and its `setup()` and `loop()` call
-`DoorEncoder`. `DoorControl` calls
+without, and is the only place that picks one. `DoorControl` calls
 both alike, and each call asks a question about the door or tells of
 an event. A new call goes into both versions, with a test for each in
-`tests/door_control/test_door_encoder.py`.
+`tests/door_control/test_door_encoder.py`. `RATGDOComponent` has no
+encoder code either: its members are in `HubEncoder`
+(`hub_encoder.h`), and its `setup()` and `loop()` call `DoorEncoder`.
 
 ## Pull request rules
 

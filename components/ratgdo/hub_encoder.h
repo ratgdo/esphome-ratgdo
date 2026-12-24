@@ -11,6 +11,10 @@
 
 #include <cstdint>
 
+#ifndef RATGDO_MANUALLY_OPERATED_OBSERVED
+#error "RATGDO_MANUALLY_OPERATED_OBSERVED must be defined by codegen"
+#endif
+
 namespace esphome::ratgdo {
 
 // The hub's members for the door encoder, a base of RATGDOComponent (and of the tests' FakeHost). Nothing on
@@ -23,7 +27,8 @@ template<> class HubEncoder<true> {
  public:
   void set_encoder_pin_a(InternalGPIOPin *pin) { this->encoder_input_.set_pin_a(pin); }
   void set_encoder_pin_b(InternalGPIOPin *pin) { this->encoder_input_.set_pin_b(pin); }
-  // Dry contact: the Encoder Reverse switch, whose user then calls recalculate_encoder_state()
+  // Dry contact: the Encoder Reverse switch, at boot and when it is switched. After the latter
+  // recalculate_encoder_state() follows
   void set_reverse_encoder(bool reverse) { this->encoder_.set_reversed(reverse); }
 
  protected:
