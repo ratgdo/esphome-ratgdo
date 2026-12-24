@@ -22,14 +22,14 @@ def door_lib(
     """Build every variant at once on first use, and load each when a test needs it."""
     require_compiler()
     out = tmp_path_factory.mktemp("door_control")
-    # Each build is a require_compiler subprocess, so threads run them in parallel
+    # Each build is a compiler subprocess, so threads run them in parallel
     with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
         builds = {variant: pool.submit(build, variant, out) for variant in VARIANTS}
 
         @functools.cache
         def get(variant: str) -> ctypes.CDLL:
             # A future keeps its build error, so a broken variant compiles once
-            # and fails each of its tests with the require_compiler output
+            # and fails each of its tests with the compiler output
             try:
                 lib = builds[variant].result()
             except RuntimeError as err:

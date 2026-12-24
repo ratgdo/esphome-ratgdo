@@ -91,10 +91,10 @@ class Garage:
         self._fw.fw_run(ms)
         return self
 
-    def readings(self, meters: float, count: int) -> Garage:
+    def readings(self, meters: float, count: int, every_ms: int = READING_MS) -> Garage:
         for _ in range(count):
             self._fw.vehicle_distance(meters)
-            self.wait(READING_MS)
+            self.wait(every_ms)
         return self
 
     def closed(self) -> Garage:
@@ -279,6 +279,25 @@ def test_a_car_seen_later_after_the_door_closed_does_not_arrive(garage: Garage) 
     garage.opened().closed().wait(WINDOW_AFTER_CLOSE_MS).car_in()
     assert garage.detected
     assert garage.shown is None
+
+
+def test_a_car_seen_with_the_door_closed_again_ends_the_window(garage: Garage) -> None:
+    garage.opened().closed().readings(CAR, READINGS_TO_DETECT, every_ms=10)
+    assert garage.shown == "arriving"
+    # Gone well within the time after the door closed, so only the end of the window rules it out
+    garage.readings(NO_CAR, READINGS_TO_CLEAR, every_ms=10)
+    assert not garage.detected
+    assert garage.shown == "arriving"
+
+
+@known_bug(
+    "the short window after the door closed also ends that of a door opened again"
+)
+def test_a_door_opened_again_right_after_it_closed_starts_a_full_window(
+    garage: Garage,
+) -> None:
+    garage.opened().closed().opened().wait(WINDOW_AFTER_CLOSE_MS).car_in()
+    assert garage.shown == "arriving"
 
 
 @known_bug("arriving and leaving are only worked out for a vehicle_detected sensor")
