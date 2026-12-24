@@ -321,8 +321,9 @@ template<typename Host> void DoorEncoder<Host>::check_encoder_stopped() {
       }
     }
     // The end moves only when the door stopped there moving towards it; a wobble that last
-    // moved away from it is still at rest there, and the end is kept
-    if (at_end == boundary_state) {
+    // moved away from it is still at rest there, and the end is kept. So it is when ratgdo stopped
+    // the door a step short of it, but not past it: the end is at least that far
+    if (at_end == boundary_state && (!stop_commanded || this->host_()->encoder_.past_end(decreasing))) {
       this->host_()->encoder_.learn_end(decreasing);
       ESP_LOGI(TAG, "Encoder: %s boundary %s to %d (min=%d max=%d)", LOG_STR_ARG(DoorState_to_string(at_end)),
                LOG_STR_ARG(extended ? LOG_STR("extended") : LOG_STR("snapped")), this->host_()->encoder_.count(),

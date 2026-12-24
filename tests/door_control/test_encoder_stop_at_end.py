@@ -116,6 +116,35 @@ def test_a_close_one_step_before_the_open_end_closes_the_door(dc: Door) -> None:
     assert dc.actions(m) == ["STOP", "CLOSE"], dc.trace(m)
 
 
+@pytest.mark.parametrize("case", END_STEPS)
+def test_a_stop_one_step_before_the_end_teaches_no_end(dc: Door, case: EndStep) -> None:
+    """The door stopped there because ratgdo stopped it: it shows the end, which stays where it is."""
+    dc.reverse(case.reverse)
+    dc.calibrated(at=100 - case.at)
+    dc.soft_stop_steps(99, -case.away).wait(1000)
+    m = dc.mark()
+    dc.stop().wait(12000)
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+    assert dc.state == case.end, dc.trace(m)
+    assert dc.calibration[:3] == (0, 100, case.at + case.away), dc.trace(m)
+
+
+def test_a_close_right_after_an_open_is_one_press_after_an_earlier_stop_near_the_end(
+    dc: Door,
+) -> None:
+    """The next full open ends at the end learned, not a step past it: the Close needs no STOP."""
+    dc.obstruction_sensor().calibrated(at=0)
+    dc.soft_stop_steps(99, +1).wait(1000)
+    dc.stop().wait(12000)
+    dc.soft_stop_steps(99, -1).wait(12000)
+    dc.soft_stop_steps(100, +1).wait(1000)
+    m = dc.mark()
+    dc.close().wait(700)
+    dc.soft_stop_steps(100, -1).wait(12000)
+    assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+    assert dc.state == "CLOSED", dc.trace(m)
+
+
 def test_a_position_stop_one_step_before_the_end_teaches_no_end(dc: Door) -> None:
     """The move's STOP falls due in the long gap ahead of the last step: the ends stay, and the next
     full move ends CLOSED."""
