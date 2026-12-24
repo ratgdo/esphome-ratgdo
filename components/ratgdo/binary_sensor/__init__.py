@@ -10,8 +10,8 @@ from .. import (
     RATGDO_CLIENT_SCHMEA,
     VEHICLE_ARRIVING_PUBLISHER,
     VEHICLE_SENSOR_TYPES,
+    ObservingPublisher,
     add_entity_dump,
-    observe,
     ratgdo_ns,
     unique_type_validator,
     validate_has_distance,
@@ -22,43 +22,30 @@ from .. import (
 DEPENDENCIES = ["ratgdo"]
 
 
-# Binary sensor type -> (the hub's state enum, the value that reads as on)
+# Binary sensor type -> (the hub's state enum, the value that reads as on, the observable)
 TYPES = {
-    "motion": ("MotionState", "DETECTED"),
-    "obstruction": ("ObstructionState", "OBSTRUCTED"),
-    "motor": ("MotorState", "ON"),
-    "button": ("ButtonState", "PRESSED"),
-    "light_button": ("ButtonState", "PRESSED"),
-    "manually_operated": ("ManuallyOperatedState", "YES"),
-    "vehicle_detected": ("VehicleDetectedState", "YES"),
-    "vehicle_arriving": ("VehicleArrivingState", "YES"),
-    "vehicle_leaving": ("VehicleLeavingState", "YES"),
+    "motion": ("MotionState", "DETECTED", "motion_state"),
+    "obstruction": ("ObstructionState", "OBSTRUCTED", "obstruction_state"),
+    "motor": ("MotorState", "ON", "motor_state"),
+    "button": ("ButtonState", "PRESSED", "button_state"),
+    "light_button": ("ButtonState", "PRESSED", "light_button_state"),
+    "manually_operated": ("ManuallyOperatedState", "YES", "manually_operated"),
+    "vehicle_detected": ("VehicleDetectedState", "YES", "vehicle_detected"),
+    "vehicle_arriving": ("VehicleArrivingState", "YES", "vehicle_arriving"),
+    "vehicle_leaving": ("VehicleLeavingState", "YES", "vehicle_leaving"),
 }
 _STATES = {
-    key: ratgdo_ns.enum(state, is_class=True) for key, (state, _) in TYPES.items()
+    key: ratgdo_ns.enum(state, is_class=True) for key, (state, _, _) in TYPES.items()
 }
 
 # One generated function per type, subscribed through the hub's set_<type>_publisher();
 # vehicle_arriving's is shared with the LED switch and the beeper output
 PUBLISHERS = {
-    key: cg.HubFunction(key, cg.void, [(state, "state")])
+    key: ObservingPublisher(key, state, observable=TYPES[key][2])
     for key, state in _STATES.items()
     if key != "vehicle_arriving"
 }
 PUBLISHERS["vehicle_arriving"] = VEHICLE_ARRIVING_PUBLISHER
-
-# The hub state each type subscribes to (see OPTIONAL_OBSERVABLES)
-_OBSERVED = {
-    "motion": "motion_state",
-    "obstruction": "obstruction_state",
-    "motor": "motor_state",
-    "button": "button_state",
-    "light_button": "light_button_state",
-    "manually_operated": "manually_operated",
-    "vehicle_detected": "vehicle_detected",
-    "vehicle_arriving": "vehicle_arriving",
-    "vehicle_leaving": "vehicle_leaving",
-}
 
 
 CONFIG_SCHEMA = cv.All(
@@ -106,5 +93,3 @@ async def to_code(config):
         sensor_type.replace("_", " ").title(),
         var,
     )
-
-    observe(_OBSERVED[sensor_type])

@@ -6,8 +6,8 @@ from esphome.types import ConfigType
 
 from .. import (
     RATGDO_CLIENT_SCHMEA,
+    ObservingPublisher,
     add_entity_dump,
-    observe,
     ratgdo_ns,
     register_ratgdo_child,
     validate_unique,
@@ -18,8 +18,8 @@ DEPENDENCIES = ["ratgdo"]
 RATGDOLock = ratgdo_ns.class_("RATGDOLock", lock.Lock)
 
 # Passed to the hub's set_lock_publisher(), which subscribes it to the lock state
-LOCK_PUBLISHER = cg.HubFunction(
-    "lock", cg.void, [(ratgdo_ns.enum("LockState", is_class=True), "state")]
+LOCK_PUBLISHER = ObservingPublisher(
+    "lock", ratgdo_ns.enum("LockState", is_class=True), observable="lock_state"
 )
 publish_lock_state = ratgdo_ns.publish_lock_state
 
@@ -44,4 +44,3 @@ async def to_code(config):
     )
     # ESPHome has no log_lock() helper; the generic entity header logs the name
     add_entity_dump(hub, cg.esphome_ns.log_entity_header, "Lock", var)
-    observe("lock_state")

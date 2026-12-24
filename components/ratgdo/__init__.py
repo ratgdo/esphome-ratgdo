@@ -77,21 +77,16 @@ CONF_TTC_LIMIT = "ttc_limit"
 # The select's times in minutes, Off first; the C++ table is generated from it
 TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
 
-# The hub state each published sensor type subscribes to
-OBSERVED_BY_TYPE = {
-    "openings": "openings",
-    "paired_devices_total": "paired_total",
-    "paired_devices_remotes": "paired_remotes",
-    "paired_devices_keypads": "paired_keypads",
-    "paired_devices_wall_controls": "paired_wall_controls",
-    "paired_devices_accessories": "paired_accessories",
-    CONF_TTC_LIMIT: "ttc_limit",
-}
-
 # Hub SingleObservables that only reserve a subscriber slot when an entity subscribes; each
-# gets a RATGDO_<NAME>_OBSERVED define, set by observe() from the platform that subscribes
+# gets a RATGDO_<NAME>_OBSERVED define, set by observe()
 OPTIONAL_OBSERVABLES = (
-    *OBSERVED_BY_TYPE.values(),
+    "openings",
+    "paired_total",
+    "paired_remotes",
+    "paired_keypads",
+    "paired_wall_controls",
+    "paired_accessories",
+    "ttc_limit",
     "light_state",
     "lock_state",
     "obstruction_state",
@@ -119,21 +114,40 @@ def observe(name: str) -> None:
     _get_data().observed.add(name)
 
 
+class ObservingPublisher(cg.HubFunction):
+    """A generated hub function that marks its hub value as observed when an item is added."""
+
+    def __init__(
+        self,
+        name: str,
+        value_type: cg.MockObj,
+        parameter: str = "state",
+        *,
+        observable: str | None = None,
+    ) -> None:
+        super().__init__(name, cg.void, [(value_type, parameter)])
+        self._observable = observable or name
+        # Here too, so that a wrong name fails on import and not only when configured
+        assert self._observable in OPTIONAL_OBSERVABLES, self._observable
+
+    def add(self, hub: cg.MockObj, item: cg.Expression | cg.Statement) -> None:
+        super().add(hub, item)
+        observe(self._observable)
+
+
 # Shared by every entity that shows ttc_state, so it needs one subscriber slot. Security+ 2.0 only.
 TtcState = ratgdo_ns.enum("TtcState", is_class=True)
-TTC_STATE_PUBLISHER = cg.HubFunction("ttc_state", cg.void, [(TtcState, "state")])
+TTC_STATE_PUBLISHER = ObservingPublisher("ttc_state", TtcState)
 # The same for ttc_limit and ttc_countdown
-TTC_LIMIT_PUBLISHER = cg.HubFunction("ttc_limit", cg.void, [(cg.uint16, "value")])
-TTC_COUNTDOWN_PUBLISHER = cg.HubFunction(
-    "ttc_countdown", cg.void, [(cg.uint16, "value")]
-)
+TTC_LIMIT_PUBLISHER = ObservingPublisher("ttc_limit", cg.uint16, "value")
+TTC_COUNTDOWN_PUBLISHER = ObservingPublisher("ttc_countdown", cg.uint16, "value")
 
 
 # The vehicle_arriving binary sensor, the LED switch and the beeper output all add to this one
 # generated function, passed to the hub's set_vehicle_arriving_publisher()
 VehicleArrivingState = ratgdo_ns.enum("VehicleArrivingState", is_class=True)
-VEHICLE_ARRIVING_PUBLISHER = cg.HubFunction(
-    "vehicle_arriving", cg.void, [(VehicleArrivingState, "state")]
+VEHICLE_ARRIVING_PUBLISHER = ObservingPublisher(
+    "vehicle_arriving", VehicleArrivingState
 )
 # Binary sensor types that compile in the vehicle sensors (RATGDO_USE_VEHICLE_SENSORS)
 VEHICLE_SENSOR_TYPES = {"vehicle_detected", "vehicle_arriving", "vehicle_leaving"}

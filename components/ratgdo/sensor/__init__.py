@@ -17,12 +17,11 @@ from .. import (
     CONF_ENCODER,
     CONF_RATGDO_ID,
     CONF_TTC_LIMIT,
-    OBSERVED_BY_TYPE,
     RATGDO_CLIENT_SCHMEA,
     TTC_LIMIT_PUBLISHER,
+    ObservingPublisher,
     add_entity_dump,
     enable_distance,
-    observe,
     ratgdo_ns,
     register_ratgdo_child,
     unique_type_validator,
@@ -47,30 +46,37 @@ ttc_seconds_float = ratgdo_ns.ttc_seconds_float
 class _Type(NamedTuple):
     label: str  # the dump_config name
     value_type: cg.MockObj  # the hub value's C++ type
+    observable: str  # its name in OPTIONAL_OBSERVABLES
 
 
 # The sensor types published from a hub value; distance and encoder keep a component of their own
 TYPES = {
-    "openings": _Type("Openings", cg.uint16),
-    "paired_devices_total": _Type("Paired Devices", cg.uint8),
-    "paired_devices_remotes": _Type("Paired Remotes", cg.uint8),
-    "paired_devices_keypads": _Type("Paired Keypads", cg.uint8),
-    "paired_devices_wall_controls": _Type("Paired Wall Controls", cg.uint8),
-    "paired_devices_accessories": _Type("Paired Accessories", cg.uint8),
+    "openings": _Type("Openings", cg.uint16, "openings"),
+    "paired_devices_total": _Type("Paired Devices", cg.uint8, "paired_total"),
+    "paired_devices_remotes": _Type("Paired Remotes", cg.uint8, "paired_remotes"),
+    "paired_devices_keypads": _Type("Paired Keypads", cg.uint8, "paired_keypads"),
+    "paired_devices_wall_controls": _Type(
+        "Paired Wall Controls", cg.uint8, "paired_wall_controls"
+    ),
+    "paired_devices_accessories": _Type(
+        "Paired Accessories", cg.uint8, "paired_accessories"
+    ),
     # Security+ 2.0 only
-    CONF_TTC_LIMIT: _Type("TTC Limit", cg.uint16),
+    CONF_TTC_LIMIT: _Type("TTC Limit", cg.uint16, "ttc_limit"),
 }
 
 # One generated function per published type, subscribed through the hub's set_<type>_publisher();
 # the limit's is shared with the auto close time select
 PUBLISHERS = {
-    key: cg.HubFunction(key, cg.void, [(sensor_type.value_type, "value")])
+    key: ObservingPublisher(
+        key, sensor_type.value_type, "value", observable=sensor_type.observable
+    )
     for key, sensor_type in TYPES.items()
     if key != CONF_TTC_LIMIT
 }
 PUBLISHERS[CONF_TTC_LIMIT] = TTC_LIMIT_PUBLISHER
 # The distance sensor keeps its class (it reads the vl53l4cx in setup()) and is fed the same way
-PUBLISHERS[CONF_DISTANCE] = cg.HubFunction("distance", cg.void, [(cg.int16, "value")])
+PUBLISHERS[CONF_DISTANCE] = ObservingPublisher(CONF_DISTANCE, cg.int16, "value")
 
 
 VL53L4CXSensor = cg.esphome_ns.namespace("vl53l4cx").class_("VL53L4CXSensor")
@@ -140,7 +146,6 @@ async def to_code(config):
 
     if sensor_type == CONF_DISTANCE:
         cg.add_define("RATGDO_USE_DISTANCE_SENSOR")
-        observe(CONF_DISTANCE)
         source = await cg.get_variable(config[CONF_DISTANCE_SENSOR_ID])
         var = await sensor.new_sensor(config, source)
         await cg.register_component(var, config)
@@ -148,7 +153,6 @@ async def to_code(config):
     else:
         var = await sensor.new_sensor(config)
         hub = await cg.get_variable(config[CONF_RATGDO_ID])
-        observe(OBSERVED_BY_TYPE[sensor_type])
         add_entity_dump(hub, sensor.sensor_ns.log_sensor, TYPES[sensor_type].label, var)
     publisher = PUBLISHERS[sensor_type]
     value = publisher.param("value")
