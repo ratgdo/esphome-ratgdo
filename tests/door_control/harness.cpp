@@ -318,24 +318,18 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
   using secplus2::Secplus2Receive<FakeProtocol>::read_command_;
   using Door = secplus2::Secplus2Door<FakeProtocol>;
   using Ttc = secplus2::Secplus2Ttc<FakeProtocol>;
-  using Door::battery_received_;
   using Door::BATTERY_REPORT_LAG_MS;
   using Door::BATTERY_SETTLED_MS;
-  using Door::beam_received_;
   using Door::BEAM_STATUS_LAG_MS;
-  using Door::count_received_;
   using Door::has_queued_packet_;
-  using Door::motor_on_received_;
   using Door::queue_command_;
-  using Door::status_received_;
   using Door::sync_pass_;
-  using Door::transmit_queued_;
   // Secplus2Door's hooks, as Secplus2 forwards them
   bool packet_due_(const secplus2::Command &cmd) { return this->ttc_send_due_(cmd); }
   void packet_sent_(const secplus2::Command &cmd) { this->ttc_packet_sent_(cmd); }
   void queue_flushed_() { this->ttc_queue_flushed_(); }
+  void other_packet_received_(const secplus2::Command &cmd) { this->ttc_received_(cmd); }
   using Ttc::sync_ttc;
-  using Ttc::ttc_received_;
 
   // Secplus2::loop(): the send, then the oldest buffered packet read if the pass may read
   void loop_pass(uint32_t now) {
@@ -346,42 +340,13 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
       if (this->rx_flood) {
         this->rx_waiting.push_back(cmd);
       }
-      this->handle_(cmd);
+      this->handle_command_(cmd);
     }
   }
   // A packet from the opener: it waits behind any before it, and the loop runs at once
   void arrive(const secplus2::Command &cmd) {
     this->rx_waiting.push_back(cmd);
     this->loop_pass(millis());
-  }
-  // Secplus2::handle_command_() for the reports the harness models; Door.sp2_arrive() refuses
-  // any other type, so a packet the real code would handle is never counted by mistake
-  void handle_(const secplus2::Command &cmd) {
-    switch (cmd.type()) {
-      case secplus2::CommandType::STATUS:
-        this->status_received_(cmd);
-        break;
-      case secplus2::CommandType::OPENINGS:
-      case secplus2::CommandType::PAIRED_DEVICES:
-        this->count_received_(cmd);
-        break;
-      case secplus2::CommandType::BATTERY_STATUS:
-        this->battery_received_(cmd.byte1);
-        break;
-      case secplus2::CommandType::OBST_1:
-        this->beam_received_(cmd.byte2);
-        break;
-      case secplus2::CommandType::TTC_STATE:
-      case secplus2::CommandType::TTC_LIMIT:
-      case secplus2::CommandType::TTC_COUNTDOWN:
-      case secplus2::CommandType::TTC_SET_LIMIT:
-      case secplus2::CommandType::TTC_GET_STATE:
-        this->ttc_received_(cmd);  // as Secplus2::handle_command_() passes the rest on
-        break;
-      default:
-        event("unhandled %s", secplus2::CommandType_to_string(cmd.type()));
-        break;
-    }
   }
 
   // An "action" event as well, before the packets
@@ -563,6 +528,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
 #ifdef PROTOCOL_SECPLUSV2
   // What a Security+ 2.0 sync asks for
   SingleObservable<BatteryState> battery_state{BatteryState::UNKNOWN};
+  SingleObservable<CloseRefusedState, false> close_refused{CloseRefusedState::NO};
   SingleObservable<uint16_t> openings{0};
   SingleObservable<uint8_t> paired_total{PAIRED_DEVICES_UNKNOWN};
   SingleObservable<uint8_t> paired_remotes{PAIRED_DEVICES_UNKNOWN};
@@ -759,6 +725,11 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   }
   void received(MotionState s) { event("received motion %s", MotionState_to_string(s)); }
 #ifdef PROTOCOL_SECPLUSV2
+  void received(LightAction a) { event("received light action %s", LightAction_to_string(a)); }
+  void received(MotorState s) {
+    event("received motor %s", MotorState_to_string(s));
+    this->motor_state = s;
+  }
   // As RATGDOComponent stores them
   void received(Openings o) {
     if (o.flag == 0 || *this->openings != 0) {
@@ -825,6 +796,7 @@ void FakeProtocol::door_action(DoorAction action) {
 namespace esphome::ratgdo {
 using namespace scheduler_ids;
 }
+#include "beam_rule.h"
 #include "door_control_impl.h"
 #define RATGDO_DOOR_ENCODER_IMPL
 #include "door_encoder_impl.h"
@@ -946,6 +918,34 @@ void dc_set_now(FakeHost *h, uint32_t now) {
 }
 int dc_timer_pending(FakeHost *h, const char *name) { return h->timer_pending(name); }
 
+// The value of a DoorPending, which has no names of its own in the firmware; -1 for an unknown name
+int dc_door_pending(const char *name) {
+  using esphome::ratgdo::DoorPending;
+#define DC_DOOR_PENDING(NAME) \
+  if (std::strcmp(name, #NAME) == 0) { \
+    return static_cast<int>(DoorPending::NAME); \
+  }
+  DC_DOOR_PENDING(NONE)
+  DC_DOOR_PENDING(STOP)
+  DC_DOOR_PENDING(OPEN)
+  DC_DOOR_PENDING(CLOSE)
+  DC_DOOR_PENDING(POSITION)
+  DC_DOOR_PENDING(CLOSE_AFTER_STOP)
+  DC_DOOR_PENDING(RETRY_OPEN)
+  DC_DOOR_PENDING(RETRY_CLOSE)
+#undef DC_DOOR_PENDING
+  return -1;
+}
+// beam_rules_out(), with the facts of DoorAtPress one by one
+int dc_beam_rules_out(int action, int state, int came_down, int may_still_close, int own_stop, int next) {
+  using namespace esphome::ratgdo;
+  return beam_rules_out(static_cast<DoorAction>(action), {.state = static_cast<DoorState>(state),
+                                                          .came_down = came_down != 0,
+                                                          .may_still_close = may_still_close != 0,
+                                                          .own_stop = own_stop != 0,
+                                                          .next = static_cast<DoorPending>(next)});
+}
+
 // The log name of value in the ENUM or ENUM_SPARSE enum called type, or nullptr for a type not
 // listed here; DoorState names by value let Python read the enum order instead of copying it
 const char *dc_enum_name(const char *type, int value) {
@@ -962,6 +962,7 @@ const char *dc_enum_name(const char *type, int value) {
   DC_ENUM_NAME(ObstructionState)
   DC_ENUM_NAME(MotorState)
   DC_ENUM_NAME(ManuallyOperatedState)
+  DC_ENUM_NAME(CloseRefusedState)
   DC_ENUM_NAME(ButtonState)
   DC_ENUM_NAME(LearnState)
   DC_ENUM_NAME(PairedDevice)
@@ -1180,6 +1181,8 @@ int dc_const(const char *name) {
       {"GET_BATTERY", static_cast<int>(CommandType::GET_BATTERY)},
       {"BATTERY_STATUS", static_cast<int>(CommandType::BATTERY_STATUS)},
       {"OBST_1", static_cast<int>(CommandType::OBST_1)},
+      {"MOTOR_ON", static_cast<int>(CommandType::MOTOR_ON)},
+      {"MOTION", static_cast<int>(CommandType::MOTION)},
       {"GET_OPENINGS", static_cast<int>(CommandType::GET_OPENINGS)},
       {"TTC_GET_STATE", static_cast<int>(CommandType::TTC_GET_STATE)},
       {"TTC_GET_LIMIT", static_cast<int>(CommandType::TTC_GET_LIMIT)},
@@ -1220,11 +1223,6 @@ int dc_const(const char *name) {
     }
   }
   return -1;
-}
-// A MOTOR_ON packet from the opener, as Secplus2 handles it
-void dc_sp2_motor_on(FakeHost *h) {
-  h->motor_state = esphome::ratgdo::MotorState::ON;
-  h->protocol_.motor_on_received_();
 }
 // ttc_countdown_shown(): 1 when the hub shows this countdown in this TtcState
 int dc_ttc_countdown_shown(int state, int seconds) {

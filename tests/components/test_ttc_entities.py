@@ -1,4 +1,4 @@
-"""Tests for the validation of the Security+ 2.0 only entities: auto close, the battery and the light button."""
+"""Tests for the validation of the entities only Security+ 2.0 has."""
 
 from collections.abc import Callable
 
@@ -16,6 +16,11 @@ from components.ratgdo.text_sensor import (
 )
 
 ENTITIES = [
+    pytest.param(
+        binary_sensor_validate,
+        {"type": "close_refused", "ratgdo_id": "hub"},
+        id="close_refused",
+    ),
     pytest.param(
         binary_sensor_validate,
         {"type": "light_button", "ratgdo_id": "hub"},
