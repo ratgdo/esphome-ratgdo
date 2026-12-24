@@ -402,18 +402,22 @@ PR and `main`.
 
 ### Lock and light commands
 
-Rows from ratgdo/esphome-ratgdo#1025. The fake has `set_light` for the light state and `send_byte` for a press at the wall panel (light 0x32 then 0x33, lock 0x34 then 0x35), but neither
-changes the other. Add what it lacks: set the lock state, toggle the light or lock on a press, ignore the next
-press, and hold the line busy. Start each row from a known state that ratgdo already shows, and compare the state at the
-opener with the entity at the end.
+Rows from ratgdo/esphome-ratgdo#1025. The fake has `set_light` for the light state and `send_byte` for a press at the
+wall panel (light 0x32 then 0x33, lock 0x34 then 0x35), but neither changes the other. The lock state is bit 3 of the
+0x3A answer (set means unlocked), which `set_light` overwrites. Add what the fake lacks: set the lock state, toggle
+the light or lock on a press, ignore the next press, and hold the line busy. Start each row from a known state that
+ratgdo already shows, and compare the state at the opener with the entity at the end.
 
 - Lock twice 100 ms apart: one press, ends locked. Before #1025 two presses, and it ended unlocked.
 - Lock, then Unlock 1 s later and 10 s later: two presses, ends unlocked.
 - Lock and Unlock in one script; Lock, then Unlock 300 ms later with the line busy for 2 s: no press.
-- Lock, Unlock, Lock 30 ms apart: on a free line the first press is out after about 40 ms, so run it with the line busy
-  too if the row is about commands that replace each other.
+- Lock, Unlock, Lock 30 ms apart: one press, ends locked. On a free line the first press is already out after about
+  40 ms and the other two cancel; with the line busy for 1.5 s the one press goes out when it clears. Run both.
 - The opener ignores one press: the entity goes back by itself after about 6 s, and a later Lock works.
 - The wall panel changes the lock, also 1 s after ratgdo's own press: the entity follows.
+- The light shares the press code with the lock, but a press is followed by two releases. Light On from off: one press,
+  ON at once. On, then Off 100 ms later: a second press 0.75 s after the first, ends off. The wall panel turns the
+  light on: the entity follows in about 1.4 s.
 
 ### Wall panels
 

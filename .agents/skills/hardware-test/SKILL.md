@@ -249,9 +249,10 @@ log line that shows the stimulus arrived, on the device it was meant for.
   set the direction back between runs.
 - A Security+ 1.0 row run inside the 35 s wall panel search after a flash, a boot or a Sync: ratgdo
   has not started emulating the panel yet, so nothing is polled. Wait it out.
-- A boot loop of the bench's own making: ten restarts in a row, each within 60 s of the last, put the board in safe
-  mode without ratgdo (`SAFE MODE IS ACTIVE`). In a run with a restart per row, leave the board up for over
-  60 s at least once every eight restarts.
+- A boot loop of the bench's own making: ten hard resets or crashes in a row, each within 60 s of the last, put the
+  board in safe mode without ratgdo (`SAFE MODE IS ACTIVE`). In a run that resets the board over serial for every
+  row, leave it up for over 60 s at least once every eight resets. A restart through ESPHome (the Restart button, an
+  OTA) clears the count and needs no wait.
 - Bytes heard from an ESP32 ratgdo in the first second after a reset: its TX pin floats until the UART is set
   up. ratgdo did not send them.
 
