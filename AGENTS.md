@@ -173,14 +173,14 @@ For such a value a plain `cg.HubFunction` sets no define: it
 compiles, but the hub drops the callback at boot and only logs
 "observable has too many subscribers!".
 
-Besides `sync_failed`, `door_state` is the only
-`Observable<T, N>`, sized at compile
-time by the count of `subscribe_door_state()` calls. Its
-subscribers are hand-written C++ (the cover and the vehicle
-sensors), and each calls the Python `subscribe_door_state()`
-helper once per C++ `subscribe_door_state()` call. They read the
-door position too: `door_position` is a `CompanionValue` that
-notifies them when it changes and stores no callbacks of its own.
+`sync_failed` and `door_state` are `Observable<T, N>`.
+`door_state` is sized at compile time by the count of
+`subscribe_door_state()` calls. Its subscribers are hand-written
+C++ (the cover and the vehicle sensors), and each calls the Python
+`subscribe_door_state()` helper once per C++
+`subscribe_door_state()` call. They read the door position too:
+`door_position` is a `CompanionValue` that notifies them when it
+changes and stores no callbacks of its own.
 
 ## Door commands: the last press wins
 

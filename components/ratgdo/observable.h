@@ -5,12 +5,12 @@
 #include <type_traits>
 #include <utility>
 
-#include "esphome/core/application.h"
-
 namespace esphome::ratgdo {
 
 void log_multiple_subscribers();
 void log_observer_overflow();
+// Calls publish(observable) from the main loop, once for all the changes of a loop iteration
+void publish_deferred(const void *observable, void (*publish)(const void *));
 
 // Lightweight type-erased callback (16 bytes on 32-bit).
 // For small trivially-copyable callables (like [this], [this, f], or [this, f, id] lambdas),
@@ -126,14 +126,7 @@ template<typename T, typename Source> class CompanionValue {
   const Source &observable_;
 };
 
-// Hands state to fn from the main loop. It replaces a call still pending for the same observable, so when the
-// value changes more than once in one loop iteration only the last is delivered. One copy per type, not one
-// in every place that sets a value
-template<typename T> [[gnu::noinline]] void publish_deferred(const void *observable, void (*fn)(T), T state) {
-  App.scheduler.set_timeout(observable, 0, [fn, state] { fn(state); });
-}
-
-// A value with one subscriber, a plain function
+// A value with one subscriber, a plain function called from the main loop
 template<typename T, bool Observed = true> class SingleObservable {
  public:
   SingleObservable(const T &value) : value_(value) {}
@@ -157,7 +150,10 @@ template<typename T, bool Observed = true> class SingleObservable {
 
   void notify() const {
     if (this->fn_ != nullptr) {
-      publish_deferred(this, this->fn_, this->value_);
+      publish_deferred(this, [](const void *observable) {
+        const auto *self = static_cast<const SingleObservable *>(observable);
+        self->fn_(self->value_);
+      });
     }
   }
 

@@ -112,7 +112,7 @@ inline constexpr uint32_t INTERVAL_POSITION_SYNC = 0;
 // One id for each door_state subscriber, then the ids with one user
 inline constexpr uint32_t DEFER_DOOR_STATE_BASE = INTERVAL_POSITION_SYNC + 1;
 enum : uint32_t {
-  // Named timeout IDs (replacing string-based names)
+  // Timeouts and intervals
   TIMEOUT_DOOR_QUERY_STATE = DEFER_DOOR_STATE_BASE + RATGDO_MAX_DOOR_STATE_SUBSCRIBERS,
   TIMEOUT_DOOR_ACTION,
   TIMEOUT_MOVE_TO_POSITION,

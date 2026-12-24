@@ -105,6 +105,8 @@ namespace ratgdo {
 
 void log_observer_overflow() { event("log E observer overflow"); }
 void log_multiple_subscribers() { event("log E multiple subscribers"); }
+// At once, not from the main loop
+void publish_deferred(const void *observable, void (*publish)(const void *)) { publish(observable); }
 
 ESPHOME_LOG_TAG(TAG, "ratgdo");
 
