@@ -55,7 +55,6 @@
 #include "secplus1_receive.h"
 #undef USE_ESP8266
 #include "secplus1_transmit.h"
-#include <queue>
 #endif
 #ifdef PROTOCOL_DRYCONTACT
 #include "dry_contact_door.h"
@@ -249,7 +248,7 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
 
   uint32_t last_rx_{0};
   uint32_t last_tx_{0};
-  std::priority_queue<secplus1::TxCommand, std::vector<secplus1::TxCommand>, secplus1::FirstToSend> pending_tx_;
+  secplus1::TxQueue pending_tx_;
 
   // A byte written to the bus
   void transmit_byte_(uint32_t value) {

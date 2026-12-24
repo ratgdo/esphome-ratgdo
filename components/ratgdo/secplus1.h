@@ -2,7 +2,6 @@
 
 #ifdef PROTOCOL_SECPLUSV1
 
-#include <queue>
 #include <type_traits>
 #include <utility>
 
@@ -66,7 +65,7 @@ class Secplus1 final : public Secplus1Door<Secplus1>,
   uint32_t last_status_query_{0};
 
   // Larger structures
-  std::priority_queue<TxCommand, std::vector<TxCommand>, FirstToSend> pending_tx_;
+  TxQueue pending_tx_;
   RatgdoUART uart_;
 
   // rx parsing state

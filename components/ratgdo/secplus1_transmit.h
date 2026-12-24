@@ -29,13 +29,28 @@ static constexpr uint32_t PRESS_RETRY_MS = 10;
 static constexpr uint32_t TX_GAP_MS = 200;
 static constexpr uint32_t RX_QUIET_MS = 50;
 
-// The queue's order: the earliest due goes out first
-struct FirstToSend {
-  bool operator()(const TxCommand l, const TxCommand r) const { return static_cast<int32_t>(l.time - r.time) > 0; }
+// The bytes waiting to go out: the earliest due first, and of those due together the first added
+class TxQueue {
+ public:
+  // False when there is no room. Each door press adds a status query, which stays when the press is called off;
+  // queries leave room for the presses and releases that can wait at once, so those always fit
+  bool add(const TxCommand &added);
+  bool empty() const { return this->count_ == 0; }
+  const TxCommand &front() const { return this->entries_[this->count_ - 1]; }
+  void pop() { this->count_--; }
+
+ protected:
+  static constexpr uint8_t SIZE = 16;
+  // One press and the last one's releases, of the door, the light and the lock
+  static constexpr uint8_t PRESSES_AND_RELEASES = 3 + 1 + LIGHT_RELEASES + LOCK_RELEASES;
+  static_assert(SIZE > PRESSES_AND_RELEASES, "a status query needs room too");
+
+  TxCommand entries_[SIZE];  // the front is the last one
+  uint8_t count_{0};
 };
 
-// The transmit queue of Secplus1: the bytes waiting to go out, ordered by due time, and loop()'s
-// sending of the earliest due one, with the release each press queues when it goes out.
+// The sending of Secplus1: the transmit queue, and loop()'s sending of the earliest due byte in it,
+// with the release each press queues when it goes out.
 // Split out so unit tests can build it against a fake host, as Secplus1Door is. Host is the class
 // that derives from this one (CRTP): Secplus1 on the device. The state still lives in Host. The
 // definitions are in secplus1_transmit_impl.h, compiled once in secplus1.cpp.
@@ -43,7 +58,8 @@ template<typename Host> class Secplus1Transmit {
  protected:
   // Queues a byte due now
   void enqueue_transmit_(CommandType cmd);
-  // Queues a byte due at time; any value, 0 included, is a due time (the clock wraps to 0)
+  // Queues a byte due at time; any value, 0 included, is a due time (the clock wraps to 0). Dropped with a
+  // warning when the queue has no room
   void enqueue_transmit_(CommandType cmd, uint32_t time);
   // The front of the queue if it is due, which settle_front_() may still hold back or drop
   optional<CommandType> due_front_();
