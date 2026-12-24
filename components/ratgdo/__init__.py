@@ -111,7 +111,7 @@ OPTIONAL_OBSERVABLES = (
 
 
 def observe(name: str) -> None:
-    """Mark an optional single_observable as subscribed."""
+    """Mark an optional SingleObservable as subscribed."""
     assert name in OPTIONAL_OBSERVABLES, name
     _get_data().observed.add(name)
 

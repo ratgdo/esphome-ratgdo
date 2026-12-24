@@ -648,7 +648,7 @@ class Door:
         return self
 
     def read(self) -> str | None:
-        """One Secplus1 or Secplus2 read_command() call: the packet it returned, as hex, or None."""
+        """One Secplus1 or Secplus2 read_command_() call: the packet it returned, as hex, or None."""
         mark = self.mark()
         returned = self.lib.dc_read_command(self.h)
         self._collect()
