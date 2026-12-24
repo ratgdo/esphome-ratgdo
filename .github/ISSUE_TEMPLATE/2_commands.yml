@@ -28,7 +28,9 @@ body:
         send, so a wrong one can show every status and still send nothing, for
         example v2.5 firmware on a ratgdo32. Compare your board with the
         pictures in the [Web Installer](https://ratgdo.github.io/esphome-ratgdo/),
-        also under "Older boards";
+        also under "Older boards". For a D1 Mini lite or Lolin S2 Mini module,
+        use the config in the
+        [README](https://github.com/ratgdo/esphome-ratgdo#boards);
 
         - **long or spliced wires**: connect the ratgdo right next to the
         opener, with wires ideally under 3 feet (1 m) and no extension, and
