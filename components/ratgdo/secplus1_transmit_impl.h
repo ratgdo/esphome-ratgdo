@@ -88,7 +88,7 @@ optional<CommandType> Secplus1Transmit<Host>::settle_front_()
     // More than one press can be cancelled or have to wait
     while (auto cmd = this->host_()->pending_tx()) {
         const bool cancelled = this->host_()->take_cancelled(*cmd);
-        if (!cancelled && (is_release_(*cmd) || !(this->host_()->flags_.held & held_bit_(*cmd)))) {
+        if (!cancelled && (is_release(*cmd) || !(this->host_()->flags_.held & held_bit_(*cmd)))) {
             return cmd;
         }
         this->host_()->pending_tx_.pop();
@@ -111,12 +111,6 @@ void Secplus1Transmit<Host>::transmit_if_due()
         !(this->host_()->flags_.is_0x37_panel && tx_cmd.value() == CommandType::TOGGLE_LOCK_PRESS) && !this->host_()->emulating()) {
         this->host_()->do_transmit_if_pending();
     }
-}
-
-template <typename Host>
-void Secplus1Transmit<Host>::toggle_lock()
-{
-    this->host_()->enqueue_transmit(CommandType::TOGGLE_LOCK_PRESS);
 }
 
 } // namespace esphome::ratgdo::secplus1

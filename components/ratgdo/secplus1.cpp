@@ -37,7 +37,7 @@ void Secplus1::loop()
         this->handle_command(rx_cmd.value());
     }
     this->transmit_if_due();
-    this->light_loop();
+    this->button_loop();
 }
 
 void Secplus1::dump_config()
