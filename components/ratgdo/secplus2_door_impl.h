@@ -245,6 +245,9 @@ template<typename Host> void Secplus2Door<Host>::handle_command_(const Command &
   switch (cmd.type()) {
     case CommandType::STATUS:
       this->status_received_(cmd);
+      if (to_DoorState(cmd.nibble(), DoorState::UNKNOWN) == DoorState::CLOSED) {
+        ratgdo->close_refused = CloseRefusedState::NO;  // the OBST_2 that says so is sent once and may be lost
+      }
       return;
     case CommandType::LIGHT:
       ratgdo->received(to_LightAction(cmd.nibble(), LightAction::UNKNOWN));
@@ -268,6 +271,9 @@ template<typename Host> void Secplus2Door<Host>::handle_command_(const Command &
       return;
     case CommandType::OBST_1:
       this->beam_received_(cmd.byte2);
+      return;
+    case CommandType::OBST_2:
+      ratgdo->close_refused = (cmd.byte2 & CLOSE_REFUSED) != 0 ? CloseRefusedState::YES : CloseRefusedState::NO;
       return;
     default:
       this->host_()->other_packet_received_(cmd);

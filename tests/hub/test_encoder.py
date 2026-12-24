@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 import ctypes
 from pathlib import Path
 
@@ -10,21 +9,19 @@ import pytest
 
 from tests.door_control.door import SOFT_STOP_GAPS
 
-from .firmware import SAVED_MS, Board, boot
+from .firmware import ENCODER_YAML, SAVED_MS, Board, boot
 
-YAML = """
+YAML = (
+    """
 ratgdo:
   id: hub
   protocol: drycontact
   output_gdo_pin: 1
   input_gdo_pin: 2
   input_obst_pin: 3
-  encoder_pin_a: 7
-  encoder_pin_b: 8
-  encoder_sensor: encoder
-sensor:
-  - {platform: ratgdo, id: encoder, type: encoder, name: Encoder}
-switch:
+"""
+    + ENCODER_YAML
+    + """switch:
   - {platform: ratgdo, type: reverse_encoder, name: Reverse}
 button:
   - {platform: ratgdo, type: reset_encoder_calibration, name: Reset}
@@ -36,7 +33,8 @@ cover:
 binary_sensor:
   - {platform: ratgdo, type: obstruction, name: Obstruction}
 """
-BUTTON_PIN, BEAM_PIN, PIN_A, PIN_B = 1, 3, 7, 8
+)
+BUTTON_PIN, BEAM_PIN = 1, 3
 
 
 STEPS = 50  # from end to end
@@ -59,15 +57,6 @@ class EncoderDoor(Board):
     def cover(self) -> tuple[float | None, int]:
         """Position and operation."""
         return self.shown("Door"), self.firmware.cover_operation()
-
-    def steps(self, gaps: Sequence[int], *, up: bool) -> EncoderDoor:
-        """One step after each of the gaps. Which pin leads tells the direction."""
-        first, second = (PIN_A, PIN_B) if up else (PIN_B, PIN_A)
-        for gap in gaps:
-            self.wait(gap)
-            for pin, level in ((first, 1), (second, 1), (first, 0), (second, 0)):
-                self.firmware.fw_set_pin(pin, level)
-        return self
 
     def beam(self, *, pulses: int, every_ms: int = 50) -> EncoderDoor:
         """The beam sensor for a second: high, with a burst of low pulses at each interval."""

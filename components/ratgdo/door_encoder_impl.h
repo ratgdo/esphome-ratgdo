@@ -64,8 +64,7 @@ template<typename Host> void DoorEncoder<Host>::setup_encoder_sensor(esphome::se
 }
 
 template<typename Host> void DoorEncoder<Host>::set_manually_operated_publisher(void (*fn)(ManuallyOperatedState)) {
-  this->host_()->subscribe_deferred_(this->host_()->manually_operated_state, scheduler_ids::DEFER_MANUALLY_OPERATED,
-                                     fn);
+  this->host_()->manually_operated_state.subscribe(fn);
 }
 
 template<typename Host> bool DoorEncoder<Host>::report_past_end_(DoorState reported) {

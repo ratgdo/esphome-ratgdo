@@ -18,6 +18,7 @@ ENUM_NAMES = {
     "ObstructionState": ["OBSTRUCTED", "CLEAR", "UNKNOWN"],
     "MotorState": ["OFF", "ON", "UNKNOWN"],
     "ManuallyOperatedState": ["NO", "YES"],
+    "CloseRefusedState": ["NO", "YES"],
     "ButtonState": ["PRESSED", "RELEASED", "UNKNOWN"],
     "LearnState": ["INACTIVE", "ACTIVE", "UNKNOWN"],
     "PairedDevice": ["ALL", "REMOTE", "KEYPAD", "WALL_CONTROL", "ACCESSORY", "UNKNOWN"],

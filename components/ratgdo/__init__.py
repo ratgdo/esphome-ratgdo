@@ -77,7 +77,7 @@ CONF_TTC_LIMIT = "ttc_limit"
 # The select's times in minutes, Off first; the C++ table is generated from it
 TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
 
-# Hub SingleObservables that only reserve a subscriber slot when an entity subscribes; each
+# Hub values that only reserve a subscriber slot when an entity subscribes; each
 # gets a RATGDO_<NAME>_OBSERVED define, set by observe()
 OPTIONAL_OBSERVABLES = (
     "openings",
@@ -90,6 +90,7 @@ OPTIONAL_OBSERVABLES = (
     "light_state",
     "lock_state",
     "obstruction_state",
+    "close_refused",
     "motor_state",
     "button_state",
     "light_button_state",
@@ -109,7 +110,7 @@ OPTIONAL_OBSERVABLES = (
 
 
 def observe(name: str) -> None:
-    """Mark an optional SingleObservable as subscribed."""
+    """Mark an optional hub value as subscribed."""
     assert name in OPTIONAL_OBSERVABLES, name
     _get_data().observed.add(name)
 
@@ -331,6 +332,8 @@ def FILTER_SOURCE_FILES() -> list[str]:
     # The encoder sensor sets RATGDO_USE_ENCODER
     if CONF_ENCODER not in configured_types("sensor"):
         excluded.append("encoder_input.cpp")
+    if not has_vehicle_sensors():
+        excluded.append("hub_vehicle.cpp")
     return excluded
 
 
@@ -727,7 +730,7 @@ async def to_code(config):
     # the same has_vehicle_sensors() before they add to vehicle_arriving
     if has_vehicle_sensors():
         cg.add_define("RATGDO_USE_VEHICLE_SENSORS")
-        # RATGDOComponent::setup() subscribes to door_state for them
+        # HubVehicle subscribes to door_state for them
         subscribe_door_state()
 
     # Emit observable subscriber count defines after all children register

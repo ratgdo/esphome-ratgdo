@@ -38,6 +38,7 @@ from tests.door_control.door import (
 
 from .firmware import (
     CLOSED,
+    CLOSING,
     MINUTE_MS,
     OPEN,
     OPENING,
@@ -52,8 +53,9 @@ YAML = (
     secplus_yaml("secplusv2")
     + """  - {platform: ratgdo, type: motor, name: Motor}
   - {platform: ratgdo, type: light_button, name: Light button}
+  - {platform: ratgdo, type: close_refused, name: Close refused}
 sensor:
-  - {platform: ratgdo, type: openings, name: Openings}
+  - {platform: ratgdo, type: openings, id: openings, name: Openings}
   - {platform: ratgdo, type: paired_devices_total, name: Paired}
   - {platform: ratgdo, type: paired_devices_remotes, name: Remotes}
   - {platform: ratgdo, type: paired_devices_keypads, name: Keypads}
@@ -90,6 +92,7 @@ class Packet(NamedTuple):
 
 # The packets only the opener sends that door.py does not have
 STATUS = 0x081
+OBST_2 = 0x085
 PAIRED = 0x308
 OPENINGS = 0x48C
 
@@ -199,6 +202,17 @@ def test_the_sync_fills_every_value(opener: Opener) -> None:
     assert [opener.shown(name) for name in names] == [5, 4, 3, 2, 1]
 
 
+def test_only_the_last_of_several_changes_goes_out(opener: Opener) -> None:
+    opener.firmware.set_openings(5)
+    opener.firmware.set_openings(6)
+    # From the main loop, not from within the change
+    assert opener.shown("Openings") == 0x0102
+    published = opener.firmware.openings_published()
+    opener.wait(100)
+    assert opener.shown("Openings") == 6
+    assert opener.firmware.openings_published() == published + 1
+
+
 def test_nothing_more_is_asked_once_synced(opener: Opener) -> None:
     opener.received.clear()
     opener.wait(SYNC_TIMEOUT_MS)
@@ -274,6 +288,27 @@ def test_the_button_is_released_again(opener: Opener) -> None:
     assert opener.shown("Button") == 0
 
 
+def test_a_refused_close_shows_until_the_door_has_closed(opener: Opener) -> None:
+    """As a LiftMaster 8550 sends it: a press with the beam blocked, then a close that works."""
+    opener.send(STATUS, OPEN, BEAM_CLEAR)
+    opener.send(OBST_1, 0, 0, 0x08).send(OBST_2)
+    assert opener.shown("Close refused") == 0
+    opener.send(OBST_1).send(OBST_2, 0, 0, 0x20)
+    assert opener.shown("Close refused") == 1
+    opener.send(STATUS, CLOSING, BEAM_CLEAR)
+    assert opener.shown("Close refused") == 1
+    opener.send(OBST_1).send(OBST_2)
+    assert opener.shown("Close refused") == 0
+
+
+def test_a_closed_door_ends_a_refused_close_by_itself(opener: Opener) -> None:
+    """The opener sends the OBST_2 that ends it once, so it can be lost."""
+    opener.send(STATUS, OPEN, BEAM_CLEAR).send(OBST_2, 0, 0, 0x20)
+    assert opener.shown("Close refused") == 1
+    opener.send(STATUS, CLOSED, BEAM_CLEAR)
+    assert opener.shown("Close refused") == 0
+
+
 def test_a_light_button_press_shows_for_a_moment(opener: Opener) -> None:
     assert opener.shown("Light button") == 0
     opener.send(LIGHT, 2)
@@ -304,6 +339,8 @@ def test_only_the_light_button_shows_as_one(
 
 
 def test_ratgdos_own_light_command_is_no_button_press(opener: Opener) -> None:
+    opener.command("Light", 1).wait(1500)
+    assert opener.received[-1].command == LIGHT
     opener.send(LIGHT, 2, sender=opener.client_ids[-1])
     assert opener.shown("Light button") == 0
 
@@ -407,6 +444,20 @@ def test_packets_carry_the_client_id_shown(opener: Opener) -> None:
         opener.shown("Client ID")
     }
     assert opener.client_ids[0] & 0xFFF == 0x539
+
+
+def test_only_a_light_command_comes_from_a_wall_controls_id(opener: Opener) -> None:
+    """A wall control stops following the lock after a LIGHT from an ID that ends in 0x539."""
+    client_id = int(opener.shown("Client ID"))
+    opener.client_ids.clear()
+    opener.received.clear()
+    opener.command("Light", 1).wait(1500)
+    opener.command("Lock", 1).wait(1500)
+    sent = [packet.command for packet in opener.received]
+    assert dict(zip(sent, opener.client_ids, strict=True)) == {
+        LIGHT: client_id - 0x539 + 0x908,
+        LOCK: client_id,
+    }
 
 
 def test_each_board_picks_a_client_id_of_its_own(library: Path, tmp_path: Path) -> None:

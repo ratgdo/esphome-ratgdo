@@ -89,6 +89,7 @@ Useful entry points:
 | `components/ratgdo/encoder_tracker.h`           | `EncoderTracker`: the encoder's count, learned ends, direction, gaps and step times, held by value in `HubEncoder`; it takes the steps, learns the ends and answers whether the door moves, which way, how long to wait for its stop, whether it has arrived at the end it moves to, where the count puts it, and whether a stop was one ratgdo sent; its fields are private; `RATGDOEncoderSettings`, what of it is saved; the pins and ISR state are `EncoderInput`'s, and the sensor and the preference it is saved to stay outside |
 | `components/ratgdo/encoder_input.{h,cpp}`       | `EncoderInput`: the encoder's pins, their interrupt with the quadrature decoder, and the steps `loop()` takes every 100 ms; compiled only with an encoder, and by the unit tests against stand-in pins |
 | `components/ratgdo/hub_encoder.h`             | `HubEncoder`: the encoder's members of the hub, a base of `RATGDOComponent` and of the tests' `FakeHost`; empty on a board without an encoder |
+| `components/ratgdo/hub_vehicle.{h,cpp}`         | `HubVehicle`: the vehicle sensors, a base of `RATGDOComponent`: whether a car is in view of the distance sensor, and whether it arrives or leaves; empty, and its `.cpp` left out, without a vehicle sensor configured |
 | `components/ratgdo/door_protocol.h`             | `DoorProtocolContract`: the hooks and flags `DoorControl` asks of every protocol, checked at compile time |
 | `components/ratgdo/secplus_door.h`              | DoorControl hooks Security+ 1.0 and 2.0 answer alike and the last door press sent, inherited by both door classes |
 | `components/ratgdo/secplus_encoder{,_impl}.h`   | `SecplusEncoderHooks`: the encoder direction both Security+ versions learn from the opener's reports, nothing on a board without an encoder; the `_impl.h` compiled with DoorControl by `door_control.cpp` |
@@ -161,24 +162,26 @@ Entities are fed through generated hub functions
 entity adds its item to the function, and the first item sets the
 define, however many entities share the function.
 The hub function reaches the C++ side through
-`set_<thing>_publisher()`, which subscribes it with
-`subscribe_deferred_()`, so each value is delivered from the main
-loop and only the last of several changes in one loop iteration
-goes out. `sync_failed` has no such function: `to_code()` calls
-`observe()` for it when `on_sync_failed` is configured. To add a
+`set_<thing>_publisher()`. A `SingleObservable` keeps only its
+pointer and delivers each value from the main loop
+(`publish_deferred()`), so only the last of several changes in one
+loop iteration goes out. `sync_failed` has no such function:
+`to_code()` calls `observe()` for it when `on_sync_failed` is
+configured, and its actions run at once. To add a
 value, add its name to `OPTIONAL_OBSERVABLES`, use the define in
 `ratgdo.h` and feed its entities through an `ObservingPublisher`.
 For such a value a plain `cg.HubFunction` sets no define: it
 compiles, but the hub drops the callback at boot and only logs
 "observable has too many subscribers!".
 
-`door_state` is the only `Observable<T, N>`, sized at compile
-time by the count of `subscribe_door_state()` calls. Its
-subscribers are hand-written C++ (the cover and the vehicle
-sensors), and each calls the Python `subscribe_door_state()`
-helper once per C++ `subscribe_door_state()` call. They read the
-door position too: `door_position` is a `CompanionValue` that
-notifies them when it changes and stores no callbacks of its own.
+`sync_failed` and `door_state` are `Observable<T, N>`.
+`door_state` is sized at compile time by the count of
+`subscribe_door_state()` calls. Its subscribers are hand-written
+C++ (the cover and the vehicle sensors), and each calls the Python
+`subscribe_door_state()` helper once per C++
+`subscribe_door_state()` call. They read the door position too:
+`door_position` is a `CompanionValue` that notifies them when it
+changes and stores no callbacks of its own.
 
 ## Door commands: the last press wins
 
@@ -284,6 +287,8 @@ an event. A new call goes into both versions, with a test for each in
 `tests/door_control/test_door_encoder.py`. `RATGDOComponent` has no
 encoder code either: its members are in `HubEncoder`
 (`hub_encoder.h`), and its `setup()` and `loop()` call `DoorEncoder`.
+In the same way, code for the vehicle sensors goes in `HubVehicle`
+(`hub_vehicle.{h,cpp}`), not in the hub.
 
 The protocols follow the same pattern: where one behaves differently with
 an encoder, that is in a class with a version for each board

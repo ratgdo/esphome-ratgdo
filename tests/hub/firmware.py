@@ -8,7 +8,7 @@ the components in components/ are the tests' own.
 from __future__ import annotations
 
 import _ctypes
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 import contextlib
 import ctypes
 import json
@@ -48,8 +48,9 @@ external_components:
 """
 
 
-def secplus_yaml(protocol: str) -> str:
-    """A Security+ board. It ends inside binary_sensor:, where a test can add more."""
+def secplus_yaml(protocol: str, more: str = "") -> str:
+    """A Security+ board, with more after the options of ratgdo:. It ends inside binary_sensor:, where a
+    test can add more."""
     return f"""
 ratgdo:
   id: hub
@@ -61,7 +62,7 @@ ratgdo:
     - binary_sensor.template.publish:
         id: sync_failed
         state: true
-light:
+{more}light:
   - {{platform: ratgdo, name: Light, restore_mode: ALWAYS_ON}}
 lock:
   - {{platform: ratgdo, name: Lock}}
@@ -77,6 +78,17 @@ binary_sensor:
   - {{platform: ratgdo, type: motion, name: Motion}}
   - {{platform: ratgdo, type: obstruction, name: Obstruction}}
   - {{platform: ratgdo, type: button, name: Button}}
+"""
+
+
+PIN_A, PIN_B = 7, 8
+# Follows the options of ratgdo:
+ENCODER_YAML = f"""\
+  encoder_pin_a: {PIN_A}
+  encoder_pin_b: {PIN_B}
+  encoder_sensor: encoder
+sensor:
+  - {{platform: ratgdo, id: encoder, type: encoder, name: Encoder}}
 """
 
 
@@ -200,7 +212,7 @@ def boot(library: Path, saved: Path) -> Iterator[ctypes.CDLL]:
 MINUTE_MS = 60_000
 SAVED_MS = MINUTE_MS  # ESPHome writes what changed to flash once a minute
 
-OPEN, CLOSED, OPENING = 1, 2, 4  # door_state()
+OPEN, CLOSED, OPENING, CLOSING = 1, 2, 4, 5  # door_state()
 
 
 class Board:
@@ -237,6 +249,15 @@ class Board:
     def pin(self, number: int) -> bool:
         """The level of an output."""
         return self.firmware.fw_pin(number)
+
+    def steps(self, gaps: Sequence[int], *, up: bool) -> Self:
+        """One step of the encoder after each of the gaps. Which pin leads tells the direction."""
+        first, second = (PIN_A, PIN_B) if up else (PIN_B, PIN_A)
+        for gap in gaps:
+            self.wait(gap)
+            for pin, level in ((first, 1), (second, 1), (first, 0), (second, 0)):
+                self.firmware.fw_set_pin(pin, level)
+        return self
 
 
 class Line(Board):

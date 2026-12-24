@@ -9,6 +9,8 @@ namespace esphome::ratgdo {
 
 void log_multiple_subscribers();
 void log_observer_overflow();
+// Calls publish(observable) from the main loop, once for all the changes of a loop iteration
+void publish_deferred(const void *observable, void (*publish)(const void *));
 
 // Lightweight type-erased callback (16 bytes on 32-bit).
 // For small trivially-copyable callables (like [this], [this, f], or [this, f, id] lambdas),
@@ -124,6 +126,7 @@ template<typename T, typename Source> class CompanionValue {
   const Source &observable_;
 };
 
+// A value with one subscriber, a plain function called from the main loop
 template<typename T, bool Observed = true> class SingleObservable {
  public:
   SingleObservable(const T &value) : value_(value) {}
@@ -138,22 +141,25 @@ template<typename T, bool Observed = true> class SingleObservable {
 
   T const &operator*() const { return this->value_; }
 
-  template<typename F> void subscribe(F &&observer) {
-    if (this->observer_) {
+  void subscribe(void (*fn)(T)) {
+    if (this->fn_ != nullptr) {
       log_multiple_subscribers();
     }
-    this->observer_ = Callback<T>::create(std::forward<F>(observer));
+    this->fn_ = fn;
   }
 
   void notify() const {
-    if (this->observer_) {
-      this->observer_.call(this->value_);
+    if (this->fn_ != nullptr) {
+      publish_deferred(this, [](const void *observable) {
+        const auto *self = static_cast<const SingleObservable *>(observable);
+        self->fn_(self->value_);
+      });
     }
   }
 
  private:
   T value_;
-  Callback<T> observer_;  // no { }, as above
+  void (*fn_)(T){nullptr};
 };
 
 // Nothing subscribes: keep only the value
