@@ -138,16 +138,17 @@ def test_a_stop_at_the_end_calls_off_a_close_that_waits(dc: Door) -> None:
     assert dc.state == "OPEN", dc.trace(m)
 
 
-@pytest.mark.parametrize("target", [0.05, 0.95])
+@pytest.mark.parametrize(
+    ("at", "target", "press"), [(100, 0.05, "CLOSE"), (0, 0.95, "OPEN")]
+)
 def test_a_position_stop_due_at_an_end_the_door_never_left_sends_nothing(
-    dc: Door, target: float
+    dc: Door, at: int, target: float, press: str
 ) -> None:
     """The opener missed the press: the move's STOP would start the door."""
-    dc.durations(10, 10).obstruction_sensor().calibrated(at=100 if target < 0.5 else 0)
+    dc.durations(10, 10).obstruction_sensor().calibrated(at=at)
     m = dc.mark()
     dc.position(target).wait(15000)
-    assert len(dc.actions(m)) == 1, dc.trace(m)
-    assert "STOP" not in dc.actions(m), dc.trace(m)
+    assert dc.actions(m) == [press], dc.trace(m)
 
 
 def test_a_position_stop_due_right_after_the_door_reached_its_end_sends_nothing(

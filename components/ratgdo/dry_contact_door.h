@@ -142,9 +142,9 @@ public:
         }
         return false;
     }
-    // A move to a position sends no STOP (next) to a door at an end, which it would start: the opener
-    // missed the press, or reversed the door for an obstruction before its limit switch released.
-    // A STOP of ratgdo's own goes only to a door that reads CLOSING while the beam is blocked: one that
+    // The STOP that ends a move to a position (next STOP) would start a door still at an end: the opener
+    // missed the press, or reversed the door before its limit switch released.
+    // With the beam blocked, a STOP of ratgdo's own goes only to a door that reads CLOSING: one that
     // opens is left to open, also when the opener is only assumed to have reversed it
     template <typename Door>
     static bool own_stop_ruled_out(Door& door, DoorPending next)
@@ -269,8 +269,8 @@ protected:
         });
     }
     // How long a door counts as moving after a press at an end: its limit switch is filtered for 500 ms
-    // and releases only once the door has moved off it. An opener that missed the press ignores a
-    // repeat for as long
+    // and releases only once the door has moved off it. If the opener missed the press, no repeat of it
+    // is sent until then
     static constexpr uint32_t LEAVING_MS = 2000;
     static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate
     static constexpr uint8_t PULSE_AVERAGE_CHECKS = 40; // checks per block average, about 2 s

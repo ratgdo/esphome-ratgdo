@@ -1391,6 +1391,14 @@ def test_a_stop_before_the_open_limit_releases_stops_the_door(dry: Door) -> None
     assert dry.state == "STOPPED", dry.trace(m)
 
 
+def test_a_stop_before_the_open_limit_releases_holds_the_position(dry: Door) -> None:
+    """The switch releases after the Stop went out: the stopped door does not count as closing."""
+    at_open(dry)
+    dry.close().wait(700).stop().wait(100).open_limit(False).wait(3000)
+    assert dry.state == "STOPPED", dry.trace()
+    assert dry.door_position > 0.98, dry.trace()
+
+
 def test_a_close_after_that_stop_is_sent(dry: Door) -> None:
     """The Stop ended the move, so the next Close is no repeat of the first."""
     at_open(dry)

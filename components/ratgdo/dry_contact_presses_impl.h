@@ -154,7 +154,7 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
                     door.set_pending_(DoorPending::STOP);
                 }
             }
-        } else if (action != DoorAction::STOP && (state == DoorState::OPEN || state == DoorState::CLOSED)) {
+        } else if (action != DoorAction::STOP && state_at_rest(state)) { // at an end
             door.protocol_.leaving_ = true;
             door.set_timeout(scheduler_ids::TIMEOUT_DOOR_LEAVING, LEAVING_MS, [&door] { door.protocol_.leaving_ = false; });
         }
