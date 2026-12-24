@@ -25,7 +25,7 @@ template<typename Host> void DryContactDoor<Host>::set_limit_(bool open, bool st
   limit.reached = state;
   this->drop_waiting_stop_(state);
   this->send_door_state();
-  Source::limit_reported(*this->parent_());
+  limit_reported(*this->parent_());
 }
 
 template<typename Host> void DryContactDoor<Host>::read_wall_button(uint32_t now) {
@@ -100,8 +100,7 @@ template<typename Host> void DryContactDoor<Host>::send_door_state() {
 // pass. A sensor that slowed down during the close is learned at rest at the end, or once that
 // bound is up.
 template<typename Host> bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake) {
-  const DoorState state = *this->parent_()->door_state;
-  if (state == DoorState::OPEN || state == DoorState::CLOSED) {
+  if (state_at_end(*this->parent_()->door_state)) {
     this->hold_left_ms_ = 0;
   }
   const bool held = this->hold_left_ms_ != 0;
@@ -120,7 +119,7 @@ template<typename Host> bool DryContactDoor<Host>::beam_break(uint32_t pulses, u
     this->clear_low_run_();
     return false;
   }
-  const bool closing = held || Source::is_closing(*this->parent_());
+  const bool closing = held || is_closing(*this->parent_());
   if (!closing) {
     this->clear_low_run_();
   }
@@ -171,7 +170,7 @@ template<typename Host> bool DryContactDoor<Host>::beam_break(uint32_t pulses, u
 
 template<typename Host> void DryContactDoor<Host>::door_action(DoorAction action) {
   auto &door = *this->parent_();
-  if (Source::at_end(door, action)) {
+  if (at_end(door, action)) {
     ESP_LOGW(TAG, "The door is already fully %s. Ignoring door action: %s",
              LOG_STR_ARG(action == DoorAction::OPEN ? LOG_STR("open") : LOG_STR("closed")),
              LOG_STR_ARG(DoorAction_to_string(action)));
@@ -183,7 +182,7 @@ template<typename Host> void DryContactDoor<Host>::door_action(DoorAction action
   if (door_command_blocked(door)) {
     door.log_ignored_(action);
     door.door_command_removed(action);
-    Source::direction_intended(door, 0);  // the wall button moves the door: nothing to correct
+    direction_intended(door, 0);  // the wall button moves the door: nothing to correct
     return;
   }
 
@@ -207,12 +206,12 @@ template<typename Host> void DryContactDoor<Host>::door_action(DoorAction action
 
 template<typename Host> DoorAction DryContactDoor<Host>::cancel_queued_door_commands() {
   auto &door = *this->parent_();
-  Source::template rerun_called_off<scheduler_ids::TIMEOUT_COMMAND_RERUN>(door);
+  rerun_called_off(door, scheduler_ids::TIMEOUT_COMMAND_RERUN);
   const DoorAction removed = this->waiting_;
   if (removed != DoorAction::UNKNOWN) {
     this->waiting_ = DoorAction::UNKNOWN;
     door.door_command_removed(removed);
-    Source::waiting_press_called_off(door);
+    waiting_press_called_off(door);
   }
   return removed;
 }

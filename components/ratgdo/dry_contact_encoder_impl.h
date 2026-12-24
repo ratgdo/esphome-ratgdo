@@ -10,9 +10,7 @@
 
 namespace esphome::ratgdo::dry_contact {
 
-template<typename Host>
-template<typename Door>
-void DryContactEncoder<Host>::press_going_out(Door &door, DoorAction action) {
+template<typename Door> void DryContactEncoder::press_going_out(Door &door, DoorAction action) {
   // A press while the door moves with no output of its own is a press of the single button,
   // which stops the opener (or reverses it, on some): what comes next waits for it to settle
   if (action != DoorAction::STOP && door.door_pending_ == DoorPending::NONE && door.moving_(*door.door_state) &&
@@ -24,9 +22,7 @@ void DryContactEncoder<Host>::press_going_out(Door &door, DoorAction action) {
   door.encoder_.intent_sent();
 }
 
-template<typename Host>
-template<typename Door>
-void DryContactEncoder<Host>::correction_dir_set(Door &door, DoorPending next) {
+template<typename Door> void DryContactEncoder::correction_dir_set(Door &door, DoorPending next) {
   if constexpr (CORRECTS_DIRECTION) {
     // The last press wins: the way it asked is the way to correct to, whatever an earlier
     // press called off left behind
@@ -38,9 +34,8 @@ void DryContactEncoder<Host>::correction_dir_set(Door &door, DoorPending next) {
 
 // The last press wins: the correction is dropped before its STOP goes out, with its retry or a Stop
 // pressed since, which counted on that STOP
-template<typename Host>
 template<typename Door>
-bool DryContactEncoder<Host>::correction_goes_way(Door &door, DoorPending next, DoorAction cancelled) {
+bool DryContactEncoder::correction_goes_way(Door &door, DoorPending next, DoorAction cancelled) {
   if constexpr (CORRECTS_DIRECTION) {
     // The way the door goes, as the correction saw it: the reported state may still read STOPPED
     if (door.encoder_.last_opening() != (next == DoorPending::OPEN)) {
@@ -59,15 +54,13 @@ bool DryContactEncoder<Host>::correction_goes_way(Door &door, DoorPending next, 
   return false;
 }
 
-template<typename Host> template<typename Door> void DryContactEncoder<Host>::correction_called_off(Door &door) {
+template<typename Door> void DryContactEncoder::correction_called_off(Door &door) {
   if constexpr (CORRECTS_DIRECTION) {
     door.cancel_timeout(scheduler_ids::TIMEOUT_DIR_CORRECTION);
   }
 }
 
-template<typename Host>
-template<typename Door>
-void DryContactEncoder<Host>::correct_direction(Door &door, DoorState in_motion) {
+template<typename Door> void DryContactEncoder::correct_direction(Door &door, DoorState in_motion) {
   if constexpr (CORRECTS_DIRECTION) {
     // Only once the latest step agrees with the latch: a slow door's latch can still hold the
     // last move's direction when the next move starts
@@ -78,7 +71,7 @@ void DryContactEncoder<Host>::correct_direction(Door &door, DoorState in_motion)
         if (intended < 0 && *door.obstruction_state == ObstructionState::OBSTRUCTED) {
           // The opener reverses a close for its blocked beam, maybe before the door reads
           // CLOSING: no retry while it stays blocked
-          DryContactDoor<Host>::opener_reversed(door);
+          protocol_t<Door>::opener_reversed(door);
           return;
         }
         door.encoder_.intend(0);  // the correction is firing
@@ -102,7 +95,7 @@ void DryContactEncoder<Host>::correct_direction(Door &door, DoorState in_motion)
   }
 }
 
-template<typename Host> template<typename Door> bool DryContactEncoder<Host>::toggle_pending(Door &door) {
+template<typename Door> bool DryContactEncoder::toggle_pending(Door &door) {
   // A STOP pending here went out (door_toggle() called off one unsent): the door still comes to
   // rest, and a later press called off this Toggle waits for that
   if (door.door_pending_ != DoorPending::STOP) {

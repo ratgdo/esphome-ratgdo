@@ -28,24 +28,24 @@ static constexpr uint32_t OBSTRUCTION_READ_MS = 150;
 static constexpr uint32_t WALL_BUTTON_DEBOUNCE_MS = 50;
 static_assert(WALL_BUTTON_DEBOUNCE_MS < (1u << 16), "the wall button's read time is kept in 16 bits");
 
+// Where the door is known from: the base of DryContactDoor, with the DoorControl hooks that depend on it
+using DryContactSource = std::conditional_t<ENCODER_FITTED, DryContactEncoder, DryContactSwitches>;
+
 // The limit switch and door action handling of DryContact, split out so unit tests can build it
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
 // that derives from this one (CRTP): DryContact on the device. The definitions are in
 // dry_contact_door_impl.h, compiled once in dry_contact.cpp. The limit and door state still lives
 // in Host; the obstruction rate learned by beam_break() lives here.
-template<typename Host>
-class DryContactDoor : public std::conditional_t<ENCODER_FITTED, DryContactEncoder<Host>, DryContactSwitches<Host>> {
- public:
-  // Where the door is known from, and the DoorControl hooks that depend on it
-  using Source = std::conditional_t<ENCODER_FITTED, DryContactEncoder<Host>, DryContactSwitches<Host>>;
-  friend Source;
+template<typename Host> class DryContactDoor : public DryContactSource {
+  friend DryContactSource;
 
+ public:
   // Presses the outputs for action; while a press is held or just released, the action waits
   // and goes out as a press of its own once the line has been low PRESS_RELEASE_MS. The last
   // action to wait is the one sent
   void door_action(DoorAction action);
   // The action waiting for the press before it. An Open or Close waiting to run again
-  // (start_multi_press()) goes too, and is not returned: its first press went out
+  // (multi_press()) goes too, and is not returned: its first press went out
   DoorAction cancel_queued_door_commands();
   void set_open_limit(bool state) { this->set_limit_(true, state); }
   void set_close_limit(bool state) { this->set_limit_(false, state); }
@@ -119,7 +119,7 @@ class DryContactDoor : public std::conditional_t<ENCODER_FITTED, DryContactEncod
   // stays within the scheduler's inline storage
   template<uint32_t TIMER, typename Door, typename Run>
   static void after_obstruction_read(Door &door, DoorAction command, Run run) {
-    if (door.flags_.obstruction_sensor_detected && Source::is_closing(door)) {
+    if (door.flags_.obstruction_sensor_detected && is_closing(door)) {
       wait_for_obstruction_read<TIMER, Run>(door, command, true);
     } else {
       run(door, command);
@@ -187,15 +187,16 @@ class DryContactDoor : public std::conditional_t<ENCODER_FITTED, DryContactEncod
   // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
   auto *parent_() { return this->host_()->ratgdo_; }
 
+  // The small members first: they fill the padding behind those of DryContactSwitches
+  uint8_t pulse_checks_{0};  // of the block average, see beam_break()
+  // How much longer a beam break reported while closing holds (opener_reversed()); 0: none does
+  uint16_t hold_left_ms_{0};
   // Learned obstruction pulse rate, see beam_break()
   float pulse_average_{0};  // pulses per check period, 0 until learned
   float pulse_sum_{0};
   float low_sum_{0};         // of the beam break checks since the latest run of them began
   uint32_t low_history_{0};  // one bit per recent closing check, set for a beam break
   uint16_t low_checks_{0};
-  // How much longer a beam break reported while closing holds (opener_reversed()); 0: none does
-  uint16_t hold_left_ms_{0};
-  uint8_t pulse_checks_{0};
   // How long the beam has been missing since the last clear check, going by the pulses missed
   uint8_t blocked_ms_{0};
   // Bit fields, so blocked_ms_ above costs no RAM
@@ -216,8 +217,6 @@ class DryContactDoor : public std::conditional_t<ENCODER_FITTED, DryContactEncod
     Limit open;
     Limit close;
   } limits_{};
-  // What the presses sent say of the door, without an encoder
-  [[no_unique_address]] typename Source::Move move_{};
 };
 
 }  // namespace esphome::ratgdo::dry_contact

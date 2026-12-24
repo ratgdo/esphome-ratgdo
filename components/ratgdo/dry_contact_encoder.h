@@ -2,7 +2,7 @@
 
 #ifdef PROTOCOL_DRYCONTACT
 
-#include "esphome/core/hal.h"
+#include "door_encoder.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 
@@ -14,18 +14,13 @@
 
 namespace esphome::ratgdo::dry_contact {
 
-template<typename Host> class DryContactDoor;
-
 // What DryContactDoor knows of the door on a board with an encoder: its count is the only source of the door's
 // state, and shows where each press sends the door, so one that goes the wrong way is corrected. There are no
 // limit switches. DryContactSwitches (dry_contact_switches.h) has the same functions for a board without
 // one. A base of DryContactDoor, whose DoorControl hooks the public functions are. The definitions are in
 // dry_contact_encoder_impl.h, compiled with DoorControl's by door_control.cpp
-template<typename Host> class DryContactEncoder {
+class DryContactEncoder {
  public:
-  // In DryContactDoor, as move_: the tracker (HubEncoder) knows it all
-  struct Move {};
-
   static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = true;
   // Its stopped watchdog reports a stop mid-travel
   static constexpr bool REPORTS_STOPS = true;
@@ -36,11 +31,7 @@ template<typename Host> class DryContactEncoder {
   template<typename Door> static constexpr bool stop_press_reversed(Door &, DoorState, DoorPending) { return false; }
   // The one button starts a door at rest: the opener missed the press, or the door has arrived
   template<typename Door> static bool stop_starts_door(Door &door) {
-    if (door.encoder_.moving()) {
-      return false;  // its first steps from the end
-    }
-    const DoorState state = *door.door_state;
-    return state == DoorState::OPEN || state == DoorState::CLOSED;
+    return !door.encoder_.moving() && state_at_end(*door.door_state);  // moving: its first steps from the end
   }
   // Kept for the correction below
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE direction_intended(Door &door, int8_t dir) {
@@ -104,7 +95,7 @@ template<typename Host> class DryContactEncoder {
     door.encoder_.intent_sent();
   }
   // No command runs again: multi_press()
-  template<uint32_t TIMER, typename Door> static void rerun_called_off(Door &) {}
+  template<typename Door> static void rerun_called_off(Door &, uint32_t) {}
   // A press that waited was called off
   template<typename Door> static void waiting_press_called_off(Door &door) {
     if (door.moving_(*door.door_state)) {

@@ -27,9 +27,8 @@ inline bool opening_or_open(DoorState state) { return state == DoorState::OPENIN
 inline bool closing_or_closed(DoorState state) { return state == DoorState::CLOSING || state == DoorState::CLOSED; }
 // UNKNOWN is neither
 inline bool state_moving(DoorState state) { return state == DoorState::OPENING || state == DoorState::CLOSING; }
-inline bool state_at_rest(DoorState state) {
-  return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED;
-}
+inline bool state_at_end(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED; }
+inline bool state_at_rest(DoorState state) { return state_at_end(state) || state == DoorState::STOPPED; }
 
 ENUM(DoorActionDelayed, uint8_t, (NO, 0), (YES, 1))
 

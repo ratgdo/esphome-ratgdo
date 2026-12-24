@@ -47,7 +47,8 @@ template void secplus2::Secplus2Door<ProtocolImpl>::door_press_sent(RATGDOCompon
 }  // namespace esphome::ratgdo
 #endif
 
-// DryContactDoor's presses, compiled here with DoorControl, which they call (dry_contact_presses_impl.h)
+// DryContactDoor's presses and what they ask of the encoder or the limit switches, compiled here with
+// DoorControl, which they call
 #ifdef PROTOCOL_DRYCONTACT
 #define RATGDO_DRY_CONTACT_PRESSES_IMPL
 #include "dry_contact_presses_impl.h"
