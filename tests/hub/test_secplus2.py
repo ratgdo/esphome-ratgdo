@@ -515,3 +515,12 @@ def test_the_log_level_is_normal_after_boot_and_can_be_changed(opener: Opener) -
     assert (opener.shown("Log level"), opener.firmware.log_level()) == (0, 0)
     opener.command("Log level", 1)
     assert (opener.shown("Log level"), opener.firmware.log_level()) == (1, 1)
+
+
+def test_the_packets_received_are_logged_at_the_verbose_level(
+    opener: Opener, capfd: pytest.CaptureFixture[str]
+) -> None:
+    opener.send(MOTION)
+    assert "Handle command" not in capfd.readouterr().out
+    opener.command("Log level", 1).send(MOTION)
+    assert "Handle command: MOTION" in capfd.readouterr().out
