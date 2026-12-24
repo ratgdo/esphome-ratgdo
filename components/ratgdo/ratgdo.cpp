@@ -347,14 +347,9 @@ void RATGDOComponent::obstruction_loop() {
 
 void RATGDOComponent::sync() { this->protocol_.sync(); }
 
-void RATGDOComponent::light_on() {
-  this->light_state = LightState::ON;
-  this->protocol_.light_action(LightAction::ON);
-}
-
-void RATGDOComponent::light_off() {
-  this->light_state = LightState::OFF;
-  this->protocol_.light_action(LightAction::OFF);
+void RATGDOComponent::set_light(bool on) {
+  this->light_state = on ? LightState::ON : LightState::OFF;
+  this->protocol_.light_action(on ? LightAction::ON : LightAction::OFF);
 }
 
 void RATGDOComponent::light_toggle() {

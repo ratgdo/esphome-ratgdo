@@ -436,8 +436,9 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
 
   // light
   void light_toggle();
-  void light_on();
-  void light_off();
+  void set_light(bool on);
+  void light_on() { this->set_light(true); }
+  void light_off() { this->set_light(false); }
   LightState get_light_state() const;
 
   // lock
