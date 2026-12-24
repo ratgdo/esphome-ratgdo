@@ -49,6 +49,8 @@ struct SecplusSharedHooks {
   template<typename Door> static constexpr bool move_press_reverses(Door &, float, float) { return false; }
   template<typename Door> static constexpr bool stop_press_reversed(Door &, DoorState, DoorPending) { return false; }
   template<typename Door> static constexpr bool close_after_stop(Door &) { return false; }
+  // At rest, 1.0 makes no toggle of a STOP (door_press_due()) and the 2.0 opener ignores one
+  template<typename Door> static constexpr bool stop_starts_door(Door &) { return false; }
   // The protocol queues its own presses when its line is busy
   static constexpr bool BLOCKS_DOOR_COMMANDS = false;
   template<typename Door> static constexpr bool door_command_blocked(Door &) { return false; }
