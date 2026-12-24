@@ -64,6 +64,19 @@ bool Secplus2Door<Host>::turn_after_unanswered_stop(Door& door, DoorPending next
 }
 
 template <typename Host>
+template <typename Door>
+bool Secplus2Door<Host>::own_stop_ruled_out(Door& door)
+{
+    // An Open sent to a closing door may be ignored: until the opener reports the turn, it is stopped
+    if (*door.obstruction_state != ObstructionState::OBSTRUCTED || *door.door_state == DoorState::CLOSING
+        || door.effective_state_() != DoorState::OPENING) {
+        return false;
+    }
+    ESP_LOGW(TAG, "Beam blocked, STOP not sent");
+    return true;
+}
+
+template <typename Host>
 DoorState Secplus2Door<Host>::press_direction_(DoorAction action, DoorState from)
 {
     switch (action) {

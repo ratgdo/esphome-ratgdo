@@ -50,9 +50,6 @@ struct SecplusSharedHooks {
     static constexpr bool move_press_reverses(Door&, float, float) { return false; }
     template <typename Door>
     static constexpr bool stop_press_reversed(Door&, DoorState, DoorPending) { return false; }
-    // Security+ 1.0 checks the beam as the press goes out (Secplus1Door::press_allowed_())
-    template <typename Door>
-    static constexpr bool own_stop_ruled_out(Door&) { return false; }
     template <typename Door>
     static constexpr bool close_after_stop(Door&) { return false; }
     // The protocol queues its own presses when its line is busy
