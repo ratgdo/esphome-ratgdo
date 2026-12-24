@@ -77,7 +77,7 @@ CONF_TTC_LIMIT = "ttc_limit"
 # The select's times in minutes, Off first; the C++ table is generated from it
 TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
 
-# Hub SingleObservables that only reserve a subscriber slot when an entity subscribes; each
+# Hub values that only reserve a subscriber slot when an entity subscribes; each
 # gets a RATGDO_<NAME>_OBSERVED define, set by observe()
 OPTIONAL_OBSERVABLES = (
     "openings",
@@ -109,7 +109,7 @@ OPTIONAL_OBSERVABLES = (
 
 
 def observe(name: str) -> None:
-    """Mark an optional SingleObservable as subscribed."""
+    """Mark an optional hub value as subscribed."""
     assert name in OPTIONAL_OBSERVABLES, name
     _get_data().observed.add(name)
 

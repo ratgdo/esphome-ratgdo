@@ -112,37 +112,8 @@ inline constexpr uint32_t INTERVAL_POSITION_SYNC = 0;
 // One id for each door_state subscriber, then the ids with one user
 inline constexpr uint32_t DEFER_DOOR_STATE_BASE = INTERVAL_POSITION_SYNC + 1;
 enum : uint32_t {
-  DEFER_DOOR_ACTION_DELAYED = DEFER_DOOR_STATE_BASE + RATGDO_MAX_DOOR_STATE_SUBSCRIBERS,
-  DEFER_DISTANCE,
-  DEFER_VEHICLE_DETECTED,
-  DEFER_VEHICLE_ARRIVING,
-  DEFER_VEHICLE_LEAVING,
-  DEFER_MANUALLY_OPERATED,
-  DEFER_ROLLING_CODE,
-  DEFER_OPENING_DURATION,
-  DEFER_CLOSING_DURATION,
-  DEFER_CLOSING_DELAY,
-  DEFER_OPENINGS,
-  DEFER_PAIRED_TOTAL,
-  DEFER_PAIRED_REMOTES,
-  DEFER_PAIRED_KEYPADS,
-  DEFER_PAIRED_WALL_CONTROLS,
-  DEFER_PAIRED_ACCESSORIES,
-  DEFER_LIGHT_STATE,
-  DEFER_LOCK_STATE,
-  DEFER_OBSTRUCTION_STATE,
-  DEFER_MOTOR_STATE,
-  DEFER_BUTTON_STATE,
-  DEFER_LIGHT_BUTTON_STATE,
-  DEFER_MOTION_STATE,
-  DEFER_LEARN_STATE,
-  DEFER_BATTERY_STATE,
-  DEFER_TTC_STATE,
-  DEFER_TTC_LIMIT,
-  DEFER_TTC_COUNTDOWN,
-
-  // Named timeout IDs (replacing string-based names)
-  TIMEOUT_DOOR_QUERY_STATE,
+  // Timeouts and intervals
+  TIMEOUT_DOOR_QUERY_STATE = DEFER_DOOR_STATE_BASE + RATGDO_MAX_DOOR_STATE_SUBSCRIBERS,
   TIMEOUT_DOOR_ACTION,
   TIMEOUT_MOVE_TO_POSITION,
   TIMEOUT_CLEAR_MOTION,
@@ -258,7 +229,8 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, p
   SingleObservable<VehicleLeavingState, RATGDO_VEHICLE_LEAVING_OBSERVED> vehicle_leaving_state{VehicleLeavingState::NO};
 #endif
 
-  SingleObservable<bool, RATGDO_SYNC_FAILED_OBSERVED> sync_failed{false};
+  // Not a SingleObservable: ESPHome decides the signature of the function on_sync_failed generates
+  Observable<bool, RATGDO_SYNC_FAILED_OBSERVED> sync_failed{false};
 
   void set_output_gdo_pin(InternalGPIOPin *pin) { this->output_gdo_pin_ = pin; }
   void set_input_gdo_pin(InternalGPIOPin *pin) { this->input_gdo_pin_ = pin; }
@@ -307,101 +279,49 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, p
 #endif
 
   // Binary sensor platform: each configured type's generated function (cg.HubFunction) subscribes here.
-  // Like every publisher below, it gets the value from the main loop (subscribe_deferred_()), so these
+  // Like every publisher below, it gets the value from the main loop (publish_deferred()), so these
   // can be set from generated code before setup() runs.
-  void set_motion_publisher(void (*fn)(MotionState)) {
-    this->subscribe_deferred_(this->motion_state, scheduler_ids::DEFER_MOTION_STATE, fn);
-  }
-  void set_obstruction_publisher(void (*fn)(ObstructionState)) {
-    this->subscribe_deferred_(this->obstruction_state, scheduler_ids::DEFER_OBSTRUCTION_STATE, fn);
-  }
-  void set_motor_publisher(void (*fn)(MotorState)) {
-    this->subscribe_deferred_(this->motor_state, scheduler_ids::DEFER_MOTOR_STATE, fn);
-  }
-  void set_button_publisher(void (*fn)(ButtonState)) {
-    this->subscribe_deferred_(this->button_state, scheduler_ids::DEFER_BUTTON_STATE, fn);
-  }
-  void set_light_button_publisher(void (*fn)(ButtonState)) {
-    this->subscribe_deferred_(this->light_button_state, scheduler_ids::DEFER_LIGHT_BUTTON_STATE, fn);
-  }
+  void set_motion_publisher(void (*fn)(MotionState)) { this->motion_state.subscribe(fn); }
+  void set_obstruction_publisher(void (*fn)(ObstructionState)) { this->obstruction_state.subscribe(fn); }
+  void set_motor_publisher(void (*fn)(MotorState)) { this->motor_state.subscribe(fn); }
+  void set_button_publisher(void (*fn)(ButtonState)) { this->button_state.subscribe(fn); }
+  void set_light_button_publisher(void (*fn)(ButtonState)) { this->light_button_state.subscribe(fn); }
 #ifdef RATGDO_USE_VEHICLE_SENSORS
-  void set_vehicle_detected_publisher(void (*fn)(VehicleDetectedState)) {
-    this->subscribe_deferred_(this->vehicle_detected_state, scheduler_ids::DEFER_VEHICLE_DETECTED, fn);
-  }
-  void set_vehicle_arriving_publisher(void (*fn)(VehicleArrivingState)) {
-    this->subscribe_deferred_(this->vehicle_arriving_state, scheduler_ids::DEFER_VEHICLE_ARRIVING, fn);
-  }
-  void set_vehicle_leaving_publisher(void (*fn)(VehicleLeavingState)) {
-    this->subscribe_deferred_(this->vehicle_leaving_state, scheduler_ids::DEFER_VEHICLE_LEAVING, fn);
-  }
+  void set_vehicle_detected_publisher(void (*fn)(VehicleDetectedState)) { this->vehicle_detected_state.subscribe(fn); }
+  void set_vehicle_arriving_publisher(void (*fn)(VehicleArrivingState)) { this->vehicle_arriving_state.subscribe(fn); }
+  void set_vehicle_leaving_publisher(void (*fn)(VehicleLeavingState)) { this->vehicle_leaving_state.subscribe(fn); }
 #endif
   // Beeper output, the same way
-  void set_door_action_delayed_publisher(void (*fn)(DoorActionDelayed)) {
-    this->subscribe_deferred_(this->door_action_delayed, scheduler_ids::DEFER_DOOR_ACTION_DELAYED, fn);
-  }
+  void set_door_action_delayed_publisher(void (*fn)(DoorActionDelayed)) { this->door_action_delayed.subscribe(fn); }
   // Number platform, the same way
   void set_rolling_code_counter_publisher(void (*fn)(uint32_t));
-  void set_opening_duration_publisher(void (*fn)(float)) {
-    this->subscribe_deferred_(this->opening_duration, scheduler_ids::DEFER_OPENING_DURATION, fn);
-  }
-  void set_closing_duration_publisher(void (*fn)(float)) {
-    this->subscribe_deferred_(this->closing_duration, scheduler_ids::DEFER_CLOSING_DURATION, fn);
-  }
+  void set_opening_duration_publisher(void (*fn)(float)) { this->opening_duration.subscribe(fn); }
+  void set_closing_duration_publisher(void (*fn)(float)) { this->closing_duration.subscribe(fn); }
 #ifdef RATGDO_USE_CLOSING_DELAY
-  void set_closing_delay_publisher(void (*fn)(uint32_t)) {
-    this->subscribe_deferred_(this->closing_delay, scheduler_ids::DEFER_CLOSING_DELAY, fn);
-  }
+  void set_closing_delay_publisher(void (*fn)(uint32_t)) { this->closing_delay.subscribe(fn); }
 #endif
 #ifdef RATGDO_USE_DISTANCE_SENSOR
   // Distance sensor, the same way
-  void set_distance_publisher(void (*fn)(int16_t)) {
-    this->subscribe_deferred_(this->last_distance_measurement, scheduler_ids::DEFER_DISTANCE, fn);
-  }
+  void set_distance_publisher(void (*fn)(int16_t)) { this->last_distance_measurement.subscribe(fn); }
 #endif
   // Sensor platform, the same way
-  void set_openings_publisher(void (*fn)(uint16_t)) {
-    this->subscribe_deferred_(this->openings, scheduler_ids::DEFER_OPENINGS, fn);
-  }
-  void set_paired_devices_total_publisher(void (*fn)(uint8_t)) {
-    this->subscribe_deferred_(this->paired_total, scheduler_ids::DEFER_PAIRED_TOTAL, fn);
-  }
-  void set_paired_devices_remotes_publisher(void (*fn)(uint8_t)) {
-    this->subscribe_deferred_(this->paired_remotes, scheduler_ids::DEFER_PAIRED_REMOTES, fn);
-  }
-  void set_paired_devices_keypads_publisher(void (*fn)(uint8_t)) {
-    this->subscribe_deferred_(this->paired_keypads, scheduler_ids::DEFER_PAIRED_KEYPADS, fn);
-  }
-  void set_paired_devices_wall_controls_publisher(void (*fn)(uint8_t)) {
-    this->subscribe_deferred_(this->paired_wall_controls, scheduler_ids::DEFER_PAIRED_WALL_CONTROLS, fn);
-  }
-  void set_paired_devices_accessories_publisher(void (*fn)(uint8_t)) {
-    this->subscribe_deferred_(this->paired_accessories, scheduler_ids::DEFER_PAIRED_ACCESSORIES, fn);
-  }
+  void set_openings_publisher(void (*fn)(uint16_t)) { this->openings.subscribe(fn); }
+  void set_paired_devices_total_publisher(void (*fn)(uint8_t)) { this->paired_total.subscribe(fn); }
+  void set_paired_devices_remotes_publisher(void (*fn)(uint8_t)) { this->paired_remotes.subscribe(fn); }
+  void set_paired_devices_keypads_publisher(void (*fn)(uint8_t)) { this->paired_keypads.subscribe(fn); }
+  void set_paired_devices_wall_controls_publisher(void (*fn)(uint8_t)) { this->paired_wall_controls.subscribe(fn); }
+  void set_paired_devices_accessories_publisher(void (*fn)(uint8_t)) { this->paired_accessories.subscribe(fn); }
   // Battery state text sensor, the same way
-  void set_battery_state_publisher(void (*fn)(BatteryState)) {
-    this->subscribe_deferred_(this->battery_state, scheduler_ids::DEFER_BATTERY_STATE, fn);
-  }
+  void set_battery_state_publisher(void (*fn)(BatteryState)) { this->battery_state.subscribe(fn); }
   // TTC state text sensor and hold switch, the same way
-  void set_ttc_state_publisher(void (*fn)(TtcState)) {
-    this->subscribe_deferred_(this->ttc_state, scheduler_ids::DEFER_TTC_STATE, fn);
-  }
+  void set_ttc_state_publisher(void (*fn)(TtcState)) { this->ttc_state.subscribe(fn); }
   // TTC limit sensor and auto close time select, and the "Auto close at" text sensor, the same way
-  void set_ttc_limit_publisher(void (*fn)(uint16_t)) {
-    this->subscribe_deferred_(this->ttc_limit, scheduler_ids::DEFER_TTC_LIMIT, fn);
-  }
-  void set_ttc_countdown_publisher(void (*fn)(uint16_t)) {
-    this->subscribe_deferred_(this->ttc_countdown, scheduler_ids::DEFER_TTC_COUNTDOWN, fn);
-  }
+  void set_ttc_limit_publisher(void (*fn)(uint16_t)) { this->ttc_limit.subscribe(fn); }
+  void set_ttc_countdown_publisher(void (*fn)(uint16_t)) { this->ttc_countdown.subscribe(fn); }
   // Lock, light and learn switch platforms, the same way
-  void set_lock_publisher(void (*fn)(LockState)) {
-    this->subscribe_deferred_(this->lock_state, scheduler_ids::DEFER_LOCK_STATE, fn);
-  }
-  void set_light_publisher(void (*fn)(LightState)) {
-    this->subscribe_deferred_(this->light_state, scheduler_ids::DEFER_LIGHT_STATE, fn);
-  }
-  void set_learn_publisher(void (*fn)(LearnState)) {
-    this->subscribe_deferred_(this->learn_state, scheduler_ids::DEFER_LEARN_STATE, fn);
-  }
+  void set_lock_publisher(void (*fn)(LockState)) { this->lock_state.subscribe(fn); }
+  void set_light_publisher(void (*fn)(LightState)) { this->light_state.subscribe(fn); }
+  void set_learn_publisher(void (*fn)(LearnState)) { this->learn_state.subscribe(fn); }
 #ifdef RATGDO_USE_ENTITY_PUBLISHERS
   HUB_PUBLISHER(entity_setup)
   HUB_PUBLISHER(entity_dump, const char *)
@@ -486,12 +406,6 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, p
   template<typename F> void subscribe_sync_failed(F f);
 
  protected:
-  // Hands each new value of obs to fn from the main loop. The defer replaces one still pending under
-  // the same id, so when the value changes more than once in one loop iteration only the last is delivered.
-  template<typename Obs, typename T> void subscribe_deferred_(Obs &obs, uint32_t id, void (*fn)(T)) {
-    obs.subscribe([this, fn, id](T state) { this->defer(id, [fn, state] { fn(state); }); });
-  }
-
 #ifdef RATGDO_USE_VEHICLE_SENSORS
   void calculate_presence_();
   // Call once per change of vehicle_detected_state
@@ -564,7 +478,7 @@ template<typename F> void RATGDOComponent::subscribe_sync_failed(F f) { this->sy
 // The counter lives in the protocol: only Security+ 2.0 has one
 inline void RATGDOComponent::set_rolling_code_counter_publisher(void (*fn)(uint32_t)) {
 #ifdef PROTOCOL_SECPLUSV2
-  this->subscribe_deferred_(this->protocol_.rolling_code_counter(), scheduler_ids::DEFER_ROLLING_CODE, fn);
+  this->protocol_.rolling_code_counter().subscribe(fn);
 #endif
 }
 

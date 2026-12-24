@@ -51,7 +51,7 @@ YAML = (
     + """  - {platform: ratgdo, type: motor, name: Motor}
   - {platform: ratgdo, type: light_button, name: Light button}
 sensor:
-  - {platform: ratgdo, type: openings, name: Openings}
+  - {platform: ratgdo, type: openings, id: openings, name: Openings}
   - {platform: ratgdo, type: paired_devices_total, name: Paired}
   - {platform: ratgdo, type: paired_devices_remotes, name: Remotes}
   - {platform: ratgdo, type: paired_devices_keypads, name: Keypads}
@@ -196,6 +196,17 @@ def test_the_sync_fills_every_value(opener: Opener) -> None:
     assert TTC_GET_STATE in opener.commands
     names = ("Paired", "Remotes", "Keypads", "Wall controls", "Accessories")
     assert [opener.shown(name) for name in names] == [5, 4, 3, 2, 1]
+
+
+def test_only_the_last_of_several_changes_goes_out(opener: Opener) -> None:
+    opener.firmware.set_openings(5)
+    opener.firmware.set_openings(6)
+    # From the main loop, not from within the change
+    assert opener.shown("Openings") == 0x0102
+    published = opener.firmware.openings_published()
+    opener.wait(100)
+    assert opener.shown("Openings") == 6
+    assert opener.firmware.openings_published() == published + 1
 
 
 def test_nothing_more_is_asked_once_synced(opener: Opener) -> None:
