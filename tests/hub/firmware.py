@@ -200,7 +200,7 @@ def boot(library: Path, saved: Path) -> Iterator[ctypes.CDLL]:
 MINUTE_MS = 60_000
 SAVED_MS = MINUTE_MS  # ESPHome writes what changed to flash once a minute
 
-OPEN, CLOSED, OPENING = 1, 2, 4  # door_state()
+OPEN, CLOSED, STOPPED, OPENING = 1, 2, 3, 4  # door_state()
 
 
 def state(firmware: ctypes.CDLL, name: str) -> float | None:

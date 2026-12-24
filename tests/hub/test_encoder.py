@@ -10,7 +10,7 @@ import pytest
 
 from tests.door_control.door import SOFT_STOP_GAPS
 
-from .firmware import SAVED_MS, boot, command, state
+from .firmware import OPENING, SAVED_MS, STOPPED, boot, command, state
 
 YAML = """
 ratgdo:
@@ -44,7 +44,6 @@ LEVELS_DOWN = ((0, 1), (1, 1), (1, 0), (0, 0))
 
 STEPS = 50  # from end to end
 AT_REST_MS = 12_000
-CLOSED, STOPPED, OPENING = 2, 3, 4  # door_state()
 COVER_IDLE, COVER_OPENING, COVER_CLOSING = 0, 1, 2
 
 
