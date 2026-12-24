@@ -70,7 +70,7 @@ class EncoderDoor(Board):
         return self
 
     def beam(self, *, pulses: int, every_ms: int = 50) -> EncoderDoor:
-        """The beam sensor for a second: high, with so many low pulses every every_ms."""
+        """The beam sensor for a second: high, with a burst of low pulses at each interval."""
         self.firmware.fw_set_pin(BEAM_PIN, 1)
         for _ in range(1000 // every_ms):
             for _ in range(pulses):
