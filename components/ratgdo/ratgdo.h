@@ -14,22 +14,17 @@
 #pragma once
 
 #include "esphome/components/binary_sensor/binary_sensor.h"
-#ifdef RATGDO_USE_ENCODER
-#include "esphome/components/sensor/sensor.h"
-#endif
 #include "esphome/core/component.h"
 #include "esphome/core/defines.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
-#include "esphome/core/preferences.h"
 
 #include <bitset>
 #include <utility>
 
 #include "door_control.h"
 #include "door_protocol.h"
-#include "encoder_input.h"
-#include "encoder_tracker.h"
+#include "hub_encoder.h"
 #include "macros.h"
 #include "observable.h"
 #include "ratgdo_state.h"
@@ -67,9 +62,6 @@ static_assert(DoorProtocolContract<ProtocolImpl, RATGDOComponent>,
 #endif
 #ifndef RATGDO_DOOR_ACTION_DELAYED_OBSERVED
 #error "RATGDO_DOOR_ACTION_DELAYED_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_MANUALLY_OPERATED_OBSERVED
-#error "RATGDO_MANUALLY_OPERATED_OBSERVED must be defined by codegen"
 #endif
 #ifndef RATGDO_DISTANCE_OBSERVED
 #error "RATGDO_DISTANCE_OBSERVED must be defined by codegen"
@@ -178,7 +170,7 @@ enum : uint32_t {
 };
 }  // namespace scheduler_ids
 
-class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
+class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, public HubEncoder<ENCODER_FITTED> {
   friend class DoorControl<RATGDOComponent>;
   friend class DoorEncoder<RATGDOComponent>;
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
@@ -193,13 +185,6 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
 #endif
 #ifdef PROTOCOL_DRYCONTACT
   friend class dry_contact::DryContactDoor<ProtocolImpl>;  // its presses (dry_contact_presses_impl.h)
-#endif
-
-#ifdef RATGDO_USE_ENCODER
- protected:
-  // The first member: every inlined call of an EncoderTracker function works out its address again,
-  // which takes one instruction within the first 128 bytes of the component and two further on
-  EncoderTracker encoder_{};
 #endif
 
  public:
@@ -242,10 +227,6 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
   // subscribe_door_state() hears both
   CompanionValue<float, decltype(door_state)> door_position{DOOR_POSITION_UNKNOWN, door_state};
   SingleObservable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED> door_action_delayed{DoorActionDelayed::NO};
-#ifdef RATGDO_USE_ENCODER
-  SingleObservable<ManuallyOperatedState, RATGDO_MANUALLY_OPERATED_OBSERVED> manually_operated_state{
-      ManuallyOperatedState::NO};
-#endif
 
   uint32_t door_start_moving{0};
   float door_start_position{DOOR_POSITION_UNKNOWN};
@@ -295,13 +276,6 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
   void set_discrete_close_pin(InternalGPIOPin *pin) { this->protocol_.set_discrete_close_pin(pin); }
   void set_discrete_controls(bool discrete) { this->protocol_.set_discrete_controls(discrete); }
 
-#ifdef RATGDO_USE_ENCODER
-  // encoder methods
-  void set_reverse_encoder(bool r) { this->encoder_.set_reversed(r); }
-  void set_encoder_pin_a(InternalGPIOPin *pin) { this->encoder_input_.set_pin_a(pin); }
-  void set_encoder_pin_b(InternalGPIOPin *pin) { this->encoder_input_.set_pin_b(pin); }
-#endif
-
   // received(DoorState) and the door commands are in DoorControl, the encoder handling in DoorEncoder
   using DoorControl<RATGDOComponent>::received;
   void received(LightState light_state);
@@ -346,11 +320,6 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
   void set_button_publisher(void (*fn)(ButtonState)) {
     this->subscribe_deferred_(this->button_state, scheduler_ids::DEFER_BUTTON_STATE, fn);
   }
-#ifdef RATGDO_USE_ENCODER
-  void set_manually_operated_publisher(void (*fn)(ManuallyOperatedState)) {
-    this->subscribe_deferred_(this->manually_operated_state, scheduler_ids::DEFER_MANUALLY_OPERATED, fn);
-  }
-#endif
 #ifdef RATGDO_USE_VEHICLE_SENSORS
   void set_vehicle_detected_publisher(void (*fn)(VehicleDetectedState)) {
     this->subscribe_deferred_(this->vehicle_detected_state, scheduler_ids::DEFER_VEHICLE_DETECTED, fn);
@@ -539,9 +508,6 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
 #ifdef RATGDO_USE_VEHICLE_SENSORS
     uint8_t presence_detect_window_active : 1;
 #endif
-#ifdef RATGDO_USE_ENCODER
-    uint8_t dropped_past_end : 2;  // the end, OPEN or CLOSED, report_past_end_() drops moves into; else 0
-#endif
   } flags_{0};
 
   // What DoorControl waits for after it sent a STOP (door_control.h)
@@ -550,13 +516,7 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
   uint16_t obstruction_opener_ms_{0};  // when the opener's last 0x39 answer came (here to fill padding)
 #endif
 #ifdef PROTOCOL_DRYCONTACT
-  uint16_t wall_button_ms_{0};  // when a different wall button read first appeared (fills padding without an encoder)
-#endif
-#ifdef RATGDO_USE_ENCODER
-  // DoorEncoder's, with encoder_ and encoder_motion_onset_ms_: a member in DoorEncoder or DoorControl costs
-  // flash in every call, as their this pointer is then no longer the component's
-  DoorState protocol_door_state_{DoorState::UNKNOWN};  // here, with the next, to fill padding
-  DoorState encoder_door_state_{DoorState::UNKNOWN};
+  uint16_t wall_button_ms_{0};  // when a different wall button read first appeared (here to fill padding)
 #endif
   float door_pending_position_{0};
 
@@ -571,12 +531,6 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
 
   // 4-byte members
   RATGDOStore isr_store_{};
-#ifdef RATGDO_USE_ENCODER
-  EncoderInput encoder_input_;
-  esphome::sensor::Sensor *encoder_sensor_{nullptr};
-  ESPPreferenceObject encoder_pref_;  // empty until setup_encoder_sensor(): a save before it goes nowhere
-  uint32_t encoder_motion_onset_ms_{0};
-#endif
 
 #ifdef RATGDO_USE_VEHICLE_SENSORS
   int last_presence_percent_{-1};

@@ -58,6 +58,8 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   // After boot, where the encoder is the only source of the door's state: shows the saved count and the
   // state it gives. False without an encoder sensor
   bool encoder_sync();
+  // For the generated code, with a manually operated binary sensor
+  void set_manually_operated_publisher(void (*fn)(ManuallyOperatedState));
   // The saved calibration (RATGDOEncoderSettings), loaded at boot. On Security+ 2.0, with both
   // ends and the direction known, a STOPPED at the closed end is shown CLOSED, as after a CLOSED,
   // since an opener stopped at the limit before the restart answers so
@@ -65,6 +67,21 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   inline void ESPHOME_ALWAYS_INLINE encoder_calibration_loaded(const RATGDOEncoderSettings &saved);
 
  protected:
+  // From the hub's setup() and loop(): the pins, and the steps they counted
+  void encoder_setup_() {
+    if (this->host_()->encoder_sensor_ != nullptr) {
+      this->host_()->encoder_input_.setup();
+    }
+  }
+  void encoder_loop_() {
+    if (this->host_()->encoder_sensor_ != nullptr) {
+      const int16_t steps = this->host_()->encoder_input_.take_steps();
+      if (steps != 0) {
+        this->on_encoder_update(this->host_()->encoder_.count() + steps);
+      }
+    }
+  }
+
   // What DoorControl asks, or tells it
   // The opener reports a move further into the end the door rests at, which it cannot make: some
   // openers keep reporting CLOSING after CLOSED (#680), even seconds before the encoder counts as
@@ -113,6 +130,8 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   constexpr bool encoder_sync() const { return false; }
 
  protected:
+  constexpr void encoder_setup_() const {}
+  constexpr void encoder_loop_() const {}
   constexpr bool report_past_end_(DoorState) const { return false; }
   constexpr bool report_received_(DoorState) const { return false; }
   constexpr MoveTimes move_times_(uint32_t now) const { return {now, now}; }

@@ -3,9 +3,6 @@
 #include "../ratgdo.h"
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/core/component.h"
-#include "esphome/core/defines.h"
-
-#ifdef RATGDO_USE_ENCODER
 
 namespace esphome::ratgdo {
 
@@ -19,5 +16,3 @@ class RATGDOEncoderSensor : public sensor::Sensor, public RATGDOClient, public C
 };
 
 }  // namespace esphome::ratgdo
-
-#endif

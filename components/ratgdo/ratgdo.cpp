@@ -56,11 +56,7 @@ void RATGDOComponent::setup() {
 
   this->protocol_.setup(this, this->input_gdo_pin_, this->output_gdo_pin_);
 
-#ifdef RATGDO_USE_ENCODER
-  if (this->encoder_sensor_ != nullptr) {
-    this->encoder_input_.setup();
-  }
-#endif
+  this->encoder_setup_();
 
   // many things happening at startup, use some delay for sync
   this->set_timeout(SYNC_DELAY, [this] { this->sync(); });
@@ -102,14 +98,7 @@ void RATGDOComponent::loop() {
   this->obstruction_loop();
   this->protocol_.loop();
 
-#ifdef RATGDO_USE_ENCODER
-  if (this->encoder_sensor_ != nullptr) {
-    const int16_t steps = this->encoder_input_.take_steps();
-    if (steps != 0) {
-      this->on_encoder_update(this->encoder_.count() + steps);
-    }
-  }
-#endif
+  this->encoder_loop_();
 }
 
 void RATGDOComponent::dump_config() {

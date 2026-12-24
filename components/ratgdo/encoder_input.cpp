@@ -1,7 +1,5 @@
 #include "encoder_input.h"
 
-#ifdef RATGDO_USE_ENCODER
-
 #include "esphome/core/helpers.h"
 
 namespace esphome::ratgdo {
@@ -75,5 +73,3 @@ void IRAM_ATTR HOT EncoderInput::isr(EncoderInput *arg) {
 }
 
 }  // namespace esphome::ratgdo
-
-#endif  // RATGDO_USE_ENCODER

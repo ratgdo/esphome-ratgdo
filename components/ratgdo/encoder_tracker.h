@@ -4,11 +4,8 @@
 #include <cstdint>
 #include <cstdlib>
 
-#include "esphome/core/defines.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
-
-#ifdef RATGDO_USE_ENCODER
 
 namespace esphome::ratgdo {
 
@@ -33,7 +30,7 @@ static_assert(sizeof(RATGDOEncoderSettings) == 8, "the saved calibration keeps i
 
 // What ratgdo knows about the encoder: where the count is, the ends learned, which way it moves and
 // when it last stepped, and what the commands sent mean for the next stop. Held by value in
-// RATGDOComponent (the tests' FakeHost), which keeps the sensor and the saved settings; the pins are
+// HubEncoder (hub_encoder.h), which keeps the sensor and the saved settings; the pins are
 // EncoderInput's (encoder_input.h). The members go from large to small, so no padding lies between them, and the bits
 // share one byte
 class EncoderTracker {
@@ -365,5 +362,3 @@ class EncoderTracker {
 static_assert(sizeof(EncoderTracker) <= 28, "EncoderTracker grew: every encoder board pays for it in RAM");
 
 }  // namespace esphome::ratgdo
-
-#endif  // RATGDO_USE_ENCODER
