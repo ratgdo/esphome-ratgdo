@@ -324,11 +324,11 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
   using Door::has_queued_packet_;
   using Door::queue_command_;
   using Door::sync_pass_;
-  using Door::transmit_queued_;
   // Secplus2Door's hooks, as Secplus2 forwards them
   bool packet_due_(const secplus2::Command &cmd) { return this->ttc_send_due_(cmd); }
   void packet_sent_(const secplus2::Command &cmd) { this->ttc_packet_sent_(cmd); }
   void queue_flushed_() { this->ttc_queue_flushed_(); }
+  void other_packet_received_(const secplus2::Command &cmd) { this->ttc_received_(cmd); }
   using Ttc::sync_ttc;
 
   // Secplus2::loop(): the send, then the oldest buffered packet read if the pass may read
@@ -348,6 +348,7 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
     this->rx_waiting.push_back(cmd);
     this->loop_pass(millis());
   }
+
   // An "action" event as well, before the packets
   void door_action(DoorAction action);
 
@@ -724,13 +725,13 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
     event("received button %s", ButtonState_to_string(s));
     this->button_state = s;
   }
+  void received(MotionState s) { event("received motion %s", MotionState_to_string(s)); }
+#ifdef PROTOCOL_SECPLUSV2
   void received(LightAction a) { event("received light action %s", LightAction_to_string(a)); }
   void received(MotorState s) {
     event("received motor %s", MotorState_to_string(s));
     this->motor_state = s;
   }
-  void received(MotionState s) { event("received motion %s", MotionState_to_string(s)); }
-#ifdef PROTOCOL_SECPLUSV2
   // As RATGDOComponent stores them
   void received(Openings o) {
     if (o.flag == 0 || *this->openings != 0) {
@@ -1141,6 +1142,8 @@ int dc_const(const char *name) {
       {"GET_BATTERY", static_cast<int>(CommandType::GET_BATTERY)},
       {"BATTERY_STATUS", static_cast<int>(CommandType::BATTERY_STATUS)},
       {"OBST_1", static_cast<int>(CommandType::OBST_1)},
+      {"MOTOR_ON", static_cast<int>(CommandType::MOTOR_ON)},
+      {"MOTION", static_cast<int>(CommandType::MOTION)},
       {"GET_OPENINGS", static_cast<int>(CommandType::GET_OPENINGS)},
       {"TTC_GET_STATE", static_cast<int>(CommandType::TTC_GET_STATE)},
       {"TTC_GET_LIMIT", static_cast<int>(CommandType::TTC_GET_LIMIT)},

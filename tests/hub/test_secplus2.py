@@ -19,6 +19,8 @@ from tests.door_control.door import (
     LEARN,
     LIGHT,
     LOCK,
+    MOTION,
+    MOTOR_ON,
     OBST_1,
     TTC_ACTION,
     TTC_COUNTDOWN,
@@ -88,7 +90,6 @@ class Packet(NamedTuple):
 
 # The packets only the opener sends that door.py does not have
 STATUS = 0x081
-MOTOR_ON, MOTION = 0x284, 0x285
 PAIRED = 0x308
 OPENINGS = 0x48C
 

@@ -21,11 +21,11 @@ enum class ClosedMark : uint8_t {
   STOPPED_SHOWN_CLOSED,  // as CLOSED_REPORTED, and the CLOSED shown is the opener's STOPPED
 };
 
-// Secplus2's commands, sending, sync and status decoding, split out for the host tests (CRTP; Secplus2
+// Secplus2's commands, sending, sync and what the opener's packets say, split out for the host tests (CRTP; Secplus2
 // on the device; definitions in secplus2_door_impl.h). Commands go out of a CommandQueue one packet
 // per loop() pass, TX_MIN_GAP_MS apart; a press's release is always next, with the press's code.
-// The Host's hooks: packet_due_(cmd) (false drops a queued packet about to go out), packet_sent_(cmd)
-// and queue_flushed_().
+// The Host's hooks: packet_due_(cmd) (false drops a queued packet about to go out), packet_sent_(cmd),
+// queue_flushed_() and other_packet_received_(cmd) (one handle_command_() does not know).
 template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   using Encoder = Secplus2Encoder<ENCODER_FITTED>;
 

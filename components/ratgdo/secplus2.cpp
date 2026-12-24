@@ -49,7 +49,6 @@ void Secplus2::receive_() {
     this->last_status_ms_ = this->loop_time_();
   }
   this->handle_command_(*cmd);
-  ESP_LOG1(TAG, "Done handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd->type())));
 }
 
 void Secplus2::dump_config() {
@@ -184,7 +183,7 @@ void Secplus2::set_client_id(uint32_t client_id) { this->client_id_ = client_id;
 
 }  // namespace esphome::ratgdo::secplus2
 
-// Secplus2's command queue, door commands and status decoding (secplus2_command_queue.h,
+// Secplus2's command queue, door commands and packet handling (secplus2_command_queue.h,
 // secplus2_door.h); they use TAG above
 #define RATGDO_SECPLUS2_COMMAND_QUEUE_IMPL
 #include "secplus2_command_queue_impl.h"

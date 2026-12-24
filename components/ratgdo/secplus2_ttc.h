@@ -29,8 +29,9 @@ static constexpr uint32_t TTC_COUNTDOWN_RECENT_MS = 70000;
 
 // Security+ 2.0 auto close (TTC): the hold and limit requests, the sync's TTC queries, and the answer
 // to the opener's auto close check (CRTP, mixed into Secplus2 next to Secplus2Door; definitions in
-// secplus2_ttc_impl.h). The Host, a friend, forwards Secplus2Door's packet_due_(), packet_sent_() and
-// queue_flushed_() hooks to ttc_send_due_(), ttc_packet_sent_() and ttc_queue_flushed_()
+// secplus2_ttc_impl.h). The Host, a friend, forwards Secplus2Door's packet_due_(), packet_sent_(),
+// queue_flushed_() and other_packet_received_() hooks to ttc_send_due_(), ttc_packet_sent_(),
+// ttc_queue_flushed_() and ttc_received_()
 template<typename Host> class Secplus2Ttc {
  public:
   // The hold switch: toggles hold, as the wall control's HOLD/REL key does, when the reported state

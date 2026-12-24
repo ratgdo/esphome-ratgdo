@@ -270,7 +270,7 @@ template<typename Host> void Secplus2Door<Host>::handle_command_(const Command &
       this->beam_received_(cmd.byte2);
       return;
     default:
-      this->host_()->ttc_received_(cmd);  // ignores anything not TTC
+      this->host_()->other_packet_received_(cmd);
       return;
   }
 }

@@ -76,6 +76,7 @@ class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Receive<Sec
   bool packet_due_(const Command &cmd) { return this->ttc_send_due_(cmd); }
   void packet_sent_(const Command &cmd) { this->ttc_packet_sent_(cmd); }
   void queue_flushed_() { this->ttc_queue_flushed_(); }
+  void other_packet_received_(const Command &cmd) { this->ttc_received_(cmd); }
 
   void increment_rolling_code_counter_(int delta = 1);
 
