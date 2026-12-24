@@ -477,6 +477,10 @@ python3 scripts/clang_tidy.py .esphome/build/<name>
 git restore '*.yaml'
 ```
 
+Names follow ESPHome's style: protected and private methods and
+members end in `_`, static methods do not, classes are `CamelCase`
+and constants `UPPER_CASE`.
+
 Fix what it finds; use `// NOLINT(<check>)` only for code that is
 meant to be that way.
 

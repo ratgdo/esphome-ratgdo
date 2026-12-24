@@ -24,7 +24,7 @@ ENUM_SPARSE(CommandType, uint8_t,
     (TOGGLE_LIGHT_RELEASE, 0x33),
     (TOGGLE_LOCK_PRESS, 0x34),
     (TOGGLE_LOCK_RELEASE, 0x35),
-    (QUERY_DOOR_STATUS_0x37, 0x37), // NOLINT(readability-identifier-naming): the logs print this name
+    (QUERY_DOOR_STATUS_0x37, 0x37), // NOLINT(readability-identifier-naming): the byte, written as everywhere else
     (QUERY_DOOR_STATUS, 0x38),
     (OBSTRUCTION, 0x39),
     (QUERY_OTHER_STATUS, 0x3A),

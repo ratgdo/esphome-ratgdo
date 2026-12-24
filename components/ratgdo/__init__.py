@@ -86,7 +86,7 @@ OBSERVED_BY_TYPE = {
     CONF_TTC_LIMIT: "ttc_limit",
 }
 
-# Hub single_observables that only reserve a subscriber slot when an entity subscribes; each
+# Hub SingleObservables that only reserve a subscriber slot when an entity subscribes; each
 # gets a RATGDO_<NAME>_OBSERVED define, set by observe() from the platform that subscribes
 OPTIONAL_OBSERVABLES = (
     *OBSERVED_BY_TYPE.values(),

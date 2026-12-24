@@ -35,7 +35,8 @@ protected:
     void enqueue_transmit_(CommandType cmd);
     // Queues a byte due at time; any value, 0 included, is a due time (the clock wraps to 0)
     void enqueue_transmit_(CommandType cmd, uint32_t time);
-    optional<CommandType> next_to_send_();
+    // The front of the queue if it is due, which settle_front_() may still hold back or drop
+    optional<CommandType> due_front_();
     bool do_transmit_if_pending_();
     // cmd's bit in flags_.held, set while a door or lock press is out and its release is not: the opener
     // would read a second press then as the first one, still held. Bit 0 for the door (0x30, 0x31) and

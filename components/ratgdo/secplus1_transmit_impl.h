@@ -27,7 +27,7 @@ void Secplus1Transmit<Host>::enqueue_transmit_(CommandType cmd, uint32_t time)
 }
 
 template <typename Host>
-optional<CommandType> Secplus1Transmit<Host>::next_to_send_()
+optional<CommandType> Secplus1Transmit<Host>::due_front_()
 {
     if (this->host_()->pending_tx_.empty()) {
         return { };
@@ -86,7 +86,7 @@ template <typename Host>
 optional<CommandType> Secplus1Transmit<Host>::settle_front_()
 {
     // More than one press can be cancelled or have to wait
-    while (auto cmd = this->host_()->next_to_send_()) {
+    while (auto cmd = this->host_()->due_front_()) {
         const bool cancelled = this->host_()->take_cancelled(*cmd);
         if (!cancelled && (is_release(*cmd) || !(this->host_()->flags_.held & held_bit(*cmd)))) {
             return cmd;

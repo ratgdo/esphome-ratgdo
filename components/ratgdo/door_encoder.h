@@ -108,7 +108,9 @@ protected:
 #else
 inline constexpr bool ENCODER_FITTED = false;
 
-// Without one, only the opener's reports or the limit switches tell of the door
+// Without one, only the opener's reports or the limit switches tell of the door. The calls below use no
+// state but are not static: they share the names of the version above, and the name of a static method
+// may not end in _
 template <typename Host>
 class DoorEncoder : public DoorHost<Host> {
 public:
