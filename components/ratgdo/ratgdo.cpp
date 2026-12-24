@@ -361,14 +361,9 @@ void RATGDOComponent::light_toggle() {
 LightState RATGDOComponent::get_light_state() const { return *this->light_state; }
 
 // Lock functions
-void RATGDOComponent::lock() {
-  this->lock_state = LockState::LOCKED;
-  this->protocol_.lock_action(LockAction::LOCK);
-}
-
-void RATGDOComponent::unlock() {
-  this->lock_state = LockState::UNLOCKED;
-  this->protocol_.lock_action(LockAction::UNLOCK);
+void RATGDOComponent::set_lock(bool locked) {
+  this->lock_state = locked ? LockState::LOCKED : LockState::UNLOCKED;
+  this->protocol_.lock_action(locked ? LockAction::LOCK : LockAction::UNLOCK);
 }
 
 void RATGDOComponent::lock_toggle() {
