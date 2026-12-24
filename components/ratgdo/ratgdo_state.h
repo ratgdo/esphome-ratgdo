@@ -157,6 +157,10 @@ inline constexpr bool ttc_countdown_shown(TtcState state, uint16_t seconds) {
          (seconds != 0 && (state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_HOLDING));
 }
 
+// Security+ 2.0 client IDs all end in CLIENT_ID_BASE, below the bits CLIENT_ID_STEP counts
+static constexpr uint32_t CLIENT_ID_BASE = 0x539;
+static constexpr uint32_t CLIENT_ID_STEP = 0x1000;
+
 // Obstruction sensor checks (obstruction_loop(), and the dry contact beam break check)
 static constexpr uint32_t OBSTRUCTION_CHECK_PERIOD = 50;       // ms
 static constexpr uint32_t OBSTRUCTION_PULSES_LOWER_LIMIT = 3;  // pulses in a check for an awake sensor

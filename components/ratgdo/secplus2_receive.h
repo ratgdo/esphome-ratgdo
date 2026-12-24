@@ -12,6 +12,13 @@ namespace esphome::ratgdo::secplus2 {
 
 static const uint8_t PACKET_LENGTH = 19;
 using WirePacket = uint8_t[PACKET_LENGTH];
+// The sync sequence every packet starts with, as bytes and as rx_msg_start_ holds it
+static constexpr uint8_t SYNC_BYTES[] = {0x55, 0x01, 0x00};
+static constexpr uint8_t SYNC_LENGTH = sizeof(SYNC_BYTES);
+static constexpr uint32_t SYNC_SEQUENCE = (SYNC_BYTES[0] << 16) | (SYNC_BYTES[1] << 8) | SYNC_BYTES[2];
+static constexpr uint32_t SYNC_SEQUENCE_MASK = 0xffffff;
+// A packet arrives in about 20 ms: this long after its last byte, the rest is not coming
+static constexpr uint32_t PARTIAL_PACKET_TIMEOUT_MS = 100;
 
 // The packet reader of Secplus2: the bytes the UART has buffered, put together into packets.
 // Split out so unit tests can build it against a fake host, as Secplus2Door is. Host is the class

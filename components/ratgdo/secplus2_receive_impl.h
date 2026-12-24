@@ -14,10 +14,10 @@
 namespace esphome::ratgdo::secplus2 {
 
 template<typename Host> void Secplus2Receive<Host>::start_rx_packet_() {
-  this->host_()->rx_packet_[0] = 0x55;
-  this->host_()->rx_packet_[1] = 0x01;
-  this->host_()->rx_packet_[2] = 0x00;
-  this->host_()->rx_byte_count_ = 3;
+  this->host_()->rx_packet_[0] = SYNC_BYTES[0];
+  this->host_()->rx_packet_[1] = SYNC_BYTES[1];
+  this->host_()->rx_packet_[2] = SYNC_BYTES[2];
+  this->host_()->rx_byte_count_ = SYNC_LENGTH;
 }
 
 template<typename Host> void Secplus2Receive<Host>::wait_for_sync_() {
@@ -33,7 +33,7 @@ template<typename Host> optional<Command> Secplus2Receive<Host>::read_command_()
       uint8_t ser_byte = this->host_()->uart_.read();
       this->host_()->rx_last_read_ = millis();
 
-      if (ser_byte != 0x55 && ser_byte != 0x01 && ser_byte != 0x00) {
+      if (ser_byte != SYNC_BYTES[0] && ser_byte != SYNC_BYTES[1] && ser_byte != SYNC_BYTES[2]) {
         {
           char hex[format_hex_pretty_size(1)];
           ESP_LOG1(TAG, "Ignoring byte (%d): %s", this->host_()->rx_byte_count_,
@@ -42,11 +42,11 @@ template<typename Host> optional<Command> Secplus2Receive<Host>::read_command_()
         this->wait_for_sync_();
         continue;
       }
-      this->host_()->rx_msg_start_ = ((this->host_()->rx_msg_start_ << 8) | ser_byte) & 0xffffff;
+      this->host_()->rx_msg_start_ = ((this->host_()->rx_msg_start_ << 8) | ser_byte) & SYNC_SEQUENCE_MASK;
       this->host_()->rx_byte_count_++;
 
       // if we are at the start of a message, capture the next 16 bytes
-      if (this->host_()->rx_msg_start_ == 0x550100) {
+      if (this->host_()->rx_msg_start_ == SYNC_SEQUENCE) {
         this->start_rx_packet_();
         this->host_()->flags_.rx_reading_msg = true;
         break;
@@ -60,10 +60,10 @@ template<typename Host> optional<Command> Secplus2Receive<Host>::read_command_()
       this->host_()->rx_packet_[this->host_()->rx_byte_count_] = ser_byte;
       this->host_()->rx_byte_count_++;
 
-      this->host_()->rx_msg_start_ = ((this->host_()->rx_msg_start_ << 8) | ser_byte) & 0xffffff;
-      if (this->host_()->rx_msg_start_ == 0x550100) {
+      this->host_()->rx_msg_start_ = ((this->host_()->rx_msg_start_ << 8) | ser_byte) & SYNC_SEQUENCE_MASK;
+      if (this->host_()->rx_msg_start_ == SYNC_SEQUENCE) {
         ESP_LOGD(TAG, "Sync sequence found mid-packet. Discarding %d bytes and restarting.",
-                 this->host_()->rx_byte_count_ - 3);
+                 this->host_()->rx_byte_count_ - SYNC_LENGTH);
         this->start_rx_packet_();
         continue;
       }
@@ -77,10 +77,8 @@ template<typename Host> optional<Command> Secplus2Receive<Host>::read_command_()
       }
     }
 
-    if (millis() - this->host_()->rx_last_read_ > 100) {
-      // if we have a partial packet and it's been over 100ms since last byte was read,
-      // the rest is not coming (a full packet should be received in ~20ms),
-      // discard it so we can read the following packet correctly
+    if (millis() - this->host_()->rx_last_read_ > PARTIAL_PACKET_TIMEOUT_MS) {
+      // discard the partial packet so we can read the following packet correctly
       ESP_LOGW(TAG, "Discard incomplete packet, length: %d", this->host_()->rx_byte_count_);
       this->wait_for_sync_();
     }

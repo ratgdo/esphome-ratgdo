@@ -18,6 +18,16 @@ struct TxCommand {
 // Due times compare as signed differences, so the order holds across the millis() rollover
 inline bool due_by(uint32_t time, uint32_t now) { return static_cast<int32_t>(now - time) >= 0; }
 
+// How long a press is held: from its byte to its release. A light press has its own (LIGHT_RELEASE_SPACING)
+static constexpr uint32_t DOOR_HOLD_MS = 500;
+static constexpr uint32_t LOCK_HOLD_MS = 3500;
+// A press whose last release still waits is looked at again after this
+static constexpr uint32_t PRESS_RETRY_MS = 10;
+// loop() sends a byte more than TX_GAP_MS after the last one, so not twice in a period, and once nothing
+// has been received for RX_QUIET_MS
+static constexpr uint32_t TX_GAP_MS = 200;
+static constexpr uint32_t RX_QUIET_MS = 50;
+
 // The queue's order: the earliest due goes out first
 struct FirstToSend {
   bool operator()(const TxCommand l, const TxCommand r) const { return static_cast<int32_t>(l.time - r.time) > 0; }
@@ -43,12 +53,12 @@ template<typename Host> class Secplus1Transmit {
   static constexpr uint8_t held_bit(CommandType cmd) { return (1 << ((static_cast<uint8_t>(cmd) >> 1) & 7)) & 0b101; }
   // The byte to send next, if one is due. First clears the front of what cannot go out, so that does
   // not take the turn of the byte after it: a cancelled press leaves the queue, and a
-  // press whose last release still waits is looked at again 10 ms later (a status query due by then
+  // press whose last release still waits is looked at again PRESS_RETRY_MS later (a status query due by then
   // may go ahead of it)
   optional<CommandType> settle_front_();
   // A press is going out: queue its release(s)
   void enqueue_command_pair_(CommandType cmd);
-  // What loop() sends: the earliest due byte, more than 200 ms after the last byte sent
+  // What loop() sends: the earliest due byte, more than TX_GAP_MS after the last byte sent
   void transmit_if_due_();
 
   Host *host_() { return static_cast<Host *>(this); }

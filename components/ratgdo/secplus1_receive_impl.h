@@ -37,7 +37,7 @@ template<typename Host> optional<RxCommand> Secplus1Receive<Host>::read_command_
         continue;
 #endif
 
-      if (ser_byte < 0x30 || ser_byte > 0x3A) {
+      if (!is_command_byte(ser_byte)) {
         char hex[format_hex_pretty_size(1)];
         ESP_LOG1(TAG, "Ignoring byte [%s]", format_hex_pretty_to(hex, &ser_byte, 1));
         this->wait_for_packet_();
@@ -62,7 +62,7 @@ template<typename Host> optional<RxCommand> Secplus1Receive<Host>::read_command_
         continue;
 #endif
 
-      if (ser_byte >= 0x30 && ser_byte <= 0x3A) {
+      if (is_command_byte(ser_byte)) {
         {
           char hex[format_hex_pretty_size(1)];
           ESP_LOG1(TAG, "Discard incomplete packet: [%s ...]",
@@ -79,10 +79,8 @@ template<typename Host> optional<RxCommand> Secplus1Receive<Host>::read_command_
       return this->end_rx_packet_();
     }
 
-    if (millis() - this->host_()->last_rx_ > 100) {
-      // if we have a partial packet and it's been over 100ms since last byte was read,
-      // the rest is not coming (a full packet should be received in ~20ms),
-      // discard it so we can read the following packet correctly
+    if (millis() - this->host_()->last_rx_ > PARTIAL_PACKET_TIMEOUT_MS) {
+      // discard the partial packet so we can read the following packet correctly
       {
         char hex[format_hex_pretty_size(1)];
         ESP_LOGW(TAG, "Discard incomplete packet: [%s ...]",

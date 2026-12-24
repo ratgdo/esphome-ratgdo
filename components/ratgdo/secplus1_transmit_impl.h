@@ -54,7 +54,7 @@ template<typename Host> void Secplus1Transmit<Host>::enqueue_command_pair_(Comma
   uint32_t delay;
   if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
     release = CommandType::TOGGLE_DOOR_RELEASE;
-    delay = 500;
+    delay = DOOR_HOLD_MS;
   } else if (cmd == CommandType::TOGGLE_LIGHT_PRESS) {
     // Some openers turn the light back off (or on) about a second after a press with a single
     // release; a wall panel keeps sending the release, so send it LIGHT_RELEASES times
@@ -65,7 +65,7 @@ template<typename Host> void Secplus1Transmit<Host>::enqueue_command_pair_(Comma
     }
   } else if (cmd == CommandType::TOGGLE_LOCK_PRESS) {
     release = CommandType::TOGGLE_LOCK_RELEASE;
-    delay = 3500;
+    delay = LOCK_HOLD_MS;
   } else {
     return;
   }
@@ -81,7 +81,7 @@ template<typename Host> optional<CommandType> Secplus1Transmit<Host>::settle_fro
     }
     this->host_()->pending_tx_.pop();
     if (!cancelled) {
-      this->enqueue_transmit_(*cmd, millis() + 10);
+      this->enqueue_transmit_(*cmd, millis() + PRESS_RETRY_MS);
     }
   }
   return {};
@@ -90,9 +90,9 @@ template<typename Host> optional<CommandType> Secplus1Transmit<Host>::settle_fro
 template<typename Host> void Secplus1Transmit<Host>::transmit_if_due_() {
   auto tx_cmd = this->settle_front_();
   const uint32_t now = millis();
-  if ((now - this->host_()->last_tx_) > 200 &&  // don't send twice in a period
-      (now - this->host_()->last_rx_) > 50 &&   // time to send it
-      tx_cmd &&                                 // have pending command
+  if ((now - this->host_()->last_tx_) > TX_GAP_MS &&    // don't send twice in a period
+      (now - this->host_()->last_rx_) > RX_QUIET_MS &&  // time to send it
+      tx_cmd &&                                         // have pending command
       !(this->host_()->flags_.is_0x37_panel && tx_cmd.value() == CommandType::TOGGLE_LOCK_PRESS) &&
       !this->host_()->emulating()) {
     this->host_()->do_transmit_if_pending_();
