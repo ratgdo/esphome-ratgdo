@@ -64,7 +64,7 @@ DoorState DryContactDoor<Host>::motion_(Door& door)
 
 template <typename Host>
 template <typename Door>
-bool DryContactDoor<Host>::at_end_(Door& door)
+bool DryContactDoor<Host>::stop_starts_door(Door& door)
 {
     if constexpr (ENCODER_FITTED) {
         if (door.encoder_.moving()) {
