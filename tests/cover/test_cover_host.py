@@ -23,7 +23,7 @@ OPEN, HALFWAY, CLOSED = 1.0, 0.5, 0.0
 def _build(out: Path, protocol: str) -> Path:
     """Compile harness.cpp with a copy of the real cover next to the stub hub."""
     src = out / "src"
-    for source in (COMPONENT / "cover").glob("*.*"):
+    for source in (COMPONENT / "cover").glob("*.[ch]*"):
         copy_source(source, src / "cover" / source.name)
     shutil.copyfile(HERE / "ratgdo.h", src / "ratgdo.h")
     (src / "ratgdo_state.h").write_text(
