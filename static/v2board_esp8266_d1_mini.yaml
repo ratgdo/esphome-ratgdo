@@ -42,12 +42,12 @@ uart:
   auto_baud_sync_byte: 0x55
 
 dashboard_import:
-  package_import_url: github://ratgdo/esphome-ratgdo/v2board_esp8266_d1_mini.yaml@main
+  package_import_url: github://ratgdo/esphome-ratgdo/v2board_esp8266_d1_mini.yaml@test-door-release-code
 
 packages:
   remote_package:
     url: https://github.com/ratgdo/esphome-ratgdo
-    ref: main
+    ref: test-door-release-code
     files: [base.yaml]
     refresh: 1s
   # remote_package: !include
