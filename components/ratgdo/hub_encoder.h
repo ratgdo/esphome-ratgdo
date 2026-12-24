@@ -30,9 +30,9 @@ template<> class HubEncoder<true> {
   // First: every inlined call of an EncoderTracker function works out its address again, which takes one
   // instruction within the first 128 bytes of the component and two further on. The small members fill its padding
   [[no_unique_address]] EncoderTracker encoder_{};
+  DoorState protocol_door_state_{DoorState::UNKNOWN};
   DoorState encoder_door_state_{DoorState::UNKNOWN};
-  DoorState protocol_door_state_ : 4 {DoorState::UNKNOWN};
-  DoorState dropped_past_end_ : 4 {DoorState::UNKNOWN};  // the end report_past_end_() drops moves into; else UNKNOWN
+  DoorState dropped_past_end_{DoorState::UNKNOWN};  // the end report_past_end_() drops moves into; else UNKNOWN
 
  public:
   SingleObservable<ManuallyOperatedState, RATGDO_MANUALLY_OPERATED_OBSERVED> manually_operated_state{
