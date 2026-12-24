@@ -191,7 +191,8 @@ void DryContactDoor<Host>::door_action(DoorAction action)
     const DoorState state = *this->parent_()->door_state;
     const bool at_end = (action == DoorAction::OPEN && state == DoorState::OPEN) || (action == DoorAction::CLOSE && state == DoorState::CLOSED);
 #else
-    const bool at_end = (action == DoorAction::OPEN && this->limits_.open.reached) || (action == DoorAction::CLOSE && this->limits_.close.reached);
+    // A press just sent the door away from the limit it still shows: one that turns it back is sent
+    const bool at_end = !this->leaving_ && ((action == DoorAction::OPEN && this->limits_.open.reached) || (action == DoorAction::CLOSE && this->limits_.close.reached));
 #endif
     if (at_end) {
         ESP_LOGW(TAG, "The door is already fully %s. Ignoring door action: %s", LOG_STR_ARG(action == DoorAction::OPEN ? LOG_STR("open") : LOG_STR("closed")), LOG_STR_ARG(DoorAction_to_string(action)));

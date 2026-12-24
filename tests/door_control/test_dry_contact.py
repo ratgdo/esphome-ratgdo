@@ -1489,3 +1489,48 @@ def test_a_close_calls_off_a_stop_still_waiting_for_the_close_press(dry: Door) -
     dry.wait(5000)
     assert dry.actions(m) == ["CLOSE"], dry.trace(m)
     assert dry.state == "CLOSING", dry.trace(m)
+
+
+def test_an_open_right_after_a_close_from_open_stops_the_door(dry: Door) -> None:
+    """The last press wins, though the limit switch still shows OPEN. One button stops the door, as an
+    Open in the middle of a close does."""
+    at_open(dry)
+    m = dry.mark()
+    dry.close().wait(700).open().wait(100).open_limit(False).wait(3000)
+    assert dry.actions(m) == ["CLOSE", "OPEN"], dry.trace(m)
+    assert dry.state == "STOPPED", dry.trace(m)
+
+
+def test_an_open_during_the_close_press_goes_out_after_it(dry: Door) -> None:
+    at_open(dry)
+    m = dry.mark()
+    dry.close().wait(100).open().wait(1000)
+    assert dry.actions(m) == ["CLOSE", "OPEN"], dry.trace(m)
+
+
+def test_an_open_right_after_a_close_with_an_open_output_leaves_the_door_open(
+    dry: Door,
+) -> None:
+    """The door turns back before its filtered limit switch releases: OPEN stays shown."""
+    at_open(dry.discrete_pins())
+    m = dry.mark()
+    dry.close().wait(700).open().wait(5000)
+    assert dry.actions(m) == ["CLOSE", "OPEN"], dry.trace(m)
+    assert dry.state == "OPEN", dry.trace(m)
+
+
+def test_an_open_right_after_a_close_with_the_beam_blocked_is_sent(dry: Door) -> None:
+    """It stops or turns a door that may be closing onto what blocks the beam."""
+    at_open(dry)
+    m = dry.mark()
+    dry.close().wait(600).obstruction_checks(200, 0, line_high=True).open().wait(1000)
+    assert dry.actions(m) == ["CLOSE", "OPEN"], dry.trace(m)
+
+
+def test_an_open_two_seconds_after_a_close_the_opener_missed_sends_nothing(
+    dry: Door,
+) -> None:
+    at_open(dry)
+    m = dry.mark()
+    dry.close().wait(2100).open().wait(1000)
+    assert dry.actions(m) == ["CLOSE"], dry.trace(m)
