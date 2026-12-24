@@ -10,7 +10,9 @@ import os
 
 import pytest
 
-from .door import VARIANTS, Door, build, compiler, load
+from tests.host_build import compiler
+
+from .door import VARIANTS, Door, build, load
 
 
 @pytest.fixture(scope="session")

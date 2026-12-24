@@ -124,6 +124,7 @@ Useful entry points:
 | `scripts/clang_tidy.py`                         | runs clang-tidy on the component as one board's finished build compiles it; CI runs it for a board of each protocol, with and without an encoder |
 | `tests/`                                        | pytest suite (currently covers `scripts/`; expand it when adding new Python tools)  |
 | `.github/workflows/build.yml`                   | runs pytest, then builds every board YAML via `ratgdo/esphome-build-action`         |
+| `.github/workflows/coverage.yml`                | reports to Codecov which lines of the C++ the host tests run                        |
 
 ## Framework: ESP-IDF vs Arduino
 
@@ -447,6 +448,20 @@ must hold through that slowdown; a fixed stop timeout shorter
 than the last gap reports the end one step early and learns
 the wrong end. Do not dismiss an encoder edge case on the
 grounds that door speed is constant.
+
+CI reports to Codecov which lines of the C++ the tests run. To see it
+for your checkout (on a Mac, add
+`--gcov-executable "xcrun llvm-cov gcov"` to `gcovr`):
+
+```bash
+RATGDO_COVERAGE=1 pytest tests/door_control tests/cover tests/lock --basetemp=/tmp/ratgdo-coverage
+gcovr --root . --filter components/ratgdo/ --merge-mode-functions separate /tmp/ratgdo-coverage
+```
+
+The report lists only files a host test builds. `ratgdo.cpp`,
+`secplus1.cpp`, `secplus2.cpp`, `dry_contact.cpp`, the UART drivers and
+most entities are not among them, so a high percentage says nothing about
+those.
 
 For ESPHome config validation, run:
 

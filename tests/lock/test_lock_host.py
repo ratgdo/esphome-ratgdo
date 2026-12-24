@@ -7,11 +7,11 @@ import ctypes
 import os
 from pathlib import Path
 import shutil
-import subprocess
 
 import pytest
 
-from tests.door_control.door import COMPONENT, compiler, real_headers
+from tests.door_control.door import real_headers
+from tests.host_build import COMPONENT, build_library, compiler, copy_source
 
 HERE = Path(__file__).resolve().parent
 DOOR_STUBS = HERE.parent / "door_control" / "stubs"
@@ -27,37 +27,21 @@ NO_STATE = -1
 def _build(out: Path) -> Path:
     """Compile harness.cpp with a copy of the real ratgdo_lock.h next to the stub hub."""
     src = out / "src"
-    (src / "lock").mkdir(parents=True)
-    shutil.copyfile(
-        COMPONENT / "lock" / "ratgdo_lock.h", src / "lock" / "ratgdo_lock.h"
-    )
+    copy_source(COMPONENT / "lock" / "ratgdo_lock.h", src / "lock" / "ratgdo_lock.h")
     shutil.copyfile(HERE / "ratgdo.h", src / "ratgdo.h")
     (src / "ratgdo_state.h").write_text(
         f'#pragma once\n#include "{COMPONENT / "ratgdo_state.h"}"\n'
     )
-    lib = out / "lock_harness.so"
-    cmd = [
-        compiler(),
-        "-std=gnu++20",
-        "-O1",
-        "-Wall",
-        "-Werror",
-        "-shared",
-        "-fPIC",
-        f"-I{src}",
-        f"-I{HERE / 'stubs'}",
-        f"-I{DOOR_STUBS}",
-        f"-I{real_headers(out)}",
-        str(HERE / "harness.cpp"),
-        "-o",
-        str(lib),
-    ]
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if result.returncode:
-        pytest.fail(
-            f"building the lock harness failed:\n{result.stderr}", pytrace=False
-        )
-    return lib
+    return build_library(
+        out / "lock_harness.so",
+        [
+            f"-I{src}",
+            f"-I{HERE / 'stubs'}",
+            f"-I{DOOR_STUBS}",
+            f"-I{real_headers(out)}",
+            str(HERE / "harness.cpp"),
+        ],
+    )
 
 
 @pytest.fixture(scope="module")

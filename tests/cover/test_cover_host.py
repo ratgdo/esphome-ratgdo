@@ -6,11 +6,11 @@ import ctypes
 import os
 from pathlib import Path
 import shutil
-import subprocess
 
 import pytest
 
-from tests.door_control.door import COMPONENT, compiler, real_headers
+from tests.door_control.door import real_headers
+from tests.host_build import COMPONENT, build_library, compiler, copy_source
 
 HERE = Path(__file__).resolve().parent
 DOOR_STUBS = HERE.parent / "door_control" / "stubs"
@@ -23,37 +23,25 @@ OPEN, HALFWAY, CLOSED = 1.0, 0.5, 0.0
 def _build(out: Path, protocol: str) -> Path:
     """Compile harness.cpp with a copy of the real cover next to the stub hub."""
     src = out / "src"
-    shutil.copytree(COMPONENT / "cover", src / "cover")
+    for source in (COMPONENT / "cover").glob("*.[ch]*"):
+        copy_source(source, src / "cover" / source.name)
     shutil.copyfile(HERE / "ratgdo.h", src / "ratgdo.h")
     (src / "ratgdo_state.h").write_text(
         f'#pragma once\n#include "{COMPONENT / "ratgdo_state.h"}"\n'
     )
     # The door_control stub of log.h has the macros common.h defines
     (src / "common.h").write_text('#pragma once\n#include "esphome/core/log.h"\n')
-    lib = out / f"cover_{protocol}.so"
-    cmd = [
-        compiler(),
-        "-std=gnu++20",
-        "-O1",
-        "-Wall",
-        "-Werror",
-        "-shared",
-        "-fPIC",
-        f"-DPROTOCOL_{protocol}",
-        f"-I{src}",
-        f"-I{HERE / 'stubs'}",
-        f"-I{DOOR_STUBS}",
-        f"-I{real_headers(out)}",
-        str(HERE / "harness.cpp"),
-        "-o",
-        str(lib),
-    ]
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if result.returncode:
-        pytest.fail(
-            f"building the cover harness failed:\n{result.stderr}", pytrace=False
-        )
-    return lib
+    return build_library(
+        out / f"cover_{protocol}.so",
+        [
+            f"-DPROTOCOL_{protocol}",
+            f"-I{src}",
+            f"-I{HERE / 'stubs'}",
+            f"-I{DOOR_STUBS}",
+            f"-I{real_headers(out)}",
+            str(HERE / "harness.cpp"),
+        ],
+    )
 
 
 def _load(out: Path, protocol: str) -> ctypes.CDLL:
