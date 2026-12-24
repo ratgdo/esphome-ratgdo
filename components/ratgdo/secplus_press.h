@@ -8,9 +8,9 @@
 namespace esphome::ratgdo {
 
 // The last door press sent, until a report answers it: which way it sends the door, and whether a
-// state the opener reported shows its effect. Any Security+ protocol can hold one; when a press goes
-// out, where it sends the door, and how long its answer may take, are the protocol's. Inlined into
-// its few callers: a function costs more flash
+// state the opener reported shows its effect. SecplusSharedHooks (secplus_door.h) holds it for both
+// Security+ protocols; when a press goes out, where it sends the door, and how long its answer may
+// take, are the protocol's. Inlined into its few callers: a function costs more flash
 class DoorPressSent {
 public:
     // direction: where the press sends the door, UNKNOWN when that can be either way. stops_close: a
