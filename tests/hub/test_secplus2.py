@@ -303,6 +303,8 @@ def test_only_the_light_button_shows_as_one(
 
 
 def test_ratgdos_own_light_command_is_no_button_press(opener: Opener) -> None:
+    opener.command("Light", 1).wait(1500)
+    assert opener.received[-1].command == LIGHT
     opener.send(LIGHT, 2, sender=opener.client_ids[-1])
     assert opener.shown("Light button") == 0
 
@@ -406,6 +408,20 @@ def test_packets_carry_the_client_id_shown(opener: Opener) -> None:
         opener.shown("Client ID")
     }
     assert opener.client_ids[0] & 0xFFF == 0x539
+
+
+def test_only_a_light_command_comes_from_a_wall_controls_id(opener: Opener) -> None:
+    """A wall control stops following the lock after a LIGHT from an ID that ends in 0x539."""
+    client_id = int(opener.shown("Client ID"))
+    opener.client_ids.clear()
+    opener.received.clear()
+    opener.command("Light", 1).wait(1500)
+    opener.command("Lock", 1).wait(1500)
+    sent = [packet.command for packet in opener.received]
+    assert dict(zip(sent, opener.client_ids, strict=True)) == {
+        LIGHT: client_id - 0x539 + 0x908,
+        LOCK: client_id,
+    }
 
 
 def test_each_board_picks_a_client_id_of_its_own(library: Path, tmp_path: Path) -> None:
