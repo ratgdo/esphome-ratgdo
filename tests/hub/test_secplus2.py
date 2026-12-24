@@ -49,6 +49,7 @@ from .firmware import (
 YAML = (
     secplus_yaml("secplusv2")
     + """  - {platform: ratgdo, type: motor, name: Motor}
+  - {platform: ratgdo, type: light_button, name: Light button}
 sensor:
   - {platform: ratgdo, type: openings, name: Openings}
   - {platform: ratgdo, type: paired_devices_total, name: Paired}
@@ -270,6 +271,40 @@ def test_a_light_command_of_a_wall_control_shows_at_once(
 def test_the_button_is_released_again(opener: Opener) -> None:
     opener.send(DOOR_ACTION, 0, 1).send(DOOR_ACTION, 0, 0)
     assert opener.shown("Button") == 0
+
+
+def test_a_light_button_press_shows_for_a_moment(opener: Opener) -> None:
+    assert opener.shown("Light button") == 0
+    opener.send(LIGHT, 2)
+    assert opener.shown("Light button") == 1
+    opener.wait(200)
+    assert opener.shown("Light button") == 0
+
+
+def test_a_second_light_button_press_shows_again(opener: Opener) -> None:
+    opener.send(LIGHT, 2).wait(300).send(LIGHT, 2)
+    assert opener.shown("Light button") == 1
+
+
+@pytest.mark.parametrize(
+    "packet",
+    [
+        pytest.param((MOTION,), id="motion"),
+        pytest.param((DOOR_ACTION, 0, 1), id="door button"),
+        pytest.param((LIGHT, 1), id="light on"),
+        pytest.param((STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON), id="light came on"),
+    ],
+)
+def test_only_the_light_button_shows_as_one(
+    opener: Opener, packet: tuple[int, ...]
+) -> None:
+    opener.send(*packet)
+    assert opener.shown("Light button") == 0
+
+
+def test_ratgdos_own_light_command_is_no_button_press(opener: Opener) -> None:
+    opener.send(LIGHT, 2, sender=opener.client_ids[-1])
+    assert opener.shown("Light button") == 0
 
 
 def test_motion_clears_after_3_seconds(opener: Opener) -> None:

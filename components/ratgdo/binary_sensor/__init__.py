@@ -14,6 +14,7 @@ from .. import (
     ratgdo_ns,
     unique_type_validator,
     validate_hub_has_encoder,
+    validate_hub_is_secplusv2,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -25,6 +26,7 @@ TYPES = {
     "obstruction": ("ObstructionState", "OBSTRUCTED"),
     "motor": ("MotorState", "ON"),
     "button": ("ButtonState", "PRESSED"),
+    "light_button": ("ButtonState", "PRESSED"),
     "manually_operated": ("ManuallyOperatedState", "YES"),
     "vehicle_detected": ("VehicleDetectedState", "YES"),
     "vehicle_arriving": ("VehicleArrivingState", "YES"),
@@ -49,6 +51,7 @@ _OBSERVED = {
     "obstruction": "obstruction_state",
     "motor": "motor_state",
     "button": "button_state",
+    "light_button": "light_button_state",
     "manually_operated": "manually_operated",
     "vehicle_detected": "vehicle_detected",
     "vehicle_arriving": "vehicle_arriving",
@@ -71,6 +74,8 @@ CONFIG_SCHEMA = cv.All(
 def final_validate(config):
     if config[CONF_TYPE] == "manually_operated":
         validate_hub_has_encoder(config, "manually_operated binary sensor")
+    if config[CONF_TYPE] == "light_button":
+        validate_hub_is_secplusv2(config, "light_button binary sensor")
     return config
 
 
