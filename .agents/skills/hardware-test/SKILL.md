@@ -156,8 +156,9 @@ single-wire bus and anything only a real opener reports must be tested on a real
 4. **Wait for the board to settle after a flash or reboot**: `Boot seems successful` comes about 60 s after
    boot (safe_mode), and the preference save that follows up to 60 s later (default `flash_write_interval`).
    Encoder bursts sent during that save lose steps, so the calibration learns a range of a few steps and spoils
-   every later case. Start calibrating after 2 minutes of uptime. `secplus2_encoder.py` starts at 70 s, which can
-   be before the save, so check the learned range as well.
+   every later case. Start calibrating after 2 minutes of uptime. `secplus2_encoder.py` and
+   `templates/encoder_boot_cases.yaml` start at about 70 s, which can be before the save, so check the learned
+   range as well.
 5. **Check each run was valid before reading it** (see "Invalid runs"). Discard and redo invalid ones;
    mention them only if they taught something. Let the script name each void run and its reason, and repeat
    it at most three times, then count the row as not run; the same reason three times is a fault in the script. Keep void output in its own file, and give the number of valid runs in the report.
