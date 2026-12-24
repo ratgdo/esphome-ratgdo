@@ -69,14 +69,14 @@ class EncoderDoor(Board):
                 self.firmware.fw_set_pin(pin, level)
         return self
 
-    def beam(self, pulses: int) -> EncoderDoor:
-        """The beam sensor for a second: high, with so many low pulses in every 50 ms."""
+    def beam(self, *, pulses: int, every_ms: int = 50) -> EncoderDoor:
+        """The beam sensor for a second: high, with a burst of low pulses at each interval."""
         self.firmware.fw_set_pin(BEAM_PIN, 1)
-        for _ in range(20):
+        for _ in range(1000 // every_ms):
             for _ in range(pulses):
                 self.firmware.fw_set_pin(BEAM_PIN, 0)
                 self.firmware.fw_set_pin(BEAM_PIN, 1)
-            self.wait(50)
+            self.wait(every_ms)
         return self
 
     def part_way(self, steps: int, *, up: bool) -> EncoderDoor:
@@ -184,6 +184,8 @@ def test_the_obstruction_sensor_shows_the_beam(new_door: EncoderDoor) -> None:
     assert new_door.beam(pulses=7).shown("Obstruction") == 0
 
 
-def test_two_beam_pulses_are_too_few_for_a_clear_beam(new_door: EncoderDoor) -> None:
-    new_door.beam(pulses=7).beam(pulses=0).beam(pulses=2)
+def test_three_beam_pulses_are_too_few_for_a_clear_beam(new_door: EncoderDoor) -> None:
+    new_door.beam(pulses=7).beam(pulses=0)
+    # No more than three fall into one check
+    new_door.beam(pulses=1, every_ms=30)
     assert new_door.shown("Obstruction") == 1
