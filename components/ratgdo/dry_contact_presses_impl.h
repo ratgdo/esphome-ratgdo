@@ -203,6 +203,12 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
     }
     ESP_LOGD(TAG, "One press reverses the door's last move; %s again once it moves", LOG_STR_ARG(DoorAction_to_string(command)));
     door.send_action_(press);
+    if (after == DoorState::OPENING && *door.door_position == 1.0f && door.duration_(false) != 0) {
+        // Stopped before the open limit's switch released, the door is back there about when a STOP would
+        // go out, which could start it again: the CLOSE waits for the switch instead
+        door.set_pending_(DoorPending::CLOSE_AFTER_STOP);
+        return true;
+    }
     // A second press before the button is released reaches the opener as the same press: the
     // command runs again once the press's release has run (due at the same time, queued before
     // this) and the output has been low PRESS_RELEASE_MS, however late the loop gets to it

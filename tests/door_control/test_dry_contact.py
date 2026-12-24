@@ -1519,3 +1519,35 @@ def test_a_close_after_a_missed_position_press_is_not_stopped(dry: Door) -> None
     m = dry.mark()
     dry.position(0.9).wait(2100).close().wait(500).open_limit(False).wait(3000)
     assert dry.actions(m) == ["CLOSE", "CLOSE"], dry.trace(m)
+
+
+def closed_again_near_open(d: Door) -> Door:
+    """Stopped before the filtered limit switch showed that the door left OPEN, then closed again 5 s
+    later: that press reverses the door's last move, and it opens."""
+    at_open(d.durations(10, 10))
+    return d.close().wait(100).stop().wait(700).open_limit(False).wait(5000).close()
+
+
+def test_a_close_after_a_stop_near_open_waits_for_the_open_limit(dry: Door) -> None:
+    """The door is back at its open end after 0.6 s, the filtered limit switch shows it 0.5 s later. A
+    STOP in between would start it again."""
+    closed_again_near_open(dry).wait(1100).open_limit(True).wait(1000)
+    assert dry.actions() == ["CLOSE", "STOP", "CLOSE", "CLOSE"], dry.trace()
+    dry.open_limit(False).wait(5000)
+    assert dry.actions() == ["CLOSE", "STOP", "CLOSE", "CLOSE"], dry.trace()
+    assert dry.state == "CLOSING", dry.trace()
+
+
+def test_a_close_after_a_stop_near_open_is_sent_without_the_open_limit(
+    dry: Door,
+) -> None:
+    """The limit switch shows no change: the CLOSE goes out once the wait ends."""
+    closed_again_near_open(dry).wait(5000)
+    assert dry.actions() == ["CLOSE", "STOP", "CLOSE", "CLOSE"], dry.trace()
+    assert dry.state == "CLOSING", dry.trace()
+
+
+def test_a_stop_while_a_close_near_open_waits_leaves_the_door_open(dry: Door) -> None:
+    closed_again_near_open(dry).wait(700).stop().wait(400).open_limit(True).wait(5000)
+    assert dry.actions() == ["CLOSE", "STOP", "CLOSE"], dry.trace()
+    assert dry.state == "OPEN", dry.trace()
