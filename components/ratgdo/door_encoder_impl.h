@@ -11,6 +11,7 @@
 #include "door_control.h"
 #include "door_encoder.h"
 
+#include "esphome/components/sensor/sensor.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/preferences.h"
 
@@ -62,20 +63,25 @@ template<typename Host> void DoorEncoder<Host>::setup_encoder_sensor(esphome::se
   }
 }
 
+template<typename Host> void DoorEncoder<Host>::set_manually_operated_publisher(void (*fn)(ManuallyOperatedState)) {
+  this->host_()->subscribe_deferred_(this->host_()->manually_operated_state, scheduler_ids::DEFER_MANUALLY_OPERATED,
+                                     fn);
+}
+
 template<typename Host> bool DoorEncoder<Host>::report_past_end_(DoorState reported) {
   if constexpr (!protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
     const auto &encoder = this->host_()->encoder_;
     const bool closing = reported == DoorState::CLOSING;
     const DoorState end = closing ? DoorState::CLOSED : DoorState::OPEN;
     if (state_moving(reported) && encoder.calibrated() &&
-        (this->host_()->flags_.dropped_past_end == static_cast<uint8_t>(end) ||
+        (this->host_()->dropped_past_end_ == end ||
          (*this->host_()->door_state == end && (closing ? encoder.steps_to_closed() : encoder.steps_to_open()) <= 1))) {
-      this->host_()->flags_.dropped_past_end = static_cast<uint8_t>(end);
+      this->host_()->dropped_past_end_ = end;
       ESP_LOGV(TAG, "Dropping protocol state %s: the door was at that end", LOG_STR_ARG(DoorState_to_string(reported)));
       return true;
     }
-    if (this->host_()->flags_.dropped_past_end != static_cast<uint8_t>(reported)) {
-      this->host_()->flags_.dropped_past_end = 0;
+    if (this->host_()->dropped_past_end_ != reported) {
+      this->host_()->dropped_past_end_ = DoorState::UNKNOWN;
     }
   }
   return false;

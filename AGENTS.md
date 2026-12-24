@@ -86,8 +86,9 @@ Useful entry points:
 | `components/ratgdo/door_control{,_impl}.h`      | door commands and door state, split from `RATGDOComponent` for unit tests           |
 | `components/ratgdo/door_control.cpp`            | compiles `DoorControl`, `DoorEncoder` and the protocols' code they call (their `_impl.h` files) once, for `RATGDOComponent` |
 | `components/ratgdo/door_encoder{,_impl}.h`      | `DoorEncoder`, the base of `DoorControl`: what the encoder shows of the door (motion, stops, manual operation), the saved calibration, and the questions `DoorControl` asks on every board, with the answers of one without an encoder; compiled with DoorControl by `door_control.cpp` |
-| `components/ratgdo/encoder_tracker.h`           | `EncoderTracker`: the encoder's count, learned ends, direction, gaps and step times, held by value in `RATGDOComponent`; it takes the steps, learns the ends and answers whether the door moves, which way, how long to wait for its stop, whether it has arrived at the end it moves to, where the count puts it, and whether a stop was one ratgdo sent; its fields are private; `RATGDOEncoderSettings`, what of it is saved; the pins and ISR state are `EncoderInput`'s, and the sensor and the preference it is saved to stay outside |
+| `components/ratgdo/encoder_tracker.h`           | `EncoderTracker`: the encoder's count, learned ends, direction, gaps and step times, held by value in `EncoderParts`; it takes the steps, learns the ends and answers whether the door moves, which way, how long to wait for its stop, whether it has arrived at the end it moves to, where the count puts it, and whether a stop was one ratgdo sent; its fields are private; `RATGDOEncoderSettings`, what of it is saved; the pins and ISR state are `EncoderInput`'s, and the sensor and the preference it is saved to stay outside |
 | `components/ratgdo/encoder_input.{h,cpp}`       | `EncoderInput`: the encoder's pins, their interrupt with the quadrature decoder, and the steps `loop()` takes every 100 ms; compiled only with an encoder, and by the unit tests against stand-in pins |
+| `components/ratgdo/encoder_parts.h`             | `EncoderParts`: the encoder's members of the hub, a base of `RATGDOComponent` and of the tests' `FakeHost`; empty on a board without an encoder |
 | `components/ratgdo/door_protocol.h`             | `DoorProtocolContract`: the hooks and flags `DoorControl` asks of every protocol, checked at compile time |
 | `components/ratgdo/secplus_door{,_impl}.h`      | DoorControl hooks Security+ 1.0 and 2.0 answer alike (learning the encoder direction among them) and the last door press sent, inherited by both door classes; the `_impl.h` compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/secplus1.{h,cpp}`            | Security+ 1.0 protocol state machine                                                |
@@ -271,7 +272,10 @@ The door encoder is a board feature with a place of its own:
 `DoorControl`. Do not add `RATGDO_USE_ENCODER`, `ENCODER_FITTED` or
 encoder code to `DoorControl` either. `door_encoder.h` has two
 versions of the class, for a board with an encoder and for one
-without, and is the only place that picks one. `DoorControl` calls
+without, and is the only place that picks one. `RATGDOComponent` has no
+encoder code either: its members are in `EncoderParts`
+(`encoder_parts.h`), and its `setup()` and `loop()` call
+`DoorEncoder`. `DoorControl` calls
 both alike, and each call asks a question about the door or tells of
 an event. A new call goes into both versions, with a test for each in
 `tests/door_control/test_door_encoder.py`.
@@ -507,8 +511,9 @@ update the `static/` mirror and the matrix in
 - Do not add a `PROTOCOL_` `#if` or one protocol's code to
   `door_control.h` or `door_control_impl.h`; add a hook (see
   _Protocol differences_ above).
-- Do not add `RATGDO_USE_ENCODER` or encoder code there either; it
-  goes in `DoorEncoder` (same section).
+- Do not add `RATGDO_USE_ENCODER` or encoder code there or to the hub
+  (`ratgdo.h`, `ratgdo.cpp`) either; it goes in `DoorEncoder` and
+  `EncoderParts` (same section).
 - Do not add a new observable subscription from a platform
   without calling `observe()` or, for `door_state`,
   `subscribe_door_state()` in `components/ratgdo/__init__.py`;

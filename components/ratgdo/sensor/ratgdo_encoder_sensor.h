@@ -5,8 +5,6 @@
 #include "esphome/core/component.h"
 #include "esphome/core/defines.h"
 
-#ifdef RATGDO_USE_ENCODER
-
 namespace esphome::ratgdo {
 
 // Stays a component so it hands itself to the hub from setup(), as before: setup_encoder_sensor() makes the
@@ -19,5 +17,3 @@ class RATGDOEncoderSensor : public sensor::Sensor, public RATGDOClient, public C
 };
 
 }  // namespace esphome::ratgdo
-
-#endif

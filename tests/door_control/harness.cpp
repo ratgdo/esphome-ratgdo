@@ -33,6 +33,7 @@
 #include <utility>
 #include <vector>
 
+#include "esphome/components/sensor/sensor.h"
 #include "esphome/core/gpio.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
@@ -41,8 +42,8 @@
 
 #include "door_control.h"
 #include "door_protocol.h"
-#include "encoder_input.h"
-#include "encoder_tracker.h"
+#define RATGDO_MANUALLY_OPERATED_OBSERVED 0  // no binary sensor: read with dc_manually_operated()
+#include "encoder_parts.h"
 #include "observable.h"
 #include "ratgdo_state.h"
 #include "text_sensor/ttc_close_at.h"
@@ -100,14 +101,6 @@ void test_log(char level, const char *tag, const char *format, ...) {
   va_end(args);
 }
 
-namespace sensor {
-class Sensor {
- public:
-  float shown{-1};
-  void publish_state(float value) { this->shown = value; }
-};
-}  // namespace sensor
-
 namespace ratgdo {
 
 void log_observer_overflow() { event("log E observer overflow"); }
@@ -137,6 +130,7 @@ enum : uint32_t {
   TIMEOUT_BEAM_BROKEN,
   TIMEOUT_DOOR_LEAVING,
   TIMEOUT_DRY_CONTACT_PRESS,
+  DEFER_MANUALLY_OPERATED,
   TIMER_ID_END,  // keep last: timer_pending() looks names up below it
 };
 }  // namespace scheduler_ids
@@ -457,7 +451,7 @@ struct Timer {
   std::function<void()> fn;
 };
 
-class FakeHost : public DoorControl<FakeHost> {
+class FakeHost : public DoorControl<FakeHost>, public EncoderParts<ENCODER_FITTED> {
   friend class DoorControl<FakeHost>;
   friend class DoorEncoder<FakeHost>;
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
@@ -585,9 +579,6 @@ class FakeHost : public DoorControl<FakeHost> {
   DoorState last_state_event{DoorState::UNKNOWN};
   CompanionValue<float, decltype(door_state)> door_position{DOOR_POSITION_UNKNOWN, door_state};
   SingleObservable<DoorActionDelayed, false> door_action_delayed{DoorActionDelayed::NO};
-#ifdef RATGDO_USE_ENCODER
-  SingleObservable<ManuallyOperatedState, false> manually_operated_state{ManuallyOperatedState::NO};
-#endif
   uint32_t door_start_moving{0};
   float door_start_position{DOOR_POSITION_UNKNOWN};
   float door_move_delta{DOOR_DELTA_UNKNOWN};
@@ -620,20 +611,17 @@ class FakeHost : public DoorControl<FakeHost> {
     uint8_t wall_button_pending : 1;
     uint8_t wall_button_held_over : 1;
 #endif
-#ifdef RATGDO_USE_ENCODER
-    uint8_t dropped_past_end : 2;
-#endif
   } flags_{0};
 
 #ifdef RATGDO_USE_ENCODER
   sensor::Sensor sensor_{};
-  sensor::Sensor *encoder_sensor_{nullptr};
-  FakePreference encoder_pref_{};
-  EncoderTracker encoder_{};
-  DoorState protocol_door_state_{DoorState::UNKNOWN};
-  DoorState encoder_door_state_{DoorState::UNKNOWN};
-  uint32_t encoder_motion_onset_ms_{0};
+  FakePreference encoder_pref_{};  // in place of EncoderParts'
+  using EncoderParts::encoder_;
+  using EncoderParts::encoder_sensor_;
 #endif
+
+  // At once, not from the main loop
+  template<typename Obs, typename T> void subscribe_deferred_(Obs &obs, uint32_t, void (*fn)(T)) { obs.subscribe(fn); }
 
   // Scheduler: a timeout or interval with an ID replaces the earlier one with that ID
   void set_timeout(uint32_t id, uint32_t ms, std::function<void()> &&fn) {
@@ -743,6 +731,8 @@ class FakeHost : public DoorControl<FakeHost> {
   using DoorEncoder<FakeHost>::stop_called_off_;
   using DoorEncoder<FakeHost>::move_starting_;
   using DoorEncoder<FakeHost>::show_arrived_;
+  using DoorEncoder<FakeHost>::encoder_setup_;
+  using DoorEncoder<FakeHost>::encoder_loop_;
 
   // The other states a Security+ 2.0 STATUS packet carries
   using DoorControl<FakeHost>::received;
@@ -935,6 +925,13 @@ int de_move_starting(FakeHost *h) { return h->move_starting_(); }
 void de_show_arrived(FakeHost *h) { h->show_arrived_(); }
 // The encoder's part of DryContact::sync()
 int de_sync(FakeHost *h) { return h->encoder_sync(); }
+// The hub's setup() and loop()
+void de_setup(FakeHost *h) { h->encoder_setup_(); }
+void de_loop(FakeHost *h) { h->encoder_loop_(); }
+void de_set_reverse(FakeHost *h, int reverse) {
+  h->set_reverse_encoder(reverse != 0);
+  h->recalculate_encoder_state();
+}
 void de_set_pending(FakeHost *h, int pending) { h->door_pending_ = static_cast<esphome::ratgdo::DoorPending>(pending); }
 
 uint32_t dc_now() { return esphome::g_now; }
@@ -1459,6 +1456,11 @@ void ei_pins(EncoderPins *p, int a, int b) {
 int ei_take_steps(EncoderPins *p, uint32_t now) {
   esphome::g_now = now;
   return p->input.take_steps();
+}
+
+void de_wire(FakeHost *h, EncoderPins *p) {
+  h->set_encoder_pin_a(&p->a);
+  h->set_encoder_pin_b(&p->b);
 }
 
 // An EncoderTracker on its own, for test_encoder_tracker.py

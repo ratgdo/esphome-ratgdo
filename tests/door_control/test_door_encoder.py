@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+import ctypes
+
 import pytest
 
 from .door import END_STEPS, Door, EndStep, enum_name, pressed
@@ -95,6 +98,69 @@ def test_without_encoder_presses_and_stops_leave_no_trace(door: Door) -> None:
     door.lib.de_show_arrived(door.h)
     door.wait(20000)
     assert not door.since(m), door.trace(m)
+
+
+@boards(WITHOUT)
+def test_without_encoder_the_hub_has_no_steps_to_take(door: Door) -> None:
+    door.received("OPEN")
+    m = door.mark()
+    door.lib.de_setup(door.h)
+    door.wait(100)
+    door.lib.de_loop(door.h)
+    assert not door.since(m), door.trace(m)
+
+
+@boards(WITHOUT)
+def test_without_encoder_the_reverse_switch_does_nothing(door: Door) -> None:
+    door.received("OPEN")
+    m = door.mark()
+    door.lib.de_set_reverse(door.h, 1)
+    assert not door.since(m), door.trace(m)
+    assert door.state == "OPEN"
+
+
+# With an encoder: the steps the hub takes from the pins
+
+
+@pytest.fixture
+def pins(door: Door) -> Iterator[ctypes.c_void_p]:
+    """Pins wired to the door, set up by the hub."""
+    p = door.lib.ei_new()
+    door.lib.de_wire(door.h, p)
+    door.lib.de_setup(door.h)
+    yield p
+    door.lib.ei_free(p)
+
+
+def cycle_up(d: Door, pins: ctypes.c_void_p) -> None:
+    """One full cycle of the pins: a step up."""
+    for a, b in ((1, 0), (1, 1), (0, 1), (0, 0)):
+        d.lib.ei_pins(pins, a, b)
+
+
+@boards(WITH)
+def test_the_hub_takes_the_steps_from_the_pins(
+    door: Door, pins: ctypes.c_void_p
+) -> None:
+    cycle_up(door, pins)
+    cycle_up(door, pins)
+    door.wait(100)
+    door.lib.de_loop(door.h)
+    assert door.lib.dc_enc_last(door.h) == 2
+    door.wait(100)
+    door.lib.de_loop(door.h)
+    assert door.lib.dc_enc_last(door.h) == 2
+
+
+@boards(WITH)
+def test_the_hub_leaves_the_pins_alone_without_the_encoder_sensor(
+    door: Door, pins: ctypes.c_void_p
+) -> None:
+    door.lib.de_remove_sensor(door.h)
+    cycle_up(door, pins)
+    door.wait(100)
+    door.lib.de_loop(door.h)
+    assert door.lib.dc_enc_last(door.h) == 0
 
 
 # With an encoder: a report, and a door moved by hand

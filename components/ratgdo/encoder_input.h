@@ -2,8 +2,6 @@
 
 #include "esphome/core/defines.h"
 
-#ifdef RATGDO_USE_ENCODER
-
 #include "esphome/core/gpio.h"
 #include "esphome/core/hal.h"
 
@@ -43,5 +41,3 @@ class EncoderInput {
 };
 
 }  // namespace esphome::ratgdo
-
-#endif  // RATGDO_USE_ENCODER

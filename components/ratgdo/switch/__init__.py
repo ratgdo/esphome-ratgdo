@@ -23,12 +23,12 @@ from .. import (
 DEPENDENCIES = ["ratgdo"]
 
 RATGDOSwitch = ratgdo_ns.class_("RATGDOSwitch", switch.Switch, cg.Component)
-SwitchType = ratgdo_ns.enum("SwitchType")
+RATGDOReverseEncoderSwitch = ratgdo_ns.class_(
+    "RATGDOReverseEncoderSwitch", switch.Switch, cg.Component
+)
 
-TYPES = {
-    "led": SwitchType.RATGDO_LED,
-    "reverse_encoder": SwitchType.RATGDO_REVERSE_ENCODER,
-}
+CONF_LED = "led"
+CONF_REVERSE_ENCODER = "reverse_encoder"
 CONF_LEARN = "learn"
 # Security+ 2.0: on while the opener reports TTC holding; turning it on or off sends the hold toggle
 CONF_HOLD_AUTO_CLOSE = "hold_auto_close"
@@ -38,11 +38,11 @@ CONF_HOLD_AUTO_CLOSE = "hold_auto_close"
 LearnState = ratgdo_ns.enum("LearnState", is_class=True)
 LEARN_PUBLISHER = cg.HubFunction("learn", cg.void, [(LearnState, "state")])
 
-_RATGDO_SWITCH_SCHEMA = (
-    switch.switch_schema(RATGDOSwitch)
-    .extend({cv.Optional(CONF_PIN): pins.gpio_output_pin_schema})
-    .extend(RATGDO_CLIENT_SCHMEA)
-)
+# The switches with a class of their own. Both take a pin, though only the LED uses it
+_COMPONENT_SWITCHES = {
+    CONF_LED: RATGDOSwitch,
+    CONF_REVERSE_ENCODER: RATGDOReverseEncoderSwitch,
+}
 
 # Plain switches that show a hub state and set it through the hub: the hub call, the publisher the
 # hub feeds, whether a published state shows the switch on, the dump name and the observable
@@ -70,7 +70,12 @@ CONFIG_SCHEMA = cv.typed_schema(
             key: switch.switch_schema(switch.ApplySwitch).extend(RATGDO_CLIENT_SCHMEA)
             for key in _HUB_SWITCHES
         },
-        **{key: _RATGDO_SWITCH_SCHEMA for key in TYPES},
+        **{
+            key: switch.switch_schema(switch_class)
+            .extend({cv.Optional(CONF_PIN): pins.gpio_output_pin_schema})
+            .extend(RATGDO_CLIENT_SCHMEA)
+            for key, switch_class in _COMPONENT_SWITCHES.items()
+        },
     },
     key=CONF_TYPE,
     lower=True,
@@ -101,11 +106,12 @@ async def to_code(config: ConfigType) -> None:
 
     var = await switch.new_switch(config)
     await cg.register_component(var, config)
-    cg.add(var.set_switch_type(TYPES[config[CONF_TYPE]]))
     hub = await register_ratgdo_child(var, config)
+    if config[CONF_TYPE] != CONF_LED:
+        return
     await cg.add_pin(var.set_pin, config.get(CONF_PIN))
     # The LED lights while a vehicle is arriving, when a vehicle sensor is configured
-    if config[CONF_TYPE] == "led" and has_vehicle_sensors():
+    if has_vehicle_sensors():
         state = VEHICLE_ARRIVING_PUBLISHER.param("state")
         VEHICLE_ARRIVING_PUBLISHER.add(
             hub, parent_ref(var).write_state(state == VehicleArrivingState.YES)

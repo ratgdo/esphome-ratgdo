@@ -8,8 +8,6 @@
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 
-#ifdef RATGDO_USE_ENCODER
-
 namespace esphome::ratgdo {
 
 // Calibration data persisted in NVS.
@@ -365,5 +363,3 @@ class EncoderTracker {
 static_assert(sizeof(EncoderTracker) <= 28, "EncoderTracker grew: every encoder board pays for it in RAM");
 
 }  // namespace esphome::ratgdo
-
-#endif  // RATGDO_USE_ENCODER
