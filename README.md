@@ -293,6 +293,39 @@ The `id` must match your existing `ratgdo` component (`id_prefix` in the board c
 
 `always` replaces the older `force_emulate: true`, which still works until the end of 2027.
 
+### Capturing logs
+
+To find a problem we usually need the log from the ratgdo itself, covering the moment it happens. Home Assistant's history and your router's log do not show what the ratgdo and the opener say to each other.
+
+1. **Update** to the [newest firmware](https://ratgdo.github.io/esphome-ratgdo/) if you can; the problem may already be fixed.
+2. **Set Log level to Verbose** on the ratgdo's web page (`http://<ratgdo address>/`) or in Home Assistant. Use **Verbose with distance** for vehicle detection problems on the ratgdo32 disco. It goes back to Normal after a restart, so set it again then.
+3. **Start the [remote logging](https://github.com/ratgdo/remote-logging) script** on a computer in the same network, with the address of your ratgdo. It works over Wi-Fi, no USB cable needed.
+
+   macOS and Linux:
+
+   ```bash
+   curl -LO https://raw.githubusercontent.com/ratgdo/remote-logging/main/ratgdo-logger.sh
+   bash ratgdo-logger.sh <ratgdo address> ratgdo.log
+   ```
+
+   Windows PowerShell:
+
+   ```powershell
+   curl.exe -LO https://raw.githubusercontent.com/ratgdo/remote-logging/main/ratgdo-logger.ps1
+   powershell -ExecutionPolicy Bypass -File .\ratgdo-logger.ps1 -HostName <ratgdo address> > ratgdo.log
+   ```
+
+   For a problem that only happens now and then, the [Docker version](https://github.com/ratgdo/remote-logging#docker) runs in the background. Check once or twice a day that new lines still arrive, and start it again if not: a capture can [go quiet](https://github.com/ratgdo/remote-logging/issues/9) after many hours.
+4. **Make the problem happen**, or wait for it, and write down the time and what you did. Keep logging for about a minute after it, then press Ctrl+C.
+5. **Attach `ratgdo.log`** to the issue by dragging the file into a comment, with the time and what you did. Issues are public, so look through the file for anything private first.
+
+Other ways to get a log:
+
+- **Short problems you can repeat**: copy the log from the ratgdo's web page. Security+ 1.0 sends too much for this, so use the script there.
+- **ESPHome Device Builder**: open **Logs** on the device.
+- **Crashes and restarts**: reconnect with ESPHome Device Builder without unplugging the board first; ESPHome shows the [crash report](https://esphome.io/guides/troubleshooting/#automatic-crash-reporting-no-serial-cable-needed) of the previous run in the log.
+- **No Wi-Fi connection**: connect the board to a computer over USB and open its log there.
+
 ### Diagnostic log level
 
 Each device exposes a **Log level** diagnostic selector in the Web UI and Home Assistant:
@@ -350,4 +383,4 @@ To fix this, turn the motion sensor on in the wall panel's settings (see its man
 
 ## Contributing
 
-Bug reports with a log at the `Verbose` log level help the most. To work on the code, start with [AGENTS.md](AGENTS.md), which describes the layout, the host tests and the hardware testing every firmware change needs.
+Bug reports with a log at the `Verbose` log level help the most; see [Capturing logs](#capturing-logs). To work on the code, start with [AGENTS.md](AGENTS.md), which describes the layout, the host tests and the hardware testing every firmware change needs.

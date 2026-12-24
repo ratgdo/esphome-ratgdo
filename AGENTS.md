@@ -117,6 +117,7 @@ Useful entry points:
 | `scripts/release_notes.py`                      | writes each release's notes from the pull requests merged since the last one; the PR's label or the files it changed pick the section |
 | `scripts/label_pull_request.py`                 | labels a PR with the type of change ticked in its description (`.github/workflows/pr-type-label.yml`) |
 | `scripts/clang_tidy.py`                         | runs clang-tidy on the component as one board's finished build compiles it; CI runs it for a board of each protocol, with and without an encoder |
+| `.github/workflows/missing-logs.yml`             | asks the reporter for logs when an issue gets the `missing-logs` label; the full steps are in the README under "Capturing logs" |
 | `tests/`                                        | pytest suite (currently covers `scripts/`; expand it when adding new Python tools)  |
 | `.github/workflows/build.yml`                   | runs pytest, then builds every board YAML via `ratgdo/esphome-build-action`         |
 
