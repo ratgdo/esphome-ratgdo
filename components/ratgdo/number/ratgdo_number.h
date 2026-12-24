@@ -5,6 +5,7 @@
 #include "esphome/components/number/number.h"
 #include "esphome/core/component.h"
 #include "esphome/core/defines.h"
+#include "esphome/core/preferences.h"
 
 namespace esphome::ratgdo {
 
