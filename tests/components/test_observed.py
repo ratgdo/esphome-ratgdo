@@ -44,15 +44,21 @@ def test_nothing_is_observed_without_entities(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "more", ["", "    - delay: 1s\n"], ids=["inline", "with_objects"]
+    ("more", "function"),
+    [
+        pytest.param("", "esphome__lambdaaction_id__fn", id="inline"),
+        pytest.param(
+            "    - delay: 1s\n", "esphome__automation_id__fn", id="with_objects"
+        ),
+    ],
 )
 def test_the_hub_gets_on_sync_failed_as_a_plain_function(
-    tmp_path: Path, more: str
+    tmp_path: Path, more: str, function: str
 ) -> None:
     main = generate_cpp(tmp_path, HUB_YAML + SYNC_FAILED + more)
     assert "RATGDO_USE_ON_SYNC_FAILED" in defines()
-    assert "static void esphome__automation_id__fn() {" in main
-    assert "hub->set_on_sync_failed(esphome__automation_id__fn);" in main
+    assert f"static void {function}() {{" in main
+    assert f"hub->set_on_sync_failed({function});" in main
 
 
 def test_no_sync_failed_function_without_the_option(tmp_path: Path) -> None:
