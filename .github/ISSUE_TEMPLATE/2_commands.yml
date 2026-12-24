@@ -52,7 +52,7 @@ body:
 
         The README has these
         [checks in more detail](https://github.com/ratgdo/esphome-ratgdo#the-door-status-works-but-the-opener-ignores-commands-security-20),
-        and shows how the log tells them apart.
+        and shows how to see in the log whether a command gets onto the wire.
 
   - type: textarea
     id: what-happened

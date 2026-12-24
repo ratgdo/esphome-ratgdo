@@ -298,15 +298,15 @@ The `id` must match your existing `ratgdo` component (`id_prefix` in the board c
 
 ### The door status works, but the opener ignores commands (Security+ 2.0)
 
-ratgdo shows the door, light and wall panel correctly, but Open, Close and Light do nothing. Receiving and sending can fail separately, so a correct status does not prove that commands reach the opener. Check these in order:
+ratgdo shows the door, light and wall panel correctly, but Open, Close and Light all do nothing. (If the light works and only the door does not, the messages do reach the opener; open an issue with a log.) Receiving and sending can fail separately, so a correct status does not prove that commands reach the opener. Check these in order:
 
 1. **Firmware for the right board.** The boards use different pins to send, and a wrong one can still receive. For example, a ratgdo32 with the firmware of a v2.5 board with an ESP32 D1 Mini shows every status but sends on a pin that is not connected. Compare your board with the [pictures](#boards) and install its firmware with the [web installer](https://ratgdo.github.io/esphome-ratgdo/).
 2. **Short, solid wires.** Connect the ratgdo right next to the opener, with short wires and no extension or splices, and try again. One opener ignored everything over about 10 feet (3 m) of extension wire and worked at once when the wires were shortened and connected again.
 3. **Power cycle the opener.** Unplug it for 30 seconds, and disconnect its backup battery if it has one.
 
-On an ESP32 board, the [log](#capturing-logs) helps to tell the first two apart. ratgdo hears its own messages, so every `Sending packet` line should be followed by a `Received packet` line with the same bytes:
+On an ESP32 board, the [log](#capturing-logs) shows whether a message gets onto the wire at the ratgdo. ratgdo hears its own messages, so every `Sending packet` line should be followed by a `Received packet` line with the same bytes:
 
-- **No such line**: the message never got onto the wire. Check the firmware and the red wire at the ratgdo.
+- **No such line**: the message never got onto the wire. Either the firmware is for another board, or the red wire is loose at the ratgdo.
 - **The same bytes, but no answer from the opener**: the message is on the wire at the ratgdo, but may not reach the opener cleanly. Check the wires.
 
 If none of this helps, open an issue with a log of one Open press.
