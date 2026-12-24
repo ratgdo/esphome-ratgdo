@@ -85,7 +85,13 @@ public:
     template <typename Door>
     static constexpr bool press_unanswered(Door&) { return false; }
     template <typename Door>
-    static DoorState door_state_ahead(Door& door) { return *door.door_state; }
+    static DoorState door_state_ahead(Door& door)
+    {
+        if constexpr (!ENCODER_FITTED) {
+            return motion_(door); // the way a press sends it, before its limit switch shows that
+        }
+        return *door.door_state;
+    }
     // The closed limit or the encoder shows CLOSED: nothing to correct
     template <typename Door>
     static DoorState door_state_received(Door&, DoorState reported, bool) { return reported; }
@@ -140,6 +146,10 @@ public:
     // opens is left to open, also when the opener is only assumed to have reversed it
     template <typename Door>
     static bool own_stop_ruled_out(Door& door) { return press_ruled_out_(door, DoorAction::STOP, true); }
+    // The one button starts a door at rest: the opener missed the press, reversed the door before its
+    // limit switch released, or the door has arrived
+    template <typename Door>
+    static bool stop_starts_door(Door& door);
     // Kept for the correction below
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE direction_intended(Door& door, int8_t dir)
@@ -172,6 +182,7 @@ public:
     {
         if constexpr (!ENCODER_FITTED) {
             const DoorState from = *door.door_state;
+            door.protocol_.leaving_ = false;
             if (state == DoorState::STOPPED && state_moving(from)) {
                 door.protocol_.stopped_from_ = from;
             }
@@ -198,7 +209,8 @@ protected:
     static bool start_multi_press_(Door& door, DoorAction command, DoorAction press);
     template <typename Door>
     static void warn_press_reverses_move_(Door& door, float position);
-    // The door state, or with an encoder the way the door has started to go before the state shows it
+    // The door state, or the way the door has started to go before the state shows it: counted by an
+    // encoder, or without one taken from a press at an end (leaving_)
     template <typename Door>
     static DoorState motion_(Door& door);
     // Whether the blocked beam rules out the press about to go out: any that could close the door, and
@@ -252,6 +264,10 @@ protected:
             }
         });
     }
+    // How long a door counts as moving after a press at an end: its limit switch is filtered for 500 ms
+    // and releases only once the door has moved off it. If the opener missed the press, no repeat of it
+    // is sent until then
+    static constexpr uint32_t LEAVING_MS = 2000;
     static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate
     static constexpr uint8_t PULSE_AVERAGE_CHECKS = 40; // checks per block average, about 2 s
     // Beam break checks, about 1 s of them, after which the sensor is taken to pulse slower
@@ -340,6 +356,8 @@ protected:
     // A Stop, or any press, while closing reverses the door instead of stopping it. Default off; the
     // planned configuration switch makes it settable
     bool stop_reverses_while_closing_ : 1 { false };
+    // A press sent the door away from the end it still shows, less than LEAVING_MS ago
+    bool leaving_ : 1 { false };
 #endif
 };
 

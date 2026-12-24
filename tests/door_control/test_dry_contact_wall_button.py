@@ -547,3 +547,31 @@ def test_a_stop_after_a_wall_press_restarts_a_stopping_door_with_an_encoder(
     wired_dc.stop()
     wired_dc.steps(4, direction, 150)
     assert wired_dc.actions(m) == ["STOP"], wired_dc.trace(m)
+
+
+def test_a_stop_right_after_a_wall_press_at_an_end_is_sent(wired: Door) -> None:
+    """The press starts the door, though its limit switch still shows OPEN."""
+    wired.obstruction_sensor().open_limit(True).wait(5000)
+    wall_press(wired)
+    m = wired.mark()
+    wired.stop().wait(1000)
+    assert wired.actions(m) == ["STOP"], wired.trace(m)
+
+
+def test_a_close_right_after_a_wall_press_at_open_sends_nothing(wired: Door) -> None:
+    """The door closes already: another press would stop it."""
+    wired.obstruction_sensor().open_limit(True).wait(5000)
+    wall_press(wired)
+    m = wired.mark()
+    wired.close().wait(1000)
+    assert wired.actions(m) == [], wired.trace(m)
+
+
+def test_a_close_two_seconds_after_a_wall_press_the_opener_missed_is_sent(
+    wired: Door,
+) -> None:
+    wired.obstruction_sensor().open_limit(True).wait(5000)
+    wall_press(wired)
+    m = wired.mark()
+    wired.wait(2000).close().wait(1000)
+    assert wired.actions(m) == ["CLOSE"], wired.trace(m)

@@ -165,3 +165,109 @@ def test_a_stop_at_the_end_calls_off_a_close_that_waits(dc: Door) -> None:
     dc.stop().wait(12000)
     assert dc.actions(m) == ["STOP"], dc.trace(m)
     assert dc.state == "OPEN", dc.trace(m)
+
+
+@pytest.mark.parametrize(
+    ("at", "target", "press"), [(100, 0.05, "CLOSE"), (0, 0.95, "OPEN")]
+)
+def test_a_position_stop_due_at_an_end_the_door_never_left_sends_nothing(
+    dc: Door, at: int, target: float, press: str
+) -> None:
+    """The opener missed the press: the move's STOP would start the door."""
+    dc.durations(10, 10).obstruction_sensor().calibrated(at=at)
+    m = dc.mark()
+    dc.position(target).wait(15000)
+    assert dc.actions(m) == [press], dc.trace(m)
+
+
+def test_a_position_stop_due_right_after_the_door_reached_its_end_sends_nothing(
+    dc: Door,
+) -> None:
+    """The door ran faster than learned and has arrived, though it still reads OPENING."""
+    dc.durations(10, 10).calibrated(at=0)
+    m = dc.mark()
+    dc.position(0.95).steps(100, +1, 88).wait(600)
+    assert dc.state == "OPENING", dc.trace(m)
+    dc.wait(12000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+    assert dc.state == "OPEN", dc.trace(m)
+    assert dc.calibration[:2] == (0, 100), dc.trace(m)
+
+
+def test_a_position_stop_due_while_the_door_moves_at_its_end_is_sent(dc: Door) -> None:
+    """The last step came less than ARRIVED_MS ago."""
+    dc.durations(10, 10).calibrated(at=0)
+    m = dc.mark()
+    dc.position(0.95).steps(100, +1, 94).wait(300)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+
+
+def test_a_position_stop_due_after_a_soft_stop_into_the_end_sends_nothing(
+    dc: Door,
+) -> None:
+    """The last steps come up to 2.6 s apart; the STOP falls due 1 s after the last one."""
+    dc.durations(23.8, 23.8).calibrated(at=0)
+    m = dc.mark()
+    dc.position(0.95).soft_stop_steps(100, +1).wait(12000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+    assert dc.state == "OPEN", dc.trace(m)
+    assert dc.calibration[:2] == (0, 100), dc.trace(m)
+
+
+def test_a_position_stop_due_in_the_last_step_of_a_soft_stop_is_sent(dc: Door) -> None:
+    """It falls due 300 ms after the last step, when the door may still move."""
+    dc.durations(23.05, 23.05).calibrated(at=0)
+    m = dc.mark()
+    dc.position(0.95).soft_stop_steps(100, +1).wait(12000)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+    assert dc.calibration[:2] == (0, 100), dc.trace(m)
+
+
+def test_a_position_stop_due_as_the_door_starts_from_its_end_is_sent(dc: Door) -> None:
+    """The door was slow to start: one step so far, and it still reads CLOSED."""
+    dc.durations(10, 10).calibrated(at=0)
+    m = dc.mark()
+    dc.position(0.2).wait(1900).steps(1, +1)
+    assert dc.state == "CLOSED", dc.trace(m)
+    dc.wait(200)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+
+
+def test_a_position_stop_waits_for_a_door_that_starts_late(dc: Door) -> None:
+    """The STOP is due 1 s after the Open, the first step comes 0.5 s later."""
+    dc.durations(10, 10).calibrated(at=0)
+    m = dc.mark()
+    dc.position(0.1).wait(1500)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+    dc.steps(1, +1).wait(100)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+
+
+def test_a_door_that_arrived_before_its_position_stop_is_not_stopped_when_it_leaves(
+    dc: Door,
+) -> None:
+    """The arrival ended the move: a remote that starts the door again is no part of it."""
+    dc.durations(10, 10).calibrated(at=0)
+    m = dc.mark()
+    dc.position(0.95).steps(100, +1, 88).wait(900)
+    assert dc.state == "OPEN", dc.trace(m)
+    dc.steps(5, -1, 200)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+
+
+def test_a_position_move_given_up_does_not_correct_a_remote(dc: Door) -> None:
+    """The opener missed the Open. A remote opens the door 3.5 s later and turns it back."""
+    dc.durations(10, 10).calibrated(at=0)
+    m = dc.mark()
+    dc.position(0.1).wait(3500).steps(10, +1).steps(5, -1).wait(12000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+
+
+def test_a_close_before_the_first_step_of_a_position_move_keeps_its_stop(
+    dc: Door,
+) -> None:
+    """The door still reads CLOSED, so the Close sends nothing: the move must not run on to OPEN."""
+    dc.durations(10, 10).calibrated(at=0)
+    m = dc.mark()
+    dc.position(0.5).wait(300).close().wait(200).steps(50, +1, 100)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)

@@ -142,6 +142,9 @@ public:
     // The beam is checked as the press goes out: press_allowed_()
     template <typename Door>
     static constexpr bool own_stop_ruled_out(Door&) { return false; }
+    // door_press_due() makes no toggle of a STOP at rest
+    template <typename Door>
+    static constexpr bool stop_starts_door(Door&) { return false; }
     // The STOP was a toggle already: no other press to try
     template <typename Door>
     static constexpr bool turn_after_unanswered_stop(Door&, DoorPending) { return false; }

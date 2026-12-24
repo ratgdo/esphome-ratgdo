@@ -68,6 +68,9 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // DoorControl is about to send a STOP of its own, for a command to wait behind or to end a move to
     // a position: true when the blocked beam rules it out, and the door is left as it is
     { T::own_stop_ruled_out(door) } -> std::same_as<bool>;
+    // The STOP that ends a move to a position is due: true when the door still shows an end and the STOP
+    // could start it. DoorControl waits for the door to leave, then drops the STOP
+    { T::stop_starts_door(door) } -> std::same_as<bool>;
     // The wait behind a STOP ended with the door still moving, as it did not answer: true when the
     // protocol turned the door for the command that waited (next), otherwise DoorControl drops it
     { T::turn_after_unanswered_stop(door, next) } -> std::same_as<bool>;

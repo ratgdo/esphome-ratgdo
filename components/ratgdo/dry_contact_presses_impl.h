@@ -26,7 +26,7 @@ DoorState DryContactDoor<Host>::state_after_press_(Door& door, DoorAction action
     if (door.protocol_.has_output_for(action)) {
         return action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING;
     }
-    switch (*door.door_state) {
+    switch (motion_(door)) {
     case DoorState::OPENING:
         return DoorState::STOPPED;
     case DoorState::CLOSING:
@@ -56,8 +56,23 @@ DoorState DryContactDoor<Host>::motion_(Door& door)
         if (!state_moving(state) && (door.moving_(state) || door.encoder_.started_by_press())) {
             return door.encoder_.opening() ? DoorState::OPENING : DoorState::CLOSING;
         }
+    } else if (door.protocol_.leaving_) {
+        return state == DoorState::OPEN ? DoorState::CLOSING : DoorState::OPENING;
     }
     return state;
+}
+
+template <typename Host>
+template <typename Door>
+bool DryContactDoor<Host>::stop_starts_door(Door& door)
+{
+    if constexpr (ENCODER_FITTED) {
+        if (door.encoder_.moving()) {
+            return false; // its first steps from the end
+        }
+    }
+    const DoorState state = *door.door_state;
+    return state == DoorState::OPEN || state == DoorState::CLOSED;
 }
 
 template <typename Host>
@@ -113,9 +128,10 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
         door.encoder_.intent_sent();
     } else {
         // Nothing reports what the press does: record it as it goes out
-        const DoorState state = *door.door_state;
+        const DoorState state = motion_(door);
         if ((action != DoorAction::STOP && state == DoorState::STOPPED) || door.moving_(state)) {
             const DoorState after = state_after_press_(door, action);
+            door.protocol_.leaving_ = false;
             if (after != DoorState::STOPPED) {
                 // A pulse from a stop mid-travel starts the door again, an output of its own drives it
                 // the way it names, and on some openers a press while closing reverses it: record where
@@ -138,6 +154,9 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
                     door.set_pending_(DoorPending::STOP);
                 }
             }
+        } else if (action != DoorAction::STOP && state_at_rest(state)) { // at an end
+            door.protocol_.leaving_ = true;
+            door.set_timeout(scheduler_ids::TIMEOUT_DOOR_LEAVING, LEAVING_MS, [&door] { door.protocol_.leaving_ = false; });
         }
     }
     door.door_sent_(action);
@@ -184,6 +203,12 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
     }
     ESP_LOGD(TAG, "One press reverses the door's last move; %s again once it moves", LOG_STR_ARG(DoorAction_to_string(command)));
     door.send_action_(press);
+    if (after == DoorState::OPENING && *door.door_position == 1.0f && door.duration_(false) != 0) {
+        // Stopped before the open limit's switch released, the door is back there about when a STOP would
+        // go out, which could start it again: the CLOSE waits for the switch instead
+        door.set_pending_(DoorPending::CLOSE_AFTER_STOP);
+        return true;
+    }
     // A second press before the button is released reaches the opener as the same press: the
     // command runs again once the press's release has run (due at the same time, queued before
     // this) and the output has been low PRESS_RELEASE_MS, however late the loop gets to it

@@ -28,6 +28,9 @@ static constexpr uint32_t POSITION_SYNC_MS = 500;
 // A position move shorter than this is skipped: its STOP would go out before the opener has taken
 // the move (a Security+ 2.0 press is released after 150 ms, a dry contact pulse lasts 500 ms)
 static constexpr float MIN_POSITION_MOVE_MS = 1000;
+// How often a move's STOP waits for a door that has not left its end yet, and how long each time
+static constexpr uint8_t POSITION_STOP_WAITS = 20;
+static constexpr uint32_t POSITION_STOP_WAIT_MS = 100;
 
 // Status read delay after an Open at OPEN or a Close at CLOSED (#298: answered CLOSING only)
 static constexpr float AT_END_STATUS_READ_S = 2;
@@ -477,8 +480,10 @@ void DoorControl<Host>::door_close()
         if (protocol_t<Host>::multi_press(*this->host_(), DoorAction::CLOSE, close_action)) {
             return;
         }
-        // Not when the door is already closed and nothing will move
+        // Not when the door is already closed and nothing will move: a move to a position that has just
+        // started from there keeps its STOP
         if (*this->host_()->door_state != DoorState::CLOSED) {
+            this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION); // as in door_open()
             protocol_t<Host>::direction_intended(*this->host_(), -1);
         }
         this->send_close_();
@@ -555,6 +560,25 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
     }
 }
 
+template <typename Host>
+void DoorControl<Host>::arm_position_stop_(uint32_t after_ms, uint8_t waits)
+{
+    this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, after_ms, [this, waits] {
+        if (this->command_blocked_(DoorAction::STOP)) {
+            return;
+        }
+        if (!protocol_t<Host>::stop_starts_door(*this->host_())) {
+            this->stop_then_(DoorPending::STOP);
+        } else if (waits != 0 && this->host_()->door_move_delta != DOOR_DELTA_UNKNOWN) {
+            // A short move's STOP can be due before the door shows that it left. Not once it has arrived,
+            // which ended the move
+            this->arm_position_stop_(POSITION_STOP_WAIT_MS, waits - 1);
+        } else {
+            protocol_t<Host>::direction_intended(*this->host_(), 0); // the move is given up
+        }
+    });
+}
+
 // A door command went out: its timers start now, after any closing delay or busy line. Not pressed:
 // the door already does what it asks
 template <typename Host>
@@ -572,13 +596,7 @@ void DoorControl<Host>::door_sent_(DoorAction action, bool pressed)
         this->host_()->flags_.move_to_position = false;
         const float delta = this->host_()->door_pending_position_ - *this->host_()->door_position;
         this->host_()->door_move_delta = delta;
-        this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, this->move_ms_(delta), [this] {
-            // Asked first, so that an arrival is not shown: where this STOP ends the move is no end to learn
-            if (protocol_t<Host>::door_command_blocked(*this->host_()) && this->command_blocked_(DoorAction::STOP)) {
-                return;
-            }
-            this->stop_then_(DoorPending::STOP);
-        });
+        this->arm_position_stop_(this->move_ms_(delta), POSITION_STOP_WAITS);
         return;
     }
     const bool opens = action == DoorAction::OPEN;
@@ -676,8 +694,8 @@ void DoorControl<Host>::door_move_to_position(float position)
     // would run to the end
     const bool there = delta == 0 || (operation_time > 0 && operation_time < MIN_POSITION_MOVE_MS);
     // Moving, or a STOP on its way: stop first, then move. An unanswered press the same way goes out
-    // again instead
-    const bool again = !there && state != *this->host_()->door_state && state == (delta > 0 ? DoorState::OPENING : DoorState::CLOSING);
+    // again instead, on a board where a report would have answered it
+    const bool again = protocol_t<Host>::REPORTS_STOPS && !there && state != *this->host_()->door_state && state == (delta > 0 ? DoorState::OPENING : DoorState::CLOSING);
     if ((this->moving_(state) && !again) || this->host_()->door_pending_ != DoorPending::NONE) {
         this->host_()->door_pending_position_ = position;
         this->stop_then_(DoorPending::POSITION);
@@ -757,7 +775,8 @@ void DoorControl<Host>::schedule_door_position_sync()
 template <typename Host>
 void DoorControl<Host>::door_position_update()
 {
-    if (this->host_()->door_start_moving == 0 || this->host_()->door_start_position == DOOR_POSITION_UNKNOWN || this->host_()->door_move_delta == DOOR_DELTA_UNKNOWN) {
+    if (this->host_()->door_start_moving == 0 || this->host_()->door_start_position == DOOR_POSITION_UNKNOWN || this->host_()->door_move_delta == DOOR_DELTA_UNKNOWN
+        || this->host_()->door_move_delta == 0) { // at the end it moves to: nothing to count
         return;
     }
     auto now = millis();
