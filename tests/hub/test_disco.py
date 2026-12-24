@@ -36,6 +36,8 @@ number:
     type: target_distance_measurement
     name: Target
   - {platform: ratgdo, type: closing_delay, name: Closing delay}
+select:
+  - {platform: ratgdo, type: log_level, name: Log level}
 cover:
   - {platform: ratgdo, name: Door}
 switch:
@@ -77,7 +79,7 @@ TARGET_MM = 2000
 # Distances in meters, around the target
 CAR, NO_CAR = 1.0, 3.0
 READING_MS = 100
-# ratgdo.cpp: a car is there with 5% of the last 256 readings in range, and gone after two times 256
+# hub_vehicle.cpp: a car is there with 5% of the last 256 readings in range, and gone after two times 256
 # readings at 0%, which is rounded down: up to two of the 256 may still be in range
 READINGS_TO_DETECT = 13
 READINGS_TO_CLEAR = 256 - 2 + 2 * 256
@@ -204,6 +206,24 @@ def test_the_car_is_gone_after_long_enough_without_it(
     assert garage.detected
     garage.readings(NO_CAR, 1)
     assert not garage.detected
+
+
+@pytest.mark.parametrize(
+    ("level", "logged"),
+    [(0, [False] * 3), (1, [True, False, False]), (2, [True] * 3)],
+    ids=["normal", "verbose", "verbose-with-distance"],
+)
+def test_the_readings_are_logged_only_at_the_distance_level(
+    garage: Garage, capfd: pytest.CaptureFixture[str], level: int, logged: list[bool]
+) -> None:
+    lines = (
+        "Presence change: detected=1",
+        "pct_in_range: 5 (13/256)",
+        "Off counter: 1",
+    )
+    garage.command("Log level", level).car_in().car_out()
+    out = capfd.readouterr().out
+    assert [line in out for line in lines] == logged
 
 
 def test_a_car_seen_again_starts_the_wait_over(garage: Garage) -> None:

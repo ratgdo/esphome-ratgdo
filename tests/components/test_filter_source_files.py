@@ -34,6 +34,7 @@ def test_hub_leaves_out_other_protocols(
     CORE.config = {
         "ratgdo": {"protocol": protocol},
         "sensor": [{"platform": "ratgdo", "type": "encoder"}],
+        "binary_sensor": [{"platform": "ratgdo", "type": "vehicle_detected"}],
     }
     assert set(hub_filter()) == excluded
 
@@ -47,6 +48,17 @@ def test_hub_leaves_out_the_encoder_pins_without_an_encoder(
         "sensor": [{"platform": "ratgdo", "type": "openings"}],
     }
     assert "encoder_input.cpp" in hub_filter()
+
+
+def test_hub_leaves_out_the_vehicle_code_without_a_vehicle_sensor(
+    set_core_config: Callable[..., None],
+) -> None:
+    set_core_config(PlatformFramework.ESP32_IDF)
+    CORE.config = {
+        "ratgdo": {"protocol": "secplusv2"},
+        "binary_sensor": [{"platform": "ratgdo", "type": "motion"}],
+    }
+    assert "hub_vehicle.cpp" in hub_filter()
 
 
 @pytest.mark.parametrize(
