@@ -35,8 +35,9 @@ Works with most residential Chamberlain and LiftMaster openers (Security+ 1.0 an
 
    The jackshaft models 8500/RJ020 and 8500C/RJ020C use Security+ 1.0 even with a yellow button. Dry contact needs open and close limit switches, or a ratgdo encoder.
 2. **Flash the board** with the [web installer](https://ratgdo.github.io/esphome-ratgdo/). It shows the wiring diagram for your board and installs over USB from a current Chrome, Edge or Firefox on a computer, or from Chrome on Android.
-3. **Add it to Home Assistant**, which discovers it as an ESPHome device.
-4. **Calibrate the position**: open and close the door once, all the way, without stopping. The board learns how long each direction takes and can then move the door to any position.
+3. **Mount it right next to the opener** and connect it with short wires, without extensions or splices. Over long wires a Security+ opener may [ignore its commands](#the-door-status-works-but-the-opener-ignores-commands-security-20). If the power outlet is too far away, use a longer USB cable instead.
+4. **Add it to Home Assistant**, which discovers it as an ESPHome device.
+5. **Calibrate the position**: open and close the door once, all the way, without stopping. The board learns how long each direction takes and can then move the door to any position.
 
 <div align="center">
 <img src="static/hass_door.gif" width="360" alt="Animation of the door opening and closing to a chosen position in Home Assistant">
