@@ -443,8 +443,9 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
 
   // lock
   void lock_toggle();
-  void lock();
-  void unlock();
+  void set_lock(bool locked);
+  void lock() { this->set_lock(true); }
+  void unlock() { this->set_lock(false); }
 
 #ifdef PROTOCOL_SECPLUSV2
   void query_status();
