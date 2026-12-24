@@ -130,9 +130,6 @@ inline constexpr bool ENCODER_FITTED = false;
 template<typename Host> class DoorEncoder : public DoorHost<Host> {
  public:
   constexpr bool encoder_sync() const { return false; }
-  // The Encoder Reverse switch can be configured on any board
-  constexpr void set_reverse_encoder(bool) const {}
-  constexpr void recalculate_encoder_state() const {}
 
  protected:
   constexpr void encoder_setup_() const {}
