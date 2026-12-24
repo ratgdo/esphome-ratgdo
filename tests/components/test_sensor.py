@@ -3,17 +3,15 @@
 from collections.abc import Callable
 from pathlib import Path
 
-from esphome.config import read_config
 import esphome.config_validation as cv
-from esphome.core import CORE
 from esphome.types import ConfigType
 import pytest
 
 from components.ratgdo.sensor import final_validate
 
-from .conftest import HUB_YAML
+from .conftest import HUB_YAML, generate_cpp
 
-LIMIT_SWITCHES = """
+LIMIT_SWITCHES = """\
   protocol: drycontact
   dry_contact_open_sensor: open_limit
   dry_contact_close_sensor: close_limit
@@ -54,17 +52,13 @@ def test_other_sensors_need_no_encoder(
     final_validate({"type": "openings", "ratgdo_id": "hub"})
 
 
-@pytest.mark.parametrize(
-    ("entities", "valid"),
-    [
-        pytest.param("", True, id="limit_switches"),
-        pytest.param(ENCODER_ENTITY, False, id="with_encoder_sensor"),
-    ],
-)
-def test_limit_switches_take_no_encoder_sensor(
-    tmp_path: Path, entities: str, valid: bool
+def test_limit_switches_without_an_encoder_sensor(tmp_path: Path) -> None:
+    generate_cpp(tmp_path, HUB_YAML + LIMIT_SWITCHES)
+
+
+def test_limit_switches_with_an_encoder_sensor_are_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    path = tmp_path / "test.yaml"
-    path.write_text(HUB_YAML + LIMIT_SWITCHES.lstrip("\n") + entities)
-    CORE.config_path = path
-    assert (read_config({}) is not None) is valid
+    with pytest.raises(AssertionError, match="failed validation"):
+        generate_cpp(tmp_path, HUB_YAML + LIMIT_SWITCHES + ENCODER_ENTITY)
+    assert "encoder sensor requires an encoder" in capsys.readouterr().out

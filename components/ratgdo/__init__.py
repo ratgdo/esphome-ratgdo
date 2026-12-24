@@ -311,7 +311,7 @@ def FILTER_SOURCE_FILES() -> list[str]:
     ]
     if not CORE.is_esp32:
         excluded.append("ratgdo_uart_esp32.cpp")
-    # The encoder sensor sets RATGDO_USE_ENCODER, with or without encoder_sensor on the hub
+    # The encoder sensor sets RATGDO_USE_ENCODER
     if CONF_ENCODER not in configured_types("sensor"):
         excluded.append("encoder_input.cpp")
     return excluded
