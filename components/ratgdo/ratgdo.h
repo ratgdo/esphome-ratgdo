@@ -63,9 +63,6 @@ static_assert(DoorProtocolContract<ProtocolImpl, RATGDOComponent>,
 #ifndef RATGDO_DOOR_ACTION_DELAYED_OBSERVED
 #error "RATGDO_DOOR_ACTION_DELAYED_OBSERVED must be defined by codegen"
 #endif
-#ifndef RATGDO_MANUALLY_OPERATED_OBSERVED
-#error "RATGDO_MANUALLY_OPERATED_OBSERVED must be defined by codegen"
-#endif
 #ifndef RATGDO_DISTANCE_OBSERVED
 #error "RATGDO_DISTANCE_OBSERVED must be defined by codegen"
 #endif

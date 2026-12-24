@@ -2,7 +2,6 @@
 
 #include "door_control.h"
 #include "esphome/core/hal.h"
-#include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 #include "secplus_encoder.h"
 #include "secplus_press.h"
