@@ -1,5 +1,6 @@
 // The clock and the sleep of ESPHome's host platform, in place of its hal.cpp and wake_host.cpp: time
-// passes only when the firmware waits, so the tests run at once and always alike.
+// passes only when the firmware waits, so the tests run at once. ESPHome still starts intervals at a
+// random offset, so no test may depend on when one falls.
 #include "esphome/core/hal.h"
 #include "esphome/core/wake.h"
 #include "ratgdo_uart.h"
