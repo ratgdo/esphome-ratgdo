@@ -1542,6 +1542,17 @@ def test_a_door_turned_back_by_its_open_output_keeps_the_open_position(
     assert dry.door_position == 1.0, dry.trace()
 
 
+def test_an_open_output_turning_back_a_position_move_keeps_the_open_position(
+    dry: Door,
+) -> None:
+    """The distance of the move to 50% is no longer counted."""
+    at_open(dry.discrete_pins().durations(10, 10))
+    dry.position(0.5).wait(700).open().wait(1000)
+    assert dry.actions() == ["CLOSE", "OPEN"], dry.trace()
+    assert dry.state == "OPENING", dry.trace()
+    assert dry.door_position == 1.0, dry.trace()
+
+
 def test_a_stop_after_an_open_output_turned_the_door_back_is_sent(dry: Door) -> None:
     turned_back(dry).wait(500).stop().wait(100)
     assert dry.actions() == ["CLOSE", "OPEN", "STOP"], dry.trace()

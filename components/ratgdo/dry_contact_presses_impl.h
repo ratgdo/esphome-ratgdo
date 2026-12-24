@@ -159,8 +159,10 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
                 }
                 door.set_resolved_door_state(after);
                 if (turned_back) {
-                    // Before the open limit's switch released: a late release is no new close, and one that
-                    // never comes is read once the wait ends
+                    // Before the open limit's switch released: the estimate still shows it open and has
+                    // nothing to count, a late release is no new close, and one that never comes is read
+                    // once the wait ends
+                    door.cancel_position_sync_callbacks();
                     door.protocol_.limits_.open.reached = false;
                     await_limit_(door);
                 }
