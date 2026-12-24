@@ -80,12 +80,29 @@ def test_a_stop_one_step_before_the_end_is_sent(dc: Door, case: EndStep) -> None
 
 @pytest.mark.parametrize("case", END_STEPS)
 def test_a_stop_past_the_learned_end_is_sent(dc: Door, case: EndStep) -> None:
-    """The learned end is two steps short of the real one: in the long gap past it the door still
-    moves."""
+    """In the long gap past the learned end the door may still move."""
     dc.reverse(case.reverse)
     dc.calibrated(at=100 - case.at)
     dc.soft_stop_steps(101, -case.away).wait(1000)
     m = dc.mark()
+    dc.stop()
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+
+
+def test_a_stop_at_rest_one_step_past_the_learned_end_is_sent_until_the_wait_ends(
+    dc: Door,
+) -> None:
+    """A bounce taught the open end one step low, and the next open rests a step past it. The count
+    cannot tell that from a door still creeping on: a Stop goes out until the stopped wait shows
+    OPEN, which learns the end again."""
+    dc.calibrated(at=0)
+    dc.soft_stop_steps(100, +1).wait(1000).steps(1, -1).wait(12000)
+    assert dc.calibration[:2] == (0, 99), dc.trace()
+    dc.soft_stop_steps(99, -1).wait(12000)
+    dc.soft_stop_steps(100, +1).wait(1000)
+    m = dc.mark()
+    dc.stop().wait(12000)
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
     dc.stop()
     assert dc.actions(m) == ["STOP"], dc.trace(m)
 
