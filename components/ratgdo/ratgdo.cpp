@@ -26,6 +26,7 @@ LogLevel log_level = LOG_LEVEL_NORMAL;  // NOLINT(cppcoreguidelines-avoid-non-co
 
 ESPHOME_LOG_TAG(TAG, "ratgdo");
 static constexpr int SYNC_DELAY = 1000;
+static constexpr uint32_t MOTION_CLEAR_MS = 3000;  // the opener reports motion, not its end
 
 using namespace scheduler_ids;
 
@@ -169,7 +170,7 @@ void RATGDOComponent::received(const MotionState motion_state) {
   ESP_LOGD(TAG, "Motion: %s", LOG_STR_ARG(MotionState_to_string(motion_state)));
   this->motion_state = motion_state;
   if (motion_state == MotionState::DETECTED) {
-    this->set_timeout(TIMEOUT_CLEAR_MOTION, 3000, [this] { this->motion_state = MotionState::CLEAR; });
+    this->set_timeout(TIMEOUT_CLEAR_MOTION, MOTION_CLEAR_MS, [this] { this->motion_state = MotionState::CLEAR; });
     if (*this->light_state == LightState::OFF) {
       this->query_status();
     }
