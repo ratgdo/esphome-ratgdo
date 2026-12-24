@@ -168,8 +168,8 @@ void Secplus2::handle_command_(const Command &cmd) {
 
 void Secplus2::encode_packet_(Command command, uint32_t rolling_code, WirePacket &packet) {
   auto cmd = static_cast<uint64_t>(command.type());
-  uint64_t fixed =
-      ((cmd & ~0xff) << 24) | (command.type() == CommandType::LIGHT ? this->light_client_id_() : this->client_id_);
+  const uint32_t sender = command.type() == CommandType::LIGHT ? this->light_client_id_() : this->client_id_;
+  uint64_t fixed = ((cmd & ~0xff) << 24) | sender;
   uint32_t data = encode_uint32(command.byte2, command.byte1, command.nibble(), static_cast<uint8_t>(cmd));
 
   ESP_LOG1(TAG, "Encode rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, rolling_code, fixed, data);

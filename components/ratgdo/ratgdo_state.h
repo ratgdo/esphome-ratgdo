@@ -159,11 +159,10 @@ inline constexpr bool ttc_countdown_shown(TtcState state, uint16_t seconds) {
          (seconds != 0 && (state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_HOLDING));
 }
 
-// The low 12 bits of every Security+ 2.0 client ID ratgdo uses (also in number/__init__.py)
+// The low 12 bits of the Security+ 2.0 client ID (also in number/__init__.py)
 static constexpr uint32_t CLIENT_ID_BASE = 0x539;
-// The low 12 bits of a wall control's ID. After a LIGHT from an ID that ends in CLIENT_ID_BASE a wall
-// control stops following the opener's lock state, so ratgdo sends LIGHT with this ending. Only LIGHT:
-// openers did not take every door command from other endings (#89)
+// The same bits of a wall control's ID, sent with LIGHT: after a LIGHT with CLIENT_ID_BASE a wall control
+// stops following the lock state. Not for other packets: openers did not take every door command then (#89)
 static constexpr uint32_t WALL_CONTROL_ID_BASE = 0x908;
 
 // Obstruction sensor checks (obstruction_loop(), and the dry contact beam break check)

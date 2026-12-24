@@ -83,7 +83,7 @@ class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Receive<Sec
   void handle_command_(const Command &cmd);
 
   // The sender of ratgdo's LIGHT packets, see WALL_CONTROL_ID_BASE
-  uint32_t light_client_id_() const { return this->client_id_ ^ (CLIENT_ID_BASE ^ WALL_CONTROL_ID_BASE); }
+  uint32_t light_client_id_() const { return this->client_id_ - CLIENT_ID_BASE + WALL_CONTROL_ID_BASE; }
   void encode_packet_(Command command, uint32_t rolling_code, WirePacket &packet);
   bool transmit_packet_(const Command &cmd, uint32_t rolling_code);
   uint32_t rolling_code_() const { return *this->rolling_code_counter_; }
