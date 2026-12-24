@@ -297,7 +297,7 @@ The `id` must match your existing `ratgdo` component (`id_prefix` in the board c
 
 To find a problem we usually need the log from the ratgdo itself, covering the moment it happens. Home Assistant's history and your router's log do not show enough.
 
-**Did the ratgdo crash or restart by itself?** Do not unplug or update it yet. Open its logs in ESPHome Device Builder first: ESPHome shows the [crash report](https://esphome.io/guides/troubleshooting/#automatic-crash-reporting-no-serial-cable-needed) of the previous run there.
+**Did the ratgdo crash or restart by itself?** Do not unplug or update it yet. Open its logs in ESPHome Device Builder first: ESPHome shows the [crash report](https://esphome.io/guides/troubleshooting/#automatic-crash-reporting-no-serial-cable-needed) of the previous run there. Without Device Builder, turn on **Subscribe to logs from the device** in the options of the ratgdo's ESPHome integration in Home Assistant, and copy the crash lines from Home Assistant's log. Add the exact firmware version, which we need to read them. If you have neither, continue with the steps below.
 
 1. **Update** to the [newest firmware](https://ratgdo.github.io/esphome-ratgdo/) if you can; the problem may already be fixed.
 2. **Set [Log level](#diagnostic-log-level) to Verbose** on the ratgdo's web page (`http://<ratgdo address>/`) or in Home Assistant. Use **Verbose with distance** for vehicle detection problems on the ratgdo32 disco.
