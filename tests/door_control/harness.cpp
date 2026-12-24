@@ -928,10 +928,6 @@ int de_sync(FakeHost *h) { return h->encoder_sync(); }
 // The hub's setup() and loop()
 void de_setup(FakeHost *h) { h->encoder_setup_(); }
 void de_loop(FakeHost *h) { h->encoder_loop_(); }
-void de_set_reverse(FakeHost *h, int reverse) {
-  h->set_reverse_encoder(reverse != 0);
-  h->recalculate_encoder_state();
-}
 void de_set_pending(FakeHost *h, int pending) { h->door_pending_ = static_cast<esphome::ratgdo::DoorPending>(pending); }
 
 uint32_t dc_now() { return esphome::g_now; }
