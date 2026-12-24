@@ -14,6 +14,13 @@ namespace esphome::ratgdo::secplus1 {
 
 using namespace scheduler_ids;
 ESPHOME_LOG_TAG(TAG, "ratgdo_secplus1");
+#ifndef USE_ESP8266
+static constexpr uint32_t BAUD_RATE = 1200;  // the ESP8266's is in the board YAML
+#endif
+// Without a door state this long after sync() started, the sync failed. An emulated wall panel has asked
+// for it by then: its first byte goes out up to two checks after the search, its first poll in the burst
+static constexpr uint32_t SYNC_TIMEOUT_MS = 45000;
+static_assert(SYNC_TIMEOUT_MS > PANEL_SEARCH_MS + 2 * PANEL_CHECK_MS + SECPLUS1_POLLS_START * EMULATION_SLOT_MS);
 
 void Secplus1::setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
   this->ratgdo_ = ratgdo;
@@ -21,7 +28,7 @@ void Secplus1::setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalG
 #ifdef USE_ESP8266
   this->uart_.begin(ratgdo->get_uart(), rx_pin, tx_pin);
 #else
-  this->uart_.begin(1200, RATGDO_UART_8E1, rx_pin->get_pin(), tx_pin->get_pin(), true);
+  this->uart_.begin(BAUD_RATE, RATGDO_UART_8E1, rx_pin->get_pin(), tx_pin->get_pin(), true);
 #endif
 
   // The bus may be mid-message when ratgdo starts listening; count the start as a byte heard,
@@ -52,7 +59,7 @@ void Secplus1::on_shutdown() { this->uart_.on_shutdown(); }
 void Secplus1::sync() {
   this->start_wall_panel_search();
 
-  this->ratgdo_->set_timeout(45000, [this] {
+  this->ratgdo_->set_timeout(SYNC_TIMEOUT_MS, [this] {
     if (this->door_state_ == DoorState::UNKNOWN) {
       ESP_LOGW(TAG, "Triggering sync failed actions.");
       this->ratgdo_->sync_failed = true;
@@ -89,7 +96,8 @@ void Secplus1::transmit_byte_(uint32_t value) {
 #ifdef USE_ESP8266
   // The line echoes what we send. EspSoftwareSerial kept receive off while sending all but the query bytes, so
   // their echo was never read; drop it here the same way.
-  bool query = (value == 0x38) || (value == 0x39) || (value == 0x3A);
+  bool query = value >= static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS) &&
+               value <= static_cast<uint8_t>(CommandType::QUERY_OTHER_STATUS);
   this->echo_byte_ = query ? 0 : static_cast<uint8_t>(value);
 #endif
   uint8_t byte_val = static_cast<uint8_t>(value);

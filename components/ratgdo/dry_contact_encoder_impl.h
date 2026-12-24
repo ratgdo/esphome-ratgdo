@@ -80,7 +80,8 @@ template<typename Door> void DryContactEncoder::correct_direction(Door &door, Do
                  LOG_STR_ARG(in_motion == DoorState::OPENING ? LOG_STR("opening") : LOG_STR("closing")));
         // Cancelled with the pending command (a Toggle): it would restart the door the
         // Toggle stopped. A Stop, Open or Close replaces the retry and counts on this STOP
-        door.set_timeout(scheduler_ids::TIMEOUT_DIR_CORRECTION, 500, [&door] { door.door_action(DoorAction::STOP); });
+        door.set_timeout(scheduler_ids::TIMEOUT_DIR_CORRECTION, CORRECTION_STOP_DELAY_MS,
+                         [&door] { door.door_action(DoorAction::STOP); });
         // Cancel the door_open/door_close query-state safety timer so it
         // doesn't fire a spurious OPEN/CLOSED state after the correction cycle.
         door.cancel_status_read_();

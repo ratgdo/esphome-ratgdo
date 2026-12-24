@@ -19,6 +19,9 @@ namespace esphome::ratgdo::secplus2 {
 using namespace scheduler_ids;
 
 ESPHOME_LOG_TAG(TAG, "ratgdo_secplus2");
+#ifndef USE_ESP8266
+static constexpr uint32_t BAUD_RATE = 9600;  // the ESP8266's is in the board YAML
+#endif
 
 void Secplus2::setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
   this->ratgdo_ = ratgdo;
@@ -27,7 +30,7 @@ void Secplus2::setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalG
 #ifdef USE_ESP8266
   this->uart_.begin(ratgdo->get_uart(), rx_pin, tx_pin);
 #else
-  this->uart_.begin(9600, RATGDO_UART_8N1, rx_pin->get_pin(), tx_pin->get_pin(), true);
+  this->uart_.begin(BAUD_RATE, RATGDO_UART_8N1, rx_pin->get_pin(), tx_pin->get_pin(), true);
 #endif
 
   this->last_status_ms_ = this->loop_time_();
@@ -59,12 +62,12 @@ void Secplus2::sync_helper_() {
     return;
   }
 
-  // not sync-ed after 30s, notify failure
-  if (millis() - this->sync_start_ > 30000) {
+  // not synced in time, notify failure
+  if (millis() - this->sync_start_ > SYNC_TIMEOUT_MS) {
     ESP_LOGW(TAG, "Triggering sync failed actions.");
     this->ratgdo_->sync_failed = true;
   } else {
-    if (this->sync_tries_ % 3 == 0) {
+    if (this->sync_tries_ % SYNC_TRIES_PER_DELAY == 0) {
       this->sync_delay_ += this->sync_delay_ / 2;
     }
     this->sync_tries_++;
@@ -76,7 +79,7 @@ void Secplus2::sync_helper_() {
 void Secplus2::sync() {
   this->ratgdo_->cancel_timeout(TIMEOUT_SYNC);
   this->sync_start_ = millis();
-  this->sync_delay_ = 500;
+  this->sync_delay_ = SYNC_DELAY_START_MS;
   this->sync_tries_ = 0;
   this->sync_started();
   this->sync_helper_();
@@ -145,7 +148,7 @@ void Secplus2::handle_command_(const Command &cmd) {
     this->ratgdo_->received(MotorState::ON);
     this->motor_on_received_();
   } else if (cmd.type() == CommandType::DOOR_ACTION) {
-    auto button_state = (cmd.byte1 & 1) == 1 ? ButtonState::PRESSED : ButtonState::RELEASED;
+    auto button_state = (cmd.byte1 & 1) == DOOR_BUTTON_PRESSED ? ButtonState::PRESSED : ButtonState::RELEASED;
     this->ratgdo_->received(button_state);
   } else if (cmd.type() == CommandType::MOTION) {
     this->ratgdo_->received(MotionState::DETECTED);
@@ -174,11 +177,11 @@ void Secplus2::encode_packet_(Command command, uint32_t rolling_code, WirePacket
 bool Secplus2::transmit_packet_(const Command &cmd, uint32_t rolling_code) {
   auto now = micros();
 
-  while (micros() - now < 1300) {
+  while (micros() - now < LINE_QUIET_US) {
     if (this->rx_pin_->digital_read()) {
       return false;  // a collision: Secplus2Door retries on a later loop()
     }
-    delayMicroseconds(100);
+    delayMicroseconds(LINE_CHECK_US);
   }
 
   // Encoded now, with the code Secplus2Door picked as it goes out
@@ -192,7 +195,7 @@ bool Secplus2::transmit_packet_(const Command &cmd, uint32_t rolling_code) {
 }
 
 void Secplus2::increment_rolling_code_counter_(int delta) {
-  this->rolling_code_counter_ = (*this->rolling_code_counter_ + delta) & 0xfffffff;
+  this->rolling_code_counter_ = (*this->rolling_code_counter_ + delta) & ROLLING_CODE_MASK;
 }
 
 void Secplus2::set_rolling_code_counter(uint32_t counter) {

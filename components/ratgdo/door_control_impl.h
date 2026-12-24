@@ -467,10 +467,10 @@ template<typename Host> void DoorControl<Host>::cancel_status_read_() {
   this->host_()->flags_.status_read_armed = false;
 }
 
-// Query the status 2 s after the door should have reached `end`, in case its report was lost
+// Query the status END_REPORT_WAIT_S after the door should have reached `end`, in case its report was lost
 template<typename Host> void DoorControl<Host>::query_status_unless_at_(DoorState end, float after_s) {
   this->host_()->flags_.status_read_armed = true;
-  this->host_()->set_timeout(TIMEOUT_DOOR_QUERY_STATE, (after_s + 2) * 1000, [this, end]() {
+  this->host_()->set_timeout(TIMEOUT_DOOR_QUERY_STATE, (after_s + END_REPORT_WAIT_S) * 1000, [this, end]() {
     this->host_()->flags_.status_read_armed = false;
     if (*this->host_()->door_state != end) {
       this->host_()->query_status();
