@@ -382,8 +382,8 @@ That single line is enough. Beyond that:
 
 - One logical change per PR. If a refactor and a bugfix are
   bundled together, split them.
-- Pre-commit auto-fixes (`ruff`, `ruff format`, `clang-format`
-  Webkit, trailing-whitespace, end-of-file-fixer) run on commit
+- Pre-commit auto-fixes (`ruff`, `ruff format`, `clang-format`,
+  trailing-whitespace, end-of-file-fixer) run on commit
   and rewrite files in place; when a hook rewrites a file the
   commit aborts, so re-stage and commit again.
 - The repo does **not** use Conventional Commits as a CI gate.
@@ -453,8 +453,9 @@ The repo uses `pre-commit` (see `.pre-commit-config.yaml`):
 - **Python**: `ruff` with `--fix`, then `ruff-format`. Config
   in `pyproject.toml` targets py311 and has an opinionated
   rule set; do not relax it.
-- **C++**: `clang-format -style=Webkit -i`. Do not hand-format
-  C++ — let clang-format do it.
+- **C++**: `clang-format` with ESPHome's rules (`.clang-format`, an
+  unchanged copy of ESPHome's). Do not hand-format C++; let
+  clang-format do it.
 - Plus `trailing-whitespace`, `end-of-file-fixer`,
   `check-added-large-files`.
 

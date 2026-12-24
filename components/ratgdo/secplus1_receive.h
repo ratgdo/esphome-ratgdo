@@ -17,25 +17,26 @@ using RxPacket = uint8_t[RX_LENGTH];
 // Split out so unit tests can build it against a fake host, as Secplus1Door is. Host is the class
 // that derives from this one (CRTP): Secplus1 on the device. The state still lives in Host. The
 // definitions are in secplus1_receive_impl.h, compiled once in secplus1.cpp.
-template <typename Host>
-class Secplus1Receive {
-protected:
-    optional<RxCommand> read_command_();
-    void wait_for_packet_(); // no packet is being read: the next byte can start one
-    // rx_packet_ is complete: decodes it, ready for the next one. Inline: read_command_() ends one in
-    // three places, and the compiler shares their code
-    inline optional<RxCommand> ESPHOME_ALWAYS_INLINE end_rx_packet_();
-    // These bytes come with no second byte
-    static inline bool ESPHOME_ALWAYS_INLINE is_one_byte_packet(uint8_t byte) { return byte == 0x37 || (byte >= 0x30 && byte <= 0x35); }
-    // Ends a packet that is_one_byte_packet(): its second byte is stored as 0
-    inline optional<RxCommand> ESPHOME_ALWAYS_INLINE end_one_byte_packet_();
+template<typename Host> class Secplus1Receive {
+ protected:
+  optional<RxCommand> read_command_();
+  void wait_for_packet_();  // no packet is being read: the next byte can start one
+  // rx_packet_ is complete: decodes it, ready for the next one. Inline: read_command_() ends one in
+  // three places, and the compiler shares their code
+  inline optional<RxCommand> ESPHOME_ALWAYS_INLINE end_rx_packet_();
+  // These bytes come with no second byte
+  static inline bool ESPHOME_ALWAYS_INLINE is_one_byte_packet(uint8_t byte) {
+    return byte == 0x37 || (byte >= 0x30 && byte <= 0x35);
+  }
+  // Ends a packet that is_one_byte_packet(): its second byte is stored as 0
+  inline optional<RxCommand> ESPHOME_ALWAYS_INLINE end_one_byte_packet_();
 #ifdef USE_ESP8266
-    bool is_echo_(uint8_t ser_byte);
+  bool is_echo_(uint8_t ser_byte);
 #endif
 
-    Host* host_() { return static_cast<Host*>(this); }
+  Host *host_() { return static_cast<Host *>(this); }
 };
 
-} // namespace esphome::ratgdo::secplus1
+}  // namespace esphome::ratgdo::secplus1
 
-#endif // PROTOCOL_SECPLUSV1
+#endif  // PROTOCOL_SECPLUSV1

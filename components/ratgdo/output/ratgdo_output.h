@@ -8,23 +8,23 @@
 namespace esphome::ratgdo {
 
 class RATGDOOutput : public RATGDOClient, public Component {
-public:
-    void setup() override;
-    // The beeper's items in the hub's vehicle_arriving and door_action_delayed functions
+ public:
+  void setup() override;
+  // The beeper's items in the hub's vehicle_arriving and door_action_delayed functions
 #ifdef RATGDO_USE_VEHICLE_SENSORS
-    void on_vehicle_arriving(VehicleArrivingState state);
+  void on_vehicle_arriving(VehicleArrivingState state);
 #endif
-    void on_door_action_delayed(DoorActionDelayed state);
-    void play();
-    void finished_playback();
-    void dump_config() override;
-    void set_song(rtttl::StaticSong song) { this->song_ = song; }
-    void set_rtttl(rtttl::Rtttl* output) { this->beeper_ = output; }
+  void on_door_action_delayed(DoorActionDelayed state);
+  void play();
+  void finished_playback();
+  void dump_config() override;
+  void set_song(rtttl::StaticSong song) { this->song_ = song; }
+  void set_rtttl(rtttl::Rtttl *output) { this->beeper_ = output; }
 
-protected:
-    rtttl::Rtttl* beeper_;
-    rtttl::StaticSong song_;
-    bool repeat_ { false };
+ protected:
+  rtttl::Rtttl *beeper_;
+  rtttl::StaticSong song_;
+  bool repeat_{false};
 };
 
-} // namespace esphome::ratgdo
+}  // namespace esphome::ratgdo
