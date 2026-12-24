@@ -1600,6 +1600,13 @@ def test_a_close_after_a_stop_near_open_waits_for_the_open_limit(dry: Door) -> N
     assert dry.state == "CLOSING", dry.trace()
 
 
+def test_a_door_opening_again_near_open_keeps_the_open_position(dry: Door) -> None:
+    """The Stop left the position at 100%: there is nothing to count on the way back up."""
+    closed_again_near_open(dry).wait(1000)
+    assert dry.state == "OPENING", dry.trace()
+    assert dry.door_position == 1.0, dry.trace()
+
+
 def test_a_close_after_a_stop_near_open_is_sent_without_the_open_limit(
     dry: Door,
 ) -> None:
