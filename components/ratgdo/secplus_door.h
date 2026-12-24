@@ -1,15 +1,18 @@
 #pragma once
 
 #include "door_control.h"
+#include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
+#include "secplus_press.h"
 
 #include <cstdint>
 
 namespace esphome::ratgdo {
 
-// The hooks Security+ 1.0 and 2.0 answer alike, inherited by Secplus1Door and Secplus2Door only:
-// Security+'s answers, not defaults for another protocol (DoorProtocolContract has none).
+// The hooks Security+ 1.0 and 2.0 answer alike and the last door press sent, inherited by Secplus1Door
+// and Secplus2Door only: Security+'s answers, not defaults for another protocol (DoorProtocolContract
+// has none).
 struct SecplusSharedHooks {
     // The opener reports the door's state, with an encoder too
     static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = false;
@@ -27,6 +30,13 @@ struct SecplusSharedHooks {
     static constexpr bool REPORTS_PRESS_SENT = true;
     // A busy line, or on 1.0 the last press's release, can hold the STOP
     static constexpr bool STOP_WAIT_FROM_SEND = true;
+    // The last press went out less than the protocol's PRESS_ANSWER_WAIT_MS ago and no report answered it
+    template <typename Door>
+    static bool press_unanswered(Door& door)
+    {
+        const DoorPressSent& press = door.protocol_.press_out_;
+        return press.unanswered() && press.sent_within(millis(), decltype(door.protocol_)::PRESS_ANSWER_WAIT_MS);
+    }
     // A brief beam break is not looked for: the opener reports the reversal it causes
     static constexpr bool beam_break(uint32_t, uint32_t, bool) { return false; }
     // The wrong-direction correction is dry contact's
@@ -56,6 +66,9 @@ struct SecplusSharedHooks {
     static constexpr bool BLOCKS_DOOR_COMMANDS = false;
     template <typename Door>
     static constexpr bool door_command_blocked(Door&) { return false; }
+
+protected:
+    DoorPressSent press_out_ { }; // the last door press sent, until a report answers it
 };
 
 } // namespace esphome::ratgdo

@@ -21,7 +21,7 @@ template <typename Door>
 DoorState Secplus2Door<Host>::door_state_ahead(Door& door)
 {
     if (press_unanswered(door)) {
-        return door.protocol_.door_press_.direction();
+        return door.protocol_.press_out_.direction();
     }
     return *door.door_state;
 }
@@ -30,7 +30,7 @@ template <typename Host>
 template <typename Door>
 void Secplus2Door<Host>::door_press_sent(Door& door, DoorAction action, uint32_t now)
 {
-    auto& press = door.protocol_.door_press_;
+    auto& press = door.protocol_.press_out_;
     // Where the door was headed: a press before this one, unanswered, may be moving it already
     const DoorState headed = door.effective_state_();
     // The opener's own state: a repeated STOPPED must not answer the press
@@ -41,14 +41,6 @@ void Secplus2Door<Host>::door_press_sent(Door& door, DoorAction action, uint32_t
     // as a TOGGLE (door_press_due())
     door.protocol_.read_status_in_(press.stops_close() ? CONFIRM_STOP_MS : CONFIRM_STATE_MS);
     door.door_sent_(action);
-}
-
-template <typename Host>
-template <typename Door>
-bool Secplus2Door<Host>::press_unanswered(Door& door)
-{
-    const auto& press = door.protocol_.door_press_;
-    return press.unanswered() && press.sent_within(millis(), PRESS_ANSWER_WAIT_MS);
 }
 
 template <typename Host>
@@ -128,12 +120,12 @@ template <typename Door>
 DoorState Secplus2Door<Host>::door_state_received(Door& door, DoorState door_state, bool from_opener)
 {
     if (from_opener) {
-        door.protocol_.door_press_.reported(door_state); // a state from the encoder count is not the opener's answer
+        door.protocol_.press_out_.reported(door_state); // a state from the encoder count is not the opener's answer
         door_state = closed_mark_shown_(door, door_state);
         encoder_direction_reported(door, door_state);
     }
     // A report from before the press, or an answer to another query, says nothing of its move
-    if (!door.protocol_.door_press_.unanswered()) {
+    if (!door.protocol_.press_out_.unanswered()) {
         door.cancel_timeout(TIMEOUT_DOOR_CONFIRM_STATE);
     }
     return door_state;
@@ -153,7 +145,7 @@ template <typename Door>
 DoorAction Secplus2Door<Host>::door_press_due(Door& door, DoorAction action)
 {
     if (action == DoorAction::OPEN) {
-        const auto& press = door.protocol_.door_press_;
+        const auto& press = door.protocol_.press_out_;
         return press.stops_close() && press.unanswered() && *door.door_state == DoorState::CLOSING ? DoorAction::TOGGLE : DoorAction::OPEN;
     }
     if (action != DoorAction::CLOSE) {

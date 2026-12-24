@@ -7,7 +7,6 @@
 #include "ratgdo_state.h"
 #include "secplus2_command_queue.h"
 #include "secplus_door.h"
-#include "secplus_press.h"
 
 #include <cstdint>
 
@@ -51,14 +50,14 @@ public:
     // A Close can wait in the queue while the door moves: door_press_due() picks the fallback as it
     // goes out
     static constexpr bool CLOSE_FALLBACK_AS_SENT = true;
-    // How long a press counts as unanswered: a press and a STOP behind it take up to 2.2 s
+    // How long a press counts as unanswered (press_unanswered(), secplus_door.h): a press and a STOP
+    // behind it take up to 2.2 s
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
     // Past the STOP's answer window
     static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
-    // Each press sent, STOP included, is matched to the report that answers it (DoorPressSent); the
-    // hooks are defined in secplus2_press_impl.h, compiled with DoorControl's by door_control.cpp
-    template <typename Door>
-    static bool press_unanswered(Door& door);
+    // The unanswered press's direction, else the state shown. Each press sent, STOP included, is matched
+    // to the report that answers it (DoorPressSent). This hook and those below without a body are defined
+    // in secplus2_press_impl.h, compiled with DoorControl's by door_control.cpp
     template <typename Door>
     static inline DoorState ESPHOME_ALWAYS_INLINE door_state_ahead(Door& door);
     // An opener stopped at the closed limit before its motor started answers STOPPED there until the
@@ -299,7 +298,6 @@ protected:
     uint32_t sync_probe_ms_ { 0 };
     uint32_t line_busy_since_ms_ { 0 };
     uint32_t press_code_ { 0 }; // the last press's rolling code, which its release keeps
-    DoorPressSent door_press_ { }; // the last door press sent, until a report answers it
     CommandQueue queue_;
     DoorFlags door_flags_ { };
 };
