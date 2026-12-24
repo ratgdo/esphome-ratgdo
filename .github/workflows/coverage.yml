@@ -9,7 +9,8 @@ on:
   pull_request:
 
 concurrency:
-  group: coverage-${{ github.ref }}
+  # Every commit on main keeps its report: pull requests are compared with it
+  group: coverage-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 permissions:
@@ -45,9 +46,10 @@ jobs:
         run: python -m pytest tests/door_control tests/cover tests/lock -q --basetemp="$RUNNER_TEMP/tests"
 
       - name: Write the report
+        # The threshold is there to fail an empty report
         run: |
           gcovr --root . --filter components/ratgdo/ --exclude-throw-branches \
-            --merge-mode-functions separate --txt - \
+            --merge-mode-functions separate --fail-under-line 1 --txt - \
             --cobertura coverage-cpp.xml "$RUNNER_TEMP/tests"
 
       - name: Keep the report
@@ -81,5 +83,5 @@ jobs:
           files: coverage-cpp.xml
           flags: cpp
           disable_search: true
-          # A pull request from a fork gets no token; Codecov takes its upload without one
-          use_oidc: ${{ github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork }}
+          use_oidc: true  # the action leaves it out for a fork, which gets no token and needs none
+          fail_ci_if_error: ${{ github.event_name == 'push' }}

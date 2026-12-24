@@ -459,8 +459,9 @@ gcovr --root . --filter components/ratgdo/ --merge-mode-functions separate /tmp/
 ```
 
 The report lists only files a host test builds. `ratgdo.cpp`,
-`secplus1.cpp`, `secplus2.cpp`, the UART drivers and most entities are not
-among them, so a high percentage says nothing about those.
+`secplus1.cpp`, `secplus2.cpp`, `dry_contact.cpp`, the UART drivers and
+most entities are not among them, so a high percentage says nothing about
+those.
 
 For ESPHome config validation, run:
 
