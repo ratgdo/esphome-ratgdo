@@ -46,8 +46,8 @@ public:
     void set_open_limit(bool state) { this->set_limit_(true, state); }
     void set_close_limit(bool state) { this->set_limit_(false, state); }
     void send_door_state();
-    // Each loop: reads the wall button on the control line and reports it once debounced; it changes
-    // no door state and sends nothing
+    // Each loop: reads the wall button on the control line and reports it once debounced; a press
+    // changes the door state as a press of its single button (wall_button_pressed_()) and sends nothing
     void read_wall_button(uint32_t now);
     // Against the learned pulse rate, see dry_contact_door_impl.h
     bool beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake);
@@ -64,6 +64,11 @@ public:
     // here say why this protocol's answer differs
     // Nothing is left under way to drop
     void door_press_skipped() { }
+    // The opener cannot count another press while the wall button holds its control line: the
+    // person at the wall wins, and a door command is ignored
+    static constexpr bool BLOCKS_DOOR_COMMANDS = true;
+    template <typename Door>
+    static bool door_command_blocked(Door& door) { return *door.button_state == ButtonState::PRESSED; }
     // With a close output
     bool closes_without_sensors() { return this->has_output_for(DoorAction::CLOSE); }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
@@ -203,6 +208,10 @@ protected:
     // The opener reversed the closing door for an obstruction
     template <typename Door>
     static void opener_reversed_(Door& door);
+    // A wall button press: calls off what ratgdo had planned (call_off_planned_()), and changes the
+    // door as a press of its single button
+    template <typename Door>
+    static void wall_button_pressed_(Door& door);
     // Whether the door closes, as far as an obstruction goes: with an encoder, also once it has
     // counted the opener's reversal as a wrong-way start and the correction of the close waits;
     // without one, no longer once a press that stops it has gone out (door_press_out() froze the

@@ -4,9 +4,9 @@
 // RATGDO_DRY_CONTACT_DOOR_IMPL and includes this once; the guard keeps it out of the main.cpp
 // ESPHome generates, which includes every header in the component. The including file supplies TAG
 // and the ESP_LOG macros. Host supplies ratgdo_ (door_state, received(),
-// door_command_removed(), set_timeout(), and for the wall button button_state, input_gdo_pin_,
-// flags_.wall_button_pending and wall_button_ms_), tx_pin_, discrete_open_pin_ and
-// discrete_close_pin_ (digital_write()).
+// door_command_removed(), set_timeout(), and for the wall button button_state, log_ignored_(),
+// input_gdo_pin_, flags_.wall_button_pending, flags_.wall_button_held_over and wall_button_ms_),
+// tx_pin_, discrete_open_pin_ and discrete_close_pin_ (digital_write()).
 
 #ifdef RATGDO_DRY_CONTACT_DOOR_IMPL
 
@@ -43,6 +43,9 @@ void DryContactDoor<Host>::read_wall_button(uint32_t now)
     // line was idle once (button_state no longer UNKNOWN).
     // received() stores button_state at once; only the entity's publishing is deferred.
     const ButtonState state = parent->input_gdo_pin_->digital_read() ? ButtonState::PRESSED : ButtonState::RELEASED;
+    if (state == ButtonState::RELEASED) {
+        parent->flags_.wall_button_held_over = false;
+    }
     const ButtonState reported = *parent->button_state;
     if (state == reported || (state == ButtonState::PRESSED && reported == ButtonState::UNKNOWN)) {
         parent->flags_.wall_button_pending = false;
@@ -57,6 +60,9 @@ void DryContactDoor<Host>::read_wall_button(uint32_t now)
     if (static_cast<uint16_t>(now - parent->wall_button_ms_) >= WALL_BUTTON_DEBOUNCE_MS) {
         parent->flags_.wall_button_pending = false;
         parent->received(state);
+        if (state == ButtonState::PRESSED && !parent->flags_.wall_button_held_over) {
+            wall_button_pressed_(*parent);
+        }
     }
 }
 
@@ -186,6 +192,16 @@ void DryContactDoor<Host>::door_action(DoorAction action)
         return;
     }
 
+    auto& door = *this->parent_();
+    // A wall button held through ratgdo's own press calls nothing off: a delayed close, a correction's
+    // STOP or what waited for a stop can fall due while it is held
+    if (door_command_blocked(door)) {
+        door.log_ignored_(action);
+        door.door_command_removed(action);
+        direction_intended(door, 0); // the wall button moves the door: nothing to correct
+        return;
+    }
+
     if (this->pressed_ != DoorAction::UNKNOWN) {
         // A press holds the line, or released it too recently for the opener to count another:
         // this one goes out after it, replacing any still waiting (the last press wins)
@@ -194,7 +210,7 @@ void DryContactDoor<Host>::door_action(DoorAction action)
         return;
     }
 
-    if (press_ruled_out_(*this->parent_(), action)) {
+    if (press_ruled_out_(door, action)) {
         this->waiting_ = action; // called off as one that waited is
         this->cancel_queued_door_commands();
         return;
@@ -233,6 +249,7 @@ void DryContactDoor<Host>::press_(DoorAction action)
 {
     this->pressed_ = action;
     this->parent_()->flags_.wall_button_pending = false; // start a fresh debounce after our press
+    this->parent_()->flags_.wall_button_held_over = true;
     this->write_outputs_(action, true);
     door_press_out(*this->parent_(), action);
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_MS, [this] {

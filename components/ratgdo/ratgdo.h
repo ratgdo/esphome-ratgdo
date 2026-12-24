@@ -474,6 +474,8 @@ protected:
 #endif
 #ifdef PROTOCOL_DRYCONTACT
         uint8_t wall_button_pending : 1; // a read different from button_state is being debounced
+        uint8_t wall_button_held_over : 1; // no released read since ratgdo's own press: a wall button
+                                           // held through it gave the opener no press of its own
 #endif
 #ifdef RATGDO_USE_VEHICLE_SENSORS
         uint8_t presence_detect_window_active : 1;
