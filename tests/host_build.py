@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+import functools
 import os
 from pathlib import Path
 import shutil
@@ -35,27 +37,46 @@ def copy_source(source: Path, target: Path) -> None:
     target.write_text(f'#line 1 "{source}"\n{source.read_text()}')
 
 
-def build_library(lib: Path, args: list[str]) -> Path:
-    """Compile a shared library. args: its defines, include paths and sources, all paths absolute."""
+@functools.cache
+def separate_statics() -> list[str]:
+    """GCC on Linux shares the statics of inline functions between all libraries loaded; Clang does not
+    know the flag that ends it."""
+    version = subprocess.run(
+        [compiler(), "--version"], capture_output=True, text=True, check=True
+    )
+    return [] if "clang" in version.stdout else ["-fno-gnu-unique"]
+
+
+def _compile(args: list[str], work: Path, what: str) -> None:
     cxx = compiler()
     if cxx is None:
         raise RuntimeError("no C++ compiler")
+    cmd = [cxx, "-std=gnu++20", *optimization_flags(), "-fPIC", *args]
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=work)
+    if result.returncode:
+        raise RuntimeError(f"building {what} failed:\n{result.stderr}")
+
+
+def build_objects(out: Path, args: list[str], sources: list[Path]) -> list[Path]:
+    """Compile each source on its own, several at a time, for build_library() to link."""
+    out.mkdir()
+    args = [*args, *separate_statics(), "-c"]
+    objects = [out / f"{i}_{source.stem}.o" for i, source in enumerate(sources)]
+    with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
+        for build in [
+            pool.submit(
+                _compile, [*args, str(source), "-o", str(obj)], out, source.name
+            )
+            for source, obj in zip(sources, objects, strict=True)
+        ]:
+            build.result()
+    return objects
+
+
+def build_library(lib: Path, args: list[str]) -> Path:
+    """Compile a shared library. args: its defines, include paths and sources, all paths absolute."""
     # Clang writes the coverage notes to the working directory: one of its own for each library
     work = lib.with_suffix(".build")
     work.mkdir()
-    cmd = [
-        cxx,
-        "-std=gnu++20",
-        *optimization_flags(),
-        "-Wall",
-        "-Werror",
-        "-shared",
-        "-fPIC",
-        *args,
-        "-o",
-        str(lib),
-    ]
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=work)
-    if result.returncode:
-        raise RuntimeError(f"building {lib.stem} failed:\n{result.stderr}")
+    _compile(["-Wall", "-Werror", "-shared", *args, "-o", str(lib)], work, lib.stem)
     return lib

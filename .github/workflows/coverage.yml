@@ -43,7 +43,7 @@ jobs:
       - name: Run the tests that build C++
         env:
           RATGDO_COVERAGE: "1"
-        run: python -m pytest tests/door_control tests/cover tests/lock -q --basetemp="$RUNNER_TEMP/tests"
+        run: python -m pytest tests/door_control tests/cover tests/lock tests/hub -q --basetemp="$RUNNER_TEMP/tests"
 
       - name: Write the report
         # The threshold is there to fail an empty report

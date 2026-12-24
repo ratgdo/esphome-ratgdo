@@ -454,14 +454,18 @@ for your checkout (on a Mac, add
 `--gcov-executable "xcrun llvm-cov gcov"` to `gcovr`):
 
 ```bash
-RATGDO_COVERAGE=1 pytest tests/door_control tests/cover tests/lock --basetemp=/tmp/ratgdo-coverage
+RATGDO_COVERAGE=1 pytest tests/door_control tests/cover tests/lock tests/hub --basetemp=/tmp/ratgdo-coverage
 gcovr --root . --filter components/ratgdo/ --merge-mode-functions separate /tmp/ratgdo-coverage
 ```
 
-The report lists only files a host test builds. `ratgdo.cpp`,
-`secplus1.cpp`, `secplus2.cpp`, `dry_contact.cpp`, the UART drivers and
-most entities are not among them, so a high percentage says nothing about
-those.
+The report lists only files a host test builds. `secplus1.cpp`,
+`secplus2.cpp`, the UART drivers and most entities are not among them, so
+a high percentage says nothing about those.
+
+`tests/hub/` runs the whole firmware on the host: `firmware.py` has ESPHome
+generate the code for a config, builds it with ESPHome's own core and
+entities and the real hub, and replaces only the clock, so minutes pass at
+once. Use it for the hub, the entities and what the codegen connects.
 
 For ESPHome config validation, run:
 
