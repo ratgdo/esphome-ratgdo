@@ -914,7 +914,10 @@ class Dev:
         await self.require_connected("button Restart")
         if self.tag == "A":
             # no reply to an earlier query may reach the restarting board
+            since = len(self.run.events)
             await self.run.b.action("ratgdo_reset")
+            if not await self.run.wait_for("B", "RATGDO RESET", 5, since=since):
+                raise SetupError("the fake opener did not confirm ratgdo_reset")
         # the drop is this script's own: no reopen task may race the open() below
         self.closing = True
         if self.reopening and not self.reopening.done():

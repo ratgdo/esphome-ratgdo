@@ -83,9 +83,23 @@ def test_a_reply_to_a_query_from_before_the_reset_is_not_lost(score, rolling):
 
 
 def test_a_reply_cut_off_by_the_next_reset_is_not_lost(score):
-    code, out = score([*without(GOT_OPENINGS), reset(155530), *SYNC])
+    code, out = score([*without(GOT_OPENINGS), reset(155900), *SYNC])
     assert code == 0
-    assert "PR: 0 of 2 answers lost, in 2 boots" in out
+    assert "PR: 0 of 3 answers lost, in 2 boots" in out
+
+
+def test_an_echo_of_ratgdos_own_packet_is_not_the_reply(score):
+    echo = GOT_STATUS.replace("received", "received mine")
+    code, out = score([echo if x == GOT_STATUS else x for x in without()])
+    assert code == 1
+    assert "PR: 1 of 2 answers lost" in out
+
+
+def test_a_loss_wins_over_a_query_it_cannot_judge(score):
+    code, out = score([*without(GOT_STATUS), reset(160000), BOOT])
+    assert code == 1
+    assert "PR: 1 of 2 answers lost, in 2 boots" in out
+    assert "1 queries or boots it cannot judge" in out
 
 
 @pytest.mark.parametrize(
@@ -96,13 +110,14 @@ def test_a_reply_cut_off_by_the_next_reset_is_not_lost(score):
         without(STATUS, GOT_STATUS),  # no answer
         # the serial log garbled ratgdo's first line about the reply
         [GARBLED_STATUS if x == GOT_STATUS else x for x in without()],
+        without(GOT_OPENINGS),  # ratgdo's log stops before the reply could show
     ],
 )
 def test_a_query_that_cannot_be_judged_does_not_pass(score, lines):
     code, out = score(lines)
     assert code == 2
     assert "PR: 0 of 1 answers lost" in out
-    assert "1 queries with no answer, or a gap in a log" in out
+    assert "1 queries or boots it cannot judge" in out
 
 
 @pytest.mark.parametrize(
@@ -112,6 +127,8 @@ def test_a_query_that_cannot_be_judged_does_not_pass(score, lines):
         ([*without(), *SYNC], "2 ratgdo boots"),
         ([*without(), reset(160000)], "0 ratgdo boots"),
         ([reset(), BOOT], "PR: 0 of 0 answers lost"),
+        # the first boot has all its answers, the second sent no query
+        ([*without(), reset(160000), BOOT], "PR: 0 of 2 answers lost, in 2 boots"),
     ],
 )
 def test_a_timeline_that_cannot_tell_does_not_pass(score, lines, why):
