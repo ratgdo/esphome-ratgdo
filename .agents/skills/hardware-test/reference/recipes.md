@@ -415,7 +415,7 @@ ratgdo already shows, and compare the state at the opener with the entity at the
   40 ms and the other two cancel; with the line busy for 1.5 s the one press goes out when it clears. Run both.
 - The opener ignores one press: the entity goes back by itself after about 6 s, and a later Lock works.
 - The wall panel changes the lock, also 1 s after ratgdo's own press: the entity follows.
-- The light shares the press code with the lock, but a press is followed by two releases. Light On from off: one press,
+- Light and lock presses both go through `ButtonPresses`, but a light press is followed by two releases. Light On from off: one press,
   ON at once. On, then Off 100 ms later: a second press 0.75 s after the first, ends off. The wall panel turns the
   light on: the entity follows in about 1.4 s.
 
@@ -703,9 +703,9 @@ pulse counter on the same pin proves none was lost) and can play the fake Securi
   serial commands for `abort()`, for a loop that hangs with interrupts on (task watchdog) and off (interrupt watchdog),
   and for the same freeze right after a send. The restart and OTA cases above are the
   controls; read `reset_reason=` from `boot_proof.yaml` after each run.
-- **Let the board run for 65 s before the first forced crash after an OTA, and again at least every eighth crash.**
-  Under 60 s the boot does not count as good yet: right after an OTA a crash can bring the old image back, and ten
-  short boots in a row end in safe mode.
+- **Let the board run for 65 s before the first forced crash after an OTA, and for over 2 minutes before every eighth
+  crash.** Under 60 s a crash can bring the old image back. Ten crashes in a row without the longer wait can end in
+  safe mode, since the cleared boot count is saved up to 60 s after it is cleared (SKILL.md, "Invalid runs").
 - **Compare the edges with the pulse counter in every run.** An interrupt handler can miss a HIGH of a few microseconds
   that the counter still counts. A recorder that logs each edge over serial also falls behind on Security+ 2.0 traffic:
   count the edges it dropped, and call a time free of pulses only when both agree there.
@@ -733,11 +733,13 @@ pulse counter on the same pin proves none was lost) and can play the fake Securi
   and try the build on a bench board first.
   - Add one API action that calls `abort()`. The base yamls use the old `services:` key and ESPHome rejects `actions:`
     next to it, so write it as `services:` too.
-  - Before each crash: 65 s of uptime, the door still, the beam and the motion sensor clear, and the light off (a
+  - Before each crash: 65 s of uptime (over 2 minutes before every eighth), the door still, the beam and the motion sensor clear, and the light off (a
     light left on by the last run reads as an effect of this one).
   - Read the door state and the openings counter before, after the reconnect and 35 s later.
   - Use a plain restart of the same build as the control, and do as many crashes on `main`. Three runs are too few to
     claim a side effect: the light was on after 2 of the first 3, but only 2 of 7 overall.
+  - Say before the run that the wall panel can end up unpaired, and have someone look at it afterwards: it was found
+    unpaired after 13 forced crashes, 7 of them on a build that held the line low for 0.8 s each time.
   - One opener that does not move says nothing about other openers or the other protocol.
 - **Door timers (closing delay, query status)**: open and close from Home Assistant and read CLOSED /
   OPEN timing from the cover state; with the operator, a wall button reversal mid close.

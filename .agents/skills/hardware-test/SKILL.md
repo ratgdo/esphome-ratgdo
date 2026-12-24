@@ -251,7 +251,8 @@ log line that shows the stimulus arrived, on the device it was meant for.
   has not started emulating the panel yet, so nothing is polled. Wait it out.
 - A boot loop of the bench's own making: ten hard resets or crashes in a row, each within 60 s of the last, put the
   board in safe mode without ratgdo (`SAFE MODE IS ACTIVE`). In a run that resets the board over serial for every
-  row, leave it up for over 60 s at least once every eight resets. A restart through ESPHome (the Restart button, an
+  row, leave it up for over 2 minutes at least once every eight resets: the count is cleared at 60 s, but that reaches
+  the flash only with the next preference save, up to 60 s later. A restart through ESPHome (the Restart button, an
   OTA) clears the count and needs no wait.
 - Bytes heard from an ESP32 ratgdo in the first second after a reset: its TX pin floats until the UART is set
   up. ratgdo did not send them.
