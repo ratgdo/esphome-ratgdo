@@ -5,7 +5,8 @@ command is lost.
 Secplus1Transmit keeps the bytes to send in pending_tx_, a queue ordered by due time
 (TxQueue), and loop() sends the earliest due byte more than 200 ms after the last one. A press
 is queued due now; its release is queued when the press goes out (enqueue_command_pair_()), due
-500 ms later for the door and 3500 ms later for the lock. A press due before the last one's release
+500 ms later for the door and 3500 ms later for the lock. The status query that follows a door press
+is queued with its release, due 600 ms after the press. A press due before the last one's release
 waits for it (settle_front_()). run() drives that real queue and loop().
 """
 
@@ -36,8 +37,8 @@ def _presses(sp1: Door, mark: int) -> list[str]:
 
 
 def test_door_toggle_is_press_release_then_status_query(sp1: Door) -> None:
-    """A single toggle: the press at once, its release 500 ms later, and the status query
-    Secplus1Door queues for 600 ms once more than 200 ms have passed after the release."""
+    """A single toggle: the press at once, its release 500 ms later, and the status query,
+    due 600 ms after the press, once more than 200 ms have passed after the release."""
     sp1.opener("CLOSED")
     start = sp1.now
     m = sp1.mark()
