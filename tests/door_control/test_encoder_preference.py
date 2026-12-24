@@ -168,7 +168,7 @@ def test_a_value_saved_after_the_calibration_keeps_its_place(board: Board) -> No
 
 
 def test_the_encoder_sensor_alone_loads_the_calibration(board: Board) -> None:
-    """Without encoder_sensor on the hub only the sensor's setup() runs, which takes one place."""
+    """With only the sensor's setup() run, the calibration takes one place."""
     board.setup_encoder_sensor()
     board.lib.pr_setup_complete()
     assert board.lib.pr_words_taken() == CALIBRATION_WORDS
