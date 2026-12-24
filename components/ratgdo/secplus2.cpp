@@ -79,7 +79,7 @@ void Secplus2::sync_helper_() {
 void Secplus2::sync() {
   this->ratgdo_->cancel_timeout(TIMEOUT_SYNC);
   this->sync_start_ = millis();
-  this->sync_delay_ = SYNC_RETRY_MS;
+  this->sync_delay_ = SYNC_DELAY_START_MS;
   this->sync_tries_ = 0;
   this->sync_started();
   this->sync_helper_();
@@ -148,7 +148,7 @@ void Secplus2::handle_command_(const Command &cmd) {
     this->ratgdo_->received(MotorState::ON);
     this->motor_on_received_();
   } else if (cmd.type() == CommandType::DOOR_ACTION) {
-    auto button_state = (cmd.byte1 & 1) == 1 ? ButtonState::PRESSED : ButtonState::RELEASED;
+    auto button_state = (cmd.byte1 & 1) == DOOR_BUTTON_PRESSED ? ButtonState::PRESSED : ButtonState::RELEASED;
     this->ratgdo_->received(button_state);
   } else if (cmd.type() == CommandType::MOTION) {
     this->ratgdo_->received(MotionState::DETECTED);

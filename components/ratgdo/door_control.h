@@ -145,7 +145,7 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   CalledOff supersede_unsent_();
   // A press that sends nothing: the protocol drops what an earlier press left under way
   void sends_nothing_() { this->host_()->protocol_.door_press_skipped(); }
-  // query_status_unless_at_() waits this long, in seconds, for the report of the end
+  // How long after the door should have reached its end query_status_unless_at_() waits for the report
   static constexpr int END_REPORT_WAIT_S = 2;
   void query_status_unless_at_(DoorState end, float after_s);
   // Calls off query_status_unless_at_()'s read

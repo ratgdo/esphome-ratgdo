@@ -22,10 +22,11 @@ namespace esphome::ratgdo::secplus2 {
 
 static constexpr uint32_t STATUS_WATCHDOG_TIMEOUT = 360000;  // 6 min. status updates are normally every ~5 min
 static constexpr uint32_t STATUS_WATCHDOG_POLL = 60000;      // check once per minute
-// sync() asks again for what is still unknown after SYNC_RETRY_MS, then after longer and longer waits (one
-// and a half times as long every SYNC_TRIES_PER_DELAY tries), and gives up after SYNC_TIMEOUT_MS
+// sync() asks again and again for what is still unknown and gives up after SYNC_TIMEOUT_MS. The wait
+// between two tries starts from SYNC_DELAY_START_MS and grows by half before every SYNC_TRIES_PER_DELAY
+// tries, the first ones included
 static constexpr uint32_t SYNC_TIMEOUT_MS = 30000;
-static constexpr uint32_t SYNC_RETRY_MS = 500;
+static constexpr uint32_t SYNC_DELAY_START_MS = 500;
 static constexpr uint8_t SYNC_TRIES_PER_DELAY = 3;
 // The line has to be quiet this long before a packet goes out, looked at every LINE_CHECK_US
 static constexpr uint32_t LINE_QUIET_US = 1300;

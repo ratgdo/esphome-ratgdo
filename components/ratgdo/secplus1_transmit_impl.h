@@ -90,9 +90,8 @@ template<typename Host> optional<CommandType> Secplus1Transmit<Host>::settle_fro
 template<typename Host> void Secplus1Transmit<Host>::transmit_if_due_() {
   auto tx_cmd = this->settle_front_();
   const uint32_t now = millis();
-  if ((now - this->host_()->last_tx_) > TX_GAP_MS &&    // don't send twice in a period
-      (now - this->host_()->last_rx_) > RX_QUIET_MS &&  // time to send it
-      tx_cmd &&                                         // have pending command
+  if ((now - this->host_()->last_tx_) > TX_GAP_MS && (now - this->host_()->last_rx_) > RX_QUIET_MS &&
+      tx_cmd &&  // have pending command
       !(this->host_()->flags_.is_0x37_panel && tx_cmd.value() == CommandType::TOGGLE_LOCK_PRESS) &&
       !this->host_()->emulating()) {
     this->host_()->do_transmit_if_pending_();

@@ -7,6 +7,8 @@
 
 namespace esphome::ratgdo {
 
+// The bits below CLIENT_ID_STEP hold CLIENT_ID_BASE; number/__init__.py has the same step and range
+static constexpr uint32_t CLIENT_ID_BASE_BITS = 12;
 static constexpr uint32_t CLIENT_ID_STEP = 1 << CLIENT_ID_BASE_BITS;
 static constexpr uint32_t CLIENT_ID_BASE_MASK = CLIENT_ID_STEP - 1;
 // Limits a random client ID to what a float holds exactly

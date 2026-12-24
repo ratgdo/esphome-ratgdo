@@ -21,6 +21,7 @@ inline bool due_by(uint32_t time, uint32_t now) { return static_cast<int32_t>(no
 // How long a press is held: from its byte to its release. A light press has its own (LIGHT_RELEASE_SPACING)
 static constexpr uint32_t DOOR_HOLD_MS = 500;
 static constexpr uint32_t LOCK_HOLD_MS = 3500;
+static_assert(STATUS_AFTER_PRESS_MS > DOOR_HOLD_MS, "the status is asked for after the release");
 // A press whose last release still waits is looked at again after this
 static constexpr uint32_t PRESS_RETRY_MS = 10;
 // loop() sends a byte more than TX_GAP_MS after the last one, so not twice in a period, and once nothing

@@ -157,9 +157,8 @@ inline constexpr bool ttc_countdown_shown(TtcState state, uint16_t seconds) {
          (seconds != 0 && (state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_HOLDING));
 }
 
-// The low CLIENT_ID_BASE_BITS bits of every Security+ 2.0 client ID ratgdo uses
+// The low 12 bits of every Security+ 2.0 client ID ratgdo uses (also in number/__init__.py)
 static constexpr uint32_t CLIENT_ID_BASE = 0x539;
-static constexpr uint32_t CLIENT_ID_BASE_BITS = 12;
 
 // Obstruction sensor checks (obstruction_loop(), and the dry contact beam break check)
 static constexpr uint32_t OBSTRUCTION_CHECK_PERIOD = 50;       // ms

@@ -35,7 +35,7 @@ ENUM_SPARSE(CommandType, uint8_t,
 // A press is even, and its release the next number
 inline constexpr bool is_release(CommandType cmd) { return static_cast<uint8_t>(cmd) & 1; }
 
-// The bytes that can start a packet, from a wall panel or ratgdo
+// The range read_command_() takes as the first byte of a packet
 static constexpr uint8_t FIRST_COMMAND_BYTE = static_cast<uint8_t>(CommandType::TOGGLE_DOOR_PRESS);
 static constexpr uint8_t LAST_COMMAND_BYTE = static_cast<uint8_t>(CommandType::QUERY_OTHER_STATUS);
 
@@ -87,7 +87,8 @@ static_assert(LATE_PANEL_POLLS < 16 && LATE_PANEL_WINDOW <= 16, "both are counte
 // without a status showing the door at rest (#723)
 static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
 
-// The door status is asked for this long after a door press is queued, so after its release
+// The door status is asked for this long after a door press is queued: after its release, when the
+// press goes out at once
 static constexpr uint32_t STATUS_AFTER_PRESS_MS = 600;
 // With a panel that polls with 0x37, ratgdo asks for the door status this often while the door is at rest
 static constexpr uint32_t STATUS_QUERY_INTERVAL_MS = 10000;

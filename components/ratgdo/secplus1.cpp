@@ -17,10 +17,10 @@ ESPHOME_LOG_TAG(TAG, "ratgdo_secplus1");
 #ifndef USE_ESP8266
 static constexpr uint32_t BAUD_RATE = 1200;  // the ESP8266's is in the board YAML
 #endif
-// Without a door state this long after sync() started, the sync failed: longer than PANEL_SEARCH_MS, so
-// an emulated wall panel has asked for it by then
+// Without a door state this long after sync() started, the sync failed. An emulated wall panel has asked
+// for it by then: its first byte goes out up to two checks after the search, its first poll in the burst
 static constexpr uint32_t SYNC_TIMEOUT_MS = 45000;
-static_assert(SYNC_TIMEOUT_MS > PANEL_SEARCH_MS);
+static_assert(SYNC_TIMEOUT_MS > PANEL_SEARCH_MS + 2 * PANEL_CHECK_MS + SECPLUS1_POLLS_START * EMULATION_SLOT_MS);
 
 void Secplus1::setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
   this->ratgdo_ = ratgdo;
