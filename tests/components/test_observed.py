@@ -9,6 +9,12 @@ from .conftest import HUB_YAML, defines, generate_cpp
 SYNC_FAILED = """  on_sync_failed:
     - logger.log: "sync failed"
 """
+TWO_SYNC_FAILED = """  on_sync_failed:
+    - then:
+        - logger.log: "first"
+    - then:
+        - logger.log: "second"
+"""
 VEHICLE = """
 binary_sensor:
   - platform: ratgdo
@@ -31,6 +37,14 @@ def test_on_sync_failed_is_observed(tmp_path: Path) -> None:
     # The hub calls one generated function, which runs the actions when the value is true
     assert "hub->subscribe_sync_failed(esphome__automation_id__fn);" in main
     assert "if (!(state))" in main
+
+
+def test_a_second_on_sync_failed_is_rejected(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(AssertionError, match="failed validation"):
+        generate_cpp(tmp_path, HUB_YAML + TWO_SYNC_FAILED)
+    assert "allows only a single automation" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
