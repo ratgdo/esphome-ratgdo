@@ -385,7 +385,7 @@ template<typename Host> void Secplus1Door<Host>::door_status_received_(uint8_t r
 }
 
 // Restart the wall panel search: if neither the door nor the light state comes in from a wall
-// panel's polls and no panel starts up within 35 s, emulate one. Once a panel was seen nothing
+// panel's polls and no panel starts up within PANEL_SEARCH_MS, emulate one. Once a panel was seen nothing
 // emulates one until a restart: one that went silent has a wiring problem.
 // emulate_wall_panel "always" skips the search; "never" starts as if a panel was seen
 template<typename Host> void Secplus1Door<Host>::start_wall_panel_search() {
