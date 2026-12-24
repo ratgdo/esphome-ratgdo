@@ -19,8 +19,6 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 
-#include <utility>
-
 #include "door_control.h"
 #include "door_protocol.h"
 #include "hub_encoder.h"
@@ -98,10 +96,10 @@ struct RATGDOStore {
 
 // Scheduler IDs are uint32_t to avoid heap allocations
 namespace scheduler_ids {
-inline constexpr uint32_t INTERVAL_POSITION_SYNC = 0;
 enum : uint32_t {
   // Timeouts and intervals
-  TIMEOUT_DOOR_QUERY_STATE = INTERVAL_POSITION_SYNC + 1,
+  INTERVAL_POSITION_SYNC,
+  TIMEOUT_DOOR_QUERY_STATE,
   TIMEOUT_DOOR_ACTION,
   TIMEOUT_MOVE_TO_POSITION,
   TIMEOUT_CLEAR_MOTION,
@@ -260,17 +258,13 @@ class RATGDOComponent : public Component,
   // Binary sensor platform: each configured type's generated function (cg.HubFunction) subscribes here.
   // Like every publisher below, it gets the value from the main loop (publish_deferred()), so these
   // can be set from generated code before setup() runs.
-  // The opener did not answer in time: runs on_sync_failed's actions, the first time after boot
-  void sync_failed();
-#ifdef RATGDO_USE_ON_SYNC_FAILED
-  void set_on_sync_failed(void (*fn)()) { this->on_sync_failed_ = fn; }
-#endif
-  void set_door_state_publisher(void (*fn)(DoorState)) { this->door_state.subscribe(fn); }
   void set_motion_publisher(void (*fn)(MotionState)) { this->motion_state.subscribe(fn); }
   void set_obstruction_publisher(void (*fn)(ObstructionState)) { this->obstruction_state.subscribe(fn); }
   void set_motor_publisher(void (*fn)(MotorState)) { this->motor_state.subscribe(fn); }
   void set_button_publisher(void (*fn)(ButtonState)) { this->button_state.subscribe(fn); }
   void set_light_button_publisher(void (*fn)(ButtonState)) { this->light_button_state.subscribe(fn); }
+  // Cover and vehicle sensors, the same way
+  void set_door_state_publisher(void (*fn)(DoorState)) { this->door_state.subscribe(fn); }
   // Beeper output, the same way
   void set_door_action_delayed_publisher(void (*fn)(DoorActionDelayed)) { this->door_action_delayed.subscribe(fn); }
   // Number platform, the same way
@@ -372,6 +366,11 @@ class RATGDOComponent : public Component,
   }
 
   void sync();
+  // The opener did not answer in time: runs on_sync_failed's actions, the first time after boot
+  void sync_failed();
+#ifdef RATGDO_USE_ON_SYNC_FAILED
+  void set_on_sync_failed(void (*fn)()) { this->on_sync_failed_ = fn; }
+#endif
 
   using Component::cancel_interval;
   using Component::cancel_timeout;

@@ -113,7 +113,7 @@ Useful entry points:
 | `components/ratgdo/dry_contact_encoder{,_impl}.h` | `DryContactEncoder`: the same functions for a board with an encoder, with the correction of a door that goes the wrong way |
 | `components/ratgdo/ratgdo_uart_esp32.{h,cpp}`   | ESP-IDF UART + RMT driver (replaces Arduino SoftwareSerial on ESP32)                |
 | `components/ratgdo/ratgdo_uart_esp8266.h`       | ESP8266 wrapper over ESPHome's software UART (`uart:` block in the board YAML)      |
-| `components/ratgdo/observable.{h,cpp}`          | minimal observer template used for sensor fan-out; sized at compile time            |
+| `components/ratgdo/observable.{h,cpp}`          | `SingleObservable`: a hub value and the generated function that gets its changes from the main loop |
 | `components/ratgdo/{binary_sensor,cover,light,lock,number,output,sensor,switch}/` | per-platform Python + C++ glue           |
 | `base.yaml`, `base_secplusv1.yaml`, `base_drycontact.yaml` | shared YAML fragments included by board configs                          |
 | `v*board*.yaml`, `v25iboard*.yaml`, `v32*.yaml` | per-board top-level configs; the build matrix in CI enumerates these                |
@@ -151,7 +151,7 @@ sure your change compiles cleanly on both `esp32` (IDF) and
 
 ## Compile-time observable sizing
 
-Most hub values have at most one subscriber and are a
+Hub values have at most one subscriber and are a
 `SingleObservable<T, Observed>`. `Observed` comes from a
 `RATGDO_<NAME>_OBSERVED` define: without an entity for the value
 it is 0 and the firmware keeps the value alone, with no room for

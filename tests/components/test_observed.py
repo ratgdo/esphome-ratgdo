@@ -41,6 +41,7 @@ def observed() -> set[str]:
 def test_nothing_is_observed_without_entities(tmp_path: Path) -> None:
     generate_cpp(tmp_path, HUB_YAML)
     assert not observed()
+    assert "RATGDO_USE_ON_SYNC_FAILED" not in defines()
 
 
 @pytest.mark.parametrize(
@@ -59,11 +60,6 @@ def test_the_hub_gets_on_sync_failed_as_a_plain_function(
     assert "RATGDO_USE_ON_SYNC_FAILED" in defines()
     assert f"static void {function}() {{" in main
     assert f"hub->set_on_sync_failed({function});" in main
-
-
-def test_no_sync_failed_function_without_the_option(tmp_path: Path) -> None:
-    generate_cpp(tmp_path, HUB_YAML)
-    assert "RATGDO_USE_ON_SYNC_FAILED" not in defines()
 
 
 def test_a_second_on_sync_failed_is_rejected(

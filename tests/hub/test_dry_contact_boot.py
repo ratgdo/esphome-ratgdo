@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from .firmware import HERE, Board, boot, build_firmware
+from .firmware import SAVED_MS, Board, boot
+
+OPEN_PIN, CLOSED_PIN = 4, 5
 
 YAML = """
 ratgdo:
@@ -18,28 +20,37 @@ ratgdo:
   dry_contact_open_sensor: open_limit
   dry_contact_close_sensor: close_limit
 cover:
-  - {{platform: ratgdo, name: Door}}
+  - {platform: ratgdo, name: Door}
 binary_sensor:
-  - {{platform: gpio, id: open_limit, pin: 4, trigger_on_initial_state: true}}
-  - platform: gpio
-    id: close_limit
-    pin: {{number: 5, inverted: {closed}}}
-    trigger_on_initial_state: true
+  - {platform: gpio, id: open_limit, pin: 4, trigger_on_initial_state: true}
+  - {platform: gpio, id: close_limit, pin: 5, trigger_on_initial_state: true}
 """
 
 
 @pytest.mark.parametrize(
-    ("closed", "position"),
+    ("reached", "position"),
     [
-        pytest.param("true", 0, id="closed"),
+        pytest.param([CLOSED_PIN], 0, id="closed"),
+        pytest.param([OPEN_PIN], 1, id="open"),
         # Nothing reports the door here: ESPHome's default stays
-        pytest.param("false", 1, id="between_the_limits"),
+        pytest.param([], 1, id="between_the_limits"),
     ],
 )
-def test_the_cover_after_boot(tmp_path: Path, closed: str, position: int) -> None:
-    library = build_firmware(
-        YAML.format(closed=closed), HERE / "hub_only.cpp", tmp_path
-    )
-    with boot(library, tmp_path) as firmware:
+def test_the_cover_after_boot(
+    library: Path, tmp_path: Path, reached: list[int], position: int
+) -> None:
+    with boot(library, tmp_path, high=reached) as firmware:
         assert Board(firmware).wait(500).shown("Door") == position
         assert Board(firmware).wait(2000).shown("Door") == position
+
+
+def test_a_limit_switch_wins_over_the_saved_position(
+    library: Path, tmp_path: Path
+) -> None:
+    """The door was closed while ratgdo was off, and opens again."""
+    with boot(library, tmp_path, high=[OPEN_PIN]) as firmware:
+        assert Board(firmware).wait(SAVED_MS + 2000).shown("Door") == 1
+    with boot(library, tmp_path, high=[CLOSED_PIN]) as firmware:
+        board = Board(firmware).wait(2000)
+        firmware.fw_set_pin(CLOSED_PIN, 0)
+        assert board.wait(100).shown("Door") == 0

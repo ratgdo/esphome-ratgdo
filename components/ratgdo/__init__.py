@@ -71,7 +71,7 @@ CONF_TTC_LIMIT = "ttc_limit"
 # The select's times in minutes, Off first; the C++ table is generated from it
 TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
 
-# Hub values that only reserve a subscriber slot when an entity subscribes; each
+# Hub values that only have room for a subscriber when an entity subscribes; each
 # gets a RATGDO_<NAME>_OBSERVED define, set by observe()
 OPTIONAL_OBSERVABLES = (
     "door_state",
@@ -133,7 +133,7 @@ class ObservingPublisher(cg.HubFunction):
 DoorState = ratgdo_ns.enum("DoorState", is_class=True)
 DOOR_STATE_PUBLISHER = ObservingPublisher("door_state", DoorState)
 
-# Shared by every entity that shows ttc_state, so it needs one subscriber slot. Security+ 2.0 only.
+# Shared by every entity that shows ttc_state, so it needs one subscriber. Security+ 2.0 only.
 TtcState = ratgdo_ns.enum("TtcState", is_class=True)
 TTC_STATE_PUBLISHER = ObservingPublisher("ttc_state", TtcState)
 # The same for ttc_limit and ttc_countdown
