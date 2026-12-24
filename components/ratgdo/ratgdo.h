@@ -536,6 +536,7 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
 #endif
 #ifdef RATGDO_USE_VEHICLE_SENSORS
     uint8_t presence_detect_window_active : 1;
+    uint8_t was_obstructed : 1;  // in the last loop(), to see an obstruction start
 #endif
 #ifdef RATGDO_USE_ENCODER
     uint8_t dropped_past_end : 2;  // the end, OPEN or CLOSED, report_past_end_() drops moves into; else 0
@@ -578,7 +579,9 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
 
 #ifdef RATGDO_USE_VEHICLE_SENSORS
   int last_presence_percent_{-1};
-  int presence_off_counter_{0};
+  uint32_t last_obstruction_time_{0};
+  int noise_floor_{0};
+  int consecutive_out_of_range_{0};
   DoorState last_door_state_for_presence_{DoorState::UNKNOWN};
 #endif
 };  // RATGDOComponent
