@@ -75,6 +75,7 @@ def test_presses_count_each_press_once_and_only_ratgdo_lines():
         ev("A", GET_STATUS),
         ev("B", STOP_PRESS),  # not ratgdo's
         ev("A", STOP_PRESS),
+        ev("A", CLOSE_PRESS, "SERIAL"),  # a boot capture's copy of the next line
         ev("A", CLOSE_PRESS),
     ]
     assert drv.door_presses(events) == ["OPEN", "STOP", "CLOSE"]
@@ -1141,6 +1142,12 @@ def test_restart_marks_its_own_drop_before_pressing(tmp_path, monkeypatch):
     run = new_run(tmp_path)
     dev = run.a
     opens = []
+    fake_calls = []
+
+    async def fake_action(name, **_values):
+        # before the press: a reply after it reaches a board that is not listening
+        fake_calls.append((name, list(dev.c.pressed)))
+        run.ev("B", "LOG", "RATGDO RESET t=1, 0 pending replies dropped")
 
     async def open_(timeout=60):
         opens.append(timeout)
@@ -1161,6 +1168,7 @@ def test_restart_marks_its_own_drop_before_pressing(tmp_path, monkeypatch):
         return old, stale
 
     real_sleep = asyncio.sleep
+    monkeypatch.setattr(run.b, "action", fake_action)
     monkeypatch.setattr(dev, "open", open_)
     monkeypatch.setattr(dev, "verbose", verbose)
 
@@ -1170,12 +1178,36 @@ def test_restart_marks_its_own_drop_before_pressing(tmp_path, monkeypatch):
     monkeypatch.setattr(drv.asyncio, "sleep", short_sleep)
     old, stale = asyncio.run(main())
     run.f.close()
+    assert fake_calls == [("ratgdo_reset", [])]
     assert old.pressed == [(9, True)]
     assert old.disconnected
     assert stale.cancelled()
     assert opens == [60]
     assert not dev.closing
     assert not any("connection lost" in e[3] for e in run.events)
+
+
+def test_restart_does_not_press_before_the_fake_confirms_the_reset(
+    tmp_path, monkeypatch
+):
+    run = new_run(tmp_path)
+    dev = run.a
+    dev.c, dev.connected = FakeClient(dev), True
+    # a line from an earlier reset is no confirmation
+    run.ev("B", "LOG", "RATGDO RESET t=1, 0 pending replies dropped")
+    wait_for = run.wait_for
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(run.b, "action", nothing)
+    monkeypatch.setattr(
+        run, "wait_for", lambda tag, pat, _, since: wait_for(tag, pat, 0.01, since)
+    )
+    with pytest.raises(drv.SetupError, match="did not confirm"):
+        asyncio.run(dev.restart())
+    run.f.close()
+    assert dev.c.pressed == []
 
 
 def test_reopen_retries_when_the_select_fails_on_a_new_drop(tmp_path, monkeypatch):
@@ -1734,6 +1766,7 @@ def test_boot_lines_keep_their_place_in_time(tmp_path, monkeypatch):
         "[10:00:00][D][ratgdo:165]: Door state=STOPPED",
         "reconnected",
         "[10:00:00]partial Encoder line",
+        "capture ended",
     ]
 
 
