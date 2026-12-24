@@ -12,7 +12,7 @@ ENUM_SPARSE(CommandType, uint16_t,
     (UNKNOWN, 0x000),
     (GET_STATUS, 0x080),
     (STATUS, 0x081),
-    (OBST_1, 0x084), // sent as the beam breaks and as it clears, see beam_received()
+    (OBST_1, 0x084), // sent as the beam breaks and as it clears, see beam_received_()
     (OBST_2, 0x085), // follows an OBST_1, always 0
     (GET_BATTERY, 0x09c), // answered by a BATTERY_STATUS
     (BATTERY_STATUS, 0x09d), // byte1 is a BatteryState; also broadcast when it changes
@@ -50,15 +50,15 @@ struct Command {
     uint8_t byte2 { 0 };
 
     Command() = default;
-    Command(CommandType type_, uint8_t nibble_ = 0, uint8_t byte1_ = 0, uint8_t byte2_ = 0)
-        : byte1(byte1_)
-        , byte2(byte2_)
-        , type_nibble_(pack_(type_, nibble_))
+    Command(CommandType type, uint8_t nibble = 0, uint8_t byte1 = 0, uint8_t byte2 = 0)
+        : byte1(byte1)
+        , byte2(byte2)
+        , type_nibble_(pack(type, nibble))
     {
     }
     CommandType type() const { return static_cast<CommandType>(this->type_nibble_ & TYPE_MASK); }
     uint8_t nibble() const { return this->type_nibble_ >> NIBBLE_SHIFT; }
-    void set_nibble(uint8_t nibble) { this->type_nibble_ = pack_(this->type(), nibble); }
+    void set_nibble(uint8_t nibble) { this->type_nibble_ = pack(this->type(), nibble); }
     // A door button press, not its release
     bool is_door_press() const;
     bool operator==(const Command& other) const
@@ -69,7 +69,7 @@ struct Command {
 private:
     static constexpr uint16_t TYPE_MASK = 0x0fff;
     static constexpr uint8_t NIBBLE_SHIFT = 12;
-    static uint16_t pack_(CommandType type, uint8_t nibble)
+    static uint16_t pack(CommandType type, uint8_t nibble)
     {
         return (static_cast<uint16_t>(type) & TYPE_MASK) | static_cast<uint16_t>((nibble & 0xf) << NIBBLE_SHIFT);
     }

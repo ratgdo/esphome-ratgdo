@@ -18,7 +18,7 @@ public:
 
     enum class Kind : uint8_t {
         // Asks for a value; asking twice in a row changes nothing, so a repeat is dropped. Whether
-        // it counts toward the sync is Secplus2Door::is_sync_probe_
+        // it counts toward the sync is Secplus2Door::is_sync_probe
         QUERY,
         ABSOLUTE, // a door, light or lock command that names the state it wants, or ratgdo's TTC answer
         OTHER, // a toggle among them, which a newer command does not undo

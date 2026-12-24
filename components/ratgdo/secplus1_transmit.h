@@ -32,24 +32,24 @@ template <typename Host>
 class Secplus1Transmit {
 protected:
     // Queues a byte due now
-    void enqueue_transmit(CommandType cmd);
+    void enqueue_transmit_(CommandType cmd);
     // Queues a byte due at time; any value, 0 included, is a due time (the clock wraps to 0)
-    void enqueue_transmit(CommandType cmd, uint32_t time);
-    optional<CommandType> pending_tx();
-    bool do_transmit_if_pending();
+    void enqueue_transmit_(CommandType cmd, uint32_t time);
+    optional<CommandType> next_to_send_();
+    bool do_transmit_if_pending_();
     // cmd's bit in flags_.held, set while a door or lock press is out and its release is not: the opener
     // would read a second press then as the first one, still held. Bit 0 for the door (0x30, 0x31) and
     // bit 2 for the lock (0x34, 0x35); 0 for the rest (light presses are spaced when queued)
-    static constexpr uint8_t held_bit_(CommandType cmd) { return (1 << ((static_cast<uint8_t>(cmd) >> 1) & 7)) & 0b101; }
+    static constexpr uint8_t held_bit(CommandType cmd) { return (1 << ((static_cast<uint8_t>(cmd) >> 1) & 7)) & 0b101; }
     // The byte to send next, if one is due. First clears the front of what cannot go out, so that does
     // not take the turn of the byte after it: a cancelled press leaves the queue, and a
     // press whose last release still waits is looked at again 10 ms later (a status query due by then
     // may go ahead of it)
     optional<CommandType> settle_front_();
     // A press is going out: queue its release(s)
-    void enqueue_command_pair(CommandType cmd);
+    void enqueue_command_pair_(CommandType cmd);
     // What loop() sends: the earliest due byte, more than 200 ms after the last byte sent
-    void transmit_if_due();
+    void transmit_if_due_();
 
     Host* host_() { return static_cast<Host*>(this); }
 };

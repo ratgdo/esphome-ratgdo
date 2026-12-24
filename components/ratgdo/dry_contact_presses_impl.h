@@ -18,15 +18,15 @@ namespace esphome::ratgdo::dry_contact {
 // Where a pulse sends the door: OPEN or CLOSE with an output of its own goes that way; otherwise it
 // is a press of the single button. A door stopped mid-travel reverses its last move, an opening
 // door stops, and a closing door reverses with Stop reverses while closing on and stops otherwise
-// (start_multi_press_() plans no press made while closing until the setting says which)
+// (start_multi_press() plans no press made while closing until the setting says which)
 template <typename Host>
 template <typename Door>
-DoorState DryContactDoor<Host>::state_after_press_(Door& door, DoorAction action)
+DoorState DryContactDoor<Host>::state_after_press(Door& door, DoorAction action)
 {
     if (door.protocol_.has_output_for(action)) {
         return action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING;
     }
-    switch (motion_(door)) {
+    switch (door_motion(door)) {
     case DoorState::OPENING:
         return DoorState::STOPPED;
     case DoorState::CLOSING:
@@ -40,15 +40,15 @@ DoorState DryContactDoor<Host>::state_after_press_(Door& door, DoorAction action
 // stopped mid-travel the other way: one button press reverses its last move
 template <typename Host>
 template <typename Door>
-bool DryContactDoor<Host>::press_reverses_(Door& door, DoorAction action)
+bool DryContactDoor<Host>::press_reverses(Door& door, DoorAction action)
 {
     const DoorState wanted = action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING;
-    return *door.door_state == DoorState::STOPPED && state_after_press_(door, action) != wanted;
+    return *door.door_state == DoorState::STOPPED && state_after_press(door, action) != wanted;
 }
 
 template <typename Host>
 template <typename Door>
-DoorState DryContactDoor<Host>::motion_(Door& door)
+DoorState DryContactDoor<Host>::door_motion(Door& door)
 {
     const DoorState state = *door.door_state;
     if constexpr (ENCODER_FITTED) {
@@ -77,13 +77,13 @@ bool DryContactDoor<Host>::stop_starts_door(Door& door)
 
 template <typename Host>
 template <typename Door>
-bool DryContactDoor<Host>::press_ruled_out_(Door& door, DoorAction action, bool own_stop)
+bool DryContactDoor<Host>::press_ruled_out(Door& door, DoorAction action, bool own_stop)
 {
     if (*door.obstruction_state != ObstructionState::OBSTRUCTED
         || (action == DoorAction::OPEN && door.protocol_.has_output_for(action))) {
         return false;
     }
-    const DoorState motion = motion_(door);
+    const DoorState motion = door_motion(door);
     bool ruled_out;
     if (motion == DoorState::CLOSING) { // NOLINT(bugprone-branch-clone): two cases, one answer
         // It stops or turns the door. The opener may not do so, and holding the press back closes it
@@ -103,7 +103,7 @@ bool DryContactDoor<Host>::press_ruled_out_(Door& door, DoorAction action, bool 
         }
     } else {
         // Except a Toggle once the opener is only assumed to have reversed the door
-        // (opener_reversed_()), which may still close
+        // (opener_reversed()), which may still close
         ruled_out = ENCODER_FITTED || motion != DoorState::OPENING || action != DoorAction::TOGGLE || door.protocol_.hold_left_ms_ == 0;
     }
     if (ruled_out) {
@@ -114,7 +114,7 @@ bool DryContactDoor<Host>::press_ruled_out_(Door& door, DoorAction action, bool 
 
 template <typename Host>
 template <typename Door>
-void DryContactDoor<Host>::await_limit_(Door& door)
+void DryContactDoor<Host>::wait_for_limit(Door& door)
 {
     door.set_timeout(scheduler_ids::TIMEOUT_DOOR_LEAVING, LEAVING_MS, [&door] {
         door.protocol_.leaving_ = false;
@@ -140,10 +140,10 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
         door.encoder_.intent_sent();
     } else {
         // Nothing reports what the press does: record it as it goes out
-        const DoorState state = motion_(door);
+        const DoorState state = door_motion(door);
         bool await_limit = false;
         if ((action != DoorAction::STOP && state == DoorState::STOPPED) || door.moving_(state)) {
-            const DoorState after = state_after_press_(door, action);
+            const DoorState after = state_after_press(door, action);
             await_limit = door.protocol_.leaving_ && after == DoorState::OPENING; // turned back to the open end
             door.protocol_.leaving_ = false;
             if (after != DoorState::STOPPED) {
@@ -154,7 +154,7 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
                     // A STOP that reverses the door: nothing comes to rest for a command to wait behind.
                     // Dropped first, so a command sent as the state is published sets its own
                     if (door.door_pending_ == DoorPending::POSITION) {
-                        warn_press_reverses_move_(door, door.door_pending_position_);
+                        warn_press_reverses_move(door, door.door_pending_position_);
                     }
                     door.clear_pending_();
                 }
@@ -177,7 +177,7 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
             await_limit = true;
         }
         if (await_limit) {
-            await_limit_(door);
+            wait_for_limit(door);
         }
     }
     door.door_sent_(action);
@@ -185,32 +185,32 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
 
 template <typename Host>
 template <typename Door>
-void DryContactDoor<Host>::warn_press_reverses_move_(Door&, float position)
+void DryContactDoor<Host>::warn_press_reverses_move(Door&, float position)
 {
     ESP_LOGW(TAG, "A press would move the door the other way; not moving to position %.2f", position);
 }
 
-// As many presses as state_after_press_() needs: when one press does not
+// As many presses as state_after_press() needs: when one press does not
 // send the door the way asked, the press still goes out and the command runs again once the door
 // has answered it. A press that stops the door is answered once the door is at rest (a STOP with
 // the command pending, as a Close while opening already is); a press that reverses its last move,
 // once it moves
 template <typename Host>
 template <typename Door>
-bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, DoorAction press)
+bool DryContactDoor<Host>::start_multi_press(Door& door, DoorAction command, DoorAction press)
 {
     const DoorState state = *door.door_state;
     if (state != DoorState::STOPPED && !door.moving_(state)) {
         return false; // at a limit, or not known yet: one press
     }
-    const DoorState after = state_after_press_(door, press);
+    const DoorState after = state_after_press(door, press);
     if (after == (command == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING)) {
         return false; // one press does it
     }
     if (!door.protocol_.stop_reverses_while_closing_ && (state == DoorState::CLOSING || after == DoorState::CLOSING)) {
         // The plan needs a press while closing, which stops some openers and reverses others: one
         // press until the setting says which (issue #775)
-        if (press_reverses_(door, press)) {
+        if (press_reverses(door, press)) {
             ESP_LOGW(TAG, "One button press reverses the stopped door's last move: it goes the other way");
         }
         return false;
@@ -219,7 +219,7 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
         door.stop_then_(command == DoorAction::OPEN ? DoorPending::OPEN : DoorPending::CLOSE_AFTER_STOP);
         return true;
     }
-    if (press_ruled_out_(door, press)) {
+    if (press_ruled_out(door, press)) {
         return true; // the command is dropped: this press alone would send the door the other way
     }
     ESP_LOGD(TAG, "One press reverses the door's last move; %s again once it moves", LOG_STR_ARG(DoorAction_to_string(command)));
@@ -235,7 +235,7 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
     // this) and the output has been low PRESS_RELEASE_MS, however late the loop gets to it
     door.set_timeout(scheduler_ids::TIMEOUT_COMMAND_RERUN, dry_contact::PRESS_MS, [&door, command]() {
         door.set_timeout(scheduler_ids::TIMEOUT_COMMAND_RERUN, dry_contact::PRESS_RELEASE_MS, [&door, command]() {
-            after_obstruction_read_<scheduler_ids::TIMEOUT_COMMAND_RERUN>(door, command, [](Door& due, DoorAction again) {
+            after_obstruction_read<scheduler_ids::TIMEOUT_COMMAND_RERUN>(door, command, [](Door& due, DoorAction again) {
                 if (again == DoorAction::OPEN) {
                     due.door_open();
                 } else {
@@ -254,7 +254,7 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
 // otherwise
 template <typename Host>
 template <typename Door>
-void DryContactDoor<Host>::wall_button_pressed_(Door& door)
+void DryContactDoor<Host>::wall_button_pressed(Door& door)
 {
     door.call_off_planned_();
     if constexpr (ENCODER_FITTED) {
@@ -269,7 +269,7 @@ void DryContactDoor<Host>::wall_button_pressed_(Door& door)
 // line still releases. Starts the beam break hold (beam_break())
 template <typename Host>
 template <typename Door>
-void DryContactDoor<Host>::opener_reversed_(Door& door)
+void DryContactDoor<Host>::opener_reversed(Door& door)
 {
     door.clear_pending_();
     door.supersede_unsent_();
@@ -296,8 +296,8 @@ ObstructionState DryContactDoor<Host>::pin_obstruction_state(Door& door, bool ob
     }
     if (blocked_ms >= REVERSAL_BREAK_MS && blocked_ms != BREAK_COUNTED) {
         blocked_ms = BREAK_COUNTED; // once for each break
-        if (closing_(door)) {
-            opener_reversed_(door);
+        if (is_closing(door)) {
+            opener_reversed(door);
         }
     }
     return ObstructionState::OBSTRUCTED;
@@ -363,7 +363,7 @@ void DryContactDoor<Host>::correct_direction(Door& door, DoorState in_motion)
                 if (intended < 0 && *door.obstruction_state == ObstructionState::OBSTRUCTED) {
                     // The opener reverses a close for its blocked beam, maybe before the door reads
                     // CLOSING: no retry while it stays blocked
-                    opener_reversed_(door);
+                    opener_reversed(door);
                     return;
                 }
                 door.encoder_.intend(0); // the correction is firing

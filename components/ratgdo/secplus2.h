@@ -43,9 +43,9 @@ public:
     // Inline: an idle pass makes one driver call for buffered bytes, as main does
     void loop()
     {
-        // Mid-message, read_command() also drops a packet whose rest never came
+        // Mid-message, read_command_() also drops a packet whose rest never came
         const bool rx = this->flags_.rx_reading_msg || this->uart_.available();
-        if (this->send_pass_(this->loop_time(), rx) && rx) {
+        if (this->send_pass_(this->loop_time_(), rx) && rx) {
             this->receive_();
         }
     }
@@ -55,7 +55,7 @@ public:
     void sync();
 
     void set_rolling_code_counter(uint32_t counter);
-    single_observable<uint32_t>& rolling_code_counter() { return this->rolling_code_counter_; }
+    SingleObservable<uint32_t>& rolling_code_counter() { return this->rolling_code_counter_; }
     void set_client_id(uint32_t client_id);
 
     // methods not used by secplus2
@@ -65,27 +65,27 @@ public:
 
 protected:
     // Secplus2Door's hooks
-    bool packet_due(const Command& cmd) { return this->ttc_send_due(cmd); }
-    void packet_sent(const Command& cmd) { this->ttc_packet_sent(cmd); }
-    void queue_flushed() { this->ttc_queue_flushed(); }
+    bool packet_due_(const Command& cmd) { return this->ttc_send_due_(cmd); }
+    void packet_sent_(const Command& cmd) { this->ttc_packet_sent_(cmd); }
+    void queue_flushed_() { this->ttc_queue_flushed_(); }
 
-    void increment_rolling_code_counter(int delta = 1);
+    void increment_rolling_code_counter_(int delta = 1);
 
     void receive_();
-    void handle_command(const Command& cmd);
+    void handle_command_(const Command& cmd);
 
-    void encode_packet(Command command, uint32_t rolling_code, WirePacket& packet);
-    bool transmit_packet(const Command& cmd, uint32_t rolling_code);
-    uint32_t rolling_code() const { return *this->rolling_code_counter_; }
-    void wake_loop();
+    void encode_packet_(Command command, uint32_t rolling_code, WirePacket& packet);
+    bool transmit_packet_(const Command& cmd, uint32_t rolling_code);
+    uint32_t rolling_code_() const { return *this->rolling_code_counter_; }
+    void wake_loop_();
     // Commands are queued and sent from loop() or scheduler callbacks, where this is current
-    uint32_t loop_time() const { return App.get_loop_component_start_time(); }
+    uint32_t loop_time_() const { return App.get_loop_component_start_time(); }
 
-    void print_packet(const esphome::LogString* prefix, const WirePacket& packet) const;
-    optional<Command> decode_packet(const WirePacket& packet) const;
+    void print_packet_(const esphome::LogString* prefix, const WirePacket& packet) const;
+    optional<Command> decode_packet_(const WirePacket& packet) const;
 
-    void sync_helper();
-    void start_status_watchdog();
+    void sync_helper_();
+    void start_status_watchdog_();
 
     // Pointers (4-byte aligned)
     InternalGPIOPin* rx_pin_;
@@ -100,7 +100,7 @@ protected:
     uint32_t sync_delay_ { 0 };
 
     // Larger structures
-    single_observable<uint32_t> rolling_code_counter_ { 0 };
+    SingleObservable<uint32_t> rolling_code_counter_ { 0 };
     RatgdoUART uart_;
 
     // 19-byte array

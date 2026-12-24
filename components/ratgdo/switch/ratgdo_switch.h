@@ -18,7 +18,7 @@ class RATGDOSwitch : public switch_::Switch, public RATGDOClient, public Compone
 public:
     void dump_config() override;
     void setup() override;
-    void set_switch_type(SwitchType switch_type_) { this->switch_type_ = switch_type_; }
+    void set_switch_type(SwitchType switch_type) { this->switch_type_ = switch_type; }
 
     void write_state(bool state) override;
     void set_pin(GPIOPin* pin) { pin_ = pin; }

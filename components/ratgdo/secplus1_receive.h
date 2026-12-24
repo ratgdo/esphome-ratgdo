@@ -20,14 +20,14 @@ using RxPacket = uint8_t[RX_LENGTH];
 template <typename Host>
 class Secplus1Receive {
 protected:
-    optional<RxCommand> read_command();
+    optional<RxCommand> read_command_();
     void wait_for_packet_(); // no packet is being read: the next byte can start one
-    // rx_packet_ is complete: decodes it, ready for the next one. Inline: read_command() ends one in
+    // rx_packet_ is complete: decodes it, ready for the next one. Inline: read_command_() ends one in
     // three places, and the compiler shares their code
     inline optional<RxCommand> ESPHOME_ALWAYS_INLINE end_rx_packet_();
     // These bytes come with no second byte
-    static inline bool ESPHOME_ALWAYS_INLINE is_one_byte_packet_(uint8_t byte) { return byte == 0x37 || (byte >= 0x30 && byte <= 0x35); }
-    // Ends a packet that is_one_byte_packet_(): its second byte is stored as 0
+    static inline bool ESPHOME_ALWAYS_INLINE is_one_byte_packet(uint8_t byte) { return byte == 0x37 || (byte >= 0x30 && byte <= 0x35); }
+    // Ends a packet that is_one_byte_packet(): its second byte is stored as 0
     inline optional<RxCommand> ESPHOME_ALWAYS_INLINE end_one_byte_packet_();
 #ifdef USE_ESP8266
     bool is_echo_(uint8_t ser_byte);

@@ -31,20 +31,20 @@ void Secplus2::setup(RATGDOComponent* ratgdo, InternalGPIOPin* rx_pin, InternalG
     this->uart_.begin(9600, RATGDO_UART_8N1, rx_pin->get_pin(), tx_pin->get_pin(), true);
 #endif
 
-    this->last_status_ms_ = this->loop_time();
-    this->start_status_watchdog();
+    this->last_status_ms_ = this->loop_time_();
+    this->start_status_watchdog_();
 }
 
-void Secplus2::wake_loop()
+void Secplus2::wake_loop_()
 {
     App.wake_loop_threadsafe();
 }
 
 void Secplus2::receive_()
 {
-    auto cmd = this->read_command();
+    auto cmd = this->read_command_();
     if (cmd) {
-        this->handle_command(*cmd);
+        this->handle_command_(*cmd);
     }
 }
 
@@ -62,10 +62,10 @@ void Secplus2::on_shutdown()
     this->uart_.on_shutdown();
 }
 
-void Secplus2::sync_helper()
+void Secplus2::sync_helper_()
 {
     // Queues a query for every value still unknown
-    if (!this->sync_pass()) {
+    if (!this->sync_pass_()) {
         return;
     }
 
@@ -79,7 +79,7 @@ void Secplus2::sync_helper()
         }
         this->sync_tries_++;
         // Capture only this so the callback stays within the scheduler's inline storage
-        this->ratgdo_->set_timeout(TIMEOUT_SYNC, this->sync_delay_, [this]() { this->sync_helper(); });
+        this->ratgdo_->set_timeout(TIMEOUT_SYNC, this->sync_delay_, [this]() { this->sync_helper_(); });
     };
 }
 
@@ -90,15 +90,15 @@ void Secplus2::sync()
     this->sync_delay_ = 500;
     this->sync_tries_ = 0;
     this->sync_started();
-    this->sync_helper();
+    this->sync_helper_();
     this->sync_ttc();
 }
 
-void Secplus2::start_status_watchdog()
+void Secplus2::start_status_watchdog_()
 {
     this->ratgdo_->set_interval(INTERVAL_STATUS_WATCHDOG, STATUS_WATCHDOG_POLL, [this]() {
         // Rollover-safe: unsigned subtraction wraps correctly across millis() overflow.
-        const uint32_t now = this->loop_time();
+        const uint32_t now = this->loop_time_();
         if (static_cast<uint32_t>(now - this->last_status_ms_) > STATUS_WATCHDOG_TIMEOUT) {
             ESP_LOGW(TAG, "No status received in 6 minutes, querying status");
             this->query_status();
@@ -107,14 +107,14 @@ void Secplus2::start_status_watchdog()
     });
 }
 
-void Secplus2::print_packet(const esphome::LogString* prefix, const WirePacket& packet) const
+void Secplus2::print_packet_(const esphome::LogString* prefix, const WirePacket& packet) const
 {
     constexpr size_t hex_size = format_hex_pretty_size(PACKET_LENGTH);
     char hex_buf[hex_size];
     ESP_LOGD(TAG, "%s: [%s]", LOG_STR_ARG(prefix), format_hex_pretty_to(hex_buf, packet, PACKET_LENGTH));
 }
 
-optional<Command> Secplus2::decode_packet(const WirePacket& packet) const
+optional<Command> Secplus2::decode_packet_(const WirePacket& packet) const
 {
     uint32_t rolling = 0;
     uint64_t fixed = 0;
@@ -145,37 +145,37 @@ optional<Command> Secplus2::decode_packet(const WirePacket& packet) const
     return Command { cmd_type, nibble, byte1, byte2 };
 }
 
-void Secplus2::handle_command(const Command& cmd)
+void Secplus2::handle_command_(const Command& cmd)
 {
     ESP_LOG1(TAG, "Handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type())));
 
     if (cmd.type() == CommandType::STATUS) {
-        this->last_status_ms_ = this->loop_time();
-        this->status_received(cmd);
+        this->last_status_ms_ = this->loop_time_();
+        this->status_received_(cmd);
     } else if (cmd.type() == CommandType::LIGHT) {
         this->ratgdo_->received(to_LightAction(cmd.nibble(), LightAction::UNKNOWN));
     } else if (cmd.type() == CommandType::MOTOR_ON) {
         this->ratgdo_->received(MotorState::ON);
-        this->motor_on_received();
+        this->motor_on_received_();
     } else if (cmd.type() == CommandType::DOOR_ACTION) {
         auto button_state = (cmd.byte1 & 1) == 1 ? ButtonState::PRESSED : ButtonState::RELEASED;
         this->ratgdo_->received(button_state);
     } else if (cmd.type() == CommandType::MOTION) {
         this->ratgdo_->received(MotionState::DETECTED);
     } else if (cmd.type() == CommandType::OPENINGS || cmd.type() == CommandType::PAIRED_DEVICES) {
-        this->count_received(cmd);
+        this->count_received_(cmd);
     } else if (cmd.type() == CommandType::BATTERY_STATUS) {
-        this->battery_received(cmd.byte1);
+        this->battery_received_(cmd.byte1);
     } else if (cmd.type() == CommandType::OBST_1) {
-        this->beam_received(cmd.byte2);
+        this->beam_received_(cmd.byte2);
     } else {
-        this->ttc_received(cmd); // ignores anything not TTC
+        this->ttc_received_(cmd); // ignores anything not TTC
     }
 
     ESP_LOG1(TAG, "Done handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type())));
 }
 
-void Secplus2::encode_packet(Command command, uint32_t rolling_code, WirePacket& packet)
+void Secplus2::encode_packet_(Command command, uint32_t rolling_code, WirePacket& packet)
 {
     auto cmd = static_cast<uint64_t>(command.type());
     uint64_t fixed = ((cmd & ~0xff) << 24) | this->client_id_;
@@ -185,7 +185,7 @@ void Secplus2::encode_packet(Command command, uint32_t rolling_code, WirePacket&
     encode_wireline(rolling_code, fixed, data, packet);
 }
 
-bool Secplus2::transmit_packet(const Command& cmd, uint32_t rolling_code)
+bool Secplus2::transmit_packet_(const Command& cmd, uint32_t rolling_code)
 {
     auto now = micros();
 
@@ -198,15 +198,15 @@ bool Secplus2::transmit_packet(const Command& cmd, uint32_t rolling_code)
 
     // Encoded now, with the code Secplus2Door picked as it goes out
     WirePacket packet;
-    this->encode_packet(cmd, rolling_code, packet);
-    this->print_packet(LOG_STR("Sending packet"), packet);
+    this->encode_packet_(cmd, rolling_code, packet);
+    this->print_packet_(LOG_STR("Sending packet"), packet);
 
     this->uart_.transmit_secplus2_preamble();
     this->uart_.write(packet, PACKET_LENGTH);
     return true;
 }
 
-void Secplus2::increment_rolling_code_counter(int delta)
+void Secplus2::increment_rolling_code_counter_(int delta)
 {
     this->rolling_code_counter_ = (*this->rolling_code_counter_ + delta) & 0xfffffff;
 }

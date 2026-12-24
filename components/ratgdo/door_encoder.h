@@ -96,7 +96,7 @@ protected:
     void stop_called_off_() { this->host_()->encoder_.position_stop_called_off(); }
     // The cover's saved position tells the protocol nothing: the saved calibration does
     // (encoder_calibration_loaded())
-    static constexpr void position_restored_(float) { }
+    constexpr void position_restored_(float) const { }
     // A door command came: a door that has arrived at its end is shown there now, not only after its
     // stopped wait, since a press that is to stop it would start it again
     inline void ESPHOME_ALWAYS_INLINE show_arrived_();
@@ -115,17 +115,17 @@ public:
     constexpr bool encoder_sync() const { return false; }
 
 protected:
-    static constexpr bool report_past_end_(DoorState) { return false; }
-    static constexpr bool report_received_(DoorState) { return false; }
-    static constexpr MoveTimes move_times_(uint32_t now) { return { now, now }; }
-    static constexpr bool position_measured_() { return false; }
-    static constexpr uint32_t stop_wait_ms_(uint32_t answer_ms) { return answer_ms; }
-    static constexpr void press_sent_(DoorAction) { }
-    static constexpr void position_stop_sent_() { }
-    static constexpr void stop_called_off_() { }
+    constexpr bool report_past_end_(DoorState) const { return false; }
+    constexpr bool report_received_(DoorState) const { return false; }
+    constexpr MoveTimes move_times_(uint32_t now) const { return { now, now }; }
+    constexpr bool position_measured_() const { return false; }
+    constexpr uint32_t stop_wait_ms_(uint32_t answer_ms) const { return answer_ms; }
+    constexpr void press_sent_(DoorAction) const { }
+    constexpr void position_stop_sent_() const { }
+    constexpr void stop_called_off_() const { }
     void position_restored_(float position) { protocol_t<Host>::restored_at_boot(*this->host_(), position == 0.0f); }
-    static constexpr void show_arrived_() { }
-    static constexpr bool move_starting_() { return false; }
+    constexpr void show_arrived_() const { }
+    constexpr bool move_starting_() const { return false; }
 };
 #endif
 

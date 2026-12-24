@@ -17,7 +17,7 @@ template <typename Door>
 ObstructionState Secplus1Door<Host>::pin_obstruction_state(Door& door, bool obstructed)
 {
     door.flags_.obstruction_pin = obstructed;
-    return obstruction_shown_(door);
+    return obstruction_shown(door);
 }
 
 template <typename Host>
@@ -27,7 +27,7 @@ void Secplus1Door<Host>::opener_obstruction(Door& door, ObstructionState obstruc
     door.flags_.obstruction_opener = obstruction_state == ObstructionState::OBSTRUCTED;
     door.obstruction_opener_ms_ = static_cast<uint16_t>(millis());
     door.received(obstruction_state); // shown only until the pin is detected
-    publish_obstruction_sources_(door);
+    publish_obstruction_sources(door);
 }
 
 template <typename Host>
@@ -36,7 +36,7 @@ void Secplus1Door<Host>::drop_opener_obstruction(Door& door)
 {
     if (door.flags_.obstruction_opener) {
         door.flags_.obstruction_opener = false;
-        publish_obstruction_sources_(door);
+        publish_obstruction_sources(door);
     }
 }
 
@@ -61,7 +61,7 @@ void Secplus1Door<Host>::poll_slot_taken(Door& door)
 
 template <typename Host>
 template <typename Door>
-ObstructionState Secplus1Door<Host>::obstruction_shown_(Door& door)
+ObstructionState Secplus1Door<Host>::obstruction_shown(Door& door)
 {
     // Read on its own: in one expression GCC loads the two flags as a word instead of a byte on ESP8266
     const bool pin = door.flags_.obstruction_pin;
@@ -70,10 +70,10 @@ ObstructionState Secplus1Door<Host>::obstruction_shown_(Door& door)
 
 template <typename Host>
 template <typename Door>
-void Secplus1Door<Host>::publish_obstruction_sources_(Door& door)
+void Secplus1Door<Host>::publish_obstruction_sources(Door& door)
 {
     if (door.flags_.obstruction_sensor_detected) {
-        door.obstruction_state = obstruction_shown_(door);
+        door.obstruction_state = obstruction_shown(door);
     }
 }
 

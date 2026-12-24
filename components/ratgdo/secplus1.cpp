@@ -32,11 +32,11 @@ void Secplus1::setup(RATGDOComponent* ratgdo, InternalGPIOPin* rx_pin, InternalG
 
 void Secplus1::loop()
 {
-    auto rx_cmd = this->read_command();
+    auto rx_cmd = this->read_command_();
     if (rx_cmd) {
-        this->handle_command(rx_cmd.value());
+        this->handle_command_(rx_cmd.value());
     }
-    this->transmit_if_due();
+    this->transmit_if_due_();
     this->button_loop();
 }
 
@@ -60,21 +60,21 @@ void Secplus1::sync()
     this->start_wall_panel_search();
 
     this->ratgdo_->set_timeout(45000, [this] {
-        if (this->door_state == DoorState::UNKNOWN) {
+        if (this->door_state_ == DoorState::UNKNOWN) {
             ESP_LOGW(TAG, "Triggering sync failed actions.");
             this->ratgdo_->sync_failed = true;
         }
     });
 }
 
-void Secplus1::print_rx_packet(const RxPacket& packet) const
+void Secplus1::print_rx_packet_(const RxPacket& packet) const
 {
     constexpr size_t hex_size = format_hex_pretty_size(RX_LENGTH);
     char hex[hex_size];
     ESP_LOG1(TAG, "Received packet: [%s]", format_hex_pretty_to(hex, packet, RX_LENGTH));
 }
 
-optional<RxCommand> Secplus1::decode_packet(const RxPacket& packet) const
+optional<RxCommand> Secplus1::decode_packet_(const RxPacket& packet) const
 {
     CommandType cmd_type = to_CommandType(packet[0], CommandType::UNKNOWN);
     return RxCommand { cmd_type, packet[1] };
@@ -87,7 +87,7 @@ optional<RxCommand> Secplus1::decode_packet(const RxPacket& packet) const
 // F8 3F
 // FE 3F
 
-void Secplus1::transmit_byte(uint32_t value)
+void Secplus1::transmit_byte_(uint32_t value)
 {
 #ifdef USE_ESP8266
     // Bytes already waiting are read before the echo

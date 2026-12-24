@@ -145,7 +145,7 @@ sure your change compiles cleanly on both `esp32` (IDF) and
 ## Compile-time observable sizing
 
 Most hub values have at most one subscriber and are a
-`single_observable<T, Observed>`. `Observed` comes from a
+`SingleObservable<T, Observed>`. `Observed` comes from a
 `RATGDO_<NAME>_OBSERVED` define: without an entity for the value
 it is 0 and the firmware keeps the value alone, with no room for
 a callback.
@@ -165,12 +165,12 @@ configured. To add a value, add its name to
 `observe()` manifests as a silently dropped callback at runtime,
 not as a compile error, so it is easy to miss in review.
 
-`door_state` is the only `observable<T, N>`, sized at compile
+`door_state` is the only `Observable<T, N>`, sized at compile
 time by the count of `subscribe_door_state()` calls. Its
 subscribers are hand-written C++ (the cover and the vehicle
 sensors), and each calls the Python `subscribe_door_state()`
 helper once per C++ `subscribe_door_state()` call. They read the
-door position too: `door_position` is a `companion_value` that
+door position too: `door_position` is a `CompanionValue` that
 notifies them when it changes and stores no callbacks of its own.
 
 ## Door commands: the last press wins
@@ -218,7 +218,7 @@ every protocol:
   blocked while it waits.
 
 Security+ 1.0 does this in `press_allowed_()`
-(`secplus1_door_impl.h`), dry contact in `press_ruled_out_()` and
+(`secplus1_door_impl.h`), dry contact in `press_ruled_out()` and
 `own_stop_ruled_out()` (`dry_contact_presses_impl.h`). Security+ 2.0
 only holds back ratgdo's own STOP for a door on its way up, in
 `own_stop_ruled_out()` (`secplus2_press_impl.h`), when a command needs

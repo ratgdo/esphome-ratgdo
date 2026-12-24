@@ -20,7 +20,7 @@ using WirePacket = uint8_t[PACKET_LENGTH];
 template <typename Host>
 class Secplus2Receive {
 protected:
-    optional<Command> read_command();
+    optional<Command> read_command_();
     void wait_for_sync_(); // no packet is being read: the next one starts with a whole sync sequence
     void start_rx_packet_(); // the sync sequence just read is the packet's first three bytes
 

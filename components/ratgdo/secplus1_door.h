@@ -24,7 +24,7 @@ ENUM_SPARSE(CommandType, uint8_t,
     (TOGGLE_LIGHT_RELEASE, 0x33),
     (TOGGLE_LOCK_PRESS, 0x34),
     (TOGGLE_LOCK_RELEASE, 0x35),
-    (QUERY_DOOR_STATUS_0x37, 0x37),
+    (QUERY_DOOR_STATUS_0x37, 0x37), // NOLINT(readability-identifier-naming): the logs print this name
     (QUERY_DOOR_STATUS, 0x38),
     (OBSTRUCTION, 0x39),
     (QUERY_OTHER_STATUS, 0x3A),
@@ -60,7 +60,7 @@ inline constexpr EmulateWallPanel EMULATE_WALL_PANEL = EmulateWallPanel::AUTO;
 inline constexpr WallPanelEmulationState EMULATION_AT_BOOT = EMULATE_WALL_PANEL == EmulateWallPanel::NEVER ? WallPanelEmulationState::PANEL_SEEN : WallPanelEmulationState::WAITING;
 
 // The bytes an emulated wall panel sends: a startup burst, then the polls from SECPLUS1_POLLS_START on, repeated
-static const uint8_t secplus1_states[] PROGMEM = { 0x35, 0x35, 0x35, 0x35, 0x33, 0x33, 0x53, 0x53, 0x38, 0x3A, 0x3A, 0x3A, 0x39, 0x38, 0x3A, 0x38, 0x3A, 0x39 };
+static const uint8_t SECPLUS1_STATES[] PROGMEM = { 0x35, 0x35, 0x35, 0x35, 0x33, 0x33, 0x53, 0x53, 0x38, 0x3A, 0x3A, 0x3A, 0x39, 0x38, 0x3A, 0x38, 0x3A, 0x39 };
 static constexpr size_t SECPLUS1_POLLS_START = 15;
 
 // A wall panel can start polling after emulation began. This many polls that ratgdo did not send, within
@@ -73,7 +73,7 @@ static_assert(LATE_PANEL_POLLS < 16 && LATE_PANEL_WINDOW <= 16, "both are counte
 // without a status showing the door at rest (#723)
 static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
 
-// Releases Secplus1Transmit::enqueue_command_pair() queues after a light press, this far apart (the
+// Releases Secplus1Transmit::enqueue_command_pair_() queues after a light press, this far apart (the
 // first this long after the press)
 static constexpr uint8_t LIGHT_RELEASES = 2;
 static constexpr uint32_t LIGHT_RELEASE_SPACING = 250;
@@ -112,7 +112,7 @@ public:
     static constexpr bool closes_without_sensors() { return true; }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
     // How long a press counts as unanswered (press_unanswered(), secplus_door.h): the next new
-    // state the opener reports answers it (door_status_received()). A moving door reports its state
+    // state the opener reports answers it (door_status_received_()). A moving door reports its state
     // every 200 to 400 ms, which leaves ample margin
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2000;
     // Past the STOP's answer window
@@ -126,7 +126,7 @@ public:
         if (press_unanswered(door)) {
             return protocol.press_out_.direction();
         }
-        return protocol.door_state == DoorState::UNKNOWN || protocol.door_state == protocol.maybe_door_state ? *door.door_state : protocol.maybe_door_state;
+        return protocol.door_state_ == DoorState::UNKNOWN || protocol.door_state_ == protocol.maybe_door_state_ ? *door.door_state : protocol.maybe_door_state_;
     }
     // The opener reports CLOSED at the closed limit: nothing to correct
     template <typename Door>
@@ -209,7 +209,7 @@ public:
     void send_byte(uint8_t byte)
     {
         this->own_byte_ = byte;
-        this->host_()->transmit_byte(byte);
+        this->host_()->transmit_byte_(byte);
     }
 
     // Run next once, on the next new state after the press queued or already out, or with UNKNOWN if
@@ -219,23 +219,23 @@ public:
 protected:
     // What the beam pin and the opener's answer say together
     template <typename Door>
-    static ObstructionState obstruction_shown_(Door& door);
-    // Once the pin is detected, show obstruction_shown_()
+    static ObstructionState obstruction_shown(Door& door);
+    // Once the pin is detected, show obstruction_shown()
     template <typename Door>
-    static void publish_obstruction_sources_(Door& door);
+    static void publish_obstruction_sources(Door& door);
     // One more press for action, for the last command or the next step of its sequence
-    void toggle_door(DoorAction action);
+    void toggle_door_(DoorAction action);
     // The door press goes out
     void door_press_sent_();
     void press_ignored_();
     void time_command_(bool pressed);
     void give_up_press_();
     // For on_door_state(): the next toggle of a sequence that has just stopped the door
-    static void toggle_if_stopped_(Secplus1Door& door, DoorState s)
+    static void toggle_if_stopped(Secplus1Door& door, DoorState s)
     {
         if (s == DoorState::STOPPED) {
             door.correcting_ = true;
-            door.toggle_door(door.press_for_);
+            door.toggle_door_(door.press_for_);
         }
     }
     // Asked as a press is about to go out. With the beam blocked the door may open, and the user may stop
@@ -251,18 +251,18 @@ protected:
     }
     // For on_door_state(): what a press from STOPPED did. A door that goes the other way is stopped,
     // which turns it on some openers, and sent back
-    static void turn_if_wrong_way_(Secplus1Door& door, DoorState s)
+    static void turn_if_wrong_way(Secplus1Door& door, DoorState s)
     {
         if (door.went_wrong_way_(door.press_for_, s)) {
             door.correcting_ = true;
-            door.toggle_door(door.press_for_);
-            door.on_door_state(toggle_if_stopped_);
+            door.toggle_door_(door.press_for_);
+            door.on_door_state(toggle_if_stopped);
         }
     }
     // For on_door_state(): a command took no press, as the press already out was to send the door its
     // way. Send it if no report came (the opener ignored that press), or if a stopped door goes the
     // other way (a move from the wall was missed). From OPEN or CLOSED it can only have turned around
-    static void send_if_wrong_way_(Secplus1Door& door, DoorState s)
+    static void send_if_wrong_way(Secplus1Door& door, DoorState s)
     {
         const DoorAction action = door.press_out_.direction() == DoorState::CLOSING ? DoorAction::CLOSE : DoorAction::OPEN;
         if (s == DoorState::UNKNOWN || door.went_wrong_way_(action, s)) {
@@ -271,10 +271,10 @@ protected:
         }
     }
     // For on_door_state(): some openers turn a closing door on a STOP, and take another toggle to stop
-    static void stop_if_opening_(Secplus1Door& door, DoorState s)
+    static void stop_if_opening(Secplus1Door& door, DoorState s)
     {
         if (s == DoorState::OPENING) {
-            door.toggle_door(DoorAction::STOP);
+            door.toggle_door_(DoorAction::STOP);
         }
     }
     // Run action once a report answers the press that is out, or none can any more
@@ -283,10 +283,10 @@ protected:
     void __attribute__((noinline)) run_waiting_(DoorState s);
     DoorAction stop_waiting_(); // returns it, or UNKNOWN for none
     // A QUERY_DOOR_STATUS response from the opener
-    void door_status_received(uint8_t resp);
+    void door_status_received_(uint8_t resp);
     // A command read from the bus, sent by the opener or the wall panel
-    void handle_command(const RxCommand& cmd);
-    void wall_panel_emulation(size_t index = 0);
+    void handle_command_(const RxCommand& cmd);
+    void wall_panel_emulation_(size_t index = 0);
     // Two polls in a row with the same reading confirm it; one is enough behind a 0x37 wall panel,
     // or with force. Keeps the reading in maybe for the next poll
     template <typename T>

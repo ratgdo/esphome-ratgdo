@@ -23,8 +23,8 @@ enum class ClosedMark : uint8_t {
 // Secplus2's commands, sending, sync and status decoding, split out for the host tests (CRTP; Secplus2
 // on the device; definitions in secplus2_door_impl.h). Commands go out of a CommandQueue one packet
 // per loop() pass, TX_MIN_GAP_MS apart; a press's release is always next, with the press's code.
-// The Host's hooks: packet_due(cmd) (false drops a queued packet about to go out), packet_sent(cmd)
-// and queue_flushed().
+// The Host's hooks: packet_due_(cmd) (false drops a queued packet about to go out), packet_sent_(cmd)
+// and queue_flushed_().
 template <typename Host>
 class Secplus2Door : public SecplusSharedHooks {
 public:
@@ -115,14 +115,14 @@ public:
     static constexpr uint16_t LINE_BUSY_WARN_MS = 10000;
     // A sync query unanswered this long counts as unanswered: the opener answers in about 1.1 s
     static constexpr uint16_t SYNC_ANSWER_WAIT_MS = 1500;
-    // How long the opener has to report Charging or no battery before it shows, see battery_received():
+    // How long the opener has to report Charging or no battery before it shows, see battery_received_():
     // longer than a top-up of a full battery (about 70 s at most), far shorter than a charge (23 min and more)
     static constexpr uint32_t BATTERY_SETTLED_MS = 120000;
     // Byte1 of a STATUS: the opener runs on its battery, see check_battery_()
     static constexpr uint8_t STATUS_ON_BATTERY = 0x10;
     // How long after a STATUS the opener's own battery report may take: 0.3 s seen
     static constexpr uint32_t BATTERY_REPORT_LAG_MS = 1000;
-    // Byte2 of an OBST_1, see beam_received()
+    // Byte2 of an OBST_1, see beam_received_()
     static constexpr uint8_t BEAM_CLEAR = 0x00;
     // 0x08 as it breaks; 0x01 once it has stayed broken for about 4 s, with 0x08 if it breaks again then
     static constexpr uint8_t BEAM_BROKEN = 0x08 | 0x01;
@@ -131,7 +131,7 @@ public:
     // Codes that can go out between two flash saves of the counter (flash_write_interval 1min)
     static constexpr uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
 
-    // Secplus2::sync() calls this before its first sync_pass()
+    // Secplus2::sync() calls this before its first sync_pass_()
     void sync_started() { this->door_flags_.sync_probe_unanswered = this->door_flags_.sync_settled = false; }
     // A reply to a sync query: the opener accepts the code, so no jump for the rest of the sync
     void sync_reply_received()
@@ -140,9 +140,9 @@ public:
         this->door_flags_.sync_probe_unanswered = false;
     }
 
-    void query_status() { this->queue_command(CommandType::GET_STATUS); }
-    void query_openings() { this->queue_command(CommandType::GET_OPENINGS); }
-    void query_battery() { this->queue_command(Command(CommandType::GET_BATTERY, BATTERY_NIBBLE)); }
+    void query_status() { this->queue_command_(CommandType::GET_STATUS); }
+    void query_openings() { this->queue_command_(CommandType::GET_OPENINGS); }
+    void query_battery() { this->queue_command_(Command(CommandType::GET_BATTERY, BATTERY_NIBBLE)); }
     void query_paired_devices(PairedDevice kind);
     // All kinds, ALL to ACCESSORY
     void query_paired_devices();
@@ -163,16 +163,16 @@ protected:
     // The calibrated count is more than a step from the closed end (recalculate_encoder_state()'s
     // tolerance); false while the direction is not known, which end is closed being a guess
     template <typename Door>
-    static bool encoder_off_the_bottom_(Door& door);
+    static bool encoder_off_the_bottom(Door& door);
     // The mark for a state the opener reported, and the state to show for it
     template <typename Door>
-    static inline DoorState ESPHOME_ALWAYS_INLINE closed_mark_shown_(Door& door, DoorState reported);
+    static inline DoorState ESPHOME_ALWAYS_INLINE closed_mark_shown(Door& door, DoorState reported);
     // Where a press sends a door headed `from`; UNKNOWN for a Toggle that can go either way. Few
     // callers, inlined into them: a function costs more flash
-    static inline DoorState ESPHOME_ALWAYS_INLINE press_direction_(DoorAction action, DoorState from);
+    static inline DoorState ESPHOME_ALWAYS_INLINE press_direction(DoorAction action, DoorState from);
 
     // The door, light, lock, obstruction and learn states in a STATUS packet
-    void status_received(const Command& cmd);
+    void status_received_(const Command& cmd);
     // Byte2 of an OBST_1 packet, which the opener sends as the beam breaks and as it clears. Some
     // openers send 0 both times, so it counts only once it said broken. From then on it decides the
     // obstruction state, as the bit in a STATUS packet (byte1 bit 6):
@@ -181,14 +181,14 @@ protected:
     //   once, and while the door moves on the backup battery
     // Of that bit only a clear still counts then, and not for BEAM_STATUS_LAG_MS after a break. A break
     // that has not cleared by then is asked about: the clear is sent once and may be lost
-    void beam_received(uint8_t value);
+    void beam_received_(uint8_t value);
     // A MOTOR_ON, which not every opener sends. At a door that reads at rest the report of a move may be
     // lost, one from the wall too: the status is read, unless the last press is unanswered: it has its own read
-    void motor_on_received();
+    void motor_on_received_();
     // Reads the status delay_ms from now, in case a report is lost; replaces the one set before
     void read_status_in_(uint32_t delay_ms);
     // An OPENINGS or PAIRED_DEVICES reply, which a sync waits for
-    void count_received(const Command& cmd);
+    void count_received_(const Command& cmd);
     // A BATTERY_STATUS packet's state byte. The opener sends one by itself when the state changes: On
     // battery and Low battery show at once in a power cut. Full does not mean that the battery still
     // works: one too worn out to open the door read Full until the power was cut, then Low battery.
@@ -200,7 +200,7 @@ protected:
     // - No battery: an opener with one reports it too for about 5 s after a restart
     // Battery connected is also sent by an opener with a dead battery, for a few minutes before it goes
     // back to No battery
-    void battery_received(uint8_t value);
+    void battery_received_(uint8_t value);
     static constexpr bool on_battery(BatteryState state) { return state == BatteryState::ON_BATTERY || state == BatteryState::LOW_BATTERY; }
     // The opener reports a power cut and its end once, and that packet can be lost: then On battery would
     // show until its next report, hours later. A STATUS that disagrees with the last report about the
@@ -208,20 +208,20 @@ protected:
     inline void ESPHOME_ALWAYS_INLINE check_battery_(uint8_t status_byte1);
 
     // The only way a command goes out
-    void queue_command(const Command& cmd);
+    void queue_command_(const Command& cmd);
     void state_command_(CommandType type, uint8_t action, uint8_t shown);
     // Sent as the wall control's learn button sends them; the status shows whether learn is on
     void learn_(uint8_t second_nibble);
 
     // Queues a query for every value still unknown; false once all are known, and then asks for the
     // battery state once: an opener without a battery may never answer, so no sync waits for it
-    bool sync_pass();
+    bool sync_pass_();
     // True if the count is known; otherwise queries it
     bool sync_paired_(uint8_t count, PairedDevice kind);
 
     // A sync query: its answer shows the opener takes our code, so one left unanswered moves the
-    // code on (sync_pass). Not every query: one an opener may not support would jump it falsely
-    static bool is_sync_probe_(const Command& cmd)
+    // code on (sync_pass_). Not every query: one an opener may not support would jump it falsely
+    static bool is_sync_probe(const Command& cmd)
     {
         switch (cmd.type()) {
         case CommandType::GET_STATUS:
@@ -233,30 +233,30 @@ protected:
         }
     }
     // Sends the next packet once the gap has passed; false when it sent one or found the line busy
-    bool transmit_queued(uint32_t now);
+    bool transmit_queued_(uint32_t now);
     // loop()'s send: a buffered packet is read first (a press's release goes ahead of it), and the
     // wait counts toward the stuck-line flush. True if the pass may read
     bool send_pass_(uint32_t now, bool rx)
     {
-        if (!this->has_queued_packet()) {
+        if (!this->has_queued_packet_()) {
             return true;
         }
         if (rx && !this->door_flags_.release_pending) {
             this->line_busy_(now);
             return true;
         }
-        return this->transmit_queued(now);
+        return this->transmit_queued_(now);
     }
 
-    bool has_queued_packet() const { return !this->queue_.empty() || this->door_flags_.release_pending; }
+    bool has_queued_packet_() const { return !this->queue_.empty() || this->door_flags_.release_pending; }
     bool door_command_in_flight_() const { return this->queue_.has_door() || this->door_flags_.release_pending; }
     // A door command waits: DoorControl's, one queued, or a press's release
-    bool door_busy() { return this->parent_()->door_command_pending() || this->door_command_in_flight_(); }
+    bool door_busy_() { return this->parent_()->door_command_pending() || this->door_command_in_flight_(); }
     // DoorControl's hook for a door command the queue removed (what CommandQueue returns)
     void apply_(DoorAction removed);
     void clear_line_busy_if_idle_()
     {
-        if (!this->has_queued_packet()) {
+        if (!this->has_queued_packet_()) {
             this->door_flags_.line_busy = false;
         }
     }
@@ -288,7 +288,7 @@ protected:
         bool collision_logged : 1; // this wait for the line logged its first collision
         ClosedMark closed_mark : 2; // the door was seen leaving CLOSED, or not
         BatteryState battery_reported : 4; // the opener's last battery report, shown yet or not
-        bool beam_reported : 1; // an OBST_1 said broken once, see beam_received()
+        bool beam_reported : 1; // an OBST_1 said broken once, see beam_received_()
         bool beam_broken : 1; // the last OBST_1 said broken, less than BEAM_STATUS_LAG_MS ago
     };
     static_assert(sizeof(DoorFlags) == 2, "DoorFlags packs into two bytes");

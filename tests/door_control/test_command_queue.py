@@ -162,7 +162,7 @@ def test_repeated_queries_merge_only_at_the_tail(q: Queue) -> None:
 
 # Each command's two query meanings, kept apart: a repeat at the tail is dropped (CommandQueue's
 # Kind::QUERY, so one copy is left of two), and one left unanswered during a sync moves the rolling
-# code on (Secplus2Door::is_sync_probe_)
+# code on (Secplus2Door::is_sync_probe)
 JUMP = ["W Sync unanswered, rolling code +60"]
 QUERY_MEANINGS = [
     pytest.param(GET_STATUS, 0, 1, JUMP, id="GET_STATUS"),

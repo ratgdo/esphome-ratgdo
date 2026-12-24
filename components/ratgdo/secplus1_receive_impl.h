@@ -5,8 +5,8 @@
 // ESPHome generates, which includes every header in the component. The including file supplies TAG
 // and millis().
 // Host supplies uart_ (available() and read()), rx_packet_, last_rx_,
-// flags_.rx_reading_msg, print_rx_packet() and decode_packet(), and on the ESP8266 echo_byte_ and
-// echo_after_, which transmit_byte() sets.
+// flags_.rx_reading_msg, print_rx_packet_() and decode_packet_(), and on the ESP8266 echo_byte_ and
+// echo_after_, which transmit_byte_() sets.
 
 #ifdef RATGDO_SECPLUS1_RECEIVE_IMPL
 
@@ -24,8 +24,8 @@ template <typename Host>
 optional<RxCommand> Secplus1Receive<Host>::end_rx_packet_()
 {
     this->wait_for_packet_();
-    this->host_()->print_rx_packet(this->host_()->rx_packet_);
-    return this->host_()->decode_packet(this->host_()->rx_packet_);
+    this->host_()->print_rx_packet_(this->host_()->rx_packet_);
+    return this->host_()->decode_packet_(this->host_()->rx_packet_);
 }
 
 template <typename Host>
@@ -36,7 +36,7 @@ optional<RxCommand> Secplus1Receive<Host>::end_one_byte_packet_()
 }
 
 template <typename Host>
-optional<RxCommand> Secplus1Receive<Host>::read_command()
+optional<RxCommand> Secplus1Receive<Host>::read_command_()
 {
     if (!this->host_()->flags_.rx_reading_msg) {
         while (this->host_()->uart_.available()) {
@@ -56,7 +56,7 @@ optional<RxCommand> Secplus1Receive<Host>::read_command()
             this->host_()->rx_packet_[0] = ser_byte;
             this->host_()->flags_.rx_reading_msg = true;
 
-            if (is_one_byte_packet_(ser_byte)) {
+            if (is_one_byte_packet(ser_byte)) {
                 return this->end_one_byte_packet_();
             }
 
@@ -78,7 +78,7 @@ optional<RxCommand> Secplus1Receive<Host>::read_command()
                     ESP_LOG1(TAG, "Discard incomplete packet: [%s ...]", format_hex_pretty_to(hex, &this->host_()->rx_packet_[0], 1));
                 }
                 this->host_()->rx_packet_[0] = ser_byte;
-                if (is_one_byte_packet_(ser_byte)) {
+                if (is_one_byte_packet(ser_byte)) {
                     return this->end_one_byte_packet_();
                 }
                 continue;

@@ -223,19 +223,19 @@ namespace ratgdo {
         friend class secplus1::Secplus1Door<FakeProtocol>;
         friend class secplus1::Secplus1Receive<FakeProtocol>;
         friend class secplus1::Secplus1Transmit<FakeProtocol>;
-        using secplus1::Secplus1Receive<FakeProtocol>::read_command;
-        using secplus1::Secplus1Transmit<FakeProtocol>::transmit_if_due;
-        using secplus1::Secplus1Door<FakeProtocol>::door_status_received;
-        using secplus1::Secplus1Door<FakeProtocol>::handle_command;
+        using secplus1::Secplus1Receive<FakeProtocol>::read_command_;
+        using secplus1::Secplus1Transmit<FakeProtocol>::transmit_if_due_;
+        using secplus1::Secplus1Door<FakeProtocol>::door_status_received_;
+        using secplus1::Secplus1Door<FakeProtocol>::handle_command_;
 
         FakeHost* host { nullptr };
         FakeHost* ratgdo_ { nullptr };
-        DoorState door_state { DoorState::UNKNOWN };
-        DoorState maybe_door_state { DoorState::UNKNOWN };
-        LightState light_state { LightState::UNKNOWN };
-        LightState maybe_light_state { LightState::UNKNOWN };
-        LockState lock_state { LockState::UNKNOWN };
-        LockState maybe_lock_state { LockState::UNKNOWN };
+        DoorState door_state_ { DoorState::UNKNOWN };
+        DoorState maybe_door_state_ { DoorState::UNKNOWN };
+        LightState light_state_ { LightState::UNKNOWN };
+        LightState maybe_light_state_ { LightState::UNKNOWN };
+        LockState lock_state_ { LockState::UNKNOWN };
+        LockState maybe_lock_state_ { LockState::UNKNOWN };
         secplus1::WallPanelEmulationState wall_panel_emulation_state_ { secplus1::EMULATION_AT_BOOT };
         uint32_t wall_panel_emulation_start_ { 0 };
         uint32_t last_status_query_ { 0 };
@@ -251,8 +251,8 @@ namespace ratgdo {
         uint8_t echo_byte_ { 0 };
         uint8_t echo_after_ { 0 };
 #endif
-        void print_rx_packet(const secplus1::RxPacket&) const { }
-        optional<secplus1::RxCommand> decode_packet(const secplus1::RxPacket& packet) const
+        void print_rx_packet_(const secplus1::RxPacket&) const { }
+        optional<secplus1::RxCommand> decode_packet_(const secplus1::RxPacket& packet) const
         {
             packet_event(packet);
             return secplus1::RxCommand { secplus1::to_CommandType(packet[0], secplus1::CommandType::UNKNOWN), packet[1] };
@@ -263,26 +263,26 @@ namespace ratgdo {
         std::priority_queue<secplus1::TxCommand, std::vector<secplus1::TxCommand>, secplus1::FirstToSend> pending_tx_;
 
         // A byte written to the bus
-        void transmit_byte(uint32_t value)
+        void transmit_byte_(uint32_t value)
         {
             event("sent %02X", value);
             this->last_tx_ = millis();
         }
 
         // Each byte queued is an event, then it goes to the real queue
-        void enqueue_transmit(secplus1::CommandType cmd)
+        void enqueue_transmit_(secplus1::CommandType cmd)
         {
             event("tx %s", secplus1::CommandType_to_string(cmd));
-            secplus1::Secplus1Transmit<FakeProtocol>::enqueue_transmit(cmd);
+            secplus1::Secplus1Transmit<FakeProtocol>::enqueue_transmit_(cmd);
         }
-        void enqueue_transmit(secplus1::CommandType cmd, uint32_t time)
+        void enqueue_transmit_(secplus1::CommandType cmd, uint32_t time)
         {
             if (time == g_now) {
                 event("tx %s", secplus1::CommandType_to_string(cmd));
             } else {
                 event("tx %s in %u", secplus1::CommandType_to_string(cmd), time - g_now);
             }
-            secplus1::Secplus1Transmit<FakeProtocol>::enqueue_transmit(cmd, time);
+            secplus1::Secplus1Transmit<FakeProtocol>::enqueue_transmit_(cmd, time);
         }
     };
 #elif defined(PROTOCOL_DRYCONTACT)
@@ -321,34 +321,34 @@ namespace ratgdo {
         bool close_switch { false };
     };
 #elif defined(PROTOCOL_SECPLUSV2)
-    // Secplus2 with the members its door commands, command queue and sync use. transmit_packet()
-    // stands in for Secplus2::transmit_packet(): it fails while the line is busy (a collision, or no
+    // Secplus2 with the members its door commands, command queue and sync use. transmit_packet_()
+    // stands in for Secplus2::transmit_packet_(): it fails while the line is busy (a collision, or no
     // opener), and otherwise records the packet with the code Secplus2Door gives it.
     struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>, public secplus2::Secplus2Receive<FakeProtocol>, public secplus2::Secplus2Ttc<FakeProtocol> {
         friend class secplus2::Secplus2Door<FakeProtocol>;
         friend class secplus2::Secplus2Receive<FakeProtocol>;
         friend class secplus2::Secplus2Ttc<FakeProtocol>;
-        using secplus2::Secplus2Receive<FakeProtocol>::read_command;
+        using secplus2::Secplus2Receive<FakeProtocol>::read_command_;
         using Door = secplus2::Secplus2Door<FakeProtocol>;
         using Ttc = secplus2::Secplus2Ttc<FakeProtocol>;
-        using Door::battery_received;
+        using Door::battery_received_;
         using Door::BATTERY_REPORT_LAG_MS;
         using Door::BATTERY_SETTLED_MS;
-        using Door::beam_received;
+        using Door::beam_received_;
         using Door::BEAM_STATUS_LAG_MS;
-        using Door::count_received;
-        using Door::has_queued_packet;
-        using Door::motor_on_received;
-        using Door::queue_command;
-        using Door::status_received;
-        using Door::sync_pass;
-        using Door::transmit_queued;
+        using Door::count_received_;
+        using Door::has_queued_packet_;
+        using Door::motor_on_received_;
+        using Door::queue_command_;
+        using Door::status_received_;
+        using Door::sync_pass_;
+        using Door::transmit_queued_;
         // Secplus2Door's hooks, as Secplus2 forwards them
-        bool packet_due(const secplus2::Command& cmd) { return this->ttc_send_due(cmd); }
-        void packet_sent(const secplus2::Command& cmd) { this->ttc_packet_sent(cmd); }
-        void queue_flushed() { this->ttc_queue_flushed(); }
+        bool packet_due_(const secplus2::Command& cmd) { return this->ttc_send_due_(cmd); }
+        void packet_sent_(const secplus2::Command& cmd) { this->ttc_packet_sent_(cmd); }
+        void queue_flushed_() { this->ttc_queue_flushed_(); }
         using Ttc::sync_ttc;
-        using Ttc::ttc_received;
+        using Ttc::ttc_received_;
 
         // Secplus2::loop(): the send, then the oldest buffered packet read if the pass may read
         void loop_pass(uint32_t now)
@@ -369,30 +369,30 @@ namespace ratgdo {
             this->rx_waiting.push_back(cmd);
             this->loop_pass(millis());
         }
-        // Secplus2::handle_command() for the reports the harness models; Door.sp2_arrive() refuses
+        // Secplus2::handle_command_() for the reports the harness models; Door.sp2_arrive() refuses
         // any other type, so a packet the real code would handle is never counted by mistake
         void handle_(const secplus2::Command& cmd)
         {
             switch (cmd.type()) {
             case secplus2::CommandType::STATUS:
-                this->status_received(cmd);
+                this->status_received_(cmd);
                 break;
             case secplus2::CommandType::OPENINGS:
             case secplus2::CommandType::PAIRED_DEVICES:
-                this->count_received(cmd);
+                this->count_received_(cmd);
                 break;
             case secplus2::CommandType::BATTERY_STATUS:
-                this->battery_received(cmd.byte1);
+                this->battery_received_(cmd.byte1);
                 break;
             case secplus2::CommandType::OBST_1:
-                this->beam_received(cmd.byte2);
+                this->beam_received_(cmd.byte2);
                 break;
             case secplus2::CommandType::TTC_STATE:
             case secplus2::CommandType::TTC_LIMIT:
             case secplus2::CommandType::TTC_COUNTDOWN:
             case secplus2::CommandType::TTC_SET_LIMIT:
             case secplus2::CommandType::TTC_GET_STATE:
-                this->ttc_received(cmd); // as Secplus2::handle_command() passes the rest on
+                this->ttc_received_(cmd); // as Secplus2::handle_command_() passes the rest on
                 break;
             default:
                 event("unhandled %s", secplus2::CommandType_to_string(cmd.type()));
@@ -403,7 +403,7 @@ namespace ratgdo {
         // An "action" event as well, before the packets
         void door_action(DoorAction action);
 
-        bool transmit_packet(const secplus2::Command& p, uint32_t code)
+        bool transmit_packet_(const secplus2::Command& p, uint32_t code)
         {
             if (this->line_busy) {
                 return false;
@@ -412,17 +412,17 @@ namespace ratgdo {
                 static_cast<unsigned>(code));
             return true;
         }
-        uint32_t rolling_code() const { return this->rolling_code_; }
-        void wake_loop() { }
-        uint32_t loop_time() const { return millis(); }
-        void increment_rolling_code_counter(int delta) { this->rolling_code_ += delta; }
+        uint32_t rolling_code_() const { return this->rolling_code_counter_; }
+        void wake_loop_() { }
+        uint32_t loop_time_() const { return millis(); }
+        void increment_rolling_code_counter_(int delta) { this->rolling_code_counter_ += delta; }
 
         FakeHost* host { nullptr };
         FakeHost* ratgdo_ { nullptr };
         bool line_busy { false };
         std::vector<secplus2::Command> rx_waiting; // packets unread in the UART, oldest first
         bool rx_flood { false }; // each packet read is buffered again
-        uint32_t rolling_code_ { 0 };
+        uint32_t rolling_code_counter_ { 0 };
 
         // The packet reader's
         FakeUart uart_;
@@ -433,9 +433,9 @@ namespace ratgdo {
         struct {
             uint8_t rx_reading_msg : 1;
         } flags_ { };
-        void print_packet(const LogString*, const secplus2::WirePacket&) const { }
+        void print_packet_(const LogString*, const secplus2::WirePacket&) const { }
         // Not decoded: any command tells the caller that a packet was read
-        optional<secplus2::Command> decode_packet(const secplus2::WirePacket& packet) const
+        optional<secplus2::Command> decode_packet_(const secplus2::WirePacket& packet) const
         {
             packet_event(packet);
             return secplus2::Command { secplus2::CommandType::GET_STATUS };
@@ -569,43 +569,43 @@ namespace ratgdo {
 
         // Members DoorControl reaches through host_(), as in RATGDOComponent
         float full_move_start { -1 }; // When the move under way left an end; -1: it did not start at one; 0: the next move's start may be missed
-        single_observable<float> opening_duration { 0 };
-        single_observable<float> closing_duration { 0 };
+        SingleObservable<float> opening_duration { 0 };
+        SingleObservable<float> closing_duration { 0 };
 #ifdef RATGDO_USE_CLOSING_DELAY
-        single_observable<uint32_t> closing_delay { 0 };
+        SingleObservable<uint32_t> closing_delay { 0 };
 #endif
-        observable<DoorState, 1> door_state { DoorState::UNKNOWN };
+        Observable<DoorState, 1> door_state { DoorState::UNKNOWN };
         // What the obstruction sensor shows; each change is an "obstruction" event
-        single_observable<ObstructionState> obstruction_state { ObstructionState::UNKNOWN };
+        SingleObservable<ObstructionState> obstruction_state { ObstructionState::UNKNOWN };
 #ifdef PROTOCOL_SECPLUSV2
         // What a Security+ 2.0 sync asks for
-        single_observable<BatteryState> battery_state { BatteryState::UNKNOWN };
-        single_observable<uint16_t> openings { 0 };
-        single_observable<uint8_t> paired_total { PAIRED_DEVICES_UNKNOWN };
-        single_observable<uint8_t> paired_remotes { PAIRED_DEVICES_UNKNOWN };
-        single_observable<uint8_t> paired_keypads { PAIRED_DEVICES_UNKNOWN };
-        single_observable<uint8_t> paired_wall_controls { PAIRED_DEVICES_UNKNOWN };
-        single_observable<uint8_t> paired_accessories { PAIRED_DEVICES_UNKNOWN };
+        SingleObservable<BatteryState> battery_state { BatteryState::UNKNOWN };
+        SingleObservable<uint16_t> openings { 0 };
+        SingleObservable<uint8_t> paired_total { PAIRED_DEVICES_UNKNOWN };
+        SingleObservable<uint8_t> paired_remotes { PAIRED_DEVICES_UNKNOWN };
+        SingleObservable<uint8_t> paired_keypads { PAIRED_DEVICES_UNKNOWN };
+        SingleObservable<uint8_t> paired_wall_controls { PAIRED_DEVICES_UNKNOWN };
+        SingleObservable<uint8_t> paired_accessories { PAIRED_DEVICES_UNKNOWN };
         // As RATGDOComponent shows them: a light or lock toggle is sent as the state it shows
-        single_observable<LightState> light_state { LightState::UNKNOWN };
-        single_observable<LockState> lock_state { LockState::UNKNOWN };
+        SingleObservable<LightState> light_state { LightState::UNKNOWN };
+        SingleObservable<LockState> lock_state { LockState::UNKNOWN };
         // A CommandQueue on its own, for test_command_queue.py
         secplus2::CommandQueue queue;
-        single_observable<TtcState> ttc_state { TtcState::TTC_UNKNOWN };
-        single_observable<uint16_t> ttc_limit { TTC_SECONDS_UNKNOWN };
-        single_observable<uint16_t> ttc_countdown { TTC_SECONDS_UNKNOWN };
+        SingleObservable<TtcState> ttc_state { TtcState::TTC_UNKNOWN };
+        SingleObservable<uint16_t> ttc_limit { TTC_SECONDS_UNKNOWN };
+        SingleObservable<uint16_t> ttc_countdown { TTC_SECONDS_UNKNOWN };
 #endif
         DoorState last_state_event { DoorState::UNKNOWN };
-        companion_value<float, decltype(door_state)> door_position { DOOR_POSITION_UNKNOWN, door_state };
-        single_observable<DoorActionDelayed, false> door_action_delayed { DoorActionDelayed::NO };
+        CompanionValue<float, decltype(door_state)> door_position { DOOR_POSITION_UNKNOWN, door_state };
+        SingleObservable<DoorActionDelayed, false> door_action_delayed { DoorActionDelayed::NO };
 #ifdef RATGDO_USE_ENCODER
-        single_observable<ManuallyOperatedState, false> manually_operated_state { ManuallyOperatedState::NO };
+        SingleObservable<ManuallyOperatedState, false> manually_operated_state { ManuallyOperatedState::NO };
 #endif
         uint32_t door_start_moving { 0 };
         float door_start_position { DOOR_POSITION_UNKNOWN };
         float door_move_delta { DOOR_DELTA_UNKNOWN };
-        single_observable<MotorState> motor_state { MotorState::UNKNOWN };
-        single_observable<ButtonState> button_state { ButtonState::UNKNOWN };
+        SingleObservable<MotorState> motor_state { MotorState::UNKNOWN };
+        SingleObservable<ButtonState> button_state { ButtonState::UNKNOWN };
         DoorPending door_pending_ { DoorPending::NONE };
 #ifdef PROTOCOL_SECPLUSV1
         uint16_t obstruction_opener_ms_ { 0 };
@@ -698,7 +698,7 @@ namespace ratgdo {
 #ifdef PROTOCOL_SECPLUSV2
                 // Secplus2::loop() runs every millisecond while a packet is queued, the first time
                 // at once: queueing wakes it. It is the only place a packet is sent
-                if ((this->protocol_.has_queued_packet() || !this->protocol_.rx_waiting.empty()) && g_now < target
+                if ((this->protocol_.has_queued_packet_() || !this->protocol_.rx_waiting.empty()) && g_now < target
                     && (next == this->timers_.end() || g_now + 1 < next->due)) {
                     this->protocol_.loop_pass(millis());
                     g_now++;
@@ -1025,8 +1025,8 @@ float dc_position(FakeHost* h) { return *h->door_position; }
 void dc_position_subscribers(const float* positions, int n, int* calls, float* seen)
 {
     using namespace esphome::ratgdo;
-    observable<DoorState, 2> state { DoorState::UNKNOWN };
-    companion_value<float, decltype(state)> position { DOOR_POSITION_UNKNOWN, state };
+    Observable<DoorState, 2> state { DoorState::UNKNOWN };
+    CompanionValue<float, decltype(state)> position { DOOR_POSITION_UNKNOWN, state };
     struct Reader {
         const decltype(position)& shown;
         int calls;
@@ -1110,13 +1110,13 @@ const char* dc_obstruction(FakeHost* h) { return ObstructionState_to_string(*h->
 // A byte the UART received, waiting to be read
 void dc_uart_rx(FakeHost* h, int byte) { h->protocol_.uart_.rx.push_back(static_cast<uint8_t>(byte)); }
 int dc_uart_unread(FakeHost* h) { return h->protocol_.uart_.available(); }
-// One read_command() call: whether it returned a command
-int dc_read_command(FakeHost* h) { return h->protocol_.read_command().has_value(); }
+// One read_command_() call: whether it returned a command
+int dc_read_command(FakeHost* h) { return h->protocol_.read_command_().has_value(); }
 #endif
 
 #ifdef PROTOCOL_SECPLUSV1
 #ifdef ECHO_HANDLING
-// What Secplus1::transmit_byte() leaves behind: byte was sent, with the bytes now unread ahead of its echo
+// What Secplus1::transmit_byte_() leaves behind: byte was sent, with the bytes now unread ahead of its echo
 void dc_sp1_expect_echo(FakeHost* h, int byte)
 {
     const int waiting = h->protocol_.uart_.available();
@@ -1126,7 +1126,7 @@ void dc_sp1_expect_echo(FakeHost* h, int byte)
 }
 #endif
 // A QUERY_DOOR_STATUS response from a Security+ 1.0 opener
-void dc_sp1_status(FakeHost* h, int resp) { h->protocol_.door_status_received(static_cast<uint8_t>(resp)); }
+void dc_sp1_status(FakeHost* h, int resp) { h->protocol_.door_status_received_(static_cast<uint8_t>(resp)); }
 void dc_sp1_set_0x37_panel(FakeHost* h, int on) { h->protocol_.flags_.is_0x37_panel = on; }
 // How long the opener's OBSTRUCTED answer to 0x39 counts without a new one
 uint32_t dc_sp1_opener_fresh_ms() { return esphome::ratgdo::FakeProtocol::OPENER_FRESH_MS; }
@@ -1134,7 +1134,7 @@ int dc_sp1_door_moving(FakeHost* h) { return h->protocol_.flags_.door_moving; }
 // A command read from the bus: a request byte and, for the queries, the opener's response
 void dc_sp1_rx(FakeHost* h, int req, int resp)
 {
-    h->protocol_.handle_command(esphome::ratgdo::secplus1::RxCommand {
+    h->protocol_.handle_command_(esphome::ratgdo::secplus1::RxCommand {
         esphome::ratgdo::secplus1::to_CommandType(static_cast<uint8_t>(req), esphome::ratgdo::secplus1::CommandType::UNKNOWN),
         static_cast<uint8_t>(resp) });
 }
@@ -1162,7 +1162,7 @@ void dc_sp1_run(FakeHost* h, uint32_t ms, int busy)
         if (busy) {
             h->protocol_.last_rx_ = esphome::millis();
         }
-        h->protocol_.transmit_if_due();
+        h->protocol_.transmit_if_due_();
         h->protocol_.button_loop();
         h->advance(1);
     }
@@ -1258,7 +1258,7 @@ int dc_const(const char* name)
 void dc_sp2_motor_on(FakeHost* h)
 {
     h->motor_state = esphome::ratgdo::MotorState::ON;
-    h->protocol_.motor_on_received();
+    h->protocol_.motor_on_received_();
 }
 // ttc_countdown_shown(): 1 when the hub shows this countdown in this TtcState
 int dc_ttc_countdown_shown(int state, int seconds)
@@ -1303,11 +1303,11 @@ void dc_sp2_lock(FakeHost* h, int action)
 }
 void dc_sp2_query_status(FakeHost* h) { h->protocol_.query_status(); }
 // Moves the rolling code on, as Secplus2's rolling code setter can
-void dc_sp2_advance_code(FakeHost* h, int delta) { h->protocol_.increment_rolling_code_counter(delta); }
-// What sync() does before its first pass, and one pass of Secplus2::sync_helper(); 1 while
+void dc_sp2_advance_code(FakeHost* h, int delta) { h->protocol_.increment_rolling_code_counter_(delta); }
+// What sync() does before its first pass, and one pass of Secplus2::sync_helper_(); 1 while
 // something is still unknown
 void dc_sp2_sync_start(FakeHost* h) { h->protocol_.sync_started(); }
-int dc_sp2_sync_pass(FakeHost* h) { return h->protocol_.sync_pass(); }
+int dc_sp2_sync_pass(FakeHost* h) { return h->protocol_.sync_pass_(); }
 // Paired devices cleared by PairedDevice, and learn turned on or off
 void dc_sp2_clear_paired(FakeHost* h, int kind) { h->protocol_.clear_paired_devices(static_cast<esphome::ratgdo::PairedDevice>(kind)); }
 void dc_sp2_learn(FakeHost* h, int on)
@@ -1374,7 +1374,7 @@ int dc_ttc_limit_option_seconds(int index) { return esphome::ratgdo::ttc_limit_o
 // Any other command, by its CommandType value, as the rest of Secplus2 sends them
 void dc_sp2_command(FakeHost* h, int type, int nibble, int byte1, int byte2)
 {
-    h->protocol_.queue_command(sp2_command_(type, nibble, byte1, byte2));
+    h->protocol_.queue_command_(sp2_command_(type, nibble, byte1, byte2));
 }
 #endif
 

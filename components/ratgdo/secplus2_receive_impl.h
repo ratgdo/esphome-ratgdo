@@ -5,7 +5,7 @@
 // ESPHome generates, which includes every header in the component. The including file supplies TAG
 // and millis().
 // Host supplies uart_ (available() and read()), rx_packet_, rx_byte_count_, rx_msg_start_,
-// rx_last_read_, flags_.rx_reading_msg, print_packet() and decode_packet().
+// rx_last_read_, flags_.rx_reading_msg, print_packet_() and decode_packet_().
 
 #ifdef RATGDO_SECPLUS2_RECEIVE_IMPL
 
@@ -32,7 +32,7 @@ void Secplus2Receive<Host>::wait_for_sync_()
 }
 
 template <typename Host>
-optional<Command> Secplus2Receive<Host>::read_command()
+optional<Command> Secplus2Receive<Host>::read_command_()
 {
     if (!this->host_()->flags_.rx_reading_msg) {
         while (this->host_()->uart_.available()) {
@@ -76,8 +76,8 @@ optional<Command> Secplus2Receive<Host>::read_command()
 
             if (this->host_()->rx_byte_count_ == PACKET_LENGTH) {
                 this->wait_for_sync_();
-                this->host_()->print_packet(LOG_STR("Received packet"), this->host_()->rx_packet_);
-                return this->host_()->decode_packet(this->host_()->rx_packet_);
+                this->host_()->print_packet_(LOG_STR("Received packet"), this->host_()->rx_packet_);
+                return this->host_()->decode_packet_(this->host_()->rx_packet_);
             }
         }
 

@@ -215,32 +215,32 @@ public:
     void obstruction_loop();
 
     float full_move_start { -1 }; // When the move under way left an end; -1: it did not start at one; 0: the next move's start may be missed
-    single_observable<float> opening_duration { 0 };
-    single_observable<float> closing_duration { 0 };
+    SingleObservable<float> opening_duration { 0 };
+    SingleObservable<float> closing_duration { 0 };
 #ifdef RATGDO_USE_CLOSING_DELAY
-    single_observable<uint32_t> closing_delay { 0 };
+    SingleObservable<uint32_t> closing_delay { 0 };
 #endif
 
 #ifdef RATGDO_USE_DISTANCE_SENSOR
-    single_observable<int16_t> target_distance_measurement { -1 };
+    SingleObservable<int16_t> target_distance_measurement { -1 };
     std::bitset<256> in_range; // the length of this bitset determines how many out of range readings are required for presence detection to change states
-    single_observable<int16_t, RATGDO_DISTANCE_OBSERVED> last_distance_measurement { 0 };
+    SingleObservable<int16_t, RATGDO_DISTANCE_OBSERVED> last_distance_measurement { 0 };
 #endif
 
     // These, the entity states below and every other RATGDO_*_OBSERVED value are observed only when codegen saw an entity for them
     // (OPTIONAL_OBSERVABLES in __init__.py); otherwise they hold just the value
-    single_observable<uint16_t, RATGDO_OPENINGS_OBSERVED> openings { 0 }; // number of times the door has been opened
-    single_observable<uint8_t, RATGDO_PAIRED_TOTAL_OBSERVED> paired_total { PAIRED_DEVICES_UNKNOWN };
-    single_observable<uint8_t, RATGDO_PAIRED_REMOTES_OBSERVED> paired_remotes { PAIRED_DEVICES_UNKNOWN };
-    single_observable<uint8_t, RATGDO_PAIRED_KEYPADS_OBSERVED> paired_keypads { PAIRED_DEVICES_UNKNOWN };
-    single_observable<uint8_t, RATGDO_PAIRED_WALL_CONTROLS_OBSERVED> paired_wall_controls { PAIRED_DEVICES_UNKNOWN };
-    single_observable<uint8_t, RATGDO_PAIRED_ACCESSORIES_OBSERVED> paired_accessories { PAIRED_DEVICES_UNKNOWN };
+    SingleObservable<uint16_t, RATGDO_OPENINGS_OBSERVED> openings { 0 }; // number of times the door has been opened
+    SingleObservable<uint8_t, RATGDO_PAIRED_TOTAL_OBSERVED> paired_total { PAIRED_DEVICES_UNKNOWN };
+    SingleObservable<uint8_t, RATGDO_PAIRED_REMOTES_OBSERVED> paired_remotes { PAIRED_DEVICES_UNKNOWN };
+    SingleObservable<uint8_t, RATGDO_PAIRED_KEYPADS_OBSERVED> paired_keypads { PAIRED_DEVICES_UNKNOWN };
+    SingleObservable<uint8_t, RATGDO_PAIRED_WALL_CONTROLS_OBSERVED> paired_wall_controls { PAIRED_DEVICES_UNKNOWN };
+    SingleObservable<uint8_t, RATGDO_PAIRED_ACCESSORIES_OBSERVED> paired_accessories { PAIRED_DEVICES_UNKNOWN };
 
-    observable<DoorState, RATGDO_MAX_DOOR_STATE_SUBSCRIBERS> door_state { DoorState::UNKNOWN };
-    companion_value<float, decltype(door_state)> door_position { DOOR_POSITION_UNKNOWN, door_state }; // subscribe_door_state() hears both
-    single_observable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED> door_action_delayed { DoorActionDelayed::NO };
+    Observable<DoorState, RATGDO_MAX_DOOR_STATE_SUBSCRIBERS> door_state { DoorState::UNKNOWN };
+    CompanionValue<float, decltype(door_state)> door_position { DOOR_POSITION_UNKNOWN, door_state }; // subscribe_door_state() hears both
+    SingleObservable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED> door_action_delayed { DoorActionDelayed::NO };
 #ifdef RATGDO_USE_ENCODER
-    single_observable<ManuallyOperatedState, RATGDO_MANUALLY_OPERATED_OBSERVED> manually_operated_state { ManuallyOperatedState::NO };
+    SingleObservable<ManuallyOperatedState, RATGDO_MANUALLY_OPERATED_OBSERVED> manually_operated_state { ManuallyOperatedState::NO };
 #endif
 
     uint32_t door_start_moving { 0 };
@@ -248,25 +248,25 @@ public:
     float door_move_delta { DOOR_DELTA_UNKNOWN };
     uint16_t position_sync_remaining_ { 0 };
 
-    single_observable<LightState, RATGDO_LIGHT_STATE_OBSERVED> light_state { LightState::UNKNOWN };
-    single_observable<LockState, RATGDO_LOCK_STATE_OBSERVED> lock_state { LockState::UNKNOWN };
-    single_observable<ObstructionState, RATGDO_OBSTRUCTION_STATE_OBSERVED> obstruction_state { ObstructionState::UNKNOWN };
-    single_observable<MotorState, RATGDO_MOTOR_STATE_OBSERVED> motor_state { MotorState::UNKNOWN };
-    single_observable<ButtonState, RATGDO_BUTTON_STATE_OBSERVED> button_state { ButtonState::UNKNOWN };
-    single_observable<MotionState, RATGDO_MOTION_STATE_OBSERVED> motion_state { MotionState::UNKNOWN };
-    single_observable<LearnState, RATGDO_LEARN_STATE_OBSERVED> learn_state { LearnState::UNKNOWN };
-    single_observable<TtcState, RATGDO_TTC_STATE_OBSERVED> ttc_state { TtcState::TTC_UNKNOWN };
-    single_observable<BatteryState, RATGDO_BATTERY_STATE_OBSERVED> battery_state { BatteryState::UNKNOWN };
+    SingleObservable<LightState, RATGDO_LIGHT_STATE_OBSERVED> light_state { LightState::UNKNOWN };
+    SingleObservable<LockState, RATGDO_LOCK_STATE_OBSERVED> lock_state { LockState::UNKNOWN };
+    SingleObservable<ObstructionState, RATGDO_OBSTRUCTION_STATE_OBSERVED> obstruction_state { ObstructionState::UNKNOWN };
+    SingleObservable<MotorState, RATGDO_MOTOR_STATE_OBSERVED> motor_state { MotorState::UNKNOWN };
+    SingleObservable<ButtonState, RATGDO_BUTTON_STATE_OBSERVED> button_state { ButtonState::UNKNOWN };
+    SingleObservable<MotionState, RATGDO_MOTION_STATE_OBSERVED> motion_state { MotionState::UNKNOWN };
+    SingleObservable<LearnState, RATGDO_LEARN_STATE_OBSERVED> learn_state { LearnState::UNKNOWN };
+    SingleObservable<TtcState, RATGDO_TTC_STATE_OBSERVED> ttc_state { TtcState::TTC_UNKNOWN };
+    SingleObservable<BatteryState, RATGDO_BATTERY_STATE_OBSERVED> battery_state { BatteryState::UNKNOWN };
     // Seconds, as the opener reports them; TTC_SECONDS_UNKNOWN until then (and the countdown unless counting)
-    single_observable<uint16_t, RATGDO_TTC_LIMIT_OBSERVED> ttc_limit { TTC_SECONDS_UNKNOWN };
-    single_observable<uint16_t, RATGDO_TTC_COUNTDOWN_OBSERVED> ttc_countdown { TTC_SECONDS_UNKNOWN };
+    SingleObservable<uint16_t, RATGDO_TTC_LIMIT_OBSERVED> ttc_limit { TTC_SECONDS_UNKNOWN };
+    SingleObservable<uint16_t, RATGDO_TTC_COUNTDOWN_OBSERVED> ttc_countdown { TTC_SECONDS_UNKNOWN };
 #ifdef RATGDO_USE_VEHICLE_SENSORS
-    single_observable<VehicleDetectedState, RATGDO_VEHICLE_DETECTED_OBSERVED> vehicle_detected_state { VehicleDetectedState::NO };
-    single_observable<VehicleArrivingState, RATGDO_VEHICLE_ARRIVING_OBSERVED> vehicle_arriving_state { VehicleArrivingState::NO };
-    single_observable<VehicleLeavingState, RATGDO_VEHICLE_LEAVING_OBSERVED> vehicle_leaving_state { VehicleLeavingState::NO };
+    SingleObservable<VehicleDetectedState, RATGDO_VEHICLE_DETECTED_OBSERVED> vehicle_detected_state { VehicleDetectedState::NO };
+    SingleObservable<VehicleArrivingState, RATGDO_VEHICLE_ARRIVING_OBSERVED> vehicle_arriving_state { VehicleArrivingState::NO };
+    SingleObservable<VehicleLeavingState, RATGDO_VEHICLE_LEAVING_OBSERVED> vehicle_leaving_state { VehicleLeavingState::NO };
 #endif
 
-    single_observable<bool, RATGDO_SYNC_FAILED_OBSERVED> sync_failed { false };
+    SingleObservable<bool, RATGDO_SYNC_FAILED_OBSERVED> sync_failed { false };
 
     void set_output_gdo_pin(InternalGPIOPin* pin) { this->output_gdo_pin_ = pin; }
     void set_input_gdo_pin(InternalGPIOPin* pin) { this->input_gdo_pin_ = pin; }

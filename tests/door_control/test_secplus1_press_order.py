@@ -4,7 +4,7 @@ command is lost.
 
 Secplus1Transmit keeps the bytes to send in pending_tx_, a priority queue ordered by due time
 (FirstToSend), and loop() sends the earliest due byte more than 200 ms after the last one. A press
-is queued due now; its release is queued when the press goes out (enqueue_command_pair()), due
+is queued due now; its release is queued when the press goes out (enqueue_command_pair_()), due
 500 ms later for the door and 3500 ms later for the lock. A press due before the last one's release
 waits for it (settle_front_()). run() drives that real queue and loop().
 """
@@ -213,7 +213,7 @@ def test_0x37_panel_second_lock_toggle_waits_for_the_first_release(
     sp1: Door, second_after: int
 ) -> None:
     """Behind a 0x37 panel a lock press goes out only in answer to the panel's 0x37 query
-    (handle_command()), not from loop(); the second press must still wait for the first
+    (handle_command_()), not from loop(); the second press must still wait for the first
     release."""
     sp1.panel_0x37()
     m = sp1.mark()

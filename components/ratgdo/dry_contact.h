@@ -30,7 +30,7 @@ class DryContact final : public DryContactDoor<DryContact> {
 public:
     void setup_pins(InternalGPIOPin* rx_pin, InternalGPIOPin* tx_pin)
     {
-        setup_released_(tx_pin);
+        setup_released(tx_pin);
         rx_pin->setup();
         rx_pin->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
     }
@@ -53,20 +53,20 @@ public:
     void set_discrete_open_pin(InternalGPIOPin* pin)
     {
         this->discrete_open_pin_ = pin;
-        setup_released_(pin);
+        setup_released(pin);
     }
 
     void set_discrete_close_pin(InternalGPIOPin* pin)
     {
         this->discrete_close_pin_ = pin;
-        setup_released_(pin);
+        setup_released(pin);
     }
 
     // The opener has separate Open and Close terminals wired to the discrete outputs
     void set_discrete_controls(bool discrete) { this->discrete_controls_ = discrete; }
 
 protected:
-    static void setup_released_(InternalGPIOPin* pin)
+    static void setup_released(InternalGPIOPin* pin)
     {
         // Level first: ESP32 drives the pin as soon as it is an output, and an inverted one would press briefly
         pin->digital_write(false);

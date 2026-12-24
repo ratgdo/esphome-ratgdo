@@ -68,7 +68,7 @@ void DryContactDoor<Host>::read_wall_button(uint32_t now)
         parent->flags_.wall_button_pending = false;
         parent->received(state);
         if (state == ButtonState::PRESSED && !parent->flags_.wall_button_held_over) {
-            wall_button_pressed_(*parent);
+            wall_button_pressed(*parent);
         }
     }
 }
@@ -106,7 +106,7 @@ void DryContactDoor<Host>::send_door_state()
 // then its rate is taken from those checks alone. A partial blockage held that long looks the same and
 // is learned too, so its report clears after about 1 s, but never as a rate so low that no later
 // check could read as a beam break: those runs keep reading as one.
-// A beam break reported while closing (opener_reversed_()) holds, its checks starting no run toward
+// A beam break reported while closing (opener_reversed()) holds, its checks starting no run toward
 // learning a slower sensor, whatever the door does meanwhile (the opener's pause, its reversal, a
 // close it makes on its own), until a check reads clear, the door reaches OPEN or CLOSED, or HOLD_MS
 // pass. A sensor that slowed down during the close is learned at rest at the end, or once that
@@ -134,7 +134,7 @@ bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, bool
         this->clear_low_run_();
         return false;
     }
-    const bool closing = held || closing_(*this->parent_());
+    const bool closing = held || is_closing(*this->parent_());
     if (!closing) {
         this->clear_low_run_();
     }
@@ -219,7 +219,7 @@ void DryContactDoor<Host>::door_action(DoorAction action)
         return;
     }
 
-    if (press_ruled_out_(door, action)) {
+    if (press_ruled_out(door, action)) {
         this->waiting_ = action; // called off as one that waited is
         this->cancel_queued_door_commands();
         return;
@@ -268,7 +268,7 @@ void DryContactDoor<Host>::press_(DoorAction action)
                 this->line_free_(); // nothing to hold back
                 return;
             }
-            after_obstruction_read_<scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS>(
+            after_obstruction_read<scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS>(
                 *this->parent_(), this->waiting_, [](auto& door, DoorAction) { door.protocol_.line_free_(); });
         });
     });

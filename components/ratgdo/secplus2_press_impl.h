@@ -35,9 +35,9 @@ void Secplus2Door<Host>::door_press_sent(Door& door, DoorAction action, uint32_t
     const DoorState headed = door.effective_state_();
     // The opener's own state: a repeated STOPPED must not answer the press
     const DoorState reported = door.protocol_.door_flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED ? DoorState::STOPPED : *door.door_state;
-    press.sent(press_direction_(action, headed), action == DoorAction::STOP && headed == DoorState::CLOSING, reported, now);
+    press.sent(press_direction(action, headed), action == DoorAction::STOP && headed == DoorState::CLOSING, reported, now);
     // The report may be lost: a door that stops halfway later would be taken for one that never left
-    // CLOSED (closed_mark_shown_()). Sooner after a STOP for a closing door: an Open behind it may go out
+    // CLOSED (closed_mark_shown()). Sooner after a STOP for a closing door: an Open behind it may go out
     // as a TOGGLE (door_press_due())
     door.protocol_.read_status_in_(press.stops_close() ? CONFIRM_STOP_MS : CONFIRM_STATE_MS);
     door.door_sent_(action);
@@ -69,7 +69,7 @@ bool Secplus2Door<Host>::own_stop_ruled_out(Door& door)
 }
 
 template <typename Host>
-DoorState Secplus2Door<Host>::press_direction_(DoorAction action, DoorState from)
+DoorState Secplus2Door<Host>::press_direction(DoorAction action, DoorState from)
 {
     switch (action) {
     case DoorAction::OPEN:
@@ -89,7 +89,7 @@ DoorState Secplus2Door<Host>::press_direction_(DoorAction action, DoorState from
 
 template <typename Host>
 template <typename Door>
-DoorState Secplus2Door<Host>::closed_mark_shown_(Door& door, DoorState reported)
+DoorState Secplus2Door<Host>::closed_mark_shown(Door& door, DoorState reported)
 {
     DoorState door_state = reported;
     ClosedMark mark = door.protocol_.door_flags_.closed_mark;
@@ -100,7 +100,7 @@ DoorState Secplus2Door<Host>::closed_mark_shown_(Door& door, DoorState reported)
     } else if (opening_or_open(door_state) || door_state == DoorState::CLOSING) {
         mark = ClosedMark::LEFT;
     } else if (door_state == DoorState::STOPPED && mark != ClosedMark::LEFT) {
-        if (encoder_off_the_bottom_(door)) {
+        if (encoder_off_the_bottom(door)) {
             mark = ClosedMark::LEFT;
         } else {
             ESP_LOGD(TAG, "Door never left CLOSED, showing its STOPPED as CLOSED");
@@ -121,7 +121,7 @@ DoorState Secplus2Door<Host>::door_state_received(Door& door, DoorState door_sta
 {
     if (from_opener) {
         door.protocol_.press_out_.reported(door_state); // a state from the encoder count is not the opener's answer
-        door_state = closed_mark_shown_(door, door_state);
+        door_state = closed_mark_shown(door, door_state);
         encoder_direction_reported(door, door_state);
     }
     // A report from before the press, or an answer to another query, says nothing of its move
@@ -173,7 +173,7 @@ void Secplus2Door<Host>::encoder_step(Door& door, int16_t steps)
         // Only a step away from it: a door still settling after an early CLOSED has not left
         const ClosedMark mark = door.protocol_.door_flags_.closed_mark;
         const bool away_from_closed = (steps > 0) != door.encoder_.reversed();
-        if (mark != ClosedMark::LEFT && away_from_closed && encoder_off_the_bottom_(door)) {
+        if (mark != ClosedMark::LEFT && away_from_closed && encoder_off_the_bottom(door)) {
             door.protocol_.door_flags_.closed_mark = ClosedMark::LEFT;
             // Once a move is shown, the old STOPPED would end it, and with it the stop of a move to a position
             if (mark == ClosedMark::STOPPED_SHOWN_CLOSED && *door.door_state == DoorState::CLOSED) {
@@ -200,7 +200,7 @@ void Secplus2Door<Host>::encoder_direction_learned(Door& door, bool flipped)
 
 template <typename Host>
 template <typename Door>
-bool Secplus2Door<Host>::encoder_off_the_bottom_(Door& door)
+bool Secplus2Door<Host>::encoder_off_the_bottom(Door& door)
 {
     if constexpr (ENCODER_FITTED) {
         if (!door.encoder_.calibrated() || !door.encoder_.direction_known()) {

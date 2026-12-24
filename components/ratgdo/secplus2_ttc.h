@@ -29,8 +29,8 @@ static constexpr uint32_t TTC_COUNTDOWN_RECENT_MS = 70000;
 
 // Security+ 2.0 auto close (TTC): the hold and limit requests, the sync's TTC queries, and the answer
 // to the opener's auto close check (CRTP, mixed into Secplus2 next to Secplus2Door; definitions in
-// secplus2_ttc_impl.h). The Host, a friend, forwards Secplus2Door's packet_due(), packet_sent() and
-// queue_flushed() hooks to ttc_send_due(), ttc_packet_sent() and ttc_queue_flushed()
+// secplus2_ttc_impl.h). The Host, a friend, forwards Secplus2Door's packet_due_(), packet_sent_() and
+// queue_flushed_() hooks to ttc_send_due_(), ttc_packet_sent_() and ttc_queue_flushed_()
 template <typename Host>
 class Secplus2Ttc {
 public:
@@ -42,7 +42,7 @@ public:
     // and puts the select back. Only with the door closed and still and TTC Ready or Disabled, one
     // request at a time; checked again at send, read back, never resent
     void set_ttc_limit_option(size_t index);
-    // Secplus2::sync() calls this after its first sync_pass(), so the queries a sync waits for go
+    // Secplus2::sync() calls this after its first sync_pass_(), so the queries a sync waits for go
     // first. Not every Security+ 2.0 opener has TTC, so the sync does not wait for its state: one
     // query while it is unknown, retried on its own timer; the limit and countdown are asked once
     void sync_ttc()
@@ -59,13 +59,13 @@ public:
     }
 
 protected:
-    // Every packet handle_command() does not handle itself; the one list of TTC packet types
-    void ttc_received(const Command& cmd);
-    void ttc_state_received(const Command& cmd);
-    void ttc_limit_received(uint16_t seconds);
-    void ttc_countdown_received(uint16_t seconds);
+    // Every packet handle_command_() does not handle itself; the one list of TTC packet types
+    void ttc_received_(const Command& cmd);
+    void ttc_state_received_(const Command& cmd);
+    void ttc_limit_received_(uint16_t seconds);
+    void ttc_countdown_received_(uint16_t seconds);
     void schedule_counting_check_();
-    void ttc_check_received();
+    void ttc_check_received_();
     // The limit and the countdown, only when an entity shows them; a limit request's read-back uses
     // query_ttc_(). One limit query at a time; owed until a TTC_LIMIT arrives, so a full queue or a
     // lost reply leaves it to the next state report
@@ -75,14 +75,14 @@ protected:
             this->ttc_flags_.limit_owed = true;
             if (this->host_()->fits_(1)) {
                 this->ttc_flags_.limit_query_queued = true;
-                this->host_()->queue_command(ttc_command(CommandType::TTC_GET_LIMIT));
+                this->host_()->queue_command_(ttc_command(CommandType::TTC_GET_LIMIT));
             }
         }
     }
     void query_countdown_once_()
     {
         if constexpr (RATGDO_TTC_COUNTDOWN_OBSERVED) {
-            this->host_()->queue_command(ttc_command(CommandType::TTC_GET_COUNTDOWN));
+            this->host_()->queue_command_(ttc_command(CommandType::TTC_GET_COUNTDOWN));
         }
     }
     // What the sync and a state report ask for: the limit while unknown, owed or limit_stale, and
@@ -101,15 +101,15 @@ protected:
         }
     }
     // Whether a queued TTC packet about to go out is still wanted; false: Secplus2Door drops it
-    bool ttc_send_due(const Command& cmd);
-    void ttc_packet_sent(const Command& cmd);
-    void ttc_queue_flushed();
+    bool ttc_send_due_(const Command& cmd);
+    void ttc_packet_sent_(const Command& cmd);
+    void ttc_queue_flushed_();
 
     // Retried every TTC_QUERY_RETRY_MS until a reply ends it or the tries run out
     void query_ttc_(CommandType type, uint8_t tries);
     bool ttc_limit_phase_() const { return this->ttc_flags_.phase >= TtcPhase::LIMIT_QUEUED; }
     // The limit, or the disable action for Off
-    static bool is_ttc_limit_packet_(const Command& cmd)
+    static bool is_ttc_limit_packet(const Command& cmd)
     {
         return cmd.type() == CommandType::TTC_SET_LIMIT || (cmd.type() == CommandType::TTC_ACTION && cmd.byte1 == TTC_ACTION_DISABLE);
     }
@@ -130,11 +130,11 @@ protected:
     void clear_ttc_request_();
     void end_ttc_request_();
     // "TTC <what> not sent: <why><detail>", what being hold or limit
-    static void warn_not_sent_(const LogString* what, const LogString* why, const char* detail = "");
+    static void warn_not_sent(const LogString* what, const LogString* why, const char* detail = "");
     // One TTC request at a time, hold or limit
     bool ttc_idle_or_warn_(const LogString* what) const;
     // Logs and returns false unless TTC is enabled
-    static bool ttc_enabled_or_warn_(TtcState state);
+    static bool ttc_enabled_or_warn(TtcState state);
     // Why a limit may not go out now (detail: the door or TTC state named), nullptr when it may.
     // Checked again just before it goes out: a door command can overtake it in the queue
     const LogString* ttc_limit_refusal_(const char** detail);

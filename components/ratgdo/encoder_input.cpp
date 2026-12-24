@@ -15,8 +15,8 @@ void EncoderInput::setup()
     this->pin_b_->setup();
     this->isr_pin_a_ = this->pin_a_->to_isr();
     this->isr_pin_b_ = this->pin_b_->to_isr();
-    this->pin_a_->attach_interrupt(EncoderInput::isr_, this, gpio::INTERRUPT_ANY_EDGE);
-    this->pin_b_->attach_interrupt(EncoderInput::isr_, this, gpio::INTERRUPT_ANY_EDGE);
+    this->pin_a_->attach_interrupt(EncoderInput::isr, this, gpio::INTERRUPT_ANY_EDGE);
+    this->pin_b_->attach_interrupt(EncoderInput::isr, this, gpio::INTERRUPT_ANY_EDGE);
     // Initialise prev_state_ from the actual pin levels so the first ISR fire
     // gets a valid transition rather than always-from-00.
     bool pa = this->pin_a_->digital_read();
@@ -41,7 +41,7 @@ int16_t EncoderInput::take_steps()
     return steps;
 }
 
-void IRAM_ATTR HOT EncoderInput::isr_(EncoderInput* arg)
+void IRAM_ATTR HOT EncoderInput::isr(EncoderInput* arg)
 {
     // Quadrature encoder lookup table
     // Index = (prev_state << 2) | curr_state, where state = (a << 1) | b

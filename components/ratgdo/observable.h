@@ -46,15 +46,15 @@ struct Callback {
 
 // Primary template for observable with subscribers.
 template <typename T, uint8_t MaxObservers>
-class observable {
+class Observable {
 public:
-    observable(const T& value)
+    Observable(const T& value)
         : value_(value)
     {
     }
 
     template <typename U>
-    observable& operator=(U value)
+    Observable& operator=(U value)
     {
         if (value != this->value_) {
             this->value_ = value;
@@ -93,15 +93,15 @@ private:
 
 // Specialization for zero subscribers — no array, no count, notify is a no-op.
 template <typename T>
-class observable<T, 0> {
+class Observable<T, 0> {
 public:
-    observable(const T& value)
+    Observable(const T& value)
         : value_(value)
     {
     }
 
     template <typename U>
-    observable& operator=(U value)
+    Observable& operator=(U value)
     {
         if (value != this->value_) {
             this->value_ = value;
@@ -126,17 +126,17 @@ private:
 };
 
 // A value read by the subscribers of another observable, which a change of it notifies
-template <typename T, typename Observable>
-class companion_value {
+template <typename T, typename Source>
+class CompanionValue {
 public:
-    companion_value(const T& value, const Observable& observable)
+    CompanionValue(const T& value, const Source& observable)
         : value_(value)
         , observable_(observable)
     {
     }
 
     template <typename U>
-    companion_value& operator=(U value)
+    CompanionValue& operator=(U value)
     {
         if (value != this->value_) {
             this->value_ = value;
@@ -149,19 +149,19 @@ public:
 
 private:
     T value_;
-    const Observable& observable_;
+    const Source& observable_;
 };
 
 template <typename T, bool Observed = true>
-class single_observable {
+class SingleObservable {
 public:
-    single_observable(const T& value)
+    SingleObservable(const T& value)
         : value_(value)
     {
     }
 
     template <typename U>
-    single_observable& operator=(U value)
+    SingleObservable& operator=(U value)
     {
         if (value != this->value_) {
             this->value_ = value;
@@ -195,10 +195,10 @@ private:
 
 // Nothing subscribes: keep only the value
 template <typename T>
-class single_observable<T, false> : public observable<T, 0> {
+class SingleObservable<T, false> : public Observable<T, 0> {
 public:
-    using observable<T, 0>::observable;
-    using observable<T, 0>::operator=;
+    using Observable<T, 0>::Observable;
+    using Observable<T, 0>::operator=;
 };
 
 } // namespace esphome::ratgdo
