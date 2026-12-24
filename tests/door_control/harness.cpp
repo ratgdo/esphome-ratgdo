@@ -221,7 +221,6 @@ namespace ratgdo {
         friend class secplus1::Secplus1Receive<FakeProtocol>;
         friend class secplus1::Secplus1Transmit<FakeProtocol>;
         using secplus1::Secplus1Receive<FakeProtocol>::read_command;
-        using secplus1::Secplus1Transmit<FakeProtocol>::toggle_lock;
         using secplus1::Secplus1Transmit<FakeProtocol>::transmit_if_due;
         using secplus1::Secplus1Door<FakeProtocol>::door_status_received;
         using secplus1::Secplus1Door<FakeProtocol>::handle_command;
@@ -1139,8 +1138,6 @@ int dc_sp1_emulating(FakeHost* h)
 }
 // A lock command, as RATGDOComponent sends it: 0 unlock, 1 lock, 2 toggle
 void dc_sp1_lock(FakeHost* h, int action) { h->protocol_.lock_action(static_cast<esphome::ratgdo::LockAction>(action)); }
-// Secplus1Transmit::toggle_lock(), what lock_action() calls to change the lock
-void dc_sp1_toggle_lock(FakeHost* h) { h->protocol_.toggle_lock(); }
 // ms of Secplus1::loop() with no bytes read: each millisecond it sends the earliest due byte if one
 // may go out, then time moves on. busy: other traffic keeps arriving, so nothing may be sent
 void dc_sp1_run(FakeHost* h, uint32_t ms, int busy)
@@ -1150,7 +1147,7 @@ void dc_sp1_run(FakeHost* h, uint32_t ms, int busy)
             h->protocol_.last_rx_ = esphome::millis();
         }
         h->protocol_.transmit_if_due();
-        h->protocol_.light_loop();
+        h->protocol_.button_loop();
         h->advance(1);
     }
 }
