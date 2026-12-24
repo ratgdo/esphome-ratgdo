@@ -261,7 +261,7 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   // Two bytes of flags
   struct DoorFlags {
     uint8_t press_nibble : 3;           // the last press's DoorAction, for its release
-    bool release_pending : 1;           // a press went out (press_code_, press_nibble): its release is next
+    bool release_pending : 1;           // a press went out (press_nibble): its release is next
     bool line_busy : 1;                 // the line is busy since line_busy_since_ms_, for the 10 s flush
     bool sync_probe_unanswered : 1;     // a sync query went out at sync_probe_ms_ and no reply came since
     bool sync_settled : 1;              // this sync got a reply or moved the rolling code on: no jump now
@@ -277,7 +277,6 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   uint32_t last_tx_ms_{0};
   uint32_t sync_probe_ms_{0};
   uint32_t line_busy_since_ms_{0};
-  uint32_t press_code_{0};  // the last press's rolling code, which its release keeps
   CommandQueue queue_;
   DoorFlags door_flags_{};
 };

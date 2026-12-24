@@ -179,9 +179,7 @@ template<typename Host> void Secplus2Door<Host>::line_busy_(uint32_t now) {
     static_assert(LINE_BUSY_WARN_MS == 10000, "the log says 10s");
     ESP_LOGW(TAG, "Line busy for 10s, GDO connected? Dropping queued commands");
     if (this->door_flags_.release_pending) {
-      // The opener saw the press's code: the next command takes the one after it
       this->door_flags_.release_pending = false;
-      this->host_()->increment_rolling_code_counter_(1);
     }
     this->apply_(this->queue_.clear());  // nothing is left queued, so this frees the line
     this->host_()->queue_flushed_();
@@ -192,16 +190,14 @@ template<typename Host> bool Secplus2Door<Host>::transmit_queued_(uint32_t now) 
   if (now - this->last_tx_ms_ < TX_MIN_GAP_MS) {
     return true;
   }
-  // The release keeps the press's code: a sync can move the counter in between
+  // Test for #703: the release has a code of its own, the next one, instead of the press's
   Command cmd;
-  uint32_t code;
+  const uint32_t code = this->host_()->rolling_code_();
   uint8_t intent = 0;  // a press's DoorAction as queued, before DoorControl picked what goes out
   if (this->door_flags_.release_pending) {
     cmd = door_release(this->door_flags_.press_nibble);
-    code = this->press_code_;
   } else {
     cmd = this->queue_.next();
-    code = this->host_()->rolling_code_();
     if (!this->send_due_(cmd, intent)) {
       return true;
     }
@@ -232,11 +228,9 @@ template<typename Host> bool Secplus2Door<Host>::transmit_queued_(uint32_t now) 
   if (cmd.is_door_press()) {
     this->door_flags_.release_pending = true;
     this->door_flags_.press_nibble = cmd.nibble();
-    this->press_code_ = code;
     door_press_sent(*this->parent_(), static_cast<DoorAction>(intent), now);
-  } else {
-    this->host_()->increment_rolling_code_counter_(1);
   }
+  this->host_()->increment_rolling_code_counter_(1);
   return false;
 }
 

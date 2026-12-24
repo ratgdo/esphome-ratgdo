@@ -236,14 +236,15 @@ def test_close_after_an_open_then_close_round_sends_nothing(
 
 def presses(door: Door, mark: int) -> list[int]:
     """The door presses sent, by DoorAction nibble. Each one's release must follow it with the
-    same nibble and rolling code."""
+    same nibble and the next rolling code."""
     times = [e.t for e in door.since(mark, "tx")]
     assert all(b - a >= 150 for a, b in zip(times, times[1:], strict=False))
     sent = [t for t in door.transmits(mark) if t.startswith("DOOR_ACTION")]
     pressed = []
     for press, release in zip(sent[::2], sent[1::2], strict=True):
         assert " byte1=1 " in press
-        assert release == press.replace(" byte1=1 ", " byte1=0 ")
+        packet, code = press.replace(" byte1=1 ", " byte1=0 ").rsplit("=", 1)
+        assert release == f"{packet}={int(code) + 1}"
         pressed.append(press_nibble(press))
     return pressed
 
