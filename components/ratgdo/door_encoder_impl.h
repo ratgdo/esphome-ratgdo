@@ -309,23 +309,22 @@ template<typename Host> void DoorEncoder<Host>::check_encoder_stopped() {
     // (a mid-travel position command) the door may have landed within 1 step of a
     // boundary purely by coincidence. Skip snap/extension so we don't corrupt calibration.
     // Otherwise check if we stopped within 1 pulse of a limit.
-    // The end the door is at, and whether it stopped past it
+    // The end the door is at, and whether it stopped past the one it was moving towards
     DoorState at_end = DoorState::STOPPED;
-    bool extended = false;
+    const bool past_end = this->host_()->encoder_.past_end(decreasing);
     if (!this->host_()->encoder_.take_position_stop()) {
       at_end = this->host_()->encoder_.end_here();
-      // Past the end the door was moving towards
-      if (at_end == DoorState::STOPPED && this->host_()->encoder_.past_end(decreasing)) {
+      if (at_end == DoorState::STOPPED && past_end) {
         at_end = boundary_state;
-        extended = true;
       }
     }
     // The end moves only when the door stopped there moving towards it; a wobble that last
-    // moved away from it is still at rest there, and the end is kept
-    if (at_end == boundary_state) {
+    // moved away from it is still at rest there, and the end is kept. So it is when ratgdo stopped
+    // the door a step short of it, but not past it: the end is at least that far
+    if (at_end == boundary_state && (!stop_commanded || past_end)) {
       this->host_()->encoder_.learn_end(decreasing);
       ESP_LOGI(TAG, "Encoder: %s boundary %s to %d (min=%d max=%d)", LOG_STR_ARG(DoorState_to_string(at_end)),
-               LOG_STR_ARG(extended ? LOG_STR("extended") : LOG_STR("snapped")), this->host_()->encoder_.count(),
+               LOG_STR_ARG(past_end ? LOG_STR("extended") : LOG_STR("snapped")), this->host_()->encoder_.count(),
                this->host_()->encoder_.min_count(), this->host_()->encoder_.max_count());
     }
     this->encoder_received(at_end);
