@@ -236,8 +236,8 @@ template<typename Host> void Secplus1Door<Host>::lock_action(LockAction action) 
   }
   state = lock_state_toggle(state);
   if (this->lock_presses_.ask()) {
-    this->host_()->enqueue_transmit_(
-        CommandType::TOGGLE_LOCK_PRESS);  // settle_front_() keeps it behind the last press's release
+    // settle_front_() keeps it behind the last press's release
+    this->host_()->enqueue_transmit_(CommandType::TOGGLE_LOCK_PRESS);
   }
 }
 

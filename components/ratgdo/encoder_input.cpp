@@ -44,16 +44,14 @@ void IRAM_ATTR HOT EncoderInput::isr(EncoderInput *arg) {
   // Index = (prev_state << 2) | curr_state, where state = (a << 1) | b
   // Maps every state transition to +1 (CW) or -1 (CCW)
   // Invalid transitions (skip-2 states from excessive bounce) map to 0
+  // clang-format off: one row per previous state
   static const int8_t ENC_TABLE[16] = {
-      0,  -1, +1,
-      0,  // prev=00 → {00,01,10,11}
-      +1, 0,  0,
-      -1,  // prev=01 → {00,01,10,11}
-      -1, 0,  0,
-      +1,  // prev=10 → {00,01,10,11}
-      0,  +1, -1,
-      0,  // prev=11 → {00,01,10,11}
+     0, -1, +1,  0,  // prev=00 → {00,01,10,11}
+    +1,  0,  0, -1,  // prev=01 → {00,01,10,11}
+    -1,  0,  0, +1,  // prev=10 → {00,01,10,11}
+     0, +1, -1,  0,  // prev=11 → {00,01,10,11}
   };
+  // clang-format on
   bool a = arg->isr_pin_a_.digital_read();
   bool b = arg->isr_pin_b_.digital_read();
   uint8_t curr = (static_cast<uint8_t>(a) << 1) | static_cast<uint8_t>(b);

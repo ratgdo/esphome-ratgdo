@@ -554,8 +554,8 @@ class FakeHost : public DoorControl<FakeHost> {
 #endif
 
   // Members DoorControl reaches through host_(), as in RATGDOComponent
-  float full_move_start{
-      -1};  // When the move under way left an end; -1: it did not start at one; 0: the next move's start may be missed
+  // When the move under way left an end; -1: it did not start at one; 0: the next move's start may be missed
+  float full_move_start{-1};
   SingleObservable<float> opening_duration{0};
   SingleObservable<float> closing_duration{0};
 #ifdef RATGDO_USE_CLOSING_DELAY
