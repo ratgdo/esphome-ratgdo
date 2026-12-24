@@ -321,6 +321,13 @@ def test_a_door_opened_again_right_after_it_closed_starts_a_full_window(
     assert garage.vehicle == "arriving"
 
 
+def test_a_door_that_goes_straight_to_open_starts_a_full_window(garage: Garage) -> None:
+    garage.opened().closed()
+    garage.firmware.vehicle_door(True, False)
+    garage.wait(WINDOW_AFTER_CLOSE_MS).car_in()
+    assert garage.vehicle == "arriving"
+
+
 def test_arriving_works_without_a_vehicle_detected_sensor(
     garage_without_detected: Garage,
 ) -> None:

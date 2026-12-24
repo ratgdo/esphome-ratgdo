@@ -69,17 +69,15 @@ void RATGDOComponent::setup() {
 
 #ifdef RATGDO_USE_VEHICLE_SENSORS
   this->subscribe_door_state([this](DoorState state, float position) {
-    // A door that opens again within the short window after it closed gets a full one
-    const bool opens = this->last_door_state_for_presence_ == DoorState::CLOSED;
-    if (this->last_door_state_for_presence_ != DoorState::UNKNOWN && state != DoorState::CLOSED &&
-        (opens || !this->flags_.presence_detect_window_active)) {
-      this->flags_.presence_detect_window_active = true;
-      this->set_timeout(TIMEOUT_PRESENCE_DETECT_WINDOW, PRESENCE_DETECT_WINDOW,
-                        [this] { this->flags_.presence_detect_window_active = false; });
-    }
-
+    const DoorState last = this->last_door_state_for_presence_;
     if (state == DoorState::CLOSED) {
       this->set_timeout(TIMEOUT_PRESENCE_DETECT_WINDOW, PRESENCE_DETECT_WINDOW_AFTER_CLOSE,
+                        [this] { this->flags_.presence_detect_window_active = false; });
+    } else if (last == DoorState::CLOSED ||
+               (last != DoorState::UNKNOWN && !this->flags_.presence_detect_window_active)) {
+      // From CLOSED always a full window, also within the short one after the door closed
+      this->flags_.presence_detect_window_active = true;
+      this->set_timeout(TIMEOUT_PRESENCE_DETECT_WINDOW, PRESENCE_DETECT_WINDOW,
                         [this] { this->flags_.presence_detect_window_active = false; });
     }
 
