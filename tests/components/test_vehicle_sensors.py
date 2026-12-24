@@ -6,28 +6,13 @@ from esphome.config import read_config
 from esphome.core import CORE
 import pytest
 
-from tests.door_control.door import known_bug
-
-from .conftest import HUB_YAML
+from .conftest import DISTANCE_YAML, HUB_YAML
 
 SENSOR = """
 binary_sensor:
   - platform: ratgdo
     name: Sensor
     type: {}
-"""
-
-DISTANCE = """
-i2c:
-  sda: GPIO18
-  scl: GPIO19
-sensor:
-  - platform: vl53l4cx
-    id: tof
-  - platform: ratgdo
-    type: distance
-    distance_sensor_id: tof
-    name: Distance
 """
 
 
@@ -46,10 +31,9 @@ def _accepted(tmp_path: Path, yaml: str) -> bool:
 def test_a_vehicle_sensor_with_the_distance_sensor_is_accepted(
     tmp_path: Path, sensor_type: str
 ) -> None:
-    assert _accepted(tmp_path, SENSOR.format(sensor_type) + DISTANCE)
+    assert _accepted(tmp_path, SENSOR.format(sensor_type) + DISTANCE_YAML)
 
 
-@known_bug("the config is accepted, and the firmware then does not compile")
 @SENSOR_TYPES
 def test_a_vehicle_sensor_needs_the_distance_sensor(
     tmp_path: Path, sensor_type: str

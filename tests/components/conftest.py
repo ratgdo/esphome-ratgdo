@@ -43,6 +43,20 @@ ratgdo:
     mode: INPUT_PULLUP
 """
 
+# The distance sensor, which the vehicle sensors need
+DISTANCE_YAML = """
+i2c:
+  sda: GPIO18
+  scl: GPIO19
+sensor:
+  - platform: vl53l4cx
+    id: tof
+  - platform: ratgdo
+    type: distance
+    distance_sensor_id: tof
+    name: Distance
+"""
+
 
 def generate_cpp(tmp_path: Path, yaml: str) -> str:
     """Validate ``yaml`` and run the real codegen; return the global and main sections."""

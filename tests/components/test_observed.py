@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import HUB_YAML, defines, generate_cpp
+from .conftest import DISTANCE_YAML, HUB_YAML, defines, generate_cpp
 
 SYNC_FAILED = """  on_sync_failed:
     - logger.log: "sync failed"
@@ -39,6 +39,9 @@ def test_on_sync_failed_is_observed(tmp_path: Path) -> None:
 def test_only_the_configured_vehicle_sensor_is_observed(
     tmp_path: Path, sensor_type: str
 ) -> None:
-    generate_cpp(tmp_path, HUB_YAML + VEHICLE.format(type=sensor_type))
+    generate_cpp(tmp_path, HUB_YAML + DISTANCE_YAML + VEHICLE.format(type=sensor_type))
     observed = {k for k, v in defines().items() if k.endswith("_OBSERVED") and v == "1"}
-    assert observed == {f"RATGDO_{sensor_type.upper()}_OBSERVED"}
+    assert observed == {
+        "RATGDO_DISTANCE_OBSERVED",
+        f"RATGDO_{sensor_type.upper()}_OBSERVED",
+    }

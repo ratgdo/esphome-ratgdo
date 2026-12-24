@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import HUB_YAML, defines, generate_cpp
+from .conftest import DISTANCE_YAML, HUB_YAML, defines, generate_cpp
 
 BEEPER = """
 output:
@@ -30,11 +30,12 @@ switch:
 SENSOR = """
 binary_sensor:
   - platform: ratgdo
-    id: sensor
+    id: ratgdo_sensor
     name: Sensor
     type: {binary_sensor_type}
 """
 ENTITIES = BEEPER + LED + SENSOR
+HUB = HUB_YAML + DISTANCE_YAML
 
 # Vehicle binary sensors configured next to the LED and the beeper; the tests without one use
 # a motion sensor
@@ -44,7 +45,7 @@ ARRIVING = pytest.param("vehicle_arriving", id="vehicle_arriving")
 
 def _generate(tmp_path: Path, binary_sensor_type: str) -> str:
     return generate_cpp(
-        tmp_path, HUB_YAML + ENTITIES.format(binary_sensor_type=binary_sensor_type)
+        tmp_path, HUB + ENTITIES.format(binary_sensor_type=binary_sensor_type)
     )
 
 
@@ -87,7 +88,7 @@ def test_vehicle_arriving_slot_for_the_only_one_that_follows_it(
     tmp_path: Path, entity: str
 ) -> None:
     sensor = SENSOR.format(binary_sensor_type="vehicle_detected")
-    generate_cpp(tmp_path, HUB_YAML + entity + sensor)
+    generate_cpp(tmp_path, HUB + entity + sensor)
     assert defines()["RATGDO_VEHICLE_ARRIVING_OBSERVED"] == "1"
 
 
@@ -135,7 +136,7 @@ def test_door_state_slots(tmp_path: Path, binary_sensor_type: str, slots: str) -
     sensors, which it subscribes for only when they are compiled in."""
     generate_cpp(
         tmp_path,
-        HUB_YAML + COVER + ENTITIES.format(binary_sensor_type=binary_sensor_type),
+        HUB + COVER + ENTITIES.format(binary_sensor_type=binary_sensor_type),
     )
     assert defines()["RATGDO_MAX_DOOR_STATE_SUBSCRIBERS"] == slots
 
@@ -149,4 +150,4 @@ def test_the_beeper_song_stays_in_flash(tmp_path: Path) -> None:
 def test_the_beeper_rejects_an_id_that_is_no_rtttl(tmp_path: Path) -> None:
     entities = ENTITIES.replace("rtttl: buzzer", "rtttl: buzzer_out")
     with pytest.raises(AssertionError, match="failed validation"):
-        generate_cpp(tmp_path, HUB_YAML + entities.format(binary_sensor_type="motion"))
+        generate_cpp(tmp_path, HUB + entities.format(binary_sensor_type="motion"))
