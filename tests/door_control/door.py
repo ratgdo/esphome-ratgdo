@@ -6,7 +6,6 @@ import ctypes
 from dataclasses import dataclass
 from pathlib import Path
 import shutil
-import subprocess
 import threading
 from typing import NamedTuple
 
@@ -14,9 +13,8 @@ import esphome
 import pytest
 
 from components.ratgdo import TTC_LIMIT_MINUTES
+from tests.host_build import COMPONENT, build_library
 
-ROOT = Path(__file__).resolve().parents[2]
-COMPONENT = ROOT / "components" / "ratgdo"
 HERE = Path(__file__).resolve().parent
 # The installed esphome package's core files the tests build with
 ESPHOME_CORE = Path(esphome.__file__).resolve().parent / "core"
@@ -210,14 +208,6 @@ ENCODER_ONLY = {
 }
 
 
-def compiler() -> str | None:
-    """Return a C++ compiler, or None when the machine has none."""
-    for name in ("c++", "g++", "clang++"):
-        if path := shutil.which(name):
-            return path
-    return None
-
-
 _REAL_HEADERS_LOCK = threading.Lock()
 
 
@@ -235,40 +225,26 @@ def real_headers(out_dir: Path) -> Path:
 
 def build(variant: str, out_dir: Path) -> Path:
     """Compile harness.cpp for one variant into a shared library."""
-    cxx = compiler()
-    if cxx is None:
-        raise RuntimeError("no C++ compiler")
-    lib = out_dir / f"door_control_{variant}.so"
     real = real_headers(out_dir)
-    cmd = [
-        cxx,
-        "-std=gnu++20",
-        "-O1",
-        "-Wall",
-        "-Werror",
-        "-shared",
-        "-fPIC",
-        *VARIANTS[variant],
-        f"-I{HERE / 'stubs'}",
-        *SECPLUS2_DEFINES,
-        # time.cpp's own "hal.h" and "helpers.h": the stubs
-        f"-iquote{HERE / 'stubs' / 'esphome' / 'core'}",
-        f"-I{COMPONENT}",
-        f"-I{real}",
-        str(HERE / "harness.cpp"),
-        str(HERE / "contract_checks.cpp"),
-        str(COMPONENT / "encoder_input.cpp"),
-        str(COMPONENT / "ratgdo_state.cpp"),
-        str(COMPONENT / "ttc_limit_options.cpp"),
-        str(COMPONENT / "text_sensor" / "ttc_close_at.cpp"),
-        str(real / "esphome" / "core" / "time.cpp"),
-        "-o",
-        str(lib),
-    ]
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if result.returncode:
-        raise RuntimeError(f"building {variant} failed:\n{result.stderr}")
-    return lib
+    return build_library(
+        out_dir / f"door_control_{variant}.so",
+        [
+            *VARIANTS[variant],
+            f"-I{HERE / 'stubs'}",
+            *SECPLUS2_DEFINES,
+            # time.cpp's own "hal.h" and "helpers.h": the stubs
+            f"-iquote{HERE / 'stubs' / 'esphome' / 'core'}",
+            f"-I{COMPONENT}",
+            f"-I{real}",
+            str(HERE / "harness.cpp"),
+            str(HERE / "contract_checks.cpp"),
+            str(COMPONENT / "encoder_input.cpp"),
+            str(COMPONENT / "ratgdo_state.cpp"),
+            str(COMPONENT / "ttc_limit_options.cpp"),
+            str(COMPONENT / "text_sensor" / "ttc_close_at.cpp"),
+            str(real / "esphome" / "core" / "time.cpp"),
+        ],
+    )
 
 
 def load(lib_path: Path, variant: str) -> ctypes.CDLL:
