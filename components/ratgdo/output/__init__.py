@@ -7,8 +7,8 @@ from esphome.const import CONF_ID, CONF_TYPE
 from .. import (
     RATGDO_CLIENT_SCHMEA,
     VEHICLE_ARRIVING_PUBLISHER,
+    ObservingPublisher,
     has_vehicle_sensors,
-    observe,
     ratgdo_ns,
     register_ratgdo_child,
 )
@@ -26,8 +26,8 @@ TYPE_BEEPER = "beeper"  # the only type
 # Every beeper adds to this one generated function, passed to the hub's
 # set_door_action_delayed_publisher()
 DoorActionDelayed = ratgdo_ns.enum("DoorActionDelayed", is_class=True)
-DOOR_ACTION_DELAYED_PUBLISHER = cg.HubFunction(
-    "door_action_delayed", cg.void, [(DoorActionDelayed, "state")]
+DOOR_ACTION_DELAYED_PUBLISHER = ObservingPublisher(
+    "door_action_delayed", DoorActionDelayed
 )
 
 CONFIG_SCHEMA = cv.Schema(
@@ -56,11 +56,9 @@ async def to_code(config):
                 VEHICLE_ARRIVING_PUBLISHER.param("state")
             ),
         )
-        observe("vehicle_arriving")
     DOOR_ACTION_DELAYED_PUBLISHER.add(
         hub,
         parent_ref(var).on_door_action_delayed(
             DOOR_ACTION_DELAYED_PUBLISHER.param("state")
         ),
     )
-    observe("door_action_delayed")

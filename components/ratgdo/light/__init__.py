@@ -7,8 +7,8 @@ from esphome.types import ConfigType
 
 from .. import (
     RATGDO_CLIENT_SCHMEA,
+    ObservingPublisher,
     add_entity_dump,
-    observe,
     ratgdo_ns,
     register_ratgdo_child,
     validate_unique,
@@ -20,8 +20,8 @@ RATGDOLightOutput = ratgdo_ns.class_("RATGDOLightOutput", light.LightOutput)
 publish_light_state = ratgdo_ns.publish_light_state
 
 # Passed to the hub's set_light_publisher(), which subscribes it to the light state
-LIGHT_PUBLISHER = cg.HubFunction(
-    "light", cg.void, [(ratgdo_ns.enum("LightState", is_class=True), "state")]
+LIGHT_PUBLISHER = ObservingPublisher(
+    "light", ratgdo_ns.enum("LightState", is_class=True), observable="light_state"
 )
 
 
@@ -60,4 +60,3 @@ async def to_code(config):
         "Light",
         await cg.get_variable(config[CONF_ID]),
     )
-    observe("light_state")

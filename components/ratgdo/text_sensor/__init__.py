@@ -11,9 +11,9 @@ from .. import (
     RATGDO_CLIENT_SCHMEA,
     TTC_COUNTDOWN_PUBLISHER,
     TTC_STATE_PUBLISHER,
+    ObservingPublisher,
     add_entity_dump,
     configured_types,
-    observe,
     ratgdo_ns,
     unique_type_validator,
     validate_hub_is_secplusv2,
@@ -26,13 +26,10 @@ CONF_TTC_CLOSE_AT = "ttc_close_at"
 # Security+ 2.0: the opener's backup battery
 CONF_BATTERY_STATE = "battery_state"
 BatteryState = ratgdo_ns.enum("BatteryState", is_class=True)
-BATTERY_STATE_PUBLISHER = cg.HubFunction(
-    "battery_state", cg.void, [(BatteryState, "state")]
-)
+BATTERY_STATE_PUBLISHER = ObservingPublisher("battery_state", BatteryState)
 state_bytes = ratgdo_ns.state_bytes
 publish_state_unknown = ratgdo_ns.publish_state_unknown
-# Each state shown by name: its publisher, its labels and its name in the config dump. The type is
-# also the name of the hub's observable
+# Each state shown by name: its publisher, its labels and its name in the config dump
 STATE_SENSORS = {
     "ttc_state": (TTC_STATE_PUBLISHER, ratgdo_ns.TtcStateLabels, "TTC State"),
     CONF_BATTERY_STATE: (
@@ -90,7 +87,6 @@ async def to_code(config: ConfigType) -> None:
         TTC_COUNTDOWN_PUBLISHER.add(
             hub, publish_ttc_close_at(sensor, TTC_COUNTDOWN_PUBLISHER.param("value"))
         )
-        observe("ttc_countdown")
         add_entity_dump(
             hub, text_sensor.text_sensor_ns.log_text_sensor, "Auto Close At", var
         )
@@ -108,5 +104,4 @@ async def to_code(config: ConfigType) -> None:
     )
     # Unknown at boot; the first report still publishes, the change tracker starts unset
     ENTITY_SETUP.add(hub, publish_state_unknown.template(labels)(sensor))
-    observe(config[CONF_TYPE])
     add_entity_dump(hub, text_sensor.text_sensor_ns.log_text_sensor, name, var)

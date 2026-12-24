@@ -21,7 +21,6 @@ from .. import (
     add_entity_dump,
     configured_types,
     is_distance_enabled,
-    observe,
     ratgdo_ns,
     unique_type_validator,
     validate_hub_is_secplusv2,
@@ -95,8 +94,6 @@ async def to_code(config: ConfigType) -> None:
         sel = parent_ref(var)
         TTC_LIMIT_PUBLISHER.add(hub, publish_ttc_limit_option(sel, hub, True))
         TTC_STATE_PUBLISHER.add(hub, publish_ttc_limit_option(sel, hub, False))
-        observe("ttc_limit")
-        observe("ttc_state")
         # ESPHome has no log_select() function; this is LOG_SELECT() without the icon
         add_entity_dump(hub, cg.esphome_ns.log_entity_header, "Auto Close Time", var)
         return
