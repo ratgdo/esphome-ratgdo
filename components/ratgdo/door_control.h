@@ -119,7 +119,7 @@ protected:
     void arm_pending_expiry_();
     inline void ESPHOME_ALWAYS_INLINE pending_expired_();
     void door_sent_(DoorAction action, bool pressed = true);
-    void stop_then_(DoorPending next);
+    void stop_then_(DoorPending next, bool asked = false);
     // Drops what waits behind a STOP, a move's timer and the direction to correct to
     inline void ESPHOME_ALWAYS_INLINE drop_move_();
     // Calls off what ratgdo had planned and sends nothing
