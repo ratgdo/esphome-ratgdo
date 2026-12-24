@@ -828,6 +828,7 @@ void FakeProtocol::door_action(DoorAction action) {
 namespace esphome::ratgdo {
 using namespace scheduler_ids;
 }
+#include "beam_rule.h"
 #include "door_control_impl.h"
 #define RATGDO_DOOR_ENCODER_IMPL
 #include "door_encoder_impl.h"
@@ -951,6 +952,15 @@ int dc_timer_pending(FakeHost *h, const char *name) { return h->timer_pending(na
 
 // The log name of value in the ENUM or ENUM_SPARSE enum called type, or nullptr for a type not
 // listed here; DoorState names by value let Python read the enum order instead of copying it
+int dc_beam_rules_out(int action, int state, int came_down, int may_still_close, int own_stop, int next) {
+  using namespace esphome::ratgdo;
+  return beam_rules_out(static_cast<DoorAction>(action), {.state = static_cast<DoorState>(state),
+                                                          .came_down = came_down != 0,
+                                                          .may_still_close = may_still_close != 0,
+                                                          .own_stop = own_stop != 0,
+                                                          .next = static_cast<DoorPending>(next)});
+}
+
 const char *dc_enum_name(const char *type, int value) {
   using namespace esphome::ratgdo;
 #define DC_ENUM_NAME(T) \

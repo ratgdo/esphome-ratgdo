@@ -8,10 +8,10 @@ namespace esphome::ratgdo {
 // What the beam rule needs to know of the door as a press for it is about to go out
 struct DoorAtPress {
   DoorState state;              // or the way it has started to go before that shows it
-  bool came_down;               // stopped mid-travel, it went down last: the next press opens it
+  bool came_down;               // the last move was down: from STOPPED, the next press opens it
   bool may_still_close{false};  // it reads OPENING only because the opener is assumed to have reversed it
-  bool own_stop;                // the STOP is ratgdo's own, not the user's
-  DoorPending next;             // the command waiting behind the press
+  bool own_stop;                // known to be ratgdo's own STOP, like the one that ends a move to a position
+  DoorPending next;             // the command waiting behind the press: its STOP is ratgdo's own too
 };
 
 // With the beam blocked, whether a press may not go out: any that could close the door, and a STOP the user did
@@ -33,6 +33,7 @@ inline bool beam_rules_out(DoorAction action, const DoorAtPress &door) {
   if (door.state == DoorState::STOPPED && action == DoorAction::OPEN) {
     return !door.came_down;
   }
+  // Only a Toggle, for a door that may still close
   return action != DoorAction::TOGGLE || !door.may_still_close;
 }
 

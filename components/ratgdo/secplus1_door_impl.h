@@ -69,19 +69,19 @@ template<typename Host> void Secplus1Door<Host>::drop_sequence() {
   }
 }
 
-template<typename Host> bool Secplus1Door<Host>::press_allowed_() {
+template<typename Host> bool Secplus1Door<Host>::press_ruled_out_() {
   auto &door = *this->parent_();
   if (*door.obstruction_state != ObstructionState::OBSTRUCTED) {
-    return true;
+    return false;
   }
-  const bool allowed = !beam_rules_out(this->press_for_, {.state = door.effective_state_(),
-                                                          .came_down = this->moved_down_,
-                                                          .own_stop = this->correcting_,
-                                                          .next = door.door_pending_});
-  if (!allowed) {
+  const bool ruled_out = beam_rules_out(this->press_for_, {.state = door.effective_state_(),
+                                                           .came_down = this->moved_down_,
+                                                           .own_stop = this->correcting_,
+                                                           .next = door.door_pending_});
+  if (ruled_out) {
     ESP_LOGW(TAG, "Beam blocked, %s press not sent", LOG_STR_ARG(DoorAction_to_string(this->press_for_)));
   }
-  return allowed;
+  return ruled_out;
 }
 
 template<typename Host> void Secplus1Door<Host>::wait_for_answer_(DoorAction action) {
@@ -452,7 +452,7 @@ template<typename Host> void Secplus1Door<Host>::panel_seen_() {
 
 template<typename Host> bool Secplus1Door<Host>::take_cancelled(CommandType cmd) {
   if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
-    if (this->door_press_ == QueuedPress::QUEUED && !this->press_allowed_()) {
+    if (this->door_press_ == QueuedPress::QUEUED && this->press_ruled_out_()) {
       this->give_up_press_();
     }
     if (this->door_press_ == QueuedPress::CANCELLED) {
