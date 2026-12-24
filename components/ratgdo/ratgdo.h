@@ -417,7 +417,7 @@ class RATGDOComponent : public Component,
 #endif
   InternalGPIOPin *input_obst_pin_{nullptr};  // null with input_obst_pin: none
 #ifdef RATGDO_USE_ON_SYNC_FAILED
-  void (*on_sync_failed_)();  // null once it has run
+  void (*on_sync_failed_)(){nullptr};  // null again once it has run
 #endif
 
   // 4-byte members
