@@ -35,6 +35,10 @@ ENUM_SPARSE(CommandType, uint8_t,
 // A press is even, and its release the next number
 inline constexpr bool is_release(CommandType cmd) { return static_cast<uint8_t>(cmd) & 1; }
 
+// The range read_command_() takes as the first byte of a packet
+static constexpr uint8_t FIRST_COMMAND_BYTE = static_cast<uint8_t>(CommandType::TOGGLE_DOOR_PRESS);
+static constexpr uint8_t LAST_COMMAND_BYTE = static_cast<uint8_t>(CommandType::QUERY_OTHER_STATUS);
+
 struct RxCommand {
   CommandType req{CommandType::UNKNOWN};
   uint8_t resp{0};
@@ -67,9 +71,14 @@ inline constexpr WallPanelEmulationState EMULATION_AT_BOOT = EMULATE_WALL_PANEL 
 static const uint8_t SECPLUS1_STATES[] PROGMEM = {0x35, 0x35, 0x35, 0x35, 0x33, 0x33, 0x53, 0x53, 0x38,
                                                   0x3A, 0x3A, 0x3A, 0x39, 0x38, 0x3A, 0x38, 0x3A, 0x39};
 static constexpr size_t SECPLUS1_POLLS_START = 15;
+static constexpr uint32_t EMULATION_SLOT_MS = 250;  // between two of them
+
+// How long ratgdo looks for a wall panel before it emulates one, checking every PANEL_CHECK_MS
+static constexpr uint32_t PANEL_SEARCH_MS = 35000;
+static constexpr uint32_t PANEL_CHECK_MS = 2000;
 
 // A wall panel can start polling after emulation began. This many polls that ratgdo did not send, within
-// LATE_PANEL_WINDOW slots of 250 ms, end the emulation; a panel sends about 12 in that time
+// LATE_PANEL_WINDOW slots of EMULATION_SLOT_MS, end the emulation; a panel sends about 12 in that time
 static constexpr uint8_t LATE_PANEL_POLLS = 5;
 static constexpr uint8_t LATE_PANEL_WINDOW = 12;
 static_assert(LATE_PANEL_POLLS < 16 && LATE_PANEL_WINDOW <= 16, "both are counted in 4 bits");
@@ -77,6 +86,12 @@ static_assert(LATE_PANEL_POLLS < 16 && LATE_PANEL_WINDOW <= 16, "both are counte
 // Longer than the slowest doors take to travel (about 90 s): door_moving expires after it
 // without a status showing the door at rest (#723)
 static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
+
+// The door status is asked for this long after a door press is queued: after its release, when the
+// press goes out at once
+static constexpr uint32_t STATUS_AFTER_PRESS_MS = 600;
+// With a panel that polls with 0x37, ratgdo asks for the door status this often while the door is at rest
+static constexpr uint32_t STATUS_QUERY_INTERVAL_MS = 10000;
 
 // Releases Secplus1Transmit::enqueue_command_pair_() queues after a light press, this far apart (the
 // first this long after the press)
@@ -143,8 +158,6 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   template<typename Door> static void restored_at_boot(Door &, bool) {}
   // The beam is checked as the press goes out: press_allowed_()
   template<typename Door> static constexpr bool own_stop_ruled_out(Door &) { return false; }
-  // door_press_due() makes no toggle of a STOP at rest
-  template<typename Door> static constexpr bool stop_starts_door(Door &) { return false; }
   // The STOP was a toggle already: no other press to try
   template<typename Door> static constexpr bool turn_after_unanswered_stop(Door &, DoorPending) { return false; }
   template<typename Door> static void encoder_step(Door &, int16_t) {}

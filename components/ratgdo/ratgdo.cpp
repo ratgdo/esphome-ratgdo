@@ -26,6 +26,7 @@ LogLevel log_level = LOG_LEVEL_NORMAL;  // NOLINT(cppcoreguidelines-avoid-non-co
 
 ESPHOME_LOG_TAG(TAG, "ratgdo");
 static constexpr int SYNC_DELAY = 1000;
+static constexpr uint32_t MOTION_CLEAR_MS = 3000;  // the opener reports motion, not its end
 
 using namespace scheduler_ids;
 
@@ -169,7 +170,7 @@ void RATGDOComponent::received(const MotionState motion_state) {
   ESP_LOGD(TAG, "Motion: %s", LOG_STR_ARG(MotionState_to_string(motion_state)));
   this->motion_state = motion_state;
   if (motion_state == MotionState::DETECTED) {
-    this->set_timeout(TIMEOUT_CLEAR_MOTION, 3000, [this] { this->motion_state = MotionState::CLEAR; });
+    this->set_timeout(TIMEOUT_CLEAR_MOTION, MOTION_CLEAR_MS, [this] { this->motion_state = MotionState::CLEAR; });
     if (*this->light_state == LightState::OFF) {
       this->query_status();
     }
@@ -347,14 +348,9 @@ void RATGDOComponent::obstruction_loop() {
 
 void RATGDOComponent::sync() { this->protocol_.sync(); }
 
-void RATGDOComponent::light_on() {
-  this->light_state = LightState::ON;
-  this->protocol_.light_action(LightAction::ON);
-}
-
-void RATGDOComponent::light_off() {
-  this->light_state = LightState::OFF;
-  this->protocol_.light_action(LightAction::OFF);
+void RATGDOComponent::set_light(bool on) {
+  this->light_state = on ? LightState::ON : LightState::OFF;
+  this->protocol_.light_action(on ? LightAction::ON : LightAction::OFF);
 }
 
 void RATGDOComponent::light_toggle() {
@@ -365,14 +361,9 @@ void RATGDOComponent::light_toggle() {
 LightState RATGDOComponent::get_light_state() const { return *this->light_state; }
 
 // Lock functions
-void RATGDOComponent::lock() {
-  this->lock_state = LockState::LOCKED;
-  this->protocol_.lock_action(LockAction::LOCK);
-}
-
-void RATGDOComponent::unlock() {
-  this->lock_state = LockState::UNLOCKED;
-  this->protocol_.lock_action(LockAction::UNLOCK);
+void RATGDOComponent::set_lock(bool locked) {
+  this->lock_state = locked ? LockState::LOCKED : LockState::UNLOCKED;
+  this->protocol_.lock_action(locked ? LockAction::LOCK : LockAction::UNLOCK);
 }
 
 void RATGDOComponent::lock_toggle() {

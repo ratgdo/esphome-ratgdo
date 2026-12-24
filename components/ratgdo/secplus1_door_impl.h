@@ -253,7 +253,7 @@ template<typename Host> void Secplus1Door<Host>::toggle_door_(DoorAction action)
   }
   this->host_()->enqueue_transmit_(CommandType::TOGGLE_DOOR_PRESS);
   if (!this->host_()->flags_.is_0x37_panel) {
-    this->host_()->enqueue_transmit_(CommandType::QUERY_DOOR_STATUS, millis() + 600);
+    this->host_()->enqueue_transmit_(CommandType::QUERY_DOOR_STATUS, millis() + STATUS_AFTER_PRESS_MS);
   }
 }
 
@@ -325,7 +325,7 @@ template<typename Host> void Secplus1Door<Host>::door_status_received_(uint8_t r
     door_state = DoorState::UNKNOWN;
   }
 
-  if ((resp >= 0x30 && resp <= 0x3A) || door_state == DoorState::UNKNOWN) {
+  if ((resp >= FIRST_COMMAND_BYTE && resp <= LAST_COMMAND_BYTE) || door_state == DoorState::UNKNOWN) {
     ESP_LOG1(TAG, "Invalid door status: %02X", resp);
     return;
   }
@@ -385,7 +385,7 @@ template<typename Host> void Secplus1Door<Host>::door_status_received_(uint8_t r
 }
 
 // Restart the wall panel search: if neither the door nor the light state comes in from a wall
-// panel's polls and no panel starts up within 35 s, emulate one. Once a panel was seen nothing
+// panel's polls and no panel starts up within PANEL_SEARCH_MS, emulate one. Once a panel was seen nothing
 // emulates one until a restart: one that went silent has a wiring problem.
 // emulate_wall_panel "always" skips the search; "never" starts as if a panel was seen
 template<typename Host> void Secplus1Door<Host>::start_wall_panel_search() {
@@ -408,18 +408,19 @@ template<typename Host> void Secplus1Door<Host>::wall_panel_emulation_(size_t in
   if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::WAITING) {
 #ifdef RATGDO_FORCE_WALL_PANEL_EMULATION
     ESP_LOGD(TAG, "Forced wall panel emulation mode.");
-    // The first byte still waits for the next 2 s check, so the opener has settled after boot
+    // The first byte still waits for the next check, so the opener has settled after boot
     this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::RUNNING;
 #else
     ESP_LOGD(TAG, "Looking for security+ 1.0 wall panel...");
 
-    if (millis() - this->host_()->wall_panel_emulation_start_ > 35000) {
+    if (millis() - this->host_()->wall_panel_emulation_start_ > PANEL_SEARCH_MS) {
       ESP_LOGD(TAG, "No wall panel detected. Switching to emulation mode.");
       this->host_()->wall_panel_emulation_state_ = WallPanelEmulationState::RUNNING;
     }
 #endif
 
-    this->parent_()->set_timeout(TIMEOUT_WALL_PANEL_EMULATION, 2000, [this] { this->wall_panel_emulation_(); });
+    this->parent_()->set_timeout(TIMEOUT_WALL_PANEL_EMULATION, PANEL_CHECK_MS,
+                                 [this] { this->wall_panel_emulation_(); });
     return;
   } else if (this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
     if (this->late_panel_.window_slots-- == 0) {
@@ -435,7 +436,7 @@ template<typename Host> void Secplus1Door<Host>::wall_panel_emulation_(size_t in
         index = SECPLUS1_POLLS_START;
       }
     }
-    this->parent_()->set_timeout(TIMEOUT_WALL_PANEL_EMULATION, 250,
+    this->parent_()->set_timeout(TIMEOUT_WALL_PANEL_EMULATION, EMULATION_SLOT_MS,
                                  [this, index] { this->wall_panel_emulation_(index); });
   }
 }
@@ -516,7 +517,8 @@ template<typename Host> void Secplus1Door<Host>::handle_command_(const RxCommand
     }
 #endif
   }
-  if (cmd.req == CommandType::TOGGLE_DOOR_RELEASE || cmd.resp == 0x31) {
+  if (cmd.req == CommandType::TOGGLE_DOOR_RELEASE ||
+      cmd.resp == static_cast<uint8_t>(CommandType::TOGGLE_DOOR_RELEASE)) {
     if (!own && this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::WAITING) {
       this->panel_seen_();  // it is starting
     }
@@ -538,7 +540,8 @@ template<typename Host> void Secplus1Door<Host>::handle_command_(const RxCommand
       auto cmd = this->host_()->settle_front_();
       if (cmd && cmd.value() == CommandType::TOGGLE_LOCK_PRESS) {
         this->host_()->do_transmit_if_pending_();
-      } else if (this->host_()->flags_.door_moving || (millis() - this->host_()->last_status_query_ > 10000)) {
+      } else if (this->host_()->flags_.door_moving ||
+                 (millis() - this->host_()->last_status_query_ > STATUS_QUERY_INTERVAL_MS)) {
         // inject door status request
         this->send_byte(static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS));
         this->host_()->last_status_query_ = millis();

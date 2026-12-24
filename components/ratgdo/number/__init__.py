@@ -16,10 +16,28 @@ DEPENDENCIES = ["ratgdo"]
 RATGDONumber = ratgdo_ns.class_("RATGDONumber", number.Number, cg.Component)
 NumberType = ratgdo_ns.enum("NumberType")
 
+# As in ratgdo_number.cpp and ratgdo_state.h: every client ID is a multiple of the step plus the base
+CLIENT_ID_BASE = 0x539
+CLIENT_ID_STEP = 0x1000
+CLIENT_ID_MAX = (
+    0x7FF * CLIENT_ID_STEP + CLIENT_ID_BASE
+)  # a float holds all of them exactly
+ROLLING_CODE_MAX = 0xFFFFFFF  # 28 bits, ROLLING_CODE_MASK in secplus2.h
+
 # Each type's enum value and range as (min, max, step)
 NUMBER_TYPES = {
-    "client_id": (NumberType.RATGDO_CLIENT_ID, 0x539, 0x7FF539, 0x1000),
-    "rolling_code_counter": (NumberType.RATGDO_ROLLING_CODE_COUNTER, 0, 0xFFFFFFF, 1),
+    "client_id": (
+        NumberType.RATGDO_CLIENT_ID,
+        CLIENT_ID_BASE,
+        CLIENT_ID_MAX,
+        CLIENT_ID_STEP,
+    ),
+    "rolling_code_counter": (
+        NumberType.RATGDO_ROLLING_CODE_COUNTER,
+        0,
+        ROLLING_CODE_MAX,
+        1,
+    ),
     "opening_duration": (NumberType.RATGDO_OPENING_DURATION, 0.0, 180.0, 0.1),
     "closing_duration": (NumberType.RATGDO_CLOSING_DURATION, 0.0, 180.0, 0.1),
     "closing_delay": (NumberType.RATGDO_CLOSING_DELAY, 0.0, 60.0, 1),

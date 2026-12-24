@@ -16,15 +16,6 @@ class CommandQueue {
   // Commands other than the door's: fits a clear of all paired devices (10) or a boot sync (7)
   static constexpr uint8_t SIZE = 10;
 
-  enum class Kind : uint8_t {
-    // Asks for a value; asking twice in a row changes nothing, so a repeat is dropped. Whether
-    // it counts toward the sync is Secplus2Door::is_sync_probe
-    QUERY,
-    ABSOLUTE,  // a door, light or lock command that names the state it wants, or ratgdo's TTC answer
-    OTHER,     // a toggle among them, which a newer command does not undo
-  };
-  static Kind kind_of(const Command &cmd);
-
   // Room for commands other than the door's
   size_t room() const { return SIZE - this->count_; }
 
@@ -52,6 +43,14 @@ class CommandQueue {
   void remove(CommandType type);
 
  protected:
+  // What add() does with a command when one like it is already queued. Not asked of the door's
+  enum class WhenQueued : uint8_t {
+    DROP_REPEAT,  // a query: asking twice in a row changes nothing
+    REPLACE,      // a light or lock command that names the state it wants, or ratgdo's TTC answer
+    KEEP_BOTH,    // the rest, a toggle among them: it adds to what is queued
+  };
+  static WhenQueued when_queued(const Command &cmd);
+
   void erase_at_(uint8_t i);
   DoorAction drop_door_() {
     if (!this->has_door()) {
