@@ -133,6 +133,7 @@ enum : uint32_t {
   DEFER_OBSTRUCTION_STATE,
   DEFER_MOTOR_STATE,
   DEFER_BUTTON_STATE,
+  DEFER_LIGHT_BUTTON_STATE,
   DEFER_MOTION_STATE,
   DEFER_LEARN_STATE,
   DEFER_BATTERY_STATE,
@@ -145,6 +146,7 @@ enum : uint32_t {
   TIMEOUT_DOOR_ACTION,
   TIMEOUT_MOVE_TO_POSITION,
   TIMEOUT_CLEAR_MOTION,
+  TIMEOUT_LIGHT_BUTTON_RELEASE,
   // Secplus1's door state callbacks (scheduler owner ratgdo_)
   TIMEOUT_DOOR_STATE_EXPIRY,
   TIMEOUT_PRESENCE_DETECT_WINDOW,
@@ -240,6 +242,7 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, p
   SingleObservable<ObstructionState, RATGDO_OBSTRUCTION_STATE_OBSERVED> obstruction_state{ObstructionState::UNKNOWN};
   SingleObservable<MotorState, RATGDO_MOTOR_STATE_OBSERVED> motor_state{MotorState::UNKNOWN};
   SingleObservable<ButtonState, RATGDO_BUTTON_STATE_OBSERVED> button_state{ButtonState::UNKNOWN};
+  SingleObservable<ButtonState, RATGDO_LIGHT_BUTTON_STATE_OBSERVED> light_button_state{ButtonState::UNKNOWN};
   SingleObservable<MotionState, RATGDO_MOTION_STATE_OBSERVED> motion_state{MotionState::UNKNOWN};
   SingleObservable<LearnState, RATGDO_LEARN_STATE_OBSERVED> learn_state{LearnState::UNKNOWN};
   SingleObservable<TtcState, RATGDO_TTC_STATE_OBSERVED> ttc_state{TtcState::TTC_UNKNOWN};
@@ -321,6 +324,9 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, p
   }
   void set_button_publisher(void (*fn)(ButtonState)) {
     this->subscribe_deferred_(this->button_state, scheduler_ids::DEFER_BUTTON_STATE, fn);
+  }
+  void set_light_button_publisher(void (*fn)(ButtonState)) {
+    this->subscribe_deferred_(this->light_button_state, scheduler_ids::DEFER_LIGHT_BUTTON_STATE, fn);
   }
 #ifdef RATGDO_USE_VEHICLE_SENSORS
   void set_vehicle_detected_publisher(void (*fn)(VehicleDetectedState)) {

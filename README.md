@@ -92,6 +92,7 @@ On a v2.0 board with an ESP8266, some wall panels [lose their clock or pairing](
 | Lock remotes | ✓ | ✓ | |
 | Motion | ✓ | ✓ | |
 | Wall button | ✓ | ✓ | ✓ |
+| Wall control's light button | ✓ | | |
 | Auto close | ✓ | | |
 | Learn mode, paired devices | ✓ | | |
 | Openings counter, motor | ✓ | | |

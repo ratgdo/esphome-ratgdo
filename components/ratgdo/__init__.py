@@ -95,6 +95,7 @@ OPTIONAL_OBSERVABLES = (
     "obstruction_state",
     "motor_state",
     "button_state",
+    "light_button_state",
     "motion_state",
     "learn_state",
     "ttc_state",
