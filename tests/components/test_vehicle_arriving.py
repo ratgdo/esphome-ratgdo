@@ -140,8 +140,8 @@ def test_one_function_takes_the_door_state(
         HUB + COVER + ENTITIES.format(binary_sensor_type=binary_sensor_type),
     )
     assert main.count("->set_door_state_publisher(") == 1
-    assert main.count("door->on_door_state(state);") == 1
-    assert main.count("->door_changed(state);") == vehicle_calls
+    assert main.count("::door->on_door_state(") == 1
+    assert main.count("->door_changed(") == vehicle_calls
     assert defines()["RATGDO_DOOR_STATE_OBSERVED"] == "1"
 
 
