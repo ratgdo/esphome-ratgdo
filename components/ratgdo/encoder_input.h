@@ -11,7 +11,7 @@ namespace esphome::ratgdo {
 
 // The door encoder's two pins: an interrupt on every edge turns them into steps, which loop() takes
 // every DRAIN_MS. What the steps mean is EncoderTracker's (encoder_tracker.h). Held by value in
-// RATGDOComponent
+// HubEncoder (hub_encoder.h)
 class EncoderInput {
  public:
   void set_pin_a(InternalGPIOPin *pin) { this->pin_a_ = pin; }
