@@ -1,5 +1,4 @@
-"""Tests for the validation of the Security+ 2.0 only entities: auto close, the battery,
-the light button and a refused close."""
+"""Tests for the validation of the entities only Security+ 2.0 has."""
 
 from collections.abc import Callable
 

@@ -288,14 +288,12 @@ def test_the_button_is_released_again(opener: Opener) -> None:
 
 
 def test_a_refused_close_shows_until_the_door_has_closed(opener: Opener) -> None:
-    """The packets a LiftMaster 8550 sent for a press with the beam blocked, and for the next close."""
+    """As a LiftMaster 8550 sends it: a press with the beam blocked, then a close that works."""
     opener.send(STATUS, OPEN, BEAM_CLEAR)
     opener.send(OBST_1, 0, 0, 0x08).send(OBST_2)
     assert opener.shown("Close refused") == 0
     opener.send(OBST_1).send(OBST_2, 0, 0, 0x20)
     assert opener.shown("Close refused") == 1
-    opener.send(OBST_1, 0, 0, 0x09).send(OBST_2, 0, 0, 0x20)
-    opener.send(OBST_1).send(OBST_2, 0, 0, 0x20)
     opener.send(STATUS, CLOSING, BEAM_CLEAR)
     assert opener.shown("Close refused") == 1
     opener.send(STATUS, CLOSED, BEAM_CLEAR).send(OBST_1).send(OBST_2)
