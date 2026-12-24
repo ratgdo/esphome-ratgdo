@@ -11,9 +11,16 @@
 
 extern "C" {
 
-void fw_setup() {
+// False when the library was set up before: its globals are then not those of a power-up
+bool fw_setup() {
+  static bool done = false;
+  if (done) {
+    return false;
+  }
+  done = true;
   esphome::host::setup_preferences();
   setup();
+  return true;
 }
 
 // Runs the main loop for ms of simulated time, and returns how long it was: the last pass can end later
@@ -36,17 +43,22 @@ bool fw_state(const char *name, float *value) {
     }
     return false;
   };
-  bool found = false;
 #ifdef USE_BINARY_SENSOR
-  found = found || find(esphome::App.get_binary_sensors());
+  if (find(esphome::App.get_binary_sensors())) {
+    return true;
+  }
 #endif
 #ifdef USE_SENSOR
-  found = found || find(esphome::App.get_sensors());
+  if (find(esphome::App.get_sensors())) {
+    return true;
+  }
 #endif
 #ifdef USE_NUMBER
-  found = found || find(esphome::App.get_numbers());
+  if (find(esphome::App.get_numbers())) {
+    return true;
+  }
 #endif
-  return found;
+  return false;
 }
 
 // Bytes from the opener

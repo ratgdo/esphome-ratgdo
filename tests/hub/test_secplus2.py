@@ -3,14 +3,28 @@ client ID and rolling code of what ratgdo sends."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 import ctypes
 from pathlib import Path
 from typing import NamedTuple
 
 import pytest
 
-from .firmware import boot, build_firmware, sent, state
+from tests.door_control.door import (
+    BATTERY_STATUS,
+    DOOR_ACTION,
+    GET_OPENINGS,
+    GET_PAIRED_DEVICES,
+    GET_STATUS,
+    LIGHT,
+    OBST_1,
+    TTC_COUNTDOWN,
+    TTC_GET_STATE,
+    TTC_LIMIT,
+    TTC_STATE,
+)
+
+from .firmware import SAVED_MS, boot, build_firmware, sent, state
 
 DRIVER = Path(__file__).resolve().parent / "secplus2.cpp"
 
@@ -50,7 +64,6 @@ PACKET_LENGTH = 19
 OPENER_ID = 0x12345678
 SYNC_MS = 5000
 SYNC_TIMEOUT_MS = 30_000
-SAVED_MS = 60_000
 
 
 class Packet(NamedTuple):
@@ -60,25 +73,25 @@ class Packet(NamedTuple):
     byte2: int = 0
 
 
-GET_STATUS, STATUS = 0x080, 0x081
-OBST_1 = 0x084
-BATTERY_STATUS = 0x09D
-LEARN, DOOR_ACTION, LIGHT = 0x181, 0x280, 0x281
+# The packets only the opener sends that door.py does not have
+STATUS = 0x081
 MOTOR_ON, MOTION = 0x284, 0x285
-GET_PAIRED, PAIRED = 0x307, 0x308
-TTC_LIMIT = 0x401
-GET_OPENINGS, OPENINGS = 0x48B, 0x48C
+PAIRED = 0x308
+OPENINGS = 0x48C
 
 OPEN, CLOSED, OPENING = 1, 2, 4
 FULL = 8  # the battery
+COUNTING = 2  # the auto close
 BEAM_CLEAR = 0x40  # byte1 of a STATUS
+LIGHT_ON, LEARNING = 0b10, 0b100000  # byte2 of a STATUS
 CLOSED_STATUS = Packet(STATUS, CLOSED, BEAM_CLEAR, 0)
 
 ANSWERS = {
     Packet(GET_STATUS): CLOSED_STATUS,
     Packet(GET_OPENINGS): Packet(OPENINGS, 0, 0x01, 0x02),
     **{
-        Packet(GET_PAIRED, kind): Packet(PAIRED, kind, 0, 5 - kind) for kind in range(5)
+        Packet(GET_PAIRED_DEVICES, kind): Packet(PAIRED, kind, 0, 5 - kind)
+        for kind in range(5)
     },
 }
 
@@ -134,9 +147,9 @@ class Opener:
         self.received.append(packet)
         self.rolling_codes.append(rolling.value)
         self.client_ids.append(fixed.value & 0xFFFFFFFF)
-        answer = [self.wire(self.answers[packet])] if packet in self.answers else []
-        for data in answer:
-            self.firmware.fw_receive(data, len(data))
+        if packet in self.answers:
+            answer = self.wire(self.answers[packet])
+            self.firmware.fw_receive(answer, len(answer))
 
     def wait(self, ms: int) -> Opener:
         while ms > 0:
@@ -156,20 +169,21 @@ def library(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture
-def start(library: Path, tmp_path: Path) -> Iterator[Callable[..., Opener]]:
-    with boot(library, tmp_path) as firmware:
-        yield lambda answers: Opener(firmware, answers)
+def firmware(library: Path, tmp_path: Path) -> Iterator[ctypes.CDLL]:
+    with boot(library, tmp_path) as booted:
+        yield booted
 
 
 @pytest.fixture
-def opener(start: Callable[..., Opener]) -> Opener:
+def opener(firmware: ctypes.CDLL) -> Opener:
     """An opener that answered everything asked after boot."""
-    return start(ANSWERS).wait(SYNC_MS)
+    return Opener(firmware, ANSWERS).wait(SYNC_MS)
 
 
 def test_the_sync_fills_every_value(opener: Opener) -> None:
     assert opener.firmware.door_state() == CLOSED
     assert opener.shown("Openings") == 0x0102
+    assert TTC_GET_STATE in {packet.command for packet in opener.received}
     names = ("Paired", "Remotes", "Keypads", "Wall controls", "Accessories")
     assert [opener.shown(name) for name in names] == [5, 4, 3, 2, 1]
 
@@ -182,11 +196,13 @@ def test_nothing_more_is_asked_once_synced(opener: Opener) -> None:
 
 
 def test_the_sync_fails_after_30_seconds_without_an_answer(
-    start: Callable[..., Opener],
+    firmware: ctypes.CDLL,
 ) -> None:
-    opener = start({}).wait(SYNC_TIMEOUT_MS)
+    opener = Opener(firmware, {}).wait(SYNC_TIMEOUT_MS)
     assert opener.shown("Sync failed") is None
     assert set(opener.received) >= set(ANSWERS)
+    # Every 0.75 s at first, then the wait grows by half after every third try
+    assert opener.received.count(Packet(GET_STATUS)) == 15
     opener.wait(SYNC_TIMEOUT_MS // 2)
     assert opener.shown("Sync failed") == 1
 
@@ -197,6 +213,7 @@ def test_the_sync_fails_after_30_seconds_without_an_answer(
         ((MOTION,), "Motion", 1),
         ((MOTOR_ON,), "Motor", 1),
         ((DOOR_ACTION, 0, 1), "Button", 1),
+        ((DOOR_ACTION, 0, 3), "Button", 1),  # only the lowest bit is the button
         ((OBST_1, 0, 0, 0x09), "Obstruction", 1),
         ((OPENINGS, 0, 0x12, 0x34), "Openings", 0x1234),
         ((PAIRED, 0, 0, 9), "Paired", 9),
@@ -225,11 +242,23 @@ def test_a_status_holds_door_light_lock_and_beam(opener: Opener) -> None:
     assert opener.shown("Obstruction") == 1
 
 
-@pytest.mark.parametrize(("action", "light"), [(0, 0), (1, 1), (2, 1)])
-def test_a_light_command_of_a_wall_control_shows_at_once(
-    opener: Opener, action: int, light: int
+def test_openings_not_asked_for_count_only_once_the_number_is_known(
+    firmware: ctypes.CDLL,
 ) -> None:
-    opener.send(LIGHT, action)
+    opener = Opener(firmware, {}).wait(SYNC_MS).send(OPENINGS, 1, 0, 7)
+    assert opener.shown("Openings") != 7
+    opener.send(OPENINGS, 0, 0, 7).send(OPENINGS, 1, 0, 8)
+    assert opener.shown("Openings") == 8
+
+
+@pytest.mark.parametrize(
+    ("before", "action", "light"),
+    [(LIGHT_ON, 0, 0), (0, 1, 1), (LIGHT_ON, 2, 0), (0, 2, 1)],
+)
+def test_a_light_command_of_a_wall_control_shows_at_once(
+    opener: Opener, before: int, action: int, light: int
+) -> None:
+    opener.send(STATUS, CLOSED, BEAM_CLEAR, before).send(LIGHT, action)
     assert opener.firmware.light_state() == light
 
 
@@ -245,6 +274,39 @@ def test_motion_clears_after_3_seconds(opener: Opener) -> None:
     assert opener.shown("Motion") == 0
 
 
+def test_motion_with_the_light_off_asks_whether_it_came_on(opener: Opener) -> None:
+    opener.received.clear()
+    opener.send(MOTION).wait(1000)
+    assert Packet(GET_STATUS) in opener.received
+
+
+def test_motion_with_the_light_on_asks_for_nothing(opener: Opener) -> None:
+    opener.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON).received.clear()
+    opener.send(MOTION).wait(1000)
+    assert Packet(GET_STATUS) not in opener.received
+
+
+def test_the_motor_starting_with_the_door_still_asks_for_the_status(
+    opener: Opener,
+) -> None:
+    opener.received.clear()
+    opener.send(MOTOR_ON).wait(SYNC_MS)
+    assert Packet(GET_STATUS) in opener.received
+
+
+def test_the_end_of_learning_asks_for_the_paired_devices(opener: Opener) -> None:
+    opener.send(STATUS, CLOSED, BEAM_CLEAR, LEARNING).received.clear()
+    opener.send(*CLOSED_STATUS).wait(SYNC_MS)
+    kinds = {p.nibble for p in opener.received if p.command == GET_PAIRED_DEVICES}
+    assert kinds == {0, 1, 2, 3, 4}
+
+
+def test_the_auto_close_state_and_countdown_show(opener: Opener) -> None:
+    opener.send(TTC_STATE, 0, COUNTING).send(TTC_COUNTDOWN, 0, 0x01, 0x04)
+    assert opener.firmware.ttc_state() == COUNTING
+    assert opener.firmware.ttc_countdown() == 0x0104
+
+
 def test_a_packet_with_ratgdos_own_id_is_ignored(opener: Opener) -> None:
     opener.send(STATUS, OPEN, BEAM_CLEAR, sender=opener.client_ids[0])
     assert opener.firmware.door_state() == CLOSED
@@ -252,8 +314,8 @@ def test_a_packet_with_ratgdos_own_id_is_ignored(opener: Opener) -> None:
 
 def test_a_broken_packet_is_dropped_and_the_next_one_read(opener: Opener) -> None:
     wire = opener.wire(Packet(STATUS, OPEN, BEAM_CLEAR))
-    # Both bits of a symbol pair flipped in every byte after the sync sequence
-    opener.send_bytes(wire[:3] + bytes(byte ^ 0xFF for byte in wire[3:]))
+    # One bit wrong: still a STATUS with an open door, but the parity does not fit
+    opener.send_bytes(wire[:8] + bytes([wire[8] ^ 1]) + wire[9:])
     assert opener.firmware.door_state() == CLOSED
     opener.send_bytes(wire)
     assert opener.firmware.door_state() == OPEN
@@ -271,6 +333,13 @@ def test_the_status_is_asked_for_after_6_minutes_without_one(opener: Opener) -> 
     assert Packet(GET_STATUS) not in opener.received
     opener.wait(3 * 60_000)
     assert Packet(GET_STATUS) in opener.received
+
+
+def test_the_status_is_asked_for_again_only_6_minutes_later(opener: Opener) -> None:
+    opener.received.clear()
+    opener.answers = {}
+    opener.wait(10 * 60_000)
+    assert opener.received.count(Packet(GET_STATUS)) == 1
 
 
 def test_the_status_is_not_asked_for_while_reports_come(opener: Opener) -> None:
@@ -297,6 +366,16 @@ def test_packets_carry_the_client_id_shown(opener: Opener) -> None:
         opener.shown("Client ID")
     }
     assert opener.client_ids[0] & 0xFFF == 0x539
+
+
+def test_each_board_picks_a_client_id_of_its_own(library: Path, tmp_path: Path) -> None:
+    client_ids = set()
+    for board in ("a", "b", "c", "d"):  # two alike are possible, all four are not
+        saved = tmp_path / board
+        saved.mkdir()
+        with boot(library, saved) as firmware:
+            client_ids.add(state(firmware, "Client ID"))
+    assert len(client_ids) > 1
 
 
 def test_a_client_id_off_the_steps_is_rounded_up(opener: Opener) -> None:

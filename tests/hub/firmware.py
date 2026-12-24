@@ -7,18 +7,19 @@ components/ are the tests' own.
 
 from __future__ import annotations
 
+import _ctypes
 from collections.abc import Iterator
 import contextlib
 import ctypes
+import json
 import math
 import os
 from pathlib import Path
-import re
-import shutil
 import subprocess
 import sys
 import tempfile
 
+from esphome.git import run_git_command
 import pytest
 
 from tests.host_build import (
@@ -49,13 +50,15 @@ external_components:
 REPLACED = ("components/host/hal.cpp", "components/host/core.cpp", "wake/wake_host.cpp")
 
 
-def generate(yaml: str, out: Path) -> Path:
-    """Have ESPHome write the C++ for BASE_YAML plus yaml; return its source folder."""
+def generate(yaml: str, out: Path) -> tuple[Path, list[str], list[str]]:
+    """Have ESPHome write the C++ for BASE_YAML plus yaml; return its source folder, the build flags
+    and the repositories of the libraries."""
     config = out / "test.yaml"
     config.write_text(BASE_YAML + yaml)
     data = out / ".esphome"
+    needs = out / "needs.json"
     result = subprocess.run(
-        [sys.executable, "-m", "esphome", "compile", "--only-generate", str(config)],
+        [sys.executable, str(HERE / "generate.py"), str(config), str(needs)],
         capture_output=True,
         text=True,
         check=False,
@@ -65,63 +68,59 @@ def generate(yaml: str, out: Path) -> Path:
         raise RuntimeError(
             f"generating the code failed:\n{result.stdout}{result.stderr}"
         )
-    return data / "build" / "test" / "src"
+    build = json.loads(needs.read_text())
+    return data / "build" / "test" / "src", build["flags"], build["libraries"]
 
 
-def secplus_library() -> Path:
-    """The library that codes the Security+ 2.0 packets, at the commit the component uses. Fetched
-    once; pytest's cache folder is a place git ignores."""
-    url, commit = re.search(
-        r'"(https://github.com/ratgdo/secplus)#(\w+)"',
-        (COMPONENT / "__init__.py").read_text(),
-    ).groups()
-    library = COMPONENT.parents[1] / ".pytest_cache" / f"secplus-{commit}"
+def fetch_library(repository: str) -> Path:
+    """The sources of a library, given as url#commit. Fetched once, into pytest's cache folder, which
+    git ignores."""
+    url, commit = repository.split("#")
+    library = COMPONENT.parents[1] / ".pytest_cache" / f"{Path(url).name}-{commit}"
     if not library.exists():
         library.parent.mkdir(exist_ok=True)
-        fetched = Path(tempfile.mkdtemp(dir=library.parent))
-        for args in (
-            ["init", "-q"],
-            ["fetch", "-q", "--depth", "1", url, commit],
-            ["checkout", "-q", "FETCH_HEAD"],
-        ):
-            subprocess.run(["git", *args], cwd=fetched, check=True)
-        # Whole or not at all, also with several test processes
-        with contextlib.suppress(OSError):
-            fetched.rename(library)
+        with tempfile.TemporaryDirectory(dir=library.parent) as folder:
+            fetched = Path(folder) / "library"
+            fetched.mkdir()
+            run_git_command(["git", "init", "-q"], cwd=fetched)
+            run_git_command(
+                ["git", "fetch", "-q", "--depth", "1", url, commit],
+                cwd=fetched,
+                network=True,
+            )
+            run_git_command(["git", "checkout", "-q", "FETCH_HEAD"], cwd=fetched)
+            try:
+                fetched.rename(library)
+            except OSError:
+                if not library.exists():  # else another test process was first
+                    raise
     return library / "src"
 
 
 def build_firmware(yaml: str, driver: Path, out: Path) -> Path:
-    """Compile the firmware with driver, the test's own C++ source, into a shared library. The yaml
-    names the hub's protocol."""
+    """Compile the firmware with driver, the test's own C++ source, into a shared library."""
     require_compiler()
-    protocol = re.search(r"^  protocol: (\w+)$", yaml, re.MULTILINE)[1].upper()
-    src = generate(yaml, out)
-    for copy in (src / "esphome" / "components" / "ratgdo").rglob("*.*"):
+    src, flags, repositories = generate(yaml, out)
+    component = src / "esphome" / "components" / "ratgdo"
+    for copy in component.rglob("*.*"):
         if copy.suffix in (".h", ".cpp"):
-            relative = copy.relative_to(src / "esphome" / "components" / "ratgdo")
-            copy_source(COMPONENT / relative, copy)
-    copy_source(
-        HERE / "ratgdo_uart.h",
-        src / "esphome" / "components" / "ratgdo" / "ratgdo_uart.h",
-    )
-    includes = [src, HERE]
+            copy_source(COMPONENT / copy.relative_to(component), copy)
+    copy_source(HERE / "ratgdo_uart.h", component / "ratgdo_uart.h")
+    libraries = [fetch_library(repository) for repository in repositories]
     sources = [
         path
         for path in src.rglob("*.cpp")
         if path != src / "main.cpp" and not path.as_posix().endswith(REPLACED)
     ]
-    if protocol == "SECPLUSV2":
-        includes.append(secplus_library())
-        sources.append(includes[-1] / "secplus.c")
     objects = build_objects(
         out / "objects",
+        [*flags, *(f"-I{path}" for path in (src, HERE, *libraries))],
         [
-            "-DUSE_HOST",
-            f"-DPROTOCOL_{protocol}",
-            *(f"-I{path}" for path in includes),
+            *sources,
+            *(source for library in libraries for source in library.glob("*.c")),
+            HERE / "clock.cpp",
+            driver,
         ],
-        [*sources, HERE / "clock.cpp", driver],
     )
     return build_library(out / "firmware.so", [str(path) for path in objects])
 
@@ -129,22 +128,32 @@ def build_firmware(yaml: str, driver: Path, out: Path) -> Path:
 @contextlib.contextmanager
 def boot(library: Path, saved: Path) -> Iterator[ctypes.CDLL]:
     """Start the firmware as after a power-up, with what an earlier start saved to the folder saved.
-    The generated code keeps its state in globals, so each start loads a copy of the library of its
-    own: the loader returns the one it has for a path it knows."""
-    copy = Path(tempfile.mkdtemp(dir=saved)) / library.name
-    shutil.copyfile(library, copy)
+    The generated code keeps its state in globals, so the library is unloaded at the end: nothing may
+    call the firmware after that."""
     with pytest.MonkeyPatch.context() as env:
         env.setenv("ESPHOME_PREFDIR", str(saved))
-        firmware = ctypes.CDLL(str(copy))
-        firmware.fw_run.argtypes = [ctypes.c_uint32]
-        firmware.fw_run.restype = ctypes.c_uint32
-        firmware.fw_state.argtypes = [ctypes.c_char_p, ctypes.POINTER(ctypes.c_float)]
-        firmware.fw_state.restype = ctypes.c_bool
-        firmware.fw_receive.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
-        firmware.fw_sent.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
-        firmware.fw_sent.restype = ctypes.c_size_t
-        firmware.fw_setup()
-        yield firmware
+        firmware = ctypes.CDLL(str(library))
+        try:
+            firmware.fw_run.argtypes = [ctypes.c_uint32]
+            firmware.fw_run.restype = ctypes.c_uint32
+            firmware.fw_state.argtypes = [
+                ctypes.c_char_p,
+                ctypes.POINTER(ctypes.c_float),
+            ]
+            firmware.fw_state.restype = ctypes.c_bool
+            firmware.fw_receive.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+            firmware.fw_sent.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+            firmware.fw_sent.restype = ctypes.c_size_t
+            firmware.fw_setup.restype = ctypes.c_bool
+            if not firmware.fw_setup():
+                raise RuntimeError("the library of an earlier boot is still loaded")
+            yield firmware
+        finally:
+            _ctypes.dlclose(firmware._handle)
+
+
+# ESPHome writes what changed to flash once a minute
+SAVED_MS = 60_000
 
 
 def state(firmware: ctypes.CDLL, name: str) -> float | None:
