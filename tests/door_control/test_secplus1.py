@@ -41,10 +41,10 @@ def test_0x37_panel_status_needs_no_confirmation(sp1: Door) -> None:
     sp1.panel_0x37().status(0x05)
     assert sp1.state == "CLOSED"
     m = sp1.mark()
-    sp1.open()
-    # A 0x37 panel polls the opener itself, so no status query is queued after the toggle
-    assert sp1.transmits(m) == ["TOGGLE_DOOR_PRESS"]
-    sp1.wait(600).status(0x01)
+    sp1.open().run(1000)
+    # A 0x37 panel polls the opener itself, so no status query follows the toggle
+    assert sp1.sent(m) == ["30", "31"]
+    sp1.status(0x01)
     assert sp1.states(m) == ["OPENING"]
 
 

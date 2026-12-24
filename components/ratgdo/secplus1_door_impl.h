@@ -272,11 +272,7 @@ template<typename Host> void Secplus1Door<Host>::door_press_sent_() {
     this->moved_down_ = from == DoorState::OPEN || (from == DoorState::STOPPED && !this->moved_down_);
     direction = this->moved_down_ ? DoorState::CLOSING : DoorState::OPENING;
   }
-  const uint32_t now = millis();
-  this->press_out_.sent(direction, false, this->host_()->maybe_door_state_, now);
-  if (!this->host_()->flags_.is_0x37_panel) {
-    this->host_()->enqueue_transmit_(CommandType::QUERY_DOOR_STATUS, now + STATUS_AFTER_PRESS_MS);
-  }
+  this->press_out_.sent(direction, false, this->host_()->maybe_door_state_, millis());
   if (this->next_ != nullptr) {
     this->set_door_state_expiry();  // a busy bus can hold the press
   }
