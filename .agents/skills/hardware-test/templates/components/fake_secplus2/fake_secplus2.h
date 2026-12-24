@@ -18,14 +18,14 @@ enum EvKind : uint8_t {
   EV_ARRIVE,
   EV_PACKET,     // send cmd with nibble 1, byte1 a, byte2 b (TTC)
   EV_TTC_STATE,  // TTC_STATE with the state at send time
-  EV_TTC_START
-};  // the door is about to report OPEN: start counting if auto close is on
+  EV_TTC_START,  // the door is about to report OPEN: start counting if auto close is on
+};
 
 enum class Sent : uint8_t {
   OK,
-  BUSY,  // ratgdo holds the line: try again
-  FAILED
-};  // encode or UART error, logged: the event is dropped
+  BUSY,    // ratgdo holds the line: try again
+  FAILED,  // encode or UART error, logged: the event is dropped
+};
 
 struct Ev {
   uint32_t due;

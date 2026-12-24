@@ -55,18 +55,15 @@ ENUM(ManuallyOperatedState, uint8_t, (NO, 0), (YES, 1))
 /// Enum for all states the button can be in.
 ENUM(ButtonState, uint8_t, (PRESSED, 0), (RELEASED, 1), (UNKNOWN, 2))
 
-// clang-format off: one value per line
-ENUM_SPARSE(BatteryState, uint8_t,
-  (UNKNOWN, 0),
-  (NO_BATTERY, 0x1),  // none fitted, or dead: the wall control shows no battery
-  (BATTERY_CONNECTED, 0x2),  // as one is connected, about 18 s before CHARGE_STARTED
-  (LOW_BATTERY, 0x3),  // on battery and running down; a worn out battery gets here in 2 s
-  (ON_BATTERY, 0x4),
-  (POWER_LOST, 0x5),  // as the power goes out, about 2 s before the battery's state; shown as ON_BATTERY
-  (CHARGING, 0x6),
-  (CHARGE_STARTED, 0x7),  // a battery was found, after a restart or once connected; shown as CHARGING
-  (FULL, 0x8))
-// clang-format on
+ENUM_SPARSE(BatteryState, uint8_t, (UNKNOWN, 0),
+            (NO_BATTERY, 0x1),         // none fitted, or dead: the wall control shows no battery
+            (BATTERY_CONNECTED, 0x2),  // as one is connected, about 18 s before CHARGE_STARTED
+            (LOW_BATTERY, 0x3),        // on battery and running down; a worn out battery gets here in 2 s
+            (ON_BATTERY, 0x4),
+            (POWER_LOST, 0x5),  // as the power goes out, about 2 s before the battery's state; shown as ON_BATTERY
+            (CHARGING, 0x6),
+            (CHARGE_STARTED, 0x7),  // a battery was found, after a restart or once connected; shown as CHARGING
+            (FULL, 0x8))
 
 // User-facing labels, indexed by the BatteryState value. The values not shown are empty
 PROGMEM_STRING_TABLE(BatteryStateLabels, "Unknown", "No battery", "Battery connected", "Low battery", "On battery", "",
