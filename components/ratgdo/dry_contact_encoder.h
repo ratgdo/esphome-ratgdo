@@ -15,11 +15,10 @@
 namespace esphome::ratgdo::dry_contact {
 
 // What DryContactDoor knows of the door on a board with an encoder: its count is the source of the door's
-// state, and shows where each press sends the door, so one that goes the wrong way is corrected. Limit
-// switches, possible where the hub has no encoder_sensor, only report their state. DryContactSwitches
-// (dry_contact_switches.h) has the same functions for a board without one. A base of DryContactDoor, whose DoorControl
-// hooks the public functions are. The definitions are in dry_contact_encoder_impl.h, compiled with DoorControl's by
-// door_control.cpp
+// state, and shows where each press sends the door, so one that goes the wrong way is corrected. The YAML
+// check allows no limit switches with it. DryContactSwitches (dry_contact_switches.h) has the same functions
+// for a board without one. A base of DryContactDoor, whose DoorControl hooks the public functions are. The
+// definitions are in dry_contact_encoder_impl.h, compiled with DoorControl's by door_control.cpp
 class DryContactEncoder {
  public:
   static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = true;
