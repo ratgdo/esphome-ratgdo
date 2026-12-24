@@ -273,6 +273,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_set_now": ([h, ctypes.c_uint32], None),
         "dc_timer_pending": ([h, ctypes.c_char_p], ctypes.c_int),
         "dc_enum_name": ([ctypes.c_char_p, ctypes.c_int], ctypes.c_char_p),
+        "dc_door_pending": ([ctypes.c_char_p], ctypes.c_int),
         "dc_beam_rules_out": ([ctypes.c_int] * 6, ctypes.c_int),
         "dc_state": ([h], ctypes.c_int),
         "dc_position": ([h], ctypes.c_float),

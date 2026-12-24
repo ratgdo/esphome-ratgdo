@@ -950,6 +950,24 @@ void dc_set_now(FakeHost *h, uint32_t now) {
 }
 int dc_timer_pending(FakeHost *h, const char *name) { return h->timer_pending(name); }
 
+// The value of a DoorPending, which has no names of its own in the firmware; -1 for an unknown name
+int dc_door_pending(const char *name) {
+  using esphome::ratgdo::DoorPending;
+#define DC_DOOR_PENDING(NAME) \
+  if (std::strcmp(name, #NAME) == 0) { \
+    return static_cast<int>(DoorPending::NAME); \
+  }
+  DC_DOOR_PENDING(NONE)
+  DC_DOOR_PENDING(STOP)
+  DC_DOOR_PENDING(OPEN)
+  DC_DOOR_PENDING(CLOSE)
+  DC_DOOR_PENDING(POSITION)
+  DC_DOOR_PENDING(CLOSE_AFTER_STOP)
+  DC_DOOR_PENDING(RETRY_OPEN)
+  DC_DOOR_PENDING(RETRY_CLOSE)
+#undef DC_DOOR_PENDING
+  return -1;
+}
 // beam_rules_out(), with the facts of DoorAtPress one by one
 int dc_beam_rules_out(int action, int state, int came_down, int may_still_close, int own_stop, int next) {
   using namespace esphome::ratgdo;
