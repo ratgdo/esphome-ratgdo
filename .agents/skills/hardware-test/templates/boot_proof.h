@@ -1,5 +1,6 @@
 #pragma once
-// Test-only boot counter for boot_proof.yaml, kept in RTC memory: a power cut clears it, and on an ESP32 its EN pin too.
+// Test-only boot counter for boot_proof.yaml, kept in RTC memory: a power cut clears it, and on an ESP32 its EN pin
+// too.
 #include <cstdint>
 #ifdef USE_ESP8266
 extern "C" {
@@ -19,19 +20,18 @@ static constexpr uint8_t BOOT_PROOF_BLOCK = 64 + 108;
 inline unsigned boot_proof_reason() { return system_get_rst_info()->reason; }
 #else
 static RTC_NOINIT_ATTR uint32_t boot_proof_rtc[2];
-inline unsigned boot_proof_reason() { return (unsigned)esp_reset_reason(); }
+inline unsigned boot_proof_reason() { return (unsigned) esp_reset_reason(); }
 #endif
 
-inline void boot_proof_start()
-{
+inline void boot_proof_start() {
 #ifdef USE_ESP8266
-    uint32_t boot_proof_rtc[2];
-    system_rtc_mem_read(BOOT_PROOF_BLOCK, boot_proof_rtc, sizeof(boot_proof_rtc));
+  uint32_t boot_proof_rtc[2];
+  system_rtc_mem_read(BOOT_PROOF_BLOCK, boot_proof_rtc, sizeof(boot_proof_rtc));
 #endif
-    boot_proof_boots = boot_proof_rtc[0] == BOOT_PROOF_MAGIC ? boot_proof_rtc[1] + 1 : 1;
-    boot_proof_rtc[0] = BOOT_PROOF_MAGIC;
-    boot_proof_rtc[1] = boot_proof_boots;
+  boot_proof_boots = boot_proof_rtc[0] == BOOT_PROOF_MAGIC ? boot_proof_rtc[1] + 1 : 1;
+  boot_proof_rtc[0] = BOOT_PROOF_MAGIC;
+  boot_proof_rtc[1] = boot_proof_boots;
 #ifdef USE_ESP8266
-    system_rtc_mem_write(BOOT_PROOF_BLOCK, boot_proof_rtc, sizeof(boot_proof_rtc));
+  system_rtc_mem_write(BOOT_PROOF_BLOCK, boot_proof_rtc, sizeof(boot_proof_rtc));
 #endif
 }

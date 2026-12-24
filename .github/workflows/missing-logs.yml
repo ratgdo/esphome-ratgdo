@@ -1,0 +1,35 @@
+name: Missing logs
+
+# Asks the reporter for logs and explains how to capture them when a
+# maintainer adds the missing-logs label to an issue. Taking the label
+# off and adding it again asks again. The full steps are in the README
+# under "Capturing logs".
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  issues: write  # comment on the issue
+
+jobs:
+  ask:
+    name: Ask for logs
+    if: github.repository == 'ratgdo/esphome-ratgdo' && github.event.label.name == 'missing-logs'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comment on the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+          BODY: |
+            Thanks for the report! To find the cause, we need a log from the ratgdo itself, covering the moment the problem happens. Home Assistant's history does not show enough.
+
+            **Follow the steps in [Capturing logs](https://github.com/ratgdo/esphome-ratgdo#capturing-logs)**, which has the commands to copy for Windows, macOS and Linux. If the ratgdo crashed or restarted by itself, read that page before you update or unplug it. In short:
+
+            1. Update to the [newest firmware](https://ratgdo.github.io/esphome-ratgdo/) if you can.
+            2. Set **Log level** to **Verbose** on the ratgdo's web page or in Home Assistant (**Verbose with distance** for vehicle detection problems).
+            3. Run the [remote logging script](https://github.com/ratgdo/remote-logging) on a computer in the same network until the problem has happened, plus about a minute. It works over Wi-Fi, no USB cable needed.
+            4. Drag the log file into a comment here, and tell us **when** the problem happened and **what you did**. This issue is public, so check the file for anything private first.
+        run: gh issue comment "$ISSUE" --body "$BODY"

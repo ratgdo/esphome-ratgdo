@@ -878,7 +878,7 @@ def test_close_fallback_waits_out_the_closing_delay(sp2_delay: Door) -> None:
 def test_open_fallback_queries_a_door_still_opening(sp2: Door) -> None:
     """#701: a door slower than its opening duration is queried, not assumed OPEN."""
     sp2.received("CLOSED").durations(10, 10)
-    sp2.open().received("OPENING")
+    sp2.open().wait(300).received("OPENING")
     m = sp2.mark()
     sp2.wait(11999)
     assert not sp2.since(m, "query_status"), sp2.trace(m)
@@ -1008,7 +1008,7 @@ def test_open_with_unknown_duration_waits_for_the_opener(sp2: Door) -> None:
     m = sp2.mark()
     sp2.open()
     assert not sp2.timer_pending("query_state"), sp2.trace(m)
-    sp2.received("OPENING").wait(20000)
+    sp2.wait(300).received("OPENING").wait(20000)
     assert not sp2.since(m, "query_status"), sp2.trace(m)
     assert sp2.state == "OPENING"
     sp2.received("OPEN")

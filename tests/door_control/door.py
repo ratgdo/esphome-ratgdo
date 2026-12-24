@@ -48,13 +48,13 @@ VARIANTS = {
     "secplus1": ["-DPROTOCOL_SECPLUSV1"],
     "secplus1_enc": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_USE_ENCODER"],
     "secplus1_delay": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_USE_CLOSING_DELAY"],
-    # The packet reader as on an ESP8266, whose software UART hears the bytes ratgdo sends
+    # Reading as on an ESP8266, whose reader drops the echo of the presses ratgdo sends
     "secplus1_echo": ["-DPROTOCOL_SECPLUSV1", "-DECHO_HANDLING"],
     "secplus1_forced": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_FORCE_WALL_PANEL_EMULATION"],
     "secplus1_never": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_NO_WALL_PANEL_EMULATION"],
 }
 
-# QUERY_DOOR_STATUS responses from a Security+ 1.0 opener (Secplus1Door::door_status_received)
+# QUERY_DOOR_STATUS responses from a Security+ 1.0 opener (Secplus1Door::door_status_received_)
 SECPLUS1_STATUS = {
     "STOPPED": 0x00,
     "OPENING": 0x01,
@@ -83,7 +83,6 @@ SECPLUS1_ONLY = {
     "dc_sp1_emulating",
     "dc_sp1_to_command_type",
     "dc_sp1_lock",
-    "dc_sp1_toggle_lock",
     "dc_sp1_run",
 }
 SECPLUS2_ONLY = {
@@ -128,6 +127,7 @@ DRYCONTACT_ONLY = {
     "et_last_opening",
     "dc_dry_open_limit",
     "dc_dry_close_limit",
+    "dc_dry_wall_button",
     "dc_dry_discrete_pins",
     "dc_dry_stop_reverses_while_closing",
     "dc_dry_beam_break",
@@ -331,7 +331,6 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp1_start_wall_panel_search": ([h], None),
         "dc_sp1_emulating": ([h], ctypes.c_int),
         "dc_sp1_lock": ([h, ctypes.c_int], None),
-        "dc_sp1_toggle_lock": ([h], None),
         "dc_sp1_run": ([h, ctypes.c_uint32, ctypes.c_int], None),
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
         "dc_sp2_buffer_status": ([h, ctypes.c_int], None),
@@ -372,6 +371,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_sync_ttc": ([h], None),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
+        "dc_dry_wall_button": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
         "dc_dry_stop_reverses_while_closing": ([h, ctypes.c_int], None),
         "dc_dry_const": ([ctypes.c_char_p], ctypes.c_int),
@@ -399,6 +399,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "de_press_sent": ([h, ctypes.c_int], None),
         "de_position_stop_sent": ([h], None),
         "de_stop_called_off": ([h], None),
+        "de_show_arrived": ([h], None),
         "de_move_starting": ([h], ctypes.c_int),
         "de_set_pending": ([h, ctypes.c_int], None),
         "de_take_stop_sent": ([h], ctypes.c_int),
@@ -647,7 +648,7 @@ class Door:
         return self
 
     def read(self) -> str | None:
-        """One Secplus1 or Secplus2 read_command() call: the packet it returned, as hex, or None."""
+        """One Secplus1 or Secplus2 read_command_() call: the packet it returned, as hex, or None."""
         mark = self.mark()
         returned = self.lib.dc_read_command(self.h)
         self._collect()
@@ -729,8 +730,8 @@ class Door:
         return self
 
     def toggle_lock(self) -> Door:
-        """Security+ 1.0: a lock press, as lock_action() queues it."""
-        return self._call(self.lib.dc_sp1_toggle_lock)
+        """Security+ 1.0: a lock toggle command, one press."""
+        return self.sp1_lock("TOGGLE")
 
     def sp1_lock(self, action: str) -> Door:
         """Security+ 1.0: a lock command as the lock entity sends it: UNLOCK, LOCK or TOGGLE."""
@@ -751,12 +752,13 @@ class Door:
         lock: bool = False,
         obstructed: bool = False,
         learn: bool = False,
+        on_battery: bool = False,
     ) -> Door:
         """A Security+ 2.0 STATUS packet: door state in the nibble, the rest in byte1 and byte2.
 
         Byte1 bit 6 is 1 when the beam is clear (to_ObstructionState maps 0 to OBSTRUCTED).
         """
-        byte1 = int(not obstructed) << 6
+        byte1 = int(not obstructed) << 6 | int(on_battery) << 4
         byte2 = int(learn) << 5 | int(light) << 1 | int(lock)
         return self._call(
             self.lib.dc_sp2_status, self.state_names.index(state), byte1, byte2
@@ -826,7 +828,7 @@ class Door:
         return self
 
     def sync_pass(self) -> bool:
-        """Security+ 2.0: one pass of Secplus2::sync_helper(), which queues a query for each
+        """Security+ 2.0: one pass of Secplus2::sync_helper_(), which queues a query for each
         value still unknown; True while one is."""
         unsynced = bool(self.lib.dc_sp2_sync_pass(self.h))
         self._collect()
@@ -923,6 +925,10 @@ class Door:
     def close_limit(self, reached: bool) -> Door:
         """The dry contact close limit switch input."""
         return self._call(self.lib.dc_dry_close_limit, int(reached))
+
+    def wall_button(self, pressed: bool) -> Door:
+        """One read of the dry contact control line: shorted by a button or not."""
+        return self._call(self.lib.dc_dry_wall_button, int(pressed))
 
     def beam_break(self, pulses: int, elapsed_ms: int = 50, awake: bool = True) -> bool:
         """Dry contact: an obstruction check, as obstruction_loop() passes it on (``awake``: the
@@ -1149,6 +1155,8 @@ TTC_RELAYED_QUERY_MS = 500
 TTC_ANSWER_DELAY_MS = 300
 # How long the opener reports Charging or no battery before it shows (Secplus2Door)
 BATTERY_SETTLED_MS = 120000
+# How long after a STATUS the opener's own battery report may take (Secplus2Door)
+BATTERY_REPORT_LAG_MS = 1000
 # How long after a beam break a STATUS packet may still say clear (Secplus2Door)
 BEAM_STATUS_LAG_MS = 10000
 # Counting taken from a countdown is read back this long after it or the check
@@ -1194,6 +1202,7 @@ SP2_CONSTANTS = {
     "TTC_CLOSING_ALERT": TTC_CLOSING_ALERT,
     "TTC_WALL_CONTROL_ACK": TTC_WALL_CONTROL_ACK,
     "TTC_RELAYED_QUERY_MS": TTC_RELAYED_QUERY_MS,
+    "BATTERY_REPORT_LAG_MS": BATTERY_REPORT_LAG_MS,
     "BATTERY_SETTLED_MS": BATTERY_SETTLED_MS,
     "BEAM_STATUS_LAG_MS": BEAM_STATUS_LAG_MS,
     "TTC_ANSWER_DELAY_MS": TTC_ANSWER_DELAY_MS,
@@ -1227,6 +1236,8 @@ OBSTRUCTION_READ_MS = 150
 HOLD_MS = 30000
 # How long the beam must be missing while closing to count as the opener's reversal
 REVERSAL_BREAK_MS = 75
+# How long the wall button must read the same before it is reported
+WALL_BUTTON_DEBOUNCE_MS = 50
 DRY_CONSTANTS = {
     "PULSE_AVERAGE_CHECKS": PULSE_AVERAGE_CHECKS,
     "OBSTRUCTION_PULSES_LOWER_LIMIT": OBSTRUCTION_PULSES_LOWER_LIMIT,
@@ -1235,6 +1246,7 @@ DRY_CONSTANTS = {
     "OBSTRUCTION_READ_MS": OBSTRUCTION_READ_MS,
     "HOLD_MS": HOLD_MS,
     "REVERSAL_BREAK_MS": REVERSAL_BREAK_MS,
+    "WALL_BUTTON_DEBOUNCE_MS": WALL_BUTTON_DEBOUNCE_MS,
 }
 # A sensor's pulses per 50 ms check, as measured on a Genie sensor (a test value, not a constant)
 OBSTRUCTION_RATE = 16
@@ -1387,6 +1399,11 @@ def ttc_report(door: Door, state: int) -> Door:
 def pressed(door: Door, mark: int = 0) -> list[str]:
     """The door presses sent since mark, as transmits(codes=False) shows them; no releases."""
     return [t for t in door.transmits(mark, codes=False) if " byte1=1 " in t]
+
+
+def status_queries(door: Door, mark: int = 0) -> int:
+    """How many status queries were sent since mark."""
+    return door.transmits(mark, codes=False).count(STATUS_QUERY_PACKET)
 
 
 def press_packet(action: int) -> str:

@@ -64,13 +64,18 @@ not replace the wobble row: with no step back the encoder's last direction point
   clearing calibration".
 - **Motion while calibrating (AG)**: from uncalibrated, `up,up@300,...` (8 steps 300 ms apart) then 8 `dn`.
   The first moves report OPENING / CLOSING, and the stops still learn OPEN / CLOSED.
+- **Steps are counted late**: ratgdo reads the encoder every 100 ms, so a step is counted up to about 0.1 s after it
+  happens (20 to 115 ms measured). Time a command from when ratgdo counted the step
+  (`Encoder: step=`), not from the step; near a limit use `millis()` (SKILL.md, Workflow step 2).
 - **Encoder-only moves from the boot state**: steps with no command must still reach CLOSED / OPEN at the
   ends; check the published state, not only the count.
 - **Say which boot state a row runs in.** A lone step from an end behaves differently on a board
   calibrated during this boot and one that loaded its calibration at boot: the first showed about 2 s of
   CLOSING / OPENING before ratgdo/esphome-ratgdo#871, the second ignored the step. Run the single step
   rows (Y, K) in both states, after a calibration and again after a reboot, and read the cover state
-  and position in each, not only the boundary lines.
+  and position in each, not only the boundary lines. On a
+  Security+ build, also run encoder rows before the direction is learned: do them first, right after the flash
+  was erased.
 
 ## Commands during a move
 
@@ -91,6 +96,15 @@ not replace the wobble row: with no step back the encoder's last direction point
 - **Stop at the end, then a full run (AJ)**: 6 above CLOSED, `close`, 6 `dn` 300 ms apart, `stop@200`
   before CLOSED is published, then `up*119@1000,wait=8` (the steps take about 4 s and the stop watchdog
   2 s more). Expect OPEN at the end, not STOPPED.
+- **Stop at the end of a move**: since ratgdo/esphome-ratgdo#1019 a dry contact encoder door that had no step for 500 ms
+  at the end it moves to sends no press for a Stop and shows OPEN or CLOSED at once; before, the Stop pressed the button
+  of a door at rest. Rows, opening and closing: a Stop 1 s after the last step (no press); the same after one step
+  back, timed on both sides of the 500 ms (a press before, none after).
+- **A door that runs past its saved end**: learn a travel 2 or 3 steps short of the real one. Send a Stop 1 s after
+  the step before the real end, with the last step scheduled after the Stop: the Stop must send its press. Run it
+  for any change that holds a Stop back; a build can pass every other row and still let the door run on here. Then
+  let the door run to its real end without a Stop, and check that the end is learned and the next full move the
+  other way ends right.
 - **HA Stop too early**: a Stop before OPENING / CLOSING is published logs "The door is not moving." and
   sends nothing; that is a test mistake unless the case is about it.
 
@@ -158,6 +172,9 @@ Row design:
   that must land before the STOP.
 - Take obstruction ON and OFF times from the generator's own `BEAM` lines (when the beam was actually
   blocked and restored), not from the script's timings.
+- The wall button and ratgdo share one line. A wall press inside ratgdo's 0.5 s press cannot be told apart from
+  it, and ratgdo ignores one that is already down when it reads the line again 0.1 s later. Start it 0.7 s or
+  more after ratgdo's press began, unless the row is about the overlap.
 
 ## Limit switch builds
 
@@ -181,10 +198,16 @@ Limit inputs are filtered by `delayed_on_off: 500ms` and are active low (low mea
 land a limit report at a set time after a command, drive the input 500 ms before that time (low 200 ms
 before the Close for a report at +300 ms).
 
+A simulated door must let go of its switch as it leaves the end, and real switches differ in when they do. Script
+the release: early (0.3 s after the press), and late (1.0 and 1.6 s), plus the filter above. A door
+that is stopped before its switch lets go never reports leaving, so do not make the row wait for it.
+
 ## Comparing a refactor
 
-For a PR that should not change behaviour, compare the compiled code of every build variant: dry contact,
-Security+ 1.0 and 2.0, each with and without an encoder, on an ESP8266 and an ESP32 board.
+For a PR that should not change behaviour, compare the compiled code of every board yaml in the repo: two boards
+of one protocol and chip can differ. If that is too many builds, cover at least dry contact, Security+ 1.0 and 2.0,
+each with and without an encoder, on an ESP8266 and an ESP32 board, and say so in the report. Run the board test
+on a board whose code differs.
 
 1. Build both sides from the same ESPHome and the same yamls. When the base lacks a yaml change the PR's
    branch already has, use the PR's yamls on both sides. Compare a stacked PR with its parent's head.
@@ -226,6 +249,9 @@ Security+ 1.0 and 2.0, each with and without an encoder, on an ESP8266 and an ES
   partway saved by a build from before #928 comes back as the end. To start the parent and the PR from the
   same bytes, read the flash once after calibrating and write that image back before each upgrade
   (`esptool read-flash` at 921600 baud; 4 MB takes over 5 minutes at 115200).
+- **Position shown before the first report**: since ratgdo/esphome-ratgdo#976 a Security+ build shows the saved
+  position after a restart until the opener reports; before it the cover started as open. Hold back the fake's
+  first report and read the first cover state that an API client gets.
 - **Moved while powered off**: a saved count outside the calibrated range at boot clears the calibration
   ("Encoder moved while powered off; clearing calibration"). A case that ends past a limit must widen the
   limit before saving, or the next boot clears it.
@@ -281,6 +307,10 @@ off or on within about 100 ms. ratgdo counts LOW pulses per 50 ms: more than 3 i
 line high is blocked, once the line has been awake (not held low) for 700 ms. Check "No obstruction sensors detected" is not logged while
 the fake pulses, and that a build without the fake reports the input as absent.
 
+- **Commands with the beam blocked**: score them by AGENTS.md, "Door commands with the beam blocked", which also
+  lists the protocols that do it so far. Check each press against the fake door's real position.
+- **The opener's own report** (Security+): build with `input_obst_pin: none`, because a beam sensor found on the
+  pin overrides it. The packets are in "Battery and beam reports".
 - A D1 mini that makes its own beam pulses also stalls them while it saves settings, so expect a blip then.
 - **Distance and vehicle entities**: the real sensor's library is a download. A local component with the same
   sensor schema and no library lets a script publish distances into the build.
@@ -362,12 +392,32 @@ durations the board has learned.
   them and not the Close alone.
 - From STOPPED the fake opener runs the other way from its last move, as a single-button opener does
   (after OPENING, a press closes). Read the end state against that, not against a fixed direction.
+- While the door state is unknown an Open, Close or Stop sends no press; use a Toggle.
 - "The opener stops answering" timings read from the fake's log lines spread about 0.2 s either way,
   because those lines arrive over Wi-Fi. Measure from the fake's own line, not from the command.
 
 In the reboot + command case a press can start inside the panel's first byte (quiet time -11 to
 -17 ms) on `main` too, so one such press is not a PR failure: compare the quiet-time histograms of the
 PR and `main`.
+
+### Lock and light commands
+
+Rows from ratgdo/esphome-ratgdo#1025. The fake has `set_light` for the light state and `send_byte` for a press at the
+wall panel (light 0x32 then 0x33, lock 0x34 then 0x35), but neither changes the other. The lock state is bit 3 of the
+0x3A answer (set means unlocked), which `set_light` overwrites. Add what the fake lacks: set the lock state, toggle
+the light or lock on a press, ignore the next press, and hold the line busy. Start each row from a known state that
+ratgdo already shows, and compare the state at the opener with the entity at the end.
+
+- Lock twice 100 ms apart: one press, ends locked. Before #1025 two presses, and it ended unlocked.
+- Lock, then Unlock 1 s later and 10 s later: two presses, ends unlocked.
+- Lock and Unlock in one script; Lock, then Unlock 300 ms later with the line busy for 2 s: no press.
+- Lock, Unlock, Lock 30 ms apart: one press, ends locked. On a free line the first press is already out after about
+  40 ms and the other two cancel; with the line busy for 1.5 s the one press goes out when it clears. Run both.
+- The opener ignores one press: the entity goes back by itself after about 6 s, and a later Lock works.
+- The wall panel changes the lock, also 1 s after ratgdo's own press: the entity follows.
+- Light and lock presses both go through `ButtonPresses`, but a light press is followed by two releases. Light On from off: one press,
+  ON at once. On, then Off 100 ms later: a second press 0.75 s after the first, ends off. The wall panel turns the
+  light on: the entity follows in about 1.4 s.
 
 ### Wall panels
 
@@ -561,7 +611,36 @@ Limits against a real opener:
 - The door's timings are fixed averages; a real opener varies its query answers by 0.1 to 0.6 s.
 - The driver injects the encoder steps, not the fake's door, so their timing against the opener's reports
   is scripted. No soft stop at the bottom unless the case adds one.
-- No wall panel, no light, motion or obstruction reports from the fake, no learn or pairing.
+- No wall panel, no light, motion, battery or obstruction reports from the fake, no learn or pairing.
+
+### Lost reports
+
+A Security+ 2.0 opener sends a door state once as it changes, and then only about every 5 minutes. Real openers'
+reports do get lost. Lose one on purpose in any PR that touches the Security+ 2.0 door state:
+
+- Leave out one report per row: OPENING, CLOSING, the end, or the STOPPED. Use `set_auto(false)` and a `play`
+  without that state.
+- Cut the frame short instead, 13 of its 19 bytes, so that ratgdo starts to read a packet that never ends. The
+  fake needs an action of its own for this.
+- After every row compare the fake door's real position with the state and position ratgdo shows. "Half open but
+  shown CLOSED" is a check of its own.
+
+### Battery and beam reports
+
+Rows for BATTERY_STATUS (0x09d), OBST_1 (0x084) or a STATUS byte1 other than the fake's fixed 0x40 need an
+action of their own in the fake. The values and what ratgdo makes of them are in
+`BatteryState` (`ratgdo_state.h`) and above `beam_received_()` and `battery_received_()` (`secplus2_door.h`). Replay
+the order real openers send them in, not only the values:
+
+| Event | Packets, with the seconds after the first |
+|---|---|
+| Beam broken for about 1 s | OBST_1 byte2 08, OBST_2, STATUS still clear (byte1 0x60); as it clears OBST_1 00, OBST_2, STATUS 0x60 |
+| Beam held broken | OBST_1 08; TTC_STATE byte1 0e at 3.8; OBST_1 01 at 4.2; STATUS with bit 6 off at 4.4; OBST_1 00 as it clears |
+| Power cut, full battery (LiftMaster 8550) | STATUS byte1 0x70; BATTERY_STATUS byte1 05 at 0.17. No 04 was seen after it in this run; in an earlier one, with a battery not yet charged, 04 came at 2.4 and 03 (low) at 21 |
+| Power back (the same opener) | STATUS byte1 0x20; the battery report was lost, and the next one came 12 min 40 s later |
+
+STATUS byte1 bit 4 (0x10) was set on battery (0x70, 0x30) and clear on mains (0x60, 0x20) on the 8550. Lose
+the clearing OBST_1 in a row too.
 
 ### Auto close (TTC) on the fake opener
 
@@ -619,6 +698,17 @@ pulse counter on the same pin proves none was lost) and can play the fake Securi
   Security+ build holds TX low while it restarts.
 - **GPIO2 as TX** carries the ROM's boot text and is HIGH in the bootloader (about 7 s at an OTA) on every
   build: describe that part, and judge the PR on the rest.
+- **A crash is a fourth case.** Before ratgdo/esphome-ratgdo#1020 an ESP32 held TX HIGH for 0.76 to 0.82 s after every
+  abort or watchdog reset: the reset clears the inversion in the UART but not the pin's route to it. Give the test build
+  serial commands for `abort()`, for a loop that hangs with interrupts on (task watchdog) and off (interrupt watchdog),
+  and for the same freeze right after a send. The restart and OTA cases above are the
+  controls; read `reset_reason=` from `boot_proof.yaml` after each run.
+- **Let the board run for 65 s before the first forced crash after an OTA, and for over 2 minutes before every eighth
+  crash.** Under 60 s a crash can bring the old image back. Ten crashes in a row without the longer wait can end in
+  safe mode, since the cleared boot count is saved up to 60 s after it is cleared (SKILL.md, "Invalid runs").
+- **Compare the edges with the pulse counter in every run.** An interrupt handler can miss a HIGH of a few microseconds
+  that the counter still counts. A recorder that logs each edge over serial also falls behind on Security+ 2.0 traffic:
+  count the edges it dropped, and call a time free of pulses only when both agree there.
 - Say which pin was captured. Another TX pin, or an ESP32, needs its own capture.
 
 ## Real opener cases (Security+ 2.0)
@@ -639,11 +729,26 @@ pulse counter on the same pin proves none was lost) and can play the fake Securi
 - **Moves from another remote**: a door move with no ratgdo command came from another remote; say so
   rather than reading it as a ratgdo action.
 
+- **A forced crash** shows whether the line's level during a reset moves the door. Ask for it by name (SKILL.md, rule 1),
+  and try the build on a bench board first.
+  - Add one API action that calls `abort()`. The base yamls use the old `services:` key and ESPHome rejects `actions:`
+    next to it, so write it as `services:` too.
+  - Before each crash: 65 s of uptime (over 2 minutes before every eighth), the door still, the beam and the motion sensor clear, and the light off (a
+    light left on by the last run reads as an effect of this one).
+  - Read the door state and the openings counter before, after the reconnect and 35 s later.
+  - Use a plain restart of the same build as the control, and do as many crashes on `main`. Three runs are too few to
+    claim a side effect: the light was on after 2 of the first 3, but only 2 of 7 overall.
+  - Say before the run that the wall panel can end up unpaired, and have someone look at it afterwards: it was found
+    unpaired after 13 forced crashes, 7 of them on a build that held the line low for 0.8 s each time.
+  - One opener that does not move says nothing about other openers or the other protocol.
 - **Door timers (closing delay, query status)**: open and close from Home Assistant and read CLOSED /
   OPEN timing from the cover state; with the operator, a wall button reversal mid close.
 - **Entities and buttons**: `snapshot.py` before and after, diff the files; press each new button and
   read the state it changes (light, lock, toggle door). Learn mode only with the operator's yes.
 - **Log level select**: traces appear only at Verbose, the select comes back as Normal after a reboot.
+- **Decoding packets**: the `Received packet: [...]` lines are in the log at Normal too. `decode_wireline` in the
+  secplus library's Python module takes those bytes, and `Secplus2::decode_packet_()` shows where the command and
+  the data bytes are.
 - **Flash and RAM**: the size lines of both compiles, plus free heap from the debug sensors over the same
   idle minutes; skip the heap part for changes that cannot allocate.
 - **People at the door**: beam, wall button and motion cases need someone there; never move a door while

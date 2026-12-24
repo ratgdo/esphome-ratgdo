@@ -1,8 +1,7 @@
 ---
-# The .clang-tidy of ESPHome 2026.12.2, with three more checks off:
+# The .clang-tidy of ESPHome 2026.12.2, with two more checks off:
 # - bugprone-crtp-constructor-accessibility and misc-definitions-in-headers go against how the
 #   door and protocol classes are split into _impl.h files that take their host as a template
-# - readability-identifier-naming waits until the names here follow ESPHome's style
 Checks: >-
   *,
   -abseil-*,
@@ -131,7 +130,6 @@ Checks: >-
   -readability-else-after-return,
   -readability-enum-initial-value,
   -readability-function-cognitive-complexity,
-  -readability-identifier-naming,
   -readability-implicit-bool-conversion,
   -readability-isolate-declaration,
   -readability-magic-numbers,

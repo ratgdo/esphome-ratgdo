@@ -86,23 +86,24 @@ Useful entry points:
 | `components/ratgdo/door_control{,_impl}.h`      | door commands and door state, split from `RATGDOComponent` for unit tests           |
 | `components/ratgdo/door_control.cpp`            | compiles `DoorControl`, `DoorEncoder` and the protocols' code they call (their `_impl.h` files) once, for `RATGDOComponent` |
 | `components/ratgdo/door_encoder{,_impl}.h`      | `DoorEncoder`, the base of `DoorControl`: what the encoder shows of the door (motion, stops, manual operation), the saved calibration, and the questions `DoorControl` asks on every board, with the answers of one without an encoder; compiled with DoorControl by `door_control.cpp` |
-| `components/ratgdo/encoder_tracker.h`           | `EncoderTracker`: the encoder's count, learned ends, direction, gaps and step times, held by value in `RATGDOComponent`; it takes the steps, learns the ends and answers whether the door moves, which way, how long to wait for its stop, where the count puts it, and whether a stop was one ratgdo sent; its fields are private; `RATGDOEncoderSettings`, what of it is saved; the pins and ISR state are `EncoderInput`'s, and the sensor and the preference it is saved to stay outside |
+| `components/ratgdo/encoder_tracker.h`           | `EncoderTracker`: the encoder's count, learned ends, direction, gaps and step times, held by value in `RATGDOComponent`; it takes the steps, learns the ends and answers whether the door moves, which way, how long to wait for its stop, whether it has arrived at the end it moves to, where the count puts it, and whether a stop was one ratgdo sent; its fields are private; `RATGDOEncoderSettings`, what of it is saved; the pins and ISR state are `EncoderInput`'s, and the sensor and the preference it is saved to stay outside |
 | `components/ratgdo/encoder_input.{h,cpp}`       | `EncoderInput`: the encoder's pins, their interrupt with the quadrature decoder, and the steps `loop()` takes every 100 ms; compiled only with an encoder, and by the unit tests against stand-in pins |
 | `components/ratgdo/door_protocol.h`             | `DoorProtocolContract`: the hooks and flags `DoorControl` asks of every protocol, checked at compile time |
-| `components/ratgdo/secplus_door{,_impl}.h`      | DoorControl hooks Security+ 1.0 and 2.0 answer alike (learning the encoder direction among them), inherited by both door classes; the `_impl.h` compiled with DoorControl by `door_control.cpp` |
+| `components/ratgdo/secplus_door{,_impl}.h`      | DoorControl hooks Security+ 1.0 and 2.0 answer alike (learning the encoder direction among them) and the last door press sent, inherited by both door classes; the `_impl.h` compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/secplus1.{h,cpp}`            | Security+ 1.0 protocol state machine                                                |
 | `components/ratgdo/secplus1_door{,_impl}.h`     | Security+ 1.0 toggle sequences, door status and its use of `DoorPressSent` (the press going out, commands that wait for its answer), split from `Secplus1` for unit tests |
+| `components/ratgdo/secplus1_button.h`           | `ButtonPresses`: ratgdo's presses of the light or the lock button on Security+ 1.0, from the command until the opener's status can be trusted again; `Secplus1Door` holds one for each |
 | `components/ratgdo/secplus1_obstruction_impl.h` | Security+ 1.0 obstruction sources (the beam pin and the opener's answer to the wall panel's poll, shown together); compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/secplus1_receive{,_impl}.h`  | Security+ 1.0 packet reader (one and two byte packets, junk, the ESP8266's echoes), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus1_transmit{,_impl}.h` | Security+ 1.0 transmit queue (press/release pairing, sending order), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus2.{h,cpp}`            | Security+ 2.0 protocol state machine                                                |
 | `components/ratgdo/secplus2_door{,_impl}.h`     | Security+ 2.0 door packets and status decoding, split from `Secplus2` for unit tests |
-| `components/ratgdo/secplus_press.h`             | `DoorPressSent`: the last door press sent, where it sends the door and whether a report answered it; held by `Secplus1Door` and `Secplus2Door` |
+| `components/ratgdo/secplus_press.h`             | `DoorPressSent`: the last door press sent, where it sends the door and whether a report answered it; held by `SecplusSharedHooks` (`secplus_door.h`) for both Security+ versions |
 | `components/ratgdo/secplus2_press_impl.h`       | Security+ 2.0's use of `DoorPressSent` (the press going out, and the hooks that ask about it) and whether the door was seen leaving CLOSED; compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/secplus2_receive{,_impl}.h`  | Security+ 2.0 packet reader (the sync sequence, partial packets), split from `Secplus2` for unit tests |
 | `components/ratgdo/secplus2_ttc{,_impl}.h`      | Security+ 2.0 auto close (TTC): hold and limit requests, the sync's TTC queries and the answer to the opener's check, split from `Secplus2` for unit tests |
 | `components/ratgdo/dry_contact.{h,cpp}`         | dry-contact (non-Sec+) implementation: its pins, the limit switch sensors and the state after boot |
-| `components/ratgdo/dry_contact_door{,_impl}.h`  | dry contact limit switches and button pulses, split from `DryContact` for unit tests |
+| `components/ratgdo/dry_contact_door{,_impl}.h`  | dry contact limit switches, wall button and button pulses, split from `DryContact` for unit tests |
 | `components/ratgdo/dry_contact_presses_impl.h`  | dry contact presses without an encoder (multi-press Open and Close, a press that would reverse the door) and the press going out; compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/ratgdo_uart_esp32.{h,cpp}`   | ESP-IDF UART + RMT driver (replaces Arduino SoftwareSerial on ESP32)                |
 | `components/ratgdo/ratgdo_uart_esp8266.h`       | ESP8266 wrapper over ESPHome's software UART (`uart:` block in the board YAML)      |
@@ -144,7 +145,7 @@ sure your change compiles cleanly on both `esp32` (IDF) and
 ## Compile-time observable sizing
 
 Most hub values have at most one subscriber and are a
-`single_observable<T, Observed>`. `Observed` comes from a
+`SingleObservable<T, Observed>`. `Observed` comes from a
 `RATGDO_<NAME>_OBSERVED` define: without an entity for the value
 it is 0 and the firmware keeps the value alone, with no room for
 a callback.
@@ -164,12 +165,12 @@ configured. To add a value, add its name to
 `observe()` manifests as a silently dropped callback at runtime,
 not as a compile error, so it is easy to miss in review.
 
-`door_state` is the only `observable<T, N>`, sized at compile
+`door_state` is the only `Observable<T, N>`, sized at compile
 time by the count of `subscribe_door_state()` calls. Its
 subscribers are hand-written C++ (the cover and the vehicle
 sensors), and each calls the Python `subscribe_door_state()`
 helper once per C++ `subscribe_door_state()` call. They read the
-door position too: `door_position` is a `companion_value` that
+door position too: `door_position` is a `CompanionValue` that
 notifies them when it changes and stores no callbacks of its own.
 
 ## Door commands: the last press wins
@@ -203,13 +204,26 @@ every protocol:
   Stop.
 - A door that is still closing is stopped or turned as usual.
   Never hold that press back: the opener may not react to the
-  beam, and the door would close onto it.
+  beam, and the door would close onto it. The one exception is a
+  dry contact wall button that is held: the person at the wall
+  wins, and the opener cannot see a press on the line they share.
+  No door command is sent then, beam blocked or not
+  (`door_command_blocked()`).
+- A Toggle is allowed in two cases: at CLOSED, where it opens the
+  door, and while the door closes or may still be closing, where it
+  stops or turns it. The second includes a dry contact door that
+  reads OPENING only because the opener is assumed to have reversed
+  it. Anywhere else a Toggle is not sent.
 - Check as the press is about to go out, since the beam can be
   blocked while it waits.
 
 Security+ 1.0 does this in `press_allowed_()`
-(`secplus1_door_impl.h`). Security+ 2.0 and dry contact do not
-yet.
+(`secplus1_door_impl.h`), dry contact in `press_ruled_out()` and
+`own_stop_ruled_out()` (`dry_contact_presses_impl.h`). Security+ 2.0
+only holds back ratgdo's own STOP for a door on its way up, in
+`own_stop_ruled_out()` (`secplus2_press_impl.h`), when a command needs
+one or the STOP of a move to a position is due; that the door does not
+close is left to its opener.
 
 This is a second safety; the opener's own is the first. US
 openers made since 1993 have to close only with working entrapment
@@ -368,8 +382,8 @@ That single line is enough. Beyond that:
 
 - One logical change per PR. If a refactor and a bugfix are
   bundled together, split them.
-- Pre-commit auto-fixes (`ruff`, `ruff format`, `clang-format`
-  Webkit, trailing-whitespace, end-of-file-fixer) run on commit
+- Pre-commit auto-fixes (`ruff`, `ruff format`, `clang-format`,
+  trailing-whitespace, end-of-file-fixer) run on commit
   and rewrite files in place; when a hook rewrites a file the
   commit aborts, so re-stage and commit again.
 - The repo does **not** use Conventional Commits as a CI gate.
@@ -397,7 +411,7 @@ and the firmware build matrix is gated on it passing.
 
 `tests/door_control/` builds the door command and encoder code
 (`components/ratgdo/door_control*.h` and `door_encoder*.h`, plus the protocol's
-`secplus1_door*.h` with `secplus1_obstruction_impl.h`, `secplus1_receive*.h`, `secplus1_transmit*.h` and `secplus_press.h`, `secplus2_door*.h` with `secplus2_receive*.h`, `secplus2_ttc*.h`, `secplus2_press_impl.h` and `secplus_press.h`, both Security+ versions with `secplus_door*.h`, or `dry_contact_door*.h` with `dry_contact_presses_impl.h`)
+`secplus1_door*.h` with `secplus1_button.h`, `secplus1_obstruction_impl.h`, `secplus1_receive*.h` and `secplus1_transmit*.h`, `secplus2_door*.h` with `secplus2_receive*.h`, `secplus2_ttc*.h` and `secplus2_press_impl.h`, both Security+ versions with `secplus_door*.h` and `secplus_press.h`, or `dry_contact_door*.h` with `dry_contact_presses_impl.h`)
 on the host against a fake
 `RATGDOComponent` (`harness.cpp`, with stand-ins for the few
 ESPHome headers it needs) and drives it from pytest through
@@ -439,8 +453,9 @@ The repo uses `pre-commit` (see `.pre-commit-config.yaml`):
 - **Python**: `ruff` with `--fix`, then `ruff-format`. Config
   in `pyproject.toml` targets py311 and has an opinionated
   rule set; do not relax it.
-- **C++**: `clang-format -style=Webkit -i`. Do not hand-format
-  C++ — let clang-format do it.
+- **C++**: `clang-format` with ESPHome's rules (`.clang-format`, an
+  unchanged copy of ESPHome's). Do not hand-format C++; let
+  clang-format do it.
 - Plus `trailing-whitespace`, `end-of-file-fixer`,
   `check-added-large-files`.
 
@@ -462,6 +477,10 @@ esphome compile <board>.yaml
 python3 scripts/clang_tidy.py .esphome/build/<name>
 git restore '*.yaml'
 ```
+
+Names follow ESPHome's style: protected and private methods and
+members end in `_`, static methods do not, classes are `CamelCase`
+and constants `UPPER_CASE`.
 
 Fix what it finds; use `// NOLINT(<check>)` only for code that is
 meant to be that way.

@@ -7,16 +7,10 @@ namespace esphome::ratgdo {
 
 ESPHOME_LOG_TAG(TAG, "ratgdo.sensor");
 
-void RATGDOEncoderSensor::setup()
-{
-    this->parent_->setup_encoder_sensor(this);
-}
+void RATGDOEncoderSensor::setup() { this->parent_->setup_encoder_sensor(this); }
 
-void RATGDOEncoderSensor::dump_config()
-{
-    LOG_SENSOR("", "RATGDO Encoder", this);
-}
+void RATGDOEncoderSensor::dump_config() { LOG_SENSOR("", "RATGDO Encoder", this); }
 
-} // namespace esphome::ratgdo
+}  // namespace esphome::ratgdo
 
 #endif
