@@ -47,7 +47,7 @@ class CommandQueue {
   enum class WhenQueued : uint8_t {
     DROP_REPEAT,  // a query: asking twice in a row changes nothing
     REPLACE,      // a light or lock command that names the state it wants, or ratgdo's TTC answer
-    KEEP_BOTH,    // the rest, a toggle among them: a newer command does not undo it
+    KEEP_BOTH,    // the rest, a toggle among them: it adds to what is queued
   };
   static WhenQueued when_queued(const Command &cmd);
 
