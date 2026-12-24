@@ -26,7 +26,8 @@ LogLevel log_level = LOG_LEVEL_NORMAL;  // NOLINT(cppcoreguidelines-avoid-non-co
 
 ESPHOME_LOG_TAG(TAG, "ratgdo");
 static constexpr int SYNC_DELAY = 1000;
-static constexpr uint32_t MOTION_CLEAR_MS = 3000;  // the opener reports motion, not its end
+static constexpr uint32_t MOTION_CLEAR_MS = 3000;         // the opener reports motion, not its end
+static constexpr uint32_t LIGHT_BUTTON_RELEASE_MS = 200;  // a wall control sends no release of its light button
 
 using namespace scheduler_ids;
 
@@ -175,6 +176,12 @@ void RATGDOComponent::received(const LightAction light_action) {
     this->light_state = LightState::ON;
   } else if (light_action == LightAction::TOGGLE) {
     this->light_state = light_state_toggle(*this->light_state);
+    // Only the button of a wall control sends this; when it sees motion it sends a MOTION packet
+    if constexpr (RATGDO_LIGHT_BUTTON_STATE_OBSERVED) {
+      this->light_button_state = ButtonState::PRESSED;
+      this->set_timeout(TIMEOUT_LIGHT_BUTTON_RELEASE, LIGHT_BUTTON_RELEASE_MS,
+                        [this] { this->light_button_state = ButtonState::RELEASED; });
+    }
   }
 }
 

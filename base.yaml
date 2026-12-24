@@ -144,6 +144,11 @@ binary_sensor:
     name: "Button"
     entity_category: diagnostic
   - platform: ratgdo
+    type: light_button
+    id: ${id_prefix}_light_button
+    name: "Light button"
+    entity_category: diagnostic
+  - platform: ratgdo
     type: motor
     id: ${id_prefix}_motor
     name: "Motor"

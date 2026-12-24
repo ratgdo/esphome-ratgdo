@@ -1,4 +1,4 @@
-"""Tests for the validation of the Security+ 2.0 only entities: auto close and the battery."""
+"""Tests for the validation of the Security+ 2.0 only entities: auto close, the battery and the light button."""
 
 from collections.abc import Callable
 
@@ -6,6 +6,7 @@ import esphome.config_validation as cv
 from esphome.types import ConfigType
 import pytest
 
+from components.ratgdo.binary_sensor import final_validate as binary_sensor_validate
 from components.ratgdo.select import final_validate as select_validate
 from components.ratgdo.sensor import final_validate as sensor_validate
 from components.ratgdo.switch import final_validate as switch_validate
@@ -15,6 +16,11 @@ from components.ratgdo.text_sensor import (
 )
 
 ENTITIES = [
+    pytest.param(
+        binary_sensor_validate,
+        {"type": "light_button", "ratgdo_id": "hub"},
+        id="light_button",
+    ),
     pytest.param(
         switch_validate,
         {"type": "hold_auto_close", "ratgdo_id": "hub"},
