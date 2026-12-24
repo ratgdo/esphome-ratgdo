@@ -21,6 +21,9 @@ class RatgdoUART {
   void write(uint8_t data) { sent.push_back(data); }
   int available() { return static_cast<int>(received.size()); }
   int read() {
+    if (this->available() == 0) {
+      return -1;  // as the ESP32's driver
+    }
     const uint8_t data = received.front();
     received.pop_front();
     return data;
