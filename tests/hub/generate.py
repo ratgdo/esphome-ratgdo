@@ -12,7 +12,11 @@ from esphome.loader import ComponentManifest
 # The beeper needs an ESP32 only for the PWM output it plays on, which the tests replace
 dependencies = ComponentManifest.dependencies.fget
 ComponentManifest.dependencies = property(
-    lambda component: [name for name in dependencies(component) if name != "esp32"]
+    lambda component: [
+        name
+        for name in dependencies(component)
+        if (component.package, name) != ("esphome.components.ratgdo.output", "esp32")
+    ]
 )
 
 config, needs = sys.argv[1:]

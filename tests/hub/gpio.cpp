@@ -5,10 +5,9 @@
 
 #include <array>
 #include <cstdint>
-#include <vector>
 
 static std::array<bool, 256> levels;
-static std::vector<const esphome::host::HostGPIOPin *> with_interrupt;
+static std::array<const esphome::host::HostGPIOPin *, 256> with_interrupt;
 
 namespace esphome {
 namespace host {
@@ -21,17 +20,13 @@ ISRInternalGPIOPin HostGPIOPin::to_isr() const { return ISRInternalGPIOPin((void
 void HostGPIOPin::attach_interrupt_(void (*func)(void *), void *arg, gpio::InterruptType type) const {
   this->isr_func_ = func;
   this->isr_arg_ = arg;
-  this->isr_type_ = type;
-  with_interrupt.push_back(this);
+  with_interrupt[this->pin_] = this;
 }
 void HostGPIOPin::detach_interrupt() const { this->isr_func_ = nullptr; }
 
 }  // namespace host
 
 bool ISRInternalGPIOPin::digital_read() { return static_cast<host::HostGPIOPin *>(this->arg_)->digital_read(); }
-void ISRInternalGPIOPin::digital_write(bool value) {}
-void ISRInternalGPIOPin::clear_interrupt() {}
-void ISRInternalGPIOPin::pin_mode(gpio::Flags flags) {}
 
 }  // namespace esphome
 
@@ -43,10 +38,8 @@ void fw_set_pin(uint8_t pin, bool level) {
     return;
   }
   levels[pin] = level;
-  for (const auto *input : with_interrupt) {
-    if (input->get_pin() == pin) {
-      input->trigger_interrupt();
-    }
+  if (with_interrupt[pin] != nullptr) {
+    with_interrupt[pin]->trigger_interrupt();
   }
 }
 }

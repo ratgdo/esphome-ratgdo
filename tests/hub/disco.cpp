@@ -1,4 +1,4 @@
-// What the vehicle sensors read, the distance sensor and the limit switches, and whether the beeper plays
+// The distance sensor and the limit switches, and whether the beeper plays
 #include "firmware.h"
 
 extern "C" {
