@@ -1,0 +1,189 @@
+"""A dry contact board with a door encoder, from the encoder's two pins to its entities and the cover."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+import ctypes
+from pathlib import Path
+
+import pytest
+
+from tests.door_control.door import SOFT_STOP_GAPS
+
+from .firmware import SAVED_MS, Board, boot
+
+YAML = """
+ratgdo:
+  id: hub
+  protocol: drycontact
+  output_gdo_pin: 1
+  input_gdo_pin: 2
+  input_obst_pin: 3
+  encoder_pin_a: 7
+  encoder_pin_b: 8
+  encoder_sensor: encoder
+sensor:
+  - {platform: ratgdo, id: encoder, type: encoder, name: Encoder}
+switch:
+  - {platform: ratgdo, type: reverse_encoder, name: Reverse}
+button:
+  - {platform: ratgdo, type: reset_encoder_calibration, name: Reset}
+number:
+  - {platform: ratgdo, type: opening_duration, name: Opening duration}
+  - {platform: ratgdo, type: closing_duration, name: Closing duration}
+cover:
+  - {platform: ratgdo, id: cover_door, name: Door}
+binary_sensor:
+  - {platform: ratgdo, type: obstruction, name: Obstruction}
+"""
+BUTTON_PIN, BEAM_PIN, PIN_A, PIN_B = 1, 3, 7, 8
+
+
+STEPS = 50  # from end to end
+STEP_MS = 150
+# The gaps between the steps, slowing down into the end
+WHOLE_MOVE = [STEP_MS] * (STEPS - len(SOFT_STOP_GAPS)) + list(SOFT_STOP_GAPS)
+PRESS_MS = 500
+AT_REST_MS = 12_000
+COVER_IDLE, COVER_OPENING, COVER_CLOSING = 0, 1, 2
+
+
+class EncoderDoor(Board):
+    """A door with the encoder on its shaft."""
+
+    def __init__(self, firmware: ctypes.CDLL) -> None:
+        super().__init__(firmware)
+        self.wait(2000)
+
+    @property
+    def cover(self) -> tuple[float | None, int]:
+        """Position and operation."""
+        return self.shown("Door"), self.firmware.cover_operation()
+
+    def steps(self, gaps: Sequence[int], *, up: bool) -> EncoderDoor:
+        """One step after each of the gaps. Which pin leads tells the direction."""
+        first, second = (PIN_A, PIN_B) if up else (PIN_B, PIN_A)
+        for gap in gaps:
+            self.wait(gap)
+            for pin, level in ((first, 1), (second, 1), (first, 0), (second, 0)):
+                self.firmware.fw_set_pin(pin, level)
+        return self
+
+    def beam(self, pulses: int) -> EncoderDoor:
+        """The beam sensor for a second: high, with so many low pulses in every 50 ms."""
+        self.firmware.fw_set_pin(BEAM_PIN, 1)
+        for _ in range(20):
+            for _ in range(pulses):
+                self.firmware.fw_set_pin(BEAM_PIN, 0)
+                self.firmware.fw_set_pin(BEAM_PIN, 1)
+            self.wait(50)
+        return self
+
+    def part_way(self, steps: int, *, up: bool) -> EncoderDoor:
+        """The door goes that far on a command."""
+        return self.command("Door", up).steps([STEP_MS] * steps, up=up)
+
+    def moves(self, *, up: bool) -> EncoderDoor:
+        """The door goes all the way on a command, and stays there."""
+        return self.command("Door", up).steps(WHOLE_MOVE, up=up).wait(AT_REST_MS)
+
+
+@pytest.fixture
+def new_door(firmware: ctypes.CDLL) -> EncoderDoor:
+    return EncoderDoor(firmware)
+
+
+@pytest.fixture
+def door(new_door: EncoderDoor) -> EncoderDoor:
+    """Closed, with both ends learned."""
+    return new_door.moves(up=True).moves(up=False)
+
+
+def test_the_encoder_sensor_counts_the_steps(new_door: EncoderDoor) -> None:
+    assert new_door.shown("Encoder") == 0
+    new_door.steps([STEP_MS] * 5, up=True).wait(200)
+    assert new_door.shown("Encoder") == 5
+    new_door.steps([STEP_MS] * 7, up=False).wait(200)
+    assert new_door.shown("Encoder") == -2
+
+
+def test_the_cover_follows_the_door(door: EncoderDoor) -> None:
+    assert door.cover == (0, COVER_IDLE)
+    door.part_way(20, up=True).wait(100)
+    assert door.cover == (pytest.approx(0.4), COVER_OPENING)
+    door.wait(AT_REST_MS)
+    assert door.cover == (pytest.approx(0.4), COVER_IDLE)
+    door.part_way(10, up=False).wait(100)
+    assert door.cover == (pytest.approx(0.2), COVER_CLOSING)
+
+
+def test_a_position_asked_for_stops_the_door_on_the_way(door: EncoderDoor) -> None:
+    door.moves(up=True).moves(up=False)
+    gap = int(door.shown("Opening duration") * 1000 / STEPS)
+    door.command("Door", 0.5).wait(PRESS_MS + 100)
+    assert not door.pin(BUTTON_PIN)
+    door.steps([gap] * (STEPS // 2 - 3), up=True)
+    assert not door.pin(BUTTON_PIN)
+    door.steps([gap] * 2, up=True)
+    assert door.pin(BUTTON_PIN)
+
+
+def test_the_durations_of_whole_moves_show(door: EncoderDoor) -> None:
+    assert door.shown("Opening duration") is None
+    door.moves(up=True)
+    seconds = sum(WHOLE_MOVE) / 1000
+    assert door.shown("Opening duration") == pytest.approx(seconds, abs=0.5)
+    assert door.shown("Closing duration") == pytest.approx(seconds, abs=0.5)
+
+
+def test_position_and_durations_survive_a_restart(
+    library: Path, tmp_path: Path
+) -> None:
+    names = ("Encoder", "Door", "Opening duration", "Closing duration")
+    with boot(library, tmp_path) as firmware:
+        door = EncoderDoor(firmware).moves(up=True).moves(up=False).moves(up=True)
+        door.part_way(20, up=False).wait(AT_REST_MS + SAVED_MS)
+        before = [door.shown(name) for name in names]
+    assert before[:2] == [30, pytest.approx(0.6)]
+    with boot(library, tmp_path) as firmware:
+        door = EncoderDoor(firmware)
+        assert [door.shown(name) for name in names] == before
+        assert door.cover == (pytest.approx(0.6), COVER_IDLE)
+
+
+def test_the_reverse_switch_turns_the_position_around(door: EncoderDoor) -> None:
+    door.part_way(20, up=True).wait(AT_REST_MS)
+    assert door.shown("Reverse") == 0
+    door.command("Reverse").wait(200)
+    assert door.shown("Reverse") == 1
+    assert door.shown("Door") == pytest.approx(0.6)
+
+
+def test_the_reverse_switch_survives_a_restart(library: Path, tmp_path: Path) -> None:
+    with boot(library, tmp_path) as firmware:
+        EncoderDoor(firmware).command("Reverse").wait(SAVED_MS + 2000)
+    with boot(library, tmp_path) as firmware:
+        door = EncoderDoor(firmware)
+        assert door.shown("Reverse") == 1
+        door.command("Door", 1).steps([STEP_MS] * 5, up=False).wait(100)
+        assert door.cover[1] == COVER_OPENING
+
+
+def test_the_reset_button_forgets_the_ends(door: EncoderDoor) -> None:
+    door.part_way(20, up=True).wait(AT_REST_MS)
+    door.command("Reset").wait(200)
+    assert door.shown("Encoder") == 0
+    # Without the ends the count says nothing about the position
+    door.steps([STEP_MS] * 20, up=True).wait(200)
+    assert door.shown("Door") == pytest.approx(0.4)
+
+
+def test_the_obstruction_sensor_shows_the_beam(new_door: EncoderDoor) -> None:
+    assert new_door.beam(pulses=7).shown("Obstruction") == 0
+    assert new_door.beam(pulses=0).shown("Obstruction") == 1
+    assert new_door.beam(pulses=7).shown("Obstruction") == 0
+
+
+def test_two_beam_pulses_are_too_few_for_a_clear_beam(new_door: EncoderDoor) -> None:
+    new_door.beam(pulses=7).beam(pulses=0).beam(pulses=2)
+    assert new_door.shown("Obstruction") == 1

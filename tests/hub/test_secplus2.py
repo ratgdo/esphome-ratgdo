@@ -40,10 +40,10 @@ from .firmware import (
     OPEN,
     OPENING,
     SAVED_MS,
+    Board,
     Line,
     boot,
     secplus_yaml,
-    state,
 )
 
 YAML = (
@@ -414,7 +414,7 @@ def test_each_board_picks_a_client_id_of_its_own(library: Path, tmp_path: Path) 
         saved = tmp_path / board
         saved.mkdir()
         with boot(library, saved) as firmware:
-            client_ids.add(state(firmware, "Client ID"))
+            client_ids.add(Board(firmware).shown("Client ID"))
     assert len(client_ids) > 1
 
 

@@ -6,7 +6,7 @@ import pytest
 
 from .conftest import HUB_YAML, defines, generate_cpp
 
-ENTITIES = """
+BEEPER = """
 output:
   - platform: ledc
     id: buzzer_out
@@ -19,17 +19,22 @@ output:
 rtttl:
   id: buzzer
   output: buzzer_out
+"""
+LED = """
 switch:
   - platform: ratgdo
     id: led
     type: led
     pin: GPIO13
+"""
+SENSOR = """
 binary_sensor:
   - platform: ratgdo
     id: sensor
     name: Sensor
     type: {binary_sensor_type}
 """
+ENTITIES = BEEPER + LED + SENSOR
 
 # Vehicle binary sensors configured next to the LED and the beeper; the tests without one use
 # a motion sensor
@@ -72,6 +77,17 @@ def test_no_vehicle_arriving_without_vehicle_sensor(tmp_path: Path) -> None:
 def test_vehicle_arriving_one_slot(tmp_path: Path, binary_sensor_type: str) -> None:
     """The binary sensor, LED and beeper share one function, so one slot."""
     _generate(tmp_path, binary_sensor_type)
+    assert defines()["RATGDO_VEHICLE_ARRIVING_OBSERVED"] == "1"
+
+
+@pytest.mark.parametrize(
+    "entity", [pytest.param(LED, id="led"), pytest.param(BEEPER, id="beeper")]
+)
+def test_vehicle_arriving_slot_for_the_only_one_that_follows_it(
+    tmp_path: Path, entity: str
+) -> None:
+    sensor = SENSOR.format(binary_sensor_type="vehicle_detected")
+    generate_cpp(tmp_path, HUB_YAML + entity + sensor)
     assert defines()["RATGDO_VEHICLE_ARRIVING_OBSERVED"] == "1"
 
 

@@ -9,23 +9,27 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace {
 
 using esphome::EntityBase;
 
-// What an entity shows, as a number, NAN while it has no state yet
-template<typename T> float shown(T *entity) { return entity->has_state() ? static_cast<float>(entity->state) : NAN; }
+// What an entity shows, as a number: NAN while it has no state yet, nothing for one that shows none
+std::optional<float> shown(EntityBase *entity) { return std::nullopt; }
+template<typename T>
+  requires requires(T *entity) { static_cast<float>(entity->state); }
+std::optional<float> shown(T *entity) {
+  return entity->has_state() ? static_cast<float>(entity->state) : NAN;
+}
 const char *text(EntityBase *entity) { return nullptr; }
 // What a user does to it. The sensors take no command
 bool command(EntityBase *entity, float value) { return false; }
 
 #ifdef USE_TEXT_SENSOR
-float shown(esphome::text_sensor::TextSensor *entity) { return NAN; }
 const char *text(esphome::text_sensor::TextSensor *entity) { return entity->state.c_str(); }
 #endif
 #ifdef USE_BUTTON
-float shown(esphome::button::Button *entity) { return NAN; }
 bool command(esphome::button::Button *entity, float value) {
   entity->press();
   return true;
@@ -44,14 +48,14 @@ bool command(esphome::switch_::Switch *entity, float value) {
 }
 #endif
 #ifdef USE_LIGHT
-float shown(esphome::light::LightState *entity) { return entity->remote_values.is_on(); }
+std::optional<float> shown(esphome::light::LightState *entity) { return entity->remote_values.is_on(); }
 bool command(esphome::light::LightState *entity, float value) {
   entity->make_call().set_state(value != 0).perform();
   return true;
 }
 #endif
 #ifdef USE_LOCK
-float shown(esphome::lock::Lock *entity) {
+std::optional<float> shown(esphome::lock::Lock *entity) {
   return entity->state == esphome::lock::LOCK_STATE_NONE ? NAN : entity->state == esphome::lock::LOCK_STATE_LOCKED;
 }
 bool command(esphome::lock::Lock *entity, float value) {
@@ -59,8 +63,15 @@ bool command(esphome::lock::Lock *entity, float value) {
   return true;
 }
 #endif
+#ifdef USE_COVER
+std::optional<float> shown(esphome::cover::Cover *entity) { return entity->position; }
+bool command(esphome::cover::Cover *entity, float value) {
+  entity->make_call().set_position(value).perform();
+  return true;
+}
+#endif
 #ifdef USE_SELECT
-float shown(esphome::select::Select *entity) {
+std::optional<float> shown(esphome::select::Select *entity) {
   return entity->active_index().has_value() ? *entity->active_index() : NAN;
 }
 bool command(esphome::select::Select *entity, float value) {
@@ -110,11 +121,12 @@ uint32_t fw_run(uint32_t ms) {
   return esphome::millis() - start;
 }
 
-// What the entity called name shows; false without such an entity
+// What the entity called name shows; false without one that shows a number
 bool fw_state(const char *name, float *value) {
   return with_entity(name, [value](auto *entity) {
-    *value = shown(entity);
-    return true;
+    const std::optional<float> state = shown(entity);
+    *value = state.value_or(NAN);
+    return state.has_value();
   });
 }
 
