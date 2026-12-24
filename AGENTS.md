@@ -465,7 +465,9 @@ a high percentage says nothing about those.
 `tests/hub/` runs the whole firmware on the host: `firmware.py` has ESPHome
 generate the code for a config, builds it with ESPHome's own core and
 entities and the real hub, and replaces the clock, so minutes pass at once,
-and the distance sensor's driver. Use it for the hub, the entities and what the codegen connects.
+and the drivers of the UART and the distance sensor. Use it for the hub, the
+entities and what the codegen connects. It fetches the `secplus` library from
+GitHub once.
 
 For ESPHome config validation, run:
 
