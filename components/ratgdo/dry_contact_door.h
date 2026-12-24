@@ -270,7 +270,7 @@ protected:
     }
     // How long a door counts as moving after a press at an end: its limit switch is filtered for 500 ms
     // and releases only once the door has moved off it. If the opener missed the press, no repeat of it
-    // is sent until then
+    // is sent until then. Also the wait before the switches are read again for a door turned back to OPEN
     static constexpr uint32_t LEAVING_MS = 2000;
     static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate
     static constexpr uint8_t PULSE_AVERAGE_CHECKS = 40; // checks per block average, about 2 s
