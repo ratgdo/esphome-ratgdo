@@ -1402,6 +1402,11 @@ def pressed(door: Door, mark: int = 0) -> list[str]:
     return [t for t in door.transmits(mark, codes=False) if " byte1=1 " in t]
 
 
+def status_queries(door: Door, mark: int = 0) -> int:
+    """How many status queries were sent since mark."""
+    return door.transmits(mark, codes=False).count(STATUS_QUERY_PACKET)
+
+
 def press_packet(action: int) -> str:
     """A DOOR_ACTION press as transmits(codes=False) shows it."""
     return f"DOOR_ACTION nibble={action} byte1=1 byte2=1"

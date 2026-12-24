@@ -333,6 +333,7 @@ namespace ratgdo {
         using Door::BEAM_STATUS_LAG_MS;
         using Door::count_received;
         using Door::has_queued_packet;
+        using Door::motor_on_received;
         using Door::queue_command;
         using Door::status_received;
         using Door::sync_pass;
@@ -554,7 +555,7 @@ namespace ratgdo {
 #endif
 
         // Members DoorControl reaches through host_(), as in RATGDOComponent
-        float full_move_start { -1 }; // When the move under way left an end; -1: it did not start at one
+        float full_move_start { -1 }; // When the move under way left an end; -1: it did not start at one; 0: the next move's start may be missed
         single_observable<float> opening_duration { 0 };
         single_observable<float> closing_duration { 0 };
 #ifdef RATGDO_USE_CLOSING_DELAY
@@ -1243,6 +1244,7 @@ int dc_const(const char* name)
 void dc_sp2_motor_on(FakeHost* h)
 {
     h->motor_state = esphome::ratgdo::MotorState::ON;
+    h->protocol_.motor_on_received();
 }
 // ttc_countdown_shown(): 1 when the hub shows this countdown in this TtcState
 int dc_ttc_countdown_shown(int state, int seconds)

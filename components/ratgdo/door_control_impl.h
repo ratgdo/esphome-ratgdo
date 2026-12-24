@@ -92,7 +92,8 @@ void DoorControl<Host>::learn_duration_(DoorState from, DoorState to, const Move
 {
     const bool opens = opening_or_open(to);
     if (state_moving(to)) {
-        this->host_()->full_move_start = from == (opens ? DoorState::CLOSED : DoorState::OPEN) ? times.began_ms : -1.0f;
+        const bool seen_from_end = this->host_()->full_move_start != 0 && from == (opens ? DoorState::CLOSED : DoorState::OPEN);
+        this->host_()->full_move_start = seen_from_end ? times.began_ms : -1.0f;
         return;
     }
     const bool arrived = opens ? to == DoorState::OPEN && from == DoorState::OPENING
