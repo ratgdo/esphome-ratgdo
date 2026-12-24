@@ -161,18 +161,20 @@ Entities are fed through generated hub functions
 entity adds its item to the function, and the first item sets the
 define, however many entities share the function.
 The hub function reaches the C++ side through
-`set_<thing>_publisher()`, which subscribes it with
-`subscribe_deferred_()`, so each value is delivered from the main
-loop and only the last of several changes in one loop iteration
-goes out. `sync_failed` has no such function: `to_code()` calls
-`observe()` for it when `on_sync_failed` is configured. To add a
+`set_<thing>_publisher()`. A `SingleObservable` keeps only its
+pointer and delivers each value from the main loop
+(`publish_deferred()`), so only the last of several changes in one
+loop iteration goes out. `sync_failed` has no such function:
+`to_code()` calls `observe()` for it when `on_sync_failed` is
+configured, and its actions run at once. To add a
 value, add its name to `OPTIONAL_OBSERVABLES`, use the define in
 `ratgdo.h` and feed its entities through an `ObservingPublisher`.
 For such a value a plain `cg.HubFunction` sets no define: it
 compiles, but the hub drops the callback at boot and only logs
 "observable has too many subscribers!".
 
-`door_state` is the only `Observable<T, N>`, sized at compile
+Besides `sync_failed`, `door_state` is the only
+`Observable<T, N>`, sized at compile
 time by the count of `subscribe_door_state()` calls. Its
 subscribers are hand-written C++ (the cover and the vehicle
 sensors), and each calls the Python `subscribe_door_state()`

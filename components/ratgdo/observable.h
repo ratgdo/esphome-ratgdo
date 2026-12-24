@@ -5,6 +5,8 @@
 #include <type_traits>
 #include <utility>
 
+#include "esphome/core/application.h"
+
 namespace esphome::ratgdo {
 
 void log_multiple_subscribers();
@@ -124,6 +126,14 @@ template<typename T, typename Source> class CompanionValue {
   const Source &observable_;
 };
 
+// Hands state to fn from the main loop. It replaces a call still pending for the same observable, so when the
+// value changes more than once in one loop iteration only the last is delivered. One copy per type, not one
+// in every place that sets a value
+template<typename T> [[gnu::noinline]] void publish_deferred(const void *observable, void (*fn)(T), T state) {
+  App.scheduler.set_timeout(observable, 0, [fn, state] { fn(state); });
+}
+
+// A value with one subscriber, a plain function
 template<typename T, bool Observed = true> class SingleObservable {
  public:
   SingleObservable(const T &value) : value_(value) {}
@@ -138,22 +148,22 @@ template<typename T, bool Observed = true> class SingleObservable {
 
   T const &operator*() const { return this->value_; }
 
-  template<typename F> void subscribe(F &&observer) {
-    if (this->observer_) {
+  void subscribe(void (*fn)(T)) {
+    if (this->fn_ != nullptr) {
       log_multiple_subscribers();
     }
-    this->observer_ = Callback<T>::create(std::forward<F>(observer));
+    this->fn_ = fn;
   }
 
   void notify() const {
-    if (this->observer_) {
-      this->observer_.call(this->value_);
+    if (this->fn_ != nullptr) {
+      publish_deferred(this, this->fn_, this->value_);
     }
   }
 
  private:
   T value_;
-  Callback<T> observer_;  // no { }, as above
+  void (*fn_)(T){nullptr};
 };
 
 // Nothing subscribes: keep only the value

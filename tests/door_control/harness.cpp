@@ -130,7 +130,6 @@ enum : uint32_t {
   TIMEOUT_BEAM_BROKEN,
   TIMEOUT_DOOR_LEAVING,
   TIMEOUT_DRY_CONTACT_PRESS,
-  DEFER_MANUALLY_OPERATED,
   TIMER_ID_END,  // keep last: timer_pending() looks names up below it
 };
 }  // namespace scheduler_ids
@@ -559,7 +558,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
 #endif
   Observable<DoorState, 1> door_state{DoorState::UNKNOWN};
   // What the obstruction sensor shows; each change is an "obstruction" event
-  SingleObservable<ObstructionState> obstruction_state{ObstructionState::UNKNOWN};
+  Observable<ObstructionState, 1> obstruction_state{ObstructionState::UNKNOWN};
 #ifdef PROTOCOL_SECPLUSV2
   // What a Security+ 2.0 sync asks for
   SingleObservable<BatteryState> battery_state{BatteryState::UNKNOWN};
@@ -574,9 +573,9 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   SingleObservable<LockState> lock_state{LockState::UNKNOWN};
   // A CommandQueue on its own, for test_command_queue.py
   secplus2::CommandQueue queue;
-  SingleObservable<TtcState> ttc_state{TtcState::TTC_UNKNOWN};
-  SingleObservable<uint16_t> ttc_limit{TTC_SECONDS_UNKNOWN};
-  SingleObservable<uint16_t> ttc_countdown{TTC_SECONDS_UNKNOWN};
+  Observable<TtcState, 1> ttc_state{TtcState::TTC_UNKNOWN};
+  Observable<uint16_t, 1> ttc_limit{TTC_SECONDS_UNKNOWN};
+  Observable<uint16_t, 1> ttc_countdown{TTC_SECONDS_UNKNOWN};
 #endif
   DoorState last_state_event{DoorState::UNKNOWN};
   CompanionValue<float, decltype(door_state)> door_position{DOOR_POSITION_UNKNOWN, door_state};
@@ -621,9 +620,6 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   using HubEncoder::encoder_;
   using HubEncoder::encoder_sensor_;
 #endif
-
-  // At once, not from the main loop
-  template<typename Obs, typename T> void subscribe_deferred_(Obs &obs, uint32_t, void (*fn)(T)) { obs.subscribe(fn); }
 
   // Scheduler: a timeout or interval with an ID replaces the earlier one with that ID
   void set_timeout(uint32_t id, uint32_t ms, std::function<void()> &&fn) {
