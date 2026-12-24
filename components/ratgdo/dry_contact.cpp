@@ -39,7 +39,9 @@ void DryContact::set_open_sensor(RATGDOComponent *ratgdo, binary_sensor::BinaryS
   this->open_sensor_ = sensor;
   sensor->add_on_state_callback([this](bool reached) {
     this->set_open_limit(reached);
-    this->ratgdo_->door_position = 1.0;
+    if (reached) {
+      this->ratgdo_->set_door_position(1.0f);
+    }
   });
 }
 
@@ -48,7 +50,9 @@ void DryContact::set_close_sensor(RATGDOComponent *ratgdo, binary_sensor::Binary
   this->close_sensor_ = sensor;
   sensor->add_on_state_callback([this](bool reached) {
     this->set_close_limit(reached);
-    this->ratgdo_->door_position = 0.0;
+    if (reached) {
+      this->ratgdo_->set_door_position(0.0f);
+    }
   });
 }
 

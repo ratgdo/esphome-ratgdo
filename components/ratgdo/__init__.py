@@ -99,7 +99,6 @@ OPTIONAL_OBSERVABLES = (
     "vehicle_detected",
     "vehicle_arriving",
     "vehicle_leaving",
-    "sync_failed",
 )
 
 
@@ -680,13 +679,13 @@ async def to_code(config):
     await cg.add_pin(var.set_encoder_pin_b, config.get(CONF_ENCODER_PIN_B))
 
     if conf := config.get(CONF_ON_SYNC_FAILED):
-        observe("sync_failed")
+        cg.add_define("RATGDO_USE_ON_SYNC_FAILED")
         await automation.build_callback_automation(
             var,
-            "subscribe_sync_failed",
+            "set_on_sync_failed",
             [],
             conf,
-            forwarder=automation.TriggerOnTrueForwarder,
+            params=[],  # a plain function, also for actions that need objects
         )
 
     if CORE.is_esp32 and not CORE.using_arduino:
@@ -728,7 +727,10 @@ async def to_code(config):
     if has_vehicle_sensors():
         cg.add_define("RATGDO_USE_VEHICLE_SENSORS")
         DOOR_STATE_PUBLISHER.add(
-            var, var.door_changed(DOOR_STATE_PUBLISHER.param("state"))
+            var,
+            automation.parent_ref(var).door_changed(
+                DOOR_STATE_PUBLISHER.param("state")
+            ),
         )
 
     # Emit the observables' defines after all children register

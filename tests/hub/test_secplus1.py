@@ -134,6 +134,14 @@ def test_the_sync_fails_without_an_answer(opener: Opener) -> None:
     assert opener.shown("Sync failed") == 1
 
 
+def test_only_the_first_failed_sync_runs_the_actions(opener: Opener) -> None:
+    opener.answers = {}
+    opener.wait(SYNC_FAILS_MS + 1000)
+    opener.firmware.clear_sync_failed()
+    opener.command("Sync").wait(SYNC_FAILS_MS + 1000)
+    assert opener.shown("Sync failed") == 0
+
+
 def test_a_wall_panels_polls_show_the_state(with_panel: Opener) -> None:
     assert with_panel.states == (CLOSED, 0, 0, 0)
 

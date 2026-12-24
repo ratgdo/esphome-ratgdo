@@ -49,9 +49,11 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   void set_resolved_door_state(DoorState door_state);
   // The cover's saved position at boot
   void door_position_restored(float position) {
-    this->host_()->door_position.restore(position);  // not news
+    this->host_()->door_position = position;  // not news to the cover
     this->position_restored_(position);
   }
+  // The subscriber of door_state hears of a new position too
+  void set_door_position(float position);
 
   // How long a full move takes, in seconds, learned or set by the number entities; 0 for unknown
   void set_opening_duration(float duration);

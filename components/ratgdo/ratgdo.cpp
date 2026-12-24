@@ -20,6 +20,8 @@
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 
+#include <utility>
+
 namespace esphome::ratgdo {
 
 LogLevel log_level = LOG_LEVEL_NORMAL;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
@@ -68,6 +70,14 @@ void RATGDOComponent::loop() {
   this->protocol_.loop();
 
   this->encoder_loop_();
+}
+
+void RATGDOComponent::sync_failed() {
+#ifdef RATGDO_USE_ON_SYNC_FAILED
+  if (this->on_sync_failed_ != nullptr) {
+    std::exchange(this->on_sync_failed_, nullptr)();
+  }
+#endif
 }
 
 void RATGDOComponent::dump_config() {

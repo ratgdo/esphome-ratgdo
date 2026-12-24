@@ -103,7 +103,7 @@ void test_log(char level, const char *tag, const char *format, ...) {
 
 namespace ratgdo {
 
-void log_observer_overflow() { event("log E observer overflow"); }
+void log_no_room() { event("log E no room"); }
 void log_multiple_subscribers() { event("log E multiple subscribers"); }
 // At once, not from the main loop
 void publish_deferred(const void *observable, void (*publish)(const void *)) { publish(observable); }
@@ -183,6 +183,30 @@ static const char *timer_name(uint32_t id) {
       return "anonymous";
   }
 }
+
+// A SingleObservable whose subscriber may be any callable, here one that logs events for its host
+template<typename T> class EventValue {
+ public:
+  EventValue(const T &value) : value_(value) {}
+  EventValue &operator=(const T &value) {
+    if (value != this->value_) {
+      this->value_ = value;
+      this->notify();
+    }
+    return *this;
+  }
+  const T &operator*() const { return this->value_; }
+  void subscribe(std::function<void(T)> fn) { this->fn_ = std::move(fn); }
+  void notify() const {
+    if (this->fn_) {
+      this->fn_(this->value_);
+    }
+  }
+
+ private:
+  T value_;
+  std::function<void(T)> fn_;
+};
 
 class FakeHost;
 
@@ -485,6 +509,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
     this->protocol_.host = this;
     this->protocol_.ratgdo_ = this;
     this->door_state.subscribe([this](DoorState s) {
+      this->door_state_calls++;
       // A new position calls this too, with the state unchanged
       if (s == this->last_state_event) {
         return;
@@ -501,20 +526,18 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
         [](ObstructionState s) { event("obstruction %s", ObstructionState_to_string(s)); });
 #ifdef PROTOCOL_SECPLUSV2
     // Seconds as published: -1 for unknown
-    static constexpr auto seconds_or_minus_one = [](uint16_t s) {
-      return s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s);
-    };
+    auto seconds_or_minus_one = [](uint16_t s) { return s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s); };
     // The state text sensor, the limit sensor and the select
     this->ttc_state.subscribe([this](TtcState s) {
       event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
       this->select_event_(false);
     });
-    this->ttc_limit.subscribe([this](uint16_t s) {
+    this->ttc_limit.subscribe([this, seconds_or_minus_one](uint16_t s) {
       event("publish limit %d", seconds_or_minus_one(s));
       this->select_event_(true);
     });
     // The hub's countdown, and "Auto close at" from the test's clock
-    this->ttc_countdown.subscribe([this](uint16_t s) {
+    this->ttc_countdown.subscribe([this, seconds_or_minus_one](uint16_t s) {
       event("publish countdown %d", seconds_or_minus_one(s));
       char text[TTC_CLOSE_AT_TEXT_SIZE];
       if (ttc_close_at_update(this->close_at_epoch_, s, this->clock_now_(), text)) {
@@ -560,9 +583,9 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
 #ifdef RATGDO_USE_CLOSING_DELAY
   SingleObservable<uint32_t> closing_delay{0};
 #endif
-  Observable<DoorState> door_state{DoorState::UNKNOWN};
+  EventValue<DoorState> door_state{DoorState::UNKNOWN};
   // What the obstruction sensor shows; each change is an "obstruction" event
-  Observable<ObstructionState> obstruction_state{ObstructionState::UNKNOWN};
+  EventValue<ObstructionState> obstruction_state{ObstructionState::UNKNOWN};
 #ifdef PROTOCOL_SECPLUSV2
   // What a Security+ 2.0 sync asks for
   SingleObservable<BatteryState> battery_state{BatteryState::UNKNOWN};
@@ -577,12 +600,13 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   SingleObservable<LockState> lock_state{LockState::UNKNOWN};
   // A CommandQueue on its own, for test_command_queue.py
   secplus2::CommandQueue queue;
-  Observable<TtcState> ttc_state{TtcState::TTC_UNKNOWN};
-  Observable<uint16_t> ttc_limit{TTC_SECONDS_UNKNOWN};
-  Observable<uint16_t> ttc_countdown{TTC_SECONDS_UNKNOWN};
+  EventValue<TtcState> ttc_state{TtcState::TTC_UNKNOWN};
+  EventValue<uint16_t> ttc_limit{TTC_SECONDS_UNKNOWN};
+  EventValue<uint16_t> ttc_countdown{TTC_SECONDS_UNKNOWN};
 #endif
   DoorState last_state_event{DoorState::UNKNOWN};
-  CompanionValue<float, decltype(door_state)> door_position{DOOR_POSITION_UNKNOWN, door_state};
+  int door_state_calls{0};
+  float door_position{DOOR_POSITION_UNKNOWN};
   SingleObservable<DoorActionDelayed, false> door_action_delayed{DoorActionDelayed::NO};
   uint32_t door_start_moving{0};
   float door_start_position{DOOR_POSITION_UNKNOWN};
@@ -983,30 +1007,10 @@ const char *dc_enum_name(const char *type, int value) {
   return nullptr;
 }
 int dc_state(FakeHost *h) { return static_cast<int>(*h->door_state); }
-float dc_position(FakeHost *h) { return *h->door_position; }
-// RATGDOComponent's door_state and door_position: the subscriber of the state reads the position, which
-// is restored to the first of positions[0..n) and goes through the others. Returns how often it ran; seen
-// is what it read last
-int dc_position_subscriber(const float *positions, int n, float *seen) {
-  using namespace esphome::ratgdo;
-  Observable<DoorState> state{DoorState::UNKNOWN};
-  CompanionValue<float, decltype(state)> position{DOOR_POSITION_UNKNOWN, state};
-  struct Reader {
-    const decltype(position) &shown;
-    int calls;
-    float seen;
-  } reader{position, 0, 0};
-  state.subscribe([r = &reader](DoorState) {
-    r->calls++;
-    r->seen = *r->shown;
-  });
-  position.restore(positions[0]);
-  for (int i = 1; i < n; i++) {
-    position = positions[i];
-  }
-  *seen = reader.seen;
-  return reader.calls;
-}
+float dc_position(FakeHost *h) { return h->door_position; }
+// How often door_state's subscriber has run
+int dc_door_state_calls(FakeHost *h) { return h->door_state_calls; }
+void dc_set_position(FakeHost *h, float position) { h->set_door_position(position); }
 // A SingleObservable that two functions subscribe to, set to value: each event says which one got it
 void dc_subscribe_twice(int value) {
   esphome::ratgdo::SingleObservable<int> observable{0};

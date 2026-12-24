@@ -25,7 +25,7 @@ void RATGDOCover::setup() {
 }
 
 void RATGDOCover::on_door_state(DoorState state) {
-  const float position = *this->parent_->door_position;
+  const float position = this->parent_->door_position;
   bool save_to_flash = true;
   switch (state) {
     case DoorState::OPEN:

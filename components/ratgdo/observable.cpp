@@ -8,10 +8,10 @@ namespace esphome::ratgdo {
 ESPHOME_LOG_TAG(TAG, "ratgdo.observable");
 
 void log_multiple_subscribers() {
-  ESP_LOGE(TAG, "Observable already has a subscriber! This will overwrite the existing subscriber.");
+  ESP_LOGE(TAG, "SingleObservable already has a subscriber! This will overwrite the existing subscriber.");
 }
 
-void log_observer_overflow() { ESP_LOGE(TAG, "observable has too many subscribers! Ignoring new subscriber."); }
+void log_no_room() { ESP_LOGE(TAG, "SingleObservable has no room for a subscriber! Ignoring it."); }
 
 void publish_deferred(const void *observable, void (*publish)(const void *)) {
   // Replaces a call still pending for the same observable

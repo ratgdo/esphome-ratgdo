@@ -188,31 +188,28 @@ class RATGDOComponent : public Component,
   SingleObservable<uint8_t, RATGDO_PAIRED_ACCESSORIES_OBSERVED> paired_accessories{PAIRED_DEVICES_UNKNOWN};
 
   SingleObservable<DoorState, RATGDO_DOOR_STATE_OBSERVED> door_state{DoorState::UNKNOWN};
-  // door_state's subscriber hears of both
-  CompanionValue<float, decltype(door_state)> door_position{DOOR_POSITION_UNKNOWN, door_state};
-  SingleObservable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED> door_action_delayed{DoorActionDelayed::NO};
+  float door_position{DOOR_POSITION_UNKNOWN};  // set_door_position() also tells door_state's subscriber
 
   uint32_t door_start_moving{0};
   float door_start_position{DOOR_POSITION_UNKNOWN};
   float door_move_delta{DOOR_DELTA_UNKNOWN};
-  uint16_t position_sync_remaining_{0};
 
+  // Those most boards show, then those they do not, which are one or two bytes and share words
+  SingleObservable<ObstructionState, RATGDO_OBSTRUCTION_STATE_OBSERVED> obstruction_state{ObstructionState::UNKNOWN};
+  SingleObservable<ButtonState, RATGDO_BUTTON_STATE_OBSERVED> button_state{ButtonState::UNKNOWN};
   SingleObservable<LightState, RATGDO_LIGHT_STATE_OBSERVED> light_state{LightState::UNKNOWN};
   SingleObservable<LockState, RATGDO_LOCK_STATE_OBSERVED> lock_state{LockState::UNKNOWN};
-  SingleObservable<ObstructionState, RATGDO_OBSTRUCTION_STATE_OBSERVED> obstruction_state{ObstructionState::UNKNOWN};
-  SingleObservable<MotorState, RATGDO_MOTOR_STATE_OBSERVED> motor_state{MotorState::UNKNOWN};
-  SingleObservable<ButtonState, RATGDO_BUTTON_STATE_OBSERVED> button_state{ButtonState::UNKNOWN};
-  SingleObservable<ButtonState, RATGDO_LIGHT_BUTTON_STATE_OBSERVED> light_button_state{ButtonState::UNKNOWN};
   SingleObservable<MotionState, RATGDO_MOTION_STATE_OBSERVED> motion_state{MotionState::UNKNOWN};
+  SingleObservable<MotorState, RATGDO_MOTOR_STATE_OBSERVED> motor_state{MotorState::UNKNOWN};
+  SingleObservable<ButtonState, RATGDO_LIGHT_BUTTON_STATE_OBSERVED> light_button_state{ButtonState::UNKNOWN};
   SingleObservable<LearnState, RATGDO_LEARN_STATE_OBSERVED> learn_state{LearnState::UNKNOWN};
   SingleObservable<TtcState, RATGDO_TTC_STATE_OBSERVED> ttc_state{TtcState::TTC_UNKNOWN};
   SingleObservable<BatteryState, RATGDO_BATTERY_STATE_OBSERVED> battery_state{BatteryState::UNKNOWN};
+  SingleObservable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED> door_action_delayed{DoorActionDelayed::NO};
   // Seconds, as the opener reports them; TTC_SECONDS_UNKNOWN until then (and the countdown unless counting)
   SingleObservable<uint16_t, RATGDO_TTC_LIMIT_OBSERVED> ttc_limit{TTC_SECONDS_UNKNOWN};
   SingleObservable<uint16_t, RATGDO_TTC_COUNTDOWN_OBSERVED> ttc_countdown{TTC_SECONDS_UNKNOWN};
-
-  // Not a SingleObservable: ESPHome decides what on_sync_failed generates, a function or an object
-  Observable<bool, RATGDO_SYNC_FAILED_OBSERVED> sync_failed{false};
+  uint16_t position_sync_remaining_{0};
 
   void set_output_gdo_pin(InternalGPIOPin *pin) { this->output_gdo_pin_ = pin; }
   void set_input_gdo_pin(InternalGPIOPin *pin) { this->input_gdo_pin_ = pin; }
@@ -263,6 +260,11 @@ class RATGDOComponent : public Component,
   // Binary sensor platform: each configured type's generated function (cg.HubFunction) subscribes here.
   // Like every publisher below, it gets the value from the main loop (publish_deferred()), so these
   // can be set from generated code before setup() runs.
+  // The opener did not answer in time: runs on_sync_failed's actions, the first time after boot
+  void sync_failed();
+#ifdef RATGDO_USE_ON_SYNC_FAILED
+  void set_on_sync_failed(void (*fn)()) { this->on_sync_failed_ = fn; }
+#endif
   void set_door_state_publisher(void (*fn)(DoorState)) { this->door_state.subscribe(fn); }
   void set_motion_publisher(void (*fn)(MotionState)) { this->motion_state.subscribe(fn); }
   void set_obstruction_publisher(void (*fn)(ObstructionState)) { this->obstruction_state.subscribe(fn); }
@@ -376,9 +378,6 @@ class RATGDOComponent : public Component,
   using Component::set_interval;
   using Component::set_timeout;
 
-  // For the callback on_sync_failed generates
-  template<typename F> void subscribe_sync_failed(F f) { this->sync_failed.subscribe(f); }
-
  protected:
   // The small members DoorControl reads most, ahead of protocol_: ESP8266 loads a byte within the
   // first 256 in one instruction, further on in two
@@ -417,6 +416,9 @@ class RATGDOComponent : public Component,
   uart::UARTComponent *uart_{nullptr};
 #endif
   InternalGPIOPin *input_obst_pin_{nullptr};  // null with input_obst_pin: none
+#ifdef RATGDO_USE_ON_SYNC_FAILED
+  void (*on_sync_failed_)();  // null once it has run
+#endif
 
   // 4-byte members
   RATGDOStore isr_store_{};

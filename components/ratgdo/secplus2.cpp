@@ -65,7 +65,7 @@ void Secplus2::sync_helper_() {
   // not synced in time, notify failure
   if (millis() - this->sync_start_ > SYNC_TIMEOUT_MS) {
     ESP_LOGW(TAG, "Triggering sync failed actions.");
-    this->ratgdo_->sync_failed = true;
+    this->ratgdo_->sync_failed();
   } else {
     if (this->sync_tries_ % SYNC_TRIES_PER_DELAY == 0) {
       this->sync_delay_ += this->sync_delay_ / 2;

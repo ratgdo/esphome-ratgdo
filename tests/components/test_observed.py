@@ -40,16 +40,24 @@ def observed() -> set[str]:
 
 def test_nothing_is_observed_without_entities(tmp_path: Path) -> None:
     generate_cpp(tmp_path, HUB_YAML)
-    assert defines()["RATGDO_SYNC_FAILED_OBSERVED"] == "0"
     assert not observed()
 
 
-def test_on_sync_failed_is_observed(tmp_path: Path) -> None:
-    main = generate_cpp(tmp_path, HUB_YAML + SYNC_FAILED)
-    assert defines()["RATGDO_SYNC_FAILED_OBSERVED"] == "1"
-    # The hub calls one generated function, which runs the actions when the value is true
-    assert "hub->subscribe_sync_failed(esphome__automation_id__fn);" in main
-    assert "if (!(state))" in main
+@pytest.mark.parametrize(
+    "more", ["", "    - delay: 1s\n"], ids=["inline", "with_objects"]
+)
+def test_the_hub_gets_on_sync_failed_as_a_plain_function(
+    tmp_path: Path, more: str
+) -> None:
+    main = generate_cpp(tmp_path, HUB_YAML + SYNC_FAILED + more)
+    assert "RATGDO_USE_ON_SYNC_FAILED" in defines()
+    assert "static void esphome__automation_id__fn() {" in main
+    assert "hub->set_on_sync_failed(esphome__automation_id__fn);" in main
+
+
+def test_no_sync_failed_function_without_the_option(tmp_path: Path) -> None:
+    generate_cpp(tmp_path, HUB_YAML)
+    assert "RATGDO_USE_ON_SYNC_FAILED" not in defines()
 
 
 def test_a_second_on_sync_failed_is_rejected(
