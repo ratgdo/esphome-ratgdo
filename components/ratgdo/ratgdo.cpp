@@ -32,8 +32,8 @@ using namespace scheduler_ids;
 #ifdef RATGDO_USE_VEHICLE_SENSORS
 static constexpr int CLEAR_PRESENCE = 60000;           // how long to keep arriving/leaving active
 static constexpr int PRESENCE_DETECT_WINDOW = 300000;  // how long to calculate presence after door state change
-static constexpr int PRESENCE_DETECT_WINDOW_AFTER_CLOSE =
-    15000;  // how long to keep presence window active after door reaches closed
+// how long to keep presence window active after door reaches closed
+static constexpr int PRESENCE_DETECT_WINDOW_AFTER_CLOSE = 15000;
 
 // increasing these values increases reliability but also increases detection
 // time

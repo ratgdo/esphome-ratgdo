@@ -214,8 +214,8 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
 
   void obstruction_loop();
 
-  float full_move_start{
-      -1};  // When the move under way left an end; -1: it did not start at one; 0: the next move's start may be missed
+  // When the move under way left an end; -1: it did not start at one; 0: the next move's start may be missed
+  float full_move_start{-1};
   SingleObservable<float> opening_duration{0};
   SingleObservable<float> closing_duration{0};
 #ifdef RATGDO_USE_CLOSING_DELAY
@@ -239,8 +239,8 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
   SingleObservable<uint8_t, RATGDO_PAIRED_ACCESSORIES_OBSERVED> paired_accessories{PAIRED_DEVICES_UNKNOWN};
 
   Observable<DoorState, RATGDO_MAX_DOOR_STATE_SUBSCRIBERS> door_state{DoorState::UNKNOWN};
-  CompanionValue<float, decltype(door_state)> door_position{DOOR_POSITION_UNKNOWN,
-                                                            door_state};  // subscribe_door_state() hears both
+  // subscribe_door_state() hears both
+  CompanionValue<float, decltype(door_state)> door_position{DOOR_POSITION_UNKNOWN, door_state};
   SingleObservable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED> door_action_delayed{DoorActionDelayed::NO};
 #ifdef RATGDO_USE_ENCODER
   SingleObservable<ManuallyOperatedState, RATGDO_MANUALLY_OPERATED_OBSERVED> manually_operated_state{

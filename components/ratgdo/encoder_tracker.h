@@ -339,8 +339,8 @@ class EncoderTracker {
   uint16_t last_move_gap_ms_{0};  // largest gap of the last real move (MIN_MOVE_GAPS)
   uint8_t move_gaps_{0};          // gaps measured in the current move
   int8_t last_dir_{0};            // sign of last delta: +1 increasing, -1 decreasing
-  int8_t travel_dir_{
-      0};  // direction of current/last move, latched from first tick; immune to end-of-travel oscillation
+  // direction of current/last move, latched from first tick; immune to end-of-travel oscillation
+  int8_t travel_dir_{0};
   int8_t reverse_count_{0};  // consecutive steps opposite to travel_dir_; used to confirm real reversals
 #ifdef PROTOCOL_DRYCONTACT
   int8_t intended_dir_{0};  // intended motion: +1=open, -1=close, 0=none
