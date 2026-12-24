@@ -10,7 +10,7 @@ import os
 
 import pytest
 
-from tests.host_build import compiler
+from tests.host_build import require_compiler
 
 from .door import VARIANTS, Door, build, load
 
@@ -20,11 +20,7 @@ def door_lib(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator[Callable[[str], ctypes.CDLL]]:
     """Build every variant at once on first use, and load each when a test needs it."""
-    if compiler() is None:
-        # In CI a lost toolchain must fail, not quietly skip the door coverage
-        if os.environ.get("CI"):
-            pytest.fail("no C++ compiler in CI")
-        pytest.skip("no C++ compiler")
+    require_compiler()
     out = tmp_path_factory.mktemp("door_control")
     # Each build is a compiler subprocess, so threads run them in parallel
     with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:

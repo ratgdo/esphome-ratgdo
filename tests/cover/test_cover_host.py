@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import ctypes
-import os
 from pathlib import Path
 import shutil
 
 import pytest
 
 from tests.door_control.door import real_headers
-from tests.host_build import COMPONENT, build_library, compiler, copy_source
+from tests.host_build import COMPONENT, build_library, copy_source, require_compiler
 
 HERE = Path(__file__).resolve().parent
 DOOR_STUBS = HERE.parent / "door_control" / "stubs"
@@ -45,10 +44,7 @@ def _build(out: Path, protocol: str) -> Path:
 
 
 def _load(out: Path, protocol: str) -> ctypes.CDLL:
-    if compiler() is None:
-        if os.environ.get("CI"):
-            pytest.fail("no C++ compiler in CI")
-        pytest.skip("no C++ compiler")
+    require_compiler()
     lib = ctypes.CDLL(str(_build(out, protocol)))
     lib.cover_boot.argtypes = [ctypes.c_float]
     lib.cover_door_state.argtypes = [ctypes.c_int, ctypes.c_float]
