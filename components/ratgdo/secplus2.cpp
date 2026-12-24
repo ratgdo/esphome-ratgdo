@@ -143,6 +143,9 @@ void Secplus2::handle_command_(const Command &cmd) {
   if (cmd.type() == CommandType::STATUS) {
     this->last_status_ms_ = this->loop_time_();
     this->status_received_(cmd);
+    if (to_DoorState(cmd.nibble(), DoorState::UNKNOWN) == DoorState::CLOSED) {
+      this->ratgdo_->close_refused = CloseRefusedState::NO;  // the OBST_2 that says so is sent once and may be lost
+    }
   } else if (cmd.type() == CommandType::LIGHT) {
     this->ratgdo_->received(to_LightAction(cmd.nibble(), LightAction::UNKNOWN));
   } else if (cmd.type() == CommandType::MOTOR_ON) {
@@ -159,6 +162,8 @@ void Secplus2::handle_command_(const Command &cmd) {
     this->battery_received_(cmd.byte1);
   } else if (cmd.type() == CommandType::OBST_1) {
     this->beam_received_(cmd.byte2);
+  } else if (cmd.type() == CommandType::OBST_2) {
+    this->ratgdo_->close_refused = (cmd.byte2 & CLOSE_REFUSED) != 0 ? CloseRefusedState::YES : CloseRefusedState::NO;
   } else {
     this->ttc_received_(cmd);  // ignores anything not TTC
   }
