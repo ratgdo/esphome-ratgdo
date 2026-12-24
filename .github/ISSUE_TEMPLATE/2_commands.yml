@@ -30,7 +30,8 @@ body:
         [pictures](https://github.com/ratgdo/esphome-ratgdo#boards);
 
         - **long or spliced wires**: connect the ratgdo right next to the
-        opener, with short wires and no extension, and try again. A correct
+        opener, with wires ideally under 3 feet (1 m) and no extension, and
+        try again. A correct
         status does not prove that commands reach the opener;
 
         - **wiring**: ratgdo's red wire is the control signal, white is
@@ -125,7 +126,7 @@ body:
       description: Tick what you have done.
       options:
         - label: The firmware is the one for this exact board
-        - label: Commands also fail with the ratgdo right next to the opener, on short wires without splices
+        - label: Commands also fail with the ratgdo right next to the opener, on wires under 3 feet (1 m) without splices
         - label: Commands still fail after unplugging the opener (and its backup battery) for 30 seconds
         - label: The lock on the wall control is off
 

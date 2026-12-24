@@ -35,7 +35,7 @@ Works with most residential Chamberlain and LiftMaster openers (Security+ 1.0 an
 
    The jackshaft models 8500/RJ020 and 8500C/RJ020C use Security+ 1.0 even with a yellow button. Dry contact needs open and close limit switches, or a ratgdo encoder.
 2. **Flash the board** with the [web installer](https://ratgdo.github.io/esphome-ratgdo/). It shows the wiring diagram for your board and installs over USB from a current Chrome, Edge or Firefox on a computer, or from Chrome on Android.
-3. **Mount it right next to the opener** and connect it with short wires, without extensions or splices. Over long wires a Security+ opener may [ignore its commands](#the-door-status-works-but-the-opener-ignores-commands-security-20). If the power outlet is too far away, use a longer USB cable instead.
+3. **Mount it right next to the opener** and connect it with short wires, ideally under 3 feet (1 m), without extensions or splices. Over long wires a Security+ opener may [ignore its commands](#the-door-status-works-but-the-opener-ignores-commands-security-20). If the power outlet is too far away, use a longer USB cable instead.
 4. **Add it to Home Assistant**, which discovers it as an ESPHome device.
 5. **Calibrate the position**: open and close the door once, all the way, without stopping. The board learns how long each direction takes and can then move the door to any position.
 
@@ -301,7 +301,7 @@ The `id` must match your existing `ratgdo` component (`id_prefix` in the board c
 ratgdo shows the door, light and wall panel correctly, but Open, Close and Light all do nothing. (If the light works and only the door does not, the messages do reach the opener; open an issue with a log.) Receiving and sending can fail separately, so a correct status does not prove that commands reach the opener. Check these in order:
 
 1. **Firmware for the right board.** The boards use different pins to send, and a wrong one can still receive. For example, a ratgdo32 with the firmware of a v2.5 board with an ESP32 D1 Mini shows every status but sends on a pin that is not connected. Compare your board with the [pictures](#boards) and install its firmware with the [web installer](https://ratgdo.github.io/esphome-ratgdo/).
-2. **Short, solid wires.** Connect the ratgdo right next to the opener, with short wires and no extension or splices, and try again. One opener ignored everything over about 10 feet (3 m) of extension wire and worked at once when the wires were shortened and connected again.
+2. **Short, solid wires.** Connect the ratgdo right next to the opener, with wires ideally under 3 feet (1 m) and no extension or splices, and try again. About 10 feet (3 m) has already caused trouble: one opener ignored every command, and another setup was unreliable, with collisions and lost messages in the log. Both got better with shorter wires. `Collision detected`, `Discard incomplete packet` or `Decode failed` lines that keep coming back in the log are a sign of this.
 3. **Power cycle the opener.** Unplug it for 30 seconds, and disconnect its backup battery if it has one.
 
 On an ESP32 board, the [log](#capturing-logs) shows whether a message gets onto the wire at the ratgdo. ratgdo hears its own messages, so every `Sending packet` line should be followed by a `Received packet` line with the same bytes:
