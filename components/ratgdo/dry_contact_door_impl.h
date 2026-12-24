@@ -191,7 +191,8 @@ void DryContactDoor<Host>::door_action(DoorAction action)
     const DoorState state = *this->parent_()->door_state;
     const bool at_end = (action == DoorAction::OPEN && state == DoorState::OPEN) || (action == DoorAction::CLOSE && state == DoorState::CLOSED);
 #else
-    // A press just sent the door away from the limit it still shows: one that turns it back is sent
+    // A Close just sent the door away from the open limit it still shows: an Open is sent (a Close after
+    // an Open goes behind a STOP)
     const bool at_end = !this->leaving_ && ((action == DoorAction::OPEN && this->limits_.open.reached) || (action == DoorAction::CLOSE && this->limits_.close.reached));
 #endif
     if (at_end) {

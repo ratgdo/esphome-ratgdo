@@ -145,7 +145,7 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
                     }
                     door.clear_pending_();
                 }
-                // Back to an end whose limit switch may never release: that end stays shown
+                // Back to an end whose limit switch may never release: OPENING would then stay shown
                 if (!leaving) {
                     door.set_resolved_door_state(after);
                 }
