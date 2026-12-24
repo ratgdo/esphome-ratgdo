@@ -268,6 +268,7 @@ template <typename Host>
 bool DoorControl<Host>::command_ignored_(DoorAction command)
 {
     if (!protocol_t<Host>::door_command_blocked(*this->host_())) {
+        this->show_arrived_();
         return false;
     }
     this->log_ignored_(command);
@@ -572,7 +573,8 @@ void DoorControl<Host>::door_sent_(DoorAction action, bool pressed)
         const float delta = this->host_()->door_pending_position_ - *this->host_()->door_position;
         this->host_()->door_move_delta = delta;
         this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, this->move_ms_(delta), [this] {
-            if (this->command_blocked_(DoorAction::STOP)) {
+            // Asked first, so that an arrival is not shown: where this STOP ends the move is no end to learn
+            if (protocol_t<Host>::door_command_blocked(*this->host_()) && this->command_blocked_(DoorAction::STOP)) {
                 return;
             }
             this->stop_then_(DoorPending::STOP);

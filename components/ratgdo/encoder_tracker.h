@@ -46,6 +46,8 @@ public:
     static constexpr uint32_t STOPPED_WAIT_MIN_MS = 2000;
     static constexpr uint32_t STOPPED_WAIT_MAX_MS = 10000;
     static constexpr uint8_t MIN_MOVE_GAPS = 3;
+    // No step for this long at the end the door moves to: it has arrived (arrived_at())
+    static constexpr uint32_t ARRIVED_MS = 500;
     // Consecutive steps the other way that confirm a reversal mid-travel, not an oscillation
     static constexpr int8_t REVERSAL_STEPS = 3;
 
@@ -136,6 +138,16 @@ public:
             return STOPPED_WAIT_MAX_MS;
         }
         return clamp(2 * gap, STOPPED_WAIT_MIN_MS, STOPPED_WAIT_MAX_MS);
+    }
+
+    // Once calibrated: the door is at the end it moves to, or bounced back from it by a step, with no
+    // step for ARRIVED_MS. Sooner than its stopped wait, which a soft stop makes several seconds long. A
+    // step short of the end it may still move: that step is part of the travel, and the slowest. Past the
+    // end the learned one does not fit, and nothing tells where the door stops
+    inline bool ESPHOME_ALWAYS_INLINE arrived_at(uint32_t now) const
+    {
+        const int to_end = this->travel_dir_ > 0 ? this->max_ - this->last_ : this->last_ - this->min_;
+        return this->moving() && now - this->last_step_ms_ >= ARRIVED_MS && to_end >= 0 && to_end <= (this->steady() ? 0 : 1);
     }
 
     // Two steps or more the same way with a step in the last STOPPED_WAIT_MIN_MS: no one-step wobble

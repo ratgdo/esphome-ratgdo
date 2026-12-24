@@ -747,6 +747,7 @@ namespace ratgdo {
         using DoorEncoder<FakeHost>::position_stop_sent_;
         using DoorEncoder<FakeHost>::stop_called_off_;
         using DoorEncoder<FakeHost>::move_starting_;
+        using DoorEncoder<FakeHost>::show_arrived_;
 
         // The other states a Security+ 2.0 STATUS packet carries
         using DoorControl<FakeHost>::received;
@@ -949,6 +950,7 @@ void de_press_sent(FakeHost* h, int action) { h->press_sent_(static_cast<esphome
 void de_position_stop_sent(FakeHost* h) { h->position_stop_sent_(); }
 void de_stop_called_off(FakeHost* h) { h->stop_called_off_(); }
 int de_move_starting(FakeHost* h) { return h->move_starting_(); }
+void de_show_arrived(FakeHost* h) { h->show_arrived_(); }
 // The encoder's part of DryContact::sync()
 int de_sync(FakeHost* h) { return h->encoder_sync(); }
 void de_set_pending(FakeHost* h, int pending) { h->door_pending_ = static_cast<esphome::ratgdo::DoorPending>(pending); }
