@@ -80,7 +80,6 @@ class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Receive<Sec
   void increment_rolling_code_counter_(int delta = 1);
 
   void receive_();
-  void handle_command_(const Command &cmd);
 
   void encode_packet_(Command command, uint32_t rolling_code, WirePacket &packet);
   bool transmit_packet_(const Command &cmd, uint32_t rolling_code);

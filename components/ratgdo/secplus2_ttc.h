@@ -57,7 +57,7 @@ template<typename Host> class Secplus2Ttc {
   }
 
  protected:
-  // Every packet handle_command_() does not handle itself; the one list of TTC packet types
+  // Every packet Secplus2Door::handle_command_() does not handle itself; the one list of TTC packet types
   void ttc_received_(const Command &cmd);
   void ttc_state_received_(const Command &cmd);
   void ttc_limit_received_(uint16_t seconds);

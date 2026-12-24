@@ -153,6 +153,8 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   // callers, inlined into them: a function costs more flash
   static inline DoorState ESPHOME_ALWAYS_INLINE press_direction(DoorAction action, DoorState from);
 
+  // A packet from the opener, or from a wall control or remote it passes on
+  void handle_command_(const Command &cmd);
   // The door, light, lock, obstruction and learn states in a STATUS packet
   void status_received_(const Command &cmd);
   // Byte2 of an OBST_1 packet, which the opener sends as the beam breaks and as it clears. Some
