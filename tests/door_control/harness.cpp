@@ -285,9 +285,7 @@ struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
   using dry_contact::DryContactDoor<FakeProtocol>::REVERSAL_BREAK_MS;
   using dry_contact::DryContactDoor<FakeProtocol>::BREAK_COUNTED;
   using dry_contact::DryContactDoor<FakeProtocol>::blocked_ms_;
-#ifndef RATGDO_USE_ENCODER
-  using dry_contact::DryContactDoor<FakeProtocol>::stop_reverses_while_closing_;
-#endif
+  using dry_contact::DryContactDoor<FakeProtocol>::move_;
 
   // An "action" event as well, when the action reached the opener (pulsed the button)
   void door_action(DoorAction action);
@@ -467,6 +465,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
 #endif
 #ifdef PROTOCOL_DRYCONTACT
   friend class dry_contact::DryContactDoor<FakeProtocol>;  // its presses (dry_contact_presses_impl.h)
+  friend dry_contact::DryContactDoor<FakeProtocol>::Source;
 #endif
 
  public:
@@ -841,6 +840,8 @@ template class DoorEncoder<FakeHost>;
 #include "dry_contact_door_impl.h"
 #define RATGDO_DRY_CONTACT_PRESSES_IMPL
 #include "dry_contact_presses_impl.h"
+#include "dry_contact_encoder_impl.h"
+#include "dry_contact_switches_impl.h"
 
 namespace esphome::ratgdo::dry_contact {
 template class DryContactDoor<FakeProtocol>;
@@ -1353,7 +1354,7 @@ void dc_dry_discrete_pins(FakeHost *h, int controls) {
 // Stop reverses while closing: a press while closing reverses the door
 void dc_dry_stop_reverses_while_closing(FakeHost *h, int on) {
 #ifndef RATGDO_USE_ENCODER
-  h->protocol_.stop_reverses_while_closing_ = on != 0;
+  h->protocol_.move_.stop_reverses_while_closing = on != 0;
 #endif
 }
 // An obstruction check, as obstruction_loop() passes it on

@@ -51,21 +51,15 @@ template void secplus2::Secplus2Door<ProtocolImpl>::door_press_sent(RATGDOCompon
 #ifdef PROTOCOL_DRYCONTACT
 #define RATGDO_DRY_CONTACT_PRESSES_IMPL
 #include "dry_contact_presses_impl.h"
+#include "dry_contact_encoder_impl.h"
+#include "dry_contact_switches_impl.h"
 
 namespace esphome::ratgdo {
 // dry_contact.cpp calls door_press_out() and press_ruled_out() (door_action()) and
-// wall_button_pressed() (read_wall_button()), so they need an explicit instantiation.
-// warn_press_reverses_move() gets one too, so it stays out of line instead of inlined into each caller
+// wall_button_pressed() (read_wall_button()), so they need an explicit instantiation
 template void dry_contact::DryContactDoor<ProtocolImpl>::door_press_out(RATGDOComponent &, DoorAction);
 template bool dry_contact::DryContactDoor<ProtocolImpl>::press_ruled_out(RATGDOComponent &, DoorAction, bool);
 template void dry_contact::DryContactDoor<ProtocolImpl>::wall_button_pressed(RATGDOComponent &);
-#ifndef RATGDO_USE_ENCODER
-template void dry_contact::DryContactDoor<ProtocolImpl>::warn_press_reverses_move(RATGDOComponent &, float);
-#else
-// Out of line, as when it was DoorControl's correction_goes_way_()
-template bool dry_contact::DryContactDoor<ProtocolImpl>::correction_goes_way(RATGDOComponent &, DoorPending,
-                                                                             DoorAction);
-#endif
 }  // namespace esphome::ratgdo
 #endif
 

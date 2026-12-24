@@ -25,13 +25,7 @@ template<typename Host> void DryContactDoor<Host>::set_limit_(bool open, bool st
   limit.reached = state;
   this->drop_waiting_stop_(state);
   this->send_door_state();
-#ifndef RATGDO_USE_ENCODER
-  // The switch can release after the press that stopped the door went out. That report has just started a
-  // position estimate, which is ended here
-  if (this->parent_()->door_pending_ != DoorPending::NONE && this->waiting_ != DoorAction::STOP) {
-    this->parent_()->cancel_position_sync_callbacks();
-  }
-#endif
+  Source::limit_reported(*this->parent_());
 }
 
 template<typename Host> void DryContactDoor<Host>::read_wall_button(uint32_t now) {
@@ -126,7 +120,7 @@ template<typename Host> bool DryContactDoor<Host>::beam_break(uint32_t pulses, u
     this->clear_low_run_();
     return false;
   }
-  const bool closing = held || is_closing(*this->parent_());
+  const bool closing = held || Source::is_closing(*this->parent_());
   if (!closing) {
     this->clear_low_run_();
   }
@@ -176,33 +170,20 @@ template<typename Host> bool DryContactDoor<Host>::beam_break(uint32_t pulses, u
 }
 
 template<typename Host> void DryContactDoor<Host>::door_action(DoorAction action) {
-  // Encoder builds have no limit switches (limits_ is never updated): the calibrated door_state
-  // says whether the door is at an end
-#ifdef RATGDO_USE_ENCODER
-  const DoorState state = *this->parent_()->door_state;
-  const bool at_end = (action == DoorAction::OPEN && state == DoorState::OPEN) ||
-                      (action == DoorAction::CLOSE && state == DoorState::CLOSED);
-#else
-  // Not while a press has just sent the door away from the limit it still shows: an Open then turns or
-  // stops the closing door. The other way, DoorControl sends a STOP before the Close
-  const bool at_end =
-      !this->leaving_ && (action == DoorAction::OPEN ? this->limits_.open.reached
-                                                     : action == DoorAction::CLOSE && this->limits_.close.reached);
-#endif
-  if (at_end) {
+  auto &door = *this->parent_();
+  if (Source::at_end(door, action)) {
     ESP_LOGW(TAG, "The door is already fully %s. Ignoring door action: %s",
              LOG_STR_ARG(action == DoorAction::OPEN ? LOG_STR("open") : LOG_STR("closed")),
              LOG_STR_ARG(DoorAction_to_string(action)));
     return;
   }
 
-  auto &door = *this->parent_();
   // A wall button held through ratgdo's own press calls nothing off: a delayed close, a correction's
   // STOP or what waited for a stop can fall due while it is held
   if (door_command_blocked(door)) {
     door.log_ignored_(action);
     door.door_command_removed(action);
-    direction_intended(door, 0);  // the wall button moves the door: nothing to correct
+    Source::direction_intended(door, 0);  // the wall button moves the door: nothing to correct
     return;
   }
 
@@ -226,22 +207,12 @@ template<typename Host> void DryContactDoor<Host>::door_action(DoorAction action
 
 template<typename Host> DoorAction DryContactDoor<Host>::cancel_queued_door_commands() {
   auto &door = *this->parent_();
-  if constexpr (!ENCODER_FITTED) {
-    door.cancel_timeout(scheduler_ids::TIMEOUT_COMMAND_RERUN);
-  }
+  Source::template rerun_called_off<scheduler_ids::TIMEOUT_COMMAND_RERUN>(door);
   const DoorAction removed = this->waiting_;
   if (removed != DoorAction::UNKNOWN) {
     this->waiting_ = DoorAction::UNKNOWN;
     door.door_command_removed(removed);
-    if constexpr (ENCODER_FITTED) {
-      if (door.moving_(*door.door_state)) {
-        // The press called off set its own direction: the door goes the way the last press sent it, so
-        // a correction never retries a press that did not go out
-        door.encoder_.intent_called_off();
-      } else {
-        door.encoder_.intend(0);  // no move under way to correct
-      }
-    }
+    Source::waiting_press_called_off(door);
   }
   return removed;
 }
