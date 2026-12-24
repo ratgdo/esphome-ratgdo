@@ -26,6 +26,14 @@ text_sensor:
     type: ttc_state
     name: "Auto close state"
     icon: mdi:timer-outline
+  - platform: ratgdo
+    id: ${id_prefix}_ttc_close_at
+    type: ttc_close_at
+    name: "Auto close at"
+  - platform: ratgdo
+    id: ${id_prefix}_battery_state
+    type: battery_state
+    name: "Opener battery"
 
 ratgdo:
   id: ${id_prefix}
@@ -79,6 +87,10 @@ select:
   - platform: ratgdo
     id: ${id_prefix}_log_level
     name: "Log level"
+  - platform: ratgdo
+    id: ${id_prefix}_ttc_limit_select
+    type: ttc_limit
+    name: "Auto close time"
 
 switch:
   - platform: gpio
@@ -108,7 +120,7 @@ switch:
   - platform: ratgdo
     id: "${id_prefix}_hold_auto_close"
     type: hold_auto_close
-    name: "Hold auto close"
+    name: "Auto close hold"
     icon: mdi:timer-pause-outline
 
 binary_sensor:

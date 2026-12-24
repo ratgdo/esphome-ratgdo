@@ -84,6 +84,12 @@ def sp2(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
 
 
 @pytest.fixture
+def sp2_no_ttc_values(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
+    """Security+ 2.0 with no entity showing the auto close limit or countdown."""
+    yield from _door(door_lib, "secplus2_no_ttc_values")
+
+
+@pytest.fixture
 def sp2_delay(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
     """Security+ 2.0 with a closing delay (v32disco)."""
     yield from _door(door_lib, "secplus2_delay")
@@ -96,6 +102,30 @@ def sp1(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
 
 
 @pytest.fixture
+def sp1_enc(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
+    """Security+ 1.0 with an encoder (v25iboard_secplusv1_enc)."""
+    yield from _door(door_lib, "secplus1_enc")
+
+
+@pytest.fixture
+def sp1_delay(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
+    """Security+ 1.0 with a closing delay (v32disco_secplusv1)."""
+    yield from _door(door_lib, "secplus1_delay")
+
+
+@pytest.fixture
 def sp1_forced(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
-    """Security+ 1.0 with force_emulate: no wall panel search, emulation from the start."""
+    """Security+ 1.0 with emulate_wall_panel: always: no wall panel search, emulation from the start."""
     yield from _door(door_lib, "secplus1_forced")
+
+
+@pytest.fixture
+def sp1_never(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
+    """Security+ 1.0 with emulate_wall_panel: never."""
+    yield from _door(door_lib, "secplus1_never")
+
+
+@pytest.fixture
+def sp1_echo(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
+    """Security+ 1.0 on an ESP8266, whose UART hears the bytes ratgdo sends."""
+    yield from _door(door_lib, "secplus1_echo")

@@ -1,0 +1,136 @@
+"""Tests for how the LED switch and the beeper feed on vehicle_arriving in generated code."""
+
+from pathlib import Path
+
+import pytest
+
+from .conftest import HUB_YAML, defines, generate_cpp
+
+ENTITIES = """
+output:
+  - platform: ledc
+    id: buzzer_out
+    pin: GPIO26
+  - platform: ratgdo
+    id: beeper
+    type: beeper
+    rtttl: buzzer
+    song: "alert:d=8,o=5,b=120:a"
+rtttl:
+  id: buzzer
+  output: buzzer_out
+switch:
+  - platform: ratgdo
+    id: led
+    type: led
+    pin: GPIO13
+binary_sensor:
+  - platform: ratgdo
+    id: sensor
+    name: Sensor
+    type: {binary_sensor_type}
+"""
+
+# Vehicle binary sensors configured next to the LED and the beeper; the tests without one use
+# a motion sensor
+VEHICLE = pytest.param("vehicle_detected", id="vehicle_detected")
+ARRIVING = pytest.param("vehicle_arriving", id="vehicle_arriving")
+
+
+def _generate(tmp_path: Path, binary_sensor_type: str) -> str:
+    return generate_cpp(
+        tmp_path, HUB_YAML + ENTITIES.format(binary_sensor_type=binary_sensor_type)
+    )
+
+
+@pytest.mark.parametrize("binary_sensor_type", [VEHICLE, ARRIVING])
+@pytest.mark.parametrize(
+    "item",
+    [
+        pytest.param("::led->write_state(", id="led"),
+        pytest.param("::beeper->on_vehicle_arriving(", id="beeper"),
+    ],
+)
+def test_entities_follow_vehicle_arriving(
+    tmp_path: Path, binary_sensor_type: str, item: str
+) -> None:
+    """With a vehicle sensor the LED and the beeper add to the vehicle_arriving function."""
+    main = _generate(tmp_path, binary_sensor_type)
+    assert "set_vehicle_arriving_publisher(" in main
+    assert item in main
+
+
+def test_no_vehicle_arriving_without_vehicle_sensor(tmp_path: Path) -> None:
+    """Without a vehicle sensor nothing adds to vehicle_arriving, which does not exist."""
+    main = _generate(tmp_path, "motion")
+    assert "set_vehicle_arriving_publisher(" not in main
+    assert "on_vehicle_arriving(" not in main
+    assert "::led->write_state(" not in main
+
+
+@pytest.mark.parametrize("binary_sensor_type", [VEHICLE, ARRIVING])
+def test_vehicle_arriving_one_slot(tmp_path: Path, binary_sensor_type: str) -> None:
+    """The binary sensor, LED and beeper share one function, so one slot."""
+    _generate(tmp_path, binary_sensor_type)
+    assert defines()["RATGDO_VEHICLE_ARRIVING_OBSERVED"] == "1"
+
+
+def test_vehicle_arriving_no_slot_without_vehicle_sensor(tmp_path: Path) -> None:
+    _generate(tmp_path, "motion")
+    assert defines()["RATGDO_VEHICLE_ARRIVING_OBSERVED"] == "0"
+
+
+@pytest.mark.parametrize("binary_sensor_type", [VEHICLE, ARRIVING])
+def test_vehicle_sensor_define(tmp_path: Path, binary_sensor_type: str) -> None:
+    """The hub compiles the vehicle sensors in once a vehicle binary sensor is configured."""
+    _generate(tmp_path, binary_sensor_type)
+    assert "RATGDO_USE_VEHICLE_SENSORS" in defines()
+
+
+def test_no_vehicle_sensor_define_without_vehicle_sensor(tmp_path: Path) -> None:
+    _generate(tmp_path, "motion")
+    assert "RATGDO_USE_VEHICLE_SENSORS" not in defines()
+
+
+def test_beeper_door_action_delayed_one_slot(tmp_path: Path) -> None:
+    """The beeper feeds door_action_delayed through one generated function."""
+    main = _generate(tmp_path, "motion")
+    assert "::beeper->on_door_action_delayed(" in main
+    assert defines()["RATGDO_DOOR_ACTION_DELAYED_OBSERVED"] == "1"
+
+
+COVER = """
+cover:
+  - platform: ratgdo
+    id: door
+    name: Door
+"""
+
+
+@pytest.mark.parametrize(
+    ("binary_sensor_type", "slots"),
+    [
+        pytest.param("motion", "1", id="cover_only"),
+        pytest.param("vehicle_detected", "2", id="vehicle_detected"),
+    ],
+)
+def test_door_state_slots(tmp_path: Path, binary_sensor_type: str, slots: str) -> None:
+    """The cover takes a door_state slot, and RATGDOComponent::setup() one for the vehicle
+    sensors, which it subscribes for only when they are compiled in."""
+    generate_cpp(
+        tmp_path,
+        HUB_YAML + COVER + ENTITIES.format(binary_sensor_type=binary_sensor_type),
+    )
+    assert defines()["RATGDO_MAX_DOOR_STATE_SUBSCRIBERS"] == slots
+
+
+def test_the_beeper_song_stays_in_flash(tmp_path: Path) -> None:
+    """The song is played from flash, with no copy in RAM."""
+    main = _generate(tmp_path, "motion")
+    assert '.rtttl = ESPHOME_F("alert:d=8,o=5,b=120:a")' in main
+
+
+def test_the_beeper_rejects_an_id_that_is_no_rtttl(tmp_path: Path) -> None:
+    entities = ENTITIES.replace("rtttl: buzzer", "rtttl: buzzer_out")
+    with pytest.raises(AssertionError, match="failed validation"):
+        generate_cpp(tmp_path, HUB_YAML + entities.format(binary_sensor_type="motion"))

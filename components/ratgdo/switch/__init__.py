@@ -3,18 +3,20 @@ from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import switch
 import esphome.config_validation as cv
-from esphome.const import CONF_ID, CONF_PIN
+from esphome.const import CONF_PIN, CONF_TYPE
 from esphome.types import ConfigType
 
 from .. import (
     CONF_RATGDO_ID,
     RATGDO_CLIENT_SCHMEA,
     TTC_STATE_PUBLISHER,
+    VEHICLE_ARRIVING_PUBLISHER,
+    VehicleArrivingState,
     add_entity_dump,
+    has_vehicle_sensors,
     observe,
     ratgdo_ns,
     register_ratgdo_child,
-    subscribe_vehicle_arriving,
     validate_hub_is_secplusv2,
 )
 
@@ -23,7 +25,6 @@ DEPENDENCIES = ["ratgdo"]
 RATGDOSwitch = ratgdo_ns.class_("RATGDOSwitch", switch.Switch, cg.Component)
 SwitchType = ratgdo_ns.enum("SwitchType")
 
-CONF_TYPE = "type"
 TYPES = {
     "led": SwitchType.RATGDO_LED,
     "reverse_encoder": SwitchType.RATGDO_REVERSE_ENCODER,
@@ -98,16 +99,15 @@ async def to_code(config: ConfigType) -> None:
         observe(observable)
         return
 
-    var = cg.new_Pvariable(config[CONF_ID])
-    await switch.register_switch(var, config)
+    var = await switch.new_switch(config)
     await cg.register_component(var, config)
     cg.add(var.set_switch_type(TYPES[config[CONF_TYPE]]))
-    await register_ratgdo_child(var, config)
-    if CONF_PIN in config:
-        pin = await cg.gpio_pin_expression(config[CONF_PIN])
-        cg.add(var.set_pin(pin))
-    # LED switch conditionally subscribes to vehicle_arriving in C++ (#ifdef RATGDO_USE_VEHICLE_SENSORS).
-    # Always register the subscription — the C++ guard ensures it's only active when vehicle sensors
-    # are enabled, and the codegen emits the define to size the observable accordingly.
-    if config[CONF_TYPE] == "led":
-        subscribe_vehicle_arriving()
+    hub = await register_ratgdo_child(var, config)
+    await cg.add_pin(var.set_pin, config.get(CONF_PIN))
+    # The LED lights while a vehicle is arriving, when a vehicle sensor is configured
+    if config[CONF_TYPE] == "led" and has_vehicle_sensors():
+        state = VEHICLE_ARRIVING_PUBLISHER.param("state")
+        VEHICLE_ARRIVING_PUBLISHER.add(
+            hub, parent_ref(var).write_state(state == VehicleArrivingState.YES)
+        )
+        observe("vehicle_arriving")

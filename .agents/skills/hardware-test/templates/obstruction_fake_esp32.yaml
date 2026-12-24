@@ -1,0 +1,22 @@
+# Test-only obstruction sensor fake for an ESP32 ratgdo build (ESP-IDF), on the obstruction input
+# (D7 = GPIO23 on wemos_d1_mini32). Beam clear = a 60 us LOW pulse every 7 ms from an esp_timer;
+# blocked = steady HIGH. Clear from boot, so ratgdo finds a sensor and a Close goes out as CLOSE, as on
+# an opener with its beam wired. Never add this to a build for a board on a real opener.
+switch:
+  - platform: template
+    name: "Beam clear"
+    id: obstfake_clear
+    optimistic: true
+    restore_mode: ALWAYS_ON
+    on_turn_on:
+      - lambda: obstfake_set(true);
+    on_turn_off:
+      - lambda: obstfake_set(false);
+
+esphome:
+  includes:
+    - obstfake_esp32.h
+  on_boot: # a list: two packages with a plain mapping here would merge into one automation
+    - priority: -100
+      then:
+        - lambda: obstfake_set(id(obstfake_clear).state);

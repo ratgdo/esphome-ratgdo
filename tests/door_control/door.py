@@ -8,18 +8,28 @@ from pathlib import Path
 import shutil
 import subprocess
 import threading
+from typing import NamedTuple
 
 import esphome
 import pytest
 
+from components.ratgdo import TTC_LIMIT_MINUTES
+
 ROOT = Path(__file__).resolve().parents[2]
 COMPONENT = ROOT / "components" / "ratgdo"
 HERE = Path(__file__).resolve().parent
-# The installed esphome package's progmem.h, the one real ESPHome header the tests build with
-ESPHOME_PROGMEM = Path(esphome.__file__).resolve().parent / "core" / "progmem.h"
+# The installed esphome package's core files the tests build with
+ESPHOME_CORE = Path(esphome.__file__).resolve().parent / "core"
+ESPHOME_REAL = ("progmem.h", "time.h", "time_utc.h", "time.cpp")
 
 # Build variants: the switches a board YAML selects
 DRYCONTACT_ENC = ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_ENCODER"]
+# What the hub's codegen defines for Security+ 2.0, for ttc_limit_options.h
+SECPLUS2_DEFINES = [
+    f"-DRATGDO_TTC_LIMIT_MINUTES={{{', '.join(map(str, TTC_LIMIT_MINUTES))}}}",
+    f"-DRATGDO_TTC_LIMIT_OPTION_COUNT={len(TTC_LIMIT_MINUTES)}",
+]
+
 VARIANTS = {
     "drycontact_enc": DRYCONTACT_ENC,
     "drycontact_enc_delay": [*DRYCONTACT_ENC, "-DRATGDO_USE_CLOSING_DELAY"],
@@ -27,12 +37,24 @@ VARIANTS = {
     "drycontact_delay": ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus2_enc": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_ENCODER"],
     "secplus2": ["-DPROTOCOL_SECPLUSV2"],
+    # No entity shows the auto close limit or countdown (the select shows the limit)
+    "secplus2_no_ttc_values": [
+        "-DPROTOCOL_SECPLUSV2",
+        "-DRATGDO_TTC_LIMIT_OBSERVED=0",
+        "-DRATGDO_TTC_COUNTDOWN_OBSERVED=0",
+        "-DRATGDO_BATTERY_STATE_OBSERVED=0",
+    ],
     "secplus2_delay": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus1": ["-DPROTOCOL_SECPLUSV1"],
+    "secplus1_enc": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_USE_ENCODER"],
+    "secplus1_delay": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_USE_CLOSING_DELAY"],
+    # Reading as on an ESP8266, whose reader drops the echo of the presses ratgdo sends
+    "secplus1_echo": ["-DPROTOCOL_SECPLUSV1", "-DECHO_HANDLING"],
     "secplus1_forced": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_FORCE_WALL_PANEL_EMULATION"],
+    "secplus1_never": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_NO_WALL_PANEL_EMULATION"],
 }
 
-# QUERY_DOOR_STATUS responses from a Security+ 1.0 opener (Secplus1Door::door_status_received)
+# QUERY_DOOR_STATUS responses from a Security+ 1.0 opener (Secplus1Door::door_status_received_)
 SECPLUS1_STATUS = {
     "STOPPED": 0x00,
     "OPENING": 0x01,
@@ -43,30 +65,45 @@ SECPLUS1_STATUS = {
 
 # Only present in builds with the matching switch
 CLOSING_DELAY_ONLY = {"dc_set_closing_delay"}
+ECHO_ONLY = {"dc_sp1_expect_echo"}
+SECPLUS_ONLY = {
+    "et_direction_new",
+    "et_direction_reported",
+    "dc_uart_rx",
+    "dc_uart_unread",
+    "dc_read_command",
+}
 SECPLUS1_ONLY = {
     "dc_sp1_status",
     "dc_sp1_set_0x37_panel",
+    "dc_sp1_opener_fresh_ms",
     "dc_sp1_door_moving",
     "dc_sp1_rx",
     "dc_sp1_start_wall_panel_search",
     "dc_sp1_emulating",
     "dc_sp1_to_command_type",
+    "dc_sp1_lock",
+    "dc_sp1_run",
 }
 SECPLUS2_ONLY = {
     "dc_sp2_status",
     "dc_sp2_buffer_status",
     "dc_sp2_line_busy",
     "dc_sp2_motor_on",
+    "dc_set_clock",
+    "dc_ttc_countdown_shown",
     "dc_sp2_rx_flood",
     "dc_const",
     "dc_sp2_transmit",
-    "dc_sp2_light",
     "dc_sp2_lock",
     "dc_sp2_query_status",
     "dc_sp2_command",
-    "dc_sp2_ttc_state",
+    "dc_sp2_arrive",
     "dc_sp2_ttc_hold",
-    "dc_sp2_sync_ttc_state",
+    "dc_sp2_ttc_set_limit_option",
+    "dc_ttc_limit_option_count",
+    "dc_ttc_limit_option_seconds",
+    "dc_sp2_sync_ttc",
     "dc_sp2_sync_pass",
     "dc_sp2_sync_start",
     "dc_sp2_clear_paired",
@@ -83,14 +120,31 @@ SECPLUS2_ONLY = {
     "dc_sp2_to_command_type",
 }
 DRYCONTACT_ONLY = {
+    "et_intend",
+    "et_intended",
+    "et_intent_sent",
+    "et_intent_called_off",
+    "et_last_opening",
     "dc_dry_open_limit",
     "dc_dry_close_limit",
+    "dc_dry_wall_button",
     "dc_dry_discrete_pins",
+    "dc_dry_stop_reverses_while_closing",
     "dc_dry_beam_break",
     "dc_dry_const",
 }
 ENCODER_ONLY = {
     "dc_load_calibration",
+    "de_set_encoder_sensor",
+    "de_setup_encoder_sensor",
+    "pr_new_flash",
+    "pr_reboot",
+    "pr_setup_complete",
+    "pr_loads",
+    "pr_words_taken",
+    "pr_word",
+    "pr_other_value",
+    "pr_save_other_value",
     "dc_set_reverse",
     "dc_reverse",
     "dc_step",
@@ -102,6 +156,56 @@ ENCODER_ONLY = {
     "dc_enc_min_cal",
     "dc_enc_max_cal",
     "dc_manually_operated",
+    "de_take_stop_sent",
+    "de_take_position_stop",
+    "de_remove_sensor",
+    "de_sensor_shown",
+    "ei_new",
+    "ei_free",
+    "ei_setup",
+    "ei_pins",
+    "ei_take_steps",
+    "et_new",
+    "et_free",
+    "et_set_reverse",
+    "et_step",
+    "et_end_move",
+    "et_moving",
+    "et_moving_at",
+    "et_steady",
+    "et_opening",
+    "et_stopped_wait_ms",
+    "et_count_to",
+    "et_learn_end",
+    "et_end_known",
+    "et_ends_known",
+    "et_calibrated",
+    "et_outside_ends",
+    "et_past_end",
+    "et_end_here",
+    "et_position",
+    "et_moving_position",
+    "et_reset",
+    "et_forget_move",
+    "et_load",
+    "et_settings",
+    "et_moving_steadily_at",
+    "et_rest_at",
+    "et_steps_from_rest",
+    "et_stop_sent",
+    "et_take_stop_sent",
+    "et_position_stop_sent",
+    "et_position_stop_called_off",
+    "et_take_position_stop",
+    "et_set_first_update",
+    "et_take_first_update",
+    "et_intend",
+    "et_intended",
+    "et_intent_sent",
+    "et_intent_called_off",
+    "et_last_opening",
+    "et_direction_new",
+    "et_direction_reported",
 }
 
 
@@ -117,15 +221,14 @@ _REAL_HEADERS_LOCK = threading.Lock()
 
 
 def real_headers(out_dir: Path) -> Path:
-    """The include folder with only progmem.h, copied once however many builds run in parallel,
-    so no compiler reads it while another build rewrites it. Any other header the stubs lack
-    fails as not found."""
+    """The ESPHOME_REAL headers, copied once so parallel builds never read a half-written one."""
     real = out_dir / "esphome_real"
-    header = real / "esphome" / "core" / "progmem.h"
+    core = real / "esphome" / "core"
     with _REAL_HEADERS_LOCK:
-        if not header.exists():
-            header.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ESPHOME_PROGMEM, header)
+        if not (core / ESPHOME_REAL[-1]).exists():
+            core.mkdir(parents=True, exist_ok=True)
+            for name in ESPHOME_REAL:
+                shutil.copyfile(ESPHOME_CORE / name, core / name)
     return real
 
 
@@ -146,10 +249,18 @@ def build(variant: str, out_dir: Path) -> Path:
         "-fPIC",
         *VARIANTS[variant],
         f"-I{HERE / 'stubs'}",
+        *SECPLUS2_DEFINES,
+        # time.cpp's own "hal.h" and "helpers.h": the stubs
+        f"-iquote{HERE / 'stubs' / 'esphome' / 'core'}",
         f"-I{COMPONENT}",
         f"-I{real}",
         str(HERE / "harness.cpp"),
+        str(HERE / "contract_checks.cpp"),
+        str(COMPONENT / "encoder_input.cpp"),
         str(COMPONENT / "ratgdo_state.cpp"),
+        str(COMPONENT / "ttc_limit_options.cpp"),
+        str(COMPONENT / "text_sensor" / "ttc_close_at.cpp"),
+        str(real / "esphome" / "core" / "time.cpp"),
         "-o",
         str(lib),
     ]
@@ -169,10 +280,21 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_events": ([], ctypes.c_char_p),
         "dc_now": ([], ctypes.c_uint32),
         "dc_advance": ([h, ctypes.c_uint32], None),
+        "dc_stall": ([h, ctypes.c_uint32], None),
+        "dc_set_now": ([h, ctypes.c_uint32], None),
         "dc_timer_pending": ([h, ctypes.c_char_p], ctypes.c_int),
-        "dc_state_name": ([ctypes.c_int], ctypes.c_char_p),
+        "dc_enum_name": ([ctypes.c_char_p, ctypes.c_int], ctypes.c_char_p),
         "dc_state": ([h], ctypes.c_int),
         "dc_position": ([h], ctypes.c_float),
+        "dc_position_subscribers": (
+            [
+                ctypes.POINTER(ctypes.c_float),
+                ctypes.c_int,
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_float),
+            ],
+            None,
+        ),
         "dc_motor_on": ([h], ctypes.c_int),
         "dc_set_durations": ([h, ctypes.c_float, ctypes.c_float], None),
         "dc_set_closing_delay": ([h, ctypes.c_uint32], None),
@@ -182,27 +304,43 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_close": ([h], None),
         "dc_stop": ([h], None),
         "dc_toggle": ([h], None),
+        "dc_stop_on_state": ([h, ctypes.c_int], None),
         "dc_move_to_position": ([h, ctypes.c_float], None),
         "dc_restore_position": ([h, ctypes.c_float], None),
         "dc_received": ([h, ctypes.c_int], None),
         "dc_to_battery_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_to_ttc_state": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
+        "dc_pin_obstruction": ([h, ctypes.c_int], None),
+        "dc_obstruction": ([h], ctypes.c_char_p),
+        "dc_obstruction_check": (
+            [h, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int, ctypes.c_int],
+            ctypes.c_int,
+        ),
+        "dc_uart_rx": ([h, ctypes.c_int], None),
+        "dc_uart_unread": ([h], ctypes.c_int),
+        "dc_read_command": ([h], ctypes.c_int),
+        "dc_sp1_expect_echo": ([h, ctypes.c_int], None),
         "dc_sp1_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp2_to_command_type": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp1_status": ([h, ctypes.c_int], None),
         "dc_sp1_set_0x37_panel": ([h, ctypes.c_int], None),
+        "dc_sp1_opener_fresh_ms": ([], ctypes.c_uint32),
         "dc_sp1_door_moving": ([h], ctypes.c_int),
         "dc_sp1_rx": ([h, ctypes.c_int, ctypes.c_int], None),
+        "dc_light": ([h, ctypes.c_int], None),
         "dc_sp1_start_wall_panel_search": ([h], None),
         "dc_sp1_emulating": ([h], ctypes.c_int),
+        "dc_sp1_lock": ([h, ctypes.c_int], None),
+        "dc_sp1_run": ([h, ctypes.c_uint32, ctypes.c_int], None),
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
         "dc_sp2_buffer_status": ([h, ctypes.c_int], None),
         "dc_sp2_motor_on": ([h], None),
+        "dc_set_clock": ([h, ctypes.c_uint32], None),
+        "dc_ttc_countdown_shown": ([ctypes.c_int, ctypes.c_int], ctypes.c_int),
         "dc_sp2_rx_flood": ([h, ctypes.c_int], None),
         "dc_const": ([ctypes.c_char_p], ctypes.c_int),
         "dc_sp2_line_busy": ([h, ctypes.c_int], None),
         "dc_sp2_transmit": ([h], None),
-        "dc_sp2_light": ([h, ctypes.c_int], None),
         "dc_sp2_lock": ([h, ctypes.c_int], None),
         "dc_sp2_query_status": ([h], None),
         "dc_sp2_sync_start": ([h], None),
@@ -222,12 +360,20 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
             [h, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int],
             None,
         ),
-        "dc_sp2_ttc_state": ([h, ctypes.c_int], None),
+        "dc_sp2_arrive": (
+            [h, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int],
+            None,
+        ),
         "dc_sp2_ttc_hold": ([h, ctypes.c_int], None),
-        "dc_sp2_sync_ttc_state": ([h], None),
+        "dc_sp2_ttc_set_limit_option": ([h, ctypes.c_int], None),
+        "dc_ttc_limit_option_count": ([], ctypes.c_int),
+        "dc_ttc_limit_option_seconds": ([ctypes.c_int], ctypes.c_int),
+        "dc_sp2_sync_ttc": ([h], None),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
+        "dc_dry_wall_button": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
+        "dc_dry_stop_reverses_while_closing": ([h, ctypes.c_int], None),
         "dc_dry_const": ([ctypes.c_char_p], ctypes.c_int),
         "dc_dry_beam_break": (
             [h, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int],
@@ -245,6 +391,78 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_enc_min_cal": ([h], ctypes.c_int),
         "dc_enc_max_cal": ([h], ctypes.c_int),
         "dc_manually_operated": ([h], ctypes.c_int),
+        "de_report_received": ([h, ctypes.c_int], ctypes.c_int),
+        "de_move_began": ([h, ctypes.c_uint32], ctypes.c_uint32),
+        "de_move_arrived": ([h, ctypes.c_uint32], ctypes.c_uint32),
+        "de_position_measured": ([h], ctypes.c_int),
+        "de_stop_wait_ms": ([h, ctypes.c_uint32], ctypes.c_uint32),
+        "de_press_sent": ([h, ctypes.c_int], None),
+        "de_position_stop_sent": ([h], None),
+        "de_stop_called_off": ([h], None),
+        "de_show_arrived": ([h], None),
+        "de_move_starting": ([h], ctypes.c_int),
+        "de_set_pending": ([h, ctypes.c_int], None),
+        "de_take_stop_sent": ([h], ctypes.c_int),
+        "de_take_position_stop": ([h], ctypes.c_int),
+        "de_remove_sensor": ([h], None),
+        "de_sensor_shown": ([h], ctypes.c_float),
+        "de_sync": ([h], ctypes.c_int),
+        "de_set_encoder_sensor": ([h], None),
+        "de_setup_encoder_sensor": ([h], None),
+        "pr_new_flash": ([ctypes.c_int], None),
+        "pr_reboot": ([], None),
+        "pr_setup_complete": ([], None),
+        "pr_loads": ([], ctypes.c_int),
+        "pr_words_taken": ([], ctypes.c_int),
+        "pr_word": ([ctypes.c_int], ctypes.c_uint32),
+        "pr_other_value": ([], ctypes.c_uint32),
+        "pr_save_other_value": ([ctypes.c_uint32], None),
+        "ei_new": ([], h),
+        "ei_free": ([h], None),
+        "ei_setup": ([h], None),
+        "ei_pins": ([h, ctypes.c_int, ctypes.c_int], None),
+        "ei_take_steps": ([h, ctypes.c_uint32], ctypes.c_int),
+        "et_new": ([], h),
+        "et_free": ([h], None),
+        "et_set_reverse": ([h, ctypes.c_int], None),
+        "et_step": ([h, ctypes.c_int, ctypes.c_uint32], ctypes.c_int),
+        "et_end_move": ([h], ctypes.c_int),
+        "et_moving": ([h], ctypes.c_int),
+        "et_moving_at": ([h, ctypes.c_uint32], ctypes.c_int),
+        "et_steady": ([h], ctypes.c_int),
+        "et_opening": ([h], ctypes.c_int),
+        "et_stopped_wait_ms": ([h], ctypes.c_uint32),
+        "et_count_to": ([h, ctypes.c_int], ctypes.c_int),
+        "et_learn_end": ([h, ctypes.c_int], None),
+        "et_end_known": ([h, ctypes.c_int], ctypes.c_int),
+        "et_ends_known": ([h], ctypes.c_int),
+        "et_calibrated": ([h], ctypes.c_int),
+        "et_outside_ends": ([h], ctypes.c_int),
+        "et_past_end": ([h, ctypes.c_int], ctypes.c_int),
+        "et_end_here": ([h], ctypes.c_int),
+        "et_position": ([h], ctypes.c_float),
+        "et_moving_position": ([h], ctypes.c_float),
+        "et_reset": ([h], None),
+        "et_forget_move": ([h], None),
+        "et_load": ([h, *[ctypes.c_int] * 5], None),
+        "et_settings": ([h, ctypes.POINTER(ctypes.c_int)], None),
+        "et_moving_steadily_at": ([h, ctypes.c_uint32], ctypes.c_int),
+        "et_rest_at": ([h, ctypes.c_int], None),
+        "et_steps_from_rest": ([h], ctypes.c_int),
+        "et_stop_sent": ([h, ctypes.c_uint32], None),
+        "et_take_stop_sent": ([h], ctypes.c_int),
+        "et_position_stop_sent": ([h], None),
+        "et_position_stop_called_off": ([h], None),
+        "et_take_position_stop": ([h], ctypes.c_int),
+        "et_set_first_update": ([h], None),
+        "et_take_first_update": ([h], ctypes.c_int),
+        "et_intend": ([h, ctypes.c_int], None),
+        "et_intended": ([h], ctypes.c_int),
+        "et_intent_sent": ([h], None),
+        "et_intent_called_off": ([h], None),
+        "et_last_opening": ([h], ctypes.c_int),
+        "et_direction_new": ([h, ctypes.c_uint32], ctypes.c_int),
+        "et_direction_reported": ([h], None),
     }
     flags = VARIANTS[variant]
     absent = set()
@@ -256,6 +474,11 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         absent |= SECPLUS1_ONLY
     if "-DPROTOCOL_DRYCONTACT" not in flags:
         absent |= DRYCONTACT_ONLY
+    else:
+        absent |= SECPLUS_ONLY
+        absent.add("dc_light")  # Security+ 1.0 and 2.0 build it; dry contact does not
+    if "-DECHO_HANDLING" not in flags:
+        absent |= ECHO_ONLY
     if "-DPROTOCOL_SECPLUSV2" not in flags:
         absent |= SECPLUS2_ONLY
     for name, (args, res) in sigs.items():
@@ -267,10 +490,18 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
     return lib
 
 
+def enum_name(lib: ctypes.CDLL, enum: str, value: int) -> str:
+    """The log name of value in the ENUM or ENUM_SPARSE enum called enum, from the build."""
+    name = lib.dc_enum_name(enum.encode(), value)
+    if name is None:
+        raise ValueError(f"dc_enum_name() does not list {enum}")
+    return name.decode()
+
+
 def state_names(lib: ctypes.CDLL) -> list[str]:
     """DoorState names by value, read from the build so the enum order is not copied here."""
     names = ["UNKNOWN"]
-    while (name := lib.dc_state_name(len(names)).decode()) != "UNKNOWN":
+    while (name := enum_name(lib, "DoorState", len(names))) != "UNKNOWN":
         names.append(name)
     return names
 
@@ -287,6 +518,11 @@ class Event:
         return f"{self.t} {self.kind} {self.text}"
 
 
+def _tx_text(event: Event, codes: bool) -> str:
+    """A "tx" event's packet, without its rolling code unless codes is True."""
+    return event.text if codes else event.text.rsplit(" code=", 1)[0]
+
+
 class Door:
     """One DoorControl instance with simulated time.
 
@@ -299,6 +535,8 @@ class Door:
         self.h = lib.dc_new()
         self.events: list[Event] = []
         self.state_names = state_names(lib)
+        # +1 when a step toward open counts up, -1 with Encoder Reverse on (reverse_counting())
+        self.open_sign = 1
 
     def close_handle(self) -> None:
         self.lib.dc_free(self.h)
@@ -325,7 +563,7 @@ class Door:
         *,
         reverse: bool | None = None,
     ) -> Door:
-        """Boot with this saved calibration, as set_encoder_sensor() and sync() restore it.
+        """Boot with this saved calibration, as setup_encoder_sensor() and sync() restore it.
         reverse: the direction Security+ 2.0 saved with it, None for none (a calibration saved
         before directions were)."""
         saved_min = int(min_cal)
@@ -361,6 +599,12 @@ class Door:
         self.lib.dc_set_obstruction_detected(self.h, 1)
         return self
 
+    def reverse_counting(self) -> Door:
+        """Encoder Reverse on, for an encoder fitted the other way round: it counts down toward
+        open. steps() and soft_stop() still take +1 for open, -1 for close."""
+        self.open_sign = -1
+        return self.reverse()
+
     def reverse(self, on: bool = True) -> Door:
         self.lib.dc_set_reverse(self.h, int(on))
         return self
@@ -369,13 +613,57 @@ class Door:
     def wait(self, ms: int) -> Door:
         return self._call(self.lib.dc_advance, ms)
 
+    def stall(self, ms: int) -> Door:
+        """A main loop late by ms: the timers due meanwhile all run at the late time, in order."""
+        return self._call(self.lib.dc_stall, ms)
+
+    def set_now(self, now: int) -> Door:
+        """Set the clock, e.g. just before the millis() rollover at 2**32; the timers are not
+        moved, so call it before anything queues one. On Security+ 1.0 the last byte read and
+        sent are set to 1 s before it."""
+        self.lib.dc_set_now(self.h, now)
+        return self
+
     def steps(self, n: int, direction: int, gap: int = 300) -> Door:
         """n encoder steps (+1 open, -1 close), `gap` ms apart, starting now."""
         for i in range(n):
             if i:
                 self.wait(gap)
-            self._call(self.lib.dc_step, direction)
+            self._call(self.lib.dc_step, direction * self.open_sign)
         return self
+
+    def soft_stop_steps(self, n: int, direction: int) -> Door:
+        """n steps at a real door's pace: 150 ms apart, then the soft-stop slowdown into the end
+        (SOFT_STOP_GAPS), starting now."""
+        self.steps(n - len(SOFT_STOP_GAPS), direction, 150)
+        for gap in SOFT_STOP_GAPS:
+            self.wait(gap).steps(1, direction)
+        return self
+
+    # the packet readers
+    def uart(self, *data: int) -> Door:
+        """Bytes the UART receives, unread until read()."""
+        for byte in data:
+            self.lib.dc_uart_rx(self.h, byte)
+        return self
+
+    def read(self) -> str | None:
+        """One Secplus1 or Secplus2 read_command_() call: the packet it returned, as hex, or None."""
+        mark = self.mark()
+        returned = self.lib.dc_read_command(self.h)
+        self._collect()
+        packets = [e.text for e in self.since(mark, "packet")]
+        assert len(packets) == returned
+        return packets[0] if packets else None
+
+    @property
+    def unread(self) -> int:
+        """Bytes still in the UART."""
+        return self.lib.dc_uart_unread(self.h)
+
+    def expect_echo(self, byte: int) -> Door:
+        """ESP8266, Security+ 1.0: ratgdo sent this byte, whose echo follows the bytes unread."""
+        return self._call(self.lib.dc_sp1_expect_echo, byte)
 
     def open(self) -> Door:
         return self._call(self.lib.dc_open)
@@ -388,6 +676,10 @@ class Door:
 
     def toggle(self) -> Door:
         return self._call(self.lib.dc_toggle)
+
+    def stop_on(self, state: str) -> Door:
+        """A door state subscriber sends a Stop as this state is next published, once."""
+        return self._call(self.lib.dc_stop_on_state, self.state_names.index(state))
 
     def position(self, value: float) -> Door:
         return self._call(self.lib.dc_move_to_position, value)
@@ -412,6 +704,22 @@ class Door:
         """A Security+ 1.0 command read from the bus: a request byte and its response, if any."""
         return self._call(self.lib.dc_sp1_rx, req, resp)
 
+    def pin(self, obstructed: bool) -> Door:
+        """A beam pin reading, as obstruction_loop() passes it on: a clear one detects the sensor."""
+        return self._call(self.lib.dc_pin_obstruction, int(obstructed))
+
+    def obstruction_checks(
+        self, ms: int, pulses: int, line_high: bool = False, awake: bool = True
+    ) -> Door:
+        """obstruction_loop()'s checks for ms, one every 50 ms, each counting `pulses`; with no
+        pulses the line reads `line_high` (low: the sensor is asleep)."""
+        for _ in range(ms // 50):
+            self.wait(50)
+            self._call(
+                self.lib.dc_obstruction_check, pulses, 50, int(awake), int(line_high)
+            )
+        return self
+
     def start_wall_panel_search(self) -> Door:
         """What Secplus1::sync() does after boot: look for a wall panel, else emulate one."""
         return self._call(self.lib.dc_sp1_start_wall_panel_search)
@@ -421,6 +729,21 @@ class Door:
         self.lib.dc_sp1_set_0x37_panel(self.h, 1)
         return self
 
+    def toggle_lock(self) -> Door:
+        """Security+ 1.0: a lock toggle command, one press."""
+        return self.sp1_lock("TOGGLE")
+
+    def sp1_lock(self, action: str) -> Door:
+        """Security+ 1.0: a lock command as the lock entity sends it: UNLOCK, LOCK or TOGGLE."""
+        actions = ("UNLOCK", "LOCK", "TOGGLE")
+        return self._call(self.lib.dc_sp1_lock, actions.index(action))
+
+    def run(self, ms: int, *, busy: bool = False) -> Door:
+        """Security+ 1.0: ms of Secplus1::loop() with nothing read, which sends the queued bytes
+        as they come due (see sent()); busy: other traffic keeps the bus busy, so nothing goes
+        out."""
+        return self._call(self.lib.dc_sp1_run, ms, int(busy))
+
     def sp2_status(  # noqa: PLR0913
         self,
         state: str,
@@ -429,12 +752,13 @@ class Door:
         lock: bool = False,
         obstructed: bool = False,
         learn: bool = False,
+        on_battery: bool = False,
     ) -> Door:
         """A Security+ 2.0 STATUS packet: door state in the nibble, the rest in byte1 and byte2.
 
         Byte1 bit 6 is 1 when the beam is clear (to_ObstructionState maps 0 to OBSTRUCTED).
         """
-        byte1 = int(not obstructed) << 6
+        byte1 = int(not obstructed) << 6 | int(on_battery) << 4
         byte2 = int(learn) << 5 | int(light) << 1 | int(lock)
         return self._call(
             self.lib.dc_sp2_status, self.state_names.index(state), byte1, byte2
@@ -454,6 +778,10 @@ class Door:
         self.lib.dc_sp2_rx_flood(self.h, state is not None)
         return self
 
+    def set_clock(self, epoch: int) -> Door:
+        """Security+ 2.0: the time component's clock set to these UTC epoch seconds."""
+        return self._call(self.lib.dc_set_clock, epoch)
+
     def sp2_motor_on(self) -> Door:
         """A Security+ 2.0 MOTOR_ON packet: the opener's motor started."""
         self.lib.dc_sp2_motor_on(self.h)
@@ -469,9 +797,9 @@ class Door:
         return self._call(self.lib.dc_sp2_transmit)
 
     def light(self, action: bool | str = True) -> Door:
-        """Security+ 2.0: a light command, as Secplus2::light_action() sends it: on (True), off
-        (False) or a LightAction name such as "TOGGLE"."""
-        return self._call(self.lib.dc_sp2_light, _action(action, LIGHT_ACTIONS))
+        """A light command, as light_action() sends it: on (True), off (False) or a LightAction
+        name such as "TOGGLE"."""
+        return self._call(self.lib.dc_light, _action(action, LIGHT_ACTIONS))
 
     def lock(self, action: bool | str = True) -> Door:
         """Security+ 2.0: a lock command, as Secplus2::lock_action() sends it: lock (True),
@@ -500,7 +828,7 @@ class Door:
         return self
 
     def sync_pass(self) -> bool:
-        """Security+ 2.0: one pass of Secplus2::sync_helper(), which queues a query for each
+        """Security+ 2.0: one pass of Secplus2::sync_helper_(), which queues a query for each
         value still unknown; True while one is."""
         unsynced = bool(self.lib.dc_sp2_sync_pass(self.h))
         self._collect()
@@ -531,17 +859,64 @@ class Door:
         """Security+ 2.0: any other command, by its CommandType value (secplus2_door.h)."""
         return self._call(self.lib.dc_sp2_command, command_type, nibble, byte1, byte2)
 
+    def sp2_arrive(
+        self, command_type: int, nibble: int = 0, byte1: int = 0, byte2: int = 0
+    ) -> Door:
+        """Security+ 2.0: a packet from the opener, by its CommandType value.
+
+        Only the types the harness hands to the real code (SP2_ARRIVE_TYPES) are accepted; any
+        other raises, as the harness does not model what Secplus2 would do with it.
+        """
+        if command_type not in SP2_ARRIVE_TYPES:
+            msg = f"the harness does not model a received {command_type:#05x} packet"
+            raise ValueError(msg)
+        return self._call(self.lib.dc_sp2_arrive, command_type, nibble, byte1, byte2)
+
+    def battery(self, byte1: int) -> Door:
+        """Security+ 2.0: a BATTERY_STATUS packet, the state in byte1 (0x06 charging, 0x08 full)."""
+        return self.sp2_arrive(BATTERY_STATUS, 0, byte1)
+
+    def beam(self, byte2: int, byte1: int = 0) -> Door:
+        """Security+ 2.0: an OBST_1 packet, the beam in byte2 (0x08 broken, 0x00 clear)."""
+        return self.sp2_arrive(OBST_1, 0, byte1, byte2)
+
     def ttc_state(self, byte1: int) -> Door:
         """Security+ 2.0: a TTC_STATE packet, the state in byte1 (0x02 counting, 0x0a holding)."""
-        return self._call(self.lib.dc_sp2_ttc_state, byte1)
+        return self.sp2_arrive(TTC_STATE, 0, byte1)
 
     def ttc_hold(self, hold: bool) -> Door:
         """Security+ 2.0: the hold auto close switch turned on or off."""
         return self._call(self.lib.dc_sp2_ttc_hold, int(hold))
 
-    def sync_ttc_state(self) -> Door:
+    def ttc_check(self) -> Door:
+        """Security+ 2.0: the opener's own TTC_GET_STATE (nibble 1), as it sends before closing."""
+        return self.sp2_arrive(TTC_GET_STATE, 1)
+
+    def ttc_set_limit(self, seconds: int) -> Door:
+        """Security+ 2.0: the auto close time select set to the option of these seconds (0 for Off)."""
+        minutes, rest = divmod(seconds, 60)
+        assert rest == 0, seconds
+        return self.ttc_set_limit_option(TTC_LIMIT_MINUTES.index(minutes))
+
+    def ttc_set_limit_option(self, index: int) -> Door:
+        """Security+ 2.0: the auto close time select set to this option (the last is Other)."""
+        return self._call(self.lib.dc_sp2_ttc_set_limit_option, index)
+
+    def ttc_limit(self, seconds: int) -> Door:
+        """Security+ 2.0: a TTC_LIMIT packet, the opener's auto close limit."""
+        return self.sp2_arrive(TTC_LIMIT, 0, *seconds_bytes(seconds))
+
+    def ttc_countdown(self, seconds: int) -> Door:
+        """Security+ 2.0: a TTC_COUNTDOWN packet, the seconds left."""
+        return self.sp2_arrive(TTC_COUNTDOWN, 0, *seconds_bytes(seconds))
+
+    def ttc_set_limit_seen(self, seconds: int) -> Door:
+        """Security+ 2.0: a TTC_SET_LIMIT another device (a wall control) sent."""
+        return self.sp2_arrive(TTC_SET_LIMIT, 0, *seconds_bytes(seconds))
+
+    def sync_ttc(self) -> Door:
         """Security+ 2.0: what Secplus2::sync() does for the TTC state after its first pass."""
-        return self._call(self.lib.dc_sp2_sync_ttc_state)
+        return self._call(self.lib.dc_sp2_sync_ttc)
 
     def open_limit(self, reached: bool) -> Door:
         """The dry contact open limit switch input."""
@@ -550,6 +925,10 @@ class Door:
     def close_limit(self, reached: bool) -> Door:
         """The dry contact close limit switch input."""
         return self._call(self.lib.dc_dry_close_limit, int(reached))
+
+    def wall_button(self, pressed: bool) -> Door:
+        """One read of the dry contact control line: shorted by a button or not."""
+        return self._call(self.lib.dc_dry_wall_button, int(pressed))
 
     def beam_break(self, pulses: int, elapsed_ms: int = 50, awake: bool = True) -> bool:
         """Dry contact: an obstruction check, as obstruction_loop() passes it on (``awake``: the
@@ -565,6 +944,13 @@ class Door:
         self.lib.dc_dry_discrete_pins(self.h, int(controls))
         return self
 
+    def stop_reverses_while_closing(self, on: bool = True) -> Door:
+        """Stop reverses while closing (a planned configuration switch): a press while closing
+        reverses the door.
+        """
+        self.lib.dc_dry_stop_reverses_while_closing(self.h, int(on))
+        return self
+
     def recalculate(self) -> Door:
         return self._call(self.lib.dc_recalculate)
 
@@ -575,6 +961,16 @@ class Door:
     @property
     def state(self) -> str:
         return self.state_names[self.lib.dc_state(self.h)]
+
+    @property
+    def opener_fresh_ms(self) -> int:
+        """Security+ 1.0: how long the opener's OBSTRUCTED answer to 0x39 counts."""
+        return self.lib.dc_sp1_opener_fresh_ms()
+
+    @property
+    def obstruction(self) -> str:
+        """The obstruction state shown."""
+        return self.lib.dc_obstruction(self.h).decode()
 
     @property
     def door_moving(self) -> bool:
@@ -593,6 +989,15 @@ class Door:
     @property
     def manually_operated(self) -> bool:
         return bool(self.lib.dc_manually_operated(self.h))
+
+    def position_subscribers(self, *positions: float) -> list[tuple[int, float]]:
+        """Two door_state subscribers while the door goes through positions, as in the firmware:
+        how often each ran and the position it read last.
+        """
+        calls, seen = (ctypes.c_int * 2)(), (ctypes.c_float * 2)()
+        values = (ctypes.c_float * len(positions))(*positions)
+        self.lib.dc_position_subscribers(values, len(positions), calls, seen)
+        return list(zip(calls, seen, strict=True))
 
     def duration(self, closing: bool = False) -> float:
         return self.lib.dc_duration(self.h, int(closing))
@@ -649,25 +1054,47 @@ class Door:
         """What went to the opener: Security+ 1.0 bytes by name (e.g. TOGGLE_DOOR_PRESS), or
         Security+ 2.0 packets (e.g. LIGHT nibble=1 byte1=0 byte2=0 code=0), without the rolling
         code if codes is False."""
-        sent = [e.text for e in self.since(mark, "tx")]
-        return sent if codes else [t.rsplit(" code=", 1)[0] for t in sent]
+        return [_tx_text(e, codes) for e in self.since(mark, "tx")]
 
-    def timed_transmits(self, mark: int = 0) -> list[str]:
-        """transmits(), each with the time it went out."""
-        return [f"{e.t} {e.text}" for e in self.since(mark, "tx")]
+    def timed_transmits(
+        self, mark: int = 0, codes: bool = True, start: int = 0
+    ) -> list[str]:
+        """transmits(), each with the time it went out (ms after start)."""
+        return [f"{e.t - start} {_tx_text(e, codes)}" for e in self.since(mark, "tx")]
+
+    def published(self, mark: int = 0, prefix: str = "") -> list[str]:
+        """What the entities published since mark, e.g. "ttc Counting"; only those starting
+        with prefix when one is given."""
+        return [
+            e.text for e in self.since(mark, "publish") if e.text.startswith(prefix)
+        ]
 
     def sent(self, mark: int = 0) -> list[str]:
         """Bytes Security+ 1.0 wrote to the bus, as hex, e.g. 38."""
         return [e.text for e in self.since(mark, "sent")]
 
+    def presses(self, mark: int = 0) -> int:
+        """Security+ 1.0 door presses that went out; toggles() counts those queued."""
+        return self.sent(mark).count("30")
+
     def toggles(self, mark: int = 0) -> int:
         return self.transmits(mark).count("TOGGLE_DOOR_PRESS")
+
+    def reports(self, mark: int = 0, prefix: str = "") -> list[str]:
+        """What was reported to RATGDOComponent, e.g. "light ON", optionally only one kind."""
+        return [
+            e.text for e in self.since(mark, "received") if e.text.startswith(prefix)
+        ]
 
     def states(self, mark: int = 0) -> list[str]:
         return [e.text for e in self.since(mark, "state")]
 
     def logs(self, needle: str, mark: int = 0) -> list[Event]:
         return [e for e in self.since(mark, "log") if needle in e.text]
+
+    def obstructions(self, mark: int = 0) -> list[str]:
+        """Each obstruction state shown, in order."""
+        return [e.text for e in self.since(mark, "obstruction")]
 
     def log_texts(self, needle: str, mark: int = 0) -> list[str]:
         """The text of each log line with needle in it, level letter first."""
@@ -688,16 +1115,62 @@ DOOR_ACTION = 0x280
 LIGHT = 0x281
 GET_PAIRED_DEVICES = 0x307
 CLEAR_PAIRED_DEVICES = 0x30D
-SET_TTC = 0x402
+TTC_SET_LIMIT = 0x402
 GET_OPENINGS = 0x48B
+GET_BATTERY = 0x09C
+OBST_1 = 0x084
+BATTERY_STATUS = 0x09D
 TTC_GET_STATE = 0x0A0
 TTC_ACTION = 0x408
+TTC_STATE = 0x0A1
+TTC_LIMIT = 0x401
+TTC_COUNTDOWN = 0x40A
+# The types Door.sp2_arrive() accepts: those the harness passes on as Secplus2 would
+SP2_ARRIVE_TYPES = frozenset(
+    {
+        OBST_1,
+        BATTERY_STATUS,
+        TTC_STATE,
+        TTC_LIMIT,
+        TTC_COUNTDOWN,
+        TTC_SET_LIMIT,
+        TTC_GET_STATE,
+    }
+)
 # TtcState (ratgdo_state.h), the byte1 of a TTC_STATE packet
 TTC_ENABLED_COUNTING = 0x02
 TTC_DISABLED = 0x09
 TTC_ENABLED_HOLDING = 0x0A
 TTC_ENABLED_READY = 0x0C
 TTC_INITIALIZING_ENABLED = 0x0D
+TTC_INITIALIZING_DISABLED = 0x0E
+TTC_CLOSING_ALERT = 0x0B
+# Not a TtcState: logged and ignored, so the state stays unknown
+TTC_UNDECODED = 0x05
+# TTC_STATE byte1 a wall control answers the opener's TTC check with
+TTC_WALL_CONTROL_ACK = 0x01
+# A TTC_GET_STATE this soon after ratgdo's own is the opener passing it on
+TTC_RELAYED_QUERY_MS = 500
+# ratgdo answers the opener's auto close check this long after it
+TTC_ANSWER_DELAY_MS = 300
+# How long the opener reports Charging or no battery before it shows (Secplus2Door)
+BATTERY_SETTLED_MS = 120000
+# How long after a STATUS the opener's own battery report may take (Secplus2Door)
+BATTERY_REPORT_LAG_MS = 1000
+# How long after a beam break a STATUS packet may still say clear (Secplus2Door)
+BEAM_STATUS_LAG_MS = 10000
+# Counting taken from a countdown is read back this long after it or the check
+TTC_COUNTING_CHECK_MS = TTC_ANSWER_DELAY_MS + TTC_RELAYED_QUERY_MS
+# A check left unanswered this soon after a countdown warns
+TTC_COUNTDOWN_RECENT_MS = 70000
+# A limit request reads the limit back this long after its packet went out
+TTC_READ_BACK_MS = 1500
+# ttc_close_at_update(): the republish threshold, and seconds = counts * NUM / DEN
+TTC_CLOSE_AT_RESYNC_S = 2
+TTC_COUNT_S_NUM = 127
+TTC_COUNT_S_DEN = 120
+# Security+ 2.0 packets go out at least this far apart
+TX_MIN_GAP_MS = 150
 # DoorAction, the nibble of a DOOR_ACTION press
 CLOSE, OPEN, TOGGLE, STOP, NO_DOOR_ACTION = 0, 1, 2, 3, 4
 # LightAction and LockAction: OFF and UNLOCK 0, ON and LOCK 1, TOGGLE 2
@@ -710,15 +1183,36 @@ SP2_CONSTANTS = {
     "LIGHT": LIGHT,
     "GET_PAIRED_DEVICES": GET_PAIRED_DEVICES,
     "CLEAR_PAIRED_DEVICES": CLEAR_PAIRED_DEVICES,
-    "SET_TTC": SET_TTC,
+    "TTC_SET_LIMIT": TTC_SET_LIMIT,
     "GET_OPENINGS": GET_OPENINGS,
+    "GET_BATTERY": GET_BATTERY,
+    "BATTERY_STATUS": BATTERY_STATUS,
+    "OBST_1": OBST_1,
     "TTC_GET_STATE": TTC_GET_STATE,
     "TTC_ACTION": TTC_ACTION,
+    "TTC_STATE": TTC_STATE,
+    "TTC_LIMIT": TTC_LIMIT,
+    "TTC_COUNTDOWN": TTC_COUNTDOWN,
     "TTC_ENABLED_COUNTING": TTC_ENABLED_COUNTING,
     "TTC_DISABLED": TTC_DISABLED,
     "TTC_ENABLED_HOLDING": TTC_ENABLED_HOLDING,
     "TTC_ENABLED_READY": TTC_ENABLED_READY,
     "TTC_INITIALIZING_ENABLED": TTC_INITIALIZING_ENABLED,
+    "TTC_INITIALIZING_DISABLED": TTC_INITIALIZING_DISABLED,
+    "TTC_CLOSING_ALERT": TTC_CLOSING_ALERT,
+    "TTC_WALL_CONTROL_ACK": TTC_WALL_CONTROL_ACK,
+    "TTC_RELAYED_QUERY_MS": TTC_RELAYED_QUERY_MS,
+    "BATTERY_REPORT_LAG_MS": BATTERY_REPORT_LAG_MS,
+    "BATTERY_SETTLED_MS": BATTERY_SETTLED_MS,
+    "BEAM_STATUS_LAG_MS": BEAM_STATUS_LAG_MS,
+    "TTC_ANSWER_DELAY_MS": TTC_ANSWER_DELAY_MS,
+    "TTC_COUNTING_CHECK_MS": TTC_COUNTING_CHECK_MS,
+    "TTC_COUNTDOWN_RECENT_MS": TTC_COUNTDOWN_RECENT_MS,
+    "TTC_READ_BACK_MS": TTC_READ_BACK_MS,
+    "TTC_CLOSE_AT_RESYNC_S": TTC_CLOSE_AT_RESYNC_S,
+    "TTC_COUNT_S_NUM": TTC_COUNT_S_NUM,
+    "TTC_COUNT_S_DEN": TTC_COUNT_S_DEN,
+    "TX_MIN_GAP_MS": TX_MIN_GAP_MS,
     "CLOSE": CLOSE,
     "OPEN": OPEN,
     "TOGGLE": TOGGLE,
@@ -731,17 +1225,96 @@ SP2_CONSTANTS = {
 # (dc_dry_const())
 PULSE_AVERAGE_CHECKS = 40  # checks per learned block average of the pulse rate
 OBSTRUCTION_PULSES_LOWER_LIMIT = 3  # a check with no more pulses does not read clear
+# Dry contact presses (dry_contact_door.h): how long one holds the button output, and how long the
+# output then stays low before the next
+PRESS_MS = 500
+PRESS_RELEASE_MS = 100
+# How long a press due while the door closes waits, with an obstruction sensor fitted, for
+# obstruction_loop() to read a beam break from just before it
+OBSTRUCTION_READ_MS = 150
+# The longest a reported beam break holds (DryContactDoor::HOLD_MS)
+HOLD_MS = 30000
+# How long the beam must be missing while closing to count as the opener's reversal
+REVERSAL_BREAK_MS = 75
+# How long the wall button must read the same before it is reported
+WALL_BUTTON_DEBOUNCE_MS = 50
 DRY_CONSTANTS = {
     "PULSE_AVERAGE_CHECKS": PULSE_AVERAGE_CHECKS,
     "OBSTRUCTION_PULSES_LOWER_LIMIT": OBSTRUCTION_PULSES_LOWER_LIMIT,
+    "PRESS_MS": PRESS_MS,
+    "PRESS_RELEASE_MS": PRESS_RELEASE_MS,
+    "OBSTRUCTION_READ_MS": OBSTRUCTION_READ_MS,
+    "HOLD_MS": HOLD_MS,
+    "REVERSAL_BREAK_MS": REVERSAL_BREAK_MS,
+    "WALL_BUTTON_DEBOUNCE_MS": WALL_BUTTON_DEBOUNCE_MS,
 }
 # A sensor's pulses per 50 ms check, as measured on a Genie sensor (a test value, not a constant)
 OBSTRUCTION_RATE = 16
 
+# How long the line must be low before the opener counts the next rise as a new press: a Genie
+# CM7600IC missed a press 50 ms after the previous one released, and counted one after 100 ms
+OPENER_RELEASE_MS = 100
+# Close at a single-button door stopped mid-close (#806), which presses up, stop and then down
+# once the stopped door has settled: how long a test waits for those presses to go out, and how
+# soon the stop press must follow the press that sends the door up (no long move the wrong way)
+CLOSE_PLAN_SETTLE_MS = 10000
+WRONG_WAY_MAX_MS = 2000
 
-# DoorControl::ENC_SAVED_*: RATGDOEncoderSettings::min_calibrated's direction bits
+
+def opener_presses(d: Door, mark: int) -> list[int]:
+    """When the opener saw a press: tx rising after being low for OPENER_RELEASE_MS."""
+    presses: list[int] = []
+    high = False
+    released_at = -OPENER_RELEASE_MS
+    for e in d.pins(mark):
+        pin, level = e.text.split(" ")
+        if pin != "tx":
+            continue
+        if level == "1" and not high and e.t - released_at >= OPENER_RELEASE_MS:
+            presses.append(e.t)
+        if level == "0" and high:
+            released_at = e.t
+        high = level == "1"
+    return presses
+
+
+# RATGDOEncoderSettings::min_calibrated's direction bits
 ENC_SAVED_DIRECTION_KNOWN = 1 << 1
 ENC_SAVED_REVERSE = 1 << 2
+
+
+# The gaps between the last encoder steps as the opener slows into the end (soft stop)
+SOFT_STOP_GAPS = (300, 500, 800, 1300, 2000, 2600)
+
+
+class EndStep(NamedTuple):
+    """For encoder tests from an end: a door at rest at `end`, the count at `at`, and a step
+    `away` from it."""
+
+    reverse: bool
+    at: int
+    away: int
+    end: str
+    leaving: str  # the state a move from the end shows
+    returning: str  # the state a move back to it shows
+    other: str  # the end a move from it comes to
+
+
+END_STEPS = [
+    pytest.param(
+        EndStep(False, 100, -1, "OPEN", "CLOSING", "OPENING", "CLOSED"), id="open"
+    ),
+    pytest.param(
+        EndStep(True, 0, +1, "OPEN", "CLOSING", "OPENING", "CLOSED"), id="open-reversed"
+    ),
+    pytest.param(
+        EndStep(False, 0, +1, "CLOSED", "OPENING", "CLOSING", "OPEN"), id="closed"
+    ),
+    pytest.param(
+        EndStep(True, 100, -1, "CLOSED", "OPENING", "CLOSING", "OPEN"),
+        id="closed-reversed",
+    ),
+]
 
 
 def saved_calibration(event: Event) -> tuple[int, int, int, int, int]:
@@ -760,11 +1333,77 @@ STATUS_QUERY_PACKET = "GET_STATUS nibble=0 byte1=0 byte2=0"
 # A TTC state query and the hold toggle (byte1 4, as an 880LM wall control sends HOLD and REL)
 TTC_QUERY_PACKET = "TTC_GET_STATE nibble=1 byte1=0 byte2=0"
 HOLD_TOGGLE_PACKET = "TTC_ACTION nibble=1 byte1=4 byte2=0"
+# The limit and countdown queries, and auto close turned off (byte1 5)
+TTC_LIMIT_QUERY_PACKET = "TTC_GET_LIMIT nibble=1 byte1=0 byte2=0"
+TTC_COUNTDOWN_QUERY_PACKET = "TTC_GET_COUNTDOWN nibble=1 byte1=0 byte2=0"
+TTC_DISABLE_PACKET = "TTC_ACTION nibble=1 byte1=5 byte2=0"
+# A TTC reply this long after its query went out
+TTC_REPLY_MS = 100
+
+
+def seconds_bytes(seconds: int) -> tuple[int, int]:
+    """A TTC limit or countdown's byte1 and byte2: the seconds, high byte first."""
+    return seconds >> 8, seconds & 0xFF
+
+
+def ttc_set_limit_packet(seconds: int) -> str:
+    """A TTC_SET_LIMIT as transmits(codes=False) shows it."""
+    byte1, byte2 = seconds_bytes(seconds)
+    return f"TTC_SET_LIMIT nibble=1 byte1={byte1} byte2={byte2}"
+
+
+def is_ttc_packet(packet: str) -> bool:
+    return packet.startswith("TTC_")
+
+
+def ttc_packets(door: Door, mark: int, start: int) -> list[str]:
+    """The TTC packets sent since mark, as "<ms after start> <packet>" without the code."""
+    return [
+        p
+        for p in door.timed_transmits(mark, codes=False, start=start)
+        if is_ttc_packet(p.split(" ", 1)[1])
+    ]
+
+
+def ttc_names(door: Door, mark: int) -> list[str]:
+    """The TTC packets sent since mark, without their times."""
+    return [p for p in door.transmits(mark, codes=False) if is_ttc_packet(p)]
+
+
+# ratgdo's answer to the opener's auto close check, as a wall control's
+TTC_ANSWER_PACKET = "TTC_STATE nibble=1 byte1=1 byte2=0"
+
+
+def answer_times(door: Door, mark: int, start: int) -> list[int]:
+    """When ratgdo's answers went out since mark, in ms after start."""
+    return [
+        e.t - start
+        for e in door.since(mark, "tx")
+        if e.text.startswith(TTC_ANSWER_PACKET)
+    ]
+
+
+# The limit ttc_report() answers ratgdo's limit query with (10 min)
+TTC_REPORT_LIMIT = 600
+
+
+def ttc_report(door: Door, state: int) -> Door:
+    """The opener reports this TTC state and answers the queries it brings: the limit while
+    unknown, and the countdown while Counting; then a quiet second."""
+    door.ttc_state(state).wait(TTC_REPLY_MS).ttc_limit(TTC_REPORT_LIMIT)
+    if state == TTC_ENABLED_COUNTING:
+        door.wait(TTC_REPLY_MS).ttc_countdown(240)
+    return door.wait(1000)
 
 
 def pressed(door: Door, mark: int = 0) -> list[str]:
     """The door presses sent since mark, as transmits(codes=False) shows them; no releases."""
     return [t for t in door.transmits(mark, codes=False) if " byte1=1 " in t]
+
+
+def status_queries(door: Door, mark: int = 0) -> int:
+    """How many status queries were sent since mark."""
+    return door.transmits(mark, codes=False).count(STATUS_QUERY_PACKET)
 
 
 def press_packet(action: int) -> str:
@@ -778,12 +1417,12 @@ def release_packet(action: int) -> str:
 
 
 def ttc_filler(value: int) -> tuple[int, int, int, int]:
-    """A SET_TTC command (type, nibble, byte1, byte2): never merged, to fill the queue with."""
-    return (SET_TTC, 0, 0, value)
+    """A TTC_SET_LIMIT command (type, nibble, byte1, byte2): never merged, to fill the queue with."""
+    return (TTC_SET_LIMIT, 0, 0, value)
 
 
 def queue_ttc(sp2: Door, seconds: range) -> None:
-    """One SET_TTC per value, queued through Secplus2Door."""
+    """One TTC_SET_LIMIT per value, queued through Secplus2Door."""
     for value in seconds:
         sp2.sp2_command(*ttc_filler(value))
 

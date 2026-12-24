@@ -1,0 +1,20 @@
+name: PR event
+
+# Does nothing and has no permissions. "PR type label" starts when this one
+# ends, with a token that can label a fork's pull request, and reads the pull
+# request from the API.
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  notify:
+    name: Notify
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Nothing to do
+        run: 'true'

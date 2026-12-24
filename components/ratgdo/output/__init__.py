@@ -1,14 +1,16 @@
+from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import rtttl
 import esphome.config_validation as cv
-from esphome.const import CONF_ID
+from esphome.const import CONF_ID, CONF_TYPE
 
 from .. import (
     RATGDO_CLIENT_SCHMEA,
+    VEHICLE_ARRIVING_PUBLISHER,
+    has_vehicle_sensors,
+    observe,
     ratgdo_ns,
     register_ratgdo_child,
-    subscribe_door_action_delayed,
-    subscribe_vehicle_arriving,
 )
 
 CONF_RTTTL = "rtttl"
@@ -17,16 +19,22 @@ CONF_SONG = "song"
 DEPENDENCIES = ["esp32", "ratgdo", "rtttl"]
 
 RATGDOOutput = ratgdo_ns.class_("RATGDOOutput", cg.Component)
-OutputType = ratgdo_ns.enum("OutputType")
+StaticSong = cg.esphome_ns.namespace("rtttl").struct("StaticSong")
 
-CONF_TYPE = "type"
-TYPES = {"beeper": OutputType.RATGDO_BEEPER}
+TYPE_BEEPER = "beeper"  # the only type
+
+# Every beeper adds to this one generated function, passed to the hub's
+# set_door_action_delayed_publisher()
+DoorActionDelayed = ratgdo_ns.enum("DoorActionDelayed", is_class=True)
+DOOR_ACTION_DELAYED_PUBLISHER = cg.HubFunction(
+    "door_action_delayed", cg.void, [(DoorActionDelayed, "state")]
+)
 
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.Required(CONF_ID): cv.declare_id(RATGDOOutput),
-        cv.Required(CONF_TYPE): cv.enum(TYPES, lower=True),
-        cv.Required(CONF_RTTTL): cv.use_id(rtttl),
+        cv.Required(CONF_TYPE): cv.one_of(TYPE_BEEPER, lower=True),
+        cv.Required(CONF_RTTTL): cv.use_id(rtttl.Rtttl),
         cv.Required(CONF_SONG): cv.string,
     }
 ).extend(RATGDO_CLIENT_SCHMEA)
@@ -35,9 +43,24 @@ CONFIG_SCHEMA = cv.Schema(
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
-    rtttl = await cg.get_variable(config[CONF_RTTTL])
-    cg.add(var.set_rtttl(rtttl))
-    cg.add(var.set_song(config[CONF_SONG]))
-    await register_ratgdo_child(var, config)
-    subscribe_vehicle_arriving()
-    subscribe_door_action_delayed()
+    await cg.add_variable(var.set_rtttl, config[CONF_RTTTL])
+    # Played from flash, with no copy in RAM
+    song = cg.FlashStringLiteral(config[CONF_SONG])
+    cg.add(var.set_song(cg.StructInitializer(StaticSong, ("rtttl", song))))
+    hub = await register_ratgdo_child(var, config)
+    # The beeper is the only type; it beeps when a vehicle arrives, if a vehicle sensor is configured
+    if has_vehicle_sensors():
+        VEHICLE_ARRIVING_PUBLISHER.add(
+            hub,
+            parent_ref(var).on_vehicle_arriving(
+                VEHICLE_ARRIVING_PUBLISHER.param("state")
+            ),
+        )
+        observe("vehicle_arriving")
+    DOOR_ACTION_DELAYED_PUBLISHER.add(
+        hub,
+        parent_ref(var).on_door_action_delayed(
+            DOOR_ACTION_DELAYED_PUBLISHER.param("state")
+        ),
+    )
+    observe("door_action_delayed")

@@ -7,12 +7,32 @@
 namespace esphome::ratgdo {
 
 class RATGDOLock : public lock::Lock, public RATGDOClient {
-public:
-    // Called by the hub: it subscribes on_lock_state() and prints this from its dump_config()
-    void dump_child_config();
+ public:
+  void control(const lock::LockCall &call) override {
+    // LockCall::perform() clears a state the traits do not support and still calls control()
+    const auto &state = call.get_state();
+    if (!state.has_value()) {
+      return;
+    }
 
-    void on_lock_state(LockState state);
-    void control(const lock::LockCall& call) override;
+    if (*state == lock::LockState::LOCK_STATE_LOCKED) {
+      this->parent_->lock();
+    } else if (*state == lock::LockState::LOCK_STATE_UNLOCKED) {
+      this->parent_->unlock();
+    } else {
+      return;
+    }
+
+    this->publish_state(*state);
+  }
 };
 
-} // namespace esphome::ratgdo
+// Called from the generated lock publisher; an unknown state publishes nothing
+inline void publish_lock_state(lock::Lock *lock, LockState state) {
+  if (state == LockState::UNKNOWN) {
+    return;
+  }
+  lock->publish_state(state == LockState::LOCKED ? lock::LOCK_STATE_LOCKED : lock::LOCK_STATE_UNLOCKED);
+}
+
+}  // namespace esphome::ratgdo

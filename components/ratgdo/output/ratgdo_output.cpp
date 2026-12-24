@@ -7,51 +7,50 @@ namespace esphome::ratgdo {
 
 ESPHOME_LOG_TAG(TAG, "ratgdo.output");
 
-void RATGDOOutput::setup()
-{
-    ESP_LOGD(TAG, "Output was setup");
+// rtttl calls finished_playback() from inside its own stop handling, so a
+// song started there is cut off at once; replay after a short gap instead.
+static constexpr uint32_t TIMEOUT_REPEAT = 0;
+static constexpr uint32_t REPEAT_GAP_MS = 500;
 
-    if (this->output_type_ == OutputType::RATGDO_BEEPER) {
+void RATGDOOutput::setup() { ESP_LOGD(TAG, "Output was setup"); }
+
 #ifdef RATGDO_USE_VEHICLE_SENSORS
-        this->parent_->subscribe_vehicle_arriving_state([this](VehicleArrivingState state) {
-            if (state == VehicleArrivingState::YES) {
-                this->play();
-            }
-        });
+void RATGDOOutput::on_vehicle_arriving(VehicleArrivingState state) {
+  if (state == VehicleArrivingState::YES) {
+    this->play();
+  }
+}
 #endif
 
-        this->parent_->subscribe_door_action_delayed([this](DoorActionDelayed state) {
-            if (state == DoorActionDelayed::YES) {
-                this->play();
-                this->repeat_ = true;
-            } else if (state == DoorActionDelayed::NO) {
-                this->repeat_ = false;
-            }
-        });
+void RATGDOOutput::on_door_action_delayed(DoorActionDelayed state) {
+  if (state == DoorActionDelayed::YES) {
+    this->cancel_timeout(TIMEOUT_REPEAT);
+    this->play();
+    this->repeat_ = true;
+  } else if (state == DoorActionDelayed::NO) {
+    this->repeat_ = false;
+    this->cancel_timeout(TIMEOUT_REPEAT);
+    // stop() fires on_finished_playback; with repeat_ cleared, finished_playback() does not replay
+    if (this->beeper_->is_playing()) {
+      this->beeper_->stop();
     }
+  }
 }
 
-void RATGDOOutput::play()
-{
-    this->beeper_->play(this->rtttlSong_);
-}
+void RATGDOOutput::play() { this->beeper_->play(this->song_); }
 
-void RATGDOOutput::finished_playback()
-{
-    if (this->repeat_)
+void RATGDOOutput::finished_playback() {
+  if (this->repeat_) {
+    this->set_timeout(TIMEOUT_REPEAT, REPEAT_GAP_MS, [this]() {
+      // The hub defers our door_action_delayed notification, so check its own state:
+      // the delay may have ended earlier in this scheduler pass
+      if (*this->parent_->door_action_delayed == DoorActionDelayed::YES) {
         this->play();
+      }
+    });
+  }
 }
 
-void RATGDOOutput::dump_config()
-{
-    if (this->output_type_ == OutputType::RATGDO_BEEPER) {
-        ESP_LOGCONFIG(TAG, "  Type: Beeper");
-    }
-}
+void RATGDOOutput::dump_config() { ESP_LOGCONFIG(TAG, "  Type: Beeper"); }
 
-void RATGDOOutput::set_output_type(OutputType output_type_)
-{
-    this->output_type_ = output_type_;
-}
-
-} // namespace esphome::ratgdo
+}  // namespace esphome::ratgdo

@@ -21,6 +21,7 @@ from .door import (
     pressed,
     queue_ttc,
     release_packet,
+    status_queries,
 )
 
 
@@ -28,7 +29,7 @@ def test_status_packet_sets_every_state(sp2: Door) -> None:
     m = sp2.mark()
     sp2.sp2_status("CLOSED", light=True, lock=True, learn=True)
     assert sp2.states(m) == ["CLOSED"]
-    assert [e.text for e in sp2.since(m, "received")] == [
+    assert sp2.reports(m) == [
         "light ON",
         "lock LOCKED",
         "obstruction CLEAR",
@@ -39,16 +40,17 @@ def test_status_packet_sets_every_state(sp2: Door) -> None:
 def test_status_packet_obstruction(sp2: Door) -> None:
     m = sp2.mark()
     sp2.sp2_status("OPEN", obstructed=True)
-    assert "obstruction OBSTRUCTED" in [e.text for e in sp2.since(m, "received")]
+    assert "obstruction OBSTRUCTED" in sp2.reports(m)
 
 
 def test_door_command_is_press_then_release(sp2: Door) -> None:
     sp2.sp2_status("CLOSED")
     m = sp2.mark()
+    t0 = sp2.now
     sp2.open().wait(1000)
-    assert sp2.timed_transmits(m) == [
-        "1000 DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
-        "1150 DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
+    assert sp2.timed_transmits(m, codes=False, start=t0) == [
+        "0 DOOR_ACTION nibble=1 byte1=1 byte2=1",
+        "150 DOOR_ACTION nibble=1 byte1=0 byte2=1",
     ]
 
 
@@ -141,7 +143,7 @@ def test_status_packet_clear_bits(sp2: Door) -> None:
     INACTIVE, OFF and UNLOCKED, not UNKNOWN."""
     m = sp2.mark()
     sp2.sp2_status("OPEN")
-    assert [e.text for e in sp2.since(m, "received")] == [
+    assert sp2.reports(m) == [
         "light OFF",
         "lock UNLOCKED",
         "obstruction CLEAR",
@@ -395,6 +397,33 @@ def test_sync_the_opener_answers_keeps_the_rolling_code(sp2: Door) -> None:
     assert sp2.logs("rolling code", m) == []
 
 
+def test_a_finished_sync_asks_for_the_battery_once(sp2: Door) -> None:
+    """No sync waits for its answer: an opener without a battery may never give one."""
+    sp2.sync_start().sync_pass()
+    sp2.wait(1500)
+    answer_sync(sp2)
+    m = sp2.mark()
+    assert not sp2.sync_pass()
+    sp2.wait(5000)
+    assert sp2.transmits(m, codes=False) == ["GET_BATTERY nibble=5 byte1=0 byte2=0"]
+
+
+def test_an_unanswered_battery_query_keeps_the_code_in_the_next_sync(sp2: Door) -> None:
+    answer_sync(sp2.sync_start())
+    assert not sp2.sync_pass()
+    m = sp2.wait(5000).mark()
+    assert not sp2.sync_pass()
+    assert sp2.logs("rolling code", m) == []
+
+
+def test_no_battery_query_without_an_entity(sp2_no_ttc_values: Door) -> None:
+    answer_sync(sp2_no_ttc_values.sync_start())
+    m = sp2_no_ttc_values.mark()
+    assert not sp2_no_ttc_values.sync_pass()
+    sp2_no_ttc_values.wait(1000)
+    assert sp2_no_ttc_values.transmits(m) == []
+
+
 def test_unanswered_sync_moves_the_code_on_once_before_the_retry(sp2: Door) -> None:
     """An unanswered sync jumps the code by 60 once, before the retry's queries."""
     sp2.sync_start().sync_pass()
@@ -449,7 +478,7 @@ def _later_sync(sp2: Door) -> int:
     sp2.wait(1500)
     answer_sync(sp2)
     assert not sp2.sync_pass()
-    sp2.openings(0)
+    sp2.wait(500).openings(0)  # after the battery query
     m = sp2.mark()
     sp2.sync_start().sync_pass()
     sp2.wait(1500)
@@ -572,7 +601,7 @@ def test_delayed_position_close_replacing_a_queued_open_keeps_its_stop(
     m = sp2_delay.mark()
     sp2_delay.position(0.5).wait(5000).line_busy(False).transmit()
     sp2_delay.wait(200).sp2_status("CLOSING").wait(12000)
-    assert sp2_delay.transmits(m, codes=False)[::2] == [
+    assert pressed(sp2_delay, m) == [
         press_packet(CLOSE),
         press_packet(STOP),
     ]
@@ -599,7 +628,7 @@ def test_a_loop_pass_sends_one_packet_at_most(sp2: Door) -> None:
 def test_open_after_a_long_idle_goes_out(sp2: Door, idle_ms: int) -> None:
     """An unanswered Open long ago is neither a repeat nor in flight, and the gap has passed."""
     sp2.sp2_status("CLOSED")
-    sp2.open().wait(1000)
+    sp2.open().wait(5000)  # past the status read of a press with no report
     m = sp2.mark()
     sp2.wait(idle_ms).open().wait(1000)
     assert sp2.transmits(m, codes=False) == [
@@ -858,10 +887,6 @@ def _stopped_taken_for_closed(sp2: Door) -> int:
     return m
 
 
-def _status_queries(sp2: Door, m: int) -> list[str]:
-    return [t for t in sp2.transmits(m, codes=False) if t == STATUS_QUERY_PACKET]
-
-
 def test_repeated_stopped_does_not_answer_an_open_from_a_stopped_shown_closed(
     sp2: Door,
 ) -> None:
@@ -878,7 +903,7 @@ def test_stopped_shown_as_closed_is_not_read_again(sp2: Door) -> None:
     """The opener answers STOPPED there until the next press: a read would only show STOPPED."""
     m = _stopped_taken_for_closed(sp2)
     sp2.wait(5000)
-    assert _status_queries(sp2, m) == [], sp2.trace(m)
+    assert status_queries(sp2, m) == 0, sp2.trace(m)
     assert sp2.state == "CLOSED"
 
 
@@ -948,7 +973,7 @@ def test_move_ended_by_the_openers_report_adds_no_read(
     getattr(sp2, command)().wait(300).sp2_status(moving).wait(10000)
     m = sp2.mark()
     sp2.sp2_status(end).wait(6000)
-    assert _status_queries(sp2, m) == [], sp2.trace(m)
+    assert status_queries(sp2, m) == 0, sp2.trace(m)
 
 
 @pytest.mark.parametrize("state", ["OPENING", "CLOSING"])
@@ -1036,7 +1061,9 @@ def test_position_move_held_by_a_busy_line_times_its_stop_from_the_open(
 
 
 def _others(sp2: Door, m: int) -> list[str]:
-    return [t for t in sp2.transmits(m, codes=False) if not t.startswith("SET_TTC")]
+    return [
+        t for t in sp2.transmits(m, codes=False) if not t.startswith("TTC_SET_LIMIT")
+    ]
 
 
 @pytest.mark.parametrize(
@@ -1576,3 +1603,20 @@ def test_stop_before_the_opener_reports_opening_stops_the_door(sp2: Door) -> Non
         "2150 DOOR_ACTION nibble=3 byte1=0 byte2=1 code=1",
     ]
     assert sp2.logs("not moving", m) == []
+
+
+def test_status_obstruction_is_shown_before_the_pin_is_detected(sp2: Door) -> None:
+    """Without a detected beam pin the STATUS packet's obstruction bit is all there is."""
+    m = sp2.mark()
+    sp2.sp2_status("OPEN", obstructed=True)
+    assert sp2.obstructions(m) == ["OBSTRUCTED"], sp2.trace(m)
+
+
+def test_status_obstruction_is_ignored_once_the_pin_is_detected(sp2: Door) -> None:
+    """A STATUS packet only comes on a change or a query, so its obstruction bit can go stale; it
+    is never counted alongside a detected beam pin."""
+    sp2.pin(False)
+    m = sp2.mark()
+    sp2.sp2_status("OPEN", obstructed=True)
+    assert sp2.obstructions(m) == [], sp2.trace(m)
+    assert sp2.obstruction == "CLEAR"

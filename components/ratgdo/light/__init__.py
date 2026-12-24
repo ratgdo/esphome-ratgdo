@@ -2,12 +2,12 @@ from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import light
 import esphome.config_validation as cv
-from esphome.const import CONF_EFFECTS, CONF_OUTPUT_ID  # New in 2023.5
+from esphome.const import CONF_EFFECTS, CONF_ID
 from esphome.types import ConfigType
 
 from .. import (
-    ENTITY_DUMP,
     RATGDO_CLIENT_SCHMEA,
+    add_entity_dump,
     observe,
     ratgdo_ns,
     register_ratgdo_child,
@@ -17,6 +17,7 @@ from .. import (
 DEPENDENCIES = ["ratgdo"]
 
 RATGDOLightOutput = ratgdo_ns.class_("RATGDOLightOutput", light.LightOutput)
+publish_light_state = ratgdo_ns.publish_light_state
 
 # Passed to the hub's set_light_publisher(), which subscribes it to the light state
 LIGHT_PUBLISHER = cg.HubFunction(
@@ -47,11 +48,16 @@ CONFIG_SCHEMA = cv.All(
 
 
 async def to_code(config):
-    var = cg.new_Pvariable(config[CONF_OUTPUT_ID])
-    await light.register_light(var, config)
+    var = await light.new_light(config)
     hub = await register_ratgdo_child(var, config)
     LIGHT_PUBLISHER.add(
-        hub, parent_ref(var).on_light_state(LIGHT_PUBLISHER.param("state"))
+        hub, publish_light_state(parent_ref(var), LIGHT_PUBLISHER.param("state"))
     )
-    ENTITY_DUMP.add(hub, parent_ref(var).dump_child_config())
+    # ESPHome has no log_light(); the light logs only its header line
+    add_entity_dump(
+        hub,
+        cg.esphome_ns.log_entity_header,
+        "Light",
+        await cg.get_variable(config[CONF_ID]),
+    )
     observe("light_state")

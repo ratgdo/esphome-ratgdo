@@ -1,0 +1,17 @@
+# Test-only: a line every 2 s that proves the app is running and says how it started, for power-on, reset and
+# restart captures (recipes.md, "Power-on"). "cold=1": the marker in RTC memory was gone, so the power was cut
+# or, on an ESP32 only, its EN pin was pulled, as opening its serial port does.
+esphome:
+  includes:
+    - boot_proof.h
+  on_boot: # a list: two packages with a plain mapping here would merge into one automation
+    - priority: 900
+      then:
+        - lambda: boot_proof_start();
+
+interval:
+  - interval: 2s
+    then:
+      - lambda: |-
+          ESP_LOGI("boot_proof", "app up=%u ms boots=%u cold=%d reset_reason=%u", (unsigned) millis(),
+                   (unsigned) boot_proof_boots, boot_proof_boots == 1, boot_proof_reason());

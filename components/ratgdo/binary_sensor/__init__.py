@@ -2,25 +2,21 @@ from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import binary_sensor
 import esphome.config_validation as cv
+from esphome.const import CONF_TYPE
 
 from .. import (
     CONF_RATGDO_ID,
     ENTITY_SETUP,
     RATGDO_CLIENT_SCHMEA,
+    VEHICLE_ARRIVING_PUBLISHER,
     add_entity_dump,
     observe,
     ratgdo_ns,
-    subscribe_manually_operated,
-    subscribe_vehicle_arriving,
-    subscribe_vehicle_detected,
-    subscribe_vehicle_leaving,
     unique_type_validator,
     validate_hub_has_encoder,
 )
 
 DEPENDENCIES = ["ratgdo"]
-
-CONF_TYPE = "type"
 
 
 # Binary sensor type -> (the hub's state enum, the value that reads as on)
@@ -38,29 +34,26 @@ _STATES = {
     key: ratgdo_ns.enum(state, is_class=True) for key, (state, _) in TYPES.items()
 }
 
-# One generated function per type, subscribed through the hub's set_<type>_publisher()
+# One generated function per type, subscribed through the hub's set_<type>_publisher();
+# vehicle_arriving's is shared with the LED switch and the beeper output
 PUBLISHERS = {
     key: cg.HubFunction(key, cg.void, [(state, "state")])
     for key, state in _STATES.items()
+    if key != "vehicle_arriving"
 }
+PUBLISHERS["vehicle_arriving"] = VEHICLE_ARRIVING_PUBLISHER
 
-# Types whose hub state is an optional single_observable (see OPTIONAL_OBSERVABLES)
+# The hub state each type subscribes to (see OPTIONAL_OBSERVABLES)
 _OBSERVED = {
     "motion": "motion_state",
     "obstruction": "obstruction_state",
     "motor": "motor_state",
     "button": "button_state",
+    "manually_operated": "manually_operated",
+    "vehicle_detected": "vehicle_detected",
+    "vehicle_arriving": "vehicle_arriving",
+    "vehicle_leaving": "vehicle_leaving",
 }
-# Types whose hub observable is sized by its subscriber count
-_SUBSCRIBE = {
-    "manually_operated": subscribe_manually_operated,
-    "vehicle_detected": subscribe_vehicle_detected,
-    "vehicle_arriving": subscribe_vehicle_arriving,
-    "vehicle_leaving": subscribe_vehicle_leaving,
-}
-
-# Sensor types that require vehicle sensor support
-VEHICLE_SENSOR_TYPES = {"vehicle_detected", "vehicle_arriving", "vehicle_leaving"}
 
 
 CONFIG_SCHEMA = cv.All(
@@ -105,9 +98,4 @@ async def to_code(config):
         var,
     )
 
-    if sensor_type in VEHICLE_SENSOR_TYPES:
-        cg.add_define("RATGDO_USE_VEHICLE_SENSORS")
-    if (subscribe := _SUBSCRIBE.get(sensor_type)) is not None:
-        subscribe()
-    if (observed := _OBSERVED.get(sensor_type)) is not None:
-        observe(observed)
+    observe(_OBSERVED[sensor_type])
