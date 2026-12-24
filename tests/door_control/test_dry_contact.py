@@ -15,7 +15,6 @@ from .door import (
     PRESS_RELEASE_MS,
     WRONG_WAY_MAX_MS,
     Door,
-    known_bug,
     opener_presses,
 )
 
@@ -835,9 +834,6 @@ def test_position_whose_stop_reverses_a_timed_move_calls_off_its_stop(
     assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
 
 
-@known_bug(
-    "#840 the move's Stop goes out with the door back at the open limit, which starts it closing"
-)
 def test_position_from_open_that_never_leaves_the_open_limit_sends_no_stop(
     dry: Door,
 ) -> None:
@@ -1346,3 +1342,131 @@ def test_obstruction_after_a_toggle_replaces_a_waiting_position_stop_reads_open(
     dc.wait(30).soft_stop_steps(20, +1).wait(6000)
     assert dc.actions(m) == ["CLOSE", "CLOSE"], dc.trace(m)
     assert dc.states(m) == ["CLOSING", "OPENING", "OPEN"], dc.trace(m)
+
+
+def at_open(d: Door) -> Door:
+    """At rest at the open limit, with an obstruction sensor and 10 s moves."""
+    return d.durations(10, 10).obstruction_sensor().open_limit(True).wait(5000)
+
+
+def at_closed(d: Door) -> Door:
+    """At rest at the closed limit, with an obstruction sensor and 10 s moves."""
+    return d.durations(10, 10).obstruction_sensor().close_limit(True).wait(5000)
+
+
+def test_a_second_close_before_the_open_limit_releases_sends_nothing(dry: Door) -> None:
+    """#863: the door closes, though its filtered limit switch still shows OPEN."""
+    at_open(dry)
+    m = dry.mark()
+    dry.close().wait(400).close().wait(100).open_limit(False).wait(3000)
+    assert dry.actions(m) == ["CLOSE"], dry.trace(m)
+    assert dry.state == "CLOSING", dry.trace(m)
+
+
+def test_a_second_open_before_the_closed_limit_releases_sends_nothing(
+    dry: Door,
+) -> None:
+    """#863 the other way."""
+    at_closed(dry)
+    m = dry.mark()
+    dry.open().wait(400).open().wait(100).close_limit(False).wait(3000)
+    assert dry.actions(m) == ["OPEN"], dry.trace(m)
+    assert dry.state == "OPENING", dry.trace(m)
+
+
+def test_a_second_close_without_an_obstruction_sensor_sends_nothing(dry: Door) -> None:
+    """The Close goes out as a Toggle there."""
+    dry.durations(10, 10).open_limit(True).wait(5000)
+    m = dry.mark()
+    dry.close().wait(400).close().wait(100).open_limit(False).wait(3000)
+    assert dry.actions(m) == ["TOGGLE"], dry.trace(m)
+
+
+def test_a_stop_before_the_open_limit_releases_stops_the_door(dry: Door) -> None:
+    """#863: it goes out once the button is released, and the door settles to STOPPED."""
+    at_open(dry)
+    m = dry.mark()
+    dry.close().wait(100).stop().wait(400).open_limit(False).wait(3000)
+    assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)
+    assert dry.state == "STOPPED", dry.trace(m)
+
+
+def test_a_close_after_that_stop_is_sent(dry: Door) -> None:
+    """The Stop ended the move, so the next Close is no repeat of the first."""
+    at_open(dry)
+    m = dry.mark()
+    dry.close().wait(700).stop().wait(100).close().open_limit(False).wait(2300)
+    assert dry.actions(m) == ["CLOSE", "STOP", "CLOSE"], dry.trace(m)
+
+
+def test_a_close_before_the_closed_limit_releases_stops_the_open_first(
+    dry: Door,
+) -> None:
+    at_closed(dry)
+    m = dry.mark()
+    dry.open().wait(700).close().wait(100).close_limit(False).wait(5000)
+    assert dry.actions(m) == ["OPEN", "STOP", "CLOSE"], dry.trace(m)
+
+
+def test_a_second_position_before_the_open_limit_releases_stops_the_door_first(
+    dry: Door,
+) -> None:
+    """Not the same press again, which would stop the door and leave it there."""
+    at_open(dry)
+    m = dry.mark()
+    dry.position(0.25).wait(700).position(0.5).wait(100).open_limit(False).wait(1000)
+    assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)
+
+
+def test_a_toggle_before_the_open_limit_releases_settles_to_stopped(dry: Door) -> None:
+    at_open(dry)
+    m = dry.mark()
+    dry.close().wait(700).toggle().wait(100).open_limit(False).wait(3000)
+    assert dry.actions(m) == ["CLOSE", "TOGGLE"], dry.trace(m)
+    assert dry.state == "STOPPED", dry.trace(m)
+
+
+def test_a_stop_with_the_beam_blocked_before_the_open_limit_releases_is_sent(
+    dry: Door,
+) -> None:
+    """The opener may not react to the beam: a door that may be closing is stopped."""
+    at_open(dry)
+    m = dry.mark()
+    dry.close().wait(600).obstruction_checks(200, 0, line_high=True).stop().wait(1000)
+    assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)
+
+
+def test_a_close_the_opener_missed_can_be_repeated_after_two_seconds(dry: Door) -> None:
+    at_open(dry)
+    m = dry.mark()
+    dry.close().wait(1900).close().wait(200)
+    assert dry.actions(m) == ["CLOSE"], dry.trace(m)
+    dry.close().wait(1000)
+    assert dry.actions(m) == ["CLOSE", "CLOSE"], dry.trace(m)
+
+
+def test_a_stop_two_seconds_after_a_close_the_opener_missed_sends_nothing(
+    dry: Door,
+) -> None:
+    at_open(dry)
+    m = dry.mark()
+    dry.close().wait(2100).stop().wait(1000)
+    assert dry.actions(m) == ["CLOSE"], dry.trace(m)
+
+
+def test_a_door_back_at_its_end_within_two_seconds_is_at_rest(dry: Door) -> None:
+    """The limit switch released and is reached again: it shows where the door is."""
+    at_open(dry)
+    m = dry.mark()
+    dry.close().wait(600).open_limit(False).wait(600).open_limit(True).stop().wait(1000)
+    assert dry.actions(m) == ["CLOSE"], dry.trace(m)
+
+
+def test_a_short_position_move_that_never_leaves_the_open_limit_sends_no_stop(
+    dry: Door,
+) -> None:
+    """Its Stop falls due 1.5 s after the Close, while the door still counts as moving."""
+    at_open(dry)
+    m = dry.mark()
+    dry.position(0.85).wait(5000)
+    assert dry.actions(m) == ["CLOSE"], dry.trace(m)

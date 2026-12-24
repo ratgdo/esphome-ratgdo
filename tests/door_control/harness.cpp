@@ -138,6 +138,7 @@ namespace ratgdo {
             TIMEOUT_BATTERY_SETTLED,
             TIMEOUT_BATTERY_QUERY,
             TIMEOUT_BEAM_BROKEN,
+            TIMEOUT_DOOR_LEAVING,
             TIMEOUT_DRY_CONTACT_PRESS,
             TIMER_ID_END, // keep last: timer_pending() looks names up below it
         };
@@ -183,6 +184,8 @@ namespace ratgdo {
             return "battery_query";
         case TIMEOUT_BEAM_BROKEN:
             return "beam_broken";
+        case TIMEOUT_DOOR_LEAVING:
+            return "door_leaving";
         case TIMEOUT_DRY_CONTACT_PRESS:
             return "dry_contact_press";
         default:

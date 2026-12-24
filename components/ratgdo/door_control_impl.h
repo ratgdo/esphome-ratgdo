@@ -284,7 +284,7 @@ void DoorControl<Host>::stop_then_(DoorPending next, bool asked)
 {
     const bool sends_stop = this->host_()->door_pending_ == DoorPending::NONE;
     if (!asked) {
-        if (sends_stop && protocol_t<Host>::own_stop_ruled_out(*this->host_())) {
+        if (sends_stop && protocol_t<Host>::own_stop_ruled_out(*this->host_(), next)) {
             // Only calls off an earlier move's STOP: it would end the way up once the beam is clear
             this->set_pending_(DoorPending::NONE);
             return;
@@ -573,8 +573,7 @@ void DoorControl<Host>::door_sent_(DoorAction action, bool pressed)
         const float delta = this->host_()->door_pending_position_ - *this->host_()->door_position;
         this->host_()->door_move_delta = delta;
         this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, this->move_ms_(delta), [this] {
-            // Asked first, so that an arrival is not shown: where this STOP ends the move is no end to learn
-            if (protocol_t<Host>::door_command_blocked(*this->host_()) && this->command_blocked_(DoorAction::STOP)) {
+            if (this->command_blocked_(DoorAction::STOP)) {
                 return;
             }
             this->stop_then_(DoorPending::STOP);
@@ -676,8 +675,8 @@ void DoorControl<Host>::door_move_to_position(float position)
     // would run to the end
     const bool there = delta == 0 || (operation_time > 0 && operation_time < MIN_POSITION_MOVE_MS);
     // Moving, or a STOP on its way: stop first, then move. An unanswered press the same way goes out
-    // again instead
-    const bool again = !there && state != *this->host_()->door_state && state == (delta > 0 ? DoorState::OPENING : DoorState::CLOSING);
+    // again instead, on a board where a report would have answered it
+    const bool again = protocol_t<Host>::REPORTS_STOPS && !there && state != *this->host_()->door_state && state == (delta > 0 ? DoorState::OPENING : DoorState::CLOSING);
     if ((this->moving_(state) && !again) || this->host_()->door_pending_ != DoorPending::NONE) {
         this->host_()->door_pending_position_ = position;
         this->stop_then_(DoorPending::POSITION);

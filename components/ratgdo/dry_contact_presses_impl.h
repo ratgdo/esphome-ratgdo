@@ -26,7 +26,7 @@ DoorState DryContactDoor<Host>::state_after_press_(Door& door, DoorAction action
     if (door.protocol_.has_output_for(action)) {
         return action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING;
     }
-    switch (*door.door_state) {
+    switch (motion_(door)) {
     case DoorState::OPENING:
         return DoorState::STOPPED;
     case DoorState::CLOSING:
@@ -56,8 +56,23 @@ DoorState DryContactDoor<Host>::motion_(Door& door)
         if (!state_moving(state) && (door.moving_(state) || door.encoder_.started_by_press())) {
             return door.encoder_.opening() ? DoorState::OPENING : DoorState::CLOSING;
         }
+    } else if (door.protocol_.leaving_) {
+        return state == DoorState::OPEN ? DoorState::CLOSING : DoorState::OPENING;
     }
     return state;
+}
+
+template <typename Host>
+template <typename Door>
+bool DryContactDoor<Host>::at_end_(Door& door)
+{
+    if constexpr (ENCODER_FITTED) {
+        if (door.encoder_.moving()) {
+            return false; // its first steps from the end
+        }
+    }
+    const DoorState state = *door.door_state;
+    return state == DoorState::OPEN || state == DoorState::CLOSED;
 }
 
 template <typename Host>
@@ -113,9 +128,10 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
         door.encoder_.intent_sent();
     } else {
         // Nothing reports what the press does: record it as it goes out
-        const DoorState state = *door.door_state;
+        const DoorState state = motion_(door);
         if ((action != DoorAction::STOP && state == DoorState::STOPPED) || door.moving_(state)) {
             const DoorState after = state_after_press_(door, action);
+            door.protocol_.leaving_ = false;
             if (after != DoorState::STOPPED) {
                 // A pulse from a stop mid-travel starts the door again, an output of its own drives it
                 // the way it names, and on some openers a press while closing reverses it: record where
@@ -138,6 +154,9 @@ void DryContactDoor<Host>::door_press_out(Door& door, DoorAction action)
                     door.set_pending_(DoorPending::STOP);
                 }
             }
+        } else if (action != DoorAction::STOP && (state == DoorState::OPEN || state == DoorState::CLOSED)) {
+            door.protocol_.leaving_ = true;
+            door.set_timeout(scheduler_ids::TIMEOUT_DOOR_LEAVING, LEAVING_MS, [&door] { door.protocol_.leaving_ = false; });
         }
     }
     door.door_sent_(action);

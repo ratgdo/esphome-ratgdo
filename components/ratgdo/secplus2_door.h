@@ -85,7 +85,7 @@ public:
     static bool turn_after_unanswered_stop(Door& door, DoorPending next);
     // The opener takes the STOP of a door on its way up, then may refuse to close: it would stay partway
     template <typename Door>
-    static bool own_stop_ruled_out(Door& door);
+    static bool own_stop_ruled_out(Door& door, DoorPending);
     // The status is read CONFIRM_STATE_MS later, unless a report comes first
     template <typename Door>
     static void encoder_end_inferred(Door& door, DoorState state);

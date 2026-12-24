@@ -136,3 +136,37 @@ def test_a_stop_at_the_end_calls_off_a_close_that_waits(dc: Door) -> None:
     dc.stop().wait(12000)
     assert dc.actions(m) == ["STOP"], dc.trace(m)
     assert dc.state == "OPEN", dc.trace(m)
+
+
+@pytest.mark.parametrize("target", [0.05, 0.95])
+def test_a_position_stop_due_at_an_end_the_door_never_left_sends_nothing(
+    dc: Door, target: float
+) -> None:
+    """The opener missed the press: the move's STOP would start the door."""
+    dc.durations(10, 10).obstruction_sensor().calibrated(at=100 if target < 0.5 else 0)
+    m = dc.mark()
+    dc.position(target).wait(15000)
+    assert len(dc.actions(m)) == 1, dc.trace(m)
+    assert "STOP" not in dc.actions(m), dc.trace(m)
+
+
+def test_a_position_stop_due_right_after_the_door_reached_its_end_sends_nothing(
+    dc: Door,
+) -> None:
+    """The door ran faster than learned and has arrived, though it still reads OPENING."""
+    dc.durations(10, 10).calibrated(at=0)
+    m = dc.mark()
+    dc.position(0.95).steps(100, +1, 88).wait(600)
+    assert dc.state == "OPENING", dc.trace(m)
+    dc.wait(12000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+    assert dc.state == "OPEN", dc.trace(m)
+    assert dc.calibration[:2] == (0, 100), dc.trace(m)
+
+
+def test_a_position_stop_due_while_the_door_moves_at_its_end_is_sent(dc: Door) -> None:
+    """The last step came less than ARRIVED_MS ago."""
+    dc.durations(10, 10).calibrated(at=0)
+    m = dc.mark()
+    dc.position(0.95).steps(100, +1, 94).wait(300)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)

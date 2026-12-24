@@ -172,6 +172,7 @@ namespace scheduler_ids {
         TIMEOUT_BATTERY_QUERY, // Secplus2's battery query when a STATUS says otherwise about the power
         TIMEOUT_BEAM_BROKEN, // Secplus2's check of a beam break that has not cleared
         TIMEOUT_COMMAND_RERUN, // DryContactDoor: a single-button Open or Close run again after a reversing press
+        TIMEOUT_DOOR_LEAVING, // DryContactDoor: how long a press at an end counts as the door leaving it
         TIMEOUT_DRY_CONTACT_PRESS, // DryContactDoor: a press's release, then the gap before the next
     };
 } // namespace scheduler_ids
