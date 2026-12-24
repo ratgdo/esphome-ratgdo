@@ -41,9 +41,14 @@ void Secplus2::wake_loop_() { App.wake_loop_threadsafe(); }
 
 void Secplus2::receive_() {
   auto cmd = this->read_command_();
-  if (cmd) {
-    this->handle_command_(*cmd);
+  if (!cmd) {
+    return;
   }
+  ESP_LOG1(TAG, "Handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd->type())));
+  if (cmd->type() == CommandType::STATUS) {
+    this->last_status_ms_ = this->loop_time_();
+  }
+  this->handle_command_(*cmd);
 }
 
 void Secplus2::dump_config() {
@@ -137,40 +142,6 @@ optional<Command> Secplus2::decode_packet_(const WirePacket &packet) const {
   return Command{cmd_type, nibble, byte1, byte2};
 }
 
-void Secplus2::handle_command_(const Command &cmd) {
-  ESP_LOG1(TAG, "Handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type())));
-
-  if (cmd.type() == CommandType::STATUS) {
-    this->last_status_ms_ = this->loop_time_();
-    this->status_received_(cmd);
-    if (to_DoorState(cmd.nibble(), DoorState::UNKNOWN) == DoorState::CLOSED) {
-      this->ratgdo_->close_refused = CloseRefusedState::NO;  // the OBST_2 that says so is sent once and may be lost
-    }
-  } else if (cmd.type() == CommandType::LIGHT) {
-    this->ratgdo_->received(to_LightAction(cmd.nibble(), LightAction::UNKNOWN));
-  } else if (cmd.type() == CommandType::MOTOR_ON) {
-    this->ratgdo_->received(MotorState::ON);
-    this->motor_on_received_();
-  } else if (cmd.type() == CommandType::DOOR_ACTION) {
-    auto button_state = (cmd.byte1 & 1) == DOOR_BUTTON_PRESSED ? ButtonState::PRESSED : ButtonState::RELEASED;
-    this->ratgdo_->received(button_state);
-  } else if (cmd.type() == CommandType::MOTION) {
-    this->ratgdo_->received(MotionState::DETECTED);
-  } else if (cmd.type() == CommandType::OPENINGS || cmd.type() == CommandType::PAIRED_DEVICES) {
-    this->count_received_(cmd);
-  } else if (cmd.type() == CommandType::BATTERY_STATUS) {
-    this->battery_received_(cmd.byte1);
-  } else if (cmd.type() == CommandType::OBST_1) {
-    this->beam_received_(cmd.byte2);
-  } else if (cmd.type() == CommandType::OBST_2) {
-    this->ratgdo_->close_refused = (cmd.byte2 & CLOSE_REFUSED) != 0 ? CloseRefusedState::YES : CloseRefusedState::NO;
-  } else {
-    this->ttc_received_(cmd);  // ignores anything not TTC
-  }
-
-  ESP_LOG1(TAG, "Done handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type())));
-}
-
 void Secplus2::encode_packet_(Command command, uint32_t rolling_code, WirePacket &packet) {
   auto cmd = static_cast<uint64_t>(command.type());
   const uint32_t sender = command.type() == CommandType::LIGHT ? this->light_client_id_() : this->client_id_;
@@ -214,7 +185,7 @@ void Secplus2::set_client_id(uint32_t client_id) { this->client_id_ = client_id;
 
 }  // namespace esphome::ratgdo::secplus2
 
-// Secplus2's command queue, door commands and status decoding (secplus2_command_queue.h,
+// Secplus2's command queue, door commands and packet handling (secplus2_command_queue.h,
 // secplus2_door.h); they use TAG above
 #define RATGDO_SECPLUS2_COMMAND_QUEUE_IMPL
 #include "secplus2_command_queue_impl.h"

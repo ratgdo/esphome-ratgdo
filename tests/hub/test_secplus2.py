@@ -19,6 +19,8 @@ from tests.door_control.door import (
     LEARN,
     LIGHT,
     LOCK,
+    MOTION,
+    MOTOR_ON,
     OBST_1,
     TTC_ACTION,
     TTC_COUNTDOWN,
@@ -91,7 +93,6 @@ class Packet(NamedTuple):
 # The packets only the opener sends that door.py does not have
 STATUS = 0x081
 OBST_2 = 0x085
-MOTOR_ON, MOTION = 0x284, 0x285
 PAIRED = 0x308
 OPENINGS = 0x48C
 
@@ -565,3 +566,12 @@ def test_the_log_level_is_normal_after_boot_and_can_be_changed(opener: Opener) -
     assert (opener.shown("Log level"), opener.firmware.log_level()) == (0, 0)
     opener.command("Log level", 1)
     assert (opener.shown("Log level"), opener.firmware.log_level()) == (1, 1)
+
+
+def test_the_packets_received_are_logged_at_the_verbose_level(
+    opener: Opener, capfd: pytest.CaptureFixture[str]
+) -> None:
+    opener.send(MOTION)
+    assert "Handle command" not in capfd.readouterr().out
+    opener.command("Log level", 1).send(MOTION)
+    assert "Handle command: MOTION" in capfd.readouterr().out
