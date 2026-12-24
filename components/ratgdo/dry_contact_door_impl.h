@@ -28,7 +28,8 @@ void DryContactDoor<Host>::set_limit_(bool open, bool state)
     this->drop_waiting_stop_(state);
     this->send_door_state();
 #ifndef RATGDO_USE_ENCODER
-    // The switch can release after the press that stopped the door went out: the estimate just started ends
+    // The switch can release after the press that stopped the door went out. That report has just started a
+    // position estimate, which is ended here
     if (this->parent_()->door_pending_ != DoorPending::NONE && this->waiting_ != DoorAction::STOP) {
         this->parent_()->cancel_position_sync_callbacks();
     }

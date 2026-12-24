@@ -471,11 +471,6 @@ void DoorControl<Host>::door_close()
         return;
     }
 
-    // The Close replaces a move to a position, as in door_open(). Not at CLOSED, where dry contact sends
-    // no Close: a move that has just started from there keeps its STOP
-    if (state != DoorState::CLOSED) {
-        this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
-    }
     const DoorAction close_action = this->close_action_();
     const bool use_toggle = close_action == DoorAction::TOGGLE;
     if (!use_toggle || *this->host_()->door_state == DoorState::OPEN || *this->host_()->door_state == DoorState::STOPPED) {
@@ -485,8 +480,10 @@ void DoorControl<Host>::door_close()
         if (protocol_t<Host>::multi_press(*this->host_(), DoorAction::CLOSE, close_action)) {
             return;
         }
-        // Not when the door is already closed and nothing will move
+        // Not when the door is already closed and nothing will move: a move to a position that has just
+        // started from there keeps its STOP
         if (*this->host_()->door_state != DoorState::CLOSED) {
+            this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION); // as in door_open()
             protocol_t<Host>::direction_intended(*this->host_(), -1);
         }
         this->send_close_();
@@ -570,17 +567,15 @@ void DoorControl<Host>::arm_position_stop_(uint32_t after_ms, uint8_t waits)
         if (this->command_blocked_(DoorAction::STOP)) {
             return;
         }
-        if (protocol_t<Host>::stop_starts_door(*this->host_())) {
+        if (!protocol_t<Host>::stop_starts_door(*this->host_())) {
+            this->stop_then_(DoorPending::STOP);
+        } else if (waits != 0 && this->host_()->door_move_delta != DOOR_DELTA_UNKNOWN) {
             // A short move's STOP can be due before the door shows that it left. Not once it has arrived,
             // which ended the move
-            if (waits != 0 && this->host_()->door_move_delta != DOOR_DELTA_UNKNOWN) {
-                this->arm_position_stop_(POSITION_STOP_WAIT_MS, waits - 1);
-            } else {
-                protocol_t<Host>::direction_intended(*this->host_(), 0); // the move is given up
-            }
-            return;
+            this->arm_position_stop_(POSITION_STOP_WAIT_MS, waits - 1);
+        } else {
+            protocol_t<Host>::direction_intended(*this->host_(), 0); // the move is given up
         }
-        this->stop_then_(DoorPending::STOP);
     });
 }
 
