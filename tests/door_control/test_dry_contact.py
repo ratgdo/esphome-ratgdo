@@ -1489,3 +1489,25 @@ def test_a_close_calls_off_a_stop_still_waiting_for_the_close_press(dry: Door) -
     dry.wait(5000)
     assert dry.actions(m) == ["CLOSE"], dry.trace(m)
     assert dry.state == "CLOSING", dry.trace(m)
+
+
+@pytest.mark.parametrize("released_ms", [1100, 1900])
+def test_a_short_position_move_stops_once_the_open_limit_releases(
+    dry: Door, released_ms: int
+) -> None:
+    """Its Stop is due 1 s after the Close, before the filtered limit switch shows that the door left."""
+    at_open(dry)
+    m = dry.mark()
+    dry.position(0.9).wait(released_ms)
+    assert dry.actions(m) == ["CLOSE"], dry.trace(m)
+    dry.open_limit(False).wait(100)
+    assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)
+
+
+def test_a_short_position_move_replaced_while_its_stop_waits_sends_no_stop(
+    dry: Door,
+) -> None:
+    at_open(dry)
+    m = dry.mark()
+    dry.position(0.9).wait(1200).close().open_limit(False).wait(3000)
+    assert dry.actions(m) == ["CLOSE"], dry.trace(m)

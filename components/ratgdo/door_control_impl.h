@@ -28,6 +28,9 @@ static constexpr uint32_t POSITION_SYNC_MS = 500;
 // A position move shorter than this is skipped: its STOP would go out before the opener has taken
 // the move (a Security+ 2.0 press is released after 150 ms, a dry contact pulse lasts 500 ms)
 static constexpr float MIN_POSITION_MOVE_MS = 1000;
+// How often a move's STOP waits for a door that has not left its end yet, and how long each time
+static constexpr uint8_t POSITION_STOP_WAITS = 20;
+static constexpr uint32_t POSITION_STOP_WAIT_MS = 100;
 
 // Status read delay after an Open at OPEN or a Close at CLOSED (#298: answered CLOSING only)
 static constexpr float AT_END_STATUS_READ_S = 2;
@@ -284,7 +287,7 @@ void DoorControl<Host>::stop_then_(DoorPending next, bool asked)
 {
     const bool sends_stop = this->host_()->door_pending_ == DoorPending::NONE;
     if (!asked) {
-        if (sends_stop && protocol_t<Host>::own_stop_ruled_out(*this->host_(), next)) {
+        if (sends_stop && protocol_t<Host>::own_stop_ruled_out(*this->host_())) {
             // Only calls off an earlier move's STOP: it would end the way up once the beam is clear
             this->set_pending_(DoorPending::NONE);
             return;
@@ -555,6 +558,25 @@ void DoorControl<Host>::door_command_removed(DoorAction removed)
     }
 }
 
+template <typename Host>
+void DoorControl<Host>::arm_position_stop_(uint32_t after_ms, uint8_t waits)
+{
+    this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, after_ms, [this, waits] {
+        if (this->command_blocked_(DoorAction::STOP)) {
+            return;
+        }
+        if (protocol_t<Host>::stop_starts_door(*this->host_())) {
+            // A short move's STOP can be due before the door shows that it left. Not once it has arrived,
+            // which ended the move
+            if (waits != 0 && this->host_()->door_move_delta != DOOR_DELTA_UNKNOWN) {
+                this->arm_position_stop_(POSITION_STOP_WAIT_MS, waits - 1);
+            }
+            return;
+        }
+        this->stop_then_(DoorPending::STOP);
+    });
+}
+
 // A door command went out: its timers start now, after any closing delay or busy line. Not pressed:
 // the door already does what it asks
 template <typename Host>
@@ -572,12 +594,7 @@ void DoorControl<Host>::door_sent_(DoorAction action, bool pressed)
         this->host_()->flags_.move_to_position = false;
         const float delta = this->host_()->door_pending_position_ - *this->host_()->door_position;
         this->host_()->door_move_delta = delta;
-        this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, this->move_ms_(delta), [this] {
-            if (this->command_blocked_(DoorAction::STOP)) {
-                return;
-            }
-            this->stop_then_(DoorPending::STOP);
-        });
+        this->arm_position_stop_(this->move_ms_(delta), POSITION_STOP_WAITS);
         return;
     }
     const bool opens = action == DoorAction::OPEN;

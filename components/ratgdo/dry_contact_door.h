@@ -142,15 +142,14 @@ public:
         }
         return false;
     }
-    // The STOP that ends a move to a position (next STOP) would start a door still at an end: the opener
-    // missed the press, or reversed the door before its limit switch released.
-    // With the beam blocked, a STOP of ratgdo's own goes only to a door that reads CLOSING: one that
+    // A STOP of ratgdo's own goes only to a door that reads CLOSING while the beam is blocked: one that
     // opens is left to open, also when the opener is only assumed to have reversed it
     template <typename Door>
-    static bool own_stop_ruled_out(Door& door, DoorPending next)
-    {
-        return (next == DoorPending::STOP && at_end_(door)) || press_ruled_out_(door, DoorAction::STOP, true);
-    }
+    static bool own_stop_ruled_out(Door& door) { return press_ruled_out_(door, DoorAction::STOP, true); }
+    // The one button starts a door at rest: the opener missed the press, reversed the door before its
+    // limit switch released, or the door has arrived
+    template <typename Door>
+    static bool stop_starts_door(Door& door);
     // Kept for the correction below
     template <typename Door>
     static inline void ESPHOME_ALWAYS_INLINE direction_intended(Door& door, int8_t dir)
@@ -214,9 +213,6 @@ protected:
     // encoder, or without one taken from a press at an end (leaving_)
     template <typename Door>
     static DoorState motion_(Door& door);
-    // Whether the door shows an end, and an encoder has not seen it start from there
-    template <typename Door>
-    static bool at_end_(Door& door);
     // Whether the blocked beam rules out the press about to go out: any that could close the door, and
     // a STOP the user did not ask for (own_stop, or a command waits behind it) unless the door closes
     template <typename Door>

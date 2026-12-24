@@ -231,3 +231,25 @@ def test_a_position_stop_due_as_the_door_starts_from_its_end_is_sent(dc: Door) -
     assert dc.state == "CLOSED", dc.trace(m)
     dc.wait(200)
     assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+
+
+def test_a_position_stop_waits_for_a_door_that_starts_late(dc: Door) -> None:
+    """The STOP is due 1 s after the Open, the first step comes 0.5 s later."""
+    dc.durations(10, 10).calibrated(at=0)
+    m = dc.mark()
+    dc.position(0.1).wait(1500)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+    dc.steps(1, +1).wait(100)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+
+
+def test_a_door_that_arrived_before_its_position_stop_is_not_stopped_when_it_leaves(
+    dc: Door,
+) -> None:
+    """The arrival ended the move: a remote that starts the door again is no part of it."""
+    dc.durations(10, 10).calibrated(at=0)
+    m = dc.mark()
+    dc.position(0.95).steps(100, +1, 88).wait(900)
+    assert dc.state == "OPEN", dc.trace(m)
+    dc.steps(5, -1, 200)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)

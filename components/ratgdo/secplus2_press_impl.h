@@ -65,7 +65,7 @@ bool Secplus2Door<Host>::turn_after_unanswered_stop(Door& door, DoorPending next
 
 template <typename Host>
 template <typename Door>
-bool Secplus2Door<Host>::own_stop_ruled_out(Door& door, DoorPending)
+bool Secplus2Door<Host>::own_stop_ruled_out(Door& door)
 {
     // An Open sent to a closing door may be ignored: until the opener reports the turn, it is stopped
     if (*door.obstruction_state != ObstructionState::OBSTRUCTED || *door.door_state == DoorState::CLOSING

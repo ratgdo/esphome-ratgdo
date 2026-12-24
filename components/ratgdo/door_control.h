@@ -120,6 +120,9 @@ protected:
     inline void ESPHOME_ALWAYS_INLINE pending_expired_();
     void door_sent_(DoorAction action, bool pressed = true);
     void stop_then_(DoorPending next, bool asked = false);
+    // The STOP that ends a move to a position goes out after_ms from now; up to waits times later while
+    // the door has not left its end
+    void arm_position_stop_(uint32_t after_ms, uint8_t waits);
     // Drops what waits behind a STOP, a move's timer and the direction to correct to
     inline void ESPHOME_ALWAYS_INLINE drop_move_();
     // Calls off what ratgdo had planned and sends nothing
