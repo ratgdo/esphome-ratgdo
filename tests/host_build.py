@@ -9,6 +9,8 @@ from pathlib import Path
 import shutil
 import subprocess
 
+import pytest
+
 COMPONENT = Path(__file__).resolve().parents[1] / "components" / "ratgdo"
 
 # Set to 1 to have the builds record which lines the tests run, for gcovr
@@ -21,6 +23,14 @@ def compiler() -> str | None:
         if path := shutil.which(name):
             return path
     return None
+
+
+def require_compiler() -> None:
+    """Skip the test without a compiler. In CI a lost toolchain must fail, not quietly skip."""
+    if compiler() is None:
+        if os.environ.get("CI"):
+            pytest.fail("no C++ compiler in CI")
+        pytest.skip("no C++ compiler")
 
 
 def optimization_flags() -> list[str]:

@@ -4,14 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 import ctypes
-import os
 from pathlib import Path
 import shutil
 
 import pytest
 
 from tests.door_control.door import real_headers
-from tests.host_build import COMPONENT, build_library, compiler, copy_source
+from tests.host_build import COMPONENT, build_library, copy_source, require_compiler
 
 HERE = Path(__file__).resolve().parent
 DOOR_STUBS = HERE.parent / "door_control" / "stubs"
@@ -46,10 +45,7 @@ def _build(out: Path) -> Path:
 
 @pytest.fixture(scope="module")
 def lock_lib(tmp_path_factory: pytest.TempPathFactory) -> ctypes.CDLL:
-    if compiler() is None:
-        if os.environ.get("CI"):
-            pytest.fail("no C++ compiler in CI")
-        pytest.skip("no C++ compiler")
+    require_compiler()
     lib = ctypes.CDLL(str(_build(tmp_path_factory.mktemp("lock"))))
     for name in ("lock_reset", "lock_publish", "lock_control"):
         getattr(lib, name).restype = None

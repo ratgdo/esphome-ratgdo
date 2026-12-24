@@ -6,13 +6,11 @@ from __future__ import annotations
 from collections.abc import Iterator
 import ctypes
 import math
-import os
 from pathlib import Path
 
 import pytest
 
 from tests.door_control.door import known_bug
-from tests.host_build import compiler
 
 from .firmware import boot, build_firmware
 
@@ -60,7 +58,8 @@ DETECTED_YAML = """
     name: Detected
 """
 
-# Distances in meters, around the target of 2 m
+TARGET_MM = 2000
+# Distances in meters, around the target
 CAR, NO_CAR = 1.0, 3.0
 READING_MS = 100
 # ratgdo.cpp: a car is there with 5% of the last 256 readings in range, and gone after two times 256
@@ -70,20 +69,22 @@ READINGS_TO_CLEAR = 256 - 2 + 2 * 256
 WINDOW_MS = 300_000
 WINDOW_AFTER_CLOSE_MS = 15_000
 CLEAR_MS = 60_000
+# ESPHome writes what changed to flash once a minute
+SAVED_MS = 60_000
 
 
 class Garage:
-    """The booted firmware, with the door closed and no car."""
+    """The booted firmware, with no car and the door closed unless door_open."""
 
-    def __init__(self, firmware: ctypes.CDLL) -> None:
+    def __init__(self, firmware: ctypes.CDLL, *, door_open: bool = False) -> None:
         self._fw = firmware
         firmware.vehicle_target.argtypes = [ctypes.c_float]
         firmware.vehicle_distance.argtypes = [ctypes.c_float]
         firmware.vehicle_door.argtypes = [ctypes.c_bool, ctypes.c_bool]
         for name in ("vehicle_arriving", "vehicle_leaving"):
             getattr(firmware, name).restype = ctypes.c_bool
-        firmware.vehicle_target(2000)
-        self.closed()
+        firmware.vehicle_target(TARGET_MM)
+        firmware.vehicle_door(door_open, not door_open)
         self.wait(2000)
 
     def wait(self, ms: int) -> Garage:
@@ -128,25 +129,16 @@ class Garage:
         return states[self._fw.vehicle_arriving(), self._fw.vehicle_leaving()]
 
 
-def _build(out: Path, yaml: str, driver: Path) -> Path:
-    if compiler() is None:
-        if os.environ.get("CI"):
-            pytest.fail("no C++ compiler in CI")
-        pytest.skip("no C++ compiler")
-    return build_firmware(yaml, "DRYCONTACT", driver, out)
-
-
 @pytest.fixture(scope="module")
 def library(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    out = tmp_path_factory.mktemp("vehicle")
-    driver = out / "vehicle.cpp"
-    driver.write_text(f'#define WITH_DETECTED\n#include "{DRIVER}"\n')
-    return _build(out, YAML + DETECTED_YAML, driver)
+    return build_firmware(
+        YAML + DETECTED_YAML, DRIVER, tmp_path_factory.mktemp("vehicle")
+    )
 
 
 @pytest.fixture(scope="module")
 def library_without_detected(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return _build(tmp_path_factory.mktemp("arriving"), YAML, DRIVER)
+    return build_firmware(YAML, DRIVER, tmp_path_factory.mktemp("arriving"))
 
 
 @pytest.fixture
@@ -240,6 +232,44 @@ def test_a_car_seen_long_after_the_door_opened_does_not_arrive(garage: Garage) -
     assert garage.shown is None
 
 
+def test_a_car_seen_just_before_the_window_ends_arrives(garage: Garage) -> None:
+    garage.opened().wait(WINDOW_MS - 4000).car_in()
+    assert garage.shown == "arriving"
+
+
+def test_a_door_that_moves_again_does_not_start_the_window_over(garage: Garage) -> None:
+    garage.opened().wait(WINDOW_MS // 2).opened().wait(WINDOW_MS // 2).car_in()
+    assert garage.detected
+    assert garage.shown is None
+
+
+def test_a_door_that_only_closes_does_not_start_a_window(garage: Garage) -> None:
+    garage.opened().wait(WINDOW_MS).closed().car_in()
+    assert garage.detected
+    assert garage.shown is None
+
+
+def test_a_door_found_open_at_boot_does_not_start_a_window(
+    library: Path, tmp_path: Path
+) -> None:
+    with boot(library, tmp_path) as firmware:
+        garage = Garage(firmware, door_open=True).car_in()
+        assert garage.detected
+        assert garage.shown is None
+
+
+def test_a_car_that_leaves_and_comes_back_arrives(garage: Garage) -> None:
+    garage.car_in().opened().car_out()
+    assert garage.shown == "leaving"
+    garage.car_in()
+    assert garage.shown == "arriving"
+
+
+def test_a_car_that_comes_and_goes_again_leaves(garage: Garage) -> None:
+    garage.opened().car_in().car_out()
+    assert garage.shown == "leaving"
+
+
 def test_a_car_seen_right_after_the_door_closed_arrives(garage: Garage) -> None:
     garage.opened().closed().wait(WINDOW_AFTER_CLOSE_MS - 2000).car_in()
     assert garage.shown == "arriving"
@@ -265,3 +295,13 @@ def test_leaving_works_without_a_vehicle_detected_sensor(
 ) -> None:
     garage_without_detected.car_in().opened().car_out()
     assert garage_without_detected.shown == "leaving"
+
+
+def test_the_target_survives_a_restart_and_the_car_is_looked_for_again(
+    library: Path, tmp_path: Path
+) -> None:
+    with boot(library, tmp_path) as firmware:
+        Garage(firmware).car_in().wait(SAVED_MS)
+    with boot(library, tmp_path) as firmware:
+        assert firmware.vehicle_target_mm() == TARGET_MM
+        assert not firmware.vehicle_detected()

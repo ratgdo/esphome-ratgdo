@@ -1,7 +1,7 @@
 """Builds the firmware ESPHome generates for a config, for the host, and runs it in simulated time.
 
-Everything is real: the config validation, the generated main.cpp, ESPHome's core and entities, and
-the component. Only the clock and the sleep are the tests' own (clock.cpp).
+The config validation, the generated main.cpp, ESPHome's core and entities, and the component are
+real. The clock and the sleep (clock.cpp) and the components in components/ are the tests' own.
 """
 
 from __future__ import annotations
@@ -11,13 +11,21 @@ import contextlib
 import ctypes
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 import pytest
 
-from tests.host_build import COMPONENT, build_library, build_objects, copy_source
+from tests.host_build import (
+    COMPONENT,
+    build_library,
+    build_objects,
+    copy_source,
+    require_compiler,
+)
 
 HERE = Path(__file__).resolve().parent
 
@@ -43,19 +51,24 @@ def generate(yaml: str, out: Path) -> Path:
     """Have ESPHome write the C++ for BASE_YAML plus yaml; return its source folder."""
     config = out / "test.yaml"
     config.write_text(BASE_YAML + yaml)
+    data = out / ".esphome"
     result = subprocess.run(
         [sys.executable, "-m", "esphome", "compile", "--only-generate", str(config)],
         capture_output=True,
         text=True,
         check=False,
+        env={**os.environ, "ESPHOME_DATA_DIR": str(data)},
     )
     if result.returncode:
         raise RuntimeError(f"generating the code failed:\n{result.stdout}")
-    return out / ".esphome" / "build" / "test" / "src"
+    return data / "build" / "test" / "src"
 
 
-def build_firmware(yaml: str, protocol: str, driver: Path, out: Path) -> Path:
-    """Compile the firmware with driver, the test's own C++ source, into a shared library."""
+def build_firmware(yaml: str, driver: Path, out: Path) -> Path:
+    """Compile the firmware with driver, the test's own C++ source, into a shared library. The yaml
+    names the hub's protocol."""
+    require_compiler()
+    protocol = re.search(r"^  protocol: (\w+)$", yaml, re.MULTILINE)[1].upper()
     src = generate(yaml, out)
     for copy in (src / "esphome" / "components" / "ratgdo").rglob("*.*"):
         if copy.suffix in (".h", ".cpp"):
@@ -75,13 +88,14 @@ def build_firmware(yaml: str, protocol: str, driver: Path, out: Path) -> Path:
 
 
 @contextlib.contextmanager
-def boot(library: Path, out: Path) -> Iterator[ctypes.CDLL]:
-    """Start the firmware as after a power-up with nothing saved. The generated code keeps its state in
-    globals, so each start loads a copy of the library, which the loader takes for another one."""
-    copy = out / "booted.so"
+def boot(library: Path, saved: Path) -> Iterator[ctypes.CDLL]:
+    """Start the firmware as after a power-up, with what an earlier start saved to the folder saved.
+    The generated code keeps its state in globals, so each start loads a copy of the library of its
+    own: the loader returns the one it has for a path it knows."""
+    copy = Path(tempfile.mkdtemp(dir=saved)) / library.name
     shutil.copyfile(library, copy)
     with pytest.MonkeyPatch.context() as env:
-        env.setitem(os.environ, "ESPHOME_PREFDIR", str(out))
+        env.setenv("ESPHOME_PREFDIR", str(saved))
         firmware = ctypes.CDLL(str(copy))
         firmware.fw_run.argtypes = [ctypes.c_uint32]
         firmware.fw_setup()
