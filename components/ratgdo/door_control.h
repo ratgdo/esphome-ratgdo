@@ -125,7 +125,8 @@ protected:
     // Calls off what ratgdo had planned and sends nothing
     void call_off_planned_();
     // The protocol cannot send a door command now (door_command_blocked()): the newest command still
-    // calls off what was planned, and is logged with its name. UNKNOWN is a move to a position
+    // calls off what was planned, and is logged with its name. UNKNOWN is a move to a position. Otherwise
+    // a door that has arrived is shown at its end first (show_arrived_())
     inline bool ESPHOME_ALWAYS_INLINE command_blocked_(DoorAction command)
     {
         if constexpr (protocol_t<Host>::BLOCKS_DOOR_COMMANDS) {

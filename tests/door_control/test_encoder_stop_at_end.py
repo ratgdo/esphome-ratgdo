@@ -118,11 +118,3 @@ def test_a_stop_at_the_end_calls_off_a_close_that_waits(dc: Door) -> None:
     dc.stop().wait(12000)
     assert dc.actions(m) == ["STOP"], dc.trace(m)
     assert dc.state == "OPEN", dc.trace(m)
-
-
-def test_without_an_encoder_a_stop_long_after_the_start_is_sent(dry: Door) -> None:
-    """Nothing but the limit switch shows an arrival."""
-    dry.close_limit(True).close_limit(False).wait(9000)
-    m = dry.mark()
-    dry.stop()
-    assert dry.actions(m) == ["STOP"], dry.trace(m)

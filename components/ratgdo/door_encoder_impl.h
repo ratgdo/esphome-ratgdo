@@ -114,7 +114,8 @@ MoveTimes DoorEncoder<Host>::move_times_(uint32_t now)
 {
     MoveTimes times { now, now };
     if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
-        // The encoder reports an end when its stopped watchdog fires; the door got there at its last step
+        // The encoder reports an end when its stopped watchdog fires, or a command finds the
+        // door there; it got there at its last step
         if (this->host_()->encoder_sensor_ != nullptr) {
             times.arrived_ms = this->host_()->encoder_.last_step_ms();
         }
