@@ -92,6 +92,7 @@ def test_without_encoder_presses_and_stops_leave_no_trace(door: Door) -> None:
     press(door, "STOP")
     door.lib.de_position_stop_sent(door.h)
     door.lib.de_stop_called_off(door.h)
+    door.lib.de_show_arrived(door.h)
     door.wait(20000)
     assert not door.since(m), door.trace(m)
 
@@ -349,6 +350,26 @@ def test_an_opener_that_reports_times_the_move(door: Door) -> None:
     door.calibrated(at=0).received("CLOSED").steps(3, +1, 200).wait(400)
     assert door.lib.de_move_began(door.h, 5000) == 5000
     assert door.lib.de_move_arrived(door.h, 5000) == 5000
+
+
+# A door at its end, before its stopped wait has run out
+
+
+def test_a_door_still_at_its_end_is_shown_there(dc: Door) -> None:
+    dc.calibrated(at=0).soft_stop_steps(100, +1).wait(499)
+    dc.lib.de_show_arrived(dc.h)
+    assert dc.state == "OPENING", dc.trace()
+    dc.wait(1)
+    dc.lib.de_show_arrived(dc.h)
+    assert dc.state == "OPEN", dc.trace()
+
+
+@boards(OPENER_REPORTS)
+def test_an_opener_that_reports_shows_the_end_itself(door: Door) -> None:
+    door.calibrated(at=0).received("OPENING").soft_stop_steps(100, +1).wait(1000)
+    m = door.mark()
+    door.lib.de_show_arrived(door.h)
+    assert not door.since(m), door.trace(m)
 
 
 # Whether the count gives the position

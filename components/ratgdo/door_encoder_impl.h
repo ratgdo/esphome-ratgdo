@@ -114,7 +114,8 @@ MoveTimes DoorEncoder<Host>::move_times_(uint32_t now)
 {
     MoveTimes times { now, now };
     if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
-        // The encoder reports an end when its stopped watchdog fires; the door got there at its last step
+        // The encoder reports an end when its stopped watchdog fires, or a command finds the
+        // door there; it got there at its last step
         if (this->host_()->encoder_sensor_ != nullptr) {
             times.arrived_ms = this->host_()->encoder_.last_step_ms();
         }
@@ -141,6 +142,18 @@ uint32_t DoorEncoder<Host>::stop_wait_ms_(uint32_t answer_ms)
         }
     }
     return answer_ms;
+}
+
+template <typename Host>
+void DoorEncoder<Host>::show_arrived_()
+{
+    if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
+        // Not with a command waiting for the stop: it would go out ahead of the one that replaces it
+        if (this->host_()->door_pending_ == DoorPending::NONE && this->host_()->encoder_.calibrated() && this->host_()->encoder_.arrived_at(millis())) {
+            this->host_()->cancel_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED);
+            this->check_encoder_stopped();
+        }
+    }
 }
 
 template <typename Host>

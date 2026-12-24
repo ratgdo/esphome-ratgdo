@@ -97,6 +97,9 @@ protected:
     // The cover's saved position tells the protocol nothing: the saved calibration does
     // (encoder_calibration_loaded())
     static constexpr void position_restored_(float) { }
+    // A door command came: a door that has arrived at its end is shown there now, not only after its
+    // stopped wait, since a press that is to stop it would start it again
+    inline void ESPHOME_ALWAYS_INLINE show_arrived_();
     // The door makes a move's first steps, and does not read moving yet
     inline bool ESPHOME_ALWAYS_INLINE move_starting_();
 
@@ -121,6 +124,7 @@ protected:
     static constexpr void position_stop_sent_() { }
     static constexpr void stop_called_off_() { }
     void position_restored_(float position) { protocol_t<Host>::restored_at_boot(*this->host_(), position == 0.0f); }
+    static constexpr void show_arrived_() { }
     static constexpr bool move_starting_() { return false; }
 };
 #endif
