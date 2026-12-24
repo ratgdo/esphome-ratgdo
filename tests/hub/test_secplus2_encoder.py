@@ -1,0 +1,34 @@
+"""A Security+ 2.0 board with a door encoder, which also sees a door the opener does not move."""
+
+from __future__ import annotations
+
+import ctypes
+
+import pytest
+
+from .firmware import CLOSED, ENCODER_YAML, OPEN, OPENING, secplus_yaml
+from .test_secplus2 import ANSWERS, STATUS, SYNC_MS, Opener
+
+YAML = (
+    secplus_yaml("secplusv2", ENCODER_YAML)
+    + """  - {platform: ratgdo, type: manually_operated, name: By hand}
+"""
+)
+CLOSING = 5
+STEPS_MS = [150] * 30
+
+
+@pytest.fixture
+def opener(firmware: ctypes.CDLL) -> Opener:
+    """The door is closed, and the encoder knows both ends from a move each way."""
+    opener = Opener(firmware, ANSWERS).wait(SYNC_MS)
+    opener.send(STATUS, OPENING).steps(STEPS_MS, up=True).send(STATUS, OPEN).wait(5000)
+    opener.send(STATUS, CLOSING).steps(STEPS_MS, up=False)
+    return opener.send(STATUS, CLOSED).wait(5000)
+
+
+def test_a_door_moved_by_hand_shows_until_the_opener_moves_it(opener: Opener) -> None:
+    opener.steps(STEPS_MS[:10], up=True).wait(200)
+    assert opener.shown("By hand") == 1
+    opener.send(STATUS, OPENING)
+    assert opener.shown("By hand") == 0
