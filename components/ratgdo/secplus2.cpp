@@ -118,7 +118,8 @@ optional<Command> Secplus2::decode_packet_(const WirePacket &packet) const {
   uint16_t cmd = ((fixed >> 24) & 0xf00) | (data & 0xff);
   data &= ~0xf000;  // clear parity nibble
 
-  bool mine = static_cast<uint32_t>(fixed) == this->client_id_;
+  const auto sender = static_cast<uint32_t>(fixed);
+  bool mine = sender == this->client_id_ || sender == this->light_client_id_();
   ESP_LOG1(TAG, "received%s rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32,
            mine ? LOG_STR_LITERAL(" mine") : LOG_STR_LITERAL(""), rolling, fixed, data);
   if (mine) {
@@ -167,7 +168,8 @@ void Secplus2::handle_command_(const Command &cmd) {
 
 void Secplus2::encode_packet_(Command command, uint32_t rolling_code, WirePacket &packet) {
   auto cmd = static_cast<uint64_t>(command.type());
-  uint64_t fixed = ((cmd & ~0xff) << 24) | this->client_id_;
+  const uint32_t sender = command.type() == CommandType::LIGHT ? this->light_client_id_() : this->client_id_;
+  uint64_t fixed = ((cmd & ~0xff) << 24) | sender;
   uint32_t data = encode_uint32(command.byte2, command.byte1, command.nibble(), static_cast<uint8_t>(cmd));
 
   ESP_LOG1(TAG, "Encode rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, rolling_code, fixed, data);
