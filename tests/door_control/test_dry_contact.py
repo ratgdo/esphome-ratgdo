@@ -864,9 +864,8 @@ def test_position_from_open_that_returns_to_the_open_limit_sends_no_stop(
     dry: Door,
 ) -> None:
     """#840's other shape: the door leaves the open limit and reads it again before the move's
-    deadline, after a slower beam break or a reverse from the wall button. Main already gets
-    this right, since the return to OPEN calls off the move's Stop; this keeps a fix for #840
-    from tracking only whether the door ever left.
+    deadline, after a slower beam break or a reverse from the wall button. The return to OPEN
+    calls off the move's Stop, though the door had left.
     """
     dry.durations(10, 10).obstruction_sensor().open_limit(True)
     m = dry.mark()
@@ -1524,7 +1523,7 @@ def test_a_close_after_a_missed_position_press_is_not_stopped(dry: Door) -> None
 def closed_again_near_open(d: Door) -> Door:
     """Stopped before the filtered limit switch showed that the door left OPEN, then closed again 5 s
     later: that press reverses the door's last move, and it opens."""
-    at_open(d.durations(10, 10))
+    at_open(d)
     return d.close().wait(100).stop().wait(700).open_limit(False).wait(5000).close()
 
 
