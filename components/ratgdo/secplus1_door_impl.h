@@ -15,6 +15,7 @@
 
 #ifdef RATGDO_SECPLUS1_DOOR_IMPL
 
+#include "beam_rule.h"
 #include "secplus1_door.h"
 
 namespace esphome::ratgdo::secplus1 {
@@ -73,22 +74,10 @@ template<typename Host> bool Secplus1Door<Host>::press_allowed_() {
   if (*door.obstruction_state != ObstructionState::OBSTRUCTED) {
     return true;
   }
-  const DoorState state = door.effective_state_();
-  bool allowed;
-  if (state == DoorState::CLOSING) {
-    // It stops or turns the door. The opener may not do so, and holding the press back closes it
-    allowed = this->press_for_ != DoorAction::CLOSE;
-  } else if (this->press_for_ == DoorAction::STOP) {
-    // It would start a door at rest. Only the user's own: not the one that ends a move to a position
-    // or comes before another command
-    const DoorPending next = door.door_pending_;
-    allowed =
-        state == DoorState::OPENING && !this->correcting_ && (next == DoorPending::NONE || next == DoorPending::STOP);
-  } else {
-    // Only a press that opens the door. From a stop only an Open: a Toggle is left out
-    allowed = (state == DoorState::CLOSED && this->press_for_ != DoorAction::CLOSE) ||
-              (state == DoorState::STOPPED && this->moved_down_ && this->press_for_ == DoorAction::OPEN);
-  }
+  const bool allowed = !beam_rules_out(this->press_for_, {.state = door.effective_state_(),
+                                                          .came_down = this->moved_down_,
+                                                          .own_stop = this->correcting_,
+                                                          .next = door.door_pending_});
   if (!allowed) {
     ESP_LOGW(TAG, "Beam blocked, %s press not sent", LOG_STR_ARG(DoorAction_to_string(this->press_for_)));
   }

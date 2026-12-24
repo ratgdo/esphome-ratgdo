@@ -240,8 +240,7 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
       door.toggle_door_(door.press_for_);
     }
   }
-  // Asked as a press is about to go out. With the beam blocked the door may open, and the user may stop
-  // it, but no press may close it, or stop it on its way up as a step of another command
+  // Asked as a press is about to go out: whether a blocked beam lets it (beam_rules_out())
   inline bool ESPHOME_ALWAYS_INLINE press_allowed_();
   // The press sent for action moved the door the other way. From the end opposite to the one asked for
   // it can only have turned around by itself
