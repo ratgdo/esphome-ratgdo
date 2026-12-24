@@ -33,6 +33,8 @@ import esphome.final_validate as fv
 from esphome.types import ConfigType
 import voluptuous as vol
 
+# ratgdo.h includes binary_sensor.h
+AUTO_LOAD = ["binary_sensor"]
 DEPENDENCIES = ["preferences"]
 MULTI_CONF = False
 
