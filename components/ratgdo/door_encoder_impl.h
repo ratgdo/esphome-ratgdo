@@ -144,6 +144,18 @@ uint32_t DoorEncoder<Host>::stop_wait_ms_(uint32_t answer_ms)
 }
 
 template <typename Host>
+void DoorEncoder<Host>::show_arrived_()
+{
+    if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
+        // Not with a command waiting for the stop: it would go out ahead of the one that replaces it
+        if (this->host_()->door_pending_ == DoorPending::NONE && this->host_()->encoder_.calibrated() && this->host_()->encoder_.arrived_at(millis())) {
+            this->host_()->cancel_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED);
+            this->check_encoder_stopped();
+        }
+    }
+}
+
+template <typename Host>
 bool DoorEncoder<Host>::move_starting_()
 {
     if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {

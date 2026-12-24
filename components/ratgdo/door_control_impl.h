@@ -266,6 +266,7 @@ template <typename Host>
 bool DoorControl<Host>::command_ignored_(DoorAction command)
 {
     if (!protocol_t<Host>::door_command_blocked(*this->host_())) {
+        this->show_arrived_();
         return false;
     }
     this->log_ignored_(command);
