@@ -35,8 +35,9 @@ Works with most residential Chamberlain and LiftMaster openers (Security+ 1.0 an
 
    The jackshaft models 8500/RJ020 and 8500C/RJ020C use Security+ 1.0 even with a yellow button. Dry contact needs open and close limit switches, or a ratgdo encoder.
 2. **Flash the board** with the [web installer](https://ratgdo.github.io/esphome-ratgdo/). It shows the wiring diagram for your board and installs over USB from a current Chrome, Edge or Firefox on a computer, or from Chrome on Android.
-3. **Add it to Home Assistant**, which discovers it as an ESPHome device.
-4. **Calibrate the position**: open and close the door once, all the way, without stopping. The board learns how long each direction takes and can then move the door to any position.
+3. **Mount it right next to the opener** and connect it with short wires, ideally under 3 feet (1 m), without extensions or splices. Over long wires a Security+ opener may [ignore its commands](#the-door-status-works-but-the-opener-ignores-commands-security-20). If the power outlet is too far away, use a longer USB cable instead.
+4. **Add it to Home Assistant**, which discovers it as an ESPHome device.
+5. **Calibrate the position**: open and close the door once, all the way, without stopping. The board learns how long each direction takes and can then move the door to any position.
 
 <div align="center">
 <img src="static/hass_door.gif" width="360" alt="Animation of the door opening and closing to a chosen position in Home Assistant">
@@ -295,6 +296,22 @@ The `id` must match your existing `ratgdo` component (`id_prefix` in the board c
 - `never`: never emulate, for an opener that has a wall panel. If the panel is missing or its wiring fails, ratgdo gets no door, light or lock states.
 
 `always` replaces the older `force_emulate: true`, which still works until the end of 2027.
+
+### The door status works, but the opener ignores commands (Security+ 2.0)
+
+ratgdo shows the door, light and wall panel correctly, but Open, Close and Light all do nothing. (If the light works and only the door does not, the messages do reach the opener; open an issue with a log.) Receiving and sending can fail separately, so a correct status does not prove that commands reach the opener. Check these in order:
+
+1. **Firmware for the right board.** The boards use different pins to send, and a wrong one can still receive. For example, a ratgdo32 with the firmware of a v2.5 board with an ESP32 D1 Mini shows every status but sends on a pin that is not connected. The [web installer](https://ratgdo.github.io/esphome-ratgdo/) has pictures of the boards, with the v2.0 and plug-in v2.5 ones under **Older boards**; pick yours there and install its firmware. A D1 Mini lite or Lolin S2 Mini module is not on that page; use its config from the [tables above](#boards).
+2. **Short, solid wires.** Connect the ratgdo right next to the opener, with wires ideally under 3 feet (1 m) and no extension or splices, and try again. About 10 feet (3 m) has already caused trouble: one opener ignored every command, and another setup was unreliable, with collisions and lost messages in the log. Both got better with shorter wires. `Collision detected`, `Discard incomplete packet` or `Decode failed` lines that keep coming back in the log are a sign of this.
+3. **Power cycle the opener.** Unplug it for 30 seconds, and disconnect its backup battery if it has one.
+
+On an ESP32 board, the [log](#capturing-logs) shows whether a message gets onto the wire at the ratgdo. ratgdo hears its own messages, so every `Sending packet` line should be followed by a `Received packet` line with the same bytes:
+
+- **No such line**: the message most likely never got onto the wire, usually because the firmware is for another board. If the firmware is right, check the wires.
+- **Different bytes, or `Discard incomplete packet` instead**: the message got damaged on the wire, by a collision or by the wiring. Check the wires.
+- **The same bytes, but no answer from the opener**: the message is on the wire at the ratgdo, but may not reach the opener cleanly. Check the wires.
+
+If none of this helps, open an issue with a log of one Open press.
 
 ### Capturing logs
 
