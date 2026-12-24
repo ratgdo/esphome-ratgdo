@@ -12,11 +12,9 @@ import pytest
 
 from tests.door_control.door import known_bug
 
-from .firmware import SAVED_MS, boot, build_firmware
+from .firmware import HERE, SAVED_MS, boot, build_firmware
 
-DRIVER = Path(__file__).resolve().parent / "vehicle.cpp"
-
-YAML = """
+WITHOUT_DETECTED_YAML = """
 ratgdo:
   id: hub
   protocol: drycontact
@@ -51,12 +49,15 @@ binary_sensor:
     id: leaving
     name: Leaving
 """
-DETECTED_YAML = """
+YAML = (
+    WITHOUT_DETECTED_YAML
+    + """
   - platform: ratgdo
     type: vehicle_detected
     id: detected
     name: Detected
 """
+)
 
 TARGET_MM = 2000
 # Distances in meters, around the target
@@ -128,21 +129,15 @@ class Garage:
 
 
 @pytest.fixture(scope="module")
-def library(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def library_without_detected(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return build_firmware(
-        YAML + DETECTED_YAML, DRIVER, tmp_path_factory.mktemp("vehicle")
+        WITHOUT_DETECTED_YAML, HERE / "vehicle.cpp", tmp_path_factory.mktemp("arriving")
     )
 
 
-@pytest.fixture(scope="module")
-def library_without_detected(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return build_firmware(YAML, DRIVER, tmp_path_factory.mktemp("arriving"))
-
-
 @pytest.fixture
-def garage(library: Path, tmp_path: Path) -> Iterator[Garage]:
-    with boot(library, tmp_path) as firmware:
-        yield Garage(firmware)
+def garage(firmware: ctypes.CDLL) -> Garage:
+    return Garage(firmware)
 
 
 @pytest.fixture

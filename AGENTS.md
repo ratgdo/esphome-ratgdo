@@ -458,9 +458,8 @@ RATGDO_COVERAGE=1 pytest tests/door_control tests/cover tests/lock tests/hub --b
 gcovr --root . --filter components/ratgdo/ --merge-mode-functions separate /tmp/ratgdo-coverage
 ```
 
-The report lists only files a host test builds. `secplus1.cpp`,
-`secplus2.cpp`, the UART drivers and most entities are not among them, so
-a high percentage says nothing about those.
+The report lists only files a host test builds. The UART drivers and some
+entities are not among them, so a high percentage says nothing about those.
 
 `tests/hub/` runs the whole firmware on the host: `firmware.py` has ESPHome
 generate the code for a config, builds it with ESPHome's own core and

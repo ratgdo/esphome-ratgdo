@@ -1,6 +1,7 @@
 #pragma once
 // Included by each test's source ahead of its own functions: the main.cpp ESPHome generated for the
-// test's config, whose entities are then in reach by their ids, and what drives it.
+// test's config, whose entities are then in reach by their ids, and what drives it. The hub's
+// id has to be hub.
 #include "main.cpp"
 
 #include "esphome/components/host/preferences.h"
@@ -61,10 +62,13 @@ bool fw_state(const char *name, float *value) {
   return false;
 }
 
+int door_state() { return static_cast<int>(*hub->door_state); }
+int light_state() { return static_cast<int>(*hub->light_state); }
+int lock_state() { return static_cast<int>(*hub->lock_state); }
+
 // Bytes from the opener
 void fw_receive(const uint8_t *data, size_t len) {
-  auto &received = esphome::ratgdo::RatgdoUART::received;
-  received.insert(received.end(), data, data + len);
+  std::for_each(data, data + len, esphome::ratgdo::RatgdoUART::receive);
 }
 
 // Takes up to max of the bytes ratgdo sent

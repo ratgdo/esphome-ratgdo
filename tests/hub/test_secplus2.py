@@ -3,7 +3,6 @@ client ID and rolling code of what ratgdo sends."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 import ctypes
 from pathlib import Path
 from typing import NamedTuple
@@ -24,29 +23,21 @@ from tests.door_control.door import (
     TTC_STATE,
 )
 
-from .firmware import SAVED_MS, boot, build_firmware, sent, state
+from .firmware import (
+    CLOSED,
+    MINUTE_MS,
+    OPEN,
+    OPENING,
+    SAVED_MS,
+    Line,
+    boot,
+    secplus_yaml,
+    state,
+)
 
-DRIVER = Path(__file__).resolve().parent / "secplus2.cpp"
-
-YAML = """
-ratgdo:
-  id: hub
-  protocol: secplusv2
-  output_gdo_pin: 1
-  input_gdo_pin: 2
-  input_obst_pin: 3
-  on_sync_failed:
-    - binary_sensor.template.publish:
-        id: sync_failed
-        state: true
-binary_sensor:
-  - platform: template
-    id: sync_failed
-    name: Sync failed
-  - {platform: ratgdo, type: motion, name: Motion}
-  - {platform: ratgdo, type: obstruction, name: Obstruction}
-  - {platform: ratgdo, type: motor, name: Motor}
-  - {platform: ratgdo, type: button, name: Button}
+YAML = (
+    secplus_yaml("secplusv2")
+    + """  - {platform: ratgdo, type: motor, name: Motor}
 sensor:
   - {platform: ratgdo, type: openings, name: Openings}
   - {platform: ratgdo, type: paired_devices_total, name: Paired}
@@ -59,6 +50,7 @@ number:
   - {platform: ratgdo, type: client_id, id: client_id, name: Client ID}
   - {platform: ratgdo, type: rolling_code_counter, name: Rolling code}
 """
+)
 
 PACKET_LENGTH = 19
 OPENER_ID = 0x12345678
@@ -79,7 +71,6 @@ MOTOR_ON, MOTION = 0x284, 0x285
 PAIRED = 0x308
 OPENINGS = 0x48C
 
-OPEN, CLOSED, OPENING = 1, 2, 4
 FULL = 8  # the battery
 COUNTING = 2  # the auto close
 BEAM_CLEAR = 0x40  # byte1 of a STATUS
@@ -96,11 +87,11 @@ ANSWERS = {
 }
 
 
-class Opener:
-    """The opener on the other end of the line. It answers what answers has."""
+class Opener(Line):
+    """The opener. It answers what answers has."""
 
     def __init__(self, firmware: ctypes.CDLL, answers: dict[Packet, Packet]) -> None:
-        self.firmware = firmware
+        super().__init__(firmware)
         self.answers = answers
         self.received: list[Packet] = []
         self.rolling_codes: list[int] = []
@@ -122,11 +113,11 @@ class Opener:
             | (packet.command & 0xFF)
         )
         wire = ctypes.create_string_buffer(PACKET_LENGTH)
-        self.firmware.encode_wireline(1, fixed, data, wire)
+        assert self.firmware.encode_wireline(1, fixed, data, wire) == 0
         return wire.raw
 
     def send_bytes(self, data: bytes) -> Opener:
-        self.firmware.fw_receive(data, len(data))
+        self.put(data)
         return self.wait(100)
 
     def send(self, *packet: int, sender: int = OPENER_ID) -> Opener:
@@ -148,30 +139,11 @@ class Opener:
         self.rolling_codes.append(rolling.value)
         self.client_ids.append(fixed.value & 0xFFFFFFFF)
         if packet in self.answers:
-            answer = self.wire(self.answers[packet])
-            self.firmware.fw_receive(answer, len(answer))
+            self.put(self.wire(self.answers[packet]))
 
-    def wait(self, ms: int) -> Opener:
-        while ms > 0:
-            ms -= self.firmware.fw_run(1)
-            line = sent(self.firmware)
-            for start in range(0, len(line), PACKET_LENGTH):
-                self._take(line[start : start + PACKET_LENGTH])
-        return self
-
-    def shown(self, name: str) -> float | None:
-        return state(self.firmware, name)
-
-
-@pytest.fixture(scope="module")
-def library(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return build_firmware(YAML, DRIVER, tmp_path_factory.mktemp("secplus2"))
-
-
-@pytest.fixture
-def firmware(library: Path, tmp_path: Path) -> Iterator[ctypes.CDLL]:
-    with boot(library, tmp_path) as booted:
-        yield booted
+    def heard(self, data: bytes) -> None:
+        for start in range(0, len(data), PACKET_LENGTH):
+            self._take(data[start : start + PACKET_LENGTH])
 
 
 @pytest.fixture
@@ -329,23 +301,23 @@ def test_a_packet_of_an_unknown_type_changes_nothing(opener: Opener) -> None:
 
 def test_the_status_is_asked_for_after_6_minutes_without_one(opener: Opener) -> None:
     opener.received.clear()
-    opener.wait(5 * 60_000)
+    opener.wait(5 * MINUTE_MS)
     assert Packet(GET_STATUS) not in opener.received
-    opener.wait(3 * 60_000)
+    opener.wait(3 * MINUTE_MS)
     assert Packet(GET_STATUS) in opener.received
 
 
 def test_the_status_is_asked_for_again_only_6_minutes_later(opener: Opener) -> None:
     opener.received.clear()
     opener.answers = {}
-    opener.wait(10 * 60_000)
+    opener.wait(10 * MINUTE_MS)
     assert opener.received.count(Packet(GET_STATUS)) == 1
 
 
 def test_the_status_is_not_asked_for_while_reports_come(opener: Opener) -> None:
     opener.received.clear()
     for _ in range(4):
-        opener.wait(4 * 60_000).send(*CLOSED_STATUS)
+        opener.wait(4 * MINUTE_MS).send(*CLOSED_STATUS)
     assert Packet(GET_STATUS) not in opener.received
 
 

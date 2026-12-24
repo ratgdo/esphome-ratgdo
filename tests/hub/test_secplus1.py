@@ -1,0 +1,216 @@
+"""Security+ 1.0 as a whole board on a line with an opener, with and without a wall panel. What each byte
+does is tested in tests/door_control; here it is the boot, the timing and that all of it is connected."""
+
+from __future__ import annotations
+
+import ctypes
+from itertools import cycle, islice
+
+import pytest
+
+from tests.door_control.door import (
+    DOOR_PRESS,
+    DOOR_RELEASE,
+    EMULATION_BURST,
+    EMULATION_POLLS,
+    LIGHT_ON,
+    LIGHT_PRESS,
+    LIGHT_RELEASE,
+    QUERY_OTHER_STATUS,
+)
+
+from .firmware import CLOSED, MINUTE_MS, OPEN, Line, secplus_yaml
+
+YAML = secplus_yaml("secplusv1")
+
+LOCK_PRESS, LOCK_RELEASE = 0x34, 0x35
+POLL_0X37, POLL_DOOR, POLL_BEAM = 0x37, 0x38, 0x39
+BURST = bytes.fromhex("".join(EMULATION_BURST))
+POLLS = bytes.fromhex("".join(EMULATION_POLLS))
+
+# The opener's answers
+DOOR_OPEN, DOOR_CLOSED = 0x52, 0x55
+BEAM_CLEAR, BEAM_BROKEN = 0x00, 0x04
+UNLOCKED = 0x08
+
+SLOT_MS = 250  # between two polls
+PANEL_SEARCH_MS = 35_000
+SYNC_STARTS_MS = 1000
+SYNC_FAILS_MS = SYNC_STARTS_MS + 45_000
+
+
+class Opener(Line):
+    """An opener on the one wire all share: ratgdo reads back what it sends."""
+
+    def __init__(self, firmware: ctypes.CDLL) -> None:
+        super().__init__(firmware)
+        self.answers = {
+            POLL_DOOR: DOOR_CLOSED,
+            POLL_BEAM: BEAM_CLEAR,
+            QUERY_OTHER_STATUS: UNLOCKED,
+        }
+        self.sent = bytearray()
+        self.sent_at: list[int] = []
+
+    def on_the_line(self, byte: int) -> Opener:
+        """A byte of anyone, and the answer when it is a poll."""
+        self.put(bytes([byte]))
+        if byte in self.answers:
+            self.put(bytes([self.answers[byte]]))
+        return self
+
+    def heard(self, data: bytes) -> None:
+        for byte in data:
+            self.sent.append(byte)
+            self.sent_at.append(self.now)
+            self.on_the_line(byte)
+
+    def repeat(self, data: bytes, times: int, every_ms: int) -> Opener:
+        """That many bytes, going through data again and again."""
+        for byte in islice(cycle(data), times):
+            self.on_the_line(byte).wait(every_ms)
+        return self
+
+    def panel(self, ms: int) -> Opener:
+        """A wall panel polls for that long."""
+        return self.repeat(POLLS, ms // SLOT_MS, SLOT_MS)
+
+    @property
+    def gaps(self) -> list[int]:
+        """The time between each two bytes ratgdo sent."""
+        return [after - before for before, after in zip(self.sent_at, self.sent_at[1:])]
+
+    @property
+    def states(self) -> tuple[float | None, ...]:
+        """Door, light, lock and obstruction."""
+        fw = self.firmware
+        return (
+            fw.door_state(),
+            fw.light_state(),
+            fw.lock_state(),
+            self.shown("Obstruction"),
+        )
+
+
+@pytest.fixture
+def opener(firmware: ctypes.CDLL) -> Opener:
+    return Opener(firmware)
+
+
+@pytest.fixture
+def with_panel(opener: Opener) -> Opener:
+    """A wall panel polled since boot."""
+    return opener.panel(5000)
+
+
+@pytest.fixture
+def emulating(opener: Opener) -> Opener:
+    """No wall panel, so ratgdo polls."""
+    return opener.wait(MINUTE_MS)
+
+
+def test_ratgdo_listens_first_then_acts_as_the_wall_panel(opener: Opener) -> None:
+    opener.wait(PANEL_SEARCH_MS + MINUTE_MS)
+    searched = SYNC_STARTS_MS + PANEL_SEARCH_MS
+    # The end of the search and the first byte each wait for a check, every 2 s
+    assert searched < opener.sent_at[0] < searched + 2 * 2000 + 100
+    assert opener.sent.startswith(BURST + POLLS + POLLS)
+    assert min(opener.gaps) > SLOT_MS - 20
+    assert max(opener.gaps) < SLOT_MS + 20
+
+
+def test_the_answers_to_its_own_polls_show(emulating: Opener) -> None:
+    assert emulating.states == (CLOSED, 0, 0, 0)
+    assert emulating.shown("Sync failed") is None
+    emulating.answers = {
+        POLL_DOOR: DOOR_OPEN,
+        POLL_BEAM: BEAM_BROKEN,
+        QUERY_OTHER_STATUS: LIGHT_ON,
+    }
+    emulating.wait(3000)
+    assert emulating.states == (OPEN, 1, 1, 1)
+
+
+def test_the_sync_fails_without_an_answer(opener: Opener) -> None:
+    opener.answers = {}
+    opener.wait(SYNC_FAILS_MS - 1000)
+    assert opener.shown("Sync failed") is None
+    opener.wait(2000)
+    assert opener.shown("Sync failed") == 1
+
+
+def test_a_wall_panels_polls_show_the_state(with_panel: Opener) -> None:
+    assert with_panel.states == (CLOSED, 0, 0, 0)
+
+
+def test_ratgdo_never_polls_once_a_panel_was_seen(with_panel: Opener) -> None:
+    with_panel.panel(MINUTE_MS).wait(5 * MINUTE_MS)
+    assert with_panel.sent == b""
+
+
+def test_the_light_button_is_pressed_between_two_polls(with_panel: Opener) -> None:
+    with_panel.firmware.light_on()
+    with_panel.panel(3000)
+    assert with_panel.sent == bytes([LIGHT_PRESS, LIGHT_RELEASE, LIGHT_RELEASE])
+
+
+@pytest.mark.parametrize(
+    ("command", "sent", "held_ms"),
+    [
+        ("lock", [LOCK_PRESS, LOCK_RELEASE], 3500),
+        # And one poll of its own, to see what the press did
+        ("door_open", [DOOR_PRESS, DOOR_RELEASE, POLL_DOOR], 500),
+    ],
+)
+def test_the_lock_and_door_buttons_are_held(
+    with_panel: Opener, command: str, sent: list[int], held_ms: int
+) -> None:
+    getattr(with_panel.firmware, command)()
+    with_panel.panel(held_ms + 2500)
+    assert with_panel.sent == bytes(sent)
+    assert held_ms <= with_panel.gaps[0] < held_ms + SLOT_MS
+
+
+def test_a_press_goes_out_between_its_own_polls(emulating: Opener) -> None:
+    before = len(emulating.sent)
+    emulating.firmware.door_open()
+    emulating.wait(3000)
+    buttons = [byte for byte in emulating.sent[before:] if byte not in POLLS]
+    assert buttons == [DOOR_PRESS, DOOR_RELEASE]
+
+
+def test_bytes_go_out_at_least_200_ms_apart(with_panel: Opener) -> None:
+    with_panel.firmware.light_on()
+    with_panel.firmware.lock()
+    with_panel.firmware.door_open()
+    with_panel.wait(5000)
+    assert len(with_panel.sent) >= 7
+    assert min(with_panel.gaps) >= 200
+
+
+def test_a_press_waits_until_the_line_was_quiet(with_panel: Opener) -> None:
+    with_panel.on_the_line(LIGHT_RELEASE).wait(40)
+    with_panel.firmware.light_on()
+    with_panel.repeat(bytes([LIGHT_RELEASE]), 40, every_ms=40)
+    assert with_panel.sent == b""
+    with_panel.wait(100)
+    assert with_panel.sent == bytes([LIGHT_PRESS])
+
+
+def test_the_wall_panels_door_button_shows(with_panel: Opener) -> None:
+    with_panel.on_the_line(DOOR_PRESS).wait(100)
+    assert with_panel.shown("Button") == 1
+    with_panel.on_the_line(DOOR_RELEASE).wait(100)
+    assert with_panel.shown("Button") == 0
+
+
+def test_a_light_press_with_the_light_off_is_motion(with_panel: Opener) -> None:
+    with_panel.on_the_line(LIGHT_PRESS).wait(100)
+    assert with_panel.shown("Motion") == 1
+
+
+def test_ratgdo_asks_for_the_door_next_to_a_0x37_panel(opener: Opener) -> None:
+    opener.repeat(bytes([POLL_0X37]), 62, every_ms=500)
+    assert opener.firmware.door_state() == CLOSED
+    # Every 10 s while the door is still
+    assert opener.sent == bytes([POLL_DOOR] * 3)

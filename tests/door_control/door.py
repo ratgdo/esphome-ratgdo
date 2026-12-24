@@ -52,6 +52,18 @@ VARIANTS = {
     "secplus1_never": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_NO_WALL_PANEL_EMULATION"],
 }
 
+# The bytes ratgdo sends as an emulated Security+ 1.0 wall panel: a startup burst, then the polls repeated
+EMULATION_BURST = (
+    ["35"] * 4 + ["33", "33", "53", "53", "38"] + ["3A"] * 3 + ["39", "38", "3A"]
+)
+EMULATION_POLLS = ["38", "3A", "39"]
+
+# The other Security+ 1.0 bytes: the wall panel's buttons and polls, and the light in the opener's answer
+DOOR_PRESS, DOOR_RELEASE = 0x30, 0x31
+LIGHT_PRESS, LIGHT_RELEASE = 0x32, 0x33
+QUERY_OTHER_STATUS = 0x3A
+LIGHT_ON = 0x04
+
 # QUERY_DOOR_STATUS responses from a Security+ 1.0 opener (Secplus1Door::door_status_received_)
 SECPLUS1_STATUS = {
     "STOPPED": 0x00,
