@@ -65,7 +65,6 @@ class Secplus1 final : public Secplus1Door<Secplus1>,
   uint32_t last_status_query_{0};
 
   // Larger structures
-  TxQueue pending_tx_;
   RatgdoUART uart_;
 
   // rx parsing state
@@ -90,6 +89,9 @@ class Secplus1 final : public Secplus1Door<Secplus1>,
     uint8_t held : 3;      // presses out whose release is not: Secplus1Transmit::held_bit()
     uint8_t reserved : 2;  // Reserved for future use
   } flags_{0};
+
+  // The largest member last, so the code reaches the others with short offsets
+  TxQueue pending_tx_;
 };
 
 }  // namespace esphome::ratgdo::secplus1

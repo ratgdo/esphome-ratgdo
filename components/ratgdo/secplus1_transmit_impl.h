@@ -4,9 +4,8 @@
 // RATGDO_SECPLUS1_TRANSMIT_IMPL and includes this once; the guard keeps it out of the main.cpp
 // ESPHome generates, which includes every header in the component. The including file supplies
 // millis() and TAG.
-// Host supplies pending_tx_ (a TxQueue), last_tx_,
-// last_rx_, flags_ (is_0x37_panel, held), emulating(), enqueue_transmit_() (this one,
-// or one that calls it), take_cancelled(), on_send() and send_byte().
+// Host supplies pending_tx_ (a TxQueue), last_tx_, last_rx_, flags_ (is_0x37_panel, held), emulating(),
+// enqueue_transmit_() (this one, or one that calls it), take_cancelled(), on_send() and send_byte().
 
 #ifdef RATGDO_SECPLUS1_TRANSMIT_IMPL
 
@@ -14,7 +13,7 @@
 
 namespace esphome::ratgdo::secplus1 {
 
-bool TxQueue::add(const TxCommand &added) {
+bool TxQueue::add(TxCommand added) {
   const uint8_t room = added.request == CommandType::QUERY_DOOR_STATUS ? SIZE - PRESSES_AND_RELEASES : SIZE;
   if (this->count_ >= room) {
     return false;
@@ -28,12 +27,12 @@ bool TxQueue::add(const TxCommand &added) {
 }
 
 template<typename Host> void Secplus1Transmit<Host>::enqueue_transmit_(CommandType cmd) {
-  Secplus1Transmit::enqueue_transmit_(cmd, millis());
+  this->enqueue_transmit_(cmd, millis());
 }
 
 template<typename Host> void Secplus1Transmit<Host>::enqueue_transmit_(CommandType cmd, uint32_t time) {
   if (!this->host_()->pending_tx_.add({cmd, time})) {
-    ESP_LOGW(TAG, "Queue full, dropping %s", LOG_STR_ARG(CommandType_to_string(cmd)));
+    ESP_LOGW(TAG, "Queue full, dropping QUERY_DOOR_STATUS");
   }
 }
 
