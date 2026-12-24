@@ -1425,22 +1425,29 @@ def test_a_second_position_before_the_open_limit_releases_stops_the_door_first(
     assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)
 
 
-def test_a_toggle_before_the_open_limit_releases_settles_to_stopped(dry: Door) -> None:
+@pytest.mark.parametrize("press", ["toggle", "open"])
+def test_a_press_before_the_open_limit_releases_settles_to_stopped(
+    dry: Door, press: str
+) -> None:
+    """The last press wins, though the limit switch still shows OPEN. With one button it stops the door."""
     at_open(dry)
     m = dry.mark()
-    dry.close().wait(700).toggle().wait(100).open_limit(False).wait(3000)
-    assert dry.actions(m) == ["CLOSE", "TOGGLE"], dry.trace(m)
+    dry.close().wait(700)
+    getattr(dry, press)().wait(100).open_limit(False).wait(3000)
+    assert dry.actions(m) == ["CLOSE", press.upper()], dry.trace(m)
     assert dry.state == "STOPPED", dry.trace(m)
 
 
-def test_a_stop_with_the_beam_blocked_before_the_open_limit_releases_is_sent(
-    dry: Door,
+@pytest.mark.parametrize("press", ["stop", "open"])
+def test_a_press_with_the_beam_blocked_before_the_open_limit_releases_is_sent(
+    dry: Door, press: str
 ) -> None:
-    """The opener may not react to the beam: a door that may be closing is stopped."""
+    """The opener may not react to the beam: a door that may be closing is stopped or turned."""
     at_open(dry)
     m = dry.mark()
-    dry.close().wait(600).obstruction_checks(200, 0, line_high=True).stop().wait(1000)
-    assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)
+    dry.close().wait(600).obstruction_checks(200, 0, line_high=True)
+    getattr(dry, press)().wait(1000)
+    assert dry.actions(m) == ["CLOSE", press.upper()], dry.trace(m)
 
 
 def test_a_close_the_opener_missed_can_be_repeated_after_two_seconds(dry: Door) -> None:
@@ -1452,12 +1459,14 @@ def test_a_close_the_opener_missed_can_be_repeated_after_two_seconds(dry: Door) 
     assert dry.actions(m) == ["CLOSE", "CLOSE"], dry.trace(m)
 
 
-def test_a_stop_two_seconds_after_a_close_the_opener_missed_sends_nothing(
-    dry: Door,
+@pytest.mark.parametrize("press", ["stop", "open"])
+def test_a_press_two_seconds_after_a_close_the_opener_missed_sends_nothing(
+    dry: Door, press: str
 ) -> None:
     at_open(dry)
     m = dry.mark()
-    dry.close().wait(2100).stop().wait(1000)
+    dry.close().wait(2100)
+    getattr(dry, press)().wait(1000)
     assert dry.actions(m) == ["CLOSE"], dry.trace(m)
 
 
@@ -1488,6 +1497,69 @@ def test_a_close_calls_off_a_stop_still_waiting_for_the_close_press(dry: Door) -
     dry.wait(5000)
     assert dry.actions(m) == ["CLOSE"], dry.trace(m)
     assert dry.state == "CLOSING", dry.trace(m)
+
+
+def test_an_open_during_the_close_press_goes_out_after_it(dry: Door) -> None:
+    at_open(dry)
+    m = dry.mark()
+    dry.close().wait(100).open().wait(1000)
+    assert dry.actions(m) == ["CLOSE", "OPEN"], dry.trace(m)
+
+
+def turned_back(d: Door) -> Door:
+    """At the open limit, sent down and up again by its open output before the filtered limit switch
+    released."""
+    return at_open(d.discrete_pins()).close().wait(700).open().wait(100)
+
+
+def test_an_open_output_turns_the_door_back_to_open(dry: Door) -> None:
+    """The limit switch never releases: it is read again 2 s after the Open."""
+    turned_back(dry)
+    assert dry.actions() == ["CLOSE", "OPEN"], dry.trace()
+    assert dry.state == "OPENING", dry.trace()
+    dry.wait(2000)
+    assert dry.state == "OPEN", dry.trace()
+
+
+def test_a_late_release_of_the_open_limit_keeps_a_door_turned_back_opening(
+    dry: Door,
+) -> None:
+    turned_back(dry).open_limit(False).wait(3000)
+    assert dry.state == "OPENING", dry.trace()
+    dry.open_limit(True)
+    assert dry.state == "OPEN", dry.trace()
+
+
+def test_a_door_turned_back_by_its_open_output_keeps_the_open_position(
+    dry: Door,
+) -> None:
+    turned_back(dry).wait(1000)
+    assert dry.door_position == 1.0, dry.trace()
+    dry.open_limit(False).stop().wait(3000)
+    assert dry.state == "STOPPED", dry.trace()
+    assert dry.door_position == 1.0, dry.trace()
+
+
+def test_an_open_output_turning_back_a_position_move_keeps_the_open_position(
+    dry: Door,
+) -> None:
+    """The distance of the move to 50% is no longer counted."""
+    at_open(dry.discrete_pins())
+    dry.position(0.5).wait(700).open().wait(1000)
+    assert dry.actions() == ["CLOSE", "OPEN"], dry.trace()
+    assert dry.state == "OPENING", dry.trace()
+    assert dry.door_position == 1.0, dry.trace()
+
+
+def test_a_stop_after_an_open_output_turned_the_door_back_is_sent(dry: Door) -> None:
+    turned_back(dry).wait(500).stop().wait(100)
+    assert dry.actions() == ["CLOSE", "OPEN", "STOP"], dry.trace()
+
+
+def test_a_close_after_a_late_release_of_the_open_limit_is_sent(dry: Door) -> None:
+    turned_back(dry).open_limit(False).wait(500).close().wait(3000)
+    assert dry.actions() == ["CLOSE", "OPEN", "STOP", "CLOSE"], dry.trace()
+    assert dry.state == "CLOSING", dry.trace()
 
 
 @pytest.mark.parametrize("released_ms", [1100, 1900])

@@ -213,6 +213,10 @@ protected:
     // encoder, or without one taken from a press at an end (leaving_)
     template <typename Door>
     static DoorState motion_(Door& door);
+    // A press sent the door off, away from an end it still shows or back to it. LEAVING_MS later the door
+    // no longer counts as leaving, and one shown OPENING has its limit switches read again
+    template <typename Door>
+    static void await_limit_(Door& door);
     // Whether the blocked beam rules out the press about to go out: any that could close the door, and
     // a STOP the user did not ask for (own_stop, or a command waits behind it) unless the door closes
     template <typename Door>
@@ -266,7 +270,7 @@ protected:
     }
     // How long a door counts as moving after a press at an end: its limit switch is filtered for 500 ms
     // and releases only once the door has moved off it. If the opener missed the press, no repeat of it
-    // is sent until then
+    // is sent until then. Also the wait before the switches are read again for a door turned back to OPEN
     static constexpr uint32_t LEAVING_MS = 2000;
     static constexpr float BEAM_BREAK_MARGIN = 3; // pulses per check below the learned rate
     static constexpr uint8_t PULSE_AVERAGE_CHECKS = 40; // checks per block average, about 2 s

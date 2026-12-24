@@ -316,6 +316,9 @@ namespace ratgdo {
         FakePin* discrete_open_pin_ { nullptr };
         FakePin* discrete_close_pin_ { nullptr };
         bool discrete_controls_ { false };
+        // The limit switches as last read, for FakeHost::sync()
+        bool open_switch { false };
+        bool close_switch { false };
     };
 #elif defined(PROTOCOL_SECPLUSV2)
     // Secplus2 with the members its door commands, command queue and sync use. transmit_packet()
@@ -488,6 +491,14 @@ namespace ratgdo {
     public:
         using Protocol = FakeProtocol; // protocol_t (door_encoder.h)
         int stop_on_state { -1 }; // dc_stop_on_state()
+#ifdef PROTOCOL_DRYCONTACT
+        // DryContact::sync() without an encoder
+        void sync()
+        {
+            this->protocol_.set_open_limit(this->protocol_.open_switch);
+            this->protocol_.set_close_limit(this->protocol_.close_switch);
+        }
+#endif
         FakeHost()
         {
             this->protocol_.host = this;
@@ -1369,8 +1380,16 @@ void dc_sp2_command(FakeHost* h, int type, int nibble, int byte1, int byte2)
 
 #ifdef PROTOCOL_DRYCONTACT
 // The limit switch inputs, as RATGDOComponent passes them on
-void dc_dry_open_limit(FakeHost* h, int state) { h->protocol_.set_open_limit(state); }
-void dc_dry_close_limit(FakeHost* h, int state) { h->protocol_.set_close_limit(state); }
+void dc_dry_open_limit(FakeHost* h, int state)
+{
+    h->protocol_.open_switch = state != 0;
+    h->protocol_.set_open_limit(state);
+}
+void dc_dry_close_limit(FakeHost* h, int state)
+{
+    h->protocol_.close_switch = state != 0;
+    h->protocol_.set_close_limit(state);
+}
 void dc_dry_wall_button(FakeHost* h, int state)
 {
     h->control_line_.set_level(state);
