@@ -58,8 +58,6 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   // After boot, where the encoder is the only source of the door's state: shows the saved count and the
   // state it gives. False without an encoder sensor
   bool encoder_sync();
-  // Dry contact: the Encoder Reverse switch, whose user then calls recalculate_encoder_state()
-  void set_reverse_encoder(bool reverse) { this->host_()->encoder_.set_reversed(reverse); }
   // For the generated code, with a manually operated binary sensor
   void set_manually_operated_publisher(void (*fn)(ManuallyOperatedState));
   // The saved calibration (RATGDOEncoderSettings), loaded at boot. On Security+ 2.0, with both

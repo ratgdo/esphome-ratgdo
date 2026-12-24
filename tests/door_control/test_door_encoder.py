@@ -110,15 +110,6 @@ def test_without_encoder_the_hub_has_no_steps_to_take(door: Door) -> None:
     assert not door.since(m), door.trace(m)
 
 
-@boards(WITHOUT)
-def test_without_encoder_the_reverse_switch_does_nothing(door: Door) -> None:
-    door.received("OPEN")
-    m = door.mark()
-    door.lib.de_set_reverse(door.h, 1)
-    assert not door.since(m), door.trace(m)
-    assert door.state == "OPEN"
-
-
 # With an encoder: the steps the hub takes from the pins
 
 

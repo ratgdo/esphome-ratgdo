@@ -23,22 +23,26 @@ template<> class HubEncoder<true> {
  public:
   void set_encoder_pin_a(InternalGPIOPin *pin) { this->encoder_input_.set_pin_a(pin); }
   void set_encoder_pin_b(InternalGPIOPin *pin) { this->encoder_input_.set_pin_b(pin); }
+  // Dry contact: the Encoder Reverse switch, whose user then calls recalculate_encoder_state()
+  void set_reverse_encoder(bool reverse) { this->encoder_.set_reversed(reverse); }
 
  protected:
   // First: every inlined call of an EncoderTracker function works out its address again, which takes one
-  // instruction within the first 128 bytes of the component and two further on. The states fill its padding
+  // instruction within the first 128 bytes of the component and two further on. The small members fill its padding
   [[no_unique_address]] EncoderTracker encoder_{};
-  DoorState protocol_door_state_{DoorState::UNKNOWN};
   DoorState encoder_door_state_{DoorState::UNKNOWN};
-  DoorState dropped_past_end_{DoorState::UNKNOWN};  // the end report_past_end_() drops moves into; else UNKNOWN
-  uint32_t encoder_motion_onset_ms_{0};
-  esphome::sensor::Sensor *encoder_sensor_{nullptr};
-  ESPPreferenceObject encoder_pref_;  // empty until setup_encoder_sensor(): a save before it goes nowhere
-  EncoderInput encoder_input_;
+  DoorState protocol_door_state_ : 4 {DoorState::UNKNOWN};
+  DoorState dropped_past_end_ : 4 {DoorState::UNKNOWN};  // the end report_past_end_() drops moves into; else UNKNOWN
 
  public:
   SingleObservable<ManuallyOperatedState, RATGDO_MANUALLY_OPERATED_OBSERVED> manually_operated_state{
       ManuallyOperatedState::NO};
+
+ protected:
+  uint32_t encoder_motion_onset_ms_{0};
+  esphome::sensor::Sensor *encoder_sensor_{nullptr};
+  ESPPreferenceObject encoder_pref_;  // empty until setup_encoder_sensor(): a save before it goes nowhere
+  EncoderInput encoder_input_;
 };
 
 }  // namespace esphome::ratgdo

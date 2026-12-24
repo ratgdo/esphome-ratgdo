@@ -410,7 +410,6 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "de_sync": ([h], ctypes.c_int),
         "de_setup": ([h], None),
         "de_loop": ([h], None),
-        "de_set_reverse": ([h, ctypes.c_int], None),
         "de_wire": ([h, h], None),
         "de_set_encoder_sensor": ([h], None),
         "de_setup_encoder_sensor": ([h], None),
