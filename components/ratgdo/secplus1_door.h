@@ -319,9 +319,6 @@ protected:
     DoorAction waiting_ { DoorAction::UNKNOWN }; // the command wait_for_answer_() holds back
     void (*next_)(Secplus1Door&, DoorState) { nullptr }; // on_door_state()'s step, or none
     uint8_t own_byte_ { 0 }; // the last byte sent, until its echo is read; every board reads its polls back
-#ifndef USE_ESP8266
-    bool light_echo_ { false }; // a light press went out and its echo is not read yet
-#endif
     struct {
         uint8_t window_slots : 4; // emulation slots until polls starts over
         uint8_t polls : 4; // polls read that ratgdo did not send

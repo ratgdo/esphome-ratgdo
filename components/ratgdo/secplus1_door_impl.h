@@ -533,11 +533,6 @@ void Secplus1Door<Host>::on_send(CommandType cmd)
         const uint8_t releases = cmd == CommandType::TOGGLE_LIGHT_PRESS ? LIGHT_RELEASES : LOCK_RELEASES;
         presses->byte_sent(is_release(cmd) ? 0 : releases, millis());
     }
-#ifndef USE_ESP8266
-    // Only a light press has an echo to drop (read before its release goes out); any other byte
-    // going out clears it
-    this->light_echo_ = cmd == CommandType::TOGGLE_LIGHT_PRESS;
-#endif
 }
 
 template <typename Host>
@@ -567,6 +562,13 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
     const bool own = static_cast<uint8_t>(cmd.req) == this->own_byte_;
     if (own) {
         this->own_byte_ = 0;
+#ifndef USE_ESP8266
+        // A press or release read back is not the wall panel's. On the ESP8266 read_command() drops
+        // those, so one that matches there is the panel's
+        if (!is_poll(static_cast<uint8_t>(cmd.req))) {
+            return;
+        }
+#endif
     }
     if (cmd.req == CommandType::TOGGLE_DOOR_RELEASE || cmd.resp == 0x31) {
         if (!own && this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::WAITING) {
@@ -612,13 +614,6 @@ void Secplus1Door<Host>::handle_command(const RxCommand& cmd)
             this->opener_obstruction(*this->parent_(), obstruction_state);
         }
     } else if (cmd.req == CommandType::TOGGLE_LIGHT_PRESS) {
-#ifndef USE_ESP8266
-        // The ESP32 UART reads back ratgdo's own press (the ESP8266 drops its echoes in read_command())
-        if (this->light_echo_) {
-            this->light_echo_ = false;
-            return;
-        }
-#endif
         // motion was detected, or the light toggle button was pressed
         // either way it's ok to trigger motion detection
         if (this->host_()->light_state == LightState::OFF) {

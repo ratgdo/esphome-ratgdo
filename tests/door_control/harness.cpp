@@ -48,7 +48,7 @@
 #include "text_sensor/ttc_close_at.h"
 #ifdef PROTOCOL_SECPLUSV1
 #include "secplus1_door.h"
-#ifdef ECHO_HANDLING // the reader as an ESP8266 has it; the rest of the build is not an ESP8266's
+#ifdef ECHO_HANDLING // the reader and received commands as on an ESP8266; the rest is not an ESP8266's
 #define USE_ESP8266
 #endif
 #include "secplus1_receive.h"
@@ -901,9 +901,9 @@ template class Secplus2Ttc<FakeProtocol>;
 #define USE_ESP8266
 #endif
 #include "secplus1_receive_impl.h"
-#undef USE_ESP8266
 #define RATGDO_SECPLUS1_DOOR_IMPL
 #include "secplus1_door_impl.h"
+#undef USE_ESP8266
 #define RATGDO_SECPLUS1_OBSTRUCTION_IMPL
 #include "secplus1_obstruction_impl.h"
 
