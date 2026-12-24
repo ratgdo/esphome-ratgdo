@@ -9,6 +9,8 @@ Works with most residential Chamberlain and LiftMaster openers (Security+ 1.0 an
 
 [**Install from your browser**](https://ratgdo.github.io/esphome-ratgdo/) · [Buy a board](https://ratcloud.llc) · [Web UI guide](https://ratgdo.github.io/esphome-ratgdo/webui_documentation.html) · [Report an issue](https://github.com/ratgdo/esphome-ratgdo/issues)
 
+[![Code coverage](https://codecov.io/gh/ratgdo/esphome-ratgdo/branch/main/graph/badge.svg)](https://codecov.io/gh/ratgdo/esphome-ratgdo)
+
 <img src="static/hass_dashboard.png" width="800" alt="Home Assistant dashboard with the door open, the light on and auto close counting down to close the door">
 
 </div>
