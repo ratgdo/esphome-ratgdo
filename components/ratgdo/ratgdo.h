@@ -305,10 +305,6 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, p
   void set_target_distance_measurement(int16_t distance);
   void set_distance_measurement(int16_t distance);
 #endif
-#ifdef RATGDO_USE_VEHICLE_SENSORS
-  void calculate_presence();
-  void presence_change(bool sensor_value);
-#endif
 
   // Binary sensor platform: each configured type's generated function (cg.HubFunction) subscribes here.
   // Like every publisher below, it gets the value from the main loop (subscribe_deferred_()), so these
@@ -495,6 +491,12 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, p
   template<typename Obs, typename T> void subscribe_deferred_(Obs &obs, uint32_t id, void (*fn)(T)) {
     obs.subscribe([this, fn, id](T state) { this->defer(id, [fn, state] { fn(state); }); });
   }
+
+#ifdef RATGDO_USE_VEHICLE_SENSORS
+  void calculate_presence_();
+  // Call once per change of vehicle_detected_state
+  void presence_change_(bool sensor_value);
+#endif
 
   // The small members DoorControl reads most, ahead of protocol_: ESP8266 loads a byte within the
   // first 256 in one instruction, further on in two

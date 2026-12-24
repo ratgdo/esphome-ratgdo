@@ -244,18 +244,18 @@ void RATGDOComponent::set_distance_measurement(int16_t distance) {
 #ifdef RATGDO_USE_VEHICLE_SENSORS
   this->in_range <<= 1;
   this->in_range.set(0, distance <= *this->target_distance_measurement);
-  this->calculate_presence();
+  this->calculate_presence_();
 #endif
 }
 #endif
 
 #ifdef RATGDO_USE_VEHICLE_SENSORS
-void RATGDOComponent::calculate_presence() {
+void RATGDOComponent::calculate_presence_() {
   int percent = this->in_range.count() * 100 / this->in_range.size();
 
   if (percent >= PRESENCE_DETECTION_ON_THRESHOLD && *this->vehicle_detected_state != VehicleDetectedState::YES) {
     this->vehicle_detected_state = VehicleDetectedState::YES;
-    this->presence_change(true);
+    this->presence_change_(true);
   }
 
   if (percent == 0 && *this->vehicle_detected_state == VehicleDetectedState::YES) {
@@ -265,7 +265,7 @@ void RATGDOComponent::calculate_presence() {
     if (this->presence_off_counter_ / this->in_range.size() >= PRESENCE_DETECTION_OFF_DEBOUNCE) {
       this->presence_off_counter_ = 0;
       this->vehicle_detected_state = VehicleDetectedState::NO;
-      this->presence_change(false);
+      this->presence_change_(false);
     }
   }
 
@@ -276,7 +276,7 @@ void RATGDOComponent::calculate_presence() {
   }
 }
 
-void RATGDOComponent::presence_change(bool sensor_value) {
+void RATGDOComponent::presence_change_(bool sensor_value) {
   ESP_LOG1(TAG, "Presence change: detected=%d window_active=%d", sensor_value,
            this->flags_.presence_detect_window_active);
   if (this->flags_.presence_detect_window_active) {
