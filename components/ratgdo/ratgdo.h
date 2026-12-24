@@ -205,10 +205,10 @@ class RATGDOComponent : public Component,
   SingleObservable<TtcState, RATGDO_TTC_STATE_OBSERVED> ttc_state{TtcState::TTC_UNKNOWN};
   SingleObservable<BatteryState, RATGDO_BATTERY_STATE_OBSERVED> battery_state{BatteryState::UNKNOWN};
   SingleObservable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED> door_action_delayed{DoorActionDelayed::NO};
+  uint16_t position_sync_remaining_{0};  // here to fill padding
   // Seconds, as the opener reports them; TTC_SECONDS_UNKNOWN until then (and the countdown unless counting)
   SingleObservable<uint16_t, RATGDO_TTC_LIMIT_OBSERVED> ttc_limit{TTC_SECONDS_UNKNOWN};
   SingleObservable<uint16_t, RATGDO_TTC_COUNTDOWN_OBSERVED> ttc_countdown{TTC_SECONDS_UNKNOWN};
-  uint16_t position_sync_remaining_{0};
 
   void set_output_gdo_pin(InternalGPIOPin *pin) { this->output_gdo_pin_ = pin; }
   void set_input_gdo_pin(InternalGPIOPin *pin) { this->input_gdo_pin_ = pin; }
