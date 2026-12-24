@@ -180,7 +180,7 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent> {
     friend class DoorControl<RATGDOComponent>;
     friend class DoorEncoder<RATGDOComponent>;
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
-    friend struct SecplusSharedHooks; // the encoder direction it learns (secplus_door_impl.h)
+    friend struct SecplusSharedHooks; // the last press (secplus_door.h) and the encoder direction it learns (secplus_door_impl.h)
 #endif
 #ifdef PROTOCOL_SECPLUSV1
     friend class secplus1::Secplus1Door<ProtocolImpl>; // its obstruction sources (secplus1_obstruction_impl.h)

@@ -1,7 +1,7 @@
 #pragma once
 
-// The hooks in SecplusSharedHooks (secplus_door.h) that need more than a line: the encoder direction
-// both Security+ protocols learn from the opener's reports. Compiled once, with DoorControl's
+// The encoder direction hooks of SecplusSharedHooks (secplus_door.h): the direction both Security+
+// protocols learn from the opener's reports. Compiled once, with DoorControl's
 // definitions, by door_control.cpp, which defines RATGDO_SECPLUS_DOOR_IMPL and supplies TAG (the guard keeps
 // them out of ESPHome's main.cpp). Door is the RATGDOComponent the door belongs to (the tests'
 // FakeHost), reached as SecplusSharedHooks is its friend.

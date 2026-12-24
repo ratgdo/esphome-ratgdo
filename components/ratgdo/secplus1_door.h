@@ -7,7 +7,6 @@
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 #include "secplus_door.h"
-#include "secplus_press.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -119,18 +118,12 @@ public:
     // door_action() works out a Close's toggles itself
     static constexpr bool closes_without_sensors() { return true; }
     static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-    // How long a press counts as unanswered. A moving door reports its state every 200 to 400 ms,
-    // which leaves ample margin
+    // How long a press counts as unanswered (press_unanswered(), secplus_door.h): the next new
+    // state the opener reports answers it (door_status_received()). A moving door reports its state
+    // every 200 to 400 ms, which leaves ample margin
     static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2000;
     // Past the STOP's answer window
     static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
-    // Each press sent is answered by the next new state the opener reports (door_status_received())
-    template <typename Door>
-    static bool press_unanswered(Door& door)
-    {
-        const auto& press = door.protocol_.press_out_;
-        return press.unanswered() && press.sent_within(millis(), PRESS_ANSWER_WAIT_MS);
-    }
     // The unanswered press's direction, else the newest report, confirmed or not. With no report yet,
     // the state shown
     template <typename Door>
@@ -333,7 +326,6 @@ protected:
     DoorAction press_for_ { DoorAction::UNKNOWN }; // the command of the last press, queued or sent
     DoorAction waiting_ { DoorAction::UNKNOWN }; // the command wait_for_answer_() holds back
     void (*next_)(Secplus1Door&, DoorState) { nullptr }; // on_door_state()'s step, or none
-    DoorPressSent press_out_ { }; // the last door press sent, until a report answers it
     uint8_t own_byte_ { 0 }; // the last byte sent, until its echo is read; every board reads its polls back
     struct {
         uint8_t window_slots : 4; // emulation slots until polls starts over
