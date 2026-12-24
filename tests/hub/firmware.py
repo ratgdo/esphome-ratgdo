@@ -1,7 +1,7 @@
 """Builds the firmware ESPHome generates for a config, for the host, and runs it in simulated time.
 
 The config validation, the generated main.cpp, ESPHome's core and entities, and the component are
-real. The clock and the sleep (clock.cpp), the UART driver (ratgdo_uart.h) and the components in
+real. The clock and the sleep (clock.cpp), the pins (gpio.cpp), the UART driver (ratgdo_uart.h) and the components in
 components/ are the tests' own.
 """
 
@@ -80,8 +80,13 @@ binary_sensor:
 """
 
 
-# The host platform's own clock, sleep and main()
-REPLACED = ("components/host/hal.cpp", "components/host/core.cpp", "wake/wake_host.cpp")
+# The host platform's own clock, pins, sleep and main()
+REPLACED = (
+    "components/host/hal.cpp",
+    "components/host/gpio.cpp",
+    "components/host/core.cpp",
+    "wake/wake_host.cpp",
+)
 
 
 def generate(yaml: str, out: Path) -> tuple[Path, list[str], list[str]]:
@@ -153,6 +158,7 @@ def build_firmware(yaml: str, driver: Path, out: Path) -> Path:
             *sources,
             *(source for library in libraries for source in library.glob("*.c")),
             HERE / "clock.cpp",
+            HERE / "gpio.cpp",
             driver,
         ],
     )
@@ -182,6 +188,7 @@ def boot(library: Path, saved: Path) -> Iterator[ctypes.CDLL]:
             firmware.fw_receive.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
             firmware.fw_sent.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
             firmware.fw_sent.restype = ctypes.c_size_t
+            firmware.fw_pin.restype = ctypes.c_bool
             firmware.fw_setup.restype = ctypes.c_bool
             if not firmware.fw_setup():
                 raise RuntimeError("the library of an earlier boot is still loaded")
@@ -198,10 +205,10 @@ OPEN, CLOSED, OPENING = 1, 2, 4  # door_state()
 
 def state(firmware: ctypes.CDLL, name: str) -> float | None:
     """The state of the entity called name, None while it has none: 0 or 1 for what is on or off, the
-    option's index for a select."""
+    option's index for a select, the position for a cover."""
     value = ctypes.c_float()
     if not firmware.fw_state(name.encode(), ctypes.byref(value)):
-        raise RuntimeError(f"no entity called {name}")
+        raise RuntimeError(f"no entity called {name} shows a number")
     return None if math.isnan(value.value) else value.value
 
 

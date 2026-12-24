@@ -1,5 +1,5 @@
-"""Vehicle sensors: whether a car is there, from the distance sensor, and whether it arrives or leaves,
-from the door as well."""
+"""A v32 Disco on dry contact: whether a car is there, from the distance sensor, whether it arrives or
+leaves, from the door as well, and what beeps, lights up and moves the door."""
 
 from __future__ import annotations
 
@@ -21,6 +21,9 @@ ratgdo:
   output_gdo_pin: 1
   input_gdo_pin: 2
   input_obst_pin: 3
+  discrete_open_pin: 4
+  discrete_close_pin: 5
+  discrete_controls: true
   dry_contact_open_sensor: open_limit
   dry_contact_close_sensor: close_limit
 sensor:
@@ -34,6 +37,23 @@ number:
   - platform: ratgdo
     type: target_distance_measurement
     name: Target
+  - {platform: ratgdo, type: closing_delay, name: Closing delay}
+cover:
+  - {platform: ratgdo, name: Door}
+switch:
+  - {platform: ratgdo, type: led, pin: 6, name: LED}
+output:
+  - {platform: template, id: tone, type: float, write_action: []}
+  - platform: ratgdo
+    id: beeper
+    type: beeper
+    rtttl: player
+    song: "alert:d=8,o=5,b=120:a,p,a,p,a,p,4b,p"
+rtttl:
+  - id: player
+    output: tone
+    on_finished_playback:
+      - lambda: id(beeper).finished_playback();
 binary_sensor:
   - platform: template
     id: open_limit
@@ -66,13 +86,17 @@ READINGS_TO_CLEAR = 256 - 2 + 2 * 256
 WINDOW_MS = 300_000
 WINDOW_AFTER_CLOSE_MS = 15_000
 CLEAR_MS = 60_000
+SONG_MS = 2250
+PRESS_MS = 500
+BUTTON_PIN, OPEN_PIN, CLOSE_PIN, LED_PIN = 1, 4, 5, 6
 
 
 class Garage:
     """The booted firmware, with no car and the door closed unless door_open."""
 
     def __init__(self, firmware: ctypes.CDLL, *, door_open: bool = False) -> None:
-        self._fw = firmware
+        self.firmware = firmware
+        firmware.beeping.restype = ctypes.c_bool
         firmware.vehicle_distance.argtypes = [ctypes.c_float]
         firmware.vehicle_door.argtypes = [ctypes.c_bool, ctypes.c_bool]
         command(firmware, "Target", TARGET_MM)
@@ -80,24 +104,44 @@ class Garage:
         self.wait(2000)
 
     def wait(self, ms: int) -> Garage:
-        self._fw.fw_run(ms)
+        self.firmware.fw_run(ms)
         return self
 
     def readings(self, meters: float, count: int, every_ms: int = READING_MS) -> Garage:
         for _ in range(count):
-            self._fw.vehicle_distance(meters)
+            self.firmware.vehicle_distance(meters)
             self.wait(every_ms)
         return self
 
     def closed(self) -> Garage:
-        self._fw.vehicle_door(False, True)
+        self.firmware.vehicle_door(False, True)
         return self.wait(100)
 
     def opened(self) -> Garage:
-        self._fw.vehicle_door(False, False)
+        self.firmware.vehicle_door(False, False)
         self.wait(1000)
-        self._fw.vehicle_door(True, False)
+        self.firmware.vehicle_door(True, False)
         return self.wait(100)
+
+    def command(self, name: str, value: float = 1) -> Garage:
+        command(self.firmware, name, value)
+        return self
+
+    def on(self, *pins: int) -> list[bool]:
+        return [self.firmware.fw_pin(pin) for pin in pins]
+
+    @property
+    def beeping(self) -> bool:
+        return self.firmware.beeping()
+
+    def songs_in(self, ms: int) -> int:
+        """How often the beeper starts to play."""
+        songs, playing = 0, False
+        while ms > 0:
+            ms -= self.firmware.fw_run(1)
+            songs += self.beeping and not playing
+            playing = self.beeping
+        return songs
 
     def car_in(self) -> Garage:
         return self.readings(CAR, READINGS_TO_DETECT)
@@ -107,7 +151,7 @@ class Garage:
 
     @property
     def detected(self) -> bool:
-        return state(self._fw, "Detected") == 1
+        return state(self.firmware, "Detected") == 1
 
     @property
     def shown(self) -> str | None:
@@ -117,7 +161,7 @@ class Garage:
             (True, False): "arriving",
             (False, True): "leaving",
         }
-        return states[state(self._fw, "Arriving"), state(self._fw, "Leaving")]
+        return states[state(self.firmware, "Arriving"), state(self.firmware, "Leaving")]
 
 
 @pytest.fixture(scope="module")
@@ -309,3 +353,75 @@ def test_the_target_survives_a_restart_and_the_car_is_looked_for_again(
     with boot(library, tmp_path) as firmware:
         assert state(firmware, "Target") == TARGET_MM
         assert state(firmware, "Detected") == 0
+
+
+def test_the_beeper_sounds_once_when_a_car_arrives(garage: Garage) -> None:
+    garage.opened()
+    assert not garage.beeping
+    assert garage.car_in().shown == "arriving"
+    assert garage.beeping
+    garage.wait(SONG_MS + 100)
+    assert garage.songs_in(10_000) == 0
+
+
+def test_the_led_is_on_while_a_car_arrives(garage: Garage) -> None:
+    garage.opened().car_in()
+    assert (state(garage.firmware, "LED"), garage.on(LED_PIN)) == (1, [True])
+    garage.wait(WINDOW_MS)
+    assert garage.shown is None
+    assert (state(garage.firmware, "LED"), garage.on(LED_PIN)) == (0, [False])
+
+
+def test_the_led_can_be_switched(garage: Garage) -> None:
+    assert garage.command("LED").on(LED_PIN) == [True]
+    assert garage.command("LED", 0).on(LED_PIN) == [False]
+
+
+def test_the_beeper_repeats_until_the_closing_delay_is_over(garage: Garage) -> None:
+    garage.opened().command("Closing delay", 10).command("Door", 0)
+    assert garage.songs_in(9900) == 4
+    assert garage.on(CLOSE_PIN) == [False]
+    garage.wait(200)
+    assert garage.on(CLOSE_PIN) == [True]
+    garage.wait(SONG_MS)
+    assert garage.songs_in(10_000) == 0
+
+
+def test_an_open_in_the_closing_delay_stops_the_beeper(garage: Garage) -> None:
+    garage.opened().command("Closing delay", 10).command("Door", 0).wait(1000)
+    assert garage.beeping
+    garage.command("Door", 1).wait(100)
+    assert not garage.beeping
+    garage.wait(10_000)
+    assert garage.on(CLOSE_PIN) == [False]
+
+
+def test_the_closing_delay_survives_a_restart(library: Path, tmp_path: Path) -> None:
+    with boot(library, tmp_path) as firmware:
+        Garage(firmware).command("Closing delay", 10).wait(SAVED_MS + 2000)
+    with boot(library, tmp_path) as firmware:
+        garage = Garage(firmware, door_open=True).command("Door", 0).wait(1000)
+        assert state(firmware, "Closing delay") == 10
+        assert garage.beeping
+
+
+@pytest.mark.parametrize(
+    ("door_open", "position", "pins"),
+    [(False, 1, [True, True, False]), (True, 0, [True, False, True])],
+    ids=["open", "close"],
+)
+def test_the_cover_presses_the_button_and_its_own_output(
+    firmware: ctypes.CDLL, door_open: bool, position: int, pins: list[bool]
+) -> None:
+    garage = Garage(firmware, door_open=door_open).command("Door", position).wait(100)
+    assert garage.on(BUTTON_PIN, OPEN_PIN, CLOSE_PIN) == pins
+    garage.wait(PRESS_MS)
+    assert garage.on(BUTTON_PIN, OPEN_PIN, CLOSE_PIN) == [False] * 3
+
+
+def test_the_cover_shows_the_limit_switches(garage: Garage) -> None:
+    assert state(garage.firmware, "Door") == 0
+    garage.opened()
+    assert state(garage.firmware, "Door") == 1
+    garage.closed()
+    assert state(garage.firmware, "Door") == 0
