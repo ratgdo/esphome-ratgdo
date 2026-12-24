@@ -78,6 +78,18 @@ def test_a_stop_one_step_before_the_end_is_sent(dc: Door, case: EndStep) -> None
     assert dc.actions(m) == ["STOP"], dc.trace(m)
 
 
+@pytest.mark.parametrize("case", END_STEPS)
+def test_a_stop_past_the_learned_end_is_sent(dc: Door, case: EndStep) -> None:
+    """The learned end is two steps short of the real one: in the long gap past it the door still
+    moves."""
+    dc.reverse(case.reverse)
+    dc.calibrated(at=100 - case.at)
+    dc.soft_stop_steps(101, -case.away).wait(1000)
+    m = dc.mark()
+    dc.stop()
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+
+
 def test_a_close_one_step_before_the_open_end_closes_the_door(dc: Door) -> None:
     """One press would only stop the door that still opens: the Close goes out behind a STOP."""
     dc.obstruction_sensor().calibrated(at=0)
