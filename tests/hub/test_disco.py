@@ -272,6 +272,13 @@ def test_a_door_that_moves_again_does_not_start_the_window_over(garage: Garage) 
     assert garage.vehicle is None
 
 
+def test_a_door_that_moves_after_the_window_ended_starts_a_new_one(
+    garage: Garage,
+) -> None:
+    garage.opened().wait(WINDOW_MS).opened().car_in()
+    assert garage.vehicle == "arriving"
+
+
 def test_a_door_that_only_closes_does_not_start_a_window(garage: Garage) -> None:
     garage.opened().wait(WINDOW_MS).closed().car_in()
     assert garage.detected
