@@ -1537,7 +1537,8 @@ def test_a_door_turned_back_by_its_open_output_keeps_the_open_position(
     dry.durations(10, 10)
     turned_back(dry).wait(1000)
     assert dry.door_position == 1.0, dry.trace()
-    dry.stop().wait(3000)
+    dry.open_limit(False).stop().wait(3000)
+    assert dry.state == "STOPPED", dry.trace()
     assert dry.door_position == 1.0, dry.trace()
 
 
