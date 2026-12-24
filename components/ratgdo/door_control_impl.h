@@ -780,7 +780,8 @@ void DoorControl<Host>::schedule_door_position_sync()
 template <typename Host>
 void DoorControl<Host>::door_position_update()
 {
-    if (this->host_()->door_start_moving == 0 || this->host_()->door_start_position == DOOR_POSITION_UNKNOWN || this->host_()->door_move_delta == DOOR_DELTA_UNKNOWN) {
+    if (this->host_()->door_start_moving == 0 || this->host_()->door_start_position == DOOR_POSITION_UNKNOWN || this->host_()->door_move_delta == DOOR_DELTA_UNKNOWN
+        || this->host_()->door_move_delta == 0) { // at the end it moves to: nothing to count
         return;
     }
     auto now = millis();
