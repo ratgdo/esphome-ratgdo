@@ -6,6 +6,7 @@
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 #include "secplus2_command_queue.h"
+#include "secplus2_encoder.h"
 #include "secplus_door.h"
 
 #include <cstdint>
@@ -26,6 +27,8 @@ enum class ClosedMark : uint8_t {
 // The Host's hooks: packet_due_(cmd) (false drops a queued packet about to go out), packet_sent_(cmd)
 // and queue_flushed_().
 template<typename Host> class Secplus2Door : public SecplusSharedHooks {
+  using Encoder = Secplus2Encoder<ENCODER_FITTED>;
+
  public:
   // A Close is queued as CLOSE: door_press_due() picks its TOGGLE fallback as it goes out
   void door_action(DoorAction action);
@@ -66,10 +69,8 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   // A door that may be at the closed end is taken as not seen leaving CLOSED: an opener stopped at
   // the limit before the restart answers STOPPED there
   template<typename Door> static void restored_at_boot(Door &door, bool maybe_closed) {
-    if constexpr (ENCODER_FITTED) {
-      maybe_closed = maybe_closed && door.encoder_.direction_known();  // which end is the closed one
-    }
-    door.protocol_.door_flags_.closed_mark = maybe_closed ? ClosedMark::CLOSED_REPORTED : ClosedMark::LEFT;
+    door.protocol_.door_flags_.closed_mark =
+        maybe_closed && Encoder::closed_end_known(door) ? ClosedMark::CLOSED_REPORTED : ClosedMark::LEFT;
   }
   // An encoder count off the closed end shows that the door left CLOSED
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE encoder_step(Door &door, int16_t steps);
@@ -86,7 +87,7 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   // After a STOP for a closing door: well past the opener's usual answer (1.1 s), and early enough for
   // the query's answer to come before the wait behind the STOP ends (STOP_ANSWER_WAIT_MS)
   static constexpr uint32_t CONFIRM_STOP_MS = 1700;
-  // The encoder direction the opener's reports teach (door_state_changing(), secplus_door.h):
+  // The encoder direction the opener's reports teach (door_state_changing(), secplus_encoder.h):
   // saved with the calibration once learned or changed (flipped), so the next boot knows
   // which end is closed; definitions in secplus2_press_impl.h
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE encoder_direction_learned(Door &door, bool flipped);
@@ -145,9 +146,6 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   template<typename Door> static DoorAction door_press_due(Door &door, DoorAction action);
   // A door press transmitted, as door_press_due() gave it: recorded until a report answers it
   template<typename Door> static void door_press_sent(Door &door, DoorAction action, uint32_t now);
-  // The calibrated count is more than a step from the closed end (recalculate_encoder_state()'s
-  // tolerance); false while the direction is not known, which end is closed being a guess
-  template<typename Door> static bool encoder_off_the_bottom(Door &door);
   // The mark for a state the opener reported, and the state to show for it
   template<typename Door>
   static inline DoorState ESPHOME_ALWAYS_INLINE closed_mark_shown(Door &door, DoorState reported);

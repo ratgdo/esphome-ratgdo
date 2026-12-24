@@ -174,14 +174,15 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, p
   friend class DoorControl<RATGDOComponent>;
   friend class DoorEncoder<RATGDOComponent>;
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
-  friend struct SecplusSharedHooks;  // the last press (secplus_door.h) and the encoder direction it learns
-                                     // (secplus_door_impl.h)
+  friend struct SecplusSharedHooks;                   // the last press (secplus_door.h)
+  friend struct SecplusEncoderHooks<ENCODER_FITTED>;  // the encoder direction learned (secplus_encoder_impl.h)
 #endif
 #ifdef PROTOCOL_SECPLUSV1
   friend class secplus1::Secplus1Door<ProtocolImpl>;  // its obstruction sources (secplus1_obstruction_impl.h)
 #endif
 #ifdef PROTOCOL_SECPLUSV2
   friend class secplus2::Secplus2Door<ProtocolImpl>;  // its press tracking (secplus2_press_impl.h)
+  friend struct secplus2::Secplus2Encoder<ENCODER_FITTED>;
 #endif
 #ifdef PROTOCOL_DRYCONTACT
   friend class dry_contact::DryContactDoor<ProtocolImpl>;  // its presses (dry_contact_presses_impl.h)

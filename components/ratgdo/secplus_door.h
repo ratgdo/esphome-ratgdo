@@ -2,8 +2,8 @@
 
 #include "door_control.h"
 #include "esphome/core/hal.h"
-#include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
+#include "secplus_encoder.h"
 #include "secplus_press.h"
 
 #include <cstdint>
@@ -13,16 +13,9 @@ namespace esphome::ratgdo {
 // The hooks Security+ 1.0 and 2.0 answer alike and the last door press sent, inherited by Secplus1Door
 // and Secplus2Door only: Security+'s answers, not defaults for another protocol (DoorProtocolContract
 // has none).
-struct SecplusSharedHooks {
+struct SecplusSharedHooks : SecplusEncoderHooks<ENCODER_FITTED> {
   // The opener reports the door's state, with an encoder too
   static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = false;
-  // An OPENING or CLOSING the opener reports teaches the encoder's direction, which goes to the
-  // protocol's encoder_direction_learned() (secplus_door_impl.h)
-  template<typename Door>
-  static inline void ESPHOME_ALWAYS_INLINE door_state_changing(Door &door, DoorState state, uint32_t now);
-  // Each state the opener reports, shown or not (door_state_received()): whether the direction
-  // latched can still be a new move's
-  template<typename Door> static void encoder_direction_reported(Door &door, DoorState state);
   // The opener reports a door that stopped mid-travel
   static constexpr bool REPORTS_STOPS = true;
   // As each press goes out: Secplus1Door::door_press_sent_(), Secplus2Door::door_press_sent()

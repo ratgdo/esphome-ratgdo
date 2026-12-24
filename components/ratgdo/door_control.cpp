@@ -27,11 +27,11 @@ template class DoorEncoder<RATGDOComponent>;
 
 }  // namespace esphome::ratgdo
 
-// What both Security+ protocols share, compiled here with DoorControl, which calls it
-// (secplus_door_impl.h)
+// What an encoder adds for both Security+ protocols, compiled here with DoorControl, which calls it
+// (secplus_encoder_impl.h)
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
-#define RATGDO_SECPLUS_DOOR_IMPL
-#include "secplus_door_impl.h"
+#define RATGDO_SECPLUS_ENCODER_IMPL
+#include "secplus_encoder_impl.h"
 #endif
 
 // Secplus2Door's press tracking, compiled here with DoorControl, which it calls (secplus2_press_impl.h)
@@ -44,10 +44,6 @@ namespace esphome::ratgdo {
 // only here, so only these need an explicit instantiation
 template DoorAction secplus2::Secplus2Door<ProtocolImpl>::door_press_due(RATGDOComponent &, DoorAction);
 template void secplus2::Secplus2Door<ProtocolImpl>::door_press_sent(RATGDOComponent &, DoorAction, uint32_t);
-#ifdef RATGDO_USE_ENCODER
-// Out of line: received() and on_encoder_update() both use it
-template bool secplus2::Secplus2Door<ProtocolImpl>::encoder_off_the_bottom(RATGDOComponent &);
-#endif
 }  // namespace esphome::ratgdo
 #endif
 
