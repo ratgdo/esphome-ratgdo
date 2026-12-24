@@ -21,6 +21,7 @@ from .door import (
     pressed,
     queue_ttc,
     release_packet,
+    status_queries,
 )
 
 
@@ -627,7 +628,7 @@ def test_a_loop_pass_sends_one_packet_at_most(sp2: Door) -> None:
 def test_open_after_a_long_idle_goes_out(sp2: Door, idle_ms: int) -> None:
     """An unanswered Open long ago is neither a repeat nor in flight, and the gap has passed."""
     sp2.sp2_status("CLOSED")
-    sp2.open().wait(1000)
+    sp2.open().wait(5000)  # past the status read of a press with no report
     m = sp2.mark()
     sp2.wait(idle_ms).open().wait(1000)
     assert sp2.transmits(m, codes=False) == [
@@ -886,10 +887,6 @@ def _stopped_taken_for_closed(sp2: Door) -> int:
     return m
 
 
-def _status_queries(sp2: Door, m: int) -> list[str]:
-    return [t for t in sp2.transmits(m, codes=False) if t == STATUS_QUERY_PACKET]
-
-
 def test_repeated_stopped_does_not_answer_an_open_from_a_stopped_shown_closed(
     sp2: Door,
 ) -> None:
@@ -906,7 +903,7 @@ def test_stopped_shown_as_closed_is_not_read_again(sp2: Door) -> None:
     """The opener answers STOPPED there until the next press: a read would only show STOPPED."""
     m = _stopped_taken_for_closed(sp2)
     sp2.wait(5000)
-    assert _status_queries(sp2, m) == [], sp2.trace(m)
+    assert status_queries(sp2, m) == 0, sp2.trace(m)
     assert sp2.state == "CLOSED"
 
 
@@ -976,7 +973,7 @@ def test_move_ended_by_the_openers_report_adds_no_read(
     getattr(sp2, command)().wait(300).sp2_status(moving).wait(10000)
     m = sp2.mark()
     sp2.sp2_status(end).wait(6000)
-    assert _status_queries(sp2, m) == [], sp2.trace(m)
+    assert status_queries(sp2, m) == 0, sp2.trace(m)
 
 
 @pytest.mark.parametrize("state", ["OPENING", "CLOSING"])

@@ -63,7 +63,7 @@ public:
     static inline DoorState ESPHOME_ALWAYS_INLINE door_state_ahead(Door& door);
     // An opener stopped at the closed limit before its motor started answers STOPPED there until the
     // next press, shown as CLOSED while the door was not seen leaving it (closed_mark). Any state calls
-    // off the read encoder_end_inferred() set
+    // off a read_status_in_(), unless the last press is still unanswered
     template <typename Door>
     static inline DoorState ESPHOME_ALWAYS_INLINE door_state_received(Door& door, DoorState door_state, bool from_opener);
     // A door that may be at the closed end is taken as not seen leaving CLOSED: an opener stopped at
@@ -86,7 +86,8 @@ public:
     // The status is read CONFIRM_STATE_MS later, unless a report comes first
     template <typename Door>
     static void encoder_end_inferred(Door& door, DoorState state);
-    // Long enough for the opener's answer to a query, or its own report, to land first
+    // Long enough for the opener's answer to a query, or its own report, to land first: a slow opener
+    // starts its motor 2.1 s after an OPEN
     static constexpr uint32_t CONFIRM_STATE_MS = 3000;
     // After a STOP for a closing door: well past the opener's usual answer (1.1 s), and early enough for
     // the query's answer to come before the wait behind the STOP ends (STOP_ANSWER_WAIT_MS)
@@ -176,6 +177,11 @@ protected:
     // Of that bit only a clear still counts then, and not for BEAM_STATUS_LAG_MS after a break. A break
     // that has not cleared by then is asked about: the clear is sent once and may be lost
     void beam_received(uint8_t value);
+    // A MOTOR_ON, which not every opener sends. At a door that reads at rest the report of a move may be
+    // lost, one from the wall too: the status is read, unless the last press is unanswered: it has its own read
+    void motor_on_received();
+    // Reads the status delay_ms from now, in case a report is lost; replaces the one set before
+    void read_status_in_(uint32_t delay_ms);
     // An OPENINGS or PAIRED_DEVICES reply, which a sync waits for
     void count_received(const Command& cmd);
     // A BATTERY_STATUS packet's state byte. The opener sends one by itself when the state changes: On

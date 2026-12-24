@@ -871,9 +871,9 @@ def test_secplus2_toggles_while_opening_keep_the_status_query(sp2_delay: Door) -
     """
     sp2_delay.received("CLOSED").durations(18, 18).closing_delay(5)
     m = sp2_delay.mark()
-    sp2_delay.open().received("OPENING").wait(1000).toggle().wait(1000).toggle().wait(
-        25000
-    )
+    sp2_delay.open().wait(300).received("OPENING").wait(1000).toggle().wait(
+        1000
+    ).toggle().wait(25000)
     assert len(sp2_delay.since(m, "query_status")) == 1, sp2_delay.trace(m)
 
 

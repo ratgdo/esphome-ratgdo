@@ -2,7 +2,7 @@
 
 // Secplus2Door's code DoorControl calls: the door press about to go out, the press sent (DoorPressSent,
 // secplus_press.h, tells whether a report answered it), whether the door was seen leaving CLOSED, and
-// the status read after an end only the encoder showed.
+// the status read when a report may be lost.
 // DoorControl asks it through the hooks in secplus2_door.h; these definitions are
 // compiled once, with DoorControl's, by door_control.cpp, which defines RATGDO_SECPLUS2_PRESS_IMPL and
 // supplies TAG (the guard keeps them out of ESPHome's main.cpp). Door is the RATGDOComponent the
@@ -36,11 +36,10 @@ void Secplus2Door<Host>::door_press_sent(Door& door, DoorAction action, uint32_t
     // The opener's own state: a repeated STOPPED must not answer the press
     const DoorState reported = door.protocol_.door_flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED ? DoorState::STOPPED : *door.door_state;
     press.sent(press_direction_(action, headed), action == DoorAction::STOP && headed == DoorState::CLOSING, reported, now);
-    if (press.stops_close()) {
-        // An Open after this STOP may go out as a TOGGLE (door_press_due()): a lost report must not
-        // leave CLOSING shown for a door that turned. Any report calls the read off
-        door.set_timeout(TIMEOUT_DOOR_CONFIRM_STATE, CONFIRM_STOP_MS, [&door] { door.query_status(); });
-    }
+    // The report may be lost: a door that stops halfway later would be taken for one that never left
+    // CLOSED (closed_mark_shown_()). Sooner after a STOP for a closing door: an Open behind it may go out
+    // as a TOGGLE (door_press_due())
+    door.protocol_.read_status_in_(press.stops_close() ? CONFIRM_STOP_MS : CONFIRM_STATE_MS);
     door.door_sent_(action);
 }
 
@@ -115,11 +114,14 @@ template <typename Host>
 template <typename Door>
 DoorState Secplus2Door<Host>::door_state_received(Door& door, DoorState door_state, bool from_opener)
 {
-    door.cancel_timeout(TIMEOUT_DOOR_CONFIRM_STATE); // a report came first
     if (from_opener) {
         door.protocol_.door_press_.reported(door_state); // a state from the encoder count is not the opener's answer
         door_state = closed_mark_shown_(door, door_state);
         encoder_direction_reported(door, door_state);
+    }
+    // A report from before the press, or an answer to another query, says nothing of its move
+    if (!door.protocol_.door_press_.unanswered()) {
+        door.cancel_timeout(TIMEOUT_DOOR_CONFIRM_STATE);
     }
     return door_state;
 }
@@ -129,7 +131,7 @@ template <typename Door>
 void Secplus2Door<Host>::encoder_end_inferred(Door& door, DoorState state)
 {
     if (state == DoorState::OPEN || state == DoorState::CLOSED) {
-        door.set_timeout(TIMEOUT_DOOR_CONFIRM_STATE, CONFIRM_STATE_MS, [&door] { door.query_status(); });
+        door.protocol_.read_status_in_(CONFIRM_STATE_MS);
     }
 }
 

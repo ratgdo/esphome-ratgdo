@@ -213,7 +213,7 @@ public:
 
     void obstruction_loop();
 
-    float full_move_start { -1 }; // When the move under way left an end; -1: it did not start at one
+    float full_move_start { -1 }; // When the move under way left an end; -1: it did not start at one; 0: the next move's start may be missed
     single_observable<float> opening_duration { 0 };
     single_observable<float> closing_duration { 0 };
 #ifdef RATGDO_USE_CLOSING_DELAY
