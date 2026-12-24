@@ -147,8 +147,9 @@ BOUNDS = re.compile(
 CAL_END, CAL_DIR_KNOWN, CAL_REVERSE = 1, 2, 4
 # the counts between the ends after a full travel: Enc fwd / Enc back send 120 cycles, soft stop included
 FULL_TRAVEL = 120
-# DUT uptime (s) past safe_mode's boot-success preference save (60 s): bursts during it lose steps
-SETTLED_UPTIME = 70
+# DUT uptime (s) past safe_mode's boot success (60 s) and the preference save up to 60 s later: bursts during it
+# lose steps
+SETTLED_UPTIME = 125
 
 
 # restore_fake's step that turns the fake's door answers back on
@@ -1155,7 +1156,7 @@ class Run:
         except (TypeError, ValueError):
             return None
 
-    async def wait_settled(self, timeout: float = 120) -> None:
+    async def wait_settled(self, timeout: float = 180) -> None:
         """Wait until the DUT's uptime is past safe_mode's boot-success save: bursts during it lose steps."""
         end = time.time() + timeout
         while not ((up := self.uptime()) or 0) >= SETTLED_UPTIME:

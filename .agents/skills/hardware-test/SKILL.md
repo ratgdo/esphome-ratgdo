@@ -101,10 +101,12 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
   commit and `main` tells whether the results hold for what was merged.
 - Test-only packages (fake encoder, fake beam, a `type: sync` button, a `restart` button) go in both builds
   identically and save no preferences, so the only difference between A and B is the PR.
-- On ESP8266, saved settings are matched by the order preferences are created
-  ([esphome#22693](https://github.com/esphome/esphome/pull/22693)). A PR that adds, removes or reorders
-  a preference must be checked by upgrading a board that has settings saved by `main`, without erasing
-  flash, and reading the settings back (recipes.md, "Encoder boot cases", has the case with one slot more).
+- On ESP8266, an ESPHome from before [esphome#23841](https://github.com/esphome/esphome/pull/23841) (2026-12-17)
+  finds saved settings only by the order preferences are created
+  ([esphome#22693](https://github.com/esphome/esphome/pull/22693)); a newer one also finds a value that moved. A
+  PR that adds, removes or reorders a preference must be checked by upgrading a board that has settings saved by
+  `main`, without erasing flash, and reading the settings back, on a release from before that change too
+  (recipes.md, "Updates on an ESP8266").
 
 ## The bench boards
 
@@ -145,14 +147,18 @@ single-wire bus and anything only a real opener reports must be tested on a real
    score on that: lines read over USB serial arrive 16 to 39 ms late, unevenly.
    Score what is missing as well as what is forbidden: a check for forbidden presses alone passed a build that
    no longer turned a closing door.
+   Fail a row unless the device logged every stimulus the row meant to send, and at least one: two builds that both
+   sat idle match.
 3. **Build both**, flash the control, run every case, flash the PR, run the same cases. Keep a serial
    capture running across the whole run so boot lines and reboots are recorded. Run one queue per board.
    Before starting a new queue, stop your own earlier captures by their pid: a chain killed mid run can
    leave its capture holding the port, and the next flash fails with "the port is busy".
-4. **Wait for the board to settle after a flash or reboot**: wait for the `Boot seems successful` log line
-   (safe_mode, about 60 s after boot), then a few seconds more, before calibrating. Encoder bursts sent
-   during the preference save that follows lose steps, so the calibration learns a range of a few steps
-   and spoils every later case. `secplus2_encoder.py` waits for this itself, from the DUT's Uptime sensor.
+4. **Wait for the board to settle after a flash or reboot**: `Boot seems successful` comes about 60 s after
+   boot (safe_mode), and the preference save that follows up to 60 s later (default `flash_write_interval`).
+   Encoder bursts sent during that save lose steps, so the calibration learns a range of a few steps and spoils
+   every later case. Start calibrating after 2 minutes of uptime. `secplus2_encoder.py` waits
+   for this. An ESP8266 keeps that boot count in RTC memory and has nothing to save then, so
+   `templates/encoder_boot_cases.yaml` can start at 70 s.
 5. **Check each run was valid before reading it** (see "Invalid runs"). Discard and redo invalid ones;
    mention them only if they taught something. Let the script name each void run and its reason, and repeat
    it at most three times, then count the row as not run; the same reason three times is a fault in the script. Keep void output in its own file, and give the number of valid runs in the report.
@@ -190,8 +196,8 @@ log line that shows the stimulus arrived, on the device it was meant for.
   position timer, or the move ended at a limit), so a different code path ran.
 - A Home Assistant Stop sent before the device reported OPENING or CLOSING: the firmware answers
   "The door is not moving." and sends nothing. Send the next command after the state change is logged.
-- A calibration range collapsed to a few steps because it ran before `Boot seems successful` (steps lost
-  during the preference save that follows it).
+- A calibration range collapsed to a few steps because it ran before or during the preference save that
+  follows `Boot seems successful` (Workflow, step 4).
 - A plan runner that never ran its steps (an `execute_service` that was not awaited in newer
   aioesphomeapi releases, a quadrature sequence that started at 00 from the idle 11). Check that the
   device counted every step (`Encoder: step=` at the expected values) before reading the verdict.
@@ -241,6 +247,15 @@ log line that shows the stimulus arrived, on the device it was meant for.
   pulses per check it logged a `GEN STALL` line for every pulse (over 10,000), starved loopTask, tripped
   the task watchdog and stretched the row script's own delays. A generator must take its new period
   with the rate (`templates/drycontact_opener_fake.h` does); count its stall lines before reading a row.
+- Commands sent over serial to an ESP8266 test board that never arrived: ESPHome's logger opens that port for sending
+  only. Send them over the API, or open the port for receiving in the test build.
+- A beam break scored while the fake opener kept closing: ratgdo rightly goes on showing CLOSING. Make the fake
+  reverse the door, as a real opener does (row Z6 in `templates/drycontact_opener_fake.yaml`).
+- Encoder rows after one that stopped the door a step before its real open end: ratgdo learned that as the end, so
+  later moves end one step past it, and `main` fails the same way. Calibrate again before the next row.
+- An encoder board reset over serial, flashed over USB, power cycled or crashed within a minute of calibrating: the
+  calibration was not in the flash yet (`Encoder: no saved calibration`), so nothing corrects a wrong direction. Wait
+  65 s first. The Restart button and an OTA save before they restart and need no wait.
 - An encoder kit with A and B swapped counts the other way, so every direction case reads backwards.
   Check the direction with one known move (a closing burst counts down with Encoder Reverse off) before
   trusting a run.
@@ -324,7 +339,8 @@ the same step as CLOSED). Say they were not tested; do not let the verdict imply
   ESP32 encoder build, and `templates/bench_secplus2_enc.yaml`, the build that pulls them in;
   `templates/encoder_reverse_switch.yaml` adds the Encoder Reverse switch base_enc.yaml lacks.
 - `templates/encoder_boot_cases.yaml`: a D1 mini that restarts itself through the saved encoder states, and
-  `templates/components/extra_pref`, one more saved value ahead of ratgdo's (recipes.md, "Encoder boot cases").
+  `templates/components/extra_pref`, one more saved value ahead of ratgdo's (recipes.md, "Encoder boot cases"
+  and "Updates on an ESP8266").
 - `templates/boot_proof.yaml` + `boot_proof.h`: log lines that prove the app started, and how.
 - `templates/closing_delay.yaml`: the Closing delay number, for PRs that touch the delay (`cdelay=S`).
 - `templates/limit_switch_fake.yaml`: fake open and close limit switches for a `base_drycontact.yaml` build.
