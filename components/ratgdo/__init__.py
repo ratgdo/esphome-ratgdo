@@ -597,6 +597,15 @@ def validate_hub_is_secplusv2(config: ConfigType, entity: str) -> None:
         raise cv.Invalid(f"The {entity} requires protocol {PROTOCOL_SECPLUSV2}.")
 
 
+def validate_has_distance(entity: str) -> None:
+    """Raise cv.Invalid unless a ratgdo distance sensor is configured.
+
+    For final validation of a child entity that works from the distance.
+    """
+    if not is_distance_enabled():
+        raise cv.Invalid(f"The {entity} requires a ratgdo sensor of type distance.")
+
+
 # Child entities without a class of their own publish their first state from the hub's setup()
 # and log their config from its dump_config(); both hooks are declared under one define.
 ENTITY_SETUP = cg.HubFunction(

@@ -9,10 +9,12 @@ from .. import (
     ENTITY_SETUP,
     RATGDO_CLIENT_SCHMEA,
     VEHICLE_ARRIVING_PUBLISHER,
+    VEHICLE_SENSOR_TYPES,
     add_entity_dump,
     observe,
     ratgdo_ns,
     unique_type_validator,
+    validate_has_distance,
     validate_hub_has_encoder,
     validate_hub_is_secplusv2,
 )
@@ -76,6 +78,8 @@ def final_validate(config):
         validate_hub_has_encoder(config, "manually_operated binary sensor")
     if config[CONF_TYPE] == "light_button":
         validate_hub_is_secplusv2(config, "light_button binary sensor")
+    if config[CONF_TYPE] in VEHICLE_SENSOR_TYPES:
+        validate_has_distance(f"{config[CONF_TYPE]} binary sensor")
     return config
 
 

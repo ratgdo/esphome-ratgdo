@@ -104,7 +104,7 @@ _SCHEMAS[CONF_DISTANCE] = (
 
 
 def _mark_distance(config: ConfigType) -> ConfigType:
-    """Let the log level select offer the distance option when a distance sensor is configured."""
+    """Note that a distance sensor is configured, for the entities that need it."""
     if config[CONF_TYPE] == CONF_DISTANCE:
         enable_distance()
     return config
