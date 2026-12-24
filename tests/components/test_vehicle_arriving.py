@@ -125,20 +125,24 @@ cover:
 
 
 @pytest.mark.parametrize(
-    ("binary_sensor_type", "slots"),
+    ("binary_sensor_type", "vehicle_calls"),
     [
-        pytest.param("motion", "1", id="cover_only"),
-        pytest.param("vehicle_detected", "2", id="vehicle_detected"),
+        pytest.param("motion", 0, id="cover_only"),
+        pytest.param("vehicle_detected", 1, id="vehicle_detected"),
     ],
 )
-def test_door_state_slots(tmp_path: Path, binary_sensor_type: str, slots: str) -> None:
-    """The cover takes a door_state slot, and so does HubVehicle when a vehicle sensor is
-    configured."""
-    generate_cpp(
+def test_one_function_takes_the_door_state(
+    tmp_path: Path, binary_sensor_type: str, vehicle_calls: int
+) -> None:
+    """It passes it to the cover, and to the hub's vehicle sensors when one is configured."""
+    main = generate_cpp(
         tmp_path,
         HUB + COVER + ENTITIES.format(binary_sensor_type=binary_sensor_type),
     )
-    assert defines()["RATGDO_MAX_DOOR_STATE_SUBSCRIBERS"] == slots
+    assert main.count("->set_door_state_publisher(") == 1
+    assert main.count("door->on_door_state(state);") == 1
+    assert main.count("->door_changed(state);") == vehicle_calls
+    assert defines()["RATGDO_DOOR_STATE_OBSERVED"] == "1"
 
 
 def test_the_beeper_song_stays_in_flash(tmp_path: Path) -> None:

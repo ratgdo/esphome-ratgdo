@@ -42,7 +42,6 @@ def test_nothing_is_observed_without_entities(tmp_path: Path) -> None:
     generate_cpp(tmp_path, HUB_YAML)
     assert defines()["RATGDO_SYNC_FAILED_OBSERVED"] == "0"
     assert not observed()
-    assert defines()["RATGDO_MAX_DOOR_STATE_SUBSCRIBERS"] == "0"
 
 
 def test_on_sync_failed_is_observed(tmp_path: Path) -> None:
@@ -75,6 +74,7 @@ def test_only_the_configured_vehicle_sensor_is_observed(
     )
     assert observed() == {
         "RATGDO_DISTANCE_OBSERVED",
+        "RATGDO_DOOR_STATE_OBSERVED",
         f"RATGDO_{sensor_type.upper()}_OBSERVED",
     }
 

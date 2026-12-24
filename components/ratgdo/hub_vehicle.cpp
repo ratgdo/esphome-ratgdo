@@ -25,15 +25,11 @@ static constexpr int PRESENCE_DETECTION_OFF_DEBOUNCE = 2;
 
 RATGDOComponent *HubVehicle::hub_() { return static_cast<RATGDOComponent *>(this); }
 
-void HubVehicle::vehicle_setup_() {
-  this->hub_()->subscribe_door_state([this](DoorState state, float position) { this->door_changed_(state); });
-}
-
 void HubVehicle::set_window_end_(uint32_t ms) {
   this->hub_()->set_timeout(TIMEOUT_PRESENCE_DETECT_WINDOW, ms, [this] { this->window_active_ = false; });
 }
 
-void HubVehicle::door_changed_(DoorState state) {
+void HubVehicle::door_changed(DoorState state) {
   const DoorState last = this->last_door_state_;
   if (state == DoorState::CLOSED) {
     this->set_window_end_(PRESENCE_DETECT_WINDOW_AFTER_CLOSE);

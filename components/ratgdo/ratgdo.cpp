@@ -53,8 +53,6 @@ void RATGDOComponent::setup() {
   ESP_LOGD(TAG, "|__|__|__|__| |_| |_____|____/|_____|");
   ESP_LOGD(TAG, "https://paulwieland.github.io/ratgdo/");
 
-  this->vehicle_setup_();
-
 #ifdef RATGDO_USE_ENTITY_PUBLISHERS
   if (this->entity_setup_publisher_ != nullptr)
     this->entity_setup_publisher_();

@@ -49,7 +49,7 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   void set_resolved_door_state(DoorState door_state);
   // The cover's saved position at boot
   void door_position_restored(float position) {
-    this->host_()->door_position = position;
+    this->host_()->door_position.restore(position);  // not news
     this->position_restored_(position);
   }
 

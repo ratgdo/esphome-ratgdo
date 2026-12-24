@@ -1,9 +1,7 @@
 #pragma once
-#include <cstddef>
 #include <cstdint>
 #include <new>
 #include <type_traits>
-#include <utility>
 
 namespace esphome::ratgdo {
 
@@ -12,40 +10,54 @@ void log_observer_overflow();
 // Calls publish(observable) from the main loop, once for all the changes of a loop iteration
 void publish_deferred(const void *observable, void (*publish)(const void *));
 
-// Lightweight type-erased callback (16 bytes on 32-bit).
-// For small trivially-copyable callables (like [this], [this, f], or [this, f, id] lambdas),
-// stores the callable inline — zero heap allocation.
-// Supports up to 3 * sizeof(void*) bytes (12 bytes on 32-bit, 24 on 64-bit).
-inline constexpr size_t CALLBACK_STORAGE_SIZE = 3 * sizeof(void *);
-
-template<typename... Ts> struct Callback {
-  using fn_t = void (*)(const void *, Ts...);
-  fn_t fn_{nullptr};
-  alignas(void *) uint8_t storage_[CALLBACK_STORAGE_SIZE];  // read only once create() has filled it
+// The callback that ESPHome generates for an automation: a function, or an object of one pointer
+template<typename... Ts> class Callback {
+ public:
+  template<typename F> static Callback create(F fn) {
+    static_assert(std::is_trivially_copyable_v<F> && sizeof(F) <= sizeof(void *),
+                  "a callback has room for one pointer");
+    Callback cb;
+    cb.fn_ = [](const void *storage, Ts... args) {
+      alignas(F) char buf[sizeof(F)];
+      __builtin_memcpy(buf, storage, sizeof(F));
+      (*std::launder(reinterpret_cast<F *>(buf)))(args...);
+    };
+    __builtin_memcpy(cb.storage_, &fn, sizeof(F));
+    return cb;
+  }
 
   void call(Ts... args) const { this->fn_(this->storage_, args...); }
   explicit operator bool() const { return this->fn_ != nullptr; }
 
-  template<typename F> static Callback create(F &&f) {
-    Callback cb;
-    using Decay = std::decay_t<F>;
-    static_assert(!std::is_function_v<std::remove_reference_t<F>>, "Pass function pointers, not function references");
-    static_assert(std::is_trivially_copyable_v<Decay>,
-                  "Observable callbacks must be trivially copyable (e.g. [this] lambdas)");
-    static_assert(sizeof(Decay) <= CALLBACK_STORAGE_SIZE,
-                  "Observable callbacks must fit in storage (capture at most 3 pointers)");
-    cb.fn_ = [](const void *storage, Ts... args) {
-      alignas(Decay) char buf[sizeof(Decay)];
-      __builtin_memcpy(buf, storage, sizeof(Decay));
-      (*std::launder(reinterpret_cast<Decay *>(buf)))(args...);
-    };
-    __builtin_memcpy(cb.storage_, &f, sizeof(Decay));
-    return cb;
-  }
+ private:
+  void (*fn_)(const void *, Ts...){nullptr};
+  alignas(void *) uint8_t storage_[sizeof(void *)];  // read only once create() has filled it
 };
 
-// Primary template for observable with subscribers.
-template<typename T, uint8_t MaxObservers> class Observable {
+// A value nothing subscribes to
+template<typename T> class UnobservedValue {
+ public:
+  UnobservedValue(const T &value) : value_(value) {}
+
+  template<typename U> UnobservedValue &operator=(U value) {
+    if (value != this->value_) {
+      this->value_ = value;
+    }
+    return *this;
+  }
+
+  T const &operator*() const { return this->value_; }
+
+  template<typename F> void subscribe(F) { log_observer_overflow(); }
+
+  void notify() const {}
+
+ private:
+  T value_;
+};
+
+// A value with one subscriber, the callback of an automation, called at once
+template<typename T, bool Observed = true> class Observable {
  public:
   Observable(const T &value) : value_(value) {}
 
@@ -59,54 +71,31 @@ template<typename T, uint8_t MaxObservers> class Observable {
 
   T const &operator*() const { return this->value_; }
 
-  template<typename F> void subscribe(F &&observer) {
-    if (this->count_ >= MaxObservers) {
-      log_observer_overflow();
-      return;
+  template<typename F> void subscribe(F observer) {
+    if (this->observer_) {
+      log_multiple_subscribers();
     }
-    this->observers_[this->count_++] = Callback<T>::create(std::forward<F>(observer));
+    this->observer_ = Callback<T>::create(observer);
   }
 
   void notify() const {
-    for (uint8_t i = 0; i < this->count_; i++) {
-      this->observers_[i].call(this->value_);
+    if (this->observer_) {
+      this->observer_.call(this->value_);
     }
   }
 
-  uint8_t count() const { return this->count_; }
-
  private:
   T value_;
-  // Next to value_, so a one-byte T shares its padding instead of a word after the array
-  uint8_t count_{0};
-  Callback<T> observers_[MaxObservers];  // no { }, which would clear the storage first
+  Callback<T> observer_;
 };
 
-// Specialization for zero subscribers — no array, no count, notify is a no-op.
-template<typename T> class Observable<T, 0> {
+template<typename T> class Observable<T, false> : public UnobservedValue<T> {
  public:
-  Observable(const T &value) : value_(value) {}
-
-  template<typename U> Observable &operator=(U value) {
-    if (value != this->value_) {
-      this->value_ = value;
-    }
-    return *this;
-  }
-
-  T const &operator*() const { return this->value_; }
-
-  template<typename F> void subscribe(F &&) { log_observer_overflow(); }
-
-  void notify() const {}
-
-  uint8_t count() const { return 0; }
-
- private:
-  T value_;
+  using UnobservedValue<T>::UnobservedValue;
+  using UnobservedValue<T>::operator=;
 };
 
-// A value read by the subscribers of another observable, which a change of it notifies
+// A value read by the subscriber of another observable, which a change of it notifies
 template<typename T, typename Source> class CompanionValue {
  public:
   CompanionValue(const T &value, const Source &observable) : value_(value), observable_(observable) {}
@@ -118,6 +107,8 @@ template<typename T, typename Source> class CompanionValue {
     }
     return *this;
   }
+  // Without telling the subscriber
+  void restore(const T &value) { this->value_ = value; }
 
   T const &operator*() const { return this->value_; }
 
@@ -162,11 +153,10 @@ template<typename T, bool Observed = true> class SingleObservable {
   void (*fn_)(T){nullptr};
 };
 
-// Nothing subscribes: keep only the value
-template<typename T> class SingleObservable<T, false> : public Observable<T, 0> {
+template<typename T> class SingleObservable<T, false> : public UnobservedValue<T> {
  public:
-  using Observable<T, 0>::Observable;
-  using Observable<T, 0>::operator=;
+  using UnobservedValue<T>::UnobservedValue;
+  using UnobservedValue<T>::operator=;
 };
 
 }  // namespace esphome::ratgdo

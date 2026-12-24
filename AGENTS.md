@@ -174,14 +174,13 @@ For such a value a plain `cg.HubFunction` sets no define: it
 compiles, but the hub drops the callback at boot and only logs
 "observable has too many subscribers!".
 
-`sync_failed` and `door_state` are `Observable<T, N>`.
-`door_state` is sized at compile time by the count of
-`subscribe_door_state()` calls. Its subscribers are hand-written
-C++ (the cover and the vehicle sensors), and each calls the Python
-`subscribe_door_state()` helper once per C++
-`subscribe_door_state()` call. They read the door position too:
-`door_position` is a `CompanionValue` that notifies them when it
-changes and stores no callbacks of its own.
+`door_state` reaches the cover and the vehicle sensors through
+`DOOR_STATE_PUBLISHER`. The cover reads the door position too:
+`door_position` is a `CompanionValue` that calls the function of
+`door_state` when it changes and stores no callback of its own.
+`sync_failed` is an `Observable<T>`, which can hold what ESPHome
+generates for an automation: a function or an object of one
+pointer.
 
 ## Door commands: the last press wins
 
@@ -550,9 +549,8 @@ update the `static/` mirror and the matrix in
   (`ratgdo.h`, `ratgdo.cpp`) either; it goes in `DoorEncoder` and
   `HubEncoder` (same section).
 - Do not subscribe a platform to an optional observable except
-  through an `ObservingPublisher` or, for `door_state`, with
-  `subscribe_door_state()`, both in `components/ratgdo/__init__.py`;
-  the C++ side is sized from them.
+  through an `ObservingPublisher` (`components/ratgdo/__init__.py`);
+  the C++ side is sized from it.
 - Do not add a new top-level YAML without also adding it to
   the `firmware` matrix in `.github/workflows/build.yml` and
   mirroring it under `static/`.

@@ -385,6 +385,16 @@ def test_the_target_survives_a_restart_and_the_car_is_looked_for_again(
         assert board.shown("Detected") == 0
 
 
+def test_a_saved_closed_does_not_show_between_the_limits(
+    library: Path, tmp_path: Path
+) -> None:
+    """The door was moved while ratgdo was off: no limit switch reports it."""
+    with boot(library, tmp_path) as firmware:
+        assert Garage(firmware).wait(SAVED_MS).shown("Door") == 0
+    with boot(library, tmp_path) as firmware:
+        assert Board(firmware).wait(2000).shown("Door") == 1
+
+
 def test_the_beeper_sounds_once_when_a_car_arrives(garage: Garage) -> None:
     garage.opened()
     assert not garage.beeping

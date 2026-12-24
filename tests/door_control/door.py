@@ -275,14 +275,13 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_enum_name": ([ctypes.c_char_p, ctypes.c_int], ctypes.c_char_p),
         "dc_state": ([h], ctypes.c_int),
         "dc_position": ([h], ctypes.c_float),
-        "dc_position_subscribers": (
+        "dc_position_subscriber": (
             [
                 ctypes.POINTER(ctypes.c_float),
                 ctypes.c_int,
-                ctypes.POINTER(ctypes.c_int),
                 ctypes.POINTER(ctypes.c_float),
             ],
-            None,
+            ctypes.c_int,
         ),
         "dc_subscribe_twice": ([ctypes.c_int], None),
         "dc_motor_on": ([h], ctypes.c_int),
@@ -983,14 +982,16 @@ class Door:
     def manually_operated(self) -> bool:
         return bool(self.lib.dc_manually_operated(self.h))
 
-    def position_subscribers(self, *positions: float) -> list[tuple[int, float]]:
-        """Two door_state subscribers while the door goes through positions, as in the firmware:
-        how often each ran and the position it read last.
+    def position_subscriber(self, *positions: float) -> tuple[int, float]:
+        """door_state's subscriber while the door goes through positions, the first one restored at
+        boot: how often it ran and the position it read last.
         """
-        calls, seen = (ctypes.c_int * 2)(), (ctypes.c_float * 2)()
+        seen = ctypes.c_float()
         values = (ctypes.c_float * len(positions))(*positions)
-        self.lib.dc_position_subscribers(values, len(positions), calls, seen)
-        return list(zip(calls, seen, strict=True))
+        calls = self.lib.dc_position_subscriber(
+            values, len(positions), ctypes.byref(seen)
+        )
+        return calls, seen.value
 
     def subscribe_twice(self, value: int) -> Door:
         """Two functions subscribe to a value with room for one, then it changes to value."""

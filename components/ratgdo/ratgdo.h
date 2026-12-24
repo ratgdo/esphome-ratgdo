@@ -55,10 +55,10 @@ static_assert(DoorProtocolContract<ProtocolImpl, RATGDOComponent>,
               "The protocol's door class must provide every DoorControl hook (door_protocol.h)");
 }  // namespace esphome::ratgdo
 
-// Observable subscriber counts — set by Python codegen via cg.add_define().
+// Which observables have a subscriber — set by Python codegen via cg.add_define().
 // Missing defines are a build error to catch codegen issues early.
-#ifndef RATGDO_MAX_DOOR_STATE_SUBSCRIBERS
-#error "RATGDO_MAX_DOOR_STATE_SUBSCRIBERS must be defined by codegen"
+#ifndef RATGDO_DOOR_STATE_OBSERVED
+#error "RATGDO_DOOR_STATE_OBSERVED must be defined by codegen"
 #endif
 #ifndef RATGDO_DOOR_ACTION_DELAYED_OBSERVED
 #error "RATGDO_DOOR_ACTION_DELAYED_OBSERVED must be defined by codegen"
@@ -99,12 +99,9 @@ struct RATGDOStore {
 // Scheduler IDs are uint32_t to avoid heap allocations
 namespace scheduler_ids {
 inline constexpr uint32_t INTERVAL_POSITION_SYNC = 0;
-
-// One id for each door_state subscriber, then the ids with one user
-inline constexpr uint32_t DEFER_DOOR_STATE_BASE = INTERVAL_POSITION_SYNC + 1;
 enum : uint32_t {
   // Timeouts and intervals
-  TIMEOUT_DOOR_QUERY_STATE = DEFER_DOOR_STATE_BASE + RATGDO_MAX_DOOR_STATE_SUBSCRIBERS,
+  TIMEOUT_DOOR_QUERY_STATE = INTERVAL_POSITION_SYNC + 1,
   TIMEOUT_DOOR_ACTION,
   TIMEOUT_MOVE_TO_POSITION,
   TIMEOUT_CLEAR_MOTION,
@@ -190,8 +187,8 @@ class RATGDOComponent : public Component,
   SingleObservable<uint8_t, RATGDO_PAIRED_WALL_CONTROLS_OBSERVED> paired_wall_controls{PAIRED_DEVICES_UNKNOWN};
   SingleObservable<uint8_t, RATGDO_PAIRED_ACCESSORIES_OBSERVED> paired_accessories{PAIRED_DEVICES_UNKNOWN};
 
-  Observable<DoorState, RATGDO_MAX_DOOR_STATE_SUBSCRIBERS> door_state{DoorState::UNKNOWN};
-  // subscribe_door_state() hears both
+  SingleObservable<DoorState, RATGDO_DOOR_STATE_OBSERVED> door_state{DoorState::UNKNOWN};
+  // door_state's subscriber hears of both
   CompanionValue<float, decltype(door_state)> door_position{DOOR_POSITION_UNKNOWN, door_state};
   SingleObservable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED> door_action_delayed{DoorActionDelayed::NO};
 
@@ -214,7 +211,7 @@ class RATGDOComponent : public Component,
   SingleObservable<uint16_t, RATGDO_TTC_LIMIT_OBSERVED> ttc_limit{TTC_SECONDS_UNKNOWN};
   SingleObservable<uint16_t, RATGDO_TTC_COUNTDOWN_OBSERVED> ttc_countdown{TTC_SECONDS_UNKNOWN};
 
-  // Not a SingleObservable: ESPHome decides the signature of the function on_sync_failed generates
+  // Not a SingleObservable: ESPHome decides what on_sync_failed generates, a function or an object
   Observable<bool, RATGDO_SYNC_FAILED_OBSERVED> sync_failed{false};
 
   void set_output_gdo_pin(InternalGPIOPin *pin) { this->output_gdo_pin_ = pin; }
@@ -266,6 +263,7 @@ class RATGDOComponent : public Component,
   // Binary sensor platform: each configured type's generated function (cg.HubFunction) subscribes here.
   // Like every publisher below, it gets the value from the main loop (publish_deferred()), so these
   // can be set from generated code before setup() runs.
+  void set_door_state_publisher(void (*fn)(DoorState)) { this->door_state.subscribe(fn); }
   void set_motion_publisher(void (*fn)(MotionState)) { this->motion_state.subscribe(fn); }
   void set_obstruction_publisher(void (*fn)(ObstructionState)) { this->obstruction_state.subscribe(fn); }
   void set_motor_publisher(void (*fn)(MotorState)) { this->motor_state.subscribe(fn); }
@@ -378,12 +376,8 @@ class RATGDOComponent : public Component,
   using Component::set_interval;
   using Component::set_timeout;
 
-  // children subscriptions — type-safe templates (no std::function)
-  // Callbacks must be trivially copyable and fit in Callback storage
-  // (3 * sizeof(void*)), e.g. [this] or [this, f] lambdas.
-  // Enforced at compile time by Callback::create().
-  template<typename F> void subscribe_door_state(F &&f);
-  template<typename F> void subscribe_sync_failed(F f);
+  // For the callback on_sync_failed generates
+  template<typename F> void subscribe_sync_failed(F f) { this->sync_failed.subscribe(f); }
 
  protected:
   // The small members DoorControl reads most, ahead of protocol_: ESP8266 loads a byte within the
@@ -427,18 +421,6 @@ class RATGDOComponent : public Component,
   // 4-byte members
   RATGDOStore isr_store_{};
 };  // RATGDOComponent
-
-// For hand-written C++ subscribers
-template<typename F> void RATGDOComponent::subscribe_door_state(F &&f) {
-  const uint32_t id = scheduler_ids::DEFER_DOOR_STATE_BASE + this->door_state.count();
-  // Read both values when the defer runs: an 8 byte capture fits std::function without a heap allocation
-  this->door_state.subscribe(
-      [this, f, id](DoorState) { defer(id, [this, f] { f(*this->door_state, *this->door_position); }); });
-}
-
-// For the callback on_sync_failed generates. By value: the name of a generated function is passed, which
-// F&& would take as a reference to a function, not a pointer the observable can hold
-template<typename F> void RATGDOComponent::subscribe_sync_failed(F f) { this->sync_failed.subscribe(f); }
 
 // The counter lives in the protocol: only Security+ 2.0 has one
 inline void RATGDOComponent::set_rolling_code_counter_publisher(void (*fn)(uint32_t)) {
