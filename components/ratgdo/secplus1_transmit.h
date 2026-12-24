@@ -34,18 +34,17 @@ static constexpr uint32_t RX_QUIET_MS = 50;
 // The bytes waiting to go out: the earliest due first, and of those due together the first added
 class TxQueue {
  public:
-  // False when there is no room for it, which only happens to a status query
+  // False when there is no room, which the size rules out
   bool add(TxCommand added);
   bool empty() const { return this->count_ == 0; }
   const TxCommand &front() const { return this->entries_[this->count_ - 1]; }
   void pop() { this->count_--; }
 
  protected:
-  static constexpr uint8_t SIZE = 16;
-  // Kept free of status queries, which pile up when door presses are called off: a press of the door, the light
-  // and the lock, and the releases of the last one of each
-  static constexpr uint8_t PRESSES_AND_RELEASES = 3 + 1 + LIGHT_RELEASES + LOCK_RELEASES;
-  static_assert(SIZE > PRESSES_AND_RELEASES, "a status query needs room too");
+  // The most that can wait at once: a press of the door, the light and the lock, the releases of the last one of
+  // each, and the status queries of the last two door presses
+  static constexpr uint8_t SIZE = 3 + 1 + LIGHT_RELEASES + LOCK_RELEASES + 2;
+  static_assert(STATUS_AFTER_PRESS_MS <= 2 * DOOR_HOLD_MS, "a door press's query must go out before the next release");
 
   TxCommand entries_[SIZE];  // the front is the last one
   uint8_t count_{0};

@@ -14,8 +14,7 @@
 namespace esphome::ratgdo::secplus1 {
 
 bool TxQueue::add(TxCommand added) {
-  const uint8_t room = added.request == CommandType::QUERY_DOOR_STATUS ? SIZE - PRESSES_AND_RELEASES : SIZE;
-  if (this->count_ >= room) {
+  if (this->count_ >= SIZE) {
     return false;
   }
   uint8_t i = this->count_++;
@@ -32,7 +31,7 @@ template<typename Host> void Secplus1Transmit<Host>::enqueue_transmit_(CommandTy
 
 template<typename Host> void Secplus1Transmit<Host>::enqueue_transmit_(CommandType cmd, uint32_t time) {
   if (!this->host_()->pending_tx_.add({cmd, time})) {
-    ESP_LOGW(TAG, "Queue full, dropping QUERY_DOOR_STATUS");
+    ESP_LOGW(TAG, "Queue full, dropping 0x%02x", static_cast<uint8_t>(cmd));
   }
 }
 

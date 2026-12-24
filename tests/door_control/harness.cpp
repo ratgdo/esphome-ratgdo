@@ -1117,6 +1117,10 @@ int dc_sp1_emulating(FakeHost *h) {
 void dc_sp1_lock(FakeHost *h, int action) {
   h->protocol_.lock_action(static_cast<esphome::ratgdo::LockAction>(action));
 }
+// A byte queued with no command behind it
+void dc_sp1_enqueue(FakeHost *h, int byte) {
+  h->protocol_.enqueue_transmit_(static_cast<esphome::ratgdo::secplus1::CommandType>(byte));
+}
 // ms of Secplus1::loop() with no bytes read: each millisecond it sends the earliest due byte if one
 // may go out, then time moves on. busy: other traffic keeps arriving, so nothing may be sent
 void dc_sp1_run(FakeHost *h, uint32_t ms, int busy) {
