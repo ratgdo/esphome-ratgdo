@@ -28,6 +28,7 @@ inline bool closing_or_closed(DoorState state) { return state == DoorState::CLOS
 // UNKNOWN is neither
 inline bool state_moving(DoorState state) { return state == DoorState::OPENING || state == DoorState::CLOSING; }
 inline bool state_at_end(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED; }
+// Written out, not with state_at_end(): the compiler then makes it one range check, inline
 inline bool state_at_rest(DoorState state) {
   return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED;
 }
