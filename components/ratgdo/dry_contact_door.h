@@ -3,12 +3,11 @@
 #ifdef PROTOCOL_DRYCONTACT
 
 #include "door_protocol.h"
-#include "esphome/core/helpers.h"
+#include "dry_contact_encoder.h"
+#include "dry_contact_switches.h"
 #include "ratgdo_state.h"
 
-#ifndef ENC_DIRECTION_CORRECTION_ENABLED
-#define ENC_DIRECTION_CORRECTION_ENABLED 1  // Set to 0 to disable the wrong-direction stop-and-retry logic
-#endif
+#include <type_traits>
 
 namespace esphome::ratgdo::dry_contact {
 
@@ -28,19 +27,37 @@ static constexpr uint32_t OBSTRUCTION_READ_MS = 150;
 static constexpr uint32_t WALL_BUTTON_DEBOUNCE_MS = 50;
 static_assert(WALL_BUTTON_DEBOUNCE_MS < (1u << 16), "the wall button's read time is kept in 16 bits");
 
+// Where the door is known from: the base of DryContactDoor, with the DoorControl hooks that depend on it.
+// Both classes also answer what DryContactDoor asks; the comments there say only how each one knows:
+//   door_motion()               the door state, or the way the door has started to go before that shows it
+//   is_closing()                the door closes, as far as an obstruction goes
+//   came_down()                 the door, stopped mid-travel, went down last
+//   may_still_close()           it reads OPENING only because the opener is assumed to have reversed it
+//   at_end()                    the door is at the end an Open or a Close asks for
+// and take what it tells them:
+//   limit_reported()            a limit switch changed and its state was reported
+//   press_going_out()           a press goes out (door_press_out())
+//   wall_press()                the wall button was pressed
+//   reversal_begins()           the opener reverses the door
+//   rerun_called_off()          a new command came: one waiting to run again goes
+//   waiting_press_called_off()  a press that waited was called off
+using DryContactSource = std::conditional_t<ENCODER_FITTED, DryContactEncoder, DryContactSwitches>;
+
 // The limit switch and door action handling of DryContact, split out so unit tests can build it
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
 // that derives from this one (CRTP): DryContact on the device. The definitions are in
-// dry_contact_door_impl.h, compiled once in dry_contact.cpp. The limit and door state still lives
-// in Host; the obstruction rate learned by beam_break() lives here.
-template<typename Host> class DryContactDoor {
+// dry_contact_door_impl.h, compiled once in dry_contact.cpp, and those DoorControl needs in
+// dry_contact_presses_impl.h, compiled by door_control.cpp. The pins live in Host.
+template<typename Host> class DryContactDoor : public DryContactSource {
+  friend DryContactSource;
+
  public:
   // Presses the outputs for action; while a press is held or just released, the action waits
   // and goes out as a press of its own once the line has been low PRESS_RELEASE_MS. The last
   // action to wait is the one sent
   void door_action(DoorAction action);
   // The action waiting for the press before it. An Open or Close waiting to run again
-  // (start_multi_press()) goes too, and is not returned: its first press went out
+  // (multi_press()) goes too, and is not returned: its first press went out
   DoorAction cancel_queued_door_commands();
   void set_open_limit(bool state) { this->set_limit_(true, state); }
   void set_close_limit(bool state) { this->set_limit_(false, state); }
@@ -76,97 +93,20 @@ template<typename Host> class DryContactDoor {
   static constexpr bool STOP_WAIT_FROM_SEND = false;
   // The STOP pulse has settled by then
   static constexpr uint32_t STOP_ANSWER_WAIT_MS = 2000;
-  // With an encoder there are no limit switches: its count is the only door state source
-  static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = ENCODER_FITTED;
-  // ... and its stopped watchdog reports a stop mid-travel. Limit switches report only the ends
-  static constexpr bool REPORTS_STOPS = ENCODER_FITTED;
   // No press is matched to the report that answers it
   template<typename Door> static constexpr bool press_unanswered(Door &) { return false; }
-  template<typename Door> static DoorState door_state_ahead(Door &door) {
-    if constexpr (!ENCODER_FITTED) {
-      return door_motion(door);  // the way a press sends it, before its limit switch shows that
-    }
-    return *door.door_state;
-  }
   // The closed limit or the encoder shows CLOSED: nothing to correct
   template<typename Door> static DoorState door_state_received(Door &, DoorState reported, bool) { return reported; }
   template<typename Door> static void restored_at_boot(Door &, bool) {}
   template<typename Door> static void encoder_step(Door &, int16_t) {}
   // Nothing to read back after an end only the encoder shows
   template<typename Door> static void encoder_end_inferred(Door &, DoorState) {}
-  // Without an encoder nothing shows what a press does, so the press is planned from the last
-  // state (definitions in dry_contact_presses_impl.h, compiled with DoorControl's by door_control.cpp)
-  template<typename Door>
-  static inline bool ESPHOME_ALWAYS_INLINE multi_press(Door &door, DoorAction command, DoorAction press) {
-    if constexpr (ENCODER_FITTED) {
-      return false;  // the encoder sees where a press sends the door
-    } else {
-      return start_multi_press(door, command, press);
-    }
-  }
-  // One button reverses a door stopped mid-travel
-  template<typename Door>
-  static inline bool ESPHOME_ALWAYS_INLINE move_press_reverses(Door &door, float delta, float position) {
-    if constexpr (!ENCODER_FITTED) {
-      if (press_reverses(door, delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE)) {
-        warn_press_reverses_move(door, position);
-        return true;
-      }
-    }
-    return false;
-  }
   // The one button has no other press to try
   template<typename Door> static constexpr bool turn_after_unanswered_stop(Door &, DoorPending) { return false; }
-  // For a STOP that went out at once: door_press_out() drops what waits behind one sent later
-  template<typename Door>
-  static inline bool ESPHOME_ALWAYS_INLINE stop_press_reversed(Door &door, DoorState before, DoorPending next) {
-    if constexpr (!ENCODER_FITTED) {
-      if (*door.door_state != before) {
-        if (next == DoorPending::POSITION) {
-          warn_press_reverses_move(door, door.door_pending_position_);
-        }
-        return true;
-      }
-    }
-    return false;
-  }
   // A STOP of ratgdo's own goes only to a door that reads CLOSING while the beam is blocked: one that
   // opens is left to open, also when the opener is only assumed to have reversed it
   template<typename Door> static bool own_stop_ruled_out(Door &door) {
     return press_ruled_out(door, DoorAction::STOP, true);
-  }
-  // The one button starts a door at rest: the opener missed the press, reversed the door before its
-  // limit switch released, or the door has arrived
-  template<typename Door> static bool stop_starts_door(Door &door);
-  // Kept for the correction below
-  template<typename Door> static inline void ESPHOME_ALWAYS_INLINE direction_intended(Door &door, int8_t dir) {
-    if constexpr (ENCODER_FITTED) {
-      door.encoder_.intend(dir);
-    }
-  }
-  static constexpr bool CORRECTS_DIRECTION = ENCODER_FITTED && ENC_DIRECTION_CORRECTION_ENABLED;
-  static constexpr uint32_t CORRECTION_STOP_DELAY_MS = 500;  // from seeing the wrong direction to the STOP
-  // The wrong-direction correction: with one button the opener picks the way, so a door that goes
-  // the other way from the command is stopped and the command sent again
-  template<typename Door> static inline void ESPHOME_ALWAYS_INLINE correction_dir_set(Door &door, DoorPending next);
-  template<typename Door> static bool correction_goes_way(Door &door, DoorPending next, DoorAction cancelled);
-  template<typename Door> static inline void ESPHOME_ALWAYS_INLINE correction_called_off(Door &door);
-  template<typename Door> static inline void ESPHOME_ALWAYS_INLINE correct_direction(Door &door, DoorState in_motion);
-  // With an encoder, a plain CLOSE: the same button pulse as a toggle
-  template<typename Door> static inline bool ESPHOME_ALWAYS_INLINE close_after_stop(Door &door);
-  // A Toggle behind a STOP is a press of its own here
-  template<typename Door> static inline bool ESPHOME_ALWAYS_INLINE toggle_pending(Door &door);
-  // Without an encoder, the direction the door stopped from: the next press reverses it
-  // (state_after_press())
-  template<typename Door>
-  static inline void ESPHOME_ALWAYS_INLINE door_state_changing(Door &door, DoorState state, uint32_t) {
-    if constexpr (!ENCODER_FITTED) {
-      const DoorState from = *door.door_state;
-      door.protocol_.leaving_ = false;
-      if (state == DoorState::STOPPED && state_moving(from)) {
-        door.protocol_.stopped_from_ = from;
-      }
-    }
   }
   // The pin is the only source: shown as it is, and none ages out. A sensor that trips while the door
   // closes makes the opener reverse it
@@ -177,17 +117,6 @@ template<typename Host> class DryContactDoor {
   template<typename Door> static void door_press_out(Door &door, DoorAction action);
 
  protected:
-  // Where a pulse sends the door, and whether it reverses a door stopped mid-travel
-  template<typename Door> static DoorState state_after_press(Door &door, DoorAction action);
-  template<typename Door> static bool press_reverses(Door &door, DoorAction action);
-  template<typename Door> static bool start_multi_press(Door &door, DoorAction command, DoorAction press);
-  template<typename Door> static void warn_press_reverses_move(Door &door, float position);
-  // The door state, or the way the door has started to go before the state shows it: counted by an
-  // encoder, or without one taken from a press at an end (leaving_)
-  template<typename Door> static DoorState door_motion(Door &door);
-  // A press sent the door off, away from an end it still shows or back to it. LEAVING_MS later the door
-  // no longer counts as leaving, and one shown OPENING has its limit switches read again
-  template<typename Door> static void wait_for_limit(Door &door);
   // Whether the blocked beam rules out the press about to go out: any that could close the door, and
   // a STOP the user did not ask for (own_stop, or a command waits behind it) unless the door closes
   template<typename Door> static bool press_ruled_out(Door &door, DoorAction action, bool own_stop = false);
@@ -196,17 +125,6 @@ template<typename Host> class DryContactDoor {
   // A wall button press: calls off what ratgdo had planned (call_off_planned_()), and changes the
   // door as a press of its single button
   template<typename Door> static void wall_button_pressed(Door &door);
-  // Whether the door closes, as far as an obstruction goes: with an encoder, also once it has
-  // counted the opener's reversal as a wrong-way start and the correction of the close waits;
-  // without one, no longer once a press that stops it has gone out (door_press_out() froze the
-  // estimate), though it reads CLOSING until that settles: the press also halts a reversal
-  template<typename Door> static bool is_closing(Door &door) {
-    const DoorState state = *door.door_state;
-    if constexpr (ENCODER_FITTED) {
-      return state == DoorState::CLOSING || door.door_pending_ == DoorPending::RETRY_CLOSE;
-    }
-    return state == DoorState::CLOSING && door.door_start_moving != 0;
-  }
   // Runs what is due now; while the door closes with an obstruction sensor fitted, on TIMER after
   // OBSTRUCTION_READ_MS, once obstruction_loop() has read a beam break from just before now, so the
   // opener's reversal can call it off (opener_reversed()). run captures nothing, so the callback
@@ -232,10 +150,6 @@ template<typename Host> class DryContactDoor {
       }
     });
   }
-  // How long a door counts as moving after a press at an end: its limit switch is filtered for 500 ms
-  // and releases only once the door has moved off it. If the opener missed the press, no repeat of it
-  // is sent until then. Also the wait before the switches are read again for a door turned back to OPEN
-  static constexpr uint32_t LEAVING_MS = 2000;
   static constexpr float BEAM_BREAK_MARGIN = 3;        // pulses per check below the learned rate
   static constexpr uint8_t PULSE_AVERAGE_CHECKS = 40;  // checks per block average, about 2 s
   // Beam break checks, about 1 s of them, after which the sensor is taken to pulse slower
@@ -285,15 +199,16 @@ template<typename Host> class DryContactDoor {
   // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
   auto *parent_() { return this->host_()->ratgdo_; }
 
+  // The small members first: they fill the padding behind those of DryContactSwitches
+  uint8_t pulse_checks_{0};  // of the block average, see beam_break()
+  // How much longer a beam break reported while closing holds (opener_reversed()); 0: none does
+  uint16_t hold_left_ms_{0};
   // Learned obstruction pulse rate, see beam_break()
   float pulse_average_{0};  // pulses per check period, 0 until learned
   float pulse_sum_{0};
   float low_sum_{0};         // of the beam break checks since the latest run of them began
   uint32_t low_history_{0};  // one bit per recent closing check, set for a beam break
   uint16_t low_checks_{0};
-  // How much longer a beam break reported while closing holds (opener_reversed()); 0: none does
-  uint16_t hold_left_ms_{0};
-  uint8_t pulse_checks_{0};
   // How long the beam has been missing since the last clear check, going by the pulses missed
   uint8_t blocked_ms_{0};
   // Bit fields, so blocked_ms_ above costs no RAM
@@ -314,16 +229,6 @@ template<typename Host> class DryContactDoor {
     Limit open;
     Limit close;
   } limits_{};
-#ifndef RATGDO_USE_ENCODER
-  // Bit fields, so hold_left_ms_ above costs no RAM
-  // The direction a STOP ended: the next press reverses it
-  DoorState stopped_from_ : 4 {DoorState::UNKNOWN};
-  // A Stop, or any press, while closing reverses the door instead of stopping it. Default off; the
-  // planned configuration switch makes it settable
-  bool stop_reverses_while_closing_ : 1 {false};
-  // A press sent the door away from the end it still shows, less than LEAVING_MS ago
-  bool leaving_ : 1 {false};
-#endif
 };
 
 }  // namespace esphome::ratgdo::dry_contact

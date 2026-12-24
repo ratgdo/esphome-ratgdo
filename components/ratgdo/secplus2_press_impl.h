@@ -125,7 +125,7 @@ DoorState Secplus2Door<Host>::door_state_received(Door &door, DoorState door_sta
 template<typename Host>
 template<typename Door>
 void Secplus2Door<Host>::encoder_end_inferred(Door &door, DoorState state) {
-  if (state == DoorState::OPEN || state == DoorState::CLOSED) {
+  if (state_at_end(state)) {
     door.protocol_.read_status_in_(CONFIRM_STATE_MS);
   }
 }

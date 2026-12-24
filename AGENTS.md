@@ -107,7 +107,9 @@ Useful entry points:
 | `components/ratgdo/secplus2_ttc{,_impl}.h`      | Security+ 2.0 auto close (TTC): hold and limit requests, the sync's TTC queries and the answer to the opener's check, split from `Secplus2` for unit tests |
 | `components/ratgdo/dry_contact.{h,cpp}`         | dry-contact (non-Sec+) implementation: its pins, the limit switch sensors and the state after boot |
 | `components/ratgdo/dry_contact_door{,_impl}.h`  | dry contact limit switches, wall button and button pulses, split from `DryContact` for unit tests |
-| `components/ratgdo/dry_contact_presses_impl.h`  | dry contact presses without an encoder (multi-press Open and Close, a press that would reverse the door) and the press going out; compiled with DoorControl by `door_control.cpp` |
+| `components/ratgdo/dry_contact_presses_impl.h`  | dry contact presses on every board: the press going out, presses a blocked beam rules out, the wall button's press and the opener's reversal; compiled with DoorControl by `door_control.cpp` |
+| `components/ratgdo/dry_contact_switches{,_impl}.h` | `DryContactSwitches`: what dry contact knows of the door without an encoder, from the limit switches and the presses sent (multi-press Open and Close, a press that would reverse the door); a base of `DryContactDoor`, its `_impl.h` compiled with DoorControl by `door_control.cpp` |
+| `components/ratgdo/dry_contact_encoder{,_impl}.h` | `DryContactEncoder`: the same functions for a board with an encoder, with the correction of a door that goes the wrong way |
 | `components/ratgdo/ratgdo_uart_esp32.{h,cpp}`   | ESP-IDF UART + RMT driver (replaces Arduino SoftwareSerial on ESP32)                |
 | `components/ratgdo/ratgdo_uart_esp8266.h`       | ESP8266 wrapper over ESPHome's software UART (`uart:` block in the board YAML)      |
 | `components/ratgdo/observable.{h,cpp}`          | minimal observer template used for sensor fan-out; sized at compile time            |
@@ -281,6 +283,12 @@ an event. A new call goes into both versions, with a test for each in
 encoder code either: its members are in `HubEncoder`
 (`hub_encoder.h`), and its `setup()` and `loop()` call `DoorEncoder`.
 
+The protocols follow the same pattern: where one behaves differently with
+an encoder, that is in a class with a version for each board
+(`SecplusEncoderHooks`, `Secplus2Encoder`, and `DryContactEncoder` beside
+`DryContactSwitches`), and `ENCODER_FITTED` only picks the version. A new
+function there goes into both versions; an empty body is a valid answer.
+
 ## Pull request rules
 
 These are the rules agents most often violate. Treat them as
@@ -416,7 +424,7 @@ and the firmware build matrix is gated on it passing.
 
 `tests/door_control/` builds the door command and encoder code
 (`components/ratgdo/door_control*.h` and `door_encoder*.h`, plus the protocol's
-`secplus1_door*.h` with `secplus1_button.h`, `secplus1_obstruction_impl.h`, `secplus1_receive*.h` and `secplus1_transmit*.h`, `secplus2_door*.h` with `secplus2_receive*.h`, `secplus2_ttc*.h` and `secplus2_press_impl.h`, both Security+ versions with `secplus_door.h`, `secplus_encoder*.h` and `secplus_press.h`, or `dry_contact_door*.h` with `dry_contact_presses_impl.h`)
+`secplus1_door*.h` with `secplus1_button.h`, `secplus1_obstruction_impl.h`, `secplus1_receive*.h` and `secplus1_transmit*.h`, `secplus2_door*.h` with `secplus2_receive*.h`, `secplus2_ttc*.h` and `secplus2_press_impl.h`, both Security+ versions with `secplus_door.h`, `secplus_encoder*.h` and `secplus_press.h`, or `dry_contact_door*.h` with `dry_contact_presses_impl.h`, `dry_contact_switches*.h` and `dry_contact_encoder*.h`)
 on the host against a fake
 `RATGDOComponent` (`harness.cpp`, with stand-ins for the few
 ESPHome headers it needs) and drives it from pytest through

@@ -467,6 +467,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
 #endif
 #ifdef PROTOCOL_DRYCONTACT
   friend class dry_contact::DryContactDoor<FakeProtocol>;  // its presses (dry_contact_presses_impl.h)
+  friend dry_contact::DryContactSource;
 #endif
 
  public:
@@ -841,6 +842,8 @@ template class DoorEncoder<FakeHost>;
 #include "dry_contact_door_impl.h"
 #define RATGDO_DRY_CONTACT_PRESSES_IMPL
 #include "dry_contact_presses_impl.h"
+#include "dry_contact_encoder_impl.h"
+#include "dry_contact_switches_impl.h"
 
 namespace esphome::ratgdo::dry_contact {
 template class DryContactDoor<FakeProtocol>;

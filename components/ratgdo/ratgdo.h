@@ -186,6 +186,7 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, p
 #endif
 #ifdef PROTOCOL_DRYCONTACT
   friend class dry_contact::DryContactDoor<ProtocolImpl>;  // its presses (dry_contact_presses_impl.h)
+  friend dry_contact::DryContactSource;
 #endif
 
  public:
