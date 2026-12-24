@@ -1,5 +1,5 @@
 // The pins, in place of the host platform's gpio.cpp, whose pins have no level: the firmware's outputs keep
-// theirs, and a test sets the inputs', which runs the interrupt as an edge does.
+// theirs, and a test sets the inputs', which runs the interrupt if it asked for that edge.
 #include "esphome/components/host/gpio.h"
 #include "esphome/core/hal.h"
 
@@ -21,6 +21,7 @@ ISRInternalGPIOPin HostGPIOPin::to_isr() const { return ISRInternalGPIOPin((void
 void HostGPIOPin::attach_interrupt_(void (*func)(void *), void *arg, gpio::InterruptType type) const {
   this->isr_func_ = func;
   this->isr_arg_ = arg;
+  this->isr_type_ = type;
   with_interrupt[this->pin_] = this;
 }
 void HostGPIOPin::detach_interrupt() const { this->isr_func_ = nullptr; }
@@ -39,8 +40,15 @@ void fw_set_pin(uint8_t pin, bool level) {
     return;
   }
   levels[pin] = level;
-  if (with_interrupt[pin] != nullptr) {
-    with_interrupt[pin]->trigger_interrupt();
+  const auto *input = with_interrupt[pin];
+  if (input == nullptr) {
+    return;
+  }
+  const auto type = input->get_interrupt_type();
+  const auto edge =
+      level != input->is_inverted() ? esphome::gpio::INTERRUPT_RISING_EDGE : esphome::gpio::INTERRUPT_FALLING_EDGE;
+  if (type == esphome::gpio::INTERRUPT_ANY_EDGE || type == edge) {
+    input->trigger_interrupt();
   }
 }
 }

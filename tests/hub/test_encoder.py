@@ -36,7 +36,7 @@ cover:
 binary_sensor:
   - {platform: ratgdo, type: obstruction, name: Obstruction}
 """
-BUTTON_PIN, PIN_A, PIN_B = 1, 7, 8
+BUTTON_PIN, BEAM_PIN, PIN_A, PIN_B = 1, 3, 7, 8
 
 
 STEPS = 50  # from end to end
@@ -67,6 +67,16 @@ class EncoderDoor(Board):
             self.wait(gap)
             for pin, level in ((first, 1), (second, 1), (first, 0), (second, 0)):
                 self.firmware.fw_set_pin(pin, level)
+        return self
+
+    def beam(self, pulses: int) -> EncoderDoor:
+        """The beam sensor for a second: high, with so many low pulses in every 50 ms."""
+        self.firmware.fw_set_pin(BEAM_PIN, 1)
+        for _ in range(20):
+            for _ in range(pulses):
+                self.firmware.fw_set_pin(BEAM_PIN, 0)
+                self.firmware.fw_set_pin(BEAM_PIN, 1)
+            self.wait(50)
         return self
 
     def part_way(self, steps: int, *, up: bool) -> EncoderDoor:
@@ -166,3 +176,14 @@ def test_the_reset_button_forgets_the_ends(door: EncoderDoor) -> None:
     # Without the ends the count says nothing about the position
     door.steps([STEP_MS] * 20, up=True).wait(200)
     assert door.shown("Door") == pytest.approx(0.4)
+
+
+def test_the_obstruction_sensor_shows_the_beam(new_door: EncoderDoor) -> None:
+    assert new_door.beam(pulses=7).shown("Obstruction") == 0
+    assert new_door.beam(pulses=0).shown("Obstruction") == 1
+    assert new_door.beam(pulses=7).shown("Obstruction") == 0
+
+
+def test_two_beam_pulses_are_too_few_for_a_clear_beam(new_door: EncoderDoor) -> None:
+    new_door.beam(pulses=7).beam(pulses=0).beam(pulses=2)
+    assert new_door.shown("Obstruction") == 1
