@@ -25,10 +25,35 @@ Each `wait=18` covers the soft stop plus the longest stop watchdog; a shorter wa
 one move. A burst is always a full travel. From mid travel it overshoots the end and extends that boundary, which
 changes the range for every later case; go back to an end with timed steps, or recalibrate.
 
+Opening and closing durations are learned only from a full move between the ends with no stop on the
+way. From an erased flash the first close has no start end, so add a full close from OPEN after the
+first full open before judging that a closing duration never learns (`Set closing duration`). A
+move-to-position row needs both durations first.
+
 Each burst ends with `Encoder stopped: step=... min=... max=...` and, while learning,
 `Encoder: initial lower(min) boundary set to N` / `upper(max)`, or `re-set ... boundary` when the same end
 is reached twice before the other one. Later full moves log `CLOSED boundary snapped to N` within a step of
 the learned end, or `boundary extended` past it.
+
+### Calibration reset during and after a move
+
+Rows from ratgdo/esphome-ratgdo#914. Press the real calibration reset button
+(`button.press: ${id_prefix}_reset_calibration` from an on-device script), not a lambda, and take the
+steps from the device too: the rows depend on where in the soft stop the press lands. The gaps grow, so a
+reset inside a long gap or a second after the last step comes before the stop is reported.
+
+| Row | Reset pressed | Check |
+|---|---|---|
+| After landing | 1 s after the last step of a full close | one `Encoder stopped`, CLOSED, the closed end learned at the count of the last step |
+| After landing, one step back | as above, then one opening step 500 ms after the reset | CLOSED |
+| Mid close | halfway, the door carries on | one `Encoder stopped`, CLOSED, the end at the last step |
+| Inside the soft stop | in the 2000 ms gap | the same; an end learned before the last step means the move was cut short |
+| At rest | door still at an end | state unchanged; a full close and open then learn both ends |
+| After a Stop | right after ratgdo's Stop mid close, with and without two late steps | STOPPED, no end learned |
+| Wobble at rest | one step off an end, no step back, reset 0.5 s and 1.5 s later; at both ends | state unchanged, no end learned, and the next command away from that end sends its press |
+
+Every reset clears the calibration, so make a full open and close between rows. A step off and back does
+not replace the wobble row: with no step back the encoder's last direction points away from the end.
 
 ## Door state from the encoder
 
@@ -39,8 +64,18 @@ the learned end, or `boundary extended` past it.
   clearing calibration".
 - **Motion while calibrating (AG)**: from uncalibrated, `up,up@300,...` (8 steps 300 ms apart) then 8 `dn`.
   The first moves report OPENING / CLOSING, and the stops still learn OPEN / CLOSED.
+- **Steps are counted late**: ratgdo reads the encoder every 100 ms, so a step is counted up to about 0.1 s after it
+  happens (20 to 115 ms measured). Time a command from when ratgdo counted the step
+  (`Encoder: step=`), not from the step; near a limit use `millis()` (SKILL.md, Workflow step 2).
 - **Encoder-only moves from the boot state**: steps with no command must still reach CLOSED / OPEN at the
   ends; check the published state, not only the count.
+- **Say which boot state a row runs in.** A lone step from an end behaves differently on a board
+  calibrated during this boot and one that loaded its calibration at boot: the first showed about 2 s of
+  CLOSING / OPENING before ratgdo/esphome-ratgdo#871, the second ignored the step. Run the single step
+  rows (Y, K) in both states, after a calibration and again after a reboot, and read the cover state
+  and position in each, not only the boundary lines. On a
+  Security+ build, also run encoder rows before the direction is learned: do them first, right after the flash
+  was erased.
 
 ## Commands during a move
 
@@ -61,6 +96,15 @@ the learned end, or `boundary extended` past it.
 - **Stop at the end, then a full run (AJ)**: 6 above CLOSED, `close`, 6 `dn` 300 ms apart, `stop@200`
   before CLOSED is published, then `up*119@1000,wait=8` (the steps take about 4 s and the stop watchdog
   2 s more). Expect OPEN at the end, not STOPPED.
+- **Stop at the end of a move**: since ratgdo/esphome-ratgdo#1019 a dry contact encoder door that had no step for 500 ms
+  at the end it moves to sends no press for a Stop and shows OPEN or CLOSED at once; before, the Stop pressed the button
+  of a door at rest. Rows, opening and closing: a Stop 1 s after the last step (no press); the same after one step
+  back, timed on both sides of the 500 ms (a press before, none after).
+- **A door that runs past its saved end**: learn a travel 2 or 3 steps short of the real one. Send a Stop 1 s after
+  the step before the real end, with the last step scheduled after the Stop: the Stop must send its press. Run it
+  for any change that holds a Stop back; a build can pass every other row and still let the door run on here. Then
+  let the door run to its real end without a Stop, and check that the end is learned and the next full move the
+  other way ends right.
 - **HA Stop too early**: a Stop before OPENING / CLOSING is published logs "The door is not moving." and
   sends nothing; that is a test mistake unless the case is about it.
 
@@ -101,6 +145,37 @@ out from the learned durations (read `opening_duration` / `closing_duration` fir
 a 5 % close is 0.8 s (skipped) and 10 % is 1.6 s (moves). Repeat the same position after a move to get a
 0 s request. On a Security+ 2.0 opener a 1.4 s move stopped within 0.3 % of the target.
 
+## Dry contact with a simulated opener
+
+`templates/drycontact_opener_fake.yaml` runs a single-button opener on the dry contact board itself: it
+reads ratgdo's button output every 10 ms, moves a 12 s model door that slows near each end, drives the
+limit inputs (or the fake encoder on an `_enc` build) and pulses the obstruction input. Rows run from an
+on-device script, so command timing does not depend on Wi-Fi; the model logs every press with its
+length and the gap since the last one, each door move, and ratgdo's cover state next to the model's real
+position, all on the device's clock. Erase the flash before a run that judges learned durations or the
+encoder range.
+
+The model: a press while moving stops the door, a press while stopped runs it the opposite way of the
+last move. ratgdo sends one press for an Open while closing, because it expects a single-button opener
+to reverse, so the model stops there and the door ends STOPPED. That is a model difference, not a
+finding; `fk::g_close_reverses = true` models an opener that reverses.
+
+Row design:
+
+- A "called-off waited press" row (Open, then Close inside the release gap) must start from a door
+  stopped mid-travel. At an end the second command arms nothing, and the row tests the double command
+  case instead.
+- The STOP of a move to position is timed from when the move's own press goes out: the distance left
+  then times the learned duration (`move_ms_()`), so a 50 % close with an 18 s duration stops 9 s later.
+  A deadline that is already due waits behind the press still held, and goes out at its release (about
+  0.6 s). Work out which case a row hits from the press-out time and position before placing a beam break
+  that must land before the STOP.
+- Take obstruction ON and OFF times from the generator's own `BEAM` lines (when the beam was actually
+  blocked and restored), not from the script's timings.
+- The wall button and ratgdo share one line. A wall press inside ratgdo's 0.5 s press cannot be told apart from
+  it, and ratgdo ignores one that is already down when it reads the line again 0.1 s later. Start it 0.7 s or
+  more after ratgdo's press began, unless the row is about the overlap.
+
 ## Limit switch builds
 
 A `base_drycontact.yaml` build with `templates/limit_switch_fake.yaml` reads the door from the two limit
@@ -123,6 +198,41 @@ Limit inputs are filtered by `delayed_on_off: 500ms` and are active low (low mea
 land a limit report at a set time after a command, drive the input 500 ms before that time (low 200 ms
 before the Close for a report at +300 ms).
 
+A simulated door must let go of its switch as it leaves the end, and real switches differ in when they do. Script
+the release: early (0.3 s after the press), and late (1.0 and 1.6 s), plus the filter above. A door
+that is stopped before its switch lets go never reports leaving, so do not make the row wait for it.
+
+## Comparing a refactor
+
+For a PR that should not change behaviour, compare the compiled code of every board yaml in the repo: two boards
+of one protocol and chip can differ. If that is too many builds, cover at least dry contact, Security+ 1.0 and 2.0,
+each with and without an encoder, on an ESP8266 and an ESP32 board, and say so in the report. Run the board test
+on a board whose code differs.
+
+1. Build both sides from the same ESPHome and the same yamls. When the base lacks a yaml change the PR's
+   branch already has, use the PR's yamls on both sides. Compare a stacked PR with its parent's head.
+2. `scripts/compare_code.py A B`. "identical" ends it for that variant.
+3. Otherwise `scripts/function_diff.py A B`, and read every function it lists with `--show`. Explain each
+   changed value under `constants` too: most are log line numbers, but a timeout or a command looks the same.
+   `offsets` is what a class member that moved leaves behind: check each shift against the layout change. Small
+   functions can grow by about 5 bytes each when a member moves past what the short instructions reach.
+   Pair a function that moved to another class with `--moved` (part of the mangled name, old=new), so
+   its body is compared instead of listed as removed and added.
+4. Write "identical" only when nothing but log line numbers differs. Swapped tests, another instruction
+   size or a changed order are "equivalent" at best, and the report says why. A control-flow comparison
+   that accepts equivalent paths once hid two swapped tests that the plain diff showed.
+5. Compare the board runs with `scripts/capture_diff.py PARENT PR --end REGEX`. Blank what differs from run to
+   run with `--mask` (an estimated position, a fake door's count), and nothing else.
+6. Report flash and RAM per variant. Four bytes of code can cost 16 in the image from alignment, so give
+   the function that grew.
+
+- A PR that touches a saved struct: same size, field order and offsets, same preference key, same length
+  in the load and the save. Then calibrations survive the update.
+- A PR that removes timers or callback slots: every timer id still unique, set and cancel use the same id,
+  and no more subscribers than slots with every optional entity in the build.
+- When a parent's fix is merged forward, diff the functions the finished rows ran through. Only rows
+  whose code changed need a rerun, and the report names the head each row ran on.
+
 ## Saved settings and reboots
 
 - **Reading a reboot**: `restart` is the last token of a plan, because the connection ends with it. The boot
@@ -132,14 +242,63 @@ before the Close for a report at +300 ms).
   after the boot sync.
 - **Reboot at CLOSED / mid travel**: `restart` and read the boot as above: `loaded cal min max last`, the
   `Encoder: step=... dist_closed=... dist_open=...` line from the boot sync, and the published state.
-- Only some stops save the count (end stops, and stops ratgdo commanded). A stop with no ratgdo command
-  mid travel may not save it, so a reboot restores the last saved count; record which kind of stop the
-  case used.
+- Since ratgdo/esphome-ratgdo#928 the count is saved wherever the door stops. Before it, a stop mid travel
+  with both ends learned was not, so a reboot showed the last saved end (ratgdo/esphome-ratgdo#925).
 - **Calibration preferences across an upgrade**: calibrate on `main`, flash the PR without erasing, check
-  `loaded cal` matches. Repeat with the reverse switch on.
+  `loaded cal` matches. Repeat with the reverse switch on. Say which firmware made the starting state: a stop
+  partway saved by a build from before #928 comes back as the end. To start the parent and the PR from the
+  same bytes, read the flash once after calibrating and write that image back before each upgrade
+  (`esptool read-flash` at 921600 baud; 4 MB takes over 5 minutes at 115200).
+- **Position shown before the first report**: since ratgdo/esphome-ratgdo#976 a Security+ build shows the saved
+  position after a restart until the opener reports; before it the cover started as open. Hold back the fake's
+  first report and read the first cover state that an API client gets.
 - **Moved while powered off**: a saved count outside the calibrated range at boot clears the calibration
   ("Encoder moved while powered off; clearing calibration"). A case that ends past a limit must widen the
   limit before saving, or the next boot clears it.
+
+### Encoder boot cases
+
+`templates/encoder_boot_cases.yaml` in the D1 mini bench build (`bench_drycontact_enc.yaml`) calibrates a 36
+step fake door and restarts the board through four saved states. Erase the flash, then capture 12 minutes. A
+boot can log `loaded cal` twice, because an encoder build sets its encoder up twice. The first line shows an
+old count; read the last one:
+
+| Boot | Saved | `loaded cal` ... `last=` | First `SNAP` after the boot |
+|---|---|---|---|
+| 1 | at CLOSED | the `min` | CLOSED, pos 0.00 |
+| 2 | at OPEN | the `max` | OPEN, pos 1.00 |
+| 3 | partway, 21 of 36 steps open | 15 below the `max` | STOPPED, pos 0.58 (the last saved end before #928) |
+| 4 | outside the ends | 5 below the `min` | `Encoder moved while powered off; clearing calibration`, then both ends learned again |
+
+- **One preference more**: on an ESP8266 a saved value is found by its place in the order the preferences are
+  created, so a build that creates one more finds ratgdo's a slot further on. After the cases above, flash
+  the same build plus `components/extra_pref` (as `external_components`, then `extra_pref:`) without erasing,
+  and capture the first 30 s. Nothing else may differ: the boot cases' own globals take slots too. The last
+  `loaded cal` must show the count saved last. An older one is the fault that ratgdo/esphome-ratgdo#959 is for.
+- **A script with phases across restarts** must wait after each boot before it moves the door, and stop when it
+  asks for the restart: the board runs on for about 1 s, and a phase that falls through into the next one moves
+  the door in that second and spoils the saved count.
+- **State the yaml cannot reach**: a struct derived from `RATGDOComponent` can read a protected member through
+  a cast, as `encoder_boot_cases.yaml` does for the saved calibration. Do not create a second preference
+  object for it: on an ESP8266 that takes the next slot.
+
+**Limit switch boot states** need no driving pins, so nothing glitches during the boot: give the limit inputs
+pins that the D1 mini itself holds. D8 has a pull-down on the board (limit reached), D3 and any input with its
+pull-up are high (not reached). Set `dry_contact_open_pin: D8` with `dry_contact_close_pin: D3` for OPEN, the
+other way round for CLOSED, two high pins for neither, and move the discrete outputs off those pins.
+
+### Power-on
+
+- Add `templates/boot_proof.yaml` to both builds. A power-on counts only when its line `app up=` comes
+  afterwards: about one hub power-on in eight left an ESP32 board waiting in its bootloader until the serial
+  port was opened, and a pin that the app never set up looks like one it released.
+- Opening the port can reset the board, on some USB bridges even with `serial_capture.py --released`. The
+  first `app up=` must be longer than the port has been open; if it is not, read the lines over the network
+  (`esphome logs`) instead.
+- `cold=1` proves a power-on on an ESP8266 only. An ESP32 also reads `cold=1 reset_reason=1` after a reset
+  through its EN pin, which is what a serial port does; a software restart reads `cold=0` on both.
+- The ESP8266's ROM talks at 74880 baud. A reader that follows it must go back to 115200 for the app, after an
+  OTA too: left at 74880 it looks as if the board never booted. Try the API before calling a boot failed.
 
 ## Obstruction
 
@@ -148,6 +307,13 @@ off or on within about 100 ms. ratgdo counts LOW pulses per 50 ms: more than 3 i
 line high is blocked, once the line has been awake (not held low) for 700 ms. Check "No obstruction sensors detected" is not logged while
 the fake pulses, and that a build without the fake reports the input as absent.
 
+- **Commands with the beam blocked**: score them by AGENTS.md, "Door commands with the beam blocked", which also
+  lists the protocols that do it so far. Check each press against the fake door's real position.
+- **The opener's own report** (Security+): build with `input_obst_pin: none`, because a beam sensor found on the
+  pin overrides it. The packets are in "Battery and beam reports".
+- A D1 mini that makes its own beam pulses also stalls them while it saves settings, so expect a blip then.
+- **Distance and vehicle entities**: the real sensor's library is a download. A local component with the same
+  sensor schema and no library lets a script publish distances into the build.
 - **A gap in the pulses while closing**: since ratgdo/esphome-ratgdo#687 a single short gap while a dry
   contact door closes reports a short obstruction. The fake beam on an ESP8266 can stall 28 to 44 ms and
   cause exactly that, so log the generator's own stalls before blaming the firmware.
@@ -176,6 +342,13 @@ ratgdo's own line inversion stays as it is).
   the line works.
 - `scripts/secplus1_door.py RATGDO FAKE SCENARIO OUT` runs one case and appends the timeline. Every
   status passes through `Door maybe <state>, awaiting confirm` before `Door state=<state>`.
+- A scenario that starts STOPPED first has the fake report OPENING: ratgdo has to see which way the door moved
+  last, since that decides what the next toggle does.
+- The run checks its own result against the table below: `END fake door=...` (exit 0) is a pass, `END FAIL` the
+  wrong toggles or end state, `END incomplete` a run that proved nothing. A control from an older build is meant
+  to end in `END FAIL` in the rows that say so.
+- ratgdo logs `Door state=` only when the state changes. A door that a run finds and leaves in one state logs
+  none, so a check that waits for that line fails without a fault: take the state from the `Door action` line.
 
 | Scenario | Expected on main (2026-12) |
 |---|---|
@@ -184,12 +357,12 @@ ratgdo's own line inversion stays as it is).
 | `stop_while_closing` (a toggle reverses a closing door) | `Door action: STOP, door state: CLOSING`, a toggle (reverses), a toggle at OPENING; STOPPED |
 | `close_while_opening` | a toggle (STOPPED), a toggle at STOPPED; CLOSING, CLOSED |
 | `open_from_stopped_no_reply` | one toggle, then `Door state callback expired, clearing` about 2 s later, no second toggle |
-| `open_then_close_while_closing` (ratgdo/esphome-ratgdo#790; the fake reports the stopping toggle 0.5 s late, the Close comes while ratgdo reads CLOSING) | since ratgdo/esphome-ratgdo#792: `Dropping the rest of the previous toggle sequence`, 2 toggles, STOPPED. Before: a stale third toggle at STOPPED and the door opens |
-| `open_then_close_before_closing` (the Close 0.2 s after the first toggle) | since ratgdo/esphome-ratgdo#792: dropped, 2 toggles, STOPPED. Before: 4 toggles and the door goes OPENING |
+| `open_then_close_while_closing` (the fake reports the Open's second, stopping toggle 0.5 s late; the Close comes 0.1 s after that toggle, before ratgdo reads STOPPED) | since ratgdo/esphome-ratgdo#998: `Door action: STOP` for the Close, 5 toggles, CLOSED. From ratgdo/esphome-ratgdo#792 until then: 2 toggles, STOPPED. Before: a stale third toggle at STOPPED and the door opens |
+| `open_then_close_before_closing` (the Close goes out as the fake hears the first toggle; incomplete when ratgdo had already read CLOSING) | since ratgdo/esphome-ratgdo#972: 1 toggle, CLOSED; the Close logs `Dropping the rest of the previous toggle sequence` and no `Door action`. From ratgdo/esphome-ratgdo#792 until then: 2 toggles, STOPPED. Before: 4 toggles and the door goes OPENING |
 | `stop_then_close_while_closing` (a toggle reverses a closing door; the Close 0.3 s after the Stop's first toggle) | 3 toggles: reverse, stop at OPENING, the Close's toggle at STOPPED; then CLOSED |
 
 A case that needs a command inside a short window waits for an event, not the clock: a command delay of
-`"T1+0.2"` is 0.2 s after the fake heard the first toggle, `"DCLOSING+0.1"` 0.1 s after ratgdo logged
+`"T1+0.3"` is 0.3 s after the fake heard the first toggle, `"DCLOSING+0.1"` 0.1 s after ratgdo logged
 `Door state=CLOSING`. If that state came and went inside a burst of late log lines, the window has
 passed (or the line was a stale one): the run stops as incomplete with `not sent: CLOSING was not
 ratgdo's current state after the trigger` instead of sending the command against the wrong state; rerun
@@ -197,19 +370,62 @@ it. Times from the start drift by half a second between runs, which is the whole
 window. The `lag2` reply mode reports the state from the second and later toggles 0.5 s late; much
 longer and ratgdo's 2 s wait for the next state expires first, so the sequence under test never runs.
 
+The fake's Wi-Fi can deliver a new door state late: 1.7 to 6.2 s in one run, past ratgdo's own timeout. The run
+counts from the fake's `status set to` line, starts the commands only after a query was answered with the
+starting state, and is incomplete when a state took over 1 s to reach the fake. Rows of your own need the same:
+a state sent is not yet a state reported.
+
 Compare main and the PR by the toggles (`Sent byte: [30]`), the `Door action` and `Door state` lines;
 lines from the two devices can arrive in a different order, and position estimates depend on the
 durations the board has learned.
 
+- **Stray bytes**: `Ignoring byte` is logged at Verbose, so the build needs `logger: level: VERBOSE` and the Log
+  level select set to it. A byte that the panel's next one follows within 100 ms is not a lone byte: go on
+  until enough were really dropped.
+- **Matched timing**: compare two builds only on tries where the second command reached both after the same
+  delay. One that came 0.35 s late on one build and 3.2 s on the other read as a behaviour change.
+- **The command queue burst** (ratgdo/esphome-ratgdo#868) is a standing row for any change to the
+  queued command path: Open, then Close, a light toggle and a lock toggle together 1.2 s later, or swept
+  0 to 700 ms after `Door state=OPENING`. Send the burst only after ratgdo logged OPENING: one sent before
+  sends no STOP at all and tests nothing. A STOP still pending expires 2 s later by the clock, and under
+  emulation the queued light and lock bytes take poll slots in that window, which is why the row needs
+  them and not the Close alone.
+- From STOPPED the fake opener runs the other way from its last move, as a single-button opener does
+  (after OPENING, a press closes). Read the end state against that, not against a fixed direction.
+- While the door state is unknown an Open, Close or Stop sends no press; use a Toggle.
+- "The opener stops answering" timings read from the fake's log lines spread about 0.2 s either way,
+  because those lines arrive over Wi-Fi. Measure from the fake's own line, not from the command.
+
 In the reboot + command case a press can start inside the panel's first byte (quiet time -11 to
 -17 ms) on `main` too, so one such press is not a PR failure: compare the quiet-time histograms of the
 PR and `main`.
+
+### Lock and light commands
+
+Rows from ratgdo/esphome-ratgdo#1025. The fake has `set_light` for the light state and `send_byte` for a press at the
+wall panel (light 0x32 then 0x33, lock 0x34 then 0x35), but neither changes the other. The lock state is bit 3 of the
+0x3A answer (set means unlocked), which `set_light` overwrites. Add what the fake lacks: set the lock state, toggle
+the light or lock on a press, ignore the next press, and hold the line busy. Start each row from a known state that
+ratgdo already shows, and compare the state at the opener with the entity at the end.
+
+- Lock twice 100 ms apart: one press, ends locked. Before #1025 two presses, and it ended unlocked.
+- Lock, then Unlock 1 s later and 10 s later: two presses, ends unlocked.
+- Lock and Unlock in one script; Lock, then Unlock 300 ms later with the line busy for 2 s: no press.
+- Lock, Unlock, Lock 30 ms apart: one press, ends locked. On a free line the first press is already out after about
+  40 ms and the other two cancel; with the line busy for 1.5 s the one press goes out when it clears. Run both.
+- The opener ignores one press: the entity goes back by itself after about 6 s, and a later Lock works.
+- The wall panel changes the lock, also 1 s after ratgdo's own press: the entity follows.
+- Light and lock presses both go through `ButtonPresses`, but a light press is followed by two releases. Light On from off: one press,
+  ON at once. On, then Off 100 ms later: a second press 0.75 s after the first, ends off. The wall panel turns the
+  light on: the entity follows in about 1.4 s.
 
 ### Wall panels
 
 ratgdo looks for a wall panel for 35 s after boot. It counts one as found once it decodes the door or
 light state from the panel's polls, or hears a 0x31 while still looking; otherwise it emulates one
 (`No wall panel detected. Switching to emulation mode.`) and polls 38, 3A, 39 every 250 ms itself.
+While it emulates one, five polls it did not send within 3 s also count as a panel (`Wall panel
+detected`). Once a panel was seen, ratgdo emulates none until it restarts, not even after a Sync.
 Model a panel the way the issue logs show real ones, or the case tests something no install does.
 
 Presses go out in ratgdo's own poll slots (about 260 ms) when it emulates the panel, so on a real opener
@@ -235,7 +451,8 @@ state: on (0x5C) from boot, `set_light` (false) for the 0x58 light-off traffic #
 each answered as the opener answers. On from before ratgdo boots, ratgdo finds it from the decoded
 states. After a power cut an 889LM can take from 30 s to several minutes to boot (its battery charges
 first; ratgdo/esphome-ratgdo#235, #272, #311), so turning it on 40 s or more after ratgdo boots
-reproduces ratgdo emulating next to a live panel. The fake logs each of the panel's answered 0x38 polls
+tests the handover: ratgdo logs `Wall panel detected` and stops emulating within a few seconds (with
+`emulate_wall_panel: always` it goes on; with `never` it sent no polls before, and logs nothing). The fake logs each of the panel's answered 0x38 polls
 as `panel 0x38 -> door 0x05` as it sends them, so `secplus1_door.py` accepts them in place of ratgdo's
 own queries only when ratgdo also logged a decoded `Door state=`; the door scenarios then run with
 this panel on.
@@ -279,6 +496,9 @@ and the encoder path of the "door never left CLOSED" mark (ratgdo/esphome-ratgdo
 - **Check the line** after both boot: the fake answers ratgdo's boot queries (GET_STATUS, GET_OPENINGS,
   four GET_PAIRED_DEVICES), and no `RX decode failed`, `RX partial packet dropped`, `RX overflow` or
   `RX skipped` of 8 bytes or more appears.
+- **Without Wi-Fi**: on a bad link (a 278 ms ping, a Stop 11 s late) a timing run driven over the API is void.
+  Ping both boards first, and drive the encoder steps and the fake's reports from on-device scripts or over the
+  USB serial port, so that only ratgdo's own commands use the API.
 - **Run** `scripts/secplus2_encoder.py run DUT FAKE OUT calib c1 c2 ...`. It sets ratgdo's Log level to
   Verbose, decodes ratgdo's own `Encode` and `cmd=` lines inline (`=> TX rc=2181 DOOR OPEN press`,
   `=> RX STATUS door=STOPPED`), and prints a `VERDICT` line per case. The boot cases also need
@@ -286,7 +506,7 @@ and the encoder path of the "door never left CLOSED" mark (ratgdo/esphome-ratgdo
   the boot lines come before the API. `secplus2_encoder.py view OUT c4` prints one case's timeline,
   both sides decoded, with ratgdo's `[W]` and `[E]` lines. Run `calib` (or `calibrev`) first: the cases start from the learned closed end.
   For a control build from before #802 add `--old-firmware`, so `calib` accepts its save without the
-  direction bits.
+  direction bits. The run exits 0 only when it finished and every verdict is PASS.
 
 The fake's door, timed from captures of a real opener: a DOOR_ACTION release is answered 1.0 s later
 with OPENING (MOTOR_ON 0.9 s after it, then every 5 s) or CLOSING (MOTOR_ON 6.2 s after, then every
@@ -351,9 +571,8 @@ Bench facts learned:
   the Close ("Removing queued OPEN") and never sends OPEN. The driver marks such a try INVALID and retries.
 - The Encoder sensor publishes only on a change (nan after a boot); the driver steps out and back to read
   it.
-- The count is saved only when an end is learned or snapped, not after a stop mid travel: a reboot brings
-  back the last saved end, with no "moved while powered off" warning. So a boot off the bottom (`c8b`,
-  `boot<bits>c`) needs `set_saved_encoder`.
+- Which stops save the count: see "Saved settings and reboots". A boot off the bottom (`c8b`, `boot<bits>c`)
+  writes it with `set_saved_encoder`, so it is the same on both.
 - On encoder builds the cover's restored position does not set the closed mark, but a restored
   calibration with both ends and the direction known does (CLOSED_REPORTED); without one the mark starts
   LEFT after a boot.
@@ -392,7 +611,105 @@ Limits against a real opener:
 - The door's timings are fixed averages; a real opener varies its query answers by 0.1 to 0.6 s.
 - The driver injects the encoder steps, not the fake's door, so their timing against the opener's reports
   is scripted. No soft stop at the bottom unless the case adds one.
-- No wall panel, no light, motion or obstruction reports from the fake, no TTC, no learn or pairing.
+- No wall panel, no light, motion, battery or obstruction reports from the fake, no learn or pairing.
+
+### Lost reports
+
+A Security+ 2.0 opener sends a door state once as it changes, and then only about every 5 minutes. Real openers'
+reports do get lost. Lose one on purpose in any PR that touches the Security+ 2.0 door state:
+
+- Leave out one report per row: OPENING, CLOSING, the end, or the STOPPED. Use `set_auto(false)` and a `play`
+  without that state.
+- Cut the frame short instead, 13 of its 19 bytes, so that ratgdo starts to read a packet that never ends. The
+  fake needs an action of its own for this.
+- After every row compare the fake door's real position with the state and position ratgdo shows. "Half open but
+  shown CLOSED" is a check of its own.
+
+### Battery and beam reports
+
+Rows for BATTERY_STATUS (0x09d), OBST_1 (0x084) or a STATUS byte1 other than the fake's fixed 0x40 need an
+action of their own in the fake. The values and what ratgdo makes of them are in
+`BatteryState` (`ratgdo_state.h`) and above `beam_received_()` and `battery_received_()` (`secplus2_door.h`). Replay
+the order real openers send them in, not only the values:
+
+| Event | Packets, with the seconds after the first |
+|---|---|
+| Beam broken for about 1 s | OBST_1 byte2 08, OBST_2, STATUS still clear (byte1 0x60); as it clears OBST_1 00, OBST_2, STATUS 0x60 |
+| Beam held broken | OBST_1 08; TTC_STATE byte1 0e at 3.8; OBST_1 01 at 4.2; STATUS with bit 6 off at 4.4; OBST_1 00 as it clears |
+| Power cut, full battery (LiftMaster 8550) | STATUS byte1 0x70; BATTERY_STATUS byte1 05 at 0.17. No 04 was seen after it in this run; in an earlier one, with a battery not yet charged, 04 came at 2.4 and 03 (low) at 21 |
+| Power back (the same opener) | STATUS byte1 0x20; the battery report was lost, and the next one came 12 min 40 s later |
+
+STATUS byte1 bit 4 (0x10) was set on battery (0x70, 0x30) and clear on mains (0x60, 0x20) on the 8550. Lose
+the clearing OBST_1 in a row too.
+
+### Auto close (TTC) on the fake opener
+
+The fake runs auto close as the real opener in "Auto close (TTC) and wall controls" below does, timed
+from its captures. It is off at boot: ratgdo's TTC_SET_LIMIT (0x402) or the `set_ttc_limit` action sets
+the limit, and TTC_ACTION (0x408) 4 toggles hold, 5 turns it off. TTC_GET_LIMIT, TTC_GET_COUNTDOWN and
+TTC_GET_STATE are answered about 160 ms later; a TTC_GET_STATE from ratgdo is first passed on (sent
+back from the fake's id 20 ms later), as the real opener passes it on.
+
+- **Counting**: about 1 s before it reports OPEN, the fake sends TTC_COUNTDOWN with the limit, its own
+  TTC_GET_STATE 80 ms later and TTC_STATE Counting 75 ms after that, then a countdown every 63.5 s (the
+  opener's slow minute). A hold ended with the door open starts the same sequence.
+- **The check**: an answer is a TTC_STATE with byte1 0x01 from another id (`ttc: check answered`).
+  Unanswered, the fake checks again 10.6 s before zero. At zero it sends the countdown 0 twice, then
+  Closing alert and, 8.3 s later, Ready and the close; or, never answered, Disabled, and the door stays
+  open.
+- **Hold**: Holding while hold is on, Ready while idle, and Counting to Holding when hold turns on
+  during a count. A close started during a count ends it with Ready.
+- **Ending a count**: limit 0 (TTC_SET_LIMIT or the action) ends a count or closing alert with Disabled;
+  a new nonzero limit applies to the next count and leaves hold as it is. Any door press during the
+  closing alert (STOP, or an OPEN or CLOSE the door ignores, included) ends it with Ready, and the alert
+  closes only a door that is open and still. A STOP in the last second of an opening, after the count
+  started, ends it with Ready. A count's countdowns, checks and Counting still queued when it ends are
+  dropped (`ttc: event .. dropped: its count ended`); replies to ratgdo's queries are not. Releasing a
+  hold that is already off does nothing. The `set_ttc_limit` action reports TTC_LIMIT and the state after
+  it, as TTC_SET_LIMIT does.
+- **Knobs**: `TTC skip counting report` drops the Counting after the countdown (a lost report),
+  `TTC read-back reply state` answers ratgdo's next TTC_GET_STATE once with that state byte (10
+  Holding), `TTC check answer` (auto, answered, unanswered) overrides whether the check counts as
+  answered, and the `TTC drop next limit reply` button loses the next TTC_LIMIT once.
+
+## The TX pin at boot and restart
+
+What ratgdo's output does before its first packet, for changes to pin setup, the UART or `on_shutdown()`.
+A HIGH TX pulls the opener's line low. A spare ESP32 timestamps the edges in hardware (MCPWM capture; the
+pulse counter on the same pin proves none was lost) and can play the fake Security+ 2.0 opener too.
+
+- **Capture every case with a weak pull-up and again with a weak pull-down on TX.** A level that ignores
+  the pull is driven; one that follows it is floating. With one pull a floating pin looks like a driven
+  one: with the pull-down only, the float described below does not show at all.
+- **An ESP8266 as the recorder** needs one plain `IRAM_ATTR` function per pin, calling an `always_inline`
+  helper. A handler written as a C++ template ignores `IRAM_ATTR`, lands in flash and panics at the first
+  edge, which looks like a recorder that does not answer.
+- **Check the wiring by measurement**, driving each pin and reading the other end; labels misread by one
+  pin have the capture watching the wrong wire.
+- **Power-on, a software restart and the restart after an OTA are three cases.** Add
+  `templates/boot_proof.yaml` to prove that a power-on really cut the power and to count boots ("Power-on"
+  above, with its ESP32 limit), so an extra reset is not missed.
+- **Reference values** on a bare ESP8266 with TX on GPIO5: the preamble is 1.30 ms HIGH and a bit
+  104 µs. Before ratgdo/esphome-ratgdo#899 the early pin setup drove TX HIGH for 5.17 ms at every boot
+  of a v2.5 build; since #899 nothing drives it before the UART setup, about 80 ms after the clock starts.
+- **Before ratgdo/esphome-ratgdo#932 `on_shutdown()` made TX an input**, so from there to the next setup TX follows
+  the board. With a pull-up on GPIO5 it was HIGH for 0.19 to 0.23 s at a software restart and 8.0 s at the restart
+  after an OTA, when the ESP8266 copies the new image into place. With a pull-down it stayed LOW. Since #932 a
+  Security+ build holds TX low while it restarts.
+- **GPIO2 as TX** carries the ROM's boot text and is HIGH in the bootloader (about 7 s at an OTA) on every
+  build: describe that part, and judge the PR on the rest.
+- **A crash is a fourth case.** Before ratgdo/esphome-ratgdo#1020 an ESP32 held TX HIGH for 0.76 to 0.82 s after every
+  abort or watchdog reset: the reset clears the inversion in the UART but not the pin's route to it. Give the test build
+  serial commands for `abort()`, for a loop that hangs with interrupts on (task watchdog) and off (interrupt watchdog),
+  and for the same freeze right after a send. The restart and OTA cases above are the
+  controls; read `reset_reason=` from `boot_proof.yaml` after each run.
+- **Let the board run for 65 s before the first forced crash after an OTA, and for over 2 minutes before every eighth
+  crash.** Under 60 s a crash can bring the old image back. Ten crashes in a row without the longer wait can end in
+  safe mode, since the cleared boot count is saved up to 60 s after it is cleared (SKILL.md, "Invalid runs").
+- **Compare the edges with the pulse counter in every run.** An interrupt handler can miss a HIGH of a few microseconds
+  that the counter still counts. A recorder that logs each edge over serial also falls behind on Security+ 2.0 traffic:
+  count the edges it dropped, and call a time free of pulses only when both agree there.
+- Say which pin was captured. Another TX pin, or an ESP32, needs its own capture.
 
 ## Real opener cases (Security+ 2.0)
 
@@ -402,14 +719,36 @@ Limits against a real opener:
 - **Plan from the learned durations**: read `opening_duration` and `closing_duration` before a position
   case. They differ (a door that opens in 12 s can take 16 s to close).
 - **Leave it as found**: end at CLOSED and set the closing delay back to 0 if the case changed it.
+- **MOTOR_ON is optional**: not every opener sends it. Never make a row depend on it.
+- **Boot sync**: ratgdo syncs 1 s after boot, before the API connects, so the boot packets are not in
+  the API log. To see them, build a test-only copy with `SYNC_DELAY` in `ratgdo.cpp` at 20000 and change
+  nothing else. Two boot kinds occur on every build: the opener sends packets before the API connects
+  and the states are known at connect, or the opener is silent and the states fill in at the sync.
+  The first boot after an OTA may sync only TTC, because the other values are already known; restart
+  once more to see the full sync.
 - **Moves from another remote**: a door move with no ratgdo command came from another remote; say so
   rather than reading it as a ratgdo action.
 
+- **A forced crash** shows whether the line's level during a reset moves the door. Ask for it by name (SKILL.md, rule 1),
+  and try the build on a bench board first.
+  - Add one API action that calls `abort()`. The base yamls use the old `services:` key and ESPHome rejects `actions:`
+    next to it, so write it as `services:` too.
+  - Before each crash: 65 s of uptime (over 2 minutes before every eighth), the door still, the beam and the motion sensor clear, and the light off (a
+    light left on by the last run reads as an effect of this one).
+  - Read the door state and the openings counter before, after the reconnect and 35 s later.
+  - Use a plain restart of the same build as the control, and do as many crashes on `main`. Three runs are too few to
+    claim a side effect: the light was on after 2 of the first 3, but only 2 of 7 overall.
+  - Say before the run that the wall panel can end up unpaired, and have someone look at it afterwards: it was found
+    unpaired after 13 forced crashes, 7 of them on a build that held the line low for 0.8 s each time.
+  - One opener that does not move says nothing about other openers or the other protocol.
 - **Door timers (closing delay, query status)**: open and close from Home Assistant and read CLOSED /
   OPEN timing from the cover state; with the operator, a wall button reversal mid close.
 - **Entities and buttons**: `snapshot.py` before and after, diff the files; press each new button and
   read the state it changes (light, lock, toggle door). Learn mode only with the operator's yes.
 - **Log level select**: traces appear only at Verbose, the select comes back as Normal after a reboot.
+- **Decoding packets**: the `Received packet: [...]` lines are in the log at Normal too. `decode_wireline` in the
+  secplus library's Python module takes those bytes, and `Secplus2::decode_packet_()` shows where the command and
+  the data bytes are.
 - **Flash and RAM**: the size lines of both compiles, plus free heap from the debug sensors over the same
   idle minutes; skip the heap part for changes that cannot allocate.
 - **People at the door**: beam, wall button and motion cases need someone there; never move a door while
@@ -436,7 +775,8 @@ Seen on real Security+ 2.0 openers:
   opener answers 0x09 Disabled. A set from Disabled turns it on again.
 - **Wall controls on the bus**: each sends from its own fixed id family (three prefixes, like the
   opener's 0x20 / 0x22 / 0x24; some answer from another family). Reflashing the ratgdo can leave the
-  wall control unpaired (offline; on a v2.0 board the D4 pin glitches at boot, fixed in hardware on v2.5):
+  wall control unpaired (offline; on a v2.0 board the D4 pin glitches at boot, fixed in hardware on v2.5;
+  see "Wall controls across restarts"):
   after any flash on an install with one, check that packets from a fixed id other than the opener's
   still appear before reading TTC results. Some wall controls cannot be unpaired by hand, so the
   no-wall-control path can only be tested when a flash happens to drop it: check the bus for the wall
@@ -452,6 +792,21 @@ Seen on real Security+ 2.0 openers:
   - test a countdown that arrives while Ready or Holding (counting should start);
   - test a reboot while Holding: the boot sync should read Holding back, with no Counting until the
     hold is released.
+
+### Wall controls across restarts
+
+Does a build make a paired wall control drop off? Someone has to watch its light, so plan their time:
+
+- Have both images built and checked first, and start with the wall control paired and lit.
+- Restart once, then ask what they saw before the next one: light stayed on, blinked and came back, or
+  needs pairing again. The light can come back and the pairing still be lost, so wait about 20 s.
+  The log agrees or not: packets from the wall control's own id after the restart.
+- Count drops per build out of the restarts that began with it paired. A flash made while it is already
+  unpaired does not count; flash the other build then, and it only has to be paired once.
+- An OTA reboot and a restart from the button are different cases (see "The TX pin at boot and
+  restart"). Count them apart.
+- A drop can happen on either build, so a few restarts each decide nothing. Two of two against one of
+  three is UNCLEAR. If the person has to stop, report the counts and stop there.
 
 ### Vehicle distance sensor
 

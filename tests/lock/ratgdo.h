@@ -5,18 +5,18 @@
 namespace esphome::ratgdo {
 
 struct RATGDOComponent {
-    int locks { 0 };
-    int unlocks { 0 };
-    void lock() { this->locks++; }
-    void unlock() { this->unlocks++; }
+  int locks{0};
+  int unlocks{0};
+  void lock() { this->locks++; }
+  void unlock() { this->unlocks++; }
 };
 
 class RATGDOClient {
-public:
-    void set_parent(RATGDOComponent* parent) { this->parent_ = parent; }
+ public:
+  void set_parent(RATGDOComponent *parent) { this->parent_ = parent; }
 
-protected:
-    RATGDOComponent* parent_ { nullptr };
+ protected:
+  RATGDOComponent *parent_{nullptr};
 };
 
-} // namespace esphome::ratgdo
+}  // namespace esphome::ratgdo

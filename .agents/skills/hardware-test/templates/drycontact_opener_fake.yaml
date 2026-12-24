@@ -1,0 +1,101 @@
+# Test-only single-button opener on the board itself, for a dry contact build (v25iboard_drycontact on a
+# D1 mini, v32board_drycontact on an ESP32): drycontact_opener_fake.h reads ratgdo's button output every
+# 10 ms, moves a 12 s model door that slows near each end, drives the limit inputs and pulses the
+# obstruction input at 16 per 50 ms check. No wiring or second board. Never add this to a build for a
+# board on a real opener.
+#
+# For a dry contact + encoder build add the fake encoder and set `fk::g_enc_burst = fake_encoder_burst;` in
+# on_boot before `fk::door_init()` (the limit pins are the encoder pins on a D1 mini): the model then drives
+# the encoder instead of the limits. On a D1 mini that is fake_encoder.yaml
+# (Arduino). On an ESP32 (ESP-IDF) use fake_encoder_esp32.yaml instead, and set FAKE_ENC_A / FAKE_ENC_B in
+# fake_encoder_esp32.h to the build's encoder pins: it defaults to GPIO18/19, while
+# v32board_drycontact_enc reads GPIO13/14. For an opener
+# with separate Open and Close inputs (discrete_controls "true") set `fk::g_discrete = true;`.
+#
+# Rows run from an on-device script, so their timing does not depend on Wi-Fi. "Run example rows" starts
+# the sample below; copy it and write the rows a PR needs. Read the result from the "[fk" lines.
+esphome:
+  includes:
+    - drycontact_opener_fake.h
+  on_boot: # a list: two packages with a plain mapping here would merge into one automation
+    - priority: -100
+      then:
+        - lambda: |-
+            // _enc build: fk::g_enc_burst = fake_encoder_burst; here, before door_init()
+            fk::door_init(1000);
+            fk::beam_rate(16, "steady16");
+
+interval:
+  - interval: 10ms
+    then:
+      - lambda: fk::tick(id(${id_prefix}_garage_door));
+  # ratgdo's position estimate next to the model's real position
+  - interval: 50ms
+    then:
+      - lambda: |-
+          static float lastp = -1;
+          static int lop = -1;
+          auto *c = id(${id_prefix}_garage_door);
+          if (fabsf(c->position - lastp) >= 0.01f || (int) c->current_operation != lop) {
+            lastp = c->position;
+            lop = (int) c->current_operation;
+            ESP_LOGI("fk", "[%u] CPOS ratgdo=%.3f op=%d fake=%.0f", millis(), c->position, lop, fk::g_pos);
+          }
+
+binary_sensor:
+  - id: !extend ${id_prefix}_obstruction
+    on_state:
+      - lambda: 'ESP_LOGI("fk", "[%u] OBSTRUCTION %s", millis(), x ? "ON" : "OFF");'
+
+button:
+  - platform: template
+    name: "Run example rows"
+    on_press:
+      - script.execute: fk_example_rows
+
+script:
+  # back to an end by moving the model door directly (no ratgdo command), then wait for ratgdo to agree
+  - id: fk_reset_open
+    then:
+      - lambda: 'if (fk::g_pos < 1000) fk::set_dir(1, "bench reset to OPEN");'
+      - wait_until:
+          condition:
+            lambda: 'return fk::g_pos >= 1000 && id(${id_prefix}_garage_door).current_operation == COVER_OPERATION_IDLE && id(${id_prefix}_garage_door).position == 1.0f;'
+          timeout: 40s
+      - delay: 4s
+  - id: fk_example_rows
+    mode: single
+    then:
+      - lambda: 'fk::mark("START");'
+      # durations are learned only from a full move between the ends with no stop on the way; on an
+      # encoder build from an erased flash the first close has no start end, so Z3 (a full close from
+      # OPEN after a full open) is the row that learns the closing duration
+      - lambda: 'fk::mark("Z1 Close full travel");'
+      - cover.close: ${id_prefix}_garage_door
+      - delay: 18s
+      - lambda: 'fk::mark("Z2 Open full travel");'
+      - cover.open: ${id_prefix}_garage_door
+      - delay: 18s
+      - lambda: 'fk::mark("Z3 Close full travel from OPEN");'
+      - cover.close: ${id_prefix}_garage_door
+      - delay: 18s
+      - lambda: 'fk::mark("Z4 Open full travel");'
+      - cover.open: ${id_prefix}_garage_door
+      - delay: 18s
+      - lambda: 'fk::mark("Z5 Close, Stop at +5 s");'
+      - cover.close: ${id_prefix}_garage_door
+      - delay: 5s
+      - cover.stop: ${id_prefix}_garage_door
+      - delay: 4s
+      - script.execute: fk_reset_open
+      - script.wait: fk_reset_open
+      - lambda: 'fk::mark("Z6 Close, beam blocked 500 ms at +5 s, the opener reverses by itself");'
+      - cover.close: ${id_prefix}_garage_door
+      - delay: 5s
+      - lambda: |-
+          fk::beam_set(1, 0, "blocked");
+          if (fk::g_dir < 0) fk::set_dir(1, "opener reverses on the beam break");
+      - delay: 500ms
+      - lambda: 'fk::beam_rate(16, "steady16");'
+      - delay: 20s
+      - lambda: 'fk::mark("DONE");'

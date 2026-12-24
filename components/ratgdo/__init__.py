@@ -1,26 +1,33 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 import logging
+from pathlib import Path
 
-from esphome import automation, pins
+from esphome import automation, git, pins
 import esphome.codegen as cg
 from esphome.components import binary_sensor, sensor, uart
 import esphome.config_validation as cv
 from esphome.const import (
     CONF_ALLOW_OTHER_USES,
+    CONF_ESPHOME,
+    CONF_FRAMEWORK,
     CONF_ID,
     CONF_INVERTED,
     CONF_MODE,
+    CONF_NAME,
     CONF_NUMBER,
+    CONF_ON_UPDATE,
     CONF_PLATFORM,
+    CONF_PROJECT,
+    CONF_PROTOCOL,
     CONF_PULLUP,
     CONF_RX_PIN,
-    CONF_TRIGGER_ID,
     CONF_TX_PIN,
     CONF_TYPE,
     CONF_UART_ID,
+    CONF_VERSION,
 )
-from esphome.core import CORE
+from esphome.core import CORE, core_data_accessor
 from esphome.coroutine import CoroPriority, coroutine_with_priority
 import esphome.final_validate as fv
 from esphome.types import ConfigType
@@ -39,69 +46,20 @@ RATGDO = ratgdo_ns.class_("RATGDOComponent", cg.Component)
 
 @dataclass
 class RATGDOData:
-    """Per-run state: observable subscriber counts and used entity types."""
+    """Per-run state: door_state's subscriber count, observed values and used entity types."""
 
     door_state: int = 0
-    door_action_delayed: int = 0
-    manually_operated: int = 0
-    distance: int = 0
     distance_enabled: bool = False
-    vehicle_detected: int = 0
-    vehicle_arriving: int = 0
-    vehicle_leaving: int = 0
-    # Counted observables a generated hub function subscribes to (one slot, however many entities)
-    published: set[str] = field(default_factory=set)
     observed: set[str] = field(default_factory=set)
     used_types: dict[str, set[str]] = field(default_factory=dict)
 
 
-def _get_data() -> RATGDOData:
-    if DOMAIN not in CORE.data:
-        CORE.data[DOMAIN] = RATGDOData()
-    return CORE.data[DOMAIN]
+_get_data = core_data_accessor(DOMAIN, RATGDOData)
 
 
-# Counted observables (observable<T, N>) and the define that sizes each. N is one slot for the
-# generated hub function when any entity adds to it (use_publisher()), plus one per hand-written
-# C++ subscriber (subscribe_<name>()).
-COUNTED_OBSERVABLES = {
-    "door_state": "RATGDO_MAX_DOOR_STATE_SUBSCRIBERS",
-    "door_action_delayed": "RATGDO_MAX_DOOR_ACTION_DELAYED_SUBSCRIBERS",
-    "manually_operated": "RATGDO_MAX_MANUALLY_OPERATED_SUBSCRIBERS",
-    "distance": "RATGDO_MAX_DISTANCE_SUBSCRIBERS",
-    "vehicle_detected": "RATGDO_MAX_VEHICLE_DETECTED_SUBSCRIBERS",
-    "vehicle_arriving": "RATGDO_MAX_VEHICLE_ARRIVING_SUBSCRIBERS",
-    "vehicle_leaving": "RATGDO_MAX_VEHICLE_LEAVING_SUBSCRIBERS",
-}
-
-
-def use_publisher(name: str) -> None:
-    """Reserve the slot of the generated hub function that feeds entities from ``name``."""
-    assert name in COUNTED_OBSERVABLES, name
-    _get_data().published.add(name)
-
-
-def subscriber_count(name: str) -> int:
-    """The slots observable ``name`` needs: its hub function, if used, plus direct subscribers."""
-    data = _get_data()
-    return int(name in data.published) + getattr(data, name)
-
-
-# One per hand-written C++ subscribe_*() call; entities fed by a hub function call use_publisher()
+# One per hand-written C++ subscribe_door_state() call
 def subscribe_door_state() -> None:
     _get_data().door_state += 1
-
-
-def subscribe_door_action_delayed() -> None:
-    _get_data().door_action_delayed += 1
-
-
-def subscribe_manually_operated() -> None:
-    _get_data().manually_operated += 1
-
-
-def subscribe_distance() -> None:
-    _get_data().distance += 1
 
 
 def enable_distance() -> None:
@@ -112,17 +70,10 @@ def is_distance_enabled() -> bool:
     return _get_data().distance_enabled
 
 
-def subscribe_vehicle_detected() -> None:
-    _get_data().vehicle_detected += 1
-
-
-def subscribe_vehicle_arriving() -> None:
-    _get_data().vehicle_arriving += 1
-
-
-def subscribe_vehicle_leaving() -> None:
-    _get_data().vehicle_leaving += 1
-
+# Security+ 2.0: the opener's auto close time, a sensor and a select type
+CONF_TTC_LIMIT = "ttc_limit"
+# The select's times in minutes, Off first; the C++ table is generated from it
+TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
 
 # The hub state each published sensor type subscribes to
 OBSERVED_BY_TYPE = {
@@ -132,9 +83,10 @@ OBSERVED_BY_TYPE = {
     "paired_devices_keypads": "paired_keypads",
     "paired_devices_wall_controls": "paired_wall_controls",
     "paired_devices_accessories": "paired_accessories",
+    CONF_TTC_LIMIT: "ttc_limit",
 }
 
-# Hub single_observables that only reserve a subscriber slot when an entity subscribes; each
+# Hub SingleObservables that only reserve a subscriber slot when an entity subscribes; each
 # gets a RATGDO_<NAME>_OBSERVED define, set by observe() from the platform that subscribes
 OPTIONAL_OBSERVABLES = (
     *OBSERVED_BY_TYPE.values(),
@@ -146,19 +98,32 @@ OPTIONAL_OBSERVABLES = (
     "motion_state",
     "learn_state",
     "ttc_state",
+    "ttc_countdown",
+    "battery_state",
+    "door_action_delayed",
+    "manually_operated",
+    "distance",
+    "vehicle_detected",
+    "vehicle_arriving",
+    "vehicle_leaving",
+    "sync_failed",
 )
 
 
 def observe(name: str) -> None:
-    """Mark an optional single_observable as subscribed."""
+    """Mark an optional SingleObservable as subscribed."""
     assert name in OPTIONAL_OBSERVABLES, name
     _get_data().observed.add(name)
 
 
-# The TTC state text sensor and the hold switch both add to this one generated function, so
-# ttc_state needs a single subscriber slot. Security+ 2.0 only.
+# Shared by every entity that shows ttc_state, so it needs one subscriber slot. Security+ 2.0 only.
 TtcState = ratgdo_ns.enum("TtcState", is_class=True)
 TTC_STATE_PUBLISHER = cg.HubFunction("ttc_state", cg.void, [(TtcState, "state")])
+# The same for ttc_limit and ttc_countdown
+TTC_LIMIT_PUBLISHER = cg.HubFunction("ttc_limit", cg.void, [(cg.uint16, "value")])
+TTC_COUNTDOWN_PUBLISHER = cg.HubFunction(
+    "ttc_countdown", cg.void, [(cg.uint16, "value")]
+)
 
 
 # The vehicle_arriving binary sensor, the LED switch and the beeper output all add to this one
@@ -215,15 +180,12 @@ def unique_type_validator(
 
 @coroutine_with_priority(CoroPriority.FINAL)
 async def _emit_subscriber_defines():
-    """Emit observable subscriber count defines after all children have registered."""
+    """Emit door_state's subscriber count and which observables have one, once all children registered."""
     data = _get_data()
-    for name, define in COUNTED_OBSERVABLES.items():
-        cg.add_define(define, subscriber_count(name))
+    cg.add_define("RATGDO_MAX_DOOR_STATE_SUBSCRIBERS", data.door_state)
     for name in OPTIONAL_OBSERVABLES:
         cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", int(name in data.observed))
 
-
-SyncFailed = ratgdo_ns.class_("SyncFailed", automation.Trigger.template())
 
 CONF_OUTPUT_GDO = "output_gdo_pin"
 DEFAULT_OUTPUT_GDO = (
@@ -326,17 +288,15 @@ CONF_RATGDO_ID = "ratgdo_id"
 
 CONF_ON_SYNC_FAILED = "on_sync_failed"
 
-CONF_PROTOCOL = "protocol"
-
 PROTOCOL_SECPLUSV1 = "secplusv1"
 PROTOCOL_SECPLUSV2 = "secplusv2"
 PROTOCOL_DRYCONTACT = "drycontact"
 SUPPORTED_PROTOCOLS = [PROTOCOL_SECPLUSV1, PROTOCOL_SECPLUSV2, PROTOCOL_DRYCONTACT]
 
 _PROTOCOL_SOURCE_FILES = {
-    PROTOCOL_SECPLUSV1: "secplus1.cpp",
-    PROTOCOL_SECPLUSV2: "secplus2.cpp",
-    PROTOCOL_DRYCONTACT: "dry_contact.cpp",
+    PROTOCOL_SECPLUSV1: ("secplus1.cpp",),
+    PROTOCOL_SECPLUSV2: ("secplus2.cpp", "ttc_limit_options.cpp"),
+    PROTOCOL_DRYCONTACT: ("dry_contact.cpp",),
 }
 
 
@@ -345,12 +305,25 @@ def FILTER_SOURCE_FILES() -> list[str]:
     selected = CORE.config.get(DOMAIN, {}).get(CONF_PROTOCOL, PROTOCOL_SECPLUSV2)
     excluded = [
         source
-        for protocol, source in _PROTOCOL_SOURCE_FILES.items()
+        for protocol, sources in _PROTOCOL_SOURCE_FILES.items()
         if protocol != selected
+        for source in sources
     ]
     if not CORE.is_esp32:
         excluded.append("ratgdo_uart_esp32.cpp")
+    # The encoder sensor sets RATGDO_USE_ENCODER, with or without encoder_sensor on the hub
+    if CONF_ENCODER not in configured_types("sensor"):
+        excluded.append("encoder_input.cpp")
     return excluded
+
+
+def configured_types(domain: str) -> set[str]:
+    """The types of the ratgdo entities of this domain (text_sensor, select, ...) in the config."""
+    return {
+        entity[CONF_TYPE]
+        for entity in CORE.config.get(domain, [])
+        if entity.get(CONF_PLATFORM) == DOMAIN and CONF_TYPE in entity
+    }
 
 
 CONF_DRY_CONTACT_OPEN_SENSOR = "dry_contact_open_sensor"
@@ -358,8 +331,45 @@ CONF_DRY_CONTACT_CLOSE_SENSOR = "dry_contact_close_sensor"
 CONF_DRY_CONTACT_SENSOR_GROUP = "dry_contact_sensor_group"
 CONF_ENCODER_PIN_A = "encoder_pin_a"
 CONF_ENCODER_PIN_B = "encoder_pin_b"
+CONF_ENCODER = "encoder"  # the ratgdo sensor type
 CONF_ENCODER_SENSOR = "encoder_sensor"
+CONF_EMULATE_WALL_PANEL = "emulate_wall_panel"
+# Remove after December 2027, with the force_emulate note in the README.
 CONF_FORCE_EMULATE = "force_emulate"
+
+EMULATE_AUTO = "auto"  # if no wall panel is found after boot
+EMULATE_ALWAYS = "always"
+EMULATE_NEVER = "never"
+EMULATE_DEFINES = {
+    EMULATE_ALWAYS: "RATGDO_FORCE_WALL_PANEL_EMULATION",
+    EMULATE_NEVER: "RATGDO_NO_WALL_PANEL_EMULATION",
+}
+validate_emulate_wall_panel = cv.one_of(EMULATE_AUTO, *EMULATE_DEFINES, lower=True)
+
+
+def translate_force_emulate(config: ConfigType) -> ConfigType:
+    """Apply the deprecated force_emulate option as emulate_wall_panel."""
+    if CONF_FORCE_EMULATE not in config:
+        return config
+    config = config.copy()
+    if not cv.boolean(config.pop(CONF_FORCE_EMULATE)):
+        advice = "remove it"
+    elif (
+        validate_emulate_wall_panel(config.get(CONF_EMULATE_WALL_PANEL, EMULATE_ALWAYS))
+        == EMULATE_ALWAYS
+    ):
+        config[CONF_EMULATE_WALL_PANEL] = EMULATE_ALWAYS
+        advice = f"use {CONF_EMULATE_WALL_PANEL}: {EMULATE_ALWAYS} instead"
+    else:
+        raise cv.Invalid(
+            f"{CONF_FORCE_EMULATE} contradicts {CONF_EMULATE_WALL_PANEL}; remove it"
+        )
+    _LOGGER.warning(
+        "%s is deprecated and works until the end of 2027; %s",
+        CONF_FORCE_EMULATE,
+        advice,
+    )
+    return config
 
 
 def validate_protocol(config):
@@ -369,10 +379,12 @@ def validate_protocol(config):
     has_encoder = CONF_ENCODER_SENSOR in config
 
     if (
-        config.get(CONF_FORCE_EMULATE)
+        config[CONF_EMULATE_WALL_PANEL] != EMULATE_AUTO
         and config.get(CONF_PROTOCOL) != PROTOCOL_SECPLUSV1
     ):
-        raise cv.Invalid("force_emulate is only valid with protocol secplusv1")
+        raise cv.Invalid(
+            f"{CONF_EMULATE_WALL_PANEL} is only valid with protocol secplusv1"
+        )
 
     if is_dry:
         has_limits = has_open and has_close
@@ -443,7 +455,46 @@ def validate_uart(config):
     return config
 
 
+# The project versions in the board YAMLs: the board's version, not the firmware's
+BOARD_VERSIONS = {"2.0", "2.5", "2.5i", "32.0", "32disco"}
+
+
+def source_commit(repo: Path) -> str | None:
+    """Return the commit of the ratgdo checkout this component is in, None if it is in none."""
+    try:
+        remote = git.run_git_command(["git", "remote", "get-url", "origin"], cwd=repo)
+        if not remote.removesuffix(".git").endswith("/esphome-ratgdo"):
+            return None  # copied into another repository, whose commit says nothing
+        return git.run_git_command(["git", "rev-parse", "--short=8", "HEAD"], cwd=repo)
+    except git.GitException as err:
+        _LOGGER.debug("No ratgdo commit: %s", err)
+        return None
+
+
+def set_project_version(repo: Path) -> None:
+    """Report the commit as the project version when it is only the board's version.
+
+    The web installer's firmware has its release number there already (set_release_version.py),
+    and a version someone chose stays. So does one that ESPHome compares by order, which commits
+    lack: for on_update and for the ESP32's OTA downgrade protection.
+    """
+    full_config = fv.full_config.get()
+    project = full_config.get(CONF_ESPHOME, {}).get(CONF_PROJECT)
+    framework = full_config.get("esp32", {}).get(CONF_FRAMEWORK, {})
+    if (
+        not project
+        or not project[CONF_NAME].startswith("ratgdo.")
+        or project[CONF_VERSION] not in BOARD_VERSIONS
+        or CONF_ON_UPDATE in project
+        or framework.get("advanced", {}).get("enable_ota_downgrade_protection")
+    ):
+        return
+    if commit := source_commit(repo):
+        project[CONF_VERSION] = commit
+
+
 def _final_validate(config):
+    set_project_version(Path(__file__).resolve().parents[2])
     if CONF_UART_ID not in config:
         return
     baud_rate, parity = _UART_SETTINGS[config[CONF_PROTOCOL]]
@@ -477,6 +528,7 @@ FINAL_VALIDATE_SCHEMA = _final_validate
 CONFIG_SCHEMA = cv.All(
     cv.require_esphome_version(2026, 12, 0),
     translate_obst_sleep_low,
+    translate_force_emulate,
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(RATGDO),
@@ -494,15 +546,13 @@ CONFIG_SCHEMA = cv.All(
             # The opener has separate Open and Close terminals wired to the discrete outputs
             # (three-button control); otherwise OPEN and CLOSE are a press of the one button
             cv.Optional(CONF_DISCRETE_CONTROLS, default=False): cv.boolean,
-            cv.Optional(CONF_ON_SYNC_FAILED): automation.validate_automation(
-                {
-                    cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(SyncFailed),
-                }
-            ),
+            cv.Optional(CONF_ON_SYNC_FAILED): automation.validate_automation(),
             cv.Optional(CONF_PROTOCOL, default=PROTOCOL_SECPLUSV2): cv.All(
                 vol.In(SUPPORTED_PROTOCOLS)
             ),
-            cv.Optional(CONF_FORCE_EMULATE, default=False): cv.boolean,
+            cv.Optional(
+                CONF_EMULATE_WALL_PANEL, default=EMULATE_AUTO
+            ): validate_emulate_wall_panel,
             # cv.Inclusive(CONF_DRY_CONTACT_OPEN_SENSOR,CONF_DRY_CONTACT_SENSOR_GROUP): cv.use_id(binary_sensor.BinarySensor),
             # cv.Inclusive(CONF_DRY_CONTACT_CLOSE_SENSOR,CONF_DRY_CONTACT_SENSOR_GROUP): cv.use_id(binary_sensor.BinarySensor),
             cv.Optional(CONF_DRY_CONTACT_OPEN_SENSOR): cv.use_id(
@@ -527,24 +577,11 @@ def validate_hub_has_encoder(config: ConfigType, entity: str) -> None:
 
     For final validation of a child entity that needs the encoder code compiled in.
     """
-    ratgdo_id = config.get(CONF_RATGDO_ID)
-    try:
-        ratgdo_configs = fv.full_config.get().get(DOMAIN, [])
-    except LookupError as err:
+    hub = fv.get_declaring_config(config[CONF_RATGDO_ID])
+    if CONF_ENCODER_SENSOR not in hub:
         raise cv.Invalid(
-            "Internal error: full_config contextvar is unavailable. "
-            f"Cannot validate the {entity} without access to the full configuration."
-        ) from err
-    if isinstance(ratgdo_configs, dict):
-        ratgdo_configs = [ratgdo_configs]
-    for cfg in ratgdo_configs:
-        if cfg.get(CONF_ID) == ratgdo_id:
-            if CONF_ENCODER_SENSOR in cfg or CONF_ENCODER_PIN_A in cfg:
-                return
-            raise cv.Invalid(
-                f"The {entity} requires an encoder to be configured on the main ratgdo component."
-            )
-    raise cv.Invalid(f"ratgdo component '{ratgdo_id}' not found in configuration.")
+            f"The {entity} requires an encoder to be configured on the main ratgdo component."
+        )
 
 
 def validate_hub_is_secplusv2(config: ConfigType, entity: str) -> None:
@@ -599,40 +636,29 @@ async def register_ratgdo_child(var, config):
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
-    pin = await cg.gpio_pin_expression(config[CONF_OUTPUT_GDO])
-    cg.add(var.set_output_gdo_pin(pin))
-    pin = await cg.gpio_pin_expression(config[CONF_INPUT_GDO])
-    cg.add(var.set_input_gdo_pin(pin))
-    if config.get(CONF_INPUT_OBST):
-        pin = await cg.gpio_pin_expression(config[CONF_INPUT_OBST])
-        cg.add(var.set_input_obst_pin(pin))
-
-    if config.get(CONF_DRY_CONTACT_OPEN_SENSOR):
-        dry_contact_open_sensor = await cg.get_variable(
-            config[CONF_DRY_CONTACT_OPEN_SENSOR]
-        )
-        cg.add(var.set_dry_contact_open_sensor(dry_contact_open_sensor))
-
-    if config.get(CONF_DRY_CONTACT_CLOSE_SENSOR):
-        dry_contact_close_sensor = await cg.get_variable(
-            config[CONF_DRY_CONTACT_CLOSE_SENSOR]
-        )
-        cg.add(var.set_dry_contact_close_sensor(dry_contact_close_sensor))
-
-    if config.get(CONF_ENCODER_SENSOR):
-        encoder_sensor = await cg.get_variable(config[CONF_ENCODER_SENSOR])
-        cg.add(var.set_encoder_sensor(encoder_sensor))
-
-    if config.get(CONF_ENCODER_PIN_A):
-        pin = await cg.gpio_pin_expression(config[CONF_ENCODER_PIN_A])
-        cg.add(var.set_encoder_pin_a(pin))
-    if config.get(CONF_ENCODER_PIN_B):
-        pin = await cg.gpio_pin_expression(config[CONF_ENCODER_PIN_B])
-        cg.add(var.set_encoder_pin_b(pin))
+    await cg.add_pin(var.set_output_gdo_pin, config[CONF_OUTPUT_GDO])
+    await cg.add_pin(var.set_input_gdo_pin, config[CONF_INPUT_GDO])
+    await cg.add_pin(var.set_input_obst_pin, config[CONF_INPUT_OBST])
+    await cg.add_variable(
+        var.set_dry_contact_open_sensor, config.get(CONF_DRY_CONTACT_OPEN_SENSOR)
+    )
+    await cg.add_variable(
+        var.set_dry_contact_close_sensor, config.get(CONF_DRY_CONTACT_CLOSE_SENSOR)
+    )
+    # Loads nothing: the encoder sensor's setup() does (setup_encoder_sensor())
+    await cg.add_variable(var.set_encoder_sensor, config.get(CONF_ENCODER_SENSOR))
+    await cg.add_pin(var.set_encoder_pin_a, config.get(CONF_ENCODER_PIN_A))
+    await cg.add_pin(var.set_encoder_pin_b, config.get(CONF_ENCODER_PIN_B))
 
     for conf in config.get(CONF_ON_SYNC_FAILED, []):
-        trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
-        await automation.build_automation(trigger, [], conf)
+        observe("sync_failed")
+        await automation.build_callback_automation(
+            var,
+            "subscribe_sync_failed",
+            [],
+            conf,
+            forwarder=automation.TriggerOnTrueForwarder,
+        )
 
     if CORE.is_esp32 and not CORE.using_arduino:
         from esphome.components import esp32
@@ -649,8 +675,7 @@ async def to_code(config):
             repository="https://github.com/ratgdo/secplus#f98c3220356c27717a25102c0b35815ebbd26ccc",
             version=None,
         )
-    if (uart_id := config.get(CONF_UART_ID)) is not None:
-        cg.add(var.set_uart(await cg.get_variable(uart_id)))
+    if await cg.add_variable(var.set_uart, config.get(CONF_UART_ID)) is not None:
         # The Security+ 2.0 preamble holds TX at the break level
         uart.request_tx_break()
 
@@ -658,28 +683,28 @@ async def to_code(config):
         cg.add_build_flag("-DPROTOCOL_SECPLUSV1")
     elif config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV2:
         cg.add_build_flag("-DPROTOCOL_SECPLUSV2")
+        # The auto close time select's times, for ttc_limit_option_seconds()
+        cg.add_define(
+            "RATGDO_TTC_LIMIT_MINUTES", cg.ArrayInitializer(*TTC_LIMIT_MINUTES)
+        )
+        cg.add_define("RATGDO_TTC_LIMIT_OPTION_COUNT", len(TTC_LIMIT_MINUTES))
     elif config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
         cg.add_build_flag("-DPROTOCOL_DRYCONTACT")
 
-    if config[CONF_FORCE_EMULATE]:
-        cg.add_define("RATGDO_FORCE_WALL_PANEL_EMULATION")
-
-    # RATGDOComponent::setup() subscribes to door_state
-    subscribe_door_state()
+    if define := EMULATE_DEFINES.get(config[CONF_EMULATE_WALL_PANEL]):
+        cg.add_define(define)
 
     # The one place the vehicle sensor code is compiled in; the LED switch and the beeper check
     # the same has_vehicle_sensors() before they add to vehicle_arriving
     if has_vehicle_sensors():
         cg.add_define("RATGDO_USE_VEHICLE_SENSORS")
+        # RATGDOComponent::setup() subscribes to door_state for them
+        subscribe_door_state()
 
     # Emit observable subscriber count defines after all children register
     CORE.add_job(_emit_subscriber_defines)
 
-    if config.get(CONF_DISCRETE_OPEN_PIN):
-        pin = await cg.gpio_pin_expression(config[CONF_DISCRETE_OPEN_PIN])
-        cg.add(var.set_discrete_open_pin(pin))
-    if config.get(CONF_DISCRETE_CLOSE_PIN):
-        pin = await cg.gpio_pin_expression(config[CONF_DISCRETE_CLOSE_PIN])
-        cg.add(var.set_discrete_close_pin(pin))
+    await cg.add_pin(var.set_discrete_open_pin, config.get(CONF_DISCRETE_OPEN_PIN))
+    await cg.add_pin(var.set_discrete_close_pin, config.get(CONF_DISCRETE_CLOSE_PIN))
     if config[CONF_DISCRETE_CONTROLS]:
         cg.add(var.set_discrete_controls(True))

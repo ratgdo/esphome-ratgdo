@@ -1,0 +1,59 @@
+#pragma once
+
+// The encoder direction hooks of SecplusSharedHooks (secplus_door.h): the direction both Security+
+// protocols learn from the opener's reports. Compiled once, with DoorControl's
+// definitions, by door_control.cpp, which defines RATGDO_SECPLUS_DOOR_IMPL and supplies TAG (the guard keeps
+// them out of ESPHome's main.cpp). Door is the RATGDOComponent the door belongs to (the tests'
+// FakeHost), reached as SecplusSharedHooks is its friend.
+
+#ifdef RATGDO_SECPLUS_DOOR_IMPL
+
+#include "secplus_door.h"
+
+namespace esphome::ratgdo {
+
+template<typename Door> void SecplusSharedHooks::door_state_changing(Door &door, DoorState state, uint32_t now) {
+#ifdef RATGDO_USE_ENCODER  // EncoderTracker is declared on encoder builds only
+  if (door.encoder_sensor_ != nullptr) {
+    if (state_moving(state)) {
+      // Only a direction from this move counts (encoder_direction_reported()). The opener can report
+      // a move before its first step, and the direction latched is then the last move's: the one
+      // it reversed, or the one that brought the door to rest, as the stopped watchdog can wait
+      // longer than the pause before the next move
+      if (door.encoder_.direction_new(now)) {
+        bool enc_is_opening = door.encoder_.opening();
+        bool proto_is_opening = (state == DoorState::OPENING);
+        if (enc_is_opening != proto_is_opening) {
+          door.encoder_.set_reversed(!door.encoder_.reversed());
+          ESP_LOGI(TAG, "Auto-calibrated encoder direction: reverse_encoder=%d", door.encoder_.reversed());
+
+          if (door.encoder_door_state_ == DoorState::OPENING) {
+            door.encoder_door_state_ = DoorState::CLOSING;
+          } else if (door.encoder_door_state_ == DoorState::CLOSING) {
+            door.encoder_door_state_ = DoorState::OPENING;
+          }
+        }
+        decltype(door.protocol_)::encoder_direction_learned(door, enc_is_opening != proto_is_opening);
+      }
+    }
+  }
+#endif
+}
+
+template<typename Door> void SecplusSharedHooks::encoder_direction_reported(Door &door, DoorState state) {
+#ifdef RATGDO_USE_ENCODER
+  // protocol_door_state_ still has the last state received: usually the opener's report, but one
+  // ratgdo worked out itself (after Encoder Reverse is switched, or Security+ 2.0's STOPPED) can be in
+  // it too. The direction stays new only for a move from rest: one latched before a report at rest is
+  // the ended move's, and in a reversal it can be either move's, as its first steps do not flip the
+  // latch yet
+  const DoorState last = door.protocol_door_state_;
+  if (state != last && (!state_moving(state) || state_moving(last))) {
+    door.encoder_.direction_reported();
+  }
+#endif
+}
+
+}  // namespace esphome::ratgdo
+
+#endif  // RATGDO_SECPLUS_DOOR_IMPL

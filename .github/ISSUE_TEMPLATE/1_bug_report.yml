@@ -142,7 +142,7 @@ body:
       label: Logs
       description: |
         Update to the newest firmware first, then set the **Log level** select in the
-        device's web page or Home Assistant (see [Diagnostic log level](https://github.com/ratgdo/esphome-ratgdo#diagnostic-log-level)):
+        device's web page or Home Assistant (see [Capturing logs](https://github.com/ratgdo/esphome-ratgdo#capturing-logs)):
         **Verbose** for door, light, lock and protocol problems, or **Verbose with distance**
         for distance sensor and vehicle detection problems on boards with a distance
         sensor (v3.2 Disco). The select resets to Normal on reboot, so set it again after

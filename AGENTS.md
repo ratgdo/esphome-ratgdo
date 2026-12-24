@@ -20,11 +20,18 @@ proven test cases and how to report results on the PR.
 
 The bar for "it works" is correspondingly high:
 
-- **Every LLM-authored PR must be tested on a real ratgdo
-  board by the human operator before it leaves draft.** No
+- **Every PR that changes firmware must be tested on a real
+  ratgdo board by a human before it leaves draft.** No
   exceptions. The agent itself almost certainly cannot do
   this; the operator running the agent must. See
   _Pull request rules → Open the PR as a draft_ below.
+- Firmware is anything that changes the built binary: the
+  component's C++ and Python codegen, and the board and base
+  YAMLs. A PR that changes none of it (only tests, docs, CI,
+  helper scripts or agent skills) has nothing to flash. Its
+  proof is the host test suite, and its Testing section says
+  "No firmware change, nothing to flash" instead of reporting a
+  board test.
 - Python codegen changes (under `components/ratgdo/`) must
   `esphome config <yaml>` cleanly for every affected board YAML,
   not just one. Schema mistakes only surface during config
@@ -74,16 +81,30 @@ Useful entry points:
 
 | Path                                            | What                                                                                |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `components/ratgdo/__init__.py`                 | top-level Python codegen, schema, observable subscriber counts                      |
+| `components/ratgdo/__init__.py`                 | top-level Python codegen, schema, which observables have a subscriber               |
 | `components/ratgdo/ratgdo.{h,cpp}`              | `RATGDOComponent` — the main runtime class                                          |
-| `components/ratgdo/door_control{,_impl}.h`      | door commands and encoder handling, split from `RATGDOComponent` for unit tests      |
+| `components/ratgdo/door_control{,_impl}.h`      | door commands and door state, split from `RATGDOComponent` for unit tests           |
+| `components/ratgdo/door_control.cpp`            | compiles `DoorControl`, `DoorEncoder` and the protocols' code they call (their `_impl.h` files) once, for `RATGDOComponent` |
+| `components/ratgdo/door_encoder{,_impl}.h`      | `DoorEncoder`, the base of `DoorControl`: what the encoder shows of the door (motion, stops, manual operation), the saved calibration, and the questions `DoorControl` asks on every board, with the answers of one without an encoder; compiled with DoorControl by `door_control.cpp` |
+| `components/ratgdo/encoder_tracker.h`           | `EncoderTracker`: the encoder's count, learned ends, direction, gaps and step times, held by value in `RATGDOComponent`; it takes the steps, learns the ends and answers whether the door moves, which way, how long to wait for its stop, whether it has arrived at the end it moves to, where the count puts it, and whether a stop was one ratgdo sent; its fields are private; `RATGDOEncoderSettings`, what of it is saved; the pins and ISR state are `EncoderInput`'s, and the sensor and the preference it is saved to stay outside |
+| `components/ratgdo/encoder_input.{h,cpp}`       | `EncoderInput`: the encoder's pins, their interrupt with the quadrature decoder, and the steps `loop()` takes every 100 ms; compiled only with an encoder, and by the unit tests against stand-in pins |
+| `components/ratgdo/door_protocol.h`             | `DoorProtocolContract`: the hooks and flags `DoorControl` asks of every protocol, checked at compile time |
+| `components/ratgdo/secplus_door{,_impl}.h`      | DoorControl hooks Security+ 1.0 and 2.0 answer alike (learning the encoder direction among them) and the last door press sent, inherited by both door classes; the `_impl.h` compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/secplus1.{h,cpp}`            | Security+ 1.0 protocol state machine                                                |
-| `components/ratgdo/secplus1_door{,_impl}.h`     | Security+ 1.0 toggle sequences and door status, split from `Secplus1` for unit tests |
+| `components/ratgdo/secplus1_door{,_impl}.h`     | Security+ 1.0 toggle sequences, door status and its use of `DoorPressSent` (the press going out, commands that wait for its answer), split from `Secplus1` for unit tests |
+| `components/ratgdo/secplus1_button.h`           | `ButtonPresses`: ratgdo's presses of the light or the lock button on Security+ 1.0, from the command until the opener's status can be trusted again; `Secplus1Door` holds one for each |
+| `components/ratgdo/secplus1_obstruction_impl.h` | Security+ 1.0 obstruction sources (the beam pin and the opener's answer to the wall panel's poll, shown together); compiled with DoorControl by `door_control.cpp` |
+| `components/ratgdo/secplus1_receive{,_impl}.h`  | Security+ 1.0 packet reader (one and two byte packets, junk, the ESP8266's echoes), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus1_transmit{,_impl}.h` | Security+ 1.0 transmit queue (press/release pairing, sending order), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus2.{h,cpp}`            | Security+ 2.0 protocol state machine                                                |
 | `components/ratgdo/secplus2_door{,_impl}.h`     | Security+ 2.0 door packets and status decoding, split from `Secplus2` for unit tests |
-| `components/ratgdo/dry_contact.{h,cpp}`         | dry-contact (non-Sec+) implementation                                               |
-| `components/ratgdo/dry_contact_door{,_impl}.h`  | dry contact limit switches and button pulses, split from `DryContact` for unit tests |
+| `components/ratgdo/secplus_press.h`             | `DoorPressSent`: the last door press sent, where it sends the door and whether a report answered it; held by `SecplusSharedHooks` (`secplus_door.h`) for both Security+ versions |
+| `components/ratgdo/secplus2_press_impl.h`       | Security+ 2.0's use of `DoorPressSent` (the press going out, and the hooks that ask about it) and whether the door was seen leaving CLOSED; compiled with DoorControl by `door_control.cpp` |
+| `components/ratgdo/secplus2_receive{,_impl}.h`  | Security+ 2.0 packet reader (the sync sequence, partial packets), split from `Secplus2` for unit tests |
+| `components/ratgdo/secplus2_ttc{,_impl}.h`      | Security+ 2.0 auto close (TTC): hold and limit requests, the sync's TTC queries and the answer to the opener's check, split from `Secplus2` for unit tests |
+| `components/ratgdo/dry_contact.{h,cpp}`         | dry-contact (non-Sec+) implementation: its pins, the limit switch sensors and the state after boot |
+| `components/ratgdo/dry_contact_door{,_impl}.h`  | dry contact limit switches, wall button and button pulses, split from `DryContact` for unit tests |
+| `components/ratgdo/dry_contact_presses_impl.h`  | dry contact presses without an encoder (multi-press Open and Close, a press that would reverse the door) and the press going out; compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/ratgdo_uart_esp32.{h,cpp}`   | ESP-IDF UART + RMT driver (replaces Arduino SoftwareSerial on ESP32)                |
 | `components/ratgdo/ratgdo_uart_esp8266.h`       | ESP8266 wrapper over ESPHome's software UART (`uart:` block in the board YAML)      |
 | `components/ratgdo/observable.{h,cpp}`          | minimal observer template used for sensor fan-out; sized at compile time            |
@@ -92,6 +113,10 @@ Useful entry points:
 | `v*board*.yaml`, `v25iboard*.yaml`, `v32*.yaml` | per-board top-level configs; the build matrix in CI enumerates these                |
 | `static/`                                       | Web Installer assets (HTML, images, per-board YAMLs mirrored for download)          |
 | `scripts/update_refs_for_ci.py`                 | rewrites `external_components` refs to local paths during CI builds                 |
+| `scripts/set_release_version.py`                | puts the release number into the board YAMLs for the web installer's firmware (main branch builds only) |
+| `scripts/release_notes.py`                      | writes each release's notes from the pull requests merged since the last one; the PR's label or the files it changed pick the section |
+| `scripts/label_pull_request.py`                 | labels a PR with the type of change ticked in its description (`.github/workflows/pr-type-label.yml`) |
+| `scripts/clang_tidy.py`                         | runs clang-tidy on the component as one board's finished build compiles it; CI runs it for a board of each protocol, with and without an encoder |
 | `tests/`                                        | pytest suite (currently covers `scripts/`; expand it when adding new Python tools)  |
 | `.github/workflows/build.yml`                   | runs pytest, then builds every board YAML via `ratgdo/esphome-build-action`         |
 
@@ -119,26 +144,137 @@ sure your change compiles cleanly on both `esp32` (IDF) and
 
 ## Compile-time observable sizing
 
-`components/ratgdo/__init__.py` keeps subscriber counts
-(`RATGDOData`) for each observable (door state, distance,
-vehicle detection, etc.) and feeds them as template parameters
-to the C++ side. This is so `observable<T, N>` can stack-allocate
-its subscriber array at compile time and avoid heap churn on
-small MCUs.
+Most hub values have at most one subscriber and are a
+`SingleObservable<T, Observed>`. `Observed` comes from a
+`RATGDO_<NAME>_OBSERVED` define: without an entity for the value
+it is 0 and the firmware keeps the value alone, with no room for
+a callback.
 
 Entities are fed through generated hub functions
 (`cg.HubFunction`): an entity adds its item to the function
-and calls `use_publisher("<thing>")`, which reserves one slot
-however many entities share the function. A hand-written C++
-subscriber (a `subscribe_*()` call with a lambda) instead
-calls the matching `subscribe_<thing>()` helper, which adds
-one slot per call. The size is the publisher slot plus the
-direct subscribers. If you add a new counted observable, add
-it to `COUNTED_OBSERVABLES` with a counter field and a
-`subscribe_*` helper, and thread the template parameter
-through to the C++ class. Skipping this step manifests as
-silently-dropped callbacks at runtime, not as a compile
-error, so it is easy to miss in review.
+and calls `observe("<name>")` in `components/ratgdo/__init__.py`,
+which sets the define however many entities share the function.
+The hub function reaches the C++ side through
+`set_<thing>_publisher()`, which subscribes it with
+`subscribe_deferred_()`, so each value is delivered from the main
+loop and only the last of several changes in one loop iteration
+goes out. `sync_failed` is observed when `on_sync_failed` is
+configured. To add a value, add its name to
+`OPTIONAL_OBSERVABLES`, use the define in `ratgdo.h` and call
+`observe()` from the platform that subscribes. Skipping
+`observe()` manifests as a silently dropped callback at runtime,
+not as a compile error, so it is easy to miss in review.
+
+`door_state` is the only `Observable<T, N>`, sized at compile
+time by the count of `subscribe_door_state()` calls. Its
+subscribers are hand-written C++ (the cover and the vehicle
+sensors), and each calls the Python `subscribe_door_state()`
+helper once per C++ `subscribe_door_state()` call. They read the
+door position too: `door_position` is a `CompanionValue` that
+notifies them when it changes and stores no callbacks of its own.
+
+## Door commands: the last press wins
+
+A door command (Open, Close, Stop, Toggle) that arrives before
+the previous one has gone out replaces it, on every protocol.
+There is no defined meaning for a sequence like "Open, then
+Toggle", so ratgdo never queues two door commands to replay
+them in order; it sends the last one. Two cases are already
+decided; they follow from the rule and are not exceptions to
+it, so do not add more:
+
+- A second Toggle calls off an unsent first one, so the two
+  cancel each other. At CLOSED, a second Toggle replaces one
+  held back by the closing delay and goes out, opening the door
+  (`door_toggle()`).
+- A Stop followed by a direction while the door moves is
+  DoorControl's pending action (stop, then go), not a queue.
+
+Code, tests and bench plans follow this rule; decline review
+findings that want two door commands kept in order.
+
+## Door commands with the beam blocked
+
+Once the beam is blocked, opening is always the correct behavior,
+unless the opener itself stops, which is also OK. This applies to
+every protocol:
+
+- Never send a press or command that could close the door, and do
+  not stop a door on its way up unless the user asked for the
+  Stop.
+- A door that is still closing is stopped or turned as usual.
+  Never hold that press back: the opener may not react to the
+  beam, and the door would close onto it. The one exception is a
+  dry contact wall button that is held: the person at the wall
+  wins, and the opener cannot see a press on the line they share.
+  No door command is sent then, beam blocked or not
+  (`door_command_blocked()`).
+- A Toggle is allowed in two cases: at CLOSED, where it opens the
+  door, and while the door closes or may still be closing, where it
+  stops or turns it. The second includes a dry contact door that
+  reads OPENING only because the opener is assumed to have reversed
+  it. Anywhere else a Toggle is not sent.
+- Check as the press is about to go out, since the beam can be
+  blocked while it waits.
+
+Security+ 1.0 does this in `press_allowed_()`
+(`secplus1_door_impl.h`), dry contact in `press_ruled_out()` and
+`own_stop_ruled_out()` (`dry_contact_presses_impl.h`). Security+ 2.0
+only holds back ratgdo's own STOP for a door on its way up, in
+`own_stop_ruled_out()` (`secplus2_press_impl.h`), when a command needs
+one or the STOP of a move to a position is due; that the door does not
+close is left to its opener.
+
+This is a second safety; the opener's own is the first. US
+openers made since 1993 have to close only with working entrapment
+protection, usually the beam, or while the wall button is held
+(16 CFR 1211). Both Security+ versions are newer than that (1.0
+from about 1997, 2.0 from about 2011). ratgdo's check matters most
+where the opener's can be missing:
+
+- Dry contact, which can be wired to an opener of any age or
+  brand.
+- Openers sold outside the US, where the beam can be optional.
+
+The opener cannot help with a Close or a position move that first
+stops a door on its way up: it takes the Stop, then may refuse to
+close, and the door stays partway.
+
+## Protocol differences: hooks, not `#ifdef`s in DoorControl
+
+`DoorControl` (`door_control.h`, `door_control_impl.h`) holds only
+the flow every protocol shares. Do not add a `PROTOCOL_` `#if` or
+code for one protocol there. Put the code in that protocol's door
+header (`secplus1_door.h`, `secplus2_door.h`, `dry_contact_door.h`,
+or the `_impl.h` compiled with it) and call it through a hook:
+
+- Add the hook to `DoorProtocolContract` in `door_protocol.h`,
+  with an argument named for what the hook takes and `const` where
+  `DoorControl` passes a value. The contract has no defaults:
+  every protocol states its answer.
+- An answer both Security+ protocols share goes in
+  `SecplusSharedHooks` (`secplus_door.h`).
+- A flag may select code in `DoorControl` with `if constexpr` when
+  it is named for a behaviour any protocol could have
+  (`REPORTS_STOPS`), not for a protocol, and the code
+  reads only state every host has in that build.
+- Add the probes to `tests/door_control/contract_checks.cpp`: the
+  hook missing, with the wrong result, with the wrong arguments,
+  not static, and taking a value by mutable reference.
+
+Reuse an existing hook when it already asks the question.
+`RATGDO_USE_CLOSING_DELAY` is a board feature, not a protocol, and
+may still select code there.
+
+The door encoder is a board feature with a place of its own:
+`DoorEncoder` (`door_encoder.h`, `door_encoder_impl.h`), the base of
+`DoorControl`. Do not add `RATGDO_USE_ENCODER`, `ENCODER_FITTED` or
+encoder code to `DoorControl` either. `door_encoder.h` has two
+versions of the class, for a board with an encoder and for one
+without, and is the only place that picks one. `DoorControl` calls
+both alike, and each call asks a question about the door or tells of
+an event. A new call goes into both versions, with a test for each in
+`tests/door_control/test_door_encoder.py`.
 
 ## Pull request rules
 
@@ -146,37 +282,26 @@ These are the rules agents most often violate. Treat them as
 mandatory. To review a PR, load the `code-review` skill in
 [`.agents/skills/code-review`](.agents/skills/code-review/SKILL.md).
 
-### 1. Use the project's `## What / ## Why / ## How / ## Testing` PR body
+### 1. Fill in the PR template
 
-Unlike some other repos, `esphome-ratgdo` *does* use this
-layout. Match the recent landed PRs (see
+Start the body from
+[`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md)
+and keep its sections: What, Why, How, Testing and Type of change.
+`gh pr create --body` does not add the template, so copy it in.
 [#620](https://github.com/ratgdo/esphome-ratgdo/pull/620),
-[#598](https://github.com/ratgdo/esphome-ratgdo/pull/598),
-[#594](https://github.com/ratgdo/esphome-ratgdo/pull/594) for
-the right shape):
+[#598](https://github.com/ratgdo/esphome-ratgdo/pull/598) and
+[#594](https://github.com/ratgdo/esphome-ratgdo/pull/594) show the
+right length.
 
-```markdown
-## What
-
-<one or two sentences, plain prose>
-
-## Why
-
-<the user-visible symptom, or the constraint that motivated the change;
-link issues with "Closes #NNN" or "Fixes #NNN" here when applicable>
-
-## How
-
-<short description of the approach; bullet the files touched only if it
-helps a reviewer orient, not as filler>
-
-## Testing
-
-<exactly what you ran and what passed; if you flashed hardware, say which
-board and which protocol. If you could not flash, say so.>
-
-Closes #NNN
-```
+- **Why** links the issue with "Closes #NNN" when there is one.
+- **Testing** says exactly what you ran and what passed. If you
+  flashed hardware, say which board and which protocol; if you could
+  not, say so. Tick "Tested on a ratgdo board" only once that is done.
+- **Type of change**: tick exactly one. The `Type of change` check
+  fails otherwise. It sets the PR's label, which picks its section in
+  the release notes. A PR is a breaking change only when users have to
+  change something in their YAML; requiring a newer ESPHome version
+  alone is not one.
 
 Keep each section short. A couple of sentences per section is
 plenty. Long multi-section essays with bolded sub-headings are
@@ -184,8 +309,8 @@ not the style here.
 
 ### 2. Open the PR as a draft, and leave it that way
 
-Use `gh pr create --draft`. **Every LLM-authored submission
-must be fully reviewed by a human AND tested on real ratgdo
+Use `gh pr create --draft`. **Every PR must be fully reviewed
+by a human AND, if it changes firmware, tested on real ratgdo
 hardware before it is marked ready out of draft, with no
 exceptions.** This repo ships firmware to physical garage door
 openers; "the code looks right" and "CI builds pass" are not
@@ -195,12 +320,16 @@ hardware test are the responsibility of the person running the
 agent, not of the project maintainers; do not shift either
 burden onto them.
 
+A PR that changes no firmware leaves draft after the human
+review and a passing host test suite (see _Rule zero_).
+
 Do not mark the PR ready yourself, and do not request
 reviewers from the agent session. The human who reviewed the
-change, flashed it to a board, confirmed it behaves correctly,
-and then flipped the PR out of draft is the one who routes
-it. If the operator has not yet completed the hardware test,
-the PR stays in draft, full stop.
+change, flashed it to a board when it changes firmware,
+confirmed it behaves correctly, and then flipped the PR out of
+draft is the one who routes it. If a PR changes firmware and the
+operator has not yet completed the hardware test, the PR stays
+in draft, full stop.
 
 ### 3. Disclose the agent, do not advertise it
 
@@ -253,8 +382,8 @@ That single line is enough. Beyond that:
 
 - One logical change per PR. If a refactor and a bugfix are
   bundled together, split them.
-- Pre-commit auto-fixes (`ruff`, `ruff format`, `clang-format`
-  Webkit, trailing-whitespace, end-of-file-fixer) run on commit
+- Pre-commit auto-fixes (`ruff`, `ruff format`, `clang-format`,
+  trailing-whitespace, end-of-file-fixer) run on commit
   and rewrite files in place; when a hook rewrites a file the
   commit aborts, so re-stage and commit again.
 - The repo does **not** use Conventional Commits as a CI gate.
@@ -281,12 +410,12 @@ under `tests/` and wire them in — CI runs `pytest tests/ -v`
 and the firmware build matrix is gated on it passing.
 
 `tests/door_control/` builds the door command and encoder code
-(`components/ratgdo/door_control*.h`, plus the protocol's
-`secplus1_door*.h`, `secplus1_transmit*.h`, `secplus2_door*.h` or `dry_contact_door*.h`)
+(`components/ratgdo/door_control*.h` and `door_encoder*.h`, plus the protocol's
+`secplus1_door*.h` with `secplus1_button.h`, `secplus1_obstruction_impl.h`, `secplus1_receive*.h` and `secplus1_transmit*.h`, `secplus2_door*.h` with `secplus2_receive*.h`, `secplus2_ttc*.h` and `secplus2_press_impl.h`, both Security+ versions with `secplus_door*.h` and `secplus_press.h`, or `dry_contact_door*.h` with `dry_contact_presses_impl.h`)
 on the host against a fake
 `RATGDOComponent` (`harness.cpp`, with stand-ins for the few
 ESPHome headers it needs) and drives it from pytest through
-ctypes, with simulated time and encoder steps. It needs a C++
+ctypes, with simulated time, encoder steps and bytes from the opener. It needs a C++
 compiler (`c++`, `g++` or `clang++`) and skips without one. A
 behaviour change to that code needs a test there. A case main
 gets wrong goes in the test file where it belongs, written as
@@ -324,14 +453,37 @@ The repo uses `pre-commit` (see `.pre-commit-config.yaml`):
 - **Python**: `ruff` with `--fix`, then `ruff-format`. Config
   in `pyproject.toml` targets py311 and has an opinionated
   rule set; do not relax it.
-- **C++**: `clang-format -style=Webkit -i`. Do not hand-format
-  C++ — let clang-format do it.
+- **C++**: `clang-format` with ESPHome's rules (`.clang-format`, an
+  unchanged copy of ESPHome's). Do not hand-format C++; let
+  clang-format do it.
 - Plus `trailing-whitespace`, `end-of-file-fixer`,
   `check-added-large-files`.
 
 Install once with `pre-commit install` so the hooks run on
 every commit. The `[pre-commit.ci]` bot PRs you see in the log
 are automatic autoupdates; do not try to do that work by hand.
+
+### clang-tidy
+
+clang-tidy is not a pre-commit hook. The `clang-tidy` jobs in
+`build.yml` run it with ESPHome's checks (`.clang-tidy`), and every
+finding fails the job. To run it on your checkout, first point the
+board YAMLs at it. This edits them, and the last command drops
+every uncommitted change to a YAML, so commit your own first:
+
+```bash
+python3 scripts/update_refs_for_ci.py
+esphome compile <board>.yaml
+python3 scripts/clang_tidy.py .esphome/build/<name>
+git restore '*.yaml'
+```
+
+Names follow ESPHome's style: protected and private methods and
+members end in `_`, static methods do not, classes are `CamelCase`
+and constants `UPPER_CASE`.
+
+Fix what it finds; use `// NOLINT(<check>)` only for code that is
+meant to be that way.
 
 ## Web Installer and `static/`
 
@@ -352,9 +504,14 @@ update the `static/` mirror and the matrix in
 - Do not reintroduce Arduino-only APIs on ESP32 paths that
   have been moved to ESP-IDF. The ESP8266 builds are the
   only place Arduino still belongs.
+- Do not add a `PROTOCOL_` `#if` or one protocol's code to
+  `door_control.h` or `door_control_impl.h`; add a hook (see
+  _Protocol differences_ above).
+- Do not add `RATGDO_USE_ENCODER` or encoder code there either; it
+  goes in `DoorEncoder` (same section).
 - Do not add a new observable subscription from a platform
-  without calling `use_publisher()` or the matching
-  `subscribe_*()` helper in `components/ratgdo/__init__.py`;
+  without calling `observe()` or, for `door_state`,
+  `subscribe_door_state()` in `components/ratgdo/__init__.py`;
   the C++ side relies on it for compile-time sizing.
 - Do not add a new top-level YAML without also adding it to
   the `firmware` matrix in `.github/workflows/build.yml` and

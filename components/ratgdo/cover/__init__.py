@@ -1,6 +1,7 @@
 from esphome import automation
 import esphome.codegen as cg
 from esphome.components import cover
+from esphome.components.const import CONF_ON_STATE_CHANGE
 import esphome.config_validation as cv
 from esphome.const import CONF_ID
 
@@ -15,15 +16,12 @@ DEPENDENCIES = ["ratgdo"]
 
 RATGDOCover = ratgdo_ns.class_("RATGDOCover", cover.Cover, cg.Component)
 
-CONF_ON_STATE_CHANGE = "on_state_change"
-
 # on_opening and on_closing come from ESPHome's cover schema, which runs each once
 # when the cover enters that operation.
 CONFIG_SCHEMA = (
     cover.cover_schema(RATGDOCover)
     .extend(
         {
-            cv.GenerateID(): cv.declare_id(RATGDOCover),
             cv.Optional(CONF_ON_STATE_CHANGE): automation.validate_automation(),
         }
     )

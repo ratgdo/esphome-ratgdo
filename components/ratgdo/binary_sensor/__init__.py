@@ -2,6 +2,7 @@ from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import binary_sensor
 import esphome.config_validation as cv
+from esphome.const import CONF_TYPE
 
 from .. import (
     CONF_RATGDO_ID,
@@ -12,13 +13,10 @@ from .. import (
     observe,
     ratgdo_ns,
     unique_type_validator,
-    use_publisher,
     validate_hub_has_encoder,
 )
 
 DEPENDENCIES = ["ratgdo"]
-
-CONF_TYPE = "type"
 
 
 # Binary sensor type -> (the hub's state enum, the value that reads as on)
@@ -45,19 +43,16 @@ PUBLISHERS = {
 }
 PUBLISHERS["vehicle_arriving"] = VEHICLE_ARRIVING_PUBLISHER
 
-# Types whose hub state is an optional single_observable (see OPTIONAL_OBSERVABLES)
+# The hub state each type subscribes to (see OPTIONAL_OBSERVABLES)
 _OBSERVED = {
     "motion": "motion_state",
     "obstruction": "obstruction_state",
     "motor": "motor_state",
     "button": "button_state",
-}
-# Types whose hub observable is counted (see COUNTED_OBSERVABLES); the type is its name
-_COUNTED = {
-    "manually_operated",
-    "vehicle_detected",
-    "vehicle_arriving",
-    "vehicle_leaving",
+    "manually_operated": "manually_operated",
+    "vehicle_detected": "vehicle_detected",
+    "vehicle_arriving": "vehicle_arriving",
+    "vehicle_leaving": "vehicle_leaving",
 }
 
 
@@ -103,7 +98,4 @@ async def to_code(config):
         var,
     )
 
-    if sensor_type in _COUNTED:
-        use_publisher(sensor_type)
-    if (observed := _OBSERVED.get(sensor_type)) is not None:
-        observe(observed)
+    observe(_OBSERVED[sensor_type])
