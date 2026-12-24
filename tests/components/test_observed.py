@@ -15,19 +15,23 @@ TWO_SYNC_FAILED = """  on_sync_failed:
     - then:
         - logger.log: "second"
 """
-VEHICLE = """
-binary_sensor:
+ENTITY = """
+{platform}:
   - platform: ratgdo
     type: {type}
-    name: Vehicle
+    name: Entity
 """
+
+
+def observed() -> set[str]:
+    """The defines of the values that have a subscriber."""
+    return {k for k, v in defines().items() if k.endswith("_OBSERVED") and v == "1"}
 
 
 def test_nothing_is_observed_without_entities(tmp_path: Path) -> None:
     generate_cpp(tmp_path, HUB_YAML)
-    observed = {k: v for k, v in defines().items() if k.endswith("_OBSERVED")}
-    assert "RATGDO_SYNC_FAILED_OBSERVED" in observed
-    assert set(observed.values()) == {"0"}
+    assert defines()["RATGDO_SYNC_FAILED_OBSERVED"] == "0"
+    assert not observed()
     assert defines()["RATGDO_MAX_DOOR_STATE_SUBSCRIBERS"] == "0"
 
 
@@ -53,9 +57,39 @@ def test_a_second_on_sync_failed_is_rejected(
 def test_only_the_configured_vehicle_sensor_is_observed(
     tmp_path: Path, sensor_type: str
 ) -> None:
-    generate_cpp(tmp_path, HUB_YAML + DISTANCE_YAML + VEHICLE.format(type=sensor_type))
-    observed = {k for k, v in defines().items() if k.endswith("_OBSERVED") and v == "1"}
-    assert observed == {
+    generate_cpp(
+        tmp_path,
+        HUB_YAML
+        + DISTANCE_YAML
+        + ENTITY.format(platform="binary_sensor", type=sensor_type),
+    )
+    assert observed() == {
         "RATGDO_DISTANCE_OBSERVED",
         f"RATGDO_{sensor_type.upper()}_OBSERVED",
     }
+
+
+@pytest.mark.parametrize(
+    ("platform", "entity_type", "value"),
+    [
+        ("binary_sensor", "motion", "MOTION_STATE"),
+        ("binary_sensor", "obstruction", "OBSTRUCTION_STATE"),
+        ("binary_sensor", "motor", "MOTOR_STATE"),
+        ("binary_sensor", "button", "BUTTON_STATE"),
+        ("binary_sensor", "light_button", "LIGHT_BUTTON_STATE"),
+        ("sensor", "openings", "OPENINGS"),
+        ("sensor", "paired_devices_total", "PAIRED_TOTAL"),
+        ("sensor", "paired_devices_remotes", "PAIRED_REMOTES"),
+        ("sensor", "paired_devices_keypads", "PAIRED_KEYPADS"),
+        ("sensor", "paired_devices_wall_controls", "PAIRED_WALL_CONTROLS"),
+        ("sensor", "paired_devices_accessories", "PAIRED_ACCESSORIES"),
+        ("switch", "learn", "LEARN_STATE"),
+    ],
+)
+def test_an_entity_observes_its_own_value(
+    tmp_path: Path, platform: str, entity_type: str, value: str
+) -> None:
+    generate_cpp(
+        tmp_path, HUB_YAML + ENTITY.format(platform=platform, type=entity_type)
+    )
+    assert observed() == {f"RATGDO_{value}_OBSERVED"}
