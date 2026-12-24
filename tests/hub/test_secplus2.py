@@ -15,11 +15,18 @@ from tests.door_control.door import (
     GET_OPENINGS,
     GET_PAIRED_DEVICES,
     GET_STATUS,
+    LEARN,
     LIGHT,
+    LOCK,
     OBST_1,
+    TTC_ACTION,
     TTC_COUNTDOWN,
+    TTC_ENABLED_HOLDING,
+    TTC_ENABLED_READY,
+    TTC_GET_LIMIT,
     TTC_GET_STATE,
     TTC_LIMIT,
+    TTC_SET_LIMIT,
     TTC_STATE,
 )
 
@@ -47,8 +54,26 @@ sensor:
   - {platform: ratgdo, type: paired_devices_accessories, name: Accessories}
   - {platform: ratgdo, type: ttc_limit, name: Auto close limit}
 number:
-  - {platform: ratgdo, type: client_id, id: client_id, name: Client ID}
+  - {platform: ratgdo, type: client_id, name: Client ID}
   - {platform: ratgdo, type: rolling_code_counter, name: Rolling code}
+light:
+  - {platform: ratgdo, name: Light, restore_mode: ALWAYS_ON}
+lock:
+  - {platform: ratgdo, name: Lock}
+switch:
+  - {platform: ratgdo, type: learn, name: Learn}
+  - {platform: ratgdo, type: hold_auto_close, name: Hold}
+select:
+  - {platform: ratgdo, type: ttc_limit, name: Auto close time}
+  - {platform: ratgdo, type: log_level, name: Log level}
+button:
+  - {platform: ratgdo, type: query_status, name: Ask for the status}
+  - {platform: ratgdo, type: query_openings, name: Ask for the openings}
+  - {platform: ratgdo, type: sync, name: Sync}
+  - {platform: ratgdo, type: toggle_door, name: Toggle}
+text_sensor:
+  - {platform: ratgdo, type: ttc_state, name: Auto close}
+  - {platform: ratgdo, type: battery_state, name: Battery}
 """
 )
 
@@ -73,8 +98,11 @@ OPENINGS = 0x48C
 
 FULL = 8  # the battery
 COUNTING = 2  # the auto close
+TTC_HOLD_TOGGLE = 4  # byte1 of a TTC_ACTION
+FIVE_MINUTES, TEN_MINUTES = (0x01, 0x2C), (0x02, 0x58)  # in seconds
+FIVE_MINUTES_OPTION, TEN_MINUTES_OPTION = 2, 3  # after Off and 1 min
 BEAM_CLEAR = 0x40  # byte1 of a STATUS
-LIGHT_ON, LEARNING = 0b10, 0b100000  # byte2 of a STATUS
+LIGHT_ON, LOCKED, LEARNING = 0b10, 0b1, 0b100000  # byte2 of a STATUS
 CLOSED_STATUS = Packet(STATUS, CLOSED, BEAM_CLEAR, 0)
 
 ANSWERS = {
@@ -84,6 +112,11 @@ ANSWERS = {
         Packet(GET_PAIRED_DEVICES, kind): Packet(PAIRED, kind, 0, 5 - kind)
         for kind in range(5)
     },
+}
+# The auto close, which sync() asks about when the board has entities for it
+TTC_ANSWERS = {
+    Packet(TTC_GET_STATE, 1): Packet(TTC_STATE, 0, TTC_ENABLED_READY),
+    Packet(TTC_GET_LIMIT, 1): Packet(TTC_LIMIT, 0, *TEN_MINUTES),
 }
 
 
@@ -102,7 +135,8 @@ class Opener(Line):
             ctypes.c_uint32,
             ctypes.c_char_p,
         ]
-        firmware.set_client_id.argtypes = [ctypes.c_float]
+        firmware.fw_text.argtypes = [ctypes.c_char_p]
+        firmware.fw_text.restype = ctypes.c_char_p
 
     def wire(self, packet: Packet, sender: int = OPENER_ID) -> bytes:
         fixed = (packet.command & ~0xFF) << 24 | sender
@@ -141,6 +175,9 @@ class Opener(Line):
         if packet in self.answers:
             self.put(self.wire(self.answers[packet]))
 
+    def text(self, name: str) -> str:
+        return self.firmware.fw_text(name.encode()).decode()
+
     def heard(self, data: bytes) -> None:
         for start in range(0, len(data), PACKET_LENGTH):
             self._take(data[start : start + PACKET_LENGTH])
@@ -149,7 +186,7 @@ class Opener(Line):
 @pytest.fixture
 def opener(firmware: ctypes.CDLL) -> Opener:
     """An opener that answered everything asked after boot."""
-    return Opener(firmware, ANSWERS).wait(SYNC_MS)
+    return Opener(firmware, ANSWERS | TTC_ANSWERS).wait(SYNC_MS)
 
 
 def test_the_sync_fills_every_value(opener: Opener) -> None:
@@ -206,11 +243,11 @@ def test_a_packet_reaches_its_entity(
 
 def test_a_status_holds_door_light_lock_and_beam(opener: Opener) -> None:
     fw = opener.firmware
-    assert (fw.light_state(), fw.lock_state(), fw.learn_state()) == (0, 0, 0)
+    assert (fw.light_state(), fw.lock_state(), opener.shown("Learn")) == (0, 0, 0)
     assert opener.shown("Obstruction") == 0
     opener.send(STATUS, OPENING, 0, 0b100011)
     assert fw.door_state() == OPENING
-    assert (fw.light_state(), fw.lock_state(), fw.learn_state()) == (1, 1, 1)
+    assert (fw.light_state(), fw.lock_state(), opener.shown("Learn")) == (1, 1, 1)
     assert opener.shown("Obstruction") == 1
 
 
@@ -275,7 +312,7 @@ def test_the_end_of_learning_asks_for_the_paired_devices(opener: Opener) -> None
 
 def test_the_auto_close_state_and_countdown_show(opener: Opener) -> None:
     opener.send(TTC_STATE, 0, COUNTING).send(TTC_COUNTDOWN, 0, 0x01, 0x04)
-    assert opener.firmware.ttc_state() == COUNTING
+    assert opener.text("Auto close") == "Counting"
     assert opener.firmware.ttc_countdown() == 0x0104
 
 
@@ -323,7 +360,7 @@ def test_the_status_is_not_asked_for_while_reports_come(opener: Opener) -> None:
 
 def test_a_battery_report_shows(opener: Opener) -> None:
     opener.send(BATTERY_STATUS, 0, FULL)
-    assert opener.firmware.battery_state() == FULL
+    assert opener.text("Battery") == "Full"
 
 
 def test_every_packet_has_the_next_rolling_code(opener: Opener) -> None:
@@ -351,7 +388,7 @@ def test_each_board_picks_a_client_id_of_its_own(library: Path, tmp_path: Path) 
 
 
 def test_a_client_id_off_the_steps_is_rounded_up(opener: Opener) -> None:
-    opener.firmware.set_client_id(0x5539 + 1)
+    opener.command("Client ID", 0x5539 + 1)
     assert opener.shown("Client ID") == 0x6539
 
 
@@ -364,3 +401,81 @@ def test_the_client_id_and_the_rolling_code_survive_a_restart(
         after = Opener(firmware, ANSWERS).wait(SYNC_MS)
     assert after.client_ids[0] == before.client_ids[0]
     assert after.rolling_codes[0] > before.rolling_codes[-1]
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "sent"),
+    [
+        ("Light", 1, [(LIGHT, 1)]),
+        ("Light", 0, [(LIGHT, 0)]),
+        ("Lock", 1, [(LOCK, 1)]),
+        ("Lock", 0, [(LOCK, 0)]),
+        ("Learn", 1, [(LEARN, 0), (LEARN, 1), (GET_STATUS,)]),
+        ("Learn", 0, [(LEARN, 0), (LEARN, 0), (GET_STATUS,)]),
+        ("Ask for the status", 1, [(GET_STATUS,)]),
+        ("Ask for the openings", 1, [(GET_OPENINGS,)]),
+        ("Toggle", 1, [(DOOR_ACTION, 2, 1, 1), (DOOR_ACTION, 2, 0, 1)]),
+    ],
+)
+def test_a_command_reaches_the_opener(
+    opener: Opener, name: str, value: int, sent: list[tuple[int, ...]]
+) -> None:
+    opener.received.clear()
+    opener.command(name, value).wait(1500)
+    assert opener.received == [Packet(*packet) for packet in sent]
+
+
+def test_the_sync_button_syncs_with_an_opener_that_is_back(
+    firmware: ctypes.CDLL,
+) -> None:
+    opener = Opener(firmware, {}).wait(2 * SYNC_TIMEOUT_MS)
+    assert opener.shown("Sync failed") == 1
+    opener.answers = ANSWERS
+    opener.command("Sync").wait(SYNC_MS)
+    assert opener.firmware.door_state() == CLOSED
+    assert (opener.shown("Openings"), opener.shown("Accessories")) == (0x0102, 1)
+
+
+def test_the_light_and_the_lock_show_what_the_opener_reports(opener: Opener) -> None:
+    assert (opener.shown("Light"), opener.shown("Lock")) == (0, 0)
+    opener.received.clear()
+    opener.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON | LOCKED)
+    assert (opener.shown("Light"), opener.shown("Lock")) == (1, 1)
+    # Showing it is not a command
+    assert not {LIGHT, LOCK} & {packet.command for packet in opener.received}
+
+
+def test_the_light_is_left_alone_until_its_state_is_known(
+    firmware: ctypes.CDLL,
+) -> None:
+    opener = Opener(firmware, {}).command("Light").wait(SYNC_MS)
+    assert LIGHT not in {packet.command for packet in opener.received}
+
+
+def test_the_hold_switch_asks_first_then_toggles(opener: Opener) -> None:
+    opener.received.clear()
+    opener.command("Hold").wait(1000)
+    assert opener.received == [
+        Packet(TTC_GET_STATE, 1),
+        Packet(TTC_ACTION, 1, TTC_HOLD_TOGGLE),
+    ]
+    assert opener.shown("Hold") == 0
+    opener.send(TTC_STATE, 0, TTC_ENABLED_HOLDING)
+    assert opener.shown("Hold") == 1
+
+
+def test_the_auto_close_time_is_set_and_shown(opener: Opener) -> None:
+    assert opener.shown("Auto close time") == TEN_MINUTES_OPTION
+    opener.received.clear()
+    opener.command("Auto close time", FIVE_MINUTES_OPTION).wait(500)
+    assert opener.received == [Packet(TTC_SET_LIMIT, 1, *FIVE_MINUTES)]
+    # Until the opener reports the new time, the old one stays
+    assert opener.shown("Auto close time") == TEN_MINUTES_OPTION
+    opener.send(TTC_LIMIT, 0, *FIVE_MINUTES)
+    assert opener.shown("Auto close time") == FIVE_MINUTES_OPTION
+
+
+def test_the_log_level_is_normal_after_boot_and_can_be_changed(opener: Opener) -> None:
+    assert (opener.shown("Log level"), opener.firmware.log_level()) == (0, 0)
+    opener.command("Log level", 1)
+    assert (opener.shown("Log level"), opener.firmware.log_level()) == (1, 1)

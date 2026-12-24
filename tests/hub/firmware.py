@@ -166,6 +166,8 @@ def boot(library: Path, saved: Path) -> Iterator[ctypes.CDLL]:
                 ctypes.POINTER(ctypes.c_float),
             ]
             firmware.fw_state.restype = ctypes.c_bool
+            firmware.fw_command.argtypes = [ctypes.c_char_p, ctypes.c_float]
+            firmware.fw_command.restype = ctypes.c_bool
             firmware.fw_receive.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
             firmware.fw_sent.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
             firmware.fw_sent.restype = ctypes.c_size_t
@@ -184,7 +186,8 @@ OPEN, CLOSED, OPENING = 1, 2, 4  # door_state()
 
 
 def state(firmware: ctypes.CDLL, name: str) -> float | None:
-    """The state of the entity called name, 0 or 1 for a binary sensor, None while it has none."""
+    """The state of the entity called name, None while it has none: 0 or 1 for what is on or off, the
+    option's index for a select."""
     value = ctypes.c_float()
     if not firmware.fw_state(name.encode(), ctypes.byref(value)):
         raise RuntimeError(f"no entity called {name}")
@@ -217,3 +220,9 @@ class Line:
 
     def shown(self, name: str) -> float | None:
         return state(self.firmware, name)
+
+    def command(self, name: str, value: float = 1) -> Self:
+        """What a user does to the entity called name."""
+        if not self.firmware.fw_command(name.encode(), value):
+            raise RuntimeError(f"no entity called {name} takes commands")
+        return self
