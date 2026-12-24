@@ -122,7 +122,7 @@ class Opener(Line):
             | (packet.command & 0xFF)
         )
         wire = ctypes.create_string_buffer(PACKET_LENGTH)
-        self.firmware.encode_wireline(1, fixed, data, wire)
+        assert self.firmware.encode_wireline(1, fixed, data, wire) == 0
         return wire.raw
 
     def send_bytes(self, data: bytes) -> Opener:
