@@ -139,6 +139,7 @@ __attribute__((noinline)) inline ENUM_STR_RET sparse_enum_string(const uint16_t 
 // a packed string blob, both in flash, which costs less than an if-chain or a switch (CSWTCH);
 // the table is uint16_t for every enum so all of them share one sparse_enum_string();
 // to_<name>() lists every value as a grouped case label falling through to one return
+// clang-format packs the values of a long table; put clang-format off and on around it, as CommandType does
 #define ENUM_SPARSE(name, type, ...) \
   enum class name : type { FOR_EACH(ENUM_VARIANT, name, __VA_ARGS__) }; \
   inline ENUM_STR_RET name##_to_string(name _e) { \
