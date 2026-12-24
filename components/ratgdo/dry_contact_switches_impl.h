@@ -16,7 +16,7 @@ namespace esphome::ratgdo::dry_contact {
 // (multi_press() plans no press made while closing until the setting says which)
 template<typename Door> DoorState DryContactSwitches::state_after_press(Door &door, DoorAction action) {
   if (door.protocol_.has_output_for(action)) {
-    return action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING;
+    return way_asked(action);
   }
   switch (door_motion(door)) {
     case DoorState::OPENING:
@@ -31,8 +31,7 @@ template<typename Door> DoorState DryContactSwitches::state_after_press(Door &do
 // Whether the pulse for an Open (OPEN) or a Close (CLOSE or the TOGGLE fallback) sends a door
 // stopped mid-travel the other way: one button press reverses its last move
 template<typename Door> bool DryContactSwitches::press_reverses(Door &door, DoorAction action) {
-  const DoorState wanted = action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING;
-  return *door.door_state == DoorState::STOPPED && state_after_press(door, action) != wanted;
+  return *door.door_state == DoorState::STOPPED && state_after_press(door, action) != way_asked(action);
 }
 
 template<typename Door> void DryContactSwitches::wait_for_limit(Door &door) {
@@ -78,7 +77,7 @@ template<typename Door> void DryContactSwitches::press_going_out(Door &door, Doo
         door.set_pending_(DoorPending::STOP);
       }
     }
-  } else if (action != DoorAction::STOP && state_at_rest(state)) {  // at an end
+  } else if (action != DoorAction::STOP && state_at_end(state)) {
     door.protocol_.leaving_ = true;
     await_limit = true;
   }
@@ -102,7 +101,7 @@ template<typename Door> bool DryContactSwitches::multi_press(Door &door, DoorAct
     return false;  // at a limit, or not known yet: one press
   }
   const DoorState after = state_after_press(door, press);
-  if (after == (command == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING)) {
+  if (after == way_asked(command)) {
     return false;  // one press does it
   }
   if (!door.protocol_.stop_reverses_while_closing_ && (state == DoorState::CLOSING || after == DoorState::CLOSING)) {

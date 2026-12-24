@@ -13,10 +13,11 @@ namespace esphome::ratgdo {
 // value, so a hook taking one by mutable reference fails here and not at the call site; asserted on
 // the protocol class each host binds (ProtocolImpl in ratgdo.h, FakeProtocol in the tests'
 // harness). The hooks live in the "DoorControl hooks" block of Secplus1Door, Secplus2Door and
-// DryContactDoor, and those both Security+ protocols answer alike in SecplusSharedHooks
-// (secplus_door.h); DoorControl reaches them through protocol_t<Host> and selects code with if constexpr,
-// so every flag must be a constant expression. There are no defaults: a protocol states every flag,
-// so a new one cannot pick up another's behaviour by leaving one out. A new hook in DoorControl is
+// DryContactDoor, those both Security+ protocols answer alike in SecplusSharedHooks (secplus_door.h),
+// and those that differ with a door encoder in a base of these with a version for each board:
+// SecplusEncoderHooks, and DryContactEncoder or DryContactSwitches; DoorControl reaches them through protocol_t<Host>
+// and selects code with if constexpr, so every flag must be a constant expression. There are no defaults: a protocol
+// states every flag, so a new one cannot pick up another's behaviour by leaving one out. A new hook in DoorControl is
 // added here as well. Door is the host DoorControl runs in (RATGDOComponent, the harness's
 // FakeHost), which some hooks are given.
 template<typename T, typename Door>

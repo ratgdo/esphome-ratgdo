@@ -5,7 +5,6 @@
 #include "door_protocol.h"
 #include "dry_contact_encoder.h"
 #include "dry_contact_switches.h"
-#include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 
 #include <type_traits>
@@ -28,14 +27,27 @@ static constexpr uint32_t OBSTRUCTION_READ_MS = 150;
 static constexpr uint32_t WALL_BUTTON_DEBOUNCE_MS = 50;
 static_assert(WALL_BUTTON_DEBOUNCE_MS < (1u << 16), "the wall button's read time is kept in 16 bits");
 
-// Where the door is known from: the base of DryContactDoor, with the DoorControl hooks that depend on it
+// Where the door is known from: the base of DryContactDoor, with the DoorControl hooks that depend on it.
+// Both classes also answer what DryContactDoor asks; the comments there say only how each one knows:
+//   door_motion()               the door state, or the way the door has started to go before that shows it
+//   is_closing()                the door closes, as far as an obstruction goes
+//   came_down()                 the door, stopped mid-travel, went down last
+//   may_still_close()           it reads OPENING only because the opener is assumed to have reversed it
+//   at_end()                    the door is at the end an Open or a Close asks for
+// and take what it tells them:
+//   limit_reported()            a limit switch changed and its state was reported
+//   press_going_out()           a press goes out (door_press_out())
+//   wall_press()                the wall button was pressed
+//   reversal_begins()           the opener reverses the door
+//   rerun_called_off()          a new command came: one waiting to run again goes
+//   waiting_press_called_off()  a press that waited was called off
 using DryContactSource = std::conditional_t<ENCODER_FITTED, DryContactEncoder, DryContactSwitches>;
 
 // The limit switch and door action handling of DryContact, split out so unit tests can build it
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
 // that derives from this one (CRTP): DryContact on the device. The definitions are in
-// dry_contact_door_impl.h, compiled once in dry_contact.cpp. The limit and door state still lives
-// in Host; the obstruction rate learned by beam_break() lives here.
+// dry_contact_door_impl.h, compiled once in dry_contact.cpp, and those DoorControl needs in
+// dry_contact_presses_impl.h, compiled by door_control.cpp. The pins live in Host.
 template<typename Host> class DryContactDoor : public DryContactSource {
   friend DryContactSource;
 

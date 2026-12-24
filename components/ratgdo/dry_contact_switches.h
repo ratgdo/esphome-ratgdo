@@ -54,7 +54,6 @@ class DryContactSwitches {
   template<typename Door> static void correction_called_off(Door &) {}
   template<typename Door> static void correct_direction(Door &, DoorState) {}
   template<typename Door> static constexpr bool close_after_stop(Door &) { return false; }
-  // A Toggle behind a STOP is a press of its own here
   template<typename Door> static inline bool ESPHOME_ALWAYS_INLINE toggle_pending(Door &door);
   // The direction the door stopped from: the next press reverses it (state_after_press())
   template<typename Door>
@@ -67,8 +66,8 @@ class DryContactSwitches {
   }
 
  protected:
-  // What DryContactDoor asks, or tells it
-  // The door state, or the way a press sent the door from an end that it still shows
+  // What DryContactDoor asks, or tells it (DryContactSource, dry_contact_door.h)
+  // A press at an end, which the state still shows, says the way
   template<typename Door> static DoorState door_motion(Door &door) {
     const DoorState state = *door.door_state;
     if (door.protocol_.leaving_) {
@@ -76,51 +75,47 @@ class DryContactSwitches {
     }
     return state;
   }
-  // Whether the door closes, as far as an obstruction goes: no longer once a press that stops it has gone
-  // out (press_going_out() froze the estimate), though it reads CLOSING until that settles: the press also
-  // halts a reversal
+  // No longer once a press that stops it has gone out (press_going_out() froze the estimate), though it
+  // reads CLOSING until that settles: the press also halts a reversal
   template<typename Door> static bool is_closing(Door &door) {
     return *door.door_state == DoorState::CLOSING && door.door_start_moving != 0;
   }
-  // The door, stopped mid-travel, went down last
   template<typename Door> static bool came_down(Door &door) {
     return door.protocol_.stopped_from_ == DoorState::CLOSING;
   }
-  // It reads OPENING (motion) only because the opener is assumed to have reversed it (reversal_begins())
+  // While the beam break that reported the reversal holds (reversal_begins())
   template<typename Door> static bool may_still_close(Door &door, DoorState motion) {
     return motion == DoorState::OPENING && door.protocol_.hold_left_ms_ != 0;
   }
-  // The door is at the end an Open or a Close (action) asks for, by the limit switches: the state can be
-  // STOPPED while a switch is still on. Not while a press has just sent the door away from the limit it still
-  // shows: an Open then turns or stops the closing door. The other way, DoorControl sends a STOP before the Close
+  // By the limit switches: the state can be STOPPED while a switch is still on. Not while a press has just
+  // sent the door away from the limit it still shows: an Open then turns or stops the closing door. The other
+  // way, DoorControl sends a STOP before the Close
   template<typename Door> static bool at_end(Door &door, DoorAction action) {
     const auto &limits = door.protocol_.limits_;
     return !door.protocol_.leaving_ &&
            (action == DoorAction::OPEN ? limits.open.reached : action == DoorAction::CLOSE && limits.close.reached);
   }
-  // A limit switch changed and its state was reported. It can release after the press that stopped the door
-  // went out. That report has just started a position estimate, which is ended here
+  // The switch can release after the press that stopped the door went out. That report has just started a
+  // position estimate, which is ended here
   template<typename Door> static void limit_reported(Door &door) {
     if (door.door_pending_ != DoorPending::NONE && door.protocol_.waiting_ != DoorAction::STOP) {
       door.cancel_position_sync_callbacks();
     }
   }
-  // A press goes out (door_press_out())
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE press_going_out(Door &door, DoorAction action);
-  // The wall button was pressed: recorded as ratgdo's own Toggle would be.
-  // A control line that loses its voltage later on (the opener without power, a loose wire) reads as a
-  // press too: a stopped door then shows moving until a limit switch or a press says otherwise
+  // Recorded as ratgdo's own Toggle would be. A control line that loses its voltage later on (the opener
+  // without power, a loose wire) reads as a press too: a stopped door then shows moving until a limit switch
+  // or a press says otherwise
   template<typename Door> static void wall_press(Door &door) {
     protocol_t<Door>::door_press_out(door, DoorAction::TOGGLE);
   }
-  // The opener reverses the door. The limit switches only report the ends of travel: it is reported here
+  // The limit switches only report the ends of travel: it is reported here
   template<typename Door> static void reversal_begins(Door &door) {
     door.protocol_.door_state_ = DoorState::OPENING;
     door.received(DoorState::OPENING);
   }
-  // A new command came: the one waiting on timer to run again (multi_press()) goes
+  // Runs on timer (multi_press())
   template<typename Door> static void rerun_called_off(Door &door, uint32_t timer) { door.cancel_timeout(timer); }
-  // A press that waited was called off
   template<typename Door> static void waiting_press_called_off(Door &) {}
 
  private:
@@ -129,6 +124,10 @@ class DryContactSwitches {
   // is sent until then. Also the wait before the switches are read again for a door turned back to OPEN
   static constexpr uint32_t LEAVING_MS = 2000;
 
+  // The way an Open (OPEN) or a Close (CLOSE or the TOGGLE fallback) asks the door to go
+  static constexpr DoorState way_asked(DoorAction action) {
+    return action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING;
+  }
   // Where a pulse sends the door, and whether it reverses a door stopped mid-travel
   template<typename Door> static DoorState state_after_press(Door &door, DoorAction action);
   template<typename Door> static bool press_reverses(Door &door, DoorAction action);

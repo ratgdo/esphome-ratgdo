@@ -163,7 +163,7 @@ template<typename Host> void DoorEncoder<Host>::encoder_received(const DoorState
     if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
       // An end just learned, the first one too, is where the door rests, so a step from it
       // waits PROTOCOL_STALE_MS for more motion, as after sync() at a calibrated boot
-      if (door_state == DoorState::OPEN || door_state == DoorState::CLOSED) {
+      if (state_at_end(door_state)) {
         this->host_()->protocol_door_state_ = door_state;
       }
     }

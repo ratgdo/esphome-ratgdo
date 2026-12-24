@@ -286,7 +286,8 @@ encoder code either: its members are in `HubEncoder`
 The protocols follow the same pattern: where one behaves differently with
 an encoder, that is in a class with a version for each board
 (`SecplusEncoderHooks`, `Secplus2Encoder`, and `DryContactEncoder` beside
-`DryContactSwitches`), and `ENCODER_FITTED` only picks the version.
+`DryContactSwitches`), and `ENCODER_FITTED` only picks the version. A new
+function there goes into both versions; an empty body is a valid answer.
 
 ## Pull request rules
 
