@@ -645,7 +645,8 @@ ratgdo/esphome-ratgdo#1060 three of those were taken for collisions, against one
   `secplus2_encoder.py` does this for its own restarts.
 - **Count with** `scripts/lost_replies.py --pr OUT... --main OUT...`, not by hand. It takes only queries sent in the
   boot being judged, and names the time from the query and the ratgdo packet that met each lost reply. It needs every
-  boot over serial: `secplus2_encoder.py`'s OUT has that for the boot cases, but not for `restart`.
+  boot over serial: `secplus2_encoder.py`'s OUT has that for the boot cases, but not for `restart`. In your own
+  script log ratgdo's serial port the whole time, and mark every boot, the first one too.
 - **Report** lost/total answers for the PR and `main`, not "boots with a loss", and boot `main` as often as the PR.
 
 ### Lost reports

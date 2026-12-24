@@ -520,8 +520,9 @@ def boot_capture_ok(returncode: int | None, lines: list[str]) -> bool:
 def door_presses(events: list, since: int = 0) -> list[str]:
     """The door actions ratgdo sent (each press once; its release is not counted)."""
     out = []
-    for _, tag, _, text in events[since:]:
-        if tag == "A" and "Encode rolling" in text:
+    for _, tag, kind, text in events[since:]:
+        # a boot capture repeats what the API log has
+        if tag == "A" and kind != "SERIAL" and "Encode rolling" in text:
             decoded = decode_tx(text) or ""
             if " DOOR " in decoded and decoded.endswith(" press"):
                 out.append(decoded.split("DOOR ")[1].split()[0])
@@ -1797,6 +1798,8 @@ class Run:
                 proc.kill()
                 proc.wait()
             ingest(final=True)
+            if proc.returncode == 0:
+                self.ev("A", "SERIAL", "capture ended")  # for lost_replies.py
         lines = cap.read_text(errors="replace").splitlines() if cap.exists() else []
         return proc.returncode, lines
 

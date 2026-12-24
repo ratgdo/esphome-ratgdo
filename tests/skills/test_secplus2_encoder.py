@@ -75,6 +75,7 @@ def test_presses_count_each_press_once_and_only_ratgdo_lines():
         ev("A", GET_STATUS),
         ev("B", STOP_PRESS),  # not ratgdo's
         ev("A", STOP_PRESS),
+        ev("A", CLOSE_PRESS, "SERIAL"),  # a boot capture's copy of the next line
         ev("A", CLOSE_PRESS),
     ]
     assert drv.door_presses(events) == ["OPEN", "STOP", "CLOSE"]
@@ -1765,6 +1766,7 @@ def test_boot_lines_keep_their_place_in_time(tmp_path, monkeypatch):
         "[10:00:00][D][ratgdo:165]: Door state=STOPPED",
         "reconnected",
         "[10:00:00]partial Encoder line",
+        "capture ended",
     ]
 
 

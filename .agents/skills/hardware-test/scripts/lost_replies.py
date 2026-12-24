@@ -2,9 +2,10 @@
 
   lost_replies.py --pr TIMELINE... --main TIMELINE...
 
-A TIMELINE has `<seconds> A <line>` for ratgdo, its boot over serial included, and `<seconds> B <line>` for
+A TIMELINE has `<seconds> A SERIAL <line>` for ratgdo's serial log and `<seconds> B <line>` for
 templates/secplus2_fake_opener.yaml: secplus2_encoder.py's OUT, or a script's own. Call the fake's
-`ratgdo_reset` action right before every reset, and let the log run on for 2 s after the last query.
+`ratgdo_reset` action right before every reset, and let the serial log run on for 2 s after the last query. An
+`A SERIAL capture ended` line ends the boot there; without it, whatever comes after the serial log is unclear.
 
 Exit 0 when nothing was lost, 1 when a reply was, 2 when a timeline cannot tell. Both are printed when both
 happen, and the 1 wins: a loss that was seen stays one.
@@ -19,10 +20,11 @@ from secplus2_encoder import NAMES, parse_packet
 
 # the command that answers each is one higher
 QUERIES = {0x080, 0x0A0, 0x307, 0x400, 0x409, 0x48B}
-ROW = re.compile(r"\s*(\d+(?:\.\d+)?) ([AB]) (.*)")
+ROW = re.compile(r"\s*(\d+(?:\.\d+)?) (A SERIAL|B) (.*)")
 RESET = re.compile(r"RATGDO RESET t=(\d+)")
-HEARD = re.compile(r"RX rc=(\d+) id=\w+ (?:cmd=(\w+)|DOOR).* t=(\d+)")
-REPLY = re.compile(r"TX rc=(\d+) cmd=(\w+) .* t=(\d+) re=(\d+)")
+CLOCK = re.compile(r"[RT]X rc=.* t=(\d+)")
+HEARD = re.compile(r"RX rc=(\d+) id=\w+ (?:cmd=(\w+)|DOOR)")
+REPLY = re.compile(r"TX rc=(\d+) cmd=(\w+) .* re=(\d+)")
 # a packet is 22 ms on the wire, and the fake logs one it heard up to about 30 ms after its end
 MEET_MS = 75
 # a query this close to the next reset may not get its answer through
@@ -36,46 +38,47 @@ SYNC_S = 0.5
 
 def score_boot(ratgdo: list[tuple], fake: list[tuple], end: float):
     """One boot, up to the fake's time `end`: (queries answered, lost replies, what it cannot judge)."""
-    asked, received, garbled, last = {}, set(), set(), {}
+    asked, received, garbled, last = {}, set(), set(), None
     for _, text in ratgdo:
-        # serial and API copies of the log interleave: the line before this one in its own copy
-        copy = text.partition("[")[0]
-        before, last[copy] = last.get(copy), None
-        if "received mine" in text:
-            continue  # its own packet, echoed
-        if packet := parse_packet(text):
+        before, last = last, None
+        # `received mine` is its own packet, echoed
+        if "received mine" not in text and (packet := parse_packet(text)):
             rolling, cmd, _ = packet
             if "Encode" in text:
                 asked[rolling] = cmd
             else:
                 received.add(rolling)
-                last[copy] = cmd
+                last = cmd
         elif (m := re.search(r"cmd=([0-9a-f]+) \(", text)) and before != int(m[1], 16):
             # not right after its `received` line, so that one was garbled
             garbled.add(int(m[1], 16))
     # only what the fake heard since the boot: ratgdo's codes can repeat after one
-    heard, repeated, packets, replies = {}, set(), [], []
+    heard, unsure, packets, replies, t = {}, set(), [], [], 0
     for at, text in fake:
-        if at < ratgdo[0][0] + SYNC_S:
+        if at < ratgdo[0][0] + SYNC_S or not (m := CLOCK.search(text)):
             continue
+        if int(m[1]) < t:
+            return 0, [], ["the fake opener restarted, and its codes start over"]
+        t = int(m[1])
         if m := HEARD.search(text):
-            cmd, t = int(m[2] or "280", 16), int(m[3])
+            query, cmd = int(m[1]), int(m[2] or "280", 16)
             packets.append((cmd, t))
             if cmd in QUERIES:
-                if int(m[1]) in heard:  # one may be a late line from before the boot
-                    repeated.add(int(m[1]))
-                heard[int(m[1])] = t
-        elif (m := REPLY.search(text)) and int(m[4]) in heard:
-            cut = ratgdo[-1][0] - at < TAIL_S
-            replies.append((int(m[1]), int(m[2], 16), int(m[3]), int(m[4]), cut))
-    queries = {rolling for rolling, cmd in asked.items() if cmd in QUERIES}
-    queries = {x for x in queries | heard.keys() if heard.get(x, 0) < end - CUT_MS}
+                if query in heard:  # one may be a late line from before the boot
+                    unsure.add(query)
+                heard[query] = t
+        elif m := REPLY.search(text):
+            replies.append((int(m[1]), int(m[2], 16), t, int(m[3]), at))
+            if int(m[3]) not in heard:  # the line of its query is missing
+                unsure.add(int(m[3]))
+    queries = {x for x, cmd in asked.items() if cmd in QUERIES} | unsure | heard.keys()
+    queries = {x for x in queries if heard.get(x, 0) < end - CUT_MS}
     answered, lost = set(), []
-    for rolling, cmd, t, query, cut in replies:
-        if query not in queries - repeated or cmd != asked.get(query, 0) + 1:
+    for rolling, cmd, t, query, seen in replies:
+        if query not in queries - unsure or cmd != asked.get(query, 0) + 1:
             continue
         if rolling not in received:
-            if cut or cmd in garbled:
+            if ratgdo[-1][0] - seen < TAIL_S or cmd in garbled:
                 continue
             met = [
                 f"ratgdo's {NAMES.get(c, hex(c))} was heard {at - t} ms after it began"
@@ -88,10 +91,10 @@ def score_boot(ratgdo: list[tuple], fake: list[tuple], end: float):
             )
         answered.add(query)
     unclear = []
-    if n := len(queries - answered):
-        unclear = [f"{n} queries with no answer, or a gap in a log"]
-    elif not answered:
-        unclear = ["no query to judge"]
+    if not answered or queries - answered:
+        unclear = [
+            f"judged {len(answered)} of {len(queries)} queries: no answer, or a gap in a log"
+        ]
     return len(answered), lost, unclear
 
 
@@ -100,24 +103,29 @@ def score(path: Path):
     try:
         lines = path.read_text(errors="replace").splitlines()
     except OSError as err:
-        yield 0, [], [f"{path}: {err.strerror}"]
+        yield 0, [], [f"  {path}: {err.strerror}"]
         return
     rows = [(float(m[1]), m[2], m[3]) for line in lines if (m := ROW.match(line))]
     resets = [(i, int(m[1])) for i, x in enumerate(rows) if (m := RESET.search(x[2]))]
-    if not resets:
-        yield 0, [], [f"{path}: no RATGDO RESET line from the fake opener"]
-        return
-    resets.append((len(rows), float("inf")))
-    for (start, _), (stop, end) in zip(resets, resets[1:], strict=False):
+    marks = [(0, 0), *resets, (len(rows), float("inf"))]
+    for n, ((start, _), (stop, end)) in enumerate(zip(marks, marks[1:], strict=False)):
+        window = rows[start:stop]
+        if ended := [i for i, x in enumerate(window) if x[2] == "capture ended"]:
+            window = window[: ended[0] + 1]
         ratgdo, fake = (
-            [(at, text) for at, tag, text in rows[start:stop] if tag == side]
-            for side in "AB"
+            [(at, text) for at, tag, text in window if tag == side]
+            for side in ("A SERIAL", "B")
         )
         boots = [i for i, (_, text) in enumerate(ratgdo) if "Log initialized" in text]
-        if len(boots) == 1:
-            yield score_boot(ratgdo[boots[0] :], fake, end)
+        if resets and not n and not boots:
+            continue
+        if n and len(boots) == 1:
+            answered, lost, unclear = score_boot(ratgdo[boots[0] :], fake, end)
         else:
-            yield 0, [], [f"{path}: {len(boots)} ratgdo boots in the log after a reset"]
+            why = f"{len(boots)} ratgdo boots after {min(n, 1)} RATGDO RESET lines"
+            answered, lost, unclear = 0, [], [why]
+        name = f"  {path} boot {n}: "
+        yield answered, [name + x for x in lost], [name + x for x in unclear]
 
 
 def main() -> None:
@@ -130,16 +138,10 @@ def main() -> None:
     any_lost = any_unclear = False
     for name, paths in (("PR", args.pr), ("main", args.main)):
         boots = [boot for path in paths for boot in score(path)]
-        lost, unclear = (
-            [f"  boot {n}: {x}" for n, boot in enumerate(boots, 1) for x in boot[i]]
-            for i in (1, 2)
-        )
+        lost, unclear = ([x for boot in boots for x in boot[i]] for i in (1, 2))
         answered = [boot[0] for boot in boots if boot[0]]
-        print(
-            f"{name}: {len(lost)} of {sum(answered)} answers lost, in {len(answered)} boots"
-        )
-        for text in lost:
-            print(text)
+        head = f"{len(lost)} of {sum(answered)} answers lost, in {len(answered)} boots"
+        print(f"{name}: {head}", *lost, sep="\n")
         if unclear:
             print("  cannot judge:", *unclear, sep="\n")
         any_lost |= bool(lost)
