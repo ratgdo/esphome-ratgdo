@@ -43,6 +43,9 @@ public:
         uart_select_notif_t uart_select_notif, BaseType_t* task_woken);
 
 private:
+    // The UART drives the TX pin
+    void connect_tx_();
+
 #ifdef PROTOCOL_SECPLUSV2
     // Security+ 2.0 preamble channel
     rmt_channel_handle_t rmt_chan_handle_ { nullptr };
@@ -56,6 +59,7 @@ private:
 
     // 1-byte members packed at the end
     bool is_initialized_ { false };
+    bool invert_tx_ { false };
     bool rx_high_ { false }; // RX buffer 3/4 full, warned
 };
 
