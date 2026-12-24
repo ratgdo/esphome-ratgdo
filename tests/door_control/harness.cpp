@@ -1174,6 +1174,7 @@ int dc_const(const char *name) {
       {"OBST_1", static_cast<int>(CommandType::OBST_1)},
       {"GET_OPENINGS", static_cast<int>(CommandType::GET_OPENINGS)},
       {"TTC_GET_STATE", static_cast<int>(CommandType::TTC_GET_STATE)},
+      {"TTC_GET_LIMIT", static_cast<int>(CommandType::TTC_GET_LIMIT)},
       {"TTC_ACTION", static_cast<int>(CommandType::TTC_ACTION)},
       {"TTC_STATE", static_cast<int>(CommandType::TTC_STATE)},
       {"TTC_WALL_CONTROL_ACK", static_cast<int>(TTC_WALL_CONTROL_ACK)},

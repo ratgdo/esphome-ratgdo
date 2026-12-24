@@ -21,6 +21,7 @@ from tests.door_control.door import (
     OBST_1,
     TTC_ACTION,
     TTC_COUNTDOWN,
+    TTC_DISABLED,
     TTC_ENABLED_HOLDING,
     TTC_ENABLED_READY,
     TTC_GET_LIMIT,
@@ -425,15 +426,14 @@ def test_a_command_reaches_the_opener(
     assert opener.received == [Packet(*packet) for packet in sent]
 
 
-def test_the_sync_button_syncs_with_an_opener_that_is_back(
+def test_the_sync_button_asks_for_everything_unknown_again(
     firmware: ctypes.CDLL,
 ) -> None:
     opener = Opener(firmware, {}).wait(2 * SYNC_TIMEOUT_MS)
     assert opener.shown("Sync failed") == 1
-    opener.answers = ANSWERS
+    opener.received.clear()
     opener.command("Sync").wait(SYNC_MS)
-    assert opener.firmware.door_state() == CLOSED
-    assert (opener.shown("Openings"), opener.shown("Accessories")) == (0x0102, 1)
+    assert set(opener.received) >= set(ANSWERS)
 
 
 def test_the_light_and_the_lock_show_what_the_opener_reports(opener: Opener) -> None:
@@ -473,6 +473,20 @@ def test_the_auto_close_time_is_set_and_shown(opener: Opener) -> None:
     assert opener.shown("Auto close time") == TEN_MINUTES_OPTION
     opener.send(TTC_LIMIT, 0, *FIVE_MINUTES)
     assert opener.shown("Auto close time") == FIVE_MINUTES_OPTION
+
+
+def test_the_auto_close_time_is_off_while_auto_close_is_disabled(
+    opener: Opener,
+) -> None:
+    opener.send(TTC_STATE, 0, TTC_DISABLED)
+    assert opener.shown("Auto close time") == 0
+
+
+def test_auto_close_and_battery_are_unknown_until_reported(
+    firmware: ctypes.CDLL,
+) -> None:
+    opener = Opener(firmware, {}).wait(SYNC_MS)
+    assert (opener.text("Auto close"), opener.text("Battery")) == ("Unknown", "Unknown")
 
 
 def test_the_log_level_is_normal_after_boot_and_can_be_changed(opener: Opener) -> None:
