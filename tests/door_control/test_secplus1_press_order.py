@@ -49,6 +49,33 @@ def test_door_toggle_is_press_release_then_status_query(sp1: Door) -> None:
     ], sp1.trace(m)
 
 
+def test_a_press_called_off_leaves_no_status_query(sp1: Door) -> None:
+    sp1.opener("CLOSED")
+    m = sp1.mark()
+    for _ in range(20):
+        sp1.toggle().toggle().run(1, busy=True)
+    sp1.run(5000)
+    assert sp1.sent(m) == [], sp1.trace(m)
+
+
+def test_a_second_press_is_held_no_longer_than_the_first(sp1: Door) -> None:
+    sp1.opener("CLOSED")
+    start = sp1.now
+    m = sp1.mark()
+    sp1.toggle().run(100).toggle().run(5000)
+    held = [t for t, byte in _sent(sp1, m, start) if byte in (DOOR_PRESS, DOOR_RELEASE)]
+    assert [held[1] - held[0], held[3] - held[2]] == [500, 500], sp1.trace(m)
+
+
+def test_the_status_is_asked_for_after_the_release_of_a_held_up_press(
+    sp1: Door,
+) -> None:
+    sp1.opener("CLOSED").toggle().run(3000, busy=True)
+    m = sp1.mark()
+    sp1.run(3000)
+    assert sp1.sent(m) == [DOOR_PRESS, DOOR_RELEASE, QUERY_DOOR_STATUS], sp1.trace(m)
+
+
 def test_lock_toggle_is_press_then_release(sp1: Door) -> None:
     """A lock toggle: the press at once, its release 3.5 s later."""
     start = sp1.now

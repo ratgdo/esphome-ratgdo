@@ -75,7 +75,7 @@ def test_open_from_closed_is_one_toggle(sp1: Door) -> None:
     sp1.opener("CLOSED")
     m = sp1.mark()
     sp1.open()
-    assert sp1.transmits(m) == ["TOGGLE_DOOR_PRESS", "QUERY_DOOR_STATUS in 600"]
+    assert sp1.transmits(m) == ["TOGGLE_DOOR_PRESS"]
     sp1.wait(600).opener("OPENING").wait(10000).opener("OPEN")
     assert sp1.toggles(m) == 1
     assert sp1.states(m) == ["OPENING", "OPEN"]
