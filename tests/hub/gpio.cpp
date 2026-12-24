@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdio>
 
 static std::array<bool, 256> levels;
 static std::array<const esphome::host::HostGPIOPin *, 256> with_interrupt;
