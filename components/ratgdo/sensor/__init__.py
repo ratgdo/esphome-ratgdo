@@ -26,6 +26,7 @@ from .. import (
     ratgdo_ns,
     register_ratgdo_child,
     unique_type_validator,
+    validate_hub_has_encoder,
     validate_hub_is_secplusv2,
 )
 
@@ -119,6 +120,9 @@ CONFIG_SCHEMA = cv.All(
 def final_validate(config: ConfigType) -> None:
     if config[CONF_TYPE] == CONF_TTC_LIMIT:
         validate_hub_is_secplusv2(config, f"{CONF_TTC_LIMIT} sensor")
+    elif config[CONF_TYPE] == CONF_ENCODER:
+        # The sensor compiles the encoder code in, which then replaces the limit switches
+        validate_hub_has_encoder(config, f"{CONF_ENCODER} sensor")
 
 
 FINAL_VALIDATE_SCHEMA = final_validate

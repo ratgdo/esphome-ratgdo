@@ -20,6 +20,7 @@ class EncoderInput {
 
  private:
   static constexpr uint32_t DRAIN_MS = 100;  // debounces the encoder signals
+  static constexpr int8_t COUNTS_PER_STEP = 4;
 
   static void isr(EncoderInput *arg);
 
@@ -27,7 +28,7 @@ class EncoderInput {
   volatile uint8_t prev_state_{0};
   // Signed net accumulator for ISR-level step filtering.
   // Accumulates +1/-1 per valid quadrature transition; emits a verified step
-  // to delta_ when the sum reaches ±4. Using a net sum (rather than a
+  // to delta_ when the sum reaches ±COUNTS_PER_STEP. Using a net sum (rather than a
   // consecutive-count reset-on-reversal) means a single stray wrong-direction
   // transition from noise delays the next emission by 2 counts
   volatile int8_t cycle_count_{0};
