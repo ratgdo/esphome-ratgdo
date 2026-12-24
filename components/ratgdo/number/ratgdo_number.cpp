@@ -7,6 +7,7 @@
 
 namespace esphome::ratgdo {
 
+static constexpr uint32_t CLIENT_ID_STEP = 1 << CLIENT_ID_BASE_BITS;
 static constexpr uint32_t CLIENT_ID_BASE_MASK = CLIENT_ID_STEP - 1;
 // Limits a random client ID to what a float holds exactly
 static constexpr uint32_t CLIENT_ID_RANDOM_STEPS = 0x7FF;
@@ -56,7 +57,7 @@ void RATGDONumber::setup() {
   this->pref_ = this->make_entity_preference<float>();
   if (!this->pref_.load(&value)) {
     if (this->number_type_ == RATGDO_CLIENT_ID) {
-      value = ((random_uint32() + 1) % CLIENT_ID_RANDOM_STEPS) * CLIENT_ID_STEP | CLIENT_ID_BASE;
+      value = ((random_uint32() + 1) % CLIENT_ID_RANDOM_STEPS) << CLIENT_ID_BASE_BITS | CLIENT_ID_BASE;
     } else {
       value = 0;
     }
@@ -64,7 +65,7 @@ void RATGDONumber::setup() {
     if (this->number_type_ == RATGDO_CLIENT_ID) {
       uint32_t int_value = static_cast<uint32_t>(value);
       if ((int_value & CLIENT_ID_BASE_MASK) != CLIENT_ID_BASE) {
-        value = ((random_uint32() + 1) % CLIENT_ID_RANDOM_STEPS) * CLIENT_ID_STEP | CLIENT_ID_BASE;
+        value = ((random_uint32() + 1) % CLIENT_ID_RANDOM_STEPS) << CLIENT_ID_BASE_BITS | CLIENT_ID_BASE;
         this->pref_.save(&value);
       }
     }
