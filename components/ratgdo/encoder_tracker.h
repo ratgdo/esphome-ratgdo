@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <cstdlib>
 
-#include "esphome/core/defines.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 

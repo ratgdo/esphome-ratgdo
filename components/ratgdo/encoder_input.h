@@ -1,7 +1,5 @@
 #pragma once
 
-#include "esphome/core/defines.h"
-
 #include "esphome/core/gpio.h"
 #include "esphome/core/hal.h"
 

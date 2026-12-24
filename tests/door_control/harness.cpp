@@ -615,7 +615,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
 
 #ifdef RATGDO_USE_ENCODER
   sensor::Sensor sensor_{};
-  FakePreference encoder_pref_{};  // in place of HubEncoder'
+  FakePreference encoder_pref_{};  // in place of HubEncoder's, so each save is an event
   using HubEncoder::encoder_;
   using HubEncoder::encoder_sensor_;
 #endif
@@ -930,10 +930,6 @@ int de_sync(FakeHost *h) { return h->encoder_sync(); }
 // The hub's setup() and loop()
 void de_setup(FakeHost *h) { h->encoder_setup_(); }
 void de_loop(FakeHost *h) { h->encoder_loop_(); }
-void de_set_reverse(FakeHost *h, int reverse) {
-  h->set_reverse_encoder(reverse != 0);
-  h->recalculate_encoder_state();
-}
 void de_set_pending(FakeHost *h, int pending) { h->door_pending_ = static_cast<esphome::ratgdo::DoorPending>(pending); }
 
 uint32_t dc_now() { return esphome::g_now; }
