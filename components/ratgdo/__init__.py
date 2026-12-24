@@ -549,7 +549,7 @@ CONFIG_SCHEMA = cv.All(
             # The opener has separate Open and Close terminals wired to the discrete outputs
             # (three-button control); otherwise OPEN and CLOSE are a press of the one button
             cv.Optional(CONF_DISCRETE_CONTROLS, default=False): cv.boolean,
-            # The hub has room for one
+            # The hub runs only one automation
             cv.Optional(CONF_ON_SYNC_FAILED): automation.validate_automation(
                 single=True
             ),
