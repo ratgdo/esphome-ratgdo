@@ -117,8 +117,8 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   template<typename Door> static void door_press_out(Door &door, DoorAction action);
 
  protected:
-  // Whether the blocked beam rules out the press about to go out: any that could close the door, and
-  // a STOP the user did not ask for (own_stop, or a command waits behind it) unless the door closes
+  // Whether the blocked beam rules out the press about to go out (beam_rules_out()). Never an Open with an
+  // output of its own
   template<typename Door> static bool press_ruled_out(Door &door, DoorAction action, bool own_stop = false);
   // The opener reversed the closing door for an obstruction
   template<typename Door> static void opener_reversed(Door &door);

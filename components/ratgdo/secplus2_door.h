@@ -21,11 +21,11 @@ enum class ClosedMark : uint8_t {
   STOPPED_SHOWN_CLOSED,  // as CLOSED_REPORTED, and the CLOSED shown is the opener's STOPPED
 };
 
-// Secplus2's commands, sending, sync and status decoding, split out for the host tests (CRTP; Secplus2
+// Secplus2's commands, sending, sync and what the opener's packets say, split out for the host tests (CRTP; Secplus2
 // on the device; definitions in secplus2_door_impl.h). Commands go out of a CommandQueue one packet
 // per loop() pass, TX_MIN_GAP_MS apart; a press's release is always next, with the press's code.
-// The Host's hooks: packet_due_(cmd) (false drops a queued packet about to go out), packet_sent_(cmd)
-// and queue_flushed_().
+// The Host's hooks: packet_due_(cmd) (false drops a queued packet about to go out), packet_sent_(cmd),
+// queue_flushed_() and other_packet_received_(cmd) (one handle_command_() does not know).
 template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   using Encoder = Secplus2Encoder<ENCODER_FITTED>;
 
@@ -153,6 +153,8 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   // callers, inlined into them: a function costs more flash
   static inline DoorState ESPHOME_ALWAYS_INLINE press_direction(DoorAction action, DoorState from);
 
+  // A packet from the opener, or from a wall control or remote it passes on
+  void handle_command_(const Command &cmd);
   // The door, light, lock, obstruction and learn states in a STATUS packet
   void status_received_(const Command &cmd);
   // Byte2 of an OBST_1 packet, which the opener sends as the beam breaks and as it clears. Some

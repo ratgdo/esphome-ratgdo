@@ -27,6 +27,8 @@ enum class Sent : uint8_t {
   FAILED,  // encode or UART error, logged: the event is dropped
 };
 
+static constexpr uint32_t NO_QUERY = 0xffffffff;  // rolling codes have 28 bits
+
 struct Ev {
   uint32_t due;
   EvKind kind;
@@ -35,8 +37,9 @@ struct Ev {
   bool door;               // part of the door model's plan: cancelled by a new press, report() or play()
   uint32_t blocked_since;  // when a busy line first held this event back (0: not held)
   bool blocked_warned;
-  uint16_t cmd;  // EV_PACKET
-  uint8_t gen;   // the auto close count that sent it (0: not a count event); dropped once that count ends
+  uint16_t cmd;       // EV_PACKET
+  uint8_t gen;        // the auto close count that sent it (0: not a count event); dropped once that count ends
+  uint32_t reply_to;  // rolling code of the query this answers, or NO_QUERY
 };
 
 // Auto close (TTC) states the opener reports in TTC_STATE byte1
@@ -80,6 +83,8 @@ class FakeSecplus2 : public Component {
   void cancel_plan();
   // the case boundary: a press still held is never released
   void end_case();
+  // ratgdo is about to be reset: drop the replies to its queries. The door and auto close go on
+  void ratgdo_reset();
 
   // Auto close (TTC), as a real opener runs it (recipes.md, "Auto close (TTC) and wall controls")
   void set_ttc_limit(int seconds);            // 0 turns auto close off, as TTC_SET_LIMIT does
@@ -156,6 +161,8 @@ class FakeSecplus2 : public Component {
   uint32_t held_id_{0};
   uint32_t held_ms_{0};
   Ev evs_[32]{};
+  uint32_t answering_{NO_QUERY};    // the query handle_() is on: schedule_() tags its replies
+  uint32_t replying_to_{NO_QUERY};  // the query the event in fire_() answers, for the TX line
   // auto close (TTC)
   uint16_t ttc_limit_{0};
   bool ttc_disabled_{false};

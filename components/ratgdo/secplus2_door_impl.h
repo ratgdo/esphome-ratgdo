@@ -240,6 +240,47 @@ template<typename Host> bool Secplus2Door<Host>::transmit_queued_(uint32_t now) 
   return false;
 }
 
+template<typename Host> void Secplus2Door<Host>::handle_command_(const Command &cmd) {
+  auto *ratgdo = this->parent_();
+  switch (cmd.type()) {
+    case CommandType::STATUS:
+      this->status_received_(cmd);
+      if (to_DoorState(cmd.nibble(), DoorState::UNKNOWN) == DoorState::CLOSED) {
+        ratgdo->close_refused = CloseRefusedState::NO;  // the OBST_2 that says so is sent once and may be lost
+      }
+      return;
+    case CommandType::LIGHT:
+      ratgdo->received(to_LightAction(cmd.nibble(), LightAction::UNKNOWN));
+      return;
+    case CommandType::MOTOR_ON:
+      ratgdo->received(MotorState::ON);
+      this->motor_on_received_();
+      return;
+    case CommandType::DOOR_ACTION:
+      ratgdo->received((cmd.byte1 & 1) == DOOR_BUTTON_PRESSED ? ButtonState::PRESSED : ButtonState::RELEASED);
+      return;
+    case CommandType::MOTION:
+      ratgdo->received(MotionState::DETECTED);
+      return;
+    case CommandType::OPENINGS:
+    case CommandType::PAIRED_DEVICES:
+      this->count_received_(cmd);
+      return;
+    case CommandType::BATTERY_STATUS:
+      this->battery_received_(cmd.byte1);
+      return;
+    case CommandType::OBST_1:
+      this->beam_received_(cmd.byte2);
+      return;
+    case CommandType::OBST_2:
+      ratgdo->close_refused = (cmd.byte2 & CLOSE_REFUSED) != 0 ? CloseRefusedState::YES : CloseRefusedState::NO;
+      return;
+    default:
+      this->host_()->other_packet_received_(cmd);
+      return;
+  }
+}
+
 template<typename Host> void Secplus2Door<Host>::status_received_(const Command &cmd) {
   auto *ratgdo = this->parent_();
   this->sync_reply_received();  // asked for or not, the opener is listening

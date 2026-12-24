@@ -122,6 +122,11 @@ api:
         - lambda: |-
             id(fake).cancel_plan();
             id(fake).end_case();
+    # Call right before every reset of the ratgdo under test: replies still queued would reach a board
+    # that is not listening. The door and auto close go on
+    - action: ratgdo_reset
+      then:
+        - lambda: id(fake).ratgdo_reset();
     # Answer DOOR_ACTION releases like an opener (on at boot)
     - action: set_auto
       variables:

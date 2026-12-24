@@ -9,6 +9,7 @@
 
 #ifdef RATGDO_DRY_CONTACT_PRESSES_IMPL
 
+#include "beam_rule.h"
 #include "dry_contact_door.h"
 
 namespace esphome::ratgdo::dry_contact {
@@ -21,24 +22,11 @@ bool DryContactDoor<Host>::press_ruled_out(Door &door, DoorAction action, bool o
     return false;
   }
   const DoorState motion = door_motion(door);
-  bool ruled_out;
-  if (motion == DoorState::CLOSING) {  // NOLINT(bugprone-branch-clone): two cases, one answer
-    // It stops or turns the door. The opener may not do so, and holding the press back closes it
-    ruled_out = action == DoorAction::CLOSE;
-  } else if (action == DoorAction::STOP) {
-    // It would start a door at rest. Only the user's own, which has no command behind it
-    const DoorPending next = door.door_pending_;
-    ruled_out = motion != DoorState::OPENING || own_stop || (next != DoorPending::NONE && next != DoorPending::STOP);
-  } else if (motion == DoorState::CLOSED) {
-    ruled_out = action == DoorAction::CLOSE;
-  } else if (motion == DoorState::STOPPED && action == DoorAction::OPEN) {
-    // The button turns the door, so it opens only where it went down last
-    ruled_out = !came_down(door);
-  } else {
-    // Except a Toggle once the opener is only assumed to have reversed the door
-    // (opener_reversed()), which may still close
-    ruled_out = action != DoorAction::TOGGLE || !may_still_close(door, motion);
-  }
+  const bool ruled_out = beam_rules_out(action, {.state = motion,
+                                                 .came_down = came_down(door),
+                                                 .may_still_close = may_still_close(door, motion),
+                                                 .own_stop = own_stop,
+                                                 .next = door.door_pending_});
   if (ruled_out) {
     ESP_LOGW(TAG, "Beam blocked, %s press not sent", LOG_STR_ARG(DoorAction_to_string(action)));
   }
