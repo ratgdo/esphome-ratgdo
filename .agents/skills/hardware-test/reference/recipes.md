@@ -226,6 +226,9 @@ on a board whose code differs.
 6. Report flash and RAM per variant. Four bytes of code can cost 16 in the image from alignment, so give
    the function that grew.
 
+- For a PR that only reformats, a token comparison of the source (comments and whitespace left out, strings and
+  preprocessor lines read by eye) can replace the machine code comparison. It does not replace the board test
+  (SKILL.md, ground rule 4).
 - A PR that touches a saved struct: same size, field order and offsets, same preference key, same length
   in the load and the save. Then calibrations survive the update.
 - A PR that removes timers or callback slots: every timer id still unique, set and cancel use the same id,
@@ -256,6 +259,21 @@ on a board whose code differs.
   ("Encoder moved while powered off; clearing calibration"). A case that ends past a limit must widen the
   limit before saving, or the next boot clears it.
 
+### Updates on an ESP8266
+
+For a PR that adds, removes or moves a saved value, or moves code that creates one (ratgdo/esphome-ratgdo#1032 to
+#1034). Run "Calibration preferences across an upgrade" (above) as `main`, PR, `main`, PR, and add:
+
+- **List the slots first**, type, length and offset in order, on both builds, with and without an encoder. Only the
+  key of the Wi-Fi slot may differ; it changes with every build.
+- **An older ESPHome**: run the update on a release from before
+  [esphome#23841](https://github.com/esphome/esphome/pull/23841). A PR that shifts the order loses settings only
+  there. If the slot lists differ, run it on a newer ESPHome too.
+- **A control that must fail**: the `extra_pref` build from "One preference more" (below) has to lose the settings on
+  the older release. If it does not, the test cannot see a loss.
+- **Values that are not defaults**, such as a position partway and Encoder Reverse on: a lost position reads as 0,
+  the same as a closed door. Before a USB flash wait 65 s for the save.
+
 ### Encoder boot cases
 
 `templates/encoder_boot_cases.yaml` in the D1 mini bench build (`bench_drycontact_enc.yaml`) calibrates a 36
@@ -270,9 +288,9 @@ old count; read the last one:
 | 3 | partway, 21 of 36 steps open | 15 below the `max` | STOPPED, pos 0.58 (the last saved end before #928) |
 | 4 | outside the ends | 5 below the `min` | `Encoder moved while powered off; clearing calibration`, then both ends learned again |
 
-- **One preference more**: on an ESP8266 a saved value is found by its place in the order the preferences are
-  created, so a build that creates one more finds ratgdo's a slot further on. After the cases above, flash
-  the same build plus `components/extra_pref` (as `external_components`, then `extra_pref:`) without erasing,
+- **One preference more**, on an ESPHome with esphome#23841 (on an older one this build loses the settings, see
+  "Updates on an ESP8266"): a build that creates one more preference finds ratgdo's a slot further on. After the cases
+  above, flash the same build plus `components/extra_pref` (as `external_components`, then `extra_pref:`) without erasing,
   and capture the first 30 s. Nothing else may differ: the boot cases' own globals take slots too. The last
   `loaded cal` must show the count saved last. An older one is the fault that ratgdo/esphome-ratgdo#959 is for.
 - **A script with phases across restarts** must wait after each boot before it moves the door, and stop when it
@@ -399,6 +417,10 @@ durations the board has learned.
 In the reboot + command case a press can start inside the panel's first byte (quiet time -11 to
 -17 ms) on `main` too, so one such press is not a PR failure: compare the quiet-time histograms of the
 PR and `main`.
+
+**Press rows on an ESP8266** (ratgdo/esphome-ratgdo#1026): the fake sends the echo of ratgdo's bytes itself, and late.
+When an Open met a panel poll, a false Button event came on both builds (5 of 18 tries each, none in 4 between polls).
+The late echo is the likely cause, so run the row on `main` too and note where each press landed.
 
 ### Lock and light commands
 
