@@ -471,6 +471,8 @@ void DoorControl<Host>::door_close()
         return;
     }
 
+    // The Close replaces a move to a position, as in door_open()
+    this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
     const DoorAction close_action = this->close_action_();
     const bool use_toggle = close_action == DoorAction::TOGGLE;
     if (!use_toggle || *this->host_()->door_state == DoorState::OPEN || *this->host_()->door_state == DoorState::STOPPED) {
@@ -570,6 +572,8 @@ void DoorControl<Host>::arm_position_stop_(uint32_t after_ms, uint8_t waits)
             // which ended the move
             if (waits != 0 && this->host_()->door_move_delta != DOOR_DELTA_UNKNOWN) {
                 this->arm_position_stop_(POSITION_STOP_WAIT_MS, waits - 1);
+            } else {
+                protocol_t<Host>::direction_intended(*this->host_(), 0); // the move is given up
             }
             return;
         }
