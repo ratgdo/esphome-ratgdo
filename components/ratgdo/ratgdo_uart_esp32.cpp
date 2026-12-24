@@ -121,12 +121,16 @@ void RatgdoUART::begin(int baud, RatgdoUARTConfig config, int rx_pin,
 #endif
 
     if (invert) {
-        ESP_ERROR_CHECK(uart_set_line_inverse(UART_PORT,
-            UART_SIGNAL_TXD_INV | UART_SIGNAL_RXD_INV));
+        ESP_ERROR_CHECK(uart_set_line_inverse(UART_PORT, UART_SIGNAL_RXD_INV));
     }
 
-    ESP_ERROR_CHECK(uart_set_pin(UART_PORT, tx_pin, rx_pin,
+    ESP_ERROR_CHECK(uart_set_pin(UART_PORT, UART_PIN_NO_CHANGE, rx_pin,
         UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
+    // TX is inverted in the GPIO matrix, not in the UART: a crash or a watchdog resets the UART but not
+    // the matrix, and without the inversion the idle UART would hold the opener's line low until begin()
+    // runs again, about 0.8 s, which a Security+ 1.0 opener can take as a press of the wall button
+    this->invert_tx_ = invert;
+    this->connect_tx_();
 
     this->is_initialized_ = true;
     ESP_LOGD(TAG, "Hardware UART initialized on TX=%d RX=%d", tx_pin,
@@ -163,7 +167,7 @@ void RatgdoUART::transmit_secplus2_preamble()
     rmt_tx_wait_all_done(this->rmt_chan_handle_, -1);
 
     // Switch GPIO matrix back to UART TX
-    esp_rom_gpio_connect_out_signal(this->tx_pin_, UART_TX_SIGNAL_IDX, false, false);
+    this->connect_tx_();
     esp_rom_delay_us(SIGNAL_SETTLE_US);
 }
 #endif
@@ -219,6 +223,11 @@ void IRAM_ATTR RatgdoUART::uart_rx_isr_callback(uart_port_t uart_num,
     if (uart_select_notif == UART_SELECT_READ_NOTIF) {
         Application::wake_loop_isrsafe(task_woken);
     }
+}
+
+void RatgdoUART::connect_tx_()
+{
+    esp_rom_gpio_connect_out_signal(this->tx_pin_, UART_TX_SIGNAL_IDX, this->invert_tx_, false);
 }
 
 void RatgdoUART::on_shutdown()
