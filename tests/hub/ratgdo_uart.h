@@ -40,6 +40,9 @@ class RatgdoUART {
                          [now = micros_64()](const Byte &byte) { return byte.arrives_us <= now; });
   }
   int read() {
+    if (this->available() == 0) {
+      return -1;  // as the ESP32's driver
+    }
     const uint8_t data = received.front().data;
     received.pop_front();
     return data;
