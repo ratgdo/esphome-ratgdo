@@ -19,12 +19,12 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 
-#include <bitset>
 #include <utility>
 
 #include "door_control.h"
 #include "door_protocol.h"
 #include "hub_encoder.h"
+#include "hub_vehicle.h"
 #include "macros.h"
 #include "observable.h"
 #include "ratgdo_state.h"
@@ -77,15 +77,6 @@ static_assert(DoorProtocolContract<ProtocolImpl, RATGDOComponent>,
 #endif
 #ifndef RATGDO_PAIRED_ACCESSORIES_OBSERVED
 #error "RATGDO_PAIRED_ACCESSORIES_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_VEHICLE_DETECTED_OBSERVED
-#error "RATGDO_VEHICLE_DETECTED_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_VEHICLE_ARRIVING_OBSERVED
-#error "RATGDO_VEHICLE_ARRIVING_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_VEHICLE_LEAVING_OBSERVED
-#error "RATGDO_VEHICLE_LEAVING_OBSERVED must be defined by codegen"
 #endif
 
 namespace esphome::uart {
@@ -143,9 +134,13 @@ enum : uint32_t {
 };
 }  // namespace scheduler_ids
 
-class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, public HubEncoder<ENCODER_FITTED> {
+class RATGDOComponent : public Component,
+                        public DoorControl<RATGDOComponent>,
+                        public HubEncoder<ENCODER_FITTED>,
+                        public HubVehicle {
   friend class DoorControl<RATGDOComponent>;
   friend class DoorEncoder<RATGDOComponent>;
+  friend class HubVehicle;  // its timers
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
   friend struct SecplusSharedHooks;                   // the last press (secplus_door.h)
   friend struct SecplusEncoderHooks<ENCODER_FITTED>;  // the encoder direction learned (secplus_encoder_impl.h)
@@ -184,8 +179,6 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, p
 
 #ifdef RATGDO_USE_DISTANCE_SENSOR
   SingleObservable<int16_t> target_distance_measurement{-1};
-  std::bitset<256> in_range;  // the length of this bitset determines how many out of range readings are required for
-                              // presence detection to change states
   SingleObservable<int16_t, RATGDO_DISTANCE_OBSERVED> last_distance_measurement{0};
 #endif
 
@@ -221,13 +214,6 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, p
   // Seconds, as the opener reports them; TTC_SECONDS_UNKNOWN until then (and the countdown unless counting)
   SingleObservable<uint16_t, RATGDO_TTC_LIMIT_OBSERVED> ttc_limit{TTC_SECONDS_UNKNOWN};
   SingleObservable<uint16_t, RATGDO_TTC_COUNTDOWN_OBSERVED> ttc_countdown{TTC_SECONDS_UNKNOWN};
-#ifdef RATGDO_USE_VEHICLE_SENSORS
-  SingleObservable<VehicleDetectedState, RATGDO_VEHICLE_DETECTED_OBSERVED> vehicle_detected_state{
-      VehicleDetectedState::NO};
-  SingleObservable<VehicleArrivingState, RATGDO_VEHICLE_ARRIVING_OBSERVED> vehicle_arriving_state{
-      VehicleArrivingState::NO};
-  SingleObservable<VehicleLeavingState, RATGDO_VEHICLE_LEAVING_OBSERVED> vehicle_leaving_state{VehicleLeavingState::NO};
-#endif
 
   // Not a SingleObservable: ESPHome decides the signature of the function on_sync_failed generates
   Observable<bool, RATGDO_SYNC_FAILED_OBSERVED> sync_failed{false};
@@ -286,11 +272,6 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, p
   void set_motor_publisher(void (*fn)(MotorState)) { this->motor_state.subscribe(fn); }
   void set_button_publisher(void (*fn)(ButtonState)) { this->button_state.subscribe(fn); }
   void set_light_button_publisher(void (*fn)(ButtonState)) { this->light_button_state.subscribe(fn); }
-#ifdef RATGDO_USE_VEHICLE_SENSORS
-  void set_vehicle_detected_publisher(void (*fn)(VehicleDetectedState)) { this->vehicle_detected_state.subscribe(fn); }
-  void set_vehicle_arriving_publisher(void (*fn)(VehicleArrivingState)) { this->vehicle_arriving_state.subscribe(fn); }
-  void set_vehicle_leaving_publisher(void (*fn)(VehicleLeavingState)) { this->vehicle_leaving_state.subscribe(fn); }
-#endif
   // Beeper output, the same way
   void set_door_action_delayed_publisher(void (*fn)(DoorActionDelayed)) { this->door_action_delayed.subscribe(fn); }
   // Number platform, the same way
@@ -406,12 +387,6 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, p
   template<typename F> void subscribe_sync_failed(F f);
 
  protected:
-#ifdef RATGDO_USE_VEHICLE_SENSORS
-  void calculate_presence_();
-  // Call once per change of vehicle_detected_state
-  void presence_change_(bool sensor_value);
-#endif
-
   // The small members DoorControl reads most, ahead of protocol_: ESP8266 loads a byte within the
   // first 256 in one instruction, further on in two
 
@@ -428,9 +403,6 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, p
     uint8_t wall_button_pending : 1;    // a read different from button_state is being debounced
     uint8_t wall_button_held_over : 1;  // no released read since ratgdo's own press: a wall button
                                         // held through it gave the opener no press of its own
-#endif
-#ifdef RATGDO_USE_VEHICLE_SENSORS
-    uint8_t presence_detect_window_active : 1;
 #endif
   } flags_{0};
 
@@ -456,11 +428,6 @@ class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, p
   // 4-byte members
   RATGDOStore isr_store_{};
 
-#ifdef RATGDO_USE_VEHICLE_SENSORS
-  int last_presence_percent_{-1};
-  int presence_off_counter_{0};
-  DoorState last_door_state_for_presence_{DoorState::UNKNOWN};
-#endif
 };  // RATGDOComponent
 
 // For hand-written C++ subscribers

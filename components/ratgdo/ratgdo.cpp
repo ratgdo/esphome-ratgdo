@@ -31,20 +31,6 @@ static constexpr uint32_t LIGHT_BUTTON_RELEASE_MS = 200;  // a wall control send
 
 using namespace scheduler_ids;
 
-#ifdef RATGDO_USE_VEHICLE_SENSORS
-static constexpr int CLEAR_PRESENCE = 60000;           // how long to keep arriving/leaving active
-static constexpr int PRESENCE_DETECT_WINDOW = 300000;  // how long to calculate presence after door state change
-// how long to keep presence window active after door reaches closed
-static constexpr int PRESENCE_DETECT_WINDOW_AFTER_CLOSE = 15000;
-
-// increasing these values increases reliability but also increases detection
-// time
-static constexpr int PRESENCE_DETECTION_ON_THRESHOLD = 5;  // Minimum percentage of valid bitset::in_range samples
-                                                           // required to detect vehicle
-static constexpr int PRESENCE_DETECTION_OFF_DEBOUNCE = 2;  // The number of consecutive bitset::in_range iterations that
-                                                           // must be 0 before clearing vehicle detected state
-#endif
-
 void RATGDOComponent::setup() {
   this->protocol_.setup_pins(this->input_gdo_pin_, this->output_gdo_pin_);
 
@@ -67,23 +53,7 @@ void RATGDOComponent::setup() {
   ESP_LOGD(TAG, "|__|__|__|__| |_| |_____|____/|_____|");
   ESP_LOGD(TAG, "https://paulwieland.github.io/ratgdo/");
 
-#ifdef RATGDO_USE_VEHICLE_SENSORS
-  this->subscribe_door_state([this](DoorState state, float position) {
-    const DoorState last = this->last_door_state_for_presence_;
-    if (state == DoorState::CLOSED) {
-      this->set_timeout(TIMEOUT_PRESENCE_DETECT_WINDOW, PRESENCE_DETECT_WINDOW_AFTER_CLOSE,
-                        [this] { this->flags_.presence_detect_window_active = false; });
-    } else if (last == DoorState::CLOSED ||
-               (last != DoorState::UNKNOWN && !this->flags_.presence_detect_window_active)) {
-      // From CLOSED always a full window, also within the short one after the door closed
-      this->flags_.presence_detect_window_active = true;
-      this->set_timeout(TIMEOUT_PRESENCE_DETECT_WINDOW, PRESENCE_DETECT_WINDOW,
-                        [this] { this->flags_.presence_detect_window_active = false; });
-    }
-
-    this->last_door_state_for_presence_ = state;
-  });
-#endif
+  this->vehicle_setup_();
 
 #ifdef RATGDO_USE_ENTITY_PUBLISHERS
   if (this->entity_setup_publisher_ != nullptr)
@@ -240,68 +210,7 @@ void RATGDOComponent::set_target_distance_measurement(int16_t distance) {
 
 void RATGDOComponent::set_distance_measurement(int16_t distance) {
   this->last_distance_measurement = distance;
-
-#ifdef RATGDO_USE_VEHICLE_SENSORS
-  this->in_range <<= 1;
-  this->in_range.set(0, distance <= *this->target_distance_measurement);
-  this->calculate_presence_();
-#endif
-}
-#endif
-
-#ifdef RATGDO_USE_VEHICLE_SENSORS
-void RATGDOComponent::calculate_presence_() {
-  int percent = this->in_range.count() * 100 / this->in_range.size();
-
-  if (percent >= PRESENCE_DETECTION_ON_THRESHOLD && *this->vehicle_detected_state != VehicleDetectedState::YES) {
-    this->vehicle_detected_state = VehicleDetectedState::YES;
-    this->presence_change_(true);
-  }
-
-  if (percent == 0 && *this->vehicle_detected_state == VehicleDetectedState::YES) {
-    this->presence_off_counter_++;
-    ESP_LOG_DISTANCE(TAG, "Off counter: %d", this->presence_off_counter_);
-
-    if (this->presence_off_counter_ / this->in_range.size() >= PRESENCE_DETECTION_OFF_DEBOUNCE) {
-      this->presence_off_counter_ = 0;
-      this->vehicle_detected_state = VehicleDetectedState::NO;
-      this->presence_change_(false);
-    }
-  }
-
-  if (percent != this->last_presence_percent_) {
-    ESP_LOG_DISTANCE(TAG, "pct_in_range: %d (%zu/%zu)", percent, this->in_range.count(), this->in_range.size());
-    this->last_presence_percent_ = percent;
-    this->presence_off_counter_ = 0;
-  }
-}
-
-void RATGDOComponent::presence_change_(bool sensor_value) {
-  ESP_LOG1(TAG, "Presence change: detected=%d window_active=%d", sensor_value,
-           this->flags_.presence_detect_window_active);
-  if (this->flags_.presence_detect_window_active) {
-    // Arriving and leaving are mutually exclusive — each branch clears the
-    // other state. Sharing TIMEOUT_CLEAR_PRESENCE ensures that switching from
-    // arriving to leaving (or vice versa) cancels the previous clear timeout,
-    // which is correct since the previous state was already cleared above.
-    if (sensor_value) {
-      this->vehicle_arriving_state = VehicleArrivingState::YES;
-      this->vehicle_leaving_state = VehicleLeavingState::NO;
-      this->set_timeout(TIMEOUT_CLEAR_PRESENCE, CLEAR_PRESENCE,
-                        [this] { this->vehicle_arriving_state = VehicleArrivingState::NO; });
-    } else {
-      this->vehicle_arriving_state = VehicleArrivingState::NO;
-      this->vehicle_leaving_state = VehicleLeavingState::YES;
-      this->set_timeout(TIMEOUT_CLEAR_PRESENCE, CLEAR_PRESENCE,
-                        [this] { this->vehicle_leaving_state = VehicleLeavingState::NO; });
-    }
-    // if the door is closed, clear the presence detect window since a vehicle
-    // can't be arriving or leaving with the door shut
-    if (*this->door_state == DoorState::CLOSED) {
-      this->flags_.presence_detect_window_active = false;
-      this->cancel_timeout(TIMEOUT_PRESENCE_DETECT_WINDOW);
-    }
-  }
+  this->vehicle_distance_(distance);
 }
 #endif
 

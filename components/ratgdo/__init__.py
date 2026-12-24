@@ -331,6 +331,8 @@ def FILTER_SOURCE_FILES() -> list[str]:
     # The encoder sensor sets RATGDO_USE_ENCODER
     if CONF_ENCODER not in configured_types("sensor"):
         excluded.append("encoder_input.cpp")
+    if not has_vehicle_sensors():
+        excluded.append("hub_vehicle.cpp")
     return excluded
 
 
@@ -727,7 +729,7 @@ async def to_code(config):
     # the same has_vehicle_sensors() before they add to vehicle_arriving
     if has_vehicle_sensors():
         cg.add_define("RATGDO_USE_VEHICLE_SENSORS")
-        # RATGDOComponent::setup() subscribes to door_state for them
+        # HubVehicle subscribes to door_state for them
         subscribe_door_state()
 
     # Emit observable subscriber count defines after all children register
