@@ -797,6 +797,7 @@ void FakeProtocol::door_action(DoorAction action) {
 namespace esphome::ratgdo {
 using namespace scheduler_ids;
 }
+#include "beam_rule.h"
 #include "door_control_impl.h"
 #define RATGDO_DOOR_ENCODER_IMPL
 #include "door_encoder_impl.h"
@@ -917,6 +918,34 @@ void dc_set_now(FakeHost *h, uint32_t now) {
 #endif
 }
 int dc_timer_pending(FakeHost *h, const char *name) { return h->timer_pending(name); }
+
+// The value of a DoorPending, which has no names of its own in the firmware; -1 for an unknown name
+int dc_door_pending(const char *name) {
+  using esphome::ratgdo::DoorPending;
+#define DC_DOOR_PENDING(NAME) \
+  if (std::strcmp(name, #NAME) == 0) { \
+    return static_cast<int>(DoorPending::NAME); \
+  }
+  DC_DOOR_PENDING(NONE)
+  DC_DOOR_PENDING(STOP)
+  DC_DOOR_PENDING(OPEN)
+  DC_DOOR_PENDING(CLOSE)
+  DC_DOOR_PENDING(POSITION)
+  DC_DOOR_PENDING(CLOSE_AFTER_STOP)
+  DC_DOOR_PENDING(RETRY_OPEN)
+  DC_DOOR_PENDING(RETRY_CLOSE)
+#undef DC_DOOR_PENDING
+  return -1;
+}
+// beam_rules_out(), with the facts of DoorAtPress one by one
+int dc_beam_rules_out(int action, int state, int came_down, int may_still_close, int own_stop, int next) {
+  using namespace esphome::ratgdo;
+  return beam_rules_out(static_cast<DoorAction>(action), {.state = static_cast<DoorState>(state),
+                                                          .came_down = came_down != 0,
+                                                          .may_still_close = may_still_close != 0,
+                                                          .own_stop = own_stop != 0,
+                                                          .next = static_cast<DoorPending>(next)});
+}
 
 // The log name of value in the ENUM or ENUM_SPARSE enum called type, or nullptr for a type not
 // listed here; DoorState names by value let Python read the enum order instead of copying it

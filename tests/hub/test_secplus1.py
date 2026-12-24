@@ -171,6 +171,21 @@ def test_a_press_goes_out_between_its_own_polls(emulating: Opener) -> None:
     assert buttons == [DOOR_PRESS, DOOR_RELEASE]
 
 
+@pytest.mark.parametrize(
+    ("door", "buttons"),
+    [
+        pytest.param(DOOR_OPEN, [], id="would-close-it"),
+        pytest.param(DOOR_CLOSED, [DOOR_PRESS, DOOR_RELEASE], id="opens-it"),
+    ],
+)
+def test_no_press_closes_the_door_with_the_beam_blocked(
+    opener: Opener, door: int, buttons: list[int]
+) -> None:
+    opener.answers |= {POLL_DOOR: door, POLL_BEAM: BEAM_BROKEN}
+    opener.panel(5000).command("Toggle").panel(3000)
+    assert [byte for byte in opener.sent if byte not in POLLS] == buttons
+
+
 def test_bytes_go_out_at_least_200_ms_apart(with_panel: Opener) -> None:
     with_panel.command("Light").command("Lock").command("Toggle").wait(5000)
     assert len(with_panel.sent) >= 7
