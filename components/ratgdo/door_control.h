@@ -120,6 +120,21 @@ protected:
     inline void ESPHOME_ALWAYS_INLINE pending_expired_();
     void door_sent_(DoorAction action, bool pressed = true);
     void stop_then_(DoorPending next);
+    // Drops what waits behind a STOP, a move's timer and the direction to correct to
+    inline void ESPHOME_ALWAYS_INLINE drop_move_();
+    // Calls off what ratgdo had planned and sends nothing
+    void call_off_planned_();
+    // The protocol cannot send a door command now (door_command_blocked()): the newest command still
+    // calls off what was planned, and is logged with its name. UNKNOWN is a move to a position
+    inline bool ESPHOME_ALWAYS_INLINE command_blocked_(DoorAction command)
+    {
+        if constexpr (protocol_t<Host>::BLOCKS_DOOR_COMMANDS) {
+            return this->command_ignored_(command);
+        }
+        return false;
+    }
+    bool command_ignored_(DoorAction command);
+    void log_ignored_(DoorAction command);
     void keep_moving_(DoorPending next);
     // The unsent door command a new one called off
     struct CalledOff {

@@ -201,6 +201,23 @@ bool DryContactDoor<Host>::start_multi_press_(Door& door, DoorAction command, Do
     return true;
 }
 
+// With an encoder, its count shows where the door goes; without one, the press is recorded as
+// ratgdo's own Toggle would be
+// A control line that loses its voltage later on (the opener without power, a loose wire) reads as a
+// press too: without an encoder, a stopped door then shows moving until a limit switch or a press says
+// otherwise
+template <typename Host>
+template <typename Door>
+void DryContactDoor<Host>::wall_button_pressed_(Door& door)
+{
+    door.call_off_planned_();
+    if constexpr (ENCODER_FITTED) {
+        door.clear_pending_(); // this press may start the door a STOP was stopping: the next Stop must go out
+    } else {
+        door_press_out(door, DoorAction::TOGGLE);
+    }
+}
+
 // A command waiting for a stop or to run again, a press waiting for the one before it, a move's STOP
 // or a wrong-way correction would halt the reversal: all are called off. The press that holds the
 // line still releases. Starts the beam break hold (beam_break())

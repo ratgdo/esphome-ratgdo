@@ -26,6 +26,11 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     // A press that sends nothing: the protocol drops what an earlier press left under way. It may
     // still turn the door, if its last press sends it the other way after all
     { protocol.door_press_skipped() } -> std::same_as<void>;
+    // A command the protocol cannot accept now. Asked before planning any presses or their timers
+    { T::door_command_blocked(door) } -> std::same_as<bool>;
+    // Whether that can be true: false leaves the question out of the build
+    requires std::same_as<decltype(T::BLOCKS_DOOR_COMMANDS), const bool>;
+    typename std::bool_constant<T::BLOCKS_DOOR_COMMANDS>;
     // A new command: the protocol drops the one that has not gone out, tells DoorControl
     // (door_command_removed()) and returns it, or UNKNOWN. What it waits to send again for a command
     // that did go out is dropped too
@@ -85,8 +90,8 @@ concept DoorProtocolContract = requires(T protocol, Door& door, const DoorAction
     { T::close_after_stop(door) } -> std::same_as<bool>;
     // The encoder count changed (by steps), before DoorEncoder takes the step in
     { T::encoder_step(door, steps) } -> std::same_as<void>;
-    // A Toggle sent with an action pending: true when the protocol dealt with the action, otherwise
-    // DoorControl drops it
+    // A Toggle, a command refused (door_command_blocked()) or a wall button press, with an action
+    // pending: true when the protocol dealt with the action, otherwise DoorControl drops it
     { T::toggle_pending(door) } -> std::same_as<bool>;
     // The obstruction sensor on the beam pin, checked every OBSTRUCTION_CHECK_PERIOD. Each check, a
     // pin reading or not (now)
