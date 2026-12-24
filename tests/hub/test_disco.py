@@ -36,6 +36,8 @@ number:
     type: target_distance_measurement
     name: Target
   - {platform: ratgdo, type: closing_delay, name: Closing delay}
+select:
+  - {platform: ratgdo, type: log_level, name: Log level}
 cover:
   - {platform: ratgdo, name: Door}
 switch:
@@ -204,6 +206,24 @@ def test_the_car_is_gone_after_long_enough_without_it(
     assert garage.detected
     garage.readings(NO_CAR, 1)
     assert not garage.detected
+
+
+def test_the_readings_are_logged_only_at_the_distance_level(
+    garage: Garage, capfd: pytest.CaptureFixture[str]
+) -> None:
+    lines = (
+        "Presence change: detected=1",
+        "pct_in_range: 5 (13/256)",
+        "Off counter: 1",
+    )
+    logged = []
+    for level in range(3):
+        garage.command("Log level", level)
+        capfd.readouterr()
+        garage.car_in().car_out()
+        out = capfd.readouterr().out
+        logged.append([line in out for line in lines])
+    assert logged == [[False] * 3, [True, False, False], [True] * 3]
 
 
 def test_a_car_seen_again_starts_the_wait_over(garage: Garage) -> None:
