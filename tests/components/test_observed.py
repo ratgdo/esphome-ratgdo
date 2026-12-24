@@ -94,6 +94,7 @@ def test_only_the_configured_vehicle_sensor_is_observed(
     [
         ("binary_sensor", "motion", "MOTION_STATE"),
         ("binary_sensor", "obstruction", "OBSTRUCTION_STATE"),
+        ("binary_sensor", "close_refused", "CLOSE_REFUSED"),
         ("binary_sensor", "motor", "MOTOR_STATE"),
         ("binary_sensor", "button", "BUTTON_STATE"),
         ("binary_sensor", "light_button", "LIGHT_BUTTON_STATE"),

@@ -6,7 +6,7 @@ import ctypes
 
 import pytest
 
-from .firmware import CLOSED, ENCODER_YAML, OPEN, OPENING, secplus_yaml
+from .firmware import CLOSED, CLOSING, ENCODER_YAML, OPEN, OPENING, secplus_yaml
 from .test_encoder import STEP_MS, WHOLE_MOVE
 from .test_secplus2 import ANSWERS, STATUS, SYNC_MS, Opener
 
@@ -15,7 +15,6 @@ YAML = (
     + """  - {platform: ratgdo, type: manually_operated, name: By hand}
 """
 )
-CLOSING = 5
 
 
 @pytest.fixture
