@@ -71,6 +71,8 @@ void RatgdoUART::begin(int baud, RatgdoUARTConfig config, int rx_pin,
     // the RMT channel created below holds it low until the UART takes it.
     ESP_ERROR_CHECK(gpio_set_level(static_cast<gpio_num_t>(tx_pin), 0));
     ESP_ERROR_CHECK(gpio_set_direction(static_cast<gpio_num_t>(tx_pin), GPIO_MODE_OUTPUT));
+    // Some pins start with another function than GPIO, which the matrix does not reach
+    esp_rom_gpio_pad_select_gpio(tx_pin);
 #endif
 
     uart_config_t uart_config = { };
