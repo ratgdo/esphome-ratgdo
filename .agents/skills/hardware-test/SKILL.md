@@ -62,7 +62,8 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
   the worktree (`diff <build>/src/esphome/components/ratgdo/door_control_impl.h <wt>/components/ratgdo/...`);
   a match proves the build used that tree. A grep for one changed line is not enough: a base file whose
   `path:` still named another worktree once built the wrong commit's code under the right label.
-- Give the A and B builds different `build_path:` values, or one upload flashes the other's binary.
+- Give the A and B builds different `build_path:` values, or one upload flashes the other's binary
+  (size builds are the exception, see Reporting).
 - Write each compile to a new log name, and check the image after every flash: the boot banner's
   `ESPHome version ... compiled on <time>` (or `compilation_time` from `snapshot.py`) must fall just
   before that compile log ended. A queue that waited for "build done" by grepping an old log with the
@@ -137,8 +138,11 @@ single-wire bus and anything only a real opener reports must be tested on a real
    Run a new script on the parent first, so its own faults do not show up as faults of the PR, and state the
    expected result in the script: two builds that are wrong the same way agree with each other.
    For a PR in a stack, compare with `main` and with the PR below it: run the rows once on `main` for the whole
-   stack, and take the PR below from its own run. When a PR touches the order or timing of presses, try several
-   gaps between two commands before calling a build clean, since one gap can miss the fault.
+   stack, and take the PR below from its own run. When a PR touches the order or timing of presses, or two
+   events can land close together (a press and the door reaching its end), try several gaps and print the real gap
+   of every run before calling a build clean. A failure that looks random can be a window a few ms wide.
+   For a row that depends on a time limit in the firmware, log `millis()` for both events in the test build and
+   score on that: lines read over USB serial arrive 16 to 39 ms late, unevenly.
    Score what is missing as well as what is forbidden: a check for forbidden presses alone passed a build that
    no longer turned a closing door.
 3. **Build both**, flash the control, run every case, flash the PR, run the same cases. Keep a serial
@@ -150,7 +154,8 @@ single-wire bus and anything only a real opener reports must be tested on a real
    during the preference save that follows lose steps, so the calibration learns a range of a few steps
    and spoils every later case. `secplus2_encoder.py` waits for this itself, from the DUT's Uptime sensor.
 5. **Check each run was valid before reading it** (see "Invalid runs"). Discard and redo invalid ones;
-   mention them only if they taught something.
+   mention them only if they taught something. Let the script name each void run and its reason, and repeat
+   it at most three times, then count the row as not run; the same reason three times is a fault in the script. Keep void output in its own file, and give the number of valid runs in the report.
 6. **Report** on the PR (below), then tell whoever asked, with the comment link.
 
 ## Invalid runs (seen on this bench)
@@ -244,6 +249,11 @@ log line that shows the stimulus arrived, on the device it was meant for.
   set the direction back between runs.
 - A Security+ 1.0 row run inside the 35 s wall panel search after a flash, a boot or a Sync: ratgdo
   has not started emulating the panel yet, so nothing is polled. Wait it out.
+- A boot loop of the bench's own making: ten hard resets or crashes in a row, each within 60 s of the last, put the
+  board in safe mode without ratgdo (`SAFE MODE IS ACTIVE`). In a run that resets the board over serial for every
+  row, leave it up for over 2 minutes at least once every eight resets: the count is cleared at 60 s, but that reaches
+  the flash only with the next preference save, up to 60 s later. A restart through ESPHome (the Restart button, an
+  OTA) clears the count and needs no wait.
 - Bytes heard from an ESP32 ratgdo in the first second after a reset: its TX pin floats until the UART is set
   up. ratgdo did not send them.
 
@@ -268,16 +278,18 @@ on `main` is marked as such and is not a caveat), and the setup and exact plans 
 If a row got a pass or fail on one build or chip but was only measured on another, name it and say why. "No
 errors in the log" is a check on every row, not a row to count.
 
-Measure flash and RAM against the PR's merge base. On ESP8266 report `.data`, `.rodata` and `.bss`, since
+Measure flash and RAM last, on the head the report names, against the PR's merge base, with the same ESPHome commit.
+Build both sides at the same path, one after the other, apart from the images you flash: copy each
+`firmware.elf` out and never upload from there. On ESP8266 report `.data`, `.rodata` and `.bss`, since
 `.rodata` lives in RAM there. When `main` has moved since and its size differs
 give the change against both. A new head that only changes tests or code
 generation: compare the generated `main.cpp` and `defines.h` with the tested head's; when they match
 apart from paths, the results stand without a reflash, and the comment says so.
 
-Times from the API log are when the client received each line; lines arrive in batches, so gaps under
-about a second are approximate (on a classic ESP32 set `power_save_mode: none`, recipes.md). Say so
-when a result depends on them, or use the device's own timestamps. Boot states are read from serial
-(recipes.md, "Reading a reboot").
+Times from the API log are when the client received each line; lines arrive in batches, so gaps under about a
+second are approximate (on a classic ESP32 set `power_save_mode: none`, recipes.md). Say so when a result
+depends on them, or use the device's own timestamps. Lines read over USB serial are late too (Workflow, step 2). Boot
+states are read from serial (recipes.md, "Reading a reboot").
 
 Some paths cannot be reached on a real opener: `millis()` rollover, and guards that need an impossible
 order of states (the motor on while the door already reads CLOSED, when ratgdo records the motor off in
