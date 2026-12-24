@@ -98,8 +98,38 @@ def test_an_echo_of_ratgdos_own_packet_is_not_the_reply(score):
 def test_a_loss_wins_over_a_query_it_cannot_judge(score):
     code, out = score([*without(GOT_STATUS), reset(160000), BOOT])
     assert code == 1
-    assert "PR: 1 of 2 answers lost, in 2 boots" in out
-    assert "1 queries or boots it cannot judge" in out
+    assert "PR: 1 of 2 answers lost, in 1 boots" in out
+    assert "cannot judge:\n  boot 2: no query to judge" in out
+
+
+@pytest.mark.parametrize("end", [(reset(160000),), (reset(160000), BOOT, BOOT)])
+def test_a_boot_that_is_not_in_the_log_does_not_hide_a_loss(score, end):
+    code, out = score([*without(GOT_STATUS), *end], main=SYNC)
+    assert code == 1
+    assert "boot 1: STATUS sent 162 ms" in out
+    assert f"pr: {len(end) - 1} ratgdo boots in the log after a reset" in out
+    assert "no RATGDO RESET line" in out
+
+
+def test_a_query_from_between_the_reset_line_and_the_reboot_does_not_count(score):
+    # the same code again after the boot, and the old answer never came
+    old = [HEARD_STATUS.replace("155126", "153610"), STATUS.replace("8264", "8201")]
+    code, out = score([reset(), *old, *SYNC])
+    assert code == 0
+    assert "PR: 0 of 2 answers lost" in out
+    # its lines came late, so it looks like this boot's
+    code, out = score([reset(), BOOT, *old, *SYNC[1:]])
+    assert code == 2
+    assert "PR: 0 of 1 answers lost" in out
+
+
+def test_an_earlier_line_does_not_pair_with_a_garbled_one(score):
+    # an earlier STATUS left only its first line, this one only its second
+    earlier = GOT_STATUS.replace("2048", "2047")
+    lines = [GARBLED_STATUS if x == GOT_STATUS else x for x in without()]
+    code, out = score([*lines[:3], earlier, *lines[3:]])
+    assert code == 2
+    assert "PR: 0 of 1 answers lost" in out
 
 
 @pytest.mark.parametrize(
@@ -117,7 +147,7 @@ def test_a_query_that_cannot_be_judged_does_not_pass(score, lines):
     code, out = score(lines)
     assert code == 2
     assert "PR: 0 of 1 answers lost" in out
-    assert "1 queries or boots it cannot judge" in out
+    assert "boot 1: 1 queries with no answer, or a gap in a log" in out
 
 
 @pytest.mark.parametrize(
@@ -128,7 +158,7 @@ def test_a_query_that_cannot_be_judged_does_not_pass(score, lines):
         ([*without(), reset(160000)], "0 ratgdo boots"),
         ([reset(), BOOT], "PR: 0 of 0 answers lost"),
         # the first boot has all its answers, the second sent no query
-        ([*without(), reset(160000), BOOT], "PR: 0 of 2 answers lost, in 2 boots"),
+        ([*without(), reset(160000), BOOT], "PR: 0 of 2 answers lost, in 1 boots"),
     ],
 )
 def test_a_timeline_that_cannot_tell_does_not_pass(score, lines, why):

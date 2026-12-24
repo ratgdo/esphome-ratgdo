@@ -11,12 +11,10 @@ happen, and the 1 wins: a loss that was seen stays one.
 """
 
 import argparse
-from collections import Counter
 from pathlib import Path
 import re
 import sys
 
-from compare_code import fail
 from secplus2_encoder import NAMES, parse_packet
 
 # the command that answers each is one higher
@@ -31,12 +29,18 @@ MEET_MS = 75
 CUT_MS = 650
 # ratgdo's log has to go on this long after a reply to show that it never came
 TAIL_S = 2
+# ratgdo first asks over 1 s after its boot line: a query up to this long after that line, which allows for late
+# log lines, is from before the reboot
+SYNC_S = 0.5
 
 
 def score_boot(ratgdo: list[tuple], fake: list[tuple], end: float):
-    """One boot, up to the fake's time `end`: (queries answered, lost replies, queries it cannot judge)."""
-    asked, received, garbled = {}, set(), Counter()
+    """One boot, up to the fake's time `end`: (queries answered, lost replies, what it cannot judge)."""
+    asked, received, garbled, last = {}, set(), set(), {}
     for _, text in ratgdo:
+        # serial and API copies of the log interleave: the line before this one in its own copy
+        copy = text.partition("[")[0]
+        before, last[copy] = last.get(copy), None
         if "received mine" in text:
             continue  # its own packet, echoed
         if packet := parse_packet(text):
@@ -45,16 +49,21 @@ def score_boot(ratgdo: list[tuple], fake: list[tuple], end: float):
                 asked[rolling] = cmd
             else:
                 received.add(rolling)
-                garbled[cmd] -= 1
-        elif m := re.search(r"cmd=([0-9a-f]+) \(", text):
-            garbled[int(m[1], 16)] += 1  # above 0: its `received` line was garbled
-    # only what the fake heard since the reset: ratgdo's codes can repeat after one
-    heard, packets, replies = {}, [], []
+                last[copy] = cmd
+        elif (m := re.search(r"cmd=([0-9a-f]+) \(", text)) and before != int(m[1], 16):
+            # not right after its `received` line, so that one was garbled
+            garbled.add(int(m[1], 16))
+    # only what the fake heard since the boot: ratgdo's codes can repeat after one
+    heard, repeated, packets, replies = {}, set(), [], []
     for at, text in fake:
+        if at < ratgdo[0][0] + SYNC_S:
+            continue
         if m := HEARD.search(text):
             cmd, t = int(m[2] or "280", 16), int(m[3])
             packets.append((cmd, t))
             if cmd in QUERIES:
+                if int(m[1]) in heard:  # one may be a late line from before the boot
+                    repeated.add(int(m[1]))
                 heard[int(m[1])] = t
         elif (m := REPLY.search(text)) and int(m[4]) in heard:
             cut = ratgdo[-1][0] - at < TAIL_S
@@ -63,10 +72,10 @@ def score_boot(ratgdo: list[tuple], fake: list[tuple], end: float):
     queries = {x for x in queries | heard.keys() if heard.get(x, 0) < end - CUT_MS}
     answered, lost = set(), []
     for rolling, cmd, t, query, cut in replies:
-        if query not in queries or cmd != asked.get(query, 0) + 1:
+        if query not in queries - repeated or cmd != asked.get(query, 0) + 1:
             continue
         if rolling not in received:
-            if cut or garbled[cmd] > 0:
+            if cut or cmd in garbled:
                 continue
             met = [
                 f"ratgdo's {NAMES.get(c, hex(c))} was heard {at - t} ms after it began"
@@ -78,20 +87,26 @@ def score_boot(ratgdo: list[tuple], fake: list[tuple], end: float):
                 + (met[0] if met else "no ratgdo packet near it")
             )
         answered.add(query)
-    # a boot with nothing to judge counts as one too: it proves nothing
-    return len(answered), lost, len(queries - answered) or int(not answered)
+    unclear = []
+    if n := len(queries - answered):
+        unclear = [f"{n} queries with no answer, or a gap in a log"]
+    elif not answered:
+        unclear = ["no query to judge"]
+    return len(answered), lost, unclear
 
 
 def score(path: Path):
-    """score_boot() for every reset in the timeline."""
+    """score_boot() for every reset in the timeline; one it cannot judge does not stop the others."""
     try:
         lines = path.read_text(errors="replace").splitlines()
     except OSError as err:
-        fail(f"{path}: {err.strerror}")
+        yield 0, [], [f"{path}: {err.strerror}"]
+        return
     rows = [(float(m[1]), m[2], m[3]) for line in lines if (m := ROW.match(line))]
     resets = [(i, int(m[1])) for i, x in enumerate(rows) if (m := RESET.search(x[2]))]
     if not resets:
-        fail(f"{path}: no RATGDO RESET line from the fake opener")
+        yield 0, [], [f"{path}: no RATGDO RESET line from the fake opener"]
+        return
     resets.append((len(rows), float("inf")))
     for (start, _), (stop, end) in zip(resets, resets[1:], strict=False):
         ratgdo, fake = (
@@ -99,9 +114,10 @@ def score(path: Path):
             for side in "AB"
         )
         boots = [i for i, (_, text) in enumerate(ratgdo) if "Log initialized" in text]
-        if len(boots) != 1:
-            fail(f"{path}: {len(boots)} ratgdo boots in the log after one reset")
-        yield score_boot(ratgdo[boots[0] :], fake, end)
+        if len(boots) == 1:
+            yield score_boot(ratgdo[boots[0] :], fake, end)
+        else:
+            yield 0, [], [f"{path}: {len(boots)} ratgdo boots in the log after a reset"]
 
 
 def main() -> None:
@@ -111,22 +127,24 @@ def main() -> None:
     parser.add_argument("--pr", type=Path, nargs="+", required=True)
     parser.add_argument("--main", type=Path, nargs="+", required=True)
     args = parser.parse_args()
-    code = 0
+    any_lost = any_unclear = False
     for name, paths in (("PR", args.pr), ("main", args.main)):
         boots = [boot for path in paths for boot in score(path)]
-        lost = [f"boot {n}: {x}" for n, boot in enumerate(boots, 1) for x in boot[1]]
-        answered, unclear = (sum(boot[i] for boot in boots) for i in (0, 2))
-        print(f"{name}: {len(lost)} of {answered} answers lost, in {len(boots)} boots")
+        lost, unclear = (
+            [f"  boot {n}: {x}" for n, boot in enumerate(boots, 1) for x in boot[i]]
+            for i in (1, 2)
+        )
+        answered = [boot[0] for boot in boots if boot[0]]
+        print(
+            f"{name}: {len(lost)} of {sum(answered)} answers lost, in {len(answered)} boots"
+        )
         for text in lost:
-            print(f"  {text}")
+            print(text)
         if unclear:
-            print(
-                f"  {unclear} queries or boots it cannot judge (no answer, or a gap in a log)"
-            )
-            code = code or 2
-        if lost:
-            code = 1
-    sys.exit(code)
+            print("  cannot judge:", *unclear, sep="\n")
+        any_lost |= bool(lost)
+        any_unclear |= bool(unclear)
+    sys.exit(1 if any_lost else 2 if any_unclear else 0)
 
 
 if __name__ == "__main__":
