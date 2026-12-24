@@ -2,4 +2,4 @@
 # for a local checkout: git config blame.ignoreRevsFile .git-blame-ignore-revs
 # List the squash commit on main, not the commits of the pull request.
 
-# Format the C++ code with ESPHome's clang-format rules (#1030)
+# Follow ESPHome's C++ naming style and clang-format rules (#1029)
