@@ -14,7 +14,7 @@ ENUM_SPARSE(CommandType, uint16_t,
   (GET_STATUS, 0x080),
   (STATUS, 0x081),
   (OBST_1, 0x084),  // sent as the beam breaks and as it clears, see beam_received_()
-  (OBST_2, 0x085),  // follows an OBST_1, always 0
+  (OBST_2, 0x085),  // follows an OBST_1; byte2 has CLOSE_REFUSED
   (GET_BATTERY, 0x09c),  // answered by a BATTERY_STATUS
   (BATTERY_STATUS, 0x09d),  // byte1 is a BatteryState; also broadcast when it changes
   (TTC_GET_STATE, 0x0a0),
@@ -118,6 +118,10 @@ inline Command ttc_set_limit_command(uint16_t seconds) {
   return ttc_command(CommandType::TTC_SET_LIMIT, static_cast<uint8_t>(seconds >> 8),
                      static_cast<uint8_t>(seconds & 0xff));
 }
+
+// Byte2 of an OBST_2: the opener refused a close because the beam was blocked. It stays set until the
+// door has closed, when the opener sends an OBST_2 without it
+static constexpr uint8_t CLOSE_REFUSED = 0x20;
 
 // LEARN nibbles, as the wall control's learn button sends them
 static constexpr uint8_t LEARN_NIBBLE_IDLE = 0;

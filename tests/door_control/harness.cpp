@@ -963,6 +963,7 @@ const char *dc_enum_name(const char *type, int value) {
   DC_ENUM_NAME(ObstructionState)
   DC_ENUM_NAME(MotorState)
   DC_ENUM_NAME(ManuallyOperatedState)
+  DC_ENUM_NAME(CloseRefusedState)
   DC_ENUM_NAME(ButtonState)
   DC_ENUM_NAME(LearnState)
   DC_ENUM_NAME(PairedDevice)

@@ -159,6 +159,8 @@ void Secplus2::handle_command_(const Command &cmd) {
     this->battery_received_(cmd.byte1);
   } else if (cmd.type() == CommandType::OBST_1) {
     this->beam_received_(cmd.byte2);
+  } else if (cmd.type() == CommandType::OBST_2) {
+    this->ratgdo_->close_refused = (cmd.byte2 & CLOSE_REFUSED) != 0 ? CloseRefusedState::YES : CloseRefusedState::NO;
   } else {
     this->ttc_received_(cmd);  // ignores anything not TTC
   }

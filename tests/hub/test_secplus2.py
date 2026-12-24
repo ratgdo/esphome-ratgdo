@@ -36,6 +36,7 @@ from tests.door_control.door import (
 
 from .firmware import (
     CLOSED,
+    CLOSING,
     MINUTE_MS,
     OPEN,
     OPENING,
@@ -50,6 +51,7 @@ YAML = (
     secplus_yaml("secplusv2")
     + """  - {platform: ratgdo, type: motor, name: Motor}
   - {platform: ratgdo, type: light_button, name: Light button}
+  - {platform: ratgdo, type: close_refused, name: Close refused}
 sensor:
   - {platform: ratgdo, type: openings, id: openings, name: Openings}
   - {platform: ratgdo, type: paired_devices_total, name: Paired}
@@ -88,6 +90,7 @@ class Packet(NamedTuple):
 
 # The packets only the opener sends that door.py does not have
 STATUS = 0x081
+OBST_2 = 0x085
 MOTOR_ON, MOTION = 0x284, 0x285
 PAIRED = 0x308
 OPENINGS = 0x48C
@@ -282,6 +285,21 @@ def test_a_light_command_of_a_wall_control_shows_at_once(
 def test_the_button_is_released_again(opener: Opener) -> None:
     opener.send(DOOR_ACTION, 0, 1).send(DOOR_ACTION, 0, 0)
     assert opener.shown("Button") == 0
+
+
+def test_a_refused_close_shows_until_the_door_has_closed(opener: Opener) -> None:
+    """The packets a LiftMaster 8550 sent for a press with the beam blocked, and for the next close."""
+    opener.send(STATUS, OPEN, BEAM_CLEAR)
+    opener.send(OBST_1, 0, 0, 0x08).send(OBST_2)
+    assert opener.shown("Close refused") == 0
+    opener.send(OBST_1).send(OBST_2, 0, 0, 0x20)
+    assert opener.shown("Close refused") == 1
+    opener.send(OBST_1, 0, 0, 0x09).send(OBST_2, 0, 0, 0x20)
+    opener.send(OBST_1).send(OBST_2, 0, 0, 0x20)
+    opener.send(STATUS, CLOSING, BEAM_CLEAR)
+    assert opener.shown("Close refused") == 1
+    opener.send(STATUS, CLOSED, BEAM_CLEAR).send(OBST_1).send(OBST_2)
+    assert opener.shown("Close refused") == 0
 
 
 def test_a_light_button_press_shows_for_a_moment(opener: Opener) -> None:

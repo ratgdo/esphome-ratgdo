@@ -90,6 +90,7 @@ OPTIONAL_OBSERVABLES = (
     "light_state",
     "lock_state",
     "obstruction_state",
+    "close_refused",
     "motor_state",
     "button_state",
     "light_button_state",
