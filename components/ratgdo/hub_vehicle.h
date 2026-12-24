@@ -10,7 +10,7 @@
 namespace esphome::ratgdo {
 
 // The vehicle sensors, a base of RATGDOComponent: whether a car is in view of the distance sensor, and whether it
-// arrives or leaves. Nothing on a board without a vehicle sensor
+// arrives or leaves. Empty without a vehicle sensor configured
 #ifdef RATGDO_USE_VEHICLE_SENSORS
 
 #ifndef RATGDO_VEHICLE_DETECTED_OBSERVED
@@ -46,7 +46,7 @@ class HubVehicle {
  private:
   RATGDOComponent *hub_();
   void door_changed_(DoorState state);
-  // For ms from now a car that comes into view arrives, and one that goes out of view leaves
+  // Ends the window, in which a car arrives or leaves, ms from now
   void set_window_end_(uint32_t ms);
   // Call once per change of vehicle_detected_state
   void presence_change_(bool detected);

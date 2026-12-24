@@ -140,7 +140,6 @@ class RATGDOComponent : public Component,
                         public HubVehicle {
   friend class DoorControl<RATGDOComponent>;
   friend class DoorEncoder<RATGDOComponent>;
-  friend class HubVehicle;  // its timers
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
   friend struct SecplusSharedHooks;                   // the last press (secplus_door.h)
   friend struct SecplusEncoderHooks<ENCODER_FITTED>;  // the encoder direction learned (secplus_encoder_impl.h)
@@ -427,7 +426,6 @@ class RATGDOComponent : public Component,
 
   // 4-byte members
   RATGDOStore isr_store_{};
-
 };  // RATGDOComponent
 
 // For hand-written C++ subscribers

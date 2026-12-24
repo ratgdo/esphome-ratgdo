@@ -1,7 +1,5 @@
 #include "hub_vehicle.h"
 
-#ifdef RATGDO_USE_VEHICLE_SENSORS
-
 #include "common.h"
 #include "ratgdo.h"
 
@@ -22,8 +20,8 @@ static constexpr uint32_t PRESENCE_DETECT_WINDOW_AFTER_CLOSE = 15000;
 // time
 static constexpr int PRESENCE_DETECTION_ON_THRESHOLD = 5;  // Minimum percentage of valid in_range_ samples
                                                            // required to detect vehicle
-static constexpr int PRESENCE_DETECTION_OFF_DEBOUNCE = 2;  // The number of consecutive in_range_ iterations that
-                                                           // must be 0 before clearing vehicle detected state
+// How many times the full length of in_range_ must pass without a reading in range until the car is gone
+static constexpr int PRESENCE_DETECTION_OFF_DEBOUNCE = 2;
 
 RATGDOComponent *HubVehicle::hub_() { return static_cast<RATGDOComponent *>(this); }
 
@@ -96,5 +94,3 @@ void HubVehicle::presence_change_(bool detected) {
 }
 
 }  // namespace esphome::ratgdo
-
-#endif
