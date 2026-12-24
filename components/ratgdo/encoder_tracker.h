@@ -31,7 +31,7 @@ static_assert(sizeof(RATGDOEncoderSettings) == 8, "the saved calibration keeps i
 
 // What ratgdo knows about the encoder: where the count is, the ends learned, which way it moves and
 // when it last stepped, and what the commands sent mean for the next stop. Held by value in
-// RATGDOComponent (the tests' FakeHost), which keeps the sensor and the saved settings; the pins are
+// HubEncoder (hub_encoder.h), which keeps the sensor and the saved settings; the pins are
 // EncoderInput's (encoder_input.h). The members go from large to small, so no padding lies between them, and the bits
 // share one byte
 class EncoderTracker {
