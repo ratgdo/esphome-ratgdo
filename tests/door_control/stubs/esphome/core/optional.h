@@ -4,4 +4,4 @@
 
 namespace esphome {
 using std::optional;
-} // namespace esphome
+}  // namespace esphome

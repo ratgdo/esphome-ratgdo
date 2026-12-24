@@ -13,24 +13,23 @@ namespace {
 RATGDOComponent g_hub;
 std::unique_ptr<RATGDOCover> g_cover;
 
-void boot(esphome::optional<esphome::cover::CoverRestoreState> saved)
-{
-    g_hub = RATGDOComponent { };
-    g_cover = std::make_unique<RATGDOCover>();
-    g_cover->set_parent(&g_hub);
-    g_cover->saved = saved;
-    g_cover->setup();
+void boot(esphome::optional<esphome::cover::CoverRestoreState> saved) {
+  g_hub = RATGDOComponent{};
+  g_cover = std::make_unique<RATGDOCover>();
+  g_cover->set_parent(&g_hub);
+  g_cover->saved = saved;
+  g_cover->setup();
 }
 
-} // namespace
+}  // namespace
 
 extern "C" {
 
-void cover_boot(float position) { boot(esphome::cover::CoverRestoreState { position }); }
-void cover_boot_unsaved() { boot({ }); }
+void cover_boot(float position) { boot(esphome::cover::CoverRestoreState{position}); }
+void cover_boot_unsaved() { boot({}); }
 void cover_door_state(int state, float position) { g_hub.on_door_state(static_cast<DoorState>(state), position); }
 float cover_position() { return g_cover->position; }
 float cover_hub_restored() { return g_hub.restored; }
 int cover_publishes() { return g_cover->publishes; }
 
-} // extern "C"
+}  // extern "C"

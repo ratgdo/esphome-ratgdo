@@ -9,34 +9,34 @@
 namespace esphome::ratgdo {
 
 enum NumberType {
-    RATGDO_CLIENT_ID,
-    RATGDO_ROLLING_CODE_COUNTER,
-    RATGDO_OPENING_DURATION,
-    RATGDO_CLOSING_DURATION,
+  RATGDO_CLIENT_ID,
+  RATGDO_ROLLING_CODE_COUNTER,
+  RATGDO_OPENING_DURATION,
+  RATGDO_CLOSING_DURATION,
 #ifdef RATGDO_USE_CLOSING_DELAY
-    RATGDO_CLOSING_DELAY,
+  RATGDO_CLOSING_DELAY,
 #endif
 #ifdef RATGDO_USE_DISTANCE_SENSOR
-    RATGDO_TARGET_DISTANCE_MEASUREMENT,
+  RATGDO_TARGET_DISTANCE_MEASUREMENT,
 #endif
 };
 
 class RATGDONumber : public number::Number, public RATGDOClient, public Component {
-public:
-    void dump_config() override;
-    void setup() override;
-    void set_number_type(NumberType number_type) { this->number_type_ = number_type; }
-    // other esphome components that persist state in the flash have HARDWARE priority
-    // ensure we get initialized before them, so that the state doesn't get invalidated
-    // by components that might be added in the future
-    float get_setup_priority() const override { return setup_priority::HARDWARE + 1; }
+ public:
+  void dump_config() override;
+  void setup() override;
+  void set_number_type(NumberType number_type) { this->number_type_ = number_type; }
+  // other esphome components that persist state in the flash have HARDWARE priority
+  // ensure we get initialized before them, so that the state doesn't get invalidated
+  // by components that might be added in the future
+  float get_setup_priority() const override { return setup_priority::HARDWARE + 1; }
 
-    void update_state(float value);
-    void control(float value) override;
+  void update_state(float value);
+  void control(float value) override;
 
-protected:
-    NumberType number_type_;
-    ESPPreferenceObject pref_;
+ protected:
+  NumberType number_type_;
+  ESPPreferenceObject pref_;
 };
 
-} // namespace esphome::ratgdo
+}  // namespace esphome::ratgdo

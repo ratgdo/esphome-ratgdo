@@ -15,11 +15,11 @@ static constexpr size_t TTC_CLOSE_AT_TEXT_SIZE = 27;
 // A broadcast this close to the time shown republishes nothing
 static constexpr uint32_t TTC_CLOSE_AT_RESYNC_S = 2;
 // The opener's count runs slow: a 5 minute countdown took 317 s (broadcasts 63 to 64 s apart)
-static constexpr uint32_t TTC_COUNT_S_NUM = 127; // 63.5 s
-static constexpr uint32_t TTC_COUNT_S_DEN = 120; // per 60 counts
+static constexpr uint32_t TTC_COUNT_S_NUM = 127;  // 63.5 s
+static constexpr uint32_t TTC_COUNT_S_DEN = 120;  // per 60 counts
 
 // True when text has something to publish: the close time, or empty (unknown) when not counting.
 // shown_epoch is the time shown, 0 for none
-bool ttc_close_at_update(uint32_t& shown_epoch, uint16_t countdown, time_t now, char (&text)[TTC_CLOSE_AT_TEXT_SIZE]);
+bool ttc_close_at_update(uint32_t &shown_epoch, uint16_t countdown, time_t now, char (&text)[TTC_CLOSE_AT_TEXT_SIZE]);
 
-} // namespace esphome::ratgdo
+}  // namespace esphome::ratgdo
