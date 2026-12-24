@@ -235,6 +235,11 @@ def test_a_car_seen_after_the_door_opened_arrives_for_a_minute(garage: Garage) -
     assert garage.detected
 
 
+def test_a_car_that_stays_in_view_arrives_for_no_longer(garage: Garage) -> None:
+    garage.opened().car_in().readings(CAR, CLEAR_MS // READING_MS + 1)
+    assert garage.vehicle is None
+
+
 def test_a_car_gone_after_the_door_opened_leaves_for_a_minute(garage: Garage) -> None:
     garage.car_in().opened().car_out()
     assert garage.vehicle == "leaving"
