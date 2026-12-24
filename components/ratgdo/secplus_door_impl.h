@@ -13,7 +13,7 @@
 namespace esphome::ratgdo {
 
 template<typename Door> void SecplusSharedHooks::door_state_changing(Door &door, DoorState state, uint32_t now) {
-#ifdef RATGDO_USE_ENCODER  // EncoderTracker is declared on encoder builds only
+#ifdef RATGDO_USE_ENCODER
   if (door.encoder_sensor_ != nullptr) {
     if (state_moving(state)) {
       // Only a direction from this move counts (encoder_direction_reported()). The opener can report
