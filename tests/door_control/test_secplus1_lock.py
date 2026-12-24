@@ -2,15 +2,13 @@
 3.5 s. ratgdo reads the state from the polls the wall panel sends, and two in a row confirm it.
 
 The last lock command must win, whatever is still waiting to go out or to be reported.
-
-Tests marked known_bug are cases main gets wrong, written as the behaviour wanted.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import Door
 
 LOCK_PRESS = "34"
 LOCK_RELEASE = "35"
@@ -94,7 +92,6 @@ def test_lock_toggle_is_one_press(
     assert opener.presses == 1, sp1.trace(opener.mark)
 
 
-@known_bug("the state still reads as before, so the repeated command sends a press too")
 @commands
 def test_repeated_lock_command_before_the_first_goes_out_is_one_press(
     sp1: Door, start: str, change: str, back: str
@@ -108,7 +105,6 @@ def test_repeated_lock_command_before_the_first_goes_out_is_one_press(
     assert opener.presses == 1, sp1.trace(opener.mark)
 
 
-@known_bug("the state still reads as before, so the repeated command sends a press too")
 @commands
 def test_repeated_lock_command_before_the_state_is_reported_is_one_press(
     sp1: Door, start: str, change: str, back: str
@@ -122,7 +118,6 @@ def test_repeated_lock_command_before_the_state_is_reported_is_one_press(
     assert opener.presses == 1, sp1.trace(opener.mark)
 
 
-@known_bug("the state still reads as before, so the second command sends nothing")
 @commands
 def test_opposite_command_before_the_first_goes_out_calls_it_off(
     sp1: Door, start: str, change: str, back: str
@@ -136,9 +131,6 @@ def test_opposite_command_before_the_first_goes_out_calls_it_off(
     assert opener.presses == 0, sp1.trace(opener.mark)
 
 
-@known_bug(
-    "the second command sends nothing, and its press would go out before the first one's release"
-)
 @commands
 def test_opposite_command_before_the_state_is_reported_changes_it_back(
     sp1: Door, start: str, change: str, back: str
@@ -152,7 +144,6 @@ def test_opposite_command_before_the_state_is_reported_changes_it_back(
     assert opener.presses == 2, sp1.trace(opener.mark)
 
 
-@known_bug("both toggles go out")
 def test_two_unsent_lock_toggles_cancel(sp1: Door) -> None:
     opener = LockOpener(sp1, "UNLOCKED")
     sp1.sp1_lock("TOGGLE")
@@ -162,9 +153,6 @@ def test_two_unsent_lock_toggles_cancel(sp1: Door) -> None:
     assert opener.presses == 0, sp1.trace(opener.mark)
 
 
-@known_bug(
-    "polls answered before the press goes out publish the old state over the one asked for"
-)
 @commands
 def test_old_state_is_not_published_while_the_press_waits(
     sp1: Door, start: str, change: str, back: str
@@ -176,3 +164,65 @@ def test_old_state_is_not_published_while_the_press_waits(
     assert sp1.reports(opener.mark, "lock") == [], sp1.trace(opener.mark)
     opener.run(SETTLED_MS)
     assert sp1.reports(opener.mark, "lock")[-1] == f"lock {change}ED"
+
+
+@commands
+def test_third_command_before_the_first_goes_out_sends_its_press(
+    sp1: Door, start: str, change: str, back: str
+) -> None:
+    """The second calls the press off, the third sends it after all."""
+    opener = LockOpener(sp1, start)
+    sp1.sp1_lock(change)
+    opener.run(50, busy=True)
+    sp1.sp1_lock(back)
+    opener.run(50, busy=True)
+    sp1.sp1_lock(change)
+    opener.run(SETTLED_MS)
+    assert opener.state == f"{change}ED", sp1.trace(opener.mark)
+    assert opener.presses == 1, sp1.trace(opener.mark)
+
+
+@commands
+def test_a_status_that_lags_the_press_is_not_published(
+    sp1: Door, start: str, change: str, back: str
+) -> None:
+    opener = LockOpener(sp1, start)
+    sp1.sp1_lock(change)
+    opener.run(500)
+    assert opener.presses == 1, sp1.trace(opener.mark)
+    old = ANSWER[start]
+    sp1.rx(QUERY_OTHER_STATUS, old).rx(QUERY_OTHER_STATUS, old)
+    opener.run(SETTLED_MS)
+    assert set(sp1.reports(opener.mark, "lock")) == {f"lock {change}ED"}
+
+
+@commands
+def test_a_press_the_opener_ignored_shows_the_real_state_again(
+    sp1: Door, start: str, change: str, back: str
+) -> None:
+    opener = LockOpener(sp1, start)
+    opener.held = True  # the opener reads the press as one already held
+    sp1.sp1_lock(change)
+    opener.run(SETTLED_MS)
+    assert opener.presses == 1, sp1.trace(opener.mark)
+    assert set(sp1.reports(opener.mark, "lock")) == {f"lock {start}"}
+    sp1.sp1_lock(change)
+    opener.run(SETTLED_MS)
+    assert opener.state == f"{change}ED", sp1.trace(opener.mark)
+
+
+@commands
+def test_a_press_called_off_keeps_the_release_before_it(
+    sp1: Door, start: str, change: str, back: str
+) -> None:
+    """The third command calls off the second one's press while the first one is still held."""
+    opener = LockOpener(sp1, start)
+    sp1.sp1_lock(change)
+    opener.run(300)
+    sp1.sp1_lock(back)
+    opener.run(300)
+    sp1.sp1_lock(change)
+    opener.run(SETTLED_MS)
+    assert opener.state == f"{change}ED", sp1.trace(opener.mark)
+    sent = [b for b in sp1.sent(opener.mark) if b in (LOCK_PRESS, LOCK_RELEASE)]
+    assert sent == [LOCK_PRESS, LOCK_RELEASE], sp1.trace(opener.mark)

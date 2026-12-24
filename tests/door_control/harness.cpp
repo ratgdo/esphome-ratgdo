@@ -48,7 +48,7 @@
 #include "text_sensor/ttc_close_at.h"
 #ifdef PROTOCOL_SECPLUSV1
 #include "secplus1_door.h"
-#ifdef ECHO_HANDLING // the reader as an ESP8266 has it; the rest of the build is not an ESP8266's
+#ifdef ECHO_HANDLING // the reader and received commands as on an ESP8266; the rest is not an ESP8266's
 #define USE_ESP8266
 #endif
 #include "secplus1_receive.h"
@@ -224,7 +224,6 @@ namespace ratgdo {
         friend class secplus1::Secplus1Receive<FakeProtocol>;
         friend class secplus1::Secplus1Transmit<FakeProtocol>;
         using secplus1::Secplus1Receive<FakeProtocol>::read_command;
-        using secplus1::Secplus1Transmit<FakeProtocol>::toggle_lock;
         using secplus1::Secplus1Transmit<FakeProtocol>::transmit_if_due;
         using secplus1::Secplus1Door<FakeProtocol>::door_status_received;
         using secplus1::Secplus1Door<FakeProtocol>::handle_command;
@@ -916,9 +915,9 @@ template class Secplus2Ttc<FakeProtocol>;
 #define USE_ESP8266
 #endif
 #include "secplus1_receive_impl.h"
-#undef USE_ESP8266
 #define RATGDO_SECPLUS1_DOOR_IMPL
 #include "secplus1_door_impl.h"
+#undef USE_ESP8266
 #define RATGDO_SECPLUS1_OBSTRUCTION_IMPL
 #include "secplus1_obstruction_impl.h"
 
@@ -1155,8 +1154,6 @@ int dc_sp1_emulating(FakeHost* h)
 }
 // A lock command, as RATGDOComponent sends it: 0 unlock, 1 lock, 2 toggle
 void dc_sp1_lock(FakeHost* h, int action) { h->protocol_.lock_action(static_cast<esphome::ratgdo::LockAction>(action)); }
-// Secplus1Transmit::toggle_lock(), what lock_action() calls to change the lock
-void dc_sp1_toggle_lock(FakeHost* h) { h->protocol_.toggle_lock(); }
 // ms of Secplus1::loop() with no bytes read: each millisecond it sends the earliest due byte if one
 // may go out, then time moves on. busy: other traffic keeps arriving, so nothing may be sent
 void dc_sp1_run(FakeHost* h, uint32_t ms, int busy)
@@ -1166,7 +1163,7 @@ void dc_sp1_run(FakeHost* h, uint32_t ms, int busy)
             h->protocol_.last_rx_ = esphome::millis();
         }
         h->protocol_.transmit_if_due();
-        h->protocol_.light_loop();
+        h->protocol_.button_loop();
         h->advance(1);
     }
 }

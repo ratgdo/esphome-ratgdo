@@ -581,6 +581,7 @@ def test_0x37_poll_injects_a_status_query(sp1: Door) -> None:
 
 
 LIGHT_PRESS = 0x32
+DOOR_PRESS, DOOR_RELEASE = 0x30, 0x31
 QUERY_OTHER_STATUS = 0x3A
 # QUERY_OTHER_STATUS answers: bit 2 is the light
 LIGHT_OFF = 0x00
@@ -890,6 +891,32 @@ def test_panel_light_press_after_the_echo_is_motion(sp1: Door) -> None:
     m = sp1.mark()
     sp1.light("OFF").run(1).rx(LIGHT_PRESS).run(999).rx(LIGHT_PRESS)
     assert sp1.reports(m, "motion") == ["motion DETECTED"], sp1.trace(m)
+
+
+def test_door_press_echo_is_not_the_wall_button(sp1: Door) -> None:
+    """On ESP32 ratgdo reads back its own door press and release too (#838)."""
+    sp1.opener("CLOSED")
+    m = sp1.mark()
+    sp1.open().run(1).rx(DOOR_PRESS).run(500).rx(DOOR_RELEASE)
+    assert sp1.sent(m) == ["30", "31"], sp1.trace(m)
+    assert sp1.reports(m, "button") == [], sp1.trace(m)
+
+
+def test_panel_door_press_after_the_echoes_is_the_wall_button(sp1: Door) -> None:
+    sp1.opener("CLOSED").open().run(1).rx(DOOR_PRESS).run(500).rx(DOOR_RELEASE)
+    m = sp1.mark()
+    sp1.rx(DOOR_PRESS).run(500).rx(DOOR_RELEASE)
+    assert sp1.reports(m, "button") == ["button PRESSED", "button RELEASED"]
+
+
+def test_an_esp8266_reports_the_panels_door_press_after_its_own(sp1_echo: Door) -> None:
+    """Its reader drops the echoes of ratgdo's press, so the next press read is the panel's."""
+    sp1_echo.opener("CLOSED")
+    m = sp1_echo.mark()
+    sp1_echo.open().run(1).rx(DOOR_PRESS).run(600)
+    assert sp1_echo.sent(m) == ["30", "31"], sp1_echo.trace(m)
+    sp1_echo.rx(DOOR_RELEASE)
+    assert sp1_echo.reports(m, "button") == ["button PRESSED", "button RELEASED"]
 
 
 def test_retried_light_on_while_the_press_waits_sends_one_toggle(sp1: Door) -> None:

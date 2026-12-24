@@ -6,6 +6,7 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
+#include "secplus1_button.h"
 #include "secplus_door.h"
 
 #include <cstddef>
@@ -28,6 +29,9 @@ ENUM_SPARSE(CommandType, uint8_t,
     (OBSTRUCTION, 0x39),
     (QUERY_OTHER_STATUS, 0x3A),
     (UNKNOWN, 0xFF), )
+
+// A press is even, and its release the next number
+inline constexpr bool is_release(CommandType cmd) { return static_cast<uint8_t>(cmd) & 1; }
 
 struct RxCommand {
     CommandType req { CommandType::UNKNOWN };
@@ -69,16 +73,13 @@ static_assert(LATE_PANEL_POLLS < 16 && LATE_PANEL_WINDOW <= 16, "both are counte
 // without a status showing the door at rest (#723)
 static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
 
-// The opener's light status can lag a light toggle and bounce on/off/on while it settles, so polled
-// light status is ignored while a light press or its releases wait to go out, and this long after
-// the last light byte goes out
-static constexpr uint32_t LIGHT_SETTLE_TIMEOUT = 2000;
-
 // Releases Secplus1Transmit::enqueue_command_pair() queues after a light press, this far apart (the
 // first this long after the press)
 static constexpr uint8_t LIGHT_RELEASES = 2;
 static constexpr uint32_t LIGHT_RELEASE_SPACING = 250;
-static_assert(LIGHT_RELEASES >= 1 && LIGHT_RELEASES <= 3, "LIGHT_RELEASES must fit light_.releases_due (2 bits)");
+static_assert(LIGHT_RELEASES >= 1, "ButtonPresses::byte_sent() takes 0 for a release");
+// And after a lock press
+static constexpr uint8_t LOCK_RELEASES = 1;
 
 // A light press goes out no sooner than this after the last light byte, so after the previous press's
 // last release (500 ms after it): the queue sends by due time, and a press ahead of those releases
@@ -86,19 +87,11 @@ static_assert(LIGHT_RELEASES >= 1 && LIGHT_RELEASES <= 3, "LIGHT_RELEASES must f
 static constexpr uint32_t LIGHT_PRESS_SPACING = 750;
 static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING, "a light press must follow the last release");
 
-// The door press in the transmit queue, one at most (toggle_door()); one CANCELLED is dropped instead
-// of sent
-enum class DoorPress : uint8_t {
-    NONE,
-    QUEUED,
-    CANCELLED,
-};
-
 // The door command sequencing, door status, received command and wall panel emulation handling
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
-// Secplus1 on the device. The door, light and lock states live in Host; the light settle, door
-// press and wall panel state is here. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp;
+// Secplus1 on the device. The door, light and lock states live in Host; the state of the
+// door, light and lock presses and of the wall panel is here. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp;
 // the obstruction sources' are in secplus1_obstruction_impl.h, compiled once in door_control.cpp.
 template <typename Host>
 class Secplus1Door : public SecplusSharedHooks {
@@ -200,10 +193,16 @@ public:
     void cancel_door_state_expiry();
     // Restart the wall panel search sync() runs after boot: emulation starts if no panel shows up
     void start_wall_panel_search();
-    // A command from the transmit queue goes out: after a light byte, hold off the light status until
-    // LIGHT_SETTLE_TIMEOUT after the last of its releases
+    // A command from the transmit queue goes out
     void on_send(CommandType cmd);
-    // cmd, at the front of the queue, is a cancelled light or door press: true, and it counts as gone.
+    // From loop()
+    void button_loop()
+    {
+        const uint32_t now = millis();
+        this->light_presses_.loop(now);
+        this->lock_presses_.loop(now);
+    }
+    // cmd, at the front of the queue, is a cancelled light, lock or door press: true, and it counts as gone.
     // So is a door press the blocked beam rules out (press_allowed_()), however long it waited there
     bool take_cancelled(CommandType cmd);
     // Every byte ratgdo sends goes out here, so its echo is known as its own
@@ -211,13 +210,6 @@ public:
     {
         this->own_byte_ = byte;
         this->host_()->transmit_byte(byte);
-    }
-    // From loop(): ends the light byte timing once its settle window has passed
-    void light_loop()
-    {
-        if (this->light_.timing && millis() - this->light_command_at_ >= LIGHT_SETTLE_TIMEOUT) {
-            this->light_.timing = false;
-        }
     }
 
     // Run next once, on the next new state after the press queued or already out, or with UNKNOWN if
@@ -295,13 +287,14 @@ protected:
     // A command read from the bus, sent by the opener or the wall panel
     void handle_command(const RxCommand& cmd);
     void wall_panel_emulation(size_t index = 0);
-    // A light press waits to go out (not one cancelled), its releases wait, or its settle window is
-    // open: light_state is the state asked for
-    bool light_settling();
     // Two polls in a row with the same reading confirm it; one is enough behind a 0x37 wall panel,
     // or with force. Keeps the reading in maybe for the next poll
     template <typename T>
     bool confirm_(T state, T& maybe, bool force);
+    // The light's or lock's state in a poll's answer, published once it is confirmed and ratgdo's own
+    // presses have settled. The first one after them is published as is, then two polls confirm again
+    template <typename T>
+    void button_status_(ButtonPresses& presses, T reported, T& maybe, T& state);
 
     void panel_poll_heard_();
     // There is a wall panel: ratgdo does not emulate one until it restarts
@@ -311,21 +304,20 @@ protected:
     // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
     auto* parent_() { return this->host_()->ratgdo_; }
 
-    uint32_t light_command_at_ { 0 }; // when the last light byte went out, while light_.timing
-    struct {
-        uint8_t press_queued : 1; // a light press waits in the transmit queue
-        uint8_t press_cancelled : 1; // that press is dropped instead of sent
-        uint8_t press_echo : 1; // ESP32: a light press went out and its echo is not read yet
-        // A light byte went out at light_command_at_, and no status after its settle window is
-        // published yet (a flag, as every millis() value, 0 too, is a valid time)
-        uint8_t byte_sent : 1;
-        uint8_t releases_due : 2; // releases of the last light press not sent yet
-        // light_command_at_ is within LIGHT_SETTLE_TIMEOUT; loop() clears it after, so the time
-        // since cannot wrap back into the spacing or settle window ~49.7 days later
-        uint8_t timing : 1;
-    } light_ { };
-    // Three of one byte, which fill the padding after light_
-    DoorPress door_press_ { DoorPress::NONE };
+    // The light's or lock's presses, for one of their bytes in the transmit queue; else nullptr
+    ButtonPresses* presses_for_(CommandType cmd)
+    {
+        // A press and its release differ in the lowest bit only
+        const uint8_t pair = static_cast<uint8_t>(cmd) >> 1;
+        if (pair == static_cast<uint8_t>(CommandType::TOGGLE_LIGHT_PRESS) >> 1) {
+            return &this->light_presses_;
+        }
+        return pair == static_cast<uint8_t>(CommandType::TOGGLE_LOCK_PRESS) >> 1 ? &this->lock_presses_ : nullptr;
+    }
+
+    ButtonPresses light_presses_ { };
+    ButtonPresses lock_presses_ { };
+    QueuedPress door_press_ { QueuedPress::NONE };
     DoorAction press_for_ { DoorAction::UNKNOWN }; // the command of the last press, queued or sent
     DoorAction waiting_ { DoorAction::UNKNOWN }; // the command wait_for_answer_() holds back
     void (*next_)(Secplus1Door&, DoorState) { nullptr }; // on_door_state()'s step, or none

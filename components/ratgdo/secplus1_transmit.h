@@ -41,9 +41,8 @@ protected:
     // would read a second press then as the first one, still held. Bit 0 for the door (0x30, 0x31) and
     // bit 2 for the lock (0x34, 0x35); 0 for the rest (light presses are spaced when queued)
     static constexpr uint8_t held_bit_(CommandType cmd) { return (1 << ((static_cast<uint8_t>(cmd) >> 1) & 7)) & 0b101; }
-    static constexpr bool is_release_(CommandType cmd) { return static_cast<uint8_t>(cmd) & 1; }
     // The byte to send next, if one is due. First clears the front of what cannot go out, so that does
-    // not take the turn of the byte after it: a cancelled light or door press leaves the queue, and a
+    // not take the turn of the byte after it: a cancelled press leaves the queue, and a
     // press whose last release still waits is looked at again 10 ms later (a status query due by then
     // may go ahead of it)
     optional<CommandType> settle_front_();
@@ -51,7 +50,6 @@ protected:
     void enqueue_command_pair(CommandType cmd);
     // What loop() sends: the earliest due byte, more than 200 ms after the last byte sent
     void transmit_if_due();
-    void toggle_lock();
 
     Host* host_() { return static_cast<Host*>(this); }
 };
