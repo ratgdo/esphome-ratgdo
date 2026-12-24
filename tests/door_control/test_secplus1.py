@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from .door import SECPLUS1_STATUS, Door
+from .door import EMULATION_BURST, EMULATION_POLLS, SECPLUS1_STATUS, Door
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -500,26 +500,7 @@ def test_secplus1_toggle_takes_over_the_unsent_press_of_the_open_sequence(
     assert sp1.presses(m) == 2, sp1.trace(m)
 
 
-# Wall panel search and emulation (Secplus1Door::start_wall_panel_search, run by sync() after boot).
-# Bytes ratgdo sends as an emulated wall panel: a startup burst, then the polls repeated
-EMULATION_BURST = [
-    "35",
-    "35",
-    "35",
-    "35",
-    "33",
-    "33",
-    "53",
-    "53",
-    "38",
-    "3A",
-    "3A",
-    "3A",
-    "39",
-    "38",
-    "3A",
-]
-EMULATION_POLLS = ["38", "3A", "39"]
+# Wall panel search and emulation (Secplus1Door::start_wall_panel_search, run by sync() after boot)
 
 
 def test_wall_panel_emulation_starts_when_no_panel_shows_up(sp1: Door) -> None:

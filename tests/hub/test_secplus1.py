@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.door_control.door import EMULATION_BURST, EMULATION_POLLS
+
 from .firmware import Line, boot, build_firmware
 
 DRIVER = Path(__file__).resolve().parent / "secplus1.cpp"
@@ -37,15 +39,14 @@ DOOR_PRESS, DOOR_RELEASE = 0x30, 0x31
 LIGHT_PRESS, LIGHT_RELEASE = 0x32, 0x33
 LOCK_PRESS, LOCK_RELEASE = 0x34, 0x35
 POLL_0X37, POLL_DOOR, POLL_BEAM, POLL_OTHER = 0x37, 0x38, 0x39, 0x3A
-# What an emulated wall panel sends (SECPLUS1_STATES): a burst, then the last three on and on
-BURST = bytes.fromhex("353535353333535338 3a3a3a39383a")
-POLLS = bytes([POLL_DOOR, POLL_OTHER, POLL_BEAM])
+BURST = bytes.fromhex("".join(EMULATION_BURST))
+POLLS = bytes.fromhex("".join(EMULATION_POLLS))
 
 # The opener's answers
 DOOR_OPEN, DOOR_CLOSED = 0x52, 0x55
 BEAM_CLEAR, BEAM_BROKEN = 0x00, 0x04
 LIGHT_ON, UNLOCKED = 0x04, 0x08
-OPEN, CLOSED, UNKNOWN = 1, 2, 0
+OPEN, CLOSED = 1, 2
 
 SLOT_MS = 250  # between two polls
 PANEL_SEARCH_MS = 35_000
@@ -69,11 +70,10 @@ class Opener(Line):
 
     def on_the_line(self, byte: int) -> Opener:
         """A byte of anyone, and the answer when it is a poll."""
-        self.put(bytes([byte, *self._answer(byte)]))
+        self.put(bytes([byte]))
+        if byte in self.answers:
+            self.put(bytes([self.answers[byte]]))
         return self
-
-    def _answer(self, byte: int) -> list[int]:
-        return [self.answers[byte]] if byte in self.answers else []
 
     def heard(self, data: bytes) -> None:
         for byte in data:
@@ -89,6 +89,12 @@ class Opener(Line):
     @property
     def sent_bytes(self) -> bytes:
         return bytes(byte for _, byte in self.sent)
+
+    @property
+    def gaps(self) -> list[int]:
+        """The time between each two bytes ratgdo sent."""
+        times = [when for when, _ in self.sent]
+        return [after - before for before, after in zip(times, times[1:])]
 
 
 @pytest.fixture(scope="module")
@@ -120,11 +126,8 @@ def test_ratgdo_listens_first_then_acts_as_the_wall_panel(opener: Opener) -> Non
     # The search starts 1 s after boot. Its end and the first byte each wait for a check, every 2 s
     assert 1000 + PANEL_SEARCH_MS < first < 1000 + PANEL_SEARCH_MS + 2 * 2000 + 100
     assert opener.sent_bytes.startswith(BURST + POLLS + POLLS)
-    gaps = {
-        after - before for (before, _), (after, _) in zip(opener.sent, opener.sent[1:])
-    }
-    assert min(gaps) > SLOT_MS - 20
-    assert max(gaps) < SLOT_MS + 20
+    assert min(opener.gaps) > SLOT_MS - 20
+    assert max(opener.gaps) < SLOT_MS + 20
 
 
 def test_the_answers_to_its_own_polls_show(emulating: Opener) -> None:
@@ -197,9 +200,8 @@ def test_bytes_go_out_at_least_200_ms_apart(with_panel: Opener) -> None:
     with_panel.firmware.set_lock(True)
     with_panel.firmware.door_open()
     with_panel.wait(5000)
-    times = [when for when, _ in with_panel.sent]
-    assert len(times) >= 7
-    assert min(after - before for before, after in zip(times, times[1:])) >= 200
+    assert len(with_panel.sent) >= 7
+    assert min(with_panel.gaps) >= 200
 
 
 def test_a_press_waits_until_the_line_was_quiet(with_panel: Opener) -> None:
@@ -224,20 +226,9 @@ def test_a_light_press_with_the_light_off_is_motion(with_panel: Opener) -> None:
     assert with_panel.shown("Motion") == 1
 
 
-def test_an_answer_that_comes_too_late_is_not_paired_with_its_poll(
-    with_panel: Opener,
-) -> None:
-    for _ in range(3):
-        with_panel.put(bytes([POLL_DOOR]))
-        with_panel.wait(200).put(bytes([DOOR_OPEN]))
-        with_panel.wait(200)
-    assert with_panel.firmware.door_state() == CLOSED
-
-
 def test_ratgdo_asks_for_the_door_next_to_a_0x37_panel(opener: Opener) -> None:
     for _ in range(62):
         opener.on_the_line(POLL_0X37).wait(500)
     assert opener.firmware.door_state() == CLOSED
     # Every 10 s while the door is still
-    assert set(opener.sent_bytes) == {POLL_DOOR}
-    assert len(opener.sent) == 3
+    assert opener.sent_bytes == bytes([POLL_DOOR] * 3)

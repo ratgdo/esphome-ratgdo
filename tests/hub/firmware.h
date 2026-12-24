@@ -1,6 +1,7 @@
 #pragma once
 // Included by each test's source ahead of its own functions: the main.cpp ESPHome generated for the
-// test's config, whose entities are then in reach by their ids, and what drives it.
+// test's config, whose entities are then in reach by their ids, and what drives it. The hub's
+// id has to be hub.
 #include "main.cpp"
 
 #include "esphome/components/host/preferences.h"

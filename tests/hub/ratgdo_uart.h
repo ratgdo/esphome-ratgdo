@@ -30,7 +30,7 @@ class RatgdoUART {
   };
 
   void begin(int baud, RatgdoUARTConfig config, int rx_pin, int tx_pin, bool invert) {
-    const uint32_t bits = config == RATGDO_UART_8E1 ? 11 : 10;  // with the start, parity and stop bit
+    const uint32_t bits = config == RATGDO_UART_8E1 ? 11 : 10;  // 8E1 has a parity bit
     byte_us = bits * 1000000 / baud;
   }
   void write(const uint8_t *data, size_t len) { sent.insert(sent.end(), data, data + len); }
@@ -54,6 +54,13 @@ class RatgdoUART {
   static void receive(uint8_t data) {
     line_free_us = std::max(line_free_us, micros_64()) + byte_us;
     received.push_back({line_free_us, data});
+  }
+
+  // When the next byte still on the line is here
+  static uint64_t next_arrival_us() {
+    const auto next = std::find_if(received.begin(), received.end(),
+                                   [now = micros_64()](const Byte &byte) { return byte.arrives_us > now; });
+    return next == received.end() ? UINT64_MAX : next->arrives_us;
   }
 
   static inline uint32_t byte_us;

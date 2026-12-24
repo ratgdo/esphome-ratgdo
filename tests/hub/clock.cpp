@@ -28,14 +28,12 @@ int g_wake_socket_fd = -1;
 fd_set g_read_fds{};
 // At least 1 ms, so that a loop that never waits still moves the clock. The next byte from the opener ends it
 void wakeable_delay(uint32_t ms) {
-  uint64_t until = now_us + std::max<uint32_t>(ms, 1) * 1000ULL;
-  for (const auto &byte : ratgdo::RatgdoUART::received) {
-    if (byte.arrives_us > now_us && byte.arrives_us < until) {
-      until = byte.arrives_us;
-      wake_request_set();
-    }
+  const uint64_t until = now_us + std::max<uint32_t>(ms, 1) * 1000ULL;
+  const uint64_t arrival = ratgdo::RatgdoUART::next_arrival_us();
+  if (arrival < until) {
+    wake_request_set();
   }
-  now_us = until;
+  now_us = std::min(until, arrival);
 }
 }  // namespace internal
 
