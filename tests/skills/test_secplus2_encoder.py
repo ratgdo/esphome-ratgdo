@@ -933,14 +933,14 @@ def test_wait_settled_waits_for_the_uptime(tmp_path, monkeypatch):
 
     async def tick(_seconds):
         seen.append(run.uptime())
-        run.a.st["sensor:Uptime"] = {None: "nan", "nan": "60.0"}.get(
-            run.a.st.get("sensor:Uptime"), "75.0"
+        run.a.st["sensor:Uptime"] = {None: "nan", "nan": "75.0"}.get(
+            run.a.st.get("sensor:Uptime"), "130.0"
         )
 
     monkeypatch.setattr(drv.asyncio, "sleep", tick)
     asyncio.run(run.wait_settled())
     run.f.close()
-    assert run.uptime() == 75.0
+    assert run.uptime() == 130.0
     assert len(seen) == 3
 
 
