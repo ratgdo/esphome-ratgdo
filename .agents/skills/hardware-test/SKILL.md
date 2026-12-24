@@ -328,7 +328,7 @@ the same step as CLOSED). Say they were not tested; do not let the verdict imply
   from its object files, for when the firmware is not identical (recipes.md, "Comparing a refactor").
 - `scripts/capture_diff.py A B --end REGEX`: do two serial captures say the same, apart from their clocks; a
   capture cut off before the end marker fails.
-- `scripts/lost_replies.py --pr OUT... --main OUT...`: opener replies ratgdo lost after a reset, as lost/total queries.
+- `scripts/lost_replies.py --pr OUT... --main OUT...`: opener replies ratgdo lost after a reset, as lost/total answers.
 - `scripts/bench_chain.py build|run`: compiles images under a machine-wide lock, then flashes and captures
   them one after another on a port that no second chain can take.
 - `templates/fake_encoder.yaml` + `fake_encoder.h`: fake door encoder (bursts and timed steps).

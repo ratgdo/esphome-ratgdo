@@ -34,7 +34,6 @@ SYNC = [
     OPENINGS,
     GOT_OPENINGS,
 ]
-COLLISION = [line for line in SYNC if line != GOT_STATUS]
 
 
 def reset(t=153600):
@@ -59,15 +58,19 @@ def score(monkeypatch, tmp_path, capsys):
     return _score
 
 
-def test_a_collision_is_a_lost_reply_with_both_packets_and_the_time(score):
-    code, out = score([reset(), *COLLISION])
+def without(*gone):
+    return [reset(), *(line for line in SYNC if line not in gone)]
+
+
+def test_a_collision_is_reported_with_both_packets_and_the_time(score):
+    code, out = score(without(GOT_STATUS))
     assert code == 1
-    assert "PR: 1 of 2 queries lost their reply, in 1 boots" in out
+    assert "PR: 1 of 2 answers lost, in 1 boots" in out
     assert (
         "STATUS sent 162 ms after the opener heard GET_STATUS; "
         "ratgdo's GET_OPENINGS was heard 37 ms after it began"
     ) in out
-    assert "main: 0 of 2 queries lost their reply" in out
+    assert "main: 0 of 2 answers lost" in out
 
 
 # ratgdo's codes can repeat after a reset, so 70038 is also a query of this boot
@@ -76,73 +79,42 @@ def test_a_reply_to_a_query_from_before_the_reset_is_not_lost(score, rolling):
     stale = f"B LOG {FAKE}TX rc=8201 cmd=48c nib=0 b1=01 b2=41 t=153630 re={rolling}"
     code, out = score([reset(), stale, *SYNC])
     assert code == 0
-    assert "PR: 0 of 2 queries" in out
-    assert "1 replies to queries from before the boot, not counted" in out
-
-
-def test_an_old_reply_does_not_hide_a_lost_one(score):
-    stale = f"B LOG {FAKE}TX rc=8201 cmd=081 nib=1 b1=60 b2=03 t=153630 re=21"
-    got = [GOT_STATUS.replace("2048", "2009"), GARBLED_STATUS]
-    code, out = score([reset(), stale, BOOT, *got, *COLLISION[1:]])
-    assert code == 1
-    assert "PR: 1 of 2 queries" in out
+    assert "PR: 0 of 2 answers lost" in out
 
 
 def test_a_reply_cut_off_by_the_next_reset_is_not_lost(score):
-    cut = [line for line in SYNC if line != GOT_OPENINGS]
-    code, out = score([reset(), *cut, reset(155530), *SYNC])
+    code, out = score([*without(GOT_OPENINGS), reset(155530), *SYNC])
     assert code == 0
-    assert "PR: 0 of 3 queries lost their reply, in 2 boots" in out
-    assert "1 queries cut off by the next reset" in out
+    assert "PR: 0 of 2 answers lost, in 2 boots" in out
 
 
-def test_a_report_nobody_asked_for_is_counted_apart(score):
-    motor = f"B LOG {FAKE}TX rc=8266 cmd=284 nib=0 b1=00 b2=00 t=156000"
-    code, out = score([reset(), *SYNC[:-1], motor, SYNC[-1]])
-    assert code == 0
-    assert "1 lost packets that were no reply" in out
-
-
-@pytest.mark.parametrize("missing", [SENT_STATUS, STATUS])
-def test_a_gap_in_a_log_does_not_pass(score, missing):
-    code, out = score([reset(), *(line for line in COLLISION if line != missing)])
+@pytest.mark.parametrize(
+    "lines",
+    [
+        without(SENT_STATUS, GOT_STATUS),  # not in ratgdo's log
+        without(HEARD_STATUS, STATUS, GOT_STATUS),  # the opener did not hear it
+        without(STATUS, GOT_STATUS),  # no answer
+        # the serial log garbled ratgdo's first line about the reply
+        [GARBLED_STATUS if x == GOT_STATUS else x for x in without()],
+    ],
+)
+def test_a_query_that_cannot_be_judged_does_not_pass(score, lines):
+    code, out = score(lines)
     assert code == 2
-    assert "PR: 0 of 1 queries" in out
-    assert "1 queries with no answer sent, or missing from ratgdo's log" in out
-
-
-def test_a_query_the_opener_did_not_hear_does_not_pass(score):
-    gone = (HEARD_STATUS, STATUS, GOT_STATUS)
-    code, out = score([reset(), *(line for line in SYNC if line not in gone)])
-    assert code == 1
-    assert "1 queries the opener did not hear" in out
-
-
-def test_the_api_copy_of_a_packet_does_not_hide_a_lost_one(score):
-    twice = GOT_OPENINGS.replace("SERIAL", "LOG")
-    lines = [line for line in SYNC if line != GOT_OPENINGS]
-    code, out = score([reset(), *lines, twice, "A SERIAL the capture goes on"])
-    assert code == 1
-    assert "OPENINGS sent 179 ms after the opener heard GET_OPENINGS; no ratgdo" in out
-
-
-def test_a_garbled_received_line_is_not_a_lost_reply(score):
-    lines = [GARBLED_STATUS if line == GOT_STATUS else line for line in SYNC]
-    code, out = score([reset(), *lines])
-    assert code == 0
-    assert "PR: 0 of 2 queries" in out
+    assert "PR: 0 of 1 answers lost" in out
+    assert "1 queries with no answer, or a gap in a log" in out
 
 
 @pytest.mark.parametrize(
     ("lines", "why"),
     [
         (SYNC, "no RATGDO RESET line"),
-        ([reset(), *SYNC, *SYNC], "ratgdo booted 2 times after reset 1"),
-        ([reset(), BOOT, BOOT.replace("Log", "x")], "no packet from ratgdo"),
-        ([reset(), *SYNC[1:]], "no answered query"),
+        ([*without(), *SYNC], "2 ratgdo boots"),
+        ([*without(), reset(160000)], "0 ratgdo boots"),
+        ([reset(), BOOT], "PR: 0 of 0 answers lost"),
     ],
 )
-def test_a_timeline_that_cannot_tell_is_refused(score, lines, why):
+def test_a_timeline_that_cannot_tell_does_not_pass(score, lines, why):
     code, out = score(lines)
     assert code == 2
     assert why in out

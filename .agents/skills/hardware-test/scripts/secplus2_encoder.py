@@ -169,13 +169,20 @@ class SetupError(Exception):
     """The bench could not be set up for a case: the case is INVALID, not FAIL."""
 
 
-def decode_tx(text: str) -> str | None:
-    """ratgdo's `Encode rolling=... fixed=... data=...` line as `rc=<n> DOOR OPEN press` and the like."""
+def parse_packet(text: str) -> tuple[int, int, int] | None:
+    """(rolling code, command, data) of ratgdo's `Encode rolling=...` or `received rolling=...` line."""
     m = re.search(r"rolling=([0-9a-f]+) fixed=([0-9a-f]+) data=([0-9a-f]+)", text)
     if not m:
         return None
-    rolling, fixed, data = int(m[1], 16), int(m[2], 16), int(m[3], 16)
-    cmd = ((fixed >> 24) & 0xF00) | (data & 0xFF)
+    rolling, fixed, data = (int(x, 16) for x in m.groups())
+    return rolling, ((fixed >> 24) & 0xF00) | (data & 0xFF), data
+
+
+def decode_tx(text: str) -> str | None:
+    """ratgdo's `Encode rolling=... fixed=... data=...` line as `rc=<n> DOOR OPEN press` and the like."""
+    if not (packet := parse_packet(text)):
+        return None
+    rolling, cmd, data = packet
     nibble, byte1 = (data >> 8) & 0xF, (data >> 16) & 0xFF
     name = NAMES.get(cmd, hex(cmd))
     if cmd == 0x280:

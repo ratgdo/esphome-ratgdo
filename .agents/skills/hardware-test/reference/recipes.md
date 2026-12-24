@@ -644,10 +644,9 @@ ratgdo/esphome-ratgdo#1060 three of those were taken for collisions, against one
   line, then reset. It drops the pending replies; a door on the move and auto close go on, as on a real opener.
   `secplus2_encoder.py` does this for its own restarts.
 - **Count with** `scripts/lost_replies.py --pr OUT... --main OUT...`, not by hand. It takes only queries sent in the
-  boot being judged, and prints lost/total queries for both builds, with the time from the query and the ratgdo packet
-  that met each lost reply. It needs ratgdo's boot over serial. `secplus2_encoder.py`'s OUT has it for the boot cases; for
-  your own script see the format at its top.
-- **Report** lost/total queries for the PR and `main`, not "boots with a loss", and boot `main` as often as the PR.
+  boot being judged, and names the time from the query and the ratgdo packet that met each lost reply. It needs every
+  boot over serial: `secplus2_encoder.py`'s OUT has that for the boot cases, but not for `restart`.
+- **Report** lost/total answers for the PR and `main`, not "boots with a loss", and boot `main` as often as the PR.
 
 ### Lost reports
 
