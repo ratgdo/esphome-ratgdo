@@ -950,8 +950,7 @@ void dc_set_now(FakeHost *h, uint32_t now) {
 }
 int dc_timer_pending(FakeHost *h, const char *name) { return h->timer_pending(name); }
 
-// The log name of value in the ENUM or ENUM_SPARSE enum called type, or nullptr for a type not
-// listed here; DoorState names by value let Python read the enum order instead of copying it
+// beam_rules_out(), with the facts of DoorAtPress one by one
 int dc_beam_rules_out(int action, int state, int came_down, int may_still_close, int own_stop, int next) {
   using namespace esphome::ratgdo;
   return beam_rules_out(static_cast<DoorAction>(action), {.state = static_cast<DoorState>(state),
@@ -961,6 +960,8 @@ int dc_beam_rules_out(int action, int state, int came_down, int may_still_close,
                                                           .next = static_cast<DoorPending>(next)});
 }
 
+// The log name of value in the ENUM or ENUM_SPARSE enum called type, or nullptr for a type not
+// listed here; DoorState names by value let Python read the enum order instead of copying it
 const char *dc_enum_name(const char *type, int value) {
   using namespace esphome::ratgdo;
 #define DC_ENUM_NAME(T) \
