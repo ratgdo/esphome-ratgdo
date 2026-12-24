@@ -140,12 +140,13 @@ public:
         return clamp(2 * gap, STOPPED_WAIT_MIN_MS, STOPPED_WAIT_MAX_MS);
     }
 
-    // Once calibrated: the door is at the end it moves to, within a step, with no step for ARRIVED_MS.
-    // Sooner than its stopped wait, which a soft stop makes several seconds long
+    // Once calibrated: the door is at the end it moves to, or bounced back from it by a step, with no
+    // step for ARRIVED_MS. Sooner than its stopped wait, which a soft stop makes several seconds long. A
+    // step short of the end it may still move: that step is part of the travel, and the slowest
     inline bool ESPHOME_ALWAYS_INLINE arrived_at(uint32_t now) const
     {
-        const int16_t end = this->travel_dir_ > 0 ? this->max_ : this->min_; // smaller than by opening()
-        return this->moving() && now - this->last_step_ms_ >= ARRIVED_MS && std::abs(this->last_ - end) <= 1;
+        const int to_end = this->travel_dir_ > 0 ? this->max_ - this->last_ : this->last_ - this->min_;
+        return this->moving() && now - this->last_step_ms_ >= ARRIVED_MS && to_end <= (this->steady() ? 0 : 1);
     }
 
     // Two steps or more the same way with a step in the last STOPPED_WAIT_MIN_MS: no one-step wobble
