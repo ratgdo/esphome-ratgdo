@@ -10,8 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from tests.door_control.door import known_bug
-
 from .firmware import HERE, SAVED_MS, Board, boot, build_firmware
 
 WITHOUT_DETECTED_YAML = """
@@ -237,6 +235,11 @@ def test_a_car_seen_after_the_door_opened_arrives_for_a_minute(garage: Garage) -
     assert garage.detected
 
 
+def test_a_car_that_stays_in_view_arrives_for_no_longer(garage: Garage) -> None:
+    garage.opened().car_in().readings(CAR, CLEAR_MS // READING_MS + 1)
+    assert garage.vehicle is None
+
+
 def test_a_car_gone_after_the_door_opened_leaves_for_a_minute(garage: Garage) -> None:
     garage.car_in().opened().car_out()
     assert garage.vehicle == "leaving"
@@ -267,6 +270,13 @@ def test_a_door_that_moves_again_does_not_start_the_window_over(garage: Garage) 
     garage.opened().wait(WINDOW_MS // 2).opened().wait(WINDOW_MS // 2).car_in()
     assert garage.detected
     assert garage.vehicle is None
+
+
+def test_a_door_that_moves_after_the_window_ended_starts_a_new_one(
+    garage: Garage,
+) -> None:
+    garage.opened().wait(WINDOW_MS).opened().car_in()
+    assert garage.vehicle == "arriving"
 
 
 def test_a_door_that_only_closes_does_not_start_a_window(garage: Garage) -> None:
@@ -316,9 +326,6 @@ def test_a_car_seen_with_the_door_closed_again_ends_the_window(garage: Garage) -
     assert garage.vehicle == "arriving"
 
 
-@known_bug(
-    "the short window after the door closed also ends that of a door opened again"
-)
 def test_a_door_opened_again_right_after_it_closed_starts_a_full_window(
     garage: Garage,
 ) -> None:
@@ -326,7 +333,13 @@ def test_a_door_opened_again_right_after_it_closed_starts_a_full_window(
     assert garage.vehicle == "arriving"
 
 
-@known_bug("arriving and leaving are only worked out for a vehicle_detected sensor")
+def test_a_door_that_goes_straight_to_open_starts_a_full_window(garage: Garage) -> None:
+    garage.opened().closed()
+    garage.firmware.vehicle_door(True, False)
+    garage.wait(WINDOW_AFTER_CLOSE_MS).car_in()
+    assert garage.vehicle == "arriving"
+
+
 def test_arriving_works_without_a_vehicle_detected_sensor(
     garage_without_detected: Garage,
 ) -> None:
@@ -334,7 +347,6 @@ def test_arriving_works_without_a_vehicle_detected_sensor(
     assert garage_without_detected.vehicle == "arriving"
 
 
-@known_bug("arriving and leaving are only worked out for a vehicle_detected sensor")
 def test_leaving_works_without_a_vehicle_detected_sensor(
     garage_without_detected: Garage,
 ) -> None:

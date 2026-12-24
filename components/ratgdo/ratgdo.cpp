@@ -69,15 +69,15 @@ void RATGDOComponent::setup() {
 
 #ifdef RATGDO_USE_VEHICLE_SENSORS
   this->subscribe_door_state([this](DoorState state, float position) {
-    if (this->last_door_state_for_presence_ != DoorState::UNKNOWN && state != DoorState::CLOSED &&
-        !this->flags_.presence_detect_window_active) {
-      this->flags_.presence_detect_window_active = true;
-      this->set_timeout(TIMEOUT_PRESENCE_DETECT_WINDOW, PRESENCE_DETECT_WINDOW,
-                        [this] { this->flags_.presence_detect_window_active = false; });
-    }
-
+    const DoorState last = this->last_door_state_for_presence_;
     if (state == DoorState::CLOSED) {
       this->set_timeout(TIMEOUT_PRESENCE_DETECT_WINDOW, PRESENCE_DETECT_WINDOW_AFTER_CLOSE,
+                        [this] { this->flags_.presence_detect_window_active = false; });
+    } else if (last == DoorState::CLOSED ||
+               (last != DoorState::UNKNOWN && !this->flags_.presence_detect_window_active)) {
+      // From CLOSED always a full window, also within the short one after the door closed
+      this->flags_.presence_detect_window_active = true;
+      this->set_timeout(TIMEOUT_PRESENCE_DETECT_WINDOW, PRESENCE_DETECT_WINDOW,
                         [this] { this->flags_.presence_detect_window_active = false; });
     }
 
@@ -244,17 +244,19 @@ void RATGDOComponent::set_distance_measurement(int16_t distance) {
 #ifdef RATGDO_USE_VEHICLE_SENSORS
   this->in_range <<= 1;
   this->in_range.set(0, distance <= *this->target_distance_measurement);
-  this->calculate_presence();
+  this->calculate_presence_();
 #endif
 }
 #endif
 
 #ifdef RATGDO_USE_VEHICLE_SENSORS
-void RATGDOComponent::calculate_presence() {
+void RATGDOComponent::calculate_presence_() {
   int percent = this->in_range.count() * 100 / this->in_range.size();
 
-  if (percent >= PRESENCE_DETECTION_ON_THRESHOLD)
+  if (percent >= PRESENCE_DETECTION_ON_THRESHOLD && *this->vehicle_detected_state != VehicleDetectedState::YES) {
     this->vehicle_detected_state = VehicleDetectedState::YES;
+    this->presence_change_(true);
+  }
 
   if (percent == 0 && *this->vehicle_detected_state == VehicleDetectedState::YES) {
     this->presence_off_counter_++;
@@ -263,6 +265,7 @@ void RATGDOComponent::calculate_presence() {
     if (this->presence_off_counter_ / this->in_range.size() >= PRESENCE_DETECTION_OFF_DEBOUNCE) {
       this->presence_off_counter_ = 0;
       this->vehicle_detected_state = VehicleDetectedState::NO;
+      this->presence_change_(false);
     }
   }
 
@@ -273,7 +276,7 @@ void RATGDOComponent::calculate_presence() {
   }
 }
 
-void RATGDOComponent::presence_change(bool sensor_value) {
+void RATGDOComponent::presence_change_(bool sensor_value) {
   ESP_LOG1(TAG, "Presence change: detected=%d window_active=%d", sensor_value,
            this->flags_.presence_detect_window_active);
   if (this->flags_.presence_detect_window_active) {
