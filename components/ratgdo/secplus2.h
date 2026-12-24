@@ -26,7 +26,7 @@ static constexpr uint32_t STATUS_WATCHDOG_POLL = 60000;      // check once per m
 // and a half times as long every SYNC_TRIES_PER_DELAY tries), and gives up after SYNC_TIMEOUT_MS
 static constexpr uint32_t SYNC_TIMEOUT_MS = 30000;
 static constexpr uint32_t SYNC_RETRY_MS = 500;
-static constexpr uint32_t SYNC_TRIES_PER_DELAY = 3;
+static constexpr uint8_t SYNC_TRIES_PER_DELAY = 3;
 // The line has to be quiet this long before a packet goes out, looked at every LINE_CHECK_US
 static constexpr uint32_t LINE_QUIET_US = 1300;
 static constexpr uint32_t LINE_CHECK_US = 100;

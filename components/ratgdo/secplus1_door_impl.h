@@ -325,7 +325,7 @@ template<typename Host> void Secplus1Door<Host>::door_status_received_(uint8_t r
     door_state = DoorState::UNKNOWN;
   }
 
-  if (is_command_byte(resp) || door_state == DoorState::UNKNOWN) {
+  if ((resp >= FIRST_COMMAND_BYTE && resp <= LAST_COMMAND_BYTE) || door_state == DoorState::UNKNOWN) {
     ESP_LOG1(TAG, "Invalid door status: %02X", resp);
     return;
   }

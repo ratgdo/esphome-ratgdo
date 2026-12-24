@@ -35,11 +35,9 @@ ENUM_SPARSE(CommandType, uint8_t,
 // A press is even, and its release the next number
 inline constexpr bool is_release(CommandType cmd) { return static_cast<uint8_t>(cmd) & 1; }
 
-// A byte that can start a packet, from a wall panel or ratgdo
-inline constexpr bool is_command_byte(uint8_t byte) {
-  return byte >= static_cast<uint8_t>(CommandType::TOGGLE_DOOR_PRESS) &&
-         byte <= static_cast<uint8_t>(CommandType::QUERY_OTHER_STATUS);
-}
+// The bytes that can start a packet, from a wall panel or ratgdo
+static constexpr uint8_t FIRST_COMMAND_BYTE = static_cast<uint8_t>(CommandType::TOGGLE_DOOR_PRESS);
+static constexpr uint8_t LAST_COMMAND_BYTE = static_cast<uint8_t>(CommandType::QUERY_OTHER_STATUS);
 
 struct RxCommand {
   CommandType req{CommandType::UNKNOWN};

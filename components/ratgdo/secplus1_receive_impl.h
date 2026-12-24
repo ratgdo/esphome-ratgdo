@@ -37,7 +37,7 @@ template<typename Host> optional<RxCommand> Secplus1Receive<Host>::read_command_
         continue;
 #endif
 
-      if (!is_command_byte(ser_byte)) {
+      if (ser_byte < FIRST_COMMAND_BYTE || ser_byte > LAST_COMMAND_BYTE) {
         char hex[format_hex_pretty_size(1)];
         ESP_LOG1(TAG, "Ignoring byte [%s]", format_hex_pretty_to(hex, &ser_byte, 1));
         this->wait_for_packet_();
@@ -62,7 +62,7 @@ template<typename Host> optional<RxCommand> Secplus1Receive<Host>::read_command_
         continue;
 #endif
 
-      if (is_command_byte(ser_byte)) {
+      if (ser_byte >= FIRST_COMMAND_BYTE && ser_byte <= LAST_COMMAND_BYTE) {
         {
           char hex[format_hex_pretty_size(1)];
           ESP_LOG1(TAG, "Discard incomplete packet: [%s ...]",
