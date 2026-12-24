@@ -549,7 +549,10 @@ CONFIG_SCHEMA = cv.All(
             # The opener has separate Open and Close terminals wired to the discrete outputs
             # (three-button control); otherwise OPEN and CLOSE are a press of the one button
             cv.Optional(CONF_DISCRETE_CONTROLS, default=False): cv.boolean,
-            cv.Optional(CONF_ON_SYNC_FAILED): automation.validate_automation(),
+            # The hub runs only one automation
+            cv.Optional(CONF_ON_SYNC_FAILED): automation.validate_automation(
+                single=True
+            ),
             cv.Optional(CONF_PROTOCOL, default=PROTOCOL_SECPLUSV2): cv.All(
                 vol.In(SUPPORTED_PROTOCOLS)
             ),
@@ -662,7 +665,7 @@ async def to_code(config):
     await cg.add_pin(var.set_encoder_pin_a, config.get(CONF_ENCODER_PIN_A))
     await cg.add_pin(var.set_encoder_pin_b, config.get(CONF_ENCODER_PIN_B))
 
-    for conf in config.get(CONF_ON_SYNC_FAILED, []):
+    if conf := config.get(CONF_ON_SYNC_FAILED):
         observe("sync_failed")
         await automation.build_callback_automation(
             var,
