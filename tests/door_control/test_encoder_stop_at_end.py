@@ -261,3 +261,13 @@ def test_a_position_move_given_up_does_not_correct_a_remote(dc: Door) -> None:
     m = dc.mark()
     dc.position(0.1).wait(3500).steps(10, +1).steps(5, -1).wait(12000)
     assert dc.actions(m) == ["OPEN"], dc.trace(m)
+
+
+def test_a_close_before_the_first_step_of_a_position_move_keeps_its_stop(
+    dc: Door,
+) -> None:
+    """The door still reads CLOSED, so the Close sends nothing: the move must not run on to OPEN."""
+    dc.durations(10, 10).calibrated(at=0)
+    m = dc.mark()
+    dc.position(0.5).wait(300).close().wait(200).steps(50, +1, 100)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)

@@ -471,8 +471,11 @@ void DoorControl<Host>::door_close()
         return;
     }
 
-    // The Close replaces a move to a position, as in door_open()
-    this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+    // The Close replaces a move to a position, as in door_open(). Not at CLOSED, where dry contact sends
+    // no Close: a move that has just started from there keeps its STOP
+    if (state != DoorState::CLOSED) {
+        this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+    }
     const DoorAction close_action = this->close_action_();
     const bool use_toggle = close_action == DoorAction::TOGGLE;
     if (!use_toggle || *this->host_()->door_state == DoorState::OPEN || *this->host_()->door_state == DoorState::STOPPED) {
