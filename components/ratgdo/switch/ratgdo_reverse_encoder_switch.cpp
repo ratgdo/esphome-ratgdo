@@ -16,7 +16,12 @@ void RATGDOReverseEncoderSwitch::dump_config() {
   ESP_LOGCONFIG(TAG, "  Type: Reverse Encoder");
 }
 
+// Without an encoder the switch does nothing. On ESP8266 a saved value's slot follows the order preferences
+// are made in: one made here would shift those after it, and their values would be lost
 void RATGDOReverseEncoderSwitch::setup() {
+  if constexpr (!ENCODER_FITTED) {
+    return;
+  }
   this->pref_ = global_preferences->make_preference<bool>(REVERSE_ENCODER_KEY);
   bool stored = false;
   if (!this->pref_.load(&stored)) {
@@ -27,6 +32,9 @@ void RATGDOReverseEncoderSwitch::setup() {
 }
 
 void RATGDOReverseEncoderSwitch::write_state(bool state) {
+  if constexpr (!ENCODER_FITTED) {
+    return;
+  }
   if (!this->pref_.save(&state)) {
     ESP_LOGW(TAG, "Failed to save reverse_encoder preference.");
     return;

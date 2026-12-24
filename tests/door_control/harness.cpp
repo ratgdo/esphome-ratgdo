@@ -43,7 +43,7 @@
 #include "door_control.h"
 #include "door_protocol.h"
 #define RATGDO_MANUALLY_OPERATED_OBSERVED 0  // no binary sensor: read with dc_manually_operated()
-#include "encoder_parts.h"
+#include "hub_encoder.h"
 #include "observable.h"
 #include "ratgdo_state.h"
 #include "text_sensor/ttc_close_at.h"
@@ -451,7 +451,7 @@ struct Timer {
   std::function<void()> fn;
 };
 
-class FakeHost : public DoorControl<FakeHost>, public EncoderParts<ENCODER_FITTED> {
+class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED> {
   friend class DoorControl<FakeHost>;
   friend class DoorEncoder<FakeHost>;
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
@@ -615,9 +615,9 @@ class FakeHost : public DoorControl<FakeHost>, public EncoderParts<ENCODER_FITTE
 
 #ifdef RATGDO_USE_ENCODER
   sensor::Sensor sensor_{};
-  FakePreference encoder_pref_{};  // in place of EncoderParts'
-  using EncoderParts::encoder_;
-  using EncoderParts::encoder_sensor_;
+  FakePreference encoder_pref_{};  // in place of HubEncoder'
+  using HubEncoder::encoder_;
+  using HubEncoder::encoder_sensor_;
 #endif
 
   // At once, not from the main loop

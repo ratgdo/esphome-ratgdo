@@ -13,13 +13,13 @@
 
 namespace esphome::ratgdo {
 
-// The door encoder's members of the hub, a base of RATGDOComponent (and of the tests' FakeHost). Nothing on
-// a board without an encoder
-template<bool FITTED> class EncoderParts {};
+// The hub's members for the door encoder, a base of RATGDOComponent (and of the tests' FakeHost). Nothing on
+// a board without one
+template<bool FITTED> class HubEncoder {};
 
 // What DoorEncoder keeps in the hub: a member in DoorEncoder or DoorControl costs flash in every call, as their
 // this pointer is then no longer the component's
-template<> class EncoderParts<true> {
+template<> class HubEncoder<true> {
  public:
   void set_encoder_pin_a(InternalGPIOPin *pin) { this->encoder_input_.set_pin_a(pin); }
   void set_encoder_pin_b(InternalGPIOPin *pin) { this->encoder_input_.set_pin_b(pin); }

@@ -25,7 +25,7 @@
 
 #include "door_control.h"
 #include "door_protocol.h"
-#include "encoder_parts.h"
+#include "hub_encoder.h"
 #include "macros.h"
 #include "observable.h"
 #include "ratgdo_state.h"
@@ -174,7 +174,7 @@ enum : uint32_t {
 };
 }  // namespace scheduler_ids
 
-class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, public EncoderParts<ENCODER_FITTED> {
+class RATGDOComponent : public Component, public DoorControl<RATGDOComponent>, public HubEncoder<ENCODER_FITTED> {
   friend class DoorControl<RATGDOComponent>;
   friend class DoorEncoder<RATGDOComponent>;
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
