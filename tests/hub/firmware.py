@@ -47,6 +47,30 @@ external_components:
       path: {HERE / "components"}
 """
 
+
+def secplus_yaml(protocol: str) -> str:
+    """A Security+ board. It ends inside binary_sensor:, where a test can add more."""
+    return f"""
+ratgdo:
+  id: hub
+  protocol: {protocol}
+  output_gdo_pin: 1
+  input_gdo_pin: 2
+  input_obst_pin: 3
+  on_sync_failed:
+    - binary_sensor.template.publish:
+        id: sync_failed
+        state: true
+binary_sensor:
+  - platform: template
+    id: sync_failed
+    name: Sync failed
+  - {{platform: ratgdo, type: motion, name: Motion}}
+  - {{platform: ratgdo, type: obstruction, name: Obstruction}}
+  - {{platform: ratgdo, type: button, name: Button}}
+"""
+
+
 # The host platform's own clock, sleep and main()
 REPLACED = ("components/host/hal.cpp", "components/host/core.cpp", "wake/wake_host.cpp")
 
@@ -153,8 +177,10 @@ def boot(library: Path, saved: Path) -> Iterator[ctypes.CDLL]:
             _ctypes.dlclose(firmware._handle)
 
 
-# ESPHome writes what changed to flash once a minute
-SAVED_MS = 60_000
+MINUTE_MS = 60_000
+SAVED_MS = MINUTE_MS  # ESPHome writes what changed to flash once a minute
+
+OPEN, CLOSED, OPENING = 1, 2, 4  # door_state()
 
 
 def state(firmware: ctypes.CDLL, name: str) -> float | None:

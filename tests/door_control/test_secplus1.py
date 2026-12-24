@@ -11,7 +11,17 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from .door import EMULATION_BURST, EMULATION_POLLS, SECPLUS1_STATUS, Door
+from .door import (
+    DOOR_PRESS,
+    DOOR_RELEASE,
+    EMULATION_BURST,
+    EMULATION_POLLS,
+    LIGHT_ON,
+    LIGHT_PRESS,
+    QUERY_OTHER_STATUS,
+    SECPLUS1_STATUS,
+    Door,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -561,12 +571,7 @@ def test_0x37_poll_injects_a_status_query(sp1: Door) -> None:
     assert sp1.sent(m) == ["38", "38"]
 
 
-LIGHT_PRESS = 0x32
-DOOR_PRESS, DOOR_RELEASE = 0x30, 0x31
-QUERY_OTHER_STATUS = 0x3A
-# QUERY_OTHER_STATUS answers: bit 2 is the light
-LIGHT_OFF = 0x00
-LIGHT_ON = 0x04
+LIGHT_OFF = 0x00  # answers QUERY_OTHER_STATUS, as LIGHT_ON
 
 
 def _light_polls(sp1: Door, answer: int) -> Door:

@@ -8,11 +8,10 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door
+from .door import QUERY_OTHER_STATUS, Door
 
 LOCK_PRESS = "34"
 LOCK_RELEASE = "35"
-QUERY_OTHER_STATUS = 0x3A
 ANSWER = {"UNLOCKED": 0x08, "LOCKED": 0x00}
 STEP_MS = 10
 POLL_MS = 750

@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <iterator>
 #include <vector>
 
 namespace esphome {
@@ -35,10 +36,7 @@ class RatgdoUART {
   }
   void write(const uint8_t *data, size_t len) { sent.insert(sent.end(), data, data + len); }
   void write(uint8_t data) { sent.push_back(data); }
-  int available() {
-    return std::count_if(received.begin(), received.end(),
-                         [now = micros_64()](const Byte &byte) { return byte.arrives_us <= now; });
-  }
+  int available() { return std::distance(received.begin(), next_on_the_line()); }
   int read() {
     if (this->available() == 0) {
       return -1;  // as the ESP32's driver
@@ -58,9 +56,12 @@ class RatgdoUART {
 
   // When the next byte still on the line is here
   static uint64_t next_arrival_us() {
-    const auto next = std::find_if(received.begin(), received.end(),
-                                   [now = micros_64()](const Byte &byte) { return byte.arrives_us > now; });
+    const auto next = next_on_the_line();
     return next == received.end() ? UINT64_MAX : next->arrives_us;
+  }
+  static std::deque<Byte>::iterator next_on_the_line() {
+    return std::find_if(received.begin(), received.end(),
+                        [now = micros_64()](const Byte &byte) { return byte.arrives_us > now; });
   }
 
   static inline uint32_t byte_us;

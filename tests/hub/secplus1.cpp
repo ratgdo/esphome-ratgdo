@@ -4,6 +4,6 @@
 extern "C" {
 
 void door_open() { hub->door_open(); }
-void set_light(bool on) { hub->set_light(on); }
-void set_lock(bool locked) { hub->set_lock(locked); }
+void light_on() { hub->light_on(); }
+void lock() { hub->lock(); }
 }
