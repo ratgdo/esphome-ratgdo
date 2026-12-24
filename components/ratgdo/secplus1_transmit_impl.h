@@ -69,6 +69,9 @@ template<typename Host> void Secplus1Transmit<Host>::enqueue_command_pair_(Comma
   if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
     release = CommandType::TOGGLE_DOOR_RELEASE;
     delay = DOOR_HOLD_MS;
+    if (!this->host_()->flags_.is_0x37_panel) {
+      this->host_()->enqueue_transmit_(CommandType::QUERY_DOOR_STATUS, now + STATUS_AFTER_PRESS_MS);
+    }
   } else if (cmd == CommandType::TOGGLE_LIGHT_PRESS) {
     // Some openers turn the light back off (or on) about a second after a press with a single
     // release; a wall panel keeps sending the release, so send it LIGHT_RELEASES times

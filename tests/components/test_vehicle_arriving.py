@@ -132,8 +132,8 @@ cover:
     ],
 )
 def test_door_state_slots(tmp_path: Path, binary_sensor_type: str, slots: str) -> None:
-    """The cover takes a door_state slot, and RATGDOComponent::setup() one for the vehicle
-    sensors, which it subscribes for only when they are compiled in."""
+    """The cover takes a door_state slot, and so does HubVehicle when a vehicle sensor is
+    configured."""
     generate_cpp(
         tmp_path,
         HUB + COVER + ENTITIES.format(binary_sensor_type=binary_sensor_type),

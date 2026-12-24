@@ -252,9 +252,6 @@ template<typename Host> void Secplus1Door<Host>::toggle_door_(DoorAction action)
     return;  // the last command wins: the press still waiting, called off or not, is its press
   }
   this->host_()->enqueue_transmit_(CommandType::TOGGLE_DOOR_PRESS);
-  if (!this->host_()->flags_.is_0x37_panel) {
-    this->host_()->enqueue_transmit_(CommandType::QUERY_DOOR_STATUS, millis() + STATUS_AFTER_PRESS_MS);
-  }
 }
 
 // No answer to the last press comes any more: the door did not move, and its last move is the one before

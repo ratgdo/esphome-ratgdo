@@ -49,6 +49,15 @@ def test_door_toggle_is_press_release_then_status_query(sp1: Door) -> None:
     ], sp1.trace(m)
 
 
+def test_the_status_is_asked_for_after_the_release_of_a_held_up_press(
+    sp1: Door,
+) -> None:
+    sp1.opener("CLOSED").toggle().run(3000, busy=True)
+    m = sp1.mark()
+    sp1.run(3000)
+    assert sp1.sent(m) == [DOOR_PRESS, DOOR_RELEASE, QUERY_DOOR_STATUS], sp1.trace(m)
+
+
 def test_lock_toggle_is_press_then_release(sp1: Door) -> None:
     """A lock toggle: the press at once, its release 3.5 s later."""
     start = sp1.now
@@ -90,15 +99,19 @@ def test_second_lock_toggle_waits_for_the_first_release(
 
 
 def test_second_door_toggle_goes_out_next_after_the_first_release(sp1: Door) -> None:
-    """Ahead of the status queries, and more than 200 ms after the release as any byte."""
+    """Ahead of the first press's status query, and more than 200 ms after the release as any byte. Its own
+    query does not hold up its release."""
     sp1.opener("CLOSED")
     start = sp1.now
     m = sp1.mark()
-    sp1.toggle().run(100).toggle().run(1000)
-    assert _sent(sp1, m, start)[:3] == [
+    sp1.toggle().run(100).toggle().run(3000)
+    assert _sent(sp1, m, start) == [
         (0, DOOR_PRESS),
         (500, DOOR_RELEASE),
         (701, DOOR_PRESS),
+        (902, QUERY_DOOR_STATUS),
+        (1201, DOOR_RELEASE),
+        (1402, QUERY_DOOR_STATUS),
     ], sp1.trace(m)
 
 
@@ -114,7 +127,7 @@ def test_two_unsent_door_toggles_cancel(sp1: Door) -> None:
     sp1.opener("OPEN")
     m = sp1.mark()
     sp1.toggle().run(100, busy=True).toggle().run(5000)
-    assert _presses(sp1, m) == [], sp1.trace(m)
+    assert sp1.sent(m) == [], sp1.trace(m)
 
 
 @pytest.mark.parametrize(
