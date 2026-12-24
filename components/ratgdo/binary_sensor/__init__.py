@@ -95,8 +95,6 @@ async def to_code(config):
         _STATES[sensor_type], TYPES[sensor_type][1]
     )
     publisher.add(hub, parent_ref(var).publish_state(is_on))
-    if sensor_type == "vehicle_detected":
-        publisher.add(hub, parent_ref(hub).presence_change(is_on))
     # The motor sensor stays unknown until the opener reports it
     if sensor_type != "motor":
         ENTITY_SETUP.add(hub, parent_ref(var).publish_initial_state(False))

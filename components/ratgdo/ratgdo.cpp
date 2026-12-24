@@ -69,8 +69,10 @@ void RATGDOComponent::setup() {
 
 #ifdef RATGDO_USE_VEHICLE_SENSORS
   this->subscribe_door_state([this](DoorState state, float position) {
+    // A door that opens again within the short window after it closed gets a full one
+    const bool opens = this->last_door_state_for_presence_ == DoorState::CLOSED;
     if (this->last_door_state_for_presence_ != DoorState::UNKNOWN && state != DoorState::CLOSED &&
-        !this->flags_.presence_detect_window_active) {
+        (opens || !this->flags_.presence_detect_window_active)) {
       this->flags_.presence_detect_window_active = true;
       this->set_timeout(TIMEOUT_PRESENCE_DETECT_WINDOW, PRESENCE_DETECT_WINDOW,
                         [this] { this->flags_.presence_detect_window_active = false; });
@@ -253,8 +255,10 @@ void RATGDOComponent::set_distance_measurement(int16_t distance) {
 void RATGDOComponent::calculate_presence() {
   int percent = this->in_range.count() * 100 / this->in_range.size();
 
-  if (percent >= PRESENCE_DETECTION_ON_THRESHOLD)
+  if (percent >= PRESENCE_DETECTION_ON_THRESHOLD && *this->vehicle_detected_state != VehicleDetectedState::YES) {
     this->vehicle_detected_state = VehicleDetectedState::YES;
+    this->presence_change(true);
+  }
 
   if (percent == 0 && *this->vehicle_detected_state == VehicleDetectedState::YES) {
     this->presence_off_counter_++;
@@ -263,6 +267,7 @@ void RATGDOComponent::calculate_presence() {
     if (this->presence_off_counter_ / this->in_range.size() >= PRESENCE_DETECTION_OFF_DEBOUNCE) {
       this->presence_off_counter_ = 0;
       this->vehicle_detected_state = VehicleDetectedState::NO;
+      this->presence_change(false);
     }
   }
 

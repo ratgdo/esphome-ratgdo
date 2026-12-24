@@ -10,8 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from tests.door_control.door import known_bug
-
 from .firmware import HERE, SAVED_MS, Board, boot, build_firmware
 
 WITHOUT_DETECTED_YAML = """
@@ -316,9 +314,6 @@ def test_a_car_seen_with_the_door_closed_again_ends_the_window(garage: Garage) -
     assert garage.vehicle == "arriving"
 
 
-@known_bug(
-    "the short window after the door closed also ends that of a door opened again"
-)
 def test_a_door_opened_again_right_after_it_closed_starts_a_full_window(
     garage: Garage,
 ) -> None:
@@ -326,7 +321,6 @@ def test_a_door_opened_again_right_after_it_closed_starts_a_full_window(
     assert garage.vehicle == "arriving"
 
 
-@known_bug("arriving and leaving are only worked out for a vehicle_detected sensor")
 def test_arriving_works_without_a_vehicle_detected_sensor(
     garage_without_detected: Garage,
 ) -> None:
@@ -334,7 +328,6 @@ def test_arriving_works_without_a_vehicle_detected_sensor(
     assert garage_without_detected.vehicle == "arriving"
 
 
-@known_bug("arriving and leaving are only worked out for a vehicle_detected sensor")
 def test_leaving_works_without_a_vehicle_detected_sensor(
     garage_without_detected: Garage,
 ) -> None:
