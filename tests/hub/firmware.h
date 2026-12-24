@@ -61,10 +61,13 @@ bool fw_state(const char *name, float *value) {
   return false;
 }
 
+int door_state() { return static_cast<int>(*hub->door_state); }
+int light_state() { return static_cast<int>(*hub->light_state); }
+int lock_state() { return static_cast<int>(*hub->lock_state); }
+
 // Bytes from the opener
 void fw_receive(const uint8_t *data, size_t len) {
-  auto &received = esphome::ratgdo::RatgdoUART::received;
-  received.insert(received.end(), data, data + len);
+  std::for_each(data, data + len, esphome::ratgdo::RatgdoUART::receive);
 }
 
 // Takes up to max of the bytes ratgdo sent

@@ -18,6 +18,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from typing import Self
 
 from esphome.git import run_git_command
 import pytest
@@ -164,8 +165,29 @@ def state(firmware: ctypes.CDLL, name: str) -> float | None:
     return None if math.isnan(value.value) else value.value
 
 
-def sent(firmware: ctypes.CDLL) -> bytes:
-    """What ratgdo sent to the opener since the last call."""
-    data = ctypes.create_string_buffer(4096)
-    length = firmware.fw_sent(data, len(data))
-    return data.raw[:length]
+class Line:
+    """The wire between the opener and ratgdo. The openers of the tests derive from it."""
+
+    def __init__(self, firmware: ctypes.CDLL) -> None:
+        self.firmware = firmware
+        self.now = 0  # ms since the opener is on the line
+
+    def heard(self, data: bytes) -> None:
+        """What ratgdo sent, just now."""
+        raise NotImplementedError
+
+    def put(self, data: bytes) -> None:
+        """Bytes to ratgdo, one after another at the baud rate, behind those still on the line."""
+        self.firmware.fw_receive(data, len(data))
+
+    def wait(self, ms: int) -> Self:
+        end = self.now + ms
+        data = ctypes.create_string_buffer(256)
+        while self.now < end:
+            self.now += self.firmware.fw_run(1)
+            if length := self.firmware.fw_sent(data, len(data)):
+                self.heard(data.raw[:length])
+        return self
+
+    def shown(self, name: str) -> float | None:
+        return state(self.firmware, name)

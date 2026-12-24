@@ -24,7 +24,7 @@ from tests.door_control.door import (
     TTC_STATE,
 )
 
-from .firmware import SAVED_MS, boot, build_firmware, sent, state
+from .firmware import SAVED_MS, Line, boot, build_firmware, state
 
 DRIVER = Path(__file__).resolve().parent / "secplus2.cpp"
 
@@ -96,11 +96,11 @@ ANSWERS = {
 }
 
 
-class Opener:
-    """The opener on the other end of the line. It answers what answers has."""
+class Opener(Line):
+    """The opener. It answers what answers has."""
 
     def __init__(self, firmware: ctypes.CDLL, answers: dict[Packet, Packet]) -> None:
-        self.firmware = firmware
+        super().__init__(firmware)
         self.answers = answers
         self.received: list[Packet] = []
         self.rolling_codes: list[int] = []
@@ -126,7 +126,7 @@ class Opener:
         return wire.raw
 
     def send_bytes(self, data: bytes) -> Opener:
-        self.firmware.fw_receive(data, len(data))
+        self.put(data)
         return self.wait(100)
 
     def send(self, *packet: int, sender: int = OPENER_ID) -> Opener:
@@ -148,19 +148,11 @@ class Opener:
         self.rolling_codes.append(rolling.value)
         self.client_ids.append(fixed.value & 0xFFFFFFFF)
         if packet in self.answers:
-            answer = self.wire(self.answers[packet])
-            self.firmware.fw_receive(answer, len(answer))
+            self.put(self.wire(self.answers[packet]))
 
-    def wait(self, ms: int) -> Opener:
-        while ms > 0:
-            ms -= self.firmware.fw_run(1)
-            line = sent(self.firmware)
-            for start in range(0, len(line), PACKET_LENGTH):
-                self._take(line[start : start + PACKET_LENGTH])
-        return self
-
-    def shown(self, name: str) -> float | None:
-        return state(self.firmware, name)
+    def heard(self, data: bytes) -> None:
+        for start in range(0, len(data), PACKET_LENGTH):
+            self._take(data[start : start + PACKET_LENGTH])
 
 
 @pytest.fixture(scope="module")
