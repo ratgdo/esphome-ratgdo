@@ -40,7 +40,7 @@ void Secplus2Door<Host>::state_command_(CommandType type, uint8_t action, uint8_
 template <typename Host>
 void Secplus2Door<Host>::motor_on_received()
 {
-    if (!state_moving(*this->parent_()->door_state) && !this->door_press_.unanswered()) {
+    if (!state_moving(*this->parent_()->door_state) && !this->press_out_.unanswered()) {
         this->read_status_in_(CONFIRM_STATE_MS);
     }
 }
