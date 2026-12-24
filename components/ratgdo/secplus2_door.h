@@ -78,8 +78,6 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   template<typename Door> static bool turn_after_unanswered_stop(Door &door, DoorPending next);
   // The opener takes the STOP of a door on its way up, then may refuse to close: it would stay partway
   template<typename Door> static bool own_stop_ruled_out(Door &door);
-  // The opener ignores a STOP at rest
-  template<typename Door> static constexpr bool stop_starts_door(Door &) { return false; }
   // The status is read CONFIRM_STATE_MS later, unless a report comes first
   template<typename Door> static void encoder_end_inferred(Door &door, DoorState state);
   // Long enough for the opener's answer to a query, or its own report, to land first: a slow opener
