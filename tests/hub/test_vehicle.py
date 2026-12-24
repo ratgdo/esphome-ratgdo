@@ -12,7 +12,7 @@ import pytest
 
 from tests.door_control.door import known_bug
 
-from .firmware import HERE, SAVED_MS, boot, build_firmware
+from .firmware import HERE, SAVED_MS, boot, build_firmware, command, state
 
 WITHOUT_DETECTED_YAML = """
 ratgdo:
@@ -33,7 +33,6 @@ sensor:
 number:
   - platform: ratgdo
     type: target_distance_measurement
-    id: target
     name: Target
 binary_sensor:
   - platform: template
@@ -42,11 +41,9 @@ binary_sensor:
     id: close_limit
   - platform: ratgdo
     type: vehicle_arriving
-    id: arriving
     name: Arriving
   - platform: ratgdo
     type: vehicle_leaving
-    id: leaving
     name: Leaving
 """
 YAML = (
@@ -54,7 +51,6 @@ YAML = (
     + """
   - platform: ratgdo
     type: vehicle_detected
-    id: detected
     name: Detected
 """
 )
@@ -77,12 +73,9 @@ class Garage:
 
     def __init__(self, firmware: ctypes.CDLL, *, door_open: bool = False) -> None:
         self._fw = firmware
-        firmware.vehicle_target.argtypes = [ctypes.c_float]
         firmware.vehicle_distance.argtypes = [ctypes.c_float]
         firmware.vehicle_door.argtypes = [ctypes.c_bool, ctypes.c_bool]
-        for name in ("vehicle_arriving", "vehicle_leaving"):
-            getattr(firmware, name).restype = ctypes.c_bool
-        firmware.vehicle_target(TARGET_MM)
+        command(firmware, "Target", TARGET_MM)
         firmware.vehicle_door(door_open, not door_open)
         self.wait(2000)
 
@@ -114,8 +107,7 @@ class Garage:
 
     @property
     def detected(self) -> bool:
-        self._fw.vehicle_detected.restype = ctypes.c_bool
-        return self._fw.vehicle_detected()
+        return state(self._fw, "Detected") == 1
 
     @property
     def shown(self) -> str | None:
@@ -125,7 +117,7 @@ class Garage:
             (True, False): "arriving",
             (False, True): "leaving",
         }
-        return states[self._fw.vehicle_arriving(), self._fw.vehicle_leaving()]
+        return states[state(self._fw, "Arriving"), state(self._fw, "Leaving")]
 
 
 @pytest.fixture(scope="module")
@@ -315,5 +307,5 @@ def test_the_target_survives_a_restart_and_the_car_is_looked_for_again(
     with boot(library, tmp_path) as firmware:
         Garage(firmware).car_in().wait(SAVED_MS)
     with boot(library, tmp_path) as firmware:
-        assert firmware.vehicle_target_mm() == TARGET_MM
-        assert not firmware.vehicle_detected()
+        assert state(firmware, "Target") == TARGET_MM
+        assert state(firmware, "Detected") == 0

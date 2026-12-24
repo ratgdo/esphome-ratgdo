@@ -83,13 +83,8 @@ class Opener(Line):
     @property
     def states(self) -> tuple[float | None, ...]:
         """Door, light, lock and obstruction."""
-        fw = self.firmware
-        return (
-            fw.door_state(),
-            fw.light_state(),
-            fw.lock_state(),
-            self.shown("Obstruction"),
-        )
+        names = ("Light", "Lock", "Obstruction")
+        return self.firmware.door_state(), *(self.shown(name) for name in names)
 
 
 @pytest.fixture
@@ -149,49 +144,42 @@ def test_ratgdo_never_polls_once_a_panel_was_seen(with_panel: Opener) -> None:
 
 
 def test_the_light_button_is_pressed_between_two_polls(with_panel: Opener) -> None:
-    with_panel.firmware.light_on()
-    with_panel.panel(3000)
+    with_panel.command("Light").panel(3000)
     assert with_panel.sent == bytes([LIGHT_PRESS, LIGHT_RELEASE, LIGHT_RELEASE])
 
 
 @pytest.mark.parametrize(
-    ("command", "sent", "held_ms"),
+    ("name", "sent", "held_ms"),
     [
-        ("lock", [LOCK_PRESS, LOCK_RELEASE], 3500),
+        ("Lock", [LOCK_PRESS, LOCK_RELEASE], 3500),
         # And one poll of its own, to see what the press did
-        ("door_open", [DOOR_PRESS, DOOR_RELEASE, POLL_DOOR], 500),
+        ("Toggle", [DOOR_PRESS, DOOR_RELEASE, POLL_DOOR], 500),
     ],
 )
 def test_the_lock_and_door_buttons_are_held(
-    with_panel: Opener, command: str, sent: list[int], held_ms: int
+    with_panel: Opener, name: str, sent: list[int], held_ms: int
 ) -> None:
-    getattr(with_panel.firmware, command)()
-    with_panel.panel(held_ms + 2500)
+    with_panel.command(name).panel(held_ms + 2500)
     assert with_panel.sent == bytes(sent)
     assert held_ms <= with_panel.gaps[0] < held_ms + SLOT_MS
 
 
 def test_a_press_goes_out_between_its_own_polls(emulating: Opener) -> None:
     before = len(emulating.sent)
-    emulating.firmware.door_open()
-    emulating.wait(3000)
+    emulating.command("Toggle").wait(3000)
     buttons = [byte for byte in emulating.sent[before:] if byte not in POLLS]
     assert buttons == [DOOR_PRESS, DOOR_RELEASE]
 
 
 def test_bytes_go_out_at_least_200_ms_apart(with_panel: Opener) -> None:
-    with_panel.firmware.light_on()
-    with_panel.firmware.lock()
-    with_panel.firmware.door_open()
-    with_panel.wait(5000)
+    with_panel.command("Light").command("Lock").command("Toggle").wait(5000)
     assert len(with_panel.sent) >= 7
     assert min(with_panel.gaps) >= 200
 
 
 def test_a_press_waits_until_the_line_was_quiet(with_panel: Opener) -> None:
     with_panel.on_the_line(LIGHT_RELEASE).wait(40)
-    with_panel.firmware.light_on()
-    with_panel.repeat(bytes([LIGHT_RELEASE]), 40, every_ms=40)
+    with_panel.command("Light").repeat(bytes([LIGHT_RELEASE]), 40, every_ms=40)
     assert with_panel.sent == b""
     with_panel.wait(100)
     assert with_panel.sent == bytes([LIGHT_PRESS])

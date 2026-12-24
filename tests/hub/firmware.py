@@ -61,6 +61,15 @@ ratgdo:
     - binary_sensor.template.publish:
         id: sync_failed
         state: true
+light:
+  - {{platform: ratgdo, name: Light, restore_mode: ALWAYS_ON}}
+lock:
+  - {{platform: ratgdo, name: Lock}}
+button:
+  - {{platform: ratgdo, type: query_status, name: Ask for the status}}
+  - {{platform: ratgdo, type: query_openings, name: Ask for the openings}}
+  - {{platform: ratgdo, type: sync, name: Sync}}
+  - {{platform: ratgdo, type: toggle_door, name: Toggle}}
 binary_sensor:
   - platform: template
     id: sync_failed
@@ -166,6 +175,10 @@ def boot(library: Path, saved: Path) -> Iterator[ctypes.CDLL]:
                 ctypes.POINTER(ctypes.c_float),
             ]
             firmware.fw_state.restype = ctypes.c_bool
+            firmware.fw_command.argtypes = [ctypes.c_char_p, ctypes.c_float]
+            firmware.fw_command.restype = ctypes.c_bool
+            firmware.fw_text.argtypes = [ctypes.c_char_p]
+            firmware.fw_text.restype = ctypes.c_char_p
             firmware.fw_receive.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
             firmware.fw_sent.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
             firmware.fw_sent.restype = ctypes.c_size_t
@@ -184,11 +197,26 @@ OPEN, CLOSED, OPENING = 1, 2, 4  # door_state()
 
 
 def state(firmware: ctypes.CDLL, name: str) -> float | None:
-    """The state of the entity called name, 0 or 1 for a binary sensor, None while it has none."""
+    """The state of the entity called name, None while it has none: 0 or 1 for what is on or off, the
+    option's index for a select."""
     value = ctypes.c_float()
     if not firmware.fw_state(name.encode(), ctypes.byref(value)):
         raise RuntimeError(f"no entity called {name}")
     return None if math.isnan(value.value) else value.value
+
+
+def text(firmware: ctypes.CDLL, name: str) -> str:
+    """What the text sensor called name shows."""
+    shown = firmware.fw_text(name.encode())
+    if shown is None:
+        raise RuntimeError(f"no text sensor called {name}")
+    return shown.decode()
+
+
+def command(firmware: ctypes.CDLL, name: str, value: float = 1) -> None:
+    """What a user does to the entity called name: 1 also presses a button."""
+    if not firmware.fw_command(name.encode(), value):
+        raise RuntimeError(f"no entity called {name} takes commands")
 
 
 class Line:
@@ -217,3 +245,10 @@ class Line:
 
     def shown(self, name: str) -> float | None:
         return state(self.firmware, name)
+
+    def text(self, name: str) -> str:
+        return text(self.firmware, name)
+
+    def command(self, name: str, value: float = 1) -> Self:
+        command(self.firmware, name, value)
+        return self
