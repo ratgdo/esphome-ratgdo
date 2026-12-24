@@ -60,13 +60,13 @@ void IRAM_ATTR HOT EncoderInput::isr(EncoderInput *arg) {
     return;  // invalid/skip-2 transition; update prev_state but don't count
 
   // Net running sum: accumulate signed steps and emit when the dominant
-  // direction has built up 4 net counts. This tolerates an occasional
+  // direction has built up COUNTS_PER_STEP net counts. This tolerates an occasional
   // wrong-direction transition from noise.
   arg->cycle_count_ = arg->cycle_count_ + step;
-  if (arg->cycle_count_ >= 4) {
+  if (arg->cycle_count_ >= COUNTS_PER_STEP) {
     arg->delta_ = arg->delta_ + 1;
     arg->cycle_count_ = 0;
-  } else if (arg->cycle_count_ <= -4) {
+  } else if (arg->cycle_count_ <= -COUNTS_PER_STEP) {
     arg->delta_ = arg->delta_ - 1;
     arg->cycle_count_ = 0;
   }

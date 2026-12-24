@@ -38,11 +38,7 @@ CONF_HOLD_AUTO_CLOSE = "hold_auto_close"
 LearnState = ratgdo_ns.enum("LearnState", is_class=True)
 LEARN_PUBLISHER = cg.HubFunction("learn", cg.void, [(LearnState, "state")])
 
-_RATGDO_SWITCH_SCHEMA = (
-    switch.switch_schema(RATGDOSwitch)
-    .extend({cv.Optional(CONF_PIN): pins.gpio_output_pin_schema})
-    .extend(RATGDO_CLIENT_SCHMEA)
-)
+_RATGDO_SWITCH_SCHEMA = switch.switch_schema(RATGDOSwitch).extend(RATGDO_CLIENT_SCHMEA)
 
 # Plain switches that show a hub state and set it through the hub: the hub call, the publisher the
 # hub feeds, whether a published state shows the switch on, the dump name and the observable
@@ -70,7 +66,13 @@ CONFIG_SCHEMA = cv.typed_schema(
             key: switch.switch_schema(switch.ApplySwitch).extend(RATGDO_CLIENT_SCHMEA)
             for key in _HUB_SWITCHES
         },
-        **{key: _RATGDO_SWITCH_SCHEMA for key in TYPES},
+        "led": _RATGDO_SWITCH_SCHEMA.extend(
+            {cv.Required(CONF_PIN): pins.gpio_output_pin_schema}
+        ),
+        # Its pin is not used
+        "reverse_encoder": _RATGDO_SWITCH_SCHEMA.extend(
+            {cv.Optional(CONF_PIN): pins.gpio_output_pin_schema}
+        ),
     },
     key=CONF_TYPE,
     lower=True,

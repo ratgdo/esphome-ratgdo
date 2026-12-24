@@ -12,6 +12,8 @@ namespace esphome::ratgdo::secplus1 {
 
 static const uint8_t RX_LENGTH = 2;
 using RxPacket = uint8_t[RX_LENGTH];
+// A packet arrives in about 20 ms: this long after its last byte, the rest is not coming
+static constexpr uint32_t PARTIAL_PACKET_TIMEOUT_MS = 100;
 
 // The packet reader of Secplus1: the bytes the UART has buffered, put together into packets.
 // Split out so unit tests can build it against a fake host, as Secplus1Door is. Host is the class
@@ -26,7 +28,9 @@ template<typename Host> class Secplus1Receive {
   inline optional<RxCommand> ESPHOME_ALWAYS_INLINE end_rx_packet_();
   // These bytes come with no second byte
   static inline bool ESPHOME_ALWAYS_INLINE is_one_byte_packet(uint8_t byte) {
-    return byte == 0x37 || (byte >= 0x30 && byte <= 0x35);
+    return byte == static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS_0x37) ||
+           (byte >= static_cast<uint8_t>(CommandType::TOGGLE_DOOR_PRESS) &&
+            byte <= static_cast<uint8_t>(CommandType::TOGGLE_LOCK_RELEASE));
   }
   // Ends a packet that is_one_byte_packet(): its second byte is stored as 0
   inline optional<RxCommand> ESPHOME_ALWAYS_INLINE end_one_byte_packet_();

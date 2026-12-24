@@ -7,10 +7,17 @@
 
 namespace esphome::ratgdo {
 
+// The bits below CLIENT_ID_STEP hold CLIENT_ID_BASE; number/__init__.py has the same step and range
+static constexpr uint32_t CLIENT_ID_BASE_BITS = 12;
+static constexpr uint32_t CLIENT_ID_STEP = 1 << CLIENT_ID_BASE_BITS;
+static constexpr uint32_t CLIENT_ID_BASE_MASK = CLIENT_ID_STEP - 1;
+// Limits a random client ID to what a float holds exactly
+static constexpr uint32_t CLIENT_ID_RANDOM_STEPS = 0x7FF;
+
 float normalize_client_id(float client_id) {
   uint32_t int_value = static_cast<uint32_t>(client_id);
-  if ((int_value & 0xFFF) != 0x539) {
-    client_id = std::ceil((client_id - 0x539) / 0x1000) * 0x1000 + 0x539;
+  if ((int_value & CLIENT_ID_BASE_MASK) != CLIENT_ID_BASE) {
+    client_id = std::ceil((client_id - CLIENT_ID_BASE) / CLIENT_ID_STEP) * CLIENT_ID_STEP + CLIENT_ID_BASE;
   }
   return client_id;
 }
@@ -52,15 +59,15 @@ void RATGDONumber::setup() {
   this->pref_ = this->make_entity_preference<float>();
   if (!this->pref_.load(&value)) {
     if (this->number_type_ == RATGDO_CLIENT_ID) {
-      value = ((random_uint32() + 1) % 0x7FF) << 12 | 0x539;  // max size limited to be precisely convertible to float
+      value = ((random_uint32() + 1) % CLIENT_ID_RANDOM_STEPS) << CLIENT_ID_BASE_BITS | CLIENT_ID_BASE;
     } else {
       value = 0;
     }
   } else {
     if (this->number_type_ == RATGDO_CLIENT_ID) {
       uint32_t int_value = static_cast<uint32_t>(value);
-      if ((int_value & 0xFFF) != 0x539) {
-        value = ((random_uint32() + 1) % 0x7FF) << 12 | 0x539;  // max size limited to be precisely convertible to float
+      if ((int_value & CLIENT_ID_BASE_MASK) != CLIENT_ID_BASE) {
+        value = ((random_uint32() + 1) % CLIENT_ID_RANDOM_STEPS) << CLIENT_ID_BASE_BITS | CLIENT_ID_BASE;
         this->pref_.save(&value);
       }
     }
