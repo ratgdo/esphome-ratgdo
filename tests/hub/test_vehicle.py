@@ -12,7 +12,7 @@ import pytest
 
 from tests.door_control.door import known_bug
 
-from .firmware import boot, build_firmware
+from .firmware import SAVED_MS, boot, build_firmware
 
 DRIVER = Path(__file__).resolve().parent / "vehicle.cpp"
 
@@ -69,8 +69,6 @@ READINGS_TO_CLEAR = 256 - 2 + 2 * 256
 WINDOW_MS = 300_000
 WINDOW_AFTER_CLOSE_MS = 15_000
 CLEAR_MS = 60_000
-# ESPHome writes what changed to flash once a minute
-SAVED_MS = 60_000
 
 
 class Garage:
