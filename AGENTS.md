@@ -168,9 +168,9 @@ goes out. `sync_failed` has no such function: `to_code()` calls
 `observe()` for it when `on_sync_failed` is configured. To add a
 value, add its name to `OPTIONAL_OBSERVABLES`, use the define in
 `ratgdo.h` and feed its entities through an `ObservingPublisher`.
-A plain `cg.HubFunction` sets no define: its callback is silently
-dropped at runtime, with no compile error, so it is easy to miss
-in review.
+For such a value a plain `cg.HubFunction` sets no define: it
+compiles, but the hub drops the callback at boot and only logs
+"observable has too many subscribers!".
 
 `door_state` is the only `Observable<T, N>`, sized at compile
 time by the count of `subscribe_door_state()` calls. Its
@@ -544,10 +544,10 @@ update the `static/` mirror and the matrix in
 - Do not add `RATGDO_USE_ENCODER` or encoder code there or to the hub
   (`ratgdo.h`, `ratgdo.cpp`) either; it goes in `DoorEncoder` and
   `HubEncoder` (same section).
-- Do not add a new observable subscription from a platform
-  without an `ObservingPublisher` or, for `door_state`, calling
+- Do not subscribe a platform to an optional observable except
+  through an `ObservingPublisher` or, for `door_state`, with
   `subscribe_door_state()`, both in `components/ratgdo/__init__.py`;
-  the C++ side relies on it for compile-time sizing.
+  the C++ side is sized from them.
 - Do not add a new top-level YAML without also adding it to
   the `firmware` matrix in `.github/workflows/build.yml` and
   mirroring it under `static/`.

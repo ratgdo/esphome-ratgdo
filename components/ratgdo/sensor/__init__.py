@@ -46,7 +46,7 @@ ttc_seconds_float = ratgdo_ns.ttc_seconds_float
 class _Type(NamedTuple):
     label: str  # the dump_config name
     value_type: cg.MockObj  # the hub value's C++ type
-    observable: str
+    observable: str  # its name in OPTIONAL_OBSERVABLES
 
 
 # The sensor types published from a hub value; distance and encoder keep a component of their own

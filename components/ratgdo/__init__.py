@@ -78,7 +78,7 @@ CONF_TTC_LIMIT = "ttc_limit"
 TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
 
 # Hub SingleObservables that only reserve a subscriber slot when an entity subscribes; each
-# gets a RATGDO_<NAME>_OBSERVED define, set by the ObservingPublisher that subscribes to it
+# gets a RATGDO_<NAME>_OBSERVED define, set by observe()
 OPTIONAL_OBSERVABLES = (
     "openings",
     "paired_total",
@@ -115,7 +115,7 @@ def observe(name: str) -> None:
 
 
 class ObservingPublisher(cg.HubFunction):
-    """The generated function an optional SingleObservable feeds; the first item reserves its slot."""
+    """A generated hub function that marks its hub value as observed when an item is added."""
 
     def __init__(
         self,
@@ -127,6 +127,8 @@ class ObservingPublisher(cg.HubFunction):
     ) -> None:
         super().__init__(name, cg.void, [(value_type, parameter)])
         self._observable = observable or name
+        # Here too, so that a wrong name fails on import and not only when configured
+        assert self._observable in OPTIONAL_OBSERVABLES, self._observable
 
     def add(self, hub: cg.MockObj, item: cg.Expression | cg.Statement) -> None:
         super().add(hub, item)
