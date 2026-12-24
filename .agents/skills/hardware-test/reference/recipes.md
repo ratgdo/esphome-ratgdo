@@ -658,6 +658,7 @@ the order real openers send them in, not only the values:
 |---|---|
 | Beam broken for about 1 s | OBST_1 byte2 08, OBST_2, STATUS still clear (byte1 0x60); as it clears OBST_1 00, OBST_2, STATUS 0x60 |
 | Beam held broken | OBST_1 08; TTC_STATE byte1 0e at 3.8; OBST_1 01 at 4.2; STATUS with bit 6 off at 4.4; OBST_1 00 as it clears |
+| A close refused, beam broken (remote or wall button) | OBST_1 00 with OBST_2 byte2 20, then OBST_1 08 and 01 again; OBST_2 keeps 20 as the beam clears and until the door has closed, then 00 |
 | Power cut, full battery (LiftMaster 8550) | STATUS byte1 0x70; BATTERY_STATUS byte1 05 at 0.17. No 04 was seen after it in this run; in an earlier one, with a battery not yet charged, 04 came at 2.4 and 03 (low) at 21 |
 | Power back (the same opener) | STATUS byte1 0x20; the battery report was lost, and the next one came 12 min 40 s later |
 

@@ -143,6 +143,9 @@ void Secplus2::handle_command_(const Command &cmd) {
   if (cmd.type() == CommandType::STATUS) {
     this->last_status_ms_ = this->loop_time_();
     this->status_received_(cmd);
+    if (to_DoorState(cmd.nibble(), DoorState::UNKNOWN) == DoorState::CLOSED) {
+      this->ratgdo_->close_refused = CloseRefusedState::NO;  // the OBST_2 that says so is sent once and may be lost
+    }
   } else if (cmd.type() == CommandType::LIGHT) {
     this->ratgdo_->received(to_LightAction(cmd.nibble(), LightAction::UNKNOWN));
   } else if (cmd.type() == CommandType::MOTOR_ON) {

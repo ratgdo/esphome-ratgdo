@@ -296,7 +296,15 @@ def test_a_refused_close_shows_until_the_door_has_closed(opener: Opener) -> None
     assert opener.shown("Close refused") == 1
     opener.send(STATUS, CLOSING, BEAM_CLEAR)
     assert opener.shown("Close refused") == 1
-    opener.send(STATUS, CLOSED, BEAM_CLEAR).send(OBST_1).send(OBST_2)
+    opener.send(OBST_1).send(OBST_2)
+    assert opener.shown("Close refused") == 0
+
+
+def test_a_closed_door_ends_a_refused_close_by_itself(opener: Opener) -> None:
+    """The opener sends the OBST_2 that ends it once, so it can be lost."""
+    opener.send(STATUS, OPEN, BEAM_CLEAR).send(OBST_2, 0, 0, 0x20)
+    assert opener.shown("Close refused") == 1
+    opener.send(STATUS, CLOSED, BEAM_CLEAR)
     assert opener.shown("Close refused") == 0
 
 
