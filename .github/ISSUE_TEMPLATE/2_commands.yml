@@ -21,8 +21,17 @@ body:
         See [Choosing firmware](https://ratcloud.llc/pages/choosing-firmware)
         and the [Security+ 2.0 wiring guide](https://ratcloud.llc/pages/wiring-security-2-0),
         then install the matching config from the
-        [README table](https://github.com/ratgdo/esphome-ratgdo#esphome-configs)
+        [README table](https://github.com/ratgdo/esphome-ratgdo#boards)
         or the [Web Installer](https://ratgdo.github.io/esphome-ratgdo/);
+
+        - the **firmware of another board**: the boards use different pins to
+        send, so a wrong one can show every status and still send nothing, for
+        example v2.5 firmware on a ratgdo32. Compare your board with the
+        [pictures](https://github.com/ratgdo/esphome-ratgdo#boards);
+
+        - **long or spliced wires**: connect the ratgdo right next to the
+        opener, with short wires and no extension, and try again. A correct
+        status does not prove that commands reach the opener;
 
         - **wiring**: ratgdo's red wire is the control signal, white is
         ground (common) and black is the obstruction signal. The terminal
@@ -39,6 +48,11 @@ body:
         - an **unsupported opener**: openers without Security+ 1.0 or 2.0
         wall control terminals, such as Security+ 3.0 models (white learn
         button) and some UK and EU models, cannot be controlled this way.
+
+
+        The README has these
+        [checks in more detail](https://github.com/ratgdo/esphome-ratgdo#the-door-status-works-but-the-opener-ignores-commands-security-20),
+        and shows how the log tells them apart.
 
   - type: textarea
     id: what-happened
@@ -103,6 +117,17 @@ body:
         - Other
     validations:
       required: true
+
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: What have you checked?
+      description: Tick what you have done.
+      options:
+        - label: The firmware is the one for this exact board
+        - label: Commands also fail with the ratgdo right next to the opener, on short wires without splices
+        - label: Commands still fail after unplugging the opener (and its backup battery) for 30 seconds
+        - label: The lock on the wall control is off
 
   - type: textarea
     id: wiring-photo
