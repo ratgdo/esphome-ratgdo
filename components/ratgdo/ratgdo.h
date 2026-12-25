@@ -27,8 +27,8 @@
 #include "observable.h"
 #include "ratgdo_state.h"
 
-// Each protocol class provides setup_pins, setup, loop, dump_config, on_shutdown, sync, the light, lock and door
-// actions, and the setters for the discrete outputs (set_discrete_*()), empty on Security+.
+// Each protocol class provides setup_pins, setup, loop, dump_config, on_shutdown, sync, the door actions, the light and
+// lock actions (Security+ only), and the setters for the discrete outputs (set_discrete_*()), empty on Security+.
 #if defined(PROTOCOL_SECPLUSV2)
 #include "secplus2.h"
 namespace esphome::ratgdo {
@@ -52,30 +52,6 @@ class RATGDOComponent;
 static_assert(DoorProtocolContract<ProtocolImpl, RATGDOComponent>,
               "The protocol's door class must provide every DoorControl hook (door_protocol.h)");
 }  // namespace esphome::ratgdo
-
-// Which observables have a subscriber — set by Python codegen via cg.add_define().
-// Missing defines are a build error to catch codegen issues early.
-#ifndef RATGDO_DOOR_STATE_OBSERVED
-#error "RATGDO_DOOR_STATE_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_DOOR_ACTION_DELAYED_OBSERVED
-#error "RATGDO_DOOR_ACTION_DELAYED_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_DISTANCE_OBSERVED
-#error "RATGDO_DISTANCE_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_PAIRED_REMOTES_OBSERVED
-#error "RATGDO_PAIRED_REMOTES_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_PAIRED_KEYPADS_OBSERVED
-#error "RATGDO_PAIRED_KEYPADS_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_PAIRED_WALL_CONTROLS_OBSERVED
-#error "RATGDO_PAIRED_WALL_CONTROLS_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_PAIRED_ACCESSORIES_OBSERVED
-#error "RATGDO_PAIRED_ACCESSORIES_OBSERVED must be defined by codegen"
-#endif
 
 namespace esphome::uart {
 class UARTComponent;
@@ -303,24 +279,19 @@ class RATGDOComponent : public Component,
   HUB_PUBLISHER(entity_dump, const char *)
 #endif
 
+#ifndef PROTOCOL_DRYCONTACT  // the light and the lock platform are refused there
   // light
-  void light_toggle();
   void set_light(bool on);
-  void light_on() { this->set_light(true); }
-  void light_off() { this->set_light(false); }
   LightState get_light_state() const;
 
   // lock
-  void lock_toggle();
   void set_lock(bool locked);
-  void lock() { this->set_lock(true); }
-  void unlock() { this->set_lock(false); }
+#endif
 
 #ifdef PROTOCOL_SECPLUSV2
   void query_status();
   void query_openings();
   void query_paired_devices();
-  void query_paired_devices(PairedDevice kind);
   void clear_paired_devices(PairedDevice kind);
   void activate_learn();
   void inactivate_learn();
@@ -335,7 +306,6 @@ class RATGDOComponent : public Component,
   void query_status() {}
   void query_openings() {}
   void query_paired_devices() {}
-  void query_paired_devices(PairedDevice kind) {}
   void clear_paired_devices(PairedDevice kind) {}
   void activate_learn() {}
   void inactivate_learn() {}

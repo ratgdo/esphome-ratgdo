@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ctypes
 from pathlib import Path
+import struct
 from typing import NamedTuple
 
 import pytest
@@ -39,6 +40,7 @@ from tests.door_control.door import (
 from .firmware import (
     CLOSED,
     CLOSING,
+    LINE_PIN,
     MINUTE_MS,
     OPEN,
     OPENING,
@@ -153,6 +155,11 @@ class Opener(Line):
     def send_bytes(self, data: bytes) -> Opener:
         self.put(data)
         return self.wait(100)
+
+    def line_busy(self, busy: bool = True) -> Opener:
+        """Another device sends."""
+        self.firmware.fw_set_pin(LINE_PIN, busy)
+        return self
 
     def send(self, *packet: int, sender: int = OPENER_ID) -> Opener:
         return self.send_bytes(self.wire(Packet(*packet), sender))
@@ -488,6 +495,27 @@ def test_the_client_id_and_the_rolling_code_survive_a_restart(
     assert after.rolling_codes[0] > before.rolling_codes[-1]
 
 
+def test_a_saved_client_id_off_the_steps_is_replaced_for_good(
+    library: Path, tmp_path: Path
+) -> None:
+    """An ID that does not end in 0x539 gives way to a random one. Rounded up, this one would be
+    0x7FF539, which is never picked at random."""
+    with boot(library, tmp_path) as firmware:
+        first = Board(firmware).wait(SAVED_MS).shown("Client ID")
+    (saved,) = tmp_path.glob("*.prefs")
+    data = saved.read_bytes()
+    old, off_step = struct.pack("<f", first), struct.pack("<f", 0x7FF538)
+    assert data.count(old) == 1
+    saved.write_bytes(data.replace(old, off_step))
+    with boot(library, tmp_path) as firmware:
+        replaced = Board(firmware).wait(SAVED_MS).shown("Client ID")
+    with boot(library, tmp_path) as firmware:
+        after = Board(firmware).shown("Client ID")
+    assert int(replaced) & 0xFFF == 0x539
+    assert replaced != 0x7FF539
+    assert after == replaced
+
+
 @pytest.mark.parametrize(
     ("name", "value", "sent"),
     [
@@ -577,3 +605,33 @@ def test_the_packets_received_are_logged_at_the_verbose_level(
     assert "Handle command" not in capfd.readouterr().out
     opener.command("Log level", 1).send(MOTION)
     assert "Handle command: MOTION" in capfd.readouterr().out
+
+
+def test_the_line_is_released_for_a_restart(opener: Opener) -> None:
+    assert not opener.firmware.fw_line_released()
+    opener.firmware.fw_shut_down()
+    assert opener.firmware.fw_line_released()
+
+
+@pytest.mark.parametrize(
+    ("level", "logged"), [(0, False), (1, True)], ids=["normal", "verbose"]
+)
+def test_junk_on_the_line_is_logged_at_the_verbose_level(
+    opener: Opener, capfd: pytest.CaptureFixture[str], level: int, logged: bool
+) -> None:
+    opener.command("Log level", level).send_bytes(b"\xff").send(STATUS, OPEN)
+    assert opener.firmware.door_state() == OPEN
+    assert ("Ignoring byte (0): FF" in capfd.readouterr().out) == logged
+
+
+def test_a_command_waits_while_the_line_is_busy(opener: Opener) -> None:
+    opener.received.clear()
+    opener.line_busy().command("Lock").wait(1000)
+    assert not opener.received
+    assert opener.line_busy(False).wait(1000).received == [Packet(LOCK, 1)]
+
+
+def test_a_line_busy_for_10_seconds_drops_the_commands(opener: Opener) -> None:
+    opener.received.clear()
+    opener.line_busy().command("Lock").wait(11_000)
+    assert LOCK not in opener.line_busy(False).wait(1000).commands

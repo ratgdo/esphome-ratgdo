@@ -581,20 +581,12 @@ template<typename Host> void DoorControl<Host>::door_action(DoorAction action) {
     this->host_()->door_action_delayed = DoorActionDelayed::YES;
     this->host_()->set_timeout(TIMEOUT_DOOR_ACTION, *this->host_()->closing_delay * 1000, [this, action] {
       this->host_()->door_action_delayed = DoorActionDelayed::NO;
-      this->send_action_(action);
+      this->host_()->protocol_.door_action(action);
     });
     return;
   }
 #endif
-  this->send_action_(action);
-}
-
-template<typename Host> void DoorControl<Host>::send_action_(DoorAction action) {
   this->host_()->protocol_.door_action(action);
-  // The protocol calls door_sent_() itself once the press goes out
-  if constexpr (!protocol_t<Host>::REPORTS_PRESS_SENT) {
-    this->door_sent_(action);
-  }
 }
 
 // The door state, or the direction of a press not yet answered: a Stop right after an Open stops it
