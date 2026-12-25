@@ -8,10 +8,6 @@
 
 #include <cstdint>
 
-#ifndef ENC_DIRECTION_CORRECTION_ENABLED
-#define ENC_DIRECTION_CORRECTION_ENABLED 1  // Set to 0 to disable the wrong-direction stop-and-retry logic
-#endif
-
 namespace esphome::ratgdo::dry_contact {
 
 // What DryContactDoor knows of the door on a board with an encoder: its count is the source of the door's
@@ -37,7 +33,6 @@ class DryContactEncoder {
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE direction_intended(Door &door, int8_t dir) {
     door.encoder_.intend(dir);
   }
-  static constexpr bool CORRECTS_DIRECTION = ENC_DIRECTION_CORRECTION_ENABLED;
   static constexpr uint32_t CORRECTION_STOP_DELAY_MS = 500;  // from seeing the wrong direction to the STOP
   // The wrong-direction correction: with one button the opener picks the way, so a door that goes
   // the other way from the command is stopped and the command sent again

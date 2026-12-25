@@ -18,8 +18,6 @@ struct SecplusSharedHooks : SecplusEncoderHooks<ENCODER_FITTED> {
   static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = false;
   // The opener reports a door that stopped mid-travel
   static constexpr bool REPORTS_STOPS = true;
-  // As each press goes out: Secplus1Door::door_press_sent_(), Secplus2Door::door_press_sent()
-  static constexpr bool REPORTS_PRESS_SENT = true;
   // A busy line, or on 1.0 the last press's release, can hold the STOP
   static constexpr bool STOP_WAIT_FROM_SEND = true;
   // The last press went out less than the protocol's PRESS_ANSWER_WAIT_MS ago and no report answered it

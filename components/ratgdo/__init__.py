@@ -324,7 +324,7 @@ def FILTER_SOURCE_FILES() -> list[str]:
         if protocol != selected
         for source in sources
     ]
-    if not CORE.is_esp32:
+    if not CORE.is_esp32 or selected not in _UART_SETTINGS:
         excluded.append("ratgdo_uart_esp32.cpp")
     # The encoder sensor sets RATGDO_USE_ENCODER
     if CONF_ENCODER not in configured_types("sensor"):
@@ -350,6 +350,10 @@ CONF_ENCODER_PIN_A = "encoder_pin_a"
 CONF_ENCODER_PIN_B = "encoder_pin_b"
 CONF_ENCODER = "encoder"  # the ratgdo sensor type
 CONF_ENCODER_SENSOR = "encoder_sensor"
+# Here and not in the sensor platform, which imports this module
+RATGDOEncoderSensor = ratgdo_ns.class_(
+    "RATGDOEncoderSensor", sensor.Sensor, cg.Component
+)
 CONF_EMULATE_WALL_PANEL = "emulate_wall_panel"
 # Remove after December 2027, with the force_emulate note in the README.
 CONF_FORCE_EMULATE = "force_emulate"
@@ -404,21 +408,17 @@ def validate_protocol(config):
         )
 
     if is_dry:
-        has_limits = has_open and has_close
-        if not has_limits and not has_encoder:
+        if has_encoder:
+            if has_open or has_close:
+                raise cv.Invalid(
+                    "drycontact protocol cannot use limit switch sensors "
+                    "and encoder_sensor simultaneously"
+                )
+        elif not (has_open and has_close):
             raise cv.Invalid(
                 "drycontact protocol requires either both "
                 "dry_contact_open_sensor and dry_contact_close_sensor, "
                 "or encoder_sensor"
-            )
-        if has_limits and has_encoder:
-            raise cv.Invalid(
-                "drycontact protocol cannot use both limit switch sensors "
-                "and encoder_sensor simultaneously"
-            )
-        if (has_open and not has_close) or (has_close and not has_open):
-            raise cv.Invalid(
-                "dry_contact_open_sensor and dry_contact_close_sensor must both be defined"
             )
     elif has_open or has_close:
         raise cv.Invalid(
@@ -426,25 +426,23 @@ def validate_protocol(config):
             "when using protocol drycontact"
         )
 
+    has_pin_a = CONF_ENCODER_PIN_A in config
+    has_pin_b = CONF_ENCODER_PIN_B in config
     if has_encoder:
-        has_pin_a = CONF_ENCODER_PIN_A in config
-        has_pin_b = CONF_ENCODER_PIN_B in config
-        if not has_pin_a or not has_pin_b:
+        if not (has_pin_a and has_pin_b):
             raise cv.Invalid(
                 "encoder_sensor requires both encoder_pin_a and "
                 "encoder_pin_b to be defined in the ratgdo: config"
             )
-
-    if not has_encoder and (
-        CONF_ENCODER_PIN_A in config or CONF_ENCODER_PIN_B in config
-    ):
+    elif has_pin_a or has_pin_b:
         raise cv.Invalid(
             "encoder_pin_a and encoder_pin_b are only valid when using encoder_sensor"
         )
     return config
 
 
-# Baud rate and parity of each serial protocol
+# Baud rate and parity of each serial protocol: the ESP32 driver gets them as defines, and an ESP8266's
+# uart: block has to have them
 _UART_SETTINGS = {
     PROTOCOL_SECPLUSV1: (1200, "EVEN"),
     PROTOCOL_SECPLUSV2: (9600, "NONE"),
@@ -583,7 +581,7 @@ CONFIG_SCHEMA = cv.All(
             ),
             cv.Optional(CONF_ENCODER_PIN_A): pins.internal_gpio_input_pin_schema,
             cv.Optional(CONF_ENCODER_PIN_B): pins.internal_gpio_input_pin_schema,
-            cv.Optional(CONF_ENCODER_SENSOR): cv.use_id(sensor.Sensor),
+            cv.Optional(CONF_ENCODER_SENSOR): cv.use_id(RATGDOEncoderSensor),
             cv.Optional(CONF_UART_ID): cv.use_id(uart.UARTComponent),
         }
     ).extend(cv.COMPONENT_SCHEMA),
@@ -714,6 +712,11 @@ async def to_code(config):
     if await cg.add_variable(var.set_uart, config.get(CONF_UART_ID)) is not None:
         # The Security+ 2.0 preamble holds TX at the break level
         uart.request_tx_break()
+
+    if settings := _UART_SETTINGS.get(config[CONF_PROTOCOL]):
+        baud_rate, parity = settings
+        cg.add_define("RATGDO_UART_BAUD_RATE", baud_rate)
+        cg.add_define("RATGDO_UART_PARITY_BITS", int(parity != "NONE"))
 
     if config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV1:
         cg.add_build_flag("-DPROTOCOL_SECPLUSV1")

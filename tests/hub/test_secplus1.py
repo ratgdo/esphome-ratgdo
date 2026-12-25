@@ -21,7 +21,13 @@ from tests.door_control.door import (
 
 from .firmware import CLOSED, MINUTE_MS, OPEN, Line, secplus_yaml
 
-YAML = secplus_yaml("secplusv1")
+YAML = (
+    secplus_yaml("secplusv1")
+    + """number:
+  - {platform: ratgdo, type: client_id, name: Client ID}
+  - {platform: ratgdo, type: rolling_code_counter, name: Rolling code}
+"""
+)
 
 LOCK_PRESS, LOCK_RELEASE = 0x34, 0x35
 POLL_0X37, POLL_DOOR, POLL_BEAM = 0x37, 0x38, 0x39
@@ -225,3 +231,20 @@ def test_ratgdo_asks_for_the_door_next_to_a_0x37_panel(opener: Opener) -> None:
     assert opener.firmware.door_state() == CLOSED
     # Every 10 s while the door is still
     assert opener.sent == bytes([POLL_DOOR] * 3)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"), [("Client ID", 0x7FF539), ("Rolling code", 100)]
+)
+def test_a_number_of_security_plus_2_is_kept_and_sends_nothing(
+    with_panel: Opener, name: str, value: int
+) -> None:
+    with_panel.command(name, value).panel(5000)
+    assert with_panel.shown(name) == value
+    assert not with_panel.sent
+
+
+def test_the_line_is_released_for_a_restart(emulating: Opener) -> None:
+    assert not emulating.firmware.fw_line_released()
+    emulating.firmware.fw_shut_down()
+    assert emulating.firmware.fw_line_released()

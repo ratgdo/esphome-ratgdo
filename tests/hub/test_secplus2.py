@@ -40,6 +40,7 @@ from tests.door_control.door import (
 from .firmware import (
     CLOSED,
     CLOSING,
+    LINE_PIN,
     MINUTE_MS,
     OPEN,
     OPENING,
@@ -75,6 +76,10 @@ select:
 text_sensor:
   - {platform: ratgdo, type: ttc_state, name: Auto close}
   - {platform: ratgdo, type: battery_state, name: Battery}
+packages:
+  secplusv2_button:  # secplus_yaml() has a button: list already
+    button:
+      - {platform: ratgdo, type: query_openings, name: Ask for the openings}
 """
 )
 
@@ -154,6 +159,11 @@ class Opener(Line):
     def send_bytes(self, data: bytes) -> Opener:
         self.put(data)
         return self.wait(100)
+
+    def line_busy(self, busy: bool = True) -> Opener:
+        """Another device sends."""
+        self.firmware.fw_set_pin(LINE_PIN, busy)
+        return self
 
     def send(self, *packet: int, sender: int = OPENER_ID) -> Opener:
         return self.send_bytes(self.wire(Packet(*packet), sender))
@@ -599,3 +609,33 @@ def test_the_packets_received_are_logged_at_the_verbose_level(
     assert "Handle command" not in capfd.readouterr().out
     opener.command("Log level", 1).send(MOTION)
     assert "Handle command: MOTION" in capfd.readouterr().out
+
+
+def test_the_line_is_released_for_a_restart(opener: Opener) -> None:
+    assert not opener.firmware.fw_line_released()
+    opener.firmware.fw_shut_down()
+    assert opener.firmware.fw_line_released()
+
+
+@pytest.mark.parametrize(
+    ("level", "logged"), [(0, False), (1, True)], ids=["normal", "verbose"]
+)
+def test_junk_on_the_line_is_logged_at_the_verbose_level(
+    opener: Opener, capfd: pytest.CaptureFixture[str], level: int, logged: bool
+) -> None:
+    opener.command("Log level", level).send_bytes(b"\xff").send(STATUS, OPEN)
+    assert opener.firmware.door_state() == OPEN
+    assert ("Ignoring byte (0): FF" in capfd.readouterr().out) == logged
+
+
+def test_a_command_waits_while_the_line_is_busy(opener: Opener) -> None:
+    opener.received.clear()
+    opener.line_busy().command("Lock").wait(1000)
+    assert not opener.received
+    assert opener.line_busy(False).wait(1000).received == [Packet(LOCK, 1)]
+
+
+def test_a_line_busy_for_10_seconds_drops_the_commands(opener: Opener) -> None:
+    opener.received.clear()
+    opener.line_busy().command("Lock").wait(11_000)
+    assert LOCK not in opener.line_busy(False).wait(1000).commands

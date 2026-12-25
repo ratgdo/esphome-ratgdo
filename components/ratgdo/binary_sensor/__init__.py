@@ -16,6 +16,7 @@ from .. import (
     unique_type_validator,
     validate_has_distance,
     validate_hub_has_encoder,
+    validate_hub_is_secplus,
     validate_hub_is_secplusv2,
 )
 
@@ -64,8 +65,10 @@ CONFIG_SCHEMA = cv.All(
 def final_validate(config):
     if config[CONF_TYPE] == "manually_operated":
         validate_hub_has_encoder(config, "manually_operated binary sensor")
-    if config[CONF_TYPE] in ("close_refused", "light_button"):
+    if config[CONF_TYPE] in ("close_refused", "light_button", "motor"):
         validate_hub_is_secplusv2(config, f"{config[CONF_TYPE]} binary sensor")
+    if config[CONF_TYPE] == "motion":
+        validate_hub_is_secplus(config, "motion binary sensor")
     if config[CONF_TYPE] in VEHICLE_SENSOR_TYPES:
         validate_has_distance(f"{config[CONF_TYPE]} binary sensor")
     return config

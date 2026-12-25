@@ -1248,8 +1248,8 @@ static esphome::ratgdo::secplus2::Command sp2_command_(int type, int nibble, int
   return Command(static_cast<CommandType>(type), static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1),
                  static_cast<uint8_t>(byte2));
 }
-// RATGDOComponent's light and lock calls: the state shown first (a toggle flips it), then
-// Secplus2Door's light_action() or lock_action(), one packet each
+// As RATGDOComponent's set_light() and set_lock(): the state shown first, then Secplus2Door's
+// light_action() or lock_action(), one packet each. Only the tests send a toggle, which flips the state
 void dc_light(FakeHost *h, int action) {
   using namespace esphome::ratgdo;
   const auto a = static_cast<LightAction>(action);

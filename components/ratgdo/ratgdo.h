@@ -53,30 +53,6 @@ static_assert(DoorProtocolContract<ProtocolImpl, RATGDOComponent>,
               "The protocol's door class must provide every DoorControl hook (door_protocol.h)");
 }  // namespace esphome::ratgdo
 
-// Which observables have a subscriber — set by Python codegen via cg.add_define().
-// Missing defines are a build error to catch codegen issues early.
-#ifndef RATGDO_DOOR_STATE_OBSERVED
-#error "RATGDO_DOOR_STATE_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_DOOR_ACTION_DELAYED_OBSERVED
-#error "RATGDO_DOOR_ACTION_DELAYED_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_DISTANCE_OBSERVED
-#error "RATGDO_DISTANCE_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_PAIRED_REMOTES_OBSERVED
-#error "RATGDO_PAIRED_REMOTES_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_PAIRED_KEYPADS_OBSERVED
-#error "RATGDO_PAIRED_KEYPADS_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_PAIRED_WALL_CONTROLS_OBSERVED
-#error "RATGDO_PAIRED_WALL_CONTROLS_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_PAIRED_ACCESSORIES_OBSERVED
-#error "RATGDO_PAIRED_ACCESSORIES_OBSERVED must be defined by codegen"
-#endif
-
 namespace esphome::uart {
 class UARTComponent;
 }
@@ -239,7 +215,9 @@ class RATGDOComponent : public Component,
   void received(MotorState motor_state);
   void received(ButtonState button_state);
   void received(MotionState motion_state);
+#ifdef PROTOCOL_SECPLUSV2
   void received(LearnState learn_state);
+#endif
   void received(Openings openings);
   void received(TtcState state);
   void received(TtcLimit limit);
@@ -305,24 +283,17 @@ class RATGDOComponent : public Component,
 
 #ifndef PROTOCOL_DRYCONTACT  // the light and the lock platform are refused there
   // light
-  void light_toggle();
   void set_light(bool on);
-  void light_on() { this->set_light(true); }
-  void light_off() { this->set_light(false); }
   LightState get_light_state() const;
 
   // lock
-  void lock_toggle();
   void set_lock(bool locked);
-  void lock() { this->set_lock(true); }
-  void unlock() { this->set_lock(false); }
 #endif
 
 #ifdef PROTOCOL_SECPLUSV2
   void query_status();
   void query_openings();
   void query_paired_devices();
-  void query_paired_devices(PairedDevice kind);
   void clear_paired_devices(PairedDevice kind);
   void activate_learn();
   void inactivate_learn();
@@ -332,19 +303,6 @@ class RATGDOComponent : public Component,
   void set_ttc_hold(bool hold);
   // The "Auto close time" select's option
   void set_ttc_limit_option(size_t index);
-#else
-  // Only Security+ 2.0 sends these; the buttons, learn switch and numbers can still be configured on any protocol
-  void query_status() {}
-  void query_openings() {}
-  void query_paired_devices() {}
-  void query_paired_devices(PairedDevice kind) {}
-  void clear_paired_devices(PairedDevice kind) {}
-  void activate_learn() {}
-  void inactivate_learn() {}
-  void set_rolling_code_counter(uint32_t counter) {}
-  void set_client_id(uint32_t client_id) {}
-#endif
-
   void set_learn(bool on) { on ? this->activate_learn() : this->inactivate_learn(); }
 
   // Uses length + first character instead of string comparisons to avoid
@@ -368,6 +326,14 @@ class RATGDOComponent : public Component,
     }
     this->clear_paired_devices(device);
   }
+#else
+  // Only Security+ 2.0 sends these, but code every protocol compiles calls them: the hub, DoorControl
+  // and the numbers. The query_status button is accepted on Security+ 1.0 too
+  void query_status() {}
+  void query_openings() {}
+  void set_rolling_code_counter(uint32_t counter) {}
+  void set_client_id(uint32_t client_id) {}
+#endif
 
   void sync();
   // The opener did not answer in time: runs on_sync_failed's actions, the first time after boot

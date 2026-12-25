@@ -17,6 +17,7 @@ from .. import (
     has_vehicle_sensors,
     ratgdo_ns,
     register_ratgdo_child,
+    validate_hub_has_encoder,
     validate_hub_is_secplusv2,
 )
 
@@ -25,9 +26,10 @@ DEPENDENCIES = ["ratgdo"]
 RATGDOSwitch = ratgdo_ns.class_("RATGDOSwitch", switch.Switch, cg.Component)
 SwitchType = ratgdo_ns.enum("SwitchType")
 
+CONF_REVERSE_ENCODER = "reverse_encoder"
 TYPES = {
     "led": SwitchType.RATGDO_LED,
-    "reverse_encoder": SwitchType.RATGDO_REVERSE_ENCODER,
+    CONF_REVERSE_ENCODER: SwitchType.RATGDO_REVERSE_ENCODER,
 }
 CONF_LEARN = "learn"
 # Security+ 2.0: on while the opener reports TTC holding; turning it on or off sends the hold toggle
@@ -40,8 +42,8 @@ LEARN_PUBLISHER = ObservingPublisher("learn", LearnState, observable="learn_stat
 
 _RATGDO_SWITCH_SCHEMA = switch.switch_schema(RATGDOSwitch).extend(RATGDO_CLIENT_SCHMEA)
 
-# Plain switches that show a hub state and set it through the hub: the hub call, the publisher the
-# hub feeds, whether a published state shows the switch on and the dump name
+# Plain switches that show a hub state and set it through the hub, all Security+ 2.0 only: the hub
+# call, the publisher the hub feeds, whether a published state shows the switch on and the dump name
 _HUB_SWITCHES = {
     CONF_LEARN: (
         "set_learn(state)",
@@ -68,7 +70,7 @@ CONFIG_SCHEMA = cv.typed_schema(
             {cv.Required(CONF_PIN): pins.gpio_output_pin_schema}
         ),
         # Its pin is not used
-        "reverse_encoder": _RATGDO_SWITCH_SCHEMA.extend(
+        CONF_REVERSE_ENCODER: _RATGDO_SWITCH_SCHEMA.extend(
             {cv.Optional(CONF_PIN): pins.gpio_output_pin_schema}
         ),
     },
@@ -78,8 +80,10 @@ CONFIG_SCHEMA = cv.typed_schema(
 
 
 def final_validate(config: ConfigType) -> None:
-    if config[CONF_TYPE] == CONF_HOLD_AUTO_CLOSE:
-        validate_hub_is_secplusv2(config, "hold_auto_close switch")
+    if config[CONF_TYPE] in _HUB_SWITCHES:
+        validate_hub_is_secplusv2(config, f"{config[CONF_TYPE]} switch")
+    elif config[CONF_TYPE] == CONF_REVERSE_ENCODER:
+        validate_hub_has_encoder(config, f"{CONF_REVERSE_ENCODER} switch")
 
 
 FINAL_VALIDATE_SCHEMA = final_validate

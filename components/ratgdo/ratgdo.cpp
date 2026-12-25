@@ -94,6 +94,7 @@ void RATGDOComponent::dump_config() {
 
 void RATGDOComponent::on_shutdown() { this->protocol_.on_shutdown(); }
 
+#ifdef PROTOCOL_SECPLUSV2
 void RATGDOComponent::received(const LearnState learn_state) {
   ESP_LOGD(TAG, "Learn state=%s", LOG_STR_ARG(LearnState_to_string(learn_state)));
 
@@ -107,6 +108,7 @@ void RATGDOComponent::received(const LearnState learn_state) {
 
   this->learn_state = learn_state;
 }
+#endif
 
 void RATGDOComponent::received(const LightState light_state) {
   if (*this->light_state == light_state) {
@@ -265,22 +267,12 @@ void RATGDOComponent::set_light(bool on) {
   this->protocol_.light_action(on ? LightAction::ON : LightAction::OFF);
 }
 
-void RATGDOComponent::light_toggle() {
-  this->light_state = light_state_toggle(*this->light_state);
-  this->protocol_.light_action(LightAction::TOGGLE);
-}
-
 LightState RATGDOComponent::get_light_state() const { return *this->light_state; }
 
 // Lock functions
 void RATGDOComponent::set_lock(bool locked) {
   this->lock_state = locked ? LockState::LOCKED : LockState::UNLOCKED;
   this->protocol_.lock_action(locked ? LockAction::LOCK : LockAction::UNLOCK);
-}
-
-void RATGDOComponent::lock_toggle() {
-  this->lock_state = lock_state_toggle(*this->lock_state);
-  this->protocol_.lock_action(LockAction::TOGGLE);
 }
 #endif  // PROTOCOL_DRYCONTACT
 
@@ -290,8 +282,6 @@ void RATGDOComponent::query_status() { this->protocol_.query_status(); }
 void RATGDOComponent::query_openings() { this->protocol_.query_openings(); }
 
 void RATGDOComponent::query_paired_devices() { this->protocol_.query_paired_devices(); }
-
-void RATGDOComponent::query_paired_devices(PairedDevice kind) { this->protocol_.query_paired_devices(kind); }
 
 void RATGDOComponent::clear_paired_devices(PairedDevice kind) { this->protocol_.clear_paired_devices(kind); }
 

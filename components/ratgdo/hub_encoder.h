@@ -11,10 +11,6 @@
 
 #include <cstdint>
 
-#ifndef RATGDO_MANUALLY_OPERATED_OBSERVED
-#error "RATGDO_MANUALLY_OPERATED_OBSERVED must be defined by codegen"
-#endif
-
 namespace esphome::ratgdo {
 
 // The hub's members for the door encoder, a base of RATGDOComponent (and of the tests' FakeHost). Nothing on
