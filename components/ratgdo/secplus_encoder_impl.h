@@ -1,8 +1,8 @@
 #pragma once
 
 // Definitions of SecplusEncoderHooks (secplus_encoder.h), for a board with an encoder. Compiled once, with
-// DoorControl's definitions, by door_control.cpp, which defines RATGDO_SECPLUS_ENCODER_IMPL and supplies TAG
-// (the guard keeps them out of ESPHome's main.cpp). Door is the RATGDOComponent the door belongs to (the
+// DoorControl's definitions, by door_control.cpp, which defines RATGDO_SECPLUS_ENCODER_IMPL (the guard keeps
+// them out of ESPHome's main.cpp). Door is the RATGDOComponent the door belongs to (the
 // tests' FakeHost), reached as SecplusEncoderHooks is its friend.
 
 #ifdef RATGDO_SECPLUS_ENCODER_IMPL
@@ -21,12 +21,7 @@ template<typename Door> void SecplusEncoderHooks<true>::door_state_changing(Door
   }
   const bool wrong_way = door.encoder_.opening() != (state == DoorState::OPENING);
   if (wrong_way) {
-    door.encoder_.set_reversed(!door.encoder_.reversed());
-    ESP_LOGI(TAG, "Auto-calibrated encoder direction: reverse_encoder=%d", door.encoder_.reversed());
-
-    if (state_moving(door.encoder_door_state_)) {
-      door.encoder_door_state_ = way_for(door.encoder_door_state_ == DoorState::CLOSING);
-    }
+    door.turn_direction_around_();
   }
   decltype(door.protocol_)::encoder_direction_learned(door, wrong_way);
 }
