@@ -61,6 +61,7 @@ def test_the_status_is_asked_for_after_the_release_of_a_held_up_press(
 
 def test_lock_toggle_is_press_then_release(sp1: Door) -> None:
     """A lock toggle: the press at once, its release 3.5 s later."""
+    sp1.other_status()
     start = sp1.now
     m = sp1.mark()
     sp1.toggle_lock().run(5000)
@@ -89,6 +90,7 @@ def test_second_lock_toggle_waits_for_the_first_release(
 ) -> None:
     """A second lock toggle while the first press's release waits must go out after that
     release."""
+    sp1.other_status()
     m = sp1.mark()
     sp1.toggle_lock().run(second_after).toggle_lock().run(10000)
     assert _presses(sp1, m) == [
@@ -206,6 +208,7 @@ def test_closed_report_before_the_press_takes_effect_keeps_fast_polling(
 
 
 def test_a_waiting_lock_press_does_not_hold_a_door_press(sp1: Door) -> None:
+    sp1.other_status()
     m = sp1.mark()
     sp1.toggle_lock().run(100).toggle_lock().run(300).toggle().run(1000)
     assert _presses(sp1, m) == [LOCK_PRESS, DOOR_PRESS, DOOR_RELEASE], sp1.trace(m)
@@ -229,7 +232,7 @@ def test_0x37_panel_second_lock_toggle_waits_for_the_first_release(
     """Behind a 0x37 panel a lock press goes out only in answer to the panel's 0x37 query
     (handle_command_()), not from loop(); the second press must still wait for the first
     release."""
-    sp1.panel_0x37()
+    sp1.panel_0x37().other_status()
     m = sp1.mark()
     sp1.toggle_lock().rx(0x37).run(second_after).toggle_lock()
     _panel_polls(sp1, 10000)

@@ -41,7 +41,6 @@ LightState light_state_toggle(LightState state);
 
 /// Enum for all states a the lock can be in.
 ENUM(LockState, uint8_t, (UNLOCKED, 0), (LOCKED, 1), (UNKNOWN, 2))
-LockState lock_state_toggle(LockState state);
 
 /// MotionState for all states a the motion can be in.
 ENUM(MotionState, uint8_t, (CLEAR, 0), (DETECTED, 1), (UNKNOWN, 2))
@@ -83,8 +82,6 @@ ENUM(PairedDevice, uint8_t, (ALL, 0), (REMOTE, 1), (KEYPAD, 2), (WALL_CONTROL, 3
 
 // actions
 ENUM(LightAction, uint8_t, (OFF, 0), (ON, 1), (TOGGLE, 2), (UNKNOWN, 3))
-
-ENUM(LockAction, uint8_t, (UNLOCK, 0), (LOCK, 1), (TOGGLE, 2), (UNKNOWN, 3))
 
 ENUM(DoorAction, uint8_t, (CLOSE, 0), (OPEN, 1), (TOGGLE, 2), (STOP, 3), (UNKNOWN, 4))
 

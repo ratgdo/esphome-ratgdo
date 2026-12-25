@@ -150,7 +150,7 @@ def test_close_and_light_stops_then_closes(sp1_forced: Door, phase: int) -> None
     still goes out once the door reports STOPPED."""
     opener = _opening(sp1_forced, phase)
     m = sp1_forced.mark()
-    sp1_forced.close().light("TOGGLE")
+    sp1_forced.close().toggle_light()
     _closed_after_the_close(sp1_forced, opener, m)
 
 
@@ -160,7 +160,7 @@ def test_close_light_and_lock_stops_then_closes(sp1_forced: Door, phase: int) ->
     STOPPED."""
     opener = _opening(sp1_forced, phase)
     m = sp1_forced.mark()
-    sp1_forced.close().light("TOGGLE").toggle_lock()
+    sp1_forced.close().toggle_light().toggle_lock()
     _closed_after_the_close(sp1_forced, opener, m)
 
 
@@ -172,7 +172,7 @@ def test_light_and_lock_before_the_close_stops_then_closes(
     toggle, so they take no slot from the polls that confirm STOPPED."""
     opener = _opening(sp1_forced, phase)
     m = sp1_forced.mark()
-    sp1_forced.light("TOGGLE")
+    sp1_forced.toggle_light()
     opener.bus(300)
     sp1_forced.toggle_lock()
     opener.bus(300)
@@ -194,7 +194,7 @@ def test_unanswered_stop_still_expires(sp1_forced: Door, phase: int) -> None:
     opener = _opening(sp1_forced, phase)
     opener.deaf = True
     m = sp1_forced.mark()
-    sp1_forced.close().light("TOGGLE").toggle_lock()
+    sp1_forced.close().toggle_light().toggle_lock()
     opener.bus(UNANSWERED_BY)
     assert sp1_forced.logs("did not answer the STOP", m), sp1_forced.trace(m)
     assert opener.state == "OPENING", sp1_forced.trace(m)
@@ -212,7 +212,7 @@ def test_unanswered_bare_stop_keeps_its_first_expiry(
     opener = _opening(sp1_forced, phase)
     opener.deaf = True
     m = sp1_forced.mark()
-    sp1_forced.stop().light("TOGGLE").toggle_lock()
+    sp1_forced.stop().toggle_light().toggle_lock()
     opener.bus(UNANSWERED_BY)
     expired = sp1_forced.logs("nothing waits behind the STOP", m)
     pressed = next(e.t for e in sp1_forced.since(m, "sent") if e.text == "30")
@@ -230,7 +230,7 @@ DRAINED_AND_EXPIRED = 750 + 250 + 500 + 2500
 def _mash_light(sp1: Door, opener: FakeOpener) -> None:
     """The light toggled every MASH_EVERY ms for MASH_FOR ms."""
     for _ in range(MASH_FOR // MASH_EVERY):
-        sp1.light("TOGGLE")
+        sp1.toggle_light()
         opener.bus(MASH_EVERY)
 
 
