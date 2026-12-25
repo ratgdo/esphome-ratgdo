@@ -23,8 +23,7 @@ inline bool beam_rules_out(DoorAction action, const DoorAtPress &door) {
   }
   if (action == DoorAction::STOP) {
     // It would start a door at rest. Only the user's own, which has no command behind it
-    return door.state != DoorState::OPENING || door.own_stop ||
-           (door.next != DoorPending::NONE && door.next != DoorPending::STOP);
+    return door.state != DoorState::OPENING || door.own_stop || command_waits(door.next);
   }
   if (door.state == DoorState::CLOSED) {
     return action == DoorAction::CLOSE;

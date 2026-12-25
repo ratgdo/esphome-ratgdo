@@ -39,8 +39,7 @@ template<typename Host> void Secplus1Door<Host>::drop_opener_obstruction() {
 // coming; the queue drains a few slots after they stop. A bare STOP keeps its first expiry, as in
 // DoorControl::set_pending_()
 template<typename Host> void Secplus1Door<Host>::poll_slot_taken() {
-  const DoorPending pending = this->parent_()->door_pending_;
-  if (pending != DoorPending::NONE && pending != DoorPending::STOP) {
+  if (command_waits(this->parent_()->door_pending_)) {
     this->parent_()->arm_pending_expiry_();
   }
   if (this->flags_.obstruction_opener) {
