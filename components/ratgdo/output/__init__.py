@@ -53,7 +53,7 @@ async def to_code(config):
     song = cg.FlashStringLiteral(config[CONF_SONG])
     cg.add(var.set_song(cg.StructInitializer(StaticSong, ("rtttl", song))))
     hub = await register_ratgdo_child(var, config)
-    # The beeper is the only type; it beeps when a vehicle arrives, if a vehicle sensor is configured
+    # It beeps when a vehicle arrives, if a vehicle sensor is configured
     if has_vehicle_sensors():
         VEHICLE_ARRIVING_PUBLISHER.add(
             hub,
