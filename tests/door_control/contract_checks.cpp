@@ -69,6 +69,11 @@ struct Probe {
 // The same with a flag that is a const bool, but whose value if constexpr cannot read
 #define REJECTS_NOT_CONSTANT(flag) \
   REJECTS(NotConstant_##flag, #flag " must be a constant expression", static const bool flag;)
+// Each way to get a flag wrong
+#define REJECTS_BAD_FLAG(flag) \
+  REJECTS_MISSING(flag); \
+  REJECTS_NOT_BOOL(flag); \
+  REJECTS_NOT_CONSTANT(flag)
 
 // The positive control: the baseline passes, so each check below fails for its own reason
 static_assert(valid<Probe>, "a protocol with every hook and flag satisfies the contract");
@@ -343,26 +348,11 @@ REJECTS(
     PinObstructionStateNotStatic, "pin_obstruction_state() must be static",
     ObstructionState pin_obstruction_state(auto &, bool) { return ObstructionState::UNKNOWN; });
 
-// A flag left out
-REJECTS_MISSING(CLOSE_FALLBACK_AS_SENT);
-REJECTS_MISSING(STOP_WAIT_FROM_SEND);
-REJECTS_MISSING(ENCODER_IS_ONLY_DOOR_SOURCE);
-REJECTS_MISSING(REPORTS_STOPS);
-REJECTS_MISSING(BLOCKS_DOOR_COMMANDS);
-
-// A flag of the wrong type
-REJECTS_NOT_BOOL(CLOSE_FALLBACK_AS_SENT);
-REJECTS_NOT_BOOL(STOP_WAIT_FROM_SEND);
-REJECTS_NOT_BOOL(ENCODER_IS_ONLY_DOOR_SOURCE);
-REJECTS_NOT_BOOL(REPORTS_STOPS);
-REJECTS_NOT_BOOL(BLOCKS_DOOR_COMMANDS);
-
-// A flag that is not a constant
-REJECTS_NOT_CONSTANT(CLOSE_FALLBACK_AS_SENT);
-REJECTS_NOT_CONSTANT(STOP_WAIT_FROM_SEND);
-REJECTS_NOT_CONSTANT(ENCODER_IS_ONLY_DOOR_SOURCE);
-REJECTS_NOT_CONSTANT(REPORTS_STOPS);
-REJECTS_NOT_CONSTANT(BLOCKS_DOOR_COMMANDS);
+REJECTS_BAD_FLAG(CLOSE_FALLBACK_AS_SENT);
+REJECTS_BAD_FLAG(STOP_WAIT_FROM_SEND);
+REJECTS_BAD_FLAG(ENCODER_IS_ONLY_DOOR_SOURCE);
+REJECTS_BAD_FLAG(REPORTS_STOPS);
+REJECTS_BAD_FLAG(BLOCKS_DOOR_COMMANDS);
 
 // How long the wait behind a STOP runs
 REJECTS_MISSING(STOP_ANSWER_WAIT_MS);

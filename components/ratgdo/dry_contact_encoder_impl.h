@@ -54,37 +54,37 @@ template<typename Door> void DryContactEncoder::correction_called_off(Door &door
 }
 
 template<typename Door> void DryContactEncoder::correct_direction(Door &door, DoorState in_motion) {
+  const int8_t intended = door.encoder_.intended();
   // Only once the latest step agrees with the latch: a slow door's latch can still hold the
   // last move's direction when the next move starts
-  const int8_t intended = door.encoder_.intended();
-  if (intended != 0 && door.encoder_.steady() && door.encoder_.calibrated()) {
-    bool correct = (in_motion == DoorState::OPENING) == (intended > 0);
-    if (!correct) {
-      if (intended < 0 && *door.obstruction_state == ObstructionState::OBSTRUCTED) {
-        // The opener reverses a close for its blocked beam, maybe before the door reads
-        // CLOSING: no retry while it stays blocked
-        protocol_t<Door>::opener_reversed(door);
-        return;
-      }
-      door.encoder_.intend(0);  // the correction is firing
-      ESP_LOGD(TAG, "Wrong direction detected (wanted %s, got %s); stopping to correct",
-               LOG_STR_ARG(intended > 0 ? LOG_STR("open") : LOG_STR("close")),
-               LOG_STR_ARG(in_motion == DoorState::OPENING ? LOG_STR("opening") : LOG_STR("closing")));
-      // Cancelled with the pending command (a Toggle): it would restart the door the
-      // Toggle stopped. A Stop, Open or Close replaces the retry and counts on this STOP
-      door.set_timeout(scheduler_ids::TIMEOUT_DIR_CORRECTION, CORRECTION_STOP_DELAY_MS,
-                       [&door] { door.door_action(DoorAction::STOP); });
-      // Cancel the door_open/door_close query-state safety timer so it
-      // doesn't fire a spurious OPEN/CLOSED state after the correction cycle.
-      door.cancel_status_read_();
-      // Retry once the encoder reports the door stopped
-      door.set_pending_(intended > 0 ? DoorPending::RETRY_OPEN : DoorPending::RETRY_CLOSE);
-    }
-    // If correct direction: do NOT clear the intent here.
-    // It stays set so a mid-travel reversal (confirmed after
-    // EncoderTracker::REVERSAL_STEPS opposite ticks) can still trigger
-    // the correction. check_encoder_stopped() clears it when the move ends.
+  if (intended == 0 || !door.encoder_.steady() || !door.encoder_.calibrated()) {
+    return;
   }
+  const bool wants_open = intended > 0;
+  const bool opening = in_motion == DoorState::OPENING;
+  if (opening == wants_open) {
+    // The intent stays set, so a reversal mid-travel (confirmed after EncoderTracker::REVERSAL_STEPS
+    // opposite steps) is corrected too. check_encoder_stopped() clears it when the move ends
+    return;
+  }
+  if (!wants_open && *door.obstruction_state == ObstructionState::OBSTRUCTED) {
+    // The opener reverses a close for its blocked beam, maybe before the door reads
+    // CLOSING: no retry while it stays blocked
+    protocol_t<Door>::opener_reversed(door);
+    return;
+  }
+  door.encoder_.intend(0);  // the correction is firing
+  ESP_LOGD(TAG, "Wrong direction detected (wanted %s, got %s); stopping to correct",
+           LOG_STR_ARG(wants_open ? LOG_STR("open") : LOG_STR("close")),
+           LOG_STR_ARG(opening ? LOG_STR("opening") : LOG_STR("closing")));
+  // Cancelled with the pending command (a Toggle): it would restart the door the
+  // Toggle stopped. A Stop, Open or Close replaces the retry and counts on this STOP
+  door.set_timeout(scheduler_ids::TIMEOUT_DIR_CORRECTION, CORRECTION_STOP_DELAY_MS,
+                   [&door] { door.door_action(DoorAction::STOP); });
+  // The status read due at the end of the move would show an OPEN or CLOSED the door never reached
+  door.cancel_status_read_();
+  // Retry once the encoder reports the door stopped
+  door.set_pending_(wants_open ? DoorPending::RETRY_OPEN : DoorPending::RETRY_CLOSE);
 }
 
 template<typename Door> bool DryContactEncoder::toggle_pending(Door &door) {
