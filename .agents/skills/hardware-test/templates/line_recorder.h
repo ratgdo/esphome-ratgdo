@@ -5,6 +5,7 @@
 #include <esp_attr.h>
 #include <esp_rom_sys.h>
 #include <esp_timer.h>
+#include <hal/gpio_ll.h>
 #include "esphome/core/log.h"
 
 // Test-only edge recorder for line_recorder.yaml
@@ -15,22 +16,36 @@ static gpio_num_t in_pin;
 static uint32_t ring[SIZE];  // us since the start; the levels take turns, starting from first
 static volatile uint32_t count = 0;
 static volatile uint32_t lost = 0;
+static volatile uint32_t spikes = 0;
+static volatile bool level = false;
 static volatile bool on = false;
 static uint32_t started_at = 0;
 static uint32_t printed = 0;
 static bool first = false;
 static bool printing = false;
 static pcnt_unit_handle_t counter = nullptr;
+static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 
 static void IRAM_ATTR on_edge(void *) {
   if (!on)
     return;
+  const auto us = static_cast<uint32_t>(esp_timer_get_time()) - started_at;
+  // A spike is over by now, and the counter's filter leaves it out as well. Read twice: a second spike can hit one
+  // read, and its two extra edges could make up for two lost ones.
+  for (int reads = 0; reads < 2; reads++) {
+    if ((gpio_ll_get_level(&GPIO, in_pin) != 0) == level) {
+      spikes = spikes + 1;
+      return;
+    }
+    esp_rom_delay_us(1);
+  }
+  level = !level;
   const uint32_t i = count;
   if (i >= SIZE) {
     lost = lost + 1;
     return;
   }
-  ring[i] = static_cast<uint32_t>(esp_timer_get_time()) - started_at;
+  ring[i] = us;
   count = i + 1;
 }
 
@@ -40,6 +55,8 @@ inline void counter_init() {
   unit.low_limit = -32768;
   unit.high_limit = 32767;
   ESP_ERROR_CHECK(pcnt_new_unit(&unit, &counter));
+  const pcnt_glitch_filter_config_t filter = {.max_glitch_ns = 1000};  // less than the interrupt takes to start
+  ESP_ERROR_CHECK(pcnt_unit_set_glitch_filter(counter, &filter));
   pcnt_chan_config_t chan = {};
   chan.edge_gpio_num = in_pin;
   chan.level_gpio_num = -1;
@@ -66,6 +83,29 @@ inline void init(int in, int ratgdo_rx) {
   ESP_ERROR_CHECK(gpio_isr_handler_add(in_pin, on_edge, nullptr));
 }
 
+// An edge whose interrupt has not run yet
+inline bool edge_waits() {
+  const uint32_t pin = in_pin;
+  return ((pin < 32 ? GPIO.status >> pin : GPIO.status1.intr_st >> (pin - 32)) & 1) != 0;
+}
+
+// Runs step and sets on with the interrupt masked, again until no edge came in between: the ring and the counter
+// then start or end at the same edge. A line that never pauses for it counts as a lost edge.
+template<typename F> void switch_recording(bool to, F step) {
+  for (int tries = 0; tries < 1000; tries++) {
+    portENTER_CRITICAL(&mux);
+    step();
+    const bool same = !edge_waits();
+    if (same)
+      on = to;
+    portEXIT_CRITICAL(&mux);
+    if (same)
+      return;
+  }
+  on = false;
+  lost = lost + 1;
+}
+
 inline void start(bool pull_up) {
   on = false;
   printing = false;
@@ -73,20 +113,22 @@ inline void start(bool pull_up) {
   esp_rom_delay_us(100);  // a floating line follows the new pull
   count = 0;
   lost = 0;
-  pcnt_unit_clear_count(counter);
-  first = gpio_get_level(in_pin);
-  started_at = static_cast<uint32_t>(esp_timer_get_time());
-  on = true;
+  spikes = 0;
+  switch_recording(true, [] {
+    pcnt_unit_clear_count(counter);
+    first = gpio_ll_get_level(&GPIO, in_pin) != 0;
+    level = first;
+    started_at = static_cast<uint32_t>(esp_timer_get_time());
+  });
   ESP_LOGI(TAG, "START pull=%s level=%d", pull_up ? "up" : "down", first);
 }
 
 inline void stop() {
-  on = false;
   int counted = 0;
-  pcnt_unit_get_count(counter, &counted);
+  switch_recording(false, [&counted] { pcnt_unit_get_count(counter, &counted); });
   const auto us = static_cast<uint32_t>(esp_timer_get_time()) - started_at;
-  ESP_LOGI(TAG, "END edges=%u first=%d us=%u counted=%d lost=%u %s", (unsigned) count, first, (unsigned) us, counted,
-           (unsigned) lost, lost == 0 && (int) count == counted ? "OK" : "INCOMPLETE");
+  ESP_LOGI(TAG, "END edges=%u first=%d us=%u counted=%d lost=%u spikes=%u %s", (unsigned) count, first, (unsigned) us,
+           counted, (unsigned) lost, (unsigned) spikes, lost == 0 && (int) count == counted ? "OK" : "INCOMPLETE");
   printed = 0;
   printing = true;
 }
