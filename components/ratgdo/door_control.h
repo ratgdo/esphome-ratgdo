@@ -34,10 +34,11 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   // How long a full move takes, in seconds, learned or set by the number entities; 0 for unknown
   void set_opening_duration(float duration);
   void set_closing_duration(float duration);
-  // Estimate the position every POSITION_SYNC_MS for as long as the move should take
-  void schedule_door_position_sync(float duration);
-  // The estimate now, from door_start_position and the time since door_start_moving
-  void door_position_update();
+  // Estimate the position every POSITION_SYNC_MS until the estimate reaches an end
+  void schedule_door_position_sync();
+  // The estimate now, from door_start_position and the time since door_start_moving. False when there is
+  // nothing more to estimate
+  bool door_position_update();
   // The move is over: no more estimates, and no STOP for a position move
   void cancel_position_sync_callbacks();
 

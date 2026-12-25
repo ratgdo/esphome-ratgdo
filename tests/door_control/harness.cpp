@@ -551,7 +551,6 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   FakePin *output_gdo_pin_{&tx};
 #endif
   float door_pending_position_{0};
-  uint16_t position_sync_remaining_{0};
 
   Protocol protocol_{};
 

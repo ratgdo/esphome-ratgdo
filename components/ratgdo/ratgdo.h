@@ -108,7 +108,6 @@ class RATGDOComponent : public Component,
   SingleObservable<MotionState, RATGDO_MOTION_STATE_OBSERVED> motion_state{MotionState::UNKNOWN};
   SingleObservable<MotorState, RATGDO_MOTOR_STATE_OBSERVED> motor_state{MotorState::UNKNOWN};
   SingleObservable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED> door_action_delayed{DoorActionDelayed::NO};
-  uint16_t position_sync_remaining_{0};  // here to fill padding
 
   // When the move under way left an end; -1: it did not start at one; 0: the next move's start may be missed
   float full_move_start{-1};
