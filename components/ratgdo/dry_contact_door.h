@@ -33,7 +33,7 @@ static_assert(WALL_BUTTON_DEBOUNCE_MS < (1u << 16), "the wall button's read time
 //   is_closing()                the door closes, as far as an obstruction goes
 //   came_down()                 the door, stopped mid-travel, went down last
 //   may_still_close()           it reads OPENING only because the opener is assumed to have reversed it
-//   at_end()                    the door is at the end an Open or a Close asks for
+//   end_shown()                 the end the door is at; any other state for none
 // and take what it tells them:
 //   limit_read()                a limit switch was read, also again by a sync
 //   press_going_out()           a press goes out (door_press_out())
@@ -59,8 +59,8 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // The action waiting for the press before it. An Open or Close waiting to run again
   // (multi_press()) goes too, and is not returned: its first press went out
   DoorAction cancel_queued_door_commands();
-  void set_open_limit(bool state) { this->set_limit_(true, state); }
-  void set_close_limit(bool state) { this->set_limit_(false, state); }
+  void set_open_limit(bool state) { this->set_limit_(DoorState::OPEN, state); }
+  void set_close_limit(bool state) { this->set_limit_(DoorState::CLOSED, state); }
   // Each loop: reads the wall button on the control line and reports it once debounced; a press
   // changes the door state as a press of its single button (wall_button_pressed()) and sends nothing
   void read_wall_button(uint32_t now);
@@ -175,8 +175,8 @@ template<typename Host> class DryContactDoor : public DryContactSource {
     this->pulse_sum_ = 0;
     this->pulse_checks_ = 0;
   }
-  // Logs what a limit switch read and passes it on (limit_read())
-  void set_limit_(bool open, bool state);
+  // Logs what the limit switch at end (OPEN or CLOSED) read and passes it on (limit_read())
+  void set_limit_(DoorState end, bool reached);
   // Drives action's outputs high, then releases them after PRESS_MS
   void press_(DoorAction action);
   // The line has been low PRESS_RELEASE_MS (and, closing with a press waiting, the obstruction
@@ -189,7 +189,7 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
   auto *parent_() { return this->host_()->ratgdo_; }
 
-  // The small members first: without an encoder they follow those of DryContactSwitches
+  // The small members first: they follow those of DryContactSwitches, or start the object with an encoder
   uint8_t pulse_checks_{0};  // of the block average, see beam_break()
   // How long the beam has been missing since the last clear check, going by the pulses missed
   uint8_t blocked_ms_{0};

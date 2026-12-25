@@ -1283,10 +1283,19 @@ def test_obstruction_read_after_the_release_still_calls_off_a_waiting_stop(
     assert dry.states(m) == ["CLOSING", "OPENING", "OPEN"], dry.trace(m)
 
 
-def test_a_stuck_open_switch_does_not_hide_the_closed_end(dry: Door) -> None:
-    """The open switch stays on (stuck or shorted): the close switch still shows the door closed."""
+def test_a_close_switch_that_turns_on_at_the_open_end_is_ignored(dry: Door) -> None:
+    """Both switches on: one is stuck. The door reads OPEN, as a press at CLOSED would go out with
+    the beam blocked too, and could close the door."""
     dry.open_limit(True).wait(1000).close_limit(True)
-    assert dry.state == "CLOSED", dry.trace()
+    assert dry.state == "OPEN", dry.trace()
+
+
+def test_a_sync_with_both_limit_switches_on_reads_open(dry: Door) -> None:
+    """A sync reads the open switch first, then the close switch."""
+    dry.close_limit(True).open_limit(True)
+    m = dry.mark()
+    dry.open_limit(True).close_limit(True)
+    assert (dry.state, dry.states(m)) == ("OPEN", []), dry.trace()
 
 
 def test_a_stuck_close_switch_does_not_hide_the_door_closing(dry: Door) -> None:

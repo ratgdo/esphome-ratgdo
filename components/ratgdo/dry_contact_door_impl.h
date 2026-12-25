@@ -16,9 +16,10 @@
 
 namespace esphome::ratgdo::dry_contact {
 
-template<typename Host> void DryContactDoor<Host>::set_limit_(bool open, bool state) {
-  ESP_LOGD(TAG, "Set %s limit to %d", LOG_STR_ARG(open ? LOG_STR("open") : LOG_STR("close")), state);
-  limit_read(*this->parent_(), open, state);
+template<typename Host> void DryContactDoor<Host>::set_limit_(DoorState end, bool reached) {
+  ESP_LOGD(TAG, "Set %s limit to %d", LOG_STR_ARG(end == DoorState::OPEN ? LOG_STR("open") : LOG_STR("close")),
+           reached);
+  limit_read(*this->parent_(), end, reached);
 }
 
 template<typename Host> void DryContactDoor<Host>::read_wall_button(uint32_t now) {
@@ -145,7 +146,9 @@ template<typename Host> bool DryContactDoor<Host>::beam_break(uint32_t pulses, u
 
 template<typename Host> void DryContactDoor<Host>::door_action(DoorAction action) {
   auto &door = *this->parent_();
-  if (at_end(door, action)) {
+  const DoorState end = end_shown(door);
+  if ((action == DoorAction::OPEN && end == DoorState::OPEN) ||
+      (action == DoorAction::CLOSE && end == DoorState::CLOSED)) {
     ESP_LOGW(TAG, "The door is already fully %s. Ignoring door action: %s",
              LOG_STR_ARG(action == DoorAction::OPEN ? LOG_STR("open") : LOG_STR("closed")),
              LOG_STR_ARG(DoorAction_to_string(action)));
