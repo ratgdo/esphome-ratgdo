@@ -13,14 +13,13 @@ namespace esphome::ratgdo::secplus2 {
 template<typename Host> bool Secplus2Ttc<Host>::ttc_send_due_(const Command &cmd) {
   switch (cmd.type()) {
     case CommandType::TTC_SET_LIMIT:
-    case CommandType::TTC_ACTION: {
+    case CommandType::TTC_ACTION:
       if (this->ttc_flags_.phase != TtcPhase::LIMIT_QUEUED || !is_ttc_limit_packet(cmd) ||
           this->ttc_limit_allowed_or_warn_()) {
         return true;
       }
       this->end_ttc_request_();
       return false;
-    }
     case CommandType::TTC_STATE:
       // ratgdo's answer: only while still counting
       if (*this->parent_()->ttc_state == TtcState::TTC_ENABLED_COUNTING) {
