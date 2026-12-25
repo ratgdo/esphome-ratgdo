@@ -124,7 +124,7 @@ AGAINST = {"open": "CLOSING", "close": "OPENING"}
 # What a toggle does from a state that does not depend on the opener model or the last travel
 TOGGLE = {"CLOSED": "OPENING", "OPEN": "CLOSING", "OPENING": "STOPPED"}
 GDO_LINES = re.compile(
-    r"Door|door|expired|Sent byte: \[30\]|TOGGLE|Wall panel|emulation|Dropping|sequence|\[[WE]\]"
+    r"Door|door|expired|Sent byte: \[3[0-7]\]|TOGGLE|Wall panel|emulation|Dropping|sequence|\[[WE]\]"
 )
 
 

@@ -340,16 +340,18 @@ other way round for CLOSED, two high pins for neither, and move the discrete out
 ### A restart before ratgdo's setup
 
 Another component can ask for a restart before ratgdo's `setup()` has run. ratgdo's `on_shutdown()` is then called first,
-with nothing set up. Run this for changes to `setup()`, `on_shutdown()` or the pins, on every protocol. It has only been
-seen on an ESP8266 with Security+ 2.0 so far.
+with nothing set up. Run this for changes to `setup()`, `on_shutdown()` or the pins, on every protocol. The
+crash was seen on an ESP8266 with Security+ 1.0 and 2.0.
 
 - Put `factory_reset:` with `resets_required: 3` and `max_delay: 10s` in a package listed ahead of ratgdo's, or give it
-  `setup_priority: 1000`; run both. Added at the end of the board yaml it is set up after ratgdo, and `main` passes.
+  `setup_priority: 1000`; run both. In the main yaml with ratgdo as the package, as the stock configs
+  are laid out, it is set up after ratgdo and `main` does not crash.
 - Reset the board three times through its reset line, each within 10 s of the last boot.
 - A run counts only when the log shows `incremented count to 1`, then `2`, then `Reset count reached, factory resetting`
   before ratgdo's banner (the ASCII art at the start of its `setup()`) in that boot.
 - Expect no crash, and a normal boot after it with the count back at 0. `main` at 643eaab2 crashes in
-  `on_shutdown()` with exception 28, 3 of 3 with each priority, on a pin pointer that is not set yet.
+  `on_shutdown()` with exception 28, on a pin pointer that is not set yet: 3 of 3 with each
+  layout on Security+ 2.0, and 3 of 3 in the package on Security+ 1.0.
 - The reset erases the saved settings: run it last, or calibrate again.
 
 ## Obstruction
