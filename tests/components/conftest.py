@@ -43,6 +43,18 @@ ratgdo:
     mode: INPUT_PULLUP
 """
 
+# After HUB_YAML: dry contact with its two limit switches
+LIMIT_SWITCHES = """\
+  protocol: drycontact
+  dry_contact_open_sensor: open_limit
+  dry_contact_close_sensor: close_limit
+binary_sensor:
+  - platform: template
+    id: open_limit
+  - platform: template
+    id: close_limit
+"""
+
 # The distance sensor, which the vehicle sensors need
 DISTANCE_YAML = """
 i2c:

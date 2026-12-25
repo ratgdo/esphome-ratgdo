@@ -9,18 +9,8 @@ import pytest
 
 from components.ratgdo.sensor import final_validate
 
-from .conftest import HUB_YAML, generate_cpp
+from .conftest import HUB_YAML, LIMIT_SWITCHES, generate_cpp
 
-LIMIT_SWITCHES = """\
-  protocol: drycontact
-  dry_contact_open_sensor: open_limit
-  dry_contact_close_sensor: close_limit
-binary_sensor:
-  - platform: template
-    id: open_limit
-  - platform: template
-    id: close_limit
-"""
 ENCODER_ENTITY = """
 sensor:
   - platform: ratgdo

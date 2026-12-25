@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import HUB_YAML, defines, generate_cpp
+from .conftest import HUB_YAML, LIMIT_SWITCHES, defines, generate_cpp
 
 
 @pytest.mark.parametrize(
@@ -23,5 +23,5 @@ def test_the_line_settings_of_a_serial_protocol(
 
 
 def test_no_line_settings_for_dry_contact(tmp_path: Path) -> None:
-    generate_cpp(tmp_path, HUB_YAML + "  protocol: drycontact\n")
+    generate_cpp(tmp_path, HUB_YAML + LIMIT_SWITCHES)
     assert "RATGDO_UART_BAUD_RATE" not in defines()
