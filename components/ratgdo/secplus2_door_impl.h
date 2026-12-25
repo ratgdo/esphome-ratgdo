@@ -85,7 +85,7 @@ template<typename Host> bool Secplus2Door<Host>::fits_(size_t packets) {
 
 template<typename Host> bool Secplus2Door<Host>::sync_pass_() {
   if (this->door_flags_.sync_probe_unanswered && !this->door_flags_.sync_settled &&
-      short_age(this->host_()->loop_time_(), this->sync_probe_ms_) >= SYNC_ANSWER_WAIT_MS) {
+      this->sync_probe_ms_.age(this->host_()->loop_time_()) >= SYNC_ANSWER_WAIT_MS) {
     // After a crash the saved counter can be behind the opener's, which then ignores us: jump ahead
     // once. An answering opener needs none
     static_assert(MAX_CODES_WITHOUT_FLASH_WRITE == 60, "the log says +60");
@@ -151,8 +151,8 @@ template<typename Host> void Secplus2Door<Host>::line_busy_(uint32_t now) {
   if (!this->door_flags_.line_busy) {
     this->door_flags_.line_busy = true;
     this->door_flags_.collision_logged = false;
-    this->line_busy_since_ms_ = now;
-  } else if (short_age(now, this->line_busy_since_ms_) >= LINE_BUSY_WARN_MS) {
+    this->line_busy_since_ms_.set(now);
+  } else if (this->line_busy_since_ms_.age(now) >= LINE_BUSY_WARN_MS) {
     // The opener is gone: nothing queued is wanted by the time it is back. Not latched: each wait
     // warns again
     static_assert(LINE_BUSY_WARN_MS == 10000, "the log says 10s");
@@ -200,7 +200,7 @@ template<typename Host> bool Secplus2Door<Host>::transmit_queued_(uint32_t now) 
   if (probe && !this->door_flags_.sync_probe_unanswered) {
     // A sync counts as unanswered only once a sync query went out and its answer is overdue
     this->door_flags_.sync_probe_unanswered = true;
-    this->sync_probe_ms_ = now;
+    this->sync_probe_ms_.set(now);
   }
   if (this->door_flags_.release_pending) {
     this->door_flags_.release_pending = false;

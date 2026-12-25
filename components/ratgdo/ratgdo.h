@@ -28,6 +28,7 @@
 #include "observable.h"
 #include "obstruction_input.h"
 #include "ratgdo_state.h"
+#include "short_time.h"
 
 // Each protocol class provides setup_pins, setup, loop, dump_config, on_shutdown, sync, the door actions, the light and
 // lock actions (Security+ only), and the setters for the discrete outputs (set_discrete_*(), dry contact only).
@@ -285,7 +286,7 @@ class RATGDOComponent : public Component,
   // What DoorControl waits for after it sent a STOP (ratgdo_state.h)
   DoorPending door_pending_{DoorPending::NONE};
 #ifdef PROTOCOL_DRYCONTACT
-  uint16_t wall_button_ms_{0};  // when a different wall button read first appeared (here to fill padding)
+  ShortTime wall_button_ms_;  // when a different wall button read first appeared (here to fill padding)
 #endif
   float door_pending_position_{0};
 
