@@ -451,22 +451,25 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
     this->obstruction_state.subscribe(
         [](ObstructionState s) { event("obstruction %s", LOG_STR_ARG(ObstructionState_to_string(s))); });
 #ifdef PROTOCOL_SECPLUSV2
+    host_shown = this;
     // Seconds as published: -1 for unknown
-    auto seconds_or_minus_one = [](uint16_t s) { return s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s); };
+    static constexpr auto seconds_or_minus_one = [](uint16_t s) {
+      return s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s);
+    };
     // The state text sensor, the limit sensor and the select
-    this->ttc_state.subscribe([this](TtcState s) {
+    this->ttc_state.subscribe([](TtcState s) {
       event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
-      this->select_event_(/* always= */ false);
+      host_shown->select_event_(/* always= */ false);
     });
-    this->ttc_limit.subscribe([this, seconds_or_minus_one](uint16_t s) {
+    this->ttc_limit.subscribe([](uint16_t s) {
       event("publish limit %d", seconds_or_minus_one(s));
-      this->select_event_(/* always= */ true);
+      host_shown->select_event_(/* always= */ true);
     });
     // The hub's countdown, and "Auto close at" from the test's clock
-    this->ttc_countdown.subscribe([this, seconds_or_minus_one](uint16_t s) {
+    this->ttc_countdown.subscribe([](uint16_t s) {
       event("publish countdown %d", seconds_or_minus_one(s));
       char text[TTC_CLOSE_AT_TEXT_SIZE];
-      if (ttc_close_at_update(this->close_at_epoch_, s, this->clock_now_(), text)) {
+      if (ttc_close_at_update(host_shown->close_at_epoch_, s, host_shown->clock_now_(), text)) {
         event("publish close_at %s", text[0] == '\0' ? "unknown" : text);
       }
     });
@@ -490,7 +493,8 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
       event("publish select %u", static_cast<unsigned>(ttc_limit_option_seconds(i) / 60));
     }
   }
-  optional<size_t> select_shown_{};  // none until the first publish
+  static inline RATGDOComponent *host_shown{nullptr};  // for the TTC publishers, which are plain functions
+  optional<size_t> select_shown_{};                    // none until the first publish
   uint32_t close_at_epoch_{0};
   // UTC epoch seconds, moving with the test's time; 0 until dc_set_clock()
   uint32_t clock_epoch_{0};
@@ -514,10 +518,6 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
 #ifdef PROTOCOL_SECPLUSV2
   // A CommandQueue on its own, for test_command_queue.py
   secplus2::CommandQueue queue;
-  // In place of HubSecplus2's: each change is an event
-  EventValue<TtcState> ttc_state{TtcState::TTC_UNKNOWN};
-  EventValue<uint16_t> ttc_limit{TTC_SECONDS_UNKNOWN};
-  EventValue<uint16_t> ttc_countdown{TTC_SECONDS_UNKNOWN};
 #endif
   DoorState last_state_event{DoorState::UNKNOWN};
   int door_state_calls{0};
@@ -703,6 +703,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
     received_event("battery", BatteryStateLabels::get_log_str(s));
     HubSecplus2::received(s);
   }
+  // Without the hub's log lines
   void received(TtcLimit l) { this->ttc_limit = l.seconds; }
   void received(TtcCountdown c) { this->ttc_countdown = c.seconds; }
 #endif
