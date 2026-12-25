@@ -296,3 +296,14 @@ def test_a_close_before_the_first_step_of_a_position_move_keeps_its_stop(
     m = dc.mark()
     dc.position(0.5).wait(300).close().wait(200).steps(50, +1, 100)
     assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+
+
+def test_a_door_that_arrived_reading_stopped_is_not_stopped_as_it_leaves(
+    dc: Door,
+) -> None:
+    """The move is over at the end, though its STOP came due before the door was shown moving."""
+    dc.calibrated(at=90).durations(10, 10)
+    m = dc.mark()
+    dc.position(1.0).wait(50).steps(10, 1, 30).wait(1500)
+    dc.steps(12, -1, 100).wait(3000)  # the wall button closes it
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
