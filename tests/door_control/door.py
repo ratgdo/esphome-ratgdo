@@ -93,6 +93,7 @@ SECPLUS1_ONLY = {
     "dc_sp1_emulating",
     "dc_sp1_to_command_type",
     "dc_sp1_lock",
+    "dc_sp1_enqueue",
     "dc_sp1_run",
 }
 SECPLUS2_ONLY = {
@@ -322,6 +323,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp1_start_wall_panel_search": ([h], None),
         "dc_sp1_emulating": ([h], ctypes.c_int),
         "dc_sp1_lock": ([h, ctypes.c_int], None),
+        "dc_sp1_enqueue": ([h, ctypes.c_int], None),
         "dc_sp1_run": ([h, ctypes.c_uint32, ctypes.c_int], None),
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
         "dc_sp2_buffer_status": ([h, ctypes.c_int], None),
@@ -730,6 +732,10 @@ class Door:
         """Security+ 1.0: a lock command as the lock entity sends it: UNLOCK, LOCK or TOGGLE."""
         actions = ("UNLOCK", "LOCK", "TOGGLE")
         return self._call(self.lib.dc_sp1_lock, actions.index(action))
+
+    def enqueue(self, byte: int) -> Door:
+        """Security+ 1.0: a byte put straight into the transmit queue."""
+        return self._call(self.lib.dc_sp1_enqueue, byte)
 
     def run(self, ms: int, *, busy: bool = False) -> Door:
         """Security+ 1.0: ms of Secplus1::loop() with nothing read, which sends the queued bytes

@@ -55,7 +55,6 @@
 #include "secplus1_receive.h"
 #undef USE_ESP8266
 #include "secplus1_transmit.h"
-#include <queue>
 #endif
 #ifdef PROTOCOL_DRYCONTACT
 #include "dry_contact_door.h"
@@ -249,7 +248,7 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
 
   uint32_t last_rx_{0};
   uint32_t last_tx_{0};
-  std::priority_queue<secplus1::TxCommand, std::vector<secplus1::TxCommand>, secplus1::FirstToSend> pending_tx_;
+  secplus1::TxQueue pending_tx_;
 
   // A byte written to the bus
   void transmit_byte_(uint32_t value) {
@@ -1118,6 +1117,10 @@ int dc_sp1_emulating(FakeHost *h) {
 // A lock command, as RATGDOComponent sends it: 0 unlock, 1 lock, 2 toggle
 void dc_sp1_lock(FakeHost *h, int action) {
   h->protocol_.lock_action(static_cast<esphome::ratgdo::LockAction>(action));
+}
+// A byte queued with no command behind it
+void dc_sp1_enqueue(FakeHost *h, int byte) {
+  h->protocol_.enqueue_transmit_(static_cast<esphome::ratgdo::secplus1::CommandType>(byte));
 }
 // ms of Secplus1::loop() with no bytes read: each millisecond it sends the earliest due byte if one
 // may go out, then time moves on. busy: other traffic keeps arriving, so nothing may be sent
