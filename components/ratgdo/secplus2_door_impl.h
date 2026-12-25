@@ -10,6 +10,16 @@
 
 namespace esphome::ratgdo::secplus2 {
 
+// Calls f with the kind, or with each one from REMOTE to ACCESSORY for ALL
+template<typename F> void for_each_paired_kind(PairedDevice kind, F f) {
+  const bool all = kind == PairedDevice::ALL;
+  const auto last = static_cast<unsigned>(all ? PairedDevice::ACCESSORY : kind);
+  auto k = static_cast<unsigned>(all ? PairedDevice::REMOTE : kind);
+  do {
+    f(static_cast<PairedDevice>(k));
+  } while (k++ < last);
+}
+
 template<typename Host> void Secplus2Door<Host>::door_action(DoorAction action) {
   if (action == DoorAction::UNKNOWN) {
     return;
@@ -37,7 +47,10 @@ template<typename Host> void Secplus2Door<Host>::query_paired_(PairedDevice kind
 }
 
 template<typename Host> void Secplus2Door<Host>::query_paired_devices(PairedDevice kind) {
-  for_paired_kinds(kind, kind, [this](PairedDevice k) { this->query_paired_(k); });
+  if (kind == PairedDevice::ALL) {
+    this->query_paired_(kind);  // the total
+  }
+  for_each_paired_kind(kind, [this](PairedDevice k) { this->query_paired_(k); });
 }
 
 // Wipes paired devices from the opener's memory, then reads back the status and the counts
@@ -49,10 +62,8 @@ template<typename Host> void Secplus2Door<Host>::clear_paired_devices(PairedDevi
     return;
   }
   ESP_LOGW(TAG, "Clear paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
-  // The opener has no clear for all of them: one clear per kind, from REMOTE. The query starts at
-  // ALL, the total
-  for_paired_kinds(kind == PairedDevice::ALL ? PairedDevice::REMOTE : kind, kind,
-                   [this](PairedDevice k) { this->queue_command_(clear_paired_command(k)); });
+  // The opener has no clear for all of them: one clear per kind
+  for_each_paired_kind(kind, [this](PairedDevice k) { this->queue_command_(clear_paired_command(k)); });
   this->query_status();
   this->query_paired_devices(kind);
 }

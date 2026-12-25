@@ -754,13 +754,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   }
   void received(TtcLimit l) { this->ttc_limit = l.seconds; }
   void received(TtcCountdown c) { this->ttc_countdown = c.seconds; }
-  void received(PairedDeviceCount pdc) {
-    for_each_paired_count(*this, [&pdc](PairedDevice kind, auto &count) {
-      if (kind == pdc.kind) {
-        count = pdc.count;
-      }
-    });
-  }
+  void received(PairedDeviceCount pdc) { store_paired_count(*this, pdc); }
 #endif
 
   // RATGDOComponent helpers DoorControl calls

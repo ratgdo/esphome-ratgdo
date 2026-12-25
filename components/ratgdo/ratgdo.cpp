@@ -178,11 +178,7 @@ void RATGDOComponent::received(const Openings openings) {
 void RATGDOComponent::received(const PairedDeviceCount pdc) {
   ESP_LOGD(TAG, "Paired device count, kind=%s count=%d", LOG_STR_ARG(PairedDevice_to_string(pdc.kind)), pdc.count);
 
-  for_each_paired_count(*this, [&pdc](PairedDevice kind, auto &count) {
-    if (kind == pdc.kind) {
-      count = pdc.count;
-    }
-  });
+  store_paired_count(*this, pdc);
 }
 
 // The TTC state sensor follows the opener's TTC_STATE broadcasts

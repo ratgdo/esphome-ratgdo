@@ -25,6 +25,10 @@ from .door import (
 )
 
 
+def paired_query(kind: int) -> str:
+    return f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0"
+
+
 def test_status_packet_sets_every_state(sp2: Door) -> None:
     m = sp2.mark()
     sp2.sp2_status("CLOSED", light=True, lock=True, learn=True)
@@ -349,7 +353,7 @@ def test_sync_queues_every_missing_query(sp2: Door) -> None:
         f"1000 {STATUS_QUERY_PACKET} code=0",
         "1150 GET_OPENINGS nibble=0 byte1=0 byte2=0 code=1",
         *(
-            f"{1300 + 150 * kind} GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0 code={kind + 2}"
+            f"{1300 + 150 * kind} {paired_query(kind)} code={kind + 2}"
             for kind in range(5)
         ),
     ]
@@ -364,7 +368,7 @@ def test_sync_retry_does_not_duplicate_queued_queries(sp2: Door) -> None:
     assert sp2.transmits(m, codes=False) == [
         STATUS_QUERY_PACKET,
         "GET_OPENINGS nibble=0 byte1=0 byte2=0",
-        *(f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0" for kind in range(5)),
+        *(paired_query(kind) for kind in range(5)),
     ]
 
 
@@ -376,7 +380,7 @@ def test_sync_asks_for_paired_devices_while_openings_reads_zero(sp2: Door) -> No
     sp2.wait(1000)
     assert sp2.transmits(m, codes=False) == [
         "GET_OPENINGS nibble=0 byte1=0 byte2=0",
-        *(f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0" for kind in range(5)),
+        *(paired_query(kind) for kind in range(5)),
     ]
 
 
@@ -395,9 +399,7 @@ def test_sync_asks_only_for_the_paired_count_still_unknown(
     m = sp2.mark()
     assert sp2.sync_pass()
     sp2.wait(1000)
-    assert sp2.transmits(m, codes=False) == [
-        f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0"
-    ]
+    assert sp2.transmits(m, codes=False) == [paired_query(kind)]
 
 
 def test_sync_the_opener_answers_keeps_the_rolling_code(sp2: Door) -> None:
@@ -525,7 +527,7 @@ def test_clear_all_paired_devices_sends_everything_spaced(sp2: Door) -> None:
         ),
         f"1600 {STATUS_QUERY_PACKET} code=4",
         *(
-            f"{1750 + 150 * kind} GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0 code={kind + 5}"
+            f"{1750 + 150 * kind} {paired_query(kind)} code={kind + 5}"
             for kind in range(5)
         ),
     ]
@@ -538,7 +540,7 @@ def test_clear_one_kind_of_paired_devices(sp2: Door, kind: int) -> None:
     assert sp2.transmits(m, codes=False) == [
         f"CLEAR_PAIRED_DEVICES nibble={kind - 1} byte1=0 byte2=0",
         STATUS_QUERY_PACKET,
-        f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0",
+        paired_query(kind),
     ]
 
 
@@ -609,7 +611,7 @@ def test_clear_all_with_a_door_command_queued_drops_nothing(sp2: Door) -> None:
         release_packet(OPEN),
         *(f"CLEAR_PAIRED_DEVICES nibble={i} byte1=0 byte2=0" for i in range(4)),
         STATUS_QUERY_PACKET,
-        *(f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0" for kind in range(5)),
+        *(paired_query(kind) for kind in range(5)),
     ]
 
 

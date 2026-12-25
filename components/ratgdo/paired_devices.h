@@ -3,12 +3,10 @@
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 
-#include <cstdint>
-
 namespace esphome::ratgdo {
 
 // Calls f(kind, count) for each kind of paired device, with the hub's value that holds its count.
-// Inlined: a copy for each type of value takes more flash
+// Inlined into its caller, to save flash
 template<typename Hub, typename F> inline void ESPHOME_ALWAYS_INLINE for_each_paired_count(Hub &hub, F f) {
   f(PairedDevice::ALL, hub.paired_total);
   f(PairedDevice::REMOTE, hub.paired_remotes);
@@ -17,12 +15,14 @@ template<typename Hub, typename F> inline void ESPHOME_ALWAYS_INLINE for_each_pa
   f(PairedDevice::ACCESSORY, hub.paired_accessories);
 }
 
-// Calls f with each kind from first to the one named, or to the last kind for ALL
-template<typename F> void for_paired_kinds(PairedDevice first, PairedDevice named, F f) {
-  const PairedDevice last = named == PairedDevice::ALL ? PairedDevice::ACCESSORY : named;
-  for (unsigned kind = static_cast<unsigned>(first); kind <= static_cast<unsigned>(last); kind++) {
-    f(static_cast<PairedDevice>(kind));
-  }
+// Stores a reported count in the hub's value for its kind; an unknown kind is ignored.
+// Inlined into its caller, to save flash
+template<typename Hub> inline void ESPHOME_ALWAYS_INLINE store_paired_count(Hub &hub, PairedDeviceCount pdc) {
+  for_each_paired_count(hub, [&pdc](PairedDevice kind, auto &count) {
+    if (kind == pdc.kind) {
+      count = pdc.count;
+    }
+  });
 }
 
 }  // namespace esphome::ratgdo
