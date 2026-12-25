@@ -23,10 +23,9 @@ CONFIG_SCHEMA = (
 )
 
 
-def final_validate(config: ConfigType) -> ConfigType:
+def final_validate(config: ConfigType) -> None:
     if config[CONF_TYPE] == "reset_encoder_calibration":
         validate_hub_has_encoder(config, "reset_encoder_calibration button")
-    return config
 
 
 FINAL_VALIDATE_SCHEMA = final_validate

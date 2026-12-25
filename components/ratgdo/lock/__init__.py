@@ -25,17 +25,14 @@ LOCK_PUBLISHER = ObservingPublisher(
 publish_lock_state = ratgdo_ns.publish_lock_state
 
 
-CONFIG_SCHEMA = cv.All(
-    lock.lock_schema(RATGDOLock).extend(RATGDO_CLIENT_SCHMEA),
-    single_entity_validator("lock"),
-)
+CONFIG_SCHEMA = lock.lock_schema(RATGDOLock).extend(RATGDO_CLIENT_SCHMEA)
 
 
 def final_validate(config: ConfigType) -> None:
     validate_hub_is_secplus(config, "lock")
 
 
-FINAL_VALIDATE_SCHEMA = final_validate
+FINAL_VALIDATE_SCHEMA = cv.All(single_entity_validator("lock"), final_validate)
 
 
 async def to_code(config):

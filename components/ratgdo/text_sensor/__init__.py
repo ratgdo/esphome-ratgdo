@@ -50,25 +50,22 @@ def FILTER_SOURCE_FILES() -> list[str]:
     return ["ratgdo_text_sensor.cpp", "ttc_close_at.cpp"]
 
 
-CONFIG_SCHEMA = cv.All(
-    cv.typed_schema(
-        {
-            "ttc_state": text_sensor.text_sensor_schema(
-                entity_category=ENTITY_CATEGORY_DIAGNOSTIC
-            ).extend(RATGDO_CLIENT_SCHMEA),
-            CONF_BATTERY_STATE: text_sensor.text_sensor_schema(
-                entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
-                icon="mdi:home-battery-outline",
-            ).extend(RATGDO_CLIENT_SCHMEA),
-            CONF_TTC_CLOSE_AT: text_sensor.text_sensor_schema(
-                device_class=DEVICE_CLASS_TIMESTAMP,
-                icon="mdi:timer-sand",
-            ).extend(RATGDO_CLIENT_SCHMEA),
-        },
-        key=CONF_TYPE,
-        lower=True,
-    ),
-    unique_type_validator("text_sensor", "text_sensor"),
+CONFIG_SCHEMA = cv.typed_schema(
+    {
+        "ttc_state": text_sensor.text_sensor_schema(
+            entity_category=ENTITY_CATEGORY_DIAGNOSTIC
+        ).extend(RATGDO_CLIENT_SCHMEA),
+        CONF_BATTERY_STATE: text_sensor.text_sensor_schema(
+            entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+            icon="mdi:home-battery-outline",
+        ).extend(RATGDO_CLIENT_SCHMEA),
+        CONF_TTC_CLOSE_AT: text_sensor.text_sensor_schema(
+            device_class=DEVICE_CLASS_TIMESTAMP,
+            icon="mdi:timer-sand",
+        ).extend(RATGDO_CLIENT_SCHMEA),
+    },
+    key=CONF_TYPE,
+    lower=True,
 )
 
 
@@ -76,7 +73,7 @@ def final_validate(config: ConfigType) -> None:
     validate_hub_is_secplusv2(config, f"{config[CONF_TYPE]} text sensor")
 
 
-FINAL_VALIDATE_SCHEMA = final_validate
+FINAL_VALIDATE_SCHEMA = cv.All(unique_type_validator("text_sensor"), final_validate)
 
 
 async def to_code(config: ConfigType) -> None:

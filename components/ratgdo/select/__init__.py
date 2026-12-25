@@ -3,6 +3,7 @@ import esphome.codegen as cg
 from esphome.components import select
 import esphome.config_validation as cv
 from esphome.const import (
+    CONF_DISTANCE,
     CONF_LOG_LEVEL,
     CONF_TYPE,
     ENTITY_CATEGORY_CONFIG,
@@ -20,7 +21,6 @@ from .. import (
     TTC_STATE_PUBLISHER,
     add_entity_dump,
     configured_types,
-    is_distance_enabled,
     ratgdo_ns,
     unique_type_validator,
     validate_hub_is_secplusv2,
@@ -47,28 +47,27 @@ def FILTER_SOURCE_FILES() -> list[str]:
 
 def get_log_level_options() -> list[str]:
     """Return log level options; the distance tier only when a ratgdo distance sensor is configured."""
-    return LOG_LEVEL_OPTIONS if is_distance_enabled() else LOG_LEVEL_OPTIONS[:2]
+    if CONF_DISTANCE in configured_types("sensor"):
+        return LOG_LEVEL_OPTIONS
+    return LOG_LEVEL_OPTIONS[:2]
 
 
-CONFIG_SCHEMA = cv.All(
-    cv.typed_schema(
-        {
-            CONF_LOG_LEVEL: select.select_schema(
-                select.ApplySelect,
-                entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
-                icon=ICON_BUG,
-            ),
-            CONF_TTC_LIMIT: select.select_schema(
-                select.ApplySelect,
-                entity_category=ENTITY_CATEGORY_CONFIG,
-                icon="mdi:timer-cog-outline",
-            ).extend(RATGDO_CLIENT_SCHMEA),
-        },
-        key=CONF_TYPE,
-        default_type=CONF_LOG_LEVEL,
-        lower=True,
-    ),
-    unique_type_validator("select", "select"),
+CONFIG_SCHEMA = cv.typed_schema(
+    {
+        CONF_LOG_LEVEL: select.select_schema(
+            select.ApplySelect,
+            entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+            icon=ICON_BUG,
+        ),
+        CONF_TTC_LIMIT: select.select_schema(
+            select.ApplySelect,
+            entity_category=ENTITY_CATEGORY_CONFIG,
+            icon="mdi:timer-cog-outline",
+        ).extend(RATGDO_CLIENT_SCHMEA),
+    },
+    key=CONF_TYPE,
+    default_type=CONF_LOG_LEVEL,
+    lower=True,
 )
 
 
@@ -77,7 +76,7 @@ def final_validate(config: ConfigType) -> None:
         validate_hub_is_secplusv2(config, "ttc_limit select")
 
 
-FINAL_VALIDATE_SCHEMA = final_validate
+FINAL_VALIDATE_SCHEMA = cv.All(unique_type_validator("select"), final_validate)
 
 
 async def to_code(config: ConfigType) -> None:

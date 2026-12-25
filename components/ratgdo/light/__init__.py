@@ -26,7 +26,7 @@ LIGHT_PUBLISHER = ObservingPublisher(
 )
 
 
-CONFIG_SCHEMA = cv.All(
+CONFIG_SCHEMA = (
     # On/off only, so ESPHome can leave out the color mode and transition code
     light.light_schema(RATGDOLightOutput, light.LightType.BINARY)
     .extend(RATGDO_CLIENT_SCHMEA)
@@ -37,8 +37,7 @@ CONFIG_SCHEMA = cv.All(
                 "The ratgdo light does not support effects"
             ),
         }
-    ),
-    single_entity_validator("light"),
+    )
 )
 
 
@@ -46,7 +45,7 @@ def final_validate(config: ConfigType) -> None:
     validate_hub_is_secplus(config, "light")
 
 
-FINAL_VALIDATE_SCHEMA = final_validate
+FINAL_VALIDATE_SCHEMA = cv.All(single_entity_validator("light"), final_validate)
 
 
 async def to_code(config):
