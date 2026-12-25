@@ -295,7 +295,9 @@ an event. A new call goes into both versions, with a test for each in
 encoder code either: its members are in `HubEncoder`
 (`hub_encoder.h`), and its `setup()` and `loop()` call `DoorEncoder`.
 In the same way, code for the vehicle sensors goes in `HubVehicle`
-(`hub_vehicle.{h,cpp}`), not in the hub.
+(`hub_vehicle.{h,cpp}`), not in the hub. A value only Security+ 2.0
+reports, its publisher and its `received()` go in `HubSecplus2`
+(`hub_secplus2.{h,cpp}`).
 
 The protocols follow the same pattern: where one behaves differently with
 an encoder, that is in a class with a version for each board
