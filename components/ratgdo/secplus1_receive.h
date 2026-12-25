@@ -22,11 +22,10 @@ static constexpr uint32_t PARTIAL_PACKET_TIMEOUT_MS = 100;
 template<typename Host> class Secplus1Receive {
  protected:
   optional<RxCommand> read_command_();
-  void wait_for_packet_();  // no packet is being read: the next byte can start one
   // rx_packet_ is complete: decodes it, ready for the next one
   optional<RxCommand> end_rx_packet_();
   // These bytes come with no second byte; it is stored as 0
-  static inline bool ESPHOME_ALWAYS_INLINE is_one_byte_packet(uint8_t byte) {
+  static bool is_one_byte_packet(uint8_t byte) {
     return byte == static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS_0x37) ||
            (byte >= static_cast<uint8_t>(CommandType::TOGGLE_DOOR_PRESS) &&
             byte <= static_cast<uint8_t>(CommandType::TOGGLE_LOCK_RELEASE));

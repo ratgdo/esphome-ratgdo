@@ -14,10 +14,8 @@
 
 namespace esphome::ratgdo::secplus1 {
 
-template<typename Host> void Secplus1Receive<Host>::wait_for_packet_() { this->host_()->flags_.rx_reading_msg = false; }
-
 template<typename Host> optional<RxCommand> Secplus1Receive<Host>::end_rx_packet_() {
-  this->wait_for_packet_();
+  this->host_()->flags_.rx_reading_msg = false;
   this->host_()->print_rx_packet_(this->host_()->rx_packet_);
   return this->host_()->decode_packet_(this->host_()->rx_packet_);
 }
@@ -58,7 +56,7 @@ template<typename Host> optional<RxCommand> Secplus1Receive<Host>::read_command_
     // discard the partial packet so we can read the following packet correctly
     char hex[format_hex_pretty_size(1)];
     ESP_LOGW(TAG, "Discard incomplete packet: [%s ...]", format_hex_pretty_to(hex, &host->rx_packet_[0], 1));
-    this->wait_for_packet_();
+    host->flags_.rx_reading_msg = false;
   }
 
   return {};
