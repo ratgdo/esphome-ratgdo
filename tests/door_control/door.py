@@ -1428,3 +1428,12 @@ def known_bug(reason: str) -> pytest.MarkDecorator:
     raises: a harness error (a missing symbol, a renamed state) must not count as the bug.
     """
     return pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)
+
+
+# Without a beam sensor a Close goes out as a TOGGLE
+BEAM_SENSOR_OR_NONE = pytest.mark.parametrize(
+    "fit", [lambda d: d, Door.obstruction_sensor], ids=["no beam sensor", "beam sensor"]
+)
+
+# The known bug of the tests that use it
+HELD_CLOSE_SENT = "A held back Close is pressed on a door that closes or has closed"
