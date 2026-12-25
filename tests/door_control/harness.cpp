@@ -697,15 +697,12 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   using HubSecplus2::received;
   void received(TtcState s) {
     received_event("ttc", TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN));
-    this->ttc_state = s;
+    HubSecplus2::received(s);
   }
   void received(BatteryState s) {
     received_event("battery", BatteryStateLabels::get_log_str(s));
     HubSecplus2::received(s);
   }
-  // Without the hub's log lines
-  void received(TtcLimit l) { this->ttc_limit = l.seconds; }
-  void received(TtcCountdown c) { this->ttc_countdown = c.seconds; }
 #endif
 
   // RATGDOComponent helpers DoorControl calls
