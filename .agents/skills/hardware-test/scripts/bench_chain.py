@@ -210,11 +210,12 @@ def check_board(args: argparse.Namespace, log: Path) -> None:
     The right board stays in its bootloader, so the image on it does not run once more."""
     port = args.port
     log.unlink(missing_ok=True)
+    args.in_bootloader = True  # also when the read fails or is stopped half way
     call(esptool(port, "--after", "no-reset", "read-mac"), log, 60, "MAC")
     found = re.findall(r"mac:\s+(\S+)", log.read_text(errors="replace").lower())
-    args.in_bootloader = args.mac.lower() in found
-    if not args.in_bootloader:
+    if args.mac.lower() not in found:
         restart_board(port, log)
+        args.in_bootloader = False
         raise RuntimeError(
             f"wrong board on {port}: it has {', '.join(set(found)) or 'none'}, not {args.mac}"
         )
@@ -264,10 +265,10 @@ def run(args: argparse.Namespace) -> list[str]:
     labels = []
     with locked(LOCKS / f"bench-{port.name}.lock", wait=False):
         try:
-            check_board(args, board_log)
-        except RuntimeError as err:
-            raise SystemExit(f"{err}; nothing was done") from None
-        try:
+            try:
+                check_board(args, board_log)
+            except RuntimeError as err:
+                raise SystemExit(f"{err}; nothing was done") from None
             for erase, name, seconds in steps:
                 # An image's second step keeps the first one's files: NAME-2
                 label, n = name, 1
@@ -282,7 +283,7 @@ def run(args: argparse.Namespace) -> list[str]:
                     say(f"step {label} FAILED: {err}")
                     failed.append(label)
         finally:
-            # A check left the board there, and no flash followed
+            # A check may have left the board there, and no flash followed
             if args.in_bootloader:
                 restart_board(args.port, board_log)
     return failed

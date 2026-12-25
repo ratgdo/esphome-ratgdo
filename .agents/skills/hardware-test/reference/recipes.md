@@ -799,7 +799,7 @@ back from the fake's id 20 ms later), as the real opener passes it on.
 
 What ratgdo's output does before its first packet, for changes to pin setup, the UART or `on_shutdown()`.
 A HIGH TX pulls the opener's line low. Record the edges with `templates/line_recorder.yaml` on a spare ESP32; only
-pulses under about 2 µs, or widths that must be exact to less than 0.1 ms on every edge, need MCPWM capture instead.
+pulses under about 5 µs, or widths that must be exact to less than 0.1 ms on every edge, need MCPWM capture instead.
 
 - **Capture every case with a weak pull-up and again with a weak pull-down on TX.** A level that ignores
   the pull is driven; one that follows it is floating. With one pull a floating pin looks like a driven

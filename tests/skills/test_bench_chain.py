@@ -193,6 +193,28 @@ def test_a_board_that_does_not_answer_ends_the_chain(bench, monkeypatch):
     assert "MAC failed" in str(code) and flashed(bench) == []
 
 
+def test_a_mac_read_that_ends_half_way_restarts_the_board(bench, monkeypatch):
+    calls = []
+    failure = SystemExit(143)
+
+    def half_way(command, log, timeout, what):
+        if what == "MAC" and len(calls) == fails_at:
+            raise failure
+        calls.append(what)
+        if what == "MAC":
+            log.write_text(f"MAC: {MAC}")
+
+    monkeypatch.setattr(chain, "call", half_way)
+    monkeypatch.setattr(chain, "wait_for_image", lambda *_: {"image": "", "built": ""})
+    fails_at = 0  # the first check is stopped
+    bench.chain("image:1")
+    assert calls == ["restart"]
+    calls.clear()
+    fails_at, failure = 1, RuntimeError("MAC failed")  # a step's own check fails
+    bench.chain("image:1")
+    assert calls == ["MAC", "restart"]
+
+
 def test_a_missing_port_ends_the_chain(bench):
     (bench.path / "port").unlink()
     assert "no such port" in str(bench.chain("image:1")[0])
