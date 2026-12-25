@@ -290,11 +290,11 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
 
   // Largest first, so no padding is left between them
   uint32_t last_tx_ms_{0};
-  uint32_t sync_probe_ms_{0};
-  uint32_t line_busy_since_ms_{0};
   uint32_t press_code_{0};  // the last press's rolling code, which its release keeps
   CommandQueue queue_;
   DoorFlags door_flags_{};
+  uint16_t sync_probe_ms_{0};
+  uint16_t line_busy_since_ms_{0};
 };
 
 }  // namespace esphome::ratgdo::secplus2
