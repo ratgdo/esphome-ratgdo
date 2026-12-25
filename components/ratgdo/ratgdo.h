@@ -275,7 +275,7 @@ class RATGDOComponent : public Component,
     bool wall_button_held_over : 1;  // no released read since ratgdo's own press: a wall button
                                      // held through it gave the opener no press of its own
 #endif
-  } flags_{0};
+  } flags_{};
 
   // What DoorControl waits for after it sent a STOP (ratgdo_state.h)
   DoorPending door_pending_{DoorPending::NONE};
