@@ -1283,6 +1283,14 @@ def test_obstruction_read_after_the_release_still_calls_off_a_waiting_stop(
     assert dry.states(m) == ["CLOSING", "OPENING", "OPEN"], dry.trace(m)
 
 
+def test_a_limit_switch_says_nothing_with_an_encoder(dc: Door) -> None:
+    """The config allows none there: the encoder shows the door."""
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close_limit(True)
+    assert dc.states(m) == [], dc.trace(m)
+
+
 def test_a_close_switch_that_turns_on_at_the_open_end_is_ignored(dry: Door) -> None:
     """Both switches on: one is stuck. The door reads OPEN, as a press at CLOSED would go out with
     the beam blocked too, and could close the door."""
