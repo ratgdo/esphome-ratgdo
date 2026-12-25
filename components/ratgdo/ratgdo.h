@@ -243,9 +243,8 @@ class RATGDOComponent : public Component,
     this->clear_paired_devices(device);
   }
 #else
-  // Only Security+ 2.0 sends these. The hub calls query_status() on every protocol, users' lambdas both
-  // queries (#384), and Security+ 1.0 accepts the query_status button and the client_id and
-  // rolling_code_counter numbers
+  // Only Security+ 2.0 sends these. Users' lambdas call both queries on every protocol (#384), and
+  // Security+ 1.0 accepts the query_status button and the client_id and rolling_code_counter numbers
   void query_status() {}
   void query_openings() {}
   void set_rolling_code_counter(uint32_t counter) {}
@@ -272,21 +271,10 @@ class RATGDOComponent : public Component,
   struct {
     uint8_t obstruction_sensor_detected : 1;
     uint8_t move_to_position : 1;  // door_pending_position_'s move waits to go out (door_sent_())
-#ifdef PROTOCOL_SECPLUSV2
-    uint8_t status_read_armed : 1;  // Secplus2Door::read_status_unless_at()'s read is still to come
-#endif
-#ifdef PROTOCOL_DRYCONTACT
-    uint8_t wall_button_pending : 1;    // a read different from button_state is being debounced
-    uint8_t wall_button_held_over : 1;  // no released read since ratgdo's own press: a wall button
-                                        // held through it gave the opener no press of its own
-#endif
   } flags_{0};
 
   // What DoorControl waits for after it sent a STOP (ratgdo_state.h)
   DoorPending door_pending_{DoorPending::NONE};
-#ifdef PROTOCOL_DRYCONTACT
-  uint16_t wall_button_ms_{0};  // when a different wall button read first appeared (here to fill padding)
-#endif
   float door_pending_position_{0};
 
   // The protocol the build selected, then pointers (4-byte aligned)

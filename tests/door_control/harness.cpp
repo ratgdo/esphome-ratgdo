@@ -536,9 +536,9 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   float door_start_position{DOOR_POSITION_UNKNOWN};
   SingleObservable<MotorState> motor_state{MotorState::UNKNOWN};
   SingleObservable<ButtonState> button_state{ButtonState::UNKNOWN};
+  SingleObservable<LightState> light_state{LightState::UNKNOWN};
   DoorPending door_pending_{DoorPending::NONE};
 #ifdef PROTOCOL_DRYCONTACT
-  uint16_t wall_button_ms_{0};
   // The receive pin on the control line, read by read_wall_button()
   esphome::InternalGPIOPin control_line_{};
   esphome::InternalGPIOPin *input_gdo_pin_{&control_line_};
@@ -552,13 +552,6 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   struct {
     uint8_t obstruction_sensor_detected : 1;
     uint8_t move_to_position : 1;
-#ifdef PROTOCOL_SECPLUSV2
-    uint8_t status_read_armed : 1;
-#endif
-#ifdef PROTOCOL_DRYCONTACT
-    uint8_t wall_button_pending : 1;
-    uint8_t wall_button_held_over : 1;
-#endif
   } flags_{0};
 
 #ifdef RATGDO_USE_ENCODER
@@ -680,7 +673,10 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
 
   // The other states a Security+ 2.0 STATUS packet carries
   using DoorControl<FakeHost>::received;
-  void received(LightState s) { event("received light %s", LOG_STR_ARG(LightState_to_string(s))); }
+  void received(LightState s) {
+    event("received light %s", LOG_STR_ARG(LightState_to_string(s)));
+    this->light_state = s;
+  }
   void received(LockState s) { event("received lock %s", LOG_STR_ARG(LockState_to_string(s))); }
   // A "received" event as well, before DoorControl handles it
   void received(ObstructionState s) {

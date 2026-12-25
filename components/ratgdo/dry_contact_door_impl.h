@@ -4,9 +4,9 @@
 // RATGDO_DRY_CONTACT_DOOR_IMPL and includes this once; the guard keeps it out of the main.cpp
 // ESPHome generates, which includes every header in the component. The including file supplies TAG
 // and the ESP_LOG macros. Host supplies ratgdo_ (door_state, received(),
-// door_command_removed(), set_timeout(), and for the wall button button_state, log_ignored_(),
-// input_gdo_pin_, flags_.wall_button_pending, flags_.wall_button_held_over and wall_button_ms_, and
-// for the presses output_gdo_pin_), discrete_open_pin_ and discrete_close_pin_ (digital_write()).
+// door_command_removed(), set_timeout(), and for the wall button button_state, log_ignored_() and
+// input_gdo_pin_, and for the presses output_gdo_pin_), discrete_open_pin_ and discrete_close_pin_
+// (digital_write()).
 
 #ifdef RATGDO_DRY_CONTACT_DOOR_IMPL
 
@@ -23,30 +23,14 @@ template<typename Host> void DryContactDoor<Host>::read_wall_button(uint32_t now
 
   auto *parent = this->parent_();
   // The receive transistor inverts the control line: high while a button shorts it.
-  // A line with no voltage, as with nothing wired to it, reads high too: no press counts until the
-  // line was idle once (button_state no longer UNKNOWN).
   // received() stores button_state at once; only the entity's publishing is deferred.
   const ButtonState state = parent->input_gdo_pin_->digital_read() ? ButtonState::PRESSED : ButtonState::RELEASED;
-  if (state == ButtonState::RELEASED) {
-    parent->flags_.wall_button_held_over = false;
-  }
-  const ButtonState reported = *parent->button_state;
-  if (state == reported || (state == ButtonState::PRESSED && reported == ButtonState::UNKNOWN)) {
-    parent->flags_.wall_button_pending = false;
+  if (!this->wall_button_.read(state, *parent->button_state, now)) {
     return;
   }
-
-  if (!parent->flags_.wall_button_pending) {
-    parent->flags_.wall_button_pending = true;
-    parent->wall_button_ms_ = static_cast<uint16_t>(now);
-    return;
-  }
-  if (static_cast<uint16_t>(now - parent->wall_button_ms_) >= WALL_BUTTON_DEBOUNCE_MS) {
-    parent->flags_.wall_button_pending = false;
-    parent->received(state);
-    if (state == ButtonState::PRESSED && !parent->flags_.wall_button_held_over) {
-      wall_button_pressed(*parent);
-    }
+  parent->received(state);
+  if (state == ButtonState::PRESSED && !this->wall_button_.held_over()) {
+    wall_button_pressed(*parent);
   }
 }
 
@@ -106,8 +90,7 @@ template<typename Host> DoorAction DryContactDoor<Host>::cancel_queued_door_comm
 
 template<typename Host> void DryContactDoor<Host>::press_(DoorAction action) {
   this->pressed_ = action;
-  this->parent_()->flags_.wall_button_pending = false;  // start a fresh debounce after our press
-  this->parent_()->flags_.wall_button_held_over = true;
+  this->wall_button_.own_press();
   this->write_outputs_(action, true);
   door_press_out(*this->parent_(), action);
   this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_MS, [this] {
