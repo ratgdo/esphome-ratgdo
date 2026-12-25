@@ -16,7 +16,7 @@ ratgdo:
   protocol: drycontact
   output_gdo_pin: 1
   input_gdo_pin: 2
-  input_obst_pin: 3
+  input_obst_pin: none
   dry_contact_open_sensor: open_limit
   dry_contact_close_sensor: close_limit
 cover:
@@ -24,6 +24,7 @@ cover:
 binary_sensor:
   - {platform: gpio, id: open_limit, pin: 4, trigger_on_initial_state: true}
   - {platform: gpio, id: close_limit, pin: 5, trigger_on_initial_state: true}
+  - {platform: ratgdo, type: obstruction, name: Obstruction}
 """
 
 
@@ -54,3 +55,10 @@ def test_a_limit_switch_wins_over_the_saved_position(
         board = Board(firmware).wait(2000)
         firmware.fw_set_pin(CLOSED_PIN, 0)
         assert board.wait(100).shown("Door") == 0
+
+
+def test_a_board_without_an_obstruction_pin_never_shows_the_beam_blocked(
+    library: Path, tmp_path: Path
+) -> None:
+    with boot(library, tmp_path) as firmware:
+        assert Board(firmware).wait(10_000).shown("Obstruction") == 0

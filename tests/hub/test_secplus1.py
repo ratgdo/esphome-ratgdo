@@ -225,3 +225,9 @@ def test_ratgdo_asks_for_the_door_next_to_a_0x37_panel(opener: Opener) -> None:
     assert opener.firmware.door_state() == CLOSED
     # Every 10 s while the door is still
     assert opener.sent == bytes([POLL_DOOR] * 3)
+
+
+def test_the_line_is_released_for_a_restart(emulating: Opener) -> None:
+    assert not emulating.firmware.fw_line_released()
+    emulating.firmware.fw_shut_down()
+    assert emulating.firmware.fw_line_released()
