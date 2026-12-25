@@ -303,6 +303,13 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   DoorAction stop_waiting_();  // returns it, or UNKNOWN for none
   // A QUERY_DOOR_STATUS response from the opener
   void door_status_received_(uint8_t resp);
+  // The door state reported differs from the last report's, confirmed or not
+  inline void ESPHOME_ALWAYS_INLINE door_state_changed_(DoorState door_state);
+  // The door state reported is confirmed, changed or not
+  inline void ESPHOME_ALWAYS_INLINE door_state_confirmed_(DoorState door_state);
+  // In a move to a position the door is confirmed to move; before: the state confirmed last. After received(),
+  // which can end the move's timer: this may start it again
+  inline void ESPHOME_ALWAYS_INLINE position_move_reported_(DoorState door_state, DoorState before);
   // A command read from the bus, sent by the opener or the wall panel
   void handle_command_(const RxCommand &cmd);
   void wall_panel_emulation_(size_t index = 0);
@@ -313,6 +320,8 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // presses have settled. The first one after them is published as is, then two polls confirm again
   template<typename T> void button_status_(ButtonPresses &presses, T reported, T &maybe, T &state);
 
+  // A poll with 0x37: notes that kind of panel; unless emulating, sends a lock press or asks for the status
+  inline void ESPHOME_ALWAYS_INLINE poll_0x37_heard_();
   void panel_poll_heard_();
   // There is a wall panel: ratgdo does not emulate one until it restarts
   void panel_seen_();
