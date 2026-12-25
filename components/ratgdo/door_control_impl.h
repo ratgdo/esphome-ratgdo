@@ -5,10 +5,9 @@
 // define this file is empty.
 //
 // Besides Host, the code uses these names from outside it, which a unit test has to supply:
-// TAG, the scheduler_ids timeouts, ESP_LOG*, LOG_STR_ARG, DoorState_to_string, DoorAction_to_string,
-// ObstructionState_to_string,
-// millis(), clamp() and round(). Through Host it also calls ESPHome-shaped members:
-// set_timeout(), cancel_timeout(), set_interval(), cancel_interval() and obstruction_state.
+// TAG, the scheduler_ids timeouts, ESP_LOG*, LOG_STR, LOG_STR_ARG, log_state(), DoorState_to_string,
+// DoorAction_to_string, ObstructionState_to_string, millis(), clamp() and round(). Through Host it also calls
+// ESPHome-shaped members: set_timeout(), cancel_timeout(), set_interval(), cancel_interval() and obstruction_state.
 //
 // Only RATGDO_USE_CLOSING_DELAY selects code here. What a protocol does differently is a hook in its
 // door header (DoorProtocolContract), and what a door encoder adds is a call into the base,
@@ -57,7 +56,7 @@ template<typename Host> void DoorControl<Host>::set_resolved_door_state(const Do
     return;
   }
 
-  ESP_LOGD(TAG, "Door state=%s", LOG_STR_ARG(DoorState_to_string(door_state)));
+  log_state(LOG_STR("Door"), DoorState_to_string(door_state));
   const uint32_t now = millis();
 
   protocol_t<Host>::door_state_changing(host, door_state, now);
@@ -595,7 +594,7 @@ template<typename Host> void DoorControl<Host>::door_move_to_position(float posi
 
 template<typename Host> void DoorControl<Host>::received(const ObstructionState obstruction_state) {
   if (!this->host_()->flags_.obstruction_sensor_detected) {
-    ESP_LOGD(TAG, "Obstruction: state=%s", LOG_STR_ARG(ObstructionState_to_string(obstruction_state)));
+    log_state(LOG_STR("Obstruction"), ObstructionState_to_string(obstruction_state));
     // Not fast to update, but better than nothing when the obstruction sensor is not wired up
     this->host_()->obstruction_state = obstruction_state;
   }
@@ -649,8 +648,8 @@ template<typename Host> void DoorControl<Host>::set_door_position(float position
 }
 
 template<typename Host> void DoorControl<Host>::set_duration_(bool opens, float duration) {
-  ESP_LOGD(TAG, "Set %s duration: %.1fs", LOG_STR_ARG(opens ? LOG_STR("opening") : LOG_STR("closing")), duration);
-  (opens ? this->host_()->opening_duration : this->host_()->closing_duration) = duration;
+  ESP_LOGD(TAG, "Set %s duration: %.1fs", LOG_STR_ARG(DoorState_to_string(way_for(opens))), duration);
+  this->duration_value_(opens) = duration;
 }
 
 template<typename Host> void DoorControl<Host>::cancel_position_sync_callbacks() {
