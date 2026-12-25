@@ -20,6 +20,7 @@ from .. import (
     RATGDO_CLIENT_SCHMEA,
     TTC_LIMIT_PUBLISHER,
     ObservingPublisher,
+    RATGDOEncoderSensor,
     add_entity_dump,
     enable_distance,
     ratgdo_ns,
@@ -35,9 +36,6 @@ DEPENDENCIES = ["ratgdo"]
 
 RATGDODistanceSensor = ratgdo_ns.class_(
     "RATGDODistanceSensor", sensor.Sensor, cg.Component
-)
-RATGDOEncoderSensor = ratgdo_ns.class_(
-    "RATGDOEncoderSensor", sensor.Sensor, cg.Component
 )
 
 ttc_seconds_float = ratgdo_ns.ttc_seconds_float
