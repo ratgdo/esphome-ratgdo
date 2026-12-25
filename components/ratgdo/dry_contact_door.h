@@ -175,8 +175,8 @@ template<typename Host> class DryContactDoor : public DryContactSource {
     this->pulse_sum_ = 0;
     this->pulse_checks_ = 0;
   }
-  // Records one limit input (also on a sync reread) and reports what it says of the door: at that limit, or
-  // moving away from it
+  // Records one limit input (also on a sync reread) and reports the door: at a limit, or moving away from the
+  // one this input just left. Reports nothing if neither is reached and this one was not before
   void set_limit_(bool open, bool state);
   // A limit turned on (reached): the door is at rest there, and a Stop still waiting for the
   // press before it would start it again. A command behind it stays: it runs from the limit
@@ -216,9 +216,9 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   DoorAction pressed_ : 4 {DoorAction::UNKNOWN};
   // The action waiting for that press to end, UNKNOWN for none
   DoorAction waiting_ : 4 {DoorAction::UNKNOWN};
-  // The limit switches
-  bool open_reached_ : 1 {false};
-  bool close_reached_ : 1 {false};
+  // What each limit switch last read; press_going_out() clears the open one for a door turned back to it
+  bool open_reached_{false};
+  bool close_reached_{false};
 };
 
 }  // namespace esphome::ratgdo::dry_contact

@@ -13,17 +13,13 @@
 #include "dry_contact_door.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace esphome::ratgdo::dry_contact {
 
 template<typename Host> void DryContactDoor<Host>::set_limit_(bool open, bool state) {
   ESP_LOGD(TAG, "Set %s limit to %d", LOG_STR_ARG(open ? LOG_STR("open") : LOG_STR("close")), state);
-  const bool was_reached = open ? this->open_reached_ : this->close_reached_;
-  if (open) {
-    this->open_reached_ = state;
-  } else {
-    this->close_reached_ = state;
-  }
+  const bool was_reached = std::exchange(open ? this->open_reached_ : this->close_reached_, state);
   this->drop_waiting_stop_(state);
   if (this->open_reached_) {
     this->parent_()->received(DoorState::OPEN);
@@ -32,7 +28,7 @@ template<typename Host> void DryContactDoor<Host>::set_limit_(bool open, bool st
   } else if (was_reached) {
     this->parent_()->received(open ? DoorState::CLOSING : DoorState::OPENING);
   }
-  // Else nothing new (a sync rereads both), and the door may have stopped since the last report
+  // Else nothing new: the door may have stopped since the last report
   limit_reported(*this->parent_());
 }
 
