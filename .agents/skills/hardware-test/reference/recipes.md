@@ -27,7 +27,7 @@ changes the range for every later case; go back to an end with timed steps, or r
 
 Opening and closing durations are learned only from a full move between the ends with no stop on the
 way. From an erased flash the first close has no start end, so add a full close from OPEN after the
-first full open before judging that a closing duration never learns (`Set closing duration`). A
+first full open before judging that a closing duration never learns (`Set CLOSING duration`). A
 move-to-position row needs both durations first.
 
 Each burst ends with `Encoder stopped: step=... min=... max=...` and, while learning,
@@ -378,7 +378,7 @@ the fake pulses, and that a build without the fake reports the input as absent.
   `RTC_IO_TOUCH_PAD0_REG` (RUE / RDE), not from IO_MUX.
 - **Real Security+ 2.0 safety eyes** sleep while the door is closed (no pulses, a steady line), so check
   a beam break with the door OPEN and still. With the door closed at boot, ratgdo still logs
-  `Obstruction: state=` on status packets: it learns the pulse sensor only from beam pulses, so check
+  `Obstruction state=` on status packets: it learns the pulse sensor only from beam pulses, so check
   the obstruction state only after a door move. With the door open, a
   hand in the beam reads obstructed within about 0.1 s and clear about 0.1 s after it is taken away
   (ratgdo/esphome-ratgdo#645), and the opener turns its own light on when the beam breaks.

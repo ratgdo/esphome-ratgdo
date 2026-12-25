@@ -105,12 +105,20 @@ void test_log(char level, const char *tag, const char *format, ...) {
 
 namespace ratgdo {
 
+void log_state(const LogString *what, const LogString *state) {
+  event("log D %s state=%s", LOG_STR_ARG(what), LOG_STR_ARG(state));
+}
 void log_no_room() { event("log E no room"); }
 void log_multiple_subscribers() { event("log E multiple subscribers"); }
 // At once, not from the main loop
 void publish_deferred(const void *observable, void (*publish)(const void *)) { publish(observable); }
 
 ESPHOME_LOG_TAG(TAG, "ratgdo");
+
+// What the protocol passed on to received()
+static void received_event(const char *what, const LogString *state) {
+  event("received %s %s", what, LOG_STR_ARG(state));
+}
 
 using namespace scheduler_ids;
 
@@ -686,28 +694,28 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
 
   // The other states a Security+ 2.0 STATUS packet carries
   using DoorControl<FakeHost>::received;
-  void received(LightState s) { event("received light %s", LOG_STR_ARG(LightState_to_string(s))); }
-  void received(LockState s) { event("received lock %s", LOG_STR_ARG(LockState_to_string(s))); }
+  void received(LightState s) { received_event("light", LightState_to_string(s)); }
+  void received(LockState s) { received_event("lock", LockState_to_string(s)); }
   // A "received" event as well, before DoorControl handles it
   void received(ObstructionState s) {
-    event("received obstruction %s", LOG_STR_ARG(ObstructionState_to_string(s)));
+    received_event("obstruction", ObstructionState_to_string(s));
     DoorControl<FakeHost>::received(s);
   }
   void received(ButtonState s) {
-    event("received button %s", LOG_STR_ARG(ButtonState_to_string(s)));
+    received_event("button", ButtonState_to_string(s));
     this->button_state = s;
   }
-  void received(MotionState s) { event("received motion %s", LOG_STR_ARG(MotionState_to_string(s))); }
+  void received(MotionState s) { received_event("motion", MotionState_to_string(s)); }
 #ifdef PROTOCOL_SECPLUSV2
   bool received(LearnState s) {
-    event("received learn %s", LOG_STR_ARG(LearnState_to_string(s)));
+    received_event("learn", LearnState_to_string(s));
     const bool changed = *this->learn_state != s;
     this->learn_state = s;
     return changed;
   }
   void received(LightAction a) { event("received light action %s", LOG_STR_ARG(LightAction_to_string(a))); }
   void received(MotorState s) {
-    event("received motor %s", LOG_STR_ARG(MotorState_to_string(s)));
+    received_event("motor", MotorState_to_string(s));
     this->motor_state = s;
   }
   // As RATGDOComponent stores them
@@ -717,11 +725,11 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
     }
   }
   void received(TtcState s) {
-    event("received ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
+    received_event("ttc", TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN));
     this->ttc_state = s;
   }
   void received(BatteryState s) {
-    event("received battery %s", LOG_STR_ARG(BatteryStateLabels::get_log_str(s)));
+    received_event("battery", BatteryStateLabels::get_log_str(s));
     this->battery_state = s;
   }
   void received(TtcLimit l) { this->ttc_limit = l.seconds; }
