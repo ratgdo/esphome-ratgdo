@@ -380,9 +380,9 @@ def test_set_refused_while_a_stop_got_no_answer(sp2: Door) -> None:
     idle(sp2).sp2_motor_on().stop().wait(2500)
     m = sp2.mark()
     sp2.ttc_set_limit(300)
-    assert sp2.log_texts("TTC limit not sent", m) == [
-        "W TTC limit not sent: a door command is waiting to go out"
-    ]
+    assert_refused(
+        sp2, m, "W TTC limit not sent: a door command is waiting to go out", ttc_names
+    )
 
 
 @pytest.mark.parametrize(

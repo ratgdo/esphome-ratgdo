@@ -183,9 +183,9 @@ def test_close_after_an_ignored_one_still_closes_the_door(sp1: Door) -> None:
     assert sp1.presses(m) == 3, sp1.trace(m)
 
 
-def test_a_toggle_ignored_after_a_close_keeps_the_way_the_door_went(sp1: Door) -> None:
-    """The door stopped on its way up. Neither the Close nor the Toggle got a report, and the Toggle
-    named no direction: the last move counts as down, so a press that opens the door is turned."""
+def test_a_toggle_ignored_after_an_ignored_close_keeps_the_way_down(sp1: Door) -> None:
+    """The opener ignored both presses of a door stopped on its way up. The last move still counts as
+    down, so the next Close may open the door: it is then stopped and closed."""
     sp1.opener("OPENING").opener("STOPPED")
     sp1.close().run(100).toggle().run(3000)
     m = sp1.mark()
@@ -580,6 +580,7 @@ def test_wall_panel_startup_holds_off_emulation(sp1: Door) -> None:
 
 
 def test_a_known_panels_button_release_is_no_panel_starting(sp1: Door) -> None:
+    """A panel powering up sends the byte of a button release: only the first one is a panel found."""
     sp1.start_wall_panel_search().rx(DOOR_RELEASE)
     m = sp1.mark()
     sp1.rx(DOOR_PRESS).rx(DOOR_RELEASE)

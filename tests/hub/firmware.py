@@ -220,7 +220,7 @@ def boot(
 MINUTE_MS = 60_000
 SAVED_MS = MINUTE_MS  # ESPHome writes what changed to flash once a minute
 
-OPEN, CLOSED, OPENING, CLOSING = 1, 2, 4, 5  # door_state()
+UNKNOWN, OPEN, CLOSED, OPENING, CLOSING = 0, 1, 2, 4, 5  # door_state()
 
 
 class Board:

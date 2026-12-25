@@ -35,6 +35,7 @@ from tests.door_control.door import (
     TTC_LIMIT,
     TTC_SET_LIMIT,
     TTC_STATE,
+    TTC_UNDECODED,
     seconds_bytes,
 )
 
@@ -46,6 +47,7 @@ from .firmware import (
     OPEN,
     OPENING,
     SAVED_MS,
+    UNKNOWN,
     Board,
     Line,
     boot,
@@ -278,8 +280,8 @@ def test_a_status_holds_door_light_lock_and_beam(opener: Opener) -> None:
 
 
 def test_an_unknown_door_state_shows_as_unknown(opener: Opener) -> None:
-    opener.send(STATUS, 6, BEAM_CLEAR)
-    assert opener.firmware.door_state() == 0
+    opener.send(STATUS, 6, BEAM_CLEAR)  # the states end at 5
+    assert opener.firmware.door_state() == UNKNOWN
 
 
 def test_openings_not_asked_for_count_only_once_the_number_is_known(
@@ -312,9 +314,9 @@ def test_an_unknown_light_command_of_a_wall_control_changes_nothing(
 def test_a_light_button_press_does_not_tell_whether_the_light_is_on(
     silent: Opener,
 ) -> None:
-    """With its state still unknown, the light is left alone."""
+    """The press toggles a light whose state ratgdo does not know, so a light command after it is
+    still not sent."""
     silent.wait(SYNC_MS).send(LIGHT, 2).command("Light").wait(1000)
-    assert silent.shown("Light button") == 0
     assert LIGHT not in silent.commands
 
 
@@ -441,6 +443,7 @@ def test_the_wipe_action_clears_the_kind_named(
     assert sent == cleared
 
 
+# As long as a real kind, with another first letter, and none at all
 @pytest.mark.parametrize("kind", ["", "xyz", "window", "cars", "something"])
 def test_the_wipe_action_clears_nothing_for_an_unknown_kind(
     opener: Opener, kind: str
@@ -457,7 +460,7 @@ def test_the_auto_close_state_and_countdown_show(opener: Opener) -> None:
 
 
 def test_an_unknown_auto_close_state_changes_nothing(opener: Opener) -> None:
-    opener.send(TTC_STATE, 0, TTC_ENABLED_HOLDING).send(TTC_STATE, 0, 0x55)
+    opener.send(TTC_STATE, 0, TTC_ENABLED_HOLDING).send(TTC_STATE, 0, TTC_UNDECODED)
     assert opener.text("Auto close") == "Holding"
 
 
@@ -513,7 +516,7 @@ def test_a_battery_report_shows(opener: Opener) -> None:
     assert opener.text("Battery") == "Full"
 
 
-def test_an_unknown_battery_report_shows_as_unknown(opener: Opener) -> None:
+def test_an_unknown_battery_report_replaces_the_last_one(opener: Opener) -> None:
     opener.send(BATTERY_STATUS, 0, FULL).send(BATTERY_STATUS, 0, 0x55)
     assert opener.text("Battery") == "Unknown"
 

@@ -1633,7 +1633,7 @@ def test_a_move_the_way_of_an_unanswered_open_sends_it_again(sp2: Door) -> None:
 def test_a_close_goes_out_once_the_opener_lost_track_of_a_closed_door(
     sp2: Door,
 ) -> None:
-    """A STOPPED shown as CLOSED holds the Close back; an UNKNOWN after it does not."""
+    """With a beam pin, a STOPPED shown as CLOSED holds the Close back; an UNKNOWN after it does not."""
     sp2.obstruction_sensor().sp2_status("CLOSED").sp2_status("STOPPED")
     assert sp2.state == "CLOSED", sp2.trace()
     sp2.sp2_status("UNKNOWN")

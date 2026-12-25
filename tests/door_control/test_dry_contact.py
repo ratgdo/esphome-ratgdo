@@ -111,18 +111,6 @@ def test_discrete_outputs_pulse_with_the_button(dry: Door) -> None:
     ]
 
 
-def test_with_only_a_close_output_an_open_after_a_stop_going_up_needs_two_presses(
-    dry: Door,
-) -> None:
-    """The Open has no output of its own: the button reverses the last move, so it goes out twice."""
-    dry.discrete_pins(open_fitted=False).stop_reverses_while_closing()
-    dry.close_limit(True).close_limit(False).wait(3000).stop().wait(3000)
-    m = dry.mark()
-    dry.open().wait(3000)
-    assert dry.actions(m) == ["OPEN", "OPEN"], dry.trace(m)
-    assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
-
-
 def test_encoder_build_skips_by_the_reported_state(dc: Door) -> None:
     """Encoder builds have no limit switches, so the skip uses the encoder's door state."""
     dc.calibrated(at=100)
@@ -748,12 +736,20 @@ def test_press_while_closing_reads_opening_when_stop_reverses_while_closing(
     assert dry.states(m) == ["OPENING"], dry.trace(m)
 
 
+@pytest.mark.parametrize(
+    "outputs",
+    [
+        pytest.param(lambda d: d, id="button_only"),
+        pytest.param(lambda d: d.discrete_pins(open_fitted=False), id="close_output"),
+    ],
+)
 def test_open_after_a_settled_stop_mid_open_is_two_presses_when_stop_reverses_while_closing(
-    dry: Door,
+    dry: Door, outputs: Callable[[Door], Door]
 ) -> None:
     """With Stop reverses while closing on, the press that sends the door down is followed by one
-    that reverses it, released first.
+    that reverses it, released first. A close output changes nothing: the Open has none of its own.
     """
+    outputs(dry)
     dry.stop_reverses_while_closing().close_limit(True).close_limit(False).wait(
         3000
     )  # opening

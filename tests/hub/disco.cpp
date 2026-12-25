@@ -1,4 +1,4 @@
-// The distance sensor and the limit switches, and whether the beeper plays
+// The distance sensor and the limit switches, whether the beeper plays, and a loop that comes late
 #include "firmware.h"
 
 extern "C" {

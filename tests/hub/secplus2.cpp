@@ -1,4 +1,4 @@
-// The hub's values the test's YAML has no entity for
+// The hub's values the test's YAML has no entity for, and the action it does not call
 #include "firmware.h"
 
 extern "C" {

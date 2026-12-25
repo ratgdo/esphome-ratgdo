@@ -1723,9 +1723,9 @@ def test_an_open_called_off_at_rest_corrects_no_move(dc: Door) -> None:
     assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
 
 
-def test_a_stop_goes_out_again_for_a_door_the_moves_stop_started(dc: Door) -> None:
-    """Booted partway, the door had stopped by the time the move's STOP pulse went out, which started
-    it: the wait for that STOP's answer ends while the door moves, and a Stop is a new press."""
+def test_a_stop_is_sent_for_a_door_that_the_end_of_a_move_started(dc: Door) -> None:
+    """Booted partway. The door had already stopped when the move's STOP went out, so that pulse
+    started it. A Stop after that is a new press."""
     dc.durations(3, 12).position(0.5).wait(4600)
     assert dc.actions() == ["OPEN", "STOP"], dc.trace()
     dc.steps(60, 1)

@@ -434,14 +434,12 @@ def test_the_beeper_repeats_until_the_closing_delay_is_over(garage: Garage) -> N
 
 
 def test_a_song_due_right_after_the_closing_delay_is_not_started(
-    garage: Garage, capfd: pytest.CaptureFixture[str]
+    garage: Garage,
 ) -> None:
     """The fifth song is due 0.3 s after the delay ends. The loop is late, so one pass finds both due."""
     garage.opened().closes_after(11).wait(10_900)
-    capfd.readouterr()
     garage.firmware.loop_blocked_for(400)
-    garage.wait(5000)
-    assert "Playing song" not in capfd.readouterr().out
+    assert garage.songs_in(5000) == 0
 
 
 def test_an_open_in_the_closing_delay_stops_the_beeper(garage: Garage) -> None:
