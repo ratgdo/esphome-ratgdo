@@ -77,11 +77,11 @@ OPTIONAL_OBSERVABLES = (
     "ttc_countdown",
     "battery_state",
     "door_action_delayed",
-    "manually_operated",
+    "manually_operated_state",
     "distance",
-    "vehicle_detected",
-    "vehicle_arriving",
-    "vehicle_leaving",
+    "vehicle_detected_state",
+    "vehicle_arriving_state",
+    "vehicle_leaving_state",
 )
 
 
@@ -98,7 +98,7 @@ class ObservingPublisher(cg.HubFunction):
         # A wrong name fails on import
         assert name in OPTIONAL_OBSERVABLES, name
         super().__init__(name, cg.void, [(value_type, parameter)])
-        self._observable = name
+        self._observable = name  # HubFunction keeps it too, but as a private attribute
 
     def add(self, hub: cg.MockObj, item: cg.Expression | cg.Statement) -> None:
         super().add(hub, item)
@@ -118,10 +118,10 @@ TTC_COUNTDOWN_PUBLISHER = ObservingPublisher("ttc_countdown", cg.uint16, "value"
 
 
 # The vehicle_arriving binary sensor, the LED switch and the beeper output all add to this one
-# generated function, passed to the hub's set_vehicle_arriving_publisher()
+# generated function, passed to the hub's set_vehicle_arriving_state_publisher()
 VehicleArrivingState = ratgdo_ns.enum("VehicleArrivingState", is_class=True)
 VEHICLE_ARRIVING_PUBLISHER = ObservingPublisher(
-    "vehicle_arriving", VehicleArrivingState
+    "vehicle_arriving_state", VehicleArrivingState
 )
 # Binary sensor types that compile in the vehicle sensors (RATGDO_USE_VEHICLE_SENSORS)
 VEHICLE_SENSOR_TYPES = {"vehicle_detected", "vehicle_arriving", "vehicle_leaving"}

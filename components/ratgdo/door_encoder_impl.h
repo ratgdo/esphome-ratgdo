@@ -63,7 +63,8 @@ template<typename Host> void DoorEncoder<Host>::setup_encoder_sensor(esphome::se
   }
 }
 
-template<typename Host> void DoorEncoder<Host>::set_manually_operated_publisher(void (*fn)(ManuallyOperatedState)) {
+template<typename Host>
+void DoorEncoder<Host>::set_manually_operated_state_publisher(void (*fn)(ManuallyOperatedState)) {
   this->host_()->manually_operated_state.subscribe(fn);
 }
 
