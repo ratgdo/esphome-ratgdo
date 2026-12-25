@@ -28,6 +28,13 @@ YAML = (
   - {platform: ratgdo, type: rolling_code_counter, name: Rolling code}
 select:
   - {platform: ratgdo, type: log_level, name: Log level}
+switch:
+  - platform: template
+    name: Old queries
+    turn_on_action:
+      - lambda: |-
+          id(hub).query_status();
+          id(hub).query_openings();
 """
 )
 
@@ -253,6 +260,12 @@ def test_a_number_of_security_plus_2_is_kept_and_sends_nothing(
     with_panel.command(name, value).panel(5000)
     assert with_panel.shown(name) == value
     assert not with_panel.sent
+
+
+def test_the_queries_in_a_users_lambda_send_nothing(with_panel: Opener) -> None:
+    """#384: configs call them on any protocol, so they have to stay."""
+    with_panel.command("Old queries").panel(3000)
+    assert with_panel.sent == b""
 
 
 @pytest.mark.parametrize(
