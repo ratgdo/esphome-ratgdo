@@ -105,15 +105,14 @@ void test_log(char level, const char *tag, const char *format, ...) {
 
 namespace ratgdo {
 
-void log_state(const LogString *what, const LogString *state) {
-  event("log D %s state=%s", LOG_STR_ARG(what), LOG_STR_ARG(state));
-}
 void log_no_room() { event("log E no room"); }
 void log_multiple_subscribers() { event("log E multiple subscribers"); }
 // At once, not from the main loop
 void publish_deferred(const void *observable, void (*publish)(const void *)) { publish(observable); }
 
 ESPHOME_LOG_TAG(TAG, "ratgdo");
+// Stands in for common.h's
+#define LOG_STATE(what, state) ESP_LOGD(TAG, "%s state=%s", what, LOG_STR_ARG(state))
 
 // What the protocol passed on to received()
 static void received_event(const char *what, const LogString *state) {
@@ -546,7 +545,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   SingleObservable<ButtonState> button_state{ButtonState::UNKNOWN};
   DoorPending door_pending_{DoorPending::NONE};
 #ifdef PROTOCOL_DRYCONTACT
-  uint16_t wall_button_ms_{0};
+  ShortTime wall_button_ms_;
   // The receive pin on the control line, read by read_wall_button()
   esphome::InternalGPIOPin control_line_{};
   esphome::InternalGPIOPin *input_gdo_pin_{&control_line_};

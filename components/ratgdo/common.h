@@ -12,7 +12,7 @@ enum LogLevel : uint8_t {
   LOG_LEVEL_VERBOSE_DISTANCE = 2,
 };
 
-// Logs a state the opener reported, "<what> state=<state>"
+// LOG_STATE()'s log line
 void log_state(const LogString *what, const LogString *state);
 
 // Runtime diagnostic log level; intentionally not persisted so devices reset to Normal on reboot.
@@ -31,3 +31,12 @@ extern LogLevel log_level;  // NOLINT(cppcoreguidelines-avoid-non-const-global-v
 
 #define ESP_LOG1(tag, ...) RATGDO_LOG_AT(::esphome::ratgdo::LOG_LEVEL_VERBOSE, tag, __VA_ARGS__)
 #define ESP_LOG_DISTANCE(tag, ...) RATGDO_LOG_AT(::esphome::ratgdo::LOG_LEVEL_VERBOSE_DISTANCE, tag, __VA_ARGS__)
+
+// Logs "<what> state=<state>". The level is checked here, not in log_state(): with a logger below DEBUG the names of
+// the states are not built in either
+#define LOG_STATE(what, state) \
+  do { \
+    if (ESPHOME_LOG_LEVEL >= ESPHOME_LOG_LEVEL_DEBUG) { \
+      ::esphome::ratgdo::log_state(LOG_STR(what), state); \
+    } \
+  } while (0)
