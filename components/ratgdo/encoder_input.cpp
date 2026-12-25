@@ -40,17 +40,26 @@ void IRAM_ATTR HOT EncoderInput::isr(EncoderInput *arg) {
   // Maps every state transition to +1 (CW) or -1 (CCW)
   // Invalid transitions (skip-2 states from excessive bounce) map to 0
   // clang-format off: one row per previous state
-  static const int8_t ENC_TABLE[16] = {
+  static constexpr int8_t ENC_TABLE[16] = {
      0, -1, +1,  0,  // prev=00 → {00,01,10,11}
     +1,  0,  0, -1,  // prev=01 → {00,01,10,11}
     -1,  0,  0, +1,  // prev=10 → {00,01,10,11}
      0, +1, -1,  0,  // prev=11 → {00,01,10,11}
   };
   // clang-format on
+  // Two bits a step in one word: the ESP8266 would keep the table in RAM
+  static constexpr uint32_t STEPS = [] {
+    uint32_t word = 0;
+    for (int i = 0; i < 16; i++) {
+      word |= (static_cast<uint32_t>(ENC_TABLE[i]) & 3) << (2 * i);
+    }
+    return word;
+  }();
   bool a = arg->isr_pin_a_.digital_read();
   bool b = arg->isr_pin_b_.digital_read();
   uint8_t curr = (static_cast<uint8_t>(a) << 1) | static_cast<uint8_t>(b);
-  int8_t step = ENC_TABLE[(arg->prev_state_ << 2) | curr];
+  // The two bits moved to the top and back down keep their sign
+  const int8_t step = static_cast<int32_t>(STEPS << (30 - 2 * ((arg->prev_state_ << 2) | curr))) >> 30;
   arg->prev_state_ = curr;
 
   if (step == 0)
