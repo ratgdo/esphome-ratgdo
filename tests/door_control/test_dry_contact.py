@@ -1625,6 +1625,18 @@ def test_a_close_after_a_stop_near_open_is_sent_without_the_open_limit(
     assert dry.state == "CLOSING", dry.trace()
 
 
+def test_an_open_after_a_stop_near_open_goes_on_opening(dry: Door) -> None:
+    """The position reads 100% before the open limit is reached. The press that reverses the last move
+    closes the door, so the Open goes out again and no Close waits behind it."""
+    dry.durations(10, 10).stop_reverses_while_closing()
+    dry.close_limit(True).open().wait(300).close_limit(False).wait(11_000)
+    assert dry.stop().wait(3000).door_position == 1.0, dry.trace()
+    m = dry.mark()
+    dry.open().wait(5000)
+    assert dry.actions(m) == ["OPEN", "OPEN"], dry.trace(m)
+    assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
+
+
 def test_a_stop_while_a_close_near_open_waits_leaves_the_door_open(dry: Door) -> None:
     closed_again_near_open(dry).wait(700).stop().wait(400).open_limit(True).wait(5000)
     assert dry.actions() == ["CLOSE", "STOP", "CLOSE"], dry.trace()
