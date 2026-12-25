@@ -131,10 +131,18 @@ inline void start(bool pull_up) {
     level = first;
     started_at = static_cast<uint32_t>(esp_timer_get_time());
   });
+  if (!on) {
+    ESP_LOGW(TAG, "Not started: the line is too busy");
+    return;
+  }
   ESP_LOGI(TAG, "START pull=%s level=%d", pull_up ? "up" : "down", first);
 }
 
 inline void stop() {
+  if (!on) {
+    ESP_LOGW(TAG, "Nothing to stop: no recording is running");
+    return;
+  }
   int counted = 0;
   switch_recording(false, [&counted] { pcnt_unit_get_count(counter, &counted); });
   esp_rom_delay_us(20);  // an overflow that waited behind the mask is marked now
