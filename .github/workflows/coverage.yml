@@ -53,15 +53,11 @@ jobs:
         # The report also lists lines under each function, one build of it at a time, and not for the same
         # functions every run. Codecov counts those too, so a partial line could show as covered and its
         # numbers changed for the same code. The second gcovr reads back only the merged lines
-        # --exclude-branches-by-pattern: these macros hold an if of their own (a log level the tests do
-        # not set, a value the enum does not have), so a line that ran showed as partial. The line itself
-        # still counts. No other log macro: a choice in its arguments is ours to test
         run: |
           llvm_cov=$(clang++ -print-prog-name=llvm-cov)
           gcovr --root . --filter components/ratgdo/ \
             --gcov-executable "$llvm_cov gcov" -j 0 \
             --merge-mode-functions separate --merge-lines --fail-under-line 1 --txt - \
-            --exclude-branches-by-pattern '.*\b(ESP_LOG1|ESP_LOG_DISTANCE|LOG_COVER|ENUM|ENUM_SPARSE|PROGMEM_STRING_TABLE)\(' \
             --cobertura coverage-functions.xml "$RUNNER_TEMP/tests"
           gcovr --root . --cobertura-add-tracefile coverage-functions.xml --fail-under-line 1 \
             --cobertura coverage-cpp.xml
