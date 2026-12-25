@@ -46,12 +46,12 @@ uart:
   auto_baud_sync_byte: 0x55
 
 dashboard_import:
-  package_import_url: github://ratgdo/esphome-ratgdo/v25iboard_enc.yaml@test-door-release-code
+  package_import_url: github://ratgdo/esphome-ratgdo/v25iboard_enc.yaml@main
 
 packages:
   remote_package:
     url: https://github.com/ratgdo/esphome-ratgdo
-    ref: test-door-release-code
+    ref: main
     files: [base_enc.yaml]
     refresh: 1s
   # remote_package: !include

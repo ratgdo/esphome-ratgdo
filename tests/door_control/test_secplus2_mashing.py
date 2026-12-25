@@ -10,7 +10,16 @@ import itertools
 
 import pytest
 
-from .door import CLOSE, OPEN, STOP, TOGGLE, Door, press_nibble, press_packet
+from .door import (
+    CLOSE,
+    OPEN,
+    STOP,
+    TOGGLE,
+    Door,
+    press_nibble,
+    press_packet,
+    release_packet,
+)
 
 TRAVEL_MS = 10000  # a full move, soft stop included
 SOFT_STOP = 0.05  # the last part of a move, run at a third of the speed
@@ -243,9 +252,10 @@ def presses(door: Door, mark: int) -> list[int]:
     pressed = []
     for press, release in zip(sent[::2], sent[1::2], strict=True):
         assert " byte1=1 " in press
-        packet, code = press.replace(" byte1=1 ", " byte1=0 ").rsplit("=", 1)
-        assert release == f"{packet}={int(code) + 1}"
-        pressed.append(press_nibble(press))
+        nibble = press_nibble(press)
+        code = int(press.rsplit("=", 1)[1])
+        assert release == f"{release_packet(nibble)} code={code + 1}"
+        pressed.append(nibble)
     return pressed
 
 
@@ -444,7 +454,7 @@ def test_light_and_lock_toggle_of_an_unknown_state_goes_out_as_toggles(
 def test_close_mashed_while_its_release_waits_keeps_the_pair(
     sp2: Door, sensors: bool
 ) -> None:
-    """A release delayed by a busy line still goes next, with the press's code."""
+    """A release delayed by a busy line still goes next."""
     opener, m = setup_door(sp2, "OPEN", sensors=sensors, busy=False)
     sp2.close()
     opener.run(50)

@@ -23,7 +23,7 @@ enum class ClosedMark : uint8_t {
 
 // Secplus2's commands, sending, sync and what the opener's packets say, split out for the host tests (CRTP; Secplus2
 // on the device; definitions in secplus2_door_impl.h). Commands go out of a CommandQueue one packet
-// per loop() pass, TX_MIN_GAP_MS apart; a press's release is always next, with the press's code.
+// per loop() pass, TX_MIN_GAP_MS apart; a press's release is always next.
 // The Host's hooks: packet_due_(cmd) (false drops a queued packet about to go out), packet_sent_(cmd),
 // queue_flushed_() and other_packet_received_(cmd) (one handle_command_() does not know).
 template<typename Host> class Secplus2Door : public SecplusSharedHooks {
