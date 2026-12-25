@@ -11,7 +11,7 @@ LABELS = {
     "rolling_code_counter": "Rolling Code Counter",
     "opening_duration": "Opening Duration",
     "closing_duration": "Closing Duration",
-    "client_id": "Client Id",
+    "client_id": "Client ID",
     "target_distance_measurement": "Target Distance Measurement",
     "closing_delay": "Closing Delay",
 }

@@ -621,7 +621,7 @@ def add_entity_dump(hub, log_fn, label: str, var) -> None:
 
 def type_label(config: ConfigType) -> str:
     """An entity's type as its name in the config dump."""
-    return config[CONF_TYPE].replace("_", " ").title()
+    return config[CONF_TYPE].replace("_", " ").title().replace(" Id", " ID")
 
 
 RATGDO_CLIENT_SCHMEA = cv.Schema(

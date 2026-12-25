@@ -718,7 +718,7 @@ def test_the_numbers_are_in_the_config_dump(
 ) -> None:
     silent.wait(SYNC_MS)
     out = capfd.readouterr().out
-    assert "RATGDO Client Id 'Client ID'" in out
+    assert "RATGDO Client ID 'Client ID'" in out
     assert "RATGDO Rolling Code Counter 'Rolling code'" in out
 
 
