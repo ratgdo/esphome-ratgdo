@@ -26,6 +26,10 @@ class RatgdoUART : public uart::UARTDevice {
   void write(const uint8_t *data, size_t len) { this->write_array(data, len); }
 
   void on_shutdown() {
+    // Another component can restart the board before the hub's setup(), as factory_reset does
+    if (this->tx_pin_ == nullptr) {
+      return;
+    }
     // Hold TX low through the restart: a released pin can float high, which holds the opener's
     // line low and shuts off the wall control
     this->tx_pin_->digital_write(this->tx_pin_->is_inverted());  // low on the pin either way
