@@ -459,16 +459,19 @@ the wrong end. Do not dismiss an encoder edge case on the
 grounds that door speed is constant.
 
 CI reports to Codecov which lines of the C++ the tests run. To see it
-for your checkout (on a Mac, add
-`--gcov-executable "xcrun llvm-cov gcov"` to `gcovr`):
+for your checkout, build with Clang as CI does; with GCC, covered lines
+can show as partial:
 
 ```bash
-RATGDO_COVERAGE=1 pytest tests/door_control tests/cover tests/lock tests/hub --basetemp=/tmp/ratgdo-coverage
-gcovr --root . --filter components/ratgdo/ --merge-mode-functions separate /tmp/ratgdo-coverage
+CXX=clang++ RATGDO_COVERAGE=1 pytest tests/door_control tests/cover tests/lock tests/hub --basetemp=/tmp/ratgdo-coverage
+gcovr --root . --filter components/ratgdo/ --gcov-executable "$(clang++ -print-prog-name=llvm-cov) gcov" --merge-mode-functions separate --merge-lines /tmp/ratgdo-coverage
 ```
 
 The report lists only files a host test builds. The UART drivers and some
 entities are not among them, so a high percentage says nothing about those.
+A line built for several protocols or boards counts as covered when their
+tests together take its branches; without `--merge-lines` the report shows
+each build's function on its own.
 
 `tests/hub/` runs the whole firmware on the host: `firmware.py` has ESPHome
 generate the code for a config, builds it with ESPHome's own core and
