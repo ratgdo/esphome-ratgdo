@@ -38,6 +38,9 @@ class Secplus1 final : public Secplus1Door<Secplus1>,
     rx_pin->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
 #endif
   }
+#ifdef USE_ESP8266
+  void set_uart(uart::UARTComponent *uart) { this->uart_.set_uart_parent(uart); }
+#endif
   void setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin);
   void loop();
   void dump_config();

@@ -48,6 +48,9 @@ class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Receive<Sec
     rx_pin->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
 #endif
   }
+#ifdef USE_ESP8266
+  void set_uart(uart::UARTComponent *uart) { this->uart_.set_uart_parent(uart); }
+#endif
   void setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin);
   // Inline: an idle pass makes one driver call for buffered bytes, as main does
   void loop() {

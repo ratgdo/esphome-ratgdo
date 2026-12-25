@@ -16,8 +16,8 @@ namespace esphome::ratgdo {
 // baud, and wakes the main loop on received bytes.
 class RatgdoUART : public uart::UARTDevice {
  public:
-  void begin(uart::UARTComponent *uart, InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
-    this->set_uart_parent(uart);
+  // set_uart_parent() comes first, from the generated code
+  void begin(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
     this->rx_pin_ = rx_pin;
     this->tx_pin_ = tx_pin;
   }

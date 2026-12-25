@@ -13,11 +13,18 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "esphome/core/gpio.h"
+
 namespace esphome::ratgdo {
 
+// Only on_shutdown() may be called before begin(), which restarts the chip when it fails
 class RatgdoUART {
  public:
-  void begin(int rx_pin, int tx_pin);
+  void begin(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
+    this->rx_pin_ = rx_pin->get_pin();
+    this->tx_pin_ = tx_pin->get_pin();
+    this->start_();
+  }
   void write(const uint8_t *data, size_t len);
   void write(uint8_t data);
   int available();
@@ -33,6 +40,8 @@ class RatgdoUART {
   static void uart_rx_isr_callback(uart_port_t uart_num, uart_select_notif_t uart_select_notif, BaseType_t *task_woken);
 
  private:
+  // begin() without arguments: ESP_ERROR_CHECK keeps the signature as text in flash
+  void start_();
   // The UART drives the TX pin
   void connect_tx_();
 
@@ -44,11 +53,10 @@ class RatgdoUART {
 #endif
 
   // 4-byte members
-  int tx_pin_{-1};
+  int tx_pin_{-1};  // until begin()
   int rx_pin_{-1};
 
   // 1-byte members packed at the end
-  bool is_initialized_{false};
   bool rx_high_{false};  // RX buffer 3/4 full, warned
 };
 

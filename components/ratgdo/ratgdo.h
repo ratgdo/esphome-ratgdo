@@ -188,9 +188,8 @@ class RATGDOComponent : public Component,
 
   void set_output_gdo_pin(InternalGPIOPin *pin) { this->output_gdo_pin_ = pin; }
   void set_input_gdo_pin(InternalGPIOPin *pin) { this->input_gdo_pin_ = pin; }
-#ifdef USE_ESP8266
-  void set_uart(uart::UARTComponent *uart) { this->uart_ = uart; }
-  uart::UARTComponent *get_uart() const { return this->uart_; }
+#if defined(USE_ESP8266) && !defined(PROTOCOL_DRYCONTACT)
+  void set_uart(uart::UARTComponent *uart) { this->protocol_.set_uart(uart); }
 #endif
   void set_input_obst_pin(InternalGPIOPin *pin) { this->input_obst_pin_ = pin; }
 
@@ -381,9 +380,6 @@ class RATGDOComponent : public Component,
   Protocol protocol_;
   InternalGPIOPin *output_gdo_pin_;
   InternalGPIOPin *input_gdo_pin_;
-#ifdef USE_ESP8266
-  uart::UARTComponent *uart_{nullptr};
-#endif
   InternalGPIOPin *input_obst_pin_{nullptr};  // null with input_obst_pin: none
 #ifdef RATGDO_USE_ON_SYNC_FAILED
   void (*on_sync_failed_)(){nullptr};  // null again once it has run
