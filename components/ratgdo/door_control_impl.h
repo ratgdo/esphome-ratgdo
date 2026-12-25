@@ -17,7 +17,6 @@
 
 #include "door_control.h"
 
-#include <algorithm>
 #include <cinttypes>
 #include <cmath>
 
@@ -285,25 +284,31 @@ template<typename Host> void DoorControl<Host>::door_at_rest_(DoorState door_sta
   }
   const DoorPending pending = host.door_pending_;
   this->clear_pending_();
-  if (pending == DoorPending::NONE || pending == DoorPending::STOP) {
-    return;
-  }
-  if (pending == DoorPending::POSITION) {
-    this->door_move_to_position(host.door_pending_position_);
-    return;
-  }
-  const bool open = pending == DoorPending::OPEN || pending == DoorPending::RETRY_OPEN;
-  if (door_state == end_for(open)) {
-    return;  // already there
-  }
-  const DoorAction action = action_for(open);
-  ESP_LOGD(TAG, "Door stopped, sending %s", LOG_STR_ARG(DoorAction_to_string(action)));
-  if (pending == DoorPending::OPEN) {
-    this->door_open();
-  } else if (pending == DoorPending::CLOSE) {
-    this->door_close();  // with its TOGGLE fallback and direction tracking
-  } else {
-    this->door_action(action);  // the retry is sent once, with no direction to correct
+  switch (pending) {
+    case DoorPending::OPEN:
+    case DoorPending::RETRY_OPEN:
+    case DoorPending::CLOSE:
+    case DoorPending::RETRY_CLOSE: {
+      const bool open = pending == DoorPending::OPEN || pending == DoorPending::RETRY_OPEN;
+      const DoorAction action = action_for(open);
+      if (door_state == end_for(open)) {
+        break;  // already there
+      }
+      ESP_LOGD(TAG, "Door stopped, sending %s", LOG_STR_ARG(DoorAction_to_string(action)));
+      if (pending == DoorPending::OPEN) {
+        this->door_open();
+      } else if (pending == DoorPending::CLOSE) {
+        this->door_close();  // with its TOGGLE fallback and direction tracking
+      } else {
+        this->door_action(action);  // the retry is sent once, with no direction to correct
+      }
+      break;
+    }
+    case DoorPending::POSITION:
+      this->door_move_to_position(host.door_pending_position_);
+      break;
+    default:
+      break;
   }
 }
 
