@@ -8,15 +8,14 @@
 namespace esphome::ratgdo {
 
 // The bits below CLIENT_ID_STEP hold CLIENT_ID_BASE; number/__init__.py has the same step and range
-static constexpr uint32_t CLIENT_ID_BASE_BITS = 12;
-static constexpr uint32_t CLIENT_ID_STEP = 1 << CLIENT_ID_BASE_BITS;
-static constexpr uint32_t CLIENT_ID_BASE_MASK = CLIENT_ID_STEP - 1;
+static constexpr uint32_t CLIENT_ID_STEP = 0x1000;
 // Limits a random client ID to what a float holds exactly
 static constexpr uint32_t CLIENT_ID_RANDOM_STEPS = 0x7FF;
 
-float normalize_client_id(float client_id) {
-  uint32_t int_value = static_cast<uint32_t>(client_id);
-  if ((int_value & CLIENT_ID_BASE_MASK) != CLIENT_ID_BASE) {
+static bool is_client_id(float value) { return static_cast<uint32_t>(value) % CLIENT_ID_STEP == CLIENT_ID_BASE; }
+
+static float normalize_client_id(float client_id) {
+  if (!is_client_id(client_id)) {
     client_id = std::ceil((client_id - CLIENT_ID_BASE) / CLIENT_ID_STEP) * CLIENT_ID_STEP + CLIENT_ID_BASE;
   }
   return client_id;
@@ -55,22 +54,14 @@ void RATGDONumber::dump_config() {
 }
 
 void RATGDONumber::setup() {
-  float value;
   this->pref_ = this->make_entity_preference<float>();
+  float value;
   if (!this->pref_.load(&value)) {
-    if (this->number_type_ == RATGDO_CLIENT_ID) {
-      value = ((random_uint32() + 1) % CLIENT_ID_RANDOM_STEPS) << CLIENT_ID_BASE_BITS | CLIENT_ID_BASE;
-    } else {
-      value = 0;
-    }
-  } else {
-    if (this->number_type_ == RATGDO_CLIENT_ID) {
-      uint32_t int_value = static_cast<uint32_t>(value);
-      if ((int_value & CLIENT_ID_BASE_MASK) != CLIENT_ID_BASE) {
-        value = ((random_uint32() + 1) % CLIENT_ID_RANDOM_STEPS) << CLIENT_ID_BASE_BITS | CLIENT_ID_BASE;
-        this->pref_.save(&value);
-      }
-    }
+    value = 0;
+  }
+  // None saved yet, or one that does not end in CLIENT_ID_BASE
+  if (this->number_type_ == RATGDO_CLIENT_ID && !is_client_id(value)) {
+    value = random_uint32() % CLIENT_ID_RANDOM_STEPS * CLIENT_ID_STEP + CLIENT_ID_BASE;
   }
   this->control(value);
 }
