@@ -376,6 +376,9 @@ def test_set_refused_while_a_stop_waits_for_its_answer(sp2: Door) -> None:
     m = sp2.mark()
     sp2.ttc_set_limit(300)
     assert ttc_names(sp2, m) == []
+    assert sp2.log_texts("TTC limit not sent", m) == [
+        "W TTC limit not sent: a door command is waiting to go out"
+    ]
     assert sp2.published(m) == [f"limit {BEFORE}", "select 10"]
 
 
