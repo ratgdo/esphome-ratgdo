@@ -8,7 +8,6 @@
 #include "dry_contact_encoder.h"
 #include "dry_contact_switches.h"
 #include "ratgdo_state.h"
-#include "wall_button.h"
 
 #include <type_traits>
 
@@ -26,6 +25,10 @@ static constexpr uint32_t PRESS_RELEASE_MS = 100;
 // at the break can still read clear). One read but not yet as long as BeamBreaks::REVERSAL_MS makes the
 // press wait this long once more: the opener's reversal is usually counted by then and calls it off
 static constexpr uint32_t OBSTRUCTION_READ_MS = 150;
+// How long the wall button must read the same before it is reported: its contacts bounce
+static constexpr uint32_t WALL_BUTTON_DEBOUNCE_MS = 50;
+static_assert(WALL_BUTTON_DEBOUNCE_MS < (1u << 16), "the wall button's read time is kept in 16 bits");
+
 // Where the door is known from: the base of DryContactDoor, with the DoorControl hooks that depend on it.
 // Both classes also answer what DryContactDoor asks; the comments there say only how each one knows:
 //   door_motion()               the door state, or the way the door has started to go before that shows it
@@ -166,7 +169,6 @@ template<typename Host> class DryContactDoor : public DryContactSource {
 
   // The small members after it fill its padding
   [[no_unique_address]] BeamBreaks beam_{};
-  WallButton wall_button_{};
   // Bit fields: as two bytes they would cost 4 bytes of RAM
   // The action whose press holds the outputs or has just released them (TIMEOUT_DRY_CONTACT_PRESS
   // pending); UNKNOWN once the line is free
