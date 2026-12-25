@@ -736,12 +736,20 @@ def test_press_while_closing_reads_opening_when_stop_reverses_while_closing(
     assert dry.states(m) == ["OPENING"], dry.trace(m)
 
 
+@pytest.mark.parametrize(
+    "outputs",
+    [
+        pytest.param(lambda d: d, id="button_only"),
+        pytest.param(lambda d: d.discrete_pins(open_fitted=False), id="close_output"),
+    ],
+)
 def test_open_after_a_settled_stop_mid_open_is_two_presses_when_stop_reverses_while_closing(
-    dry: Door,
+    dry: Door, outputs: Callable[[Door], Door]
 ) -> None:
     """With Stop reverses while closing on, the press that sends the door down is followed by one
-    that reverses it, released first.
+    that reverses it, released first. A close output changes nothing: the Open has none of its own.
     """
+    outputs(dry)
     dry.stop_reverses_while_closing().close_limit(True).close_limit(False).wait(
         3000
     )  # opening
@@ -1283,19 +1291,33 @@ def test_obstruction_read_after_the_release_still_calls_off_a_waiting_stop(
     assert dry.states(m) == ["CLOSING", "OPENING", "OPEN"], dry.trace(m)
 
 
-def test_a_position_stop_dropped_at_the_close_limit_leaves_the_end_closed(
-    dc: Door,
-) -> None:
-    """A move to 5 % asked while the Close press holds goes out after it; its STOP waits for that
-    press, and the close limit turns on first. The STOP is dropped (the door rests at the end),
-    so it marks no position stop either: the encoder's stop there reads CLOSED."""
-    dc.discrete_pins().durations(5, 5).calibrated(at=25)
+def test_a_limit_switch_says_nothing_with_an_encoder(dc: Door) -> None:
+    """The config allows none there: the encoder shows the door."""
+    dc.calibrated(at=50)
     m = dc.mark()
-    dc.close().wait(50).position(0.05)
-    dc.wait(50).steps(25, -1, 40)  # the position STOP waits for the release
-    dc.wait(80).close_limit(True).wait(6000)
-    assert dc.actions(m) == ["CLOSE", "CLOSE"], dc.trace(m)
-    assert dc.states(m) == ["CLOSING", "CLOSED"], dc.trace(m)
+    dc.close_limit(True)
+    assert dc.states(m) == [], dc.trace(m)
+
+
+def test_a_close_switch_that_turns_on_at_the_open_end_is_ignored(dry: Door) -> None:
+    """Both switches on: one is stuck. The door reads OPEN, as a press at CLOSED would go out with
+    the beam blocked too, and could close the door."""
+    dry.open_limit(True).wait(1000).close_limit(True)
+    assert dry.state == "OPEN", dry.trace()
+
+
+def test_a_sync_with_both_limit_switches_on_reads_open(dry: Door) -> None:
+    """A sync reads the open switch first, then the close switch."""
+    dry.close_limit(True).open_limit(True)
+    m = dry.mark()
+    dry.open_limit(True).close_limit(True)
+    assert (dry.state, dry.states(m)) == ("OPEN", []), dry.trace()
+
+
+def test_a_stuck_close_switch_does_not_hide_the_door_closing(dry: Door) -> None:
+    """The close switch stays on: the open switch releasing still shows the door closing."""
+    dry.close_limit(True).wait(1000).open_limit(True).wait(1000).open_limit(False)
+    assert dry.state == "CLOSING", dry.trace()
 
 
 def opening_near_the_open_end(dry: Door) -> int:
@@ -1625,7 +1647,30 @@ def test_a_close_after_a_stop_near_open_is_sent_without_the_open_limit(
     assert dry.state == "CLOSING", dry.trace()
 
 
+def test_an_open_after_a_stop_near_open_goes_on_opening(dry: Door) -> None:
+    """The position reads 100% before the open limit is reached. The press that reverses the last move
+    closes the door, so the Open goes out again and no Close waits behind it."""
+    dry.durations(10, 10).stop_reverses_while_closing()
+    dry.close_limit(True).open().wait(300).close_limit(False).wait(11_000)
+    assert dry.stop().wait(3000).door_position == 1.0, dry.trace()
+    m = dry.mark()
+    dry.open().wait(5000)
+    assert dry.actions(m) == ["OPEN", "OPEN"], dry.trace(m)
+    assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
+
+
 def test_a_stop_while_a_close_near_open_waits_leaves_the_door_open(dry: Door) -> None:
     closed_again_near_open(dry).wait(700).stop().wait(400).open_limit(True).wait(5000)
     assert dry.actions() == ["CLOSE", "STOP", "CLOSE"], dry.trace()
     assert dry.state == "OPEN", dry.trace()
+
+
+def test_a_move_from_an_unknown_position_ends_with_its_stop(dry: Door) -> None:
+    """Booted between the limits, and the opener ignored the Open. The STOP leaves the door unknown and
+    nothing waits behind it: an Open goes out at once, not at a limit."""
+    dry.durations(3, 3).position(0.5).wait(10_000)
+    assert dry.actions() == ["OPEN", "STOP"], dry.trace()
+    assert dry.state == "UNKNOWN", dry.trace()
+    m = dry.mark()
+    dry.open().wait(1000)
+    assert dry.actions(m) == ["OPEN"], dry.trace(m)

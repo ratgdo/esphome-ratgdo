@@ -20,6 +20,7 @@ namespace esphome::ratgdo {
 // states every flag, so a new one cannot pick up another's behaviour by leaving one out. A new hook in DoorControl is
 // added here as well. Door is the host DoorControl runs in (RATGDOComponent, the harness's
 // FakeHost), which some hooks are given.
+// Not checked here: a protocol must also call DoorControl's door_sent_() (door_control.h).
 template<typename T, typename Door>
 concept DoorProtocolContract =
     requires(T protocol, Door &door, const DoorAction action, const DoorAction command, const DoorAction press,
@@ -114,10 +115,6 @@ concept DoorProtocolContract =
       // (Secplus2Door::door_press_due()); otherwise close_action_() picks it before it is sent
       requires std::same_as<decltype(T::CLOSE_FALLBACK_AS_SENT), const bool>;
       typename std::bool_constant<T::CLOSE_FALLBACK_AS_SENT>;
-      // The protocol calls door_sent_() for each press as it goes out (Security+ 1.0 also with pressed
-      // false, for a command that takes none); otherwise DoorControl takes a press as sent once queued
-      requires std::same_as<decltype(T::REPORTS_PRESS_SENT), const bool>;
-      typename std::bool_constant<T::REPORTS_PRESS_SENT>;
       // The wait behind a STOP starts when the STOP goes out (door_sent_()), and at its end a report at
       // rest from before it counts, unless a later press is unanswered. Otherwise it starts when
       // DoorControl queues what waits
@@ -135,11 +132,10 @@ concept DoorProtocolContract =
       // the wait behind a STOP takes the door as stopped
       requires std::same_as<decltype(T::REPORTS_STOPS), const bool>;
       typename std::bool_constant<T::REPORTS_STOPS>;
-
-      // How the hooks depend on each other:
-      // The wait behind a STOP is armed as the STOP goes out, by the protocol as it reports the press
-      // sent: a protocol that waits from the send must report the presses it sends
-      requires !T::STOP_WAIT_FROM_SEND || T::REPORTS_PRESS_SENT;
+      // query_status() asks the opener for the door's state, so DoorControl calls it when the report of a
+      // move's end may be lost; otherwise it sends nothing, and no query is armed
+      requires std::same_as<decltype(T::QUERIES_STATUS), const bool>;
+      typename std::bool_constant<T::QUERIES_STATUS>;
     };
 
 }  // namespace esphome::ratgdo

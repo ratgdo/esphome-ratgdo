@@ -1,10 +1,11 @@
 """Tests for which hub values get room for a subscriber."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from .conftest import DISTANCE_YAML, HUB_YAML, defines, generate_cpp
+from .conftest import DISTANCE_YAML, ENCODER_YAML, HUB_YAML, defines, generate_cpp
 
 SYNC_FAILED = """  on_sync_failed:
     - logger.log: "sync failed"
@@ -14,16 +15,6 @@ TWO_SYNC_FAILED = """  on_sync_failed:
         - logger.log: "first"
     - then:
         - logger.log: "second"
-"""
-# Added to the hub: a door encoder, which the manually operated sensor needs
-ENCODER_YAML = """  encoder_sensor: encoder
-  encoder_pin_a: GPIO18
-  encoder_pin_b: GPIO19
-sensor:
-  - platform: ratgdo
-    type: encoder
-    id: encoder
-    name: Encoder
 """
 ENTITY = """
 {platform}:
@@ -40,25 +31,31 @@ def observed() -> set[str]:
 
 def test_nothing_is_observed_without_entities(tmp_path: Path) -> None:
     generate_cpp(tmp_path, HUB_YAML)
-    assert defines()["RATGDO_SYNC_FAILED_OBSERVED"] == "0"
     assert not observed()
-    assert defines()["RATGDO_MAX_DOOR_STATE_SUBSCRIBERS"] == "0"
+    assert "RATGDO_USE_ON_SYNC_FAILED" not in defines()
 
 
-def test_on_sync_failed_is_observed(tmp_path: Path) -> None:
-    main = generate_cpp(tmp_path, HUB_YAML + SYNC_FAILED)
-    assert defines()["RATGDO_SYNC_FAILED_OBSERVED"] == "1"
-    # The hub calls one generated function, which runs the actions when the value is true
-    assert "hub->subscribe_sync_failed(esphome__automation_id__fn);" in main
-    assert "if (!(state))" in main
-
-
-def test_a_second_on_sync_failed_is_rejected(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("more", "function"),
+    [
+        pytest.param("", "esphome__lambdaaction_id__fn", id="inline"),
+        pytest.param(
+            "    - delay: 1s\n", "esphome__automation_id__fn", id="with_objects"
+        ),
+    ],
+)
+def test_the_hub_gets_on_sync_failed_as_a_plain_function(
+    tmp_path: Path, more: str, function: str
 ) -> None:
-    with pytest.raises(AssertionError, match="failed validation"):
-        generate_cpp(tmp_path, HUB_YAML + TWO_SYNC_FAILED)
-    assert "allows only a single automation" in capsys.readouterr().out
+    main = generate_cpp(tmp_path, HUB_YAML + SYNC_FAILED + more)
+    assert "RATGDO_USE_ON_SYNC_FAILED" in defines()
+    assert f"static void {function}() {{" in main
+    assert f"hub->set_on_sync_failed({function});" in main
+
+
+def test_a_second_on_sync_failed_is_rejected(refused: Callable[[str], str]) -> None:
+    output = refused(HUB_YAML + TWO_SYNC_FAILED)
+    assert "allows only a single automation" in output
 
 
 @pytest.mark.parametrize(
@@ -75,6 +72,7 @@ def test_only_the_configured_vehicle_sensor_is_observed(
     )
     assert observed() == {
         "RATGDO_DISTANCE_OBSERVED",
+        "RATGDO_DOOR_STATE_OBSERVED",
         f"RATGDO_{sensor_type.upper()}_OBSERVED",
     }
 

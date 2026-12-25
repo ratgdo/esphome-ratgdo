@@ -3,10 +3,9 @@
 // Definitions for Secplus1Transmit (secplus1_transmit.h). secplus1.cpp defines
 // RATGDO_SECPLUS1_TRANSMIT_IMPL and includes this once; the guard keeps it out of the main.cpp
 // ESPHome generates, which includes every header in the component. The including file supplies
-// millis().
-// Host supplies pending_tx_ (a priority_queue of TxCommand ordered by FirstToSend), last_tx_,
-// last_rx_, flags_ (is_0x37_panel, held), emulating(), enqueue_transmit_() (this one,
-// or one that calls it), take_cancelled(), on_send() and send_byte().
+// millis() and TAG.
+// Host supplies pending_tx_ (a TxQueue), last_tx_, last_rx_, flags_ (is_0x37_panel, held), emulating(),
+// enqueue_transmit_() (this one, or one that calls it), take_cancelled(), on_send() and send_byte().
 
 #ifdef RATGDO_SECPLUS1_TRANSMIT_IMPL
 
@@ -14,19 +13,33 @@
 
 namespace esphome::ratgdo::secplus1 {
 
+bool TxQueue::add(TxCommand added) {
+  if (this->count_ >= SIZE) {
+    return false;
+  }
+  uint8_t i = this->count_++;
+  for (; i > 0 && due_by(this->entries_[i - 1].time, added.time); i--) {
+    this->entries_[i] = this->entries_[i - 1];
+  }
+  this->entries_[i] = added;
+  return true;
+}
+
 template<typename Host> void Secplus1Transmit<Host>::enqueue_transmit_(CommandType cmd) {
-  this->host_()->pending_tx_.push(TxCommand{cmd, millis()});
+  this->enqueue_transmit_(cmd, millis());
 }
 
 template<typename Host> void Secplus1Transmit<Host>::enqueue_transmit_(CommandType cmd, uint32_t time) {
-  this->host_()->pending_tx_.push(TxCommand{cmd, time});
+  if (!this->host_()->pending_tx_.add({cmd, time})) {
+    ESP_LOGW(TAG, "Queue full, dropping 0x%02x", static_cast<uint8_t>(cmd));
+  }
 }
 
 template<typename Host> optional<CommandType> Secplus1Transmit<Host>::due_front_() {
   if (this->host_()->pending_tx_.empty()) {
     return {};
   }
-  auto cmd = this->host_()->pending_tx_.top();
+  const TxCommand &cmd = this->host_()->pending_tx_.front();
   if (!due_by(cmd.time, millis())) {
     return {};
   }
@@ -55,6 +68,9 @@ template<typename Host> void Secplus1Transmit<Host>::enqueue_command_pair_(Comma
   if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
     release = CommandType::TOGGLE_DOOR_RELEASE;
     delay = DOOR_HOLD_MS;
+    if (!this->host_()->flags_.is_0x37_panel) {
+      this->host_()->enqueue_transmit_(CommandType::QUERY_DOOR_STATUS, now + STATUS_AFTER_PRESS_MS);
+    }
   } else if (cmd == CommandType::TOGGLE_LIGHT_PRESS) {
     // Some openers turn the light back off (or on) about a second after a press with a single
     // release; a wall panel keeps sending the release, so send it LIGHT_RELEASES times

@@ -20,8 +20,8 @@ from .. import (
     RATGDO_CLIENT_SCHMEA,
     TTC_LIMIT_PUBLISHER,
     ObservingPublisher,
+    RATGDOEncoderSensor,
     add_entity_dump,
-    enable_distance,
     ratgdo_ns,
     register_ratgdo_child,
     unique_type_validator,
@@ -36,9 +36,6 @@ DEPENDENCIES = ["ratgdo"]
 RATGDODistanceSensor = ratgdo_ns.class_(
     "RATGDODistanceSensor", sensor.Sensor, cg.Component
 )
-RATGDOEncoderSensor = ratgdo_ns.class_(
-    "RATGDOEncoderSensor", sensor.Sensor, cg.Component
-)
 
 ttc_seconds_float = ratgdo_ns.ttc_seconds_float
 
@@ -49,7 +46,8 @@ class _Type(NamedTuple):
     observable: str  # its name in OPTIONAL_OBSERVABLES
 
 
-# The sensor types published from a hub value; distance and encoder keep a component of their own
+# The sensor types published from a hub value, all from reports only Security+ 2.0 has; distance and
+# encoder keep a component of their own
 TYPES = {
     "openings": _Type("Openings", cg.uint16, "openings"),
     "paired_devices_total": _Type("Paired Devices", cg.uint8, "paired_total"),
@@ -61,7 +59,6 @@ TYPES = {
     "paired_devices_accessories": _Type(
         "Paired Accessories", cg.uint8, "paired_accessories"
     ),
-    # Security+ 2.0 only
     CONF_TTC_LIMIT: _Type("TTC Limit", cg.uint16, "ttc_limit"),
 }
 
@@ -109,29 +106,18 @@ _SCHEMAS[CONF_DISTANCE] = (
 )
 
 
-def _mark_distance(config: ConfigType) -> ConfigType:
-    """Note that a distance sensor is configured, for the entities that need it."""
-    if config[CONF_TYPE] == CONF_DISTANCE:
-        enable_distance()
-    return config
-
-
-CONFIG_SCHEMA = cv.All(
-    cv.typed_schema(_SCHEMAS, key=CONF_TYPE, lower=True),
-    unique_type_validator("sensor", "sensor"),
-    _mark_distance,
-)
+CONFIG_SCHEMA = cv.typed_schema(_SCHEMAS, key=CONF_TYPE, lower=True)
 
 
 def final_validate(config: ConfigType) -> None:
-    if config[CONF_TYPE] == CONF_TTC_LIMIT:
-        validate_hub_is_secplusv2(config, f"{CONF_TTC_LIMIT} sensor")
+    if config[CONF_TYPE] in TYPES:
+        validate_hub_is_secplusv2(config, f"{config[CONF_TYPE]} sensor")
     elif config[CONF_TYPE] == CONF_ENCODER:
         # The sensor compiles the encoder code in, which then replaces the limit switches
         validate_hub_has_encoder(config, f"{CONF_ENCODER} sensor")
 
 
-FINAL_VALIDATE_SCHEMA = final_validate
+FINAL_VALIDATE_SCHEMA = cv.All(unique_type_validator("sensor"), final_validate)
 
 
 async def to_code(config):

@@ -303,6 +303,17 @@ def test_off_not_confirmed_snaps_back_without_resend(sp2: Door) -> None:
     assert sp2.published(m) == [f"limit {BEFORE}", "select 10"]
 
 
+def test_off_answered_with_an_undecoded_state_snaps_back(sp2: Door) -> None:
+    idle(sp2)
+    m = sp2.mark()
+    sp2.ttc_set_limit(0).wait(CONFIRM_MS + REPLY_MS).ttc_state(UNDECODED).wait(60000)
+    assert sp2.log_texts(" request ended", m) == [
+        "W TTC limit request ended: unknown TTC state 0x05"
+    ]
+    assert sp2.log_texts("not confirmed", m) == []
+    assert sp2.published(m) == [f"limit {BEFORE}", "select 10"]
+
+
 def test_limit_dropped_by_a_stuck_line_snaps_back(sp2: Door) -> None:
     idle(sp2).line_busy()
     m = sp2.mark()

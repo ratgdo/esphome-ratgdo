@@ -27,9 +27,13 @@ extern "C" {
 
 void cover_boot(float position) { boot(esphome::cover::CoverRestoreState{position}); }
 void cover_boot_unsaved() { boot({}); }
-void cover_door_state(int state, float position) { g_hub.on_door_state(static_cast<DoorState>(state), position); }
+void cover_door_state(int state, float position) {
+  g_hub.door_position = position;
+  g_cover->on_door_state(static_cast<DoorState>(state));
+}
 float cover_position() { return g_cover->position; }
 float cover_hub_restored() { return g_hub.restored; }
+int cover_operation() { return static_cast<int>(g_cover->current_operation); }
 int cover_publishes() { return g_cover->publishes; }
 
 }  // extern "C"

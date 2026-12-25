@@ -14,9 +14,6 @@ namespace esphome::ratgdo::secplus1 {
 
 using namespace scheduler_ids;
 ESPHOME_LOG_TAG(TAG, "ratgdo_secplus1");
-#ifndef USE_ESP8266
-static constexpr uint32_t BAUD_RATE = 1200;  // the ESP8266's is in the board YAML
-#endif
 // Without a door state this long after sync() started, the sync failed. An emulated wall panel has asked
 // for it by then: its first byte goes out up to two checks after the search, its first poll in the burst
 static constexpr uint32_t SYNC_TIMEOUT_MS = 45000;
@@ -28,7 +25,7 @@ void Secplus1::setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalG
 #ifdef USE_ESP8266
   this->uart_.begin(ratgdo->get_uart(), rx_pin, tx_pin);
 #else
-  this->uart_.begin(BAUD_RATE, RATGDO_UART_8E1, rx_pin->get_pin(), tx_pin->get_pin(), true);
+  this->uart_.begin(rx_pin->get_pin(), tx_pin->get_pin());
 #endif
 
   // The bus may be mid-message when ratgdo starts listening; count the start as a byte heard,
@@ -62,7 +59,7 @@ void Secplus1::sync() {
   this->ratgdo_->set_timeout(SYNC_TIMEOUT_MS, [this] {
     if (this->door_state_ == DoorState::UNKNOWN) {
       ESP_LOGW(TAG, "Triggering sync failed actions.");
-      this->ratgdo_->sync_failed = true;
+      this->ratgdo_->sync_failed();
     }
   });
 }

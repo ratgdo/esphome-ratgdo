@@ -145,6 +145,10 @@ const char *fw_text(const char *name) {
   return shown;
 }
 
+// What ESPHome does ahead of a restart, for an update for example
+void fw_shut_down() { esphome::App.run_safe_shutdown_hooks(); }
+bool fw_line_released() { return esphome::ratgdo::RatgdoUART::released; }
+
 int door_state() { return static_cast<int>(*hub->door_state); }
 
 // Bytes from the opener

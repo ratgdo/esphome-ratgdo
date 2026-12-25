@@ -21,7 +21,15 @@ from tests.door_control.door import (
 
 from .firmware import CLOSED, MINUTE_MS, OPEN, Line, secplus_yaml
 
-YAML = secplus_yaml("secplusv1")
+YAML = (
+    secplus_yaml("secplusv1")
+    + """number:
+  - {platform: ratgdo, type: client_id, name: Client ID}
+  - {platform: ratgdo, type: rolling_code_counter, name: Rolling code}
+select:
+  - {platform: ratgdo, type: log_level, name: Log level}
+"""
+)
 
 LOCK_PRESS, LOCK_RELEASE = 0x34, 0x35
 POLL_0X37, POLL_DOOR, POLL_BEAM = 0x37, 0x38, 0x39
@@ -134,6 +142,14 @@ def test_the_sync_fails_without_an_answer(opener: Opener) -> None:
     assert opener.shown("Sync failed") == 1
 
 
+def test_only_the_first_failed_sync_runs_the_actions(opener: Opener) -> None:
+    opener.answers = {}
+    opener.wait(SYNC_FAILS_MS + 1000)
+    opener.firmware.clear_sync_failed()
+    opener.command("Sync").wait(SYNC_FAILS_MS + 1000)
+    assert opener.shown("Sync failed") == 0
+
+
 def test_a_wall_panels_polls_show_the_state(with_panel: Opener) -> None:
     assert with_panel.states == (CLOSED, 0, 0, 0)
 
@@ -217,3 +233,30 @@ def test_ratgdo_asks_for_the_door_next_to_a_0x37_panel(opener: Opener) -> None:
     assert opener.firmware.door_state() == CLOSED
     # Every 10 s while the door is still
     assert opener.sent == bytes([POLL_DOOR] * 3)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"), [("Client ID", 0x7FF539), ("Rolling code", 100)]
+)
+def test_a_number_of_security_plus_2_is_kept_and_sends_nothing(
+    with_panel: Opener, name: str, value: int
+) -> None:
+    with_panel.command(name, value).panel(5000)
+    assert with_panel.shown(name) == value
+    assert not with_panel.sent
+
+
+@pytest.mark.parametrize(
+    ("level", "logged"), [(0, False), (1, True)], ids=["normal", "verbose"]
+)
+def test_the_packets_are_logged_at_the_verbose_level(
+    with_panel: Opener, capfd: pytest.CaptureFixture[str], level: int, logged: bool
+) -> None:
+    with_panel.command("Log level", level).panel(2000)
+    assert ("Received packet: [38:55]" in capfd.readouterr().out) == logged
+
+
+def test_the_line_is_released_for_a_restart(emulating: Opener) -> None:
+    assert not emulating.firmware.fw_line_released()
+    emulating.firmware.fw_shut_down()
+    assert emulating.firmware.fw_line_released()

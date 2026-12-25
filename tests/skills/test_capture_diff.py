@@ -86,6 +86,12 @@ def test_an_earlier_run_in_the_file_does_not_finish_the_last_one(diff):
     assert diff(first.replace("=CLOSED", "=OPEN") + first, RUN)[0] == 0
 
 
+def test_the_preamble_length_does_not_count(diff):
+    failed = "[21:22:18][W][fake_secplus2:379]: RX decode failed pulse=1300\n"
+    code, _ = diff(failed + RUN, failed.replace("1300", "1312") + RUN)
+    assert code == 0
+
+
 def test_unix_timestamps_do_not_count(diff):
     a = "1766397600.123 A LOG [D][ratgdo:060]: Door state=OPEN\n1766397601.123 H MARK END\n"
     assert diff(a, a.replace("17663976", "17663999"), end="END")[0] == 0

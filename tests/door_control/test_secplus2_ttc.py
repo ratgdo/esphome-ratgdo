@@ -120,6 +120,31 @@ def test_hold_refused_until_ttc_is_enabled(sp2: Door, state: int, label: str) ->
     assert sp2.log_texts(" TTC ", m) == [f"W TTC hold not sent: TTC state is {label}"]
 
 
+def test_hold_refused_when_the_reply_shows_ttc_turned_off(sp2: Door) -> None:
+    """Turned off at the wall since the last report: a toggle would do nothing."""
+    ttc_report(sp2, READY)
+    m, t0 = sp2.mark(), sp2.now
+    hold(sp2, True, TTC_DISABLED).wait(60000)
+    assert ttc_packets(sp2, m, t0) == [f"0 {QUERY}"]
+    assert sp2.log_texts("TTC hold", m) == [
+        "W TTC hold not sent: TTC state is Disabled"
+    ]
+
+
+def test_hold_refused_when_the_queue_is_full_at_the_reply(sp2: Door) -> None:
+    """A toggle dropped by a full queue would leave the request waiting for it."""
+    ttc_report(sp2, READY).ttc_hold(True).wait(REPLY_MS).line_busy()
+    queue_ttc(sp2, range(sp2.queue_size))
+    m = sp2.mark()
+    sp2.ttc_state(READY)
+    assert sp2.log_texts("too full", m) == ["W Queue too full for 1 commands"]
+    sp2.free_line(5000)
+    assert HOLD_TOGGLE not in sp2.transmits(m, codes=False)
+    m = sp2.mark()
+    hold(sp2, True, READY).wait(1000)
+    assert HOLD_TOGGLE in sp2.transmits(m, codes=False)
+
+
 def test_hold_is_followed_by_a_quick_state_query(sp2: Door) -> None:
     """The opener can take 25 s to report a hold, so ratgdo asks 1.5 s after the toggle went out
     and stops once answered."""

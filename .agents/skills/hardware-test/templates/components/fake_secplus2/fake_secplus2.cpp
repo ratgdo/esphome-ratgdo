@@ -6,6 +6,7 @@
 #include <driver/gpio.h>
 #include <driver/uart.h>
 #include <esp_rom_gpio.h>
+#include <esp_timer.h>
 #include <rom/ets_sys.h>
 #include <soc/gpio_sig_map.h>
 
@@ -44,6 +45,43 @@ static constexpr uint32_t TTC_ALERT_MS = 8300;
 static constexpr uint32_t TTC_REPLY_MS = 160;          // a TTC query or set answered
 static constexpr uint8_t TTC_WALL_CONTROL_ACK = 0x01;  // TTC_STATE byte1 of a wall control's answer
 
+// The last pulse over 1 ms on the RX pad: ratgdo's preamble (a data byte is high for 0.94 ms at most). read_()
+// takes it at the packet's header, or drops it when none follows. Two before one header can belong to either
+// packet: 0
+static portMUX_TYPE pulse_mux = portMUX_INITIALIZER_UNLOCKED;
+static uint32_t pulse_us = 0, pulse_end_ms = 0;
+static bool pulse_taken = true;
+static void IRAM_ATTR pulse_isr(void *pin) {
+  static int64_t high_since = 0;
+  const int64_t now = esp_timer_get_time();
+  if (gpio_get_level((gpio_num_t) (intptr_t) pin)) {
+    high_since = now;
+    return;
+  }
+  // 0: this fall's rise was missed, so its length is not known
+  const int64_t high = high_since != 0 ? now - high_since : 0;
+  high_since = 0;
+  if (high <= 1000)
+    return;
+  portENTER_CRITICAL_ISR(&pulse_mux);
+  pulse_us = pulse_taken ? high : 0;
+  pulse_end_ms = now / 1000;
+  pulse_taken = false;
+  portEXIT_CRITICAL_ISR(&pulse_mux);
+}
+
+// The pulse not taken yet; with orphan_ms, only drops one that ended longer ago than that
+static uint32_t take_pulse(uint32_t orphan_ms = 0) {
+  portENTER_CRITICAL(&pulse_mux);
+  const uint32_t length = pulse_us;
+  if (orphan_ms == 0 || (uint32_t) (esp_timer_get_time() / 1000) - pulse_end_ms > orphan_ms) {
+    pulse_us = 0;
+    pulse_taken = true;
+  }
+  portEXIT_CRITICAL(&pulse_mux);
+  return length;
+}
+
 void FakeSecplus2::setup() {
   uart_config_t cfg = {};
   cfg.baud_rate = 9600;
@@ -58,6 +96,9 @@ void FakeSecplus2::setup() {
   ESP_ERROR_CHECK(uart_set_line_inverse(PORT, UART_SIGNAL_TXD_INV | UART_SIGNAL_RXD_INV));
   ESP_ERROR_CHECK(uart_set_pin(PORT, this->tx_, this->rx_, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
   gpio_pulldown_en((gpio_num_t) this->rx_);
+  gpio_set_intr_type((gpio_num_t) this->rx_, GPIO_INTR_ANYEDGE);
+  ESP_ERROR_CHECK(gpio_install_isr_service(0));
+  ESP_ERROR_CHECK(gpio_isr_handler_add((gpio_num_t) this->rx_, pulse_isr, (void *) (intptr_t) this->rx_));
   this->door_pref_ = global_preferences->make_preference<SavedDoor>(fnv1_hash("fake_secplus2_door_dir"), true);
   SavedDoor saved{};
   if (this->door_pref_.load(&saved) && saved.door >= 1 && saved.door <= 3) {
@@ -342,6 +383,7 @@ void FakeSecplus2::read_() {
         this->rx_buf_[1] = 0x01;
         this->rx_buf_[2] = 0x00;
         this->rx_n_ = 3;
+        this->rx_pulse_us_ = take_pulse();
       }
       continue;
     }
@@ -352,7 +394,7 @@ void FakeSecplus2::read_() {
       uint32_t rolling = 0, data = 0;
       uint64_t fixed = 0;
       if (decode_wireline(this->rx_buf_, &rolling, &fixed, &data) < 0) {
-        ESP_LOGW(TAG, "RX decode failed");
+        ESP_LOGW(TAG, "RX decode failed pulse=%u", (unsigned) this->rx_pulse_us_);
         continue;
       }
       this->handle_(rolling, fixed, data);
@@ -360,8 +402,9 @@ void FakeSecplus2::read_() {
     }
   }
   if (millis() - this->rx_last_ms_ > 100) {
+    take_pulse(100);  // the packet after it was lost
     if (this->rx_n_ > 0) {
-      ESP_LOGW(TAG, "RX partial packet dropped (%d bytes)", this->rx_n_);
+      ESP_LOGW(TAG, "RX partial packet dropped (%d bytes) pulse=%u", this->rx_n_, (unsigned) this->rx_pulse_us_);
       this->rx_n_ = 0;
     } else if (this->rx_skip_ > 0) {
       // one report per idle gap, not per byte: a packet whose header was lost lands here
@@ -382,8 +425,8 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data) {
   const uint32_t id = (uint32_t) fixed;
   if (cmd == 0x280) {
     const uint8_t action = nibble & 3;
-    ESP_LOGI(TAG, "RX rc=%u id=%08x DOOR %s %s t=%u", (unsigned) rolling, (unsigned) id, ACTIONS[action],
-             (byte1 & 1) ? "press" : "release", (unsigned) millis());
+    ESP_LOGI(TAG, "RX rc=%u id=%08x DOOR %s %s t=%u pulse=%u", (unsigned) rolling, (unsigned) id, ACTIONS[action],
+             (byte1 & 1) ? "press" : "release", (unsigned) millis(), (unsigned) this->rx_pulse_us_);
     // a release acts only on the press just before it: same action and client id, its rolling code may differ
     if (byte1 & 1) {
       if (this->held_)
@@ -410,8 +453,8 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data) {
     this->door_action_(action);
     return;
   }
-  ESP_LOGI(TAG, "RX rc=%u id=%08x cmd=%03x nib=%u b1=%02x b2=%02x t=%u", (unsigned) rolling, (unsigned) id, cmd, nibble,
-           byte1, byte2, (unsigned) millis());
+  ESP_LOGI(TAG, "RX rc=%u id=%08x cmd=%03x nib=%u b1=%02x b2=%02x t=%u pulse=%u", (unsigned) rolling, (unsigned) id,
+           cmd, nibble, byte1, byte2, (unsigned) millis(), (unsigned) this->rx_pulse_us_);
   if (is_query(cmd))
     this->answering_ = rolling;
   if (this->held_) {

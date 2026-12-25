@@ -87,9 +87,6 @@ static_assert(LATE_PANEL_POLLS < 16 && LATE_PANEL_WINDOW <= 16, "both are counte
 // without a status showing the door at rest (#723)
 static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
 
-// The door status is asked for this long after a door press is queued: after its release, when the
-// press goes out at once
-static constexpr uint32_t STATUS_AFTER_PRESS_MS = 600;
 // With a panel that polls with 0x37, ratgdo asks for the door status this often while the door is at rest
 static constexpr uint32_t STATUS_QUERY_INTERVAL_MS = 10000;
 
@@ -117,8 +114,8 @@ static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING,
 template<typename Host> class Secplus1Door : public SecplusSharedHooks {
  public:
   void door_action(DoorAction action);
-  void light_action(LightAction action);
-  void lock_action(LockAction action);
+  void set_light(bool on);
+  void set_lock(bool locked);
   // Calls off the press not sent yet, a command that waits for the last press's answer, and the rest
   // of a sequence. Only a STOP already out keeps its second toggle, whatever waits behind it
   DoorAction cancel_queued_door_commands();
@@ -131,6 +128,7 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // door_action() works out a Close's toggles itself
   static constexpr bool closes_without_sensors() { return true; }
   static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
+  static constexpr bool QUERIES_STATUS = false;
   // How long a press counts as unanswered (press_unanswered(), secplus_door.h): the next new
   // state the opener reports answers it (door_status_received_()). A moving door reports its state
   // every 200 to 400 ms, which leaves ample margin

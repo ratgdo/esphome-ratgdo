@@ -55,7 +55,6 @@
 #include "secplus1_receive.h"
 #undef USE_ESP8266
 #include "secplus1_transmit.h"
-#include <queue>
 #endif
 #ifdef PROTOCOL_DRYCONTACT
 #include "dry_contact_door.h"
@@ -103,7 +102,7 @@ void test_log(char level, const char *tag, const char *format, ...) {
 
 namespace ratgdo {
 
-void log_observer_overflow() { event("log E observer overflow"); }
+void log_no_room() { event("log E no room"); }
 void log_multiple_subscribers() { event("log E multiple subscribers"); }
 // At once, not from the main loop
 void publish_deferred(const void *observable, void (*publish)(const void *)) { publish(observable); }
@@ -184,6 +183,30 @@ static const char *timer_name(uint32_t id) {
   }
 }
 
+// A SingleObservable whose subscriber may be any callable, here one that logs events for its host
+template<typename T> class EventValue {
+ public:
+  EventValue(const T &value) : value_(value) {}
+  EventValue &operator=(const T &value) {
+    if (value != this->value_) {
+      this->value_ = value;
+      this->notify();
+    }
+    return *this;
+  }
+  const T &operator*() const { return this->value_; }
+  void subscribe(std::function<void(T)> fn) { this->fn_ = std::move(fn); }
+  void notify() const {
+    if (this->fn_) {
+      this->fn_(this->value_);
+    }
+  }
+
+ private:
+  T value_;
+  std::function<void(T)> fn_;
+};
+
 class FakeHost;
 
 #ifndef PROTOCOL_DRYCONTACT
@@ -249,7 +272,7 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
 
   uint32_t last_rx_{0};
   uint32_t last_tx_{0};
-  std::priority_queue<secplus1::TxCommand, std::vector<secplus1::TxCommand>, secplus1::FirstToSend> pending_tx_;
+  secplus1::TxQueue pending_tx_;
 
   // A byte written to the bus
   void transmit_byte_(uint32_t value) {
@@ -450,6 +473,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
     this->protocol_.host = this;
     this->protocol_.ratgdo_ = this;
     this->door_state.subscribe([this](DoorState s) {
+      this->door_state_calls++;
       // A new position calls this too, with the state unchanged
       if (s == this->last_state_event) {
         return;
@@ -523,9 +547,9 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
 #ifdef RATGDO_USE_CLOSING_DELAY
   SingleObservable<uint32_t> closing_delay{0};
 #endif
-  Observable<DoorState, 1> door_state{DoorState::UNKNOWN};
+  EventValue<DoorState> door_state{DoorState::UNKNOWN};
   // What the obstruction sensor shows; each change is an "obstruction" event
-  Observable<ObstructionState, 1> obstruction_state{ObstructionState::UNKNOWN};
+  EventValue<ObstructionState> obstruction_state{ObstructionState::UNKNOWN};
 #ifdef PROTOCOL_SECPLUSV2
   // What a Security+ 2.0 sync asks for
   SingleObservable<BatteryState> battery_state{BatteryState::UNKNOWN};
@@ -536,17 +560,15 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   SingleObservable<uint8_t> paired_keypads{PAIRED_DEVICES_UNKNOWN};
   SingleObservable<uint8_t> paired_wall_controls{PAIRED_DEVICES_UNKNOWN};
   SingleObservable<uint8_t> paired_accessories{PAIRED_DEVICES_UNKNOWN};
-  // As RATGDOComponent shows them: a light or lock toggle is sent as the state it shows
-  SingleObservable<LightState> light_state{LightState::UNKNOWN};
-  SingleObservable<LockState> lock_state{LockState::UNKNOWN};
   // A CommandQueue on its own, for test_command_queue.py
   secplus2::CommandQueue queue;
-  Observable<TtcState, 1> ttc_state{TtcState::TTC_UNKNOWN};
-  Observable<uint16_t, 1> ttc_limit{TTC_SECONDS_UNKNOWN};
-  Observable<uint16_t, 1> ttc_countdown{TTC_SECONDS_UNKNOWN};
+  EventValue<TtcState> ttc_state{TtcState::TTC_UNKNOWN};
+  EventValue<uint16_t> ttc_limit{TTC_SECONDS_UNKNOWN};
+  EventValue<uint16_t> ttc_countdown{TTC_SECONDS_UNKNOWN};
 #endif
   DoorState last_state_event{DoorState::UNKNOWN};
-  CompanionValue<float, decltype(door_state)> door_position{DOOR_POSITION_UNKNOWN, door_state};
+  int door_state_calls{0};
+  float door_position{DOOR_POSITION_UNKNOWN};
   SingleObservable<DoorActionDelayed, false> door_action_delayed{DoorActionDelayed::NO};
   uint32_t door_start_moving{0};
   float door_start_position{DOOR_POSITION_UNKNOWN};
@@ -702,18 +724,8 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
 
   // The other states a Security+ 2.0 STATUS packet carries
   using DoorControl<FakeHost>::received;
-  void received(LightState s) {
-    event("received light %s", LightState_to_string(s));
-#ifdef PROTOCOL_SECPLUSV2
-    this->light_state = s;
-#endif
-  }
-  void received(LockState s) {
-    event("received lock %s", LockState_to_string(s));
-#ifdef PROTOCOL_SECPLUSV2
-    this->lock_state = s;
-#endif
-  }
+  void received(LightState s) { event("received light %s", LightState_to_string(s)); }
+  void received(LockState s) { event("received lock %s", LockState_to_string(s)); }
   // A "received" event as well, before DoorControl handles it
   void received(ObstructionState s) {
     event("received obstruction %s", ObstructionState_to_string(s));
@@ -968,7 +980,6 @@ const char *dc_enum_name(const char *type, int value) {
   DC_ENUM_NAME(LearnState)
   DC_ENUM_NAME(PairedDevice)
   DC_ENUM_NAME(LightAction)
-  DC_ENUM_NAME(LockAction)
   DC_ENUM_NAME(DoorAction)
   DC_ENUM_NAME(BatteryState)
   DC_ENUM_NAME(TtcState)
@@ -982,32 +993,10 @@ const char *dc_enum_name(const char *type, int value) {
   return nullptr;
 }
 int dc_state(FakeHost *h) { return static_cast<int>(*h->door_state); }
-float dc_position(FakeHost *h) { return *h->door_position; }
-// RATGDOComponent's door_state and door_position: two subscribers of the state read the position, which
-// goes through positions[0..n). calls and seen: per subscriber, how often it ran and what it read last
-void dc_position_subscribers(const float *positions, int n, int *calls, float *seen) {
-  using namespace esphome::ratgdo;
-  Observable<DoorState, 2> state{DoorState::UNKNOWN};
-  CompanionValue<float, decltype(state)> position{DOOR_POSITION_UNKNOWN, state};
-  struct Reader {
-    const decltype(position) &shown;
-    int calls;
-    float seen;
-  } readers[]{{position, 0, 0}, {position, 0, 0}};
-  for (Reader &reader : readers) {
-    state.subscribe([r = &reader](DoorState) {
-      r->calls++;
-      r->seen = *r->shown;
-    });
-  }
-  for (int i = 0; i < n; i++) {
-    position = positions[i];
-  }
-  for (int i = 0; i < 2; i++) {
-    calls[i] = readers[i].calls;
-    seen[i] = readers[i].seen;
-  }
-}
+float dc_position(FakeHost *h) { return h->door_position; }
+// How often door_state's subscriber has run
+int dc_door_state_calls(FakeHost *h) { return h->door_state_calls; }
+void dc_set_position(FakeHost *h, float position) { h->set_door_position(position); }
 // A SingleObservable that two functions subscribe to, set to value: each event says which one got it
 void dc_subscribe_twice(int value) {
   esphome::ratgdo::SingleObservable<int> observable{0};
@@ -1077,6 +1066,9 @@ void dc_uart_rx(FakeHost *h, int byte) { h->protocol_.uart_.rx.push_back(static_
 int dc_uart_unread(FakeHost *h) { return h->protocol_.uart_.available(); }
 // One read_command_() call: whether it returned a command
 int dc_read_command(FakeHost *h) { return h->protocol_.read_command_().has_value(); }
+// The light and lock commands, as RATGDOComponent sends them
+void dc_light(FakeHost *h, int on) { h->protocol_.set_light(on != 0); }
+void dc_lock(FakeHost *h, int locked) { h->protocol_.set_lock(locked != 0); }
 #endif
 
 #ifdef PROTOCOL_SECPLUSV1
@@ -1102,8 +1094,6 @@ void dc_sp1_rx(FakeHost *h, int req, int resp) {
                                                 esphome::ratgdo::secplus1::CommandType::UNKNOWN),
       static_cast<uint8_t>(resp)});
 }
-// A light command, as the light entity sends it: 0 off, 1 on, 2 toggle
-void dc_light(FakeHost *h, int action) { h->protocol_.light_action(static_cast<esphome::ratgdo::LightAction>(action)); }
 // to_CommandType() on a request byte, with def as the value for anything unknown
 int dc_sp1_to_command_type(int value, int def) {
   using esphome::ratgdo::secplus1::CommandType;
@@ -1115,9 +1105,12 @@ void dc_sp1_start_wall_panel_search(FakeHost *h) { h->protocol_.start_wall_panel
 int dc_sp1_emulating(FakeHost *h) {
   return h->protocol_.wall_panel_emulation_state_ == esphome::ratgdo::secplus1::WallPanelEmulationState::RUNNING;
 }
-// A lock command, as RATGDOComponent sends it: 0 unlock, 1 lock, 2 toggle
-void dc_sp1_lock(FakeHost *h, int action) {
-  h->protocol_.lock_action(static_cast<esphome::ratgdo::LockAction>(action));
+// The light and lock states asked for, or reported last: 2 while unknown
+int dc_sp1_light_state(FakeHost *h) { return static_cast<int>(h->protocol_.light_state_); }
+int dc_sp1_lock_state(FakeHost *h) { return static_cast<int>(h->protocol_.lock_state_); }
+// A byte queued with no command behind it
+void dc_sp1_enqueue(FakeHost *h, int byte) {
+  h->protocol_.enqueue_transmit_(static_cast<esphome::ratgdo::secplus1::CommandType>(byte));
 }
 // ms of Secplus1::loop() with no bytes read: each millisecond it sends the earliest due byte if one
 // may go out, then time moves on. busy: other traffic keeps arriving, so nothing may be sent
@@ -1241,20 +1234,6 @@ static esphome::ratgdo::secplus2::Command sp2_command_(int type, int nibble, int
   return Command(static_cast<CommandType>(type), static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1),
                  static_cast<uint8_t>(byte2));
 }
-// RATGDOComponent's light and lock calls: the state shown first (a toggle flips it), then
-// Secplus2Door's light_action() or lock_action(), one packet each
-void dc_light(FakeHost *h, int action) {
-  using namespace esphome::ratgdo;
-  const auto a = static_cast<LightAction>(action);
-  h->light_state = a == LightAction::TOGGLE ? light_state_toggle(*h->light_state) : static_cast<LightState>(action);
-  h->protocol_.light_action(a);
-}
-void dc_sp2_lock(FakeHost *h, int action) {
-  using namespace esphome::ratgdo;
-  const auto a = static_cast<LockAction>(action);
-  h->lock_state = a == LockAction::TOGGLE ? lock_state_toggle(*h->lock_state) : static_cast<LockState>(action);
-  h->protocol_.lock_action(a);
-}
 void dc_sp2_query_status(FakeHost *h) { h->protocol_.query_status(); }
 // Moves the rolling code on, as Secplus2's rolling code setter can
 void dc_sp2_advance_code(FakeHost *h, int delta) { h->protocol_.increment_rolling_code_counter_(delta); }
@@ -1347,9 +1326,9 @@ void dc_dry_wall_button(FakeHost *h, int state) {
   h->control_line_.set_level(state);
   h->protocol_.read_wall_button(esphome::millis());
 }
-// The optional discrete open and close outputs
-void dc_dry_discrete_pins(FakeHost *h, int controls) {
-  h->protocol_.discrete_open_pin_ = &h->protocol_.open_pin;
+// The optional discrete close output, with the open one or alone
+void dc_dry_discrete_pins(FakeHost *h, int controls, int open_fitted) {
+  h->protocol_.discrete_open_pin_ = open_fitted ? &h->protocol_.open_pin : nullptr;
   h->protocol_.discrete_close_pin_ = &h->protocol_.close_pin;
   h->protocol_.discrete_controls_ = controls != 0;  // wired to the opener's Open and Close terminals
 }
@@ -1433,7 +1412,6 @@ int dc_enc_max_cal(FakeHost *h) { return h->encoder_.end_known(false); }
 // Whether the next stop is taken for one ratgdo sent, or for the end of a move to a position
 int de_take_stop_sent(FakeHost *h) { return h->encoder_.take_stop_sent(); }
 int de_take_position_stop(FakeHost *h) { return h->encoder_.take_position_stop(); }
-void de_remove_sensor(FakeHost *h) { h->encoder_sensor_ = nullptr; }
 int dc_manually_operated(FakeHost *h) { return static_cast<int>(*h->manually_operated_state); }
 
 // An EncoderInput on its own with two pins, for test_encoder_input.py

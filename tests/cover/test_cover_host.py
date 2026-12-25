@@ -15,8 +15,9 @@ HERE = Path(__file__).resolve().parent
 DOOR_STUBS = HERE.parent / "door_control" / "stubs"
 
 # DoorState values (ratgdo_state.h)
-DOOR_OPEN, DOOR_CLOSED = 1, 2
+DOOR_UNKNOWN, DOOR_OPEN, DOOR_CLOSED, DOOR_OPENING = 0, 1, 2, 4
 OPEN, HALFWAY, CLOSED = 1.0, 0.5, 0.0
+IDLE, OPENING = 0, 1  # CoverOperation
 
 
 def _build(out: Path, protocol: str) -> Path:
@@ -85,6 +86,15 @@ def test_first_report_replaces_the_saved_position(secplus: ctypes.CDLL) -> None:
     secplus.cover_door_state(DOOR_OPEN, OPEN)
     assert secplus.cover_position() == OPEN
     assert secplus.cover_publishes() == 1
+
+
+def test_a_door_no_longer_known_ends_the_move(secplus: ctypes.CDLL) -> None:
+    """The opener can report a state ratgdo does not know."""
+    secplus.cover_boot(CLOSED)
+    secplus.cover_door_state(DOOR_OPENING, HALFWAY)
+    assert secplus.cover_operation() == OPENING
+    secplus.cover_door_state(DOOR_UNKNOWN, HALFWAY)
+    assert (secplus.cover_operation(), secplus.cover_position()) == (IDLE, HALFWAY)
 
 
 def test_first_start_reads_open(secplus: ctypes.CDLL) -> None:

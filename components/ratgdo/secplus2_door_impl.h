@@ -17,23 +17,6 @@ template<typename Host> void Secplus2Door<Host>::door_action(DoorAction action) 
   this->queue_command_(door_press(action));
 }
 
-// A known light or lock state is sent as such, so a newer command replaces it in the queue; only an
-// unknown one toggles
-template<typename Host> void Secplus2Door<Host>::state_command_(CommandType type, uint8_t action, uint8_t shown) {
-  static_assert(static_cast<uint8_t>(LightState::ON) == static_cast<uint8_t>(LightAction::ON) &&
-                    static_cast<uint8_t>(LockState::LOCKED) == static_cast<uint8_t>(LockAction::LOCK) &&
-                    static_cast<uint8_t>(LightState::UNKNOWN) == TOGGLE_NIBBLE &&
-                    static_cast<uint8_t>(LockState::UNKNOWN) == TOGGLE_NIBBLE,
-                "a known state is the action that names it; UNKNOWN is the toggle");
-  if (action == TOGGLE_NIBBLE) {
-    action = shown;
-  }
-  if (action > TOGGLE_NIBBLE) {
-    return;  // UNKNOWN
-  }
-  this->queue_command_(Command(type, action));
-}
-
 template<typename Host> void Secplus2Door<Host>::motor_on_received_() {
   if (!state_moving(*this->parent_()->door_state) && !this->press_out_.unanswered()) {
     this->read_status_in_(CONFIRM_STATE_MS);

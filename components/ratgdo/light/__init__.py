@@ -11,7 +11,8 @@ from .. import (
     add_entity_dump,
     ratgdo_ns,
     register_ratgdo_child,
-    validate_unique,
+    single_entity_validator,
+    validate_hub_is_secplus,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -25,13 +26,7 @@ LIGHT_PUBLISHER = ObservingPublisher(
 )
 
 
-def validate_single_light(config: ConfigType) -> ConfigType:
-    """Validate that only one RATGDO light is configured."""
-    validate_unique("light", "ratgdo_light", "Only one RATGDO light is allowed")
-    return config
-
-
-CONFIG_SCHEMA = cv.All(
+CONFIG_SCHEMA = (
     # On/off only, so ESPHome can leave out the color mode and transition code
     light.light_schema(RATGDOLightOutput, light.LightType.BINARY)
     .extend(RATGDO_CLIENT_SCHMEA)
@@ -42,9 +37,15 @@ CONFIG_SCHEMA = cv.All(
                 "The ratgdo light does not support effects"
             ),
         }
-    ),
-    validate_single_light,
+    )
 )
+
+
+def final_validate(config: ConfigType) -> None:
+    validate_hub_is_secplus(config, "light")
+
+
+FINAL_VALIDATE_SCHEMA = cv.All(single_entity_validator("light"), final_validate)
 
 
 async def to_code(config):

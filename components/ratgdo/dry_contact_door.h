@@ -33,9 +33,9 @@ static_assert(WALL_BUTTON_DEBOUNCE_MS < (1u << 16), "the wall button's read time
 //   is_closing()                the door closes, as far as an obstruction goes
 //   came_down()                 the door, stopped mid-travel, went down last
 //   may_still_close()           it reads OPENING only because the opener is assumed to have reversed it
-//   at_end()                    the door is at the end an Open or a Close asks for
+//   end_shown()                 the end the door is at; any other state for none
 // and take what it tells them:
-//   limit_reported()            a limit switch changed and its state was reported
+//   limit_read()                a limit switch was read, also again by a sync
 //   press_going_out()           a press goes out (door_press_out())
 //   wall_press()                the wall button was pressed
 //   reversal_begins()           the opener reverses the door
@@ -43,7 +43,7 @@ static_assert(WALL_BUTTON_DEBOUNCE_MS < (1u << 16), "the wall button's read time
 //   waiting_press_called_off()  a press that waited was called off
 using DryContactSource = std::conditional_t<ENCODER_FITTED, DryContactEncoder, DryContactSwitches>;
 
-// The limit switch and door action handling of DryContact, split out so unit tests can build it
+// The door action, wall button and beam break handling of DryContact, split out so unit tests can build it
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
 // that derives from this one (CRTP): DryContact on the device. The definitions are in
 // dry_contact_door_impl.h, compiled once in dry_contact.cpp, and those DoorControl needs in
@@ -59,9 +59,8 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // The action waiting for the press before it. An Open or Close waiting to run again
   // (multi_press()) goes too, and is not returned: its first press went out
   DoorAction cancel_queued_door_commands();
-  void set_open_limit(bool state) { this->set_limit_(true, state); }
-  void set_close_limit(bool state) { this->set_limit_(false, state); }
-  void send_door_state();
+  void set_open_limit(bool state) { this->set_limit_(DoorState::OPEN, state); }
+  void set_close_limit(bool state) { this->set_limit_(DoorState::CLOSED, state); }
   // Each loop: reads the wall button on the control line and reports it once debounced; a press
   // changes the door state as a press of its single button (wall_button_pressed()) and sends nothing
   void read_wall_button(uint32_t now);
@@ -88,8 +87,7 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // With a close output
   bool closes_without_sensors() { return this->has_output_for(DoorAction::CLOSE); }
   static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-  // In door_press_out(): a press can wait for the one before it
-  static constexpr bool REPORTS_PRESS_SENT = true;
+  static constexpr bool QUERIES_STATUS = false;
   static constexpr bool STOP_WAIT_FROM_SEND = false;
   // The STOP pulse has settled by then
   static constexpr uint32_t STOP_ANSWER_WAIT_MS = 2000;
@@ -176,17 +174,8 @@ template<typename Host> class DryContactDoor : public DryContactSource {
     this->pulse_sum_ = 0;
     this->pulse_checks_ = 0;
   }
-  // Records one limit input (also on a sync reread) and whether the door was at that limit just
-  // before, then reports the state
-  void set_limit_(bool open, bool state);
-  // A limit turned on (reached): the door is at rest there, and a Stop still waiting for the
-  // press before it would start it again. A command behind it stays: it runs from the limit
-  void drop_waiting_stop_(bool reached) {
-    if (reached && this->waiting_ == DoorAction::STOP) {
-      this->waiting_ = DoorAction::UNKNOWN;
-      this->parent_()->stop_called_off_();
-    }
-  }
+  // Logs what the limit switch at end (OPEN or CLOSED) read and passes it on (limit_read())
+  void set_limit_(DoorState end, bool reached);
   // Drives action's outputs high, then releases them after PRESS_MS
   void press_(DoorAction action);
   // The line has been low PRESS_RELEASE_MS (and, closing with a press waiting, the obstruction
@@ -199,8 +188,10 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
   auto *parent_() { return this->host_()->ratgdo_; }
 
-  // The small members first: they fill the padding behind those of DryContactSwitches
+  // The small members first: they follow those of DryContactSwitches, or start the object with an encoder
   uint8_t pulse_checks_{0};  // of the block average, see beam_break()
+  // How long the beam has been missing since the last clear check, going by the pulses missed
+  uint8_t blocked_ms_{0};
   // How much longer a beam break reported while closing holds (opener_reversed()); 0: none does
   uint16_t hold_left_ms_{0};
   // Learned obstruction pulse rate, see beam_break()
@@ -209,26 +200,12 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   float low_sum_{0};         // of the beam break checks since the latest run of them began
   uint32_t low_history_{0};  // one bit per recent closing check, set for a beam break
   uint16_t low_checks_{0};
-  // How long the beam has been missing since the last clear check, going by the pulses missed
-  uint8_t blocked_ms_{0};
-  // Bit fields, so blocked_ms_ above costs no RAM
+  // Bit fields: as two bytes they would cost 4 bytes of RAM
   // The action whose press holds the outputs or has just released them (TIMEOUT_DRY_CONTACT_PRESS
   // pending); UNKNOWN once the line is free
   DoorAction pressed_ : 4 {DoorAction::UNKNOWN};
   // The action waiting for that press to end, UNKNOWN for none
   DoorAction waiting_ : 4 {DoorAction::UNKNOWN};
-  // The door state the limits last showed, reported to the parent
-  DoorState door_state_{DoorState::UNKNOWN};
-  // One limit switch input: reached, and whether the door was at that limit just before its
-  // latest update
-  struct Limit {
-    uint8_t reached : 1;
-    uint8_t last : 1;
-  };
-  struct {
-    Limit open;
-    Limit close;
-  } limits_{};
 };
 
 }  // namespace esphome::ratgdo::dry_contact

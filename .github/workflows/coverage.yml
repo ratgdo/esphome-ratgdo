@@ -43,14 +43,24 @@ jobs:
       - name: Run the tests that build C++
         env:
           RATGDO_COVERAGE: "1"
+          # With GCC the same branch gets another number in each build, and covered lines show as partial
+          CXX: clang++
         run: python -m pytest tests/door_control tests/cover tests/lock tests/hub -q --basetemp="$RUNNER_TEMP/tests"
 
       - name: Write the report
-        # The threshold is there to fail an empty report
+        # --merge-lines: a line built several times (protocols, boards, templates) counts once, with the
+        # branches all of them took together. --fail-under-line: fails an empty report
+        # The report also lists lines under each function, one build of it at a time, and not for the same
+        # functions every run. Codecov counts those too, so a partial line could show as covered and its
+        # numbers changed for the same code. The second gcovr reads back only the merged lines
         run: |
-          gcovr --root . --filter components/ratgdo/ --exclude-throw-branches \
-            --merge-mode-functions separate --fail-under-line 1 --txt - \
-            --cobertura coverage-cpp.xml "$RUNNER_TEMP/tests"
+          llvm_cov=$(clang++ -print-prog-name=llvm-cov)
+          gcovr --root . --filter components/ratgdo/ \
+            --gcov-executable "$llvm_cov gcov" -j 0 \
+            --merge-mode-functions separate --merge-lines --fail-under-line 1 --txt - \
+            --cobertura coverage-functions.xml "$RUNNER_TEMP/tests"
+          gcovr --root . --cobertura-add-tracefile coverage-functions.xml --fail-under-line 1 \
+            --cobertura coverage-cpp.xml
 
       - name: Keep the report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
