@@ -6,14 +6,9 @@ import ctypes
 
 import pytest
 
-YAML = """
-ratgdo:
-  id: hub
-  protocol: secplusv2
-  output_gdo_pin: 1
-  input_gdo_pin: 2
-  input_obst_pin: 3
-"""
+from .firmware import HUB_YAML
+
+YAML = HUB_YAML
 
 
 def test_a_hub_without_entities_asks_the_opener(
@@ -39,3 +34,10 @@ def test_a_wrong_subscription_is_reported(
     getattr(firmware, mistake)()
     firmware.fw_run(100)
     assert reported in capfd.readouterr().out
+
+
+def test_a_restart_before_the_setup_leaves_the_line_alone(
+    firmware: ctypes.CDLL,
+) -> None:
+    firmware.shut_down_before_setup()
+    assert not firmware.fw_line_released()
