@@ -3,6 +3,7 @@
 
 #include "secplus1.h"
 #include "ratgdo.h"
+#include "scheduler_ids.h"
 
 #include "common.h"
 #include "esphome/core/gpio.h"

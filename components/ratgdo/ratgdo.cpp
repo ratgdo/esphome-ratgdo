@@ -14,6 +14,7 @@
 #include "ratgdo.h"
 #include "common.h"
 #include "ratgdo_state.h"
+#include "scheduler_ids.h"
 
 #include "esphome/core/application.h"
 #include "esphome/core/gpio.h"

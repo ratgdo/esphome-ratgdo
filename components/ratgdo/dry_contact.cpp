@@ -7,6 +7,7 @@
 #include "esphome/core/gpio.h"
 #include "esphome/core/log.h"
 #include "ratgdo.h"
+#include "scheduler_ids.h"
 
 namespace esphome::ratgdo::dry_contact {
 

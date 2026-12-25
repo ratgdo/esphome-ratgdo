@@ -2,6 +2,7 @@
 
 #include "common.h"
 #include "ratgdo.h"
+#include "scheduler_ids.h"
 
 #include "esphome/core/log.h"
 
