@@ -1,5 +1,6 @@
 """Tests for how the LED switch and the beeper feed on vehicle_arriving in generated code."""
 
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -153,10 +154,11 @@ def test_the_beeper_song_stays_in_flash(tmp_path: Path) -> None:
     assert '.rtttl = ESPHOME_F("alert:d=8,o=5,b=120:a")' in main
 
 
-def test_the_beeper_rejects_an_id_that_is_no_rtttl(tmp_path: Path) -> None:
+def test_the_beeper_rejects_an_id_that_is_no_rtttl(
+    refused: Callable[[str], str],
+) -> None:
     entities = ENTITIES.replace("rtttl: buzzer", "rtttl: buzzer_out")
-    with pytest.raises(AssertionError, match="failed validation"):
-        generate_cpp(tmp_path, HUB + entities.format(binary_sensor_type="motion"))
+    refused(HUB + entities.format(binary_sensor_type="motion"))
 
 
 def test_the_beeper_requests_the_rtttl_callback(

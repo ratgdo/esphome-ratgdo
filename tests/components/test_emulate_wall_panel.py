@@ -1,5 +1,6 @@
 """Tests for emulate_wall_panel and the force_emulate option it replaces."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -46,11 +47,9 @@ def test_the_option_picks_the_define(
     ],
 )
 def test_wrong_options_are_refused(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], yaml: str, error: str
+    refused: Callable[[str], str], yaml: str, error: str
 ) -> None:
-    with pytest.raises(AssertionError, match="failed validation"):
-        generate_cpp(tmp_path, yaml)
-    assert error in capsys.readouterr().out
+    assert error in refused(yaml)
 
 
 def test_force_emulate_is_deprecated(caplog: pytest.LogCaptureFixture) -> None:
