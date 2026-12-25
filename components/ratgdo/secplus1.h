@@ -45,11 +45,6 @@ class Secplus1 final : public Secplus1Door<Secplus1>,
 
   void sync();
 
-  // methods not used by secplus1
-  void set_discrete_open_pin(InternalGPIOPin *pin) {}
-  void set_discrete_close_pin(InternalGPIOPin *pin) {}
-  void set_discrete_controls(bool discrete) {}
-
  protected:
   void print_rx_packet_(const RxPacket &packet) const;
   optional<RxCommand> decode_packet_(const RxPacket &packet) const;

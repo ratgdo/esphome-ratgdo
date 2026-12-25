@@ -28,7 +28,7 @@
 #include "ratgdo_state.h"
 
 // Each protocol class provides setup_pins, setup, loop, dump_config, on_shutdown, sync, the door actions, the light and
-// lock actions (Security+ only), and the setters for the discrete outputs (set_discrete_*()), empty on Security+.
+// lock actions (Security+ only), and the setters for the discrete outputs (set_discrete_*(), dry contact only).
 #if defined(PROTOCOL_SECPLUSV2)
 #include "secplus2.h"
 namespace esphome::ratgdo {
@@ -202,10 +202,10 @@ class RATGDOComponent : public Component,
   void set_dry_contact_close_sensor(binary_sensor::BinarySensor *sensor) {
     this->protocol_.set_close_sensor(this, sensor);
   }
-#endif
   void set_discrete_open_pin(InternalGPIOPin *pin) { this->protocol_.set_discrete_open_pin(pin); }
   void set_discrete_close_pin(InternalGPIOPin *pin) { this->protocol_.set_discrete_close_pin(pin); }
   void set_discrete_controls(bool discrete) { this->protocol_.set_discrete_controls(discrete); }
+#endif
 
   // received(DoorState) and the door commands are in DoorControl, the encoder handling in DoorEncoder
   using DoorControl<RATGDOComponent>::received;

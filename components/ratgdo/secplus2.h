@@ -66,11 +66,6 @@ class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Receive<Sec
   SingleObservable<uint32_t> &rolling_code_counter() { return this->rolling_code_counter_; }
   void set_client_id(uint32_t client_id);
 
-  // methods not used by secplus2
-  void set_discrete_open_pin(InternalGPIOPin *pin) {}
-  void set_discrete_close_pin(InternalGPIOPin *pin) {}
-  void set_discrete_controls(bool discrete) {}
-
  protected:
   // Secplus2Door's hooks
   bool packet_due_(const Command &cmd) { return this->ttc_send_due_(cmd); }
