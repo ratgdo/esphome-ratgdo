@@ -21,6 +21,8 @@ inline bool due_by(uint32_t time, uint32_t now) { return static_cast<int32_t>(no
 // How long a press is held: from its byte to its release. A light press has its own (LIGHT_RELEASE_SPACING)
 static constexpr uint32_t DOOR_HOLD_MS = 500;
 static constexpr uint32_t LOCK_HOLD_MS = 3500;
+// The door status is asked for this long after a door press goes out
+static constexpr uint32_t STATUS_AFTER_PRESS_MS = 600;
 static_assert(STATUS_AFTER_PRESS_MS > DOOR_HOLD_MS, "the status is asked for after the release");
 // A press whose last release still waits is looked at again after this
 static constexpr uint32_t PRESS_RETRY_MS = 10;
@@ -57,7 +59,7 @@ template<typename Host> class Secplus1Transmit {
   // press whose last release still waits is looked at again PRESS_RETRY_MS later (a status query due by then
   // may go ahead of it)
   optional<CommandType> settle_front_();
-  // A press is going out: queue its release(s)
+  // A press is going out: queue its release(s), and after a door press the query for what it did
   void enqueue_command_pair_(CommandType cmd);
   // What loop() sends: the earliest due byte, more than TX_GAP_MS after the last byte sent
   void transmit_if_due_();

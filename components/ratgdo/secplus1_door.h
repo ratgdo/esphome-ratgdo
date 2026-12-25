@@ -87,9 +87,6 @@ static_assert(LATE_PANEL_POLLS < 16 && LATE_PANEL_WINDOW <= 16, "both are counte
 // without a status showing the door at rest (#723)
 static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
 
-// The door status is asked for this long after a door press is queued: after its release, when the
-// press goes out at once
-static constexpr uint32_t STATUS_AFTER_PRESS_MS = 600;
 // With a panel that polls with 0x37, ratgdo asks for the door status this often while the door is at rest
 static constexpr uint32_t STATUS_QUERY_INTERVAL_MS = 10000;
 
