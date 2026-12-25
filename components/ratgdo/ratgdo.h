@@ -245,8 +245,8 @@ class RATGDOComponent : public Component,
     this->clear_paired_devices(device);
   }
 #else
-  // Only Security+ 2.0 sends these. The hub and DoorControl call query_status() on every protocol, users'
-  // lambdas both queries (#384), and Security+ 1.0 accepts the query_status button and the client_id and
+  // Only Security+ 2.0 sends these. The hub calls query_status() on every protocol, users' lambdas both
+  // queries (#384), and Security+ 1.0 accepts the query_status button and the client_id and
   // rolling_code_counter numbers
   void query_status() {}
   void query_openings() {}
@@ -273,8 +273,10 @@ class RATGDOComponent : public Component,
   // Bool members packed into bitfield
   struct {
     uint8_t obstruction_sensor_detected : 1;
-    uint8_t move_to_position : 1;   // door_pending_position_'s move waits to go out (door_sent_())
-    uint8_t status_read_armed : 1;  // query_status_unless_at_()'s read is still to come
+    uint8_t move_to_position : 1;  // door_pending_position_'s move waits to go out (door_sent_())
+#ifdef PROTOCOL_SECPLUSV2
+    uint8_t status_read_armed : 1;  // Secplus2Door::read_status_unless_at()'s read is still to come
+#endif
 #ifdef PROTOCOL_SECPLUSV1
     uint8_t obstruction_pin : 1;     // the beam pin's last reading was a break
     uint8_t obstruction_opener : 1;  // the opener's last fresh 0x39 answer was OBSTRUCTED
