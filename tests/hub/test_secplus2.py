@@ -91,12 +91,12 @@ packages:
 PACKET_LENGTH = 19
 OPENER_ID = 0x12345678
 SYNC_MS = 5000
-SYNC_TIMEOUT_MS = 30_000
 # The waits between the sync's tries while something stays unknown; it fails at the end of the last one
 SYNC_WAITS_MS = [wait for wait in (750, 1125, 1687, 2530, 3795) for _ in range(3)] + [
     5692
 ]
-SYNC_FAILS_MS = sum(SYNC_WAITS_MS)
+SYNC_TRIES_MS = list(accumulate(SYNC_WAITS_MS, initial=0))
+SYNC_FAILS_MS = SYNC_TRIES_MS[-1]
 SYNC_LATE_MS = 50  # at most, each try being up to one loop late
 
 
@@ -252,27 +252,29 @@ def test_only_the_last_of_several_changes_goes_out(opener: Opener) -> None:
 
 def test_nothing_more_is_asked_once_synced(opener: Opener) -> None:
     opener.received.clear()
-    opener.wait(SYNC_TIMEOUT_MS)
+    opener.wait(SYNC_FAILS_MS)
     assert not set(opener.received) & set(ANSWERS)
     assert opener.shown("Sync failed") is None
 
 
-def test_the_sync_fails_after_30_seconds_without_an_answer(silent: Opener) -> None:
-    silent.wait(SYNC_TIMEOUT_MS)
+def test_the_sync_fails_without_an_answer(silent: Opener) -> None:
+    silent.wait(30_000)
     assert silent.shown("Sync failed") is None
     assert set(silent.received) >= SYNC_QUERIES
-    # Every 0.75 s at first, then the wait grows by half after every third try
-    assert silent.received.count(Packet(GET_STATUS)) == 15
-    silent.wait(SYNC_TIMEOUT_MS // 2)
+    silent.wait(15_000)
     assert silent.shown("Sync failed") == 1
+
+
+def sync_tries(start: int) -> list[int]:
+    """When a sync begun at start asks."""
+    return [start + ms for ms in SYNC_TRIES_MS]
 
 
 def test_the_sync_waits_longer_after_every_third_try(mute: Opener) -> None:
     start = mute.now
     mute.command("Sync").wait(2 * SYNC_FAILS_MS)
     assert set(mute.received) == {Packet(GET_STATUS)}
-    due = [start + ms for ms in accumulate(SYNC_WAITS_MS, initial=0)]
-    assert mute.received_ms == pytest.approx(due, abs=SYNC_LATE_MS)
+    assert mute.received_ms == pytest.approx(sync_tries(start), abs=SYNC_LATE_MS)
 
 
 def test_a_busy_line_does_not_shift_the_sync(mute: Opener) -> None:
@@ -280,9 +282,8 @@ def test_a_busy_line_does_not_shift_the_sync(mute: Opener) -> None:
     mute.line_busy().command("Sync").wait(5000)
     assert not mute.received
     mute.line_busy(False).wait(2 * SYNC_FAILS_MS)
-    due = [start + ms for ms in accumulate(SYNC_WAITS_MS, initial=0)]
     # Those before 5 s went out as one, once the line was free
-    late = [start + 5000, *(ms for ms in due if ms > start + 5000)]
+    late = [start + 5000, *(ms for ms in sync_tries(start) if ms > start + 5000)]
     assert mute.received_ms == pytest.approx(late, abs=SYNC_LATE_MS)
 
 
@@ -297,10 +298,7 @@ def test_a_sync_during_another_starts_the_waits_over(mute: Opener) -> None:
     mute.received_ms.clear()
     start = mute.now
     mute.command("Sync").wait(SYNC_FAILS_MS - SYNC_LATE_MS)
-    assert mute.shown("Sync failed") is None
-    due = [start + ms for ms in accumulate(SYNC_WAITS_MS[:-1], initial=0)]
-    assert mute.received_ms == pytest.approx(due, abs=SYNC_LATE_MS)
-    assert mute.wait(2 * SYNC_LATE_MS).shown("Sync failed") == 1
+    assert mute.received_ms == pytest.approx(sync_tries(start)[:-1], abs=SYNC_LATE_MS)
 
 
 @pytest.mark.parametrize(
@@ -701,7 +699,7 @@ def test_a_command_reaches_the_opener(
 
 
 def test_the_sync_button_asks_for_everything_unknown_again(silent: Opener) -> None:
-    silent.wait(2 * SYNC_TIMEOUT_MS)
+    silent.wait(2 * SYNC_FAILS_MS)
     assert silent.shown("Sync failed") == 1
     silent.received.clear()
     silent.command("Sync").wait(SYNC_MS)

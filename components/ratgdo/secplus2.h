@@ -23,11 +23,11 @@ namespace esphome::ratgdo::secplus2 {
 static constexpr uint32_t STATUS_WATCHDOG_TIMEOUT = 360000;  // 6 min. status updates are normally every ~5 min
 static constexpr uint32_t STATUS_WATCHDOG_POLL = 60000;      // check once per minute
 // sync() asks for what is still unknown, then again up to SYNC_RETRIES times; it gives up at the last one,
-// after 35 s. The wait before a retry starts from SYNC_DELAY_START_MS and grows by half before every
-// SYNC_TRIES_PER_DELAY retries, the first ones included
+// after 35 s. The first SYNC_RETRIES_PER_DELAY waits are SYNC_DELAY_START_MS; after as many retries the wait
+// grows by half each time
 static constexpr uint8_t SYNC_RETRIES = 16;
-static constexpr uint32_t SYNC_DELAY_START_MS = 500;
-static constexpr uint8_t SYNC_TRIES_PER_DELAY = 3;
+static constexpr uint32_t SYNC_DELAY_START_MS = 750;
+static constexpr uint8_t SYNC_RETRIES_PER_DELAY = 3;
 // The line has to be quiet this long before a packet goes out, looked at every LINE_CHECK_US
 static constexpr uint32_t LINE_QUIET_US = 1300;
 static constexpr uint32_t LINE_CHECK_US = 100;
@@ -116,7 +116,7 @@ class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Receive<Sec
 
   // Small members at the end
   uint16_t rx_byte_count_{0};
-  uint8_t sync_tries_{0};  // retries scheduled since sync()
+  uint8_t sync_retries_{0};
   struct {
     uint8_t rx_reading_msg : 1;
     uint8_t reserved : 7;  // Reserved for future use
