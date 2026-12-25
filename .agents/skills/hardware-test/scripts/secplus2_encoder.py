@@ -285,15 +285,17 @@ FAKE_RELEASE = re.compile(r"RX rc=(\d+) id=([0-9a-f]+) DOOR (\w+) release\b")
 
 
 def unreleased_presses(events: list, since: int = 0) -> list[str]:
-    """The fake's decoded door presses with no release of the same action and rolling code after them."""
+    """The fake's decoded door presses with no release of the same action and client id after them."""
     held = []
     for _, tag, _, text in events[since:]:
         if tag != "B":
             continue
         if m := re.search(r"RX rc=(\d+) id=([0-9a-f]+) DOOR (\w+) press\b", text):
             held.append(m.groups())
-        elif (m := FAKE_RELEASE.search(text)) and m.groups() in held:
-            held.remove(m.groups())
+        elif m := FAKE_RELEASE.search(text):
+            press = next((h for h in held if h[1:] == m.groups()[1:]), None)
+            if press:
+                held.remove(press)
     return [f"{action} rc={rc}" for rc, _, action in held]
 
 

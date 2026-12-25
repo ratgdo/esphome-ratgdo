@@ -10,7 +10,16 @@ import itertools
 
 import pytest
 
-from .door import CLOSE, OPEN, STOP, TOGGLE, Door, press_nibble, press_packet
+from .door import (
+    CLOSE,
+    OPEN,
+    STOP,
+    TOGGLE,
+    Door,
+    press_nibble,
+    press_packet,
+    release_packet,
+)
 
 TRAVEL_MS = 10000  # a full move, soft stop included
 SOFT_STOP = 0.05  # the last part of a move, run at a third of the speed
@@ -236,15 +245,17 @@ def test_close_after_an_open_then_close_round_sends_nothing(
 
 def presses(door: Door, mark: int) -> list[int]:
     """The door presses sent, by DoorAction nibble. Each one's release must follow it with the
-    same nibble and rolling code."""
+    same nibble and the next rolling code."""
     times = [e.t for e in door.since(mark, "tx")]
     assert all(b - a >= 150 for a, b in zip(times, times[1:], strict=False))
     sent = [t for t in door.transmits(mark) if t.startswith("DOOR_ACTION")]
     pressed = []
     for press, release in zip(sent[::2], sent[1::2], strict=True):
         assert " byte1=1 " in press
-        assert release == press.replace(" byte1=1 ", " byte1=0 ")
-        pressed.append(press_nibble(press))
+        nibble = press_nibble(press)
+        code = int(press.rsplit("=", 1)[1])
+        assert release == f"{release_packet(nibble)} code={code + 1}"
+        pressed.append(nibble)
     return pressed
 
 
@@ -424,7 +435,7 @@ def test_light_and_lock_mashed_on_a_busy_line_sends_the_last_state(
 def test_close_mashed_while_its_release_waits_keeps_the_pair(
     sp2: Door, sensors: bool
 ) -> None:
-    """A release delayed by a busy line still goes next, with the press's code."""
+    """A release delayed by a busy line still goes next."""
     opener, m = setup_door(sp2, "OPEN", sensors=sensors, busy=False)
     sp2.close()
     opener.run(50)

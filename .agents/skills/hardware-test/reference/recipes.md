@@ -566,7 +566,7 @@ sometimes answers CLOSED, `set_early_stop_reply` 2). A STOP while moving gives S
 door again. GET_STATUS is answered in 150 ms, GET_OPENINGS in 170 ms, LIGHT and LOCK with a STATUS 300 ms
 later. Every STATUS has the beam-clear bit set, as a real opener with a clear beam sends it. A packet
 that fails to encode or write is logged as an error and dropped, with no `sent` line. A DOOR_ACTION
-release acts only on the press just before it (same action, rolling code and client id); a release with
+release acts only on the press just before it (same action and client id, its rolling code may differ); a release with
 no matching press, a press while another is held, a press with no release within 10.5 s (ratgdo drops
 its queue after 10 s of busy line) or by the driver's reset between cases, or any other packet between a
 press and its release logs an `UNPAIRED` warning and the press or release is ignored, and the driver

@@ -443,8 +443,7 @@ def test_toggle_dropped_by_a_stuck_line_ends_the_request(sp2: Door) -> None:
 
 
 def test_hold_request_waits_for_the_door_release(sp2: Door) -> None:
-    """A door press does not advance the rolling code and its release reuses it 150 ms later;
-    a hold request in that gap waits, so the release still pairs with the press."""
+    """A door press's release goes out 150 ms later; a hold request in that gap waits for it."""
     ttc_report(sp2.sp2_status("CLOSED"), COUNTING)
     m = sp2.mark()
     sp2.open().wait(50).ttc_hold(True).wait(500)
@@ -452,14 +451,13 @@ def test_hold_request_waits_for_the_door_release(sp2: Door) -> None:
     code = sent[0].rsplit("=", 1)[1]
     assert sent[:3] == [
         f"{press_packet(OPEN)} code={code}",
-        f"{release_packet(OPEN)} code={code}",
-        f"{QUERY} code={int(code) + 1}",
+        f"{release_packet(OPEN)} code={int(code) + 1}",
+        f"{QUERY} code={int(code) + 2}",
     ]
 
 
 def test_hold_toggle_waits_for_the_door_release(sp2: Door) -> None:
-    """The reply arrives between a door press and its release: the toggle waits for the
-    release, which keeps the press's rolling code."""
+    """The reply arrives between a door press and its release: the toggle waits."""
     ttc_report(sp2.sp2_status("CLOSED"), COUNTING)
     m = sp2.mark()
     sp2.ttc_hold(True).wait(150).open().wait(50).ttc_state(COUNTING).wait(500)
@@ -467,8 +465,8 @@ def test_hold_toggle_waits_for_the_door_release(sp2: Door) -> None:
     code = sent[1].rsplit("=", 1)[1]
     assert sent[1:4] == [
         f"{press_packet(OPEN)} code={code}",
-        f"{release_packet(OPEN)} code={code}",
-        f"{HOLD_TOGGLE} code={int(code) + 1}",
+        f"{release_packet(OPEN)} code={int(code) + 1}",
+        f"{HOLD_TOGGLE} code={int(code) + 2}",
     ]
 
 

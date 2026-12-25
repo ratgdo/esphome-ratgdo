@@ -593,7 +593,9 @@ def test_checked_verdict():
         False,
         " (the fake never saw OPEN rc=885 released)",
     )
-    # a release of another rolling code does not count
+    # a release with a rolling code of its own counts, one of another action does not
+    later = [*unreleased, ev("B", FAKE_REL[OPEN_PRESS].replace("rc=885", "rc=886"))]
+    assert drv.unreleased_presses(later) == []
     other = [*unreleased, ev("B", FAKE_REL[STOP_PRESS])]
     assert drv.unreleased_presses(other) == ["OPEN rc=885"]
     assert drv.unreleased_presses(clean) == []

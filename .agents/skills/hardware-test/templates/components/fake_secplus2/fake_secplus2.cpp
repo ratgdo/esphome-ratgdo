@@ -427,7 +427,7 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data) {
     const uint8_t action = nibble & 3;
     ESP_LOGI(TAG, "RX rc=%u id=%08x DOOR %s %s t=%u pulse=%u", (unsigned) rolling, (unsigned) id, ACTIONS[action],
              (byte1 & 1) ? "press" : "release", (unsigned) millis(), (unsigned) this->rx_pulse_us_);
-    // a release acts only on the press just before it: same action, rolling code and client id
+    // a release acts only on the press just before it: same action and client id, its rolling code may differ
     if (byte1 & 1) {
       if (this->held_)
         ESP_LOGW(TAG, "UNPAIRED: DOOR %s press rc=%u came while DOOR %s rc=%u was held", ACTIONS[action],
@@ -439,7 +439,7 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data) {
       this->held_ms_ = millis();
       return;
     }
-    if (!this->held_ || this->held_action_ != action || this->held_rolling_ != rolling || this->held_id_ != id) {
+    if (!this->held_ || this->held_action_ != action || this->held_id_ != id) {
       if (this->held_)
         ESP_LOGW(TAG, "UNPAIRED: DOOR %s rc=%u let go, but DOOR %s rc=%u was held; ignored", ACTIONS[action],
                  (unsigned) rolling, ACTIONS[this->held_action_], (unsigned) this->held_rolling_);
