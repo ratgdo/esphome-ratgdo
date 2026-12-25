@@ -1203,9 +1203,10 @@ SP2_CONSTANTS = {
     "ON": ON,
 }
 
-# Dry contact obstruction checks (BeamBreaks), checked against the build
-# (dc_dry_const())
-PULSE_AVERAGE_CHECKS = 40  # checks per learned block average of the pulse rate
+# Dry contact obstruction checks (BeamBreaks), checked against the build (dc_dry_const())
+PULSE_AVERAGE_CHECKS = (
+    40  # BeamBreaks::AVERAGE_CHECKS, per learned block average of the pulse rate
+)
 OBSTRUCTION_PULSES_LOWER_LIMIT = 3  # a check with no more pulses does not read clear
 # Dry contact presses (dry_contact_door.h): how long one holds the button output, and how long the
 # output then stays low before the next
@@ -1217,6 +1218,7 @@ OBSTRUCTION_READ_MS = 150
 # The longest a reported beam break holds (BeamBreaks::HOLD_MS)
 HOLD_MS = 30000
 # How long the beam must be missing while closing to count as the opener's reversal
+# (BeamBreaks::REVERSAL_MS)
 REVERSAL_BREAK_MS = 75
 # How long the wall button must read the same before it is reported
 WALL_BUTTON_DEBOUNCE_MS = 50

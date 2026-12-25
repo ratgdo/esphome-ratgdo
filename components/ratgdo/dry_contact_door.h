@@ -22,7 +22,7 @@ static constexpr uint32_t PRESS_RELEASE_MS = 100;
 // beam break just before it is read by obstruction_loop() up to two checks later (a check comes
 // once more than OBSTRUCTION_CHECK_PERIOD has passed, up to a loop late, and the check under way
 // at the break can still read clear). One read but not yet as long as BeamBreaks::REVERSAL_MS makes the
-// press wait this long once more: the opener's reversal is counted by then and calls it off
+// press wait this long once more: the opener's reversal is usually counted by then and calls it off
 static constexpr uint32_t OBSTRUCTION_READ_MS = 150;
 // How long the wall button must read the same before it is reported: its contacts bounce
 static constexpr uint32_t WALL_BUTTON_DEBOUNCE_MS = 50;
@@ -135,8 +135,8 @@ template<typename Host> class DryContactDoor : public DryContactSource {
       run(door, command);
     }
   }
-  // With again, waits once more if the beam is blocked but not long enough to count: the next check
-  // or two reads it clear or counts it. Only once, so a flickering beam cannot hold a Stop back
+  // With again, waits once more if the beam is blocked but not long enough to count: the next checks
+  // usually read it clear or count it. Only once, so a flickering beam cannot hold a Stop back
   template<uint32_t TIMER, typename Run, typename Door>
   static void wait_for_obstruction_read(Door &door, DoorAction command, bool again) {
     door.set_timeout(TIMER, OBSTRUCTION_READ_MS, [&door, command, again] {

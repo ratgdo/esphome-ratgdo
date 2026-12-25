@@ -6,6 +6,7 @@
 #ifdef RATGDO_DRY_CONTACT_DOOR_IMPL
 
 #include "beam_breaks.h"
+#include "ratgdo_state.h"
 
 #include <algorithm>
 
@@ -40,7 +41,7 @@ inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, bool awake, 
 }
 
 inline uint32_t BeamBreaks::blocked_ms_in_(uint32_t pulses, uint32_t elapsed_ms) const {
-  const uint32_t rate = this->rate_;  // whole pulses: at most 3 ms a check too short
+  const uint32_t rate = this->rate_;  // whole pulses: a few ms a check too short
   // With no rate learned yet only a check without a pulse counts: the product is 0 or at least elapsed_ms
   const uint32_t seen_ms = rate != 0 ? pulses * OBSTRUCTION_CHECK_PERIOD / rate : pulses * elapsed_ms;
   return seen_ms < elapsed_ms ? elapsed_ms - seen_ms : 0;
@@ -73,9 +74,9 @@ inline bool BeamBreaks::check_low_(float pulses_per_check, bool held) {
       return false;
     }
   }
-  // Held, or too few pulses to learn as a rate: a beam break that starts no run toward a slower sensor
+  // Held, or too few pulses to learn as a rate: still a beam break, and the run starts over
   this->clear_low_run_();
-  this->low_history_ = 1;  // this check was low
+  this->low_history_ = 1;  // this check was low, which makes the next one's threshold a pulse higher
   return true;
 }
 

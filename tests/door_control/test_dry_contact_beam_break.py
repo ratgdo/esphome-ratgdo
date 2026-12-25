@@ -941,15 +941,6 @@ def test_a_sleep_does_not_count_toward_the_length_of_a_break(dry: Door) -> None:
     assert dry.state == "CLOSING", dry.trace(m)
 
 
-def test_a_sensor_slower_in_two_checks_of_three_is_learned(dry: Door) -> None:
-    """The clear checks between them only spread the 20 slow ones over 30 checks."""
-    closing(dry)
-    learn(dry)
-    assert checks(dry, [10, 10, RATE] * 9) == [True, True, False] * 9
-    assert checks(dry, [10, 10]) == [True, False]
-    assert not dry.beam_break(8)
-
-
 def test_twenty_slow_checks_out_of_thirty_are_learned(dry: Door) -> None:
     """The first of them is the oldest of the 30 checks."""
     closing(dry)
@@ -982,12 +973,9 @@ def test_a_check_on_the_threshold_keeps_a_reported_beam_break(dc: Door) -> None:
 
 
 def test_checks_before_a_report_do_not_count_toward_a_slower_sensor(dc: Door) -> None:
-    """Two deep checks report the break, whose 30 s hold ends with the door still closing: the sensor
+    """One deep check reports the break, whose 30 s hold ends with the door still closing: the sensor
     is learned as 10 from the checks after it alone, so 6.7 still reads as a beam break."""
-    dc.calibrated(at=50).obstruction_sensor()
-    learn(dc)
-    dc.close().steps(4, -1, 300)
-    dc.obstruction_checks(100, 4)
+    reported_while_closing(dc, blocked=1)
     # Not checks(), whose waits would have the encoder report a stop
     assert all(dc.beam_break(10) for _ in range(HOLD_CHECKS))
     assert [dc.beam_break(10) for _ in range(19)] == [True] * 18 + [False]

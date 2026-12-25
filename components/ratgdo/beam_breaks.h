@@ -2,8 +2,6 @@
 
 #ifdef PROTOCOL_DRYCONTACT
 
-#include "ratgdo_state.h"
-
 #include <algorithm>
 #include <cstdint>
 
@@ -14,7 +12,7 @@ namespace esphome::ratgdo::dry_contact {
 //
 // The rate: while the door is closing, a check more than MARGIN pulses below the rate learned for the
 // sensor is a beam break. Someone walking through still leaves a few pulses, so the check for no pulses
-// misses it, while the opener reverses the door. The rate is the average of the last AVERAGE_CHECKS
+// misses it, while the opener reverses the door. The rate is the average of each block of AVERAGE_CHECKS
 // clear checks, so at rest and while opening it follows a sensor that slows down. It is kept while the
 // sensor sleeps. A check without pulses, or before the sensor has settled awake, is left to the check
 // for asleep or obstructed, so a sleeping sensor is never a beam break.
@@ -29,8 +27,8 @@ namespace esphome::ratgdo::dry_contact {
 // on its own), until a check reads clear, the door reaches OPEN or CLOSED, or HOLD_MS pass. A sensor
 // that slowed down during the close is learned after that.
 //
-// The length: the pulses missed say how long the beam has been blocked. REVERSAL_MS of it count as the
-// opener's reversal, once for each break.
+// The length: the pulses missed say how long the beam has been blocked, also in the checks without
+// pulses, a sleeping sensor's too until break_over(). A break counts as the opener's reversal once.
 class BeamBreaks {
  public:
   static constexpr uint8_t AVERAGE_CHECKS = 40;  // checks per block average, about 2 s
@@ -47,7 +45,7 @@ class BeamBreaks {
   void hold() { this->hold_left_ms_ = HOLD_MS; }
   bool held() const { return this->hold_left_ms_ != 0; }
 
-  // The beam was missing for ms of a check
+  // The beam was missing for ms of a check; public for the tests
   void blocked_for(uint32_t ms) {
     if (this->blocked_ms_ != COUNTED) {
       this->blocked_ms_ = std::min<uint32_t>(this->blocked_ms_ + ms, COUNTED - 1);
@@ -55,7 +53,7 @@ class BeamBreaks {
   }
   // The pin read clear. Not part of check(): it also ends the time counted while the sensor slept
   void break_over() { this->blocked_ms_ = 0; }
-  // Blocked, but not yet for REVERSAL_MS: the next check or two reads it clear or counts it
+  // Blocked, but not yet for REVERSAL_MS
   bool undecided() const { return this->blocked_ms_ != 0 && this->blocked_ms_ < REVERSAL_MS; }
   // Counts the break as the opener's reversal: true once for each break, when it has lasted REVERSAL_MS
   bool count_reversal() {
@@ -93,11 +91,11 @@ class BeamBreaks {
   }
 
   // The small members last: DryContactDoor's follow them without padding
-  float rate_{0};            // learned pulses per check period, 0 until learned
-  float sum_{0};             // of the block average
-  float low_sum_{0};         // of the beam break checks since the latest run of them began
-  uint32_t low_history_{0};  // the recent checks compared with the rate, newest in bit 0; set: a beam break
-  uint16_t low_checks_{0};
+  float rate_{0};             // learned pulses per check period, 0 until learned
+  float sum_{0};              // of the block average
+  float low_sum_{0};          // of the beam break checks since the latest run of them began
+  uint32_t low_history_{0};   // the recent checks compared with the rate, newest in bit 0; set: a beam break
+  uint16_t low_checks_{0};    // how many low_sum_ adds up
   uint16_t hold_left_ms_{0};  // how much longer the beam break holds; 0: none does
   uint8_t checks_{0};         // of the block average
   // How long the beam has been missing since the last clear check, going by the pulses missed
