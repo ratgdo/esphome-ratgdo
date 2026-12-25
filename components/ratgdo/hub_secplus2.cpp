@@ -1,6 +1,5 @@
 #include "hub_secplus2.h"
 
-#include "common.h"
 #include "paired_devices.h"
 
 #include "esphome/core/log.h"
@@ -9,9 +8,13 @@ namespace esphome::ratgdo {
 
 ESPHOME_LOG_TAG(TAG, "ratgdo");
 
-void HubSecplus2::received(const LearnState learn_state) {
+bool HubSecplus2::received(const LearnState learn_state) {
   ESP_LOGD(TAG, "Learn state=%s", LOG_STR_ARG(LearnState_to_string(learn_state)));
+  if (*this->learn_state == learn_state) {
+    return false;
+  }
   this->learn_state = learn_state;
+  return true;
 }
 
 void HubSecplus2::received(const Openings openings) {

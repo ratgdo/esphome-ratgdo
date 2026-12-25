@@ -733,9 +733,11 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   }
   void received(MotionState s) { event("received motion %s", MotionState_to_string(s)); }
 #ifdef PROTOCOL_SECPLUSV2
-  void received(LearnState s) {
+  bool received(LearnState s) {
     event("received learn %s", LearnState_to_string(s));
+    const bool changed = *this->learn_state != s;
     this->learn_state = s;
+    return changed;
   }
   void received(LightAction a) { event("received light action %s", LightAction_to_string(a)); }
   void received(MotorState s) {

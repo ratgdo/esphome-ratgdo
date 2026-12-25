@@ -29,7 +29,8 @@ class HubSecplus2 {
   SingleObservable<uint16_t, RATGDO_TTC_LIMIT_OBSERVED> ttc_limit{TTC_SECONDS_UNKNOWN};
   SingleObservable<uint16_t, RATGDO_TTC_COUNTDOWN_OBSERVED> ttc_countdown{TTC_SECONDS_UNKNOWN};
 
-  void received(LearnState learn_state);
+  // Whether it changed
+  bool received(LearnState learn_state);
   void received(Openings openings);
   void received(PairedDeviceCount pdc);
   void received(TtcState state);
