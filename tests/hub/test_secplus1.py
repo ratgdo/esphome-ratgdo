@@ -26,6 +26,8 @@ YAML = (
     + """number:
   - {platform: ratgdo, type: client_id, name: Client ID}
   - {platform: ratgdo, type: rolling_code_counter, name: Rolling code}
+select:
+  - {platform: ratgdo, type: log_level, name: Log level}
 """
 )
 
@@ -242,6 +244,16 @@ def test_a_number_of_security_plus_2_is_kept_and_sends_nothing(
     with_panel.command(name, value).panel(5000)
     assert with_panel.shown(name) == value
     assert not with_panel.sent
+
+
+@pytest.mark.parametrize(
+    ("level", "logged"), [(0, False), (1, True)], ids=["normal", "verbose"]
+)
+def test_the_packets_are_logged_at_the_verbose_level(
+    with_panel: Opener, capfd: pytest.CaptureFixture[str], level: int, logged: bool
+) -> None:
+    with_panel.command("Log level", level).panel(2000)
+    assert ("Received packet: [38:55]" in capfd.readouterr().out) == logged
 
 
 def test_the_line_is_released_for_a_restart(emulating: Opener) -> None:
