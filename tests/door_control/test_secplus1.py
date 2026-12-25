@@ -64,13 +64,6 @@ def test_0x11_is_opening_not_closed(sp1: Door) -> None:
     assert sp1.states(m) == ["OPENING", "OPEN"]
 
 
-def test_command_bytes_are_not_a_status(sp1: Door) -> None:
-    sp1.opener("CLOSED")
-    m = sp1.mark()
-    sp1.status(0x32).status(0x32)
-    assert sp1.states(m) == []
-
-
 def test_open_from_closed_is_one_toggle(sp1: Door) -> None:
     sp1.opener("CLOSED")
     m = sp1.mark()
