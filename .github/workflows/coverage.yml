@@ -47,9 +47,10 @@ jobs:
 
       - name: Write the report
         # The threshold is there to fail an empty report
+        # --merge-lines: Codecov otherwise calls a line partial when one of its template instances is
         run: |
           gcovr --root . --filter components/ratgdo/ --exclude-throw-branches \
-            --merge-mode-functions separate --fail-under-line 1 --txt - \
+            --merge-mode-functions separate --merge-lines --fail-under-line 1 --txt - \
             --cobertura coverage-cpp.xml "$RUNNER_TEMP/tests"
 
       - name: Keep the report
