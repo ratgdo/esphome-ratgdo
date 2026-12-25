@@ -135,7 +135,6 @@ template<typename Host> class Secplus2Ttc {
   void queue_ttc_toggle_();
 
   Host *host_() { return static_cast<Host *>(this); }
-  const Host *host_() const { return static_cast<const Host *>(this); }
   auto *parent_() { return this->host_()->ratgdo_; }
 
   // A hold or limit request's progress; the limit phases last (ttc_limit_phase_())

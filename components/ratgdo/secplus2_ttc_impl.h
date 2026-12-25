@@ -11,25 +11,12 @@
 namespace esphome::ratgdo::secplus2 {
 
 template<typename Host> bool Secplus2Ttc<Host>::ttc_send_due_(const Command &cmd) {
-  switch (cmd.type()) {
-    case CommandType::TTC_SET_LIMIT:
-    case CommandType::TTC_ACTION:
-      if (this->ttc_flags_.phase != TtcPhase::LIMIT_QUEUED || !is_ttc_limit_packet(cmd) ||
-          this->ttc_limit_allowed_or_warn_()) {
-        return true;
-      }
-      this->end_ttc_request_();
-      return false;
-    case CommandType::TTC_STATE:
-      // ratgdo's answer: only while still counting
-      if (*this->parent_()->ttc_state == TtcState::TTC_ENABLED_COUNTING) {
-        return true;
-      }
-      ESP_LOGD(TAG, "Auto close check answer dropped: no longer needed");
-      return false;
-    default:
-      return true;
+  if (this->ttc_flags_.phase != TtcPhase::LIMIT_QUEUED || !is_ttc_limit_packet(cmd) ||
+      this->ttc_limit_allowed_or_warn_()) {
+    return true;
   }
+  this->end_ttc_request_();
+  return false;
 }
 
 template<typename Host> void Secplus2Ttc<Host>::set_ttc_hold(bool hold) {
@@ -157,12 +144,8 @@ template<typename Host> void Secplus2Ttc<Host>::query_ttc_(CommandType type, uin
                  LOG_STR_ARG(ttc_state_log_str(*this->parent_()->ttc_state)));
       }
       break;
-    case TtcPhase::QUERYING:
-    case TtcPhase::AWAITING_STATE:
-    case TtcPhase::TOGGLE_QUEUED:
+    default:  // QUERYING or AWAITING_STATE: the timer does not run in TOGGLE_QUEUED
       warn_not_sent(LOG_STR("hold"), LOG_STR("no TTC state reply"));
-      break;
-    default:
       break;
   }
   this->end_ttc_request_();
@@ -267,7 +250,8 @@ template<typename Host> void Secplus2Ttc<Host>::ttc_state_received_(const Comman
     this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_TTC_QUERY);
   }
   if (state != TtcState::TTC_ENABLED_COUNTING) {
-    this->host_()->drop_queued_(CommandType::TTC_STATE);  // ratgdo's answer is no longer needed
+    // ratgdo's answer is no longer needed. It must leave the queue here: nothing checks it again as it goes out
+    this->host_()->drop_queued_(CommandType::TTC_STATE);
     this->parent_()->received(TtcCountdown{TTC_SECONDS_UNKNOWN});
   }
   // The limit again when TTC comes back on (it can be turned on without a TTC_SET_LIMIT); the

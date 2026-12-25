@@ -8,9 +8,7 @@ LightState light_state_toggle(LightState state) {
       return LightState::ON;
     case LightState::ON:
       return LightState::OFF;
-      // 2 and 3 appears sometimes
-    case LightState::UNKNOWN:
-    default:
+    default:  // UNKNOWN
       return LightState::UNKNOWN;
   }
 }

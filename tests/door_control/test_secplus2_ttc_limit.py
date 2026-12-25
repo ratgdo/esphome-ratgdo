@@ -363,6 +363,26 @@ def test_set_refused_unless_the_door_is_closed_and_still(
     assert_refused(sp2, m, f"W TTC limit not sent: the door is {door}")
 
 
+def test_a_limit_waits_behind_another_command(sp2: Door) -> None:
+    idle(sp2)
+    m = sp2.mark()
+    sp2.line_busy().lock().ttc_set_limit(300)
+    sp2.line_busy(False).wait(1000)
+    assert [p.split()[0] for p in sp2.transmits(m)][:2] == ["LOCK", "TTC_SET_LIMIT"]
+
+
+def test_set_refused_while_a_stop_waits_for_its_answer(sp2: Door) -> None:
+    idle(sp2).sp2_motor_on().stop().wait(2500)
+    m = sp2.mark()
+    sp2.ttc_set_limit(300)
+    assert sp2.log_texts("TTC limit not sent", m) == [
+        "W TTC limit not sent: a door command is waiting to go out"
+    ]
+    assert sp2.published(m) == [f"limit {BEFORE}", "select 10"]
+    sp2.wait(60000)
+    assert ttc_names(sp2, m) == []
+
+
 def test_set_refused_while_a_door_command_waits(sp2: Door) -> None:
     """No limit while an Open's release waits to go out."""
     idle(sp2)
