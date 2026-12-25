@@ -32,7 +32,7 @@ inline bool state_at_end(DoorState state) { return state == DoorState::OPEN || s
 inline bool state_at_rest(DoorState state) {
   return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED;
 }
-// The end a move opens or closes to, and the way it goes
+// Where a move ends and the way it goes: opening if opens, else closing
 inline constexpr DoorState end_for(bool opens) { return opens ? DoorState::OPEN : DoorState::CLOSED; }
 inline constexpr DoorState way_for(bool opens) { return opens ? DoorState::OPENING : DoorState::CLOSING; }
 

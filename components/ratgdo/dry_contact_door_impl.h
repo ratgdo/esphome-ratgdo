@@ -64,8 +64,7 @@ template<typename Host> bool DryContactDoor<Host>::beam_break(uint32_t pulses, u
 template<typename Host> void DryContactDoor<Host>::door_action(DoorAction action) {
   auto &door = *this->parent_();
   const DoorState end = end_shown(door);
-  if ((action == DoorAction::OPEN && end == DoorState::OPEN) ||
-      (action == DoorAction::CLOSE && end == DoorState::CLOSED)) {
+  if (state_at_end(end) && action == action_for(end == DoorState::OPEN)) {
     ESP_LOGW(TAG, "The door is already fully %s. Ignoring door action: %s",
              LOG_STR_ARG(action == DoorAction::OPEN ? LOG_STR("open") : LOG_STR("closed")),
              LOG_STR_ARG(DoorAction_to_string(action)));

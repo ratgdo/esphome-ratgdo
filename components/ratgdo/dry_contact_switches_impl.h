@@ -24,7 +24,7 @@ template<typename Door> DoorState DryContactSwitches::state_after_press(Door &do
     case DoorState::CLOSING:
       return door.protocol_.stop_reverses_while_closing_ ? DoorState::OPENING : DoorState::STOPPED;
     default:
-      return way_for(door.protocol_.stopped_from_ != DoorState::OPENING);
+      return door.protocol_.stopped_from_ == DoorState::OPENING ? DoorState::CLOSING : DoorState::OPENING;
   }
 }
 

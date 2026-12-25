@@ -283,7 +283,7 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // way. Send it if no report came (the opener ignored that press), or if a stopped door goes the
   // other way (a move from the wall was missed). From OPEN or CLOSED it can only have turned around
   static void send_if_wrong_way(Secplus1Door &door, DoorState s) {
-    const DoorAction action = action_for(door.press_out_.direction() != DoorState::CLOSING);
+    const DoorAction action = door.press_out_.direction() == DoorState::CLOSING ? DoorAction::CLOSE : DoorAction::OPEN;
     if (s == DoorState::UNKNOWN || door.went_wrong_way_(action, s)) {
       door.parent_()->door_action(action);  // through DoorControl: a Close has its closing delay
       door.correcting_ = true;
