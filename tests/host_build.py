@@ -18,8 +18,8 @@ COVERAGE_ENV = "RATGDO_COVERAGE"
 
 
 def compiler() -> str | None:
-    """Return a C++ compiler, or None when the machine has none."""
-    for name in ("c++", "g++", "clang++"):
+    """Return a C++ compiler, the one CXX names if it is set, or None when the machine has none."""
+    for name in (os.environ.get("CXX", ""), "c++", "g++", "clang++"):
         if path := shutil.which(name):
             return path
     return None
