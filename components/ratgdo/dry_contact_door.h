@@ -35,7 +35,7 @@ static_assert(WALL_BUTTON_DEBOUNCE_MS < (1u << 16), "the wall button's read time
 //   may_still_close()           it reads OPENING only because the opener is assumed to have reversed it
 //   at_end()                    the door is at the end an Open or a Close asks for
 // and take what it tells them:
-//   limit_reported()            a limit switch changed and its state was reported
+//   limit_read()                a limit switch was read, also again by a sync
 //   press_going_out()           a press goes out (door_press_out())
 //   wall_press()                the wall button was pressed
 //   reversal_begins()           the opener reverses the door
@@ -175,8 +175,7 @@ template<typename Host> class DryContactDoor : public DryContactSource {
     this->pulse_sum_ = 0;
     this->pulse_checks_ = 0;
   }
-  // Records one limit input (also on a sync reread) and reports the door: at a limit, or moving away from the
-  // one this input just left. Reports nothing if neither is reached and this one was not before
+  // A limit input was read, also again by a sync
   void set_limit_(bool open, bool state);
   // A limit turned on (reached): the door is at rest there, and a Stop still waiting for the
   // press before it would start it again. A command behind it stays: it runs from the limit
@@ -198,16 +197,16 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
   auto *parent_() { return this->host_()->ratgdo_; }
 
-  // The small members first: they fill the padding behind those of DryContactSwitches
+  // First: it fills the padding behind the members of DryContactSwitches
   uint8_t pulse_checks_{0};  // of the block average, see beam_break()
-  // How much longer a beam break reported while closing holds (opener_reversed()); 0: none does
-  uint16_t hold_left_ms_{0};
   // Learned obstruction pulse rate, see beam_break()
   float pulse_average_{0};  // pulses per check period, 0 until learned
   float pulse_sum_{0};
   float low_sum_{0};         // of the beam break checks since the latest run of them began
   uint32_t low_history_{0};  // one bit per recent closing check, set for a beam break
   uint16_t low_checks_{0};
+  // How much longer a beam break reported while closing holds (opener_reversed()); 0: none does
+  uint16_t hold_left_ms_{0};
   // How long the beam has been missing since the last clear check, going by the pulses missed
   uint8_t blocked_ms_{0};
   // Bit fields, so blocked_ms_ above costs no RAM
@@ -216,9 +215,6 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   DoorAction pressed_ : 4 {DoorAction::UNKNOWN};
   // The action waiting for that press to end, UNKNOWN for none
   DoorAction waiting_ : 4 {DoorAction::UNKNOWN};
-  // What each limit switch last read; press_going_out() clears the open one for a door turned back to it
-  bool open_reached_{false};
-  bool close_reached_{false};
 };
 
 }  // namespace esphome::ratgdo::dry_contact

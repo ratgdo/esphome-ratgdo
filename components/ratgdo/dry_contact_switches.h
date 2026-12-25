@@ -7,6 +7,7 @@
 #include "ratgdo_state.h"
 
 #include <cstdint>
+#include <utility>
 
 namespace esphome::ratgdo::dry_contact {
 
@@ -91,13 +92,17 @@ class DryContactSwitches {
   // sent the door away from the limit it still shows: an Open then turns or stops the closing door. The other
   // way, DoorControl sends a STOP before the Close
   template<typename Door> static bool at_end(Door &door, DoorAction action) {
-    return !door.protocol_.leaving_ &&
-           (action == DoorAction::OPEN ? door.protocol_.open_reached_
-                                       : action == DoorAction::CLOSE && door.protocol_.close_reached_);
+    const auto &protocol = door.protocol_;
+    return !protocol.leaving_ && (action == DoorAction::OPEN ? protocol.open_reached_
+                                                             : action == DoorAction::CLOSE && protocol.close_reached_);
   }
-  // The switch can release after the press that stopped the door went out. That report has just started a
-  // position estimate, which is ended here
-  template<typename Door> static void limit_reported(Door &door) {
+  template<typename Door> static void limit_read(Door &door, bool open, bool reached) {
+    const DoorState shown = door.protocol_.record_limit_(open, reached);
+    if (shown != DoorState::UNKNOWN) {
+      door.received(shown);
+    }
+    // The switch can release after the press that stopped the door went out. That report has just started a
+    // position estimate, which is ended here
     if (door.door_pending_ != DoorPending::NONE && door.protocol_.waiting_ != DoorAction::STOP) {
       door.cancel_position_sync_callbacks();
     }
@@ -116,6 +121,22 @@ class DryContactSwitches {
   template<typename Door> static void waiting_press_called_off(Door &) {}
 
  private:
+  // Returns the door state a limit switch's reading shows, UNKNOWN if none: a sync reads a switch that was off
+  // before as off again, and the door may have stopped since
+  DoorState record_limit_(bool open, bool reached) {
+    const bool was_reached = std::exchange(open ? this->open_reached_ : this->close_reached_, reached);
+    if (this->open_reached_) {
+      return DoorState::OPEN;
+    }
+    if (this->close_reached_) {
+      return DoorState::CLOSED;
+    }
+    if (!was_reached) {
+      return DoorState::UNKNOWN;
+    }
+    return open ? DoorState::CLOSING : DoorState::OPENING;
+  }
+
   // How long a door counts as moving after a press at an end: its limit switch is filtered for 500 ms
   // and releases only once the door has moved off it. If the opener missed the press, no repeat of it
   // is sent until then. Also the wait before the switches are read again for a door turned back to OPEN
@@ -135,7 +156,7 @@ class DryContactSwitches {
   template<typename Door> static void wait_for_limit(Door &door);
 
  protected:
-  // One byte: DryContactDoor's small members follow it, so it costs no RAM
+  // Three bytes: pulse_checks_ of DryContactDoor follows them, so they cost no RAM
   // The direction a STOP ended: the next press reverses it
   DoorState stopped_from_ : 4 {DoorState::UNKNOWN};
   // A Stop, or any press, while closing reverses the door instead of stopping it. Default off; the
@@ -143,6 +164,9 @@ class DryContactSwitches {
   bool stop_reverses_while_closing_ : 1 {false};
   // A press sent the door away from the end it still shows, less than LEAVING_MS ago
   bool leaving_ : 1 {false};
+  // What each limit switch last read; press_going_out() clears the open one for a door turned back to it
+  bool open_reached_{false};
+  bool close_reached_{false};
 };
 
 }  // namespace esphome::ratgdo::dry_contact
