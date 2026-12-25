@@ -3,6 +3,7 @@
 
 #include "secplus1.h"
 #include "ratgdo.h"
+#include "scheduler_ids.h"
 
 #include "common.h"
 #include "esphome/core/gpio.h"
@@ -22,11 +23,7 @@ static_assert(SYNC_TIMEOUT_MS > PANEL_SEARCH_MS + 2 * PANEL_CHECK_MS + SECPLUS1_
 void Secplus1::setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
   this->ratgdo_ = ratgdo;
 
-#ifdef USE_ESP8266
-  this->uart_.begin(ratgdo->get_uart(), rx_pin, tx_pin);
-#else
-  this->uart_.begin(rx_pin->get_pin(), tx_pin->get_pin());
-#endif
+  this->uart_.begin(rx_pin, tx_pin);
 
   // The bus may be mid-message when ratgdo starts listening; count the start as a byte heard,
   // so the first transmit also waits for the bus to go quiet
@@ -51,12 +48,10 @@ void Secplus1::dump_config() {
 #endif
 }
 
-void Secplus1::on_shutdown() { this->uart_.on_shutdown(); }
-
 void Secplus1::sync() {
   this->start_wall_panel_search();
 
-  this->ratgdo_->set_timeout(SYNC_TIMEOUT_MS, [this] {
+  this->ratgdo_->set_timeout(TIMEOUT_SYNC, SYNC_TIMEOUT_MS, [this] {
     if (this->door_state_ == DoorState::UNKNOWN) {
       ESP_LOGW(TAG, "Triggering sync failed actions.");
       this->ratgdo_->sync_failed();
