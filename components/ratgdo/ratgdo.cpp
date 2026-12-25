@@ -13,6 +13,7 @@
 
 #include "ratgdo.h"
 #include "common.h"
+#include "paired_devices.h"
 #include "ratgdo_state.h"
 
 #include "esphome/core/application.h"
@@ -170,17 +171,7 @@ void RATGDOComponent::received(const Openings openings) {
 void RATGDOComponent::received(const PairedDeviceCount pdc) {
   ESP_LOGD(TAG, "Paired device count, kind=%s count=%d", LOG_STR_ARG(PairedDevice_to_string(pdc.kind)), pdc.count);
 
-  if (pdc.kind == PairedDevice::ALL) {
-    this->paired_total = pdc.count;
-  } else if (pdc.kind == PairedDevice::REMOTE) {
-    this->paired_remotes = pdc.count;
-  } else if (pdc.kind == PairedDevice::KEYPAD) {
-    this->paired_keypads = pdc.count;
-  } else if (pdc.kind == PairedDevice::WALL_CONTROL) {
-    this->paired_wall_controls = pdc.count;
-  } else if (pdc.kind == PairedDevice::ACCESSORY) {
-    this->paired_accessories = pdc.count;
-  }
+  store_paired_count(*this, pdc);
 }
 
 // The TTC state sensor follows the opener's TTC_STATE broadcasts
@@ -244,7 +235,7 @@ void RATGDOComponent::query_status() { this->protocol_.query_status(); }
 
 void RATGDOComponent::query_openings() { this->protocol_.query_openings(); }
 
-void RATGDOComponent::query_paired_devices() { this->protocol_.query_paired_devices(); }
+void RATGDOComponent::query_paired_devices() { this->protocol_.query_paired_devices(PairedDevice::ALL); }
 
 void RATGDOComponent::clear_paired_devices(PairedDevice kind) { this->protocol_.clear_paired_devices(kind); }
 
