@@ -18,7 +18,9 @@ COVERAGE_ENV = "RATGDO_COVERAGE"
 
 
 def compiler() -> str | None:
-    """Return a C++ compiler, or None when the machine has none."""
+    """Return the C++ compiler CXX names, else the first one found, or None without one."""
+    if name := os.environ.get("CXX"):
+        return shutil.which(name)
     for name in ("c++", "g++", "clang++"):
         if path := shutil.which(name):
             return path
@@ -34,9 +36,10 @@ def require_compiler() -> None:
 
 
 def optimization_flags() -> list[str]:
-    """Without optimization every line keeps code of its own, so none is counted as another's."""
+    """Without optimization every line keeps code of its own, so none is counted as another's. Without
+    exceptions, as on the boards: Clang counts a branch for each call that could throw."""
     if os.environ.get(COVERAGE_ENV) == "1":
-        return ["-O0", "--coverage"]
+        return ["-O0", "--coverage", "-fno-exceptions"]
     return ["-O1"]
 
 
