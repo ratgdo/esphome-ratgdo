@@ -169,6 +169,13 @@ void RATGDOComponent::set_lock(bool locked) {
 #endif  // PROTOCOL_DRYCONTACT
 
 #ifdef PROTOCOL_SECPLUSV2
+static LightState light_state_toggle(LightState state) {
+  if (state == LightState::UNKNOWN) {
+    return LightState::UNKNOWN;
+  }
+  return state == LightState::ON ? LightState::OFF : LightState::ON;
+}
+
 void RATGDOComponent::received(const LightAction light_action) {
   ESP_LOGD(TAG, "Light cmd=%s state=%s", LOG_STR_ARG(LightAction_to_string(light_action)),
            LOG_STR_ARG(LightState_to_string(*this->light_state)));

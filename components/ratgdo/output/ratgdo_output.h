@@ -25,7 +25,6 @@ class RATGDOOutput : public RATGDOClient, public Component {
  protected:
   rtttl::Rtttl *beeper_;
   rtttl::StaticSong song_;
-  bool repeat_{false};
 };
 
 }  // namespace esphome::ratgdo

@@ -65,11 +65,6 @@ void Secplus1::print_rx_packet_(const RxPacket &packet) const {
   ESP_LOG1(TAG, "Received packet: [%s]", format_hex_pretty_to(hex, packet, RX_LENGTH));
 }
 
-optional<RxCommand> Secplus1::decode_packet_(const RxPacket &packet) const {
-  CommandType cmd_type = to_CommandType(packet[0], CommandType::UNKNOWN);
-  return RxCommand{cmd_type, packet[1]};
-}
-
 // unknown meaning of observed command-responses:
 // 40 00 and 40 80
 // 53 01

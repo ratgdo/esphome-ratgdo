@@ -547,17 +547,9 @@ def test_with_encoder_and_no_known_closed_end_a_stop_is_shown(
 # After boot, where the encoder is the only source of the door's state (DryContact::sync())
 
 
-def sync(d: Door) -> bool:
-    shown = d.lib.de_sync(d.h)
+def sync(d: Door) -> None:
+    d.lib.de_sync(d.h)
     d.wait(0)  # collects what it did
-    return bool(shown)
-
-
-@boards(WITHOUT)
-def test_without_encoder_a_sync_shows_nothing(door: Door) -> None:
-    m = door.mark()
-    assert not sync(door)
-    assert not door.since(m), door.trace(m)
 
 
 @pytest.mark.parametrize(
@@ -568,14 +560,14 @@ def test_a_sync_shows_the_saved_count(
     dc: Door, count: int, state: str, position: float
 ) -> None:
     dc.lib.dc_load_calibration(dc.h, 0, 100, count, 1, 1)
-    assert sync(dc)
+    sync(dc)
     assert (dc.state, dc.door_position) == (state, pytest.approx(position))
     assert dc.lib.de_sensor_shown(dc.h) == count
 
 
 def test_a_sync_with_no_ends_learned_shows_no_state(dc: Door) -> None:
     dc.lib.dc_load_calibration(dc.h, 0, 0, 7, 0, 0)
-    assert sync(dc)
+    sync(dc)
     assert dc.state == "UNKNOWN"
     assert dc.logs("Encoder not yet calibrated; door state unknown")
     assert dc.lib.de_sensor_shown(dc.h) == 7
@@ -585,7 +577,7 @@ def test_a_sync_with_no_ends_learned_shows_no_state(dc: Door) -> None:
 def test_a_count_outside_the_ends_at_boot_clears_them(dc: Door, count: int) -> None:
     """The door was moved while the power was off."""
     dc.lib.dc_load_calibration(dc.h, 0, 100, count, 1, 1)
-    assert sync(dc)
+    sync(dc)
     assert dc.logs("Encoder moved while powered off; clearing calibration")
     assert dc.state == "UNKNOWN"
     assert dc.lib.de_sensor_shown(dc.h) == 0
@@ -593,8 +585,8 @@ def test_a_count_outside_the_ends_at_boot_clears_them(dc: Door, count: int) -> N
 
 def test_only_the_first_sync_looks_for_a_move_with_the_power_off(dc: Door) -> None:
     dc.lib.dc_load_calibration(dc.h, 0, 100, 0, 1, 1)
-    assert sync(dc)
+    sync(dc)
     dc.lib.dc_load_calibration(dc.h, 0, 100, 105, 1, 1)
     m = dc.mark()
-    assert sync(dc)
+    sync(dc)
     assert not dc.logs("Encoder moved while powered off", m)

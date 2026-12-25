@@ -4,7 +4,7 @@
 // RATGDO_SECPLUS1_RECEIVE_IMPL and includes this once; the guard keeps it out of the main.cpp
 // ESPHome generates, which includes every header in the component. The including file supplies TAG
 // and millis().
-// Host supplies uart_ (available() and read()), print_rx_packet_() and decode_packet_().
+// Host supplies uart_ (available() and read()) and print_rx_packet_().
 
 #ifdef RATGDO_SECPLUS1_RECEIVE_IMPL
 
@@ -12,11 +12,11 @@
 
 namespace esphome::ratgdo::secplus1 {
 
-template<typename Host> optional<RxCommand> Secplus1Receive<Host>::end_rx_packet_(uint8_t second_byte) {
+template<typename Host> RxCommand Secplus1Receive<Host>::end_rx_packet_(uint8_t second_byte) {
   const RxPacket packet = {this->rx_first_byte_, second_byte};
   this->rx_first_byte_ = 0;
   this->host_()->print_rx_packet_(packet);
-  return this->host_()->decode_packet_(packet);
+  return {to_CommandType(packet[0], CommandType::UNKNOWN), second_byte};
 }
 
 template<typename Host> optional<RxCommand> Secplus1Receive<Host>::read_command_() {

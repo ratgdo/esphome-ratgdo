@@ -5,6 +5,7 @@
 #include "door_encoder.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
+#include "scheduler_ids.h"
 
 #include <cstdint>
 
@@ -107,7 +108,9 @@ class DryContactSwitches {
   // The limit switches only report the ends of travel: it is reported here
   template<typename Door> static void reversal_begins(Door &door) { door.received(DoorState::OPENING); }
   // Runs on timer (multi_press())
-  template<typename Door> static void rerun_called_off(Door &door, uint32_t timer) { door.cancel_timeout(timer); }
+  template<typename Door> static void rerun_called_off(Door &door) {
+    door.cancel_timeout(scheduler_ids::TIMEOUT_COMMAND_RERUN);
+  }
   template<typename Door> static void waiting_press_called_off(Door &) {}
 
  private:
