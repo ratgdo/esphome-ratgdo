@@ -19,9 +19,6 @@ namespace esphome::ratgdo::secplus2 {
 using namespace scheduler_ids;
 
 ESPHOME_LOG_TAG(TAG, "ratgdo_secplus2");
-#ifndef USE_ESP8266
-static constexpr uint32_t BAUD_RATE = 9600;  // the ESP8266's is in the board YAML
-#endif
 
 void Secplus2::setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
   this->ratgdo_ = ratgdo;
@@ -30,7 +27,7 @@ void Secplus2::setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalG
 #ifdef USE_ESP8266
   this->uart_.begin(ratgdo->get_uart(), rx_pin, tx_pin);
 #else
-  this->uart_.begin(BAUD_RATE, RATGDO_UART_8N1, rx_pin->get_pin(), tx_pin->get_pin(), true);
+  this->uart_.begin(rx_pin->get_pin(), tx_pin->get_pin());
 #endif
 
   this->last_status_ms_ = this->loop_time_();

@@ -9,7 +9,7 @@ import pytest
 
 from components.ratgdo import validate_protocol
 
-from .conftest import ENCODER_YAML, HUB_YAML, generate_cpp
+from .conftest import ENCODER_YAML, HUB_YAML, LIMIT_SWITCHES, generate_cpp
 
 NOT_BOTH = "cannot use limit switch sensors and encoder_sensor"
 ONE_OF_THEM = "requires either both"
@@ -19,16 +19,6 @@ NO_ENCODER = "only valid when using encoder_sensor"
 ENCODER = {"encoder_sensor": "x", "encoder_pin_a": 1, "encoder_pin_b": 2}
 OPEN_SWITCH = {"dry_contact_open_sensor": "x"}
 CLOSE_SWITCH = {"dry_contact_close_sensor": "x"}
-LIMIT_SWITCHES = """\
-  protocol: drycontact
-  dry_contact_open_sensor: open_limit
-  dry_contact_close_sensor: close_limit
-binary_sensor:
-  - platform: template
-    id: open_limit
-  - platform: template
-    id: close_limit
-"""
 ENCODER_ENTITY = """
 sensor:
   - platform: ratgdo
