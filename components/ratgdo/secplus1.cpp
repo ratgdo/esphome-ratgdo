@@ -56,7 +56,7 @@ void Secplus1::on_shutdown() { this->uart_.on_shutdown(); }
 void Secplus1::sync() {
   this->start_wall_panel_search();
 
-  this->ratgdo_->set_timeout(SYNC_TIMEOUT_MS, [this] {
+  this->ratgdo_->set_timeout(TIMEOUT_SYNC, SYNC_TIMEOUT_MS, [this] {
     if (this->door_state_ == DoorState::UNKNOWN) {
       ESP_LOGW(TAG, "Triggering sync failed actions.");
       this->ratgdo_->sync_failed();
