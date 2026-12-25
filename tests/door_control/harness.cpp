@@ -245,24 +245,21 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
   struct {
     uint8_t door_moving : 1;
     uint8_t is_0x37_panel : 1;
-    uint8_t rx_reading_msg : 1;
-    uint8_t held : 3;
   } flags_{};
   FakeUart uart_;
-  secplus1::RxPacket rx_packet_{};
-#ifdef ECHO_HANDLING
-  uint8_t echo_byte_{0};
-  uint8_t echo_after_{0};
-#endif
   void print_rx_packet_(const secplus1::RxPacket &) const {}
   optional<secplus1::RxCommand> decode_packet_(const secplus1::RxPacket &packet) const {
     packet_event(packet);
     return secplus1::RxCommand{secplus1::to_CommandType(packet[0], secplus1::CommandType::UNKNOWN), packet[1]};
   }
 
-  uint32_t last_rx_{0};
-  uint32_t last_tx_{0};
-  secplus1::TxQueue pending_tx_;
+  // Set by the tests
+  using secplus1::Secplus1Receive<FakeProtocol>::last_rx_;
+  using secplus1::Secplus1Transmit<FakeProtocol>::last_tx_;
+#ifdef ECHO_HANDLING
+  using secplus1::Secplus1Receive<FakeProtocol>::echo_byte_;
+  using secplus1::Secplus1Receive<FakeProtocol>::echo_after_;
+#endif
 
   // A byte written to the bus
   void transmit_byte_(uint32_t value) {
@@ -381,13 +378,6 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
 
   // The packet reader's
   FakeUart uart_;
-  secplus2::WirePacket rx_packet_{};
-  uint16_t rx_byte_count_{0};
-  uint32_t rx_msg_start_{0};
-  uint32_t rx_last_read_{0};
-  struct {
-    uint8_t rx_reading_msg : 1;
-  } flags_{};
   void print_packet_(const LogString *, const secplus2::WirePacket &) const {}
   // Not decoded: any command tells the caller that a packet was read
   optional<secplus2::Command> decode_packet_(const secplus2::WirePacket &packet) const {

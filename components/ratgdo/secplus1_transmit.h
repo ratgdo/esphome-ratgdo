@@ -53,8 +53,8 @@ class TxQueue {
 // The sending of Secplus1: the transmit queue, and loop()'s sending of the earliest due byte in it,
 // with the release each press queues when it goes out.
 // Split out so unit tests can build it against a fake host, as Secplus1Door is. Host is the class
-// that derives from this one (CRTP): Secplus1 on the device. The state still lives in Host. The
-// definitions are in secplus1_transmit_impl.h, compiled once in secplus1.cpp.
+// that derives from this one (CRTP): Secplus1 on the device. The definitions are in
+// secplus1_transmit_impl.h, compiled once in secplus1.cpp.
 template<typename Host> class Secplus1Transmit {
  protected:
   // Queues a byte due now
@@ -65,7 +65,7 @@ template<typename Host> class Secplus1Transmit {
   // The front of the queue if it is due, which settle_front_() may still hold back or drop
   optional<CommandType> due_front_();
   bool do_transmit_if_pending_();
-  // cmd's bit in flags_.held, set while a door or lock press is out and its release is not: the opener
+  // cmd's bit in held_, set while a door or lock press is out and its release is not: the opener
   // would read a second press then as the first one, still held. Bit 0 for the door (0x30, 0x31) and
   // bit 2 for the lock (0x34, 0x35); 0 for the rest (light presses are spaced when queued)
   static constexpr uint8_t held_bit(CommandType cmd) { return (1 << ((static_cast<uint8_t>(cmd) >> 1) & 7)) & 0b101; }
@@ -80,6 +80,10 @@ template<typename Host> class Secplus1Transmit {
   void transmit_if_due_();
 
   Host *host_() { return static_cast<Host *>(this); }
+
+  uint32_t last_tx_{0};                       // set by transmit_byte_()
+  [[no_unique_address]] TxQueue pending_tx_;  // held_ goes in its padding
+  uint8_t held_{0};                           // presses out whose release is not: held_bit()
 };
 
 }  // namespace esphome::ratgdo::secplus1
