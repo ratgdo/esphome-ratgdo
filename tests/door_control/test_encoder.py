@@ -1109,7 +1109,7 @@ def test_open_called_off_before_it_went_out_is_not_corrected(dc: Door) -> None:
     dc.wait(10).open().wait(20).close()
     dc.wait(70).steps(8, -1, 150)
     # The soft-stop slowdown into the closed end
-    for gap in (300, 500, 800, 1300):
+    for gap in SOFT_STOP_GAPS[:4]:
         dc.wait(gap).steps(1, -1)
     dc.wait(3000)
     assert dc.actions(m) == ["CLOSE"], dc.trace(m)
@@ -1371,8 +1371,7 @@ def test_stop_then_open_after_a_close_starts_the_door_opening_keeps_it_opening(
     dc.steps(2, +1, 60).wait(90).open()
     dc.steps(40, +1, 150)
     # The soft-stop slowdown into the open end
-    for gap in (300, 500, 800, 1300, 2000, 2600):
-        dc.wait(gap).steps(1, +1)
+    dc.soft_stop(+1)
     # Past the stopped watchdog, which waits longer after the slowdown's long gaps
     dc.wait(6000)
     assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
@@ -1431,8 +1430,7 @@ def test_open_after_the_correction_stop_was_queued_keeps_the_door_opening(
     dc.close().steps(3, +1, 200).wait(150).open()
     dc.wait(50).steps(41, +1, 200)
     # The soft-stop slowdown into the open end
-    for gap in (300, 500, 800, 1300, 2000, 2600):
-        dc.wait(gap).steps(1, +1)
+    dc.soft_stop(+1)
     # Past the stopped watchdog, which waits longer after the slowdown's long gaps
     dc.wait(6000)
     assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
@@ -1452,8 +1450,7 @@ def test_close_after_the_correction_stop_was_queued_keeps_the_door_closing(
     dc.open().steps(3, -1, 200).wait(150).close()
     dc.wait(50).steps(41, -1, 200)
     # The soft-stop slowdown into the closed end
-    for gap in (300, 500, 800, 1300, 2000, 2600):
-        dc.wait(gap).steps(1, -1)
+    dc.soft_stop(-1)
     # Past the stopped watchdog, which waits longer after the slowdown's long gaps
     dc.wait(6000)
     assert dc.actions(m) == ["OPEN"], dc.trace(m)

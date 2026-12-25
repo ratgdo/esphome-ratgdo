@@ -8,17 +8,6 @@
 // The packet readers (secplus1_receive*.h, secplus2_receive*.h) read a fake UART the test feeds bytes.
 // Time only moves when the test calls dc_advance().
 
-// Codegen sets these from the entities a board has; the harness shows both unless a variant says
-#ifndef RATGDO_TTC_LIMIT_OBSERVED
-#define RATGDO_TTC_LIMIT_OBSERVED 1
-#endif
-#ifndef RATGDO_BATTERY_STATE_OBSERVED
-#define RATGDO_BATTERY_STATE_OBSERVED 1
-#endif
-#ifndef RATGDO_TTC_COUNTDOWN_OBSERVED
-#define RATGDO_TTC_COUNTDOWN_OBSERVED 1
-#endif
-
 #include <algorithm>
 #include <array>
 #include <cstdarg>
@@ -39,12 +28,15 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
+// Stands in for common.h's
+#define ESP_LOG1(tag, ...) ::esphome::test_log('1', tag, __VA_ARGS__)
 #include "esphome/core/preferences.h"
 
 #include "door_control.h"
 #include "door_protocol.h"
 #define RATGDO_MANUALLY_OPERATED_OBSERVED 0  // no binary sensor: read with dc_manually_operated()
 #include "hub_encoder.h"
+#include "hub_secplus2.h"
 #include "observable.h"
 #include "obstruction_input.h"
 #include "ratgdo_state.h"
@@ -114,6 +106,17 @@ void log_multiple_subscribers() { event("log E multiple subscribers"); }
 void publish_deferred(const void *observable, void (*publish)(const void *)) { publish(observable); }
 
 ESPHOME_LOG_TAG(TAG, "ratgdo");
+
+// A constant the tests use, under its name in door.py
+struct Named {
+  const char *name;
+  int value;
+};
+// Its value, -1 if unknown
+template<size_t N> static int value_of(const Named (&named)[N], const char *name) {
+  const auto *found = std::find_if(named, named + N, [name](const Named &n) { return std::strcmp(n.name, name) == 0; });
+  return found == named + N ? -1 : found->value;
+}
 
 // What the protocol passed on to received()
 static void received_event(const char *what, const LogString *state) {
@@ -410,7 +413,7 @@ struct Timer {
   std::function<void()> fn;
 };
 
-class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED> {
+class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>, public HubSecplus2 {
   friend class DoorControl<FakeHost>;
   friend class DoorEncoder<FakeHost>;
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
@@ -520,16 +523,6 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   // What the obstruction sensor shows; each change is an "obstruction" event
   EventValue<ObstructionState> obstruction_state{ObstructionState::UNKNOWN};
 #ifdef PROTOCOL_SECPLUSV2
-  // What a Security+ 2.0 sync asks for
-  SingleObservable<BatteryState> battery_state{BatteryState::UNKNOWN};
-  SingleObservable<CloseRefusedState, false> close_refused{CloseRefusedState::NO};
-  SingleObservable<LearnState> learn_state{LearnState::UNKNOWN};
-  SingleObservable<uint16_t> openings{0};
-  SingleObservable<uint8_t> paired_total{PAIRED_DEVICES_UNKNOWN};
-  SingleObservable<uint8_t> paired_remotes{PAIRED_DEVICES_UNKNOWN};
-  SingleObservable<uint8_t> paired_keypads{PAIRED_DEVICES_UNKNOWN};
-  SingleObservable<uint8_t> paired_wall_controls{PAIRED_DEVICES_UNKNOWN};
-  SingleObservable<uint8_t> paired_accessories{PAIRED_DEVICES_UNKNOWN};
   // A CommandQueue on its own, for test_command_queue.py
   secplus2::CommandQueue queue;
   EventValue<TtcState> ttc_state{TtcState::TTC_UNKNOWN};
@@ -699,32 +692,24 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
 #ifdef PROTOCOL_SECPLUSV2
   bool received(LearnState s) {
     received_event("learn", LearnState_to_string(s));
-    const bool changed = *this->learn_state != s;
-    this->learn_state = s;
-    return changed;
+    return HubSecplus2::received(s);
   }
   void received(LightAction a) { event("received light action %s", LOG_STR_ARG(LightAction_to_string(a))); }
   void received(MotorState s) {
     received_event("motor", MotorState_to_string(s));
     this->motor_state = s;
   }
-  // As RATGDOComponent stores them
-  void received(Openings o) {
-    if (o.flag == 0 || *this->openings != 0) {
-      this->openings = o.count;
-    }
-  }
+  using HubSecplus2::received;
   void received(TtcState s) {
     received_event("ttc", TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN));
     this->ttc_state = s;
   }
   void received(BatteryState s) {
     received_event("battery", BatteryStateLabels::get_log_str(s));
-    this->battery_state = s;
+    HubSecplus2::received(s);
   }
   void received(TtcLimit l) { this->ttc_limit = l.seconds; }
   void received(TtcCountdown c) { this->ttc_countdown = c.seconds; }
-  void received(PairedDeviceCount pdc) { store_paired_count(*this, pdc); }
 #endif
 
   // RATGDOComponent helpers DoorControl calls
@@ -1145,10 +1130,6 @@ int dc_sp2_to_command_type(int value, int def) {
 int dc_const(const char *name) {
   using namespace esphome::ratgdo;
   using namespace esphome::ratgdo::secplus2;
-  struct Named {
-    const char *name;
-    int value;
-  };
   static const Named NAMED[] = {
       {"GET_STATUS", static_cast<int>(CommandType::GET_STATUS)},
       {"LEARN", static_cast<int>(CommandType::LEARN)},
@@ -1197,12 +1178,7 @@ int dc_const(const char *name) {
       {"OFF", static_cast<int>(LightAction::OFF)},
       {"ON", static_cast<int>(LightAction::ON)},
   };
-  for (const auto &n : NAMED) {
-    if (std::strcmp(n.name, name) == 0) {
-      return n.value;
-    }
-  }
-  return -1;
+  return value_of(NAMED, name);
 }
 // ttc_countdown_shown(): 1 when the hub shows this countdown in this TtcState
 int dc_ttc_countdown_shown(int state, int seconds) {
@@ -1336,10 +1312,6 @@ int dc_dry_beam_break(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, int awa
 // unknown
 int dc_dry_const(const char *name) {
   using namespace esphome::ratgdo;
-  struct Named {
-    const char *name;
-    int value;
-  };
   static const Named NAMED[] = {
       {"PULSE_AVERAGE_CHECKS", dry_contact::BeamBreaks::AVERAGE_CHECKS},
       {"OBSTRUCTION_PULSES_LOWER_LIMIT", static_cast<int>(OBSTRUCTION_PULSES_LOWER_LIMIT)},
@@ -1351,16 +1323,21 @@ int dc_dry_const(const char *name) {
       {"REVERSAL_BREAK_MS", dry_contact::BeamBreaks::REVERSAL_MS},
       {"WALL_BUTTON_DEBOUNCE_MS", static_cast<int>(dry_contact::WALL_BUTTON_DEBOUNCE_MS)},
   };
-  for (const auto &n : NAMED) {
-    if (std::strcmp(n.name, name) == 0) {
-      return n.value;
-    }
-  }
-  return -1;
+  return value_of(NAMED, name);
 }
 #endif
 
 #ifdef RATGDO_USE_ENCODER
+// The same for the encoder tests (door.py ENCODER_CONSTANTS)
+int et_const(const char *name) {
+  using namespace esphome::ratgdo;
+  static const Named NAMED[] = {
+      {"STOPPED_WAIT_MIN_MS", static_cast<int>(EncoderTracker::STOPPED_WAIT_MIN_MS)},
+      {"STOPPED_WAIT_MAX_MS", static_cast<int>(EncoderTracker::STOPPED_WAIT_MAX_MS)},
+      {"ARRIVED_MS", static_cast<int>(EncoderTracker::ARRIVED_MS)},
+  };
+  return value_of(NAMED, name);
+}
 static esphome::ratgdo::RATGDOEncoderSettings settings(int min, int max, int last, int min_cal, int max_cal) {
   return {static_cast<int16_t>(min), static_cast<int16_t>(max), static_cast<int16_t>(last),
           static_cast<uint8_t>(min_cal), static_cast<uint8_t>(max_cal)};

@@ -16,4 +16,3 @@ void test_log(char level, const char *tag, const char *format, ...) __attribute_
 #define ESP_LOGI(tag, ...) ::esphome::test_log('I', tag, __VA_ARGS__)
 #define ESP_LOGD(tag, ...) ::esphome::test_log('D', tag, __VA_ARGS__)
 #define ESP_LOGV(tag, ...) ::esphome::test_log('V', tag, __VA_ARGS__)
-#define ESP_LOG1(tag, ...) ::esphome::test_log('1', tag, __VA_ARGS__)

@@ -7,11 +7,9 @@ import ctypes
 
 import pytest
 
-from .door import END_STEPS, Door, EndStep, enum_name, pressed
+from .door import END_STEPS, STOPPED_WAIT_MAX_MS, Door, EndStep, enum_name, pressed
 
 ANSWER_MS = 2000
-# The wait for the next step before any move timed one (EncoderTracker::STOPPED_WAIT_MAX_MS)
-MAX_WAIT_MS = 10000
 # DoorPending
 PENDING_NONE, PENDING_STOP, PENDING_OPEN = 0, 1, 2
 
@@ -211,7 +209,7 @@ def test_a_move_further_is_shown_before_the_ends_are_learned(
 def test_closing_repeated_after_a_close_leaves_the_door_closed(door: Door) -> None:
     """The reporter's close: the count stops at the end, then CLOSED once, then CLOSING on every poll."""
     door.calibrated(at=12, opened=12).received("OPEN").received("CLOSING")
-    door.steps(12, -1, 800).wait(MAX_WAIT_MS)
+    door.steps(12, -1, 800).wait(STOPPED_WAIT_MAX_MS)
     door.received("CLOSED")
     m = door.mark()
     for _ in range(10):
@@ -226,7 +224,7 @@ def test_a_move_further_in_security_1_polls_leaves_the_door_at_the_end(
     sp1_enc: Door, at: int, end: str, further: str
 ) -> None:
     """The same from the status bytes, which take two polls alike to count."""
-    sp1_enc.calibrated(at=at).opener(end).wait(MAX_WAIT_MS)
+    sp1_enc.calibrated(at=at).opener(end).wait(STOPPED_WAIT_MAX_MS)
     m = sp1_enc.mark()
     for _ in range(6):
         sp1_enc.opener(further).wait(1300)
@@ -246,7 +244,7 @@ def test_a_move_past_the_end_is_dropped_before_the_encoder_counts_as_stopped(
     m = door.mark()
     door.wait(1500).received(case.returning)
     assert door.state == case.end, door.trace(m)
-    door.wait(MAX_WAIT_MS)
+    door.wait(STOPPED_WAIT_MAX_MS)
     assert door.state == case.end, door.trace(m)
 
 
@@ -259,7 +257,7 @@ def test_a_dropped_report_repeated_as_the_door_leaves_stays_dropped(
     """The opener says it still moves into the end until the door is a few steps away from it. Taken
     in then, that would turn the encoder's direction around."""
     door.calibrated(at=case.at).reverse(case.reverse).received(case.end)
-    door.wait(MAX_WAIT_MS).received(case.returning)
+    door.wait(STOPPED_WAIT_MAX_MS).received(case.returning)
     m = door.mark()
     for _ in range(5):
         door.steps(1, case.away).wait(gap).received(case.returning)
@@ -276,7 +274,7 @@ def test_the_end_reported_again_keeps_a_dropped_report_dropped(
     """The opener still says the door is at the end, and then again that it moves into it, once the
     encoder shows it leaving."""
     door.calibrated(at=case.at).reverse(case.reverse).received(case.end)
-    door.wait(MAX_WAIT_MS).received(case.returning)
+    door.wait(STOPPED_WAIT_MAX_MS).received(case.returning)
     m = door.mark()
     for _ in range(4):
         door.steps(1, case.away).wait(300)
@@ -291,7 +289,7 @@ def test_a_stopped_door_that_opens_keeps_a_dropped_closing_dropped(
     """A STOPPED shown as CLOSED is taken back once the encoder moves off the end: ratgdo works that
     out itself, the opener has said nothing new."""
     sp2_enc.calibrated(at=0).received("CLOSED").received("STOPPED")
-    sp2_enc.wait(MAX_WAIT_MS).received("CLOSING")
+    sp2_enc.wait(STOPPED_WAIT_MAX_MS).received("CLOSING")
     m = sp2_enc.mark()
     for _ in range(4):
         sp2_enc.steps(1, +1).wait(300).received("CLOSING")
@@ -305,14 +303,14 @@ def test_the_encoder_shows_a_move_the_opener_hides_behind_a_dropped_report(
     door: Door, case: EndStep
 ) -> None:
     door.calibrated(at=case.at).reverse(case.reverse).received(case.end)
-    door.wait(MAX_WAIT_MS).received(case.returning)
+    door.wait(STOPPED_WAIT_MAX_MS).received(case.returning)
     for _ in range(5):
         door.steps(1, case.away).wait(300).received(case.returning)
     assert door.state == case.leaving
     for _ in range(5):
         door.steps(1, -case.away).wait(300).received(case.returning)
     assert door.state == case.returning
-    door.received(case.end).wait(MAX_WAIT_MS)
+    door.received(case.end).wait(STOPPED_WAIT_MAX_MS)
     assert door.state == case.end
 
 
@@ -328,14 +326,14 @@ def test_an_end_reported_two_steps_early_is_shown_once_the_encoder_stops(
     m = door.mark()
     for _ in range(2):
         door.steps(1, -case.away).wait(700).received(case.returning)
-    door.wait(MAX_WAIT_MS).received(case.returning)
+    door.wait(STOPPED_WAIT_MAX_MS).received(case.returning)
     assert door.states(m) == [case.returning, case.end], door.trace(m)
 
 
 @boards(OPENER_REPORTS)
 def test_a_dropped_report_keeps_the_manual_operation(door: Door) -> None:
     """The door closed by hand rests at the end: a false CLOSING does not end the mark."""
-    by_hand(door).steps(4, -1, 300).wait(MAX_WAIT_MS)
+    by_hand(door).steps(4, -1, 300).wait(STOPPED_WAIT_MAX_MS)
     assert door.state == "CLOSED"
     door.received("CLOSING")
     assert door.state == "CLOSED"
@@ -426,7 +424,7 @@ def test_at_rest_a_stop_waits_for_its_answer_and_the_stop(
     dc: Door, pending: int
 ) -> None:
     dc.calibrated(at=0)
-    assert stop_wait(dc, pending) == ANSWER_MS + MAX_WAIT_MS
+    assert stop_wait(dc, pending) == ANSWER_MS + STOPPED_WAIT_MAX_MS
 
 
 def test_the_stopped_watchdog_ends_the_wait_of_a_moving_door(dc: Door) -> None:

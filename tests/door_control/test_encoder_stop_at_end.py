@@ -5,10 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import END_STEPS, Door, EndStep
-
-# EncoderTracker::ARRIVED_MS
-ARRIVED_MS = 500
+from .door import ARRIVED_MS, END_STEPS, Door, EndStep
 
 
 @pytest.mark.parametrize("case", END_STEPS)

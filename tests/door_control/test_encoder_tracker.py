@@ -7,13 +7,7 @@ import ctypes
 
 import pytest
 
-from .door import enum_name
-
-# The bounds of the wait for the next step (STOPPED_WAIT_MIN_MS, STOPPED_WAIT_MAX_MS)
-MIN_WAIT_MS = 2000
-MAX_WAIT_MS = 10000
-# The step gaps at the end of a full move: the opener slows down to land quietly
-SOFT_STOP = (300, 500, 800, 1300, 2000, 2600)
+from .door import SOFT_STOP_GAPS, STOPPED_WAIT_MAX_MS, STOPPED_WAIT_MIN_MS, enum_name
 
 
 class Tracker:
@@ -134,7 +128,7 @@ def test_nothing_moves_before_the_first_step(tracker: Tracker) -> None:
     assert not tracker.moving
     assert not tracker.steady
     assert not tracker.moving_after(0)
-    assert tracker.wait_ms == MAX_WAIT_MS
+    assert tracker.wait_ms == STOPPED_WAIT_MAX_MS
 
 
 def test_only_the_first_step_begins_a_move(tracker: Tracker, way: int) -> None:
@@ -217,8 +211,8 @@ def test_several_steps_in_one_update_are_one_gap(tracker: Tracker, way: int) -> 
 
 def test_moving_at_ends_two_seconds_after_the_last_step(tracker: Tracker) -> None:
     tracker.step(+1)
-    assert tracker.moving_after(MIN_WAIT_MS - 1)
-    assert not tracker.moving_after(MIN_WAIT_MS)
+    assert tracker.moving_after(STOPPED_WAIT_MIN_MS - 1)
+    assert not tracker.moving_after(STOPPED_WAIT_MIN_MS)
     assert tracker.moving
 
 
@@ -244,16 +238,18 @@ def test_wait_outlasts_every_gap_of_a_soft_stop(tracker: Tracker, way: int) -> N
     """The next gap is always shorter than the wait set by those before it."""
     tracker.run(way, *[150] * 20)
     waits = []
-    for gap in SOFT_STOP:
+    for gap in SOFT_STOP_GAPS:
         waits.append(tracker.wait_ms)
         tracker.step(way, gap)
-    assert all(gap < wait for gap, wait in zip(SOFT_STOP, waits, strict=True)), waits
+    assert all(gap < wait for gap, wait in zip(SOFT_STOP_GAPS, waits, strict=True)), (
+        waits
+    )
     assert tracker.wait_ms == 5200
 
 
 def test_pause_longer_than_the_longest_wait_is_no_gap(tracker: Tracker) -> None:
-    tracker.run(+1, 150, 150, MAX_WAIT_MS + 1)
-    assert tracker.wait_ms == MIN_WAIT_MS
+    tracker.run(+1, 150, 150, STOPPED_WAIT_MAX_MS + 1)
+    assert tracker.wait_ms == STOPPED_WAIT_MIN_MS
 
 
 def test_gap_across_a_turn_does_not_count(tracker: Tracker) -> None:
@@ -261,14 +257,14 @@ def test_gap_across_a_turn_does_not_count(tracker: Tracker) -> None:
     tracker.run(+1, 150, 150)
     tracker.step(-1, 4000)
     tracker.step(+1, 4000)
-    assert tracker.wait_ms == MIN_WAIT_MS
+    assert tracker.wait_ms == STOPPED_WAIT_MIN_MS
 
 
 def test_gap_before_the_first_step_of_a_move_does_not_count(tracker: Tracker) -> None:
     tracker.run(+1, 150, 150, 150, 150)
     tracker.end_move()
     tracker.run(+1, 5000, 200)
-    assert tracker.wait_ms == MIN_WAIT_MS
+    assert tracker.wait_ms == STOPPED_WAIT_MIN_MS
 
 
 def test_last_real_move_times_the_next_ones_first_step(tracker: Tracker) -> None:
@@ -301,7 +297,7 @@ def test_gaps_are_right_across_the_clock_rollover(lib: ctypes.CDLL) -> None:
     t.run(+1, 150, 150, 1500)
     assert t.now < 2000
     assert t.wait_ms == 3000
-    assert t.moving_after(MIN_WAIT_MS - 1)
+    assert t.moving_after(STOPPED_WAIT_MIN_MS - 1)
     t.close()
 
 
@@ -517,8 +513,8 @@ def test_two_steps_the_same_way_are_moving_steadily(tracker: Tracker, way: int) 
     tracker.step(way)
     assert not steadily()
     tracker.step(way)
-    assert steadily(MIN_WAIT_MS - 1)
-    assert not steadily(MIN_WAIT_MS)
+    assert steadily(STOPPED_WAIT_MIN_MS - 1)
+    assert not steadily(STOPPED_WAIT_MIN_MS)
     tracker.step(-way)
     assert not steadily()
 
@@ -670,8 +666,8 @@ def test_direction_is_new_from_the_first_step_until_reported(
 ) -> None:
     assert not _direction_new(secplus)
     secplus.run(way, 150, 150)
-    assert _direction_new(secplus, MIN_WAIT_MS)
-    assert not _direction_new(secplus, MIN_WAIT_MS + 1)
+    assert _direction_new(secplus, STOPPED_WAIT_MIN_MS)
+    assert not _direction_new(secplus, STOPPED_WAIT_MIN_MS + 1)
     secplus.lib.et_direction_reported(secplus.t)
     secplus.step(way)
     assert not _direction_new(secplus)
