@@ -12,12 +12,14 @@
 namespace line_rec {
 static constexpr const char *TAG = "line_rec";
 static constexpr uint32_t SIZE = 12000;
+static constexpr int COUNT_LIMIT = 30000;  // more than the ring holds
 static gpio_num_t in_pin;
 static uint32_t ring[SIZE];  // us since the start; the levels take turns, starting from first
 static volatile uint32_t count = 0;
 static volatile uint32_t lost = 0;
 static volatile uint32_t spikes = 0;
 static volatile bool level = false;
+static volatile bool overflowed = false;  // the counter passed its limit and started again from 0
 static volatile bool on = false;
 static uint32_t started_at = 0;
 static uint32_t printed = 0;
@@ -49,11 +51,16 @@ static void IRAM_ATTR on_edge(void *) {
   count = i + 1;
 }
 
+static bool IRAM_ATTR on_limit(pcnt_unit_handle_t, const pcnt_watch_event_data_t *, void *) {
+  overflowed = true;
+  return false;
+}
+
 // Counts every edge in hardware, also those too close together for the interrupt
 inline void counter_init() {
   pcnt_unit_config_t unit = {};
   unit.low_limit = -32768;
-  unit.high_limit = 32767;
+  unit.high_limit = COUNT_LIMIT;
   ESP_ERROR_CHECK(pcnt_new_unit(&unit, &counter));
   const pcnt_glitch_filter_config_t filter = {.max_glitch_ns = 1000};  // less than the interrupt takes to start
   ESP_ERROR_CHECK(pcnt_unit_set_glitch_filter(counter, &filter));
@@ -64,6 +71,9 @@ inline void counter_init() {
   ESP_ERROR_CHECK(pcnt_new_channel(counter, &chan, &channel));
   ESP_ERROR_CHECK(
       pcnt_channel_set_edge_action(channel, PCNT_CHANNEL_EDGE_ACTION_INCREASE, PCNT_CHANNEL_EDGE_ACTION_INCREASE));
+  const pcnt_event_callbacks_t callbacks = {.on_reach = on_limit};
+  ESP_ERROR_CHECK(pcnt_unit_register_event_callbacks(counter, &callbacks, nullptr));
+  ESP_ERROR_CHECK(pcnt_unit_add_watch_point(counter, COUNT_LIMIT));  // in force after the clear in start()
   ESP_ERROR_CHECK(pcnt_unit_enable(counter));
   ESP_ERROR_CHECK(pcnt_unit_start(counter));
 }
@@ -116,6 +126,7 @@ inline void start(bool pull_up) {
   spikes = 0;
   switch_recording(true, [] {
     pcnt_unit_clear_count(counter);
+    overflowed = false;
     first = gpio_ll_get_level(&GPIO, in_pin) != 0;
     level = first;
     started_at = static_cast<uint32_t>(esp_timer_get_time());
@@ -126,9 +137,11 @@ inline void start(bool pull_up) {
 inline void stop() {
   int counted = 0;
   switch_recording(false, [&counted] { pcnt_unit_get_count(counter, &counted); });
+  esp_rom_delay_us(20);  // an overflow that waited behind the mask is marked now
   const auto us = static_cast<uint32_t>(esp_timer_get_time()) - started_at;
   ESP_LOGI(TAG, "END edges=%u first=%d us=%u counted=%d lost=%u spikes=%u %s", (unsigned) count, first, (unsigned) us,
-           counted, (unsigned) lost, (unsigned) spikes, lost == 0 && (int) count == counted ? "OK" : "INCOMPLETE");
+           counted, (unsigned) lost, (unsigned) spikes,
+           lost == 0 && !overflowed && (int) count == counted ? "OK" : "INCOMPLETE");
   printed = 0;
   printing = true;
 }
