@@ -356,7 +356,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
         "dc_dry_wall_button": ([h, ctypes.c_int], None),
-        "dc_dry_discrete_pins": ([h, ctypes.c_int], None),
+        "dc_dry_discrete_pins": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_dry_stop_reverses_while_closing": ([h, ctypes.c_int], None),
         "dc_dry_const": ([ctypes.c_char_p], ctypes.c_int),
         "dc_dry_beam_break": (
@@ -918,12 +918,12 @@ class Door:
         """
         return bool(self.lib.dc_dry_beam_break(self.h, pulses, elapsed_ms, int(awake)))
 
-    def discrete_pins(self, controls: bool = True) -> Door:
+    def discrete_pins(self, controls: bool = True, open_fitted: bool = True) -> Door:
         """Fit the optional discrete open and close outputs; with ``controls`` (discrete_controls)
         they are wired to the opener's own Open and Close inputs, otherwise only configured, as in
-        every shipped config.
+        every shipped config. ``open_fitted`` False: only the close output is configured.
         """
-        self.lib.dc_dry_discrete_pins(self.h, int(controls))
+        self.lib.dc_dry_discrete_pins(self.h, int(controls), int(open_fitted))
         return self
 
     def stop_reverses_while_closing(self, on: bool = True) -> Door:

@@ -1721,3 +1721,22 @@ def test_an_open_called_off_at_rest_corrects_no_move(dc: Door) -> None:
     assert dc.state == "CLOSING", dc.trace(m)
     dc.wait(1000)
     assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+
+
+def test_a_stop_goes_out_again_for_a_door_the_moves_stop_started(dc: Door) -> None:
+    """Booted partway, the door had stopped by the time the move's STOP pulse went out, which started
+    it: the wait for that STOP's answer ends while the door moves, and a Stop is a new press."""
+    dc.durations(3, 12).position(0.5).wait(4600)
+    assert dc.actions() == ["OPEN", "STOP"], dc.trace()
+    dc.steps(60, 1)
+    m = dc.mark()
+    dc.stop()
+    assert dc.actions(m) == ["STOP"], dc.trace()
+
+
+def test_a_repeated_open_keeps_the_correction_of_a_door_that_goes_down(
+    dc: Door,
+) -> None:
+    """The second Open goes out as the door is about to be stopped: the Open behind that STOP stays."""
+    dc.calibrated(at=50).open().open().wait(200).steps(3, -1).wait(5000)
+    assert dc.actions() == ["OPEN", "OPEN", "STOP", "OPEN"], dc.trace()

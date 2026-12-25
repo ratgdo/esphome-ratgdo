@@ -111,6 +111,18 @@ def test_discrete_outputs_pulse_with_the_button(dry: Door) -> None:
     ]
 
 
+def test_with_only_a_close_output_an_open_after_a_stop_going_up_needs_two_presses(
+    dry: Door,
+) -> None:
+    """The Open has no output of its own: the button reverses the last move, so it goes out twice."""
+    dry.discrete_pins(open_fitted=False).stop_reverses_while_closing()
+    dry.close_limit(True).close_limit(False).wait(3000).stop().wait(3000)
+    m = dry.mark()
+    dry.open().wait(3000)
+    assert dry.actions(m) == ["OPEN", "OPEN"], dry.trace(m)
+    assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
+
+
 def test_encoder_build_skips_by_the_reported_state(dc: Door) -> None:
     """Encoder builds have no limit switches, so the skip uses the encoder's door state."""
     dc.calibrated(at=100)
@@ -1655,3 +1667,14 @@ def test_a_stop_while_a_close_near_open_waits_leaves_the_door_open(dry: Door) ->
     closed_again_near_open(dry).wait(700).stop().wait(400).open_limit(True).wait(5000)
     assert dry.actions() == ["CLOSE", "STOP", "CLOSE"], dry.trace()
     assert dry.state == "OPEN", dry.trace()
+
+
+def test_a_move_from_an_unknown_position_ends_with_its_stop(dry: Door) -> None:
+    """Booted between the limits. The STOP leaves the door unknown, and nothing waits behind it: an Open
+    goes out at once, not at a limit."""
+    dry.durations(3, 3).position(0.5).wait(10_000)
+    assert dry.actions() == ["OPEN", "STOP"], dry.trace()
+    assert dry.state == "UNKNOWN", dry.trace()
+    m = dry.mark()
+    dry.open().wait(1000)
+    assert dry.actions(m) == ["OPEN"], dry.trace(m)

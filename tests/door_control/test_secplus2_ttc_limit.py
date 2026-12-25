@@ -303,6 +303,17 @@ def test_off_not_confirmed_snaps_back_without_resend(sp2: Door) -> None:
     assert sp2.published(m) == [f"limit {BEFORE}", "select 10"]
 
 
+def test_off_answered_with_an_undecoded_state_snaps_back(sp2: Door) -> None:
+    idle(sp2)
+    m = sp2.mark()
+    sp2.ttc_set_limit(0).wait(CONFIRM_MS + REPLY_MS).ttc_state(UNDECODED).wait(60000)
+    assert sp2.log_texts(" request ended", m) == [
+        "W TTC limit request ended: unknown TTC state 0x05"
+    ]
+    assert sp2.log_texts("not confirmed", m) == []
+    assert sp2.published(m) == [f"limit {BEFORE}", "select 10"]
+
+
 def test_limit_dropped_by_a_stuck_line_snaps_back(sp2: Door) -> None:
     idle(sp2).line_busy()
     m = sp2.mark()
@@ -362,6 +373,16 @@ def test_set_refused_while_a_door_command_waits(sp2: Door) -> None:
     assert_refused(
         sp2, m, "W TTC limit not sent: a door command is waiting to go out", ttc_names
     )
+
+
+def test_set_refused_while_a_stop_got_no_answer(sp2: Door) -> None:
+    """The motor ran, so a Stop went out: past its answer window it is still pending."""
+    idle(sp2).sp2_motor_on().stop().wait(2500)
+    m = sp2.mark()
+    sp2.ttc_set_limit(300)
+    assert sp2.log_texts("TTC limit not sent", m) == [
+        "W TTC limit not sent: a door command is waiting to go out"
+    ]
 
 
 @pytest.mark.parametrize(

@@ -1354,9 +1354,9 @@ void dc_dry_wall_button(FakeHost *h, int state) {
   h->control_line_.set_level(state);
   h->protocol_.read_wall_button(esphome::millis());
 }
-// The optional discrete open and close outputs
-void dc_dry_discrete_pins(FakeHost *h, int controls) {
-  h->protocol_.discrete_open_pin_ = &h->protocol_.open_pin;
+// The optional discrete close output, with the open one or alone
+void dc_dry_discrete_pins(FakeHost *h, int controls, int open_fitted) {
+  h->protocol_.discrete_open_pin_ = open_fitted ? &h->protocol_.open_pin : nullptr;
   h->protocol_.discrete_close_pin_ = &h->protocol_.close_pin;
   h->protocol_.discrete_controls_ = controls != 0;  // wired to the opener's Open and Close terminals
 }
