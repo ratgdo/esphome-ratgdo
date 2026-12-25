@@ -57,7 +57,11 @@ class RatgdoUART {
                         [now = micros_64()](const Byte &byte) { return byte.arrives_us > now; });
   }
 
+#ifdef RATGDO_UART_BAUD_RATE
   static constexpr uint32_t BYTE_US = (10 + RATGDO_UART_PARITY_BITS) * 1000000 / RATGDO_UART_BAUD_RATE;
+#else
+  static constexpr uint32_t BYTE_US = 0;  // dry contact has no line, but clock.cpp asks it for the next byte
+#endif
   static inline uint64_t line_free_us;
   static inline std::deque<Byte> received;
   static inline std::vector<uint8_t> sent;
