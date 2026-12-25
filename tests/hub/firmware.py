@@ -49,6 +49,7 @@ external_components:
 
 
 LINE_PIN = 2  # what ratgdo receives; high while another device sends
+OBST_PIN = 3  # the beam sensor: pulses while clear, high when blocked, low asleep
 
 
 def secplus_yaml(protocol: str, more: str = "") -> str:
@@ -60,7 +61,7 @@ ratgdo:
   protocol: {protocol}
   output_gdo_pin: 1
   input_gdo_pin: {LINE_PIN}
-  input_obst_pin: 3
+  input_obst_pin: {OBST_PIN}
   on_sync_failed:
     - binary_sensor.template.publish:
         id: sync_failed
@@ -220,7 +221,7 @@ def boot(
 MINUTE_MS = 60_000
 SAVED_MS = MINUTE_MS  # ESPHome writes what changed to flash once a minute
 
-OPEN, CLOSED, OPENING, CLOSING = 1, 2, 4, 5  # door_state()
+UNKNOWN, OPEN, CLOSED, OPENING, CLOSING = 0, 1, 2, 4, 5  # door_state()
 
 
 class Board:

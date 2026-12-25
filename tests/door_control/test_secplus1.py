@@ -183,6 +183,28 @@ def test_close_after_an_ignored_one_still_closes_the_door(sp1: Door) -> None:
     assert sp1.presses(m) == 3, sp1.trace(m)
 
 
+def test_a_toggle_that_stopped_an_unreported_close_keeps_the_way_down(
+    sp1: Door,
+) -> None:
+    """The Close started the door down and the Toggle stopped it, but no report showed either. The
+    last move was down, so the next Close opens the door: it is then stopped and closed."""
+    sp1.opener("OPENING").opener("STOPPED")
+    sp1.close().run(100).toggle().run(3000)
+    m = sp1.mark()
+    sp1.close().run(300).opener("OPENING").run(600).opener("STOPPED").run(1000)
+    assert sp1.presses(m) == 3, sp1.trace(m)
+
+
+def test_a_move_the_opener_answers_late_is_still_stopped(sp1: Door) -> None:
+    """It reports CLOSED once more past the press's answer window, then starts to open."""
+    sp1.durations(12, 12).opener("CLOSED")
+    m = sp1.mark()
+    sp1.position(0.5).run(3000).opener("CLOSED").run(500)
+    assert sp1.presses(m) == 1, sp1.trace(m)
+    sp1.opener("OPENING").run(5000)
+    assert sp1.presses(m) == 2, sp1.trace(m)
+
+
 def test_held_stop_does_not_end_the_close_behind_it(sp1: Door) -> None:
     """The opener ignored the Open. The Close's STOP waits for its answer, and the Close goes out on a
     report at rest before that wait ends: the STOP must not go out into the Close's move."""
@@ -559,6 +581,15 @@ def test_wall_panel_startup_holds_off_emulation(sp1: Door) -> None:
     assert sp1.sent(m) == []
 
 
+def test_a_stray_release_does_not_end_the_emulation(sp1: Door) -> None:
+    """A panel powering up sends the byte of a button release, but it no longer counts once ratgdo
+    stands in for the panel."""
+    sp1.start_wall_panel_search().run(40_000)
+    assert sp1.emulating
+    sp1.rx(DOOR_RELEASE)
+    assert sp1.emulating
+
+
 def test_0x37_poll_injects_a_status_query(sp1: Door) -> None:
     """Behind a 0x37 panel ratgdo asks for the door status itself, at most every 10 s at rest."""
     sp1.wait(10000)
@@ -881,6 +912,14 @@ def test_panel_light_press_after_the_echo_is_motion(sp1: Door) -> None:
     m = sp1.mark()
     sp1.light(False).run(1).rx(LIGHT_PRESS).run(999).rx(LIGHT_PRESS)
     assert sp1.reports(m, "motion") == ["motion DETECTED"], sp1.trace(m)
+
+
+def test_panel_light_press_with_the_light_on_is_no_motion(sp1: Door) -> None:
+    """Motion only turns the light on, so this is someone at the button turning it off."""
+    sp1.other_status(LIGHT_ON)
+    m = sp1.mark()
+    sp1.rx(LIGHT_PRESS)
+    assert sp1.reports(m, "motion") == [], sp1.trace(m)
 
 
 def test_door_press_echo_is_not_the_wall_button(sp1: Door) -> None:

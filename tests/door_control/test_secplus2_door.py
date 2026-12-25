@@ -1615,3 +1615,23 @@ def test_status_obstruction_is_ignored_once_the_pin_is_detected(sp2: Door) -> No
     sp2.sp2_status("OPEN", obstructed=True)
     assert sp2.obstructions(m) == [], sp2.trace(m)
     assert sp2.obstruction == "CLEAR"
+
+
+def test_a_move_the_way_of_an_unanswered_open_sends_it_again(sp2: Door) -> None:
+    """The opener may have missed the Open: no STOP first, only the one that ends the move."""
+    sp2.durations(12, 12).sp2_status("CLOSED").open().wait(500)
+    m = sp2.mark()
+    sp2.position(0.5).wait(500).sp2_status("OPENING").wait(8000)
+    assert pressed(sp2, m) == [press_packet(OPEN), press_packet(STOP)], sp2.trace(m)
+
+
+def test_a_close_goes_out_once_the_opener_lost_track_of_a_closed_door(
+    sp2: Door,
+) -> None:
+    """With a beam pin, a STOPPED shown as CLOSED holds the Close back; an UNKNOWN after it does not."""
+    sp2.obstruction_sensor().sp2_status("CLOSED").sp2_status("STOPPED")
+    assert sp2.state == "CLOSED", sp2.trace()
+    sp2.sp2_status("UNKNOWN")
+    m = sp2.mark()
+    sp2.close().wait(500)
+    assert pressed(sp2, m) == [press_packet(CLOSE)], sp2.trace(m)

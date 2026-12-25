@@ -736,12 +736,20 @@ def test_press_while_closing_reads_opening_when_stop_reverses_while_closing(
     assert dry.states(m) == ["OPENING"], dry.trace(m)
 
 
+@pytest.mark.parametrize(
+    "outputs",
+    [
+        pytest.param(lambda d: d, id="button_only"),
+        pytest.param(lambda d: d.discrete_pins(open_fitted=False), id="close_output"),
+    ],
+)
 def test_open_after_a_settled_stop_mid_open_is_two_presses_when_stop_reverses_while_closing(
-    dry: Door,
+    dry: Door, outputs: Callable[[Door], Door]
 ) -> None:
     """With Stop reverses while closing on, the press that sends the door down is followed by one
-    that reverses it, released first.
+    that reverses it, released first. A close output changes nothing: the Open has none of its own.
     """
+    outputs(dry)
     dry.stop_reverses_while_closing().close_limit(True).close_limit(False).wait(
         3000
     )  # opening
@@ -1655,3 +1663,14 @@ def test_a_stop_while_a_close_near_open_waits_leaves_the_door_open(dry: Door) ->
     closed_again_near_open(dry).wait(700).stop().wait(400).open_limit(True).wait(5000)
     assert dry.actions() == ["CLOSE", "STOP", "CLOSE"], dry.trace()
     assert dry.state == "OPEN", dry.trace()
+
+
+def test_a_move_from_an_unknown_position_ends_with_its_stop(dry: Door) -> None:
+    """Booted between the limits, and the opener ignored the Open. The STOP leaves the door unknown and
+    nothing waits behind it: an Open goes out at once, not at a limit."""
+    dry.durations(3, 3).position(0.5).wait(10_000)
+    assert dry.actions() == ["OPEN", "STOP"], dry.trace()
+    assert dry.state == "UNKNOWN", dry.trace()
+    m = dry.mark()
+    dry.open().wait(1000)
+    assert dry.actions(m) == ["OPEN"], dry.trace(m)

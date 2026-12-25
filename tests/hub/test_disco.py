@@ -243,6 +243,14 @@ def test_no_target_in_view_is_out_of_range(garage: Garage) -> None:
     assert not garage.detected
 
 
+def test_a_sensor_that_stopped_answering_keeps_the_car(garage: Garage) -> None:
+    """It reads as no target in view, but has a warning."""
+    garage.car_in()
+    garage.firmware.vehicle_sensor_fails()
+    garage.readings(math.nan, READINGS_TO_CLEAR)
+    assert garage.detected
+
+
 def test_a_car_seen_after_the_door_opened_arrives_for_a_minute(garage: Garage) -> None:
     garage.opened().car_in()
     assert garage.vehicle == "arriving"
@@ -425,6 +433,19 @@ def test_the_beeper_repeats_until_the_closing_delay_is_over(garage: Garage) -> N
     assert garage.songs_in(10_000) == 0
 
 
+@pytest.mark.parametrize(
+    ("delay", "songs"), [(11, 0), (20, 1)], ids=["delay_over", "delay_still_on"]
+)
+def test_a_song_due_right_after_the_closing_delay_is_not_started(
+    garage: Garage, delay: int, songs: int
+) -> None:
+    """The fifth song is due after 11.3 s. The loop is late, so one pass finds both it and the end of
+    an 11 s delay due; in a longer delay the song starts."""
+    garage.opened().closes_after(delay).wait(10_900)
+    garage.firmware.loop_blocked_for(400)
+    assert garage.songs_in(1000) == songs
+
+
 def test_an_open_in_the_closing_delay_stops_the_beeper(garage: Garage) -> None:
     garage.opened().closes_after(10).wait(1000)
     assert garage.beeping
@@ -470,3 +491,8 @@ def test_the_cover_shows_the_limit_switches(garage: Garage) -> None:
     assert garage.shown("Door") == 1
     garage.closed()
     assert garage.shown("Door") == 0
+
+
+def test_a_restart_presses_nothing(garage: Garage) -> None:
+    garage.firmware.fw_shut_down()
+    assert not garage.pressed

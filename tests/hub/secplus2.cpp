@@ -1,9 +1,10 @@
-// The hub's values the test's YAML has no entity for
+// The hub's values the test's YAML has no entity for, and the action it does not call
 #include "firmware.h"
 
 extern "C" {
 
 int ttc_countdown() { return *hub->ttc_countdown; }
+void clear_paired_devices(const char *kind) { hub->clear_paired_devices(std::string(kind)); }
 int log_level() { return esphome::ratgdo::log_level; }
 void set_openings(uint16_t count) { hub->openings = count; }
 // How often the openings sensor published since the first call

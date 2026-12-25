@@ -13,6 +13,7 @@ import pytest
 from components.ratgdo.select import TTC_LIMIT_MINUTES
 from tests.door_control.door import (
     BATTERY_STATUS,
+    CLEAR_PAIRED_DEVICES,
     DOOR_ACTION,
     GET_OPENINGS,
     GET_PAIRED_DEVICES,
@@ -34,6 +35,7 @@ from tests.door_control.door import (
     TTC_LIMIT,
     TTC_SET_LIMIT,
     TTC_STATE,
+    TTC_UNDECODED,
     seconds_bytes,
 )
 
@@ -42,9 +44,11 @@ from .firmware import (
     CLOSING,
     LINE_PIN,
     MINUTE_MS,
+    OBST_PIN,
     OPEN,
     OPENING,
     SAVED_MS,
+    UNKNOWN,
     Board,
     Line,
     boot,
@@ -276,6 +280,24 @@ def test_a_status_holds_door_light_lock_and_beam(opener: Opener) -> None:
     assert [opener.shown(name) for name in names] == [1, 1, 1, 1]
 
 
+def test_a_beam_sensor_that_wakes_reads_blocked_only_after_700_ms(
+    opener: Opener,
+) -> None:
+    """A sleeping sensor holds the line low. Awake it pulses, but not at once: until then the high line
+    of a blocked beam is not believed."""
+    set_pin = opener.firmware.fw_set_pin
+    set_pin(OBST_PIN, 0)
+    opener.wait(1000)
+    set_pin(OBST_PIN, 1)
+    assert opener.wait(550).shown("Obstruction") == 0
+    assert opener.wait(300).shown("Obstruction") == 1
+
+
+def test_an_unknown_door_state_shows_as_unknown(opener: Opener) -> None:
+    opener.send(STATUS, 6, BEAM_CLEAR)  # the states end at 5
+    assert opener.firmware.door_state() == UNKNOWN
+
+
 def test_openings_not_asked_for_count_only_once_the_number_is_known(
     silent: Opener,
 ) -> None:
@@ -294,6 +316,28 @@ def test_a_light_command_of_a_wall_control_shows_at_once(
 ) -> None:
     opener.send(STATUS, CLOSED, BEAM_CLEAR, before).send(LIGHT, action)
     assert opener.shown("Light") == light
+
+
+def test_an_unknown_light_command_of_a_wall_control_changes_nothing(
+    opener: Opener,
+) -> None:
+    opener.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON).send(LIGHT, 5)
+    assert opener.shown("Light") == 1
+
+
+def test_a_light_button_press_does_not_tell_whether_the_light_is_on(
+    silent: Opener,
+) -> None:
+    """The press toggles a light whose state ratgdo does not know, so a light command after it is
+    still not sent."""
+    silent.wait(SYNC_MS).send(LIGHT, 2).command("Light").wait(1000)
+    assert LIGHT not in silent.commands
+
+
+def test_a_count_of_an_unknown_kind_of_device_changes_nothing(opener: Opener) -> None:
+    opener.send(PAIRED, 5, 0, 9)
+    names = ("Paired", "Remotes", "Keypads", "Wall controls", "Accessories")
+    assert [opener.shown(name) for name in names] == [5, 4, 3, 2, 1]
 
 
 def test_the_button_is_released_again(opener: Opener) -> None:
@@ -399,10 +443,56 @@ def test_the_end_of_learning_asks_for_the_paired_devices(opener: Opener) -> None
     assert kinds == {0, 1, 2, 3, 4}
 
 
+@pytest.mark.parametrize(
+    ("kind", "cleared"),
+    [
+        ("all", [0, 1, 2, 3]),
+        ("remote", [0]),
+        ("keypad", [1]),
+        ("wall", [2]),
+        ("accessory", [3]),
+    ],
+)
+def test_the_wipe_action_clears_the_kind_named(
+    opener: Opener, kind: str, cleared: list[int]
+) -> None:
+    """As the wipe_devices_from_gdo_memory action of the board YAMLs calls it."""
+    opener.received.clear()
+    opener.firmware.clear_paired_devices(kind.encode())
+    opener.wait(SYNC_MS)
+    sent = [p.nibble for p in opener.received if p.command == CLEAR_PAIRED_DEVICES]
+    assert sent == cleared
+
+
+# None, words as long as a real kind, and real kinds in the plural
+@pytest.mark.parametrize(
+    "kind",
+    ["", "xyz", "window", "cars", "something", "remotes", "keypads", "accessories"],
+)
+def test_the_wipe_action_clears_nothing_for_an_unknown_kind(
+    opener: Opener, kind: str
+) -> None:
+    opener.received.clear()
+    opener.firmware.clear_paired_devices(kind.encode())
+    assert not opener.wait(SYNC_MS).received
+
+
 def test_the_auto_close_state_and_countdown_show(opener: Opener) -> None:
     opener.send(TTC_STATE, 0, TTC_ENABLED_COUNTING).send(TTC_COUNTDOWN, 0, 0x01, 0x04)
     assert opener.text("Auto close") == "Counting"
     assert opener.firmware.ttc_countdown() == 0x0104
+
+
+def test_an_unknown_auto_close_state_changes_nothing(opener: Opener) -> None:
+    opener.send(TTC_STATE, 0, TTC_ENABLED_HOLDING).send(TTC_STATE, 0, TTC_UNDECODED)
+    assert opener.text("Auto close") == "Holding"
+
+
+def test_a_limit_refused_before_the_first_report_leaves_it_unknown(
+    silent: Opener,
+) -> None:
+    silent.wait(1000).command("Auto close time", FIVE_MINUTES_OPTION).wait(200)
+    assert silent.shown("Auto close limit") is None
 
 
 def test_a_packet_with_ratgdos_own_id_is_ignored(opener: Opener) -> None:
@@ -450,6 +540,11 @@ def test_the_status_is_not_asked_for_while_reports_come(opener: Opener) -> None:
 def test_a_battery_report_shows(opener: Opener) -> None:
     opener.send(BATTERY_STATUS, 0, FULL)
     assert opener.text("Battery") == "Full"
+
+
+def test_an_unknown_battery_report_replaces_the_last_one(opener: Opener) -> None:
+    opener.send(BATTERY_STATUS, 0, FULL).send(BATTERY_STATUS, 0, 0x55)
+    assert opener.text("Battery") == "Unknown"
 
 
 def test_every_packet_has_the_next_rolling_code(opener: Opener) -> None:
