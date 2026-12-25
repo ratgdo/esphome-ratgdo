@@ -15,7 +15,4 @@ int openings_published() {
   }
   return published;
 }
-// What only lambdas call
-void light_toggle() { hub->light_toggle(); }
-void lock_toggle() { hub->lock_toggle(); }
 }

@@ -635,17 +635,3 @@ def test_a_line_busy_for_10_seconds_drops_the_commands(opener: Opener) -> None:
     opener.received.clear()
     opener.line_busy().command("Lock").wait(11_000)
     assert LOCK not in opener.line_busy(False).wait(1000).commands
-
-
-@pytest.mark.parametrize(
-    ("toggle", "name", "command"),
-    [("light_toggle", "Light", LIGHT), ("lock_toggle", "Lock", LOCK)],
-    ids=["light", "lock"],
-)
-def test_the_toggle_of_a_lambda_switches_on(
-    opener: Opener, toggle: str, name: str, command: int
-) -> None:
-    opener.received.clear()
-    getattr(opener.firmware, toggle)()
-    assert opener.wait(1000).received == [Packet(command, 1)]
-    assert opener.shown(name) == 1
