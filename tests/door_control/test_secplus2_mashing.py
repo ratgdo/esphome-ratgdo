@@ -409,35 +409,19 @@ def test_toggle_mashed_on_a_busy_line_nets_out(
 
 
 @pytest.mark.parametrize("name", ["light", "lock"])
-@pytest.mark.parametrize(("times", "wanted"), [(2, 0), (3, 1)])
-def test_light_and_lock_toggle_mashed_on_a_busy_line_sends_the_last_state(
-    sp2: Door, name: str, times: int, wanted: int
+@pytest.mark.parametrize("wanted", [(True, False), (True, False, True)])
+def test_light_and_lock_mashed_on_a_busy_line_sends_the_last_state(
+    sp2: Door, name: str, wanted: tuple[bool, ...]
 ) -> None:
-    """Off and unlocked: each toggle names the state it wants, so only the last one goes out."""
+    """Each command names the state it wants, so only the last one goes out."""
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
-    for _ in range(times):
-        getattr(sp2, name)("TOGGLE")
+    for state in wanted:
+        getattr(sp2, name)(state)
     sp2.free_line(2000)
     assert sp2.transmits(m, codes=False) == [
-        f"{name.upper()} nibble={wanted} byte1=0 byte2=0"
+        f"{name.upper()} nibble={int(wanted[-1])} byte1=0 byte2=0"
     ]
-
-
-@pytest.mark.parametrize("name", ["light", "lock"])
-def test_light_and_lock_toggle_of_an_unknown_state_goes_out_as_toggles(
-    sp2: Door, name: str
-) -> None:
-    """Before the first STATUS nothing names the state: every toggle goes out."""
-    sp2.line_busy()
-    m = sp2.mark()
-    getattr(sp2, name)("TOGGLE")
-    getattr(sp2, name)("TOGGLE")
-    sp2.free_line(2000)
-    assert (
-        sp2.transmits(m, codes=False)
-        == [f"{name.upper()} nibble=2 byte1=0 byte2=0"] * 2
-    )
 
 
 def test_close_mashed_while_its_release_waits_keeps_the_pair(

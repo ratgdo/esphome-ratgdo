@@ -23,7 +23,6 @@ ENUM_NAMES = {
     "LearnState": ["INACTIVE", "ACTIVE", "UNKNOWN"],
     "PairedDevice": ["ALL", "REMOTE", "KEYPAD", "WALL_CONTROL", "ACCESSORY", "UNKNOWN"],
     "LightAction": ["OFF", "ON", "TOGGLE", "UNKNOWN"],
-    "LockAction": ["UNLOCK", "LOCK", "TOGGLE", "UNKNOWN"],
     "DoorAction": ["CLOSE", "OPEN", "TOGGLE", "STOP", "UNKNOWN"],
 }
 

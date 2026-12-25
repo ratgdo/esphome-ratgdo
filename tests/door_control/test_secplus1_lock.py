@@ -80,15 +80,13 @@ def test_lock_command_for_the_present_state_sends_nothing(
     assert opener.presses == 0, sp1.trace(opener.mark)
 
 
-@commands
-def test_lock_toggle_is_one_press(
-    sp1: Door, start: str, change: str, back: str
+@pytest.mark.parametrize("command", ["LOCK", "UNLOCK"])
+def test_lock_command_before_the_state_is_known_sends_nothing(
+    sp1: Door, command: str
 ) -> None:
-    opener = LockOpener(sp1, start)
-    sp1.sp1_lock("TOGGLE")
-    opener.run(SETTLED_MS)
-    assert opener.state == f"{change}ED", sp1.trace(opener.mark)
-    assert opener.presses == 1, sp1.trace(opener.mark)
+    """The button only toggles: a press could do the opposite."""
+    sp1.sp1_lock(command).run(SETTLED_MS)
+    assert not sp1.sent()
 
 
 @commands
@@ -141,15 +139,6 @@ def test_opposite_command_before_the_state_is_reported_changes_it_back(
     opener.run(SETTLED_MS)
     assert opener.state == start, sp1.trace(opener.mark)
     assert opener.presses == 2, sp1.trace(opener.mark)
-
-
-def test_two_unsent_lock_toggles_cancel(sp1: Door) -> None:
-    opener = LockOpener(sp1, "UNLOCKED")
-    sp1.sp1_lock("TOGGLE")
-    opener.run(100, busy=True)
-    sp1.sp1_lock("TOGGLE")
-    opener.run(SETTLED_MS)
-    assert opener.presses == 0, sp1.trace(opener.mark)
 
 
 @commands

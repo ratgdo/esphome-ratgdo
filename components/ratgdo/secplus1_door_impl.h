@@ -199,15 +199,16 @@ template<typename Host> void Secplus1Door<Host>::door_action(DoorAction action) 
 }
 
 // Until the opener's status settles, light_state_ and lock_state_ are the states asked for, so a
-// repeated command sends nothing and the opposite one changes it back
-template<typename Host> void Secplus1Door<Host>::light_action(LightAction action) {
-  ESP_LOG1(TAG, "Light action: %s", LOG_STR_ARG(LightAction_to_string(action)));
+// repeated command sends nothing and the opposite one changes it back. The buttons only toggle, so
+// nothing is sent while the state is unknown
+template<typename Host> void Secplus1Door<Host>::set_light(bool on) {
+  const LightState asked = on ? LightState::ON : LightState::OFF;
+  ESP_LOG1(TAG, "Light action: %s", LOG_STR_ARG(LightState_to_string(asked)));
   LightState &state = this->host_()->light_state_;
-  if (action != LightAction::TOGGLE && (action != LightAction::ON || state != LightState::OFF) &&
-      (action != LightAction::OFF || state != LightState::ON)) {
+  if (state == LightState::UNKNOWN || state == asked) {
     return;
   }
-  state = light_state_toggle(state);
+  state = asked;
   if (this->light_presses_.ask()) {
     // Not ahead of the previous press's releases: two presses back to back read as one held press
     const uint32_t now = millis();
@@ -216,14 +217,14 @@ template<typename Host> void Secplus1Door<Host>::light_action(LightAction action
   }
 }
 
-template<typename Host> void Secplus1Door<Host>::lock_action(LockAction action) {
-  ESP_LOG1(TAG, "Lock action: %s", LOG_STR_ARG(LockAction_to_string(action)));
+template<typename Host> void Secplus1Door<Host>::set_lock(bool locked) {
+  const LockState asked = locked ? LockState::LOCKED : LockState::UNLOCKED;
+  ESP_LOG1(TAG, "Lock action: %s", LOG_STR_ARG(LockState_to_string(asked)));
   LockState &state = this->host_()->lock_state_;
-  if (action != LockAction::TOGGLE && (action != LockAction::LOCK || state != LockState::UNLOCKED) &&
-      (action != LockAction::UNLOCK || state != LockState::LOCKED)) {
+  if (state == LockState::UNKNOWN || state == asked) {
     return;
   }
-  state = lock_state_toggle(state);
+  state = asked;
   if (this->lock_presses_.ask()) {
     // settle_front_() keeps it behind the last press's release
     this->host_()->enqueue_transmit_(CommandType::TOGGLE_LOCK_PRESS);

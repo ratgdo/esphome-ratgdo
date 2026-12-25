@@ -603,6 +603,15 @@ def test_light_press_is_followed_by_two_releases(sp1: Door) -> None:
     assert _sent_at(sp1, m, start) == PRESS_AND_RELEASES, sp1.trace(m)
 
 
+@pytest.mark.parametrize("command", ["ON", "OFF"])
+def test_light_command_before_the_state_is_known_sends_nothing(
+    sp1: Door, command: str
+) -> None:
+    """The button only toggles: a press could do the opposite."""
+    sp1.light(command).run(5000)
+    assert not sp1.sent()
+
+
 def test_light_status_settles_before_it_is_published(sp1: Door) -> None:
     """The opener's light status bounces while the light toggles. Polls within 2 s of the last
     light byte (the second release, 500 ms after the press) are not published; the first one
@@ -1129,7 +1138,7 @@ def test_an_echo_is_ratgdos_own_after_a_cancelled_press(sp1: Door) -> None:
         m = sp1.mark()
         sp1.wait(250)
         polls = sp1.sent(m)
-        sp1.light("TOGGLE").light("TOGGLE").run(1)
+        sp1.toggle_light().toggle_light().run(1)
         assert sp1.sent(m) == polls, sp1.trace(m)
         _answer(sp1, m)
     assert sp1.emulating
@@ -1454,7 +1463,7 @@ def test_opener_obstruction_held_through_a_stop_a_light_and_a_lock_press(
     OBSTRUCTED answer stays shown, since it does not age while the queue holds the poll."""
     opener = _obstructed_opener(sp1_forced, "OPENING")
     m = sp1_forced.mark()
-    sp1_forced.stop().light("TOGGLE").toggle_lock()
+    sp1_forced.stop().toggle_light().toggle_lock()
     opener.run(8000)
     assert _longest_poll_gap(opener) > sp1_forced.opener_fresh_ms, sp1_forced.trace(m)
     assert sp1_forced.obstructions(m) == [], sp1_forced.trace(m)
@@ -1468,7 +1477,7 @@ def test_opener_obstruction_held_through_a_toggle_and_a_light_press(
     after the last, and the opener's OBSTRUCTED answer stays shown throughout."""
     opener = _obstructed_opener(sp1_forced, "CLOSED")
     m = sp1_forced.mark()
-    sp1_forced.toggle().light("TOGGLE")
+    sp1_forced.toggle().toggle_light()
     opener.run(8000)
     assert _longest_poll_gap(opener) > sp1_forced.opener_fresh_ms, sp1_forced.trace(m)
     assert sp1_forced.obstructions(m) == [], sp1_forced.trace(m)
@@ -1484,7 +1493,7 @@ def test_opener_obstruction_expires_once_polls_go_unanswered_after_a_burst(
     opener = _obstructed_opener(sp1_forced, "CLOSED")
     opener.answering = False
     m = sp1_forced.mark()
-    sp1_forced.toggle().light("TOGGLE")
+    sp1_forced.toggle().toggle_light()
     opener.until_poll()
     first_unanswered = opener.polls[-1]
     opener.run(sp1_forced.opener_fresh_ms + 1000)

@@ -90,7 +90,7 @@ def test_door_command_goes_ahead_of_other_kinds(q: Queue) -> None:
 
 
 @pytest.mark.parametrize(("type_", "name"), [(LIGHT, "LIGHT"), (LOCK, "LOCK")])
-def test_newer_absolute_command_replaces_queued_ones(
+def test_newer_light_or_lock_command_replaces_queued_ones(
     q: Queue, type_: int, name: str
 ) -> None:
     m = q.sp2.mark()
@@ -106,14 +106,6 @@ def test_newer_door_command_replaces_queued_ones_and_reports_it(q: Queue) -> Non
     assert q.contents() == [press_packet(CLOSE)]
 
 
-@pytest.mark.parametrize("type_", [LIGHT, LOCK])
-def test_toggles_of_an_unknown_state_all_queue(q: Queue, type_: int) -> None:
-    """Toggles only reach the queue while the state is unknown: each one goes out."""
-    assert q.add(type_, TOGGLE) == NO_DOOR_ACTION
-    assert q.add(type_, TOGGLE) == NO_DOOR_ACTION
-    assert [press_nibble(e) for e in q.contents()] == [TOGGLE, TOGGLE]
-
-
 def test_door_toggle_replaces_a_queued_door_toggle(q: Queue) -> None:
     """DoorControl calls off a Toggle not yet sent before it queues another; the queue only
     keeps the last door command."""
@@ -122,26 +114,11 @@ def test_door_toggle_replaces_a_queued_door_toggle(q: Queue) -> None:
     assert q.contents() == [press_packet(TOGGLE)]
 
 
-@pytest.mark.parametrize("type_", [LIGHT, LOCK])
-def test_toggle_queues_behind_an_absolute_command(q: Queue, type_: int) -> None:
-    """ON then TOGGLE ends OFF: the toggle does not replace the ON."""
-    q.add(type_, ON)
-    q.add(type_, TOGGLE)
-    assert [press_nibble(e) for e in q.contents()] == [ON, TOGGLE]
-
-
 def test_door_toggle_replaces_a_queued_absolute_command(q: Queue) -> None:
     """One door command waits: the last one pressed."""
     q.door(OPEN)
     assert q.door(TOGGLE) == OPEN
     assert q.contents() == [press_packet(TOGGLE)]
-
-
-@pytest.mark.parametrize("type_", [LIGHT, LOCK])
-def test_absolute_command_replaces_a_queued_toggle(q: Queue, type_: int) -> None:
-    q.add(type_, TOGGLE)
-    q.add(type_, ON)
-    assert [press_nibble(e) for e in q.contents()] == [ON]
 
 
 def test_repeated_queries_merge_only_at_the_tail(q: Queue) -> None:
@@ -174,7 +151,6 @@ QUERY_MEANINGS = [
     pytest.param(TTC_SET_LIMIT, 0, 2, [], id="TTC_SET_LIMIT"),
     # Merged, but an opener without TTC never answers it, so it is no sync probe
     pytest.param(TTC_GET_STATE, 1, 1, [], id="TTC_GET_STATE"),
-    pytest.param(LIGHT, TOGGLE, 2, [], id="LIGHT_TOGGLE"),
 ]
 QUERY_MEANING_ARGS = ("type_", "nibble", "copies", "jump")
 

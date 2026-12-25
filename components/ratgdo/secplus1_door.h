@@ -114,8 +114,8 @@ static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING,
 template<typename Host> class Secplus1Door : public SecplusSharedHooks {
  public:
   void door_action(DoorAction action);
-  void light_action(LightAction action);
-  void lock_action(LockAction action);
+  void set_light(bool on);
+  void set_lock(bool locked);
   // Calls off the press not sent yet, a command that waits for the last press's answer, and the rest
   // of a sequence. Only a STOP already out keeps its second toggle, whatever waits behind it
   DoorAction cancel_queued_door_commands();

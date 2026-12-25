@@ -993,7 +993,6 @@ const char *dc_enum_name(const char *type, int value) {
   DC_ENUM_NAME(LearnState)
   DC_ENUM_NAME(PairedDevice)
   DC_ENUM_NAME(LightAction)
-  DC_ENUM_NAME(LockAction)
   DC_ENUM_NAME(DoorAction)
   DC_ENUM_NAME(BatteryState)
   DC_ENUM_NAME(TtcState)
@@ -1105,8 +1104,8 @@ void dc_sp1_rx(FakeHost *h, int req, int resp) {
                                                 esphome::ratgdo::secplus1::CommandType::UNKNOWN),
       static_cast<uint8_t>(resp)});
 }
-// A light command, as the light entity sends it: 0 off, 1 on, 2 toggle
-void dc_light(FakeHost *h, int action) { h->protocol_.light_action(static_cast<esphome::ratgdo::LightAction>(action)); }
+// A light command, as the light entity sends it
+void dc_light(FakeHost *h, int on) { h->protocol_.set_light(on != 0); }
 // to_CommandType() on a request byte, with def as the value for anything unknown
 int dc_sp1_to_command_type(int value, int def) {
   using esphome::ratgdo::secplus1::CommandType;
@@ -1118,10 +1117,11 @@ void dc_sp1_start_wall_panel_search(FakeHost *h) { h->protocol_.start_wall_panel
 int dc_sp1_emulating(FakeHost *h) {
   return h->protocol_.wall_panel_emulation_state_ == esphome::ratgdo::secplus1::WallPanelEmulationState::RUNNING;
 }
-// A lock command, as RATGDOComponent sends it: 0 unlock, 1 lock, 2 toggle
-void dc_sp1_lock(FakeHost *h, int action) {
-  h->protocol_.lock_action(static_cast<esphome::ratgdo::LockAction>(action));
-}
+// A lock command, as RATGDOComponent sends it
+void dc_sp1_lock(FakeHost *h, int locked) { h->protocol_.set_lock(locked != 0); }
+// The light and lock states asked for, or reported last: 2 while unknown
+int dc_sp1_light_state(FakeHost *h) { return static_cast<int>(h->protocol_.light_state_); }
+int dc_sp1_lock_state(FakeHost *h) { return static_cast<int>(h->protocol_.lock_state_); }
 // A byte queued with no command behind it
 void dc_sp1_enqueue(FakeHost *h, int byte) {
   h->protocol_.enqueue_transmit_(static_cast<esphome::ratgdo::secplus1::CommandType>(byte));
@@ -1248,19 +1248,14 @@ static esphome::ratgdo::secplus2::Command sp2_command_(int type, int nibble, int
   return Command(static_cast<CommandType>(type), static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1),
                  static_cast<uint8_t>(byte2));
 }
-// As RATGDOComponent's set_light() and set_lock(): the state shown first, then Secplus2Door's
-// light_action() or lock_action(), one packet each. Only the tests send a toggle, which flips the state
-void dc_light(FakeHost *h, int action) {
-  using namespace esphome::ratgdo;
-  const auto a = static_cast<LightAction>(action);
-  h->light_state = a == LightAction::TOGGLE ? light_state_toggle(*h->light_state) : static_cast<LightState>(action);
-  h->protocol_.light_action(a);
+// As RATGDOComponent's set_light() and set_lock(): the state shown first, then the packet
+void dc_light(FakeHost *h, int on) {
+  h->light_state = on != 0 ? esphome::ratgdo::LightState::ON : esphome::ratgdo::LightState::OFF;
+  h->protocol_.set_light(on != 0);
 }
-void dc_sp2_lock(FakeHost *h, int action) {
-  using namespace esphome::ratgdo;
-  const auto a = static_cast<LockAction>(action);
-  h->lock_state = a == LockAction::TOGGLE ? lock_state_toggle(*h->lock_state) : static_cast<LockState>(action);
-  h->protocol_.lock_action(a);
+void dc_sp2_lock(FakeHost *h, int locked) {
+  h->lock_state = locked != 0 ? esphome::ratgdo::LockState::LOCKED : esphome::ratgdo::LockState::UNLOCKED;
+  h->protocol_.set_lock(locked != 0);
 }
 void dc_sp2_query_status(FakeHost *h) { h->protocol_.query_status(); }
 // Moves the rolling code on, as Secplus2's rolling code setter can

@@ -29,7 +29,7 @@ def test_lock_release_due_before_the_rollover_waits_its_time(sp1: Door) -> None:
     """A lock toggle 5 s before the rollover: its release is due before it, 3.5 s after the
     press, and the run crosses the rollover after."""
     start = ROLLOVER - 5000
-    sp1.set_now(start)
+    sp1.set_now(start).light_off_and_locked()
     m = sp1.mark()
     sp1.toggle_lock().run(6000)
     assert _sent(sp1, m, start) == [(0, LOCK_PRESS), (3500, LOCK_RELEASE)], sp1.trace(m)
@@ -42,7 +42,7 @@ def test_lock_release_due_after_the_rollover_waits_its_time(
     """A lock toggle shortly before the rollover: its release is due after it, and must still
     go out 3.5 s after the press, not with the next send."""
     start = ROLLOVER - before_rollover
-    sp1.set_now(start)
+    sp1.set_now(start).light_off_and_locked()
     m = sp1.mark()
     sp1.toggle_lock().run(6000)
     assert _sent(sp1, m, start) == [(0, LOCK_PRESS), (3500, LOCK_RELEASE)], sp1.trace(m)
@@ -55,7 +55,7 @@ def test_press_before_the_rollover_goes_ahead_of_a_release_due_after_it(
     of a door press due before it, or the press waits behind it for about 3 s. The lock still
     gets its release 3.5 s after its press."""
     start = ROLLOVER - 1000
-    sp1.set_now(start)
+    sp1.set_now(start).light_off_and_locked()
     m = sp1.mark()
     sp1.toggle_lock().run(600).toggle().run(4000)
     assert _sent(sp1, m, start) == [
@@ -71,7 +71,7 @@ def test_lock_release_due_exactly_at_the_rollover_waits_its_time(sp1: Door) -> N
     """A lock press sent exactly 3.5 s before the rollover has its release due at 0, which
     must still mean 3.5 s later, not now."""
     start = ROLLOVER - 3500
-    sp1.set_now(start)
+    sp1.set_now(start).light_off_and_locked()
     m = sp1.mark()
     sp1.toggle_lock().run(5000)
     assert _sent(sp1, m, start) == [(0, LOCK_PRESS), (3500, LOCK_RELEASE)], sp1.trace(m)
@@ -95,7 +95,7 @@ def test_second_door_press_waits_for_the_release_across_the_rollover(
 def test_second_lock_press_waits_for_the_release_across_the_rollover(sp1: Door) -> None:
     """As above for the lock, whose release comes 3.5 s after the press."""
     start = ROLLOVER - 2000
-    sp1.set_now(start)
+    sp1.set_now(start).light_off_and_locked()
     m = sp1.mark()
     sp1.toggle_lock().run(300).toggle_lock().run(9000)
     assert _sent(sp1, m, start) == [
