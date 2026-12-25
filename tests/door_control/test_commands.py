@@ -183,6 +183,14 @@ def test_held_back_close_is_dropped_while_the_door_closes(
     assert dc_delay.actions(m) == [], dc_delay.trace(m)
 
 
+def test_held_back_close_is_dropped_in_the_soft_stop(dc_delay: Door) -> None:
+    """The delay ends in the last, 2.6 s gap between two steps, just above the closed end."""
+    dc_delay.calibrated(opened=20, at=20).closing_delay(9)
+    m = dc_delay.mark()
+    dc_delay.close().wait(1000).soft_stop_steps(20, -1).wait(5000)
+    assert dc_delay.actions(m) == [], dc_delay.trace(m)
+
+
 def test_held_back_close_is_dropped_as_the_door_starts_to_close(dc_delay: Door) -> None:
     """The delay ends between the second step and the third, before the door reads CLOSING."""
     m = close_held_back(dc_delay)
