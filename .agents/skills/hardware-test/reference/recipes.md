@@ -105,6 +105,10 @@ not replace the wobble row: with no step back the encoder's last direction point
   for any change that holds a Stop back; a build can pass every other row and still let the door run on here. Then
   let the door run to its real end without a Stop, and check that the end is learned and the next full move the
   other way ends right.
+- **A door that starts the wrong way** (dry contact encoder, calibrated, from mid travel; ratgdo/esphome-ratgdo#1076):
+  first step the wrong way 0.6 s after the Open or Close. Expect `Wrong direction detected` at 0.7 s, the STOP 0.5 s
+  later and the command again about 2.3 s after the STOP, once the door rests. A Close with the beam blocked before the
+  door goes up gets no STOP and no second Close, also not after the beam clears.
 - **HA Stop too early**: a Stop before OPENING / CLOSING is published logs "The door is not moving." and
   sends nothing; that is a test mistake unless the case is about it.
 
@@ -189,6 +193,20 @@ opener whose separate Open and Close terminals are wired to the discrete outputs
 the PR touches how commands become pulses. A press that starts less than 500 ms after the previous press
 started merges into it (known `main` behaviour, the timings of ratgdo/esphome-ratgdo#806): space presses
 further apart unless the case is about that.
+
+With `"true"`, after a Close at OPEN and an Open soon after it, let go of the open switch within 1.4 s of the Open. ratgdo
+reads the switches again 2 s after OPENING, and a release that registers later, after the 500 ms `delayed_on_off`
+filter, reads as OPENING, OPEN, CLOSING, OPEN, on `main` too (let go at 1.48 s: no CLOSING; at 1.51 s: CLOSING).
+
+Both limit switches on (one stuck or shorted) must read OPEN, never CLOSED, since at CLOSED a press goes out with the
+beam blocked too:
+
+- at OPEN, short the close switch;
+- a sync with both on;
+- a restart with both on;
+- the open switch stuck on, a Close, then the close switch turns on.
+
+After each, the door reads OPEN and a Close with the beam blocked sends no press.
 
 On a limit switch build, right after a boot and until the open limit has been seen, ratgdo never
 publishes CLOSING, so a first case that judges a close is INVALID. Do one full move before the first
@@ -401,6 +419,10 @@ durations the board has learned.
 - **Stray bytes**: `Ignoring byte` is logged at Verbose, so the build needs `logger: level: VERBOSE` and the Log
   level select set to it. A byte that the panel's next one follows within 100 ms is not a lone byte: go on
   until enough were really dropped.
+- **Noise on the bench wires**: one ESP8266 rig read about 16 stray bytes a minute (about 40 per 1000, mostly FF) on the
+  PR and on `main`, so a row that wants no `Ignoring byte` fails by chance. For a change to the packet reader, replay
+  both boards' logged bytes, with their times, through both readers with `tests/door_control/door.py`, and add random
+  bytes and gaps: the two must give the same packets and the same `Ignoring` and `Discard` lines.
 - **Matched timing**: compare two builds only on tries where the second command reached both after the same
   delay. One that came 0.35 s late on one build and 3.2 s on the other read as a behaviour change.
 - **The command queue burst** (ratgdo/esphome-ratgdo#868) is a standing row for any change to the
@@ -428,8 +450,9 @@ The late echo is the likely cause, so run the row on `main` too and note where e
 Rows from ratgdo/esphome-ratgdo#1025. The fake has `set_light` for the light state and `send_byte` for a press at the
 wall panel (light 0x32 then 0x33, lock 0x34 then 0x35), but neither changes the other. The lock state is bit 3 of the
 0x3A answer (set means unlocked), which `set_light` overwrites. Add what the fake lacks: set the lock state, toggle
-the light or lock on a press, ignore the next press, and hold the line busy. Start each row from a known state that
-ratgdo already shows, and compare the state at the opener with the entity at the end.
+the light or lock on a press, ignore the next press, and hold the line busy (not with 38, 3A and 39: ratgdo
+takes them for a panel, stops polling and can show an old door state; "Wall panels" below). Start each row from a known
+state that ratgdo already shows, and compare the state at the opener with the entity at the end.
 
 - Lock twice 100 ms apart: one press, ends locked. Before #1025 two presses, and it ended unlocked.
 - Lock, then Unlock 1 s later and 10 s later: two presses, ends unlocked.
@@ -438,9 +461,10 @@ ratgdo already shows, and compare the state at the opener with the entity at the
   40 ms and the other two cancel; with the line busy for 1.5 s the one press goes out when it clears. Run both.
 - The opener ignores one press: the entity goes back by itself after about 6 s, and a later Lock works.
 - The wall panel changes the lock, also 1 s after ratgdo's own press: the entity follows.
-- Light and lock presses both go through `ButtonPresses`, but a light press is followed by two releases. Light On from off: one press,
-  ON at once. On, then Off 100 ms later: a second press 0.75 s after the first, ends off. The wall panel turns the
-  light on: the entity follows in about 1.4 s.
+- Releases: a light press is followed by two, a lock press by one, 3.5 s later. A check that wants two for the lock
+  fails on every build.
+- Light On from off: one press, ON at once. On, then Off 100 ms later: a second press 0.75 s after the first, ends off.
+  The wall panel turns the light on: the entity follows in about 1.4 s.
 
 ### Wall panels
 
@@ -516,6 +540,9 @@ and the encoder path of the "door never left CLOSED" mark (ratgdo/esphome-ratgdo
   secrets.yaml there. It uses the secplus library at the commit ratgdo builds with on ESP-IDF, its own
   client id and rolling code, and sends the 1.3 ms preamble ratgdo sends. It logs every packet it
   decodes: `RX rc=<rolling> id=<client> DOOR OPEN press` or `cmd=080 ...`, and `STATUS door=CLOSED sent`.
+  `pulse=` at the end of an `RX` line is the length in µs of the preamble before that packet, measured at the fake's pin:
+  1299 to 1312 from both an ESP32 and an ESP8266. 0 means none seen, or two that cannot be told apart. `RX decode failed`
+  and `RX partial packet dropped` have it too.
 - **Check the line** after both boot: the fake answers ratgdo's boot queries (GET_STATUS, GET_OPENINGS,
   four GET_PAIRED_DEVICES), and no `RX decode failed`, `RX partial packet dropped`, `RX overflow` or
   `RX skipped` of 8 bytes or more appears.
@@ -526,7 +553,7 @@ and the encoder path of the "door never left CLOSED" mark (ratgdo/esphome-ratgdo
   Verbose, decodes ratgdo's own `Encode` and `cmd=` lines inline (`=> TX rc=2181 DOOR OPEN press`,
   `=> RX STATUS door=STOPPED`), and prints a `VERDICT` line per case. The boot cases also need
   `--serial-port PORT --capture <esphome>/.agents/skills/hardware-test/scripts/serial_capture.py`, since
-  the boot lines come before the API. `secplus2_encoder.py view OUT c4` prints one case's timeline,
+  the boot lines come before the API. Give both for `restart` too when `lost_replies.py` will read OUT. `secplus2_encoder.py view OUT c4` prints one case's timeline,
   both sides decoded, with ratgdo's `[W]` and `[E]` lines. Run `calib` (or `calibrev`) first: the cases start from the learned closed end.
   For a control build from before #802 add `--old-firmware`, so `calib` accepts its save without the
   direction bits. The run exits 0 only when it finished and every verdict is PASS.
@@ -629,8 +656,9 @@ Bench facts learned:
 
 Limits against a real opener:
 
-- No single-wire bus: ratgdo does not hear its own packets (the real bus echoes them garbled) and the two
-  sides cannot collide; the fake only waits while ratgdo's line is busy.
+- No single-wire bus: ratgdo does not hear its own packets (the real bus echoes them garbled: an ESP8266 there
+  logged only 3 of about 230 as `received mine`) and the two sides cannot collide; the fake only waits while ratgdo's
+  line is busy.
 - The door's timings are fixed averages; a real opener varies its query answers by 0.1 to 0.6 s.
 - The driver injects the encoder steps, not the fake's door, so their timing against the opener's reports
   is scripted. No soft stop at the bottom unless the case adds one.
@@ -646,7 +674,7 @@ ratgdo/esphome-ratgdo#1060 three of those were taken for collisions, against one
   `secplus2_encoder.py` does this for its own restarts.
 - **Count with** `scripts/lost_replies.py --pr OUT... --main OUT...`, not by hand. It takes only queries sent in the
   boot being judged, and names the time from the query and the ratgdo packet that met each lost reply. It needs every
-  boot over serial: `secplus2_encoder.py`'s OUT has that for the boot cases, but not for `restart`. In your own
+  boot over serial: `secplus2_encoder.py`'s OUT has that when it ran with `--serial-port` and `--capture`. In your own
   script log ratgdo's serial port the whole time, and mark every boot, the first one too.
 - **Report** lost/total answers for the PR and `main`, not "boots with a loss", and boot `main` as often as the PR.
 
@@ -763,9 +791,21 @@ pulse counter on the same pin proves none was lost) and can play the fake Securi
   nothing else. Two boot kinds occur on every build: the opener sends packets before the API connects
   and the states are known at connect, or the opener is silent and the states fill in at the sync.
   The first boot after an OTA may sync only TTC, because the other values are already known; restart
-  once more to see the full sync.
+  once more to see the full sync. The Sync button asks a synced hub only for the battery (0x09c), and the opener often
+  does not answer that: press "Query status" to see a GET_STATUS and its STATUS.
+- **A wall panel's rolling codes** (one Security+ 2.0 panel): a door press has a new code, and its release repeats the
+  code of the panel's packet just before it. MOTION goes out about every 4.9 s while there is motion, each time with the
+  same code. A repeated code from a panel is not a fault.
 - **Moves from another remote**: a door move with no ratgdo command came from another remote; say so
   rather than reading it as a ratgdo action.
+
+- **Moving the door with nobody there**, only with the owner's yes for that (SKILL.md, rule 1). This order closed a door 10
+  times in two runs; none of them met a beam break or motion, so the reopening is untested:
+  - Start only at CLOSED, unlocked and with the beam clear. Do a dry run first that only reads the states.
+  - Before each Close: the door at rest, the beam clear and no motion for 20 s. Switch the light three times about 1 s
+    apart as a warning, then check the beam and motion once more.
+  - While it closes, send Open and end the run on a beam break or motion.
+  - End the run at a state that is not the expected one, a move over 30 s, a changed paired device count, or learn on.
 
 - **A forced crash** shows whether the line's level during a reset moves the door. Ask for it by name (SKILL.md, rule 1),
   and try the build on a bench board first.

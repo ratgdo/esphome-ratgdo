@@ -11,6 +11,7 @@ from .. import (
     register_ratgdo_child,
     unique_type_validator,
     validate_has_distance,
+    validate_hub_is_secplus,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -65,24 +66,26 @@ PUBLISHERS = {
 }
 
 
-CONFIG_SCHEMA = cv.All(
+CONFIG_SCHEMA = (
     number.number_schema(RATGDONumber)
     .extend(
         {
             cv.Required(CONF_TYPE): cv.enum(TYPES, lower=True),
         }
     )
-    .extend(RATGDO_CLIENT_SCHMEA),
-    unique_type_validator("number", "number"),
+    .extend(RATGDO_CLIENT_SCHMEA)
 )
 
 
 def final_validate(config: ConfigType) -> None:
     if config[CONF_TYPE] == "target_distance_measurement":
         validate_has_distance("target_distance_measurement number")
+    elif config[CONF_TYPE] in ("client_id", "rolling_code_counter"):
+        # Security+ 1.0 uses neither, but its base YAMLs have the first and had the second until #707
+        validate_hub_is_secplus(config, f"{config[CONF_TYPE]} number")
 
 
-FINAL_VALIDATE_SCHEMA = final_validate
+FINAL_VALIDATE_SCHEMA = cv.All(unique_type_validator("number"), final_validate)
 
 
 async def to_code(config):
@@ -96,7 +99,5 @@ async def to_code(config):
     if (publisher := PUBLISHERS.get(config[CONF_TYPE])) is not None:
         publisher.add(hub, parent_ref(var).update_state(publisher.param("value")))
 
-    # Add defines for enabled features
-    # sensor will add the define for the distance sensor
     if config[CONF_TYPE] == "closing_delay":
         cg.add_define("RATGDO_USE_CLOSING_DELAY")

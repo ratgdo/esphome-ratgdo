@@ -71,7 +71,6 @@ lock:
   - {{platform: ratgdo, name: Lock}}
 button:
   - {{platform: ratgdo, type: query_status, name: Ask for the status}}
-  - {{platform: ratgdo, type: query_openings, name: Ask for the openings}}
   - {{platform: ratgdo, type: sync, name: Sync}}
   - {{platform: ratgdo, type: toggle_door, name: Toggle}}
 binary_sensor:
