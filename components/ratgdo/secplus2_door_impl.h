@@ -31,16 +31,13 @@ template<typename Host> void Secplus2Door<Host>::read_status_in_(uint32_t delay_
   });
 }
 
-template<typename Host> void Secplus2Door<Host>::query_paired_devices(PairedDevice kind) {
+template<typename Host> void Secplus2Door<Host>::query_paired_(PairedDevice kind) {
   ESP_LOGV(TAG, "Query paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
   this->queue_command_(Command(CommandType::GET_PAIRED_DEVICES, static_cast<uint8_t>(kind)));
 }
 
-template<typename Host> void Secplus2Door<Host>::query_paired_devices() {
-  for (uint8_t kind = static_cast<uint8_t>(PairedDevice::ALL); kind <= static_cast<uint8_t>(PairedDevice::ACCESSORY);
-       kind++) {
-    this->query_paired_devices(static_cast<PairedDevice>(kind));
-  }
+template<typename Host> void Secplus2Door<Host>::query_paired_devices(PairedDevice kind) {
+  for_paired_kinds(kind, kind, [this](PairedDevice k) { this->query_paired_(k); });
 }
 
 // Wipes paired devices from the opener's memory, then reads back the status and the counts
@@ -52,18 +49,12 @@ template<typename Host> void Secplus2Door<Host>::clear_paired_devices(PairedDevi
     return;
   }
   ESP_LOGW(TAG, "Clear paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
-  // The opener has no clear for all of them: one clear per kind
-  const bool all = kind == PairedDevice::ALL;
-  for (uint8_t k = static_cast<uint8_t>(all ? PairedDevice::REMOTE : kind);
-       k <= static_cast<uint8_t>(all ? PairedDevice::ACCESSORY : kind); k++) {
-    this->queue_command_(clear_paired_command(static_cast<PairedDevice>(k)));
-  }
+  // The opener has no clear for all of them: one clear per kind, from REMOTE. The query starts at
+  // ALL, the total
+  for_paired_kinds(kind == PairedDevice::ALL ? PairedDevice::REMOTE : kind, kind,
+                   [this](PairedDevice k) { this->queue_command_(clear_paired_command(k)); });
   this->query_status();
-  if (all) {
-    this->query_paired_devices();
-  } else {
-    this->query_paired_devices(kind);
-  }
+  this->query_paired_devices(kind);
 }
 
 template<typename Host> void Secplus2Door<Host>::learn_(uint8_t second_nibble) {
@@ -106,11 +97,8 @@ template<typename Host> bool Secplus2Door<Host>::sync_pass_() {
     synced = false;
   }
   // &= rather than &&: && would stop at the first unknown count and skip the later queries
-  synced &= this->sync_paired_(*ratgdo->paired_total, PairedDevice::ALL);
-  synced &= this->sync_paired_(*ratgdo->paired_remotes, PairedDevice::REMOTE);
-  synced &= this->sync_paired_(*ratgdo->paired_keypads, PairedDevice::KEYPAD);
-  synced &= this->sync_paired_(*ratgdo->paired_wall_controls, PairedDevice::WALL_CONTROL);
-  synced &= this->sync_paired_(*ratgdo->paired_accessories, PairedDevice::ACCESSORY);
+  for_each_paired_count(*ratgdo, [this, &synced](PairedDevice kind, const auto &count)
+                                     ESPHOME_ALWAYS_INLINE { synced &= this->sync_paired_(*count, kind); });
   if constexpr (RATGDO_BATTERY_STATE_OBSERVED) {
     if (synced) {
       this->query_battery();
@@ -123,7 +111,7 @@ template<typename Host> bool Secplus2Door<Host>::sync_paired_(uint8_t count, Pai
   if (count != PAIRED_DEVICES_UNKNOWN) {
     return true;
   }
-  this->query_paired_devices(kind);
+  this->query_paired_(kind);
   return false;
 }
 

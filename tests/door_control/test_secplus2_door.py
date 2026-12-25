@@ -386,6 +386,20 @@ def answer_sync(sp2: Door) -> None:
         sp2.paired(kind, 1)
 
 
+@pytest.mark.parametrize("kind", range(5))
+def test_sync_asks_only_for_the_paired_count_still_unknown(
+    sp2: Door, kind: int
+) -> None:
+    answer_sync(sp2)
+    sp2.paired(kind, 0xFF)  # reads as unknown
+    m = sp2.mark()
+    assert sp2.sync_pass()
+    sp2.wait(1000)
+    assert sp2.transmits(m, codes=False) == [
+        f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0"
+    ]
+
+
 def test_sync_the_opener_answers_keeps_the_rolling_code(sp2: Door) -> None:
     """When the opener answers, the code is fine: nothing to jump."""
     m = sp2.mark()
@@ -517,14 +531,21 @@ def test_clear_all_paired_devices_sends_everything_spaced(sp2: Door) -> None:
     ]
 
 
-def test_clear_one_kind_of_paired_devices(sp2: Door) -> None:
+@pytest.mark.parametrize("kind", range(1, 5))
+def test_clear_one_kind_of_paired_devices(sp2: Door, kind: int) -> None:
     m = sp2.mark()
-    sp2.clear_paired(2).wait(1000)  # keypads
+    sp2.clear_paired(kind).wait(1000)
     assert sp2.transmits(m, codes=False) == [
-        "CLEAR_PAIRED_DEVICES nibble=1 byte1=0 byte2=0",
+        f"CLEAR_PAIRED_DEVICES nibble={kind - 1} byte1=0 byte2=0",
         STATUS_QUERY_PACKET,
-        "GET_PAIRED_DEVICES nibble=2 byte1=0 byte2=0",
+        f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0",
     ]
+
+
+def test_clear_of_an_unknown_kind_sends_nothing(sp2: Door) -> None:
+    m = sp2.mark()
+    sp2.clear_paired(0xFF).wait(1000)
+    assert sp2.transmits(m) == []
 
 
 @pytest.mark.parametrize(("on", "second"), [(True, 1), (False, 0)], ids=["on", "off"])
