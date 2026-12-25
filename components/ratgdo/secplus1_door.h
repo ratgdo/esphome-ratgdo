@@ -128,6 +128,7 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // door_action() works out a Close's toggles itself
   static constexpr bool closes_without_sensors() { return true; }
   static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
+  static constexpr bool QUERIES_STATUS = false;
   // How long a press counts as unanswered (press_unanswered(), secplus_door.h): the next new
   // state the opener reports answers it (door_status_received_()). A moving door reports its state
   // every 200 to 400 ms, which leaves ample margin

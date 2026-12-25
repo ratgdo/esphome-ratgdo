@@ -52,6 +52,7 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   // A Close can wait in the queue while the door moves: door_press_due() picks the fallback as it
   // goes out
   static constexpr bool CLOSE_FALLBACK_AS_SENT = true;
+  static constexpr bool QUERIES_STATUS = true;
   // How long a press counts as unanswered (press_unanswered(), secplus_door.h): a press and a STOP
   // behind it take up to 2.2 s
   static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;

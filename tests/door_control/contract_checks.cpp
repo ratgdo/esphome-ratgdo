@@ -51,6 +51,7 @@ struct Probe {
   static constexpr bool STOP_WAIT_FROM_SEND = false;
   static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = false;
   static constexpr bool REPORTS_STOPS = true;
+  static constexpr bool QUERIES_STATUS = false;
   static constexpr uint32_t STOP_ANSWER_WAIT_MS = 3000;
 };
 
@@ -352,6 +353,7 @@ REJECTS_BAD_FLAG(CLOSE_FALLBACK_AS_SENT);
 REJECTS_BAD_FLAG(STOP_WAIT_FROM_SEND);
 REJECTS_BAD_FLAG(ENCODER_IS_ONLY_DOOR_SOURCE);
 REJECTS_BAD_FLAG(REPORTS_STOPS);
+REJECTS_BAD_FLAG(QUERIES_STATUS);
 REJECTS_BAD_FLAG(BLOCKS_DOOR_COMMANDS);
 
 // How long the wait behind a STOP runs
