@@ -75,6 +75,10 @@ select:
 text_sensor:
   - {platform: ratgdo, type: ttc_state, name: Auto close}
   - {platform: ratgdo, type: battery_state, name: Battery}
+packages:
+  secplusv2_button:  # secplus_yaml() has a button: list already
+    button:
+      - {platform: ratgdo, type: query_openings, name: Ask for the openings}
 """
 )
 

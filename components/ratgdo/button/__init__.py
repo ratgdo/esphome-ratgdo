@@ -3,7 +3,13 @@ import esphome.config_validation as cv
 from esphome.const import CONF_TYPE
 from esphome.types import ConfigType
 
-from .. import CONF_RATGDO_ID, RATGDO_CLIENT_SCHMEA, validate_hub_has_encoder
+from .. import (
+    CONF_RATGDO_ID,
+    RATGDO_CLIENT_SCHMEA,
+    validate_hub_has_encoder,
+    validate_hub_is_secplus,
+    validate_hub_is_secplusv2,
+)
 
 DEPENDENCIES = ["ratgdo"]
 
@@ -26,6 +32,11 @@ CONFIG_SCHEMA = (
 def final_validate(config: ConfigType) -> ConfigType:
     if config[CONF_TYPE] == "reset_encoder_calibration":
         validate_hub_has_encoder(config, "reset_encoder_calibration button")
+    if config[CONF_TYPE] == "query_openings":
+        validate_hub_is_secplusv2(config, "query_openings button")
+    # Security+ 1.0 sends nothing for it either, but its base YAMLs have it
+    if config[CONF_TYPE] == "query_status":
+        validate_hub_is_secplus(config, "query_status button")
     return config
 
 

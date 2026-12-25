@@ -48,7 +48,7 @@ def test_encoder_rejected_without_an_encoder_on_the_hub(
 def test_other_sensors_need_no_encoder(
     set_hub: Callable[[ConfigType], None],
 ) -> None:
-    set_hub({"id": "hub"})
+    set_hub({"id": "hub", "protocol": "secplusv2"})
     final_validate({"type": "openings", "ratgdo_id": "hub"})
 
 

@@ -11,6 +11,7 @@ from .. import (
     register_ratgdo_child,
     unique_type_validator,
     validate_has_distance,
+    validate_hub_is_secplus,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -80,6 +81,9 @@ CONFIG_SCHEMA = cv.All(
 def final_validate(config: ConfigType) -> None:
     if config[CONF_TYPE] == "target_distance_measurement":
         validate_has_distance("target_distance_measurement number")
+    # Security+ 1.0 has no use for them either, but its base YAMLs have, or had, both
+    elif config[CONF_TYPE] in ("client_id", "rolling_code_counter"):
+        validate_hub_is_secplus(config, f"{config[CONF_TYPE]} number")
 
 
 FINAL_VALIDATE_SCHEMA = final_validate

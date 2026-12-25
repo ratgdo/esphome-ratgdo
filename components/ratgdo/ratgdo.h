@@ -332,19 +332,6 @@ class RATGDOComponent : public Component,
   void set_ttc_hold(bool hold);
   // The "Auto close time" select's option
   void set_ttc_limit_option(size_t index);
-#else
-  // Only Security+ 2.0 sends these; the buttons, learn switch and numbers can still be configured on any protocol
-  void query_status() {}
-  void query_openings() {}
-  void query_paired_devices() {}
-  void query_paired_devices(PairedDevice kind) {}
-  void clear_paired_devices(PairedDevice kind) {}
-  void activate_learn() {}
-  void inactivate_learn() {}
-  void set_rolling_code_counter(uint32_t counter) {}
-  void set_client_id(uint32_t client_id) {}
-#endif
-
   void set_learn(bool on) { on ? this->activate_learn() : this->inactivate_learn(); }
 
   // Uses length + first character instead of string comparisons to avoid
@@ -368,6 +355,15 @@ class RATGDOComponent : public Component,
     }
     this->clear_paired_devices(device);
   }
+#else
+  // Only Security+ 2.0 sends these. The hub, DoorControl and the numbers call them on every protocol, and
+  // the Security+ 1.0 YAMLs have a query_status button
+  void query_status() {}
+  void query_openings() {}
+  void query_paired_devices() {}
+  void set_rolling_code_counter(uint32_t counter) {}
+  void set_client_id(uint32_t client_id) {}
+#endif
 
   void sync();
   // The opener did not answer in time: runs on_sync_failed's actions, the first time after boot
