@@ -1,6 +1,5 @@
 #pragma once
 
-#include "door_control.h"
 #include "ratgdo_state.h"
 
 #include <concepts>
@@ -96,6 +95,9 @@ concept DoorProtocolContract =
       { T::correct_direction(door, in_motion) } -> std::same_as<void>;
       // The door stopped with a Close waiting behind the STOP: true when the protocol sent the Close
       { T::close_after_stop(door) } -> std::same_as<bool>;
+      // The closing delay of a Close ended: true to drop it, since the door closes or has closed and the press
+      // would stop, turn or open it. False where the protocol sees to that itself
+      { T::drops_delayed_close(door) } -> std::same_as<bool>;
       // The encoder count changed (by steps), before DoorEncoder takes the step in
       { T::encoder_step(door, steps) } -> std::same_as<void>;
       // A Toggle, a command refused (door_command_blocked()) or a wall button press, with an action
@@ -132,10 +134,6 @@ concept DoorProtocolContract =
       // the wait behind a STOP takes the door as stopped
       requires std::same_as<decltype(T::REPORTS_STOPS), const bool>;
       typename std::bool_constant<T::REPORTS_STOPS>;
-      // query_status() asks the opener for the door's state, so DoorControl calls it when the report of a
-      // move's end may be lost; otherwise it sends nothing, and no query is armed
-      requires std::same_as<decltype(T::QUERIES_STATUS), const bool>;
-      typename std::bool_constant<T::QUERIES_STATUS>;
     };
 
 }  // namespace esphome::ratgdo

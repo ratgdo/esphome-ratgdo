@@ -72,7 +72,8 @@ ENUM_SPARSE(BatteryState, uint8_t, (UNKNOWN, 0),
             (CHARGE_STARTED, 0x7),  // a battery was found, after a restart or once connected; shown as CHARGING
             (FULL, 0x8))
 
-// User-facing labels, indexed by the BatteryState value. The values not shown are empty
+// User-facing labels, indexed by the BatteryState value, for the text sensor and the logs. The values
+// battery_received_() replaces are empty.
 PROGMEM_STRING_TABLE(BatteryStateLabels, "Unknown", "No battery", "Battery connected", "Low battery", "On battery", "",
                      "Charging", "", "Full");
 static_assert(BatteryStateLabels::COUNT == static_cast<uint8_t>(BatteryState::FULL) + 1,
@@ -89,6 +90,31 @@ ENUM(LightAction, uint8_t, (OFF, 0), (ON, 1), (TOGGLE, 2), (UNKNOWN, 3))
 ENUM(DoorAction, uint8_t, (CLOSE, 0), (OPEN, 1), (TOGGLE, 2), (STOP, 3), (UNKNOWN, 4))
 // The action that opens or closes the door
 inline constexpr DoorAction action_for(bool opens) { return opens ? DoorAction::OPEN : DoorAction::CLOSE; }
+
+// What DoorControl waits for after it sent a STOP. A STOP is only answered when the door reports
+// its next state (on encoder builds, when the stopped watchdog fires); until then:
+//   STOP      another Stop is dropped: on single-button openers a second pulse restarts the door
+//   OPEN      door_open() once the door is at rest (Open while a STOP is on its way)
+//   CLOSE     door_close() once the door is at rest (Close while closing behind a STOP or a
+//             position move), with its TOGGLE fallback when no obstruction sensor is detected
+//   CLOSE_AFTER_STOP  Close while opening: at STOPPED the action a Close from STOPPED sends (an
+//             explicit CLOSE on dry contact encoder builds), door_close() if the door opened
+//             all the way instead
+//   POSITION  move to door_pending_position_ once the door is at rest
+//   RETRY_OPEN, RETRY_CLOSE  a wrong-direction correction: the plain action, sent once, with no
+//             intent so a second wrong-way start is not corrected again
+// Any other command replaces it. A STOP that the door never answers expires; on dry contact
+// encoder builds the others wait for the stopped watchdog, which always ends a move.
+enum class DoorPending : uint8_t {
+  NONE,
+  STOP,
+  OPEN,
+  CLOSE,
+  POSITION,
+  CLOSE_AFTER_STOP,
+  RETRY_OPEN,
+  RETRY_CLOSE,
+};
 
 #ifdef RATGDO_USE_VEHICLE_SENSORS
 ENUM(VehicleDetectedState, uint8_t, (NO, 0), (YES, 1))
@@ -170,7 +196,7 @@ static constexpr uint32_t CLIENT_ID_BASE = 0x539;
 // stops following the lock state. Not for other packets: openers did not take every door command then (#89)
 static constexpr uint32_t WALL_CONTROL_ID_BASE = 0x908;
 
-// Obstruction sensor checks (obstruction_loop(), and the dry contact beam break check)
+// Obstruction sensor checks (ObstructionInput, obstruction_check(), and the dry contact beam break check)
 static constexpr uint32_t OBSTRUCTION_CHECK_PERIOD = 50;       // ms
 static constexpr uint32_t OBSTRUCTION_PULSES_LOWER_LIMIT = 3;  // pulses in a check for an awake sensor
 // after the sensor last read asleep, before an obstruction is reported

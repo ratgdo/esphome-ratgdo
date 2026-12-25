@@ -92,6 +92,14 @@ def generate_cpp(tmp_path: Path, yaml: str) -> str:
     return CORE.cpp_global_section + CORE.cpp_main_section
 
 
+def dump_call(log_fn: str, label: str, var: str) -> str:
+    """The generated line with which the hub's dump_config() prints an entity."""
+    return (
+        f'{log_fn}(esphome__arg_log_tag, "  ", '
+        f'LOG_STR_LITERAL("RATGDO {label}"), ::{var});'
+    )
+
+
 def defines() -> dict[str, str | None]:
     """Each define's value as written in defines.h (None for a bare define)."""
     return {

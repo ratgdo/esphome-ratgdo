@@ -133,6 +133,12 @@ def has_vehicle_sensors() -> bool:
     return not VEHICLE_SENSOR_TYPES.isdisjoint(configured_types("binary_sensor"))
 
 
+def has_encoder() -> bool:
+    """Whether the hub has a door encoder."""
+    # Only here: an encoder sensor entity is refused without encoder_sensor
+    return CONF_ENCODER_SENSOR in CORE.config[DOMAIN]
+
+
 def unique_type_validator(platform: str) -> Callable[[ConfigType], ConfigType]:
     """Return a final validator that allows each `type:` only once on a platform."""
     return fv.unique_platform_key(
@@ -268,7 +274,7 @@ PROTOCOL_DRYCONTACT = "drycontact"
 # Every protocol the option offers, with the sources only it needs
 _PROTOCOL_SOURCE_FILES = {
     PROTOCOL_SECPLUSV1: ("secplus1.cpp",),
-    PROTOCOL_SECPLUSV2: ("secplus2.cpp", "ttc_limit_options.cpp"),
+    PROTOCOL_SECPLUSV2: ("secplus2.cpp", "hub_secplus2.cpp", "ttc_limit_options.cpp"),
     PROTOCOL_DRYCONTACT: ("dry_contact.cpp",),
 }
 
@@ -284,8 +290,7 @@ def FILTER_SOURCE_FILES() -> list[str]:
     ]
     if not CORE.is_esp32 or selected not in _UART_SETTINGS:
         excluded.append("ratgdo_uart_esp32.cpp")
-    # The encoder sensor sets RATGDO_USE_ENCODER
-    if CONF_ENCODER not in configured_types("sensor"):
+    if not has_encoder():
         excluded.append("encoder_input.cpp")
     if not has_vehicle_sensors():
         excluded.append("hub_vehicle.cpp")
@@ -305,7 +310,6 @@ CONF_DRY_CONTACT_OPEN_SENSOR = "dry_contact_open_sensor"
 CONF_DRY_CONTACT_CLOSE_SENSOR = "dry_contact_close_sensor"
 CONF_ENCODER_PIN_A = "encoder_pin_a"
 CONF_ENCODER_PIN_B = "encoder_pin_b"
-CONF_ENCODER = "encoder"  # the ratgdo sensor type
 CONF_ENCODER_SENSOR = "encoder_sensor"
 # Here and not in the sensor platform, which imports this module
 RATGDOEncoderSensor = ratgdo_ns.class_(
@@ -353,7 +357,7 @@ def translate_force_emulate(config: ConfigType) -> ConfigType:
 def validate_protocol(config):
     has_open = CONF_DRY_CONTACT_OPEN_SENSOR in config
     has_close = CONF_DRY_CONTACT_CLOSE_SENSOR in config
-    has_encoder = CONF_ENCODER_SENSOR in config
+    with_encoder = CONF_ENCODER_SENSOR in config
 
     if (
         config[CONF_EMULATE_WALL_PANEL] != EMULATE_AUTO
@@ -364,7 +368,7 @@ def validate_protocol(config):
         )
 
     if config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
-        if has_encoder:
+        if with_encoder:
             if has_open or has_close:
                 raise cv.Invalid(
                     "drycontact protocol cannot use limit switch sensors "
@@ -384,7 +388,7 @@ def validate_protocol(config):
 
     has_pin_a = CONF_ENCODER_PIN_A in config
     has_pin_b = CONF_ENCODER_PIN_B in config
-    if has_encoder:
+    if with_encoder:
         if not (has_pin_a and has_pin_b):
             raise cv.Invalid(
                 "encoder_sensor requires both encoder_pin_a and "
@@ -592,8 +596,8 @@ def type_requirements(
     return validator
 
 
-# Child entities without a class of their own publish their first state from the hub's setup()
-# and log their config from its dump_config(); both hooks are declared under one define.
+# Child entities can publish their first state from the hub's setup() and log their config from its
+# dump_config(); both hooks are declared under one define.
 ENTITY_SETUP = cg.HubFunction(
     "entity_setup", cg.void, [], define="RATGDO_USE_ENTITY_PUBLISHERS"
 )
@@ -617,6 +621,11 @@ def add_entity_dump(hub, log_fn, label: str, var) -> None:
             automation.parent_ref(var),
         ),
     )
+
+
+def type_label(config: ConfigType) -> str:
+    """An entity's type as its name in the config dump."""
+    return config[CONF_TYPE].replace("_", " ").title().replace(" Id", " ID")
 
 
 RATGDO_CLIENT_SCHMEA = cv.Schema(
@@ -643,6 +652,8 @@ async def to_code(config):
     await cg.add_variable(
         var.set_dry_contact_close_sensor, config.get(CONF_DRY_CONTACT_CLOSE_SENSOR)
     )
+    if has_encoder():
+        cg.add_define("RATGDO_USE_ENCODER")
     # Loads nothing: the encoder sensor's setup() does (setup_encoder_sensor())
     await cg.add_variable(var.set_encoder_sensor, config.get(CONF_ENCODER_SENSOR))
     await cg.add_pin(var.set_encoder_pin_a, config.get(CONF_ENCODER_PIN_A))
@@ -707,7 +718,11 @@ async def to_code(config):
     # Emit the observables' defines after all children register
     CORE.add_job(_emit_subscriber_defines)
 
-    await cg.add_pin(var.set_discrete_open_pin, config.get(CONF_DISCRETE_OPEN_PIN))
-    await cg.add_pin(var.set_discrete_close_pin, config.get(CONF_DISCRETE_CLOSE_PIN))
-    if config[CONF_DISCRETE_CONTROLS]:
-        cg.add(var.set_discrete_controls(True))
+    # The options are accepted on Security+ too, which has no use for them
+    if config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
+        await cg.add_pin(var.set_discrete_open_pin, config.get(CONF_DISCRETE_OPEN_PIN))
+        await cg.add_pin(
+            var.set_discrete_close_pin, config.get(CONF_DISCRETE_CLOSE_PIN)
+        )
+        if config[CONF_DISCRETE_CONTROLS]:
+            cg.add(var.set_discrete_controls(True))

@@ -1,6 +1,7 @@
 """Tests for the hub's encoder and limit switch settings: which of them go together."""
 
 from collections.abc import Callable
+from pathlib import Path
 
 import esphome.config_validation as cv
 from esphome.types import ConfigType
@@ -8,7 +9,7 @@ import pytest
 
 from components.ratgdo import validate_protocol
 
-from .conftest import ENCODER_YAML, HUB_YAML, LIMIT_SWITCHES
+from .conftest import ENCODER_YAML, HUB_YAML, LIMIT_SWITCHES, defines, generate_cpp
 
 NOT_BOTH = "cannot use limit switch sensors and encoder_sensor"
 ONE_OF_THEM = "requires either both"
@@ -118,3 +119,13 @@ def test_limit_switches_with_an_encoder_sensor_are_refused(
 ) -> None:
     output = refused(HUB_YAML + LIMIT_SWITCHES + ENCODER_ENTITY)
     assert "encoder sensor requires an encoder" in output
+
+
+def test_the_hub_compiles_in_the_encoder(tmp_path: Path) -> None:
+    generate_cpp(tmp_path, HUB_YAML + ENCODER_YAML)
+    assert "RATGDO_USE_ENCODER" in defines()
+
+
+def test_without_an_encoder_its_code_is_left_out(tmp_path: Path) -> None:
+    generate_cpp(tmp_path, HUB_YAML)
+    assert "RATGDO_USE_ENCODER" not in defines()

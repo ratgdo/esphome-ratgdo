@@ -2,11 +2,14 @@
 
 #ifdef PROTOCOL_DRYCONTACT
 
-#include "door_control.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 
 #include <cstdint>
+
+namespace esphome::binary_sensor {
+class BinarySensor;
+}
 
 namespace esphome::ratgdo::dry_contact {
 
@@ -49,6 +52,8 @@ class DryContactEncoder {
   }
   template<typename Door> static inline bool ESPHOME_ALWAYS_INLINE toggle_pending(Door &door);
   template<typename Door> static void door_state_changing(Door &, DoorState, uint32_t) {}
+  // The config allows no limit switches with an encoder
+  template<DoorState END, typename Door> static void limit_sensor_set(Door &, binary_sensor::BinarySensor *) {}
 
  protected:
   // What DryContactDoor asks, or tells it (DryContactSource, dry_contact_door.h)
@@ -70,8 +75,8 @@ class DryContactEncoder {
   template<typename Door> static constexpr bool may_still_close(Door &, DoorState) { return false; }
   // The calibrated state says so
   template<typename Door> static DoorState end_shown(Door &door) { return *door.door_state; }
-  // The config allows no limit switches with an encoder
-  template<typename Door> static void limit_read(Door &, DoorState, bool) {}
+  // The count shows the door
+  template<typename Door> static void sync_door(Door &door) { door.encoder_sync(); }
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE press_going_out(Door &door, DoorAction action);
   // The press may start the door a STOP was stopping, so the next Stop must go out. The count shows where the
   // door goes
