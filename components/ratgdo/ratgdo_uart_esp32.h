@@ -18,13 +18,12 @@
 
 namespace esphome::ratgdo {
 
-// Only on_shutdown() may be called before begin(), which restarts the chip when it fails
+// Nothing may be called before begin(), which restarts the chip when it fails
 class RatgdoUART {
  public:
   void begin(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
-    this->rx_pin_ = static_cast<gpio_num_t>(rx_pin->get_pin());
     this->tx_pin_ = static_cast<gpio_num_t>(tx_pin->get_pin());
-    this->start_();
+    this->start_(rx_pin->get_pin());
   }
   void write(const uint8_t *data, size_t len);
   void write(uint8_t data);
@@ -36,13 +35,13 @@ class RatgdoUART {
   void transmit_secplus2_preamble();
 #endif
 
-  void on_shutdown();
+  void on_shutdown(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin);
 
   static void uart_rx_isr_callback(uart_port_t uart_num, uart_select_notif_t uart_select_notif, BaseType_t *task_woken);
 
  private:
-  // begin() without arguments: ESP_ERROR_CHECK keeps the signature as text in flash
-  void start_();
+  // Apart from begin(): ESP_ERROR_CHECK keeps the signature as text in flash, so it is a short one
+  void start_(int rx_pin);
   // The UART drives the TX pin
   void connect_tx_();
 
@@ -53,8 +52,7 @@ class RatgdoUART {
   int rmt_channel_id_{0};
 #endif
 
-  gpio_num_t tx_pin_{GPIO_NUM_NC};  // until begin()
-  gpio_num_t rx_pin_{GPIO_NUM_NC};
+  gpio_num_t tx_pin_;    // set by begin(); the number itself, for the switch between RMT and UART
   bool rx_high_{false};  // RX buffer 3/4 full, warned
 };
 

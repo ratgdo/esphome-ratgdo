@@ -130,6 +130,7 @@ class RATGDOComponent : public Component,
 
   void set_output_gdo_pin(InternalGPIOPin *pin) { this->output_gdo_pin_ = pin; }
   void set_input_gdo_pin(InternalGPIOPin *pin) { this->input_gdo_pin_ = pin; }
+  InternalGPIOPin *input_gdo_pin() const { return this->input_gdo_pin_; }
 #if defined(USE_ESP8266) && !defined(PROTOCOL_DRYCONTACT)
   void set_uart(uart::UARTComponent *uart) { this->protocol_.set_uart(uart); }
 #endif
@@ -297,6 +298,8 @@ class RATGDOComponent : public Component,
 
   // The protocol the build selected, then pointers (4-byte aligned)
   Protocol protocol_;
+  // The only copy: the protocols and UART drivers get the pins from here; only the ESP32 driver keeps the TX
+  // pin's number
   InternalGPIOPin *output_gdo_pin_;
   InternalGPIOPin *input_gdo_pin_;
 #ifdef RATGDO_USE_ON_SYNC_FAILED

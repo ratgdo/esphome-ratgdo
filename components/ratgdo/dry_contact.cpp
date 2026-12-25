@@ -13,11 +13,6 @@ namespace esphome::ratgdo::dry_contact {
 
 ESPHOME_LOG_TAG(TAG, "ratgdo_dry_contact");
 
-void DryContact::setup(RATGDOComponent *ratgdo, InternalGPIOPin *, InternalGPIOPin *tx_pin) {
-  this->ratgdo_ = ratgdo;
-  this->tx_pin_ = tx_pin;
-}
-
 void DryContact::loop() { this->read_wall_button(App.get_loop_component_start_time()); }
 
 void DryContact::dump_config() { ESP_LOGCONFIG(TAG, "  Protocol: dry contact"); }

@@ -5,8 +5,8 @@
 // ESPHome generates, which includes every header in the component. The including file supplies TAG
 // and the ESP_LOG macros. Host supplies ratgdo_ (door_state, received(),
 // door_command_removed(), set_timeout(), and for the wall button button_state, log_ignored_(),
-// input_gdo_pin_, flags_.wall_button_pending, flags_.wall_button_held_over and wall_button_ms_),
-// tx_pin_, discrete_open_pin_ and discrete_close_pin_ (digital_write()).
+// input_gdo_pin_, flags_.wall_button_pending, flags_.wall_button_held_over and wall_button_ms_, and
+// for the presses output_gdo_pin_), discrete_open_pin_ and discrete_close_pin_ (digital_write()).
 
 #ifdef RATGDO_DRY_CONTACT_DOOR_IMPL
 
@@ -143,7 +143,7 @@ template<typename Host> void DryContactDoor<Host>::write_outputs_(DoorAction act
   if (action == DoorAction::CLOSE && this->host_()->discrete_close_pin_ != nullptr) {
     this->host_()->discrete_close_pin_->digital_write(level);
   }
-  this->host_()->tx_pin_->digital_write(level);  // Single button control
+  this->parent_()->output_gdo_pin_->digital_write(level);  // Single button control
 }
 
 }  // namespace esphome::ratgdo::dry_contact

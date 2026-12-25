@@ -14,6 +14,7 @@ class SecplusUart {
 #ifdef USE_ESP8266
   void set_uart(uart::UARTComponent *uart) { this->uart_.set_uart_parent(uart); }
 #endif
+  void on_shutdown(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) { this->uart_.on_shutdown(rx_pin, tx_pin); }
 
  protected:
   RatgdoUART uart_;
