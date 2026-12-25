@@ -16,7 +16,7 @@ using WirePacket = uint8_t[PACKET_LENGTH];
 // The sync sequence every packet starts with, as bytes and the first two as rx_last_two_ holds them
 static constexpr uint8_t SYNC_BYTES[] = {0x55, 0x01, 0x00};
 static constexpr uint8_t SYNC_LENGTH = sizeof(SYNC_BYTES);
-static constexpr uint16_t SYNC_START = (SYNC_BYTES[0] << 8) | SYNC_BYTES[1];
+static constexpr uint16_t SYNC_START = encode_uint16(SYNC_BYTES[0], SYNC_BYTES[1]);
 // A packet arrives in about 20 ms: this long after its last byte, the rest is not coming
 static constexpr uint32_t PARTIAL_PACKET_TIMEOUT_MS = 100;
 

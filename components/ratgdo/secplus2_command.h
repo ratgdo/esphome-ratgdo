@@ -58,7 +58,6 @@ struct Command {
   uint8_t nibble() const { return this->type_nibble_ >> NIBBLE_SHIFT; }
   // Only of a DOOR_ACTION
   DoorAction door_action() const { return static_cast<DoorAction>(this->nibble()); }
-  void set_nibble(uint8_t nibble) { this->type_nibble_ = pack(this->type(), nibble); }
   // A door button press, not its release
   bool is_door_press() const;
   // For two queries: they say all they ask in the type and the nibble, their other bytes are 0

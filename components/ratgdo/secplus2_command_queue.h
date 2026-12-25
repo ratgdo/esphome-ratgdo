@@ -32,10 +32,9 @@ class CommandQueue {
   }
 
   bool has_door() const { return this->door_ != DoorAction::UNKNOWN; }
-  Command door() const { return door_press(this->door_); }
   bool empty() const { return !this->has_door() && this->count_ == 0; }
   // The command to send: the door's first
-  Command next() const { return this->has_door() ? this->door() : this->entries_[0]; }
+  Command next() const { return this->has_door() ? door_press(this->door_) : this->entries_[0]; }
   void pop_next();
   // The commands other than the door's
   size_t size() const { return this->count_; }
