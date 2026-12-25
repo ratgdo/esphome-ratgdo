@@ -276,10 +276,10 @@ template<typename Host> void Secplus2Door<Host>::status_received_(const Command 
     ratgdo->received(obstruction);
   }
   const LearnState learn_state = to_LearnState((cmd.byte2 >> 5) & 1, LearnState::UNKNOWN);
-  const bool learned = learn_state == LearnState::INACTIVE && *ratgdo->learn_state != LearnState::INACTIVE;
+  const bool learn_now_inactive = learn_state == LearnState::INACTIVE && *ratgdo->learn_state != LearnState::INACTIVE;
   ratgdo->received(learn_state);
-  if (learned) {
-    ratgdo->query_paired_devices();  // one may be new, or gone
+  if (learn_now_inactive) {
+    ratgdo->query_paired_devices();  // after learning, one may be new or gone; also at the first STATUS
   }
   if constexpr (RATGDO_BATTERY_STATE_OBSERVED) {
     this->check_battery_(cmd.byte1);

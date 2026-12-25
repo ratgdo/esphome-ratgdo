@@ -155,48 +155,26 @@ def test_status_packet_clear_bits(sp2: Door) -> None:
     ]
 
 
-def test_a_door_that_closed_asks_for_the_openings(sp2: Door) -> None:
-    sp2.sp2_status("CLOSING")
-    m = sp2.mark()
-    sp2.sp2_status("CLOSED")
-    assert len(sp2.since(m, "query_openings")) == 1, sp2.trace(m)
-
-
-def test_a_repeated_closed_does_not_ask_for_the_openings_again(sp2: Door) -> None:
-    sp2.sp2_status("CLOSED")
-    m = sp2.mark()
-    sp2.sp2_status("CLOSED")
-    assert not sp2.since(m, "query_openings"), sp2.trace(m)
-
-
-def test_a_door_that_opened_does_not_ask_for_the_openings(sp2: Door) -> None:
-    sp2.sp2_status("OPENING")
-    m = sp2.mark()
-    sp2.sp2_status("OPEN")
-    assert not sp2.since(m, "query_openings"), sp2.trace(m)
-
-
-def test_the_end_of_learning_asks_for_the_paired_devices(sp2: Door) -> None:
-    sp2.sp2_status("CLOSED", learn=True)
-    m = sp2.mark()
-    sp2.sp2_status("CLOSED")
-    assert len(sp2.since(m, "query_paired_devices")) == 1, sp2.trace(m)
-
-
-def test_the_start_of_learning_does_not_ask_for_the_paired_devices(sp2: Door) -> None:
-    sp2.sp2_status("CLOSED")
-    m = sp2.mark()
-    sp2.sp2_status("CLOSED", learn=True)
-    assert not sp2.since(m, "query_paired_devices"), sp2.trace(m)
-
-
-def test_a_repeated_learn_state_does_not_ask_for_the_paired_devices_again(
-    sp2: Door,
+@pytest.mark.parametrize(
+    ("before", "after", "queries"),
+    [
+        pytest.param(("CLOSING", False), ("CLOSED", False), ["openings"], id="closed"),
+        pytest.param(("OPENING", False), ("OPEN", False), [], id="opened"),
+        pytest.param(
+            ("CLOSED", True), ("CLOSED", False), ["paired_devices"], id="learn_ends"
+        ),
+        pytest.param(("CLOSED", False), ("CLOSED", True), [], id="learn_starts"),
+        pytest.param(("CLOSED", False), ("CLOSED", False), [], id="repeated"),
+    ],
+)
+def test_a_status_asks_for_the_counts_that_may_have_changed(
+    sp2: Door, before: tuple[str, bool], after: tuple[str, bool], queries: list[str]
 ) -> None:
-    sp2.sp2_status("CLOSED")
+    sp2.sp2_status(before[0], learn=before[1])
     m = sp2.mark()
-    sp2.sp2_status("CLOSED")
-    assert not sp2.since(m, "query_paired_devices"), sp2.trace(m)
+    sp2.sp2_status(after[0], learn=after[1])
+    kinds = [e.kind for e in sp2.since(m) if e.kind.startswith("query_")]
+    assert kinds == [f"query_{query}" for query in queries], sp2.trace(m)
 
 
 def test_every_command_kind_on_a_busy_line_goes_out_spaced(sp2: Door) -> None:
