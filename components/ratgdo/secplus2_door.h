@@ -47,7 +47,6 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   // A Close can wait in the queue while the door moves: door_press_due() picks the fallback as it
   // goes out
   static constexpr bool CLOSE_FALLBACK_AS_SENT = true;
-  static constexpr bool QUERIES_STATUS = true;
   // How long a press counts as unanswered (press_unanswered(), secplus_door.h): a press and a STOP
   // behind it take up to 2.2 s
   static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
@@ -62,6 +61,10 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   // off a read_status_in_(), unless the last press is still unanswered
   template<typename Door>
   static inline DoorState ESPHOME_ALWAYS_INLINE door_state_received(Door &door, DoorState door_state, bool from_opener);
+  // Also asks for the status when the report of a move's end is due and has not come: a move from the
+  // wall or a remote has no press of ratgdo's to arm that read (#699), and a STOPPED calls it off
+  template<typename Door>
+  static inline void ESPHOME_ALWAYS_INLINE door_state_changing(Door &door, DoorState state, uint32_t now);
   // A door that may be at the closed end is taken as not seen leaving CLOSED: an opener stopped at
   // the limit before the restart answers STOPPED there
   template<typename Door> static void restored_at_boot(Door &door, bool maybe_closed) {
@@ -142,6 +145,12 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   template<typename Door> static DoorAction door_press_due(Door &door, DoorAction action);
   // A door press transmitted, as door_press_due() gave it: recorded until a report answers it
   template<typename Door> static void door_press_sent(Door &door, DoorAction action, uint32_t now);
+  // Reads the status END_REPORT_WAIT_S after the door should have reached `end` (after_s from now), unless
+  // it shows it by then: the report may be lost
+  template<typename Door> static void read_status_unless_at(Door &door, DoorState end, float after_s);
+  static constexpr int END_REPORT_WAIT_S = 2;
+  // after_s for an Open at OPEN or a Close at CLOSED (#298: answered CLOSING only)
+  static constexpr float AT_END_STATUS_READ_S = 2;
   // The mark for a state the opener reported, and the state to show for it
   template<typename Door>
   static inline DoorState ESPHOME_ALWAYS_INLINE closed_mark_shown(Door &door, DoorState reported);

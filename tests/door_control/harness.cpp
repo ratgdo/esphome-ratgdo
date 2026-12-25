@@ -588,7 +588,9 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   struct {
     uint8_t obstruction_sensor_detected : 1;
     uint8_t move_to_position : 1;
+#ifdef PROTOCOL_SECPLUSV2
     uint8_t status_read_armed : 1;
+#endif
 #ifdef PROTOCOL_SECPLUSV1
     uint8_t obstruction_pin : 1;
     uint8_t obstruction_opener : 1;

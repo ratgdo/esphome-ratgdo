@@ -135,10 +135,6 @@ concept DoorProtocolContract =
       // the wait behind a STOP takes the door as stopped
       requires std::same_as<decltype(T::REPORTS_STOPS), const bool>;
       typename std::bool_constant<T::REPORTS_STOPS>;
-      // query_status() asks the opener for the door's state, so DoorControl calls it when the report of a
-      // move's end may be lost; otherwise it sends nothing, and no query is armed
-      requires std::same_as<decltype(T::QUERIES_STATUS), const bool>;
-      typename std::bool_constant<T::QUERIES_STATUS>;
     };
 
 }  // namespace esphome::ratgdo
