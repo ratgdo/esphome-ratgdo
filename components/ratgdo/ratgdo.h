@@ -327,8 +327,9 @@ class RATGDOComponent : public Component,
     this->clear_paired_devices(device);
   }
 #else
-  // Only Security+ 2.0 sends these. The hub and DoorControl call the queries on every protocol, and
-  // Security+ 1.0 accepts the query_status button and the client_id and rolling_code_counter numbers
+  // Only Security+ 2.0 sends these. The hub and DoorControl call query_status() on every protocol, users'
+  // lambdas both queries (#384), and Security+ 1.0 accepts the query_status button and the client_id and
+  // rolling_code_counter numbers
   void query_status() {}
   void query_openings() {}
   void set_rolling_code_counter(uint32_t counter) {}
