@@ -463,19 +463,23 @@ template<typename Host> void DoorControl<Host>::send_close_() {
 }
 
 template<typename Host> void DoorControl<Host>::cancel_status_read_() {
-  this->host_()->cancel_timeout(TIMEOUT_DOOR_QUERY_STATE);
-  this->host_()->flags_.status_read_armed = false;
+  if constexpr (protocol_t<Host>::ANSWERS_STATUS_QUERIES) {
+    this->host_()->cancel_timeout(TIMEOUT_DOOR_QUERY_STATE);
+    this->host_()->flags_.status_read_armed = false;
+  }
 }
 
 // Query the status END_REPORT_WAIT_S after the door should have reached `end`, in case its report was lost
 template<typename Host> void DoorControl<Host>::query_status_unless_at_(DoorState end, float after_s) {
-  this->host_()->flags_.status_read_armed = true;
-  this->host_()->set_timeout(TIMEOUT_DOOR_QUERY_STATE, (after_s + END_REPORT_WAIT_S) * 1000, [this, end]() {
-    this->host_()->flags_.status_read_armed = false;
-    if (*this->host_()->door_state != end) {
-      this->host_()->query_status();
-    }
-  });
+  if constexpr (protocol_t<Host>::ANSWERS_STATUS_QUERIES) {
+    this->host_()->flags_.status_read_armed = true;
+    this->host_()->set_timeout(TIMEOUT_DOOR_QUERY_STATE, (after_s + END_REPORT_WAIT_S) * 1000, [this, end]() {
+      this->host_()->flags_.status_read_armed = false;
+      if (*this->host_()->door_state != end) {
+        this->host_()->query_status();
+      }
+    });
+  }
 }
 
 template<typename Host> void DoorControl<Host>::door_stop() {

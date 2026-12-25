@@ -1060,13 +1060,13 @@ def test_position_follows_the_encoder_not_the_clock(dc: Door) -> None:
 
 
 def test_unanswered_open_is_not_assumed_open(dc: Door) -> None:
-    """The door never moves after Open: no step, so it is still closed when the query timer fires."""
+    """The door never moves after Open: no step, so it is still closed when its time is over."""
     dc.calibrated(at=0).durations(10, 10)
     m = dc.mark()
     dc.open().wait(20000)
     assert dc.state == "CLOSED", dc.trace(m)
     assert dc.states(m) == [], dc.trace(m)
-    assert len(dc.since(m, "query_status")) == 1, dc.trace(m)  # asks instead
+    assert not dc.since(m, "query_status"), dc.trace(m)  # nothing would answer
 
 
 def test_unanswered_close_is_not_assumed_closed(dc: Door) -> None:
@@ -1075,7 +1075,7 @@ def test_unanswered_close_is_not_assumed_closed(dc: Door) -> None:
     dc.close().wait(20000)
     assert dc.state == "OPEN", dc.trace(m)
     assert dc.states(m) == [], dc.trace(m)
-    assert len(dc.since(m, "query_status")) == 1, dc.trace(m)
+    assert not dc.since(m, "query_status"), dc.trace(m)
 
 
 def test_stop_called_off_before_it_went_out_learns_the_end(dc: Door) -> None:

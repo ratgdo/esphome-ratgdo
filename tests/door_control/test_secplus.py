@@ -846,6 +846,25 @@ def test_close_fallback_queries_a_door_still_closing(sp2: Door) -> None:
     assert "CLOSED" not in sp2.states(m), sp2.trace(m)
 
 
+def test_the_status_query_is_timed_from_when_a_waiting_close_goes_out(
+    sp2: Door,
+) -> None:
+    """The line is busy for 3 s, and the last query is due 12 s after the Close goes out."""
+    sp2.obstruction_sensor().received("OPEN").durations(10, 10)
+    m = sp2.mark()
+    sp2.line_busy().close().wait(3000).free_line(14_000)
+    sent = sp2.since(m, "tx")[0].t
+    assert sp2.since(m, "query_status")[-1].t - sent == 12_000, sp2.trace(m)
+
+
+def test_security_plus_1_is_not_asked_for_a_status(sp1: Door) -> None:
+    """The move never ends, and only the answers to the panel's polls could tell."""
+    sp1.received("OPEN").durations(10, 10)
+    m = sp1.mark()
+    sp1.close().received("CLOSING").wait(60_000)
+    assert not sp1.since(m, "query_status"), sp1.trace(m)
+
+
 def test_close_fallback_does_not_report_a_reversed_door_closed(sp2: Door) -> None:
     """#701: a close that reverses partway is queried at the deadline and stays OPENING."""
     sp2.received("OPEN").durations(10, 10)
