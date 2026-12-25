@@ -654,10 +654,13 @@ async def to_code(config):
     )
     if has_encoder():
         cg.add_define("RATGDO_USE_ENCODER")
+        pins = [
+            await cg.gpio_pin_expression(config[pin])
+            for pin in (CONF_ENCODER_PIN_A, CONF_ENCODER_PIN_B)
+        ]
+        cg.add(var.setup_encoder_pins(*pins))
     # Loads nothing: the encoder sensor's setup() does (setup_encoder_sensor())
     await cg.add_variable(var.set_encoder_sensor, config.get(CONF_ENCODER_SENSOR))
-    await cg.add_pin(var.set_encoder_pin_a, config.get(CONF_ENCODER_PIN_A))
-    await cg.add_pin(var.set_encoder_pin_b, config.get(CONF_ENCODER_PIN_B))
 
     if conf := config.get(CONF_ON_SYNC_FAILED):
         cg.add_define("RATGDO_USE_ON_SYNC_FAILED")
