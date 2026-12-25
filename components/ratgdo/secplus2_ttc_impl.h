@@ -363,8 +363,9 @@ template<typename Host> void Secplus2Ttc<Host>::ttc_limit_received_(uint16_t sec
 }
 
 template<typename Host> void Secplus2Ttc<Host>::ttc_countdown_received_(uint16_t seconds) {
-  this->host_()->sync_reply_received();
-  this->ttc_countdown_ms_ = this->host_()->loop_time_() | 1;
+  auto &host = *this->host_();
+  host.sync_reply_received();
+  this->ttc_countdown_ms_ = host.loop_time_() | 1;
   const TtcState state = *this->parent_()->ttc_state;
   if (!ttc_countdown_shown(state, seconds)) {
     ESP_LOGD(TAG, "TTC countdown %us ignored: the state is %s", seconds, LOG_STR_ARG(ttc_state_log_str(state)));
@@ -373,7 +374,7 @@ template<typename Host> void Secplus2Ttc<Host>::ttc_countdown_received_(uint16_t
   if (state != TtcState::TTC_ENABLED_COUNTING) {
     // Counting starts and the opener checks next, even inside the relay window of our query (400 ms
     // after a hold release): end the window. No state query here; it would look like the relay
-    this->ttc_query_sent_ms_ = this->host_()->loop_time_() - TTC_RELAYED_QUERY_MS;
+    this->ttc_query_sent_ms_ = host.loop_time_() - TTC_RELAYED_QUERY_MS;
     // The opener's Counting report can be lost in line noise, and the answer needs Counting
     this->parent_()->received(TtcState::TTC_ENABLED_COUNTING);
     this->schedule_counting_check_();
