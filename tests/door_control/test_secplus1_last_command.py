@@ -368,7 +368,7 @@ def test_beam_blocked_during_a_correction_leaves_the_door_stopped(
     assert opener.presses == 3, sp1.trace(opener.mark)
 
 
-@pytest.mark.parametrize("blocked_after", [20, 300, 600])
+@pytest.mark.parametrize("blocked_after", [20, 300, 500])
 def test_beam_blocked_while_a_repeated_close_goes_out_leaves_the_door_stopped(
     sp1: Door, blocked_after: int
 ) -> None:
