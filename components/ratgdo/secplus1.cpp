@@ -83,9 +83,7 @@ void Secplus1::transmit_byte_(uint32_t value) {
 #endif
   this->uart_.write(value);
   this->last_tx_ = millis();
-  uint8_t byte_val = static_cast<uint8_t>(value);
-  char hex[format_hex_pretty_size(1)];
-  ESP_LOGD(TAG, "Sent byte: [%s]", format_hex_pretty_to(hex, &byte_val, 1));
+  ESP_LOGD(TAG, "Sent byte: [%02X]", static_cast<uint8_t>(value));
 }
 
 }  // namespace esphome::ratgdo::secplus1

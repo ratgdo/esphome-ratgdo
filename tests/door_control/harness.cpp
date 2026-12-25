@@ -262,14 +262,14 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
 
   // Each byte queued is an event, then it goes to the real queue
   void enqueue_transmit_(secplus1::CommandType cmd) {
-    event("tx %s", secplus1::CommandType_to_string(cmd));
+    event("tx %s", LOG_STR_ARG(secplus1::CommandType_to_string(cmd)));
     Transmit::enqueue_transmit_(cmd);
   }
   void enqueue_transmit_(secplus1::CommandType cmd, uint32_t time) {
     if (time == g_now) {
-      event("tx %s", secplus1::CommandType_to_string(cmd));
+      event("tx %s", LOG_STR_ARG(secplus1::CommandType_to_string(cmd)));
     } else {
-      event("tx %s in %u", secplus1::CommandType_to_string(cmd), time - g_now);
+      event("tx %s in %u", LOG_STR_ARG(secplus1::CommandType_to_string(cmd)), time - g_now);
     }
     Transmit::enqueue_transmit_(cmd, time);
   }
@@ -354,8 +354,8 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
     if (this->line_busy) {
       return false;
     }
-    event("tx %s nibble=%u byte1=%u byte2=%u code=%u", secplus2::CommandType_to_string(p.type()), p.nibble(), p.byte1,
-          p.byte2, static_cast<unsigned>(code));
+    event("tx %s nibble=%u byte1=%u byte2=%u code=%u", LOG_STR_ARG(secplus2::CommandType_to_string(p.type())),
+          p.nibble(), p.byte1, p.byte2, static_cast<unsigned>(code));
     return true;
   }
   uint32_t rolling_code_() const { return this->rolling_code_counter_; }
@@ -445,7 +445,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
         return;
       }
       this->last_state_event = s;
-      event("state %s", DoorState_to_string(s));
+      event("state %s", LOG_STR_ARG(DoorState_to_string(s)));
       // A subscriber that sends a Stop as the state is published, once
       if (static_cast<int>(s) == this->stop_on_state) {
         this->stop_on_state = -1;
@@ -453,7 +453,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
       }
     });
     this->obstruction_state.subscribe(
-        [](ObstructionState s) { event("obstruction %s", ObstructionState_to_string(s)); });
+        [](ObstructionState s) { event("obstruction %s", LOG_STR_ARG(ObstructionState_to_string(s))); });
 #ifdef PROTOCOL_SECPLUSV2
     // Seconds as published: -1 for unknown
     auto seconds_or_minus_one = [](uint16_t s) { return s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s); };
@@ -686,28 +686,28 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
 
   // The other states a Security+ 2.0 STATUS packet carries
   using DoorControl<FakeHost>::received;
-  void received(LightState s) { event("received light %s", LightState_to_string(s)); }
-  void received(LockState s) { event("received lock %s", LockState_to_string(s)); }
+  void received(LightState s) { event("received light %s", LOG_STR_ARG(LightState_to_string(s))); }
+  void received(LockState s) { event("received lock %s", LOG_STR_ARG(LockState_to_string(s))); }
   // A "received" event as well, before DoorControl handles it
   void received(ObstructionState s) {
-    event("received obstruction %s", ObstructionState_to_string(s));
+    event("received obstruction %s", LOG_STR_ARG(ObstructionState_to_string(s)));
     DoorControl<FakeHost>::received(s);
   }
   void received(ButtonState s) {
-    event("received button %s", ButtonState_to_string(s));
+    event("received button %s", LOG_STR_ARG(ButtonState_to_string(s)));
     this->button_state = s;
   }
-  void received(MotionState s) { event("received motion %s", MotionState_to_string(s)); }
+  void received(MotionState s) { event("received motion %s", LOG_STR_ARG(MotionState_to_string(s))); }
 #ifdef PROTOCOL_SECPLUSV2
   bool received(LearnState s) {
-    event("received learn %s", LearnState_to_string(s));
+    event("received learn %s", LOG_STR_ARG(LearnState_to_string(s)));
     const bool changed = *this->learn_state != s;
     this->learn_state = s;
     return changed;
   }
-  void received(LightAction a) { event("received light action %s", LightAction_to_string(a)); }
+  void received(LightAction a) { event("received light action %s", LOG_STR_ARG(LightAction_to_string(a))); }
   void received(MotorState s) {
-    event("received motor %s", MotorState_to_string(s));
+    event("received motor %s", LOG_STR_ARG(MotorState_to_string(s)));
     this->motor_state = s;
   }
   // As RATGDOComponent stores them
@@ -752,7 +752,7 @@ void FakeProtocol::door_action(DoorAction action) {
   const size_t before = g_events.size();
   Door::door_action(action);
   if (g_events.find(" pin tx 1\n", before) != std::string::npos) {
-    event("action %s", DoorAction_to_string(action));
+    event("action %s", LOG_STR_ARG(DoorAction_to_string(action)));
   }
 }
 #elif defined(PROTOCOL_SECPLUSV2)
@@ -761,7 +761,7 @@ void FakeProtocol::door_action(DoorAction action) {
   // when no obstruction sensor is detected, except for a move to a position (door_press_due())
   const bool toggles = action == DoorAction::CLOSE && !this->ratgdo_->flags_.obstruction_sensor_detected &&
                        !this->ratgdo_->flags_.move_to_position;
-  event("action %s", DoorAction_to_string(toggles ? DoorAction::TOGGLE : action));
+  event("action %s", LOG_STR_ARG(DoorAction_to_string(toggles ? DoorAction::TOGGLE : action)));
   Door::door_action(action);
 }
 #endif
@@ -964,7 +964,7 @@ const char *dc_enum_name(const char *type, int value) {
   using namespace esphome::ratgdo;
 #define DC_ENUM_NAME(T) \
   if (std::strcmp(type, #T) == 0) { \
-    return T##_to_string(static_cast<T>(value)); \
+    return LOG_STR_ARG(T##_to_string(static_cast<T>(value))); \
   }
   DC_ENUM_NAME(DoorState)
   DC_ENUM_NAME(DoorActionDelayed)
@@ -1056,7 +1056,7 @@ int dc_obstruction_check(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, int 
   return h->obstruction_check(pulses, elapsed_ms, awake, esphome::millis(), [line_high]() { return line_high != 0; });
 }
 // The obstruction state shown
-const char *dc_obstruction(FakeHost *h) { return ObstructionState_to_string(*h->obstruction_state); }
+const char *dc_obstruction(FakeHost *h) { return LOG_STR_ARG(ObstructionState_to_string(*h->obstruction_state)); }
 
 #ifndef PROTOCOL_DRYCONTACT
 // A byte the UART received, waiting to be read
@@ -1269,8 +1269,8 @@ int dc_cq_cancel_door(FakeHost *h) { return static_cast<int>(h->queue.cancel_doo
 int dc_cq_size() { return esphome::ratgdo::secplus2::CommandQueue::SIZE; }
 void dc_cq_pop(FakeHost *h) { h->queue.pop_next(); }
 static void cq_event_(const esphome::ratgdo::secplus2::Command &q) {
-  esphome::event("cq %s nibble=%u byte1=%u byte2=%u", esphome::ratgdo::secplus2::CommandType_to_string(q.type()),
-                 q.nibble(), q.byte1, q.byte2);
+  esphome::event("cq %s nibble=%u byte1=%u byte2=%u",
+                 LOG_STR_ARG(esphome::ratgdo::secplus2::CommandType_to_string(q.type())), q.nibble(), q.byte1, q.byte2);
 }
 // One "cq" event per entry in sending order: the door command, then the others
 void dc_cq_dump(FakeHost *h) {

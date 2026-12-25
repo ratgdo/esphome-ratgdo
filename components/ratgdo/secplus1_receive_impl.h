@@ -29,18 +29,17 @@ template<typename Host> optional<RxCommand> Secplus1Receive<Host>::read_command_
       continue;
 #endif
 
-    char hex[format_hex_pretty_size(1)];
     if (ser_byte < FIRST_COMMAND_BYTE || ser_byte > LAST_COMMAND_BYTE) {
       if (this->rx_first_byte_ != 0) {
         return this->end_rx_packet_(ser_byte);
       }
-      ESP_LOG1(TAG, "Ignoring byte [%s]", format_hex_pretty_to(hex, &ser_byte, 1));
+      ESP_LOG1(TAG, "Ignoring byte [%02X]", ser_byte);
       continue;
     }
 
     // A command byte always starts a packet, even in the middle of another
     if (this->rx_first_byte_ != 0) {
-      ESP_LOG1(TAG, "Discard incomplete packet: [%s ...]", format_hex_pretty_to(hex, &this->rx_first_byte_, 1));
+      ESP_LOG1(TAG, "Discard incomplete packet: [%02X ...]", this->rx_first_byte_);
     }
     this->rx_first_byte_ = ser_byte;
     if (is_one_byte_packet(ser_byte)) {
@@ -50,8 +49,7 @@ template<typename Host> optional<RxCommand> Secplus1Receive<Host>::read_command_
 
   if (this->rx_first_byte_ != 0 && millis() - this->last_rx_ > PARTIAL_PACKET_TIMEOUT_MS) {
     // discard the partial packet so we can read the following packet correctly
-    char hex[format_hex_pretty_size(1)];
-    ESP_LOGW(TAG, "Discard incomplete packet: [%s ...]", format_hex_pretty_to(hex, &this->rx_first_byte_, 1));
+    ESP_LOGW(TAG, "Discard incomplete packet: [%02X ...]", this->rx_first_byte_);
     this->rx_first_byte_ = 0;
   }
 

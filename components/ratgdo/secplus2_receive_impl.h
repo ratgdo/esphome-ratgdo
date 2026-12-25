@@ -35,8 +35,7 @@ template<typename Host> optional<Command> Secplus2Receive<Host>::read_command_()
     if (in_packet) {
       this->rx_packet_[this->rx_byte_count_++] = ser_byte;
     } else if (ser_byte != SYNC_BYTES[0] && ser_byte != SYNC_BYTES[1] && ser_byte != SYNC_BYTES[2]) {
-      char hex[format_hex_pretty_size(1)];
-      ESP_LOG1(TAG, "Ignoring byte (0): %s", format_hex_pretty_to(hex, &ser_byte, 1));
+      ESP_LOG1(TAG, "Ignoring byte (0): %02X", ser_byte);
       this->wait_for_sync_();
       continue;
     }

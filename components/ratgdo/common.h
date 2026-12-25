@@ -12,6 +12,9 @@ enum LogLevel : uint8_t {
   LOG_LEVEL_VERBOSE_DISTANCE = 2,
 };
 
+// Logs a state the opener reported, "<what> state=<state>"
+void log_state(const LogString *what, const LogString *state);
+
 // Runtime diagnostic log level; intentionally not persisted so devices reset to Normal on reboot.
 extern LogLevel log_level;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 

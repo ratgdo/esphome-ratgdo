@@ -30,7 +30,7 @@ CommandQueue::WhenQueued CommandQueue::when_queued(const Command &cmd) {
   }
 }
 
-static void log_removed(ENUM_STR_RET name) { ESP_LOGD(TAG, "Removing queued %s", LOG_STR_ARG(name)); }
+static void log_removed(const LogString *name) { ESP_LOGD(TAG, "Removing queued %s", LOG_STR_ARG(name)); }
 
 DoorAction CommandQueue::cancel_door() {
   if (this->has_door()) {
