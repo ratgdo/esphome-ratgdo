@@ -53,30 +53,6 @@ static_assert(DoorProtocolContract<ProtocolImpl, RATGDOComponent>,
               "The protocol's door class must provide every DoorControl hook (door_protocol.h)");
 }  // namespace esphome::ratgdo
 
-// Which observables have a subscriber — set by Python codegen via cg.add_define().
-// Missing defines are a build error to catch codegen issues early.
-#ifndef RATGDO_DOOR_STATE_OBSERVED
-#error "RATGDO_DOOR_STATE_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_DOOR_ACTION_DELAYED_OBSERVED
-#error "RATGDO_DOOR_ACTION_DELAYED_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_DISTANCE_OBSERVED
-#error "RATGDO_DISTANCE_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_PAIRED_REMOTES_OBSERVED
-#error "RATGDO_PAIRED_REMOTES_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_PAIRED_KEYPADS_OBSERVED
-#error "RATGDO_PAIRED_KEYPADS_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_PAIRED_WALL_CONTROLS_OBSERVED
-#error "RATGDO_PAIRED_WALL_CONTROLS_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_PAIRED_ACCESSORIES_OBSERVED
-#error "RATGDO_PAIRED_ACCESSORIES_OBSERVED must be defined by codegen"
-#endif
-
 namespace esphome::uart {
 class UARTComponent;
 }
