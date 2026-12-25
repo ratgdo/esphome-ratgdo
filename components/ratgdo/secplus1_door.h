@@ -183,8 +183,7 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE obstruction_checked(Door &door, uint32_t now) {
     // Its age wraps in 16 bits after 65 s; checked every OBSTRUCTION_CHECK_PERIOD, long before
     auto &protocol = door.protocol_;
-    if (protocol.flags_.obstruction_opener &&
-        static_cast<uint16_t>(now - protocol.obstruction_opener_ms_) >= OPENER_FRESH_MS) {
+    if (protocol.flags_.obstruction_opener && short_age(now, protocol.obstruction_opener_ms_) >= OPENER_FRESH_MS) {
       protocol.drop_opener_obstruction();
     }
   }
@@ -341,9 +340,8 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   RATGDOComponent *ratgdo_;  // first: the closer to the start, the shorter the code that reads it
   ButtonPresses light_presses_{};
   ButtonPresses lock_presses_{};
-  // In 16 bits: an age wraps after 65 s, and is looked at several times before that
   uint16_t wall_panel_emulation_start_{0};
-  uint16_t last_status_query_{0};
+  uint16_t last_status_query_{0};  // after a silent 0x37 panel, the wrap makes one query up to 10 s late
   QueuedPress door_press_{QueuedPress::NONE};
   DoorAction press_for_{DoorAction::UNKNOWN};         // the command of the last press, queued or sent
   DoorAction waiting_{DoorAction::UNKNOWN};           // the command wait_for_answer_() holds back
