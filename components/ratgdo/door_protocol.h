@@ -96,6 +96,9 @@ concept DoorProtocolContract =
       { T::correct_direction(door, in_motion) } -> std::same_as<void>;
       // The door stopped with a Close waiting behind the STOP: true when the protocol sent the Close
       { T::close_after_stop(door) } -> std::same_as<bool>;
+      // The closing delay of a Close ended: true to drop it, since the door closes or has closed and the press
+      // would stop, turn or open it. False where the protocol sees to that itself
+      { T::drops_delayed_close(door) } -> std::same_as<bool>;
       // The encoder count changed (by steps), before DoorEncoder takes the step in
       { T::encoder_step(door, steps) } -> std::same_as<void>;
       // A Toggle, a command refused (door_command_blocked()) or a wall button press, with an action

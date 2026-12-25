@@ -39,6 +39,7 @@ struct Probe {
   static void direction_intended(auto &, int8_t) {}
   static void correction_dir_set(auto &, DoorPending) {}
   static bool close_after_stop(auto &) { return false; }
+  static bool drops_delayed_close(auto &) { return false; }
   static void encoder_step(auto &, int16_t) {}
   static bool toggle_pending(auto &) { return false; }
   static bool correction_goes_way(auto &, DoorPending, DoorAction) { return false; }
@@ -98,6 +99,7 @@ REJECTS_MISSING(turn_after_unanswered_stop);
 REJECTS_MISSING(direction_intended);
 REJECTS_MISSING(correction_dir_set);
 REJECTS_MISSING(close_after_stop);
+REJECTS_MISSING(drops_delayed_close);
 REJECTS_MISSING(encoder_step);
 REJECTS_MISSING(toggle_pending);
 REJECTS_MISSING(correction_goes_way);
@@ -157,6 +159,9 @@ REJECTS(
 REJECTS(
     CloseAfterStopWrongResult, "close_after_stop() must return bool",
     static int close_after_stop(auto &) { return 0; });
+REJECTS(
+    DropsDelayedCloseNotBool, "drops_delayed_close() must return bool",
+    static int drops_delayed_close(auto &) { return 0; });
 REJECTS(
     EncoderStepWrongResult, "encoder_step() must return void",
     static bool encoder_step(auto &, int16_t) { return false; });
@@ -262,6 +267,9 @@ REJECTS(CorrectionDirSetMutableRef, "correction_dir_set() must take its DoorPend
 REJECTS(
     CloseAfterStopExtraArg, "close_after_stop() must take only the door",
     static bool close_after_stop(auto &, DoorState) { return false; });
+REJECTS(
+    DropsDelayedCloseExtraArg, "drops_delayed_close() must take only the door",
+    static bool drops_delayed_close(auto &, DoorState) { return false; });
 REJECTS(EncoderStepWrongArgs, "encoder_step() must take (Door&, int16_t)", static void encoder_step(auto &){});
 REJECTS(EncoderStepMutableRef, "encoder_step() must take the steps by value or const reference",
         static void encoder_step(auto &, int16_t &){});
@@ -337,6 +345,9 @@ REJECTS(DirectionIntendedNotStatic, "direction_intended() must be static", void 
 REJECTS(CorrectionDirSetNotStatic, "correction_dir_set() must be static",
         void correction_dir_set(auto &, DoorPending){});
 REJECTS(CloseAfterStopNotStatic, "close_after_stop() must be static", bool close_after_stop(auto &) { return false; });
+REJECTS(
+    DropsDelayedCloseNotStatic, "drops_delayed_close() must be static",
+    bool drops_delayed_close(auto &) { return false; });
 REJECTS(EncoderStepNotStatic, "encoder_step() must be static", void encoder_step(auto &, int16_t){});
 REJECTS(
     CorrectionGoesWayNotStatic, "correction_goes_way() must be static",
