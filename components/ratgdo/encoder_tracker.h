@@ -253,8 +253,7 @@ class EncoderTracker {
   bool reversed() const { return this->reverse_; }
   void set_reversed(bool reversed) { this->reverse_ = reversed; }
 
-  // The saved count waits for its one check at boot. take_first_update() tells so once
-  void set_first_update() { this->first_update_ = true; }
+  // The saved count waits for its one check at boot: true the first time
   bool take_first_update() {
     const bool first = this->first_update_;
     this->first_update_ = false;
@@ -345,7 +344,7 @@ class EncoderTracker {
   uint8_t reverse_ : 1 {0};  // the count goes down as the door opens
   uint8_t min_cal_ : 1 {0};
   uint8_t max_cal_ : 1 {0};
-  uint8_t first_update_ : 1 {0};  // the saved count is not checked yet
+  uint8_t first_update_ : 1 {1};  // the saved count is not checked yet
   uint8_t position_stop_pending_ : 1 {0};
 #ifdef PROTOCOL_SECPLUSV2
   uint8_t dir_known_ : 1 {0};  // reverse_ learned from a move, now or before the boot

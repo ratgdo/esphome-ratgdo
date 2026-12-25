@@ -56,9 +56,9 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   void on_encoder_update(int16_t raw);
   void check_encoder_stopped();
   void recalculate_encoder_state();
-  // After boot, where the encoder is the only source of the door's state: shows the saved count and the
-  // state it gives, so it returns true
-  bool encoder_sync();
+  // After boot, where the encoder is the only source of the door's state (dry contact): shows the saved count
+  // and the state it gives
+  void encoder_sync();
   // For the generated code, with a manually operated binary sensor
   void set_manually_operated_publisher(void (*fn)(ManuallyOperatedState));
   // The saved calibration (RATGDOEncoderSettings), loaded at boot. On Security+ 2.0, with both
@@ -128,8 +128,6 @@ inline constexpr bool ENCODER_FITTED = false;
 // may not end in _
 template<typename Host> class DoorEncoder : public DoorHost<Host> {
  public:
-  constexpr bool encoder_sync() const { return false; }
-
  protected:
   constexpr void encoder_setup_() const {}
   constexpr void encoder_loop_() const {}

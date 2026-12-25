@@ -40,7 +40,6 @@ ENUM(DoorActionDelayed, uint8_t, (NO, 0), (YES, 1))
 
 /// Enum for all states a the light can be in.
 ENUM(LightState, uint8_t, (OFF, 0), (ON, 1), (UNKNOWN, 2))
-LightState light_state_toggle(LightState state);
 
 /// Enum for all states a the lock can be in.
 ENUM(LockState, uint8_t, (UNLOCKED, 0), (LOCKED, 1), (UNKNOWN, 2))

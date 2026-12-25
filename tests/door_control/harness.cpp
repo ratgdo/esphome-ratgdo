@@ -244,11 +244,7 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
   using Door::handle_command_;
 
   FakeUart uart_;
-  void print_rx_packet_(const secplus1::RxPacket &) const {}
-  optional<secplus1::RxCommand> decode_packet_(const secplus1::RxPacket &packet) const {
-    packet_event(packet);
-    return secplus1::RxCommand{secplus1::to_CommandType(packet[0], secplus1::CommandType::UNKNOWN), packet[1]};
-  }
+  void print_rx_packet_(const secplus1::RxPacket &packet) const { packet_event(packet); }
 
   // Read or set by the tests
   using Door::flags_;
@@ -484,7 +480,6 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
 #endif
 #ifdef RATGDO_USE_ENCODER
     this->encoder_sensor_ = &this->sensor_;
-    this->encoder_.set_first_update();
 #endif
   }
 
@@ -881,7 +876,9 @@ void de_stop_called_off(FakeHost *h) { h->stop_called_off_(); }
 int de_move_starting(FakeHost *h) { return h->move_starting_(); }
 void de_show_arrived(FakeHost *h) { h->show_arrived_(); }
 // The encoder's part of DryContact::sync()
-int de_sync(FakeHost *h) { return h->encoder_sync(); }
+#ifdef RATGDO_USE_ENCODER
+void de_sync(FakeHost *h) { h->encoder_sync(); }
+#endif
 // The hub's setup() and loop()
 void de_setup(FakeHost *h) { h->encoder_setup_(); }
 void de_loop(FakeHost *h) { h->encoder_loop_(); }
@@ -1481,7 +1478,6 @@ int et_take_stop_sent(EncoderTracker *t) { return t->take_stop_sent(); }
 void et_position_stop_sent(EncoderTracker *t) { t->position_stop_sent(); }
 void et_position_stop_called_off(EncoderTracker *t) { t->position_stop_called_off(); }
 int et_take_position_stop(EncoderTracker *t) { return t->take_position_stop(); }
-void et_set_first_update(EncoderTracker *t) { t->set_first_update(); }
 int et_take_first_update(EncoderTracker *t) { return t->take_first_update(); }
 #ifdef PROTOCOL_DRYCONTACT
 void et_intend(EncoderTracker *t, int dir) { t->intend(static_cast<int8_t>(dir)); }

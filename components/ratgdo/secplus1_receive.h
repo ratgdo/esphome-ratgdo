@@ -23,7 +23,7 @@ template<typename Host> class Secplus1Receive {
  protected:
   optional<RxCommand> read_command_();
   // second_byte completes the packet: decodes it, ready for the next one
-  optional<RxCommand> end_rx_packet_(uint8_t second_byte);
+  RxCommand end_rx_packet_(uint8_t second_byte);
   // For a command byte (FIRST_COMMAND_BYTE or above): these come with no second byte; it is stored as 0
   static bool is_one_byte_packet(uint8_t byte) {
     return byte == static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS_0x37) ||
