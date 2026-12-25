@@ -83,10 +83,6 @@ void RATGDONumber::update_state(float value) {
 void RATGDONumber::control(float value) {
   switch (this->number_type_) {
 #ifndef PROTOCOL_DRYCONTACT
-    case RATGDO_CLIENT_ID:
-      value = normalize_client_id(value);
-      this->parent_->set_client_id(static_cast<uint32_t>(value));
-      break;
     case RATGDO_ROLLING_CODE_COUNTER:
       this->parent_->set_rolling_code_counter(static_cast<uint32_t>(value));
       break;
@@ -100,6 +96,12 @@ void RATGDONumber::control(float value) {
 #ifdef RATGDO_USE_CLOSING_DELAY
     case RATGDO_CLOSING_DELAY:
       this->parent_->set_closing_delay(value);
+      break;
+#endif
+#ifndef PROTOCOL_DRYCONTACT
+    case RATGDO_CLIENT_ID:
+      value = normalize_client_id(value);
+      this->parent_->set_client_id(static_cast<uint32_t>(value));
       break;
 #endif
 #ifdef RATGDO_USE_DISTANCE_SENSOR
