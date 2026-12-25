@@ -24,4 +24,4 @@ def test_the_build_flag(tmp_path: Path, options: str, flag: str) -> None:
 
 
 def test_another_protocol_is_refused(refused: Callable[[str], str]) -> None:
-    assert "protocol" in refused(HUB_YAML + "  protocol: secplusv3\n")
+    assert "Unknown value 'secplusv3'" in refused(HUB_YAML + "  protocol: secplusv3\n")
