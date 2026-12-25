@@ -207,6 +207,18 @@ def test_closed_report_before_the_press_takes_effect_keeps_fast_polling(
     assert sp1.door_moving
 
 
+def test_report_that_calls_off_the_waiting_press_ends_fast_polling(sp1: Door) -> None:
+    """Behind a 0x37 panel one report both changes and confirms the state. The door went down for an
+    Open, and is stopped from the wall while the press to correct it waits: that press is called off
+    before the report is taken as confirmed, so the door reads at rest."""
+    sp1.panel_0x37().status(0x04).status(0x00).open().run(100)
+    m = sp1.mark()
+    assert sp1.status(0x04).toggles(m) == 1, sp1.trace(m)
+    sp1.status(0x00)
+    assert not sp1.door_moving, sp1.trace(m)
+    assert sp1.run(5000).presses(m) == 0, sp1.trace(m)
+
+
 def test_a_waiting_lock_press_does_not_hold_a_door_press(sp1: Door) -> None:
     sp1.other_status()
     m = sp1.mark()
