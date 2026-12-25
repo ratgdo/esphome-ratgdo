@@ -15,12 +15,6 @@
 
 namespace esphome::ratgdo::dry_contact {
 
-template<typename Host> void DryContactDoor<Host>::set_limit_(DoorState end, bool reached) {
-  ESP_LOGD(TAG, "Set %s limit to %d", LOG_STR_ARG(end == DoorState::OPEN ? LOG_STR("open") : LOG_STR("close")),
-           reached);
-  limit_read(*this->parent_(), end, reached);
-}
-
 template<typename Host> void DryContactDoor<Host>::read_wall_button(uint32_t now) {
   // ratgdo's own press shorts the same line; ignore it through the release gap
   if (this->pressed_ != DoorAction::UNKNOWN) {

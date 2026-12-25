@@ -128,7 +128,7 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   // the door has not left its end
   inline void ESPHOME_ALWAYS_INLINE arm_position_stop_(uint32_t after_ms, uint8_t waits);
   // Drops what waits behind a STOP, a move's timer and the direction to correct to
-  inline void ESPHOME_ALWAYS_INLINE drop_move_();
+  void drop_move_();
   // Calls off what ratgdo had planned and sends nothing
   void call_off_planned_();
   // The protocol cannot send a door command now (door_command_blocked()): the newest command still
@@ -161,8 +161,13 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   DoorAction close_action_();
 #ifdef RATGDO_USE_CLOSING_DELAY
   bool cancel_delayed_action_();
+  // Sends a press, after the closing delay if it closes or may close the door. closes: it is a Close, also as
+  // its TOGGLE fallback, and may be dropped as the delay ends
+  void send_or_hold_back_(DoorAction action, bool closes);
 #else
-  bool cancel_delayed_action_() { return false; }  // nothing is ever held back
+  // nothing is ever held back
+  bool cancel_delayed_action_() { return false; }
+  void send_or_hold_back_(DoorAction action, bool) { this->host_()->protocol_.door_action(action); }
 #endif
   bool moving_(DoorState state);
   // How long a full move that way takes, in seconds; 0 for unknown
