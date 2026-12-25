@@ -31,7 +31,6 @@ from esphome.core import CORE, core_data_accessor
 from esphome.coroutine import CoroPriority, coroutine_with_priority
 import esphome.final_validate as fv
 from esphome.types import ConfigType
-import voluptuous as vol
 
 # ratgdo.h includes binary_sensor.h
 AUTO_LOAD = ["binary_sensor"]
@@ -154,11 +153,7 @@ VEHICLE_SENSOR_TYPES = {"vehicle_detected", "vehicle_arriving", "vehicle_leaving
 
 def has_vehicle_sensors() -> bool:
     """Whether a ratgdo vehicle binary sensor is configured, so vehicle_arriving exists."""
-    return any(
-        conf.get(CONF_PLATFORM) == DOMAIN
-        and conf.get(CONF_TYPE) in VEHICLE_SENSOR_TYPES
-        for conf in CORE.config.get("binary_sensor", [])
-    )
+    return not VEHICLE_SENSOR_TYPES.isdisjoint(configured_types("binary_sensor"))
 
 
 def validate_unique(kind: str, value: str, message: str) -> None:
@@ -189,6 +184,16 @@ def unique_type_validator(
             entity_type,
             f"Only one {label} of type '{entity_type}' is allowed",
         )
+        return config
+
+    return validator
+
+
+def single_entity_validator(platform: str) -> Callable[[ConfigType], ConfigType]:
+    """Return a validator that allows only one ratgdo entity on a platform without types."""
+
+    def validator(config: ConfigType) -> ConfigType:
+        validate_unique(platform, DOMAIN, f"Only one RATGDO {platform} is allowed")
         return config
 
     return validator
@@ -306,7 +311,6 @@ CONF_ON_SYNC_FAILED = "on_sync_failed"
 PROTOCOL_SECPLUSV1 = "secplusv1"
 PROTOCOL_SECPLUSV2 = "secplusv2"
 PROTOCOL_DRYCONTACT = "drycontact"
-SUPPORTED_PROTOCOLS = [PROTOCOL_SECPLUSV1, PROTOCOL_SECPLUSV2, PROTOCOL_DRYCONTACT]
 
 _PROTOCOL_SOURCE_FILES = {
     PROTOCOL_SECPLUSV1: ("secplus1.cpp",),
@@ -345,7 +349,6 @@ def configured_types(domain: str) -> set[str]:
 
 CONF_DRY_CONTACT_OPEN_SENSOR = "dry_contact_open_sensor"
 CONF_DRY_CONTACT_CLOSE_SENSOR = "dry_contact_close_sensor"
-CONF_DRY_CONTACT_SENSOR_GROUP = "dry_contact_sensor_group"
 CONF_ENCODER_PIN_A = "encoder_pin_a"
 CONF_ENCODER_PIN_B = "encoder_pin_b"
 CONF_ENCODER = "encoder"  # the ratgdo sensor type
@@ -564,14 +567,12 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ON_SYNC_FAILED): automation.validate_automation(
                 single=True
             ),
-            cv.Optional(CONF_PROTOCOL, default=PROTOCOL_SECPLUSV2): cv.All(
-                vol.In(SUPPORTED_PROTOCOLS)
+            cv.Optional(CONF_PROTOCOL, default=PROTOCOL_SECPLUSV2): cv.one_of(
+                *_PROTOCOL_SOURCE_FILES
             ),
             cv.Optional(
                 CONF_EMULATE_WALL_PANEL, default=EMULATE_AUTO
             ): validate_emulate_wall_panel,
-            # cv.Inclusive(CONF_DRY_CONTACT_OPEN_SENSOR,CONF_DRY_CONTACT_SENSOR_GROUP): cv.use_id(binary_sensor.BinarySensor),
-            # cv.Inclusive(CONF_DRY_CONTACT_CLOSE_SENSOR,CONF_DRY_CONTACT_SENSOR_GROUP): cv.use_id(binary_sensor.BinarySensor),
             cv.Optional(CONF_DRY_CONTACT_OPEN_SENSOR): cv.use_id(
                 binary_sensor.BinarySensor
             ),
@@ -712,17 +713,13 @@ async def to_code(config):
         # The Security+ 2.0 preamble holds TX at the break level
         uart.request_tx_break()
 
-    if config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV1:
-        cg.add_build_flag("-DPROTOCOL_SECPLUSV1")
-    elif config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV2:
-        cg.add_build_flag("-DPROTOCOL_SECPLUSV2")
+    cg.add_build_flag(f"-DPROTOCOL_{config[CONF_PROTOCOL].upper()}")
+    if config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV2:
         # The auto close time select's times, for ttc_limit_option_seconds()
         cg.add_define(
             "RATGDO_TTC_LIMIT_MINUTES", cg.ArrayInitializer(*TTC_LIMIT_MINUTES)
         )
         cg.add_define("RATGDO_TTC_LIMIT_OPTION_COUNT", len(TTC_LIMIT_MINUTES))
-    elif config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
-        cg.add_build_flag("-DPROTOCOL_DRYCONTACT")
 
     if define := EMULATE_DEFINES.get(config[CONF_EMULATE_WALL_PANEL]):
         cg.add_define(define)

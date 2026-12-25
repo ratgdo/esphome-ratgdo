@@ -11,8 +11,8 @@ from .. import (
     add_entity_dump,
     ratgdo_ns,
     register_ratgdo_child,
+    single_entity_validator,
     validate_hub_is_secplus,
-    validate_unique,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -24,12 +24,6 @@ publish_light_state = ratgdo_ns.publish_light_state
 LIGHT_PUBLISHER = ObservingPublisher(
     "light", ratgdo_ns.enum("LightState", is_class=True), observable="light_state"
 )
-
-
-def validate_single_light(config: ConfigType) -> ConfigType:
-    """Validate that only one RATGDO light is configured."""
-    validate_unique("light", "ratgdo_light", "Only one RATGDO light is allowed")
-    return config
 
 
 CONFIG_SCHEMA = cv.All(
@@ -44,7 +38,7 @@ CONFIG_SCHEMA = cv.All(
             ),
         }
     ),
-    validate_single_light,
+    single_entity_validator("light"),
 )
 
 
