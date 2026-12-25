@@ -354,6 +354,13 @@ template<typename Host> typename DoorControl<Host>::CalledOff DoorControl<Host>:
 }
 
 #ifdef RATGDO_USE_CLOSING_DELAY
+// The door closes or has closed as the closing delay of a Close ends. A move to a position would stop it
+// at the wrong place, as its time runs from the press
+template<typename Host> bool DoorControl<Host>::drops_delayed_close_() {
+  return (this->host_()->flags_.move_to_position && closing_or_closed(*this->host_()->door_state)) ||
+         protocol_t<Host>::drops_delayed_close(*this->host_());
+}
+
 // A Stop, Open, Toggle or position move during the closing delay calls off the close or toggle
 // the delay holds back; true when there was one
 template<typename Host> bool DoorControl<Host>::cancel_delayed_action_() {
@@ -371,6 +378,30 @@ template<typename Host> bool DoorControl<Host>::cancel_delayed_action_() {
   return true;
 }
 #endif
+
+template<typename Host> void DoorControl<Host>::send_or_hold_back_(DoorAction action, [[maybe_unused]] bool closes) {
+#ifdef RATGDO_USE_CLOSING_DELAY
+  const bool may_close = closes || (action == DoorAction::TOGGLE && *this->host_()->door_state != DoorState::CLOSED);
+  if (*this->host_()->closing_delay > 0 && may_close) {
+    this->host_()->door_action_delayed = DoorActionDelayed::YES;
+    this->host_()->set_timeout(TIMEOUT_DOOR_ACTION, *this->host_()->closing_delay * 1000, [this, action, closes] {
+      if (closes && this->drops_delayed_close_()) {
+        ESP_LOGD(TAG, "Door closed or closing by itself");
+        if (*this->host_()->door_state == DoorState::CLOSED) {
+          this->cancel_delayed_action_();  // a move up that has just started keeps its STOP, as in door_close()
+        } else {
+          this->call_off_planned_();
+        }
+        return;
+      }
+      this->host_()->door_action_delayed = DoorActionDelayed::NO;
+      this->host_()->protocol_.door_action(action);
+    });
+    return;
+  }
+#endif
+  this->host_()->protocol_.door_action(action);
+}
 
 template<typename Host> void DoorControl<Host>::door_open() {
   if (this->command_blocked_(DoorAction::OPEN)) {
@@ -456,11 +487,7 @@ template<typename Host> void DoorControl<Host>::door_close() {
 // A protocol that picks a Close's TOGGLE fallback as it goes out (Security+ 2.0, door_press_due())
 // is given the CLOSE
 template<typename Host> void DoorControl<Host>::send_close_() {
-  if constexpr (protocol_t<Host>::CLOSE_FALLBACK_AS_SENT) {
-    this->door_action(DoorAction::CLOSE);
-  } else {
-    this->door_action(this->close_action_());
-  }
+  this->send_or_hold_back_(protocol_t<Host>::CLOSE_FALLBACK_AS_SENT ? DoorAction::CLOSE : this->close_action_(), true);
 }
 
 template<typename Host> void DoorControl<Host>::cancel_status_read_() {
@@ -575,19 +602,7 @@ template<typename Host> void DoorControl<Host>::door_toggle() {
 }
 
 template<typename Host> void DoorControl<Host>::door_action(DoorAction action) {
-#ifdef RATGDO_USE_CLOSING_DELAY
-  if (*this->host_()->closing_delay > 0 &&
-      (action == DoorAction::CLOSE ||
-       (action == DoorAction::TOGGLE && *this->host_()->door_state != DoorState::CLOSED))) {
-    this->host_()->door_action_delayed = DoorActionDelayed::YES;
-    this->host_()->set_timeout(TIMEOUT_DOOR_ACTION, *this->host_()->closing_delay * 1000, [this, action] {
-      this->host_()->door_action_delayed = DoorActionDelayed::NO;
-      this->host_()->protocol_.door_action(action);
-    });
-    return;
-  }
-#endif
-  this->host_()->protocol_.door_action(action);
+  this->send_or_hold_back_(action, action == DoorAction::CLOSE);
 }
 
 // The door state, or the direction of a press not yet answered: a Stop right after an Open stops it

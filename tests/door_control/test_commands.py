@@ -10,9 +10,7 @@ from collections.abc import Callable
 
 import pytest
 
-from .door import BEAM_SENSOR_OR_NONE, Door, known_bug
-
-HELD_CLOSE_SENT = "A held back Close is pressed on a door that closes or has closed"
+from .door import BEAM_SENSOR_OR_NONE, Door
 
 
 def test_open_from_closed_sends_open(dc: Door) -> None:
@@ -168,7 +166,6 @@ def close_held_back(d: Door) -> int:
     return m
 
 
-@known_bug(HELD_CLOSE_SENT)
 def test_held_back_close_is_dropped_once_the_door_closed(dc_delay: Door) -> None:
     """Closed from a remote during the delay: a press would open the door again."""
     m = close_held_back(dc_delay)
@@ -176,7 +173,6 @@ def test_held_back_close_is_dropped_once_the_door_closed(dc_delay: Door) -> None
     assert dc_delay.actions(m) == [], dc_delay.trace(m)
 
 
-@known_bug(HELD_CLOSE_SENT)
 @BEAM_SENSOR_OR_NONE
 def test_held_back_close_is_dropped_while_the_door_closes(
     dc_delay: Door, fit: Callable[[Door], Door]
@@ -187,7 +183,6 @@ def test_held_back_close_is_dropped_while_the_door_closes(
     assert dc_delay.actions(m) == [], dc_delay.trace(m)
 
 
-@known_bug(HELD_CLOSE_SENT)
 def test_held_back_close_is_dropped_as_the_door_starts_to_close(dc_delay: Door) -> None:
     """The delay ends between the second step and the third, before the door reads CLOSING."""
     m = close_held_back(dc_delay)
@@ -221,7 +216,6 @@ def test_held_back_close_goes_out_after_a_missed_press_and_a_wobble(
     assert dc_delay.actions(m) == ["TOGGLE", "TOGGLE"], dc_delay.trace(m)
 
 
-@known_bug(HELD_CLOSE_SENT)
 def test_dropped_close_does_not_turn_the_door_back_down(dc_delay: Door) -> None:
     """The door that closed from a remote is opened again: not the wrong way for a Close that never
     went out."""
@@ -230,7 +224,6 @@ def test_dropped_close_does_not_turn_the_door_back_down(dc_delay: Door) -> None:
     assert dc_delay.actions(m) == [], dc_delay.trace(m)
 
 
-@known_bug(HELD_CLOSE_SENT)
 def test_held_back_move_down_is_dropped_while_the_door_closes(dc_delay: Door) -> None:
     """With the STOP it planned: the door goes on to the closed end."""
     dc_delay.durations(10, 10).calibrated(opened=20, at=20).closing_delay(5)
@@ -239,7 +232,6 @@ def test_held_back_move_down_is_dropped_while_the_door_closes(dc_delay: Door) ->
     assert dc_delay.actions(m) == [], dc_delay.trace(m)
 
 
-@known_bug(HELD_CLOSE_SENT)
 def test_held_back_close_after_a_stop_is_dropped_while_the_door_closes(
     dc_delay: Door,
 ) -> None:
@@ -281,7 +273,6 @@ def test_held_back_close_at_closed_leaves_the_stop_of_a_move_up_that_just_starte
     assert dc_delay.actions(m) == ["OPEN", "STOP"], dc_delay.trace(m)
 
 
-@known_bug(HELD_CLOSE_SENT)
 def test_held_back_secplus1_move_down_is_dropped_while_the_door_closes(
     sp1_delay: Door,
 ) -> None:
@@ -293,7 +284,6 @@ def test_held_back_secplus1_move_down_is_dropped_while_the_door_closes(
     assert sp1_delay.transmits(m) == [], sp1_delay.trace(m)
 
 
-@known_bug(HELD_CLOSE_SENT)
 def test_held_back_secplus2_move_down_is_dropped_while_the_door_closes(
     sp2_delay: Door,
 ) -> None:

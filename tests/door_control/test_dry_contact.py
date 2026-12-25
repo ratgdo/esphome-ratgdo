@@ -16,11 +16,8 @@ from .door import (
     PRESS_RELEASE_MS,
     WRONG_WAY_MAX_MS,
     Door,
-    known_bug,
     opener_presses,
 )
-
-HELD_CLOSE_SENT = "A held back Close is pressed on a door that closes or has closed"
 
 
 def pulses(d: Door, mark: int = 0) -> list[str]:
@@ -522,7 +519,6 @@ def to_half(d: Door) -> Door:
     return d.position(0.5)
 
 
-@known_bug(HELD_CLOSE_SENT)
 def test_held_back_close_is_dropped_once_the_door_closed(dry_delay: Door) -> None:
     """A press would open the door again."""
     m = held_back(dry_delay)
@@ -530,7 +526,6 @@ def test_held_back_close_is_dropped_once_the_door_closed(dry_delay: Door) -> Non
     assert dry_delay.actions(m) == [], dry_delay.trace(m)
 
 
-@known_bug(HELD_CLOSE_SENT)
 @BEAM_SENSOR_OR_NONE
 def test_held_back_close_is_dropped_while_the_door_closes(
     dry_delay: Door, fit: Callable[[Door], Door]
@@ -541,14 +536,12 @@ def test_held_back_close_is_dropped_while_the_door_closes(
     assert dry_delay.actions(m) == [], dry_delay.trace(m)
 
 
-@known_bug(HELD_CLOSE_SENT)
 def test_stop_still_works_after_a_held_back_close_was_dropped(dry_delay: Door) -> None:
     m = held_back(dry_delay)
     dry_delay.wait(6000).stop().wait(1000)
     assert dry_delay.actions(m) == ["STOP"], dry_delay.trace(m)
 
 
-@known_bug(HELD_CLOSE_SENT)
 def test_held_back_move_down_is_dropped_while_the_door_closes(dry_delay: Door) -> None:
     """With the STOP it planned: the door goes on to the closed limit."""
     m = held_back(dry_delay, to_half)
@@ -556,7 +549,6 @@ def test_held_back_move_down_is_dropped_while_the_door_closes(dry_delay: Door) -
     assert dry_delay.actions(m) == [], dry_delay.trace(m)
 
 
-@known_bug("A held back move to a position the closed door drops stops the next Open")
 def test_held_back_move_down_the_closed_door_dropped_leaves_no_stop(
     dry_delay: Door,
 ) -> None:
@@ -577,7 +569,6 @@ def test_held_back_close_goes_out_on_a_close_output_while_the_door_closes(
     assert dry_delay.state == "CLOSING", dry_delay.trace(m)
 
 
-@known_bug(HELD_CLOSE_SENT)
 def test_held_back_move_down_is_dropped_on_a_close_output_while_the_door_closes(
     dry_delay: Door,
 ) -> None:
