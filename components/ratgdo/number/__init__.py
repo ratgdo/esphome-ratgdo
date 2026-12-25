@@ -9,6 +9,7 @@ from .. import (
     add_entity_dump,
     ratgdo_ns,
     register_ratgdo_child,
+    type_label,
     type_requirements,
     unique_type_validator,
 )
@@ -94,8 +95,7 @@ async def to_code(config):
     await cg.register_component(var, config)
     cg.add(var.set_number_type(config[CONF_TYPE]))
     hub = await register_ratgdo_child(var, config)
-    label = config[CONF_TYPE].replace("_", " ").title()
-    add_entity_dump(hub, number.number_ns.log_number, label, var)
+    add_entity_dump(hub, number.number_ns.log_number, type_label(config), var)
     if (publisher := PUBLISHERS.get(config[CONF_TYPE])) is not None:
         publisher.add(hub, parent_ref(var).update_state(publisher.param("value")))
 

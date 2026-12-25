@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import HUB_YAML, defines, generate_cpp
+from .conftest import HUB_YAML, defines, dump_call, generate_cpp
 
 LIGHT_YAML = """
 light:
@@ -23,8 +23,7 @@ light:
             id="publishes",
         ),
         pytest.param(
-            'log_entity_header(esphome__arg_log_tag, "  ", LOG_STR_LITERAL("RATGDO Light"), ::garage_light);',
-            id="dumps",
+            dump_call("log_entity_header", "Light", "garage_light"), id="dumps"
         ),
     ],
 )
