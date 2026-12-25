@@ -1,5 +1,3 @@
-from typing import NamedTuple
-
 from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import sensor
@@ -38,38 +36,27 @@ RATGDODistanceSensor = ratgdo_ns.class_(
 ttc_seconds_float = ratgdo_ns.ttc_seconds_float
 
 
-class _Type(NamedTuple):
-    label: str  # the dump_config name
-    value_type: cg.MockObj  # the hub value's C++ type
-    observable: str  # its name in OPTIONAL_OBSERVABLES
+def _count(value: str, value_type: cg.MockObj = cg.uint8) -> ObservingPublisher:
+    return ObservingPublisher(value, value_type, "value")
 
 
-# The sensor types published from a hub value, all from reports only Security+ 2.0 has; distance and
-# encoder keep a component of their own
+# The sensor types published from a hub value, all from reports only Security+ 2.0 has: the publisher
+# and the dump_config name. Distance and encoder keep a component of their own
 TYPES = {
-    "openings": _Type("Openings", cg.uint16, "openings"),
-    "paired_devices_total": _Type("Paired Devices", cg.uint8, "paired_total"),
-    "paired_devices_remotes": _Type("Paired Remotes", cg.uint8, "paired_remotes"),
-    "paired_devices_keypads": _Type("Paired Keypads", cg.uint8, "paired_keypads"),
-    "paired_devices_wall_controls": _Type(
-        "Paired Wall Controls", cg.uint8, "paired_wall_controls"
+    "openings": (_count("openings", cg.uint16), "Openings"),
+    "paired_devices_total": (_count("paired_total"), "Paired Devices"),
+    "paired_devices_remotes": (_count("paired_remotes"), "Paired Remotes"),
+    "paired_devices_keypads": (_count("paired_keypads"), "Paired Keypads"),
+    "paired_devices_wall_controls": (
+        _count("paired_wall_controls"),
+        "Paired Wall Controls",
     ),
-    "paired_devices_accessories": _Type(
-        "Paired Accessories", cg.uint8, "paired_accessories"
-    ),
-    CONF_TTC_LIMIT: _Type("TTC Limit", cg.uint16, "ttc_limit"),
+    "paired_devices_accessories": (_count("paired_accessories"), "Paired Accessories"),
+    # Shared with the auto close time select
+    CONF_TTC_LIMIT: (TTC_LIMIT_PUBLISHER, "TTC Limit"),
 }
-
-# One generated function per published type, subscribed through the hub's set_<observable>_publisher();
-# the limit's is shared with the auto close time select
-PUBLISHERS = {
-    key: ObservingPublisher(sensor_type.observable, sensor_type.value_type, "value")
-    for key, sensor_type in TYPES.items()
-    if key != CONF_TTC_LIMIT
-}
-PUBLISHERS[CONF_TTC_LIMIT] = TTC_LIMIT_PUBLISHER
 # The distance sensor keeps its class (it reads the vl53l4cx in setup()) and is fed the same way
-PUBLISHERS[CONF_DISTANCE] = ObservingPublisher(CONF_DISTANCE, cg.int16, "value")
+DISTANCE_PUBLISHER = _count(CONF_DISTANCE, cg.int16)
 
 
 VL53L4CXSensor = cg.esphome_ns.namespace("vl53l4cx").class_("VL53L4CXSensor")
@@ -129,11 +116,12 @@ async def to_code(config):
         var = await sensor.new_sensor(config, source)
         await cg.register_component(var, config)
         hub = await register_ratgdo_child(var, config)
+        publisher = DISTANCE_PUBLISHER
     else:
+        publisher, name = TYPES[sensor_type]
         var = await sensor.new_sensor(config)
         hub = await cg.get_variable(config[CONF_RATGDO_ID])
-        add_entity_dump(hub, sensor.sensor_ns.log_sensor, TYPES[sensor_type].label, var)
-    publisher = PUBLISHERS[sensor_type]
+        add_entity_dump(hub, sensor.sensor_ns.log_sensor, name, var)
     value = publisher.param("value")
     if sensor_type == CONF_TTC_LIMIT:
         value = ttc_seconds_float(value)
