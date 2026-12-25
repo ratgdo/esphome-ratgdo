@@ -859,7 +859,7 @@ def test_the_status_query_is_timed_from_when_a_waiting_close_goes_out(
 
 
 def test_security_plus_1_arms_no_status_query(sp1: Door) -> None:
-    """query_status() sends nothing on 1.0, so a move that never ends arms none."""
+    """Only Security+ 2.0 reads the status when a move's end is not reported."""
     sp1.received("OPEN").durations(10, 10)
     m = sp1.mark()
     sp1.close().received("CLOSING").wait(60_000)
@@ -1115,7 +1115,7 @@ def test_a_stop_calls_off_the_read_at_the_moves_end(sp2: Door) -> None:
     sp2.durations(10, 10).received("CLOSED").received("OPENING").wait(3000)
     m = sp2.mark()
     sp2.received("STOPPED").wait(60000)
-    assert "query_state" not in [e.text for e in sp2.since(m, "timer")], sp2.trace(m)
+    assert sp2.timer_runs("query_state", m) == [], sp2.trace(m)
 
 
 def test_a_wall_close_from_open_moves_the_read_an_open_armed(sp2: Door) -> None:
@@ -1123,8 +1123,7 @@ def test_a_wall_close_from_open_moves_the_read_an_open_armed(sp2: Door) -> None:
     sp2.durations(10, 10).received("OPEN").open().wait(500)
     m, t0 = sp2.mark(), sp2.now
     sp2.received("CLOSING").wait(60000)
-    reads = [e.t - t0 for e in sp2.since(m, "timer") if e.text == "query_state"]
-    assert reads == [12000], sp2.trace(m)
+    assert sp2.timer_runs("query_state", m, t0) == [12000], sp2.trace(m)
 
 
 def test_a_wall_close_from_closed_arms_the_read_after_a_stop(sp2: Door) -> None:
@@ -1133,8 +1132,7 @@ def test_a_wall_close_from_closed_arms_the_read_after_a_stop(sp2: Door) -> None:
     sp2.received("STOPPED").received("CLOSED")
     m, t0 = sp2.mark(), sp2.now
     sp2.received("CLOSING").wait(60000)
-    reads = [e.t - t0 for e in sp2.since(m, "timer") if e.text == "query_state"]
-    assert reads == [12000], sp2.trace(m)
+    assert sp2.timer_runs("query_state", m, t0) == [12000], sp2.trace(m)
 
 
 def test_wall_started_move_that_reports_its_end_sends_no_query(sp2: Door) -> None:

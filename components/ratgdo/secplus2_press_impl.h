@@ -39,7 +39,7 @@ void Secplus2Door<Host>::door_press_sent(Door &door, DoorAction action, uint32_t
   // CLOSED (closed_mark_shown()). Sooner after a STOP for a closing door: an Open behind it may go out
   // as a TOGGLE (door_press_due())
   door.protocol_.read_status_in_(press.stops_close() ? CONFIRM_STOP_MS : CONFIRM_STATE_MS);
-  const bool to_position = door.flags_.move_to_position;
+  const bool to_position = door.flags_.move_to_position;  // door_sent_() clears it
   door.door_sent_(action);
   const bool opens = action == DoorAction::OPEN;
   if (to_position || (!opens && action != DoorAction::CLOSE)) {
@@ -47,15 +47,15 @@ void Secplus2Door<Host>::door_press_sent(Door &door, DoorAction action, uint32_t
   }
   const DoorState end = opens ? DoorState::OPEN : DoorState::CLOSED;
   // With no duration learned there is no deadline: a long first move is not cut short (#194)
-  const float after_s = *door.door_state == end ? AT_END_STATUS_READ_S : door.duration_(opens);
-  if (after_s > 0) {
-    read_status_unless_at(door, end, after_s);
-  }
+  read_status_unless_at(door, end, *door.door_state == end ? AT_END_STATUS_READ_S : door.duration_(opens));
 }
 
 template<typename Host>
 template<typename Door>
 void Secplus2Door<Host>::read_status_unless_at(Door &door, DoorState end, float after_s) {
+  if (after_s <= 0) {
+    return;  // no duration learned
+  }
   door.flags_.status_read_armed = true;
   door.set_timeout(TIMEOUT_DOOR_QUERY_STATE, (after_s + END_REPORT_WAIT_S) * 1000, [&door, end]() {
     door.flags_.status_read_armed = false;
@@ -76,13 +76,12 @@ void Secplus2Door<Host>::door_state_changing(Door &door, DoorState state, uint32
   }
   const DoorState from = *door.door_state;
   if (!state_moving(state) || state_moving(from)) {
-    return;  // a reversal keeps the read its move armed
+    return;  // at an end no read is armed, and a reversal keeps the one its move armed
   }
   const bool opens = state == DoorState::OPENING;
-  const float duration = door.duration_(opens);
   // #298: a close from CLOSED keeps the read its CLOSE armed
-  if (duration != 0 && (opens || from != DoorState::CLOSED || !door.flags_.status_read_armed)) {
-    read_status_unless_at(door, opens ? DoorState::OPEN : DoorState::CLOSED, duration);
+  if (opens || from != DoorState::CLOSED || !door.flags_.status_read_armed) {
+    read_status_unless_at(door, opens ? DoorState::OPEN : DoorState::CLOSED, door.duration_(opens));
   }
 }
 

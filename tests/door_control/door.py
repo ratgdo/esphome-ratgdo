@@ -1090,6 +1090,10 @@ class Door:
     def logs(self, needle: str, mark: int = 0) -> list[Event]:
         return [e for e in self.since(mark, "log") if needle in e.text]
 
+    def timer_runs(self, name: str, mark: int = 0, start: int = 0) -> list[int]:
+        """When the named timer ran (ms after start)."""
+        return [e.t - start for e in self.since(mark, "timer") if e.text == name]
+
     def obstructions(self, mark: int = 0) -> list[str]:
         """Each obstruction state shown, in order."""
         return [e.text for e in self.since(mark, "obstruction")]
