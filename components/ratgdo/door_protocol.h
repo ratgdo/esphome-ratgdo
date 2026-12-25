@@ -114,10 +114,6 @@ concept DoorProtocolContract =
       // (Secplus2Door::door_press_due()); otherwise close_action_() picks it before it is sent
       requires std::same_as<decltype(T::CLOSE_FALLBACK_AS_SENT), const bool>;
       typename std::bool_constant<T::CLOSE_FALLBACK_AS_SENT>;
-      // The protocol calls door_sent_() for each press as it goes out (Security+ 1.0 also with pressed
-      // false, for a command that takes none); otherwise DoorControl takes a press as sent once queued
-      requires std::same_as<decltype(T::REPORTS_PRESS_SENT), const bool>;
-      typename std::bool_constant<T::REPORTS_PRESS_SENT>;
       // The wait behind a STOP starts when the STOP goes out (door_sent_()), and at its end a report at
       // rest from before it counts, unless a later press is unanswered. Otherwise it starts when
       // DoorControl queues what waits
@@ -135,11 +131,6 @@ concept DoorProtocolContract =
       // the wait behind a STOP takes the door as stopped
       requires std::same_as<decltype(T::REPORTS_STOPS), const bool>;
       typename std::bool_constant<T::REPORTS_STOPS>;
-
-      // How the hooks depend on each other:
-      // The wait behind a STOP is armed as the STOP goes out, by the protocol as it reports the press
-      // sent: a protocol that waits from the send must report the presses it sends
-      requires !T::STOP_WAIT_FROM_SEND || T::REPORTS_PRESS_SENT;
     };
 
 }  // namespace esphome::ratgdo

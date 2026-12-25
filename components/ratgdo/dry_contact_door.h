@@ -88,8 +88,6 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // With a close output
   bool closes_without_sensors() { return this->has_output_for(DoorAction::CLOSE); }
   static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-  // In door_press_out(): a press can wait for the one before it
-  static constexpr bool REPORTS_PRESS_SENT = true;
   static constexpr bool STOP_WAIT_FROM_SEND = false;
   // The STOP pulse has settled by then
   static constexpr uint32_t STOP_ANSWER_WAIT_MS = 2000;
