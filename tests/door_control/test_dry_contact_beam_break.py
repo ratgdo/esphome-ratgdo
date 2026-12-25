@@ -28,9 +28,9 @@ def dc(dc: Door, request: pytest.FixtureRequest) -> Door:
     return dc.reverse_counting() if request.param else dc
 
 
-def learn(d: Door, rate: int = RATE, checks: int = BLOCK) -> None:
+def learn(d: Door, rate: int = RATE, checks: int = BLOCK, elapsed_ms: int = 50) -> None:
     for _ in range(checks):
-        assert not d.beam_break(rate)
+        assert not d.beam_break(rate, elapsed_ms=elapsed_ms)
 
 
 def closing(d: Door) -> Door:
@@ -214,16 +214,14 @@ def test_parts_of_a_pulse_count_in_the_rate(
 ) -> None:
     """16 pulses in 51 ms are 15.69 per check, so the threshold is 12.69."""
     closing(dry)
-    for _ in range(BLOCK):
-        assert not dry.beam_break(16, elapsed_ms=51)
+    learn(dry, rate=16, elapsed_ms=51)
     assert dry.beam_break(15, elapsed_ms=elapsed_ms) == low
 
 
 def test_a_rate_below_the_margin_leaves_no_beam_break(dry: Door) -> None:
-    """4 pulses in each check of 150 ms: 1.3 per check, less than the 3 a beam break is below it."""
+    """4 pulses per 150 ms are 1.3 per check, below the margin of 3: no check can be a beam break."""
     closing(dry)
-    for _ in range(BLOCK):
-        assert not dry.beam_break(4, elapsed_ms=150)
+    learn(dry, rate=4, elapsed_ms=150)
     assert not dry.beam_break(1)
 
 
@@ -984,15 +982,12 @@ def test_twenty_slow_checks_out_of_thirty_are_learned(dry: Door) -> None:
     assert checks(dry, [10] * 19) == [True] * 18 + [False]
 
 
-def test_the_log_shows_a_slower_sensors_rate_with_one_decimal(dry: Door) -> None:
-    """15 pulses in 60 ms are 12.5 per check."""
+def test_the_log_shows_a_slower_sensors_rate(dry: Door) -> None:
     closing(dry)
     learn(dry)
     m = dry.mark()
-    assert all(dry.beam_break(15, elapsed_ms=60) for _ in range(19))
-    assert not dry.beam_break(15, elapsed_ms=60)
-    dry.wait(50)
-    assert dry.logs("slower than learned, 12.5 per check", m), dry.trace(m)
+    assert checks(dry, [12] * 20) == [True] * 19 + [False]
+    assert dry.logs("slower than learned, 12 per check", m), dry.trace(m)
 
 
 def test_a_beam_break_long_ago_does_not_count_toward_a_slower_sensor(dry: Door) -> None:

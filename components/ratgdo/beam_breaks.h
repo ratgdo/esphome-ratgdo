@@ -10,7 +10,7 @@ namespace esphome::ratgdo::dry_contact {
 // Beam breaks on the obstruction pin, for an opener that reports nothing: whether a check of
 // obstruction_loop() is one, and whether a break lasted long enough that the opener reversed the door.
 //
-// The rate: while the door is closing, a check more than MARGIN pulses below the rate learned for the
+// The rate: while the door is closing, a check more than MARGIN below the rate learned for the
 // sensor is a beam break. Someone walking through still leaves a few pulses, so the check for no pulses
 // misses it, while the opener reverses the door. The rate is the average of each block of AVERAGE_CHECKS
 // clear checks, so at rest and while opening it follows a sensor that slows down. It is kept while the
@@ -59,8 +59,8 @@ class BeamBreaks {
   }
 
  private:
-  // Rates are whole numbers of 1/256 pulse per check period
-  static constexpr uint32_t PULSE = 256;
+  // Rates, their sums and MARGIN are in 1/256 pulse per check period
+  static constexpr uint32_t PULSE = 256;         // one pulse in that unit
   static constexpr uint32_t MARGIN = 3 * PULSE;  // below the learned rate
   // Beam break checks, about 1 s of them, after which the sensor is taken to pulse slower
   static constexpr uint8_t SLOWER_CHECKS = 20;

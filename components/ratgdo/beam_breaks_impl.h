@@ -25,7 +25,7 @@ inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, bool awake, 
     this->clear_low_run_();
     return false;
   }
-  // The product fits in 32 bits up to 335,000 pulses, far more than the interrupt can count between two
+  // The product fits in 32 bits up to 335,000 pulses, far more than a sensor gives between two
   // checks. The sum of a block then fits too: elapsed_ms is at least a check period
   const uint32_t rate = pulses * (OBSTRUCTION_CHECK_PERIOD * PULSE) / elapsed_ms;
   if (!held && !closing) {
@@ -44,9 +44,9 @@ inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, bool awake, 
 }
 
 inline uint32_t BeamBreaks::blocked_ms_in_(uint32_t pulses, uint32_t elapsed_ms) const {
-  const uint32_t rate = this->rate_ / PULSE;  // whole pulses: a few ms a check too short
+  const uint32_t whole_pulses = this->rate_ / PULSE;  // rounded down: a few ms a check too short
   // With no rate learned yet only a check without a pulse counts: the product is 0 or at least elapsed_ms
-  const uint32_t seen_ms = rate != 0 ? pulses * OBSTRUCTION_CHECK_PERIOD / rate : pulses * elapsed_ms;
+  const uint32_t seen_ms = whole_pulses != 0 ? pulses * OBSTRUCTION_CHECK_PERIOD / whole_pulses : pulses * elapsed_ms;
   return seen_ms < elapsed_ms ? elapsed_ms - seen_ms : 0;
 }
 
@@ -64,7 +64,12 @@ inline bool BeamBreaks::check_low_(uint32_t rate, bool held) {
   if (!held) {
     this->low_sum_ += rate;
     this->low_checks_++;
-    if (__builtin_popcount(this->low_history_) < SLOWER_CHECKS) {
+    // Counted here: on ESP8266 __builtin_popcount() is a library function in IRAM
+    uint8_t lows = 0;
+    for (uint32_t history = this->low_history_; history != 0; history &= history - 1) {
+      lows++;
+    }
+    if (lows < SLOWER_CHECKS) {
       return true;
     }
     // Low for longer than anyone takes to walk through the beam: the sensor pulses slower than the
@@ -73,8 +78,7 @@ inline bool BeamBreaks::check_low_(uint32_t rate, bool held) {
     if (slower >= OBSTRUCTION_PULSES_LOWER_LIMIT * PULSE + MARGIN) {
       this->clear_low_run_();
       this->set_rate_(slower);
-      ESP_LOGD(TAG, "Obstruction sensor pulses slower than learned, %" PRIu32 ".%" PRIu32 " per check", slower / PULSE,
-               slower % PULSE * 10 / PULSE);
+      ESP_LOGD(TAG, "Obstruction sensor pulses slower than learned, %" PRIu32 " per check", slower / PULSE);
       return false;
     }
   }
