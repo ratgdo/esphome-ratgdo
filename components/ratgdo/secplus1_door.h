@@ -239,6 +239,14 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   ObstructionState obstruction_shown_() const;
   // Once the pin is detected, show obstruction_shown_()
   void publish_obstruction_sources_();
+  // Stores the state asked for, unless the state is unknown. True if that takes a new press in the transmit queue
+  template<typename T> static bool ask_button(ButtonPresses &presses, T &state, T asked) {
+    if (state == asked || state == T::UNKNOWN) {
+      return false;
+    }
+    state = asked;
+    return presses.ask();
+  }
   // One more press for action, for the last command or the next step of its sequence
   void toggle_door_(DoorAction action);
   // The door press goes out

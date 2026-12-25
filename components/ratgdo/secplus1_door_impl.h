@@ -194,12 +194,7 @@ template<typename Host> void Secplus1Door<Host>::door_action(DoorAction action) 
 template<typename Host> void Secplus1Door<Host>::set_light(bool on) {
   const LightState asked = on ? LightState::ON : LightState::OFF;
   ESP_LOG1(TAG, "Light action: %s", LOG_STR_ARG(LightState_to_string(asked)));
-  LightState &state = this->light_state_;
-  if (state != (on ? LightState::OFF : LightState::ON)) {
-    return;
-  }
-  state = asked;
-  if (this->light_presses_.ask()) {
+  if (ask_button(this->light_presses_, this->light_state_, asked)) {
     // Not ahead of the previous press's releases: two presses back to back read as one held press
     const uint32_t now = millis();
     this->host_()->enqueue_transmit_(CommandType::TOGGLE_LIGHT_PRESS,
@@ -210,12 +205,7 @@ template<typename Host> void Secplus1Door<Host>::set_light(bool on) {
 template<typename Host> void Secplus1Door<Host>::set_lock(bool locked) {
   const LockState asked = locked ? LockState::LOCKED : LockState::UNLOCKED;
   ESP_LOG1(TAG, "Lock action: %s", LOG_STR_ARG(LockState_to_string(asked)));
-  LockState &state = this->lock_state_;
-  if (state != (locked ? LockState::UNLOCKED : LockState::LOCKED)) {
-    return;
-  }
-  state = asked;
-  if (this->lock_presses_.ask()) {
+  if (ask_button(this->lock_presses_, this->lock_state_, asked)) {
     // settle_front_() keeps it behind the last press's release
     this->host_()->enqueue_transmit_(CommandType::TOGGLE_LOCK_PRESS);
   }
