@@ -24,10 +24,8 @@ template<typename Door> void SecplusEncoderHooks<true>::door_state_changing(Door
     door.encoder_.set_reversed(!door.encoder_.reversed());
     ESP_LOGI(TAG, "Auto-calibrated encoder direction: reverse_encoder=%d", door.encoder_.reversed());
 
-    if (door.encoder_door_state_ == DoorState::OPENING) {
-      door.encoder_door_state_ = DoorState::CLOSING;
-    } else if (door.encoder_door_state_ == DoorState::CLOSING) {
-      door.encoder_door_state_ = DoorState::OPENING;
+    if (state_moving(door.encoder_door_state_)) {
+      door.encoder_door_state_ = way_for(door.encoder_door_state_ == DoorState::CLOSING);
     }
   }
   decltype(door.protocol_)::encoder_direction_learned(door, wrong_way);

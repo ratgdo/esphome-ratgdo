@@ -240,7 +240,7 @@ template<typename Host> void Secplus1Door<Host>::door_press_sent_() {
   DoorState direction = from == DoorState::OPENING ? DoorState::STOPPED : DoorState::UNKNOWN;
   if (state_at_rest(from)) {
     this->moved_down_ = from == DoorState::OPEN || (from == DoorState::STOPPED && !this->moved_down_);
-    direction = this->moved_down_ ? DoorState::CLOSING : DoorState::OPENING;
+    direction = way_for(!this->moved_down_);
   }
   this->press_out_.sent(direction, false, this->maybe_door_state_, millis());
   if (this->next_ != nullptr) {
@@ -361,7 +361,7 @@ inline void ESPHOME_ALWAYS_INLINE Secplus1Door<Host>::position_move_reported_(Do
     // A STOP would leave it further away, on its way open. One that closes is stopped
     this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
   }
-  if (before == (opens ? DoorState::CLOSING : DoorState::OPENING)) {
+  if (before == way_for(!opens)) {
     if (asked && this->press_out_.before() == before) {
       // ratgdo's press turned the door, which ended the move's timer
       this->time_command_(false);

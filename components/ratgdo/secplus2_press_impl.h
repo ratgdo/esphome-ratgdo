@@ -45,7 +45,7 @@ void Secplus2Door<Host>::door_press_sent(Door &door, DoorAction action, uint32_t
   if (to_position || (!opens && action != DoorAction::CLOSE)) {
     return;
   }
-  const DoorState end = opens ? DoorState::OPEN : DoorState::CLOSED;
+  const DoorState end = end_for(opens);
   // With no duration learned there is no deadline: a long first move is not cut short (#194)
   read_status_unless_at(door, end, *door.door_state == end ? AT_END_STATUS_READ_S : door.duration_(opens));
 }
@@ -84,7 +84,7 @@ void Secplus2Door<Host>::door_state_changing(Door &door, DoorState state, uint32
   const bool opens = state == DoorState::OPENING;
   // #298: a close from CLOSED keeps the read its CLOSE armed
   if (opens || from != DoorState::CLOSED || !door.flags_.status_read_armed) {
-    read_status_unless_at(door, opens ? DoorState::OPEN : DoorState::CLOSED, door.duration_(opens));
+    read_status_unless_at(door, end_for(opens), door.duration_(opens));
   }
 }
 

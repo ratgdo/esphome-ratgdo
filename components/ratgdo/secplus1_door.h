@@ -265,9 +265,8 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // it can only have turned around by itself
   bool went_wrong_way_(DoorAction action, DoorState s) const {
     const bool opens = action == DoorAction::OPEN;
-    const DoorState other_end = opens ? DoorState::CLOSED : DoorState::OPEN;
-    return this->press_out_.before() != other_end &&
-           (s == other_end || s == (opens ? DoorState::CLOSING : DoorState::OPENING));
+    const DoorState other_end = end_for(!opens);
+    return this->press_out_.before() != other_end && (s == other_end || s == way_for(!opens));
   }
   // For on_door_state(): what a press from STOPPED did. A door that goes the other way is stopped,
   // which turns it on some openers, and sent back
