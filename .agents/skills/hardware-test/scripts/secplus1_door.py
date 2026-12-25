@@ -128,8 +128,8 @@ GDO_LINES = re.compile(
 )
 
 
-# Security+ 1.0 presses and releases; 38, 39 and 3A are the queries
-COMMANDS = {f"3{i}" for i in range(8)}
+# Security+ 1.0 presses and releases. 36 is unused, and 37 to 3A are polls: ratgdo never sends 37 itself.
+COMMANDS = {f"3{i}" for i in range(6)}
 
 
 def parse_trigger(at: float | str) -> tuple[str, float | int | str, float]:

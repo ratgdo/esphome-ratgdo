@@ -268,10 +268,14 @@ def test_the_first_difference_is_named(sent, heard, difference):
     assert found.endswith(difference) and bool(found) == bool(difference)
 
 
-def test_unknown_bytes_are_counted_but_do_not_void_the_run(monkeypatch):
+@pytest.mark.parametrize("byte", ["FF", "36", "37"])
+def test_other_bytes_are_counted_but_do_not_void_the_run(monkeypatch, byte):
     opener = FakeOpener()
     press = opener.press
-    opener.press = lambda: (press(), opener.log_cb(log("[I][fake:1]: rx 0xFF at 5 ms")))
+    opener.press = lambda: (
+        press(),
+        opener.log_cb(log(f"[I][fake:1]: rx 0x{byte} at 5 ms")),
+    )
     ratgdo = FakeRatgdo(door=(0.0, "IDLE"))
     lines = run(monkeypatch, "open_from_stopped", opener, ratgdo)
     assert "1 unknown bytes" in lines[-1]
