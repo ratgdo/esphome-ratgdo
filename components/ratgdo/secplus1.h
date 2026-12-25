@@ -56,27 +56,9 @@ class Secplus1 final : public Secplus1Door<Secplus1>,
 
   void transmit_byte_(uint32_t value);
 
-  RATGDOComponent *ratgdo_;
-
-  // 4-byte members
-  uint32_t wall_panel_emulation_start_{0};
-  uint32_t last_rx_{0};
-  uint32_t last_tx_{0};
-  uint32_t last_status_query_{0};
-
-  // Larger structures
-  RatgdoUART uart_;
-
-  // rx parsing state
-  RxPacket rx_packet_;
-
-  // Group all 1-byte members at the end to minimize padding
+  // The 1-byte members first: two fit in the padding after Secplus1Transmit's last member
   LightState light_state_{LightState::UNKNOWN};
   LockState lock_state_{LockState::UNKNOWN};
-#ifdef USE_ESP8266
-  uint8_t echo_byte_{0};   // last sent byte whose echo is dropped, 0 for none
-  uint8_t echo_after_{0};  // unread bytes received before that send, read before the echo
-#endif
   DoorState door_state_{DoorState::UNKNOWN};
   LightState maybe_light_state_{LightState::UNKNOWN};
   LockState maybe_lock_state_{LockState::UNKNOWN};
@@ -85,13 +67,17 @@ class Secplus1 final : public Secplus1Door<Secplus1>,
   struct {
     uint8_t door_moving : 1;
     uint8_t is_0x37_panel : 1;
-    uint8_t rx_reading_msg : 1;
-    uint8_t held : 3;      // presses out whose release is not: Secplus1Transmit::held_bit()
-    uint8_t reserved : 2;  // Reserved for future use
+    uint8_t reserved : 6;  // Reserved for future use
   } flags_{0};
 
-  // The largest member last, so the code reaches the others with short offsets
-  TxQueue pending_tx_;
+  RATGDOComponent *ratgdo_;
+
+  // 4-byte members
+  uint32_t wall_panel_emulation_start_{0};
+  uint32_t last_status_query_{0};
+
+  // Larger structures
+  RatgdoUART uart_;
 };
 
 }  // namespace esphome::ratgdo::secplus1

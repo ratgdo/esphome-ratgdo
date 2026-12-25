@@ -4,8 +4,8 @@
 // RATGDO_SECPLUS1_TRANSMIT_IMPL and includes this once; the guard keeps it out of the main.cpp
 // ESPHome generates, which includes every header in the component. The including file supplies
 // millis() and TAG.
-// Host supplies pending_tx_ (a TxQueue), last_tx_, last_rx_, flags_ (is_0x37_panel, held), emulating(),
-// enqueue_transmit_() (this one, or one that calls it), take_cancelled(), on_send() and send_byte().
+// Host supplies last_rx_, flags_.is_0x37_panel, emulating(), enqueue_transmit_() (this one, or one that
+// calls it), take_cancelled(), on_send() and send_byte().
 
 #ifdef RATGDO_SECPLUS1_TRANSMIT_IMPL
 
@@ -30,16 +30,16 @@ template<typename Host> void Secplus1Transmit<Host>::enqueue_transmit_(CommandTy
 }
 
 template<typename Host> void Secplus1Transmit<Host>::enqueue_transmit_(CommandType cmd, uint32_t time) {
-  if (!this->host_()->pending_tx_.add({cmd, time})) {
+  if (!this->pending_tx_.add({cmd, time})) {
     ESP_LOGW(TAG, "Queue full, dropping 0x%02x", static_cast<uint8_t>(cmd));
   }
 }
 
 template<typename Host> optional<CommandType> Secplus1Transmit<Host>::due_front_() {
-  if (this->host_()->pending_tx_.empty()) {
+  if (this->pending_tx_.empty()) {
     return {};
   }
-  const TxCommand &cmd = this->host_()->pending_tx_.front();
+  const TxCommand &cmd = this->pending_tx_.front();
   if (!due_by(cmd.time, millis())) {
     return {};
   }
@@ -52,11 +52,11 @@ template<typename Host> bool Secplus1Transmit<Host>::do_transmit_if_pending_() {
   if (!cmd) {
     return false;
   }
-  this->host_()->pending_tx_.pop();
+  this->pending_tx_.pop();
   this->host_()->on_send(cmd.value());
   // A press sets it and its release clears it: settle_front_() lets no second press out in between
-  this->host_()->flags_.held ^= held_bit(cmd.value());
-  this->host_()->enqueue_command_pair_(cmd.value());
+  this->held_ ^= held_bit(cmd.value());
+  this->enqueue_command_pair_(cmd.value());
   this->host_()->send_byte(static_cast<uint8_t>(cmd.value()));
   return true;
 }
@@ -90,12 +90,12 @@ template<typename Host> void Secplus1Transmit<Host>::enqueue_command_pair_(Comma
 
 template<typename Host> optional<CommandType> Secplus1Transmit<Host>::settle_front_() {
   // More than one press can be cancelled or have to wait
-  while (auto cmd = this->host_()->due_front_()) {
+  while (auto cmd = this->due_front_()) {
     const bool cancelled = this->host_()->take_cancelled(*cmd);
-    if (!cancelled && (is_release(*cmd) || !(this->host_()->flags_.held & held_bit(*cmd)))) {
+    if (!cancelled && (is_release(*cmd) || !(this->held_ & held_bit(*cmd)))) {
       return cmd;
     }
-    this->host_()->pending_tx_.pop();
+    this->pending_tx_.pop();
     if (!cancelled) {
       this->enqueue_transmit_(*cmd, millis() + PRESS_RETRY_MS);
     }
@@ -106,11 +106,11 @@ template<typename Host> optional<CommandType> Secplus1Transmit<Host>::settle_fro
 template<typename Host> void Secplus1Transmit<Host>::transmit_if_due_() {
   auto tx_cmd = this->settle_front_();
   const uint32_t now = millis();
-  if ((now - this->host_()->last_tx_) > TX_GAP_MS && (now - this->host_()->last_rx_) > RX_QUIET_MS &&
+  if ((now - this->last_tx_) > TX_GAP_MS && (now - this->host_()->last_rx_) > RX_QUIET_MS &&
       tx_cmd &&  // have pending command
       !(this->host_()->flags_.is_0x37_panel && tx_cmd.value() == CommandType::TOGGLE_LOCK_PRESS) &&
       !this->host_()->emulating()) {
-    this->host_()->do_transmit_if_pending_();
+    this->do_transmit_if_pending_();
   }
 }
 

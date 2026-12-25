@@ -255,24 +255,21 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
   struct {
     uint8_t door_moving : 1;
     uint8_t is_0x37_panel : 1;
-    uint8_t rx_reading_msg : 1;
-    uint8_t held : 3;
   } flags_{};
   FakeUart uart_;
-  secplus1::RxPacket rx_packet_{};
-#ifdef ECHO_HANDLING
-  uint8_t echo_byte_{0};
-  uint8_t echo_after_{0};
-#endif
   void print_rx_packet_(const secplus1::RxPacket &) const {}
   optional<secplus1::RxCommand> decode_packet_(const secplus1::RxPacket &packet) const {
     packet_event(packet);
     return secplus1::RxCommand{secplus1::to_CommandType(packet[0], secplus1::CommandType::UNKNOWN), packet[1]};
   }
 
-  uint32_t last_rx_{0};
-  uint32_t last_tx_{0};
-  secplus1::TxQueue pending_tx_;
+  // Set by the tests
+  using secplus1::Secplus1Receive<FakeProtocol>::last_rx_;
+  using secplus1::Secplus1Transmit<FakeProtocol>::last_tx_;
+#ifdef ECHO_HANDLING
+  using secplus1::Secplus1Receive<FakeProtocol>::echo_byte_;
+  using secplus1::Secplus1Receive<FakeProtocol>::echo_after_;
+#endif
 
   // A byte written to the bus
   void transmit_byte_(uint32_t value) {
