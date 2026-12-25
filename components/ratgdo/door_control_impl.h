@@ -401,14 +401,10 @@ template<typename Host> void DoorControl<Host>::door_close() {
     return;
   }
 
-  if (this->moving_(state)) {
-    // have to stop door first, otherwise close command is ignored
+  // The door has to stop first, or it ignores the Close. A STOP can also be on its way while the door
+  // still reads at rest (a correction caught early)
+  if (this->moving_(state) || this->host_()->door_pending_ != DoorPending::NONE) {
     this->stop_then_(DoorPending::CLOSE);
-    return;
-  }
-  if (this->host_()->door_pending_ != DoorPending::NONE) {
-    // A STOP is on its way while the door still reads at rest (a correction caught early)
-    this->set_pending_(DoorPending::CLOSE);
     return;
   }
 
