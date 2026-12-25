@@ -1,5 +1,4 @@
 from collections.abc import Callable
-from dataclasses import dataclass, field
 import logging
 from pathlib import Path
 
@@ -45,14 +44,8 @@ ratgdo_ns = cg.esphome_ns.namespace("ratgdo")
 RATGDO = ratgdo_ns.class_("RATGDOComponent", cg.Component)
 
 
-@dataclass
-class RATGDOData:
-    """Per-run state: the observed values."""
-
-    observed: set[str] = field(default_factory=set)
-
-
-_get_data = core_data_accessor(DOMAIN, RATGDOData)
+# The names of the hub values with a subscriber, for one run of ESPHome
+_observed = core_data_accessor(DOMAIN, set[str])
 
 
 # Security+ 2.0: the opener's auto close time, a sensor and a select type
@@ -110,7 +103,7 @@ class ObservingPublisher(cg.HubFunction):
 
     def add(self, hub: cg.MockObj, item: cg.Expression | cg.Statement) -> None:
         super().add(hub, item)
-        _get_data().observed.add(self._observable)
+        _observed().add(self._observable)
 
 
 # The cover and the vehicle sensors. It runs for a new door position too, which the cover reads from the hub
@@ -162,9 +155,9 @@ def single_entity_validator(platform: str) -> Callable[[ConfigType], ConfigType]
 @coroutine_with_priority(CoroPriority.FINAL)
 async def _emit_subscriber_defines():
     """Emit which observables have a subscriber, once all children registered."""
-    data = _get_data()
+    observed = _observed()
     for name in OPTIONAL_OBSERVABLES:
-        cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", int(name in data.observed))
+        cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", int(name in observed))
 
 
 CONF_OUTPUT_GDO = "output_gdo_pin"

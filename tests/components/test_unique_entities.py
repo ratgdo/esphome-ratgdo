@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from pathlib import Path
 
+from esphome.core import CORE
 import pytest
 
 from .conftest import HUB_YAML, generate_cpp
@@ -63,3 +64,17 @@ def test_a_second_light_or_lock_is_refused(
   - {{platform: ratgdo, name: Second}}
 """)
     assert f"Only one RATGDO {platform} is allowed" in output
+
+
+def test_a_config_can_be_validated_again(tmp_path: Path) -> None:
+    """ESPHome's dashboard validates many times in one process; nothing of the first run may count
+    as a second entity (https://github.com/ratgdo/esphome-ratgdo/issues/625)."""
+    yaml = f"""{HUB_YAML}
+light:
+  - {{platform: ratgdo, name: Light}}
+sensor:
+  - {{platform: ratgdo, type: openings, name: Openings}}
+"""
+    generate_cpp(tmp_path, yaml)
+    CORE.reset()
+    generate_cpp(tmp_path, yaml)
