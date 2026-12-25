@@ -298,7 +298,8 @@ class RATGDOComponent : public Component,
 
   // The protocol the build selected, then pointers (4-byte aligned)
   Protocol protocol_;
-  // Kept here alone: the protocols and their drivers get or read them from the hub
+  // The only copy: the protocols and UART drivers get the pins from here; only the ESP32 driver keeps the TX
+  // pin's number
   InternalGPIOPin *output_gdo_pin_;
   InternalGPIOPin *input_gdo_pin_;
 #ifdef RATGDO_USE_ON_SYNC_FAILED

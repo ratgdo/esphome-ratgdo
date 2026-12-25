@@ -52,8 +52,8 @@ class RatgdoUART {
   int rmt_channel_id_{0};
 #endif
 
-  gpio_num_t tx_pin_{GPIO_NUM_NC};  // the number itself, for the switch between RMT and UART
-  bool rx_high_{false};             // RX buffer 3/4 full, warned
+  gpio_num_t tx_pin_;    // set by begin(); the number itself, for the switch between RMT and UART
+  bool rx_high_{false};  // RX buffer 3/4 full, warned
 };
 
 }  // namespace esphome::ratgdo
