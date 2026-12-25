@@ -15,17 +15,9 @@
 
 namespace esphome::ratgdo {
 
-enum RatgdoUARTConfig {
-  RATGDO_UART_8N1,
-  RATGDO_UART_8E1,
-};
-
 class RatgdoUART {
  public:
-  RatgdoUART();
-  ~RatgdoUART();
-
-  void begin(int baud, RatgdoUARTConfig config, int rx_pin, int tx_pin, bool invert);
+  void begin(int rx_pin, int tx_pin);
   void write(const uint8_t *data, size_t len);
   void write(uint8_t data);
   int available();
@@ -57,7 +49,6 @@ class RatgdoUART {
 
   // 1-byte members packed at the end
   bool is_initialized_{false};
-  bool invert_tx_{false};
   bool rx_high_{false};  // RX buffer 3/4 full, warned
 };
 

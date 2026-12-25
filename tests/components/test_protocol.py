@@ -6,15 +6,7 @@ from pathlib import Path
 from esphome.core import CORE
 import pytest
 
-from .conftest import HUB_YAML, generate_cpp
-
-LIMIT_SWITCHES = """
-  dry_contact_open_sensor: open_limit
-  dry_contact_close_sensor: close_limit
-binary_sensor:
-  - {platform: template, id: open_limit}
-  - {platform: template, id: close_limit}
-"""
+from .conftest import HUB_YAML, LIMIT_SWITCHES, generate_cpp
 
 
 @pytest.mark.parametrize(
@@ -23,11 +15,7 @@ binary_sensor:
         pytest.param("", "-DPROTOCOL_SECPLUSV2", id="default"),
         pytest.param("  protocol: secplusv1", "-DPROTOCOL_SECPLUSV1", id="secplusv1"),
         pytest.param("  protocol: secplusv2", "-DPROTOCOL_SECPLUSV2", id="secplusv2"),
-        pytest.param(
-            "  protocol: drycontact" + LIMIT_SWITCHES,
-            "-DPROTOCOL_DRYCONTACT",
-            id="drycontact",
-        ),
+        pytest.param(LIMIT_SWITCHES, "-DPROTOCOL_DRYCONTACT", id="drycontact"),
     ],
 )
 def test_the_build_flag(tmp_path: Path, options: str, flag: str) -> None:
