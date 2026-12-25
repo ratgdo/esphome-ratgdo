@@ -157,10 +157,10 @@ def test_closing_delay_holds_the_close_back(dc_delay: Door) -> None:
     assert d.actions() == ["TOGGLE"]
 
 
-def close_held_back(d: Door) -> int:
-    """A Close of the open door with a 5 s closing delay, 20 steps from the closed end. Returns the
+def close_held_back(d: Door, delay_s: int = 5) -> int:
+    """A Close of the open door with a closing delay, 20 steps from the closed end. Returns the
     mark before it."""
-    d.calibrated(opened=20, at=20).closing_delay(5)
+    d.calibrated(opened=20, at=20).closing_delay(delay_s)
     m = d.mark()
     d.close().wait(1000)
     return m
@@ -185,9 +185,8 @@ def test_held_back_close_is_dropped_while_the_door_closes(
 
 def test_held_back_close_is_dropped_in_the_soft_stop(dc_delay: Door) -> None:
     """The delay ends in the last, 2.6 s gap between two steps, just above the closed end."""
-    dc_delay.calibrated(opened=20, at=20).closing_delay(9)
-    m = dc_delay.mark()
-    dc_delay.close().wait(1000).soft_stop_steps(20, -1).wait(5000)
+    m = close_held_back(dc_delay, 9)
+    dc_delay.soft_stop_steps(20, -1).wait(5000)
     assert dc_delay.actions(m) == [], dc_delay.trace(m)
 
 

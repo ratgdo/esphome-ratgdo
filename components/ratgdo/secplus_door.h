@@ -40,8 +40,8 @@ struct SecplusSharedHooks : SecplusEncoderHooks<ENCODER_FITTED> {
   template<typename Door> static constexpr bool move_press_reverses(Door &, float, float) { return false; }
   template<typename Door> static constexpr bool stop_press_reversed(Door &, DoorState, DoorPending) { return false; }
   template<typename Door> static constexpr bool close_after_stop(Door &) { return false; }
-  // 1.0 presses only for a door that has to move (Secplus1Door::door_action()), 2.0 looks at the door as the
-  // Close goes out (Secplus2Door::door_press_due())
+  // 1.0 presses only for a door that has to move (Secplus1Door::door_action()). 2.0 sends no TOGGLE to a door
+  // that closes or has closed (Secplus2Door::door_press_due()); a CLOSE still goes out, and does not turn it
   template<typename Door> static constexpr bool drops_delayed_close(Door &) { return false; }
   // At rest, 1.0 makes no toggle of a STOP (Secplus1Door::door_action()) and the 2.0 opener ignores one
   template<typename Door> static constexpr bool stop_starts_door(Door &) { return false; }

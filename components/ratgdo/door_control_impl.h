@@ -354,15 +354,8 @@ template<typename Host> typename DoorControl<Host>::CalledOff DoorControl<Host>:
 }
 
 #ifdef RATGDO_USE_CLOSING_DELAY
-// The door closes or has closed as the closing delay of a Close ends. A move to a position would stop it
-// at the wrong place, as its time runs from the press
-template<typename Host> bool DoorControl<Host>::drops_delayed_close_() {
-  return (this->host_()->flags_.move_to_position && closing_or_closed(*this->host_()->door_state)) ||
-         protocol_t<Host>::drops_delayed_close(*this->host_());
-}
-
-// A Stop, Open, Toggle or position move during the closing delay calls off the close or toggle
-// the delay holds back; true when there was one
+// Calls off the close or toggle the closing delay holds back, for a new door command or as the delay ends
+// with the door closing or closed; true when there was one
 template<typename Host> bool DoorControl<Host>::cancel_delayed_action_() {
   if (*this->host_()->door_action_delayed != DoorActionDelayed::YES) {
     return false;
@@ -383,7 +376,10 @@ template<typename Host> void DoorControl<Host>::send_or_hold_back_(DoorAction ac
       (closes || (action == DoorAction::TOGGLE && *this->host_()->door_state != DoorState::CLOSED))) {
     this->host_()->door_action_delayed = DoorActionDelayed::YES;
     this->host_()->set_timeout(TIMEOUT_DOOR_ACTION, *this->host_()->closing_delay * 1000, [this, action, closes] {
-      if (closes && this->drops_delayed_close_()) {
+      // The protocol says whether to drop the Close of a door that closes or has closed. A move to a position is
+      // always dropped then: its STOP, timed from the press, would come at the wrong place
+      if (closes && (protocol_t<Host>::drops_delayed_close(*this->host_()) ||
+                     (this->host_()->flags_.move_to_position && closing_or_closed(*this->host_()->door_state)))) {
         this->cancel_delayed_action_();
         if (*this->host_()->door_state != DoorState::CLOSED) {
           this->drop_move_();  // at CLOSED a move up that has just started keeps its STOP, as in door_close()
