@@ -6,6 +6,7 @@ from collections.abc import Callable
 import ctypes
 from dataclasses import dataclass
 from pathlib import Path
+import re
 import shutil
 import threading
 from typing import NamedTuple, Self
@@ -1121,6 +1122,11 @@ class Door:
     def log_texts(self, needle: str, mark: int = 0) -> list[str]:
         """The text of each log line with needle in it, level letter first."""
         return [e.text for e in self.logs(needle, mark)]
+
+    def ttc_log_texts(self, what: str = "", mark: int = 0) -> list[str]:
+        """log_texts() of auto close, without the hub's line for each report ("TTC limit=300s")."""
+        report = re.compile(r"D TTC \w+=")
+        return [t for t in self.log_texts(f" TTC {what}", mark) if not report.match(t)]
 
     def trace(self, mark: int = 0) -> str:
         """The events as text, for assertion messages."""
