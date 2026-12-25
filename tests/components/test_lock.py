@@ -17,7 +17,7 @@ lock:
 def test_lock_calls(tmp_path: Path) -> None:
     """The hub's generated publisher and dump call publish_lock_state() and log_entity_header()."""
     main = generate_cpp(tmp_path, HUB_YAML + LOCK_YAML)
-    assert "hub->set_lock_publisher(esphome__hub__lock_fn);" in main
+    assert "hub->set_lock_state_publisher(esphome__hub__lock_state_fn);" in main
     assert "ratgdo::publish_lock_state(::door_lock, esphome__arg_state);" in main
     assert dump_call("log_entity_header", "Lock", "door_lock") in main
 

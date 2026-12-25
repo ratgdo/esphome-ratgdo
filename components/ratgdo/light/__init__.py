@@ -6,7 +6,7 @@ from esphome.const import CONF_EFFECTS, CONF_ID
 from esphome.types import ConfigType
 
 from .. import (
-    RATGDO_CLIENT_SCHMEA,
+    RATGDO_CLIENT_SCHEMA,
     ObservingPublisher,
     add_entity_dump,
     ratgdo_ns,
@@ -20,16 +20,16 @@ DEPENDENCIES = ["ratgdo"]
 RATGDOLightOutput = ratgdo_ns.class_("RATGDOLightOutput", light.LightOutput)
 publish_light_state = ratgdo_ns.publish_light_state
 
-# Passed to the hub's set_light_publisher(), which subscribes it to the light state
+# Passed to the hub's set_light_state_publisher(), which subscribes it to the light state
 LIGHT_PUBLISHER = ObservingPublisher(
-    "light", ratgdo_ns.enum("LightState", is_class=True), observable="light_state"
+    "light_state", ratgdo_ns.enum("LightState", is_class=True)
 )
 
 
 CONFIG_SCHEMA = (
     # On/off only, so ESPHome can leave out the color mode and transition code
     light.light_schema(RATGDOLightOutput, light.LightType.BINARY)
-    .extend(RATGDO_CLIENT_SCHMEA)
+    .extend(RATGDO_CLIENT_SCHEMA)
     .extend(
         {
             # Each effect step would be a command to the opener

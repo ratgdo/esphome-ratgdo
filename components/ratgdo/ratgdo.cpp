@@ -201,9 +201,7 @@ void RATGDOComponent::set_rolling_code_counter(uint32_t counter) { this->protoco
 
 void RATGDOComponent::set_client_id(uint32_t client_id) { this->protocol_.set_client_id(client_id); }
 
-void RATGDOComponent::activate_learn() { this->protocol_.activate_learn(); }
-
-void RATGDOComponent::inactivate_learn() { this->protocol_.inactivate_learn(); }
+void RATGDOComponent::set_learn(bool on) { this->protocol_.set_learn(on); }
 
 // Hold or release TTC (see Secplus2Ttc::set_ttc_hold())
 void RATGDOComponent::set_ttc_hold(bool hold) { this->protocol_.set_ttc_hold(hold); }

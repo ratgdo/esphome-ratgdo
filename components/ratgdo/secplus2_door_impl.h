@@ -65,12 +65,12 @@ template<typename Host> void Secplus2Door<Host>::clear_paired_devices(PairedDevi
   this->query_paired_devices(kind);
 }
 
-template<typename Host> void Secplus2Door<Host>::learn_(uint8_t second_nibble) {
+template<typename Host> void Secplus2Door<Host>::set_learn(bool on) {
   if (!this->fits_(LEARN_PACKETS)) {
     return;
   }
   this->queue_command_(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
-  this->queue_command_(Command(CommandType::LEARN, second_nibble));
+  this->queue_command_(Command(CommandType::LEARN, on ? LEARN_NIBBLE_ACTIVATE : LEARN_NIBBLE_IDLE));
   this->query_status();
 }
 

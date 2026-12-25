@@ -15,7 +15,7 @@ from esphome.const import (
 from .. import (
     CONF_RATGDO_ID,
     CONF_TTC_LIMIT,
-    RATGDO_CLIENT_SCHMEA,
+    RATGDO_CLIENT_SCHEMA,
     TTC_LIMIT_PUBLISHER,
     ObservingPublisher,
     RATGDOEncoderSensor,
@@ -60,12 +60,10 @@ TYPES = {
     CONF_TTC_LIMIT: _Type("TTC Limit", cg.uint16, "ttc_limit"),
 }
 
-# One generated function per published type, subscribed through the hub's set_<type>_publisher();
+# One generated function per published type, subscribed through the hub's set_<observable>_publisher();
 # the limit's is shared with the auto close time select
 PUBLISHERS = {
-    key: ObservingPublisher(
-        key, sensor_type.value_type, "value", observable=sensor_type.observable
-    )
+    key: ObservingPublisher(sensor_type.observable, sensor_type.value_type, "value")
     for key, sensor_type in TYPES.items()
     if key != CONF_TTC_LIMIT
 }
@@ -76,7 +74,7 @@ PUBLISHERS[CONF_DISTANCE] = ObservingPublisher(CONF_DISTANCE, cg.int16, "value")
 
 VL53L4CXSensor = cg.esphome_ns.namespace("vl53l4cx").class_("VL53L4CXSensor")
 
-_BASE_SCHEMA = sensor.sensor_schema().extend(RATGDO_CLIENT_SCHMEA)
+_BASE_SCHEMA = sensor.sensor_schema().extend(RATGDO_CLIENT_SCHEMA)
 _SCHEMAS = {sensor_type: _BASE_SCHEMA for sensor_type in TYPES}
 _SCHEMAS[CONF_TTC_LIMIT] = sensor.sensor_schema(
     unit_of_measurement=UNIT_SECOND,
@@ -84,10 +82,10 @@ _SCHEMAS[CONF_TTC_LIMIT] = sensor.sensor_schema(
     accuracy_decimals=0,
     icon="mdi:timer-cog-outline",
     entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
-).extend(RATGDO_CLIENT_SCHMEA)
+).extend(RATGDO_CLIENT_SCHEMA)
 # Distance and encoder have classes of their own
 _SCHEMAS[CONF_ENCODER] = sensor.sensor_schema(RATGDOEncoderSensor).extend(
-    RATGDO_CLIENT_SCHMEA
+    RATGDO_CLIENT_SCHEMA
 )
 _SCHEMAS[CONF_DISTANCE] = (
     sensor.sensor_schema(RATGDODistanceSensor)
@@ -100,7 +98,7 @@ _SCHEMAS[CONF_DISTANCE] = (
             ): cv.use_id(VL53L4CXSensor),
         }
     )
-    .extend(RATGDO_CLIENT_SCHMEA)
+    .extend(RATGDO_CLIENT_SCHEMA)
 )
 
 

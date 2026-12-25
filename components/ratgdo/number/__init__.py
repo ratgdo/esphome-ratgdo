@@ -5,7 +5,7 @@ import esphome.config_validation as cv
 from esphome.const import CONF_TYPE
 
 from .. import (
-    RATGDO_CLIENT_SCHMEA,
+    RATGDO_CLIENT_SCHEMA,
     add_entity_dump,
     ratgdo_ns,
     register_ratgdo_child,
@@ -73,7 +73,7 @@ CONFIG_SCHEMA = (
             cv.Required(CONF_TYPE): cv.enum(TYPES, lower=True),
         }
     )
-    .extend(RATGDO_CLIENT_SCHMEA)
+    .extend(RATGDO_CLIENT_SCHEMA)
 )
 
 FINAL_VALIDATE_SCHEMA = cv.All(

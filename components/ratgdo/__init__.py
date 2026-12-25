@@ -86,20 +86,19 @@ OPTIONAL_OBSERVABLES = (
 
 
 class ObservingPublisher(cg.HubFunction):
-    """A generated hub function that marks its hub value as observed when an item is added."""
+    """A generated hub function, named after the hub value it gets, that marks the value as observed
+    when an item is added."""
 
     def __init__(
         self,
         name: str,
         value_type: cg.MockObj,
         parameter: str = "state",
-        *,
-        observable: str | None = None,
     ) -> None:
-        super().__init__(name, cg.void, [(value_type, parameter)])
-        self._observable = observable or name
         # A wrong name fails on import
-        assert self._observable in OPTIONAL_OBSERVABLES, self._observable
+        assert name in OPTIONAL_OBSERVABLES, name
+        super().__init__(name, cg.void, [(value_type, parameter)])
+        self._observable = name
 
     def add(self, hub: cg.MockObj, item: cg.Expression | cg.Statement) -> None:
         super().add(hub, item)
@@ -628,7 +627,7 @@ def type_label(config: ConfigType) -> str:
     return config[CONF_TYPE].replace("_", " ").title().replace(" Id", " ID")
 
 
-RATGDO_CLIENT_SCHMEA = cv.Schema(
+RATGDO_CLIENT_SCHEMA = cv.Schema(
     {
         cv.GenerateID(CONF_RATGDO_ID): cv.use_id(RATGDO),
     }

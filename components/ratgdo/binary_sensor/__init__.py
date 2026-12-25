@@ -7,7 +7,7 @@ from esphome.const import CONF_TYPE
 from .. import (
     CONF_RATGDO_ID,
     ENTITY_SETUP,
-    RATGDO_CLIENT_SCHMEA,
+    RATGDO_CLIENT_SCHEMA,
     VEHICLE_ARRIVING_PUBLISHER,
     VEHICLE_SENSOR_TYPES,
     ObservingPublisher,
@@ -38,10 +38,10 @@ _STATES = {
     key: ratgdo_ns.enum(state, is_class=True) for key, (state, _, _) in TYPES.items()
 }
 
-# One generated function per type, subscribed through the hub's set_<type>_publisher();
+# One generated function per type, subscribed through the hub's set_<observable>_publisher();
 # vehicle_arriving's is shared with the LED switch and the beeper output
 PUBLISHERS = {
-    key: ObservingPublisher(key, state, observable=TYPES[key][2])
+    key: ObservingPublisher(TYPES[key][2], state)
     for key, state in _STATES.items()
     if key != "vehicle_arriving"
 }
@@ -55,7 +55,7 @@ CONFIG_SCHEMA = (
             cv.Required(CONF_TYPE): cv.one_of(*TYPES, lower=True),
         }
     )
-    .extend(RATGDO_CLIENT_SCHMEA)
+    .extend(RATGDO_CLIENT_SCHEMA)
 )
 
 FINAL_VALIDATE_SCHEMA = cv.All(

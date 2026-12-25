@@ -15,7 +15,7 @@ from esphome.types import ConfigType
 from .. import (
     CONF_RATGDO_ID,
     CONF_TTC_LIMIT,
-    RATGDO_CLIENT_SCHMEA,
+    RATGDO_CLIENT_SCHEMA,
     TTC_LIMIT_MINUTES,
     TTC_LIMIT_PUBLISHER,
     TTC_STATE_PUBLISHER,
@@ -63,7 +63,7 @@ CONFIG_SCHEMA = cv.typed_schema(
             select.ApplySelect,
             entity_category=ENTITY_CATEGORY_CONFIG,
             icon="mdi:timer-cog-outline",
-        ).extend(RATGDO_CLIENT_SCHMEA),
+        ).extend(RATGDO_CLIENT_SCHEMA),
     },
     key=CONF_TYPE,
     default_type=CONF_LOG_LEVEL,

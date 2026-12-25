@@ -177,7 +177,7 @@ Entities are fed through generated hub functions
 entity adds its item to the function, and the first item sets the
 define, however many entities share the function.
 The hub function reaches the C++ side through
-`set_<thing>_publisher()`. A `SingleObservable` keeps only its
+`set_<value>_publisher()`. A `SingleObservable` keeps only its
 pointer and delivers each value from the main loop
 (`publish_deferred()`), so only the last of several changes in one
 loop iteration goes out. To add a

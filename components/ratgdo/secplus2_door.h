@@ -142,8 +142,8 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   // ALL asks for the total and for every kind
   void query_paired_devices(PairedDevice kind);
   void clear_paired_devices(PairedDevice kind);
-  void activate_learn() { this->learn_(LEARN_NIBBLE_ACTIVATE); }
-  void inactivate_learn() { this->learn_(LEARN_NIBBLE_IDLE); }
+  // Sent as the wall control's learn button sends them; the status shows whether learn is on
+  void set_learn(bool on);
 
  protected:
   // The door press about to go out: a Close becomes its TOGGLE fallback without obstruction
@@ -208,8 +208,6 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
 
   // The only way a command goes out
   void queue_command_(const Command &cmd);
-  // Sent as the wall control's learn button sends them; the status shows whether learn is on
-  void learn_(uint8_t second_nibble);
 
   // Queues a query for every value still unknown; false once all are known, and then asks for the
   // battery state once: an opener without a battery may never answer, so no sync waits for it
