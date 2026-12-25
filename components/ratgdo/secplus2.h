@@ -94,6 +94,8 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   void sync_helper_();
   void start_status_watchdog_();
 
+  uint8_t sync_retries_{0};  // first: it fits in the bases' last word
+
   // Pointers (4-byte aligned)
   RATGDOComponent *ratgdo_;
 
@@ -103,7 +105,6 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
 
   // Larger structures
   SingleObservable<uint32_t> rolling_code_counter_{0};
-  uint8_t sync_retries_{0};
 };
 }  // namespace esphome::ratgdo::secplus2
 
