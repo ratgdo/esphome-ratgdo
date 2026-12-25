@@ -79,8 +79,7 @@ DoorAction CommandQueue::add(const Command &added) {
 }
 
 void CommandQueue::pop_next() {
-  // Nothing left: an automation on the log line of the packet being sent can cancel the door's command
-  if (this->drop_door_() == DoorAction::UNKNOWN && this->count_ != 0) {
+  if (this->drop_door_() == DoorAction::UNKNOWN) {
     this->erase_at_(0);
   }
 }
