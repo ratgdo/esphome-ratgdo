@@ -7,7 +7,6 @@
 
 #include "esphome/core/gpio.h"
 #include "esphome/core/hal.h"
-#include "esphome/core/optional.h"
 
 #include "common.h"
 #include "observable.h"

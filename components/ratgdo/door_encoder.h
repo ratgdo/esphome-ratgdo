@@ -127,7 +127,6 @@ inline constexpr bool ENCODER_FITTED = false;
 // state but are not static: they share the names of the version above, and the name of a static method
 // may not end in _
 template<typename Host> class DoorEncoder : public DoorHost<Host> {
- public:
  protected:
   constexpr void encoder_setup_() const {}
   constexpr void encoder_loop_() const {}
