@@ -390,13 +390,6 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
 
   // The packet reader's
   FakeUart uart_;
-  secplus2::WirePacket rx_packet_{};
-  uint16_t rx_byte_count_{0};
-  uint32_t rx_msg_start_{0};
-  uint32_t rx_last_read_{0};
-  struct {
-    uint8_t rx_reading_msg : 1;
-  } flags_{};
   void print_packet_(const LogString *, const secplus2::WirePacket &) const {}
   // Not decoded: any command tells the caller that a packet was read
   optional<secplus2::Command> decode_packet_(const secplus2::WirePacket &packet) const {

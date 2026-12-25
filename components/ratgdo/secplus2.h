@@ -52,7 +52,7 @@ class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Receive<Sec
   // Inline: an idle pass makes one driver call for buffered bytes, as main does
   void loop() {
     // Mid-message, read_command_() also drops a packet whose rest never came
-    const bool rx = this->flags_.rx_reading_msg || this->uart_.available();
+    const bool rx = this->rx_byte_count_ != 0 || this->uart_.available();
     if (this->send_pass_(this->loop_time_(), rx) && rx) {
       this->receive_();
     }
@@ -103,8 +103,6 @@ class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Receive<Sec
 
   // 4-byte members
   uint32_t client_id_{CLIENT_ID_BASE};  // the fixed code's low 32 bits, but for LIGHT
-  uint32_t rx_msg_start_{0};
-  uint32_t rx_last_read_{0};
   uint32_t last_status_ms_{0};
   uint32_t sync_start_{0};
   uint32_t sync_delay_{0};
@@ -112,17 +110,7 @@ class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Receive<Sec
   // Larger structures
   SingleObservable<uint32_t> rolling_code_counter_{0};
   RatgdoUART uart_;
-
-  // 19-byte array
-  WirePacket rx_packet_;
-
-  // Small members at the end
-  uint16_t rx_byte_count_{0};
   uint8_t sync_tries_{0};
-  struct {
-    uint8_t rx_reading_msg : 1;
-    uint8_t reserved : 7;  // Reserved for future use
-  } flags_{0};
 };
 }  // namespace esphome::ratgdo::secplus2
 

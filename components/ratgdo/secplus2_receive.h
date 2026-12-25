@@ -22,8 +22,8 @@ static constexpr uint32_t PARTIAL_PACKET_TIMEOUT_MS = 100;
 
 // The packet reader of Secplus2: the bytes the UART has buffered, put together into packets.
 // Split out so unit tests can build it against a fake host, as Secplus2Door is. Host is the class
-// that derives from this one (CRTP): Secplus2 on the device. The state still lives in Host. The
-// definitions are in secplus2_receive_impl.h, compiled once in secplus2.cpp.
+// that derives from this one (CRTP): Secplus2 on the device. The definitions are in
+// secplus2_receive_impl.h, compiled once in secplus2.cpp.
 template<typename Host> class Secplus2Receive {
  protected:
   optional<Command> read_command_();
@@ -31,6 +31,11 @@ template<typename Host> class Secplus2Receive {
   void start_rx_packet_();  // the sync sequence just read is the packet's first three bytes
 
   Host *host_() { return static_cast<Host *>(this); }
+
+  uint32_t rx_msg_start_{0};  // the last bytes read, compared with SYNC_SEQUENCE
+  uint32_t rx_last_read_{0};
+  WirePacket rx_packet_;
+  uint8_t rx_byte_count_{0};  // of the packet being read, 0 while waiting for its sync sequence
 };
 
 }  // namespace esphome::ratgdo::secplus2
