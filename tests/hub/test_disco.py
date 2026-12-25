@@ -433,13 +433,17 @@ def test_the_beeper_repeats_until_the_closing_delay_is_over(garage: Garage) -> N
     assert garage.songs_in(10_000) == 0
 
 
+@pytest.mark.parametrize(
+    ("delay", "songs"), [(11, 0), (20, 1)], ids=["delay_over", "delay_still_on"]
+)
 def test_a_song_due_right_after_the_closing_delay_is_not_started(
-    garage: Garage,
+    garage: Garage, delay: int, songs: int
 ) -> None:
-    """The fifth song is due 0.3 s after the delay ends. The loop is late, so one pass finds both due."""
-    garage.opened().closes_after(11).wait(10_900)
+    """The fifth song is due after 11.3 s. The loop is late, so one pass finds both it and the end of
+    an 11 s delay due; in a longer delay the song starts."""
+    garage.opened().closes_after(delay).wait(10_900)
     garage.firmware.loop_blocked_for(400)
-    assert garage.songs_in(5000) == 0
+    assert garage.songs_in(1000) == songs
 
 
 def test_an_open_in_the_closing_delay_stops_the_beeper(garage: Garage) -> None:
