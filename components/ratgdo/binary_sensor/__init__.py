@@ -13,6 +13,7 @@ from .. import (
     ObservingPublisher,
     add_entity_dump,
     ratgdo_ns,
+    type_label,
     type_requirements,
     unique_type_validator,
 )
@@ -84,6 +85,6 @@ async def to_code(config):
     add_entity_dump(
         hub,
         binary_sensor.binary_sensor_ns.log_binary_sensor,
-        sensor_type.replace("_", " ").title(),
+        type_label(config),
         var,
     )

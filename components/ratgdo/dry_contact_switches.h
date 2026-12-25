@@ -2,11 +2,15 @@
 
 #ifdef PROTOCOL_DRYCONTACT
 
-#include "door_control.h"
+#include "door_encoder.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 
 #include <cstdint>
+
+namespace esphome::binary_sensor {
+class BinarySensor;
+}
 
 namespace esphome::ratgdo::dry_contact {
 
@@ -64,6 +68,8 @@ class DryContactSwitches {
       door.protocol_.stopped_from_ = from;
     }
   }
+  // The limit switch at END, set before setup() runs
+  template<DoorState END, typename Door> static void limit_sensor_set(Door &door, binary_sensor::BinarySensor *sensor);
 
  protected:
   // What DryContactDoor asks, or tells it (DryContactSource, dry_contact_door.h)
@@ -90,26 +96,8 @@ class DryContactSwitches {
   template<typename Door> static DoorState end_shown(Door &door) {
     return door.protocol_.leaving_ ? DoorState::UNKNOWN : door.protocol_.at_limit_;
   }
-  template<typename Door> static void limit_read(Door &door, DoorState end, bool reached) {
-    DoorState &at_limit = door.protocol_.at_limit_;
-    // With both switches on, one is stuck: OPEN counts, as a press at CLOSED goes out with the beam blocked too.
-    // A switch that was off already, as a sync can read it, says nothing: the door may have stopped since
-    if (reached ? at_limit == DoorState::OPEN && end == DoorState::CLOSED : at_limit != end) {
-      return;
-    }
-    at_limit = reached ? end : DoorState::UNKNOWN;
-    if (reached && door.protocol_.waiting_ == DoorAction::STOP) {
-      // The door is at rest there, and a Stop still waiting for the press before it would start it again. A
-      // command behind it stays: it runs from the limit
-      door.protocol_.waiting_ = DoorAction::UNKNOWN;
-    }
-    door.received(reached ? end : way_from(end));
-    // The switch can release after the press that stopped the door went out. That report has just started a
-    // position estimate, which is ended here
-    if (door.door_pending_ != DoorPending::NONE && door.protocol_.waiting_ != DoorAction::STOP) {
-      door.cancel_position_sync_callbacks();
-    }
-  }
+  // A switch's first state calls no callback, so the sync after boot reads both
+  template<typename Door> static void sync_door(Door &door);
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE press_going_out(Door &door, DoorAction action);
   // Recorded as ratgdo's own Toggle would be. A control line that loses its voltage later on (the opener
   // without power, a loose wire) reads as a press too: a stopped door then shows moving until a limit switch
@@ -145,8 +133,13 @@ class DryContactSwitches {
   // A press sent the door off, away from an end it still shows or back to it. LEAVING_MS later the door
   // no longer counts as leaving, and one shown OPENING has its limit switches read again
   template<typename Door> static void wait_for_limit(Door &door);
+  // The switch at END reported, or a sync read it
+  template<typename Door> static void limit_reported(Door &door, DoorState end, bool reached);
 
  protected:
+  // The limit switches; the config requires both
+  binary_sensor::BinarySensor *open_sensor_{nullptr};
+  binary_sensor::BinarySensor *close_sensor_{nullptr};
   // Keep these to 4 bytes: BeamBreaks follows, aligned to 4, so fewer save nothing
   // The direction a STOP ended: the next press reverses it
   DoorState stopped_from_ : 4 {DoorState::UNKNOWN};

@@ -12,4 +12,9 @@ void subscribe_twice() {
   hub->set_opening_duration_publisher([](float) {});
   hub->set_opening_duration_publisher([](float) {});
 }
+// A restart, from another component's setup(), before a hub's own setup()
+void shut_down_before_setup() {
+  static esphome::ratgdo::RATGDOComponent not_set_up;
+  not_set_up.on_shutdown();
+}
 }
