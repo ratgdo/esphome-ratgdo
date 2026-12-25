@@ -46,20 +46,40 @@ static constexpr uint32_t TTC_REPLY_MS = 160;          // a TTC query or set ans
 static constexpr uint8_t TTC_WALL_CONTROL_ACK = 0x01;  // TTC_STATE byte1 of a wall control's answer
 
 // The last pulse over 1 ms on the RX pad: ratgdo's preamble (a data byte is high for 0.94 ms at most). read_()
-// takes it at the packet's header. Two within 0.5 s with no header read between them can belong to either
+// takes it at the packet's header, or drops it when none follows. Two before one header can belong to either
 // packet: 0
-static volatile uint32_t pulse_us = 0;
-static volatile bool pulse_taken = true;
+static portMUX_TYPE pulse_mux = portMUX_INITIALIZER_UNLOCKED;
+static uint32_t pulse_us = 0, pulse_end_ms = 0;
+static bool pulse_taken = true;
 static void IRAM_ATTR pulse_isr(void *pin) {
-  static int64_t high_since = 0, last = 0;
+  static int64_t high_since = 0;
   const int64_t now = esp_timer_get_time();
   if (gpio_get_level((gpio_num_t) (intptr_t) pin)) {
     high_since = now;
-  } else if (high_since != 0 && now - high_since > 1000) {
-    pulse_us = pulse_taken || now - last > 500000 ? now - high_since : 0;
-    pulse_taken = false;
-    last = now;
+    return;
   }
+  // 0: this fall's rise was missed, so its length is not known
+  const int64_t high = high_since != 0 ? now - high_since : 0;
+  high_since = 0;
+  if (high <= 1000)
+    return;
+  portENTER_CRITICAL_ISR(&pulse_mux);
+  pulse_us = pulse_taken ? high : 0;
+  pulse_end_ms = now / 1000;
+  pulse_taken = false;
+  portEXIT_CRITICAL_ISR(&pulse_mux);
+}
+
+// The pulse not taken yet; with orphan_ms, only drops one that ended longer ago than that
+static uint32_t take_pulse(uint32_t orphan_ms = 0) {
+  portENTER_CRITICAL(&pulse_mux);
+  const uint32_t length = pulse_us;
+  if (orphan_ms == 0 || (uint32_t) (esp_timer_get_time() / 1000) - pulse_end_ms > orphan_ms) {
+    pulse_us = 0;
+    pulse_taken = true;
+  }
+  portEXIT_CRITICAL(&pulse_mux);
+  return length;
 }
 
 void FakeSecplus2::setup() {
@@ -363,9 +383,7 @@ void FakeSecplus2::read_() {
         this->rx_buf_[1] = 0x01;
         this->rx_buf_[2] = 0x00;
         this->rx_n_ = 3;
-        this->rx_pulse_us_ = pulse_us;
-        pulse_us = 0;
-        pulse_taken = true;
+        this->rx_pulse_us_ = take_pulse();
       }
       continue;
     }
@@ -384,6 +402,7 @@ void FakeSecplus2::read_() {
     }
   }
   if (millis() - this->rx_last_ms_ > 100) {
+    take_pulse(100);  // the packet after it was lost
     if (this->rx_n_ > 0) {
       ESP_LOGW(TAG, "RX partial packet dropped (%d bytes) pulse=%u", this->rx_n_, (unsigned) this->rx_pulse_us_);
       this->rx_n_ = 0;

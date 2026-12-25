@@ -332,9 +332,9 @@ def test_parse_saved_pref_reads_the_dut_line():
     assert drv.parse_saved_pref("[D][ratgdo:165]: Door state=CLOSED") is None
 
 
-def test_boot_capture_needs_a_clean_exit_and_a_door_state():
+def test_boot_capture_needs_a_clean_exit_one_boot_and_a_door_state():
     boot = [
-        "[I][app:100]: Running through setup()",
+        "[I][logger:049]: Log initialized",
         "[D][ratgdo:165]: Door state=STOPPED",
         "[D][ratgdo:165]: Door state=CLOSED",
     ]
@@ -343,6 +343,8 @@ def test_boot_capture_needs_a_clean_exit_and_a_door_state():
     assert not drv.boot_capture_ok(1, boot)
     assert not drv.boot_capture_ok(None, boot)
     assert not drv.boot_capture_ok(0, boot[:1])
+    assert not drv.boot_capture_ok(0, boot[1:])
+    assert not drv.boot_capture_ok(0, boot + boot)
     assert not drv.boot_capture_ok(0, [])
 
 
@@ -1112,7 +1114,7 @@ def test_a_saved_boot_case_trusts_only_the_restored_calibration(
             )
 
     async def capture_boot(_name):
-        return 0, [*loaded, "[D][ratgdo:165]: Door state=STOPPED"]
+        return 0, [BOOT_LOG[0], *loaded, "[D][ratgdo:165]: Door state=STOPPED"]
 
     monkeypatch.setattr(drv.asyncio, "sleep", nothing)
     monkeypatch.setattr(run, "reset_closed", nothing)
@@ -1773,12 +1775,20 @@ def test_boot_lines_keep_their_place_in_time(tmp_path, monkeypatch):
     ]
 
 
+BOOT_LOG = [
+    "[I][logger:049]: Log initialized",
+    "[D][ratgdo:063]: Door state=CLOSED",
+]
+
+
 @pytest.mark.parametrize(
     ("port", "capture", "verdicts"),
     [
         (None, None, []),
-        ("/dev/null", (0, ["[D][ratgdo:063]: Door state=CLOSED"]), []),
-        ("/dev/null", (1, ["[D][ratgdo:063]: Door state=CLOSED"]), ["INVALID"]),
+        ("/dev/null", (0, BOOT_LOG), []),
+        ("/dev/null", (1, BOOT_LOG), ["INVALID"]),
+        ("/dev/null", (0, BOOT_LOG[1:]), ["INVALID"]),
+        ("/dev/null", (0, BOOT_LOG * 2), ["INVALID"]),
         ("/dev/null", (0, []), ["INVALID"]),
     ],
 )
