@@ -3,7 +3,6 @@ import esphome.codegen as cg
 from esphome.components import binary_sensor
 import esphome.config_validation as cv
 from esphome.const import CONF_TYPE
-from esphome.types import ConfigType
 
 from .. import (
     CONF_RATGDO_ID,
@@ -14,11 +13,8 @@ from .. import (
     ObservingPublisher,
     add_entity_dump,
     ratgdo_ns,
+    type_requirements,
     unique_type_validator,
-    validate_has_distance,
-    validate_hub_has_encoder,
-    validate_hub_is_secplus,
-    validate_hub_is_secplusv2,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -61,19 +57,16 @@ CONFIG_SCHEMA = (
     .extend(RATGDO_CLIENT_SCHMEA)
 )
 
-
-def final_validate(config: ConfigType) -> None:
-    if config[CONF_TYPE] == "manually_operated":
-        validate_hub_has_encoder(config, "manually_operated binary sensor")
-    if config[CONF_TYPE] in ("close_refused", "light_button", "motor"):
-        validate_hub_is_secplusv2(config, f"{config[CONF_TYPE]} binary sensor")
-    if config[CONF_TYPE] == "motion":
-        validate_hub_is_secplus(config, "motion binary sensor")
-    if config[CONF_TYPE] in VEHICLE_SENSOR_TYPES:
-        validate_has_distance(f"{config[CONF_TYPE]} binary sensor")
-
-
-FINAL_VALIDATE_SCHEMA = cv.All(unique_type_validator("binary_sensor"), final_validate)
+FINAL_VALIDATE_SCHEMA = cv.All(
+    unique_type_validator("binary_sensor"),
+    type_requirements(
+        "binary_sensor",
+        secplus={"motion"},
+        secplusv2={"close_refused", "light_button", "motor"},
+        encoder={"manually_operated"},
+        distance=VEHICLE_SENSOR_TYPES,
+    ),
+)
 
 
 async def to_code(config):
