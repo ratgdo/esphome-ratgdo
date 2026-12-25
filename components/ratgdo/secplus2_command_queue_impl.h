@@ -63,7 +63,7 @@ DoorAction CommandQueue::add(const Command &added) {
   if (rule == WhenQueued::DROP_REPEAT) {
     // Only among the queries at the tail: one behind another command reads what it changed
     for (uint8_t i = this->count_; i > 0 && when_queued(this->entries_[i - 1]) == WhenQueued::DROP_REPEAT; i--) {
-      if (this->entries_[i - 1] == added) {
+      if (this->entries_[i - 1].same_query(added)) {
         return DoorAction::UNKNOWN;
       }
     }
@@ -79,10 +79,9 @@ DoorAction CommandQueue::add(const Command &added) {
 }
 
 void CommandQueue::pop_next() {
-  if (this->drop_door_() != DoorAction::UNKNOWN || this->count_ == 0) {
-    return;
+  if (this->drop_door_() == DoorAction::UNKNOWN) {
+    this->erase_at_(0);
   }
-  this->erase_at_(0);
 }
 
 }  // namespace esphome::ratgdo::secplus2

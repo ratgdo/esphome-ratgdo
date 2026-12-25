@@ -87,8 +87,7 @@ void RATGDOComponent::dump_config() {
   LOG_PIN("  Input Obstruction Pin: ", this->input_obst_pin_);
   this->protocol_.dump_config();
 #ifdef RATGDO_USE_ENTITY_PUBLISHERS
-  if (this->entity_dump_publisher_ != nullptr)
-    this->entity_dump_publisher_(TAG);
+  this->entity_dump_publisher_(TAG);  // never null: every entity that has a setup function logs its config too
 #endif
 }
 

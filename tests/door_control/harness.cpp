@@ -929,6 +929,8 @@ void dc_set_now(FakeHost *h, uint32_t now) {
   h->protocol_.last_tx_ = now - 1000;
 #endif
 }
+// Whether the protocol cannot send a door command now
+int dc_door_command_blocked(FakeHost *h) { return esphome::ratgdo::FakeProtocol::door_command_blocked(*h); }
 int dc_timer_pending(FakeHost *h, const char *name) { return h->timer_pending(name); }
 
 // The value of a DoorPending, which has no names of its own in the firmware; -1 for an unknown name

@@ -273,6 +273,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_advance": ([h, ctypes.c_uint32], None),
         "dc_stall": ([h, ctypes.c_uint32], None),
         "dc_set_now": ([h, ctypes.c_uint32], None),
+        "dc_door_command_blocked": ([h], ctypes.c_int),
         "dc_timer_pending": ([h, ctypes.c_char_p], ctypes.c_int),
         "dc_enum_name": ([ctypes.c_char_p, ctypes.c_int], ctypes.c_char_p),
         "dc_door_pending": ([ctypes.c_char_p], ctypes.c_int),

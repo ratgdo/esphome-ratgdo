@@ -1674,3 +1674,15 @@ def test_a_move_from_an_unknown_position_ends_with_its_stop(dry: Door) -> None:
     m = dry.mark()
     dry.open().wait(1000)
     assert dry.actions(m) == ["OPEN"], dry.trace(m)
+
+
+def test_a_held_back_close_goes_out_while_a_moves_stop_is_waiting(
+    dry_delay: Door,
+) -> None:
+    """The door leaves CLOSED late for a move to 90 %, during the closing delay of a Close: the move's
+    STOP goes out, and the Close while that STOP still waits for the door to rest."""
+    dry_delay.obstruction_sensor().closing_delay(2).durations(5, 12)
+    dry_delay.close_limit(True).position(0.9).wait(5000).close()
+    m = dry_delay.mark()
+    dry_delay.close_limit(False).wait(8000)
+    assert dry_delay.actions(m) == ["STOP", "CLOSE"], dry_delay.trace(m)

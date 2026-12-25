@@ -22,7 +22,7 @@ ratgdo:
 """
     + ENCODER_YAML
     + """switch:
-  - {platform: ratgdo, type: reverse_encoder, name: Reverse}
+  - {platform: ratgdo, type: reverse_encoder, id: reverse, name: Reverse}
 button:
   - {platform: ratgdo, type: reset_encoder_calibration, name: Reset}
 number:
@@ -146,6 +146,14 @@ def test_the_reverse_switch_turns_the_position_around(door: EncoderDoor) -> None
     door.command("Reverse").wait(200)
     assert door.shown("Reverse") == 1
     assert door.shown("Door") == pytest.approx(0.6)
+
+
+def test_a_reversal_that_cannot_be_saved_is_not_made(door: EncoderDoor) -> None:
+    door.part_way(20, up=True).wait(AT_REST_MS)
+    position = door.shown("Door")
+    door.firmware.reverse_saves_fail()
+    door.command("Reverse").wait(200)
+    assert (door.shown("Reverse"), door.shown("Door")) == (0, position)
 
 
 def test_the_reverse_switch_survives_a_restart(library: Path, tmp_path: Path) -> None:
