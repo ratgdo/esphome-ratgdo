@@ -313,15 +313,16 @@ template<typename Host> void DoorControl<Host>::door_at_rest_(DoorState door_sta
     case DoorPending::RETRY_CLOSE: {
       const bool open = pending == DoorPending::OPEN || pending == DoorPending::RETRY_OPEN;
       const DoorAction action = open ? DoorAction::OPEN : DoorAction::CLOSE;
-      if (door_state != (open ? DoorState::OPEN : DoorState::CLOSED)) {
-        ESP_LOGD(TAG, "Door stopped, sending %s", LOG_STR_ARG(DoorAction_to_string(action)));
-        if (pending == DoorPending::OPEN) {
-          this->door_open();
-        } else if (pending == DoorPending::CLOSE) {
-          this->door_close();  // with its TOGGLE fallback and direction tracking
-        } else {
-          this->door_action(action);  // the retry is sent once, with no direction to correct
-        }
+      if (door_state == (open ? DoorState::OPEN : DoorState::CLOSED)) {
+        break;  // already there
+      }
+      ESP_LOGD(TAG, "Door stopped, sending %s", LOG_STR_ARG(DoorAction_to_string(action)));
+      if (pending == DoorPending::OPEN) {
+        this->door_open();
+      } else if (pending == DoorPending::CLOSE) {
+        this->door_close();  // with its TOGGLE fallback and direction tracking
+      } else {
+        this->door_action(action);  // the retry is sent once, with no direction to correct
       }
       break;
     }
@@ -457,23 +458,23 @@ template<typename Host> void DoorControl<Host>::door_close() {
   }
 
   const DoorAction close_action = this->close_action_();
-  const bool use_toggle = close_action == DoorAction::TOGGLE;
-  if (!use_toggle || *this->host_()->door_state == DoorState::OPEN ||
-      *this->host_()->door_state == DoorState::STOPPED) {
-    if (use_toggle) {
-      ESP_LOGD(TAG, "No obstruction sensors detected. Close using TOGGLE.");
+  if (close_action == DoorAction::TOGGLE) {
+    const DoorState shown = *this->host_()->door_state;
+    if (shown != DoorState::OPEN && shown != DoorState::STOPPED) {
+      return;  // a TOGGLE could open the door
     }
-    if (protocol_t<Host>::multi_press(*this->host_(), DoorAction::CLOSE, close_action)) {
-      return;
-    }
-    // Not when the door is already closed and nothing will move: a move to a position that has just
-    // started from there keeps its STOP
-    if (*this->host_()->door_state != DoorState::CLOSED) {
-      this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);  // as in door_open()
-      protocol_t<Host>::direction_intended(*this->host_(), -1);
-    }
-    this->send_close_();
+    ESP_LOGD(TAG, "No obstruction sensors detected. Close using TOGGLE.");
   }
+  if (protocol_t<Host>::multi_press(*this->host_(), DoorAction::CLOSE, close_action)) {
+    return;
+  }
+  // Not when the door is already closed and nothing will move: a move to a position that has just
+  // started from there keeps its STOP
+  if (*this->host_()->door_state != DoorState::CLOSED) {
+    this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);  // as in door_open()
+    protocol_t<Host>::direction_intended(*this->host_(), -1);
+  }
+  this->send_close_();
 }
 
 // A protocol that picks a Close's TOGGLE fallback as it goes out (Security+ 2.0, door_press_due())
