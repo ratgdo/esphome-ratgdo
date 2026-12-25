@@ -155,6 +155,50 @@ def test_status_packet_clear_bits(sp2: Door) -> None:
     ]
 
 
+def test_a_door_that_closed_asks_for_the_openings(sp2: Door) -> None:
+    sp2.sp2_status("CLOSING")
+    m = sp2.mark()
+    sp2.sp2_status("CLOSED")
+    assert len(sp2.since(m, "query_openings")) == 1, sp2.trace(m)
+
+
+def test_a_repeated_closed_does_not_ask_for_the_openings_again(sp2: Door) -> None:
+    sp2.sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.sp2_status("CLOSED")
+    assert not sp2.since(m, "query_openings"), sp2.trace(m)
+
+
+def test_a_door_that_opened_does_not_ask_for_the_openings(sp2: Door) -> None:
+    sp2.sp2_status("OPENING")
+    m = sp2.mark()
+    sp2.sp2_status("OPEN")
+    assert not sp2.since(m, "query_openings"), sp2.trace(m)
+
+
+def test_the_end_of_learning_asks_for_the_paired_devices(sp2: Door) -> None:
+    sp2.sp2_status("CLOSED", learn=True)
+    m = sp2.mark()
+    sp2.sp2_status("CLOSED")
+    assert len(sp2.since(m, "query_paired_devices")) == 1, sp2.trace(m)
+
+
+def test_the_start_of_learning_does_not_ask_for_the_paired_devices(sp2: Door) -> None:
+    sp2.sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.sp2_status("CLOSED", learn=True)
+    assert not sp2.since(m, "query_paired_devices"), sp2.trace(m)
+
+
+def test_a_repeated_learn_state_does_not_ask_for_the_paired_devices_again(
+    sp2: Door,
+) -> None:
+    sp2.sp2_status("CLOSED")
+    m = sp2.mark()
+    sp2.sp2_status("CLOSED")
+    assert not sp2.since(m, "query_paired_devices"), sp2.trace(m)
+
+
 def test_every_command_kind_on_a_busy_line_goes_out_spaced(sp2: Door) -> None:
     """Commands on a busy line all go out, 150 ms apart, with consecutive codes."""
     sp2.line_busy()

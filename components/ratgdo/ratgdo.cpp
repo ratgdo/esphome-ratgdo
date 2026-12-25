@@ -98,15 +98,6 @@ void RATGDOComponent::on_shutdown() { this->protocol_.on_shutdown(); }
 #ifdef PROTOCOL_SECPLUSV2
 void RATGDOComponent::received(const LearnState learn_state) {
   ESP_LOGD(TAG, "Learn state=%s", LOG_STR_ARG(LearnState_to_string(learn_state)));
-
-  if (*this->learn_state == learn_state) {
-    return;
-  }
-
-  if (learn_state == LearnState::INACTIVE) {
-    this->query_paired_devices();
-  }
-
   this->learn_state = learn_state;
 }
 #endif

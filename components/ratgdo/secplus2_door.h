@@ -84,6 +84,14 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   // After a STOP for a closing door: well past the opener's usual answer (1.1 s), and early enough for
   // the query's answer to come before the wait behind the STOP ends (STOP_ANSWER_WAIT_MS)
   static constexpr uint32_t CONFIRM_STOP_MS = 1700;
+  // A door that closed: the opener's count of openings may be a new one
+  template<typename Door>
+  static inline void ESPHOME_ALWAYS_INLINE door_state_changing(Door &door, DoorState state, uint32_t now) {
+    SecplusSharedHooks::door_state_changing(door, state, now);
+    if (state == DoorState::CLOSED) {
+      door.query_openings();
+    }
+  }
   // The encoder direction the opener's reports teach (door_state_changing(), secplus_encoder.h):
   // saved with the calibration once learned or changed (flipped), so the next boot knows
   // which end is closed; definitions in secplus2_press_impl.h
