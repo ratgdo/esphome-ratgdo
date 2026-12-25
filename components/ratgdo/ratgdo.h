@@ -208,17 +208,18 @@ class RATGDOComponent : public Component,
 #endif
 
 #ifdef PROTOCOL_SECPLUSV2
-  void query_status();
-  void query_openings();
-  void query_paired_devices();
-  void clear_paired_devices(PairedDevice kind);
-  void set_learn(bool on);
-  void set_rolling_code_counter(uint32_t counter);
-  void set_client_id(uint32_t client_id);
+  // Defined here: each is one call, and a function of its own costs more flash
+  void query_status() { this->protocol_.query_status(); }
+  void query_openings() { this->protocol_.query_openings(); }
+  void query_paired_devices() { this->protocol_.query_paired_devices(PairedDevice::ALL); }
+  void clear_paired_devices(PairedDevice kind) { this->protocol_.clear_paired_devices(kind); }
+  void set_learn(bool on) { this->protocol_.set_learn(on); }
+  void set_rolling_code_counter(uint32_t counter) { this->protocol_.set_rolling_code_counter(counter); }
+  void set_client_id(uint32_t client_id) { this->protocol_.set_client_id(client_id); }
   // TTC (time-to-close): its switch and select are refused on the other protocols
-  void set_ttc_hold(bool hold);
+  void set_ttc_hold(bool hold) { this->protocol_.set_ttc_hold(hold); }
   // The "Auto close time" select's option
-  void set_ttc_limit_option(size_t index);
+  void set_ttc_limit_option(size_t index) { this->protocol_.set_ttc_limit_option(index); }
 
   // Uses length + first character instead of string comparisons to avoid
   // string literals in RODATA which consume RAM on ESP8266.
