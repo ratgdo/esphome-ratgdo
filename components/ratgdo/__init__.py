@@ -426,18 +426,15 @@ def validate_protocol(config):
             "when using protocol drycontact"
         )
 
+    has_pin_a = CONF_ENCODER_PIN_A in config
+    has_pin_b = CONF_ENCODER_PIN_B in config
     if has_encoder:
-        has_pin_a = CONF_ENCODER_PIN_A in config
-        has_pin_b = CONF_ENCODER_PIN_B in config
-        if not has_pin_a or not has_pin_b:
+        if not (has_pin_a and has_pin_b):
             raise cv.Invalid(
                 "encoder_sensor requires both encoder_pin_a and "
                 "encoder_pin_b to be defined in the ratgdo: config"
             )
-
-    if not has_encoder and (
-        CONF_ENCODER_PIN_A in config or CONF_ENCODER_PIN_B in config
-    ):
+    elif has_pin_a or has_pin_b:
         raise cv.Invalid(
             "encoder_pin_a and encoder_pin_b are only valid when using encoder_sensor"
         )

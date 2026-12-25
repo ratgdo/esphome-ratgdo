@@ -1,5 +1,6 @@
 """Tests for the hub's encoder and limit switch settings: which of them go together."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 import esphome.config_validation as cv
@@ -8,16 +9,32 @@ import pytest
 
 from components.ratgdo import validate_protocol
 
-from .conftest import HUB_YAML, generate_cpp
+from .conftest import ENCODER_YAML, HUB_YAML, generate_cpp
 
+NOT_BOTH = "cannot use limit switch sensors and encoder_sensor"
+ONE_OF_THEM = "requires either both"
+DRY_CONTACT_ONLY = "only valid when using protocol drycontact"
+BOTH_PINS = "requires both encoder_pin_a and encoder_pin_b"
+NO_ENCODER = "only valid when using encoder_sensor"
 ENCODER = {"encoder_sensor": "x", "encoder_pin_a": 1, "encoder_pin_b": 2}
 OPEN_SWITCH = {"dry_contact_open_sensor": "x"}
 CLOSE_SWITCH = {"dry_contact_close_sensor": "x"}
-ENCODER_YAML = """\
-  encoder_sensor: count
-  encoder_pin_a: GPIO22
-  encoder_pin_b: GPIO23
+LIMIT_SWITCHES = """\
+  protocol: drycontact
+  dry_contact_open_sensor: open_limit
+  dry_contact_close_sensor: close_limit
+binary_sensor:
+  - platform: template
+    id: open_limit
+  - platform: template
+    id: close_limit
+"""
+ENCODER_ENTITY = """
 sensor:
+  - platform: ratgdo
+    ratgdo_id: hub
+    type: encoder
+    name: Encoder
 """
 
 
@@ -46,56 +63,48 @@ def test_settings_that_go_together(protocol: str, settings: ConfigType) -> None:
         pytest.param(
             "drycontact",
             ENCODER | OPEN_SWITCH,
-            "cannot use limit switch sensors and encoder_sensor",
+            NOT_BOTH,
             id="dry-encoder-and-open-switch",
         ),
         pytest.param(
             "drycontact",
             ENCODER | CLOSE_SWITCH,
-            "cannot use limit switch sensors and encoder_sensor",
+            NOT_BOTH,
             id="dry-encoder-and-close-switch",
         ),
         pytest.param(
             "drycontact",
             ENCODER | OPEN_SWITCH | CLOSE_SWITCH,
-            "cannot use limit switch sensors and encoder_sensor",
+            NOT_BOTH,
             id="dry-encoder-and-switches",
         ),
-        pytest.param("drycontact", {}, "requires either both", id="dry-nothing"),
-        pytest.param(
-            "drycontact", OPEN_SWITCH, "requires either both", id="dry-open-switch"
-        ),
-        pytest.param(
-            "drycontact", CLOSE_SWITCH, "requires either both", id="dry-close-switch"
-        ),
-        pytest.param(
-            "secplusv1", OPEN_SWITCH, "only valid when using", id="v1-open-switch"
-        ),
-        pytest.param(
-            "secplusv2", CLOSE_SWITCH, "only valid when using", id="v2-close-switch"
-        ),
+        pytest.param("drycontact", {}, ONE_OF_THEM, id="dry-nothing"),
+        pytest.param("drycontact", OPEN_SWITCH, ONE_OF_THEM, id="dry-open-switch"),
+        pytest.param("drycontact", CLOSE_SWITCH, ONE_OF_THEM, id="dry-close-switch"),
+        pytest.param("secplusv1", OPEN_SWITCH, DRY_CONTACT_ONLY, id="v1-open-switch"),
+        pytest.param("secplusv2", CLOSE_SWITCH, DRY_CONTACT_ONLY, id="v2-close-switch"),
         pytest.param(
             "secplusv2",
             {"encoder_sensor": "x", "encoder_pin_a": 1},
-            "requires both encoder_pin_a and encoder_pin_b",
+            BOTH_PINS,
             id="encoder-without-pin-b",
         ),
         pytest.param(
             "secplusv2",
             {"encoder_sensor": "x", "encoder_pin_b": 2},
-            "requires both encoder_pin_a and encoder_pin_b",
+            BOTH_PINS,
             id="encoder-without-pin-a",
         ),
         pytest.param(
             "secplusv2",
             {"encoder_pin_a": 1},
-            "only valid when using encoder_sensor",
+            NO_ENCODER,
             id="pin-a-without-encoder",
         ),
         pytest.param(
             "secplusv2",
             {"encoder_pin_b": 2},
-            "only valid when using encoder_sensor",
+            NO_ENCODER,
             id="pin-b-without-encoder",
         ),
     ],
@@ -107,17 +116,20 @@ def test_settings_that_do_not_go_together(
         validate_protocol(hub(protocol, settings))
 
 
-def test_the_encoder_sensor_is_a_ratgdo_encoder(tmp_path: Path) -> None:
-    sensor = "  - {platform: ratgdo, type: encoder, id: count, name: Encoder}\n"
-    assert "set_encoder_sensor(count)" in generate_cpp(
-        tmp_path, HUB_YAML + ENCODER_YAML + sensor
-    )
-
-
 def test_another_sensor_as_the_encoder_is_refused(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    refused: Callable[[str], str],
 ) -> None:
-    sensor = "  - {platform: template, id: count, name: Count}\n"
-    with pytest.raises(AssertionError, match="failed validation"):
-        generate_cpp(tmp_path, HUB_YAML + ENCODER_YAML + sensor)
-    assert "RATGDOEncoderSensor" in capsys.readouterr().out
+    other = ENCODER_YAML.replace("ratgdo\n    type: encoder", "template")
+    output = refused(HUB_YAML + other)
+    assert "doesn't inherit from ratgdo::RATGDOEncoderSensor" in output
+
+
+def test_limit_switches_without_an_encoder_sensor(tmp_path: Path) -> None:
+    generate_cpp(tmp_path, HUB_YAML + LIMIT_SWITCHES)
+
+
+def test_limit_switches_with_an_encoder_sensor_are_refused(
+    refused: Callable[[str], str],
+) -> None:
+    output = refused(HUB_YAML + LIMIT_SWITCHES + ENCODER_ENTITY)
+    assert "encoder sensor requires an encoder" in output

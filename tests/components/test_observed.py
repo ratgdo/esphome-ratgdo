@@ -1,10 +1,11 @@
 """Tests for which hub values get room for a subscriber."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from .conftest import DISTANCE_YAML, HUB_YAML, defines, generate_cpp
+from .conftest import DISTANCE_YAML, ENCODER_YAML, HUB_YAML, defines, generate_cpp
 
 SYNC_FAILED = """  on_sync_failed:
     - logger.log: "sync failed"
@@ -14,16 +15,6 @@ TWO_SYNC_FAILED = """  on_sync_failed:
         - logger.log: "first"
     - then:
         - logger.log: "second"
-"""
-# Added to the hub: a door encoder, which the manually operated sensor needs
-ENCODER_YAML = """  encoder_sensor: encoder
-  encoder_pin_a: GPIO18
-  encoder_pin_b: GPIO19
-sensor:
-  - platform: ratgdo
-    type: encoder
-    id: encoder
-    name: Encoder
 """
 ENTITY = """
 {platform}:
@@ -62,12 +53,9 @@ def test_the_hub_gets_on_sync_failed_as_a_plain_function(
     assert f"hub->set_on_sync_failed({function});" in main
 
 
-def test_a_second_on_sync_failed_is_rejected(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    with pytest.raises(AssertionError, match="failed validation"):
-        generate_cpp(tmp_path, HUB_YAML + TWO_SYNC_FAILED)
-    assert "allows only a single automation" in capsys.readouterr().out
+def test_a_second_on_sync_failed_is_rejected(refused: Callable[[str], str]) -> None:
+    output = refused(HUB_YAML + TWO_SYNC_FAILED)
+    assert "allows only a single automation" in output
 
 
 @pytest.mark.parametrize(

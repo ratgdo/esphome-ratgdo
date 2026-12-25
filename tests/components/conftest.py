@@ -57,6 +57,17 @@ sensor:
     name: Distance
 """
 
+# Added to the hub: a door encoder
+ENCODER_YAML = """  encoder_sensor: encoder
+  encoder_pin_a: GPIO22
+  encoder_pin_b: GPIO23
+sensor:
+  - platform: ratgdo
+    type: encoder
+    id: encoder
+    name: Encoder
+"""
+
 
 def generate_cpp(tmp_path: Path, yaml: str) -> str:
     """Validate ``yaml`` and run the real codegen; return the global and main sections."""
@@ -143,6 +154,18 @@ def set_core_config() -> Generator[Callable[..., None]]:
     yield setter
     for token in reversed(tokens):
         config.path_context.reset(token)
+
+
+@pytest.fixture
+def refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Callable[[str], str]:
+    """Fixture to check that a YAML fails validation; it returns what ESPHome prints."""
+
+    def check(yaml: str) -> str:
+        with pytest.raises(AssertionError, match="failed validation"):
+            generate_cpp(tmp_path, yaml)
+        return capsys.readouterr().out
+
+    return check
 
 
 @pytest.fixture
