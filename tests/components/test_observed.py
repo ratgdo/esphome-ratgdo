@@ -40,17 +40,26 @@ def observed() -> set[str]:
 
 def test_nothing_is_observed_without_entities(tmp_path: Path) -> None:
     generate_cpp(tmp_path, HUB_YAML)
-    assert defines()["RATGDO_SYNC_FAILED_OBSERVED"] == "0"
     assert not observed()
-    assert defines()["RATGDO_MAX_DOOR_STATE_SUBSCRIBERS"] == "0"
+    assert "RATGDO_USE_ON_SYNC_FAILED" not in defines()
 
 
-def test_on_sync_failed_is_observed(tmp_path: Path) -> None:
-    main = generate_cpp(tmp_path, HUB_YAML + SYNC_FAILED)
-    assert defines()["RATGDO_SYNC_FAILED_OBSERVED"] == "1"
-    # The hub calls one generated function, which runs the actions when the value is true
-    assert "hub->subscribe_sync_failed(esphome__automation_id__fn);" in main
-    assert "if (!(state))" in main
+@pytest.mark.parametrize(
+    ("more", "function"),
+    [
+        pytest.param("", "esphome__lambdaaction_id__fn", id="inline"),
+        pytest.param(
+            "    - delay: 1s\n", "esphome__automation_id__fn", id="with_objects"
+        ),
+    ],
+)
+def test_the_hub_gets_on_sync_failed_as_a_plain_function(
+    tmp_path: Path, more: str, function: str
+) -> None:
+    main = generate_cpp(tmp_path, HUB_YAML + SYNC_FAILED + more)
+    assert "RATGDO_USE_ON_SYNC_FAILED" in defines()
+    assert f"static void {function}() {{" in main
+    assert f"hub->set_on_sync_failed({function});" in main
 
 
 def test_a_second_on_sync_failed_is_rejected(
@@ -75,6 +84,7 @@ def test_only_the_configured_vehicle_sensor_is_observed(
     )
     assert observed() == {
         "RATGDO_DISTANCE_OBSERVED",
+        "RATGDO_DOOR_STATE_OBSERVED",
         f"RATGDO_{sensor_type.upper()}_OBSERVED",
     }
 

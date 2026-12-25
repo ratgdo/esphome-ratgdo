@@ -20,6 +20,8 @@
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 
+#include <utility>
+
 namespace esphome::ratgdo {
 
 LogLevel log_level = LOG_LEVEL_NORMAL;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
@@ -53,8 +55,6 @@ void RATGDOComponent::setup() {
   ESP_LOGD(TAG, "|__|__|__|__| |_| |_____|____/|_____|");
   ESP_LOGD(TAG, "https://paulwieland.github.io/ratgdo/");
 
-  this->vehicle_setup_();
-
 #ifdef RATGDO_USE_ENTITY_PUBLISHERS
   if (this->entity_setup_publisher_ != nullptr)
     this->entity_setup_publisher_();
@@ -70,6 +70,14 @@ void RATGDOComponent::loop() {
   this->protocol_.loop();
 
   this->encoder_loop_();
+}
+
+void RATGDOComponent::sync_failed() {
+#ifdef RATGDO_USE_ON_SYNC_FAILED
+  if (this->on_sync_failed_ != nullptr) {
+    std::exchange(this->on_sync_failed_, nullptr)();
+  }
+#endif
 }
 
 void RATGDOComponent::dump_config() {

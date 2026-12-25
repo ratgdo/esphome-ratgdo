@@ -122,7 +122,7 @@ template<typename Door> bool DryContactSwitches::multi_press(Door &door, DoorAct
   ESP_LOGD(TAG, "One press reverses the door's last move; %s again once it moves",
            LOG_STR_ARG(DoorAction_to_string(command)));
   door.send_action_(press);
-  if (after == DoorState::OPENING && *door.door_position == 1.0f && door.duration_(false) != 0) {
+  if (after == DoorState::OPENING && door.door_position == 1.0f && door.duration_(false) != 0) {
     // Stopped before the open limit's switch released, the door is back there about when a STOP would
     // go out, which could start it again: the CLOSE waits for the switch instead
     door.set_pending_(DoorPending::CLOSE_AFTER_STOP);

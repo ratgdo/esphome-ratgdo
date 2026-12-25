@@ -48,20 +48,14 @@ RATGDO = ratgdo_ns.class_("RATGDOComponent", cg.Component)
 
 @dataclass
 class RATGDOData:
-    """Per-run state: door_state's subscriber count, observed values and used entity types."""
+    """Per-run state: observed values and used entity types."""
 
-    door_state: int = 0
     distance_enabled: bool = False
     observed: set[str] = field(default_factory=set)
     used_types: dict[str, set[str]] = field(default_factory=dict)
 
 
 _get_data = core_data_accessor(DOMAIN, RATGDOData)
-
-
-# One per hand-written C++ subscribe_door_state() call
-def subscribe_door_state() -> None:
-    _get_data().door_state += 1
 
 
 def enable_distance() -> None:
@@ -77,9 +71,10 @@ CONF_TTC_LIMIT = "ttc_limit"
 # The select's times in minutes, Off first; the C++ table is generated from it
 TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
 
-# Hub values that only reserve a subscriber slot when an entity subscribes; each
+# Hub values that only have room for a subscriber when an entity subscribes; each
 # gets a RATGDO_<NAME>_OBSERVED define, set by observe()
 OPTIONAL_OBSERVABLES = (
+    "door_state",
     "openings",
     "paired_total",
     "paired_remotes",
@@ -105,7 +100,6 @@ OPTIONAL_OBSERVABLES = (
     "vehicle_detected",
     "vehicle_arriving",
     "vehicle_leaving",
-    "sync_failed",
 )
 
 
@@ -136,7 +130,11 @@ class ObservingPublisher(cg.HubFunction):
         observe(self._observable)
 
 
-# Shared by every entity that shows ttc_state, so it needs one subscriber slot. Security+ 2.0 only.
+# The cover and the vehicle sensors. It runs for a new door position too, which the cover reads from the hub
+DoorState = ratgdo_ns.enum("DoorState", is_class=True)
+DOOR_STATE_PUBLISHER = ObservingPublisher("door_state", DoorState)
+
+# Shared by every entity that shows ttc_state, so it needs one subscriber. Security+ 2.0 only.
 TtcState = ratgdo_ns.enum("TtcState", is_class=True)
 TTC_STATE_PUBLISHER = ObservingPublisher("ttc_state", TtcState)
 # The same for ttc_limit and ttc_countdown
@@ -198,9 +196,8 @@ def unique_type_validator(
 
 @coroutine_with_priority(CoroPriority.FINAL)
 async def _emit_subscriber_defines():
-    """Emit door_state's subscriber count and which observables have one, once all children registered."""
+    """Emit which observables have a subscriber, once all children registered."""
     data = _get_data()
-    cg.add_define("RATGDO_MAX_DOOR_STATE_SUBSCRIBERS", data.door_state)
     for name in OPTIONAL_OBSERVABLES:
         cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", int(name in data.observed))
 
@@ -683,13 +680,13 @@ async def to_code(config):
     await cg.add_pin(var.set_encoder_pin_b, config.get(CONF_ENCODER_PIN_B))
 
     if conf := config.get(CONF_ON_SYNC_FAILED):
-        observe("sync_failed")
+        cg.add_define("RATGDO_USE_ON_SYNC_FAILED")
         await automation.build_callback_automation(
             var,
-            "subscribe_sync_failed",
+            "set_on_sync_failed",
             [],
             conf,
-            forwarder=automation.TriggerOnTrueForwarder,
+            params=[],  # a plain function, also for actions that need objects
         )
 
     if CORE.is_esp32 and not CORE.using_arduino:
@@ -730,10 +727,14 @@ async def to_code(config):
     # the same has_vehicle_sensors() before they add to vehicle_arriving
     if has_vehicle_sensors():
         cg.add_define("RATGDO_USE_VEHICLE_SENSORS")
-        # HubVehicle subscribes to door_state for them
-        subscribe_door_state()
+        DOOR_STATE_PUBLISHER.add(
+            var,
+            automation.parent_ref(var).door_changed(
+                DOOR_STATE_PUBLISHER.param("state")
+            ),
+        )
 
-    # Emit observable subscriber count defines after all children register
+    # Emit the observables' defines after all children register
     CORE.add_job(_emit_subscriber_defines)
 
     await cg.add_pin(var.set_discrete_open_pin, config.get(CONF_DISCRETE_OPEN_PIN))

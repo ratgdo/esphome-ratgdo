@@ -114,7 +114,7 @@ Useful entry points:
 | `components/ratgdo/dry_contact_encoder{,_impl}.h` | `DryContactEncoder`: the same functions for a board with an encoder, with the correction of a door that goes the wrong way |
 | `components/ratgdo/ratgdo_uart_esp32.{h,cpp}`   | ESP-IDF UART + RMT driver (replaces Arduino SoftwareSerial on ESP32)                |
 | `components/ratgdo/ratgdo_uart_esp8266.h`       | ESP8266 wrapper over ESPHome's software UART (`uart:` block in the board YAML)      |
-| `components/ratgdo/observable.{h,cpp}`          | minimal observer template used for sensor fan-out; sized at compile time            |
+| `components/ratgdo/observable.{h,cpp}`          | `SingleObservable`: a hub value and the generated function that gets its changes from the main loop |
 | `components/ratgdo/{binary_sensor,cover,light,lock,number,output,sensor,switch}/` | per-platform Python + C++ glue           |
 | `base.yaml`, `base_secplusv1.yaml`, `base_drycontact.yaml` | shared YAML fragments included by board configs                          |
 | `v*board*.yaml`, `v25iboard*.yaml`, `v32*.yaml` | per-board top-level configs; the build matrix in CI enumerates these                |
@@ -152,7 +152,7 @@ sure your change compiles cleanly on both `esp32` (IDF) and
 
 ## Compile-time observable sizing
 
-Most hub values have at most one subscriber and are a
+Hub values have at most one subscriber and are a
 `SingleObservable<T, Observed>`. `Observed` comes from a
 `RATGDO_<NAME>_OBSERVED` define: without an entity for the value
 it is 0 and the firmware keeps the value alone, with no room for
@@ -166,23 +166,17 @@ The hub function reaches the C++ side through
 `set_<thing>_publisher()`. A `SingleObservable` keeps only its
 pointer and delivers each value from the main loop
 (`publish_deferred()`), so only the last of several changes in one
-loop iteration goes out. `sync_failed` has no such function:
-`to_code()` calls `observe()` for it when `on_sync_failed` is
-configured, and its actions run at once. To add a
+loop iteration goes out. To add a
 value, add its name to `OPTIONAL_OBSERVABLES`, use the define in
 `ratgdo.h` and feed its entities through an `ObservingPublisher`.
 For such a value a plain `cg.HubFunction` sets no define: it
 compiles, but the hub drops the callback at boot and only logs
-"observable has too many subscribers!".
+"SingleObservable has no room for a subscriber!".
 
-`sync_failed` and `door_state` are `Observable<T, N>`.
-`door_state` is sized at compile time by the count of
-`subscribe_door_state()` calls. Its subscribers are hand-written
-C++ (the cover and the vehicle sensors), and each calls the Python
-`subscribe_door_state()` helper once per C++
-`subscribe_door_state()` call. They read the door position too:
-`door_position` is a `CompanionValue` that notifies them when it
-changes and stores no callbacks of its own.
+`door_state` reaches the cover and the vehicle sensors through
+`DOOR_STATE_PUBLISHER`. The cover reads the door position too, so
+change `door_position` with `set_door_position()`, which calls the
+function of `door_state` as well.
 
 ## Door commands: the last press wins
 
@@ -556,9 +550,8 @@ update the `static/` mirror and the matrix in
   (`ratgdo.h`, `ratgdo.cpp`) either; it goes in `DoorEncoder` and
   `HubEncoder` (same section).
 - Do not subscribe a platform to an optional observable except
-  through an `ObservingPublisher` or, for `door_state`, with
-  `subscribe_door_state()`, both in `components/ratgdo/__init__.py`;
-  the C++ side is sized from them.
+  through an `ObservingPublisher` (`components/ratgdo/__init__.py`);
+  the C++ side is sized from it.
 - Do not add a new top-level YAML without also adding it to
   the `firmware` matrix in `.github/workflows/build.yml` and
   mirroring it under `static/`.

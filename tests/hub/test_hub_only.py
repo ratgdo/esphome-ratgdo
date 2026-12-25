@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ctypes
 
+import pytest
+
 YAML = """
 ratgdo:
   id: hub
@@ -19,3 +21,11 @@ def test_a_hub_without_entities_asks_the_opener(
 ) -> None:
     firmware.fw_run(2000)
     assert firmware.fw_sent(ctypes.create_string_buffer(256), 256) > 0
+
+
+def test_a_subscriber_without_room_is_reported(
+    firmware: ctypes.CDLL, capfd: pytest.CaptureFixture[str]
+) -> None:
+    firmware.subscribe_to_unobserved()
+    firmware.fw_run(100)
+    assert "has no room for a subscriber" in capfd.readouterr().out
