@@ -11,6 +11,7 @@ from .. import (
     add_entity_dump,
     ratgdo_ns,
     register_ratgdo_child,
+    validate_hub_is_secplus,
     validate_unique,
 )
 
@@ -45,6 +46,13 @@ CONFIG_SCHEMA = cv.All(
     ),
     validate_single_light,
 )
+
+
+def final_validate(config: ConfigType) -> None:
+    validate_hub_is_secplus(config, "light")
+
+
+FINAL_VALIDATE_SCHEMA = final_validate
 
 
 async def to_code(config):

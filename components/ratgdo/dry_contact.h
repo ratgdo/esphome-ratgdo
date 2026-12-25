@@ -41,9 +41,6 @@ class DryContact final : public DryContactDoor<DryContact> {
   // The door's state after boot: from the encoder's saved count, or from the limit switches
   void sync();
 
-  void light_action(LightAction action);
-  void lock_action(LockAction action);
-
   // The limit switches; both are set before setup() runs
   void set_open_sensor(RATGDOComponent *ratgdo, binary_sensor::BinarySensor *sensor);
   void set_close_sensor(RATGDOComponent *ratgdo, binary_sensor::BinarySensor *sensor);

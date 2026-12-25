@@ -604,14 +604,21 @@ def validate_hub_has_encoder(config: ConfigType, entity: str) -> None:
         )
 
 
-def validate_hub_is_secplusv2(config: ConfigType, entity: str) -> None:
-    """Raise cv.Invalid unless the ratgdo hub ``config`` points at uses Security+ 2.0.
-
-    For final validation of a child entity that only Security+ 2.0 supports.
-    """
+def _validate_hub_protocol(config: ConfigType, entity: str, *protocols: str) -> None:
+    """Raise cv.Invalid unless the ratgdo hub ``config`` points at uses one of ``protocols``."""
     hub = fv.get_declaring_config(config[CONF_RATGDO_ID])
-    if hub[CONF_PROTOCOL] != PROTOCOL_SECPLUSV2:
-        raise cv.Invalid(f"The {entity} requires protocol {PROTOCOL_SECPLUSV2}.")
+    if hub[CONF_PROTOCOL] not in protocols:
+        raise cv.Invalid(f"The {entity} requires protocol {' or '.join(protocols)}.")
+
+
+def validate_hub_is_secplusv2(config: ConfigType, entity: str) -> None:
+    """For final validation of a child entity that only Security+ 2.0 supports."""
+    _validate_hub_protocol(config, entity, PROTOCOL_SECPLUSV2)
+
+
+def validate_hub_is_secplus(config: ConfigType, entity: str) -> None:
+    """For final validation of a child entity that dry contact, which only takes door commands, does not support."""
+    _validate_hub_protocol(config, entity, PROTOCOL_SECPLUSV1, PROTOCOL_SECPLUSV2)
 
 
 def validate_has_distance(entity: str) -> None:

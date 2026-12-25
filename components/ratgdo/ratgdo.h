@@ -27,8 +27,8 @@
 #include "observable.h"
 #include "ratgdo_state.h"
 
-// Each protocol class provides setup_pins, setup, loop, dump_config, on_shutdown, sync, the light, lock and door
-// actions, and the setters for the discrete outputs (set_discrete_*()), empty on Security+.
+// Each protocol class provides setup_pins, setup, loop, dump_config, on_shutdown, sync, the door actions, the light and
+// lock actions (Security+ only), and the setters for the discrete outputs (set_discrete_*()), empty on Security+.
 #if defined(PROTOCOL_SECPLUSV2)
 #include "secplus2.h"
 namespace esphome::ratgdo {
@@ -303,6 +303,7 @@ class RATGDOComponent : public Component,
   HUB_PUBLISHER(entity_dump, const char *)
 #endif
 
+#ifndef PROTOCOL_DRYCONTACT  // the light and the lock platform are refused there
   // light
   void light_toggle();
   void set_light(bool on);
@@ -315,6 +316,7 @@ class RATGDOComponent : public Component,
   void set_lock(bool locked);
   void lock() { this->set_lock(true); }
   void unlock() { this->set_lock(false); }
+#endif
 
 #ifdef PROTOCOL_SECPLUSV2
   void query_status();
