@@ -10,6 +10,7 @@ from .. import (
     add_entity_dump,
     ratgdo_ns,
     register_ratgdo_child,
+    validate_hub_is_secplus,
     validate_unique,
 )
 
@@ -34,6 +35,14 @@ CONFIG_SCHEMA = cv.All(
     lock.lock_schema(RATGDOLock).extend(RATGDO_CLIENT_SCHMEA),
     validate_single_lock,
 )
+
+
+def final_validate(config: ConfigType) -> None:
+    """A dry contact opener only takes door commands."""
+    validate_hub_is_secplus(config, "lock")
+
+
+FINAL_VALIDATE_SCHEMA = final_validate
 
 
 async def to_code(config):

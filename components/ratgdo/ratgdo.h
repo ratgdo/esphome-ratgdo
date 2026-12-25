@@ -303,6 +303,7 @@ class RATGDOComponent : public Component,
   HUB_PUBLISHER(entity_dump, const char *)
 #endif
 
+#ifndef PROTOCOL_DRYCONTACT  // the light and the lock platform are refused there
   // light
   void light_toggle();
   void set_light(bool on);
@@ -315,6 +316,7 @@ class RATGDOComponent : public Component,
   void set_lock(bool locked);
   void lock() { this->set_lock(true); }
   void unlock() { this->set_lock(false); }
+#endif
 
 #ifdef PROTOCOL_SECPLUSV2
   void query_status();

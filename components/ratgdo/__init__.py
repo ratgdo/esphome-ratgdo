@@ -614,6 +614,18 @@ def validate_hub_is_secplusv2(config: ConfigType, entity: str) -> None:
         raise cv.Invalid(f"The {entity} requires protocol {PROTOCOL_SECPLUSV2}.")
 
 
+def validate_hub_is_secplus(config: ConfigType, entity: str) -> None:
+    """Raise cv.Invalid if the ratgdo hub ``config`` points at uses dry contact.
+
+    For final validation of a child entity that both Security+ versions support.
+    """
+    hub = fv.get_declaring_config(config[CONF_RATGDO_ID])
+    if hub[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
+        raise cv.Invalid(
+            f"The {entity} requires protocol {PROTOCOL_SECPLUSV1} or {PROTOCOL_SECPLUSV2}."
+        )
+
+
 def validate_has_distance(entity: str) -> None:
     """Raise cv.Invalid unless a ratgdo distance sensor is configured.
 
