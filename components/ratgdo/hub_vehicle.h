@@ -13,16 +13,6 @@ namespace esphome::ratgdo {
 // arrives or leaves. Empty without a vehicle sensor configured
 #ifdef RATGDO_USE_VEHICLE_SENSORS
 
-#ifndef RATGDO_VEHICLE_DETECTED_OBSERVED
-#error "RATGDO_VEHICLE_DETECTED_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_VEHICLE_ARRIVING_OBSERVED
-#error "RATGDO_VEHICLE_ARRIVING_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_VEHICLE_LEAVING_OBSERVED
-#error "RATGDO_VEHICLE_LEAVING_OBSERVED must be defined by codegen"
-#endif
-
 class RATGDOComponent;
 
 class HubVehicle {

@@ -29,11 +29,6 @@
 
 #define LPAREN (
 
-#define FROM_INT_CASE0(type, name, val) \
-  case val: \
-    return type::name;
-#define FROM_INT_CASE(type, tuple) FROM_INT_CASE0 LPAREN type, TUPLE tuple)
-
 // Only the case label, so every valid value falls through to one shared return
 #define FROM_INT_LABEL0(type, name, val) case val:
 #define FROM_INT_LABEL(type, tuple) FROM_INT_LABEL0 LPAREN type, TUPLE tuple)
@@ -114,9 +109,21 @@ __attribute__((noinline)) inline ENUM_STR_RET sparse_enum_string(const uint16_t 
 
 }  // namespace esphome::ratgdo::detail
 
+// The enum itself and to_<name>(), which lists every value as a grouped case label falling through to one return
+#define ENUM_AND_FROM_INT(name, type, ...) \
+  enum class name : type { FOR_EACH(ENUM_VARIANT, name, __VA_ARGS__) }; \
+  inline name to_##name(type _t, name _unknown) { \
+    switch (_t) { \
+      FOR_EACH(FROM_INT_LABEL, name, __VA_ARGS__) \
+      return static_cast<name>(_t); \
+      default: \
+        return _unknown; \
+    } \
+  }
+
 // ENUM: packed string blob, walked to the name at the value (for contiguous 0-based enums with uint8_t type)
 #define ENUM(name, type, ...) \
-  enum class name : type { FOR_EACH(ENUM_VARIANT, name, __VA_ARGS__) }; \
+  ENUM_AND_FROM_INT(name, type, __VA_ARGS__) \
   static_assert(sizeof(type) == 1, "ENUM() requires uint8_t type; use ENUM_SPARSE() for wider types"); \
   static_assert(::esphome::ratgdo::detail::enum_is_dense({FOR_EACH(VALUE_ENTRY, name, __VA_ARGS__)}, \
                                                          FOR_EACH(STR_BLOB_ENTRY, name, __VA_ARGS__)), \
@@ -126,22 +133,14 @@ __attribute__((noinline)) inline ENUM_STR_RET sparse_enum_string(const uint16_t 
     static_assert(_n <= 255, "ENUM() supports at most 255 values"); \
     static const char _b[] ENUM_BLOB_ATTR = FOR_EACH(STR_BLOB_ENTRY, name, __VA_ARGS__); \
     return ::esphome::ratgdo::detail::enum_string(_b, _n, static_cast<uint8_t>(_e)); \
-  } \
-  inline name to_##name(type _t, name _unknown) { \
-    switch (_t) { \
-      FOR_EACH(FROM_INT_CASE, name, __VA_ARGS__) \
-      default: \
-        return _unknown; \
-    } \
   }
 
 // ENUM_SPARSE: for non-contiguous enum values. _to_string() scans a value table for the index into
 // a packed string blob, both in flash, which costs less than an if-chain or a switch (CSWTCH);
-// the table is uint16_t for every enum so all of them share one sparse_enum_string();
-// to_<name>() lists every value as a grouped case label falling through to one return
+// the table is uint16_t for every enum so all of them share one sparse_enum_string()
 // clang-format packs the values of a long table; put clang-format off and on around it, as CommandType does
 #define ENUM_SPARSE(name, type, ...) \
-  enum class name : type { FOR_EACH(ENUM_VARIANT, name, __VA_ARGS__) }; \
+  ENUM_AND_FROM_INT(name, type, __VA_ARGS__) \
   inline ENUM_STR_RET name##_to_string(name _e) { \
     static constexpr size_t _n = (0 FOR_EACH(COUNT_ONE, name, __VA_ARGS__)); \
     static_assert(_n <= 255, "ENUM_SPARSE() supports at most 255 values"); \
@@ -149,12 +148,4 @@ __attribute__((noinline)) inline ENUM_STR_RET sparse_enum_string(const uint16_t 
     static const uint16_t _v[_n] ENUM_BLOB_ATTR = {FOR_EACH(VALUE_ENTRY, name, __VA_ARGS__)}; \
     static const char _b[] ENUM_BLOB_ATTR = FOR_EACH(STR_BLOB_ENTRY, name, __VA_ARGS__); \
     return ::esphome::ratgdo::detail::sparse_enum_string(_v, _n, _b, static_cast<uint16_t>(_e)); \
-  } \
-  inline name to_##name(type _t, name _unknown) { \
-    switch (_t) { \
-      FOR_EACH(FROM_INT_LABEL, name, __VA_ARGS__) \
-      return static_cast<name>(_t); \
-      default: \
-        return _unknown; \
-    } \
   }
