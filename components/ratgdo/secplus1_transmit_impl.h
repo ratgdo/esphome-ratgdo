@@ -64,14 +64,15 @@ template<typename Host> bool Secplus1Transmit<Host>::do_transmit_if_pending_() {
 }
 
 template<typename Host> void Secplus1Transmit<Host>::enqueue_command_pair_(CommandType cmd) {
+  auto &host = *this->host_();
   auto now = millis();
   CommandType release;
   uint32_t delay;
   if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
     release = CommandType::TOGGLE_DOOR_RELEASE;
     delay = DOOR_HOLD_MS;
-    if (!this->host_()->flags_.is_0x37_panel) {
-      this->host_()->enqueue_transmit_(CommandType::QUERY_DOOR_STATUS, now + STATUS_AFTER_PRESS_MS);
+    if (!host.flags_.is_0x37_panel) {
+      host.enqueue_transmit_(CommandType::QUERY_DOOR_STATUS, now + STATUS_AFTER_PRESS_MS);
     }
   } else if (cmd == CommandType::TOGGLE_LIGHT_PRESS) {
     // Some openers turn the light back off (or on) about a second after a press with a single
@@ -79,7 +80,7 @@ template<typename Host> void Secplus1Transmit<Host>::enqueue_command_pair_(Comma
     release = CommandType::TOGGLE_LIGHT_RELEASE;
     delay = LIGHT_RELEASES * LIGHT_RELEASE_SPACING;
     for (uint32_t at = LIGHT_RELEASE_SPACING; at < delay; at += LIGHT_RELEASE_SPACING) {
-      this->host_()->enqueue_transmit_(release, now + at);
+      host.enqueue_transmit_(release, now + at);
     }
   } else if (cmd == CommandType::TOGGLE_LOCK_PRESS) {
     release = CommandType::TOGGLE_LOCK_RELEASE;
@@ -87,7 +88,7 @@ template<typename Host> void Secplus1Transmit<Host>::enqueue_command_pair_(Comma
   } else {
     return;
   }
-  this->host_()->enqueue_transmit_(release, now + delay);
+  host.enqueue_transmit_(release, now + delay);
 }
 
 template<typename Host> optional<CommandType> Secplus1Transmit<Host>::settle_front_() {
@@ -106,11 +107,11 @@ template<typename Host> optional<CommandType> Secplus1Transmit<Host>::settle_fro
 }
 
 template<typename Host> void Secplus1Transmit<Host>::transmit_if_due_() {
+  auto &host = *this->host_();
   auto tx_cmd = this->settle_front_();
   const uint32_t now = millis();
-  if ((now - this->last_tx_) > TX_GAP_MS && (now - this->host_()->last_rx_) > RX_QUIET_MS && tx_cmd &&
-      !(this->host_()->flags_.is_0x37_panel && tx_cmd.value() == CommandType::TOGGLE_LOCK_PRESS) &&
-      !this->host_()->emulating()) {
+  if ((now - this->last_tx_) > TX_GAP_MS && (now - host.last_rx_) > RX_QUIET_MS && tx_cmd &&
+      !(host.flags_.is_0x37_panel && tx_cmd.value() == CommandType::TOGGLE_LOCK_PRESS) && !host.emulating()) {
     this->do_transmit_if_pending_();
   }
 }

@@ -143,13 +143,14 @@ template<typename Host> void DryContactDoor<Host>::line_free_() {
 }
 
 template<typename Host> void DryContactDoor<Host>::write_outputs_(DoorAction action, bool level) {
-  if (action == DoorAction::OPEN && this->host_()->discrete_open_pin_ != nullptr) {
-    this->host_()->discrete_open_pin_->digital_write(level);
+  auto &host = *this->host_();
+  if (action == DoorAction::OPEN && host.discrete_open_pin_ != nullptr) {
+    host.discrete_open_pin_->digital_write(level);
   }
-  if (action == DoorAction::CLOSE && this->host_()->discrete_close_pin_ != nullptr) {
-    this->host_()->discrete_close_pin_->digital_write(level);
+  if (action == DoorAction::CLOSE && host.discrete_close_pin_ != nullptr) {
+    host.discrete_close_pin_->digital_write(level);
   }
-  this->host_()->tx_pin_->digital_write(level);  // Single button control
+  host.tx_pin_->digital_write(level);  // Single button control
 }
 
 }  // namespace esphome::ratgdo::dry_contact
