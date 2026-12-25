@@ -52,8 +52,6 @@ void RATGDONumber::dump_config() {
       ESP_LOGCONFIG(TAG, " Type: Target Distance Measurement");
       break;
 #endif
-    default:
-      break;
   }
 }
 
@@ -109,8 +107,6 @@ void RATGDONumber::control(float value) {
       this->parent_->set_target_distance_measurement(value);
       break;
 #endif
-    default:
-      break;
   }
   this->update_state(value);
 }

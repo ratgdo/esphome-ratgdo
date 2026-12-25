@@ -44,7 +44,8 @@ UNLOCKED = 0x08
 SLOT_MS = 250  # between two polls
 PANEL_SEARCH_MS = 35_000
 SYNC_STARTS_MS = 1000
-SYNC_FAILS_MS = SYNC_STARTS_MS + 45_000
+SYNC_TIMEOUT_MS = 45_000
+SYNC_FAILS_MS = SYNC_STARTS_MS + SYNC_TIMEOUT_MS
 
 
 class Opener(Line):
@@ -148,6 +149,14 @@ def test_only_the_first_failed_sync_runs_the_actions(opener: Opener) -> None:
     opener.firmware.clear_sync_failed()
     opener.command("Sync").wait(SYNC_FAILS_MS + 1000)
     assert opener.shown("Sync failed") == 0
+
+
+def test_a_second_sync_starts_the_wait_again(opener: Opener) -> None:
+    opener.answers = {}
+    opener.wait(40_000).command("Sync").wait(SYNC_TIMEOUT_MS - 1000)
+    assert opener.shown("Sync failed") is None  # the first wait has ended by now
+    opener.wait(2000)
+    assert opener.shown("Sync failed") == 1
 
 
 def test_a_wall_panels_polls_show_the_state(with_panel: Opener) -> None:

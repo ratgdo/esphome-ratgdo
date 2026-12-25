@@ -25,6 +25,7 @@
 #include "hub_vehicle.h"
 #include "macros.h"
 #include "observable.h"
+#include "obstruction_input.h"
 #include "ratgdo_state.h"
 
 // Each protocol class provides setup_pins, setup, loop, dump_config, on_shutdown, sync, the door actions, the light and
@@ -61,14 +62,6 @@ namespace esphome::ratgdo {
 
 class RATGDOComponent;
 using RATGDOClient = Parented<RATGDOComponent>;
-
-struct RATGDOStore {
-  volatile uint32_t obstruction_low_count = 0;  // count obstruction low pulses
-
-  static void IRAM_ATTR HOT isr_obstruction(RATGDOStore *arg) {
-    arg->obstruction_low_count = arg->obstruction_low_count + 1;
-  }
-};
 
 class RATGDOComponent : public Component,
                         public DoorControl<RATGDOComponent>,
@@ -157,7 +150,7 @@ class RATGDOComponent : public Component,
   void set_uart(uart::UARTComponent *uart) { this->uart_ = uart; }
   uart::UARTComponent *get_uart() const { return this->uart_; }
 #endif
-  void set_input_obst_pin(InternalGPIOPin *pin) { this->input_obst_pin_ = pin; }
+  void set_input_obst_pin(InternalGPIOPin *pin) { this->obstruction_input_.set_pin(pin); }
 
   // dry contact methods
 #ifdef PROTOCOL_DRYCONTACT
@@ -349,13 +342,11 @@ class RATGDOComponent : public Component,
 #ifdef USE_ESP8266
   uart::UARTComponent *uart_{nullptr};
 #endif
-  InternalGPIOPin *input_obst_pin_{nullptr};  // null with input_obst_pin: none
 #ifdef RATGDO_USE_ON_SYNC_FAILED
   void (*on_sync_failed_)(){nullptr};  // null again once it has run
 #endif
 
-  // 4-byte members
-  RATGDOStore isr_store_{};
+  ObstructionInput obstruction_input_;
 };  // RATGDOComponent
 
 // The counter lives in the protocol: only Security+ 2.0 has one

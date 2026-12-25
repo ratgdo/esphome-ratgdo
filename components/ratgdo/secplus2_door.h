@@ -105,6 +105,12 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   static constexpr uint32_t BATTERY_SETTLED_MS = 120000;
   // Byte1 of a STATUS: the opener runs on its battery, see check_battery_()
   static constexpr uint8_t STATUS_ON_BATTERY = 0x10;
+  // Also byte1: the beam is clear, see beam_received_()
+  static constexpr uint8_t STATUS_BEAM_CLEAR = 0x40;
+  // Byte2 of a STATUS
+  static constexpr uint8_t STATUS_LOCKED = 0x01;
+  static constexpr uint8_t STATUS_LIGHT_ON = 0x02;
+  static constexpr uint8_t STATUS_LEARNING = 0x20;
   // How long after a STATUS the opener's own battery report may take: 0.3 s seen
   static constexpr uint32_t BATTERY_REPORT_LAG_MS = 1000;
   // Byte2 of an OBST_1, see beam_received_()

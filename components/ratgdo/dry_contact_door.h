@@ -89,6 +89,14 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // With a close output
   bool closes_without_sensors() { return this->has_output_for(DoorAction::CLOSE); }
   static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
+  // The one button would open the closed door, or stop the one that closes. A close output does neither: its
+  // press is dropped only at CLOSED, where it has nothing to do
+  template<typename Door> static bool drops_delayed_close(Door &door) {
+    // moving_(): neither a one-step wobble nor a press at OPEN whose switch has not released is a closing door
+    const DoorState state = *door.door_state;
+    return state == DoorState::CLOSED ||
+           (door.moving_(state) && door_motion(door) == DoorState::CLOSING && !door.protocol_.closes_without_sensors());
+  }
   static constexpr bool QUERIES_STATUS = false;
   static constexpr bool STOP_WAIT_FROM_SEND = false;
   // The STOP pulse has settled by then

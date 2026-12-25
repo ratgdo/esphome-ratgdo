@@ -181,7 +181,7 @@ template<typename Host> void Secplus1Door<Host>::door_action(DoorAction action) 
       // Open not sent yet may too
       this->on_door_state(turn_if_wrong_way);
     }
-  } else if (action == DoorAction::STOP && state_moving(state)) {
+  } else if (state_moving(state)) {  // STOP
     this->toggle_door_(action);
     if (state == DoorState::CLOSING) {
       this->on_door_state(stop_if_opening);
@@ -312,7 +312,7 @@ template<typename Host> void Secplus1Door<Host>::door_status_received_(uint8_t r
     door_state = DoorState::UNKNOWN;
   }
 
-  if ((resp >= FIRST_COMMAND_BYTE && resp <= LAST_COMMAND_BYTE) || door_state == DoorState::UNKNOWN) {
+  if (door_state == DoorState::UNKNOWN) {
     ESP_LOG1(TAG, "Invalid door status: %02X", resp);
     return;
   }
@@ -504,14 +504,11 @@ template<typename Host> void Secplus1Door<Host>::handle_command_(const RxCommand
     }
 #endif
   }
-  if (cmd.req == CommandType::TOGGLE_DOOR_RELEASE ||
-      cmd.resp == static_cast<uint8_t>(CommandType::TOGGLE_DOOR_RELEASE)) {
+  if (cmd.req == CommandType::TOGGLE_DOOR_RELEASE) {
     if (!own && this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::WAITING) {
       this->panel_seen_();  // it is starting
     }
-    if (cmd.req == CommandType::TOGGLE_DOOR_RELEASE) {
-      this->parent_()->received(ButtonState::RELEASED);
-    }
+    this->parent_()->received(ButtonState::RELEASED);
     return;
   } else if (cmd.req == CommandType::QUERY_DOOR_STATUS) {
     this->door_status_received_(cmd.resp);
@@ -535,12 +532,12 @@ template<typename Host> void Secplus1Door<Host>::handle_command_(const RxCommand
       }
     }
   } else if (cmd.req == CommandType::QUERY_OTHER_STATUS) {
-    LightState light_state = to_LightState((cmd.resp >> 2) & 1, LightState::UNKNOWN);
+    LightState light_state = (cmd.resp & OTHER_STATUS_LIGHT_ON) != 0 ? LightState::ON : LightState::OFF;
 
     this->button_status_(this->light_presses_, light_state, this->host_()->maybe_light_state_,
                          this->host_()->light_state_);
 
-    LockState lock_state = to_LockState((~cmd.resp >> 3) & 1, LockState::UNKNOWN);
+    LockState lock_state = (cmd.resp & OTHER_STATUS_UNLOCKED) != 0 ? LockState::UNLOCKED : LockState::LOCKED;
     this->button_status_(this->lock_presses_, lock_state, this->host_()->maybe_lock_state_, this->host_()->lock_state_);
   } else if (cmd.req == CommandType::OBSTRUCTION) {
     ObstructionState obstruction_state = cmd.resp == 0 ? ObstructionState::CLEAR : ObstructionState::OBSTRUCTED;
