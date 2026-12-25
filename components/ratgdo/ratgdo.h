@@ -316,7 +316,6 @@ class RATGDOComponent : public Component,
   void query_status();
   void query_openings();
   void query_paired_devices();
-  void query_paired_devices(PairedDevice kind);
   void clear_paired_devices(PairedDevice kind);
   void activate_learn();
   void inactivate_learn();
@@ -331,7 +330,6 @@ class RATGDOComponent : public Component,
   void query_status() {}
   void query_openings() {}
   void query_paired_devices() {}
-  void query_paired_devices(PairedDevice kind) {}
   void clear_paired_devices(PairedDevice kind) {}
   void activate_learn() {}
   void inactivate_learn() {}

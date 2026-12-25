@@ -277,7 +277,6 @@ void RATGDOComponent::set_lock(bool locked) {
   this->lock_state = locked ? LockState::LOCKED : LockState::UNLOCKED;
   this->protocol_.lock_action(locked ? LockAction::LOCK : LockAction::UNLOCK);
 }
-
 #endif  // PROTOCOL_DRYCONTACT
 
 #ifdef PROTOCOL_SECPLUSV2
@@ -286,8 +285,6 @@ void RATGDOComponent::query_status() { this->protocol_.query_status(); }
 void RATGDOComponent::query_openings() { this->protocol_.query_openings(); }
 
 void RATGDOComponent::query_paired_devices() { this->protocol_.query_paired_devices(); }
-
-void RATGDOComponent::query_paired_devices(PairedDevice kind) { this->protocol_.query_paired_devices(kind); }
 
 void RATGDOComponent::clear_paired_devices(PairedDevice kind) { this->protocol_.clear_paired_devices(kind); }
 
