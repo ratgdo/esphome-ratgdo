@@ -45,11 +45,6 @@ class DryContactEncoder {
   static bool __attribute__((noinline)) correction_goes_way(Door &door, DoorPending next, DoorAction cancelled);
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE correction_called_off(Door &door);
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE correct_direction(Door &door, DoorState in_motion);
-  // A plain CLOSE: the same button pulse as a toggle
-  template<typename Door> static inline bool ESPHOME_ALWAYS_INLINE close_after_stop(Door &door) {
-    door.door_action(DoorAction::CLOSE);
-    return true;
-  }
   template<typename Door> static inline bool ESPHOME_ALWAYS_INLINE toggle_pending(Door &door);
   template<typename Door> static void door_state_changing(Door &, DoorState, uint32_t) {}
   // The config allows no limit switches with an encoder

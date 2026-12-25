@@ -95,11 +95,9 @@ inline constexpr DoorAction action_for(bool opens) { return opens ? DoorAction::
 // its next state (on encoder builds, when the stopped watchdog fires); until then:
 //   STOP      another Stop is dropped: on single-button openers a second pulse restarts the door
 //   OPEN      door_open() once the door is at rest (Open while a STOP is on its way)
-//   CLOSE     door_close() once the door is at rest (Close while closing behind a STOP or a
-//             position move), with its TOGGLE fallback when no obstruction sensor is detected
-//   CLOSE_AFTER_STOP  Close while opening: at STOPPED the action a Close from STOPPED sends (an
-//             explicit CLOSE on dry contact encoder builds), door_close() if the door opened
-//             all the way instead
+//   CLOSE     door_close() once the door is at rest (Close while opening, or while closing behind
+//             a STOP or a position move), with its TOGGLE fallback when no obstruction sensor is
+//             detected
 //   POSITION  move to door_pending_position_ once the door is at rest
 //   RETRY_OPEN, RETRY_CLOSE  a wrong-direction correction: the plain action, sent once, with no
 //             intent so a second wrong-way start is not corrected again
@@ -111,7 +109,6 @@ enum class DoorPending : uint8_t {
   OPEN,
   CLOSE,
   POSITION,
-  CLOSE_AFTER_STOP,
   RETRY_OPEN,
   RETRY_CLOSE,
 };

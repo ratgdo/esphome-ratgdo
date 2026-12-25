@@ -93,8 +93,6 @@ concept DoorProtocolContract =
       // The encoder shows the door moving (in_motion): stop it if it goes the wrong way, unless the
       // opener reversed it for an obstruction
       { T::correct_direction(door, in_motion) } -> std::same_as<void>;
-      // The door stopped with a Close waiting behind the STOP: true when the protocol sent the Close
-      { T::close_after_stop(door) } -> std::same_as<bool>;
       // The closing delay of a Close ended: true to drop it, since the door closes or has closed and the press
       // would stop, turn or open it. False where the protocol sees to that itself
       { T::drops_delayed_close(door) } -> std::same_as<bool>;

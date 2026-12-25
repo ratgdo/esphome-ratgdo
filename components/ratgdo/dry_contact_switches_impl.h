@@ -156,7 +156,7 @@ template<typename Door> bool DryContactSwitches::multi_press(Door &door, DoorAct
   if (after == DoorState::OPENING && door.door_position == 1.0f && door.duration_(false) != 0) {
     // Stopped before the open limit's switch released, the door is back there about when a STOP would
     // go out, which could start it again: the CLOSE waits for the switch instead
-    door.set_pending_(DoorPending::CLOSE_AFTER_STOP);
+    door.set_pending_(DoorPending::CLOSE);
     return true;
   }
   // A second press before the button is released reaches the opener as the same press: the

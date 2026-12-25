@@ -13,7 +13,6 @@ ANOTHER_COMMAND = (
     "OPEN",
     "CLOSE",
     "POSITION",
-    "CLOSE_AFTER_STOP",
     "RETRY_OPEN",
     "RETRY_CLOSE",
 )

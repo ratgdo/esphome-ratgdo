@@ -299,20 +299,6 @@ template<typename Host> void DoorControl<Host>::door_at_rest_(DoorState door_sta
       }
       break;
     }
-    case DoorPending::CLOSE_AFTER_STOP:
-      if (door_state == DoorState::OPEN) {
-        ESP_LOGD(TAG, "Door opened instead of stopping, sending CLOSE");
-        this->door_close();
-      } else if (door_state == DoorState::STOPPED) {
-        ESP_LOGD(TAG, "Door stopped, sending CLOSE");
-        protocol_t<Host>::direction_intended(*this->host_(), -1);
-        if (!protocol_t<Host>::close_after_stop(*this->host_())) {
-          // As a Close from STOPPED: openers without obstruction sensors ignore CLOSE, so
-          // TOGGLE, and on limit-switch boards the one button unless a close output is fitted
-          this->send_close_();
-        }
-      }
-      break;
     case DoorPending::POSITION:
       this->door_move_to_position(this->host_()->door_pending_position_);
       break;
@@ -421,7 +407,7 @@ template<typename Host> void DoorControl<Host>::door_close() {
 
   if (this->moving_(state)) {
     // have to stop door first, otherwise close command is ignored
-    this->stop_then_(DoorPending::CLOSE_AFTER_STOP);
+    this->stop_then_(DoorPending::CLOSE);
     return;
   }
   if (this->host_()->door_pending_ != DoorPending::NONE) {
