@@ -166,7 +166,7 @@ static constexpr uint32_t CLIENT_ID_BASE = 0x539;
 // stops following the lock state. Not for other packets: openers did not take every door command then (#89)
 static constexpr uint32_t WALL_CONTROL_ID_BASE = 0x908;
 
-// Obstruction sensor checks (obstruction_loop(), and the dry contact beam break check)
+// Obstruction sensor checks (ObstructionInput, obstruction_check(), and the dry contact beam break check)
 static constexpr uint32_t OBSTRUCTION_CHECK_PERIOD = 50;       // ms
 static constexpr uint32_t OBSTRUCTION_PULSES_LOWER_LIMIT = 3;  // pulses in a check for an awake sensor
 // after the sensor last read asleep, before an obstruction is reported

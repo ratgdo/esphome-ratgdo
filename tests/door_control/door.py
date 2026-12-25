@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import shutil
 import threading
-from typing import NamedTuple
+from typing import NamedTuple, Self
 
 import esphome
 import pytest
@@ -253,6 +253,7 @@ def build(variant: str, out_dir: Path) -> Path:
             str(HERE / "harness.cpp"),
             str(HERE / "contract_checks.cpp"),
             str(COMPONENT / "encoder_input.cpp"),
+            str(COMPONENT / "obstruction_input.cpp"),
             str(COMPONENT / "ratgdo_state.cpp"),
             str(COMPONENT / "ttc_limit_options.cpp"),
             str(COMPONENT / "text_sensor" / "ttc_close_at.cpp"),
@@ -408,6 +409,15 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "pr_word": ([ctypes.c_int], ctypes.c_uint32),
         "pr_other_value": ([], ctypes.c_uint32),
         "pr_save_other_value": ([ctypes.c_uint32], None),
+        "oi_new": ([], h),
+        "oi_free": ([h], None),
+        "oi_wire": ([h], None),
+        "oi_setup": ([h], None),
+        "oi_line": ([h, ctypes.c_int], None),
+        "oi_loop": (
+            [h, ctypes.c_uint32, ctypes.c_int, ctypes.POINTER(ctypes.c_uint32)],
+            ctypes.c_int,
+        ),
         "ei_new": ([], h),
         "ei_free": ([h], None),
         "ei_setup": ([h], None),
@@ -1421,6 +1431,23 @@ def queue_ttc(sp2: Door, seconds: range) -> None:
     """One TTC_SET_LIMIT per value, queued through Secplus2Door."""
     for value in seconds:
         sp2.sp2_command(*ttc_filler(value))
+
+
+class PinInput:
+    """A class that reads pins, on its own: the harness functions that start with prefix."""
+
+    prefix: str
+
+    def __init__(self, lib: ctypes.CDLL) -> None:
+        self.lib = lib
+        self.p = getattr(lib, f"{self.prefix}_new")()
+
+    def close(self) -> None:
+        getattr(self.lib, f"{self.prefix}_free")(self.p)
+
+    def setup(self) -> Self:
+        getattr(self.lib, f"{self.prefix}_setup")(self.p)
+        return self
 
 
 def known_bug(reason: str) -> pytest.MarkDecorator:
