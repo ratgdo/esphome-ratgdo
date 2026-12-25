@@ -49,7 +49,6 @@ CONFIG_SCHEMA = cv.All(
 
 
 def final_validate(config: ConfigType) -> None:
-    """A dry contact opener only takes door commands."""
     validate_hub_is_secplus(config, "light")
 
 

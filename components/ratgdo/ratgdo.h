@@ -27,8 +27,8 @@
 #include "observable.h"
 #include "ratgdo_state.h"
 
-// Each protocol class provides setup_pins, setup, loop, dump_config, on_shutdown, sync, the light, lock and door
-// actions, and the setters for the discrete outputs (set_discrete_*()), empty on Security+.
+// Each protocol class provides setup_pins, setup, loop, dump_config, on_shutdown, sync, the door actions, the light and
+// lock actions (Security+ only), and the setters for the discrete outputs (set_discrete_*()), empty on Security+.
 #if defined(PROTOCOL_SECPLUSV2)
 #include "secplus2.h"
 namespace esphome::ratgdo {
