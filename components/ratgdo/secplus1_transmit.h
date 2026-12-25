@@ -31,13 +31,28 @@ static constexpr uint32_t PRESS_RETRY_MS = 10;
 static constexpr uint32_t TX_GAP_MS = 200;
 static constexpr uint32_t RX_QUIET_MS = 50;
 
+// SIZE commands, read and set whole. The times and the requests are apart, as an array of TxCommand has three
+// bytes of padding in each
+template<uint8_t SIZE> class TxCommands {
+ public:
+  TxCommand operator[](uint8_t i) const { return {this->requests_[i], this->times_[i]}; }
+  void set(uint8_t i, TxCommand cmd) {
+    this->times_[i] = cmd.time;
+    this->requests_[i] = cmd.request;
+  }
+
+ protected:
+  uint32_t times_[SIZE];
+  CommandType requests_[SIZE];
+};
+
 // The bytes waiting to go out: the earliest due first, and of those due together the first added
 class TxQueue {
  public:
   // False when there is no room, which the size rules out
   bool add(TxCommand added);
   bool empty() const { return this->count_ == 0; }
-  TxCommand front() const { return {this->requests_[this->count_ - 1], this->times_[this->count_ - 1]}; }
+  TxCommand front() const { return this->entries_[this->count_ - 1]; }
   void pop() { this->count_--; }
 
  protected:
@@ -46,9 +61,7 @@ class TxQueue {
   static constexpr uint8_t SIZE = 3 + 1 + LIGHT_RELEASES + LOCK_RELEASES + 2;
   static_assert(STATUS_AFTER_PRESS_MS <= 2 * DOOR_HOLD_MS, "a door press's query must go out before the next release");
 
-  // Two arrays, as a TxCommand has three bytes of padding. The front is the last entry
-  uint32_t times_[SIZE];
-  CommandType requests_[SIZE];
+  [[no_unique_address]] TxCommands<SIZE> entries_;  // the front is the last one; count_ goes in its padding
   uint8_t count_{0};
 };
 

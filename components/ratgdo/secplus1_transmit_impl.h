@@ -18,12 +18,10 @@ bool TxQueue::add(TxCommand added) {
     return false;
   }
   uint8_t i = this->count_++;
-  for (; i > 0 && due_by(this->times_[i - 1], added.time); i--) {
-    this->times_[i] = this->times_[i - 1];
-    this->requests_[i] = this->requests_[i - 1];
+  for (; i > 0 && due_by(this->entries_[i - 1].time, added.time); i--) {
+    this->entries_.set(i, this->entries_[i - 1]);
   }
-  this->times_[i] = added.time;
-  this->requests_[i] = added.request;
+  this->entries_.set(i, added);
   return true;
 }
 
