@@ -133,7 +133,8 @@ template<typename Host> void DoorControl<Host>::move_started_(DoorState from, Do
   // A move started from the wall or a remote has no command to arm this (#699); a
   // reversal keeps the query its move armed.
   // #298: a close from CLOSED keeps the read its CLOSE armed
-  if (!reversed && (opens || from != DoorState::CLOSED || !this->host_()->flags_.status_read_armed)) {
+  if (protocol_t<Host>::QUERIES_STATUS && !reversed &&
+      (opens || from != DoorState::CLOSED || !this->host_()->flags_.status_read_armed)) {
     this->query_status_unless_at_(opens ? DoorState::OPEN : DoorState::CLOSED, duration);
   }
 }
@@ -151,7 +152,7 @@ template<typename Host> void DoorControl<Host>::move_ended_(DoorState to) {
     this->set_door_position(to == DoorState::OPEN ? 1.0f : 0.0f);
   }
   this->host_()->cancel_position_sync_callbacks();
-  if (to == DoorState::STOPPED) {
+  if (protocol_t<Host>::QUERIES_STATUS && to == DoorState::STOPPED) {
     this->cancel_status_read_();
   }
   protocol_t<Host>::direction_intended(*this->host_(), 0);  // intent satisfied, or expired when the door stopped
@@ -463,23 +464,19 @@ template<typename Host> void DoorControl<Host>::send_close_() {
 }
 
 template<typename Host> void DoorControl<Host>::cancel_status_read_() {
-  if constexpr (protocol_t<Host>::ANSWERS_STATUS_QUERIES) {
-    this->host_()->cancel_timeout(TIMEOUT_DOOR_QUERY_STATE);
-    this->host_()->flags_.status_read_armed = false;
-  }
+  this->host_()->cancel_timeout(TIMEOUT_DOOR_QUERY_STATE);
+  this->host_()->flags_.status_read_armed = false;
 }
 
 // Query the status END_REPORT_WAIT_S after the door should have reached `end`, in case its report was lost
 template<typename Host> void DoorControl<Host>::query_status_unless_at_(DoorState end, float after_s) {
-  if constexpr (protocol_t<Host>::ANSWERS_STATUS_QUERIES) {
-    this->host_()->flags_.status_read_armed = true;
-    this->host_()->set_timeout(TIMEOUT_DOOR_QUERY_STATE, (after_s + END_REPORT_WAIT_S) * 1000, [this, end]() {
-      this->host_()->flags_.status_read_armed = false;
-      if (*this->host_()->door_state != end) {
-        this->host_()->query_status();
-      }
-    });
-  }
+  this->host_()->flags_.status_read_armed = true;
+  this->host_()->set_timeout(TIMEOUT_DOOR_QUERY_STATE, (after_s + END_REPORT_WAIT_S) * 1000, [this, end]() {
+    this->host_()->flags_.status_read_armed = false;
+    if (*this->host_()->door_state != end) {
+      this->host_()->query_status();
+    }
+  });
 }
 
 template<typename Host> void DoorControl<Host>::door_stop() {
@@ -552,7 +549,7 @@ template<typename Host> void DoorControl<Host>::door_sent_(DoorAction action, bo
     return;
   }
   const bool opens = action == DoorAction::OPEN;
-  if (!opens && action != DoorAction::CLOSE) {
+  if (!protocol_t<Host>::QUERIES_STATUS || (!opens && action != DoorAction::CLOSE)) {
     return;
   }
   const DoorState end = opens ? DoorState::OPEN : DoorState::CLOSED;
