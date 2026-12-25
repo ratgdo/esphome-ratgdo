@@ -12,7 +12,6 @@
 namespace esphome::ratgdo {
 
 // Security+ 2.0 preamble timing (microseconds)
-static constexpr uint16_t PREAMBLE_DURATION_US = 1300;
 static constexpr uint16_t PREAMBLE_MARK_US = 130;
 
 // ESPHome's software UART from the board yaml's uart: block, which sets the baud rate, parity, inversion and auto
@@ -36,9 +35,9 @@ class RatgdoUART : public uart::UARTDevice {
     this->rx_pin_->pin_mode(gpio::FLAG_INPUT);
   }
 
-  void transmit_secplus2_preamble() {
+  void transmit_secplus2_preamble(uint16_t low_us) {
     this->parent_->set_tx_break(true);
-    delayMicroseconds(PREAMBLE_DURATION_US);
+    delayMicroseconds(low_us);
     this->parent_->set_tx_break(false);
     delayMicroseconds(PREAMBLE_MARK_US);
   }

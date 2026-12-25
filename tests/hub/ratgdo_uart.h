@@ -45,7 +45,7 @@ class RatgdoUART {
     received.pop_front();
     return data;
   }
-  void transmit_secplus2_preamble() {}
+  void transmit_secplus2_preamble(uint16_t low_us) {}
   void on_shutdown() {}
 
   // Puts a byte on the line, behind those still on it

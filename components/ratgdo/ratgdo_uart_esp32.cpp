@@ -26,7 +26,6 @@ ESPHOME_LOG_TAG(TAG, "ratgdo_uart");
 static constexpr size_t UART_RX_BUFFER_SIZE = 512;
 
 // Security+ 2.0 preamble timing (microseconds, at 1MHz RMT resolution = ticks)
-static constexpr uint16_t PREAMBLE_DURATION_US = 1300;
 static constexpr uint16_t PREAMBLE_MARK_US = 130;
 static constexpr uint8_t SIGNAL_SETTLE_US = 5;
 
@@ -132,7 +131,7 @@ void RatgdoUART::begin(int baud, RatgdoUARTConfig config, int rx_pin, int tx_pin
 }
 
 #ifdef PROTOCOL_SECPLUSV2
-void RatgdoUART::transmit_secplus2_preamble() {
+void RatgdoUART::transmit_secplus2_preamble(uint16_t low_us) {
   if (!this->is_initialized_)
     return;
 
@@ -147,7 +146,7 @@ void RatgdoUART::transmit_secplus2_preamble() {
   // The output pin controls a transistor, so the logic is inverted:
   // RMT level 1 (HIGH) pulls the wire low, level 0 (LOW) lets it float high.
   rmt_symbol_word_t symbols[1];
-  symbols[0].duration0 = PREAMBLE_DURATION_US;
+  symbols[0].duration0 = low_us;
   symbols[0].level0 = 1;
   symbols[0].duration1 = PREAMBLE_MARK_US;
   symbols[0].level1 = 0;

@@ -33,7 +33,7 @@ class RatgdoUART {
 
 #ifdef PROTOCOL_SECPLUSV2
   // Sends the SecPlus 2.0 preamble using RMT
-  void transmit_secplus2_preamble();
+  void transmit_secplus2_preamble(uint16_t low_us);
 #endif
 
   void on_shutdown();

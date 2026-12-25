@@ -124,7 +124,8 @@ optional<Command> Secplus2::decode_packet_(const WirePacket &packet) const {
   data &= ~0xf000;  // clear parity nibble
 
   const auto sender = static_cast<uint32_t>(fixed);
-  bool mine = sender == this->client_id_ || sender == this->light_client_id_();
+  bool mine = sender == this->client_id_ || sender == this->light_client_id_() ||
+              sender == static_cast<uint32_t>(this->test_sender_());
   ESP_LOG1(TAG, "received%s rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32,
            mine ? LOG_STR_LITERAL(" mine") : LOG_STR_LITERAL(""), rolling, fixed, data);
   if (mine) {
@@ -146,6 +147,12 @@ void Secplus2::encode_packet_(Command command, uint32_t rolling_code, WirePacket
   auto cmd = static_cast<uint64_t>(command.type());
   const uint32_t sender = command.type() == CommandType::LIGHT ? this->light_client_id_() : this->client_id_;
   uint64_t fixed = ((cmd & ~0xff) << 24) | sender;
+  if (test_variant & TEST_FULL_ID) {
+    fixed = ((cmd & ~0xff) << 24) | this->test_sender_();
+    if (command.type() == CommandType::GET_STATUS) {
+      command.byte2 = 1;
+    }
+  }
   uint32_t data = encode_uint32(command.byte2, command.byte1, command.nibble(), static_cast<uint8_t>(cmd));
 
   ESP_LOG1(TAG, "Encode rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, rolling_code, fixed, data);
@@ -167,7 +174,10 @@ bool Secplus2::transmit_packet_(const Command &cmd, uint32_t rolling_code) {
   this->encode_packet_(cmd, rolling_code, packet);
   this->print_packet_(LOG_STR("Sending packet"), packet);
 
-  this->uart_.transmit_secplus2_preamble();
+  if (test_variant != 0) {
+    ESP_LOGD(TAG, "Test variant %u", test_variant);
+  }
+  this->uart_.transmit_secplus2_preamble((test_variant & TEST_LONG_PULSE) ? TEST_PULSE_US : PREAMBLE_DURATION_US);
   this->uart_.write(packet, PACKET_LENGTH);
   return true;
 }

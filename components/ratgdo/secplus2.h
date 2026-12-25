@@ -33,6 +33,15 @@ static constexpr uint32_t LINE_QUIET_US = 1300;
 static constexpr uint32_t LINE_CHECK_US = 100;
 static constexpr uint32_t ROLLING_CODE_MASK = 0xfffffff;  // 28 bits
 
+// Test for #178, set from the YAML: what ratgdo's packets have in common with a wall control's
+static constexpr uint8_t TEST_FULL_ID = 1;     // the sender fills all 36 bits of the fixed code, GET_STATUS has byte2 1
+static constexpr uint8_t TEST_LONG_PULSE = 2;  // the low pulse before a packet is TEST_PULSE_US long
+static constexpr uint16_t PREAMBLE_DURATION_US = 1300;
+static constexpr uint16_t TEST_PULSE_US = 5000;
+static constexpr uint64_t TEST_ID_TOP = 0x505a000000;  // the 12 bits above the client ID, but for the command's
+static constexpr uint32_t TEST_WALL_CONTROL = 0x934;   // the end of an 880LMW's ID
+inline uint8_t test_variant{0};                        // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+
 class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Receive<Secplus2>, public Secplus2Ttc<Secplus2> {
   friend class Secplus2Door<Secplus2>;
   friend class Secplus2Receive<Secplus2>;
@@ -84,6 +93,7 @@ class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Receive<Sec
 
   // The sender of ratgdo's LIGHT packets, see WALL_CONTROL_ID_BASE
   uint32_t light_client_id_() const { return this->client_id_ - CLIENT_ID_BASE + WALL_CONTROL_ID_BASE; }
+  uint64_t test_sender_() const { return TEST_ID_TOP | (this->client_id_ - CLIENT_ID_BASE + TEST_WALL_CONTROL); }
   void encode_packet_(Command command, uint32_t rolling_code, WirePacket &packet);
   bool transmit_packet_(const Command &cmd, uint32_t rolling_code);
   uint32_t rolling_code_() const { return *this->rolling_code_counter_; }
