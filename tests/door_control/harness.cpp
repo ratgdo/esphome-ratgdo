@@ -104,7 +104,10 @@ void publish_deferred(const void *observable, void (*publish)(const void *)) { p
 
 ESPHOME_LOG_TAG(TAG, "ratgdo");
 // Stands in for common.h's
-#define LOG_STATE(what, state) ESP_LOGD(TAG, "%s state=%s", what, LOG_STR_ARG(state))
+#define LOG_STATE(what, state) log_state(LOG_STR(what), state)
+void log_state(const LogString *what, const LogString *state) {
+  ESP_LOGD(TAG, "%s state=%s", LOG_STR_ARG(what), LOG_STR_ARG(state));
+}
 
 // A constant the tests use, under its name in door.py
 struct Named {
