@@ -22,72 +22,43 @@ template<typename Host> optional<RxCommand> Secplus1Receive<Host>::end_rx_packet
   return this->host_()->decode_packet_(this->host_()->rx_packet_);
 }
 
-template<typename Host> optional<RxCommand> Secplus1Receive<Host>::end_one_byte_packet_() {
-  this->host_()->rx_packet_[1] = 0;
-  return this->end_rx_packet_();
-}
-
 template<typename Host> optional<RxCommand> Secplus1Receive<Host>::read_command_() {
-  if (!this->host_()->flags_.rx_reading_msg) {
-    while (this->host_()->uart_.available()) {
-      uint8_t ser_byte = this->host_()->uart_.read();
-      this->host_()->last_rx_ = millis();
+  auto *host = this->host_();
+  while (host->uart_.available()) {
+    uint8_t ser_byte = host->uart_.read();
+    host->last_rx_ = millis();
 #ifdef USE_ESP8266
-      if (this->is_echo_(ser_byte))
-        continue;
+    if (this->is_echo_(ser_byte))
+      continue;
 #endif
 
-      if (ser_byte < FIRST_COMMAND_BYTE || ser_byte > LAST_COMMAND_BYTE) {
-        char hex[format_hex_pretty_size(1)];
-        ESP_LOG1(TAG, "Ignoring byte [%s]", format_hex_pretty_to(hex, &ser_byte, 1));
-        this->wait_for_packet_();
-        continue;
+    char hex[format_hex_pretty_size(1)];
+    if (ser_byte < FIRST_COMMAND_BYTE || ser_byte > LAST_COMMAND_BYTE) {
+      if (host->flags_.rx_reading_msg) {
+        host->rx_packet_[1] = ser_byte;
+        return this->end_rx_packet_();
       }
-      this->host_()->rx_packet_[0] = ser_byte;
-      this->host_()->flags_.rx_reading_msg = true;
-
-      if (is_one_byte_packet(ser_byte)) {
-        return this->end_one_byte_packet_();
-      }
-
-      break;
+      ESP_LOG1(TAG, "Ignoring byte [%s]", format_hex_pretty_to(hex, &ser_byte, 1));
+      continue;
     }
-  }
-  if (this->host_()->flags_.rx_reading_msg) {
-    while (this->host_()->uart_.available()) {
-      uint8_t ser_byte = this->host_()->uart_.read();
-      this->host_()->last_rx_ = millis();
-#ifdef USE_ESP8266
-      if (this->is_echo_(ser_byte))
-        continue;
-#endif
 
-      if (ser_byte >= FIRST_COMMAND_BYTE && ser_byte <= LAST_COMMAND_BYTE) {
-        {
-          char hex[format_hex_pretty_size(1)];
-          ESP_LOG1(TAG, "Discard incomplete packet: [%s ...]",
-                   format_hex_pretty_to(hex, &this->host_()->rx_packet_[0], 1));
-        }
-        this->host_()->rx_packet_[0] = ser_byte;
-        if (is_one_byte_packet(ser_byte)) {
-          return this->end_one_byte_packet_();
-        }
-        continue;
-      }
-
-      this->host_()->rx_packet_[1] = ser_byte;
+    // A command byte always starts a packet, even in the middle of another
+    if (host->flags_.rx_reading_msg) {
+      ESP_LOG1(TAG, "Discard incomplete packet: [%s ...]", format_hex_pretty_to(hex, &host->rx_packet_[0], 1));
+    }
+    host->rx_packet_[0] = ser_byte;
+    host->flags_.rx_reading_msg = true;
+    if (is_one_byte_packet(ser_byte)) {
+      host->rx_packet_[1] = 0;
       return this->end_rx_packet_();
     }
+  }
 
-    if (millis() - this->host_()->last_rx_ > PARTIAL_PACKET_TIMEOUT_MS) {
-      // discard the partial packet so we can read the following packet correctly
-      {
-        char hex[format_hex_pretty_size(1)];
-        ESP_LOGW(TAG, "Discard incomplete packet: [%s ...]",
-                 format_hex_pretty_to(hex, &this->host_()->rx_packet_[0], 1));
-      }
-      this->wait_for_packet_();
-    }
+  if (host->flags_.rx_reading_msg && millis() - host->last_rx_ > PARTIAL_PACKET_TIMEOUT_MS) {
+    // discard the partial packet so we can read the following packet correctly
+    char hex[format_hex_pretty_size(1)];
+    ESP_LOGW(TAG, "Discard incomplete packet: [%s ...]", format_hex_pretty_to(hex, &host->rx_packet_[0], 1));
+    this->wait_for_packet_();
   }
 
   return {};
