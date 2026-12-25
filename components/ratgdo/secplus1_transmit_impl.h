@@ -19,9 +19,9 @@ bool TxQueue::add(TxCommand added) {
   }
   uint8_t i = this->count_++;
   for (; i > 0 && due_by(this->entries_[i - 1].time, added.time); i--) {
-    this->entries_[i] = this->entries_[i - 1];
+    this->entries_.set(i, this->entries_[i - 1]);
   }
-  this->entries_[i] = added;
+  this->entries_.set(i, added);
   return true;
 }
 
@@ -39,7 +39,7 @@ template<typename Host> optional<CommandType> Secplus1Transmit<Host>::due_front_
   if (this->pending_tx_.empty()) {
     return {};
   }
-  const TxCommand &cmd = this->pending_tx_.front();
+  const TxCommand cmd = this->pending_tx_.front();
   if (!due_by(cmd.time, millis())) {
     return {};
   }
@@ -106,8 +106,7 @@ template<typename Host> optional<CommandType> Secplus1Transmit<Host>::settle_fro
 template<typename Host> void Secplus1Transmit<Host>::transmit_if_due_() {
   auto tx_cmd = this->settle_front_();
   const uint32_t now = millis();
-  if ((now - this->last_tx_) > TX_GAP_MS && (now - this->host_()->last_rx_) > RX_QUIET_MS &&
-      tx_cmd &&  // have pending command
+  if ((now - this->last_tx_) > TX_GAP_MS && (now - this->host_()->last_rx_) > RX_QUIET_MS && tx_cmd &&
       !(this->host_()->flags_.is_0x37_panel && tx_cmd.value() == CommandType::TOGGLE_LOCK_PRESS) &&
       !this->host_()->emulating()) {
     this->do_transmit_if_pending_();
