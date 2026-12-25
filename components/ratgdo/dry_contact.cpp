@@ -37,19 +37,13 @@ void DryContact::sync() {
 void DryContact::set_open_sensor(RATGDOComponent *ratgdo, binary_sensor::BinarySensor *sensor) {
   this->ratgdo_ = ratgdo;
   this->open_sensor_ = sensor;
-  sensor->add_on_state_callback([this](bool reached) {
-    this->set_open_limit(reached);
-    this->ratgdo_->door_position = 1.0;
-  });
+  sensor->add_on_state_callback([this](bool reached) { this->set_open_limit(reached); });
 }
 
 void DryContact::set_close_sensor(RATGDOComponent *ratgdo, binary_sensor::BinarySensor *sensor) {
   this->ratgdo_ = ratgdo;
   this->close_sensor_ = sensor;
-  sensor->add_on_state_callback([this](bool reached) {
-    this->set_close_limit(reached);
-    this->ratgdo_->door_position = 0.0;
-  });
+  sensor->add_on_state_callback([this](bool reached) { this->set_close_limit(reached); });
 }
 
 void DryContact::light_action(LightAction action) { ESP_LOG1(TAG, "Ignoring light action"); }

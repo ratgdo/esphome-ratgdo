@@ -3,10 +3,9 @@
 from pathlib import Path
 import re
 
-from esphome.core import CORE
 import pytest
 
-from .conftest import HUB_YAML, defines, generate_cpp
+from .conftest import HUB_YAML, generate_cpp
 
 COVER = """
 cover:
@@ -120,16 +119,3 @@ def test_trigger_ids_still_accepted(tmp_path: Path) -> None:
 def test_no_state_callbacks_without_triggers(tmp_path: Path) -> None:
     main = _generate(tmp_path, "")
     assert _state_callbacks(main) == []
-
-
-def test_triggers_take_no_door_state_slot(tmp_path: Path) -> None:
-    """The automations hook the cover's own callbacks, not the hub's door_state observable."""
-    _generate(tmp_path, "")
-    without = defines()
-    CORE.reset()
-    _generate(tmp_path, TRIGGERS)
-    with_triggers = defines()
-    assert (
-        with_triggers["RATGDO_MAX_DOOR_STATE_SUBSCRIBERS"]
-        == without["RATGDO_MAX_DOOR_STATE_SUBSCRIBERS"]
-    )

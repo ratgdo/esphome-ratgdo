@@ -119,7 +119,7 @@ template<typename Host> void DoorControl<Host>::move_started_(DoorState from, Do
     this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
   }
   this->host_()->door_start_moving = now;
-  this->host_()->door_start_position = *this->host_()->door_position;
+  this->host_()->door_start_position = this->host_()->door_position;
   if (this->host_()->door_move_delta == DOOR_DELTA_UNKNOWN) {
     this->host_()->door_move_delta = (opens ? 1.0f : 0.0f) - this->host_()->door_start_position;
   }
@@ -144,11 +144,11 @@ template<typename Host> void DoorControl<Host>::move_ended_(DoorState to) {
     if (!this->position_measured_()) {
       this->host_()->door_position_update();
     }
-    if (*this->host_()->door_position == DOOR_POSITION_UNKNOWN) {
-      this->host_()->door_position = 0.5;  // best guess
+    if (this->host_()->door_position == DOOR_POSITION_UNKNOWN) {
+      this->set_door_position(0.5f);  // best guess
     }
   } else {
-    this->host_()->door_position = to == DoorState::OPEN ? 1.0f : 0.0f;
+    this->set_door_position(to == DoorState::OPEN ? 1.0f : 0.0f);
   }
   this->host_()->cancel_position_sync_callbacks();
   if (to == DoorState::STOPPED) {
@@ -542,7 +542,7 @@ template<typename Host> void DoorControl<Host>::door_sent_(DoorAction action, bo
   }
   if (this->host_()->flags_.move_to_position) {
     this->host_()->flags_.move_to_position = false;
-    const float delta = this->host_()->door_pending_position_ - *this->host_()->door_position;
+    const float delta = this->host_()->door_pending_position_ - this->host_()->door_position;
     this->host_()->door_move_delta = delta;
     this->arm_position_stop_(this->move_ms_(delta), POSITION_STOP_WAITS);
     return;
@@ -621,7 +621,7 @@ template<typename Host> void DoorControl<Host>::door_move_to_position(float posi
   }
   // The move replaces what was not sent yet; a position close is held back again
   this->supersede_unsent_();
-  const float delta = position - *this->host_()->door_position;
+  const float delta = position - this->host_()->door_position;
   const DoorState state = this->effective_state_();
   const float operation_time = this->move_ms_(delta);  // 0 with a way to go: no duration is known
   // There, or so near that its STOP would go out before the opener has taken the move, and the door
@@ -709,7 +709,14 @@ template<typename Host> void DoorControl<Host>::door_position_update() {
   }
   auto position = this->host_()->door_start_position + (now - this->host_()->door_start_moving) / (1000 * duration);
   ESP_LOG1(TAG, "Position update: %f", position);
-  this->host_()->door_position = clamp(position, 0.0f, 1.0f);
+  this->set_door_position(clamp(position, 0.0f, 1.0f));
+}
+
+template<typename Host> void DoorControl<Host>::set_door_position(float position) {
+  if (position != this->host_()->door_position) {
+    this->host_()->door_position = position;
+    this->host_()->door_state.notify();
+  }
 }
 
 template<typename Host> void DoorControl<Host>::set_opening_duration(float duration) {
