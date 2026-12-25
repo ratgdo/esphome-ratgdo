@@ -564,10 +564,10 @@ def type_requirements(
     encoder: Container[str] = (),
     distance: Container[str] = (),
 ) -> Callable[[ConfigType], ConfigType]:
-    """Return a final validator for a platform whose types do not all work with every hub.
+    """Return a final validator for a platform where some types need more than the hub itself.
 
-    Each argument names the types that need it: Security+ 1.0 or 2.0, Security+ 2.0, an encoder
-    on the hub, or a ratgdo distance sensor. A type that is not named works everywhere.
+    Each keyword names the types that need: ``secplus``, either Security+ version; ``secplusv2``,
+    Security+ 2.0; ``encoder``, an encoder on the hub; ``distance``, a ratgdo distance sensor.
     """
 
     def validator(config: ConfigType) -> ConfigType:

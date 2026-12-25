@@ -50,27 +50,25 @@ def FILTER_SOURCE_FILES() -> list[str]:
     return ["ratgdo_text_sensor.cpp", "ttc_close_at.cpp"]
 
 
-CONFIG_SCHEMA = cv.typed_schema(
-    {
-        "ttc_state": text_sensor.text_sensor_schema(
-            entity_category=ENTITY_CATEGORY_DIAGNOSTIC
-        ).extend(RATGDO_CLIENT_SCHMEA),
-        CONF_BATTERY_STATE: text_sensor.text_sensor_schema(
-            entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
-            icon="mdi:home-battery-outline",
-        ).extend(RATGDO_CLIENT_SCHMEA),
-        CONF_TTC_CLOSE_AT: text_sensor.text_sensor_schema(
-            device_class=DEVICE_CLASS_TIMESTAMP,
-            icon="mdi:timer-sand",
-        ).extend(RATGDO_CLIENT_SCHMEA),
-    },
-    key=CONF_TYPE,
-    lower=True,
-)
+# All of them from reports only Security+ 2.0 has
+_SCHEMAS = {
+    "ttc_state": text_sensor.text_sensor_schema(
+        entity_category=ENTITY_CATEGORY_DIAGNOSTIC
+    ).extend(RATGDO_CLIENT_SCHMEA),
+    CONF_BATTERY_STATE: text_sensor.text_sensor_schema(
+        entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+        icon="mdi:home-battery-outline",
+    ).extend(RATGDO_CLIENT_SCHMEA),
+    CONF_TTC_CLOSE_AT: text_sensor.text_sensor_schema(
+        device_class=DEVICE_CLASS_TIMESTAMP,
+        icon="mdi:timer-sand",
+    ).extend(RATGDO_CLIENT_SCHMEA),
+}
+CONFIG_SCHEMA = cv.typed_schema(_SCHEMAS, key=CONF_TYPE, lower=True)
 
 FINAL_VALIDATE_SCHEMA = cv.All(
     unique_type_validator("text_sensor"),
-    type_requirements("text_sensor", secplusv2={*STATE_SENSORS, CONF_TTC_CLOSE_AT}),
+    type_requirements("text_sensor", secplusv2=_SCHEMAS),
 )
 
 
