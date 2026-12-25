@@ -198,12 +198,40 @@ def test_a_missing_port_ends_the_chain(bench):
     assert "no such port" in str(bench.chain("image:1")[0])
 
 
-def test_only_a_chain_without_a_finished_step_restarts_the_board(bench):
+def test_only_a_board_left_in_its_bootloader_is_restarted(bench):
     bench.build(image="good", bad="bad")
     bench.chain("bad:1")
     assert esptool_calls(bench) == ["--after no-reset read-mac", "read-mac"]
     bench.chain("image:1", "bad:1")
     assert esptool_calls(bench)[2:] == ["--after no-reset read-mac"] * 2
+
+
+def test_a_chain_stopped_while_it_waits_restarts_the_board(bench, monkeypatch):
+    def stopped(*_):
+        raise SystemExit(143)
+
+    monkeypatch.setattr(chain, "wait_for_image", stopped)
+    assert bench.chain("image:1")[0] == 143
+    assert esptool_calls(bench) == ["--after no-reset read-mac", "read-mac"]
+
+
+@pytest.mark.parametrize("fails", ["erase", "flash"])
+def test_a_later_step_that_fails_before_its_flash_restarts_the_board(
+    bench, monkeypatch, fails
+):
+    bench.build(image="good")
+    call, done = chain.call, []
+
+    def second_fails(command, log, timeout, what):
+        done.append(what)
+        if what == fails and done.count("MAC") == 3:
+            raise RuntimeError(f"{what} failed")
+        call(command, log, timeout, what)
+
+    monkeypatch.setattr(chain, "call", second_fails)
+    code, out = bench.chain("image:1", "erase:image:1")
+    assert code == 1 and f"{fails} failed" in out and "step image finished" in out
+    assert esptool_calls(bench)[-1] == "read-mac"
 
 
 def test_the_mac_may_be_typed_in_capitals(bench):

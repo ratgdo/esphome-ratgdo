@@ -203,16 +203,18 @@ def restart_board(port: str, log: Path) -> None:
         call(esptool(port, "read-mac"), log, 60, "restart")
 
 
-def check_board(port: str, mac: str, log: Path) -> None:
+def check_board(args: argparse.Namespace, log: Path) -> None:
     """Refuse a port that leads to another board: adapters can share a serial number, and a replug moves ports.
     The right board stays in its bootloader, so the image on it does not run once more."""
+    port = args.port
     log.unlink(missing_ok=True)
     call(esptool(port, "--after", "no-reset", "read-mac"), log, 60, "MAC")
     found = re.findall(r"mac:\s+(\S+)", log.read_text(errors="replace").lower())
-    if mac.lower() not in found:
+    args.in_bootloader = args.mac.lower() in found
+    if not args.in_bootloader:
         restart_board(port, log)
         raise RuntimeError(
-            f"wrong board on {port}: it has {', '.join(set(found)) or 'none'}, not {mac}"
+            f"wrong board on {port}: it has {', '.join(set(found)) or 'none'}, not {args.mac}"
         )
 
 
@@ -227,11 +229,12 @@ def run_step(
     result = wait_for_image(args.dir, name, args.wait)
     # Shows an image from an earlier build, for a chain that started before its own
     say(f"step {label} flashes {result['image']}, built {result['built']}")
-    check_board(args.port, args.mac, log)
+    check_board(args, log)
     if erase:
         call(esptool(args.port, "erase-flash"), log, 300, "erase")
     upload = [*shlex.split(args.esphome), "upload", result["config"]]
     call([*upload, "--device", args.port], log, 600, "flash")
+    args.in_bootloader = False  # the upload ends with a restart
     check_image(
         result
     )  # the upload picks the file itself: another build may have replaced it
@@ -259,7 +262,7 @@ def run(args: argparse.Namespace) -> list[str]:
     labels = []
     with locked(LOCKS / f"bench-{port.name}.lock", wait=False):
         try:
-            check_board(args.port, args.mac, board_log)
+            check_board(args, board_log)
         except RuntimeError as err:
             raise SystemExit(f"{err}; nothing was done") from None
         try:
@@ -277,8 +280,8 @@ def run(args: argparse.Namespace) -> list[str]:
                     say(f"step {label} FAILED: {err}")
                     failed.append(label)
         finally:
-            # No step got through, so the check may have left the board in its bootloader
-            if len(failed) == len(labels):
+            # A check left the board there, and no flash followed
+            if args.in_bootloader:
                 restart_board(args.port, board_log)
     return failed
 
