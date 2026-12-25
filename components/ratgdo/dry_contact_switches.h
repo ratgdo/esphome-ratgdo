@@ -147,7 +147,7 @@ class DryContactSwitches {
   template<typename Door> static void wait_for_limit(Door &door);
 
  protected:
-  // Small members only: up to 4 bytes of them take no more RAM than one (BeamBreaks follows, aligned)
+  // Keep these to 4 bytes: BeamBreaks follows, aligned to 4, so fewer save nothing
   // The direction a STOP ended: the next press reverses it
   DoorState stopped_from_ : 4 {DoorState::UNKNOWN};
   // A Stop, or any press, while closing reverses the door instead of stopping it. Default off; the

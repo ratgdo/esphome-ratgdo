@@ -61,10 +61,11 @@ template<typename Door>
 ObstructionState DryContactDoor<Host>::pin_obstruction_state(Door &door, bool obstructed) {
   BeamBreaks &beam = door.protocol_.beam_;
   if (!obstructed) {
-    beam.clear();
+    beam.break_over();
     return ObstructionState::CLEAR;
   }
-  if (beam.reversal_due() && is_closing(door)) {
+  // Counted first: a break that began at rest is not the reversal of the next close
+  if (beam.count_reversal() && is_closing(door)) {
     opener_reversed(door);
   }
   return ObstructionState::OBSTRUCTED;

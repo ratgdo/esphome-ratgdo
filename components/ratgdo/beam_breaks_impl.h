@@ -17,7 +17,7 @@ inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, bool awake, 
   }
   const bool held = this->held();
   this->hold_left_ms_ -= std::min<uint32_t>(this->hold_left_ms_, elapsed_ms);
-  this->count_blocked_(pulses, elapsed_ms);
+  this->blocked_for(this->blocked_ms_in_(pulses, elapsed_ms));
   if (!awake || pulses == 0) {
     // A sleeping or fully blocked sensor is left to the zero-pulse check
     this->clear_low_run_();
@@ -26,7 +26,7 @@ inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, bool awake, 
   const float pulses_per_check = static_cast<float>(pulses) * OBSTRUCTION_CHECK_PERIOD / elapsed_ms;
   if (!held && !closing) {
     this->clear_low_run_();
-  } else if (this->rate_ > 0 && this->low_(pulses_per_check, held)) {
+  } else if (this->rate_ > 0 && this->check_low_(pulses_per_check, held)) {
     return true;
   }
   if (pulses > OBSTRUCTION_PULSES_LOWER_LIMIT) {
@@ -39,54 +39,44 @@ inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, bool awake, 
   return false;
 }
 
-inline void BeamBreaks::count_blocked_(uint32_t pulses, uint32_t elapsed_ms) {
-  if (this->blocked_ms_ == COUNTED) {
-    return;
-  }
-  // The learned rate says how long the pulses counted took; with none learned yet only a check
-  // without a pulse counts
+inline uint32_t BeamBreaks::blocked_ms_in_(uint32_t pulses, uint32_t elapsed_ms) const {
   const uint32_t rate = this->rate_;  // whole pulses: at most 3 ms a check too short
+  // With no rate learned yet only a check without a pulse counts: the product is 0 or at least elapsed_ms
   const uint32_t seen_ms = rate != 0 ? pulses * OBSTRUCTION_CHECK_PERIOD / rate : pulses * elapsed_ms;
-  if (seen_ms < elapsed_ms) {
-    this->blocked_ms_ = std::min<uint32_t>(this->blocked_ms_ + elapsed_ms - seen_ms, COUNTED - 1);
-  }
+  return seen_ms < elapsed_ms ? elapsed_ms - seen_ms : 0;
 }
 
-inline bool BeamBreaks::low_(float pulses_per_check, bool held) {
-  // A beam break holds until a check reads a pulse above the threshold, so a rate sitting on
-  // the threshold does not report and clear on every other check
+inline bool BeamBreaks::check_low_(float pulses_per_check, bool held) {
+  // After a low check the next one has to read a pulse above the threshold to be clear, so a rate
+  // sitting on it does not report and clear on every other check
   const bool low = pulses_per_check < this->rate_ - MARGIN + (this->low_history_ & 1);
   this->low_history_ = ((this->low_history_ << 1) | low) & ((1UL << SLOWER_WINDOW) - 1);
   if (this->low_history_ == 0) {
-    // no beam break in the window: the run, if any, is over
-    this->low_sum_ = 0;
-    this->low_checks_ = 0;
+    this->clear_low_run_();  // no beam break in the window: the run, if any, is over
   }
   if (!low) {
     return false;
   }
-  if (held) {
-    this->clear_low_run_();  // no run toward a slower sensor, see beam_breaks.h
-    this->low_history_ = 1;  // the beam break holds
-    return true;
+  if (!held) {
+    this->low_sum_ += pulses_per_check;
+    this->low_checks_++;
+    if (__builtin_popcount(this->low_history_) < SLOWER_CHECKS) {
+      return true;
+    }
+    // Low for longer than anyone takes to walk through the beam: the sensor pulses slower than the
+    // rate learned at rest. Its rate is that of this run's low checks, without the clear ones between
+    const float slower = this->low_sum_ / this->low_checks_;
+    if (slower >= OBSTRUCTION_PULSES_LOWER_LIMIT + MARGIN) {
+      this->clear_low_run_();
+      this->set_rate_(slower);
+      ESP_LOGD(TAG, "Obstruction sensor pulses slower than learned, %.1f per check", this->rate_);
+      return false;
+    }
   }
-  this->low_sum_ += pulses_per_check;
-  this->low_checks_++;
-  if (__builtin_popcount(this->low_history_) < SLOWER_CHECKS) {
-    return true;
-  }
-  // Below the rate for longer than anyone takes to walk through the beam: the sensor
-  // pulses slower than the rate learned at rest, so take its rate from the beam break
-  // checks of this run, leaving out the clear checks between them
-  const float slower = this->low_sum_ / this->low_checks_;
+  // Held, or too few pulses to learn as a rate: a beam break that starts no run toward a slower sensor
   this->clear_low_run_();
-  if (slower < OBSTRUCTION_PULSES_LOWER_LIMIT + MARGIN) {
-    this->low_history_ = 1;  // the beam break holds
-    return true;             // too few pulses to learn as a rate: still a beam break
-  }
-  this->set_rate_(slower);
-  ESP_LOGD(TAG, "Obstruction sensor pulses slower than learned, %.1f per check", this->rate_);
-  return false;
+  this->low_history_ = 1;  // this check was low
+  return true;
 }
 
 }  // namespace esphome::ratgdo::dry_contact
