@@ -42,10 +42,6 @@ void DryContact::set_close_sensor(RATGDOComponent *ratgdo, binary_sensor::Binary
   sensor->add_on_state_callback([this](bool reached) { this->set_close_limit(reached); });
 }
 
-void DryContact::light_action(LightAction action) { ESP_LOG1(TAG, "Ignoring light action"); }
-
-void DryContact::lock_action(LockAction action) { ESP_LOG1(TAG, "Ignoring lock action"); }
-
 }  // namespace esphome::ratgdo::dry_contact
 
 // DryContact's door action, wall button and beam break handling (dry_contact_door.h); it uses TAG above
