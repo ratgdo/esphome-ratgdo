@@ -2,7 +2,6 @@
 
 #ifdef PROTOCOL_SECPLUSV1
 
-#include "door_control.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
@@ -38,6 +37,10 @@ inline constexpr bool is_release(CommandType cmd) { return static_cast<uint8_t>(
 // The range read_command_() takes as the first byte of a packet
 static constexpr uint8_t FIRST_COMMAND_BYTE = static_cast<uint8_t>(CommandType::TOGGLE_DOOR_PRESS);
 static constexpr uint8_t LAST_COMMAND_BYTE = static_cast<uint8_t>(CommandType::QUERY_OTHER_STATUS);
+
+// Bits of the opener's answer to QUERY_OTHER_STATUS
+static constexpr uint8_t OTHER_STATUS_LIGHT_ON = 0x04;
+static constexpr uint8_t OTHER_STATUS_UNLOCKED = 0x08;
 
 struct RxCommand {
   CommandType req{CommandType::UNKNOWN};

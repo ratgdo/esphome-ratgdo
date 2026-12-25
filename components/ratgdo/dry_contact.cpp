@@ -7,6 +7,7 @@
 #include "esphome/core/gpio.h"
 #include "esphome/core/log.h"
 #include "ratgdo.h"
+#include "scheduler_ids.h"
 
 namespace esphome::ratgdo::dry_contact {
 
@@ -21,26 +22,7 @@ void DryContact::loop() { this->read_wall_button(App.get_loop_component_start_ti
 
 void DryContact::dump_config() { ESP_LOGCONFIG(TAG, "  Protocol: dry contact"); }
 
-void DryContact::sync() {
-  if (this->ratgdo_->encoder_sync()) {
-    return;  // the count shows the door: no limit switches
-  }
-  // The switches' first state calls no callback. Without an encoder both are required
-  this->set_open_limit(this->open_sensor_->state);
-  this->set_close_limit(this->close_sensor_->state);
-}
-
-void DryContact::set_open_sensor(RATGDOComponent *ratgdo, binary_sensor::BinarySensor *sensor) {
-  this->ratgdo_ = ratgdo;
-  this->open_sensor_ = sensor;
-  sensor->add_on_state_callback([this](bool reached) { this->set_open_limit(reached); });
-}
-
-void DryContact::set_close_sensor(RATGDOComponent *ratgdo, binary_sensor::BinarySensor *sensor) {
-  this->ratgdo_ = ratgdo;
-  this->close_sensor_ = sensor;
-  sensor->add_on_state_callback([this](bool reached) { this->set_close_limit(reached); });
-}
+void DryContact::sync() { sync_door(*this->ratgdo_); }
 
 }  // namespace esphome::ratgdo::dry_contact
 

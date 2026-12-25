@@ -2,8 +2,9 @@
 
 #ifdef PROTOCOL_SECPLUSV2
 
-#include "door_control.h"
+#include "door_encoder.h"
 #include "esphome/core/helpers.h"
+#include "paired_devices.h"
 #include "ratgdo_state.h"
 #include "secplus2_command_queue.h"
 #include "secplus2_encoder.h"
@@ -62,7 +63,8 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   template<typename Door>
   static inline DoorState ESPHOME_ALWAYS_INLINE door_state_received(Door &door, DoorState door_state, bool from_opener);
   // Also asks for the status when the report of a move's end is due and has not come: a move from the
-  // wall or a remote has no press of ratgdo's to arm that read (#699), and a STOPPED calls it off
+  // wall or a remote has no press of ratgdo's to arm that read (#699), and a STOPPED calls it off.
+  // At CLOSED it asks for the opener's count of openings, which may be a new one
   template<typename Door>
   static inline void ESPHOME_ALWAYS_INLINE door_state_changing(Door &door, DoorState state, uint32_t now);
   // A door that may be at the closed end is taken as not seen leaving CLOSED: an opener stopped at
@@ -108,6 +110,12 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   static constexpr uint32_t BATTERY_SETTLED_MS = 120000;
   // Byte1 of a STATUS: the opener runs on its battery, see check_battery_()
   static constexpr uint8_t STATUS_ON_BATTERY = 0x10;
+  // Also byte1: the beam is clear, see beam_received_()
+  static constexpr uint8_t STATUS_BEAM_CLEAR = 0x40;
+  // Byte2 of a STATUS
+  static constexpr uint8_t STATUS_LOCKED = 0x01;
+  static constexpr uint8_t STATUS_LIGHT_ON = 0x02;
+  static constexpr uint8_t STATUS_LEARNING = 0x20;
   // How long after a STATUS the opener's own battery report may take: 0.3 s seen
   static constexpr uint32_t BATTERY_REPORT_LAG_MS = 1000;
   // Byte2 of an OBST_1, see beam_received_()
@@ -130,9 +138,8 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   void query_status() { this->queue_command_(CommandType::GET_STATUS); }
   void query_openings() { this->queue_command_(CommandType::GET_OPENINGS); }
   void query_battery() { this->queue_command_(Command(CommandType::GET_BATTERY, BATTERY_NIBBLE)); }
+  // ALL asks for the total and for every kind
   void query_paired_devices(PairedDevice kind);
-  // All kinds, ALL to ACCESSORY
-  void query_paired_devices();
   void clear_paired_devices(PairedDevice kind);
   void activate_learn() { this->learn_(LEARN_NIBBLE_ACTIVATE); }
   void inactivate_learn() { this->learn_(LEARN_NIBBLE_IDLE); }
@@ -208,6 +215,8 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   bool sync_pass_();
   // True if the count is known; otherwise queries it
   bool sync_paired_(uint8_t count, PairedDevice kind);
+  // Asks for one count, ALL being the total
+  void query_paired_(PairedDevice kind);
 
   // A sync query: its answer shows the opener takes our code, so one left unanswered moves the
   // code on (sync_pass_). Not every query: one an opener may not support would jump it falsely

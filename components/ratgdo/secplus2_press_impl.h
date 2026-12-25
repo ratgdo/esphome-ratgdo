@@ -74,6 +74,9 @@ void Secplus2Door<Host>::door_state_changing(Door &door, DoorState state, uint32
     door.flags_.status_read_armed = false;
     return;
   }
+  if (state == DoorState::CLOSED) {
+    door.query_openings();
+  }
   const DoorState from = *door.door_state;
   if (!state_moving(state) || state_moving(from)) {
     return;  // at an end no read is armed, and a reversal keeps the one its move armed

@@ -33,6 +33,7 @@
 #include <utility>
 #include <vector>
 
+#include "esphome/components/binary_sensor/binary_sensor.h"
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/core/gpio.h"
 #include "esphome/core/hal.h"
@@ -45,7 +46,9 @@
 #define RATGDO_MANUALLY_OPERATED_OBSERVED 0  // no binary sensor: read with dc_manually_operated()
 #include "hub_encoder.h"
 #include "observable.h"
+#include "obstruction_input.h"
 #include "ratgdo_state.h"
+#include "scheduler_ids.h"
 #include "text_sensor/ttc_close_at.h"
 #ifdef PROTOCOL_SECPLUSV1
 #include "secplus1_door.h"
@@ -109,31 +112,6 @@ void publish_deferred(const void *observable, void (*publish)(const void *)) { p
 
 ESPHOME_LOG_TAG(TAG, "ratgdo");
 
-namespace scheduler_ids {
-enum : uint32_t {
-  TIMEOUT_DOOR_QUERY_STATE = 100,
-  TIMEOUT_DOOR_ACTION,
-  TIMEOUT_MOVE_TO_POSITION,
-  TIMEOUT_DOOR_STATE_EXPIRY,
-  TIMEOUT_DOOR_MOVING_EXPIRY,
-  TIMEOUT_ENCODER_STOPPED,
-  TIMEOUT_DOOR_PENDING_EXPIRY,
-  TIMEOUT_DIR_CORRECTION,
-  TIMEOUT_COMMAND_RERUN,
-  INTERVAL_POSITION_SYNC,
-  TIMEOUT_WALL_PANEL_EMULATION,
-  TIMEOUT_DOOR_CONFIRM_STATE,
-  TIMEOUT_TTC_QUERY,
-  TIMEOUT_TTC_ANSWER,
-  TIMEOUT_TTC_COUNTING_CHECK,
-  TIMEOUT_BATTERY_SETTLED,
-  TIMEOUT_BATTERY_QUERY,
-  TIMEOUT_BEAM_BROKEN,
-  TIMEOUT_DOOR_LEAVING,
-  TIMEOUT_DRY_CONTACT_PRESS,
-  TIMER_ID_END,  // keep last: timer_pending() looks names up below it
-};
-}  // namespace scheduler_ids
 using namespace scheduler_ids;
 
 static const char *timer_name(uint32_t id) {
@@ -178,6 +156,18 @@ static const char *timer_name(uint32_t id) {
       return "door_leaving";
     case TIMEOUT_DRY_CONTACT_PRESS:
       return "dry_contact_press";
+    case TIMEOUT_CLEAR_MOTION:
+      return "clear_motion";
+    case TIMEOUT_LIGHT_BUTTON_RELEASE:
+      return "light_button_release";
+    case TIMEOUT_PRESENCE_DETECT_WINDOW:
+      return "presence_detect_window";
+    case TIMEOUT_CLEAR_PRESENCE:
+      return "clear_presence";
+    case TIMEOUT_SYNC:
+      return "sync";
+    case INTERVAL_STATUS_WATCHDOG:
+      return "status_watchdog";
     default:
       return "anonymous";
   }
@@ -320,9 +310,9 @@ struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
   FakePin *discrete_open_pin_{nullptr};
   FakePin *discrete_close_pin_{nullptr};
   bool discrete_controls_{false};
-  // The limit switches as last read, for FakeHost::sync()
-  bool open_switch{false};
-  bool close_switch{false};
+  using dry_contact::DryContactSource::sync_door;
+  binary_sensor::BinarySensor open_switch;
+  binary_sensor::BinarySensor close_switch;
 };
 #elif defined(PROTOCOL_SECPLUSV2)
 // Secplus2 with the members its door commands, command queue and sync use. transmit_packet_()
@@ -427,7 +417,7 @@ struct FakePreference : ESPPreferenceObject {
 #endif
 
 struct Timer {
-  static constexpr uint32_t ANONYMOUS = 0;
+  static constexpr uint32_t ANONYMOUS = UINT32_MAX;
   uint32_t id;
   uint32_t due;
   uint32_t period;  // 0 for a timeout
@@ -458,15 +448,16 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   using Protocol = FakeProtocol;  // protocol_t (door_encoder.h)
   int stop_on_state{-1};          // dc_stop_on_state()
 #ifdef PROTOCOL_DRYCONTACT
-  // DryContact::sync() without an encoder
-  void sync() {
-    this->protocol_.set_open_limit(this->protocol_.open_switch);
-    this->protocol_.set_close_limit(this->protocol_.close_switch);
-  }
+  // DryContact::sync()
+  void sync() { this->protocol_.sync_door(*this); }
 #endif
   FakeHost() {
     this->protocol_.host = this;
     this->protocol_.ratgdo_ = this;
+#ifdef PROTOCOL_DRYCONTACT
+    this->protocol_.limit_sensor_set<DoorState::OPEN>(*this, &this->protocol_.open_switch);
+    this->protocol_.limit_sensor_set<DoorState::CLOSED>(*this, &this->protocol_.close_switch);
+#endif
     this->door_state.subscribe([this](DoorState s) {
       this->door_state_calls++;
       // A new position calls this too, with the state unchanged
@@ -549,6 +540,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   // What a Security+ 2.0 sync asks for
   SingleObservable<BatteryState> battery_state{BatteryState::UNKNOWN};
   SingleObservable<CloseRefusedState, false> close_refused{CloseRefusedState::NO};
+  SingleObservable<LearnState> learn_state{LearnState::UNKNOWN};
   SingleObservable<uint16_t> openings{0};
   SingleObservable<uint8_t> paired_total{PAIRED_DEVICES_UNKNOWN};
   SingleObservable<uint8_t> paired_remotes{PAIRED_DEVICES_UNKNOWN};
@@ -634,7 +626,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   int timer_pending(const char *name) const {
     const std::string wanted(name);
     bool known = false;
-    for (uint32_t id = TIMEOUT_DOOR_QUERY_STATE; id < TIMER_ID_END; id++) {
+    for (uint32_t id = 0; id < TIMER_ID_END; id++) {
       known = known || wanted == timer_name(id);
     }
     if (!known) {
@@ -728,13 +720,18 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
     event("received obstruction %s", ObstructionState_to_string(s));
     DoorControl<FakeHost>::received(s);
   }
-  void received(LearnState s) { event("received learn %s", LearnState_to_string(s)); }
   void received(ButtonState s) {
     event("received button %s", ButtonState_to_string(s));
     this->button_state = s;
   }
   void received(MotionState s) { event("received motion %s", MotionState_to_string(s)); }
 #ifdef PROTOCOL_SECPLUSV2
+  bool received(LearnState s) {
+    event("received learn %s", LearnState_to_string(s));
+    const bool changed = *this->learn_state != s;
+    this->learn_state = s;
+    return changed;
+  }
   void received(LightAction a) { event("received light action %s", LightAction_to_string(a)); }
   void received(MotorState s) {
     event("received motor %s", MotorState_to_string(s));
@@ -751,19 +748,12 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
     this->ttc_state = s;
   }
   void received(BatteryState s) {
-    event("received battery %s", BatteryState_to_string(s));
+    event("received battery %s", LOG_STR_ARG(BatteryStateLabels::get_log_str(s)));
     this->battery_state = s;
   }
   void received(TtcLimit l) { this->ttc_limit = l.seconds; }
   void received(TtcCountdown c) { this->ttc_countdown = c.seconds; }
-  void received(PairedDeviceCount pdc) {
-    const std::array counts{&this->paired_total, &this->paired_remotes, &this->paired_keypads,
-                            &this->paired_wall_controls, &this->paired_accessories};
-    const auto i = static_cast<size_t>(pdc.kind);
-    if (i < counts.size()) {
-      *counts[i] = pdc.count;
-    }
-  }
+  void received(PairedDeviceCount pdc) { store_paired_count(*this, pdc); }
 #endif
 
   // RATGDOComponent helpers DoorControl calls
@@ -773,7 +763,11 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
     this->protocol_.query_status();  // as Secplus2 does: a GET_STATUS packet
 #endif
   }
-  void query_openings() {}
+#ifdef PROTOCOL_SECPLUSV2
+  // Only noted, so a test's queue holds what the test puts there
+  void query_openings() { event("query_openings"); }
+  void query_paired_devices() { event("query_paired_devices"); }
+#endif
 
  private:
   std::vector<Timer> timers_;
@@ -913,6 +907,40 @@ void de_setup(FakeHost *h) { h->encoder_setup_(); }
 void de_loop(FakeHost *h) { h->encoder_loop_(); }
 void de_set_pending(FakeHost *h, int pending) { h->door_pending_ = static_cast<esphome::ratgdo::DoorPending>(pending); }
 
+// An ObstructionInput on its own with a pin, for test_obstruction_input.py
+struct BeamPin {
+  esphome::InternalGPIOPin pin;
+  esphome::ratgdo::ObstructionInput input;
+};
+// Stands in for the door: the check it is asked for
+struct BeamCheck {
+  bool asleep;
+  uint32_t *out;
+  bool made{false};
+  bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, bool awake, uint32_t now,
+                         const std::function<bool()> &line_high) {
+    this->made = true;
+    this->out[0] = pulses;
+    this->out[1] = elapsed_ms;
+    this->out[2] = awake;
+    this->out[3] = line_high();
+    this->out[4] = now;
+    return this->asleep;
+  }
+};
+BeamPin *oi_new() { return new BeamPin(); }
+void oi_free(BeamPin *p) { delete p; }
+// Without it the board has input_obst_pin: none
+void oi_wire(BeamPin *p) { p->input.set_pin(&p->pin); }
+void oi_setup(BeamPin *p) { p->input.setup(); }
+void oi_line(BeamPin *p, int high) { p->pin.change(high); }
+// loop() at now, the check answering asleep: whether it made one, with what it passed in out
+int oi_loop(BeamPin *p, uint32_t now, int asleep, uint32_t *out) {
+  BeamCheck check{.asleep = asleep != 0, .out = out};
+  p->input.loop(now, check);
+  return check.made;
+}
+
 uint32_t dc_now() { return esphome::g_now; }
 void dc_advance(FakeHost *h, uint32_t ms) { h->advance(ms); }
 void dc_stall(FakeHost *h, uint32_t ms) { h->stall(ms); }
@@ -926,6 +954,8 @@ void dc_set_now(FakeHost *h, uint32_t now) {
   h->protocol_.last_tx_ = now - 1000;
 #endif
 }
+// Whether the protocol cannot send a door command now
+int dc_door_command_blocked(FakeHost *h) { return esphome::ratgdo::FakeProtocol::door_command_blocked(*h); }
 int dc_timer_pending(FakeHost *h, const char *name) { return h->timer_pending(name); }
 
 // The value of a DoorPending, which has no names of its own in the firmware; -1 for an unknown name
@@ -1309,14 +1339,14 @@ void dc_sp2_command(FakeHost *h, int type, int nibble, int byte1, int byte2) {
 #endif
 
 #ifdef PROTOCOL_DRYCONTACT
-// The limit switch inputs, as RATGDOComponent passes them on
-void dc_dry_open_limit(FakeHost *h, int state) {
-  h->protocol_.open_switch = state != 0;
-  h->protocol_.set_open_limit(state);
-}
-void dc_dry_close_limit(FakeHost *h, int state) {
-  h->protocol_.close_switch = state != 0;
-  h->protocol_.set_close_limit(state);
+// The limit switches
+void dc_dry_open_limit(FakeHost *h, int state) { h->protocol_.open_switch.publish_state(state != 0); }
+void dc_dry_close_limit(FakeHost *h, int state) { h->protocol_.close_switch.publish_state(state != 0); }
+// A sync that finds them so. The states call no callback, as a switch's first does not
+void dc_dry_sync(FakeHost *h, int open, int closed) {
+  h->protocol_.open_switch.state = open != 0;
+  h->protocol_.close_switch.state = closed != 0;
+  h->sync();
 }
 void dc_dry_wall_button(FakeHost *h, int state) {
   h->control_line_.set_level(state);
@@ -1427,10 +1457,12 @@ void ei_setup(EncoderPins *p) { p->input.setup(); }
 // The pin that changed interrupts. Where both do, the levels change before the one interrupt runs, as
 // when it comes too late for one edge
 void ei_pins(EncoderPins *p, int a, int b) {
-  esphome::InternalGPIOPin &changed = p->a.digital_read() != (a != 0) ? p->a : p->b;
-  p->a.set_level(a);
-  p->b.set_level(b);
-  changed.interrupt();
+  if (p->a.digital_read() != (a != 0)) {
+    p->b.set_level(b);
+    p->a.change(a);
+  } else {
+    p->b.change(b);
+  }
 }
 int ei_take_steps(EncoderPins *p, uint32_t now) {
   esphome::g_now = now;

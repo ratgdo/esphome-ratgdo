@@ -4,6 +4,7 @@
 #include "common.h"
 #include "ratgdo.h"
 #include "ratgdo_state.h"
+#include "scheduler_ids.h"
 
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
@@ -61,6 +62,12 @@ namespace esphome::ratgdo {
 template void dry_contact::DryContactDoor<ProtocolImpl>::door_press_out(RATGDOComponent &, DoorAction);
 template bool dry_contact::DryContactDoor<ProtocolImpl>::press_ruled_out(RATGDOComponent &, DoorAction, bool);
 template void dry_contact::DryContactDoor<ProtocolImpl>::wall_button_pressed(RATGDOComponent &);
+// and its sync() calls sync_door(). The hub's setters call limit_sensor_set() from main.cpp
+template void dry_contact::DryContactSource::sync_door(RATGDOComponent &);
+template void dry_contact::DryContactSource::limit_sensor_set<DoorState::OPEN>(RATGDOComponent &,
+                                                                               binary_sensor::BinarySensor *);
+template void dry_contact::DryContactSource::limit_sensor_set<DoorState::CLOSED>(RATGDOComponent &,
+                                                                                 binary_sensor::BinarySensor *);
 }  // namespace esphome::ratgdo
 #endif
 
