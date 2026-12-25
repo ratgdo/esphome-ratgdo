@@ -47,12 +47,10 @@
 #ifdef USE_ESP8266
 #define ENUM_STR_RET const esphome::LogString *
 #define ENUM_STR_UNKNOWN LOG_STR("UNKNOWN")
-#define ENUM_BLOB_ATTR PROGMEM
 #define ENUM_STR_CAST(str) reinterpret_cast<const esphome::LogString *>(str)
 #else
 #define ENUM_STR_RET const char *
 #define ENUM_STR_UNKNOWN "UNKNOWN"
-#define ENUM_BLOB_ATTR
 #define ENUM_STR_CAST(str) (str)
 #endif
 
@@ -109,8 +107,9 @@ __attribute__((noinline)) inline ENUM_STR_RET sparse_enum_string(const uint16_t 
 
 }  // namespace esphome::ratgdo::detail
 
-// The enum itself and to_<name>(), which lists every value as a grouped case label falling through to one return
-#define ENUM_AND_FROM_INT(name, type, ...) \
+// What ENUM and ENUM_SPARSE share: the enum itself, to_<name>(), and <name>_to_string() with the packed string blob
+// _b of its _n names. lookup is the macro that writes the return
+#define ENUM_WITH_LOOKUP(lookup, name, type, ...) \
   enum class name : type { FOR_EACH(ENUM_VARIANT, name, __VA_ARGS__) }; \
   inline name to_##name(type _t, name _unknown) { \
     switch (_t) { \
@@ -119,33 +118,30 @@ __attribute__((noinline)) inline ENUM_STR_RET sparse_enum_string(const uint16_t 
       default: \
         return _unknown; \
     } \
+  } \
+  inline ENUM_STR_RET name##_to_string(name _e) { \
+    static constexpr size_t _n = (0 FOR_EACH(COUNT_ONE, name, __VA_ARGS__)); \
+    static_assert(_n <= 255, #name " has more than 255 values"); \
+    static const char _b[] PROGMEM = FOR_EACH(STR_BLOB_ENTRY, name, __VA_ARGS__); \
+    lookup(name, __VA_ARGS__) \
   }
 
-// ENUM: packed string blob, walked to the name at the value (for contiguous 0-based enums with uint8_t type)
+// ENUM: walks the blob to the name at the value (for contiguous 0-based enums with uint8_t type)
+#define ENUM_LOOKUP(name, ...) return ::esphome::ratgdo::detail::enum_string(_b, _n, static_cast<uint8_t>(_e));
 #define ENUM(name, type, ...) \
-  ENUM_AND_FROM_INT(name, type, __VA_ARGS__) \
+  ENUM_WITH_LOOKUP(ENUM_LOOKUP, name, type, __VA_ARGS__) \
   static_assert(sizeof(type) == 1, "ENUM() requires uint8_t type; use ENUM_SPARSE() for wider types"); \
   static_assert(::esphome::ratgdo::detail::enum_is_dense({FOR_EACH(VALUE_ENTRY, name, __VA_ARGS__)}, \
                                                          FOR_EACH(STR_BLOB_ENTRY, name, __VA_ARGS__)), \
-                #name ": ENUM() values must run 0, 1, 2, ... (or a last UNKNOWN); use ENUM_SPARSE()"); \
-  inline ENUM_STR_RET name##_to_string(name _e) { \
-    static constexpr size_t _n = (0 FOR_EACH(COUNT_ONE, name, __VA_ARGS__)); \
-    static_assert(_n <= 255, "ENUM() supports at most 255 values"); \
-    static const char _b[] ENUM_BLOB_ATTR = FOR_EACH(STR_BLOB_ENTRY, name, __VA_ARGS__); \
-    return ::esphome::ratgdo::detail::enum_string(_b, _n, static_cast<uint8_t>(_e)); \
-  }
+                #name ": ENUM() values must run 0, 1, 2, ... (or a last UNKNOWN); use ENUM_SPARSE()");
 
-// ENUM_SPARSE: for non-contiguous enum values. _to_string() scans a value table for the index into
-// a packed string blob, both in flash, which costs less than an if-chain or a switch (CSWTCH);
-// the table is uint16_t for every enum so all of them share one sparse_enum_string()
+// ENUM_SPARSE: for non-contiguous enum values. Scans a value table for the index into the blob, both in
+// flash, which costs less than an if-chain or a switch (CSWTCH); the table is uint16_t for every enum so
+// all of them share one sparse_enum_string()
 // clang-format packs the values of a long table; put clang-format off and on around it, as CommandType does
+#define ENUM_SPARSE_LOOKUP(name, ...) \
+  static const uint16_t _v[_n] PROGMEM = {FOR_EACH(VALUE_ENTRY, name, __VA_ARGS__)}; \
+  return ::esphome::ratgdo::detail::sparse_enum_string(_v, _n, _b, static_cast<uint16_t>(_e));
 #define ENUM_SPARSE(name, type, ...) \
-  ENUM_AND_FROM_INT(name, type, __VA_ARGS__) \
-  inline ENUM_STR_RET name##_to_string(name _e) { \
-    static constexpr size_t _n = (0 FOR_EACH(COUNT_ONE, name, __VA_ARGS__)); \
-    static_assert(_n <= 255, "ENUM_SPARSE() supports at most 255 values"); \
-    static_assert(sizeof(type) <= 2, "ENUM_SPARSE() supports at most 16 bit values"); \
-    static const uint16_t _v[_n] ENUM_BLOB_ATTR = {FOR_EACH(VALUE_ENTRY, name, __VA_ARGS__)}; \
-    static const char _b[] ENUM_BLOB_ATTR = FOR_EACH(STR_BLOB_ENTRY, name, __VA_ARGS__); \
-    return ::esphome::ratgdo::detail::sparse_enum_string(_v, _n, _b, static_cast<uint16_t>(_e)); \
-  }
+  ENUM_WITH_LOOKUP(ENUM_SPARSE_LOOKUP, name, type, __VA_ARGS__) \
+  static_assert(sizeof(type) <= 2, "ENUM_SPARSE() supports at most 16 bit values");
