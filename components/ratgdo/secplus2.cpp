@@ -65,23 +65,22 @@ void Secplus2::sync_helper_() {
   }
 
   // not synced in time, notify failure
-  if (millis() - this->sync_start_ > SYNC_TIMEOUT_MS) {
+  if (this->sync_tries_ == SYNC_RETRIES) {
     ESP_LOGW(TAG, "Triggering sync failed actions.");
     this->ratgdo_->sync_failed();
-  } else {
-    if (this->sync_tries_ % SYNC_TRIES_PER_DELAY == 0) {
-      this->sync_delay_ += this->sync_delay_ / 2;
-    }
-    this->sync_tries_++;
-    // Capture only this so the callback stays within the scheduler's inline storage
-    this->ratgdo_->set_timeout(TIMEOUT_SYNC, this->sync_delay_, [this]() { this->sync_helper_(); });
-  };
+    return;
+  }
+  uint32_t delay_ms = SYNC_DELAY_START_MS;
+  for (uint8_t i = 0; i <= this->sync_tries_; i += SYNC_TRIES_PER_DELAY) {
+    delay_ms += delay_ms / 2;
+  }
+  this->sync_tries_++;
+  // Capture only this so the callback stays within the scheduler's inline storage
+  this->ratgdo_->set_timeout(TIMEOUT_SYNC, delay_ms, [this]() { this->sync_helper_(); });
 }
 
 void Secplus2::sync() {
   this->ratgdo_->cancel_timeout(TIMEOUT_SYNC);
-  this->sync_start_ = millis();
-  this->sync_delay_ = SYNC_DELAY_START_MS;
   this->sync_tries_ = 0;
   this->sync_started();
   this->sync_helper_();
