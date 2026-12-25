@@ -148,7 +148,7 @@ class RATGDOComponent : public Component,
 #endif
 
 #ifdef RATGDO_USE_DISTANCE_SENSOR
-  SingleObservable<int16_t> target_distance_measurement{-1};
+  SingleObservable<int16_t, false> target_distance_measurement{-1};
   SingleObservable<int16_t, RATGDO_DISTANCE_OBSERVED> last_distance_measurement{0};
 #endif
 
