@@ -141,6 +141,21 @@ class RATGDOComponent : public Component,
 
   void obstruction_loop();
 
+  // The observables first: DoorControl uses them most, and those near the start of the component take less flash
+
+  // These and every other RATGDO_*_OBSERVED value are observed only when codegen saw an entity for them
+  // (OPTIONAL_OBSERVABLES in __init__.py); otherwise they hold just the value
+  SingleObservable<DoorState, RATGDO_DOOR_STATE_OBSERVED> door_state{DoorState::UNKNOWN};
+  // Those most boards show, then those they do not, which are one or two bytes and share words
+  SingleObservable<ObstructionState, RATGDO_OBSTRUCTION_STATE_OBSERVED> obstruction_state{ObstructionState::UNKNOWN};
+  SingleObservable<ButtonState, RATGDO_BUTTON_STATE_OBSERVED> button_state{ButtonState::UNKNOWN};
+  SingleObservable<LightState, RATGDO_LIGHT_STATE_OBSERVED> light_state{LightState::UNKNOWN};
+  SingleObservable<LockState, RATGDO_LOCK_STATE_OBSERVED> lock_state{LockState::UNKNOWN};
+  SingleObservable<MotionState, RATGDO_MOTION_STATE_OBSERVED> motion_state{MotionState::UNKNOWN};
+  SingleObservable<MotorState, RATGDO_MOTOR_STATE_OBSERVED> motor_state{MotorState::UNKNOWN};
+  SingleObservable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED> door_action_delayed{DoorActionDelayed::NO};
+  uint16_t position_sync_remaining_{0};  // here to fill padding
+
   // When the move under way left an end; -1: it did not start at one; 0: the next move's start may be missed
   float full_move_start{-1};
   SingleObservable<float> opening_duration{0};
@@ -154,24 +169,11 @@ class RATGDOComponent : public Component,
   SingleObservable<int16_t, RATGDO_DISTANCE_OBSERVED> last_distance_measurement{0};
 #endif
 
-  // These and every other RATGDO_*_OBSERVED value are observed only when codegen saw an entity for them
-  // (OPTIONAL_OBSERVABLES in __init__.py); otherwise they hold just the value
-  SingleObservable<DoorState, RATGDO_DOOR_STATE_OBSERVED> door_state{DoorState::UNKNOWN};
   float door_position{DOOR_POSITION_UNKNOWN};  // set_door_position() also tells door_state's subscriber
 
   uint32_t door_start_moving{0};
   float door_start_position{DOOR_POSITION_UNKNOWN};
   float door_move_delta{DOOR_DELTA_UNKNOWN};
-
-  // Those most boards show, then those they do not, which are one or two bytes and share words
-  SingleObservable<ObstructionState, RATGDO_OBSTRUCTION_STATE_OBSERVED> obstruction_state{ObstructionState::UNKNOWN};
-  SingleObservable<ButtonState, RATGDO_BUTTON_STATE_OBSERVED> button_state{ButtonState::UNKNOWN};
-  SingleObservable<LightState, RATGDO_LIGHT_STATE_OBSERVED> light_state{LightState::UNKNOWN};
-  SingleObservable<LockState, RATGDO_LOCK_STATE_OBSERVED> lock_state{LockState::UNKNOWN};
-  SingleObservable<MotionState, RATGDO_MOTION_STATE_OBSERVED> motion_state{MotionState::UNKNOWN};
-  SingleObservable<MotorState, RATGDO_MOTOR_STATE_OBSERVED> motor_state{MotorState::UNKNOWN};
-  SingleObservable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED> door_action_delayed{DoorActionDelayed::NO};
-  uint16_t position_sync_remaining_{0};  // here to fill padding
 
   void set_output_gdo_pin(InternalGPIOPin *pin) { this->output_gdo_pin_ = pin; }
   void set_input_gdo_pin(InternalGPIOPin *pin) { this->input_gdo_pin_ = pin; }
