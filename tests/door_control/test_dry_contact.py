@@ -9,12 +9,15 @@ from collections.abc import Callable
 import pytest
 
 from .door import (
+    BEAM_SENSOR_OR_NONE,
     CLOSE_PLAN_SETTLE_MS,
+    HELD_CLOSE_SENT,
     OBSTRUCTION_READ_MS,
     PRESS_MS,
     PRESS_RELEASE_MS,
     WRONG_WAY_MAX_MS,
     Door,
+    known_bug,
     opener_presses,
 )
 
@@ -503,6 +506,133 @@ def test_close_after_a_held_toggle_replaces_it(dry_delay: Door) -> None:
         # the Stop's 2 s settle, then the 3 s closing delay
         *press(start + RERUN_MS + 5000),
     ], dry_delay.trace(m)
+
+
+def held_back(d: Door, command: Callable[[Door], Door] = Door.close) -> int:
+    """A Close at the open limit with a 5 s closing delay, and then the door leaves the limit, closed
+    from a remote. Returns the mark before the Close."""
+    d.durations(12, 12).closing_delay(5).open_limit(True)
+    m = d.mark()
+    command(d).wait(1000).open_limit(False)
+    return m
+
+
+def to_half(d: Door) -> Door:
+    return d.position(0.5)
+
+
+@known_bug(HELD_CLOSE_SENT)
+def test_held_back_close_is_dropped_once_the_door_closed(dry_delay: Door) -> None:
+    """A press would open the door again."""
+    m = held_back(dry_delay)
+    dry_delay.wait(2000).close_limit(True).wait(5000)
+    assert dry_delay.actions(m) == [], dry_delay.trace(m)
+
+
+@known_bug(HELD_CLOSE_SENT)
+@BEAM_SENSOR_OR_NONE
+def test_held_back_close_is_dropped_while_the_door_closes(
+    dry_delay: Door, fit: Callable[[Door], Door]
+) -> None:
+    """A press would stop the door partway."""
+    m = held_back(fit(dry_delay))
+    dry_delay.wait(12000).close_limit(True).wait(1000)
+    assert dry_delay.actions(m) == [], dry_delay.trace(m)
+
+
+@known_bug(HELD_CLOSE_SENT)
+def test_stop_still_works_after_a_held_back_close_was_dropped(dry_delay: Door) -> None:
+    m = held_back(dry_delay)
+    dry_delay.wait(6000).stop().wait(1000)
+    assert dry_delay.actions(m) == ["STOP"], dry_delay.trace(m)
+
+
+@known_bug(HELD_CLOSE_SENT)
+def test_held_back_move_down_is_dropped_while_the_door_closes(dry_delay: Door) -> None:
+    """With the STOP it planned: the door goes on to the closed limit."""
+    m = held_back(dry_delay, to_half)
+    dry_delay.wait(12000).close_limit(True).wait(1000)
+    assert dry_delay.actions(m) == [], dry_delay.trace(m)
+
+
+@known_bug("A held back move to a position the closed door drops stops the next Open")
+def test_held_back_move_down_the_closed_door_dropped_leaves_no_stop(
+    dry_delay: Door,
+) -> None:
+    held_back(dry_delay, to_half)
+    dry_delay.wait(2000).close_limit(True).wait(5000)
+    m = dry_delay.mark()
+    dry_delay.open().wait(500).close_limit(False).wait(11000).open_limit(True)
+    assert dry_delay.actions(m) == ["OPEN"], dry_delay.trace(m)
+
+
+def test_held_back_close_goes_out_on_a_close_output_while_the_door_closes(
+    dry_delay: Door,
+) -> None:
+    """That output can only close the door."""
+    m = held_back(dry_delay.discrete_pins())
+    dry_delay.wait(6000)
+    assert dry_delay.actions(m) == ["CLOSE"], dry_delay.trace(m)
+    assert dry_delay.state == "CLOSING", dry_delay.trace(m)
+
+
+@known_bug(HELD_CLOSE_SENT)
+def test_held_back_move_down_is_dropped_on_a_close_output_while_the_door_closes(
+    dry_delay: Door,
+) -> None:
+    """The output does no harm, but the move's STOP would come at the wrong place."""
+    m = held_back(dry_delay.discrete_pins(), to_half)
+    dry_delay.wait(12000).close_limit(True).wait(1000)
+    assert dry_delay.actions(m) == [], dry_delay.trace(m)
+
+
+def test_held_back_close_is_dropped_on_a_close_output_once_the_door_closed(
+    dry_delay: Door,
+) -> None:
+    m = held_back(dry_delay.discrete_pins())
+    dry_delay.wait(2000).close_limit(True).wait(5000)
+    assert dry_delay.actions(m) == [], dry_delay.trace(m)
+
+
+def test_held_back_close_goes_out_to_a_door_opened_again(dry_delay: Door) -> None:
+    m = held_back(dry_delay)
+    dry_delay.wait(1000).open_limit(True).wait(5000)
+    assert dry_delay.actions(m) == ["TOGGLE"], dry_delay.trace(m)
+
+
+def test_close_goes_out_at_open_after_the_closing_delay(dry_delay: Door) -> None:
+    dry_delay.closing_delay(5).open_limit(True)
+    m = dry_delay.mark()
+    dry_delay.close().wait(4999)
+    assert dry_delay.actions(m) == [], dry_delay.trace(m)
+    dry_delay.wait(1)
+    assert dry_delay.actions(m) == ["TOGGLE"], dry_delay.trace(m)
+
+
+def test_close_goes_out_at_open_after_the_closing_delay_with_a_beam_sensor(
+    dry_delay: Door,
+) -> None:
+    dry_delay.closing_delay(5).obstruction_sensor().open_limit(True)
+    m = dry_delay.mark()
+    dry_delay.close().wait(5000)
+    assert dry_delay.actions(m) == ["CLOSE"], dry_delay.trace(m)
+
+
+def test_held_back_move_down_runs_its_time_from_the_close(dry_delay: Door) -> None:
+    dry_delay.durations(12, 12).closing_delay(5).open_limit(True)
+    m = dry_delay.mark()
+    dry_delay.position(0.5).wait(5500).open_limit(False).wait(7000)
+    acts = dry_delay.since(m, "action")
+    assert [e.text for e in acts] == ["CLOSE", "STOP"], dry_delay.trace(m)
+    assert acts[1].t - acts[0].t == 6000, dry_delay.trace(m)
+
+
+def test_held_back_toggle_still_stops_a_door_that_closes(dry_delay: Door) -> None:
+    """A Toggle asks for a press, not for a closed door."""
+    dry_delay.closing_delay(5).open_limit(True)
+    m = dry_delay.mark()
+    dry_delay.toggle().wait(1000).open_limit(False).wait(5000)
+    assert dry_delay.actions(m) == ["TOGGLE"], dry_delay.trace(m)
 
 
 def test_close_with_discrete_outputs_pulses_the_close_output_with_an_encoder(
