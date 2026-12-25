@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from .conftest import HUB_YAML, LIMIT_SWITCHES, generate_cpp
 
 DISCRETE_YAML = """\
@@ -18,11 +20,11 @@ def test_dry_contact_gets_the_outputs(tmp_path: Path) -> None:
     assert "hub->set_discrete_controls(true);" in code
 
 
-def test_secplusv1_accepts_the_options_and_leaves_them_out(tmp_path: Path) -> None:
-    code = generate_cpp(tmp_path, HUB_YAML + DISCRETE_YAML + "  protocol: secplusv1\n")
-    assert "set_discrete_" not in code
-
-
-def test_secplusv2_accepts_the_options_and_leaves_them_out(tmp_path: Path) -> None:
-    code = generate_cpp(tmp_path, HUB_YAML + DISCRETE_YAML + "  protocol: secplusv2\n")
+@pytest.mark.parametrize("protocol", ["secplusv1", "secplusv2"])
+def test_security_plus_accepts_the_options_and_leaves_them_out(
+    tmp_path: Path, protocol: str
+) -> None:
+    code = generate_cpp(
+        tmp_path, HUB_YAML + DISCRETE_YAML + f"  protocol: {protocol}\n"
+    )
     assert "set_discrete_" not in code
