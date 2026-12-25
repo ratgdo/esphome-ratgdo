@@ -13,7 +13,6 @@ from esphome.const import (
 )
 
 from .. import (
-    CONF_ENCODER,
     CONF_RATGDO_ID,
     CONF_TTC_LIMIT,
     RATGDO_CLIENT_SCHMEA,
@@ -28,6 +27,7 @@ from .. import (
 )
 
 CONF_DISTANCE_SENSOR_ID = "distance_sensor_id"
+CONF_ENCODER = "encoder"
 
 DEPENDENCIES = ["ratgdo"]
 
@@ -111,7 +111,6 @@ FINAL_VALIDATE_SCHEMA = cv.All(
     type_requirements(
         "sensor",
         secplusv2=TYPES,
-        # The sensor compiles the encoder code in, which then replaces the limit switches
         encoder={CONF_ENCODER},
     ),
 )
@@ -121,7 +120,6 @@ async def to_code(config):
     sensor_type = config[CONF_TYPE]
     if sensor_type == CONF_ENCODER:
         # Stays a component for its place in the setup order, see ratgdo_encoder_sensor.h
-        cg.add_define("RATGDO_USE_ENCODER")
         var = await sensor.new_sensor(config)
         await cg.register_component(var, config)
         await register_ratgdo_child(var, config)

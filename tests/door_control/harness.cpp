@@ -48,6 +48,7 @@
 #include "observable.h"
 #include "obstruction_input.h"
 #include "ratgdo_state.h"
+#include "scheduler_ids.h"
 #include "text_sensor/ttc_close_at.h"
 #ifdef PROTOCOL_SECPLUSV1
 #include "secplus1_door.h"
@@ -111,31 +112,6 @@ void publish_deferred(const void *observable, void (*publish)(const void *)) { p
 
 ESPHOME_LOG_TAG(TAG, "ratgdo");
 
-namespace scheduler_ids {
-enum : uint32_t {
-  TIMEOUT_DOOR_QUERY_STATE = 100,
-  TIMEOUT_DOOR_ACTION,
-  TIMEOUT_MOVE_TO_POSITION,
-  TIMEOUT_DOOR_STATE_EXPIRY,
-  TIMEOUT_DOOR_MOVING_EXPIRY,
-  TIMEOUT_ENCODER_STOPPED,
-  TIMEOUT_DOOR_PENDING_EXPIRY,
-  TIMEOUT_DIR_CORRECTION,
-  TIMEOUT_COMMAND_RERUN,
-  INTERVAL_POSITION_SYNC,
-  TIMEOUT_WALL_PANEL_EMULATION,
-  TIMEOUT_DOOR_CONFIRM_STATE,
-  TIMEOUT_TTC_QUERY,
-  TIMEOUT_TTC_ANSWER,
-  TIMEOUT_TTC_COUNTING_CHECK,
-  TIMEOUT_BATTERY_SETTLED,
-  TIMEOUT_BATTERY_QUERY,
-  TIMEOUT_BEAM_BROKEN,
-  TIMEOUT_DOOR_LEAVING,
-  TIMEOUT_DRY_CONTACT_PRESS,
-  TIMER_ID_END,  // keep last: timer_pending() looks names up below it
-};
-}  // namespace scheduler_ids
 using namespace scheduler_ids;
 
 static const char *timer_name(uint32_t id) {
@@ -180,6 +156,18 @@ static const char *timer_name(uint32_t id) {
       return "door_leaving";
     case TIMEOUT_DRY_CONTACT_PRESS:
       return "dry_contact_press";
+    case TIMEOUT_CLEAR_MOTION:
+      return "clear_motion";
+    case TIMEOUT_LIGHT_BUTTON_RELEASE:
+      return "light_button_release";
+    case TIMEOUT_PRESENCE_DETECT_WINDOW:
+      return "presence_detect_window";
+    case TIMEOUT_CLEAR_PRESENCE:
+      return "clear_presence";
+    case TIMEOUT_SYNC:
+      return "sync";
+    case INTERVAL_STATUS_WATCHDOG:
+      return "status_watchdog";
     default:
       return "anonymous";
   }
@@ -429,7 +417,7 @@ struct FakePreference : ESPPreferenceObject {
 #endif
 
 struct Timer {
-  static constexpr uint32_t ANONYMOUS = 0;
+  static constexpr uint32_t ANONYMOUS = UINT32_MAX;
   uint32_t id;
   uint32_t due;
   uint32_t period;  // 0 for a timeout
@@ -636,7 +624,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   int timer_pending(const char *name) const {
     const std::string wanted(name);
     bool known = false;
-    for (uint32_t id = TIMEOUT_DOOR_QUERY_STATE; id < TIMER_ID_END; id++) {
+    for (uint32_t id = 0; id < TIMER_ID_END; id++) {
       known = known || wanted == timer_name(id);
     }
     if (!known) {

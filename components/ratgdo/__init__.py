@@ -133,6 +133,12 @@ def has_vehicle_sensors() -> bool:
     return not VEHICLE_SENSOR_TYPES.isdisjoint(configured_types("binary_sensor"))
 
 
+def has_encoder() -> bool:
+    """Whether the hub has a door encoder."""
+    # Only here: an encoder sensor entity is refused without encoder_sensor
+    return CONF_ENCODER_SENSOR in CORE.config[DOMAIN]
+
+
 def unique_type_validator(platform: str) -> Callable[[ConfigType], ConfigType]:
     """Return a final validator that allows each `type:` only once on a platform."""
     return fv.unique_platform_key(
@@ -284,8 +290,7 @@ def FILTER_SOURCE_FILES() -> list[str]:
     ]
     if not CORE.is_esp32 or selected not in _UART_SETTINGS:
         excluded.append("ratgdo_uart_esp32.cpp")
-    # The encoder sensor sets RATGDO_USE_ENCODER
-    if CONF_ENCODER not in configured_types("sensor"):
+    if not has_encoder():
         excluded.append("encoder_input.cpp")
     if not has_vehicle_sensors():
         excluded.append("hub_vehicle.cpp")
@@ -305,7 +310,6 @@ CONF_DRY_CONTACT_OPEN_SENSOR = "dry_contact_open_sensor"
 CONF_DRY_CONTACT_CLOSE_SENSOR = "dry_contact_close_sensor"
 CONF_ENCODER_PIN_A = "encoder_pin_a"
 CONF_ENCODER_PIN_B = "encoder_pin_b"
-CONF_ENCODER = "encoder"  # the ratgdo sensor type
 CONF_ENCODER_SENSOR = "encoder_sensor"
 # Here and not in the sensor platform, which imports this module
 RATGDOEncoderSensor = ratgdo_ns.class_(
@@ -353,7 +357,7 @@ def translate_force_emulate(config: ConfigType) -> ConfigType:
 def validate_protocol(config):
     has_open = CONF_DRY_CONTACT_OPEN_SENSOR in config
     has_close = CONF_DRY_CONTACT_CLOSE_SENSOR in config
-    has_encoder = CONF_ENCODER_SENSOR in config
+    with_encoder = CONF_ENCODER_SENSOR in config
 
     if (
         config[CONF_EMULATE_WALL_PANEL] != EMULATE_AUTO
@@ -364,7 +368,7 @@ def validate_protocol(config):
         )
 
     if config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
-        if has_encoder:
+        if with_encoder:
             if has_open or has_close:
                 raise cv.Invalid(
                     "drycontact protocol cannot use limit switch sensors "
@@ -384,7 +388,7 @@ def validate_protocol(config):
 
     has_pin_a = CONF_ENCODER_PIN_A in config
     has_pin_b = CONF_ENCODER_PIN_B in config
-    if has_encoder:
+    if with_encoder:
         if not (has_pin_a and has_pin_b):
             raise cv.Invalid(
                 "encoder_sensor requires both encoder_pin_a and "
@@ -643,6 +647,8 @@ async def to_code(config):
     await cg.add_variable(
         var.set_dry_contact_close_sensor, config.get(CONF_DRY_CONTACT_CLOSE_SENSOR)
     )
+    if has_encoder():
+        cg.add_define("RATGDO_USE_ENCODER")
     # Loads nothing: the encoder sensor's setup() does (setup_encoder_sensor())
     await cg.add_variable(var.set_encoder_sensor, config.get(CONF_ENCODER_SENSOR))
     await cg.add_pin(var.set_encoder_pin_a, config.get(CONF_ENCODER_PIN_A))

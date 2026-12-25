@@ -3,6 +3,7 @@
 #ifdef PROTOCOL_DRYCONTACT
 
 #include "beam_breaks.h"
+#include "door_encoder.h"
 #include "door_protocol.h"
 #include "dry_contact_encoder.h"
 #include "dry_contact_switches.h"
