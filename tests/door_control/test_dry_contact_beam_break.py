@@ -206,6 +206,35 @@ def test_a_late_check_is_normalized(dry: Door) -> None:
     assert dry.beam_break(12, elapsed_ms=60)
 
 
+@pytest.mark.parametrize(
+    ("elapsed_ms", "low"), [(59, False), (60, True)], ids=["12.71", "12.50"]
+)
+def test_parts_of_a_pulse_count_in_the_rate(
+    dry: Door, elapsed_ms: int, low: bool
+) -> None:
+    """16 pulses in 51 ms are 15.69 per check, so the threshold is 12.69."""
+    closing(dry)
+    for _ in range(BLOCK):
+        assert not dry.beam_break(16, elapsed_ms=51)
+    assert dry.beam_break(15, elapsed_ms=elapsed_ms) == low
+
+
+def test_a_rate_below_the_margin_leaves_no_beam_break(dry: Door) -> None:
+    """4 pulses in each check of 150 ms: 1.3 per check, less than the 3 a beam break is below it."""
+    closing(dry)
+    for _ in range(BLOCK):
+        assert not dry.beam_break(4, elapsed_ms=150)
+    assert not dry.beam_break(1)
+
+
+def test_a_noisy_pin_does_not_overflow_the_rate(dry: Door) -> None:
+    """2 MHz, more than the board can count."""
+    closing(dry)
+    learn(dry, rate=100000)
+    assert not dry.beam_break(100000)
+    assert dry.beam_break(99996)
+
+
 def test_the_rate_follows_a_slower_sensor_while_the_door_is_at_rest(dry: Door) -> None:
     """A replaced or realigned sensor that pulses slower must not read as a beam break on every
     close from then on: checks at rest feed the rate even when they are well below it."""
@@ -953,6 +982,17 @@ def test_twenty_slow_checks_out_of_thirty_are_learned(dry: Door) -> None:
     learn(dry)
     assert checks(dry, [10] + [RATE] * 10) == [True] + [False] * 10
     assert checks(dry, [10] * 19) == [True] * 18 + [False]
+
+
+def test_the_log_shows_a_slower_sensors_rate_with_one_decimal(dry: Door) -> None:
+    """15 pulses in 60 ms are 12.5 per check."""
+    closing(dry)
+    learn(dry)
+    m = dry.mark()
+    assert all(dry.beam_break(15, elapsed_ms=60) for _ in range(19))
+    assert not dry.beam_break(15, elapsed_ms=60)
+    dry.wait(50)
+    assert dry.logs("slower than learned, 12.5 per check", m), dry.trace(m)
 
 
 def test_a_beam_break_long_ago_does_not_count_toward_a_slower_sensor(dry: Door) -> None:

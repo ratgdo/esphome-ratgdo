@@ -59,7 +59,9 @@ class BeamBreaks {
   }
 
  private:
-  static constexpr float MARGIN = 3;  // pulses per check below the learned rate
+  // Rates are whole numbers of 1/256 pulse per check period
+  static constexpr uint32_t PULSE = 256;
+  static constexpr uint32_t MARGIN = 3 * PULSE;  // below the learned rate
   // Beam break checks, about 1 s of them, after which the sensor is taken to pulse slower
   static constexpr uint8_t SLOWER_CHECKS = 20;
   // ...out of this many recent checks: a sensor whose rate sits on the threshold still counts
@@ -77,23 +79,23 @@ class BeamBreaks {
   uint32_t blocked_ms_in_(uint32_t pulses, uint32_t elapsed_ms) const;
   // Whether a check while the door closes, or while a beam break holds (held), is below the learned
   // rate. Learns the rate of a sensor that has been below it for long: false then
-  bool check_low_(float pulses_per_check, bool held);
+  bool check_low_(uint32_t rate, bool held);
   void clear_low_run_() {
     this->low_history_ = 0;
     this->low_sum_ = 0;
     this->low_checks_ = 0;
   }
   // Starts a new block average from rate
-  void set_rate_(float rate) {
+  void set_rate_(uint32_t rate) {
     this->rate_ = rate;
     this->sum_ = 0;
     this->checks_ = 0;
   }
 
   // The small members last: DryContactDoor's follow them without padding
-  float rate_{0};             // learned pulses per check period, 0 until learned
-  float sum_{0};              // of the block average
-  float low_sum_{0};          // of the beam break checks since the latest run of them began
+  uint32_t rate_{0};          // learned, 0 until then
+  uint32_t sum_{0};           // of the block average
+  uint32_t low_sum_{0};       // of the beam break checks since the latest run of them began
   uint32_t low_history_{0};   // the recent checks compared with the rate, newest in bit 0; set: a beam break
   uint16_t low_checks_{0};    // how many low_sum_ adds up
   uint16_t hold_left_ms_{0};  // how much longer the beam break holds; 0: none does
