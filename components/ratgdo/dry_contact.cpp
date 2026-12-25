@@ -25,13 +25,9 @@ void DryContact::sync() {
   if (this->ratgdo_->encoder_sync()) {
     return;  // the count shows the door: no limit switches
   }
-  // The switches' first state calls no callback
-  if (this->open_sensor_ != nullptr) {
-    this->set_open_limit(this->open_sensor_->state);
-  }
-  if (this->close_sensor_ != nullptr) {
-    this->set_close_limit(this->close_sensor_->state);
-  }
+  // The switches' first state calls no callback. Without an encoder both are required
+  this->set_open_limit(this->open_sensor_->state);
+  this->set_close_limit(this->close_sensor_->state);
 }
 
 void DryContact::set_open_sensor(RATGDOComponent *ratgdo, binary_sensor::BinarySensor *sensor) {
