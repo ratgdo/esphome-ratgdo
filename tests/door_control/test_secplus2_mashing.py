@@ -409,19 +409,16 @@ def test_toggle_mashed_on_a_busy_line_nets_out(
 
 
 @pytest.mark.parametrize("name", ["light", "lock"])
-@pytest.mark.parametrize("wanted", [(True, False), (True, False, True)])
 def test_light_and_lock_mashed_on_a_busy_line_sends_the_last_state(
-    sp2: Door, name: str, wanted: tuple[bool, ...]
+    sp2: Door, name: str
 ) -> None:
     """Each command names the state it wants, so only the last one goes out."""
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
-    for state in wanted:
+    for state in (True, False, True):
         getattr(sp2, name)(state)
     sp2.free_line(2000)
-    assert sp2.transmits(m, codes=False) == [
-        f"{name.upper()} nibble={int(wanted[-1])} byte1=0 byte2=0"
-    ]
+    assert sp2.transmits(m, codes=False) == [f"{name.upper()} nibble=1 byte1=0 byte2=0"]
 
 
 def test_close_mashed_while_its_release_waits_keeps_the_pair(

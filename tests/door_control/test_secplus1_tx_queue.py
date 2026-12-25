@@ -26,7 +26,7 @@ STEPS = [
 
 @pytest.mark.parametrize("seed", range(4))
 def test_no_order_of_commands_fills_the_queue(sp1: Door, seed: int) -> None:
-    sp1.opener("CLOSED").light_off_and_locked()
+    sp1.opener("CLOSED").other_status()
     for step in Random(seed).choices(STEPS, k=4000):
         step(sp1)
     assert not sp1.logs(FULL)
@@ -44,7 +44,7 @@ def test_a_full_queue_drops_the_new_byte_and_sends_the_rest(sp1: Door) -> None:
 
 
 def test_bytes_due_together_go_out_in_the_order_given(sp1: Door) -> None:
-    sp1.light_off_and_locked()
+    sp1.other_status()
     mark = sp1.mark()
     sp1.toggle_lock().toggle().run(400)
     assert sp1.sent(mark) == [LOCK_PRESS, DOOR_PRESS]

@@ -560,9 +560,6 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   SingleObservable<uint8_t> paired_keypads{PAIRED_DEVICES_UNKNOWN};
   SingleObservable<uint8_t> paired_wall_controls{PAIRED_DEVICES_UNKNOWN};
   SingleObservable<uint8_t> paired_accessories{PAIRED_DEVICES_UNKNOWN};
-  // As RATGDOComponent shows them: a light or lock toggle is sent as the state it shows
-  SingleObservable<LightState> light_state{LightState::UNKNOWN};
-  SingleObservable<LockState> lock_state{LockState::UNKNOWN};
   // A CommandQueue on its own, for test_command_queue.py
   secplus2::CommandQueue queue;
   EventValue<TtcState> ttc_state{TtcState::TTC_UNKNOWN};
@@ -727,18 +724,8 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
 
   // The other states a Security+ 2.0 STATUS packet carries
   using DoorControl<FakeHost>::received;
-  void received(LightState s) {
-    event("received light %s", LightState_to_string(s));
-#ifdef PROTOCOL_SECPLUSV2
-    this->light_state = s;
-#endif
-  }
-  void received(LockState s) {
-    event("received lock %s", LockState_to_string(s));
-#ifdef PROTOCOL_SECPLUSV2
-    this->lock_state = s;
-#endif
-  }
+  void received(LightState s) { event("received light %s", LightState_to_string(s)); }
+  void received(LockState s) { event("received lock %s", LockState_to_string(s)); }
   // A "received" event as well, before DoorControl handles it
   void received(ObstructionState s) {
     event("received obstruction %s", ObstructionState_to_string(s));
@@ -1079,6 +1066,9 @@ void dc_uart_rx(FakeHost *h, int byte) { h->protocol_.uart_.rx.push_back(static_
 int dc_uart_unread(FakeHost *h) { return h->protocol_.uart_.available(); }
 // One read_command_() call: whether it returned a command
 int dc_read_command(FakeHost *h) { return h->protocol_.read_command_().has_value(); }
+// The light and lock commands, as RATGDOComponent sends them
+void dc_light(FakeHost *h, int on) { h->protocol_.set_light(on != 0); }
+void dc_lock(FakeHost *h, int locked) { h->protocol_.set_lock(locked != 0); }
 #endif
 
 #ifdef PROTOCOL_SECPLUSV1
@@ -1104,8 +1094,6 @@ void dc_sp1_rx(FakeHost *h, int req, int resp) {
                                                 esphome::ratgdo::secplus1::CommandType::UNKNOWN),
       static_cast<uint8_t>(resp)});
 }
-// A light command, as the light entity sends it
-void dc_light(FakeHost *h, int on) { h->protocol_.set_light(on != 0); }
 // to_CommandType() on a request byte, with def as the value for anything unknown
 int dc_sp1_to_command_type(int value, int def) {
   using esphome::ratgdo::secplus1::CommandType;
@@ -1117,8 +1105,6 @@ void dc_sp1_start_wall_panel_search(FakeHost *h) { h->protocol_.start_wall_panel
 int dc_sp1_emulating(FakeHost *h) {
   return h->protocol_.wall_panel_emulation_state_ == esphome::ratgdo::secplus1::WallPanelEmulationState::RUNNING;
 }
-// A lock command, as RATGDOComponent sends it
-void dc_sp1_lock(FakeHost *h, int locked) { h->protocol_.set_lock(locked != 0); }
 // The light and lock states asked for, or reported last: 2 while unknown
 int dc_sp1_light_state(FakeHost *h) { return static_cast<int>(h->protocol_.light_state_); }
 int dc_sp1_lock_state(FakeHost *h) { return static_cast<int>(h->protocol_.lock_state_); }
@@ -1247,15 +1233,6 @@ static esphome::ratgdo::secplus2::Command sp2_command_(int type, int nibble, int
   using namespace esphome::ratgdo::secplus2;
   return Command(static_cast<CommandType>(type), static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1),
                  static_cast<uint8_t>(byte2));
-}
-// As RATGDOComponent's set_light() and set_lock(): the state shown first, then the packet
-void dc_light(FakeHost *h, int on) {
-  h->light_state = on != 0 ? esphome::ratgdo::LightState::ON : esphome::ratgdo::LightState::OFF;
-  h->protocol_.set_light(on != 0);
-}
-void dc_sp2_lock(FakeHost *h, int locked) {
-  h->lock_state = locked != 0 ? esphome::ratgdo::LockState::LOCKED : esphome::ratgdo::LockState::UNLOCKED;
-  h->protocol_.set_lock(locked != 0);
 }
 void dc_sp2_query_status(FakeHost *h) { h->protocol_.query_status(); }
 // Moves the rolling code on, as Secplus2's rolling code setter can

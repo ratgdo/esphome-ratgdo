@@ -205,7 +205,7 @@ template<typename Host> void Secplus1Door<Host>::set_light(bool on) {
   const LightState asked = on ? LightState::ON : LightState::OFF;
   ESP_LOG1(TAG, "Light action: %s", LOG_STR_ARG(LightState_to_string(asked)));
   LightState &state = this->host_()->light_state_;
-  if (state == LightState::UNKNOWN || state == asked) {
+  if (state != (on ? LightState::OFF : LightState::ON)) {
     return;
   }
   state = asked;
@@ -221,7 +221,7 @@ template<typename Host> void Secplus1Door<Host>::set_lock(bool locked) {
   const LockState asked = locked ? LockState::LOCKED : LockState::UNLOCKED;
   ESP_LOG1(TAG, "Lock action: %s", LOG_STR_ARG(LockState_to_string(asked)));
   LockState &state = this->host_()->lock_state_;
-  if (state == LockState::UNKNOWN || state == asked) {
+  if (state != (locked ? LockState::UNLOCKED : LockState::LOCKED)) {
     return;
   }
   state = asked;
