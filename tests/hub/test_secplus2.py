@@ -547,6 +547,16 @@ def test_an_unknown_battery_report_replaces_the_last_one(opener: Opener) -> None
     assert opener.text("Battery") == "Unknown"
 
 
+@pytest.mark.parametrize(
+    ("value", "label"), [(FULL, "Full"), (0x55, "Unknown")], ids=["full", "unknown"]
+)
+def test_a_battery_report_is_logged_with_its_label(
+    opener: Opener, capfd: pytest.CaptureFixture[str], value: int, label: str
+) -> None:
+    opener.send(BATTERY_STATUS, 0, value)
+    assert f"Battery state={label}" in capfd.readouterr().out
+
+
 def test_every_packet_has_the_next_rolling_code(opener: Opener) -> None:
     first = opener.rolling_codes[0]
     count = len(opener.rolling_codes)
