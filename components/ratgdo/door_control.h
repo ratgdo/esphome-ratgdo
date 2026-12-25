@@ -140,7 +140,10 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
 #endif
   bool moving_(DoorState state);
   // How long a full move that way takes, in seconds; 0 for unknown
-  float duration_(bool opens) { return opens ? *this->host_()->opening_duration : *this->host_()->closing_duration; }
+  float duration_(bool opens) { return *this->duration_value_(opens); }
+  auto &duration_value_(bool opens) {
+    return opens ? this->host_()->opening_duration : this->host_()->closing_duration;
+  }
   void set_duration_(bool opens, float duration);
   float move_ms_(float delta);
   DoorState effective_state_();
