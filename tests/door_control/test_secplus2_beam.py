@@ -154,7 +154,7 @@ def test_a_wired_beam_sensor_goes_first(sp2: Door) -> None:
 
 def test_a_steady_line_soon_after_the_sensor_woke_is_no_beam_break(sp2: Door) -> None:
     """No pulses with the line high reads blocked only once the sensor had time to start pulsing."""
-    sp2.obstruction_checks(500, 0, line_high=True, awake=False)
+    sp2.obstruction_checks(700, 0, line_high=True, awake=False)
     assert sp2.obstructions() == [], sp2.trace()
     sp2.obstruction_checks(50, 0, line_high=True)
     assert sp2.obstructions() == ["OBSTRUCTED"], sp2.trace()

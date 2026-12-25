@@ -1724,11 +1724,11 @@ def test_an_open_called_off_at_rest_corrects_no_move(dc: Door) -> None:
 
 
 def test_a_stop_is_sent_for_a_door_that_the_end_of_a_move_started(dc: Door) -> None:
-    """Booted partway. The door had already stopped when the move's STOP went out, so that pulse
-    started it. A Stop after that is a new press."""
-    dc.durations(3, 12).position(0.5).wait(4600)
+    """Booted partway, and the opener ignored the Open: the pulse of the move's STOP started the door.
+    A Stop after that is a new press."""
+    dc.durations(18, 18).position(0.5).wait(27_100)
     assert dc.actions() == ["OPEN", "STOP"], dc.trace()
-    dc.steps(60, 1)
+    dc.steps(90, 1, 150)
     m = dc.mark()
     dc.stop()
     assert dc.actions(m) == ["STOP"], dc.trace()

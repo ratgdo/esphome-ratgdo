@@ -44,6 +44,7 @@ from .firmware import (
     CLOSING,
     LINE_PIN,
     MINUTE_MS,
+    OBST_PIN,
     OPEN,
     OPENING,
     SAVED_MS,
@@ -279,6 +280,19 @@ def test_a_status_holds_door_light_lock_and_beam(opener: Opener) -> None:
     assert [opener.shown(name) for name in names] == [1, 1, 1, 1]
 
 
+def test_a_beam_sensor_that_wakes_reads_blocked_only_after_700_ms(
+    opener: Opener,
+) -> None:
+    """A sleeping sensor holds the line low. Awake it pulses, but not at once: until then the high line
+    of a blocked beam is not believed."""
+    set_pin = opener.firmware.fw_set_pin
+    set_pin(OBST_PIN, 0)
+    opener.wait(1000)
+    set_pin(OBST_PIN, 1)
+    assert opener.wait(550).shown("Obstruction") == 0
+    assert opener.wait(300).shown("Obstruction") == 1
+
+
 def test_an_unknown_door_state_shows_as_unknown(opener: Opener) -> None:
     opener.send(STATUS, 6, BEAM_CLEAR)  # the states end at 5
     assert opener.firmware.door_state() == UNKNOWN
@@ -443,8 +457,11 @@ def test_the_wipe_action_clears_the_kind_named(
     assert sent == cleared
 
 
-# As long as a real kind, with another first letter, and none at all
-@pytest.mark.parametrize("kind", ["", "xyz", "window", "cars", "something"])
+# None, words as long as a real kind, and real kinds in the plural
+@pytest.mark.parametrize(
+    "kind",
+    ["", "xyz", "window", "cars", "something", "remotes", "keypads", "accessories"],
+)
 def test_the_wipe_action_clears_nothing_for_an_unknown_kind(
     opener: Opener, kind: str
 ) -> None:
@@ -464,9 +481,11 @@ def test_an_unknown_auto_close_state_changes_nothing(opener: Opener) -> None:
     assert opener.text("Auto close") == "Holding"
 
 
-def test_an_auto_close_limit_of_all_ones_is_unknown(opener: Opener) -> None:
-    opener.send(TTC_LIMIT, 0, 0xFF, 0xFF)
-    assert opener.shown("Auto close limit") is None
+def test_a_limit_refused_before_the_first_report_leaves_it_unknown(
+    silent: Opener,
+) -> None:
+    silent.wait(1000).command("Auto close time", FIVE_MINUTES_OPTION).wait(200)
+    assert silent.shown("Auto close limit") is None
 
 
 def test_a_packet_with_ratgdos_own_id_is_ignored(opener: Opener) -> None:
