@@ -284,8 +284,7 @@ def FILTER_SOURCE_FILES() -> list[str]:
     ]
     if not CORE.is_esp32 or selected not in _UART_SETTINGS:
         excluded.append("ratgdo_uart_esp32.cpp")
-    # The encoder sensor sets RATGDO_USE_ENCODER
-    if CONF_ENCODER not in configured_types("sensor"):
+    if CONF_ENCODER_SENSOR not in CORE.config[DOMAIN]:
         excluded.append("encoder_input.cpp")
     if not has_vehicle_sensors():
         excluded.append("hub_vehicle.cpp")
@@ -305,7 +304,6 @@ CONF_DRY_CONTACT_OPEN_SENSOR = "dry_contact_open_sensor"
 CONF_DRY_CONTACT_CLOSE_SENSOR = "dry_contact_close_sensor"
 CONF_ENCODER_PIN_A = "encoder_pin_a"
 CONF_ENCODER_PIN_B = "encoder_pin_b"
-CONF_ENCODER = "encoder"  # the ratgdo sensor type
 CONF_ENCODER_SENSOR = "encoder_sensor"
 # Here and not in the sensor platform, which imports this module
 RATGDOEncoderSensor = ratgdo_ns.class_(
@@ -643,6 +641,9 @@ async def to_code(config):
     await cg.add_variable(
         var.set_dry_contact_close_sensor, config.get(CONF_DRY_CONTACT_CLOSE_SENSOR)
     )
+    # The one place the encoder code is compiled in: the encoder sensor cannot be configured without it
+    if CONF_ENCODER_SENSOR in config:
+        cg.add_define("RATGDO_USE_ENCODER")
     # Loads nothing: the encoder sensor's setup() does (setup_encoder_sensor())
     await cg.add_variable(var.set_encoder_sensor, config.get(CONF_ENCODER_SENSOR))
     await cg.add_pin(var.set_encoder_pin_a, config.get(CONF_ENCODER_PIN_A))
