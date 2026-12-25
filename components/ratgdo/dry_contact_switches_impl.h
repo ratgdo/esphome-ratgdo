@@ -41,7 +41,7 @@ template<typename Door> void DryContactSwitches::limit_reported(Door &door, Door
   door.received(reached ? end : way_from(end));
   // The switch can release after the press that stopped the door went out. That report has just started a
   // position estimate, which is ended here
-  if (door.door_pending_ != DoorPending::NONE && door.protocol_.waiting_ != DoorAction::STOP) {
+  if (door.door_command_pending() && door.protocol_.waiting_ != DoorAction::STOP) {
     door.cancel_position_sync_callbacks();
   }
 }
@@ -109,7 +109,7 @@ template<typename Door> void DryContactSwitches::press_going_out(Door &door, Doo
       // queued behind it is timed from there; a press other than a STOP waits for rest as a
       // STOP would
       door.freeze_estimate_();
-      if (action != DoorAction::STOP && door.door_pending_ == DoorPending::NONE) {
+      if (action != DoorAction::STOP && !door.door_command_pending()) {
         door.set_pending_(DoorPending::STOP);
       }
     }
@@ -181,7 +181,7 @@ template<typename Door> bool DryContactSwitches::toggle_pending(Door &door) {
   // A STOP pulse has gone out and the door is stopping: the toggle is a press on a stopped
   // door, which reverses its last move
   const DoorState moving = *door.door_state;
-  const bool settling = door.door_pending_ != DoorPending::NONE && state_moving(moving);
+  const bool settling = door.door_command_pending() && state_moving(moving);
   door.clear_pending_();
   if (settling) {
     door.set_resolved_door_state(DoorState::STOPPED);
