@@ -236,10 +236,13 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
   friend class secplus1::Secplus1Door<FakeProtocol>;
   friend class secplus1::Secplus1Receive<FakeProtocol>;
   friend class secplus1::Secplus1Transmit<FakeProtocol>;
-  using secplus1::Secplus1Receive<FakeProtocol>::read_command_;
-  using secplus1::Secplus1Transmit<FakeProtocol>::transmit_if_due_;
-  using secplus1::Secplus1Door<FakeProtocol>::door_status_received_;
-  using secplus1::Secplus1Door<FakeProtocol>::handle_command_;
+  using Door = secplus1::Secplus1Door<FakeProtocol>;
+  using Receive = secplus1::Secplus1Receive<FakeProtocol>;
+  using Transmit = secplus1::Secplus1Transmit<FakeProtocol>;
+  using Receive::read_command_;
+  using Transmit::transmit_if_due_;
+  using Door::door_status_received_;
+  using Door::handle_command_;
 
   FakeHost *host{nullptr};
   FakeHost *ratgdo_{nullptr};
@@ -264,11 +267,11 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
   }
 
   // Set by the tests
-  using secplus1::Secplus1Receive<FakeProtocol>::last_rx_;
-  using secplus1::Secplus1Transmit<FakeProtocol>::last_tx_;
+  using Receive::last_rx_;
+  using Transmit::last_tx_;
 #ifdef ECHO_HANDLING
-  using secplus1::Secplus1Receive<FakeProtocol>::echo_byte_;
-  using secplus1::Secplus1Receive<FakeProtocol>::echo_after_;
+  using Receive::echo_byte_;
+  using Receive::echo_after_;
 #endif
 
   // A byte written to the bus
@@ -280,7 +283,7 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
   // Each byte queued is an event, then it goes to the real queue
   void enqueue_transmit_(secplus1::CommandType cmd) {
     event("tx %s", secplus1::CommandType_to_string(cmd));
-    secplus1::Secplus1Transmit<FakeProtocol>::enqueue_transmit_(cmd);
+    Transmit::enqueue_transmit_(cmd);
   }
   void enqueue_transmit_(secplus1::CommandType cmd, uint32_t time) {
     if (time == g_now) {
@@ -288,7 +291,7 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
     } else {
       event("tx %s in %u", secplus1::CommandType_to_string(cmd), time - g_now);
     }
-    secplus1::Secplus1Transmit<FakeProtocol>::enqueue_transmit_(cmd, time);
+    Transmit::enqueue_transmit_(cmd, time);
   }
 };
 #elif defined(PROTOCOL_DRYCONTACT)
@@ -301,8 +304,9 @@ struct FakePin {
 // DryContact with the members its door handling uses
 struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
   friend class dry_contact::DryContactDoor<FakeProtocol>;
+  using Door = dry_contact::DryContactDoor<FakeProtocol>;
 #ifndef RATGDO_USE_ENCODER
-  using dry_contact::DryContactDoor<FakeProtocol>::stop_reverses_while_closing_;
+  using Door::stop_reverses_while_closing_;
 #endif
 
   // An "action" event as well, when the action reached the opener (pulsed the button)
@@ -331,9 +335,10 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
   friend class secplus2::Secplus2Door<FakeProtocol>;
   friend class secplus2::Secplus2Receive<FakeProtocol>;
   friend class secplus2::Secplus2Ttc<FakeProtocol>;
-  using secplus2::Secplus2Receive<FakeProtocol>::read_command_;
   using Door = secplus2::Secplus2Door<FakeProtocol>;
+  using Receive = secplus2::Secplus2Receive<FakeProtocol>;
   using Ttc = secplus2::Secplus2Ttc<FakeProtocol>;
+  using Receive::read_command_;
   using Door::BATTERY_REPORT_LAG_MS;
   using Door::BATTERY_SETTLED_MS;
   using Door::BEAM_STATUS_LAG_MS;
@@ -771,7 +776,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
 #ifdef PROTOCOL_DRYCONTACT
 void FakeProtocol::door_action(DoorAction action) {
   const size_t before = g_events.size();
-  dry_contact::DryContactDoor<FakeProtocol>::door_action(action);
+  Door::door_action(action);
   if (g_events.find(" pin tx 1\n", before) != std::string::npos) {
     event("action %s", DoorAction_to_string(action));
   }
@@ -783,7 +788,7 @@ void FakeProtocol::door_action(DoorAction action) {
   const bool toggles = action == DoorAction::CLOSE && !this->host->flags_.obstruction_sensor_detected &&
                        !this->host->flags_.move_to_position;
   event("action %s", DoorAction_to_string(toggles ? DoorAction::TOGGLE : action));
-  secplus2::Secplus2Door<FakeProtocol>::door_action(action);
+  Door::door_action(action);
 }
 #endif
 
