@@ -27,7 +27,10 @@ class RatgdoUART {
     uint8_t data;
   };
 
-  void begin(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {}
+  void begin(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
+    this->rx_pin_ = rx_pin;
+    this->tx_pin_ = tx_pin;
+  }
   void write(const uint8_t *data, size_t len) { sent.insert(sent.end(), data, data + len); }
   void write(uint8_t data) { sent.push_back(data); }
   int available() { return std::distance(received.begin(), next_on_the_line()); }
@@ -40,7 +43,10 @@ class RatgdoUART {
     return data;
   }
   void transmit_secplus2_preamble() {}
-  void on_shutdown(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) { released = true; }
+  // Only with the pins it began with
+  void on_shutdown(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
+    released = rx_pin == this->rx_pin_ && tx_pin == this->tx_pin_;
+  }
 
   // Puts a byte on the line, behind those still on it
   static void receive(uint8_t data) {
@@ -67,6 +73,10 @@ class RatgdoUART {
   static inline std::deque<Byte> received;
   static inline std::vector<uint8_t> sent;
   static inline bool released = false;  // the driver holds the line released through a restart
+
+ private:
+  InternalGPIOPin *rx_pin_{nullptr};
+  InternalGPIOPin *tx_pin_{nullptr};
 };
 
 }  // namespace esphome::ratgdo
