@@ -332,9 +332,9 @@ def test_parse_saved_pref_reads_the_dut_line():
     assert drv.parse_saved_pref("[D][ratgdo:165]: Door state=CLOSED") is None
 
 
-def test_boot_capture_needs_a_clean_exit_and_a_door_state():
+def test_boot_capture_needs_a_clean_exit_one_boot_and_a_door_state():
     boot = [
-        "[I][app:100]: Running through setup()",
+        "[I][logger:049]: Log initialized",
         "[D][ratgdo:165]: Door state=STOPPED",
         "[D][ratgdo:165]: Door state=CLOSED",
     ]
@@ -343,6 +343,8 @@ def test_boot_capture_needs_a_clean_exit_and_a_door_state():
     assert not drv.boot_capture_ok(1, boot)
     assert not drv.boot_capture_ok(None, boot)
     assert not drv.boot_capture_ok(0, boot[:1])
+    assert not drv.boot_capture_ok(0, boot[1:])
+    assert not drv.boot_capture_ok(0, boot + boot)
     assert not drv.boot_capture_ok(0, [])
 
 
@@ -595,12 +597,15 @@ def test_checked_verdict():
     other = [*unreleased, ev("B", FAKE_REL[STOP_PRESS])]
     assert drv.unreleased_presses(other) == ["OPEN rc=885"]
     assert drv.unreleased_presses(clean) == []
-    garbled = [*bad, ev("B", "[W][fake_secplus2:260]: RX decode failed")]
+    garbled = [*bad, ev("B", "[W][fake_secplus2:260]: RX decode failed pulse=1300")]
     assert drv.checked_verdict(True, garbled, 0, True)[0] is None
     # a lost packet is INVALID with no UNPAIRED too
     partial = [
         *clean,
-        ev("B", "[W][fake_secplus2:256]: RX partial packet dropped (7 bytes)"),
+        ev(
+            "B",
+            "[W][fake_secplus2:256]: RX partial packet dropped (7 bytes) pulse=1300",
+        ),
     ]
     assert drv.checked_verdict(True, partial, 0, True)[0] is None
 
@@ -1109,7 +1114,7 @@ def test_a_saved_boot_case_trusts_only_the_restored_calibration(
             )
 
     async def capture_boot(_name):
-        return 0, [*loaded, "[D][ratgdo:165]: Door state=STOPPED"]
+        return 0, [BOOT_LOG[0], *loaded, "[D][ratgdo:165]: Door state=STOPPED"]
 
     monkeypatch.setattr(drv.asyncio, "sleep", nothing)
     monkeypatch.setattr(run, "reset_closed", nothing)
@@ -1768,6 +1773,60 @@ def test_boot_lines_keep_their_place_in_time(tmp_path, monkeypatch):
         "[10:00:00]partial Encoder line",
         "capture ended",
     ]
+
+
+BOOT_LOG = [
+    "[I][logger:049]: Log initialized",
+    "[D][ratgdo:063]: Door state=CLOSED",
+]
+
+
+@pytest.mark.parametrize(
+    ("port", "capture", "verdicts"),
+    [
+        (None, None, []),
+        ("/dev/null", (0, BOOT_LOG), []),
+        ("/dev/null", (1, BOOT_LOG), ["INVALID"]),
+        ("/dev/null", (0, BOOT_LOG[1:]), ["INVALID"]),
+        ("/dev/null", (0, BOOT_LOG * 2), ["INVALID"]),
+        ("/dev/null", (0, []), ["INVALID"]),
+    ],
+)
+def test_the_restart_case_records_its_boot(
+    tmp_path, monkeypatch, port, capture, verdicts
+):
+    """lost_replies.py cannot judge a boot with no serial log."""
+    run = new_run(tmp_path)
+    run.args.capture, run.args.serial_port = "serial_capture.py", port
+    calls = []
+
+    async def capture_boot(name):
+        calls.append(f"capture {name}")
+        return capture
+
+    async def restart():
+        calls.append("restart")
+
+    async def sleep(seconds):
+        calls.append(seconds)
+
+    monkeypatch.setattr(run, "capture_boot", capture_boot)
+    monkeypatch.setattr(run.a, "restart", restart)
+    monkeypatch.setattr(drv.asyncio, "sleep", sleep)
+    asyncio.run(run.run_case("restart"))
+    run.f.close()
+    assert calls == (["capture restart"] if port else ["restart", 40])
+    assert [word for _, word in run.verdicts] == verdicts
+
+
+@pytest.mark.parametrize("flag", ["--serial-port", "--capture"])
+def test_the_serial_flags_only_work_as_a_pair(monkeypatch, capsys, flag):
+    argv = ["secplus2_encoder.py", "run", "dut", "fake", "out", "restart", flag, "x"]
+    monkeypatch.setattr(drv.sys, "argv", argv)
+    with pytest.raises(SystemExit) as err:
+        drv.main()
+    assert err.value.code == 2
+    assert "go together" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
