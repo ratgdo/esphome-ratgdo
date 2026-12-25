@@ -22,12 +22,17 @@ from components.ratgdo.text_sensor import FILTER_SOURCE_FILES as text_sensor_fil
         ),
         pytest.param(
             "drycontact",
-            {"secplus1.cpp", "secplus2.cpp", "ttc_limit_options.cpp"},
+            {
+                "secplus1.cpp",
+                "secplus2.cpp",
+                "ttc_limit_options.cpp",
+                "ratgdo_uart_esp32.cpp",
+            },
             id="drycontact",
         ),
     ],
 )
-def test_hub_leaves_out_other_protocols(
+def test_hub_leaves_out_what_the_protocol_does_not_use(
     set_core_config: Callable[..., None], protocol: str, excluded: set[str]
 ) -> None:
     set_core_config(PlatformFramework.ESP32_IDF)
