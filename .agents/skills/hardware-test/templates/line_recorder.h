@@ -119,6 +119,10 @@ template<typename F> void switch_recording(bool to, F step) {
 inline void start(bool pull_up) {
   on = false;
   printing = false;
+  if (!GPIO_IS_VALID_OUTPUT_GPIO(in_pin)) {
+    ESP_LOGW(TAG, "Not started: GPIO%d has no pull-up or pull-down", (int) in_pin);
+    return;
+  }
   gpio_set_pull_mode(in_pin, pull_up ? GPIO_PULLUP_ONLY : GPIO_PULLDOWN_ONLY);
   esp_rom_delay_us(100);  // a floating line follows the new pull
   count = 0;
