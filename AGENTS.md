@@ -458,7 +458,7 @@ for your checkout (on a Mac, add
 
 ```bash
 RATGDO_COVERAGE=1 pytest tests/door_control tests/cover tests/lock tests/hub --basetemp=/tmp/ratgdo-coverage
-gcovr --root . --filter components/ratgdo/ --merge-mode-functions separate --merge-lines /tmp/ratgdo-coverage
+gcovr --root . --filter components/ratgdo/ --merge-mode-functions separate /tmp/ratgdo-coverage
 ```
 
 The report lists only files a host test builds. The UART drivers and some
