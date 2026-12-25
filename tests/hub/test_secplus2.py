@@ -713,6 +713,15 @@ def test_the_packets_received_are_logged_at_the_verbose_level(
     assert "Handle command: MOTION" in capfd.readouterr().out
 
 
+def test_the_numbers_are_in_the_config_dump(
+    silent: Opener, capfd: pytest.CaptureFixture[str]
+) -> None:
+    silent.wait(SYNC_MS)
+    out = capfd.readouterr().out
+    assert "RATGDO Client Id 'Client ID'" in out
+    assert "RATGDO Rolling Code Counter 'Rolling code'" in out
+
+
 def test_the_line_is_released_for_a_restart(opener: Opener) -> None:
     assert not opener.firmware.fw_line_released()
     opener.firmware.fw_shut_down()

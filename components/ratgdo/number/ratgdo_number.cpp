@@ -1,7 +1,6 @@
 #include "ratgdo_number.h"
-#include "../common.h"
 #include "../ratgdo_state.h"
-#include "esphome/core/log.h"
+#include "esphome/core/helpers.h"
 
 #include <cmath>
 
@@ -22,40 +21,6 @@ static float normalize_client_id(float client_id) {
   return client_id;
 }
 #endif
-
-ESPHOME_LOG_TAG(TAG, "ratgdo.number");
-
-void RATGDONumber::dump_config() {
-  LOG_NUMBER("", "RATGDO Number", this);
-  switch (this->number_type_) {
-#ifndef PROTOCOL_DRYCONTACT
-    case RATGDO_CLIENT_ID:
-      ESP_LOGCONFIG(TAG, " Type: Client ID");
-      break;
-    case RATGDO_ROLLING_CODE_COUNTER:
-      ESP_LOGCONFIG(TAG, "  Type: Rolling Code Counter");
-      break;
-#endif
-    case RATGDO_OPENING_DURATION:
-      ESP_LOGCONFIG(TAG, "  Type: Opening Duration");
-      break;
-    case RATGDO_CLOSING_DURATION:
-      ESP_LOGCONFIG(TAG, "  Type: Closing Duration");
-      break;
-#ifdef RATGDO_USE_CLOSING_DELAY
-    case RATGDO_CLOSING_DELAY:
-      ESP_LOGCONFIG(TAG, "  Type: Closing Delay");
-      break;
-#endif
-#ifdef RATGDO_USE_DISTANCE_SENSOR
-    case RATGDO_TARGET_DISTANCE_MEASUREMENT:
-      ESP_LOGCONFIG(TAG, " Type: Target Distance Measurement");
-      break;
-#endif
-    default:
-      break;
-  }
-}
 
 void RATGDONumber::setup() {
   this->pref_ = this->make_entity_preference<float>();

@@ -26,7 +26,6 @@ enum NumberType {
 
 class RATGDONumber : public number::Number, public RATGDOClient, public Component {
  public:
-  void dump_config() override;
   void setup() override;
   void set_number_type(NumberType number_type) { this->number_type_ = number_type; }
   // other esphome components that persist state in the flash have HARDWARE priority
