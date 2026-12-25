@@ -297,7 +297,8 @@ both alike, and each call asks a question about the door or tells of
 an event. A new call goes into both versions, with a test for each in
 `tests/door_control/test_door_encoder.py`. `RATGDOComponent` has no
 encoder code either: its members are in `HubEncoder`
-(`hub_encoder.h`), and its `setup()` and `loop()` call `DoorEncoder`.
+(`hub_encoder.h`), the generated code sets up its pins
+(`setup_encoder_pins()`), and its `loop()` calls `DoorEncoder`.
 In the same way, code for the vehicle sensors goes in `HubVehicle`
 (`hub_vehicle.{h,cpp}`), not in the hub. A value only Security+ 2.0
 reports, its publisher and its `received()` go in `HubSecplus2`

@@ -25,15 +25,12 @@ void RATGDOOutput::on_vehicle_arriving(VehicleArrivingState state) {
 #endif
 
 void RATGDOOutput::on_door_action_delayed(DoorActionDelayed state) {
+  this->cancel_timeout(TIMEOUT_REPEAT);
   if (state == DoorActionDelayed::YES) {
-    this->cancel_timeout(TIMEOUT_REPEAT);
     this->play();
-  } else {
-    this->cancel_timeout(TIMEOUT_REPEAT);
+  } else if (this->beeper_->is_playing()) {
     // stop() calls finished_playback(), which does not replay: the delay is over
-    if (this->beeper_->is_playing()) {
-      this->beeper_->stop();
-    }
+    this->beeper_->stop();
   }
 }
 
