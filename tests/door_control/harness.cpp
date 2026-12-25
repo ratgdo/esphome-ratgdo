@@ -28,10 +28,9 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
-// Stands in for common.h's
-#define ESP_LOG1(tag, ...) ::esphome::test_log('1', tag, __VA_ARGS__)
 #include "esphome/core/preferences.h"
 
+#include "common.h"
 #include "door_control.h"
 #include "door_protocol.h"
 #define RATGDO_MANUALLY_OPERATED_OBSERVED 0  // no binary sensor: read with dc_manually_operated()
@@ -103,8 +102,8 @@ void log_multiple_subscribers() { event("log E multiple subscribers"); }
 void publish_deferred(const void *observable, void (*publish)(const void *)) { publish(observable); }
 
 ESPHOME_LOG_TAG(TAG, "ratgdo");
-// Stands in for common.h's
-#define LOG_STATE(what, state) log_state(LOG_STR(what), state)
+// common.h's, as ratgdo.cpp defines them
+LogLevel log_level{LOG_LEVEL_VERBOSE};
 void log_state(const LogString *what, const LogString *state) {
   ESP_LOGD(TAG, "%s state=%s", LOG_STR_ARG(what), LOG_STR_ARG(state));
 }
@@ -527,6 +526,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
 #ifdef PROTOCOL_SECPLUSV2
   // A CommandQueue on its own, for test_command_queue.py
   secplus2::CommandQueue queue;
+  // In place of HubSecplus2's: each change is an event
   EventValue<TtcState> ttc_state{TtcState::TTC_UNKNOWN};
   EventValue<uint16_t> ttc_limit{TTC_SECONDS_UNKNOWN};
   EventValue<uint16_t> ttc_countdown{TTC_SECONDS_UNKNOWN};

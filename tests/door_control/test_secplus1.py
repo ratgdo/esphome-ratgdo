@@ -20,6 +20,7 @@ from .door import (
     LIGHT_PRESS,
     QUERY_OTHER_STATUS,
     SECPLUS1_STATUS,
+    SOFT_STOP_GAPS,
     Door,
 )
 
@@ -1421,7 +1422,7 @@ NEXT_DOOR_STATE = {
     "CLOSED": "OPENING",
 }
 # A full move: steady travel, then the soft stop's slowing steps before the limit
-TRAVEL_MS = 9000 + sum((300, 500, 800, 1300, 2000, 2600))
+TRAVEL_MS = 9000 + sum(SOFT_STOP_GAPS)
 
 
 class ObstructedOpener:

@@ -37,7 +37,7 @@ def test_nothing_received_reads_nothing(sp1: Door) -> None:
 @pytest.mark.parametrize("junk", [0x00, 0x2F, 0x3B, 0xFF])
 def test_junk_before_a_packet_is_ignored(sp1: Door, junk: int) -> None:
     assert sp1.uart(junk, junk, 0x38, 0x02).read() == "38.02"
-    assert sp1.log_texts("Ignoring byte") == [f"1 Ignoring byte [{junk:02X}]"] * 2
+    assert sp1.log_texts("Ignoring byte") == [f"D Ignoring byte [{junk:02X}]"] * 2
 
 
 def test_junk_alone_reads_nothing(sp1: Door) -> None:
