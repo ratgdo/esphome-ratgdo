@@ -357,7 +357,7 @@ def translate_force_emulate(config: ConfigType) -> ConfigType:
 def validate_protocol(config):
     has_open = CONF_DRY_CONTACT_OPEN_SENSOR in config
     has_close = CONF_DRY_CONTACT_CLOSE_SENSOR in config
-    has_encoder = CONF_ENCODER_SENSOR in config
+    with_encoder = CONF_ENCODER_SENSOR in config
 
     if (
         config[CONF_EMULATE_WALL_PANEL] != EMULATE_AUTO
@@ -368,7 +368,7 @@ def validate_protocol(config):
         )
 
     if config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
-        if has_encoder:
+        if with_encoder:
             if has_open or has_close:
                 raise cv.Invalid(
                     "drycontact protocol cannot use limit switch sensors "
@@ -388,7 +388,7 @@ def validate_protocol(config):
 
     has_pin_a = CONF_ENCODER_PIN_A in config
     has_pin_b = CONF_ENCODER_PIN_B in config
-    if has_encoder:
+    if with_encoder:
         if not (has_pin_a and has_pin_b):
             raise cv.Invalid(
                 "encoder_sensor requires both encoder_pin_a and "
